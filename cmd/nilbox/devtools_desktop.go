@@ -16,6 +16,7 @@ import (
 
 	"github.com/mrz1836/nilbox/internal/devtools"
 	"github.com/mrz1836/nilbox/internal/event"
+	"github.com/mrz1836/nilbox/internal/secalerts"
 	"github.com/mrz1836/nilbox/internal/store"
 )
 
@@ -47,6 +48,10 @@ type devKit struct {
 
 	// window is the app's main window, the first it opens, once it has.
 	window atomic.Pointer[application.WebviewWindow]
+
+	// samples are the Security tab's sample alerts, which magex inspect:security puts in
+	// and takes out, nil until the inspector starts.
+	samples *devtools.SecuritySamples
 
 	// cancel stops the server, and done closes once it has stopped; both nil until it
 	// starts.
@@ -95,9 +100,10 @@ func (k *devKit) configure(opts *application.Options) {
 // start reads back the notes the user left and their choice of whether pointing may
 // start, kept in the inspector's folder in the data directory, runs the agent in the main
 // window's page on every load, and answers the inspector's clients on the socket in the
-// data directory until stop. A socket it can't listen on, such as one another running copy
-// answers on, leaves the inspector off, which it logs.
-func (k *devKit) start(app *application.App, l launch) {
+// data directory until stop, standing the Security tab's sample alerts in for security's
+// own when asked. A socket it can't listen on, such as one another running copy answers
+// on, leaves the inspector off, which it logs.
+func (k *devKit) start(app *application.App, l launch, security *secalerts.Service) {
 	if err := k.page.Open(devtools.InspectorDir(l.paths.Root), l.logger); err != nil {
 		l.logger.Warn("the inspector couldn't read back all it keeps", "error", err)
 	}
@@ -125,6 +131,7 @@ func (k *devKit) start(app *application.App, l launch) {
 		return
 	}
 
+	k.samples = devtools.NewSecuritySamples(security, devtools.InspectorDir(l.paths.Root), time.Now)
 	server := devtools.NewServer(devtools.Config{
 		Logs:     k.logs,
 		Events:   k.events,
@@ -132,6 +139,7 @@ func (k *devKit) start(app *application.App, l launch) {
 		Database: devDatabase{path: l.paths.DB},
 		Shot:     k.shot,
 		About:    func() devtools.About { return k.about(l, socket) },
+		Samples:  k.samples,
 	})
 
 	k.cancel, k.done = cancel, make(chan struct{})
@@ -177,7 +185,7 @@ func (k *devKit) redrawMenu(redraw func()) {
 	})
 }
 
-// stop stops answering and removes the socket.
+// stop stops answering, removes the socket, and removes the sample alerts' database.
 func (k *devKit) stop() {
 	if k.cancel == nil {
 		return
@@ -185,6 +193,8 @@ func (k *devKit) stop() {
 
 	k.cancel()
 	<-k.done
+
+	_ = k.samples.Close()
 }
 
 // about describes the running app, with its main window once it has opened.

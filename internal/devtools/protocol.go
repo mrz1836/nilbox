@@ -48,6 +48,9 @@ var ErrUnknownCommand = errors.New("no such command; ask for help")
 // or all.
 var ErrBadNoteList = errors.New("done= takes note numbers, as 2,3, or all")
 
+// ErrBadSamples is returned for samples= other than on or off.
+var ErrBadSamples = errors.New("samples= takes on or off")
+
 // Request is what a client asks the inspector: the first line a connection carries.
 type Request struct {
 	Command string            `json:"cmd"`

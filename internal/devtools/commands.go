@@ -72,7 +72,13 @@ func (s *Server) table() map[string]command {
 			args: "sel styles html limit", about: "describes the elements a selector matches, as the web view lays them out",
 			run: s.dom,
 		},
-		"cards":  {about: "the inbox's cards: where each is, and whether the web view draws it", run: s.cards},
+		"cards": {about: "the inbox's cards: where each is, and whether the web view draws it", run: s.cards},
+		"security": {
+			args: "samples",
+			about: "the Security tab's sample alerts: samples=on puts them in, in a database of their own, " +
+				"and samples=off puts yours back as they were",
+			run: s.security,
+		},
 		"click":  {args: "target", about: "clicks a control, by selector or by the name it shows", run: s.click},
 		"shot":   {about: "a picture of the window as its web view draws it", run: s.shot},
 		"stacks": {args: "debug", about: "every goroutine's stack", run: s.stacks},
@@ -292,6 +298,53 @@ func (s *Server) point(ctx context.Context, out *writer, a args) error {
 
 	return out.send(LineText, "Pointing is on in the window: click what you mean, type a note, and press Enter. "+
 		"Esc or ⌥⌘P ends it; magex inspect:notes reads the notes.\n")
+}
+
+// security says where the Security tab's sample alerts stand, or, with samples=on or
+// samples=off, puts them in or takes them out first.
+func (s *Server) security(ctx context.Context, out *writer, a args) error {
+	if s.cfg.Samples == nil {
+		return ErrNoSamples
+	}
+
+	state := s.cfg.Samples.State()
+
+	switch samples := a.text("samples"); samples {
+	case "":
+	case "on", "off":
+		var err error
+		if state, err = s.cfg.Samples.Set(ctx, samples == "on"); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("%w, not %q", ErrBadSamples, samples)
+	}
+
+	return out.send(LineText, samplesText(state))
+}
+
+// samplesText says where the sample alerts stand, in words.
+func samplesText(st SamplesState) string {
+	switch {
+	case !st.On:
+		return "The Security tab shows your own alerts. magex inspect:security samples=on puts sample ones in.\n"
+	case !st.Enabled:
+		return "The Security tab shows sample alerts once Security alerts (beta) is on in Settings → Labs, " +
+			"which reads them, asking GitHub nothing. magex inspect:security samples=off puts yours back.\n"
+	default:
+		return fmt.Sprintf("The Security tab shows sample alerts: %s on %s, asking GitHub nothing. "+
+			"magex inspect:security samples=off puts yours back.\n",
+			counted(st.Open, "alert", "alerts"), counted(st.Repos, "repository", "repositories"))
+	}
+}
+
+// counted is n of a noun, in words: "1 alert", "3 alerts".
+func counted(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+
+	return strconv.Itoa(n) + " " + many
 }
 
 // notesText is n notes, in words: "no notes", "1 note", or "3 notes".

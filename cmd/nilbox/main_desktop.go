@@ -350,7 +350,7 @@ func assemble(l launch) (*application.App, *desktop.Shell, error) {
 
 	app := application.New(opts)
 	ui.attach(app, shell)
-	l.dev.start(app, l)
+	l.dev.start(app, l, c.Security)
 	attachInstaller(app, c.UpdateEngine, logger)
 	attachMover(c.UpdateEngine, shell)
 

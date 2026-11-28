@@ -162,6 +162,23 @@ func (Inspect) Click() error {
 	return hostRunner().inspect("click", appdata.Resolve, "target")
 }
 
+// Security says where the Security tab's sample alerts stand, or puts them in or takes
+// them out: samples=on stands alerts of every kind and state in for yours, kept in a
+// database of their own in the inspector's folder, read with no request to GitHub, which
+// the tab shows once Security alerts (beta) is on in Settings → Labs; samples=off puts
+// yours back as they were and removes the samples, telling nothing.
+//
+//	magex inspect:security samples=on
+func (Inspect) Security() error {
+	return hostRunner().inspectSecurity(appdata.Resolve)
+}
+
+// inspectSecurity asks the inspector of the app resolve finds (or data= names) for the
+// Security tab's sample alerts, as samples= says.
+func (r runner) inspectSecurity(resolve func() (appdata.Paths, error)) error {
+	return r.inspect("security", resolve, "samples")
+}
+
 // Shot saves a picture of the window as its web view draws it, as PNG: to out=, or to
 // bin/inspect/shot-<time>.png.
 //
