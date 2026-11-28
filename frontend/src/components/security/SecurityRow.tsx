@@ -1,0 +1,431 @@
+import { useId, useState, type KeyboardEvent } from 'react'
+
+import { counted } from '../../lib/format'
+import {
+  alertWhere,
+  contextLine,
+  repoName,
+  secretFlags,
+  secretSteps,
+  severityLabels,
+  type SecurityTab,
+} from '../../lib/security'
+import { snoozeLength } from '../../lib/triage'
+import { formatAgo, formatFull } from '../../lib/time'
+import {
+  openExternal,
+  type AgentInfo,
+  type SecurityAlert,
+  type SecurityCard,
+  type SecurityContext,
+  type SecurityPull,
+  type SecurityRow,
+  type SecurityTarget,
+} from '../../platform'
+import { tagClass } from '../card/CardParts'
+import { ErrorText, ghostButtonClass, linkClass, smallButtonClass, smallIconButtonClass } from '../controls'
+import { ChevronRightIcon, ExternalIcon, PinIcon } from '../icons'
+import { RelativeTime } from '../RelativeTime'
+import { Spinner } from '../Spinner'
+import { SessionPill, SeverityChip, StateTag, ValidityChip } from './parts'
+
+// SecurityActions are what a card and its rows do: the user's triage (snooze, dismiss,
+// bring back), by card or by alert, each confirmed by the tab's toast with an Undo;
+// opening a related pull request; cloning a pinned repository with no clone; and the Fix
+// dialog, which opens nothing yet while onFix is undefined, so its button doesn't show.
+export interface SecurityActions {
+  agents: readonly Pick<AgentInfo, 'id' | 'name'>[]
+  snoozeDays: number
+  // cloneWhere says where a new clone goes, "~/projects".
+  cloneWhere: string
+  onSnooze: (target: SecurityTarget, name: string, days: number) => void
+  onDismiss: (target: SecurityTarget, name: string) => void
+  onRestore: (target: SecurityTarget, name: string) => void
+  // onOpenPull opens a related pull request: in the review sheet while the inbox holds
+  // it, on GitHub otherwise.
+  onOpenPull: (pull: SecurityPull) => void
+  // onClone clones a repository, by owner/name, into the clone root, and resolves to why
+  // it couldn't, '' once it did.
+  onClone: (repo: string) => Promise<string>
+  // onFix opens the Fix dialog for a card, the repository named ticked first.
+  onFix?: ((card: SecurityCard, repo: string) => void) | undefined
+}
+
+// CloneIt clones a pinned repository with no clone into the clone root, on the user's
+// click alone, saying why when it can't; the sweep notices the new clone at once.
+function CloneIt({ repo, actions }: { repo: string; actions: SecurityActions }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      <button
+        type="button"
+        disabled={busy}
+        title={`Clone ${repo} into ${actions.cloneWhere}`}
+        onClick={() => {
+          setBusy(true)
+          setError('')
+          void actions.onClone(repo).then((why) => {
+            setBusy(false)
+            setError(why)
+          })
+        }}
+        className={smallButtonClass}
+      >
+        {busy && <Spinner className="size-3" />}
+        {busy ? 'Cloning…' : 'Clone it'}
+      </button>
+      <ErrorText error={error} />
+    </span>
+  )
+}
+
+// PullLink opens a row's related pull request: in the review sheet while the inbox holds
+// it, on GitHub otherwise.
+function PullLink({ pull, actions, children }: { pull: SecurityPull; actions: SecurityActions; children: string }) {
+  return (
+    <button
+      type="button"
+      title={pull.itemId > 0 ? 'Open it in the review sheet' : 'Open it on GitHub'}
+      onClick={() => {
+        actions.onOpenPull(pull)
+      }}
+      className={linkClass}
+    >
+      {children}
+    </button>
+  )
+}
+
+// ContextItem is one thing happening about a row's alerts, in its drawer: the context's
+// sentence and what follows it, the session's pill with Show in terminal, and the pull
+// request's link.
+function ContextItem({
+  ctx,
+  card,
+  stillWaiting,
+  actions,
+}: {
+  ctx: SecurityContext
+  card: SecurityCard
+  stillWaiting: boolean
+  actions: SecurityActions
+}) {
+  const line = contextLine(ctx, card.kind, stillWaiting)
+
+  return (
+    <li className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <StateTag state={ctx.state} />
+      <span className="text-text">{line.text}</span>
+      {line.detail !== '' && (
+        <span className={stillWaiting && ctx.state === 'waiting' ? 'text-warning' : 'text-muted'}>{line.detail}</span>
+      )}
+      <SessionPill ctx={ctx} agents={actions.agents} />
+      {ctx.pull !== null && (
+        <PullLink pull={ctx.pull} actions={actions}>
+          {ctx.pull.itemId > 0 ? 'Review' : 'Open on GitHub'}
+        </PullLink>
+      )}
+      {ctx.state === 'snoozed' && ctx.snoozedUntil !== '' && (
+        <span className="text-muted">until {formatFull(ctx.snoozedUntil)}</span>
+      )}
+    </li>
+  )
+}
+
+// AlertItem is one alert on a row, in its drawer: its number, severity, where it is, what
+// the tool said, and for a secret whether it still works, where it leaked, and the steps;
+// then its own triage, Snooze, Dismiss, or Bring back, and Open on GitHub. Never the
+// secret: Go never holds it.
+function AlertItem({
+  alert,
+  card,
+  row,
+  tab,
+  actions,
+}: {
+  alert: SecurityAlert
+  card: SecurityCard
+  row: SecurityRow
+  tab: SecurityTab
+  actions: SecurityActions
+}) {
+  const where = alertWhere(alert)
+  const target: SecurityTarget = { of: 'alert', key: alert.key }
+  const name = `#${String(alert.number)} on ${repoName(row)}`
+  const raised = alert.createdAt === '' ? alert.firstSeenAt : alert.createdAt
+  const setAside = alert.snoozedUntil !== '' || alert.dismissedAt !== ''
+
+  return (
+    <li data-alert={alert.key} className="flex flex-col gap-1 rounded-md border border-border/70 px-2.5 py-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="font-medium text-text tabular-nums">#{alert.number}</span>
+        <SeverityChip severity={alert.severity} />
+        {card.kind === 'secret-scanning' && <ValidityChip validity={alert.validity} />}
+        {where !== '' && <span className="font-mono text-caption text-muted">{where}</span>}
+        <span className="text-muted" title={formatFull(raised)}>
+          raised <RelativeTime iso={raised} show={formatAgo} />
+        </span>
+        <span className="ml-auto flex items-center gap-0.5">
+          {tab === 'open' && !setAside ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  actions.onSnooze(target, name, actions.snoozeDays)
+                }}
+                title={`Snooze this alert for ${snoozeLength(actions.snoozeDays)}`}
+                className={ghostButtonClass}
+              >
+                Snooze
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  actions.onDismiss(target, name)
+                }}
+                title="Dismiss this alert on this Mac: GitHub never hears"
+                className={ghostButtonClass}
+              >
+                Dismiss
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                actions.onRestore(target, name)
+              }}
+              className={ghostButtonClass}
+            >
+              Bring back
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label={`Open alert ${name} on GitHub`}
+            title="Open on GitHub"
+            onClick={() => {
+              openExternal(alert.url)
+            }}
+            className={smallIconButtonClass}
+          >
+            <ExternalIcon className="size-3.5" />
+          </button>
+        </span>
+      </div>
+      {alert.message !== '' && <p className="text-muted">{alert.message}</p>}
+      {card.kind === 'secret-scanning' && (
+        <>
+          {secretFlags(alert).length > 0 && (
+            <p className="flex flex-wrap gap-1.5">
+              {secretFlags(alert).map((f) => (
+                <span key={f} className={`${tagClass} text-danger`}>
+                  {f}
+                </span>
+              ))}
+            </p>
+          )}
+          <ol className="list-decimal pl-5 text-muted">
+            {secretSteps(card).map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+        </>
+      )}
+    </li>
+  )
+}
+
+// Drawer is a row unfolded: what is happening about its alerts there (its state's context,
+// then every other that applies), what its read said when GitHub didn't list it whole, Not
+// cloned with Clone it for a pinned repository with no clone, Resolve on GitHub for a
+// secret whose fix merged, and each of its alerts.
+function Drawer({
+  id,
+  card,
+  row,
+  tab,
+  actions,
+}: {
+  id: string
+  card: SecurityCard
+  row: SecurityRow
+  tab: SecurityTab
+  actions: SecurityActions
+}) {
+  const repo = repoName(row)
+  const resolve = [row.context, ...row.lines].some((c) => c.state === 'resolve')
+
+  return (
+    <div id={id} data-drawer className="ml-4 flex flex-col gap-2.5 border-l border-border py-2 pr-1 pl-3 text-xs">
+      <ul aria-label={`What is happening about it on ${repo}`} className="flex flex-col gap-1.5">
+        {[row.context, ...row.lines].map((ctx, i) => (
+          <ContextItem
+            key={`${ctx.state}-${String(i)}`}
+            ctx={ctx}
+            card={card}
+            stillWaiting={row.stillWaiting}
+            actions={actions}
+          />
+        ))}
+      </ul>
+      {!row.cloned && (
+        <p className="flex flex-wrap items-center gap-2 text-muted">
+          <span>
+            Not cloned: {repo} is pinned, and its alerts read from GitHub. A fix needs a clone, in {actions.cloneWhere}.
+          </span>
+          <CloneIt repo={repo} actions={actions} />
+        </p>
+      )}
+      {row.problem !== '' && (
+        <p className="text-warning">
+          GitHub didn’t list this repository’s alerts on the last read: {row.problem}. It shows those it last listed.
+        </p>
+      )}
+      {row.truncated && (
+        <p className="text-muted">GitHub counts more open here than it listed; the rest are on GitHub alone.</p>
+      )}
+      {resolve && (
+        <p className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              openExternal(row.alerts[0]?.url ?? '')
+            }}
+            className={smallButtonClass}
+          >
+            Resolve on GitHub
+          </button>
+          <span className="text-muted">Mark it revoked there once the provider says it no longer works.</span>
+        </p>
+      )}
+      <ul aria-label={`${counted(row.alerts.length, 'alert', 'alerts')} on ${repo}`} className="flex flex-col gap-1.5">
+        {row.alerts.map((a) => (
+          <AlertItem key={a.key} alert={a} card={card} row={row} tab={tab} actions={actions} />
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+// readProblem reports a row whose list's last read didn't list it: refused, not found,
+// refused for want of a scope, or failed. It shows the alerts last listed, never none.
+function readProblem(row: SecurityRow): boolean {
+  return row.read !== 'listed' && row.read !== 'unread' && row.read !== 'disabled'
+}
+
+// rowToggles finds every row's chevron, in the order the page shows them.
+function rowToggles(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>('[data-security-toggle]'))
+}
+
+export interface SecurityRowLineProps {
+  card: SecurityCard
+  row: SecurityRow
+  tab: SecurityTab
+  open: boolean
+  onToggle: () => void
+  actions: SecurityActions
+}
+
+// SecurityRowLine is one repository's row on a card, as the Worktrees view's rows are,
+// unfolding into a drawer: its state's dot and name, its repository (pinned marked, Not
+// cloned with Clone it), what is happening there in a few words, can't be read when its
+// list's last read didn't list it, its newest alert's age, and the chevron, whose → and ←
+// unfold and fold it and ↑ ↓ move between rows.
+export function SecurityRowLine({ card, row, tab, open, onToggle, actions }: SecurityRowLineProps) {
+  const drawerId = useId()
+  const repo = repoName(row)
+  const line = contextLine(row.context, card.kind, row.stillWaiting)
+  const first = row.alerts[0]
+  const said = row.state === 'todo' && first !== undefined ? alertWhere(first) : line.text
+
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if ((e.key === 'ArrowRight' && !open) || (e.key === 'ArrowLeft' && open)) {
+      e.preventDefault()
+      onToggle()
+
+      return
+    }
+
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const toggles = rowToggles()
+      const next = toggles[toggles.indexOf(e.currentTarget) + (e.key === 'ArrowDown' ? 1 : -1)]
+
+      if (next !== undefined) {
+        e.preventDefault()
+        next.focus()
+      }
+    }
+  }
+
+  return (
+    <li data-row={repo} data-open={open || undefined} className="group flex flex-col">
+      <div className="flex min-h-7.5 items-center gap-2.5 rounded-md py-0.5 pr-0.5 pl-1.5 text-xs group-data-open:bg-raised/75 hover:bg-raised/60">
+        <StateTag state={row.state} />
+        <span className="inline-flex min-w-0 shrink items-center gap-1 text-control">
+          <span className="truncate">
+            <span className="text-muted">{row.owner}/</span>
+            <span className="font-medium text-text">{row.name}</span>
+          </span>
+          {row.pinned && (
+            <span role="img" aria-label="Pinned" title="Pinned" className="inline-flex text-accent">
+              <PinIcon filled className="size-3" />
+            </span>
+          )}
+        </span>
+        {!row.cloned && (
+          <span
+            title={`Pinned without a clone: its alerts read from GitHub, and a fix clones it into ${actions.cloneWhere} first`}
+            className={`${tagClass} text-warning`}
+          >
+            Not cloned
+          </span>
+        )}
+        {readProblem(row) && (
+          <span title={row.problem} className={`${tagClass} text-warning`}>
+            Can’t be read
+          </span>
+        )}
+        {row.stillWaiting && <span className={`${tagClass} text-warning`}>Still waiting after a day</span>}
+        {row.severity !== card.severity && <span className="text-muted">{severityLabels[row.severity]}</span>}
+        <span className="min-w-0 flex-1 truncate text-muted" title={said}>
+          {said}
+        </span>
+        <SessionPill ctx={row.context} agents={actions.agents} />
+        {!row.cloned && <CloneIt repo={repo} actions={actions} />}
+        {actions.onFix !== undefined &&
+          tab === 'open' &&
+          (row.state === 'todo' || row.state === 'dependabot-failed') && (
+            <button
+              type="button"
+              onClick={() => {
+                actions.onFix?.(card, repo)
+              }}
+              className={ghostButtonClass}
+            >
+              Fix…
+            </button>
+          )}
+        <span className="shrink-0 text-muted tabular-nums" title={formatFull(row.newestAt)}>
+          <RelativeTime iso={row.newestAt} show={formatAgo} />
+        </span>
+        <button
+          type="button"
+          data-security-toggle
+          aria-expanded={open}
+          aria-controls={open ? drawerId : undefined}
+          aria-label={`${open ? 'Fold' : 'Unfold'} ${repo}`}
+          onClick={onToggle}
+          onKeyDown={onKeyDown}
+          className={smallIconButtonClass}
+        >
+          <ChevronRightIcon className={`size-3.5 motion-safe:transition-transform ${open ? 'rotate-90' : ''}`} />
+        </button>
+      </div>
+      {open && <Drawer id={drawerId} card={card} row={row} tab={tab} actions={actions} />}
+    </li>
+  )
+}

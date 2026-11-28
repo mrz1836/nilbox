@@ -381,6 +381,51 @@ describe('AppHeader', () => {
     expect(scripts).not.toHaveAttribute('title')
   })
 
+  it('shows the Security tab after Autopilot while Security alerts is on, marked Beta, counting its cards to do', async () => {
+    const { onViewChange } = renderHeader({
+      autopilot: { count: 0, attention: false, failed: false, title: '', live: 'off' },
+      security: { badge: 2 },
+    })
+
+    const views = within(screen.getByRole('navigation', { name: 'Views' })).getAllByRole('button')
+    expect(views.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Inbox',
+      'Notifications',
+      'Autopilot',
+      'Security',
+      'Worktrees',
+      'Prompts',
+    ])
+
+    const tab = screen.getByRole('button', { name: 'Security' })
+    expect(within(tab).getByText('Beta')).toBeInTheDocument()
+    expect(screen.getByTestId('security-count')).toHaveTextContent('2')
+    expect(tab).toHaveAttribute('title', '2 cards to do')
+
+    await userEvent.click(tab)
+    expect(onViewChange).toHaveBeenCalledWith('security')
+  })
+
+  it('shows no Security tab while Security alerts is off, and no count while nothing asks', () => {
+    const { unmount } = renderAt(
+      <AppHeader
+        view="inbox"
+        onViewChange={vi.fn()}
+        account={account()}
+        gauge={null}
+        onOpenSettings={vi.fn()}
+        security={null}
+      />,
+    )
+
+    expect(screen.queryByRole('button', { name: 'Security' })).not.toBeInTheDocument()
+    unmount()
+
+    renderHeader({ security: { badge: 0 } })
+    expect(screen.getByRole('button', { name: 'Security' })).toBeInTheDocument()
+    expect(screen.queryByTestId('security-count')).not.toBeInTheDocument()
+  })
+
   it('shows the Autopilot tab while Autopilot is on, marked Beta, with nothing else on it while nothing is going', () => {
     renderHeader({ autopilot: { count: 0, attention: false, failed: false, title: '', live: 'off' } })
 

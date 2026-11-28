@@ -685,10 +685,30 @@ export type DefaultOffer = NonNullLists<prompts.DefaultOffer>
 export type DefaultSlot = prompts.DefaultSlot
 export type PromptAlertKind = prompts.AlertKind
 export type AlertDefaults = NonNullLists<prompts.AlertDefaults>
+// The Security tab (Labs): its cards in each list, in the Level order, and each list as the
+// tab shows it in the order the user chose (shown, in sections, which Go orders); a card's
+// rows, each repository's, with what is happening about its alerts there (its context and
+// lines); the sweep's status; the inbox's pull requests that relate to an alert, each with
+// a chip per card; and what a triage sets aside. The closed sets of values are Go's own.
 export type SecurityView = NonNullLists<secalerts.View>
 export type SecurityCard = NonNullLists<secalerts.Card>
 export type SecurityAlert = NonNullLists<secalerts.Alert>
 export type SecurityAlertKind = secalerts.Kind
+export type SecuritySection = NonNullLists<secalerts.Section>
+export type SecurityRow = NonNullLists<secalerts.Row>
+export type SecurityContext = NonNullLists<secalerts.Context>
+export type SecurityPull = NonNullLists<secalerts.PullContext>
+export type SecurityRowState = secalerts.RowState
+export type SecuritySeverity = secalerts.Severity
+export type SecuritySortOrder = secalerts.SortOrder
+export type SecurityValidity = secalerts.Validity
+export type SecurityList = secalerts.List
+export type SecurityRead = secalerts.Read
+export type SecurityStatus = NonNullLists<secalerts.Status>
+export type SecurityTarget = secalerts.Target
+export type SecurityRelated = NonNullLists<secalerts.Related>
+export type SecurityRelatedItem = NonNullLists<secalerts.RelatedItem>
+export type SecurityChipInfo = NonNullLists<secalerts.Chip>
 export type PromptExport = NonNullLists<prompts.ExportResult>
 
 // A backup of the user's whole setup, in Settings: what one export wrote, what importing
@@ -964,6 +984,9 @@ export const {
   Preview: previewLaunch,
   CloneTarget: cloneTarget,
   Clone: cloneRepo,
+  // CloneRepo clones a repository by its owner/name, on the user's click alone: the
+  // Security tab's Clone it, on a pinned repository the inbox may never have held.
+  CloneRepo: cloneRepository,
   LinkClone: linkClone,
   Resume: resumeSession,
   TakeOver: takeOverRun,
@@ -1072,8 +1095,21 @@ export const {
 } = narrow(prompts.Service)
 
 // The Security tab's alerts as it shows them, read from what its sweeps stored and empty
-// while it is off, which the prompt editor previews a prompt for security alerts with.
-export const { Cards: securityCards } = narrow(secalerts.Service)
+// while it is off, which the prompt editor previews a prompt for security alerts with too;
+// the sweep's status, and Check now, which sweeps at once; the user's own triage, on this
+// Mac alone, each returning the view; the order kept across launches, returning the view in
+// it; and the inbox's pull requests that relate to an alert, for their chip. None writes to
+// GitHub.
+export const {
+  Cards: securityCards,
+  Status: securityStatus,
+  CheckNow: checkSecurityNow,
+  Snooze: snoozeSecurity,
+  Dismiss: dismissSecurity,
+  Restore: restoreSecurity,
+  SetSortOrder: setSecuritySortOrder,
+  Related: securityRelated,
+} = narrow(secalerts.Service)
 
 export const { Export: exportBackup, Preview: previewBackup, Import: importBackup } = narrow(backup.Service)
 
@@ -1163,6 +1199,9 @@ export const {
   SetGitHubNotificationTrigger: setGitHubNotificationTrigger,
   SetGitHubNotificationAction: setGitHubNotificationAction,
   SetUpdateMode: setUpdateMode,
+  SetSecurityEnabled: setSecurityEnabled,
+  SetSecurityGenericSecrets: setSecurityGenericSecrets,
+  SetSecuritySweepInterval: setSecuritySweepInterval,
   SetAutopilotEnabled: setAutopilotEnabled,
   SetAutopilotPaused: setAutopilotPaused,
   SetAutopilotDefaultMode: setAutopilotDefaultMode,

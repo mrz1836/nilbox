@@ -1,0 +1,233 @@
+import { describe, expect, it } from 'vitest'
+
+import type { SecurityContext } from '../platform'
+import { securityAlert, securityCard, securityRow, securityStatus, securityView } from '../test/fixtures'
+import {
+  alertWhere,
+  asks,
+  badgeTitle,
+  capabilityLine,
+  cardEdge,
+  cardLine,
+  cardTrack,
+  contextLine,
+  findCard,
+  findCardByURL,
+  pullWords,
+  secretFlags,
+  secretSteps,
+  statesLine,
+  trackSentence,
+  triageWords,
+  unreadableLine,
+  whatFixes,
+} from './security'
+
+// context is a row's context in state, with overrides.
+function context(state: SecurityContext['state'], overrides: Partial<SecurityContext> = {}): SecurityContext {
+  return { state, pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '', ...overrides }
+}
+
+// pull is a related pull request, numbered number, related by by.
+function pull(number: number, by: 'fix' | 'dependabot' | 'bump', overrides = {}) {
+  return {
+    number,
+    url: `https://github.com/acme-org/example-repo/pull/${String(number)}`,
+    state: 'open' as const,
+    by,
+    mergedAt: '',
+    itemId: 0,
+    title: '',
+    checks: '',
+    checksFailing: false,
+    review: '',
+    autoMergePending: false,
+    mergeBot: '',
+    bumpsTo: '',
+    ...overrides,
+  }
+}
+
+// advisory is an advisory's card on repos repositories, its rows in states.
+function advisoryCard(...states: SecurityContext['state'][]) {
+  return securityCard({
+    repos: states.length,
+    advisory: {
+      ghsa: 'GHSA-2c6m-9xrv-q8fj',
+      cves: ['CVE-2026-1'],
+      summary: 'Excessive memory use',
+      url: 'https://github.com/advisories/GHSA-2c6m-9xrv-q8fj',
+      package: 'golang.org/x/net',
+      ecosystem: 'GO',
+      vulnerableRange: '< 0.31.0',
+      patchedVersion: '0.31.0',
+    },
+    rows: states.map((state, i) => securityRow({ name: `repo-${String(i)}`, state, context: context(state) })),
+    states: [...new Set(states)].map((state) => ({ state, count: states.filter((s) => s === state).length })),
+  })
+}
+
+describe('the Security tab’s words', () => {
+  it('sums a card up in one line, from its counts', () => {
+    const card = advisoryCard('fixing', 'fixing', 'fixing', 'fix-open', 'dependabot-open', 'dependabot-open', 'todo')
+
+    expect(statesLine(card)).toBe('3 fixing, 1 PR open, 2 Dependabot PRs, 1 to do')
+    expect(cardLine(card)).toBe(
+      'golang.org/x/net · high · fixed in 0.31.0 · 7 repositories: 3 fixing, 1 PR open, 2 Dependabot PRs, 1 to do.',
+    )
+    expect(cardLine(advisoryCard('todo'))).toBe('golang.org/x/net · high · fixed in 0.31.0 · acme-org/repo-0: 1 to do.')
+  })
+
+  it('names a card by what fixes it', () => {
+    expect(whatFixes(advisoryCard('todo'))).toBe('golang.org/x/net')
+    expect(
+      whatFixes(
+        securityCard({ kind: 'code-scanning', rule: { tool: 'CodeQL', id: 'go/xss', name: 'XSS', description: '' } }),
+      ),
+    ).toBe('CodeQL go/xss')
+    expect(
+      whatFixes(
+        securityCard({
+          kind: 'secret-scanning',
+          secret: { type: 'slack_api_token', typeName: 'Slack API Token', generic: false, provider: 'Slack' },
+        }),
+      ),
+    ).toBe('Slack API Token')
+    expect(cardLine(securityCard({ kind: 'secret-scanning', developmentOnly: false }))).toMatch(/^Leaked secret · /)
+  })
+
+  it('colors the edge for whose move it is: the user’s, an agent’s, or someone else’s', () => {
+    expect(cardEdge(advisoryCard('fixing', 'todo'), 'open')).toBe('yours')
+    expect(cardEdge(advisoryCard('fixing', 'fix-open'), 'open')).toBe('agent')
+    expect(cardEdge(advisoryCard('waiting', 'dependabot-open'), 'open')).toBe('waiting')
+    expect(cardEdge(advisoryCard('resolve'), 'open')).toBe('yours')
+    expect(cardEdge(advisoryCard('todo'), 'snoozed')).toBe('none')
+    expect(asks('dependabot-failed')).toBe(true)
+    expect(asks('waiting')).toBe(false)
+  })
+
+  it('draws where the fix stands, step by step', () => {
+    expect(cardTrack(advisoryCard('todo')).map((s) => s.look)).toEqual(['none', 'none', 'none'])
+    expect(cardTrack(advisoryCard('fixing', 'todo')).map((s) => s.look)).toEqual(['running', 'none', 'none'])
+    expect(cardTrack(advisoryCard('fix-open')).map((s) => s.look)).toEqual(['ok', 'running', 'none'])
+    expect(cardTrack(advisoryCard('waiting')).map((s) => s.look)).toEqual(['ok', 'ok', 'waiting'])
+    expect(cardTrack(advisoryCard('resolve')).map((s) => s.look)).toEqual(['ok', 'ok', 'held'])
+    expect(trackSentence(advisoryCard('fixing', 'fix-open', 'waiting'))).toBe(
+      '1 being fixed, 1 pull request open, 1 merged, waiting',
+    )
+    expect(trackSentence(advisoryCard('todo'))).toBe('No fix under way yet')
+
+    const failing = advisoryCard('dependabot-open')
+    failing.rows[0] = securityRow({
+      state: 'dependabot-open',
+      context: context('dependabot-open', { pull: pull(12, 'dependabot', { checksFailing: true }) }),
+    })
+    expect(cardTrack(failing)[1]?.look).toBe('bad')
+  })
+
+  it('words what is happening about an alert there', () => {
+    expect(pullWords(context('dependabot-open', { pull: pull(12, 'dependabot') }))).toBe('Dependabot #12')
+    expect(contextLine(context('fix-open', { pull: pull(123, 'fix', { checks: 'SUCCESS' }) }), 'dependabot')).toEqual({
+      text: '#123 is open',
+      detail: 'checks passing',
+    })
+    expect(
+      contextLine(
+        context('dependabot-open', { pull: pull(12, 'dependabot', { checksFailing: true, autoMergePending: true }) }),
+        'dependabot',
+      ),
+    ).toEqual({ text: 'Dependabot #12 is open', detail: 'checks failing · auto-merge pending' })
+    expect(contextLine(context('bumped', { pull: pull(45, 'bump', { bumpsTo: '0.31.0' }) }), 'dependabot').text).toBe(
+      '#45 bumps it to 0.31.0',
+    )
+    expect(contextLine(context('waiting', { pull: pull(123, 'fix') }), 'dependabot', true)).toEqual({
+      text: '#123 merged · waiting for GitHub to close the alert',
+      detail: 'Still waiting after a day',
+    })
+    expect(contextLine(context('waiting', { pull: pull(31, 'fix') }), 'code-scanning').text).toBe(
+      '#31 merged · waiting for the next analysis',
+    )
+    expect(contextLine(context('resolve', { pull: pull(58, 'fix') }), 'secret-scanning').text).toBe(
+      '#58 merged · resolve the alert on GitHub',
+    )
+    expect(
+      contextLine(
+        context('dependabot-failed', { dependabotError: { type: 'x', title: 'The update isn’t possible' } }),
+        'dependabot',
+      ).text,
+    ).toBe('Dependabot couldn’t: The update isn’t possible')
+    expect(
+      contextLine(context('routine', { routine: { id: 1, name: 'Fix checks', next: 'when they fail' } }), 'dependabot'),
+    ).toEqual({ text: '⚡ Fix checks', detail: 'when they fail' })
+    expect(contextLine(context('dismissed'), 'dependabot').detail).toBe('GitHub still has it open')
+  })
+
+  it('says where an alert is, and never the secret', () => {
+    expect(alertWhere(securityAlert())).toBe('go.mod requires = 0.30.0')
+    expect(alertWhere(securityAlert({ scope: 'development' }))).toBe('go.mod requires = 0.30.0 · development')
+    expect(
+      alertWhere(
+        securityAlert({
+          manifestPath: '',
+          moreLocations: true,
+          location: { path: 'config.yml', startLine: 3, endLine: 3, commit: 'abc' },
+        }),
+      ),
+    ).toBe('config.yml:3 and more places')
+    expect(alertWhere(securityAlert({ manifestPath: '' }))).toBe('')
+    expect(secretFlags(securityAlert({ publiclyLeaked: true, multiRepo: true, pushProtectionBypassed: true }))).toEqual(
+      ['Leaked publicly', 'In other repositories', 'Push protection bypassed'],
+    )
+    expect(
+      secretSteps(
+        securityCard({ secret: { type: 'github_pat', typeName: 'GitHub PAT', generic: false, provider: 'GitHub' } }),
+      ),
+    ).toEqual([
+      'Revoke it at GitHub',
+      'Remove it from the code, never rewriting history',
+      'Resolve the alert on GitHub',
+    ])
+    expect(secretSteps(securityCard())[0]).toBe('Revoke it where it was issued')
+  })
+
+  it('finds a card by its key or a page of it, the open list first', () => {
+    const view = securityView()
+
+    expect(findCard(view, 'dependabot:GHSA-2c6m-9xrv-q8fj')).toEqual({
+      tab: 'open',
+      key: 'dependabot:GHSA-2c6m-9xrv-q8fj',
+    })
+    expect(findCard(view, 'code-scanning:CodeQL/go/clear-text-logging')?.tab).toBe('snoozed')
+    expect(findCard(view, 'nope')).toBeNull()
+    expect(findCardByURL(view, 'https://github.com/acme-org/example-repo/security/dependabot/7')).toEqual({
+      tab: 'open',
+      key: 'dependabot:GHSA-2c6m-9xrv-q8fj',
+    })
+    expect(findCardByURL(view, '')).toBeNull()
+    expect(findCardByURL(view, 'https://github.com/elsewhere')).toBeNull()
+  })
+
+  it('says what the sweep learned, and what it can’t read, never as clean', () => {
+    expect(capabilityLine(securityStatus())).toMatch(/^Dependabot alerts on 3 of 3 repositories/)
+    expect(capabilityLine(securityStatus({ summary: '', sweeping: true }))).toBe('Reading your repositories’ alerts…')
+    expect(capabilityLine(securityStatus({ summary: '' }))).toBe('No sweep has read your repositories yet.')
+    expect(capabilityLine(null)).toBe('')
+    expect(
+      unreadableLine(
+        securityStatus({
+          unreadable: [
+            { owner: 'octo-user', name: 'notes', list: 'code-scanning', read: 'refused', problem: 'Not accessible' },
+            { owner: 'octo-user', name: 'notes', list: 'secret-scanning', read: 'needs-scope', problem: '' },
+          ],
+        }),
+      ),
+    ).toEqual([
+      'Code scanning can’t be read on octo-user/notes: Not accessible',
+      'Secret scanning can’t be read on octo-user/notes',
+    ])
+    expect(badgeTitle(0)).toBe('Nothing to do')
+    expect(badgeTitle(2)).toBe('2 cards to do')
+    expect(triageWords('snooze', 'golang.org/x/net', 3)).toBe('Snoozed golang.org/x/net for 3 days')
+    expect(triageWords('dismiss', 'golang.org/x/net')).toBe('Dismissed golang.org/x/net on this Mac')
+  })
+})

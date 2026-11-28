@@ -195,6 +195,10 @@ import type {
   UpdateStatus,
   SecurityAlert,
   SecurityCard,
+  SecurityChipInfo,
+  SecurityRelated,
+  SecurityRow,
+  SecurityStatus,
   SecurityView,
 } from '../platform'
 
@@ -2034,6 +2038,76 @@ function securityLists(overrides: Partial<SecurityView>): Omit<SecurityView, 'sh
     order: 'level',
     ...overrides,
   }
+}
+
+// securityRow is a card's row on owner/name, to do, holding alerts.
+export function securityRow(overrides: Partial<SecurityRow> = {}, alerts = [securityAlert()]): SecurityRow {
+  return {
+    owner: 'acme-org',
+    name: 'example-repo',
+    cloned: true,
+    pinned: false,
+    read: 'listed',
+    problem: '',
+    truncated: false,
+    severity: 'high',
+    newestAt: '2026-11-20T09:00:00Z',
+    state: 'todo',
+    context: { state: 'todo', pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
+    lines: [],
+    stillWaiting: false,
+    developmentOnly: false,
+    alerts,
+    ...overrides,
+  }
+}
+
+// securityStatus is the Security tab's sweep, on, having read three repositories, nothing
+// it couldn't read.
+export function securityStatus(overrides: Partial<SecurityStatus> = {}): SecurityStatus {
+  return {
+    enabled: true,
+    sweeping: false,
+    sweptAt: '2026-06-15T11:50:00Z',
+    error: '',
+    repos: 3,
+    open: 2,
+    summary: 'Dependabot alerts on 3 of 3 repositories, code scanning on 2, secret scanning on 2. 2 alerts open.',
+    lists: [
+      { list: 'dependabot', enabled: 3, disabled: 0, unknown: 0, unreadable: 0 },
+      { list: 'code-scanning', enabled: 2, disabled: 1, unknown: 0, unreadable: 0 },
+      { list: 'secret-scanning', enabled: 2, disabled: 1, unknown: 0, unreadable: 0 },
+    ],
+    unreadable: [],
+    scopes: [],
+    heldUntil: '',
+    ...overrides,
+  }
+}
+
+// securityChip is the chip of the Dependabot card securityCard is, on a pull request
+// Dependabot opened for it.
+export function securityChip(overrides: Partial<SecurityChipInfo> = {}): SecurityChipInfo {
+  return {
+    cardKey: 'dependabot:GHSA-2c6m-9xrv-q8fj',
+    kind: 'dependabot',
+    by: 'dependabot',
+    severity: 'high',
+    ghsa: 'GHSA-2c6m-9xrv-q8fj',
+    tool: '',
+    ruleId: '',
+    secretType: '',
+    summary: 'golang.org/x/net: excessive memory use in an HTTP/2 server',
+    url: 'https://github.com/advisories/GHSA-2c6m-9xrv-q8fj',
+    fixed: false,
+    ...overrides,
+  }
+}
+
+// securityRelated is the inbox's pull requests that relate to an alert: the item with id,
+// with chips, the Security tab on.
+export function securityRelated(id = 1, chips = [securityChip()]): SecurityRelated {
+  return { enabled: true, pulls: [{ itemId: id, repo: 'acme-org/example-repo', number: 12, chips }] }
 }
 
 // prompts is a small library: two pull request prompts, an issue prompt, and one for both.

@@ -188,8 +188,9 @@ describe('matchSettings', () => {
     expect(sectionInfo.backup.label).toBe('Back up and restore')
   })
 
-  it('finds Autopilot (beta) in Labs, which says what it is for', () => {
-    expect(found('beta')).toEqual([['labs', 1]])
+  it('finds Autopilot (beta) and Security alerts (beta) in Labs, which say what they are for', () => {
+    expect(found('beta')).toEqual([['labs', 2]])
+    expect(matchSettings('Dependabot')?.isMatch('labs', 'Security alerts (beta)')).toBe(true)
     expect(matchSettings('experimental')?.isMatch('labs', 'Autopilot (beta)')).toBe(true)
     expect(sectionInfo.labs.label).toBe('Labs')
     expect(sectionInfo.labs.description).toContain(brand.name)

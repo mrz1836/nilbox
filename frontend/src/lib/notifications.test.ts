@@ -23,6 +23,7 @@ import {
   opensAutopilot,
   opensBudget,
   opensRun,
+  opensSecurity,
   opensUpdate,
   quickViewMax,
   securityKinds,
@@ -111,9 +112,17 @@ describe('notifications', () => {
               ? 'budget'
               : opensUpdate(notification({ kind }))
                 ? 'update'
-                : 'item',
+                : opensSecurity(notification({ kind }))
+                  ? 'security'
+                  : 'item',
       ]),
     )
+  })
+
+  it('opens a Security tab’s entry as its card, every other kind as its own', () => {
+    expect(securityKinds.map((k) => opensSecurity(notification({ kind: k.kind })))).toEqual([true, true, true, true])
+    expect(opensSecurity(notification({ kind: 'run_failed' }))).toBe(false)
+    expect(opensSecurity(notification())).toBe(false)
   })
 
   it('heads an Autopilot alert by its routine, and every other entry by its kind', () => {

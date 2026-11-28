@@ -96,9 +96,9 @@ describe('RateGauge', () => {
     ).toBeInTheDocument()
     unmount()
 
-    const rest = renderGauge(budgetGauge({ core: reading({ used: 30, spent: 1, purposes: purposes(1) }) }))
+    const view = renderGauge(budgetGauge({ core: reading({ used: 30, spent: 1, purposes: purposes(1) }) }))
     expect(screen.getByText('Security alerts: 1 REST request since each budget last refilled')).toBeInTheDocument()
-    rest.unmount()
+    view.unmount()
 
     renderGauge(budgetGauge({ graphql: reading({ used: 20, spent: 18 }) }))
     expect(screen.queryByText(/Security alerts/)).not.toBeInTheDocument()

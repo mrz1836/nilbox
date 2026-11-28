@@ -401,7 +401,11 @@ export function SettingsView({
                   (settings === null ? loading : <SensitiveFilesSection settings={settings} onSaved={onSaved} />)}
                 {section === 'integrations' && <IntegrationsSection settings={settings} onSaved={onSaved} />}
                 {section === 'labs' &&
-                  (settings === null ? loading : <LabsSection settings={settings} onSaved={onSaved} />)}
+                  (settings === null ? (
+                    loading
+                  ) : (
+                    <LabsSection settings={settings} onSaved={onSaved} onLaunchChanged={onLaunchChanged} />
+                  ))}
                 {section === 'backup' && (
                   <BackupSection
                     onSaved={onSaved}

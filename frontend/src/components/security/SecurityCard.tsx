@@ -1,0 +1,281 @@
+import { useState } from 'react'
+
+import {
+  cardEdge,
+  cardLine,
+  cardTrack,
+  repoName,
+  secretFlags,
+  trackSentence,
+  whatFixes,
+  type SecurityTab,
+} from '../../lib/security'
+import { snoozeChoices, snoozeLength } from '../../lib/triage'
+import { openExternal, type SecurityCard, type SecurityContext, type SecurityPull } from '../../platform'
+import { edgeBar } from '../card/CardParts'
+import { ghostButtonClass, primaryButtonClass, smallButtonClass } from '../controls'
+import { MoreIcon, ShieldAlertIcon } from '../icons'
+import { MenuButton, type MenuItem } from '../Menu'
+import { Chip, KindChip, SecurityTrack, SessionPill, SeverityChip, ValidityChip } from './parts'
+import { SecurityRowLine, type SecurityActions } from './SecurityRow'
+
+// cardURL is a card's page on GitHub: an advisory's, or its one alert's, or its first's.
+export function cardURL(card: SecurityCard): string {
+  return card.advisory?.url || card.rows[0]?.alerts[0]?.url || ''
+}
+
+// NextMove is a card's next move, its primary button: Fix… while a row is to do and the
+// Fix dialog can open, Resolve on GitHub for a secret whose fix merged, the related pull
+// request open, or Open on GitHub.
+interface NextMove {
+  label: string
+  title: string
+  act: () => void
+}
+
+// firstContext is the first context of the card's rows in state, with its row.
+function firstContext(card: SecurityCard, states: readonly SecurityContext['state'][]) {
+  for (const row of card.rows) {
+    for (const ctx of [row.context, ...row.lines]) {
+      if (states.includes(ctx.state)) {
+        return { row, ctx }
+      }
+    }
+  }
+
+  return null
+}
+
+// nextMove is a card's primary in the tab it shows in.
+function nextMove(card: SecurityCard, tab: SecurityTab, actions: SecurityActions): NextMove {
+  const open: NextMove = {
+    label: 'Open on GitHub',
+    title: 'Open it on GitHub',
+    act: () => {
+      openExternal(cardURL(card))
+    },
+  }
+
+  if (tab !== 'open') {
+    return open
+  }
+
+  const resolve = firstContext(card, ['resolve'])
+
+  if (resolve !== null) {
+    return {
+      label: 'Resolve on GitHub',
+      title: 'A secret never closes on a merge: mark it revoked on GitHub',
+      act: () => {
+        openExternal(resolve.row.alerts[0]?.url ?? cardURL(card))
+      },
+    }
+  }
+
+  const todo = card.rows.find((r) => r.state === 'todo' || r.state === 'dependabot-failed')
+  const fix = actions.onFix
+
+  if (todo !== undefined && fix !== undefined) {
+    return {
+      label: 'Fix…',
+      title: 'Choose the repositories to fix, and launch an agent on each',
+      act: () => {
+        fix(card, repoName(todo))
+      },
+    }
+  }
+
+  const pull = firstContext(card, ['fix-open', 'dependabot-open', 'bumped'])?.ctx.pull
+
+  if (pull !== undefined && pull !== null) {
+    return {
+      label: `Open #${String(pull.number)}`,
+      title: pull.itemId > 0 ? 'Open it in the review sheet' : 'Open it on GitHub',
+      act: () => {
+        actions.onOpenPull(pull)
+      },
+    }
+  }
+
+  return open
+}
+
+// triageItems are a card's menu: its snooze lengths, Dismiss, or Bring back once set
+// aside, and Open on GitHub.
+function triageItems(card: SecurityCard, tab: SecurityTab, actions: SecurityActions): MenuItem[] {
+  const target = { of: 'card' as const, key: card.key }
+  const name = whatFixes(card)
+  const open: MenuItem = {
+    label: 'Open on GitHub',
+    divided: true,
+    onSelect: () => {
+      openExternal(cardURL(card))
+    },
+  }
+
+  if (tab !== 'open') {
+    return [
+      {
+        label: 'Bring back',
+        onSelect: () => {
+          actions.onRestore(target, name)
+        },
+      },
+      open,
+    ]
+  }
+
+  return [
+    ...snoozeChoices.map((days) => ({
+      label: `Snooze for ${snoozeLength(days)}`,
+      hint: days === actions.snoozeDays ? 'Default' : undefined,
+      onSelect: () => {
+        actions.onSnooze(target, name, days)
+      },
+    })),
+    {
+      label: 'Dismiss on this Mac',
+      divided: true,
+      title: 'GitHub never hears: the alert stays open there',
+      onSelect: () => {
+        actions.onDismiss(target, name)
+      },
+    },
+    open,
+  ]
+}
+
+export interface SecurityCardViewProps {
+  card: SecurityCard
+  tab: SecurityTab
+  actions: SecurityActions
+  // highlighted marks the card a click elsewhere asked for: the menu bar, a banner, or a
+  // pull request's chip.
+  highlighted?: boolean
+}
+
+// SecurityCardView is one card of the Security tab, in the inbox card's anatomy: the edge
+// down its left side in the color of whose move it is (the user's, an agent's in blue, or
+// someone else's), its title with its chips (severity, kind, development only, and for a
+// secret whether it still works and where it leaked), one line of why from its counts,
+// the track of where its fix stands, its next move with the agent's session beside it, and
+// its menu (Snooze, Dismiss, Bring back, Open on GitHub); then a row per repository, each
+// unfolding into its drawer. Never the secret itself.
+export function SecurityCardView({ card, tab, actions, highlighted = false }: SecurityCardViewProps) {
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
+  const move = nextMove(card, tab, actions)
+  const session = firstContext(card, ['fixing', 'session'])
+  const secret = card.kind === 'secret-scanning'
+  const firstAlert = card.rows[0]?.alerts[0]
+
+  const toggle = (repo: string) => {
+    setOpen((was) => {
+      const next = new Set(was)
+
+      if (next.has(repo)) {
+        next.delete(repo)
+      } else {
+        next.add(repo)
+      }
+
+      return next
+    })
+  }
+
+  return (
+    <li
+      data-card={card.key}
+      data-highlighted={highlighted || undefined}
+      aria-label={card.title}
+      className="relative scroll-mt-12 rounded-lg border border-border bg-surface py-2.5 pr-2.5 pl-4 shadow-card data-highlighted:ring-2 data-highlighted:ring-accent/45"
+    >
+      <span
+        aria-hidden="true"
+        data-edge={cardEdge(card, tab)}
+        className={`absolute top-2 bottom-2 left-1.5 w-0.75 rounded-sm ${edgeBar[cardEdge(card, tab)]}`}
+      />
+      <div className="flex items-start gap-3">
+        <ShieldAlertIcon className={`mt-0.5 size-4 shrink-0 ${secret ? 'text-danger' : 'text-muted'}`} />
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <h3 className="min-w-0 truncate text-body-lg font-semibold">{card.title}</h3>
+            <SeverityChip severity={card.severity} />
+            <KindChip kind={card.kind} tool={card.rule?.tool ?? ''} />
+            {card.developmentOnly && (
+              <Chip tone="muted" title="Each alert is on a dependency needed only to develop">
+                Development only
+              </Chip>
+            )}
+            {secret && firstAlert !== undefined && <ValidityChip validity={firstAlert.validity} />}
+            {secret &&
+              firstAlert !== undefined &&
+              secretFlags(firstAlert).map((f) => (
+                <Chip key={f} tone="danger">
+                  {f}
+                </Chip>
+              ))}
+            {card.advisory?.ghsa !== undefined && card.advisory.ghsa !== '' && (
+              <span className="font-mono text-caption text-muted">{card.advisory.ghsa}</span>
+            )}
+          </div>
+          <p data-line className="mt-1 truncate text-xs text-muted" title={cardLine(card)}>
+            {cardLine(card)}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <SecurityTrack steps={cardTrack(card)} sentence={trackSentence(card)} />
+          <button
+            type="button"
+            title={move.title}
+            onClick={move.act}
+            className={move.label === 'Fix…' ? primaryButtonClass : smallButtonClass}
+          >
+            {move.label}
+          </button>
+          {session !== null && <SessionPill ctx={session.ctx} agents={actions.agents} />}
+          <MenuButton
+            label={`More for ${card.title}`}
+            title="Snooze, dismiss, or open it on GitHub"
+            items={() => triageItems(card, tab, actions)}
+            className={ghostButtonClass}
+          >
+            <MoreIcon className="size-3.5" />
+          </MenuButton>
+        </div>
+      </div>
+      <ul aria-label={`Repositories with ${card.title}`} className="mt-2 flex flex-col gap-0.5">
+        {card.rows.map((row) => {
+          const repo = repoName(row)
+
+          return (
+            <SecurityRowLine
+              key={repo}
+              card={card}
+              row={row}
+              tab={tab}
+              open={open.has(repo)}
+              onToggle={() => {
+                toggle(repo)
+              }}
+              actions={actions}
+            />
+          )
+        })}
+      </ul>
+    </li>
+  )
+}
+
+// openPullWith opens a related pull request: the review sheet through onShowItem while the
+// inbox holds it, else its page on GitHub.
+export function openPullWith(onShowItem: (itemId: number, url: string) => void): (pull: SecurityPull) => void {
+  return (pull) => {
+    if (pull.itemId > 0) {
+      onShowItem(pull.itemId, pull.url)
+
+      return
+    }
+
+    openExternal(pull.url)
+  }
+}

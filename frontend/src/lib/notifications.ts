@@ -285,6 +285,13 @@ export function opensBudget(entry: AppNotification): boolean {
   return entry.kind === 'budget_draining'
 }
 
+// opensSecurity reports an entry of one of the Security tab's kinds, which opens its card
+// in the Security tab, found by the alert's or the advisory's page it names, rather than
+// that page on GitHub.
+export function opensSecurity(entry: AppNotification): boolean {
+  return securityKinds.some((k) => k.kind === entry.kind)
+}
+
 // opensRun reports an entry that opens a run, as a failed run's does: Scripts → Runs with
 // the run in its panel.
 export function opensRun(entry: AppNotification): boolean {
@@ -450,7 +457,7 @@ export function bannerEntry(entry: AppNotification, banner: BannerRef): boolean 
 
 // BannerOpen is what a clicked banner opens: its run (Scripts → Runs), the update's banner,
 // the API budget's panel, the Autopilot tab, or its item or page.
-export type BannerOpen = 'run' | 'update' | 'budget' | 'autopilot' | 'item'
+export type BannerOpen = 'run' | 'update' | 'budget' | 'autopilot' | 'security' | 'item'
 
 // bannerOpens works out what a clicked banner opens, as its entry in the log would: by
 // that entry's kind (entry, the log's entry with the banner's notification id), while it
@@ -471,6 +478,10 @@ export function bannerOpens(entry: AppNotification | undefined, banner: BannerRe
 
     if (opensBudget(entry)) {
       return 'budget'
+    }
+
+    if (opensSecurity(entry)) {
+      return 'security'
     }
 
     return opensUpdate(entry) ? 'update' : 'item'

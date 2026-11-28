@@ -995,7 +995,15 @@ describe('App', () => {
     // reveal sends a request to show an item, as the shell does for a click in the menu
     // bar or on a notification.
     function reveal(itemId: number, url = '') {
-      send('inbox:reveal', { itemId, url, runId: 0, runStarted: '', notificationId: 0, autopilot: autopilotTarget(), security: '' })
+      send('inbox:reveal', {
+        itemId,
+        url,
+        runId: 0,
+        runStarted: '',
+        notificationId: 0,
+        autopilot: autopilotTarget(),
+        security: '',
+      })
     }
 
     // row returns the inbox row of the item titled title in the Review requested list.
@@ -2604,7 +2612,15 @@ describe('the Notifications page', () => {
       notificationId: number
       autopilot?: AutopilotTarget
     }) {
-      send('inbox:reveal', { itemId: 0, url: '', runId: 0, runStarted: '', autopilot: autopilotTarget(), ...change, security: '' })
+      send('inbox:reveal', {
+        itemId: 0,
+        url: '',
+        runId: 0,
+        runStarted: '',
+        autopilot: autopilotTarget(),
+        ...change,
+        security: '',
+      })
     }
 
     it('marks a clicked banner’s entry read, but only while the entry is the one it stood for', async () => {

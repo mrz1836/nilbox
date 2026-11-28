@@ -1,0 +1,227 @@
+import { useId, useRef, useState } from 'react'
+
+import { useModalDialog } from '../../lib/useModalDialog'
+import type { SecurityCard, SecurityRow } from '../../platform'
+import { iconButtonClass, sheetDialogClass } from '../controls'
+import { XIcon } from '../icons'
+import { SecurityCardView } from './SecurityCard'
+import type { SecurityActions } from './SecurityRow'
+
+// The Security tab's How to read, the card guide's pattern (card/CardGuide): the real card,
+// drawn from a fixed sample inside an inert wrapper, so nothing in it takes a click or
+// asks for anything, then a legend of its parts and of what each row's state means.
+
+// guideTime is the sample's times, counted back from when the guide opens.
+function guideTime(now: Date, hours: number): string {
+  return new Date(now.getTime() - hours * 3_600_000).toISOString().replace(/\.\d{3}Z$/, 'Z')
+}
+
+// guideRow is the sample's row on acme-org/name, in state.
+function guideRow(now: Date, name: string, state: SecurityRow['state'], pinned = false): SecurityRow {
+  return {
+    owner: 'acme-org',
+    name,
+    cloned: !pinned,
+    pinned,
+    read: 'listed',
+    problem: '',
+    truncated: false,
+    severity: 'high',
+    newestAt: guideTime(now, 5),
+    state,
+    context: {
+      state,
+      pull:
+        state === 'dependabot-open'
+          ? {
+              number: 12,
+              url: '',
+              state: 'open',
+              by: 'dependabot',
+              mergedAt: '',
+              itemId: 0,
+              title: '',
+              checks: 'FAILURE',
+              checksFailing: true,
+              review: '',
+              autoMergePending: false,
+              mergeBot: '',
+              bumpsTo: '',
+            }
+          : null,
+      session:
+        state === 'fixing'
+          ? { id: 'guide', agent: 'claude', needsYou: false, since: guideTime(now, 0.07), canFocus: false }
+          : null,
+      routine: null,
+      dependabotError: null,
+      snoozedUntil: '',
+    },
+    lines: [],
+    stillWaiting: false,
+    developmentOnly: false,
+    alerts: [
+      {
+        key: `dependabot:acme-org/${name}#3`,
+        number: 3,
+        url: '',
+        severity: 'high',
+        createdAt: guideTime(now, 5),
+        updatedAt: '',
+        firstSeenAt: guideTime(now, 5),
+        lastSeenAt: guideTime(now, 0.5),
+        snoozedUntil: '',
+        dismissedAt: '',
+        manifestPath: 'go.mod',
+        requirements: '= 0.30.0',
+        scope: 'runtime',
+        dependabotPull: null,
+        dependabotError: null,
+        ref: '',
+        message: '',
+        location: null,
+        moreLocations: false,
+        validity: 'unknown',
+        publiclyLeaked: false,
+        multiRepo: false,
+        pushProtectionBypassed: false,
+      },
+    ],
+  }
+}
+
+// guideCard is the guide's sample: an advisory on three repositories, one fixing, one with
+// Dependabot's pull request, and one pinned without a clone, to do.
+export function guideCard(now: Date): SecurityCard {
+  return {
+    key: 'dependabot:GHSA-guid-e000-0001',
+    kind: 'dependabot',
+    group: 'GHSA-guid-e000-0001',
+    severity: 'high',
+    title: 'Excessive memory growth in an HTTP/2 server',
+    developmentOnly: false,
+    advisory: {
+      ghsa: 'GHSA-guid-e000-0001',
+      cves: [],
+      summary: 'Excessive memory growth in an HTTP/2 server',
+      url: '',
+      package: 'golang.org/x/net',
+      ecosystem: 'GO',
+      vulnerableRange: '< 0.31.0',
+      patchedVersion: '0.31.0',
+    },
+    rule: null,
+    secret: null,
+    repos: 3,
+    alerts: 3,
+    states: [
+      { state: 'fixing', count: 1 },
+      { state: 'dependabot-open', count: 1 },
+      { state: 'todo', count: 1 },
+    ],
+    toDo: 1,
+    asks: true,
+    newestAt: guideTime(now, 5),
+    firstSeenAt: guideTime(now, 5),
+    snoozedUntil: '',
+    dismissedAt: '',
+    rows: [
+      guideRow(now, 'api', 'fixing'),
+      guideRow(now, 'tools', 'dependabot-open'),
+      guideRow(now, 'infra', 'todo', true),
+    ],
+  }
+}
+
+// inertActions are the sample's actions, which do nothing: its wrapper is inert besides.
+export const inertActions: SecurityActions = {
+  agents: [{ id: 'claude', name: 'Claude' }],
+  snoozeDays: 3,
+  cloneWhere: '~/projects',
+  onSnooze: () => undefined,
+  onDismiss: () => undefined,
+  onRestore: () => undefined,
+  onOpenPull: () => undefined,
+  onClone: () => Promise.resolve(''),
+}
+
+// legend says what each part of a card means, in the order the eye meets them.
+const legend: readonly { part: string; says: string }[] = [
+  {
+    part: 'The edge',
+    says: 'Whose move it is: the accent while a repository is yours to do, blue while an agent is on it, grey while it waits on GitHub or a review.',
+  },
+  {
+    part: 'The title and chips',
+    says: 'What fixes it: an advisory, a code scanning rule, or one leaked secret, with its severity, its kind, and for a secret whether it still works and where it leaked. Leaked secrets come first in every order.',
+  },
+  {
+    part: 'The line under it',
+    says: 'Why it is here: the package and the version that fixes it, then each repository’s state counted, as in “3 fixing, 1 Dependabot PR, 4 to do”.',
+  },
+  {
+    part: 'The track',
+    says: 'Where the fixes stand: someone on it, a pull request open, merged and waiting for GitHub to close the alert. A cross marks failing checks.',
+  },
+  {
+    part: 'The next move',
+    says: 'What to do next: open the pull request, resolve a secret on GitHub, or open the alert; the agent’s session shows beside it while one works.',
+  },
+  {
+    part: 'The rows',
+    says: 'One per repository: its state and what is happening there. Unfold a row for its session, its pull requests, why Dependabot couldn’t, and each alert, which you can snooze or dismiss on this Mac alone.',
+  },
+]
+
+// SecurityGuideDialog shows How to read the Security tab in a native modal <dialog>, as the
+// card guide does: the sample card, inert, then the legend. Render it only while it is open.
+export function SecurityGuideDialog({ onClose }: { onClose: () => void }) {
+  const id = useId()
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const cancel = useModalDialog(dialogRef, onClose, () => closeRef.current)
+  const [card] = useState(() => guideCard(new Date()))
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-modal="true"
+      aria-labelledby={`${id}-title`}
+      onCancel={cancel}
+      className={`${sheetDialogClass} max-h-[calc(100%-3rem)] w-[calc(100%-2rem)] max-w-4xl overflow-y-auto motion-safe:animate-pop-in`}
+    >
+      <header className="flex items-center gap-3 border-b border-border py-3 pr-2.5 pl-5">
+        <h2 id={`${id}-title`} className="min-w-0 flex-1 text-base font-semibold">
+          How to read the Security tab
+        </h2>
+        <button
+          ref={closeRef}
+          type="button"
+          aria-label="Close"
+          title="Close (Esc)"
+          onClick={onClose}
+          className={iconButtonClass}
+        >
+          <XIcon className="size-4" />
+        </button>
+      </header>
+      <div className="flex flex-col gap-4 px-5 pt-3 pb-5">
+        <ul inert data-testid="security-guide-sample" className="list-none">
+          <SecurityCardView card={card} tab="open" actions={inertActions} />
+        </ul>
+        <ol className="flex list-decimal flex-col gap-2 pl-5 text-sm">
+          {legend.map((l) => (
+            <li key={l.part}>
+              <span className="font-semibold">{l.part}.</span> <span className="text-muted">{l.says}</span>
+            </li>
+          ))}
+        </ol>
+        <p className="text-xs text-muted">
+          Snooze and Dismiss are on this Mac alone: GitHub never hears, and an alert leaves the tab only once GitHub
+          closes it. Low alerts and those on development dependencies show, lower in their level, and never count in the
+          badge.
+        </p>
+      </div>
+    </dialog>
+  )
+}

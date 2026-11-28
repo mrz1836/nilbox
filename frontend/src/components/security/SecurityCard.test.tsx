@@ -1,0 +1,307 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+
+import type { SecurityTab } from '../../lib/security'
+import type { SecurityCard, SecurityContext, SecurityPull, SecurityRow } from '../../platform'
+import { isoAgo, renderAt } from '../../test/clock'
+import { securityAlert, securityCard, securityRow } from '../../test/fixtures'
+import { platform } from '../../test/platform'
+import { openPullWith, SecurityCardView } from './SecurityCard'
+import type { SecurityActions } from './SecurityRow'
+
+vi.mock('../../platform', () => import('../../test/platform').then((fake) => fake.platform))
+
+// pull is a pull request related to an alert, numbered number, related by by.
+function pull(number: number, by: SecurityPull['by'], overrides: Partial<SecurityPull> = {}): SecurityPull {
+  return {
+    number,
+    url: `https://github.com/acme-org/example-repo/pull/${String(number)}`,
+    state: 'open',
+    by,
+    mergedAt: '',
+    itemId: 0,
+    title: '',
+    checks: '',
+    checksFailing: false,
+    review: '',
+    autoMergePending: false,
+    mergeBot: '',
+    bumpsTo: '',
+    ...overrides,
+  }
+}
+
+// ctx is a context in state.
+function ctx(state: SecurityContext['state'], overrides: Partial<SecurityContext> = {}): SecurityContext {
+  return { state, pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '', ...overrides }
+}
+
+// rowIn is a row on acme-org/name whose state is its context's.
+function rowIn(name: string, context: SecurityContext, overrides: Partial<SecurityRow> = {}): SecurityRow {
+  return securityRow({ name, state: context.state, context, ...overrides })
+}
+
+// actions are a card's actions, each a mock.
+function actions(overrides: Partial<SecurityActions> = {}): SecurityActions {
+  return {
+    agents: [{ id: 'claude', name: 'Claude' }],
+    snoozeDays: 3,
+    cloneWhere: '~/projects',
+    onSnooze: vi.fn(),
+    onDismiss: vi.fn(),
+    onRestore: vi.fn(),
+    onOpenPull: vi.fn(),
+    onClone: vi.fn(() => Promise.resolve('')),
+    ...overrides,
+  }
+}
+
+function showCard(card: SecurityCard, act = actions(), tab: SecurityTab = 'open') {
+  renderAt(
+    <ul>
+      <SecurityCardView card={card} tab={tab} actions={act} />
+    </ul>,
+  )
+
+  return act
+}
+
+describe('SecurityCardView', () => {
+  it('draws the inbox card’s anatomy: the edge, the chips, the line, and the track', () => {
+    showCard(securityCard({ developmentOnly: true }))
+
+    const card = screen.getByRole('listitem', { name: /golang/ })
+    expect(card.querySelector('[data-edge]')).toHaveAttribute('data-edge', 'yours')
+    expect(within(card).getByText('High')).toBeInTheDocument()
+    expect(within(card).getByText('Dependabot')).toBeInTheDocument()
+    expect(within(card).getByText('Development only')).toBeInTheDocument()
+    expect(within(card).getByRole('img', { name: 'No fix under way yet' })).toBeInTheDocument()
+    expect(card.querySelector('[data-line]')).toHaveTextContent('acme-org/example-repo: 1 to do.')
+  })
+
+  it('is blue, an agent’s move, while a fix runs, with its session beside the next move', async () => {
+    const running = ctx('fixing', {
+      session: { id: 's1', agent: 'claude', needsYou: false, since: isoAgo({ m: 4 }), canFocus: true },
+    })
+    showCard(securityCard({ rows: [rowIn('api', running)], states: [{ state: 'fixing', count: 1 }], toDo: 0 }))
+
+    const card = screen.getByRole('listitem', { name: /golang/ })
+    expect(card.querySelector('[data-edge]')).toHaveAttribute('data-edge', 'agent')
+    expect(card.querySelector('[data-session="s1"]')).toHaveTextContent('Claude · working · 4m')
+
+    await userEvent.click(within(card).getAllByRole('button', { name: 'Show in terminal' })[0] as HTMLElement)
+
+    expect(platform.focusSession).toHaveBeenCalledExactlyOnceWith('s1')
+  })
+
+  it('says in each row’s drawer what is happening about its alerts there', async () => {
+    const card = securityCard({
+      rows: [
+        rowIn('tools', ctx('dependabot-open', { pull: pull(12, 'dependabot', { checksFailing: true }) })),
+        rowIn('notes', ctx('bumped', { pull: pull(45, 'bump', { bumpsTo: '0.31.0' }) })),
+        rowIn('api', ctx('waiting', { pull: pull(21, 'dependabot', { state: 'merged' }) }), { stillWaiting: true }),
+        rowIn('web', ctx('dependabot-failed', { dependabotError: { type: 'x', title: 'No update is possible' } })),
+        rowIn(
+          'ops',
+          ctx('routine', { routine: { id: 2, name: 'Heal checks', next: 'Fix the checks' }, pull: pull(9, 'fix') }),
+        ),
+      ],
+    })
+    showCard(card)
+
+    for (const name of ['tools', 'notes', 'api', 'web', 'ops']) {
+      await userEvent.click(screen.getByRole('button', { name: `Unfold acme-org/${name}` }))
+    }
+
+    expect(screen.getAllByText('Dependabot #12 is open').length).toBeGreaterThan(0)
+    expect(screen.getByText('checks failing')).toBeInTheDocument()
+    expect(screen.getAllByText('#45 bumps it to 0.31.0').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Dependabot #21 merged · waiting for GitHub to close the alert').length).toBeGreaterThan(
+      0,
+    )
+    expect(screen.getAllByText('Still waiting after a day').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Dependabot couldn’t: No update is possible').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('⚡ Heal checks').length).toBeGreaterThan(0)
+  })
+
+  it('opens a related pull request in the review sheet while the inbox holds it, else on GitHub', async () => {
+    const handlers = showCard(
+      securityCard({
+        rows: [rowIn('api', ctx('fix-open', { pull: pull(123, 'fix', { itemId: 7 }) }))],
+        states: [{ state: 'fix-open', count: 1 }],
+        toDo: 0,
+      }),
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open #123' }))
+
+    expect(handlers.onOpenPull).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ number: 123, itemId: 7 }))
+
+    const onShowItem = vi.fn()
+    openPullWith(onShowItem)(pull(123, 'fix', { itemId: 7 }))
+    expect(onShowItem).toHaveBeenCalledExactlyOnceWith(7, 'https://github.com/acme-org/example-repo/pull/123')
+
+    openPullWith(onShowItem)(pull(12, 'dependabot'))
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith('https://github.com/acme-org/example-repo/pull/12')
+  })
+
+  it('offers Resolve on GitHub once a secret’s fix merged', async () => {
+    const alert = securityAlert({
+      key: 'secret-scanning:acme-org/api#2',
+      url: 'https://github.com/acme-org/api/security/secret-scanning/2',
+      validity: 'inactive',
+    })
+    showCard(
+      securityCard({
+        kind: 'secret-scanning',
+        title: 'Slack API Token',
+        rows: [rowIn('api', ctx('resolve', { pull: pull(58, 'fix', { state: 'merged' }) }), { alerts: [alert] })],
+        states: [{ state: 'resolve', count: 1 }],
+      }),
+    )
+
+    expect(screen.getByText('Inactive')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Resolve on GitHub' }))
+
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://github.com/acme-org/api/security/secret-scanning/2',
+    )
+  })
+
+  it('says a row whose list GitHub didn’t list can’t be read, and shows what it last listed', async () => {
+    showCard(
+      securityCard({ rows: [securityRow({ read: 'refused', problem: 'Resource not accessible', truncated: true })] }),
+    )
+
+    expect(screen.getByText('Can’t be read')).toHaveAttribute('title', 'Resource not accessible')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/example-repo' }))
+
+    expect(screen.getByText(/Resource not accessible\. It shows those it last listed\./)).toBeInTheDocument()
+    expect(screen.getByText(/GitHub counts more open here than it listed/)).toBeInTheDocument()
+  })
+
+  it('snoozes an alert alone for the Snooze button’s own length', async () => {
+    const handlers = showCard(securityCard())
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/example-repo' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Snooze' }))
+
+    expect(handlers.onSnooze).toHaveBeenCalledExactlyOnceWith(
+      { of: 'alert', key: 'dependabot:acme-org/example-repo#7' },
+      '#7 on acme-org/example-repo',
+      3,
+    )
+  })
+
+  it('folds and unfolds its rows with the arrow keys', async () => {
+    showCard(securityCard({ rows: [securityRow({ name: 'web' }), securityRow({ name: 'api' })] }))
+
+    const web = screen.getByRole('button', { name: 'Unfold acme-org/web' })
+    web.focus()
+    await userEvent.keyboard('{ArrowRight}')
+    expect(screen.getByRole('button', { name: 'Fold acme-org/web' })).toHaveAttribute('aria-expanded', 'true')
+
+    await userEvent.keyboard('{ArrowDown}')
+    expect(screen.getByRole('button', { name: 'Unfold acme-org/api' })).toHaveFocus()
+
+    await userEvent.keyboard('{ArrowUp}{ArrowLeft}')
+    expect(screen.getByRole('button', { name: 'Unfold acme-org/web' })).toHaveAttribute('aria-expanded', 'false')
+  })
+})
+
+describe('SecurityCardView’s rows', () => {
+  it('opens the drawer’s pull request, each alert on GitHub, and Fix… on a row to do', async () => {
+    const onFix = vi.fn()
+    const handlers = actions({ onFix })
+    showCard(
+      securityCard({
+        rows: [rowIn('api', ctx('fix-open', { pull: pull(123, 'fix', { itemId: 7 }) })), securityRow({ name: 'web' })],
+      }),
+      handlers,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/api' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }))
+    expect(handlers.onOpenPull).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ number: 123 }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open alert #7 on acme-org/api on GitHub' }))
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://github.com/acme-org/example-repo/security/dependabot/7',
+    )
+
+    const web = screen
+      .getByRole('listitem', { name: /golang/ })
+      .querySelector('[data-row="acme-org/web"]') as HTMLElement
+    await userEvent.click(within(web).getByRole('button', { name: 'Fix…' }))
+    expect(onFix).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }),
+      'acme-org/web',
+    )
+  })
+
+  it('dismisses an alert alone, and brings a set-aside one back', async () => {
+    const handlers = actions()
+    showCard(securityCard(), handlers)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/example-repo' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(handlers.onDismiss).toHaveBeenCalledExactlyOnceWith(
+      { of: 'alert', key: 'dependabot:acme-org/example-repo#7' },
+      '#7 on acme-org/example-repo',
+    )
+  })
+
+  it('brings an alert back in the Snoozed list, and opens the card on GitHub from its menu', async () => {
+    const handlers = actions()
+    showCard(securityCard(), handlers, 'snoozed')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/example-repo' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Bring back' }))
+    expect(handlers.onRestore).toHaveBeenCalledExactlyOnceWith(
+      { of: 'alert', key: 'dependabot:acme-org/example-repo#7' },
+      '#7 on acme-org/example-repo',
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: /^More for golang/ }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Open on GitHub' }))
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://github.com/acme-org/example-repo/security/dependabot/7',
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open on GitHub' }))
+    expect(platform.openExternal).toHaveBeenCalledTimes(2)
+  })
+
+  it('resolves a secret on GitHub from its drawer', async () => {
+    const alert = securityAlert({ url: 'https://github.com/acme-org/api/security/secret-scanning/2' })
+    showCard(
+      securityCard({
+        kind: 'secret-scanning',
+        rows: [rowIn('api', ctx('resolve', { pull: pull(58, 'fix', { state: 'merged' }) }), { alerts: [alert] })],
+      }),
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/api' }))
+    const drawer = document.querySelector('[data-drawer]') as HTMLElement
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Resolve on GitHub' }))
+
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://github.com/acme-org/api/security/secret-scanning/2',
+    )
+  })
+
+  it('takes no action in How to read’s sample', async () => {
+    const { inertActions } = await import('./SecurityGuide')
+    const target = { of: 'card' as const, key: 'k' }
+
+    inertActions.onSnooze(target, 'k', 3)
+    inertActions.onDismiss(target, 'k')
+    inertActions.onRestore(target, 'k')
+    inertActions.onOpenPull(pull(1, 'fix'))
+    await expect(inertActions.onClone('acme-org/x')).resolves.toBe('')
+    expect(platform.openExternal).not.toHaveBeenCalled()
+  })
+})

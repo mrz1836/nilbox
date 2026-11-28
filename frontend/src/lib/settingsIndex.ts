@@ -589,6 +589,11 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
     { label: 'Release checks', keywords: ['Release page', 'CI', 'checks', 'default branch', 'follow', 'interval'] },
     { label: 'Worktrees', keywords: ['sweep', 'cleanup', 'interval'] },
     { label: 'GitHub notifications', keywords: ['notifications', 'GitHub inbox', 'poll interval', 'interval'] },
+    {
+      label: 'Security alerts',
+      keywords: ['security sweep', 'Dependabot', 'code scanning', 'secret scanning', 'interval'],
+      security: true,
+    },
     { label: 'Pushes from this Mac', keywords: ['git push', 'push', 'commit', 'branch', 'clone', 'local', 'instant'] },
     {
       label: 'Notice pushes from this Mac',
@@ -720,6 +725,15 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
     {
       label: 'Autopilot (beta)',
       keywords: ['Autopilot', 'beta', 'experimental', 'preview', 'early access', 'routines', 'turn on', 'automation'],
+    },
+    {
+      label: 'Security alerts (beta)',
+      keywords: ['Security tab', 'Dependabot', 'code scanning', 'CodeQL', 'secret scanning', 'leaked secret', 'beta'],
+    },
+    {
+      label: 'Generic secrets',
+      keywords: ['password', 'generic API key', 'high entropy', 'secret scanning', 'leaked secret'],
+      security: true,
     },
   ],
   backup: [

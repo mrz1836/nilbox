@@ -1,0 +1,163 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import {
+  autopilotTarget,
+  details,
+  item,
+  list,
+  notification,
+  securityRelated,
+  securityView,
+  settings,
+  snapshot,
+} from './test/fixtures'
+import { platform, renderApp, send } from './test/platform'
+
+vi.mock('./platform', () => import('./test/platform').then((fake) => fake.platform))
+
+// on is the settings with Security alerts (beta) on.
+function on() {
+  const s = settings()
+
+  return { ...s, security: { ...s.security, enabled: true } }
+}
+
+// reveal sends what a click on a row of the menu bar's Security group, or a banner, sends.
+function reveal(change: { url?: string; notificationId?: number; security?: string }) {
+  send('inbox:reveal', {
+    itemId: 0,
+    url: change.url ?? '',
+    runId: 0,
+    runStarted: '',
+    notificationId: change.notificationId ?? 0,
+    autopilot: autopilotTarget(),
+    security: change.security ?? '',
+  })
+}
+
+beforeEach(() => {
+  platform.getInboxSnapshot.mockResolvedValue(
+    snapshot({ reviewRequested: list([item({ id: 1, kind: 'pr', details: details() })]) }),
+  )
+})
+
+describe('App’s Security tab', () => {
+  it('shows no tab, chip, or read while Security alerts (beta) is off', async () => {
+    await renderApp()
+    await screen.findByRole('region', { name: 'Review requested' })
+
+    expect(screen.queryByRole('button', { name: 'Security' })).not.toBeInTheDocument()
+    expect(platform.securityCards).not.toHaveBeenCalled()
+    expect(platform.securityRelated).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-security-chip]')).toBeNull()
+  })
+
+  it('shows the tab with its badge while on, and its cards on a click', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    await renderApp()
+
+    const tab = await screen.findByRole('button', { name: 'Security' })
+    await waitFor(() => {
+      expect(screen.getByTestId('security-count')).toHaveTextContent('1')
+    })
+
+    await userEvent.click(tab)
+
+    expect(await screen.findByRole('listitem', { name: /golang.org\/x\/net/ })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Filter alerts' })).toBeInTheDocument()
+  })
+
+  it('opens a card from a row of the menu bar’s Security group', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    await renderApp()
+    await screen.findByRole('button', { name: 'Security' })
+    await waitFor(() => {
+      expect(platform.securityCards).toHaveBeenCalled()
+    })
+
+    reveal({ security: 'code-scanning:CodeQL/go/clear-text-logging' })
+
+    const shown = await screen.findByRole('listitem', { name: 'Clear-text logging' })
+    expect(shown).toHaveAttribute('data-highlighted')
+    expect(screen.getByRole('tab', { name: /Snoozed/ })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('opens a card from a banner of one of its kinds, by the alert’s page, and marks it read', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    const entry = notification({
+      id: 21,
+      kind: 'security_critical',
+      itemId: 0,
+      itemKind: '',
+      url: 'https://github.com/acme-org/example-repo/security/dependabot/7',
+    })
+    platform.listNotifications.mockResolvedValue({ items: [entry], unread: 1 })
+    await renderApp()
+    await screen.findByRole('button', { name: '1 unread notifications' })
+    await waitFor(() => {
+      expect(platform.securityCards).toHaveBeenCalled()
+    })
+
+    reveal({ url: entry.url, notificationId: 21 })
+
+    expect(await screen.findByRole('listitem', { name: /golang.org\/x\/net/ })).toHaveAttribute('data-highlighted')
+    expect(platform.markNotificationsRead).toHaveBeenCalledExactlyOnceWith([21])
+    expect(platform.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('opens a banner’s alert on GitHub once the tab no longer holds it', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    platform.securityCards.mockResolvedValue(securityView({ open: [], snoozed: [] }))
+    const entry = notification({
+      id: 22,
+      kind: 'security_secret',
+      itemId: 0,
+      itemKind: '',
+      url: 'https://github.com/acme-org/example-repo/security/secret-scanning/3',
+    })
+    platform.listNotifications.mockResolvedValue({ items: [entry], unread: 1 })
+    await renderApp()
+    await screen.findByRole('button', { name: '1 unread notifications' })
+    await waitFor(() => {
+      expect(platform.securityCards).toHaveBeenCalled()
+    })
+
+    reveal({ url: entry.url, notificationId: 22 })
+
+    await waitFor(() => {
+      expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(entry.url)
+    })
+  })
+
+  it('puts a chip on a related pull request, which opens its card', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    platform.securityRelated.mockResolvedValue(securityRelated(1))
+    await renderApp()
+
+    const chip = await screen.findByRole('button', { name: /^Security alert: GHSA-2c6m-9xrv-q8fj · high/ })
+
+    await userEvent.click(chip)
+
+    expect(await screen.findByRole('listitem', { name: /golang.org\/x\/net/ })).toHaveAttribute('data-highlighted')
+    expect(
+      within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Security' }),
+    ).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('reads the tab again each time Go says it changed', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    await renderApp()
+    await waitFor(() => {
+      expect(platform.securityCards).toHaveBeenCalledOnce()
+    })
+
+    platform.securityCards.mockResolvedValue(securityView({ badge: 3 }))
+    send('security:updated', { open: 3, cards: 3, badge: 3, new: 1, closed: 0 })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('security-count')).toHaveTextContent('3')
+    })
+  })
+})
