@@ -425,7 +425,7 @@ package imports the driver, and nothing imports an ORM (`internal/repoguard` enf
   exactly one writer: settings writes the user's settings, including the rule keys that the trust,
   snooze, sensitive, notifyprefs, branchrules, reporules, integrationprefs, threadrules,
   statusprefs, updateprefs, autopilotprefs, securityprefs, and heldruns packages declare
-  (`update.mode`, the `autopilot.*` and `security.*` settings, and `checks.ignoredWorkflows`
+  (`update.mode`, the `autopilot.*` settings, `security.enabled`, and `checks.ignoredWorkflows`
   among them); inbox
   writes `inbox.*`; prompts writes `prompts.*`; setup writes `setup.*`; milestones writes
   `milestones.*`; update writes its state,
