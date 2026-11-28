@@ -39,6 +39,16 @@ func (s *Shell) readSecurity(ctx context.Context) {
 	}
 
 	s.securityMenu = st
+	s.securityOn.Store(st.On)
+}
+
+// askSecurityIfOn has the next redraw read the Security tab's cards again too, while its
+// switch is on: what the inbox, the sessions, and Autopilot hold is what its rows say, so
+// a change of one may change which cards ask. It asks for no redraw itself.
+func (s *Shell) askSecurityIfOn() {
+	if s.security != nil && s.securityOn.Load() {
+		s.securityAsked.Store(true)
+	}
 }
 
 // SecurityOpen does what a click on a row of the menu bar's Security group asks: it brings

@@ -315,9 +315,10 @@ type Shell struct {
 
 	// securityMenu is the Security tab's cards as last read, which the menu bar's group is
 	// drawn from; only the redraw loop touches it. securityAsked is set by an ask to read
-	// them again.
+	// them again, and securityOn is whether the last read found the switch on.
 	securityMenu  menubar.SecurityState
 	securityAsked atomic.Bool
+	securityOn    atomic.Bool
 
 	// quitConfirmed is set once the user chose to stop the runs and quit, or asked for a
 	// reset, which lets every later quit through.
@@ -656,20 +657,24 @@ func (s *Shell) appEvent(e event.Event) {
 // passOn passes a change the menu bar shows on to the page, then asks for the menu bar to
 // be redrawn: in full for the inbox, when its rows read otherwise for the sessions and
 // the update, from Autopilot's state read again for Autopilot, and from the Security tab's
-// cards read again for the tab.
+// cards read again for the tab, and, while its switch is on, for the inbox, the sessions,
+// and Autopilot too, whose changes its rows read.
 func (s *Shell) passOn(e event.Event) {
 	switch e := e.(type) {
 	case event.InboxUpdated:
 		s.frontend.Emit(e)
+		s.askSecurityIfOn()
 		s.askRedraw()
 	case event.SessionsUpdated:
 		s.frontend.Emit(e)
+		s.askSecurityIfOn()
 		s.askChangedRedraw()
 	case event.UpdatesUpdated:
 		s.frontend.Emit(e)
 		s.askChangedRedraw()
 	case event.AutopilotUpdated:
 		s.frontend.Emit(e)
+		s.askSecurityIfOn()
 		s.askAutopilot()
 	case event.SecurityUpdated:
 		s.frontend.Emit(e)

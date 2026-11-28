@@ -49,9 +49,9 @@ func (f *fakeSecurity) readCount() int {
 	return f.reads
 }
 
-// oneCard is the Security tab with one critical card asking on example-repo.
+// oneCard is the Security tab, on, with one critical card asking on example-repo.
 func oneCard() menubar.SecurityState {
-	return menubar.SecurityState{Cards: []menubar.SecurityCard{{
+	return menubar.SecurityState{On: true, Cards: []menubar.SecurityCard{{
 		Key: "dependabot:GHSA-aaaa-aaaa-aaaa", Severity: "critical", Name: "golang.org/x/net",
 		Title: "A flaw in golang.org/x/net", Repos: []string{"acme-org/example-repo"},
 	}}}
@@ -134,6 +134,47 @@ func TestTheSecurityGroupKeepsItsLastCardsWhenTheyCantBeRead(t *testing.T) {
 		windows := r.window.shown()
 		s.SecurityOpen(lastSecurity(t, r).Rows[0])
 		assert.Equal(t, windows+1, r.window.shown(), "a row brings the window forward")
+
+		require.NoError(t, s.Stop())
+	})
+}
+
+func TestTheSecurityGroupFollowsTheInboxTheSessionsAndAutopilotWhileOn(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig()
+		sec := &fakeSecurity{st: oneCard()}
+		s := r.shell(func(c *desktop.Config) { c.Security = sec })
+
+		s.Start(t.Context())
+		synctest.Wait()
+		s.Launched()
+		synctest.Wait()
+		require.Equal(t, 1, sec.readCount())
+
+		sec.set(menubar.SecurityState{On: true}, nil)
+
+		for _, e := range []event.Event{event.InboxUpdated{}, event.SessionsUpdated{}, event.AutopilotUpdated{}} {
+			reads := sec.readCount()
+
+			s.Emit(e)
+			synctest.Wait()
+			assert.Equal(t, reads+1, sec.readCount(), "%s: the rows read what changed, so the cards are read again", e.Name())
+		}
+
+		assert.False(t, lastSecurity(t, r).Shown, "every card handled now: the group goes")
+
+		sec.set(menubar.SecurityState{}, nil)
+		s.Emit(event.SecurityUpdated{})
+		synctest.Wait()
+
+		reads := sec.readCount()
+
+		s.Emit(event.InboxUpdated{})
+		s.Emit(event.SessionsUpdated{})
+		synctest.Wait()
+		assert.Equal(t, reads, sec.readCount(), "off: the inbox and the sessions read nothing of the tab")
 
 		require.NoError(t, s.Stop())
 	})
