@@ -81,6 +81,34 @@ func TestAFileHoldingAnAlertPromptIsVersion5(t *testing.T) {
 	assert.Equal(t, BundleVersionNoAlerts, b.Version)
 }
 
+func TestAFileGoesBackToVersion4OnceEveryAlertPromptIsDeleted(t *testing.T) {
+	t.Parallel()
+
+	s, _ := seededWithSecurity(t)
+	ctx := t.Context()
+
+	before, _ := exportTo(t, s)
+	require.Equal(t, BundleVersion, before.Version)
+
+	for _, key := range alertStarterKeys() {
+		id, found, err := starterCopy(ctx, s.store, key)
+		require.NoError(t, err)
+		require.True(t, found, key)
+		require.NoError(t, s.Delete(ctx, id), "a kind of alert's default never keeps a prompt from being deleted")
+	}
+
+	after, text := exportTo(t, s)
+	assert.Equal(t, BundleVersionNoAlerts, after.Version, "no prompt for alerts, and no default naming one, is left")
+	assert.Empty(t, after.Defaults.Alerts)
+	assert.NotContains(t, text, `"alertKinds"`)
+	assert.NotContains(t, text, `"alerts"`)
+	assert.Contains(t, after.StartersAdded, StarterFixSecurityAlert, "the starters stay recorded, so none comes back")
+
+	saved, err := s.store.Library(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, AlertDefaults{}, saved.Defaults.Alerts)
+}
+
 func TestVersionForCountsAPromptOrADefault(t *testing.T) {
 	t.Parallel()
 
@@ -177,6 +205,7 @@ func TestAVersion4FileWithAnAlertPromptIsReadSafely(t *testing.T) {
 	assert.Contains(t, preview.Entries[0].Notes,
 		"It didn’t say which kinds of security alert it’s for, so it fixes none until you choose them.")
 	assert.Equal(t, AppliesToPR, preview.Entries[1].Prompt.AppliesTo, "a reply is never for alerts")
+	assert.Empty(t, preview.Entries[1].Notes, "a reply's kinds of alert are dropped with no note")
 	assert.Empty(t, preview.Entries[1].Prompt.AlertKinds)
 
 	for _, o := range preview.Defaults {

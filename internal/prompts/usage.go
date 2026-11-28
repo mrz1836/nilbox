@@ -47,7 +47,12 @@ func (s *Service) loadUsage(ctx context.Context) (map[int64]Usage, error) {
 		}
 	}
 
-	usage := defaultUsage(defaults)
+	all, err := s.store.All(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	usage := defaultUsage(defaults, all)
 
 	for _, use := range uses {
 		addPlace(usage, use)
@@ -61,8 +66,9 @@ func (s *Service) loadUsage(ctx context.Context) (map[int64]Usage, error) {
 }
 
 // defaultUsage is where the app's default prompts, its default replies, and its default
-// prompts for security alerts use each prompt.
-func defaultUsage(defaults DefaultPrompts) map[int64]Usage {
+// prompts for security alerts use each prompt, a kind of alert's only while its prompt, among
+// all, still covers it.
+func defaultUsage(defaults DefaultPrompts, all []Prompt) map[int64]Usage {
 	usage := map[int64]Usage{}
 
 	addDefault := func(id int64, kind item.Kind) {
@@ -94,20 +100,25 @@ func defaultUsage(defaults DefaultPrompts) map[int64]Usage {
 		}
 	}
 
-	addAlertDefaults(usage, defaults.Alerts)
+	addAlertDefaults(usage, defaults.Alerts, promptsByID(all))
 
 	return usage
 }
 
-// addAlertDefaults records in usage the kinds of security alert whose default each prompt
-// is.
-func addAlertDefaults(usage map[int64]Usage, alerts AlertDefaults) {
+// addAlertDefaults records in usage the kinds of security alert whose stored default each
+// prompt is, while it still covers the kind: one that no longer does, as after an import, is
+// that kind's default no more (the kind falls back, as Library picks it), so it never holds
+// the prompt to it.
+func addAlertDefaults(usage map[int64]Usage, alerts AlertDefaults, byID map[int64]Prompt) {
 	for _, kind := range AlertKinds() {
-		if id := alerts.For(kind); id != 0 {
-			u := usage[id]
-			u.Alerts = append(u.Alerts, kind)
-			usage[id] = u
+		id := alerts.For(kind)
+		if p, ok := byID[id]; !ok || !p.CoversAlert(kind) {
+			continue
 		}
+
+		u := usage[id]
+		u.Alerts = append(u.Alerts, kind)
+		usage[id] = u
 	}
 }
 

@@ -358,7 +358,7 @@ func cleanImportKinds(appliesTo AppliesTo, kinds []AlertKind) ([]AlertKind, []st
 		return clean, nil
 	case len(clean) == 0:
 		return clean, []string{"It didn’t say which kinds of security alert it’s for, so it fixes none until you choose them."}
-	case len(clean) < len(kinds):
+	case slices.ContainsFunc(kinds, func(k AlertKind) bool { return !k.Valid() }):
 		return clean, []string{"The kinds of alert this version doesn’t know were left out."}
 	default:
 		return clean, nil

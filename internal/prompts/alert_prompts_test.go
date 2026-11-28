@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/item"
 	"github.com/mrz1836/nilbox/internal/prefs"
 	"github.com/mrz1836/nilbox/internal/repo"
@@ -71,6 +72,30 @@ func TestAnAlertPromptIsSavedWithTheKindsItCovers(t *testing.T) {
 	_, err = s.Create(ctx, reply)
 	assert.Equal(t, map[string]string{FieldAppliesTo: "Choose what the reply is for: pull requests, issues, or both."},
 		fieldErrors(t, err), "a reply is never for security alerts")
+}
+
+func TestImportingAnAlertPromptNotesOnlyTheKindsThisVersionDoesntKnow(t *testing.T) {
+	t.Parallel()
+
+	for name, tt := range map[string]struct {
+		kinds []AlertKind
+		want  []AlertKind
+		notes []string
+	}{
+		"known, twice": {kinds: []AlertKind{AlertDependabot, AlertDependabot}, want: []AlertKind{AlertDependabot}},
+		"one unknown": {
+			kinds: []AlertKind{"container-scanning", AlertCodeScanning}, want: []AlertKind{AlertCodeScanning},
+			notes: []string{"The kinds of alert this version doesn’t know were left out."},
+		},
+		"none": {
+			want:  []AlertKind{},
+			notes: []string{"It didn’t say which kinds of security alert it’s for, so it fixes none until you choose them."},
+		},
+	} {
+		got, notes := cleanImportKinds(AppliesToAlert, tt.kinds)
+		assert.Equal(t, tt.want, got, name)
+		assert.Equal(t, tt.notes, notes, name)
+	}
 }
 
 func TestAnAlertPromptIsNoItemsDefault(t *testing.T) {
@@ -189,8 +214,22 @@ func TestTheAlertDefaultsAreSetCheckedAndFallBack(t *testing.T) {
 	require.ErrorIs(t, err, ErrPromptNotFound)
 
 	_, err = s.Update(ctx, every.ID, alertInput("Fix any", AlertDependabot))
-	assert.Equal(t, "It's the default for code scanning alerts, so it has to cover them.",
-		fieldErrors(t, err)[FieldAlertKinds])
+	assert.Equal(t, "It's the default for code scanning alerts, so it has to cover them. Choose another default "+
+		"for them in Settings → Launching first.", fieldErrors(t, err)[FieldAlertKinds])
+
+	in := validInput()
+	in.Nickname = "Fix any"
+
+	_, err = s.Update(ctx, every.ID, in)
+	assert.Equal(t, map[string]string{
+		FieldAppliesTo: "It's the default for code scanning alerts, so it has to stay a prompt for security alerts. " +
+			"Choose another default for them in Settings → Launching first.",
+	}, fieldErrors(t, err), "a kind of alert's default can't stop being a prompt for alerts")
+
+	got, err = s.Defaults(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, every.ID, got.Alerts.CodeScanning, "nothing was saved")
+	assert.Equal(t, AppliesToAlert, byNickname(t, s, "Fix any").AppliesTo)
 
 	require.NoError(t, s.Delete(ctx, every.ID))
 
@@ -198,6 +237,35 @@ func TestTheAlertDefaultsAreSetCheckedAndFallBack(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, idOf(t, s, "Fix code scanning"), defaults.Alerts.CodeScanning,
 		"a kind's default deleted falls back to the first prompt that covers it")
+}
+
+func TestAStoredAlertDefaultCountsOnlyWhileItsPromptCoversTheKind(t *testing.T) {
+	t.Parallel()
+
+	s, _ := seededWithSecurity(t)
+	ctx := t.Context()
+
+	fix := byNickname(t, s, "Fix security alert")
+	assert.Equal(t, []AlertKind{AlertDependabot}, fix.Usage.Alerts)
+
+	// What no edit can do, as a prompt saved over by hand: the stored default is left on a
+	// prompt that is for pull requests now.
+	in := validInput().normalized()
+	in.Nickname = fix.Nickname
+	checked, fields := agent.CheckSettings(agent.Settings{Models: in.Models, Effort: in.Effort, ExtraFlags: in.ExtraFlags})
+	require.Empty(t, fields)
+	require.NoError(t, s.store.update(ctx, fix.ID, fromInput(in, checked)))
+
+	now := byNickname(t, s, fix.Nickname)
+	require.Equal(t, AppliesToPR, now.AppliesTo)
+	assert.Empty(t, now.Usage.Alerts, "a prompt that no longer covers a kind is that kind's default no more")
+
+	_, err := s.Update(ctx, now.ID, alertInput(now.Nickname, AlertCodeScanning))
+	require.NoError(t, err, "nor does that default hold the prompt to the kind")
+
+	defaults, err := s.Defaults(ctx)
+	require.NoError(t, err)
+	assert.Zero(t, defaults.Alerts.Dependabot, "no prompt covers Dependabot alerts any more")
 }
 
 func TestAnAlertPromptWarnsOfAVariableAKindItCoversLacks(t *testing.T) {

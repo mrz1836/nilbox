@@ -160,7 +160,7 @@ func checkNickname(ctx context.Context, st *Store, id int64, nickname string) st
 
 // checkAppliesTo checks what an agent prompt applies to: one of the five choices, covering
 // every kind it is a default for, which a prompt for repositories or for security alerts
-// covers none of.
+// covers none of, and for security alerts still while it is a kind of alert's default.
 func checkAppliesTo(appliesTo AppliesTo, usage Usage) string {
 	switch appliesTo {
 	case AppliesToPR, AppliesToIssue, AppliesToAny, AppliesToRepo, AppliesToAlert:
@@ -173,6 +173,11 @@ func checkAppliesTo(appliesTo AppliesTo, usage Usage) string {
 			return fmt.Sprintf("It's a default for %s (%s), so it has to apply to them.",
 				kind.Plural(), describeUsage(usage))
 		}
+	}
+
+	if appliesTo != AppliesToAlert && len(usage.Alerts) > 0 {
+		return fmt.Sprintf("It's the default for %s, so it has to stay a prompt for security alerts. Choose "+
+			"another default for them in Settings → Launching first.", alertKindsWords(usage.Alerts))
 	}
 
 	return ""
@@ -238,7 +243,8 @@ func checkAlertKinds(appliesTo AppliesTo, kinds []AlertKind, usage Usage) string
 
 	for _, kind := range usage.Alerts {
 		if !slices.Contains(kinds, kind) {
-			return fmt.Sprintf("It's the default for %s, so it has to cover them.", kind.Plural())
+			return fmt.Sprintf("It's the default for %s, so it has to cover them. Choose another default for "+
+				"them in Settings → Launching first.", kind.Plural())
 		}
 	}
 
