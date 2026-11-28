@@ -306,6 +306,33 @@ func TestResolveFallsBackToOtherRemote(t *testing.T) {
 	assert.False(t, got.OriginMatched())
 }
 
+func TestResolveEachListsTheClonesOnce(t *testing.T) {
+	t.Parallel()
+
+	git := isolatedGit(t)
+
+	home := t.TempDir()
+	root := filepath.Join(home, "projects")
+	initRepo(t, filepath.Join(root, "a-fork"), "origin", "git@github.com:octo-user/example-repo.git", "upstream", exampleHTTPS)
+	initRepo(t, filepath.Join(root, "z-main"), "origin", exampleHTTPS)
+
+	r := Resolver{Roots: rootsAt(t, "~/projects", home), Home: home, Git: git}
+	missing := repo.Name{Owner: exampleOwner, Repo: "missing-repo"}
+
+	got, err := r.ResolveEach(t.Context(), []repo.Name{{Owner: "Acme-Org", Repo: "Example-Repo"}, missing})
+	require.NoError(t, err)
+	require.Len(t, got, 1, "a name with no clone is left out")
+	assert.Equal(t, filepath.Join(root, "z-main"), got[exampleRepo().Key()].Repo.Path, "origin wins, as Resolve has it")
+	assert.Equal(t, "origin", got[exampleRepo().Key()].MatchedRemote)
+
+	none, err := Resolver{Roots: Roots{}, Git: &testutil.Runner{}}.ResolveEach(t.Context(), nil)
+	require.NoError(t, err, "no names asks nothing, not even the roots")
+	assert.Empty(t, none)
+
+	_, err = Resolver{Roots: Roots{}, Git: &testutil.Runner{}}.ResolveEach(t.Context(), []repo.Name{missing})
+	require.ErrorIs(t, err, paths.ErrEmpty)
+}
+
 func TestResolveUnknownRepoError(t *testing.T) {
 	t.Parallel()
 

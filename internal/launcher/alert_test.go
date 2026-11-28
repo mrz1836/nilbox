@@ -97,11 +97,11 @@ func TestLaunchRepoFillsAPromptForAlertsInWithEachKindOfAlert(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name, starter, alert string
-		want                 []string
+		name, starter, alert, task string
+		want                       []string
 	}{
 		{
-			name: "dependabot", starter: "Fix security alert", alert: dependabotAlert,
+			name: "dependabot", starter: "Fix security alert", alert: dependabotAlert, task: "sec-net-20260314",
 			want: []string{
 				"Fix Dependabot alert GHSA-2c6m-9xrv-q8fj in acme-org/example-repo: golang.org/x/net (Go) is at a " +
 					"version the advisory covers, rated high.\nhttps://github.com/acme-org/example-repo/security/dependabot/7\n",
@@ -112,7 +112,7 @@ func TestLaunchRepoFillsAPromptForAlertsInWithEachKindOfAlert(t *testing.T) {
 			},
 		},
 		{
-			name: "code scanning", starter: "Fix code scanning", alert: codeAlert,
+			name: "code scanning", starter: "Fix code scanning", alert: codeAlert, task: "sec-clear-text-logging-20260314",
 			want: []string{
 				"Fix code scanning alert go/clear-text-logging in acme-org/example-repo, raised by CodeQL, rated medium.",
 				"It points at internal/auth/login.go:42. The tool said: Sensitive data flows to a log.",
@@ -121,6 +121,7 @@ func TestLaunchRepoFillsAPromptForAlertsInWithEachKindOfAlert(t *testing.T) {
 		},
 		{
 			name: "secret scanning", starter: "Remove leaked secret", alert: secretAlert,
+			task: "sec-github-personal-access-20260314",
 			want: []string{
 				"Remove the leaked GitHub Personal Access Token from the code of acme-org/example-repo.",
 				"GitHub first found it at config/dev.env:3.",
@@ -139,7 +140,7 @@ func TestLaunchRepoFillsAPromptForAlertsInWithEachKindOfAlert(t *testing.T) {
 
 			res, _, prompt := h.launchRepo(t, h.alertRequest(t, tt.starter, tt.alert))
 			assert.Equal(t, tt.starter, res.Prompt)
-			assert.Equal(t, repoTask, res.Worktree, "a fix starts in a new worktree of its own, as a repository's launch does")
+			assert.Equal(t, tt.task, res.Worktree, "a fix starts in a new worktree of its own, named for what fixes it")
 
 			for _, want := range tt.want {
 				assert.Contains(t, prompt, want)

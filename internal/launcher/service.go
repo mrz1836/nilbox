@@ -210,6 +210,10 @@ type Config struct {
 	// fixes. Optional: without it, every such launch is refused, as for an alert not open.
 	Alerts AlertReader
 
+	// Fixes records each fix of a security alert that starts, for the Security tab's rows.
+	// Optional: without it, none is recorded.
+	Fixes FixRecorder
+
 	// Location is where the user is, whose date names a repository's launch's worktree,
 	// deps-<YYYYMMDD>. It defaults to the machine's time zone.
 	Location *time.Location
@@ -413,6 +417,7 @@ type Service struct {
 	takeOvers TakeOvers
 	repoFacts RepoFacts
 	alerts    AlertReader
+	fixes     FixRecorder
 	cloned    func(r repo.Name)
 	mayClone  func(ctx context.Context, r repo.Name) error
 	zone      *time.Location
@@ -456,6 +461,7 @@ func NewService(cfg Config) *Service {
 		takeOvers: cfg.TakeOvers,
 		repoFacts: cfg.RepoFacts,
 		alerts:    cfg.Alerts,
+		fixes:     cfg.Fixes,
 		cloned:    cfg.Cloned,
 		mayClone:  cfg.MayClone,
 		zone:      cfg.Location,
@@ -642,7 +648,8 @@ type planned struct {
 	running *Hold
 
 	// task is a repository's launch's task, the base of its worktree's name, as
-	// deps-20261121, and "" for an item's launch. row then holds the repository alone: no
+	// deps-20261121 or, for a fix of a security alert, sec-net-20261121, and "" for an
+	// item's launch. row then holds the repository alone: no
 	// item, a kind, or a number, its URL the repository's, and its title the prompt's name.
 	task string
 
@@ -651,8 +658,10 @@ type planned struct {
 	tmpl *prompts.Template
 
 	// alert is the security alert a repository's launch with a prompt for alerts fixes,
-	// whose values fill the prompt in; nil for any other launch.
-	alert *prompts.Alert
+	// whose values fill the prompt in, and alertKey its key, as the Security tab names it,
+	// which the fix is recorded under; nil and "" for any other launch.
+	alert    *prompts.Alert
+	alertKey string
 }
 
 // worktreeName is the item's worktree name, or a repository's launch's, as planned or as

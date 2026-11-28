@@ -36,6 +36,9 @@ import (
 //     Alongside confirms;
 //   - its prompt names the worktree made, filled in again once the maker made it, since a
 //     launch made meanwhile may have taken the name planned;
+//   - its task, the base of its worktree's name, is deps-<YYYYMMDD>, the user's day, or,
+//     for a fix of a security alert, sec-<slug>-<YYYYMMDD>, the slug naming what fixes it
+//     (prompts.AlertTask);
 //   - its files are named repo-<YYYYMMDD>, its session is recorded with no item, its title
 //     the prompt's name and its URL the repository's page, and its worktree has no record
 //     to touch.
@@ -45,15 +48,28 @@ const (
 	// base of its worktree's name.
 	taskPrefix = "deps-"
 
-	// taskDay is the layout of a task's day.
-	taskDay = "20060102"
+	// taskDay is the layout of a task's day, and taskDayLen its length.
+	taskDay    = "20060102"
+	taskDayLen = len(taskDay)
+
+	// maxTaskLen is the longest task: a fix's, sec-<slug>-<YYYYMMDD>, its slug at
+	// prompts.MaxAlertSlug.
+	maxTaskLen = len("sec-") + prompts.MaxAlertSlug + 1 + taskDayLen
 
 	// githubWeb is GitHub's website, which a repository's page is under.
 	githubWeb = "https://github.com/"
 )
 
-// taskPattern is what a repository's launch's task looks like: taskPrefix and the day.
-var taskPattern = regexp.MustCompile(`^deps-[0-9]{8}$`)
+// taskPattern is what a repository's launch's task looks like: taskPrefix and the day, or
+// a fix's, sec-, its slug of hyphenated runs of lower-case letters and digits, and the day,
+// at most maxTaskLen long.
+var taskPattern = regexp.MustCompile(`^(?:deps|sec-[a-z0-9]+(?:-[a-z0-9]+)*)-[0-9]{8}$`)
+
+// validTask reports a task a repository's launch may name: one taskPattern matches, no
+// longer than maxTaskLen.
+func validTask(task string) bool {
+	return len(task) <= maxTaskLen && taskPattern.MatchString(task)
+}
 
 var (
 	// ErrRepoClosed is returned for a repository's launch on a repository GitHub says is
@@ -77,7 +93,8 @@ var (
 // Repo, Dir, and PromptID are required, and Alert with a prompt for security alerts; every
 // other choice is optional, and a zero or nil one keeps what the repository's launch
 // settings resolve to, as a LaunchRequest's does. The launch works out its worktree's name
-// itself, from the user's day.
+// itself, from the user's day and, for a fix, from what fixes its alert (prompts.AlertTask),
+// so no request names one.
 type RepoLaunchRequest struct {
 	// Repo is the repository, "owner/name".
 	Repo string `json:"repo"`
@@ -202,7 +219,9 @@ func (s *Service) PreviewRepo(ctx context.Context, req RepoLaunchRequest) (Previ
 //  3. make the worktree, new, from the repository's default branch (see WorktreeMaker),
 //     and fill the prompt in for it, by the name it was made under;
 //  4. trust the folder, write the prompt file and the script, open it in the terminal
-//     chosen in settings, and record the session, with no item, under the ID minted for it.
+//     chosen in settings, and record the session, with no item, under the ID minted for it;
+//  5. for a fix of a security alert, record the fix (FixRecorder): the alert, the task's
+//     branch, and the worktree's absolute folder.
 //
 // A launch that fails once its worktree is made removes that worktree again, with its own
 // branch, where the worktree maker can (WorktreeDiscarder): it is new and unused, and a
@@ -227,9 +246,13 @@ func (s *Service) LaunchRepo(ctx context.Context, req RepoLaunchRequest) (Launch
 	res, err := s.startRepo(ctx, p, ref)
 	if err != nil {
 		s.discardTask(ctx, p)
+
+		return res, err
 	}
 
-	return res, err
+	s.recordFix(ctx, p, s.clock.Now())
+
+	return res, nil
 }
 
 // startRepo fills a repository's launch's prompt in for the worktree it made, and starts
@@ -291,7 +314,7 @@ func (s *Service) planRepo(ctx context.Context, req RepoLaunchRequest, mode plan
 	}
 
 	if l.fixes {
-		p.alert = &l.alert
+		p.alert, p.alertKey, p.task = &l.alert, req.Alert, s.fixTaskNow(l.alert)
 	}
 
 	if p, err = s.placeIn(ctx, p, l.request(w, p, ref)); err != nil {
@@ -535,7 +558,28 @@ func (s *Service) repoClone(ctx context.Context, w world, name repo.Name, dir st
 
 // taskNow is a repository's launch's task as of now: deps-<YYYYMMDD>, the user's day.
 func (s *Service) taskNow() string {
-	return taskPrefix + s.clock.Now().In(s.zone).Format(taskDay)
+	return taskPrefix + s.today()
+}
+
+// fixTaskNow is a fix of alert's task as of now: sec-<slug>-<YYYYMMDD>, the slug naming
+// what fixes it, and the user's day.
+func (s *Service) fixTaskNow(alert prompts.Alert) string {
+	return prompts.AlertTask(alert, s.today())
+}
+
+// today is the user's day, as a task names it: YYYYMMDD.
+func (s *Service) today() string {
+	return s.clock.Now().In(s.zone).Format(taskDay)
+}
+
+// taskDate is the day a task names, its last eight digits: deps-20261121 and
+// sec-net-20261121 are both 20261121.
+func taskDate(task string) string {
+	if len(task) < taskDayLen {
+		return task
+	}
+
+	return task[len(task)-taskDayLen:]
 }
 
 // fillRepo fills a repository's launch's prompt in for the worktree it starts in, as

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/mrz1836/nilbox/internal/prompts"
 	"github.com/mrz1836/nilbox/internal/repo"
@@ -22,7 +23,14 @@ import (
 //   - an alert that isn't open any more, or can't be read, as while the Security tab is
 //     off;
 //   - an alert on another repository than the launch's;
-//   - an alert of a kind the prompt doesn't cover.
+//   - an alert of a kind the prompt doesn't cover;
+//   - a sample alert, which stands in for the user's own in a build from source: its
+//     repository is a sample, never the user's to fix.
+//
+// Its task, the base of its worktree's name, is sec-<slug>-<YYYYMMDD> (prompts.AlertTask),
+// and a fix that starts is recorded at once through the FixRecorder, with its task branch
+// and worktree, so the Security tab's row follows its session and pull request from then
+// on, whatever the window does next.
 
 var (
 	// ErrNoAlert is returned for a repository's launch with a prompt for security alerts
@@ -36,6 +44,10 @@ var (
 	// ErrAlertElsewhere is returned for a launch naming a security alert on another
 	// repository than the launch's.
 	ErrAlertElsewhere = errors.New("the security alert is on another repository")
+
+	// ErrSampleAlert is returned for a launch naming a sample security alert, which stands
+	// in for the user's own in a build from source.
+	ErrSampleAlert = errors.New("a sample security alert, on a sample repository")
 )
 
 // AlertReader reads an open security alert, which a repository's launch with a prompt for
@@ -48,11 +60,32 @@ type AlertReader interface {
 }
 
 // OpenAlert is an open security alert as a repository's launch reads it: the repository
-// it is on, and what a prompt for alerts is filled in with. It never holds a secret. Every
-// field is a plain value.
+// it is on, and what a prompt for alerts is filled in with; Sample reports one of the
+// sample alerts a build from source stands in for the user's own, which no launch fixes.
+// It never holds a secret. Every field is a plain value.
 type OpenAlert struct {
-	Repo  repo.Name
-	Alert prompts.Alert
+	Repo   repo.Name
+	Alert  prompts.Alert
+	Sample bool
+}
+
+// FixRecorder records each fix of a security alert a repository's launch starts, so the
+// Security tab's row finds its session and its pull request from then on. The app adapts
+// the Security tab's service to it, so the launcher never imports it.
+type FixRecorder interface {
+	RecordFix(ctx context.Context, fix StartedFix) error
+}
+
+// StartedFix is a fix of a security alert whose session started: the alert's key, as the
+// Security tab names it, its repository, the task's branch its worktree was made on
+// (worktree-<task>), that worktree's absolute folder, and when it started. Every field is
+// a plain value.
+type StartedFix struct {
+	Alert    string
+	Repo     repo.Name
+	Branch   string
+	Worktree string
+	At       time.Time
 }
 
 // launchAlert returns the open alert req names for its launch on the repository name with
@@ -76,6 +109,11 @@ func (s *Service) launchAlert(ctx context.Context, req RepoLaunchRequest, name r
 	open, err := s.openAlert(ctx, req.Alert)
 	if err != nil {
 		return prompts.Alert{}, false, err
+	}
+
+	if open.Sample {
+		return prompts.Alert{}, false, uierr.New("Fix is off on sample alerts: their repositories are samples, not yours.",
+			fmt.Errorf("%w: %s", ErrSampleAlert, req.Alert))
 	}
 
 	if open.Repo.Key() != name.Key() {
@@ -111,6 +149,25 @@ func (s *Service) openAlert(ctx context.Context, key string) (OpenAlert, error) 
 		return OpenAlert{}, gone
 	default:
 		return open, nil
+	}
+}
+
+// recordFix records the fix of a security alert the planned launch p started, through the
+// FixRecorder, at at. The session has started by then, so a record that fails is logged
+// rather than returned, as the session's own is; and it is made whatever becomes of the
+// call that started it, as when the window closes meanwhile.
+func (s *Service) recordFix(ctx context.Context, p planned, at time.Time) {
+	if s.fixes == nil || p.alert == nil || p.worktree == nil {
+		return
+	}
+
+	fix := StartedFix{
+		Alert: p.alertKey, Repo: repo.Name{Owner: p.row.Owner, Repo: p.row.Name}, Branch: p.worktree.Branch,
+		Worktree: p.plan.Dir, At: at,
+	}
+
+	if err := s.fixes.RecordFix(context.WithoutCancel(ctx), fix); err != nil {
+		s.logger.WarnContext(ctx, "could not record the fix of the security alert", "alert", p.alertKey, "error", err)
 	}
 }
 
