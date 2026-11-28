@@ -1,7 +1,9 @@
 package core
 
 import (
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -88,4 +90,31 @@ func TestLaunchAlertsReadsTheSecurityTabsOpenAlert(t *testing.T) {
 	_, found, err = (&launchAlerts{}).OpenAlert(t.Context(), "code-scanning:acme-org/example-repo#2")
 	require.NoError(t, err)
 	assert.False(t, found, "no Security tab to read")
+}
+
+func TestLaunchAlertsRecordsEachFixThatStarts(t *testing.T) {
+	t.Parallel()
+
+	c, _ := seedBound(t)
+	reader := &launchAlerts{security: c.Security}
+	worktree := filepath.Join(t.TempDir(), "sec-clear-text-logging-20261128")
+	at := time.Date(2026, 11, 28, 9, 30, 0, 0, time.UTC)
+
+	require.NoError(t, reader.RecordFix(t.Context(), launcher.StartedFix{
+		Alert: "code-scanning:acme-org/example-repo#2", Repo: repo.Name{Owner: boundOwner, Repo: boundRepo},
+		Branch: "worktree-sec-clear-text-logging-20261128", Worktree: worktree, At: at,
+	}))
+
+	var kind, group, branch, dir string
+
+	require.NoError(t, c.DB.QueryRowContext(t.Context(),
+		`SELECT kind, group_key, task_branch, worktree FROM security_fixes WHERE repo_owner = ? AND repo_name = ?`,
+		boundOwner, boundRepo).Scan(&kind, &group, &branch, &dir))
+	assert.Equal(t, string(secalerts.KindCodeScanning), kind)
+	assert.NotEmpty(t, group, "the card's group, read from the stored alert")
+	assert.Equal(t, "worktree-sec-clear-text-logging-20261128", branch)
+	assert.Equal(t, worktree, dir)
+
+	require.NoError(t, (&launchAlerts{}).RecordFix(t.Context(), launcher.StartedFix{Alert: "x"}),
+		"no Security tab, nothing to record")
 }

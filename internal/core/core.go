@@ -711,7 +711,8 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	}
 
 	// A fix of a security alert reads the alert from the Security tab's service, built
-	// further down; the reader is handed it then.
+	// further down, and records each fix that starts there, so its row follows it whatever
+	// the window does; the reader is handed the service then.
 	alertReader := &launchAlerts{}
 	// A clone the user makes reaches the Security tab's rows at once; the tab is built
 	// further down too.
@@ -739,6 +740,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		TakeOvers:  background,
 		RepoFacts:  repoFacts{store: inboxStore},
 		Alerts:     alertReader,
+		Fixes:      alertReader,
 		Cloned:     securityCloned.Cloned,
 		MayClone:   securityCloned.MayClone,
 		Logger:     logger,

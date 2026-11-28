@@ -137,14 +137,16 @@ func (r repoFacts) RepoFacts(ctx context.Context, name repo.Name) (launcher.Stor
 }
 
 // launchAlerts hands the launcher the open security alert a fix of one names, from the
-// Security tab's service, which the launcher never imports. Its security is set once the
-// Security tab's service is built, after the launcher, and before any launch. It implements
-// launcher.AlertReader.
+// Security tab's service, which the launcher never imports, and records each fix that
+// starts there. Its security is set once the Security tab's service is built, after the
+// launcher, and before any launch. It implements launcher.AlertReader and
+// launcher.FixRecorder.
 type launchAlerts struct {
 	security *secalerts.Service
 }
 
-// OpenAlert returns the open alert with key, and whether it is open.
+// OpenAlert returns the open alert with key, and whether it is open, a sample alert marked
+// so the launcher refuses its fix.
 func (a *launchAlerts) OpenAlert(ctx context.Context, key string) (launcher.OpenAlert, bool, error) {
 	if a.security == nil {
 		return launcher.OpenAlert{}, false, nil
@@ -155,7 +157,21 @@ func (a *launchAlerts) OpenAlert(ctx context.Context, key string) (launcher.Open
 		return launcher.OpenAlert{}, false, err
 	}
 
-	return launcher.OpenAlert{Repo: repo.Name{Owner: open.Owner, Repo: open.Name}, Alert: promptAlert(open)}, true, nil
+	return launcher.OpenAlert{
+		Repo: repo.Name{Owner: open.Owner, Repo: open.Name}, Alert: promptAlert(open), Sample: open.Sample,
+	}, true, nil
+}
+
+// RecordFix records the fix of a security alert a launch started, on the Security tab, at
+// once, so its row follows the fix's session and pull request whatever the window does.
+func (a *launchAlerts) RecordFix(ctx context.Context, fix launcher.StartedFix) error {
+	if a.security == nil {
+		return nil
+	}
+
+	return secalerts.RecordFix(ctx, a.security, secalerts.LaunchedFix{
+		Alert: fix.Alert, Branch: fix.Branch, Worktree: fix.Worktree, At: fix.At,
+	})
 }
 
 // promptAlert is the open alert o as a prompt for security alerts is filled in with: its

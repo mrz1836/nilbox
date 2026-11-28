@@ -27,6 +27,10 @@ type OpenAlert struct {
 	Advisory *Advisory `json:"advisory"`
 	Rule     *Rule     `json:"rule"`
 	Secret   *Secret   `json:"secret"`
+
+	// Sample reports one of the sample alerts a source standing in holds (StandIn), whose
+	// repository is a sample: no fix is launched for it.
+	Sample bool `json:"sample"`
 }
 
 // OpenAlert returns the open alert with key, as the Security tab names it (Alert.Key), with
@@ -52,7 +56,10 @@ func (s *Service) OpenAlert(ctx context.Context, key string) (OpenAlert, error) 
 
 	for _, a := range alerts {
 		if a.key() == key {
-			return openAlertOf(a), nil
+			open := openAlertOf(a)
+			open.Sample = s.sample
+
+			return open, nil
 		}
 	}
 

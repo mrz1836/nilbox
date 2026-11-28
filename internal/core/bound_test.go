@@ -444,6 +444,24 @@ func boundCalls(t *testing.T) map[string]boundCall {
 
 			return got, nil
 		},
+		"launcher.Service.ResolveRepos": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			all, err := c.Prompts.List(ctx)
+			require.NoError(t, err)
+
+			i := slices.IndexFunc(all, func(p prompts.Prompt) bool { return p.AppliesTo == prompts.AppliesToRepo })
+			require.GreaterOrEqual(t, i, 0, "a prompt for repositories is seeded")
+
+			got, err := c.Launcher.ResolveRepos(ctx, launcher.RepoTargetsRequest{
+				Repos:    []string{boundOwner + "/" + boundRepo, boundOwner + "/pinned-repo", "not a name"},
+				PromptID: all[i].ID,
+			})
+			require.NoError(t, err)
+			require.Len(t, got, 3)
+			require.NotNil(t, got[1].Resolution, "a repository with no clone still resolves")
+			require.NotEmpty(t, got[2].Problem, "a name that isn't one says so on its own target")
+
+			return got, nil
+		},
 		"worktrees.Service.List": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			got, err := c.Worktrees.List(ctx)
 			require.NoError(t, err)
