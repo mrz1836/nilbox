@@ -62,9 +62,11 @@ many read (`PUT /notifications`, `PUT /repos/{owner}/{name}/notifications`).
 Every request carries what it was sent for (`github.WithPurpose`: the inbox's refresh, the routines'
 searches, the checks follower, Autopilot's own reads, or one of the Security tab's three reads, which
 name their own, [below](#security-alerts)), and the `Tracker` splits each budget's spend by it
-(`Reading.Purposes`, which add up to `Spent`: a purpose the gauge has no share for, as the Security
-tab's, counts in `Other`, and a restart keeps it apart); the budget menu says Autopilot's share in
-one line, only once it spent something.
+(`Reading.Purposes`, which add up to `Spent`: the Security tab's three reads count as one share,
+`Security`, and a purpose the gauge has no share for counts in `Other`; a restart keeps each
+apart); the budget menu says Autopilot's share in one line, only once it spent something, and the
+Security tab's in another (its GraphQL points and REST requests since each budget refilled, a
+free 304 counting nothing), only once it spent something.
 
 ## The token and the account it belongs to
 

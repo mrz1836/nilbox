@@ -108,6 +108,24 @@ own; one that takes longer than the request allows is left to finish.
 PRAGMA that sets nothing): the one way a package other than a table's owner reads a table, for a
 build from source alone, and never to write.
 
+## Sample security alerts
+
+`SecuritySamples` (`security.go`, `samples.go`) stands the Security tab's sample alerts in for its
+own, for `magex inspect:security` (the `security` command, `samples=on` or `off`, through
+`Config.Samples`): `newSampleSet` builds, from the time they go in, what GitHub would answer for
+five repositories in neutral names (Dependabot, code scanning, the default secret list, and the
+generic secrets), the fixes launched and the session running in one's worktree, and the inbox's
+pull requests that relate, and stands in for secalerts' `GitHub`, `Repos`, `Sessions`, and
+`Items` with them. Putting them in opens a fresh database in the inspector's folder
+(`security-samples.db`, migrated by `store.Open`) and hands it and the stand-ins to
+`secalerts.StandIn`, which records the fixes in it, then runs Check now, which reads them while
+the Labs switch is on; taking them out puts the Service's own source back and removes every file
+of that database, and a run's start removes what a run that stopped short left. The user's own
+tables are never read or written while they are in, so nothing of them is left behind and
+nothing is told; their tests check every row of the five tables, the notices, and the user's
+GitHub's reads. The desktop side (`devKit.start`) builds it over core's `Security` service, and
+`devKit.stop` removes the database as the app quits.
+
 ## Trust
 
 The socket is the user's alone, and anything the user runs could already read the data folder. But a

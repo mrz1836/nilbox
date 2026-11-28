@@ -426,9 +426,8 @@ package imports the driver, and nothing imports an ORM (`internal/repoguard` enf
   snooze, sensitive, notifyprefs, branchrules, reporules, integrationprefs, threadrules,
   statusprefs, updateprefs, autopilotprefs, securityprefs, and heldruns packages declare
   (`update.mode`, the `autopilot.*` settings, `security.enabled`, and `checks.ignoredWorkflows`
-  among them); inbox
-  writes `inbox.*`; prompts writes `prompts.*`; setup writes `setup.*`; milestones writes
-  `milestones.*`; update writes its state,
+  among them); inbox writes `inbox.*`; prompts writes `prompts.*`; secalerts writes
+  `security.view.*`; setup writes `setup.*`; milestones writes `milestones.*`; update writes its state,
   the other `update.*` keys (the package doc has the full list); Autopilot's engine writes its
   own state, `autopilot.engine`, never a setting. Settings and
   those leaves write a switch and a list of strings one way, through the leaf

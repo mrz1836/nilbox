@@ -9,8 +9,9 @@ by what fixes them, says on each repository's row what is already happening abou
 there, relates the inbox's pull requests to them, reads a repository again after a related
 merge, tells the user what is new or fixed through the notifications, and keeps the user's own
 triage, on this Mac alone. It writes nothing to GitHub, and never stores a secret. The window's
-tab, the Fix dialog and its launches, and the blast radius are later work; this note says what
-the core does, and which of its tables those read and write.
+tab is [the Security tab](frontend/security-tab.md); the Fix dialog and its launches, and the
+blast radius, are later work; this note says what the core does, and which of its tables those
+read and write.
 
 ## The settings
 
@@ -57,6 +58,12 @@ A pin or a mute reaches the tab at once: core's relay hands `event.RepoRulesChan
 the sweeps found (`resync`), asking GitHub nothing, and tells the window. A repository muted or
 unpinned stops showing; one pinned is followed, unread, and read by the next sweep; a clone
 unmuted comes back with the next sweep, which lists the clones.
+
+A clone the user makes reaches the tab at once too: the launcher's `Clone` and `CloneRepo` (the
+tab's **Clone it**, on a pinned repository with no clone) tell `launcher.Config.Cloned`, which
+core (`securityClones`) hands the `Sweeper` (`ClonesChanged`), whose loop lists the clones again
+and syncs the set (`relist`), asking GitHub nothing, so the row shows as cloned and the window
+hears it.
 
 ## The sweep
 
@@ -240,7 +247,31 @@ development-only). The view's `Badge` is the tab's badge: the cards not set asid
 card whose every repository is being handled, or whose only row asking is low or on a
 development dependency, stops asking; it counts the same whatever the order shown. Within one
 level, the Level order puts the cards with more repositories to do (`ToDo`) first, then the
-newest. The sort orders the plan adds later (Recent, Repo, Org) aren't declared yet.
+newest. The view's lists keep that order whatever the user chose; the tab shows them in the
+order below.
+
+## The order
+
+Every order the tab shows lives in `order.go` (the Level order's `sortCards` included), and the
+window only shows and filters what it gets, never reorders it. `SortOrder` is `level` (the
+default), `recent`, `repo`, or `org`, one choice for every list, kept across launches under
+`security.view.sort` (`KeySortOrder`), which secalerts alone writes: the bound
+`SetSortOrder` writes it and reads it back in one transaction on the Config's own pool, refuses
+an order this build doesn't know in words (`ErrUnknownOrder`), and returns the view in it; a
+value it doesn't know reads as Level. The view carries the order (`Order`) and each list in it
+(`Shown`), in `Section`s, each a `Heading` and its `Cards`, leaked secrets first in every order
+under no heading:
+
+- **Level**: one section, the lists as they are.
+- **Recent**: one section, the newest alert first (`NewestAt`: GitHub's time, else the first
+  seen), then by key.
+- **Repo**: a section per repository, A to Z by owner/name ignoring case (`Pinned` on its
+  heading), each card one row of it (`narrowCard`: the card's key, title, and part, its counts,
+  severity, and times that row's), in the Level order within.
+- **Org**: as Repo, a section per owner, A to Z, its pinned repositories first, then A to Z.
+
+The badge and the lists' own cards stay the same whatever the order, and the menu bar reads the
+lists, never `Shown`.
 
 ## What each row says
 
@@ -393,7 +424,9 @@ an alert that joins it later is open, and brings the card back with it, the aler
 staying where they were. An alert set aside alone leaves the rest of its card; a card part of
 whose alerts are set aside shows in each place, with the alerts set aside there, and its own
 times (`SnoozedUntil`, `DismissedAt`) only where its own triage puts it. A snooze ends at its
-time on its own, and the next sweep forgets it.
+time on its own, and the next sweep forgets it. `Snooze` and `Dismiss` take only a card or an
+alert open now (`checkHeld`, in words: "That card or alert isn't open on the Security tab any
+more."), so no triage is kept of one the tab no longer shows; `Restore` of one gone does nothing.
 
 ## The bound service and the event
 
@@ -409,6 +442,7 @@ Bound through `boundOptions`, each result's lists never nil (`internal/core/boun
   read stored until a sweep ends.
 - `CheckNow(ctx) (Status, error)`: a full sweep, then the status; nothing while the switch is off.
 - `Snooze(ctx, targets, days)`, `Dismiss(ctx, targets)`, `Restore(ctx, targets) (View, error)`.
+- `SetSortOrder(ctx, order) (View, error)`: keeps the tab's order (above), returning the view in it.
 - `Related(ctx) (Related, error)`: the inbox's pull requests that relate to an alert (above).
 - `OpenAlert(ctx, key) (OpenAlert, error)`: the open alert with that key (`open.go`), whatever
   the user's triage set it aside as, with its card's part of it (`Advisory`, `Rule`, or `Secret`)
@@ -424,7 +458,7 @@ nil, and a context's parts are null when they don't apply.
 
 The closed sets are named string types, all their constants in `enums.go`: `Kind`, `Severity`,
 `List`, `Capability`, `Read`, `Scope`, `Validity`, `PullState`, `TargetOf`, `RowState`,
-`RelatedBy`, and `NoticeKind`.
+`RelatedBy`, `NoticeKind`, and `SortOrder`.
 
 `event.SecurityUpdated` (`security:updated`, registered in `main_desktop.go`) tells the window
 and the menu bar after each sweep that read, each re-read, each triage, and each change of the
@@ -442,7 +476,27 @@ count, and whether the switch is on). It adds nothing to the icon's number, whic
 inbox's, and shows nothing while the switch is off. The shell reads it again on every
 `event.SecurityUpdated` and at its start, and, while the switch is on, on every
 `event.InboxUpdated`, `event.SessionsUpdated`, and `event.AutopilotUpdated`, whose changes the
-rows read.
+rows read. A click on a row opens its card in the Security tab: `SecurityOpen` brings the window
+forward with `event.RevealItem`'s `Security`, the card's key. A banner of the tab's kinds names
+the alert's or the advisory's page (its notice's `URL`), by which the window finds the card
+(`findCardByURL`), opening the page on GitHub once the tab no longer holds it.
+
+## A source standing in
+
+A build from source can stand another source of alerts in for the Service's own (`source.go`):
+`StandIn(ctx, s, src)`, a function, not a bound method, so the window never reaches it. A
+`Source` is a database of its own, migrated as the app's is, and what reads GitHub, the
+repositories, the inbox's pull requests, the sessions, and Autopilot, plus the fixes to record
+in it (`Fix`, through `AddFix`, the query a launch will record its fix with). Every call of the
+Service holds its source to read for as long as it runs (`swap`, an RWMutex; a sweep holds it
+from start to end), and `StandIn` holds it to write as it changes the source, so no call ever
+reads one source and writes the other; it forgets what the Service held of the source it
+leaves (the last sweep's time and error, what its views related), and tells the window the tab
+changed, nothing found or closed. A source standing in tells no notice, so no banner or entry
+in the history names one of its alerts; `nil` puts the Config's own back, the user's tables
+exactly as they were. The tab's order and the settings are the user's whichever source is in.
+The inspector's sample alerts (`internal/devtools`, [`magex
+inspect:security`](../development/inspector.md)) are such a source.
 
 ## What core adapts
 
@@ -452,8 +506,8 @@ stand fixtures in for it), `Repos` (`secalertsRepos`), `Settings` (`securitySett
 (`secalertsBudget`), `Items` (`secalertsItems`), `Sessions` (`secalertsSessions`), `Routines`
 (`secalertsRoutines`), and `Notices` (`secalertsNotices`, its kinds mapped by
 `securityNoticeKinds`, which `TestEverySecurityNoticeIsAKindOfNotification` holds to
-`notifyprefs.SecurityKinds`); core also hands it the inbox's merges (`securityOutcomes`) and the
-shell its cards (`ShellSecurity`). It never imports the launcher, the inbox, settings, the
+`notifyprefs.SecurityKinds`); core also hands it the inbox's merges (`securityOutcomes`), the
+clones the user makes (`securityClones`), and the shell its cards (`ShellSecurity`). It never imports the launcher, the inbox, settings, the
 sessions, the worktrees, core, the desktop shell, the notifications or their kinds, Autopilot,
 localrepos, the budget, or the menu bar (`internal/repoguard/deps_test.go`);
 `internal/securityprefs` is a leaf that imports only prefval.
@@ -472,4 +526,7 @@ run in a `testing/synctest` bubble, the database opened inside it and GitHub an 
 stand-in (`memGitHub`), which also shows four REST reads in flight at most, Check now waiting for
 the sweep running, the switch's races, and a merge a sweep found read again 2 minutes on. A sweep of the fixtures' secret and generic answers, both holding
 `githubtest.LeakedSecret`, checks that no part of it is in any column of the four tables, the
-view, the status, or the log.
+view, the status, or the log. `order_test.go` walks each order on fixed cards, and the kept
+order across a restart, a refused one, and a write that failed; `source_test.go` stands a source
+in, sweeps and triages it, and puts the user's own back, every row of the five tables as it was,
+no request to the user's GitHub, and no notice.

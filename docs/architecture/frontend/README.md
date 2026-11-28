@@ -6,6 +6,7 @@
 
 - [The inbox cards](inbox-cards.md)
 - [The Scripts tab's pages](scripts-pages.md)
+- [The Security tab](security-tab.md)
 - [The Worktrees page](worktrees-page.md)
 
 `frontend/` is the React + TypeScript + Vite + Tailwind app. It reaches Go only through the
@@ -69,6 +70,11 @@ settings section or banner switch (`hiddenOf` in `lib/settingsIndex.ts`), no Aut
 the Notifications page's filters, and no `AutopilotRowsContext`, so no chip or mark; on, the tab's
 label and the section's heading carry a `BetaBadge`. Full design: [The Autopilot
 tab](../autopilot/autopilot-tab.md).
+
+`components/security/` is the Security tab (Labs), loaded on its first visit, and
+`card/SecurityChip` the chip of a security alert on a related pull request, both shown only while
+Security alerts (beta) is on; Go orders the tab's lists and the window only shows and filters
+them. Full design: [The Security tab](security-tab.md).
 
 Theme colors come from the `--color-*` tokens `internal/brandgen` writes to
 `frontend/src/generated/theme.css`, whose `@theme` block first resets Tailwind's own palette

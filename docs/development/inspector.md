@@ -56,9 +56,26 @@ refused, and the connection can't write besides.
 | `magex inspect:cards` | The inbox's cards: each one's list, rule, and place, and whether the web view draws it and what is inside it |
 | `magex inspect:click target="…"` | Clicks a control, by selector or by the name it shows |
 | `magex inspect:shot [out=]` | Saves a picture of the window as its web view draws it, to `out` or `bin/inspect/shot-<time>.png` |
+| `magex inspect:security [samples=on\|off]` | Where the Security tab's sample alerts stand; `samples=on` puts them in, `samples=off` puts yours back (below) |
 | `magex inspect:stacks [debug=2]` | Every goroutine's stack |
 | `magex inspect:reload` | Reloads the page |
 | `magex inspect:help` | Lists what the inspector does |
+
+**Sample security alerts.** `magex inspect:security samples=on` stands sample alerts in for the
+Security tab's own (Labs), so the tab shows every kind of card and every state a row can be in
+with no real alert and no request to GitHub: five repositories, one pinned without a clone, so
+its rows say **Not cloned**; Dependabot alerts from critical to low, on runtime and development
+dependencies, one with Dependabot's pull request open (its checks failing), one Dependabot
+couldn't update, one another pull request bumps, merges waiting for GitHub (one still waiting
+after a day); code scanning alerts with a fix running in its worktree, a fix's pull request open,
+and one merged waiting for the next analysis; a leaked secret still active, one inactive whose
+fix merged, to resolve on GitHub, and a generic one; and a list GitHub refuses and one it
+refuses for want of a scope, so the tab says what it can't read. They are kept in a database of
+their own in `devtools/`, never yours, and raise no banner; the tab shows them once **Security
+alerts (beta)** is on in Settings → Labs, whose first sweep reads them, or at once when it is on
+already. `samples=off` puts your own alerts back exactly as they were and removes the samples,
+telling nothing: no closure, no banner. Quitting removes them too. Try it on a sandbox's data
+(`magex app:fresh`, then `data=` its folder), so turning the switch on reads nothing of yours.
 
 Each target finds the app by your own data folder; `data=<folder>` names a sandbox's instead,
 as `app:fresh` and `app:dev fresh=true` make. `json=true` prints the answer's lines as JSON.
