@@ -57,6 +57,12 @@ export interface CloneTarget {
      * are others (localrepos.Roots.Where). "" for a repository with a clone.
      */
     "where": string;
+
+    /**
+     * Found reports, for CloneRepo, a clone it found already there, made outside the app,
+     * rather than one it made: nothing ran.
+     */
+    "found": boolean;
 }
 
 /**

@@ -63,7 +63,10 @@ export function Related(): $CancellablePromise<$models.Related> {
 
 /**
  * Restore brings each of targets back, its snooze or dismissal forgotten, and returns the
- * view: the undo of Snooze and Dismiss. Restoring one not set aside does nothing.
+ * view: the undo of Snooze and Dismiss. Restoring one not set aside does nothing, and a
+ * restore none of whose targets is set aside, by its own triage, is refused, so the window
+ * never says it brought back what it didn't: an alert of a card set aside whole comes back
+ * with its card alone.
  */
 export function Restore(targets: $models.Target[] | null): $CancellablePromise<$models.View> {
     return $Call.ByID(3724121298, targets);

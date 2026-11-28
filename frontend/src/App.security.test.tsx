@@ -1,7 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { SecurityView } from './platform'
+import { deferred } from './test/async'
 import {
   autopilotTarget,
   details,
@@ -164,6 +166,101 @@ describe('App’s Security tab', () => {
       expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(entry.url)
     })
     expect(screen.queryByRole('button', { name: 'Security' })).not.toBeInTheDocument()
+  })
+
+  it('opens a banner’s card by the card its notification names, never by the page', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    const entry = notification({
+      id: 24,
+      kind: 'security_high',
+      itemId: 0,
+      itemKind: '',
+      url: 'https://github.com/acme-org/example-repo/security/dependabot/7',
+      securityCard: 'code-scanning:CodeQL/go/clear-text-logging',
+    })
+    platform.listNotifications.mockResolvedValue({ items: [entry], unread: 1 })
+    await renderApp()
+    await screen.findByRole('button', { name: '1 unread notifications' })
+    await waitFor(() => {
+      expect(platform.securityCards).toHaveBeenCalled()
+    })
+
+    reveal({ url: entry.url, notificationId: 24 })
+
+    expect(await screen.findByRole('listitem', { name: 'Clear-text logging' })).toHaveAttribute('data-highlighted')
+    expect(screen.getByRole('tab', { name: /Snoozed/ })).toHaveAttribute('aria-selected', 'true')
+    expect(platform.markNotificationsRead).toHaveBeenCalledExactlyOnceWith([24])
+  })
+
+  it('opens the tab itself for a banner that sums up many cards, naming none', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    const entry = notification({ id: 25, kind: 'security_critical', itemId: 0, itemKind: '', url: '' })
+    platform.listNotifications.mockResolvedValue({ items: [entry], unread: 1 })
+    await renderApp()
+    await screen.findByRole('button', { name: '1 unread notifications' })
+    await waitFor(() => {
+      expect(platform.securityCards).toHaveBeenCalled()
+    })
+
+    reveal({ notificationId: 25 })
+
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Security' }),
+      ).toHaveAttribute('aria-pressed', 'true')
+    })
+    expect(screen.queryByText('That alert isn’t on the Security tab any more.')).not.toBeInTheDocument()
+    expect(platform.openExternal).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-highlighted]')).toBeNull()
+  })
+
+  it('holds a card asked for before the tab’s cards have loaded, and opens it on its list once they have', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    const entry = notification({
+      id: 26,
+      kind: 'security_critical',
+      itemId: 0,
+      itemKind: '',
+      url: 'https://github.com/acme-org/example-repo/security/code-scanning/4',
+    })
+    platform.listNotifications.mockResolvedValue({ items: [entry], unread: 1 })
+    const cards = deferred<SecurityView>()
+    platform.securityCards.mockReturnValue(cards.promise)
+    await renderApp()
+    await screen.findByRole('button', { name: '1 unread notifications' })
+
+    reveal({ url: entry.url, notificationId: 26 })
+    expect(screen.queryByText('That alert isn’t on the Security tab any more.')).not.toBeInTheDocument()
+
+    await act(async () => {
+      cards.resolve(securityView())
+      await Promise.resolve()
+    })
+
+    expect(await screen.findByRole('listitem', { name: 'Clear-text logging' })).toHaveAttribute('data-highlighted')
+    expect(screen.getByRole('tab', { name: /Snoozed/ })).toHaveAttribute('aria-selected', 'true')
+    expect(platform.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('never says the tab is off before the settings are known', async () => {
+    const stored = deferred<ReturnType<typeof on>>()
+    platform.getSettings.mockReturnValue(stored.promise)
+    await renderApp()
+
+    reveal({ security: 'code-scanning:CodeQL/go/clear-text-logging' })
+    expect(
+      screen.queryByText('Security alerts are off. Turn them on in Settings → Labs to see this.'),
+    ).not.toBeInTheDocument()
+
+    await act(async () => {
+      stored.resolve(on())
+      await Promise.resolve()
+    })
+
+    expect(await screen.findByRole('listitem', { name: 'Clear-text logging' })).toHaveAttribute('data-highlighted')
+    expect(
+      screen.queryByText('Security alerts are off. Turn them on in Settings → Labs to see this.'),
+    ).not.toBeInTheDocument()
   })
 
   it('says where to turn the tab on for a row that names no page while it is off', async () => {

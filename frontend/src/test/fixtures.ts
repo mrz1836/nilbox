@@ -339,6 +339,7 @@ export function notification(overrides: Partial<AppNotification> = {}): AppNotif
     runStarted: '',
     heading: '',
     autopilot: autopilotTarget(),
+    securityCard: '',
     ...overrides,
   }
 }
@@ -2007,8 +2008,8 @@ export function levelShown(view: Pick<SecurityView, 'open' | 'snoozed' | 'dismis
 }
 
 // securityView is the Security tab with its switch on: a Dependabot card open, and a code
-// scanning card snoozed, in the Level order, unless overrides says otherwise; its shown
-// lists follow its own, unless overrides names them.
+// scanning card snoozed whole, by its own triage, in the Level order, unless overrides says
+// otherwise; its shown lists follow its own, unless overrides names them.
 export function securityView(overrides: Partial<SecurityView> = {}): SecurityView {
   const view = securityLists(overrides)
 
@@ -2022,11 +2023,17 @@ function securityLists(overrides: Partial<SecurityView>): Omit<SecurityView, 'sh
     open: [securityCard()],
     snoozed: [
       securityCard(
-        { key: 'code-scanning:CodeQL/go/clear-text-logging', kind: 'code-scanning', title: 'Clear-text logging' },
+        {
+          key: 'code-scanning:CodeQL/go/clear-text-logging',
+          kind: 'code-scanning',
+          title: 'Clear-text logging',
+          snoozedUntil: '2026-06-18T12:00:00Z',
+        },
         [
           securityAlert({
             key: 'code-scanning:acme-org/example-repo#4',
             number: 4,
+            url: 'https://github.com/acme-org/example-repo/security/code-scanning/4',
             manifestPath: '',
             requirements: '',
           }),
@@ -2036,6 +2043,7 @@ function securityLists(overrides: Partial<SecurityView>): Omit<SecurityView, 'sh
     dismissed: [],
     badge: 1,
     order: 'level',
+    samples: false,
     ...overrides,
   }
 }
@@ -2073,6 +2081,7 @@ export function securityStatus(overrides: Partial<SecurityStatus> = {}): Securit
     repos: 3,
     open: 2,
     summary: 'Dependabot alerts on 3 of 3 repositories, code scanning on 2, secret scanning on 2. 2 alerts open.',
+    learned: 'Dependabot alerts on 3 of 3 repositories, code scanning on 2, secret scanning on 2.',
     lists: [
       { list: 'dependabot', enabled: 3, disabled: 0, unknown: 0, unreadable: 0 },
       { list: 'code-scanning', enabled: 2, disabled: 1, unknown: 0, unreadable: 0 },
@@ -2422,6 +2431,7 @@ export function cloneTarget(overrides: Partial<CloneTarget> = {}): CloneTarget {
     taken: false,
     elsewhere: '',
     where: '',
+    found: false,
     ...overrides,
   }
 }

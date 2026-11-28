@@ -121,6 +121,20 @@ describe('filterSecurity', () => {
     expect(card?.states).toEqual([{ state: 'dependabot-open', count: 1 }])
   })
 
+  it('counts a card the Repo and Org orders show once per repository once, as the list counts it', () => {
+    const net = cards()[1] as SecurityCard
+    const byRepo: SecuritySection[] = net.rows.map((row) => ({
+      heading: `acme-org/${row.name}`,
+      pinned: false,
+      cards: [{ ...net, rows: [row] }],
+    }))
+
+    const got = filterSecurity(byRepo, 'kind:dependabot')
+
+    expect(got?.sections).toHaveLength(2)
+    expect(got?.matches).toBe(1)
+  })
+
   it('drops a section none of whose cards match, and keeps its heading otherwise', () => {
     const headed: SecuritySection[] = [
       { heading: 'acme-org/api', pinned: true, cards: [cards()[3] as SecurityCard] },

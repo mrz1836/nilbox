@@ -286,8 +286,9 @@ export function opensBudget(entry: AppNotification): boolean {
 }
 
 // opensSecurity reports an entry of one of the Security tab's kinds, which opens its card
-// in the Security tab, found by the alert's or the advisory's page it names, rather than
-// that page on GitHub.
+// in the Security tab, found by the card it names (securityCard), or, for one recorded
+// before cards were named, by the alert's or the advisory's page, rather than that page on
+// GitHub; one that sums up many cards, naming neither, opens the tab itself.
 export function opensSecurity(entry: AppNotification): boolean {
   return securityKinds.some((k) => k.kind === entry.kind)
 }
@@ -443,15 +444,15 @@ export function updateBanner(banner: BannerRef): boolean {
 // bannerEntry reports whether the log's entry a clicked banner names is the one it stood
 // for: the log hands an id out again once it is cleared, so a banner left from before
 // stands for the entry with its id only while that entry is about the banner's item, page,
-// run, or Autopilot target, or, for a banner about none, while it is about a new version or
-// an API budget draining.
+// run, or Autopilot target, or, for a banner about none, while it is about a new version,
+// an API budget draining, or the Security tab's alerts of many cards, summed up.
 export function bannerEntry(entry: AppNotification, banner: BannerRef): boolean {
   return (
     (banner.itemId > 0 && entry.itemId === banner.itemId) ||
     (banner.runId > 0 && entry.runId === banner.runId) ||
     (banner.url !== '' && entry.url === banner.url) ||
     sameTarget(banner.autopilot, entry.autopilot) ||
-    (updateBanner(banner) && (opensUpdate(entry) || opensBudget(entry)))
+    (updateBanner(banner) && (opensUpdate(entry) || opensBudget(entry) || (opensSecurity(entry) && entry.url === '')))
   )
 }
 

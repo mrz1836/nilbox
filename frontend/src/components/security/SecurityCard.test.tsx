@@ -48,6 +48,7 @@ function actions(overrides: Partial<SecurityActions> = {}): SecurityActions {
     agents: [{ id: 'claude', name: 'Claude' }],
     snoozeDays: 3,
     cloneWhere: '~/projects',
+    samples: false,
     onSnooze: vi.fn(),
     onDismiss: vi.fn(),
     onRestore: vi.fn(),
@@ -57,10 +58,10 @@ function actions(overrides: Partial<SecurityActions> = {}): SecurityActions {
   }
 }
 
-function showCard(card: SecurityCard, act = actions(), tab: SecurityTab = 'open') {
+function showCard(card: SecurityCard, act = actions(), tab: SecurityTab = 'open', perRepo = false) {
   renderAt(
     <ul>
-      <SecurityCardView card={card} tab={tab} actions={act} />
+      <SecurityCardView card={card} tab={tab} actions={act} perRepo={perRepo} />
     </ul>,
   )
 
@@ -191,7 +192,7 @@ describe('SecurityCardView', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Snooze' }))
 
     expect(handlers.onSnooze).toHaveBeenCalledExactlyOnceWith(
-      { of: 'alert', key: 'dependabot:acme-org/example-repo#7' },
+      [{ of: 'alert', key: 'dependabot:acme-org/example-repo#7' }],
       '#7 on acme-org/example-repo',
       3,
     )
@@ -250,19 +251,27 @@ describe('SecurityCardView’s rows', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/example-repo' }))
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(handlers.onDismiss).toHaveBeenCalledExactlyOnceWith(
-      { of: 'alert', key: 'dependabot:acme-org/example-repo#7' },
+      [{ of: 'alert', key: 'dependabot:acme-org/example-repo#7' }],
       '#7 on acme-org/example-repo',
     )
   })
 
-  it('brings an alert back in the Snoozed list, and opens the card on GitHub from its menu', async () => {
+  it('brings an alert snoozed alone back, from its drawer or its card’s menu, and opens the card on GitHub', async () => {
     const handlers = actions()
-    showCard(securityCard(), handlers, 'snoozed')
+    const alone = securityAlert({ snoozedUntil: '2026-12-01T09:00:00Z' })
+    showCard(securityCard({}, [alone]), handlers, 'snoozed')
 
     await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/example-repo' }))
     await userEvent.click(screen.getByRole('button', { name: 'Bring back' }))
     expect(handlers.onRestore).toHaveBeenCalledExactlyOnceWith(
-      { of: 'alert', key: 'dependabot:acme-org/example-repo#7' },
+      [{ of: 'alert', key: 'dependabot:acme-org/example-repo#7' }],
+      '#7 on acme-org/example-repo',
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: /^More for golang/ }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Bring back' }))
+    expect(handlers.onRestore).toHaveBeenLastCalledWith(
+      [{ of: 'alert', key: 'dependabot:acme-org/example-repo#7' }],
       '#7 on acme-org/example-repo',
     )
 
@@ -294,9 +303,65 @@ describe('SecurityCardView’s rows', () => {
     )
   })
 
+  it('brings a card set aside whole back whole, its alerts offering no Bring back of their own', async () => {
+    const handlers = actions()
+    showCard(securityCard({ snoozedUntil: '2026-12-01T09:00:00Z' }), handlers, 'snoozed')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/example-repo' }))
+    const drawer = document.querySelector('[data-drawer]') as HTMLElement
+    expect(within(drawer).queryByRole('button', { name: 'Bring back' })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /^More for golang/ }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Bring back' }))
+    expect(handlers.onRestore).toHaveBeenCalledExactlyOnceWith(
+      [{ of: 'card', key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }],
+      'golang.org/x/net: excessive memory use in an HTTP/2 server',
+    )
+  })
+
+  it('offers no Bring back on a card whose triage is gone', async () => {
+    showCard(securityCard(), actions(), 'dismissed')
+
+    await userEvent.click(screen.getByRole('button', { name: /^More for golang/ }))
+    expect(screen.queryByRole('menuitem', { name: 'Bring back' })).not.toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Open on GitHub' })).toBeInTheDocument()
+  })
+
+  it('sets one repository’s alerts aside, never the whole advisory, from a card of the Repo and Org orders', async () => {
+    const handlers = actions()
+    const two = [securityAlert(), securityAlert({ key: 'dependabot:acme-org/web#8', number: 8 })]
+    showCard(securityCard({ rows: [securityRow({ name: 'web' }, two)] }), handlers, 'open', true)
+
+    await userEvent.click(screen.getByRole('button', { name: /^More for golang/ }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Dismiss on this Mac' }))
+
+    expect(handlers.onDismiss).toHaveBeenCalledExactlyOnceWith(
+      [
+        { of: 'alert', key: 'dependabot:acme-org/example-repo#7' },
+        { of: 'alert', key: 'dependabot:acme-org/web#8' },
+      ],
+      'golang.org/x/net: excessive memory use in an HTTP/2 server on acme-org/web',
+    )
+  })
+
+  it('offers no Clone it on a sample repository', async () => {
+    showCard(
+      securityCard({ rows: [securityRow({ name: 'infra', cloned: false, pinned: true })] }),
+      actions({ samples: true }),
+    )
+
+    expect(screen.queryByRole('button', { name: 'Clone it' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/infra' }))
+    expect(
+      screen.getByText('Not cloned: acme-org/infra is a sample repository, so nothing clones it.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Clone it' })).not.toBeInTheDocument()
+    expect(screen.getByTitle('A sample repository: nothing clones it')).toBeInTheDocument()
+  })
+
   it('takes no action in How to read’s sample', async () => {
     const { inertActions } = await import('./SecurityGuide')
-    const target = { of: 'card' as const, key: 'k' }
+    const target = [{ of: 'card' as const, key: 'k' }]
 
     inertActions.onSnooze(target, 'k', 3)
     inertActions.onDismiss(target, 'k')

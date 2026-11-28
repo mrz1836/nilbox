@@ -138,6 +138,7 @@ export const inertActions: SecurityActions = {
   agents: [{ id: 'claude', name: 'Claude' }],
   snoozeDays: 3,
   cloneWhere: '~/projects',
+  samples: false,
   onSnooze: () => undefined,
   onDismiss: () => undefined,
   onRestore: () => undefined,

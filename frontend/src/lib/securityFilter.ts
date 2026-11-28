@@ -118,7 +118,9 @@ function splitFilters(query: Query): { rowFilters: Filter[]; cardFilters: Filter
 const known: ReadonlySet<string> = new Set()
 
 // FilteredSecurity is a list as the filter shows it: its sections, each card with only its
-// rows that match, sections left empty dropped, and how many cards match.
+// rows that match, sections left empty dropped, and how many cards match, each card once
+// however many of its repositories show it, as the list's own count counts them, so the
+// Repo and Org orders never say "16 of 11".
 export interface FilteredSecurity {
   sections: SecuritySection[]
   matches: number
@@ -170,20 +172,22 @@ export function filterSecurity(sections: readonly SecuritySection[], src: string
     return null
   }
 
-  let matches = 0
+  const matched = new Set<string>()
   const out: SecuritySection[] = []
 
   for (const section of sections) {
     const cards = section.cards.map((c) => matchCard(c, query)).filter((c): c is SecurityCard => c !== null)
 
-    matches += cards.length
+    for (const c of cards) {
+      matched.add(c.key)
+    }
 
     if (cards.length > 0) {
       out.push({ ...section, cards })
     }
   }
 
-  return { sections: out, matches }
+  return { sections: out, matches: matched.size }
 }
 
 // facets are what the field offers on an empty query, those no card has left out.

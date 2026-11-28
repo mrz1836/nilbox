@@ -30,17 +30,21 @@ import { Spinner } from '../Spinner'
 import { SessionPill, SeverityChip, StateTag, ValidityChip } from './parts'
 
 // SecurityActions are what a card and its rows do: the user's triage (snooze, dismiss,
-// bring back), by card or by alert, each confirmed by the tab's toast with an Undo;
+// bring back), of a card or of alerts, each confirmed by the tab's toast with an Undo;
 // opening a related pull request; cloning a pinned repository with no clone; and the Fix
 // dialog, which opens nothing yet while onFix is undefined, so its button doesn't show.
+// While samples stand in for the user's alerts, nothing acts on their repositories: no
+// Clone it, and no Fix….
 export interface SecurityActions {
   agents: readonly Pick<AgentInfo, 'id' | 'name'>[]
   snoozeDays: number
   // cloneWhere is where a new clone goes, the clone root, as in "~/projects".
   cloneWhere: string
-  onSnooze: (target: SecurityTarget, name: string, days: number) => void
-  onDismiss: (target: SecurityTarget, name: string) => void
-  onRestore: (target: SecurityTarget, name: string) => void
+  // samples reports sample alerts, whose repositories are samples (View.samples).
+  samples: boolean
+  onSnooze: (targets: SecurityTarget[], name: string, days: number) => void
+  onDismiss: (targets: SecurityTarget[], name: string) => void
+  onRestore: (targets: SecurityTarget[], name: string) => void
   // onOpenPull opens a related pull request: in the review sheet while the inbox holds
   // it, on GitHub otherwise.
   onOpenPull: (pull: SecurityPull) => void
@@ -133,8 +137,9 @@ function ContextItem({
 
 // AlertItem is one alert on a row, in its drawer: its number, severity, where it is, what
 // the tool said, and for a secret whether it still works, where it leaked, and the steps;
-// then its own triage, Snooze, Dismiss, or Bring back, and Open on GitHub. Never the
-// secret: Go never holds it.
+// then its own triage, Snooze and Dismiss while open, or Bring back while it is set aside
+// by its own (one set aside with its whole card comes back with its card), and Open on
+// GitHub. Never the secret: Go never holds it.
 function AlertItem({
   alert,
   card,
@@ -149,10 +154,10 @@ function AlertItem({
   actions: SecurityActions
 }) {
   const where = alertWhere(alert)
-  const target: SecurityTarget = { of: 'alert', key: alert.key }
+  const target: SecurityTarget[] = [{ of: 'alert', key: alert.key }]
   const name = `#${String(alert.number)} on ${repoName(row)}`
   const raised = alert.createdAt === '' ? alert.firstSeenAt : alert.createdAt
-  const setAside = alert.snoozedUntil !== '' || alert.dismissedAt !== ''
+  const setAside = ownTriage(alert)
 
   return (
     <li data-alert={alert.key} className="flex flex-col gap-1 rounded-md border border-border/70 px-2.5 py-2">
@@ -189,15 +194,17 @@ function AlertItem({
               </button>
             </>
           ) : (
-            <button
-              type="button"
-              onClick={() => {
-                actions.onRestore(target, name)
-              }}
-              className={ghostButtonClass}
-            >
-              Bring back
-            </button>
+            setAside && (
+              <button
+                type="button"
+                onClick={() => {
+                  actions.onRestore(target, name)
+                }}
+                className={ghostButtonClass}
+              >
+                Bring back
+              </button>
+            )
           )}
           <button
             type="button"
@@ -268,15 +275,18 @@ function Drawer({
           />
         ))}
       </ul>
-      {!row.cloned && (
-        <p className="flex flex-wrap items-center gap-2 text-muted">
-          <span>
-            Not cloned: {repo} is pinned, and its alerts read from GitHub. A fix needs a clone: Clone it makes one in{' '}
-            {actions.cloneWhere}.
-          </span>
-          <CloneIt repo={repo} actions={actions} />
-        </p>
-      )}
+      {!row.cloned &&
+        (actions.samples ? (
+          <p className="text-muted">Not cloned: {repo} is a sample repository, so nothing clones it.</p>
+        ) : (
+          <p className="flex flex-wrap items-center gap-2 text-muted">
+            <span>
+              Not cloned: {repo} is pinned, and its alerts read from GitHub. A fix needs a clone: Clone it makes one in{' '}
+              {actions.cloneWhere}.
+            </span>
+            <CloneIt repo={repo} actions={actions} />
+          </p>
+        ))}
       {row.problem !== '' && (
         <p className="text-warning">
           GitHub didn’t list this repository’s alerts on the last read: {row.problem}. It shows those it last listed.
@@ -306,6 +316,12 @@ function Drawer({
       </ul>
     </div>
   )
+}
+
+// ownTriage reports an alert set aside by its own triage, not its card's: the one Bring
+// back brings back alone.
+export function ownTriage(alert: SecurityAlert): boolean {
+  return alert.snoozedUntil !== '' || alert.dismissedAt !== ''
 }
 
 // readProblem reports a row whose list's last read didn't list it: refused, not found,
@@ -376,7 +392,11 @@ export function SecurityRowLine({ card, row, tab, open, onToggle, actions }: Sec
         </span>
         {!row.cloned && (
           <span
-            title={`Pinned without a clone: its alerts read from GitHub, and a fix clones it into ${actions.cloneWhere} first`}
+            title={
+              actions.samples
+                ? 'A sample repository: nothing clones it'
+                : `Pinned without a clone: its alerts read from GitHub, and a fix clones it into ${actions.cloneWhere} first`
+            }
             className={`${tagClass} text-warning`}
           >
             Not cloned
@@ -393,7 +413,7 @@ export function SecurityRowLine({ card, row, tab, open, onToggle, actions }: Sec
           {said}
         </span>
         {card.rows.length > 1 && <SessionPill ctx={row.context} agents={actions.agents} />}
-        {!row.cloned && !open && <CloneIt repo={repo} actions={actions} />}
+        {!row.cloned && !open && !actions.samples && <CloneIt repo={repo} actions={actions} />}
         {actions.onFix !== undefined &&
           tab === 'open' &&
           (row.state === 'todo' || row.state === 'dependabot-failed') && (

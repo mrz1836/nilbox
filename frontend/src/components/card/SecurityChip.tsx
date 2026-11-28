@@ -63,12 +63,21 @@ function chipTitle(chips: readonly SecurityChipInfo[]): string {
   return [...lines, click].join('\n')
 }
 
+// iconTones are each severity's shield alone, as a compact card shows it beside its risk.
+const iconTones: Readonly<Record<SecuritySeverity, string>> = {
+  critical: 'text-danger',
+  high: 'text-warning',
+  medium: 'text-caution',
+  low: 'text-muted',
+}
+
 // SecurityChip is a pull request's chip for the security alerts it relates to: the first
 // card's words, in its severity's tone, and how many more it relates to; its tooltip has
 // each alert's summary, and a click opens the first one's card in the Security tab (its
 // alert on GitHub once fixed). Nothing while none relates, or the Security tab is off. A
-// narrow list keeps the shield alone.
-export function SecurityChip({ itemId, look = 'chip' }: { itemId: number; look?: 'chip' | 'tag' }) {
+// narrow list keeps the shield alone, and a compact card (look "icon") shows only the
+// shield, beside its risk, with the same words, tooltip, and click.
+export function SecurityChip({ itemId, look = 'chip' }: { itemId: number; look?: 'chip' | 'tag' | 'icon' }) {
   const rows = use(SecurityChipsContext)
   const chips = rows?.chips.get(itemId)
   const first = chips?.[0]
@@ -79,16 +88,33 @@ export function SecurityChip({ itemId, look = 'chip' }: { itemId: number; look?:
 
   const more = chips.length - 1
   const words = chipWords(first)
+  const label = `Security alert: ${words}${more > 0 ? `, and ${String(more)} more` : ''}`
+  const open = () => {
+    rows.onOpen(first)
+  }
+
+  if (look === 'icon') {
+    return (
+      <button
+        type="button"
+        data-security-chip
+        aria-label={label}
+        title={chipTitle(chips)}
+        onClick={open}
+        className={`relative z-10 grid place-items-center rounded-sm hover:opacity-80 ${iconTones[first.severity]}`}
+      >
+        <ShieldAlertIcon className="size-3.5 shrink-0" />
+      </button>
+    )
+  }
 
   return (
     <button
       type="button"
       data-security-chip
-      aria-label={`Security alert: ${words}${more > 0 ? `, and ${String(more)} more` : ''}`}
+      aria-label={label}
       title={chipTitle(chips)}
-      onClick={() => {
-        rows.onOpen(first)
-      }}
+      onClick={open}
       className={`${chipClass} ${tones[first.severity]}`}
     >
       <ShieldAlertIcon className="size-3.5 shrink-0" />

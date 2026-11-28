@@ -21,6 +21,7 @@ import { MergeBotIcon } from './MergeBotChip'
 import { CardStory } from './CardStory'
 import { IssueGrade, IssueTrack } from './IssueState'
 import { RiskIcon } from './RiskChip'
+import { SecurityChip } from './SecurityChip'
 import { SizeGrade } from './SizeGlyph'
 import { MiniTrack } from './StateTrack'
 
@@ -115,7 +116,8 @@ export interface CompactRowProps {
 // next step (nextStep) as the comfortable card, a column per question, so a list reads down
 // each column. After the edge, the item's kind (KindMark) and its repository; the title,
 // its number, its labels as dots (LabelDots), its pin, and its unread dot; the story as a chip tinted with
-// the edge's color (CardStory); the risk as its shield alone (RiskIcon); where it stands as
+// the edge's color (CardStory); the risk as its shield alone (RiskIcon), and beside it the
+// shield of a security alert the pull request relates to (SecurityChip); where it stands as
 // three dots (MiniTrack), or an issue's sub-issues or status (IssueTrack); its size grade,
 // or an issue's first featured field; its age; and its go button, the primary's words in
 // its tone (CardActions' compact go). While the card is lit (card-lit in index.css: the
@@ -204,7 +206,7 @@ export function CompactRow({
       data-rule={step.rule}
       data-density="compact"
       aria-busy={going !== '' || undefined}
-      className="item-row group relative grid grid-cols-[0.1875rem_1rem_9.375rem_minmax(0,1fr)_auto_1.125rem_3.125rem_1.625rem_2rem_7.25rem] grid-rows-[2.375rem] items-center gap-x-3 border-b border-border pr-3 transition-colors last:border-b-0 hover:bg-raised/40 has-[>section]:pb-3 data-highlighted:bg-accent/10 @max-4xl:grid-cols-[0.1875rem_1rem_minmax(0,1fr)_auto_1.125rem_3.125rem_2rem_7.25rem] @max-3xl:grid-cols-[0.1875rem_1rem_minmax(0,1fr)_1.125rem_3.125rem_7.25rem]"
+      className="item-row group relative grid grid-cols-[0.1875rem_1rem_9.375rem_minmax(0,1fr)_auto_2.25rem_3.125rem_1.625rem_2rem_7.25rem] grid-rows-[2.375rem] items-center gap-x-3 border-b border-border pr-3 transition-colors last:border-b-0 hover:bg-raised/40 has-[>section]:pb-3 data-highlighted:bg-accent/10 @max-4xl:grid-cols-[0.1875rem_1rem_minmax(0,1fr)_auto_2.25rem_3.125rem_2rem_7.25rem] @max-3xl:grid-cols-[0.1875rem_1rem_minmax(0,1fr)_2.25rem_3.125rem_7.25rem]"
     >
       <span
         aria-hidden="true"
@@ -252,8 +254,13 @@ export function CompactRow({
           <TriageTag item={item} tab={tab} />
         </CardStory>
       </div>
-      <div className="grid place-items-center">
-        <RiskIcon item={item} />
+      <div className="grid grid-cols-2 place-items-center">
+        <span data-risk className="grid place-items-center">
+          <RiskIcon item={item} />
+        </span>
+        <span data-security className="grid place-items-center">
+          <SecurityChip itemId={item.id} look="icon" />
+        </span>
       </div>
       <div className="flex justify-end">{isPR ? <MiniTrack item={item} /> : <IssueTrack item={item} />}</div>
       <div className="min-w-0 @max-4xl:hidden">{isPR ? <SizeGrade item={item} /> : <IssueGrade item={item} />}</div>

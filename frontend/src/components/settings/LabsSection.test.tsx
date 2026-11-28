@@ -36,10 +36,7 @@ describe('LabsSection', () => {
     expect(platform.securityStatus).not.toHaveBeenCalled()
   })
 
-  it('turns it on, reads the prompt library again, runs the first sweep, and says what it learned', async () => {
-    platform.checkSecurityNow.mockResolvedValue(
-      securityStatus({ summary: 'Dependabot alerts on 94 of 99 repositories, code scanning on 79. Nothing open.' }),
-    )
+  it('turns it on, reads the prompt library again, and says the one sweep the switch starts until it ends', async () => {
     platform.securityStatus.mockResolvedValue(securityStatus({ sweptAt: '', summary: '', sweeping: true }))
     const { onSaved, onLaunchChanged } = renderLabs()
 
@@ -49,12 +46,20 @@ describe('LabsSection', () => {
     await waitFor(() => {
       expect(onLaunchChanged).toHaveBeenCalledOnce()
     })
-    expect(platform.checkSecurityNow).toHaveBeenCalledOnce()
     expect(onSaved.mock.lastCall?.[0].security.enabled).toBe(true)
+    expect(await screen.findByText('Reading your repositories’ alerts…')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Check now' })).toBeDisabled()
+
+    platform.securityStatus.mockResolvedValue(
+      securityStatus({ summary: 'Dependabot alerts on 94 of 99 repositories, code scanning on 79. Nothing open.' }),
+    )
+    send('security:updated', { open: 0, cards: 0, badge: 0, new: 0, closed: 0 })
+
     expect(
       await screen.findByText('Dependabot alerts on 94 of 99 repositories, code scanning on 79. Nothing open.'),
     ).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Generic secrets' })).toBeChecked()
+    expect(platform.checkSecurityNow).not.toHaveBeenCalled()
   })
 
   it('shows the scope GitHub refused a kind for, with the command that grants it', async () => {
@@ -137,13 +142,14 @@ describe('LabsSection’s sweep', () => {
     expect(await screen.findByText('No GitHub token to read the alerts with.')).toBeInTheDocument()
   })
 
-  it('shows the first sweep’s status once on, though the sweep it reads hasn’t ended yet', async () => {
-    platform.checkSecurityNow.mockRejectedValue(new Error('broke'))
-    platform.securityStatus.mockResolvedValue(securityStatus({ sweptAt: '', summary: '', sweeping: true }))
+  it('starts exactly one sweep as it turns on: the switch’s own, never a Check now beside it', async () => {
+    platform.securityStatus.mockResolvedValue(securityStatus({ sweeping: true }))
     renderLabs()
 
     await userEvent.click(screen.getByRole('switch', { name: 'Security alerts (beta)' }))
 
     expect(await screen.findByText('Reading your repositories’ alerts…')).toBeInTheDocument()
+    expect(platform.setSecurityEnabled).toHaveBeenCalledOnce()
+    expect(platform.checkSecurityNow).not.toHaveBeenCalled()
   })
 })

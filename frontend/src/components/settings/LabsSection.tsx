@@ -11,7 +11,6 @@ import {
   setAutopilotEnabled,
   setSecurityEnabled,
   setSecurityGenericSecrets,
-  type SecurityStatus,
 } from '../../platform'
 import { CommandLine } from '../CommandLine'
 import { ErrorText, quietButtonClass } from '../controls'
@@ -32,12 +31,13 @@ const kindNames = {
   'secret-scanning': 'Secret scanning',
 } as const
 
-// SecuritySweep says what the Security tab's sweep learned once its switch is on: its
-// first sweep under way, then 6.8's sentence ("Dependabot alerts on 94 of 99 repositories,
-// code scanning on 79, secret scanning on 61. Nothing open."), and each kind GitHub refused
-// for want of a scope, with the command that grants it, and Check now. It reads the
-// status again as the tab changes.
-function SecuritySweep({ checked }: { checked: SecurityStatus | null }) {
+// SecuritySweep says what the Security tab's sweep learned once its switch is on: the
+// sweep the switch asked for under way ("Reading…", for as long as Go says it sweeps),
+// then 6.8's sentence ("Dependabot alerts on 94 of 99 repositories, code scanning on 79,
+// secret scanning on 61. Nothing open."), and each kind GitHub refused for want of a scope,
+// with the command that grants it, and Check now. It reads the status again each time the
+// tab changes, as that sweep ends.
+function SecuritySweep() {
   const status = useQuery(() => securityStatus(), [], { log: 'could not read the Security tab’s sweep' })
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState('')
@@ -46,7 +46,7 @@ function SecuritySweep({ checked }: { checked: SecurityStatus | null }) {
     void status.refetch()
   })
 
-  const shown = checked !== null && (status.data === undefined || status.data.sweptAt === '') ? checked : status.data
+  const shown = status.data
 
   const check = () => {
     setChecking(true)
@@ -72,11 +72,9 @@ function SecuritySweep({ checked }: { checked: SecurityStatus | null }) {
       <div className="flex items-start gap-2">
         {(checking || shown.sweeping) && <Spinner className="mt-0.5 size-3 shrink-0" />}
         <p data-testid="security-sweep" className="min-w-0 flex-1 leading-relaxed">
-          {checking || (shown.sweeping && shown.summary === '')
-            ? 'Reading your repositories’ alerts…'
-            : capabilityLine(shown)}
+          {checking || shown.sweeping ? 'Reading your repositories’ alerts…' : capabilityLine(shown)}
         </p>
-        <button type="button" disabled={checking} onClick={check} className={quietButtonClass}>
+        <button type="button" disabled={checking || shown.sweeping} onClick={check} className={quietButtonClass}>
           Check now
         </button>
       </div>
@@ -101,7 +99,8 @@ function SecuritySweep({ checked }: { checked: SecurityStatus | null }) {
 // pins, and, while on, Generic secrets, whether the generic secret types are read too.
 // Turned off, each is hidden and starts nothing new; what it kept stays as it is. Turning
 // Security alerts on reads the prompt library again, which the switch gave the starters
-// for security alerts, and runs the first sweep at once, saying what it learned.
+// for security alerts; the switch itself starts the first sweep, once, which SecuritySweep
+// says is reading until it ends, then what it learned.
 export function LabsSection({ settings: stored, onSaved, onLaunchChanged }: LabsSectionProps) {
   const id = useId()
   const { settings, save, error } = useSettingsSave(stored, onSaved)
@@ -109,24 +108,15 @@ export function LabsSection({ settings: stored, onSaved, onLaunchChanged }: Labs
   const security = settings.security
   // changed is the switch changed last, beside which a refusal shows.
   const [changed, setChanged] = useState<'autopilot' | 'security' | 'generic'>('autopilot')
-  // checked is the status the first sweep left, once the switch turned on here.
-  const [checked, setChecked] = useState<SecurityStatus | null>(null)
 
   const turnSecurity = async (enabled: boolean) => {
     setChanged('security')
-    setChecked(null)
 
     const result = await save({ security: { ...security, enabled } }, () => setSecurityEnabled(enabled))
 
-    if (!result.ok || !enabled) {
-      return
+    if (result.ok && enabled) {
+      await onLaunchChanged?.()
     }
-
-    await onLaunchChanged?.()
-
-    const status = await checkSecurityNow().catch(() => null)
-
-    setChecked(status)
   }
 
   return (
@@ -167,7 +157,7 @@ export function LabsSection({ settings: stored, onSaved, onLaunchChanged }: Labs
           />
         )}
       </Group>
-      {security.enabled && <SecuritySweep checked={checked} />}
+      {security.enabled && <SecuritySweep />}
     </div>
   )
 }

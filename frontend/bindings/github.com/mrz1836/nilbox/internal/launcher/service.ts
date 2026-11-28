@@ -33,8 +33,10 @@ export function Clone(itemID: number): $CancellablePromise<$models.CloneTarget> 
  * <clone root>/<name>, as Clone does an item's, on the user's click alone: the Security
  * tab's Clone it, on a pinned repository with no clone, which the inbox may never have
  * held. It finds a clone in the repository locations as a launch does, and returns a
- * repository that has one as it is, without running anything; it refuses a name that
- * breaks GitHub's rules, and anything already at the target. Nothing else ever clones.
+ * repository that has one as it is (Found), without running anything, telling Cloned of
+ * it all the same, as the user may have just cloned it outside the app; it refuses a name
+ * that breaks GitHub's rules, a clone MayClone refuses, and anything already at the target.
+ * Nothing else ever clones.
  */
 export function CloneRepo(fullName: string): $CancellablePromise<$models.CloneTarget> {
     return $Call.ByID(2125472837, fullName);

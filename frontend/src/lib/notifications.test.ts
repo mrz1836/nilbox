@@ -342,6 +342,16 @@ describe('the history’s lists', () => {
     expect(bannerEntry(update, { ...none, itemId: 1 })).toBe(false)
   })
 
+  it('tells a Security banner that sums up many cards, naming no page, by the entry’s kind', () => {
+    const none = { itemId: 0, url: '', runId: 0, autopilot: nothing }
+    const summed = notification({ kind: 'security_high', itemId: 0, itemKind: '', url: '' })
+
+    expect(bannerEntry(summed, none)).toBe(true)
+    expect(bannerOpens(summed, none, true)).toBe('security')
+    // One about a page is told by the page, as ever.
+    expect(bannerEntry(notification({ kind: 'security_high', itemId: 0, itemKind: '' }), none)).toBe(false)
+  })
+
   it('opens what a clicked banner’s entry opens, by its kind', () => {
     const none = { itemId: 0, url: '', runId: 0, autopilot: nothing }
     const update = notification({ kind: 'update_ready', itemId: 0, itemKind: '', url: '' })

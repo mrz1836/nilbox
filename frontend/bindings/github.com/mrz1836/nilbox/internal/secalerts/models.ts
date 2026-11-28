@@ -852,7 +852,8 @@ export interface Status {
     "enabled": boolean;
 
     /**
-     * Sweeping reports a sweep reading now.
+     * Sweeping reports a sweep reading now, or asked for at once and about to: the one the
+     * switch asks for as it turns on, or as the user's own alerts come back from sample ones.
      */
     "sweeping": boolean;
 
@@ -873,9 +874,12 @@ export interface Status {
     /**
      * Summary is what the sweeps learned, in one sentence or two, as the switch turned on
      * says it: "Dependabot alerts on 94 of 99 repositories, code scanning on 79, secret
-     * scanning on 61. Nothing open." "" before a sweep has read.
+     * scanning on 61. Nothing open." Learned is its first sentence alone, what the sweeps
+     * can read, without the alerts open, set aside or not. Both are "" before a sweep has
+     * read.
      */
     "summary": string;
+    "learned": string;
 
     /**
      * Lists are what the sweeps learned of each list, in the order they read them.
@@ -998,4 +1002,11 @@ export interface View {
      */
     "order": SortOrder;
     "shown": Shown;
+
+    /**
+     * Samples reports sample alerts standing in for the user's own (StandIn), as a build
+     * from source's inspector puts in: their repositories are samples, so the window offers
+     * nothing that acts on one, neither Clone it nor a fix.
+     */
+    "samples": boolean;
 }

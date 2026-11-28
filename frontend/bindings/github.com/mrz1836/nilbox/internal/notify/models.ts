@@ -124,4 +124,11 @@ export interface Notification {
      * created at its CreatedAt.
      */
     "autopilot": event$0.AutopilotTarget;
+
+    /**
+     * SecurityCard is the key of the Security tab's card a notification of one of its kinds
+     * is about, which a click opens in the tab, or "" for one that sums up many, for every
+     * other kind, and for one recorded before cards were named.
+     */
+    "securityCard": string;
 }

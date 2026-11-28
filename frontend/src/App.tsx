@@ -100,6 +100,8 @@ import {
   ackUpdated,
   getAppInfo,
   getScriptRun,
+  getSettings,
+  securityCards,
   lastWorktreeSweep,
   openExternal,
   setNotificationsTab,
@@ -120,6 +122,7 @@ import {
   type AutopilotTarget,
   type GitHubBulkDone,
   type SecurityChipInfo,
+  type SecurityView,
   type IntegrationTools,
   type InboxSnapshot,
   type LinkedItem,
@@ -276,7 +279,8 @@ interface BannerClick {
 // too, opens the API budget's panel with openBudget. One of Autopilot's, or a row of the
 // menu bar's Autopilot group, opens what it names in the Autopilot tab with openAutopilot.
 // A row of the menu bar's Security group, or a banner of one of the Security tab's kinds,
-// opens its card in the Security tab with openSecurity, by its key or the alert's page.
+// opens its card in the Security tab with openSecurity, by the card's key the row or the
+// notification names, or the alert's page; a banner that sums up many opens the tab.
 // A clicked banner names the notification it
 // stands for, which markBanner marks read first, and opens what that entry opens, by its
 // kind (entryOf looks it up in the log), or by what the banner names when the log doesn't
@@ -344,7 +348,7 @@ function useReveal(
         openAutopilot(click.autopilot)
         break
       case 'security':
-        openSecurity('', click.url)
+        openSecurity(entryOf(click.notificationId)?.securityCard ?? '', click.url)
         break
       case 'item':
         show(click.itemId, click.url)
@@ -804,13 +808,32 @@ export function App() {
   const [securityRequest, setSecurityRequest] = useState<SecurityRequest | null>(null)
 
   // openSecurity opens the Security tab at a card, by its key or by an alert's or an
-  // advisory's page, on the list that holds it, its filter cleared so the card shows. One
-  // the tab no longer holds opens its page on GitHub, when one is named, or a toast says
-  // so. While Security alerts (beta) is off, there is no tab: a page named opens on
-  // GitHub, as before the tab was turned off, and otherwise a toast says where to turn it
-  // on.
+  // advisory's page, on the list that holds it, its filter cleared so the card shows; one
+  // that names neither, as a banner summing up many cards, opens the tab itself. One the
+  // tab no longer holds opens its page on GitHub, when one is named, or a toast says so.
+  // While Security alerts (beta) is off, there is no tab: a page named opens on GitHub, as
+  // before the tab was turned off, and otherwise a toast says where to turn it on. Asked
+  // before the settings or the tab's cards have loaded, as a banner clicked as the app
+  // opens is, it reads them first, so it never says the tab is off before it knows, and
+  // finds the card in the cards as they are.
   const openSecurity = (key: string, url: string) => {
-    if (!securityOn) {
+    if (config.settings === null) {
+      void attempt(getSettings()).then((read) => {
+        if (read.ok) {
+          openSecurityIn(read.data.security.enabled, key, url)
+        }
+      })
+
+      return
+    }
+
+    openSecurityIn(securityOn, key, url)
+  }
+
+  // openSecurityIn is openSecurity once whether the tab is on is known: on, it reads the
+  // tab's cards first while none have loaded.
+  const openSecurityIn = (on: boolean, key: string, url: string) => {
+    if (!on) {
       if (url !== '') {
         openExternal(url)
       } else {
@@ -820,10 +843,30 @@ export function App() {
       return
     }
 
-    const shown = security.view
-    const at = shown === null ? null : ((key === '' ? null : findCard(shown, key)) ?? findCardByURL(shown, url))
+    if (security.view !== null) {
+      showSecurityCard(security.view, key, url)
 
-    if (shown !== null && at === null) {
+      return
+    }
+
+    void attempt(securityCards()).then((read) => {
+      if (read.ok && read.data.enabled) {
+        security.setView(read.data)
+        showSecurityCard(read.data, key, url)
+      } else {
+        showSecurityCard(null, key, url)
+      }
+    })
+  }
+
+  // showSecurityCard opens the Security tab at the card key or url names in shown, its
+  // cards, or at the tab alone when neither names one, or shown couldn't be read.
+  const showSecurityCard = (shown: SecurityView | null, key: string, url: string) => {
+    const named = key !== '' || url !== ''
+    const at =
+      shown === null || !named ? null : ((key === '' ? null : findCard(shown, key)) ?? findCardByURL(shown, url))
+
+    if (shown !== null && named && at === null) {
       if (url !== '') {
         openExternal(url)
       } else {
@@ -835,10 +878,10 @@ export function App() {
 
     if (at !== null) {
       setSecurityTab(at.tab)
+      requests.current += 1
+      setSecurityRequest({ key: at.key, seq: requests.current })
     }
 
-    requests.current += 1
-    setSecurityRequest({ key: at?.key ?? key, url, seq: requests.current })
     go({ type: 'search', view: 'security', query: '' })
     go({ type: 'show', view: 'security' })
   }
@@ -1135,7 +1178,7 @@ export function App() {
     }
 
     if (opensSecurity(entry)) {
-      openSecurity('', entry.url)
+      openSecurity(entry.securityCard, entry.url)
 
       return
     }

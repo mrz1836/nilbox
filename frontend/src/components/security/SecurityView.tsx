@@ -32,7 +32,7 @@ import {
 import { BetaBadge } from '../BetaBadge'
 import { CommandLine } from '../CommandLine'
 import { ErrorText, quietButtonClass, Segmented } from '../controls'
-import { HelpIcon, RefreshIcon, ShieldCheckIcon } from '../icons'
+import { HelpIcon, RefreshIcon, ShieldAlertIcon, ShieldCheckIcon } from '../icons'
 import { RelativeTime } from '../RelativeTime'
 import { Spinner } from '../Spinner'
 import { TabPanel, Tabs } from '../Tabs'
@@ -42,13 +42,15 @@ import { SecurityGuideDialog } from './SecurityGuide'
 import type { SecurityActions } from './SecurityRow'
 
 // SecurityRequest asks the tab to show a card, by its key, which App found from what asked
-// (the menu bar's Security group, a banner's page, a pull request's chip), having opened
-// its list; seq numbers the requests, so asking for the same card again shows it again.
+// (the menu bar's Security group, a banner, a pull request's chip), having opened its list;
+// seq numbers the requests, so asking for the same card again shows it again.
 export interface SecurityRequest {
   key: string
-  url: string
   seq: number
 }
+
+// highlightMs is how long a card asked for stays marked once it has scrolled into view.
+const highlightMs = 4000
 
 export interface SecurityViewProps {
   security: SecurityState
@@ -152,17 +154,20 @@ function Readability({ security }: { security: SecurityState }) {
   )
 }
 
-// Empty says a list holds nothing: on Open, the capability sentence and "Nothing open",
-// never as clean when some repository can't be read; with a filter, that nothing matches.
+// Empty says a list holds nothing: on Open, "Nothing open" with what the sweeps can read
+// and what the user set aside, never as clean when some repository can't be read, whose
+// shield then warns; with a filter, that nothing matches.
 function Empty({
   tab,
   filtered,
   security,
+  view,
   onClearQuery,
 }: {
   tab: SecurityTab
   filtered: boolean
   security: SecurityState
+  view: View
   onClearQuery: () => void
 }) {
   if (filtered) {
@@ -185,16 +190,36 @@ function Empty({
   }
 
   const unreadable = (security.status?.unreadable.length ?? 0) > 0
+  const status = security.status
+  const learned = status !== null && status.learned !== '' ? status.learned : capabilityLine(status)
+  const aside = setAsideLine(view)
 
   return (
     <div role="status" className="flex flex-col items-center gap-2 px-6 py-16 text-center">
-      <ShieldCheckIcon className="size-8 text-success" />
+      <span data-icon={unreadable ? 'warning' : 'clean'} className="inline-flex">
+        {unreadable ? (
+          <ShieldAlertIcon className="size-8 text-warning" />
+        ) : (
+          <ShieldCheckIcon className="size-8 text-success" />
+        )}
+      </span>
       <p className="text-body-lg font-semibold">
         {unreadable ? 'Nothing open that the sweep could read' : 'Nothing open'}
       </p>
-      <p className="max-w-lg text-sm text-muted">{capabilityLine(security.status)}</p>
+      <p className="max-w-lg text-sm text-muted">{[learned, aside].filter((p) => p !== '').join(' ')}</p>
     </div>
   )
+}
+
+// setAsideLine says what the user set aside on this Mac, "1 snoozed, 10 dismissed on this
+// Mac.", or "" for nothing.
+function setAsideLine(view: View): string {
+  const parts = [
+    view.snoozed.length > 0 ? `${formatCount(view.snoozed.length)} snoozed` : '',
+    view.dismissed.length > 0 ? `${formatCount(view.dismissed.length)} dismissed` : '',
+  ].filter((p) => p !== '')
+
+  return parts.length === 0 ? '' : `${parts.join(', ')} on this Mac.`
 }
 
 // useTriage runs the tab's triage: each change sets what Go answered as the view at once,
@@ -242,14 +267,14 @@ function useTriage(security: SecurityState) {
       setToast(null)
     },
     say,
-    snooze: (target: SecurityTarget, name: string, days: number) => {
-      run(snoozeSecurity([target], days), triageWords('snooze', name, days), () => restoreSecurity([target]))
+    snooze: (targets: SecurityTarget[], name: string, days: number) => {
+      run(snoozeSecurity(targets, days), triageWords('snooze', name, days), () => restoreSecurity(targets))
     },
-    dismiss: (target: SecurityTarget, name: string) => {
-      run(dismissSecurity([target]), triageWords('dismiss', name), () => restoreSecurity([target]))
+    dismiss: (targets: SecurityTarget[], name: string) => {
+      run(dismissSecurity(targets), triageWords('dismiss', name), () => restoreSecurity(targets))
     },
-    restore: (target: SecurityTarget, name: string) => {
-      run(restoreSecurity([target]), `Brought back ${name}`)
+    restore: (targets: SecurityTarget[], name: string) => {
+      run(restoreSecurity(targets), `Brought back ${name}`)
     },
   }
 }
@@ -281,17 +306,44 @@ export default function SecurityView({
   const [guide, setGuide] = useState(false)
   const [orderError, setOrderError] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
-  // highlighted is the card a click elsewhere asked for, which App opened the list of.
-  const highlighted = request?.key ?? ''
+  // scrolled is the request last scrolled to, and faded the one whose mark has faded.
+  const scrolled = useRef(0)
+  const fade = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const [faded, setFaded] = useState(0)
+  // highlighted is the card a click elsewhere asked for, which App opened the list of,
+  // marked until its mark fades.
+  const highlighted = request !== null && request.seq !== faded ? request.key : ''
 
-  // The card asked for scrolls into view once its list shows it.
+  // The card asked for scrolls into view once, as soon as its list shows it, and its mark
+  // fades a little later; a refresh of the list never pulls it back.
   useEffect(() => {
-    if (highlighted === '') {
+    if (request === null || request.key === '' || scrolled.current === request.seq) {
       return
     }
 
-    listRef.current?.querySelector(`[data-card="${CSS.escape(highlighted)}"]`)?.scrollIntoView({ block: 'center' })
-  }, [highlighted, request?.seq, tab, view])
+    const card = listRef.current?.querySelector(`[data-card="${CSS.escape(request.key)}"]`)
+
+    if (card === null || card === undefined) {
+      return
+    }
+
+    scrolled.current = request.seq
+    card.scrollIntoView({ block: 'center' })
+    clearTimeout(fade.current)
+
+    const seq = request.seq
+
+    fade.current = setTimeout(() => {
+      setFaded(seq)
+    }, highlightMs)
+  }, [request, tab, view])
+
+  useEffect(
+    () => () => {
+      clearTimeout(fade.current)
+    },
+    [],
+  )
 
   if (view === null) {
     return (
@@ -316,6 +368,7 @@ export default function SecurityView({
     agents,
     snoozeDays,
     cloneWhere,
+    samples: view.samples,
     onSnooze: triage.snooze,
     onDismiss: triage.dismiss,
     onRestore: triage.restore,
@@ -327,16 +380,22 @@ export default function SecurityView({
         return result.error
       }
 
-      triage.say({ text: `Cloned ${repo} into ${result.data.dir}`, tone: 'success' })
+      triage.say({
+        text: result.data.found
+          ? `${repo} is already cloned, in ${result.data.dir}`
+          : `Cloned ${repo} into ${result.data.dir}`,
+        tone: 'success',
+      })
 
       return ''
     },
-    onFix,
+    onFix: view.samples ? undefined : onFix,
   }
 
   const all = sectionsOf(view, tab)
   const filtered = filterSecurity(all, query)
   const sections = filtered?.sections ?? all
+  const perRepo = view.order === 'repo' || view.order === 'org'
   const tabs = securityTabs.map((t) => {
     const n = listOf(view, t.id).length
     const shown = t.id === tab && filtered !== null
@@ -392,7 +451,7 @@ export default function SecurityView({
       <TabPanel baseId={id} value={tab} className="min-h-0 flex-1 overflow-y-auto px-4">
         <div ref={listRef} className="py-3">
           {sections.length === 0 ? (
-            <Empty tab={tab} filtered={filtered !== null} security={security} onClearQuery={onClearQuery} />
+            <Empty tab={tab} filtered={filtered !== null} security={security} view={view} onClearQuery={onClearQuery} />
           ) : (
             sections.map((section, i) => (
               <section
@@ -414,6 +473,7 @@ export default function SecurityView({
                       card={card}
                       tab={tab}
                       actions={actions}
+                      perRepo={perRepo && card.kind !== 'secret-scanning'}
                       highlighted={card.key === highlighted}
                     />
                   ))}

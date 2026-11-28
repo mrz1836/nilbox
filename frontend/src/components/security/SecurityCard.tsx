@@ -11,13 +11,19 @@ import {
   type SecurityTab,
 } from '../../lib/security'
 import { snoozeChoices, snoozeLength } from '../../lib/triage'
-import { openExternal, type SecurityCard, type SecurityContext, type SecurityPull } from '../../platform'
+import {
+  openExternal,
+  type SecurityCard,
+  type SecurityContext,
+  type SecurityPull,
+  type SecurityTarget,
+} from '../../platform'
 import { edgeBar } from '../card/CardParts'
 import { ghostButtonClass, primaryButtonClass, smallButtonClass } from '../controls'
 import { MoreIcon, ShieldAlertIcon } from '../icons'
 import { MenuButton, type MenuItem } from '../Menu'
 import { Chip, KindChip, SecurityTrack, SessionPill, SeverityChip, ValidityChip } from './parts'
-import { SecurityRowLine, type SecurityActions } from './SecurityRow'
+import { ownTriage, SecurityRowLine, type SecurityActions } from './SecurityRow'
 
 // cardURL is a card's page on GitHub: an advisory's, or its one alert's, or its first's.
 export function cardURL(card: SecurityCard): string {
@@ -100,11 +106,56 @@ function nextMove(card: SecurityCard, tab: SecurityTab, actions: SecurityActions
   return open
 }
 
+// Triage is what a card's menu sets aside or brings back, and how its toast names it.
+interface Triage {
+  targets: SecurityTarget[]
+  name: string
+}
+
+// setAsideOf is what a card's menu sets aside: the whole card, its advisory or rule on
+// every repository; or, for a card of one repository in the Repo and Org orders (perRepo),
+// that repository's alerts alone, which its toast says. The whole card stays a click away
+// in the Level and Recent orders.
+function setAsideOf(card: SecurityCard, perRepo: boolean): Triage {
+  const row = card.rows[0]
+
+  if (!perRepo || row === undefined) {
+    return { targets: [{ of: 'card', key: card.key }], name: whatFixes(card) }
+  }
+
+  return {
+    targets: row.alerts.map((a) => ({ of: 'alert', key: a.key })),
+    name: `${whatFixes(card)} on ${repoName(row)}`,
+  }
+}
+
+// broughtBackOf is what a card's Bring back brings back: the card, when its own triage put
+// it where it shows; otherwise each of its alerts set aside by its own, the one snoozed or
+// dismissed alone; null when none is, so the menu offers no Bring back that would change
+// nothing.
+function broughtBackOf(card: SecurityCard): Triage | null {
+  if (card.snoozedUntil !== '' || card.dismissedAt !== '') {
+    return { targets: [{ of: 'card', key: card.key }], name: whatFixes(card) }
+  }
+
+  const alerts = card.rows.flatMap((row) =>
+    row.alerts.filter(ownTriage).map((a) => ({ alert: a, repo: repoName(row) })),
+  )
+  const only = alerts.length === 1 ? alerts[0] : undefined
+
+  if (alerts.length === 0) {
+    return null
+  }
+
+  return {
+    targets: alerts.map(({ alert }) => ({ of: 'alert', key: alert.key })),
+    name: only === undefined ? whatFixes(card) : `#${String(only.alert.number)} on ${only.repo}`,
+  }
+}
+
 // triageItems are a card's menu: its snooze lengths, Dismiss, or Bring back once set
 // aside, and Open on GitHub.
-function triageItems(card: SecurityCard, tab: SecurityTab, actions: SecurityActions): MenuItem[] {
-  const target = { of: 'card' as const, key: card.key }
-  const name = whatFixes(card)
+function triageItems(card: SecurityCard, tab: SecurityTab, perRepo: boolean, actions: SecurityActions): MenuItem[] {
   const open: MenuItem = {
     label: 'Open on GitHub',
     divided: true,
@@ -114,23 +165,29 @@ function triageItems(card: SecurityCard, tab: SecurityTab, actions: SecurityActi
   }
 
   if (tab !== 'open') {
-    return [
-      {
-        label: 'Bring back',
-        onSelect: () => {
-          actions.onRestore(target, name)
-        },
-      },
-      open,
-    ]
+    const back = broughtBackOf(card)
+
+    return back === null
+      ? [{ ...open, divided: false }]
+      : [
+          {
+            label: 'Bring back',
+            onSelect: () => {
+              actions.onRestore(back.targets, back.name)
+            },
+          },
+          open,
+        ]
   }
+
+  const { targets, name } = setAsideOf(card, perRepo)
 
   return [
     ...snoozeChoices.map((days) => ({
       label: `Snooze for ${snoozeLength(days)}`,
       hint: days === actions.snoozeDays ? 'Default' : undefined,
       onSelect: () => {
-        actions.onSnooze(target, name, days)
+        actions.onSnooze(targets, name, days)
       },
     })),
     {
@@ -138,7 +195,7 @@ function triageItems(card: SecurityCard, tab: SecurityTab, actions: SecurityActi
       divided: true,
       title: 'GitHub never hears: the alert stays open there',
       onSelect: () => {
-        actions.onDismiss(target, name)
+        actions.onDismiss(targets, name)
       },
     },
     open,
@@ -149,6 +206,9 @@ export interface SecurityCardViewProps {
   card: SecurityCard
   tab: SecurityTab
   actions: SecurityActions
+  // perRepo reports a card of one repository, as the Repo and Org orders show them, whose
+  // menu sets aside that repository's alerts alone.
+  perRepo?: boolean
   // highlighted marks the card a click elsewhere asked for: the menu bar, a banner, or a
   // pull request's chip.
   highlighted?: boolean
@@ -161,7 +221,7 @@ export interface SecurityCardViewProps {
 // the track of where its fix stands, its next move with the agent's session beside it, and
 // its menu (Snooze, Dismiss, Bring back, Open on GitHub); then a row per repository, each
 // unfolding into its drawer. Never the secret itself.
-export function SecurityCardView({ card, tab, actions, highlighted = false }: SecurityCardViewProps) {
+export function SecurityCardView({ card, tab, actions, perRepo = false, highlighted = false }: SecurityCardViewProps) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
   const move = nextMove(card, tab, actions)
   const session = firstContext(card, ['fixing', 'session'])
@@ -236,7 +296,7 @@ export function SecurityCardView({ card, tab, actions, highlighted = false }: Se
           <MenuButton
             label={`More for ${card.title}`}
             title="Snooze, dismiss, or open it on GitHub"
-            items={() => triageItems(card, tab, actions)}
+            items={() => triageItems(card, tab, perRepo, actions)}
             className={ghostButtonClass}
           >
             <MoreIcon className="size-3.5" />

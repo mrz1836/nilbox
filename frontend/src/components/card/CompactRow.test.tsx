@@ -22,11 +22,13 @@ import {
   profile,
   project,
   prompts,
+  securityChip,
 } from '../../test/fixtures'
 import { platform } from '../../test/platform'
 import { editActionsOf, triageActionsOf } from '../../test/query'
 import { ItemRow, type ItemRowProps } from '../ItemRow'
 import { compactOutcomeClass } from './CardActions'
+import { SecurityChipsContext } from './SecurityChip'
 
 vi.mock('../../platform', () => import('../../test/platform').then((fake) => fake.platform))
 
@@ -446,6 +448,34 @@ describe('CompactRow', () => {
     expect(below.map((el) => el.getAttribute('aria-label') ?? el.getAttribute('title') ?? el.textContent)).toEqual([])
   })
 
+  it('carries a security alert’s shield beside its risk, with the chip’s words, tooltip, and click', async () => {
+    const onOpen = vi.fn()
+    const chip = securityChip()
+
+    compact(
+      <SecurityChipsContext value={{ chips: new Map([[1, [chip]]]), onOpen }}>
+        <ul>
+          <ItemRow item={asked({ id: 1 })} launch={launch} resolution={itemResolution()} />
+        </ul>
+      </SecurityChipsContext>,
+    )
+
+    const shield = screen.getByRole('button', { name: 'Security alert: GHSA-2c6m-9xrv-q8fj · high' })
+    expect(shield).toHaveTextContent('')
+    expect(shield.getAttribute('title')).toMatch(/Click to open it in the Security tab$/)
+    expect(shield.closest('[data-security]')?.parentElement).toHaveClass('grid-cols-2')
+    expect(shield.closest('[data-risk]')).toBeNull()
+
+    await userEvent.click(shield)
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(chip)
+  })
+
+  it('carries no security shield while the Security tab is off', () => {
+    mountCompact(asked({ id: 1 }))
+
+    expect(screen.queryByRole('button', { name: /^Security alert/ })).not.toBeInTheDocument()
+  })
+
   it('narrows with its list: the repository and size go below 56rem, the story and age below 48rem', () => {
     const row = mountCompact(asked())
     const { repo, size, story, age } = (() => {
@@ -455,10 +485,10 @@ describe('CompactRow', () => {
     })()
 
     expect(row).toHaveClass(
-      'grid-cols-[0.1875rem_1rem_9.375rem_minmax(0,1fr)_auto_1.125rem_3.125rem_1.625rem_2rem_7.25rem]',
+      'grid-cols-[0.1875rem_1rem_9.375rem_minmax(0,1fr)_auto_2.25rem_3.125rem_1.625rem_2rem_7.25rem]',
       'grid-rows-[2.375rem]',
-      '@max-4xl:grid-cols-[0.1875rem_1rem_minmax(0,1fr)_auto_1.125rem_3.125rem_2rem_7.25rem]',
-      '@max-3xl:grid-cols-[0.1875rem_1rem_minmax(0,1fr)_1.125rem_3.125rem_7.25rem]',
+      '@max-4xl:grid-cols-[0.1875rem_1rem_minmax(0,1fr)_auto_2.25rem_3.125rem_2rem_7.25rem]',
+      '@max-3xl:grid-cols-[0.1875rem_1rem_minmax(0,1fr)_2.25rem_3.125rem_7.25rem]',
     )
     expect(repo).toHaveClass('@max-4xl:hidden')
     expect(size).toHaveClass('@max-4xl:hidden')
