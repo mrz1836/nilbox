@@ -79,10 +79,11 @@ its *N more…* row (`WorkingMore`) only brings the window forward.
 
 ## The Security group (`security.go`)
 
-`SecurityGroup(st)` works out the Security group (Labs) from a `SecurityState`: the Security
-tab's cards that still ask something of the user, the ones its badge counts, worst first, in the
-tab's own order, each a `SecurityCard` (its `Key`, whether it is a leaked secret's, its
-`Severity`, its `Name`, what fixes it, its `Title`, and the `Repos` whose rows ask). Core's
+`SecurityGroup(st)` works out the Security group (Labs) from a `SecurityState`: whether the
+tab's switch is on (`On`), and the cards that still ask something of the user, the ones its badge
+counts, worst first, in the tab's own order, each a `SecurityCard` (its `Key`, whether it is a leaked secret's, its
+`Severity`, its `Name`, what fixes it, its `Title`, and the `Repos` whose rows count toward the
+badge). Core's
 `ShellSecurity` adapts it from secalerts' view, none while the switch is off. With no card, the
 group is the zero `Security`, so the menu says nothing of the tab; otherwise it is `Shown`, under
 `SecurityTitle` (*Security*), its first `PerSection` cards as `Rows` and the rest counted in
@@ -140,8 +141,10 @@ into it:
   shell's start, whether or not the icon shows, since the window's close asks what it last read;
   then only what changed is drawn.
 - **The Security tab read again** (`askSecurity`, `readSecurity`, over the shell's `Security`) on
-  `event.SecurityUpdated` and at the shell's start; then only what changed is drawn
-  (`SameSecurity`). Cards that can't be read keep the last read, logged.
+  `event.SecurityUpdated` and at the shell's start, and, while its switch is on
+  (`SecurityState.On`, as last read), with every `event.InboxUpdated`, `event.SessionsUpdated`,
+  and `event.AutopilotUpdated` too (`askSecurityIfOn`), since its rows read those; then only
+  what changed is drawn (`SameSecurity`). Cards that can't be read keep the last read, logged.
 
 A draw (`drawTray`, or `redrawChanged` once it sees a change) reads the sessions waiting and the
 update's rows (`updateRows`: `UpdateRows` over the update's status and the shell's `UpdateNote`);
