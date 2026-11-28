@@ -814,7 +814,7 @@ func hostileAlertLaunches(kinds []AlertKind) []Data {
 
 	for _, kind := range kinds {
 		for _, data := range hostileFrom(SampleAlert(kind)) {
-			out = append(out, data.WithWorktree(""), data.WithWorktree(sampleAlertWorktree))
+			out = append(out, data.WithWorktree(""), data.WithWorktree(sampleAlertWorktree(kind)))
 		}
 	}
 

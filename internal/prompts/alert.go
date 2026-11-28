@@ -34,10 +34,6 @@ const (
 
 	// maxAlertTextRunes caps every other text of an alert's: a package, a range, a path.
 	maxAlertTextRunes = 200
-
-	// sampleAlertWorktree is the worktree a sample alert's fix starts in, named as a
-	// repository's launch names its own today.
-	sampleAlertWorktree = sampleRepoWorktree
 )
 
 // AlertKinds returns every kind of security alert, in the order the Security tab lists
@@ -230,7 +226,7 @@ func sampleAlertVariants(kind AlertKind) []Data {
 	out := make([]Data, 0, 4)
 
 	for _, base := range []Data{full, bare} {
-		out = append(out, base.WithWorktree(""), base.WithWorktree(sampleAlertWorktree))
+		out = append(out, base.WithWorktree(""), base.WithWorktree(sampleAlertWorktree(kind)))
 	}
 
 	return out

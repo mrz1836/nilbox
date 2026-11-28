@@ -438,26 +438,26 @@ func TestCheckPreviewsAnAlertPromptWithARealAlertOrASample(t *testing.T) {
 	}{
 		{
 			name: "a real alert", key: "dependabot:acme-org/api#1",
-			wantPreview: "Fix GHSA-real-real-real in acme-org/api in deps-20260115.\n", wantPackageValue: "golang.org/x/text",
+			wantPreview: "Fix GHSA-real-real-real in acme-org/api in sec-text-20260115.\n", wantPackageValue: "golang.org/x/text",
 		},
 		{
-			name: "no alert named", wantPreview: "Fix GHSA-2c6m-9xrv-q8fj in acme-org/example-repo in deps-20260115.\n",
+			name: "no alert named", wantPreview: "Fix GHSA-2c6m-9xrv-q8fj in acme-org/example-repo in sec-net-20260115.\n",
 			wantSample: true, wantPackageValue: "golang.org/x/net",
 		},
 		{
 			name: "an alert no longer open", key: "dependabot:acme-org/api#9",
-			wantPreview: "Fix GHSA-2c6m-9xrv-q8fj in acme-org/example-repo in deps-20260115.\n", wantSample: true,
+			wantPreview: "Fix GHSA-2c6m-9xrv-q8fj in acme-org/example-repo in sec-net-20260115.\n", wantSample: true,
 			wantNote: "That alert is no longer open, so the preview uses a sample.", wantPackageValue: "golang.org/x/net",
 		},
 		{
 			name: "a kind the prompt doesn't cover", key: "code-scanning:acme-org/api#2",
-			wantPreview: "Fix GHSA-2c6m-9xrv-q8fj in acme-org/example-repo in deps-20260115.\n", wantSample: true,
+			wantPreview: "Fix GHSA-2c6m-9xrv-q8fj in acme-org/example-repo in sec-net-20260115.\n", wantSample: true,
 			wantNote:         "This prompt isn't for code scanning alerts, so the preview uses a sample.",
 			wantPackageValue: "golang.org/x/net",
 		},
 		{
 			name: "an item", itemID: 7,
-			wantPreview: "Fix GHSA-2c6m-9xrv-q8fj in acme-org/example-repo in deps-20260115.\n", wantSample: true,
+			wantPreview: "Fix GHSA-2c6m-9xrv-q8fj in acme-org/example-repo in sec-net-20260115.\n", wantSample: true,
 			wantNote: "This prompt is for security alerts, so the preview uses a sample.", wantPackageValue: "golang.org/x/net",
 		},
 	}

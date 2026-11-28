@@ -187,8 +187,7 @@ func (s *Service) alertPreviewData(ctx context.Context, req CheckRequest, kinds 
 		covered = AlertKinds()
 	}
 
-	worktree := previewWorktree(req, sampleAlertWorktree)
-	sample := SampleAlert(covered[0]).WithWorktree(worktree)
+	sample := SampleAlert(covered[0]).WithWorktree(previewWorktree(req, sampleAlertWorktree(covered[0])))
 
 	switch {
 	case req.AlertKey == "" && req.ItemID != 0:
@@ -206,7 +205,7 @@ func (s *Service) alertPreviewData(ctx context.Context, req CheckRequest, kinds 
 		return sample, "This prompt isn't for " + kind.Plural() + ", so the preview uses a sample.", true
 	}
 
-	return data.WithWorktree(worktree), "", false
+	return data.WithWorktree(previewWorktree(req, alertWorktree(kind, data))), "", false
 }
 
 // previewWorktree is the worktree a preview of a repository's launch starts in: named when
