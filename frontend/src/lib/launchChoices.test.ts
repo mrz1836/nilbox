@@ -74,7 +74,11 @@ describe('choices', () => {
       planMode: true,
       fast: true,
       alongside: '',
+      alert: '',
     })
+    expect(
+      repoLaunchRequest('acme-org/api-server', '~/projects/api-server', 31, c, 'dependabot:acme-org/api-server#7'),
+    ).toMatchObject({ promptId: 31, alert: 'dependabot:acme-org/api-server#7' })
   })
 
   it('names the pull request’s situation the launch is for', () => {

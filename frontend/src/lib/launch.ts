@@ -152,13 +152,15 @@ export function perAgentEntries<T>(
   return out
 }
 
-// appliesToLabels name what a prompt is for: a kind of item, both kinds, or a repository,
-// whose launch has no item, as the Deps page's Upgrade starts one.
+// appliesToLabels name what a prompt is for: a kind of item, both kinds, a repository,
+// whose launch has no item, as the Deps page's Upgrade starts one, or a security alert,
+// whose fix launches for its repository.
 export const appliesToLabels: Readonly<Record<PromptAppliesTo, string>> = {
   pr: 'Pull requests',
   issue: 'Issues',
   any: 'Both',
   repo: 'Repositories',
+  alert: 'Security alerts',
 }
 
 // isAgentPrompt reports a prompt a launch can use: every prompt but a review reply, which

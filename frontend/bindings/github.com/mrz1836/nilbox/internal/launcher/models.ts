@@ -475,9 +475,10 @@ export interface PromptChoice {
 
 /**
  * RepoLaunchRequest asks to start a session on a repository rather than on an inbox item.
- * Repo, Dir, and PromptID are required; every other choice is optional, and a zero or nil
- * one keeps what the repository's launch settings resolve to, as a LaunchRequest's does.
- * The launch works out its worktree's name itself, from the user's day.
+ * Repo, Dir, and PromptID are required, and Alert with a prompt for security alerts; every
+ * other choice is optional, and a zero or nil one keeps what the repository's launch
+ * settings resolve to, as a LaunchRequest's does. The launch works out its worktree's name
+ * itself, from the user's day.
  */
 export interface RepoLaunchRequest {
     /**
@@ -511,6 +512,13 @@ export interface RepoLaunchRequest {
      * Alongside is the Key of a HoldRunning hold the user confirmed, as a LaunchRequest's.
      */
     "alongside": string;
+
+    /**
+     * Alert is the key of the open security alert a prompt for security alerts fixes, as
+     * the Security tab names it, which fills in the prompt's alert variables: required with
+     * a prompt for alerts, and "" with a prompt for repositories (see alert.go).
+     */
+    "alert": string;
 }
 
 /**

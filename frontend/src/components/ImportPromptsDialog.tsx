@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 
 import { brand } from '../generated/brand'
+import { alertKindInfo, alertKindOfSlot, alertKindsText } from '../lib/alertPrompts'
 import { counted, fileName } from '../lib/format'
 import { agentName, modelChoices, modelLabel, perAgentEntries, situationInfo } from '../lib/launch'
 import { replySlotPlaces } from '../lib/replies'
@@ -66,12 +67,21 @@ const appliesText: Record<BundlePrompt['appliesTo'], string> = {
   issue: 'For issues',
   any: 'For pull requests and issues',
   repo: 'For repositories',
+  alert: 'For security alerts',
+}
+
+// forText says what a prompt is for, as in "For security alerts: Dependabot alerts and
+// leaked secrets".
+function forText(p: BundlePrompt): string {
+  const kinds = alertKindsText(p.alertKinds ?? [])
+
+  return p.appliesTo === 'alert' && kinds !== '' ? `${appliesText.alert}: ${kinds}` : appliesText[p.appliesTo]
 }
 
 // settingsText lists a prompt's launch settings that are not inherited, as in "For pull
 // requests · Claude: Opus · high effort · plan mode".
 function settingsText(p: BundlePrompt, agents: readonly AgentInfo[]): string {
-  const parts = [appliesText[p.appliesTo]]
+  const parts = [forText(p)]
 
   for (const [id, model] of perAgentEntries(p.models, agents)) {
     if (model !== '') {
@@ -127,6 +137,12 @@ function slotText(slot: DefaultSlot): string {
     case 'comment':
     case 'nudge':
       return `the default reply for ${replySlotPlaces[slot]}`
+    case 'alert_dependabot':
+      return `the default prompt for ${alertKindInfo.dependabot.plural}`
+    case 'alert_code_scanning':
+      return `the default prompt for ${alertKindInfo['code-scanning'].plural}`
+    case 'alert_secret_scanning':
+      return `the default prompt for ${alertKindInfo['secret-scanning'].plural}`
   }
 }
 
@@ -158,6 +174,17 @@ function chosenDefaults(offers: readonly DefaultOffer[], entries: readonly Impor
         // A situation's field in the bundle's defaults is its field in the app's.
         out[situationInfo[offer.slot].app] = nickname
         break
+      case 'alert_dependabot':
+      case 'alert_code_scanning':
+      case 'alert_secret_scanning': {
+        const kind = alertKindOfSlot(offer.slot)
+
+        if (kind !== null) {
+          out.alerts = { ...out.alerts, [kind]: nickname }
+        }
+
+        break
+      }
       default:
         out.replies = { ...out.replies, [offer.slot]: nickname }
     }

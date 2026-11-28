@@ -43,6 +43,15 @@ export function Dismiss(targets: $models.Target[] | null): $CancellablePromise<$
 }
 
 /**
+ * OpenAlert returns the open alert with key, as the Security tab names it (Alert.Key), with
+ * what its card says of it. It asks GitHub nothing, and finds nothing while the switch is
+ * off.
+ */
+export function OpenAlert(key: string): $CancellablePromise<$models.OpenAlert> {
+    return $Call.ByID(3839312566, key);
+}
+
+/**
  * Related returns the inbox's pull requests that relate to an open or just fixed alert,
  * each with a chip for each card, by item. It asks GitHub nothing. While the switch is off,
  * it holds none.

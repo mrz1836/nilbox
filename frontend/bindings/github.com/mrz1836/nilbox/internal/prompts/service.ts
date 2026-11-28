@@ -130,6 +130,16 @@ export function Reset(id: number): $CancellablePromise<$models.Prompt> {
 }
 
 /**
+ * SetAlertDefault makes the prompt with id the default prompt for kind's security alerts,
+ * which a fix of one starts with, and returns the library's defaults as they are then,
+ * read in the same transaction as the write. The prompt must be a prompt for security
+ * alerts that covers the kind.
+ */
+export function SetAlertDefault(kind: $models.AlertKind, id: number): $CancellablePromise<$models.DefaultPrompts> {
+    return $Call.ByID(1991886566, kind, id);
+}
+
+/**
  * SetDefault makes a prompt the app's default for kind. The prompt must apply to that
  * kind.
  */

@@ -2,13 +2,14 @@ import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 
 import { brand } from '../generated/brand'
+import { alertChoices } from '../lib/alertPrompts'
 import { pickFileToOpen, pickFileToSave } from '../lib/dialogs'
 import { counted, fileDate, fileName } from '../lib/format'
 import { isFindKey, isPreviewKey, isSaveKey, useKeyDown } from '../lib/keys'
 import { kindPlural, promptApplies, routinePlaces, usageCount, usagePlaces } from '../lib/launch'
 import { replyDefaultsText, replySlotPlaces, replySlots } from '../lib/replies'
 import { useMutation } from '../lib/useMutation'
-import { useDebouncedQuery } from '../lib/useQuery'
+import { useDebouncedQuery, useQuery } from '../lib/useQuery'
 import {
   checkPrompt,
   createPrompt,
@@ -16,6 +17,7 @@ import {
   duplicatePrompt,
   exportPrompts,
   resetPrompt,
+  securityCards,
   setDefaultPrompt,
   setReplyDefault,
   updatePrompt,
@@ -71,6 +73,9 @@ export interface PromptsViewProps {
   // does: each new request opens it once, asking first while the open prompt has unsaved
   // changes; null asks nothing.
   request?: PromptRequest | null
+  // securityOn reports the Security tab on: an agent prompt can then be for security
+  // alerts, and one that is previews with an open alert it covers.
+  securityOn?: boolean
 }
 
 // PromptRequest asks the Prompts page to open the prompt id; seq counts the asks, so the
@@ -105,6 +110,7 @@ const blankInput: PromptInput = {
   name: '',
   nickname: '',
   appliesTo: 'pr',
+  alertKinds: [],
   body: newPromptBody,
   purpose: 'agent',
   replyAction: '',
@@ -133,6 +139,7 @@ function toInput(p: Prompt): PromptInput {
     name: p.name,
     nickname: p.nickname,
     appliesTo: p.appliesTo,
+    alertKinds: [...p.alertKinds],
     body: p.body,
     purpose: p.purpose,
     replyAction: p.replyAction,
@@ -158,6 +165,7 @@ function sameInput(a: PromptInput, b: PromptInput): boolean {
     a.name === b.name &&
     a.nickname === b.nickname &&
     a.appliesTo === b.appliesTo &&
+    a.alertKinds.join() === b.alertKinds.join() &&
     a.replyAction === b.replyAction &&
     a.body === b.body &&
     samePerAgent(a.models, b.models) &&
@@ -228,6 +236,7 @@ export function PromptsView({
   items,
   onChanged,
   request = null,
+  securityOn = false,
 }: PromptsViewProps) {
   const editorRef = useRef<TemplateEditorHandle>(null)
   // previewRef is the filled-in text's scroll region, which ⇧⌘P focuses.
@@ -242,8 +251,10 @@ export function PromptsView({
   // opened counts the prompts opened in the editor, so a check made for one never shows
   // on the next.
   const [opened, setOpened] = useState(0)
-  // pickedItem is the preview item picked in the panel, or null to pick automatically.
+  // pickedItem is the preview item picked in the panel, or null to pick automatically, and
+  // pickedAlert the security alert, by its key ('' for a sample), for a prompt for alerts.
   const [pickedItem, setPickedItem] = useState<number | null>(null)
+  const [pickedAlert, setPickedAlert] = useState<string | null>(null)
   const [inWorktree, setInWorktree] = useState(true)
   const [atPrHead, setAtPrHead] = useState(true)
   // view is what the editor's frame shows: the text to edit, or the text filled in.
@@ -297,18 +308,29 @@ export function PromptsView({
       ? pickedItem
       : (applicableItems[0]?.id ?? 0)
 
+  // A prompt for security alerts previews with an open alert it covers, read from the
+  // Security tab while it is on, or a sample one.
+  const forAlerts = !replyMode && draft.appliesTo === 'alert'
+  const security = useQuery(() => securityCards(), [], { enabled: forAlerts && securityOn })
+  const applicableAlerts = forAlerts && securityOn ? alertChoices(security.data ?? null, draft.alertKinds) : []
+  const previewAlert =
+    pickedAlert !== null && (pickedAlert === '' || applicableAlerts.some((a) => a.key === pickedAlert))
+      ? pickedAlert
+      : (applicableAlerts[0]?.key ?? '')
+
   // The draft is checked, once typing rests, whenever it or the preview changes.
   const checked = useDebouncedQuery(
     () =>
       checkPrompt({
         id: selection?.kind === 'prompt' ? selection.id : 0,
         input: draft,
-        itemId: previewItem,
+        itemId: forAlerts ? 0 : previewItem,
+        alertKey: forAlerts ? previewAlert : '',
         // A reply starts no session.
         inWorktree: !replyMode && inWorktree,
         atPrHead: !replyMode && atPrHead,
       }).then((result) => ({ opened, result })),
-    [selection, draft, previewItem, inWorktree, atPrHead, replyMode, opened],
+    [selection, draft, previewItem, previewAlert, forAlerts, inWorktree, atPrHead, replyMode, opened],
     150,
     { enabled: selection !== null },
   )
@@ -810,17 +832,23 @@ export function PromptsView({
   const asking = pending === null ? null : question(pending)
 
   // A prompt for repositories applies to no item, so it previews with the sample repository
-  // alone; any other, with the item chosen, else a sample of the kind it is for.
+  // alone; one for security alerts, with the alert chosen, else a sample alert; any other,
+  // with the item chosen, else a sample of the kind it is for.
   const forRepos = draft.appliesTo === 'repo'
   const shownItem = items.find((i) => i.id === previewItem)
+  const shownAlert = applicableAlerts.find((a) => a.key === previewAlert)
   const previewFor = forRepos
     ? 'the sample repository'
-    : shownItem === undefined
-      ? 'the sample'
-      : `#${String(shownItem.number)}`
+    : forAlerts
+      ? (shownAlert?.label ?? 'the sample alert')
+      : shownItem === undefined
+        ? 'the sample'
+        : `#${String(shownItem.number)}`
   const previewKind: PreviewKind = forRepos
     ? 'repo'
-    : (shownItem?.kind ?? (draft.appliesTo === 'issue' ? 'issue' : 'pr'))
+    : forAlerts
+      ? 'alert'
+      : (shownItem?.kind ?? (draft.appliesTo === 'issue' ? 'issue' : 'pr'))
 
   return (
     <div className="flex h-full min-h-0">
@@ -889,6 +917,7 @@ export function PromptsView({
               }}
               view={view}
               onViewChange={setView}
+              securityOn={securityOn}
               actions={
                 saved === null ? undefined : (
                   <>
@@ -923,6 +952,9 @@ export function PromptsView({
                   hasErrors={diagnostics.some((d) => d.severity === 'error')}
                   reply={replyMode}
                   bodyRef={previewRef}
+                  alerts={applicableAlerts}
+                  alertKey={previewAlert}
+                  onAlertChange={setPickedAlert}
                 />
               }
             />
@@ -986,6 +1018,8 @@ export function PromptsView({
             values={check?.values ?? null}
             valuesFor={previewFor}
             appliesTo={draft.appliesTo}
+            alertKinds={draft.alertKinds}
+            securityOn={securityOn}
             onInsertVariable={(name) => {
               showEditor()
               editorRef.current?.insertVariable(name)

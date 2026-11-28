@@ -1,11 +1,13 @@
 import { useId, useState, type ReactNode, type Ref } from 'react'
 
+import { alertKindInfo, alertKinds } from '../lib/alertPrompts'
 import { appliesToLabels, pinSummary, routinePlaces, routinesUsing, usagePlaces, usageSummary } from '../lib/launch'
 import { replyActionLabels, replyGroups, replyUsageSummary } from '../lib/replies'
 import type {
   AgentInfo,
   Diagnostic,
   Prompt,
+  PromptAlertKind,
   PromptAppliesTo,
   PromptInput,
   PromptReplyAction,
@@ -34,6 +36,29 @@ const agentAppliesToOptions: readonly SegmentOption<PromptAppliesTo>[] = [
   ...replyAppliesToOptions,
   { value: 'repo', label: appliesToLabels.repo, title: 'A repository’s own launch, such as Upgrade… on the Deps page' },
 ]
+
+// alertAppliesToOptions add a fix of a security alert, which launches for the alert's
+// repository from the Security tab.
+const alertAppliesToOptions: readonly SegmentOption<PromptAppliesTo>[] = [
+  ...agentAppliesToOptions,
+  { value: 'alert', label: appliesToLabels.alert, title: 'A fix of an alert on the Security tab' },
+]
+
+// appliesToChange is the change to a draft when what it is for becomes appliesTo: a prompt
+// made one for security alerts covers every kind until some are unticked, unless it named
+// some already.
+function appliesToChange(draft: PromptInput, appliesTo: PromptAppliesTo): Partial<PromptInput> {
+  if (appliesTo === 'alert' && draft.alertKinds.length === 0) {
+    return { appliesTo, alertKinds: [...alertKinds] }
+  }
+
+  return { appliesTo }
+}
+
+// toggledKind is kinds with kind ticked on or off, in the order alertKinds lists them.
+function toggledKind(kinds: readonly PromptAlertKind[], kind: PromptAlertKind, on: boolean): PromptAlertKind[] {
+  return alertKinds.filter((k) => (k === kind ? on : kinds.includes(k)))
+}
 
 const actionOptions: readonly SegmentOption<PromptReplyAction>[] = replyGroups.map(({ action }) => ({
   value: action,
@@ -71,6 +96,9 @@ export interface PromptEditorProps {
   preview: ReactNode
   // actions sit at the end of the title's row, such as the stored prompt's menu.
   actions?: ReactNode
+  // securityOn reports the Security tab on, so an agent prompt can be for security alerts;
+  // one that already is shows the choice whatever it says.
+  securityOn?: boolean
 }
 
 // counter shows how much of a limit a value uses, in red once it is over.
@@ -99,9 +127,10 @@ function whereText(d: Diagnostic): string {
 // settings it sets. Edit | Preview swaps the text for the prompt filled in, in the same
 // frame; the editor stays mounted meanwhile, so its undo history, caret, and scroll are
 // where they were on the way back. An agent prompt can be for repositories rather than
-// items, as the Deps page's upgrades are, whose launch always makes a new worktree. A
-// review reply has the review it is for in place of what it applies to, never
-// repositories, and no launch settings, since it never launches anything.
+// items, as the Deps page's upgrades are, whose launch always makes a new worktree, or for
+// security alerts, while the Security tab is on, each covering the kinds of alert it ticks.
+// A review reply has the review it is for in place of what it applies to, never
+// repositories or alerts, and no launch settings, since it never launches anything.
 export function PromptEditor({
   agents,
   draft,
@@ -117,6 +146,7 @@ export function PromptEditor({
   onViewChange,
   preview,
   actions,
+  securityOn = false,
 }: PromptEditorProps) {
   const id = useId()
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -139,6 +169,8 @@ export function PromptEditor({
   const errors = diagnostics.filter((d) => d.severity === 'error')
   const warnings = diagnostics.filter((d) => d.severity !== 'error')
   const reply = draft.purpose === 'reply'
+  const forAlerts = !reply && draft.appliesTo === 'alert'
+  const agentOptions = securityOn || forAlerts ? alertAppliesToOptions : agentAppliesToOptions
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -214,13 +246,37 @@ export function PromptEditor({
               <Segmented
                 label={reply ? 'What the reply is for' : 'What the prompt is for'}
                 value={draft.appliesTo}
-                options={reply ? replyAppliesToOptions : agentAppliesToOptions}
+                options={reply ? replyAppliesToOptions : agentOptions}
                 onChange={(appliesTo) => {
-                  set({ appliesTo })
+                  set(appliesToChange(draft, appliesTo))
                 }}
               />
               <ErrorText error={fieldErrors.appliesTo ?? ''} className="max-w-sm" />
             </div>
+          )}
+          {forAlerts && (
+            <fieldset
+              className="flex flex-col gap-1"
+              aria-describedby={(fieldErrors.alertKinds ?? '') === '' ? undefined : `${id}-alert-kinds-error`}
+            >
+              <legend className="text-xs font-medium text-muted">Alerts</legend>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 py-1">
+                {alertKinds.map((kind) => (
+                  <label key={kind} className="flex cursor-pointer items-center gap-1.5 text-body text-text">
+                    <input
+                      type="checkbox"
+                      checked={draft.alertKinds.includes(kind)}
+                      onChange={(e) => {
+                        set({ alertKinds: toggledKind(draft.alertKinds, kind, e.target.checked) })
+                      }}
+                      className="checkbox"
+                    />
+                    {alertKindInfo[kind].label}
+                  </label>
+                ))}
+              </div>
+              <ErrorText id={`${id}-alert-kinds-error`} error={fieldErrors.alertKinds ?? ''} className="max-w-sm" />
+            </fieldset>
           )}
           {saved !== null && (
             <div className="flex flex-col gap-1">
@@ -351,6 +407,7 @@ export function PromptEditor({
                   comes from the defaults or the launch menu.
                   {draft.appliesTo === 'repo' &&
                     ' A launch for a repository always starts in a new worktree of its own.'}
+                  {forAlerts && ' A fix of a security alert launches for its repository, in a new worktree of its own.'}
                 </p>
                 <LaunchOverrideFields
                   id={id}

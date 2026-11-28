@@ -87,6 +87,7 @@ import {
   repoResolution,
   repoScripts,
   resolution,
+  securityView,
   review,
   reviewerCandidates,
   reviewResult,
@@ -177,7 +178,12 @@ function threadRules(change: Partial<real.ThreadRules>): Partial<real.Settings> 
 
 // fromInput is a prompt the editor saves, as the library lists it once stored.
 function fromInput(input: Parameters<Platform['createPrompt']>[0]): Partial<real.Prompt> {
-  return { ...input, models: input.models ?? {}, extraFlags: input.extraFlags ?? {} }
+  return {
+    ...input,
+    models: input.models ?? {},
+    extraFlags: input.extraFlags ?? {},
+    alertKinds: input.alertKinds ?? [],
+  }
 }
 
 // answers are the fake's defaults: every read answers with the shared fixtures, every
@@ -456,12 +462,15 @@ function answers(subscribe: Loose<Platform['on']>): { [K in keyof Platform]: Loo
     setDefaultPrompt: done,
     setReplyDefault: done,
     setSlotDefault: done,
+    setAlertDefault: () => Promise.resolve(defaultPrompts()),
     exportPrompts: (_path, ids) =>
       Promise.resolve({ prompts: ids === null || ids.length === 0 ? prompts().length : ids.length, replies: 0 }),
     listPromptBackups: () => Promise.resolve([promptBackup()]),
     previewPromptImport: () => Promise.resolve(importPreview()),
     importPrompts: (chosen) =>
       Promise.resolve({ added: chosen?.length ?? 0, replaced: 0, skipped: 0, defaults: 0, first: 9 }),
+
+    securityCards: () => Promise.resolve(securityView()),
 
     BackupMode: { ModeMerge: 'combine', ModeReplace: 'replace' },
     exportBackup: (path, sections) =>

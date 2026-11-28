@@ -9,10 +9,53 @@ import * as agent$0 from "../agent/models.js";
 import * as item$0 from "../item/models.js";
 
 /**
- * AppliesTo is which kinds of item a prompt can launch, or, for AppliesToRepo, that it
- * launches for a repository rather than for an item.
+ * AlertDefaults are the default prompt for each kind of security alert, by prompt ID: a
+ * prompt for alerts that covers the kind; 0 where no such prompt is stored. A stored default
+ * that is gone, or no longer covers the kind, falls back to the first prompt by nickname
+ * that does.
  */
-export type AppliesTo = "pr" | "issue" | "any" | "repo";
+export interface AlertDefaults {
+    "dependabot": number;
+    "codeScanning": number;
+    "secretScanning": number;
+}
+
+/**
+ * AlertKind is a kind of security alert a prompt for security alerts covers, named as the
+ * Security tab names it (secalerts.Kind): a Dependabot alert, a code scanning alert, or a
+ * leaked secret, the generic secrets among them. All its constants are declared here, in one
+ * file, as the bindings generator needs.
+ */
+export type AlertKind = "dependabot" | "code-scanning" | "secret-scanning";
+
+/**
+ * The values of AlertKind, by the names of their Go constants.
+ */
+export const AlertKind = {
+    /**
+     * The kinds of security alert, in the order the Security tab lists them.
+     *
+     * AlertDependabot is a Dependabot alert: a dependency at a version an advisory covers.
+     */
+    AlertDependabot: "dependabot",
+
+    /**
+     * AlertCodeScanning is a code scanning alert: a finding of a tool, such as CodeQL, in the
+     * repository's own code.
+     */
+    AlertCodeScanning: "code-scanning",
+
+    /**
+     * AlertSecretScanning is a secret scanning alert: a secret committed to the repository.
+     */
+    AlertSecretScanning: "secret-scanning",
+} as const;
+
+/**
+ * AppliesTo is which kinds of item a prompt can launch, or, for AppliesToRepo and
+ * AppliesToAlert, that it launches for a repository rather than for an item.
+ */
+export type AppliesTo = "pr" | "issue" | "any" | "repo" | "alert";
 
 /**
  * The values of AppliesTo, by the names of their Go constants.
@@ -31,6 +74,14 @@ export const AppliesTo = {
      * launch on a pull request or an issue can run it. The window calls it Repositories.
      */
     AppliesToRepo: "repo",
+
+    /**
+     * AppliesToAlert is a prompt a repository's launch fills in for one security alert
+     * there, such as a fix of a Dependabot alert: an agent prompt alone, which covers no
+     * kind of item, and covers the kinds of alert it names (Prompt.AlertKinds). The window
+     * calls it Security alerts.
+     */
+    AppliesToAlert: "alert",
 } as const;
 
 /**
@@ -125,6 +176,13 @@ export interface BundleDefaults {
     "replies"?: { [_ in ReplySlot]?: string } | null;
 
     /**
+     * Alerts names the default prompt for each kind of security alert by nickname, leaving
+     * out a kind whose default is none of the file's prompts. Left out of a file with none,
+     * as every file a build from before them wrote.
+     */
+    "alerts"?: { [_ in AlertKind]?: string } | null;
+
+    /**
      * UUIDs names each default's prompt by its UUID too, by its slot, so an import finds it
      * whatever it is called: among the file's prompts first, then in the library. Left out
      * of a file an older build wrote, and of a slot whose default is none of the file's
@@ -147,6 +205,12 @@ export interface BundlePrompt {
     "name": string;
     "nickname": string;
     "appliesTo": AppliesTo;
+
+    /**
+     * AlertKinds names the kinds of security alert a prompt for alerts covers. It is left
+     * out of every other prompt, so a file with none of them reads as a version 4 file did.
+     */
+    "alertKinds"?: AlertKind[] | null;
     "body": string;
 
     /**
@@ -212,9 +276,16 @@ export interface CheckRequest {
 
     /**
      * ItemID is the inbox item to preview with, or 0 for a sample item. A prompt for
-     * repositories previews with a sample repository either way.
+     * repositories previews with a sample repository either way, and one for security
+     * alerts with AlertKey's alert or a sample one.
      */
     "itemId": number;
+
+    /**
+     * AlertKey is the key of the open security alert a prompt for alerts previews with, as
+     * the Security tab names it, or "" for a sample alert of the first kind it covers.
+     */
+    "alertKey": string;
 
     /**
      * InWorktree and AtPRHead set the preview session: whether it starts in a worktree
@@ -330,14 +401,20 @@ export interface DefaultPrompts {
      * Replies are the default replies.
      */
     "replies": ReplyDefaults;
+
+    /**
+     * Alerts are the default prompt for each kind of security alert.
+     */
+    "alerts": AlertDefaults;
 }
 
 /**
  * DefaultSlot names one of the library's defaults: the default prompt for pull requests or
- * for issues, the default prompt for each situation a pull request can be in, or one of the
- * default replies, under its ReplySlot's name.
+ * for issues, the default prompt for each situation a pull request can be in, one of the
+ * default replies, under its ReplySlot's name, or the default prompt for each kind of
+ * security alert.
  */
-export type DefaultSlot = "pr" | "issue" | "checks_failing" | "conflicts" | "changes_requested" | "rereview" | "approve" | "approve_bots" | "request_changes" | "comment" | "nudge";
+export type DefaultSlot = "pr" | "issue" | "checks_failing" | "conflicts" | "changes_requested" | "rereview" | "approve" | "approve_bots" | "request_changes" | "comment" | "nudge" | "alert_dependabot" | "alert_code_scanning" | "alert_secret_scanning";
 
 /**
  * The values of DefaultSlot, by the names of their Go constants.
@@ -363,6 +440,14 @@ export const DefaultSlot = {
     DefaultSlotRequestChanges: "request_changes",
     DefaultSlotComment: "comment",
     DefaultSlotNudge: "nudge",
+
+    /**
+     * The default prompt for a fix of each kind of security alert: a Dependabot alert, a
+     * code scanning alert, and a leaked secret.
+     */
+    DefaultSlotAlertDependabot: "alert_dependabot",
+    DefaultSlotAlertCodeScanning: "alert_code_scanning",
+    DefaultSlotAlertSecretScanning: "alert_secret_scanning",
 } as const;
 
 /**
@@ -522,6 +607,12 @@ export interface Input {
     "name": string;
     "nickname": string;
     "appliesTo": AppliesTo;
+
+    /**
+     * AlertKinds names the kinds of security alert a prompt for alerts covers; ignored
+     * for every other prompt.
+     */
+    "alertKinds": AlertKind[] | null;
     "body": string;
 
     /**
@@ -569,10 +660,17 @@ export interface Prompt {
     "nickname": string;
 
     /**
-     * AppliesTo is AppliesToPR, AppliesToIssue, or AppliesToAny, or AppliesToRepo for an
-     * agent prompt a repository's launch fills in.
+     * AppliesTo is AppliesToPR, AppliesToIssue, or AppliesToAny, AppliesToRepo for an
+     * agent prompt a repository's launch fills in, or AppliesToAlert for one a fix of a
+     * security alert fills in.
      */
     "appliesTo": AppliesTo;
+
+    /**
+     * AlertKinds names the kinds of security alert a prompt for alerts covers, in the
+     * order AlertKinds lists them; empty for every other prompt, which covers none.
+     */
+    "alertKinds": AlertKind[] | null;
 
     /**
      * Body is the Go text/template.
@@ -841,6 +939,13 @@ export interface Usage {
     "replies": ReplySlot[] | null;
 
     /**
+     * Alerts lists the kinds of security alert whose default prompt it is. As with a
+     * reply, being one never keeps a prompt from being deleted: the kind falls back to
+     * another prompt that covers it.
+     */
+    "alerts": AlertKind[] | null;
+
+    /**
      * Routines names the Autopilot routines whose steps run or comment it, sorted, each
      * once.
      */
@@ -878,8 +983,16 @@ export interface Variable {
 
     /**
      * ItemOnly reports that the value describes an item, or a routine's run on one, so it is
-     * empty (or zero, or false) for a repository's launch, which has neither. Every PROnly
-     * variable is one.
+     * empty (or zero, or false) for a repository's launch, which has neither, a security
+     * alert's fix among them. Every PROnly variable is one.
      */
     "itemOnly": boolean;
+
+    /**
+     * AlertOnly reports that the value describes a security alert, so it is empty for every
+     * launch but a fix of one, and AlertKinds names the kinds of alert that have it; empty
+     * for every other variable.
+     */
+    "alertOnly": boolean;
+    "alertKinds": AlertKind[] | null;
 }

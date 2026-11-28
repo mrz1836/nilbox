@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
-import type { PromptAppliesTo, PromptVariable } from '../platform'
+import { alertKindInfo, alertKinds, variableHasNoValue } from '../lib/alertPrompts'
+import type { PromptAlertKind, PromptAppliesTo, PromptVariable } from '../platform'
 import { SearchBox } from './SearchBox'
 
 export interface VariablesPanelProps {
@@ -9,28 +10,60 @@ export interface VariablesPanelProps {
   values: Readonly<Record<string, string | undefined>> | null
   // valuesFor names what the values come from, as in "#141" or "the sample repository".
   valuesFor: string
-  // appliesTo is what the prompt is for, which dims the variables always empty there.
+  // appliesTo is what the prompt is for, which dims the variables always empty there, and
+  // alertKinds the kinds of security alert a prompt for alerts covers.
   appliesTo: PromptAppliesTo
+  alertKinds?: readonly PromptAlertKind[]
+  // securityOn reports the Security tab on: off, a security alert's variables are listed
+  // only for a prompt for alerts.
+  securityOn?: boolean
   onInsertVariable: (name: string) => void
   onInsertText: (text: string) => void
 }
 
-// alwaysEmpty reports a variable a prompt for appliesTo never sees set: one only a pull
-// request fills in, in a prompt for issues, and one only an item fills in, in a prompt for
-// repositories, whose launch has no item.
-function alwaysEmpty(v: PromptVariable, appliesTo: PromptAppliesTo): boolean {
-  return (appliesTo === 'issue' && v.prOnly) || (appliesTo === 'repo' && v.itemOnly)
+// alwaysEmpty reports a variable a prompt for appliesTo, covering kinds of alert when it is
+// one for alerts, never sees set: one only a pull request fills in, in a prompt for issues;
+// one only an item fills in, in a prompt for repositories or for alerts, whose launch has
+// no item; a security alert's, in any other prompt; and an alert's none of kinds has.
+function alwaysEmpty(v: PromptVariable, appliesTo: PromptAppliesTo, kinds: readonly PromptAlertKind[]): boolean {
+  switch (appliesTo) {
+    case 'alert':
+      return variableHasNoValue(v, kinds)
+    case 'repo':
+      return v.itemOnly || v.alertOnly
+    default:
+      return (appliesTo === 'issue' && v.prOnly) || v.alertOnly
+  }
 }
 
-// badgeOf is a variable's badge: PR only for one only a pull request fills in, and, in a
-// prompt for repositories, Item only for the rest of those only an item fills in, which
-// it shows only there, since an item's launch fills in every one; '' for none.
+// alertBadge names the kinds of alert that have an alert's variable, as in "Dependabot",
+// or '' for one every kind has.
+function alertBadge(v: PromptVariable): string {
+  if (alertKinds.every((k) => v.alertKinds.includes(k))) {
+    return ''
+  }
+
+  return alertKinds
+    .filter((k) => v.alertKinds.includes(k))
+    .map((k) => alertKindInfo[k].label)
+    .join(', ')
+}
+
+// badgeOf is a variable's badge: PR only for one only a pull request fills in; in a prompt
+// for repositories or for alerts, Item only for the rest of those only an item fills in,
+// which it shows only there, since an item's launch fills in every one; for a security
+// alert's, Alerts only outside a prompt for alerts, and in one the kinds of alert that have
+// it; '' for none.
 function badgeOf(v: PromptVariable, appliesTo: PromptAppliesTo): string {
   if (v.prOnly) {
     return 'PR only'
   }
 
-  return appliesTo === 'repo' && v.itemOnly ? 'Item only' : ''
+  if (v.alertOnly) {
+    return appliesTo === 'alert' ? alertBadge(v) : 'Alerts only'
+  }
+
+  return (appliesTo === 'repo' || appliesTo === 'alert') && v.itemOnly ? 'Item only' : ''
 }
 
 // The syntax a prompt can use, each with a snippet to insert.
@@ -65,25 +98,31 @@ const syntax: readonly { code: string; insert: string; meaning: string }[] = [
   { code: '{{- .Title -}}', insert: '{{- .Title -}}', meaning: 'Trim the spaces around it.' },
 ]
 
-const groupOrder = ['Item', 'Repository', 'Pull request', 'Session', 'Autopilot']
+const groupOrder = ['Item', 'Repository', 'Pull request', 'Session', 'Autopilot', 'Security alert']
 
 // VariablesPanel is the prompt editor's cheat sheet: every variable by group, with its
 // type, what it holds, and its value for the item being previewed, then the template
 // syntax. Clicking a variable or a snippet inserts it at the editor's caret. A variable
-// always empty for what the prompt is for is dimmed, and its badge says why.
+// always empty for what the prompt is for is dimmed, and its badge says why. A security
+// alert's variables are listed while the Security tab is on, or for a prompt for alerts.
 export function VariablesPanel({
   variables,
   values,
   valuesFor,
   appliesTo,
+  alertKinds: kinds = [],
+  securityOn = false,
   onInsertVariable,
   onInsertText,
 }: VariablesPanelProps) {
   const [query, setQuery] = useState('')
 
   const q = query.trim().toLowerCase()
+  const listsAlerts = securityOn || appliesTo === 'alert'
   const shown = variables.filter(
-    (v) => q === '' || v.name.toLowerCase().includes(q) || v.description.toLowerCase().includes(q),
+    (v) =>
+      (listsAlerts || !v.alertOnly) &&
+      (q === '' || v.name.toLowerCase().includes(q) || v.description.toLowerCase().includes(q)),
   )
   const groups = groupOrder
     .map((group) => ({ group, vars: shown.filter((v) => v.group === group) }))
@@ -109,7 +148,7 @@ export function VariablesPanel({
             <ul>
               {vars.map((v) => {
                 const value = values?.[v.name]
-                const dimmed = alwaysEmpty(v, appliesTo)
+                const dimmed = alwaysEmpty(v, appliesTo, kinds)
                 const badge = badgeOf(v, appliesTo)
 
                 return (

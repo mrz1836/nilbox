@@ -309,6 +309,37 @@ export interface Location {
 }
 
 /**
+ * OpenAlert is one open alert, by its key, with its card's part of it: what a fix's prompt
+ * is filled in from, and what the prompt editor previews one with. Found is false, and the
+ * rest empty, for an alert not open, one of a repository the sweep no longer reads, a
+ * generic secret while their switch is off, and every alert while the Security tab is off.
+ * It never holds a secret.
+ */
+export interface OpenAlert {
+    "found": boolean;
+
+    /**
+     * Kind is the alert's kind, and Owner and Name its repository.
+     */
+    "kind": Kind;
+    "owner": string;
+    "name": string;
+
+    /**
+     * Alert is the alert itself, as its card's row holds it.
+     */
+    "alert": Alert;
+
+    /**
+     * Advisory is a Dependabot alert's, Rule a code scanning alert's, and Secret a secret
+     * scanning alert's, as its card shows them; nil for the other kinds.
+     */
+    "advisory": Advisory | null;
+    "rule": Rule | null;
+    "secret": Secret | null;
+}
+
+/**
  * Pull is a pull request an alert names: Dependabot's own for it.
  */
 export interface Pull {
@@ -683,13 +714,16 @@ export interface ScopeProblem {
 }
 
 /**
- * Secret is a secret scanning card's type, as GitHub names it, and whether it is one of
- * the generic types GitHub's default list leaves out. It never holds the secret.
+ * Secret is a secret scanning card's type, as GitHub names it, whether it is one of the
+ * generic types GitHub's default list leaves out, and who issued it, where it is revoked,
+ * when the app can tell from its type ("" otherwise, and for a generic type). It never
+ * holds the secret.
  */
 export interface Secret {
     "type": string;
     "typeName": string;
     "generic": boolean;
+    "provider": string;
 }
 
 /**

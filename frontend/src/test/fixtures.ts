@@ -3,6 +3,7 @@
 import { brand } from '../generated/brand'
 import catalogJSON from './autopilotCatalog.json'
 import type {
+  AlertDefaults,
   AssigneeCandidate,
   AssigneeCandidates,
   AutopilotCatalog,
@@ -192,6 +193,9 @@ import type {
   UpdateLocation,
   UpdateLocationKind,
   UpdateStatus,
+  SecurityAlert,
+  SecurityCard,
+  SecurityView,
 } from '../platform'
 
 // appInfo is a development build's identity on macOS, with no data reset.
@@ -1752,6 +1756,7 @@ export function prompt(overrides: Partial<Prompt> = {}): Prompt {
     name: 'Review a pull request',
     nickname: 'Review',
     appliesTo: 'pr',
+    alertKinds: [],
     body: 'Review pull request #{{.Number}} in {{.Repo}}: {{.Title}}\n{{.URL}}\n',
     purpose: 'agent',
     replyAction: '',
@@ -1771,6 +1776,7 @@ export function prompt(overrides: Partial<Prompt> = {}): Prompt {
       slotPlaces: [],
       kinds: ['pr'],
       replies: [],
+      alerts: [],
       routines: [],
     },
     createdAt: '2026-06-01T09:00:00Z',
@@ -1901,6 +1907,114 @@ export function defaultPrompts(overrides: Partial<DefaultPrompts> = {}): Default
     changesRequested: 0,
     rereview: 0,
     replies: { approve: 0, approveBots: 0, requestChanges: 0, comment: 0, nudge: 0 },
+    alerts: alertDefaults(),
+    ...overrides,
+  }
+}
+
+// alertDefaults are the default prompts for security alerts: none, as in a library that
+// never had the Security tab on.
+export function alertDefaults(overrides: Partial<AlertDefaults> = {}): AlertDefaults {
+  return { dependabot: 0, codeScanning: 0, secretScanning: 0, ...overrides }
+}
+
+// securityAlert is a Dependabot alert on acme-org/example-repo, as a Security card's row
+// holds it.
+export function securityAlert(overrides: Partial<SecurityAlert> = {}): SecurityAlert {
+  return {
+    key: 'dependabot:acme-org/example-repo#7',
+    number: 7,
+    url: 'https://github.com/acme-org/example-repo/security/dependabot/7',
+    severity: 'high',
+    createdAt: '2026-11-20T09:00:00Z',
+    updatedAt: '',
+    firstSeenAt: '2026-11-20T09:05:00Z',
+    lastSeenAt: '2026-11-28T09:05:00Z',
+    snoozedUntil: '',
+    dismissedAt: '',
+    manifestPath: 'go.mod',
+    requirements: '= 0.30.0',
+    scope: 'runtime',
+    dependabotPull: null,
+    dependabotError: null,
+    ref: '',
+    message: '',
+    location: null,
+    moreLocations: false,
+    validity: 'unknown',
+    publiclyLeaked: false,
+    multiRepo: false,
+    pushProtectionBypassed: false,
+    ...overrides,
+  }
+}
+
+// securityCard is a Dependabot advisory's card with one row, on acme-org/example-repo,
+// holding alerts, to do.
+export function securityCard(overrides: Partial<SecurityCard> = {}, alerts = [securityAlert()]): SecurityCard {
+  return {
+    key: 'dependabot:GHSA-2c6m-9xrv-q8fj',
+    kind: 'dependabot',
+    group: 'GHSA-2c6m-9xrv-q8fj',
+    severity: 'high',
+    title: 'golang.org/x/net: excessive memory use in an HTTP/2 server',
+    developmentOnly: false,
+    advisory: null,
+    rule: null,
+    secret: null,
+    repos: 1,
+    alerts: alerts.length,
+    states: [{ state: 'todo', count: 1 }],
+    toDo: 1,
+    asks: true,
+    newestAt: '2026-11-20T09:00:00Z',
+    firstSeenAt: '2026-11-20T09:05:00Z',
+    snoozedUntil: '',
+    dismissedAt: '',
+    rows: [
+      {
+        owner: 'acme-org',
+        name: 'example-repo',
+        cloned: true,
+        pinned: false,
+        read: 'listed',
+        problem: '',
+        truncated: false,
+        severity: 'high',
+        newestAt: '2026-11-20T09:00:00Z',
+        state: 'todo',
+        context: { state: 'todo', pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
+        lines: [],
+        stillWaiting: false,
+        developmentOnly: false,
+        alerts,
+      },
+    ],
+    ...overrides,
+  }
+}
+
+// securityView is the Security tab with its switch on: a Dependabot card open, and a code
+// scanning card snoozed.
+export function securityView(overrides: Partial<SecurityView> = {}): SecurityView {
+  return {
+    enabled: true,
+    open: [securityCard()],
+    snoozed: [
+      securityCard(
+        { key: 'code-scanning:CodeQL/go/clear-text-logging', kind: 'code-scanning', title: 'Clear-text logging' },
+        [
+          securityAlert({
+            key: 'code-scanning:acme-org/example-repo#4',
+            number: 4,
+            manifestPath: '',
+            requirements: '',
+          }),
+        ],
+      ),
+    ],
+    dismissed: [],
+    badge: 1,
     ...overrides,
   }
 }
@@ -1913,7 +2027,17 @@ export function prompts(): Prompt[] {
       name: 'Fix a pull request’s failing checks',
       nickname: 'Fix checks',
       starterKey: 'fix-checks',
-      usage: { defaults: [], slots: [], orgs: [], repos: [], slotPlaces: [], kinds: [], replies: [], routines: [] },
+      usage: {
+        defaults: [],
+        slots: [],
+        orgs: [],
+        repos: [],
+        slotPlaces: [],
+        kinds: [],
+        replies: [],
+        alerts: [],
+        routines: [],
+      },
     }),
     prompt({
       id: 2,
@@ -1931,6 +2055,7 @@ export function prompts(): Prompt[] {
         slotPlaces: [],
         kinds: ['pr'],
         replies: [],
+        alerts: [],
         routines: [],
       },
     }),
@@ -1950,6 +2075,7 @@ export function prompts(): Prompt[] {
         slotPlaces: [],
         kinds: ['issue'],
         replies: [],
+        alerts: [],
         routines: [],
       },
     }),
@@ -1960,16 +2086,29 @@ export function prompts(): Prompt[] {
       appliesTo: 'any',
       body: 'Explain {{.URL}}\n',
       starterKey: '',
-      usage: { defaults: [], slots: [], orgs: [], repos: [], slotPlaces: [], kinds: [], replies: [], routines: [] },
+      usage: {
+        defaults: [],
+        slots: [],
+        orgs: [],
+        repos: [],
+        slotPlaces: [],
+        kinds: [],
+        replies: [],
+        alerts: [],
+        routines: [],
+      },
     }),
   ]
 }
 
 // variables are a few of the variables a prompt can name, each marked prOnly when only a
-// pull request fills it in, and itemOnly when a repository's launch, which has no item,
-// leaves it empty.
+// pull request fills it in, itemOnly when a repository's launch, which has no item, leaves
+// it empty, and alertOnly, with the kinds of alert that have it, when only a fix of a
+// security alert fills it in.
 export function variables(): PromptVariable[] {
-  const item = { group: 'Item', prOnly: false, itemOnly: true }
+  const none = { alertOnly: false, alertKinds: [] }
+  const item = { ...none, group: 'Item', prOnly: false, itemOnly: true }
+  const alert = { group: 'Security alert', type: 'text', prOnly: false, itemOnly: false, alertOnly: true }
 
   return [
     { ...item, name: 'Kind', type: 'text', description: '"pull request" or "issue"' },
@@ -1983,6 +2122,7 @@ export function variables(): PromptVariable[] {
       description: 'The repository, as owner/name',
       prOnly: false,
       itemOnly: false,
+      ...none,
     },
     {
       name: 'Branch',
@@ -1991,6 +2131,7 @@ export function variables(): PromptVariable[] {
       description: 'The head branch',
       prOnly: true,
       itemOnly: true,
+      ...none,
     },
     {
       name: 'InWorktree',
@@ -1999,6 +2140,25 @@ export function variables(): PromptVariable[] {
       description: 'The session starts in its own worktree',
       prOnly: false,
       itemOnly: false,
+      ...none,
+    },
+    {
+      ...alert,
+      name: 'Package',
+      description: 'The vulnerable package, such as golang.org/x/net',
+      alertKinds: ['dependabot'],
+    },
+    {
+      ...alert,
+      name: 'Rule',
+      description: 'A code scanning alert’s rule, such as go/clear-text-logging',
+      alertKinds: ['code-scanning'],
+    },
+    {
+      ...alert,
+      name: 'AlertURL',
+      description: 'The alert’s page on GitHub',
+      alertKinds: ['dependabot', 'code-scanning', 'secret-scanning'],
     },
   ]
 }
@@ -3672,6 +3832,7 @@ export function replyPrompt(overrides: Partial<Prompt> = {}): Prompt {
       slotPlaces: [],
       kinds: [],
       replies: ['approve'],
+      alerts: [],
       routines: [],
     },
     ...overrides,
@@ -3698,6 +3859,7 @@ export function replyPrompts(): Prompt[] {
         slotPlaces: [],
         kinds: [],
         replies: ['approve_bots'],
+        alerts: [],
         routines: [],
       },
     }),
@@ -3708,7 +3870,17 @@ export function replyPrompts(): Prompt[] {
       body: 'Thanks, @{{.Author}}. A few things to change first:\n\n- \n',
       replyAction: 'request_changes',
       starterKey: 'needs-changes',
-      usage: { defaults: [], slots: [], orgs: [], repos: [], slotPlaces: [], kinds: [], replies: [], routines: [] },
+      usage: {
+        defaults: [],
+        slots: [],
+        orgs: [],
+        repos: [],
+        slotPlaces: [],
+        kinds: [],
+        replies: [],
+        alerts: [],
+        routines: [],
+      },
     }),
     replyPrompt({
       id: 24,
@@ -3717,7 +3889,17 @@ export function replyPrompts(): Prompt[] {
       body: 'A question before I approve, @{{.Author}}:\n\n',
       replyAction: 'comment',
       starterKey: '',
-      usage: { defaults: [], slots: [], orgs: [], repos: [], slotPlaces: [], kinds: [], replies: [], routines: [] },
+      usage: {
+        defaults: [],
+        slots: [],
+        orgs: [],
+        repos: [],
+        slotPlaces: [],
+        kinds: [],
+        replies: [],
+        alerts: [],
+        routines: [],
+      },
     }),
   ]
 }

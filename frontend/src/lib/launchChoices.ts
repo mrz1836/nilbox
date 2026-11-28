@@ -96,13 +96,21 @@ export function launchRequest(
 // repoLaunchRequest turns the choices into a launch request for a repository rather than
 // an item, as the Deps page's Upgrade makes one: repo ("owner/name"), its clone dir, with ~,
 // and promptId, the prompt for repositories to fill in, which the request always names, as
-// there is no default one. A repository's launch always makes a worktree of its own and is
-// trusted, so the worktree choice and the override have no place in it.
-export function repoLaunchRequest(repo: string, dir: string, promptId: number, c: Choices): RepoLaunchRequest {
+// there is no default one; and, for a prompt for security alerts, alert, the key of the
+// open alert it fixes ('' for none). A repository's launch always makes a worktree of its
+// own and is trusted, so the worktree choice and the override have no place in it.
+export function repoLaunchRequest(
+  repo: string,
+  dir: string,
+  promptId: number,
+  c: Choices,
+  alert = '',
+): RepoLaunchRequest {
   return {
     repo,
     dir,
     promptId,
+    alert,
     agent: c.agent,
     profile: c.profile,
     model: c.model,

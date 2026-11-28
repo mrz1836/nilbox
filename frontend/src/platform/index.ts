@@ -48,6 +48,7 @@ import * as release from '../../bindings/github.com/mrz1836/nilbox/internal/rele
 import type * as reporules from '../../bindings/github.com/mrz1836/nilbox/internal/reporules'
 import * as review from '../../bindings/github.com/mrz1836/nilbox/internal/review'
 import * as scriptrun from '../../bindings/github.com/mrz1836/nilbox/internal/scriptrun'
+import * as secalerts from '../../bindings/github.com/mrz1836/nilbox/internal/secalerts'
 import * as scripts from '../../bindings/github.com/mrz1836/nilbox/internal/scripts'
 import type * as sensitive from '../../bindings/github.com/mrz1836/nilbox/internal/sensitive'
 import * as sessions from '../../bindings/github.com/mrz1836/nilbox/internal/sessions'
@@ -682,6 +683,12 @@ export type ImportSource = NonNullLists<prompts.ImportSource>
 export type BundleDefaults = NonNullLists<prompts.BundleDefaults>
 export type DefaultOffer = NonNullLists<prompts.DefaultOffer>
 export type DefaultSlot = prompts.DefaultSlot
+export type PromptAlertKind = prompts.AlertKind
+export type AlertDefaults = NonNullLists<prompts.AlertDefaults>
+export type SecurityView = NonNullLists<secalerts.View>
+export type SecurityCard = NonNullLists<secalerts.Card>
+export type SecurityAlert = NonNullLists<secalerts.Alert>
+export type SecurityAlertKind = secalerts.Kind
 export type PromptExport = NonNullLists<prompts.ExportResult>
 
 // A backup of the user's whole setup, in Settings: what one export wrote, what importing
@@ -1057,11 +1064,16 @@ export const {
   SetDefault: setDefaultPrompt,
   SetReplyDefault: setReplyDefault,
   SetSlotDefault: setSlotDefault,
+  SetAlertDefault: setAlertDefault,
   Export: exportPrompts,
   Backups: listPromptBackups,
   PreviewImport: previewPromptImport,
   Import: importPrompts,
 } = narrow(prompts.Service)
+
+// The Security tab's alerts as it shows them, read from what its sweeps stored and empty
+// while it is off, which the prompt editor previews a prompt for security alerts with.
+export const { Cards: securityCards } = narrow(secalerts.Service)
 
 export const { Export: exportBackup, Preview: previewBackup, Import: importBackup } = narrow(backup.Service)
 

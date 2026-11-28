@@ -28,6 +28,7 @@ export type {
     DependabotError,
     ListStatus,
     Location,
+    OpenAlert,
     Pull,
     PullContext,
     Related,

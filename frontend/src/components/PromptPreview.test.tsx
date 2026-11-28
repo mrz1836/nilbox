@@ -73,6 +73,43 @@ describe('PromptPreview', () => {
     expect(onInWorktreeChange).toHaveBeenCalledWith(false)
   })
 
+  it('fills a prompt for security alerts in for an open alert it covers, or a sample', async () => {
+    const onAlertChange = vi.fn()
+    const onItemChange = vi.fn()
+
+    render(
+      <PromptPreview
+        {...props({
+          kind: 'alert',
+          onItemChange,
+          alerts: [
+            { key: 'dependabot:acme-org/api#7', kind: 'dependabot', label: 'api #7 · golang.org/x/net' },
+            { key: 'dependabot:acme-org/web#2', kind: 'dependabot', label: 'web #2 · golang.org/x/net' },
+          ],
+          alertKey: 'dependabot:acme-org/api#7',
+          onAlertChange,
+        })}
+      />,
+    )
+
+    const pick = screen.getByRole('combobox', { name: 'Preview with' })
+    expect(pick).toHaveValue('dependabot:acme-org/api#7')
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'A sample alert',
+      'api #7 · golang.org/x/net',
+      'web #2 · golang.org/x/net',
+    ])
+    expect(screen.queryByRole('option', { name: /Speed up the cache/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /At the PR/ })).not.toBeInTheDocument()
+
+    await userEvent.selectOptions(pick, 'web #2 · golang.org/x/net')
+    expect(onAlertChange).toHaveBeenCalledWith('dependabot:acme-org/web#2')
+
+    await userEvent.selectOptions(pick, 'A sample alert')
+    expect(onAlertChange).toHaveBeenLastCalledWith('')
+    expect(onItemChange).not.toHaveBeenCalled()
+  })
+
   it('shows the outside contributor notice and a sample note', () => {
     render(
       <PromptPreview

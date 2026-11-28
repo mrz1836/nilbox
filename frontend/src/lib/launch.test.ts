@@ -28,6 +28,7 @@ const noUsage: PromptUsage = {
   slotPlaces: [],
   kinds: [],
   replies: [],
+  alerts: [],
   routines: [],
 }
 

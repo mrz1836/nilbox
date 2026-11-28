@@ -367,6 +367,75 @@ describe('ImportPromptsDialog', () => {
     })
   })
 
+  it('says a prompt is for security alerts, and of which kinds', async () => {
+    platform.previewPromptImport.mockResolvedValue(
+      importPreview({
+        entries: [
+          importEntry({
+            prompt: bundlePrompt({
+              nickname: 'Fix alert',
+              name: 'Fix a security alert',
+              appliesTo: 'alert',
+              alertKinds: ['dependabot', 'secret-scanning'],
+              worktree: true,
+            }),
+            nickname: 'Fix alert',
+          }),
+          importEntry({
+            prompt: bundlePrompt({ nickname: 'Odd', name: 'Odd one', appliesTo: 'alert' }),
+            nickname: 'Odd',
+            notes: ['It didn’t say which kinds of security alert it’s for, so it fixes none until you choose them.'],
+          }),
+        ],
+      }),
+    )
+    renderDialog(file)
+
+    const items = within(await screen.findByRole('list', { name: 'Prompts' })).getAllByRole('listitem')
+    expect(items[0]).toHaveTextContent('For security alerts: Dependabot alerts and leaked secrets · in a worktree')
+    expect(items[1]).toHaveTextContent('For security alerts')
+    expect(items[1]).toHaveTextContent('so it fixes none until you choose them')
+  })
+
+  it('offers a kind of alert’s default as a prompt for alerts’, and imports it there', async () => {
+    const held = [
+      importEntry({
+        prompt: bundlePrompt({
+          nickname: 'Fix alert',
+          appliesTo: 'alert',
+          alertKinds: ['dependabot', 'secret-scanning'],
+        }),
+        outcome: 'skip',
+        nickname: 'Fix alert',
+      }),
+    ]
+    platform.previewPromptImport.mockResolvedValue(
+      importPreview({
+        entries: held,
+        defaults: [
+          defaultOffer({ slot: 'alert_dependabot', nickname: 'Fix alert', current: 'Fix security alert' }),
+          defaultOffer({ slot: 'alert_secret_scanning', nickname: 'Fix alert', current: '' }),
+        ],
+      }),
+    )
+    renderDialog(file)
+
+    const group = within(await screen.findByRole('group', { name: 'Defaults' }))
+    expect(group.getAllByRole('checkbox').map((b) => b.closest('label')?.textContent)).toEqual([
+      'Make “Fix alert” the default prompt for Dependabot alerts (now “Fix security alert”)',
+      'Make “Fix alert” the default prompt for leaked secrets (now none)',
+    ])
+
+    await userEvent.click(screen.getByRole('button', { name: 'Import 2 defaults' }))
+
+    expect(platform.importPrompts).toHaveBeenCalledWith([held[0]?.prompt], {
+      pr: '',
+      issue: '',
+      replies: {},
+      alerts: { dependabot: 'Fix alert', 'secret-scanning': 'Fix alert' },
+    })
+  })
+
   it('shows no defaults when the file offers none', async () => {
     platform.previewPromptImport.mockResolvedValue(importPreview())
     renderDialog(file)

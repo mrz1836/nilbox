@@ -1530,6 +1530,7 @@ export function App() {
                                 items={config.items}
                                 onChanged={reload}
                                 request={promptRequest}
+                                securityOn={config.settings?.security.enabled ?? false}
                               />
                             </div>
                           </Suspense>
