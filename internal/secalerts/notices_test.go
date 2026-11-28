@@ -46,11 +46,11 @@ func TestAFirstReadSumsUpWhatIsAlreadyOpen(t *testing.T) {
 	assert.Equal(t, Notice{
 		Kind: NoticeSecret, Title: "2 leaked secrets already open", Body: "Found on a first read of the repository's alerts.",
 		Repo: exampleRepo(),
-	}, told[0], "never a critical alert too, though a secret ranks critical")
+	}, told[0], "never a critical alert too, though a secret ranks critical; two secrets, two cards: it names none")
 	assert.Equal(t, Notice{
 		Kind: NoticeCritical, Title: "2 critical alerts already open",
-		Body: "Found on a first read of example-repo and other-repo.",
-	}, told[1])
+		Body: "Found on a first read of example-repo and other-repo.", Card: "dependabot:GHSA-aaaa-aaaa-aaaa",
+	}, told[1], "both on one card, which it names")
 	assert.Equal(t, "1 high alert already open", told[2].Title)
 	assert.Equal(t, "https://github.com/acme-org/example-repo/security/dependabot/2", told[2].URL,
 		"one alert alone opens its page")
@@ -85,15 +85,17 @@ func TestANewAlertIsToldOncePerCard(t *testing.T) {
 	assert.Equal(t, Notice{
 		Kind: NoticeSecret, Title: "github_personal_access_token", Body: "In config.yml:1",
 		URL: "https://github.com/acme-org/example-repo/security/secret-scanning/7", Repo: exampleRepo(),
+		Card: "secret-scanning:acme-org/example-repo#7",
 	}, told[0], "a leaked secret first")
 	assert.Equal(t, Notice{
 		Kind: NoticeCritical, Title: "A flaw in golang.org/x/net",
 		Body: "Fixed in golang.org/x/net 0.31.0 · on example-repo and other-repo",
-		URL:  "https://github.com/advisories/GHSA-aaaa-aaaa-aaaa",
+		URL:  "https://github.com/advisories/GHSA-aaaa-aaaa-aaaa", Card: "dependabot:GHSA-aaaa-aaaa-aaaa",
 	}, told[1], "a card on many repositories opens its advisory")
 	assert.Equal(t, Notice{
 		Kind: NoticeHigh, Title: "go/clear-text-logging", Body: "CodeQL go/clear-text-logging in main.go:3",
 		URL: "https://github.com/acme-org/example-repo/security/code-scanning/5", Repo: other,
+		Card: "code-scanning:CodeQL/go/clear-text-logging",
 	}, told[2])
 }
 
@@ -115,6 +117,7 @@ func TestTheSweepTheSwitchAsksForSumsUpEvenWhatWasReadBefore(t *testing.T) {
 	assert.Equal(t, []Notice{{
 		Kind: NoticeCritical, Title: "1 critical alert already open", Body: "Found on a first read of the repository's alerts.",
 		URL: "https://github.com/acme-org/example-repo/security/dependabot/1", Repo: exampleRepo(),
+		Card: "dependabot:GHSA-aaaa-aaaa-aaaa",
 	}}, r.notices.take(), "the first sweep after the switch turns on finds what is open already")
 }
 
@@ -160,12 +163,28 @@ func TestNoticesOfATally(t *testing.T) {
 	require.Len(t, told, 1, "one card, once")
 	assert.Equal(t, "on a-repo, b-repo, c-repo, and 2 more", told[0].Body, "naming the first three")
 	assert.Equal(t, NoticeHigh, told[0].Kind)
+	assert.Equal(t, "dependabot:GHSA-hhhh", told[0].Card, "a click opens its card")
+
+	firsts := make([]changedAlert, 0, 2)
+
+	for i, group := range []string{"GHSA-hhhh", "GHSA-iiii"} {
+		a := high
+		a.row.number, a.row.group, a.first = 10+i, group, true
+		firsts = append(firsts, a)
+	}
+
+	summed := notices(tally{opened: firsts})
+	require.Len(t, summed, 1)
+	assert.Equal(t, "2 high alerts already open", summed[0].Title)
+	assert.Empty(t, summed[0].Card, "summed up across cards, it names none: a click opens the tab")
+	assert.Empty(t, summed[0].URL, "nor a page")
 
 	fixed := notices(tally{fixed: []fixedAlerts{{
 		fix: fixRow{repo: exampleRepo(), prNumber: 0}, alerts: []changedAlert{high},
 	}}})
 	assert.Equal(t, []Notice{{
 		Kind: NoticeFixed, Title: "High", Body: "GitHub closed the alert.", URL: "https://example.test/3", Repo: exampleRepo(),
+		Card: "dependabot:GHSA-hhhh",
 	}}, fixed, "a fix whose pull request didn't merge, its alert closed anyway")
 }
 
@@ -209,6 +228,7 @@ func TestTheGenericSecretsTurnedOnAgainAreAFirstRead(t *testing.T) {
 	assert.Equal(t, []Notice{{
 		Kind: NoticeSecret, Title: "1 leaked secret already open", Body: "Found on a first read of the repository's alerts.",
 		URL: "https://github.com/acme-org/example-repo/security/secret-scanning/5", Repo: exampleRepo(),
+		Card: "secret-scanning:acme-org/example-repo#5",
 	}}, r.notices.take(), "what turning them on again finds was there already: summed up")
 }
 

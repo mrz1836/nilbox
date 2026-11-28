@@ -400,13 +400,18 @@ closed (`security_fixed`, off). A secret is told as a leaked secret alone, never
 too, though it ranks critical; a low-severity alert, one on a development dependency, and a
 medium one raise none. Each card that new alerts joined is told once (`newCardNotice`: its title,
 what fixes it, and where; its one repository, or the repositories named, opening the alert, or a
-many-repository advisory's page), a leaked secret first.
+many-repository advisory's page), a leaked secret first. Each notice names the card it is about
+(`Notice.Card`, the card's key, which core records as the notification's `SecurityCard`, the
+`security_card` column `0120_notification_cards` adds), so a click opens that card in the tab
+whatever page it names; one that sums up alerts of many cards names none, and a click on it opens
+the tab itself.
 
 **A first read sums up.** An alert found on its list's first read (`firstRead`: no read of that
 list on that repository has ever listed it, `first_listed_at` NULL, as for a repository newly
 pinned or cloned, a list GitHub just turned on, or one only ever refused; a list that listed,
 was refused, and lists again isn't one) was there already: such alerts are summed up in one
-notice of each kind (*"3 critical alerts already open"*, `firstReadNotice`), never one each.
+notice of each kind (*"3 critical alerts already open"*, `firstReadNotice`), never one each,
+naming their card when they are all on one (`oneCard`).
 While the generic secrets are off, every sweep has their lists forget they ever listed, so the
 read after they are turned on again is a first read. The first sweep after the switch turns on,
 whichever takes the slot (the timed one `pending` asks for, or a Check now before it, which
@@ -426,16 +431,23 @@ whose alerts are set aside shows in each place, with the alerts set aside there,
 times (`SnoozedUntil`, `DismissedAt`) only where its own triage puts it. A snooze ends at its
 time on its own, and the next sweep forgets it. `Snooze` and `Dismiss` take only a card or an
 alert open now (`checkHeld`, in words: "That card or alert isn't open on the Security tab any
-more."), so no triage is kept of one the tab no longer shows; `Restore` of one gone does nothing.
+more."), so no triage is kept of one the tab no longer shows. `Restore` brings back what is set
+aside by its own triage: a card set aside whole comes back with its card, never by one of its
+alerts, which has no triage of its own. A restore none of whose targets is set aside now is
+refused (`checkSetAside`, `ErrNotSetAside`, in words: "That isn't set aside any more, so there is
+nothing to bring back."), so the window never says it brought back what it didn't.
 
 ## The bound service and the event
 
 Bound through `boundOptions`, each result's lists never nil (`internal/core/bound_test.go`):
 
-- `Cards(ctx) (View, error)`: `Enabled`, and the cards in `Open`, `Snoozed`, and `Dismissed`.
-- `Status(ctx) (Status, error)`: `Enabled`, `Sweeping`, `SweptAt`, `Error`, `Repos`, `Open`,
-  `Summary` (as the switch turned on says it: *"Dependabot alerts on 94 of 99 repositories, code
-  scanning on 79, secret scanning on 61. Nothing open."*), `Lists` (each list's `Enabled`,
+- `Cards(ctx) (View, error)`: `Enabled`, and the cards in `Open`, `Snoozed`, and `Dismissed`, and
+  `Samples`, true while a source stands in (below).
+- `Status(ctx) (Status, error)`: `Enabled`, `Sweeping` (a sweep reading, or the one the switch
+  or the user's own alerts coming back asked for, `pending`, about to), `SweptAt`, `Error`,
+  `Repos`, `Open`, `Summary` (as the switch turned on says it: *"Dependabot alerts on 94 of 99
+  repositories, code scanning on 79, secret scanning on 61. Nothing open."*), `Learned` (its first
+  sentence alone, without the alerts open, which the tab's empty list says), `Lists` (each list's `Enabled`,
   `Disabled`, `Unknown`, `Unreadable` counts, the generic secrets' only while their switch is on),
   `Unreadable` (the rows whose last read didn't list), `Scopes` (`ScopeProblem`: the kind, the
   scopes, the command, GitHub's words), and `HeldUntil`. After a restart, `SweptAt` is the newest
@@ -477,9 +489,11 @@ inbox's, and shows nothing while the switch is off. The shell reads it again on 
 `event.SecurityUpdated` and at its start, and, while the switch is on, on every
 `event.InboxUpdated`, `event.SessionsUpdated`, and `event.AutopilotUpdated`, whose changes the
 rows read. A click on a row opens its card in the Security tab: `SecurityOpen` brings the window
-forward with `event.RevealItem`'s `Security`, the card's key. A banner of the tab's kinds names
-the alert's or the advisory's page (its notice's `URL`), by which the window finds the card
-(`findCardByURL`), opening the page on GitHub once the tab no longer holds it.
+forward with `event.RevealItem`'s `Security`, the card's key. A banner of the tab's kinds opens
+the card its notification names (`SecurityCard`), or, for one recorded before cards were named,
+the card of the alert's or the advisory's page (its notice's `URL`, `findCardByURL`), opening
+the page on GitHub once the tab no longer holds it; one that names neither, summing up many
+cards, opens the tab.
 
 ## A source standing in
 
@@ -496,7 +510,23 @@ changed, nothing found or closed. A source standing in tells no notice, so no ba
 in the history names one of its alerts; `nil` puts the Config's own back, the user's tables
 exactly as they were. The tab's order and the settings are the user's whichever source is in.
 The inspector's sample alerts (`internal/devtools`, [`magex
-inspect:security`](../development/inspector.md)) are such a source.
+inspect:security`](../development/inspector.md)) are such a source, and a repoguard test
+(`TestOnlyTheInspectorStandsSampleAlertsIn`) keeps every other caller of `StandIn` out, since
+every release compiles secalerts.
+
+While one stands in, the view says so (`View.Samples`), so the window offers nothing that acts on
+its repositories, neither Clone it nor a fix, and `MayClone(s)`, a function the window never
+reaches, which the launcher asks before `CloneRepo` (core's `securityClones`), refuses one anyway (`ErrSampleRepository`, in words:
+"Clone it is off on sample alerts: their repositories are samples, not yours."). The merges the
+inbox reports meanwhile (`Sweeper.Merged`, through `outside`) belong to the user's own tables, so
+the Service keeps them (`held`) and hands them to the Sweeper as the Config's own comes back,
+while the merges the stand-in's own sweeps find are followed in it. Putting the Config's own back
+while the switch is on asks for the sweep the switch asks for as it turns on (`pending`, waking
+the timed sweep through `onStandIn`), so the user's own alerts are read again at once and the
+Labs sentence says what that sweep learned. With its context done, as the app quits, `StandIn`
+only swaps the source back, telling nothing and asking for no sweep: the inspector puts the
+user's own back that way before it closes the samples' database, so nothing still under way
+meets it closed.
 
 ## What core adapts
 

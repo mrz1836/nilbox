@@ -59,6 +59,10 @@ type CloneTarget struct {
 	// with ~: "~/projects", or "~/projects or your other repository locations" when there
 	// are others (localrepos.Roots.Where). "" for a repository with a clone.
 	Where string `json:"where"`
+
+	// Found reports, for CloneRepo, a clone it found already there, made outside the app,
+	// rather than one it made: nothing ran.
+	Found bool `json:"found"`
 }
 
 // CloneTarget reports whether an item's repository has a local clone and, when it has
@@ -111,14 +115,12 @@ func (s *Service) Clone(ctx context.Context, itemID int64) (CloneTarget, error) 
 // <clone root>/<name>, as Clone does an item's, on the user's click alone: the Security
 // tab's Clone it, on a pinned repository with no clone, which the inbox may never have
 // held. It finds a clone in the repository locations as a launch does, and returns a
-// repository that has one as it is, without running anything; it refuses a name that
-// breaks GitHub's rules, and anything already at the target. Nothing else ever clones.
+// repository that has one as it is (Found), without running anything, telling Cloned of
+// it all the same, as the user may have just cloned it outside the app; it refuses a name
+// that breaks GitHub's rules, a clone MayClone refuses, and anything already at the target.
+// Nothing else ever clones.
 func (s *Service) CloneRepo(ctx context.Context, fullName string) (CloneTarget, error) {
-	if s.gh == nil {
-		return CloneTarget{}, ErrCloneUnavailable
-	}
-
-	name, err := repo.Parse(fullName)
+	name, err := s.cloneable(ctx, fullName)
 	if err != nil {
 		return CloneTarget{}, err
 	}
@@ -140,7 +142,8 @@ func (s *Service) CloneRepo(ctx context.Context, fullName string) (CloneTarget, 
 
 	match, err := localrepos.Resolver{Roots: roots, Home: s.home, Git: s.git}.Resolve(ctx, name)
 	if err == nil {
-		t.Cloned, t.Dir = true, paths.Tilde(match.Repo.Path, s.home)
+		t.Cloned, t.Found, t.Dir = true, true, paths.Tilde(match.Repo.Path, s.home)
+		s.tellCloned(name)
 
 		return t, nil
 	}
@@ -170,6 +173,27 @@ func (s *Service) CloneRepo(ctx context.Context, fullName string) (CloneTarget, 
 	return t, nil
 }
 
+// cloneable is the repository CloneRepo may clone, named fullName: refused without the
+// GitHub CLI, for a name that breaks GitHub's rules, and for one MayClone refuses.
+func (s *Service) cloneable(ctx context.Context, fullName string) (repo.Name, error) {
+	if s.gh == nil {
+		return repo.Name{}, ErrCloneUnavailable
+	}
+
+	name, err := repo.Parse(fullName)
+	if err != nil {
+		return repo.Name{}, err
+	}
+
+	if s.mayClone != nil {
+		if err = s.mayClone(ctx, name); err != nil {
+			return repo.Name{}, err
+		}
+	}
+
+	return name, nil
+}
+
 // runClone runs `gh repo clone owner/name dir` as an argv, never through a shell, and
 // tells whoever hears the clones of the new one.
 func (s *Service) runClone(ctx context.Context, name repo.Name, dir string) error {
@@ -181,11 +205,16 @@ func (s *Service) runClone(ctx context.Context, name repo.Name, dir string) erro
 		return fmt.Errorf("clone %s: %w", name, runErr)
 	}
 
+	s.tellCloned(name)
+
+	return nil
+}
+
+// tellCloned tells whoever hears the clones that name has one now.
+func (s *Service) tellCloned(name repo.Name) {
 	if s.cloned != nil {
 		s.cloned(name)
 	}
-
-	return nil
 }
 
 // cloneTarget finds an item's clone, or works out where Clone would create one. For a

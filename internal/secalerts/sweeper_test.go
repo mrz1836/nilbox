@@ -116,6 +116,10 @@ func (f *fakeSweeps) switched(context.Context) {
 	f.switches++
 }
 
+func (f *fakeSweeps) outside(pulls []MergedPull) []MergedPull {
+	return pulls
+}
+
 func (f *fakeSweeps) relatedMerges(_ context.Context, pulls []MergedPull) ([]rereadRepo, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

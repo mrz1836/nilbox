@@ -137,9 +137,15 @@ type Config struct {
 	// CloneRepo fail.
 	GH execpath.Runner
 
-	// Cloned hears each repository Clone or CloneRepo made a clone of, once it is made, so
-	// what follows the clones notices it at once: the Security tab's rows. Optional.
+	// Cloned hears each repository Clone or CloneRepo made a clone of, once it is made, or
+	// CloneRepo found one of already, made outside the app, so what follows the clones
+	// notices it at once: the Security tab's rows. Optional.
 	Cloned func(r repo.Name)
+
+	// MayClone is asked before CloneRepo clones or looks for anything, and an error it
+	// returns, in words for the window, refuses the clone: the Security tab refuses one of a
+	// sample alert's repository. Optional; nil refuses none.
+	MayClone func(ctx context.Context, r repo.Name) error
 
 	// Finder finds the agent's binary.
 	Finder execpath.Finder
@@ -408,6 +414,7 @@ type Service struct {
 	repoFacts RepoFacts
 	alerts    AlertReader
 	cloned    func(r repo.Name)
+	mayClone  func(ctx context.Context, r repo.Name) error
 	zone      *time.Location
 	logger    *slog.Logger
 
@@ -450,6 +457,7 @@ func NewService(cfg Config) *Service {
 		repoFacts: cfg.RepoFacts,
 		alerts:    cfg.Alerts,
 		cloned:    cfg.Cloned,
+		mayClone:  cfg.MayClone,
 		zone:      cfg.Location,
 		logger:    logging.Or(cfg.Logger),
 	}

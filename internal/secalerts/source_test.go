@@ -1,7 +1,10 @@
 package secalerts
 
 import (
+	"context"
 	"database/sql"
+	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,6 +16,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/reporules"
 	"github.com/mrz1836/nilbox/internal/testutil"
+	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
 // securityTables are the tables secalerts keeps its alerts in, all of which a source standing
@@ -133,24 +137,129 @@ func TestASourceWaitsForTheSweepRunning(t *testing.T) {
 
 	r := newRig(t, exampleRepo())
 	r.gh.fixtureGQL(t)
+	src, _ := sampleSource(t)
 
-	r.svc.swap.RLock()
+	r.svc.swap.RLock() // a call under way, holding the source
 
 	swapped := make(chan error, 1)
 
 	go func() {
-		src, _ := sampleSource(t)
 		swapped <- StandIn(t.Context(), r.svc, src)
 	}()
+
+	// The handshake: with a reader in, a further read is refused only once a writer waits,
+	// and StandIn is the one writer.
+	for r.svc.swap.TryRLock() {
+		r.svc.swap.RUnlock()
+		runtime.Gosched()
+	}
 
 	select {
 	case err := <-swapped:
 		t.Fatalf("stood in while a call held the source: %v", err)
-	case <-time.After(50 * time.Millisecond):
+	default:
 	}
+
+	assert.False(t, r.svc.sample, "the call under way still reads the user's own source")
 
 	r.svc.swap.RUnlock()
 	require.NoError(t, <-swapped)
+	assert.True(t, r.svc.sample, "it stands in once the call ends")
+}
+
+func TestASampleSourceSaysSoAndRefusesAClone(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.gh.fixtureGQL(t)
+	require.NoError(t, MayClone(r.svc))
+	assert.False(t, r.cards(t).Samples)
+
+	src, _ := sampleSource(t)
+	require.NoError(t, StandIn(t.Context(), r.svc, src))
+
+	assert.True(t, r.cards(t).Samples, "the view says its alerts are samples")
+
+	err := MayClone(r.svc)
+	require.ErrorIs(t, err, ErrSampleRepository)
+	assert.Equal(t, "Clone it is off on sample alerts: their repositories are samples, not yours.", uierr.Message(err))
+
+	require.NoError(t, StandIn(t.Context(), r.svc, nil))
+	assert.False(t, r.cards(t).Samples)
+	require.NoError(t, MayClone(r.svc), "the user's own repositories may be cloned again")
+}
+
+func TestTheUsersOwnBackAreReadAgainAtOnce(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.gh.fixtureGQL(t)
+
+	var woken atomic.Int32
+
+	r.svc.onStandIn = func() { woken.Add(1) }
+
+	r.svc.changed(true)
+	require.True(t, r.status(t).Sweeping, "the sweep the switch asks for is as good as reading")
+	require.NoError(t, r.svc.timed(t.Context()))
+	require.False(t, r.status(t).Sweeping)
+
+	src, _ := sampleSource(t)
+	require.NoError(t, StandIn(t.Context(), r.svc, src))
+	assert.Zero(t, woken.Load(), "putting samples in asks for nothing: Check now reads them")
+
+	require.NoError(t, StandIn(t.Context(), r.svc, nil))
+	assert.Equal(t, int32(1), woken.Load(), "the timed sweep is woken")
+	assert.Equal(t, asked, r.svc.every(t.Context()), "for the sweep the switch asks for")
+	assert.True(t, r.status(t).Sweeping, "which the Labs sentence says is reading")
+
+	queries := r.gh.calls.Count(callGraphQL)
+	require.NoError(t, r.svc.timed(t.Context()))
+	assert.Greater(t, r.gh.calls.Count(callGraphQL), queries, "the user's own alerts are read again")
+}
+
+func TestPuttingTheUsersOwnBackAsTheAppQuitsTellsNothing(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.svc.changed(true)
+	require.NoError(t, r.svc.timed(t.Context()))
+
+	src, _ := sampleSource(t)
+	require.NoError(t, StandIn(t.Context(), r.svc, src))
+
+	told := len(r.events.All())
+	quitting, quit := context.WithCancel(t.Context())
+	quit()
+
+	require.NoError(t, StandIn(quitting, r.svc, nil))
+	assert.False(t, r.svc.sample, "the user's own source is back")
+	assert.Len(t, r.events.All(), told, "nothing told as the app quits")
+	assert.False(t, r.svc.pending, "and no sweep asked for")
+}
+
+func TestMergesTheInboxReportsWhileSamplesStandInWaitForTheUsersOwn(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	w := NewSweeper(r.svc)
+	src, _ := sampleSource(t)
+	inbox := []MergedPull{{Repo: exampleRepo(), Number: 7}}
+	found := []MergedPull{{Repo: sampleRepo(), Number: 9}}
+
+	require.NoError(t, StandIn(t.Context(), r.svc, src))
+
+	w.Merged(inbox)
+	assert.Empty(t, w.takeMerged(), "the inbox's merge belongs to the user's own tables, kept until they are back")
+
+	r.svc.onMerged(found)
+	assert.Equal(t, found, w.takeMerged(), "a merge the samples' own sweep found is followed in the samples")
+
+	require.NoError(t, StandIn(t.Context(), r.svc, nil))
+	assert.Equal(t, inbox, w.takeMerged(), "the user's own source hears it once back")
+
+	w.Merged(inbox)
+	assert.Equal(t, inbox, w.takeMerged(), "followed at once while the user's own are in")
 }
 
 func TestASourceNeedsADatabaseAndAGitHub(t *testing.T) {

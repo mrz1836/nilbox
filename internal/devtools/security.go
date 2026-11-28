@@ -106,12 +106,24 @@ func (s *SecuritySamples) State() SamplesState {
 	return s.state
 }
 
-// Close removes the samples' database as the app stops, leaving the Service as it is.
+// Close puts the user's own alerts back, telling nothing, as the app stops, then removes
+// the samples' database: the swap waits for every call under way, so no sweep, read, or
+// redraw of the menu bar ever meets the samples' database closed.
 func (s *SecuritySamples) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return s.closeDB()
+	if s.db == nil {
+		return s.remove()
+	}
+
+	quitting, quit := context.WithCancel(context.Background())
+	quit()
+
+	err := secalerts.StandIn(quitting, s.svc, nil)
+	s.state = SamplesState{}
+
+	return errors.Join(err, s.closeDB())
 }
 
 // takeOut puts the user's own alerts back and removes the samples' database. The caller

@@ -24,6 +24,7 @@ import (
 var (
 	errGHNotAllowed = errors.New("gh command not allowed")
 	errFakeClone    = errors.New("exit status 1")
+	errRefusedClone = errors.New("a sample repository")
 )
 
 // fakeGH stands in for the GitHub CLI. It accepts only `gh repo clone owner/name <dir>`
@@ -435,21 +436,53 @@ func TestCloneRepo(t *testing.T) {
 		again, err := h.service().CloneRepo(t.Context(), "Acme-Org/Pinned-Repo")
 		require.NoError(t, err)
 		assert.True(t, again.Cloned)
+		assert.True(t, again.Found, "found, not made")
 		assert.Equal(t, "~/projects/pinned-repo", again.Dir)
 		assert.Len(t, gh.recorded(), 1, "a repository with a clone is never cloned again")
-		assert.Len(t, heard.heard(), 1)
+		assert.Len(t, heard.heard(), 2, "but its clone is told all the same")
 	})
 
-	t.Run("finds a clone it already has", func(t *testing.T) {
+	t.Run("finds a clone made outside the app, and tells of it", func(t *testing.T) {
 		t.Parallel()
 
 		h := newLaunchHarness(t)
 		gh := h.withGH()
+		heard := &heardClones{}
+		h.cfg.Cloned = heard.cloned
 
-		got, err := h.service().CloneRepo(t.Context(), "acme-org/example-repo")
+		got, err := h.service().CloneRepo(t.Context(), exampleOwner)
 		require.NoError(t, err)
-		assert.Equal(t, CloneTarget{Repo: "acme-org/example-repo", Cloned: true, Dir: "~/projects/example-repo"}, got)
+		assert.Equal(t, CloneTarget{Repo: exampleOwner, Cloned: true, Dir: "~/projects/example-repo", Found: true}, got)
 		assert.Empty(t, gh.recorded())
+		assert.Equal(t, []string{exampleOwner}, heard.heard(),
+			"the Security tab hears of it, so its row stops saying Not cloned")
+	})
+
+	t.Run("asks MayClone first, and clones nothing it refuses", func(t *testing.T) {
+		t.Parallel()
+
+		h := newLaunchHarness(t)
+		gh := h.withGH()
+		heard := &heardClones{}
+		h.cfg.Cloned = heard.cloned
+
+		var asked []string
+
+		h.cfg.MayClone = func(_ context.Context, r repo.Name) error {
+			asked = append(asked, r.String())
+
+			return errRefusedClone
+		}
+
+		for _, name := range []string{"acme-org/pinned-repo", exampleOwner} {
+			_, err := h.service().CloneRepo(t.Context(), name)
+			require.ErrorIs(t, err, errRefusedClone, name)
+		}
+
+		assert.Equal(t, []string{"acme-org/pinned-repo", exampleOwner}, asked)
+		assert.Empty(t, gh.recorded(), "nothing ran")
+		assert.Empty(t, heard.heard(), "nothing told, not even a clone found")
+		assert.NoDirExists(t, filepath.Join(h.root, "pinned-repo"))
 	})
 
 	t.Run("refuses a target already taken", func(t *testing.T) {

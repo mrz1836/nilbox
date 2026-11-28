@@ -41,8 +41,10 @@ two tables holding no other kind.
 NULL`), `item_kind` (`''`, `pr`, or `issue`), `repo_owner` and `repo_name`, `number`, `title`,
 `url`, `author`, `detail`, a failed run's `run_id` and `run_started` (no reference: the run
 history forgets its oldest runs, and hands an id out again once cleared), `heading`, the Autopilot
-target (`autopilot_routine`, `autopilot_match`, `autopilot_run`, and `autopilot_created`), and
-`once_key`. The repository, number, title, and URL are copies, so an entry still reads once its
+target (`autopilot_routine`, `autopilot_match`, `autopilot_run`, and `autopilot_created`),
+`once_key`, and `security_card` (`0120_notification_cards`: the key of the Security tab's card
+an entry of its kinds is about, `Entry.SecurityCard`, which a click opens in the tab; `''` for one
+that sums up many cards, every other kind, and every entry recorded before). The repository, number, title, and URL are copies, so an entry still reads once its
 item has left the inbox (`TestAnEntryOutlivesItsItem`). Times come from the injected
 `clock.Clock`, stored in UTC and read back as RFC 3339 (`clock.Format`).
 

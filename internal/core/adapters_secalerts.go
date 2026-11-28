@@ -350,7 +350,8 @@ var securityNoticeKinds = map[secalerts.NoticeKind]notifyprefs.Kind{
 }
 
 // secalertsNotices tells the user what a sweep found through the notifications
-// (secalerts.Notices): each recorded at once, about no item, opening the alert on GitHub,
+// (secalerts.Notices): each recorded at once, about no item, naming its card for the
+// Security tab to open, and the alert's page on GitHub,
 // its banner gathered with the others of a burst, so more than three sum up in one, as the
 // inbox's do. Its kind's switch decides its banner.
 type secalertsNotices struct {
@@ -369,7 +370,7 @@ func (n secalertsNotices) Notice(ctx context.Context, notice secalerts.Notice) {
 
 	n.dispatcher.Gather(ctx, notify.Entry{
 		Kind: kind, Title: notice.Title, Body: notice.Body, URL: notice.URL,
-		RepoOwner: notice.Repo.Owner, RepoName: notice.Repo.Repo,
+		RepoOwner: notice.Repo.Owner, RepoName: notice.Repo.Repo, SecurityCard: notice.Card,
 	})
 }
 
@@ -407,18 +408,39 @@ func mergedPulls(outcomes []inbox.Outcome) []secalerts.MergedPull {
 	return out
 }
 
-// securityClones tells the Security tab of each clone the user makes (launcher.Config's
-// Cloned), so a pinned repository cloned on their click shows as cloned at once, the
-// clones listed again with no request. The sweeper is filled in once the Security tab is
-// built, before any click can clone.
+// securityClones tells the Security tab of each clone the user makes, or Clone it finds
+// made already (launcher.Config's Cloned), so a pinned repository cloned on their click
+// shows as cloned at once, the clones listed again with no request; and asks the tab
+// whether Clone it may clone at all (launcher.Config's MayClone), which it refuses for a
+// sample alert's repository. The sweeper and the tab are filled in once the Security tab
+// is built, before any click can clone.
 type securityClones struct {
-	sweeper *secalerts.Sweeper
+	sweeper interface{ ClonesChanged() }
+	refuse  func() error
 }
 
 // Cloned has the sweeper list the clones again.
 func (c *securityClones) Cloned(repo.Name) {
 	if c != nil && c.sweeper != nil {
 		c.sweeper.ClonesChanged()
+	}
+}
+
+// MayClone refuses a clone the Security tab refuses, with its words: none while it isn't
+// built.
+func (c *securityClones) MayClone(context.Context, repo.Name) error {
+	if c == nil || c.refuse == nil {
+		return nil
+	}
+
+	return c.refuse()
+}
+
+// refusesClones is what securityClones asks of security before Clone it clones:
+// secalerts.MayClone, refusing a sample alert's repository.
+func refusesClones(security *secalerts.Service) func() error {
+	return func() error {
+		return secalerts.MayClone(security)
 	}
 }
 

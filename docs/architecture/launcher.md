@@ -198,8 +198,10 @@ An item's launch never clones on its own: `CloneTarget` says where the missing c
 and `Clone`, on the user's click, runs `gh repo clone owner/name <clone root>/<name>` as an argv
 (never through a shell), refusing anything already at the target, and remembers the new clone.
 `CloneRepo` is the same clone keyed by a repository's owner/name rather than an item, for the
-Security tab's **Clone it** on a pinned repository the inbox may never have held: it finds a
-clone in the repository locations as a launch does and returns one it has as it is, refuses a
-name that breaks GitHub's rules (`repo.ErrInvalid`), and runs one clone at a time with `Clone`.
-Either tells `Config.Cloned` of the clone it made, which core hands the Security tab's sweep, so
-its rows show it at once.
+Security tab's **Clone it** on a pinned repository the inbox may never have held: it asks
+`Config.MayClone` first, which core answers from the Security tab and which refuses, in words,
+a sample alert's repository; it finds a clone in the repository locations as a launch does and
+returns one it has as it is (`CloneTarget.Found`, nothing run), refuses a name that breaks
+GitHub's rules (`repo.ErrInvalid`), and runs one clone at a time with `Clone`. Either tells
+`Config.Cloned` of the clone it made, and `CloneRepo` of one it found, made outside the app,
+which core hands the Security tab's sweep, so its rows show it at once.

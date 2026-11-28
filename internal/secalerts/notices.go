@@ -121,7 +121,7 @@ func newCardNotice(alerts []changedAlert) Notice {
 	repos := reposOf(alerts)
 	f := worst.row.fields
 
-	n := Notice{Kind: kind, URL: worst.row.url}
+	n := Notice{Kind: kind, URL: worst.row.url, Card: worst.cardKey()}
 
 	switch worst.kind {
 	case KindDependabot:
@@ -152,7 +152,7 @@ func newCardNotice(alerts []changedAlert) Notice {
 }
 
 // firstReadNotice sums up the alerts of kind a list's first read found open: there
-// already, so counted, never one each.
+// already, so counted, never one each. It names their card when they are all on one.
 func firstReadNotice(kind NoticeKind, alerts []changedAlert) Notice {
 	nouns := map[NoticeKind][2]string{
 		NoticeSecret:   {"leaked secret", "leaked secrets"},
@@ -164,6 +164,10 @@ func firstReadNotice(kind NoticeKind, alerts []changedAlert) Notice {
 
 	if len(alerts) == 1 {
 		n.URL = alerts[0].row.url
+	}
+
+	if card := oneCard(alerts); card != "" {
+		n.Card = card
 	}
 
 	repos := reposOf(alerts)
@@ -197,7 +201,24 @@ func fixedNotice(f fixedAlerts) (Notice, bool) {
 		body = "GitHub closed the alert after #" + strconv.Itoa(f.fix.prNumber) + " merged."
 	}
 
-	return Notice{Kind: NoticeFixed, Title: title, Body: body, URL: a.row.url, Repo: f.fix.repo}, true
+	return Notice{Kind: NoticeFixed, Title: title, Body: body, URL: a.row.url, Repo: f.fix.repo, Card: a.cardKey()}, true
+}
+
+// oneCard is the key of the card every one of alerts is on, "" when they are on many.
+func oneCard(alerts []changedAlert) string {
+	if len(alerts) == 0 {
+		return ""
+	}
+
+	key := alerts[0].cardKey()
+
+	for _, a := range alerts[1:] {
+		if a.cardKey() != key {
+			return ""
+		}
+	}
+
+	return key
 }
 
 // about is n about repos: the one repository it names, or, for many, the zero name and

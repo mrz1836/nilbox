@@ -166,6 +166,11 @@ type Notification struct {
 	// created at its CreatedAt.
 	Autopilot event.AutopilotTarget `json:"autopilot"`
 
+	// SecurityCard is the key of the Security tab's card a notification of one of its kinds
+	// is about, which a click opens in the tab, or "" for one that sums up many, for every
+	// other kind, and for one recorded before cards were named.
+	SecurityCard string `json:"securityCard"`
+
 	// banner is the Entry's own choice of banner, which the stored entry doesn't keep: it is
 	// shown, or not, as it is recorded.
 	banner *bool
@@ -207,6 +212,10 @@ type Entry struct {
 	// Autopilot is what it opens in the Autopilot tab, for one of Autopilot's kinds; the
 	// zero target for none.
 	Autopilot event.AutopilotTarget
+
+	// SecurityCard is the key of the Security tab's card it opens, for one of the Security
+	// tab's kinds about one card; "" for none.
+	SecurityCard string
 
 	// Banner is its own choice of banner, over Settings → Notifications': true shows one
 	// whatever its kind's switch says, false shows none, and nil follows the switch, as
@@ -437,7 +446,7 @@ func (s *Store) recordEvent(ctx context.Context, now time.Time, entry Entry) (No
 			Title: entry.Title, URL: entry.URL, Detail: entry.Body, RunID: entry.RunID,
 			RunStarted: entry.RunStarted, Heading: entry.Heading, AutopilotRoutine: entry.Autopilot.RoutineID,
 			AutopilotMatch: entry.Autopilot.MatchID, AutopilotRun: entry.Autopilot.RunID,
-			AutopilotCreated: entry.Autopilot.CreatedAt, OnceKey: entry.Key,
+			AutopilotCreated: entry.Autopilot.CreatedAt, OnceKey: entry.Key, SecurityCard: entry.SecurityCard,
 		})
 		if err != nil {
 			return err
@@ -461,6 +470,7 @@ func fromRow(r queries.Notification) Notification {
 		Autopilot: event.AutopilotTarget{
 			RoutineID: r.AutopilotRoutine, MatchID: r.AutopilotMatch, RunID: r.AutopilotRun, CreatedAt: r.AutopilotCreated,
 		},
+		SecurityCard: r.SecurityCard,
 	}
 }
 

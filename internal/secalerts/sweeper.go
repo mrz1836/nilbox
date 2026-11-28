@@ -34,6 +34,10 @@ type sweeps interface {
 	// nothing.
 	relist(ctx context.Context) error
 
+	// outside returns the merges among pulls, which the inbox reported, to follow now, and
+	// keeps the others for the user's own source while sample alerts stand in for it.
+	outside(pulls []MergedPull) []MergedPull
+
 	// relatedMerges keeps the merges among pulls that relate to an alert, and returns their
 	// repositories, with the kinds of alert to read them again for.
 	relatedMerges(ctx context.Context, pulls []MergedPull) ([]rereadRepo, error)
@@ -68,10 +72,14 @@ type Sweeper struct {
 }
 
 // NewSweeper returns a Sweeper over s, which hears the related pull requests s's sweeps
-// find merged.
+// find merged, and runs the sweep s asks for as the user's own alerts come back from
+// sample ones standing in (StandIn).
 func NewSweeper(s *Service) *Sweeper {
 	w := newSweeper(s, s.logger)
-	s.onMerged = w.Merged
+
+	s.mu.Lock()
+	s.onMerged, s.onStandIn = w.queue, w.job.Wake
+	s.mu.Unlock()
 
 	return w
 }
@@ -99,17 +107,10 @@ func (w *Sweeper) Run(ctx context.Context) {
 }
 
 // Merged has the Sweeper read again the repositories pulls, pull requests the app saw
-// merge, went into, those that relate to an alert alone. It never blocks.
+// merge, went into, those that relate to an alert alone. While sample alerts stand in for
+// the user's own, the user's own source keeps them until it is back. It never blocks.
 func (w *Sweeper) Merged(pulls []MergedPull) {
-	if len(pulls) == 0 {
-		return
-	}
-
-	w.mu.Lock()
-	w.pending = append(w.pending, pulls...)
-	w.mu.Unlock()
-
-	wake(w.merges)
+	w.queue(w.s.outside(pulls))
 }
 
 // Wake has the Sweeper read how often to sweep again, as when the user changed it.
@@ -138,6 +139,21 @@ func (w *Sweeper) RulesChanged() {
 // followed, read by the next sweep. It never blocks.
 func (w *Sweeper) ClonesChanged() {
 	wake(w.clones)
+}
+
+// queue has the Sweeper read again the repositories pulls went into, as the source in now
+// relates them: the related merges its own sweeps found, or those the inbox reported. It
+// never blocks.
+func (w *Sweeper) queue(pulls []MergedPull) {
+	if len(pulls) == 0 {
+		return
+	}
+
+	w.mu.Lock()
+	w.pending = append(w.pending, pulls...)
+	w.mu.Unlock()
+
+	wake(w.merges)
 }
 
 // takeMerged returns the merges pending, and forgets them.

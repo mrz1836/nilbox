@@ -397,6 +397,32 @@ func TestRecordEventStoresAnEntryAboutNoItem(t *testing.T) {
 	assert.Empty(t, got.Repo, "no repository reads as none")
 }
 
+func TestRecordEventKeepsTheSecurityCardAnEntryIsAbout(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, 1)
+	s := NewStore(f.pool)
+
+	about, err := s.RecordEvent(t.Context(), testNow, Entry{
+		Kind: KindSecurityCritical, Title: "A flaw in golang.org/x/net", URL: "https://github.com/advisories/GHSA-aaaa",
+		SecurityCard: "dependabot:GHSA-aaaa",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "dependabot:GHSA-aaaa", about.SecurityCard)
+
+	summed, err := s.RecordEvent(t.Context(), testNow.Add(time.Second), Entry{
+		Kind: KindSecurityHigh, Title: "2 high alerts already open",
+	})
+	require.NoError(t, err)
+	assert.Empty(t, summed.SecurityCard, "one that sums up many cards names none")
+
+	log, err := s.Log(t.Context())
+	require.NoError(t, err)
+	require.Len(t, log.Items, 2)
+	assert.Equal(t, []string{"", "dependabot:GHSA-aaaa"},
+		[]string{log.Items[0].SecurityCard, log.Items[1].SecurityCard}, "read back as stored")
+}
+
 // runEntry is the entry for run 42, checks that failed in acme-org/sdk.
 func runEntry() Entry {
 	return Entry{

@@ -123,8 +123,11 @@ the Labs switch is on; taking them out puts the Service's own source back and re
 of that database, and a run's start removes what a run that stopped short left. The user's own
 tables are never read or written while they are in, so nothing of them is left behind and
 nothing is told; their tests check every row of the five tables, the notices, and the user's
-GitHub's reads. The desktop side (`devKit.start`) builds it over core's `Security` service, and
-`devKit.stop` removes the database as the app quits.
+GitHub's reads. While they are in, the view says so (`View.Samples`), so the tab offers no
+Clone it or Fix… on their repositories, and the launcher's clone of one is refused. The desktop
+side (`devKit.start`) builds it over core's `Security` service, and `devKit.stop` closes it as
+the app quits (`Close`): it puts the Service's own source back first, telling nothing, then
+removes the database, so nothing still under way meets it closed.
 
 ## Trust
 

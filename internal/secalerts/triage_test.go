@@ -133,7 +133,26 @@ func TestRestoreIsTheUndoOfEither(t *testing.T) {
 	assert.Empty(t, view.Dismissed)
 
 	_, err = r.svc.Restore(t.Context(), targets)
-	require.NoError(t, err, "restoring what isn't set aside does nothing")
+	require.ErrorIs(t, err, ErrNotSetAside, "bringing back what isn't set aside is refused, never told as done")
+	assert.Equal(t, "That isn't set aside any more, so there is nothing to bring back.", uierr.Message(err))
+}
+
+func TestAnAlertOfACardSetAsideWholeComesBackWithItsCard(t *testing.T) {
+	t.Parallel()
+
+	r := triageRig(t)
+	alert := alertKey(KindDependabot, exampleRepo(), 1)
+
+	_, err := r.svc.Snooze(t.Context(), []Target{{Of: TargetCard, Key: advisoryCard}}, 3)
+	require.NoError(t, err)
+
+	_, err = r.svc.Restore(t.Context(), []Target{{Of: TargetAlert, Key: alert}})
+	require.ErrorIs(t, err, ErrNotSetAside, "the alert has no triage of its own: only its card's")
+
+	view, err := r.svc.Restore(t.Context(), []Target{{Of: TargetAlert, Key: alert}, {Of: TargetCard, Key: advisoryCard}})
+	require.NoError(t, err, "one target set aside is enough")
+	assert.Equal(t, []string{"example-repo", "other-repo"}, advisoryRows(t, view.Open))
+	assert.Empty(t, view.Snoozed)
 }
 
 func TestTriageRefusesWhatItCannotDo(t *testing.T) {
@@ -195,7 +214,7 @@ func TestOnlyWhatIsOpenIsSetAside(t *testing.T) {
 	assert.Empty(t, r.svc.mustTriage(t), "nothing was set aside")
 
 	_, err := r.svc.Restore(t.Context(), []Target{{Of: TargetCard, Key: "dependabot:GHSA-zzzz-zzzz-zzzz"}})
-	require.NoError(t, err, "bringing back what is gone does nothing")
+	require.ErrorIs(t, err, ErrNotSetAside, "bringing back what is gone changes nothing, and says so")
 }
 
 // mustTriage returns what the database holds set aside.

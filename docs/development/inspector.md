@@ -74,8 +74,9 @@ refuses for want of a scope, so the tab says what it can't read. They are kept i
 their own in `devtools/`, never yours, and raise no banner; the tab shows them once **Security
 alerts (beta)** is on in Settings → Labs, whose first sweep reads them, or at once when it is on
 already. `samples=off` puts your own alerts back exactly as they were and removes the samples,
-telling nothing: no closure, no banner. Quitting removes them too. Their rows' **Clone it** runs a
-real `gh repo clone`, so leave it alone on a sample repository. Try it on a sandbox's data
+telling nothing: no closure, no banner, and has the switch's sweep read your own at once. Quitting
+puts yours back, then removes them too. The tab offers neither **Clone it** nor **Fix…** on a
+sample repository, and the launcher refuses a clone of one anyway. Try it on a sandbox's data
 (`magex app:fresh`, then `data=` its folder), so turning the switch on reads nothing of yours.
 
 Each target finds the app by your own data folder; `data=<folder>` names a sandbox's instead,

@@ -20,7 +20,8 @@ type Status struct {
 	// Enabled is the switch: off, the rest is empty.
 	Enabled bool `json:"enabled"`
 
-	// Sweeping reports a sweep reading now.
+	// Sweeping reports a sweep reading now, or asked for at once and about to: the one the
+	// switch asks for as it turns on, or as the user's own alerts come back from sample ones.
 	Sweeping bool `json:"sweeping"`
 
 	// SweptAt is when the last sweep read, as RFC 3339, "" before the first. Error is what
@@ -35,8 +36,11 @@ type Status struct {
 
 	// Summary is what the sweeps learned, in one sentence or two, as the switch turned on
 	// says it: "Dependabot alerts on 94 of 99 repositories, code scanning on 79, secret
-	// scanning on 61. Nothing open." "" before a sweep has read.
+	// scanning on 61. Nothing open." Learned is its first sentence alone, what the sweeps
+	// can read, without the alerts open, set aside or not. Both are "" before a sweep has
+	// read.
 	Summary string `json:"summary"`
+	Learned string `json:"learned"`
 
 	// Lists are what the sweeps learned of each list, in the order they read them.
 	Lists []ListStatus `json:"lists"`
@@ -119,10 +123,10 @@ func (s *Service) status(ctx context.Context) (Status, error) {
 	}
 
 	s.mu.Lock()
-	swept, sweepErr, heldUntil := s.swept, s.sweepErr, s.heldUntil
+	swept, sweepErr, heldUntil, pending := s.swept, s.sweepErr, s.heldUntil, s.pending
 	s.mu.Unlock()
 
-	out.Sweeping = len(s.running) > 0
+	out.Sweeping = len(s.running) > 0 || pending
 	out.Error = uierr.Message(sweepErr)
 	out.Open = n.open
 	out.HeldUntil = zeroOrFormat(heldUntil)
@@ -135,6 +139,7 @@ func (s *Service) status(ctx context.Context) (Status, error) {
 
 	if !swept.IsZero() {
 		out.SweptAt = clock.Format(swept)
+		out.Learned = learned(out)
 		out.Summary = summary(out)
 	}
 
@@ -264,8 +269,26 @@ func refreshCommand(scopes []string) string {
 	return textutil.ShellWord("gh") + " auth refresh -s " + textutil.ShellWord(scope)
 }
 
-// summary is what the sweeps learned, as the switch turned on says it.
+// summary is what the sweeps learned, as the switch turned on says it: what they can read
+// (learned), then the alerts open.
 func summary(st Status) string {
+	if st.Repos == 0 {
+		return learned(st)
+	}
+
+	switch st.Open {
+	case 0:
+		return learned(st) + " Nothing open."
+	case 1:
+		return learned(st) + " 1 alert open."
+	default:
+		return learned(st) + fmt.Sprintf(" %d alerts open.", st.Open)
+	}
+}
+
+// learned is what the sweeps can read: each kind of alert on how many of the repositories
+// they read.
+func learned(st Status) string {
 	if st.Repos == 0 {
 		return "There are no repositories to read: none of your clones is on GitHub, and none is pinned."
 	}
@@ -280,17 +303,8 @@ func summary(st Status) string {
 		repos = "repository"
 	}
 
-	learned := fmt.Sprintf("Dependabot alerts on %d of %d %s, code scanning on %d, secret scanning on %d.",
+	return fmt.Sprintf("Dependabot alerts on %d of %d %s, code scanning on %d, secret scanning on %d.",
 		on[ListDependabot], st.Repos, repos, on[ListCodeScanning], on[ListSecretScanning])
-
-	switch st.Open {
-	case 0:
-		return learned + " Nothing open."
-	case 1:
-		return learned + " 1 alert open."
-	default:
-		return learned + fmt.Sprintf(" %d alerts open.", st.Open)
-	}
 }
 
 // lastRead is when the newest read of caps was, zero for none.

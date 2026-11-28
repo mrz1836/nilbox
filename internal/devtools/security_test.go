@@ -304,6 +304,49 @@ func TestTakingTheSamplesOutLeavesNothingOfThemBehind(t *testing.T) {
 	assert.Empty(t, r.notices.all(), "no banner")
 }
 
+func TestTheSamplesSayTheyAreSamplesAndRefuseAClone(t *testing.T) {
+	t.Parallel()
+
+	r := newSamplesRig(t)
+
+	_, err := r.samples.Set(t.Context(), true)
+	require.NoError(t, err)
+
+	view, err := r.svc.Cards(t.Context())
+	require.NoError(t, err)
+	assert.True(t, view.Samples, "the window hides Clone it, and Fix…, on them")
+	require.ErrorIs(t, secalerts.MayClone(r.svc), secalerts.ErrSampleRepository)
+
+	_, err = r.samples.Set(t.Context(), false)
+	require.NoError(t, err)
+	require.NoError(t, secalerts.MayClone(r.svc))
+}
+
+func TestClosingTheSamplesPutsTheUsersOwnBackFirst(t *testing.T) {
+	t.Parallel()
+
+	r := newSamplesRig(t)
+
+	_, err := r.samples.Set(t.Context(), true)
+	require.NoError(t, err)
+
+	told := len(r.events.All())
+
+	require.NoError(t, r.samples.Close())
+	assert.Equal(t, devtools.SamplesState{}, r.samples.State())
+	assert.Len(t, r.events.All(), told, "nothing told as the app quits")
+
+	matches, err := filepath.Glob(filepath.Join(r.dir, "security-samples.db*"))
+	require.NoError(t, err)
+	assert.Empty(t, matches, "their database is gone")
+
+	view, err := r.svc.Cards(t.Context())
+	require.NoError(t, err, "a read after the samples closed reads the user's own database, never the closed one")
+	assert.False(t, view.Samples)
+	assert.Empty(t, view.Open)
+	require.NoError(t, r.samples.Close(), "closing again does nothing")
+}
+
 func TestASampleCommandInspects(t *testing.T) {
 	t.Parallel()
 

@@ -55,6 +55,7 @@ func TestADependabotAlertClearsOnceGitHubClosesItAfterTheMerge(t *testing.T) {
 	assert.Equal(t, []Notice{{
 		Kind: NoticeFixed, Title: "A flaw in golang.org/x/net", Body: "GitHub closed the alert after #123 merged.",
 		URL: "https://github.com/acme-org/example-repo/security/dependabot/1", Repo: exampleRepo(),
+		Card: "dependabot:" + netGHSA,
 	}}, r.notices.take(), "a fix's alert closed")
 
 	r.sweep(t)

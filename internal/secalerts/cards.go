@@ -44,6 +44,11 @@ type View struct {
 	// Snoozed, and Dismissed stay in the Level order whatever it is.
 	Order SortOrder `json:"order"`
 	Shown Shown     `json:"shown"`
+
+	// Samples reports sample alerts standing in for the user's own (StandIn), as a build
+	// from source's inspector puts in: their repositories are samples, so the window offers
+	// nothing that acts on one, neither Clone it nor a fix.
+	Samples bool `json:"samples"`
 }
 
 // Card is the alerts one fix clears: a Dependabot advisory, or a code scanning rule, on
@@ -316,7 +321,9 @@ func cardKey(kind Kind, group string, r repo.Name, number int) string {
 // app holds (readFacts), and counts its open alerts, its cards, set aside or not, and its
 // badge. It keeps what its rows related, for a merge of one the inbox no longer holds.
 func (s *Service) view(ctx context.Context) (View, counts, error) {
-	empty := View{Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Order: SortLevel, Shown: emptyShown()}
+	empty := View{
+		Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Order: SortLevel, Shown: emptyShown(), Samples: s.sample,
+	}
 
 	cfg, err := s.settings.Security(ctx)
 	if err != nil {
@@ -362,7 +369,7 @@ func (s *Service) view(ctx context.Context) (View, counts, error) {
 	}
 
 	view, n := placeCards(alerts, placing{caps: caps, triage: triage, rules: rules, now: now, facts: facts})
-	view.Enabled, view.Order, view.Shown = true, order, showView(view, order)
+	view.Enabled, view.Order, view.Shown, view.Samples = true, order, showView(view, order), s.sample
 
 	s.rememberRelated(facts.related)
 

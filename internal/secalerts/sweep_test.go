@@ -149,6 +149,8 @@ func TestASweepReadsEveryRepositoryAndGroupsItsAlertsByWhatFixesThem(t *testing.
 	assert.Equal(t, 40, st.Open, "3, 30, and 1 Dependabot alerts, 2 code scanning, 2 secrets, and 2 generic ones")
 	assert.Equal(t, "Dependabot alerts on 3 of 8 repositories, code scanning on 8, secret scanning on 8. 40 alerts open.",
 		st.Summary)
+	assert.Equal(t, "Dependabot alerts on 3 of 8 repositories, code scanning on 8, secret scanning on 8.", st.Learned,
+		"what the sweeps can read, without the alerts open")
 	assert.Equal(t, []ListStatus{
 		{List: ListDependabot, Enabled: 3, Disabled: 1, Unknown: 4, Unreadable: 4},
 		{List: ListCodeScanning, Enabled: 8},
@@ -518,6 +520,7 @@ func TestARepositoryThatLeavesTheSetStopsShowingWithoutClosing(t *testing.T) {
 	assert.Equal(t, 0, r.status(t).Repos)
 	assert.Equal(t, "There are no repositories to read: none of your clones is on GitHub, and none is pinned.",
 		r.status(t).Summary)
+	assert.Equal(t, r.status(t).Summary, r.status(t).Learned)
 
 	r.repos.set([]repo.Name{pinned}, reporules.Rules{})
 	r.checkNow(t)

@@ -24,11 +24,12 @@ func (q *Queries) ClearNotifications(ctx context.Context) error {
 const insertNotification = `-- name: InsertNotification :one
 INSERT INTO notifications (
     kind, created_at, item_id, item_kind, repo_owner, repo_name, number, title, url, author, detail, run_id,
-    run_started, heading, autopilot_routine, autopilot_match, autopilot_run, autopilot_created, once_key
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    run_started, heading, autopilot_routine, autopilot_match, autopilot_run, autopilot_created, once_key,
+    security_card
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id, kind, created_at, read_at, item_id, item_kind, repo_owner, repo_name, number, title, url,
     author, detail, run_id, run_started, heading, autopilot_routine, autopilot_match, autopilot_run,
-    autopilot_created, once_key
+    autopilot_created, once_key, security_card
 `
 
 type InsertNotificationParams struct {
@@ -51,6 +52,7 @@ type InsertNotificationParams struct {
 	AutopilotRun     int64
 	AutopilotCreated string
 	OnceKey          string
+	SecurityCard     string
 }
 
 // InsertNotification stores one notification and returns it as stored, with its id.
@@ -75,6 +77,7 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		arg.AutopilotRun,
 		arg.AutopilotCreated,
 		arg.OnceKey,
+		arg.SecurityCard,
 	)
 	var i Notification
 	err := row.Scan(
@@ -99,6 +102,7 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		&i.AutopilotRun,
 		&i.AutopilotCreated,
 		&i.OnceKey,
+		&i.SecurityCard,
 	)
 	return i, err
 }
@@ -106,7 +110,7 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 const listNotifications = `-- name: ListNotifications :many
 SELECT id, kind, created_at, read_at, item_id, item_kind, repo_owner, repo_name, number, title, url,
     author, detail, run_id, run_started, heading, autopilot_routine, autopilot_match, autopilot_run,
-    autopilot_created, once_key
+    autopilot_created, once_key, security_card
 FROM notifications
 ORDER BY created_at DESC, id DESC
 LIMIT ?1
@@ -145,6 +149,7 @@ func (q *Queries) ListNotifications(ctx context.Context, rowLimit int64) ([]Noti
 			&i.AutopilotRun,
 			&i.AutopilotCreated,
 			&i.OnceKey,
+			&i.SecurityCard,
 		); err != nil {
 			return nil, err
 		}

@@ -740,6 +740,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		RepoFacts:  repoFacts{store: inboxStore},
 		Alerts:     alertReader,
 		Cloned:     securityCloned.Cloned,
+		MayClone:   securityCloned.MayClone,
 		Logger:     logger,
 	})
 	background.launch, background.maker = launcher.NewBackgrounds(launch), worktreeMaker{maker: worktrees.NewMaker(sweeps)}
@@ -968,7 +969,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	followed.security = securitySweeper
 	alertReader.security = security
 	securityNotes.sweeper = securitySweeper
-	securityCloned.sweeper = securitySweeper
+	securityCloned.sweeper, securityCloned.refuse = securitySweeper, refusesClones(security)
 
 	routinePromptUses := routinePrompts{follow: routineFollows}
 	// A bug report words the settings the services below keep too, so they are wired in

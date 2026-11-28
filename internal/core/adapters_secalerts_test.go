@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -284,7 +285,7 @@ func TestTheSecurityTabsNoticesAreRecordedAndTheirBannersGathered(t *testing.T) 
 	sink := secalertsNotices{dispatcher: d}
 	sink.Notice(t.Context(), secalerts.Notice{
 		Kind: secalerts.NoticeSecret, Title: "GitHub Personal Access Token", Body: "In config.yml:1",
-		URL: securitySecretURL, Repo: securityRepo,
+		URL: securitySecretURL, Repo: securityRepo, Card: "secret-scanning:" + securityRepoName + "#3",
 	})
 	sink.Notice(t.Context(), secalerts.Notice{Kind: "later", Title: "Not one"})
 
@@ -296,6 +297,7 @@ func TestTheSecurityTabsNoticesAreRecordedAndTheirBannersGathered(t *testing.T) 
 	assert.Empty(t, log.Items[0].ItemKind, "about no item")
 	assert.Equal(t, securitySecretURL, log.Items[0].URL)
 	assert.Equal(t, "In config.yml:1", log.Items[0].Detail)
+	assert.Equal(t, "secret-scanning:"+securityRepoName+"#3", log.Items[0].SecurityCard, "the card a click opens")
 }
 
 func TestTheInboxsMergesReachTheSecurityTab(t *testing.T) {
@@ -431,6 +433,31 @@ func TestTheMenuBarsSecurityGroupIsTheCardsTheBadgeCounts(t *testing.T) {
 	assert.Empty(t, off.Cards)
 }
 
+// clonesHeard counts the times the Security tab was asked to list the clones again.
+type clonesHeard struct {
+	mu    sync.Mutex
+	times int
+}
+
+// ClonesChanged counts one.
+func (c *clonesHeard) ClonesChanged() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.times++
+}
+
+// heard is how many times it was asked.
+func (c *clonesHeard) heard() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return c.times
+}
+
+// errRefusedClone is the Security tab's refusal of a clone, in the tests.
+var errRefusedClone = errors.New("a sample repository")
+
 func TestAClonesWordToTheSecurityTabWaitsForItsSweeper(t *testing.T) {
 	t.Parallel()
 
@@ -438,7 +465,27 @@ func TestAClonesWordToTheSecurityTabWaitsForItsSweeper(t *testing.T) {
 
 	none.Cloned(securityRepo)
 	(&securityClones{}).Cloned(securityRepo) // built before the Security tab, it tells nothing
+	require.NoError(t, none.MayClone(t.Context(), securityRepo))
+	require.NoError(t, (&securityClones{}).MayClone(t.Context(), securityRepo), "built before the tab, it refuses none")
+
+	heard := &clonesHeard{}
+	clones := &securityClones{sweeper: heard}
+
+	clones.Cloned(securityRepo)
+	clones.Cloned(securityRepo)
+	assert.Equal(t, 2, heard.heard(), "each clone, made or found, has the clones listed again")
 
 	c := bootstrap(t, testOptions(t))
 	(&securityClones{sweeper: c.SecuritySweeper}).Cloned(securityRepo) // never blocks, its loop not running
+}
+
+func TestCloneItAsksTheSecurityTabFirst(t *testing.T) {
+	t.Parallel()
+
+	refused := &securityClones{refuse: func() error { return errRefusedClone }}
+	require.ErrorIs(t, refused.MayClone(t.Context(), securityRepo), errRefusedClone)
+
+	c := bootstrap(t, testOptions(t))
+	require.NoError(t, (&securityClones{refuse: refusesClones(c.Security)}).MayClone(t.Context(), securityRepo),
+		"the user's own alerts' repositories may be cloned")
 }

@@ -85,6 +85,10 @@ var (
 
 	// ErrUnknownOrder is returned for an order of the Security tab this build doesn't know.
 	ErrUnknownOrder = errors.New("unknown order of the Security tab")
+
+	// ErrSampleRepository is returned for a clone asked for while sample alerts stand in for
+	// the user's own (StandIn): their repositories are samples, never cloned.
+	ErrSampleRepository = errors.New("a sample alert's repository, not one of the user's")
 )
 
 // GitHub is what a sweep asks GitHub, through the GitHub client's security reads, with a
@@ -197,14 +201,16 @@ type Routines interface {
 
 // Notice is something a sweep found that the user's banners may tell: what it is (Kind,
 // whose switch in Settings → Notifications decides the banner), its sentence and what
-// follows it, the page a click opens on GitHub ("" for none), and the repository it is
-// about, the zero name when it is about many.
+// follows it, the page a click opens on GitHub ("" for none), the repository it is about,
+// the zero name when it is about many, and the key of the one card it is about, which a
+// click opens in the Security tab ("" when it sums up many).
 type Notice struct {
 	Kind  NoticeKind
 	Title string
 	Body  string
 	URL   string
 	Repo  repo.Name
+	Card  string
 }
 
 // Notices records what a sweep found and shows its banners, a burst of them summed up in
@@ -260,9 +266,10 @@ type Config struct {
 // for concurrent use.
 type Service struct {
 	// swap guards the source the Service reads and keeps the alerts in (db, q, gh, repos,
-	// budget, items, sessions, routines, and notices): each of its calls holds it to read
-	// for as long as it runs, and StandIn holds it to write as it changes them, so no call
-	// ever reads one source and writes another. base is the Config's own.
+	// budget, items, sessions, routines, notices, and sample): each of its calls holds it
+	// to read for as long as it runs, and StandIn holds it to write as it changes them, so
+	// no call ever reads one source and writes another. base is the Config's own, and
+	// sample reports a source standing in for it.
 	swap     sync.RWMutex
 	base     source
 	db       *sql.DB
@@ -274,6 +281,7 @@ type Service struct {
 	sessions Sessions
 	routines Routines
 	notices  Notices
+	sample   bool
 
 	// prefsDB and prefs keep the tab's order, on the Config's own pool whatever the
 	// source.
@@ -315,8 +323,14 @@ type Service struct {
 	related map[pullKey]relatedPull
 
 	// onMerged hears the related pull requests a sweep's reads found merged, for their
-	// repositories to be read again: the Sweeper's.
-	onMerged func([]MergedPull)
+	// repositories to be read again, and onStandIn has the timed sweep read how often to
+	// sweep again: both the Sweeper's.
+	onMerged  func([]MergedPull)
+	onStandIn func()
+
+	// held are the merges the inbox reported while a source stood in, kept for the
+	// Config's own until it is back (StandIn).
+	held []MergedPull
 }
 
 // NewService returns a Service.

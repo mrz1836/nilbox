@@ -22,8 +22,14 @@ import (
 // time on its own, and a restore, the undo of either, brings the card or the alert back at
 // once.
 
-// ErrBadTarget is returned for a triage target that names no card or alert.
-var ErrBadTarget = errors.New("not a card or an alert of the Security tab")
+var (
+	// ErrBadTarget is returned for a triage target that names no card or alert.
+	ErrBadTarget = errors.New("not a card or an alert of the Security tab")
+
+	// ErrNotSetAside is returned for a restore none of whose targets is set aside: it would
+	// change nothing.
+	ErrNotSetAside = errors.New("not set aside")
+)
 
 // Target is a card or an alert to set aside or bring back, by its key as the view gives it.
 type Target struct {
@@ -65,7 +71,10 @@ func (s *Service) Dismiss(ctx context.Context, targets []Target) (View, error) {
 }
 
 // Restore brings each of targets back, its snooze or dismissal forgotten, and returns the
-// view: the undo of Snooze and Dismiss. Restoring one not set aside does nothing.
+// view: the undo of Snooze and Dismiss. Restoring one not set aside does nothing, and a
+// restore none of whose targets is set aside, by its own triage, is refused, so the window
+// never says it brought back what it didn't: an alert of a card set aside whole comes back
+// with its card alone.
 func (s *Service) Restore(ctx context.Context, targets []Target) (View, error) {
 	return s.triage(ctx, "bring back", targets, false, func(ctx context.Context, q *queries.Queries, t Target, _ string, _ time.Time) error {
 		return q.DeleteTriage(ctx, queries.DeleteTriageParams{Target: string(t.Of), Key: t.Key})
@@ -90,9 +99,13 @@ func (s *Service) triage(ctx context.Context, what string, targets []Target, sto
 	}
 
 	if stored {
-		if err = checkHeld(targets, held); err != nil {
-			return View{}, err
-		}
+		err = checkHeld(targets, held)
+	} else {
+		err = s.checkSetAside(ctx, targets)
+	}
+
+	if err != nil {
+		return View{}, err
 	}
 
 	err = store.InTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -191,6 +204,25 @@ func checkHeld(targets []Target, held map[string][]string) error {
 	}
 
 	return nil
+}
+
+// checkSetAside refuses targets none of which is set aside now, by its own triage.
+func (s *Service) checkSetAside(ctx context.Context, targets []Target) error {
+	triage, err := s.listTriage(ctx)
+	if err != nil {
+		return err
+	}
+
+	now := s.now()
+
+	for _, t := range targets {
+		if _, ok := activeTriage(triage, t.Of, t.Key, now); ok {
+			return nil
+		}
+	}
+
+	return uierr.New("That isn't set aside any more, so there is nothing to bring back.",
+		fmt.Errorf("%w: none of %d targets", ErrNotSetAside, len(targets)))
 }
 
 // triageKey is a card or an alert set aside.
