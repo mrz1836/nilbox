@@ -12,6 +12,10 @@ export interface KindDescription {
   // autopilot marks one of Autopilot's kinds, whose switches Settings lists under a
   // heading of their own, and whose type the Notifications page offers together.
   autopilot?: boolean
+  // security marks one of the Security tab's kinds (Labs), whose switches Settings lists
+  // under a heading of their own while Security alerts (beta) is on, and whose type the
+  // Notifications page offers together.
+  security?: boolean
   // title heads an entry in the history, as it heads its banner.
   title: string
   // label and description are the kind's switch in Settings.
@@ -122,6 +126,36 @@ export const notificationKinds: readonly KindDescription[] = [
       'A routine can’t run: its search fails, or it won’t load. You hear of each problem once, as it starts.',
   },
   {
+    kind: 'security_secret',
+    security: true,
+    title: 'Leaked secret',
+    label: 'New leaked secrets',
+    description:
+      'Secret scanning finds a secret leaked into a repository the Security tab reads. What a first read finds open already arrives as one banner that counts it.',
+  },
+  {
+    kind: 'security_critical',
+    security: true,
+    title: 'Critical security alert',
+    label: 'New critical alerts',
+    description:
+      'GitHub raises a new critical Dependabot or code scanning alert there. A leaked secret is told as a secret alone.',
+  },
+  {
+    kind: 'security_high',
+    security: true,
+    title: 'High security alert',
+    label: 'New high alerts',
+    description: 'GitHub raises a new high Dependabot or code scanning alert there. It starts off: the tab keeps it.',
+  },
+  {
+    kind: 'security_fixed',
+    security: true,
+    title: 'Security alert fixed',
+    label: 'Fixes that closed an alert',
+    description: 'GitHub closes an alert you launched a fix for from the Security tab. It starts off.',
+  },
+  {
     kind: 'session_needs_you',
     session: true,
     title: 'Session waiting for you',
@@ -159,6 +193,10 @@ const everyKind: Readonly<Record<NotificationKind, true>> = {
   autopilot_finished: true,
   autopilot_checks: true,
   autopilot_problem: true,
+  security_secret: true,
+  security_critical: true,
+  security_high: true,
+  security_fixed: true,
 }
 
 // allNotificationKinds are every kind of notification, in the backend's order.
@@ -167,13 +205,16 @@ export const allNotificationKinds = Object.keys(everyKind) as readonly Notificat
 // sessionBannerHint explains why the sessions' banners start off.
 export const sessionBannerHint = 'Claude Code and Codex can already notify through your terminal, so these start off.'
 
-// inboxKinds, autopilotKinds, and sessionKinds are the kinds of notification the history
-// keeps (the inbox's, a release's (reaching GitHub, published, or its workflow failing), a
-// run that failed, a service the user watches going down or coming back, and a new version
-// of the app), Autopilot's, which it keeps too, and those about the agent sessions, which
-// it does not.
-export const inboxKinds = notificationKinds.filter((k) => k.session !== true && k.autopilot !== true)
+// inboxKinds, autopilotKinds, securityKinds, and sessionKinds are the kinds of
+// notification the history keeps (the inbox's, a release's (reaching GitHub, published, or
+// its workflow failing), a run that failed, a service the user watches going down or
+// coming back, and a new version of the app), Autopilot's and the Security tab's, which it
+// keeps too, and those about the agent sessions, which it does not.
+export const inboxKinds = notificationKinds.filter(
+  (k) => k.session !== true && k.autopilot !== true && k.security !== true,
+)
 export const autopilotKinds = notificationKinds.filter((k) => k.autopilot === true)
+export const securityKinds = notificationKinds.filter((k) => k.security === true)
 export const sessionKinds = notificationKinds.filter((k) => k.session === true)
 
 // kindTitle heads an entry of a kind in the history.
@@ -285,7 +326,17 @@ export const startLists: NotificationLists = {
 // AppTypeID is one of the app tab's types, as its Type control offers it and type: names
 // it in the toolbar's field.
 export type AppTypeID =
-  'all' | 'review' | 'assigned' | 'snooze' | 'release' | 'run' | 'status' | 'budget' | 'update' | 'autopilot'
+  | 'all'
+  | 'review'
+  | 'assigned'
+  | 'snooze'
+  | 'release'
+  | 'run'
+  | 'status'
+  | 'budget'
+  | 'update'
+  | 'autopilot'
+  | 'security'
 
 // AppType is a type's name, the kinds of entry it lists (none for every kind), and what
 // the page says when it lists none.
@@ -296,7 +347,7 @@ export interface AppType {
 }
 
 // appTypes are the app tab's types: a release's three kinds together, Autopilot's five
-// together, each other kind alone.
+// together, the Security tab's four together, each other kind alone.
 export const appTypes: Readonly<Record<AppTypeID, AppType>> = {
   all: { label: 'All', kinds: [], none: 'No notifications yet.' },
   review: { label: 'Reviews', kinds: ['review_requested'], none: 'No review requests.' },
@@ -316,6 +367,11 @@ export const appTypes: Readonly<Record<AppTypeID, AppType>> = {
     kinds: autopilotKinds.map((k) => k.kind),
     none: 'Nothing from Autopilot yet.',
   },
+  security: {
+    label: 'Security',
+    kinds: securityKinds.map((k) => k.kind),
+    none: 'No security alerts yet.',
+  },
 }
 
 // appTypeOrder is the order the page offers the types in.
@@ -330,6 +386,7 @@ export const appTypeOrder: readonly AppTypeID[] = [
   'budget',
   'update',
   'autopilot',
+  'security',
 ]
 
 // appTypeOf is the type an entry belongs to, or '' for a kind this build doesn't know.

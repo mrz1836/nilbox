@@ -121,6 +121,20 @@ describe('matchSettings', () => {
     expect(match?.isMatch('notifications', 'Review requests')).toBe(false)
   })
 
+  it('finds the Security tab’s switches by its alerts, only while it is on', () => {
+    const on = hiddenOf(settings({ security: { enabled: true, sweepInterval: 1800, genericSecrets: true } }))
+    const match = matchSettings('security banner', on)
+
+    for (const kind of notificationKinds.filter((k) => k.security === true)) {
+      expect(match?.isMatch('notifications', kind.label)).toBe(true)
+    }
+
+    expect(on.security).toBe(false)
+    expect(matchSettings('leaked secret', hiddenOf(settings()))?.isMatch('notifications', 'New leaked secrets')).toBe(
+      false,
+    )
+  })
+
   it('finds the prompt for each situation a pull request can be in, in Launching', () => {
     const labels = [
       'Prompt when checks fail',
@@ -184,9 +198,9 @@ describe('matchSettings', () => {
   it('finds none of Autopilot’s settings but its switch in Labs while Autopilot is off', () => {
     const off = hiddenOf(autopilotOff())
 
-    expect(off).toEqual({ autopilot: true })
-    expect(hiddenOf(null), 'while the settings load').toEqual({ autopilot: true })
-    expect(hiddenOf(settings())).toEqual({ autopilot: false })
+    expect(off).toEqual({ autopilot: true, security: true })
+    expect(hiddenOf(null), 'while the settings load').toEqual({ autopilot: true, security: true })
+    expect(hiddenOf(settings())).toEqual({ autopilot: false, security: true })
     expect(shownSection('autopilot', off)).toBe(false)
     expect(shownSection('labs', off)).toBe(true)
 

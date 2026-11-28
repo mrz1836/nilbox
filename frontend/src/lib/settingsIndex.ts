@@ -57,19 +57,21 @@ export const sectionGroups: readonly SectionGroup[] = [
 ]
 
 // Hidden says which settings that come and go the window leaves out now: Autopilot's
-// section, and its banner switches in Notifications, while Autopilot (beta) is off.
+// section, and its banner switches in Notifications, while Autopilot (beta) is off, and the
+// Security tab's banner switches while Security alerts (beta) is off.
 export interface Hidden {
   autopilot: boolean
+  security: boolean
 }
 
-// hiddenOf is what the settings hide: Autopilot's settings while it is off, and while the
-// settings load, since a fresh install has it off.
-export function hiddenOf(settings: { autopilot: { enabled: boolean } } | null): Hidden {
-  return { autopilot: settings?.autopilot.enabled !== true }
+// hiddenOf is what the settings hide: Autopilot's settings while it is off, the Security
+// tab's while it is, and both while the settings load, since a fresh install has them off.
+export function hiddenOf(settings: { autopilot: { enabled: boolean }; security: { enabled: boolean } } | null): Hidden {
+  return { autopilot: settings?.autopilot.enabled !== true, security: settings?.security.enabled !== true }
 }
 
 // nothingHidden hides no setting.
-const nothingHidden: Hidden = { autopilot: false }
+const nothingHidden: Hidden = { autopilot: false, security: false }
 
 // shownSection reports whether the settings page shows section, as hidden says.
 export function shownSection(section: SettingsSection, hidden: Hidden = nothingHidden): boolean {
@@ -187,6 +189,9 @@ export interface SettingEntry {
   // autopilot marks one of Autopilot's settings outside its own section, which shows, as
   // that section does, only while Autopilot (beta) is on.
   autopilot?: boolean
+  // security marks one of the Security tab's settings, which shows only while Security
+  // alerts (beta) is on.
+  security?: boolean
 }
 
 // agentNames are the coding agents' names, as their rows' labels hold them, and as people
@@ -198,18 +203,37 @@ const agentNames = ['Claude', 'Claude Code', 'Codex']
 const agents: Readonly<Record<string, readonly string[]>> = { Claude: ['Claude Code'], Codex: [] }
 
 // BannerGroup is one of the groups Settings → Notifications lists the banner switches in.
-type BannerGroup = 'inbox' | 'autopilot' | 'session'
+type BannerGroup = 'inbox' | 'autopilot' | 'security' | 'session'
+
+// groupOf is the group a kind's switch is listed in.
+function groupOf(k: (typeof notificationKinds)[number]): BannerGroup {
+  if (k.session === true) {
+    return 'session'
+  }
+
+  if (k.autopilot === true) {
+    return 'autopilot'
+  }
+
+  return k.security === true ? 'security' : 'inbox'
+}
 
 // banner is each switch of a group of notification kinds, under its label; Autopilot's are
-// found by Autopilot's name and its routines too, and only while Autopilot is on.
+// found by Autopilot's name and its routines too, and only while Autopilot is on, and the
+// Security tab's by its alerts, only while it is on.
 function banner(group: BannerGroup): SettingEntry[] {
   return notificationKinds
-    .filter((k) => (k.session === true ? 'session' : k.autopilot === true ? 'autopilot' : 'inbox') === group)
-    .map((k) =>
-      group === 'autopilot'
-        ? { label: k.label, keywords: [k.title, 'banner', 'notify', 'Autopilot', 'routine'], autopilot: true }
-        : { label: k.label, keywords: [k.title, 'banner', 'notify'] },
-    )
+    .filter((k) => groupOf(k) === group)
+    .map((k) => {
+      switch (group) {
+        case 'autopilot':
+          return { label: k.label, keywords: [k.title, 'banner', 'notify', 'Autopilot', 'routine'], autopilot: true }
+        case 'security':
+          return { label: k.label, keywords: [k.title, 'banner', 'notify', 'security', 'alert'], security: true }
+        default:
+          return { label: k.label, keywords: [k.title, 'banner', 'notify'] }
+      }
+    })
 }
 
 // settingsIndex lists each section's settings in the order the section shows them, with
@@ -253,6 +277,12 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
     { label: 'Test', keywords: ['test notification', 'send a test', 'sample banner', 'permission'] },
     { label: 'Autopilot', keywords: ['Autopilot banners', 'routines', 'notices'], autopilot: true },
     ...banner('autopilot'),
+    {
+      label: 'Security alerts',
+      keywords: ['security banners', 'leaked secret', 'Dependabot', 'code scanning'],
+      security: true,
+    },
+    ...banner('security'),
     { label: 'Agent sessions', keywords: ['session banners', ...agentNames] },
     ...banner('session'),
   ],
@@ -815,7 +845,11 @@ function rowMatches(terms: readonly Term[], found: readonly Indexed[], section: 
 
 // shownEntry reports whether the settings page shows an entry of section, as hidden says.
 function shownEntry({ section, entry }: Indexed, hidden: Hidden): boolean {
-  return shownSection(section, hidden) && !(hidden.autopilot && entry.autopilot === true)
+  return (
+    shownSection(section, hidden) &&
+    !(hidden.autopilot && entry.autopilot === true) &&
+    !(hidden.security && entry.security === true)
+  )
 }
 
 // matchSettings finds the settings a query names, among those hidden leaves shown (all of

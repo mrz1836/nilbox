@@ -95,7 +95,10 @@ func TestPrefDefaults(t *testing.T) {
 		Branches:            branchrules.Defaults(),
 		RepoRules:           reporules.Rules{Pinned: []string{}, Muted: []string{}},
 		MenuBar:             DefaultMenuBar,
-		BannersOff:          []notifyprefs.Kind{notifyprefs.KindSessionNeedsYou, notifyprefs.KindSessionFinished},
+		BannersOff: []notifyprefs.Kind{
+			notifyprefs.KindSessionNeedsYou, notifyprefs.KindSessionFinished, notifyprefs.KindSecurityHigh,
+			notifyprefs.KindSecurityFixed,
+		},
 		Theme:               ThemeSystem,
 		TextSize:            TextSizeDefault,
 		Celebrations:        CelebrationsMilestones,
@@ -316,7 +319,9 @@ func TestSettersPersist(t *testing.T) {
 		SensitiveFiles:      sensitive.DefaultConfig(),
 		SensitiveCategories: sensitive.Categories(),
 		MenuBar:             false,
-		BannersOff:          []notifyprefs.Kind{notifyprefs.KindWoke, notifyprefs.KindSessionFinished},
+		BannersOff: []notifyprefs.Kind{
+			notifyprefs.KindWoke, notifyprefs.KindSessionFinished, notifyprefs.KindSecurityHigh, notifyprefs.KindSecurityFixed,
+		},
 		Theme:               DefaultTheme,
 		TextSize:            TextSizeLarger,
 		Celebrations:        CelebrationsOff,
@@ -776,7 +781,10 @@ func TestSettersReturnTheStoredSettings(t *testing.T) {
 			"notification banner",
 			func() (Settings, error) { return svc.SetNotificationBanner(ctx, notifyprefs.KindAssigned, false) },
 			func(s Settings) any { return s.BannersOff },
-			[]notifyprefs.Kind{notifyprefs.KindAssigned, notifyprefs.KindSessionNeedsYou, notifyprefs.KindSessionFinished},
+			[]notifyprefs.Kind{
+				notifyprefs.KindAssigned, notifyprefs.KindSessionNeedsYou, notifyprefs.KindSessionFinished,
+				notifyprefs.KindSecurityHigh, notifyprefs.KindSecurityFixed,
+			},
 		},
 		{
 			"follow sessions", func() (Settings, error) { return svc.SetFollowSessions(ctx, false) },

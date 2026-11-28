@@ -44,7 +44,9 @@
     "menuBar": true,
     "bannersOff": [
       "session_needs_you",
-      "session_finished"
+      "session_finished",
+      "security_high",
+      "security_fixed"
     ],
     "githubNotifications": {
       "read": true,

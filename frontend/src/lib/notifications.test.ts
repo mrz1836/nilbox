@@ -25,6 +25,7 @@ import {
   opensRun,
   opensUpdate,
   quickViewMax,
+  securityKinds,
   sessionKinds,
   startLists,
   targetNamed,
@@ -53,6 +54,10 @@ describe('notifications', () => {
       'autopilot_finished',
       'autopilot_checks',
       'autopilot_problem',
+      'security_secret',
+      'security_critical',
+      'security_high',
+      'security_fixed',
       'session_needs_you',
       'session_finished',
     ])
@@ -61,7 +66,7 @@ describe('notifications', () => {
   it('describes every kind the backend has, once, in exactly one of Settings’ groups', () => {
     expect([...notificationKinds.map((k) => k.kind)].sort()).toEqual([...allNotificationKinds].sort())
     expect(new Set(notificationKinds.map((k) => k.kind)).size).toBe(notificationKinds.length)
-    expect([...inboxKinds, ...autopilotKinds, ...sessionKinds].map((k) => k.kind).sort()).toEqual(
+    expect([...inboxKinds, ...autopilotKinds, ...securityKinds, ...sessionKinds].map((k) => k.kind).sort()).toEqual(
       [...allNotificationKinds].sort(),
     )
 
@@ -233,6 +238,7 @@ describe('the history’s lists', () => {
       'budget',
       'update',
       'autopilot',
+      'security',
     ])
     expect(appTypeOrder.map((id) => appTypes[id].label)).toEqual([
       'All',
@@ -245,11 +251,19 @@ describe('the history’s lists', () => {
       'API budget',
       'Updates',
       'Autopilot',
+      'Security',
     ])
 
     for (const id of appTypeOrder) {
       expect(appTypes[id].none).not.toBe('')
     }
+  })
+
+  it('offers the Security tab’s four kinds as one type', () => {
+    expect(appTypes.security.kinds).toEqual(['security_secret', 'security_critical', 'security_high', 'security_fixed'])
+    expect(appTypeOf(notification({ kind: 'security_fixed' }))).toBe('security')
+    expect(kindTitle('security_secret')).toBe('Leaked secret')
+    expect(kindTitle('security_critical')).toBe('Critical security alert')
   })
 
   it('offers Autopilot’s five kinds as one type', () => {

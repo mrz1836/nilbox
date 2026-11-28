@@ -17,6 +17,9 @@ describe('EntryRow’s lists', () => {
       budget_draining: 'text-warning',
       autopilot_needs_you: 'text-warning',
       autopilot_problem: 'text-danger',
+      security_secret: 'text-danger',
+      security_critical: 'text-danger',
+      security_high: 'text-warning',
     })
   })
 })

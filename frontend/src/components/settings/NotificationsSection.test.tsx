@@ -64,6 +64,36 @@ describe('NotificationsSection’s Autopilot switches', () => {
   })
 })
 
+describe('NotificationsSection’s Security switches', () => {
+  it('lists none while Security alerts (beta) is off', () => {
+    renderSection()
+
+    expect(screen.queryByRole('heading', { name: 'Security alerts' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: 'New leaked secrets' })).not.toBeInTheDocument()
+  })
+
+  it('lists the four while it is on, a leaked secret and a critical alert on, and stores each as it is set', async () => {
+    const { onSaved } = renderSection(
+      settings({ security: { enabled: true, sweepInterval: 1800, genericSecrets: true } }),
+    )
+
+    expect(screen.getByRole('heading', { name: 'Security alerts' })).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'New leaked secrets' })).toBeChecked()
+    expect(screen.getByRole('switch', { name: 'New critical alerts' })).toBeChecked()
+    expect(screen.getByRole('switch', { name: 'New high alerts' })).not.toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Fixes that closed an alert' })).not.toBeChecked()
+
+    await userEvent.click(screen.getByRole('switch', { name: 'New high alerts' }))
+
+    await waitFor(() => {
+      expect(platform.setNotificationBanner).toHaveBeenCalledExactlyOnceWith('security_high', true)
+    })
+    expect(onSaved).toHaveBeenCalledWith(
+      expect.objectContaining({ bannersOff: expect.not.arrayContaining(['security_high']) as unknown }),
+    )
+  })
+})
+
 describe('NotificationsSection', () => {
   it('shows how long toasts stay on a slider from 5 to 60 seconds', () => {
     const { slider } = renderSection(settings({ toastSeconds: 20 }))

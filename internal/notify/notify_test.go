@@ -123,9 +123,11 @@ func TestKindsAreTheInboxArrivals(t *testing.T) {
 		KindReviewRequested, KindAssigned, KindWoke, KindSessionNeedsYou, KindSessionFinished, KindReleaseDone,
 		KindReleasePublished, KindReleaseFailed, KindRunFailed, KindServiceStatus, KindBudgetDraining, KindUpdateReady,
 		KindAutopilotAlert, KindAutopilotNeedsYou, KindAutopilotFinished, KindAutopilotChecks, KindAutopilotProblem,
+		KindSecuritySecret, KindSecurityCritical, KindSecurityHigh, KindSecurityFixed,
 	}, notifyprefs.Kinds(),
 		"the kinds the settings list are the inbox's kinds of arrival, in order, then the sessions', a release's, "+
-			"a failed run's, a service status change's, a budget draining's, a new version's, and Autopilot's")
+			"a failed run's, a service status change's, a budget draining's, a new version's, Autopilot's, and "+
+			"the Security tab's")
 }
 
 func TestEveryKindHasATitleAndASummaryNoun(t *testing.T) {
@@ -1111,6 +1113,50 @@ func TestTheDispatcherShowsABurstOfFailedRunsTogether(t *testing.T) {
 			assert.Len(t, log.Items, tt.failures, "the history keeps every one")
 		})
 	}
+}
+
+// securityEntry is one of the Security tab's notices of kind, about example-repo.
+func securityEntry(kind notifyprefs.Kind, title string) Entry {
+	return Entry{
+		Kind: kind, Title: title, Body: "acme-org/example-repo", RepoOwner: "acme-org", RepoName: "example-repo",
+		URL: "https://github.com/advisories/GHSA-aaaa-aaaa-aaaa",
+	}
+}
+
+func TestTheSecurityBannersStartAsTheirKindsSayAndSumUpPastThree(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, 0)
+	d := gatheringDispatcher(f)
+
+	d.Gather(t.Context(), securityEntry(KindSecuritySecret, "AWS access key"))
+	d.Gather(t.Context(), securityEntry(KindSecurityHigh, "A high flaw"))
+	d.Gather(t.Context(), securityEntry(KindSecurityFixed, "A fixed flaw"))
+	d.Gather(t.Context(), securityEntry(KindSecurityCritical, "A critical flaw"))
+	d.held.flush()
+
+	posted := f.poster.posted()
+	require.Len(t, posted, 2, "a new high alert and a fix's alert closed start off")
+	assert.Equal(t, "Leaked secret", posted[0].Title)
+	assert.Equal(t, "acme-org/example-repo", posted[0].Subtitle, "about no item: the repository alone")
+	assert.Equal(t, "https://github.com/advisories/GHSA-aaaa-aaaa-aaaa", posted[0].URL, "a click opens it on GitHub")
+	assert.Equal(t, "Critical security alert", posted[1].Title)
+
+	log, err := NewStore(f.pool).Log(t.Context())
+	require.NoError(t, err)
+	assert.Len(t, log.Items, 4, "the history keeps every one")
+
+	for range 3 {
+		d.Gather(t.Context(), securityEntry(KindSecurityCritical, "Another critical flaw"))
+	}
+
+	d.Gather(t.Context(), securityEntry(KindSecuritySecret, "Another key"))
+	d.held.flush()
+
+	summed := f.poster.posted()[2:]
+	require.Len(t, summed, 1, "more than three sum up in one")
+	assert.Equal(t, "4 new notifications", summed[0].Title)
+	assert.Equal(t, "1 leaked secret, 3 critical security alerts", summed[0].Body)
 }
 
 func TestTheDispatcherObeysTheBannerRulesForFailedRuns(t *testing.T) {

@@ -58,8 +58,8 @@ export interface Notification {
     /**
      * Kind is KindReviewRequested, KindAssigned, KindWoke, one of a release's kinds
      * (KindReleaseDone, KindReleasePublished, or KindReleaseFailed), KindRunFailed,
-     * KindServiceStatus, KindBudgetDraining, KindUpdateReady, or one of Autopilot's
-     * (notifyprefs.AutopilotKinds).
+     * KindServiceStatus, KindBudgetDraining, KindUpdateReady, one of Autopilot's
+     * (notifyprefs.AutopilotKinds), or one of the Security tab's (notifyprefs.SecurityKinds).
      */
     "kind": notifyprefs$0.Kind;
 

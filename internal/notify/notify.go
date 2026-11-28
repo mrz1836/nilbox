@@ -16,7 +16,9 @@
 // notices are Entries too, of its own kinds (notifyprefs.AutopilotKinds): about the item a
 // routine matched, or about none for a problem, headed by the routine's name for an alert,
 // and naming what the Autopilot tab opens at (event.AutopilotTarget), with a banner the
-// routine may turn on or off over the settings' switch (Entry.Banner).
+// routine may turn on or off over the settings' switch (Entry.Banner). The Security tab's
+// notices (notifyprefs.SecurityKinds) are Entries about no item, opening the alert on GitHub,
+// gathered so a sweep that finds many sums them up in one banner.
 //
 // Service is what the window binds: the log, marking entries read or unread, clearing it,
 // the state of the banners, and a test banner. Opening the history marks nothing: an entry
@@ -95,6 +97,15 @@ const (
 
 	// KindAutopilotProblem is something wrong with a routine, which may be about no item.
 	KindAutopilotProblem = notifyprefs.KindAutopilotProblem
+
+	// KindSecuritySecret is a secret newly leaked into a repository the Security tab reads,
+	// KindSecurityCritical a new critical alert there (never a secret), KindSecurityHigh a
+	// new high one, and KindSecurityFixed an alert a fix was launched for, closed on GitHub.
+	// Each is about no item, and opens the alert, or the advisory, on GitHub.
+	KindSecuritySecret   = notifyprefs.KindSecuritySecret
+	KindSecurityCritical = notifyprefs.KindSecurityCritical
+	KindSecurityHigh     = notifyprefs.KindSecurityHigh
+	KindSecurityFixed    = notifyprefs.KindSecurityFixed
 )
 
 // Keep is how many notifications the log keeps; recording more drops the oldest.
@@ -107,8 +118,8 @@ type Notification struct {
 
 	// Kind is KindReviewRequested, KindAssigned, KindWoke, one of a release's kinds
 	// (KindReleaseDone, KindReleasePublished, or KindReleaseFailed), KindRunFailed,
-	// KindServiceStatus, KindBudgetDraining, KindUpdateReady, or one of Autopilot's
-	// (notifyprefs.AutopilotKinds).
+	// KindServiceStatus, KindBudgetDraining, KindUpdateReady, one of Autopilot's
+	// (notifyprefs.AutopilotKinds), or one of the Security tab's (notifyprefs.SecurityKinds).
 	Kind notifyprefs.Kind `json:"kind"`
 
 	// CreatedAt is when it was recorded, as RFC 3339.

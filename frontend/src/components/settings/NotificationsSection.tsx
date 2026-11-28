@@ -5,6 +5,7 @@ import {
   autopilotKinds,
   bannerStatusText,
   inboxKinds,
+  securityKinds,
   sessionBannerHint,
   sessionKinds,
   type KindDescription,
@@ -142,8 +143,8 @@ function BannerSwitches({ kinds, id, off, describedBy, onSwitch }: BannerSwitche
 // NotificationsSection holds the menu bar icon, how long a toast stays, and which kinds of
 // notification show a banner, each saved as soon as it is set, with a test banner and a
 // note when banners cannot show. Autopilot's kinds stand apart, under their own heading,
-// shown only while Autopilot (beta) is on, and so do the agent sessions', since they start
-// off.
+// shown only while Autopilot (beta) is on, the Security tab's while Security alerts (beta)
+// is on, and so do the agent sessions', since they start off.
 export function NotificationsSection({ settings: stored, onSaved }: SectionProps) {
   const id = useId()
   const { settings, save, error } = useSettingsSave(stored, onSaved)
@@ -251,6 +252,18 @@ export function NotificationsSection({ settings: stored, onSaved }: SectionProps
           </SectionIntro>
           <Group>
             <BannerSwitches kinds={autopilotKinds} id={id} off={off} describedBy={errorId} onSwitch={switchBanner} />
+          </Group>
+        </div>
+      )}
+      {settings.security.enabled && (
+        <div className="flex flex-col gap-3">
+          <SectionIntro title="Security alerts">
+            What a sweep of your repositories’ alerts finds new, and what a fix you launched closed. A new leaked secret
+            and a new critical alert start on; the rest wait in the Security tab and the menu bar. Low alerts and those
+            only on development dependencies never show a banner. Clicking one opens it on GitHub.
+          </SectionIntro>
+          <Group>
+            <BannerSwitches kinds={securityKinds} id={id} off={off} describedBy={errorId} onSwitch={switchBanner} />
           </Group>
         </div>
       )}

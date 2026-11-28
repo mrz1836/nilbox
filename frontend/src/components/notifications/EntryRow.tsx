@@ -13,6 +13,8 @@ import {
   DotIcon,
   EyeIcon,
   PulseIcon,
+  ShieldAlertIcon,
+  ShieldCheckIcon,
   TagIcon,
   UpdateIcon,
   XIcon,
@@ -25,8 +27,9 @@ function DrainingIcon({ className = 'size-4' }: { className?: string }) {
   return <GaugeIcon percent={20} known className={className} />
 }
 
-// kindIcons are each kind's icon in the history, Autopilot's all its bolt. A kind this
-// build does not know, as another build may have stored, shows the bell.
+// kindIcons are each kind's icon in the history, Autopilot's all its bolt, and the
+// Security tab's a shield. A kind this build does not know, as another build may have
+// stored, shows the bell.
 export const kindIcons: Readonly<Partial<Record<NotificationKind, (props: { className?: string }) => ReactNode>>> = {
   review_requested: EyeIcon,
   assigned: AssignIcon,
@@ -43,6 +46,10 @@ export const kindIcons: Readonly<Partial<Record<NotificationKind, (props: { clas
   autopilot_finished: AutopilotIcon,
   autopilot_checks: AutopilotIcon,
   autopilot_problem: AutopilotIcon,
+  security_secret: ShieldAlertIcon,
+  security_critical: ShieldAlertIcon,
+  security_high: ShieldAlertIcon,
+  security_fixed: ShieldCheckIcon,
 }
 
 // kindTones color the icon of a kind that tells of something gone wrong, as the Runs page
@@ -53,6 +60,9 @@ export const kindTones: Readonly<Partial<Record<NotificationKind, string>>> = {
   budget_draining: 'text-warning',
   autopilot_needs_you: 'text-warning',
   autopilot_problem: 'text-danger',
+  security_secret: 'text-danger',
+  security_critical: 'text-danger',
+  security_high: 'text-warning',
 }
 
 // rowActionClass is a row's action button, which takes the time's place while the pointer

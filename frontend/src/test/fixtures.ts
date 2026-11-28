@@ -1339,7 +1339,7 @@ export function settings(overrides: Partial<Settings> = {}): Settings {
     repoRules: { pinned: [], muted: [] },
     sensitiveCategories: sensitiveCategories(),
     menuBar: true,
-    bannersOff: ['session_needs_you', 'session_finished'],
+    bannersOff: ['session_needs_you', 'session_finished', 'security_high', 'security_fixed'],
     theme: 'system',
     textSize: 'default',
     celebrations: 'milestones',
