@@ -1,0 +1,140 @@
+package desktop_test
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/mrz1836/nilbox/internal/desktop"
+	"github.com/mrz1836/nilbox/internal/event"
+	"github.com/mrz1836/nilbox/internal/menubar"
+)
+
+var errFakeSecurity = errors.New("fake: the Security tab cannot be read")
+
+// fakeSecurity serves the Security tab's cards as the test sets them.
+type fakeSecurity struct {
+	mu    sync.Mutex
+	st    menubar.SecurityState
+	err   error
+	reads int
+}
+
+func (f *fakeSecurity) State(context.Context) (menubar.SecurityState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.reads++
+
+	return f.st, f.err
+}
+
+func (f *fakeSecurity) set(st menubar.SecurityState, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.st, f.err = st, err
+}
+
+func (f *fakeSecurity) readCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.reads
+}
+
+// oneCard is the Security tab with one critical card asking on example-repo.
+func oneCard() menubar.SecurityState {
+	return menubar.SecurityState{Cards: []menubar.SecurityCard{{
+		Key: "dependabot:GHSA-aaaa-aaaa-aaaa", Severity: "critical", Name: "golang.org/x/net",
+		Title: "A flaw in golang.org/x/net", Repos: []string{"acme-org/example-repo"},
+	}}}
+}
+
+// lastSecurity returns the Security group of the latest drawing.
+func lastSecurity(t *testing.T, r *rig) menubar.Security {
+	t.Helper()
+
+	draws := r.tray.drawn()
+	require.NotEmpty(t, draws)
+
+	return draws[len(draws)-1].Security
+}
+
+func TestTheMenuBarDrawsTheSecurityGroup(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig()
+		r.inbox.set(snoozedFor(time.Hour), nil)
+
+		sec := &fakeSecurity{st: oneCard()}
+		s := r.shell(func(c *desktop.Config) { c.Security = sec })
+
+		s.Start(t.Context())
+		synctest.Wait()
+		s.Launched()
+		synctest.Wait()
+
+		group := lastSecurity(t, r)
+		require.True(t, group.Shown)
+		require.Len(t, group.Rows, 1)
+		assert.Equal(t, "Critical · golang.org/x/net · example-repo", group.Rows[0].Label)
+		assert.Equal(t, []string{"1"}, labels(r), "the count stays the inbox's: nothing of the tab is added")
+
+		draws := len(r.tray.drawn())
+
+		s.Emit(event.SecurityUpdated{Open: 1, Cards: 1, Badge: 1})
+		synctest.Wait()
+		assert.Len(t, r.tray.drawn(), draws, "a change the group doesn't show redraws nothing")
+		assert.Contains(t, r.page.events(), event.WindowEvent(event.SecurityUpdated{Open: 1, Cards: 1, Badge: 1}),
+			"the window hears it too")
+
+		sec.set(menubar.SecurityState{}, nil)
+		s.Emit(event.SecurityUpdated{})
+		synctest.Wait()
+
+		assert.False(t, lastSecurity(t, r).Shown, "the switch turned off, or every card handled: the group goes")
+		assert.Equal(t, []string{"1"}, labels(r)[len(labels(r))-1:])
+
+		require.NoError(t, s.Stop())
+	})
+}
+
+func TestTheSecurityGroupKeepsItsLastCardsWhenTheyCantBeRead(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig()
+		sec := &fakeSecurity{st: oneCard()}
+		s := r.shell(func(c *desktop.Config) { c.Security = sec })
+
+		s.Start(t.Context())
+		synctest.Wait()
+		s.Launched()
+		synctest.Wait()
+
+		assert.Equal(t, 1, sec.readCount(), "read once at the start")
+		require.True(t, lastSecurity(t, r).Shown)
+
+		sec.set(menubar.SecurityState{}, errFakeSecurity)
+		s.Emit(event.SecurityUpdated{})
+		synctest.Wait()
+
+		assert.Equal(t, 2, sec.readCount())
+		assert.True(t, lastSecurity(t, r).Shown, "cards that can't be read keep the last read")
+		assert.Contains(t, r.logs.String(), "could not read the Security tab for the menu bar")
+
+		windows := r.window.shown()
+		s.SecurityOpen(lastSecurity(t, r).Rows[0])
+		assert.Equal(t, windows+1, r.window.shown(), "a row brings the window forward")
+
+		require.NoError(t, s.Stop())
+	})
+}

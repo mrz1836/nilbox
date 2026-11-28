@@ -167,6 +167,10 @@ type Config struct {
 	// window hides on close only while the icon shows.
 	Autopilot Autopilot
 
+	// Security is what the menu bar's Security group shows: the Security tab's cards that
+	// still ask something of the user. Optional: without it, the menu has no such group.
+	Security Security
+
 	// Browser opens a web page in the user's browser, as the menu bar's Download X Manually…
 	// does. Optional: without it, the page isn't opened, which is logged.
 	Browser URLOpener
@@ -235,6 +239,7 @@ type Shell struct {
 	sessions  Sessions
 	updates   Updates
 	autopilot Autopilot
+	security  Security
 	browser   URLOpener
 	exit      func(code int)
 	workers   []Worker
@@ -296,6 +301,7 @@ type Shell struct {
 	drawnWaiting   []menubar.Waiting
 	drawnUpdates   menubar.Updates
 	drawnAutopilot menubar.Autopilot
+	drawnSecurity  menubar.Security
 
 	// autopilotMenu is Autopilot's state as last read, which the menu bar's group is drawn
 	// from; only the redraw loop touches it. autopilotAsked is set by an ask to read it
@@ -306,6 +312,12 @@ type Shell struct {
 	autopilotAsked  atomic.Bool
 	autopilotKeeps  atomic.Bool
 	autopilotPaused atomic.Bool
+
+	// securityMenu is the Security tab's cards as last read, which the menu bar's group is
+	// drawn from; only the redraw loop touches it. securityAsked is set by an ask to read
+	// them again.
+	securityMenu  menubar.SecurityState
+	securityAsked atomic.Bool
 
 	// quitConfirmed is set once the user chose to stop the runs and quit, or asked for a
 	// reset, which lets every later quit through.
@@ -347,6 +359,7 @@ func New(cfg Config) *Shell {
 	s := &Shell{
 		frontend: cfg.Frontend, window: cfg.Window, tray: cfg.Tray, app: cfg.App,
 		inbox: cfg.Inbox, settings: cfg.Settings, sessions: cfg.Sessions, updates: cfg.Updates, autopilot: cfg.Autopilot,
+		security: cfg.Security,
 		workers:  cfg.Workers,
 		deferred: cfg.Deferred,
 		data:     cfg.Data, banners: cfg.Banners, guard: cfg.QuitGuard,
@@ -388,9 +401,13 @@ func (s *Shell) Start(ctx context.Context) {
 	s.goLocked(s.redrawTray)
 
 	// Autopilot's state is read once at the start, whether or not the icon shows: the
-	// window's close asks it too.
+	// window's close asks it too. So is the Security tab's, for the menu bar's group.
 	if s.autopilot != nil {
 		s.askAutopilot()
+	}
+
+	if s.security != nil {
+		s.askSecurity()
 	}
 
 	for _, w := range s.workers {
@@ -443,7 +460,8 @@ func (s *Shell) Emit(e event.Event) {
 	}
 
 	switch e := e.(type) {
-	case event.InboxUpdated, event.SessionsUpdated, event.UpdatesUpdated, event.AutopilotUpdated:
+	case event.InboxUpdated, event.SessionsUpdated, event.UpdatesUpdated, event.AutopilotUpdated,
+		event.SecurityUpdated:
 		s.passOn(e)
 	case event.RevealItem:
 		s.reveal(e)
@@ -637,7 +655,8 @@ func (s *Shell) appEvent(e event.Event) {
 
 // passOn passes a change the menu bar shows on to the page, then asks for the menu bar to
 // be redrawn: in full for the inbox, when its rows read otherwise for the sessions and
-// the update, and from Autopilot's state read again for Autopilot.
+// the update, from Autopilot's state read again for Autopilot, and from the Security tab's
+// cards read again for the tab.
 func (s *Shell) passOn(e event.Event) {
 	switch e := e.(type) {
 	case event.InboxUpdated:
@@ -652,6 +671,9 @@ func (s *Shell) passOn(e event.Event) {
 	case event.AutopilotUpdated:
 		s.frontend.Emit(e)
 		s.askAutopilot()
+	case event.SecurityUpdated:
+		s.frontend.Emit(e)
+		s.askSecurity()
 	}
 }
 

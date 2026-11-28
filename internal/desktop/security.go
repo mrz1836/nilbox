@@ -1,0 +1,48 @@
+package desktop
+
+import (
+	"context"
+
+	"github.com/mrz1836/nilbox/internal/menubar"
+)
+
+// Security is what the shell reads of the Security tab (Labs): its cards that still ask
+// something of the user, worst first, for the menu bar's Security group; none while its
+// switch is off. Core adapts the tab's service.
+type Security interface {
+	// State reads the cards as the menu bar shows them, from the database alone.
+	State(ctx context.Context) (menubar.SecurityState, error)
+}
+
+// askSecurity asks for the Security tab's cards to be read again, and the menu bar
+// redrawn if its group reads otherwise: the tab changed. It never waits, and folds into a
+// pending ask.
+func (s *Shell) askSecurity() {
+	s.securityAsked.Store(true)
+	s.signalRedraw()
+}
+
+// readSecurity reads the Security tab's cards for the menu bar's group. Cards that can't
+// be read keep the last read, logged.
+func (s *Shell) readSecurity(ctx context.Context) {
+	if s.security == nil {
+		return
+	}
+
+	st, err := s.security.State(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.logger.WarnContext(ctx, "could not read the Security tab for the menu bar", "error", err)
+		}
+
+		return
+	}
+
+	s.securityMenu = st
+}
+
+// SecurityOpen does what a click on a row of the menu bar's Security group asks: it brings
+// the window forward, where the Security tab shows the card.
+func (s *Shell) SecurityOpen(menubar.SecurityRow) {
+	s.ShowWindow()
+}

@@ -1,8 +1,9 @@
 // Package menubar works out what the app's menu bar icon shows for the stored inbox, the
-// agent sessions, Autopilot, and the app's update: how many items need the user, beside
-// the icon, and in its menu the sessions waiting for the user first, then a short list of
-// the items, by list, then Autopilot's group while the user has a routine (its agents
-// working, the matches waiting for the user, and Pause Autopilot), then Check for
+// agent sessions, Autopilot, the Security tab, and the app's update: how many items need
+// the user, beside the icon, and in its menu the sessions waiting for the user first, then
+// a short list of the items, by list, then Autopilot's group while the user has a routine
+// (its agents working, the matches waiting for the user, and Pause Autopilot), then the
+// Security group while one of the tab's cards asks something of the user, then Check for
 // Updates… and the update ready, in a build that updates. The
 // desktop shell draws the result with native menu items; this package decides what they
 // say, so it builds and is tested on any OS.
@@ -67,6 +68,12 @@ type Summary struct {
 	// matches waiting for the user, and Pause Autopilot. It shows only while the user has a
 	// routine. The count beside the icon stays the inbox's.
 	Autopilot Autopilot
+
+	// Security is the menu's Security group (Labs), after Autopilot's: the Security tab's
+	// cards that still ask something of the user, worst first, which the shell works out
+	// from the tab's cards with SecurityGroup; Summarize leaves it empty. The count beside
+	// the icon stays the inbox's.
+	Security Security
 
 	// Updates is the app's update in the menu, above Refresh Now, which the shell works out
 	// from the update's status with UpdateRows; Summarize leaves it empty.
