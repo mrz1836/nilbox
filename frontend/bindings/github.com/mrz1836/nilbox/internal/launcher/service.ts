@@ -29,6 +29,18 @@ export function Clone(itemID: number): $CancellablePromise<$models.CloneTarget> 
 }
 
 /**
+ * CloneRepo creates the missing local clone of the repository named owner/name, at
+ * <clone root>/<name>, as Clone does an item's, on the user's click alone: the Security
+ * tab's Clone it, on a pinned repository with no clone, which the inbox may never have
+ * held. It finds a clone in the repository locations as a launch does, and returns a
+ * repository that has one as it is, without running anything; it refuses a name that
+ * breaks GitHub's rules, and anything already at the target. Nothing else ever clones.
+ */
+export function CloneRepo(fullName: string): $CancellablePromise<$models.CloneTarget> {
+    return $Call.ByID(2125472837, fullName);
+}
+
+/**
  * CloneTarget reports whether an item's repository has a local clone and, when it has
  * none, where Clone would create one and whether that path is free. It finds the clone
  * as a launch does, so the result can be cached, and writes nothing else.

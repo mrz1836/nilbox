@@ -96,12 +96,8 @@ func (s *Service) Clone(ctx context.Context, itemID int64) (CloneTarget, error) 
 
 	dir := target.localPath
 
-	if _, stderr, runErr := s.gh.Run(ctx, ghBin, "repo", "clone", t.Repo, dir); runErr != nil {
-		if line := textutil.Clip(execpath.GitMessage(stderr), maxErrDetail); line != "" && ctx.Err() == nil {
-			return CloneTarget{}, fmt.Errorf("clone %s: %s: %w", t.Repo, line, runErr)
-		}
-
-		return CloneTarget{}, fmt.Errorf("clone %s: %w", t.Repo, runErr)
+	if err = s.runClone(ctx, target.name, dir); err != nil {
+		return CloneTarget{}, err
 	}
 
 	s.cacheClonePath(ctx, target.id, dir)
@@ -109,6 +105,87 @@ func (s *Service) Clone(ctx context.Context, itemID int64) (CloneTarget, error) 
 	t.Cloned, t.Taken, t.Where = true, false, ""
 
 	return t, nil
+}
+
+// CloneRepo creates the missing local clone of the repository named owner/name, at
+// <clone root>/<name>, as Clone does an item's, on the user's click alone: the Security
+// tab's Clone it, on a pinned repository with no clone, which the inbox may never have
+// held. It finds a clone in the repository locations as a launch does, and returns a
+// repository that has one as it is, without running anything; it refuses a name that
+// breaks GitHub's rules, and anything already at the target. Nothing else ever clones.
+func (s *Service) CloneRepo(ctx context.Context, fullName string) (CloneTarget, error) {
+	if s.gh == nil {
+		return CloneTarget{}, ErrCloneUnavailable
+	}
+
+	name, err := repo.Parse(fullName)
+	if err != nil {
+		return CloneTarget{}, err
+	}
+
+	s.cloneMu.Lock()
+	defer s.cloneMu.Unlock()
+
+	prefs, err := s.settings.Get(ctx)
+	if err != nil {
+		return CloneTarget{}, err
+	}
+
+	roots, err := prefs.roots(s.home, s.reader)
+	if err != nil {
+		return CloneTarget{}, err
+	}
+
+	t := CloneTarget{Repo: name.String()}
+
+	match, err := localrepos.Resolver{Roots: roots, Home: s.home, Git: s.git}.Resolve(ctx, name)
+	if err == nil {
+		t.Cloned, t.Dir = true, paths.Tilde(match.Repo.Path, s.home)
+
+		return t, nil
+	}
+
+	if !errors.Is(err, localrepos.ErrCloneNotFound) {
+		return CloneTarget{}, err
+	}
+
+	// New clones go in the clone root, whatever other locations there are.
+	dir := filepath.Join(roots.Primary(), name.Repo)
+	t.Dir = paths.Tilde(dir, s.home)
+
+	if t.Taken, err = exists(dir); err != nil {
+		return CloneTarget{}, err
+	}
+
+	if t.Taken {
+		return CloneTarget{}, fmt.Errorf("clone %s into %s: %w", t.Repo, t.Dir, ErrCloneTargetExists)
+	}
+
+	if err = s.runClone(ctx, name, dir); err != nil {
+		return CloneTarget{}, err
+	}
+
+	t.Cloned = true
+
+	return t, nil
+}
+
+// runClone runs `gh repo clone owner/name dir` as an argv, never through a shell, and
+// tells whoever hears the clones of the new one.
+func (s *Service) runClone(ctx context.Context, name repo.Name, dir string) error {
+	if _, stderr, runErr := s.gh.Run(ctx, ghBin, "repo", "clone", name.String(), dir); runErr != nil {
+		if line := textutil.Clip(execpath.GitMessage(stderr), maxErrDetail); line != "" && ctx.Err() == nil {
+			return fmt.Errorf("clone %s: %s: %w", name, line, runErr)
+		}
+
+		return fmt.Errorf("clone %s: %w", name, runErr)
+	}
+
+	if s.cloned != nil {
+		s.cloned(name)
+	}
+
+	return nil
 }
 
 // cloneTarget finds an item's clone, or works out where Clone would create one. For a

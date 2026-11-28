@@ -24,6 +24,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/paths"
 	"github.com/mrz1836/nilbox/internal/profiles"
 	"github.com/mrz1836/nilbox/internal/prompts"
+	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/sensitive"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
@@ -132,8 +133,13 @@ type Config struct {
 	Git execpath.Runner
 
 	// GH runs `gh repo clone owner/name <dir>` when the user confirms cloning a
-	// repository that has no local clone. It runs nothing else; without it, Clone fails.
+	// repository that has no local clone. It runs nothing else; without it, Clone and
+	// CloneRepo fail.
 	GH execpath.Runner
+
+	// Cloned hears each repository Clone or CloneRepo made a clone of, once it is made, so
+	// what follows the clones notices it at once: the Security tab's rows. Optional.
+	Cloned func(r repo.Name)
 
 	// Finder finds the agent's binary.
 	Finder execpath.Finder
@@ -401,10 +407,11 @@ type Service struct {
 	takeOvers TakeOvers
 	repoFacts RepoFacts
 	alerts    AlertReader
+	cloned    func(r repo.Name)
 	zone      *time.Location
 	logger    *slog.Logger
 
-	// cloneMu runs one Clone at a time.
+	// cloneMu runs one Clone or CloneRepo at a time.
 	cloneMu sync.Mutex
 }
 
@@ -442,6 +449,7 @@ func NewService(cfg Config) *Service {
 		takeOvers: cfg.TakeOvers,
 		repoFacts: cfg.RepoFacts,
 		alerts:    cfg.Alerts,
+		cloned:    cfg.Cloned,
 		zone:      cfg.Location,
 		logger:    logging.Or(cfg.Logger),
 	}

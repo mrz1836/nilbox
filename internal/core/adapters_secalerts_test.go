@@ -430,3 +430,15 @@ func TestTheMenuBarsSecurityGroupIsTheCardsTheBadgeCounts(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, off.Cards)
 }
+
+func TestAClonesWordToTheSecurityTabWaitsForItsSweeper(t *testing.T) {
+	t.Parallel()
+
+	var none *securityClones
+
+	none.Cloned(securityRepo)
+	(&securityClones{}).Cloned(securityRepo) // built before the Security tab, it tells nothing
+
+	c := bootstrap(t, testOptions(t))
+	(&securityClones{sweeper: c.SecuritySweeper}).Cloned(securityRepo) // never blocks, its loop not running
+}

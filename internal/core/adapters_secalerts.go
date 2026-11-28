@@ -407,6 +407,21 @@ func mergedPulls(outcomes []inbox.Outcome) []secalerts.MergedPull {
 	return out
 }
 
+// securityClones tells the Security tab of each clone the user makes (launcher.Config's
+// Cloned), so a pinned repository cloned on their click shows as cloned at once, the
+// clones listed again with no request. The sweeper is filled in once the Security tab is
+// built, before any click can clone.
+type securityClones struct {
+	sweeper *secalerts.Sweeper
+}
+
+// Cloned has the sweeper list the clones again.
+func (c *securityClones) Cloned(repo.Name) {
+	if c != nil && c.sweeper != nil {
+		c.sweeper.ClonesChanged()
+	}
+}
+
 // ShellSecurity is the Security tab as the menu bar reads it (desktop.Security): its cards
 // that still ask something of the user, those the tab's badge counts, worst first; none
 // while the switch is off.

@@ -713,6 +713,9 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// A fix of a security alert reads the alert from the Security tab's service, built
 	// further down; the reader is handed it then.
 	alertReader := &launchAlerts{}
+	// A clone the user makes reaches the Security tab's rows at once; the tab is built
+	// further down too.
+	securityCloned := &securityClones{}
 	launch := launcher.NewService(launcher.Config{
 		Items:      launchItems{Store: inboxStore},
 		Settings:   settingsView[launcher.LaunchSettings]{settings: prefs, part: launchSettings},
@@ -736,6 +739,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		TakeOvers:  background,
 		RepoFacts:  repoFacts{store: inboxStore},
 		Alerts:     alertReader,
+		Cloned:     securityCloned.Cloned,
 		Logger:     logger,
 	})
 	background.launch, background.maker = launcher.NewBackgrounds(launch), worktreeMaker{maker: worktrees.NewMaker(sweeps)}
@@ -964,6 +968,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	followed.security = securitySweeper
 	alertReader.security = security
 	securityNotes.sweeper = securitySweeper
+	securityCloned.sweeper = securitySweeper
 
 	routinePromptUses := routinePrompts{follow: routineFollows}
 	// A bug report words the settings the services below keep too, so they are wired in
