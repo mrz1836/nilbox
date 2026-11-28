@@ -155,11 +155,19 @@ describe('the Security tab’s words', () => {
         context('dependabot-failed', { dependabotError: { type: 'x', title: 'The update isn’t possible' } }),
         'dependabot',
       ).text,
-    ).toBe('Dependabot couldn’t: The update isn’t possible')
+    ).toBe('The update isn’t possible')
+    expect(contextLine(context('dependabot-failed'), 'dependabot').text).toBe('It opened no pull request')
     expect(
       contextLine(context('routine', { routine: { id: 1, name: 'Fix checks', next: 'when they fail' } }), 'dependabot'),
     ).toEqual({ text: '⚡ Fix checks', detail: 'when they fail' })
-    expect(contextLine(context('dismissed'), 'dependabot').detail).toBe('GitHub still has it open')
+    expect(contextLine(context('dismissed'), 'dependabot')).toEqual({
+      text: 'On this Mac',
+      detail: 'GitHub still has it open',
+    })
+    expect(contextLine(context('snoozed'), 'dependabot').text).toBe('On this Mac')
+    expect(contextLine(context('snoozed', { snoozedUntil: '2026-12-01T09:00:00Z' }), 'dependabot').text).toMatch(
+      /^On this Mac, until /,
+    )
   })
 
   it('says where an alert is, and never the secret', () => {

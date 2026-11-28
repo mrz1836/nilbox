@@ -62,7 +62,7 @@ export interface SecurityViewProps {
   agents: readonly AgentInfo[]
   snoozeDays: number
   toastSeconds: number
-  // cloneWhere is where a new clone goes, "~/projects".
+  // cloneWhere is where a new clone goes, the clone root, as in "~/projects".
   cloneWhere: string
   // onShowItem opens an item of the inbox in its sheet, or its page when the inbox no
   // longer holds it.
@@ -351,7 +351,7 @@ export default function SecurityView({
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex flex-col gap-2 border-b border-border px-4 pt-3 pb-2">
+      <header className="flex flex-col gap-2 border-b border-border px-4 pt-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <h2 className="flex items-center gap-2 text-heading font-semibold">
             Security
@@ -380,10 +380,17 @@ export default function SecurityView({
         </div>
         <ErrorText error={orderError} />
         <Readability security={security} />
-        <Tabs baseId={id} label="Alerts" tabs={tabs} value={tab} onChange={onTab} />
+        <Tabs
+          baseId={id}
+          label="Alerts"
+          tabs={tabs}
+          value={tab}
+          onChange={onTab}
+          className="flex shrink-0 items-end gap-1"
+        />
       </header>
-      <TabPanel baseId={id} value={tab} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-        <div ref={listRef}>
+      <TabPanel baseId={id} value={tab} className="min-h-0 flex-1 overflow-y-auto px-4">
+        <div ref={listRef} className="py-3">
           {sections.length === 0 ? (
             <Empty tab={tab} filtered={filtered !== null} security={security} onClearQuery={onClearQuery} />
           ) : (
@@ -394,7 +401,7 @@ export default function SecurityView({
                 className="mb-4 flex flex-col gap-2"
               >
                 {section.heading !== '' && (
-                  <h3 className="sticky top-0 z-10 -mx-1 bg-background/95 px-1 py-1 text-xs text-muted">
+                  <h3 className="sticky top-0 z-20 -mx-4 bg-background px-4 py-1.5 text-xs text-muted">
                     <span className="font-semibold text-text">{section.heading}</span>
                     {section.pinned && <span className="ml-1.5">· pinned</span>}
                     <span className="ml-1.5">· {counted(section.cards.length, 'card', 'cards')}</span>

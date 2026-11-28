@@ -112,6 +112,15 @@ describe('filterSecurity', () => {
     expect(filterSecurity(sections(), 'repo:web')?.matches).toBe(2)
   })
 
+  it('recounts a card it narrows over the rows it keeps, so its line sums what it shows', () => {
+    const card = filterSecurity(sections(), 'repo:api kind:dependabot')?.sections[0]?.cards[0]
+
+    expect(card?.rows.map((r) => r.name)).toEqual(['api'])
+    expect(card?.repos).toBe(1)
+    expect(card?.alerts).toBe(1)
+    expect(card?.states).toEqual([{ state: 'dependabot-open', count: 1 }])
+  })
+
   it('drops a section none of whose cards match, and keeps its heading otherwise', () => {
     const headed: SecuritySection[] = [
       { heading: 'acme-org/api', pinned: true, cards: [cards()[3] as SecurityCard] },

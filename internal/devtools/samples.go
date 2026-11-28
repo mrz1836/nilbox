@@ -122,7 +122,7 @@ func (s *sampleSet) addDependabot(web, api, infra, tools, notes repo.Name) {
 		"Prototype pollution in example-bundler's option parser", "< 4.2.1", "4.2.1", "^4.1.0")
 	webBuild.ManifestPath, webBuild.Scope = "web/package-lock.json", "DEVELOPMENT"
 
-	toolsNet := net(tools, 12, 2*time.Hour)
+	toolsNet := net(tools, 11, 2*time.Hour)
 	toolsNet.DependabotPull = &github.AlertPull{Number: 12, State: github.StateOpen, HeadRef: "dependabot/go_modules/golang.org/x/net-0.33.0"}
 	toolsJWT := s.advisory(tools, 13, 3*24*time.Hour, ghsaJWT, "MODERATE", "github.com/example/jwt", "GO",
 		"Token audience isn't checked by github.com/example/jwt", "< 2.4.0", "2.4.0", "= 2.3.1")

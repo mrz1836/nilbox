@@ -1627,7 +1627,7 @@ export function App() {
                                   agents={config.agents}
                                   snoozeDays={config.settings?.snoozeDays ?? defaultSnoozeDays}
                                   toastSeconds={toastSeconds}
-                                  cloneWhere={config.settings === null ? '' : cloneWhere(config.settings)}
+                                  cloneWhere={config.settings?.cloneRoot ?? ''}
                                   onShowItem={showItem}
                                 />
                               </div>

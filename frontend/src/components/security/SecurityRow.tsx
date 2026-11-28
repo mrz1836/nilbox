@@ -36,7 +36,7 @@ import { SessionPill, SeverityChip, StateTag, ValidityChip } from './parts'
 export interface SecurityActions {
   agents: readonly Pick<AgentInfo, 'id' | 'name'>[]
   snoozeDays: number
-  // cloneWhere says where a new clone goes, "~/projects".
+  // cloneWhere is where a new clone goes, the clone root, as in "~/projects".
   cloneWhere: string
   onSnooze: (target: SecurityTarget, name: string, days: number) => void
   onDismiss: (target: SecurityTarget, name: string) => void
@@ -126,9 +126,6 @@ function ContextItem({
         <PullLink pull={ctx.pull} actions={actions}>
           {ctx.pull.itemId > 0 ? 'Review' : 'Open on GitHub'}
         </PullLink>
-      )}
-      {ctx.state === 'snoozed' && ctx.snoozedUntil !== '' && (
-        <span className="text-muted">until {formatFull(ctx.snoozedUntil)}</span>
       )}
     </li>
   )
@@ -274,7 +271,8 @@ function Drawer({
       {!row.cloned && (
         <p className="flex flex-wrap items-center gap-2 text-muted">
           <span>
-            Not cloned: {repo} is pinned, and its alerts read from GitHub. A fix needs a clone, in {actions.cloneWhere}.
+            Not cloned: {repo} is pinned, and its alerts read from GitHub. A fix needs a clone: Clone it makes one in{' '}
+            {actions.cloneWhere}.
           </span>
           <CloneIt repo={repo} actions={actions} />
         </p>
@@ -394,8 +392,8 @@ export function SecurityRowLine({ card, row, tab, open, onToggle, actions }: Sec
         <span className="min-w-0 flex-1 truncate text-muted" title={said}>
           {said}
         </span>
-        <SessionPill ctx={row.context} agents={actions.agents} />
-        {!row.cloned && <CloneIt repo={repo} actions={actions} />}
+        {card.rows.length > 1 && <SessionPill ctx={row.context} agents={actions.agents} />}
+        {!row.cloned && !open && <CloneIt repo={repo} actions={actions} />}
         {actions.onFix !== undefined &&
           tab === 'open' &&
           (row.state === 'todo' || row.state === 'dependabot-failed') && (

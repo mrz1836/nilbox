@@ -19,6 +19,7 @@ import type {
 } from '../platform'
 import { counted, formatCount } from './format'
 import type { Edge } from './nextStep'
+import { formatFull } from './time'
 import type { Tone } from './tone'
 
 // SecurityTab is one of the tab's lists.
@@ -161,6 +162,14 @@ export function statesLine(card: SecurityCard): string {
       return `${formatCount(count)} ${count === 1 ? one : many}`
     })
     .join(', ')
+}
+
+// countStates counts rows by state in the order Go counts a card's (RowState's, which
+// stateCounts keeps), for a card the filter narrowed to some of its rows.
+export function countStates(rows: readonly SecurityRow[]): SecurityCard['states'] {
+  return (Object.keys(stateCounts) as SecurityRowState[])
+    .map((state) => ({ state, count: rows.filter((r) => r.state === state).length }))
+    .filter(({ count }) => count > 0)
 }
 
 // repoName is a row's repository as owner/name.
@@ -356,13 +365,16 @@ export function contextLine(ctx: SecurityContext, kind: SecurityAlertKind, still
         detail: 'A secret never closes on a merge: mark it revoked on GitHub',
       }
     case 'dependabot-failed':
-      return { text: `Dependabot couldn’t: ${ctx.dependabotError?.title ?? 'it opened no pull request'}`, detail: '' }
+      return { text: ctx.dependabotError?.title ?? 'It opened no pull request', detail: '' }
     case 'snoozed':
-      return { text: 'Snoozed', detail: '' }
+      return {
+        text: ctx.snoozedUntil === '' ? 'On this Mac' : `On this Mac, until ${formatFull(ctx.snoozedUntil)}`,
+        detail: '',
+      }
     case 'dismissed':
-      return { text: 'Dismissed on this Mac', detail: 'GitHub still has it open' }
+      return { text: 'On this Mac', detail: 'GitHub still has it open' }
     case 'todo':
-      return { text: 'To do', detail: 'Nothing is happening about it yet' }
+      return { text: 'Nothing is happening about it yet', detail: '' }
   }
 }
 

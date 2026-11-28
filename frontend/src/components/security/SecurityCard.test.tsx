@@ -89,6 +89,7 @@ describe('SecurityCardView', () => {
     const card = screen.getByRole('listitem', { name: /golang/ })
     expect(card.querySelector('[data-edge]')).toHaveAttribute('data-edge', 'agent')
     expect(card.querySelector('[data-session="s1"]')).toHaveTextContent('Claude · working · 4m')
+    expect(card.querySelectorAll('[data-session="s1"]')).toHaveLength(1)
 
     await userEvent.click(within(card).getAllByRole('button', { name: 'Show in terminal' })[0] as HTMLElement)
 
@@ -121,7 +122,7 @@ describe('SecurityCardView', () => {
       0,
     )
     expect(screen.getAllByText('Still waiting after a day').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Dependabot couldn’t: No update is possible').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('No update is possible').length).toBeGreaterThan(0)
     expect(screen.getAllByText('⚡ Heal checks').length).toBeGreaterThan(0)
   })
 

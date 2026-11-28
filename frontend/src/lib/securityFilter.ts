@@ -20,7 +20,7 @@ import {
   type QuerySpec,
   type Suggestions,
 } from './query'
-import { asks, repoName } from './security'
+import { asks, countStates, repoName } from './security'
 
 // securitySpec is what the tab's filter understands: the kind of alert, its severity, its
 // dependency's scope, the repository, the package (or the rule), the row's state, and is:
@@ -147,7 +147,19 @@ function matchCard(card: SecurityCard, query: Query): SecurityCard | null {
     return null
   }
 
-  return rows.length === card.rows.length ? card : { ...card, rows }
+  return rows.length === card.rows.length ? card : narrowed(card, rows)
+}
+
+// narrowed is card with only rows, its counts recounted over them, so its line sums what it
+// shows.
+function narrowed(card: SecurityCard, rows: SecurityRow[]): SecurityCard {
+  return {
+    ...card,
+    rows,
+    states: countStates(rows),
+    repos: rows.length,
+    alerts: rows.reduce((n, r) => n + r.alerts.length, 0),
+  }
 }
 
 // filterSecurity narrows sections by src, or is null for a query that filters nothing.

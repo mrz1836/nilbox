@@ -37,7 +37,8 @@ the filter on, that nothing matches, with Clear the filter.
 The toolbar's filter (`lib/securityFilter.ts`, `securitySpec`) narrows the sections as Go ordered
 them and never reorders them: `kind:`, `severity:`, `package:` (the advisory's package, the rule,
 or the secret's type), and `is:secret` and `is:dev` keep the cards they name; `repo:`, `state:`,
-`scope:`, and `is:todo` keep only a card's rows that match, and the card while one does; words
+`scope:`, and `is:todo` keep only a card's rows that match, and the card while one does, its
+counts recounted over them (`countStates`) so its line sums what it shows; words
 match the card's title, its advisory's IDs and summary, its rule, its secret's type, and its
 rows' repositories, files, and messages. A section left with no card drops. Its suggestions are
 the query module's (`suggest`), over the list's cards.
