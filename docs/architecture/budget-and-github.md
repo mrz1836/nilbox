@@ -346,32 +346,50 @@ dry run, in November 2026: 2,722 nodes, ten more than without them), and so does
 
 The Security tab reads three kinds of alert on the repositories it follows, each with a read of its
 own and a purpose of its own, which the read sets itself whatever its caller's context names, so the
-budget always counts it apart. None needs a scope but `repo` (measured in November 2026, on a token
-without `security_events`), and none writes to an alert.
+budget always counts it apart. None writes to an alert. Measured in November 2026 on a token with
+`repo` and without `security_events`: Dependabot's GraphQL read answers on private repositories, and
+the code scanning and secret scanning reads on public ones; on the private ones measured, those two
+features were off, so whether they need `security_events` there is not known. A read GitHub refuses
+for want of a scope says so apart from any other refusal (below), so the tab can turn that kind off
+and show `gh auth refresh -s <scope>`.
 
 - **Dependabot** (`SecurityAlerts(ctx, tok, repos, fixBranches)`, `security.go`,
-  `PurposeSecurityDependabot`): one GraphQL query per 50 repositories, each under its own alias
-  (`r0: repository(owner:, name:)`, written by `repoField`), at most four at a time, and halved when
-  GitHub gives up on one as too slow (`sendHalving`), as the release queries are. Of each it reads
-  `hasVulnerabilityAlertsEnabled`, `isArchived`, the default branch's newest commit, and
-  `vulnerabilityAlerts(states: OPEN, first: 30)` with each alert's advisory (GHSA ID, summary,
+  `PurposeSecurityDependabot`): GraphQL queries of at most 50 repositories and at most a hundred
+  connections each (a repository's alerts are one, and each fix branch one more), so a query costs a
+  point; a repository whose fix branches alone pass that is a query by itself. Each repository is
+  under its own alias (`r0: repository(owner:, name:)`, written by `repoField`), and whether its
+  alerts are on (`hasVulnerabilityAlertsEnabled`, a field that can't be null, which GitHub may
+  refuse an account without admin rights, nulling the repository with it) under a second alias of
+  the same repository (`e0: repository(...) { hasVulnerabilityAlertsEnabled }`, no connection), so a
+  refusal there leaves the alerts readable and the setting `AlertsSettingUnknown`. At most four
+  queries are in flight, and one GitHub gives up on as too slow is halved (`sendHalving`), as the
+  release queries are. Of each repository it reads `isArchived`, the default branch's newest commit,
+  and `vulnerabilityAlerts(states: OPEN, first: 30)` with each alert's advisory (GHSA ID, summary,
   severity, permalink, CVE identifiers), package and ecosystem, vulnerable range, first patched
   version, manifest path, `vulnerableRequirements`, `dependencyScope`, and `dependabotUpdate`
-  (Dependabot's pull request, or its error's type and title); and, for each fix branch
-  `fixBranches` names under the repository's `Key`, the newest pull request from it
-  (`pullRequests(headRefName:, first: 1, orderBy: CREATED_AT DESC)`), one from a fork never taken
-  for the fix's. Measured in November 2026, all 99 repositories of a fleet in one aliased query cost
-  1 point, so a sweep of 99 costs two queries of a point each: each repository is one connection and
-  each fix branch one more, under the hundred GitHub prices at a point. Every repository asked about
-  has an answer (`RepoAlerts.Read`): `AlertsListed` with its open alerts, none when none are open or
-  its alerts are off (`Enabled`); `AlertsRepoNotFound` for one whose alias came back null with a
-  `NOT_FOUND`, or with no error, and for a name that can't be a repository's, which is never sent;
-  and `AlertsRefused` for one GitHub resolved but whose alerts it refused (an error on a field under
-  it) or that it won't show (a `FORBIDDEN` on it, as SAML single sign-on), with GitHub's words in
-  `Problem`. Neither of the last two ever reads as none open. Any other GraphQL error fails the
-  whole call. The read never pages: a repository with more than 30 open has `Truncated` set
-  (`pageInfo.hasNextPage`) and `Open` holds GitHub's count. Severities keep GraphQL's names
-  (`CRITICAL`, `HIGH`, `MODERATE`, `LOW`).
+  (Dependabot's pull request, or its error's type and title), with each alert's page built from its
+  number (`DependabotAlertURL`); and, for each fix branch `fixBranches` names under the repository's
+  `Key`, the newest pull request from it (`pullRequests(headRefName:, first: 1, orderBy: CREATED_AT
+  DESC)`), one from a fork never taken for the fix's. Measured in November 2026, all 99 repositories
+  of a fleet in one aliased query cost 1 point, so a sweep of 99 without fix branches costs two
+  queries of a point each.
+  - **How each read went.** Every repository asked about has an answer (`RepoAlerts.Read`):
+    `AlertsListed` with its open alerts, none when none are open or its alerts are off (`Enabled`);
+    `AlertsRepoNotFound` for one whose alias came back null with a `NOT_FOUND`, or with no error,
+    and for a name that can't be a repository's, which is never sent; `AlertsNeedScope` for one
+    GitHub refused for want of a scope (`INSUFFICIENT_SCOPES`); and `AlertsRefused` for one GitHub
+    resolved but whose alerts it refused (any other error on a field under it) or that it won't show
+    (a `FORBIDDEN` on it, as SAML single sign-on), each with GitHub's words in `Problem`. None of
+    the last three ever reads as none open. A listed repository GitHub answered in part is
+    `Partial`, with GitHub's words when it gave any: an error under its alias (on an alert, a field
+    of one, or a fix branch), an alert left null or without its advisory's GHSA ID, which is never
+    kept, or fewer alerts than its own count. The caller shows what came back but never takes an
+    alert missing from it for one closed. Any GraphQL error about no single repository fails the
+    whole call, and one whose errors say a scope is missing matches `ErrScopeRefused` as well as
+    `ErrGraphQL`.
+  - The read never pages: a repository with more than 30 open has `Truncated` set
+    (`pageInfo.hasNextPage`) and `Open` holds GitHub's count. Severities keep GraphQL's names
+    (`CRITICAL`, `HIGH`, `MODERATE`, `LOW`).
 - **Code scanning** (`CodeScanningAlerts(ctx, tok, repo, etag)`, `scanning.go`,
   `PurposeSecurityCodeScanning`) and **secret scanning** (`SecretScanningAlerts`,
   `PurposeSecuritySecrets`): one REST `GET repos/{owner}/{name}/code-scanning/alerts` or
@@ -382,16 +400,22 @@ without `security_events`), and none writes to an alert.
   `AlertList.Truncated`, and the alerts past the first hundred stay on GitHub. A 403 or 404 in words
   that say the feature is off ("not enabled", "is disabled", "must be enabled", "no analysis found";
   measured: "Code scanning is not enabled" on a private repository, "Secret scanning is disabled" on
-  a repository with it off) is `ErrAlertsDisabled`; any other 403 is `ErrAlertsRefused`, and any
-  other 404 `ErrRepositoryNotFound`, each wrapping GitHub's answer. A rate limit, a wait GitHub asks
-  for, and a token it refused keep their own errors, so none is ever taken for a feature that is
-  off.
+  a repository with it off) is `ErrAlertsDisabled`. Any other 403 or 404 is `ErrAlertsRefused`:
+  GitHub answers 404 to hide alerts from an account without the rights, as it hides a repository,
+  and the sweep asks only about repositories it knows, so a 404 is never read as a repository gone.
+  A refusal whose answer reports the token's scopes (`X-OAuth-Scopes`), none of them holding any of
+  those GitHub takes the read with (`X-Accepted-OAuth-Scopes`), carries a `*ScopeError` naming them
+  (`ScopeError.Accepted`, matching `ErrScopeRefused`); `do` keeps both headers on every
+  `StatusError` (`Scopes`, `AcceptedScopes`, read by `StatusError.MissingScope`), and a token that
+  reports no scopes, as a fine-grained one, is never told one is missing. Each error wraps GitHub's
+  answer. A rate limit, a wait GitHub asks for, and a token it refused keep their own errors, so
+  none is ever taken for a feature that is off or a refusal.
 - **Never a secret.** The secret scanning read always sends `hide_secret=true` (measured: without
   it, the answer holds the plaintext secret), and `SecretScanningAlert` has no field for the secret,
-  so one GitHub sends anyway is never decoded. It keeps the secret's type and name, where GitHub first
-  found it (path, lines, commit) and whether elsewhere too, its validity (`active`, `inactive`, or
-  `unknown`), whether it leaked in public or into other repositories, whether push protection was
-  bypassed, and its resolution. `githubtest.SecretScanningAnswer` holds a secret
+  so one GitHub sends anyway is never decoded. It keeps the secret's type and name, where GitHub
+  first found it (path, lines, commit) and whether elsewhere too, its validity (`active`,
+  `inactive`, or `unknown`), whether it leaked in public or into other repositories, whether push
+  protection was bypassed, and its resolution. `githubtest.SecretScanningAnswer` holds a secret
   (`githubtest.LeakedSecret`), and a test checks that no part of it survives the read.
 
 The fixtures of all three are in `internal/github/githubtest` (`security.go`), written by hand with
