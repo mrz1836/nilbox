@@ -101,7 +101,7 @@ func (s *Service) Related(ctx context.Context) (Related, error) {
 		return out, err
 	}
 
-	facts, err := s.readFacts(ctx, nil, now)
+	facts, err := s.baseFacts(ctx, now)
 	if err != nil {
 		return out, err
 	}
@@ -127,35 +127,28 @@ func (s *Service) Related(ctx context.Context) (Related, error) {
 }
 
 // chipsOf returns the chips of p, one of the inbox's pull requests, a card each, in the
-// order of RelatedBy, then by card: the alerts of its repository among alerts it relates
-// to, by the first rule that relates it to each card. Each pull request related is noted
-// in facts, for a merge of it.
+// order of RelatedBy, then by card: the cards of its repository's alerts among alerts it
+// relates to, by the first rule, in the order of RelatedBy, that relates it to any alert of
+// each, each worked out from every alert
+// of the card there, so it is fixed only once none is open. Each pull request related is
+// noted in facts, for a merge of it.
 func chipsOf(p InboxPull, alerts []relatedAlert, fixes []fixRow, facts *rowFacts) []Chip {
-	byCard := map[string][]relatedAlert{}
+	order := []RelatedBy{RelatedFix, RelatedDependabot, RelatedBump}
 	how := map[string]RelatedBy{}
 
 	for _, a := range alerts {
 		by, ok := relatedBy(p, a, fixes, facts)
-		if !ok {
-			continue
+		if was, seen := how[a.cardKey()]; ok && (!seen || slices.Index(order, by) < slices.Index(order, was)) {
+			how[a.cardKey()] = by
 		}
-
-		key := a.cardKey()
-		if _, seen := how[key]; !seen {
-			how[key] = by
-		}
-
-		byCard[key] = append(byCard[key], a)
 	}
 
-	chips := make([]Chip, 0, len(byCard))
+	chips := make([]Chip, 0, len(how))
 
-	for key, in := range byCard {
-		chips = append(chips, chipOf(key, how[key], in))
-		facts.relate(p.Repo, facts.pullContext(p.Repo, p.Number, how[key], PullOpen, ""), key)
+	for key, by := range how {
+		chips = append(chips, chipOf(key, by, cardOn(alerts, key, p)))
+		facts.relate(p.Repo, facts.pullContext(p.Repo, p.Number, by, PullOpen, ""), key)
 	}
-
-	order := []RelatedBy{RelatedFix, RelatedDependabot, RelatedBump}
 
 	slices.SortFunc(chips, func(a, b Chip) int {
 		return cmp.Or(
@@ -190,13 +183,28 @@ func relatedBy(p InboxPull, a relatedAlert, fixes []fixRow, facts *rowFacts) (Re
 }
 
 // fromFix reports whether p is the pull request fix f opened: from its task branch, or the
-// one the sweep found from it, in its repository.
+// one the sweep found from it, in its repository, never one from a fork.
 func fromFix(p InboxPull, f fixRow) bool {
-	return f.repo.Key() == p.Repo.Key() && (p.Branch != "" && p.Branch == f.branch || f.prNumber == p.Number)
+	return !p.IsCrossRepository && f.repo.Key() == p.Repo.Key() &&
+		(p.Branch != "" && p.Branch == f.branch || f.prNumber == p.Number)
 }
 
-// chipOf is the chip of the card key, related by by, from alerts, its alerts on one
-// repository: its worst open alert's, or, once every one closed, its newest's.
+// cardOn returns every alert of the card key among alerts on p's repository, open or just
+// fixed, whichever of them relates p to it.
+func cardOn(alerts []relatedAlert, key string, p InboxPull) []relatedAlert {
+	var out []relatedAlert
+
+	for _, a := range alerts {
+		if a.repo.Key() == p.Repo.Key() && a.cardKey() == key {
+			out = append(out, a)
+		}
+	}
+
+	return out
+}
+
+// chipOf is the chip of the card key, related by by, from alerts, every alert of it on one
+// repository: its worst open alert's, or, once every one closed, the worst of those, fixed.
 func chipOf(key string, by RelatedBy, alerts []relatedAlert) Chip {
 	slices.SortStableFunc(alerts, func(a, b relatedAlert) int {
 		return cmp.Or(compareTrue(!a.closed, !b.closed), cmp.Compare(a.row.severity.rank(), b.row.severity.rank()))

@@ -1,8 +1,8 @@
 -- name: ListCaps :many
 -- ListCaps returns what the sweep knows of every repository it reads, one row for each
 -- list, by repository and list.
-SELECT repo_owner, repo_name, list, capability, checked_at, etag, read, read_at, problem, scopes, truncated,
-    open_count, cloned
+SELECT repo_owner, repo_name, list, capability, checked_at, etag, read, read_at, first_listed_at, problem, scopes,
+    truncated, open_count, cloned
 FROM security_repo_caps
 ORDER BY repo_owner, repo_name, list;
 
@@ -28,8 +28,17 @@ SET capability = sqlc.arg(capability),
     etag = sqlc.arg(etag),
     read = sqlc.arg(read),
     read_at = sqlc.arg(read_at),
+    first_listed_at = sqlc.narg(first_listed_at),
     problem = sqlc.arg(problem),
     scopes = sqlc.arg(scopes),
     truncated = sqlc.arg(truncated),
     open_count = sqlc.arg(open_count)
 WHERE repo_owner = sqlc.arg(repo_owner) AND repo_name = sqlc.arg(repo_name) AND list = sqlc.arg(list);
+
+-- name: ForgetFirstListed :exec
+-- ForgetFirstListed forgets that a list was ever listed, on every repository: the generic
+-- secrets' while their switch is off, so the read that follows it turned on again is a first
+-- read, whose finds are summed up.
+UPDATE security_repo_caps
+SET first_listed_at = NULL
+WHERE list = sqlc.arg(list) AND first_listed_at IS NOT NULL;

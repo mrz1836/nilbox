@@ -100,6 +100,23 @@ func inboxPull(id int64, number int, title, branch string) InboxPull {
 	}
 }
 
+// rowHome is the home folder the rows read a folder written with ~ under.
+const rowHome = "/Users/example"
+
+// withWorktree is f in the task worktree dir.
+func withWorktree(f fixRow, dir string) fixRow {
+	f.worktree = dir
+
+	return f
+}
+
+// withPatched is a, its advisory's first patched version version.
+func withPatched(a shownAlert, version string) shownAlert {
+	a.row.fields.PatchedVersion = version
+
+	return a
+}
+
 // liveIn is a session running in dir, on item (0 for a repository's launch).
 func liveIn(id, dir string, item int64) LiveSession {
 	return LiveSession{
@@ -120,6 +137,7 @@ type factsIn struct {
 // build is f's facts at rowNow.
 func (f factsIn) build() *rowFacts {
 	out := noFacts(rowNow)
+	out.home = rowHome
 	out.fixes, out.sessions = f.fixes, f.sessions
 	out.addPulls(f.pulls)
 
@@ -183,6 +201,34 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 				require.NotNil(t, row.Context.Pull)
 				assert.Equal(t, 7, row.Context.Pull.Number, "with the pull request it opened")
 			},
+		},
+		{
+			name: "a fix's task worktree written with ~ is its session's folder", alerts: []shownAlert{netAlert(1)},
+			facts: factsIn{
+				fixes:    []fixRow{withWorktree(fixOf(netAlert(1)), "~/projects/example-repo/.worktrees/sec-net")},
+				sessions: []LiveSession{liveIn("s-fix", rowHome+"/projects/example-repo/.worktrees/sec-net", 0)},
+			},
+			state: RowFixing, lines: []RowState{},
+		},
+		{
+			name: "a session in ~ form, the fix's folder absolute", alerts: []shownAlert{netAlert(1)},
+			facts: factsIn{
+				fixes:    []fixRow{withWorktree(fixOf(netAlert(1)), rowHome+"/projects/example-repo/.worktrees/sec-net")},
+				sessions: []LiveSession{liveIn("s-fix", "~/projects/example-repo/.worktrees/sec-net", 0)},
+			},
+			state: RowFixing, lines: []RowState{},
+		},
+		{
+			name:   "a fork's pull request from a branch of the task's name is no fix's",
+			alerts: []shownAlert{netAlert(1)},
+			facts: factsIn{
+				fixes: []fixRow{fixOf(netAlert(1))},
+				pulls: []InboxPull{{
+					ItemID: 41, Repo: exampleRepo(), Number: 123, Title: "Fix the flaw", Branch: "worktree-sec-net",
+					IsCrossRepository: true,
+				}},
+			},
+			state: RowToDo, lines: []RowState{},
 		},
 		{
 			name:   "a fix's session after its pull request merged is done with the fix",
@@ -281,6 +327,19 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 			},
 		},
 		{
+			name:   "a bump to a version semantic versioning can't read counts when it is the patched one, as written",
+			alerts: []shownAlert{withPatched(netAlert(1), "0.31")},
+			facts: factsIn{pulls: []InboxPull{
+				inboxPull(42, 45, "Bump golang.org/x/net from 0.30 to 0.31", "renovate/net"),
+				inboxPull(43, 46, "Bump golang.org/x/net from 0.30 to 0.32", "renovate/later"),
+			}},
+			state: RowBumped, lines: []RowState{},
+			check: func(t *testing.T, row Row) {
+				t.Helper()
+				assert.Equal(t, 45, row.Context.Pull.Number, "0.32 can't be compared with 0.31, so it counts for nothing")
+			},
+		},
+		{
 			name: "Dependabot couldn't", alerts: []shownAlert{withError(netAlert(1))},
 			state: RowDependabotFailed, lines: []RowState{},
 			check: func(t *testing.T, row Row) {
@@ -313,19 +372,24 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 			name:   "a merge the app saw, before a sweep reads it",
 			alerts: []shownAlert{withPull(netAlert(1), 12, PullOpen, "")},
 			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 12): {
-				at: time.Now(), pull: PullContext{Number: 12, State: PullMerged, MergedAt: "2026-11-28T11:59:00Z", By: RelatedDependabot},
+				pull:  PullContext{Number: 12, State: PullMerged, MergedAt: "2026-11-28T11:59:00Z", By: RelatedDependabot},
 				cards: map[string]bool{netAlert(1).cardKey(): true},
 			}}},
 			state: RowWaiting, lines: []RowState{},
 		},
 		{
-			name:   "a bump that merged and left the inbox still relates",
+			name:   "a bump that merged and left the inbox still relates, and says so a day on",
 			alerts: []shownAlert{netAlert(1)},
 			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
-				at: time.Now(), pull: PullContext{Number: 45, State: PullMerged, MergedAt: "2026-11-28T11:59:00Z", By: RelatedBump},
+				pull:  PullContext{Number: 45, State: PullMerged, MergedAt: "2026-11-27T11:59:00Z", By: RelatedBump},
 				cards: map[string]bool{netAlert(1).cardKey(): true},
 			}}},
 			state: RowWaiting, lines: []RowState{},
+			check: func(t *testing.T, row Row) {
+				t.Helper()
+				assert.Equal(t, RelatedBump, row.Context.Pull.By)
+				assert.True(t, row.StillWaiting)
+			},
 		},
 		{
 			name:   "a merge waiting comes before Dependabot couldn't, which no longer asks for a fix",
@@ -457,4 +521,51 @@ func TestACardCountsItsRowsByStateAndTheBadgeTheCardsThatAsk(t *testing.T) {
 	assert.True(t, net.Asks)
 	assert.Equal(t, 1, view.Badge, "a low card, a development-only one, and one every repository handles, left out")
 	assert.Equal(t, 1, n.badge)
+}
+
+func TestTheBadgeCountsRowsNotDevelopmentOnlyAndCardsSortByRepositoriesToDo(t *testing.T) {
+	t.Parallel()
+
+	other, third := name(acmeOrg, "other-repo"), name(acmeOrg, "third-repo")
+	on := func(a shownAlert, r repo.Name, group string) shownAlert {
+		a.repo, a.row.group = r, group
+		return a
+	}
+	dev := func(a shownAlert) shownAlert {
+		a.row.fields.Scope = ScopeDevelopment
+		return a
+	}
+
+	// A card whose one row asking is on a development dependency, the other handled.
+	devAsks := []shownAlert{
+		dev(on(netAlert(1), exampleRepo(), "GHSA-dddd")), withPull(on(netAlert(2), other, "GHSA-dddd"), 12, PullOpen, ""),
+	}
+	// A card on three repositories, one of them to do.
+	wide := []shownAlert{
+		on(netAlert(3), exampleRepo(), "GHSA-wwww"), withPull(on(netAlert(4), other, "GHSA-wwww"), 13, PullOpen, ""),
+		withPull(on(netAlert(5), third, "GHSA-wwww"), 14, PullOpen, ""),
+	}
+	// A card on two repositories, both to do.
+	narrow := []shownAlert{on(netAlert(6), exampleRepo(), "GHSA-nnnn"), on(netAlert(7), other, "GHSA-nnnn")}
+
+	view, _ := placeCards(append(append(devAsks, wide...), narrow...), placing{
+		caps: map[capKey]capRow{}, triage: map[triageKey]triageRow{}, now: rowNow, facts: noFacts(rowNow),
+	})
+
+	keys := make([]string, 0, len(view.Open))
+	for _, c := range view.Open {
+		keys = append(keys, c.Key)
+	}
+
+	assert.Equal(t, []string{"dependabot:GHSA-nnnn", "dependabot:GHSA-dddd", "dependabot:GHSA-wwww"}, keys,
+		"within one level, the cards with more repositories to do first")
+	assert.Equal(t, 2, view.Badge, "the card whose one row asking is development-only stops asking")
+
+	for _, c := range view.Open {
+		if c.Key == "dependabot:GHSA-dddd" {
+			assert.False(t, c.Asks)
+			assert.Equal(t, 1, c.ToDo, "though its row is still to do")
+			assert.False(t, c.DevelopmentOnly, "and the card isn't development-only as a whole")
+		}
+	}
 }

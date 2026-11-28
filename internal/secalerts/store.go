@@ -28,10 +28,13 @@ type capRow struct {
 	read       Read
 	readAt     *time.Time
 	problem    string
-	scopes     []string
-	truncated  bool
-	open       int
-	cloned     bool
+
+	// firstListedAt is when a read first listed the list, nil while none has.
+	firstListedAt *time.Time
+	scopes        []string
+	truncated     bool
+	open          int
+	cloned        bool
 }
 
 // listCaps reads what the sweep knows of every repository it reads, by repository and
@@ -57,6 +60,7 @@ func listCaps(ctx context.Context, q *queries.Queries) (map[capKey]capRow, error
 			repo: repoOf(r.RepoOwner, r.RepoName), list: List(r.List), capability: Capability(r.Capability),
 			checkedAt: r.CheckedAt, etag: r.Etag, read: Read(r.Read), readAt: r.ReadAt, problem: r.Problem,
 			scopes: nonNil(scopes), truncated: r.Truncated, open: int(r.OpenCount), cloned: r.Cloned,
+			firstListedAt: r.FirstListedAt,
 		}, nil
 	})
 	if err != nil {
@@ -71,7 +75,8 @@ func listCaps(ctx context.Context, q *queries.Queries) (map[capKey]capRow, error
 	return out, nil
 }
 
-// setCap stores c, through q: a capability or a read never set is unknown, or unread.
+// setCap stores c, through q: a capability or a read never set is unknown, or unread, and
+// a read that listed is the list's first listed read when none was before.
 func setCap(ctx context.Context, q *queries.Queries, c capRow) error {
 	if c.capability == "" {
 		c.capability = CapabilityUnknown
@@ -81,6 +86,10 @@ func setCap(ctx context.Context, q *queries.Queries, c capRow) error {
 		c.read = ReadUnread
 	}
 
+	if c.read == ReadListed && c.firstListedAt == nil {
+		c.firstListedAt = c.readAt
+	}
+
 	scopes, err := store.EncodeJSON(nonNil(c.scopes))
 	if err != nil {
 		return err
@@ -88,7 +97,7 @@ func setCap(ctx context.Context, q *queries.Queries, c capRow) error {
 
 	err = q.SetCapRead(ctx, queries.SetCapReadParams{
 		Capability: string(c.capability), CheckedAt: c.checkedAt, Etag: c.etag, Read: string(c.read), ReadAt: c.readAt,
-		Problem: c.problem, Scopes: scopes, Truncated: c.truncated, OpenCount: int64(max(c.open, 0)),
+		FirstListedAt: c.firstListedAt, Problem: c.problem, Scopes: scopes, Truncated: c.truncated, OpenCount: int64(max(c.open, 0)),
 		RepoOwner: c.repo.Owner, RepoName: c.repo.Repo, List: string(c.list),
 	})
 	if err != nil {
@@ -141,20 +150,13 @@ func (t *tally) add(other tally) {
 }
 
 // firstRead reports whether a read of the list whose row was c, before the read, is its
-// first: no read of it has listed its alerts yet (unread, or only off, refused, not found,
-// refused for want of a scope, or failed before any read said anything of it). What such
-// a read finds open was there already, and is summed up, never announced one by one.
+// first: no read of it there has ever listed its alerts (security_repo_caps.first_listed_at),
+// as for a repository newly followed, a list GitHub just turned on, one only ever refused,
+// or the generic secrets just turned on again. What such a read finds open was there
+// already, and is summed up, never announced one by one. A list that listed before, and was
+// refused or failed since, lists no first read.
 func firstRead(c capRow) bool {
-	switch c.read {
-	case ReadListed:
-		return false
-	case ReadFailed:
-		return c.checkedAt == nil
-	case ReadUnread, ReadDisabled, ReadRefused, ReadNotFound, ReadNeedsScope:
-		return true
-	default:
-		return true
-	}
+	return c.firstListedAt == nil
 }
 
 // storedAlert decodes a stored alert of r, as a read is reconciled with it.
@@ -292,11 +294,14 @@ func closeUnlisted(
 }
 
 // resolveFixes resolves, through q at now, each fix of kind on r not yet resolved whose
-// card has no alert left open there, as a complete read of the kind's list leaves it, and
-// returns those whose alerts closed, among closed, the alerts that read closed. A fix whose
-// alerts closed before is resolved too, with nothing to tell.
+// card, one owns says the read's list holds, has an alert stored there and none left open,
+// as a complete read of that list leaves it, and returns those whose alerts closed, among
+// closed, the alerts that read closed. A fix whose alerts closed before is resolved too,
+// with nothing to tell; one whose alert no read has stored yet, as a generic secret's
+// before the generic secrets' read, waits for one.
 func resolveFixes(
-	ctx context.Context, q *queries.Queries, r repo.Name, kind Kind, closed []changedAlert, now time.Time,
+	ctx context.Context, q *queries.Queries, r repo.Name, kind Kind, owns func(group string) bool,
+	closed []changedAlert, now time.Time,
 ) ([]fixedAlerts, error) {
 	fixes, err := q.ListUnresolvedFixes(ctx)
 	if err != nil {
@@ -312,7 +317,7 @@ func resolveFixes(
 
 	for _, f := range fixes {
 		fix := decodeFix(f)
-		if fix.kind != kind || fix.repo.Key() != r.Key() || fixStillOpen(fix, stored) {
+		if fix.kind != kind || fix.repo.Key() != r.Key() || !owns(fix.group) || !fixDone(fix, stored) {
 			continue
 		}
 
@@ -341,20 +346,29 @@ func closedFor(fix fixRow, closed []changedAlert) []changedAlert {
 	return out
 }
 
-// fixStillOpen reports whether an alert of fix's card is open among stored, its
-// repository's alerts of its kind.
-func fixStillOpen(fix fixRow, stored []queries.ListRepoAlertsRow) bool {
-	return slices.ContainsFunc(stored, func(a queries.ListRepoAlertsRow) bool {
-		if a.State != stateOpen {
+// fixDone reports whether stored, its repository's alerts of its kind, hold an alert of
+// fix's card, and none of them open.
+func fixDone(fix fixRow, stored []queries.ListRepoAlertsRow) bool {
+	var found bool
+
+	for _, a := range stored {
+		of := a.GroupKey == fix.group
+		if fix.kind == KindSecretScanning {
+			of = int(a.Number) == fix.alertNumber
+		}
+
+		if !of {
+			continue
+		}
+
+		if a.State == stateOpen {
 			return false
 		}
 
-		if fix.kind == KindSecretScanning {
-			return int(a.Number) == fix.alertNumber
-		}
+		found = true
+	}
 
-		return a.GroupKey == fix.group
-	})
+	return found
 }
 
 // stateOpen is an open alert's state, as security_alerts stores it.

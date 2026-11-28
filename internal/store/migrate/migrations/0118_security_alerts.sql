@@ -2,7 +2,7 @@
 -- fixes launched for them, and the user's own triage of them.
 --
 -- The conventions are 0100_settings's. The secalerts package owns security_alerts,
--- security_repo_caps, security_fixes, and security_triage.
+-- security_repo_caps, security_fixes, security_merges, and security_triage.
 
 -- == secalerts ===========================================================================
 
@@ -73,7 +73,11 @@ CREATE INDEX security_alerts_groups ON security_alerts (kind, group_key) WHERE s
 --
 -- read is how the last read went ('unread' before one, 'listed', 'disabled', 'refused',
 -- 'not-found', 'needs-scope', or 'failed'), read_at when, and problem GitHub's words, or the
--- app's, for a read that didn't list ('' for one that did). scopes are, for a read GitHub
+-- app's, for a read that didn't list ('' for one that did). first_listed_at is when a read
+-- first listed the list there, NULL while none has: what a later read finds open was there
+-- already only when none has, which is how a repository newly followed, or a list GitHub
+-- just turned on, is told apart. It is forgotten for the generic secrets while their switch
+-- is off. scopes are, for a read GitHub
 -- refused for want of a scope, those it takes the read with, a JSON array of strings, any
 -- one of which `gh auth refresh -s <scope>` grants. truncated reports more open than the
 -- read lists, and open_count is how many GitHub counts open. cloned reports a repository
@@ -88,6 +92,7 @@ CREATE TABLE security_repo_caps (
     read       TEXT     NOT NULL DEFAULT 'unread'
         CHECK (read IN ('unread', 'listed', 'disabled', 'refused', 'not-found', 'needs-scope', 'failed')),
     read_at    DATETIME,
+    first_listed_at DATETIME,
     problem    TEXT     NOT NULL DEFAULT '',
     scopes     TEXT     NOT NULL DEFAULT '[]' CHECK (json_valid(scopes) AND json_type(scopes) = 'array'),
     truncated  BOOLEAN  NOT NULL DEFAULT 0 CHECK (truncated IN (0, 1)),
@@ -104,9 +109,10 @@ CREATE TABLE security_repo_caps (
 -- isn't known, and launched_at when the launch started.
 --
 -- pr_number is the fix's pull request once the sweep found it (0 before), pr_state its
--- state ('open', 'closed', or 'merged'; '' before), and merged_at when it merged. closed_at
--- is when the alert it fixes closed, which leaves the fix resolved: the sweep stops asking
--- about its branch.
+-- state ('open', 'closed', or 'merged'; '' before), merged_at when it merged, and
+-- pr_closed_at when the sweep first found it closed unmerged, NULL unless it is. closed_at
+-- is when the fix was resolved: its alerts closed, or its branch's newest pull request stayed
+-- closed unmerged for a day. The sweep then stops asking about its branch.
 CREATE TABLE security_fixes (
     id           INTEGER  PRIMARY KEY,
     kind         TEXT     NOT NULL CHECK (kind IN ('dependabot', 'code-scanning', 'secret-scanning')),
@@ -120,8 +126,30 @@ CREATE TABLE security_fixes (
     pr_number    INTEGER  NOT NULL DEFAULT 0 CHECK (pr_number >= 0),
     pr_state     TEXT     NOT NULL DEFAULT '' CHECK (pr_state IN ('', 'open', 'closed', 'merged')),
     merged_at    DATETIME,
+    pr_closed_at DATETIME,
     closed_at    DATETIME,
-    UNIQUE (repo_owner, repo_name, task_branch)
+    UNIQUE (repo_owner, repo_name, task_branch),
+    CHECK ((pr_state = 'closed') = (pr_closed_at IS NOT NULL))
+);
+
+-- A pull request related to an alert that the app saw merge: through the inbox (its merge,
+-- the review sheet's, or a read that found it merged) or a sweep's own read. Its row shows
+-- the alert waiting for GitHub from the merge until the alert closes, and says so a day on;
+-- a pull request that bumped the package and left the inbox with its merge is known only
+-- here. number is its number in the repository, merged_at GitHub's time for the merge (NULL
+-- when not known), and seen_at when the app learned of it. pull is what the row says of it
+-- (how it relates, its title and page, the version it bumps to), a JSON object, and cards
+-- the keys of the cards it relates to, a JSON array of strings. A merge is forgotten once no
+-- card it relates to has an alert open on its repository.
+CREATE TABLE security_merges (
+    repo_owner TEXT     NOT NULL COLLATE NOCASE CHECK (repo_owner <> ''),
+    repo_name  TEXT     NOT NULL COLLATE NOCASE CHECK (repo_name <> ''),
+    number     INTEGER  NOT NULL CHECK (number > 0),
+    merged_at  DATETIME,
+    seen_at    DATETIME NOT NULL,
+    pull       TEXT     NOT NULL DEFAULT '{}' CHECK (json_valid(pull) AND json_type(pull) = 'object'),
+    cards      TEXT     NOT NULL DEFAULT '[]' CHECK (json_valid(cards) AND json_type(cards) = 'array'),
+    PRIMARY KEY (repo_owner, repo_name, number)
 );
 
 -- The user's own triage of the Security tab, on this Mac alone (GitHub never hears): a card

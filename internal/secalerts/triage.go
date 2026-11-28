@@ -239,15 +239,10 @@ func activeTriage(triage map[triageKey]triageRow, of TargetOf, key string, now t
 }
 
 // pruneTriage forgets the snoozes that have ended at now, and the triage of every card and
-// alert no stored alert keys any more, through q.
-func pruneTriage(ctx context.Context, q *queries.Queries, now time.Time) error {
+// alert none of keys, every stored alert's, keys any more, through q.
+func pruneTriage(ctx context.Context, q *queries.Queries, keys []queries.ListAlertKeysRow, now time.Time) error {
 	if _, err := q.PruneSnoozes(ctx, &now); err != nil {
 		return fmt.Errorf("forget the snoozes that ended: %w", err)
-	}
-
-	keys, err := q.ListAlertKeys(ctx)
-	if err != nil {
-		return fmt.Errorf("read the alerts' keys: %w", err)
 	}
 
 	live := map[triageKey]bool{}

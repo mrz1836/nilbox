@@ -3,6 +3,7 @@ package secalerts
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"fmt"
 	"maps"
 	"slices"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/repo"
+	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
 	"github.com/mrz1836/nilbox/internal/store"
 )
 
@@ -71,22 +73,14 @@ func (s *Service) rememberRelated(related map[pullKey]relatedPull) {
 	maps.DeleteFunc(s.related, func(_ pullKey, r relatedPull) bool { return now.Sub(r.seen) > RereadFor })
 }
 
-// mergedSince returns the related merges the app saw since cutoff, on the real clock.
-func (s *Service) mergedSince(cutoff time.Time) map[pullKey]mergedPull {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	maps.DeleteFunc(s.merged, func(_ pullKey, m mergedPull) bool { return m.at.Before(cutoff) })
-
-	return maps.Clone(s.merged)
-}
-
-// relatedMerges keeps the merges among pulls that relate to an alert on a repository the
-// sweep reads, so the rows show them merged at once, and returns those repositories, with
-// the kinds of alert each merge relates to, to read again. A merge relates by the fix
-// whose pull request it is, by the open alert whose Dependabot update names it, or by what
-// a view last related it to, as for a pull request that bumped the package and has left
-// the inbox since. One that merged RereadFor ago or more is left to the regular sweep.
+// relatedMerges records the merges among pulls that relate to an alert on a repository the
+// sweep reads (security_merges), so the rows show them merged until the alert closes, and
+// returns the repositories of those it hadn't recorded, with the kinds of alert each merge
+// relates to, to read again. A merge relates by the fix whose pull request it is, by the
+// open alert whose Dependabot update names it, or by what a view last related it to, as
+// for a pull request that bumped the package and has left the inbox since. A merge already
+// recorded, as the inbox's merge that a sweep then reads merged, starts no re-reads again,
+// and one that merged RereadFor ago or more is left to the regular sweep.
 func (s *Service) relatedMerges(ctx context.Context, pulls []MergedPull) ([]rereadRepo, error) {
 	if len(pulls) == 0 {
 		return nil, nil
@@ -97,51 +91,182 @@ func (s *Service) relatedMerges(ctx context.Context, pulls []MergedPull) ([]rere
 		return nil, err
 	}
 
+	merges := s.relatedOf(pulls, cards)
+
+	var fresh []mergeRecord
+
+	err = store.InTx(ctx, s.db, func(tx *sql.Tx) error {
+		var addErr error
+
+		fresh, addErr = addMerges(ctx, s.q.WithTx(tx), merges, s.now())
+
+		return addErr
+	})
+	if err != nil {
+		return nil, err
+	}
+
 	byRepo := map[string]*rereadRepo{}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	for _, p := range pulls {
-		related := s.keepMerged(p, cards[keyOfPull(p.Repo, p.Number)])
-		if len(related) == 0 {
+	for _, m := range fresh {
+		if !m.at.IsZero() && s.now().Sub(m.at.UTC()) >= RereadFor {
 			continue
 		}
 
-		r, ok := byRepo[p.Repo.Key()]
+		r, ok := byRepo[m.repo.Key()]
 		if !ok {
-			r = &rereadRepo{repo: p.Repo}
-			byRepo[p.Repo.Key()] = r
+			r = &rereadRepo{repo: m.repo}
+			byRepo[m.repo.Key()] = r
 		}
 
-		r.addKinds(related)
+		r.addKinds(m.cards)
 	}
 
 	return rereadsOf(byRepo), nil
 }
 
-// keepMerged keeps p, a merge, among the merges seen, when it relates to a card, by cards,
-// what the tables relate it to, or by what a view last related it to, and returns the keys
-// of those cards, none for a merge that relates to none or merged RereadFor ago or more.
-// The caller holds s.mu.
-func (s *Service) keepMerged(p MergedPull, cards map[string]bool) map[string]bool {
-	k := keyOfPull(p.Repo, p.Number)
+// mergeRecord is a related merge to record: its pull request, when it merged (zero when
+// not known), what a row says of it, and the keys of the cards it relates to.
+type mergeRecord struct {
+	repo  repo.Name
+	at    time.Time
+	pull  PullContext
+	cards map[string]bool
+}
 
-	r, viewed := s.related[k]
-	if viewed {
-		cards = mergeCards(cards, r.cards)
+// relatedOf returns the merges among pulls that relate to a card, by cards, what the tables
+// relate each to, or by what a view last related it to.
+func (s *Service) relatedOf(pulls []MergedPull, cards map[pullKey]map[string]bool) []mergeRecord {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var out []mergeRecord
+
+	for _, p := range pulls {
+		k := keyOfPull(p.Repo, p.Number)
+
+		related := cards[k]
+
+		r, viewed := s.related[k]
+		if viewed {
+			related = mergeCards(related, r.cards)
+		}
+
+		if len(related) == 0 {
+			continue
+		}
+
+		pull := r.pull
+		pull.Number, pull.State, pull.MergedAt = p.Number, PullMerged, formatTime(timeOrNil(p.At))
+		pull.By, pull.URL = byOf(pull.By, related), cmp.Or(pull.URL, github.PullURL(p.Repo, p.Number))
+		out = append(out, mergeRecord{repo: p.Repo, at: p.At, pull: pull, cards: related})
 	}
 
-	if len(cards) == 0 || !p.At.IsZero() && s.now().Sub(p.At.UTC()) >= RereadFor {
-		return nil
+	return out
+}
+
+// addMerges records merges through q, seen at now, and returns those not recorded before.
+func addMerges(ctx context.Context, q *queries.Queries, merges []mergeRecord, now time.Time) ([]mergeRecord, error) {
+	var fresh []mergeRecord
+
+	for _, m := range merges {
+		pull, err := store.EncodeJSON(m.pull)
+		if err != nil {
+			return nil, err
+		}
+
+		cards, err := store.EncodeJSON(slices.Sorted(maps.Keys(m.cards)))
+		if err != nil {
+			return nil, err
+		}
+
+		n, err := q.AddMerge(ctx, queries.AddMergeParams{
+			RepoOwner: m.repo.Owner, RepoName: m.repo.Repo, Number: int64(m.pull.Number), MergedAt: timeOrNil(m.at),
+			SeenAt: now, Pull: pull, Cards: cards,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("record the merge of %s#%d: %w", m.repo, m.pull.Number, err)
+		}
+
+		if n > 0 {
+			fresh = append(fresh, m)
+		}
 	}
 
-	pull := r.pull
-	pull.Number, pull.State, pull.MergedAt = p.Number, PullMerged, formatTime(timeOrNil(p.At))
-	pull.By, pull.URL = byOf(pull.By, cards), cmp.Or(pull.URL, github.PullURL(p.Repo, p.Number))
-	s.merged[k] = mergedPull{at: time.Now(), pull: pull, cards: cards}
+	return fresh, nil
+}
 
-	return cards
+// readMerges reads the related merges recorded, by pull request.
+func (s *Service) readMerges(ctx context.Context) (map[pullKey]mergedPull, error) {
+	rows, err := s.q.ListMerges(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read the merges seen: %w", err)
+	}
+
+	out := make(map[pullKey]mergedPull, len(rows))
+
+	for _, r := range rows {
+		m, decodeErr := decodeMerge(r)
+		if decodeErr != nil {
+			return nil, decodeErr
+		}
+
+		out[keyOfPull(repoOf(r.RepoOwner, r.RepoName), int(r.Number))] = m
+	}
+
+	return out, nil
+}
+
+// decodeMerge decodes one recorded merge: merged, at GitHub's time when known.
+func decodeMerge(r queries.SecurityMerge) (mergedPull, error) {
+	pull, err := store.DecodeJSON[PullContext](r.Pull)
+	if err != nil {
+		return mergedPull{}, fmt.Errorf("read the merge of %s/%s#%d: %w", r.RepoOwner, r.RepoName, r.Number, err)
+	}
+
+	keys, err := store.DecodeJSON[[]string](r.Cards)
+	if err != nil {
+		return mergedPull{}, fmt.Errorf("read the merge of %s/%s#%d: %w", r.RepoOwner, r.RepoName, r.Number, err)
+	}
+
+	cards := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		cards[k] = true
+	}
+
+	pull.Number, pull.State = int(r.Number), PullMerged
+	pull.MergedAt = cmp.Or(formatTime(r.MergedAt), pull.MergedAt)
+
+	return mergedPull{pull: pull, cards: cards}, nil
+}
+
+// pruneMerges forgets, through q, each merge no card it relates to has an alert open for on
+// its repository, by open, the keys of the open alerts' cards on each repository.
+func pruneMerges(ctx context.Context, q *queries.Queries, open map[string]map[string]bool) error {
+	merges, err := q.ListMerges(ctx)
+	if err != nil {
+		return fmt.Errorf("read the merges seen: %w", err)
+	}
+
+	for _, m := range merges {
+		keys, decodeErr := store.DecodeJSON[[]string](m.Cards)
+		if decodeErr != nil {
+			return fmt.Errorf("read the merge of %s/%s#%d: %w", m.RepoOwner, m.RepoName, m.Number, decodeErr)
+		}
+
+		r := repoOf(m.RepoOwner, m.RepoName).Key()
+
+		if slices.ContainsFunc(keys, func(k string) bool { return open[r][k] }) {
+			continue
+		}
+
+		err = q.DeleteMerge(ctx, queries.DeleteMergeParams{RepoOwner: m.RepoOwner, RepoName: m.RepoName, Number: m.Number})
+		if err != nil {
+			return fmt.Errorf("forget the merge of %s/%s#%d: %w", m.RepoOwner, m.RepoName, m.Number, err)
+		}
+	}
+
+	return nil
 }
 
 // addKinds adds the kinds of alert the cards keyed in cards are of, but a secret's, which
@@ -267,9 +392,9 @@ func kindOfCard(key string) Kind {
 // Dependabot alerts, all of them in one query, and its code scanning list, a sweep of them
 // alone that waits for the one running and never syncs the set. It returns the keys of the
 // repositories that still have an open alert of a kind they were read again for. While the
-// switch is off it reads nothing, and returns none.
+// switch is off it reads nothing, and returns none, so the Sweeper drops them.
 func (s *Service) reread(ctx context.Context, due []rereadRepo) (map[string]bool, error) {
-	if len(due) == 0 {
+	if len(due) == 0 || !s.switchedOn(ctx) {
 		return map[string]bool{}, nil
 	}
 
@@ -282,7 +407,19 @@ func (s *Service) reread(ctx context.Context, due []rereadRepo) (map[string]bool
 		return nil, err
 	}
 
+	if !s.switchedOn(ctx) {
+		return map[string]bool{}, nil // turned off as it read
+	}
+
 	return s.stillOpen(ctx, only)
+}
+
+// switchedOn reports whether the Security tab's switch is on, as stored now; settings that
+// can't be read count as off.
+func (s *Service) switchedOn(ctx context.Context) bool {
+	cfg, err := s.settings.Security(ctx)
+
+	return err == nil && cfg.Enabled
 }
 
 // stillOpen returns the keys of the repositories of only that have an open alert of a kind
@@ -318,27 +455,34 @@ type rereadPlan struct {
 type rereadPlans map[string]rereadPlan
 
 // plan has each of repos read again RereadFirst from now, and every RereadEvery after that
-// until RereadFor from now, a merge into a repository already planned starting it over,
-// with the kinds of both.
+// until RereadFor from now. A merge into a repository already planned keeps its sooner
+// re-read and the later end, with the kinds of both.
 func (p rereadPlans) plan(repos []rereadRepo, now time.Time) {
 	for _, r := range repos {
-		kinds := r.kinds
+		plan := rereadPlan{repo: r.repo, kinds: r.kinds, next: now.Add(RereadFirst), until: now.Add(RereadFor)}
+
 		if was, ok := p[r.repo.Key()]; ok {
-			kinds = slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(was.kinds), kinds...))))
+			plan.kinds = slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(was.kinds), r.kinds...))))
+			plan.next = minTime(was.next, plan.next)
+			plan.until = later(was.until, plan.until)
 		}
 
-		p[r.repo.Key()] = rereadPlan{
-			repo: r.repo, kinds: kinds, next: now.Add(RereadFirst), until: now.Add(RereadFor),
-		}
+		p[r.repo.Key()] = plan
 	}
 }
 
-// due returns the repositories due to be read again at now, in order of their names.
+// due returns, once one is due at now, every repository due within RereadEvery of now, in
+// order of their names, so merges heard moments apart share one Dependabot query a round:
+// none while none is due.
 func (p rereadPlans) due(now time.Time) []rereadRepo {
 	out := []rereadRepo{}
 
+	if next := p.soonest(); next.IsZero() || next.After(now) {
+		return out
+	}
+
 	for _, key := range slices.Sorted(maps.Keys(p)) {
-		if plan := p[key]; !plan.next.After(now) {
+		if plan := p[key]; plan.next.Before(now.Add(RereadEvery)) {
 			out = append(out, rereadRepo{repo: plan.repo, kinds: plan.kinds})
 		}
 	}
@@ -346,8 +490,9 @@ func (p rereadPlans) due(now time.Time) []rereadRepo {
 	return out
 }
 
-// advance moves the repositories of due to their next re-read after now, and drops those
-// past their hour, or, when still is known, those with no alert left open to wait for.
+// advance moves the repositories of due, read at now, to their next re-read, RereadEvery
+// from now, so every repository read together is read together again, and drops those past
+// their hour, or, when still is known, those with no alert left open to wait for.
 func (p rereadPlans) advance(due []rereadRepo, still map[string]bool, now time.Time) {
 	for _, r := range due {
 		key := r.repo.Key()
@@ -357,10 +502,7 @@ func (p rereadPlans) advance(due []rereadRepo, still map[string]bool, now time.T
 			continue
 		}
 
-		plan.next = plan.next.Add(RereadEvery)
-		if !plan.next.After(now) {
-			plan.next = now.Add(RereadEvery)
-		}
+		plan.next = now.Add(RereadEvery)
 
 		if plan.next.After(plan.until) || still != nil && !still[key] {
 			delete(p, key)
@@ -370,6 +512,15 @@ func (p rereadPlans) advance(due []rereadRepo, still map[string]bool, now time.T
 
 		p[key] = plan
 	}
+}
+
+// minTime is the earlier of a and b.
+func minTime(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+
+	return a
 }
 
 // soonest is when the next re-read is due, zero for none.

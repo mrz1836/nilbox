@@ -36,13 +36,15 @@ func (s *Service) sweep(ctx context.Context, full bool) error {
 }
 
 // sweepOpts says what a sweep reads: every list again (full); with every alert it finds
-// open taken for one found on a first read, as the sweep the switch asks for when it turns
-// on (first); or the repositories of only alone, each for the kinds of alert it names, as
-// a re-read after a related merge, which never syncs the set nor prunes.
+// open taken for one found on a first read (first); or the repositories of only alone, each
+// for the kinds of alert it names, as a re-read after a related merge, which never syncs the
+// set nor prunes. switchOn is a timed sweep the switch turned on asked for as it was
+// called: should another sweep take the slot first and run that one, it reads nothing.
 type sweepOpts struct {
-	full  bool
-	first bool
-	only  map[string][]Kind
+	full     bool
+	first    bool
+	switchOn bool
+	only     map[string][]Kind
 }
 
 // sweepWith runs a sweep as opts says, as sweep does.
@@ -76,6 +78,11 @@ func (s *Service) sweepWith(ctx context.Context, opts sweepOpts) error {
 		return nil
 	}
 
+	opts, ok := s.withPending(opts)
+	if !ok {
+		return nil // another sweep, as a Check now, ran the one the switch asked for
+	}
+
 	run := &sweepRun{s: s, cfg: cfg, full: opts.full, first: opts.first, only: opts.only, now: s.now()}
 	err = run.do(swept)
 
@@ -90,6 +97,36 @@ func (s *Service) sweepWith(ctx context.Context, opts sweepOpts) error {
 	s.finish(ctx, run, err)
 
 	return err
+}
+
+// withPending is opts for the sweep that took the slot: the first after the switch turned
+// on is whichever takes it first, a full one, all it finds open summed up, the switch's ask
+// forgotten. It reports false for a timed sweep the switch asked for that another ran first.
+// A re-read takes no such ask.
+func (s *Service) withPending(opts sweepOpts) (sweepOpts, bool) {
+	if opts.only != nil {
+		return opts, true
+	}
+
+	if s.takePending() {
+		opts.full, opts.first = true, true
+
+		return opts, true
+	}
+
+	return opts, !opts.switchOn
+}
+
+// takePending reports whether a sweep the switch turned on asked for is still to run, and
+// forgets it: the sweep taking it runs it.
+func (s *Service) takePending() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	took := s.pending
+	s.pending = false
+
+	return took
 }
 
 // setStop records stop as the way to end the sweep running, nil once it ends.
@@ -145,6 +182,10 @@ type sweepRun struct {
 	only  map[string][]Kind
 	now   time.Time
 
+	// fixes are the kinds of the fixes not yet resolved on each repository, by its key, as
+	// the sweep began.
+	fixes map[string]map[Kind]bool
+
 	mu           sync.Mutex
 	changes      tally
 	failed       int
@@ -152,16 +193,30 @@ type sweepRun struct {
 	heldUntil    time.Time
 }
 
-// do runs the sweep: the repository set, Dependabot's query, the REST reads, and the
-// clean-up of what is past keeping. Clones that couldn't be listed leave the pinned
-// repositories read, the clones followed before kept, and the listing's failure returned.
+// do runs the sweep: a re-read of the repositories of r.only alone (doOnly), or the whole
+// sweep (doAll), once it knows which repositories have a fix unresolved.
 func (r *sweepRun) do(ctx context.Context) error {
+	if err := r.loadFixes(ctx); err != nil {
+		return err
+	}
+
 	if r.only != nil {
 		return r.doOnly(ctx)
 	}
 
+	return r.doAll(ctx)
+}
+
+// doAll runs the whole sweep: the repository set, Dependabot's query, the REST reads, and
+// the clean-up of what is past keeping. Clones that couldn't be listed leave the pinned
+// repositories read, the clones followed before kept, and the listing's failure returned.
+func (r *sweepRun) doAll(ctx context.Context) error {
 	set, rules, complete, failure, err := r.s.readSet(ctx)
 	if err != nil {
+		return err
+	}
+
+	if err = r.forgetGeneric(ctx); err != nil {
 		return err
 	}
 
@@ -188,6 +243,47 @@ func (r *sweepRun) do(ctx context.Context) error {
 	}
 
 	return failure
+}
+
+// forgetGeneric has the generic secrets' lists forget they ever listed while their switch
+// is off, so the read that follows it turned on again is a first read.
+func (r *sweepRun) forgetGeneric(ctx context.Context) error {
+	if r.cfg.GenericSecrets {
+		return nil
+	}
+
+	if err := r.s.q.ForgetFirstListed(ctx, string(ListGenericSecrets)); err != nil {
+		return fmt.Errorf("forget the generic secrets read: %w", err)
+	}
+
+	return nil
+}
+
+// loadFixes reads which repositories have a fix not yet resolved, of which kinds, so a read
+// of a repository without one resolves none.
+func (r *sweepRun) loadFixes(ctx context.Context) error {
+	fixes, err := r.s.q.ListUnresolvedFixes(ctx)
+	if err != nil {
+		return fmt.Errorf("read the fixes launched: %w", err)
+	}
+
+	r.fixes = map[string]map[Kind]bool{}
+
+	for _, f := range fixes {
+		key := repoOf(f.RepoOwner, f.RepoName).Key()
+		if r.fixes[key] == nil {
+			r.fixes[key] = map[Kind]bool{}
+		}
+
+		r.fixes[key][Kind(f.Kind)] = true
+	}
+
+	return nil
+}
+
+// hasFix reports whether r had a fix of kind not yet resolved as the sweep began.
+func (r *sweepRun) hasFix(name repo.Name, kind Kind) bool {
+	return r.fixes[name.Key()][kind]
 }
 
 // doOnly re-reads the repositories of r.only that the sweep reads, each for the kinds of
@@ -403,8 +499,8 @@ func (r *sweepRun) storeDependabot(
 
 	changed.merged = append(changed.merged, merged...)
 
-	if complete {
-		if changed.fixed, err = resolveFixes(ctx, q, name, KindDependabot, changed.closed, r.now); err != nil {
+	if complete && r.hasFix(name, KindDependabot) {
+		if changed.fixed, err = resolveFixes(ctx, q, name, KindDependabot, everyGroup, changed.closed, r.now); err != nil {
 			return tally{}, err
 		}
 	}
@@ -447,8 +543,9 @@ func dependabotCap(c capRow, name repo.Name, a github.RepoAlerts, listed bool, n
 func everyGroup(string) bool { return true }
 
 // recordFixPulls records, through q at now, the pull request each fix branch of r has on
-// GitHub, resolves each fix whose pull request closed unmerged, so its branch is asked
-// about no more, and returns those that newly merged, for r to be read again.
+// GitHub, resolves each fix whose branch's newest pull request has stayed closed unmerged
+// FixClosedFor, so its branch is asked about no more, and returns those that newly merged,
+// for r to be read again.
 func recordFixPulls(
 	ctx context.Context, q *queries.Queries, r repo.Name, pulls map[string]github.AlertPull, now time.Time,
 ) ([]MergedPull, error) {
@@ -484,13 +581,20 @@ func recordFixPulls(
 	return merged, nil
 }
 
-// recordFixPull records, through q at now, p, the pull request fix's branch has on GitHub,
-// resolving fix when p closed unmerged, and reports whether p newly merged.
+// FixClosedFor is how long a fix's branch's newest pull request stays closed unmerged
+// before the fix is resolved: a pull request reopened, or a new one from the branch, within
+// it is followed as ever.
+const FixClosedFor = 24 * time.Hour
+
+// recordFixPull records, through q at now, p, the newest pull request fix's branch has on
+// GitHub, with since when it has been closed unmerged, resolving fix once that is
+// FixClosedFor, and reports whether p newly merged.
 func recordFixPull(ctx context.Context, q *queries.Queries, fix fixRow, p github.AlertPull, now time.Time) (bool, error) {
 	pull := alertPull(p)
+	closedAt := closedSince(fix, pull, now)
 
 	err := q.SetFixPull(ctx, queries.SetFixPullParams{
-		PRNumber: int64(pull.Number), PRState: string(pull.State), MergedAt: timeOrNil(p.MergedAt),
+		PRNumber: int64(pull.Number), PRState: string(pull.State), MergedAt: timeOrNil(p.MergedAt), PRClosedAt: closedAt,
 		RepoOwner: fix.repo.Owner, RepoName: fix.repo.Repo, TaskBranch: fix.branch,
 	})
 	if err != nil {
@@ -501,6 +605,10 @@ func recordFixPull(ctx context.Context, q *queries.Queries, fix fixRow, p github
 	case PullMerged:
 		return fix.prState != PullMerged || fix.prNumber != pull.Number, nil
 	case PullClosed:
+		if now.Sub(*closedAt) < FixClosedFor {
+			return false, nil
+		}
+
 		if _, err = q.ResolveFix(ctx, queries.ResolveFixParams{ClosedAt: &now, ID: fix.id}); err != nil {
 			return false, fmt.Errorf("resolve the fix of %s on %s: %w", fix.repo, fix.branch, err)
 		}
@@ -510,6 +618,20 @@ func recordFixPull(ctx context.Context, q *queries.Queries, fix fixRow, p github
 		return false, nil
 	default:
 		return false, nil
+	}
+}
+
+// closedSince is since when pull, fix's branch's newest pull request as read at now, has
+// been closed unmerged: as fix recorded it, for the same pull request closed then, else now;
+// nil for one open or merged.
+func closedSince(fix fixRow, pull *Pull, now time.Time) *time.Time {
+	switch {
+	case pull.State != PullClosed:
+		return nil
+	case fix.prState == PullClosed && fix.prNumber == pull.Number && fix.prClosedAt != nil:
+		return fix.prClosedAt
+	default:
+		return &now
 	}
 }
 
@@ -546,7 +668,7 @@ func (s *Service) writeCap(ctx context.Context, c capRow) error {
 }
 
 // prune forgets, at now, the alerts GitHub closed more than ClosedKept ago, the snoozes that
-// ended, and the triage of what is gone.
+// ended, the triage of what is gone, and the merges whose alerts all closed.
 func (s *Service) prune(ctx context.Context, now time.Time) error {
 	return store.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		q := s.q.WithTx(tx)
@@ -556,8 +678,37 @@ func (s *Service) prune(ctx context.Context, now time.Time) error {
 			return fmt.Errorf("forget the alerts closed long ago: %w", err)
 		}
 
-		return pruneTriage(ctx, q, now)
+		keys, err := q.ListAlertKeys(ctx)
+		if err != nil {
+			return fmt.Errorf("read the alerts' keys: %w", err)
+		}
+
+		if err = pruneTriage(ctx, q, keys, now); err != nil {
+			return err
+		}
+
+		return pruneMerges(ctx, q, openCards(keys))
 	})
+}
+
+// openCards are the keys of the cards of the open alerts among keys, by repository key.
+func openCards(keys []queries.ListAlertKeysRow) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+
+	for _, k := range keys {
+		if k.State != stateOpen {
+			continue
+		}
+
+		r := repoOf(k.RepoOwner, k.RepoName)
+		if out[r.Key()] == nil {
+			out[r.Key()] = map[string]bool{}
+		}
+
+		out[r.Key()][cardKey(Kind(k.Kind), k.GroupKey, r, int(k.Number))] = true
+	}
+
+	return out
 }
 
 // gitHubWords returns GitHub's own words in err's answer, or err's text in words when it

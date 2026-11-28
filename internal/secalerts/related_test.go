@@ -119,3 +119,39 @@ func TestNoPullRequestRelatesWhileTheSwitchIsOff(t *testing.T) {
 
 	assert.Equal(t, Related{Pulls: []RelatedItem{}}, r.related(t), "off means no chip")
 }
+
+func TestAChipIsFixedOnlyOnceEveryAlertOfItsCardThereClosed(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.gh.setGQL(exampleRepo(), listedWith(true, 2, false,
+		depAlertWith(1, netGHSA, "HIGH", "golang.org/x/net", "RUNTIME", dependabotPull(12, "OPEN", "")),
+		depAlert(2, netGHSA, "HIGH", "golang.org/x/net")))
+	r.sweep(t)
+
+	r.items.set(inboxPull(40, 12, "Bump golang.org/x/net from 0.30.0 to 0.31.0", "dependabot/x"))
+
+	r.gh.setGQL(exampleRepo(), listedWith(true, 1, false, depAlert(2, netGHSA, "HIGH", "golang.org/x/net")))
+	r.sweep(t)
+
+	chips := chipsOn(r.related(t), 40)
+	require.Len(t, chips, 1)
+	assert.False(t, chips[0].Fixed, "the alert its update names closed, but the card has another open there")
+	assert.Equal(t, "dependabot:"+netGHSA, chips[0].CardKey, "so the card is there to open")
+	assert.Equal(t, RelatedDependabot, chips[0].By)
+}
+
+func TestAForksPullRequestIsNoFixsWhateverItsBranch(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.seedFix(t, fixSeed{kind: KindCodeScanning, group: "CodeQL/go/a", repo: exampleRepo(), branch: fixBranch})
+	r.gh.setREST(callCode, exampleRepo(), list(`W/"1"`, codeAlert(4, "go/a", "high")))
+	r.sweep(t)
+
+	fork := inboxPull(41, 20, "Stop logging the token", fixBranch)
+	fork.IsCrossRepository = true
+	r.items.set(fork)
+
+	assert.Empty(t, r.related(t).Pulls, "a fork's branch is never the task branch")
+}

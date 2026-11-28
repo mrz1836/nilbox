@@ -117,26 +117,89 @@ func TestASecretClearsOnlyOnceItIsResolvedOnGitHub(t *testing.T) {
 	assert.NotNil(t, r.fixClosedAt(t, fix))
 }
 
-func TestAFixWhosePullRequestClosedUnmergedIsResolved(t *testing.T) {
+func TestAFixWhosePullRequestStaysClosedUnmergedADayIsResolved(t *testing.T) {
 	t.Parallel()
 
 	r := newRig(t, exampleRepo())
 	fix := r.seedFix(t, fixSeed{kind: KindDependabot, group: netGHSA, repo: exampleRepo(), branch: fixBranch})
 	alert := depAlert(1, netGHSA, "HIGH", "golang.org/x/net")
+	answer := func(pull string) { r.gh.setGQL(exampleRepo(), withFixPulls(listedWith(true, 1, false, alert), pull)) }
 
-	r.gh.setGQL(exampleRepo(), withFixPulls(listedWith(true, 1, false, alert), fixPullAnswer(123, "CLOSED", "")))
+	answer(fixPullAnswer(123, "CLOSED", ""))
 	r.sweep(t)
 
-	assert.NotNil(t, r.fixClosedAt(t, fix), "closed unmerged: the fix is done with")
+	assert.Nil(t, r.fixClosedAt(t, fix), "closed unmerged just now: it may be reopened")
 	assert.Equal(t, RowToDo, rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo()).State, "the row is to do again")
+
+	r.clock.Advance(FixClosedFor - time.Hour)
+	answer(fixPullAnswer(123, "OPEN", ""))
+	r.sweep(t)
+	assert.Equal(t, RowFixOpen, rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo()).State,
+		"reopened within the day, it is followed as ever")
+
+	r.clock.Advance(time.Hour)
+	answer(fixPullAnswer(124, "CLOSED", ""))
+	r.sweep(t)
+
+	r.clock.Advance(FixClosedFor - time.Minute)
+	r.sweep(t)
+	assert.Nil(t, r.fixClosedAt(t, fix), "a day from when the newest pull request was first seen closed, not before")
+
+	r.clock.Advance(time.Minute)
+	r.sweep(t)
+	assert.NotNil(t, r.fixClosedAt(t, fix), "closed unmerged for a day: the fix is done with")
 
 	r.sweep(t)
 
 	queries, _ := r.gh.sent()
-	require.Len(t, queries, 2)
-	assert.Contains(t, queries[0], fixBranch)
-	assert.NotContains(t, queries[1], fixBranch, "its branch is asked about no more")
-	assert.Empty(t, r.notices.take()[1:], "nothing to tell of it but the alert already open")
+	assert.Contains(t, queries[len(queries)-2], fixBranch)
+	assert.NotContains(t, queries[len(queries)-1], fixBranch, "its branch is asked about no more")
+
+	for _, n := range r.notices.take()[1:] {
+		assert.NotEqual(t, NoticeFixed, n.Kind, "a fix that came to nothing is told of nowhere")
+	}
+}
+
+func TestAFixWhoseAlertsClosedBeforeIsResolvedWithoutANotice(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.gh.setGQL(exampleRepo(), listedWith(true, 1, false, depAlert(1, netGHSA, "HIGH", "golang.org/x/net")))
+	r.sweep(t)
+
+	r.gh.setGQL(exampleRepo(), listedRepo(true))
+	r.sweep(t)
+	require.Equal(t, map[int64]string{1: stateClosed}, r.alertStates(t, exampleRepo(), KindDependabot))
+	r.notices.take()
+
+	// A fix recorded once its alert had closed, as a launch that raced GitHub's close.
+	fix := r.seedFix(t, fixSeed{kind: KindDependabot, group: netGHSA, repo: exampleRepo(), branch: fixBranch})
+	r.sweep(t)
+
+	assert.NotNil(t, r.fixClosedAt(t, fix), "no alert of its card open: resolved")
+	assert.Empty(t, r.notices.take(), "with nothing to tell: none of its alerts closed now")
+}
+
+func TestAGenericSecretsFixIsResolvedByTheGenericRead(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	fix := r.seedFix(t, fixSeed{
+		kind: KindSecretScanning, group: "password", repo: exampleRepo(), alertNumber: 5, branch: fixBranch,
+	})
+	r.gh.setREST(callSecret, exampleRepo(), list(`W/"1"`))
+	r.gh.setREST(callGeneric, exampleRepo(), list(`W/"g1"`, secretAlert(5, "password")))
+	r.sweep(t)
+
+	require.Equal(t, map[int64]string{5: stateOpen}, r.alertStates(t, exampleRepo(), KindSecretScanning))
+	require.Nil(t, r.fixClosedAt(t, fix), "the default list, which never holds a generic secret, resolves nothing")
+
+	r.clock.Advance(GenericEvery)
+	r.gh.setREST(callGeneric, exampleRepo(), list(`W/"g2"`))
+	r.sweep(t)
+
+	assert.NotNil(t, r.fixClosedAt(t, fix), "the generic secrets' read no longer lists it: resolved")
+	assert.Equal(t, NoticeFixed, r.notices.take()[1].Kind)
 }
 
 func TestAFixOnAPartialReadWaits(t *testing.T) {

@@ -62,9 +62,9 @@ WHERE a.state = 'closed' AND a.closed_at >= sqlc.arg(since) AND EXISTS (
 ORDER BY a.kind, a.group_key, a.repo_owner, a.repo_name, a.number;
 
 -- name: ListAlertKeys :many
--- ListAlertKeys returns what keys every stored alert and its card, open or closed: what the
--- triage of one that is gone is pruned by.
-SELECT repo_owner, repo_name, kind, number, group_key
+-- ListAlertKeys returns what keys every stored alert and its card, open or closed, and its
+-- state: what the triage of one that is gone, and a merge whose alerts closed, are pruned by.
+SELECT repo_owner, repo_name, kind, number, group_key, state
 FROM security_alerts;
 
 -- name: PruneClosedAlerts :execrows

@@ -10,6 +10,8 @@ import (
 
 	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/reporules"
+	"github.com/mrz1836/nilbox/internal/securityprefs"
+	"github.com/mrz1836/nilbox/internal/testutil"
 )
 
 // The re-reads after a related merge, as the Service runs them: a sweep of just those
@@ -139,4 +141,74 @@ func TestASweepThatFindsARelatedMergeHasItsRepositoryReadAgain(t *testing.T) {
 		synctest.Wait()
 		assert.Equal(t, int32(4), r.gh.queries.Load(), "nothing left open to wait for: no more")
 	})
+}
+
+func TestAMergeAlreadyRecordedStartsNoReadsAgain(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.gh.setGQL(exampleRepo(), listedWith(true, 1, false, depAlertWith(1, netGHSA, "HIGH", "golang.org/x/net", "RUNTIME",
+		dependabotPull(12, "OPEN", ""))))
+	r.sweep(t)
+
+	merge := []MergedPull{{Repo: exampleRepo(), Number: 12, At: r.clock.Now()}}
+
+	got, err := r.svc.relatedMerges(t.Context(), merge)
+	require.NoError(t, err)
+	require.Len(t, got, 1, "the inbox's merge")
+
+	got, err = r.svc.relatedMerges(t.Context(), merge)
+	require.NoError(t, err)
+	assert.Empty(t, got, "the sweep then seeing it newly merged starts the hour over no more")
+}
+
+func TestAMergeOutlivesARestartAndIsForgottenOnceItsAlertCloses(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.gh.setGQL(exampleRepo(), listedWith(true, 1, false, depAlert(1, netGHSA, "HIGH", "golang.org/x/net")))
+	r.sweep(t)
+
+	r.items.set(inboxPull(42, 45, "Bump golang.org/x/net from 0.30.0 to 0.31.0", "renovate/net"))
+	require.Equal(t, RowBumped, rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo()).State)
+	r.items.set()
+
+	_, err := r.svc.relatedMerges(t.Context(), []MergedPull{{Repo: exampleRepo(), Number: 45, At: r.clock.Now()}})
+	require.NoError(t, err)
+
+	r.restart()
+	r.clock.Advance(WaitingFor)
+
+	row := rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo())
+	assert.Equal(t, RowWaiting, row.State, "the bump's merge is kept, past the hour and a restart")
+	assert.Equal(t, RelatedBump, row.Context.Pull.By)
+	assert.True(t, row.StillWaiting, "and a day on, says it is still waiting")
+
+	r.gh.setGQL(exampleRepo(), listedRepo(true))
+	r.sweep(t)
+
+	assert.Empty(t, testutil.Column[int64](t, r.svc.db, `SELECT number FROM security_merges`),
+		"once the alert closes, the merge is forgotten")
+}
+
+func TestAReadAgainReadsNothingWhileTheSwitchIsOffNorARepositoryThatLeft(t *testing.T) {
+	t.Parallel()
+
+	other := name(acmeOrg, "other-repo")
+	r := newRig(t, exampleRepo())
+	r.sweep(t)
+
+	queries := r.gh.calls.Count(callGraphQL)
+
+	still, err := r.svc.reread(t.Context(), []rereadRepo{{repo: other, kinds: []Kind{KindDependabot, KindCodeScanning}}})
+	require.NoError(t, err)
+	assert.Empty(t, still, "a repository the sweep no longer reads is read no more, and waits for nothing")
+	assert.Equal(t, queries, r.gh.calls.Count(callGraphQL))
+
+	r.settings.change(func(c *securityprefs.Config) { c.Enabled = false })
+
+	still, err = r.svc.reread(t.Context(), []rereadRepo{{repo: exampleRepo(), kinds: []Kind{KindDependabot}}})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]bool{}, still, "off: nothing is read, and none waits")
+	assert.Equal(t, queries, r.gh.calls.Count(callGraphQL))
 }

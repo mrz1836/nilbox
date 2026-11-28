@@ -393,10 +393,13 @@ func TestTheSecurityTabReadsWhatAutopilotDoesNext(t *testing.T) {
 func TestTheMenuBarsSecurityGroupIsTheCardsTheBadgeCounts(t *testing.T) {
 	t.Parallel()
 
-	asks := secalerts.Row{Owner: boundOwner, Name: boundRepo, State: secalerts.RowToDo}
+	asks := secalerts.Row{Owner: boundOwner, Name: boundRepo, State: secalerts.RowToDo, Severity: secalerts.SeverityHigh}
 	handled := secalerts.Row{Owner: boundOwner, Name: "other-repo", State: secalerts.RowDependabotOpen}
+	devAsks := secalerts.Row{
+		Owner: boundOwner, Name: "dev-repo", State: secalerts.RowToDo, Severity: secalerts.SeverityHigh, DevelopmentOnly: true,
+	}
 
-	got := securityMenu(secalerts.View{Open: []secalerts.Card{
+	got := securityMenu(secalerts.View{Enabled: true, Open: []secalerts.Card{
 		{
 			Key: boundSecretAlert, Kind: secalerts.KindSecretScanning,
 			Severity: secalerts.SeverityCritical, Title: "GitHub Personal Access Token", Asks: true,
@@ -405,14 +408,13 @@ func TestTheMenuBarsSecurityGroupIsTheCardsTheBadgeCounts(t *testing.T) {
 		{
 			Key: "dependabot:GHSA-aaaa", Kind: secalerts.KindDependabot, Severity: secalerts.SeverityHigh,
 			Title: "A flaw", Advisory: &secalerts.Advisory{Package: "golang.org/x/net"}, Asks: true,
-			Rows: []secalerts.Row{asks, handled},
+			Rows: []secalerts.Row{asks, devAsks, handled},
 		},
-		{Key: "dependabot:GHSA-low", Severity: secalerts.SeverityLow, Asks: true, Rows: []secalerts.Row{asks}},
-		{Key: "dependabot:GHSA-dev", Severity: secalerts.SeverityHigh, DevelopmentOnly: true, Asks: true},
+		{Key: "dependabot:GHSA-dev", Severity: secalerts.SeverityHigh, Rows: []secalerts.Row{devAsks, handled}},
 		{Key: "dependabot:GHSA-done", Severity: secalerts.SeverityHigh, Rows: []secalerts.Row{handled}},
 	}})
 
-	assert.Equal(t, menubar.SecurityState{Cards: []menubar.SecurityCard{
+	assert.Equal(t, menubar.SecurityState{On: true, Cards: []menubar.SecurityCard{
 		{
 			Key: boundSecretAlert, Secret: true, Severity: "critical",
 			Name: "GitHub Personal Access Token", Title: "GitHub Personal Access Token", Repos: []string{securityRepoName},
@@ -421,7 +423,8 @@ func TestTheMenuBarsSecurityGroupIsTheCardsTheBadgeCounts(t *testing.T) {
 			Key: "dependabot:GHSA-aaaa", Severity: "high", Name: "golang.org/x/net", Title: "A flaw",
 			Repos: []string{securityRepoName},
 		},
-	}}, got, "the cards that ask, in the tab's order, each with the repositories whose rows ask")
+	}}, got, "the cards the badge counts, in the tab's order, each with the repositories whose rows count: "+
+		"one asking only on a development dependency is left out")
 
 	off, err := ShellSecurity{}.State(t.Context())
 	require.NoError(t, err)

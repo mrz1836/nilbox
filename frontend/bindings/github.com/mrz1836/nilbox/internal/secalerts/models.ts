@@ -126,8 +126,11 @@ export interface Card {
     "states": StateCount[] | null;
 
     /**
-     * Asks reports a row that still asks something of the user (RowState.Asks).
+     * ToDo is how many of its rows still ask something of the user (RowState.Asks), and
+     * Asks whether one of those counts toward the badge (Row.Counts): neither low nor only
+     * on development dependencies.
      */
+    "toDo": number;
     "asks": boolean;
 
     /**
@@ -546,6 +549,12 @@ export interface Row {
     "stillWaiting": boolean;
 
     /**
+     * DevelopmentOnly reports a Dependabot row each of whose alerts is on a development
+     * dependency, which counts toward neither the badge nor the menu bar.
+     */
+    "developmentOnly": boolean;
+
+    /**
      * Alerts are its alerts, worst first, then by number.
      */
     "alerts": Alert[] | null;
@@ -860,18 +869,18 @@ export interface View {
     /**
      * Open are the cards not set aside, Snoozed those snoozed, and Dismissed those
      * dismissed, each in the Level order: leaked secrets first, then by severity, a card
-     * only on development dependencies after the others of its level, then those on more
-     * repositories, then the newest.
+     * only on development dependencies after the others of its level, then those with more
+     * repositories to do (Card.ToDo), then the newest.
      */
     "open": Card[] | null;
     "snoozed": Card[] | null;
     "dismissed": Card[] | null;
 
     /**
-     * Badge is the tab's badge: how many of the cards not set aside have a row that still
-     * asks something of the user (RowState.Asks), leaving out the low-severity cards and
-     * those only on development dependencies, so a card whose every repository is being
-     * handled stops asking. It counts the same whatever the order shown.
+     * Badge is the tab's badge: how many of the cards not set aside ask (Card.Asks), each
+     * with a row that still asks something of the user and is neither low nor only on
+     * development dependencies, so a card whose every repository is being handled stops
+     * asking. It counts the same whatever the order shown.
      */
     "badge": number;
 }

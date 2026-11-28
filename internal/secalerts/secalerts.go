@@ -137,6 +137,10 @@ type InboxPull struct {
 	// none, and AutoMerge whether GitHub's own auto-merge is on.
 	MergeBot  string
 	AutoMerge bool
+
+	// IsCrossRepository reports one from a fork, which is never a fix's: its branch,
+	// whatever its name, isn't the task branch.
+	IsCrossRepository bool
 }
 
 // Items reads the inbox's pull requests as stored, every list's, asking GitHub nothing.
@@ -229,6 +233,10 @@ type Config struct {
 	Routines Routines
 	Notices  Notices
 
+	// Home is the user's home folder, under which a folder written with ~, as a fix's task
+	// worktree may be, is read.
+	Home string
+
 	// Clock stamps every row and decides what is due; nil is the system clock. The
 	// Sweeper's waits run on the real clock.
 	Clock clock.Clock
@@ -253,6 +261,7 @@ type Service struct {
 	sessions Sessions
 	routines Routines
 	notices  Notices
+	home     string
 	clock    clock.Clock
 	events   event.Sink
 	logger   *slog.Logger
@@ -281,11 +290,8 @@ type Service struct {
 	sweepErr  error
 	heldUntil time.Time
 
-	// merged are the related pull requests the app saw merge in the last RereadFor, by
-	// repository and number, which a row shows as merged and waiting for GitHub before a
-	// sweep reads it; related is what the rows last related to an alert, by repository and
-	// number, which tells a merge of a pull request already gone from the inbox apart.
-	merged  map[pullKey]mergedPull
+	// related is what the rows last related to an alert, by repository and number, which
+	// tells a merge of a pull request already gone from the inbox apart.
 	related map[pullKey]relatedPull
 
 	// onMerged hears the related pull requests a sweep's reads found merged, for their
@@ -298,8 +304,8 @@ func NewService(cfg Config) *Service {
 	return &Service{
 		db: cfg.Pool, q: queries.New(cfg.Pool), gh: cfg.GitHub, repos: cfg.Repos, settings: cfg.Settings,
 		budget: cfg.Budget, items: cfg.Items, sessions: cfg.Sessions, routines: cfg.Routines, notices: cfg.Notices,
-		clock: clock.Or(cfg.Clock), events: event.Or(cfg.Events), logger: logging.Or(cfg.Logger),
-		running: make(chan struct{}, 1), merged: map[pullKey]mergedPull{}, related: map[pullKey]relatedPull{},
+		home: cfg.Home, clock: clock.Or(cfg.Clock), events: event.Or(cfg.Events), logger: logging.Or(cfg.Logger),
+		running: make(chan struct{}, 1), related: map[pullKey]relatedPull{},
 	}
 }
 

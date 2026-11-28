@@ -135,7 +135,9 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 
 // CheckNow sweeps at once, every list again, those GitHub said are off and those refused
 // for want of a scope included, and returns the status it leaves. One already running is
-// waited for first. While the switch is off it reads nothing.
+// waited for first. While the switch is off it reads nothing. One that takes the slot
+// before the sweep the switch turned on asked for is that sweep, all it finds summed up,
+// and no other follows it.
 func (s *Service) CheckNow(ctx context.Context) (Status, error) {
 	if err := s.sweep(ctx, true); err != nil && ctx.Err() == nil {
 		s.logger.WarnContext(ctx, "a security alerts check didn't read everything", "error", err)

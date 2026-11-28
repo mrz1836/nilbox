@@ -421,3 +421,44 @@ func TestTheSweeperTellsTheWindowOfTheSwitch(t *testing.T) {
 		assert.Equal(t, 2, f.switches, "the window and the menu bar hear the switch turned on, and off")
 	})
 }
+
+func TestMergesHeardMomentsApartShareTheirReadsAgain(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		other, third := name(acmeOrg, "other-repo"), name(acmeOrg, "third-repo")
+		f := &fakeSweeps{
+			relate: map[string][]Kind{
+				exampleRepo().Key(): {KindDependabot}, other.Key(): {KindDependabot}, third.Key(): {KindCodeScanning},
+			},
+			done: map[string]bool{},
+		}
+		w := newSweeper(f, nil)
+		stop := runSweeper(w)
+
+		defer stop()
+
+		merged := time.Now()
+		w.Merged([]MergedPull{{Repo: exampleRepo(), Number: 12, At: merged}})
+		time.Sleep(30 * time.Second)
+		w.Merged([]MergedPull{{Repo: other, Number: 3, At: time.Now()}})
+		time.Sleep(6 * time.Minute)
+		w.Merged([]MergedPull{{Repo: third, Number: 4, At: time.Now()}})
+
+		time.Sleep(2 * time.Hour)
+		synctest.Wait()
+
+		reads := f.readAgain()
+		require.Len(t, reads, 13, "one round every 5 minutes, not one for each merge: 12 for the first hour, "+
+			"then one for the last merge's few minutes past it")
+
+		for i, r := range reads {
+			assert.Equal(t, RereadFirst+time.Duration(i)*RereadEvery, r.at.Sub(merged), "re-read %d", i)
+		}
+
+		assert.Len(t, reads[0].repos, 2, "the merge 30 s later joins the first round")
+		assert.Len(t, reads[1].repos, 3, "and the one 6 minutes later the next")
+		assert.Equal(t, map[string][]Kind{third.Key(): {KindCodeScanning}}, reads[12].repos,
+			"each until its own hour is up")
+	})
+}

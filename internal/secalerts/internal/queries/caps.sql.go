@@ -52,9 +52,23 @@ func (q *Queries) EnsureCap(ctx context.Context, arg EnsureCapParams) error {
 	return err
 }
 
+const forgetFirstListed = `-- name: ForgetFirstListed :exec
+UPDATE security_repo_caps
+SET first_listed_at = NULL
+WHERE list = ?1 AND first_listed_at IS NOT NULL
+`
+
+// ForgetFirstListed forgets that a list was ever listed, on every repository: the generic
+// secrets' while their switch is off, so the read that follows it turned on again is a first
+// read, whose finds are summed up.
+func (q *Queries) ForgetFirstListed(ctx context.Context, list string) error {
+	_, err := q.db.ExecContext(ctx, forgetFirstListed, list)
+	return err
+}
+
 const listCaps = `-- name: ListCaps :many
-SELECT repo_owner, repo_name, list, capability, checked_at, etag, read, read_at, problem, scopes, truncated,
-    open_count, cloned
+SELECT repo_owner, repo_name, list, capability, checked_at, etag, read, read_at, first_listed_at, problem, scopes,
+    truncated, open_count, cloned
 FROM security_repo_caps
 ORDER BY repo_owner, repo_name, list
 `
@@ -79,6 +93,7 @@ func (q *Queries) ListCaps(ctx context.Context) ([]SecurityRepoCap, error) {
 			&i.Etag,
 			&i.Read,
 			&i.ReadAt,
+			&i.FirstListedAt,
 			&i.Problem,
 			&i.Scopes,
 			&i.Truncated,
@@ -105,26 +120,28 @@ SET capability = ?1,
     etag = ?3,
     read = ?4,
     read_at = ?5,
-    problem = ?6,
-    scopes = ?7,
-    truncated = ?8,
-    open_count = ?9
-WHERE repo_owner = ?10 AND repo_name = ?11 AND list = ?12
+    first_listed_at = ?6,
+    problem = ?7,
+    scopes = ?8,
+    truncated = ?9,
+    open_count = ?10
+WHERE repo_owner = ?11 AND repo_name = ?12 AND list = ?13
 `
 
 type SetCapReadParams struct {
-	Capability string
-	CheckedAt  *time.Time
-	Etag       string
-	Read       string
-	ReadAt     *time.Time
-	Problem    string
-	Scopes     string
-	Truncated  bool
-	OpenCount  int64
-	RepoOwner  string
-	RepoName   string
-	List       string
+	Capability    string
+	CheckedAt     *time.Time
+	Etag          string
+	Read          string
+	ReadAt        *time.Time
+	FirstListedAt *time.Time
+	Problem       string
+	Scopes        string
+	Truncated     bool
+	OpenCount     int64
+	RepoOwner     string
+	RepoName      string
+	List          string
 }
 
 // SetCapRead records how a read of one of a repository's lists went, and what it learned
@@ -136,6 +153,7 @@ func (q *Queries) SetCapRead(ctx context.Context, arg SetCapReadParams) error {
 		arg.Etag,
 		arg.Read,
 		arg.ReadAt,
+		arg.FirstListedAt,
 		arg.Problem,
 		arg.Scopes,
 		arg.Truncated,

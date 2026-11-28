@@ -42,7 +42,7 @@ func (q *Queries) CloseAlert(ctx context.Context, arg CloseAlertParams) (int64, 
 }
 
 const listAlertKeys = `-- name: ListAlertKeys :many
-SELECT repo_owner, repo_name, kind, number, group_key
+SELECT repo_owner, repo_name, kind, number, group_key, state
 FROM security_alerts
 `
 
@@ -52,10 +52,11 @@ type ListAlertKeysRow struct {
 	Kind      string
 	Number    int64
 	GroupKey  string
+	State     string
 }
 
-// ListAlertKeys returns what keys every stored alert and its card, open or closed: what the
-// triage of one that is gone is pruned by.
+// ListAlertKeys returns what keys every stored alert and its card, open or closed, and its
+// state: what the triage of one that is gone, and a merge whose alerts closed, are pruned by.
 func (q *Queries) ListAlertKeys(ctx context.Context) ([]ListAlertKeysRow, error) {
 	rows, err := q.db.QueryContext(ctx, listAlertKeys)
 	if err != nil {
@@ -71,6 +72,7 @@ func (q *Queries) ListAlertKeys(ctx context.Context) ([]ListAlertKeysRow, error)
 			&i.Kind,
 			&i.Number,
 			&i.GroupKey,
+			&i.State,
 		); err != nil {
 			return nil, err
 		}

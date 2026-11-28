@@ -283,11 +283,11 @@ func (r *sweepRun) storeList(
 	switch {
 	case err == nil:
 		changed, recErr := reconcile(ctx, q, c.repo, c.list.Kind(), got.rows, !got.truncated, owns, r.now, first)
-		if recErr != nil || got.truncated {
+		if recErr != nil || got.truncated || !r.hasFix(c.repo, c.list.Kind()) {
 			return changed, recErr
 		}
 
-		changed.fixed, recErr = resolveFixes(ctx, q, c.repo, c.list.Kind(), changed.closed, r.now)
+		changed.fixed, recErr = resolveFixes(ctx, q, c.repo, c.list.Kind(), owns, changed.closed, r.now)
 
 		return changed, recErr
 	case errors.Is(err, github.ErrNotModified):

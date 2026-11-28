@@ -202,7 +202,7 @@ func inboxPulls(snap inbox.Snapshot) []secalerts.InboxPull {
 			owner, name, _ := strings.Cut(it.Repo, "/")
 			p := secalerts.InboxPull{
 				ItemID: it.ID, Repo: repo.Name{Owner: owner, Repo: name}, Number: it.Number, Title: it.Title, URL: it.URL,
-				Branch: it.Branch,
+				Branch: it.Branch, IsCrossRepository: it.IsCrossRepository,
 			}
 
 			if d := it.Details; d != nil {
@@ -265,17 +265,19 @@ func liveSessions(snap sessions.Snapshot, home string) []secalerts.LiveSession {
 
 // secalertsRoutines reads what Autopilot does on the Security tab's related pull requests
 // (secalerts.Routines): a routine's match open on the item, at its step, else the routine
-// due to run next there, as the ⚡ chip says them; none while Autopilot is off.
+// due to run next there, as the ⚡ chip says them; none while Autopilot is off, as its own
+// settings say, read from the prefs alone.
 type secalertsRoutines struct {
-	routines *autopilot.Service
+	routines  *autopilot.Service
+	autopilot autopilotPrefs
 }
 
 // OnItems returns what Autopilot does, or does next, on the items with ids.
 func (r secalertsRoutines) OnItems(ctx context.Context, ids []int64) (map[int64]secalerts.RoutineOn, error) {
 	out := map[int64]secalerts.RoutineOn{}
 
-	g, err := r.routines.Glance(ctx)
-	if err != nil || !g.On {
+	cfg, err := r.autopilot.Autopilot(ctx)
+	if err != nil || !cfg.Enabled {
 		return out, err
 	}
 
@@ -427,12 +429,13 @@ func (s ShellSecurity) State(ctx context.Context) (menubar.SecurityState, error)
 }
 
 // securityMenu is the menu bar's group of view: its open cards the badge counts, in the
-// tab's Level order, worst first.
+// tab's Level order, worst first, each with the repositories whose rows count, the switch
+// as the view says it.
 func securityMenu(view secalerts.View) menubar.SecurityState {
-	out := menubar.SecurityState{Cards: []menubar.SecurityCard{}}
+	out := menubar.SecurityState{On: view.Enabled, Cards: []menubar.SecurityCard{}}
 
 	for _, c := range view.Open {
-		if c.Asks && c.Severity != secalerts.SeverityLow && !c.DevelopmentOnly {
+		if c.Asks {
 			out.Cards = append(out.Cards, menuCard(c))
 		}
 	}
@@ -456,7 +459,7 @@ func menuCard(c secalerts.Card) menubar.SecurityCard {
 	}
 
 	for _, r := range c.Rows {
-		if r.State.Asks() {
+		if r.Counts() {
 			card.Repos = append(card.Repos, r.Owner+"/"+r.Name)
 		}
 	}

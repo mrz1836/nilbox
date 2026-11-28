@@ -26,7 +26,9 @@ export function Cards(): $CancellablePromise<$models.View> {
 /**
  * CheckNow sweeps at once, every list again, those GitHub said are off and those refused
  * for want of a scope included, and returns the status it leaves. One already running is
- * waited for first. While the switch is off it reads nothing.
+ * waited for first. While the switch is off it reads nothing. One that takes the slot
+ * before the sweep the switch turned on asked for is that sweep, all it finds summed up,
+ * and no other follows it.
  */
 export function CheckNow(): $CancellablePromise<$models.Status> {
     return $Call.ByID(35796176);

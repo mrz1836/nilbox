@@ -120,11 +120,9 @@ func keyOfPull(r repo.Name, number int) pullKey {
 	return pullKey{repo: r.Key(), number: number}
 }
 
-// mergedPull is a related pull request the app saw merge: when, on the real clock the
-// re-reads wait on; what it was, merged, at GitHub's time for the merge; and the keys of
-// the cards it related to.
+// mergedPull is a related pull request the app saw merge (security_merges): what it was,
+// merged, at GitHub's time for the merge, and the keys of the cards it related to.
 type mergedPull struct {
-	at    time.Time
 	pull  PullContext
 	cards map[string]bool
 }
@@ -149,6 +147,7 @@ type fixRow struct {
 	prNumber    int
 	prState     PullState
 	mergedAt    *time.Time
+	prClosedAt  *time.Time
 }
 
 // decodeFix converts one stored fix.
@@ -156,7 +155,7 @@ func decodeFix(f queries.SecurityFix) fixRow {
 	return fixRow{
 		id: f.ID, kind: Kind(f.Kind), group: f.GroupKey, repo: repoOf(f.RepoOwner, f.RepoName),
 		alertNumber: int(f.AlertNumber), branch: f.TaskBranch, worktree: f.Worktree, prNumber: int(f.PRNumber),
-		prState: PullState(f.PRState), mergedAt: f.MergedAt,
+		prState: PullState(f.PRState), mergedAt: f.MergedAt, prClosedAt: f.PRClosedAt,
 	}
 }
 
@@ -192,6 +191,9 @@ type rowFacts struct {
 	merged   map[pullKey]mergedPull
 	now      time.Time
 	related  map[pullKey]relatedPull
+
+	// home is the user's home folder, which a folder written with ~ is read under.
+	home string
 }
 
 // noFacts are the facts of a view that reads none: every row to do, snoozed, or dismissed.
@@ -215,13 +217,28 @@ func (f *rowFacts) relate(r repo.Name, p PullContext, key string) {
 	f.related[k] = got
 }
 
-// readFacts reads the facts the rows of alerts read, at now: the fixes, the inbox's pull
-// requests, the sessions running, and the merges seen, then what Autopilot does on the pull
+// readFacts reads the facts the rows of alerts read, at now: those both the rows and the
+// chips read (baseFacts), then the sessions running and what Autopilot does on the pull
 // requests related to any of alerts. A source that can't be read is logged and read as
-// saying nothing, so the view still shows every alert; only the fixes, which the app keeps
-// itself, fail it.
+// saying nothing, so the view still shows every alert; only what the app keeps itself, the
+// fixes and the merges, fails it.
 func (s *Service) readFacts(ctx context.Context, alerts []shownAlert, now time.Time) (*rowFacts, error) {
+	f, err := s.baseFacts(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+
+	f.sessions = s.readSessions(ctx)
+	f.routines = s.readRoutines(ctx, f.relatedItems(alerts))
+
+	return f, nil
+}
+
+// baseFacts reads, at now, what both the rows and the chips read: the fixes not resolved,
+// the merges recorded, and the inbox's pull requests.
+func (s *Service) baseFacts(ctx context.Context, now time.Time) (*rowFacts, error) {
 	f := noFacts(now)
+	f.home = s.home
 
 	fixes, err := s.q.ListUnresolvedFixes(ctx)
 	if err != nil {
@@ -232,10 +249,11 @@ func (s *Service) readFacts(ctx context.Context, alerts []shownAlert, now time.T
 		f.fixes = append(f.fixes, decodeFix(row))
 	}
 
+	if f.merged, err = s.readMerges(ctx); err != nil {
+		return nil, err
+	}
+
 	f.addPulls(s.readPulls(ctx))
-	f.sessions = s.readSessions(ctx)
-	f.merged = s.mergedSince(time.Now().Add(-RereadFor))
-	f.routines = s.readRoutines(ctx, f.relatedItems(alerts))
 
 	return f, nil
 }
@@ -436,14 +454,14 @@ func (f *rowFacts) fixesOf(alerts []shownAlert) []fixRow {
 }
 
 // fixPull is the pull request a fix opened: the one the sweep found from its branch, or
-// else the inbox's pull request from that branch, open.
+// else the inbox's pull request from that branch, open, never one from a fork.
 func (f *rowFacts) fixPull(fix fixRow) (PullContext, bool) {
 	if fix.prNumber > 0 {
 		return f.pullContext(fix.repo, fix.prNumber, RelatedFix, cmp.Or(fix.prState, PullOpen), formatTime(fix.mergedAt)), true
 	}
 
 	for _, p := range f.pulls[fix.repo.Key()] {
-		if p.Branch == fix.branch {
+		if p.Branch == fix.branch && !p.IsCrossRepository {
 			return f.pullContext(fix.repo, p.Number, RelatedFix, PullOpen, ""), true
 		}
 	}
@@ -512,11 +530,9 @@ func bumpsPast(u bump.Update, a shownAlert) bool {
 }
 
 // rowContexts works out every context that applies to alerts, one repository's on a card,
-// in the place at, in the order of RowState: the first sets the row's state, the rest are
+// whose related pull requests are pulls, in the place at, in the order of RowState: the first sets the row's state, the rest are
 // its lines. A row nothing applies to is to do.
-func (f *rowFacts) rowContexts(alerts []shownAlert, at place, p placing) []Context {
-	pulls := f.relatedPulls(alerts)
-
+func (f *rowFacts) rowContexts(alerts []shownAlert, pulls []PullContext, at place, p placing) []Context {
 	out := f.fixSessions(alerts, pulls)
 	out = append(out, f.pullSessions(pulls)...)
 	out = append(out, f.pullRoutines(pulls)...)
@@ -599,17 +615,30 @@ func (f *rowFacts) fixSessions(alerts []shownAlert, pulls []PullContext) []Conte
 	return out
 }
 
-// sessionsIn are the sessions running in fix's task worktree, on its repository.
+// sessionsIn are the sessions running in fix's task worktree, on its repository, the two
+// folders compared absolute, each written with ~ or not.
 func (f *rowFacts) sessionsIn(fix fixRow) []LiveSession {
 	var out []LiveSession
 
+	worktree := f.absolute(fix.worktree)
+
 	for _, s := range f.sessions {
-		if s.Repo.Key() == fix.repo.Key() && paths.Same(s.Dir, fix.worktree) {
+		if s.Repo.Key() == fix.repo.Key() && paths.Same(f.absolute(s.Dir), worktree) {
 			out = append(out, s)
 		}
 	}
 
 	return out
+}
+
+// absolute is dir with a leading ~ read under the home folder, or as it is when it can't
+// be.
+func (f *rowFacts) absolute(dir string) string {
+	if abs, err := paths.ExpandHome(dir, f.home); err == nil {
+		return abs
+	}
+
+	return dir
 }
 
 // fixPullIn is the pull request fix opened, as pulls, the row's related pull requests,

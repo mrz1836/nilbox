@@ -2,6 +2,7 @@ package secalerts
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -553,6 +554,7 @@ func (f *fakeNotices) take() []Notice {
 // rig is a Service over a fresh database and the fakes, with the switch on.
 type rig struct {
 	svc      *Service
+	gitHub   GitHub
 	gh       *fakeGitHub
 	repos    *fakeRepos
 	settings *fakeSettings
@@ -586,13 +588,25 @@ func newRig(t *testing.T, clones ...repo.Name) *rig {
 
 	client := &github.Client{BaseURL: srv.URL, HTTP: srv.Client(), UserAgent: "test-agent/0.0.1"}
 
-	r.svc = NewService(Config{
-		Pool: testutil.DB(t), GitHub: gitHubClient{client: client, tokens: r.tokens}, Repos: r.repos,
-		Settings: r.settings, Budget: r.budget, Items: r.items, Sessions: r.live, Routines: r.routines,
-		Notices: r.notices, Clock: r.clock, Events: r.events, Logger: r.logs.Logger(),
-	})
+	r.gitHub = gitHubClient{client: client, tokens: r.tokens}
+	r.svc = r.serviceOver(testutil.DB(t))
 
 	return r
+}
+
+// serviceOver is a Service over pool and the rig's fakes.
+func (r *rig) serviceOver(pool *sql.DB) *Service {
+	return NewService(Config{
+		Pool: pool, GitHub: r.gitHub, Repos: r.repos, Settings: r.settings, Budget: r.budget, Items: r.items,
+		Sessions: r.live, Routines: r.routines, Notices: r.notices, Clock: r.clock, Events: r.events,
+		Logger: r.logs.Logger(),
+	})
+}
+
+// restart has the rig's Service start again over the same database, holding nothing in
+// memory, as the app does after a quit.
+func (r *rig) restart() {
+	r.svc = r.serviceOver(r.svc.db)
 }
 
 // checkNow runs Check now, which must read without error, and returns the status.

@@ -21,23 +21,35 @@ type SecurityFix struct {
 	PRNumber    int64
 	PRState     string
 	MergedAt    *time.Time
+	PRClosedAt  *time.Time
 	ClosedAt    *time.Time
 }
 
+type SecurityMerge struct {
+	RepoOwner string
+	RepoName  string
+	Number    int64
+	MergedAt  *time.Time
+	SeenAt    time.Time
+	Pull      string
+	Cards     string
+}
+
 type SecurityRepoCap struct {
-	RepoOwner  string
-	RepoName   string
-	List       string
-	Capability string
-	CheckedAt  *time.Time
-	Etag       string
-	Read       string
-	ReadAt     *time.Time
-	Problem    string
-	Scopes     string
-	Truncated  bool
-	OpenCount  int64
-	Cloned     bool
+	RepoOwner     string
+	RepoName      string
+	List          string
+	Capability    string
+	CheckedAt     *time.Time
+	Etag          string
+	Read          string
+	ReadAt        *time.Time
+	FirstListedAt *time.Time
+	Problem       string
+	Scopes        string
+	Truncated     bool
+	OpenCount     int64
+	Cloned        bool
 }
 
 type SecurityTriage struct {

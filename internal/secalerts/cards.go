@@ -26,16 +26,16 @@ type View struct {
 
 	// Open are the cards not set aside, Snoozed those snoozed, and Dismissed those
 	// dismissed, each in the Level order: leaked secrets first, then by severity, a card
-	// only on development dependencies after the others of its level, then those on more
-	// repositories, then the newest.
+	// only on development dependencies after the others of its level, then those with more
+	// repositories to do (Card.ToDo), then the newest.
 	Open      []Card `json:"open"`
 	Snoozed   []Card `json:"snoozed"`
 	Dismissed []Card `json:"dismissed"`
 
-	// Badge is the tab's badge: how many of the cards not set aside have a row that still
-	// asks something of the user (RowState.Asks), leaving out the low-severity cards and
-	// those only on development dependencies, so a card whose every repository is being
-	// handled stops asking. It counts the same whatever the order shown.
+	// Badge is the tab's badge: how many of the cards not set aside ask (Card.Asks), each
+	// with a row that still asks something of the user and is neither low nor only on
+	// development dependencies, so a card whose every repository is being handled stops
+	// asking. It counts the same whatever the order shown.
 	Badge int `json:"badge"`
 }
 
@@ -74,7 +74,10 @@ type Card struct {
 	// out: what its one line sums up ("3 fixing, 1 PR open, 4 to do").
 	States []StateCount `json:"states"`
 
-	// Asks reports a row that still asks something of the user (RowState.Asks).
+	// ToDo is how many of its rows still ask something of the user (RowState.Asks), and
+	// Asks whether one of those counts toward the badge (Row.Counts): neither low nor only
+	// on development dependencies.
+	ToDo int  `json:"toDo"`
 	Asks bool `json:"asks"`
 
 	// NewestAt is when its newest alert was raised (GitHub's time, or when the app first
@@ -155,6 +158,10 @@ type Row struct {
 	// StillWaiting reports a row waiting for GitHub WaitingFor (a day) after its related
 	// pull request merged.
 	StillWaiting bool `json:"stillWaiting"`
+
+	// DevelopmentOnly reports a Dependabot row each of whose alerts is on a development
+	// dependency, which counts toward neither the badge nor the menu bar.
+	DevelopmentOnly bool `json:"developmentOnly"`
 
 	// Alerts are its alerts, worst first, then by number.
 	Alerts []Alert `json:"alerts"`
@@ -473,7 +480,7 @@ func placeCards(alerts []shownAlert, p placing) (View, counts) {
 	}
 
 	for _, c := range out.Open {
-		if c.Asks && c.Severity != SeverityLow && !c.DevelopmentOnly {
+		if c.Asks {
 			out.Badge++
 		}
 	}
@@ -515,7 +522,8 @@ func buildCard(key string, alerts []shownAlert, at place, p placing) Card {
 	card.Severity = card.Rows[0].Severity
 	card.Repos, card.Alerts = len(card.Rows), len(alerts)
 	card.States = stateCounts(card.Rows)
-	card.Asks = slices.ContainsFunc(card.Rows, func(r Row) bool { return r.State.Asks() })
+	card.ToDo = len(slices.DeleteFunc(slices.Clone(card.Rows), func(r Row) bool { return !r.State.Asks() }))
+	card.Asks = slices.ContainsFunc(card.Rows, Row.Counts)
 	card.NewestAt, card.FirstSeenAt = clock.Format(newest.newestAt()), clock.Format(first)
 	card.DevelopmentOnly = devOnly
 	describeCard(&card, newest.row.fields)
@@ -571,6 +579,9 @@ func buildRow(alerts []shownAlert, at place, p placing) Row {
 	})
 
 	row.Severity, row.NewestAt = row.Alerts[0].Severity, clock.Format(newest)
+	row.DevelopmentOnly = first.kind == KindDependabot && !slices.ContainsFunc(alerts, func(a shownAlert) bool {
+		return a.row.fields.Scope != ScopeDevelopment
+	})
 
 	facts := p.facts
 	if facts == nil {
@@ -578,13 +589,22 @@ func buildRow(alerts []shownAlert, at place, p placing) Row {
 	}
 
 	slices.SortFunc(alerts, func(a, b shownAlert) int { return cmp.Compare(a.row.number, b.row.number) })
-	stateRow(&row, facts.rowContexts(alerts, at, p), p.now)
 
-	for _, pull := range facts.relatedPulls(alerts) {
+	pulls := facts.relatedPulls(alerts)
+	stateRow(&row, facts.rowContexts(alerts, pulls, at, p), p.now)
+
+	for _, pull := range pulls {
 		facts.relate(first.repo, pull, first.cardKey())
 	}
 
 	return row
+}
+
+// Counts reports whether r counts toward the badge and the menu bar: it still asks
+// something of the user (RowState.Asks), and its alerts are neither low nor only on
+// development dependencies.
+func (r Row) Counts() bool {
+	return r.State.Asks() && r.Severity != SeverityLow && !r.DevelopmentOnly
 }
 
 // buildAlert converts one alert for the window.
@@ -609,15 +629,15 @@ func buildAlert(a shownAlert, p placing) Alert {
 }
 
 // sortCards puts cards in the Level order: leaked secrets first, then by severity, a card
-// only on development dependencies after the others of its level, then those on more
-// repositories, then the newest, then by key.
+// only on development dependencies after the others of its level, then those with more
+// repositories to do, then the newest, then by key.
 func sortCards(cards []Card) {
 	slices.SortFunc(cards, func(a, b Card) int {
 		return cmp.Or(
 			compareTrue(a.Kind == KindSecretScanning, b.Kind == KindSecretScanning),
 			cmp.Compare(a.Severity.rank(), b.Severity.rank()),
 			compareTrue(!a.DevelopmentOnly, !b.DevelopmentOnly),
-			cmp.Compare(b.Repos, a.Repos),
+			cmp.Compare(b.ToDo, a.ToDo),
 			strings.Compare(b.NewestAt, a.NewestAt),
 			strings.Compare(a.Key, b.Key),
 		)

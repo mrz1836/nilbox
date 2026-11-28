@@ -243,16 +243,14 @@ func (s *Service) every(ctx context.Context) time.Duration {
 	}
 }
 
-// timed runs the timed sweep: a full one when the switch was just turned on.
+// timed runs the timed sweep: a full one, all it finds open summed up, when the switch was
+// just turned on, unless another sweep, as a Check now, took the slot first and ran that.
 func (s *Service) timed(ctx context.Context) error {
 	s.mu.Lock()
-	full := s.pending
-	s.pending = false
+	asked := s.pending
 	s.mu.Unlock()
 
-	// The sweep the switch asks for as it turns on finds what is open already: each alert
-	// is taken for one found on a first read, summed up rather than announced one by one.
-	return s.sweepWith(ctx, sweepOpts{full: full, first: full})
+	return s.sweepWith(ctx, sweepOpts{switchOn: asked})
 }
 
 // switched tells the window, and the menu bar, the tab as the switch now leaves it: empty

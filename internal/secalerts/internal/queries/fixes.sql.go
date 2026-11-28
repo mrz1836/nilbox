@@ -12,7 +12,7 @@ import (
 
 const listFixesResolvedSince = `-- name: ListFixesResolvedSince :many
 SELECT id, kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at, pr_number,
-    pr_state, merged_at, closed_at
+    pr_state, merged_at, pr_closed_at, closed_at
 FROM security_fixes
 WHERE closed_at IS NOT NULL AND closed_at >= ?1
 ORDER BY repo_owner, repo_name, task_branch
@@ -42,6 +42,7 @@ func (q *Queries) ListFixesResolvedSince(ctx context.Context, since *time.Time) 
 			&i.PRNumber,
 			&i.PRState,
 			&i.MergedAt,
+			&i.PRClosedAt,
 			&i.ClosedAt,
 		); err != nil {
 			return nil, err
@@ -59,7 +60,7 @@ func (q *Queries) ListFixesResolvedSince(ctx context.Context, since *time.Time) 
 
 const listUnresolvedFixes = `-- name: ListUnresolvedFixes :many
 SELECT id, kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at, pr_number,
-    pr_state, merged_at, closed_at
+    pr_state, merged_at, pr_closed_at, closed_at
 FROM security_fixes
 WHERE closed_at IS NULL
 ORDER BY repo_owner, repo_name, task_branch
@@ -90,6 +91,7 @@ func (q *Queries) ListUnresolvedFixes(ctx context.Context) ([]SecurityFix, error
 			&i.PRNumber,
 			&i.PRState,
 			&i.MergedAt,
+			&i.PRClosedAt,
 			&i.ClosedAt,
 		); err != nil {
 			return nil, err
@@ -116,8 +118,8 @@ type ResolveFixParams struct {
 	ID       int64
 }
 
-// ResolveFix records that a fix is done with: its alerts closed, or its pull request closed
-// unmerged. The sweep asks about its branch no more.
+// ResolveFix records that a fix is done with: its alerts closed, or its branch's newest pull
+// request stayed closed unmerged for a day. The sweep asks about its branch no more.
 func (q *Queries) ResolveFix(ctx context.Context, arg ResolveFixParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, resolveFix, arg.ClosedAt, arg.ID)
 	if err != nil {
@@ -128,25 +130,29 @@ func (q *Queries) ResolveFix(ctx context.Context, arg ResolveFixParams) (int64, 
 
 const setFixPull = `-- name: SetFixPull :exec
 UPDATE security_fixes
-SET pr_number = ?1, pr_state = ?2, merged_at = ?3
-WHERE repo_owner = ?4 AND repo_name = ?5 AND task_branch = ?6
+SET pr_number = ?1, pr_state = ?2, merged_at = ?3,
+    pr_closed_at = ?4
+WHERE repo_owner = ?5 AND repo_name = ?6 AND task_branch = ?7
 `
 
 type SetFixPullParams struct {
 	PRNumber   int64
 	PRState    string
 	MergedAt   *time.Time
+	PRClosedAt *time.Time
 	RepoOwner  string
 	RepoName   string
 	TaskBranch string
 }
 
-// SetFixPull records the pull request a fix's branch has on GitHub, as the sweep read it.
+// SetFixPull records the pull request a fix's branch has on GitHub, as the sweep read it,
+// and since when it has been closed unmerged.
 func (q *Queries) SetFixPull(ctx context.Context, arg SetFixPullParams) error {
 	_, err := q.db.ExecContext(ctx, setFixPull,
 		arg.PRNumber,
 		arg.PRState,
 		arg.MergedAt,
+		arg.PRClosedAt,
 		arg.RepoOwner,
 		arg.RepoName,
 		arg.TaskBranch,

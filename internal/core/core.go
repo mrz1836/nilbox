@@ -952,9 +952,9 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Budget:   secalertsBudget{budget: budgetSvc, clock: opts.Clock},
 		Items:    secalertsItems{inbox: inboxSvc},
 		Sessions: secalertsSessions{sessions: follow.service, home: opts.Home},
-		Routines: secalertsRoutines{routines: routines},
+		Routines: secalertsRoutines{routines: routines, autopilot: autopilotPrefs{prefs: prefsstore.New(pool, opts.Clock)}},
 		Notices:  secalertsNotices{dispatcher: dispatcher, logger: logger},
-		Clock:    opts.Clock, Events: opts.Events, Logger: logger,
+		Home:     opts.Home, Clock: opts.Clock, Events: opts.Events, Logger: logger,
 	})
 	securitySweeper := secalerts.NewSweeper(security)
 	followed.security = securitySweeper

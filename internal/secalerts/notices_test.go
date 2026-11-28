@@ -1,6 +1,7 @@
 package secalerts
 
 import (
+	"net/http"
 	"testing"
 	"time"
 
@@ -166,4 +167,71 @@ func TestNoticesOfATally(t *testing.T) {
 	assert.Equal(t, []Notice{{
 		Kind: NoticeFixed, Title: "High", Body: "GitHub closed the alert.", URL: "https://example.test/3", Repo: exampleRepo(),
 	}}, fixed, "a fix whose pull request didn't merge, its alert closed anyway")
+}
+
+func TestAListThatListedBeforeIsNoFirstReadAfterARefusal(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.gh.setREST(callCode, exampleRepo(), list(`W/"1"`, codeAlert(1, "go/a", "high")))
+	r.sweep(t)
+	require.Equal(t, []NoticeKind{NoticeHigh}, kinds(r.notices.take()))
+
+	r.gh.setREST(callCode, exampleRepo(), restAnswer{status: http.StatusNotFound, body: `{"message": "Not Found"}`})
+	r.checkNow(t)
+	require.Equal(t, ReadRefused, r.capOf(t, exampleRepo(), ListCodeScanning).read)
+
+	r.gh.setREST(callCode, exampleRepo(), list(`W/"2"`, codeAlert(1, "go/a", "high"), codeAlert(2, "go/b", "high")))
+	r.checkNow(t)
+
+	told := r.notices.take()
+	require.Len(t, told, 1)
+	assert.Equal(t, "go/b", told[0].Title, "listed once, refused once, listed again: a new alert is told as new")
+}
+
+func TestTheGenericSecretsTurnedOnAgainAreAFirstRead(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.sweep(t)
+	require.NotNil(t, r.capOf(t, exampleRepo(), ListGenericSecrets).firstListedAt, "the generic secrets listed")
+
+	r.settings.change(func(c *securityprefs.Config) { c.GenericSecrets = false })
+	r.clock.Advance(time.Hour)
+	r.sweep(t)
+	assert.Nil(t, r.capOf(t, exampleRepo(), ListGenericSecrets).firstListedAt, "off, they forget they ever listed")
+
+	r.gh.setREST(callGeneric, exampleRepo(), list(`W/"g1"`, secretAlert(5, "password")))
+	r.settings.change(func(c *securityprefs.Config) { c.GenericSecrets = true })
+	r.clock.Advance(GenericEvery)
+	r.sweep(t)
+
+	assert.Equal(t, []Notice{{
+		Kind: NoticeSecret, Title: "1 leaked secret already open", Body: "Found on a first read of the repository's alerts.",
+		URL: "https://github.com/acme-org/example-repo/security/secret-scanning/5", Repo: exampleRepo(),
+	}}, r.notices.take(), "what turning them on again finds was there already: summed up")
+}
+
+func TestACheckNowBeforeTheSwitchOnSweepIsThatSweep(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.sweep(t)
+
+	r.settings.change(func(c *securityprefs.Config) { c.Enabled = false })
+	r.svc.changed(false)
+	r.gh.setGQL(exampleRepo(), listedWith(true, 1, false, depAlert(1, "GHSA-aaaa-aaaa-aaaa", "CRITICAL", "golang.org/x/net")))
+	r.settings.change(func(c *securityprefs.Config) { c.Enabled = true })
+	r.svc.changed(true)
+	require.Equal(t, asked, r.svc.every(t.Context()), "the switch turned on asks for its sweep")
+
+	r.checkNow(t)
+	assert.Equal(t, "1 critical alert already open", r.notices.take()[0].Title,
+		"the Check now that took the slot first is the switch's sweep, all it finds summed up")
+	assert.Equal(t, 30*time.Minute, r.svc.every(t.Context()), "which is asked for no more")
+
+	queries := r.gh.calls.Count(callGraphQL)
+	require.NoError(t, r.svc.sweepWith(t.Context(), sweepOpts{switchOn: true}))
+	assert.Equal(t, queries, r.gh.calls.Count(callGraphQL),
+		"the timed sweep that waited for that one reads nothing: no second full sweep follows")
 }
