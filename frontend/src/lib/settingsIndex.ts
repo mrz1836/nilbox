@@ -554,6 +554,21 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
       label: 'Prompt when you’re asked to review again',
       keywords: ['situation prompt', 'Re-review', 'pushed since your review', 're-requested', 'default prompt'],
     },
+    {
+      label: 'Prompt for Dependabot alerts',
+      keywords: ['security alert', 'Fix security alert', 'vulnerability', 'advisory', 'default prompt'],
+      security: true,
+    },
+    {
+      label: 'Prompt for code scanning alerts',
+      keywords: ['security alert', 'Fix code scanning', 'CodeQL', 'default prompt'],
+      security: true,
+    },
+    {
+      label: 'Prompt for leaked secrets',
+      keywords: ['security alert', 'Remove leaked secret', 'secret scanning', 'default prompt'],
+      security: true,
+    },
     { label: 'Start in a worktree', keywords: ['worktree default', 'git worktree'] },
     { label: 'Follow agent sessions', keywords: ['session status', 'transcript', 'working', 'waiting'] },
     { label: 'Set Codex’s effort at launch', keywords: ['reasoning effort', 'config override'] },

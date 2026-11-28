@@ -1,10 +1,12 @@
 import { useId, useState } from 'react'
 
+import { alertKindInfo, alertKinds, coversAlert } from '../../lib/alertPrompts'
 import { attempt } from '../../lib/call'
 import { kindPlural, promptApplies, situationInfo, situations, type PullSituation } from '../../lib/launch'
 import { terminalNote, terminals } from '../../lib/terminals'
 import { useSettingsSave } from '../../lib/useSettingsSave'
 import {
+  setAlertDefault,
   setDefaultAgent,
   setDefaultProfile,
   setClaudeAPIKey,
@@ -22,6 +24,7 @@ import {
   type ItemKind,
   type Profile,
   type Prompt,
+  type PromptAlertKind,
   type Settings,
 } from '../../platform'
 import { fieldClass } from '../controls'
@@ -42,8 +45,9 @@ interface LaunchingSectionProps extends SectionProps {
 
 // LaunchingSection holds the app defaults every launch starts from: the terminal, the
 // coding agent and each agent's profile, the prompt for each kind of item and for each
-// situation a pull request can be in, and whether a session runs in a worktree. Each is
-// saved as soon as it changes, with why a change was refused shown under its row.
+// situation a pull request can be in, the prompt a fix of each kind of security alert
+// starts with while the Security tab is on, and whether a session runs in a worktree. Each
+// is saved as soon as it changes, with why a change was refused shown under its row.
 export function LaunchingSection({
   settings: stored,
   agents,
@@ -101,6 +105,22 @@ export function LaunchingSection({
       await onLaunchChanged()
     } else {
       shows(situation, result.error)
+    }
+  }
+
+  // saveAlert makes a prompt for security alerts the default for a kind of alert, then
+  // loads the prompts again.
+  const saveAlert = async (kind: PromptAlertKind, promptId: number) => {
+    const field = `alert-${kind}`
+
+    shows(field, '')
+
+    const result = await attempt(setAlertDefault(kind, promptId))
+
+    if (result.ok) {
+      await onLaunchChanged()
+    } else {
+      shows(field, result.error)
     }
   }
 
@@ -272,6 +292,44 @@ export function LaunchingSection({
           </SettingRow>
         )
       })}
+      {settings.security.enabled &&
+        alertKinds.map((kind) => {
+          const { plural, field } = alertKindInfo[kind]
+          const covering = prompts.filter((p) => coversAlert(p, kind))
+          const errorKey = `alert-${kind}`
+
+          return (
+            <SettingRow
+              key={kind}
+              label={`Prompt for ${plural}`}
+              controlId={`${id}-prompt-${errorKey}`}
+              description={
+                covering.length === 0
+                  ? `No prompt covers ${plural} yet. Make one for security alerts on the Prompts tab.`
+                  : `What the Fix dialog on the Security tab starts with for ${plural}. Edit prompts on the Prompts tab.`
+              }
+              error={errorOf(errorKey)}
+            >
+              <select
+                id={`${id}-prompt-${errorKey}`}
+                aria-describedby={rowDescribedBy(`${id}-prompt-${errorKey}`, errorOf(errorKey))}
+                value={defaultPrompts === null ? 0 : defaultPrompts.alerts[field]}
+                disabled={defaultPrompts === null || covering.length === 0}
+                onChange={(e) => {
+                  void saveAlert(kind, Number(e.target.value))
+                }}
+                className={fieldClass}
+              >
+                {covering.length === 0 && <option value={0}>None</option>}
+                {covering.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.nickname}
+                  </option>
+                ))}
+              </select>
+            </SettingRow>
+          )
+        })}
       <SwitchRow
         label="Start in a worktree"
         controlId={`${id}-worktree`}
