@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 import { attempt } from '../../lib/call'
 import { counted, formatCount } from '../../lib/format'
@@ -13,6 +13,7 @@ import {
   type SecurityTab,
 } from '../../lib/security'
 import { filterSecurity } from '../../lib/securityFilter'
+import { fixCard } from '../../lib/securityFix'
 import { formatAgo, formatUntil } from '../../lib/time'
 import type { SecurityState } from '../../lib/useSecurity'
 import { useNowAs } from '../../lib/useNow'
@@ -24,7 +25,7 @@ import {
   setSecuritySortOrder,
   snoozeSecurity,
   type AgentInfo,
-  type SecurityCard,
+  type SecurityPull,
   type SecuritySortOrder,
   type SecurityTarget,
   type SecurityView as View,
@@ -52,6 +53,16 @@ export interface SecurityRequest {
 // highlightMs is how long a card asked for stays marked once it has scrolled into view.
 const highlightMs = 4000
 
+// FixDialog loads on the first Fix…, so the tab's own code stays small.
+const FixDialog = lazy(() => import('./FixDialog'))
+
+// Fixing is the card the Fix dialog is open on, by its key, and the repository whose Fix…
+// opened it, listed first.
+interface Fixing {
+  key: string
+  first: string
+}
+
 export interface SecurityViewProps {
   security: SecurityState
   // tab is the list shown, which App keeps so the toolbar's field counts what it shows.
@@ -69,8 +80,9 @@ export interface SecurityViewProps {
   // onShowItem opens an item of the inbox in its sheet, or its page when the inbox no
   // longer holds it.
   onShowItem: (itemId: number, url: string) => void
-  // onFix opens the Fix dialog; while undefined, no Fix… button shows.
-  onFix?: ((card: SecurityCard, repo: string) => void) | undefined
+  // fixChecks is the inbox's Fix checks launch for a Dependabot pull request whose checks
+  // fail, while the inbox holds it: "Fix checks on #12", or null when it can't be offered.
+  fixChecks?: ((pull: SecurityPull) => ReactNode) | undefined
 }
 
 // SweepLine says how the sweep stands, in the tab's header: when it last read, Check now,
@@ -298,12 +310,13 @@ export default function SecurityView({
   toastSeconds,
   cloneWhere,
   onShowItem,
-  onFix,
+  fixChecks,
 }: SecurityViewProps) {
   const id = useId()
   const view = security.view
   const triage = useTriage(security)
   const [guide, setGuide] = useState(false)
+  const [fixing, setFixing] = useState<Fixing | null>(null)
   const [orderError, setOrderError] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
   // scrolled is the request last scrolled to, and faded the one whose mark has faded.
@@ -389,8 +402,17 @@ export default function SecurityView({
 
       return ''
     },
-    onFix: view.samples ? undefined : onFix,
+    // Fix… and Fix checks stay off sample alerts, whose repositories are samples.
+    onFix: view.samples
+      ? undefined
+      : (card, repo) => {
+          setFixing({ key: card.key, first: repo })
+        },
+    fixChecks: view.samples ? undefined : fixChecks,
   }
+  // fixed is the card the Fix dialog fixes, its repositories from every list, while it is
+  // open and the view still holds the card.
+  const fixed = fixing === null ? null : fixCard(view, fixing.key)
 
   const all = sectionsOf(view, tab)
   const filtered = filterSecurity(all, query)
@@ -483,6 +505,19 @@ export default function SecurityView({
           )}
         </div>
       </TabPanel>
+      {fixing !== null && fixed !== null && (
+        <Suspense fallback={null}>
+          <FixDialog
+            card={fixed}
+            first={fixing.first}
+            agents={agents}
+            cloneWhere={cloneWhere}
+            onClose={() => {
+              setFixing(null)
+            }}
+          />
+        </Suspense>
+      )}
       {guide && (
         <SecurityGuideDialog
           onClose={() => {

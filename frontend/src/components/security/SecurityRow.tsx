@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent } from 'react'
+import { useId, useState, type KeyboardEvent, type ReactNode } from 'react'
 
 import { counted } from '../../lib/format'
 import {
@@ -31,10 +31,10 @@ import { SessionPill, SeverityChip, StateTag, ValidityChip } from './parts'
 
 // SecurityActions are what a card and its rows do: the user's triage (snooze, dismiss,
 // bring back), of a card or of alerts, each confirmed by the tab's toast with an Undo;
-// opening a related pull request; cloning a pinned repository with no clone; and the Fix
-// dialog, which opens nothing yet while onFix is undefined, so its button doesn't show.
-// While samples stand in for the user's alerts, nothing acts on their repositories: no
-// Clone it, and no Fix….
+// opening a related pull request; cloning a pinned repository with no clone; the Fix
+// dialog, whose button doesn't show while onFix is undefined; and Fix checks on a
+// Dependabot pull request whose checks fail. While samples stand in for the user's alerts,
+// nothing acts on their repositories: no Clone it, no Fix…, and no Fix checks.
 export interface SecurityActions {
   agents: readonly Pick<AgentInfo, 'id' | 'name'>[]
   snoozeDays: number
@@ -53,6 +53,23 @@ export interface SecurityActions {
   onClone: (repo: string) => Promise<string>
   // onFix opens the Fix dialog for a card, the repository named ticked first.
   onFix?: ((card: SecurityCard, repo: string) => void) | undefined
+  // fixChecks is the inbox's Fix checks launch for a Dependabot pull request whose checks
+  // fail, null when the inbox doesn't hold it; undefined offers none, as for samples.
+  fixChecks?: ((pull: SecurityPull) => ReactNode) | undefined
+}
+
+// failingPull is the row's Dependabot pull request whose checks fail, which the inbox
+// holds, for Fix checks on it; null for none.
+export function failingPull(row: SecurityRow): SecurityPull | null {
+  for (const ctx of [row.context, ...row.lines]) {
+    const pull = ctx.pull
+
+    if (ctx.state === 'dependabot-open' && pull !== null && pull.checksFailing && pull.itemId > 0) {
+      return pull
+    }
+  }
+
+  return null
 }
 
 // CloneIt clones a pinned repository with no clone into the clone root, on the user's
@@ -355,6 +372,7 @@ export function SecurityRowLine({ card, row, tab, open, onToggle, actions }: Sec
   const line = contextLine(row.context, card.kind, row.stillWaiting)
   const first = row.alerts[0]
   const said = row.state === 'todo' && first !== undefined ? alertWhere(first) : line.text
+  const failing = tab === 'open' && actions.fixChecks !== undefined ? failingPull(row) : null
 
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     if ((e.key === 'ArrowRight' && !open) || (e.key === 'ArrowLeft' && open)) {
@@ -414,6 +432,11 @@ export function SecurityRowLine({ card, row, tab, open, onToggle, actions }: Sec
         </span>
         {card.rows.length > 1 && <SessionPill ctx={row.context} agents={actions.agents} />}
         {!row.cloned && !open && !actions.samples && <CloneIt repo={repo} actions={actions} />}
+        {failing !== null && (
+          <span data-fix-checks className="inline-flex shrink-0 flex-col items-end">
+            {actions.fixChecks?.(failing)}
+          </span>
+        )}
         {actions.onFix !== undefined &&
           tab === 'open' &&
           (row.state === 'todo' || row.state === 'dependabot-failed') && (

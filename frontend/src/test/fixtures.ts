@@ -154,6 +154,7 @@ import type {
   RemoveResult,
   RepoLaunchPreview,
   RepoResolution,
+  RepoTarget,
   RepoScripts,
   Resolution,
   SituationChoice,
@@ -1199,6 +1200,7 @@ export function claudeAgent(overrides: Partial<Agent> = {}): Agent {
     signInArgs: ['auth', 'status', '--json'],
     keyEnv: ['ANTHROPIC_API_KEY'],
     loginArgs: ['auth', 'login'],
+    provider: 'Anthropic',
     statusPart: 'claude.code',
     background: {
       background: true,
@@ -1262,6 +1264,7 @@ export function codexAgent(overrides: Partial<Agent> = {}): Agent {
     signInArgs: ['login', 'status'],
     keyEnv: ['OPENAI_API_KEY', 'CODEX_API_KEY'],
     loginArgs: ['login'],
+    provider: 'OpenAI',
     statusPart: 'openai.codex-cli',
     background: {
       background: true,
@@ -2368,6 +2371,33 @@ export function repoLaunchPreview(overrides: Partial<RepoLaunchPreview> = {}): R
     },
     command: "claude <prompt> --model opus '--name=Upgrade deps · api-server'",
     prompt: 'Upgrade the Go and JavaScript dependencies of acme-org/api-server …\n',
+    ...overrides,
+  }
+}
+
+// repoTarget is a repository's launch as the Fix dialog resolves it before anything runs:
+// repo, cloned under the clone root, on the app's default profile with the Fix security
+// alert starter, unless overrides says otherwise.
+export function repoTarget(repo = 'acme-org/example-repo', overrides: Partial<RepoTarget> = {}): RepoTarget {
+  const [owner = '', name = ''] = repo.split('/')
+
+  return {
+    repo,
+    clone: cloneTarget({ repo, dir: `~/projects/${name}` }),
+    resolution: {
+      ...repoResolution(),
+      owner,
+      repo,
+      prompt: {
+        id: 31,
+        nickname: 'Fix security alert',
+        name: 'Fix a Dependabot alert',
+        source: 'launch',
+        inheritedId: 0,
+        inheritedSource: '',
+      },
+    },
+    problem: '',
     ...overrides,
   }
 }

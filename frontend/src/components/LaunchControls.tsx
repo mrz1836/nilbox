@@ -100,6 +100,9 @@ export interface LaunchControlsProps extends LaunchOptions {
   // peek renders the card's peek (CardPeek), while it is open, after the action column,
   // handing it the agent's button that opens the launch options.
   peek?: ((launch: ReactNode) => ReactNode) | undefined
+  // verb names the row variant's button in place of "Open in Claude" while nothing runs,
+  // as a Security row's "Fix checks on #12" names its situation's launch.
+  verb?: string | undefined
 }
 
 // LaunchPlace is where a row's launch control goes in the grid it renders into (boxClass and
@@ -198,6 +201,7 @@ export function LaunchControls({
   onOpen,
   column,
   peek,
+  verb,
 }: LaunchControlsProps) {
   // start is the choices a launch starts from, and goes back to after it.
   const start: Choices = { ...noChoices, ...initial }
@@ -1001,7 +1005,10 @@ export function LaunchControls({
   if (variant === 'row') {
     // The row's verb opens the launch options, as the split button does, with no arrow: the
     // dot of a choice changed for this launch, which its name says too, and the alert of a
-    // prompt that can't resolve, ride on it instead.
+    // prompt that can't resolve, ride on it instead. A verb of its own names it while
+    // nothing runs.
+    const rowWords = verb !== undefined && opening === openLabel ? verb : opening
+
     return (
       <>
         <div className={boxClass}>
@@ -1009,7 +1016,7 @@ export function LaunchControls({
             type="button"
             disabled={busy || resolution === null || held}
             onClick={showOptions}
-            aria-label={changed ? `${opening}, changed for this launch` : undefined}
+            aria-label={changed ? `${rowWords}, changed for this launch` : undefined}
             aria-haspopup="dialog"
             aria-expanded={open}
             aria-controls={open ? id : undefined}
@@ -1018,7 +1025,7 @@ export function LaunchControls({
           >
             {changed && <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-accent" />}
             {problem !== '' && <AlertIcon className="size-3 shrink-0 text-warning" />}
-            {opening}
+            {rowWords}
           </button>
           {dialog}
         </div>

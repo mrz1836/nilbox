@@ -1,0 +1,292 @@
+// The Security tab's Fix dialog's words and rules: which repositories it ticks to start and
+// why it leaves the others, the prompts it offers, the profiles the ticked repositories land
+// on, and the leaked secret's revoke check. Go decides every row's state and every
+// repository's launch settings; these only read them.
+
+import type {
+  AgentID,
+  AgentInfo,
+  AlertDefaults,
+  Prompt,
+  RepoTarget,
+  SecurityAlert,
+  SecurityCard,
+  SecurityRow,
+  SecurityValidity,
+  SecurityView,
+} from '../platform'
+import { alertKindInfo, coversAlert } from './alertPrompts'
+import { counted, formatCount } from './format'
+import { agentName } from './launch'
+import { pullWords, repoName } from './security'
+
+// FixRow is one repository in the Fix dialog: its row on the card, the alert its launch
+// names (its first, the worst), whether the user may tick it, whether it starts ticked,
+// and, for one that doesn't, why.
+export interface FixRow {
+  row: SecurityRow
+  repo: string
+  alert: SecurityAlert
+  tickable: boolean
+  ticked: boolean
+  reason: string
+}
+
+// heldReason is why a row something is already happening on is held, never ticked: a
+// second fix there would only race the first; '' for a row the dialog may tick.
+function heldReason(row: SecurityRow): string {
+  const pull = pullWords(row.context)
+
+  switch (row.state) {
+    case 'fixing':
+      return 'A fix’s agent session is running there'
+    case 'session':
+      return `An agent session works on ${pull === '' ? 'its pull request' : pull}`
+    case 'routine':
+      return `Autopilot is on ${pull === '' ? 'its pull request' : pull}`
+    case 'fix-open':
+      return `Your fix’s ${pull} is open`
+    case 'dependabot-open':
+      return `${pull} is open`
+    case 'bumped':
+      return `${pull} bumps it to ${row.context.pull?.bumpsTo ?? 'the fixed version'}`
+    case 'waiting':
+      return `${pull} merged, waiting for GitHub`
+    case 'resolve':
+      return `${pull} merged: resolve it on GitHub`
+    default:
+      return ''
+  }
+}
+
+// asideReason is why a row the user set aside starts unticked, '' for any other: they may
+// still tick it.
+function asideReason(row: SecurityRow): string {
+  switch (row.state) {
+    case 'snoozed':
+      return 'Snoozed on this Mac'
+    case 'dismissed':
+      return 'Dismissed on this Mac'
+    default:
+      return ''
+  }
+}
+
+// fixRow is row as the Fix dialog lists it, or null for a row with no alert.
+function fixRow(row: SecurityRow): FixRow | null {
+  const alert = row.alerts[0]
+
+  if (alert === undefined) {
+    return null
+  }
+
+  const held = heldReason(row)
+  const aside = asideReason(row)
+
+  return {
+    row,
+    repo: repoName(row),
+    alert,
+    tickable: held === '',
+    ticked: row.state === 'todo' || row.state === 'dependabot-failed',
+    reason: held !== '' ? held : aside,
+  }
+}
+
+// fixRows are a card's repositories as the Fix dialog lists them: the one first named first,
+// then the rest in the card's order, each ticked to start when it is to do or Dependabot
+// couldn't, held with its reason when something is already happening there, and left
+// unticked, which the user may change, when they set it aside.
+export function fixRows(rows: readonly SecurityRow[], first: string): FixRow[] {
+  const out = rows.map(fixRow).filter((r): r is FixRow => r !== null)
+  const lead = out.findIndex((r) => r.repo.toLowerCase() === first.toLowerCase())
+
+  if (lead <= 0) {
+    return out
+  }
+
+  return [out[lead] as FixRow, ...out.slice(0, lead), ...out.slice(lead + 1)]
+}
+
+// fixCard is the card with key as the Fix dialog fixes it: its repositories from every
+// list, the open ones first, each once, since a card part of whose alerts are set aside
+// shows in each place; null once no list holds it.
+export function fixCard(view: SecurityView, key: string): SecurityCard | null {
+  const cards = [...view.open, ...view.snoozed, ...view.dismissed].filter((c) => c.key === key)
+  const base = cards[0]
+
+  if (base === undefined) {
+    return null
+  }
+
+  const rows: SecurityRow[] = []
+
+  for (const card of cards) {
+    for (const row of card.rows) {
+      if (!rows.some((r) => repoName(r) === repoName(row))) {
+        rows.push(row)
+      }
+    }
+  }
+
+  return { ...base, rows }
+}
+
+// fixPrompts are the prompts the Fix dialog offers a card of kind: the prompts for security
+// alerts that cover it, never a reply nor a prompt for items or repositories (which
+// promptApplies alone would offer), the kind's default first, then the library's order.
+export function fixPrompts(
+  library: readonly Prompt[],
+  card: Pick<SecurityCard, 'kind'>,
+  defaults: AlertDefaults,
+): Prompt[] {
+  const covering = library.filter((p) => coversAlert(p, card.kind))
+  const id = defaults[alertKindInfo[card.kind].field]
+  const preferred = covering.find((p) => p.id === id)
+
+  return preferred === undefined ? covering : [preferred, ...covering.filter((p) => p !== preferred)]
+}
+
+// profileWords names where a repository's launch lands: "your default profile",
+// "acme-org’s work profile", "acme-org/api’s work profile", or "the prompt’s work profile".
+function profileWords(target: RepoTarget): string {
+  const res = target.resolution
+
+  if (res === null) {
+    return ''
+  }
+
+  const name = res.profile.value
+
+  switch (res.profile.source) {
+    case 'org':
+      return `${res.owner}’s ${name} profile`
+    case 'repo':
+      return `${res.repo}’s ${name} profile`
+    case 'prompt':
+      return `the prompt’s ${name} profile`
+    case 'app':
+      return name === 'default' ? 'your default profile' : `your default profile, ${name}`
+    default:
+      return `the ${name} profile`
+  }
+}
+
+// profilesLine sums up the profiles the targets land on, each repository on its own launch
+// defaults: "2 on your default profile, 1 on acme-org’s work profile", or, for one, "On your
+// default profile"; '' for none.
+export function profilesLine(targets: readonly RepoTarget[]): string {
+  const counts = new Map<string, number>()
+
+  for (const t of targets) {
+    const words = profileWords(t)
+
+    if (words !== '') {
+      counts.set(words, (counts.get(words) ?? 0) + 1)
+    }
+  }
+
+  if (counts.size === 0) {
+    return ''
+  }
+
+  if (targets.length === 1) {
+    return `On ${[...counts.keys()][0] ?? ''}`
+  }
+
+  return [...counts].map(([words, n]) => `${formatCount(n)} on ${words}`).join(', ')
+}
+
+// agentsOf are the agents the targets launch, each once, in order.
+export function agentsOf(targets: readonly RepoTarget[]): AgentID[] {
+  const out: AgentID[] = []
+
+  for (const t of targets) {
+    const id = t.resolution?.agent.id
+
+    if (id !== undefined && !out.includes(id)) {
+      out.push(id)
+    }
+  }
+
+  return out
+}
+
+// agentsLine says which agents the targets launch when they differ: "2 in Claude, 1 in
+// Codex"; '' when one agent launches them all.
+export function agentsLine(targets: readonly RepoTarget[], agents: readonly Pick<AgentInfo, 'id' | 'name'>[]): string {
+  const ids = agentsOf(targets)
+
+  if (ids.length <= 1) {
+    return ''
+  }
+
+  return ids
+    .map(
+      (id) => `${formatCount(targets.filter((t) => t.resolution?.agent.id === id).length)} in ${agentName(agents, id)}`,
+    )
+    .join(', ')
+}
+
+// openLabel is the Fix dialog's button: "Open 3 in Claude", "Open 1 in Codex", or "Open 3"
+// when the ticked repositories launch different agents.
+export function openLabel(count: number, agentNames: readonly string[]): string {
+  const only = agentNames.length === 1 ? agentNames[0] : undefined
+
+  return only === undefined ? `Open ${formatCount(count)}` : `Open ${formatCount(count)} in ${only}`
+}
+
+// providerOf is the company whose models an agent runs, which reads what its session sends
+// them, from the agent registry: "Anthropic", "OpenAI"; '' when unknown.
+export function providerOf(agents: readonly Pick<AgentInfo, 'id' | 'provider'>[], id: AgentID): string {
+  return agents.find((a) => a.id === id)?.provider ?? ''
+}
+
+// secretName names a leaked secret's type as GitHub names it for people.
+function secretName(card: SecurityCard): string {
+  return card.secret?.typeName || card.secret?.type || 'secret'
+}
+
+// revokeLabel is the box a leaked secret's fix waits for: "I revoked this GitHub Personal
+// Access Token at GitHub", or "at its provider" when the app can't tell who issued it.
+export function revokeLabel(card: SecurityCard): string {
+  const provider = card.secret?.provider ?? ''
+
+  return `I revoked this ${secretName(card)} at ${provider === '' ? 'its provider' : provider}`
+}
+
+// revokedFor reports whether the revoke box starts ticked: only when the provider says the
+// secret no longer works (inactive); active or unknown, the user ticks it.
+export function revokedFor(validity: SecurityValidity): boolean {
+  return validity === 'inactive'
+}
+
+// revokeWhy says why the revoke box is as it starts.
+export function revokeWhy(validity: SecurityValidity, card: SecurityCard): string {
+  const provider = card.secret?.provider || 'Its provider'
+
+  switch (validity) {
+    case 'inactive':
+      return `${provider} says it no longer works, so this is ticked for you.`
+    case 'active':
+      return `${provider} says it still works: revoke it there before an agent reads it.`
+    case 'unknown':
+      return `${provider} can’t say whether it still works: revoke it to be sure.`
+  }
+}
+
+// readsSecret is the dialog's plain warning before an agent reads a leaked secret's file:
+// "The agent reads the file that holds the secret, so Anthropic will see it. Revoke it
+// first."
+export function readsSecret(provider: string): string {
+  const who = provider === '' ? 'the agent’s provider' : provider
+
+  return `The agent reads the file that holds the secret, so ${who} will see it. Revoke it first.`
+}
+
+// heldCount says how many repositories can't be ticked: "2 can’t be ticked", '' for none.
+export function heldCount(rows: readonly FixRow[]): string {
+  const held = rows.filter((r) => !r.tickable).length
+
+  return held === 0 ? '' : `${counted(held, 'repository', 'repositories')} already being handled`
+}

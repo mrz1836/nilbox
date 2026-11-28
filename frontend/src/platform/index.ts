@@ -399,6 +399,14 @@ export type RepoResolution = Omit<NonNullLists<launcher.RepoResolution>, 'kind'>
 export type RepoLaunchPreview = Omit<LaunchPreview, 'resolution'> & {
   resolution: Omit<Resolution, 'kind'> & { kind: item.Kind | '' }
 }
+// RepoTarget is one repository's launch as the Security tab's Fix dialog sees it before any
+// clone or launch: where its clone is, or where Clone it would make one, and what its own
+// launch settings resolve to (its profile above all, never chosen in the dialog), or why it
+// can't launch.
+export type RepoTargetsRequest = NonNullLists<launcher.RepoTargetsRequest>
+export type RepoTarget = Omit<NonNullLists<launcher.RepoTarget>, 'resolution'> & {
+  resolution: (Omit<Resolution, 'kind'> & { kind: item.Kind | '' }) | null
+}
 export type LaunchSetting = NonNullLists<launcher.Setting>
 export type LaunchSource = launcher.Source
 // Situation is the situation of a pull request a launch is for, as an inbox card names it,
@@ -1002,6 +1010,11 @@ export const resolveRepoLaunch: (req: RepoLaunchRequest) => CancellablePromise<R
 export const previewRepoLaunch: (req: RepoLaunchRequest) => CancellablePromise<RepoLaunchPreview> =
   launcherService.PreviewRepo
 export const { LaunchRepo: launchRepo } = launcherService
+// resolveRepoLaunches resolves several repositories' launches at once, each on its own
+// launch defaults with the request's prompt and agent, and says where each one's clone is,
+// or would be cloned: the Security tab's Fix dialog, before it clones or launches anything.
+export const resolveRepoLaunches: (req: RepoTargetsRequest) => CancellablePromise<RepoTarget[]> =
+  launcherService.ResolveRepos
 
 // TakeOverRequest asks to take an agent's background run over: stop it while it works, and
 // resume its conversation in the terminal, under its fence unless profile widens it.

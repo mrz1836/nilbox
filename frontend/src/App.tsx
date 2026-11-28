@@ -122,6 +122,7 @@ import {
   type AutopilotTarget,
   type GitHubBulkDone,
   type SecurityChipInfo,
+  type SecurityPull,
   type SecurityView,
   type IntegrationTools,
   type InboxSnapshot,
@@ -1385,6 +1386,31 @@ export function App() {
     )
   }
 
+  // fixChecksFor is the Security tab's Fix checks on a Dependabot pull request whose checks
+  // fail, while the inbox holds it: the inbox's own launch for its failing checks, its
+  // situation's prompt and launch path, as a card's Fix checks starts it.
+  const fixChecksFor = (pull: SecurityPull) => {
+    const found = config.items.find((i) => i.id === pull.itemId)
+
+    if (launch === null || found === undefined) {
+      return null
+    }
+
+    return (
+      <LaunchControls
+        item={found}
+        resolution={config.resolutions.get(found.id) ?? null}
+        {...launch}
+        running={runningSession(sessionsOf(agentSessions.byItem, found))}
+        variant="row"
+        situation="checks_failing"
+        verb={`Fix checks on #${String(pull.number)}`}
+        boxClass="shrink-0"
+        outcomeClass="mt-1 max-w-72 text-right"
+      />
+    )
+  }
+
   const account = inbox.snapshot?.account ?? null
   const mode = (page: View) => (view === page ? 'visible' : 'hidden')
   const viewer = account?.login ?? ''
@@ -1672,6 +1698,7 @@ export function App() {
                                   toastSeconds={toastSeconds}
                                   cloneWhere={config.settings?.cloneRoot ?? ''}
                                   onShowItem={showItem}
+                                  fixChecks={fixChecksFor}
                                 />
                               </div>
                             </Suspense>

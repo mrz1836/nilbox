@@ -484,7 +484,8 @@ export interface PromptChoice {
  * Repo, Dir, and PromptID are required, and Alert with a prompt for security alerts; every
  * other choice is optional, and a zero or nil one keeps what the repository's launch
  * settings resolve to, as a LaunchRequest's does. The launch works out its worktree's name
- * itself, from the user's day.
+ * itself, from the user's day and, for a fix, from what fixes its alert (prompts.AlertTask),
+ * so no request names one.
  */
 export interface RepoLaunchRequest {
     /**
@@ -606,6 +607,51 @@ export interface RepoResolution {
      * GitHub hasn't said whether the user can push to it; "" when there is nothing to say.
      */
     "notice": string;
+}
+
+/**
+ * RepoTarget is one repository's launch as ResolveRepos works it out, before any clone or
+ * launch: where its clone is, or where CloneRepo would make one, and what its own launch
+ * settings resolve to with the request's prompt and agent. Every field is a plain value.
+ */
+export interface RepoTarget {
+    /**
+     * Repo is the repository, "owner/name", as the request named it.
+     */
+    "repo": string;
+
+    /**
+     * Clone is its clone in the repository locations (Cloned, and Dir with ~ for home), or,
+     * for one with none, where CloneRepo would make it (Dir, Taken, and Where).
+     */
+    "clone": CloneTarget;
+
+    /**
+     * Resolution is what its launch resolves to, each setting with where it came from: its
+     * agent and profile (Profile.Value, Profile.Source) above all, as its own launch
+     * defaults choose them; nil when it can't resolve, which Problem says.
+     */
+    "resolution": Resolution | null;
+
+    /**
+     * Problem says, in a sentence for the window, why its launch can't go ahead as things
+     * stand: a name that isn't a repository's, one GitHub takes no push to, a prompt that
+     * can't launch it; "" for none.
+     */
+    "problem": string;
+}
+
+/**
+ * RepoTargetsRequest asks how several repositories' launches would go with one prompt and
+ * agent, as the Security tab's Fix dialog launches each repository it ticks: Repos, each
+ * "owner/name"; PromptID, the prompt for repositories or for security alerts; and Agent,
+ * agent.Inherit to keep each repository's own. No profile is ever chosen for them: each
+ * repository's launch lands on the profile its own launch defaults resolve to.
+ */
+export interface RepoTargetsRequest {
+    "repos": string[] | null;
+    "promptId": number;
+    "agent": agent$0.ID;
 }
 
 /**

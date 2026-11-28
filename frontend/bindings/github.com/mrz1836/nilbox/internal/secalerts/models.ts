@@ -337,6 +337,12 @@ export interface OpenAlert {
     "advisory": Advisory | null;
     "rule": Rule | null;
     "secret": Secret | null;
+
+    /**
+     * Sample reports one of the sample alerts a source standing in holds (StandIn), whose
+     * repository is a sample: no fix is launched for it.
+     */
+    "sample": boolean;
 }
 
 /**

@@ -1,15 +1,25 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { SecurityTab } from '../../lib/security'
 import type { SecurityState } from '../../lib/useSecurity'
-import type { SecurityCard, SecurityStatus, SecurityView as View } from '../../platform'
+import type {
+  AgentInfo,
+  SecurityCard,
+  SecurityContext,
+  SecurityPull,
+  SecurityRow,
+  SecurityStatus,
+  SecurityView as View,
+} from '../../platform'
 import { renderAt } from '../../test/clock'
 import {
+  agents as bothAgents,
   cloneTarget,
   levelShown,
+  prompt,
   securityAlert,
   securityCard,
   securityRow,
@@ -42,12 +52,38 @@ function secretCard(): SecurityCard {
   )
 }
 
+// dependabotOpen is a row whose Dependabot pull request, #12, the inbox holds as item 44,
+// its checks failing or passing.
+function dependabotOpen(failing: boolean) {
+  const pull = {
+    number: 12,
+    url: 'https://github.com/acme-org/example-repo/pull/12',
+    state: 'open' as const,
+    by: 'dependabot' as const,
+    mergedAt: '',
+    itemId: 44,
+    title: 'Bump golang.org/x/net from 0.30.0 to 0.31.0',
+    checks: failing ? 'FAILURE' : 'SUCCESS',
+    checksFailing: failing,
+    review: '',
+    autoMergePending: false,
+    mergeBot: '',
+    bumpsTo: '0.31.0',
+  }
+
+  return securityRow({
+    state: 'dependabot-open',
+    context: { state: 'dependabot-open', pull, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
+  })
+}
+
 interface HostProps {
   initial: View | null
   status?: SecurityStatus | null
   query?: string
   request?: SecurityRequest | null
-  onFix?: (card: SecurityCard, repo: string) => void
+  fixChecks?: (pull: SecurityPull) => ReactNode
+  agents?: AgentInfo[]
   onShowItem?: (itemId: number, url: string) => void
   onClearQuery?: () => void
 }
@@ -58,7 +94,8 @@ function Host({
   status = securityStatus(),
   query = '',
   request = null,
-  onFix,
+  fixChecks,
+  agents = [],
   onShowItem = vi.fn(),
   onClearQuery = vi.fn(),
 }: HostProps) {
@@ -74,12 +111,12 @@ function Host({
       query={query}
       onClearQuery={onClearQuery}
       request={request}
-      agents={[]}
+      agents={agents}
       snoozeDays={3}
       toastSeconds={12}
       cloneWhere="~/projects"
       onShowItem={onShowItem}
-      onFix={onFix}
+      fixChecks={fixChecks}
     />
   )
 }
@@ -426,16 +463,23 @@ describe('SecurityView', () => {
     expect(screen.queryByText(/^Cloned /)).not.toBeInTheDocument()
   })
 
-  it('offers neither Clone it nor Fix… on sample alerts', () => {
+  it('offers neither Clone it, Fix…, nor Fix checks on sample alerts', () => {
+    const failing = dependabotOpen(true)
     const view = securityView({
       samples: true,
-      open: [securityCard({ rows: [securityRow({ name: 'infra', cloned: false, pinned: true })] })],
+      open: [
+        securityCard({ rows: [securityRow({ name: 'infra', cloned: false, pinned: true })] }),
+        securityCard({ key: 'dependabot:GHSA-other', title: 'Another advisory', rows: [failing] }),
+      ],
     })
-    renderAt(<Host initial={{ ...view, shown: levelShown(view) }} onFix={vi.fn()} />)
+    const fixChecks = vi.fn(() => <button type="button">Fix checks on #12</button>)
+    renderAt(<Host initial={{ ...view, shown: levelShown(view) }} fixChecks={fixChecks} />)
 
     expect(screen.getByText('Not cloned')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Clone it' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Fix…' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Fix checks on #12' })).not.toBeInTheDocument()
+    expect(fixChecks).not.toHaveBeenCalled()
   })
 
   it('says why a clone failed, beside its button', async () => {
@@ -466,21 +510,203 @@ describe('SecurityView', () => {
     })
   })
 
-  it('offers Fix… only once the Fix dialog can open, with the repository to tick first', async () => {
-    const onFix = vi.fn()
-    const { unmount } = renderAt(<Host initial={securityView()} />)
-
-    expect(screen.queryByRole('button', { name: 'Fix…' })).not.toBeInTheDocument()
-    unmount()
-
-    renderAt(<Host initial={securityView()} onFix={onFix} />)
+  it('opens the Fix dialog on the card, its code loaded on the first Fix…', async () => {
+    platform.listPrompts.mockResolvedValue([
+      prompt({ id: 31, nickname: 'Fix security alert', appliesTo: 'alert', alertKinds: ['dependabot'] }),
+    ])
+    renderAt(<Host initial={securityView()} agents={bothAgents()} />)
 
     await userEvent.click(within(cardNamed(/golang/)).getAllByRole('button', { name: 'Fix…' })[0] as HTMLElement)
 
-    expect(onFix).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }),
-      'acme-org/example-repo',
+    const dialog = await screen.findByRole('dialog', { name: 'Fix the alert' })
+    expect(within(dialog).getByRole('checkbox', { name: /acme-org\/example-repo/ })).toBeChecked()
+    expect(await within(dialog).findByRole('button', { name: 'Open 1 in Claude' })).toBeEnabled()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+  })
+
+  it('opens the whole card’s Fix dialog from a repository’s card in the Repo order, that repository first', async () => {
+    const card = securityCard({
+      repos: 2,
+      rows: [securityRow({ name: 'api' }), securityRow({ name: 'web' })],
+    })
+    const narrowed = { ...card, repos: 1, rows: [securityRow({ name: 'web' })] }
+    const view = securityView({
+      open: [card],
+      snoozed: [],
+      order: 'repo',
+      shown: {
+        open: [
+          {
+            heading: 'acme-org/api',
+            pinned: false,
+            cards: [{ ...card, repos: 1, rows: [securityRow({ name: 'api' })] }],
+          },
+          { heading: 'acme-org/web', pinned: false, cards: [narrowed] },
+        ],
+        snoozed: [],
+        dismissed: [],
+      },
+    })
+    renderAt(<Host initial={view} />)
+
+    const web = screen.getByRole('region', { name: 'acme-org/web' })
+    await userEvent.click(within(web).getAllByRole('button', { name: 'Fix…' })[0] as HTMLElement)
+
+    const dialog = await screen.findByRole('dialog', { name: 'Fix the alert' })
+    const boxes = within(dialog).getAllByRole('checkbox')
+    expect(boxes).toHaveLength(2)
+    expect(boxes[0]).toHaveAccessibleName(/acme-org\/web/)
+    expect(boxes[1]).toHaveAccessibleName(/acme-org\/api/)
+  })
+
+  it('offers Fix checks on a Dependabot pull request whose checks fail, as the inbox launches it', () => {
+    const view = securityView({
+      open: [securityCard({ states: [{ state: 'dependabot-open', count: 1 }], rows: [dependabotOpen(true)] })],
+    })
+    const fixChecks = vi.fn((pull: SecurityPull) => (
+      <button type="button">{`Fix checks on #${String(pull.number)}`}</button>
+    ))
+    renderAt(<Host initial={{ ...view, shown: levelShown(view) }} fixChecks={fixChecks} />)
+
+    expect(screen.getByRole('button', { name: 'Fix checks on #12' })).toBeInTheDocument()
+    expect(fixChecks).toHaveBeenCalledWith(expect.objectContaining({ number: 12, itemId: 44 }))
+  })
+
+  it('follows a fixed row through its fix: its session, its pull request, the merge, and gone', () => {
+    const fixPull = (state: 'open' | 'merged') => ({
+      number: 123,
+      url: 'https://github.com/acme-org/example-repo/pull/123',
+      state,
+      by: 'fix' as const,
+      mergedAt: state === 'merged' ? '2026-06-15T10:00:00Z' : '',
+      itemId: 0,
+      title: '',
+      checks: '',
+      checksFailing: false,
+      review: '',
+      autoMergePending: false,
+      mergeBot: '',
+      bumpsTo: '',
+    })
+    const at = (state: SecurityRow['state'], over: Partial<SecurityContext> = {}, stillWaiting = false) => {
+      const context: SecurityContext = {
+        state,
+        pull: null,
+        session: null,
+        routine: null,
+        dependabotError: null,
+        snoozedUntil: '',
+        ...over,
+      }
+      const card = securityCard({
+        states: [{ state, count: 1 }],
+        toDo: state === 'todo' ? 1 : 0,
+        rows: [securityRow({ state, context, stillWaiting })],
+      })
+      const view = securityView({ open: [card], snoozed: [], badge: state === 'todo' ? 1 : 0 })
+
+      return { ...view, shown: levelShown(view) }
+    }
+    const edge = () =>
+      cardNamed(/golang/)
+        .querySelector('[data-edge]')
+        ?.getAttribute('data-edge')
+    const { rerender } = renderAt(<Plain view={at('todo')} request={null} />)
+
+    expect(edge()).toBe('yours')
+    expect(within(cardNamed(/golang/)).getAllByRole('button', { name: 'Fix…' }).length).toBeGreaterThan(0)
+
+    rerender(
+      <Plain
+        view={at('fixing', {
+          session: { id: 's-fix', agent: 'claude', needsYou: false, since: '2026-06-15T11:56:00Z', canFocus: true },
+        })}
+        request={null}
+      />,
     )
+    expect(edge()).toBe('agent')
+    expect(within(cardNamed(/golang/)).queryByRole('button', { name: 'Fix…' })).not.toBeInTheDocument()
+    expect(within(cardNamed(/golang/)).getAllByText(/claude · working/).length).toBeGreaterThan(0)
+    expect(within(cardNamed(/golang/)).getByText(/1 fixing/)).toBeInTheDocument()
+
+    rerender(<Plain view={at('fix-open', { pull: fixPull('open') })} request={null} />)
+    expect(edge()).toBe('waiting')
+    expect(within(cardNamed(/golang/)).getByRole('button', { name: 'Open #123' })).toBeInTheDocument()
+    expect(within(cardNamed(/golang/)).getAllByText('#123 is open').length).toBeGreaterThan(0)
+
+    rerender(<Plain view={at('waiting', { pull: fixPull('merged') })} request={null} />)
+    expect(within(cardNamed(/golang/)).getAllByText('#123 merged · waiting for GitHub to close the alert').length).toBe(
+      1,
+    )
+
+    rerender(<Plain view={at('waiting', { pull: fixPull('merged') }, true)} request={null} />)
+    expect(within(cardNamed(/golang/)).getByText('Still waiting after a day')).toBeInTheDocument()
+
+    const gone = securityView({ open: [], snoozed: [], badge: 0 })
+    rerender(<Plain view={{ ...gone, shown: levelShown(gone) }} request={null} />)
+    expect(screen.queryByRole('listitem', { name: /golang/ })).not.toBeInTheDocument()
+    expect(screen.getByText('Nothing open')).toBeInTheDocument()
+  })
+
+  it('follows a leaked secret’s merged fix to Resolve on GitHub', () => {
+    const merged = {
+      number: 9,
+      url: 'https://github.com/acme-org/web/pull/9',
+      state: 'merged' as const,
+      by: 'fix' as const,
+      mergedAt: '2026-06-15T10:00:00Z',
+      itemId: 0,
+      title: '',
+      checks: '',
+      checksFailing: false,
+      review: '',
+      autoMergePending: false,
+      mergeBot: '',
+      bumpsTo: '',
+    }
+    const card = {
+      ...secretCard(),
+      states: [{ state: 'resolve' as const, count: 1 }],
+      rows: [
+        securityRow({
+          name: 'web',
+          state: 'resolve',
+          context: {
+            state: 'resolve',
+            pull: merged,
+            session: null,
+            routine: null,
+            dependabotError: null,
+            snoozedUntil: '',
+          },
+        }),
+      ],
+    }
+    const view = securityView({ open: [card], snoozed: [] })
+    renderAt(<Plain view={{ ...view, shown: levelShown(view) }} request={null} />)
+
+    expect(
+      within(cardNamed('GitHub Personal Access Token')).getByRole('button', { name: 'Resolve on GitHub' }),
+    ).toBeInTheDocument()
+    expect(
+      within(cardNamed('GitHub Personal Access Token')).queryByRole('button', { name: 'Fix…' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('offers no Fix checks while Dependabot’s checks pass', () => {
+    const view = securityView({
+      open: [securityCard({ states: [{ state: 'dependabot-open', count: 1 }], rows: [dependabotOpen(false)] })],
+    })
+    const fixChecks = vi.fn(() => <button type="button">Fix checks on #12</button>)
+    renderAt(<Host initial={{ ...view, shown: levelShown(view) }} fixChecks={fixChecks} />)
+
+    expect(screen.queryByRole('button', { name: 'Fix checks on #12' })).not.toBeInTheDocument()
+    expect(fixChecks).not.toHaveBeenCalled()
   })
 
   it('checks now, and says it is checking', async () => {

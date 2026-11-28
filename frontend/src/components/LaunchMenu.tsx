@@ -88,6 +88,10 @@ export interface LaunchFieldsProps {
   // worktree says where a repository's launch runs, in place of the worktree choice an
   // item's launch offers; without it, the worktree shows as always on.
   worktree?: ReactNode
+  // profile says which profiles the launch lands on, in place of the choice of one, for
+  // launches whose profile is never chosen here, as the Security tab's Fix dialog launches
+  // each repository on its own; without it, the profile is chosen here.
+  profile?: ReactNode
 }
 
 // LaunchFields are the launch options' own settings, as the launch menu and the Deps page's
@@ -107,6 +111,7 @@ export function LaunchFields({
   resolveError,
   prompt,
   worktree: worktreeNote,
+  profile: profileNote,
 }: LaunchFieldsProps) {
   const id = useId()
   const untrusted = !subject.trusted
@@ -174,37 +179,41 @@ export function LaunchFields({
         <p id={`${id}-profile-title`} className={launchSectionTitle}>
           Profile
         </p>
-        <div role="radiogroup" aria-labelledby={`${id}-profile-title`} className="flex flex-wrap gap-1.5 px-2 pb-1">
-          {agentProfiles.length === 0 && (
-            <p className="text-xs text-muted">{`No ${agent.name} profiles: run ${agent.command} once to make ~/${agent.configDir}.`}</p>
-          )}
-          {agentProfiles.map((p) => (
-            <label
-              key={p.name}
-              title={
-                !p.signedIn
-                  ? `Not signed in: run ${p.configDir === '' ? '' : `${agent.configEnv}=${p.folder} `}${agent.command} login`
-                  : p.name === resolved.profile.inherited
-                    ? sourceLabel(resolved.profile.inheritedSource)
-                    : p.folder
-              }
-              className="cursor-pointer rounded-full border border-border px-2.5 py-0.5 text-body text-muted transition-colors select-none hover:text-text has-checked:border-accent has-checked:bg-accent/10 has-checked:text-text has-focus-visible:outline-2 has-focus-visible:outline-accent"
-            >
-              <input
-                type="radio"
-                name={`${id}-profile`}
-                value={p.name}
-                checked={profile === p.name}
-                onChange={() => {
-                  set({ profile: p.name === resolved.profile.inherited ? '' : p.name })
-                }}
-                className="sr-only"
-              />
-              {p.name}
-              {!p.signedIn && <span className="ml-1 text-caption text-warning">· not signed in</span>}
-            </label>
-          ))}
-        </div>
+        {profileNote !== undefined ? (
+          <div className="px-2 pb-1">{profileNote}</div>
+        ) : (
+          <div role="radiogroup" aria-labelledby={`${id}-profile-title`} className="flex flex-wrap gap-1.5 px-2 pb-1">
+            {agentProfiles.length === 0 && (
+              <p className="text-xs text-muted">{`No ${agent.name} profiles: run ${agent.command} once to make ~/${agent.configDir}.`}</p>
+            )}
+            {agentProfiles.map((p) => (
+              <label
+                key={p.name}
+                title={
+                  !p.signedIn
+                    ? `Not signed in: run ${p.configDir === '' ? '' : `${agent.configEnv}=${p.folder} `}${agent.command} login`
+                    : p.name === resolved.profile.inherited
+                      ? sourceLabel(resolved.profile.inheritedSource)
+                      : p.folder
+                }
+                className="cursor-pointer rounded-full border border-border px-2.5 py-0.5 text-body text-muted transition-colors select-none hover:text-text has-checked:border-accent has-checked:bg-accent/10 has-checked:text-text has-focus-visible:outline-2 has-focus-visible:outline-accent"
+              >
+                <input
+                  type="radio"
+                  name={`${id}-profile`}
+                  value={p.name}
+                  checked={profile === p.name}
+                  onChange={() => {
+                    set({ profile: p.name === resolved.profile.inherited ? '' : p.name })
+                  }}
+                  className="sr-only"
+                />
+                {p.name}
+                {!p.signedIn && <span className="ml-1 text-caption text-warning">· not signed in</span>}
+              </label>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="mt-1 flex flex-col gap-2 border-t border-border px-3.5 pt-3 pb-2">

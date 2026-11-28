@@ -96,7 +96,9 @@ export function Launch(req: $models.LaunchRequest): $CancellablePromise<$models.
  *  3. make the worktree, new, from the repository's default branch (see WorktreeMaker),
  *     and fill the prompt in for it, by the name it was made under;
  *  4. trust the folder, write the prompt file and the script, open it in the terminal
- *     chosen in settings, and record the session, with no item, under the ID minted for it.
+ *     chosen in settings, and record the session, with no item, under the ID minted for it;
+ *  5. for a fix of a security alert, record the fix (FixRecorder): the alert, the task's
+ *     branch, and the worktree's absolute folder.
  *
  * A launch that fails once its worktree is made removes that worktree again, with its own
  * branch, where the worktree maker can (WorktreeDiscarder): it is new and unused, and a
@@ -169,6 +171,19 @@ export function ResolveItems(ids: number[] | null): $CancellablePromise<$models.
  */
 export function ResolveRepo(req: $models.RepoLaunchRequest): $CancellablePromise<$models.RepoResolution> {
     return $Call.ByID(1819678648, req);
+}
+
+/**
+ * ResolveRepos works out, for each of the request's repositories, where its launch would
+ * start and on what settings, as ResolveRepo does one's but for its clone, which may not be
+ * made yet: its clone in the repository locations, or where CloneRepo would make one, and
+ * its own launch settings with the request's prompt and agent, its profile its own. It
+ * lists the clones once for them all, runs only the clones' read-only remote lookups, and
+ * writes nothing. A repository that can't launch says why on its own target; the call
+ * fails only when nothing can be read, and for more than 500 repositories.
+ */
+export function ResolveRepos(req: $models.RepoTargetsRequest): $CancellablePromise<$models.RepoTarget[] | null> {
+    return $Call.ByID(2296870033, req);
 }
 
 /**

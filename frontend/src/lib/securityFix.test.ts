@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest'
+
+import type { RepoTarget } from '../platform'
+import { agents, codexAgent, repoTarget, securityCard, securityRow, securityView } from '../test/fixtures'
+import {
+  agentsLine,
+  fixCard,
+  fixRows,
+  openLabel,
+  profilesLine,
+  providerOf,
+  readsSecret,
+  revokedFor,
+  revokeLabel,
+  revokeWhy,
+} from './securityFix'
+
+// on is repo's target, its launch landing on profile from source, in agent.
+function on(repo: string, profile: string, source: 'app' | 'org' | 'repo' | 'prompt', agent = 'claude'): RepoTarget {
+  const target = repoTarget(repo)
+
+  if (target.resolution === null) {
+    return target
+  }
+
+  return {
+    ...target,
+    resolution: {
+      ...target.resolution,
+      agent: agent === 'codex' ? codexAgent() : target.resolution.agent,
+      profile: { value: profile, source, inherited: profile, inheritedSource: source },
+    },
+  }
+}
+
+describe('fixRows', () => {
+  it('puts the repository first named first, whatever its case, and keeps the rest in order', () => {
+    const rows = [securityRow({ name: 'a' }), securityRow({ name: 'b' }), securityRow({ name: 'c' })]
+
+    expect(fixRows(rows, 'Acme-Org/C').map((r) => r.repo)).toEqual(['acme-org/c', 'acme-org/a', 'acme-org/b'])
+    expect(fixRows(rows, 'acme-org/missing').map((r) => r.repo)).toEqual(['acme-org/a', 'acme-org/b', 'acme-org/c'])
+  })
+
+  it('names the first, worst alert of each row as the one its launch fixes, and leaves out a row with none', () => {
+    const rows = [securityRow({ name: 'a' }), securityRow({ name: 'empty' }, [])]
+
+    expect(fixRows(rows, '').map((r) => r.alert.key)).toEqual(['dependabot:acme-org/example-repo#7'])
+  })
+})
+
+describe('fixCard', () => {
+  it('gathers a card’s repositories from every list, the open ones first, each once', () => {
+    const open = securityCard({ rows: [securityRow({ name: 'api' })] })
+    const snoozed = securityCard({
+      rows: [securityRow({ name: 'api' }), securityRow({ name: 'web', state: 'snoozed' })],
+    })
+    const view = securityView({ open: [open], snoozed: [snoozed], dismissed: [] })
+
+    expect(fixCard(view, open.key)?.rows.map((r) => `${r.name}:${r.state}`)).toEqual(['api:todo', 'web:snoozed'])
+    expect(fixCard(view, 'dependabot:GHSA-gone')).toBeNull()
+  })
+})
+
+describe('profilesLine', () => {
+  it('sums up where each repository’s own defaults land it', () => {
+    expect(
+      profilesLine([
+        on('acme-org/a', 'default', 'app'),
+        on('acme-org/b', 'default', 'app'),
+        on('acme-org/c', 'work', 'org'),
+        on('acme-org/d', 'review', 'repo'),
+        on('acme-org/e', 'night', 'prompt'),
+        on('acme-org/f', 'personal', 'app'),
+      ]),
+    ).toBe(
+      '2 on your default profile, 1 on acme-org’s work profile, 1 on acme-org/d’s review profile, ' +
+        '1 on the prompt’s night profile, 1 on your default profile, personal',
+    )
+  })
+
+  it('says one repository’s alone, and nothing for none', () => {
+    expect(profilesLine([on('acme-org/a', 'work', 'org')])).toBe('On acme-org’s work profile')
+    expect(profilesLine([])).toBe('')
+    expect(profilesLine([{ ...repoTarget(), resolution: null, problem: 'No.' }])).toBe('')
+  })
+})
+
+describe('agents and the button', () => {
+  it('names the agent on the button when one launches them all, and sums them up otherwise', () => {
+    const both = [on('acme-org/a', 'default', 'app'), on('acme-org/b', 'default', 'app', 'codex')]
+
+    expect(agentsLine(both, agents())).toBe('1 in Claude, 1 in Codex')
+    expect(agentsLine(both.slice(0, 1), agents())).toBe('')
+    expect(openLabel(3, ['Claude'])).toBe('Open 3 in Claude')
+    expect(openLabel(2, ['Claude', 'Codex'])).toBe('Open 2')
+    expect(openLabel(0, [])).toBe('Open 0')
+  })
+
+  it('names the company whose models each agent runs, from the registry', () => {
+    expect(providerOf(agents(), 'claude')).toBe('Anthropic')
+    expect(providerOf(agents(), 'codex')).toBe('OpenAI')
+    expect(readsSecret('OpenAI')).toBe(
+      'The agent reads the file that holds the secret, so OpenAI will see it. Revoke it first.',
+    )
+    expect(readsSecret('')).toBe(
+      'The agent reads the file that holds the secret, so the agent’s provider will see it. Revoke it first.',
+    )
+  })
+})
+
+describe('the leaked secret’s revoke box', () => {
+  const card = securityCard({
+    kind: 'secret-scanning',
+    secret: { type: 'stripe_api_key', typeName: 'Stripe API Key', generic: false, provider: 'Stripe' },
+  })
+
+  it('is ticked for the user only once the provider says the secret no longer works', () => {
+    expect(revokedFor('inactive')).toBe(true)
+    expect(revokedFor('active')).toBe(false)
+    expect(revokedFor('unknown')).toBe(false)
+  })
+
+  it('names the type and the provider, or its provider', () => {
+    expect(revokeLabel(card)).toBe('I revoked this Stripe API Key at Stripe')
+    expect(
+      revokeLabel({ ...card, secret: { type: 'password', typeName: 'Password', generic: true, provider: '' } }),
+    ).toBe('I revoked this Password at its provider')
+  })
+
+  it('says why it is as it starts', () => {
+    expect(revokeWhy('inactive', card)).toBe('Stripe says it no longer works, so this is ticked for you.')
+    expect(revokeWhy('active', card)).toBe('Stripe says it still works: revoke it there before an agent reads it.')
+    expect(revokeWhy('unknown', { ...card, secret: null })).toBe(
+      'Its provider can’t say whether it still works: revoke it to be sure.',
+    )
+  })
+})

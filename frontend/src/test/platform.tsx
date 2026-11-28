@@ -86,6 +86,7 @@ import {
   repoLaunchPreview,
   repoResolution,
   repoScripts,
+  repoTarget,
   resolution,
   securityStatus,
   securityView,
@@ -389,6 +390,7 @@ function answers(subscribe: Loose<Platform['on']>): { [K in keyof Platform]: Loo
     resumeSession: () => Promise.resolve(launchResult({ worktreeAction: 'resume' })),
     takeOverRun: () => Promise.resolve(launchResult({ worktreeAction: 'resume' })),
     resolveRepoLaunch: () => Promise.resolve(repoResolution()),
+    resolveRepoLaunches: (req) => Promise.resolve(req.repos.map((repo) => repoTarget(repo))),
     previewRepoLaunch: () => Promise.resolve(repoLaunchPreview()),
     launchRepo: () =>
       Promise.resolve(
