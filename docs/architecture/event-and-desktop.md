@@ -6,7 +6,9 @@
 the one `event.Sink` they are given. `internal/desktop/` is the shell's logic: it hears those
 events, keeps the menu bar current with what `internal/menubar` works out (its Autopilot group,
 while Autopilot (beta) is on and a routine exists, with Pause Autopilot as the tray's one checkbox
-row, `Shell.AutopilotAction`), decides the window's close (`Shell.WindowClosing`, the pure
+row, `Shell.AutopilotAction`; and its Security group, while one of the Security tab's cards asks
+something of the user, read again from the shell's `Security` on each `event.SecurityUpdated`,
+each row bringing the window forward, `Shell.SecurityOpen`), decides the window's close (`Shell.WindowClosing`, the pure
 `CloseOf`): it goes through while the shell stops, hides the window while the icon shows or while
 Autopilot has a routine on (none counts while Autopilot (beta) is off) or an agent working
 (`HidesOnClose`, from Autopilot's state as the shell last read it), and otherwise keeps the window

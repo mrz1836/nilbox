@@ -5,10 +5,12 @@
 `internal/secalerts/` is the Security tab's core, behind a Labs switch that is off on every
 install: it reads every open Dependabot, code scanning, and secret scanning alert on the
 repositories the user clones and pins, keeps them in four tables it owns, groups them into cards
-by what fixes them, and keeps the user's own triage of them, on this Mac alone. It writes nothing
-to GitHub, and never stores a secret. The window's tab, the context of each row, the fixes, and
-the blast radius are later work; this note says what the core does, and which of its tables
-those read.
+by what fixes them, says on each repository's row what is already happening about its alerts
+there, relates the inbox's pull requests to them, reads a repository again after a related
+merge, tells the user what is new or fixed through the notifications, and keeps the user's own
+triage, on this Mac alone. It writes nothing to GitHub, and never stores a secret. The window's
+tab, the Fix dialog and its launches, and the blast radius are later work; this note says what
+the core does, and which of its tables those read and write.
 
 ## The settings
 
@@ -69,7 +71,9 @@ cancels the sweep running, which then stores nothing more and tells nothing. The
 in place before it reads the switch, so a switch turned off as it reads stops it too; and once
 the Sweeper has heard a change of the switch, only `changed` keeps it (`heard`), so a read of the
 settings that raced a quick off and on never loses the sweep the on asks for. The bound
-`CheckNow` waits for a sweep running, then runs a full sweep and returns the status.
+`CheckNow` waits for a sweep running, then runs a full sweep and returns the status. The
+Sweeper's own loop follows a change of the rules (below), tells the window and the menu bar of
+each change of the switch, and runs the re-reads after a related merge (below).
 
 A sweep reads, in order:
 
@@ -97,6 +101,9 @@ A sweep reads, in order:
    when (`HeldUntil`). A rate limit stops the reads left for that sweep.
 4. **The clean-up** (`prune`): the alerts GitHub closed more than `ClosedKept` (30 days) ago, the
    snoozes that ended, and the triage of every card and alert no stored alert keys any more.
+
+A re-read after a related merge (below) is a sweep too (`sweepWith` with `only`), of those
+repositories alone, so it never syncs the set nor prunes.
 
 A read with no token to read with, or one GitHub refused even after the token was borrowed again
 (`ErrSignedOut`, which core's adapter wraps around `github.ErrNotLoggedIn`, `ErrGHNotFound`, and
@@ -136,15 +143,19 @@ security_events` when GitHub takes it, the narrowest, else the first named), wri
 ### When an alert closes
 
 An alert leaves only when a complete read of its list no longer lists it (`reconcile`): its row
-is then `closed`, with `closed_at`. Never on a Dependabot answer that is `Partial`, `Truncated`,
+is then `closed`, with `closed_at`, and the fixes it leaves with no alert open are resolved in
+the same transaction (below). Never on a Dependabot answer that is `Partial`, `Truncated`,
 or says the alerts are off (which lists none, saying nothing of what is open), nor on one that
 isn't `AlertsListed`; never on a REST list GitHub cut (`Truncated`), a 304, a read that said the
 list is off, was refused, or failed. A Dependabot answer whose setting GitHub wouldn't say
 (`AlertsSettingUnknown`, as to an account without admin rights) is complete, so such a
 repository's last alert still closes once fixed. A 304 records the open alerts of its list as
 seen again (`TouchAlerts`). An alert listed open again is open again, its first-seen time kept,
-and counts as new. Each sweep counts the alerts it found first and those GitHub closed, for the
-event.
+and counts as new. Each sweep's `tally` holds the alerts it found first (each marked when found on
+its list's first read), those GitHub closed (with what they said of themselves), the fixes it
+resolved because their alerts closed, and the related pull requests it found newly merged: a
+fix's, or an open alert's own Dependabot pull request. The event counts the first two; the
+notices and the re-reads read the rest.
 
 ## Generic secrets
 
@@ -172,11 +183,11 @@ showing, never closed.
   `updated_at`, and `first_seen_at` and `last_seen_at`.
 - `security_repo_caps`: one row per repository and list, as above, plus `cloned`.
 - `security_fixes`: a fix launched for a card on a repository (its kind, group, and, for a
-  secret's card, the alert's number), its task branch and worktree, when it launched, its pull
-  request once the sweep found it (`pr_number`, `pr_state`, `merged_at`), and `closed_at`, when
-  its alert closed, which resolves it. The sweep only reads the unresolved fixes' branches and
-  records their pull requests; the launches write the rows, and what follows a fix sets
-  `closed_at`.
+  secret's card, the alert's number), its task branch and worktree (the absolute folder the
+  launch made, which the rows find its session by), when it launched, its pull request once the
+  sweep found it (`pr_number`, `pr_state`, `merged_at`), and `closed_at`, which resolves it. The
+  launches write the rows (a later phase; the tests seed them); the sweep reads the unresolved
+  fixes' branches, records their pull requests, and resolves a fix (below).
 - `security_triage`: a card or an alert snoozed until a time or dismissed (exactly one), and, for
   a card, the keys of the alerts it held then (`alerts`, a JSON array).
 
@@ -205,8 +216,136 @@ repositories, then the newest; rows worst first, then the newest, then by name. 
 the last read of its list went (`Read`, `Problem`), so one that can't be read now shows the
 alerts last listed and says so, never none; whether GitHub counts more open there than it listed
 (`Truncated`); and whether the repository is pinned, by its own rule or its org's (`Pinned`),
-read from the rules as the view is built. The sort orders the plan adds later (Recent, Repo,
-Org) and the rows' states (`RowState`) aren't declared yet.
+read from the rules as the view is built. Each row has its state (below); each card counts its
+rows by state (`States`, in the order of `RowState`, for its one line: *"3 fixing, 1 PR open, 4
+to do"*) and says whether one still asks (`Asks`). The view's `Badge` is the tab's badge: the
+cards not set aside that ask, the low-severity cards and the development-only ones left out, so
+a card whose every repository is being handled stops asking; it counts the same whatever the
+order shown. The sort orders the plan adds later (Recent, Repo, Org) aren't declared yet.
+
+## What each row says
+
+Each repository's row says what is already happening about its alerts there, from what the app
+already holds, asking GitHub nothing (`rows.go`). A view reads, once (`readFacts`): the fixes not
+resolved (`security_fixes`), the inbox's pull requests (`Items`, core's `secalertsItems` over the
+inbox's snapshot: every list's, each with its head branch, title, checks, review decision, and
+auto-merge bot), the agent sessions that haven't ended (`Sessions`, core's `secalertsSessions`
+over the sessions' list, none while the app doesn't follow sessions, each in its absolute
+folder), the merges the app saw in the last `RereadFor`, and what Autopilot does on the related
+pull requests (`Routines`, core's `secalertsRoutines`: a match open on the item, at its step,
+else the routine due to run next there, with its first step and when; none while Autopilot is
+off). A source that can't be read is logged and says nothing, so the tab still shows every alert.
+
+A row's related pull requests are, each once by number, by the first rule that relates it (the
+three of the chip, below): the fix's (the one the sweep found from its branch, else the inbox's
+from that branch), the alert's own Dependabot pull request, and the inbox's that bump the
+package to its first patched version or past it; a merge the app saw marks one merged before a
+sweep reads it, and one that left the inbox with its merge still relates. Every context that
+applies is listed, in the order of `RowState`; the first sets the row's `State` and is its
+`Context`, and the rest are its `Lines`, for its drawer:
+
+| State | What applies | Context |
+|---|---|---|
+| `fixing` | a session running in a fix's task worktree (`paths.Same` with `security_fixes.worktree`), on its repository, its pull request not merged | `Session` (ID, agent, `NeedsYou`, `Since`, `CanFocus`), the fix's `Pull` once known |
+| `session` | a session running on an open related pull request the inbox holds | `Session`, `Pull` ("on #12") |
+| `routine` | an Autopilot routine on such a pull request | `Routine` (ID, name, what it does next), `Pull` |
+| `fix-open` | the fix's pull request open | `Pull`: number, page, and, from the inbox's card, its item, title, checks, and review |
+| `dependabot-open` | Dependabot's own pull request open | `Pull`, with `ChecksFailing` (FAILURE or ERROR, for **Fix checks on #12**) and `AutoMergePending` (an auto-merge bot approved it, or GitHub's auto-merge is on) |
+| `bumped` | another pull request bumps the package past the first patched version | `Pull` with `BumpsTo` ("#45 bumps it to 0.31.0") |
+| `waiting` | a related pull request merged, the alert open: waiting for GitHub (code scanning: for the next analysis) | `Pull` with `MergedAt`; `StillWaiting` a day (`WaitingFor`) after the merge |
+| `resolve` | a secret's related pull request merged: a secret never closes on a merge, so its last step is **Resolve on GitHub** | `Pull` |
+| `dependabot-failed` | Dependabot said it couldn't open a pull request | `DependabotError`, its own words |
+| `snoozed`, `dismissed` | the user's triage, where it puts the row | `SnoozedUntil` |
+| `todo` | nothing above | none |
+
+`RowState.Ticked` is `todo` and `dependabot-failed`, which the Fix dialog ticks; `Asks` adds
+`resolve`, which the badge and the menu bar count, since only the user can resolve a secret on
+GitHub. A fix's session stops counting once its pull request merged, and a merge waiting comes
+before Dependabot couldn't, so a fix that merged never reads as to do again.
+
+## Fixes, and when each kind clears
+
+A fix is resolved (`closed_at`, `ResolveFix`) inside the transaction of the read that shows it
+done, so a resolved fix's branch is asked about no more: once a complete read of its kind's list
+leaves no alert of its card open on its repository (`resolveFixes`: a secret's card is its one
+alert), or once the Dependabot query finds its pull request closed unmerged (`recordFixPulls`).
+The fixes whose alerts that read closed are told (below); one whose alerts closed before is
+resolved with nothing to tell. A read in part, cut short, or that failed resolves none.
+
+- **Dependabot:** GitHub closes the alert about a minute after the fix reaches the default
+  branch. The row reads `waiting` from the merge (the sweep's own query, or the inbox's merge
+  before that) until a complete read no longer lists it.
+- **Code scanning:** closes after the next analysis of the default branch, which the merge's
+  push starts; the row reads `waiting` meanwhile, the window wording it "for the next analysis".
+- **Secret scanning:** never closes on a merge. The row reads `resolve` from the merge, and still
+  asks, until someone resolves it on GitHub and a read no longer lists it.
+
+## Re-reads after a merge
+
+A related pull request merging has its repository read again (`rereads.go`) `RereadFirst` (2
+minutes) after the app learns of it, then every `RereadEvery` (5 minutes) until `RereadFor` (an
+hour), then by the regular sweep alone. The app learns of a merge from the inbox's outcomes
+(core's `securityOutcomes`, the last sink of `outcomesFanOut`, which hands the `Sweeper` every
+`OutcomeMerged`, the inbox's own and the review sheet's merge through the Actor, and every
+`OutcomeSeenClosed` that merged) and from a sweep's own reads (a fix's pull request, or an open
+alert's own Dependabot pull request, newly merged). The Sweeper queues them (`Merged`, which never
+blocks) and its loop keeps those that relate (`relatedMerges`: the fix whose pull request it is,
+the open alert whose update names it, or what a view last related it to, so a bump that left the
+inbox with its merge still counts), recording each as merged for the rows at once, and plans each
+repository for the kinds of alert the merge relates to (Dependabot, code scanning; a secret's
+never). One merged `RereadFor` ago or more is left to the sweep, and another merge into a
+repository planned starts it over.
+
+Each re-read is a sweep of the repositories due alone (`reread`, `sweepWith` with `only`): every
+one due at that moment in one Dependabot query (about a point), and code scanning's lists,
+sent with their ETags, so free while nothing changed; no secret list. It waits for the sweep
+running, never syncs the set (which would drop the repositories left out) nor prunes, leaves the
+status as the last whole sweep left it, reads nothing while the switch is off, and tells the
+window and the notices what it found, as a sweep does. A repository with no alert left open of
+the kinds it was read for is read no more. The waits run on the real clock, in the Sweeper's own
+loop, so the tests run them in a `testing/synctest` bubble.
+
+## Related pull requests
+
+The bound `Related` gives the chip on the inbox's pull requests (`related.go`): each that relates
+to an alert, open or just fixed (closed in the last `JustFixed`, a day), by one of three exact
+rules, all free:
+
+1. **From a fix** (`RelatedFix`): its head branch is the task branch a fix's launch recorded in
+   that repository, or it is the pull request the sweep found from it.
+2. **Dependabot's own** (`RelatedDependabot`): the alert's `dependabotUpdate.pullRequest` names
+   it.
+3. **It bumps the package** (`RelatedBump`): `internal/bump` reads one package and a target
+   version from its title, the advisory's package (ignoring case) at its first patched version
+   or past it (`internal/semver`, a leading `v` aside; a version semver can't compare counts only
+   when it is the patched one as written), in a repository with that advisory open.
+
+`Related` holds `Enabled` and `Pulls`, one `RelatedItem` per item (`ItemID`, `Repo`, `Number`)
+with a `Chip` per card: its `CardKey` (`""` once every alert of it on the repository closed, with
+`Fixed`), `Kind`, `By`, `Severity`, the advisory's `GHSA`, the rule's `Tool` and `RuleID`, or the
+secret's `SecretType`, the alert's `Summary` for the hover, and its `URL`. Nothing while the switch
+is off. What a view relates is remembered for `RereadFor` (`rememberRelated`), for the merges.
+
+## Notices
+
+What a sweep finds is told through `Notices` (core's `secalertsNotices`, which records each as an
+entry about no item and gathers its banner, so a burst of more than three sums up in one, as the
+inbox's do), of four kinds (`NoticeKind`, each a `notifyprefs` kind with its own switch in
+Settings → Notifications): a newly leaked secret (`security_secret`, on by default), a new
+critical alert (`security_critical`, on), a new high one (`security_high`, off), and a fix's alert
+closed (`security_fixed`, off). A secret is told as a leaked secret alone, never a critical alert
+too, though it ranks critical; a low-severity alert, one on a development dependency, and a
+medium one raise none. Each card that new alerts joined is told once (`newCardNotice`: its title,
+what fixes it, and where; its one repository, or the repositories named, opening the alert, or a
+many-repository advisory's page), a leaked secret first.
+
+**A first read sums up.** An alert found on its list's first read (`firstRead`: no read of that
+list on that repository has listed it yet, as for a repository newly pinned or cloned, a list
+GitHub just turned on, or one only ever refused) was there already: such alerts are summed up in
+one notice of each kind (*"3 critical alerts already open"*, `firstReadNotice`), never one each.
+The sweep the switch asks for as it turns on (`timed` with `pending`) takes every alert it finds
+for one found on a first read, so turning the tab on, or on again, sums up what is open. A sweep
+the switch stopped tells nothing, and none runs while it is off.
 
 ## Triage
 
@@ -234,30 +373,57 @@ Bound through `boundOptions`, each result's lists never nil (`internal/core/boun
   read stored until a sweep ends.
 - `CheckNow(ctx) (Status, error)`: a full sweep, then the status; nothing while the switch is off.
 - `Snooze(ctx, targets, days)`, `Dismiss(ctx, targets)`, `Restore(ctx, targets) (View, error)`.
+- `Related(ctx) (Related, error)`: the inbox's pull requests that relate to an alert (above).
+
+The view's `Badge`, each card's `States` and `Asks`, and each row's `State`, `Context`, `Lines`,
+and `StillWaiting` are the rows' context (above); a row's `Lines` and a card's `States` are never
+nil, and a context's parts are null when they don't apply.
 
 The closed sets are named string types, all their constants in `enums.go`: `Kind`, `Severity`,
-`List`, `Capability`, `Read`, `Scope`, `Validity`, `PullState`, and `TargetOf`.
+`List`, `Capability`, `Read`, `Scope`, `Validity`, `PullState`, `TargetOf`, `RowState`,
+`RelatedBy`, and `NoticeKind`.
 
 `event.SecurityUpdated` (`security:updated`, registered in `main_desktop.go`) tells the window
-after each sweep that read, and each triage: the open alerts and the cards they make, set aside
-or not, and the alerts the sweep found first and those GitHub closed (0 for a triage).
+and the menu bar after each sweep that read, each re-read, each triage, and each change of the
+switch (the Sweeper's loop, `switched`): the open alerts and the cards they make, set aside or
+not, the badge, and the alerts the sweep found first and those GitHub closed (0 for any other
+change).
+
+## The menu bar
+
+The menu bar's Security group ([`internal/menubar`](menubar.md#the-security-group-securitygo))
+lists the cards the badge counts, worst first, in the tab's own order: core's `ShellSecurity`
+(the desktop shell's `Security`) reads them from `Cards` (`securityMenu`: each named by what
+fixes it, the package, the tool and rule, or the secret's type, with the repositories whose rows
+ask). It adds nothing to the icon's number, which stays the inbox's, and shows nothing while the
+switch is off. The shell reads it again on every `event.SecurityUpdated` and at its start.
 
 ## What core adapts
 
 secalerts declares its narrow interfaces, which `internal/core/adapters_secalerts.go` adapts:
 `GitHub` (`secalertsGitHub`, the shared client with the borrowed token; a build from source can
-stand fixtures in for it), `Repos` (`secalertsRepos`), `Settings` (`securitySettings`), and
-`Budget` (`secalertsBudget`). It never imports the launcher, the inbox, settings, the sessions,
-the worktrees, core, the desktop shell, the notifications, Autopilot, localrepos, or the budget
-(`internal/repoguard/deps_test.go`); `internal/securityprefs` is a leaf that imports only prefval.
+stand fixtures in for it), `Repos` (`secalertsRepos`), `Settings` (`securitySettings`), `Budget`
+(`secalertsBudget`), `Items` (`secalertsItems`), `Sessions` (`secalertsSessions`), `Routines`
+(`secalertsRoutines`), and `Notices` (`secalertsNotices`, its kinds mapped by
+`securityNoticeKinds`, which `TestEverySecurityNoticeIsAKindOfNotification` holds to
+`notifyprefs.SecurityKinds`); core also hands it the inbox's merges (`securityOutcomes`) and the
+shell its cards (`ShellSecurity`). It never imports the launcher, the inbox, settings, the
+sessions, the worktrees, core, the desktop shell, the notifications or their kinds, Autopilot,
+localrepos, the budget, or the menu bar (`internal/repoguard/deps_test.go`);
+`internal/securityprefs` is a leaf that imports only prefval.
 
 ## Tests
 
 The service's tests run on `testutil.DB` with a fake GitHub behind the real client (an
-`httptest` server answering githubtest's fixtures, renamed to each query's aliases). The
-`Sweeper` and the real Service's `every`, `timed`, and `changed` run in a `testing/synctest`
-bubble, the database opened inside it and GitHub an in-process stand-in (`memGitHub`), which
-also shows four REST reads in flight at most, Check now waiting for the sweep running, and the
-switch's races. A sweep of the fixtures' secret and generic answers, both holding
+`httptest` server answering githubtest's fixtures, renamed to each query's aliases), and fakes of
+the inbox's pull requests, the sessions, Autopilot, and the notices; the fixes are seeded into
+`security_fixes` as the launches will write them. A table test walks every row state
+(`rows_test.go`), and sweeps walk each kind's clearing and each fix's resolution
+(`fixes_test.go`), the notices (`notices_test.go`), the three rules of the chip
+(`related_test.go`), and the re-reads (`rereads_test.go`). The
+`Sweeper` (its re-read schedule included) and the real Service's `every`, `timed`, and `changed`
+run in a `testing/synctest` bubble, the database opened inside it and GitHub an in-process
+stand-in (`memGitHub`), which also shows four REST reads in flight at most, Check now waiting for
+the sweep running, the switch's races, and a merge a sweep found read again 2 minutes on. A sweep of the fixtures' secret and generic answers, both holding
 `githubtest.LeakedSecret`, checks that no part of it is in any column of the four tables, the
 view, the status, or the log.
