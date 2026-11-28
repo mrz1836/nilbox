@@ -271,7 +271,8 @@ func (InboxProgress) window() {}
 
 // RevealItem asks for the window to come forward with an item in view, for a click on
 // the item in the menu bar or on its notification, or with the run a notification is about
-// open in Scripts → Runs, or with what an Autopilot notification is about. A click on a
+// open in Scripts → Runs, or with what an Autopilot notification is about, or with a card
+// of the Security tab open, for a click on a row of the menu bar's Security group. A click on a
 // banner also names the notification it stands for, which the window marks read. A
 // request that names no item, URL, run, Autopilot target, or notification, such as a click
 // on a banner that stands for many items, only brings the window forward; the frontend is
@@ -300,15 +301,20 @@ type RevealItem struct {
 	// Autopilot is what an Autopilot notification opens in the Autopilot tab, or the zero
 	// target for none.
 	Autopilot AutopilotTarget `json:"autopilot"`
+
+	// Security is the key of the Security tab's card to open, as a row of the menu bar's
+	// Security group names it, or "" for none.
+	Security string `json:"security"`
 }
 
 // Name returns NameRevealItem.
 func (RevealItem) Name() string { return NameRevealItem }
 
 // Named reports whether the request names anything for the window to show or mark: an
-// item, a URL, a run, a notification, or an Autopilot target.
+// item, a URL, a run, a notification, an Autopilot target, or a Security tab's card.
 func (r RevealItem) Named() bool {
-	return r.ItemID != 0 || r.URL != "" || r.RunID != 0 || r.NotificationID != 0 || !r.Autopilot.IsZero()
+	return r.ItemID != 0 || r.URL != "" || r.RunID != 0 || r.NotificationID != 0 || !r.Autopilot.IsZero() ||
+		r.Security != ""
 }
 
 func (RevealItem) window() {}

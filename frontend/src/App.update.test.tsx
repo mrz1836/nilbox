@@ -212,6 +212,7 @@ describe('App’s update', () => {
       runStarted: '',
       notificationId: 9,
       autopilot: autopilotTarget(),
+      security: '',
     })
 
     await waitFor(() => {
@@ -234,6 +235,7 @@ describe('App’s update', () => {
       runStarted: '',
       notificationId: 9,
       autopilot: autopilotTarget(),
+      security: '',
     })
 
     expect(await screen.findByRole('region', { name: 'About' })).toBeInTheDocument()
@@ -255,6 +257,7 @@ describe('App’s update', () => {
       runStarted: '',
       notificationId: 9,
       autopilot: autopilotTarget(),
+      security: '',
     })
 
     expect(await screen.findByRole('region', { name: 'About' })).toBeInTheDocument()
@@ -285,6 +288,7 @@ describe('App’s update', () => {
       runStarted: '',
       notificationId: 5,
       autopilot: autopilotTarget(),
+      security: '',
     })
 
     await waitFor(() => {

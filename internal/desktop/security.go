@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 
+	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/menubar"
 )
 
@@ -52,7 +53,13 @@ func (s *Shell) askSecurityIfOn() {
 }
 
 // SecurityOpen does what a click on a row of the menu bar's Security group asks: it brings
-// the window forward, where the Security tab shows the card.
-func (s *Shell) SecurityOpen(menubar.SecurityRow) {
-	s.ShowWindow()
+// the window forward, with the Security tab open at the row's card.
+func (s *Shell) SecurityOpen(row menubar.SecurityRow) {
+	if row.Key == "" {
+		s.ShowWindow()
+
+		return
+	}
+
+	s.reveal(event.RevealItem{Security: row.Key})
 }

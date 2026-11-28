@@ -131,9 +131,16 @@ func TestTheSecurityGroupKeepsItsLastCardsWhenTheyCantBeRead(t *testing.T) {
 		assert.True(t, lastSecurity(t, r).Shown, "cards that can't be read keep the last read")
 		assert.Contains(t, r.logs.String(), "could not read the Security tab for the menu bar")
 
-		windows := r.window.shown()
-		s.SecurityOpen(lastSecurity(t, r).Rows[0])
+		windows, sent := r.window.shown(), len(r.page.events())
+		row := lastSecurity(t, r).Rows[0]
+		s.SecurityOpen(row)
 		assert.Equal(t, windows+1, r.window.shown(), "a row brings the window forward")
+		assert.Equal(t, []event.WindowEvent{event.RevealItem{Security: row.Key}}, r.page.events()[sent:],
+			"with the Security tab open at its card")
+
+		s.SecurityOpen(menubar.SecurityRow{})
+		assert.Equal(t, windows+2, r.window.shown())
+		assert.Len(t, r.page.events(), sent+1, "a row that names no card only brings the window forward")
 
 		require.NoError(t, s.Stop())
 	})
