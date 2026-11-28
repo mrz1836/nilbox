@@ -143,3 +143,18 @@ group of their own (`PromptLibrary`), previews them with the sample repository a
 (`PromptPreview`'s `PreviewKind` `repo`), and dims every variable a repository's launch leaves
 empty, marked Item only, or PR only for a pull request's (`VariablesPanel`, by
 `PromptVariable.itemOnly`).
+
+While the Security tab is on (`Settings.security.enabled`, App's `securityOn`), the Prompts tab
+also offers Security alerts among what an agent prompt is for (and shows it for one that already is,
+whatever the switch says), with a box for each kind of alert it covers, all ticked when a prompt
+becomes one (`PromptEditor`'s `appliesToChange`), and lists such prompts in a group of their own,
+last. A prompt for alerts previews with an open alert of a kind it covers, read through the
+platform's `securityCards` (secalerts' bound `Cards`) and offered in Preview with
+(`lib/alertPrompts.ts`'s `alertChoices`; `PromptPreview`'s `PreviewKind` `alert`), or a sample one;
+the check names it by its key (`CheckRequest.alertKey`). The cheat sheet lists the Security alert
+group only then, or for a prompt for alerts, marking each alert's variable with the kinds that have
+it and dimming one none of the ticked kinds has (`variableHasNoValue`), and Alerts only in any other
+prompt. Settings → Launching gains a prompt for each kind of alert while the tab is on, offering the
+prompts that cover it (`coversAlert`) and saving with `setAlertDefault`; an import names the kinds a
+prompt for alerts covers and offers each kind's default. A fix's launch request names its alert
+(`repoLaunchRequest`'s `alert`), which the Security tab's Fix dialog will pass.

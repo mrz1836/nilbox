@@ -112,11 +112,11 @@ DELETE RESTRICT` and has an index of its own, so a prompt that is a default anyw
 deleted: the prompts service's `Delete` fails with `prompts.ErrPromptInUse`, a
 `*prompts.InUseError` naming the orgs and repositories
 (`TestDefaultPromptsCannotBeDeletedWhileUsed`, `TestASituationsPromptCannotBeDeletedWhileUsed`).
-Those six references are why `0111_repo_prompts` sets the columns aside while it rebuilds `prompts`
-([internal/store](store.md#rebuilding-a-table)). `fromRow` decodes the three JSON columns into maps
-that are never nil, joins each agent's arguments into `ExtraFlags`, and reads an
-`autopilot_outside` this build doesn't know as inherit (`outsideOf`); a column that doesn't decode
-is an error naming the target.
+Those six references are why `0111_repo_prompts` and `0119_alert_prompts` set the columns aside
+while each rebuilds `prompts` ([internal/store](store.md#rebuilding-a-table)). `fromRow` decodes
+the three JSON columns into maps that are never nil, joins each agent's arguments into
+`ExtraFlags`, and reads an `autopilot_outside` this build doesn't know as inherit (`outsideOf`); a
+column that doesn't decode is an error naming the target.
 
 ## How a launch resolves them
 

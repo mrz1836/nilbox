@@ -135,7 +135,8 @@ commit's hex ID (`prompts.CommitID`).
 **A repository's launch** (`repo.go`) starts a session on a repository rather than on an inbox item,
 as the Deps page's Upgrade does. The bound `ResolveRepo`, `PreviewRepo`, and `LaunchRepo` take a
 `RepoLaunchRequest` (the repository, its clone's folder as the window names it, the ID of a prompt
-for repositories, and the launch menu's choices, but never a worktree's name, which the launcher
+for repositories or for security alerts, the key of the open alert a prompt for alerts fixes
+(`Alert`), and the launch menu's choices, but never a worktree's name, which the launcher
 works out from the user's day, `Config.Location`, the machine's time zone unless set) and return the
 shapes an item's launch does, so the window's launch controls serve both: `RepoResolution` is a
 `Resolution` (item 0, no kind, trusted, the worktree always on, and the prompt the launch's own,
@@ -152,8 +153,23 @@ didn't give) lets the launch go ahead, saying so in the `Notice`, which also say
 request opens on the fork itself. The clone: one the repository locations hold
 (`ErrNotInLocations`), the clone's own folder rather than a linked worktree
 (`localrepos.CheckAddable`), with a remote that points at the repository (`cloneOf`, which the check
-of a linked clone shares). The prompt: only a prompt for repositories, by its ID (`repoPrompt`:
-none, one that is gone, or one for items is `ErrNoRepoPrompt`, worded).
+of a linked clone shares). The prompt: only a prompt for repositories or for security alerts, by
+its ID (`repoPrompt`: none, one that is gone, or one for items is `ErrNoRepoPrompt`, worded).
+
+**A fix of a security alert** (`alert.go`) is a repository's launch whose prompt is one for security
+alerts: the request names the open alert it fixes by the Security tab's key
+(`RepoLaunchRequest.Alert`), which the launcher reads through its own `AlertReader`
+(`Config.Alerts`, core's `launchAlerts` over `secalerts.Service.OpenAlert`, so the launcher never
+imports secalerts: an `OpenAlert`, the alert's repository and its `prompts.Alert`). `launchAlert`,
+in `resolveRepo`, so each of the three, refuses in words (`uierr`): a prompt for alerts with no
+alert, and an alert with a prompt for repositories (`ErrNoAlert`); an alert that isn't open, or
+can't be read, as with no reader or the Security tab off (`ErrAlertGone`); one on another repository
+than the request's (`ErrAlertElsewhere`); and one of a kind the prompt doesn't cover
+(`prompts.ErrWrongKind`). The plan keeps the alert (`planned.alert`), and `fillRepo` adds its values
+to the repository's (`Data.WithAlert`); nothing else in the launch changes, its worktree's name
+included. `NewAlertPromptSource` is the prompt editor's `prompts.AlertPreviewSource`: an open
+alert's data as a fix would fill it in, for its repository as the inbox last stored it, with the
+profile its launch would resolve to, and no clone's remote or session facts.
 
 It is planned as an item's launch is, the launch defaults keyed by the repository, and differs where
 a repository has no item: it is trusted, as the user's own repository is, so no outside

@@ -53,10 +53,14 @@ drop at once, deferred or not. So the launch defaults that name a prompt set the
 in an explicitly typed scratch table (`launch_defaults_prompt_ids`) and clear them; the new table
 takes every prompt under its own id, the old one is dropped and the new one renamed (a foreign key
 names its table by name, so the six name the new one once it is called `prompts`); each column takes
-its value back through a correlated subquery; and the scratch table goes. Each migration's test
-fills the table first (for `0111`, every one of the six references) and checks that every row and
-column comes through as it was, that the new checks hold, and, for `0111`, that
-`pragma_foreign_key_check` finds nothing and a prompt a launch default names still can't be deleted.
+its value back through a correlated subquery; and the scratch table goes. `0119_alert_prompts` takes
+the same steps again, for `applies_to` `'alert'` (with `CHECK (applies_to NOT IN ('repo', 'alert')
+OR purpose = 'agent')`) and the new `alert_kinds` column (a JSON array, `'[]'` for every prompt not
+for alerts: `CHECK (applies_to = 'alert' OR alert_kinds = '[]')`), and makes the unique index on
+`uuid` again, which goes with the old table. Each migration's test fills the table first (for `0111`
+and `0119`, every one of the six references) and checks that every row and column comes through as
+it was, that the new checks hold, and, for `0111` and `0119`, that `pragma_foreign_key_check` finds
+nothing and a prompt a launch default names still can't be deleted.
 
 ## Records named for good: UUIDs
 
@@ -210,3 +214,19 @@ and a file of an earlier version holds none. Describe it leaves the prompts for 
 their starters out of its snapshot (core's `itemPrompts` and `itemStarters`), as no routine runs
 one, and the draft's check treats a prompt written for no kind of item as a problem, whatever the
 routine acts on (`kindsProblem`).
+
+## Prompts for security alerts
+
+A prompt may apply to security alerts (`prompts.AppliesToAlert`, `applies_to = 'alert'`, which the
+window calls Security alerts; migration `0119_alert_prompts`, above), and then names the kinds of
+alert it covers (`Prompt.AlertKinds`, the `alert_kinds` column: `dependabot`, `code-scanning`, and
+`secret-scanning`, each once, in that order). It is an agent prompt alone, as a prompt for
+repositories is, covers no kind of item, and is filled in by a repository's launch that names one of
+the Security tab's open alerts, with the repository's variables and the alert's
+([internal/prompts](prompts.md#prompts-for-security-alerts-alertgo-starters_alertgo),
+[internal/launcher](launcher.md)). Each kind of alert has a default prompt
+(`prompts.default.alert.<kind>`), which never keeps a prompt from being deleted: the kind falls back
+to the first prompt that covers it. A file holding one is written as version 5 of the [prompt file
+format](../prompt-files.md), and a file holding none as version 4, so a build from before them still
+imports it; the three starters wait for the Security tab, so the library of someone who never turns
+it on holds none and its copies stay version 4.

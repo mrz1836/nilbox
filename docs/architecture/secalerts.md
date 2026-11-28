@@ -221,7 +221,10 @@ Every time is stamped from the injected clock, in UTC.
 An alert's key is `<kind>:<owner/name>#<number>`, the name in lower case. A card has a row per
 repository (its alerts, worst first, then by number), its severity the worst, its title the
 advisory's summary, the rule's name, or the secret type's, and its kind's part (`Advisory`,
-`Rule`, or `Secret`) from its newest alert. A Dependabot card each of whose alerts is on a
+`Rule`, or `Secret`) from its newest alert. A secret's part names who issued it, where it is
+revoked, when its type says so (`Secret.Provider`, `secretProvider`: GitHub for
+`github_personal_access_token`, by the longest provider whose key starts the type; none for a
+generic type or one this build doesn't know). A Dependabot card each of whose alerts is on a
 development dependency is `DevelopmentOnly`. The default order is Level: leaked secrets first,
 then by severity, a development-only card after the others of its level, then those on more
 repositories, then the newest; rows worst first, then the newest, then by name. A row says how
@@ -407,6 +410,13 @@ Bound through `boundOptions`, each result's lists never nil (`internal/core/boun
 - `CheckNow(ctx) (Status, error)`: a full sweep, then the status; nothing while the switch is off.
 - `Snooze(ctx, targets, days)`, `Dismiss(ctx, targets)`, `Restore(ctx, targets) (View, error)`.
 - `Related(ctx) (Related, error)`: the inbox's pull requests that relate to an alert (above).
+- `OpenAlert(ctx, key) (OpenAlert, error)`: the open alert with that key (`open.go`), whatever
+  the user's triage set it aside as, with its card's part of it (`Advisory`, `Rule`, or `Secret`)
+  and its row's `Alert`, or `Found` false for one not open, of a repository the sweep no longer
+  reads, a generic secret while their switch is off, and any while the switch is off. It asks
+  GitHub nothing. A fix of an alert is filled in from it: core's `launchAlerts` hands it to the
+  launcher as a `prompts.Alert` (`promptAlert`), for a repository's launch with a prompt for
+  security alerts and for the prompt editor's preview, so secalerts never imports the launcher.
 
 The view's `Badge`, each card's `States` and `Asks`, and each row's `State`, `Context`, `Lines`,
 and `StillWaiting` are the rows' context (above); a row's `Lines` and a card's `States` are never

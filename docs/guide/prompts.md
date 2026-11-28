@@ -3,11 +3,14 @@
 [Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/prompts`](../architecture/prompts.md), [`internal/launcher`](../architecture/launcher.md), [`internal/store`](../architecture/store.md) · See also: [Prompt files](../prompt-files.md)
 
 The **Prompts** tab is the prompt library: every prompt a launch can fill in. Each prompt has a
-**title** (its full name, such as "Review a pull request"), a **nickname** of up to 20
-characters (the short label the launch button and menu show, such as "Review"), what it is
-**for** (**Pull requests**, **Issues**, **Both**, or, for an agent prompt, **Repositories**: a
-prompt an [upgrade on Deps](deps.md) fills in for a clone rather than for an item), its **text**,
-and optional **launch settings**.
+**title** (its full name, such as "Review a pull request"), a **nickname** of up to 20 characters
+(the short label the launch button and menu show, such as "Review"), what it is **for** (**Pull
+requests**, **Issues**, **Both**, or, for an agent prompt, **Repositories**: a prompt an [upgrade on
+Deps](deps.md) fills in for a clone rather than for an item; or, while **Settings → Labs → Security
+alerts (beta)** is on, **Security alerts**: a prompt a fix of one of the Security tab's alerts fills
+in for the alert's repository and the alert, with the kinds of alert it covers ticked,
+**Dependabot**, **Code scanning**, and **Leaked secrets**), its **text**, and optional **launch
+settings**.
 
 ## Starter prompts
 
@@ -41,7 +44,17 @@ their major versions, run its checks, commit, push its branch, and open a pull r
 the newer majors it left alone) and **Upgrade majors too** (the same, major versions included,
 keeping only those whose checks pass after a reasonable fix). Both start in a worktree, out of plan
 mode; each names the clone's remote in its push only when that name is plain, and otherwise commits
-and stops, and names the default branch in `gh pr create --base` only when it is one plain word. A
+and stops, and names the default branch in `gh pr create --base` only when it is one plain word.
+Three are for security alerts, added once you turn the Security tab on, each the first default for
+its kind of alert in **Settings → Launching**: **Fix security alert** (move a Dependabot alert's
+package to the first patched version or later in every manifest that requires it, run the checks
+and the audit, and open a pull request that names the advisory; with no patched version, change
+nothing and say what a person could do), **Fix code scanning** (fix the code at the rule's location
+without changing what it does, add a test where one makes sense, and open a pull request that names
+the rule), and **Remove leaked secret** (move the value out of the code to an environment variable
+or the repository's own pattern for secrets, never print it or rewrite history, and open a pull
+request that names what to rotate; the prompt never holds the secret, which the app never has).
+None dismisses or resolves the alert on GitHub. A
 starter new in a later version is added to your library once, as these were, and a starter whose
 text you never changed takes the new text when a later version changes it, keeping the title and
 settings you gave it. Review and Work on it are the app's first defaults for pull requests and
@@ -55,20 +68,20 @@ original** restores a changed starter's title, text, and settings.
 ## The page
 
 The library is on the left, grouped by what each prompt is for (**Pull requests**, **Issues**,
-**Both**, and **Repositories**), with search; a star marks the app's defaults, a situation's among
-them, "Default in N places" counts the org and repository defaults that name one, for a kind or a
-situation, and "Used by N routines" the [Autopilot](autopilot/README.md) routines that run it. A
-prompt a routine runs can't be deleted (it says which routine uses it). A routine knows each
-prompt it runs for good, whatever you call it: renaming a prompt, resetting it, or saving another
-version over it with an import or a backup never breaks a routine, which shows the prompt's
-nickname now. One that goes anyway keeps the routine's runs from starting, saying so. The selected prompt's editor
-is in the middle, and the **Variables** cheat sheet is always on the right, in a window wide enough
-for it. The editor's **Edit | Preview** switch (⇧⌘P, even while typing) shows the prompt filled in,
-live, in place of its text; it stays on as you move between prompts, so previews can be compared,
-and a new prompt opens in Edit. Clicking a variable or a problem while previewing goes back to Edit
-first. Save with **Save** or ⌘S; leaving a prompt with unsaved changes asks first, and a draft
-survives switching tabs. The **⋯** menu holds **Make the default for pull requests** (or issues),
-**Duplicate**, **Reset to original**, and **Delete**.
+**Both**, **Repositories**, and **Security alerts**), with search; a star marks the app's defaults,
+a situation's among them, "Default in N places" counts the org and repository defaults that name
+one, for a kind or a situation, and "Used by N routines" the [Autopilot](autopilot/README.md)
+routines that run it. A prompt a routine runs can't be deleted (it says which routine uses it). A
+routine knows each prompt it runs for good, whatever you call it: renaming a prompt, resetting it,
+or saving another version over it with an import or a backup never breaks a routine, which shows the
+prompt's nickname now. One that goes anyway keeps the routine's runs from starting, saying so. The
+selected prompt's editor is in the middle, and the **Variables** cheat sheet is always on the right,
+in a window wide enough for it. The editor's **Edit | Preview** switch (⇧⌘P, even while typing)
+shows the prompt filled in, live, in place of its text; it stays on as you move between prompts, so
+previews can be compared, and a new prompt opens in Edit. Clicking a variable or a problem while
+previewing goes back to Edit first. Save with **Save** or ⌘S; leaving a prompt with unsaved changes
+asks first, and a draft survives switching tabs. The **⋯** menu holds **Make the default for pull
+requests** (or issues), **Duplicate**, **Reset to original**, and **Delete**.
 
 ## Deleting
 
@@ -105,6 +118,18 @@ prompt for repositories has no item, so only the repository's variables (`.Repo`
 cheat sheet dims it, marked **Item only** (or **PR only**), and the editor warns where one is
 used.
 
+A prompt for security alerts has the repository's and the session's variables too, and the
+alert's, grouped as **Security alert** in the cheat sheet while the Security tab is on: `.Advisory`
+(a Dependabot alert's GHSA ID), `.CVE`, `.Severity`, `.Package`, `.Ecosystem`, `.VulnerableRange`,
+`.PatchedVersion`, `.ManifestPath`, and `.Requires` (the version the manifest requires) for a
+Dependabot alert; `.Rule`, `.Tool`, and `.Message` for a code scanning alert; `.Location` (as
+`path:line`) for a code scanning alert or a leaked secret; `.SecretType` and `.Provider` (who issued
+it, when the app can tell from its type) for a leaked secret, never the secret itself; and
+`.AlertURL` for every kind. A variable another kind's alert doesn't have is empty, so the cheat
+sheet names the kinds that have each and dims one none of the ticked kinds has, and the editor warns
+where a prompt uses one a kind it covers lacks (".Rule is empty for Dependabot alerts: it's only set
+for code scanning alerts."). Every other prompt never sees them set, marked **Alerts only**.
+
 A prompt can use `{{if}}`, `{{else}}`, `{{with}}`, comments, trim markers (`{{- -}}`), and the
 functions `and`, `or`, `not`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `len`, `print`, `println`,
 `printf` (widths up to 999, and no value longer than a whole prompt may be), and `shellquote`.
@@ -135,7 +160,8 @@ clicking it selects the spot. An unknown variable suggests the closest one ("`.T
 variable. Did you mean `.Title`?"), an `{{if}}` that is never closed points at that `{{if}}`, and
 errors that only show when a prompt runs (comparing text with a number, say) are found by filling
 the prompt in with sample data for every kind and session it applies to, or, for a prompt for
-repositories, for a sample repository, in the clone and in a worktree. Warnings, such as a
+repositories, for a sample repository, in the clone and in a worktree, and, for a prompt for
+security alerts, for a sample alert of each kind it covers. Warnings, such as a
 pull-request-only variable in an issue prompt, an item's variable in a prompt for repositories, or a
 prompt that starts with a variable, don't block saving; errors do.
 
@@ -151,15 +177,18 @@ reply previews as the review sheet fills it in, with no session switches. No inb
 repository, so a prompt for repositories previews with **A sample repository** alone,
 acme-org/example-repo (its default branch `main`, its remote `origin`), in the clone, or, with **In
 a worktree**, in `deps-20260115`, as an upgrade names its worktree, and the cheat sheet's values are
-the sample repository's.
+the sample repository's. A prompt for security alerts previews with an open alert of a kind it
+covers, from the Security tab while it is on, the first picked to start with, or **A sample alert**
+of the first kind it covers.
 
 ## Launch settings
 
 A prompt can set a model and extra flags for each coding agent, on a tab per agent, and the effort,
 plan mode, and worktree for every agent; they win over the org's and repository's defaults whenever
 it is chosen. A prompt never chooses the agent or the profile, so a prompt can't put a repository on
-the wrong account. A prompt for repositories' worktree setting changes nothing: a launch for a
-repository always starts in a new worktree of its own.
+the wrong account. The worktree setting of a prompt for repositories, or for security alerts,
+changes nothing: a launch for a repository always starts in a new worktree of its own, as a fix of
+an alert, which launches for its repository, does.
 
 ## Review replies
 
