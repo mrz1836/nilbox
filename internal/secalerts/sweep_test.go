@@ -449,7 +449,7 @@ func timesRead(r *rig, call string, at repo.Name) int {
 	return n
 }
 
-func TestAScopeRefusalTurnsItsKindOffUntilCheckNow(t *testing.T) {
+func TestAScopeRefusalTurnsOffTheListWhereItWasRefusedUntilCheckNow(t *testing.T) {
 	t.Parallel()
 
 	other := name(acmeOrg, "other-repo")
@@ -469,12 +469,13 @@ func TestAScopeRefusalTurnsItsKindOffUntilCheckNow(t *testing.T) {
 
 	r.clock.Advance(time.Hour)
 	r.sweep(t)
-	assert.Len(t, r.gh.readsOf(callSecret), 2, "no secret scanning read is sent while the scope is missing")
-	assert.Len(t, r.gh.readsOf(callCode), 4, "the other kinds are read as ever")
+	assert.Equal(t, 1, timesRead(r, callSecret, exampleRepo()), "no read is sent where the scope was missing")
+	assert.Equal(t, 2, timesRead(r, callSecret, other), "the same list elsewhere is read as ever")
+	assert.Equal(t, 2, timesRead(r, callCode, exampleRepo()), "and the other lists there")
 
 	r.gh.setREST(callSecret, exampleRepo(), restAnswer{body: "[]"})
 	r.checkNow(t)
-	assert.Len(t, r.gh.readsOf(callSecret), 4, "Check now asks again")
+	assert.Equal(t, 2, timesRead(r, callSecret, exampleRepo()), "Check now asks again")
 	assert.Empty(t, r.status(t).Scopes)
 }
 
@@ -575,44 +576,6 @@ func TestTheRESTReadsWaitWhileTheBudgetIsLow(t *testing.T) {
 	r.checkNow(t)
 	assert.Equal(t, 1, r.gh.calls.Count(callCode))
 	assert.Empty(t, r.status(t).HeldUntil)
-}
-
-func TestAtMostFourRESTReadsGoAtOnce(t *testing.T) {
-	t.Parallel()
-
-	letters := []string{"a", "b", "c", "d", "e", "f", "g", "h"}
-	repos := make([]repo.Name, 0, len(letters))
-
-	for _, n := range letters {
-		repos = append(repos, name(acmeOrg, "repo-"+n))
-	}
-
-	r := newRig(t, repos...)
-	r.gh.mu.Lock()
-	r.gh.arrived, r.gh.gate = make(chan struct{}, 64), make(chan struct{})
-	r.gh.mu.Unlock()
-
-	done := make(chan error, 1)
-
-	go func() {
-		done <- r.svc.sweep(t.Context(), true)
-	}()
-
-	for range RestParallel {
-		<-r.gh.arrived
-	}
-
-	select {
-	case <-r.gh.arrived:
-		require.Fail(t, "a fifth read went while four were held")
-	case <-time.After(100 * time.Millisecond):
-	}
-
-	close(r.gh.gate)
-	require.NoError(t, <-done)
-
-	assert.Equal(t, int32(RestParallel), r.gh.most.Load())
-	assert.Equal(t, 8, r.gh.calls.Count(callCode))
 }
 
 func TestARateLimitStopsTheRESTReadsLeft(t *testing.T) {

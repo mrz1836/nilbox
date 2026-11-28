@@ -52,7 +52,7 @@ func advisoryRows(t *testing.T, cards []Card) []string {
 	return out
 }
 
-func TestSnoozingACardSetsAsideEveryAlertOnItUntilItsTime(t *testing.T) {
+func TestSnoozingACardSetsAsideTheAlertsItHoldsUntilItsTime(t *testing.T) {
 	t.Parallel()
 
 	r := triageRig(t)
@@ -71,8 +71,18 @@ func TestSnoozingACardSetsAsideEveryAlertOnItUntilItsTime(t *testing.T) {
 		depAlert(4, "GHSA-aaaa-aaaa-aaaa", "HIGH", "example-lib")))
 	r.repos.set([]repo.Name{exampleRepo(), name(acmeOrg, "other-repo"), name(acmeOrg, "third-repo")}, r.repos.rules)
 	r.checkNow(t)
+
+	view = r.cards(t)
+	assert.Equal(t, []string{"example-repo", "other-repo"}, advisoryRows(t, view.Snoozed),
+		"the snooze keeps the alerts the card held when it was snoozed")
+	assert.Equal(t, []string{"third-repo"}, advisoryRows(t, view.Open), "an alert that joins it later brings it back")
+	assert.Empty(t, cardOf(t, view.Open, advisoryCard).SnoozedUntil, "the card is open there")
+	assert.Equal(t, "2026-12-01T09:00:00Z", cardOf(t, view.Snoozed, advisoryCard).SnoozedUntil)
+
+	_, err = r.svc.Snooze(t.Context(), []Target{{Of: TargetCard, Key: advisoryCard}}, 3)
+	require.NoError(t, err)
 	assert.Equal(t, []string{"example-repo", "other-repo", "third-repo"}, advisoryRows(t, r.cards(t).Snoozed),
-		"an alert that joins a snoozed card is snoozed with it")
+		"snoozed again, it takes every alert it holds now")
 
 	r.clock.Advance(3*24*time.Hour + time.Second)
 	assert.Equal(t, []string{advisoryCard, ruleCard}, keysOf(r.cards(t).Open), "back on its own once its time is up")

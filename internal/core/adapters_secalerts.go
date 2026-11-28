@@ -21,7 +21,8 @@ import (
 
 // secalertsGitHub reads the Security tab's alerts through the shared client's security
 // reads, borrowing the token as the other reads do (secalerts.GitHub). With no token at all,
-// as when signed out, nothing is asked, and the error is secalerts.ErrSignedOut.
+// as when signed out, nothing is asked, and the error is secalerts.ErrSignedOut, as it is
+// for a token GitHub refuses.
 type secalertsGitHub struct {
 	tokens github.Tokens
 	client *github.Client
@@ -61,10 +62,11 @@ func (g secalertsGitHub) SecretScanningAlerts(
 	return got, securitySignedOut(err)
 }
 
-// securitySignedOut wraps err, when it says no token could be lent, as
-// secalerts.ErrSignedOut.
+// securitySignedOut wraps err, when it says no token could be lent, or GitHub refused the
+// token even after it was borrowed again (github.WithToken), as secalerts.ErrSignedOut, so
+// the sweep stops there rather than recording every read as failed.
 func securitySignedOut(err error) error {
-	if errors.Is(err, github.ErrNotLoggedIn) || errors.Is(err, github.ErrGHNotFound) {
+	if errors.Is(err, github.ErrNotLoggedIn) || errors.Is(err, github.ErrGHNotFound) || github.IsBadCredentials(err) {
 		return fmt.Errorf("%w: %w", secalerts.ErrSignedOut, err)
 	}
 

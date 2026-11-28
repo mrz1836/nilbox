@@ -11,6 +11,7 @@ import (
 
 	"github.com/mrz1836/nilbox/internal/clock"
 	"github.com/mrz1836/nilbox/internal/repo"
+	"github.com/mrz1836/nilbox/internal/reporules"
 	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
 	"github.com/mrz1836/nilbox/internal/securityprefs"
 	"github.com/mrz1836/nilbox/internal/store"
@@ -70,7 +71,8 @@ type Card struct {
 	FirstSeenAt string `json:"firstSeenAt"`
 
 	// SnoozedUntil is when the card's own snooze ends, and DismissedAt when the user
-	// dismissed it, as RFC 3339, "" for none.
+	// dismissed it, as RFC 3339, "" for none, and for the card where its own triage doesn't
+	// put it: with an alert that joined it since, or one set aside alone.
 	SnoozedUntil string `json:"snoozedUntil"`
 	DismissedAt  string `json:"dismissedAt"`
 
@@ -112,13 +114,19 @@ type Row struct {
 	Name  string `json:"name"`
 
 	// Cloned reports a repository among the user's clones; one that isn't is pinned alone.
+	// Pinned reports one pinned, by its own rule or its org's.
 	Cloned bool `json:"cloned"`
+	Pinned bool `json:"pinned"`
 
 	// Read is how the last read of the card's list there went, and Problem GitHub's words
 	// for one that didn't list: a row whose list can't be read now shows the alerts it
 	// last listed, and says so.
 	Read    Read   `json:"read"`
 	Problem string `json:"problem"`
+
+	// Truncated reports more open alerts of the list there than GitHub listed: the rest
+	// are on GitHub alone.
+	Truncated bool `json:"truncated"`
 
 	// Severity is the worst of its alerts', and NewestAt when the newest was raised.
 	Severity Severity `json:"severity"`
@@ -290,7 +298,12 @@ func (s *Service) view(ctx context.Context) (View, counts, error) {
 		return empty, counts{}, err
 	}
 
-	view, n := placeCards(alerts, caps, triage, s.now())
+	rules, err := s.repos.RepoRules(ctx)
+	if err != nil {
+		return empty, counts{}, fmt.Errorf("read the pinned and muted repositories: %w", err)
+	}
+
+	view, n := placeCards(alerts, placing{caps: caps, triage: triage, rules: rules, now: s.now()})
 	view.Enabled = true
 
 	return view, n, nil
@@ -366,24 +379,40 @@ const (
 	placeDismissed
 )
 
-// placeCards groups alerts into cards in the place each alert's triage puts it, at now: a
-// card's own triage puts all of its alerts there, and otherwise each alert's own does. caps
-// say how each repository's lists read, and triage is every card and alert set aside.
-func placeCards(alerts []shownAlert, caps map[capKey]capRow, triage map[triageKey]triageRow, now time.Time) (View, counts) {
+// placing is what places each alert, and builds its card and row: how each repository's
+// lists read (caps), every card and alert set aside (triage), the pinned and muted
+// repositories (rules), and the moment (now).
+type placing struct {
+	caps   map[capKey]capRow
+	triage map[triageKey]triageRow
+	rules  reporules.Rules
+	now    time.Time
+}
+
+// placeOf is where the user's triage puts a: its card's, when the card was set aside while
+// it held a, else its own, else open.
+func (p placing) placeOf(a shownAlert) place {
+	if t, ok := activeTriage(p.triage, TargetCard, a.cardKey(), p.now); ok && t.covers(a.key()) {
+		return t.place()
+	}
+
+	if t, ok := activeTriage(p.triage, TargetAlert, a.key(), p.now); ok {
+		return t.place()
+	}
+
+	return placeOpen
+}
+
+// placeCards groups alerts into cards in the place each alert's triage puts it (placeOf),
+// a card part of whose alerts are set aside in each place.
+func placeCards(alerts []shownAlert, p placing) (View, counts) {
 	byPlace := [3]map[string][]shownAlert{{}, {}, {}}
 	cards := map[string]bool{}
 
 	for _, a := range alerts {
 		card := a.cardKey()
 		cards[card] = true
-
-		at := placeOpen
-		if t, ok := activeTriage(triage, TargetCard, card, now); ok {
-			at = t.place()
-		} else if t, ok := activeTriage(triage, TargetAlert, a.key(), now); ok {
-			at = t.place()
-		}
-
+		at := p.placeOf(a)
 		byPlace[at][card] = append(byPlace[at][card], a)
 	}
 
@@ -394,7 +423,7 @@ func placeCards(alerts []shownAlert, caps map[capKey]capRow, triage map[triageKe
 		*lists[i] = make([]Card, 0, len(groups))
 
 		for key, in := range groups {
-			*lists[i] = append(*lists[i], buildCard(key, in, caps, triage, now))
+			*lists[i] = append(*lists[i], buildCard(key, in, place(i), p))
 		}
 
 		sortCards(*lists[i])
@@ -403,8 +432,9 @@ func placeCards(alerts []shownAlert, caps map[capKey]capRow, triage map[triageKe
 	return out, counts{open: len(alerts), cards: len(cards)}
 }
 
-// buildCard builds the card key from its alerts, one row per repository.
-func buildCard(key string, alerts []shownAlert, caps map[capKey]capRow, triage map[triageKey]triageRow, now time.Time) Card {
+// buildCard builds the card key from its alerts in the place at, one row per repository:
+// the card's own triage times only where that triage puts it.
+func buildCard(key string, alerts []shownAlert, at place, p placing) Card {
 	byRepo := map[string][]shownAlert{}
 	for _, a := range alerts {
 		byRepo[a.repo.Key()] = append(byRepo[a.repo.Key()], a)
@@ -428,7 +458,7 @@ func buildCard(key string, alerts []shownAlert, caps map[capKey]capRow, triage m
 	}
 
 	for _, in := range byRepo {
-		card.Rows = append(card.Rows, buildRow(in, caps, triage, now))
+		card.Rows = append(card.Rows, buildRow(in, p))
 	}
 
 	slices.SortFunc(card.Rows, compareRows)
@@ -439,7 +469,7 @@ func buildCard(key string, alerts []shownAlert, caps map[capKey]capRow, triage m
 	card.DevelopmentOnly = devOnly
 	describeCard(&card, newest.row.fields)
 
-	if t, ok := activeTriage(triage, TargetCard, key, now); ok {
+	if t, ok := activeTriage(p.triage, TargetCard, key, p.now); ok && t.place() == at {
 		card.SnoozedUntil, card.DismissedAt = t.times()
 	}
 
@@ -466,20 +496,21 @@ func describeCard(card *Card, f fields) {
 }
 
 // buildRow builds one repository's row from its alerts on a card.
-func buildRow(alerts []shownAlert, caps map[capKey]capRow, triage map[triageKey]triageRow, now time.Time) Row {
+func buildRow(alerts []shownAlert, p placing) Row {
 	first := alerts[0]
 	row := Row{
 		Owner: first.repo.Owner, Name: first.repo.Repo, Alerts: make([]Alert, 0, len(alerts)), Read: ReadUnread,
+		Pinned: p.rules.IsPinned(first.repo),
 	}
 
-	if c, ok := caps[capKey{repo: first.repo.Key(), list: first.list()}]; ok {
-		row.Cloned, row.Read, row.Problem = c.cloned, c.read, c.problem
+	if c, ok := p.caps[capKey{repo: first.repo.Key(), list: first.list()}]; ok {
+		row.Cloned, row.Read, row.Problem, row.Truncated = c.cloned, c.read, c.problem, c.truncated
 	}
 
 	newest := first.newestAt()
 
 	for _, a := range alerts {
-		row.Alerts = append(row.Alerts, buildAlert(a, triage, now))
+		row.Alerts = append(row.Alerts, buildAlert(a, p))
 		newest = later(newest, a.newestAt())
 	}
 
@@ -493,7 +524,7 @@ func buildRow(alerts []shownAlert, caps map[capKey]capRow, triage map[triageKey]
 }
 
 // buildAlert converts one alert for the window.
-func buildAlert(a shownAlert, triage map[triageKey]triageRow, now time.Time) Alert {
+func buildAlert(a shownAlert, p placing) Alert {
 	f := a.row.fields
 	out := Alert{
 		Key: a.key(), Number: a.row.number, URL: a.row.url, Severity: a.row.severity,
@@ -506,7 +537,7 @@ func buildAlert(a shownAlert, triage map[triageKey]triageRow, now time.Time) Ale
 		PushProtectionBypassed: f.PushProtectionBypassed,
 	}
 
-	if t, ok := activeTriage(triage, TargetAlert, out.Key, now); ok {
+	if t, ok := activeTriage(p.triage, TargetAlert, out.Key, p.now); ok {
 		out.SnoozedUntil, out.DismissedAt = t.times()
 	}
 

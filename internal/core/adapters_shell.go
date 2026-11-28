@@ -81,7 +81,8 @@ func (s ShellSettings) TextSize(ctx context.Context) (settings.TextSize, error) 
 // new settings, and the shell and the window hear Autopilot changed, so the menu bar's
 // Pause row follows a change made anywhere, in a copy that doesn't hold the engine too. So
 // does an event.SecurityChanged: the Security tab's sweep runs at once when its switch was
-// turned on, stops when it was turned off, and otherwise follows the new settings. The
+// turned on, stops when it was turned off, and otherwise follows the new settings; and an
+// event.RepoRulesChanged reaches the Security tab too, which follows the new rules. The
 // watcher, the finder, the Release page, the mirror, the status check, the update's check,
 // the engine, and the sweep are set once, before any setting can change.
 type followSwitch struct {
@@ -97,9 +98,11 @@ type followSwitch struct {
 	security    securityFollower
 }
 
-// securityFollower hears the Security tab's settings as stored: *secalerts.Sweeper.
+// securityFollower hears the Security tab's settings as stored, and that the pinned and
+// muted repositories changed: *secalerts.Sweeper.
 type securityFollower interface {
 	SettingsChanged(enabled bool)
+	RulesChanged()
 }
 
 // rulesFollower hears that the user changed rules it follows: the pinned and muted
@@ -169,8 +172,7 @@ func (f *followSwitch) followRules(e event.Event) bool {
 	case event.StatusRulesChanged:
 		tellRulesChanged(f.statusRules)
 	case event.RepoRulesChanged:
-		f.sink.Emit(event.InboxUpdated{})
-		tellRulesChanged(f.releases)
+		f.followRepoRules()
 	case event.UpdatesChanged:
 		if f.updates != nil {
 			f.updates.Wake()
@@ -194,6 +196,18 @@ func (f *followSwitch) followRules(e event.Event) bool {
 	}
 
 	return true
+}
+
+// followRepoRules passes a change of the pinned and muted repositories on: the window and
+// the menu bar hear the inbox changed, the Release page regroups, and the Security tab
+// follows the new set.
+func (f *followSwitch) followRepoRules() {
+	f.sink.Emit(event.InboxUpdated{})
+	tellRulesChanged(f.releases)
+
+	if f.security != nil {
+		f.security.RulesChanged()
+	}
 }
 
 // refreshEvery says how often the app reads kind again on its own, as the settings say

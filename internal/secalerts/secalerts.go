@@ -17,8 +17,10 @@
 //
 // What each read learned of its list is kept per repository (security_repo_caps): whether
 // the list is on, the ETag, how the read went. A list GitHub says is off is asked again only
-// a week later, or on Check now; one refused for want of a scope turns its kind off, with
-// the `gh auth refresh -s <scope>` command for the window, until Check now asks again.
+// a week later, one it refused or hid a day later, and one it refused for want of a scope
+// only on Check now, which asks every list again; the window gets the `gh auth refresh -s
+// <scope>` command for the last. A change of the pinned and muted repositories reaches the
+// tab at once, asking GitHub nothing (Sweeper.RulesChanged).
 //
 // An alert leaves only when a complete read of its list says it is no longer open: never on
 // a read GitHub answered in part, cut short past it, refused, said the list is off, or that
@@ -150,9 +152,11 @@ type Service struct {
 	// mu guards what follows.
 	mu sync.Mutex
 
-	// on is the switch as the Sweeper last heard or read it, and pending a sweep asked for
-	// at once, by the switch turned on, which asks every list again.
+	// on is the switch as the Sweeper last heard it, or read it until it heard (heard),
+	// and pending a sweep asked for at once, by the switch turned on, which asks every list
+	// again.
 	on      bool
+	heard   bool
 	pending bool
 
 	// stop ends the sweep running, nil while none runs.

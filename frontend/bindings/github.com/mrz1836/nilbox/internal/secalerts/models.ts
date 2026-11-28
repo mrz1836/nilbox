@@ -125,7 +125,8 @@ export interface Card {
 
     /**
      * SnoozedUntil is when the card's own snooze ends, and DismissedAt when the user
-     * dismissed it, as RFC 3339, "" for none.
+     * dismissed it, as RFC 3339, "" for none, and for the card where its own triage doesn't
+     * put it: with an alert that joined it since, or one set aside alone.
      */
     "snoozedUntil": string;
     "dismissedAt": string;
@@ -316,8 +317,10 @@ export interface Row {
 
     /**
      * Cloned reports a repository among the user's clones; one that isn't is pinned alone.
+     * Pinned reports one pinned, by its own rule or its org's.
      */
     "cloned": boolean;
+    "pinned": boolean;
 
     /**
      * Read is how the last read of the card's list there went, and Problem GitHub's words
@@ -326,6 +329,12 @@ export interface Row {
      */
     "read": Read;
     "problem": string;
+
+    /**
+     * Truncated reports more open alerts of the list there than GitHub listed: the rest
+     * are on GitHub alone.
+     */
+    "truncated": boolean;
 
     /**
      * Severity is the worst of its alerts', and NewestAt when the newest was raised.

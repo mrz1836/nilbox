@@ -9,16 +9,18 @@ import (
 
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
+	"github.com/mrz1836/nilbox/internal/securityprefs"
 	"github.com/mrz1836/nilbox/internal/snooze"
 	"github.com/mrz1836/nilbox/internal/store"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
 // The user's own triage of the Security tab, on this Mac alone: GitHub never hears of it,
-// and an alert set aside here stays open there. A card set aside takes every alert on it,
-// those that join it later included; an alert set aside alone leaves the rest of its card
-// where it was. A snooze ends at its time on its own, and a restore, the undo of either,
-// brings the card or the alert back at once.
+// and an alert set aside here stays open there. A card set aside takes the alerts it holds
+// then, which it records; an alert that joins it later brings the card back with it, and
+// an alert set aside alone leaves the rest of its card where it was. A snooze ends at its
+// time on its own, and a restore, the undo of either, brings the card or the alert back at
+// once.
 
 // ErrBadTarget is returned for a triage target that names no card or alert.
 var ErrBadTarget = errors.New("not a card or an alert of the Security tab")
@@ -28,6 +30,10 @@ type Target struct {
 	Of  TargetOf `json:"of"`
 	Key string   `json:"key"`
 }
+
+// setAside writes one target's triage through q at now: held is, for a card, the keys of
+// the alerts it holds now, as JSON, and [] for an alert.
+type setAside func(ctx context.Context, q *queries.Queries, t Target, held string, now time.Time) error
 
 // Snooze sets each of targets aside for days (snooze.MinDays to snooze.MaxDays), after
 // which it is back on its own, in place of a dismissal or an earlier snooze, and returns
@@ -39,11 +45,11 @@ func (s *Service) Snooze(ctx context.Context, targets []Target, days int) (View,
 			fmt.Errorf("%w: %d days", snooze.ErrInvalidDays, days))
 	}
 
-	return s.triage(ctx, "snooze", targets, func(ctx context.Context, q *queries.Queries, t Target, now time.Time) error {
+	return s.triage(ctx, "snooze", targets, func(ctx context.Context, q *queries.Queries, t Target, held string, now time.Time) error {
 		until := s.clock.Now().AddDate(0, 0, days).UTC().Truncate(time.Second)
 
 		return q.SetSnooze(ctx, queries.SetSnoozeParams{
-			Target: string(t.Of), Key: t.Key, SnoozedUntil: &until, UpdatedAt: now,
+			Target: string(t.Of), Key: t.Key, SnoozedUntil: &until, Alerts: held, UpdatedAt: now,
 		})
 	})
 }
@@ -51,40 +57,37 @@ func (s *Service) Snooze(ctx context.Context, targets []Target, days int) (View,
 // Dismiss sets each of targets aside until the user restores it, in place of a snooze, and
 // returns the view with them.
 func (s *Service) Dismiss(ctx context.Context, targets []Target) (View, error) {
-	return s.triage(ctx, "dismiss", targets, func(ctx context.Context, q *queries.Queries, t Target, now time.Time) error {
-		return q.SetDismiss(ctx, queries.SetDismissParams{Target: string(t.Of), Key: t.Key, DismissedAt: &now, UpdatedAt: now})
+	return s.triage(ctx, "dismiss", targets, func(ctx context.Context, q *queries.Queries, t Target, held string, now time.Time) error {
+		return q.SetDismiss(ctx, queries.SetDismissParams{
+			Target: string(t.Of), Key: t.Key, DismissedAt: &now, Alerts: held, UpdatedAt: now,
+		})
 	})
 }
 
 // Restore brings each of targets back, its snooze or dismissal forgotten, and returns the
 // view: the undo of Snooze and Dismiss. Restoring one not set aside does nothing.
 func (s *Service) Restore(ctx context.Context, targets []Target) (View, error) {
-	return s.triage(ctx, "bring back", targets, func(ctx context.Context, q *queries.Queries, t Target, _ time.Time) error {
+	return s.triage(ctx, "bring back", targets, func(ctx context.Context, q *queries.Queries, t Target, _ string, _ time.Time) error {
 		return q.DeleteTriage(ctx, queries.DeleteTriageParams{Target: string(t.Of), Key: t.Key})
 	})
 }
 
-// triage checks targets, applies set to each in one transaction, tells the window, and
-// returns the view.
-func (s *Service) triage(
-	ctx context.Context, what string, targets []Target,
-	set func(context.Context, *queries.Queries, Target, time.Time) error,
-) (View, error) {
+// triage checks targets, applies set to each in one transaction, each card with the alerts
+// it holds now, tells the window, and returns the view.
+func (s *Service) triage(ctx context.Context, what string, targets []Target, set setAside) (View, error) {
 	if err := checkTargets(targets); err != nil {
 		return View{}, err
 	}
 
-	err := store.InTx(ctx, s.db, func(tx *sql.Tx) error {
-		q := s.q.WithTx(tx)
+	held, err := s.heldAlerts(ctx)
+	if err != nil {
+		return View{}, err
+	}
+
+	err = store.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		now := s.now() // once the transaction holds the write lock
 
-		for _, t := range targets {
-			if err := set(ctx, q, t, now); err != nil {
-				return err
-			}
-		}
-
-		return nil
+		return writeTriage(ctx, s.q.WithTx(tx), targets, held, set, now)
 	})
 	if err != nil {
 		return View{}, fmt.Errorf("%s the security alerts: %w", what, err)
@@ -98,6 +101,46 @@ func (s *Service) triage(
 	s.events.Emit(event.SecurityUpdated{Open: n.open, Cards: n.cards})
 
 	return view, nil
+}
+
+// writeTriage applies set to each of targets through q at now, each card with the alerts
+// held says it holds.
+func writeTriage(
+	ctx context.Context, q *queries.Queries, targets []Target, held map[string][]string, set setAside, now time.Time,
+) error {
+	for _, t := range targets {
+		keys := []string{}
+		if t.Of == TargetCard {
+			keys = nonNil(held[t.Key])
+		}
+
+		encoded, err := store.EncodeJSON(keys)
+		if err != nil {
+			return err
+		}
+
+		if err = set(ctx, q, t, encoded, now); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// heldAlerts returns the keys of the open alerts on each card, by the card's key, the
+// generic secrets' included whether their switch is on or not.
+func (s *Service) heldAlerts(ctx context.Context) (map[string][]string, error) {
+	alerts, err := s.shownAlerts(ctx, securityprefs.Config{GenericSecrets: true})
+	if err != nil {
+		return nil, err
+	}
+
+	out := map[string][]string{}
+	for _, a := range alerts {
+		out[a.cardKey()] = append(out[a.cardKey()], a.key())
+	}
+
+	return out, nil
 }
 
 // checkTargets refuses no targets, more than MaxTargets, and one that names no card or
@@ -124,10 +167,17 @@ type triageKey struct {
 }
 
 // triageRow is how a card or an alert is set aside: snoozed until a time, or dismissed at
-// one.
+// one, and, for a card, the alerts it held then, which alone it sets aside.
 type triageRow struct {
 	snoozedUntil *time.Time
 	dismissedAt  *time.Time
+	held         map[string]bool
+}
+
+// covers reports whether the card's triage sets aside the alert key: one it held when it
+// was set aside.
+func (t triageRow) covers(key string) bool {
+	return t.held[key]
 }
 
 // place is where the triage puts what it sets aside.
@@ -153,8 +203,21 @@ func (s *Service) listTriage(ctx context.Context) (map[triageKey]triageRow, erro
 	}
 
 	out := make(map[triageKey]triageRow, len(rows))
+
 	for _, r := range rows {
-		out[triageKey{of: TargetOf(r.Target), key: r.Key}] = triageRow{snoozedUntil: r.SnoozedUntil, dismissedAt: r.DismissedAt}
+		keys, decodeErr := store.DecodeJSON[[]string](r.Alerts)
+		if decodeErr != nil {
+			return nil, fmt.Errorf("read the alerts of %s %s set aside: %w", r.Target, r.Key, decodeErr)
+		}
+
+		held := make(map[string]bool, len(keys))
+		for _, k := range keys {
+			held[k] = true
+		}
+
+		out[triageKey{of: TargetOf(r.Target), key: r.Key}] = triageRow{
+			snoozedUntil: r.SnoozedUntil, dismissedAt: r.DismissedAt, held: held,
+		}
 	}
 
 	return out, nil

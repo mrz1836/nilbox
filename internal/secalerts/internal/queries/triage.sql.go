@@ -27,7 +27,7 @@ func (q *Queries) DeleteTriage(ctx context.Context, arg DeleteTriageParams) erro
 }
 
 const listTriage = `-- name: ListTriage :many
-SELECT target, key, snoozed_until, dismissed_at, updated_at
+SELECT target, key, snoozed_until, dismissed_at, alerts, updated_at
 FROM security_triage
 ORDER BY target, key
 `
@@ -47,6 +47,7 @@ func (q *Queries) ListTriage(ctx context.Context) ([]SecurityTriage, error) {
 			&i.Key,
 			&i.SnoozedUntil,
 			&i.DismissedAt,
+			&i.Alerts,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -77,11 +78,12 @@ func (q *Queries) PruneSnoozes(ctx context.Context, now *time.Time) (int64, erro
 }
 
 const setDismiss = `-- name: SetDismiss :exec
-INSERT INTO security_triage (target, key, snoozed_until, dismissed_at, updated_at)
-VALUES (?1, ?2, NULL, ?3, ?4)
+INSERT INTO security_triage (target, key, snoozed_until, dismissed_at, alerts, updated_at)
+VALUES (?1, ?2, NULL, ?3, ?4, ?5)
 ON CONFLICT (target, key) DO UPDATE SET
     snoozed_until = NULL,
     dismissed_at = excluded.dismissed_at,
+    alerts = excluded.alerts,
     updated_at = excluded.updated_at
 `
 
@@ -89,27 +91,30 @@ type SetDismissParams struct {
 	Target      string
 	Key         string
 	DismissedAt *time.Time
+	Alerts      string
 	UpdatedAt   time.Time
 }
 
 // SetDismiss sets a card or an alert aside until the user restores it, in place of a
-// snooze.
+// snooze, a card with the alerts it holds now.
 func (q *Queries) SetDismiss(ctx context.Context, arg SetDismissParams) error {
 	_, err := q.db.ExecContext(ctx, setDismiss,
 		arg.Target,
 		arg.Key,
 		arg.DismissedAt,
+		arg.Alerts,
 		arg.UpdatedAt,
 	)
 	return err
 }
 
 const setSnooze = `-- name: SetSnooze :exec
-INSERT INTO security_triage (target, key, snoozed_until, dismissed_at, updated_at)
-VALUES (?1, ?2, ?3, NULL, ?4)
+INSERT INTO security_triage (target, key, snoozed_until, dismissed_at, alerts, updated_at)
+VALUES (?1, ?2, ?3, NULL, ?4, ?5)
 ON CONFLICT (target, key) DO UPDATE SET
     snoozed_until = excluded.snoozed_until,
     dismissed_at = NULL,
+    alerts = excluded.alerts,
     updated_at = excluded.updated_at
 `
 
@@ -117,16 +122,18 @@ type SetSnoozeParams struct {
 	Target       string
 	Key          string
 	SnoozedUntil *time.Time
+	Alerts       string
 	UpdatedAt    time.Time
 }
 
 // SetSnooze sets a card or an alert aside until a time, in place of a dismissal or an
-// earlier snooze.
+// earlier snooze, a card with the alerts it holds now.
 func (q *Queries) SetSnooze(ctx context.Context, arg SetSnoozeParams) error {
 	_, err := q.db.ExecContext(ctx, setSnooze,
 		arg.Target,
 		arg.Key,
 		arg.SnoozedUntil,
+		arg.Alerts,
 		arg.UpdatedAt,
 	)
 	return err

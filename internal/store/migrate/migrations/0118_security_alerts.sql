@@ -131,11 +131,16 @@ CREATE TABLE security_fixes (
 -- Exactly one of snoozed_until and dismissed_at is set: a snooze replaces a dismissal, and
 -- a dismissal a snooze. Restoring one deletes its row, and a snooze that has ended is
 -- deleted by the next sweep.
+--
+-- alerts are, for a card, the keys of the alerts it held when it was set aside, a JSON
+-- array of strings, which alone it sets aside: an alert that joins the card later brings it
+-- back with it. It is [] for an alert's own row.
 CREATE TABLE security_triage (
     target        TEXT     NOT NULL CHECK (target IN ('card', 'alert')),
     key           TEXT     NOT NULL CHECK (key <> ''),
     snoozed_until DATETIME,
     dismissed_at  DATETIME,
+    alerts        TEXT     NOT NULL DEFAULT '[]' CHECK (json_valid(alerts) AND json_type(alerts) = 'array'),
     updated_at    DATETIME NOT NULL,
     PRIMARY KEY (target, key),
     CHECK ((snoozed_until IS NULL) <> (dismissed_at IS NULL))

@@ -421,6 +421,14 @@ func (f *fakeSettings) Security(context.Context) (securityprefs.Config, error) {
 	return f.cfg, f.err
 }
 
+// fail has every read fail with err from now on, or read again for nil.
+func (f *fakeSettings) fail(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.err = err
+}
+
 // change changes the settings with fn.
 func (f *fakeSettings) change(fn func(*securityprefs.Config)) {
 	f.mu.Lock()

@@ -65,19 +65,76 @@ func pinnedRepos(rules reporules.Rules) []repo.Name {
 }
 
 // readSet reads the clones and the rules, and returns the repositories the sweep reads,
-// the rules, and whether the clones were listed whole.
-func (s *Service) readSet(ctx context.Context) ([]member, reporules.Rules, bool, error) {
+// the rules, and whether the clones were listed whole. Clones that couldn't be listed
+// leave a set of the pinned repositories alone, listed in part, so the clones followed
+// before are kept, and the listing's failure in listErr; rules that couldn't be read fail
+// it, since without them a muted repository would be read.
+func (s *Service) readSet(ctx context.Context) (set []member, rules reporules.Rules, complete bool, listErr, err error) {
+	rules, err = s.repos.RepoRules(ctx)
+	if err != nil {
+		return nil, reporules.Rules{}, false, nil, fmt.Errorf("read the pinned and muted repositories: %w", err)
+	}
+
 	clones, err := s.repos.Clones(ctx)
 	if err != nil {
-		return nil, reporules.Rules{}, false, fmt.Errorf("list the clones: %w", err)
+		if ctx.Err() != nil {
+			return nil, reporules.Rules{}, false, nil, ctx.Err()
+		}
+
+		listErr, clones = fmt.Errorf("list the clones: %w", err), Clones{}
+	}
+
+	return repoSet(clones.Repos, rules), rules, clones.Complete, listErr, nil
+}
+
+// resync follows a change of the pinned and muted repositories at once, asking GitHub
+// nothing: the repositories a mute leaves out, and the pinned one unpinned, stop showing,
+// and a repository newly pinned is followed, read by the next sweep. The clones are those
+// the sweeps found, so a clone unmuted comes back with the next sweep. It tells the window.
+func (s *Service) resync(ctx context.Context) error {
+	select {
+	case s.running <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+
+	defer func() { <-s.running }()
+
+	cfg, err := s.settings.Security(ctx)
+	if err != nil || !cfg.Enabled {
+		return err
 	}
 
 	rules, err := s.repos.RepoRules(ctx)
 	if err != nil {
-		return nil, reporules.Rules{}, false, fmt.Errorf("read the pinned and muted repositories: %w", err)
+		return fmt.Errorf("read the pinned and muted repositories: %w", err)
 	}
 
-	return repoSet(clones.Repos, rules), rules, clones.Complete, nil
+	caps, err := s.listCaps(ctx)
+	if err != nil {
+		return err
+	}
+
+	if _, err = s.syncSet(ctx, repoSet(followedClones(caps), rules), rules, true); err != nil {
+		return err
+	}
+
+	s.tell(ctx, tally{})
+
+	return nil
+}
+
+// followedClones returns the repositories of caps the sweeps found among the clones.
+func followedClones(caps map[capKey]capRow) []repo.Name {
+	out := []repo.Name{}
+
+	for key, c := range caps {
+		if c.cloned && key.list == ListDependabot {
+			out = append(out, c.repo)
+		}
+	}
+
+	return out
 }
 
 // syncSet gives each repository of set its row for every list, and takes the rows of a

@@ -3,10 +3,12 @@ package secalerts
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/mrz1836/nilbox/internal/logging"
 	"github.com/mrz1836/nilbox/internal/periodic"
+	"github.com/mrz1836/nilbox/internal/securityprefs"
 )
 
 // asked is how long the Sweeper's Every says to wait while a sweep is asked for at once:
@@ -24,15 +26,21 @@ type sweeps interface {
 
 	// changed hears the switch as stored.
 	changed(enabled bool)
+
+	// resync follows a change of the pinned and muted repositories, asking GitHub nothing.
+	resync(ctx context.Context) error
 }
 
 // Sweeper runs the sweep on the periodic runner, a desktop worker that is never bound: once
 // it starts, at once when the switch is on, then as often as the settings say, from the end
 // of each sweep; nothing while the switch is off. Turning the switch on (SettingsChanged)
-// runs a full sweep at once, and turning it off stops the sweep running.
+// runs a full sweep at once, and turning it off stops the sweep running. A change of the
+// pinned and muted repositories (RulesChanged) reaches the tab at once, with no request.
 type Sweeper struct {
-	s   sweeps
-	job *periodic.Job
+	s      sweeps
+	job    *periodic.Job
+	rules  chan struct{}
+	logger *slog.Logger
 }
 
 // NewSweeper returns a Sweeper over s.
@@ -42,12 +50,22 @@ func NewSweeper(s *Service) *Sweeper {
 
 // newSweeper returns a Sweeper over s, logging its failures to logger.
 func newSweeper(s sweeps, logger *slog.Logger) *Sweeper {
-	return &Sweeper{s: s, job: periodic.NewJob(s.every, sweepJob, s.timed, logging.Or(logger))}
+	logger = logging.Or(logger)
+
+	return &Sweeper{
+		s: s, job: periodic.NewJob(s.every, sweepJob, s.timed, logger), rules: make(chan struct{}, 1), logger: logger,
+	}
 }
 
-// Run sweeps until ctx is canceled, and returns once the sweep running has returned.
+// Run sweeps, and follows the changes of the pinned and muted repositories, until ctx is
+// canceled, and returns once the sweep running has returned.
 func (w *Sweeper) Run(ctx context.Context) {
+	var wg sync.WaitGroup
+
+	wg.Go(func() { w.followRules(ctx) })
+
 	w.job.Run(ctx)
+	wg.Wait()
 }
 
 // Wake has the Sweeper read how often to sweep again, as when the user changed it.
@@ -63,23 +81,54 @@ func (w *Sweeper) SettingsChanged(enabled bool) {
 	w.job.Wake()
 }
 
+// RulesChanged has the Sweeper follow the pinned and muted repositories as stored now:
+// those muted or unpinned stop showing, and one pinned is read by the next sweep. It never
+// blocks.
+func (w *Sweeper) RulesChanged() {
+	select {
+	case w.rules <- struct{}{}:
+	default:
+	}
+}
+
+// followRules resyncs the set the sweeps read on each RulesChanged, until ctx is canceled.
+func (w *Sweeper) followRules(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-w.rules:
+			if err := w.s.resync(ctx); err != nil && ctx.Err() == nil {
+				w.logger.WarnContext(ctx, "could not follow the pinned and muted repositories on the Security tab",
+					"error", err)
+			}
+		}
+	}
+}
+
 // every is how long the Sweeper waits after a sweep before the next, as set now: zero while
-// the switch is off, or while the settings can't be read, so nothing is read unless it is
-// known to be on; asked while a sweep is asked for at once.
+// the switch is off; asked while a sweep is asked for at once; and, while the settings
+// can't be read, the default interval, after which the sweep, which reads nothing unless
+// it finds the switch on, tries them again.
 func (s *Service) every(ctx context.Context) time.Duration {
 	cfg, err := s.settings.Security(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
-			s.logger.WarnContext(ctx, "could not read whether to sweep the security alerts", "error", err)
+			s.logger.WarnContext(ctx, "could not read whether to sweep the security alerts; trying again later",
+				"error", err)
 		}
 
-		return 0
+		return securityprefs.Defaults().Every()
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.on = cfg.Enabled
+	// Until the first change is heard, the switch is as read; from then on only changed
+	// keeps it, so a read that raced a change never stands for it.
+	if !s.heard {
+		s.on = cfg.Enabled
+	}
 
 	switch {
 	case !cfg.Enabled:
@@ -119,5 +168,5 @@ func (s *Service) changed(enabled bool) {
 		}
 	}
 
-	s.on = enabled
+	s.on, s.heard = enabled, true
 }

@@ -29,5 +29,6 @@ type SecurityTriage struct {
 	Key          string
 	SnoozedUntil *time.Time
 	DismissedAt  *time.Time
+	Alerts       string
 	UpdatedAt    time.Time
 }

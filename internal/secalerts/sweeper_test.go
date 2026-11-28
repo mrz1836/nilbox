@@ -31,6 +31,7 @@ type fakeSweeps struct {
 	fail     bool
 	ran      []time.Time
 	full     []bool
+	resyncs  int
 }
 
 func (f *fakeSweeps) every(context.Context) time.Duration {
@@ -68,6 +69,15 @@ func (f *fakeSweeps) changed(enabled bool) {
 
 	f.pending = enabled && !f.on
 	f.on = enabled
+}
+
+func (f *fakeSweeps) resync(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.resyncs++
+
+	return nil
 }
 
 // count is how many sweeps ran, and how many of them were full.
