@@ -194,6 +194,10 @@ type Config struct {
 	// can't tell.
 	RepoFacts RepoFacts
 
+	// Alerts reads the open security alert a repository's launch with a prompt for alerts
+	// fixes. Optional: without it, every such launch is refused, as for an alert not open.
+	Alerts AlertReader
+
 	// Location is where the user is, whose date names a repository's launch's worktree,
 	// deps-<YYYYMMDD>. It defaults to the machine's time zone.
 	Location *time.Location
@@ -396,6 +400,7 @@ type Service struct {
 	runs      RunFolders
 	takeOvers TakeOvers
 	repoFacts RepoFacts
+	alerts    AlertReader
 	zone      *time.Location
 	logger    *slog.Logger
 
@@ -436,6 +441,7 @@ func NewService(cfg Config) *Service {
 		runs:      cfg.RunFolders,
 		takeOvers: cfg.TakeOvers,
 		repoFacts: cfg.RepoFacts,
+		alerts:    cfg.Alerts,
 		zone:      cfg.Location,
 		logger:    logging.Or(cfg.Logger),
 	}
@@ -627,6 +633,10 @@ type planned struct {
 	// tmpl is a repository's launch's prompt, which is filled in again for the worktree
 	// made, whose name may not be the one planned; nil for an item's launch.
 	tmpl *prompts.Template
+
+	// alert is the security alert a repository's launch with a prompt for alerts fixes,
+	// whose values fill the prompt in; nil for any other launch.
+	alert *prompts.Alert
 }
 
 // worktreeName is the item's worktree name, or a repository's launch's, as planned or as

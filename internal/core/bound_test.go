@@ -138,6 +138,9 @@ func boundCalls(t *testing.T) map[string]boundCall {
 
 			return got, err
 		},
+		"secalerts.Service.OpenAlert": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Security.OpenAlert(ctx, "dependabot:acme-org/example-repo#1")
+		},
 		"secalerts.Service.Snooze": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Security.Snooze(ctx, []secalerts.Target{{Of: secalerts.TargetCard, Key: "code-scanning:CodeQL/go/a"}}, 3)
 		},

@@ -54,7 +54,8 @@ var (
 	ErrNoProfile = errors.New("no profile was found")
 
 	// ErrNoRepoPrompt is returned for a repository's launch that names no prompt for
-	// repositories: none, one that is gone, or one for pull requests and issues.
+	// repositories or for security alerts: none, one that is gone, or one for pull requests
+	// and issues.
 	ErrNoRepoPrompt = errors.New("a repository's launch needs a prompt for repositories")
 )
 
@@ -570,9 +571,10 @@ func (r *resolver) prompt(requested int64, res *Resolution) (prompts.Prompt, err
 const pickRepoPrompt = "Pick a prompt for repositories to launch with."
 
 // repoPrompt resolves a repository's launch's prompt: the one the request names, which must
-// be a prompt for repositories (prompts.Prompt.IsRepo). There is no default prompt for
-// repositories, so nothing is inherited: Prompt.InheritedID is 0, and every pick in the
-// launch menu is the launch's own.
+// be a prompt for repositories (prompts.Prompt.IsRepo) or for security alerts
+// (prompts.Prompt.IsAlert), whose alert the launch checks once its prompt is known
+// (launchAlert). There is no default prompt for repositories, so nothing is inherited:
+// Prompt.InheritedID is 0, and every pick in the launch menu is the launch's own.
 func (r *resolver) repoPrompt(requested int64, res *Resolution) (prompts.Prompt, error) {
 	p, ok := r.w.prompts[requested]
 
@@ -582,7 +584,7 @@ func (r *resolver) repoPrompt(requested int64, res *Resolution) (prompts.Prompt,
 	case !ok:
 		return prompts.Prompt{}, uierr.New("That prompt is gone. "+pickRepoPrompt,
 			fmt.Errorf("%w: %w (id %d)", ErrNoRepoPrompt, prompts.ErrPromptNotFound, requested))
-	case !p.IsRepo():
+	case !p.IsRepo() && !p.IsAlert():
 		return prompts.Prompt{}, uierr.New(fmt.Sprintf("“%s” isn't a prompt for repositories. %s", p.Nickname, pickRepoPrompt),
 			fmt.Errorf("%w: %w: %q", ErrNoRepoPrompt, prompts.ErrWrongKind, p.Nickname))
 	}

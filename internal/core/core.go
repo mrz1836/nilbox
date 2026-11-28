@@ -710,6 +710,9 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		files: launchFiles{Service: inboxSvc, routines: inbox.NewRoutines(inboxSvc)}, changes: inboxStore,
 	}
 
+	// A fix of a security alert reads the alert from the Security tab's service, built
+	// further down; the reader is handed it then.
+	alertReader := &launchAlerts{}
 	launch := launcher.NewService(launcher.Config{
 		Items:      launchItems{Store: inboxStore},
 		Settings:   settingsView[launcher.LaunchSettings]{settings: prefs, part: launchSettings},
@@ -732,6 +735,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		RunFolders: background,
 		TakeOvers:  background,
 		RepoFacts:  repoFacts{store: inboxStore},
+		Alerts:     alertReader,
 		Logger:     logger,
 	})
 	background.launch, background.maker = launcher.NewBackgrounds(launch), worktreeMaker{maker: worktrees.NewMaker(sweeps)}
@@ -958,6 +962,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	})
 	securitySweeper := secalerts.NewSweeper(security)
 	followed.security = securitySweeper
+	alertReader.security = security
 	securityNotes.sweeper = securitySweeper
 
 	routinePromptUses := routinePrompts{follow: routineFollows}
@@ -971,7 +976,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Milestones: milestones.NewService(pool, milestones.WithClock(opts.Clock), milestones.WithLogger(logger)),
 		Profiles:   profiles.NewService(profileStore, opts.Home, search, profiles.WithLogger(logger)),
 		Prompts: prompts.NewService(prompts.Config{
-			Store: promptStore, Usage: defaultsStore, Source: previews,
+			Store: promptStore, Usage: defaultsStore, Source: previews, Alerts: launcher.NewAlertPromptSource(launch),
 			File: info.kept.promptFile, Database: opts.Paths.DB, App: opts.Version, Clock: opts.Clock, Logger: logger,
 			Changed: func(ctx context.Context) {
 				info.kept.saveDefaults(ctx)

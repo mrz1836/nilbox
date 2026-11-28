@@ -29,7 +29,8 @@ import (
 //   - what the inbox last stored of the repository refuses one GitHub says is archived,
 //     disabled, or locked, or where the user's access is read or triage alone, and what it
 //     doesn't know lets the launch go ahead, saying so (RepoResolution.Notice);
-//   - its prompt is the prompt for repositories the request names, never a default one;
+//   - its prompt is the prompt for repositories the request names, never a default one, or
+//     the prompt for security alerts it names with the open alert it fixes (alert.go);
 //   - it is trusted, as the user's own repository is: no outside contributor's limits;
 //   - no file is checked, and only a session running in its folder holds it back, which
 //     Alongside confirms;
@@ -73,9 +74,10 @@ var (
 )
 
 // RepoLaunchRequest asks to start a session on a repository rather than on an inbox item.
-// Repo, Dir, and PromptID are required; every other choice is optional, and a zero or nil
-// one keeps what the repository's launch settings resolve to, as a LaunchRequest's does.
-// The launch works out its worktree's name itself, from the user's day.
+// Repo, Dir, and PromptID are required, and Alert with a prompt for security alerts; every
+// other choice is optional, and a zero or nil one keeps what the repository's launch
+// settings resolve to, as a LaunchRequest's does. The launch works out its worktree's name
+// itself, from the user's day.
 type RepoLaunchRequest struct {
 	// Repo is the repository, "owner/name".
 	Repo string `json:"repo"`
@@ -98,6 +100,11 @@ type RepoLaunchRequest struct {
 
 	// Alongside is the Key of a HoldRunning hold the user confirmed, as a LaunchRequest's.
 	Alongside string `json:"alongside"`
+
+	// Alert is the key of the open security alert a prompt for security alerts fixes, as
+	// the Security tab names it, which fills in the prompt's alert variables: required with
+	// a prompt for alerts, and "" with a prompt for repositories (see alert.go).
+	Alert string `json:"alert"`
 }
 
 // RepoResolution is what a repository's launch resolves to: its settings, each with where
@@ -283,6 +290,10 @@ func (s *Service) planRepo(ctx context.Context, req RepoLaunchRequest, mode plan
 		row: l.target.row(l.prompt), res: l.res, clone: l.target.clone, driver: driver, task: s.taskNow(), tmpl: tmpl,
 	}
 
+	if l.fixes {
+		p.alert = &l.alert
+	}
+
 	if p, err = s.placeIn(ctx, p, l.request(w, p, ref)); err != nil {
 		return planned{}, err
 	}
@@ -296,17 +307,21 @@ func (s *Service) planRepo(ctx context.Context, req RepoLaunchRequest, mode plan
 	return p, err
 }
 
-// repoLaunch is a repository's launch resolved: what it is for, checked, and its settings.
+// repoLaunch is a repository's launch resolved: what it is for, checked, and its settings;
+// and, for a fix of a security alert (fixes), the alert.
 type repoLaunch struct {
 	target  repoTarget
 	res     Resolution
 	profile profiles.Profile
 	prompt  prompts.Prompt
+	alert   prompts.Alert
+	fixes   bool
 }
 
 // resolveRepo reads req's repository, resolves the launch's settings against w, the prompt
-// for repositories it names among them, then checks the repository by what the inbox last
-// stored of it, and its clone (repoTargetOf).
+// for repositories or for security alerts it names among them, reads the alert a prompt for
+// alerts fixes (launchAlert), then checks the repository by what the inbox last stored of
+// it, and its clone (repoTargetOf).
 func (s *Service) resolveRepo(ctx context.Context, w world, req RepoLaunchRequest) (repoLaunch, error) {
 	name, err := repo.Parse(req.Repo)
 	if err != nil {
@@ -318,12 +333,17 @@ func (s *Service) resolveRepo(ctx context.Context, w world, req RepoLaunchReques
 		return repoLaunch{}, err
 	}
 
+	alert, fixes, err := s.launchAlert(ctx, req, name, prompt)
+	if err != nil {
+		return repoLaunch{}, err
+	}
+
 	t, err := s.repoTargetOf(ctx, w, name, req.Dir)
 	if err != nil {
 		return repoLaunch{}, err
 	}
 
-	return repoLaunch{target: t, res: res, profile: profile, prompt: prompt}, nil
+	return repoLaunch{target: t, res: res, profile: profile, prompt: prompt, alert: alert, fixes: fixes}, nil
 }
 
 // request is what BuildPlan plans the launch p from: the repository in place of an item,
@@ -521,8 +541,8 @@ func (s *Service) taskNow() string {
 // fillRepo fills a repository's launch's prompt in for the worktree it starts in, as
 // planned or as made: the repository's names, its default branch, and the clone's remote
 // for it, as read, which the prompt's plainness checks weigh; the profile and the
-// signed-in account; and the worktree's name. It sets no item's field, so the prompt ends
-// with no item's notice.
+// signed-in account; the worktree's name; and, for a fix of a security alert, the alert's
+// values. It sets no item's field, so the prompt ends with no item's notice.
 func (s *Service) fillRepo(ctx context.Context, p planned) (string, error) {
 	viewer, err := s.items.ViewerLogin(ctx)
 	if err != nil {
@@ -530,6 +550,10 @@ func (s *Service) fillRepo(ctx context.Context, p planned) (string, error) {
 	}
 
 	data := prompts.RepoData(p.row.repo(), p.defaultBranch(), p.clone.Remote)
+	if p.alert != nil {
+		data = data.WithAlert(*p.alert)
+	}
+
 	data.Profile, data.Me = p.res.Profile.Value, viewer
 
 	text, err := p.tmpl.Render(data.WithWorktree(p.worktreeName()))

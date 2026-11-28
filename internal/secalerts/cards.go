@@ -116,12 +116,15 @@ type Rule struct {
 	Description string `json:"description"`
 }
 
-// Secret is a secret scanning card's type, as GitHub names it, and whether it is one of
-// the generic types GitHub's default list leaves out. It never holds the secret.
+// Secret is a secret scanning card's type, as GitHub names it, whether it is one of the
+// generic types GitHub's default list leaves out, and who issued it, where it is revoked,
+// when the app can tell from its type ("" otherwise, and for a generic type). It never
+// holds the secret.
 type Secret struct {
 	Type     string `json:"type"`
 	TypeName string `json:"typeName"`
 	Generic  bool   `json:"generic"`
+	Provider string `json:"provider"`
 }
 
 // Row is one repository's alerts on a card.
@@ -550,7 +553,10 @@ func describeCard(card *Card, f fields) {
 		card.Rule = &Rule{Tool: f.Tool, ID: f.RuleID, Name: f.RuleName, Description: f.RuleDescription}
 	case KindSecretScanning:
 		card.Title = cmp.Or(f.SecretTypeName, f.SecretType, "Secret")
-		card.Secret = &Secret{Type: f.SecretType, TypeName: f.SecretTypeName, Generic: isGeneric(f.SecretType)}
+		card.Secret = &Secret{
+			Type: f.SecretType, TypeName: f.SecretTypeName, Generic: isGeneric(f.SecretType),
+			Provider: secretProvider(f.SecretType),
+		}
 	}
 }
 

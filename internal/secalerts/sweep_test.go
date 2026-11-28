@@ -132,7 +132,9 @@ func TestASweepReadsEveryRepositoryAndGroupsItsAlertsByWhatFixesThem(t *testing.
 	}, osv.Rule)
 
 	token := cardOf(t, view.Open, "secret-scanning:acme-org/example-repo#3")
-	assert.Equal(t, &Secret{Type: "github_personal_access_token", TypeName: "GitHub Personal Access Token"}, token.Secret)
+	assert.Equal(t, &Secret{
+		Type: "github_personal_access_token", TypeName: "GitHub Personal Access Token", Provider: "GitHub",
+	}, token.Secret)
 	assert.Equal(t, ValidityActive, token.Rows[0].Alerts[0].Validity)
 	assert.True(t, token.Rows[0].Alerts[0].PushProtectionBypassed)
 	assert.Equal(t, &Location{
