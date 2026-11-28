@@ -155,6 +155,9 @@ const (
 
 	// NameSecurityChanged is SecurityChanged's name.
 	NameSecurityChanged = "settings:securityChanged"
+
+	// NameSecurityUpdated is SecurityUpdated's name.
+	NameSecurityUpdated = "security:updated"
 )
 
 // Event is something that happened, or was asked for, that another part of the app
@@ -219,6 +222,7 @@ func WindowEvents() []WindowEvent {
 		AutopilotRun{},
 		DescribeItUpdated{},
 		DescribeItProposals{},
+		SecurityUpdated{},
 	}
 }
 
@@ -535,6 +539,24 @@ type SecurityChanged struct {
 
 // Name returns NameSecurityChanged.
 func (SecurityChanged) Name() string { return NameSecurityChanged }
+
+// SecurityUpdated says what the Security tab shows changed: a sweep ended, whether its
+// reads worked or not, or the user set a card or an alert aside or brought one back. The
+// window reads the cards and the status again. Open and Cards count, as the sweep left
+// them, the open alerts of the repositories it reads and the cards they make, set aside or
+// not; New and Closed are the alerts the sweep found first, and those GitHub closed, in the
+// sweep that sent it, 0 for any other change.
+type SecurityUpdated struct {
+	Open   int `json:"open"`
+	Cards  int `json:"cards"`
+	New    int `json:"new"`
+	Closed int `json:"closed"`
+}
+
+// Name returns NameSecurityUpdated.
+func (SecurityUpdated) Name() string { return NameSecurityUpdated }
+
+func (SecurityUpdated) window() {}
 
 // AutopilotUpdated says Autopilot changed: its routines, what they matched and ran, or
 // its engine (a cycle ended, or this copy took or lost the engine). It comes at most four

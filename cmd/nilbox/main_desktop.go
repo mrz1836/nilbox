@@ -70,6 +70,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/review"
 	"github.com/mrz1836/nilbox/internal/scriptrun"
 	"github.com/mrz1836/nilbox/internal/scripts"
+	"github.com/mrz1836/nilbox/internal/secalerts"
 	"github.com/mrz1836/nilbox/internal/sessions"
 	"github.com/mrz1836/nilbox/internal/settings"
 	"github.com/mrz1836/nilbox/internal/setup"
@@ -292,7 +293,7 @@ func assemble(l launch) (*application.App, *desktop.Shell, error) {
 		Workers:  workers,
 		Deferred: []desktop.Worker{
 			c.Deferred, c.ToolFinder, c.Runs, c.ReleaseFollower, c.ServiceStatusChecker, c.UpdateWorker,
-			c.AutopilotEngine, c.PushWatcher, c.DescribeItWorker,
+			c.AutopilotEngine, c.PushWatcher, c.DescribeItWorker, c.SecuritySweeper,
 		},
 		Updates:        c.Updates,
 		Autopilot:      c.ShellAutopilot,
@@ -489,6 +490,7 @@ func registerEvents() {
 	application.RegisterEvent[event.DescribeItUpdated](event.NameDescribeItUpdated)
 	application.RegisterEvent[event.DescribeItProposals](event.NameDescribeItProposals)
 	application.RegisterEvent[event.UpdateRestartRequested](event.NameUpdateRestartRequested)
+	application.RegisterEvent[event.SecurityUpdated](event.NameSecurityUpdated)
 }
 
 // services wraps every service the core binds, in the core's order. A service no binder
@@ -534,7 +536,7 @@ func binders() []func(svc any) (application.Service, bool) {
 		binder[integrations.Service], binder[scriptrun.Service], binder[releases.Service], binder[hooks.Service],
 		binder[scripts.Service], binder[ghthreads.Service], binder[backup.Service], binder[svcstatus.Service],
 		binder[setup.Service], binder[update.Service], binder[autopilot.Service], binder[milestones.Service],
-		binder[describeit.Service], binder[manifests.Service],
+		binder[describeit.Service], binder[manifests.Service], binder[secalerts.Service],
 	}
 }
 

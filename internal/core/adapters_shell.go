@@ -79,9 +79,11 @@ func (s ShellSettings) TextSize(ctx context.Context) (settings.TextSize, error) 
 // update's check follows the new choice at once, and the window hears the update changed.
 // An event.AutopilotChanged stays in Go as well: Autopilot's engine runs a cycle under the
 // new settings, and the shell and the window hear Autopilot changed, so the menu bar's
-// Pause row follows a change made anywhere, in a copy that doesn't hold the engine too. The
-// watcher, the finder, the Release page, the mirror, the status check,
-// the update's check, and the engine are set once, before any setting can change.
+// Pause row follows a change made anywhere, in a copy that doesn't hold the engine too. So
+// does an event.SecurityChanged: the Security tab's sweep runs at once when its switch was
+// turned on, stops when it was turned off, and otherwise follows the new settings. The
+// watcher, the finder, the Release page, the mirror, the status check, the update's check,
+// the engine, and the sweep are set once, before any setting can change.
 type followSwitch struct {
 	sink        event.Sink
 	watcher     *sessions.Watcher
@@ -92,6 +94,12 @@ type followSwitch struct {
 	statusRules rulesFollower
 	updates     waker
 	autopilot   waker
+	security    securityFollower
+}
+
+// securityFollower hears the Security tab's settings as stored: *secalerts.Sweeper.
+type securityFollower interface {
+	SettingsChanged(enabled bool)
 }
 
 // rulesFollower hears that the user changed rules it follows: the pinned and muted
@@ -155,7 +163,7 @@ func (f *followSwitch) Emit(e event.Event) {
 // followRules passes a change of rules, or of what to do with a new version, on to what
 // follows them, and reports whether e was one; none reaches the window as it is.
 func (f *followSwitch) followRules(e event.Event) bool {
-	switch e.(type) {
+	switch e := e.(type) {
 	case event.ThreadRulesChanged:
 		tellRulesChanged(f.threadRules)
 	case event.StatusRulesChanged:
@@ -169,6 +177,10 @@ func (f *followSwitch) followRules(e event.Event) bool {
 		}
 
 		f.sink.Emit(event.UpdatesUpdated{})
+	case event.SecurityChanged:
+		if f.security != nil {
+			f.security.SettingsChanged(e.Enabled)
+		}
 	case event.AutopilotChanged:
 		if f.autopilot != nil {
 			f.autopilot.Wake()

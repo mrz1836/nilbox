@@ -67,6 +67,7 @@ func TestWindowEventsGoOnToThePage(t *testing.T) {
 		event.AutopilotRun{},
 		event.DescribeItUpdated{},
 		event.DescribeItProposals{},
+		event.SecurityUpdated{},
 	}, r.page.events(), "the shell's own events stay in Go")
 }
 

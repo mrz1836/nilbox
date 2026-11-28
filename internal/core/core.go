@@ -59,6 +59,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/review"
 	"github.com/mrz1836/nilbox/internal/scriptrun"
 	"github.com/mrz1836/nilbox/internal/scripts"
+	"github.com/mrz1836/nilbox/internal/secalerts"
 	"github.com/mrz1836/nilbox/internal/sessions"
 	"github.com/mrz1836/nilbox/internal/sessions/observe/claude"
 	"github.com/mrz1836/nilbox/internal/sessions/observe/codex"
@@ -192,6 +193,14 @@ type Core struct {
 	// DescribeIt is the Autopilot tab's conversation with a coding agent, which proposes
 	// routines, prompts, settings, and rules for the user to review.
 	DescribeIt *describeit.Service
+
+	// Security is the Security tab's alerts (Labs): the cards, the sweep's status, Check
+	// now, and the user's own triage.
+	Security *secalerts.Service
+
+	// SecuritySweeper sweeps the Security tab's alerts as often as its settings say, while
+	// its switch is on; the desktop shell runs it as deferred work. It is not bound.
+	SecuritySweeper *secalerts.Sweeper
 
 	// DescribeItWorker keeps Describe it's folder, snapshot, and plugin current, and follows
 	// the proposals from the user's own Claude Code; the desktop shell runs it as deferred
@@ -429,7 +438,7 @@ func (c *Core) Services() []any {
 		c.Settings, c.Profiles, c.Prompts, c.LaunchDefaults, c.Inbox, c.Launcher, c.Worktrees, c.Notifications,
 		c.AppInfo, c.Budget, c.Sessions, c.Review, c.Issues, c.Avatars, c.Integrations, c.ScriptRuns, c.Release,
 		c.Hooks, c.Scripts, c.GHThreads, c.Backup, c.ServiceStatus, c.Setup, c.Updates, c.Autopilot, c.Milestones,
-		c.DescribeIt, c.Manifests,
+		c.DescribeIt, c.Manifests, c.Security,
 	}
 }
 
@@ -865,6 +874,22 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		RefreshEvery: refreshEvery(prefs, settings.RefreshInbox, logger),
 	})
 
+	// The Security tab's alerts (Labs, off until the user turns it on) are read through the
+	// shared client's security reads, for the clones and the pinned repositories less the
+	// muted ones, the REST reads held while the REST budget is down to its reserve; the
+	// switch and the interval reach the sweep through the settings' events.
+	security := secalerts.NewService(secalerts.Config{
+		Pool: pool, GitHub: secalertsGitHub{tokens: tokens, client: client},
+		Repos: secalertsRepos{
+			settings: prefs, home: opts.Home, git: runner, reader: locations, prefs: prefsstore.New(pool, opts.Clock),
+		},
+		Settings: securitySettings{prefs: prefsstore.New(pool, opts.Clock)},
+		Budget:   secalertsBudget{budget: budgetSvc, clock: opts.Clock},
+		Clock:    opts.Clock, Events: opts.Events, Logger: logger,
+	})
+	securitySweeper := secalerts.NewSweeper(security)
+	followed.security = securitySweeper
+
 	// The routines belong to the account the inbox last signed in as, start in the mode
 	// Settings says, name the starter prompts as the library does, are copied beside the
 	// database after every change, and read the inbox for the builder. Their searches'
@@ -1010,6 +1035,8 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		budget:                tracker,
 		budgetKeeper:          keeper,
 		dispatcher:            dispatcher,
+		Security:              security,
+		SecuritySweeper:       securitySweeper,
 	}
 
 	// The backup reaches every category through its owner, so it is built once they are.

@@ -1,0 +1,579 @@
+package secalerts
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mrz1836/nilbox/internal/clock"
+	"github.com/mrz1836/nilbox/internal/repo"
+	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
+	"github.com/mrz1836/nilbox/internal/securityprefs"
+	"github.com/mrz1836/nilbox/internal/store"
+)
+
+// View is what the Security tab shows: the cards, each in the place the user's triage puts
+// it. A card part of whose alerts are set aside is in each place, with the alerts set aside
+// there. Every list is never nil; each is empty while the switch is off.
+type View struct {
+	// Enabled is the switch: off, the view holds nothing.
+	Enabled bool `json:"enabled"`
+
+	// Open are the cards not set aside, Snoozed those snoozed, and Dismissed those
+	// dismissed, each in the Level order: leaked secrets first, then by severity, a card
+	// only on development dependencies after the others of its level, then those on more
+	// repositories, then the newest.
+	Open      []Card `json:"open"`
+	Snoozed   []Card `json:"snoozed"`
+	Dismissed []Card `json:"dismissed"`
+}
+
+// Card is the alerts one fix clears: a Dependabot advisory, or a code scanning rule, on
+// every repository it is raised on, a row each; or one leaked secret on one repository.
+type Card struct {
+	// Key names the card for its triage and the window: its kind and its group, or, for a
+	// secret, the alert's own key.
+	Key  string `json:"key"`
+	Kind Kind   `json:"kind"`
+
+	// Group is what fixes it: the advisory's GHSA ID, the tool and the rule (tool/rule),
+	// or the secret's type.
+	Group string `json:"group"`
+
+	// Severity is the worst of its alerts', and Title its one line: the advisory's
+	// summary, the rule's name, or the secret's type, as GitHub names them.
+	Severity Severity `json:"severity"`
+	Title    string   `json:"title"`
+
+	// DevelopmentOnly reports a Dependabot card each of whose alerts is on a development
+	// dependency, which sorts below the others of its level.
+	DevelopmentOnly bool `json:"developmentOnly"`
+
+	// Advisory is a Dependabot card's, Rule a code scanning card's, and Secret a secret
+	// scanning card's, nil for the other kinds; each from its newest alert.
+	Advisory *Advisory `json:"advisory"`
+	Rule     *Rule     `json:"rule"`
+	Secret   *Secret   `json:"secret"`
+
+	// Repos is how many repositories it has a row for, and Alerts how many alerts they hold.
+	Repos  int `json:"repos"`
+	Alerts int `json:"alerts"`
+
+	// NewestAt is when its newest alert was raised (GitHub's time, or when the app first
+	// saw it, when GitHub gave none), and FirstSeenAt when the app first saw any of them,
+	// as RFC 3339.
+	NewestAt    string `json:"newestAt"`
+	FirstSeenAt string `json:"firstSeenAt"`
+
+	// SnoozedUntil is when the card's own snooze ends, and DismissedAt when the user
+	// dismissed it, as RFC 3339, "" for none.
+	SnoozedUntil string `json:"snoozedUntil"`
+	DismissedAt  string `json:"dismissedAt"`
+
+	// Rows are its repositories, worst first, then the newest, then by name.
+	Rows []Row `json:"rows"`
+}
+
+// Advisory is a Dependabot card's advisory and the package it covers.
+type Advisory struct {
+	GHSA            string   `json:"ghsa"`
+	CVEs            []string `json:"cves"`
+	Summary         string   `json:"summary"`
+	URL             string   `json:"url"`
+	Package         string   `json:"package"`
+	Ecosystem       string   `json:"ecosystem"`
+	VulnerableRange string   `json:"vulnerableRange"`
+	PatchedVersion  string   `json:"patchedVersion"`
+}
+
+// Rule is a code scanning card's tool and rule.
+type Rule struct {
+	Tool        string `json:"tool"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// Secret is a secret scanning card's type, as GitHub names it, and whether it is one of
+// the generic types GitHub's default list leaves out. It never holds the secret.
+type Secret struct {
+	Type     string `json:"type"`
+	TypeName string `json:"typeName"`
+	Generic  bool   `json:"generic"`
+}
+
+// Row is one repository's alerts on a card.
+type Row struct {
+	Owner string `json:"owner"`
+	Name  string `json:"name"`
+
+	// Cloned reports a repository among the user's clones; one that isn't is pinned alone.
+	Cloned bool `json:"cloned"`
+
+	// Read is how the last read of the card's list there went, and Problem GitHub's words
+	// for one that didn't list: a row whose list can't be read now shows the alerts it
+	// last listed, and says so.
+	Read    Read   `json:"read"`
+	Problem string `json:"problem"`
+
+	// Severity is the worst of its alerts', and NewestAt when the newest was raised.
+	Severity Severity `json:"severity"`
+	NewestAt string   `json:"newestAt"`
+
+	// Alerts are its alerts, worst first, then by number.
+	Alerts []Alert `json:"alerts"`
+}
+
+// Alert is one alert on one repository. The fields of the other kinds are empty.
+type Alert struct {
+	// Key names the alert for its triage: its kind, repository, and number.
+	Key      string   `json:"key"`
+	Number   int      `json:"number"`
+	URL      string   `json:"url"`
+	Severity Severity `json:"severity"`
+
+	// CreatedAt and UpdatedAt are GitHub's times, "" when it gave none; FirstSeenAt and
+	// LastSeenAt when a read first and last listed it open; SnoozedUntil and DismissedAt
+	// the alert's own triage, "" for none. All are RFC 3339.
+	CreatedAt    string `json:"createdAt"`
+	UpdatedAt    string `json:"updatedAt"`
+	FirstSeenAt  string `json:"firstSeenAt"`
+	LastSeenAt   string `json:"lastSeenAt"`
+	SnoozedUntil string `json:"snoozedUntil"`
+	DismissedAt  string `json:"dismissedAt"`
+
+	// A Dependabot alert's manifest, what it requires, whether that is a runtime or a
+	// development dependency, and what Dependabot did about it: its pull request, or why it
+	// couldn't open one.
+	ManifestPath    string           `json:"manifestPath"`
+	Requirements    string           `json:"requirements"`
+	Scope           Scope            `json:"scope"`
+	DependabotPull  *Pull            `json:"dependabotPull"`
+	DependabotError *DependabotError `json:"dependabotError"`
+
+	// A code scanning alert's branch and what the tool said; Location is where its newest
+	// instance is, or where GitHub first found a secret, nil for nowhere in a file.
+	Ref      string    `json:"ref"`
+	Message  string    `json:"message"`
+	Location *Location `json:"location"`
+
+	// A secret scanning alert's: found in more places, whether its provider says it still
+	// works, and whether it leaked in public, into other repositories, or past push
+	// protection.
+	MoreLocations          bool     `json:"moreLocations"`
+	Validity               Validity `json:"validity"`
+	PubliclyLeaked         bool     `json:"publiclyLeaked"`
+	MultiRepo              bool     `json:"multiRepo"`
+	PushProtectionBypassed bool     `json:"pushProtectionBypassed"`
+}
+
+// Pull is a pull request an alert names: Dependabot's own for it.
+type Pull struct {
+	Number int       `json:"number"`
+	State  PullState `json:"state"`
+
+	// MergedAt is when it merged, as RFC 3339, "" unless it did.
+	MergedAt string `json:"mergedAt"`
+
+	// HeadRef is its head branch.
+	HeadRef string `json:"headRef"`
+}
+
+// DependabotError is why Dependabot couldn't open a pull request for an alert, in its own
+// words.
+type DependabotError struct {
+	Type  string `json:"type"`
+	Title string `json:"title"`
+}
+
+// Location is where in a repository an alert points: a file and its lines, and the commit.
+type Location struct {
+	Path      string `json:"path"`
+	StartLine int    `json:"startLine"`
+	EndLine   int    `json:"endLine"`
+	Commit    string `json:"commit"`
+}
+
+// Cards returns the cards, each in the place the user's triage puts it. It asks GitHub
+// nothing. While the switch is off, the view is empty.
+func (s *Service) Cards(ctx context.Context) (View, error) {
+	view, _, err := s.view(ctx)
+
+	return view, err
+}
+
+// shownAlert is an open alert of a repository the sweep reads, decoded.
+type shownAlert struct {
+	repo        repo.Name
+	kind        Kind
+	row         alertRow
+	firstSeenAt time.Time
+	lastSeenAt  time.Time
+}
+
+// key is the alert's key.
+func (a shownAlert) key() string {
+	return alertKey(a.kind, a.repo, a.row.number)
+}
+
+// cardKey is the key of the alert's card.
+func (a shownAlert) cardKey() string {
+	return cardKey(a.kind, a.row.group, a.repo, a.row.number)
+}
+
+// list is the list the alert is on: a generic secret's is the generic secrets' read.
+func (a shownAlert) list() List {
+	if a.kind == KindSecretScanning && isGeneric(a.row.fields.SecretType) {
+		return ListGenericSecrets
+	}
+
+	return List(a.kind)
+}
+
+// newestAt is when the alert was raised, or when the app first saw it.
+func (a shownAlert) newestAt() time.Time {
+	if a.row.createdAt != nil {
+		return *a.row.createdAt
+	}
+
+	return a.firstSeenAt
+}
+
+// alertKey is the key of alert number on repository r, of kind: kind:owner/name#number,
+// the name in lower case.
+func alertKey(kind Kind, r repo.Name, number int) string {
+	return string(kind) + ":" + r.Key() + "#" + strconv.Itoa(number)
+}
+
+// cardKey is the key of the card an alert of kind in group is on: kind:group, or, for a
+// secret, whose card is the alert itself, the alert's key.
+func cardKey(kind Kind, group string, r repo.Name, number int) string {
+	if kind == KindSecretScanning {
+		return alertKey(kind, r, number)
+	}
+
+	return string(kind) + ":" + group
+}
+
+// view builds the Security tab's view as stored now, and counts its open alerts and its
+// cards, set aside or not.
+func (s *Service) view(ctx context.Context) (View, counts, error) {
+	empty := View{Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}}
+
+	cfg, err := s.settings.Security(ctx)
+	if err != nil {
+		return empty, counts{}, fmt.Errorf("read the Security tab's settings: %w", err)
+	}
+
+	if !cfg.Enabled {
+		return empty, counts{}, nil
+	}
+
+	empty.Enabled = true
+
+	alerts, err := s.shownAlerts(ctx, cfg)
+	if err != nil {
+		return empty, counts{}, err
+	}
+
+	caps, err := s.listCaps(ctx)
+	if err != nil {
+		return empty, counts{}, err
+	}
+
+	triage, err := s.listTriage(ctx)
+	if err != nil {
+		return empty, counts{}, err
+	}
+
+	view, n := placeCards(alerts, caps, triage, s.now())
+	view.Enabled = true
+
+	return view, n, nil
+}
+
+// counts is how many open alerts the repositories the sweep reads have, and how many cards
+// they make, set aside or not.
+type counts struct {
+	open, cards int
+}
+
+// shownAlerts reads every open alert of the repositories the sweep reads, but the generic
+// secrets' while their switch is off.
+func (s *Service) shownAlerts(ctx context.Context, cfg securityprefs.Config) ([]shownAlert, error) {
+	rows, err := s.q.ListShownAlerts(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read the security alerts: %w", err)
+	}
+
+	alerts, err := store.ConvertRows(rows, decodeShown)
+	if err != nil {
+		return nil, err
+	}
+
+	return slices.DeleteFunc(alerts, func(a shownAlert) bool {
+		return !cfg.GenericSecrets && a.list() == ListGenericSecrets
+	}), nil
+}
+
+// decodeShown decodes one stored open alert.
+func decodeShown(r queries.ListShownAlertsRow) (shownAlert, error) {
+	f, err := store.DecodeJSON[fields](r.Fields)
+	if err != nil {
+		return shownAlert{}, fmt.Errorf("read alert %d of %s/%s: %w", r.Number, r.RepoOwner, r.RepoName, err)
+	}
+
+	out := shownAlert{
+		repo: repo.Name{Owner: r.RepoOwner, Repo: r.RepoName}, kind: Kind(r.Kind),
+		row: alertRow{
+			number: int(r.Number), severity: Severity(r.Severity), group: r.GroupKey, fields: f, url: r.HtmlURL,
+			createdAt: r.CreatedAt, updatedAt: r.UpdatedAt,
+		},
+		firstSeenAt: r.FirstSeenAt, lastSeenAt: r.LastSeenAt,
+	}
+
+	if r.DependabotPR != nil {
+		pull, decodeErr := store.DecodeJSON[Pull](*r.DependabotPR)
+		if decodeErr != nil {
+			return shownAlert{}, fmt.Errorf("read alert %d of %s/%s: %w", r.Number, r.RepoOwner, r.RepoName, decodeErr)
+		}
+
+		out.row.pull = &pull
+	}
+
+	if r.DependabotError != nil {
+		e, decodeErr := store.DecodeJSON[DependabotError](*r.DependabotError)
+		if decodeErr != nil {
+			return shownAlert{}, fmt.Errorf("read alert %d of %s/%s: %w", r.Number, r.RepoOwner, r.RepoName, decodeErr)
+		}
+
+		out.row.depError = &e
+	}
+
+	return out, nil
+}
+
+// place is where the user's triage puts an alert.
+type place int
+
+const (
+	placeOpen place = iota
+	placeSnoozed
+	placeDismissed
+)
+
+// placeCards groups alerts into cards in the place each alert's triage puts it, at now: a
+// card's own triage puts all of its alerts there, and otherwise each alert's own does. caps
+// say how each repository's lists read, and triage is every card and alert set aside.
+func placeCards(alerts []shownAlert, caps map[capKey]capRow, triage map[triageKey]triageRow, now time.Time) (View, counts) {
+	byPlace := [3]map[string][]shownAlert{{}, {}, {}}
+	cards := map[string]bool{}
+
+	for _, a := range alerts {
+		card := a.cardKey()
+		cards[card] = true
+
+		at := placeOpen
+		if t, ok := activeTriage(triage, TargetCard, card, now); ok {
+			at = t.place()
+		} else if t, ok := activeTriage(triage, TargetAlert, a.key(), now); ok {
+			at = t.place()
+		}
+
+		byPlace[at][card] = append(byPlace[at][card], a)
+	}
+
+	out := View{}
+	lists := [3]*[]Card{&out.Open, &out.Snoozed, &out.Dismissed}
+
+	for i, groups := range byPlace {
+		*lists[i] = make([]Card, 0, len(groups))
+
+		for key, in := range groups {
+			*lists[i] = append(*lists[i], buildCard(key, in, caps, triage, now))
+		}
+
+		sortCards(*lists[i])
+	}
+
+	return out, counts{open: len(alerts), cards: len(cards)}
+}
+
+// buildCard builds the card key from its alerts, one row per repository.
+func buildCard(key string, alerts []shownAlert, caps map[capKey]capRow, triage map[triageKey]triageRow, now time.Time) Card {
+	byRepo := map[string][]shownAlert{}
+	for _, a := range alerts {
+		byRepo[a.repo.Key()] = append(byRepo[a.repo.Key()], a)
+	}
+
+	newest := alerts[0]
+	card := Card{Key: key, Kind: newest.kind, Group: newest.row.group, Rows: make([]Row, 0, len(byRepo))}
+	first := alerts[0].firstSeenAt
+	devOnly := newest.kind == KindDependabot
+
+	for _, a := range alerts {
+		if a.newestAt().After(newest.newestAt()) {
+			newest = a
+		}
+
+		if a.firstSeenAt.Before(first) {
+			first = a.firstSeenAt
+		}
+
+		devOnly = devOnly && a.row.fields.Scope == ScopeDevelopment
+	}
+
+	for _, in := range byRepo {
+		card.Rows = append(card.Rows, buildRow(in, caps, triage, now))
+	}
+
+	slices.SortFunc(card.Rows, compareRows)
+
+	card.Severity = card.Rows[0].Severity
+	card.Repos, card.Alerts = len(card.Rows), len(alerts)
+	card.NewestAt, card.FirstSeenAt = clock.Format(newest.newestAt()), clock.Format(first)
+	card.DevelopmentOnly = devOnly
+	describeCard(&card, newest.row.fields)
+
+	if t, ok := activeTriage(triage, TargetCard, key, now); ok {
+		card.SnoozedUntil, card.DismissedAt = t.times()
+	}
+
+	return card
+}
+
+// describeCard sets the card's title and its kind's part, from f, its newest alert's
+// fields.
+func describeCard(card *Card, f fields) {
+	switch card.Kind {
+	case KindDependabot:
+		card.Title = f.Summary
+		card.Advisory = &Advisory{
+			GHSA: card.Group, CVEs: nonNil(f.CVEs), Summary: f.Summary, URL: f.AdvisoryURL, Package: f.Package,
+			Ecosystem: f.Ecosystem, VulnerableRange: f.VulnerableRange, PatchedVersion: f.PatchedVersion,
+		}
+	case KindCodeScanning:
+		card.Title = cmp.Or(f.RuleName, f.RuleDescription, f.RuleID)
+		card.Rule = &Rule{Tool: f.Tool, ID: f.RuleID, Name: f.RuleName, Description: f.RuleDescription}
+	case KindSecretScanning:
+		card.Title = cmp.Or(f.SecretTypeName, f.SecretType, "Secret")
+		card.Secret = &Secret{Type: f.SecretType, TypeName: f.SecretTypeName, Generic: isGeneric(f.SecretType)}
+	}
+}
+
+// buildRow builds one repository's row from its alerts on a card.
+func buildRow(alerts []shownAlert, caps map[capKey]capRow, triage map[triageKey]triageRow, now time.Time) Row {
+	first := alerts[0]
+	row := Row{
+		Owner: first.repo.Owner, Name: first.repo.Repo, Alerts: make([]Alert, 0, len(alerts)), Read: ReadUnread,
+	}
+
+	if c, ok := caps[capKey{repo: first.repo.Key(), list: first.list()}]; ok {
+		row.Cloned, row.Read, row.Problem = c.cloned, c.read, c.problem
+	}
+
+	newest := first.newestAt()
+
+	for _, a := range alerts {
+		row.Alerts = append(row.Alerts, buildAlert(a, triage, now))
+		newest = later(newest, a.newestAt())
+	}
+
+	slices.SortFunc(row.Alerts, func(a, b Alert) int {
+		return cmp.Or(cmp.Compare(a.Severity.rank(), b.Severity.rank()), cmp.Compare(a.Number, b.Number))
+	})
+
+	row.Severity, row.NewestAt = row.Alerts[0].Severity, clock.Format(newest)
+
+	return row
+}
+
+// buildAlert converts one alert for the window.
+func buildAlert(a shownAlert, triage map[triageKey]triageRow, now time.Time) Alert {
+	f := a.row.fields
+	out := Alert{
+		Key: a.key(), Number: a.row.number, URL: a.row.url, Severity: a.row.severity,
+		CreatedAt: formatTime(a.row.createdAt), UpdatedAt: formatTime(a.row.updatedAt),
+		FirstSeenAt: clock.Format(a.firstSeenAt), LastSeenAt: clock.Format(a.lastSeenAt),
+		ManifestPath: f.ManifestPath, Requirements: f.Requirements, Scope: f.Scope,
+		DependabotPull: a.row.pull, DependabotError: a.row.depError,
+		Ref: f.Ref, Message: f.Message, Location: f.Location,
+		MoreLocations: f.MoreLocations, Validity: f.Validity, PubliclyLeaked: f.PubliclyLeaked, MultiRepo: f.MultiRepo,
+		PushProtectionBypassed: f.PushProtectionBypassed,
+	}
+
+	if t, ok := activeTriage(triage, TargetAlert, out.Key, now); ok {
+		out.SnoozedUntil, out.DismissedAt = t.times()
+	}
+
+	return out
+}
+
+// sortCards puts cards in the Level order: leaked secrets first, then by severity, a card
+// only on development dependencies after the others of its level, then those on more
+// repositories, then the newest, then by key.
+func sortCards(cards []Card) {
+	slices.SortFunc(cards, func(a, b Card) int {
+		return cmp.Or(
+			compareTrue(a.Kind == KindSecretScanning, b.Kind == KindSecretScanning),
+			cmp.Compare(a.Severity.rank(), b.Severity.rank()),
+			compareTrue(!a.DevelopmentOnly, !b.DevelopmentOnly),
+			cmp.Compare(b.Repos, a.Repos),
+			strings.Compare(b.NewestAt, a.NewestAt),
+			strings.Compare(a.Key, b.Key),
+		)
+	})
+}
+
+// compareRows orders a card's rows: worst first, then the newest, then by name ignoring
+// case.
+func compareRows(a, b Row) int {
+	return cmp.Or(
+		cmp.Compare(a.Severity.rank(), b.Severity.rank()),
+		strings.Compare(b.NewestAt, a.NewestAt),
+		strings.Compare(strings.ToLower(a.Owner+"/"+a.Name), strings.ToLower(b.Owner+"/"+b.Name)),
+	)
+}
+
+// compareTrue orders what is true before what is false.
+func compareTrue(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return -1
+	default:
+		return 1
+	}
+}
+
+// formatTime is t as RFC 3339, "" for nil.
+func formatTime(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+
+	return clock.Format(*t)
+}
+
+// later is the later of a and b.
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+
+	return a
+}
+
+// nonNil is list, or an empty list for nil.
+func nonNil(list []string) []string {
+	if list == nil {
+		return []string{}
+	}
+
+	return list
+}

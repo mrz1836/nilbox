@@ -30,6 +30,7 @@ export type {
     ReviewProgress,
     ScriptRunProgress,
     ScriptRunsUpdated,
+    SecurityUpdated,
     ServiceStatusUpdated,
     SessionsUpdated,
     ToolsUpdated,

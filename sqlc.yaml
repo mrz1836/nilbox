@@ -141,3 +141,9 @@ sql:
       go:
         !!merge <<: *go
         out: internal/manifests/internal/queries
+  - !!merge <<: *owner
+    queries: internal/secalerts/internal/queries
+    gen:
+      go:
+        !!merge <<: *go
+        out: internal/secalerts/internal/queries

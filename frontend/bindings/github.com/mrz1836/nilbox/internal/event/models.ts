@@ -352,6 +352,21 @@ export interface ScriptRunsUpdated {
 }
 
 /**
+ * SecurityUpdated says what the Security tab shows changed: a sweep ended, whether its
+ * reads worked or not, or the user set a card or an alert aside or brought one back. The
+ * window reads the cards and the status again. Open and Cards count, as the sweep left
+ * them, the open alerts of the repositories it reads and the cards they make, set aside or
+ * not; New and Closed are the alerts the sweep found first, and those GitHub closed, in the
+ * sweep that sent it, 0 for any other change.
+ */
+export interface SecurityUpdated {
+    "open": number;
+    "cards": number;
+    "new": number;
+    "closed": number;
+}
+
+/**
  * ServiceStatusUpdated says a pass of the service status check ended, whether its checks
  * worked or not, or what the user watches changed: the window reads the status again.
  */
