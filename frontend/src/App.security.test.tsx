@@ -146,6 +146,37 @@ describe('App’s Security tab', () => {
     ).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it('opens a banner’s alert on GitHub while the tab is off', async () => {
+    const entry = notification({
+      id: 23,
+      kind: 'security_critical',
+      itemId: 0,
+      itemKind: '',
+      url: 'https://github.com/acme-org/example-repo/security/dependabot/7',
+    })
+    platform.listNotifications.mockResolvedValue({ items: [entry], unread: 1 })
+    await renderApp()
+    await screen.findByRole('button', { name: '1 unread notifications' })
+
+    reveal({ url: entry.url, notificationId: 23 })
+
+    await waitFor(() => {
+      expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(entry.url)
+    })
+    expect(screen.queryByRole('button', { name: 'Security' })).not.toBeInTheDocument()
+  })
+
+  it('says where to turn the tab on for a row that names no page while it is off', async () => {
+    await renderApp()
+    await screen.findByRole('region', { name: 'Review requested' })
+
+    reveal({ security: 'dependabot:GHSA-2c6m-9xrv-q8fj' })
+
+    expect(
+      await screen.findByText('Security alerts are off. Turn them on in Settings → Labs to see this.'),
+    ).toBeInTheDocument()
+  })
+
   it('reads the tab again each time Go says it changed', async () => {
     platform.getSettings.mockResolvedValue(on())
     await renderApp()

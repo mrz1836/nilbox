@@ -806,11 +806,16 @@ export function App() {
   // openSecurity opens the Security tab at a card, by its key or by an alert's or an
   // advisory's page, on the list that holds it, its filter cleared so the card shows. One
   // the tab no longer holds opens its page on GitHub, when one is named, or a toast says
-  // so. While Security alerts (beta) is off, there is no tab, and a toast says where to
-  // turn it on.
+  // so. While Security alerts (beta) is off, there is no tab: a page named opens on
+  // GitHub, as before the tab was turned off, and otherwise a toast says where to turn it
+  // on.
   const openSecurity = (key: string, url: string) => {
     if (!securityOn) {
-      sayOfRun('Security alerts are off. Turn them on in Settings → Labs to see this.')
+      if (url !== '') {
+        openExternal(url)
+      } else {
+        sayOfRun('Security alerts are off. Turn them on in Settings → Labs to see this.')
+      }
 
       return
     }
