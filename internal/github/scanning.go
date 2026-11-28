@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,6 +44,13 @@ var (
 	// 404 is never read as one gone. It wraps GitHub's answer.
 	ErrAlertsRefused = errors.New("GitHub refused to show the repository's alerts")
 )
+
+// GenericSecretTypes are the secret types GitHub's default secret scanning list leaves out,
+// which a read lists only when it names them (SecretScanningAlerts' types): passwords,
+// generic API keys, and high-entropy strings, in the order a read names them.
+func GenericSecretTypes() []string {
+	return []string{"password", "generic_api_key", "generic_high_entropy_secret"}
+}
 
 // featureOffWords are the words, in lower case, GitHub's 403 or 404 to a scanning read
 // says a feature is off with: "Code scanning is not enabled", "Secret scanning is
@@ -169,13 +177,113 @@ func (c *Client) CodeScanningAlerts(
 // CodeScanningAlerts reads code scanning's (counted for PurposeSecuritySecrets), always
 // asking GitHub to leave each secret out (hide_secret=true): without it, the answer holds
 // the secret itself. A secret GitHub sends anyway is never decoded.
+//
+// With no types, it lists GitHub's default list, which leaves out the generic types
+// (GenericSecretTypes). With types, it lists those types alone, named in one read as
+// secret_type=password,generic_api_key,... with its own ETag. Should GitHub refuse that
+// list for any reason but a 404, the feature being off, a scope, its rate limits, or the
+// token, it reads each type on its own, in turn, and merges what they list by alert
+// number, newest first: an answer that carries no ETag, so the next read of the types is
+// never conditional, and that fails as soon as one of them does.
 func (c *Client) SecretScanningAlerts(
-	ctx context.Context, tok Token, r repo.Name, etag string,
+	ctx context.Context, tok Token, r repo.Name, etag string, types ...string,
 ) (*AlertList[SecretScanningAlert], error) {
-	list, err := listAlerts(WithPurpose(ctx, PurposeSecuritySecrets), c, tok, r, secretScanningKind,
-		scanningQuery(url.Values{"hide_secret": {"true"}}), etag, restSecretScanningAlert.alert)
+	ctx = WithPurpose(ctx, PurposeSecuritySecrets)
+
+	list, err := c.secretAlerts(ctx, tok, r, etag, types)
+	if len(types) > 1 && joinedTypesRefused(err) {
+		list, err = c.secretAlertsByType(ctx, tok, r, types)
+	}
 
 	return list, Redact(err, tok)
+}
+
+// secretAlerts sends one secret scanning read of r, of types or of GitHub's default list
+// for none, with etag.
+func (c *Client) secretAlerts(
+	ctx context.Context, tok Token, r repo.Name, etag string, types []string,
+) (*AlertList[SecretScanningAlert], error) {
+	return listAlerts(ctx, c, tok, r, secretScanningKind, secretScanningQuery(types), etag, restSecretScanningAlert.alert)
+}
+
+// secretAlertsByType reads each of types' open alerts on r on its own, in turn, and merges
+// them (mergeSecretLists). The first read that fails fails it.
+func (c *Client) secretAlertsByType(
+	ctx context.Context, tok Token, r repo.Name, types []string,
+) (*AlertList[SecretScanningAlert], error) {
+	lists := make([]*AlertList[SecretScanningAlert], 0, len(types))
+
+	for _, typ := range types {
+		list, err := c.secretAlerts(ctx, tok, r, "", []string{typ})
+		if err != nil {
+			return nil, err
+		}
+
+		lists = append(lists, list)
+	}
+
+	return mergeSecretLists(lists), nil
+}
+
+// mergeSecretLists merges lists by alert number, newest first, as GitHub orders a list:
+// each alert once, the merge cut short when any list was, and with no ETag, since no one
+// read answered it.
+func mergeSecretLists(lists []*AlertList[SecretScanningAlert]) *AlertList[SecretScanningAlert] {
+	out := &AlertList[SecretScanningAlert]{Alerts: []SecretScanningAlert{}}
+	seen := map[int]bool{}
+
+	for _, list := range lists {
+		out.Truncated = out.Truncated || list.Truncated
+
+		for _, alert := range list.Alerts {
+			if !seen[alert.Number] {
+				seen[alert.Number] = true
+				out.Alerts = append(out.Alerts, alert)
+			}
+		}
+	}
+
+	slices.SortStableFunc(out.Alerts, func(a, b SecretScanningAlert) int {
+		if newer := b.CreatedAt.Compare(a.CreatedAt); newer != 0 {
+			return newer
+		}
+
+		return b.Number - a.Number
+	})
+
+	return out
+}
+
+// joinedTypesRefused reports whether err is GitHub refusing a read that named several
+// secret types at once, which a read of each type on its own may get past: a 4xx answer
+// but a 404, which hides the alerts whatever the types, one saying the feature is off, one
+// for want of a scope, a rate limit, and the token refused.
+func joinedTypesRefused(err error) bool {
+	status, ok := errors.AsType[*StatusError](err)
+	if !ok || errors.Is(err, ErrAlertsDisabled) || errors.Is(err, ErrScopeRefused) || IsBadCredentials(err) ||
+		RateLimited(err) {
+		return false
+	}
+
+	return status.StatusCode >= http.StatusBadRequest && status.StatusCode < http.StatusInternalServerError &&
+		status.StatusCode != http.StatusNotFound
+}
+
+// secretScanningQuery is a secret scanning read's query: the open alerts, a full page of
+// them, without the secret, and, when it names types, those alone, joined with commas as
+// GitHub reads its list.
+func secretScanningQuery(types []string) string {
+	query := scanningQuery(url.Values{"hide_secret": {"true"}})
+	if len(types) == 0 {
+		return query
+	}
+
+	escaped := make([]string, 0, len(types))
+	for _, typ := range types {
+		escaped = append(escaped, url.QueryEscape(typ))
+	}
+
+	return query + "&secret_type=" + strings.Join(escaped, ",")
 }
 
 // scanningQuery is a scanning read's query: the open alerts, a full page of them, and

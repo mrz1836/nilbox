@@ -81,6 +81,15 @@ func SecretScanningAnswer() []byte {
 	return []byte(secretScanningAnswer)
 }
 
+// GenericSecretScanningAnswer is GitHub's answer to a secret scanning read of
+// acme-org/example-repo that names the generic types (github.GenericSecretTypes), sent
+// without hide_secret=true: its first alert, a password whose validity GitHub can't check,
+// holds LeakedSecret, and its second, a high-entropy string, holds none. Neither has a
+// validity GitHub can check, as generic secrets' never do.
+func GenericSecretScanningAnswer() []byte {
+	return []byte(genericSecretScanningAnswer)
+}
+
 // GitHub's bodies for a scanning read it refuses, with the status each comes with: code
 // scanning off (403) or never analyzed (404), secret scanning off (404), the alerts refused
 // to an account without access (403), and a repository it can't find (404). The probes of
@@ -718,6 +727,81 @@ const secretScanningAnswer = `[
             "issue_title_url": "https://api.github.com/repos/acme-org/example-repo/issues/31"
         },
         "has_more_locations": false
+    }
+]
+`
+
+// genericSecretScanningAnswer is GenericSecretScanningAnswer's text. Its first alert's
+// secret is LeakedSecret, written in once, so a test can look for any part of it.
+const genericSecretScanningAnswer = `[
+    {
+        "number": 5,
+        "created_at": "2026-11-27T16:05:00Z",
+        "updated_at": "2026-11-27T16:05:00Z",
+        "url": "https://api.github.com/repos/acme-org/example-repo/secret-scanning/alerts/5",
+        "html_url": "https://github.com/acme-org/example-repo/security/secret-scanning/5",
+        "locations_url": "https://api.github.com/repos/acme-org/example-repo/secret-scanning/alerts/5/locations",
+        "state": "open",
+        "secret_type": "password",
+        "secret_type_display_name": "Password",
+        "secret": "` + LeakedSecret + `",
+        "validity": "unknown",
+        "resolution": null,
+        "resolved_at": null,
+        "resolved_by": null,
+        "resolution_comment": null,
+        "push_protection_bypassed": false,
+        "push_protection_bypassed_by": null,
+        "push_protection_bypassed_at": null,
+        "publicly_leaked": false,
+        "multi_repo": false,
+        "is_base64_encoded": false,
+        "first_location_detected": {
+            "path": "deploy/docker-compose.yml",
+            "start_line": 21,
+            "end_line": 21,
+            "start_column": 28,
+            "end_column": 56,
+            "blob_sha": "8888888888888888888888888888888888888888",
+            "blob_url": "https://api.github.com/repos/acme-org/example-repo/git/blobs/8888888888888888888888888888888888888888",
+            "commit_sha": "9999999999999999999999999999999999999999",
+            "commit_url": "https://api.github.com/repos/acme-org/example-repo/git/commits/9999999999999999999999999999999999999999"
+        },
+        "has_more_locations": false
+    },
+    {
+        "number": 4,
+        "created_at": "2026-11-15T09:30:00Z",
+        "updated_at": "2026-11-15T09:30:00Z",
+        "url": "https://api.github.com/repos/acme-org/example-repo/secret-scanning/alerts/4",
+        "html_url": "https://github.com/acme-org/example-repo/security/secret-scanning/4",
+        "locations_url": "https://api.github.com/repos/acme-org/example-repo/secret-scanning/alerts/4/locations",
+        "state": "open",
+        "secret_type": "generic_high_entropy_secret",
+        "secret_type_display_name": "High entropy secret",
+        "validity": "unknown",
+        "resolution": null,
+        "resolved_at": null,
+        "resolved_by": null,
+        "resolution_comment": null,
+        "push_protection_bypassed": false,
+        "push_protection_bypassed_by": null,
+        "push_protection_bypassed_at": null,
+        "publicly_leaked": false,
+        "multi_repo": false,
+        "is_base64_encoded": false,
+        "first_location_detected": {
+            "path": "scripts/seed.json",
+            "start_line": 3,
+            "end_line": 3,
+            "start_column": 15,
+            "end_column": 79,
+            "blob_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "blob_url": "https://api.github.com/repos/acme-org/example-repo/git/blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "commit_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "commit_url": "https://api.github.com/repos/acme-org/example-repo/git/commits/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "has_more_locations": true
     }
 ]
 `
