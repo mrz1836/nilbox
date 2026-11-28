@@ -85,7 +85,7 @@ func TestArrivalsSaysWhatBringingInEachPromptWouldDo(t *testing.T) {
 		{Nickname: "quick look"},
 		{Nickname: "Fresh", New: true},
 	}, got, "a nickname matches ignoring case, and the copy here is kept whether or not it differs")
-	assert.Len(t, nicknames(t, s), len(Starters()), "saying what would happen changes nothing")
+	assert.Len(t, nicknames(t, s), len(offStarters()), "saying what would happen changes nothing")
 }
 
 func TestArrivalsRefusesWhatItCannotRead(t *testing.T) {
@@ -120,7 +120,7 @@ func TestAddNewAddsOnlyThePromptsNoNicknameHereHas(t *testing.T) {
 	added, err = r.AddNew(t.Context(), data)
 	require.NoError(t, err)
 	assert.Equal(t, []string{}, added, "bringing the same prompts in again adds none")
-	assert.Len(t, nicknames(t, s), len(Starters())+1)
+	assert.Len(t, nicknames(t, s), len(offStarters())+1)
 }
 
 func TestAddNewAddsAllOfThePromptsOrNone(t *testing.T) {

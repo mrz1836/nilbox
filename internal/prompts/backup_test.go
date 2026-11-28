@@ -55,7 +55,7 @@ func TestBackupPartBundleIsTheWholeLibrary(t *testing.T) {
 
 	b, err := NewBackupPart(s).Bundle(t.Context())
 	require.NoError(t, err)
-	assert.Len(t, b.Prompts, len(Starters()))
+	assert.Len(t, b.Prompts, len(offStarters()))
 	assert.Equal(t, reviewNick, b.Defaults.PR)
 	assert.NotEmpty(t, b.StartersAdded)
 	assert.Equal(t, "v1.2.3", b.App)
@@ -86,7 +86,7 @@ func TestMergeImportsAsImportDoesWithTheFilesDefaults(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, review2.ID, defaults.PR)
 	assert.Equal(t, byNickname(t, s, "Ship it").ID, defaults.Replies.Approve)
-	assert.Len(t, nicknames(t, s), len(Starters())+2, "Merge deletes nothing")
+	assert.Len(t, nicknames(t, s), len(offStarters())+2, "Merge deletes nothing")
 }
 
 func TestReplaceMatchesByNicknameAndDeletesTheRest(t *testing.T) {

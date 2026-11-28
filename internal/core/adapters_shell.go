@@ -10,6 +10,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/periodic"
 	"github.com/mrz1836/nilbox/internal/prefs"
+	"github.com/mrz1836/nilbox/internal/prompts"
 	"github.com/mrz1836/nilbox/internal/sessions"
 	"github.com/mrz1836/nilbox/internal/settings"
 	"github.com/mrz1836/nilbox/internal/setup"
@@ -81,7 +82,9 @@ func (s ShellSettings) TextSize(ctx context.Context) (settings.TextSize, error) 
 // new settings, and the shell and the window hear Autopilot changed, so the menu bar's
 // Pause row follows a change made anywhere, in a copy that doesn't hold the engine too. So
 // does an event.SecurityChanged: the Security tab's sweep runs at once when its switch was
-// turned on, stops when it was turned off, and otherwise follows the new settings; and an
+// turned on, stops when it was turned off, and otherwise follows the new settings, and the
+// starter prompts for security alerts are added once it is on, before the setter returns;
+// and an
 // event.RepoRulesChanged reaches the Security tab too, which follows the new rules. The
 // watcher, the finder, the Release page, the mirror, the status check, the update's check,
 // the engine, and the sweep are set once, before any setting can change.
@@ -96,6 +99,33 @@ type followSwitch struct {
 	updates     waker
 	autopilot   waker
 	security    securityFollower
+
+	// securityPrompts adds the starter prompts for security alerts once the Security tab is
+	// on; set once the prompt library is built, before any setting can change.
+	securityPrompts securityStarters
+}
+
+// securityStarters adds the starter prompts for security alerts, which wait for the
+// Security tab: securityPrompts.
+type securityStarters interface {
+	SecurityOn()
+}
+
+// securityPrompts adds the starter prompts for security alerts the library left out while
+// the Security tab was off, once it is on (prompts.SeedSecurity), and writes the library's
+// copy when it added any. A failure is logged: the next start, with the tab on, adds them.
+type securityPrompts struct {
+	prompts *prompts.Service
+	logger  *slog.Logger
+}
+
+// SecurityOn adds the starters for security alerts the library hasn't been given.
+func (p securityPrompts) SecurityOn() {
+	ctx := context.Background()
+
+	if err := prompts.SeedSecurity(ctx, p.prompts); err != nil {
+		p.logger.WarnContext(ctx, "could not add the starter prompts for security alerts", "error", err)
+	}
 }
 
 // securityFollower hears the Security tab's settings as stored, and that the pinned and
@@ -180,9 +210,7 @@ func (f *followSwitch) followRules(e event.Event) bool {
 
 		f.sink.Emit(event.UpdatesUpdated{})
 	case event.SecurityChanged:
-		if f.security != nil {
-			f.security.SettingsChanged(e.Enabled)
-		}
+		f.followSecurity(e.Enabled)
 	case event.AutopilotChanged:
 		if f.autopilot != nil {
 			f.autopilot.Wake()
@@ -196,6 +224,19 @@ func (f *followSwitch) followRules(e event.Event) bool {
 	}
 
 	return true
+}
+
+// followSecurity passes a change of the Security tab's settings on, the switch as stored
+// being enabled: the starter prompts for security alerts are added once it is on, and the
+// sweep follows the new settings.
+func (f *followSwitch) followSecurity(enabled bool) {
+	if enabled && f.securityPrompts != nil {
+		f.securityPrompts.SecurityOn()
+	}
+
+	if f.security != nil {
+		f.security.SettingsChanged(enabled)
+	}
 }
 
 // followRepoRules passes a change of the pinned and muted repositories on: the window and

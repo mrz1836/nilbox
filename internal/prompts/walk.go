@@ -176,9 +176,9 @@ func (c *checker) checkOperand(arg parse.Node, dotIsData bool) {
 }
 
 // checkField checks a variable reference: it must name one of Data's fields, with
-// nothing after it, and outside a {{with}} unless written $.Name. A pull-request-only
-// variable in an issue-only prompt is a warning, since it is always empty there, as is
-// an item-only variable in a prompt for repositories.
+// nothing after it, and outside a {{with}} unless written $.Name. A variable that is
+// always empty where the prompt launches is a warning (emptyHere), as is a session's in a
+// reply.
 func (c *checker) checkField(at span, ident []string, dotIsData bool) {
 	name := ident[0]
 
@@ -191,20 +191,57 @@ func (c *checker) checkField(at span, ident []string, dotIsData bool) {
 		c.addAt(SeverityError, at.start, at.length, c.unknownMessage(name))
 	case len(ident) > 1:
 		c.addAt(SeverityError, at.start, at.length, fmt.Sprintf(".%s has no parts to pick: write .%s on its own.", name, name))
-	case c.appliesTo == AppliesToIssue && c.known[name].PROnly:
-		c.addAt(SeverityWarning, at.start, at.length, fmt.Sprintf(
-			".%s is always empty here: it's only set for pull requests, and this prompt is for issues.", name,
-		))
-	case c.appliesTo == AppliesToRepo && c.known[name].ItemOnly:
-		c.addAt(SeverityWarning, at.start, at.length, fmt.Sprintf(
-			".%s is always empty here: it's only set for pull requests and issues, and this prompt is for "+
-				"repositories.", name,
-		))
+	case c.emptyHere(name) != "":
+		c.addAt(SeverityWarning, at.start, at.length, c.emptyHere(name))
 	case c.reply && sessionOnly(name):
 		c.addAt(SeverityWarning, at.start, at.length, fmt.Sprintf(
 			".%s means nothing in a reply: it describes an agent's session, and a reply starts none.", name,
 		))
 	}
+}
+
+// emptyHere says why the variable name is empty wherever the prompt launches, or is "" when
+// it may be set: a pull-request-only variable in an issue-only prompt, an item-only one in a
+// prompt for repositories or for security alerts, a security alert's in any other prompt,
+// and, in a prompt for alerts, one that a kind of alert it covers doesn't have.
+func (c *checker) emptyHere(name string) string {
+	v := c.known[name]
+
+	switch {
+	case c.appliesTo == AppliesToIssue && v.PROnly:
+		return fmt.Sprintf(".%s is always empty here: it's only set for pull requests, and this prompt is for issues.", name)
+	case (c.appliesTo == AppliesToRepo || c.appliesTo == AppliesToAlert) && v.ItemOnly:
+		return fmt.Sprintf(".%s is always empty here: it's only set for pull requests and issues, and this prompt is "+
+			"for %s.", name, c.appliesTo.noun())
+	case c.appliesTo != AppliesToAlert && v.AlertOnly:
+		return fmt.Sprintf(".%s is always empty here: it's only set for security alerts, and this prompt is for %s.",
+			name, appliesToOrAny(PurposeAgent, c.appliesTo).noun())
+	}
+
+	if missing := c.alertsWithout(v); len(missing) > 0 {
+		return fmt.Sprintf(".%s is empty for %s: it's only set for %s.", name, alertKindsWords(missing),
+			alertKindsWords(v.AlertKinds))
+	}
+
+	return ""
+}
+
+// alertsWithout returns the kinds of alert the prompt covers that don't have the alert's
+// variable v; none for a variable that isn't an alert's.
+func (c *checker) alertsWithout(v Variable) []AlertKind {
+	if !v.AlertOnly {
+		return nil
+	}
+
+	var out []AlertKind
+
+	for _, kind := range c.alerts {
+		if !slices.Contains(v.AlertKinds, kind) {
+			out = append(out, kind)
+		}
+	}
+
+	return out
 }
 
 // sessionOnly reports a variable that describes an agent's session, and so means nothing

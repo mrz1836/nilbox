@@ -8,8 +8,9 @@ import (
 )
 
 // DefaultSlot names one of the library's defaults: the default prompt for pull requests or
-// for issues, the default prompt for each situation a pull request can be in, or one of the
-// default replies, under its ReplySlot's name.
+// for issues, the default prompt for each situation a pull request can be in, one of the
+// default replies, under its ReplySlot's name, or the default prompt for each kind of
+// security alert.
 type DefaultSlot string
 
 // The library's defaults. A situation's slot has the name of its situation in the
@@ -30,17 +31,28 @@ const (
 	DefaultSlotRequestChanges DefaultSlot = "request_changes"
 	DefaultSlotComment        DefaultSlot = "comment"
 	DefaultSlotNudge          DefaultSlot = "nudge"
+
+	// The default prompt for a fix of each kind of security alert: a Dependabot alert, a
+	// code scanning alert, and a leaked secret.
+	DefaultSlotAlertDependabot     DefaultSlot = "alert_dependabot"
+	DefaultSlotAlertCodeScanning   DefaultSlot = "alert_code_scanning"
+	DefaultSlotAlertSecretScanning DefaultSlot = "alert_secret_scanning"
 )
 
 // DefaultSlots returns every default, the kinds' first, then the situations' in
-// situationSlots order, then the replies in ReplySlots order.
+// situationSlots order, then the replies in ReplySlots order, then the kinds of security
+// alert's in AlertKinds order.
 func DefaultSlots() []DefaultSlot {
-	out := make([]DefaultSlot, 0, 2+len(situationSlots())+len(ReplySlots()))
+	out := make([]DefaultSlot, 0, 2+len(situationSlots())+len(ReplySlots())+len(AlertKinds()))
 	out = append(out, DefaultSlotPR, DefaultSlotIssue)
 	out = append(out, situationSlots()...)
 
 	for _, slot := range ReplySlots() {
 		out = append(out, DefaultSlot(slot))
+	}
+
+	for _, kind := range AlertKinds() {
+		out = append(out, kind.slot())
 	}
 
 	return out
@@ -67,10 +79,30 @@ func (s DefaultSlot) When() string {
 	case DefaultSlotRereview:
 		return "when you're asked to review again"
 	case DefaultSlotPR, DefaultSlotIssue, DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges,
-		DefaultSlotComment, DefaultSlotNudge:
+		DefaultSlotComment, DefaultSlotNudge, DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning,
+		DefaultSlotAlertSecretScanning:
 		return ""
 	default:
 		return ""
+	}
+}
+
+// alertKind returns the kind of security alert slot is the default prompt for, and whether
+// it is one.
+func (s DefaultSlot) alertKind() (AlertKind, bool) {
+	switch s {
+	case DefaultSlotAlertDependabot:
+		return AlertDependabot, true
+	case DefaultSlotAlertCodeScanning:
+		return AlertCodeScanning, true
+	case DefaultSlotAlertSecretScanning:
+		return AlertSecretScanning, true
+	case DefaultSlotPR, DefaultSlotIssue, DefaultSlotChecksFailing, DefaultSlotConflicts, DefaultSlotChangesRequested,
+		DefaultSlotRereview, DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges, DefaultSlotComment,
+		DefaultSlotNudge:
+		return "", false
+	default:
+		return "", false
 	}
 }
 
@@ -84,7 +116,7 @@ func (s DefaultSlot) kind() (item.Kind, bool) {
 		return item.KindIssue, true
 	case DefaultSlotChecksFailing, DefaultSlotConflicts, DefaultSlotChangesRequested, DefaultSlotRereview,
 		DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges, DefaultSlotComment,
-		DefaultSlotNudge:
+		DefaultSlotNudge, DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning, DefaultSlotAlertSecretScanning:
 		return "", false
 	default:
 		return "", false
@@ -115,27 +147,31 @@ func (s DefaultSlot) starter() string {
 	case DefaultSlotRereview:
 		return StarterRereview
 	case DefaultSlotPR, DefaultSlotIssue, DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges,
-		DefaultSlotComment, DefaultSlotNudge:
+		DefaultSlotComment, DefaultSlotNudge, DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning,
+		DefaultSlotAlertSecretScanning:
 		return ""
 	default:
 		return ""
 	}
 }
 
-// takes reports whether a prompt with purpose, written for action and applying to
-// appliesTo, can be the slot's default: an agent prompt for the kind, an agent prompt for
-// pull requests in a situation's slot, or a reply the reply slot takes (see
-// ReplySlot.takes).
-func (s DefaultSlot) takes(purpose Purpose, action ReplyAction, appliesTo AppliesTo) bool {
+// fits reports whether p can be the slot's default: an agent prompt for the kind, an agent
+// prompt for pull requests in a situation's slot, a reply the reply slot takes (see
+// ReplySlot.takes), or a prompt for security alerts that covers a kind of alert's.
+func (s DefaultSlot) fits(p Prompt) bool {
+	if kind, ok := s.alertKind(); ok {
+		return p.CoversAlert(kind)
+	}
+
 	if kind, ok := s.kind(); ok {
-		return purposeOf(purpose) == PurposeAgent && appliesTo.Covers(kind)
+		return purposeOf(p.Purpose) == PurposeAgent && p.AppliesTo.Covers(kind)
 	}
 
 	if s.situation() {
-		return purposeOf(purpose) == PurposeAgent && appliesTo.Covers(item.KindPR)
+		return purposeOf(p.Purpose) == PurposeAgent && p.AppliesTo.Covers(item.KindPR)
 	}
 
-	return ReplySlot(s).takes(purposeOf(purpose), action, appliesTo)
+	return ReplySlot(s).takes(purposeOf(p.Purpose), actionOf(p), p.AppliesTo)
 }
 
 // Slot returns the ID of slot's default; 0 for none.
@@ -156,6 +192,10 @@ func (d DefaultPrompts) Slot(slot DefaultSlot) int64 {
 	case DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges, DefaultSlotComment,
 		DefaultSlotNudge:
 		return d.Replies.For(ReplySlot(slot))
+	case DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning, DefaultSlotAlertSecretScanning:
+		kind, _ := slot.alertKind()
+
+		return d.Alerts.For(kind)
 	default:
 		return 0
 	}
@@ -179,6 +219,10 @@ func (d *BundleDefaults) For(slot DefaultSlot) string {
 	case DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges, DefaultSlotComment,
 		DefaultSlotNudge:
 		return d.Replies[ReplySlot(slot)]
+	case DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning, DefaultSlotAlertSecretScanning:
+		kind, _ := slot.alertKind()
+
+		return d.Alerts[kind]
 	default:
 		return ""
 	}
@@ -202,6 +246,9 @@ func (d *BundleDefaults) Set(slot DefaultSlot, nickname string) {
 	case DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges, DefaultSlotComment,
 		DefaultSlotNudge:
 		d.setReply(ReplySlot(slot), nickname)
+	case DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning, DefaultSlotAlertSecretScanning:
+		kind, _ := slot.alertKind()
+		d.setAlert(kind, nickname)
 	}
 }
 
@@ -247,7 +294,7 @@ func offers(lib Library, plans []planned, files []BundlePrompt, defaults BundleD
 		}
 
 		current := lib.Defaults.Slot(slot)
-		if !slot.takes(becomes.Purpose, actionOf(becomes), becomes.AppliesTo) || (becomes.ID != 0 && becomes.ID == current) {
+		if !slot.fits(becomes) || (becomes.ID != 0 && becomes.ID == current) {
 			continue
 		}
 

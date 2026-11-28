@@ -74,19 +74,20 @@ type Template struct {
 	reply bool
 }
 
-// Parse checks the text of a prompt that applies to appliesTo ("pr", "issue", "any", or
-// "repo") and parses it as a Go text/template. It returns the template, which is nil when
-// any diagnostic is an error, and every problem found.
+// Parse checks the text of a prompt that applies to appliesTo ("pr", "issue", "any",
+// "repo", or "alert", which covers the kinds of alert kinds names, or every kind when it
+// names none this build knows) and parses it as a Go text/template. It returns the
+// template, which is nil when any diagnostic is an error, and every problem found.
 //
 // Beyond Go's own parsing, it rejects what a prompt cannot use: variables Data does not
 // have, {{range}}, {{define}}, {{block}}, and {{template}}, and the call, index, slice,
 // html, js, and urlquery functions. That leaves nothing that loops, so filling in a
 // prompt always finishes. It then fills the prompt in with sample data for every kind of
-// item it applies to, or for a sample repository, in every session it can start in, so
-// errors that only show when a prompt runs are caught, and a prompt that is empty or
-// starts with "-" once filled in is an error too.
-func Parse(body string, appliesTo AppliesTo) (*Template, []Diagnostic) {
-	c := newChecker(body, appliesTo)
+// item it applies to, for a sample repository, or for a sample alert of each kind it
+// covers, in every session it can start in, so errors that only show when a prompt runs are
+// caught, and a prompt that is empty or starts with "-" once filled in is an error too.
+func Parse(body string, appliesTo AppliesTo, kinds ...AlertKind) (*Template, []Diagnostic) {
+	c := newChecker(body, appliesTo, kinds)
 
 	return c.check(), c.diags
 }
@@ -97,7 +98,7 @@ func Parse(body string, appliesTo AppliesTo) (*Template, []Diagnostic) {
 // it may be empty, as an approval with no text is; and a session variable, which means
 // nothing in a reply, is a warning.
 func ParseReply(body string, appliesTo AppliesTo) (*Template, []Diagnostic) {
-	c := newChecker(body, appliesTo)
+	c := newChecker(body, appliesTo, nil)
 	c.reply = true
 
 	return c.check(), c.diags

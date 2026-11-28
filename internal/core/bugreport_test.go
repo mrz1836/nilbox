@@ -254,7 +254,8 @@ func TestABugReportStatesTheSettingsAndIntegrationsWithNothingPersonal(t *testin
 			"start in a worktree on · follow sessions on · Codex effort off, fast off · " +
 			"API key for Claude Code on, Codex off",
 		"Launching prompts: pull requests the user's own · issues a starter · checks fail a starter · " +
-			"conflicts a missing prompt · changes requested none · review again none",
+			"conflicts a missing prompt · changes requested none · review again none · Dependabot alerts none · " +
+			"code scanning alerts none · leaked secrets none",
 		"Trust: trusted bots the user's own (2)",
 		"Sensitive files: scope collaborators · categories off: docs · own patterns 1",
 		"Worktrees: automatic cleanup on · delete own branch on, pull request's on, tick merged off · " +

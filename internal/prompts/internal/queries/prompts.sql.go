@@ -56,7 +56,7 @@ func (q *Queries) DeletePrompt(ctx context.Context, id int64) (int64, error) {
 
 const getPrompt = `-- name: GetPrompt :one
 SELECT id, name, nickname, applies_to, body, effort, plan_mode, worktree, starter_key, created_at, updated_at,
-    models, agent_args, purpose, reply_action, uuid
+    models, agent_args, purpose, reply_action, uuid, alert_kinds
 FROM prompts
 WHERE id = ?
 `
@@ -82,6 +82,7 @@ func (q *Queries) GetPrompt(ctx context.Context, id int64) (Prompt, error) {
 		&i.Purpose,
 		&i.ReplyAction,
 		&i.UUID,
+		&i.AlertKinds,
 	)
 	return i, err
 }
@@ -89,8 +90,8 @@ func (q *Queries) GetPrompt(ctx context.Context, id int64) (Prompt, error) {
 const insertPrompt = `-- name: InsertPrompt :one
 INSERT INTO prompts (
     name, nickname, applies_to, body, models, effort, plan_mode, worktree, agent_args, starter_key, created_at,
-    updated_at, purpose, reply_action, uuid
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    updated_at, purpose, reply_action, uuid, alert_kinds
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
@@ -110,6 +111,7 @@ type InsertPromptParams struct {
 	Purpose     string
 	ReplyAction string
 	UUID        string
+	AlertKinds  string
 }
 
 // InsertPrompt stores a new prompt, an agent prompt or a review reply, under its UUID, and
@@ -131,6 +133,7 @@ func (q *Queries) InsertPrompt(ctx context.Context, arg InsertPromptParams) (int
 		arg.Purpose,
 		arg.ReplyAction,
 		arg.UUID,
+		arg.AlertKinds,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -139,7 +142,7 @@ func (q *Queries) InsertPrompt(ctx context.Context, arg InsertPromptParams) (int
 
 const listPrompts = `-- name: ListPrompts :many
 SELECT id, name, nickname, applies_to, body, effort, plan_mode, worktree, starter_key, created_at, updated_at,
-    models, agent_args, purpose, reply_action, uuid
+    models, agent_args, purpose, reply_action, uuid, alert_kinds
 FROM prompts
 ORDER BY nickname COLLATE NOCASE, id
 `
@@ -171,6 +174,7 @@ func (q *Queries) ListPrompts(ctx context.Context) ([]Prompt, error) {
 			&i.Purpose,
 			&i.ReplyAction,
 			&i.UUID,
+			&i.AlertKinds,
 		); err != nil {
 			return nil, err
 		}
@@ -235,6 +239,7 @@ UPDATE prompts SET
     name = ?,
     nickname = ?,
     applies_to = ?,
+    alert_kinds = ?,
     body = ?,
     models = ?,
     effort = ?,
@@ -250,6 +255,7 @@ type UpdatePromptParams struct {
 	Name        string
 	Nickname    string
 	AppliesTo   string
+	AlertKinds  string
 	Body        string
 	Models      string
 	Effort      string
@@ -261,14 +267,16 @@ type UpdatePromptParams struct {
 	ID          int64
 }
 
-// UpdatePrompt replaces the title, nickname, text, settings, and reply action of the prompt
-// with id and stamps updated_at. Its purpose, starter key, and created_at stay as they are.
-// No row changes when no prompt has id.
+// UpdatePrompt replaces the title, nickname, what it applies to and the kinds of alert it
+// covers, text, settings, and reply action of the prompt with id and stamps updated_at. Its
+// purpose, starter key, and created_at stay as they are. No row changes when no prompt has
+// id.
 func (q *Queries) UpdatePrompt(ctx context.Context, arg UpdatePromptParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updatePrompt,
 		arg.Name,
 		arg.Nickname,
 		arg.AppliesTo,
+		arg.AlertKinds,
 		arg.Body,
 		arg.Models,
 		arg.Effort,

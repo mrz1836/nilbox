@@ -450,7 +450,7 @@ func TestBootstrapStartsFreshWhenTheDatabaseCannotBeRead(t *testing.T) {
 	// The fresh database is set up like any new one.
 	all, err := c.Prompts.List(t.Context())
 	require.NoError(t, err)
-	assert.Len(t, all, len(prompts.Starters()))
+	assert.Len(t, all, offStarters())
 	assert.Equal(t, []string{profiles.DefaultName}, profileNames(t, c))
 }
 
@@ -526,7 +526,7 @@ func TestBootstrapAddsTheStarterPrompts(t *testing.T) {
 
 	all, err := c.Prompts.List(t.Context())
 	require.NoError(t, err)
-	assert.Len(t, all, len(prompts.Starters()))
+	assert.Len(t, all, offStarters())
 
 	defaults, err := c.Prompts.Defaults(t.Context())
 	require.NoError(t, err)
@@ -555,5 +555,5 @@ func TestBootstrapAddsTheStarterPrompts(t *testing.T) {
 
 	all, err = c.Prompts.List(t.Context())
 	require.NoError(t, err)
-	assert.Len(t, all, len(prompts.Starters())-1)
+	assert.Len(t, all, offStarters()-1)
 }

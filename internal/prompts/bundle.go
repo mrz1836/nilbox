@@ -20,15 +20,24 @@ const (
 	// other JSON file.
 	BundleFormat = brand.Slug + ".prompts"
 
-	// BundleVersion is the version of the format this build writes, and the newest it
-	// reads. A change that an older build would misread raises it; adding a field does not.
-	// Version 2 keeps a model and extra arguments per agent; a version 1 file's are
-	// Claude's. Version 3 adds review replies, which an older build would import as agent
-	// prompts; a version 1 or 2 file holds agent prompts only. Version 4 adds prompts for
-	// repositories (appliesTo "repo"), which an older build would import as prompts for
-	// both kinds of item, since it reads an appliesTo it doesn't know as "any"; a file of an
-	// earlier version holds none.
-	BundleVersion = 4
+	// BundleVersion is the newest version of the format this build reads, and the one it
+	// writes a file holding a prompt for security alerts in. A change that an older build
+	// would misread raises it; adding a field does not. Version 2 keeps a model and extra
+	// arguments per agent; a version 1 file's are Claude's. Version 3 adds review replies,
+	// which an older build would import as agent prompts; a version 1 or 2 file holds agent
+	// prompts only. Version 4 adds prompts for repositories (appliesTo "repo"), which an
+	// older build would import as prompts for both kinds of item, since it reads an
+	// appliesTo it doesn't know as "any"; a file of an earlier version holds none. Version 5
+	// adds prompts for security alerts (appliesTo "alert", with their alertKinds, and the
+	// defaults' alerts), which a version 4 build would misread the same way. So that build
+	// still imports every file that holds none, a file is written as version 5 only when it
+	// holds one, or a default names one, and as BundleVersionNoAlerts otherwise (see
+	// versionFor).
+	BundleVersion = 5
+
+	// BundleVersionNoAlerts is the version a file holding no prompt for security alerts is
+	// written in: version 4, which a build from before them reads whole.
+	BundleVersionNoAlerts = 4
 
 	// maxBundleBytes caps the size of a prompt file Import reads.
 	maxBundleBytes = 8 << 20
@@ -59,7 +68,7 @@ var (
 //
 //	{
 //	  "format": "<slug>.prompts",
-//	  "version": 4,
+//	  "version": 5,
 //	  "exportedAt": "2026-11-08T17:00:00Z",
 //	  "app": "v0.4.0",
 //	  "defaults": {"pr": "Review", "issue": "Work on it", "replies": {"approve": "LGTM"}},
@@ -71,7 +80,8 @@ type Bundle struct {
 	// Format is BundleFormat.
 	Format string `json:"format"`
 
-	// Version is the format's version, BundleVersion when this build wrote it.
+	// Version is the format's version: when this build wrote it, BundleVersion for a file
+	// holding a prompt for security alerts, else BundleVersionNoAlerts.
 	Version int `json:"version"`
 
 	// ExportedAt is when the file was written, as RFC 3339.
@@ -117,11 +127,25 @@ type BundleDefaults struct {
 	// default is none of the file's prompts.
 	Replies map[ReplySlot]string `json:"replies,omitempty"`
 
+	// Alerts names the default prompt for each kind of security alert by nickname, leaving
+	// out a kind whose default is none of the file's prompts. Left out of a file with none,
+	// as every file a build from before them wrote.
+	Alerts map[AlertKind]string `json:"alerts,omitempty"`
+
 	// UUIDs names each default's prompt by its UUID too, by its slot, so an import finds it
 	// whatever it is called: among the file's prompts first, then in the library. Left out
 	// of a file an older build wrote, and of a slot whose default is none of the file's
 	// prompts.
 	UUIDs map[DefaultSlot]string `json:"uuids,omitempty"`
+}
+
+// setAlert names nickname the default prompt for kind's security alerts.
+func (d *BundleDefaults) setAlert(kind AlertKind, nickname string) {
+	if d.Alerts == nil {
+		d.Alerts = map[AlertKind]string{}
+	}
+
+	d.Alerts[kind] = nickname
 }
 
 // setUUID names u the UUID of slot's default; "" names none.
@@ -157,7 +181,12 @@ type BundlePrompt struct {
 	Name      string    `json:"name"`
 	Nickname  string    `json:"nickname"`
 	AppliesTo AppliesTo `json:"appliesTo"`
-	Body      string    `json:"body"`
+
+	// AlertKinds names the kinds of security alert a prompt for alerts covers. It is left
+	// out of every other prompt, so a file with none of them reads as a version 4 file did.
+	AlertKinds []AlertKind `json:"alertKinds,omitempty"`
+
+	Body string `json:"body"`
 
 	// Purpose is PurposeAgent or PurposeReply; a file older than version 3 holds agent
 	// prompts only, and reads as "".
@@ -190,12 +219,12 @@ type BundlePrompt struct {
 }
 
 // newBundle returns the prompts in lib with ids, or every prompt when ids is empty, as a
-// Bundle written at now by the app version app. The library's records go in only with
-// the whole library.
+// Bundle written at now by the app version app, in the version versionFor says. The
+// library's records go in only with the whole library.
 func newBundle(lib Library, kept records, ids []int64, now time.Time, app string) Bundle {
 	b := Bundle{
 		Format:        BundleFormat,
-		Version:       BundleVersion,
+		Version:       BundleVersionNoAlerts,
 		ExportedAt:    clock.Format(now),
 		App:           app,
 		StartersAdded: []string{},
@@ -217,7 +246,24 @@ func newBundle(lib Library, kept records, ids []int64, now time.Time, app string
 		b.Defaults.name(lib.Defaults, p)
 	}
 
+	b.Version = versionFor(b)
+
 	return b
+}
+
+// versionFor is the version b is written in: BundleVersion when it holds a prompt for
+// security alerts, or a default names one, which a build from before them would misread,
+// and BundleVersionNoAlerts otherwise, so that build still imports it whole.
+func versionFor(b Bundle) int {
+	alert := len(b.Defaults.Alerts) > 0 || slices.ContainsFunc(b.Prompts, func(p BundlePrompt) bool {
+		return p.AppliesTo == AppliesToAlert
+	})
+
+	if alert {
+		return BundleVersion
+	}
+
+	return BundleVersionNoAlerts
 }
 
 // name records p by nickname, and by UUID, wherever defaults makes it a default.
@@ -233,7 +279,8 @@ func (d *BundleDefaults) name(defaults DefaultPrompts, p Prompt) {
 // bundlePrompt returns a stored prompt in portable form.
 func bundlePrompt(p Prompt) BundlePrompt {
 	return BundlePrompt{
-		UUID: p.UUID, Name: p.Name, Nickname: p.Nickname, AppliesTo: p.AppliesTo, Body: p.Body,
+		UUID: p.UUID, Name: p.Name, Nickname: p.Nickname, AppliesTo: p.AppliesTo,
+		AlertKinds: alertKindsOf(p.Purpose, p.AppliesTo, p.AlertKinds), Body: p.Body,
 		Purpose: purposeOf(p.Purpose), Action: actionOf(p), Models: agent.CloneModels(p.Models),
 		Effort: p.Effort, PlanMode: p.PlanMode, Worktree: p.Worktree, ExtraArgs: agent.CloneArgs(p.ExtraArgs),
 		StarterKey: p.StarterKey, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,

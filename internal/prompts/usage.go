@@ -60,7 +60,8 @@ func (s *Service) loadUsage(ctx context.Context) (map[int64]Usage, error) {
 	return usage, nil
 }
 
-// defaultUsage is where the app's default prompts and default replies use each prompt.
+// defaultUsage is where the app's default prompts, its default replies, and its default
+// prompts for security alerts use each prompt.
 func defaultUsage(defaults DefaultPrompts) map[int64]Usage {
 	usage := map[int64]Usage{}
 
@@ -93,7 +94,21 @@ func defaultUsage(defaults DefaultPrompts) map[int64]Usage {
 		}
 	}
 
+	addAlertDefaults(usage, defaults.Alerts)
+
 	return usage
+}
+
+// addAlertDefaults records in usage the kinds of security alert whose default each prompt
+// is.
+func addAlertDefaults(usage map[int64]Usage, alerts AlertDefaults) {
+	for _, kind := range AlertKinds() {
+		if id := alerts.For(kind); id != 0 {
+			u := usage[id]
+			u.Alerts = append(u.Alerts, kind)
+			usage[id] = u
+		}
+	}
 }
 
 // addRoutineUses records in usage which routines name each prompt: by its UUID, else its
@@ -222,8 +237,9 @@ func appendUnique[S comparable](list []S, s S) []S {
 	return append(list, s)
 }
 
-// normalizeUsage sorts a usage's lists, keeping the situations in DefaultSlots order and
-// the default replies in ReplySlots order, and turns nil lists into empty ones.
+// normalizeUsage sorts a usage's lists, keeping the situations in DefaultSlots order, the
+// default replies in ReplySlots order, and the kinds of alert in AlertKinds order, and turns
+// nil lists into empty ones.
 func normalizeUsage(u Usage) Usage {
 	u.Defaults, u.Kinds = sortedList(u.Defaults), sortedList(u.Kinds)
 	u.Slots = textutil.NonNil(u.Slots)
@@ -234,6 +250,7 @@ func normalizeUsage(u Usage) Usage {
 		return cmp.Or(cmp.Compare(a.target(), b.target()), compareSlots(a.Slot, b.Slot))
 	})
 	u.Replies = textutil.NonNil(u.Replies)
+	u.Alerts = cleanAlertKinds(u.Alerts)
 	u.Routines = sortedList(u.Routines)
 
 	return u

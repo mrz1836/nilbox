@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 	"unicode/utf8"
@@ -44,7 +45,26 @@ const (
 	prefReplyRequestChanges = "prompts.default.reply.request_changes"
 	prefReplyComment        = "prompts.default.reply.comment"
 	prefReplyNudge          = "prompts.default.reply.nudge"
+
+	// The default prompt IDs for security alerts, one per AlertKind.
+	prefAlertDependabot     = "prompts.default.alert.dependabot"
+	prefAlertCodeScanning   = "prompts.default.alert.code-scanning"
+	prefAlertSecretScanning = "prompts.default.alert.secret-scanning"
 )
+
+// alertPrefKey returns the preference holding the default prompt for kind's alerts.
+func alertPrefKey(kind AlertKind) string {
+	switch kind {
+	case AlertDependabot:
+		return prefAlertDependabot
+	case AlertCodeScanning:
+		return prefAlertCodeScanning
+	case AlertSecretScanning:
+		return prefAlertSecretScanning
+	default:
+		return prefAlertDependabot
+	}
+}
 
 // replyPrefKey returns the preference holding slot's default reply.
 func replyPrefKey(slot ReplySlot) string {
@@ -77,7 +97,8 @@ func situationPrefKey(slot DefaultSlot) string {
 	case DefaultSlotRereview:
 		return prefDefaultRereview
 	case DefaultSlotPR, DefaultSlotIssue, DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges,
-		DefaultSlotComment, DefaultSlotNudge:
+		DefaultSlotComment, DefaultSlotNudge, DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning,
+		DefaultSlotAlertSecretScanning:
 		return prefDefaultChecksFailing
 	default:
 		return prefDefaultChecksFailing
@@ -170,13 +191,15 @@ func (s *Store) Library(ctx context.Context) (Library, error) {
 			ChangesRequested: pickSituation(all, stored.ChangesRequested),
 			Rereview:         pickSituation(all, stored.Rereview),
 			Replies:          pickReplies(all, stored.Replies),
+			Alerts:           pickAlerts(all, stored.Alerts),
 		},
 	}, nil
 }
 
-// Defaults returns the app's default prompt for each kind, for each situation, and its
-// default replies. A stored default prompt that is gone or no longer applies falls back to
-// the first agent prompt, by nickname, that applies; a situation's that is gone or no
+// Defaults returns the app's default prompt for each kind, for each situation, and for each
+// kind of security alert, and its default replies. A stored default prompt that is gone or
+// no longer applies falls back to the first agent prompt, by nickname, that applies, a kind
+// of alert's to the first prompt for alerts that covers it; a situation's that is gone or no
 // longer an agent prompt for pull requests leaves the situation with none, as does a default
 // reply that is gone or no longer a reply for its review.
 func (s *Store) Defaults(ctx context.Context) (DefaultPrompts, error) {
@@ -209,6 +232,11 @@ func (s *Store) insert(ctx context.Context, p Prompt) (int64, error) {
 		return 0, err
 	}
 
+	kinds, err := encodeAlertKinds(p)
+	if err != nil {
+		return 0, err
+	}
+
 	id, err := s.uuidFor(ctx, p.UUID)
 	if err != nil {
 		return 0, err
@@ -220,7 +248,7 @@ func (s *Store) insert(ctx context.Context, p Prompt) (int64, error) {
 		Name: p.Name, Nickname: p.Nickname, AppliesTo: string(p.AppliesTo), Body: p.Body, Models: models,
 		Effort: p.Effort, PlanMode: p.PlanMode, Worktree: p.Worktree, AgentArgs: args, StarterKey: p.StarterKey,
 		CreatedAt: now, UpdatedAt: now, Purpose: string(purposeOf(p.Purpose)), ReplyAction: string(actionOf(p)),
-		UUID: id,
+		UUID: id, AlertKinds: kinds,
 	})
 }
 
@@ -275,6 +303,24 @@ func encodeSettings(p Prompt) (models, args string, err error) {
 	return models, args, nil
 }
 
+// encodeAlertKinds returns the kinds of alert a prompt covers as stored, a JSON array: the
+// kinds this build knows of a prompt for security alerts, each once, in order, and none
+// for every other prompt, as the table's check needs.
+func encodeAlertKinds(p Prompt) (string, error) {
+	return store.EncodeJSON(alertKindsOf(p.Purpose, p.AppliesTo, p.AlertKinds))
+}
+
+// alertKindsOf returns the kinds of alert a prompt with purpose, applying to appliesTo,
+// covers of kinds: the ones this build knows, each once, in order, for an agent prompt for
+// security alerts, and none for every other prompt.
+func alertKindsOf(purpose Purpose, appliesTo AppliesTo, kinds []AlertKind) []AlertKind {
+	if purposeOf(purpose) != PurposeAgent || appliesTo != AppliesToAlert {
+		return []AlertKind{}
+	}
+
+	return cleanAlertKinds(kinds)
+}
+
 // purposeOf returns purpose, or PurposeAgent for "".
 func purposeOf(purpose Purpose) Purpose {
 	if purpose == PurposeReply {
@@ -293,8 +339,8 @@ func actionOf(p Prompt) ReplyAction {
 	return p.ReplyAction
 }
 
-// update replaces the title, nickname, text, settings, and reply action of the prompt with
-// id with p's, stamped now. Its purpose, starter key, and UUID stay. It returns ErrPromptNotFound when no prompt
+// update replaces the title, nickname, what it applies to and the kinds of alert it covers,
+// text, settings, and reply action of the prompt with id with p's, stamped now. Its purpose, starter key, and UUID stay. It returns ErrPromptNotFound when no prompt
 // has id.
 func (s *Store) update(ctx context.Context, id int64, p Prompt) error {
 	models, args, err := encodeSettings(p)
@@ -302,8 +348,13 @@ func (s *Store) update(ctx context.Context, id int64, p Prompt) error {
 		return err
 	}
 
+	kinds, err := encodeAlertKinds(p)
+	if err != nil {
+		return err
+	}
+
 	n, err := s.q.UpdatePrompt(ctx, queries.UpdatePromptParams{
-		Name: p.Name, Nickname: p.Nickname, AppliesTo: string(p.AppliesTo), Body: p.Body, Models: models,
+		Name: p.Name, Nickname: p.Nickname, AppliesTo: string(p.AppliesTo), AlertKinds: kinds, Body: p.Body, Models: models,
 		Effort: p.Effort, PlanMode: p.PlanMode, Worktree: p.Worktree, AgentArgs: args, ReplyAction: string(actionOf(p)),
 		UpdatedAt: s.now(), ID: id,
 	})
@@ -322,7 +373,9 @@ func (s *Store) update(ctx context.Context, id int64, p Prompt) error {
 // id, and an InUseError naming the prompt, with its Usage left for the caller to fill
 // in, when the prompt is one of the app's default prompts, a kind's or a situation's, or
 // when launch defaults name it and their foreign keys refuse the delete. A reply that is a
-// default reply is deleted, and the reviews it was the default for are left with none.
+// default reply is deleted, and the reviews it was the default for are left with none, as
+// a prompt that is a kind of security alert's default is, whose kinds fall back to another
+// prompt that covers them.
 func (s *Store) remove(ctx context.Context, id int64) error {
 	return s.inTx(ctx, func(st *Store) error {
 		defaults, err := st.storedDefaults(ctx)
@@ -330,7 +383,7 @@ func (s *Store) remove(ctx context.Context, id int64) error {
 			return err
 		}
 
-		if err = st.clearReplyDefaults(ctx, defaults.Replies, id); err != nil {
+		if err = st.clearLooseDefaults(ctx, defaults, id); err != nil {
 			return err
 		}
 
@@ -433,11 +486,68 @@ func (s *Store) storedDefaults(ctx context.Context) (DefaultPrompts, error) {
 		return DefaultPrompts{}, err
 	}
 
+	alerts, err := s.storedAlerts(ctx)
+	if err != nil {
+		return DefaultPrompts{}, err
+	}
+
 	return DefaultPrompts{
 		PR: prID, Issue: issueID, ChecksFailing: situations[DefaultSlotChecksFailing],
 		Conflicts: situations[DefaultSlotConflicts], ChangesRequested: situations[DefaultSlotChangesRequested],
-		Rereview: situations[DefaultSlotRereview], Replies: replies,
+		Rereview: situations[DefaultSlotRereview], Replies: replies, Alerts: alerts,
 	}, nil
+}
+
+// storedAlerts reads the stored default prompt IDs for security alerts; 0 where none is
+// stored, or where the stored value is not a number.
+func (s *Store) storedAlerts(ctx context.Context) (AlertDefaults, error) {
+	ids := make(map[AlertKind]int64, len(AlertKinds()))
+
+	for _, kind := range AlertKinds() {
+		raw, _, err := s.prefs.Get(ctx, alertPrefKey(kind))
+		if err != nil {
+			return AlertDefaults{}, err
+		}
+
+		ids[kind], _ = strconv.ParseInt(raw, 10, 64) // a missing or bad value means no default
+	}
+
+	return AlertDefaults{
+		Dependabot: ids[AlertDependabot], CodeScanning: ids[AlertCodeScanning], SecretScanning: ids[AlertSecretScanning],
+	}, nil
+}
+
+// clearLooseDefaults leaves every default that never keeps its prompt from being deleted
+// with none where id is it: each review's default reply, and each kind of security alert's
+// default prompt, which falls back to another prompt that covers it.
+func (s *Store) clearLooseDefaults(ctx context.Context, defaults DefaultPrompts, id int64) error {
+	if err := s.clearReplyDefaults(ctx, defaults.Replies, id); err != nil {
+		return err
+	}
+
+	return s.clearAlertDefaults(ctx, defaults.Alerts, id)
+}
+
+// clearAlertDefaults leaves every kind of alert whose stored default prompt is id with
+// none, so it falls back to another prompt that covers it.
+func (s *Store) clearAlertDefaults(ctx context.Context, alerts AlertDefaults, id int64) error {
+	for _, kind := range alerts.Kinds(id) {
+		if err := s.setAlertDefault(ctx, kind, 0); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// setAlertDefault stores id as the default prompt for kind's alerts; 0 leaves the kind with
+// none stored, so it falls back to the first prompt that covers it.
+func (s *Store) setAlertDefault(ctx context.Context, kind AlertKind, id int64) error {
+	if id == 0 {
+		return s.prefs.Delete(ctx, alertPrefKey(kind))
+	}
+
+	return s.prefs.Set(ctx, alertPrefKey(kind), strconv.FormatInt(id, 10))
 }
 
 // storedReplies reads the stored default reply IDs; 0 where none is stored, or where the
@@ -630,6 +740,30 @@ func pickReplies(all []Prompt, stored ReplyDefaults) ReplyDefaults {
 	}
 }
 
+// pickAlerts returns, for each kind of security alert, its stored default when it exists
+// and is a prompt for alerts that covers the kind, else the first such prompt, else 0.
+func pickAlerts(all []Prompt, stored AlertDefaults) AlertDefaults {
+	pick := func(kind AlertKind) int64 {
+		var first int64
+
+		for _, p := range all {
+			switch {
+			case !p.CoversAlert(kind):
+			case p.ID == stored.For(kind):
+				return p.ID
+			case first == 0:
+				first = p.ID
+			}
+		}
+
+		return first
+	}
+
+	return AlertDefaults{
+		Dependabot: pick(AlertDependabot), CodeScanning: pick(AlertCodeScanning), SecretScanning: pick(AlertSecretScanning),
+	}
+}
+
 // defaultPrefKey returns the preference holding the default prompt for kind.
 func defaultPrefKey(kind item.Kind) string {
 	if kind == item.KindPR {
@@ -653,8 +787,14 @@ func fromRow(row queries.Prompt) (Prompt, error) {
 		return Prompt{}, fmt.Errorf("prompt %q: extra arguments: %w", row.Nickname, err)
 	}
 
+	kinds, err := store.DecodeJSON[[]AlertKind](row.AlertKinds)
+	if err != nil {
+		return Prompt{}, fmt.Errorf("prompt %q: kinds of alert: %w", row.Nickname, err)
+	}
+
 	p := Prompt{
-		ID: row.ID, UUID: row.UUID, Name: row.Name, Nickname: row.Nickname, AppliesTo: AppliesTo(row.AppliesTo), Body: row.Body,
+		ID: row.ID, UUID: row.UUID, Name: row.Name, Nickname: row.Nickname, AppliesTo: AppliesTo(row.AppliesTo),
+		AlertKinds: cleanAlertKinds(kinds), Body: row.Body,
 		Purpose: purposeOf(Purpose(row.Purpose)), ReplyAction: ReplyAction(row.ReplyAction),
 		Models: agent.CloneModels(models), Effort: row.Effort, PlanMode: row.PlanMode, Worktree: row.Worktree,
 		ExtraArgs: agent.CloneArgs(args), ExtraFlags: agent.JoinArgs(args), StarterKey: row.StarterKey,
@@ -673,7 +813,8 @@ func fromRow(row queries.Prompt) (Prompt, error) {
 // matchesStarter reports whether a prompt still has its starter's title, text, and
 // settings. The nickname may differ: Reset keeps it when another prompt took it.
 func matchesStarter(p Prompt, st Starter) bool {
-	return p.Name == st.Name && p.AppliesTo == st.AppliesTo && p.Body == st.Body && p.ReplyAction == st.ReplyAction &&
+	return p.Name == st.Name && p.AppliesTo == st.AppliesTo && slices.Equal(p.AlertKinds, st.AlertKinds) &&
+		p.Body == st.Body && p.ReplyAction == st.ReplyAction &&
 		agent.EqualModels(p.Models, st.Models) && p.Effort == st.Effort && sameBool(p.PlanMode, st.PlanMode) &&
 		sameBool(p.Worktree, st.Worktree) && agent.EqualArgs(p.ExtraArgs, st.ExtraArgs)
 }

@@ -62,11 +62,18 @@ func wordsGolden(t *testing.T, path, got string) {
 }
 
 // routineStarters are the starter prompts a routine can run, as the app hands kit them:
-// every starter but those for repositories, which launch on no pull request or issue.
+// every starter but those for repositories and for security alerts, which launch on no
+// pull request or issue.
 func routineStarters() []prompts.Starter {
 	return slices.DeleteFunc(prompts.Starters(), func(s prompts.Starter) bool {
-		return s.AppliesTo == prompts.AppliesToRepo
+		return s.AppliesTo == prompts.AppliesToRepo || s.AppliesTo == prompts.AppliesToAlert
 	})
+}
+
+// itemVariables are the variables a prompt for an item can name, as the app hands kit
+// them: every variable but a security alert's.
+func itemVariables() []prompts.Variable {
+	return slices.DeleteFunc(prompts.Variables(), func(v prompts.Variable) bool { return v.AlertOnly })
 }
 
 // wordsVocabulary is the vocabulary this build ships, converted as the app converts it:
@@ -103,7 +110,7 @@ func wordsVocabulary() kit.Vocabulary {
 		})
 	}
 
-	for _, x := range prompts.Variables() {
+	for _, x := range itemVariables() {
 		v.Variables = append(v.Variables, kit.Variable{
 			Name: x.Name, Group: x.Group, Type: x.Type, Description: x.Description, PROnly: x.PROnly,
 		})

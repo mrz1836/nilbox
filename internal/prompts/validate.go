@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -24,6 +25,7 @@ const (
 	FieldName       = "name"
 	FieldNickname   = "nickname"
 	FieldAppliesTo  = "appliesTo"
+	FieldAlertKinds = "alertKinds"
 	FieldAction     = "replyAction"
 	FieldBody       = "body"
 	FieldModels     = agent.FieldModels
@@ -35,6 +37,8 @@ const (
 // newlines. An Input with no purpose is an agent prompt's, whose reply action is cleared;
 // a reply has no launch settings, and applies to pull requests unless it is a comment
 // reply that names what it applies to: an approval and a request for changes are reviews.
+// Only an agent prompt for security alerts covers kinds of alert, the ones this build
+// knows, each once, in order.
 func (in Input) normalized() Input {
 	in.Name = strings.TrimSpace(in.Name)
 	in.Nickname = strings.TrimSpace(in.Nickname)
@@ -54,6 +58,7 @@ func (in Input) normalized() Input {
 	}
 
 	in.Models = models
+	in.AlertKinds = alertKindsOf(in.Purpose, in.AppliesTo, in.AlertKinds)
 
 	return in
 }
@@ -63,7 +68,7 @@ func (in Input) normalized() Input {
 func validate(ctx context.Context, st *Store, id int64, in Input, usage Usage) (agent.Checked, []agent.FieldError) {
 	checked, fields := validateFields(ctx, st, id, in, usage)
 
-	if t, _ := parseFor(in.Purpose, in.Body, appliesToOrAny(in.Purpose, in.AppliesTo)); t == nil {
+	if t, _ := parseFor(in.Purpose, in.Body, appliesToOrAny(in.Purpose, in.AppliesTo), in.AlertKinds); t == nil {
 		fields = append(fields, agent.FieldError{Field: FieldBody, Message: "Fix the problems in the prompt's text."})
 	}
 
@@ -71,13 +76,14 @@ func validate(ctx context.Context, st *Store, id int64, in Input, usage Usage) (
 }
 
 // parseFor checks a prompt's text the way its purpose fills it in, for the kinds it applies
-// to: a reply's in reply mode.
-func parseFor(purpose Purpose, body string, appliesTo AppliesTo) (*Template, []Diagnostic) {
+// to, and for a prompt for security alerts the kinds of alert it covers: a reply's in reply
+// mode.
+func parseFor(purpose Purpose, body string, appliesTo AppliesTo, kinds []AlertKind) (*Template, []Diagnostic) {
 	if purpose == PurposeReply {
 		return ParseReply(body, appliesTo)
 	}
 
-	return Parse(body, appliesTo)
+	return Parse(body, appliesTo, kinds...)
 }
 
 // validateFields checks every field but the text, which Parse checks.
@@ -101,6 +107,7 @@ func validateFields(ctx context.Context, st *Store, id int64, in Input, usage Us
 	}
 
 	add(FieldAppliesTo, cmp.Or(checkAppliesTo(in.AppliesTo, usage), checkRepoSwitch(ctx, st, id, in.AppliesTo, usage)))
+	add(FieldAlertKinds, checkAlertKinds(in.AppliesTo, in.AlertKinds, usage))
 
 	checked, overrides := agent.CheckSettings(agent.Settings{
 		Models: in.Models, Effort: in.Effort, ExtraFlags: in.ExtraFlags,
@@ -151,13 +158,14 @@ func checkNickname(ctx context.Context, st *Store, id int64, nickname string) st
 	return ""
 }
 
-// checkAppliesTo checks what an agent prompt applies to: one of the four choices, covering
-// every kind it is a default for, which a prompt for repositories covers none of.
+// checkAppliesTo checks what an agent prompt applies to: one of the five choices, covering
+// every kind it is a default for, which a prompt for repositories or for security alerts
+// covers none of.
 func checkAppliesTo(appliesTo AppliesTo, usage Usage) string {
 	switch appliesTo {
-	case AppliesToPR, AppliesToIssue, AppliesToAny, AppliesToRepo:
+	case AppliesToPR, AppliesToIssue, AppliesToAny, AppliesToRepo, AppliesToAlert:
 	default:
-		return "Choose what the prompt is for: pull requests, issues, both, or repositories."
+		return "Choose what the prompt is for: pull requests, issues, both, repositories, or security alerts."
 	}
 
 	for _, kind := range usage.Kinds {
@@ -171,23 +179,70 @@ func checkAppliesTo(appliesTo AppliesTo, usage Usage) string {
 }
 
 // checkRepoSwitch refuses to make the prompt with id (0 for a new one) a prompt for
-// repositories while a routine runs it, as usage says: a routine runs its prompts on pull
-// requests and issues, which a prompt for repositories never launches on. One already for
-// repositories stays free to change, since nothing switches; a routine that names it was
-// refused before the change, and is refused again before each start.
+// repositories or for security alerts while a routine runs it, as usage says: a routine runs
+// its prompts on pull requests and issues, which neither ever launches on. One already for
+// repositories or alerts stays free to change, since nothing switches from an item's; a
+// routine that names it was refused before the change, and is refused again before each
+// start.
 func checkRepoSwitch(ctx context.Context, st *Store, id int64, appliesTo AppliesTo, usage Usage) string {
-	if appliesTo != AppliesToRepo || len(usage.Routines) == 0 {
+	if appliesTo.coversItems() || len(usage.Routines) == 0 {
 		return ""
 	}
 
 	if id != 0 {
-		if stored, err := st.Lookup(ctx, id); err == nil && stored.AppliesTo == AppliesToRepo {
+		if stored, err := st.Lookup(ctx, id); err == nil && !stored.AppliesTo.coversItems() {
 			return ""
 		}
 	}
 
 	return fmt.Sprintf("It's %s, and a routine runs its prompts on pull requests and issues, so it can't be for "+
-		"repositories.", describeUsage(Usage{Routines: usage.Routines}))
+		"%s.", describeUsage(Usage{Routines: usage.Routines}), appliesTo.noun())
+}
+
+// coversItems reports whether a prompt that applies to a launches on an item of some kind:
+// every one but a prompt for repositories or for security alerts.
+func (a AppliesTo) coversItems() bool {
+	return a.Covers(item.KindPR) || a.Covers(item.KindIssue)
+}
+
+// noun names what a prompt that applies to a is for, in the plural, as in "security
+// alerts".
+func (a AppliesTo) noun() string {
+	switch a {
+	case AppliesToPR:
+		return item.KindPR.Plural()
+	case AppliesToIssue:
+		return item.KindIssue.Plural()
+	case AppliesToAny:
+		return "pull requests and issues"
+	case AppliesToRepo:
+		return "repositories"
+	case AppliesToAlert:
+		return "security alerts"
+	default:
+		return "pull requests and issues"
+	}
+}
+
+// checkAlertKinds checks the kinds of alert an agent prompt for security alerts covers, as
+// normalized left them: at least one, and every kind whose default it is, as usage says. Any
+// other prompt covers none.
+func checkAlertKinds(appliesTo AppliesTo, kinds []AlertKind, usage Usage) string {
+	if appliesTo != AppliesToAlert {
+		return ""
+	}
+
+	if len(kinds) == 0 {
+		return "Choose the kinds of alert it's for: Dependabot alerts, code scanning alerts, leaked secrets, or more than one."
+	}
+
+	for _, kind := range usage.Alerts {
+		if !slices.Contains(kinds, kind) {
+			return fmt.Sprintf("It's the default for %s, so it has to cover them.", kind.Plural())
+		}
+	}
+
+	return ""
 }
 
 // checkReplyAction checks the review a reply is written for: one of the three, and the
@@ -214,8 +269,9 @@ func checkReplyAppliesTo(appliesTo AppliesTo, usage Usage) string {
 
 	switch appliesTo {
 	case AppliesToPR, AppliesToIssue, AppliesToAny:
-	case AppliesToRepo:
-		// A reply is the text of a review or a comment on an item, never a repository's.
+	case AppliesToRepo, AppliesToAlert:
+		// A reply is the text of a review or a comment on an item, never a repository's or
+		// an alert's.
 		return choose
 	default:
 		return choose
@@ -230,12 +286,13 @@ func checkReplyAppliesTo(appliesTo AppliesTo, usage Usage) string {
 
 // appliesToOrAny returns appliesTo when a prompt with purpose may apply to it, else "any",
 // so a prompt's text can be checked while its kind is still being chosen: an agent prompt
-// for repositories is checked as one, with a repository's samples, and a reply never is.
+// for repositories is checked as one, with a repository's samples, as one for security
+// alerts is, with its kinds' samples, and a reply never is.
 func appliesToOrAny(purpose Purpose, appliesTo AppliesTo) AppliesTo {
 	switch {
 	case appliesTo == AppliesToPR || appliesTo == AppliesToIssue:
 		return appliesTo
-	case appliesTo == AppliesToRepo && purpose != PurposeReply:
+	case (appliesTo == AppliesToRepo || appliesTo == AppliesToAlert) && purpose != PurposeReply:
 		return appliesTo
 	default:
 		return AppliesToAny
@@ -246,7 +303,8 @@ func appliesToOrAny(purpose Purpose, appliesTo AppliesTo) AppliesTo {
 // Prompt to store.
 func fromInput(in Input, checked agent.Checked) Prompt {
 	return Prompt{
-		Name: in.Name, Nickname: in.Nickname, AppliesTo: in.AppliesTo, Body: in.Body, Purpose: in.Purpose,
+		Name: in.Name, Nickname: in.Nickname, AppliesTo: in.AppliesTo,
+		AlertKinds: alertKindsOf(in.Purpose, in.AppliesTo, in.AlertKinds), Body: in.Body, Purpose: in.Purpose,
 		ReplyAction: in.ReplyAction,
 		Models:      agent.CloneModels(checked.Models), Effort: in.Effort, PlanMode: in.PlanMode, Worktree: in.Worktree,
 		ExtraArgs: agent.CloneArgs(checked.Args),

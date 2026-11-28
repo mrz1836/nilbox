@@ -154,7 +154,7 @@ func TestDescribeItsSnapshotHoldsTheSetupTheInboxsNamesAndTheVocabulary(t *testi
 
 	assert.Len(t, snap.Vocabulary.Templates, len(autopilot.Gallery()))
 	assert.Len(t, snap.Vocabulary.Starters, len(itemStarters()), "every starter a routine can run")
-	assert.Len(t, snap.Vocabulary.Variables, len(prompts.Variables()))
+	assert.Len(t, snap.Vocabulary.Variables, len(itemVariables()), "no security alert's variable")
 
 	data, err := kit.EncodeSnapshot(snap)
 	require.NoError(t, err)
@@ -185,7 +185,11 @@ func TestDescribeItsVocabularyIsTheBuildsOwn(t *testing.T) {
 		}
 	}
 
-	require.Len(t, v.Starters, len(itemStarters()), "no starter for repositories, which no routine runs")
+	require.Len(t, v.Starters, len(itemStarters()), "no starter for repositories or for alerts, which no routine runs")
+
+	for _, st := range itemStarters() {
+		assert.NotEqual(t, prompts.AppliesToAlert, st.AppliesTo, st.Key)
+	}
 
 	for i, st := range itemStarters() {
 		assert.Equal(t, st.Key, v.Starters[i].Key)
@@ -193,7 +197,10 @@ func TestDescribeItsVocabularyIsTheBuildsOwn(t *testing.T) {
 		assert.NotEmpty(t, v.Starters[i].Purpose, "a starter's \"\" purpose is an agent's, as the library reads it")
 	}
 
-	for i, pv := range prompts.Variables() {
+	require.Len(t, v.Variables, len(itemVariables()), "no security alert's variable, which no item's prompt has")
+
+	for i, pv := range itemVariables() {
+		assert.False(t, pv.AlertOnly, pv.Name)
 		assert.Equal(t, kit.Variable{
 			Name: pv.Name, Group: pv.Group, Type: pv.Type, Description: pv.Description, PROnly: pv.PROnly,
 		}, v.Variables[i])
@@ -306,10 +313,10 @@ func promptSetValues() map[string]string {
 }
 
 // promptSetsKitLeavesOut are the constants of those types that kit's proposal never spells:
-// a prompt for repositories, which no routine runs, so Describe it neither offers nor
-// writes one.
+// a prompt for repositories, and one for security alerts, which no routine runs, so Describe
+// it neither offers nor writes one.
 func promptSetsKitLeavesOut() []string {
-	return []string{"AppliesToRepo"}
+	return []string{"AppliesToRepo", "AppliesToAlert"}
 }
 
 // TestKitsPromptSetsAreThePromptLibrarys holds kit's closed sets of a new prompt's purpose,

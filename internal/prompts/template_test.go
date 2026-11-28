@@ -11,10 +11,10 @@ import (
 )
 
 // mustParse parses a prompt the test knows is valid, failing otherwise.
-func mustParse(t *testing.T, body string, appliesTo AppliesTo) *Template {
+func mustParse(t *testing.T, body string, appliesTo AppliesTo, kinds ...AlertKind) *Template {
 	t.Helper()
 
-	tmpl, diags := Parse(body, appliesTo)
+	tmpl, diags := Parse(body, appliesTo, kinds...)
 	require.NotNil(t, tmpl, "%+v", diags)
 
 	return tmpl

@@ -62,8 +62,8 @@ func CommitID(s string) string {
 	return ""
 }
 
-// AppliesTo is which kinds of item a prompt can launch, or, for AppliesToRepo, that it
-// launches for a repository rather than for an item.
+// AppliesTo is which kinds of item a prompt can launch, or, for AppliesToRepo and
+// AppliesToAlert, that it launches for a repository rather than for an item.
 type AppliesTo string
 
 // What a prompt applies to.
@@ -76,6 +76,12 @@ const (
 	// dependencies: an agent prompt alone, which covers no kind of item (Covers), so no
 	// launch on a pull request or an issue can run it. The window calls it Repositories.
 	AppliesToRepo AppliesTo = "repo"
+
+	// AppliesToAlert is a prompt a repository's launch fills in for one security alert
+	// there, such as a fix of a Dependabot alert: an agent prompt alone, which covers no
+	// kind of item, and covers the kinds of alert it names (Prompt.AlertKinds). The window
+	// calls it Security alerts.
+	AppliesToAlert AppliesTo = "alert"
 )
 
 // Variable types, as the cheat sheet names them.
@@ -92,14 +98,16 @@ const (
 	groupPR        = "Pull request"
 	groupSession   = "Session"
 	groupAutopilot = "Autopilot"
+	groupAlert     = "Security alert"
 )
 
 // Data is what a prompt's variables are filled from: {{.Title}} reads Title. It holds
 // the item's address and short facts about it, never its body or comments: the session
 // reads those itself with gh, so their text stays information rather than instructions.
 // A repository's launch has no item, so it fills in the repository's fields and the
-// session's alone (see RepoData and Variable.ItemOnly). Every text field is sanitized
-// before it is used (see Data.sanitized).
+// session's alone (see RepoData and Variable.ItemOnly), and, for a security alert, the
+// alert's too (see AlertData and Variable.AlertOnly). Every text field is sanitized before
+// it is used (see Data.sanitized).
 type Data struct {
 	// Kind is "pull request" or "issue".
 	Kind string
@@ -248,6 +256,50 @@ type Data struct {
 	// background. A launch of the user's own, and a routine's in the user's terminal,
 	// are attended.
 	Unattended bool
+
+	// Advisory is a Dependabot alert's advisory, its GHSA ID, and CVE its CVEs, separated
+	// by commas; "" for any other launch.
+	Advisory string
+	CVE      string
+
+	// Severity is how bad a security alert is: "critical", "high", "medium", or "low".
+	Severity string
+
+	// Package is the package a Dependabot alert's advisory covers, and Ecosystem its
+	// ecosystem, as GitHub names them, such as "golang.org/x/net" and "Go".
+	Package   string
+	Ecosystem string
+
+	// VulnerableRange is the versions the advisory covers, such as "< 0.31.0", and
+	// PatchedVersion the first one it is fixed in, "" when none is.
+	VulnerableRange string
+	PatchedVersion  string
+
+	// ManifestPath is the manifest a Dependabot alert names, such as "go.mod", and Requires
+	// the version it requires, such as "= 0.30.0".
+	ManifestPath string
+	Requires     string
+
+	// Rule is a code scanning alert's rule, such as "go/clear-text-logging", Tool the tool
+	// that raised it, such as "CodeQL", and Message what the tool said, cut to 300
+	// characters.
+	Rule    string
+	Tool    string
+	Message string
+
+	// Location is where a code scanning alert's newest instance is, or where GitHub first
+	// found a leaked secret, as "path:line" or "path:start-end"; "" for nowhere in a file.
+	Location string
+
+	// SecretType is a leaked secret's type, as GitHub names it, such as "GitHub Personal
+	// Access Token", and Provider who issued it, where it is revoked, such as "GitHub", ""
+	// when the app can't tell from its type. The secret itself is never one: the app never
+	// holds it.
+	SecretType string
+	Provider   string
+
+	// AlertURL is the security alert's page on GitHub.
+	AlertURL string
 }
 
 // Variable describes one of Data's fields for the cheat sheet.
@@ -268,9 +320,15 @@ type Variable struct {
 	PROnly bool `json:"prOnly"`
 
 	// ItemOnly reports that the value describes an item, or a routine's run on one, so it is
-	// empty (or zero, or false) for a repository's launch, which has neither. Every PROnly
-	// variable is one.
+	// empty (or zero, or false) for a repository's launch, which has neither, a security
+	// alert's fix among them. Every PROnly variable is one.
 	ItemOnly bool `json:"itemOnly"`
+
+	// AlertOnly reports that the value describes a security alert, so it is empty for every
+	// launch but a fix of one, and AlertKinds names the kinds of alert that have it; empty
+	// for every other variable.
+	AlertOnly  bool        `json:"alertOnly"`
+	AlertKinds []AlertKind `json:"alertKinds"`
 }
 
 // repoVariables names the variables a repository's launch fills in: the repository's, and
@@ -282,15 +340,48 @@ func repoVariables() []string {
 }
 
 // Variables returns every variable a prompt can use, in cheat sheet order, each marked
-// ItemOnly unless a repository's launch fills it in (repoVariables).
+// ItemOnly unless a repository's launch fills it in (repoVariables) or it is a security
+// alert's (AlertOnly).
 func Variables() []Variable {
-	vars := cheatSheet()
+	vars := slices.Concat(cheatSheet(), alertSheet())
 
 	for i := range vars {
-		vars[i].ItemOnly = !slices.Contains(repoVariables(), vars[i].Name)
+		vars[i].AlertKinds = textutil.NonNil(vars[i].AlertKinds)
+		vars[i].AlertOnly = len(vars[i].AlertKinds) > 0
+		vars[i].ItemOnly = !vars[i].AlertOnly && !slices.Contains(repoVariables(), vars[i].Name)
 	}
 
 	return vars
+}
+
+// alertSheet returns the variables a security alert's fix fills in, beside a repository's,
+// in cheat sheet order, each with the kinds of alert that have it.
+func alertSheet() []Variable {
+	dependabot := []AlertKind{AlertDependabot}
+	code := []AlertKind{AlertCodeScanning}
+	secret := []AlertKind{AlertSecretScanning}
+	text := func(name, description string, kinds []AlertKind) Variable {
+		return Variable{Name: name, Group: groupAlert, Type: typeText, Description: description, AlertKinds: kinds}
+	}
+
+	return []Variable{
+		text("Advisory", "A Dependabot alert's advisory, its GHSA ID", dependabot),
+		text("CVE", "The advisory's CVEs, separated by commas, or empty", dependabot),
+		text("Severity", `"critical", "high", "medium", or "low"`, AlertKinds()),
+		text("Package", "The vulnerable package, such as golang.org/x/net", dependabot),
+		text("Ecosystem", "The package's ecosystem, such as Go or npm", dependabot),
+		text("VulnerableRange", `The versions the advisory covers, such as "< 0.31.0"`, dependabot),
+		text("PatchedVersion", "The first version it's fixed in, or empty when none is", dependabot),
+		text("ManifestPath", "The manifest the alert names, such as go.mod", dependabot),
+		text("Requires", `The version that manifest requires, such as "= 0.30.0"`, dependabot),
+		text("Rule", "A code scanning alert's rule, such as go/clear-text-logging", code),
+		text("Tool", "The tool that raised it, such as CodeQL", code),
+		text("Message", "What the tool said, cut to 300 characters", code),
+		text("Location", "Where it is, as path:line, or empty", []AlertKind{AlertCodeScanning, AlertSecretScanning}),
+		text("SecretType", "A leaked secret's type, such as GitHub Personal Access Token (never the secret)", secret),
+		text("Provider", "Who issued the secret, where it's revoked, or empty when not known", secret),
+		text("AlertURL", "The alert's page on GitHub", AlertKinds()),
+	}
 }
 
 // cheatSheet returns every variable a prompt can use, in cheat sheet order, before
@@ -536,6 +627,8 @@ func (d Data) sanitized() Data {
 	d.Trigger = textutil.Clip(sanitizeLine(d.Trigger), maxRoutineRunes)
 	d.Attempt = min(max(d.Attempt, 0), maxAttempt)
 
+	sanitizeAlert(&d)
+
 	d.BranchIsPlain = plainName(branch) && d.Branch == branch
 	d.RemoteIsPlain = plainName(remote) && d.Remote == remote
 
@@ -552,7 +645,7 @@ func plainName(s string) bool {
 }
 
 // Covers reports whether a prompt that applies to a can launch an item of kind. A prompt for
-// repositories covers none.
+// repositories covers none, nor does one for security alerts.
 func (a AppliesTo) Covers(kind item.Kind) bool {
 	return a == AppliesToAny || a == AppliesTo(kind)
 }

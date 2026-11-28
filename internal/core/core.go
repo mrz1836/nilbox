@@ -1055,6 +1055,10 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		SecuritySweeper:       securitySweeper,
 	}
 
+	// Turning the Security tab on adds the starter prompts for security alerts, which wait
+	// for it.
+	followed.securityPrompts = securityPrompts{prompts: c.Prompts, logger: logger}
+
 	// The backup reaches every category through its owner, so it is built once they are.
 	c.Backup = newBackup(pool, c, promptStore, opts, logger)
 

@@ -255,15 +255,22 @@ func replyParts(d prompts.DefaultPrompts, library map[int64]prompts.Prompt) []st
 	return out
 }
 
-// launchPromptParts words the default prompt of each kind of item and each situation a
-// pull request can be in, as the Launching page lists them.
+// launchPromptParts words the default prompt of each kind of item, each situation a
+// pull request can be in, and each kind of security alert, as the Launching page lists them.
 func launchPromptParts(d prompts.DefaultPrompts, library map[int64]prompts.Prompt) []string {
-	return []string{
-		"pull requests " + promptWords(d.PR, library), "issues " + promptWords(d.Issue, library),
-		"checks fail " + promptWords(d.ChecksFailing, library), "conflicts " + promptWords(d.Conflicts, library),
-		"changes requested " + promptWords(d.ChangesRequested, library),
-		"review again " + promptWords(d.Rereview, library),
+	parts := make([]string, 0, 6+len(prompts.AlertKinds()))
+	parts = append(parts,
+		"pull requests "+promptWords(d.PR, library), "issues "+promptWords(d.Issue, library),
+		"checks fail "+promptWords(d.ChecksFailing, library), "conflicts "+promptWords(d.Conflicts, library),
+		"changes requested "+promptWords(d.ChangesRequested, library),
+		"review again "+promptWords(d.Rereview, library),
+	)
+
+	for _, kind := range prompts.AlertKinds() {
+		parts = append(parts, kind.Plural()+" "+promptWords(d.Alerts.For(kind), library))
 	}
+
+	return parts
 }
 
 // profileParts counts each agent's profiles, those signed in, and those whose folder is

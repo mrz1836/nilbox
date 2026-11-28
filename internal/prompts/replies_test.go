@@ -446,7 +446,7 @@ func TestBundleCarriesReplies(t *testing.T) {
 
 	b, err := readBundleFile(path)
 	require.NoError(t, err)
-	assert.Equal(t, BundleVersion, b.Version)
+	assert.Equal(t, BundleVersionNoAlerts, b.Version, "a library with no prompt for security alerts writes version 4")
 
 	var lgtm BundlePrompt
 
@@ -462,7 +462,7 @@ func TestBundleCarriesReplies(t *testing.T) {
 	dst, _ := empty(t, nil)
 	res, err := Restore(t.Context(), dst.store, "", NewLibraryFile(path, "", nil))
 	require.NoError(t, err)
-	assert.Equal(t, len(Starters()), res.Count)
+	assert.Equal(t, len(offStarters()), res.Count)
 
 	restored := byNickname(t, dst, "LGTM")
 	assert.True(t, restored.IsReply())

@@ -258,7 +258,12 @@ type Starter struct {
 	Name      string
 	Nickname  string
 	AppliesTo AppliesTo
-	Body      string
+
+	// AlertKinds names the kinds of security alert a starter for alerts covers, each of
+	// which it becomes the default for when that kind has none.
+	AlertKinds []AlertKind
+
+	Body string
 
 	// Earlier holds the texts the starter had in earlier builds, oldest first. A copy whose
 	// text is still one of them, byte for byte, never had its text changed by the user:
@@ -283,9 +288,10 @@ type Starter struct {
 }
 
 // Starters returns every starter prompt, in the order they are added: the launcher's and
-// the sheets', Autopilot's, then the ones for repositories.
+// the sheets', Autopilot's, the ones for repositories, then the ones for security alerts,
+// which Seed adds only while the Security tab is on.
 func Starters() []Starter {
-	return slices.Concat(builtStarters(), routineStarters(), repoStarters())
+	return slices.Concat(builtStarters(), routineStarters(), repoStarters(), alertStarters())
 }
 
 // builtStarters returns the starters the launcher and the sheets ship, before

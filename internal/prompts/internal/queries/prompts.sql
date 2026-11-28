@@ -1,14 +1,14 @@
 -- name: ListPrompts :many
 -- ListPrompts returns every prompt, by nickname ignoring case and then by id.
 SELECT id, name, nickname, applies_to, body, effort, plan_mode, worktree, starter_key, created_at, updated_at,
-    models, agent_args, purpose, reply_action, uuid
+    models, agent_args, purpose, reply_action, uuid, alert_kinds
 FROM prompts
 ORDER BY nickname COLLATE NOCASE, id;
 
 -- name: GetPrompt :one
 -- GetPrompt returns the prompt with id, or sql.ErrNoRows when there is none.
 SELECT id, name, nickname, applies_to, body, effort, plan_mode, worktree, starter_key, created_at, updated_at,
-    models, agent_args, purpose, reply_action, uuid
+    models, agent_args, purpose, reply_action, uuid, alert_kinds
 FROM prompts
 WHERE id = ?;
 
@@ -22,18 +22,20 @@ SELECT COUNT(*) FROM prompts WHERE nickname = ? AND id <> ?;
 -- returns its id.
 INSERT INTO prompts (
     name, nickname, applies_to, body, models, effort, plan_mode, worktree, agent_args, starter_key, created_at,
-    updated_at, purpose, reply_action, uuid
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    updated_at, purpose, reply_action, uuid, alert_kinds
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: UpdatePrompt :execrows
--- UpdatePrompt replaces the title, nickname, text, settings, and reply action of the prompt
--- with id and stamps updated_at. Its purpose, starter key, and created_at stay as they are.
--- No row changes when no prompt has id.
+-- UpdatePrompt replaces the title, nickname, what it applies to and the kinds of alert it
+-- covers, text, settings, and reply action of the prompt with id and stamps updated_at. Its
+-- purpose, starter key, and created_at stay as they are. No row changes when no prompt has
+-- id.
 UPDATE prompts SET
     name = ?,
     nickname = ?,
     applies_to = ?,
+    alert_kinds = ?,
     body = ?,
     models = ?,
     effort = ?,

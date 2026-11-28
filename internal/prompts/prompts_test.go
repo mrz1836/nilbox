@@ -12,7 +12,9 @@ import (
 
 	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/item"
+	"github.com/mrz1836/nilbox/internal/prefs"
 	"github.com/mrz1836/nilbox/internal/repo"
+	"github.com/mrz1836/nilbox/internal/securityprefs"
 	"github.com/mrz1836/nilbox/internal/testutil"
 )
 
@@ -68,6 +70,24 @@ func empty(t *testing.T, source PreviewSource) (*Service, *sql.DB) {
 	db := testutil.DB(t)
 
 	return newService(db, source), db
+}
+
+// offStarters returns the starters Seed adds while the Security tab is off, as it is in a
+// fresh database: all but the ones for security alerts.
+func offStarters() []Starter {
+	return slices.DeleteFunc(Starters(), func(st Starter) bool { return st.AppliesTo == AppliesToAlert })
+}
+
+// seededWithSecurity returns a Service over a database whose Security tab is on, holding
+// every starter prompt, the ones for security alerts among them.
+func seededWithSecurity(t *testing.T) (*Service, *sql.DB) {
+	t.Helper()
+
+	s, db := empty(t, nil)
+	require.NoError(t, prefs.New(db, nil).SetMany(t.Context(), securityprefs.EncodeEnabled(true)))
+	require.NoError(t, Seed(t.Context(), s.store))
+
+	return s, db
 }
 
 // seeded returns a Service over a database holding the starter prompts.
@@ -466,7 +486,7 @@ func TestDeleteRefusesAPromptInUse(t *testing.T) {
 	assert.Equal(t, Usage{
 		Defaults: []item.Kind{}, Slots: []DefaultSlot{}, Orgs: []string{"acme-org"},
 		Repos: []string{"acme-org/api", "other-org/web"}, SlotPlaces: []SlotPlace{}, Kinds: []item.Kind{item.KindPR},
-		Replies: []ReplySlot{}, Routines: []string{},
+		Replies: []ReplySlot{}, Alerts: []AlertKind{}, Routines: []string{},
 	}, fix.Usage)
 
 	var inUse *InUseError
@@ -609,7 +629,7 @@ func TestLookupAndAll(t *testing.T) {
 
 	all, err := s.store.All(ctx)
 	require.NoError(t, err)
-	assert.Len(t, all, len(Starters()))
+	assert.Len(t, all, len(offStarters()))
 
 	tmpl, err := got.Template()
 	require.NoError(t, err)

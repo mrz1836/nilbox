@@ -23,7 +23,9 @@ func TestVariablesMatchData(t *testing.T) {
 	require.Len(t, vars, typ.NumField())
 
 	wantType := map[reflect.Kind]string{reflect.String: typeText, reflect.Int: typeNumber, reflect.Bool: typeYesNo}
-	groups := map[string]bool{groupItem: true, groupRepo: true, groupPR: true, groupSession: true, groupAutopilot: true}
+	groups := map[string]bool{
+		groupItem: true, groupRepo: true, groupPR: true, groupSession: true, groupAutopilot: true, groupAlert: true,
+	}
 
 	for i, v := range vars {
 		field := typ.Field(i)
@@ -156,7 +158,7 @@ func TestOnlyTheRepositorysVariablesAreFilledForARepository(t *testing.T) {
 
 	for _, v := range vars {
 		names = append(names, v.Name)
-		assert.Equal(t, !slices.Contains(repoVariables(), v.Name), v.ItemOnly, v.Name)
+		assert.Equal(t, !slices.Contains(repoVariables(), v.Name) && !v.AlertOnly, v.ItemOnly, v.Name)
 
 		if v.PROnly {
 			assert.True(t, v.ItemOnly, "%s is only a pull request's, so only an item's", v.Name)

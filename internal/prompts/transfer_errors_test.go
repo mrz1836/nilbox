@@ -129,7 +129,7 @@ func TestPreviewImportAndImportReportALibraryTheyCannotRead(t *testing.T) {
 
 	all, err := s.store.All(t.Context())
 	require.NoError(t, err)
-	assert.Len(t, all, len(Starters()), "nothing is imported")
+	assert.Len(t, all, len(offStarters()), "nothing is imported")
 }
 
 func TestPreviewImportRefusesADatabaseWithoutPrompts(t *testing.T) {

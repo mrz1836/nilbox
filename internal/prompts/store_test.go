@@ -482,7 +482,7 @@ func TestDeleteWithoutAUsageSourceNamesOnlyTheDefaults(t *testing.T) {
 
 	listed, err := s.List(ctx)
 	require.NoError(t, err)
-	assert.Len(t, listed, len(Starters()))
+	assert.Len(t, listed, len(offStarters()))
 }
 
 // idOf returns the ID of the stored prompt with nickname.
@@ -635,7 +635,7 @@ func TestAStoreJoinedToATransactionRollsBackWithIt(t *testing.T) {
 
 		all, err := joined.All(ctx)
 		require.NoError(t, err)
-		assert.Len(t, all, len(Starters()), "the transaction sees its own writes")
+		assert.Len(t, all, len(offStarters()), "the transaction sees its own writes")
 
 		return errUsesUnreadable
 	})
