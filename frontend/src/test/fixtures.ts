@@ -2418,7 +2418,7 @@ export function rate(overrides: Partial<Rate> = {}): Rate {
 
 // noPurposes is a budget's spend split by what each request was for, with nothing spent.
 function noPurposes(): BudgetReading['purposes'] {
-  return { inbox: 0, watches: 0, follower: 0, autopilot: 0, other: 0 }
+  return { inbox: 0, watches: 0, follower: 0, autopilot: 0, security: 0, other: 0 }
 }
 
 // noDrain is a budget that is not draining.

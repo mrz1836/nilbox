@@ -89,7 +89,7 @@ func TestTheSpendIsSplitByPurposeAndTheSharesAddUp(t *testing.T) {
 	assert.Equal(t, p, restored.gauge(12).GraphQL.Purposes, "the split outlives the app")
 }
 
-func TestAPurposeTheGaugeDoesntNameCountsAsOther(t *testing.T) {
+func TestTheSecurityTabsReadsAreAShareOfTheirOwn(t *testing.T) {
 	t.Parallel()
 
 	tr, _, _ := newTestTracker()
@@ -108,7 +108,7 @@ func TestAPurposeTheGaugeDoesntNameCountsAsOther(t *testing.T) {
 	tr.ObserveRate(tagged(105, github.PurposeOther), 1)
 
 	got := tr.gauge(12).GraphQL
-	assert.Equal(t, Purposes{Inbox: 3, Other: 5}, got.Purposes, "the Security tab's reads are counted, as other")
+	assert.Equal(t, Purposes{Inbox: 3, Security: 4, Other: 1}, got.Purposes, "the Security tab's reads are one share")
 	assert.Equal(t, 8, got.Spent)
 
 	state, err := tr.state()

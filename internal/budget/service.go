@@ -145,6 +145,7 @@ type Reading struct {
 
 // Purposes is what the app spent from one budget since it last refilled, by what it sent
 // each request for (github.Purpose). Autopilot's share is Watches and Autopilot together.
+// They add up to Reading.Spent.
 type Purposes struct {
 	// Inbox is the whole inbox refreshes: the inbox query, the details, and the file
 	// checks.
@@ -159,20 +160,31 @@ type Purposes struct {
 	// Autopilot is Autopilot's own reads, such as check names and a routine's test.
 	Autopilot int `json:"autopilot"`
 
+	// Security is the Security tab's reads: Dependabot's alerts (GraphQL), and the code
+	// scanning and secret scanning lists (REST), which a free 304 never counts in.
+	Security int `json:"security"`
+
 	// Other is everything else the app sent: an item's own read, a sheet's, an edit.
 	Other int `json:"other"`
 }
 
-// purposesOf converts what a budget held spent by purpose. A purpose the gauge has no
-// share for, as the Security tab's reads, counts as Other, so the shares always add up to
-// what was spent.
+// purposesOf converts what a budget held spent by purpose: the Security tab's three reads
+// in one share. A purpose the gauge has no share for counts as Other, so the shares always
+// add up to what was spent.
 func purposesOf(by map[github.Purpose]int) Purposes {
+	security := securityPurposes()
 	out := Purposes{
 		Inbox: by[github.PurposeInbox], Watches: by[github.PurposeWatches], Follower: by[github.PurposeFollower],
 		Autopilot: by[github.PurposeAutopilot],
 	}
 
-	named := []github.Purpose{github.PurposeInbox, github.PurposeWatches, github.PurposeFollower, github.PurposeAutopilot}
+	for _, p := range security {
+		out.Security += by[p]
+	}
+
+	named := append([]github.Purpose{
+		github.PurposeInbox, github.PurposeWatches, github.PurposeFollower, github.PurposeAutopilot,
+	}, security...)
 
 	for p, n := range by {
 		if !slices.Contains(named, p) {
@@ -181,6 +193,13 @@ func purposesOf(by map[github.Purpose]int) Purposes {
 	}
 
 	return out
+}
+
+// securityPurposes are the Security tab's reads, which the gauge counts as one share.
+func securityPurposes() []github.Purpose {
+	return []github.Purpose{
+		github.PurposeSecurityDependabot, github.PurposeSecurityCodeScanning, github.PurposeSecuritySecrets,
+	}
 }
 
 // Refresh is what one whole inbox refresh cost.

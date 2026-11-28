@@ -67,6 +67,7 @@ export interface Gauge {
 /**
  * Purposes is what the app spent from one budget since it last refilled, by what it sent
  * each request for (github.Purpose). Autopilot's share is Watches and Autopilot together.
+ * They add up to Reading.Spent.
  */
 export interface Purposes {
     /**
@@ -89,6 +90,12 @@ export interface Purposes {
      * Autopilot is Autopilot's own reads, such as check names and a routine's test.
      */
     "autopilot": number;
+
+    /**
+     * Security is the Security tab's reads: Dependabot's alerts (GraphQL), and the code
+     * scanning and secret scanning lists (REST), which a free 304 never counts in.
+     */
+    "security": number;
 
     /**
      * Other is everything else the app sent: an item's own read, a sheet's, an edit.

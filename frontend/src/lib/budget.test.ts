@@ -4,6 +4,7 @@ import { FIXED_NOW } from '../test/clock'
 import { budgetGauge, reading, unreadBudget, writes } from '../test/fixtures'
 import {
   autopilotShareOf,
+  securityShareOf,
   drainingLabels,
   drainingText,
   drainOf,
@@ -158,9 +159,33 @@ describe('paceOf', () => {
   })
 })
 
+describe('securityShareOf', () => {
+  const purposes = (security: number) => ({ inbox: 2, watches: 0, follower: 0, autopilot: 0, security, other: 0 })
+
+  it('is what the Security tab spent of GraphQL and REST since each refilled', () => {
+    const gauge = budgetGauge({
+      graphql: reading({ spent: 5, purposes: purposes(3) }),
+      core: reading({ spent: 9, purposes: purposes(7) }),
+    })
+
+    expect(securityShareOf(gauge, FIXED_NOW)).toEqual({ points: 3, requests: 7 })
+  })
+
+  it('is nothing when it spent nothing, a budget is unread, or it refilled since', () => {
+    expect(securityShareOf(budgetGauge({ graphql: reading(), core: reading() }), FIXED_NOW)).toBeNull()
+    expect(securityShareOf(budgetGauge(), FIXED_NOW)).toBeNull()
+    expect(
+      securityShareOf(
+        budgetGauge({ graphql: reading({ purposes: purposes(3), resetAt: '2026-06-15T11:00:00Z' }) }),
+        FIXED_NOW,
+      ),
+    ).toBeNull()
+  })
+})
+
 describe('autopilotShareOf', () => {
   it('is what the routines and Autopilot spent of GraphQL since it refilled', () => {
-    const purposes = { inbox: 10, watches: 4, follower: 1, autopilot: 1, other: 4 }
+    const purposes = { inbox: 10, watches: 4, follower: 1, autopilot: 1, security: 0, other: 4 }
 
     expect(autopilotShareOf(budgetGauge({ graphql: reading({ spent: 20, purposes }) }), FIXED_NOW)).toEqual({
       points: 5,
@@ -169,7 +194,7 @@ describe('autopilotShareOf', () => {
   })
 
   it('is nothing when Autopilot spent nothing, the budget is unread, or it refilled since', () => {
-    const purposes = { inbox: 10, watches: 4, follower: 0, autopilot: 0, other: 0 }
+    const purposes = { inbox: 10, watches: 4, follower: 0, autopilot: 0, security: 0, other: 0 }
 
     expect(autopilotShareOf(budgetGauge({ graphql: reading() }), FIXED_NOW)).toBeNull()
     expect(autopilotShareOf(budgetGauge(), FIXED_NOW)).toBeNull()
