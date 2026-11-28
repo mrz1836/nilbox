@@ -176,6 +176,7 @@ func TestAListOfTypesGitHubHidesOrHasOffIsNeverReadTypeByType(t *testing.T) {
 		want    error
 	}{
 		{name: "hidden", status: http.StatusNotFound, body: githubtest.RepositoryNotFound, want: github.ErrAlertsRefused},
+		{name: "refused", status: http.StatusForbidden, body: githubtest.AlertsNotAccessible, want: github.ErrAlertsRefused},
 		{name: "off", status: http.StatusNotFound, body: githubtest.SecretScanningDisabled, want: github.ErrAlertsDisabled},
 		{
 			name: "a scope", status: http.StatusForbidden, body: githubtest.AlertsNotAccessible,

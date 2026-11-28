@@ -181,10 +181,9 @@ func (c *Client) CodeScanningAlerts(
 // With no types, it lists GitHub's default list, which leaves out the generic types
 // (GenericSecretTypes). With types, it lists those types alone, named in one read as
 // secret_type=password,generic_api_key,... with its own ETag. Should GitHub refuse that
-// list for any reason but a 404, the feature being off, a scope, its rate limits, or the
-// token, it reads each type on its own, in turn, and merges what they list by alert
-// number, newest first: an answer that carries no ETag, so the next read of the types is
-// never conditional, and that fails as soon as one of them does.
+// parameter (a 400 or a 422), it reads each type on its own, in turn, and merges what they
+// list by alert number, newest first: an answer that carries no ETag, so the next read of
+// the types is never conditional, and that fails as soon as one of them does.
 func (c *Client) SecretScanningAlerts(
 	ctx context.Context, tok Token, r repo.Name, etag string, types ...string,
 ) (*AlertList[SecretScanningAlert], error) {
@@ -254,19 +253,14 @@ func mergeSecretLists(lists []*AlertList[SecretScanningAlert]) *AlertList[Secret
 	return out
 }
 
-// joinedTypesRefused reports whether err is GitHub refusing a read that named several
-// secret types at once, which a read of each type on its own may get past: a 4xx answer
-// but a 404, which hides the alerts whatever the types, one saying the feature is off, one
-// for want of a scope, a rate limit, and the token refused.
+// joinedTypesRefused reports whether err is GitHub refusing the parameter of a read that
+// named several secret types at once, which a read of each type on its own may get past: a
+// 400 Bad Request or a 422 Unprocessable Entity. Any other refusal (a 403 or a 404 hides or
+// refuses the alerts whatever the types) and every other failure stand as they are.
 func joinedTypesRefused(err error) bool {
 	status, ok := errors.AsType[*StatusError](err)
-	if !ok || errors.Is(err, ErrAlertsDisabled) || errors.Is(err, ErrScopeRefused) || IsBadCredentials(err) ||
-		RateLimited(err) {
-		return false
-	}
 
-	return status.StatusCode >= http.StatusBadRequest && status.StatusCode < http.StatusInternalServerError &&
-		status.StatusCode != http.StatusNotFound
+	return ok && (status.StatusCode == http.StatusBadRequest || status.StatusCode == http.StatusUnprocessableEntity)
 }
 
 // secretScanningQuery is a secret scanning read's query: the open alerts, a full page of
