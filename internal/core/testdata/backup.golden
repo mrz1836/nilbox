@@ -48,6 +48,7 @@
       "security_high",
       "security_fixed"
     ],
+    "bannersOn": [],
     "githubNotifications": {
       "read": true,
       "auto": false,

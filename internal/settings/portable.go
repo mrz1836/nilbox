@@ -65,6 +65,7 @@ type Portable struct {
 	SensitivePatterns   *[]string            `json:"sensitivePatterns,omitempty"`
 	MenuBar             *bool                `json:"menuBar,omitempty"`
 	BannersOff          *[]notifyprefs.Kind  `json:"bannersOff,omitempty"`
+	BannersOn           *[]notifyprefs.Kind  `json:"bannersOn,omitempty"`
 	GitHubNotifications *PortableThreadRules `json:"githubNotifications,omitempty"`
 	Refresh             map[RefreshKind]int  `json:"refresh,omitempty"`
 	WatchPushes         *bool                `json:"watchPushes,omitempty"`
@@ -206,6 +207,7 @@ func portableOf(set Settings) Portable {
 		TrustedBots: &set.TrustedBots, SnoozeDays: &set.SnoozeDays, SnoozeWake: &set.SnoozeWake,
 		SensitiveScope: &set.SensitiveFiles.Scope, SensitiveOff: &set.SensitiveFiles.Off,
 		SensitivePatterns: &set.SensitiveFiles.Patterns, MenuBar: &set.MenuBar, BannersOff: &set.BannersOff,
+		BannersOn: new(startOffOn(set.BannersOff)),
 		GitHubNotifications: &PortableThreadRules{
 			Read: &gh.Read, Auto: &gh.Auto, Action: &gh.Action, TriggersOff: &gh.TriggersOff, Watching: &gh.Watching,
 			BotActivity: &gh.BotActivity,
@@ -477,10 +479,7 @@ func (s *Service) portableFields() []portableField {
 				return checkSensitivePatterns(patterns)
 			}, nil),
 		boolField("Menu bar icon", tellsMenuBar, KeyMenuBar, func(p Portable) *bool { return p.MenuBar }),
-		pointerField("Notification banners", tellsNothing, func(p Portable) *[]notifyprefs.Kind { return p.BannersOff },
-			func(_ context.Context, off []notifyprefs.Kind) (map[string]string, error) {
-				return checkBannersOff(off)
-			}, nil),
+		s.bannersField(),
 	)
 
 	fields = append(fields, threadFields()...)

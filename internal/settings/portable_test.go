@@ -379,6 +379,58 @@ func TestPlanPortableLeavesWhatTheFileLacks(t *testing.T) {
 	assert.Equal(t, MergeMethodRebase, got.MergeMethod, "a setting the file lacks is left as it is")
 }
 
+func TestAnOlderBackupsBannersLeaveTheKindsItCouldntKnowAsTheyAre(t *testing.T) {
+	t.Parallel()
+
+	svc, db, _ := newTestService(t)
+	ctx := t.Context()
+
+	for _, kind := range []notifyprefs.Kind{notifyprefs.KindSecurityHigh, notifyprefs.KindSessionFinished} {
+		require.NoError(t, testutil.ErrOf(svc.SetNotificationBanner(ctx, kind, true)))
+	}
+
+	require.NoError(t, testutil.ErrOf(svc.SetNotificationBanner(ctx, notifyprefs.KindSecurityCritical, false)))
+
+	// An older build's file: no bannersOn, and bannersOff every kind it knew to be off.
+	older := []notifyprefs.Kind{notifyprefs.KindWoke, notifyprefs.KindSessionNeedsYou, notifyprefs.KindSessionFinished}
+	part := NewBackupPart(svc)
+
+	plan, err := part.PlanPortable(ctx, Portable{BannersOff: &older})
+	require.NoError(t, err)
+	applyPlan(t, part, db, plan)
+
+	got, err := svc.Get(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []notifyprefs.Kind{
+		notifyprefs.KindWoke, notifyprefs.KindSessionNeedsYou, notifyprefs.KindSessionFinished,
+		notifyprefs.KindSecurityFixed,
+	}, got.BannersOff, "the sessions' kinds as the file says, a new high alert left on and a fix left off, as "+
+		"they were; the kinds that start on as the file says")
+
+	// This build's file says of every kind that starts off, in bannersOn.
+	off, on := []notifyprefs.Kind{notifyprefs.KindAssigned}, []notifyprefs.Kind{notifyprefs.KindSecurityFixed}
+	plan, err = part.PlanPortable(ctx, Portable{BannersOff: &off, BannersOn: &on})
+	require.NoError(t, err)
+	applyPlan(t, part, db, plan)
+
+	got, err = svc.Get(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []notifyprefs.Kind{
+		notifyprefs.KindAssigned, notifyprefs.KindSessionNeedsYou, notifyprefs.KindSessionFinished,
+		notifyprefs.KindSecurityHigh,
+	}, got.BannersOff)
+
+	p, err := part.Portable(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []notifyprefs.Kind{notifyprefs.KindSecurityFixed}, *p.BannersOn,
+		"a backup lists the kinds that start off and are on")
+
+	unknown := []notifyprefs.Kind{"mentions"}
+	plan, err = part.PlanPortable(ctx, Portable{BannersOn: &unknown})
+	require.NoError(t, err)
+	assert.Contains(t, plan.Notes[0], "Notification banners was left as it is", "a kind this build doesn't know is refused")
+}
+
 func TestAnnounceTellsEachChangeOnce(t *testing.T) {
 	t.Parallel()
 

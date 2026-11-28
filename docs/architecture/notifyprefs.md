@@ -36,8 +36,7 @@ any other.
 coding agents and the terminal can already notify the user themselves, and the Security tab's
 new high alerts and fixes' alerts closed, which wait in the tab and the menu bar. The other ten
 kinds, Autopilot's five, and the Security tab's new leaked secrets and new critical alerts show
-banners until the user turns them off (`TestDefaultOn`). An older build's backup lists the kinds
-it knew off, so importing one turns on a kind that starts off and that build didn't know.
+banners until the user turns them off (`TestDefaultOn`).
 
 ## The switches
 
@@ -65,8 +64,13 @@ Settings alone writes the two keys, always together. `SetNotificationBanner(ctx,
 both, applies `SetBanner` to what `DecodeBannersOff` gives, and writes both with `EncodeBanners`,
 in the one transaction its `save` runs, then returns the settings, their `BannersOff` decoded again.
 It emits no event: the notifications read the switches afresh each time they would post one. A
-backup carries the list as `Portable.BannersOff` (labeled *Notification banners*), whose import
-goes through `checkBannersOff`, which refuses a kind this build doesn't know and writes both keys.
+backup carries the list as `Portable.BannersOff` (labeled *Notification banners*), with
+`Portable.BannersOn`, the kinds that start off and are on, and its import goes through
+`checkBanners`, which refuses a kind this build doesn't know and writes both keys: a kind that
+starts on is off when `bannersOff` lists it, one that starts off on when `bannersOn` lists it. An
+older build's file has no `bannersOn`; its `bannersOff` says of the sessions' two kinds, the only
+ones that started off then (`startOffBeforeBannersOn`), and every other kind that starts off keeps
+its state.
 The history keeps every kind whatever the switches say; only the sessions' two are banners alone.
 
 The readers:
