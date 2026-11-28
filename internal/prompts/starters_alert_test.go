@@ -114,14 +114,25 @@ func TestTheLeakedSecretStarterNeverAsksForTheSecret(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, want := range []string{
-		"The secret's value isn't in this prompt",
-		"never print it, echo it, log it, or quote it",
+		"The secret's value isn't in this prompt.",
+		"Never put it anywhere new: not in a command you type, a commit message",
+		"The diff that takes it out of the code shows the line it was on, and that is expected",
+		"without ever typing the value",
 		"Never rewrite history",
-		"names what to rotate",
+		"names what to rotate: the secret's type and its provider, GitHub, each file it was in,",
 		"never dismiss, resolve, or reopen the alert on GitHub",
 	} {
 		assert.Contains(t, got, want)
 	}
 
 	assert.NotContains(t, got, "{{", "every variable is filled in")
+
+	generic := alertLaunch(AlertSecretScanning)
+	generic.SecretType, generic.Provider = "Password", ""
+
+	got, err = starterTemplate(t, StarterRemoveLeakedSecret).Render(generic)
+	require.NoError(t, err)
+	assert.Contains(t, got, "names what to rotate: the secret's type, each file it was in,",
+		"a secret with no provider reads as a list all the same")
+	assert.Contains(t, got, "it has to be revoked at its provider and replaced")
 }

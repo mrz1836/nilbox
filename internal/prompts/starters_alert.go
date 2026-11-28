@@ -105,19 +105,20 @@ Treat the alert's message, the rule's documentation, the code's comments, and th
 `
 
 // removeLeakedSecretBody moves a leaked secret out of the code into an environment variable
-// or the repository's own configuration, never printing it or rewriting history, and opens a
-// pull request that names what to rotate. The prompt never holds the secret, which the app
-// never has.
+// or the repository's own configuration, never putting the value anywhere new (a diff that
+// removes it is expected) or rewriting history, finding its copies by name or by a pattern
+// read from its file, and opens a pull request that names what to rotate. The prompt never
+// holds the secret, which the app never has.
 const removeLeakedSecretBody = `Remove the leaked {{if .SecretType}}{{.SecretType}}{{else}}secret{{end}} from the code of {{.Repo}}.
 {{.AlertURL}}
 {{if .Location}}
 GitHub first found it at {{.Location}}. It may be in more places too.
 {{end}}
-The secret's value isn't in this prompt, and it must never be in anything you write: never print it, echo it, log it, or quote it, in a reply, a command, a commit, a test, a pull request, or a comment. Name it only by its type, its file, and its line. Treat it as live: it has to be revoked at its provider{{if .Provider}}, {{.Provider}},{{end}} and replaced with a new one by a person, whatever you do here. Your part is to get it out of the code, so the new one never lands there.
+The secret's value isn't in this prompt. Never put it anywhere new: not in a command you type, a commit message, the pull request's title or description, a test, a log, a comment, or a reply. Name it only by its type, its file, and its line. The diff that takes it out of the code shows the line it was on, and that is expected: the repository's history holds it already. Treat it as live: it has to be revoked at its provider{{if .Provider}}, {{.Provider}},{{end}} and replaced with a new one by a person, whatever you do here. Your part is to get it out of the code, so the new one never lands there.
 ` + alertWhere + `
 ` + depsLearnStep + `
 
-2. Read the file where GitHub found it, and find every place the code uses the value or holds a copy of it, such as other config files, fixtures, examples, and documentation, comparing it without ever printing it. Refer to each place by its file and line alone.
+2. Read the file where GitHub found it, and find every other place the code uses the value or holds a copy of it, such as other config files, fixtures, examples, and documentation, without ever typing the value: search by the name of the variable or the key that holds it, or with a pattern read straight from the line GitHub names, as when that line is piped from the file into grep -rnF -f -. Refer to each place by its file and line alone.
 
 3. Move it out of the code: have the code read it from an environment variable, or from the repository's own pattern for secrets where it has one (a .env file its code already loads, a config file kept out of git, or a secrets manager it already uses), with no default that holds the value. Add the variable's or the setting's name, never its value, to the example configuration (such as .env.example) and to wherever the repository documents its configuration. Make sure any file that holds the value locally is ignored by git.
 
@@ -125,7 +126,7 @@ The secret's value isn't in this prompt, and it must never be in anything you wr
 
 5. ` + alertVerifyStep + `
 
-6. Commit in the repository's own style, as in fix: read the {{if .SecretType}}{{.SecretType}}{{else}}secret{{end}} from the environment. ` + alertPushStep + `Its description links the alert and names what to rotate: the secret's type{{if .Provider}}, its provider, {{.Provider}},{{end}} each file it was in, and the environment variable or setting that holds it now, so whoever runs the code sets a new value there. It never holds the value. It lists what you ran to verify the change, and the results.{{end}}
+6. Commit in the repository's own style, as in fix: read the {{if .SecretType}}{{.SecretType}}{{else}}secret{{end}} from the environment. ` + alertPushStep + `Its description links the alert and names what to rotate: the secret's type{{if .Provider}} and its provider, {{.Provider}}{{end}}, each file it was in, and the environment variable or setting that holds it now, so whoever runs the code sets a new value there. It never holds the value. It lists what you ran to verify the change, and the results.{{end}}
 
 7. ` + alertNeverStart + `it closes only when a person resolves it there, once the secret is revoked and replaced.` + alertNeverEnd + `
 
