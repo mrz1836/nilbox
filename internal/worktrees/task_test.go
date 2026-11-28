@@ -182,6 +182,41 @@ func TestEnsureGivesEachTaskTheSameDayAWorktreeOfItsOwn(t *testing.T) {
 	assert.Equal(t, work, refAt(t, f.clone, "refs/heads/"+depsBranch), "and the branch keeps its work")
 }
 
+// TestAFixsTaskTakesTheNextNameItsSlugLeavesFree makes a fix of a security alert's worktree,
+// sec-<slug>-<day>, and a second fix of the same day's, which takes the next name, as an
+// upgrade's does: the longest slug a fix names leaves room for every name to -99.
+func TestAFixsTaskTakesTheNextNameItsSlugLeavesFree(t *testing.T) {
+	t.Parallel()
+
+	const fixTask = "sec-insecure-randomness-used-20261121"
+
+	e := newEnv(t)
+	f := newRemoteFixture(t, e)
+	m, _ := e.maker(&fakeLaunches{})
+
+	req := f.task()
+	req.Task = fixTask
+
+	first, err := m.Ensure(t.Context(), req)
+	require.NoError(t, err)
+	assert.Equal(t, fixTask, first.Task)
+	assert.Equal(t, "worktree-"+fixTask, first.Branch)
+	assert.Equal(t, resolvedPath(ManagedPath(f.clone, fixTask)), resolvedPath(first.Path))
+
+	second, err := m.Ensure(t.Context(), req)
+	require.NoError(t, err)
+	assert.Equal(t, fixTask+"-2", second.Task, "a second fix the same day takes the next name")
+	assert.Equal(t, "worktree-"+fixTask+"-2", second.Branch)
+
+	other := f.task()
+	other.Task = "sec-net-20261121"
+
+	third, err := m.Ensure(t.Context(), other)
+	require.NoError(t, err)
+	assert.Equal(t, "sec-net-20261121", third.Task, "another alert's fix has a name of its own")
+	assert.LessOrEqual(t, len(taskName(fixTask, maxTaskNames)), maxTaskBase+3)
+}
+
 func TestConcurrentTasksEachGetAWorktreeOfTheirOwn(t *testing.T) {
 	t.Parallel()
 
@@ -301,6 +336,13 @@ func TestEnsureChecksATasksRequest(t *testing.T) {
 
 	for name, edit := range map[string]func(*EnsureRequest){
 		"a day too short":      func(r *EnsureRequest) { r.Task = "deps-2026112" },
+		"a fix with no slug":   func(r *EnsureRequest) { r.Task = "sec--20261121" },
+		"a fix's slug in caps": func(r *EnsureRequest) { r.Task = "sec-Net-20261121" },
+		"a fix's slug's dot":   func(r *EnsureRequest) { r.Task = "sec-yaml.v3-20261121" },
+		"a fix's slug too long": func(r *EnsureRequest) {
+			r.Task = "sec-" + strings.Repeat("a", 25) + "-20261121"
+		},
+		"a fix with no day":    func(r *EnsureRequest) { r.Task = "sec-net" },
 		"a name already taken": func(r *EnsureRequest) { r.Task = depsTask + "-2" },
 		"an item's name":       func(r *EnsureRequest) { r.Task = "pr-20261121" },
 		"a path":               func(r *EnsureRequest) { r.Task = "../" + depsTask },

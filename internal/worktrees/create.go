@@ -85,10 +85,22 @@ var (
 )
 
 // taskBase is what a task's base name looks like: deps-<YYYYMMDD>, the day it was asked
-// for. Ensure names the task's worktree after it, or after the first free one of
-// deps-<YYYYMMDD>-2, -3, and on (freeTaskName). item.ParseWorktreeName reads none of these
-// as an item's.
-var taskBase = regexp.MustCompile(`^deps-[0-9]{8}$`)
+// for, or a fix of a security alert's, sec-<slug>-<YYYYMMDD>, its slug hyphenated runs of
+// lower-case letters and digits, at most maxTaskBase long. Ensure names the task's worktree
+// after it, or after the first free one of <base>-2, -3, and on (freeTaskName).
+// item.ParseWorktreeName reads none of these as an item's.
+var taskBase = regexp.MustCompile(`^(?:deps|sec-[a-z0-9]+(?:-[a-z0-9]+)*)-[0-9]{8}$`)
+
+// validTaskBase reports a task's base name a request may carry: one taskBase matches, no
+// longer than maxTaskBase.
+func validTaskBase(task string) bool {
+	return len(task) <= maxTaskBase && taskBase.MatchString(task)
+}
+
+// maxTaskBase is the longest task's base name, a fix's with a slug of 24 (sec-, the slug,
+// and -<YYYYMMDD>), so its worktree's folder and its branch, worktree-<name>-99 at most,
+// stay short names.
+const maxTaskBase = 4 + 24 + 9
 
 // maxTaskNames is how many names a task's worktree may try in one day: its base, then
 // <base>-2 up to <base>-<maxTaskNames>.
@@ -126,8 +138,8 @@ type EnsureRequest struct {
 	Head string
 
 	// Task asks, in place of an item's worktree, for a new worktree for a task on the
-	// repository itself, such as an upgrade of its dependencies: its base name, as in
-	// deps-20261121 (taskBase). A task request has no Kind, Number, Base, or Head. Its
+	// repository itself, such as an upgrade of its dependencies or a fix of a security
+	// alert: its base name, as in deps-20261121 or sec-net-20261121 (taskBase). A task request has no Kind, Number, Base, or Head. Its
 	// worktree is made every time, from the repository's default branch, under the first
 	// free name of the base, <base>-2, <base>-3, and on (freeTaskName), and never resumed,
 	// adopted, attached, or recorded: one reused could build on commits a merged pull
@@ -375,7 +387,7 @@ func (req EnsureRequest) checkSubject() error {
 		return fmt.Errorf("%w: no %s #%d", ErrInvalidRequest, req.Kind, req.Number)
 	case req.Task == "":
 		return nil
-	case !taskBase.MatchString(req.Task):
+	case !validTaskBase(req.Task):
 		return fmt.Errorf("%w: the task %q", ErrInvalidRequest, req.Task)
 	case req.Kind != "" || req.Number != 0 || req.Base != "" || req.Head != "":
 		return fmt.Errorf("%w: the task %q names an item too", ErrInvalidRequest, req.Task)
