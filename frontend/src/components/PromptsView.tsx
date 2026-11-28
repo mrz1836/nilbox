@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 
 import { brand } from '../generated/brand'
-import { alertChoices } from '../lib/alertPrompts'
+import { alertChoices, alertKindsText } from '../lib/alertPrompts'
 import { pickFileToOpen, pickFileToSave } from '../lib/dialogs'
 import { counted, fileDate, fileName } from '../lib/format'
 import { isFindKey, isPreviewKey, isSaveKey, useKeyDown } from '../lib/keys'
@@ -750,9 +750,16 @@ export function PromptsView({
           asked.prompt.starterKey !== ''
             ? `It’s a starter ${what}, and it won’t be added back.`
             : 'This can’t be undone.'
-        // A reply that is a default can go: the review then has no default reply.
+        // A reply that is a default can go: the review then has no default reply. So can a
+        // prompt that is a kind of security alert's default: the kind then falls back to
+        // another prompt that covers it.
         const slots = asked.prompt.usage.replies
-        const undefaulted = slots.length > 0 ? ` It stops being the default for ${replyDefaultsText(slots)}.` : ''
+        const alerts = asked.prompt.usage.alerts
+        const undefaulted =
+          (slots.length > 0 ? ` It stops being the default for ${replyDefaultsText(slots)}.` : '') +
+          (alerts.length > 0
+            ? ` It stops being the default for ${alertKindsText(alerts)}; another prompt that covers them takes its place, if there is one.`
+            : '')
 
         return {
           title: `Delete “${asked.prompt.nickname}”?`,
@@ -779,7 +786,8 @@ export function PromptsView({
                 <>
                   <p>A prompt can be deleted once nothing uses it as a default. Choose another default here first:</p>
                   <ul className="mt-2 list-disc pl-5 text-text">
-                    {usagePlaces(asked.prompt.usage).map((place) => (
+                    {/* A kind of security alert's default never keeps a prompt from going. */}
+                    {usagePlaces({ ...asked.prompt.usage, alerts: [] }).map((place) => (
                       <li key={place}>{place}</li>
                     ))}
                   </ul>

@@ -21,6 +21,7 @@ import type {
   Situation,
   SlotPlace,
 } from '../platform'
+import { alertKindInfo, alertKindsText } from './alertPrompts'
 import { counted } from './format'
 
 // LaunchOptions are what every launch control shares (LaunchControls): the coding agents,
@@ -240,9 +241,9 @@ export function usageCount(usage: PromptUsage): number {
 }
 
 // usageSummary says where a prompt is a default, as in "App default for pull requests ·
-// App default when checks fail · 2 orgs · 1 repo · acme-org’s prompt when it has
-// conflicts", or "Not a default anywhere". Several orgs' and repositories' situations are
-// counted, as in "A situation’s prompt in 3 places".
+// App default when checks fail · App default for Dependabot alerts · 2 orgs · 1 repo ·
+// acme-org’s prompt when it has conflicts", or "Not a default anywhere". Several orgs' and
+// repositories' situations are counted, as in "A situation’s prompt in 3 places".
 export function usageSummary(usage: PromptUsage): string {
   const parts: string[] = []
 
@@ -252,6 +253,10 @@ export function usageSummary(usage: PromptUsage): string {
 
   if (usage.slots.length > 0) {
     parts.push(`App default ${usage.slots.map(slotWhen).join(' and ')}`)
+  }
+
+  if (usage.alerts.length > 0) {
+    parts.push(`App default for ${alertKindsText(usage.alerts)}`)
   }
 
   const orgs = usage.orgs.length
@@ -300,13 +305,14 @@ export function routinePlaces(usage: PromptUsage): string[] {
 }
 
 // usagePlaces lists every place a prompt is a default, for a tooltip or a dialog: the
-// app's for a kind or a situation, as in "App default when checks fail", an org's or a
-// repository's for a kind, and an org's or a repository's for a situation, as in
-// "acme-org’s prompt when checks fail".
+// app's for a kind, a situation, or a kind of security alert, as in "App default when checks
+// fail", an org's or a repository's for a kind, and an org's or a repository's for a
+// situation, as in "acme-org’s prompt when checks fail".
 export function usagePlaces(usage: PromptUsage): string[] {
   return [
     ...usage.defaults.map((kind) => `App default for ${kindPlural(kind)}`),
     ...usage.slots.map((slot) => `App default ${slotWhen(slot)}`),
+    ...usage.alerts.map((kind) => `App default for ${alertKindInfo[kind].plural}`),
     ...usage.orgs.map((org) => `${org} (all repositories)`),
     ...usage.repos,
     ...usage.slotPlaces.map(slotPlaceText),

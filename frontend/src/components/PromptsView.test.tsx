@@ -1419,6 +1419,61 @@ describe('PromptsView prompts for security alerts', () => {
       'Values are for the sample alert.',
     )
   })
+
+  it('says a prompt is a kind of alert’s default, and that deleting it hands the kind on', async () => {
+    next = [...prompts(), ...alertPrompts().filter((p) => p.id !== 41)]
+    render(<Harness initial={[...prompts(), ...alertPrompts()]} securityOn />)
+    await waitForCheck()
+    await userEvent.click(library().getByRole('button', { name: /Fix security alert/ }))
+
+    const used = screen.getByText('App default for Dependabot alerts')
+    expect(used).toHaveAttribute('title', 'App default for Dependabot alerts')
+    expect(used.querySelector('svg')).not.toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: 'More actions for Fix security alert' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete…' }))
+
+    const dialog = within(screen.getByRole('dialog', { name: 'Delete “Fix security alert”?' }))
+    expect(
+      dialog.getByText(
+        'It’s a starter prompt, and it won’t be added back. It stops being the default for Dependabot alerts; ' +
+          'another prompt that covers them takes its place, if there is one.',
+      ),
+    ).toBeInTheDocument()
+
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete prompt' }))
+
+    expect(platform.deletePrompt).toHaveBeenCalledWith(41)
+    expect(await screen.findByText('Deleted “Fix security alert”.')).toBeInTheDocument()
+  })
+
+  it('says a prompt that is no kind of alert’s default is not a default anywhere', async () => {
+    render(<Harness initial={[...prompts(), ...alertPrompts()]} securityOn />)
+    await waitForCheck()
+    await userEvent.click(library().getByRole('button', { name: /Remove leaked secret/ }))
+
+    expect(screen.getByText('Not a default anywhere')).toBeInTheDocument()
+  })
+
+  it('shows why a default alert prompt can’t stop being one for alerts', async () => {
+    const refusal =
+      'It’s the default for Dependabot alerts, so it has to stay a prompt for security alerts. Choose another default for them in Settings → Launching first.'
+    platform.checkPrompt.mockImplementation((req) =>
+      Promise.resolve(
+        req.input.appliesTo === 'alert'
+          ? checkResult()
+          : checkResult({ fields: [{ field: 'appliesTo', message: refusal }] }),
+      ),
+    )
+    render(<Harness initial={[...prompts(), ...alertPrompts()]} securityOn />)
+    await waitForCheck()
+    await userEvent.click(library().getByRole('button', { name: /Fix security alert/ }))
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Pull requests' }))
+
+    expect(await screen.findByText(refusal)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  })
 })
 
 describe('PromptsView review replies', () => {
