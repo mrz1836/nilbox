@@ -181,7 +181,7 @@ func TestABugReportLeavesOutWhatItCantRead(t *testing.T) {
 
 	got := state.BugReportState(t.Context())
 
-	assert.Equal(t, otherSettings{}, state.otherSettings(t.Context()),
+	assert.Equal(t, otherSettings{}, state.otherSettings(t.Context(), true),
 		"the prompts, the profiles, and the launch defaults that can't be read are left out")
 
 	for _, part := range []string{"the default prompts", "the profiles", "the launch defaults"} {

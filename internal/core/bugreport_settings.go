@@ -255,9 +255,10 @@ func replyParts(d prompts.DefaultPrompts, library map[int64]prompts.Prompt) []st
 	return out
 }
 
-// launchPromptParts words the default prompt of each kind of item, each situation a
-// pull request can be in, and each kind of security alert, as the Launching page lists them.
-func launchPromptParts(d prompts.DefaultPrompts, library map[int64]prompts.Prompt) []string {
+// launchPromptParts words the default prompt of each kind of item and each situation a
+// pull request can be in, as the Launching page lists them, and, while the Security tab is
+// on (security), each kind of security alert's, which the page shows only then.
+func launchPromptParts(d prompts.DefaultPrompts, library map[int64]prompts.Prompt, security bool) []string {
 	parts := make([]string, 0, 6+len(prompts.AlertKinds()))
 	parts = append(parts,
 		"pull requests "+promptWords(d.PR, library), "issues "+promptWords(d.Issue, library),
@@ -265,6 +266,10 @@ func launchPromptParts(d prompts.DefaultPrompts, library map[int64]prompts.Promp
 		"changes requested "+promptWords(d.ChangesRequested, library),
 		"review again "+promptWords(d.Rereview, library),
 	)
+
+	if !security {
+		return parts
+	}
 
 	for _, kind := range prompts.AlertKinds() {
 		parts = append(parts, kind.Plural()+" "+promptWords(d.Alerts.For(kind), library))

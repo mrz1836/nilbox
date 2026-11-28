@@ -185,7 +185,7 @@ func TestABugReportWordsEveryDefaultPrompt(t *testing.T) {
 	library := map[int64]prompts.Prompt{7: {ID: 7, StarterKey: "review"}}
 	words := func(d prompts.DefaultPrompts) string {
 		return joined([]appinfo.StateSection{{
-			Title: "Prompts", Lines: append(replyParts(d, library), launchPromptParts(d, library)...),
+			Title: "Prompts", Lines: append(replyParts(d, library), launchPromptParts(d, library, true)...),
 		}})
 	}
 
@@ -214,4 +214,8 @@ func TestABugReportWordsEveryDefaultPrompt(t *testing.T) {
 	}
 
 	walk(reflect.ValueOf(&d).Elem(), "")
+
+	off := launchPromptParts(prompts.DefaultPrompts{Alerts: prompts.AlertDefaults{Dependabot: 7}}, library, false)
+	assert.NotContains(t, joined([]appinfo.StateSection{{Title: "Prompts", Lines: off}}), "alerts",
+		"while the Security tab is off, the report words no kind of alert's prompt")
 }

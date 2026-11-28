@@ -153,7 +153,7 @@ func privateOthers() otherSettings {
 	}
 
 	return otherSettings{
-		replies: replyParts(defaults, library), prompts: launchPromptParts(defaults, library),
+		replies: replyParts(defaults, library), prompts: launchPromptParts(defaults, library, true),
 		profiles: profileParts([]profiles.Profile{
 			{Agent: agent.Claude, Name: profiles.DefaultName, SignedIn: true},
 			{Agent: agent.Claude, Name: "employer-profile", Folder: "~/.claude_employer-profile", Missing: true},

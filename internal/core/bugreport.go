@@ -56,7 +56,7 @@ func (b bugReportState) BugReportState(ctx context.Context) []appinfo.StateSecti
 		if err != nil {
 			b.logger.WarnContext(ctx, "a bug report leaves out the settings", "error", err)
 		} else {
-			out = append(out, settingsSection(s, b.otherSettings(ctx)))
+			out = append(out, settingsSection(s, b.otherSettings(ctx, s.Security.Enabled)))
 			out = append(out, b.autopilotState(ctx, s.Autopilot)...)
 			prefs = s.Integrations
 		}
@@ -79,18 +79,19 @@ func (b bugReportState) BugReportState(ctx context.Context) []appinfo.StateSecti
 }
 
 // otherSettings reads the settings the settings service doesn't keep, every one of them a
-// local read: the default prompts and replies, the profiles, and the launch defaults. Each
+// local read: the default prompts and replies, the profiles, and the launch defaults, the
+// kinds of security alert's prompts only while the Security tab is on (security). Each
 // that can't be read is logged and left out.
-func (b bugReportState) otherSettings(ctx context.Context) otherSettings {
+func (b bugReportState) otherSettings(ctx context.Context, security bool) otherSettings {
 	other := otherSettings{profiles: b.profileParts(ctx), launchDefaults: b.launchDefaultsWords(ctx)}
-	other.replies, other.prompts = b.promptParts(ctx)
+	other.replies, other.prompts = b.promptParts(ctx, security)
 
 	return other
 }
 
-// promptParts words the default replies and the default prompts, or nothing when the
-// prompt library can't be read.
-func (b bugReportState) promptParts(ctx context.Context) (replies, launches []string) {
+// promptParts words the default replies and the default prompts, the kinds of security
+// alert's only while security, or nothing when the prompt library can't be read.
+func (b bugReportState) promptParts(ctx context.Context, security bool) (replies, launches []string) {
 	if b.prompts == nil {
 		return nil, nil
 	}
@@ -111,7 +112,7 @@ func (b bugReportState) promptParts(ctx context.Context) (replies, launches []st
 
 	library := promptsByID(list)
 
-	return replyParts(defaults, library), launchPromptParts(defaults, library)
+	return replyParts(defaults, library), launchPromptParts(defaults, library, security)
 }
 
 // profileParts counts the profiles, or says nothing when they can't be read.
