@@ -34,10 +34,13 @@ var (
 	// repository": no alert of that kind can be open there. It wraps GitHub's answer.
 	ErrAlertsDisabled = errors.New("the alerts are off for the repository")
 
-	// ErrAlertsRefused is returned when GitHub answers a scanning read 403 for any other
-	// reason than its rate limits or the token itself, as for an account without access
-	// to the alerts, or an organization's SAML single sign-on the token wasn't authorized
-	// for: what is open there is unknown, never none. It wraps GitHub's answer.
+	// ErrAlertsRefused is returned when GitHub answers a scanning read 403 or 404 for any
+	// other reason than its rate limits or the token itself: an account without access to
+	// the alerts, which GitHub may answer 404 to hide them, as it hides a repository; an
+	// organization's SAML single sign-on the token wasn't authorized for; or a scope the
+	// token lacks, which a *ScopeError in its chain names (ErrScopeRefused). What is open
+	// there is unknown, never none. The sweep asks only about repositories it knows, so a
+	// 404 is never read as one gone. It wraps GitHub's answer.
 	ErrAlertsRefused = errors.New("GitHub refused to show the repository's alerts")
 )
 
@@ -150,8 +153,9 @@ type SecretScanningAlert struct {
 // PurposeSecurityCodeScanning), sent with etag, the ETag the last answer carried (""
 // for none). While nothing changed GitHub answers 304, which costs nothing and returns
 // ErrNotModified: the last answer still holds. A repository with code scanning off is
-// ErrAlertsDisabled, one GitHub refuses the alerts of ErrAlertsRefused, and one it can't
-// find, or hides from the token, ErrRepositoryNotFound.
+// ErrAlertsDisabled, and one GitHub refuses or hides the alerts of, a 404 included,
+// ErrAlertsRefused, with a *ScopeError in its chain when the token lacks a scope GitHub
+// takes the read with.
 func (c *Client) CodeScanningAlerts(
 	ctx context.Context, tok Token, r repo.Name, etag string,
 ) (*AlertList[CodeScanningAlert], error) {
@@ -224,25 +228,28 @@ func listAlerts[W, T any](
 }
 
 // scanningError names what a refused scanning read's err says: the feature off
-// (ErrAlertsDisabled), the alerts refused (ErrAlertsRefused), or the repository not found
-// (ErrRepositoryNotFound), each wrapping err. A 304, a rate limit, a token GitHub refused,
-// and any other answer are err as it is.
+// (ErrAlertsDisabled), or the alerts refused or hidden (ErrAlertsRefused), for want of a
+// scope (a *ScopeError, wrapping err) or any other reason, each wrapping err. A 304, a
+// rate limit, a token GitHub refused, and any other answer are err as it is.
 func scanningError(err error) error {
 	status, ok := errors.AsType[*StatusError](err)
 	if !ok || IsBadCredentials(err) || RateLimited(err) {
 		return err
 	}
 
-	switch {
-	case (status.StatusCode == http.StatusForbidden || status.StatusCode == http.StatusNotFound) && featureOff(status.Message):
-		return fmt.Errorf("%w: %w", ErrAlertsDisabled, err)
-	case status.StatusCode == http.StatusForbidden:
-		return fmt.Errorf("%w: %w", ErrAlertsRefused, err)
-	case status.StatusCode == http.StatusNotFound:
-		return fmt.Errorf("%w: %w", ErrRepositoryNotFound, err)
-	default:
+	if status.StatusCode != http.StatusForbidden && status.StatusCode != http.StatusNotFound {
 		return err
 	}
+
+	if featureOff(status.Message) {
+		return fmt.Errorf("%w: %w", ErrAlertsDisabled, err)
+	}
+
+	if accepted, missing := status.MissingScope(); missing {
+		return fmt.Errorf("%w: %w", ErrAlertsRefused, &ScopeError{Accepted: accepted, Err: err})
+	}
+
+	return fmt.Errorf("%w: %w", ErrAlertsRefused, err)
 }
 
 // featureOff reports whether message, GitHub's words in a refusal, says a feature is off

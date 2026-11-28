@@ -1,6 +1,11 @@
 package githubtest
 
-import "github.com/mrz1836/nilbox/internal/repo"
+import (
+	"fmt"
+	"strings"
+
+	"github.com/mrz1836/nilbox/internal/repo"
+)
 
 // The Security tab's fixtures: GitHub's answers to the three security reads
 // (github.Client's SecurityAlerts, CodeScanningAlerts, and SecretScanningAlerts). They are
@@ -22,10 +27,12 @@ const (
 )
 
 // SecurityRepos are the repositories SecurityAlertsAnswer answers, in the order a
-// SecurityAlerts read of them asks (r0 to r5): one with three open alerts and fix
-// branches, one archived with Dependabot alerts off, one GitHub can't resolve, one whose
-// alerts GitHub refuses, one with more open alerts than the read lists, and one behind an
-// organization's SAML single sign-on.
+// SecurityAlerts read of them asks (r0 to r7, each with its setting under e0 to e7): one
+// with three open alerts and fix branches; one archived with Dependabot alerts off; one
+// GitHub can't resolve; one whose alerts GitHub refuses; one with more open alerts than the
+// read lists, whose setting GitHub refuses; one behind an organization's SAML single
+// sign-on; one GitHub answered in part, an alert of it null with an error; and one whose
+// alerts GitHub refuses for want of a scope.
 func SecurityRepos() []repo.Name {
 	return []repo.Name{
 		{Owner: acmeOrg, Repo: "example-repo"},
@@ -34,6 +41,8 @@ func SecurityRepos() []repo.Name {
 		{Owner: acmeOrg, Repo: "locked-repo"},
 		{Owner: octoUser, Repo: "busy-repo"},
 		{Owner: "octo-org", Repo: "example-repo"},
+		{Owner: acmeOrg, Repo: "partial-repo"},
+		{Owner: acmeOrg, Repo: "scoped-repo"},
 	}
 }
 
@@ -50,10 +59,10 @@ func SecurityFixBranches() map[string][]string {
 // SecurityAlertsAnswer is GitHub's answer to one SecurityAlerts query about
 // SecurityRepos, with SecurityFixBranches. Its first repository's alerts are a high one on
 // a runtime dependency with Dependabot's pull request open, a critical one on a
-// development dependency Dependabot couldn't update, a low one with no patched version and
-// nothing from Dependabot, and a null node.
+// development dependency Dependabot couldn't update, and a low one with no patched version
+// and nothing from Dependabot.
 func SecurityAlertsAnswer() []byte {
-	return []byte(securityAlertsAnswer)
+	return []byte(strings.Replace(securityAlertsAnswer, busyAlertsMarker, busyAlerts(), 1))
 }
 
 // CodeScanningAnswer is GitHub's answer to a CodeScanningAlerts read of
@@ -94,7 +103,6 @@ const (
 const securityAlertsAnswer = `{
     "data": {
         "r0": {
-            "hasVulnerabilityAlertsEnabled": true,
             "isArchived": false,
             "defaultBranchRef": {
                 "target": {
@@ -216,8 +224,7 @@ const securityAlertsAnswer = `{
                             "firstPatchedVersion": null
                         },
                         "dependabotUpdate": null
-                    },
-                    null
+                    }
                 ]
             },
             "f0": {
@@ -244,8 +251,10 @@ const securityAlertsAnswer = `{
                 "nodes": []
             }
         },
+        "e0": {
+            "hasVulnerabilityAlertsEnabled": true
+        },
         "r1": {
-            "hasVulnerabilityAlertsEnabled": false,
             "isArchived": true,
             "defaultBranchRef": null,
             "vulnerabilityAlerts": {
@@ -256,9 +265,12 @@ const securityAlertsAnswer = `{
                 "nodes": []
             }
         },
+        "e1": {
+            "hasVulnerabilityAlertsEnabled": false
+        },
         "r2": null,
+        "e2": null,
         "r3": {
-            "hasVulnerabilityAlertsEnabled": true,
             "isArchived": false,
             "defaultBranchRef": {
                 "target": {
@@ -267,8 +279,10 @@ const securityAlertsAnswer = `{
             },
             "vulnerabilityAlerts": null
         },
+        "e3": {
+            "hasVulnerabilityAlertsEnabled": true
+        },
         "r4": {
-            "hasVulnerabilityAlertsEnabled": true,
             "isArchived": false,
             "defaultBranchRef": {
                 "target": {
@@ -281,10 +295,229 @@ const securityAlertsAnswer = `{
                     "hasNextPage": true
                 },
                 "nodes": [
+                    busy-alerts
+                ]
+            },
+            "f0": {
+                "nodes": [
                     {
-                        "number": 101,
-                        "createdAt": "2026-11-25T10:30:00Z",
+                        "number": 77,
+                        "state": "OPEN",
+                        "mergedAt": null,
+                        "isCrossRepository": true
+                    }
+                ]
+            }
+        },
+        "e4": null,
+        "r5": null,
+        "e5": null,
+        "r6": {
+            "isArchived": false,
+            "defaultBranchRef": {
+                "target": {
+                    "oid": "4444444444444444444444444444444444444444"
+                }
+            },
+            "vulnerabilityAlerts": {
+                "totalCount": 2,
+                "pageInfo": {
+                    "hasNextPage": false
+                },
+                "nodes": [
+                    {
+                        "number": 3,
+                        "createdAt": "2026-11-26T15:45:00Z",
                         "vulnerableManifestPath": "go.mod",
+                        "vulnerableRequirements": "= 0.30.0",
+                        "dependencyScope": "RUNTIME",
+                        "securityAdvisory": {
+                            "ghsaId": "GHSA-2c7w-hx9m-q4vf",
+                            "summary": "Excessive memory use in an HTTP/2 server",
+                            "severity": "HIGH",
+                            "permalink": "https://github.com/advisories/GHSA-2c7w-hx9m-q4vf",
+                            "identifiers": [
+                                {
+                                    "type": "GHSA",
+                                    "value": "GHSA-2c7w-hx9m-q4vf"
+                                },
+                                {
+                                    "type": "CVE",
+                                    "value": "CVE-2026-41234"
+                                }
+                            ]
+                        },
+                        "securityVulnerability": {
+                            "vulnerableVersionRange": "< 0.31.0",
+                            "package": {
+                                "name": "golang.org/x/net",
+                                "ecosystem": "GO"
+                            },
+                            "firstPatchedVersion": {
+                                "identifier": "0.31.0"
+                            }
+                        },
+                        "dependabotUpdate": null
+                    },
+                    null
+                ]
+            }
+        },
+        "e6": {
+            "hasVulnerabilityAlertsEnabled": true
+        },
+        "r7": {
+            "isArchived": false,
+            "defaultBranchRef": {
+                "target": {
+                    "oid": "5555555555555555555555555555555555555555"
+                }
+            },
+            "vulnerabilityAlerts": null
+        },
+        "e7": {
+            "hasVulnerabilityAlertsEnabled": true
+        },
+        "rateLimit": {
+            "cost": 1
+        }
+    },
+    "errors": [
+        {
+            "type": "NOT_FOUND",
+            "path": [
+                "r2"
+            ],
+            "locations": [
+                {
+                    "line": 20,
+                    "column": 3
+                }
+            ],
+            "message": "Could not resolve to a Repository with the name 'acme-org/gone-repo'."
+        },
+        {
+            "type": "NOT_FOUND",
+            "path": [
+                "e2"
+            ],
+            "locations": [
+                {
+                    "line": 23,
+                    "column": 3
+                }
+            ],
+            "message": "Could not resolve to a Repository with the name 'acme-org/gone-repo'."
+        },
+        {
+            "type": "FORBIDDEN",
+            "path": [
+                "r3",
+                "vulnerabilityAlerts"
+            ],
+            "locations": [
+                {
+                    "line": 54,
+                    "column": 3
+                }
+            ],
+            "message": "Resource not accessible by personal access token"
+        },
+        {
+            "type": "FORBIDDEN",
+            "path": [
+                "e4",
+                "hasVulnerabilityAlertsEnabled"
+            ],
+            "locations": [
+                {
+                    "line": 31,
+                    "column": 56
+                }
+            ],
+            "message": "Resource not accessible by personal access token"
+        },
+        {
+            "type": "FORBIDDEN",
+            "path": [
+                "r5"
+            ],
+            "locations": [
+                {
+                    "line": 32,
+                    "column": 3
+                }
+            ],
+            "message": "Resource protected by organization SAML enforcement. You must grant your Personal Access token access to this organization."
+        },
+        {
+            "type": "FORBIDDEN",
+            "path": [
+                "e5"
+            ],
+            "locations": [
+                {
+                    "line": 35,
+                    "column": 3
+                }
+            ],
+            "message": "Resource protected by organization SAML enforcement. You must grant your Personal Access token access to this organization."
+        },
+        {
+            "path": [
+                "r6",
+                "vulnerabilityAlerts",
+                "nodes",
+                1
+            ],
+            "locations": [
+                {
+                    "line": 54,
+                    "column": 5
+                }
+            ],
+            "message": "Something went wrong while executing your query. Please include the request ID when reporting this issue."
+        },
+        {
+            "type": "INSUFFICIENT_SCOPES",
+            "path": [
+                "r7",
+                "vulnerabilityAlerts"
+            ],
+            "locations": [
+                {
+                    "line": 54,
+                    "column": 3
+                }
+            ],
+            "message": "Your token has not been granted the required scopes to execute this query. The 'vulnerabilityAlerts' field requires one of the following scopes: ['repo'], but your token has only been granted the: ['read:org'] scopes. Please modify your token's scopes at: https://github.com/settings/tokens."
+        }
+    ]
+}
+`
+
+// busyAlertsMarker stands in securityAlertsAnswer for octo-user/busy-repo's alerts, which
+// busyAlerts writes.
+const busyAlertsMarker = "busy-alerts"
+
+// busyAlerts is the first 30 of octo-user/busy-repo's 42 open alerts, the most a read
+// lists: one advisory, raised on each service's own go.mod of a repository that holds many.
+func busyAlerts() string {
+	nodes := make([]string, 0, 30)
+	for i := range 30 {
+		nodes = append(nodes, strings.TrimSpace(fmt.Sprintf(busyAlert, 101+i, i+1)))
+	}
+
+	return strings.Join(nodes, ",\n                    ")
+}
+
+// busyAlert is one of busyAlerts', with its number and its service's number in place of its
+// verbs.
+const busyAlert = `
+                    {
+                        "number": %d,
+                        "createdAt": "2026-11-25T10:30:00Z",
+                        "vulnerableManifestPath": "services/svc-%02d/go.mod",
                         "vulnerableRequirements": "= 0.44.0",
                         "dependencyScope": "RUNTIME",
                         "securityAdvisory": {
@@ -315,67 +548,6 @@ const securityAlertsAnswer = `{
                         },
                         "dependabotUpdate": null
                     }
-                ]
-            },
-            "f0": {
-                "nodes": [
-                    {
-                        "number": 77,
-                        "state": "OPEN",
-                        "mergedAt": null,
-                        "isCrossRepository": true
-                    }
-                ]
-            }
-        },
-        "r5": null,
-        "rateLimit": {
-            "cost": 1
-        }
-    },
-    "errors": [
-        {
-            "type": "NOT_FOUND",
-            "path": [
-                "r2"
-            ],
-            "locations": [
-                {
-                    "line": 18,
-                    "column": 3
-                }
-            ],
-            "message": "Could not resolve to a Repository with the name 'acme-org/gone-repo'."
-        },
-        {
-            "type": "FORBIDDEN",
-            "path": [
-                "r3",
-                "vulnerabilityAlerts"
-            ],
-            "locations": [
-                {
-                    "line": 33,
-                    "column": 5
-                }
-            ],
-            "message": "Resource not accessible by personal access token"
-        },
-        {
-            "type": "FORBIDDEN",
-            "path": [
-                "r5"
-            ],
-            "locations": [
-                {
-                    "line": 43,
-                    "column": 3
-                }
-            ],
-            "message": "Resource protected by organization SAML enforcement. You must grant your Personal Access token access to this organization."
-        }
-    ]
-}
 `
 
 // codeScanningAnswer is CodeScanningAnswer's text.
@@ -407,7 +579,7 @@ const codeScanningAnswer = `[
         },
         "most_recent_instance": {
             "ref": "refs/heads/master",
-            "analysis_key": ".github/workflows/fortress.yml:osv-scanner",
+            "analysis_key": ".github/workflows/scan.yml:osv-scanner",
             "environment": "{}",
             "category": "osv-scanner",
             "state": "open",

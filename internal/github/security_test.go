@@ -3,6 +3,7 @@ package github_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -212,7 +213,7 @@ func TestSecurityAlertsReadsEachRepository(t *testing.T) {
 	require.NoError(t, err)
 
 	queries, _ := fake.sent()
-	require.Len(t, queries, 1, "six repositories are one query")
+	require.Len(t, queries, 1, "eight repositories are one query")
 	assert.Contains(t, queries[0], `r0: repository(owner: "acme-org", name: "example-repo") {`)
 	assert.Contains(t, queries[0], `f2: pullRequests(headRefName: "worktree-sec-lib-2026-11-28", first: 1,`)
 	assert.Contains(t, queries[0], `r4: repository(owner: "octo-user", name: "busy-repo") {
@@ -220,18 +221,20 @@ func TestSecurityAlertsReadsEachRepository(t *testing.T) {
     f0: pullRequests(headRefName: "worktree-sec-crypto-2026-11-25", first: 1,`)
 	assert.Contains(t, queries[0], `r5: repository(owner: "octo-org", name: "example-repo") {
     ...SecurityRepoFields
-  }`)
+  }
+  e5: repository(owner: "octo-org", name: "example-repo") { hasVulnerabilityAlertsEnabled }`,
+		"whether its alerts are on is asked apart, under the repository's other alias")
 
 	assert.Equal(t, 1, spentOn(rates, github.PurposeSecurityDependabot), "the query costs what it reports, for the Dependabot read")
 
 	require.Len(t, got, len(repos), "every repository asked about has an answer")
 
 	assert.Equal(t, github.RepoAlerts{
-		Repo: repos[0], Read: github.AlertsListed, Enabled: true,
+		Repo: repos[0], Read: github.AlertsListed, Enabled: github.AlertsTurnedOn,
 		DefaultBranchOID: "1111111111111111111111111111111111111111", Open: 3,
 		Alerts: []github.DependabotAlert{
 			{
-				Number: 7, CreatedAt: nov(20, 9, 15, 0),
+				Number: 7, CreatedAt: nov(20, 9, 15, 0), URL: "https://github.com/acme-org/example-repo/security/dependabot/7",
 				GHSA: "GHSA-2c7w-hx9m-q4vf", CVEs: []string{"CVE-2026-41234"},
 				Summary: "Excessive memory use in an HTTP/2 server", Severity: "HIGH",
 				AdvisoryURL: "https://github.com/advisories/GHSA-2c7w-hx9m-q4vf",
@@ -242,7 +245,7 @@ func TestSecurityAlertsReadsEachRepository(t *testing.T) {
 				},
 			},
 			{
-				Number: 8, CreatedAt: nov(27, 14, 2, 30),
+				Number: 8, CreatedAt: nov(27, 14, 2, 30), URL: "https://github.com/acme-org/example-repo/security/dependabot/8",
 				GHSA: "GHSA-8m4q-rv3w-p9jc", CVEs: []string{"CVE-2026-50011"},
 				Summary: "Code injection when parsing untrusted documents", Severity: "CRITICAL",
 				AdvisoryURL: "https://github.com/advisories/GHSA-8m4q-rv3w-p9jc",
@@ -253,7 +256,7 @@ func TestSecurityAlertsReadsEachRepository(t *testing.T) {
 				},
 			},
 			{
-				Number: 9, CreatedAt: nov(28, 8, 0, 0),
+				Number: 9, CreatedAt: nov(28, 8, 0, 0), URL: "https://github.com/acme-org/example-repo/security/dependabot/9",
 				GHSA: "GHSA-w5xh-c3jq-7f2r", CVEs: []string{},
 				Summary: "Unbounded recursion in the template parser", Severity: "LOW",
 				AdvisoryURL: "https://github.com/advisories/GHSA-w5xh-c3jq-7f2r",
@@ -267,29 +270,35 @@ func TestSecurityAlertsReadsEachRepository(t *testing.T) {
 			},
 			"worktree-sec-yaml-2026-11-27": {Number: 46, State: github.StateOpen, HeadRef: "worktree-sec-yaml-2026-11-27"},
 		},
-	}, got[repos[0].Key()], "a null node is dropped, and a fix branch with no pull request is left out")
+	}, got[repos[0].Key()], "a fix branch with no pull request is left out")
 
 	assert.Equal(t, github.RepoAlerts{
-		Repo: repos[1], Read: github.AlertsListed, Archived: true,
+		Repo: repos[1], Read: github.AlertsListed, Enabled: github.AlertsTurnedOff, Archived: true,
 		Alerts: []github.DependabotAlert{}, FixPulls: map[string]github.AlertPull{},
 	}, got[repos[1].Key()], "alerts off list none, and say so")
 
 	assert.Equal(t, github.RepoAlerts{
-		Repo: repos[2], Read: github.AlertsRepoNotFound,
+		Repo: repos[2], Read: github.AlertsRepoNotFound, Enabled: github.AlertsSettingUnknown,
 		Problem: "Could not resolve to a Repository with the name 'acme-org/gone-repo'.",
 		Alerts:  []github.DependabotAlert{}, FixPulls: map[string]github.AlertPull{},
 	}, got[repos[2].Key()], "a repository GitHub can't resolve is told apart from one with none open")
 
 	assert.Equal(t, github.RepoAlerts{
-		Repo: repos[3], Read: github.AlertsRefused, Problem: "Resource not accessible by personal access token",
-		Alerts: []github.DependabotAlert{}, FixPulls: map[string]github.AlertPull{},
-	}, got[repos[3].Key()], "alerts GitHub refused are unknown, never none")
+		Repo: repos[3], Read: github.AlertsRefused, Enabled: github.AlertsTurnedOn,
+		Problem: "Resource not accessible by personal access token",
+		Alerts:  []github.DependabotAlert{}, FixPulls: map[string]github.AlertPull{},
+	}, got[repos[3].Key()], "alerts GitHub refused are unknown, never none, though their setting was read")
 
 	busy := got[repos[4].Key()]
-	assert.Equal(t, github.AlertsListed, busy.Read)
+	assert.Equal(t, github.AlertsListed, busy.Read, "a refused setting leaves the alerts readable")
+	assert.Equal(t, github.AlertsSettingUnknown, busy.Enabled)
+	assert.False(t, busy.Partial, "a refused setting is no part of the alerts")
 	assert.True(t, busy.Truncated, "more open than the read lists")
 	assert.Equal(t, 42, busy.Open)
-	require.Len(t, busy.Alerts, 1)
+	require.Len(t, busy.Alerts, 30, "the most the read lists")
+	assert.Equal(t, 101, busy.Alerts[0].Number)
+	assert.Equal(t, "services/svc-01/go.mod", busy.Alerts[0].ManifestPath)
+	assert.Equal(t, "services/svc-30/go.mod", busy.Alerts[29].ManifestPath)
 	assert.Equal(t, "MODERATE", busy.Alerts[0].Severity)
 	assert.Nil(t, busy.Alerts[0].DependabotPull)
 	assert.Empty(t, busy.FixPulls, "a fork's pull request is never taken for the fix's")
@@ -297,14 +306,152 @@ func TestSecurityAlertsReadsEachRepository(t *testing.T) {
 
 	sso := got[repos[5].Key()]
 	assert.Equal(t, github.AlertsRefused, sso.Read, "a repository the organization's single sign-on hides is refused")
+	assert.Equal(t, github.AlertsSettingUnknown, sso.Enabled)
 	assert.Contains(t, sso.Problem, "SAML enforcement")
+
+	partial := got[repos[6].Key()]
+	assert.Equal(t, github.AlertsListed, partial.Read)
+	assert.True(t, partial.Partial, "an alert GitHub left null with an error is part of the list unanswered")
+	assert.Equal(t, 2, partial.Open)
+	require.Len(t, partial.Alerts, 1, "what did come back is kept")
+	assert.Equal(t, "GHSA-2c7w-hx9m-q4vf", partial.Alerts[0].GHSA)
+	assert.Contains(t, partial.Problem, "Something went wrong")
+
+	scoped := got[repos[7].Key()]
+	assert.Equal(t, github.AlertsNeedScope, scoped.Read, "a refusal for want of a scope is told apart")
+	assert.Contains(t, scoped.Problem, "requires one of the following scopes: ['repo']")
+	assert.Empty(t, scoped.Alerts)
 }
 
-// repositoryAliases finds each repository a Dependabot query asks about, by its alias.
-var repositoryAliases = regexp.MustCompile(`(r\d+): repository\(owner: "([^"]+)", name: "([^"]+)"\)`)
+// listedRepo is a Dependabot query's answer about one repository whose alerts are nodes,
+// of which GitHub counts total and has no next page.
+func listedRepo(total int, nodes string) string {
+	return `{"isArchived": false, "defaultBranchRef": null,
+		"vulnerabilityAlerts": {"totalCount": ` + strconv.Itoa(total) + `, "pageInfo": {"hasNextPage": false}, "nodes": [` + nodes + `]}}`
+}
+
+// listedAlert is an alert's node, numbered number, with advisory as its advisory's JSON.
+func listedAlert(number int, advisory string) string {
+	return `{"number": ` + strconv.Itoa(number) + `, "createdAt": "2026-11-20T09:15:00Z", "securityAdvisory": ` + advisory + `}`
+}
+
+func TestSecurityAlertsSayWhenGitHubAnsweredARepositoryInPart(t *testing.T) {
+	t.Parallel()
+
+	const advisory = `{"ghsaId": "GHSA-2c7w-hx9m-q4vf", "identifiers": []}`
+
+	tests := []struct {
+		name, r0, errors string
+
+		// listed is how many alerts the answer keeps, partial whether it is Partial, and
+		// problem what Problem holds.
+		listed  int
+		partial bool
+		problem string
+	}{
+		{
+			name: "every alert there", r0: listedRepo(2, listedAlert(1, advisory)+", "+listedAlert(2, advisory)),
+			listed: 2,
+		},
+		{
+			name: "a null node and no error", r0: listedRepo(2, listedAlert(1, advisory)+", null"),
+			listed: 1, partial: true,
+		},
+		{
+			name: "fewer alerts than GitHub counts", r0: listedRepo(3, listedAlert(1, advisory)),
+			listed: 1, partial: true,
+		},
+		{
+			name: "an alert with a null advisory, and the error", r0: listedRepo(2, listedAlert(1, advisory)+", "+listedAlert(2, "null")),
+			errors: `[{"type": "FORBIDDEN", "path": ["r0", "vulnerabilityAlerts", "nodes", 1, "securityAdvisory"], "message": "Refused"}]`,
+			listed: 1, partial: true, problem: "Refused",
+		},
+		{
+			name: "an advisory without a GHSA ID", r0: listedRepo(1, listedAlert(1, `{"ghsaId": "", "identifiers": []}`)),
+			listed: 0, partial: true,
+		},
+		{
+			name:   "an advisory whose GHSA ID is only among its identifiers",
+			r0:     listedRepo(1, listedAlert(1, `{"ghsaId": "", "identifiers": [{"type": "GHSA", "value": "GHSA-8m4q-rv3w-p9jc"}]}`)),
+			listed: 1,
+		},
+		{
+			name: "an error on a fix branch", r0: listedRepo(0, ""),
+			errors:  `[{"path": ["r0", "f0"], "message": "Something went wrong"}]`,
+			partial: true, problem: "Something went wrong",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			body := `{"data": {"r0": ` + tt.r0 + `, "e0": {"hasVulnerabilityAlertsEnabled": true}, "rateLimit": {"cost": 1}}`
+			if tt.errors != "" {
+				body += `, "errors": ` + tt.errors
+			}
+
+			client, _, _ := securityClient(t, func(w http.ResponseWriter, _ *http.Request, _ string) {
+				answerWith(w, http.StatusOK, body+"}", nil)
+			})
+
+			got, err := client.SecurityAlerts(t.Context(), tok(), []repo.Name{exampleRepo()},
+				map[string][]string{"acme-org/example-repo": {"worktree-sec-a"}})
+			require.NoError(t, err)
+
+			answer := got[exampleRepo().Key()]
+			assert.Equal(t, github.AlertsListed, answer.Read)
+			assert.Equal(t, tt.partial, answer.Partial)
+			assert.Equal(t, tt.problem, answer.Problem)
+			require.Len(t, answer.Alerts, tt.listed)
+
+			for _, alert := range answer.Alerts {
+				assert.NotEmpty(t, alert.GHSA, "an alert is never kept without its advisory's GHSA ID")
+			}
+		})
+	}
+}
+
+func TestSecurityAlertsTellARefusalForWantOfAScope(t *testing.T) {
+	t.Parallel()
+
+	client, _, _ := securityClient(t, func(w http.ResponseWriter, _ *http.Request, _ string) {
+		answerWith(w, http.StatusOK, `{"data": null, "errors": [{"type": "INSUFFICIENT_SCOPES", "path": ["r0"],
+			"message": "Your token has not been granted the required scopes to execute this query."}]}`, nil)
+	})
+
+	got, err := client.SecurityAlerts(t.Context(), tok(), []repo.Name{exampleRepo()}, nil)
+	require.ErrorIs(t, err, github.ErrScopeRefused, "a whole query refused for want of a scope says so")
+	require.ErrorIs(t, err, github.ErrGraphQL)
+	assert.Nil(t, got)
+
+	client, _, _ = securityClient(t, func(w http.ResponseWriter, _ *http.Request, _ string) {
+		answerWith(w, http.StatusOK, `{"data": null, "errors": [{"type": "NOT_FOUND", "path": ["r0"], "message": "Could not resolve"}]}`, nil)
+	})
+
+	_, err = client.SecurityAlerts(t.Context(), tok(), []repo.Name{exampleRepo()}, nil)
+	require.ErrorIs(t, err, github.ErrGraphQL)
+	require.NotErrorIs(t, err, github.ErrScopeRefused, "any other refusal doesn't")
+}
+
+func TestDependabotAlertURL(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "https://github.com/acme-org/example-repo/security/dependabot/7", github.DependabotAlertURL(exampleRepo(), 7))
+	assert.Equal(t, "https://github.com/acme-org/example.repo_2/security/dependabot/12",
+		github.DependabotAlertURL(repo.Name{Owner: "acme-org", Repo: "example.repo_2"}, 12))
+}
+
+// repositoryAliases finds each repository a Dependabot query asks about, by its alias, and
+// settingAliases each of the aliases asking whether a repository's alerts are on.
+var (
+	repositoryAliases = regexp.MustCompile(`(r\d+): repository\(owner: "([^"]+)", name: "([^"]+)"\)`)
+	settingAliases    = regexp.MustCompile(`(e\d+): repository\(`)
+)
 
 // answerEachRepository answers a Dependabot query with every repository it asks about
-// listed, none open, at a cost of one point, and returns the names it asked about.
+// listed, none open, its alerts on, at a cost of one point, and returns the names it asked
+// about.
 func answerEachRepository(t *testing.T, w http.ResponseWriter, query string) []string {
 	t.Helper()
 
@@ -315,9 +462,13 @@ func answerEachRepository(t *testing.T, w http.ResponseWriter, query string) []s
 	for _, m := range asked {
 		names = append(names, m[2]+"/"+m[3])
 		data[m[1]] = map[string]any{
-			"hasVulnerabilityAlertsEnabled": true, "isArchived": false, "defaultBranchRef": nil,
+			"isArchived": false, "defaultBranchRef": nil,
 			"vulnerabilityAlerts": map[string]any{"totalCount": 0, "pageInfo": map[string]bool{"hasNextPage": false}, "nodes": []any{}},
 		}
+	}
+
+	for _, m := range settingAliases.FindAllStringSubmatch(query, -1) {
+		data[m[1]] = map[string]bool{"hasVulnerabilityAlertsEnabled": true}
 	}
 
 	// A handler runs off the test's goroutine, so it may not stop the test.
@@ -334,53 +485,104 @@ func answerEachRepository(t *testing.T, w http.ResponseWriter, query string) []s
 	return names
 }
 
-func TestSecurityAlertsAsksFiftyRepositoriesAQuery(t *testing.T) {
+// numberedRepos are n repositories of acme-org, repo-000 on.
+func numberedRepos(n int) []repo.Name {
+	out := make([]repo.Name, 0, n)
+	for i := range n {
+		out = append(out, repo.Name{Owner: "acme-org", Repo: fmt.Sprintf("repo-%03d", i)})
+	}
+
+	return out
+}
+
+// fixBranchesOf names n fix branches of r.
+func fixBranchesOf(r repo.Name, n int) map[string][]string {
+	branches := make([]string, 0, n)
+	for i := range n {
+		branches = append(branches, fmt.Sprintf("worktree-sec-%03d", i))
+	}
+
+	return map[string][]string{r.Key(): branches}
+}
+
+// sentQuery is how big one Dependabot query the fake GitHub received was.
+type sentQuery struct {
+	repos, connections int
+}
+
+func TestSecurityAlertsAskAtMostFiftyRepositoriesAndAHundredConnectionsAQuery(t *testing.T) {
 	t.Parallel()
 
-	var (
-		mu    sync.Mutex
-		sizes []int
-		asked = map[string]int{}
-	)
+	repos := numberedRepos(100)
 
-	client, fake, rates := securityClient(t, func(w http.ResponseWriter, _ *http.Request, query string) {
-		names := answerEachRepository(t, w, query)
-
-		mu.Lock()
-		defer mu.Unlock()
-
-		sizes = append(sizes, len(names))
-		for _, name := range names {
-			asked[name]++
-		}
-	})
-
-	repos := make([]repo.Name, 0, 99)
-	for i := range 99 {
-		repos = append(repos, repo.Name{Owner: "acme-org", Repo: fmt.Sprintf("repo-%02d", i)})
+	tests := []struct {
+		name  string
+		repos []repo.Name
+		fixes map[string][]string
+		want  []sentQuery
+	}{
+		{name: "50 repositories", repos: repos[:50], want: []sentQuery{{50, 50}}},
+		{name: "51 repositories", repos: repos[:51], want: []sentQuery{{50, 50}, {1, 1}}},
+		{name: "99 repositories", repos: repos[:99], want: []sentQuery{{50, 50}, {49, 49}}},
+		{name: "100 repositories", repos: repos, want: []sentQuery{{50, 50}, {50, 50}}},
+		{
+			name: "fix branches that fill a query", repos: repos[:50], fixes: fixBranchesOf(repos[0], 60),
+			want: []sentQuery{{40, 100}, {10, 10}},
+		},
+		{
+			name: "fix branches one past a query", repos: repos[:41], fixes: fixBranchesOf(repos[40], 60),
+			want: []sentQuery{{40, 40}, {1, 61}},
+		},
+		{
+			name: "a repository whose fix branches alone pass a query", repos: repos[:3], fixes: fixBranchesOf(repos[1], 120),
+			want: []sentQuery{{1, 1}, {1, 121}, {1, 1}},
+		},
 	}
 
-	got, err := client.SecurityAlerts(t.Context(), tok(), repos, nil)
-	require.NoError(t, err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	assert.Equal(t, 2, fake.calls.Count(graphQLCall), "99 repositories are exactly two queries")
-	assert.Equal(t, 2, fake.calls.Len(), "and nothing else")
+			var (
+				mu    sync.Mutex
+				sent  []sentQuery
+				asked = map[string]int{}
+			)
 
-	slices.Sort(sizes)
-	assert.Equal(t, []int{49, 50}, sizes, "50 repositories a query")
-	assert.Len(t, asked, 99)
+			client, fake, rates := securityClient(t, func(w http.ResponseWriter, _ *http.Request, query string) {
+				names := answerEachRepository(t, w, query)
 
-	for name, n := range asked {
-		assert.Equal(t, 1, n, "%s is asked about once", name)
+				mu.Lock()
+				defer mu.Unlock()
+
+				sent = append(sent, sentQuery{
+					repos: len(names), connections: strings.Count(query, "...SecurityRepoFields") + strings.Count(query, "pullRequests("),
+				})
+
+				for _, name := range names {
+					asked[name]++
+				}
+			})
+
+			got, err := client.SecurityAlerts(t.Context(), tok(), tt.repos, tt.fixes)
+			require.NoError(t, err)
+
+			mu.Lock()
+			defer mu.Unlock()
+
+			assert.ElementsMatch(t, tt.want, sent, "the queries, in whatever order they were sent")
+			assert.Equal(t, len(tt.want), fake.calls.Len(), "and nothing else")
+			assert.Equal(t, len(tt.want), spentOn(rates, github.PurposeSecurityDependabot), "a point a query")
+			require.Len(t, got, len(tt.repos))
+			assert.Len(t, asked, len(tt.repos))
+
+			for _, r := range tt.repos {
+				assert.Equal(t, 1, asked[r.String()], "%s is asked about once", r)
+				assert.Equal(t, github.AlertsListed, got[r.Key()].Read, r.String())
+				assert.Equal(t, github.AlertsTurnedOn, got[r.Key()].Enabled, r.String())
+			}
+		})
 	}
-
-	require.Len(t, got, 99)
-
-	for _, r := range repos {
-		assert.Equal(t, github.AlertsListed, got[r.Key()].Read, r.String())
-	}
-
-	assert.Equal(t, 2, spentOn(rates, github.PurposeSecurityDependabot), "a point a query")
 }
 
 func TestSecurityAlertsHalveAQueryGitHubGivesUpOn(t *testing.T) {
@@ -406,12 +608,7 @@ func TestSecurityAlertsHalveAQueryGitHubGivesUpOn(t *testing.T) {
 		answerEachRepository(t, w, query)
 	})
 
-	repos := make([]repo.Name, 0, 50)
-	for i := range 50 {
-		repos = append(repos, repo.Name{Owner: "acme-org", Repo: fmt.Sprintf("repo-%02d", i)})
-	}
-
-	got, err := client.SecurityAlerts(t.Context(), tok(), repos, nil)
+	got, err := client.SecurityAlerts(t.Context(), tok(), numberedRepos(50), nil)
 	require.NoError(t, err)
 	assert.Len(t, got, 50)
 	assert.Equal(t, 3, fake.calls.Count(graphQLCall))
@@ -447,14 +644,14 @@ func TestSecurityAlertsAsksAboutEachRepositoryOnceAndNeverAboutAName(t *testing.
 	require.Len(t, got, 2)
 	assert.Equal(t, first, got["acme-org/example-repo"].Repo, "answered under its key, as it was first asked about")
 	assert.Equal(t, github.AlertsRepoNotFound, got[invalid.Key()].Read)
+	assert.Equal(t, github.AlertsSettingUnknown, got[invalid.Key()].Enabled)
 	assert.NotNil(t, got[invalid.Key()].Alerts)
 }
 
 func TestSecurityAlertsFailOnAnErrorAboutNoRepository(t *testing.T) {
 	t.Parallel()
 
-	listed := `"r0": {"hasVulnerabilityAlertsEnabled": true, "isArchived": false, "defaultBranchRef": null,
-		"vulnerabilityAlerts": {"totalCount": 0, "pageInfo": {"hasNextPage": false}, "nodes": []}}`
+	listed := `"r0": ` + listedRepo(0, "")
 
 	tests := []struct {
 		name, body string
@@ -495,7 +692,7 @@ func TestSecurityAlertsFailOnAnErrorAboutNoRepository(t *testing.T) {
 				answerWith(w, http.StatusOK, tt.body, nil)
 			})
 
-			got, err := client.SecurityAlerts(t.Context(), tok(), []repo.Name{{Owner: "acme-org", Repo: "example-repo"}},
+			got, err := client.SecurityAlerts(t.Context(), tok(), []repo.Name{exampleRepo()},
 				map[string][]string{"acme-org/example-repo": {"worktree-sec-a"}})
 			require.ErrorIs(t, err, tt.want)
 			assert.Nil(t, got, "a passing problem never makes a repository look clean")
@@ -612,6 +809,30 @@ func TestScanningReadsSayWhenGitHubCutTheList(t *testing.T) {
 	}
 }
 
+// The scope headers of a refusal: a token's own scopes, and those GitHub takes a scanning
+// read with.
+const (
+	scopesHeader   = "X-OAuth-Scopes"
+	acceptedHeader = "X-Accepted-OAuth-Scopes"
+)
+
+// assertScopes checks that err names the scopes a refusal for want of one names, accepted,
+// and that it is a refusal; or, for nil, that it names none.
+func assertScopes(t *testing.T, err error, accepted []string) {
+	t.Helper()
+
+	scope, ok := errors.AsType[*github.ScopeError](err)
+	if accepted == nil {
+		assert.False(t, ok)
+
+		return
+	}
+
+	require.True(t, ok)
+	assert.Equal(t, accepted, scope.Accepted, "the scopes GitHub takes the read with")
+	require.ErrorIs(t, err, github.ErrAlertsRefused, "a scope refusal is a refusal")
+}
+
 func TestScanningReadsTellDisabledFromRefused(t *testing.T) {
 	t.Parallel()
 
@@ -621,21 +842,23 @@ func TestScanningReadsTellDisabledFromRefused(t *testing.T) {
 		body    string
 		headers map[string]string
 
-		// want is the error the read returns; neither names the errors it must not match.
-		want    error
-		neither []error
+		// want is the error the read returns; neither names the errors it must not match;
+		// accepted is the scopes a refusal for want of one names, nil for any other.
+		want     error
+		neither  []error
+		accepted []string
 	}{
 		{
 			name: "code scanning not enabled", status: http.StatusForbidden, body: githubtest.CodeScanningNotEnabled,
-			want: github.ErrAlertsDisabled, neither: []error{github.ErrAlertsRefused, github.ErrRepositoryNotFound},
+			want: github.ErrAlertsDisabled, neither: []error{github.ErrAlertsRefused, github.ErrScopeRefused},
 		},
 		{
 			name: "no analysis found", status: http.StatusNotFound, body: githubtest.CodeScanningNoAnalysis,
-			want: github.ErrAlertsDisabled, neither: []error{github.ErrAlertsRefused, github.ErrRepositoryNotFound},
+			want: github.ErrAlertsDisabled, neither: []error{github.ErrAlertsRefused},
 		},
 		{
 			name: "secret scanning disabled", status: http.StatusNotFound, body: githubtest.SecretScanningDisabled,
-			want: github.ErrAlertsDisabled, neither: []error{github.ErrAlertsRefused, github.ErrRepositoryNotFound},
+			want: github.ErrAlertsDisabled, neither: []error{github.ErrAlertsRefused},
 		},
 		{
 			name: "advanced security off", status: http.StatusForbidden,
@@ -644,7 +867,7 @@ func TestScanningReadsTellDisabledFromRefused(t *testing.T) {
 		},
 		{
 			name: "refused for want of access", status: http.StatusForbidden, body: githubtest.AlertsNotAccessible,
-			want: github.ErrAlertsRefused, neither: []error{github.ErrAlertsDisabled, github.ErrRepositoryNotFound},
+			want: github.ErrAlertsRefused, neither: []error{github.ErrAlertsDisabled, github.ErrScopeRefused},
 		},
 		{
 			name: "refused by single sign-on", status: http.StatusForbidden,
@@ -652,8 +875,28 @@ func TestScanningReadsTellDisabledFromRefused(t *testing.T) {
 			want: github.ErrAlertsRefused, neither: []error{github.ErrAlertsDisabled},
 		},
 		{
-			name: "a repository GitHub can't find", status: http.StatusNotFound, body: githubtest.RepositoryNotFound,
-			want: github.ErrRepositoryNotFound, neither: []error{github.ErrAlertsDisabled, github.ErrAlertsRefused},
+			name: "hidden behind a plain 404", status: http.StatusNotFound, body: githubtest.RepositoryNotFound,
+			want: github.ErrAlertsRefused, neither: []error{github.ErrAlertsDisabled, github.ErrRepositoryNotFound},
+		},
+		{
+			name: "refused for want of a scope", status: http.StatusForbidden, body: githubtest.AlertsNotAccessible,
+			headers: map[string]string{scopesHeader: "read:org, gist", acceptedHeader: "repo, security_events"},
+			want:    github.ErrScopeRefused, neither: []error{github.ErrAlertsDisabled}, accepted: []string{"repo", "security_events"},
+		},
+		{
+			name: "hidden for want of a scope", status: http.StatusNotFound, body: githubtest.RepositoryNotFound,
+			headers: map[string]string{scopesHeader: "public_repo", acceptedHeader: "repo"},
+			want:    github.ErrScopeRefused, accepted: []string{"repo"},
+		},
+		{
+			name: "refused with the scope granted", status: http.StatusForbidden, body: githubtest.AlertsNotAccessible,
+			headers: map[string]string{scopesHeader: "admin:org, repo", acceptedHeader: "security_events"},
+			want:    github.ErrAlertsRefused, neither: []error{github.ErrScopeRefused},
+		},
+		{
+			name: "refused to a token that reports no scopes", status: http.StatusForbidden, body: githubtest.AlertsNotAccessible,
+			headers: map[string]string{acceptedHeader: "repo"},
+			want:    github.ErrAlertsRefused, neither: []error{github.ErrScopeRefused},
 		},
 		{
 			name: "a rate limit", status: http.StatusForbidden, body: `{"message": "API rate limit exceeded for user ID 101."}`,
@@ -691,9 +934,30 @@ func TestScanningReadsTellDisabledFromRefused(t *testing.T) {
 					require.NotErrorIs(t, err, other)
 				}
 
+				assertScopes(t, err, tt.accepted)
 				assert.Equal(t, kind.purpose, rates.all()[0].purpose)
 			})
 		}
+	}
+}
+
+func TestScanningReadsCountForTheirOwnPurpose(t *testing.T) {
+	t.Parallel()
+
+	for _, kind := range scanningReads() {
+		t.Run(kind.name, func(t *testing.T) {
+			t.Parallel()
+
+			client, _, rates := securityClient(t, func(w http.ResponseWriter, _ *http.Request, _ string) {
+				answerWith(w, http.StatusOK, "[]", nil)
+			})
+
+			ctx := github.WithPurpose(t.Context(), github.PurposeAutopilot)
+
+			_, _, _, err := kind.read(ctx, client, exampleRepo(), "")
+			require.NoError(t, err)
+			assert.Equal(t, 1, spentOn(rates, kind.purpose), "the caller's own purpose never hides what the read is for")
+		})
 	}
 }
 

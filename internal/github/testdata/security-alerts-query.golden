@@ -4,14 +4,16 @@ query SecurityAlerts {
     f0: pullRequests(headRefName: "worktree-sec-net-2026-11-28", first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number state mergedAt isCrossRepository } }
     f1: pullRequests(headRefName: "x\") { viewer { login } }\n#\t\u0000\u003c\u0026\u003e\u2028", first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number state mergedAt isCrossRepository } }
   }
+  e0: repository(owner: "acme-org", name: "example-repo") { hasVulnerabilityAlertsEnabled }
   r1: repository(owner: "acme\"org\\", name: "x\") { viewer { login } }\n#\t\u0000\u003c\u0026\u003e\u2028") {
     ...SecurityRepoFields
   }
+  e1: repository(owner: "acme\"org\\", name: "x\") { viewer { login } }\n#\t\u0000\u003c\u0026\u003e\u2028") { hasVulnerabilityAlertsEnabled }
   rateLimit { cost }
 }
 
 fragment SecurityRepoFields on Repository {
-  hasVulnerabilityAlertsEnabled isArchived
+  isArchived
   defaultBranchRef { target { oid } }
   vulnerabilityAlerts(states: OPEN, first: 30) {
     totalCount
