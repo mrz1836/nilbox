@@ -134,6 +134,11 @@
       "catchUpHours": 24,
       "historyDays": 90,
       "logDays": 30
+    },
+    "security": {
+      "enabled": false,
+      "sweepInterval": 1800,
+      "genericSecrets": true
     }
   },
   "repositories": {

@@ -74,3 +74,18 @@ func TestSetSecuritySweepIntervalRefusesAnIntervalThatIsNoChoice(t *testing.T) {
 	assert.Equal(t, securityprefs.DefaultSweepInterval, got.Security.SweepInterval, "nothing is stored")
 	assert.Zero(t, events.Count(), "and nothing told")
 }
+
+func TestABackupCarriesTheSecuritySettingsAndLeavesOutAnIntervalThatIsNoChoice(t *testing.T) {
+	t.Parallel()
+
+	svc := serviceOver(t, testutil.DB(t), t.TempDir())
+	part := NewBackupPart(svc)
+
+	on, odd := true, 61
+	plan, err := part.PlanPortable(t.Context(), Portable{Security: &PortableSecurity{Enabled: &on, SweepInterval: &odd}})
+	require.NoError(t, err)
+
+	require.Len(t, plan.Notes, 1)
+	assert.Contains(t, plan.Notes[0], "Check for security alerts every was left as it is.")
+	assert.Equal(t, 1, plan.Count.Update, "the switch is imported, the interval left out")
+}

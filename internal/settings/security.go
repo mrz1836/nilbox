@@ -26,13 +26,24 @@ func (s *Service) SetSecurityEnabled(ctx context.Context, on bool) (Settings, er
 // on its own, one of securityprefs.SweepIntervals, and returns the settings with it. The
 // next sweep's wait is worked out from it at once.
 func (s *Service) SetSecuritySweepInterval(ctx context.Context, seconds int) (Settings, error) {
-	values, err := securityprefs.EncodeInterval(seconds)
+	values, err := checkSweepInterval(seconds)
 	if err != nil {
-		return Settings{}, uierr.New("Choose how often to check for security alerts: every 10 or 15 minutes, every half "+
-			"hour, every hour, or every two hours.", fmt.Errorf("%w: %d seconds", err, seconds))
+		return Settings{}, err
 	}
 
 	return s.saveSecurity(ctx, values)
+}
+
+// checkSweepInterval refuses an interval that is not one of securityprefs.SweepIntervals,
+// worded for the window, and returns its write.
+func checkSweepInterval(seconds int) (map[string]string, error) {
+	values, err := securityprefs.EncodeInterval(seconds)
+	if err != nil {
+		return nil, uierr.New("Choose how often to check for security alerts: every 10 or 15 minutes, every half "+
+			"hour, every hour, or every two hours.", fmt.Errorf("%w: %d seconds", err, seconds))
+	}
+
+	return values, nil
 }
 
 // SetSecurityGenericSecrets turns Generic secrets on or off, and returns the settings with
@@ -53,4 +64,40 @@ func (s *Service) saveSecurity(ctx context.Context, values map[string]string) (S
 	s.events.Emit(event.SecurityChanged{Enabled: saved.Security.Enabled})
 
 	return saved, nil
+}
+
+// PortableSecurity is the Security tab's settings in portable form, each left as it is when
+// a backup lacks it.
+type PortableSecurity struct {
+	Enabled        *bool `json:"enabled,omitempty"`
+	SweepInterval  *int  `json:"sweepInterval,omitempty"`
+	GenericSecrets *bool `json:"genericSecrets,omitempty"`
+}
+
+// portableSecurity returns the Security tab's settings in portable form, every field set.
+func portableSecurity(c securityprefs.Config) *PortableSecurity {
+	return &PortableSecurity{Enabled: &c.Enabled, SweepInterval: &c.SweepInterval, GenericSecrets: &c.GenericSecrets}
+}
+
+// securityFields are the Security tab's settings a backup can hold, each checked as its
+// setter checks it, and announced as its setter does (event.SecurityChanged).
+func securityFields() []portableField {
+	security := func(p Portable) PortableSecurity {
+		if p.Security == nil {
+			return PortableSecurity{}
+		}
+
+		return *p.Security
+	}
+
+	return []portableField{
+		boolField("Security alerts (beta)", tellsSecurity, securityprefs.KeyEnabled,
+			func(p Portable) *bool { return security(p).Enabled }),
+		pointerField("Check for security alerts every", tellsSecurity,
+			func(p Portable) *int { return security(p).SweepInterval },
+			func(_ context.Context, seconds int) (map[string]string, error) { return checkSweepInterval(seconds) },
+			func(seconds int) string { return fmt.Sprintf("%d seconds", seconds) }),
+		boolField("Generic secrets", tellsSecurity, securityprefs.KeyGenericSecrets,
+			func(p Portable) *bool { return security(p).GenericSecrets }),
+	}
 }
