@@ -54,6 +54,7 @@ func (claude) info() Agent {
 		KeyEnv:       []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"},
 		LoginArgs:    []string{"auth", "login"},
 		StatusPart:   "claude.code",
+		Provider:     "Anthropic",
 	}
 }
 

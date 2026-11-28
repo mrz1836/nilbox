@@ -127,6 +127,11 @@ type Agent struct {
 	// since signing in needs a browser and the user.
 	LoginArgs []string `json:"loginArgs"`
 
+	// Provider is the company whose models the agent runs, which reads everything a session
+	// sends them, a file the agent opens included: "Anthropic" for Claude, "OpenAI" for
+	// Codex. The Security tab's Fix dialog names it before an agent reads a leaked secret.
+	Provider string `json:"provider"`
+
 	// StatusPart is the part of the agent's provider's status page the agent depends on,
 	// as the service status catalog names it, such as "claude.code": while it reports a
 	// major outage, Autopilot holds new starts of the agent, if the user asks it to.
