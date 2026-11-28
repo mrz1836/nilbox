@@ -186,7 +186,8 @@ acme-org/example-repo (its default branch `main`, its remote `origin`), in the c
 a worktree**, in `deps-20260115`, as an upgrade names its worktree, and the cheat sheet's values are
 the sample repository's. A prompt for security alerts previews with an open alert of a kind it
 covers, from the Security tab while it is on, the first picked to start with, or **A sample alert**
-of the first kind it covers.
+of the first kind it covers, its worktree named as a fix names its own, for what fixes the alert,
+as `sec-net-20260115`.
 
 ## Launch settings
 

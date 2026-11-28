@@ -196,7 +196,9 @@ sentence saying how to fix it. `checker.check` takes, in order:
    `Sample(kind)` and with every yes/no flipped and the optional text emptied, in the clone and in a
    worktree (a pull request's also at its head); `SampleRepo`, with and without a default branch
    and remote, in the clone and in `deps-20260115`; or, for a prompt for alerts, `SampleAlert` of
-   each kind it covers (every kind when it names none), with and without its optional values. A
+   each kind it covers (every kind when it names none), with and without its optional values, in
+   the clone and in the worktree a fix of it names (`sampleAlertWorktree`: `sec-net-20260115`,
+   `sec-clear-text-logging-20260115`, `sec-github-personal-access-20260115`). A
    failure is placed where Go reports it (`execError`), so an error that shows only when a prompt
    runs, in the branches the samples take, is caught.
 
@@ -220,7 +222,8 @@ applies to; for an item gone or of a kind the prompt isn't for, the same sample,
 `deps-20260115` (`repoPreviewData`). A prompt for alerts previews with the open alert
 `CheckRequest.AlertKey` names, from the `AlertPreviewSource` (`Config.Alerts`, the launcher's
 `NewAlertPromptSource`), when it is one of a kind the prompt covers, or else, saying why, a sample
-alert of the first kind it covers (`alertPreviewData`). `CheckResult` adds to the problems the
+alert of the first kind it covers (`alertPreviewData`), in a worktree named as a fix of it names
+its own (`AlertTask`, `alerttask.go`: `sec-<slug>-<YYYYMMDD>`, on the samples' day). `CheckResult` adds to the problems the
 preview (`Execute`), the `Notice` an agent prompt would end with, each variable's value (`Values`),
 and whether the data was a sample.
 

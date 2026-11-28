@@ -182,7 +182,7 @@ before changing it.
 | [`internal/statusprefs`](architecture/statusprefs.md) | The service status catalog and what the user watches                                         |
 | [`internal/svcstatus`](architecture/svcstatus.md)    | Follows GitHub's, Claude's, and OpenAI's status pages                                         |
 | [`internal/milestones`](architecture/milestones.md)  | The log of the inbox at nil: the streak, the achievements, and confetti at most once a day    |
-| [`internal/secalerts`](architecture/secalerts.md)    | The Security tab's alerts (Labs): the sweep, the capability cache, the cards, and triage      |
+| [`internal/secalerts`](architecture/secalerts.md)    | The Security tab's alerts (Labs): the sweep, the capability cache, the cards, triage, and fixes |
 | [`internal/notify`](architecture/notify.md)          | The app's own notifications: the history, gathering, and the native banners           |
 | [`internal/notifyprefs`](architecture/notifyprefs.md) | The notification kinds, and their banner switches                                        |
 
@@ -285,7 +285,7 @@ before changing it.
 | [`frontend`](architecture/frontend/README.md)        | The React + TypeScript + Vite + Tailwind window: the build and its checks, shared hooks, both sheets, and the pages |
 | [The inbox cards](architecture/frontend/inbox-cards.md) | `ItemRow` and the card's parts, its settings, and the party at inbox nil                   |
 | [The Scripts tab's pages](architecture/frontend/scripts-pages.md) | The Release page's rows and the Deps page                                         |
-| [The Security tab](architecture/frontend/security-tab.md) | The Security tab's cards, rows, order, filter, and settings, and the chip on related pull requests |
+| [The Security tab](architecture/frontend/security-tab.md) | The Security tab's cards, rows, order, filter, settings, and Fix dialog, and the chip on related pull requests |
 | [The Worktrees page](architecture/frontend/worktrees-page.md) | `WorktreesView`, its grid, and its rows                                              |
 
 ### Packages covered elsewhere

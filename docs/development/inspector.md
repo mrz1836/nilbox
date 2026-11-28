@@ -75,8 +75,9 @@ their own in `devtools/`, never yours, and raise no banner; the tab shows them o
 alerts (beta)** is on in Settings → Labs, whose first sweep reads them, or at once when it is on
 already. `samples=off` puts your own alerts back exactly as they were and removes the samples,
 telling nothing: no closure, no banner, and has the switch's sweep read your own at once. Quitting
-puts yours back, then removes them too. The tab offers neither **Clone it** nor **Fix…** on a
-sample repository, and the launcher refuses a clone of one anyway. Try it on a sandbox's data
+puts yours back, then removes them too. The tab offers neither **Clone it**, **Fix…**, nor **Fix
+checks** on a sample repository, and the launcher refuses a clone of one, and a fix of a sample
+alert, anyway. Try it on a sandbox's data
 (`magex app:fresh`, then `data=` its folder), so turning the switch on reads nothing of yours.
 
 Each target finds the app by your own data folder; `data=<folder>` names a sandbox's instead,

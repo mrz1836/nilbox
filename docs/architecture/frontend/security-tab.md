@@ -93,9 +93,14 @@ GitHub didn't list, Resolve on GitHub, and each alert: its number, severity, whe
 (`alertWhere`), when it was raised, what the tool said, and for a secret its validity, where it
 leaked, and the steps (`secretSteps`), never the secret; with its own Snooze and Dismiss while
 open, Bring back while it is set aside by its own triage (`ownTriage`; one set aside with its
-whole card comes back with its card), and Open on GitHub. On sample alerts (`view.samples`, as the
-inspector puts them in) no row offers Clone it, and no Fix… shows, since their repositories are
-samples; Go refuses the clone too.
+whole card comes back with its card), and Open on GitHub. A row whose Dependabot pull request's
+checks fail, while the inbox holds it (`failingPull`: the `dependabot-open` context's
+`checksFailing` with its item), offers **Fix checks on #12**: App's `fixChecksFor`, the inbox's own
+launch control (`LaunchControls`, its row variant, with `situation="checks_failing"` and the verb
+`verb` names), so it is an item's launch with its situation's prompt, exactly as an inbox card's
+Fix checks, never a repository's. On sample alerts (`view.samples`, as the inspector puts them in)
+no row offers Clone it, Fix…, or Fix checks, since their repositories are samples; Go refuses the
+clone, and a fix of a sample alert, too.
 
 Every triage goes through the view's `useTriage`: `Snooze`, `Dismiss`, or `Restore` with its
 targets, a card or alerts, the view it answers shown at once, and a toast saying it, whose Undo
@@ -103,9 +108,52 @@ brings it back; a refusal says why in the toast, as Go's of a restore that would
 does, so no toast says it brought back what it didn't. GitHub never hears. Clone it's toast says
 where the clone went, or that the repository was already cloned (`CloneTarget.found`).
 
-The Fix dialog is later work: `SecurityViewProps.onFix` is its hook, and while App passes none,
-no Fix… shows, on a card or a row; given one, a card's Fix… calls it with the card and its first
-row to do, and a row's with its repository.
+## The Fix dialog
+
+`FixDialog.tsx` loads on the first Fix… (`React.lazy` in `SecurityView`, so neither the first paint
+nor the tab's own chunk carries it). A card's Fix… opens it on the card's first row to do, a row's
+on its repository, and in the Repo and Org orders on the whole card (`fixCard`: the card's
+repositories from every list, the open ones first, each once), the repository clicked listed and
+ticked first. Its words and rules are `lib/securityFix.ts`; Go decides every row's state and every
+repository's launch settings. It is the launch options' own frame (`LaunchFrame`), in two parts:
+
+1. **The repositories**, in the merged-branches dialog's style (`useTicks`, a box per row ticked by
+   a rule, a count of the ticked): each row's box, its repository, its state (`StateTag`) and what
+   is happening there, and its version (`alertWhere`). Ticked to start: to do and Dependabot
+   couldn't (`fixRows`). Held, never ticked, each with why: a fix's session running, an agent or a
+   routine on the related pull request, the fix's or Dependabot's pull request open, a bump, a
+   merge waiting, a secret to resolve. Unticked but tickable: snoozed, dismissed. A repository Go
+   says can't launch (`RepoTarget.problem`: archived, read access only) or can't be cloned where
+   Clone it would put it (`clone.taken`) is held with that sentence; one **Not cloned** is ticked
+   and says it "clones into ~/projects first".
+2. **The launch options**, as Upgrade's (`LaunchFields`, `LaunchPreviewSection`): the prompt, from
+   the prompts for security alerts that cover the card's kind (`fixPrompts`, its own filter, since
+   `promptApplies(p, '')` offers prompts for repositories alone), the kind's default first; the
+   agent, model, effort, plan mode, and Fast mode as the launch menu's layer. Each repository
+   resolves its own launch defaults with the prompt and agent chosen (the launcher's
+   `ResolveRepos`, one call for them all, listing the clones once), so the profile is never chosen
+   here: `LaunchFields`' `profile` stands a sentence in place of its choice, the profiles summed up
+   (`profilesLine`: "2 on your default profile, 1 on acme-org's work profile"), and the agents
+   when they differ (`agentsLine`). The settings shown and the preview are the first ticked
+   repository's with a clone (`PreviewRepo`, its alert named). The button names the count and the
+   agent (`openLabel`): **Open 3 in Claude**, or **Open 3** across agents.
+
+**Open** launches the ticked repositories one after another: one not cloned is cloned first
+(`CloneRepo`), then `LaunchRepo` with its first alert (`RepoLaunchRequest.alert`), the choices, and
+no profile. Go names its worktree for what fixes it (`sec-<slug>-<YYYYMMDD>`) and records the fix
+as the session starts, so the row follows it whatever the dialog does. Each row says how its
+launch went: started, refused in Go's words (a busy clone's "A release is using acme-org/api right
+now."), or held for a session running where it would start, whose **Start beside it…** asks first
+with the launch menu's `LaunchHoldDialog` and starts it with `alongside`; the others start all the
+same. When every one started with nothing to say, the dialog closes; otherwise **Done** does.
+
+A leaked secret is fixed one repository at a time: its card's dialog lists its one repository,
+its box fixed, offers the secret kind's prompts, and says plainly what the agent's provider sees
+(`readsSecret`, the agent registry's `provider`: "The agent reads the file that holds the secret,
+so Anthropic will see it. Revoke it first."). Open stays off until the user ticks "I revoked this
+GitHub Personal Access Token at GitHub" (`revokeLabel`; "at its provider" when the app can't tell)
+while the provider says it is active or can't say; it starts ticked, saying why, once the
+provider says it no longer works (`revokedFor`, `revokeWhy`).
 
 `SecurityGuide.tsx` is How to read, the card guide's pattern: the real card, drawn from a fixed
 sample (`guideCard`) in an inert wrapper with actions that do nothing, then a legend of its parts.
@@ -135,9 +183,13 @@ tab's share of GraphQL and REST in one line once it spent something (`securitySh
 ## Tests
 
 `lib/security.test.ts` and `lib/securityFilter.test.ts` test the words, the edge, the track, the
-lookups, and every filter key; `SecurityView.test.tsx` the lists, the order, triage with Undo, the
-empty state, what can't be read, the filter, a card asked for, Clone it, How to read, the Fix…
-hook, and Check now; `SecurityCard.test.tsx` the card's anatomy and every row's context in its
+lookups, and every filter key, and `lib/securityFix.test.ts` the Fix dialog's rules;
+`SecurityView.test.tsx` the lists, the order, triage with Undo, the empty state, what can't be
+read, the filter, a card asked for, Clone it, How to read, the Fix dialog opening (from the Repo
+order too), Fix checks, a row as its fix moves from its session to gone, and Check now;
+`FixDialog.test.tsx` the ticks and their reasons, the prompt filter, the profiles summed up, the
+count on the button, the launches in turn with their alerts, a hold and a busy clone on their rows,
+a repository cloned first, the preview, and the secret's revoke box in each validity; `SecurityCard.test.tsx` the card's anatomy and every row's context in its
 drawer; `SecurityChip.test.tsx`, `card/CompactRow.test.tsx`, and `review/ReviewHeader.test.tsx` the chip; `LabsSection.test.tsx`
 and `RefreshingSection.test.tsx` the settings; `useSecurity.test.tsx` the reads; and
 `App.security.test.tsx` the tab, its badge, the menu bar's and a banner's card, and the chip's.

@@ -71,7 +71,8 @@ the Notifications page's filters, and no `AutopilotRowsContext`, so no chip or m
 label and the section's heading carry a `BetaBadge`. Full design: [The Autopilot
 tab](../autopilot/autopilot-tab.md).
 
-`components/security/` is the Security tab (Labs), loaded on its first visit, and
+`components/security/` is the Security tab (Labs), loaded on its first visit, its Fix dialog on
+the first Fix…, and
 `card/SecurityChip` the chip of a security alert on a related pull request, both shown only while
 Security alerts (beta) is on; Go orders the tab's lists and the window only shows and filters
 them. Full design: [The Security tab](security-tab.md).

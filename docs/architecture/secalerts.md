@@ -9,9 +9,10 @@ by what fixes them, says on each repository's row what is already happening abou
 there, relates the inbox's pull requests to them, reads a repository again after a related
 merge, tells the user what is new or fixed through the notifications, and keeps the user's own
 triage, on this Mac alone. It writes nothing to GitHub, and never stores a secret. The window's
-tab is [the Security tab](frontend/security-tab.md); the Fix dialog and its launches, and the
-blast radius, are later work; this note says what the core does, and which of its tables those
-read and write.
+tab and its Fix dialog are [the Security tab](frontend/security-tab.md), which launches each fix
+through the launcher ([a fix of a security alert](launcher.md)) and which records each one here
+as it starts (below); the blast radius is later work. This note says what the core does, and
+which of its tables those read and write.
 
 ## The settings
 
@@ -195,12 +196,11 @@ showing, never closed.
   secret's card, the alert's number), its task branch and worktree (the folder the launch made,
   which the rows find its session by), when it launched, its pull request once the sweep found
   it (`pr_number`, `pr_state`, `merged_at`, and `pr_closed_at`, when the sweep first found it
-  closed unmerged), and `closed_at`, which resolves it. The launches write the rows (a later
-  phase; the tests seed them); the sweep reads the unresolved fixes' branches, records their
-  pull requests, and resolves a fix (below). **The launch should record `worktree` as the
-  absolute folder**: `LaunchResult.Dir` with `~` expanded under the home folder. The rows
-  compare it with each session's folder after expanding `~` on both sides (`Config.Home`), so
-  a `~` form recorded as it is still matches.
+  closed unmerged), and `closed_at`, which resolves it. Each fix's launch writes its row as its
+  session starts (`RecordFix`, below), `worktree` the worktree's absolute folder; the sweep reads
+  the unresolved fixes' branches, records their pull requests, and resolves a fix (below). The
+  rows compare `worktree` with each session's folder after expanding `~` on both sides
+  (`Config.Home`), so a `~` form, as an older record may hold, still matches.
 - `security_merges`: a related pull request the app saw merge, by repository and number, with
   GitHub's `merged_at`, when the app learned of it (`seen_at`), what a row says of it (`pull`, a
   JSON object), and the keys of the cards it relates to (`cards`, a JSON array): a row reads it
@@ -313,6 +313,35 @@ applies is listed, in the order of `RowState`; the first sets the row's `State` 
 `resolve`, which the badge and the menu bar count, since only the user can resolve a secret on
 GitHub. A fix's session stops counting once its pull request merged, and a merge waiting comes
 before Dependabot couldn't, so a fix that merged never reads as to do again.
+
+## Fixes launched
+
+The Fix dialog launches each repository it ticks through the launcher's `LaunchRepo`, naming the
+alert it fixes (`RepoLaunchRequest.Alert`); the launcher reads it through core's `launchAlerts`
+over `OpenAlert`, and, the moment its session starts, hands core the fix (`launcher.FixRecorder`,
+the same `launchAlerts`), which records it here with `RecordFix(ctx, s, LaunchedFix)`: the
+alert's key, the task branch its worktree was made on (`worktree-sec-<slug>-<YYYYMMDD>`), that
+worktree's absolute folder, and when it started. `RecordFix` is a function, not a bound method,
+so the window never reaches it, and a fix is recorded from Go whatever the dialog does next, its
+window closed included. It reads the alert's key (`parseAlertKey`, the inverse of `alertKey`),
+finds the alert as stored, open or not, whatever the switch says, since the launch read it open
+a moment before (`ErrUnknownAlert` for one never stored; `ErrBadFix` for a key that isn't one, no
+branch, or a worktree that isn't absolute), and stores its card's fix on the repository
+(`AddFix`): a Dependabot or code scanning alert's fix is its card's group's there, a secret's its
+one alert's, a fix already recorded on the branch kept as it was. It then tells the window the
+tab changed, so the row shows the fix's session at once.
+
+While a source stands in (below), every open alert reads as a sample (`OpenAlert.Sample`), which
+the launcher refuses to fix ("Fix is off on sample alerts: their repositories are samples, not
+yours.", `launcher.ErrSampleAlert`), and `RecordFix` refuses one all the same
+(`ErrSampleRepository`), so no sample's fix ever reaches the user's tables.
+
+From the record on, the row follows the fix through every state (`rows.go`, above): **Fixing**
+while its session runs in its task worktree (its pull request beside it once the sweep finds it
+from the branch), **PR open** once the session ended, **Waiting for GitHub** from the merge (a day
+on, **Still waiting**), and gone once a complete read no longer lists the alert, the fix resolved
+in that read's transaction; a secret's merged fix reads **Resolve on GitHub** until someone
+resolves it there. A session that ended with no pull request leaves the row to do again.
 
 ## Fixes, and when each kind clears
 
@@ -457,8 +486,8 @@ Bound through `boundOptions`, each result's lists never nil (`internal/core/boun
 - `SetSortOrder(ctx, order) (View, error)`: keeps the tab's order (above), returning the view in it.
 - `Related(ctx) (Related, error)`: the inbox's pull requests that relate to an alert (above).
 - `OpenAlert(ctx, key) (OpenAlert, error)`: the open alert with that key (`open.go`), whatever
-  the user's triage set it aside as, with its card's part of it (`Advisory`, `Rule`, or `Secret`)
-  and its row's `Alert`, or `Found` false for one not open, of a repository the sweep no longer
+  the user's triage set it aside as, with its card's part of it (`Advisory`, `Rule`, or `Secret`),
+  its row's `Alert`, and `Sample` while a source stands in, or `Found` false for one not open, of a repository the sweep no longer
   reads, a generic secret while their switch is off, and any while the switch is off. It asks
   GitHub nothing. A fix of an alert is filled in from it: core's `launchAlerts` hands it to the
   launcher as a `prompts.Alert` (`promptAlert`), for a repository's launch with a prompt for
@@ -517,7 +546,8 @@ every release compiles secalerts.
 While one stands in, the view says so (`View.Samples`), so the window offers nothing that acts on
 its repositories, neither Clone it nor a fix, and `MayClone(s)`, a function the window never
 reaches, which the launcher asks before `CloneRepo` (core's `securityClones`), refuses one anyway (`ErrSampleRepository`, in words:
-"Clone it is off on sample alerts: their repositories are samples, not yours."). The merges the
+"Clone it is off on sample alerts: their repositories are samples, not yours."); a fix of one is
+refused as well (`OpenAlert.Sample`, above). The merges the
 inbox reports meanwhile (`Sweeper.Merged`, through `outside`) belong to the user's own tables, so
 the Service keeps them (`held`) and hands them to the Sweeper as the Config's own comes back,
 while the merges the stand-in's own sweeps find are followed in it. Putting the Config's own back
@@ -537,7 +567,8 @@ stand fixtures in for it), `Repos` (`secalertsRepos`), `Settings` (`securitySett
 (`secalertsRoutines`), and `Notices` (`secalertsNotices`, its kinds mapped by
 `securityNoticeKinds`, which `TestEverySecurityNoticeIsAKindOfNotification` holds to
 `notifyprefs.SecurityKinds`); core also hands it the inbox's merges (`securityOutcomes`), the
-clones the user makes (`securityClones`), and the shell its cards (`ShellSecurity`). It never imports the launcher, the inbox, settings, the
+clones the user makes (`securityClones`), the fixes the launcher starts (`launchAlerts`, through
+`RecordFix`), and the shell its cards (`ShellSecurity`). It never imports the launcher, the inbox, settings, the
 sessions, the worktrees, core, the desktop shell, the notifications or their kinds, Autopilot,
 localrepos, the budget, or the menu bar (`internal/repoguard/deps_test.go`);
 `internal/securityprefs` is a leaf that imports only prefval.
@@ -547,7 +578,9 @@ localrepos, the budget, or the menu bar (`internal/repoguard/deps_test.go`);
 The service's tests run on `testutil.DB` with a fake GitHub behind the real client (an
 `httptest` server answering githubtest's fixtures, renamed to each query's aliases), and fakes of
 the inbox's pull requests, the sessions, Autopilot, and the notices; the fixes are seeded into
-`security_fixes` as the launches will write them. A table test walks every row state
+`security_fixes` as the launches write them, or recorded through `RecordFix` itself
+(`record_test.go`, which walks one Dependabot row and one secret's through every state from the
+record, and refuses what is no fix and a sample's). A table test walks every row state
 (`rows_test.go`), and sweeps walk each kind's clearing and each fix's resolution
 (`fixes_test.go`), the notices (`notices_test.go`), the three rules of the chip
 (`related_test.go`), and the re-reads (`rereads_test.go`). The
