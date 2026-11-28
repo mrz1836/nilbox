@@ -71,6 +71,9 @@ type relatedAlert struct {
 // each with a chip for each card, by item. It asks GitHub nothing. While the switch is off,
 // it holds none.
 func (s *Service) Related(ctx context.Context) (Related, error) {
+	s.swap.RLock()
+	defer s.swap.RUnlock()
+
 	out := Related{Pulls: []RelatedItem{}}
 
 	cfg, err := s.settings.Security(ctx)

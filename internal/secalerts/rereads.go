@@ -82,6 +82,9 @@ func (s *Service) rememberRelated(related map[pullKey]relatedPull) {
 // recorded, as the inbox's merge that a sweep then reads merged, starts no re-reads again,
 // and one that merged RereadFor ago or more is left to the regular sweep.
 func (s *Service) relatedMerges(ctx context.Context, pulls []MergedPull) ([]rereadRepo, error) {
+	s.swap.RLock()
+	defer s.swap.RUnlock()
+
 	if len(pulls) == 0 {
 		return nil, nil
 	}
@@ -394,6 +397,9 @@ func kindOfCard(key string) Kind {
 // repositories that still have an open alert of a kind they were read again for. While the
 // switch is off it reads nothing, and returns none, so the Sweeper drops them.
 func (s *Service) reread(ctx context.Context, due []rereadRepo) (map[string]bool, error) {
+	s.swap.RLock()
+	defer s.swap.RUnlock()
+
 	if len(due) == 0 || !s.switchedOn(ctx) {
 		return map[string]bool{}, nil
 	}

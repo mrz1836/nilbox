@@ -33,6 +33,9 @@ type OpenAlert struct {
 // what its card says of it. It asks GitHub nothing, and finds nothing while the switch is
 // off.
 func (s *Service) OpenAlert(ctx context.Context, key string) (OpenAlert, error) {
+	s.swap.RLock()
+	defer s.swap.RUnlock()
+
 	cfg, err := s.settings.Security(ctx)
 	if err != nil {
 		return OpenAlert{}, fmt.Errorf("read the Security tab's settings: %w", err)

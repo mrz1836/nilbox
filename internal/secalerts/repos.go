@@ -92,6 +92,27 @@ func (s *Service) readSet(ctx context.Context) (set []member, rules reporules.Ru
 // and a repository newly pinned is followed, read by the next sweep. The clones are those
 // the sweeps found, so a clone unmuted comes back with the next sweep. It tells the window.
 func (s *Service) resync(ctx context.Context) error {
+	s.swap.RLock()
+	defer s.swap.RUnlock()
+
+	return s.syncNow(ctx, false)
+}
+
+// relist follows a clone the user just made, at once, asking GitHub nothing: it lists the
+// clones again, as a sweep does, so a pinned repository cloned on the user's click shows
+// as cloned, and a clone of one not followed is followed, read by the next sweep. It tells
+// the window.
+func (s *Service) relist(ctx context.Context) error {
+	s.swap.RLock()
+	defer s.swap.RUnlock()
+
+	return s.syncNow(ctx, true)
+}
+
+// syncNow syncs the set the sweeps read, from the rules and the clones the sweeps found,
+// or, with listed, the clones listed again; once no sweep runs, and while the switch is
+// on. It tells the window.
+func (s *Service) syncNow(ctx context.Context, listed bool) error {
 	select {
 	case s.running <- struct{}{}:
 	case <-ctx.Done():
@@ -105,6 +126,10 @@ func (s *Service) resync(ctx context.Context) error {
 		return err
 	}
 
+	if listed {
+		return s.syncListed(ctx)
+	}
+
 	rules, err := s.repos.RepoRules(ctx)
 	if err != nil {
 		return fmt.Errorf("read the pinned and muted repositories: %w", err)
@@ -116,6 +141,27 @@ func (s *Service) resync(ctx context.Context) error {
 	}
 
 	if _, err = s.syncSet(ctx, repoSet(followedClones(caps), rules), rules, true); err != nil {
+		return err
+	}
+
+	s.tell(ctx, tally{})
+
+	return nil
+}
+
+// syncListed syncs the set the sweeps read with the clones listed again, and tells the
+// window. Clones that can't be listed change nothing: the next sweep lists them.
+func (s *Service) syncListed(ctx context.Context) error {
+	set, rules, complete, listErr, err := s.readSet(ctx)
+	if err != nil {
+		return err
+	}
+
+	if listErr != nil {
+		return listErr
+	}
+
+	if _, err = s.syncSet(ctx, set, rules, complete); err != nil {
 		return err
 	}
 

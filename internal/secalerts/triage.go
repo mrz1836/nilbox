@@ -45,7 +45,7 @@ func (s *Service) Snooze(ctx context.Context, targets []Target, days int) (View,
 			fmt.Errorf("%w: %d days", snooze.ErrInvalidDays, days))
 	}
 
-	return s.triage(ctx, "snooze", targets, func(ctx context.Context, q *queries.Queries, t Target, held string, now time.Time) error {
+	return s.triage(ctx, "snooze", targets, true, func(ctx context.Context, q *queries.Queries, t Target, held string, now time.Time) error {
 		until := s.clock.Now().AddDate(0, 0, days).UTC().Truncate(time.Second)
 
 		return q.SetSnooze(ctx, queries.SetSnoozeParams{
@@ -57,7 +57,7 @@ func (s *Service) Snooze(ctx context.Context, targets []Target, days int) (View,
 // Dismiss sets each of targets aside until the user restores it, in place of a snooze, and
 // returns the view with them.
 func (s *Service) Dismiss(ctx context.Context, targets []Target) (View, error) {
-	return s.triage(ctx, "dismiss", targets, func(ctx context.Context, q *queries.Queries, t Target, held string, now time.Time) error {
+	return s.triage(ctx, "dismiss", targets, true, func(ctx context.Context, q *queries.Queries, t Target, held string, now time.Time) error {
 		return q.SetDismiss(ctx, queries.SetDismissParams{
 			Target: string(t.Of), Key: t.Key, DismissedAt: &now, Alerts: held, UpdatedAt: now,
 		})
@@ -67,14 +67,19 @@ func (s *Service) Dismiss(ctx context.Context, targets []Target) (View, error) {
 // Restore brings each of targets back, its snooze or dismissal forgotten, and returns the
 // view: the undo of Snooze and Dismiss. Restoring one not set aside does nothing.
 func (s *Service) Restore(ctx context.Context, targets []Target) (View, error) {
-	return s.triage(ctx, "bring back", targets, func(ctx context.Context, q *queries.Queries, t Target, _ string, _ time.Time) error {
+	return s.triage(ctx, "bring back", targets, false, func(ctx context.Context, q *queries.Queries, t Target, _ string, _ time.Time) error {
 		return q.DeleteTriage(ctx, queries.DeleteTriageParams{Target: string(t.Of), Key: t.Key})
 	})
 }
 
 // triage checks targets, applies set to each in one transaction, each card with the alerts
-// it holds now, tells the window, and returns the view.
-func (s *Service) triage(ctx context.Context, what string, targets []Target, set setAside) (View, error) {
+// it holds now, tells the window, and returns the view. Setting aside (stored) takes only
+// a card or an alert open now, so no triage is kept of one the tab never showed, as a
+// sample alert a build from source showed before its own were put back (StandIn).
+func (s *Service) triage(ctx context.Context, what string, targets []Target, stored bool, set setAside) (View, error) {
+	s.swap.RLock()
+	defer s.swap.RUnlock()
+
 	if err := checkTargets(targets); err != nil {
 		return View{}, err
 	}
@@ -82,6 +87,12 @@ func (s *Service) triage(ctx context.Context, what string, targets []Target, set
 	held, err := s.heldAlerts(ctx)
 	if err != nil {
 		return View{}, err
+	}
+
+	if stored {
+		if err = checkHeld(targets, held); err != nil {
+			return View{}, err
+		}
 	}
 
 	err = store.InTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -154,6 +165,28 @@ func checkTargets(targets []Target) error {
 	for _, t := range targets {
 		if !t.Of.Valid() || t.Key == "" {
 			return uierr.New("That card or alert isn't on the Security tab.", fmt.Errorf("%w: %q %q", ErrBadTarget, t.Of, t.Key))
+		}
+	}
+
+	return nil
+}
+
+// checkHeld refuses a target that names no card or alert open now, by held, the keys of
+// the open alerts on each card.
+func checkHeld(targets []Target, held map[string][]string) error {
+	alerts := map[string]bool{}
+
+	for _, keys := range held {
+		for _, k := range keys {
+			alerts[k] = true
+		}
+	}
+
+	for _, t := range targets {
+		_, card := held[t.Key]
+		if (t.Of == TargetCard && !card) || (t.Of == TargetAlert && !alerts[t.Key]) {
+			return uierr.New("That card or alert isn't open on the Security tab any more.",
+				fmt.Errorf("%w: %s %q is not open", ErrBadTarget, t.Of, t.Key))
 		}
 	}
 

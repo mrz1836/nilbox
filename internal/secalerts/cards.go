@@ -37,6 +37,13 @@ type View struct {
 	// development dependencies, so a card whose every repository is being handled stops
 	// asking. It counts the same whatever the order shown.
 	Badge int `json:"badge"`
+
+	// Order is the order the tab shows its cards in, as the user last chose it
+	// (SetSortOrder), the same for every list: SortLevel until they choose. Shown is each
+	// list in it, in sections (order.go), which the tab shows as they come; Open,
+	// Snoozed, and Dismissed stay in the Level order whatever it is.
+	Order SortOrder `json:"order"`
+	Shown Shown     `json:"shown"`
 }
 
 // Card is the alerts one fix clears: a Dependabot advisory, or a code scanning rule, on
@@ -240,9 +247,13 @@ type Location struct {
 	Commit    string `json:"commit"`
 }
 
-// Cards returns the cards, each in the place the user's triage puts it. It asks GitHub
-// nothing. While the switch is off, the view is empty.
+// Cards returns the cards, each in the place the user's triage puts it, and each list in
+// the order the user chose. It asks GitHub nothing. While the switch is off, the view is
+// empty.
 func (s *Service) Cards(ctx context.Context) (View, error) {
+	s.swap.RLock()
+	defer s.swap.RUnlock()
+
 	view, _, err := s.view(ctx)
 
 	return view, err
@@ -305,7 +316,7 @@ func cardKey(kind Kind, group string, r repo.Name, number int) string {
 // app holds (readFacts), and counts its open alerts, its cards, set aside or not, and its
 // badge. It keeps what its rows related, for a merge of one the inbox no longer holds.
 func (s *Service) view(ctx context.Context) (View, counts, error) {
-	empty := View{Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}}
+	empty := View{Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Order: SortLevel, Shown: emptyShown()}
 
 	cfg, err := s.settings.Security(ctx)
 	if err != nil {
@@ -345,8 +356,13 @@ func (s *Service) view(ctx context.Context) (View, counts, error) {
 		return empty, counts{}, err
 	}
 
+	order, err := s.sortOrder(ctx)
+	if err != nil {
+		return empty, counts{}, err
+	}
+
 	view, n := placeCards(alerts, placing{caps: caps, triage: triage, rules: rules, now: now, facts: facts})
-	view.Enabled = true
+	view.Enabled, view.Order, view.Shown = true, order, showView(view, order)
 
 	s.rememberRelated(facts.related)
 

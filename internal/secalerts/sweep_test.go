@@ -615,7 +615,7 @@ func TestTheSwitchOffReadsNothingAndShowsNothing(t *testing.T) {
 	st := r.checkNow(t)
 	assert.Equal(t, emptyStatus(), st)
 	assert.Equal(t, calls, r.gh.calls.Len(), "no request")
-	assert.Equal(t, View{Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}}, r.cards(t))
+	assert.Equal(t, View{Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Order: SortLevel, Shown: emptyShown()}, r.cards(t))
 	assert.Zero(t, r.svc.every(t.Context()))
 }
 

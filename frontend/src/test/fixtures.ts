@@ -1994,9 +1994,25 @@ export function securityCard(overrides: Partial<SecurityCard> = {}, alerts = [se
   }
 }
 
+// levelShown is each of a view's lists as the Level order shows them: one section, under no
+// heading, of its cards as they come, none for an empty list, as Go sends them.
+export function levelShown(view: Pick<SecurityView, 'open' | 'snoozed' | 'dismissed'>): SecurityView['shown'] {
+  const one = (cards: SecurityCard[]) => (cards.length === 0 ? [] : [{ heading: '', pinned: false, cards }])
+
+  return { open: one(view.open), snoozed: one(view.snoozed), dismissed: one(view.dismissed) }
+}
+
 // securityView is the Security tab with its switch on: a Dependabot card open, and a code
-// scanning card snoozed.
+// scanning card snoozed, in the Level order, unless overrides says otherwise; its shown
+// lists follow its own, unless overrides names them.
 export function securityView(overrides: Partial<SecurityView> = {}): SecurityView {
+  const view = securityLists(overrides)
+
+  return { ...view, shown: overrides.shown ?? levelShown(view) }
+}
+
+// securityLists is securityView without its shown lists.
+function securityLists(overrides: Partial<SecurityView>): Omit<SecurityView, 'shown'> {
   return {
     enabled: true,
     open: [securityCard()],
@@ -2015,6 +2031,7 @@ export function securityView(overrides: Partial<SecurityView> = {}): SecurityVie
     ],
     dismissed: [],
     badge: 1,
+    order: 'level',
     ...overrides,
   }
 }

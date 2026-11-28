@@ -31,3 +31,12 @@ WHERE repo_owner = sqlc.arg(repo_owner) AND repo_name = sqlc.arg(repo_name) AND 
 UPDATE security_fixes
 SET closed_at = sqlc.arg(closed_at)
 WHERE id = sqlc.arg(id) AND closed_at IS NULL;
+
+-- name: AddFix :exec
+-- AddFix records a fix launched for a card on a repository: its kind and group, a secret's
+-- alert number (0 for any other kind), its task branch and worktree, and when it launched.
+-- A fix already recorded on the branch is kept as it is.
+INSERT INTO security_fixes (kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at)
+VALUES (sqlc.arg(kind), sqlc.arg(group_key), sqlc.arg(repo_owner), sqlc.arg(repo_name), sqlc.arg(alert_number),
+    sqlc.arg(task_branch), sqlc.arg(worktree), sqlc.arg(launched_at))
+ON CONFLICT (repo_owner, repo_name, task_branch) DO NOTHING;

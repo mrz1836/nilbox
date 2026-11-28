@@ -727,6 +727,31 @@ export interface Secret {
 }
 
 /**
+ * Section is a run of cards under one heading, in order.
+ */
+export interface Section {
+    /**
+     * Heading is the repository its cards are on ("owner/name") in the Repo order, or the
+     * owner they belong to in the Org order; "" for none: the leaked secrets, first in every
+     * order, and every card of the Level and Recent orders.
+     */
+    "heading": string;
+
+    /**
+     * Pinned reports a repository heading's repository pinned, by its own rule or its
+     * org's, which the Org order lists first within its owner.
+     */
+    "pinned": boolean;
+
+    /**
+     * Cards are its cards. In the Repo and Org orders each is a card's row for one
+     * repository alone (Rows holds that one row), with the card's key, title, and part, and
+     * its counts, severity, and times that row's; a leaked secret's card has one row anyway.
+     */
+    "cards": Card[] | null;
+}
+
+/**
  * SessionContext is an agent session running about a row's alerts, which the window shows
  * as its sessions' tag (Claude · working · 4m), with Show in terminal while CanFocus.
  */
@@ -758,6 +783,53 @@ export const Severity = {
     SeverityHigh: "high",
     SeverityMedium: "medium",
     SeverityLow: "low",
+} as const;
+
+/**
+ * Shown is each list's cards as the tab shows them in the view's Order, in sections. Every
+ * list is never nil, and holds no section without a card.
+ */
+export interface Shown {
+    "open": Section[] | null;
+    "snoozed": Section[] | null;
+    "dismissed": Section[] | null;
+}
+
+/**
+ * SortOrder is how the Security tab orders its cards, one choice for every list (Open,
+ * Snoozed, and Dismissed), kept across launches. Leaked secrets come first in every order.
+ */
+export type SortOrder = "level" | "recent" | "repo" | "org";
+
+/**
+ * The values of SortOrder, by the names of their Go constants.
+ */
+export const SortOrder = {
+    /**
+     * The orders, in the order the tab's toggle offers them.
+     *
+     * SortLevel is by severity, worst first: within one level, the cards with more
+     * repositories to do first, then the newest. The default.
+     */
+    SortLevel: "level",
+
+    /**
+     * SortRecent is the newest alert first, by when GitHub raised it, else when the app
+     * first saw it.
+     */
+    SortRecent: "recent",
+
+    /**
+     * SortRepo is one card per repository, each a card's row there, A to Z by the
+     * repository's owner/name, by level within one, under a heading for each repository.
+     */
+    SortRepo: "repo",
+
+    /**
+     * SortOrg is as SortRepo, but under a heading for each owner, A to Z, its pinned
+     * repositories first.
+     */
+    SortOrg: "org",
 } as const;
 
 /**
@@ -917,4 +989,13 @@ export interface View {
      * asking. It counts the same whatever the order shown.
      */
     "badge": number;
+
+    /**
+     * Order is the order the tab shows its cards in, as the user last chose it
+     * (SetSortOrder), the same for every list: SortLevel until they choose. Shown is each
+     * list in it, in sections (order.go), which the tab shows as they come; Open,
+     * Snoozed, and Dismissed stay in the Level order whatever it is.
+     */
+    "order": SortOrder;
+    "shown": Shown;
 }

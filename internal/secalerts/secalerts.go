@@ -53,6 +53,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/logging"
+	"github.com/mrz1836/nilbox/internal/prefs"
 	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/reporules"
 	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
@@ -77,9 +78,14 @@ const (
 	MaxTargets = 500
 )
 
-// ErrSignedOut wraps a read that found no GitHub token to read with, as when no one is
-// signed in to gh: the sweep stops there, reading nothing more.
-var ErrSignedOut = errors.New("no GitHub token to read the alerts with")
+var (
+	// ErrSignedOut wraps a read that found no GitHub token to read with, as when no one is
+	// signed in to gh: the sweep stops there, reading nothing more.
+	ErrSignedOut = errors.New("no GitHub token to read the alerts with")
+
+	// ErrUnknownOrder is returned for an order of the Security tab this build doesn't know.
+	ErrUnknownOrder = errors.New("unknown order of the Security tab")
+)
 
 // GitHub is what a sweep asks GitHub, through the GitHub client's security reads, with a
 // token core borrows (github.WithToken): Dependabot's alerts of many repositories, with the
@@ -216,6 +222,8 @@ type Budget interface {
 
 // Config holds a Service's dependencies. Pool, GitHub, Repos, and Settings are required.
 type Config struct {
+	// Pool is the database the alerts are kept in, and the preferences the tab's order is
+	// kept under (KeySortOrder).
 	Pool     *sql.DB
 	GitHub   GitHub
 	Repos    Repos
@@ -251,16 +259,28 @@ type Config struct {
 // Service keeps the Security tab's alerts and serves the window what it shows. It is safe
 // for concurrent use.
 type Service struct {
+	// swap guards the source the Service reads and keeps the alerts in (db, q, gh, repos,
+	// budget, items, sessions, routines, and notices): each of its calls holds it to read
+	// for as long as it runs, and StandIn holds it to write as it changes them, so no call
+	// ever reads one source and writes another. base is the Config's own.
+	swap     sync.RWMutex
+	base     source
 	db       *sql.DB
 	q        *queries.Queries
 	gh       GitHub
 	repos    Repos
-	settings Settings
 	budget   Budget
 	items    Items
 	sessions Sessions
 	routines Routines
 	notices  Notices
+
+	// prefsDB and prefs keep the tab's order, on the Config's own pool whatever the
+	// source.
+	prefsDB *sql.DB
+	prefs   *prefs.Store
+
+	settings Settings
 	home     string
 	clock    clock.Clock
 	events   event.Sink
@@ -301,12 +321,19 @@ type Service struct {
 
 // NewService returns a Service.
 func NewService(cfg Config) *Service {
-	return &Service{
-		db: cfg.Pool, q: queries.New(cfg.Pool), gh: cfg.GitHub, repos: cfg.Repos, settings: cfg.Settings,
-		budget: cfg.Budget, items: cfg.Items, sessions: cfg.Sessions, routines: cfg.Routines, notices: cfg.Notices,
+	s := &Service{
+		base: source{
+			db: cfg.Pool, q: queries.New(cfg.Pool), gh: cfg.GitHub, repos: cfg.Repos, budget: cfg.Budget,
+			items: cfg.Items, sessions: cfg.Sessions, routines: cfg.Routines, notices: cfg.Notices,
+		},
+		prefsDB: cfg.Pool, prefs: prefs.New(cfg.Pool, cfg.Clock), settings: cfg.Settings,
 		home: cfg.Home, clock: clock.Or(cfg.Clock), events: event.Or(cfg.Events), logger: logging.Or(cfg.Logger),
 		running: make(chan struct{}, 1), related: map[pullKey]relatedPull{},
 	}
+
+	s.use(s.base)
+
+	return s
 }
 
 // now is the clock's time, in UTC to the microsecond, as every row is stamped.

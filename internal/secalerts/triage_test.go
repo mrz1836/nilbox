@@ -11,6 +11,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/snooze"
+	"github.com/mrz1836/nilbox/internal/testutil"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
@@ -160,15 +161,41 @@ func TestTheTriageOfWhatIsGoneIsForgotten(t *testing.T) {
 
 	r := triageRig(t)
 
-	_, err := r.svc.Dismiss(t.Context(), []Target{
-		{Of: TargetCard, Key: "dependabot:GHSA-zzzz-zzzz-zzzz"},
-		{Of: TargetCard, Key: advisoryCard},
-		{Of: TargetAlert, Key: alertKey(KindCodeScanning, exampleRepo(), 99)},
-	})
+	_, err := r.svc.Dismiss(t.Context(), []Target{{Of: TargetCard, Key: advisoryCard}})
 	require.NoError(t, err)
+
+	// Triage kept before what it named went: a card and an alert no stored alert keys now.
+	testutil.Exec(t, r.svc.db, `INSERT INTO security_triage (target, key, dismissed_at, updated_at)
+		VALUES ('card', 'dependabot:GHSA-zzzz-zzzz-zzzz', ?, ?), ('alert', ?, ?, ?)`,
+		r.clock.Now().UTC(), r.clock.Now().UTC(), alertKey(KindCodeScanning, exampleRepo(), 99),
+		r.clock.Now().UTC(), r.clock.Now().UTC())
 
 	r.sweep(t)
 	assert.Equal(t, map[triageKey]bool{{of: TargetCard, key: advisoryCard}: true}, r.svc.mustTriage(t))
+}
+
+func TestOnlyWhatIsOpenIsSetAside(t *testing.T) {
+	t.Parallel()
+
+	r := triageRig(t)
+
+	for _, target := range []Target{
+		{Of: TargetCard, Key: "dependabot:GHSA-zzzz-zzzz-zzzz"},
+		{Of: TargetAlert, Key: alertKey(KindCodeScanning, exampleRepo(), 99)},
+		{Of: TargetAlert, Key: advisoryCard},
+	} {
+		_, err := r.svc.Snooze(t.Context(), []Target{{Of: TargetCard, Key: advisoryCard}, target}, 3)
+		require.ErrorIs(t, err, ErrBadTarget, target.Key)
+		assert.Equal(t, "That card or alert isn't open on the Security tab any more.", uierr.Message(err))
+
+		_, err = r.svc.Dismiss(t.Context(), []Target{target})
+		require.ErrorIs(t, err, ErrBadTarget, target.Key)
+	}
+
+	assert.Empty(t, r.svc.mustTriage(t), "nothing was set aside")
+
+	_, err := r.svc.Restore(t.Context(), []Target{{Of: TargetCard, Key: "dependabot:GHSA-zzzz-zzzz-zzzz"}})
+	require.NoError(t, err, "bringing back what is gone does nothing")
 }
 
 // mustTriage returns what the database holds set aside.

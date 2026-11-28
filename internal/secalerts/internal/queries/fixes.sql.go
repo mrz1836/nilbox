@@ -10,6 +10,41 @@ import (
 	"time"
 )
 
+const addFix = `-- name: AddFix :exec
+INSERT INTO security_fixes (kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at)
+VALUES (?1, ?2, ?3, ?4, ?5,
+    ?6, ?7, ?8)
+ON CONFLICT (repo_owner, repo_name, task_branch) DO NOTHING
+`
+
+type AddFixParams struct {
+	Kind        string
+	GroupKey    string
+	RepoOwner   string
+	RepoName    string
+	AlertNumber int64
+	TaskBranch  string
+	Worktree    string
+	LaunchedAt  time.Time
+}
+
+// AddFix records a fix launched for a card on a repository: its kind and group, a secret's
+// alert number (0 for any other kind), its task branch and worktree, and when it launched.
+// A fix already recorded on the branch is kept as it is.
+func (q *Queries) AddFix(ctx context.Context, arg AddFixParams) error {
+	_, err := q.db.ExecContext(ctx, addFix,
+		arg.Kind,
+		arg.GroupKey,
+		arg.RepoOwner,
+		arg.RepoName,
+		arg.AlertNumber,
+		arg.TaskBranch,
+		arg.Worktree,
+		arg.LaunchedAt,
+	)
+	return err
+}
+
 const listFixesResolvedSince = `-- name: ListFixesResolvedSince :many
 SELECT id, kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at, pr_number,
     pr_state, merged_at, pr_closed_at, closed_at

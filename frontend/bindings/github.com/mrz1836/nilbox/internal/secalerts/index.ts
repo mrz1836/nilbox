@@ -15,6 +15,7 @@ export {
     RowState,
     Scope,
     Severity,
+    SortOrder,
     TargetOf,
     Validity
 } from "./models.js";
@@ -38,7 +39,9 @@ export type {
     Rule,
     ScopeProblem,
     Secret,
+    Section,
     SessionContext,
+    Shown,
     StateCount,
     Status,
     Target,

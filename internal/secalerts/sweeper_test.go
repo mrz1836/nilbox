@@ -16,6 +16,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/github/githubtest"
 	"github.com/mrz1836/nilbox/internal/repo"
+	"github.com/mrz1836/nilbox/internal/reporules"
 	"github.com/mrz1836/nilbox/internal/securityprefs"
 	"github.com/mrz1836/nilbox/internal/testutil"
 )
@@ -34,6 +35,7 @@ type fakeSweeps struct {
 	ran      []time.Time
 	full     []bool
 	resyncs  int
+	relists  int
 	switches int
 
 	// relate is what relatedMerges answers for a merge into each repository, by its key;
@@ -94,6 +96,15 @@ func (f *fakeSweeps) resync(context.Context) error {
 	defer f.mu.Unlock()
 
 	f.resyncs++
+
+	return nil
+}
+
+func (f *fakeSweeps) relist(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.relists++
 
 	return nil
 }
@@ -250,6 +261,55 @@ func TestTheSweeperFollowsTheSwitch(t *testing.T) {
 		ran, _ = f.count()
 		assert.Equal(t, 2, ran, "turned off, none")
 	})
+}
+
+func TestTheSweeperListsTheClonesAgainOnANewClone(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeSweeps{interval: 30 * time.Minute}
+		w := newSweeper(f, nil)
+		stop := runSweeper(w)
+
+		defer stop()
+
+		w.ClonesChanged()
+		w.ClonesChanged()
+		synctest.Wait()
+
+		f.mu.Lock()
+		relists, resyncs := f.relists, f.resyncs
+		f.mu.Unlock()
+
+		assert.Equal(t, 1, relists, "two asks while the loop was busy are one listing")
+		assert.Zero(t, resyncs)
+
+		ran, _ := f.count()
+		assert.Zero(t, ran, "a new clone sweeps nothing")
+	})
+}
+
+func TestANewCloneShowsAsClonedAtOnce(t *testing.T) {
+	t.Parallel()
+
+	pinned := name(acmeOrg, "pinned-repo")
+	r := newRig(t)
+	r.repos.set(nil, reporules.Rules{Pinned: []string{pinned.String()}, Muted: []string{}})
+	r.gh.setGQL(pinned, listedWith(true, 1, false, depAlert(1, "GHSA-aaaa-aaaa-aaaa", "HIGH", "example-lib")))
+	r.checkNow(t)
+	calls := r.gh.calls.Len()
+
+	assert.False(t, rowOf(t, r.cards(t), "dependabot:GHSA-aaaa-aaaa-aaaa", pinned).Cloned, "pinned, not cloned")
+
+	r.repos.set([]repo.Name{pinned}, reporules.Rules{Pinned: []string{pinned.String()}, Muted: []string{}})
+	require.NoError(t, r.svc.relist(t.Context()))
+
+	assert.True(t, rowOf(t, r.cards(t), "dependabot:GHSA-aaaa-aaaa-aaaa", pinned).Cloned)
+	assert.Equal(t, calls, r.gh.calls.Len(), "nothing asked of GitHub")
+	assert.Equal(t, event.SecurityUpdated{Open: 1, Cards: 1, Badge: 1}, lastSecurityEvent(t, r))
+
+	r.settings.change(func(c *securityprefs.Config) { c.Enabled = false })
+	require.NoError(t, r.svc.relist(t.Context()), "off, nothing is listed")
 }
 
 func TestTurningTheSwitchOnAsksEveryListAgain(t *testing.T) {

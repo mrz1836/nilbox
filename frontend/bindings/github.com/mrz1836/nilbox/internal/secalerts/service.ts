@@ -16,8 +16,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
- * Cards returns the cards, each in the place the user's triage puts it. It asks GitHub
- * nothing. While the switch is off, the view is empty.
+ * Cards returns the cards, each in the place the user's triage puts it, and each list in
+ * the order the user chose. It asks GitHub nothing. While the switch is off, the view is
+ * empty.
  */
 export function Cards(): $CancellablePromise<$models.View> {
     return $Call.ByID(679811879);
@@ -66,6 +67,15 @@ export function Related(): $CancellablePromise<$models.Related> {
  */
 export function Restore(targets: $models.Target[] | null): $CancellablePromise<$models.View> {
     return $Call.ByID(3724121298, targets);
+}
+
+/**
+ * SetSortOrder keeps order as the Security tab's order for every list, writing it and
+ * reading it back in one transaction, and returns the view in it. An order this build
+ * doesn't know is refused, and nothing is stored.
+ */
+export function SetSortOrder(order: $models.SortOrder): $CancellablePromise<$models.View> {
+    return $Call.ByID(3558713492, order);
 }
 
 /**

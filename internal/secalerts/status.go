@@ -87,6 +87,14 @@ type ScopeProblem struct {
 
 // Status returns how the sweep stands. It asks GitHub nothing.
 func (s *Service) Status(ctx context.Context) (Status, error) {
+	s.swap.RLock()
+	defer s.swap.RUnlock()
+
+	return s.status(ctx)
+}
+
+// status is Status, with s.swap held to read.
+func (s *Service) status(ctx context.Context) (Status, error) {
 	out := emptyStatus()
 
 	cfg, err := s.settings.Security(ctx)
@@ -139,11 +147,14 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 // before the sweep the switch turned on asked for is that sweep, all it finds summed up,
 // and no other follows it.
 func (s *Service) CheckNow(ctx context.Context) (Status, error) {
+	s.swap.RLock()
+	defer s.swap.RUnlock()
+
 	if err := s.sweep(ctx, true); err != nil && ctx.Err() == nil {
 		s.logger.WarnContext(ctx, "a security alerts check didn't read everything", "error", err)
 	}
 
-	return s.Status(ctx)
+	return s.status(ctx)
 }
 
 // emptyStatus is the status with every list empty.

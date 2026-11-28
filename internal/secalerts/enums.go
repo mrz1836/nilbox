@@ -295,3 +295,36 @@ const (
 func NoticeKinds() []NoticeKind {
 	return []NoticeKind{NoticeSecret, NoticeCritical, NoticeHigh, NoticeFixed}
 }
+
+// SortOrder is how the Security tab orders its cards, one choice for every list (Open,
+// Snoozed, and Dismissed), kept across launches. Leaked secrets come first in every order.
+type SortOrder string
+
+// The orders, in the order the tab's toggle offers them.
+const (
+	// SortLevel is by severity, worst first: within one level, the cards with more
+	// repositories to do first, then the newest. The default.
+	SortLevel SortOrder = "level"
+
+	// SortRecent is the newest alert first, by when GitHub raised it, else when the app
+	// first saw it.
+	SortRecent SortOrder = "recent"
+
+	// SortRepo is one card per repository, each a card's row there, A to Z by the
+	// repository's owner/name, by level within one, under a heading for each repository.
+	SortRepo SortOrder = "repo"
+
+	// SortOrg is as SortRepo, but under a heading for each owner, A to Z, its pinned
+	// repositories first.
+	SortOrg SortOrder = "org"
+)
+
+// SortOrders returns every order, in the order the tab's toggle offers them.
+func SortOrders() []SortOrder {
+	return []SortOrder{SortLevel, SortRecent, SortRepo, SortOrg}
+}
+
+// Valid reports whether o is one of the orders.
+func (o SortOrder) Valid() bool {
+	return slices.Contains(SortOrders(), o)
+}

@@ -30,6 +30,10 @@ type sweeps interface {
 	// resync follows a change of the pinned and muted repositories, asking GitHub nothing.
 	resync(ctx context.Context) error
 
+	// relist follows a clone the user just made, listing the clones again, asking GitHub
+	// nothing.
+	relist(ctx context.Context) error
+
 	// relatedMerges keeps the merges among pulls that relate to an alert, and returns their
 	// repositories, with the kinds of alert to read them again for.
 	relatedMerges(ctx context.Context, pulls []MergedPull) ([]rereadRepo, error)
@@ -53,6 +57,7 @@ type Sweeper struct {
 	s      sweeps
 	job    *periodic.Job
 	rules  chan struct{}
+	clones chan struct{}
 	toggle chan struct{}
 	logger *slog.Logger
 
@@ -77,7 +82,7 @@ func newSweeper(s sweeps, logger *slog.Logger) *Sweeper {
 
 	return &Sweeper{
 		s: s, job: periodic.NewJob(s.every, sweepJob, s.timed, logger), rules: make(chan struct{}, 1),
-		toggle: make(chan struct{}, 1), merges: make(chan struct{}, 1), logger: logger,
+		clones: make(chan struct{}, 1), toggle: make(chan struct{}, 1), merges: make(chan struct{}, 1), logger: logger,
 	}
 }
 
@@ -128,6 +133,13 @@ func (w *Sweeper) RulesChanged() {
 	wake(w.rules)
 }
 
+// ClonesChanged has the Sweeper list the clones again, asking GitHub nothing, as the user
+// just cloned a repository: a pinned one shows as cloned at once, and one not followed is
+// followed, read by the next sweep. It never blocks.
+func (w *Sweeper) ClonesChanged() {
+	wake(w.clones)
+}
+
 // takeMerged returns the merges pending, and forgets them.
 func (w *Sweeper) takeMerged() []MergedPull {
 	w.mu.Lock()
@@ -155,6 +167,8 @@ func (w *Sweeper) follow(ctx context.Context) {
 			return
 		case <-w.rules:
 			w.resync(ctx)
+		case <-w.clones:
+			w.relist(ctx)
 		case <-w.toggle:
 			w.s.switched(ctx)
 		case <-w.merges:
@@ -173,6 +187,13 @@ func (w *Sweeper) follow(ctx context.Context) {
 func (w *Sweeper) resync(ctx context.Context) {
 	if err := w.s.resync(ctx); err != nil && ctx.Err() == nil {
 		w.logger.WarnContext(ctx, "could not follow the pinned and muted repositories on the Security tab", "error", err)
+	}
+}
+
+// relist follows a clone the user just made, logging a failure.
+func (w *Sweeper) relist(ctx context.Context) {
+	if err := w.s.relist(ctx); err != nil && ctx.Err() == nil {
+		w.logger.WarnContext(ctx, "could not follow a new clone on the Security tab", "error", err)
 	}
 }
 
@@ -246,6 +267,9 @@ func (s *Service) every(ctx context.Context) time.Duration {
 // timed runs the timed sweep: a full one, all it finds open summed up, when the switch was
 // just turned on, unless another sweep, as a Check now, took the slot first and ran that.
 func (s *Service) timed(ctx context.Context) error {
+	s.swap.RLock()
+	defer s.swap.RUnlock()
+
 	s.mu.Lock()
 	asked := s.pending
 	s.mu.Unlock()
@@ -256,6 +280,9 @@ func (s *Service) timed(ctx context.Context) error {
 // switched tells the window, and the menu bar, the tab as the switch now leaves it: empty
 // while off.
 func (s *Service) switched(ctx context.Context) {
+	s.swap.RLock()
+	defer s.swap.RUnlock()
+
 	s.tell(ctx, tally{})
 }
 
