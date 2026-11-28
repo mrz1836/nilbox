@@ -82,7 +82,7 @@ reading the library's defaults back in one transaction, which it returns.
 default it is), `Slots` (the situations'), `Orgs` and `Repos` (the launch defaults naming it for a
 kind), `SlotPlaces` (those naming it for a situation), `Kinds` (every kind it is a default for
 anywhere, a situation's counting as a pull request's), `Replies`, `Alerts` (the kinds of security
-alert whose stored default it is), and `Routines`. `loadUsage`
+alert whose stored default it is, while it still covers each: `addAlertDefaults`), and `Routines`. `loadUsage`
 builds it from the stored IDs (`storedDefaults`, never `Library`'s fallbacks), the launch defaults'
 `UsageSource.PromptUses` (each a `Use`), and the routines' `RoutineSource.RoutineUses` (each a
 `RoutineUse`, naming a prompt by a starter's key, which names the user's copy of that starter
@@ -113,7 +113,9 @@ inside the transaction that saves it:
   (`checkReplyAction`), and `pr`, `issue`, or `any`, covering pull requests while it is a default
   reply (`checkReplyAppliesTo`);
 - for an agent prompt, one of the five applies-to values, covering every kind in `Usage.Kinds`
-  (`checkAppliesTo`), and never switched to `repo` or `alert` while a routine runs it
+  and staying `alert` while `Usage.Alerts` holds a kind (`checkAppliesTo`, which says to choose
+  another default in Settings → Launching first), and never switched to `repo` or `alert` while a
+  routine runs it
   (`checkRepoSwitch`); for one for alerts, at least one kind of alert, and every kind in
   `Usage.Alerts` (`checkAlertKinds`, at `alertKinds`; `normalized` keeps the kinds this build knows,
   each once, in order, and clears them from any other prompt); and its models, effort, and extra
@@ -319,8 +321,11 @@ the default branch under `defaultBranchOK`, as the upgrades do), and end in a pu
   rule's location fixed without changing what it does, never by silencing the tool, a test where one
   makes sense, and a pull request that names the rule; a false positive is left for a person.
 - **Remove a leaked secret** (`remove-leaked-secret`, Remove leaked secret): the value moved out of
-  the code to an environment variable or the repository's own pattern for secrets, never printed,
-  echoed, or quoted anywhere, history never rewritten, and a pull request that names what to rotate.
+  the code to an environment variable or the repository's own pattern for secrets, never put
+  anywhere new (a command typed, a commit message, the pull request's text, a test, a log, a reply;
+  the diff that removes it is expected, as history holds it already), its copies found by the name
+  that holds it or by a pattern read from the line GitHub names, never by typing it, history never
+  rewritten, and a pull request that names what to rotate.
 
 None ever dismisses, resolves, or reopens the alert on GitHub.
 

@@ -52,8 +52,10 @@ and the audit, and open a pull request that names the advisory; with no patched 
 nothing and say what a person could do), **Fix code scanning** (fix the code at the rule's location
 without changing what it does, add a test where one makes sense, and open a pull request that names
 the rule), and **Remove leaked secret** (move the value out of the code to an environment variable
-or the repository's own pattern for secrets, never print it or rewrite history, and open a pull
-request that names what to rotate; the prompt never holds the secret, which the app never has).
+or the repository's own pattern for secrets, never put the value anywhere new or rewrite history,
+find its copies by the name that holds it or by a pattern read from its file, never by typing it,
+and open a pull request that names what to rotate; the prompt never holds the secret, which the app
+never has).
 None dismisses or resolves the alert on GitHub. A
 starter new in a later version is added to your library once, as these were, and a starter whose
 text you never changed takes the new text when a later version changes it, keeping the title and
@@ -89,7 +91,12 @@ A prompt can be deleted once nothing uses it as a default. Deleting one that is 
 for a kind or a situation, or an org's or repository's default, lists where it is used instead (as
 in "acme-org's prompt when checks fail"), so the defaults can be changed first. For the same reason,
 a prompt that is a default for pull requests must keep applying to them, and a prompt a routine runs
-can't be made one for repositories, since a routine runs its prompts on pull requests and issues.
+can't be made one for repositories, since a routine runs its prompts on pull requests and issues. A
+prompt for security alerts that is a kind of alert's default (the editor says "App default for
+Dependabot alerts") can be deleted: the delete dialog says it stops being that kind's default, and
+another prompt that covers the kind takes its place, if there is one. While it is one, it must stay
+a prompt for security alerts and keep covering that kind; choose another default in **Settings →
+Launching** first.
 
 ## Writing a prompt
 
