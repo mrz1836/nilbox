@@ -34,6 +34,10 @@ type memGitHub struct {
 
 	inFlight, most atomic.Int32
 	gate           chan struct{}
+
+	// alerts are the Dependabot alerts every repository lists, none until a test sets them.
+	mu     sync.Mutex
+	alerts []github.DependabotAlert
 }
 
 func (g *memGitHub) SecurityAlerts(
@@ -41,10 +45,14 @@ func (g *memGitHub) SecurityAlerts(
 ) (map[string]github.RepoAlerts, error) {
 	g.queries.Add(1)
 
+	g.mu.Lock()
+	alerts := append([]github.DependabotAlert{}, g.alerts...)
+	g.mu.Unlock()
+
 	out := map[string]github.RepoAlerts{}
 	for _, r := range repos {
 		out[r.Key()] = github.RepoAlerts{
-			Repo: r, Read: github.AlertsListed, Enabled: github.AlertsTurnedOn, Alerts: []github.DependabotAlert{},
+			Repo: r, Read: github.AlertsListed, Enabled: github.AlertsTurnedOn, Alerts: alerts, Open: len(alerts),
 			FixPulls: map[string]github.AlertPull{},
 		}
 	}
@@ -78,6 +86,14 @@ func (g *memGitHub) SecretScanningAlerts(
 	}
 
 	return &github.AlertList[github.SecretScanningAlert]{Alerts: []github.SecretScanningAlert{}, ETag: `W/"secret"`}, nil
+}
+
+// setAlerts has every repository list alerts.
+func (g *memGitHub) setAlerts(alerts ...github.DependabotAlert) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	g.alerts = alerts
 }
 
 // hold counts a REST read in flight, and holds it while the gate is shut.

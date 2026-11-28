@@ -458,6 +458,98 @@ func (f *fakeBudget) hold(until time.Time) {
 	f.until = until
 }
 
+// fakeItems is the inbox's pull requests a test gives the service.
+type fakeItems struct {
+	mu    sync.Mutex
+	pulls []InboxPull
+	err   error
+}
+
+func (f *fakeItems) Pulls(context.Context) ([]InboxPull, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.pulls), f.err
+}
+
+// set sets the inbox's pull requests.
+func (f *fakeItems) set(pulls ...InboxPull) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.pulls = pulls
+}
+
+// fakeSessions is the agent sessions running a test gives the service.
+type fakeSessions struct {
+	mu   sync.Mutex
+	live []LiveSession
+	err  error
+}
+
+func (f *fakeSessions) Live(context.Context) ([]LiveSession, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.live), f.err
+}
+
+// set sets the sessions running.
+func (f *fakeSessions) set(live ...LiveSession) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.live = live
+}
+
+// fakeRoutines is what Autopilot does on items, as a test gives it, and the items it was
+// asked about.
+type fakeRoutines struct {
+	mu    sync.Mutex
+	on    map[int64]RoutineOn
+	asked [][]int64
+}
+
+func (f *fakeRoutines) OnItems(_ context.Context, ids []int64) (map[int64]RoutineOn, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.asked = append(f.asked, slices.Clone(ids))
+	out := map[int64]RoutineOn{}
+
+	for _, id := range ids {
+		if r, ok := f.on[id]; ok {
+			out[id] = r
+		}
+	}
+
+	return out, nil
+}
+
+// fakeNotices records what the service told.
+type fakeNotices struct {
+	mu   sync.Mutex
+	told []Notice
+}
+
+func (f *fakeNotices) Notice(_ context.Context, n Notice) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.told = append(f.told, n)
+}
+
+// take returns what was told since the last take.
+func (f *fakeNotices) take() []Notice {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	out := f.told
+	f.told = nil
+
+	return out
+}
+
 // rig is a Service over a fresh database and the fakes, with the switch on.
 type rig struct {
 	svc      *Service
@@ -465,6 +557,10 @@ type rig struct {
 	repos    *fakeRepos
 	settings *fakeSettings
 	budget   *fakeBudget
+	items    *fakeItems
+	live     *fakeSessions
+	routines *fakeRoutines
+	notices  *fakeNotices
 	tokens   *githubtest.Tokens
 	clock    *testutil.Clock
 	events   *testutil.Events
@@ -481,7 +577,9 @@ func newRig(t *testing.T, clones ...repo.Name) *rig {
 
 	r := &rig{
 		gh: gh, repos: &fakeRepos{}, settings: &fakeSettings{cfg: securityprefs.Defaults()}, budget: &fakeBudget{},
-		tokens: githubtest.NewTokens(), clock: testutil.NewClock(start), events: &testutil.Events{}, logs: &testutil.Logs{},
+		items: &fakeItems{}, live: &fakeSessions{}, routines: &fakeRoutines{on: map[int64]RoutineOn{}},
+		notices: &fakeNotices{}, tokens: githubtest.NewTokens(), clock: testutil.NewClock(start),
+		events: &testutil.Events{}, logs: &testutil.Logs{},
 	}
 	r.settings.cfg.Enabled = true
 	r.repos.set(clones, reporules.Rules{Pinned: []string{}, Muted: []string{}})
@@ -490,7 +588,8 @@ func newRig(t *testing.T, clones ...repo.Name) *rig {
 
 	r.svc = NewService(Config{
 		Pool: testutil.DB(t), GitHub: gitHubClient{client: client, tokens: r.tokens}, Repos: r.repos,
-		Settings: r.settings, Budget: r.budget, Clock: r.clock, Events: r.events, Logger: r.logs.Logger(),
+		Settings: r.settings, Budget: r.budget, Items: r.items, Sessions: r.live, Routines: r.routines,
+		Notices: r.notices, Clock: r.clock, Events: r.events, Logger: r.logs.Logger(),
 	})
 
 	return r
@@ -575,13 +674,133 @@ func listedWith(on bool, total int, next bool, nodes ...string) gqlRepo {
 // depAlert is one Dependabot alert's node: number, on advisory ghsa of severity, for
 // package pkg, a runtime dependency.
 func depAlert(number int, ghsa, severity, pkg string) string {
+	return depAlertWith(number, ghsa, severity, pkg, "RUNTIME", "null")
+}
+
+// depAlertWith is one Dependabot alert's node as depAlert's, of scope (RUNTIME or
+// DEVELOPMENT), with update, its dependabotUpdate's JSON.
+func depAlertWith(number int, ghsa, severity, pkg, scope, update string) string {
 	return fmt.Sprintf(`{"number": %d, "createdAt": "2026-11-2%dT10:00:00Z", "vulnerableManifestPath": "go.mod",
-		"vulnerableRequirements": "= 0.30.0", "dependencyScope": "RUNTIME",
+		"vulnerableRequirements": "= 0.30.0", "dependencyScope": %q,
 		"securityAdvisory": {"ghsaId": %q, "summary": "A flaw in %s", "severity": %q,
 			"permalink": "https://github.com/advisories/%s", "identifiers": [{"type": "CVE", "value": "CVE-2026-1%04d"}]},
 		"securityVulnerability": {"vulnerableVersionRange": "< 0.31.0", "package": {"name": %q, "ecosystem": "GO"},
 			"firstPatchedVersion": {"identifier": "0.31.0"}},
-		"dependabotUpdate": null}`, number, number%10, ghsa, pkg, severity, ghsa, number, pkg)
+		"dependabotUpdate": %s}`, number, number%10, scope, ghsa, pkg, severity, ghsa, number, pkg, update)
+}
+
+// dependabotPull is a dependabotUpdate naming Dependabot's pull request number, in state
+// (OPEN, CLOSED, or MERGED), merged at mergedAt ("" for null).
+func dependabotPull(number int, state, mergedAt string) string {
+	merged := "null"
+	if mergedAt != "" {
+		merged = strconv.Quote(mergedAt)
+	}
+
+	return fmt.Sprintf(`{"pullRequest": {"number": %d, "state": %q, "mergedAt": %s, `+
+		`"headRefName": "dependabot/go_modules/golang.org/x/net-0.31.0"}, "error": null}`, number, state, merged)
+}
+
+// dependabotFailed is a dependabotUpdate saying Dependabot couldn't open a pull request.
+func dependabotFailed(title string) string {
+	return fmt.Sprintf(`{"pullRequest": null, "error": {"errorType": "security_update_not_possible", "title": %q}}`, title)
+}
+
+// withFixPulls is answer with the newest pull request of each fix branch the query asks
+// about, in the order fixBranches gives them (f0, f1, ...), each JSON as GitHub answers it.
+func withFixPulls(answer gqlRepo, pulls ...string) gqlRepo {
+	var data map[string]json.RawMessage
+	if err := json.Unmarshal(answer.data, &data); err != nil {
+		panic(err)
+	}
+
+	for i, p := range pulls {
+		data["f"+strconv.Itoa(i)] = json.RawMessage(p)
+	}
+
+	encoded, err := json.Marshal(data)
+	if err != nil {
+		panic(err)
+	}
+
+	answer.data = encoded
+
+	return answer
+}
+
+// fixPullAnswer is a fix branch's answer: its newest pull request, number, in state, merged
+// at mergedAt ("" for null).
+func fixPullAnswer(number int, state, mergedAt string) string {
+	merged := "null"
+	if mergedAt != "" {
+		merged = strconv.Quote(mergedAt)
+	}
+
+	return fmt.Sprintf(`{"nodes": [{"number": %d, "state": %q, "mergedAt": %s, "isCrossRepository": false}]}`,
+		number, state, merged)
+}
+
+// fixSeed is a fix a test seeds, as phase 6's launches will record one.
+type fixSeed struct {
+	kind        Kind
+	group       string
+	repo        repo.Name
+	alertNumber int
+	branch      string
+	worktree    string
+	prNumber    int
+	prState     PullState
+	mergedAt    *time.Time
+}
+
+// seedFix stores f, launched now, and returns its id.
+func (rg *rig) seedFix(t *testing.T, f fixSeed) int64 {
+	t.Helper()
+
+	res, err := rg.svc.db.ExecContext(t.Context(), `INSERT INTO security_fixes (kind, group_key, repo_owner, repo_name,
+		alert_number, task_branch, worktree, launched_at, pr_number, pr_state, merged_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		string(f.kind), f.group, f.repo.Owner, f.repo.Repo, f.alertNumber, f.branch, f.worktree, rg.clock.Now().UTC(),
+		f.prNumber, string(f.prState), f.mergedAt)
+	require.NoError(t, err)
+
+	id, err := res.LastInsertId()
+	require.NoError(t, err)
+
+	return id
+}
+
+// fixClosedAt returns when the fix with id was resolved, nil while it isn't.
+func (rg *rig) fixClosedAt(t *testing.T, id int64) *time.Time {
+	t.Helper()
+
+	var closed *time.Time
+
+	require.NoError(t, rg.svc.db.QueryRowContext(t.Context(),
+		`SELECT closed_at FROM security_fixes WHERE id = ?`, id).Scan(&closed))
+
+	return closed
+}
+
+// rowOf returns the row of r on the open card key, which must be there.
+func rowOf(t *testing.T, v View, key string, r repo.Name) Row {
+	t.Helper()
+
+	for _, c := range v.Open {
+		if c.Key != key {
+			continue
+		}
+
+		for _, row := range c.Rows {
+			if row.Owner == r.Owner && row.Name == r.Repo {
+				return row
+			}
+		}
+	}
+
+	require.Failf(t, "no row", "%s has no open row on %s", r, key)
+
+	return Row{}
 }
 
 // fixtureGQL loads githubtest.SecurityAlertsAnswer into the fake, each of its repositories

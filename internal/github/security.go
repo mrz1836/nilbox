@@ -238,6 +238,12 @@ func DependabotAlertURL(r repo.Name, number int) string {
 		strconv.Itoa(number)
 }
 
+// PullURL is the page of pull request number of repository r on GitHub, for one an alert's
+// read names that the inbox doesn't hold.
+func PullURL(r repo.Name, number int) string {
+	return githubWebURL + "/" + url.PathEscape(r.Owner) + "/" + url.PathEscape(r.Repo) + "/pull/" + strconv.Itoa(number)
+}
+
 // SecurityAlerts reads, for each repository, Dependabot's open alerts on it, at most 30,
 // with what Dependabot did about each, whether its alerts are on, whether it is archived,
 // and its default branch's newest commit; and, for each fix branch fixBranches names under

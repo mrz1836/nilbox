@@ -1,0 +1,740 @@
+package secalerts
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/mrz1836/nilbox/internal/agent"
+	"github.com/mrz1836/nilbox/internal/bump"
+	"github.com/mrz1836/nilbox/internal/clock"
+	"github.com/mrz1836/nilbox/internal/github"
+	"github.com/mrz1836/nilbox/internal/paths"
+	"github.com/mrz1836/nilbox/internal/repo"
+	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
+	"github.com/mrz1836/nilbox/internal/semver"
+	"github.com/mrz1836/nilbox/internal/store"
+)
+
+// What each repository's row says is already happening about its alerts there, from what
+// the app already knows, asking GitHub nothing: the fixes launched for it (security_fixes),
+// the agent sessions running, the inbox's pull requests, what Autopilot does on them, and
+// the merges the app saw. The first context that applies sets the row's state (RowState,
+// in its order); the others are its Lines, which the row's drawer lists.
+
+// WaitingFor is how long a row waits for GitHub after its related pull request merged
+// before it says it is still waiting (Row.StillWaiting).
+const WaitingFor = 24 * time.Hour
+
+// Context is one thing happening about a row's alerts: what sets its state, or a line in
+// its drawer. The parts its state doesn't use are nil, or "".
+type Context struct {
+	State RowState `json:"state"`
+
+	// Pull is the related pull request it is about: the fix's, Dependabot's, or one that
+	// bumps the package, open or merged.
+	Pull *PullContext `json:"pull"`
+
+	// Session is the agent session running: the fix's, or one on the related pull request.
+	Session *SessionContext `json:"session"`
+
+	// Routine is the Autopilot routine on the related pull request.
+	Routine *RoutineContext `json:"routine"`
+
+	// DependabotError is why Dependabot couldn't open a pull request, in its own words.
+	DependabotError *DependabotError `json:"dependabotError"`
+
+	// SnoozedUntil is when a snoozed row's snooze ends, as RFC 3339.
+	SnoozedUntil string `json:"snoozedUntil"`
+}
+
+// PullContext is a pull request related to an alert, and where it stands: from the alert's
+// read and the fix's record, and from the inbox's own card when the inbox holds it.
+type PullContext struct {
+	Number int       `json:"number"`
+	URL    string    `json:"url"`
+	State  PullState `json:"state"`
+	By     RelatedBy `json:"by"`
+
+	// MergedAt is when it merged, as RFC 3339, "" unless it did.
+	MergedAt string `json:"mergedAt"`
+
+	// ItemID is the inbox's item, which a click opens in the review sheet, 0 when the inbox
+	// doesn't hold it; Title is its title, "" then.
+	ItemID int64  `json:"itemId"`
+	Title  string `json:"title"`
+
+	// Checks is GitHub's overall result of its checks, as the inbox read it ("" when not
+	// known), and ChecksFailing reports them failing, which offers Fix checks on it;
+	// Review is its review decision, "" when none is needed or it isn't known.
+	Checks        string `json:"checks"`
+	ChecksFailing bool   `json:"checksFailing"`
+	Review        string `json:"review"`
+
+	// AutoMergePending reports it merging by itself once its checks pass: an auto-merge bot
+	// approved it (MergeBot), or GitHub's auto-merge is on.
+	AutoMergePending bool   `json:"autoMergePending"`
+	MergeBot         string `json:"mergeBot"`
+
+	// BumpsTo is the version its title moves the package to, for one that bumps it.
+	BumpsTo string `json:"bumpsTo"`
+}
+
+// SessionContext is an agent session running about a row's alerts, which the window shows
+// as its sessions' tag (Claude · working · 4m), with Show in terminal while CanFocus.
+type SessionContext struct {
+	ID       string   `json:"id"`
+	Agent    agent.ID `json:"agent"`
+	NeedsYou bool     `json:"needsYou"`
+
+	// Since is when it came to the state it is in, as RFC 3339.
+	Since    string `json:"since"`
+	CanFocus bool   `json:"canFocus"`
+}
+
+// RoutineContext is an Autopilot routine on a related pull request: its name, and what it
+// does next.
+type RoutineContext struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	Next string `json:"next"`
+}
+
+// StateCount is how many of a card's rows are in a state.
+type StateCount struct {
+	State RowState `json:"state"`
+	Count int      `json:"count"`
+}
+
+// pullKey names a pull request: its repository's key, and its number.
+type pullKey struct {
+	repo   string
+	number int
+}
+
+// keyOfPull is the key of pull request number on r.
+func keyOfPull(r repo.Name, number int) pullKey {
+	return pullKey{repo: r.Key(), number: number}
+}
+
+// mergedPull is a related pull request the app saw merge: when, on the real clock the
+// re-reads wait on; what it was, merged, at GitHub's time for the merge; and the keys of
+// the cards it related to.
+type mergedPull struct {
+	at    time.Time
+	pull  PullContext
+	cards map[string]bool
+}
+
+// relatedPull is a pull request a view related to alerts: what it was, the keys of the
+// cards it related to, and when, on the real clock, a view last related it.
+type relatedPull struct {
+	pull  PullContext
+	cards map[string]bool
+	seen  time.Time
+}
+
+// fixRow is a fix launched for a card on a repository, as security_fixes keeps it.
+type fixRow struct {
+	id          int64
+	kind        Kind
+	group       string
+	repo        repo.Name
+	alertNumber int
+	branch      string
+	worktree    string
+	prNumber    int
+	prState     PullState
+	mergedAt    *time.Time
+}
+
+// decodeFix converts one stored fix.
+func decodeFix(f queries.SecurityFix) fixRow {
+	return fixRow{
+		id: f.ID, kind: Kind(f.Kind), group: f.GroupKey, repo: repoOf(f.RepoOwner, f.RepoName),
+		alertNumber: int(f.AlertNumber), branch: f.TaskBranch, worktree: f.Worktree, prNumber: int(f.PRNumber),
+		prState: PullState(f.PRState), mergedAt: f.MergedAt,
+	}
+}
+
+// fixes reports whether the fix is for alert a's card on a's repository: a secret's fix
+// is for its one alert, any other for its group.
+func (f fixRow) fixes(a shownAlert) bool {
+	if f.kind != a.kind || f.repo.Key() != a.repo.Key() {
+		return false
+	}
+
+	if f.kind == KindSecretScanning {
+		return f.alertNumber == a.row.number
+	}
+
+	return f.group == a.row.group
+}
+
+// rowFacts is what the rows read of what is already happening about their alerts, read
+// once for a view, all of it local: the fixes not resolved, the inbox's pull requests, the
+// agent sessions running, what Autopilot does on the related pull requests, and the merges
+// the app saw.
+//
+// related collects, as the rows are built, every pull request they relate to, which the
+// Service keeps (rememberRelated), so a merge of one the inbox no longer holds is still
+// known for related.
+type rowFacts struct {
+	fixes    []fixRow
+	pulls    map[string][]InboxPull
+	byNumber map[pullKey]InboxPull
+	updates  map[pullKey]bump.Update
+	sessions []LiveSession
+	routines map[int64]RoutineOn
+	merged   map[pullKey]mergedPull
+	now      time.Time
+	related  map[pullKey]relatedPull
+}
+
+// noFacts are the facts of a view that reads none: every row to do, snoozed, or dismissed.
+func noFacts(now time.Time) *rowFacts {
+	return &rowFacts{
+		pulls: map[string][]InboxPull{}, byNumber: map[pullKey]InboxPull{}, updates: map[pullKey]bump.Update{},
+		routines: map[int64]RoutineOn{}, merged: map[pullKey]mergedPull{}, now: now, related: map[pullKey]relatedPull{},
+	}
+}
+
+// relate records that pull request p on r relates to the card key.
+func (f *rowFacts) relate(r repo.Name, p PullContext, key string) {
+	k := keyOfPull(r, p.Number)
+
+	got, ok := f.related[k]
+	if !ok {
+		got = relatedPull{pull: p, cards: map[string]bool{}}
+	}
+
+	got.cards[key] = true
+	f.related[k] = got
+}
+
+// readFacts reads the facts the rows of alerts read, at now: the fixes, the inbox's pull
+// requests, the sessions running, and the merges seen, then what Autopilot does on the pull
+// requests related to any of alerts. A source that can't be read is logged and read as
+// saying nothing, so the view still shows every alert; only the fixes, which the app keeps
+// itself, fail it.
+func (s *Service) readFacts(ctx context.Context, alerts []shownAlert, now time.Time) (*rowFacts, error) {
+	f := noFacts(now)
+
+	fixes, err := s.q.ListUnresolvedFixes(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read the fixes launched: %w", err)
+	}
+
+	for _, row := range fixes {
+		f.fixes = append(f.fixes, decodeFix(row))
+	}
+
+	f.addPulls(s.readPulls(ctx))
+	f.sessions = s.readSessions(ctx)
+	f.merged = s.mergedSince(time.Now().Add(-RereadFor))
+	f.routines = s.readRoutines(ctx, f.relatedItems(alerts))
+
+	return f, nil
+}
+
+// addPulls indexes the inbox's pull requests by repository, and by repository and number,
+// and reads once the dependency update each one's title says, for one that names one
+// package and the version it moves to.
+func (f *rowFacts) addPulls(pulls []InboxPull) {
+	for _, p := range pulls {
+		if !p.Repo.Valid() || p.Number <= 0 {
+			continue
+		}
+
+		k := keyOfPull(p.Repo, p.Number)
+		f.pulls[p.Repo.Key()] = append(f.pulls[p.Repo.Key()], p)
+		f.byNumber[k] = p
+
+		if u, ok := bump.Parse(p.Title); ok && u.Name != "" && u.To != "" {
+			f.updates[k] = u
+		}
+	}
+}
+
+// readPulls reads the inbox's pull requests, none without Items or when they can't be read.
+func (s *Service) readPulls(ctx context.Context) []InboxPull {
+	if s.items == nil {
+		return nil
+	}
+
+	pulls, err := s.items.Pulls(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.logger.WarnContext(ctx, "could not read the inbox's pull requests for the Security tab", "error", err)
+		}
+
+		return nil
+	}
+
+	return pulls
+}
+
+// readSessions reads the agent sessions running, none without Sessions or when they can't
+// be read.
+func (s *Service) readSessions(ctx context.Context) []LiveSession {
+	if s.sessions == nil {
+		return nil
+	}
+
+	live, err := s.sessions.Live(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.logger.WarnContext(ctx, "could not read the agent sessions for the Security tab", "error", err)
+		}
+
+		return nil
+	}
+
+	return live
+}
+
+// readRoutines reads what Autopilot does on the items with ids, none without Routines, for
+// no item, or when it can't be read.
+func (s *Service) readRoutines(ctx context.Context, ids []int64) map[int64]RoutineOn {
+	if s.routines == nil || len(ids) == 0 {
+		return map[int64]RoutineOn{}
+	}
+
+	on, err := s.routines.OnItems(ctx, ids)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.logger.WarnContext(ctx, "could not read Autopilot for the Security tab", "error", err)
+		}
+
+		return map[int64]RoutineOn{}
+	}
+
+	if on == nil {
+		return map[int64]RoutineOn{}
+	}
+
+	return on
+}
+
+// relatedItems returns the inbox's items related to any of alerts, each once, in order.
+func (f *rowFacts) relatedItems(alerts []shownAlert) []int64 {
+	seen := map[int64]bool{}
+	out := []int64{}
+
+	for _, a := range alerts {
+		for _, p := range f.relatedPulls([]shownAlert{a}) {
+			if p.ItemID > 0 && !seen[p.ItemID] {
+				seen[p.ItemID] = true
+				out = append(out, p.ItemID)
+			}
+		}
+	}
+
+	slices.Sort(out)
+
+	return out
+}
+
+// relatedPulls returns the pull requests related to alerts, one repository's on one card,
+// each once by number, by the first rule that relates it: the fix's, Dependabot's, then
+// one that bumps the package. A merge the app saw marks one merged before a sweep reads it,
+// and one that left the inbox with its merge still relates to the card it related to.
+func (f *rowFacts) relatedPulls(alerts []shownAlert) []PullContext {
+	if len(alerts) == 0 {
+		return nil
+	}
+
+	var related pullList
+
+	for _, fix := range f.fixesOf(alerts) {
+		if p, ok := f.fixPull(fix); ok {
+			related.add(p)
+		}
+	}
+
+	related.add(f.dependabotPulls(alerts)...)
+	related.add(f.bumps(alerts)...)
+	related.add(f.mergedOf(alerts)...)
+
+	return related
+}
+
+// dependabotPulls are Dependabot's own pull requests of alerts, one repository's.
+func (f *rowFacts) dependabotPulls(alerts []shownAlert) []PullContext {
+	var out []PullContext
+
+	for _, a := range alerts {
+		if p := a.row.pull; p != nil && p.Number > 0 {
+			out = append(out, f.pullContext(a.repo, p.Number, RelatedDependabot, p.State, p.MergedAt))
+		}
+	}
+
+	return out
+}
+
+// mergedOf are the merges the app saw of pull requests related to alerts' card on their
+// repository, as a view last related them.
+func (f *rowFacts) mergedOf(alerts []shownAlert) []PullContext {
+	r, card := alerts[0].repo.Key(), alerts[0].cardKey()
+
+	var out []PullContext
+
+	for k, m := range f.merged {
+		if k.repo == r && m.cards[card] {
+			out = append(out, m.pull)
+		}
+	}
+
+	slices.SortFunc(out, func(a, b PullContext) int { return cmp.Compare(a.Number, b.Number) })
+
+	return out
+}
+
+// pullList is a row's related pull requests, each once by number, in the order first
+// related.
+type pullList []PullContext
+
+// add adds each of pulls, or adds what it says to the same pull request related before.
+func (l *pullList) add(pulls ...PullContext) {
+	for _, p := range pulls {
+		if i := slices.IndexFunc(*l, func(q PullContext) bool { return q.Number == p.Number }); i >= 0 {
+			(*l)[i] = mergeContexts((*l)[i], p)
+
+			continue
+		}
+
+		*l = append(*l, p)
+	}
+}
+
+// mergeContexts is a, a pull request related by an earlier rule, with what b, the same
+// pull request related by a later one, adds: the version it bumps to, and a merge.
+func mergeContexts(a, b PullContext) PullContext {
+	a.BumpsTo = cmp.Or(a.BumpsTo, b.BumpsTo)
+
+	if b.State == PullMerged && a.State != PullMerged {
+		a.State, a.MergedAt = PullMerged, b.MergedAt
+	}
+
+	return a
+}
+
+// fixesOf returns the fixes for alerts' card on their repository.
+func (f *rowFacts) fixesOf(alerts []shownAlert) []fixRow {
+	var out []fixRow
+
+	for _, fix := range f.fixes {
+		if slices.ContainsFunc(alerts, fix.fixes) {
+			out = append(out, fix)
+		}
+	}
+
+	return out
+}
+
+// fixPull is the pull request a fix opened: the one the sweep found from its branch, or
+// else the inbox's pull request from that branch, open.
+func (f *rowFacts) fixPull(fix fixRow) (PullContext, bool) {
+	if fix.prNumber > 0 {
+		return f.pullContext(fix.repo, fix.prNumber, RelatedFix, cmp.Or(fix.prState, PullOpen), formatTime(fix.mergedAt)), true
+	}
+
+	for _, p := range f.pulls[fix.repo.Key()] {
+		if p.Branch == fix.branch {
+			return f.pullContext(fix.repo, p.Number, RelatedFix, PullOpen, ""), true
+		}
+	}
+
+	return PullContext{}, false
+}
+
+// pullContext is pull request number on r, related by by, in state, merged at mergedAt (""
+// unless it merged), with what the inbox holds of it: an open one the inbox lists is open.
+func (f *rowFacts) pullContext(r repo.Name, number int, by RelatedBy, state PullState, mergedAt string) PullContext {
+	out := PullContext{Number: number, URL: github.PullURL(r, number), State: state, By: by, MergedAt: mergedAt}
+
+	p, ok := f.byNumber[keyOfPull(r, number)]
+	if !ok {
+		return out
+	}
+
+	out.ItemID, out.Title, out.URL = p.ItemID, p.Title, cmp.Or(p.URL, out.URL)
+	out.Checks, out.Review, out.MergeBot = p.Checks, p.Review, p.MergeBot
+	out.ChecksFailing = p.Checks == "FAILURE" || p.Checks == "ERROR"
+	out.AutoMergePending = p.MergeBot != "" || p.AutoMerge
+
+	if u, bumps := f.updates[keyOfPull(r, number)]; bumps {
+		out.BumpsTo = u.To
+	}
+
+	return out
+}
+
+// bumps returns the inbox's pull requests on alerts' repository whose titles bump the
+// package of one of alerts, open Dependabot alerts, to its first patched version or past it.
+func (f *rowFacts) bumps(alerts []shownAlert) []PullContext {
+	var out []PullContext
+
+	r := alerts[0].repo
+
+	for _, p := range f.pulls[r.Key()] {
+		u, ok := f.updates[keyOfPull(r, p.Number)]
+		if !ok {
+			continue
+		}
+
+		if slices.ContainsFunc(alerts, func(a shownAlert) bool { return bumpsPast(u, a) }) {
+			out = append(out, f.pullContext(r, p.Number, RelatedBump, PullOpen, ""))
+		}
+	}
+
+	return out
+}
+
+// bumpsPast reports whether u moves alert a's package, a Dependabot alert's, to its first
+// patched version or past it: a version semantic versioning can't compare counts only when
+// it is the patched one, as written.
+func bumpsPast(u bump.Update, a shownAlert) bool {
+	f := a.row.fields
+	if a.kind != KindDependabot || f.Package == "" || f.PatchedVersion == "" || !strings.EqualFold(u.Name, f.Package) {
+		return false
+	}
+
+	to, patched := strings.TrimPrefix(u.To, "v"), strings.TrimPrefix(f.PatchedVersion, "v")
+	if c, ok := semver.Compare(to, patched); ok {
+		return c >= 0
+	}
+
+	return to == patched
+}
+
+// rowContexts works out every context that applies to alerts, one repository's on a card,
+// in the place at, in the order of RowState: the first sets the row's state, the rest are
+// its lines. A row nothing applies to is to do.
+func (f *rowFacts) rowContexts(alerts []shownAlert, at place, p placing) []Context {
+	pulls := f.relatedPulls(alerts)
+
+	out := f.fixSessions(alerts, pulls)
+	out = append(out, f.pullSessions(pulls)...)
+	out = append(out, f.pullRoutines(pulls)...)
+	out = append(out, pullStates(pulls, alerts[0].kind)...)
+
+	if i := slices.IndexFunc(alerts, func(a shownAlert) bool { return a.row.depError != nil }); i >= 0 {
+		out = append(out, Context{State: RowDependabotFailed, DependabotError: alerts[i].row.depError})
+	}
+
+	return append(out, triageContexts(alerts, at, p)...)
+}
+
+// pullStates are what the related pull requests pulls say of a row of kind: each one open,
+// the fix's, then Dependabot's, then the bumps; then each one merged, waiting for GitHub,
+// or, for a secret, which never closes on a merge, to resolve on GitHub.
+func pullStates(pulls []PullContext, kind Kind) []Context {
+	var out []Context
+
+	for _, by := range []RelatedBy{RelatedFix, RelatedDependabot, RelatedBump} {
+		out = append(out, inState(pulls, by, PullOpen, openState(by))...)
+	}
+
+	waiting := RowWaiting
+	if kind == KindSecretScanning {
+		waiting = RowResolve
+	}
+
+	return append(out, inState(pulls, "", PullMerged, waiting)...)
+}
+
+// inState are the contexts, of state, of the pull requests among pulls in pull, related
+// by by, or by any rule for "".
+func inState(pulls []PullContext, by RelatedBy, pull PullState, state RowState) []Context {
+	var out []Context
+
+	for _, p := range pulls {
+		if p.State == pull && (by == "" || p.By == by) {
+			out = append(out, Context{State: state, Pull: new(p)})
+		}
+	}
+
+	return out
+}
+
+// openState is the state an open pull request related by by sets.
+func openState(by RelatedBy) RowState {
+	switch by {
+	case RelatedFix:
+		return RowFixOpen
+	case RelatedDependabot:
+		return RowDependabotOpen
+	case RelatedBump:
+		return RowBumped
+	default:
+		return RowBumped
+	}
+}
+
+// fixSessions are the sessions running in the task worktrees of alerts' fixes whose pull
+// requests, among pulls, haven't merged: once one has, its session is done with the fix.
+func (f *rowFacts) fixSessions(alerts []shownAlert, pulls []PullContext) []Context {
+	var out []Context
+
+	for _, fix := range f.fixesOf(alerts) {
+		pull, hasPull := f.fixPullIn(fix, pulls)
+		if fix.worktree == "" || hasPull && pull.State == PullMerged {
+			continue
+		}
+
+		for _, s := range f.sessionsIn(fix) {
+			c := Context{State: RowFixing, Session: sessionContext(s)}
+			if hasPull {
+				c.Pull = new(pull)
+			}
+
+			out = append(out, c)
+		}
+	}
+
+	return out
+}
+
+// sessionsIn are the sessions running in fix's task worktree, on its repository.
+func (f *rowFacts) sessionsIn(fix fixRow) []LiveSession {
+	var out []LiveSession
+
+	for _, s := range f.sessions {
+		if s.Repo.Key() == fix.repo.Key() && paths.Same(s.Dir, fix.worktree) {
+			out = append(out, s)
+		}
+	}
+
+	return out
+}
+
+// fixPullIn is the pull request fix opened, as pulls, the row's related pull requests,
+// hold it, merged when the app saw it merge.
+func (f *rowFacts) fixPullIn(fix fixRow, pulls []PullContext) (PullContext, bool) {
+	pull, ok := f.fixPull(fix)
+	if !ok {
+		return PullContext{}, false
+	}
+
+	if i := slices.IndexFunc(pulls, func(p PullContext) bool { return p.Number == pull.Number }); i >= 0 {
+		return pulls[i], true
+	}
+
+	return pull, true
+}
+
+// pullSessions are the sessions running on the open related pull requests the inbox holds.
+func (f *rowFacts) pullSessions(pulls []PullContext) []Context {
+	var out []Context
+
+	for _, pull := range pulls {
+		if pull.State != PullOpen || pull.ItemID <= 0 {
+			continue
+		}
+
+		for _, s := range f.sessions {
+			if s.ItemID == pull.ItemID {
+				out = append(out, Context{State: RowSession, Session: sessionContext(s), Pull: new(pull)})
+			}
+		}
+	}
+
+	return out
+}
+
+// pullRoutines are the Autopilot routines on the open related pull requests the inbox holds.
+func (f *rowFacts) pullRoutines(pulls []PullContext) []Context {
+	var out []Context
+
+	for _, pull := range pulls {
+		if pull.State != PullOpen || pull.ItemID <= 0 {
+			continue
+		}
+
+		if r, ok := f.routines[pull.ItemID]; ok {
+			out = append(out, Context{
+				State: RowRoutine, Routine: &RoutineContext{ID: r.RoutineID, Name: r.Routine, Next: r.Next}, Pull: new(pull),
+			})
+		}
+	}
+
+	return out
+}
+
+// triageContexts is the snooze or the dismissal of alerts, in the place at.
+func triageContexts(alerts []shownAlert, at place, p placing) []Context {
+	switch at {
+	case placeSnoozed:
+		until := ""
+
+		for _, a := range alerts {
+			if t, ok := p.triageOf(a); ok && t.snoozedUntil != nil {
+				until = cmp.Or(until, formatTime(t.snoozedUntil))
+			}
+		}
+
+		return []Context{{State: RowSnoozed, SnoozedUntil: until}}
+	case placeDismissed:
+		return []Context{{State: RowDismissed}}
+	case placeOpen:
+		return nil
+	default:
+		return nil
+	}
+}
+
+// sessionContext is a running session, as a row shows it.
+func sessionContext(s LiveSession) *SessionContext {
+	since := ""
+	if !s.Since.IsZero() {
+		since = clock.Format(s.Since)
+	}
+
+	return &SessionContext{ID: s.ID, Agent: s.Agent, NeedsYou: s.NeedsYou, Since: since, CanFocus: s.CanFocus}
+}
+
+// stateRow sets row's state, context, and lines from contexts, and whether it is still
+// waiting a day after its pull request merged, at now.
+func stateRow(row *Row, contexts []Context, now time.Time) {
+	row.Context, row.Lines = Context{State: RowToDo}, []Context{}
+
+	if len(contexts) > 0 {
+		row.Context, row.Lines = contexts[0], contexts[1:]
+	}
+
+	row.State = row.Context.State
+
+	if row.State == RowWaiting && row.Context.Pull != nil {
+		if merged, err := time.Parse(time.RFC3339, row.Context.Pull.MergedAt); err == nil {
+			row.StillWaiting = now.Sub(merged) >= WaitingFor
+		}
+	}
+}
+
+// stateCounts counts rows by state, in the order of RowState, the states none is in left
+// out.
+func stateCounts(rows []Row) []StateCount {
+	out := []StateCount{}
+
+	for _, state := range RowStates() {
+		if n := len(slices.DeleteFunc(slices.Clone(rows), func(r Row) bool { return r.State != state })); n > 0 {
+			out = append(out, StateCount{State: state, Count: n})
+		}
+	}
+
+	return out
+}
+
+// listFixesResolvedSince reads the fixes resolved at or after since.
+func (s *Service) listFixesResolvedSince(ctx context.Context, since time.Time) ([]fixRow, error) {
+	rows, err := s.q.ListFixesResolvedSince(ctx, &since)
+	if err != nil {
+		return nil, fmt.Errorf("read the fixes resolved: %w", err)
+	}
+
+	return store.ConvertRows(rows, func(f queries.SecurityFix) (fixRow, error) { return decodeFix(f), nil })
+}

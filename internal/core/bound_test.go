@@ -121,6 +121,9 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		"secalerts.Service.Cards": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Security.Cards(ctx)
 		},
+		"secalerts.Service.Related": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Security.Related(ctx)
+		},
 		"secalerts.Service.CheckNow": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			// Off, so the check reads nothing from the network; secalerts' own tests read the
 			// alerts. The switch is on again for the calls after it.

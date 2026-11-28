@@ -29,23 +29,46 @@ type sweeps interface {
 
 	// resync follows a change of the pinned and muted repositories, asking GitHub nothing.
 	resync(ctx context.Context) error
+
+	// relatedMerges keeps the merges among pulls that relate to an alert, and returns their
+	// repositories, with the kinds of alert to read them again for.
+	relatedMerges(ctx context.Context, pulls []MergedPull) ([]rereadRepo, error)
+
+	// reread reads the repositories of due again, and returns the keys of those that still
+	// have an alert open to wait for.
+	reread(ctx context.Context, due []rereadRepo) (map[string]bool, error)
+
+	// switched tells the window, and the menu bar, that the switch turned on or off.
+	switched(ctx context.Context)
 }
 
 // Sweeper runs the sweep on the periodic runner, a desktop worker that is never bound: once
 // it starts, at once when the switch is on, then as often as the settings say, from the end
 // of each sweep; nothing while the switch is off. Turning the switch on (SettingsChanged)
 // runs a full sweep at once, and turning it off stops the sweep running. A change of the
-// pinned and muted repositories (RulesChanged) reaches the tab at once, with no request.
+// pinned and muted repositories (RulesChanged) reaches the tab at once, with no request. A
+// related pull request merging (Merged, or a sweep's own read) has its repository read
+// again RereadFirst later, then every RereadEvery for RereadFor (rereads.go).
 type Sweeper struct {
 	s      sweeps
 	job    *periodic.Job
 	rules  chan struct{}
+	toggle chan struct{}
 	logger *slog.Logger
+
+	// merges wakes the Sweeper's loop for the merges pending holds.
+	merges  chan struct{}
+	mu      sync.Mutex
+	pending []MergedPull
 }
 
-// NewSweeper returns a Sweeper over s.
+// NewSweeper returns a Sweeper over s, which hears the related pull requests s's sweeps
+// find merged.
 func NewSweeper(s *Service) *Sweeper {
-	return newSweeper(s, s.logger)
+	w := newSweeper(s, s.logger)
+	s.onMerged = w.Merged
+
+	return w
 }
 
 // newSweeper returns a Sweeper over s, logging its failures to logger.
@@ -53,19 +76,35 @@ func newSweeper(s sweeps, logger *slog.Logger) *Sweeper {
 	logger = logging.Or(logger)
 
 	return &Sweeper{
-		s: s, job: periodic.NewJob(s.every, sweepJob, s.timed, logger), rules: make(chan struct{}, 1), logger: logger,
+		s: s, job: periodic.NewJob(s.every, sweepJob, s.timed, logger), rules: make(chan struct{}, 1),
+		toggle: make(chan struct{}, 1), merges: make(chan struct{}, 1), logger: logger,
 	}
 }
 
-// Run sweeps, and follows the changes of the pinned and muted repositories, until ctx is
-// canceled, and returns once the sweep running has returned.
+// Run sweeps, follows the changes of the pinned and muted repositories and of the switch,
+// and reads again the repositories related merges went into, until ctx is canceled, and
+// returns once the sweep running has returned.
 func (w *Sweeper) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 
-	wg.Go(func() { w.followRules(ctx) })
+	wg.Go(func() { w.follow(ctx) })
 
 	w.job.Run(ctx)
 	wg.Wait()
+}
+
+// Merged has the Sweeper read again the repositories pulls, pull requests the app saw
+// merge, went into, those that relate to an alert alone. It never blocks.
+func (w *Sweeper) Merged(pulls []MergedPull) {
+	if len(pulls) == 0 {
+		return
+	}
+
+	w.mu.Lock()
+	w.pending = append(w.pending, pulls...)
+	w.mu.Unlock()
+
+	wake(w.merges)
 }
 
 // Wake has the Sweeper read how often to sweep again, as when the user changed it.
@@ -79,30 +118,94 @@ func (w *Sweeper) Wake() {
 func (w *Sweeper) SettingsChanged(enabled bool) {
 	w.s.changed(enabled)
 	w.job.Wake()
+	wake(w.toggle)
 }
 
 // RulesChanged has the Sweeper follow the pinned and muted repositories as stored now:
 // those muted or unpinned stop showing, and one pinned is read by the next sweep. It never
 // blocks.
 func (w *Sweeper) RulesChanged() {
-	select {
-	case w.rules <- struct{}{}:
-	default:
-	}
+	wake(w.rules)
 }
 
-// followRules resyncs the set the sweeps read on each RulesChanged, until ctx is canceled.
-func (w *Sweeper) followRules(ctx context.Context) {
+// takeMerged returns the merges pending, and forgets them.
+func (w *Sweeper) takeMerged() []MergedPull {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	out := w.pending
+	w.pending = nil
+
+	return out
+}
+
+// follow resyncs the set the sweeps read on each RulesChanged, tells the window of each
+// change of the switch, and reads again the repositories related merges went into as they
+// come due, until ctx is canceled. The re-reads wait on the real clock.
+func (w *Sweeper) follow(ctx context.Context) {
+	plans := rereadPlans{}
+	timer := time.NewTimer(time.Hour)
+	timer.Stop()
+
+	defer timer.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-w.rules:
-			if err := w.s.resync(ctx); err != nil && ctx.Err() == nil {
-				w.logger.WarnContext(ctx, "could not follow the pinned and muted repositories on the Security tab",
-					"error", err)
-			}
+			w.resync(ctx)
+		case <-w.toggle:
+			w.s.switched(ctx)
+		case <-w.merges:
+			w.planMerges(ctx, plans)
+		case <-timer.C:
+			w.rereadDue(ctx, plans)
 		}
+
+		if next := plans.soonest(); !next.IsZero() {
+			timer.Reset(max(time.Until(next), 0))
+		}
+	}
+}
+
+// resync follows a change of the pinned and muted repositories, logging a failure.
+func (w *Sweeper) resync(ctx context.Context) {
+	if err := w.s.resync(ctx); err != nil && ctx.Err() == nil {
+		w.logger.WarnContext(ctx, "could not follow the pinned and muted repositories on the Security tab", "error", err)
+	}
+}
+
+// planMerges plans the re-reads of the repositories the merges pending went into, those
+// that relate to an alert alone.
+func (w *Sweeper) planMerges(ctx context.Context, plans rereadPlans) {
+	repos, err := w.s.relatedMerges(ctx, w.takeMerged())
+	if err != nil && ctx.Err() == nil {
+		w.logger.WarnContext(ctx, "could not tell which merges relate to a security alert", "error", err)
+	}
+
+	plans.plan(repos, time.Now())
+}
+
+// rereadDue reads again the repositories of plans due now, and moves each to its next
+// re-read, or drops it.
+func (w *Sweeper) rereadDue(ctx context.Context, plans rereadPlans) {
+	now := time.Now()
+	due := plans.due(now)
+
+	still, err := w.s.reread(ctx, due)
+	if err != nil && ctx.Err() == nil {
+		w.logger.WarnContext(ctx, "could not read the security alerts again after a merge", "error", err)
+	}
+
+	plans.advance(due, still, now)
+}
+
+// wake signals ch, unless a signal is pending already.
+func wake(ch chan struct{}) {
+	select {
+	case ch <- struct{}{}:
+	default:
 	}
 }
 
@@ -147,7 +250,15 @@ func (s *Service) timed(ctx context.Context) error {
 	s.pending = false
 	s.mu.Unlock()
 
-	return s.sweep(ctx, full)
+	// The sweep the switch asks for as it turns on finds what is open already: each alert
+	// is taken for one found on a first read, summed up rather than announced one by one.
+	return s.sweepWith(ctx, sweepOpts{full: full, first: full})
+}
+
+// switched tells the window, and the menu bar, the tab as the switch now leaves it: empty
+// while off.
+func (s *Service) switched(ctx context.Context) {
+	s.tell(ctx, tally{})
 }
 
 // changed hears the switch as stored: turned on, a full sweep is asked for at once; turned

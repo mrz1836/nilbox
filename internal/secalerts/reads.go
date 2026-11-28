@@ -10,6 +10,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/mrz1836/nilbox/internal/github"
+	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
 	"github.com/mrz1836/nilbox/internal/store"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
@@ -82,7 +83,7 @@ func (l *rateLimit) stopped() bool {
 // readRepo reads, in turn, each of one repository's REST lists that is due, rows being its
 // rows. None is sent once a read met the rate limit.
 func (r *sweepRun) readRepo(ctx context.Context, rows map[List]capRow, limit *rateLimit) error {
-	for _, l := range scanningLists() {
+	for _, l := range r.lists() {
 		if !r.due(rows[l], rows[ListSecretScanning]) {
 			continue
 		}
@@ -106,6 +107,16 @@ func (r *sweepRun) readRepo(ctx context.Context, rows map[List]capRow, limit *ra
 	}
 
 	return nil
+}
+
+// lists are the REST lists the sweep reads of each repository, in turn: code scanning's
+// alone for a re-read after a related merge, since a secret never closes on one.
+func (r *sweepRun) lists() []List {
+	if r.only != nil {
+		return []List{ListCodeScanning}
+	}
+
+	return scanningLists()
 }
 
 // errRateLimited is a REST read GitHub refused for its rate limits: no other is sent this
@@ -230,32 +241,25 @@ func (r *sweepRun) readSecrets(ctx context.Context, c capRow) (listed, error) {
 }
 
 // applyList records, in one transaction, what one REST read of c's list found: got and the
-// next ETag, closing what a whole list no longer holds; a 304, which keeps every alert as
-// the last answer listed it; or, from err, why it listed nothing. What it changed counts
-// once it is stored.
+// next ETag, closing what a whole list no longer holds and resolving the fixes whose alerts
+// that leaves none open; a 304, which keeps every alert as the last answer listed it; or,
+// from err, why it listed nothing. What it changed counts once it is stored.
 func (r *sweepRun) applyList(ctx context.Context, c capRow, got listed, err error) (capRow, error) {
+	first := r.first || firstRead(c)
+
 	c = listCap(c, got, err, r.now)
 	if !c.read.readable() {
 		r.noted(c.repo.String() + ": " + c.problem)
 	}
-
-	owns := listOwns(c.list)
 
 	var changed tally
 
 	txErr := store.InTx(ctx, r.s.db, func(tx *sql.Tx) error {
 		q := r.s.q.WithTx(tx)
 
-		switch {
-		case err == nil:
-			var recErr error
-			if changed, recErr = reconcile(ctx, q, c.repo, c.list.Kind(), got.rows, !got.truncated, owns, r.now); recErr != nil {
-				return recErr
-			}
-		case errors.Is(err, github.ErrNotModified):
-			if touchErr := touch(ctx, q, c.repo, c.list.Kind(), owns, r.now); touchErr != nil {
-				return touchErr
-			}
+		var storeErr error
+		if changed, storeErr = r.storeList(ctx, q, c, got, err, first); storeErr != nil {
+			return storeErr
 		}
 
 		return setCap(ctx, q, c)
@@ -267,6 +271,30 @@ func (r *sweepRun) applyList(ctx context.Context, c capRow, got listed, err erro
 	r.counted(changed)
 
 	return c, nil
+}
+
+// storeList stores, through q, what one REST read of c's list found, as applyList says,
+// its alerts found on a first read when first, and returns what it changed.
+func (r *sweepRun) storeList(
+	ctx context.Context, q *queries.Queries, c capRow, got listed, err error, first bool,
+) (tally, error) {
+	owns := listOwns(c.list)
+
+	switch {
+	case err == nil:
+		changed, recErr := reconcile(ctx, q, c.repo, c.list.Kind(), got.rows, !got.truncated, owns, r.now, first)
+		if recErr != nil || got.truncated {
+			return changed, recErr
+		}
+
+		changed.fixed, recErr = resolveFixes(ctx, q, c.repo, c.list.Kind(), changed.closed, r.now)
+
+		return changed, recErr
+	case errors.Is(err, github.ErrNotModified):
+		return tally{}, touch(ctx, q, c.repo, c.list.Kind(), owns, r.now)
+	default:
+		return tally{}, nil
+	}
 }
 
 // listCap is c, a REST list's row, as a read at now that listed got, or failed with err,

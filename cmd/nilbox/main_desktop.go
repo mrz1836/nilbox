@@ -297,6 +297,7 @@ func assemble(l launch) (*application.App, *desktop.Shell, error) {
 		},
 		Updates:        c.Updates,
 		Autopilot:      c.ShellAutopilot,
+		Security:       c.ShellSecurity,
 		Browser:        ui,
 		Data:           c,
 		Banners:        banners.poster(),

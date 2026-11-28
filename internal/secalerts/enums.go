@@ -185,3 +185,113 @@ const (
 func (t TargetOf) Valid() bool {
 	return t == TargetCard || t == TargetAlert
 }
+
+// RowState is where one repository's row on a card stands: what is already happening about
+// its alerts there, from what the app already knows (Row.Context). The first of these that
+// applies, in this order, sets it; the others that apply are the row's Lines.
+type RowState string
+
+// The states of a row, in the order they are tried.
+const (
+	// RowFixing is a fix's agent session running in the task worktree its launch made,
+	// before its pull request merged.
+	RowFixing RowState = "fixing"
+
+	// RowSession is an agent session running on a related pull request in the inbox.
+	RowSession RowState = "session"
+
+	// RowRoutine is an Autopilot routine on a related pull request: running there, or due
+	// to run next.
+	RowRoutine RowState = "routine"
+
+	// RowFixOpen is the pull request a fix opened, open.
+	RowFixOpen RowState = "fix-open"
+
+	// RowDependabotOpen is Dependabot's own pull request for the alert, open.
+	RowDependabotOpen RowState = "dependabot-open"
+
+	// RowBumped is another pull request in the inbox that bumps the package to the first
+	// patched version or past it.
+	RowBumped RowState = "bumped"
+
+	// RowWaiting is a related pull request merged, the alert waiting for GitHub to close it:
+	// for code scanning, for the next analysis. A row still waiting a day after the merge
+	// says so (Row.StillWaiting).
+	RowWaiting RowState = "waiting"
+
+	// RowResolve is a secret's fix merged: a secret never closes on a merge, so its last
+	// step is the user's, to resolve the alert on GitHub. It still asks.
+	RowResolve RowState = "resolve"
+
+	// RowDependabotFailed is Dependabot saying it couldn't open a pull request for the
+	// alert: to do, and ticked for Fix.
+	RowDependabotFailed RowState = "dependabot-failed"
+
+	// RowSnoozed is a row the user snoozed, and RowDismissed one they dismissed, on this
+	// Mac alone.
+	RowSnoozed   RowState = "snoozed"
+	RowDismissed RowState = "dismissed"
+
+	// RowToDo is a row nothing above applies to: to do, ticked for Fix.
+	RowToDo RowState = "todo"
+)
+
+// RowStates returns every state, in the order they are tried.
+func RowStates() []RowState {
+	return []RowState{
+		RowFixing, RowSession, RowRoutine, RowFixOpen, RowDependabotOpen, RowBumped, RowWaiting, RowResolve,
+		RowDependabotFailed, RowSnoozed, RowDismissed, RowToDo,
+	}
+}
+
+// Ticked reports a row the Fix dialog ticks to start: to do, or Dependabot couldn't.
+func (s RowState) Ticked() bool {
+	return s == RowToDo || s == RowDependabotFailed
+}
+
+// Asks reports a row that still asks something of the user, which the badge and the menu
+// bar count: one ticked for Fix, or a secret whose fix merged, to resolve on GitHub.
+func (s RowState) Asks() bool {
+	return s.Ticked() || s == RowResolve
+}
+
+// RelatedBy is why a pull request relates to an alert, each rule exact and free.
+type RelatedBy string
+
+// The rules that relate a pull request to an alert.
+const (
+	// RelatedFix is a pull request from the task branch a fix's launch recorded, in the
+	// alert's repository.
+	RelatedFix RelatedBy = "fix"
+
+	// RelatedDependabot is the pull request the alert's own Dependabot update names.
+	RelatedDependabot RelatedBy = "dependabot"
+
+	// RelatedBump is a pull request whose title bumps the advisory's package to its first
+	// patched version or past it, in a repository with that advisory open.
+	RelatedBump RelatedBy = "bump"
+)
+
+// NoticeKind is a kind of notification the Security tab raises, each with a banner switch
+// of its own in Settings → Notifications.
+type NoticeKind string
+
+// The Security tab's kinds of notification.
+const (
+	// NoticeSecret is a newly leaked secret: never a critical alert too.
+	NoticeSecret NoticeKind = "secret"
+
+	// NoticeCritical is a new critical Dependabot or code scanning alert.
+	NoticeCritical NoticeKind = "critical"
+
+	// NoticeHigh is a new high one.
+	NoticeHigh NoticeKind = "high"
+
+	// NoticeFixed is an alert a fix was launched for, closed on GitHub.
+	NoticeFixed NoticeKind = "fixed"
+)
+
+// NoticeKinds returns every kind of notification, in the order Settings lists them.
+func NoticeKinds() []NoticeKind {
+	return []NoticeKind{NoticeSecret, NoticeCritical, NoticeHigh, NoticeFixed}
+}

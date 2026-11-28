@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/github/githubtest"
+	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/securityprefs"
 	"github.com/mrz1836/nilbox/internal/testutil"
 )
@@ -32,6 +34,22 @@ type fakeSweeps struct {
 	ran      []time.Time
 	full     []bool
 	resyncs  int
+	switches int
+
+	// relate is what relatedMerges answers for a merge into each repository, by its key;
+	// rereads are the re-reads it ran, and done the repositories with nothing left to wait
+	// for, which reread leaves out of what is still open.
+	relate  map[string][]Kind
+	merges  []MergedPull
+	rereads []reread
+	done    map[string]bool
+}
+
+// reread is one re-read the fake ran: when, on the bubble's clock, and of which
+// repositories, by key, each with its kinds.
+type reread struct {
+	at    time.Time
+	repos map[string][]Kind
 }
 
 func (f *fakeSweeps) every(context.Context) time.Duration {
@@ -78,6 +96,63 @@ func (f *fakeSweeps) resync(context.Context) error {
 	f.resyncs++
 
 	return nil
+}
+
+func (f *fakeSweeps) switched(context.Context) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.switches++
+}
+
+func (f *fakeSweeps) relatedMerges(_ context.Context, pulls []MergedPull) ([]rereadRepo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.merges = append(f.merges, pulls...)
+
+	var out []rereadRepo
+
+	for _, p := range pulls {
+		if kinds, ok := f.relate[p.Repo.Key()]; ok {
+			out = append(out, rereadRepo{repo: p.Repo, kinds: kinds})
+		}
+	}
+
+	return out, nil
+}
+
+func (f *fakeSweeps) reread(_ context.Context, due []rereadRepo) (map[string]bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	read := reread{at: time.Now(), repos: map[string][]Kind{}}
+	still := map[string]bool{}
+
+	for _, r := range due {
+		read.repos[r.repo.Key()] = r.kinds
+		still[r.repo.Key()] = !f.done[r.repo.Key()]
+	}
+
+	f.rereads = append(f.rereads, read)
+
+	return still, nil
+}
+
+// readAgain returns the re-reads run, in order.
+func (f *fakeSweeps) readAgain() []reread {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.rereads)
+}
+
+// finish has r's alerts all closed: reread finds nothing left to wait for there.
+func (f *fakeSweeps) finish(r repo.Name) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.done[r.Key()] = true
 }
 
 // count is how many sweeps ran, and how many of them were full.
@@ -241,7 +316,108 @@ func TestASweepTellsTheWindowWhatItFound(t *testing.T) {
 	r.sweep(t)
 
 	assert.Equal(t, []event.Event{
-		event.SecurityUpdated{Open: 1, Cards: 1, New: 1},
-		event.SecurityUpdated{Open: 1, Cards: 1, New: 1, Closed: 1},
+		event.SecurityUpdated{Open: 1, Cards: 1, Badge: 1, New: 1},
+		event.SecurityUpdated{Open: 1, Cards: 1, New: 1, Closed: 1}, // a low card, left out of the badge
 	}, r.events.All())
+}
+
+func TestARelatedMergeIsReadAgainAtTwoMinutesThenEveryFiveForAnHour(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		other := name(acmeOrg, "other-repo")
+		f := &fakeSweeps{
+			relate: map[string][]Kind{exampleRepo().Key(): {KindDependabot}, other.Key(): {KindCodeScanning}},
+			done:   map[string]bool{},
+		}
+		w := newSweeper(f, nil)
+		stop := runSweeper(w)
+
+		defer stop()
+
+		merged := time.Now()
+		w.Merged([]MergedPull{
+			{Repo: exampleRepo(), Number: 12, At: merged},
+			{Repo: other, Number: 3, At: merged},
+			{Repo: name(acmeOrg, "unrelated"), Number: 4, At: merged},
+		})
+		synctest.Wait()
+		assert.Empty(t, f.readAgain(), "nothing is read at once")
+
+		time.Sleep(2 * time.Hour)
+		synctest.Wait()
+
+		reads := f.readAgain()
+		require.Len(t, reads, 12, "at 2 minutes, then every 5 until an hour after the merge")
+
+		for i, r := range reads {
+			assert.Equal(t, RereadFirst+time.Duration(i)*RereadEvery, r.at.Sub(merged), "re-read %d", i)
+			assert.Equal(t, map[string][]Kind{exampleRepo().Key(): {KindDependabot}, other.Key(): {KindCodeScanning}},
+				r.repos, "every repository due at one moment is read together, for the kinds its merge relates to")
+		}
+	})
+}
+
+func TestAReadAgainStopsOnceNothingIsLeftToWaitForAndAMergeStartsItOver(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeSweeps{relate: map[string][]Kind{exampleRepo().Key(): {KindDependabot}}, done: map[string]bool{}}
+		w := newSweeper(f, nil)
+		stop := runSweeper(w)
+
+		defer stop()
+
+		start := time.Now()
+		w.Merged([]MergedPull{{Repo: exampleRepo(), Number: 12, At: start}})
+		time.Sleep(RereadFirst + RereadEvery)
+		synctest.Wait()
+		require.Len(t, f.readAgain(), 2)
+
+		time.Sleep(RereadEvery / 2)
+		w.Merged([]MergedPull{{Repo: exampleRepo(), Number: 13, At: time.Now()}})
+
+		again := time.Now()
+
+		synctest.Wait()
+
+		time.Sleep(RereadFirst)
+		synctest.Wait()
+
+		reads := f.readAgain()
+		require.Len(t, reads, 3, "another merge starts the re-reads over")
+		assert.Equal(t, RereadFirst, reads[2].at.Sub(again))
+
+		f.finish(exampleRepo())
+		time.Sleep(RereadEvery)
+		synctest.Wait()
+		require.Len(t, f.readAgain(), 4, "the re-read that finds every alert closed")
+
+		time.Sleep(2 * RereadFor)
+		synctest.Wait()
+		assert.Len(t, f.readAgain(), 4, "and none after it")
+		assert.Len(t, f.merges, 2, "each merge was asked about")
+	})
+}
+
+func TestTheSweeperTellsTheWindowOfTheSwitch(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeSweeps{interval: 30 * time.Minute}
+		w := newSweeper(f, nil)
+		stop := runSweeper(w)
+
+		defer stop()
+
+		w.SettingsChanged(true)
+		synctest.Wait()
+		w.SettingsChanged(false)
+		synctest.Wait()
+
+		f.mu.Lock()
+		defer f.mu.Unlock()
+
+		assert.Equal(t, 2, f.switches, "the window and the menu bar hear the switch turned on, and off")
+	})
 }

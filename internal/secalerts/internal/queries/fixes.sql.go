@@ -10,31 +10,40 @@ import (
 	"time"
 )
 
-const listUnresolvedFixes = `-- name: ListUnresolvedFixes :many
-SELECT repo_owner, repo_name, task_branch
+const listFixesResolvedSince = `-- name: ListFixesResolvedSince :many
+SELECT id, kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at, pr_number,
+    pr_state, merged_at, closed_at
 FROM security_fixes
-WHERE closed_at IS NULL
+WHERE closed_at IS NOT NULL AND closed_at >= ?1
 ORDER BY repo_owner, repo_name, task_branch
 `
 
-type ListUnresolvedFixesRow struct {
-	RepoOwner  string
-	RepoName   string
-	TaskBranch string
-}
-
-// ListUnresolvedFixes returns the fixes whose alert hasn't closed, whose branches the sweep
-// asks about, by repository and branch.
-func (q *Queries) ListUnresolvedFixes(ctx context.Context) ([]ListUnresolvedFixesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listUnresolvedFixes)
+// ListFixesResolvedSince returns the fixes resolved at or after a time: a pull request from
+// one's branch still relates to the alert it fixed, just fixed.
+func (q *Queries) ListFixesResolvedSince(ctx context.Context, since *time.Time) ([]SecurityFix, error) {
+	rows, err := q.db.QueryContext(ctx, listFixesResolvedSince, since)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListUnresolvedFixesRow{}
+	items := []SecurityFix{}
 	for rows.Next() {
-		var i ListUnresolvedFixesRow
-		if err := rows.Scan(&i.RepoOwner, &i.RepoName, &i.TaskBranch); err != nil {
+		var i SecurityFix
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.GroupKey,
+			&i.RepoOwner,
+			&i.RepoName,
+			&i.AlertNumber,
+			&i.TaskBranch,
+			&i.Worktree,
+			&i.LaunchedAt,
+			&i.PRNumber,
+			&i.PRState,
+			&i.MergedAt,
+			&i.ClosedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -46,6 +55,75 @@ func (q *Queries) ListUnresolvedFixes(ctx context.Context) ([]ListUnresolvedFixe
 		return nil, err
 	}
 	return items, nil
+}
+
+const listUnresolvedFixes = `-- name: ListUnresolvedFixes :many
+SELECT id, kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at, pr_number,
+    pr_state, merged_at, closed_at
+FROM security_fixes
+WHERE closed_at IS NULL
+ORDER BY repo_owner, repo_name, task_branch
+`
+
+// ListUnresolvedFixes returns the fixes whose alerts haven't closed, nor their pull request
+// closed unmerged: the sweep asks about their branches, and the rows read what each has come
+// to. By repository and branch.
+func (q *Queries) ListUnresolvedFixes(ctx context.Context) ([]SecurityFix, error) {
+	rows, err := q.db.QueryContext(ctx, listUnresolvedFixes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SecurityFix{}
+	for rows.Next() {
+		var i SecurityFix
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.GroupKey,
+			&i.RepoOwner,
+			&i.RepoName,
+			&i.AlertNumber,
+			&i.TaskBranch,
+			&i.Worktree,
+			&i.LaunchedAt,
+			&i.PRNumber,
+			&i.PRState,
+			&i.MergedAt,
+			&i.ClosedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const resolveFix = `-- name: ResolveFix :execrows
+UPDATE security_fixes
+SET closed_at = ?1
+WHERE id = ?2 AND closed_at IS NULL
+`
+
+type ResolveFixParams struct {
+	ClosedAt *time.Time
+	ID       int64
+}
+
+// ResolveFix records that a fix is done with: its alerts closed, or its pull request closed
+// unmerged. The sweep asks about its branch no more.
+func (q *Queries) ResolveFix(ctx context.Context, arg ResolveFixParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, resolveFix, arg.ClosedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setFixPull = `-- name: SetFixPull :exec

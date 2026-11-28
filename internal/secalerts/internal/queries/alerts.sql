@@ -1,7 +1,8 @@
 -- name: ListRepoAlerts :many
 -- ListRepoAlerts returns the stored alerts of one kind on one repository, open and closed,
--- by number, with their groups: what a read of them is reconciled with.
-SELECT number, state, group_key
+-- by number: what a read of them is reconciled with, and what an alert it closes or finds
+-- open again said of itself.
+SELECT number, state, severity, group_key, fields, dependabot_pr, html_url
 FROM security_alerts
 WHERE repo_owner = sqlc.arg(repo_owner) AND repo_name = sqlc.arg(repo_name) AND kind = sqlc.arg(kind)
 ORDER BY number;
@@ -45,6 +46,17 @@ SELECT a.repo_owner, a.repo_name, a.kind, a.number, a.severity, a.group_key, a.f
     a.dependabot_error, a.html_url, a.created_at, a.updated_at, a.first_seen_at, a.last_seen_at
 FROM security_alerts a
 WHERE a.state = 'open' AND EXISTS (
+    SELECT 1 FROM security_repo_caps c WHERE c.repo_owner = a.repo_owner AND c.repo_name = a.repo_name
+)
+ORDER BY a.kind, a.group_key, a.repo_owner, a.repo_name, a.number;
+
+-- name: ListClosedAlertsSince :many
+-- ListClosedAlertsSince returns the alerts GitHub closed at or after a time on the
+-- repositories the sweep reads: a pull request still relates to an alert just fixed.
+SELECT a.repo_owner, a.repo_name, a.kind, a.number, a.severity, a.group_key, a.fields, a.dependabot_pr,
+    a.dependabot_error, a.html_url, a.created_at, a.updated_at, a.first_seen_at, a.last_seen_at
+FROM security_alerts a
+WHERE a.state = 'closed' AND a.closed_at >= sqlc.arg(since) AND EXISTS (
     SELECT 1 FROM security_repo_caps c WHERE c.repo_owner = a.repo_owner AND c.repo_name = a.repo_name
 )
 ORDER BY a.kind, a.group_key, a.repo_owner, a.repo_name, a.number;

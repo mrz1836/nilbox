@@ -65,7 +65,7 @@ func TestSnoozingACardSetsAsideTheAlertsItHoldsUntilItsTime(t *testing.T) {
 	assert.Equal(t, "2026-12-01T09:00:00Z", view.Snoozed[0].SnoozedUntil, "three days, at the same time of day")
 	assert.Equal(t, []string{"example-repo", "other-repo"}, advisoryRows(t, view.Snoozed))
 
-	assert.Equal(t, event.SecurityUpdated{Open: 3, Cards: 2}, r.events.All()[told], "the window is told")
+	assert.Equal(t, event.SecurityUpdated{Open: 3, Cards: 2, Badge: 1}, r.events.All()[told], "the window is told")
 
 	r.gh.setGQL(name(acmeOrg, "third-repo"), listedWith(true, 1, false,
 		depAlert(4, "GHSA-aaaa-aaaa-aaaa", "HIGH", "example-lib")))

@@ -27,6 +27,17 @@
 // failed, and a repository that leaves the set stops showing without its alerts recorded as
 // closed. A secret is never stored: GitHub is asked to leave it out, and the client never
 // decodes one.
+//
+// Each repository's row on a card says what is already happening about its alerts there
+// (RowState, rows.go), from what the app already holds, asking GitHub nothing: a fix's
+// agent session (security_fixes, which the launches write), a session or an Autopilot
+// routine on a related pull request, the fix's or Dependabot's pull request, another that
+// bumps the package, a merge waiting for GitHub, Dependabot saying it couldn't, the user's
+// triage. The same exact rules relate the inbox's pull requests to the alerts for their
+// chip (Related, related.go). A fix is resolved, in the sweep's own transaction, once its
+// alerts close or its pull request closes unmerged. A related merge has its repository
+// read again on its own for an hour (rereads.go), and what a sweep finds new or fixed is
+// told through the notifications (Notices, notices.go), a first read summed up.
 package secalerts
 
 import (
@@ -37,6 +48,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/clock"
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/github"
@@ -104,6 +116,93 @@ type Settings interface {
 	Security(ctx context.Context) (securityprefs.Config, error)
 }
 
+// InboxPull is one of the inbox's pull requests, as the inbox stored it: what relates it to
+// an alert (its repository, number, head branch, and title, which may bump a package), and
+// what the row shows of it (its checks, its review, and an auto-merge bot's approval).
+type InboxPull struct {
+	ItemID int64
+	Repo   repo.Name
+	Number int
+	Title  string
+	URL    string
+	Branch string
+
+	// Checks is GitHub's overall result of its checks (SUCCESS, FAILURE, ERROR, PENDING, or
+	// EXPECTED), "" until its details were read or when it has none; Review is its review
+	// decision (APPROVED, CHANGES_REQUESTED, or REVIEW_REQUIRED), "" for none required.
+	Checks string
+	Review string
+
+	// MergeBot is the auto-merge bot whose approval merges it once its checks pass, "" for
+	// none, and AutoMerge whether GitHub's own auto-merge is on.
+	MergeBot  string
+	AutoMerge bool
+}
+
+// Items reads the inbox's pull requests as stored, every list's, asking GitHub nothing.
+// Core adapts the inbox's snapshot.
+type Items interface {
+	Pulls(ctx context.Context) ([]InboxPull, error)
+}
+
+// LiveSession is an agent session that hasn't ended, as the sessions follow it: the item
+// it works on (none, ItemID 0 and Number 0, for a repository's launch, as a fix is), the
+// folder it runs in, and whether it waits for the user.
+type LiveSession struct {
+	ID     string
+	Agent  agent.ID
+	ItemID int64
+	Repo   repo.Name
+	Number int
+
+	// Dir is the absolute folder it runs in: a fix's task worktree, for a fix's session.
+	Dir string
+
+	// NeedsYou reports it waiting for the user's approval or answer, Since when it came to
+	// the state it is in, and CanFocus whether Show in terminal can bring its tab forward.
+	NeedsYou bool
+	Since    time.Time
+	CanFocus bool
+}
+
+// Sessions reads the agent sessions that haven't ended, none while the app doesn't follow
+// sessions, asking nothing. Core adapts the sessions.
+type Sessions interface {
+	Live(ctx context.Context) ([]LiveSession, error)
+}
+
+// RoutineOn is an Autopilot routine on an item: running there, or due to run next, with
+// what it does next, in words ("Fix the checks · when its checks fail").
+type RoutineOn struct {
+	RoutineID int64
+	Routine   string
+	Next      string
+}
+
+// Routines reads what Autopilot is doing, or will do next, on the items with ids, by item,
+// from its own state alone; none while Autopilot is off. Core adapts Autopilot's service.
+type Routines interface {
+	OnItems(ctx context.Context, ids []int64) (map[int64]RoutineOn, error)
+}
+
+// Notice is something a sweep found that the user's banners may tell: what it is (Kind,
+// whose switch in Settings → Notifications decides the banner), its sentence and what
+// follows it, the page a click opens on GitHub ("" for none), and the repository it is
+// about, the zero name when it is about many.
+type Notice struct {
+	Kind  NoticeKind
+	Title string
+	Body  string
+	URL   string
+	Repo  repo.Name
+}
+
+// Notices records what a sweep found and shows its banners, a burst of them summed up in
+// one, as the inbox's are. Core adapts the notifications.
+type Notices interface {
+	Notice(ctx context.Context, n Notice)
+}
+
 // Budget says whether the REST reads wait: GitHub's REST budget, as the app's responses
 // last left it, is down to its last hundredth (budget.Reserve) until it refills at until.
 // Core adapts the budget's gauge.
@@ -120,6 +219,15 @@ type Config struct {
 
 	// Budget holds the REST reads while the budget is low; nil never holds them.
 	Budget Budget
+
+	// Items, Sessions, and Routines are what the rows read of what is already happening
+	// about their alerts (the inbox's pull requests, the agent sessions, and Autopilot);
+	// nil reads none of it. Notices hears what a sweep found new or fixed; nil tells
+	// nothing.
+	Items    Items
+	Sessions Sessions
+	Routines Routines
+	Notices  Notices
 
 	// Clock stamps every row and decides what is due; nil is the system clock. The
 	// Sweeper's waits run on the real clock.
@@ -141,6 +249,10 @@ type Service struct {
 	repos    Repos
 	settings Settings
 	budget   Budget
+	items    Items
+	sessions Sessions
+	routines Routines
+	notices  Notices
 	clock    clock.Clock
 	events   event.Sink
 	logger   *slog.Logger
@@ -168,14 +280,26 @@ type Service struct {
 	swept     time.Time
 	sweepErr  error
 	heldUntil time.Time
+
+	// merged are the related pull requests the app saw merge in the last RereadFor, by
+	// repository and number, which a row shows as merged and waiting for GitHub before a
+	// sweep reads it; related is what the rows last related to an alert, by repository and
+	// number, which tells a merge of a pull request already gone from the inbox apart.
+	merged  map[pullKey]mergedPull
+	related map[pullKey]relatedPull
+
+	// onMerged hears the related pull requests a sweep's reads found merged, for their
+	// repositories to be read again: the Sweeper's.
+	onMerged func([]MergedPull)
 }
 
 // NewService returns a Service.
 func NewService(cfg Config) *Service {
 	return &Service{
 		db: cfg.Pool, q: queries.New(cfg.Pool), gh: cfg.GitHub, repos: cfg.Repos, settings: cfg.Settings,
-		budget: cfg.Budget, clock: clock.Or(cfg.Clock), events: event.Or(cfg.Events), logger: logging.Or(cfg.Logger),
-		running: make(chan struct{}, 1),
+		budget: cfg.Budget, items: cfg.Items, sessions: cfg.Sessions, routines: cfg.Routines, notices: cfg.Notices,
+		clock: clock.Or(cfg.Clock), events: event.Or(cfg.Events), logger: logging.Or(cfg.Logger),
+		running: make(chan struct{}, 1), merged: map[pullKey]mergedPull{}, related: map[pullKey]relatedPull{},
 	}
 }
 

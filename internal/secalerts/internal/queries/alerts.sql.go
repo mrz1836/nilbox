@@ -85,8 +85,75 @@ func (q *Queries) ListAlertKeys(ctx context.Context) ([]ListAlertKeysRow, error)
 	return items, nil
 }
 
+const listClosedAlertsSince = `-- name: ListClosedAlertsSince :many
+SELECT a.repo_owner, a.repo_name, a.kind, a.number, a.severity, a.group_key, a.fields, a.dependabot_pr,
+    a.dependabot_error, a.html_url, a.created_at, a.updated_at, a.first_seen_at, a.last_seen_at
+FROM security_alerts a
+WHERE a.state = 'closed' AND a.closed_at >= ?1 AND EXISTS (
+    SELECT 1 FROM security_repo_caps c WHERE c.repo_owner = a.repo_owner AND c.repo_name = a.repo_name
+)
+ORDER BY a.kind, a.group_key, a.repo_owner, a.repo_name, a.number
+`
+
+type ListClosedAlertsSinceRow struct {
+	RepoOwner       string
+	RepoName        string
+	Kind            string
+	Number          int64
+	Severity        string
+	GroupKey        string
+	Fields          string
+	DependabotPR    *string
+	DependabotError *string
+	HtmlURL         string
+	CreatedAt       *time.Time
+	UpdatedAt       *time.Time
+	FirstSeenAt     time.Time
+	LastSeenAt      time.Time
+}
+
+// ListClosedAlertsSince returns the alerts GitHub closed at or after a time on the
+// repositories the sweep reads: a pull request still relates to an alert just fixed.
+func (q *Queries) ListClosedAlertsSince(ctx context.Context, since *time.Time) ([]ListClosedAlertsSinceRow, error) {
+	rows, err := q.db.QueryContext(ctx, listClosedAlertsSince, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListClosedAlertsSinceRow{}
+	for rows.Next() {
+		var i ListClosedAlertsSinceRow
+		if err := rows.Scan(
+			&i.RepoOwner,
+			&i.RepoName,
+			&i.Kind,
+			&i.Number,
+			&i.Severity,
+			&i.GroupKey,
+			&i.Fields,
+			&i.DependabotPR,
+			&i.DependabotError,
+			&i.HtmlURL,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRepoAlerts = `-- name: ListRepoAlerts :many
-SELECT number, state, group_key
+SELECT number, state, severity, group_key, fields, dependabot_pr, html_url
 FROM security_alerts
 WHERE repo_owner = ?1 AND repo_name = ?2 AND kind = ?3
 ORDER BY number
@@ -99,13 +166,18 @@ type ListRepoAlertsParams struct {
 }
 
 type ListRepoAlertsRow struct {
-	Number   int64
-	State    string
-	GroupKey string
+	Number       int64
+	State        string
+	Severity     string
+	GroupKey     string
+	Fields       string
+	DependabotPR *string
+	HtmlURL      string
 }
 
 // ListRepoAlerts returns the stored alerts of one kind on one repository, open and closed,
-// by number, with their groups: what a read of them is reconciled with.
+// by number: what a read of them is reconciled with, and what an alert it closes or finds
+// open again said of itself.
 func (q *Queries) ListRepoAlerts(ctx context.Context, arg ListRepoAlertsParams) ([]ListRepoAlertsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRepoAlerts, arg.RepoOwner, arg.RepoName, arg.Kind)
 	if err != nil {
@@ -115,7 +187,15 @@ func (q *Queries) ListRepoAlerts(ctx context.Context, arg ListRepoAlertsParams) 
 	items := []ListRepoAlertsRow{}
 	for rows.Next() {
 		var i ListRepoAlertsRow
-		if err := rows.Scan(&i.Number, &i.State, &i.GroupKey); err != nil {
+		if err := rows.Scan(
+			&i.Number,
+			&i.State,
+			&i.Severity,
+			&i.GroupKey,
+			&i.Fields,
+			&i.DependabotPR,
+			&i.HtmlURL,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -3,6 +3,8 @@ package secalerts
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/mrz1836/nilbox/internal/repo"
@@ -96,25 +98,95 @@ func setCap(ctx context.Context, q *queries.Queries, c capRow) error {
 	return nil
 }
 
-// tally is what one sweep's reads changed: the alerts it found first, and those GitHub
-// closed.
+// tally is what one sweep's reads changed: the alerts it found first, or open again, and
+// whether each was found on its list's first read (changedAlert.first); those GitHub
+// closed; the fixes resolved because their alerts closed; and the related pull requests it
+// found merged, for their repositories to be read again.
 type tally struct {
-	opened, closed int
+	opened []changedAlert
+	closed []changedAlert
+	fixed  []fixedAlerts
+	merged []MergedPull
+}
+
+// changedAlert is an alert a read found open first, or open again, or closed.
+type changedAlert struct {
+	repo repo.Name
+	kind Kind
+	row  alertRow
+
+	// first reports one found on its list's first read (firstRead), which no banner names
+	// on its own.
+	first bool
+}
+
+// cardKey is the key of the alert's card.
+func (a changedAlert) cardKey() string {
+	return cardKey(a.kind, a.row.group, a.repo, a.row.number)
+}
+
+// fixedAlerts is a fix resolved because its alerts closed, and those of them the read
+// closed.
+type fixedAlerts struct {
+	fix    fixRow
+	alerts []changedAlert
 }
 
 // add adds other to t.
 func (t *tally) add(other tally) {
-	t.opened += other.opened
-	t.closed += other.closed
+	t.opened = append(t.opened, other.opened...)
+	t.closed = append(t.closed, other.closed...)
+	t.fixed = append(t.fixed, other.fixed...)
+	t.merged = append(t.merged, other.merged...)
+}
+
+// firstRead reports whether a read of the list whose row was c, before the read, is its
+// first: no read of it has listed its alerts yet (unread, or only off, refused, not found,
+// refused for want of a scope, or failed before any read said anything of it). What such
+// a read finds open was there already, and is summed up, never announced one by one.
+func firstRead(c capRow) bool {
+	switch c.read {
+	case ReadListed:
+		return false
+	case ReadFailed:
+		return c.checkedAt == nil
+	case ReadUnread, ReadDisabled, ReadRefused, ReadNotFound, ReadNeedsScope:
+		return true
+	default:
+		return true
+	}
+}
+
+// storedAlert decodes a stored alert of r, as a read is reconciled with it.
+func storedAlert(r queries.ListRepoAlertsRow) (alertRow, error) {
+	f, err := store.DecodeJSON[fields](r.Fields)
+	if err != nil {
+		return alertRow{}, fmt.Errorf("read alert %d: %w", r.Number, err)
+	}
+
+	out := alertRow{number: int(r.Number), severity: Severity(r.Severity), group: r.GroupKey, fields: f, url: r.HtmlURL}
+
+	if r.DependabotPR != nil {
+		pull, decodeErr := store.DecodeJSON[Pull](*r.DependabotPR)
+		if decodeErr != nil {
+			return alertRow{}, fmt.Errorf("read alert %d: %w", r.Number, decodeErr)
+		}
+
+		out.pull = &pull
+	}
+
+	return out, nil
 }
 
 // reconcile stores rows, the alerts of kind a read of r listed open, at now, through q:
-// each one new, or open again, counts as opened. When the read was complete, every stored
-// alert of kind on r it no longer lists, among those owns says the read's list holds, is
-// closed: GitHub closed it.
+// each one new, or open again, counts as opened, found on a first read when first. When
+// the read was complete, every stored alert of kind on r it no longer lists, among those
+// owns says the read's list holds, is closed: GitHub closed it. Dependabot's own pull
+// request for an alert, newly merged while the alert is open, counts as merged, so its
+// repository is read again.
 func reconcile(
 	ctx context.Context, q *queries.Queries, r repo.Name, kind Kind, rows []alertRow, complete bool,
-	owns func(group string) bool, now time.Time,
+	owns func(group string) bool, now time.Time, first bool,
 ) (tally, error) {
 	stored, err := q.ListRepoAlerts(ctx, queries.ListRepoAlertsParams{RepoOwner: r.Owner, RepoName: r.Repo, Kind: string(kind)})
 	if err != nil {
@@ -129,9 +201,8 @@ func reconcile(
 	var out tally
 
 	for _, row := range rows {
-		if a, ok := was[int64(row.number)]; !ok || a.State != stateOpen {
-			out.opened++
-		}
+		a, ok := was[int64(row.number)]
+		out.add(listedAgain(r, kind, row, a, ok, first))
 
 		if err = upsertAlert(ctx, q, r, kind, row, now); err != nil {
 			return tally{}, err
@@ -147,16 +218,53 @@ func reconcile(
 	return out, err
 }
 
+// listedAgain is what row, an alert of kind on r a read listed open, changed, stored as was
+// (when stored): opened, when it is new or was closed, found on a first read when first;
+// and its Dependabot pull request merged, when it newly merged.
+func listedAgain(r repo.Name, kind Kind, row alertRow, was queries.ListRepoAlertsRow, stored, first bool) tally {
+	var out tally
+
+	if !stored || was.State != stateOpen {
+		out.opened = append(out.opened, changedAlert{repo: r, kind: kind, row: row, first: first})
+	}
+
+	if merged, newly := newlyMerged(row, was, stored); newly {
+		out.merged = append(out.merged, MergedPull{Repo: r, Number: row.pull.Number, At: merged})
+	}
+
+	return out
+}
+
+// newlyMerged reports when row's Dependabot pull request merged, when it merged since the
+// alert was stored as was (stored), and none was merged then.
+func newlyMerged(row alertRow, was queries.ListRepoAlertsRow, stored bool) (time.Time, bool) {
+	if row.pull == nil || row.pull.State != PullMerged || row.pull.Number <= 0 {
+		return time.Time{}, false
+	}
+
+	if stored && was.DependabotPR != nil {
+		if before, err := store.DecodeJSON[Pull](*was.DependabotPR); err == nil && before.State == PullMerged &&
+			before.Number == row.pull.Number {
+			return time.Time{}, false
+		}
+	}
+
+	at, _ := time.Parse(time.RFC3339, row.pull.MergedAt)
+
+	return at, true
+}
+
 // closeUnlisted closes, at now, through q, each open alert of kind on r among unlisted, the
 // stored alerts a complete read no longer lists, that owns says its list holds, and returns
-// how many it closed.
+// those it closed.
 func closeUnlisted(
 	ctx context.Context, q *queries.Queries, r repo.Name, kind Kind, unlisted map[int64]queries.ListRepoAlertsRow,
 	owns func(group string) bool, now time.Time,
-) (int, error) {
-	closed := 0
+) ([]changedAlert, error) {
+	var closed []changedAlert
 
-	for number, a := range unlisted {
+	for _, number := range slices.Sorted(maps.Keys(unlisted)) {
+		a := unlisted[number]
 		if a.State != stateOpen || !owns(a.GroupKey) {
 			continue
 		}
@@ -165,13 +273,88 @@ func closeUnlisted(
 			ClosedAt: &now, RepoOwner: r.Owner, RepoName: r.Repo, Kind: string(kind), Number: number,
 		})
 		if err != nil {
-			return 0, fmt.Errorf("close alert %d of %s: %w", number, r, err)
+			return nil, fmt.Errorf("close alert %d of %s: %w", number, r, err)
 		}
 
-		closed += int(n)
+		if n == 0 {
+			continue
+		}
+
+		row, err := storedAlert(a)
+		if err != nil {
+			return nil, err
+		}
+
+		closed = append(closed, changedAlert{repo: r, kind: kind, row: row})
 	}
 
 	return closed, nil
+}
+
+// resolveFixes resolves, through q at now, each fix of kind on r not yet resolved whose
+// card has no alert left open there, as a complete read of the kind's list leaves it, and
+// returns those whose alerts closed, among closed, the alerts that read closed. A fix whose
+// alerts closed before is resolved too, with nothing to tell.
+func resolveFixes(
+	ctx context.Context, q *queries.Queries, r repo.Name, kind Kind, closed []changedAlert, now time.Time,
+) ([]fixedAlerts, error) {
+	fixes, err := q.ListUnresolvedFixes(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read the fixes launched: %w", err)
+	}
+
+	stored, err := q.ListRepoAlerts(ctx, queries.ListRepoAlertsParams{RepoOwner: r.Owner, RepoName: r.Repo, Kind: string(kind)})
+	if err != nil {
+		return nil, fmt.Errorf("read the stored %s alerts of %s: %w", kind, r, err)
+	}
+
+	var out []fixedAlerts
+
+	for _, f := range fixes {
+		fix := decodeFix(f)
+		if fix.kind != kind || fix.repo.Key() != r.Key() || fixStillOpen(fix, stored) {
+			continue
+		}
+
+		if _, err = q.ResolveFix(ctx, queries.ResolveFixParams{ClosedAt: &now, ID: fix.id}); err != nil {
+			return nil, fmt.Errorf("resolve the fix of %s on %s: %w", fix.group, r, err)
+		}
+
+		if its := closedFor(fix, closed); len(its) > 0 {
+			out = append(out, fixedAlerts{fix: fix, alerts: its})
+		}
+	}
+
+	return out, nil
+}
+
+// closedFor returns the alerts among closed that fix was for.
+func closedFor(fix fixRow, closed []changedAlert) []changedAlert {
+	var out []changedAlert
+
+	for _, a := range closed {
+		if fix.fixes(shownAlert{repo: a.repo, kind: a.kind, row: a.row}) {
+			out = append(out, a)
+		}
+	}
+
+	return out
+}
+
+// fixStillOpen reports whether an alert of fix's card is open among stored, its
+// repository's alerts of its kind.
+func fixStillOpen(fix fixRow, stored []queries.ListRepoAlertsRow) bool {
+	return slices.ContainsFunc(stored, func(a queries.ListRepoAlertsRow) bool {
+		if a.State != stateOpen {
+			return false
+		}
+
+		if fix.kind == KindSecretScanning {
+			return int(a.Number) == fix.alertNumber
+		}
+
+		return a.GroupKey == fix.group
+	})
 }
 
 // stateOpen is an open alert's state, as security_alerts stores it.

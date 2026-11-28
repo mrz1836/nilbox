@@ -41,6 +41,15 @@ export function Dismiss(targets: $models.Target[] | null): $CancellablePromise<$
 }
 
 /**
+ * Related returns the inbox's pull requests that relate to an open or just fixed alert,
+ * each with a chip for each card, by item. It asks GitHub nothing. While the switch is off,
+ * it holds none.
+ */
+export function Related(): $CancellablePromise<$models.Related> {
+    return $Call.ByID(1923786027);
+}
+
+/**
  * Restore brings each of targets back, its snooze or dismissal forgotten, and returns the
  * view: the undo of Snooze and Dismiss. Restoring one not set aside does nothing.
  */

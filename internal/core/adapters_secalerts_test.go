@@ -12,13 +12,21 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mrz1836/nilbox/internal/agent"
+	"github.com/mrz1836/nilbox/internal/autopilot"
 	"github.com/mrz1836/nilbox/internal/budget"
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/execpath"
 	"github.com/mrz1836/nilbox/internal/github"
+	"github.com/mrz1836/nilbox/internal/inbox"
+	"github.com/mrz1836/nilbox/internal/item"
+	"github.com/mrz1836/nilbox/internal/menubar"
+	"github.com/mrz1836/nilbox/internal/notify"
+	"github.com/mrz1836/nilbox/internal/notifyprefs"
 	prefsstore "github.com/mrz1836/nilbox/internal/prefs"
 	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/secalerts"
+	"github.com/mrz1836/nilbox/internal/sessions"
 	"github.com/mrz1836/nilbox/internal/testutil"
 )
 
@@ -196,7 +204,7 @@ func (s securityTold) Emit(e event.Event) {
 func TestTurningTheSecurityTabOnRunsItsFirstSweepAtOnce(t *testing.T) {
 	t.Parallel()
 
-	told := securityTold{told: make(chan event.SecurityUpdated, 1)}
+	told := securityTold{told: make(chan event.SecurityUpdated, 4)}
 	opts := testOptions(t)
 	opts.Events = told
 	c := bootstrap(t, opts)
@@ -218,16 +226,204 @@ func TestTurningTheSecurityTabOnRunsItsFirstSweepAtOnce(t *testing.T) {
 	_, err := c.Settings.SetSecurityEnabled(t.Context(), true)
 	require.NoError(t, err)
 
-	select {
-	case <-told.told:
-	case <-time.After(30 * time.Second):
-		require.Fail(t, "turning the switch on ran no sweep")
+	// The window hears the switch turned on at once, and the sweep once it ended.
+	var st secalerts.Status
+
+	for st.SweptAt == "" {
+		select {
+		case <-told.told:
+		case <-time.After(30 * time.Second):
+			require.Fail(t, "turning the switch on ran no sweep")
+		}
+
+		st, err = c.Security.Status(t.Context())
+		require.NoError(t, err)
 	}
 
 	// No one is signed in to gh here, so the sweep stopped at its first read, and says so.
-	st, err := c.Security.Status(t.Context())
-	require.NoError(t, err)
 	assert.True(t, st.Enabled)
-	assert.NotEmpty(t, st.SweptAt)
 	assert.NotEmpty(t, st.Error)
+}
+
+// securityRepo is the repository the Security tab's adapter tests are about, and
+// securityRepoName its owner/name; securitySecretURL is the page of its leaked secret.
+var securityRepo = repo.Name{Owner: boundOwner, Repo: boundRepo} //nolint:gochecknoglobals // a fixed test name
+
+const (
+	securityRepoName  = boundOwner + "/" + boundRepo
+	securitySecretURL = "https://github.com/" + securityRepoName + "/security/secret-scanning/3"
+)
+
+func TestEverySecurityNoticeIsAKindOfNotification(t *testing.T) {
+	t.Parallel()
+
+	kinds := make([]notifyprefs.Kind, 0, len(secalerts.NoticeKinds()))
+
+	for _, n := range secalerts.NoticeKinds() {
+		kind, ok := securityNoticeKinds[n]
+		require.True(t, ok, "%s has a kind of notification", n)
+
+		kinds = append(kinds, kind)
+	}
+
+	assert.Equal(t, notifyprefs.SecurityKinds(), kinds, "each of the Security tab's kinds, once, in order")
+	assert.Len(t, securityNoticeKinds, len(secalerts.NoticeKinds()))
+}
+
+func TestTheSecurityTabsNoticesAreRecordedAndTheirBannersGathered(t *testing.T) {
+	t.Parallel()
+
+	events := &testutil.Events{}
+	opts := testOptions(t)
+	opts.Events = events
+	c := bootstrap(t, opts)
+
+	d := notify.NewDispatcher(notify.Config{Pool: c.DB, Events: events})
+	t.Cleanup(d.Close)
+
+	sink := secalertsNotices{dispatcher: d}
+	sink.Notice(t.Context(), secalerts.Notice{
+		Kind: secalerts.NoticeSecret, Title: "GitHub Personal Access Token", Body: "In config.yml:1",
+		URL: securitySecretURL, Repo: securityRepo,
+	})
+	sink.Notice(t.Context(), secalerts.Notice{Kind: "later", Title: "Not one"})
+
+	log, err := c.Notifications.List(t.Context())
+	require.NoError(t, err)
+	require.Len(t, log.Items, 1, "a notice of a kind with none is left out")
+	assert.Equal(t, notify.KindSecuritySecret, log.Items[0].Kind)
+	assert.Equal(t, securityRepoName, log.Items[0].Repo)
+	assert.Empty(t, log.Items[0].ItemKind, "about no item")
+	assert.Equal(t, securitySecretURL, log.Items[0].URL)
+	assert.Equal(t, "In config.yml:1", log.Items[0].Detail)
+}
+
+func TestTheInboxsMergesReachTheSecurityTab(t *testing.T) {
+	t.Parallel()
+
+	at := securityNow.Add(-time.Minute)
+	ref := func(kind item.Kind, n int) item.Ref {
+		return item.Ref{Repo: securityRepo, Number: n, Kind: kind}
+	}
+
+	got := mergedPulls([]inbox.Outcome{
+		{Kind: inbox.OutcomeMerged, Ref: ref(item.KindPR, 12), GitHub: inbox.GitHubFact{State: github.StateMerged, At: at}},
+		{Kind: inbox.OutcomeSeenClosed, Ref: ref(item.KindPR, 13), GitHub: inbox.GitHubFact{State: github.StateMerged, At: at}},
+		{Kind: inbox.OutcomeSeenClosed, Ref: ref(item.KindPR, 14), GitHub: inbox.GitHubFact{State: github.StateClosed, At: at}},
+		{Kind: inbox.OutcomeSeenClosed, Ref: ref(item.KindIssue, 15), GitHub: inbox.GitHubFact{State: github.StateClosed}},
+		{Kind: inbox.OutcomeReviewed, Ref: ref(item.KindPR, 16)},
+	})
+
+	assert.Equal(t, []secalerts.MergedPull{
+		{Repo: securityRepo, Number: 12, At: at},
+		{Repo: securityRepo, Number: 13, At: at},
+	}, got, "the inbox's merge, the review sheet's, and one a read found: merged alone")
+
+	(&securityOutcomes{}).Settle(t.Context(), []inbox.Outcome{{Kind: inbox.OutcomeMerged}})
+}
+
+func TestTheSecurityTabReadsTheInboxsPullRequestsAndTheSessionsRunning(t *testing.T) {
+	t.Parallel()
+
+	snap := inbox.Snapshot{
+		ReviewRequested: inbox.List{Items: []inbox.Item{{
+			ID: 40, Kind: item.KindPR, Number: 12, Title: "Bump golang.org/x/net", Repo: securityRepoName,
+			Branch: "dependabot/x", Details: &inbox.Details{
+				Checks: inbox.Checks{State: "FAILURE"}, Reviews: inbox.Reviews{Decision: "APPROVED"}, MergeBot: "merge-bot",
+			},
+		}}},
+		Yours: inbox.List{Items: []inbox.Item{
+			{ID: 41, Kind: item.KindIssue, Number: 3, Repo: securityRepoName},
+			{ID: 42, Kind: item.KindPR, Number: 20, Repo: securityRepoName, Branch: "worktree-sec"},
+		}},
+	}
+
+	assert.Equal(t, []secalerts.InboxPull{
+		{
+			ItemID: 40, Repo: securityRepo, Number: 12, Title: "Bump golang.org/x/net",
+			Branch: "dependabot/x", Checks: "FAILURE", Review: "APPROVED", MergeBot: "merge-bot",
+		},
+		{ItemID: 42, Repo: securityRepo, Number: 20, Branch: "worktree-sec"},
+	}, inboxPulls(snap), "every list's pull requests, no issue")
+
+	home := t.TempDir()
+	live := liveSessions(sessions.Snapshot{Following: true, Sessions: []sessions.Session{
+		{
+			ID: "s1", Agent: agent.Claude, Repo: securityRepoName, Dir: "~/projects/example-repo/.worktrees/sec",
+			State: sessions.StateNeedsApproval, StateAt: "2026-11-28T08:56:00Z", CanFocus: true,
+		},
+		{ID: "s2", Agent: agent.Claude, Repo: securityRepoName, Dir: "/work/elsewhere", State: sessions.StateEnded},
+	}}, home)
+
+	assert.Equal(t, []secalerts.LiveSession{{
+		ID: "s1", Agent: agent.Claude, Repo: securityRepo,
+		Dir: filepath.Join(home, "projects", "example-repo", ".worktrees", "sec"), NeedsYou: true,
+		Since: time.Date(2026, 11, 28, 8, 56, 0, 0, time.UTC), CanFocus: true,
+	}}, live, "the running ones, in their absolute folders")
+	assert.Empty(t, liveSessions(sessions.Snapshot{Sessions: []sessions.Session{{ID: "s1"}}}, ""),
+		"none while the app doesn't follow sessions")
+}
+
+func TestTheSecurityTabReadsWhatAutopilotDoesNext(t *testing.T) {
+	t.Parallel()
+
+	on := routinesOn(
+		[]autopilot.Match{
+			{
+				RoutineID: 3, Routine: "Fix Dependabot", Item: autopilot.ItemRef{ID: 40}, State: autopilot.StateRunning, Step: 0,
+				Steps: []autopilot.MatchStep{{Label: "Fix the checks"}}, Words: "Claude is working",
+			},
+			{RoutineID: 4, Routine: "Old", Item: autopilot.ItemRef{ID: 41}, State: autopilot.StateDone},
+		},
+		[]autopilot.Upcoming{
+			{ItemID: 40, RoutineID: 5, Routine: "Later", When: "when its checks fail"},
+			{
+				ItemID: 42, RoutineID: 6, Routine: "Merge bumps", When: "once its checks pass",
+				Steps: []autopilot.MatchStep{{Label: "Merge it"}},
+			},
+		},
+	)
+
+	assert.Equal(t, map[int64]secalerts.RoutineOn{
+		40: {RoutineID: 3, Routine: "Fix Dependabot", Next: "Fix the checks · Claude is working"},
+		42: {RoutineID: 6, Routine: "Merge bumps", Next: "Merge it once its checks pass"},
+	}, on, "a match open on the item, at its step, over a routine due next; one closed says nothing")
+}
+
+func TestTheMenuBarsSecurityGroupIsTheCardsTheBadgeCounts(t *testing.T) {
+	t.Parallel()
+
+	asks := secalerts.Row{Owner: boundOwner, Name: boundRepo, State: secalerts.RowToDo}
+	handled := secalerts.Row{Owner: boundOwner, Name: "other-repo", State: secalerts.RowDependabotOpen}
+
+	got := securityMenu(secalerts.View{Open: []secalerts.Card{
+		{
+			Key: boundSecretAlert, Kind: secalerts.KindSecretScanning,
+			Severity: secalerts.SeverityCritical, Title: "GitHub Personal Access Token", Asks: true,
+			Rows: []secalerts.Row{asks},
+		},
+		{
+			Key: "dependabot:GHSA-aaaa", Kind: secalerts.KindDependabot, Severity: secalerts.SeverityHigh,
+			Title: "A flaw", Advisory: &secalerts.Advisory{Package: "golang.org/x/net"}, Asks: true,
+			Rows: []secalerts.Row{asks, handled},
+		},
+		{Key: "dependabot:GHSA-low", Severity: secalerts.SeverityLow, Asks: true, Rows: []secalerts.Row{asks}},
+		{Key: "dependabot:GHSA-dev", Severity: secalerts.SeverityHigh, DevelopmentOnly: true, Asks: true},
+		{Key: "dependabot:GHSA-done", Severity: secalerts.SeverityHigh, Rows: []secalerts.Row{handled}},
+	}})
+
+	assert.Equal(t, menubar.SecurityState{Cards: []menubar.SecurityCard{
+		{
+			Key: boundSecretAlert, Secret: true, Severity: "critical",
+			Name: "GitHub Personal Access Token", Title: "GitHub Personal Access Token", Repos: []string{securityRepoName},
+		},
+		{
+			Key: "dependabot:GHSA-aaaa", Severity: "high", Name: "golang.org/x/net", Title: "A flaw",
+			Repos: []string{securityRepoName},
+		},
+	}}, got, "the cards that ask, in the tab's order, each with the repositories whose rows ask")
+
+	off, err := ShellSecurity{}.State(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, off.Cards)
 }

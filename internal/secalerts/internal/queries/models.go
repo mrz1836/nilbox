@@ -8,6 +8,22 @@ import (
 	"time"
 )
 
+type SecurityFix struct {
+	ID          int64
+	Kind        string
+	GroupKey    string
+	RepoOwner   string
+	RepoName    string
+	AlertNumber int64
+	TaskBranch  string
+	Worktree    string
+	LaunchedAt  time.Time
+	PRNumber    int64
+	PRState     string
+	MergedAt    *time.Time
+	ClosedAt    *time.Time
+}
+
 type SecurityRepoCap struct {
 	RepoOwner  string
 	RepoName   string

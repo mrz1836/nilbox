@@ -348,12 +348,13 @@ func boundaries() []boundary {
 		{
 			pkg: "internal/secalerts",
 			forbidden: append(slices.Clone(sheets),
-				"internal/notify", "internal/autopilot", "internal/localrepos", "internal/budget", "internal/manifests",
-				"internal/scriptrun"),
+				"internal/notify", "internal/notifyprefs", "internal/autopilot", "internal/localrepos", "internal/budget",
+				"internal/manifests", "internal/scriptrun", "internal/menubar"),
 			why: "secalerts reads GitHub through its own GitHub interface, the clones and the rules through its Repos, " +
-				"its settings through its Settings, and the budget through its Budget, which core adapts " +
-				"(adapters_secalerts.go); it never imports the launcher: the window launches a fix through the " +
-				"launcher's own bindings",
+				"its settings through its Settings, the budget through its Budget, the inbox's pull requests through " +
+				"its Items, the sessions running through its Sessions, and Autopilot through its Routines, and tells " +
+				"the notifications through its Notices, which core adapts (adapters_secalerts.go); it never imports " +
+				"the launcher: the window launches a fix through the launcher's own bindings",
 		},
 		{
 			pkg:       "internal/securityprefs",

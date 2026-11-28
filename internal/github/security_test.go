@@ -442,6 +442,12 @@ func TestDependabotAlertURL(t *testing.T) {
 		github.DependabotAlertURL(repo.Name{Owner: "acme-org", Repo: "example.repo_2"}, 12))
 }
 
+func TestPullURL(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "https://github.com/acme-org/example-repo/pull/12", github.PullURL(exampleRepo(), 12))
+}
+
 // repositoryAliases finds each repository a Dependabot query asks about, by its alias, and
 // settingAliases each of the aliases asking whether a repository's alerts are on.
 var (

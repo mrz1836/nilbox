@@ -31,6 +31,12 @@ type View struct {
 	Open      []Card `json:"open"`
 	Snoozed   []Card `json:"snoozed"`
 	Dismissed []Card `json:"dismissed"`
+
+	// Badge is the tab's badge: how many of the cards not set aside have a row that still
+	// asks something of the user (RowState.Asks), leaving out the low-severity cards and
+	// those only on development dependencies, so a card whose every repository is being
+	// handled stops asking. It counts the same whatever the order shown.
+	Badge int `json:"badge"`
 }
 
 // Card is the alerts one fix clears: a Dependabot advisory, or a code scanning rule, on
@@ -63,6 +69,13 @@ type Card struct {
 	// Repos is how many repositories it has a row for, and Alerts how many alerts they hold.
 	Repos  int `json:"repos"`
 	Alerts int `json:"alerts"`
+
+	// States counts its rows by state, in the order of RowState, the states none is in left
+	// out: what its one line sums up ("3 fixing, 1 PR open, 4 to do").
+	States []StateCount `json:"states"`
+
+	// Asks reports a row that still asks something of the user (RowState.Asks).
+	Asks bool `json:"asks"`
 
 	// NewestAt is when its newest alert was raised (GitHub's time, or when the app first
 	// saw it, when GitHub gave none), and FirstSeenAt when the app first saw any of them,
@@ -131,6 +144,17 @@ type Row struct {
 	// Severity is the worst of its alerts', and NewestAt when the newest was raised.
 	Severity Severity `json:"severity"`
 	NewestAt string   `json:"newestAt"`
+
+	// State is what is already happening about its alerts there, set by Context, the first
+	// of what applies, in the order of RowState; Lines are the rest of what applies, which
+	// its drawer lists. A row nothing applies to is to do, its Context saying only that.
+	State   RowState  `json:"state"`
+	Context Context   `json:"context"`
+	Lines   []Context `json:"lines"`
+
+	// StillWaiting reports a row waiting for GitHub WaitingFor (a day) after its related
+	// pull request merged.
+	StillWaiting bool `json:"stillWaiting"`
 
 	// Alerts are its alerts, worst first, then by number.
 	Alerts []Alert `json:"alerts"`
@@ -267,8 +291,9 @@ func cardKey(kind Kind, group string, r repo.Name, number int) string {
 	return string(kind) + ":" + group
 }
 
-// view builds the Security tab's view as stored now, and counts its open alerts and its
-// cards, set aside or not.
+// view builds the Security tab's view as stored now, each row's state read from what the
+// app holds (readFacts), and counts its open alerts, its cards, set aside or not, and its
+// badge. It keeps what its rows related, for a merge of one the inbox no longer holds.
 func (s *Service) view(ctx context.Context) (View, counts, error) {
 	empty := View{Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}}
 
@@ -303,16 +328,25 @@ func (s *Service) view(ctx context.Context) (View, counts, error) {
 		return empty, counts{}, fmt.Errorf("read the pinned and muted repositories: %w", err)
 	}
 
-	view, n := placeCards(alerts, placing{caps: caps, triage: triage, rules: rules, now: s.now()})
+	now := s.now()
+
+	facts, err := s.readFacts(ctx, alerts, now)
+	if err != nil {
+		return empty, counts{}, err
+	}
+
+	view, n := placeCards(alerts, placing{caps: caps, triage: triage, rules: rules, now: now, facts: facts})
 	view.Enabled = true
+
+	s.rememberRelated(facts.related)
 
 	return view, n, nil
 }
 
-// counts is how many open alerts the repositories the sweep reads have, and how many cards
-// they make, set aside or not.
+// counts is how many open alerts the repositories the sweep reads have, how many cards
+// they make, set aside or not, and the tab's badge.
 type counts struct {
-	open, cards int
+	open, cards, badge int
 }
 
 // shownAlerts reads every open alert of the repositories the sweep reads, but the generic
@@ -387,16 +421,25 @@ type placing struct {
 	triage map[triageKey]triageRow
 	rules  reporules.Rules
 	now    time.Time
+
+	// facts are what the rows read of what is already happening about their alerts.
+	facts *rowFacts
+}
+
+// triageOf returns the triage that sets a aside: its card's, when the card was set aside
+// while it held a, else its own.
+func (p placing) triageOf(a shownAlert) (triageRow, bool) {
+	if t, ok := activeTriage(p.triage, TargetCard, a.cardKey(), p.now); ok && t.covers(a.key()) {
+		return t, true
+	}
+
+	return activeTriage(p.triage, TargetAlert, a.key(), p.now)
 }
 
 // placeOf is where the user's triage puts a: its card's, when the card was set aside while
 // it held a, else its own, else open.
 func (p placing) placeOf(a shownAlert) place {
-	if t, ok := activeTriage(p.triage, TargetCard, a.cardKey(), p.now); ok && t.covers(a.key()) {
-		return t.place()
-	}
-
-	if t, ok := activeTriage(p.triage, TargetAlert, a.key(), p.now); ok {
+	if t, ok := p.triageOf(a); ok {
 		return t.place()
 	}
 
@@ -429,7 +472,13 @@ func placeCards(alerts []shownAlert, p placing) (View, counts) {
 		sortCards(*lists[i])
 	}
 
-	return out, counts{open: len(alerts), cards: len(cards)}
+	for _, c := range out.Open {
+		if c.Asks && c.Severity != SeverityLow && !c.DevelopmentOnly {
+			out.Badge++
+		}
+	}
+
+	return out, counts{open: len(alerts), cards: len(cards), badge: out.Badge}
 }
 
 // buildCard builds the card key from its alerts in the place at, one row per repository:
@@ -458,13 +507,15 @@ func buildCard(key string, alerts []shownAlert, at place, p placing) Card {
 	}
 
 	for _, in := range byRepo {
-		card.Rows = append(card.Rows, buildRow(in, p))
+		card.Rows = append(card.Rows, buildRow(in, at, p))
 	}
 
 	slices.SortFunc(card.Rows, compareRows)
 
 	card.Severity = card.Rows[0].Severity
 	card.Repos, card.Alerts = len(card.Rows), len(alerts)
+	card.States = stateCounts(card.Rows)
+	card.Asks = slices.ContainsFunc(card.Rows, func(r Row) bool { return r.State.Asks() })
 	card.NewestAt, card.FirstSeenAt = clock.Format(newest.newestAt()), clock.Format(first)
 	card.DevelopmentOnly = devOnly
 	describeCard(&card, newest.row.fields)
@@ -495,8 +546,9 @@ func describeCard(card *Card, f fields) {
 	}
 }
 
-// buildRow builds one repository's row from its alerts on a card.
-func buildRow(alerts []shownAlert, p placing) Row {
+// buildRow builds one repository's row from its alerts on a card, in the place at: what is
+// happening about them there sets its state.
+func buildRow(alerts []shownAlert, at place, p placing) Row {
 	first := alerts[0]
 	row := Row{
 		Owner: first.repo.Owner, Name: first.repo.Repo, Alerts: make([]Alert, 0, len(alerts)), Read: ReadUnread,
@@ -519,6 +571,18 @@ func buildRow(alerts []shownAlert, p placing) Row {
 	})
 
 	row.Severity, row.NewestAt = row.Alerts[0].Severity, clock.Format(newest)
+
+	facts := p.facts
+	if facts == nil {
+		facts = noFacts(p.now)
+	}
+
+	slices.SortFunc(alerts, func(a, b shownAlert) int { return cmp.Compare(a.row.number, b.row.number) })
+	stateRow(&row, facts.rowContexts(alerts, at, p), p.now)
+
+	for _, pull := range facts.relatedPulls(alerts) {
+		facts.relate(first.repo, pull, first.cardKey())
+	}
 
 	return row
 }

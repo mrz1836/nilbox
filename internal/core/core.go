@@ -218,6 +218,10 @@ type Core struct {
 	// checkbox row writes through the settings. It is not bound.
 	ShellAutopilot ShellAutopilot
 
+	// ShellSecurity is the Security tab as the desktop shell reads it, for the menu bar's
+	// Security group. It is not bound.
+	ShellSecurity ShellSecurity
+
 	// ShellSettings are the settings the desktop shell reads when the app launches. They
 	// are not bound.
 	ShellSettings ShellSettings
@@ -601,6 +605,8 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// once the inbox is built, below.
 	sessionNotes := &sessionOutcomes{logger: logger}
 	sheetNotes := &sheetOutcomes{logger: logger}
+	// The Security tab hears the pull requests the inbox sees merge, once it is built, below.
+	securityNotes := &securityOutcomes{}
 	// The push watch hears every change to the inbox, so it watches a pull request newly
 	// listed at once; it is built once the inbox is, below.
 	pushes := &pushWaker{}
@@ -614,7 +620,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Arrivals: dispatcher,
 		Outcomes: outcomesFanOut{
 			threads: ghThreadOutcomes{settler: ghthreads.NewSettler(ghThreads)}, engine: engine, sessions: sessionNotes,
-			sheets: sheetNotes,
+			sheets: sheetNotes, security: securityNotes,
 		},
 		Usage:   tracker,
 		Watches: watchSource,
@@ -874,22 +880,6 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		RefreshEvery: refreshEvery(prefs, settings.RefreshInbox, logger),
 	})
 
-	// The Security tab's alerts (Labs, off until the user turns it on) are read through the
-	// shared client's security reads, for the clones and the pinned repositories less the
-	// muted ones, the REST reads held while the REST budget is down to its reserve; the
-	// switch and the interval reach the sweep through the settings' events.
-	security := secalerts.NewService(secalerts.Config{
-		Pool: pool, GitHub: secalertsGitHub{tokens: tokens, client: client},
-		Repos: secalertsRepos{
-			settings: prefs, home: opts.Home, git: runner, reader: locations, prefs: prefsstore.New(pool, opts.Clock),
-		},
-		Settings: securitySettings{prefs: prefsstore.New(pool, opts.Clock)},
-		Budget:   secalertsBudget{budget: budgetSvc, clock: opts.Clock},
-		Clock:    opts.Clock, Events: opts.Events, Logger: logger,
-	})
-	securitySweeper := secalerts.NewSweeper(security)
-	followed.security = securitySweeper
-
 	// The routines belong to the account the inbox last signed in as, start in the mode
 	// Settings says, name the starter prompts as the library does, are copied beside the
 	// database after every change, and read the inbox for the builder. Their searches'
@@ -945,6 +935,31 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		// A routine's Run one of my scripts runs through Repo scripts' own run, in the app.
 		scripts: repoScripts, history: scriptRuns, waker: engine,
 	})
+	// The Security tab's alerts (Labs, off until the user turns it on) are read through the
+	// shared client's security reads, for the clones and the pinned repositories less the
+	// muted ones, the REST reads held while the REST budget is down to its reserve; the
+	// switch and the interval reach the sweep through the settings' events. Its rows read
+	// what is already happening about each alert from the inbox's pull requests, the
+	// sessions, and Autopilot, all local; what a sweep finds new or fixed is told through
+	// the notifications; and a pull request the inbox sees merge reaches it through the
+	// inbox's outcomes.
+	security := secalerts.NewService(secalerts.Config{
+		Pool: pool, GitHub: secalertsGitHub{tokens: tokens, client: client},
+		Repos: secalertsRepos{
+			settings: prefs, home: opts.Home, git: runner, reader: locations, prefs: prefsstore.New(pool, opts.Clock),
+		},
+		Settings: securitySettings{prefs: prefsstore.New(pool, opts.Clock)},
+		Budget:   secalertsBudget{budget: budgetSvc, clock: opts.Clock},
+		Items:    secalertsItems{inbox: inboxSvc},
+		Sessions: secalertsSessions{sessions: follow.service, home: opts.Home},
+		Routines: secalertsRoutines{routines: routines},
+		Notices:  secalertsNotices{dispatcher: dispatcher, logger: logger},
+		Clock:    opts.Clock, Events: opts.Events, Logger: logger,
+	})
+	securitySweeper := secalerts.NewSweeper(security)
+	followed.security = securitySweeper
+	securityNotes.sweeper = securitySweeper
+
 	routinePromptUses := routinePrompts{follow: routineFollows}
 	// A bug report words the settings the services below keep too, so they are wired in
 	// once they are built.
@@ -1026,6 +1041,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Autopilot:             routines,
 		AutopilotEngine:       engine.engine,
 		ShellAutopilot:        ShellAutopilot{routines: routines, settings: prefs},
+		ShellSecurity:         ShellSecurity{security: security},
 		UpdateEngine:          updateEngine,
 		UpdateWorker:          updateWorker,
 		tokens:                tokens,

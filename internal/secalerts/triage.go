@@ -98,7 +98,7 @@ func (s *Service) triage(ctx context.Context, what string, targets []Target, set
 		return View{}, err
 	}
 
-	s.events.Emit(event.SecurityUpdated{Open: n.open, Cards: n.cards})
+	s.events.Emit(event.SecurityUpdated{Open: n.open, Cards: n.cards, Badge: n.badge})
 
 	return view, nil
 }

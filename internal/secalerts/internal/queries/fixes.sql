@@ -1,9 +1,20 @@
 -- name: ListUnresolvedFixes :many
--- ListUnresolvedFixes returns the fixes whose alert hasn't closed, whose branches the sweep
--- asks about, by repository and branch.
-SELECT repo_owner, repo_name, task_branch
+-- ListUnresolvedFixes returns the fixes whose alerts haven't closed, nor their pull request
+-- closed unmerged: the sweep asks about their branches, and the rows read what each has come
+-- to. By repository and branch.
+SELECT id, kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at, pr_number,
+    pr_state, merged_at, closed_at
 FROM security_fixes
 WHERE closed_at IS NULL
+ORDER BY repo_owner, repo_name, task_branch;
+
+-- name: ListFixesResolvedSince :many
+-- ListFixesResolvedSince returns the fixes resolved at or after a time: a pull request from
+-- one's branch still relates to the alert it fixed, just fixed.
+SELECT id, kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at, pr_number,
+    pr_state, merged_at, closed_at
+FROM security_fixes
+WHERE closed_at IS NOT NULL AND closed_at >= sqlc.arg(since)
 ORDER BY repo_owner, repo_name, task_branch;
 
 -- name: SetFixPull :exec
@@ -11,3 +22,10 @@ ORDER BY repo_owner, repo_name, task_branch;
 UPDATE security_fixes
 SET pr_number = sqlc.arg(pr_number), pr_state = sqlc.arg(pr_state), merged_at = sqlc.narg(merged_at)
 WHERE repo_owner = sqlc.arg(repo_owner) AND repo_name = sqlc.arg(repo_name) AND task_branch = sqlc.arg(task_branch);
+
+-- name: ResolveFix :execrows
+-- ResolveFix records that a fix is done with: its alerts closed, or its pull request closed
+-- unmerged. The sweep asks about its branch no more.
+UPDATE security_fixes
+SET closed_at = sqlc.arg(closed_at)
+WHERE id = sqlc.arg(id) AND closed_at IS NULL;
