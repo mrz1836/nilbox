@@ -1402,6 +1402,9 @@ export function settings(overrides: Partial<Settings> = {}): Settings {
       logDays: 30,
       mergePastRules: false,
     },
+    // Security alerts (beta) is off, as a fresh database has it.
+    security: { enabled: false, sweepInterval: 1800, genericSecrets: true },
+    securitySweepChoices: [600, 900, 1800, 3600, 7200],
     ...overrides,
   }
 }

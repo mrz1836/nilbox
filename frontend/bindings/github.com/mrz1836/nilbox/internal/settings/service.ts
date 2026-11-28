@@ -730,6 +730,34 @@ export function SetSectionCollapsed(section: $models.ListKey, collapsed: boolean
 }
 
 /**
+ * SetSecurityEnabled turns Security alerts (beta) on or off, and returns the settings with
+ * it. On, the first sweep runs at once and reads every list; off, no sweep runs, so no alert
+ * is read, and the sweep running stops. What the sweeps stored stays, and shows again once
+ * it is on.
+ */
+export function SetSecurityEnabled(on: boolean): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(4041760236, on);
+}
+
+/**
+ * SetSecurityGenericSecrets turns Generic secrets on or off, and returns the settings with
+ * it. On, the sweep also reads, once a day, the secret types GitHub's default list leaves
+ * out, where secret scanning is on; off, it reads none, and the Security tab shows none.
+ */
+export function SetSecurityGenericSecrets(on: boolean): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(2265728837, on);
+}
+
+/**
+ * SetSecuritySweepInterval stores how often, in seconds, the sweep reads the alerts again
+ * on its own, one of securityprefs.SweepIntervals, and returns the settings with it. The
+ * next sweep's wait is worked out from it at once.
+ */
+export function SetSecuritySweepInterval(seconds: number): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(2370586092, seconds);
+}
+
+/**
  * SetSensitiveCategory turns a built-in category of sensitive files on or off, and returns
  * the settings with it. The agent configuration category cannot be turned off, since
  * launches are held back by it.

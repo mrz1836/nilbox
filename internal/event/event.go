@@ -152,6 +152,9 @@ const (
 
 	// NameUpdateQuitHeld is UpdateQuitHeld's name.
 	NameUpdateQuitHeld = "updates:quitHeld"
+
+	// NameSecurityChanged is SecurityChanged's name.
+	NameSecurityChanged = "settings:securityChanged"
 )
 
 // Event is something that happened, or was asked for, that another part of the app
@@ -519,6 +522,19 @@ type InboxItemsChanged struct {
 
 // Name returns NameInboxItemsChanged.
 func (InboxItemsChanged) Name() string { return NameInboxItemsChanged }
+
+// SecurityChanged says the user changed one of the Security tab's settings (Security
+// alerts (beta), how often its sweep runs, or whether it reads generic secrets), and it
+// was stored. It stays in Go: core tells the sweep, which runs at once when the switch
+// was turned on, stops the sweep running when it was turned off, and otherwise follows the
+// new settings from its next wait; the window has the settings from the setter.
+type SecurityChanged struct {
+	// Enabled is the switch as stored.
+	Enabled bool
+}
+
+// Name returns NameSecurityChanged.
+func (SecurityChanged) Name() string { return NameSecurityChanged }
 
 // AutopilotUpdated says Autopilot changed: its routines, what they matched and ran, or
 // its engine (a cycle ended, or this copy took or lost the engine). It comes at most four

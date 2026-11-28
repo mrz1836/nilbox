@@ -27,6 +27,9 @@ import * as notifyprefs$0 from "../notifyprefs/models.js";
 import * as reporules$0 from "../reporules/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as securityprefs$0 from "../securityprefs/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as sensitive$0 from "../sensitive/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -674,6 +677,14 @@ export interface Settings {
      * autopilotprefs package).
      */
     "autopilot": autopilotprefs$0.Config;
+
+    /**
+     * Security is the Security tab's settings: Security alerts (beta), how often its sweep
+     * runs, and Generic secrets (see the securityprefs package), and SecuritySweepChoices
+     * what the sweep's interval can be set to, in seconds, shortest first.
+     */
+    "security": securityprefs$0.Config;
+    "securitySweepChoices": number[] | null;
 }
 
 /**

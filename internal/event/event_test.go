@@ -80,6 +80,7 @@ func TestEveryEventHasItsOwnName(t *testing.T) {
 		{event.UpdateRestartFailed{}, event.NameUpdateRestartFailed},
 		{event.UpdateQuitHeld{}, event.NameUpdateQuitHeld},
 		{event.QuitKept{}, event.NameQuitKept},
+		{event.SecurityChanged{}, event.NameSecurityChanged},
 	}
 
 	seen := make(map[string]bool, len(all))
@@ -130,6 +131,7 @@ func TestTheWindowHearsOnlyTheWindowEvents(t *testing.T) {
 		event.UpdateQuitHeld{},
 		event.QuitConfirmed{Restarting: true},
 		event.QuitKept{},
+		event.SecurityChanged{Enabled: true},
 	} {
 		_, ok := e.(event.WindowEvent)
 		assert.False(t, ok, "%s stays in Go", e.Name())

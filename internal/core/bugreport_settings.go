@@ -207,9 +207,11 @@ func worktreesLine(s settings.Settings) string {
 }
 
 // labsLine is always there, so a report says whether Autopilot (beta) is on even when its
-// section is left out.
+// section is left out, and how the Security tab's sweep is set.
 func labsLine(s settings.Settings) string {
-	return pageLine("Labs", "Autopilot (beta) "+onOff(s.Autopilot.Enabled))
+	return pageLine("Labs", "Autopilot (beta) "+onOff(s.Autopilot.Enabled),
+		"Security alerts (beta) "+onOff(s.Security.Enabled)+", every "+seconds(s.Security.SweepInterval)+
+			", generic secrets "+onOff(s.Security.GenericSecrets))
 }
 
 // promptWords tells which prompt a default names without naming it: none, one of the

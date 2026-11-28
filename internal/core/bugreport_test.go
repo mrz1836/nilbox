@@ -24,6 +24,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/profiles"
 	"github.com/mrz1836/nilbox/internal/prompts"
 	"github.com/mrz1836/nilbox/internal/reporules"
+	"github.com/mrz1836/nilbox/internal/securityprefs"
 	"github.com/mrz1836/nilbox/internal/sensitive"
 	"github.com/mrz1836/nilbox/internal/settings"
 	"github.com/mrz1836/nilbox/internal/snooze"
@@ -135,6 +136,7 @@ func privateSettings() settings.Settings {
 		WatchPushes:   true,
 		ServiceStatus: privateServiceStatus(),
 		Autopilot:     autopilotprefs.Config{Enabled: true},
+		Security:      securityprefs.Config{Enabled: true, SweepInterval: 900},
 	}
 }
 
@@ -257,7 +259,7 @@ func TestABugReportStatesTheSettingsAndIntegrationsWithNothingPersonal(t *testin
 		"Sensitive files: scope collaborators · categories off: docs · own patterns 1",
 		"Worktrees: automatic cleanup on · delete own branch on, pull request's on, tick merged off · " +
 			"protected branches the user's own (2)",
-		"Labs: Autopilot (beta) on",
+		"Labs: Autopilot (beta) on · Security alerts (beta) on, every 900 s, generic secrets off",
 		"magex: on (auto), update · 1.30.0 from Homebrew, a link · a copy the user chose · latest 1.30.1 · " +
 			"1 other copies",
 		"go-pre-commit: off (off), missing",

@@ -105,6 +105,15 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		"settings.Service.Get": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.Get(ctx)
 		},
+		"settings.Service.SetSecurityEnabled": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Settings.SetSecurityEnabled(ctx, true)
+		},
+		"settings.Service.SetSecuritySweepInterval": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Settings.SetSecuritySweepInterval(ctx, 3600)
+		},
+		"settings.Service.SetSecurityGenericSecrets": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Settings.SetSecurityGenericSecrets(ctx, true)
+		},
 		"settings.Service.CollapsedSections": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.CollapsedSections(ctx)
 		},
