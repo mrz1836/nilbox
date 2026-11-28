@@ -8,7 +8,9 @@ worktrees, notifications, app info, the API budget, sessions, integrations, scri
 release, hooks, repository scripts, the Deps page ([internal/manifests](manifests.md)),
 the mirror of the user's GitHub notifications, the
 backup of the user's setup, the service status check, the first-run setup, the app's updates,
-Autopilot's routines, and [Describe it](describeit.md).
+Autopilot's routines, [Describe it](describeit.md), and the Security tab's alerts
+([internal/secalerts](secalerts.md), whose GitHub, repositories, settings, and budget
+`adapters_secalerts.go` adapts).
 Some building blocks are built once and handed to every service that needs them, so what they
 hold is shared: the clone locks (`clonelock.Set`), the profile pictures (`avatars.Service`), and
 the assignee Finder both sheets offer people to assign through (`assignees.Finder`, over the

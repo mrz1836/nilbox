@@ -417,6 +417,19 @@ and show `gh auth refresh -s <scope>`.
   `inactive`, or `unknown`), whether it leaked in public or into other repositories, whether push
   protection was bypassed, and its resolution. `githubtest.SecretScanningAnswer` holds a secret
   (`githubtest.LeakedSecret`), and a test checks that no part of it survives the read.
+- **Generic secrets.** GitHub's default secret scanning list leaves out its generic types
+  (`GenericSecretTypes`: `password`, `generic_api_key`, `generic_high_entropy_secret`), which a read
+  lists only when it names them: `SecretScanningAlerts(ctx, tok, repo, etag, types...)` sends them
+  on the same read, `&secret_type=password,generic_api_key,generic_high_entropy_secret` after
+  `state=open&per_page=100&hide_secret=true`, for the same purpose, with an ETag of its own, so a
+  304 costs nothing. Should GitHub refuse the joined list with any 4xx but a 404, the feature off,
+  a scope, its rate limits, or the token (`joinedTypesRefused`), it reads each type on its own, in
+  turn, as go-broadcast does, and merges them by alert number, newest first: a merge carries no
+  ETag, so the next read of the types is never conditional, and fails as soon as one read does.
+  The Security tab's sweep reads them once a day, and on Check now, where secret scanning is on
+  ([internal/secalerts](secalerts.md#generic-secrets)). `githubtest.GenericSecretScanningAnswer`
+  holds the secret too, and a test checks that no part of it survives the read, merged or not.
 
 The fixtures of all three are in `internal/github/githubtest` (`security.go`), written by hand with
-neutral names, since the fleet they were measured on had no alert open.
+neutral names, since the fleet they were measured on had no alert open. What the Security tab does
+with the reads is in [internal/secalerts](secalerts.md).

@@ -37,8 +37,10 @@ tracked work, starts the deferred work (`core.Deferred`: the login-shell read fi
 finder, the runs,
 the release `Follower`, the service status `Checker`, the update worker (`update.Worker`, in
 [internal/update](update.md)), Autopilot's engine (`autopilot.Engine`), the
-[push watch](pushwatch.md), woken by `event.IntervalsChanged` too, and Describe it's worker
-(`describeit.Worker`, in [internal/describeit](describeit.md)), beside it) once after the first
+[push watch](pushwatch.md), woken by `event.IntervalsChanged` too, Describe it's worker
+(`describeit.Worker`, in [internal/describeit](describeit.md)), beside it, and the Security tab's
+sweep (`secalerts.Sweeper`, in [internal/secalerts](secalerts.md)), which core tells of each
+`event.SecurityChanged`) once after the first
 paint, never on the cold start, and shuts down in order (timers, then the work, then the database).
 It declares small interfaces that the Wails glue in `cmd/nilbox` implements, and imports no Wails. A
 window event is registered in `main_desktop.go` with `application.RegisterEvent`, which generates
