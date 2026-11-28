@@ -1,0 +1,656 @@
+package github
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/mrz1836/nilbox/internal/repo"
+)
+
+// The Security tab's Dependabot read (SecurityAlerts) asks about securityBatch
+// repositories a query, each under securityRepoPrefix and its index, as in r0, and each
+// fix branch asked about in one under securityFixPrefix and its index, as in f0. Each
+// repository is one connection of at most securityAlertsMax open alerts, and each fix
+// branch one more of a single pull request, so a query of 50 repositories stays under the
+// hundred connections GitHub prices at one point: measured in November 2026, all 99 of a
+// fleet's repositories in one such query cost 1 point. At most securityParallel queries
+// are in flight, and one GitHub gives up on as too slow is halved (sendHalving), as the
+// release queries are.
+const (
+	securityBatch      = 50
+	securityParallel   = statesParallel
+	securityAlertsMax  = 30
+	securityRepoPrefix = "r"
+	securityFixPrefix  = "f"
+)
+
+// securityRepoFragment is what the Dependabot read asks of each repository, with
+// securityAlertsMax in place of its verb: whether Dependabot alerts are on, whether it is
+// archived, its default branch's newest commit, and its open alerts, each with its
+// advisory, the vulnerable package and versions, the manifest that requires it, and what
+// Dependabot did about it (its pull request, or why it couldn't open one).
+const securityRepoFragment = `
+fragment SecurityRepoFields on Repository {
+  hasVulnerabilityAlertsEnabled isArchived
+  defaultBranchRef { target { oid } }
+  vulnerabilityAlerts(states: OPEN, first: %d) {
+    totalCount
+    pageInfo { hasNextPage }
+    nodes {
+      number createdAt vulnerableManifestPath vulnerableRequirements dependencyScope
+      securityAdvisory { ghsaId summary severity permalink identifiers { type value } }
+      securityVulnerability { vulnerableVersionRange package { name ecosystem } firstPatchedVersion { identifier } }
+      dependabotUpdate { pullRequest { number state mergedAt headRefName } error { errorType title } }
+    }
+  }
+}
+`
+
+// securityFixField is what the Dependabot read asks of one fix branch, with its alias and
+// its name, written by graphQLString, in place of its verbs: the newest pull request whose
+// head branch has that name, with whether it came from another repository (a fork).
+const securityFixField = "    %s: pullRequests(headRefName: %s, first: 1, orderBy: {field: CREATED_AT, direction: DESC}) " +
+	"{ nodes { number state mergedAt isCrossRepository } }\n"
+
+// identifierCVE is the type of an advisory's CVE identifier, as GitHub names it.
+const identifierCVE = "CVE"
+
+// AlertsRead says how SecurityAlerts' read of one repository went.
+type AlertsRead string
+
+// How the read of one repository's Dependabot alerts went.
+const (
+	// AlertsListed is a repository GitHub answered with its open alerts listed, none
+	// among them when none are open (or Dependabot alerts are off: RepoAlerts.Enabled).
+	AlertsListed AlertsRead = "listed"
+
+	// AlertsRepoNotFound is a repository GitHub could not resolve, or hides from the
+	// token: its alias came back null with a NOT_FOUND error, or with no error at all. A
+	// name that can't be a repository's (repo.Name.Valid) is never asked about, and reads
+	// as one too.
+	AlertsRepoNotFound AlertsRead = "not-found"
+
+	// AlertsRefused is a repository GitHub resolved, or says it won't show, but whose
+	// alerts it refused: an error on a field under it, as on its alerts or on whether they
+	// are on for an account without access to them, or a FORBIDDEN on the repository
+	// itself, as an organization's SAML single sign-on the token wasn't authorized for.
+	// Nothing about its alerts is known, which is never the same as none.
+	AlertsRefused AlertsRead = "refused"
+)
+
+// RepoAlerts is what SecurityAlerts read of one repository: Dependabot's open alerts on
+// it, what Dependabot did about each, and the pull requests of the fix branches asked
+// about.
+type RepoAlerts struct {
+	// Repo is the repository, as it was asked about.
+	Repo repo.Name
+
+	// Read says how the read went. The fields below Problem hold GitHub's answer only when
+	// it is AlertsListed; otherwise they are zero, and Alerts and FixPulls empty.
+	Read AlertsRead
+
+	// Problem is GitHub's own words for a read that isn't AlertsListed, "" when it gave
+	// none.
+	Problem string
+
+	// Enabled reports Dependabot alerts turned on (hasVulnerabilityAlertsEnabled): a
+	// repository with them off lists none, which says nothing of what is open in it.
+	Enabled bool
+
+	// Archived reports an archived repository.
+	Archived bool
+
+	// DefaultBranchOID is the default branch's newest commit, "" for an empty repository.
+	DefaultBranchOID string
+
+	// Alerts are the open alerts GitHub listed, at most 30, in GitHub's order. Never nil.
+	Alerts []DependabotAlert
+
+	// Open is how many open alerts GitHub counts (totalCount), and Truncated reports more
+	// open than Alerts holds (pageInfo.hasNextPage): the read never asks for a second
+	// page, so the rest are on GitHub alone until some of the first close.
+	Open      int
+	Truncated bool
+
+	// FixPulls holds, by the fix branch's name, the newest pull request from it in the
+	// repository itself. A branch with none is left out, and so is one whose newest pull
+	// request came from a fork, which is never taken for the fix's. Never nil.
+	FixPulls map[string]AlertPull
+}
+
+// DependabotAlert is one open Dependabot alert on a repository.
+type DependabotAlert struct {
+	// Number is the alert's number in its repository, and CreatedAt when GitHub raised it.
+	Number    int
+	CreatedAt time.Time
+
+	// GHSA is the advisory's GitHub ID, as GHSA-xxxx-xxxx-xxxx, and CVEs its CVE IDs, none
+	// when it has none (never nil). Summary is its one line, Severity its severity as
+	// GitHub's GraphQL names it (CRITICAL, HIGH, MODERATE, or LOW), and AdvisoryURL its
+	// page on GitHub.
+	GHSA        string
+	CVEs        []string
+	Summary     string
+	Severity    string
+	AdvisoryURL string
+
+	// Package and Ecosystem name the vulnerable package, as golang.org/x/net and GO.
+	// VulnerableRange is the versions the advisory covers, as GitHub writes them (< 0.31.0,
+	// or >= 1.0.0, < 1.2.3), and PatchedVersion the first that is fixed, "" when none is.
+	Package         string
+	Ecosystem       string
+	VulnerableRange string
+	PatchedVersion  string
+
+	// ManifestPath is the manifest that requires the package (go.mod, web/package.json),
+	// Requirements what it requires there (= 0.30.0), and Scope whether it is a RUNTIME or
+	// a DEVELOPMENT dependency, "" when GitHub doesn't say.
+	ManifestPath string
+	Requirements string
+	Scope        string
+
+	// DependabotPull is the pull request Dependabot opened for the alert, nil when it
+	// opened none, and DependabotError why it couldn't open one, nil when it didn't say.
+	DependabotPull  *AlertPull
+	DependabotError *DependabotError
+}
+
+// AlertPull is a pull request an alert's read names: Dependabot's for an alert, or the
+// newest from a fix branch.
+type AlertPull struct {
+	Number int
+
+	// State is StateOpen, StateClosed, or StateMerged, and MergedAt when it merged, zero
+	// unless it did.
+	State    string
+	MergedAt time.Time
+
+	// HeadRef is its head branch's name.
+	HeadRef string
+}
+
+// DependabotError is why Dependabot couldn't open a pull request for an alert, in its own
+// words: its type (as security_update_not_possible) and its one-line title.
+type DependabotError struct {
+	Type  string
+	Title string
+}
+
+// SecurityAlerts reads, for each repository, Dependabot's open alerts on it, at most 30,
+// with what Dependabot did about each, whether its alerts are on, whether it is archived,
+// and its default branch's newest commit; and, for each fix branch fixBranches names under
+// the repository's Key, the newest pull request from that branch. The answers are keyed by
+// each repository's Key, and every repository asked about has one, which says how its read
+// went (RepoAlerts.Read), so a repository GitHub can't resolve, or won't show the alerts
+// of, is never taken for one with none open; a repository named twice is asked about once.
+// Any error but one about a single repository fails the whole call. The repositories are
+// asked about 50 to a query, so 99 cost two queries of about a point each, at most four
+// queries at a time; every request is counted for PurposeSecurityDependabot. It needs no
+// scope but repo, private repositories included.
+func (c *Client) SecurityAlerts(
+	ctx context.Context, tok Token, repos []repo.Name, fixBranches map[string][]string,
+) (map[string]RepoAlerts, error) {
+	ctx = WithPurpose(ctx, PurposeSecurityDependabot)
+	asks, out := securityAsks(repos, fixBranches)
+
+	answers, err := fanOut(ctx, slices.Collect(slices.Chunk(asks, securityBatch)), securityParallel,
+		func(ctx context.Context, batch []securityAsk) (map[string]RepoAlerts, error) {
+			return sendHalving(ctx, batch, func(ctx context.Context, asks []securityAsk) (map[string]RepoAlerts, error) {
+				return c.fetchSecurityAlerts(ctx, tok, asks)
+			})
+		})
+	if err != nil {
+		return nil, Redact(err, tok)
+	}
+
+	maps.Copy(out, answers)
+
+	return out, nil
+}
+
+// securityAsk is one repository a Dependabot query asks about, with its fix branches.
+type securityAsk struct {
+	repo     repo.Name
+	branches []string
+}
+
+// securityAsks returns what the Dependabot read asks about repos: each repository once,
+// with the fix branches fixBranches names under its Key, and the answers of those it
+// never asks about, a name that can't be a repository's, which read as not found.
+func securityAsks(repos []repo.Name, fixBranches map[string][]string) ([]securityAsk, map[string]RepoAlerts) {
+	out := map[string]RepoAlerts{}
+	asks := make([]securityAsk, 0, len(repos))
+
+	for _, r := range uniqueBy(repos, repo.Name.Key) {
+		if !r.Valid() {
+			out[r.Key()] = emptyRepoAlerts(r, AlertsRepoNotFound)
+
+			continue
+		}
+
+		asks = append(asks, securityAsk{repo: r, branches: fixBranchNames(fixBranches[r.Key()])})
+	}
+
+	return asks, out
+}
+
+// fixBranchNames returns the fix branches a query asks about: each once, in order, but an
+// empty name, and one that isn't valid UTF-8, which a query could only ask about
+// rewritten, and so about another branch.
+func fixBranchNames(branches []string) []string {
+	return uniqueBy(slices.DeleteFunc(slices.Clone(branches), func(b string) bool {
+		return b == "" || !utf8.ValidString(b)
+	}), func(b string) string { return b })
+}
+
+// emptyRepoAlerts is the answer about r that lists nothing, read as read says.
+func emptyRepoAlerts(r repo.Name, read AlertsRead) RepoAlerts {
+	return RepoAlerts{Repo: r, Read: read, Alerts: []DependabotAlert{}, FixPulls: map[string]AlertPull{}}
+}
+
+// fetchSecurityAlerts sends one Dependabot query and returns its answers by repository
+// key.
+func (c *Client) fetchSecurityAlerts(ctx context.Context, tok Token, asks []securityAsk) (map[string]RepoAlerts, error) {
+	query, err := securityAlertsQuery(asks)
+	if err != nil {
+		return nil, err
+	}
+
+	resp, _, err := postGraphQL[map[string]json.RawMessage](ctx, c, tok, "security alerts",
+		graphQLRequest{Query: query}, aboutOneRepository)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make(map[string]RepoAlerts, len(asks))
+
+	for i, ask := range asks {
+		alias := batchAlias(securityRepoPrefix, i)
+
+		answer, err := repoAlerts(ask, (*resp.Data)[alias], errorsAbout(resp.Errors, alias))
+		if err != nil {
+			return nil, fmt.Errorf("%w: decode the security alerts of %s: %w", ErrMalformedResponse, ask.repo, err)
+		}
+
+		out[ask.repo.Key()] = answer
+	}
+
+	return out, nil
+}
+
+// aboutOneRepository fails a Dependabot query on any GraphQL error but one about a single
+// repository, which names a repository's alias first in its path and came with the other
+// repositories' data: such an error only leaves that repository, or a field under it,
+// null.
+func aboutOneRepository(e graphQLError, hasData bool) bool {
+	return !hasData || !isBatchAlias(e.top(), securityRepoPrefix)
+}
+
+// isBatchAlias reports whether name is an alias batchAlias writes with prefix: prefix and
+// a decimal index.
+func isBatchAlias(name, prefix string) bool {
+	index, ok := strings.CutPrefix(name, prefix)
+	if !ok || index == "" {
+		return false
+	}
+
+	for _, c := range index {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+
+	return true
+}
+
+// errorsAbout returns the errors of errs whose path starts at alias.
+func errorsAbout(errs []graphQLError, alias string) []graphQLError {
+	var out []graphQLError
+
+	for _, e := range errs {
+		if e.top() == alias {
+			out = append(out, e)
+		}
+	}
+
+	return out
+}
+
+// repoAlerts reads the answer about ask's repository, raw, given errs, the errors about
+// it. A null answer is a repository GitHub couldn't resolve, or refused (unreadRepo); one
+// whose alerts are null is one whose alerts it refused.
+func repoAlerts(ask securityAsk, raw json.RawMessage, errs []graphQLError) (RepoAlerts, error) {
+	if isNull(raw) {
+		read, problem := unreadRepo(errs)
+		out := emptyRepoAlerts(ask.repo, read)
+		out.Problem = problem
+
+		return out, nil
+	}
+
+	var r securityRepo
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return RepoAlerts{}, err
+	}
+
+	if r.VulnerabilityAlerts == nil {
+		out := emptyRepoAlerts(ask.repo, AlertsRefused)
+		out.Problem = firstProblem(errs)
+
+		return out, nil
+	}
+
+	fixes, err := fixPulls(raw, ask.branches)
+	if err != nil {
+		return RepoAlerts{}, err
+	}
+
+	out := RepoAlerts{
+		Repo: ask.repo, Read: AlertsListed,
+		Enabled: r.HasVulnerabilityAlertsEnabled, Archived: r.IsArchived,
+		Alerts: r.VulnerabilityAlerts.alerts(), Open: r.VulnerabilityAlerts.TotalCount,
+		Truncated: r.VulnerabilityAlerts.PageInfo.HasNextPage,
+		FixPulls:  fixes,
+	}
+
+	if r.DefaultBranchRef != nil && r.DefaultBranchRef.Target != nil {
+		out.DefaultBranchOID = r.DefaultBranchRef.Target.OID
+	}
+
+	return out, nil
+}
+
+// unreadRepo says why a repository's alias came back null, from errs, the errors about it:
+// not found on a NOT_FOUND about the repository itself, or with no error at all; refused
+// on any other, as a FORBIDDEN on the repository, or an error on a field under it that
+// can't be null, which nulls the repository with it. The problem is GitHub's own words.
+func unreadRepo(errs []graphQLError) (AlertsRead, string) {
+	for _, e := range errs {
+		if e.Type == errorNotFound && len(e.Path) == 1 {
+			return AlertsRepoNotFound, truncate(e.Message)
+		}
+	}
+
+	if len(errs) == 0 {
+		return AlertsRepoNotFound, ""
+	}
+
+	return AlertsRefused, firstProblem(errs)
+}
+
+// firstProblem is the message of the first of errs, "" when there is none.
+func firstProblem(errs []graphQLError) string {
+	if len(errs) == 0 {
+		return ""
+	}
+
+	return truncate(errs[0].Message)
+}
+
+// fixPulls reads, from raw, a repository's answer, the newest pull request of each of
+// branches, which the query asked about under securityFixPrefix and its index. A branch
+// whose answer is missing or null, lists none, or lists one from a fork is left out.
+func fixPulls(raw json.RawMessage, branches []string) (map[string]AlertPull, error) {
+	out := make(map[string]AlertPull, len(branches))
+	if len(branches) == 0 {
+		return out, nil
+	}
+
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+
+	for j, branch := range branches {
+		pull, ok, err := fixPull(fields[batchAlias(securityFixPrefix, j)], branch)
+		if err != nil {
+			return nil, err
+		}
+
+		if ok {
+			out[branch] = pull
+		}
+	}
+
+	return out, nil
+}
+
+// fixPull reads answer, a fix branch's connection of pull requests, for its newest pull
+// request, whose head branch is branch; ok is false when the answer is missing or null,
+// lists none, or lists one from a fork.
+func fixPull(answer json.RawMessage, branch string) (AlertPull, bool, error) {
+	if isNull(answer) {
+		return AlertPull{}, false, nil
+	}
+
+	var conn struct {
+		Nodes []*struct {
+			graphQLAlertPull
+
+			IsCrossRepository bool `json:"isCrossRepository"`
+		} `json:"nodes"`
+	}
+
+	if err := json.Unmarshal(answer, &conn); err != nil {
+		return AlertPull{}, false, err
+	}
+
+	if len(conn.Nodes) == 0 || conn.Nodes[0] == nil || conn.Nodes[0].IsCrossRepository {
+		return AlertPull{}, false, nil
+	}
+
+	pull, ok := conn.Nodes[0].pull(branch)
+
+	return pull, ok, nil
+}
+
+// securityAlertsQuery asks about each repository under its own alias, and about each of
+// its fix branches under one of its own. The repository is written by repoField and each
+// branch by graphQLString, so none can break out of its argument; fixBranchNames has
+// already dropped every name graphQLString would refuse.
+func securityAlertsQuery(asks []securityAsk) (string, error) {
+	var b strings.Builder
+
+	b.WriteString("query SecurityAlerts {\n")
+
+	for i, ask := range asks {
+		field, err := repoField(batchAlias(securityRepoPrefix, i), ask.repo)
+		if err != nil {
+			return "", err
+		}
+
+		fmt.Fprintf(&b, "  %s {\n    ...SecurityRepoFields\n", field)
+
+		for j, branch := range ask.branches {
+			ref, err := graphQLString(branch)
+			if err != nil {
+				return "", fmt.Errorf("encode a fix branch of %s: %w", ask.repo, err)
+			}
+
+			fmt.Fprintf(&b, securityFixField, batchAlias(securityFixPrefix, j), ref)
+		}
+
+		b.WriteString("  }\n")
+	}
+
+	// The query's own cost, so the API budget counts it; the key is not an alias, so no
+	// repository looks it up.
+	b.WriteString("  rateLimit { cost }\n}\n")
+	fmt.Fprintf(&b, securityRepoFragment, securityAlertsMax)
+
+	return b.String(), nil
+}
+
+// securityRepo is one aliased repository of the Dependabot query, its fix branches aside
+// (fixPulls reads them). GitHub's nulls decode to zero values, and a null
+// vulnerabilityAlerts to nil: alerts GitHub refused.
+type securityRepo struct {
+	HasVulnerabilityAlertsEnabled bool `json:"hasVulnerabilityAlertsEnabled"`
+	IsArchived                    bool `json:"isArchived"`
+	DefaultBranchRef              *struct {
+		Target *struct {
+			OID string `json:"oid"`
+		} `json:"target"`
+	} `json:"defaultBranchRef"`
+	VulnerabilityAlerts *graphQLVulnerabilityAlerts `json:"vulnerabilityAlerts"`
+}
+
+// graphQLVulnerabilityAlerts is a repository's open alerts, a page of them, and how many
+// there are.
+type graphQLVulnerabilityAlerts struct {
+	TotalCount int `json:"totalCount"`
+	PageInfo   struct {
+		HasNextPage bool `json:"hasNextPage"`
+	} `json:"pageInfo"`
+	Nodes []*graphQLVulnerabilityAlert `json:"nodes"`
+}
+
+// alerts converts the page's alerts, skipping null nodes and any without a number.
+func (a *graphQLVulnerabilityAlerts) alerts() []DependabotAlert {
+	out := make([]DependabotAlert, 0, len(a.Nodes))
+
+	for _, n := range a.Nodes {
+		if n != nil && n.Number > 0 {
+			out = append(out, n.alert())
+		}
+	}
+
+	return out
+}
+
+// graphQLVulnerabilityAlert is one Dependabot alert. GitHub's nulls decode to zero values,
+// and a null object to nil.
+type graphQLVulnerabilityAlert struct {
+	Number                 int                      `json:"number"`
+	CreatedAt              time.Time                `json:"createdAt"`
+	VulnerableManifestPath string                   `json:"vulnerableManifestPath"`
+	VulnerableRequirements string                   `json:"vulnerableRequirements"`
+	DependencyScope        string                   `json:"dependencyScope"`
+	SecurityAdvisory       *graphQLAdvisory         `json:"securityAdvisory"`
+	SecurityVulnerability  *graphQLVulnerability    `json:"securityVulnerability"`
+	DependabotUpdate       *graphQLDependabotUpdate `json:"dependabotUpdate"`
+}
+
+// alert converts the alert.
+func (n *graphQLVulnerabilityAlert) alert() DependabotAlert {
+	out := DependabotAlert{
+		Number: n.Number, CreatedAt: n.CreatedAt.UTC(), CVEs: []string{},
+		ManifestPath: n.VulnerableManifestPath, Requirements: n.VulnerableRequirements, Scope: n.DependencyScope,
+	}
+
+	n.SecurityAdvisory.addTo(&out)
+	n.SecurityVulnerability.addTo(&out)
+	n.DependabotUpdate.addTo(&out)
+
+	return out
+}
+
+// graphQLAdvisory is an alert's advisory.
+type graphQLAdvisory struct {
+	GHSAID      string `json:"ghsaId"`
+	Summary     string `json:"summary"`
+	Severity    string `json:"severity"`
+	Permalink   string `json:"permalink"`
+	Identifiers []struct {
+		Type  string `json:"type"`
+		Value string `json:"value"`
+	} `json:"identifiers"`
+}
+
+// addTo sets what the advisory says on alert: its IDs, summary, severity, and page. A nil
+// advisory says nothing.
+func (a *graphQLAdvisory) addTo(alert *DependabotAlert) {
+	if a == nil {
+		return
+	}
+
+	alert.GHSA, alert.Summary, alert.Severity, alert.AdvisoryURL = a.GHSAID, a.Summary, a.Severity, a.Permalink
+
+	for _, id := range a.Identifiers {
+		if id.Type == identifierCVE && id.Value != "" && !slices.Contains(alert.CVEs, id.Value) {
+			alert.CVEs = append(alert.CVEs, id.Value)
+		}
+	}
+}
+
+// graphQLVulnerability is the vulnerable package of an alert, and its versions.
+type graphQLVulnerability struct {
+	VulnerableVersionRange string `json:"vulnerableVersionRange"`
+	Package                struct {
+		Name      string `json:"name"`
+		Ecosystem string `json:"ecosystem"`
+	} `json:"package"`
+	FirstPatchedVersion *struct {
+		Identifier string `json:"identifier"`
+	} `json:"firstPatchedVersion"`
+}
+
+// addTo sets the package and its versions on alert. A nil vulnerability says nothing.
+func (v *graphQLVulnerability) addTo(alert *DependabotAlert) {
+	if v == nil {
+		return
+	}
+
+	alert.Package, alert.Ecosystem, alert.VulnerableRange = v.Package.Name, v.Package.Ecosystem, v.VulnerableVersionRange
+
+	if v.FirstPatchedVersion != nil {
+		alert.PatchedVersion = v.FirstPatchedVersion.Identifier
+	}
+}
+
+// graphQLDependabotUpdate is what Dependabot did about an alert: its pull request, or why
+// it couldn't open one.
+type graphQLDependabotUpdate struct {
+	PullRequest *graphQLAlertPull `json:"pullRequest"`
+	Error       *struct {
+		ErrorType string `json:"errorType"`
+		Title     string `json:"title"`
+	} `json:"error"`
+}
+
+// addTo sets Dependabot's pull request and error on alert. A nil update says nothing.
+func (u *graphQLDependabotUpdate) addTo(alert *DependabotAlert) {
+	if u == nil {
+		return
+	}
+
+	if u.PullRequest != nil {
+		if pull, ok := u.PullRequest.pull(u.PullRequest.HeadRefName); ok {
+			alert.DependabotPull = &pull
+		}
+	}
+
+	if u.Error != nil {
+		alert.DependabotError = &DependabotError{Type: u.Error.ErrorType, Title: u.Error.Title}
+	}
+}
+
+// graphQLAlertPull is a pull request an alert's read names. HeadRefName is asked of
+// Dependabot's alone; a fix branch's is the branch asked about.
+type graphQLAlertPull struct {
+	Number      int        `json:"number"`
+	State       string     `json:"state"`
+	MergedAt    *time.Time `json:"mergedAt"`
+	HeadRefName string     `json:"headRefName"`
+}
+
+// pull converts the pull request, whose head branch is headRef; ok is false for one
+// without a number.
+func (p *graphQLAlertPull) pull(headRef string) (AlertPull, bool) {
+	if p.Number <= 0 {
+		return AlertPull{}, false
+	}
+
+	out := AlertPull{Number: p.Number, State: p.State, HeadRef: headRef}
+	if p.MergedAt != nil {
+		out.MergedAt = p.MergedAt.UTC()
+	}
+
+	return out, true
+}

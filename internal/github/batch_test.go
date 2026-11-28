@@ -103,6 +103,15 @@ func TestBatchedQueriesText(t *testing.T) {
 				})
 			},
 		},
+		{
+			name: "security alerts query",
+			query: func() (string, error) {
+				return securityAlertsQuery([]securityAsk{
+					{repo: plain, branches: []string{"worktree-sec-net-2026-11-28", hostileValue}},
+					{repo: hostile},
+				})
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -201,6 +210,20 @@ func TestBatchedQueriesRefuseValuesThatAreNotUTF8(t *testing.T) {
 				return releaseCompareQuery([]CompareRequest{{Repo: plain, Tag: "v1.0.0", Branch: "dev-\xff"}})
 			},
 			want: `encode the branch of acme-org/example-repo: "dev-\xff"`,
+		},
+		{
+			name: "security alerts, a name",
+			query: func() (string, error) {
+				return securityAlertsQuery([]securityAsk{{repo: badName}})
+			},
+			want: `encode the repository's name: "example-\xff"`,
+		},
+		{
+			name: "security alerts, a fix branch",
+			query: func() (string, error) {
+				return securityAlertsQuery([]securityAsk{{repo: plain, branches: []string{"fix-\xff"}}})
+			},
+			want: `encode a fix branch of acme-org/example-repo: "fix-\xff"`,
 		},
 	}
 

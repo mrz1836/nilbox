@@ -3,6 +3,7 @@ package budget
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/mrz1836/nilbox/internal/clock"
@@ -162,12 +163,24 @@ type Purposes struct {
 	Other int `json:"other"`
 }
 
-// purposesOf converts what a budget held spent by purpose.
+// purposesOf converts what a budget held spent by purpose. A purpose the gauge has no
+// share for, as the Security tab's reads, counts as Other, so the shares always add up to
+// what was spent.
 func purposesOf(by map[github.Purpose]int) Purposes {
-	return Purposes{
+	out := Purposes{
 		Inbox: by[github.PurposeInbox], Watches: by[github.PurposeWatches], Follower: by[github.PurposeFollower],
-		Autopilot: by[github.PurposeAutopilot], Other: by[github.PurposeOther],
+		Autopilot: by[github.PurposeAutopilot],
 	}
+
+	named := []github.Purpose{github.PurposeInbox, github.PurposeWatches, github.PurposeFollower, github.PurposeAutopilot}
+
+	for p, n := range by {
+		if !slices.Contains(named, p) {
+			out.Other += n
+		}
+	}
+
+	return out
 }
 
 // Refresh is what one whole inbox refresh cost.

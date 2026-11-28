@@ -255,6 +255,7 @@ func restoredPurposes(saved map[string]int, spent int) map[github.Purpose]int {
 func knownPurposes() []github.Purpose {
 	return []github.Purpose{
 		github.PurposeInbox, github.PurposeWatches, github.PurposeFollower, github.PurposeAutopilot,
+		github.PurposeSecurityDependabot, github.PurposeSecurityCodeScanning, github.PurposeSecuritySecrets,
 	}
 }
 
