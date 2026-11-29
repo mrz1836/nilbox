@@ -505,8 +505,8 @@ Bound through `boundOptions`, each result's lists never nil (`internal/core/boun
   `Samples`, true while a source stands in (below).
 - `Status(ctx) (Status, error)`: `Enabled`, `Sweeping` (a sweep reading, or the one the switch
   or the user's own alerts coming back asked for, `pending`, about to), `SweptAt`, `Error`,
-  `Repos`, `Open`, `Summary` (as the switch turned on says it: *"Dependabot alerts on 94 of 99
-  repositories, code scanning on 79, secret scanning on 61. Nothing open."*), `Learned` (its first
+  `Repos`, `Open`, `Summary` (as the switch turned on says it: *"Dependabot alerts on 18 of 20
+  repositories, code scanning on 12, secret scanning on 12. Nothing open."*), `Learned` (its first
   sentence alone, without the alerts open, which the tab's empty list says), `Lists` (each list's `Enabled`,
   `Disabled`, `Unknown`, `Unreadable` counts, the generic secrets' only while their switch is on),
   `Unreadable` (the rows whose last read didn't list), `AdminOnly`, `Scopes` (`ScopeProblem`: the

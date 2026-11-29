@@ -6,7 +6,9 @@ The Security tab (Labs) shows what [`internal/secalerts`](../secalerts/README.md
 groups the alerts into cards, sets each repository's row's state and context, counts the badge,
 and orders every list; the window words it, filters it, and decides nothing. Off, as on a fresh
 install and until the settings load (`securityOn`, the settings' `security.enabled`), the window
-shows none of it: no tab, no chip, no settings of its own (`hiddenOf`), and nothing is read.
+shows none of it: no tab, no chip, no settings of its own (`hiddenOf`), no Security type among
+the Notifications page's (`AppNotificationsTab`'s `security`, a choice of it read as every type,
+as App reads it too), and nothing is read.
 
 ## The shared state
 
@@ -244,8 +246,8 @@ Settings → Labs (`LabsSection`) holds **Security alerts (beta)**: turning it o
 starts the first sweep in Go, one, and reads the prompt library again (the switch gave it the
 starters for security alerts); `SecuritySweep` says "Reading your repositories’ alerts…" while
 the status says it sweeps (the sweep the switch asked for included), then, as `security:updated`
-ends it, what the sweep learned (the status's `summary`, *"Dependabot alerts on 94 of 99
-repositories, code scanning on 79, secret scanning on 61. Nothing open."*), with each scope
+ends it, what the sweep learned (the status's `summary`, *"Dependabot alerts on 18 of 20
+repositories, code scanning on 12, secret scanning on 12. Nothing open."*), with each scope
 refused and its command, and its own Check now; **Generic secrets** shows beside it while it is on. Settings →
 Refreshing (`RefreshingSection`) has the sweep's interval as a row of its own while the tab is
 on, from `securitySweepChoices`, since it has no off. The API budget's menu (`RateGauge`) says the

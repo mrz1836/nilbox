@@ -35,8 +35,8 @@ type Status struct {
 	Open  int `json:"open"`
 
 	// Summary is what the sweeps learned, in one sentence or two, as the switch turned on
-	// says it: "Dependabot alerts on 94 of 99 repositories, code scanning on 79, secret
-	// scanning on 61. Nothing open." Learned is its first sentence alone, what the sweeps
+	// says it: "Dependabot alerts on 18 of 20 repositories, code scanning on 12, secret
+	// scanning on 12. Nothing open." Learned is its first sentence alone, what the sweeps
 	// can read, without the alerts open, set aside or not. Both are "" before a sweep has
 	// read.
 	Summary string `json:"summary"`
