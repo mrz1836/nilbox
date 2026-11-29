@@ -549,6 +549,11 @@ func dependabotCap(c capRow, name repo.Name, a github.RepoAlerts, listed bool, n
 	return c
 }
 
+// answeredInPart is a Dependabot row's problem for a read GitHub answered in part with no
+// words of its own, as the window follows "GitHub didn't list this repository's alerts on
+// the last read:" with it.
+const answeredInPart = "it answered only part of them"
+
 // listedCap is c, a Dependabot row, as a, a listed answer, read at now, leaves it (as
 // dependabotCap says).
 func listedCap(c capRow, a github.RepoAlerts, listed bool, now time.Time) capRow {
@@ -556,7 +561,7 @@ func listedCap(c capRow, a github.RepoAlerts, listed bool, now time.Time) capRow
 	c.defaultOID, c.archived = a.DefaultBranchOID, a.Archived
 
 	if a.Partial && c.problem == "" {
-		c.problem = "GitHub answered part of this repository's alerts."
+		c.problem = answeredInPart
 	}
 
 	if listed || a.Enabled == github.AlertsTurnedOn {

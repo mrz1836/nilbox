@@ -119,13 +119,13 @@ func TestOnlyADependabotReadListedWholeSaysNoAlert(t *testing.T) {
 	t.Parallel()
 
 	n := func(s string) repo.Name { return name(acmeOrg, s) }
-	alerted, truncated, partial, refused, gone, whole := n("alerted"), n("truncated"), n("partial"), n("refused"),
-		n("gone"), n("whole")
+	alerted, truncated, partial, short, refused, gone, whole := n("alerted"), n("truncated"), n("partial"), n("short"),
+		n("refused"), n("gone"), n("whole")
 
-	r := newRig(t, alerted, truncated, partial, refused, gone, whole)
+	r := newRig(t, alerted, truncated, partial, short, refused, gone, whole)
 	needs := requires(netModule, "v0.30.0")
-	r.withManifests(goClone(truncated, needs), goClone(partial, needs), goClone(refused, needs), goClone(gone, needs),
-		goClone(whole, needs))
+	r.withManifests(goClone(truncated, needs), goClone(partial, needs), goClone(short, needs), goClone(refused, needs),
+		goClone(gone, needs), goClone(whole, needs))
 
 	r.gh.setGQL(alerted, listedWith(true, 1, false, radiusAlert(1, "HIGH")))
 	r.gh.setGQL(truncated, listedWith(true, 0, true))
@@ -133,6 +133,7 @@ func TestOnlyADependabotReadListedWholeSaysNoAlert(t *testing.T) {
 	inPart := listedWith(true, 0, false)
 	inPart.errs = []map[string]any{gqlError("", "Something went wrong", "r0", "vulnerabilityAlerts", "nodes", 0)}
 	r.gh.setGQL(partial, inPart)
+	r.gh.setGQL(short, listedWith(true, 2, false))
 	r.gh.setGQL(refused, gqlRepo{
 		data:    []byte(`{"isArchived": false, "defaultBranchRef": {"target": {"oid": "abc"}}, "vulnerabilityAlerts": null}`),
 		setting: []byte(`{"hasVulnerabilityAlertsEnabled": true}`),
@@ -145,13 +146,16 @@ func TestOnlyADependabotReadListedWholeSaysNoAlert(t *testing.T) {
 
 	card := openCard(t, r.cards(t), radiusCard)
 
-	for _, left := range []repo.Name{truncated, partial, refused, gone} {
+	for _, left := range []repo.Name{truncated, partial, short, refused, gone} {
 		assert.Nil(t, rowNamed(card, left), "%s: no alert in a read that isn't whole says nothing", left)
 	}
 
 	assert.NotNil(t, rowNamed(card, whole), "one listed whole has its row")
-	assert.Equal(t, []string{"acme-org/gone", "acme-org/partial", "acme-org/refused", "acme-org/truncated"}, card.Blast.Unread,
-		"the card says which couldn't be told")
+	assert.Equal(t, []string{
+		"acme-org/gone", "acme-org/partial", "acme-org/refused", "acme-org/short", "acme-org/truncated",
+	}, card.Blast.Unread, "the card says which couldn't be told")
+	assert.Equal(t, answeredInPart, r.capOf(t, short, ListDependabot).problem,
+		"fewer alerts than GitHub counts, with no words of its own, is a read in part all the same")
 	assert.Equal(t, 1, card.Blast.Checked)
 }
 
