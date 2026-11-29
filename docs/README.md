@@ -106,6 +106,12 @@ How the app behaves on your Mac, feature by feature, grouped as the README's Fea
 | [Routine searches](guide/autopilot/routine-searches.md) | What a routine's own searches read, what they cost, and when they fail                     |
 | [When a routine misbehaves](guide/autopilot/when-a-routine-misbehaves.md) | What to do when a routine does what you didn't want, or nothing          |
 
+### Security alerts (beta)
+
+| Page                                                 | What's in it                                                                                  |
+|------------------------------------------------------|-----------------------------------------------------------------------------------------------|
+| [Security alerts](guide/security-alerts.md)          | The Security tab (Labs): what it reads and how often, the cards and rows, the blast radius, sorting, the filter, triage, the chip, banners, Fix…, a leaked secret, when an alert clears, and what it never does |
+
 ### Your clones
 
 | Page                                                 | What's in it                                                                                  |
