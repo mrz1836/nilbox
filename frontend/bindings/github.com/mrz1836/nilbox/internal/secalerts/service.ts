@@ -85,6 +85,17 @@ export function SetSortOrder(order: $models.SortOrder): $CancellablePromise<$mod
 }
 
 /**
+ * SetWarningsHidden hides, or with hidden false shows again, the page-level warnings with
+ * keys (Unreadable.Key, ScopeProblem.Key), on this Mac, writing the keys kept and reading
+ * them back in one transaction, and returns the status. A key no warning raised now has is
+ * left out, and the keys of warnings no longer raised are forgotten with it. A key that
+ * isn't a warning's is refused, and nothing is stored. GitHub never hears.
+ */
+export function SetWarningsHidden(keys: string[] | null, hidden: boolean): $CancellablePromise<$models.Status> {
+    return $Call.ByID(2746249777, keys, hidden);
+}
+
+/**
  * Snooze sets each of targets aside for days (snooze.MinDays to snooze.MaxDays), after
  * which it is back on its own, in place of a dismissal or an earlier snooze, and returns
  * the view with them. The snooze ends at the same wall-clock time of day, as the inbox's

@@ -23,7 +23,9 @@ import {
   securityAlert,
   securityCard,
   securityRow,
+  securityScope,
   securityStatus,
+  securityUnreadable,
   securityView,
 } from '../../test/fixtures'
 import { platform } from '../../test/platform'
@@ -100,8 +102,9 @@ function Host({
   onClearQuery = vi.fn(),
 }: HostProps) {
   const [view, setView] = useState(initial)
+  const [shownStatus, setStatus] = useState(status)
   const [tab, setTab] = useState<SecurityTab>('open')
-  const security: SecurityState = { view, status, error: '', setView, reload: vi.fn() }
+  const security: SecurityState = { view, status: shownStatus, error: '', setView, setStatus, reload: vi.fn() }
 
   return (
     <SecurityView
@@ -124,7 +127,14 @@ function Host({
 // Plain is the tab over view as given, on its Open list, so a test can hand it a refreshed
 // view as App does after a sweep.
 function Plain({ view, request }: { view: View; request: SecurityRequest | null }) {
-  const security: SecurityState = { view, status: securityStatus(), error: '', setView: vi.fn(), reload: vi.fn() }
+  const security: SecurityState = {
+    view,
+    status: securityStatus(),
+    error: '',
+    setView: vi.fn(),
+    setStatus: vi.fn(),
+    reload: vi.fn(),
+  }
 
   return (
     <SecurityView
@@ -285,17 +295,8 @@ describe('SecurityView', () => {
       <Host
         initial={empty}
         status={securityStatus({
-          unreadable: [
-            { owner: 'octo-user', name: 'notes', list: 'code-scanning', read: 'refused', problem: 'Not accessible' },
-          ],
-          scopes: [
-            {
-              kind: 'secret-scanning',
-              scopes: ['repo', 'security_events'],
-              command: 'gh auth refresh -s security_events',
-              problem: '',
-            },
-          ],
+          unreadable: [securityUnreadable({ problem: 'Not accessible' })],
+          scopes: [securityScope()],
         })}
       />,
     )
@@ -304,6 +305,60 @@ describe('SecurityView', () => {
     expect(screen.getByText(/^Dependabot alerts on 3 of 3 repositories/)).toBeInTheDocument()
     expect(screen.getByText('Code scanning can’t be read on octo-user/notes: Not accessible')).toBeInTheDocument()
     expect(screen.getByText('gh auth refresh -s security_events')).toBeInTheDocument()
+  })
+
+  it('hides a warning on this Mac, says how many are hidden, and shows them again', async () => {
+    const warned = securityUnreadable({ problem: 'Not accessible' })
+    const scope = securityScope()
+    platform.setSecurityWarningsHidden.mockResolvedValueOnce(
+      securityStatus({ unreadable: [{ ...warned, hidden: true }], scopes: [scope], hidden: 1 }),
+    )
+    renderAt(<Host initial={securityView()} status={securityStatus({ unreadable: [warned], scopes: [scope] })} />)
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Hide: Code scanning can’t be read on octo-user/notes: Not accessible' }),
+    )
+
+    expect(platform.setSecurityWarningsHidden).toHaveBeenCalledExactlyOnceWith([warned.key], true)
+    expect(screen.queryByText('Code scanning can’t be read on octo-user/notes: Not accessible')).not.toBeInTheDocument()
+    expect(screen.getByText('1 hidden')).toBeInTheDocument()
+    expect(screen.getByText('gh auth refresh -s security_events')).toBeInTheDocument()
+
+    platform.setSecurityWarningsHidden.mockResolvedValueOnce(securityStatus({ unreadable: [warned], scopes: [scope] }))
+    await userEvent.click(screen.getByRole('button', { name: 'Show' }))
+
+    expect(platform.setSecurityWarningsHidden).toHaveBeenLastCalledWith([warned.key], false)
+    expect(screen.getByText('Code scanning can’t be read on octo-user/notes: Not accessible')).toBeInTheDocument()
+    expect(screen.queryByText('1 hidden')).not.toBeInTheDocument()
+  })
+
+  it('hides the scope warning the same way', async () => {
+    const scope = securityScope()
+    platform.setSecurityWarningsHidden.mockResolvedValueOnce(
+      securityStatus({ scopes: [{ ...scope, hidden: true }], hidden: 1 }),
+    )
+    renderAt(<Host initial={securityView()} status={securityStatus({ scopes: [scope] })} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Hide: Grant a scope for secret-scanning' }))
+
+    expect(platform.setSecurityWarningsHidden).toHaveBeenCalledExactlyOnceWith([scope.key], true)
+    expect(screen.queryByText('gh auth refresh -s security_events')).not.toBeInTheDocument()
+    expect(screen.getByText('1 hidden')).toBeInTheDocument()
+  })
+
+  it('says quietly, never as a warning, where secret scanning is shown to admins alone', () => {
+    renderAt(
+      <Host
+        initial={securityView()}
+        status={securityStatus({ adminOnly: [securityUnreadable({ name: 'notes', list: 'secret-scanning' })] })}
+      />,
+    )
+
+    const quiet = screen.getByText(
+      'Secret scanning alerts are shown only to each repository’s admins, so they aren’t read on octo-user/notes.',
+    )
+    expect(quiet).toHaveClass('text-muted')
+    expect(screen.queryByRole('button', { name: /^Hide:/ })).not.toBeInTheDocument()
   })
 
   it('says Nothing open when every repository reads clean', () => {
@@ -320,7 +375,7 @@ describe('SecurityView', () => {
         initial={aside}
         status={securityStatus({
           open: 16,
-          unreadable: [{ owner: 'octo-user', name: 'notes', list: 'code-scanning', read: 'refused', problem: '' }],
+          unreadable: [securityUnreadable()],
         })}
       />,
     )
@@ -632,7 +687,7 @@ describe('SecurityView', () => {
     expect(edge()).toBe('agent')
     expect(within(cardNamed(/golang/)).queryByRole('button', { name: 'Fix…' })).not.toBeInTheDocument()
     expect(within(cardNamed(/golang/)).getAllByText(/claude · working/).length).toBeGreaterThan(0)
-    expect(within(cardNamed(/golang/)).getByText(/1 fixing/)).toBeInTheDocument()
+    expect(within(cardNamed(/golang/)).getAllByText('Fixing').length).toBeGreaterThan(0)
 
     rerender(<Plain view={at('fix-open', { pull: fixPull('open') })} request={null} />)
     expect(edge()).toBe('waiting')
@@ -640,9 +695,7 @@ describe('SecurityView', () => {
     expect(within(cardNamed(/golang/)).getAllByText('#123 is open').length).toBeGreaterThan(0)
 
     rerender(<Plain view={at('waiting', { pull: fixPull('merged') })} request={null} />)
-    expect(within(cardNamed(/golang/)).getAllByText('#123 merged · waiting for GitHub to close the alert').length).toBe(
-      1,
-    )
+    expect(within(cardNamed(/golang/)).getAllByText('#123 merged · waiting for GitHub').length).toBe(1)
 
     rerender(<Plain view={at('waiting', { pull: fixPull('merged') }, true)} request={null} />)
     expect(within(cardNamed(/golang/)).getByText('Still waiting after a day')).toBeInTheDocument()

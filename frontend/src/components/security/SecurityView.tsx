@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } fr
 import { attempt } from '../../lib/call'
 import { counted, formatCount } from '../../lib/format'
 import {
+  adminOnlyLine,
   capabilityLine,
   listOf,
   sectionsOf,
@@ -23,6 +24,7 @@ import {
   dismissSecurity,
   restoreSecurity,
   setSecuritySortOrder,
+  setSecurityWarningsHidden,
   snoozeSecurity,
   type AgentInfo,
   type SecurityPull,
@@ -32,8 +34,8 @@ import {
 } from '../../platform'
 import { BetaBadge } from '../BetaBadge'
 import { CommandLine } from '../CommandLine'
-import { ErrorText, quietButtonClass, Segmented } from '../controls'
-import { HelpIcon, RefreshIcon, ShieldAlertIcon, ShieldCheckIcon } from '../icons'
+import { ErrorText, quietButtonClass, Segmented, smallIconButtonClass } from '../controls'
+import { HelpIcon, RefreshIcon, ShieldAlertIcon, ShieldCheckIcon, XIcon } from '../icons'
 import { RelativeTime } from '../RelativeTime'
 import { Spinner } from '../Spinner'
 import { TabPanel, Tabs } from '../Tabs'
@@ -141,28 +143,102 @@ function SweepLine({ security }: { security: SecurityState }) {
 
 // Readability says what the sweep couldn't read, never as clean: each repository's list
 // GitHub didn't list on the last read, and each kind turned off for want of a scope, with
-// the command that grants it.
+// the command that grants it, each with a Hide that keeps it hidden on this Mac until what
+// it says changes; a quiet "2 hidden · Show" that brings the hidden ones back; and, quietly,
+// where secret scanning isn't read because GitHub shows it to admins alone.
 function Readability({ security }: { security: SecurityState }) {
   const status = security.status
+  const [error, setError] = useState('')
 
-  if (status === null || (status.unreadable.length === 0 && status.scopes.length === 0)) {
+  if (status === null) {
+    return null
+  }
+
+  const shown = status.unreadable.filter((u) => !u.hidden)
+  const scopes = status.scopes.filter((p) => !p.hidden)
+  const hidden = [...status.unreadable, ...status.scopes].filter((w) => w.hidden).map((w) => w.key)
+  const quiet = adminOnlyLine(status)
+
+  const setHidden = (keys: string[], hide: boolean) => {
+    setError('')
+    void attempt(setSecurityWarningsHidden(keys, hide)).then((result) => {
+      if (result.ok) {
+        security.setStatus(result.data)
+      } else {
+        setError(result.error)
+      }
+    })
+  }
+
+  if (shown.length === 0 && scopes.length === 0 && hidden.length === 0 && quiet === '' && error === '') {
     return null
   }
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-md border border-warning/45 bg-warning/5 px-3 py-2 text-xs">
-      {unreadableLine(status).map((line) => (
-        <p key={line} className="text-warning">
-          {line}
-        </p>
-      ))}
-      {status.scopes.map((p) => (
-        <div key={p.kind} className="flex flex-col gap-1">
-          <p className="text-muted">Grant one of the scopes GitHub takes it with, then Check now:</p>
-          <CommandLine command={p.command} />
+    <div data-readability className="flex flex-col gap-1.5">
+      {(shown.length > 0 || scopes.length > 0) && (
+        <div className="flex flex-col gap-1.5 rounded-md border border-warning/45 bg-warning/5 px-3 py-2 text-xs">
+          {shown.map((u) => (
+            <p key={u.key} data-warning={u.key} className="flex items-start gap-2 text-warning">
+              <span className="min-w-0 flex-1">{unreadableLine(u)}</span>
+              <HideWarning
+                label={unreadableLine(u)}
+                onHide={() => {
+                  setHidden([u.key], true)
+                }}
+              />
+            </p>
+          ))}
+          {scopes.map((p) => (
+            <div key={p.key} data-warning={p.key} className="flex flex-col gap-1">
+              <p className="flex items-start gap-2 text-muted">
+                <span className="min-w-0 flex-1">Grant one of the scopes GitHub takes it with, then Check now:</span>
+                <HideWarning
+                  label={`Grant a scope for ${p.kind}`}
+                  onHide={() => {
+                    setHidden([p.key], true)
+                  }}
+                />
+              </p>
+              <CommandLine command={p.command} />
+            </div>
+          ))}
         </div>
-      ))}
+      )}
+      {hidden.length > 0 && (
+        <p className="flex items-center gap-1.5 text-xs text-muted">
+          <span>{formatCount(hidden.length)} hidden</span>
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            title="Show the warnings hidden on this Mac again"
+            onClick={() => {
+              setHidden(hidden, false)
+            }}
+            className={quietButtonClass}
+          >
+            Show
+          </button>
+        </p>
+      )}
+      {quiet !== '' && <p className="text-xs text-muted">{quiet}</p>}
+      <ErrorText error={error} />
     </div>
+  )
+}
+
+// HideWarning hides one warning on this Mac, until what it says changes.
+function HideWarning({ label, onHide }: { label: string; onHide: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={`Hide: ${label}`}
+      title="Hide this on this Mac, until it changes"
+      onClick={onHide}
+      className={smallIconButtonClass}
+    >
+      <XIcon className="size-3" />
+    </button>
   )
 }
 

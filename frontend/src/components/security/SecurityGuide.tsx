@@ -87,6 +87,7 @@ function guideRow(now: Date, name: string, state: SecurityRow['state'], pinned =
         pushProtectionBypassed: false,
       },
     ],
+    adminOnly: [],
     blast: null,
   }
 }
@@ -183,11 +184,11 @@ const legend: readonly { part: string; says: string }[] = [
   },
   {
     part: 'The title and chips',
-    says: 'What fixes it: an advisory, a code scanning rule, or one leaked secret, with its severity, its kind, and for a secret whether it still works and where it leaked. Leaked secrets come first in every order.',
+    says: 'What it is: an advisory, a code scanning rule, or one leaked secret, with its severity, its kind, development only, and for a secret whether it still works and where it leaked; the GHSA or rule ID opens its page on GitHub, and a click on the title unfolds every repository. Leaked secrets come first in every order.',
   },
   {
     part: 'The line under it',
-    says: 'Why it is here: the package and the version that fixes it, then each repository’s state counted, as in “3 fixing, 1 Dependabot PR, 4 to do”.',
+    says: 'What fixes it, said once: the package and the version that fixes it, a rule’s tool and short name, or where a secret is; with more than one repository, each one’s state counted, as in “3 fixing, 1 PR open, 4 to do”.',
   },
   {
     part: 'The track',
@@ -199,7 +200,7 @@ const legend: readonly { part: string; says: string }[] = [
   },
   {
     part: 'The rows',
-    says: 'One per repository: its state and what is happening there. Unfold a row for its session, its pull requests, why Dependabot couldn’t, and each alert, which you can snooze or dismiss on this Mac alone.',
+    says: 'One per repository: its state and what is happening there. Click a row to unfold it for its session, its pull requests, why Dependabot couldn’t, and each alert, which you can snooze or dismiss on this Mac alone.',
   },
   {
     part: 'No alert',

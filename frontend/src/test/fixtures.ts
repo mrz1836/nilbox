@@ -200,6 +200,7 @@ import type {
   SecurityRelated,
   SecurityPull,
   SecurityRow,
+  SecurityUnreadable,
   SecurityStatus,
   SecurityView,
 } from '../platform'
@@ -1997,6 +1998,7 @@ export function securityCard(overrides: Partial<SecurityCard> = {}, alerts = [se
         stillWaiting: false,
         developmentOnly: false,
         alerts,
+        adminOnly: [],
         blast: null,
       },
     ],
@@ -2072,6 +2074,7 @@ export function securityRow(overrides: Partial<SecurityRow> = {}, alerts = [secu
     stillWaiting: false,
     developmentOnly: false,
     alerts,
+    adminOnly: [],
     blast: null,
     ...overrides,
   }
@@ -2146,8 +2149,41 @@ export function securityStatus(overrides: Partial<SecurityStatus> = {}): Securit
       { list: 'secret-scanning', enabled: 2, disabled: 1, unknown: 0, unreadable: 0 },
     ],
     unreadable: [],
+    adminOnly: [],
     scopes: [],
+    hidden: 0,
     heldUntil: '',
+    ...overrides,
+  }
+}
+
+// securityUnreadable is a list the sweep couldn't read: octo-user/notes's code scanning,
+// refused, shown, unless overrides says otherwise.
+export function securityUnreadable(overrides: Partial<SecurityUnreadable> = {}): SecurityUnreadable {
+  return {
+    owner: 'octo-user',
+    name: 'notes',
+    list: 'code-scanning',
+    read: 'refused',
+    problem: '',
+    key: `unreadable:${'0'.repeat(31)}1`,
+    hidden: false,
+    ...overrides,
+  }
+}
+
+// securityScope is secret scanning refused for want of a scope, with the command that
+// grants it, shown, unless overrides says otherwise.
+export function securityScope(
+  overrides: Partial<SecurityStatus['scopes'][number]> = {},
+): SecurityStatus['scopes'][number] {
+  return {
+    kind: 'secret-scanning',
+    scopes: ['repo', 'security_events'],
+    command: 'gh auth refresh -s security_events',
+    problem: '',
+    key: `scope:${'0'.repeat(31)}2`,
+    hidden: false,
     ...overrides,
   }
 }

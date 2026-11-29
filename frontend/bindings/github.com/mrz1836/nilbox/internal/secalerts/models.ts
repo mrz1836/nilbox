@@ -653,6 +653,13 @@ export interface Row {
     "alerts": Alert[] | null;
 
     /**
+     * AdminOnly are the repository's secret scanning lists (the default one, and the generic
+     * secrets' while their switch is on) GitHub refused where the viewer isn't an admin:
+     * GitHub shows them to admins alone, so what is open there isn't known, never none.
+     */
+    "adminOnly": List[] | null;
+
+    /**
      * Blast is a row no alert of GitHub's is behind, which the clones alone raise on a Go
      * advisory's card: a repository with no open alert of it whose clone requires its
      * package at a version it covers, its key for a fix's launch and each go.mod that does;
@@ -784,13 +791,16 @@ export const Scope = {
 /**
  * ScopeProblem is a kind turned off because GitHub refused a read of it for want of a
  * scope: the scopes it takes the read with, any one of them, the command that grants the
- * one to ask for, and GitHub's words. Check now asks again once it is granted.
+ * one to ask for, and GitHub's words. Check now asks again once it is granted. Key and
+ * Hidden are as an Unreadable's.
  */
 export interface ScopeProblem {
     "kind": Kind;
     "scopes": string[] | null;
     "command": string;
     "problem": string;
+    "key": string;
+    "hidden": boolean;
 }
 
 /**
@@ -968,16 +978,31 @@ export interface Status {
 
     /**
      * Unreadable are the repositories' lists the last read couldn't list: refused, not
-     * found, refused for want of a scope, or failed, by repository and list. Their rows
-     * show the alerts last listed, never none.
+     * found, refused for want of a scope, or failed, by repository and list, each one the
+     * user hid on this Mac marked so (Hidden). Their rows show the alerts last listed,
+     * never none.
      */
     "unreadable": Unreadable[] | null;
 
     /**
+     * AdminOnly are the repositories' secret scanning lists (the default one and the
+     * generic secrets') GitHub refused where the viewer isn't an admin: GitHub shows them to
+     * admins, so they are expected, never a problem to raise, but never read as clean either.
+     * Unreadable leaves them out.
+     */
+    "adminOnly": Unreadable[] | null;
+
+    /**
      * Scopes are the kinds turned off for want of a scope, with the command that grants
-     * one, by kind.
+     * one, by kind, each one the user hid marked so.
      */
     "scopes": ScopeProblem[] | null;
+
+    /**
+     * Hidden is how many of Unreadable and Scopes the user hid on this Mac
+     * (SetWarningsHidden); each comes back once what it says changes.
+     */
+    "hidden": number;
 
     /**
      * HeldUntil is when the REST budget the code and secret scanning reads waited for
@@ -1018,7 +1043,8 @@ export const TargetOf = {
 
 /**
  * Unreadable is one repository's list the last read couldn't list, how it went, and
- * GitHub's words.
+ * GitHub's words; the key a warning of it is hidden by (Key, which changes with any of
+ * them), and whether the user hid it.
  */
 export interface Unreadable {
     "owner": string;
@@ -1026,6 +1052,8 @@ export interface Unreadable {
     "list": List;
     "read": Read;
     "problem": string;
+    "key": string;
+    "hidden": boolean;
 }
 
 /**

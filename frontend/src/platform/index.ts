@@ -718,6 +718,7 @@ export type SecurityValidity = secalerts.Validity
 export type SecurityList = secalerts.List
 export type SecurityRead = secalerts.Read
 export type SecurityStatus = NonNullLists<secalerts.Status>
+export type SecurityUnreadable = NonNullLists<secalerts.Unreadable>
 export type SecurityTarget = secalerts.Target
 export type SecurityRelated = NonNullLists<secalerts.Related>
 export type SecurityRelatedItem = NonNullLists<secalerts.RelatedItem>
@@ -1116,8 +1117,8 @@ export const {
 // while it is off, which the prompt editor previews a prompt for security alerts with too;
 // the sweep's status, and Check now, which sweeps at once; the user's own triage, on this
 // Mac alone, each returning the view; the order kept across launches, returning the view in
-// it; and the inbox's pull requests that relate to an alert, for their chip. None writes to
-// GitHub.
+// it; the page's warnings hidden on this Mac, returning the status; and the inbox's pull
+// requests that relate to an alert, for their chip. None writes to GitHub.
 export const {
   Cards: securityCards,
   Status: securityStatus,
@@ -1126,6 +1127,7 @@ export const {
   Dismiss: dismissSecurity,
   Restore: restoreSecurity,
   SetSortOrder: setSecuritySortOrder,
+  SetWarningsHidden: setSecurityWarningsHidden,
   Related: securityRelated,
 } = narrow(secalerts.Service)
 

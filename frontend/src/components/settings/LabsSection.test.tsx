@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { Settings } from '../../platform'
-import { securityStatus, settings } from '../../test/fixtures'
+import { securityScope, securityStatus, settings } from '../../test/fixtures'
 import { platform, send } from '../../test/platform'
 import { renderSaving, type SavingProps } from '../../test/settings'
 import { LabsSection } from './LabsSection'
@@ -65,14 +65,7 @@ describe('LabsSection', () => {
   it('shows the scope GitHub refused a kind for, with the command that grants it', async () => {
     platform.securityStatus.mockResolvedValue(
       securityStatus({
-        scopes: [
-          {
-            kind: 'secret-scanning',
-            scopes: ['security_events'],
-            command: 'gh auth refresh -s security_events',
-            problem: '',
-          },
-        ],
+        scopes: [securityScope({ scopes: ['security_events'] })],
       }),
     )
     renderLabs(on())

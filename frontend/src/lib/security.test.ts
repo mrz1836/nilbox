@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest'
 
 import type { SecurityContext } from '../platform'
-import { blastRow, securityAlert, securityCard, securityRow, securityStatus, securityView } from '../test/fixtures'
 import {
+  blastRow,
+  securityAlert,
+  securityCard,
+  securityRow,
+  securityStatus,
+  securityUnreadable,
+  securityView,
+} from '../test/fixtures'
+import {
+  adminOnlyLine,
   alertWhere,
   asks,
   badgeTitle,
@@ -17,6 +26,7 @@ import {
   findCard,
   findCardByURL,
   pullWords,
+  rowAdminOnlyLine,
   secretFlags,
   secretSteps,
   statesLine,
@@ -76,9 +86,12 @@ describe('the Security tab’s words', () => {
 
     expect(statesLine(card)).toBe('3 fixing, 1 PR open, 2 Dependabot PRs, 1 to do')
     expect(cardLine(card)).toBe(
-      'golang.org/x/net · high · fixed in 0.31.0 · 7 repositories: 3 fixing, 1 PR open, 2 Dependabot PRs, 1 to do.',
+      'golang.org/x/net · fixed in 0.31.0 · 7 repositories: 3 fixing, 1 PR open, 2 Dependabot PRs, 1 to do',
     )
-    expect(cardLine(advisoryCard('todo'))).toBe('golang.org/x/net · high · fixed in 0.31.0 · acme-org/repo-0: 1 to do.')
+    // One repository: no counts, and never the repository its row names; never what a chip
+    // says, the severity and development only.
+    expect(cardLine(advisoryCard('todo'))).toBe('golang.org/x/net · fixed in 0.31.0')
+    expect(cardLine({ ...advisoryCard('todo'), developmentOnly: true })).toBe('golang.org/x/net · fixed in 0.31.0')
   })
 
   it('names a card by what fixes it', () => {
@@ -96,7 +109,24 @@ describe('the Security tab’s words', () => {
         }),
       ),
     ).toBe('Slack API Token')
-    expect(cardLine(securityCard({ kind: 'secret-scanning', developmentOnly: false }))).toMatch(/^Leaked secret · /)
+    expect(
+      cardLine(
+        securityCard({ kind: 'secret-scanning' }, [
+          securityAlert({
+            manifestPath: '',
+            location: { path: 'config/dev.env', startLine: 3, endLine: 3, commit: 'abc' },
+          }),
+        ]),
+      ),
+    ).toBe('config/dev.env:3')
+    expect(
+      cardLine(
+        securityCard({
+          kind: 'code-scanning',
+          rule: { tool: 'CodeQL', id: 'go/clear-text-logging', name: '', description: '' },
+        }),
+      ),
+    ).toBe('CodeQL · clear-text-logging')
   })
 
   it('colors the edge for whose move it is: the user’s, an agent’s, or someone else’s', () => {
@@ -139,20 +169,19 @@ describe('the Security tab’s words', () => {
         context('dependabot-open', { pull: pull(12, 'dependabot', { checksFailing: true, autoMergePending: true }) }),
         'dependabot',
       ),
-    ).toEqual({ text: 'Dependabot #12 is open', detail: 'checks failing · auto-merge pending' })
+    ).toEqual({ text: '#12 is open · checks failing · auto-merge pending', detail: '' })
     expect(contextLine(context('bumped', { pull: pull(45, 'bump', { bumpsTo: '0.31.0' }) }), 'dependabot').text).toBe(
-      '#45 bumps it to 0.31.0',
+      '#45 to 0.31.0',
     )
     expect(contextLine(context('waiting', { pull: pull(123, 'fix') }), 'dependabot', true)).toEqual({
-      text: '#123 merged · waiting for GitHub to close the alert',
+      text: '#123 merged · waiting for GitHub',
       detail: 'Still waiting after a day',
     })
     expect(contextLine(context('waiting', { pull: pull(31, 'fix') }), 'code-scanning').text).toBe(
       '#31 merged · waiting for the next analysis',
     )
-    expect(contextLine(context('resolve', { pull: pull(58, 'fix') }), 'secret-scanning').text).toBe(
-      '#58 merged · resolve the alert on GitHub',
-    )
+    expect(contextLine(context('resolve', { pull: pull(58, 'fix') }), 'secret-scanning').text).toBe('#58 merged')
+    expect(contextLine(context('session', { pull: pull(12, 'dependabot') }), 'dependabot').text).toBe('#12 is open')
     expect(
       contextLine(
         context('dependabot-failed', { dependabotError: { type: 'x', title: 'The update isn’t possible' } }),
@@ -181,7 +210,7 @@ describe('the Security tab’s words', () => {
       throw new Error('a row the clones raise has its blast')
     }
 
-    expect(blastLine(blast)).toBe('No alert, but the clone requires 0.30.0')
+    expect(blastLine(blast)).toBe('Clone requires 0.30.0')
     expect(blastWhere(blast)).toBe('go.mod requires 0.30.0')
     expect(
       blastWhere({
@@ -189,12 +218,12 @@ describe('the Security tab’s words', () => {
         requires: [{ ...first, manifestPath: 'tools/go.mod', version: 'v0.29.0', indirect: true }, first],
       }),
     ).toBe('tools/go.mod requires 0.29.0 · indirect and 1 more go.mod')
-    expect(blastLine({ ...blast, requires: [] })).toBe('No alert, but the clone requires a version it covers')
+    expect(blastLine({ ...blast, requires: [] })).toBe('Clone requires a version it covers')
 
-    expect(contextLine(context('behind'), 'dependabot').text).toBe('Fixed on GitHub · your clone is behind')
+    expect(contextLine(context('behind'), 'dependabot').text).toBe('Fixed on GitHub')
     expect(asks('behind')).toBe(false)
     expect(contextLine(context('waiting', { pull: pull(41, 'fix') }), 'dependabot', true, true)).toEqual({
-      text: '#41 merged · clears once your clone has fetched it',
+      text: '#41 merged · waiting for your clone to fetch it',
       detail: 'Your clone still requires it after a day',
     })
   })
@@ -279,19 +308,30 @@ describe('the Security tab’s words', () => {
     expect(capabilityLine(securityStatus({ summary: '', sweeping: true }))).toBe('Reading your repositories’ alerts…')
     expect(capabilityLine(securityStatus({ summary: '' }))).toBe('No sweep has read your repositories yet.')
     expect(capabilityLine(null)).toBe('')
+    expect(unreadableLine(securityUnreadable({ problem: 'Not accessible' }))).toBe(
+      'Code scanning can’t be read on octo-user/notes: Not accessible',
+    )
+    expect(unreadableLine(securityUnreadable({ list: 'secret-scanning', read: 'needs-scope' }))).toBe(
+      'Secret scanning can’t be read on octo-user/notes',
+    )
+    expect(adminOnlyLine(securityStatus())).toBe('')
     expect(
-      unreadableLine(
+      adminOnlyLine(
         securityStatus({
-          unreadable: [
-            { owner: 'octo-user', name: 'notes', list: 'code-scanning', read: 'refused', problem: 'Not accessible' },
-            { owner: 'octo-user', name: 'notes', list: 'secret-scanning', read: 'needs-scope', problem: '' },
+          adminOnly: [
+            securityUnreadable({ name: 'a', list: 'secret-scanning' }),
+            securityUnreadable({ name: 'a', list: 'generic-secrets' }),
+            securityUnreadable({ name: 'b', list: 'secret-scanning' }),
           ],
         }),
       ),
-    ).toEqual([
-      'Code scanning can’t be read on octo-user/notes: Not accessible',
-      'Secret scanning can’t be read on octo-user/notes',
-    ])
+    ).toBe(
+      'Secret scanning alerts are shown only to each repository’s admins, so they aren’t read on octo-user/a, octo-user/b.',
+    )
+    expect(rowAdminOnlyLine([])).toBe('')
+    expect(rowAdminOnlyLine(['secret-scanning'])).toBe(
+      'Secret scanning alerts are shown only to the repository’s admins, so what is open there isn’t known.',
+    )
     expect(badgeTitle(0)).toBe('Nothing to do')
     expect(badgeTitle(2)).toBe('2 cards to do')
     expect(triageWords('snooze', 'golang.org/x/net', 3)).toBe('Snoozed golang.org/x/net for 3 days')

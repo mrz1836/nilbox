@@ -18,6 +18,8 @@ export interface SecurityState {
   status: SecurityStatus | null
   error: string
   setView: (view: SecurityView) => void
+  // setStatus shows status, as a call that changed it answered.
+  setStatus: (status: SecurityStatus) => void
   reload: () => void
 }
 
@@ -43,6 +45,9 @@ export function useSecurity(on: boolean): SecurityState {
     error: cards.error,
     setView: (view) => {
       cards.set(() => view)
+    },
+    setStatus: (next) => {
+      status.set(() => next)
     },
     reload: () => {
       void cards.refetch()

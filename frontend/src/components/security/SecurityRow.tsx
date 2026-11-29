@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 
 import { counted } from '../../lib/format'
 import {
@@ -6,7 +6,9 @@ import {
   bareVersion,
   blastLine,
   contextLine,
+  noAlertTitle,
   repoName,
+  rowAdminOnlyLine,
   secretFlags,
   secretSteps,
   severityLabels,
@@ -362,6 +364,7 @@ function Drawer({
             <CloneIt repo={repo} actions={actions} />
           </p>
         ))}
+      {row.adminOnly.length > 0 && <p className="text-muted">{rowAdminOnlyLine(row.adminOnly)}</p>}
       {row.problem !== '' && (
         <p className="text-warning">
           GitHub didn’t list this repository’s alerts on the last read: {row.problem}. It shows those it last listed.
@@ -411,6 +414,30 @@ function readProblem(row: SecurityRow): boolean {
   return row.read !== 'listed' && row.read !== 'unread' && row.read !== 'disabled'
 }
 
+// selectingText reports a click that ends a drag across text, which selects the words
+// rather than acting on the row they're in, as the Worktrees view's rows read it.
+function selectingText(): boolean {
+  return (window.getSelection()?.toString() ?? '') !== ''
+}
+
+// rowControls are what a row's click leaves to themselves: its buttons and links, a menu,
+// a dialog, and the cells marked as controls (the session's pill, Fix checks).
+const rowControls = 'button, a, input, label, select, textarea, dialog, [role="menu"], [data-row-controls]'
+
+// onAControl reports a click on one of a row's controls, or on something rendered out of
+// the row's place, whose clicks still bubble through React to the row.
+function onAControl(e: MouseEvent<HTMLElement>): boolean {
+  const target = e.target as Element
+
+  return !e.currentTarget.contains(target) || target.closest(rowControls) !== null
+}
+
+// menuOpen reports a menu open anywhere in the window, which a press outside it closes: the
+// click that press ends only closes the menu, never folding or unfolding the row.
+function menuOpen(): boolean {
+  return document.querySelector('[role="menu"]') !== null
+}
+
 // rowToggles finds every row's chevron, in the order the page shows them.
 function rowToggles(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>('[data-security-toggle]'))
@@ -425,27 +452,45 @@ export interface SecurityRowLineProps {
   actions: SecurityActions
 }
 
+// rowSaid is what a row says in a few words, never its state's name again: for one to do,
+// where its alert is (none for a leaked secret, whose card's line says where it is), or, for
+// a row the clones alone raise, what its clone requires; otherwise its context's words
+// (said).
+function rowSaid(card: SecurityCard, row: SecurityRow, said: string): string {
+  const first = row.alerts[0]
+
+  if (row.state !== 'todo') {
+    return said
+  }
+
+  if (row.blast !== null) {
+    return blastLine(row.blast)
+  }
+
+  if (first === undefined) {
+    return said
+  }
+
+  return card.kind === 'secret-scanning' ? '' : alertWhere(first)
+}
+
 // SecurityRowLine is one repository's row on a card, as the Worktrees view's rows are,
 // unfolding into a drawer: its state's dot and name, its repository (pinned marked, Not
 // cloned with Clone it, No alert for a row the clones alone raise), what is happening there
-// in a few words ("No alert, but the clone requires 0.30.0" for such a row to do), can't be
-// read when its list's last read didn't list it, its newest alert's age, and the chevron,
-// whose → and ← unfold and fold it and ↑ ↓ move between rows.
+// in a few words ("Clone requires 0.30.0" for such a row to do), can't be read when its
+// list's last read didn't list it, its newest alert's age, and the chevron, whose → and ←
+// unfold and fold it and ↑ ↓ move between rows. A click anywhere on the row unfolds or folds
+// it, as the Worktrees view's rows do, but on a control in it, after a drag across its text,
+// or as it closes a menu; the keyboard reaches the same through the chevron.
 export function SecurityRowLine({ card, row, tab, open, onToggle, actions }: SecurityRowLineProps) {
   const drawerId = useId()
   const repo = repoName(row)
   const line = contextLine(row.context, card.kind, row.stillWaiting, row.blast !== null)
-  const first = row.alerts[0]
-  const said =
-    row.state !== 'todo'
-      ? line.text
-      : first !== undefined
-        ? alertWhere(first)
-        : row.blast !== null
-          ? blastLine(row.blast)
-          : line.text
+  const said = rowSaid(card, row, line.text)
   // noAlert reports a row the clones alone raise where GitHub raised no alert at all.
   const noAlert = row.blast !== null && row.state !== 'behind'
+  // pressedOverMenu is a press that began while a menu was open, which only closes it.
+  const pressedOverMenu = useRef(false)
   const failing = tab === 'open' && actions.fixChecks !== undefined ? failingPull(row) : null
 
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
@@ -469,7 +514,23 @@ export function SecurityRowLine({ card, row, tab, open, onToggle, actions }: Sec
 
   return (
     <li data-row={repo} data-open={open || undefined} className="group flex flex-col">
-      <div className="flex min-h-7.5 items-center gap-2.5 rounded-md py-0.5 pr-0.5 pl-1.5 text-xs group-data-open:bg-raised/75 hover:bg-raised/60">
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- the row's click is a pointer's shortcut for its chevron, which the keyboard and a screen reader reach */}
+      <div
+        data-row-line
+        onMouseDown={() => {
+          pressedOverMenu.current = menuOpen()
+        }}
+        onClick={(e) => {
+          const closingMenu = pressedOverMenu.current
+
+          pressedOverMenu.current = false
+
+          if (!closingMenu && !selectingText() && !onAControl(e)) {
+            onToggle()
+          }
+        }}
+        className="flex min-h-7.5 cursor-pointer items-center gap-2.5 rounded-md py-0.5 pr-0.5 pl-1.5 text-xs group-data-open:bg-raised/75 hover:bg-raised/60"
+      >
         <StateTag state={row.state} />
         <span className="inline-flex min-w-0 shrink items-center gap-1 text-control">
           <span className="truncate">
@@ -495,14 +556,7 @@ export function SecurityRowLine({ card, row, tab, open, onToggle, actions }: Sec
           </span>
         )}
         {noAlert && (
-          <span
-            title={
-              row.read === 'disabled'
-                ? 'Dependabot alerts are off here, so GitHub raises none: your clone requires a version the advisory covers'
-                : 'GitHub hasn’t raised this alert here: your clone requires a version the advisory covers'
-            }
-            className={`${tagClass} text-warning`}
-          >
+          <span title={noAlertTitle(row.read === 'disabled')} className={`${tagClass} text-warning`}>
             No alert
           </span>
         )}
@@ -516,10 +570,14 @@ export function SecurityRowLine({ card, row, tab, open, onToggle, actions }: Sec
         <span className="min-w-0 flex-1 truncate text-muted" title={said}>
           {said}
         </span>
-        {card.rows.length > 1 && <SessionPill ctx={row.context} agents={actions.agents} />}
+        {card.rows.length > 1 && (
+          <span data-row-controls className="inline-flex">
+            <SessionPill ctx={row.context} agents={actions.agents} />
+          </span>
+        )}
         {!row.cloned && !open && !actions.samples && <CloneIt repo={repo} actions={actions} />}
         {failing !== null && (
-          <span data-fix-checks className="inline-flex shrink-0 flex-col items-end">
+          <span data-fix-checks data-row-controls className="inline-flex shrink-0 flex-col items-end">
             {actions.fixChecks?.(failing)}
           </span>
         )}

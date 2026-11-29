@@ -481,6 +481,7 @@ function answers(subscribe: Loose<Platform['on']>): { [K in keyof Platform]: Loo
     dismissSecurity: () => Promise.resolve(securityView()),
     restoreSecurity: () => Promise.resolve(securityView()),
     setSecuritySortOrder: (order) => Promise.resolve(securityView({ order })),
+    setSecurityWarningsHidden: () => Promise.resolve(securityStatus()),
     securityRelated: () => Promise.resolve({ enabled: false, pulls: [] }),
 
     BackupMode: { ModeMerge: 'combine', ModeReplace: 'replace' },

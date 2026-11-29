@@ -17,6 +17,7 @@ import type {
   SecuritySeverity,
   SecuritySortOrder,
   SecurityStatus,
+  SecurityUnreadable,
   SecurityValidity,
   SecurityView,
 } from '../platform'
@@ -106,7 +107,7 @@ export const stateLabels: Readonly<Record<SecurityRowState, string>> = {
   'fix-open': 'PR open',
   'dependabot-open': 'Dependabot PR',
   bumped: 'Bumped',
-  waiting: 'Waiting for GitHub',
+  waiting: 'Waiting',
   resolve: 'Resolve on GitHub',
   behind: 'Clone behind',
   'dependabot-failed': 'Dependabot couldn’t',
@@ -197,29 +198,44 @@ export function whatFixes(card: SecurityCard): string {
   return card.secret?.typeName || card.secret?.type || card.title
 }
 
-// cardLine is a card's one line of why, from its counts: "golang.org/x/net · high · fixed
-// in 0.31.0 · 10 repositories: 3 fixing, 1 PR open, 2 Dependabot PRs, 4 to do."
+// cardLine is a card's one line, which never says again what its chips say (the kind, the
+// severity, development only, the GHSA or rule ID): what fixes it, for an advisory its
+// package and the version that fixes it ("golang.org/x/net · fixed in 0.31.0"), for a rule
+// its tool and the rule's short name, and for a secret where it is; then, on a card of more
+// than one repository, each state counted ("6 repositories: 3 fixing, 1 PR open, 2 to do").
+// A card of one repository never names it: its row does.
 export function cardLine(card: SecurityCard): string {
-  const parts: string[] = []
+  const counts = card.rows.length > 1 ? `${counted(card.repos, 'repository', 'repositories')}: ${statesLine(card)}` : ''
 
-  if (card.kind === 'secret-scanning') {
-    parts.push('Leaked secret')
-  } else {
-    parts.push(whatFixes(card), severityLabels[card.severity].toLowerCase())
+  return [...cardWhat(card), counts].filter((p) => p !== '').join(' · ')
+}
+
+// cardWhat is what fixes a card, in a few words each, as its line says it: its group when
+// its kind's part is missing.
+function cardWhat(card: SecurityCard): string[] {
+  const first = card.rows[0]?.alerts[0]
+
+  switch (card.kind) {
+    case 'dependabot': {
+      if (card.advisory === null) {
+        return [card.group]
+      }
+
+      const patched = card.advisory.patchedVersion
+
+      return [card.advisory.package || card.group, patched === '' ? 'no fixed version yet' : `fixed in ${patched}`]
+    }
+    case 'code-scanning':
+      return card.rule === null ? [card.group] : [card.rule.tool, ruleShortName(card.rule)]
+    case 'secret-scanning':
+      return [first === undefined ? '' : alertWhere(first)]
   }
+}
 
-  if (card.advisory !== null && card.advisory.patchedVersion !== '') {
-    parts.push(`fixed in ${card.advisory.patchedVersion}`)
-  }
-
-  if (card.developmentOnly) {
-    parts.push('development only')
-  }
-
-  const only = card.rows.length === 1 ? card.rows[0] : undefined
-  const where = only === undefined ? counted(card.repos, 'repository', 'repositories') : repoName(only)
-
-  return `${parts.join(' · ')} · ${where}: ${statesLine(card)}.`
+// ruleShortName is a code scanning rule's short name: its ID's last part, as
+// clear-text-logging of go/clear-text-logging, else its name.
+export function ruleShortName(rule: { id: string; name: string }): string {
+  return rule.id === '' ? rule.name : (rule.id.split('/').pop() ?? rule.id)
 }
 
 // TrackLook is how a step of a card's track is drawn, as the inbox card's StateTrack draws
@@ -350,49 +366,42 @@ export function contextLine(
   stillWaiting = false,
   clone = false,
 ): ContextLine {
-  const pull = pullWords(ctx)
-  const on = pull === '' ? '' : `on ${pull}`
+  // number is the pull request's number alone: the row's state already says whose it is.
+  const number = ctx.pull === null ? '' : `#${String(ctx.pull.number)}`
 
   switch (ctx.state) {
     case 'fixing':
-      return { text: 'A fix’s agent session is running', detail: pull === '' ? '' : `${pull} open` }
+      return { text: 'An agent session is running', detail: number === '' ? '' : `${number} open` }
     case 'session':
-      return { text: 'An agent session works on the related pull request', detail: on }
+      return { text: `${number} is open`, detail: '' }
     case 'routine':
       return {
         text: `⚡ ${ctx.routine?.name ?? 'A routine'}`,
-        detail: [ctx.routine?.next ?? '', on].filter(Boolean).join(' · '),
+        detail: [ctx.routine?.next ?? '', number === '' ? '' : `on ${number}`].filter(Boolean).join(' · '),
       }
     case 'fix-open':
-      return { text: `${pull} is open`, detail: [checksWords(ctx), ctx.pull?.title ?? ''].filter(Boolean).join(' · ') }
+      return {
+        text: `${number} is open`,
+        detail: [checksWords(ctx), ctx.pull?.title ?? ''].filter(Boolean).join(' · '),
+      }
     case 'dependabot-open':
       return {
-        text: `${pull} is open`,
-        detail: [checksWords(ctx), ctx.pull?.autoMergePending === true ? 'auto-merge pending' : '']
+        text: [`${number} is open`, checksWords(ctx), ctx.pull?.autoMergePending === true ? 'auto-merge pending' : '']
           .filter(Boolean)
           .join(' · '),
+        detail: '',
       }
     case 'bumped':
-      return { text: `${pull} bumps it to ${ctx.pull?.bumpsTo ?? ''}`.trim(), detail: ctx.pull?.title ?? '' }
+      return { text: `${number} to ${ctx.pull?.bumpsTo ?? ''}`.trim(), detail: ctx.pull?.title ?? '' }
     case 'waiting':
-      if (clone) {
-        return {
-          text: `${pull} merged · clears once your clone has fetched it`,
-          detail: stillWaiting ? 'Your clone still requires it after a day' : '',
-        }
-      }
-
       return {
-        text: `${pull} merged · waiting for ${kind === 'code-scanning' ? 'the next analysis' : 'GitHub to close the alert'}`,
-        detail: stillWaiting ? 'Still waiting after a day' : '',
+        text: `${number} merged · waiting for ${waitingFor(kind, clone)}`,
+        detail: stillWaiting ? (clone ? 'Your clone still requires it after a day' : 'Still waiting after a day') : '',
       }
     case 'resolve':
-      return {
-        text: `${pull} merged · resolve the alert on GitHub`,
-        detail: 'A secret never closes on a merge: mark it revoked on GitHub',
-      }
+      return { text: `${number} merged`, detail: 'A secret never closes on a merge: mark it revoked on GitHub' }
     case 'behind':
-      return { text: 'Fixed on GitHub · your clone is behind', detail: '' }
+      return { text: 'Fixed on GitHub', detail: '' }
     case 'dependabot-failed':
       return { text: ctx.dependabotError?.title ?? 'It opened no pull request', detail: '' }
     case 'snoozed':
@@ -405,6 +414,16 @@ export function contextLine(
     case 'todo':
       return { text: 'Nothing is happening about it yet', detail: '' }
   }
+}
+
+// waitingFor is what a merge waits for: GitHub, the next analysis for code scanning, or,
+// for a row the clones alone raise (clone), the clone to fetch it.
+function waitingFor(kind: SecurityAlertKind, clone: boolean): string {
+  if (clone) {
+    return 'your clone to fetch it'
+  }
+
+  return kind === 'code-scanning' ? 'the next analysis' : 'GitHub'
 }
 
 // alertWhere says where an alert is: the manifest and what it requires, the file and line,
@@ -450,14 +469,21 @@ export function blastWhere(blast: SecurityBlast): string {
   return `${requirementWhere(first)}${more > 0 ? ` and ${counted(more, 'more go.mod', 'more go.mod files')}` : ''}`
 }
 
-// blastLine is what a row the clones alone raise says in a few words: "No alert, but the
-// clone requires 0.30.0", with no alert of the advisory on GitHub there.
+// blastLine is what a row the clones alone raise says in a few words, beside its No alert
+// tag: "Clone requires 0.30.0".
 export function blastLine(blast: SecurityBlast): string {
   const first = blast.requires[0]
 
-  return first === undefined
-    ? 'No alert, but the clone requires a version it covers'
-    : `No alert, but the clone requires ${bareVersion(first.version)}`
+  return first === undefined ? 'Clone requires a version it covers' : `Clone requires ${bareVersion(first.version)}`
+}
+
+// noAlertTitle is a No alert tag's title, the whole sentence: GitHub raised no alert there,
+// as its Dependabot alerts are off (off) or not yet, but the clone requires a version the
+// advisory covers.
+export function noAlertTitle(off: boolean): string {
+  return off
+    ? 'No alert, as Dependabot alerts are off here, but the clone requires a version the advisory covers'
+    : 'No alert, as GitHub hasn’t raised it here yet, but the clone requires a version the advisory covers'
 }
 
 // cardBlastLines say what a Go advisory's card learned of the clones with no alert of it:
@@ -468,9 +494,6 @@ export function cardBlastLines(blast: SecurityCardBlast): string[] {
   if (blast.checked === 0 && blast.uncloned.length === 0 && blast.unread.length === 0 && blast.rangeProblem === '') {
     return []
   }
-
-  const names = (repos: readonly string[]) =>
-    repos.length <= 3 ? repos.join(', ') : `${repos.slice(0, 3).join(', ')} and ${formatCount(repos.length - 3)} more`
 
   return [
     `Your clones without an alert: ${formatCount(blast.checked)} checked, from origin’s default branch, no request to GitHub.`,
@@ -574,15 +597,41 @@ export function capabilityLine(status: SecurityStatus | null): string {
   return status.sweeping ? 'Reading your repositories’ alerts…' : 'No sweep has read your repositories yet.'
 }
 
-// unreadableLine says which repositories' lists can't be read now, never clean: "Code
-// scanning can't be read on octo-user/notes: Resource not accessible by integration".
-export function unreadableLine(status: SecurityStatus): string[] {
-  return status.unreadable.map((u) => {
-    const list = listLabels[u.list]
-    const words = `${list.charAt(0).toUpperCase()}${list.slice(1)} can’t be read on ${u.owner}/${u.name}`
+// unreadableLine says a repository's list can't be read now, never clean: "Code scanning
+// can't be read on octo-user/notes: Resource not accessible by integration".
+export function unreadableLine(u: SecurityUnreadable): string {
+  const list = listLabels[u.list]
+  const words = `${list.charAt(0).toUpperCase()}${list.slice(1)} can’t be read on ${u.owner}/${u.name}`
 
-    return u.problem === '' ? words : `${words}: ${u.problem}`
-  })
+  return u.problem === '' ? words : `${words}: ${u.problem}`
+}
+
+// names lists repositories, three at most and how many more: "acme-org/a, acme-org/b, and 2
+// more".
+function names(repos: readonly string[]): string {
+  return repos.length <= 3
+    ? repos.join(', ')
+    : `${repos.slice(0, 3).join(', ')} and ${formatCount(repos.length - 3)} more`
+}
+
+// adminOnlyLine says, quietly, where secret scanning isn't read because GitHub shows it to
+// the repository's admins alone, '' for nowhere: never a warning, never clean.
+export function adminOnlyLine(status: SecurityStatus): string {
+  const repos = [...new Set(status.adminOnly.map((u) => `${u.owner}/${u.name}`))]
+
+  if (repos.length === 0) {
+    return ''
+  }
+
+  return `Secret scanning alerts are shown only to each repository’s admins, so they aren’t read on ${names(repos)}.`
+}
+
+// rowAdminOnlyLine says, in a row's drawer, that its repository's secret scanning isn't read
+// because GitHub shows it to admins alone; '' when it is.
+export function rowAdminOnlyLine(lists: readonly SecurityList[]): string {
+  return lists.length === 0
+    ? ''
+    : 'Secret scanning alerts are shown only to the repository’s admins, so what is open there isn’t known.'
 }
 
 // badgeTitle explains the tab's badge.

@@ -56,9 +56,9 @@ export function SeverityChip({ severity }: { severity: keyof typeof severityLabe
   )
 }
 
-// KindChip names the kind of alert, quietly.
-export function KindChip({ kind, tool = '' }: { kind: SecurityAlertKind; tool?: string }) {
-  return <Chip tone="muted">{kind === 'code-scanning' && tool !== '' ? tool : kindLabels[kind]}</Chip>
+// KindChip names the kind of alert, quietly: a code scanning card's line names its tool.
+export function KindChip({ kind }: { kind: SecurityAlertKind }) {
+  return <Chip tone="muted">{kindLabels[kind]}</Chip>
 }
 
 // ValidityChip says whether a leaked secret's provider says it still works.

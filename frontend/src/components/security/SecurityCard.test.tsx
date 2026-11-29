@@ -78,7 +78,9 @@ describe('SecurityCardView', () => {
     expect(within(card).getByText('Dependabot')).toBeInTheDocument()
     expect(within(card).getByText('Development only')).toBeInTheDocument()
     expect(within(card).getByRole('img', { name: 'No fix under way yet' })).toBeInTheDocument()
-    expect(card.querySelector('[data-line]')).toHaveTextContent('acme-org/example-repo: 1 to do.')
+    expect(card.querySelector('[data-line]')).toHaveTextContent('GHSA-2c6m-9xrv-q8fj')
+    expect(card.querySelector('[data-line]')).not.toHaveTextContent('acme-org/example-repo')
+    expect(card.querySelector('[data-line]')).not.toHaveTextContent(/high|Development|Dependabot/i)
   })
 
   it('is blue, an agent’s move, while a fix runs, with its session beside the next move', async () => {
@@ -116,12 +118,10 @@ describe('SecurityCardView', () => {
       await userEvent.click(screen.getByRole('button', { name: `Unfold acme-org/${name}` }))
     }
 
-    expect(screen.getAllByText('Dependabot #12 is open').length).toBeGreaterThan(0)
-    expect(screen.getByText('checks failing')).toBeInTheDocument()
-    expect(screen.getAllByText('#45 bumps it to 0.31.0').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Dependabot #21 merged · waiting for GitHub to close the alert').length).toBeGreaterThan(
-      0,
-    )
+    expect(screen.getAllByText('#12 is open · checks failing').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Dependabot #/)).not.toBeInTheDocument()
+    expect(screen.getAllByText('#45 to 0.31.0').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('#21 merged · waiting for GitHub').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Still waiting after a day').length).toBeGreaterThan(0)
     expect(screen.getAllByText('No update is possible').length).toBeGreaterThan(0)
     expect(screen.getAllByText('⚡ Heal checks').length).toBeGreaterThan(0)
@@ -430,9 +430,9 @@ describe('SecurityCardView’s rows', () => {
 
     expect(within(row).getByText('No alert')).toHaveAttribute(
       'title',
-      expect.stringMatching(/^Dependabot alerts are off/),
+      expect.stringMatching(/Dependabot alerts are off/),
     )
-    expect(within(row).getByText('No alert, but the clone requires 0.30.0')).toBeInTheDocument()
+    expect(within(row).getByText('Clone requires 0.30.0')).toBeInTheDocument()
     expect(screen.getByText(/^Your clones without an alert: 3 checked/)).toBeInTheDocument()
     expect(screen.getByText('1 repository has no clone, so it isn’t checked: acme-org/infra.')).toBeInTheDocument()
 
@@ -470,7 +470,8 @@ describe('SecurityCardView’s rows', () => {
       throw new Error('the row is drawn')
     }
 
-    expect(within(row).getByText('Fixed on GitHub · your clone is behind')).toBeInTheDocument()
+    expect(within(row).getByText('Fixed on GitHub')).toBeInTheDocument()
+    expect(within(row).getByText('Clone behind')).toBeInTheDocument()
     expect(within(row).queryByText('No alert')).not.toBeInTheDocument()
     expect(within(row).queryByRole('button', { name: 'Fix…' })).not.toBeInTheDocument()
   })
@@ -482,6 +483,118 @@ describe('SecurityCardView’s rows', () => {
     expect(screen.queryByRole('menuitem', { name: /^Snooze/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: 'Dismiss on this Mac' })).not.toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Open on GitHub' })).toBeInTheDocument()
+  })
+
+  it('unfolds every row’s drawer from its title, and folds them again', async () => {
+    showCard(securityCard({ rows: [securityRow({ name: 'web' }), securityRow({ name: 'api' })], repos: 2 }))
+
+    const title = screen.getByRole('button', { name: /^golang/ })
+    expect(title).toHaveAttribute('aria-expanded', 'false')
+
+    await userEvent.click(title)
+    expect(title).toHaveAttribute('aria-expanded', 'true')
+    expect(document.querySelectorAll('[data-drawer]')).toHaveLength(2)
+
+    await userEvent.click(title)
+    expect(document.querySelectorAll('[data-drawer]')).toHaveLength(0)
+
+    title.focus()
+    await userEvent.keyboard('{Enter}')
+    expect(document.querySelectorAll('[data-drawer]')).toHaveLength(2)
+    await userEvent.keyboard(' ')
+    expect(title).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('opens an advisory’s GHSA ID, and a rule’s ID, on GitHub', async () => {
+    showCard(
+      securityCard({
+        advisory: {
+          ghsa: 'GHSA-2c6m-9xrv-q8fj',
+          cves: [],
+          summary: '',
+          url: 'https://github.com/advisories/GHSA-2c6m-9xrv-q8fj',
+          package: 'golang.org/x/net',
+          ecosystem: 'GO',
+          vulnerableRange: '< 0.31.0',
+          patchedVersion: '0.31.0',
+        },
+      }),
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'GHSA-2c6m-9xrv-q8fj' }))
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith('https://github.com/advisories/GHSA-2c6m-9xrv-q8fj')
+  })
+
+  it('opens a code scanning rule’s ID on its alert’s page', async () => {
+    const alert = securityAlert({
+      key: 'code-scanning:acme-org/example-repo#4',
+      number: 4,
+      url: 'https://github.com/acme-org/example-repo/security/code-scanning/4',
+    })
+    showCard(
+      securityCard(
+        {
+          key: 'code-scanning:CodeQL/go/clear-text-logging',
+          kind: 'code-scanning',
+          title: 'Clear-text logging',
+          rule: { tool: 'CodeQL', id: 'go/clear-text-logging', name: '', description: '' },
+        },
+        [alert],
+      ),
+    )
+
+    expect(document.querySelector('[data-line]')).toHaveTextContent('CodeQL · clear-text-logging')
+    await userEvent.click(screen.getByRole('button', { name: 'go/clear-text-logging' }))
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(alert.url)
+  })
+
+  it('unfolds a row from a click anywhere on it, never from a control in it, nor a drag across its text', async () => {
+    const handlers = actions({ onFix: vi.fn() })
+    showCard(securityCard({ rows: [securityRow({ name: 'web', cloned: false, pinned: true })] }), handlers)
+
+    const line = document.querySelector('[data-row="acme-org/web"] [data-row-line]')
+
+    if (!(line instanceof HTMLElement)) {
+      throw new Error('the row is drawn')
+    }
+
+    const toggle = screen.getByRole('button', { name: /fold acme-org\/web$/i })
+
+    await userEvent.click(within(line).getByText('web'))
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+
+    await userEvent.click(line)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+
+    await userEvent.click(within(line).getByRole('button', { name: 'Fix…' }))
+    expect(handlers.onFix).toHaveBeenCalledOnce()
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+
+    await userEvent.click(within(line).getByRole('button', { name: 'Clone it' }))
+    expect(handlers.onClone).toHaveBeenCalledOnce()
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+
+    const selection = vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => 'web' } as Selection)
+    await userEvent.click(line)
+    expect(toggle, 'a drag across its text selects it').toHaveAttribute('aria-expanded', 'false')
+    selection.mockRestore()
+
+    toggle.focus()
+    await userEvent.keyboard('{Enter}')
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.keyboard(' ')
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('says in a row’s drawer when its secret scanning is shown to admins alone', async () => {
+    showCard(securityCard({ rows: [securityRow({ adminOnly: ['secret-scanning'] })] }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/example-repo' }))
+    expect(
+      screen.getByText(
+        'Secret scanning alerts are shown only to the repository’s admins, so what is open there isn’t known.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('offers no Clone it on a sample repository', async () => {

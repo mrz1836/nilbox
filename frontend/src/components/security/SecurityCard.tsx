@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 
 import {
   cardBlastLines,
@@ -21,7 +21,7 @@ import {
   type SecurityTarget,
 } from '../../platform'
 import { edgeBar } from '../card/CardParts'
-import { ghostButtonClass, primaryButtonClass, smallButtonClass } from '../controls'
+import { ghostButtonClass, inkLinkClass, primaryButtonClass, smallButtonClass } from '../controls'
 import { MoreIcon, ShieldAlertIcon } from '../icons'
 import { MenuButton, type MenuItem } from '../Menu'
 import { Chip, KindChip, SecurityTrack, SessionPill, SeverityChip, ValidityChip } from './parts'
@@ -30,6 +30,24 @@ import { ownTriage, SecurityRowLine, type SecurityActions } from './SecurityRow'
 // cardURL is a card's page on GitHub: an advisory's, or its one alert's, or its first's.
 export function cardURL(card: SecurityCard): string {
   return card.advisory?.url || card.rows[0]?.alerts[0]?.url || ''
+}
+
+// cardIdLink is a card's ID as its chip shows it, and the page it opens: an advisory's GHSA
+// ID, its advisory's page; a code scanning rule's ID, its first alert's page, where GitHub
+// shows the rule's help; null for a secret, whose card opens on GitHub already, and for an
+// ID with no page to open.
+function cardIdLink(card: SecurityCard): { text: string; url: string; title: string } | null {
+  if (card.advisory !== null && card.advisory.ghsa !== '' && card.advisory.url !== '') {
+    return { text: card.advisory.ghsa, url: card.advisory.url, title: 'Open the advisory on GitHub' }
+  }
+
+  const first = card.rows[0]?.alerts[0]
+
+  if (card.rule !== null && card.rule.id !== '' && first !== undefined && first.url !== '') {
+    return { text: card.rule.id, url: first.url, title: 'Open the alert, with the rule’s help, on GitHub' }
+  }
+
+  return null
 }
 
 // NextMove is a card's next move, its primary button: Fix… while a row is to do and the
@@ -251,8 +269,10 @@ export interface SecurityCardViewProps {
 
 // SecurityCardView is one card of the Security tab, in the inbox card's anatomy: the edge
 // down its left side in the color of whose move it is (the user's, an agent's in blue, or
-// someone else's), its title with its chips (severity, kind, development only, and for a
-// secret whether it still works and where it leaked), one line of why from its counts,
+// someone else's), its title, a button that unfolds every row's drawer and folds them
+// again, with its chips (severity, kind, development only, and for a secret whether it
+// still works and where it leaked) and its GHSA or rule ID, which opens its page on GitHub,
+// one line of what fixes it (and, with more than one row, the rows' states counted),
 // the track of where its fix stands, its next move with the agent's session beside it, and
 // its menu (Snooze, Dismiss, Bring back, Open on GitHub); then a row per repository, each
 // unfolding into its drawer, and, on a Go advisory's card, what its clones without an alert
@@ -279,11 +299,23 @@ export function SecurityCardView({ card, tab, actions, perRepo = false, highligh
     })
   }
 
+  // allOpen reports every row's drawer unfolded, which the title folds again.
+  const allOpen = card.rows.length > 0 && card.rows.every((r) => open.has(repoName(r)))
+  const toggleAll = () => {
+    setOpen(allOpen ? new Set() : new Set(card.rows.map(repoName)))
+  }
+  const line = cardLine(card)
+  const idLink = cardIdLink(card)
+  // chipsId names the chips, which describe the card to a screen reader: its severity and
+  // kind, which its line no longer repeats.
+  const chipsId = useId()
+
   return (
     <li
       data-card={card.key}
       data-highlighted={highlighted || undefined}
       aria-label={card.title}
+      aria-describedby={chipsId}
       className="relative scroll-mt-12 rounded-lg border border-border bg-surface py-2.5 pr-2.5 pl-4 shadow-card data-highlighted:ring-2 data-highlighted:ring-accent/45"
     >
       <span
@@ -295,9 +327,22 @@ export function SecurityCardView({ card, tab, actions, perRepo = false, highligh
         <ShieldAlertIcon className={`mt-0.5 size-4 shrink-0 ${secret ? 'text-danger' : 'text-muted'}`} />
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <h3 className="min-w-0 truncate text-body-lg font-semibold">{card.title}</h3>
-            <SeverityChip severity={card.severity} />
-            <KindChip kind={card.kind} tool={card.rule?.tool ?? ''} />
+            <h3 className="min-w-0 truncate text-body-lg font-semibold">
+              <button
+                type="button"
+                data-card-title
+                aria-expanded={allOpen}
+                title={allOpen ? 'Fold every repository’s details' : 'Unfold every repository’s details'}
+                onClick={toggleAll}
+                className={`${inkLinkClass} max-w-full cursor-pointer truncate rounded-sm text-left focus-visible:outline-2 focus-visible:outline-accent`}
+              >
+                {card.title}
+              </button>
+            </h3>
+            <span id={chipsId} className="contents">
+              <SeverityChip severity={card.severity} />
+              <KindChip kind={card.kind} />
+            </span>
             {card.developmentOnly && (
               <Chip tone="muted" title="Each alert is on a dependency needed only to develop">
                 Development only
@@ -311,13 +356,25 @@ export function SecurityCardView({ card, tab, actions, perRepo = false, highligh
                   {f}
                 </Chip>
               ))}
-            {card.advisory?.ghsa !== undefined && card.advisory.ghsa !== '' && (
-              <span className="font-mono text-caption text-muted">{card.advisory.ghsa}</span>
+            {idLink !== null && (
+              <button
+                type="button"
+                data-card-id
+                title={idLink.title}
+                onClick={() => {
+                  openExternal(idLink.url)
+                }}
+                className="cursor-pointer rounded-sm font-mono text-caption text-muted hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+              >
+                {idLink.text}
+              </button>
             )}
           </div>
-          <p data-line className="mt-1 truncate text-xs text-muted" title={cardLine(card)}>
-            {cardLine(card)}
-          </p>
+          {line !== '' && (
+            <p data-line className="mt-1 truncate text-xs text-muted" title={line}>
+              {line}
+            </p>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <SecurityTrack steps={cardTrack(card)} sentence={trackSentence(card)} />
