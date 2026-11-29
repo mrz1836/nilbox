@@ -69,6 +69,10 @@ to take it off, above a field that adds one (an org such as `acme-org`, a reposi
   group, with **Unmute**, and GitHub isn't asked about it; a pinned one comes first in its group.
   Muting a listed repository regroups it without a request. Unmuting one the page never read
   reads that repository alone.
+- **Security:** while the [Security tab](security-alerts.md) is on, a pinned repository's alerts
+  are read even without a clone, and it comes first under its owner in the tab's Org order; a
+  muted one's alerts are neither read nor shown. A pinned org is never read whole, only its
+  repositories you clone or pin by name.
 
 A toast confirms each change, with **Undo**. The rules live in your settings on this Mac;
 GitHub never hears about them.

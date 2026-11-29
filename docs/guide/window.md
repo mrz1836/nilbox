@@ -5,7 +5,8 @@
 A single toolbar runs beside the macOS window controls. It holds the **Inbox**,
 [**Notifications**](notifications-page.md), **Worktrees**, and **Prompts** tabs, with
 [**Autopilot**](autopilot/README.md), marked **Beta**, after Notifications while Autopilot (beta) is
-on, and [**Scripts**](scripts-tab.md) while mage-x or go-pre-commit is on, or you turned Scripts on,
+on, [**Security**](security-alerts.md), marked **Beta** too, after it while Security alerts (beta)
+is on, and [**Scripts**](scripts-tab.md) while mage-x or go-pre-commit is on, or you turned Scripts on,
 and, on the right, the page's [filter](filtering.md), the [notification](menu-bar.md) bell, the
 [GitHub notifications](github-notifications.md) button, the API budget gauge, and your profile
 picture. Drag the bar to move the window, and double-click it to zoom. As the window narrows, the
@@ -20,11 +21,12 @@ own notifications, the bell's, and, while Nilbox reads them, your
 unread on GitHub**. **Autopilot** counts the agents its routines have working, with an amber dot
 while something waits for you and a red dot while a routine is broken or its search fails; a small
 dot before its name glows softly while Autopilot runs your routines and breathes while an agent
-works. **Worktrees** counts the linked worktrees on disk across every clone in the repository
-locations, main worktrees aside, with an amber dot while some are done on GitHub but still on disk.
-**Scripts** counts the runs going, with a red dot after a run failed until you open it, and an amber
-dot while a tool that's on can't be used. Hover a tab for what its number or dot means. **Prompts**
-has no count.
+works. **Security** counts the cards that ask something of you, leaving out what is snoozed or
+dismissed, low-severity alerts, and those on development dependencies. **Worktrees** counts the
+linked worktrees on disk across every clone in the repository locations, main worktrees aside,
+with an amber dot while some are done on GitHub but still on disk. **Scripts** counts the runs
+going, with a red dot after a run failed until you open it, and an amber dot while a tool that's
+on can't be used. Hover a tab for what its number or dot means. **Prompts** has no count.
 
 ## Pushed since your review
 
@@ -108,7 +110,9 @@ how much, such as **Autopilot: 12 GraphQL points since it last refilled (<1% of 
 there is no such line while it spent nothing. The line counts the routines' searches, the
 details they read, and a routine's tests; the rounds that follow running checks count apart,
 the watched pull requests a routine follows among them, since one request reads them beside
-the inbox's own.
+the inbox's own. Once the [Security tab](security-alerts.md)'s reads spent something, another line
+says what, such as **Security alerts: 2 GraphQL points and 3 REST requests since each budget last
+refilled**; a read GitHub answers with nothing new costs nothing.
 
 ## How the readings stay current
 
@@ -203,7 +207,9 @@ by default), the running checks (off, or every 30 seconds to every 2 minutes, 45
 default), the [Release](release.md) page's running checks (the same choices, 45 seconds by
 default), the worktrees' sweep (every 5 minutes to every hour, five minutes by default), the [GitHub
 notifications](github-notifications.md) (every minute to every hour, five minutes by default, and
-never sooner than GitHub asks). **Settings → Service status** sets how often the [service
+never sooner than GitHub asks), and, while Security alerts (beta) is on, the
+[Security tab](security-alerts.md)'s sweep (every 10 minutes to every 2 hours, 30 minutes by
+default, with no off). **Settings → Service status** sets how often the [service
 status](#the-window) check runs (off, or every 5 minutes to every hour, 30 minutes by default; it
 costs no budget). A change applies at once: a refresh already due under the new interval starts
 straight away, and otherwise the next waits the new interval from the last one's end.
@@ -300,7 +306,8 @@ your account, appearance (the theme, the text size, the size the window opens at
 [notifications](menu-bar.md) (the menu bar icon and which banners show),
 [GitHub notifications](github-notifications.md) (whether the app reads them, and when they are
 cleared), refreshing (how often the inbox, the running checks, the Release page's running checks,
-the worktrees, and your GitHub notifications are read again), and service status (which services
+the worktrees, your GitHub notifications, and, while it is on, the Security tab's alerts are read
+again), and service status (which services
 you watch, and how often they are checked); then,
 under **Inbox**, snoozing (how long the [Snooze](snooze-dismiss-pin.md) button sets an item
 aside, and what [wakes a snooze early](snooze-dismiss-pin.md#waking-a-snooze-early)), cards (the labels the
@@ -311,14 +318,16 @@ repositories (the clone root, the other [repository locations](launching-a-sessi
 profiles](agents-and-profiles.md), launching ([the
 terminal](launching-a-session.md#the-terminal), the default coding agent, each agent's default
 profile, the default prompt for pull requests, for issues, and for each
-situation a pull request can be in, the worktree default, following agent sessions, and whether an agent may sign in with an [API key from your
+situation a pull request can be in, and, while the Security tab is on, for each kind of security
+alert, the worktree default, following agent sessions, and whether an agent may sign in with an [API key from your
 shell](launching-a-session.md)), trust (the [trusted bots](outside-contributors.md)),
 [sensitive files](sensitive-files.md), and worktrees (whether to [clean up worktrees after
 merging](worktrees-view.md), which branches go with them, and protected branches); under
 **Tools**, [integrations](tools.md) (mage-x, go-pre-commit, and
 Scripts); **Labs**, the parts still being built, each off until you turn it on
 ([Autopilot (beta)](autopilot/README.md), whose own section, under **Autopilot**, shows only while it
-is on); back up and restore ([your whole setup in one file](backing-up.md)); and the app's
+is on, and [Security alerts (beta)](security-alerts.md), with **Generic secrets** beside it while
+it is on); back up and restore ([your whole setup in one file](backing-up.md)); and the app's
 version. Each change is saved as you make it, except the clone root, which its **Save**
 button saves (or **Choose…**, as soon as it picks a folder), and launch defaults, which are saved
 with theirs. Escape or the back arrow returns to the view you came from.

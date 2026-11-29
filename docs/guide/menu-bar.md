@@ -11,10 +11,12 @@ menu:
 
 - **Open Nilbox** brings the window forward.
 - Agent sessions waiting for your approval or input, under **Waiting for you**, such as
-  **example-repo #12 · Claude needs approval**, or, for an upgrade from [Deps](deps.md),
-  **example-repo · Upgrade dependencies · Claude needs approval**. Click one to bring its
-  terminal tab forward (see [Show in terminal](following-a-session.md#show-in-terminal)), or its
-  item in the window when the tab can't be shown.
+  **example-repo #12 · Claude needs approval**, or, for a launch on a repository rather than an
+  item (an upgrade from [Deps](deps.md), or a fix from the [Security tab](security-alerts.md#fix)),
+  its prompt's name, as **example-repo · Upgrade dependencies · Claude needs approval**. Click
+  one to bring its terminal tab forward (see
+  [Show in terminal](following-a-session.md#show-in-terminal)), or its item in the window when
+  the tab can't be shown.
 - Up to five items from each list that need you, under the list's name, **Review requested**
   or **Yours** (a native section heading on macOS 14 and later), and **N more…** for the rest. Hover an item for its full title. Click it to bring the window forward with the
   item in view: its list opens at the tab that holds it, and its row scrolls into view,
@@ -22,6 +24,10 @@ menu:
 - While Autopilot (beta) is on and you have a routine, an **Autopilot** group: the routines'
   agents working, what waits for your OK, and **Pause Autopilot** (see [Autopilot's
   notifications and the menu bar](autopilot/notifications-and-menu-bar.md)).
+- While Security alerts (beta) is on and a card there asks something of you, a **Security**
+  group: the [Security tab](security-alerts.md#banners-and-the-menu-bar)'s cards its badge
+  counts, worst first, five at most and **N more…**, such as **Critical · golang.org/x/net · 3
+  repositories**. Click one to open its card in the tab. It adds nothing to the icon's number.
 - In a build that updates itself (see [Updates](updates.md)): **Check for Updates…** (**Checking
   for Updates…** while a check runs), then **Restart to Update (0.3.0)** once a new version is
   ready, or **Update to 0.3.0…** while one is found but not downloaded, which bring the window
@@ -32,8 +38,8 @@ menu:
 
 The menu is redrawn whenever the inbox changes, after a refresh or a snooze, dismissal, or pin
 in the window, when a snooze ends, when a session changes what it is doing, when Autopilot's
-group changes, and when the update's rows change, so the count is right without waiting for a
-refresh.
+group or the Security tab's cards change, and when the update's rows change, so the count is
+right without waiting for a refresh.
 
 ## Closing the window
 
@@ -49,8 +55,8 @@ so a quit can be told from a crash there.
 ## What is notified
 
 After each refresh, the app compares the lists with the last refresh's and records what newly needs
-you; a release or a run is recorded as it ends, and a change of a service you watch as the status
-check finds it:
+you; a release or a run is recorded as it ends, a change of a service you watch as the status
+check finds it, and a security alert as the Security tab's sweep finds it:
 
 | Kind | When |
 |---|---|
@@ -64,6 +70,10 @@ check finds it:
 | Service status | A part you watch of [GitHub, Claude, or OpenAI](window.md) goes down (*Claude: Partial outage*, with the parts affected and the incident), or is back (*Claude: Operational again*). The first check after the app opens, or after you turn a service on, never notifies |
 | API budget draining fast | Something else signed in as you, such as `gh` or a coding agent, spends your [GitHub API budget](window.md#when-a-budget-drains-fast) fast enough to run it out before it refills (*Something signed in as you, not Nilbox, used 1,490 GraphQL points in 10 minutes.*, and when it runs out at that pace); you hear of each budget once an hour at most, and clicking it opens the API budget panel |
 | New version | A new version of Nilbox is downloaded and ready to restart into, or, with **Just tell me**, out to download; you hear of each version once |
+| Leaked secret | The [Security tab](security-alerts.md)'s sweep finds a secret leaked into a repository it reads (while Security alerts (beta) is on, as for the next three) |
+| Critical security alert | It finds a new critical Dependabot or code scanning alert; a leaked secret is told as a secret alone |
+| High security alert | It finds a new high Dependabot or code scanning alert |
+| Security alert fixed | GitHub closes an alert you launched a fix for from the tab |
 
 Nothing is recorded for the first refresh of an account (everything in it would be new), for
 an item you dismissed or that is still snoozed, or for a refresh that failed. A list that shows
@@ -99,8 +109,13 @@ switch in Settings → Notifications. Autopilot's five kinds have switches of th
 **Autopilot**, while Autopilot (beta) is on, all on by default too (see [Autopilot's
 notifications](autopilot/notifications-and-menu-bar.md)). Two more switches there show a banner when
 an [agent session](following-a-session.md) waits for you or finishes its turn; those start off, and
-the history doesn't keep them. A banner gives the kind, the repository and number, and the title; a
-snooze that ended early adds what was new. When one refresh finds more than three, a single banner
+the history doesn't keep them. The [Security tab](security-alerts.md#banners-and-the-menu-bar)'s
+four kinds have switches of their own too, under **Security alerts**, while Security alerts
+(beta) is on: a new leaked secret and a new critical alert start on, a new high alert and a
+fix's alert closed start off, and a low alert, a medium one, and one on a development dependency
+never show a banner; what a first read finds already open is summed up in one banner of each
+kind, and clicking one opens its card in the tab. A banner gives the kind, the repository and
+number, and the title; a snooze that ended early adds what was new. When one refresh finds more than three, a single banner
 sums them up, such as **5 new in your inbox: 3 review requests, 2 assignments**. Clicking a banner
 brings the window forward with its item in view. A release is about no item: its banner gives the
 repository and the version, and clicking it opens the tag on GitHub, the release once it is

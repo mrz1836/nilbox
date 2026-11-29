@@ -7,7 +7,8 @@ The **Prompts** tab is the prompt library: every prompt a launch can fill in. Ea
 (the short label the launch button and menu show, such as "Review"), what it is **for** (**Pull
 requests**, **Issues**, **Both**, or, for an agent prompt, **Repositories**: a prompt an [upgrade on
 Deps](deps.md) fills in for a clone rather than for an item; or, while **Settings → Labs → Security
-alerts (beta)** is on, **Security alerts**: a prompt a fix of one of the Security tab's alerts fills
+alerts (beta)** is on, **Security alerts**: a prompt a fix of one of the
+[Security tab](security-alerts.md#prompts-for-security-alerts)'s alerts fills
 in for the alert's repository and the alert, with the kinds of alert it covers ticked,
 **Dependabot**, **Code scanning**, and **Leaked secrets**), its **text**, and optional **launch
 settings**.

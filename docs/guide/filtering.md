@@ -3,7 +3,8 @@
 [Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/inbox`](../architecture/inbox.md), [`frontend`](../architecture/frontend/README.md)
 
 The toolbar's field filters the page you're on: **Filter inbox**, **Filter notifications**,
-**Filter worktrees**, or **Find a setting**. Prompts keeps the search in its own sidebar. Everything it searches is
+**Filter alerts** (the [Security tab](security-alerts.md#filtering)), **Filter worktrees**, or
+**Find a setting**. Prompts keeps the search in its own sidebar. Everything it searches is
 already in the window, so a filter is instant and asks GitHub nothing. Each page keeps its
 own query while you look at another, until the app quits; a filter never comes back after a
 relaunch, where it would make items look lost.
@@ -39,7 +40,8 @@ has, as a picked suggestion does. `#123` matches item 123, and a bare `123` matc
 | Page | Keys |
 |---|---|
 | Inbox | `is:pr`, `is:issue`, `is:draft`, `is:pinned` (pinned itself, or with its repository or org), `is:conflict`, `is:pushed` (pushed since you requested changes) (`is:open` matches everything); `repo:`, `org:`, `author:` (with `@me` for you), `label:`, `status:` (project status), `project:`; `checks:failing`, `checks:awaiting` (workflow runs held for a maintainer's approval), `checks:passing`, `checks:pending`; `review:approved`, `review:changes_requested`, `review:required` |
-| Notifications | `repo:` (`owner/name`), `type:` (on the Nilbox tab `review`, `assigned`, `snooze`, `release`, `run`, `status`, `update`, `autopilot`; on the GitHub tab `pr`, `issue`, `release`, `actions`, `other`), `is:unread`, `is:read`; on the GitHub tab also `is:open`, `is:merged`, `is:closed` (the item's state), and `reason:` (GitHub's reason, such as `mention` or `review_requested`) |
+| Notifications | `repo:` (`owner/name`), `type:` (on the Nilbox tab `review`, `assigned`, `snooze`, `release`, `run`, `status`, `budget`, `update`, `autopilot`, `security`; on the GitHub tab `pr`, `issue`, `release`, `actions`, `other`), `is:unread`, `is:read`; on the GitHub tab also `is:open`, `is:merged`, `is:closed` (the item's state), and `reason:` (GitHub's reason, such as `mention` or `review_requested`) |
+| Security | `kind:` (`dependabot`, `code-scanning`, `secret-scanning`), `severity:`, `package:` (the advisory's package, the rule, or the secret's type), `is:secret`, `is:dev` (only on development dependencies); and, keeping a card's matching rows, `repo:`, `state:` (a row's state, such as `todo` or `fixing`), `scope:` (`runtime`, `development`), and `is:todo` |
 | Worktrees | `repo:`, `branch:`, `agent:`; `is:dirty`, `is:missing` (only files missing from its folder), `is:unpushed` (commits not on GitHub), `is:locked`, `is:in-use`, `is:finished`, `is:review` (needs a look), `is:pr`, `is:issue`, `is:open`, `is:merged`, `is:closed` |
 | Settings | Words only |
 
