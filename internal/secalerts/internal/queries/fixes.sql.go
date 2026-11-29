@@ -14,7 +14,19 @@ const addFix = `-- name: AddFix :exec
 INSERT INTO security_fixes (kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at)
 VALUES (?1, ?2, ?3, ?4, ?5,
     ?6, ?7, ?8)
-ON CONFLICT (repo_owner, repo_name, task_branch) DO NOTHING
+ON CONFLICT (repo_owner, repo_name, task_branch) DO UPDATE SET
+    kind = excluded.kind,
+    group_key = excluded.group_key,
+    alert_number = excluded.alert_number,
+    worktree = excluded.worktree,
+    launched_at = excluded.launched_at,
+    pr_number = 0,
+    pr_state = '',
+    merged_at = NULL,
+    pr_closed_at = NULL,
+    closed_at = NULL
+WHERE security_fixes.closed_at IS NOT NULL OR security_fixes.kind <> excluded.kind
+    OR security_fixes.group_key <> excluded.group_key OR security_fixes.alert_number <> excluded.alert_number
 `
 
 type AddFixParams struct {
@@ -30,7 +42,9 @@ type AddFixParams struct {
 
 // AddFix records a fix launched for a card on a repository: its kind and group, a secret's
 // alert number (0 for any other kind), its task branch and worktree, and when it launched.
-// A fix already recorded on the branch is kept as it is.
+// A fix already recorded on the branch is kept as it is while it is unresolved and of the
+// same card; one resolved, or of another card, is the branch's past, a task's name taken
+// again once its branch was gone, so the new fix replaces it, its pull request unknown.
 func (q *Queries) AddFix(ctx context.Context, arg AddFixParams) error {
 	_, err := q.db.ExecContext(ctx, addFix,
 		arg.Kind,

@@ -9,6 +9,7 @@ import (
 
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/repo"
+	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
@@ -175,6 +176,80 @@ func TestRecordFixKeepsTheFixOfItsAlertsCard(t *testing.T) {
 	assert.Equal(t, launchedBranch, got.branch)
 	assert.Equal(t, launchedWorktree, got.worktree)
 	assert.Equal(t, r.clock.Now().UTC(), fixes[0].LaunchedAt.UTC())
+}
+
+func TestAFixOnABranchTakenAgainReplacesThePastOne(t *testing.T) {
+	t.Parallel()
+
+	const otherGHSA = "GHSA-bbbb-bbbb-bbbb"
+
+	r := newRig(t, exampleRepo())
+	r.gh.setGQL(exampleRepo(), listedWith(true, 2, false,
+		depAlert(1, netGHSA, "HIGH", "golang.org/x/net"), depAlert(2, otherGHSA, "HIGH", "golang.org/x/net")))
+	r.sweep(t)
+
+	unresolved := func() []fixRow {
+		t.Helper()
+
+		rows, err := r.svc.q.ListUnresolvedFixes(t.Context())
+		require.NoError(t, err)
+
+		out := make([]fixRow, 0, len(rows))
+		for _, row := range rows {
+			out = append(out, decodeFix(row))
+		}
+
+		return out
+	}
+
+	// The morning's fix of the first advisory, on the day's branch.
+	morning := r.launched(netAlertKey)
+	require.NoError(t, RecordFix(t.Context(), r.svc, morning))
+
+	fixes := unresolved()
+	require.Len(t, fixes, 1)
+	require.Equal(t, netGHSA, fixes[0].group)
+
+	// The same fix recorded again, unresolved, of the same card: kept as it was.
+	r.clock.Advance(time.Hour)
+	require.NoError(t, RecordFix(t.Context(), r.svc, r.launched(netAlertKey)))
+	stored, err := r.svc.q.ListUnresolvedFixes(t.Context())
+	require.NoError(t, err)
+	require.Len(t, stored, 1)
+	assert.Equal(t, morning.At.UTC(), stored[0].LaunchedAt.UTC(), "an unresolved fix of the same card stays as it was")
+
+	// Its pull request merged and its alert closed: the fix is done with. Its branch is
+	// deleted once merged, so the afternoon's fix of the other advisory on golang.org/x/net
+	// takes the same name again.
+	require.NoError(t, r.svc.q.SetFixPull(t.Context(), queries.SetFixPullParams{
+		PRNumber: 123, PRState: string(PullMerged), MergedAt: new(r.clock.Now().UTC()),
+		RepoOwner: exampleRepo().Owner, RepoName: exampleRepo().Repo, TaskBranch: launchedBranch,
+	}))
+	_, err = r.svc.q.ResolveFix(t.Context(), queries.ResolveFixParams{ClosedAt: new(r.clock.Now().UTC()), ID: stored[0].ID})
+	require.NoError(t, err)
+	require.Empty(t, unresolved())
+
+	r.clock.Advance(4 * time.Hour)
+	afternoon := r.launched("dependabot:acme-org/example-repo#2")
+	require.NoError(t, RecordFix(t.Context(), r.svc, afternoon))
+
+	fixes = unresolved()
+	require.Len(t, fixes, 1, "the branch's new fix is the current one")
+	assert.Equal(t, otherGHSA, fixes[0].group)
+	assert.Equal(t, 0, fixes[0].prNumber, "the past fix's pull request is forgotten")
+	assert.Empty(t, fixes[0].prState)
+	assert.Nil(t, fixes[0].mergedAt)
+
+	stored, err = r.svc.q.ListUnresolvedFixes(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, afternoon.At.UTC(), stored[0].LaunchedAt.UTC())
+
+	// An unresolved fix of another card on the branch is the branch's past too.
+	require.NoError(t, RecordFix(t.Context(), r.svc, r.launched(netAlertKey)))
+
+	fixes = unresolved()
+	require.Len(t, fixes, 1)
+	assert.Equal(t, netGHSA, fixes[0].group)
 }
 
 func TestRecordFixRefusesWhatIsNoFix(t *testing.T) {
