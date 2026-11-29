@@ -550,9 +550,9 @@ log for each module, so about 200 to 300 git processes a sweep on about a hundre
 memory alone. The tab, the chips, and a fix's alert are worked out from what was read, so no
 view runs git.
 
-**The window.** The tab's code loads the first time it opens, as a script of its own (59.2 KB,
+**The window.** The tab's code loads the first time it opens, as a script of its own (59.3 KB,
 20.9 KB gzipped, as `vite build` wrote it on 2026-11-28), and the Fix dialog's on the first
-**Fix…** (17.5 KB, 6.9 KB gzipped), so the inbox's first paint carries neither: 907,663 bytes of
+**Fix…** (17.5 KB, 6.9 KB gzipped), so the inbox's first paint carries neither: 907,695 bytes of
 script that day, under its 950 KB budget.
 
 ### The engine's cycle
