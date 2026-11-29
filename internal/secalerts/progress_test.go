@@ -1,6 +1,7 @@
 package secalerts
 
 import (
+	"context"
 	"net/http"
 	"testing"
 
@@ -8,6 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mrz1836/nilbox/internal/event"
+	"github.com/mrz1836/nilbox/internal/github"
+	"github.com/mrz1836/nilbox/internal/repo"
+	"github.com/mrz1836/nilbox/internal/securityprefs"
 )
 
 func TestASweepTellsHowFarItHasGotAndTheStatusSaysSoMeanwhile(t *testing.T) {
@@ -86,4 +90,96 @@ func TestASweepsProgressNamesTheReadsThatFailed(t *testing.T) {
 	nothing.start(event.SecurityDependabot, 1)
 	nothing.end(exampleRepo())
 	nothing.stop()
+}
+
+func TestASweepThatFailsLeavesNoProgress(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.tokens.Fail(github.ErrNotLoggedIn)
+
+	err := r.svc.sweep(t.Context(), true)
+	require.ErrorIs(t, err, ErrSignedOut)
+
+	st := r.status(t)
+	assert.False(t, st.Sweeping)
+	assert.Nil(t, st.Progress, "a sweep that stopped signed out says it reads no more")
+}
+
+// panickingGitHub is a GitHub whose Dependabot read panics.
+type panickingGitHub struct {
+	GitHub
+}
+
+func (panickingGitHub) SecurityAlerts(
+	context.Context, []repo.Name, map[string][]string, map[string][]int,
+) (map[string]github.RepoAlerts, error) {
+	panic("the read broke")
+}
+
+func TestASweepThatPanicsLeavesNoProgress(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.gitHub = panickingGitHub{GitHub: r.gitHub}
+	r.restart()
+
+	assert.Panics(t, func() { _ = r.svc.sweep(t.Context(), true) }, "the periodic runner recovers it")
+
+	st := r.status(t)
+	assert.False(t, st.Sweeping)
+	assert.Nil(t, st.Progress, "the tab never says Checking… for a sweep that stopped")
+}
+
+func TestASweepSwitchedOffMidReadLeavesNoProgress(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.gh.mu.Lock()
+	r.gh.arrived, r.gh.gate = make(chan struct{}, 16), make(chan struct{})
+	r.gh.mu.Unlock()
+
+	done := make(chan error, 1)
+
+	go func() { done <- r.svc.sweep(t.Context(), false) }()
+
+	<-r.gh.arrived
+	require.NotNil(t, r.status(t).Progress)
+
+	r.settings.change(func(c *securityprefs.Config) { c.Enabled = false })
+	r.svc.changed(false)
+	close(r.gh.gate)
+	require.NoError(t, <-done)
+
+	r.settings.change(func(c *securityprefs.Config) { c.Enabled = true })
+	assert.Nil(t, r.status(t).Progress, "turned off as it read, it reads no more")
+}
+
+func TestSecretScanningOnlyAdminsSeeIsNoFailedRead(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.gh.setGQL(exampleRepo(), withPermission("WRITE"))
+	r.gh.setREST(callSecret, exampleRepo(), notFound())
+
+	r.sweep(t)
+
+	st := r.status(t)
+	require.Len(t, st.AdminOnly, 1, "expected where the viewer isn't an admin, from the first sweep")
+	assert.Empty(t, st.Unreadable)
+	assert.NotContains(t, r.logs.String(), "couldn't be read", "no failed read logged")
+
+	for _, e := range r.progress.All() {
+		p, ok := e.(event.SecurityProgress)
+		require.True(t, ok)
+		assert.Zero(t, p.Failed, "never counted as a failed read")
+		assert.Empty(t, p.Failures)
+	}
+
+	// Where the viewer is an admin, the same refusal is a failed read.
+	admin := newRig(t, exampleRepo())
+	admin.gh.setGQL(exampleRepo(), withPermission("ADMIN"))
+	admin.gh.setREST(callSecret, exampleRepo(), notFound())
+	admin.sweep(t)
+	assert.Contains(t, admin.logs.String(), "couldn't be read")
 }

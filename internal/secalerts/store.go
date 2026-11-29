@@ -118,13 +118,15 @@ func setCap(ctx context.Context, q *queries.Queries, c capRow) error {
 
 // tally is what one sweep's reads changed: the alerts it found first, or open again, and
 // whether each was found on its list's first read (changedAlert.first); those GitHub
-// closed; the fixes resolved because their alerts closed; and the related pull requests it
-// found merged, for their repositories to be read again.
+// closed; the fixes resolved because their alerts closed; the related pull requests it
+// found merged, for their repositories to be read again; and those it stored open newly, or
+// open again (opened), for the inbox to read once.
 type tally struct {
 	opened []changedAlert
 	closed []changedAlert
 	fixed  []fixedAlerts
 	merged []MergedPull
+	pulls  []PullRef
 }
 
 // changedAlert is an alert a read found open first, or open again, or closed.
@@ -156,6 +158,7 @@ func (t *tally) add(other tally) {
 	t.closed = append(t.closed, other.closed...)
 	t.fixed = append(t.fixed, other.fixed...)
 	t.merged = append(t.merged, other.merged...)
+	t.pulls = append(t.pulls, other.pulls...)
 }
 
 // firstRead reports whether a read of the list whose row was c, before the read, is its
@@ -231,7 +234,8 @@ func reconcile(
 
 // listedAgain is what row, an alert of kind on r a read listed open, changed, stored as was
 // (when stored): opened, when it is new or was closed, found on a first read when first;
-// and its Dependabot pull request merged, when it newly merged.
+// its Dependabot pull request merged, when it newly merged; and that pull request opened,
+// when the read stores it open newly or open again.
 func listedAgain(r repo.Name, kind Kind, row alertRow, was queries.ListRepoAlertsRow, stored, first bool) tally {
 	var out tally
 
@@ -239,11 +243,32 @@ func listedAgain(r repo.Name, kind Kind, row alertRow, was queries.ListRepoAlert
 		out.opened = append(out.opened, changedAlert{repo: r, kind: kind, row: row, first: first})
 	}
 
+	if newlyOpen(row, was, stored) {
+		out.pulls = append(out.pulls, PullRef{Repo: r, Number: row.pull.Number})
+	}
+
 	if merged, newly := newlyMerged(row, was, stored); newly {
 		out.merged = append(out.merged, MergedPull{Repo: r, Number: row.pull.Number, At: merged})
 	}
 
 	return out
+}
+
+// newlyOpen reports whether row's Dependabot pull request is open, and wasn't stored open
+// as the alert's when it was stored as was (stored): another pull request, or one open again.
+// One stored open before, whatever run of the app stored it, is never newly open.
+func newlyOpen(row alertRow, was queries.ListRepoAlertsRow, stored bool) bool {
+	if row.pull == nil || row.pull.State != PullOpen || row.pull.Number <= 0 {
+		return false
+	}
+
+	if !stored || was.DependabotPR == nil {
+		return true
+	}
+
+	before, ok, err := storedPull(was.DependabotPR)
+
+	return err != nil || !ok || before.Number != row.pull.Number || before.State != PullOpen
 }
 
 // newlyMerged reports when row's Dependabot pull request merged, when it merged since the

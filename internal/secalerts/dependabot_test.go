@@ -244,21 +244,73 @@ func TestNoPullRequestIsHandedToTheInboxWhileSamplesStandIn(t *testing.T) {
 	t.Parallel()
 
 	r := newRig(t, exampleRepo())
-	r.gh.setGQL(exampleRepo(), listedWith(true, 1, false,
-		depAlertWith(1, netGHSA, "HIGH", netPackage, "RUNTIME", dependabotPull(12, "OPEN", ""))))
-	r.sweep(t)
-	r.restart() // asks nothing yet of what the sweep stored
+	found := []PullRef{{Repo: exampleRepo(), Number: 12}}
 
-	pulls, err := r.svc.unheldPulls(t.Context())
-	require.NoError(t, err)
-	assert.Len(t, pulls, 1, "the user's own would be handed")
+	assert.Equal(t, found, r.svc.unheldPulls(t.Context(), found), "the user's own would be handed")
 
 	r.restart()
 	r.svc.swap.Lock()
 	r.svc.sample = true
 	r.svc.swap.Unlock()
 
-	pulls, err = r.svc.unheldPulls(t.Context())
-	require.NoError(t, err)
-	assert.Empty(t, pulls, "a sample's never")
+	assert.Empty(t, r.svc.unheldPulls(t.Context(), found), "a sample's never")
+}
+
+func TestAStartHandsTheInboxNothingAlreadyStored(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.svc.onPulls = func(pulls []PullRef) { r.svc.readInbox(t.Context(), pulls) }
+
+	r.gh.setGQL(exampleRepo(), listedWith(true, 1, false,
+		depAlertWith(1, netGHSA, "HIGH", netPackage, "RUNTIME", dependabotPull(12, "OPEN", ""))))
+	r.sweep(t)
+	require.Len(t, r.inbox.calls(), 1, "newly stored: handed once")
+
+	// The app starts again, #12 unchanged: the inbox read it, or had the chance, already.
+	r.restart()
+	r.svc.onPulls = func(pulls []PullRef) { r.svc.readInbox(t.Context(), pulls) }
+	r.sweep(t)
+	r.sweep(t)
+	assert.Len(t, r.inbox.calls(), 1, "a start hands nothing stored before, so it costs no refresh")
+
+	// Dependabot opens another for it: newly stored, handed once.
+	r.gh.setGQL(exampleRepo(), listedWith(true, 1, false,
+		depAlertWith(1, netGHSA, "HIGH", netPackage, "RUNTIME", dependabotPull(13, "OPEN", ""))))
+	r.sweep(t)
+	r.sweep(t)
+
+	calls := r.inbox.calls()
+	require.Len(t, calls, 2)
+	assert.Equal(t, []PullRef{{Repo: exampleRepo(), Number: 13}}, calls[1])
+}
+
+func TestAReopenedAlertKeepsNoneOfItsOldPullRequest(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	key := "dependabot:" + netGHSA
+	unnamed := listedWith(true, 1, false, depAlertWith(1, netGHSA, "HIGH", netPackage, "RUNTIME", "null"))
+
+	r.gh.setGQL(exampleRepo(), listedWith(true, 1, false,
+		depAlertWith(1, netGHSA, "HIGH", netPackage, "RUNTIME", dependabotPull(2, "OPEN", ""))))
+	r.sweep(t)
+
+	r.gh.setGQL(exampleRepo(), withNumberedPulls(unnamed, numberedPull(2, "MERGED", "2026-11-29T04:58:11Z", "")))
+	r.sweep(t)
+	require.Equal(t, RowWaiting, rowOf(t, r.cards(t), key, exampleRepo()).State)
+
+	// GitHub closes the alert, then opens it again, as a revert bringing the vulnerable version
+	// back does, its update naming nothing.
+	r.gh.setGQL(exampleRepo(), listedRepo(true))
+	r.sweep(t)
+	require.Empty(t, r.cards(t).Open)
+
+	r.gh.setGQL(exampleRepo(), unnamed)
+	r.sweep(t)
+
+	row := rowOf(t, r.cards(t), key, exampleRepo())
+	assert.Equal(t, RowToDo, row.State, "to do again, never its old merge waiting for GitHub")
+	assert.Nil(t, row.Alerts[0].DependabotPull, "the closed alert's pull request isn't kept")
+	assert.False(t, row.StillWaiting)
 }

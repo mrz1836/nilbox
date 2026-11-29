@@ -85,9 +85,13 @@ func (s *Service) sweepWith(ctx context.Context, opts sweepOpts) error {
 
 	run := &sweepRun{s: s, cfg: cfg, full: opts.full, first: opts.first, only: opts.only, now: s.now()}
 	run.progress = s.startProgress(opts.only != nil)
-	err = run.do(swept)
 
-	// The progress ends before the window hears the sweep ended, so none follows that.
+	// The progress ends however the sweep does, a panic the periodic runner recovers included,
+	// so the status never says a sweep reads that has stopped; and it ends before the window
+	// hears the sweep ended, so none follows that. Ending it twice ends it once.
+	defer s.endProgress(run.progress)
+
+	err = run.do(swept)
 	s.endProgress(run.progress)
 
 	if ctx.Err() != nil {
@@ -162,12 +166,7 @@ func (s *Service) finish(ctx context.Context, run *sweepRun, err error) {
 		s.onMerged(run.changes.merged)
 	}
 
-	pulls, pullsErr := s.unheldPulls(ctx)
-
-	switch {
-	case pullsErr != nil:
-		s.logger.WarnContext(ctx, "could not tell which related pull requests the inbox doesn't hold", "error", pullsErr)
-	case len(pulls) > 0 && s.onPulls != nil:
+	if pulls := s.unheldPulls(ctx, run.changes.pulls); len(pulls) > 0 && s.onPulls != nil {
 		s.onPulls(pulls)
 	}
 }
@@ -254,7 +253,7 @@ func (r *sweepRun) doAll(ctx context.Context) error {
 		failure = err
 	}
 
-	if err = r.readScanning(ctx, set, caps); err != nil {
+	if err = r.readScanning(ctx, set); err != nil {
 		return err
 	}
 
@@ -329,7 +328,7 @@ func (r *sweepRun) doOnly(ctx context.Context) error {
 		return failure
 	}
 
-	if err = r.readScanning(ctx, code, caps); err != nil {
+	if err = r.readScanning(ctx, code); err != nil {
 		return err
 	}
 
@@ -535,12 +534,12 @@ func (r *sweepRun) storeDependabot(
 		return tally{}, err
 	}
 
-	merged, err := recordFixPulls(ctx, q, name, a.FixPulls, r.now)
+	found, err := recordFixPulls(ctx, q, name, a.FixPulls, r.now)
 	if err != nil {
 		return tally{}, err
 	}
 
-	changed.merged = append(changed.merged, merged...)
+	changed.add(found)
 
 	if complete && r.hasFix(name, KindDependabot) {
 		if changed.fixed, err = resolveFixes(ctx, q, name, KindDependabot, everyGroup, changed.closed, r.now); err != nil {
@@ -613,21 +612,22 @@ func everyGroup(string) bool { return true }
 
 // recordFixPulls records, through q at now, the pull request each fix branch of r has on
 // GitHub, resolves each fix whose branch's newest pull request has stayed closed unmerged
-// FixClosedFor, so its branch is asked about no more, and returns those that newly merged,
-// for r to be read again.
+// FixClosedFor, so its branch is asked about no more, and returns what it found: those that
+// newly merged, for r to be read again, and those stored open newly or open again, for the
+// inbox to read once.
 func recordFixPulls(
 	ctx context.Context, q *queries.Queries, r repo.Name, pulls map[string]github.AlertPull, now time.Time,
-) ([]MergedPull, error) {
+) (tally, error) {
 	if len(pulls) == 0 {
-		return nil, nil
+		return tally{}, nil
 	}
 
 	fixes, err := q.ListUnresolvedFixes(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("read the fixes launched: %w", err)
+		return tally{}, fmt.Errorf("read the fixes launched: %w", err)
 	}
 
-	var merged []MergedPull
+	var found tally
 
 	for _, f := range fixes {
 		fix := decodeFix(f)
@@ -637,17 +637,37 @@ func recordFixPulls(
 			continue
 		}
 
-		newly, err := recordFixPull(ctx, q, fix, p, now)
+		one, err := recordFound(ctx, q, fix, p, now)
 		if err != nil {
-			return nil, err
+			return tally{}, err
 		}
 
-		if newly {
-			merged = append(merged, MergedPull{Repo: r, Number: p.Number, At: p.MergedAt})
-		}
+		found.add(one)
 	}
 
-	return merged, nil
+	return found, nil
+}
+
+// recordFound records, through q at now, p, the newest pull request fix's branch has on
+// GitHub (recordFixPull), and returns what it found: p newly merged, or stored open newly or
+// open again.
+func recordFound(ctx context.Context, q *queries.Queries, fix fixRow, p github.AlertPull, now time.Time) (tally, error) {
+	var found tally
+
+	newly, err := recordFixPull(ctx, q, fix, p, now)
+	if err != nil {
+		return tally{}, err
+	}
+
+	if newly {
+		found.merged = append(found.merged, MergedPull{Repo: fix.repo, Number: p.Number, At: p.MergedAt})
+	}
+
+	if pullState(p.State) == PullOpen && (fix.prNumber != p.Number || fix.prState != PullOpen) {
+		found.pulls = append(found.pulls, PullRef{Repo: fix.repo, Number: p.Number})
+	}
+
+	return found, nil
 }
 
 // FixClosedFor is how long a fix's branch's newest pull request stays closed unmerged
@@ -811,8 +831,10 @@ func keepPulls(
 	return rows, nil
 }
 
-// lastNamed returns, by alert number, the Dependabot pull request each of r's stored
-// Dependabot alerts last named, as stored through q.
+// lastNamed returns, by alert number, the Dependabot pull request each of r's Dependabot
+// alerts stored open last named, as stored through q. A closed alert's is never kept: one
+// GitHub opens again, as when a revert brings the vulnerable version back, is a new start,
+// to do until Dependabot or a fix acts on it again, never its old merge waiting.
 func lastNamed(ctx context.Context, q *queries.Queries, r repo.Name) (map[int]*Pull, error) {
 	stored, err := q.ListRepoAlerts(ctx, queries.ListRepoAlertsParams{
 		RepoOwner: r.Owner, RepoName: r.Repo, Kind: string(KindDependabot),
@@ -824,6 +846,10 @@ func lastNamed(ctx context.Context, q *queries.Queries, r repo.Name) (map[int]*P
 	out := make(map[int]*Pull, len(stored))
 
 	for _, a := range stored {
+		if a.State != stateOpen {
+			continue
+		}
+
 		pull, ok, decodeErr := storedPull(a.DependabotPR)
 		if decodeErr != nil {
 			return nil, fmt.Errorf("read alert %d of %s: %w", a.Number, r, decodeErr)

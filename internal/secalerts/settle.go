@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"github.com/mrz1836/nilbox/internal/repo"
-	"github.com/mrz1836/nilbox/internal/store"
 )
 
 // What follows a fix's session, and the related pull requests a sweep finds, once a read
@@ -82,20 +81,22 @@ func (s *Service) settledFixes(ctx context.Context) ([]rereadRepo, error) {
 	return rereadsOf(byRepo), nil
 }
 
-// unheldPulls returns the related pull requests, open, that the inbox doesn't hold and
-// hasn't been handed before (asked): Dependabot's own for an open alert, and a fix's, as
-// the tables hold them once a read stored them. Each is handed once while it is open: a
-// pull request the inbox still doesn't hold after its read isn't the user's to review or
-// be assigned, and is never handed again, so no read is asked again while nothing changed.
-// None while sample alerts stand in, nor without the inbox.
-func (s *Service) unheldPulls(ctx context.Context) ([]PullRef, error) {
-	if s.inbox == nil || s.sample {
-		return nil, nil
+// unheldPulls returns, among found, the related pull requests a sweep's reads just stored
+// open newly or open again (tally.pulls: Dependabot's own for an alert, and a fix's), those
+// the inbox doesn't hold and that weren't handed before in this run (asked), each once. One
+// stored open before, by this run or an earlier one, is never among found, so a start hands
+// the inbox nothing it had a chance to read already, and a pull request the inbox still
+// doesn't hold after its read, as one that isn't the user's to review or be assigned, is
+// never handed again while nothing changed. None while sample alerts stand in, nor without
+// the inbox.
+func (s *Service) unheldPulls(ctx context.Context, found []PullRef) []PullRef {
+	if s.inbox == nil || s.sample || len(found) == 0 {
+		return nil
 	}
 
-	open, err := s.openRelatedPulls(ctx)
-	if err != nil || len(open) == 0 {
-		return nil, err
+	open := make(map[pullKey]PullRef, len(found))
+	for _, p := range found {
+		open[keyOfPull(p.Repo, p.Number)] = p
 	}
 
 	held := map[pullKey]bool{}
@@ -118,46 +119,7 @@ func (s *Service) unheldPulls(ctx context.Context) ([]PullRef, error) {
 		out = append(out, open[k])
 	}
 
-	return out, nil
-}
-
-// openRelatedPulls returns the related pull requests open as the tables hold them, by
-// pull request: Dependabot's own for each open alert, and each unresolved fix's.
-func (s *Service) openRelatedPulls(ctx context.Context) (map[pullKey]PullRef, error) {
-	alerts, err := s.q.ListShownAlerts(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("read the security alerts: %w", err)
-	}
-
-	shown, err := store.ConvertRows(alerts, decodeShown)
-	if err != nil {
-		return nil, err
-	}
-
-	fixes, err := s.q.ListUnresolvedFixes(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("read the fixes launched: %w", err)
-	}
-
-	out := map[pullKey]PullRef{}
-	add := func(r repo.Name, number int, state PullState) {
-		if number > 0 && state == PullOpen {
-			out[keyOfPull(r, number)] = PullRef{Repo: r, Number: number}
-		}
-	}
-
-	for _, a := range shown {
-		if p := a.row.pull; p != nil {
-			add(a.repo, p.Number, p.State)
-		}
-	}
-
-	for _, row := range fixes {
-		fix := decodeFix(row)
-		add(fix.repo, fix.prNumber, fix.prState)
-	}
-
-	return out, nil
+	return out
 }
 
 // readInbox hands pulls to the inbox to read now, logging a failure.

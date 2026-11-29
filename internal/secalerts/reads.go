@@ -30,9 +30,16 @@ func scanningLists() []List {
 // readScanning reads each repository's code scanning and secret scanning lists that are
 // due, at most RestParallel at once, each repository's in turn (readRepo). None is sent
 // while the REST budget, as the sweep finds it as these reads begin, is down to its
-// reserve. No token stops every read; a rate limit stops those not yet sent.
-func (r *sweepRun) readScanning(ctx context.Context, set []member, caps map[capKey]capRow) error {
+// reserve. No token stops every read; a rate limit stops those not yet sent. Each read sees
+// the rows as stored now, after Dependabot's read, so it knows the viewer's access that read
+// just learned, which spares a secret scanning refusal only admins are shown from a failure.
+func (r *sweepRun) readScanning(ctx context.Context, set []member) error {
 	r.progress.start(event.SecurityScanning, len(set))
+
+	caps, err := r.s.listCaps(ctx)
+	if err != nil {
+		return err
+	}
 
 	if until, held := r.s.restHeld(ctx); held {
 		r.held(until)
@@ -100,7 +107,7 @@ func (r *sweepRun) readRepo(ctx context.Context, rows map[List]capRow, limit *ra
 			return nil
 		}
 
-		next, err := r.readList(ctx, rows[l])
+		next, err := r.readList(ctx, rows[l], rows[ListDependabot])
 
 		switch {
 		case errors.Is(err, errRateLimited):
@@ -182,9 +189,10 @@ type listed struct {
 }
 
 // readList reads c's list with its last ETag, records what it found, and returns the row
-// as it now stands. No token is ErrSignedOut, and GitHub's rate limits errRateLimited; a
+// as it now stands, dependabot being the repository's Dependabot row, which says whether
+// the viewer is an admin there. No token is ErrSignedOut, and GitHub's rate limits errRateLimited; a
 // read that fails any other way is recorded on the row.
-func (r *sweepRun) readList(ctx context.Context, c capRow) (capRow, error) {
+func (r *sweepRun) readList(ctx context.Context, c, dependabot capRow) (capRow, error) {
 	var (
 		got listed
 		err error
@@ -205,7 +213,7 @@ func (r *sweepRun) readList(ctx context.Context, c capRow) (capRow, error) {
 		return c, errRateLimited
 	}
 
-	return r.applyList(ctx, c, got, err)
+	return r.applyList(ctx, c, dependabot, got, err)
 }
 
 // readCode reads c's code scanning list.
@@ -251,12 +259,16 @@ func (r *sweepRun) readSecrets(ctx context.Context, c capRow) (listed, error) {
 // applyList records, in one transaction, what one REST read of c's list found: got and the
 // next ETag, closing what a whole list no longer holds and resolving the fixes whose alerts
 // that leaves none open; a 304, which keeps every alert as the last answer listed it; or,
-// from err, why it listed nothing. What it changed counts once it is stored.
-func (r *sweepRun) applyList(ctx context.Context, c capRow, got listed, err error) (capRow, error) {
+// from err, why it listed nothing. What it changed counts once it is stored. A read that
+// didn't list is noted as failed, for the log and the progress, unless it is a secret scanning
+// list GitHub refused where the repository's Dependabot row says the viewer isn't an admin
+// (adminOnly): GitHub shows those to admins alone, so the refusal is expected, never a
+// failure.
+func (r *sweepRun) applyList(ctx context.Context, c, dependabot capRow, got listed, err error) (capRow, error) {
 	first := r.first || firstRead(c)
 
 	c = listCap(c, got, err, r.now)
-	if !c.read.readable() {
+	if !c.read.readable() && !adminOnly(c, map[capKey]capRow{{repo: c.repo.Key(), list: ListDependabot}: dependabot}) {
 		r.noted(c.repo, c.problem)
 	}
 
