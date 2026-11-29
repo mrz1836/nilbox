@@ -142,7 +142,9 @@ the bump, the merge waiting, Dependabot couldn't, snoozed, dismissed), each with
 request's link (the review sheet while the inbox holds it, else GitHub: `openPullWith`), what
 GitHub didn't list, that its secret scanning is shown to admins alone (`row.adminOnly`,
 `rowAdminOnlyLine`), Resolve on GitHub, and each alert: its number, severity, where it is
-(`alertWhere`), when it was raised, what the tool said, and for a secret its validity, where it
+(`alertWhere`, what its manifest requires worded by `requirementWords`: an exact version without
+GitHub's `=`, a range as GitHub writes it), when it was raised, what the tool said, and for a
+secret its validity, where it
 leaked, and the steps (`secretSteps`), never the secret; with its own Snooze and Dismiss while
 open, Bring back while it is set aside by its own triage (`ownTriage`; one set aside with its
 whole card comes back with its card), and Open on GitHub. A row whose Dependabot pull request's

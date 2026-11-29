@@ -169,7 +169,7 @@ The first thing that applies sets the row's state; the drawer lists every one th
 
 | State | What it means | What the row says |
 |---|---|---|
-| **Fixing** | An agent session a Fix… started runs in its own worktree | *An agent session is running*, and its pull request once it opened one |
+| **Fixing** | An agent session a Fix… started is at work in its own worktree, or waits for your approval or answer (once it is idle or ended, the row reads its pull request, the session's tag beside it) | *An agent session is running*, and its pull request once it opened one |
 | **Agent on its PR** | A session you started runs on a related pull request in your inbox | *#12* |
 | **Autopilot** | An [Autopilot](autopilot/README.md) routine is on a related pull request | *⚡ Fix Dependabot security failures*, what it does next, and *on #12* |
 | **PR open** | Your fix's pull request is open | *#123 · checks passing · approved* |
@@ -181,7 +181,7 @@ The first thing that applies sets the row's state; the drawer lists every one th
 | **Clone behind GitHub** | No alert here, and your clone, behind GitHub, may already be fixed | *GitHub shows no alert, so it may already be fixed* ([below](#other-clones-that-require-it)) |
 | **Dependabot couldn't** | Dependabot said why it couldn't open a pull request | Its own words, such as why the update isn't possible within the module's constraints |
 | **Snoozed**, **Dismissed** | You set it aside on this Mac | *On this Mac, until* when, or that GitHub still has it open |
-| **To do** | Nothing above | Where the alert is, *go.mod requires = 0.30.0* or a file and line; nothing for a leaked secret, whose card's line says where; and for a row the clones alone raise, why GitHub shows no alert there, as **No alert yet, but the clone requires 0.30.0** |
+| **To do** | Nothing above | Where the alert is, *go.mod requires 0.30.0* (an exact version without GitHub's =, a range as GitHub writes it) or a file and line; nothing for a leaked secret, whose card's line says where; and for a row the clones alone raise, why GitHub shows no alert there, as **No alert yet, but the clone requires 0.30.0** |
 
 **The drawer** lists each of those, with a link to its pull request (**Review** in the review
 sheet while your inbox holds it, else **Open on GitHub**) and **Show in terminal** for a
@@ -225,7 +225,7 @@ shows no alert there and links the advisory; once its pull request merged, the r
 **Fix…** opens one dialog, **Fix the alert**, in two parts.
 
 **The repositories**, a row each with its box, its state, what is happening there, and its
-version (*go.mod requires = 0.30.0*), and a count, as *3 of 5 ticked · 2 repositories already
+version (*go.mod requires 0.30.0*), and a count, as *3 of 5 ticked · 2 repositories already
 being handled*. Ticked to start: the rows to do and those Dependabot couldn't fix, and the
 repository whose own **Fix…** opened the dialog (from the card's ⋯ menu, the first one that can
 be fixed again). Never ticked, each saying why: a row an agent or a routine is on now, one with
@@ -268,10 +268,13 @@ Closing it while launches run (**Cancel**, Escape) stops them after the one unde
 dialog says; the rest stay to do, and a toast sums up what happened (*Fix stopped when its
 dialog closed: 1 started, 2 not started.*).
 
-From then on, the row follows the fix: **Fixing** while its session runs, **PR open** once its
-pull request is open (with its checks and review), **Waiting** from the merge, and gone once
-GitHub closes the alert. A session that ended without a pull request, or a pull request closed
-unmerged, leaves the row to do again. The pull request comes back through your inbox's
+From then on, the row follows the fix: **Fixing** while its session is at work or waits for you,
+with its pull request beside it once it opened one; **PR open** once the session is idle or
+ended (with the pull request's checks and review, the session's tag still beside it);
+**Waiting** from the merge; and gone once GitHub closes the alert. When a session stops with no
+pull request known, the app reads that repository once at once (about a point) to find the one it
+just opened. A session that ended without a pull request, or a pull request closed unmerged,
+leaves the row to do again. The pull request comes back through your inbox's
 **Yours**, where you review and merge it as any other, and where it carries its chip.
 
 **Fix checks on #12** shows on a row whose Dependabot pull request's checks fail, while your

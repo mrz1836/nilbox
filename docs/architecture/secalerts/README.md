@@ -6,6 +6,7 @@
 
 - [The blast radius](blast-radius.md)
 - [What can't be read, and hiding it](warnings.md)
+- [What follows a sweep: progress, re-reads, a fix's session, and the inbox](follow-through.md)
 
 `internal/secalerts/` is the Security tab's core, behind a Labs switch that is off on every
 install: it reads every open Dependabot, code scanning, and secret scanning alert on the
@@ -88,7 +89,7 @@ the Sweeper has heard a change of the switch, only `changed` keeps it (`heard`),
 settings that raced a quick off and on never loses the sweep the on asks for. The bound
 `CheckNow` waits for a sweep running, then runs a full sweep and returns the status. The
 Sweeper's own loop follows a change of the rules (below), tells the window and the menu bar of
-each change of the switch, and runs the re-reads after a related merge (below).
+each change of the switch, and runs the re-reads after a related merge ([what follows a sweep](follow-through.md)).
 
 A sweep reads, in order:
 
@@ -96,10 +97,13 @@ A sweep reads, in order:
 2. **Dependabot**, in one call of `GitHub.SecurityAlerts` for the repositories in the set (core's
    `secalertsGitHub`, over the client's batched GraphQL read: 50 repositories a query, about a
    point each), with the branches of the fixes not yet resolved (`security_fixes` rows whose
-   `closed_at` is NULL), whose pull requests the answer carries and the sweep records on each fix
-   (`SetFixPull`). Every repository is asked about every sweep, which keeps whether its alerts
-   are on current for nothing, but one GitHub last refused for want of a scope, which only a full
-   sweep asks about again; the query is never skipped for it.
+   `closed_at` is NULL), whose pull requests the answer carries, with their checks and review,
+   and the sweep records on each fix (`SetFixPull`); and with the Dependabot pull requests the
+   open alerts last named that were open then (`dependabotPullNumbers`, `ListDependabotPulls`),
+   read by their numbers in the same query (no connection, so no point more), so one an alert's
+   update stops naming is still known (below). Every repository is asked about every sweep,
+   which keeps whether its alerts are on current for nothing, but one GitHub last refused for
+   want of a scope, which only a full sweep asks about again; the query is never skipped for it.
 3. **Code scanning, secret scanning, and the generic secrets**, one REST read each
    (`CodeScanningAlerts`, `SecretScanningAlerts`), sent with the ETag the list's last answer
    carried, so GitHub answers a free 304 while nothing changed, at most `RestParallel` (4) at once,
@@ -122,17 +126,11 @@ A sweep reads, in order:
    open (`readRadius`, [the blast radius](blast-radius.md)): none read, and none kept, while none
    is.
 
-A re-read after a related merge (below) is a sweep too (`sweepWith` with `only`), of those
+A re-read after a related merge ([what follows a sweep](follow-through.md)) is a sweep too (`sweepWith` with `only`), of those
 repositories alone, so it never syncs the set nor prunes.
 
-A read with no token to read with, or one GitHub refused even after the token was borrowed again
-(`ErrSignedOut`, which core's adapter wraps around `github.ErrNotLoggedIn`, `ErrGHNotFound`, and
-a 401, `github.IsBadCredentials`), stops the sweep, leaving every row as it was. The clones that couldn't be listed,
-no token, or a whole Dependabot query that failed are the sweep's error, which the status words
-(`Status.Error`) and the periodic runner logs; a read that failed on one repository is recorded
-on its row instead, and the sweep logs how many did, with the first one's words. A sweep that
-read emits `event.SecurityUpdated` (below), counting what each read changed once its
-transaction committed.
+Each sweep tells the window how far it has got, and the status says so while it runs ([what
+follows a sweep](follow-through.md#how-far-a-sweep-has-got)).
 
 ### What each read learns
 
@@ -171,7 +169,12 @@ list is off, was refused, or failed. A Dependabot answer whose setting GitHub wo
 (`AlertsSettingUnknown`, as to an account without admin rights) is complete, so such a
 repository's last alert still closes once fixed. A 304 records the open alerts of its list as
 seen again (`TouchAlerts`). An alert listed open again is open again, its first-seen time kept,
-and counts as new. Each sweep's `tally` holds the alerts it found first (each marked when found on
+and counts as new.
+
+An alert's Dependabot pull request is kept once its update stops naming it, as once it merged
+([Dependabot's pull request, kept](follow-through.md#dependabots-pull-request-kept)).
+
+Each sweep's `tally` holds the alerts it found first (each marked when found on
 its list's first read), those GitHub closed (with what they said of themselves), the fixes it
 resolved because their alerts closed, and the related pull requests it found newly merged: a
 fix's, or an open alert's own Dependabot pull request. The event counts the first two; the
@@ -212,7 +215,8 @@ showing, never closed.
   secret's card, the alert's number), its task branch and worktree (the folder the launch made,
   which the rows find its session by), when it launched, its pull request once the sweep found
   it (`pr_number`, `pr_state`, `merged_at`, and `pr_closed_at`, when the sweep first found it
-  closed unmerged), and `closed_at`, which resolves it. Each fix's launch writes its row as its
+  closed unmerged, and its checks' overall state and review decision, `pr_checks` and
+  `pr_review`, `0122_security_fix_checks.sql`), and `closed_at`, which resolves it. Each fix's launch writes its row as its
   session starts (`RecordFix`, below), `worktree` the worktree's absolute folder; the sweep reads
   the unresolved fixes' branches, records their pull requests, and resolves a fix (below). The
   rows compare `worktree` with each session's folder after expanding `~` on both sides
@@ -296,8 +300,11 @@ already holds, asking GitHub nothing (`rows.go`). A view reads, once (`readFacts
 resolved (`security_fixes`), the merges recorded (`security_merges`), the inbox's pull requests
 (`Items`, core's `secalertsItems` over the inbox's snapshot: every list's, each with its head
 branch, whether it comes from a fork, title, checks, review decision, and auto-merge bot), the
-agent sessions that haven't ended (`Sessions`, core's `secalertsSessions` over the sessions'
-list, none while the app doesn't follow sessions), and what Autopilot does on the related pull
+agent sessions (`Sessions`, core's `secalertsSessions` over the sessions' list: every one it
+lists, newest first, those that ended lately included, each with whether its agent is at work,
+`Active`, which core's `activeSession` says of starting, working, needing an approval or an
+answer, and running where it can't be asked how it is, never of idle, failed, or ended; none
+while the app doesn't follow sessions), and what Autopilot does on the related pull
 requests (`Routines`, core's `secalertsRoutines`: a match open on the item, at its step, else
 the routine due to run next there, with its first step and when; none while Autopilot is off,
 as its own settings say). A source that can't be read is logged and says nothing, so the tab
@@ -313,11 +320,11 @@ applies is listed, in the order of `RowState`; the first sets the row's `State` 
 
 | State | What applies | Context |
 |---|---|---|
-| `fixing` | a session running in a fix's task worktree (`paths.Same` with `security_fixes.worktree`), on its repository, its pull request not merged | `Session` (ID, agent, `NeedsYou`, `Since`, `CanFocus`), the fix's `Pull` once known |
-| `session` | a session running on an open related pull request the inbox holds | `Session`, `Pull` ("on #12") |
+| `fixing` | a session at work (`Active`) in a fix's task worktree (`paths.Same` with `security_fixes.worktree`), on its repository, its pull request not merged; once it is idle or ended the row falls through to its pull request | `Session` (ID, agent, `Active`, `NeedsYou`, `Ended`, `Since`, `CanFocus`), the fix's `Pull` once known, which the drawer lists too |
+| `session` | a session at work on an open related pull request the inbox holds | `Session`, `Pull` ("on #12") |
 | `routine` | an Autopilot routine on such a pull request | `Routine` (ID, name, what it does next), `Pull` |
-| `fix-open` | the fix's pull request open | `Pull`: number, page, and, from the inbox's card, its item, title, checks, and review |
-| `dependabot-open` | Dependabot's own pull request open | `Pull`, with `ChecksFailing` (FAILURE or ERROR, for **Fix checks on #12**) and `AutoMergePending` (an auto-merge bot approved it, or GitHub's auto-merge is on) |
+| `fix-open` | the fix's pull request open | `Pull`: its repository, number, page, checks (`Checks`, and `ChecksState`: passing, failing, running, or none) and review, from the inbox's card while it holds it (with its item, which opens the review sheet, and title), else from the sweep's read of the fix's branch |
+| `dependabot-open` | Dependabot's own pull request open | `Pull`, its checks from the inbox, else from the same Dependabot query (`statusCheckRollup`), with `ChecksFailing` (FAILURE or ERROR, for **Fix checks on #12**) and `AutoMergePending` (an auto-merge bot approved it, or GitHub's auto-merge is on) |
 | `bumped` | another pull request bumps the package past the first patched version | `Pull` with `BumpsTo` ("#45 bumps it to 0.31.0") |
 | `waiting` | a related pull request merged, the alert open: waiting for GitHub (code scanning: for the next analysis) | `Pull` with `MergedAt`; `StillWaiting` a day (`WaitingFor`) after the merge |
 | `resolve` | a secret's related pull request merged: a secret never closes on a merge, so its last step is **Resolve on GitHub** | `Pull` |
@@ -329,8 +336,17 @@ applies is listed, in the order of `RowState`; the first sets the row's `State` 
 
 `RowState.Ticked` is `todo` and `dependabot-failed`, which the Fix dialog ticks; `Asks` adds
 `resolve`, which the badge and the menu bar count, since only the user can resolve a secret on
-GitHub. `behind` and `maybe-fixed` are neither: fetching the clone tells. A fix's session stops counting once its pull request merged, and a merge waiting comes
-before Dependabot couldn't, so a fix that merged never reads as to do again.
+GitHub. `behind` and `maybe-fixed` are neither: fetching the clone tells. A fix's session stops
+counting once its pull request merged, and a merge waiting comes before Dependabot couldn't, so
+a fix that merged never reads as to do again.
+
+Whatever its state, each row carries what is under way about it there, for the window's own
+components: `Sessions`, the sessions of its fixes, each in its fix's task worktree, newest first,
+ended ones included (`rowSessions`), which the window finds by ID in its own list of the sessions
+(the one the inbox's cards follow) for its session tag and panel, so the tag rides along once the
+row falls through to its pull request, and `Pulls`, its related pull requests, each once with
+where it stands. Each card sums its rows' (`sumWork`: `Card.Sessions`, `Card.Pulls`), for its
+next move.
 
 ## Fixes launched
 
@@ -396,35 +412,11 @@ resolves none, and a read of a repository with no fix of its kind unresolved as 
 - **Secret scanning:** never closes on a merge. The row reads `resolve` from the merge, and still
   asks, until someone resolves it on GitHub and a read no longer lists it.
 
-## Re-reads after a merge
+## Re-reads, a fix's session, and the inbox
 
-A related pull request merging has its repository read again (`rereads.go`) `RereadFirst` (2
-minutes) after the app learns of it, then every `RereadEvery` (5 minutes) until `RereadFor` (an
-hour), then by the regular sweep alone. The app learns of a merge from the inbox's outcomes
-(core's `securityOutcomes`, the last sink of `outcomesFanOut`, which hands the `Sweeper` every
-`OutcomeMerged`, the inbox's own and the review sheet's merge through the Actor, and every
-`OutcomeSeenClosed` that merged) and from a sweep's own reads (a fix's pull request, or an open
-alert's own Dependabot pull request, newly merged). The Sweeper queues them (`Merged`, which never
-blocks) and its loop keeps those that relate (`relatedMerges`: the fix whose pull request it is,
-the open alert whose update names it, or what a view last related it to, so a bump that left the
-inbox with its merge still counts), recording each in `security_merges` for the rows, and plans
-each repository for the kinds of alert the merge relates to (Dependabot, code scanning; a
-secret's never). A merge recorded already, as the inbox's merge that a sweep then reads merged,
-plans nothing again; one merged `RereadFor` ago or more is recorded and left to the sweep; and a
-new merge into a repository planned keeps its sooner re-read and the later end.
-
-Each round reads, once one repository is due, every repository due within the next
-`RereadEvery` (`rereadPlans.due`), and moves them all to `RereadEvery` from then, so merges heard
-moments or minutes apart share one round, and one Dependabot query a round (about a point),
-twelve an hour, not twelve each. A round is a sweep of those repositories alone (`reread`,
-`sweepWith` with `only`), with code scanning's lists sent with their ETags, so free while
-nothing changed; no secret list. It waits for the sweep
-running, never syncs the set (which would drop the repositories left out) nor prunes, leaves the
-status as the last whole sweep left it, and tells the window and the notices what it found, as a
-sweep does. While the switch is off it reads nothing and returns no repository still waiting,
-so the plans drop; a repository that left the set is read no more. A repository with no alert
-left open of the kinds it was read for is read no more. The waits run on the real clock, in the Sweeper's own
-loop, so the tests run them in a `testing/synctest` bubble.
+A related merge has its repository read again for an hour, a fix whose session stops with no
+pull request known has its repository read once, and the inbox reads the related pull requests
+it doesn't hold: [what follows a sweep](follow-through.md).
 
 ## Related pull requests
 
@@ -511,7 +503,8 @@ Bound through `boundOptions`, each result's lists never nil (`internal/core/boun
   `Disabled`, `Unknown`, `Unreadable` counts, the generic secrets' only while their switch is on),
   `Unreadable` (the rows whose last read didn't list), `AdminOnly`, `Scopes` (`ScopeProblem`: the
   kind, the scopes, the command, GitHub's words), `Hidden`, and `HeldUntil` ([what can't be
-  read](warnings.md)). After a restart, `SweptAt` is the newest read stored until a sweep ends.
+  read](warnings.md)), and `Progress`, how far the sweep reading now has got (above), null while none
+  reads. After a restart, `SweptAt` is the newest read stored until a sweep ends.
 - `SetWarningsHidden(ctx, keys, hidden) (Status, error)`: hides the page's warnings on this Mac,
   or shows them again ([what can't be read](warnings.md)).
 - `CheckNow(ctx) (Status, error)`: a full sweep, then the status; nothing while the switch is off.
@@ -534,9 +527,10 @@ are the blast radius's, null for the rest, their lists never nil; a row's `Admin
 nil.
 
 The closed sets are named string types, all their constants in `enums.go`: `Kind`, `Severity`,
-`List`, `Capability`, `Read`, `Permission`, `Scope`, `Validity`, `PullState`, `TargetOf`, `RowState`,
-`RelatedBy`, `NoticeKind`, and `SortOrder`.
+`List`, `Capability`, `Read`, `Permission`, `Scope`, `Validity`, `PullState`, `ChecksState`,
+`TargetOf`, `RowState`, `RelatedBy`, `NoticeKind`, and `SortOrder`.
 
+`event.SecurityProgress` (`security:progress`) tells how far a sweep has got while it runs (above).
 `event.SecurityUpdated` (`security:updated`, registered in `main_desktop.go`) tells the window
 and the menu bar after each sweep that read, each re-read, each triage, and each change of the
 switch (the Sweeper's loop, `switched`): the open alerts and the cards they make, set aside or
@@ -607,7 +601,9 @@ stand fixtures in for it), `Repos` (`secalertsRepos`), `Settings` (`securitySett
 `securityNoticeKinds`, which `TestEverySecurityNoticeIsAKindOfNotification` holds to
 `notifyprefs.SecurityKinds`); core also hands it the inbox's merges (`securityOutcomes`), the
 clones the user makes (`securityClones`), the fixes the launcher starts (`launchAlerts`, through
-`RecordFix`), and the shell its cards (`ShellSecurity`). It never imports the launcher, the inbox, settings, the
+`RecordFix`), the sessions' changes (`SessionsChanged`), the inbox's refresh for the related pull
+requests it doesn't hold (`Inbox`, `secalertsInbox`), and the shell its cards (`ShellSecurity`). It
+never imports the launcher, the inbox, settings, the
 sessions, the worktrees, core, the desktop shell, the notifications or their kinds, Autopilot,
 localrepos, the budget, the Deps page (manifests), or the menu bar
 (`internal/repoguard/deps_test.go`);

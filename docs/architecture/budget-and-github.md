@@ -373,12 +373,21 @@ and show `gh auth refresh -s <scope>`.
   and `vulnerabilityAlerts(states: OPEN, first: 30)` with each alert's advisory (GHSA ID, summary,
   severity, permalink, CVE identifiers), package and ecosystem, vulnerable range, first patched
   version, manifest path, `vulnerableRequirements`, `dependencyScope`, and `dependabotUpdate`
-  (Dependabot's pull request, or its error's type and title), with each alert's page built from its
-  number (`DependabotAlertURL`); and, for each fix branch `fixBranches` names under the repository's
-  `Key`, the newest pull request from it (`pullRequests(headRefName:, first: 1, orderBy: CREATED_AT
-  DESC)`), one from a fork never taken for the fix's. Measured in November 2026, all 99 repositories
-  of a fleet in one aliased query cost 1 point, so a sweep of 99 without fix branches costs two
-  queries of a point each.
+  (Dependabot's pull request, with its checks' overall state, `statusCheckRollup { state }`, or
+  its error's type and title), with each alert's page built from its number
+  (`DependabotAlertURL`); for each fix branch `fixBranches` names under the repository's `Key`, the
+  newest pull request from it (`pullRequests(headRefName:, first: 1, orderBy: CREATED_AT DESC)`),
+  with its checks' state and `reviewDecision`, one from a fork never taken for the fix's; and each
+  pull request `pulls` names by number under the repository's `Key` (an alert's Dependabot pull
+  request its update may stop naming once it merged), `p0: pullRequest(number:) { number state
+  mergedAt headRefName statusCheckRollup { state } }` under the repository's alias (written by
+  `securityPullField`), into `RepoAlerts.Pulls`. `statusCheckRollup` and `pullRequest(number:)` are
+  objects, no connection, so they cost nothing: validated read-only against GitHub's live schema in
+  November 2026, the query with a fix branch and two pull requests by number cost 1 point, and a
+  number GitHub can't find comes back null with a `NOT_FOUND` whose path is `["r0", "p1"]`, which
+  leaves that pull request out and the read whole (`aboutNumberedPull`), never `Partial`. Measured
+  in November 2026, all 99 repositories of a fleet in one aliased query cost 1 point, so a sweep of
+  99 without fix branches costs two queries of a point each.
   - **How each read went.** Every repository asked about has an answer (`RepoAlerts.Read`):
     `AlertsListed` with its open alerts, none when none are open or its alerts are off (`Enabled`);
     `AlertsRepoNotFound` for one whose alias came back null with a `NOT_FOUND`, or with no error,
@@ -462,4 +471,7 @@ and show `gh auth refresh -s <scope>`.
 
 The fixtures of all three are in `internal/github/githubtest` (`security.go`), written by hand with
 neutral names, since the fleet they were measured on had no alert open. What the Security tab does
-with the reads is in [internal/secalerts](secalerts/README.md).
+with the reads is in [internal/secalerts](secalerts/README.md). A related pull request a sweep finds
+open that the inbox doesn't hold has the inbox refresh once, its own whole refresh counted for
+the inbox's purpose, at most once a sweep, and only for one never handed before ([what follows
+a sweep](secalerts/follow-through.md#pull-requests-the-inbox-doesnt-hold)).
