@@ -717,7 +717,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// A clone the user makes reaches the Security tab's rows at once; the tab is built
 	// further down too.
 	securityCloned := &securityClones{}
-	launch := launcher.NewService(launcher.Config{
+	launch := launcher.NewService(withSecurity(launcher.Config{
 		Items:      launchItems{Store: inboxStore},
 		Settings:   settingsView[launcher.LaunchSettings]{settings: prefs, part: launchSettings},
 		Profiles:   profileStore,
@@ -739,12 +739,8 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		RunFolders: background,
 		TakeOvers:  background,
 		RepoFacts:  repoFacts{store: inboxStore},
-		Alerts:     alertReader,
-		Fixes:      alertReader,
-		Cloned:     securityCloned.Cloned,
-		MayClone:   securityCloned.MayClone,
 		Logger:     logger,
-	})
+	}, alertReader, securityCloned))
 	background.launch, background.maker = launcher.NewBackgrounds(launch), worktreeMaker{maker: worktrees.NewMaker(sweeps)}
 
 	previews := launcher.NewPromptSource(launch)

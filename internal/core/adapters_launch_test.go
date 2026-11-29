@@ -1,17 +1,27 @@
 package core
 
 import (
+	"context"
+	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mrz1836/nilbox/internal/appdata"
+	"github.com/mrz1836/nilbox/internal/inbox"
+	"github.com/mrz1836/nilbox/internal/launchdefaults"
 	"github.com/mrz1836/nilbox/internal/launcher"
+	"github.com/mrz1836/nilbox/internal/launcher/terminal"
 	"github.com/mrz1836/nilbox/internal/prompts"
 	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/secalerts"
+	"github.com/mrz1836/nilbox/internal/settings"
+	"github.com/mrz1836/nilbox/internal/testutil"
 )
 
 func TestTheSecurityTabsKindsAreThePromptLibrarys(t *testing.T) {
@@ -101,8 +111,8 @@ func TestLaunchAlertsRecordsEachFixThatStarts(t *testing.T) {
 	at := time.Date(2026, 11, 28, 9, 30, 0, 0, time.UTC)
 
 	require.NoError(t, reader.RecordFix(t.Context(), launcher.StartedFix{
-		Alert: "code-scanning:acme-org/example-repo#2", Repo: repo.Name{Owner: boundOwner, Repo: boundRepo},
-		Branch: "worktree-sec-clear-text-logging-20261128", Worktree: worktree, At: at,
+		Alert: "code-scanning:acme-org/example-repo#2", Branch: "worktree-sec-clear-text-logging-20261128",
+		Worktree: worktree, At: at,
 	}))
 
 	var kind, group, branch, dir string
@@ -117,4 +127,89 @@ func TestLaunchAlertsRecordsEachFixThatStarts(t *testing.T) {
 
 	require.NoError(t, (&launchAlerts{}).RecordFix(t.Context(), launcher.StartedFix{Alert: "x"}),
 		"no Security tab, nothing to record")
+}
+
+// taskMaker makes a repository's launch's task worktree under root, on its own branch, and
+// records what it was asked.
+type taskMaker struct {
+	root string
+}
+
+func (m taskMaker) PlanWorktree(_ context.Context, req launcher.WorktreeRequest) (launcher.Worktree, error) {
+	return m.task(req), nil
+}
+
+func (m taskMaker) EnsureWorktree(_ context.Context, req launcher.WorktreeRequest) (launcher.Worktree, error) {
+	wt := m.task(req)
+
+	return wt, os.MkdirAll(wt.Path, 0o700)
+}
+
+// task is the task worktree req asks for.
+func (m taskMaker) task(req launcher.WorktreeRequest) launcher.Worktree {
+	return launcher.Worktree{
+		Path: filepath.Join(m.root, req.Task), Branch: "worktree-" + req.Task, Action: launcher.WorktreeCreate,
+		Base: "origin/main", Task: req.Task, DefaultBranch: "main",
+	}
+}
+
+// TestAFixLaunchedThroughCoresWiringIsRecordedOnTheSecurityTab launches a fix of a security
+// alert through the launcher wired as core wires it to the Security tab (withSecurity), and
+// finds its record in security_fixes: the alert read, the task's branch, and its absolute
+// worktree.
+func TestAFixLaunchedThroughCoresWiringIsRecordedOnTheSecurityTab(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	c, _ := seedBound(t)
+	home := testutil.RealTempDir(t)
+	testutil.MakeClaudeDirs(t, home, ".claude", "projects/example-repo/.git")
+
+	promptStore := prompts.NewStore(c.DB, nil)
+	library, err := promptStore.Library(ctx)
+	require.NoError(t, err)
+
+	i := slices.IndexFunc(library.Prompts, func(p prompts.Prompt) bool { return p.StarterKey == prompts.StarterFixCodeScanning })
+	if i < 0 {
+		_, err = prompts.NewService(prompts.Config{Store: promptStore}).AddStarter(ctx, prompts.StarterFixCodeScanning)
+		require.NoError(t, err)
+
+		library, err = promptStore.Library(ctx)
+		require.NoError(t, err)
+
+		i = slices.IndexFunc(library.Prompts, func(p prompts.Prompt) bool { return p.StarterKey == prompts.StarterFixCodeScanning })
+	}
+
+	require.GreaterOrEqual(t, i, 0)
+
+	opener := &scriptOpener{id: terminal.ITerm2}
+	worktrees := filepath.Join(home, "worktrees")
+	cfg := withSecurity(launcher.Config{
+		Items:    launchItems{Store: inbox.NewStore(c.DB, nil)},
+		Settings: settingsView[launcher.LaunchSettings]{settings: settings.NewService(c.DB, c.ProfileStore, home), part: launchSettings},
+		Profiles: c.ProfileStore, Prompts: promptStore, Defaults: launchdefaults.NewStore(c.DB, nil), Git: originGit(),
+		Finder:   testutil.Finder{Paths: map[string]string{claudeID: filepath.Join(home, "bin", claudeID)}},
+		Registry: terminal.NewRegistry(opener), Paths: appdata.NewPaths(filepath.Join(t.TempDir(), "data")),
+		Home: home, Worktrees: taskMaker{root: worktrees}, Trust: trusters(home, nil),
+	}, &launchAlerts{security: c.Security}, &securityClones{})
+
+	res, err := launcher.NewService(cfg).LaunchRepo(ctx, launcher.RepoLaunchRequest{
+		Repo: boundOwner + "/" + boundRepo, Dir: "~/projects/" + boundRepo, PromptID: library.Prompts[i].ID,
+		Alert: "code-scanning:acme-org/example-repo#2",
+	})
+	require.NoError(t, err)
+	require.Nil(t, res.Hold)
+	require.Len(t, opener.opened(), 1, "the session started")
+	assert.Empty(t, res.Notice, "and its fix was recorded")
+
+	var kind, group, branch, dir string
+
+	require.NoError(t, c.DB.QueryRowContext(ctx,
+		`SELECT kind, group_key, task_branch, worktree FROM security_fixes WHERE repo_owner = ? AND repo_name = ?`,
+		boundOwner, boundRepo).Scan(&kind, &group, &branch, &dir))
+	assert.Equal(t, string(secalerts.KindCodeScanning), kind)
+	assert.Equal(t, "CodeQL/go/a", group, "the alert's card")
+	assert.Equal(t, "worktree-"+res.Worktree, branch)
+	assert.True(t, strings.HasPrefix(res.Worktree, "sec-"), "a fix's task: %s", res.Worktree)
+	assert.Equal(t, filepath.Join(worktrees, res.Worktree), dir, "the worktree's absolute folder")
 }

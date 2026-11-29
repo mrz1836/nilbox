@@ -136,6 +136,16 @@ func (r repoFacts) RepoFacts(ctx context.Context, name repo.Name) (launcher.Stor
 	return launcher.StoredRepo(facts), err
 }
 
+// withSecurity is cfg wired to the Security tab: the launcher reads the alert a fix names
+// and records each fix that starts through alerts, and tells clones of each clone it makes
+// and asks it before CloneRepo, each handed the tab's service once it is built.
+func withSecurity(cfg launcher.Config, alerts *launchAlerts, clones *securityClones) launcher.Config {
+	cfg.Alerts, cfg.Fixes = alerts, alerts
+	cfg.Cloned, cfg.MayClone = clones.Cloned, clones.MayClone
+
+	return cfg
+}
+
 // launchAlerts hands the launcher the open security alert a fix of one names, from the
 // Security tab's service, which the launcher never imports, and records each fix that
 // starts there. Its security is set once the Security tab's service is built, after the
