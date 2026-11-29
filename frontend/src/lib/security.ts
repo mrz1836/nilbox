@@ -5,7 +5,10 @@
 import type {
   SecurityAlert,
   SecurityAlertKind,
+  SecurityBlast,
+  SecurityBlastRequirement,
   SecurityCard,
+  SecurityCardBlast,
   SecurityContext,
   SecurityList,
   SecurityRow,
@@ -88,6 +91,7 @@ const stateCounts: Readonly<Record<SecurityRowState, readonly [string, string]>>
   bumped: ['bumped', 'bumped'],
   waiting: ['waiting for GitHub', 'waiting for GitHub'],
   resolve: ['to resolve on GitHub', 'to resolve on GitHub'],
+  behind: ['clone behind', 'clones behind'],
   'dependabot-failed': ['Dependabot couldn’t', 'Dependabot couldn’t'],
   snoozed: ['snoozed', 'snoozed'],
   dismissed: ['dismissed', 'dismissed'],
@@ -104,6 +108,7 @@ export const stateLabels: Readonly<Record<SecurityRowState, string>> = {
   bumped: 'Bumped',
   waiting: 'Waiting for GitHub',
   resolve: 'Resolve on GitHub',
+  behind: 'Clone behind',
   'dependabot-failed': 'Dependabot couldn’t',
   snoozed: 'Snoozed',
   dismissed: 'Dismissed',
@@ -121,6 +126,7 @@ export const stateTones: Readonly<Record<SecurityRowState, Tone>> = {
   bumped: 'muted',
   waiting: 'muted',
   resolve: 'accent',
+  behind: 'muted',
   'dependabot-failed': 'accent',
   snoozed: 'muted',
   dismissed: 'muted',
@@ -228,7 +234,9 @@ export interface TrackStep {
 }
 
 // rowStage is how far a row's fix has come: 0 nothing, 1 someone on it, 2 a pull request
-// open, 3 merged, waiting for GitHub (or, for a secret, for the user to resolve it).
+// open, 3 merged, waiting for GitHub (or, for a secret, for the user to resolve it). A
+// clone behind an alert GitHub closed has no fix of its own under way, so the track leaves
+// it out (onTrack).
 function rowStage(state: SecurityRowState): number {
   switch (state) {
     case 'fixing':
@@ -252,7 +260,7 @@ function rowStage(state: SecurityRowState): number {
 // request's step fails while one's checks fail, and the merge's is held while a secret
 // waits to be resolved on GitHub.
 export function cardTrack(card: SecurityCard): TrackStep[] {
-  const stages = card.rows.map((r) => rowStage(r.state))
+  const stages = card.rows.filter(onTrack).map((r) => rowStage(r.state))
   const failing = card.rows.some((r) => r.context.pull?.checksFailing === true)
   const resolve = card.rows.some((r) => r.state === 'resolve')
   const lookOf = (stage: number): TrackLook => {
@@ -276,6 +284,12 @@ export function cardTrack(card: SecurityCard): TrackStep[] {
     { step: 'pull', look: lookOf(2) },
     { step: 'merge', look: lookOf(3) },
   ]
+}
+
+// onTrack reports a row the track follows: every one but a clone behind an alert GitHub
+// closed, which fetching clears, not a fix.
+function onTrack(row: SecurityRow): boolean {
+  return row.state !== 'behind'
 }
 
 // trackSentence says a card's track in words, for a screen reader and its tooltip.
@@ -328,8 +342,14 @@ function checksWords(ctx: SecurityContext): string {
 }
 
 // contextLine words one context of a row, for a card of kind: what is happening about its
-// alerts there.
-export function contextLine(ctx: SecurityContext, kind: SecurityAlertKind, stillWaiting = false): ContextLine {
+// alerts there. A row the clones alone raise (clone) has no alert for GitHub to close: once
+// its fix merged, it clears when the clone has fetched the fix.
+export function contextLine(
+  ctx: SecurityContext,
+  kind: SecurityAlertKind,
+  stillWaiting = false,
+  clone = false,
+): ContextLine {
   const pull = pullWords(ctx)
   const on = pull === '' ? '' : `on ${pull}`
 
@@ -355,6 +375,13 @@ export function contextLine(ctx: SecurityContext, kind: SecurityAlertKind, still
     case 'bumped':
       return { text: `${pull} bumps it to ${ctx.pull?.bumpsTo ?? ''}`.trim(), detail: ctx.pull?.title ?? '' }
     case 'waiting':
+      if (clone) {
+        return {
+          text: `${pull} merged · clears once your clone has fetched it`,
+          detail: stillWaiting ? 'Your clone still requires it after a day' : '',
+        }
+      }
+
       return {
         text: `${pull} merged · waiting for ${kind === 'code-scanning' ? 'the next analysis' : 'GitHub to close the alert'}`,
         detail: stillWaiting ? 'Still waiting after a day' : '',
@@ -364,6 +391,8 @@ export function contextLine(ctx: SecurityContext, kind: SecurityAlertKind, still
         text: `${pull} merged · resolve the alert on GitHub`,
         detail: 'A secret never closes on a merge: mark it revoked on GitHub',
       }
+    case 'behind':
+      return { text: 'Fixed on GitHub · your clone is behind', detail: '' }
     case 'dependabot-failed':
       return { text: ctx.dependabotError?.title ?? 'It opened no pull request', detail: '' }
     case 'snoozed':
@@ -394,6 +423,62 @@ export function alertWhere(alert: SecurityAlert): string {
   const line = alert.location.startLine > 0 ? `:${String(alert.location.startLine)}` : ''
 
   return `${alert.location.path}${line}${alert.moreLocations ? ' and more places' : ''}`
+}
+
+// bareVersion is a version as an advisory writes one, without go.mod's leading v: 0.30.0.
+export function bareVersion(version: string): string {
+  return version.replace(/^v/, '')
+}
+
+// requirementWhere says where a clone requires an advisory's package: "go.mod requires
+// 0.30.0", "tools/go.mod requires 0.29.0 · indirect".
+export function requirementWhere(req: SecurityBlastRequirement): string {
+  return `${req.manifestPath} requires ${bareVersion(req.version)}${req.indirect ? ' · indirect' : ''}`
+}
+
+// blastWhere says where a row the clones alone raise requires the package: its shallowest
+// go.mod's, and how many more do; '' for none.
+export function blastWhere(blast: SecurityBlast): string {
+  const first = blast.requires[0]
+
+  if (first === undefined) {
+    return ''
+  }
+
+  const more = blast.requires.length - 1
+
+  return `${requirementWhere(first)}${more > 0 ? ` and ${counted(more, 'more go.mod', 'more go.mod files')}` : ''}`
+}
+
+// blastLine is what a row the clones alone raise says in a few words: "No alert, but the
+// clone requires 0.30.0", with no alert of the advisory on GitHub there.
+export function blastLine(blast: SecurityBlast): string {
+  const first = blast.requires[0]
+
+  return first === undefined
+    ? 'No alert, but the clone requires a version it covers'
+    : `No alert, but the clone requires ${bareVersion(first.version)}`
+}
+
+// cardBlastLines say what a Go advisory's card learned of the clones with no alert of it:
+// how many were checked, and those left out, the repositories with no clone, those whose
+// clone couldn't be read, and a range that can't be read, each a sentence.
+export function cardBlastLines(blast: SecurityCardBlast): string[] {
+  const names = (repos: readonly string[]) =>
+    repos.length <= 3 ? repos.join(', ') : `${repos.slice(0, 3).join(', ')} and ${formatCount(repos.length - 3)} more`
+
+  return [
+    `Your clones without an alert: ${formatCount(blast.checked)} checked, from origin’s default branch, no request to GitHub.`,
+    blast.uncloned.length > 0
+      ? `${counted(blast.uncloned.length, 'repository has', 'repositories have')} no clone, so ${blast.uncloned.length === 1 ? 'it isn’t' : 'they aren’t'} checked: ${names(blast.uncloned)}.`
+      : '',
+    blast.unread.length > 0
+      ? `${counted(blast.unread.length, 'clone', 'clones')} couldn’t be told: ${names(blast.unread)}.`
+      : '',
+    blast.rangeProblem !== ''
+      ? `The range “${blast.rangeProblem}” can’t be read, so no clone is checked against it.`
+      : '',
+  ].filter((l) => l !== '')
 }
 
 // secretFlags are what a leaked secret's alert says of where it went, each a chip.

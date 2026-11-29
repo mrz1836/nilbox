@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
 import type { SecurityContext } from '../platform'
-import { securityAlert, securityCard, securityRow, securityStatus, securityView } from '../test/fixtures'
+import { blastRow, securityAlert, securityCard, securityRow, securityStatus, securityView } from '../test/fixtures'
 import {
   alertWhere,
   asks,
   badgeTitle,
+  blastLine,
+  blastWhere,
   capabilityLine,
+  cardBlastLines,
   cardEdge,
   cardLine,
   cardTrack,
@@ -168,6 +171,59 @@ describe('the Security tab’s words', () => {
     expect(contextLine(context('snoozed', { snoozedUntil: '2026-12-01T09:00:00Z' }), 'dependabot').text).toMatch(
       /^On this Mac, until /,
     )
+  })
+
+  it('words a row the clones alone raise: no alert, the clone behind, and a merge its clone hasn’t fetched', () => {
+    const blast = blastRow().blast
+    const first = blast?.requires[0]
+
+    if (blast === null || first === undefined) {
+      throw new Error('a row the clones raise has its blast')
+    }
+
+    expect(blastLine(blast)).toBe('No alert, but the clone requires 0.30.0')
+    expect(blastWhere(blast)).toBe('go.mod requires 0.30.0')
+    expect(
+      blastWhere({
+        ...blast,
+        requires: [{ ...first, manifestPath: 'tools/go.mod', version: 'v0.29.0', indirect: true }, first],
+      }),
+    ).toBe('tools/go.mod requires 0.29.0 · indirect and 1 more go.mod')
+    expect(blastLine({ ...blast, requires: [] })).toBe('No alert, but the clone requires a version it covers')
+
+    expect(contextLine(context('behind'), 'dependabot').text).toBe('Fixed on GitHub · your clone is behind')
+    expect(asks('behind')).toBe(false)
+    expect(contextLine(context('waiting', { pull: pull(41, 'fix') }), 'dependabot', true, true)).toEqual({
+      text: '#41 merged · clears once your clone has fetched it',
+      detail: 'Your clone still requires it after a day',
+    })
+  })
+
+  it('says what a Go advisory learned of the clones without an alert, and what it left out', () => {
+    expect(
+      cardBlastLines({ readAt: '2026-11-28T09:00:00Z', checked: 96, uncloned: [], unread: [], rangeProblem: '' }),
+    ).toEqual(['Your clones without an alert: 96 checked, from origin’s default branch, no request to GitHub.'])
+    expect(
+      cardBlastLines({
+        readAt: '2026-11-28T09:00:00Z',
+        checked: 2,
+        uncloned: ['acme-org/infra'],
+        unread: ['acme-org/a', 'acme-org/b', 'acme-org/c', 'acme-org/d'],
+        rangeProblem: '~> 1.2',
+      }).slice(1),
+    ).toEqual([
+      '1 repository has no clone, so it isn’t checked: acme-org/infra.',
+      '4 clones couldn’t be told: acme-org/a, acme-org/b, acme-org/c and 1 more.',
+      'The range “~> 1.2” can’t be read, so no clone is checked against it.',
+    ])
+  })
+
+  it('leaves a clone behind off the track, which follows the fixes', () => {
+    const behind = securityRow({ name: 'site', state: 'behind', context: context('behind') })
+    const failed = securityRow({ state: 'dependabot-failed', context: context('dependabot-failed') })
+
+    expect(cardTrack(securityCard({ rows: [failed, behind] })).map((s) => s.look)).toEqual(['none', 'none', 'none'])
+    expect(cardTrack(securityCard({ rows: [behind] })).map((s) => s.look)).toEqual(['ok', 'ok', 'ok'])
   })
 
   it('says where an alert is, and never the secret', () => {

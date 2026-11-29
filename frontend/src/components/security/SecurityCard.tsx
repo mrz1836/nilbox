@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
 import {
+  cardBlastLines,
   cardEdge,
   cardLine,
   cardTrack,
@@ -120,13 +121,18 @@ interface Triage {
 
 // setAsideOf is what a card's menu sets aside: the whole card, its advisory or rule on
 // every repository; or, for a card of one repository in the Repo and Org orders (perRepo),
-// that repository's alerts alone, which its toast says. The whole card stays a click away
-// in the Level and Recent orders.
-function setAsideOf(card: SecurityCard, perRepo: boolean): Triage {
+// that repository's alerts alone, which its toast says; null for such a card of a row the
+// clones alone raise, which has no alert of its own to set aside. The whole card stays a
+// click away in the Level and Recent orders.
+function setAsideOf(card: SecurityCard, perRepo: boolean): Triage | null {
   const row = card.rows[0]
 
   if (!perRepo || row === undefined) {
     return { targets: [{ of: 'card', key: card.key }], name: whatFixes(card) }
+  }
+
+  if (row.alerts.length === 0) {
+    return null
   }
 
   return {
@@ -186,7 +192,7 @@ function triageItems(card: SecurityCard, tab: SecurityTab, perRepo: boolean, act
         ]
   }
 
-  const { targets, name } = setAsideOf(card, perRepo)
+  const aside = setAsideOf(card, perRepo)
   // fixRow is the first row the Fix dialog may tick, when the card's next move isn't Fix…
   // already: a fix's pull request open, a bump, or a merge GitHub hasn't closed the alert
   // after in a day, which may each never close it.
@@ -205,6 +211,10 @@ function triageItems(card: SecurityCard, tab: SecurityTab, perRepo: boolean, act
           },
         ]
 
+  if (aside === null) {
+    return [...fixItems, { ...open, divided: fixItems.length > 0 }]
+  }
+
   return [
     ...fixItems,
     ...snoozeChoices.map((days, i) => ({
@@ -212,7 +222,7 @@ function triageItems(card: SecurityCard, tab: SecurityTab, perRepo: boolean, act
       label: `Snooze for ${snoozeLength(days)}`,
       hint: days === actions.snoozeDays ? 'Default' : undefined,
       onSelect: () => {
-        actions.onSnooze(targets, name, days)
+        actions.onSnooze(aside.targets, aside.name, days)
       },
     })),
     {
@@ -220,7 +230,7 @@ function triageItems(card: SecurityCard, tab: SecurityTab, perRepo: boolean, act
       divided: true,
       title: 'GitHub never hears: the alert stays open there',
       onSelect: () => {
-        actions.onDismiss(targets, name)
+        actions.onDismiss(aside.targets, aside.name)
       },
     },
     open,
@@ -245,7 +255,9 @@ export interface SecurityCardViewProps {
 // secret whether it still works and where it leaked), one line of why from its counts,
 // the track of where its fix stands, its next move with the agent's session beside it, and
 // its menu (Snooze, Dismiss, Bring back, Open on GitHub); then a row per repository, each
-// unfolding into its drawer. Never the secret itself.
+// unfolding into its drawer, and, on a Go advisory's card, what its clones without an alert
+// said (its blast radius: how many were checked, and those left out). Never the secret
+// itself.
 export function SecurityCardView({ card, tab, actions, perRepo = false, highlighted = false }: SecurityCardViewProps) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
   const move = nextMove(card, tab, actions)
@@ -347,6 +359,13 @@ export function SecurityCardView({ card, tab, actions, perRepo = false, highligh
           )
         })}
       </ul>
+      {card.blast !== null && (
+        <div data-blast-card className="mt-1.5 flex flex-col gap-0.5 pl-1.5 text-xs text-muted">
+          {cardBlastLines(card.blast).map((l) => (
+            <p key={l}>{l}</p>
+          ))}
+        </div>
+      )}
     </li>
   )
 }

@@ -75,6 +75,34 @@ export interface Alert {
 }
 
 /**
+ * Blast is what a row the clones alone raised says, on a Go advisory's card, of a
+ * repository with no open alert of it: its key, which a fix's launch names it by in place
+ * of an alert's (dependabot:owner/name@GHSA-...), what was read of its clone (as in
+ * "origin/main"), and each go.mod there that requires the package at a version the
+ * advisory covers, the shallowest first.
+ */
+export interface Blast {
+    "key": string;
+    "tip": string;
+    "requires": BlastRequirement[] | null;
+}
+
+/**
+ * BlastRequirement is one go.mod of a clone that requires an advisory's package at a
+ * version it covers: the go.mod's path, the module it requires and the version the build
+ * uses (as go.mod writes it, as in v0.30.0), whether it is only // indirect, and the range
+ * it is in and the first version that fixes it ("" when none does).
+ */
+export interface BlastRequirement {
+    "manifestPath": string;
+    "module": string;
+    "version": string;
+    "indirect": boolean;
+    "vulnerableRange": string;
+    "patchedVersion": string;
+}
+
+/**
  * Card is the alerts one fix clears: a Dependabot advisory, or a code scanning rule, on
  * every repository it is raised on, a row each; or one leaked secret on one repository.
  */
@@ -150,9 +178,36 @@ export interface Card {
     "dismissedAt": string;
 
     /**
-     * Rows are its repositories, worst first, then the newest, then by name.
+     * Rows are its repositories, worst first, then the newest, then by name: those GitHub
+     * raised an alert on, and, on a Go advisory's card, those the clones alone raise
+     * (Row.Blast), after the alerts of their level.
      */
     "rows": Row[] | null;
+
+    /**
+     * Blast is what a Go advisory's card says of the clones checked for the repositories
+     * without an alert of it (its blast radius: when they were read, how many were checked,
+     * and those left out), nil for any other card, before the clones were read, and on a
+     * card of one repository in the Repo and Org orders.
+     */
+    "blast": CardBlast | null;
+}
+
+/**
+ * CardBlast is what a Go advisory's card says of the clones checked for it: when they were
+ * read; how many repositories without an alert of it were checked; the repositories with
+ * no clone, which are left out, and those whose clone couldn't be read or told (read at
+ * HEAD, a go.mod that couldn't be read, a requirement of the package whose version the
+ * go.mod alone can't tell, or a range that can't be read), each as owner/name; and the
+ * first of the advisory's ranges that can't be read, "" when each could, which no clone
+ * is checked against.
+ */
+export interface CardBlast {
+    "readAt": string;
+    "checked": number;
+    "uncloned": string[] | null;
+    "unread": string[] | null;
+    "rangeProblem": string;
 }
 
 /**
@@ -592,9 +647,19 @@ export interface Row {
     "developmentOnly": boolean;
 
     /**
-     * Alerts are its alerts, worst first, then by number.
+     * Alerts are its alerts, worst first, then by number: none on a row the clones alone
+     * raise (Blast).
      */
     "alerts": Alert[] | null;
+
+    /**
+     * Blast is a row no alert of GitHub's is behind, which the clones alone raise on a Go
+     * advisory's card: a repository with no open alert of it whose clone requires its
+     * package at a version it covers, its key for a fix's launch and each go.mod that does;
+     * nil for a row of GitHub's alerts. With an alert of it GitHub closed there, the row is
+     * RowBehind; otherwise its state is what is happening about it, to do when nothing is.
+     */
+    "blast": Blast | null;
 }
 
 /**
@@ -602,7 +667,7 @@ export interface Row {
  * its alerts there, from what the app already knows (Row.Context). The first of these that
  * applies, in this order, sets it; the others that apply are the row's Lines.
  */
-export type RowState = "fixing" | "session" | "routine" | "fix-open" | "dependabot-open" | "bumped" | "waiting" | "resolve" | "dependabot-failed" | "snoozed" | "dismissed" | "todo";
+export type RowState = "fixing" | "session" | "routine" | "fix-open" | "dependabot-open" | "bumped" | "waiting" | "resolve" | "behind" | "dependabot-failed" | "snoozed" | "dismissed" | "todo";
 
 /**
  * The values of RowState, by the names of their Go constants.
@@ -657,6 +722,14 @@ export const RowState = {
     RowResolve: "resolve",
 
     /**
+     * RowBehind is a row the clones alone raise (Row.Blast) on a repository whose alert of
+     * the advisory GitHub closed, while its clone, at origin's default branch as it last
+     * fetched it, still requires a version the advisory covers: fixed on GitHub, the clone
+     * behind. It never asks, and is never ticked: fetching the clone clears it.
+     */
+    RowBehind: "behind",
+
+    /**
      * RowDependabotFailed is Dependabot saying it couldn't open a pull request for the
      * alert: to do, and ticked for Fix.
      */
@@ -670,7 +743,8 @@ export const RowState = {
     RowDismissed: "dismissed",
 
     /**
-     * RowToDo is a row nothing above applies to: to do, ticked for Fix.
+     * RowToDo is a row nothing above applies to: to do, ticked for Fix, a row the clones
+     * alone raise (Row.Blast) with no alert of the advisory there included.
      */
     RowToDo: "todo",
 } as const;

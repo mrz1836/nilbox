@@ -198,6 +198,7 @@ import type {
   SecurityCard,
   SecurityChipInfo,
   SecurityRelated,
+  SecurityPull,
   SecurityRow,
   SecurityStatus,
   SecurityView,
@@ -1996,8 +1997,10 @@ export function securityCard(overrides: Partial<SecurityCard> = {}, alerts = [se
         stillWaiting: false,
         developmentOnly: false,
         alerts,
+        blast: null,
       },
     ],
+    blast: null,
     ...overrides,
   }
 }
@@ -2069,8 +2072,60 @@ export function securityRow(overrides: Partial<SecurityRow> = {}, alerts = [secu
     stillWaiting: false,
     developmentOnly: false,
     alerts,
+    blast: null,
     ...overrides,
   }
+}
+
+// securityPull is a pull request a row relates to: the fix's #123, open, unless overrides
+// says otherwise.
+export function securityPull(overrides: Partial<SecurityPull> = {}): SecurityPull {
+  return {
+    number: 123,
+    url: 'https://github.com/acme-org/example-repo/pull/123',
+    state: 'open',
+    by: 'fix',
+    mergedAt: '',
+    itemId: 0,
+    title: '',
+    checks: '',
+    checksFailing: false,
+    review: '',
+    autoMergePending: false,
+    mergeBot: '',
+    bumpsTo: '',
+    ...overrides,
+  }
+}
+
+// blastRow is a row the clones alone raise on owner/name: no alert of the advisory there,
+// its clone's go.mod requiring golang.org/x/net 0.30.0, to do.
+export function blastRow(overrides: Partial<SecurityRow> = {}): SecurityRow {
+  const name = overrides.name ?? 'billing'
+
+  return securityRow(
+    {
+      name,
+      read: 'disabled',
+      newestAt: '',
+      blast: {
+        key: `dependabot:acme-org/${name}@GHSA-2c6m-9xrv-q8fj`,
+        tip: 'origin/main',
+        requires: [
+          {
+            manifestPath: 'go.mod',
+            module: 'golang.org/x/net',
+            version: 'v0.30.0',
+            indirect: false,
+            vulnerableRange: '< 0.31.0',
+            patchedVersion: '0.31.0',
+          },
+        ],
+      },
+      ...overrides,
+    },
+    [],
+  )
 }
 
 // securityStatus is the Security tab's sweep, on, having read three repositories, nothing

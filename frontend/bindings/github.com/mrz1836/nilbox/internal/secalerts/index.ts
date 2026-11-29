@@ -23,7 +23,10 @@ export {
 export type {
     Advisory,
     Alert,
+    Blast,
+    BlastRequirement,
     Card,
+    CardBlast,
     Chip,
     Context,
     DependabotError,

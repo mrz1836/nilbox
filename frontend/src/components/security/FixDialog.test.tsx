@@ -9,6 +9,7 @@ import { renderAt } from '../../test/clock'
 import {
   agents,
   alertDefaults,
+  blastRow,
   claudeAgent,
   codexAgent,
   cloneTarget,
@@ -393,6 +394,48 @@ describe('FixDialog', () => {
       expect.objectContaining({ repo: 'acme-org/api', alert: 'dependabot:acme-org/api#7', profile: '' }),
     )
     expect(platform.cloneRepository).not.toHaveBeenCalled()
+  })
+
+  it('ticks a row the clones alone raise, launches it by its own key, and holds a clone behind', async () => {
+    platform.launchRepo.mockResolvedValue(started())
+    const behind = blastRow({
+      name: 'site',
+      state: 'behind',
+      context: { state: 'behind', pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
+    })
+    const { dialog, onClose } = open(advisory([row('example-repo', 'todo'), blastRow(), behind]))
+
+    const billing = dialog.querySelector('[data-fix-row="acme-org/billing"]')
+
+    if (!(billing instanceof HTMLElement)) {
+      throw new Error('the row the clones raise is listed')
+    }
+
+    expect(box(dialog, 'billing')).toBeChecked()
+    expect(within(billing).getByText('go.mod requires 0.30.0')).toBeInTheDocument()
+    expect(box(dialog, 'site')).toBeDisabled()
+    expect(box(dialog, 'site')).not.toBeChecked()
+    expect(
+      within(dialog).getByText('Not ticked: Fixed on GitHub: fetch your clone, and the row clears.'),
+    ).toBeInTheDocument()
+
+    await userEvent.click(await openButton(dialog, 'Open 2 in Claude'))
+
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledOnce()
+    })
+    expect(platform.launchRepo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        repo: 'acme-org/billing',
+        dir: '~/projects/billing',
+        promptId: 32,
+        alert: 'dependabot:acme-org/billing@GHSA-2c6m-9xrv-q8fj',
+      }),
+    )
+    expect(platform.launchRepo.mock.calls.map(([req]) => req.repo)).toEqual([
+      'acme-org/example-repo',
+      'acme-org/billing',
+    ])
   })
 
   it('shows a hold and a busy clone on their rows, starts the others, and starts a held one once confirmed', async () => {

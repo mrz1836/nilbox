@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { SecurityTab } from '../../lib/security'
 import type { SecurityCard, SecurityContext, SecurityPull, SecurityRow } from '../../platform'
 import { isoAgo, renderAt } from '../../test/clock'
-import { securityAlert, securityCard, securityRow } from '../../test/fixtures'
+import { blastRow, securityAlert, securityCard, securityRow } from '../../test/fixtures'
 import { platform } from '../../test/platform'
 import { openPullWith, SecurityCardView } from './SecurityCard'
 import type { SecurityActions } from './SecurityRow'
@@ -399,6 +399,89 @@ describe('SecurityCardView’s rows', () => {
       ],
       'golang.org/x/net: excessive memory use in an HTTP/2 server on acme-org/web',
     )
+  })
+
+  it('shows a row the clones alone raise: no alert, what its clone requires, and Fix… to do', async () => {
+    const onFix = vi.fn()
+    const card = securityCard({
+      repos: 2,
+      states: [{ state: 'todo', count: 2 }],
+      toDo: 2,
+      advisory: {
+        ghsa: 'GHSA-2c6m-9xrv-q8fj',
+        cves: [],
+        summary: 'Excessive memory use',
+        url: 'https://github.com/advisories/GHSA-2c6m-9xrv-q8fj',
+        package: 'golang.org/x/net',
+        ecosystem: 'GO',
+        vulnerableRange: '< 0.31.0',
+        patchedVersion: '0.31.0',
+      },
+      rows: [securityRow(), blastRow()],
+      blast: { readAt: '2026-11-28T09:00:00Z', checked: 3, uncloned: ['acme-org/infra'], unread: [], rangeProblem: '' },
+    })
+    showCard(card, actions({ onFix }))
+
+    const row = document.querySelector('[data-row="acme-org/billing"]')
+
+    if (!(row instanceof HTMLElement)) {
+      throw new Error('the row the clones raise is drawn')
+    }
+
+    expect(within(row).getByText('No alert')).toHaveAttribute(
+      'title',
+      expect.stringMatching(/^Dependabot alerts are off/),
+    )
+    expect(within(row).getByText('No alert, but the clone requires 0.30.0')).toBeInTheDocument()
+    expect(screen.getByText(/^Your clones without an alert: 3 checked/)).toBeInTheDocument()
+    expect(screen.getByText('1 repository has no clone, so it isn’t checked: acme-org/infra.')).toBeInTheDocument()
+
+    await userEvent.click(within(row).getByRole('button', { name: 'Fix…' }))
+    expect(onFix).toHaveBeenCalledExactlyOnceWith(card, 'acme-org/billing')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/billing' }))
+    const drawer = row.querySelector('[data-blast]')
+
+    if (!(drawer instanceof HTMLElement)) {
+      throw new Error('the drawer says what the clone requires')
+    }
+
+    expect(
+      within(drawer).getByText('GitHub raised no alert here, but your clone requires a version the advisory covers.'),
+    ).toBeInTheDocument()
+    expect(within(drawer).getByText('covered by < 0.31.0')).toBeInTheDocument()
+    expect(within(drawer).getByText(/Dependabot alerts are off on this repository/)).toBeInTheDocument()
+    expect(within(row).queryByRole('list', { name: /alert/ })).not.toBeInTheDocument()
+
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Open the advisory' }))
+    expect(platform.openExternal).toHaveBeenCalledWith('https://github.com/advisories/GHSA-2c6m-9xrv-q8fj')
+  })
+
+  it('says a clone behind an alert GitHub closed is behind, and offers no Fix… on it', () => {
+    const behind = blastRow({ name: 'site', state: 'behind', context: ctx('behind'), read: 'listed' })
+    showCard(
+      securityCard({ rows: [behind], states: [{ state: 'behind', count: 1 }], toDo: 0, asks: false }),
+      actions({ onFix: vi.fn() }),
+    )
+
+    const row = document.querySelector('[data-row="acme-org/site"]')
+
+    if (!(row instanceof HTMLElement)) {
+      throw new Error('the row is drawn')
+    }
+
+    expect(within(row).getByText('Fixed on GitHub · your clone is behind')).toBeInTheDocument()
+    expect(within(row).queryByText('No alert')).not.toBeInTheDocument()
+    expect(within(row).queryByRole('button', { name: 'Fix…' })).not.toBeInTheDocument()
+  })
+
+  it('offers no triage of its own on a card of the Repo order for a row the clones alone raise', async () => {
+    showCard(securityCard({ rows: [blastRow()] }), actions({ onFix: vi.fn() }), 'open', true)
+
+    await userEvent.click(screen.getByRole('button', { name: /^More for golang/ }))
+    expect(screen.queryByRole('menuitem', { name: /^Snooze/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Dismiss on this Mac' })).not.toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Open on GitHub' })).toBeInTheDocument()
   })
 
   it('offers no Clone it on a sample repository', async () => {

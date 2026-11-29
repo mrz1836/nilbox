@@ -45,8 +45,11 @@ export function Dismiss(targets: $models.Target[] | null): $CancellablePromise<$
 
 /**
  * OpenAlert returns the open alert with key, as the Security tab names it (Alert.Key), with
- * what its card says of it. It asks GitHub nothing, and finds nothing while the switch is
- * off.
+ * what its card says of it; or, for the key of a row the clones alone raise (Blast.Key),
+ * that advisory on that repository, while the row stands: no alert of it open or closed
+ * there, and its clone requiring the package at a version it covers, its manifest and the
+ * version it requires for the alert's, and the advisory's range it is in. It asks GitHub
+ * nothing, runs nothing, and finds nothing while the switch is off.
  */
 export function OpenAlert(key: string): $CancellablePromise<$models.OpenAlert> {
     return $Call.ByID(3839312566, key);

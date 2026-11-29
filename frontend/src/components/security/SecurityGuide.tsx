@@ -87,11 +87,38 @@ function guideRow(now: Date, name: string, state: SecurityRow['state'], pinned =
         pushProtectionBypassed: false,
       },
     ],
+    blast: null,
+  }
+}
+
+// guideBlastRow is the sample's row the clones alone raise, on acme-org/name: no alert
+// there, the clone's go.mod requiring a version the advisory covers, to do.
+function guideBlastRow(now: Date, name: string): SecurityRow {
+  return {
+    ...guideRow(now, name, 'todo'),
+    read: 'disabled',
+    newestAt: '',
+    alerts: [],
+    blast: {
+      key: `dependabot:acme-org/${name}@GHSA-guid-e000-0001`,
+      tip: 'origin/main',
+      requires: [
+        {
+          manifestPath: 'go.mod',
+          module: 'golang.org/x/net',
+          version: 'v0.30.0',
+          indirect: false,
+          vulnerableRange: '< 0.31.0',
+          patchedVersion: '0.31.0',
+        },
+      ],
+    },
   }
 }
 
 // guideCard is the guide's sample: an advisory on three repositories, one fixing, one with
-// Dependabot's pull request, and one pinned without a clone, to do.
+// Dependabot's pull request, and one pinned without a clone, to do; and a fourth with no
+// alert whose clone requires a version it covers, to do.
 export function guideCard(now: Date): SecurityCard {
   return {
     key: 'dependabot:GHSA-guid-e000-0001',
@@ -112,14 +139,14 @@ export function guideCard(now: Date): SecurityCard {
     },
     rule: null,
     secret: null,
-    repos: 3,
+    repos: 4,
     alerts: 3,
     states: [
       { state: 'fixing', count: 1 },
       { state: 'dependabot-open', count: 1 },
-      { state: 'todo', count: 1 },
+      { state: 'todo', count: 2 },
     ],
-    toDo: 1,
+    toDo: 2,
     asks: true,
     newestAt: guideTime(now, 5),
     firstSeenAt: guideTime(now, 5),
@@ -129,7 +156,9 @@ export function guideCard(now: Date): SecurityCard {
       guideRow(now, 'api', 'fixing'),
       guideRow(now, 'tools', 'dependabot-open'),
       guideRow(now, 'infra', 'todo', true),
+      guideBlastRow(now, 'billing'),
     ],
+    blast: { readAt: guideTime(now, 0.5), checked: 1, uncloned: [], unread: [], rangeProblem: '' },
   }
 }
 
@@ -171,6 +200,10 @@ const legend: readonly { part: string; says: string }[] = [
   {
     part: 'The rows',
     says: 'One per repository: its state and what is happening there. Unfold a row for its session, its pull requests, why Dependabot couldn’t, and each alert, which you can snooze or dismiss on this Mac alone.',
+  },
+  {
+    part: 'No alert',
+    says: 'A Go advisory also checks your other clones, from their own git alone: one whose go.mod requires a version it covers gets a row though GitHub raised no alert there (its alerts off, or not raised yet), to do like any other; one whose alert GitHub closed while the clone still requires it reads “your clone is behind” until you fetch it. Repositories with no clone aren’t checked, and the card says so.',
   },
 ]
 

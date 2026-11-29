@@ -42,7 +42,8 @@ const isRowValue: ReadonlySet<string> = new Set(['todo'])
 
 // cardHay folds what a card says into the text its words match: its title and what fixes
 // it, the advisory's IDs and summary, the rule, the secret's type, and each row's
-// repository and alerts' places and messages. Each card is folded once.
+// repository and alerts' places and messages, or what its clone requires. Each card is
+// folded once.
 const cardHay = weakCache((card: SecurityCard): string =>
   haystack([
     card.title,
@@ -58,6 +59,7 @@ const cardHay = weakCache((card: SecurityCard): string =>
     ...card.rows.flatMap((r) => [
       repoName(r),
       ...r.alerts.flatMap((a) => [a.manifestPath, a.location?.path ?? '', a.message]),
+      ...(r.blast?.requires ?? []).flatMap((q) => [q.manifestPath, q.module]),
     ]),
   ]),
 )

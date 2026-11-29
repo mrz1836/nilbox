@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { SecurityCard, SecuritySection } from '../platform'
-import { securityAlert, securityCard, securityRow } from '../test/fixtures'
+import { blastRow, securityAlert, securityCard, securityRow } from '../test/fixtures'
 import { filterSecurity, securitySuggestions } from './securityFilter'
 
 // cards are a list's cards: a critical advisory on two repositories, one to do and one with
@@ -144,6 +144,19 @@ describe('filterSecurity', () => {
     expect(filterSecurity(headed, 'kind:code')?.sections.map((s) => [s.heading, s.pinned])).toEqual([
       ['acme-org/api', true],
     ])
+  })
+
+  it('finds a row the clones alone raise by its repository, its state, and what its clone requires', () => {
+    const card = securityCard({
+      rows: [securityRow({ name: 'web' }), blastRow({ name: 'billing' })],
+      repos: 2,
+    })
+    const sections: SecuritySection[] = [{ heading: '', pinned: false, cards: [card] }]
+    const rowsOf = (src: string) => filterSecurity(sections, src)?.sections[0]?.cards[0]?.rows.map((r) => r.name)
+
+    expect(rowsOf('repo:billing')).toEqual(['billing'])
+    expect(rowsOf('is:todo')).toEqual(['web', 'billing'])
+    expect(filterSecurity(sections, 'golang.org/x/net')?.matches).toBe(1)
   })
 
   it('suggests its filters, and a key’s values while one is typed', () => {

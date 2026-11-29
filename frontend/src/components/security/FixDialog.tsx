@@ -4,7 +4,7 @@ import { alertKindInfo } from '../../lib/alertPrompts'
 import { all, attempt } from '../../lib/call'
 import { agentName as agentLabel } from '../../lib/launch'
 import { noChoices, repoLaunchRequest, type Choices } from '../../lib/launchChoices'
-import { alertWhere, contextLine } from '../../lib/security'
+import { alertWhere, blastWhere, contextLine } from '../../lib/security'
 import {
   agentsLine,
   agentsOf,
@@ -168,8 +168,8 @@ function FixRowItem({ fix, card, target, checked, locked, cloneWhere, launch, on
   const problem = targetProblem(target)
   const tickable = fix.tickable && problem === ''
   const held = !tickable
-  const line = contextLine(fix.row.context, card.kind, fix.row.stillWaiting)
-  const where = alertWhere(fix.alert)
+  const line = contextLine(fix.row.context, card.kind, fix.row.stillWaiting, fix.row.blast !== null)
+  const where = fix.alert !== null ? alertWhere(fix.alert) : fix.row.blast !== null ? blastWhere(fix.row.blast) : ''
   // Once launched, its launch's outcome says what happened, whatever its row says since.
   const why = launch !== undefined ? '' : problem !== '' ? problem : fix.reason
   const notCloned = launch === undefined && target !== undefined && !target.clone.cloned && problem === ''
@@ -268,7 +268,7 @@ export default function FixDialog({ card, first, agents, cloneWhere, onClose, on
   const [confirming, setConfirming] = useState<string | null>(null)
   const [error, setError] = useState('')
   const rows = fixRows(card.rows, first).slice(0, secret ? 1 : undefined)
-  const firstAlert = rows[0]?.alert
+  const firstAlert = rows[0]?.alert ?? undefined
   const [revoked, setRevoked] = useState(() => revokedFor(firstAlert?.validity ?? 'unknown'))
   // stopped says the dialog closed, by Cancel, Escape, or its page hiding: the launches
   // under way stop after the one in flight, and say what they did in the tab's toast.
@@ -389,7 +389,7 @@ export default function FixDialog({ card, first, agents, cloneWhere, onClose, on
       dir = made.data.dir
     }
 
-    return start(fix.repo, repoLaunchRequest(fix.repo, dir, promptId, sending, fix.alert.key))
+    return start(fix.repo, repoLaunchRequest(fix.repo, dir, promptId, sending, fix.key))
   }
 
   // openAll launches every ticked repository, one after another, each once the one before
@@ -479,10 +479,10 @@ export default function FixDialog({ card, first, agents, cloneWhere, onClose, on
       : {
           kind: '',
           trusted: true,
-          key: JSON.stringify([lead.repo, leadTarget.clone.dir, lead.alert.key]),
+          key: JSON.stringify([lead.repo, leadTarget.clone.dir, lead.key]),
           preview: (c) =>
             previewRepoLaunch(
-              repoLaunchRequest(lead.repo, leadTarget.clone.dir, c.promptId, { ...c, profile: '' }, lead.alert.key),
+              repoLaunchRequest(lead.repo, leadTarget.clone.dir, c.promptId, { ...c, profile: '' }, lead.key),
             ),
         }
 

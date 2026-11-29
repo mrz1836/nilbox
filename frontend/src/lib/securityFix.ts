@@ -20,13 +20,15 @@ import { counted, formatCount } from './format'
 import { agentName } from './launch'
 import { pullWords, repoName } from './security'
 
-// FixRow is one repository in the Fix dialog: its row on the card, the alert its launch
-// names (its first, the worst), whether the user may tick it, whether it starts ticked,
-// and, for one that doesn't, why.
+// FixRow is one repository in the Fix dialog: its row on the card, the key its launch names
+// (its first alert's, the worst, or, for a row the clones alone raise, the row's own), that
+// alert (null for such a row), whether the user may tick it, whether it starts ticked, and,
+// for one that doesn't, why.
 export interface FixRow {
   row: SecurityRow
   repo: string
-  alert: SecurityAlert
+  key: string
+  alert: SecurityAlert | null
   tickable: boolean
   ticked: boolean
   reason: string
@@ -47,9 +49,17 @@ function heldReason(row: SecurityRow): string {
     case 'dependabot-open':
       return `${pull} is open`
     case 'waiting':
-      return row.stillWaiting ? '' : `${pull} merged, waiting for GitHub`
+      if (row.stillWaiting) {
+        return ''
+      }
+
+      return row.blast === null
+        ? `${pull} merged, waiting for GitHub`
+        : `${pull} merged, waiting for your clone to fetch it`
     case 'resolve':
       return `${pull} merged: resolve it on GitHub`
+    case 'behind':
+      return 'Fixed on GitHub: fetch your clone, and the row clears'
     default:
       return ''
   }
@@ -72,7 +82,9 @@ function asideReason(row: SecurityRow): string {
     case 'bumped':
       return `${pull} bumps it to ${row.context.pull?.bumpsTo || 'the fixed version'}: tick it to fix it anyway`
     case 'waiting':
-      return `${pull} merged a day ago and GitHub still hasn’t closed the alert: tick it to fix it again`
+      return row.blast === null
+        ? `${pull} merged a day ago and GitHub still hasn’t closed the alert: tick it to fix it again`
+        : `${pull} merged a day ago and your clone still requires it: fetch it, or tick it to fix it again`
     default:
       return ''
   }
@@ -80,16 +92,18 @@ function asideReason(row: SecurityRow): string {
 
 // fixable reports a row the Fix dialog lets the user tick: every row but one an agent or a
 // routine is on now, Dependabot's pull request open, a merge GitHub is still closing the
-// alert after, or a secret to resolve on GitHub.
+// alert after, a secret to resolve on GitHub, or a clone behind an alert GitHub closed.
 export function fixable(row: SecurityRow): boolean {
   return heldReason(row) === ''
 }
 
-// fixRow is row as the Fix dialog lists it, or null for a row with no alert.
+// fixRow is row as the Fix dialog lists it, its launch naming its first alert, or, for a
+// row the clones alone raise, the row itself; null for a row with neither.
 function fixRow(row: SecurityRow): FixRow | null {
-  const alert = row.alerts[0]
+  const alert = row.alerts[0] ?? null
+  const key = alert?.key ?? row.blast?.key ?? ''
 
-  if (alert === undefined) {
+  if (key === '') {
     return null
   }
 
@@ -98,6 +112,7 @@ function fixRow(row: SecurityRow): FixRow | null {
   return {
     row,
     repo: repoName(row),
+    key,
     alert,
     tickable: held === '',
     ticked: row.state === 'todo' || row.state === 'dependabot-failed',

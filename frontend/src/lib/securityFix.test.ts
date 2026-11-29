@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
 import type { RepoTarget, SecurityRow } from '../platform'
-import { agents, codexAgent, repoTarget, securityCard, securityRow, securityView } from '../test/fixtures'
+import {
+  agents,
+  blastRow,
+  codexAgent,
+  repoTarget,
+  securityCard,
+  securityPull,
+  securityRow,
+  securityView,
+} from '../test/fixtures'
 import {
   agentsLine,
   fixable,
@@ -46,7 +55,44 @@ describe('fixRows', () => {
   it('names the first, worst alert of each row as the one its launch fixes, and leaves out a row with none', () => {
     const rows = [securityRow({ name: 'a' }), securityRow({ name: 'empty' }, [])]
 
-    expect(fixRows(rows, '').map((r) => r.alert.key)).toEqual(['dependabot:acme-org/example-repo#7'])
+    expect(fixRows(rows, '').map((r) => r.key)).toEqual(['dependabot:acme-org/example-repo#7'])
+    expect(fixRows(rows, '')[0]?.alert?.number).toBe(7)
+  })
+
+  it('names a row the clones alone raise by its own key, ticked to do, and holds one behind', () => {
+    const behind = blastRow({
+      name: 'site',
+      state: 'behind',
+      context: { state: 'behind', pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
+    })
+    const rows = fixRows([blastRow(), behind], '')
+
+    expect(rows.map((r) => [r.key, r.alert, r.tickable, r.ticked])).toEqual([
+      ['dependabot:acme-org/billing@GHSA-2c6m-9xrv-q8fj', null, true, true],
+      ['dependabot:acme-org/site@GHSA-2c6m-9xrv-q8fj', null, false, false],
+    ])
+    expect(rows[1]?.reason).toBe('Fixed on GitHub: fetch your clone, and the row clears')
+  })
+
+  it('says a row the clones raise waits for its clone, not GitHub, once its fix merged', () => {
+    const pull = securityPull({ state: 'merged', by: 'fix' })
+    const waiting = (stillWaiting: boolean) =>
+      fixRows(
+        [
+          blastRow({
+            state: 'waiting',
+            stillWaiting,
+            context: { state: 'waiting', pull, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
+          }),
+        ],
+        '',
+      )[0]
+
+    expect(waiting(false)?.reason).toBe('#123 merged, waiting for your clone to fetch it')
+    expect(waiting(false)?.tickable).toBe(false)
+    expect(waiting(true)?.reason).toBe(
+      '#123 merged a day ago and your clone still requires it: fetch it, or tick it to fix it again',
+    )
   })
 })
 

@@ -696,10 +696,15 @@ export type AlertDefaults = NonNullLists<prompts.AlertDefaults>
 // The Security tab (Labs): its cards in each list, in the Level order, and each list as the
 // tab shows it in the order the user chose (shown, in sections, which Go orders); a card's
 // rows, each repository's, with what is happening about its alerts there (its context and
-// lines); the sweep's status; the inbox's pull requests that relate to an alert, each with
-// a chip per card; and what a triage sets aside. The closed sets of values are Go's own.
+// lines), and, on a Go advisory's card, the rows its clones alone raise (its blast radius:
+// a row's Blast, and what the card says of the clones checked); the sweep's status; the
+// inbox's pull requests that relate to an alert, each with a chip per card; and what a
+// triage sets aside. The closed sets of values are Go's own.
 export type SecurityView = NonNullLists<secalerts.View>
 export type SecurityCard = NonNullLists<secalerts.Card>
+export type SecurityBlast = NonNullLists<secalerts.Blast>
+export type SecurityBlastRequirement = secalerts.BlastRequirement
+export type SecurityCardBlast = NonNullLists<secalerts.CardBlast>
 export type SecurityAlert = NonNullLists<secalerts.Alert>
 export type SecurityAlertKind = secalerts.Kind
 export type SecuritySection = NonNullLists<secalerts.Section>

@@ -3,6 +3,8 @@ import { useId, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { counted } from '../../lib/format'
 import {
   alertWhere,
+  bareVersion,
+  blastLine,
   contextLine,
   repoName,
   secretFlags,
@@ -17,6 +19,7 @@ import {
   openExternal,
   type AgentInfo,
   type SecurityAlert,
+  type SecurityBlast,
   type SecurityCard,
   type SecurityContext,
   type SecurityPull,
@@ -127,14 +130,17 @@ function ContextItem({
   ctx,
   card,
   stillWaiting,
+  clone,
   actions,
 }: {
   ctx: SecurityContext
   card: SecurityCard
   stillWaiting: boolean
+  // clone reports a row the clones alone raise, with no alert for GitHub to close.
+  clone: boolean
   actions: SecurityActions
 }) {
-  const line = contextLine(ctx, card.kind, stillWaiting)
+  const line = contextLine(ctx, card.kind, stillWaiting, clone)
 
   return (
     <li className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -260,10 +266,60 @@ function AlertItem({
   )
 }
 
+// BlastItem is a row the clones alone raise, in its drawer: that GitHub raised no alert
+// there (or closed it while the clone is behind), each go.mod that requires the package at
+// a version the advisory covers, what was read, and the advisory's page.
+function BlastItem({ blast, card, row }: { blast: SecurityBlast; card: SecurityCard; row: SecurityRow }) {
+  const behind = row.state === 'behind'
+  const url = card.advisory?.url ?? ''
+
+  return (
+    <div data-blast className="flex flex-col gap-1.5 rounded-md border border-border/70 px-2.5 py-2">
+      <p className="text-text">
+        {behind
+          ? 'GitHub closed its alert here, but your clone still requires a version the advisory covers.'
+          : 'GitHub raised no alert here, but your clone requires a version the advisory covers.'}
+      </p>
+      <ul aria-label={`What ${repoName(row)} requires`} className="flex flex-col gap-0.5">
+        {blast.requires.map((req) => (
+          <li key={`${req.manifestPath}\u0000${req.module}`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <code className="font-mono text-caption text-muted">{req.manifestPath}</code>
+            <span className="text-text">
+              requires <code className="font-mono text-caption">{req.module}</code> {bareVersion(req.version)}
+            </span>
+            {req.indirect && <span className={`${tagClass} text-muted`}>indirect</span>}
+            {req.vulnerableRange !== '' && <span className="text-muted">covered by {req.vulnerableRange}</span>}
+            {req.patchedVersion !== '' && <span className="text-muted">fixed in {req.patchedVersion}</span>}
+          </li>
+        ))}
+      </ul>
+      <p className="text-muted">
+        Read from {blast.tip === '' ? 'your clone' : `${blast.tip} in your clone`}, asking GitHub nothing.
+        {row.read === 'disabled' && ' Dependabot alerts are off on this repository, so GitHub raises none here.'}
+        {behind && ' Fetch the clone, and the next sweep clears this row.'}
+      </p>
+      {url !== '' && (
+        <p>
+          <button
+            type="button"
+            onClick={() => {
+              openExternal(url)
+            }}
+            className={smallButtonClass}
+          >
+            Open the advisory
+          </button>
+        </p>
+      )}
+    </div>
+  )
+}
+
 // Drawer is a row unfolded: what is happening about its alerts there (its state's context,
 // then every other that applies), what its read said when GitHub didn't list it whole, Not
 // cloned with Clone it for a pinned repository with no clone, Resolve on GitHub for a
-// secret whose fix merged, and each of its alerts.
+// secret whose fix merged, and each of its alerts, or, for a row the clones alone raise,
+// what its clone requires.
 function Drawer({
   id,
   card,
@@ -289,6 +345,7 @@ function Drawer({
             ctx={ctx}
             card={card}
             stillWaiting={row.stillWaiting}
+            clone={row.blast !== null}
             actions={actions}
           />
         ))}
@@ -327,11 +384,17 @@ function Drawer({
           <span className="text-muted">Mark it revoked there once the provider says it no longer works.</span>
         </p>
       )}
-      <ul aria-label={`${counted(row.alerts.length, 'alert', 'alerts')} on ${repo}`} className="flex flex-col gap-1.5">
-        {row.alerts.map((a) => (
-          <AlertItem key={a.key} alert={a} card={card} row={row} tab={tab} actions={actions} />
-        ))}
-      </ul>
+      {row.blast !== null && <BlastItem blast={row.blast} card={card} row={row} />}
+      {row.alerts.length > 0 && (
+        <ul
+          aria-label={`${counted(row.alerts.length, 'alert', 'alerts')} on ${repo}`}
+          className="flex flex-col gap-1.5"
+        >
+          {row.alerts.map((a) => (
+            <AlertItem key={a.key} alert={a} card={card} row={row} tab={tab} actions={actions} />
+          ))}
+        </ul>
+      )}
     </div>
   )
 }
@@ -364,15 +427,25 @@ export interface SecurityRowLineProps {
 
 // SecurityRowLine is one repository's row on a card, as the Worktrees view's rows are,
 // unfolding into a drawer: its state's dot and name, its repository (pinned marked, Not
-// cloned with Clone it), what is happening there in a few words, can't be read when its
-// list's last read didn't list it, its newest alert's age, and the chevron, whose → and ←
-// unfold and fold it and ↑ ↓ move between rows.
+// cloned with Clone it, No alert for a row the clones alone raise), what is happening there
+// in a few words ("No alert, but the clone requires 0.30.0" for such a row to do), can't be
+// read when its list's last read didn't list it, its newest alert's age, and the chevron,
+// whose → and ← unfold and fold it and ↑ ↓ move between rows.
 export function SecurityRowLine({ card, row, tab, open, onToggle, actions }: SecurityRowLineProps) {
   const drawerId = useId()
   const repo = repoName(row)
-  const line = contextLine(row.context, card.kind, row.stillWaiting)
+  const line = contextLine(row.context, card.kind, row.stillWaiting, row.blast !== null)
   const first = row.alerts[0]
-  const said = row.state === 'todo' && first !== undefined ? alertWhere(first) : line.text
+  const said =
+    row.state !== 'todo'
+      ? line.text
+      : first !== undefined
+        ? alertWhere(first)
+        : row.blast !== null
+          ? blastLine(row.blast)
+          : line.text
+  // noAlert reports a row the clones alone raise where GitHub raised no alert at all.
+  const noAlert = row.blast !== null && row.state !== 'behind'
   const failing = tab === 'open' && actions.fixChecks !== undefined ? failingPull(row) : null
 
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
@@ -421,6 +494,18 @@ export function SecurityRowLine({ card, row, tab, open, onToggle, actions }: Sec
             Not cloned
           </span>
         )}
+        {noAlert && (
+          <span
+            title={
+              row.read === 'disabled'
+                ? 'Dependabot alerts are off here, so GitHub raises none: your clone requires a version the advisory covers'
+                : 'GitHub hasn’t raised this alert here: your clone requires a version the advisory covers'
+            }
+            className={`${tagClass} text-warning`}
+          >
+            No alert
+          </span>
+        )}
         {readProblem(row) && (
           <span title={row.problem} className={`${tagClass} text-warning`}>
             Can’t be read
@@ -449,9 +534,11 @@ export function SecurityRowLine({ card, row, tab, open, onToggle, actions }: Sec
             Fix…
           </button>
         )}
-        <span className="shrink-0 text-muted tabular-nums" title={formatFull(row.newestAt)}>
-          <RelativeTime iso={row.newestAt} show={formatAgo} />
-        </span>
+        {row.newestAt !== '' && (
+          <span className="shrink-0 text-muted tabular-nums" title={formatFull(row.newestAt)}>
+            <RelativeTime iso={row.newestAt} show={formatAgo} />
+          </span>
+        )}
         <button
           type="button"
           data-security-toggle
