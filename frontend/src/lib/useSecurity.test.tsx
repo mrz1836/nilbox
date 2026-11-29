@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
-import { securityRelated, securityStatus, securityView } from '../test/fixtures'
+import { securityProgress, securityRelated, securityStatus, securityView } from '../test/fixtures'
 import { platform, send } from '../test/platform'
 import { useSecurity, useSecurityChips } from './useSecurity'
 
@@ -80,6 +80,67 @@ describe('useSecurity', () => {
     }
 
     expect(platform.securityCards).not.toHaveBeenCalled()
+  })
+
+  it('follows how far a sweep has got, from the status for a window opened meanwhile, until it ends', async () => {
+    platform.securityStatus.mockResolvedValue(
+      securityStatus({ sweeping: true, progress: securityProgress({ phase: 'dependabot', done: 0, total: 50 }) }),
+    )
+    const { result } = renderHook(() => useSecurity(true))
+
+    await waitFor(() => {
+      expect(result.current.progress?.phase).toBe('dependabot')
+    })
+    expect(result.current.sweeping).toBe(true)
+
+    send(
+      'security:progress',
+      securityProgress({
+        done: 3,
+        failures: [{ repo: 'acme-org/api', since: '2026-06-15T11:59:30Z', problem: 'Bad credentials' }],
+        failed: 1,
+      }),
+    )
+    expect(result.current.progress).toMatchObject({ phase: 'scanning', done: 3, failed: 1 })
+
+    platform.securityStatus.mockResolvedValue(securityStatus({ sweptAt: '2026-06-15T12:00:00Z' }))
+    send('security:updated', { open: 0, cards: 0, badge: 0, new: 0, closed: 0 })
+
+    await waitFor(() => {
+      expect(result.current.sweeping).toBe(false)
+    })
+    expect(result.current.progress).toBeNull()
+  })
+
+  it('says a timed sweep runs once it tells how far it has got, with no update first', async () => {
+    const { result } = renderHook(() => useSecurity(true))
+
+    await waitFor(() => {
+      expect(result.current.status).not.toBeNull()
+    })
+    expect(result.current.sweeping).toBe(false)
+
+    send(
+      'security:progress',
+      securityProgress({ phase: 'repos', done: 0, total: 0, startedAt: '2026-06-15T11:59:59Z' }),
+    )
+
+    expect(result.current.sweeping).toBe(true)
+    expect(result.current.progress?.phase).toBe('repos')
+  })
+
+  it('takes no progress of a sweep the status says already ended', async () => {
+    platform.securityStatus.mockResolvedValue(securityStatus({ sweptAt: '2026-06-15T12:00:00Z' }))
+    const { result } = renderHook(() => useSecurity(true))
+
+    await waitFor(() => {
+      expect(result.current.status).not.toBeNull()
+    })
+
+    send('security:progress', securityProgress({ startedAt: '2026-06-15T11:59:00Z' }))
+
+    expect(result.current.sweeping).toBe(false)
+    expect(result.current.progress).toBeNull()
   })
 
   it('holds no view the switch says is off', async () => {

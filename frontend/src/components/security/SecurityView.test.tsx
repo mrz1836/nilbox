@@ -12,6 +12,7 @@ import type {
   Prompt,
   SecurityCard,
   SecurityContext,
+  SecurityProgress,
   SecurityPull,
   SecurityRow,
   SecurityStatus,
@@ -28,6 +29,7 @@ import {
   prompt,
   securityAlert,
   securityCard,
+  securityProgress,
   securityRow,
   securityScope,
   securitySession,
@@ -91,6 +93,8 @@ function dependabotOpen(failing: boolean) {
 interface HostProps {
   initial: View | null
   status?: SecurityStatus | null
+  // progress is how far the sweep running has got, as App's state hears it.
+  progress?: SecurityProgress | null
   query?: string
   request?: SecurityRequest | null
   fixChecks?: (pull: SecurityPull) => ReactNode
@@ -108,6 +112,7 @@ interface HostProps {
 function Host({
   initial,
   status = securityStatus(),
+  progress = null,
   query = '',
   request = null,
   fixChecks,
@@ -123,7 +128,16 @@ function Host({
   const [view, setView] = useState(initial)
   const [shownStatus, setStatus] = useState(status)
   const [tab, setTab] = useState<SecurityTab>('open')
-  const security: SecurityState = { view, status: shownStatus, error: '', setView, setStatus, reload: vi.fn() }
+  const security: SecurityState = {
+    view,
+    status: shownStatus,
+    sweeping: shownStatus?.sweeping === true || progress !== null,
+    progress,
+    error: '',
+    setView,
+    setStatus,
+    reload: vi.fn(),
+  }
 
   return (
     <SecurityView
@@ -154,6 +168,8 @@ function Plain({ view, request }: { view: View; request: SecurityRequest | null 
   const security: SecurityState = {
     view,
     status: securityStatus(),
+    sweeping: false,
+    progress: null,
     error: '',
     setView: vi.fn(),
     setStatus: vi.fn(),
@@ -1062,6 +1078,65 @@ describe('SecurityView', () => {
     })
 
     expect(screen.queryByText('Checking…')).not.toBeInTheDocument()
+  })
+
+  it('shows how far a sweep has got right of Check now, where it says when it last read, with the slow and the failed', () => {
+    renderAt(
+      <Host
+        initial={securityView()}
+        progress={securityProgress({
+          done: 12,
+          total: 40,
+          reading: [
+            { repo: 'acme-org/api', since: '2026-06-15T11:59:35Z', problem: '' },
+            { repo: 'acme-org/web', since: '2026-06-15T11:59:58Z', problem: '' },
+          ],
+          failures: [{ repo: 'beta-org/tools', since: '2026-06-15T11:59:20Z', problem: 'Bad credentials' }],
+          failed: 1,
+        })}
+      />,
+    )
+
+    const header = document.querySelector('[data-sweep]') as HTMLElement
+
+    expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled()
+    expect(screen.getByTestId('security-loading-bar')).toBeInTheDocument()
+    expect(within(header).getByRole('status')).toHaveTextContent(
+      'Reading code scanning and secret scanning · 12 of 40 repositories',
+    )
+    expect(header).toHaveTextContent('1 min')
+    expect(within(header).getByText('acme-org/api is slow')).toHaveClass('text-warning')
+    expect(within(header).getByText('1 read failed')).toHaveAttribute('title', 'beta-org/tools: Bad credentials')
+    expect(header).not.toHaveTextContent(/Read \d+m ago/)
+    expect(screen.queryByRole('heading', { name: 'Security' })).not.toBeInTheDocument()
+  })
+
+  it('names the repository read the longest while none is slow', () => {
+    renderAt(
+      <Host
+        initial={securityView()}
+        progress={securityProgress({
+          reading: [
+            { repo: 'acme-org/api', since: '2026-06-15T11:59:58Z', problem: '' },
+            { repo: 'acme-org/web', since: '2026-06-15T11:59:59Z', problem: '' },
+          ],
+        })}
+      />,
+    )
+
+    const header = document.querySelector('[data-sweep]') as HTMLElement
+
+    expect(within(header).getByText('acme-org/api')).toHaveClass('text-muted')
+    expect(within(header).queryByText('acme-org/web')).not.toBeInTheDocument()
+    expect(within(header).queryByText(/is slow|failed/)).not.toBeInTheDocument()
+  })
+
+  it('says only that it reads while the sweep hasn’t said how far it got', () => {
+    renderAt(<Host initial={securityView()} status={securityStatus({ sweeping: true })} />)
+
+    expect(within(document.querySelector('[data-sweep]') as HTMLElement).getByRole('status')).toHaveTextContent(
+      'Reading your repositories’ alerts…',
+    )
   })
 
   it('waits for the view while it loads', () => {

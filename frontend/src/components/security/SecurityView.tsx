@@ -59,6 +59,7 @@ import { Toast, type ToastMessage } from '../Toast'
 import { openPullWith, SecurityCardView } from './SecurityCard'
 import { SecurityGuideDialog } from './SecurityGuide'
 import type { SecurityActions } from './SecurityRow'
+import { SweepProgress } from './SweepProgress'
 
 // SecurityRequest asks the tab to show a card, by its key, which App found from what asked
 // (the menu bar's Security group, a banner, a pull request's chip), having opened its list;
@@ -127,8 +128,8 @@ export interface SecurityViewProps {
 }
 
 // SweepStatus says how the sweep stands, beside Check now, where the inbox says when it
-// last refreshed: while a sweep reads, that it reads; else when the last sweep read, and
-// what held or stopped it.
+// last refreshed: while a sweep reads, how far it has got (SweepProgress), where the inbox
+// shows its own; else when the last sweep read, and what held or stopped it.
 function SweepStatus({ security, sweeping, error }: { security: SecurityState; sweeping: boolean; error: string }) {
   const status = security.status
   const held = useNowAs((now) =>
@@ -140,7 +141,7 @@ function SweepStatus({ security, sweeping, error }: { security: SecurityState; s
   return (
     <span data-sweep className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
       {sweeping ? (
-        <span className="text-muted">Reading your repositories’ alerts…</span>
+        <SweepProgress progress={security.progress} />
       ) : (
         <span className="text-muted">
           {status === null || status.sweptAt === '' ? (
@@ -542,7 +543,7 @@ export default function SecurityView({
     )
   }
 
-  const sweeping = checking || security.status?.sweeping === true
+  const sweeping = checking || security.sweeping
 
   const check = () => {
     setChecking(true)

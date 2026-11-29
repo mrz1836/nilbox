@@ -719,6 +719,10 @@ export type SecurityValidity = secalerts.Validity
 export type SecurityList = secalerts.List
 export type SecurityRead = secalerts.Read
 export type SecurityStatus = NonNullLists<secalerts.Status>
+// SecurityProgress is how far a sweep running has got, as the "security:progress" event
+// says while it runs, and the status's progress for a window opened meanwhile.
+export type SecurityProgress = NonNullLists<Events.CustomEvents['security:progress']>
+export type SecurityPhase = SecurityProgress['phase']
 export type SecurityUnreadable = NonNullLists<secalerts.Unreadable>
 export type SecurityTarget = secalerts.Target
 export type SecurityRelated = NonNullLists<secalerts.Related>

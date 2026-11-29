@@ -23,7 +23,9 @@ reads that failed so far (`Failed`, the first `event.MaxSecurityFailures` named 
 with GitHub's words, from the same `noted` the log's count comes from). The progress ends before
 the sweep's `event.SecurityUpdated`, so none follows it. While a sweep runs, the bound `Status`
 carries the same (`Status.Progress`, null while none runs), so a window opened mid-sweep shows
-where it stands.
+where it stands. The Security tab's header and Settings → Security show it ([the sweep's
+progress](../frontend/security-tab.md#the-sweeps-progress)), and name a read past 10 seconds as
+slow.
 
 A read with no token to read with, or one GitHub refused even after the token was borrowed again
 (`ErrSignedOut`, which core's adapter wraps around `github.ErrNotLoggedIn`, `ErrGHNotFound`, and

@@ -202,6 +202,7 @@ import type {
   SecuritySession,
   SecurityRow,
   SecurityUnreadable,
+  SecurityProgress,
   SecurityStatus,
   SecurityView,
 } from '../platform'
@@ -2185,6 +2186,23 @@ export function securityStatus(overrides: Partial<SecurityStatus> = {}): Securit
     hidden: 0,
     heldUntil: '',
     progress: null,
+    ...overrides,
+  }
+}
+
+// securityProgress is a sweep reading code scanning and secret scanning, 12 of 40
+// repositories done, started a minute before FIXED_NOW, reading nothing just now, with no
+// read failed, unless overrides says otherwise.
+export function securityProgress(overrides: Partial<SecurityProgress> = {}): SecurityProgress {
+  return {
+    phase: 'scanning',
+    done: 12,
+    total: 40,
+    reread: false,
+    startedAt: '2026-06-15T11:59:00Z',
+    reading: [],
+    failures: [],
+    failed: 0,
     ...overrides,
   }
 }
