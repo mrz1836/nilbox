@@ -51,6 +51,16 @@ const (
 	// 10.15, and about a third smaller than the zlib UDZO.
 	dmgFormat = "ULMO"
 
+	// dmgBlock is the block each file and folder in the disk image is counted in, as its
+	// volume stores them.
+	dmgBlock = 4 << 10
+
+	// dmgHeadroom is the room the disk image's volume holds beyond twice its files, for the
+	// filesystem's own records. Left to size the volume itself from -srcfolder, hdiutil
+	// leaves APFS too little room for a binary of 70 MB ("No space left on device"); the
+	// free space compresses to almost nothing.
+	dmgHeadroom = 32 << 20
+
 	// maxSigningKeyBytes bounds the read of the private key's file, which holds one short
 	// PEM block.
 	maxSigningKeyBytes = 64 << 10
@@ -829,7 +839,13 @@ func (r runner) makeDMG(bundle, dmg string, sign signer) error {
 		return fmt.Errorf("link Applications for the disk image: %w", err)
 	}
 
-	err = r.runV("hdiutil", "create", "-volname", brand.Name, "-srcfolder", staging, "-ov", "-format", dmgFormat, dmg)
+	size, err := dmgSize(staging)
+	if err != nil {
+		return fmt.Errorf("measure the disk image's folder: %w", err)
+	}
+
+	err = r.runV("hdiutil", "create", "-volname", brand.Name, "-srcfolder", staging, "-size", size,
+		"-ov", "-format", dmgFormat, dmg)
 	if err != nil {
 		return fmt.Errorf("make the disk image: %w", err)
 	}
@@ -839,6 +855,42 @@ func (r runner) makeDMG(bundle, dmg string, sign signer) error {
 	}
 
 	return r.verifySignature(dmg)
+}
+
+// dmgSize returns the size of the disk image's volume for the folder root, as hdiutil's
+// -size reads it, in whole MiB: twice what the files under it take, each counted in
+// dmgBlock blocks and every folder and link as one, and dmgHeadroom more. A link is
+// counted as itself, never followed, so Applications counts one block.
+func dmgSize(root string) (string, error) {
+	var used int64
+
+	err := filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		blocks := int64(1)
+
+		if d.Type().IsRegular() {
+			info, infoErr := d.Info()
+			if infoErr != nil {
+				return infoErr
+			}
+
+			blocks = max(1, (info.Size()+dmgBlock-1)/dmgBlock)
+		}
+
+		used += blocks * dmgBlock
+
+		return nil
+	})
+	if err != nil {
+		return "", fmt.Errorf("measure %s: %w", root, err)
+	}
+
+	const mib = 1 << 20
+
+	return fmt.Sprintf("%dm", (2*used+dmgHeadroom+mib-1)/mib), nil
 }
 
 // writeSums writes the SHA-256 of each file to path, one "<hex>  <name>" line each,

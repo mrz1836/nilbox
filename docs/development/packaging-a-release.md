@@ -38,6 +38,12 @@ that doesn't match the app's fails here, never in a user's hands. Last, it check
 `magex app:verify` does and prints each one's size. While no release key is pinned, it refuses
 with "no release key pinned yet".
 
+The disk image's volume is sized by the target, never by hdiutil: twice what the files take, in
+4 KiB blocks, and 32 MiB more (`dmgSize`). Left to size it from `-srcfolder`, hdiutil leaves
+APFS too little room for a binary of 70 MB and fails with "No space left on device", as it did
+on v0.11.0. The free space compresses to almost nothing, so the headroom costs the download
+nothing.
+
 ## In two halves
 
 `app:package` is `magex app:buildRelease`, then `magex app:signRelease`, in one target, and each

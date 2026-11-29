@@ -397,8 +397,10 @@ func releaseSignLines(dir, unsigned, keychain string) []string {
 		q("codesign --verify --deep --strict "+bundle),
 		q("ditto -c -k --norsrc --keepParent "+bundle+" "+filepath.Join(out, names.Zip)),
 		q("ditto "+bundle+" "+out+"/.dmg-")+`\S+`+q("/"+bundleName),
+		// The fake ditto copies the bundle as an empty folder: three blocks, with the
+		// folder's root and the link, twice, and the headroom, is 33 MiB.
 		q("hdiutil create -volname "+brand.Name+" -srcfolder "+out+"/.dmg-")+`\S+`+
-			q(" -ov -format ULMO "+filepath.Join(out, names.DMG)),
+			q(" -size 33m -ov -format ULMO "+filepath.Join(out, names.DMG)),
 		q(sign+filepath.Join(out, names.DMG)),
 		q("codesign --verify --strict "+filepath.Join(out, names.DMG)))
 
@@ -1517,4 +1519,79 @@ func TestMakeDMGFailures(t *testing.T) {
 		assert.Empty(t, g.linesOf("hdiutil"), "no disk image is made")
 		assert.NoFileExists(t, dmg)
 	})
+
+	t.Run("the disk image's folder can't be measured", func(t *testing.T) {
+		t.Parallel()
+
+		g := newRig(t)
+		releaseTools(g, releaseFake{})
+		g.tool("ditto", func(args []string) testutil.FakeRun {
+			require.NoError(t, os.Mkdir(lastArg(args), 0o000)) // a copy no one may read
+
+			return testutil.FakeRun{}
+		})
+
+		dmg := filepath.Join(t.TempDir(), "app.dmg")
+		err := g.runner().makeDMG(filepath.Join(t.TempDir(), bundleName), dmg, sign)
+
+		require.ErrorIs(t, err, fs.ErrPermission)
+		assert.Contains(t, err.Error(), "measure the disk image's folder")
+		assert.Empty(t, g.linesOf("hdiutil"), "no disk image is made")
+		assert.NoFileExists(t, dmg)
+	})
+}
+
+func TestDMGSize(t *testing.T) {
+	t.Parallel()
+
+	t.Run("twice the files in whole blocks, and the headroom, in whole MiB", func(t *testing.T) {
+		t.Parallel()
+
+		root := t.TempDir()
+		macOS := filepath.Join(root, bundleName, "Contents", "MacOS")
+		require.NoError(t, os.MkdirAll(macOS, 0o750))
+		sizedFile(t, filepath.Join(macOS, "binary"), 70<<20+1)
+		sizedFile(t, filepath.Join(root, bundleName, "Contents", "Info.plist"), 0)
+		require.NoError(t, os.Symlink("/Applications", filepath.Join(root, "Applications")))
+
+		size, err := dmgSize(root)
+		require.NoError(t, err)
+
+		// The binary takes 70 MiB and one block; the four folders, the empty file, and the
+		// link a block each: 70 MiB and seven blocks. Twice that, with 32 MiB, rounds up
+		// to 173 MiB.
+		assert.Equal(t, "173m", size)
+	})
+
+	t.Run("a link is never followed", func(t *testing.T) {
+		t.Parallel()
+
+		root := t.TempDir()
+		big := t.TempDir()
+		sizedFile(t, filepath.Join(big, "file"), 64<<20)
+		require.NoError(t, os.Symlink(big, filepath.Join(root, "Applications")))
+
+		size, err := dmgSize(root)
+		require.NoError(t, err)
+		assert.Equal(t, "33m", size)
+	})
+
+	t.Run("a folder that isn't there", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := dmgSize(filepath.Join(t.TempDir(), "missing"))
+
+		require.ErrorIs(t, err, fs.ErrNotExist)
+		assert.Contains(t, err.Error(), "measure ")
+	})
+}
+
+// sizedFile makes the file at path size bytes long, sparse, so nothing is written.
+func sizedFile(t *testing.T, path string, size int64) {
+	t.Helper()
+
+	f, err := os.Create(path) //nolint:gosec // a test's own temporary file
+	require.NoError(t, err)
+	require.NoError(t, f.Truncate(size))
+	require.NoError(t, f.Close())
 }
