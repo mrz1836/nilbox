@@ -121,7 +121,7 @@ func withPatched(a shownAlert, version string) shownAlert {
 func liveIn(id, dir string, item int64) AgentSession {
 	return AgentSession{
 		ID: id, Agent: agent.Claude, ItemID: item, Repo: exampleRepo(), Dir: dir, Since: rowNow.Add(-4 * time.Minute),
-		CanFocus: true, Active: true,
+		Prompt: "Fix security alert", LaunchedAt: rowNow.Add(-15 * time.Minute), CanFocus: true, Active: true,
 	}
 }
 
@@ -198,6 +198,9 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 				assert.Equal(t, agent.Claude, row.Context.Session.Agent)
 				assert.Equal(t, "2026-11-28T11:56:00Z", row.Context.Session.Since)
 				assert.True(t, row.Context.Session.CanFocus)
+				assert.Equal(t, worktree, row.Context.Session.Dir, "what the window's panel shows of it")
+				assert.Equal(t, "Fix security alert", row.Context.Session.Prompt)
+				assert.Equal(t, "2026-11-28T11:45:00Z", row.Context.Session.LaunchedAt)
 				require.NotNil(t, row.Context.Pull)
 				assert.Equal(t, 7, row.Context.Pull.Number, "with the pull request it opened")
 			},

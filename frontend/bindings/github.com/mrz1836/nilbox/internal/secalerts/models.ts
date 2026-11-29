@@ -982,6 +982,16 @@ export interface SessionContext {
      */
     "since": string;
     "canFocus": boolean;
+
+    /**
+     * Dir is the absolute folder it runs in, Prompt the nickname of the prompt it started
+     * with ("" for one resumed), and LaunchedAt when it started, as RFC 3339 ("" when not
+     * known): what the window's session panel shows of it while the window can't find it in
+     * its own list of the sessions.
+     */
+    "dir": string;
+    "prompt": string;
+    "launchedAt": string;
 }
 
 /**

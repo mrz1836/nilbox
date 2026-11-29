@@ -373,14 +373,18 @@ func (s *sampleSet) addFixes(dir string, web, api, tools repo.Name) {
 
 	// The net fix's session is at work, so its row is Fixing with #77 beside it; the XSS fix's
 	// finished its turn, so its row reads #123 open, its session riding along.
+	// Each carries what the window's session panel shows of a session it can't find in its
+	// own list, as it can't a sample's: the prompt it started with, when, and that its tab
+	// can be brought forward, as a session in the terminal's can.
 	s.sessions = []secalerts.AgentSession{
 		{
-			ID: "sample-fix-session", Agent: agent.Claude, Repo: api, Dir: running, Active: true,
-			Since: s.ago(4 * time.Minute),
+			ID: "sample-fix-session", Agent: agent.Claude, Repo: api, Dir: running, Prompt: "Fix security alert",
+			LaunchedAt: s.ago(14 * time.Minute), Active: true, Since: s.ago(4 * time.Minute), CanFocus: true,
 		},
 		{
 			ID: "sample-idle-session", Agent: agent.Claude, Repo: web,
-			Dir: filepath.Join(dir, "samples", "worktrees", "web-"+branchXSS), Since: s.ago(3 * time.Hour),
+			Dir: filepath.Join(dir, "samples", "worktrees", "web-"+branchXSS), Prompt: "Fix code scanning",
+			LaunchedAt: s.ago(5 * time.Hour), Since: s.ago(3 * time.Hour), CanFocus: true,
 		},
 	}
 }

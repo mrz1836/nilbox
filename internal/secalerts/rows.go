@@ -106,6 +106,14 @@ type SessionContext struct {
 	// Since is when it came to the state it is in, as RFC 3339.
 	Since    string `json:"since"`
 	CanFocus bool   `json:"canFocus"`
+
+	// Dir is the absolute folder it runs in, Prompt the nickname of the prompt it started
+	// with ("" for one resumed), and LaunchedAt when it started, as RFC 3339 ("" when not
+	// known): what the window's session panel shows of it while the window can't find it in
+	// its own list of the sessions.
+	Dir        string `json:"dir"`
+	Prompt     string `json:"prompt"`
+	LaunchedAt string `json:"launchedAt"`
 }
 
 // RoutineContext is an Autopilot routine on a related pull request: its name, and what it
@@ -836,14 +844,19 @@ func triageContexts(alerts []shownAlert, at place, p placing) []Context {
 
 // sessionContext is a running session, as a row shows it.
 func sessionContext(s AgentSession) *SessionContext {
-	since := ""
-	if !s.Since.IsZero() {
-		since = clock.Format(s.Since)
+	return &SessionContext{
+		ID: s.ID, Agent: s.Agent, Active: s.Active, NeedsYou: s.NeedsYou, Ended: s.Ended, Since: stamp(s.Since),
+		CanFocus: s.CanFocus, Dir: s.Dir, Prompt: s.Prompt, LaunchedAt: stamp(s.LaunchedAt),
+	}
+}
+
+// stamp is t as RFC 3339, "" for the zero time.
+func stamp(t time.Time) string {
+	if t.IsZero() {
+		return ""
 	}
 
-	return &SessionContext{
-		ID: s.ID, Agent: s.Agent, Active: s.Active, NeedsYou: s.NeedsYou, Ended: s.Ended, Since: since, CanFocus: s.CanFocus,
-	}
+	return clock.Format(t)
 }
 
 // stateRow sets row's state, context, and lines from contexts, and whether it is still

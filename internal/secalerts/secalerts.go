@@ -181,7 +181,12 @@ type AgentSession struct {
 	Number int
 
 	// Dir is the absolute folder it runs in: a fix's task worktree, for a fix's session.
-	Dir string
+	// Prompt is the nickname of the prompt it started with, "" for one resumed, and
+	// LaunchedAt when it started: what the window's session panel says of it while the
+	// window can't find it in its own list of the sessions, as while sample alerts stand in.
+	Dir        string
+	Prompt     string
+	LaunchedAt time.Time
 
 	// Active reports its agent at work or waiting for the user (starting, working, needing
 	// an approval or an answer, or running where it can't be asked how it is), which keeps

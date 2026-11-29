@@ -341,10 +341,11 @@ func agentSessions(snap sessions.Snapshot, home string) []secalerts.AgentSession
 
 		owner, name, _ := strings.Cut(s.Repo, "/")
 		since, _ := time.Parse(time.RFC3339, s.StateAt)
+		launched, _ := time.Parse(time.RFC3339, s.LaunchedAt)
 		out = append(out, secalerts.AgentSession{
 			ID: s.ID, Agent: s.Agent, ItemID: s.ItemID, Repo: repo.Name{Owner: owner, Repo: name}, Number: s.Number,
-			Dir: dir, Active: activeSession(s.State), NeedsYou: s.State.NeedsYou(), Ended: !s.State.Live(), Since: since,
-			CanFocus: s.CanFocus,
+			Dir: dir, Prompt: s.Prompt, LaunchedAt: launched, Active: activeSession(s.State), NeedsYou: s.State.NeedsYou(),
+			Ended: !s.State.Live(), Since: since, CanFocus: s.CanFocus,
 		})
 	}
 

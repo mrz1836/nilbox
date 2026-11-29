@@ -343,7 +343,8 @@ a fix that merged never reads as to do again.
 Whatever its state, each row carries what is under way about it there, for the window's own
 components: `Sessions`, the sessions of its fixes, each in its fix's task worktree, newest first,
 ended ones included (`rowSessions`), which the window finds by ID in its own list of the sessions
-(the one the inbox's cards follow) for its session tag and panel, so the tag rides along once the
+(the one the inbox's cards follow) for its session tag and panel (a session that list lacks, as a
+sample's, is drawn from its `Dir`, `Prompt`, and `LaunchedAt`), so the tag rides along once the
 row falls through to its pull request, and `Pulls`, its related pull requests, each once with
 where it stands. Each card sums its rows' (`sumWork`: `Card.Sessions`, `Card.Pulls`), for its
 next move.

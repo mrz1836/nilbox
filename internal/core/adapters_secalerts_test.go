@@ -364,6 +364,7 @@ func TestTheSecurityTabReadsTheInboxsPullRequestsAndTheSessionsRunning(t *testin
 		{
 			ID: "s1", Agent: agent.Claude, Repo: securityRepoName, Dir: "~/projects/example-repo/.worktrees/sec",
 			State: sessions.StateNeedsApproval, StateAt: "2026-11-28T08:56:00Z", CanFocus: true,
+			Prompt: "Fix security alert", LaunchedAt: "2026-11-28T08:40:00Z",
 		},
 		{ID: "s2", Agent: agent.Claude, Repo: securityRepoName, Dir: "/work/elsewhere", State: sessions.StateEnded},
 		{ID: "s3", Agent: agent.Codex, Repo: securityRepoName, Dir: "/work/idle", State: sessions.StateIdle},
@@ -372,12 +373,13 @@ func TestTheSecurityTabReadsTheInboxsPullRequestsAndTheSessionsRunning(t *testin
 	assert.Equal(t, []secalerts.AgentSession{
 		{
 			ID: "s1", Agent: agent.Claude, Repo: securityRepo,
-			Dir: filepath.Join(home, "projects", "example-repo", ".worktrees", "sec"), Active: true, NeedsYou: true,
+			Dir: filepath.Join(home, "projects", "example-repo", ".worktrees", "sec"), Prompt: "Fix security alert",
+			LaunchedAt: time.Date(2026, 11, 28, 8, 40, 0, 0, time.UTC), Active: true, NeedsYou: true,
 			Since: time.Date(2026, 11, 28, 8, 56, 0, 0, time.UTC), CanFocus: true,
 		},
 		{ID: "s2", Agent: agent.Claude, Repo: securityRepo, Dir: "/work/elsewhere", Ended: true},
 		{ID: "s3", Agent: agent.Codex, Repo: securityRepo, Dir: "/work/idle"},
-	}, listed, "every one, newest first, in its absolute folder, at work only while working or waiting for the user")
+	}, listed, "every one, newest first, in its absolute folder, with its prompt and start, at work only while working or waiting for the user")
 	assert.Empty(t, agentSessions(sessions.Snapshot{Sessions: []sessions.Session{{ID: "s1"}}}, ""),
 		"none while the app doesn't follow sessions")
 
