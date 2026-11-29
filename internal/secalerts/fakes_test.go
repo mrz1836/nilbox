@@ -32,10 +32,11 @@ import (
 
 // The names the fake GitHub counts its requests by.
 const (
-	callGraphQL = "graphql"
-	callCode    = "code-scanning"
-	callSecret  = "secret-scanning"
-	callGeneric = "generic-secrets"
+	callGraphQL    = "graphql"
+	callAdvisories = "advisories"
+	callCode       = "code-scanning"
+	callSecret     = "secret-scanning"
+	callGeneric    = "generic-secrets"
 )
 
 // acmeOrg is the fixtures' org.
@@ -93,6 +94,13 @@ type fakeGitHub struct {
 	queries []string
 	reads   []restRead
 
+	// advisories are what the fake answers about each advisory in an advisories query, by
+	// GHSA ID (an advisory it doesn't hold is known, with no range of its own), asked the
+	// GHSA IDs each such query named, and advisoryFail what it answers every one with.
+	advisories   map[string]json.RawMessage
+	asked        [][]string
+	advisoryFail *restAnswer
+
 	// inFlight and most count the REST reads in flight now and at most; arrived hears each
 	// read as it arrives, and gate, when set, holds every read until it is closed.
 	inFlight atomic.Int32
@@ -130,6 +138,54 @@ func (f *fakeGitHub) setREST(call string, r repo.Name, answer restAnswer) {
 	f.rest[restKey(call, r)] = answer
 }
 
+// setAdvisory sets what the fake answers about the advisory ghsa: its ranges, each a
+// package, a range, and the first patched version ("" for none), more than it lists when
+// next.
+func (f *fakeGitHub) setAdvisory(ghsa string, next bool, ranges ...[3]string) {
+	nodes := make([]string, 0, len(ranges))
+
+	for _, r := range ranges {
+		patched := "null"
+		if r[2] != "" {
+			patched = fmt.Sprintf(`{"identifier": %q}`, r[2])
+		}
+
+		nodes = append(nodes, fmt.Sprintf(`{"package": {"name": %q}, "vulnerableVersionRange": %q, "firstPatchedVersion": %s}`,
+			r[0], r[1], patched))
+	}
+
+	f.setAdvisoryRaw(ghsa, json.RawMessage(fmt.Sprintf(`{"vulnerabilities": {"nodes": [%s], "pageInfo": {"hasNextPage": %t}}}`,
+		strings.Join(nodes, ","), next)))
+}
+
+// setAdvisoryRaw sets the fake's answer about the advisory ghsa to raw.
+func (f *fakeGitHub) setAdvisoryRaw(ghsa string, raw json.RawMessage) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.advisories == nil {
+		f.advisories = map[string]json.RawMessage{}
+	}
+
+	f.advisories[ghsa] = raw
+}
+
+// failAdvisories has every advisories query answered with answer, nil to answer again.
+func (f *fakeGitHub) failAdvisories(answer *restAnswer) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.advisoryFail = answer
+}
+
+// advisoriesAsked returns the GHSA IDs each advisories query named, in order.
+func (f *fakeGitHub) advisoriesAsked() [][]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.asked)
+}
+
 // sent returns the GraphQL queries and REST reads received, in order.
 func (f *fakeGitHub) sent() ([]string, []restRead) {
 	f.mu.Lock()
@@ -160,6 +216,9 @@ func (f *fakeGitHub) reposOf(call string) []string {
 // repoAlias matches each repository a Dependabot query asks about under its alias.
 var repoAlias = regexp.MustCompile(`\b(r(\d+)): repository\(owner: ("(?:[^"\\]|\\.)*"), name: ("(?:[^"\\]|\\.)*")\)`)
 
+// advisoryAlias matches each advisory an advisories query asks about under its alias.
+var advisoryAlias = regexp.MustCompile(`\b(a\d+): securityAdvisory\(ghsaId: ("(?:[^"\\]|\\.)*")\)`)
+
 // serve answers one request.
 func (f *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Ratelimit-Limit", "5000")
@@ -189,6 +248,13 @@ func (f *fakeGitHub) serveGraphQL(w http.ResponseWriter, r *http.Request) {
 	}
 
 	assert.NoError(f.t, json.Unmarshal(raw, &body))
+
+	if strings.HasPrefix(body.Query, "query SecurityAdvisories ") {
+		f.serveAdvisories(w, body.Query)
+
+		return
+	}
+
 	f.calls.Add(callGraphQL)
 
 	f.mu.Lock()
@@ -235,6 +301,64 @@ func (f *fakeGitHub) serveGraphQL(w http.ResponseWriter, r *http.Request) {
 	assert.NoError(f.t, err)
 
 	answer(w, restAnswer{body: string(encoded)})
+}
+
+// serveAdvisories answers an advisories query, each advisory as the test set it, or known
+// with no range of its own.
+func (f *fakeGitHub) serveAdvisories(w http.ResponseWriter, query string) {
+	f.calls.Add(callAdvisories)
+
+	data := map[string]json.RawMessage{"rateLimit": json.RawMessage(`{"cost":1}`)}
+	ids := []string{}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.advisoryFail != nil {
+		answer(w, *f.advisoryFail)
+
+		return
+	}
+
+	for _, m := range advisoryAlias.FindAllStringSubmatch(query, -1) {
+		var ghsa string
+
+		if err := json.Unmarshal([]byte(m[2]), &ghsa); err != nil {
+			f.t.Errorf("an advisory's ID isn't a JSON string: %v", err)
+
+			continue
+		}
+
+		ids = append(ids, ghsa)
+
+		a, ok := f.advisories[ghsa]
+		if !ok {
+			a = json.RawMessage(`{"vulnerabilities": {"nodes": [], "pageInfo": {"hasNextPage": false}}}`)
+		}
+
+		data[m[1]] = a
+	}
+
+	f.asked = append(f.asked, ids)
+
+	encoded, err := json.Marshal(map[string]any{"data": data})
+	if err != nil {
+		f.t.Errorf("encode the advisories' answer: %v", err)
+
+		return
+	}
+
+	answer(w, restAnswer{body: string(encoded)})
+}
+
+// gqlError is a GraphQL error of typ ("" for none) in GitHub's words, msg, about path.
+func gqlError(typ, msg string, path ...any) map[string]any {
+	e := map[string]any{"path": path, "message": msg}
+	if typ != "" {
+		e["type"] = typ
+	}
+
+	return e
 }
 
 // renamed is e, an error about a repository's alias or its setting's, about index's.
@@ -365,6 +489,12 @@ func (g gitHubClient) SecretScanningAlerts(
 ) (*github.AlertList[github.SecretScanningAlert], error) {
 	return withToken(ctx, g.tokens, func(tok github.Token) (*github.AlertList[github.SecretScanningAlert], error) {
 		return g.client.SecretScanningAlerts(ctx, tok, r, etag, types...)
+	})
+}
+
+func (g gitHubClient) AdvisoryRanges(ctx context.Context, ghsas []string) (map[string]github.AdvisoryRanges, error) {
+	return withToken(ctx, g.tokens, func(tok github.Token) (map[string]github.AdvisoryRanges, error) {
+		return g.client.AdvisoryRanges(ctx, tok, ghsas)
 	})
 }
 
@@ -593,10 +723,16 @@ func (f *fakeManifests) readCount() int {
 	return f.reads
 }
 
-// goClone is r's clone, read at origin/main, holding one go.mod at its root, read whole,
-// with requires.
+// defaultOID is the default branch's newest commit every listed Dependabot answer of the
+// fake GitHub's names (listedWith).
+const defaultOID = "abc"
+
+// goClone is r's clone, read at origin/main at the commit GitHub has (defaultOID), holding
+// one go.mod at its root, read whole, with requires.
 func goClone(r repo.Name, requires ...GoRequirement) GoClone {
-	return GoClone{Repo: r, Tip: "origin/main", Modules: []GoModule{{Path: "go.mod", Read: true, Requires: requires}}}
+	return GoClone{
+		Repo: r, Tip: "origin/main", Commit: defaultOID, Modules: []GoModule{{Path: "go.mod", Read: true, Requires: requires}},
+	}
 }
 
 // rig is a Service over a fresh database and the fakes, with the switch on.

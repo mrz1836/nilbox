@@ -72,9 +72,10 @@ and one merged waiting for the next analysis; a leaked secret still active, one 
 fix merged, to resolve on GitHub, and a generic one; and a list GitHub refuses and one it
 refuses for want of a scope, so the tab says what it can't read, and secret scanning only a
 repository's admins see, said quietly; and, from the clones alone, a
-Go advisory's blast radius: a clone with no alert that requires a version the advisory covers,
-and one behind an alert GitHub closed (with the switch off as they go in, Check now once after
-turning it on shows that one). They are kept in a database of
+Go advisory's blast radius: clones with no alert that require a version an advisory covers,
+one with Dependabot alerts off, one with no alert raised yet, and one behind GitHub that may
+already be fixed, and one behind an alert GitHub closed (with the switch off as they go in,
+Check now once after turning it on shows that one). They are kept in a database of
 their own in `devtools/`, never yours, and raise no banner; the tab shows them once **Security
 alerts (beta)** is on in Settings → Labs, whose first sweep reads them, or at once when it is on
 already. `samples=off` puts your own alerts back exactly as they were and removes the samples,

@@ -248,7 +248,7 @@ func (r *sweepRun) doAll(ctx context.Context) error {
 		return err
 	}
 
-	r.s.forgetHidden(ctx, r.cfg.GenericSecrets)
+	r.s.forgetHidden(ctx)
 
 	return failure
 }
@@ -516,9 +516,12 @@ func (r *sweepRun) storeDependabot(
 	return changed, nil
 }
 
-// dependabotCap is c, name's Dependabot row, as answer a, read at now, leaves it, with the
-// viewer's access to the repository whenever GitHub resolved it: listed alerts, or GitHub
-// saying they are on, turn the list on; GitHub saying they are off, with
+// dependabotCap is c, name's Dependabot row, as answer a, read at now, leaves it: the
+// viewer's access to the repository whenever a read says it (a listed read, or one whose
+// alerts alone GitHub refused; one it couldn't resolve, or refused whole, keeps the last),
+// and, from a listed read, its default branch's newest commit and whether it is archived,
+// and that GitHub answered it in part (in problem, when it gave no words); listed alerts,
+// or GitHub saying they are on, turn the list on; GitHub saying they are off, with
 // none listed, turns it off, a read that says so (ReadDisabled), the alerts stored before
 // kept showing; a setting GitHub wouldn't say, with none listed, and a repository it
 // couldn't read leave the capability as it was.
@@ -526,19 +529,13 @@ func dependabotCap(c capRow, name repo.Name, a github.RepoAlerts, listed bool, n
 	c.repo, c.list, c.readAt, c.etag, c.scopes = name, ListDependabot, &now, "", []string{}
 	c.problem, c.truncated, c.open = a.Problem, false, 0
 
-	if a.Read != github.AlertsRepoNotFound {
+	if a.ViewerPermission != "" || a.Read == github.AlertsListed {
 		c.permission = permissionOf(a.ViewerPermission)
 	}
 
 	switch a.Read {
 	case github.AlertsListed:
-		c.read, c.truncated, c.open = ReadListed, a.Truncated, a.Open
-
-		if listed || a.Enabled == github.AlertsTurnedOn {
-			c.capability, c.checkedAt = CapabilityEnabled, &now
-		} else if a.Enabled == github.AlertsTurnedOff {
-			c.capability, c.checkedAt, c.read = CapabilityDisabled, &now, ReadDisabled
-		}
+		c = listedCap(c, a, listed, now)
 	case github.AlertsRepoNotFound:
 		c.read = ReadNotFound
 	case github.AlertsNeedScope:
@@ -547,6 +544,25 @@ func dependabotCap(c capRow, name repo.Name, a github.RepoAlerts, listed bool, n
 		c.read = ReadRefused
 	default: // a read this build doesn't know tells nothing it can use
 		c.read = ReadRefused
+	}
+
+	return c
+}
+
+// listedCap is c, a Dependabot row, as a, a listed answer, read at now, leaves it (as
+// dependabotCap says).
+func listedCap(c capRow, a github.RepoAlerts, listed bool, now time.Time) capRow {
+	c.read, c.truncated, c.open = ReadListed, a.Truncated, a.Open
+	c.defaultOID, c.archived = a.DefaultBranchOID, a.Archived
+
+	if a.Partial && c.problem == "" {
+		c.problem = "GitHub answered part of this repository's alerts."
+	}
+
+	if listed || a.Enabled == github.AlertsTurnedOn {
+		c.capability, c.checkedAt = CapabilityEnabled, &now
+	} else if a.Enabled == github.AlertsTurnedOff {
+		c.capability, c.checkedAt, c.read = CapabilityDisabled, &now, ReadDisabled
 	}
 
 	return c
@@ -680,8 +696,10 @@ func (s *Service) writeCap(ctx context.Context, c capRow) error {
 	})
 }
 
-// prune forgets, at now, the alerts GitHub closed more than ClosedKept ago, the snoozes that
-// ended, the triage of what is gone, and the merges whose alerts all closed.
+// prune forgets, at now, the alerts GitHub closed more than ClosedKept ago (but a
+// Dependabot alert whose advisory is still open on some repository, which the blast radius
+// reads), the snoozes that ended, the triage of what is gone, the merges whose alerts all
+// closed, and the advisories' ranges no alert names.
 func (s *Service) prune(ctx context.Context, now time.Time) error {
 	return store.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		q := s.q.WithTx(tx)
@@ -698,6 +716,10 @@ func (s *Service) prune(ctx context.Context, now time.Time) error {
 
 		if err = pruneTriage(ctx, q, keys, now); err != nil {
 			return err
+		}
+
+		if _, err = q.PruneAdvisories(ctx); err != nil {
+			return fmt.Errorf("forget the advisories no alert names: %w", err)
 		}
 
 		return pruneMerges(ctx, q, openCards(keys))

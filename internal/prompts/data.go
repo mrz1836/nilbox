@@ -280,6 +280,12 @@ type Data struct {
 	ManifestPath string
 	Requires     string
 
+	// NoAlert reports a Dependabot fix with no alert behind it: GitHub shows none of the
+	// advisory on the repository, its Dependabot alerts off or the alert not raised yet,
+	// while the clone's ManifestPath requires a version it covers. AlertURL is then the
+	// advisory's page, and no alert closes once the fix is in.
+	NoAlert bool
+
 	// Rule is a code scanning alert's rule, such as "go/clear-text-logging", Tool the tool
 	// that raised it, such as "CodeQL", and Message what the tool said, cut to 300
 	// characters.
@@ -374,6 +380,11 @@ func alertSheet() []Variable {
 		text("PatchedVersion", "The first version it's fixed in, or empty when none is", dependabot),
 		text("ManifestPath", "The manifest the alert names, such as go.mod", dependabot),
 		text("Requires", `The version that manifest requires, such as "= 0.30.0"`, dependabot),
+		{
+			Name: "NoAlert", Group: groupAlert, Type: typeYesNo, AlertKinds: dependabot,
+			Description: "GitHub shows no alert of the advisory there, though the clone requires a version it covers; " +
+				"AlertURL is then the advisory's page",
+		},
 		text("Rule", "A code scanning alert's rule, such as go/clear-text-logging", code),
 		text("Tool", "The tool that raised it, such as CodeQL", code),
 		text("Message", "What the tool said, cut to 300 characters", code),

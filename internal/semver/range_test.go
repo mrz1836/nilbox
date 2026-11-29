@@ -49,6 +49,13 @@ func TestInRange(t *testing.T) {
 		{">= 2.1.0", "v2.0.0+incompatible", false},
 		// A range nothing can meet reads, and holds nothing.
 		{">= 2.0.0, < 1.0.0", "1.5.0", false},
+		// A bare MAJOR or MAJOR.MINOR in a range is filled in with zeros.
+		{">= 0", "0.0.1", true},
+		{">= 0", "v0.0.0-20220314234659-1baeb6e5ef2f", false},
+		{"< 1.2", "1.1.9", true},
+		{"< 1.2", "1.2.0", false},
+		{">= v2, < 2.3", "2.2.0", true},
+		{"= 3", "3.0.0", true},
 	}
 
 	for _, tt := range tests {
@@ -64,7 +71,7 @@ func TestInRangeRefusesWhatItCantRead(t *testing.T) {
 	for _, rng := range []string{
 		"", " ", ",", "< 0.31.0,", ", < 0.31.0", "<", "< ", ">=", "== 1.0.0", "==1.0.0", "!= 1.0.0", "~> 1.2",
 		"~1.2.3", "^1.2.3", "1.2.x", "*", "1.0.0 - 2.0.0", "< 1.0.0 || >= 2.0.0", "=> 1.0.0", "<> 1.0.0",
-		"< 1.2", "< 01.2.3", "< 1.2.3-rc.01", "latest", "< 1.0.0 extra", "<\t1 .0.0",
+		"< 1.2.x", "< 01.2.3", "< 01", "< 1.02", "< 1.2.3-rc.01", "latest", "< 1.0.0 extra", "<\t1 .0.0",
 	} {
 		_, ok := semver.ParseRange(rng)
 		assert.False(t, ok, "%q isn't a range", rng)

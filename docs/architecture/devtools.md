@@ -117,10 +117,12 @@ seven repositories in neutral names (Dependabot, code scanning, the default secr
 generic secrets), the fixes launched and the session running in one's worktree, the inbox's pull
 requests that relate, and the clones' Go requirements (`addRadius`: a clone with Dependabot's
 alerts off, whose secret scanning only its admins see, that requires a version the sample
-`golang.org/x/net` advisory covers, and one whose
-alert of the YAML advisory only the samples' first read lists, so the next finds it closed and
-the clone behind), and stands in for secalerts' `GitHub`, `Repos`, `Sessions`, `Items`, and
-`Manifests` with them. Putting them in opens a fresh database in the inspector's folder
+`golang.org/x/net` advisory covers; one current with GitHub (`sampleCommit`) requiring one the
+logfmt advisory covers, no alert raised yet; one behind GitHub (`behind`) requiring one the jwt
+advisory covers, which may already be fixed; and one whose alert of the YAML advisory only the
+samples' first read lists, so the next finds it closed and the clone behind), answers each
+advisory's ranges with those its alerts name, and stands in for secalerts' `GitHub`, `Repos`,
+`Sessions`, `Items`, and `Manifests` with them. Putting them in opens a fresh database in the inspector's folder
 (`security-samples.db`, migrated by `store.Open`) and hands it and the stand-ins to
 `secalerts.StandIn`, which records the fixes in it, then runs Check now twice, which reads them
 while the Labs switch is on (with it off, the switch's own sweep is the first read, and Check

@@ -16,6 +16,7 @@ import {
   asks,
   badgeTitle,
   blastLine,
+  blastSentence,
   blastWhere,
   capabilityLine,
   cardBlastLines,
@@ -29,6 +30,7 @@ import {
   rowAdminOnlyLine,
   secretFlags,
   secretSteps,
+  stateLabels,
   statesLine,
   trackSentence,
   triageWords,
@@ -158,30 +160,44 @@ describe('the Security tab’s words', () => {
     expect(cardTrack(failing)[1]?.look).toBe('bad')
   })
 
-  it('words what is happening about an alert there', () => {
+  it('words what is happening about an alert there, never its state’s tag again', () => {
     expect(pullWords(context('dependabot-open', { pull: pull(12, 'dependabot') }))).toBe('Dependabot #12')
     expect(contextLine(context('fix-open', { pull: pull(123, 'fix', { checks: 'SUCCESS' }) }), 'dependabot')).toEqual({
-      text: '#123 is open',
-      detail: 'checks passing',
+      text: '#123 · checks passing',
+      detail: '',
     })
+    expect(
+      contextLine(
+        context('fix-open', {
+          pull: pull(123, 'fix', { review: 'CHANGES_REQUESTED', title: 'fix(deps): bump x/net' }),
+        }),
+        'dependabot',
+      ),
+    ).toEqual({ text: '#123 · changes requested', detail: 'fix(deps): bump x/net' })
+    expect(contextLine(context('fix-open', { pull: pull(123, 'fix') }), 'dependabot').text).toBe('#123')
     expect(
       contextLine(
         context('dependabot-open', { pull: pull(12, 'dependabot', { checksFailing: true, autoMergePending: true }) }),
         'dependabot',
       ),
-    ).toEqual({ text: '#12 is open · checks failing · auto-merge pending', detail: '' })
+    ).toEqual({ text: '#12 · checks failing · auto-merge pending', detail: '' })
     expect(contextLine(context('bumped', { pull: pull(45, 'bump', { bumpsTo: '0.31.0' }) }), 'dependabot').text).toBe(
       '#45 to 0.31.0',
     )
-    expect(contextLine(context('waiting', { pull: pull(123, 'fix') }), 'dependabot', true)).toEqual({
-      text: '#123 merged · waiting for GitHub',
-      detail: 'Still waiting after a day',
+    expect(contextLine(context('waiting', { pull: pull(123, 'fix') }), 'dependabot')).toEqual({
+      text: '#123 merged',
+      detail: 'GitHub closes the alert on its own',
     })
-    expect(contextLine(context('waiting', { pull: pull(31, 'fix') }), 'code-scanning').text).toBe(
-      '#31 merged · waiting for the next analysis',
-    )
+    expect(contextLine(context('waiting', { pull: pull(123, 'fix') }), 'dependabot', true)).toEqual({
+      text: '#123 merged',
+      detail: 'GitHub still hasn’t closed the alert after a day',
+    })
+    expect(contextLine(context('waiting', { pull: pull(31, 'fix') }), 'code-scanning')).toEqual({
+      text: '#31 merged',
+      detail: 'GitHub closes the alert at its next analysis',
+    })
     expect(contextLine(context('resolve', { pull: pull(58, 'fix') }), 'secret-scanning').text).toBe('#58 merged')
-    expect(contextLine(context('session', { pull: pull(12, 'dependabot') }), 'dependabot').text).toBe('#12 is open')
+    expect(contextLine(context('session', { pull: pull(12, 'dependabot') }), 'dependabot').text).toBe('#12')
     expect(
       contextLine(
         context('dependabot-failed', { dependabotError: { type: 'x', title: 'The update isn’t possible' } }),
@@ -202,7 +218,7 @@ describe('the Security tab’s words', () => {
     )
   })
 
-  it('words a row the clones alone raise: no alert, the clone behind, and a merge its clone hasn’t fetched', () => {
+  it('words a row the clones alone raise as GitHub’s alerts and the clone’s commit have it', () => {
     const blast = blastRow().blast
     const first = blast?.requires[0]
 
@@ -210,7 +226,17 @@ describe('the Security tab’s words', () => {
       throw new Error('a row the clones raise has its blast')
     }
 
-    expect(blastLine(blast)).toBe('Clone requires 0.30.0')
+    expect(blastLine({ ...blast, alerts: 'enabled' })).toBe('No alert yet, but the clone requires 0.30.0')
+    expect(blastLine(blast)).toBe('Dependabot alerts are off here, but the clone requires 0.30.0')
+    expect(blastLine({ ...blast, current: false })).toBe(
+      'Dependabot alerts are off here, but the clone requires 0.30.0 · clone behind GitHub',
+    )
+    expect(blastLine({ ...blast, alerts: 'unknown' })).toBe(
+      'Dependabot alerts may be off here, but the clone requires 0.30.0',
+    )
+    expect(blastLine({ ...blast, requires: [] })).toBe(
+      'Dependabot alerts are off here, but the clone requires a version it covers',
+    )
     expect(blastWhere(blast)).toBe('go.mod requires 0.30.0')
     expect(
       blastWhere({
@@ -218,44 +244,84 @@ describe('the Security tab’s words', () => {
         requires: [{ ...first, manifestPath: 'tools/go.mod', version: 'v0.29.0', indirect: true }, first],
       }),
     ).toBe('tools/go.mod requires 0.29.0 · indirect and 1 more go.mod')
-    expect(blastLine({ ...blast, requires: [] })).toBe('Clone requires a version it covers')
 
-    expect(contextLine(context('behind'), 'dependabot').text).toBe('Fixed on GitHub')
+    expect(stateLabels['maybe-fixed']).toBe('Clone behind GitHub')
+    expect(contextLine(context('maybe-fixed'), 'dependabot').text).toBe(
+      'GitHub shows no alert, so it may already be fixed',
+    )
+    expect(asks('maybe-fixed')).toBe(false)
+    expect(blastSentence({ ...blast, alerts: 'enabled', current: false }, 'maybe-fixed')).toMatch(
+      /^GitHub shows no alert here, and your clone/,
+    )
+
+    expect(stateLabels.behind).toBe('Fixed on GitHub')
+    expect(contextLine(context('behind'), 'dependabot').text).toBe('Your clone is behind')
     expect(asks('behind')).toBe(false)
+    expect(blastSentence(blast, 'behind')).toBe(
+      'GitHub closed its alert here, but your clone still requires a version the advisory covers.',
+    )
+    expect(blastSentence({ ...blast, current: false }, 'todo')).toBe(
+      'Dependabot alerts are off on this repository, so GitHub raises none here, but your clone requires a version the advisory covers. Your clone is behind GitHub’s default branch, whose newer commits may require another version.',
+    )
+
+    expect(contextLine(context('waiting', { pull: pull(41, 'fix') }), 'dependabot', false, true)).toEqual({
+      text: '#41 merged',
+      detail: 'It clears once your clone has fetched it',
+    })
     expect(contextLine(context('waiting', { pull: pull(41, 'fix') }), 'dependabot', true, true)).toEqual({
-      text: '#41 merged · waiting for your clone to fetch it',
+      text: '#41 merged',
       detail: 'Your clone still requires it after a day',
     })
   })
 
   it('says what a Go advisory learned of the clones without an alert, and what it left out', () => {
-    expect(
-      cardBlastLines({ readAt: '2026-11-28T09:00:00Z', checked: 0, uncloned: [], unread: [], rangeProblem: '' }),
-    ).toEqual([])
-    expect(
-      cardBlastLines({ readAt: '2026-11-28T09:00:00Z', checked: 96, uncloned: [], unread: [], rangeProblem: '' }),
-    ).toEqual(['Your clones without an alert: 96 checked, from origin’s default branch, no request to GitHub.'])
+    const none = {
+      readAt: '2026-11-28T09:00:00Z',
+      checked: 0,
+      uncloned: [],
+      archived: [],
+      unread: [],
+      rangeProblem: '',
+      rangesPartial: false,
+    }
+
+    expect(cardBlastLines(none)).toEqual([])
+    expect(cardBlastLines({ ...none, checked: 96 })).toEqual([
+      'Your clones without an alert: 96 checked, from origin’s default branch.',
+    ])
     expect(
       cardBlastLines({
-        readAt: '2026-11-28T09:00:00Z',
+        ...none,
         checked: 2,
         uncloned: ['acme-org/infra'],
+        archived: ['acme-org/old'],
         unread: ['acme-org/a', 'acme-org/b', 'acme-org/c', 'acme-org/d'],
         rangeProblem: '~> 1.2',
+        rangesPartial: true,
       }).slice(1),
     ).toEqual([
       '1 repository has no clone, so it isn’t checked: acme-org/infra.',
-      '4 clones couldn’t be told: acme-org/a, acme-org/b, acme-org/c and 1 more.',
+      '1 archived repository is left out, as nothing can be fixed there: acme-org/old.',
+      '4 repositories couldn’t be checked, as their clones or their Dependabot alerts weren’t read whole: acme-org/a, acme-org/b, acme-org/c and 1 more.',
       'The range “~> 1.2” can’t be read, so no clone is checked against it.',
+      'GitHub’s list of the advisory’s versions couldn’t be read whole, so each clone is checked against its alerts’ own.',
     ])
+    expect(cardBlastLines({ ...none, unread: ['acme-org/a'] })[1]).toBe(
+      '1 repository couldn’t be checked, as its clone or its Dependabot alerts weren’t read whole: acme-org/a.',
+    )
   })
 
   it('leaves a clone behind off the track, which follows the fixes', () => {
     const behind = securityRow({ name: 'site', state: 'behind', context: context('behind') })
+    const maybe = securityRow({ name: 'notes', state: 'maybe-fixed', context: context('maybe-fixed') })
     const failed = securityRow({ state: 'dependabot-failed', context: context('dependabot-failed') })
 
-    expect(cardTrack(securityCard({ rows: [failed, behind] })).map((s) => s.look)).toEqual(['none', 'none', 'none'])
-    expect(cardTrack(securityCard({ rows: [behind] })).map((s) => s.look)).toEqual(['ok', 'ok', 'ok'])
+    expect(cardTrack(securityCard({ rows: [failed, behind, maybe] })).map((s) => s.look)).toEqual([
+      'none',
+      'none',
+      'none',
+    ])
+    expect(cardTrack(securityCard({ rows: [behind, maybe] })).map((s) => s.look)).toEqual(['ok', 'ok', 'ok'])
   })
 
   it('says where an alert is, and never the secret', () => {

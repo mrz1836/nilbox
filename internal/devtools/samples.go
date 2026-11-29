@@ -3,6 +3,7 @@ package devtools
 import (
 	"context"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -24,12 +25,13 @@ import (
 // Dependabot couldn't update, one another pull request bumps, merges waiting for GitHub;
 // code scanning alerts, one with a fix's pull request open and one whose fix merged; and
 // leaked secrets, one still active, one inactive whose fix merged, to resolve on GitHub,
-// and a generic one; and the clones' Go requirements, so a Go advisory's blast radius has a
-// clone with no alert that requires a version it covers (acme-org/billing, whose Dependabot
-// alerts are off, and whose secret scanning only its admins see) and one whose alert GitHub
-// closed while its clone is behind
-// (octo-user/site, whose alert only the samples' first read lists). Every time is counted
-// back from when the samples go in.
+// and a generic one; and the clones' Go requirements, so a Go advisory's blast radius has
+// clones with no alert that require a version it covers: one whose Dependabot alerts are
+// off (acme-org/billing, whose secret scanning only its admins see), one current with
+// GitHub (acme-org/web, on the logfmt advisory), and one behind it (octo-user/notes, on the
+// jwt advisory); and one whose alert GitHub closed while its clone is behind (octo-user/site,
+// whose alert only the samples' first read lists). Every time is counted back from when the
+// samples go in.
 
 // The sample repositories, by owner and name.
 const (
@@ -167,10 +169,13 @@ func (s *sampleSet) addDependabot(web, api, infra, tools, notes repo.Name) {
 	s.listDependabot(notes, net(notes, 5, 3*time.Hour))
 }
 
-// addRadius adds the clones' Go requirements, and the two clones only a Go advisory's blast
-// radius raises a row on: billing requires golang.org/x/net at a version its advisory
-// covers, with Dependabot's alerts off; site still requires gopkg.in/yaml.v3 at one the
-// YAML advisory covers, its alert of it listed by the first read alone.
+// addRadius adds the clones' Go requirements, and the rows only a Go advisory's blast radius
+// raises: billing requires golang.org/x/net at a version its advisory covers, with
+// Dependabot's alerts off; site, its clone behind GitHub, still requires gopkg.in/yaml.v3
+// at one the YAML advisory covers, its alert of it listed by the first read alone; web,
+// its clone current, requires github.com/example/logfmt at one its advisory covers, with
+// no alert yet; and notes, its clone behind, requires github.com/example/jwt at one its
+// advisory covers, with no alert, so it may already be fixed.
 func (s *sampleSet) addRadius(web, api, tools, notes repo.Name) {
 	billing, site := sampleRadiusNames()
 	s.clones = append(s.clones, billing, site)
@@ -180,7 +185,7 @@ func (s *sampleSet) addRadius(web, api, tools, notes repo.Name) {
 	s.listDependabot(site, siteYAML)
 	s.firstOnly[site.Key()] = true
 	s.dependabot[billing.Key()] = github.RepoAlerts{
-		Repo: billing, Read: github.AlertsListed, Enabled: github.AlertsTurnedOff, DefaultBranchOID: "0a1b2c3d4e5f",
+		Repo: billing, Read: github.AlertsListed, Enabled: github.AlertsTurnedOff, DefaultBranchOID: sampleCommit,
 		ViewerPermission: "WRITE", Alerts: []github.DependabotAlert{}, FixPulls: map[string]github.AlertPull{},
 	}
 
@@ -189,22 +194,35 @@ func (s *sampleSet) addRadius(web, api, tools, notes repo.Name) {
 		&github.StatusError{StatusCode: 404, Message: "Not Found"})}
 
 	net, yaml := "golang.org/x/net", "gopkg.in/yaml.v3"
+	jwt, logfmt := "github.com/example/jwt", "github.com/example/logfmt"
 	s.goClones = []secalerts.GoClone{
-		sampleGoClone(web, req(net, "v0.30.0"), req(yaml, "v3.0.1")),
-		sampleGoClone(api, req(net, "v0.30.0"), req("github.com/example/jwt", "v2.3.0")),
-		sampleGoClone(tools, req(net, "v0.30.0"), req("github.com/example/jwt", "v2.3.1"),
-			req("github.com/example/logfmt", "v1.0.3")),
-		sampleGoClone(notes, req(net, "v0.30.0")),
+		sampleGoClone(web, req(net, "v0.30.0"), req(yaml, "v3.0.1"), req(logfmt, "v1.0.2")),
+		sampleGoClone(api, req(net, "v0.30.0"), req(jwt, "v2.3.0")),
+		sampleGoClone(tools, req(net, "v0.30.0"), req(jwt, "v2.3.1"), req(logfmt, "v1.0.3")),
+		behind(sampleGoClone(notes, req(net, "v0.30.0"), req(jwt, "v2.2.0"))),
 		sampleGoClone(billing, req(net, "v0.30.0"), req(yaml, "v3.0.2")),
-		sampleGoClone(site, req(net, "v0.31.0"), req(yaml, "v3.0.1")),
+		behind(sampleGoClone(site, req(net, "v0.31.0"), req(yaml, "v3.0.1"))),
 	}
 }
 
-// sampleGoClone is r's clone at origin/main, with its root go.mod requiring requires.
+// sampleCommit is the default branch's newest commit on GitHub in every sample repository,
+// and a clone's at origin/main unless it is behind.
+const sampleCommit = "0a1b2c3d4e5f"
+
+// sampleGoClone is r's clone at origin/main, at GitHub's newest commit, with its root
+// go.mod requiring requires.
 func sampleGoClone(r repo.Name, requires ...secalerts.GoRequirement) secalerts.GoClone {
 	return secalerts.GoClone{
-		Repo: r, Tip: "origin/main", Modules: []secalerts.GoModule{{Path: "go.mod", Read: true, Requires: requires}},
+		Repo: r, Tip: "origin/main", Commit: sampleCommit,
+		Modules: []secalerts.GoModule{{Path: "go.mod", Read: true, Requires: requires}},
 	}
+}
+
+// behind is c at an older commit than GitHub's newest.
+func behind(c secalerts.GoClone) secalerts.GoClone {
+	c.Commit = "9f8e7d6c5b4a"
+
+	return c
 }
 
 // req is a requirement of module at version.
@@ -230,7 +248,7 @@ func (s *sampleSet) advisory(
 // listDependabot has r's Dependabot read list alerts.
 func (s *sampleSet) listDependabot(r repo.Name, alerts ...github.DependabotAlert) {
 	s.dependabot[r.Key()] = github.RepoAlerts{
-		Repo: r, Read: github.AlertsListed, Enabled: github.AlertsTurnedOn, DefaultBranchOID: "0a1b2c3d4e5f",
+		Repo: r, Read: github.AlertsListed, Enabled: github.AlertsTurnedOn, DefaultBranchOID: sampleCommit,
 		ViewerPermission: "ADMIN", Alerts: alerts, Open: len(alerts), FixPulls: map[string]github.AlertPull{},
 	}
 }
@@ -402,6 +420,39 @@ func (s *sampleSet) listed(r repo.Name, a github.RepoAlerts, first bool) []githu
 	}
 
 	return slices.Clone(a.Alerts)
+}
+
+// AdvisoryRanges answers each advisory the samples' alerts name with every range they name
+// of it, and any other as one GitHub doesn't know.
+func (g sampleGitHub) AdvisoryRanges(_ context.Context, ghsas []string) (map[string]github.AdvisoryRanges, error) {
+	out := map[string]github.AdvisoryRanges{}
+
+	for _, ghsa := range ghsas {
+		ranges := g.set.rangesOf(ghsa)
+		out[ghsa] = github.AdvisoryRanges{GHSA: ghsa, Found: len(ranges) > 0, Ranges: ranges}
+	}
+
+	return out, nil
+}
+
+// rangesOf are the ranges in Go's ecosystem the samples' alerts of the advisory ghsa name,
+// each once, never nil.
+func (s *sampleSet) rangesOf(ghsa string) []github.AdvisoryRange {
+	out := []github.AdvisoryRange{}
+
+	for _, key := range slices.Sorted(maps.Keys(s.dependabot)) {
+		for _, alert := range s.dependabot[key].Alerts {
+			rng := github.AdvisoryRange{
+				Package: alert.Package, VulnerableRange: alert.VulnerableRange, PatchedVersion: alert.PatchedVersion,
+			}
+
+			if alert.GHSA == ghsa && alert.Ecosystem == "GO" && !slices.Contains(out, rng) {
+				out = append(out, rng)
+			}
+		}
+	}
+
+	return out
 }
 
 // CodeScanningAlerts answers r's code scanning read.

@@ -30,7 +30,7 @@ var errSettingsGone = errors.New("the settings can't be read")
 // alerts on, every scanning list empty, counting each read, the REST reads in flight at
 // once at most, and holding each REST read while gate is shut.
 type memGitHub struct {
-	queries, code, secret, generic atomic.Int32
+	queries, advisories, code, secret, generic atomic.Int32
 
 	inFlight, most atomic.Int32
 	gate           chan struct{}
@@ -86,6 +86,32 @@ func (g *memGitHub) SecretScanningAlerts(
 	}
 
 	return &github.AlertList[github.SecretScanningAlert]{Alerts: []github.SecretScanningAlert{}, ETag: `W/"secret"`}, nil
+}
+
+// AdvisoryRanges answers every advisory as known, with each range its alerts name of it.
+func (g *memGitHub) AdvisoryRanges(_ context.Context, ghsas []string) (map[string]github.AdvisoryRanges, error) {
+	g.advisories.Add(1)
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	out := map[string]github.AdvisoryRanges{}
+
+	for _, ghsa := range ghsas {
+		a := github.AdvisoryRanges{GHSA: ghsa, Found: true, Ranges: []github.AdvisoryRange{}}
+
+		for _, alert := range g.alerts {
+			if alert.GHSA == ghsa {
+				a.Ranges = append(a.Ranges, github.AdvisoryRange{
+					Package: alert.Package, VulnerableRange: alert.VulnerableRange, PatchedVersion: alert.PatchedVersion,
+				})
+			}
+		}
+
+		out[ghsa] = a
+	}
+
+	return out, nil
 }
 
 // setAlerts has every repository list alerts.

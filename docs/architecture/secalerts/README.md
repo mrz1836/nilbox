@@ -114,10 +114,13 @@ A sweep reads, in order:
    hundredth (the `Budget`, core's `secalertsBudget`: the gauge's REST window at or under
    `budget.Reserve`), which the sweep reads once, as these reads begin; the status then says until
    when (`HeldUntil`). A rate limit stops the reads left for that sweep.
-4. **The clean-up** (`prune`): the alerts GitHub closed more than `ClosedKept` (30 days) ago, the
-   snoozes that ended, and the triage of every card and alert no stored alert keys any more.
-5. **The clones' Go requirements**, while a Go advisory is open (`readRadius`, [the blast
-   radius](blast-radius.md)): none read, and none kept, while none is.
+4. **The clean-up** (`prune`): the alerts GitHub closed more than `ClosedKept` (30 days) ago (but
+   a Dependabot alert whose advisory is open on some repository), the snoozes that ended, the
+   triage of every card and alert no stored alert keys any more, and the advisories' ranges no
+   alert names.
+5. **The open Go advisories' ranges and the clones' Go requirements**, while a Go advisory is
+   open (`readRadius`, [the blast radius](blast-radius.md)): none read, and none kept, while none
+   is.
 
 A re-read after a related merge (below) is a sweep too (`sweepWith` with `only`), of those
 repositories alone, so it never syncs the set nor prunes.
@@ -200,8 +203,11 @@ showing, never closed.
   `updated_at`, and `first_seen_at` and `last_seen_at`.
 - `security_repo_caps`: one row per repository and list, as above, plus `cloned`,
   `first_listed_at`, when a read first listed the list there, NULL while none has, which tells
-  a first read (below), and, on the Dependabot row, `viewer_permission`
-  (`0121_security_permission.sql`; [what can't be read](warnings.md)).
+  a first read (below), and, on the Dependabot row, `viewer_permission` ([what can't be
+  read](warnings.md)), `default_oid`, and `archived` ([the blast radius](blast-radius.md))
+  (`0121_security_reads.sql`).
+- `security_advisories`: each open Go advisory's ranges, by GHSA ID ([the blast
+  radius](blast-radius.md)).
 - `security_fixes`: a fix launched for a card on a repository (its kind, group, and, for a
   secret's card, the alert's number), its task branch and worktree (the folder the launch made,
   which the rows find its session by), when it launched, its pull request once the sweep found
@@ -315,14 +321,15 @@ applies is listed, in the order of `RowState`; the first sets the row's `State` 
 | `bumped` | another pull request bumps the package past the first patched version | `Pull` with `BumpsTo` ("#45 bumps it to 0.31.0") |
 | `waiting` | a related pull request merged, the alert open: waiting for GitHub (code scanning: for the next analysis) | `Pull` with `MergedAt`; `StillWaiting` a day (`WaitingFor`) after the merge |
 | `resolve` | a secret's related pull request merged: a secret never closes on a merge, so its last step is **Resolve on GitHub** | `Pull` |
-| `behind` | a row the clones alone raise on a repository whose alert of the advisory GitHub closed, its clone still requiring a version it covers ([the blast radius](blast-radius.md)) | none |
+| `behind` | a row the clones alone raise on a repository whose alert of the advisory GitHub closed, its clone behind and still requiring a version it covers ([the blast radius](blast-radius.md)) | none |
+| `maybe-fixed` | such a row with no alert, Dependabot alerts on, and its clone behind GitHub: it may already be fixed | none |
 | `dependabot-failed` | Dependabot said it couldn't open a pull request | `DependabotError`, its own words |
 | `snoozed`, `dismissed` | the user's triage, where it puts the row | `SnoozedUntil` |
 | `todo` | nothing above | none |
 
 `RowState.Ticked` is `todo` and `dependabot-failed`, which the Fix dialog ticks; `Asks` adds
 `resolve`, which the badge and the menu bar count, since only the user can resolve a secret on
-GitHub. `behind` is neither: fetching the clone clears it. A fix's session stops counting once its pull request merged, and a merge waiting comes
+GitHub. `behind` and `maybe-fixed` are neither: fetching the clone tells. A fix's session stops counting once its pull request merged, and a merge waiting comes
 before Dependabot couldn't, so a fix that merged never reads as to do again.
 
 ## Fixes launched
@@ -361,9 +368,10 @@ resolves it there. A session that ended with no pull request leaves the row to d
 ## The blast radius
 
 A Go advisory's card also has a row for each clone in the set with no alert of it whose
-`go.mod`, at origin's default branch, requires its module at a version it covers, from the
-clones alone, asking GitHub nothing; a repository whose alert of it GitHub closed while its
-clone still requires one reads `behind`. How the clones are read and what it costs, the rows,
+`go.mod`, at origin's default branch, requires its module at a version any of its ranges
+covers, from the clones alone, asking GitHub only for the advisory's ranges; what it says turns
+on whether Dependabot alerts are on there and whether the clone is GitHub's commit, and a
+repository whose alert of it GitHub closed while its clone is behind reads `behind`. How the clones are read and what it costs, the rows,
 and a fix of one are in [the blast radius](blast-radius.md).
 
 ## Fixes, and when each kind clears
@@ -629,6 +637,8 @@ fake `Manifests`: the two kinds of row and their ticks, the badge, a clone with 
 HEAD, one replaced, a range and a version that can't be read, only Go's advisories, a read only
 while one is open, no banner, the triage and the orders, the key, a row's fix from `RecordFix`
 through every state to resolved, and, with a GitHub that fails the test on any call, the read,
-the view, `OpenAlert`, `Related`, and `RecordFix` asking nothing; core's
+the view, `OpenAlert`, `Related`, and `RecordFix` asking nothing; `radius_cases_test.go` each
+row of the commit and alerts table, the reads that aren't whole, archived repositories, every
+range of a three-range advisory and its cost, a closed alert kept, and the folders Go ignores; core's
 `adapters_radius_test.go` launches a row's fix through core's wiring to its `security_fixes` row
 and checks its bound shapes.

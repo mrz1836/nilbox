@@ -1,10 +1,12 @@
 package manifests
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // The modules and the version the go.mod tests require.
@@ -226,11 +228,12 @@ func TestGoModRequirementsReplaceAndExclude(t *testing.T) {
 			},
 		},
 		{
-			name: "a requirement that isn't two plain words is left out, though counted",
+			name: "a requirement of another shape is left out, though counted, and one whose version isn't plain is unknown",
 			tail: "require (\n\tgolang.org/x/sys v0.1.0 extra\n\t\"golang.org/x/s ys\" v0.1.0\n\tgolang.org/x/term \"v0.1.0\x01\"\n)\n",
 			want: []GoRequirement{
 				{Module: modNet, Version: "v0.30.0"},
 				textIndirect(),
+				{Module: "golang.org/x/term"},
 			},
 		},
 	}
@@ -255,7 +258,49 @@ func TestGoModRequirementsCapTheirWords(t *testing.T) {
 
 	assert.True(t, ok)
 	assert.Equal(t, 3, got.direct)
-	assert.Equal(t, []GoRequirement{{Module: "example.com/c", Version: v100}}, got.requirements())
+	assert.Equal(t, []GoRequirement{{Module: "example.com/b"}, {Module: "example.com/c", Version: v100}},
+		got.requirements(), "a path too long is no module's; a version too long is unknown")
+}
+
+// TestALargeGoModResolvesEachRequirementOnce holds the work of resolving a go.mod's
+// requirements to one look-up each in its replaces and excludes, however many it has,
+// counting the look-ups rather than timing them.
+func TestALargeGoModResolvesEachRequirementOnce(t *testing.T) {
+	t.Parallel()
+
+	const n = 20000
+
+	var b strings.Builder
+
+	b.WriteString("module example.com/m\n\nrequire (\n")
+
+	for i := range n {
+		fmt.Fprintf(&b, "\texample.com/m%d v1.0.%d\n", i, i)
+	}
+
+	b.WriteString(")\n\nreplace (\n")
+
+	for i := range n {
+		fmt.Fprintf(&b, "\texample.com/r%d => example.com/r%d v1.0.0\n\texample.com/m%d v9.9.9 => ../x\n", i, i, i)
+	}
+
+	b.WriteString(")\n\nexclude (\n")
+
+	for i := range n {
+		fmt.Fprintf(&b, "\texample.com/x%d v1.0.0\n", i)
+	}
+
+	b.WriteString(")\n")
+
+	got, ok := parseGoMod([]byte(b.String()))
+	require.True(t, ok)
+
+	d := got.index()
+	reqs := got.resolve(d)
+
+	assert.Len(t, reqs, n)
+	assert.Equal(t, n, d.probes, "one look-up per requirement")
+	assert.Equal(t, GoRequirement{Module: "example.com/m7", Version: "v1.0.7"}, reqs[7])
 }
 
 // FuzzParseGoMod checks that any bytes parse without counting more requirements than they

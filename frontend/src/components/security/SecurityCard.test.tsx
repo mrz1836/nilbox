@@ -83,6 +83,23 @@ describe('SecurityCardView', () => {
     expect(card.querySelector('[data-line]')).not.toHaveTextContent(/high|Development|Dependabot/i)
   })
 
+  it('names the card by its title and describes it by its chips, its severity and kind', () => {
+    showCard(securityCard())
+
+    const card = screen.getByRole('listitem', { name: /golang/ })
+    expect(card).toHaveAccessibleDescription(/High/)
+    expect(card).toHaveAccessibleDescription(/Dependabot/)
+  })
+
+  it('draws the title’s focus ring whole: the heading never clips it', () => {
+    showCard(securityCard())
+
+    const title = document.querySelector('[data-card-title]')
+    expect(title).toHaveClass('truncate')
+    expect(title?.closest('h3')).not.toHaveClass('truncate')
+    expect(title?.closest('h3')).not.toHaveClass('overflow-hidden')
+  })
+
   it('is blue, an agent’s move, while a fix runs, with its session beside the next move', async () => {
     const running = ctx('fixing', {
       session: { id: 's1', agent: 'claude', needsYou: false, since: isoAgo({ m: 4 }), canFocus: true },
@@ -118,11 +135,13 @@ describe('SecurityCardView', () => {
       await userEvent.click(screen.getByRole('button', { name: `Unfold acme-org/${name}` }))
     }
 
-    expect(screen.getAllByText('#12 is open · checks failing').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('#12 · checks failing').length).toBeGreaterThan(0)
     expect(screen.queryByText(/Dependabot #/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/is open/)).not.toBeInTheDocument()
     expect(screen.getAllByText('#45 to 0.31.0').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('#21 merged · waiting for GitHub').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('#21 merged').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Still waiting after a day').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('GitHub still hasn’t closed the alert after a day').length).toBeGreaterThan(0)
     expect(screen.getAllByText('No update is possible').length).toBeGreaterThan(0)
     expect(screen.getAllByText('⚡ Heal checks').length).toBeGreaterThan(0)
   })
@@ -401,7 +420,7 @@ describe('SecurityCardView’s rows', () => {
     )
   })
 
-  it('shows a row the clones alone raise: no alert, what its clone requires, and Fix… to do', async () => {
+  it('shows a row the clones alone raise: why GitHub shows no alert, what its clone requires, and Fix… to do', async () => {
     const onFix = vi.fn()
     const card = securityCard({
       repos: 2,
@@ -418,7 +437,15 @@ describe('SecurityCardView’s rows', () => {
         patchedVersion: '0.31.0',
       },
       rows: [securityRow(), blastRow()],
-      blast: { readAt: '2026-11-28T09:00:00Z', checked: 3, uncloned: ['acme-org/infra'], unread: [], rangeProblem: '' },
+      blast: {
+        readAt: '2026-11-28T09:00:00Z',
+        checked: 3,
+        uncloned: ['acme-org/infra'],
+        archived: ['acme-org/old'],
+        unread: [],
+        rangeProblem: '',
+        rangesPartial: false,
+      },
     })
     showCard(card, actions({ onFix }))
 
@@ -428,13 +455,13 @@ describe('SecurityCardView’s rows', () => {
       throw new Error('the row the clones raise is drawn')
     }
 
-    expect(within(row).getByText('No alert')).toHaveAttribute(
-      'title',
-      expect.stringMatching(/Dependabot alerts are off/),
-    )
-    expect(within(row).getByText('Clone requires 0.30.0')).toBeInTheDocument()
+    expect(within(row).queryByText('No alert')).not.toBeInTheDocument()
+    expect(within(row).getByText('Dependabot alerts are off here, but the clone requires 0.30.0')).toBeInTheDocument()
     expect(screen.getByText(/^Your clones without an alert: 3 checked/)).toBeInTheDocument()
     expect(screen.getByText('1 repository has no clone, so it isn’t checked: acme-org/infra.')).toBeInTheDocument()
+    expect(
+      screen.getByText('1 archived repository is left out, as nothing can be fixed there: acme-org/old.'),
+    ).toBeInTheDocument()
 
     await userEvent.click(within(row).getByRole('button', { name: 'Fix…' }))
     expect(onFix).toHaveBeenCalledExactlyOnceWith(card, 'acme-org/billing')
@@ -447,10 +474,11 @@ describe('SecurityCardView’s rows', () => {
     }
 
     expect(
-      within(drawer).getByText('GitHub raised no alert here, but your clone requires a version the advisory covers.'),
+      within(drawer).getByText(
+        'Dependabot alerts are off on this repository, so GitHub raises none here, but your clone requires a version the advisory covers.',
+      ),
     ).toBeInTheDocument()
     expect(within(drawer).getByText('covered by < 0.31.0')).toBeInTheDocument()
-    expect(within(drawer).getByText(/Dependabot alerts are off on this repository/)).toBeInTheDocument()
     expect(within(row).queryByRole('list', { name: /alert/ })).not.toBeInTheDocument()
 
     await userEvent.click(within(drawer).getByRole('button', { name: 'Open the advisory' }))
@@ -471,9 +499,66 @@ describe('SecurityCardView’s rows', () => {
     }
 
     expect(within(row).getByText('Fixed on GitHub')).toBeInTheDocument()
-    expect(within(row).getByText('Clone behind')).toBeInTheDocument()
+    expect(within(row).getByText('Your clone is behind')).toBeInTheDocument()
     expect(within(row).queryByText('No alert')).not.toBeInTheDocument()
     expect(within(row).queryByRole('button', { name: 'Fix…' })).not.toBeInTheDocument()
+  })
+
+  it('words each row the clones alone raise as GitHub’s alerts and the clone’s commit have it', () => {
+    const base = blastRow().blast
+
+    if (base === null) {
+      throw new Error('a row the clones raise has its blast')
+    }
+
+    const yet = blastRow({ name: 'yet', read: 'listed', blast: { ...base, alerts: 'enabled' } })
+    const offBehind = blastRow({ name: 'off-behind', blast: { ...base, current: false } })
+    const unknown = blastRow({ name: 'unknown', read: 'listed', blast: { ...base, alerts: 'unknown' } })
+    const maybe = blastRow({
+      name: 'maybe',
+      read: 'listed',
+      state: 'maybe-fixed',
+      context: ctx('maybe-fixed'),
+      blast: { ...base, alerts: 'enabled', current: false },
+    })
+    const fixing = blastRow({ name: 'fixing', state: 'fixing', context: ctx('fixing') })
+
+    showCard(
+      securityCard({ repos: 5, rows: [yet, offBehind, unknown, maybe, fixing], toDo: 3 }),
+      actions({ onFix: vi.fn() }),
+    )
+
+    const rowOf = (name: string) => {
+      const row = document.querySelector(`[data-row="acme-org/${name}"]`)
+
+      if (!(row instanceof HTMLElement)) {
+        throw new Error(`${name}'s row is drawn`)
+      }
+
+      return row
+    }
+
+    expect(within(rowOf('yet')).getByText('No alert yet, but the clone requires 0.30.0')).toBeInTheDocument()
+    expect(
+      within(rowOf('off-behind')).getByText(
+        'Dependabot alerts are off here, but the clone requires 0.30.0 · clone behind GitHub',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      within(rowOf('unknown')).getByText('Dependabot alerts may be off here, but the clone requires 0.30.0'),
+    ).toBeInTheDocument()
+    expect(within(rowOf('maybe')).getByText('Clone behind GitHub')).toBeInTheDocument()
+    expect(within(rowOf('maybe')).getByText('GitHub shows no alert, so it may already be fixed')).toBeInTheDocument()
+    expect(within(rowOf('maybe')).getByRole('button', { name: 'Fix…' })).toBeInTheDocument()
+
+    for (const name of ['yet', 'off-behind', 'unknown', 'maybe']) {
+      expect(within(rowOf(name)).queryByText('No alert')).not.toBeInTheDocument()
+    }
+
+    expect(within(rowOf('fixing')).getByText('No alert')).toHaveAttribute(
+      'title',
+      expect.stringMatching(/Dependabot alerts are off here/),
+    )
   })
 
   it('offers no triage of its own on a card of the Repo order for a row the clones alone raise', async () => {

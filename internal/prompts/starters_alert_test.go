@@ -18,8 +18,8 @@ func alertLaunch(kind AlertKind) Data {
 }
 
 // TestAlertStarterGoldens pins the starters for security alerts' text for a fix of each
-// kind in the worktree a repository's launch makes, in the clone, with no fixed version, and
-// with nothing optional known. Rewrite them with go test ./internal/prompts -run
+// kind in the worktree a repository's launch makes, in the clone, with no fixed version,
+// with no alert behind it (a row the clones alone raise), and with nothing optional known. Rewrite them with go test ./internal/prompts -run
 // TestAlertStarterGoldens -update.
 func TestAlertStarterGoldens(t *testing.T) {
 	t.Parallel()
@@ -32,6 +32,9 @@ func TestAlertStarterGoldens(t *testing.T) {
 
 	bareSecret := alertLaunch(AlertSecretScanning)
 	bareSecret.Location, bareSecret.Provider = "", ""
+
+	noAlert := alertLaunch(AlertDependabot)
+	noAlert.NoAlert, noAlert.AlertURL = true, "https://github.com/advisories/GHSA-2c6m-9xrv-q8fj"
 
 	odd := alertLaunch(AlertSecretScanning)
 	odd.Remote = "up stream"
@@ -47,6 +50,7 @@ func TestAlertStarterGoldens(t *testing.T) {
 			data: alertLaunch(AlertDependabot).WithWorktree(""),
 		},
 		{name: "fix security alert with no fixed version", starter: StarterFixSecurityAlert, data: unpatched},
+		{name: "fix security alert with no alert", starter: StarterFixSecurityAlert, data: noAlert},
 		{name: "fix code scanning alert in a worktree", starter: StarterFixCodeScanning, data: alertLaunch(AlertCodeScanning)},
 		{name: "fix code scanning alert with nothing optional", starter: StarterFixCodeScanning, data: bareCode},
 		{

@@ -17,10 +17,12 @@ advisories write one (an advisory's vulnerable version range), for the Security 
 radius ([internal/secalerts](secalerts/blast-radius.md)): comparisons joined by commas,
 every one of which a version in the range meets (`< 0.31.0`, `<= 1.2.3`, `>= 1.0.0, < 1.2.3`,
 `= 0.30.0`), and a bare version for that version alone. A comparison is `=`, `<`, `<=`, `>`, or
-`>=`, then a version `Parse` reads, a space between them or not. Anything else is refused, never
-guessed: an empty range or an empty comparison between commas, another operator (`==`, `!=`,
-`~>`, `^`, `~`), an alternative (`||`), a wildcard (`1.2.x`, `*`), a hyphen range (`1.0.0 -
-2.0.0`), or a version `Parse` doesn't read (`1.2`, `01.2.3`). `InRange` reports `ok` false for a
+`>=`, then a version `Parse` reads, a space between them or not, a bare MAJOR or MAJOR.MINOR
+filled in with zeros (`>= 0` is `>= 0.0.0`, and `< 1.2` is `< 1.2.0`, as advisories write them).
+Anything else is refused, never guessed: an empty range or an empty comparison between commas,
+another operator (`==`, `!=`, `~>`, `^`, `~`), an alternative (`||`), a wildcard (`1.2.x`, `*`),
+a hyphen range (`1.0.0 - 2.0.0`), or a version `Parse` doesn't read even so (`01.2.3`, `< 01`,
+`< 1.02`). `InRange` reports `ok` false for a
 version or a range that can't be read, and then never in it, so neither ever matches; the zero
 `Range` holds nothing. `TestInRange` and `TestInRangeRefusesWhatItCantRead` are the table, and
 `FuzzInRange` holds any input to never matching unread, and a range written from any two

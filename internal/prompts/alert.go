@@ -124,6 +124,12 @@ type Alert struct {
 	ManifestPath    string
 	Requires        string
 
+	// NoAlert reports a Dependabot fix with no alert behind it: GitHub shows none of the
+	// advisory on the repository (its Dependabot alerts off, or not raised yet), but the
+	// clone's ManifestPath requires a version the advisory covers. URL is then the
+	// advisory's page, and no alert closes once the fix is in.
+	NoAlert bool
+
 	// A code scanning alert's rule and the tool that raised it, and what the tool said.
 	Rule    string
 	Tool    string
@@ -169,7 +175,7 @@ func (d Data) WithAlert(a Alert) Data {
 	d.VulnerableRange, d.PatchedVersion, d.ManifestPath, d.Requires = a.VulnerableRange, a.PatchedVersion,
 		a.ManifestPath, a.Requires
 	d.Rule, d.Tool, d.Location, d.Message = a.Rule, a.Tool, a.Location, a.Message
-	d.SecretType, d.Provider, d.AlertURL = a.SecretType, a.Provider, a.URL
+	d.SecretType, d.Provider, d.AlertURL, d.NoAlert = a.SecretType, a.Provider, a.URL, a.NoAlert
 
 	return d
 }

@@ -68,7 +68,7 @@ func (q *Queries) ForgetFirstListed(ctx context.Context, list string) error {
 
 const listCaps = `-- name: ListCaps :many
 SELECT repo_owner, repo_name, list, capability, checked_at, etag, read, read_at, first_listed_at, problem, scopes,
-    truncated, open_count, cloned, viewer_permission
+    truncated, open_count, cloned, viewer_permission, default_oid, archived
 FROM security_repo_caps
 ORDER BY repo_owner, repo_name, list
 `
@@ -100,6 +100,8 @@ func (q *Queries) ListCaps(ctx context.Context) ([]SecurityRepoCap, error) {
 			&i.OpenCount,
 			&i.Cloned,
 			&i.ViewerPermission,
+			&i.DefaultOID,
+			&i.Archived,
 		); err != nil {
 			return nil, err
 		}
@@ -126,8 +128,10 @@ SET capability = ?1,
     scopes = ?8,
     truncated = ?9,
     open_count = ?10,
-    viewer_permission = ?11
-WHERE repo_owner = ?12 AND repo_name = ?13 AND list = ?14
+    viewer_permission = ?11,
+    default_oid = ?12,
+    archived = ?13
+WHERE repo_owner = ?14 AND repo_name = ?15 AND list = ?16
 `
 
 type SetCapReadParams struct {
@@ -142,13 +146,16 @@ type SetCapReadParams struct {
 	Truncated        bool
 	OpenCount        int64
 	ViewerPermission string
+	DefaultOID       string
+	Archived         bool
 	RepoOwner        string
 	RepoName         string
 	List             string
 }
 
 // SetCapRead records how a read of one of a repository's lists went, and what it learned
-// of the list there, and of the viewer's access to the repository (” for none learned).
+// of the list there, and, on its Dependabot row, of the repository itself: the viewer's
+// access, its default branch's newest commit, and whether it is archived.
 func (q *Queries) SetCapRead(ctx context.Context, arg SetCapReadParams) error {
 	_, err := q.db.ExecContext(ctx, setCapRead,
 		arg.Capability,
@@ -162,6 +169,8 @@ func (q *Queries) SetCapRead(ctx context.Context, arg SetCapReadParams) error {
 		arg.Truncated,
 		arg.OpenCount,
 		arg.ViewerPermission,
+		arg.DefaultOID,
+		arg.Archived,
 		arg.RepoOwner,
 		arg.RepoName,
 		arg.List,

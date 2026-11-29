@@ -100,7 +100,8 @@ var (
 // token core borrows (github.WithToken): Dependabot's alerts of many repositories, with the
 // pull requests of the fix branches named, and one repository's code scanning or secret
 // scanning alerts, conditional on etag, and, for secret scanning, of the types named, none
-// for GitHub's default list. A read with no token to read with returns an error matching
+// for GitHub's default list; and every range of versions the Go advisories named cover in
+// Go's ecosystem, by GHSA ID, many in one request. A read with no token to read with returns an error matching
 // ErrSignedOut. Core adapts *github.Client; a build from source can stand fixtures in for it.
 type GitHub interface {
 	SecurityAlerts(ctx context.Context, repos []repo.Name, fixBranches map[string][]string) (map[string]github.RepoAlerts, error)
@@ -108,6 +109,7 @@ type GitHub interface {
 	SecretScanningAlerts(
 		ctx context.Context, r repo.Name, etag string, types ...string,
 	) (*github.AlertList[github.SecretScanningAlert], error)
+	AdvisoryRanges(ctx context.Context, ghsas []string) (map[string]github.AdvisoryRanges, error)
 }
 
 // Clones are the user's clones in the repository locations whose origin is on GitHub, each

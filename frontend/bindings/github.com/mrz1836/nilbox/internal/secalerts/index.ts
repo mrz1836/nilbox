@@ -7,6 +7,7 @@ export {
 };
 
 export {
+    Capability,
     Kind,
     List,
     PullState,

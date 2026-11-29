@@ -280,10 +280,16 @@ func (q *Queries) ListShownAlerts(ctx context.Context) ([]ListShownAlertsRow, er
 
 const pruneClosedAlerts = `-- name: PruneClosedAlerts :execrows
 DELETE FROM security_alerts
-WHERE state = 'closed' AND closed_at < ?1
+WHERE security_alerts.state = 'closed' AND security_alerts.closed_at < ?1
+    AND NOT (security_alerts.kind = 'dependabot' AND security_alerts.group_key IN (
+        SELECT open_alert.group_key FROM security_alerts AS open_alert
+        WHERE open_alert.kind = 'dependabot' AND open_alert.state = 'open'
+    ))
 `
 
-// PruneClosedAlerts forgets the alerts GitHub closed before a cutoff.
+// PruneClosedAlerts forgets the alerts GitHub closed before a cutoff, but a Dependabot alert
+// whose advisory is still open on some repository: the blast radius tells by it that GitHub
+// closed the advisory there.
 func (q *Queries) PruneClosedAlerts(ctx context.Context, cutoff *time.Time) (int64, error) {
 	result, err := q.db.ExecContext(ctx, pruneClosedAlerts, cutoff)
 	if err != nil {

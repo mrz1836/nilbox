@@ -56,10 +56,11 @@ func requires(module, version string) GoRequirement {
 	return GoRequirement{Module: module, Version: version}
 }
 
-// radiusRepos are the repositories of the blast radius's rig: one with the advisory's alert
-// open, one with none whose clone requires a version it covers, one past it, one requiring
-// it // indirect in a second go.mod, one whose alert GitHub closed while its clone is
-// behind, one pinned with no clone, one read at HEAD, and one whose go.mod replaces it.
+// radiusRepos are the repositories of the blast radius's rig, every clone at the commit
+// GitHub has but one: one with the advisory's alert open, one with none whose clone
+// requires a version it covers (its alerts off), one past it, one requiring it // indirect
+// in a second go.mod, one whose alert GitHub closed while its clone is behind, one pinned
+// with no clone, one read at HEAD, and one whose go.mod replaces it.
 type radiusRepos struct {
 	alerted, quiet, current, indirect, fixed, pinned, atHead, replaced repo.Name
 }
@@ -82,7 +83,7 @@ func newRadiusRig(t *testing.T) (*rig, radiusRepos) {
 	headClone := goClone(rr.atHead, requires(netModule, "v0.30.0"))
 	headClone.AtHead, headClone.Tip = true, "HEAD"
 
-	indirect := GoClone{Repo: rr.indirect, Tip: "origin/main", Modules: []GoModule{
+	indirect := GoClone{Repo: rr.indirect, Tip: "origin/main", Commit: defaultOID, Modules: []GoModule{
 		{Path: "go.mod", Read: true, Requires: []GoRequirement{requires("golang.org/x/text", "v0.20.0")}},
 		{Path: "tools/go.mod", Read: true, Requires: []GoRequirement{{Module: netModule, Version: "v0.29.0", Indirect: true}}},
 	}}
@@ -92,7 +93,7 @@ func newRadiusRig(t *testing.T) (*rig, radiusRepos) {
 		goClone(rr.quiet, requires(netModule, "v0.30.0"), requires("golang.org/x/text", "v0.20.0")),
 		goClone(rr.current, requires(netModule, "v0.31.0")),
 		indirect,
-		goClone(rr.fixed, requires(netModule, "v0.30.0")),
+		behindGitHub(goClone(rr.fixed, requires(netModule, "v0.30.0"))),
 		headClone,
 		goClone(rr.replaced, requires(netModule, "")),
 	)
@@ -107,6 +108,13 @@ func newRadiusRig(t *testing.T) (*rig, radiusRepos) {
 	r.notices.take()
 
 	return r, rr
+}
+
+// behindGitHub is c at a commit older than the one GitHub has (defaultOID).
+func behindGitHub(c GoClone) GoClone {
+	c.Commit = "0ld"
+
+	return c
 }
 
 // rowNamed returns the row of r on card, nil for none.
@@ -154,7 +162,7 @@ func TestTheBlastRadiusRaisesRowsFromTheClonesAlone(t *testing.T) {
 	assert.True(t, quiet.Cloned)
 	assert.Equal(t, SeverityHigh, quiet.Severity, "the advisory's")
 	assert.Equal(t, &Blast{
-		Key: "dependabot:acme-org/quiet@" + ghsaRadius, Tip: "origin/main",
+		Key: "dependabot:acme-org/quiet@" + ghsaRadius, Tip: "origin/main", Current: true, Alerts: CapabilityDisabled,
 		Requires: []BlastRequirement{{
 			ManifestPath: "go.mod", Module: netModule, Version: "v0.30.0", VulnerableRange: "< 0.31.0", PatchedVersion: "0.31.0",
 		}},
@@ -181,7 +189,7 @@ func TestTheBlastRadiusRaisesRowsFromTheClonesAlone(t *testing.T) {
 	}
 
 	assert.Equal(t, &CardBlast{
-		ReadAt: "2026-11-28T09:00:00Z", Checked: 4, Uncloned: []string{"acme-org/pinned"},
+		ReadAt: "2026-11-28T09:00:00Z", Checked: 4, Uncloned: []string{"acme-org/pinned"}, Archived: []string{},
 		Unread: []string{"acme-org/at-head", "acme-org/replaced"},
 	}, card.Blast, "the one past it is checked and clean; the pinned one, the one at HEAD, and the replaced one say so")
 
@@ -210,7 +218,7 @@ func TestABlastRowAsksOnlyAsATodoRowDoes(t *testing.T) {
 
 			r := newRig(t, tt.clones...)
 			r.withManifests(goClone(quiet, requires(netModule, "v0.30.0")),
-				goClone(fixed, requires(netModule, "v0.30.0")))
+				behindGitHub(goClone(fixed, requires(netModule, "v0.30.0"))))
 
 			// The alert's own row is handled: Dependabot's pull request is open.
 			r.gh.setGQL(alerted, listedWith(true, 1, false, strings.Replace(
@@ -338,6 +346,12 @@ func (g refusingGitHub) SecretScanningAlerts(
 	context.Context, repo.Name, string, ...string,
 ) (*github.AlertList[github.SecretScanningAlert], error) {
 	g.t.Error("the blast radius asked GitHub for secret scanning alerts")
+
+	return nil, errFake
+}
+
+func (g refusingGitHub) AdvisoryRanges(context.Context, []string) (map[string]github.AdvisoryRanges, error) {
+	g.t.Error("the blast radius asked GitHub for an advisory's ranges")
 
 	return nil, errFake
 }

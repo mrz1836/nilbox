@@ -17,24 +17,37 @@ import (
 	"github.com/mrz1836/nilbox/internal/store"
 )
 
-// The blast radius of a Go advisory: which of the user's clones without an alert of it
-// require its module at a version it covers, from the clones alone, asking GitHub nothing.
-// A sweep that finds a Go advisory open reads the clones' Go requirements (Manifests: the
-// Deps page's own read of the clones, at origin's default branch, which runs local git
-// alone and no git at all while that read is under five minutes old) and keeps the read in
-// memory, never stored; each view works the rows out from it, running nothing:
+// The blast radius of a Go advisory: which of the user's clones without an open alert of it
+// require its module at a version it covers, from the clones alone, asking GitHub nothing
+// but the advisory's own ranges (advisories.go). A sweep that finds a Go advisory open
+// reads the clones' Go requirements (Manifests: the Deps page's own read of the clones, at
+// origin's default branch, which runs local git alone and no git at all while that read is
+// under five minutes old) and keeps the read in memory, never stored; each view works the
+// rows out from it, running nothing. A clone whose go.mod requires the package at a version
+// one of the advisory's ranges covers is current when its origin/<default> is the commit
+// GitHub's Dependabot read last saw on the default branch, and behind otherwise (either
+// unknown included):
 //
-//   - a clone in the repository set with no alert of the advisory whose go.mod requires
-//     the package at a version its range covers gets a row "No alert, but the clone
-//     requires 0.30.0" (alerts off there, or GitHub not raising it yet), to do and ticked
-//     like any other, which a fix launches on by the row's own key (Blast.Key);
-//   - one whose alert of it GitHub closed, its clone still requiring such a version, says
-//     "Fixed on GitHub · your clone is behind" (RowBehind), and never asks;
-//   - a repository with no clone, a clone that couldn't be read, and a requirement whose
-//     version or range can't be read are left out, never guessed, and the card says so
-//     (Card.Blast).
+//   - with Dependabot alerts on there, no alert of it, and the clone current, the row says
+//     "No alert yet, but the clone requires 0.30.0": to do, and ticked like any other,
+//     which a fix launches on by the row's own key (Blast.Key);
+//   - with alerts on, no alert, and the clone behind, it says "Your clone is behind GitHub ·
+//     GitHub shows no alert, so it may already be fixed" (RowMaybeFixed): it asks nothing,
+//     and the Fix dialog leaves it unticked, though it may be ticked;
+//   - with alerts off, or GitHub not saying, it says "Dependabot alerts are off here, but
+//     the clone requires 0.30.0" (or "may be off"), and "clone behind GitHub" when it is:
+//     to do, and ticked;
+//   - with an alert of it GitHub closed there and the clone behind, it says "Fixed on GitHub
+//     · your clone is behind" (RowBehind), and never asks; with the clone current, GitHub's
+//     decision (a dismissal, say) stands, and there is no row;
+//   - a repository with no clone, an archived one, a clone that couldn't be read or told
+//     (read at HEAD, a go.mod unread, its go.mod files past the read's cap, a requirement
+//     whose version or range can't be read), and one whose Dependabot read wasn't listed
+//     whole (refused, cut short, or answered in part), where no alert says nothing, are
+//     left out, never guessed, and the card says so (Card.Blast).
 //
-// Only Go's modules (GitHub's GO ecosystem) are read.
+// Only Go's modules (GitHub's GO ecosystem) are read, and only the go.mod files Go itself
+// builds: none under testdata or vendor, nor a folder whose name starts with _ or ..
 
 // ecosystemGo is the ecosystem GitHub names Go's modules by, the one the blast radius reads.
 const ecosystemGo = "GO"
@@ -59,13 +72,17 @@ type GoClones struct {
 
 // GoClone is one clone as a read of the clones found it: its origin's repository, what was
 // read (as in "origin/main"; AtHead reports its HEAD read instead, since it has no
-// origin/<default>), why it couldn't be read ("" when it could), and its go.mod files.
+// origin/<default>) and its commit, why it couldn't be read ("" when it could), its go.mod
+// files, and whether it has more than the read takes (Truncated), so one missing may yet
+// require the package.
 type GoClone struct {
-	Repo    repo.Name
-	Tip     string
-	AtHead  bool
-	Problem string
-	Modules []GoModule
+	Repo      repo.Name
+	Tip       string
+	Commit    string
+	AtHead    bool
+	Problem   string
+	Truncated bool
+	Modules   []GoModule
 }
 
 // GoModule is one go.mod of a clone: its path in the clone, whether it was read whole, and,
@@ -88,11 +105,15 @@ type GoRequirement struct {
 // Blast is what a row the clones alone raised says, on a Go advisory's card, of a
 // repository with no open alert of it: its key, which a fix's launch names it by in place
 // of an alert's (dependabot:owner/name@GHSA-...), what was read of its clone (as in
-// "origin/main"), and each go.mod there that requires the package at a version the
-// advisory covers, the shallowest first.
+// "origin/main"), whether that is the commit GitHub has on the default branch (Current;
+// behind otherwise, or when either isn't known), whether Dependabot alerts are on there
+// (Alerts), and each go.mod there that requires the package at a version the advisory
+// covers, the shallowest first.
 type Blast struct {
 	Key      string             `json:"key"`
 	Tip      string             `json:"tip"`
+	Current  bool               `json:"current"`
+	Alerts   Capability         `json:"alerts"`
 	Requires []BlastRequirement `json:"requires"`
 }
 
@@ -110,18 +131,23 @@ type BlastRequirement struct {
 }
 
 // CardBlast is what a Go advisory's card says of the clones checked for it: when they were
-// read; how many repositories without an alert of it were checked; the repositories with
-// no clone, which are left out, and those whose clone couldn't be read or told (read at
-// HEAD, a go.mod that couldn't be read, a requirement of the package whose version the
-// go.mod alone can't tell, or a range that can't be read), each as owner/name; and the
-// first of the advisory's ranges that can't be read, "" when each could, which no clone
-// is checked against.
+// read; how many repositories without an alert of it were checked; the repositories left
+// out, each as owner/name: those with no clone, the archived ones, and those whose clone
+// couldn't be read or told (read at HEAD, a go.mod that couldn't be read, more go.mod
+// files than the read takes, a requirement of the package whose version the go.mod alone
+// can't tell, or a range that can't be read) or whose Dependabot read wasn't listed whole,
+// so no alert there says nothing; the first of the advisory's ranges that can't be read,
+// "" when each could, which no clone is checked against; and whether GitHub's own list of
+// the advisory's ranges couldn't be read whole (RangesPartial), so a clone found clean is
+// clean of the ranges its alerts name, and may be covered by another.
 type CardBlast struct {
-	ReadAt       string   `json:"readAt"`
-	Checked      int      `json:"checked"`
-	Uncloned     []string `json:"uncloned"`
-	Unread       []string `json:"unread"`
-	RangeProblem string   `json:"rangeProblem"`
+	ReadAt        string   `json:"readAt"`
+	Checked       int      `json:"checked"`
+	Uncloned      []string `json:"uncloned"`
+	Archived      []string `json:"archived"`
+	Unread        []string `json:"unread"`
+	RangeProblem  string   `json:"rangeProblem"`
+	RangesPartial bool     `json:"rangesPartial"`
 }
 
 // vulnerable is one package an advisory covers, as an alert of it says: its package, its
@@ -149,12 +175,22 @@ type cardRadius struct {
 
 // radiusRow is one repository on a Go advisory's card the clones alone raised: its
 // repository, whether GitHub closed its alert of the advisory (behind), what was read of
-// its clone, and each go.mod that requires the package at a version the advisory covers.
+// its clone and whether that is GitHub's default branch (current), whether Dependabot
+// alerts are on there, and each go.mod that requires the package at a version the
+// advisory covers.
 type radiusRow struct {
-	repo   repo.Name
-	behind bool
-	tip    string
-	hits   []BlastRequirement
+	repo    repo.Name
+	behind  bool
+	tip     string
+	current bool
+	alerts  Capability
+	hits    []BlastRequirement
+}
+
+// maybeFixed reports a row with Dependabot alerts on, no alert of the advisory, and its
+// clone behind GitHub: GitHub's newer commits may already have fixed it.
+func (r radiusRow) maybeFixed() bool {
+	return !r.behind && r.alerts == CapabilityEnabled && !r.current
 }
 
 // alert is the row's stand-in alert, as the rows' context reads one: its repository, the
@@ -237,11 +273,12 @@ func (s *Service) keptRadius() *GoClones {
 	return s.radius
 }
 
-// readRadius reads the clones' Go requirements once a Go advisory is open on a repository
-// the sweep reads, keeping the read in memory for the rows, and resolves the fixes of rows
-// the clones alone raised that it shows done; with none open, it reads nothing, and keeps
-// none, resolving those fixes whose advisory is open nowhere. A read that fails is logged,
-// and the last read stands.
+// readRadius reads, once a Go advisory is open on a repository the sweep reads, the ranges
+// of the open Go advisories not yet kept (readAdvisories) and the clones' Go requirements,
+// keeping that read in memory for the rows, and resolves the fixes of rows the clones alone
+// raised that it shows done; with none open, it reads nothing, and keeps none, resolving
+// those fixes whose advisory is open nowhere. A read that fails is logged, and the last
+// read stands.
 func (r *sweepRun) readRadius(ctx context.Context) error {
 	s := r.s
 
@@ -254,6 +291,10 @@ func (r *sweepRun) readRadius(ctx context.Context) error {
 		s.keepRadius(nil)
 
 		return s.resolveRadiusFixes(ctx, alerts, nil, r.now)
+	}
+
+	if err = r.readAdvisories(ctx, goGroups(alerts)); err != nil {
+		return err
 	}
 
 	read, err := s.manifests.GoClones(ctx)
@@ -275,8 +316,9 @@ func (r *sweepRun) readRadius(ctx context.Context) error {
 
 // radiusOf works out, from read, the blast radius of each Go advisory card among open (the
 // open alerts of the repositories the sweep reads), by card key, reading the alerts GitHub
-// closed there and what the sweep knows of the repositories: none without a read, or with
-// no Go advisory open. It asks GitHub nothing, and runs nothing.
+// closed there, the advisories' ranges kept, and what the sweep knows of the repositories:
+// none without a read, or with no Go advisory open. It asks GitHub nothing, and runs
+// nothing.
 func (s *Service) radiusOf(ctx context.Context, read *GoClones, open []shownAlert) (map[string]cardRadius, error) {
 	if read == nil || !slices.ContainsFunc(open, isGoAdvisory) {
 		return map[string]cardRadius{}, nil
@@ -292,19 +334,27 @@ func (s *Service) radiusOf(ctx context.Context, read *GoClones, open []shownAler
 		return nil, err
 	}
 
+	kept, err := s.listAdvisories(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	shut := make([]shownAlert, 0, len(closed))
 	for _, a := range closed {
 		shut = append(shut, a.shownAlert)
 	}
 
-	return radius(read, open, shut, caps), nil
+	return radius(read, open, shut, caps, kept), nil
 }
 
 // radius works out the blast radius of each Go advisory card among open from read, by card
 // key: for each repository the sweep reads (caps' Dependabot rows) with no open alert of
 // the advisory, its clones' go.mod files, checked against every package and range the
-// advisory's alerts, open or closed, name.
-func radius(read *GoClones, open, closed []shownAlert, caps map[capKey]capRow) map[string]cardRadius {
+// advisory covers, as kept (GitHub's own list of them) and as its alerts, open or closed,
+// name.
+func radius(
+	read *GoClones, open, closed []shownAlert, caps map[capKey]capRow, kept map[string]advisory,
+) map[string]cardRadius {
 	clones := map[string][]GoClone{}
 	for _, c := range read.Clones {
 		clones[c.Repo.Key()] = append(clones[c.Repo.Key()], c)
@@ -316,9 +366,12 @@ func radius(read *GoClones, open, closed []shownAlert, caps map[capKey]capRow) m
 	for _, group := range goGroups(open) {
 		c := cardRadius{
 			group: group, clean: map[string]bool{},
-			card: CardBlast{ReadAt: clock.Format(read.ReadAt), Uncloned: []string{}, Unread: []string{}},
+			card: CardBlast{
+				ReadAt: clock.Format(read.ReadAt), Uncloned: []string{}, Archived: []string{}, Unread: []string{},
+			},
 		}
 		vulns, alerted, shut := c.gather(open, closed)
+		vulns = c.addKept(vulns, kept)
 		c.card.RangeProblem = rangeProblem(vulns)
 
 		for _, m := range set {
@@ -326,7 +379,8 @@ func radius(read *GoClones, open, closed []shownAlert, caps map[capKey]capRow) m
 				continue
 			}
 
-			c.check(m, clones[m.name.Key()], vulns, shut[m.name.Key()])
+			cp := caps[capKey{repo: m.name.Key(), list: ListDependabot}]
+			c.check(m, clones[m.name.Key()], vulns, shut[m.name.Key()], cp)
 		}
 
 		out[cardKey(KindDependabot, group, repo.Name{}, 0)] = c
@@ -406,19 +460,38 @@ func (c *cardRadius) weigh(a shownAlert) {
 	}
 }
 
+// addKept adds to vulns every range of c's advisory GitHub listed, as kept, and reports on
+// c's card when that list isn't known whole: never read, unknown to GitHub, or longer than
+// was read.
+func (c *cardRadius) addKept(vulns []vulnerable, kept map[string]advisory) []vulnerable {
+	a, ok := kept[c.group]
+	c.card.RangesPartial = !ok || !a.found || a.truncated
+
+	for _, r := range a.ranges {
+		vulns = addRange(vulns, r.Package, r.VulnerableRange, r.PatchedVersion)
+	}
+
+	return vulns
+}
+
 // addVulnerable adds the Go package and range f names to vulns, once each.
 func addVulnerable(vulns []vulnerable, f fields) []vulnerable {
-	if !strings.EqualFold(f.Ecosystem, ecosystemGo) || f.Package == "" {
+	if !strings.EqualFold(f.Ecosystem, ecosystemGo) {
 		return vulns
 	}
 
-	if slices.ContainsFunc(vulns, func(v vulnerable) bool { return v.pkg == f.Package && v.rng == f.VulnerableRange }) {
+	return addRange(vulns, f.Package, f.VulnerableRange, f.PatchedVersion)
+}
+
+// addRange adds pkg's range rng, first fixed in patched, to vulns, once each.
+func addRange(vulns []vulnerable, pkg, rng, patched string) []vulnerable {
+	if pkg == "" || slices.ContainsFunc(vulns, func(v vulnerable) bool { return v.pkg == pkg && v.rng == rng }) {
 		return vulns
 	}
 
-	parsed, ok := semver.ParseRange(f.VulnerableRange)
+	parsed, ok := semver.ParseRange(rng)
 
-	return append(vulns, vulnerable{pkg: f.Package, rng: f.VulnerableRange, parsed: parsed, ok: ok, patched: f.PatchedVersion})
+	return append(vulns, vulnerable{pkg: pkg, rng: rng, parsed: parsed, ok: ok, patched: patched})
 }
 
 // rangeProblem is the first of vulns' ranges that can't be read, "" when each could.
@@ -432,72 +505,141 @@ func rangeProblem(vulns []vulnerable) string {
 	return ""
 }
 
-// check checks m, a repository the sweep reads with no alert of c's advisory open, through
-// its clones against vulns: a row when a go.mod of them requires a package at a version a
-// range covers (behind when GitHub closed its alert of it, shut); clean when each was read
-// whole and none does; unread when one couldn't be told; uncloned with none.
-func (c *cardRadius) check(m member, clones []GoClone, vulns []vulnerable, shut bool) {
-	name := m.name.String()
-
-	if len(clones) == 0 {
-		if m.cloned {
-			c.card.Unread = append(c.card.Unread, name) // cloned since the read, or off it
-		} else {
-			c.card.Uncloned = append(c.card.Uncloned, name)
-		}
-
+// check checks m, a repository the sweep reads with no alert of c's advisory open, its
+// Dependabot row cp, through its clones against vulns: left out when archived, or with no
+// clone; a row, or none, when a go.mod of them requires a package at a version a range
+// covers (hit); clean when each was read whole and none does, unread when one couldn't be
+// told.
+func (c *cardRadius) check(m member, clones []GoClone, vulns []vulnerable, shut bool, cp capRow) {
+	if c.leftOut(m, clones, cp) {
 		return
 	}
 
+	name := m.name.String()
+	hits, clone, unknown := clonesHits(clones, vulns)
+
+	switch {
+	case len(hits) == 0 && unknown:
+		c.card.Unread = append(c.card.Unread, name)
+	case len(hits) == 0:
+		c.card.Checked++
+
+		if !c.card.RangesPartial {
+			c.clean[m.name.Key()] = true
+		}
+	case !shut && !alertsReadWhole(cp):
+		c.card.Unread = append(c.card.Unread, name) // no alert there says nothing
+	default:
+		c.card.Checked++
+		c.hit(m.name, clone, sortedHits(hits), shut, cp)
+	}
+}
+
+// leftOut reports, and says on c's card, m, one repository with its clones and its
+// Dependabot row cp, left out before its clones are read: archived, or with no clone (one
+// cloned since the read, or off it, unread).
+func (c *cardRadius) leftOut(m member, clones []GoClone, cp capRow) bool {
+	name := m.name.String()
+
+	switch {
+	case cp.archived:
+		c.card.Archived = append(c.card.Archived, name)
+	case len(clones) == 0 && m.cloned:
+		c.card.Unread = append(c.card.Unread, name)
+	case len(clones) == 0:
+		c.card.Uncloned = append(c.card.Uncloned, name)
+	default:
+		return false
+	}
+
+	return true
+}
+
+// hit adds the row of r, whose clone requires the package at a version the advisory covers
+// (hits), as cp, its Dependabot row, has it: with an alert of it GitHub closed there (shut),
+// fixed on GitHub when the clone is behind, and none when it is current, GitHub's decision
+// standing; otherwise a row with no alert, as its alerts and its clone stand.
+func (c *cardRadius) hit(r repo.Name, clone GoClone, hits []BlastRequirement, shut bool, cp capRow) {
+	current := clone.Commit != "" && clone.Commit == cp.defaultOID
+
+	if shut && current {
+		return
+	}
+
+	c.rows = append(c.rows, radiusRow{
+		repo: r, behind: shut, tip: clone.Tip, current: current, alerts: cp.capability, hits: hits,
+	})
+}
+
+// alertsReadWhole reports cp, a repository's Dependabot row, read whole as its last read
+// stands: listed, neither cut short nor answered in part, or with the alerts off. Only
+// there does no alert of an advisory say GitHub raised none.
+func alertsReadWhole(cp capRow) bool {
+	return cp.read == ReadListed && !cp.truncated && cp.problem == "" || cp.read == ReadDisabled
+}
+
+// clonesHits are the requirements of a package of vulns at a version its range covers in
+// clones, one repository's, the clone the first is in, and whether any part of them
+// couldn't be told (cloneHits).
+func clonesHits(clones []GoClone, vulns []vulnerable) ([]BlastRequirement, GoClone, bool) {
 	var (
 		hits    []BlastRequirement
+		first   GoClone
 		unknown bool
-		tip     string
 	)
 
 	for _, clone := range clones {
 		found, untold := cloneHits(clone, vulns)
 		unknown = unknown || untold
 
-		if len(found) > 0 && tip == "" {
-			tip = clone.Tip
+		if len(found) > 0 && len(hits) == 0 {
+			first = clone
 		}
 
 		hits = append(hits, found...)
 	}
 
-	switch {
-	case len(hits) > 0:
-		c.card.Checked++
-		c.rows = append(c.rows, radiusRow{repo: m.name, behind: shut, tip: tip, hits: sortedHits(hits)})
-	case unknown:
-		c.card.Unread = append(c.card.Unread, name)
-	default:
-		c.card.Checked++
-		c.clean[m.name.Key()] = true
-	}
+	return hits, first, unknown
 }
 
 // cloneHits are clone's go.mod files that require a package of vulns at a version its
-// range covers, and whether any part of it couldn't be told: the clone unread or read at
-// HEAD, a go.mod unread, or a requirement of a package whose version, or whose range,
+// range covers, but those in a folder Go ignores (goIgnored), and whether any part of it
+// couldn't be told: the clone unread or read at HEAD, more go.mod files than the read
+// takes, a go.mod unread, or a requirement of a package whose version, or whose range,
 // can't be read.
 func cloneHits(clone GoClone, vulns []vulnerable) ([]BlastRequirement, bool) {
 	if clone.Problem != "" || clone.AtHead {
 		return nil, true
 	}
 
-	var (
-		hits    []BlastRequirement
-		unknown bool
-	)
+	var hits []BlastRequirement
+
+	unknown := clone.Truncated
 
 	for _, mod := range clone.Modules {
+		if goIgnored(mod.Path) {
+			continue
+		}
+
 		found, untold := moduleHits(mod, vulns)
 		hits, unknown = append(hits, found...), unknown || untold
 	}
 
 	return hits, unknown
+}
+
+// goIgnored reports a go.mod at path, in its clone, in a folder the go command ignores: one
+// named testdata or vendor, or whose name starts with _ or ., at any depth.
+func goIgnored(path string) bool {
+	dirs := strings.Split(path, "/")
+
+	for _, dir := range dirs[:len(dirs)-1] {
+		if dir == "testdata" || dir == "vendor" || strings.HasPrefix(dir, "_") || strings.HasPrefix(dir, ".") {
+			return true
+		}
+	}
+
+	return false
 }
 
 // moduleHits are the requirements of mod, one go.mod, of a package of vulns at a version
@@ -631,18 +773,22 @@ func radiusAlerts(radii map[string]cardRadius) []shownAlert {
 }
 
 // buildRadiusRow builds the row r of the card key's blast radius c, in the place at: a
-// repository behind says so and nothing else; any other's state is what is happening about
-// the advisory there (a fix of it, a related pull request), and its card's own triage where
-// that puts it, to do otherwise.
+// repository whose alert GitHub closed, its clone behind, says so and nothing else; any
+// other's state is what is happening about the advisory there (a fix of it, a related pull
+// request), then that it may already be fixed (RowMaybeFixed), then its card's own triage
+// where that puts it, to do otherwise.
 func buildRadiusRow(key string, c cardRadius, r radiusRow, at place, p placing) Row {
 	row := Row{
 		Owner: r.repo.Owner, Name: r.repo.Repo, Cloned: true, Pinned: p.rules.IsPinned(r.repo), Read: ReadUnread,
 		Severity: c.severity, Alerts: []Alert{}, AdminOnly: p.adminOnlyOf(r.repo),
-		Blast: &Blast{Key: blastKey(r.repo, c.group), Tip: r.tip, Requires: slices.Clone(r.hits)},
+		Blast: &Blast{
+			Key: blastKey(r.repo, c.group), Tip: r.tip, Current: r.current, Alerts: r.alerts,
+			Requires: slices.Clone(r.hits),
+		},
 	}
 
 	if cp, ok := p.caps[capKey{repo: r.repo.Key(), list: ListDependabot}]; ok {
-		row.Read, row.Problem = cp.read, cp.problem
+		row.Read, row.Problem, row.Truncated = cp.read, cp.problem, cp.truncated
 	}
 
 	if r.behind {
@@ -658,7 +804,13 @@ func buildRadiusRow(key string, c cardRadius, r radiusRow, at place, p placing) 
 
 	alerts := []shownAlert{r.alert(c)}
 	pulls := facts.relatedPulls(alerts)
-	stateRow(&row, append(facts.workContexts(alerts, pulls), cardTriageContexts(key, at, p)...), p.now)
+	contexts := facts.workContexts(alerts, pulls)
+
+	if r.maybeFixed() {
+		contexts = append(contexts, Context{State: RowMaybeFixed})
+	}
+
+	stateRow(&row, append(contexts, cardTriageContexts(key, at, p)...), p.now)
 
 	for _, pull := range pulls {
 		facts.relate(r.repo, pull, key)
@@ -749,7 +901,7 @@ func advisoriesStored(keys []queries.ListAlertKeysRow, alerts []shownAlert) (sto
 // cardBlastOf is c's part of its card: every list never nil.
 func cardBlastOf(c cardRadius) *CardBlast {
 	out := c.card
-	out.Uncloned, out.Unread = nonNil(out.Uncloned), nonNil(out.Unread)
+	out.Uncloned, out.Archived, out.Unread = nonNil(out.Uncloned), nonNil(out.Archived), nonNil(out.Unread)
 
 	return &out
 }

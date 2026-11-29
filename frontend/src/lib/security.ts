@@ -93,6 +93,7 @@ const stateCounts: Readonly<Record<SecurityRowState, readonly [string, string]>>
   waiting: ['waiting for GitHub', 'waiting for GitHub'],
   resolve: ['to resolve on GitHub', 'to resolve on GitHub'],
   behind: ['clone behind', 'clones behind'],
+  'maybe-fixed': ['clone behind GitHub', 'clones behind GitHub'],
   'dependabot-failed': ['Dependabot couldn’t', 'Dependabot couldn’t'],
   snoozed: ['snoozed', 'snoozed'],
   dismissed: ['dismissed', 'dismissed'],
@@ -109,7 +110,8 @@ export const stateLabels: Readonly<Record<SecurityRowState, string>> = {
   bumped: 'Bumped',
   waiting: 'Waiting',
   resolve: 'Resolve on GitHub',
-  behind: 'Clone behind',
+  behind: 'Fixed on GitHub',
+  'maybe-fixed': 'Clone behind GitHub',
   'dependabot-failed': 'Dependabot couldn’t',
   snoozed: 'Snoozed',
   dismissed: 'Dismissed',
@@ -128,6 +130,7 @@ export const stateTones: Readonly<Record<SecurityRowState, Tone>> = {
   waiting: 'muted',
   resolve: 'accent',
   behind: 'muted',
+  'maybe-fixed': 'muted',
   'dependabot-failed': 'accent',
   snoozed: 'muted',
   dismissed: 'muted',
@@ -251,8 +254,8 @@ export interface TrackStep {
 
 // rowStage is how far a row's fix has come: 0 nothing, 1 someone on it, 2 a pull request
 // open, 3 merged, waiting for GitHub (or, for a secret, for the user to resolve it). A
-// clone behind an alert GitHub closed has no fix of its own under way, so the track leaves
-// it out (onTrack).
+// clone behind GitHub (an alert GitHub closed, or none that may already be fixed) has no
+// fix of its own under way, so the track leaves it out (onTrack).
 function rowStage(state: SecurityRowState): number {
   switch (state) {
     case 'fixing':
@@ -302,10 +305,10 @@ export function cardTrack(card: SecurityCard): TrackStep[] {
   ]
 }
 
-// onTrack reports a row the track follows: every one but a clone behind an alert GitHub
-// closed, which fetching clears, not a fix.
+// onTrack reports a row the track follows: every one but a clone behind GitHub, an alert
+// closed there or none at all, which fetching tells, not a fix.
 function onTrack(row: SecurityRow): boolean {
-  return row.state !== 'behind'
+  return row.state !== 'behind' && row.state !== 'maybe-fixed'
 }
 
 // trackSentence says a card's track in words, for a screen reader and its tooltip.
@@ -337,6 +340,21 @@ export interface ContextLine {
   detail: string
 }
 
+// reviewWords says where a pull request's review stands, from the inbox's read: "approved",
+// "changes requested", "review required", or '' when none is needed or it isn't known.
+function reviewWords(ctx: SecurityContext): string {
+  switch (ctx.pull?.review ?? '') {
+    case 'APPROVED':
+      return 'approved'
+    case 'CHANGES_REQUESTED':
+      return 'changes requested'
+    case 'REVIEW_REQUIRED':
+      return 'review required'
+    default:
+      return ''
+  }
+}
+
 // checksWords says where a pull request's checks stand, from the inbox's read: "checks
 // failing", "checks passing", or '' when not known.
 function checksWords(ctx: SecurityContext): string {
@@ -358,8 +376,9 @@ function checksWords(ctx: SecurityContext): string {
 }
 
 // contextLine words one context of a row, for a card of kind: what is happening about its
-// alerts there. A row the clones alone raise (clone) has no alert for GitHub to close: once
-// its fix merged, it clears when the clone has fetched the fix.
+// alerts there, never its state's tag again (a pull request open says "#123 · checks
+// failing", never that it is open). A row the clones alone raise (clone) has no alert for
+// GitHub to close: once its fix merged, it clears once the clone has fetched it.
 export function contextLine(
   ctx: SecurityContext,
   kind: SecurityAlertKind,
@@ -373,7 +392,7 @@ export function contextLine(
     case 'fixing':
       return { text: 'An agent session is running', detail: number === '' ? '' : `${number} open` }
     case 'session':
-      return { text: `${number} is open`, detail: '' }
+      return { text: number, detail: '' }
     case 'routine':
       return {
         text: `⚡ ${ctx.routine?.name ?? 'A routine'}`,
@@ -381,12 +400,12 @@ export function contextLine(
       }
     case 'fix-open':
       return {
-        text: `${number} is open`,
-        detail: [checksWords(ctx), ctx.pull?.title ?? ''].filter(Boolean).join(' · '),
+        text: [number, checksWords(ctx), reviewWords(ctx)].filter(Boolean).join(' · '),
+        detail: ctx.pull?.title ?? '',
       }
     case 'dependabot-open':
       return {
-        text: [`${number} is open`, checksWords(ctx), ctx.pull?.autoMergePending === true ? 'auto-merge pending' : '']
+        text: [number, checksWords(ctx), ctx.pull?.autoMergePending === true ? 'auto-merge pending' : '']
           .filter(Boolean)
           .join(' · '),
         detail: '',
@@ -394,14 +413,16 @@ export function contextLine(
     case 'bumped':
       return { text: `${number} to ${ctx.pull?.bumpsTo ?? ''}`.trim(), detail: ctx.pull?.title ?? '' }
     case 'waiting':
-      return {
-        text: `${number} merged · waiting for ${waitingFor(kind, clone)}`,
-        detail: stillWaiting ? (clone ? 'Your clone still requires it after a day' : 'Still waiting after a day') : '',
-      }
+      return { text: `${number} merged`, detail: waitingDetail(kind, clone, stillWaiting) }
     case 'resolve':
       return { text: `${number} merged`, detail: 'A secret never closes on a merge: mark it revoked on GitHub' }
     case 'behind':
-      return { text: 'Fixed on GitHub', detail: '' }
+      return { text: 'Your clone is behind', detail: 'Fetch it, and the next sweep clears this row' }
+    case 'maybe-fixed':
+      return {
+        text: 'GitHub shows no alert, so it may already be fixed',
+        detail: 'Fetch your clone, and the next sweep tells',
+      }
     case 'dependabot-failed':
       return { text: ctx.dependabotError?.title ?? 'It opened no pull request', detail: '' }
     case 'snoozed':
@@ -416,14 +437,21 @@ export function contextLine(
   }
 }
 
-// waitingFor is what a merge waits for: GitHub, the next analysis for code scanning, or,
-// for a row the clones alone raise (clone), the clone to fetch it.
-function waitingFor(kind: SecurityAlertKind, clone: boolean): string {
+// waitingDetail is what a merge waits for, for a card of kind: GitHub to close the alert,
+// at its next analysis for code scanning, or, for a row the clones alone raise (clone), the
+// clone to fetch it; and, a day on (stillWaiting), that it still hasn't.
+function waitingDetail(kind: SecurityAlertKind, clone: boolean, stillWaiting: boolean): string {
   if (clone) {
-    return 'your clone to fetch it'
+    return stillWaiting ? 'Your clone still requires it after a day' : 'It clears once your clone has fetched it'
   }
 
-  return kind === 'code-scanning' ? 'the next analysis' : 'GitHub'
+  if (stillWaiting) {
+    return 'GitHub still hasn’t closed the alert after a day'
+  }
+
+  return kind === 'code-scanning'
+    ? 'GitHub closes the alert at its next analysis'
+    : 'GitHub closes the alert on its own'
 }
 
 // alertWhere says where an alert is: the manifest and what it requires, the file and line,
@@ -469,42 +497,98 @@ export function blastWhere(blast: SecurityBlast): string {
   return `${requirementWhere(first)}${more > 0 ? ` and ${counted(more, 'more go.mod', 'more go.mod files')}` : ''}`
 }
 
-// blastLine is what a row the clones alone raise says in a few words, beside its No alert
-// tag: "Clone requires 0.30.0".
+// blastLine is what a row the clones alone raise says, to do, in a few words: why GitHub
+// shows no alert there, and what the clone requires: "No alert yet, but the clone requires
+// 0.30.0" with Dependabot alerts on (its clone current with GitHub, or it would be a row
+// that may already be fixed), "Dependabot alerts are off here, but the clone requires
+// 0.30.0" with them off ("may be off" when GitHub didn't say), and "· clone behind GitHub"
+// when it is.
 export function blastLine(blast: SecurityBlast): string {
   const first = blast.requires[0]
+  const requires = `the clone requires ${first === undefined ? 'a version it covers' : bareVersion(first.version)}`
+  const behind = blast.current ? '' : ' · clone behind GitHub'
 
-  return first === undefined ? 'Clone requires a version it covers' : `Clone requires ${bareVersion(first.version)}`
+  switch (blast.alerts) {
+    case 'disabled':
+      return `Dependabot alerts are off here, but ${requires}${behind}`
+    case 'unknown':
+      return `Dependabot alerts may be off here, but ${requires}${behind}`
+    case 'enabled':
+      return `No alert yet, but ${requires}${behind}`
+  }
 }
 
-// noAlertTitle is a No alert tag's title, the whole sentence: GitHub raised no alert there,
-// as its Dependabot alerts are off (off) or not yet, but the clone requires a version the
-// advisory covers.
-export function noAlertTitle(off: boolean): string {
-  return off
-    ? 'No alert, as Dependabot alerts are off here, but the clone requires a version the advisory covers'
-    : 'No alert, as GitHub hasn’t raised it here yet, but the clone requires a version the advisory covers'
+// blastSentence is what a row the clones alone raise, in state, says of GitHub and its
+// clone in its drawer: that GitHub closed its alert while the clone still requires a
+// version the advisory covers; that it shows none and the clone is behind, so it may
+// already be fixed; or why it shows none (Dependabot alerts off, perhaps, or the alert not
+// raised yet), and that the clone is behind when it is.
+export function blastSentence(blast: SecurityBlast, state: SecurityRowState): string {
+  if (state === 'behind') {
+    return 'GitHub closed its alert here, but your clone still requires a version the advisory covers.'
+  }
+
+  if (state === 'maybe-fixed') {
+    return 'GitHub shows no alert here, and your clone, which requires a version the advisory covers, is behind GitHub’s default branch: its newer commits may already have fixed it.'
+  }
+
+  const behind = blast.current
+    ? ''
+    : ' Your clone is behind GitHub’s default branch, whose newer commits may require another version.'
+
+  switch (blast.alerts) {
+    case 'disabled':
+      return `Dependabot alerts are off on this repository, so GitHub raises none here, but your clone requires a version the advisory covers.${behind}`
+    case 'unknown':
+      return `GitHub didn’t say whether Dependabot alerts are on here, and shows no alert, but your clone requires a version the advisory covers.${behind}`
+    case 'enabled':
+      return `GitHub hasn’t raised an alert here yet, but your clone requires a version the advisory covers.${behind}`
+  }
+}
+
+// noAlertTitle is a No alert tag's title, the whole sentence, on a row the clones alone
+// raise whose state says something else (a fix running, a merge): GitHub shows no alert
+// there, its Dependabot alerts off, perhaps, or the alert not raised yet, but the clone
+// requires a version the advisory covers.
+export function noAlertTitle(blast: SecurityBlast): string {
+  switch (blast.alerts) {
+    case 'disabled':
+      return 'No alert, as Dependabot alerts are off here, but the clone requires a version the advisory covers'
+    case 'unknown':
+      return 'No alert, as Dependabot alerts may be off here, but the clone requires a version the advisory covers'
+    case 'enabled':
+      return 'No alert, as GitHub hasn’t raised it here yet, but the clone requires a version the advisory covers'
+  }
 }
 
 // cardBlastLines say what a Go advisory's card learned of the clones with no alert of it:
-// how many were checked, and those left out, the repositories with no clone, those whose
-// clone couldn't be read, and a range that can't be read, each a sentence; none when no
+// how many were checked, and those left out, the repositories with no clone, the archived
+// ones, those whose clone or Dependabot read couldn't be read whole, a range that can't be
+// read, and an advisory whose list of ranges couldn't be, each a sentence; none when no
 // clone without an alert was there to check.
 export function cardBlastLines(blast: SecurityCardBlast): string[] {
-  if (blast.checked === 0 && blast.uncloned.length === 0 && blast.unread.length === 0 && blast.rangeProblem === '') {
+  const leftOut = blast.uncloned.length + blast.archived.length + blast.unread.length
+
+  if (blast.checked === 0 && leftOut === 0 && blast.rangeProblem === '' && !blast.rangesPartial) {
     return []
   }
 
   return [
-    `Your clones without an alert: ${formatCount(blast.checked)} checked, from origin’s default branch, no request to GitHub.`,
+    `Your clones without an alert: ${formatCount(blast.checked)} checked, from origin’s default branch.`,
     blast.uncloned.length > 0
       ? `${counted(blast.uncloned.length, 'repository has', 'repositories have')} no clone, so ${blast.uncloned.length === 1 ? 'it isn’t' : 'they aren’t'} checked: ${names(blast.uncloned)}.`
       : '',
+    blast.archived.length > 0
+      ? `${counted(blast.archived.length, 'archived repository is', 'archived repositories are')} left out, as nothing can be fixed there: ${names(blast.archived)}.`
+      : '',
     blast.unread.length > 0
-      ? `${counted(blast.unread.length, 'clone', 'clones')} couldn’t be told: ${names(blast.unread)}.`
+      ? `${counted(blast.unread.length, 'repository', 'repositories')} couldn’t be checked, as ${blast.unread.length === 1 ? 'its clone or its' : 'their clones or their'} Dependabot alerts weren’t read whole: ${names(blast.unread)}.`
       : '',
     blast.rangeProblem !== ''
       ? `The range “${blast.rangeProblem}” can’t be read, so no clone is checked against it.`
+      : '',
+    blast.rangesPartial
+      ? 'GitHub’s list of the advisory’s versions couldn’t be read whole, so each clone is checked against its alerts’ own.'
       : '',
   ].filter((l) => l !== '')
 }

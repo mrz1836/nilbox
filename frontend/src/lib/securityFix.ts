@@ -55,7 +55,7 @@ function heldReason(row: SecurityRow): string {
 
       return row.blast === null
         ? `${pull} merged, waiting for GitHub`
-        : `${pull} merged, waiting for your clone to fetch it`
+        : `${pull} merged: it clears once your clone has fetched it`
     case 'resolve':
       return `${pull} merged: resolve it on GitHub`
     case 'behind':
@@ -66,9 +66,10 @@ function heldReason(row: SecurityRow): string {
 }
 
 // asideReason is why a row that may be ticked starts unticked, '' for one that starts
-// ticked: the user set it aside, or a fix of it is under way that may never close its
-// alert (a pull request open, a bump, a merge GitHub still hasn't closed the alert after a
-// day), so the user decides whether to fix it again.
+// ticked: the user set it aside, a fix of it is under way that may never close its alert
+// (a pull request open, a bump, a merge GitHub still hasn't closed the alert after a day),
+// or its clone is behind GitHub, which shows no alert, so it may already be fixed; the user
+// decides whether to fix it.
 function asideReason(row: SecurityRow): string {
   const pull = pullWords(row.context)
 
@@ -85,6 +86,8 @@ function asideReason(row: SecurityRow): string {
       return row.blast === null
         ? `${pull} merged a day ago and GitHub still hasn’t closed the alert: tick it to fix it again`
         : `${pull} merged a day ago and your clone still requires it: fetch it, or tick it to fix it again`
+    case 'maybe-fixed':
+      return 'Your clone is behind GitHub, which shows no alert, so it may already be fixed: fetch it, or tick it to fix it anyway'
     default:
       return ''
   }

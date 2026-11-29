@@ -65,13 +65,30 @@ describe('fixRows', () => {
       state: 'behind',
       context: { state: 'behind', pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
     })
-    const rows = fixRows([blastRow(), behind], '')
+    const maybe = blastRow({
+      name: 'notes',
+      state: 'maybe-fixed',
+      context: {
+        state: 'maybe-fixed',
+        pull: null,
+        session: null,
+        routine: null,
+        dependabotError: null,
+        snoozedUntil: '',
+      },
+    })
+    const rows = fixRows([blastRow(), behind, maybe], '')
 
     expect(rows.map((r) => [r.key, r.alert, r.tickable, r.ticked])).toEqual([
       ['dependabot:acme-org/billing@GHSA-2c6m-9xrv-q8fj', null, true, true],
       ['dependabot:acme-org/site@GHSA-2c6m-9xrv-q8fj', null, false, false],
+      ['dependabot:acme-org/notes@GHSA-2c6m-9xrv-q8fj', null, true, false],
     ])
     expect(rows[1]?.reason).toBe('Fixed on GitHub: fetch your clone, and the row clears')
+    expect(rows[2]?.reason).toBe(
+      'Your clone is behind GitHub, which shows no alert, so it may already be fixed: fetch it, or tick it to fix it anyway',
+    )
+    expect(fixRows([blastRow(), maybe], 'acme-org/notes')[0]).toMatchObject({ repo: 'acme-org/notes', ticked: true })
   })
 
   it('says a row the clones raise waits for its clone, not GitHub, once its fix merged', () => {
@@ -88,7 +105,7 @@ describe('fixRows', () => {
         '',
       )[0]
 
-    expect(waiting(false)?.reason).toBe('#123 merged, waiting for your clone to fetch it')
+    expect(waiting(false)?.reason).toBe('#123 merged: it clears once your clone has fetched it')
     expect(waiting(false)?.tickable).toBe(false)
     expect(waiting(true)?.reason).toBe(
       '#123 merged a day ago and your clone still requires it: fetch it, or tick it to fix it again',
@@ -108,7 +125,7 @@ describe('fixable', () => {
       )
 
     const held = ['fixing', 'session', 'routine', 'dependabot-open', 'waiting', 'resolve'] as const
-    const free = ['todo', 'dependabot-failed', 'fix-open', 'bumped', 'snoozed', 'dismissed'] as const
+    const free = ['todo', 'dependabot-failed', 'fix-open', 'bumped', 'maybe-fixed', 'snoozed', 'dismissed'] as const
 
     expect(held.filter((state) => at(state))).toEqual([])
     expect(free.filter((state) => !at(state))).toEqual([])

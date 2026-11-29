@@ -190,7 +190,7 @@ func promptAlert(o secalerts.OpenAlert) prompts.Alert {
 	a := o.Alert
 	out := prompts.Alert{
 		Kind: prompts.AlertKind(o.Kind), URL: a.URL, Severity: string(a.Severity), ManifestPath: a.ManifestPath,
-		Requires: a.Requirements, Message: a.Message,
+		Requires: a.Requirements, Message: a.Message, NoAlert: o.NoAlert,
 	}
 
 	if loc := a.Location; loc != nil {

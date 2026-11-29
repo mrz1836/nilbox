@@ -68,9 +68,15 @@ SELECT repo_owner, repo_name, kind, number, group_key, state
 FROM security_alerts;
 
 -- name: PruneClosedAlerts :execrows
--- PruneClosedAlerts forgets the alerts GitHub closed before a cutoff.
+-- PruneClosedAlerts forgets the alerts GitHub closed before a cutoff, but a Dependabot alert
+-- whose advisory is still open on some repository: the blast radius tells by it that GitHub
+-- closed the advisory there.
 DELETE FROM security_alerts
-WHERE state = 'closed' AND closed_at < sqlc.arg(cutoff);
+WHERE security_alerts.state = 'closed' AND security_alerts.closed_at < sqlc.arg(cutoff)
+    AND NOT (security_alerts.kind = 'dependabot' AND security_alerts.group_key IN (
+        SELECT open_alert.group_key FROM security_alerts AS open_alert
+        WHERE open_alert.kind = 'dependabot' AND open_alert.state = 'open'
+    ));
 
 -- name: TouchAlerts :exec
 -- TouchAlerts records that a read found the open alerts numbered as the last answer listed

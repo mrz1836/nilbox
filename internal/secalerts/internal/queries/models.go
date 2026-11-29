@@ -8,6 +8,14 @@ import (
 	"time"
 )
 
+type SecurityAdvisory struct {
+	Ghsa      string
+	Found     bool
+	Ranges    string
+	Truncated bool
+	ReadAt    time.Time
+}
+
 type SecurityFix struct {
 	ID          int64
 	Kind        string
@@ -51,6 +59,8 @@ type SecurityRepoCap struct {
 	OpenCount        int64
 	Cloned           bool
 	ViewerPermission string
+	DefaultOID       string
+	Archived         bool
 }
 
 type SecurityTriage struct {

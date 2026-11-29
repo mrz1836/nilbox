@@ -13,9 +13,11 @@ organization lets see them, such as security managers), and answers anyone else'
 repository in the set every sweep, also asks the viewer's access to it (`viewerPermission` on the
 repository's fragment: [The security reads](../budget-and-github.md#security-alerts)), and
 `dependabotCap` keeps it on the repository's Dependabot row (`security_repo_caps.viewer_permission`,
-migration `0121_security_permission.sql`, `Permission`: `admin`, `maintain`, `write`, `triage`,
-`read`, or unknown, `permissionOf` mapping GitHub's word, anything else unknown), whenever GitHub
-resolved the repository; one it couldn't keeps the last access read.
+migration `0121_security_reads.sql`, `Permission`: `admin`, `maintain`, `write`, `triage`,
+`read`, or unknown, `permissionOf` mapping GitHub's word, anything else unknown) whenever a read
+says it: a listed read, and one whose alerts alone GitHub refused, which still names the access.
+A read of a repository GitHub couldn't resolve, or refused whole, says nothing of it, and keeps
+the last access read.
 
 A secret scanning list, the default one or the generic secrets', whose last read was refused on
 a repository whose access is known and isn't `admin` (`adminOnly`) is then expected: the status
@@ -38,17 +40,25 @@ Mac, or shows them again, and returns the status, each warning marked `Hidden` a
 `Status.Hidden`: it writes the keys kept under `security.view.hiddenWarnings` (`KeyHiddenWarnings`,
 a list of strings, which secalerts alone writes, as it writes the tab's order) and reads them back
 in one transaction (`keepHidden`), keeping only the keys of warnings raised now; a key that isn't
-a warning's is refused (`ErrBadWarning`), and nothing is stored. Each full or timed sweep forgets
-the keys of the warnings no longer raised (`forgetHidden`), so a list that read and then failed
-the same way shows its warning again; a source standing in forgets none, the keys being the
+a warning's, or more than `MaxWarningKeys` (20,000, so Show brings every hidden warning back at
+once), is refused (`ErrBadWarning`), and so is any while sample alerts stand in
+(`ErrSampleWarning`: the warnings are the samples', the keys the user's, and the window offers
+no Hide or Show then); nothing is stored. Each full or timed sweep forgets the keys of the
+warnings no longer raised (`forgetHidden`), so a list that read and then failed the same way
+shows its warning again; the generic secrets' lists, read no more while their switch is off,
+keep their last read's warnings meanwhile (`currentWarnings` counts them either way), so turning
+the switch off forgets none of their keys; a source standing in forgets none, the keys being the
 user's. Hidden keys that can't be read are logged, and every warning shows. GitHub never hears.
 
 ## Tests
 
 `warnings_test.go` maps every access, keeps it on the Dependabot row across a repository GitHub
-couldn't resolve, tells an admin's, a writer's, a reader's, and an unknown access's secret
+couldn't resolve and a read it refused whole (and reads it from one whose alerts alone it
+refused), tells an admin's, a writer's, a reader's, and an unknown access's secret
 scanning refusal apart (and code scanning's), shows a row's `AdminOnly`, hides a warning across a
 restart and shows it again once its list read and failed again or GitHub's words changed, hides
-the scope warning and shows them all again, and refuses what isn't a key; `internal/github`'s
+the scope warning and shows them all again, shows more than a triage's 500 at once, keeps the
+generic secrets' keys while their switch is off, refuses hiding while samples stand in, and
+refuses what isn't a key; `internal/github`'s
 `TestSecurityAlertsReadTheViewersAccessWhateverTheAlertsSay` reads the access from each kind of
 answer.

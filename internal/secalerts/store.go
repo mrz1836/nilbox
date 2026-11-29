@@ -36,8 +36,12 @@ type capRow struct {
 	open          int
 	cloned        bool
 
-	// permission is the viewer's access to the repository, on its Dependabot row alone.
+	// permission is the viewer's access to the repository, defaultOID its default branch's
+	// newest commit on GitHub, and archived whether GitHub archived it: on its Dependabot
+	// row alone.
 	permission Permission
+	defaultOID string
+	archived   bool
 }
 
 // listCaps reads what the sweep knows of every repository it reads, by repository and
@@ -63,7 +67,8 @@ func listCaps(ctx context.Context, q *queries.Queries) (map[capKey]capRow, error
 			repo: repoOf(r.RepoOwner, r.RepoName), list: List(r.List), capability: Capability(r.Capability),
 			checkedAt: r.CheckedAt, etag: r.Etag, read: Read(r.Read), readAt: r.ReadAt, problem: r.Problem,
 			scopes: nonNil(scopes), truncated: r.Truncated, open: int(r.OpenCount), cloned: r.Cloned,
-			firstListedAt: r.FirstListedAt, permission: Permission(r.ViewerPermission),
+			firstListedAt: r.FirstListedAt, permission: Permission(r.ViewerPermission), defaultOID: r.DefaultOID,
+			archived: r.Archived,
 		}, nil
 	})
 	if err != nil {
@@ -101,7 +106,8 @@ func setCap(ctx context.Context, q *queries.Queries, c capRow) error {
 	err = q.SetCapRead(ctx, queries.SetCapReadParams{
 		Capability: string(c.capability), CheckedAt: c.checkedAt, Etag: c.etag, Read: string(c.read), ReadAt: c.readAt,
 		FirstListedAt: c.firstListedAt, Problem: c.problem, Scopes: scopes, Truncated: c.truncated, OpenCount: int64(max(c.open, 0)),
-		ViewerPermission: string(c.permission), RepoOwner: c.repo.Owner, RepoName: c.repo.Repo, List: string(c.list),
+		ViewerPermission: string(c.permission), DefaultOID: c.defaultOID, Archived: c.archived,
+		RepoOwner: c.repo.Owner, RepoName: c.repo.Repo, List: string(c.list),
 	})
 	if err != nil {
 		return fmt.Errorf("record the read of %s's %s alerts: %w", c.repo, c.list, err)

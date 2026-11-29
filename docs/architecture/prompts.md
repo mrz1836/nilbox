@@ -307,10 +307,12 @@ names (`AlertKind`: `AlertDependabot`, `AlertCodeScanning`, `AlertSecretScanning
 so no launch on a pull request or issue fills one in, nor is it a kind's or a situation's default.
 `Alert` is what a fix fills it in from, plain text, never a secret: the kind, the alert's page and
 severity; a Dependabot alert's advisory (its GHSA ID), CVEs, package, ecosystem, vulnerable range,
-first patched version, manifest, and the version it requires; a code scanning alert's rule, tool,
-and message; a location (`AlertLocation`: `path:line` or `path:start-end`); and a secret's type and
-provider. `Data.WithAlert` sets the sixteen variables from it, a value another kind's alert has left
-empty. The editor's preview fills one in from an open alert (above) or a sample.
+first patched version, manifest, and the version it requires, and whether no alert is behind it
+(`NoAlert`: a row the Security tab's blast radius raises, where GitHub shows no alert of the
+advisory but the clone requires a version it covers, its page the advisory's); a code scanning
+alert's rule, tool, and message; a location (`AlertLocation`: `path:line` or `path:start-end`);
+and a secret's type and provider. `Data.WithAlert` sets the seventeen variables from it, a value
+another kind's alert has left empty (`NoAlert` false). The editor's preview fills one in from an open alert (above) or a sample.
 
 The three starters each cover one kind, start at once in a worktree of their own, put an alert's
 values in the prose alone (the commands name only the repository, the remote under `remoteOK`, and
@@ -319,7 +321,11 @@ the default branch under `defaultBranchOK`, as the upgrades do), and end in a pu
 - **Fix a Dependabot security alert** (`fix-security-alert`, Fix security alert): the package moved
   to the first patched version or later in every manifest that requires it, with the ecosystem's
   own tools, the checks and the audit run, and a pull request that names the advisory; with no
-  patched version it changes nothing and says what a person could do.
+  patched version it changes nothing and says what a person could do. With `NoAlert` it says
+  GitHub shows no Dependabot alert of the advisory on the repository (its alerts off, or not
+  raised yet), that the clone's `go.mod` requires a version it covers, links the advisory, has
+  the agent stop if the default branch no longer requires such a version, and never says an
+  alert will close.
 - **Fix a code scanning alert** (`fix-code-scanning-alert`, Fix code scanning): the code at the
   rule's location fixed without changing what it does, never by silencing the tool, a test where one
   makes sense, and a pull request that names the rule; a false positive is left for a person.
@@ -330,7 +336,8 @@ the default branch under `defaultBranchOK`, as the upgrades do), and end in a pu
   that holds it or by a pattern read from the line GitHub names, never by typing it, history never
   rewritten, and a pull request that names what to rotate.
 
-None ever dismisses, resolves, or reopens the alert on GitHub.
+None ever dismisses, resolves, or reopens the alert on GitHub. `TestAlertStarterGoldens` pins
+each, the Dependabot fix with no alert behind it among them.
 
 ## The file format (`bundle.go`)
 

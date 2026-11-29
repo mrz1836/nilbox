@@ -96,9 +96,10 @@ bindings carry them) with what a read of the clones keeps, so a clone whose comm
 gives them again for free. `GoRequirements(ctx, s)`, a function the window never reaches, gives
 the Security tab every clone the last read of the clones read (`GoClones`: one that holds no
 module included, with none; muted ones and those whose origin isn't on GitHub left out), each
-with its repository, what was read (`Tip`, `AtHead`, the commit), why it couldn't be read, and
-each `go.mod` (its path, whether it was read whole, and its requirements), and when the read
-landed. It reads the clones first, as `List` does, when the last read isn't current (under
+with its repository, what was read (`Tip`, `AtHead`, the commit, which the Security tab compares
+with GitHub's default branch), why it couldn't be read, whether it has more `go.mod` files than
+the read takes (`Truncated`), and each `go.mod` (its path, whether it was read whole, and its
+requirements), and when the read landed. It reads the clones first, as `List` does, when the last read isn't current (under
 `FreshFor`, from the same locations and rules): one the Deps page made five minutes ago or less
 runs no git; any other is the page's own read, shared with a window's that runs meanwhile
 (`readClones`), at one rev-parse for each clone whose commit is unchanged (two with no default

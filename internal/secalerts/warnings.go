@@ -24,8 +24,11 @@ import (
 // command, and words), so one whose state changes says something else under another key and
 // shows again; and the keys of warnings no longer raised are forgotten by each full or timed
 // sweep (forgetHidden), so a list that read again and then failed the same way shows again
-// too. The keys are kept under KeyHiddenWarnings, which secalerts alone writes, as it
-// writes the tab's order.
+// too. The generic secrets' lists, read no more while their switch is off, keep their last
+// read's warnings meanwhile, so turning the switch off forgets none of their keys. The keys
+// are kept under KeyHiddenWarnings, which secalerts alone writes, as it writes the tab's
+// order. While sample alerts stand in (StandIn), hiding is refused: the keys are the
+// user's, and the warnings the samples'.
 
 // KeyHiddenWarnings is the preference the hidden warnings' keys are kept under, a list of
 // strings (prefval).
@@ -34,8 +37,21 @@ const KeyHiddenWarnings = "security.view.hiddenWarnings"
 // maxWarningKey is the longest key a warning has: its kind's prefix and a hash's hex.
 const maxWarningKey = 64
 
-// ErrBadWarning is returned for a warning's key that isn't one.
-var ErrBadWarning = errors.New("not a warning's key")
+// MaxWarningKeys is the most warnings' keys one SetWarningsHidden hides or shows: well past
+// every list of every repository in the largest set, so Show brings every warning hidden
+// back at once.
+const MaxWarningKeys = 20000
+
+// Errors SetWarningsHidden returns.
+var (
+	// ErrBadWarning is returned for a warning's key that isn't one, or more keys than
+	// MaxWarningKeys.
+	ErrBadWarning = errors.New("not a warning's key")
+
+	// ErrSampleWarning is returned for a warning hidden or shown while sample alerts stand
+	// in for the user's own (StandIn): its warnings are the samples'.
+	ErrSampleWarning = errors.New("a sample alert's warning, not one of the user's")
+)
 
 // warningKey is the key of a warning of kind made of parts: kind's prefix, then the first
 // half of the SHA-256 of parts joined, in hex.
@@ -106,15 +122,17 @@ func (s *Service) hiddenWarnings(ctx context.Context) map[string]bool {
 	return out
 }
 
-// currentWarnings are the keys of the warnings the tab raises now, from the caps, by key.
-func (s *Service) currentWarnings(ctx context.Context, generic bool) (map[string]bool, error) {
+// currentWarnings are the keys of the warnings the tab raises now, from the caps, by key,
+// the generic secrets' lists' among them whether their switch is on or not: while it is
+// off, they keep their last read's.
+func (s *Service) currentWarnings(ctx context.Context) (map[string]bool, error) {
 	caps, err := s.listCaps(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	st := emptyStatus()
-	describeCaps(&st, caps, generic)
+	describeCaps(&st, caps, true)
 
 	out := map[string]bool{}
 	for _, u := range st.Unreadable {
@@ -132,13 +150,19 @@ func (s *Service) currentWarnings(ctx context.Context, generic bool) (map[string
 // keys (Unreadable.Key, ScopeProblem.Key), on this Mac, writing the keys kept and reading
 // them back in one transaction, and returns the status. A key no warning raised now has is
 // left out, and the keys of warnings no longer raised are forgotten with it. A key that
-// isn't a warning's is refused, and nothing is stored. GitHub never hears.
+// isn't a warning's, more than MaxWarningKeys, and any while sample alerts stand in are
+// refused, and nothing is stored. GitHub never hears.
 func (s *Service) SetWarningsHidden(ctx context.Context, keys []string, hidden bool) (Status, error) {
 	s.swap.RLock()
 	defer s.swap.RUnlock()
 
-	if len(keys) > MaxTargets || slices.ContainsFunc(keys, func(k string) bool { return !validWarningKey(k) }) {
+	if len(keys) > MaxWarningKeys || slices.ContainsFunc(keys, func(k string) bool { return !validWarningKey(k) }) {
 		return Status{}, uierr.New("That isn't a warning of the Security tab.", ErrBadWarning)
+	}
+
+	if s.sample {
+		return Status{}, uierr.New("Hiding a warning is off on sample alerts: their warnings are samples, not yours.",
+			ErrSampleWarning)
 	}
 
 	cfg, err := s.settings.Security(ctx)
@@ -150,7 +174,7 @@ func (s *Service) SetWarningsHidden(ctx context.Context, keys []string, hidden b
 		return s.status(ctx)
 	}
 
-	current, err := s.currentWarnings(ctx, cfg.GenericSecrets)
+	current, err := s.currentWarnings(ctx)
 	if err != nil {
 		return Status{}, err
 	}
@@ -236,12 +260,12 @@ func setReadBack(ctx context.Context, p *prefs.Store, key, value string) error {
 // forgetHidden forgets the keys of the hidden warnings the tab no longer raises, so one
 // raised again, once its list read in between, shows again. A source standing in for the
 // Config's own forgets none: the keys are the user's.
-func (s *Service) forgetHidden(ctx context.Context, generic bool) {
+func (s *Service) forgetHidden(ctx context.Context) {
 	if s.sample {
 		return
 	}
 
-	current, err := s.currentWarnings(ctx, generic)
+	current, err := s.currentWarnings(ctx)
 	if err == nil {
 		err = s.keepHidden(ctx, current, func(map[string]bool) {})
 	}

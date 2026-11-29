@@ -339,7 +339,7 @@ func TestEachSampleAlertHoldsItsOwnKindsValuesAlone(t *testing.T) {
 			case v.ItemOnly:
 				assert.Equal(t, Data{}.Values()[v.Name], values[v.Name], "%s: no item's %s", kind, v.Name)
 			case v.AlertOnly && !slices.Contains(v.AlertKinds, kind):
-				assert.Empty(t, values[v.Name], "%s has no %s", kind, v.Name)
+				assert.Equal(t, Data{}.Values()[v.Name], values[v.Name], "%s has no %s", kind, v.Name)
 			case v.AlertOnly:
 				assert.NotEmpty(t, values[v.Name], "the sample %s has a %s", kind, v.Name)
 			}
@@ -390,7 +390,7 @@ func TestEveryAlertVariableNamesTheKindsThatHaveIt(t *testing.T) {
 		assert.Equal(t, cleanAlertKinds(v.AlertKinds), v.AlertKinds, "%s names known kinds, in order", v.Name)
 	}
 
-	assert.Equal(t, 16, alertOnly, "the plan's sixteen variables for alerts")
+	assert.Equal(t, 17, alertOnly, "the plan's sixteen variables for alerts, and NoAlert")
 }
 
 // fakeAlertSource answers an open alert's preview data by its key.

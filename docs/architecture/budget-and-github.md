@@ -396,6 +396,29 @@ and show `gh auth refresh -s <scope>`.
   - The read never pages: a repository with more than 30 open has `Truncated` set
     (`pageInfo.hasNextPage`) and `Open` holds GitHub's count. Severities keep GraphQL's names
     (`CRITICAL`, `HIGH`, `MODERATE`, `LOW`).
+- **An advisory's ranges** (`AdvisoryRanges(ctx, tok, ghsas)`, `advisories.go`,
+  `PurposeSecurityDependabot`): every range of versions each Go advisory named covers in Go's
+  ecosystem, for the blast radius, which matches the user's clones against more ranges than the
+  alerts name. Each advisory is under an alias of its own, its GHSA ID written by
+  `graphQLString`, at most 50 a query (`advisoryBatch`), each one connection, so a query costs a
+  point and many advisories one request:
+
+  ```graphql
+  query SecurityAdvisories {
+    a0: securityAdvisory(ghsaId: "GHSA-xxxx-xxxx-xxxx") {
+      vulnerabilities(ecosystem: GO, first: 25) {
+        nodes { package { name } vulnerableVersionRange firstPatchedVersion { identifier } }
+        pageInfo { hasNextPage }
+      }
+    }
+    rateLimit { cost }
+  }
+  ```
+
+  Each answer (`AdvisoryRanges`) holds the ranges, a package and a range each, with its first
+  patched version, in GitHub's order, at most 25 (`Truncated` past them); an advisory GitHub
+  doesn't know, or answers with an error about its alias alone, is there with `Found` false, and
+  any other error fails the call.
 - **Code scanning** (`CodeScanningAlerts(ctx, tok, repo, etag)`, `scanning.go`,
   `PurposeSecurityCodeScanning`) and **secret scanning** (`SecretScanningAlerts`,
   `PurposeSecuritySecrets`): one REST `GET repos/{owner}/{name}/code-scanning/alerts` or

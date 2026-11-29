@@ -2102,7 +2102,8 @@ export function securityPull(overrides: Partial<SecurityPull> = {}): SecurityPul
 }
 
 // blastRow is a row the clones alone raise on owner/name: no alert of the advisory there,
-// its clone's go.mod requiring golang.org/x/net 0.30.0, to do.
+// its Dependabot alerts off, its clone current with GitHub and its go.mod requiring
+// golang.org/x/net 0.30.0, to do.
 export function blastRow(overrides: Partial<SecurityRow> = {}): SecurityRow {
   const name = overrides.name ?? 'billing'
 
@@ -2114,6 +2115,8 @@ export function blastRow(overrides: Partial<SecurityRow> = {}): SecurityRow {
       blast: {
         key: `dependabot:acme-org/${name}@GHSA-2c6m-9xrv-q8fj`,
         tip: 'origin/main',
+        current: true,
+        alerts: 'disabled',
         requires: [
           {
             manifestPath: 'go.mod',

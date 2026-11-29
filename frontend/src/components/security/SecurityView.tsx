@@ -5,6 +5,7 @@ import { counted, formatCount } from '../../lib/format'
 import {
   adminOnlyLine,
   capabilityLine,
+  listLabels,
   listOf,
   sectionsOf,
   securityTabs,
@@ -145,8 +146,10 @@ function SweepLine({ security }: { security: SecurityState }) {
 // GitHub didn't list on the last read, and each kind turned off for want of a scope, with
 // the command that grants it, each with a Hide that keeps it hidden on this Mac until what
 // it says changes; a quiet "2 hidden · Show" that brings the hidden ones back; and, quietly,
-// where secret scanning isn't read because GitHub shows it to admins alone.
-function Readability({ security }: { security: SecurityState }) {
+// where secret scanning isn't read because GitHub shows it to admins alone. While sample
+// alerts stand in (samples), nothing hides or shows: the warnings are the samples', and
+// what is hidden the user's.
+function Readability({ security, samples }: { security: SecurityState; samples: boolean }) {
   const status = security.status
   const [error, setError] = useState('')
 
@@ -181,31 +184,35 @@ function Readability({ security }: { security: SecurityState }) {
           {shown.map((u) => (
             <p key={u.key} data-warning={u.key} className="flex items-start gap-2 text-warning">
               <span className="min-w-0 flex-1">{unreadableLine(u)}</span>
-              <HideWarning
-                label={unreadableLine(u)}
-                onHide={() => {
-                  setHidden([u.key], true)
-                }}
-              />
+              {!samples && (
+                <HideWarning
+                  label={unreadableLine(u)}
+                  onHide={() => {
+                    setHidden([u.key], true)
+                  }}
+                />
+              )}
             </p>
           ))}
           {scopes.map((p) => (
             <div key={p.key} data-warning={p.key} className="flex flex-col gap-1">
               <p className="flex items-start gap-2 text-muted">
                 <span className="min-w-0 flex-1">Grant one of the scopes GitHub takes it with, then Check now:</span>
-                <HideWarning
-                  label={`Grant a scope for ${p.kind}`}
-                  onHide={() => {
-                    setHidden([p.key], true)
-                  }}
-                />
+                {!samples && (
+                  <HideWarning
+                    label={`Grant a scope for ${listLabels[p.kind]}`}
+                    onHide={() => {
+                      setHidden([p.key], true)
+                    }}
+                  />
+                )}
               </p>
               <CommandLine command={p.command} />
             </div>
           ))}
         </div>
       )}
-      {hidden.length > 0 && (
+      {hidden.length > 0 && !samples && (
         <p className="flex items-center gap-1.5 text-xs text-muted">
           <span>{formatCount(hidden.length)} hidden</span>
           <span aria-hidden="true">·</span>
@@ -244,7 +251,8 @@ function HideWarning({ label, onHide }: { label: string; onHide: () => void }) {
 
 // Empty says a list holds nothing: on Open, "Nothing open" with what the sweeps can read
 // and what the user set aside, never as clean when some repository can't be read, whose
-// shield then warns; with a filter, that nothing matches.
+// shield then warns, nor when GitHub shows some repository's secret scanning to its admins
+// alone, whose shield is then muted; with a filter, that nothing matches.
 function Empty({
   tab,
   filtered,
@@ -277,22 +285,27 @@ function Empty({
     )
   }
 
-  const unreadable = (security.status?.unreadable.length ?? 0) > 0
   const status = security.status
+  const unreadable = (status?.unreadable.length ?? 0) > 0
+  // adminOnly is secret scanning GitHub shows only to the admins of some repository: not a
+  // problem to warn of, but nothing the sweep read, so never clean either.
+  const adminOnly = !unreadable && (status?.adminOnly.length ?? 0) > 0
   const learned = status !== null && status.learned !== '' ? status.learned : capabilityLine(status)
   const aside = setAsideLine(view)
 
   return (
     <div role="status" className="flex flex-col items-center gap-2 px-6 py-16 text-center">
-      <span data-icon={unreadable ? 'warning' : 'clean'} className="inline-flex">
+      <span data-icon={unreadable ? 'warning' : adminOnly ? 'partial' : 'clean'} className="inline-flex">
         {unreadable ? (
           <ShieldAlertIcon className="size-8 text-warning" />
+        ) : adminOnly ? (
+          <ShieldAlertIcon className="size-8 text-muted" />
         ) : (
           <ShieldCheckIcon className="size-8 text-success" />
         )}
       </span>
       <p className="text-body-lg font-semibold">
-        {unreadable ? 'Nothing open that the sweep could read' : 'Nothing open'}
+        {unreadable || adminOnly ? 'Nothing open that the sweep could read' : 'Nothing open'}
       </p>
       <p className="max-w-lg text-sm text-muted">{[learned, aside].filter((p) => p !== '').join(' ')}</p>
     </div>
@@ -536,7 +549,7 @@ export default function SecurityView({
           </span>
         </div>
         <ErrorText error={orderError} />
-        <Readability security={security} />
+        <Readability security={security} samples={view.samples} />
         <Tabs
           baseId={id}
           label="Alerts"

@@ -193,18 +193,29 @@ func (m *goMod) replace(fields []string) {
 // by a folder, or an exclude of the version required, leaves the version unknown, so it
 // never matches a range. A module required on more than one line is used at the highest of
 // their versions, as the go command selects it, and at an unknown one when a version of it
-// can't be read. A requirement whose path or version isn't one plain word of at most
-// maxName and maxVersion runes is left out.
+// can't be read. A requirement whose version isn't one plain word of at most maxVersion
+// runes is kept at an unknown version, so its clone is never read as clean of it; one whose
+// path isn't one of at most maxName runes is left out, since no advisory names it. The
+// replaces and excludes are indexed once (directives), so each requirement looks its own up
+// at once, however long the go.mod.
 func (m *goMod) requirements() []GoRequirement {
+	return m.resolve(m.index())
+}
+
+// resolve is requirements, each looked up in d.
+func (m *goMod) resolve(d *directives) []GoRequirement {
 	out := []GoRequirement{}
 	at := map[string]int{}
 
 	for _, line := range m.requires {
-		if !plainGoWord(line.path, maxName) || !plainGoWord(line.version, maxVersion) {
+		if !plainGoWord(line.path, maxName) {
 			continue
 		}
 
-		req := GoRequirement{Module: line.path, Version: m.used(line.moduleVersion), Indirect: line.indirect}
+		req := GoRequirement{Module: line.path, Indirect: line.indirect}
+		if plainGoWord(line.version, maxVersion) {
+			req.Version = d.used(line.moduleVersion)
+		}
 
 		i, seen := at[req.Module]
 		if !seen {
@@ -220,14 +231,49 @@ func (m *goMod) requirements() []GoRequirement {
 	return out
 }
 
+// directives are a go.mod's replaces and excludes, indexed: the last replace naming each old
+// module's version (exact), the last naming none, by the old module's path (every), and the
+// versions excluded. probes counts the look-ups made in them, which a test holds to the
+// requirements' number.
+type directives struct {
+	exact    map[moduleVersion]replaceLine
+	every    map[string]replaceLine
+	excluded map[moduleVersion]bool
+	probes   int
+}
+
+// index indexes m's replaces and excludes, a later replace of the same old module winning,
+// as the go command reads them.
+func (m *goMod) index() *directives {
+	d := &directives{
+		exact: map[moduleVersion]replaceLine{}, every: map[string]replaceLine{}, excluded: map[moduleVersion]bool{},
+	}
+
+	for _, r := range m.replaces {
+		if r.old.version == "" {
+			d.every[r.old.path] = r
+		} else {
+			d.exact[r.old] = r
+		}
+	}
+
+	for _, e := range m.excludes {
+		d.excluded[e] = true
+	}
+
+	return d
+}
+
 // used is the version the build uses of mv, a requirement: mv's own, or a replace's, ""
 // when the go.mod alone can't tell it.
-func (m *goMod) used(mv moduleVersion) string {
-	if slices.Contains(m.excludes, mv) {
+func (d *directives) used(mv moduleVersion) string {
+	d.probes++
+
+	if d.excluded[mv] {
 		return ""
 	}
 
-	r, replaced := m.replacement(mv)
+	r, replaced := d.replacement(mv)
 
 	switch {
 	case !replaced:
@@ -239,25 +285,16 @@ func (m *goMod) used(mv moduleVersion) string {
 	}
 }
 
-// replacement is the replace that applies to mv: the last one naming its version, else the
-// last naming none, as the go command reads them.
-func (m *goMod) replacement(mv moduleVersion) (replaceLine, bool) {
-	var (
-		every replaceLine
-		found bool
-	)
-
-	for _, r := range slices.Backward(m.replaces) {
-		switch {
-		case r.old.path != mv.path:
-		case r.old.version == mv.version:
-			return r, true
-		case r.old.version == "" && !found:
-			every, found = r, true
-		}
+// replacement is the replace that applies to mv: the one naming its version, else the one
+// naming none.
+func (d *directives) replacement(mv moduleVersion) (replaceLine, bool) {
+	if r, ok := d.exact[mv]; ok {
+		return r, true
 	}
 
-	return every, found
+	r, ok := d.every[mv.path]
+
+	return r, ok
 }
 
 // higher is the one of a and b, the same module required on two lines, the build uses:

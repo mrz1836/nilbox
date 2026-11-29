@@ -103,6 +103,8 @@ function guideBlastRow(now: Date, name: string): SecurityRow {
     blast: {
       key: `dependabot:acme-org/${name}@GHSA-guid-e000-0001`,
       tip: 'origin/main',
+      current: true,
+      alerts: 'disabled',
       requires: [
         {
           manifestPath: 'go.mod',
@@ -159,7 +161,15 @@ export function guideCard(now: Date): SecurityCard {
       guideRow(now, 'infra', 'todo', true),
       guideBlastRow(now, 'billing'),
     ],
-    blast: { readAt: guideTime(now, 0.5), checked: 1, uncloned: [], unread: [], rangeProblem: '' },
+    blast: {
+      readAt: guideTime(now, 0.5),
+      checked: 1,
+      uncloned: [],
+      archived: [],
+      unread: [],
+      rangeProblem: '',
+      rangesPartial: false,
+    },
   }
 }
 
@@ -204,7 +214,7 @@ const legend: readonly { part: string; says: string }[] = [
   },
   {
     part: 'No alert',
-    says: 'A Go advisory also checks your other clones, from their own git alone: one whose go.mod requires a version it covers gets a row though GitHub raised no alert there (its alerts off, or not raised yet), to do like any other; one whose alert GitHub closed while the clone still requires it reads “your clone is behind” until you fetch it. Repositories with no clone aren’t checked, and the card says so.',
+    says: 'A Go advisory also checks your other clones, from their own git alone: one whose go.mod requires a version it covers gets a row though GitHub shows no alert there, to do like any other, when its Dependabot alerts are off (“Dependabot alerts are off here, but the clone requires 0.30.0”) or GitHub hasn’t raised one yet (“No alert yet”). One whose clone is behind GitHub, with alerts on, reads “GitHub shows no alert, so it may already be fixed”, and one whose alert GitHub closed reads “Fixed on GitHub · your clone is behind”: neither asks anything until you fetch the clone. Repositories with no clone, and archived ones, aren’t checked, and the card says so.',
   },
 ]
 

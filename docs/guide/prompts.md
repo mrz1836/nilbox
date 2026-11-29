@@ -128,8 +128,9 @@ used.
 A prompt for security alerts has the repository's and the session's variables too, and the
 alert's, grouped as **Security alert** in the cheat sheet while the Security tab is on: `.Advisory`
 (a Dependabot alert's GHSA ID), `.CVE`, `.Severity`, `.Package`, `.Ecosystem`, `.VulnerableRange`,
-`.PatchedVersion`, `.ManifestPath`, and `.Requires` (the version the manifest requires) for a
-Dependabot alert; `.Rule`, `.Tool`, and `.Message` for a code scanning alert; `.Location` (as
+`.PatchedVersion`, `.ManifestPath`, `.Requires` (the version the manifest requires), and
+`.NoAlert` (yes when GitHub shows no alert of the advisory there, though the clone requires a
+version it covers, `.AlertURL` then being the advisory's page) for a Dependabot alert; `.Rule`, `.Tool`, and `.Message` for a code scanning alert; `.Location` (as
 `path:line`) for a code scanning alert or a leaked secret; `.SecretType` and `.Provider` (who issued
 it, when the app can tell from its type) for a leaked secret, never the secret itself; and
 `.AlertURL` for every kind. A variable another kind's alert doesn't have is empty, so the cheat

@@ -49,6 +49,12 @@ func (g *ownGitHub) SecurityAlerts(_ context.Context, repos []repo.Name, _ map[s
 	return out, nil
 }
 
+func (g *ownGitHub) AdvisoryRanges(context.Context, []string) (map[string]github.AdvisoryRanges, error) {
+	g.calls.Add(1)
+
+	return map[string]github.AdvisoryRanges{}, nil
+}
+
 func (g *ownGitHub) CodeScanningAlerts(context.Context, repo.Name, string) (*github.AlertList[github.CodeScanningAlert], error) {
 	g.calls.Add(1)
 
@@ -242,7 +248,8 @@ func TestTheSampleAlertsShowEveryKindAndStateAskingGitHubNothing(t *testing.T) {
 	states := rowsByState(view)
 	for _, s := range []secalerts.RowState{
 		secalerts.RowFixing, secalerts.RowFixOpen, secalerts.RowDependabotOpen, secalerts.RowBumped,
-		secalerts.RowWaiting, secalerts.RowResolve, secalerts.RowBehind, secalerts.RowDependabotFailed, secalerts.RowToDo,
+		secalerts.RowWaiting, secalerts.RowResolve, secalerts.RowBehind, secalerts.RowMaybeFixed,
+		secalerts.RowDependabotFailed, secalerts.RowToDo,
 	} {
 		assert.NotEmpty(t, states[s], "a row %s", s)
 	}
@@ -250,7 +257,11 @@ func TestTheSampleAlertsShowEveryKindAndStateAskingGitHubNothing(t *testing.T) {
 	assert.Equal(t, []string{"dependabot:GHSA-samp-0002-yaml@octo-user/site"}, states[secalerts.RowBehind],
 		"a clone behind on an alert GitHub closed")
 	assert.Contains(t, states[secalerts.RowToDo], "dependabot:GHSA-samp-0001-net0@acme-org/billing",
-		"a clone with no alert that requires a version the advisory covers")
+		"a clone with no alert that requires a version the advisory covers, its Dependabot alerts off")
+	assert.Contains(t, states[secalerts.RowToDo], "dependabot:GHSA-samp-0004-log0@acme-org/web",
+		"and one with them on, current with GitHub, no alert raised yet")
+	assert.Equal(t, []string{"dependabot:GHSA-samp-0003-jwt0@octo-user/notes"}, states[secalerts.RowMaybeFixed],
+		"a clone behind GitHub with no alert, which may already be fixed")
 
 	status, err := r.svc.Status(t.Context())
 	require.NoError(t, err)

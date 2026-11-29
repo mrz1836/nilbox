@@ -261,9 +261,17 @@ const (
 
 	// RowBehind is a row the clones alone raise (Row.Blast) on a repository whose alert of
 	// the advisory GitHub closed, while its clone, at origin's default branch as it last
-	// fetched it, still requires a version the advisory covers: fixed on GitHub, the clone
-	// behind. It never asks, and is never ticked: fetching the clone clears it.
+	// fetched it, behind GitHub's, still requires a version the advisory covers: fixed on
+	// GitHub, the clone behind. It never asks, and is never ticked: fetching the clone clears
+	// it. A clone at GitHub's commit has no row: GitHub's decision stands.
 	RowBehind RowState = "behind"
+
+	// RowMaybeFixed is a row the clones alone raise (Row.Blast) on a repository with
+	// Dependabot alerts on and no alert of the advisory, whose clone requires a version it
+	// covers but is behind GitHub's default branch: GitHub's newer commits may already have
+	// fixed it. It asks nothing, and the Fix dialog leaves it unticked, though it may be
+	// ticked; fetching the clone tells.
+	RowMaybeFixed RowState = "maybe-fixed"
 
 	// RowDependabotFailed is Dependabot saying it couldn't open a pull request for the
 	// alert: to do, and ticked for Fix.
@@ -283,7 +291,7 @@ const (
 func RowStates() []RowState {
 	return []RowState{
 		RowFixing, RowSession, RowRoutine, RowFixOpen, RowDependabotOpen, RowBumped, RowWaiting, RowResolve, RowBehind,
-		RowDependabotFailed, RowSnoozed, RowDismissed, RowToDo,
+		RowMaybeFixed, RowDependabotFailed, RowSnoozed, RowDismissed, RowToDo,
 	}
 }
 

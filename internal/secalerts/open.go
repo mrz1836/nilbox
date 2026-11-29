@@ -33,6 +33,11 @@ type OpenAlert struct {
 	// Sample reports one of the sample alerts a source standing in holds (StandIn), whose
 	// repository is a sample: no fix is launched for it.
 	Sample bool `json:"sample"`
+
+	// NoAlert reports a row the clones alone raised (Blast.Key): GitHub shows no Dependabot
+	// alert of the advisory on the repository, so a fix's prompt names the advisory, never
+	// an alert to close.
+	NoAlert bool `json:"noAlert"`
 }
 
 // OpenAlert returns the open alert with key, as the Security tab names it (Alert.Key), with
@@ -91,7 +96,7 @@ func (s *Service) openBlast(ctx context.Context, alerts []shownAlert, r repo.Nam
 	}
 
 	open := openAlertOf(row.alert(c))
-	open.Alert.Key, open.Sample = blastKey(r, ghsa), s.sample
+	open.Alert.Key, open.Sample, open.NoAlert = blastKey(r, ghsa), s.sample, true
 
 	return open, nil
 }

@@ -327,14 +327,16 @@ export function SecurityCardView({ card, tab, actions, perRepo = false, highligh
         <ShieldAlertIcon className={`mt-0.5 size-4 shrink-0 ${secret ? 'text-danger' : 'text-muted'}`} />
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <h3 className="min-w-0 truncate text-body-lg font-semibold">
+            {/* The heading doesn't clip: the title truncates inside its button, so the
+                button's focus ring is drawn whole. */}
+            <h3 className="flex max-w-full min-w-0 text-body-lg font-semibold">
               <button
                 type="button"
                 data-card-title
                 aria-expanded={allOpen}
                 title={allOpen ? 'Fold every repository’s details' : 'Unfold every repository’s details'}
                 onClick={toggleAll}
-                className={`${inkLinkClass} max-w-full cursor-pointer truncate rounded-sm text-left focus-visible:outline-2 focus-visible:outline-accent`}
+                className={`${inkLinkClass} max-w-full min-w-0 cursor-pointer truncate rounded-sm text-left focus-visible:outline-2 focus-visible:outline-accent`}
               >
                 {card.title}
               </button>

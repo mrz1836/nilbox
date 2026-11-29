@@ -76,6 +76,16 @@ func (g secalertsGitHub) SecretScanningAlerts(
 	return got, securitySignedOut(err)
 }
 
+// AdvisoryRanges reads every range of versions the advisories ghsas cover in Go's
+// ecosystem, by GHSA ID, many in one request.
+func (g secalertsGitHub) AdvisoryRanges(ctx context.Context, ghsas []string) (map[string]github.AdvisoryRanges, error) {
+	got, err := github.WithToken(ctx, g.tokens, func(tok github.Token) (map[string]github.AdvisoryRanges, error) {
+		return g.client.AdvisoryRanges(ctx, tok, ghsas)
+	})
+
+	return got, securitySignedOut(err)
+}
+
 // securitySignedOut wraps err, when it says no token could be lent, or GitHub refused the
 // token even after it was borrowed again (github.WithToken), as secalerts.ErrSignedOut, so
 // the sweep stops there rather than recording every read as failed.
@@ -152,13 +162,16 @@ func (m secalertsManifests) GoClones(ctx context.Context) (secalerts.GoClones, e
 	return goClones(read), nil
 }
 
-// goClones is read as the Security tab reads it.
+// goClones is read as the Security tab reads it: each clone's commit, which it compares
+// with GitHub's default branch, and whether it has more go.mod files than the read takes,
+// carried with the rest.
 func goClones(read manifests.GoClones) secalerts.GoClones {
 	out := secalerts.GoClones{Clones: make([]secalerts.GoClone, 0, len(read.Clones)), ReadAt: read.ReadAt}
 
 	for _, c := range read.Clones {
 		clone := secalerts.GoClone{
-			Repo: c.Repo, Tip: c.Tip, AtHead: c.AtHead, Problem: c.Error, Modules: make([]secalerts.GoModule, 0, len(c.Modules)),
+			Repo: c.Repo, Tip: c.Tip, Commit: c.Commit, AtHead: c.AtHead, Problem: c.Error, Truncated: c.Truncated,
+			Modules: make([]secalerts.GoModule, 0, len(c.Modules)),
 		}
 
 		for _, m := range c.Modules {

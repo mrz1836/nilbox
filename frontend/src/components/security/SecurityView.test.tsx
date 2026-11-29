@@ -332,6 +332,20 @@ describe('SecurityView', () => {
     expect(screen.queryByText('1 hidden')).not.toBeInTheDocument()
   })
 
+  it('hides nothing and shows nothing again while sample alerts stand in', () => {
+    const warned = securityUnreadable({ problem: 'Not accessible' })
+    renderAt(
+      <Host
+        initial={securityView({ samples: true })}
+        status={securityStatus({ unreadable: [warned, { ...warned, key: 'unreadable:2', hidden: true }], hidden: 1 })}
+      />,
+    )
+
+    expect(screen.getByText('Code scanning can’t be read on octo-user/notes: Not accessible')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Hide:/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Show' })).not.toBeInTheDocument()
+  })
+
   it('hides the scope warning the same way', async () => {
     const scope = securityScope()
     platform.setSecurityWarningsHidden.mockResolvedValueOnce(
@@ -339,7 +353,7 @@ describe('SecurityView', () => {
     )
     renderAt(<Host initial={securityView()} status={securityStatus({ scopes: [scope] })} />)
 
-    await userEvent.click(screen.getByRole('button', { name: 'Hide: Grant a scope for secret-scanning' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Hide: Grant a scope for secret scanning' }))
 
     expect(platform.setSecurityWarningsHidden).toHaveBeenCalledExactlyOnceWith([scope.key], true)
     expect(screen.queryByText('gh auth refresh -s security_events')).not.toBeInTheDocument()
@@ -359,6 +373,21 @@ describe('SecurityView', () => {
     )
     expect(quiet).toHaveClass('text-muted')
     expect(screen.queryByRole('button', { name: /^Hide:/ })).not.toBeInTheDocument()
+  })
+
+  it('never says Nothing open plainly while some repository’s secret scanning is its admins’ alone', () => {
+    renderAt(
+      <Host
+        initial={securityView({ open: [], snoozed: [], badge: 0 })}
+        status={securityStatus({ adminOnly: [securityUnreadable({ name: 'notes', list: 'secret-scanning' })] })}
+      />,
+    )
+
+    expect(screen.getByText('Nothing open that the sweep could read')).toBeInTheDocument()
+    expect(document.querySelector('[data-icon="partial"]')).toBeInTheDocument()
+    expect(document.querySelector('[data-icon="partial"] svg')).toHaveClass('text-muted')
+    expect(document.querySelector('[data-icon="clean"]')).not.toBeInTheDocument()
+    expect(document.querySelector('[data-icon="warning"]')).not.toBeInTheDocument()
   })
 
   it('says Nothing open when every repository reads clean', () => {
@@ -692,10 +721,12 @@ describe('SecurityView', () => {
     rerender(<Plain view={at('fix-open', { pull: fixPull('open') })} request={null} />)
     expect(edge()).toBe('waiting')
     expect(within(cardNamed(/golang/)).getByRole('button', { name: 'Open #123' })).toBeInTheDocument()
-    expect(within(cardNamed(/golang/)).getAllByText('#123 is open').length).toBeGreaterThan(0)
+    expect(within(cardNamed(/golang/)).getAllByText('#123').length).toBeGreaterThan(0)
+    expect(within(cardNamed(/golang/)).queryByText(/is open/)).not.toBeInTheDocument()
 
     rerender(<Plain view={at('waiting', { pull: fixPull('merged') })} request={null} />)
-    expect(within(cardNamed(/golang/)).getAllByText('#123 merged · waiting for GitHub').length).toBe(1)
+    expect(within(cardNamed(/golang/)).getAllByText('#123 merged').length).toBe(1)
+    expect(within(cardNamed(/golang/)).queryByText(/waiting for GitHub/)).not.toBeInTheDocument()
 
     rerender(<Plain view={at('waiting', { pull: fixPull('merged') }, true)} request={null} />)
     expect(within(cardNamed(/golang/)).getByText('Still waiting after a day')).toBeInTheDocument()

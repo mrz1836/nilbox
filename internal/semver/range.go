@@ -1,12 +1,16 @@
 package semver
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Range is a set of versions as GitHub's security advisories write one (an advisory's
 // vulnerable version range): comparisons joined by commas, each of which a version in the
 // range meets, as in "< 0.31.0", "<= 1.2.3", ">= 1.0.0, < 1.2.3", or "= 0.30.0", and a
 // bare version for that version alone. Each comparison is =, <, <=, >, or >=, then a
-// version Parse reads, with or without a leading v, a space between them or not; so a Go
+// version Parse reads, with or without a leading v, a space between them or not (a bare
+// MAJOR or MAJOR.MINOR filled in with zeros, as ">= 0" and "< 1.2" are); so a Go
 // pseudo-version (v0.0.0-20261105041738-9a61f25f00aa) and a +incompatible version compare
 // by precedence, as the go command orders them. The zero Range holds nothing.
 type Range struct {
@@ -50,7 +54,8 @@ func ops() []struct {
 // isn't one. It refuses anything it can't read whole, never guessing: an empty range or an
 // empty comparison between commas, another operator (==, !=, ~>, ^, ~), an alternative
 // (||), a wildcard (1.2.x, *), a hyphen range (1.0.0 - 2.0.0), and any version Parse
-// doesn't read, so a range that can't be read never matches.
+// doesn't read once a bare MAJOR or MAJOR.MINOR is filled in with zeros, so a range that
+// can't be read never matches.
 func ParseRange(raw string) (Range, bool) {
 	if strings.TrimSpace(raw) == "" {
 		return Range{}, false
@@ -87,7 +92,7 @@ func parseTerm(part string) (term, bool) {
 		return term{}, false
 	}
 
-	v, ok := Parse(rest)
+	v, ok := Parse(padded(rest))
 	if !ok {
 		return term{}, false
 	}
@@ -95,6 +100,24 @@ func parseTerm(part string) (term, bool) {
 	t.v = v
 
 	return t, true
+}
+
+// padded is a range's version with the parts an advisory may leave off filled in with
+// zeros, as in ">= 0" or "< 1.2", which mean 0.0.0 and 1.2.0: a bare MAJOR or MAJOR.MINOR,
+// numbers alone, with or without a leading v. Anything else is as it is.
+func padded(version string) string {
+	core := strings.TrimPrefix(version, "v")
+	parts := strings.Split(core, ".")
+
+	if len(parts) > 2 || slices.ContainsFunc(parts, func(p string) bool { return !numeric(p) }) {
+		return version
+	}
+
+	for len(parts) < 3 {
+		parts = append(parts, "0")
+	}
+
+	return strings.Join(parts, ".")
 }
 
 // isSpace reports a rune a version never holds between its parts.

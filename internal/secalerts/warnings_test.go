@@ -3,6 +3,7 @@ package secalerts
 import (
 	"net/http"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -237,4 +238,101 @@ func TestHidingRefusesWhatIsntAWarningsKey(t *testing.T) {
 	st, err := r.svc.SetWarningsHidden(t.Context(), []string{warningKey("unreadable", "gone")}, true)
 	require.NoError(t, err, "a key no warning has now is left out")
 	assert.Zero(t, st.Hidden)
+}
+
+func TestShowBringsBackMoreWarningsThanATriageTakes(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	keys := make([]string, 0, MaxTargets+100)
+
+	for i := range MaxTargets + 100 {
+		keys = append(keys, warningKey("unreadable", strconv.Itoa(i)))
+	}
+
+	_, err := r.svc.SetWarningsHidden(t.Context(), keys, false)
+	require.NoError(t, err, "Show sends every key hidden, however many")
+
+	_, err = r.svc.SetWarningsHidden(t.Context(), append(keys, make([]string, MaxWarningKeys)...), false)
+	require.ErrorIs(t, err, ErrBadWarning, "past MaxWarningKeys, refused")
+}
+
+func TestTurningGenericSecretsOffForgetsNoneOfTheirHiddenWarnings(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.settings.change(func(c *securityprefs.Config) { c.GenericSecrets = true })
+	r.gh.setREST(callGeneric, exampleRepo(), restAnswer{status: http.StatusForbidden, body: githubtest.AlertsNotAccessible})
+	r.checkNow(t)
+
+	st := r.status(t)
+	i := slices.IndexFunc(st.Unreadable, func(u Unreadable) bool { return u.List == ListGenericSecrets })
+	require.GreaterOrEqual(t, i, 0)
+
+	_, err := r.svc.SetWarningsHidden(t.Context(), []string{st.Unreadable[i].Key}, true)
+	require.NoError(t, err)
+
+	r.settings.change(func(c *securityprefs.Config) { c.GenericSecrets = false })
+	r.sweep(t)
+	r.checkNow(t)
+	_, err = r.svc.SetWarningsHidden(t.Context(), []string{}, true)
+	require.NoError(t, err)
+
+	r.settings.change(func(c *securityprefs.Config) { c.GenericSecrets = true })
+	r.checkNow(t)
+
+	st = r.status(t)
+	i = slices.IndexFunc(st.Unreadable, func(u Unreadable) bool { return u.List == ListGenericSecrets })
+	require.GreaterOrEqual(t, i, 0)
+	assert.True(t, st.Unreadable[i].Hidden, "still hidden once the switch is back on")
+}
+
+func TestHidingAWarningIsRefusedWhileSamplesStandIn(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.gh.setREST(callCode, exampleRepo(), restAnswer{status: http.StatusForbidden, body: githubtest.AlertsNotAccessible})
+	r.checkNow(t)
+
+	key := r.status(t).Unreadable[0].Key
+	_, err := r.svc.SetWarningsHidden(t.Context(), []string{key}, true)
+	require.NoError(t, err)
+
+	src, _ := sampleSource(t)
+	require.NoError(t, StandIn(t.Context(), r.svc, src))
+	r.checkNow(t)
+
+	for _, hidden := range []bool{true, false} {
+		_, err = r.svc.SetWarningsHidden(t.Context(), []string{key}, hidden)
+		require.ErrorIs(t, err, ErrSampleWarning)
+	}
+
+	require.NoError(t, StandIn(t.Context(), r.svc, nil))
+	assert.True(t, r.status(t).Unreadable[0].Hidden, "the user's own stays hidden")
+}
+
+func TestARefusedReadKeepsTheViewersAccess(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.gh.setGQL(exampleRepo(), withPermission("WRITE"))
+	r.sweep(t)
+
+	r.gh.setGQL(exampleRepo(), gqlRepo{data: []byte("null"), errs: []map[string]any{
+		gqlError("FORBIDDEN", "Resource not accessible by personal access token", "r0"),
+	}})
+	r.sweep(t)
+	assert.Equal(t, ReadRefused, r.capOf(t, exampleRepo(), ListDependabot).read)
+	assert.Equal(t, PermissionWrite, r.capOf(t, exampleRepo(), ListDependabot).permission,
+		"a read GitHub refused whole says nothing of the access")
+
+	answer := withPermission("READ")
+	answer.data = []byte(`{"isArchived": false, "viewerPermission": "READ", "defaultBranchRef": null, "vulnerabilityAlerts": null}`)
+	answer.errs = []map[string]any{
+		gqlError("FORBIDDEN", "Resource not accessible by personal access token", "r0", "vulnerabilityAlerts"),
+	}
+	r.gh.setGQL(exampleRepo(), answer)
+	r.sweep(t)
+	assert.Equal(t, PermissionRead, r.capOf(t, exampleRepo(), ListDependabot).permission,
+		"one whose alerts alone GitHub refused says it")
 }

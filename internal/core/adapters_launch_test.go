@@ -77,6 +77,13 @@ func TestPromptAlertFillsInEachKindOfAlertFromItsCard(t *testing.T) {
 	assert.Equal(t, prompts.Alert{
 		Kind: prompts.AlertSecretScanning, Severity: "critical", Location: ".env", SecretType: "password",
 	}, secret, "a type with no name for people is named as GitHub keys it, and a generic one has no provider")
+
+	blast := promptAlert(secalerts.OpenAlert{
+		Found: true, Kind: secalerts.KindDependabot, NoAlert: true,
+		Alert: secalerts.Alert{URL: "https://github.com/advisories/GHSA-2c6m-9xrv-q8fj", Severity: secalerts.SeverityHigh},
+	})
+	assert.True(t, blast.NoAlert, "a row the clones alone raise has no alert behind it")
+	assert.Equal(t, "https://github.com/advisories/GHSA-2c6m-9xrv-q8fj", blast.URL, "its page is the advisory's")
 }
 
 func TestLaunchAlertsReadsTheSecurityTabsOpenAlert(t *testing.T) {

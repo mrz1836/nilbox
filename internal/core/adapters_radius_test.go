@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -80,6 +81,19 @@ func (radiusGitHub) SecretScanningAlerts(
 	return &github.AlertList[github.SecretScanningAlert]{Alerts: []github.SecretScanningAlert{}}, nil
 }
 
+// AdvisoryRanges answers every advisory with the one range its alert names.
+func (radiusGitHub) AdvisoryRanges(_ context.Context, ghsas []string) (map[string]github.AdvisoryRanges, error) {
+	out := map[string]github.AdvisoryRanges{}
+
+	for _, ghsa := range ghsas {
+		out[ghsa] = github.AdvisoryRanges{GHSA: ghsa, Found: true, Ranges: []github.AdvisoryRange{
+			{Package: "golang.org/x/net", VulnerableRange: "< 0.31.0", PatchedVersion: "0.31.0"},
+		}}
+	}
+
+	return out, nil
+}
+
 // radiusRepos is the bound repository and radiusOther, cloned, with no rule.
 type radiusRepos struct{}
 
@@ -134,18 +148,18 @@ func TestGoClonesHandTheSecurityTabTheDepsPagesRead(t *testing.T) {
 				{Path: "tools/go.mod"},
 			},
 		},
-		{Repo: radiusOther(), Tip: "HEAD", AtHead: true, Error: "Couldn't read it.", Modules: []manifests.GoModule{}},
+		{Repo: radiusOther(), Tip: "HEAD", AtHead: true, Error: "Couldn't read it.", Truncated: true, Modules: []manifests.GoModule{}},
 	}})
 
 	assert.Equal(t, secalerts.GoClones{ReadAt: at, Clones: []secalerts.GoClone{
 		{
-			Repo: name, Tip: "origin/main", Modules: []secalerts.GoModule{
+			Repo: name, Tip: "origin/main", Commit: "abc", Modules: []secalerts.GoModule{
 				{Path: "go.mod", Read: true, Requires: []secalerts.GoRequirement{{Module: "golang.org/x/net", Version: "v0.30.0", Indirect: true}}},
 				{Path: "tools/go.mod", Requires: []secalerts.GoRequirement{}},
 			},
 		},
-		{Repo: radiusOther(), Tip: "HEAD", AtHead: true, Problem: "Couldn't read it.", Modules: []secalerts.GoModule{}},
-	}}, got)
+		{Repo: radiusOther(), Tip: "HEAD", AtHead: true, Problem: "Couldn't read it.", Truncated: true, Modules: []secalerts.GoModule{}},
+	}}, got, "each clone's commit, and whether it has more go.mod files than the read takes, are carried")
 }
 
 func TestTheBlastRadiusHoldsNoNullLists(t *testing.T) {
@@ -215,13 +229,13 @@ func TestABlastRowsFixLaunchedThroughCoresWiringIsRecorded(t *testing.T) {
 	require.GreaterOrEqual(t, i, 0)
 
 	opener := &scriptOpener{id: terminal.ITerm2}
-	worktrees := filepath.Join(home, "worktrees")
+	worktrees, data := filepath.Join(home, "worktrees"), filepath.Join(t.TempDir(), "data")
 	cfg := withSecurity(launcher.Config{
 		Items:    launchItems{Store: inbox.NewStore(c.DB, nil)},
 		Settings: settingsView[launcher.LaunchSettings]{settings: settings.NewService(c.DB, c.ProfileStore, home), part: launchSettings},
 		Profiles: c.ProfileStore, Prompts: promptStore, Defaults: launchdefaults.NewStore(c.DB, nil), Git: originGit(),
 		Finder:   testutil.Finder{Paths: map[string]string{claudeID: filepath.Join(home, "bin", claudeID)}},
-		Registry: terminal.NewRegistry(opener), Paths: appdata.NewPaths(filepath.Join(t.TempDir(), "data")),
+		Registry: terminal.NewRegistry(opener), Paths: appdata.NewPaths(data),
 		Home: home, Worktrees: taskMaker{root: worktrees}, Trust: trusters(home, nil),
 	}, &launchAlerts{security: security}, &securityClones{})
 
@@ -233,6 +247,17 @@ func TestABlastRowsFixLaunchedThroughCoresWiringIsRecorded(t *testing.T) {
 	require.Nil(t, res.Hold)
 	require.Len(t, opener.opened(), 1, "the session started")
 	assert.Empty(t, res.Notice, "and its fix was recorded")
+
+	written, err := filepath.Glob(filepath.Join(data, "launch", "*.prompt.md"))
+	require.NoError(t, err)
+	require.Len(t, written, 1)
+
+	prompt, err := os.ReadFile(written[0])
+	require.NoError(t, err)
+	assert.Contains(t, string(prompt), "GitHub shows no Dependabot alert of it on this repository",
+		"the prompt says no alert is behind it")
+	assert.Contains(t, string(prompt), "https://github.com/advisories/"+radiusGHSA, "and links the advisory")
+	assert.NotContains(t, string(prompt), "the alert closes on its own")
 	assert.True(t, strings.HasPrefix(res.Worktree, "sec-net-"), "a fix's task, named for the package: %s", res.Worktree)
 
 	var (

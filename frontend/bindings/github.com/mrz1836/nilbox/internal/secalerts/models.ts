@@ -78,12 +78,16 @@ export interface Alert {
  * Blast is what a row the clones alone raised says, on a Go advisory's card, of a
  * repository with no open alert of it: its key, which a fix's launch names it by in place
  * of an alert's (dependabot:owner/name@GHSA-...), what was read of its clone (as in
- * "origin/main"), and each go.mod there that requires the package at a version the
- * advisory covers, the shallowest first.
+ * "origin/main"), whether that is the commit GitHub has on the default branch (Current;
+ * behind otherwise, or when either isn't known), whether Dependabot alerts are on there
+ * (Alerts), and each go.mod there that requires the package at a version the advisory
+ * covers, the shallowest first.
  */
 export interface Blast {
     "key": string;
     "tip": string;
+    "current": boolean;
+    "alerts": Capability;
     "requires": BlastRequirement[] | null;
 }
 
@@ -101,6 +105,28 @@ export interface BlastRequirement {
     "vulnerableRange": string;
     "patchedVersion": string;
 }
+
+/**
+ * Capability is whether a list is on for a repository, as far as its reads have said.
+ */
+export type Capability = "enabled" | "disabled" | "unknown";
+
+/**
+ * The values of Capability, by the names of their Go constants.
+ */
+export const Capability = {
+    /**
+     * Whether a list is on.
+     */
+    CapabilityEnabled: "enabled",
+    CapabilityDisabled: "disabled",
+
+    /**
+     * CapabilityUnknown is a list no read has said of: never read, or read only by reads
+     * that couldn't tell.
+     */
+    CapabilityUnknown: "unknown",
+} as const;
 
 /**
  * Card is the alerts one fix clears: a Dependabot advisory, or a code scanning rule, on
@@ -195,19 +221,24 @@ export interface Card {
 
 /**
  * CardBlast is what a Go advisory's card says of the clones checked for it: when they were
- * read; how many repositories without an alert of it were checked; the repositories with
- * no clone, which are left out, and those whose clone couldn't be read or told (read at
- * HEAD, a go.mod that couldn't be read, a requirement of the package whose version the
- * go.mod alone can't tell, or a range that can't be read), each as owner/name; and the
- * first of the advisory's ranges that can't be read, "" when each could, which no clone
- * is checked against.
+ * read; how many repositories without an alert of it were checked; the repositories left
+ * out, each as owner/name: those with no clone, the archived ones, and those whose clone
+ * couldn't be read or told (read at HEAD, a go.mod that couldn't be read, more go.mod
+ * files than the read takes, a requirement of the package whose version the go.mod alone
+ * can't tell, or a range that can't be read) or whose Dependabot read wasn't listed whole,
+ * so no alert there says nothing; the first of the advisory's ranges that can't be read,
+ * "" when each could, which no clone is checked against; and whether GitHub's own list of
+ * the advisory's ranges couldn't be read whole (RangesPartial), so a clone found clean is
+ * clean of the ranges its alerts name, and may be covered by another.
  */
 export interface CardBlast {
     "readAt": string;
     "checked": number;
     "uncloned": string[] | null;
+    "archived": string[] | null;
     "unread": string[] | null;
     "rangeProblem": string;
+    "rangesPartial": boolean;
 }
 
 /**
@@ -398,6 +429,13 @@ export interface OpenAlert {
      * repository is a sample: no fix is launched for it.
      */
     "sample": boolean;
+
+    /**
+     * NoAlert reports a row the clones alone raised (Blast.Key): GitHub shows no Dependabot
+     * alert of the advisory on the repository, so a fix's prompt names the advisory, never
+     * an alert to close.
+     */
+    "noAlert": boolean;
 }
 
 /**
@@ -674,7 +712,7 @@ export interface Row {
  * its alerts there, from what the app already knows (Row.Context). The first of these that
  * applies, in this order, sets it; the others that apply are the row's Lines.
  */
-export type RowState = "fixing" | "session" | "routine" | "fix-open" | "dependabot-open" | "bumped" | "waiting" | "resolve" | "behind" | "dependabot-failed" | "snoozed" | "dismissed" | "todo";
+export type RowState = "fixing" | "session" | "routine" | "fix-open" | "dependabot-open" | "bumped" | "waiting" | "resolve" | "behind" | "maybe-fixed" | "dependabot-failed" | "snoozed" | "dismissed" | "todo";
 
 /**
  * The values of RowState, by the names of their Go constants.
@@ -731,10 +769,20 @@ export const RowState = {
     /**
      * RowBehind is a row the clones alone raise (Row.Blast) on a repository whose alert of
      * the advisory GitHub closed, while its clone, at origin's default branch as it last
-     * fetched it, still requires a version the advisory covers: fixed on GitHub, the clone
-     * behind. It never asks, and is never ticked: fetching the clone clears it.
+     * fetched it, behind GitHub's, still requires a version the advisory covers: fixed on
+     * GitHub, the clone behind. It never asks, and is never ticked: fetching the clone clears
+     * it. A clone at GitHub's commit has no row: GitHub's decision stands.
      */
     RowBehind: "behind",
+
+    /**
+     * RowMaybeFixed is a row the clones alone raise (Row.Blast) on a repository with
+     * Dependabot alerts on and no alert of the advisory, whose clone requires a version it
+     * covers but is behind GitHub's default branch: GitHub's newer commits may already have
+     * fixed it. It asks nothing, and the Fix dialog leaves it unticked, though it may be
+     * ticked; fetching the clone tells.
+     */
+    RowMaybeFixed: "maybe-fixed",
 
     /**
      * RowDependabotFailed is Dependabot saying it couldn't open a pull request for the
