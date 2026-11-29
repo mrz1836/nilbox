@@ -24,6 +24,7 @@ import { buttonClass, captionClass, primaryButtonClass } from '../controls'
 import { ChevronRightIcon, InboxIcon, TrophyIcon } from '../icons'
 import { Spinner } from '../Spinner'
 import { lineStyle, Terminal } from '../Terminal'
+import { StepFooter } from './StepFooter'
 
 // command is what the log runs.
 const command = `${brand.slug} setup`
@@ -119,8 +120,10 @@ function InboxPreview({ inbox, connected }: { inbox: SetupInbox; connected: bool
 // FinishStep ends the setup: an achievement, confetti thrown from the heading, a log in a
 // terminal that checks off each part of the setup as go test would, with a Fix beside what
 // needs attention, what the inbox holds by now, a few tips, how to read a card (the
-// compact card guide), and Open my inbox. With reduced motion nothing moves and no
-// confetti flies, and with Celebrations quiet or off none flies either.
+// compact card guide), and Open my inbox in the footer the other steps' Continue sits in,
+// held at the bottom of the page, so it is in view however tall the rest is. With reduced
+// motion nothing moves and no confetti flies, and with Celebrations quiet or off none flies
+// either.
 export function FinishStep({
   headingId,
   headingRef,
@@ -245,11 +248,16 @@ export function FinishStep({
           </h3>
           <CardGuide variant="compact" />
         </section>
-        <button type="button" onClick={onDone} className={`${primaryButtonClass} mt-2 px-5 py-2 text-base`}>
-          Open my inbox
-          <ChevronRightIcon className="size-4" />
-        </button>
       </div>
+
+      {/* The way out is the other steps' footer, held at the bottom of the page while the
+          log and the guide scroll under it, so it is in view at any window size. */}
+      <StepFooter>
+        <button type="button" onClick={onDone} className={`${primaryButtonClass} ml-auto`}>
+          Open my inbox
+          <ChevronRightIcon className="size-3.5" />
+        </button>
+      </StepFooter>
 
       <Confetti bursts={bursts} onLand={land} />
     </section>

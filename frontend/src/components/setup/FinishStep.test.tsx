@@ -90,6 +90,18 @@ describe('FinishStep', () => {
     expect(props.onDone).toHaveBeenCalledOnce()
   })
 
+  it('holds Open my inbox in the footer the other steps’ Continue sits in, at the bottom of the page', () => {
+    showFinish()
+
+    const open = screen.getByRole('button', { name: 'Open my inbox' })
+    const footer = open.closest('[data-step-footer]')
+
+    expect(footer).not.toBeNull()
+    expect(footer).toHaveClass('sticky', 'bottom-0', 'border-t', 'bg-background')
+    expect(footer?.parentElement).toBe(screen.getByRole('heading', { name: 'You’re all set' }).closest('section'))
+    expect(footer?.nextElementSibling ?? null).toBeNull()
+  })
+
   it('shows how to read a card, the compact guide, before opening the inbox', async () => {
     const props = showFinish()
 
