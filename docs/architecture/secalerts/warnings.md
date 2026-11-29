@@ -1,6 +1,6 @@
 # What can't be read, and hiding it
 
-[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`internal/secalerts`](README.md) · Code: [`status.go`](../../../internal/secalerts/status.go), [`warnings.go`](../../../internal/secalerts/warnings.go) · See also: [The security reads](../budget-and-github.md#security-alerts), [the Security tab](../frontend/security-tab.md)
+[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`internal/secalerts`](README.md) · Code: [`status.go`](../../../internal/secalerts/status.go), [`warnings.go`](../../../internal/secalerts/warnings.go) · Guide: [Security alerts](../../guide/security-alerts.md#what-cant-be-read) · See also: [The security reads](../budget-and-github.md#security-alerts), [the Security tab](../frontend/security-tab.md)
 
 The status says what the sweeps couldn't read, never as clean (`Status.Unreadable`, `Scopes`).
 Two things keep that from becoming noise the user can do nothing about.

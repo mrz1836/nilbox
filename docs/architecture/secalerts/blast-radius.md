@@ -1,6 +1,6 @@
 # The blast radius
 
-[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`internal/secalerts`](README.md) · Code: [`radius.go`](../../../internal/secalerts/radius.go), [`advisories.go`](../../../internal/secalerts/advisories.go) · See also: [Go requirements](../manifests.md#go-requirements), [ranges](../semver.md)
+[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`internal/secalerts`](README.md) · Code: [`radius.go`](../../../internal/secalerts/radius.go), [`advisories.go`](../../../internal/secalerts/advisories.go) · Guide: [Security alerts](../../guide/security-alerts.md#other-clones-that-require-it) · See also: [Go requirements](../manifests.md#go-requirements), [ranges](../semver.md)
 
 An advisory lands on the repositories GitHub raises it on; the blast radius (`radius.go`) finds
 the user's other clones that require its module at a version it covers, from the clones alone,

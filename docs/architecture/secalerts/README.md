@@ -1,6 +1,6 @@
 # internal/secalerts
 
-[Docs](../../README.md) › [Architecture](../../README.md#architecture) · Code: [`internal/secalerts`](../../../internal/secalerts), [`internal/securityprefs`](../../../internal/securityprefs) · See also: [The security reads](../budget-and-github.md#security-alerts)
+[Docs](../../README.md) › [Architecture](../../README.md#architecture) · Code: [`internal/secalerts`](../../../internal/secalerts), [`internal/securityprefs`](../../../internal/securityprefs) · Guide: [Security alerts](../../guide/security-alerts.md) · See also: [The security reads](../budget-and-github.md#security-alerts)
 
 **In this folder:**
 

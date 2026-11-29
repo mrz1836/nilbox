@@ -1,6 +1,6 @@
 # The Security tab
 
-[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`frontend`](README.md) · Code: [`frontend/src/components/security`](../../../frontend/src/components/security) · See also: [`internal/secalerts`](../secalerts/README.md)
+[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`frontend`](README.md) · Code: [`frontend/src/components/security`](../../../frontend/src/components/security) · Guide: [Security alerts](../../guide/security-alerts.md) · See also: [`internal/secalerts`](../secalerts/README.md)
 
 The Security tab (Labs) shows what [`internal/secalerts`](../secalerts/README.md) read and decided: Go
 groups the alerts into cards, sets each repository's row's state and context, counts the badge,
@@ -242,9 +242,11 @@ provides only while the tab is on, so a chip that changes renders that chip alon
 
 Settings → Labs (`LabsSection`) holds **Security alerts (beta)**: turning it on stores it, which
 starts the first sweep in Go, one, and reads the prompt library again (the switch gave it the
-starters for security alerts); `SecuritySweep` says "Reading…" while the status says it sweeps
-(the sweep the switch asked for included), then, as `security:updated` ends it, 6.8's sentence,
-with each scope refused and its command; **Generic secrets** shows beside it while it is on. Settings →
+starters for security alerts); `SecuritySweep` says "Reading your repositories’ alerts…" while
+the status says it sweeps (the sweep the switch asked for included), then, as `security:updated`
+ends it, what the sweep learned (the status's `summary`, *"Dependabot alerts on 94 of 99
+repositories, code scanning on 79, secret scanning on 61. Nothing open."*), with each scope
+refused and its command, and its own Check now; **Generic secrets** shows beside it while it is on. Settings →
 Refreshing (`RefreshingSection`) has the sweep's interval as a row of its own while the tab is
 on, from `securitySweepChoices`, since it has no off. The API budget's menu (`RateGauge`) says the
 tab's share of GraphQL and REST in one line once it spent something (`securityShareOf`).
