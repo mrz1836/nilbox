@@ -19,6 +19,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/item"
 	"github.com/mrz1836/nilbox/internal/localrepos"
 	"github.com/mrz1836/nilbox/internal/logging"
+	"github.com/mrz1836/nilbox/internal/manifests"
 	"github.com/mrz1836/nilbox/internal/menubar"
 	"github.com/mrz1836/nilbox/internal/notify"
 	"github.com/mrz1836/nilbox/internal/notifyprefs"
@@ -130,6 +131,52 @@ func (r secalertsRepos) Clones(ctx context.Context) (secalerts.Clones, error) {
 // RepoRules returns the pinned and muted repositories and orgs, as stored.
 func (r secalertsRepos) RepoRules(ctx context.Context) (reporules.Rules, error) {
 	return releaseRules{prefs: r.prefs}.RepoRules(ctx)
+}
+
+// secalertsManifests reads the clones' Go requirements for a Go advisory's blast radius
+// (secalerts.Manifests), from the Deps page's own read of the clones (manifests.
+// GoRequirements): one under five minutes old served as it is, running no git, any other
+// read again through gitread, at origin's default branch, asking GitHub nothing.
+type secalertsManifests struct {
+	deps *manifests.Service
+}
+
+// GoClones returns every clone the last read of the clones read, with its go.mod files'
+// requirements.
+func (m secalertsManifests) GoClones(ctx context.Context) (secalerts.GoClones, error) {
+	read, err := manifests.GoRequirements(ctx, m.deps)
+	if err != nil {
+		return secalerts.GoClones{}, fmt.Errorf("read the clones' Go modules: %w", err)
+	}
+
+	return goClones(read), nil
+}
+
+// goClones is read as the Security tab reads it.
+func goClones(read manifests.GoClones) secalerts.GoClones {
+	out := secalerts.GoClones{Clones: make([]secalerts.GoClone, 0, len(read.Clones)), ReadAt: read.ReadAt}
+
+	for _, c := range read.Clones {
+		clone := secalerts.GoClone{
+			Repo: c.Repo, Tip: c.Tip, AtHead: c.AtHead, Problem: c.Error, Modules: make([]secalerts.GoModule, 0, len(c.Modules)),
+		}
+
+		for _, m := range c.Modules {
+			mod := secalerts.GoModule{Path: m.Path, Read: m.Read, Requires: make([]secalerts.GoRequirement, 0, len(m.Requires))}
+
+			for _, r := range m.Requires {
+				// The two types have the same fields, so a conversion copies every one, and a
+				// field added to one but not the other stops the build here.
+				mod.Requires = append(mod.Requires, secalerts.GoRequirement(r))
+			}
+
+			clone.Modules = append(clone.Modules, mod)
+		}
+
+		out.Clones = append(out.Clones, clone)
+	}
+
+	return out
 }
 
 // securitySettings reads the Security tab's settings settings writes (secalerts.Settings).

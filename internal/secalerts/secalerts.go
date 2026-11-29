@@ -38,6 +38,11 @@
 // alerts close or its pull request closes unmerged. A related merge has its repository
 // read again on its own for an hour (rereads.go), and what a sweep finds new or fixed is
 // told through the notifications (Notices, notices.go), a first read summed up.
+//
+// A Go advisory's card also has a row for each clone with no alert of it whose go.mod, at
+// origin's default branch, requires its module at a version it covers (its blast radius,
+// radius.go): from the clones alone, through the Deps page's read of them (Manifests), kept
+// in memory, asking GitHub nothing and telling no banner.
 package secalerts
 
 import (
@@ -247,6 +252,10 @@ type Config struct {
 	Routines Routines
 	Notices  Notices
 
+	// Manifests reads the clones' Go requirements, which a Go advisory's blast radius is
+	// worked out from; nil reads none, and no card has one.
+	Manifests Manifests
+
 	// Home is the user's home folder, under which a folder written with ~, as a fix's task
 	// worktree may be, is read.
 	Home string
@@ -266,22 +275,23 @@ type Config struct {
 // for concurrent use.
 type Service struct {
 	// swap guards the source the Service reads and keeps the alerts in (db, q, gh, repos,
-	// budget, items, sessions, routines, notices, and sample): each of its calls holds it
+	// budget, items, sessions, routines, notices, manifests, and sample): each of its calls holds it
 	// to read for as long as it runs, and StandIn holds it to write as it changes them, so
 	// no call ever reads one source and writes another. base is the Config's own, and
 	// sample reports a source standing in for it.
-	swap     sync.RWMutex
-	base     source
-	db       *sql.DB
-	q        *queries.Queries
-	gh       GitHub
-	repos    Repos
-	budget   Budget
-	items    Items
-	sessions Sessions
-	routines Routines
-	notices  Notices
-	sample   bool
+	swap      sync.RWMutex
+	base      source
+	db        *sql.DB
+	q         *queries.Queries
+	gh        GitHub
+	repos     Repos
+	budget    Budget
+	items     Items
+	sessions  Sessions
+	routines  Routines
+	notices   Notices
+	manifests Manifests
+	sample    bool
 
 	// prefsDB and prefs keep the tab's order, on the Config's own pool whatever the
 	// source.
@@ -322,6 +332,11 @@ type Service struct {
 	// tells a merge of a pull request already gone from the inbox apart.
 	related map[pullKey]relatedPull
 
+	// radius is the clones' Go requirements the last sweep that found a Go advisory open
+	// read (readRadius), which each view works the blast radius out from, nil for none: held
+	// here alone, never stored.
+	radius *GoClones
+
 	// onMerged hears the related pull requests a sweep's reads found merged, for their
 	// repositories to be read again, and onStandIn has the timed sweep read how often to
 	// sweep again: both the Sweeper's.
@@ -339,6 +354,7 @@ func NewService(cfg Config) *Service {
 		base: source{
 			db: cfg.Pool, q: queries.New(cfg.Pool), gh: cfg.GitHub, repos: cfg.Repos, budget: cfg.Budget,
 			items: cfg.Items, sessions: cfg.Sessions, routines: cfg.Routines, notices: cfg.Notices,
+			manifests: cfg.Manifests,
 		},
 		prefsDB: cfg.Pool, prefs: prefs.New(cfg.Pool, cfg.Clock), settings: cfg.Settings,
 		home: cfg.Home, clock: clock.Or(cfg.Clock), events: event.Or(cfg.Events), logger: logging.Or(cfg.Logger),

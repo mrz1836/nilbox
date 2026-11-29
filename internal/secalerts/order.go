@@ -197,10 +197,11 @@ func byOrg(cards []Card) []Section {
 
 // narrowCard is c as one repository's row alone shows it: the card's key, kind, group,
 // title, part, and triage, with row as its one row, and its severity, counts, and times
-// that row's.
+// that row's; what the card says of the clones checked for its blast radius stays on the
+// card the Level and Recent orders show.
 func narrowCard(c Card, row Row) Card {
 	out := c
-	out.Rows = []Row{row}
+	out.Rows, out.Blast = []Row{row}, nil
 	out.Repos, out.Alerts = 1, len(row.Alerts)
 	out.Severity, out.NewestAt = row.Severity, row.NewestAt
 	out.DevelopmentOnly = c.Kind == KindDependabot && row.DevelopmentOnly

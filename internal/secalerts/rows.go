@@ -533,6 +533,13 @@ func bumpsPast(u bump.Update, a shownAlert) bool {
 // whose related pull requests are pulls, in the place at, in the order of RowState: the first sets the row's state, the rest are
 // its lines. A row nothing applies to is to do.
 func (f *rowFacts) rowContexts(alerts []shownAlert, pulls []PullContext, at place, p placing) []Context {
+	return append(f.workContexts(alerts, pulls), triageContexts(alerts, at, p)...)
+}
+
+// workContexts are the contexts of alerts, one repository's on a card, whose related pull
+// requests are pulls, but the user's triage: what is happening about them there, in the
+// order of RowState.
+func (f *rowFacts) workContexts(alerts []shownAlert, pulls []PullContext) []Context {
 	out := f.fixSessions(alerts, pulls)
 	out = append(out, f.pullSessions(pulls)...)
 	out = append(out, f.pullRoutines(pulls)...)
@@ -542,7 +549,7 @@ func (f *rowFacts) rowContexts(alerts []shownAlert, pulls []PullContext, at plac
 		out = append(out, Context{State: RowDependabotFailed, DependabotError: alerts[i].row.depError})
 	}
 
-	return append(out, triageContexts(alerts, at, p)...)
+	return out
 }
 
 // pullStates are what the related pull requests pulls say of a row of kind: each one open,

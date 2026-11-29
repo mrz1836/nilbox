@@ -223,6 +223,12 @@ const (
 	// step is the user's, to resolve the alert on GitHub. It still asks.
 	RowResolve RowState = "resolve"
 
+	// RowBehind is a row the clones alone raise (Row.Blast) on a repository whose alert of
+	// the advisory GitHub closed, while its clone, at origin's default branch as it last
+	// fetched it, still requires a version the advisory covers: fixed on GitHub, the clone
+	// behind. It never asks, and is never ticked: fetching the clone clears it.
+	RowBehind RowState = "behind"
+
 	// RowDependabotFailed is Dependabot saying it couldn't open a pull request for the
 	// alert: to do, and ticked for Fix.
 	RowDependabotFailed RowState = "dependabot-failed"
@@ -232,14 +238,15 @@ const (
 	RowSnoozed   RowState = "snoozed"
 	RowDismissed RowState = "dismissed"
 
-	// RowToDo is a row nothing above applies to: to do, ticked for Fix.
+	// RowToDo is a row nothing above applies to: to do, ticked for Fix, a row the clones
+	// alone raise (Row.Blast) with no alert of the advisory there included.
 	RowToDo RowState = "todo"
 )
 
 // RowStates returns every state, in the order they are tried.
 func RowStates() []RowState {
 	return []RowState{
-		RowFixing, RowSession, RowRoutine, RowFixOpen, RowDependabotOpen, RowBumped, RowWaiting, RowResolve,
+		RowFixing, RowSession, RowRoutine, RowFixOpen, RowDependabotOpen, RowBumped, RowWaiting, RowResolve, RowBehind,
 		RowDependabotFailed, RowSnoozed, RowDismissed, RowToDo,
 	}
 }

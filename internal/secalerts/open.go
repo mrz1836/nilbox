@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"github.com/mrz1836/nilbox/internal/repo"
 )
 
 // OpenAlert is one open alert, by its key, with its card's part of it: what a fix's prompt
@@ -34,8 +36,11 @@ type OpenAlert struct {
 }
 
 // OpenAlert returns the open alert with key, as the Security tab names it (Alert.Key), with
-// what its card says of it. It asks GitHub nothing, and finds nothing while the switch is
-// off.
+// what its card says of it; or, for the key of a row the clones alone raise (Blast.Key),
+// that advisory on that repository, while the row stands: no alert of it open or closed
+// there, and its clone requiring the package at a version it covers, its manifest and the
+// version it requires for the alert's, and the advisory's range it is in. It asks GitHub
+// nothing, runs nothing, and finds nothing while the switch is off.
 func (s *Service) OpenAlert(ctx context.Context, key string) (OpenAlert, error) {
 	s.swap.RLock()
 	defer s.swap.RUnlock()
@@ -54,6 +59,10 @@ func (s *Service) OpenAlert(ctx context.Context, key string) (OpenAlert, error) 
 		return OpenAlert{}, err
 	}
 
+	if r, ghsa, ok := parseBlastKey(key); ok {
+		return s.openBlast(ctx, alerts, r, ghsa)
+	}
+
 	for _, a := range alerts {
 		if a.key() == key {
 			open := openAlertOf(a)
@@ -64,6 +73,27 @@ func (s *Service) OpenAlert(ctx context.Context, key string) (OpenAlert, error) 
 	}
 
 	return OpenAlert{}, nil
+}
+
+// openBlast is the row of the advisory ghsa's blast radius on r, among the open alerts, as
+// OpenAlert gives it: its stand-in alert, keyed by the row's own key, with the clone's
+// manifest and requirement, the advisory's page for the alert's, and the advisory as the
+// row's range has it; Found false for none, or one behind, which no fix launches on.
+func (s *Service) openBlast(ctx context.Context, alerts []shownAlert, r repo.Name, ghsa string) (OpenAlert, error) {
+	radii, err := s.radiusOf(ctx, s.keptRadius(), alerts)
+	if err != nil {
+		return OpenAlert{}, err
+	}
+
+	c, row, ok := radiusRowOf(radii, cardKey(KindDependabot, ghsa, repo.Name{}, 0), r)
+	if !ok || row.behind {
+		return OpenAlert{}, nil
+	}
+
+	open := openAlertOf(row.alert(c))
+	open.Alert.Key, open.Sample = blastKey(r, ghsa), s.sample
+
+	return open, nil
 }
 
 // openAlertOf is the shown alert a as OpenAlert gives it: its card's part from its own

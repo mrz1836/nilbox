@@ -28,9 +28,9 @@ var (
 	ErrUnknownAlert = errors.New("no such alert stored")
 )
 
-// LaunchedFix is a fix launched for an alert: its key, as the Security tab names it, the
-// task branch its worktree was made on, the worktree's absolute folder, and when it
-// started.
+// LaunchedFix is a fix launched for an alert: its key, as the Security tab names it (an
+// alert's, Alert.Key, or a row's the clones alone raise, Blast.Key), the task branch its
+// worktree was made on, the worktree's absolute folder, and when it started.
 type LaunchedFix struct {
 	Alert    string
 	Branch   string
@@ -40,7 +40,9 @@ type LaunchedFix struct {
 
 // RecordFix records a fix launched for the alert f names, on its card and its repository:
 // a Dependabot or code scanning alert's fix is its card's group's on that repository, a
-// secret's its one alert's. The fix is kept under its task branch, its worktree, and when
+// secret's its one alert's, and a row's the clones alone raise its advisory's there, an
+// alert of which must be stored on some repository, so the row follows it as an alert's
+// row follows its own. The fix is kept under its task branch, its worktree, and when
 // it launched (security_fixes), so the alert's row finds its session and its pull request
 // from then on, and the window is told the tab changed. The alert is read as stored, open
 // or not, and whatever the switch says, since the launch read it open a moment before; one
@@ -50,6 +52,11 @@ type LaunchedFix struct {
 // the launcher starts.
 func RecordFix(ctx context.Context, s *Service, f LaunchedFix) error {
 	kind, r, number, ok := parseAlertKey(f.Alert)
+
+	blastRepo, ghsa, blast := parseBlastKey(f.Alert)
+	if blast {
+		kind, r, ok = KindDependabot, blastRepo, true
+	}
 
 	switch {
 	case !ok:
@@ -63,7 +70,12 @@ func RecordFix(ctx context.Context, s *Service, f LaunchedFix) error {
 	s.swap.RLock()
 	defer s.swap.RUnlock()
 
-	if err := s.recordFix(ctx, kind, r, number, f); err != nil {
+	group, err := s.fixGroup(ctx, kind, r, number, ghsa)
+	if err == nil {
+		err = s.recordFix(ctx, kind, r, number, group, f)
+	}
+
+	if err != nil {
 		return err
 	}
 
@@ -72,18 +84,36 @@ func RecordFix(ctx context.Context, s *Service, f LaunchedFix) error {
 	return nil
 }
 
-// recordFix stores f, a fix of alert number of kind on r, as its card's fix there. The
-// caller holds s.swap to read.
-func (s *Service) recordFix(ctx context.Context, kind Kind, r repo.Name, number int, f LaunchedFix) error {
+// fixGroup is the group a fix of alert number of kind on r is its card's, as stored: for a
+// row the clones alone raise (ghsa set), its advisory, which an alert stored on any
+// repository must name. The caller holds s.swap to read.
+func (s *Service) fixGroup(ctx context.Context, kind Kind, r repo.Name, number int, ghsa string) (string, error) {
 	if s.sample {
-		return uierr.New("Fix is off on sample alerts: their repositories are samples, not yours.", ErrSampleRepository)
+		return "", uierr.New("Fix is off on sample alerts: their repositories are samples, not yours.", ErrSampleRepository)
 	}
 
-	group, err := s.storedGroup(ctx, kind, r, number)
+	if ghsa == "" {
+		return s.storedGroup(ctx, kind, r, number)
+	}
+
+	keys, err := s.q.ListAlertKeys(ctx)
 	if err != nil {
-		return err
+		return "", fmt.Errorf("read the alerts' keys: %w", err)
 	}
 
+	for _, k := range keys {
+		if Kind(k.Kind) == KindDependabot && k.GroupKey == ghsa {
+			return ghsa, nil
+		}
+	}
+
+	return "", fmt.Errorf("%w: %s", ErrUnknownAlert, blastKey(r, ghsa))
+}
+
+// recordFix stores f, a fix of alert number of kind on r (0 for a row the clones alone
+// raise), as its card's fix there, its card's group being group. The caller holds s.swap
+// to read.
+func (s *Service) recordFix(ctx context.Context, kind Kind, r repo.Name, number int, group string, f LaunchedFix) error {
 	fix := Fix{Kind: kind, Group: group, Repo: r, Branch: f.Branch, Worktree: f.Worktree, LaunchedAt: f.At}
 	if kind == KindSecretScanning {
 		fix.Alert = number

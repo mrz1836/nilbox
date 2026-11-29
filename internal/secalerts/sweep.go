@@ -207,9 +207,11 @@ func (r *sweepRun) do(ctx context.Context) error {
 	return r.doAll(ctx)
 }
 
-// doAll runs the whole sweep: the repository set, Dependabot's query, the REST reads, and
-// the clean-up of what is past keeping. Clones that couldn't be listed leave the pinned
-// repositories read, the clones followed before kept, and the listing's failure returned.
+// doAll runs the whole sweep: the repository set, Dependabot's query, the REST reads, the
+// clean-up of what is past keeping, and, while a Go advisory is open, the clones' Go
+// requirements for its blast radius (readRadius). Clones that couldn't be listed leave the
+// pinned repositories read, the clones followed before kept, and the listing's failure
+// returned.
 func (r *sweepRun) doAll(ctx context.Context) error {
 	set, rules, complete, failure, err := r.s.readSet(ctx)
 	if err != nil {
@@ -239,6 +241,10 @@ func (r *sweepRun) doAll(ctx context.Context) error {
 	}
 
 	if err = r.s.prune(ctx, r.now); err != nil {
+		return err
+	}
+
+	if err = r.readRadius(ctx); err != nil {
 		return err
 	}
 

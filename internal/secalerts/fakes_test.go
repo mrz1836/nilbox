@@ -551,22 +551,71 @@ func (f *fakeNotices) take() []Notice {
 	return out
 }
 
+// fakeManifests is the clones' Go requirements a test gives the service, counting the
+// reads.
+type fakeManifests struct {
+	mu    sync.Mutex
+	read  GoClones
+	err   error
+	reads int
+}
+
+func (f *fakeManifests) GoClones(context.Context) (GoClones, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.reads++
+
+	return GoClones{Clones: slices.Clone(f.read.Clones), ReadAt: f.read.ReadAt}, f.err
+}
+
+// set sets the clones read, at.
+func (f *fakeManifests) set(at time.Time, clones ...GoClone) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.read = GoClones{Clones: clones, ReadAt: at}
+}
+
+// fail has every read fail with err from now on, or read again for nil.
+func (f *fakeManifests) fail(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.err = err
+}
+
+// readCount returns how many reads there were.
+func (f *fakeManifests) readCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.reads
+}
+
+// goClone is r's clone, read at origin/main, holding one go.mod at its root, read whole,
+// with requires.
+func goClone(r repo.Name, requires ...GoRequirement) GoClone {
+	return GoClone{Repo: r, Tip: "origin/main", Modules: []GoModule{{Path: "go.mod", Read: true, Requires: requires}}}
+}
+
 // rig is a Service over a fresh database and the fakes, with the switch on.
 type rig struct {
-	svc      *Service
-	gitHub   GitHub
-	gh       *fakeGitHub
-	repos    *fakeRepos
-	settings *fakeSettings
-	budget   *fakeBudget
-	items    *fakeItems
-	live     *fakeSessions
-	routines *fakeRoutines
-	notices  *fakeNotices
-	tokens   *githubtest.Tokens
-	clock    *testutil.Clock
-	events   *testutil.Events
-	logs     *testutil.Logs
+	svc       *Service
+	gitHub    GitHub
+	gh        *fakeGitHub
+	repos     *fakeRepos
+	settings  *fakeSettings
+	budget    *fakeBudget
+	items     *fakeItems
+	live      *fakeSessions
+	routines  *fakeRoutines
+	notices   *fakeNotices
+	manifests *fakeManifests
+	tokens    *githubtest.Tokens
+	clock     *testutil.Clock
+	events    *testutil.Events
+	logs      *testutil.Logs
 }
 
 // newRig returns a rig that reads clones, the switch on.
@@ -594,13 +643,29 @@ func newRig(t *testing.T, clones ...repo.Name) *rig {
 	return r
 }
 
-// serviceOver is a Service over pool and the rig's fakes.
+// serviceOver is a Service over pool and the rig's fakes, the clones' Go requirements read
+// once the rig has them (withManifests).
 func (r *rig) serviceOver(pool *sql.DB) *Service {
+	var manifests Manifests
+	if r.manifests != nil {
+		manifests = r.manifests
+	}
+
 	return NewService(Config{
 		Pool: pool, GitHub: r.gitHub, Repos: r.repos, Settings: r.settings, Budget: r.budget, Items: r.items,
-		Sessions: r.live, Routines: r.routines, Notices: r.notices, Clock: r.clock, Events: r.events,
-		Logger: r.logs.Logger(),
+		Sessions: r.live, Routines: r.routines, Notices: r.notices, Manifests: manifests, Clock: r.clock,
+		Events: r.events, Logger: r.logs.Logger(),
 	})
+}
+
+// withManifests has the rig's Service read the clones' Go requirements from a fake that
+// holds clones, read at the rig's start, and returns the fake.
+func (r *rig) withManifests(clones ...GoClone) *fakeManifests {
+	r.manifests = &fakeManifests{}
+	r.manifests.set(start, clones...)
+	r.svc = r.serviceOver(r.svc.db)
+
+	return r.manifests
 }
 
 // restart has the rig's Service start again over the same database, holding nothing in

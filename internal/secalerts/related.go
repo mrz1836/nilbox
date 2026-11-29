@@ -16,7 +16,9 @@ import (
 // relates to an alert when its head branch is the task branch a fix's launch recorded in
 // that repository (RelatedFix), when the alert's own Dependabot update names it
 // (RelatedDependabot), or when its title bumps the advisory's package to its first patched
-// version or past it, in a repository with that advisory open (RelatedBump).
+// version or past it, in a repository with that advisory open (RelatedBump). A row the
+// clones alone raise (Row.Blast, not behind) relates as an open alert does, by the first
+// rule and the third.
 
 // Related is the inbox's pull requests that relate to a security alert, for the chip on
 // their cards and in the review sheet's header. Every list is never nil; it is empty while
@@ -109,12 +111,13 @@ func (s *Service) Related(ctx context.Context) (Related, error) {
 		return out, err
 	}
 
-	alerts := make([]relatedAlert, 0, len(open)+len(closed))
-	for _, a := range open {
-		alerts = append(alerts, relatedAlert{shownAlert: a})
+	radii, err := s.radiusOf(ctx, s.keptRadius(), open)
+	if err != nil {
+		return out, err
 	}
 
-	alerts = append(alerts, closed...)
+	alerts := relatedAlerts(open, radii, closed)
+
 	fixes := append(slices.Clone(facts.fixes), resolved...)
 
 	for _, p := range facts.byNumber {
@@ -127,6 +130,18 @@ func (s *Service) Related(ctx context.Context) (Related, error) {
 	s.rememberRelated(facts.related)
 
 	return out, nil
+}
+
+// relatedAlerts are the alerts a pull request may relate to: the open ones (open), the
+// rows the clones alone raise (radii), which relate as an open alert does, by a fix of one
+// and a pull request that bumps the package there, and those closed just now (closed).
+func relatedAlerts(open []shownAlert, radii map[string]cardRadius, closed []relatedAlert) []relatedAlert {
+	alerts := make([]relatedAlert, 0, len(open)+len(closed))
+	for _, a := range append(slices.Clone(open), radiusAlerts(radii)...) {
+		alerts = append(alerts, relatedAlert{shownAlert: a})
+	}
+
+	return append(alerts, closed...)
 }
 
 // chipsOf returns the chips of p, one of the inbox's pull requests, a card each, in the

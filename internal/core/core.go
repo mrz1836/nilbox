@@ -948,20 +948,22 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// switch and the interval reach the sweep through the settings' events. Its rows read
 	// what is already happening about each alert from the inbox's pull requests, the
 	// sessions, and Autopilot, all local; what a sweep finds new or fixed is told through
-	// the notifications; and a pull request the inbox sees merge reaches it through the
-	// inbox's outcomes.
+	// the notifications; a pull request the inbox sees merge reaches it through the
+	// inbox's outcomes; and a Go advisory's blast radius reads the clones' Go requirements
+	// from the Deps page's own read of the clones.
 	security := secalerts.NewService(secalerts.Config{
 		Pool: pool, GitHub: secalertsGitHub{tokens: tokens, client: client},
 		Repos: secalertsRepos{
 			settings: prefs, home: opts.Home, git: runner, reader: locations, prefs: prefsstore.New(pool, opts.Clock),
 		},
-		Settings: securitySettings{prefs: prefsstore.New(pool, opts.Clock)},
-		Budget:   secalertsBudget{budget: budgetSvc, clock: opts.Clock},
-		Items:    secalertsItems{inbox: inboxSvc},
-		Sessions: secalertsSessions{sessions: follow.service, home: opts.Home},
-		Routines: secalertsRoutines{routines: routines, autopilot: autopilotPrefs{prefs: prefsstore.New(pool, opts.Clock)}},
-		Notices:  secalertsNotices{dispatcher: dispatcher, logger: logger},
-		Home:     opts.Home, Clock: opts.Clock, Events: opts.Events, Logger: logger,
+		Settings:  securitySettings{prefs: prefsstore.New(pool, opts.Clock)},
+		Budget:    secalertsBudget{budget: budgetSvc, clock: opts.Clock},
+		Items:     secalertsItems{inbox: inboxSvc},
+		Sessions:  secalertsSessions{sessions: follow.service, home: opts.Home},
+		Routines:  secalertsRoutines{routines: routines, autopilot: autopilotPrefs{prefs: prefsstore.New(pool, opts.Clock)}},
+		Notices:   secalertsNotices{dispatcher: dispatcher, logger: logger},
+		Manifests: secalertsManifests{deps: depsPage},
+		Home:      opts.Home, Clock: opts.Clock, Events: opts.Events, Logger: logger,
 	})
 	securitySweeper := secalerts.NewSweeper(security)
 	followed.security = securitySweeper

@@ -104,8 +104,16 @@ type Card struct {
 	SnoozedUntil string `json:"snoozedUntil"`
 	DismissedAt  string `json:"dismissedAt"`
 
-	// Rows are its repositories, worst first, then the newest, then by name.
+	// Rows are its repositories, worst first, then the newest, then by name: those GitHub
+	// raised an alert on, and, on a Go advisory's card, those the clones alone raise
+	// (Row.Blast), after the alerts of their level.
 	Rows []Row `json:"rows"`
+
+	// Blast is what a Go advisory's card says of the clones checked for the repositories
+	// without an alert of it (its blast radius: when they were read, how many were checked,
+	// and those left out), nil for any other card, before the clones were read, and on a
+	// card of one repository in the Repo and Org orders.
+	Blast *CardBlast `json:"blast"`
 }
 
 // Advisory is a Dependabot card's advisory and the package it covers.
@@ -178,8 +186,16 @@ type Row struct {
 	// dependency, which counts toward neither the badge nor the menu bar.
 	DevelopmentOnly bool `json:"developmentOnly"`
 
-	// Alerts are its alerts, worst first, then by number.
+	// Alerts are its alerts, worst first, then by number: none on a row the clones alone
+	// raise (Blast).
 	Alerts []Alert `json:"alerts"`
+
+	// Blast is a row no alert of GitHub's is behind, which the clones alone raise on a Go
+	// advisory's card: a repository with no open alert of it whose clone requires its
+	// package at a version it covers, its key for a fix's launch and each go.mod that does;
+	// nil for a row of GitHub's alerts. With an alert of it GitHub closed there, the row is
+	// RowBehind; otherwise its state is what is happening about it, to do when nothing is.
+	Blast *Blast `json:"blast"`
 }
 
 // Alert is one alert on one repository. The fields of the other kinds are empty.
@@ -358,7 +374,12 @@ func (s *Service) view(ctx context.Context) (View, counts, error) {
 
 	now := s.now()
 
-	facts, err := s.readFacts(ctx, alerts, now)
+	radii, err := s.radiusOf(ctx, s.keptRadius(), alerts)
+	if err != nil {
+		return empty, counts{}, err
+	}
+
+	facts, err := s.readFacts(ctx, append(slices.Clone(alerts), radiusAlerts(radii)...), now)
 	if err != nil {
 		return empty, counts{}, err
 	}
@@ -368,7 +389,7 @@ func (s *Service) view(ctx context.Context) (View, counts, error) {
 		return empty, counts{}, err
 	}
 
-	view, n := placeCards(alerts, placing{caps: caps, triage: triage, rules: rules, now: now, facts: facts})
+	view, n := placeCards(alerts, placing{caps: caps, triage: triage, rules: rules, now: now, facts: facts, radii: radii})
 	view.Enabled, view.Order, view.Shown, view.Samples = true, order, showView(view, order), s.sample
 
 	s.rememberRelated(facts.related)
@@ -457,6 +478,11 @@ type placing struct {
 
 	// facts are what the rows read of what is already happening about their alerts.
 	facts *rowFacts
+
+	// radii are the Go advisories' blast radius, by card key: the rows the clones alone
+	// raise, which join their card in the place radiusAt says (radiusPlaces).
+	radii    map[string]cardRadius
+	radiusAt map[string]place
 }
 
 // triageOf returns the triage that sets a aside: its card's, when the card was set aside
@@ -480,7 +506,8 @@ func (p placing) placeOf(a shownAlert) place {
 }
 
 // placeCards groups alerts into cards in the place each alert's triage puts it (placeOf),
-// a card part of whose alerts are set aside in each place.
+// a card part of whose alerts are set aside in each place, the rows of a Go advisory's
+// blast radius joining its card in one of them (radiusPlace).
 func placeCards(alerts []shownAlert, p placing) (View, counts) {
 	byPlace := [3]map[string][]shownAlert{{}, {}, {}}
 	cards := map[string]bool{}
@@ -492,6 +519,7 @@ func placeCards(alerts []shownAlert, p placing) (View, counts) {
 		byPlace[at][card] = append(byPlace[at][card], a)
 	}
 
+	p.radiusAt = radiusPlaces(byPlace, p)
 	out := View{}
 	lists := [3]*[]Card{&out.Open, &out.Snoozed, &out.Dismissed}
 
@@ -499,7 +527,7 @@ func placeCards(alerts []shownAlert, p placing) (View, counts) {
 		*lists[i] = make([]Card, 0, len(groups))
 
 		for key, in := range groups {
-			*lists[i] = append(*lists[i], buildCard(key, in, place(i), p))
+			*lists[i] = append(*lists[i], placedCard(key, in, place(i), p))
 		}
 
 		sortCards(*lists[i])
@@ -559,6 +587,40 @@ func buildCard(key string, alerts []shownAlert, at place, p placing) Card {
 	}
 
 	return card
+}
+
+// placedCard is buildCard's card key in the place at, with its blast radius's rows when
+// they join it there (radiusAt).
+func placedCard(key string, alerts []shownAlert, at place, p placing) Card {
+	card := buildCard(key, alerts, at, p)
+
+	if joins, ok := p.radiusAt[key]; ok && joins == at {
+		withRadius(&card, p.radii[key], at, p)
+	}
+
+	return card
+}
+
+// withRadius adds to card, in the place at, the rows of its blast radius c, and what c
+// says of the clones checked, recounting the card's rows.
+func withRadius(card *Card, c cardRadius, at place, p placing) {
+	for _, r := range c.rows {
+		card.Rows = append(card.Rows, buildRadiusRow(card.Key, c, r, at, p))
+	}
+
+	card.Blast = cardBlastOf(c)
+
+	if len(c.rows) == 0 {
+		return
+	}
+
+	slices.SortFunc(card.Rows, compareRows)
+
+	card.Severity = card.Rows[0].Severity
+	card.Repos = len(card.Rows)
+	card.States = stateCounts(card.Rows)
+	card.ToDo = len(slices.DeleteFunc(slices.Clone(card.Rows), func(r Row) bool { return !r.State.Asks() }))
+	card.Asks = slices.ContainsFunc(card.Rows, Row.Counts)
 }
 
 // describeCard sets the card's title and its kind's part, from f, its newest alert's
