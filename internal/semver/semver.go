@@ -1,7 +1,10 @@
 // Package semver reads semantic versions and compares them by semantic versioning's
 // precedence: MAJOR.MINOR.PATCH, with an optional prerelease (-rc.1) and build metadata
 // (+build.5), with or without a leading v. The integrations compare the tools' versions
-// with it, and the app's updates compare a release's version with the running build's.
+// with it, the app's updates compare a release's version with the running build's, and the
+// Security tab reads a security advisory's range of versions (ParseRange, InRange) to tell
+// which of the clones' Go requirements it covers: a Go pseudo-version and a +incompatible
+// version are versions like any other here, ordered as the go command orders them.
 //
 // It is a leaf: it imports nothing of the app's.
 package semver
@@ -116,13 +119,18 @@ func Compare(a, b string) (int, bool) {
 		return 0, false
 	}
 
-	for i := range va.core {
-		if c := cmpInt(va.core[i], vb.core[i]); c != 0 {
-			return c, true
+	return compare(va, vb), true
+}
+
+// compare compares two parsed versions by precedence: -1, 0, or 1.
+func compare(a, b Version) int {
+	for i := range a.core {
+		if c := cmpInt(a.core[i], b.core[i]); c != 0 {
+			return c
 		}
 	}
 
-	return comparePre(va.pre, vb.pre), true
+	return comparePre(a.pre, b.pre)
 }
 
 // comparePre compares prerelease identifiers: a release sorts after any prerelease, and
