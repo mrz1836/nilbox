@@ -18,6 +18,8 @@ import {
   revokedFor,
   revokeLabel,
   revokeWhy,
+  stoppedReport,
+  type BatchOutcome,
   type FixRow,
 } from '../../lib/securityFix'
 import { useQuery } from '../../lib/useQuery'
@@ -45,6 +47,7 @@ import { LaunchHoldDialog } from '../LaunchHoldDialog'
 import { LaunchFields, launchSectionTitle } from '../LaunchMenu'
 import { LaunchPreviewSection, type LaunchSubject } from '../LaunchPreviewSection'
 import { Spinner } from '../Spinner'
+import type { ToastMessage } from '../Toast'
 import { useTicks } from '../worktrees/BranchChoices'
 import { StateTag } from './parts'
 
@@ -58,6 +61,9 @@ export interface FixDialogProps {
   // cloneWhere is where a new clone goes, the clone root, as in "~/projects".
   cloneWhere: string
   onClose: () => void
+  // onReport says, in the tab's toast, what started and what didn't once the dialog closed
+  // while its launches ran: closing stops them after the one under way.
+  onReport: (message: Omit<ToastMessage, 'id'>) => void
 }
 
 // RowLaunch is where one ticked repository's launch stands: waiting its turn, cloning,
@@ -70,6 +76,33 @@ type RowLaunch =
   | { kind: 'started'; result: LaunchResult }
   | { kind: 'held'; hold: LaunchHold; request: RepoLaunchRequest }
   | { kind: 'failed'; message: string }
+
+// retryable reports a repository the user may tick and open again after its launch: one
+// never launched, refused, held and not confirmed, or started with something to say, as a
+// fix the Security tab couldn't record. One started with nothing to say, or still on its
+// way, is done with here.
+function retryable(launch: RowLaunch | undefined): boolean {
+  return (
+    launch === undefined ||
+    launch.kind === 'failed' ||
+    launch.kind === 'held' ||
+    (launch.kind === 'started' && launch.result.notice !== '')
+  )
+}
+
+// outcomeOf is a settled launch of repo as the dialog's report sums it up.
+function outcomeOf(repo: string, launch: RowLaunch): BatchOutcome {
+  switch (launch.kind) {
+    case 'started':
+      return { repo, kind: 'started', message: launch.result.notice }
+    case 'held':
+      return { repo, kind: 'held', message: 'a session is already running where it would start' }
+    case 'failed':
+      return { repo, kind: 'failed', message: launch.message }
+    default:
+      return { repo, kind: 'failed', message: '' }
+  }
+}
 
 // targetProblem is why a repository's launch can't go ahead, as its target says, '' for
 // none: its launch can't resolve, or its clone can't be made where Clone it would make it.
@@ -198,28 +231,34 @@ function FixRowItem({ fix, card, target, checked, locked, cloneWhere, launch, on
 
 // FixDialog is the Security tab's Fix dialog, in two parts. The repositories, in the
 // merged-branches dialog's style: a row each with its box, its context, and its version,
-// ticked to start when to do or Dependabot couldn't, the rest unticked with why (a fix
-// running, a pull request open, a merge waiting, snoozed or dismissed), the repository
-// whose Fix… opened it first; one not cloned can be ticked, and clones into the clone root
-// first. Then the launch options the Deps page's Upgrade shows: a prompt for security
-// alerts that covers the card's kind, the kind's default first, and the agent, model,
-// effort, plan mode, and Fast mode as the launch menu's layer over each repository's own
-// launch defaults, which resolve on their own (ResolveRepos): the profile is never chosen
-// here, and the dialog sums up which each lands on. The preview shows the first ticked
-// repository's launch, and the button names the count and the agent: Open 3 in Claude.
+// ticked to start when to do or Dependabot couldn't, or when its own Fix… opened the dialog;
+// held with why while an agent or a routine is on it, Dependabot's pull request is open, or a
+// merge is closing the alert; unticked with why, the user's to tick, when set aside or when a
+// fix under way may never close the alert. One not cloned can be ticked, and clones into the
+// clone root first. Then the launch options the Deps page's Upgrade shows: a prompt for
+// security alerts that covers the card's kind, the kind's default first, and the agent,
+// model, effort, plan mode, and Fast mode as the launch menu's layer over each repository's
+// own launch defaults, which resolve on their own (ResolveRepos): the profile is never chosen
+// here, and the dialog sums up which each lands on; while the repositories land on different
+// agents and none is chosen, their models and efforts are their own. The preview shows the
+// first ticked repository's launch, and the button names the count and the agent: Open 3 in
+// Claude.
 //
-// Open launches each ticked repository one after another (LaunchRepo), cloning one not
-// cloned first (CloneRepo), each naming its alert, in a worktree of its own, recorded by Go
-// as it starts so its row follows it whatever the dialog does. A refusal (a busy clone, an
-// archived repository) or a hold shows on its row, and the others still start; a hold's
-// Start beside it asks first, as the launch menu does. When every one started with nothing
-// to say, the dialog closes and the rows follow their sessions.
+// Open launches each ticked repository one after another (LaunchRepo), each once the one
+// before it ended, cloning one not cloned first (CloneRepo), each naming its alert, in a
+// worktree of its own, recorded by Go as it starts so its row follows it whatever the dialog
+// does. A refusal (a busy clone, a failed clone, an archived repository) or a hold shows on
+// its row, and the others still start; a hold's Start beside it asks first, as the launch
+// menu does. When every one started with nothing to say, the dialog closes and the rows
+// follow their sessions; otherwise the ones that didn't start can be opened again from it.
+// Closing it while they run stops them after the one in flight, the rest left to do, and the
+// tab's toast says what started and what didn't (onReport).
 //
 // A leaked secret is fixed one repository at a time, never in a batch: its one repository,
 // the secret kind's prompt, the warning that the agent's provider will read the file that
 // holds it, and Open off until the user ticks that they revoked it (ticked for them when
 // its provider says it no longer works). Never the secret: Go never holds it.
-export default function FixDialog({ card, first, agents, cloneWhere, onClose }: FixDialogProps) {
+export default function FixDialog({ card, first, agents, cloneWhere, onClose, onReport }: FixDialogProps) {
   const id = useId()
   const secret = card.kind === 'secret-scanning'
   const [choices, setChoices] = useState<Choices>(noChoices)
@@ -231,17 +270,23 @@ export default function FixDialog({ card, first, agents, cloneWhere, onClose }: 
   const rows = fixRows(card.rows, first).slice(0, secret ? 1 : undefined)
   const firstAlert = rows[0]?.alert
   const [revoked, setRevoked] = useState(() => revokedFor(firstAlert?.validity ?? 'unknown'))
-  // showing says the dialog is still open, so launches that end after it closed close
-  // nothing.
-  const showing = useRef(true)
+  // stopped says the dialog closed, by Cancel, Escape, or its page hiding: the launches
+  // under way stop after the one in flight, and say what they did in the tab's toast.
+  const stopped = useRef(false)
 
   useEffect(() => {
-    showing.current = true
+    stopped.current = false
 
     return () => {
-      showing.current = false
+      stopped.current = true
     }
   }, [])
+
+  // close closes the dialog, stopping the launches under way after the one in flight.
+  const close = () => {
+    stopped.current = true
+    onClose()
+  }
 
   const config = useQuery(() => all([listPrompts(), listProfiles(), getDefaultPrompts()]), [])
   const profiles = config.data?.[1] ?? []
@@ -258,20 +303,31 @@ export default function FixDialog({ card, first, agents, cloneWhere, onClose }: 
   )
   const targetOf = (repo: string) => targets.data?.find((t) => t.repo === repo)
   const tickable = (r: FixRow) => r.tickable && targetProblem(targetOf(r.repo)) === ''
-  const chosen = rows.filter((r) => tickable(r) && (secret || ticks.on(r.repo, r.ticked)))
+  // open reports a row the user may tick now: one its launch is done with is locked.
+  const open = (r: FixRow) => tickable(r) && retryable(launches.get(r.repo))
+  const chosen = rows.filter((r) => open(r) && (secret || ticks.on(r.repo, r.ticked)))
   const chosenTargets = chosen.map((r) => targetOf(r.repo)).filter((t): t is RepoTarget => t !== undefined)
   // lead is the first ticked repository with a clone, whose launch the preview shows and
   // whose settings the launch options start from.
   const lead = chosen.find((r) => targetOf(r.repo)?.clone.cloned === true)
   const leadTarget = lead === undefined ? undefined : targetOf(lead.repo)
   const resolved = (leadTarget ?? chosenTargets[0])?.resolution ?? null
+  // inheritedAgents are the agents the ticked repositories land on with none chosen here;
+  // while they land on more than one and none is chosen, each launches its own agent with
+  // its own model, effort, and Fast mode, none of which the dialog can set for them all.
+  const inheritedAgents = chosenTargets.flatMap((t) => (t.resolution === null ? [] : [t.resolution.agentInherited]))
+  const mixed = choices.agent === '' && new Set(inheritedAgents).size > 1
+  // sent are the choices every repository's launch is sent with: never a profile, and,
+  // while they land on different agents, none of an agent's own.
+  const sent: Choices = mixed
+    ? { ...choices, profile: '', model: null, effort: null, fast: null }
+    : { ...choices, profile: '' }
   const agentIds = agentsOf(chosenTargets)
   const names = agentIds.map((a) => agentLabel(agents, a))
   const provider = providerOf(agents, agentIds[0] ?? resolved?.agent.id ?? '')
-  const done = launches.size > 0 && !running
+  const launched = launches.size > 0 && !running
   const canOpen =
     !running &&
-    !done &&
     chosen.length > 0 &&
     chosenTargets.length === chosen.length &&
     !targets.pending &&
@@ -290,16 +346,21 @@ export default function FixDialog({ card, first, agents, cloneWhere, onClose }: 
   }
 
   // start sends one repository's launch request, and its row says how it went, which it
-  // returns.
+  // returns. A fix that started with something to say, as one the Security tab couldn't
+  // record, is left unticked for the user to open again if they choose.
   const start = async (repo: string, request: RepoLaunchRequest): Promise<RowLaunch> => {
     set(repo, { kind: 'starting' })
 
-    const launched = await attempt(launchRepo(request))
-    const outcome: RowLaunch = !launched.ok
-      ? { kind: 'failed', message: launched.error }
-      : launched.data.hold === null
-        ? { kind: 'started', result: launched.data }
-        : { kind: 'held', hold: launched.data.hold, request }
+    const result = await attempt(launchRepo(request))
+    const outcome: RowLaunch = !result.ok
+      ? { kind: 'failed', message: result.error }
+      : result.data.hold === null
+        ? { kind: 'started', result: result.data }
+        : { kind: 'held', hold: result.data.hold, request }
+
+    if (outcome.kind === 'started' && outcome.result.notice !== '') {
+      ticks.set([repo], false)
+    }
 
     set(repo, outcome)
 
@@ -307,9 +368,9 @@ export default function FixDialog({ card, first, agents, cloneWhere, onClose }: 
   }
 
   // launchOne launches one ticked repository: clones it first when it has no clone, then
-  // starts its fix, naming its alert, with the choices made and no profile. Its row says
-  // how it went, which it returns; nothing stops the others.
-  const launchOne = async (fix: FixRow, target: RepoTarget): Promise<RowLaunch> => {
+  // starts its fix, naming its alert, with the choices to send. Its row says how it went,
+  // which it returns; nothing stops the others.
+  const launchOne = async (fix: FixRow, target: RepoTarget, sending: Choices): Promise<RowLaunch> => {
     let dir = target.clone.dir
 
     if (!target.clone.cloned) {
@@ -328,31 +389,58 @@ export default function FixDialog({ card, first, agents, cloneWhere, onClose }: 
       dir = made.data.dir
     }
 
-    return start(fix.repo, repoLaunchRequest(fix.repo, dir, promptId, { ...choices, profile: '' }, fix.alert.key))
+    return start(fix.repo, repoLaunchRequest(fix.repo, dir, promptId, sending, fix.alert.key))
   }
 
-  // openAll launches every ticked repository, one after another, then closes the dialog
-  // when each started with nothing to say.
+  // openAll launches every ticked repository, one after another, each once the one before
+  // it ended. Closing the dialog stops them after the one in flight, the rest left to do,
+  // and the tab's toast says what started and what didn't. With all of them run, the
+  // dialog closes when each started with nothing to say, and otherwise stays to say how
+  // each went, its refused and held ones ready to open again.
   const openAll = async () => {
     const queue = chosen.flatMap((fix) => {
       const target = targetOf(fix.repo)
 
       return target === undefined ? [] : [{ fix, target }]
     })
+    const sending = sent
 
     setRunning(true)
     setError('')
-    setLaunches(new Map(queue.map(({ fix }) => [fix.repo, { kind: 'waiting' } as const])))
+    setLaunches((was) => {
+      const next = new Map(was)
 
-    const outcomes: RowLaunch[] = []
+      for (const { fix } of queue) {
+        next.set(fix.repo, { kind: 'waiting' })
+      }
+
+      return next
+    })
+
+    const outcomes: BatchOutcome[] = []
 
     for (const { fix, target } of queue) {
-      outcomes.push(await launchOne(fix, target))
+      if (stopped.current) {
+        break
+      }
+
+      outcomes.push(outcomeOf(fix.repo, await launchOne(fix, target, sending)))
+    }
+
+    if (stopped.current) {
+      onReport(
+        stoppedReport(
+          outcomes,
+          queue.slice(outcomes.length).map(({ fix }) => fix.repo),
+        ),
+      )
+
+      return
     }
 
     setRunning(false)
 
-    if (showing.current && outcomes.every((l) => l.kind === 'started' && l.result.notice === '')) {
+    if (outcomes.every((o) => o.kind === 'started' && o.message === '')) {
       onClose()
     }
   }
@@ -426,7 +514,7 @@ export default function FixDialog({ card, first, agents, cloneWhere, onClose }: 
             card={card}
             target={targetOf(fix.repo)}
             checked={secret || ticks.on(fix.repo, fix.ticked)}
-            locked={secret || running || done}
+            locked={secret || running || !retryable(launches.get(fix.repo))}
             cloneWhere={cloneWhere}
             launch={launches.get(fix.repo)}
             onChange={(on) => {
@@ -450,7 +538,7 @@ export default function FixDialog({ card, first, agents, cloneWhere, onClose }: 
         id={`${id}-prompt`}
         data-initial-focus
         value={promptId}
-        disabled={running || done}
+        disabled={running}
         onChange={(e) => {
           choose({ ...choices, promptId: Number(e.target.value) })
         }}
@@ -512,6 +600,7 @@ export default function FixDialog({ card, first, agents, cloneWhere, onClose }: 
           profiles={profiles}
           resolveError={targets.error}
           prompt={promptChoice}
+          inheritedAgents={inheritedAgents}
           profile={
             <div className="flex flex-col gap-0.5 text-xs">
               <p className="text-text">{profileLine === '' ? 'Each repository on its own profile' : profileLine}</p>
@@ -536,7 +625,7 @@ export default function FixDialog({ card, first, agents, cloneWhere, onClose }: 
         ) : (
           <LaunchPreviewSection
             subject={subject}
-            choices={{ ...choices, profile: '', promptId }}
+            choices={{ ...sent, promptId }}
             label={`Preview ${lead?.repo ?? ''}’s launch`}
           />
         )}
@@ -561,7 +650,7 @@ export default function FixDialog({ card, first, agents, cloneWhere, onClose }: 
         </>
       }
       aboutTitle={card.title}
-      onClose={onClose}
+      onClose={close}
     >
       <div className="flex min-h-0 flex-col text-sm">
         <div className="min-h-0 overflow-y-auto overscroll-contain">
@@ -577,7 +666,7 @@ export default function FixDialog({ card, first, agents, cloneWhere, onClose }: 
                   <input
                     type="checkbox"
                     checked={revoked}
-                    disabled={running || done}
+                    disabled={running}
                     aria-describedby={`${id}-revoke-why`}
                     onChange={(e) => {
                       setRevoked(e.target.checked)
@@ -596,29 +685,28 @@ export default function FixDialog({ card, first, agents, cloneWhere, onClose }: 
         </div>
         <div className="flex shrink-0 flex-col gap-2 border-t border-border px-3 py-2.5">
           <ErrorText error={error} />
+          {running && (
+            <p className="text-xs text-muted">
+              Closing stops the launches after the one under way; the rest stay to do.
+            </p>
+          )}
           <div className="flex items-center justify-end gap-2">
-            {done ? (
-              <button type="button" onClick={onClose} className={buttonClass}>
-                Done
+            <button type="button" onClick={close} className={`${buttonClass} shrink-0`}>
+              {launched ? 'Done' : 'Cancel'}
+            </button>
+            {(!launched || rows.some(open)) && (
+              <button
+                type="button"
+                disabled={!canOpen}
+                title={secret && !revoked ? 'Revoke it first, then tick that you did' : undefined}
+                onClick={() => {
+                  void openAll()
+                }}
+                className={`${primaryButtonClass} shrink-0`}
+              >
+                <TerminalIcon className="size-4" />
+                {running ? 'Opening…' : openLabel(chosen.length, names)}
               </button>
-            ) : (
-              <>
-                <button type="button" onClick={onClose} className={`${buttonClass} shrink-0`}>
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={!canOpen}
-                  title={secret && !revoked ? 'Revoke it first, then tick that you did' : undefined}
-                  onClick={() => {
-                    void openAll()
-                  }}
-                  className={`${primaryButtonClass} shrink-0`}
-                >
-                  <TerminalIcon className="size-4" />
-                  {running ? 'Opening…' : openLabel(chosen.length, names)}
-                </button>
-              </>
             )}
           </div>
         </div>

@@ -32,8 +32,8 @@ export interface FixRow {
   reason: string
 }
 
-// heldReason is why a row something is already happening on is held, never ticked: a
-// second fix there would only race the first; '' for a row the dialog may tick.
+// heldReason is why a row an agent or a routine is on now is held, never ticked: a second
+// fix there would only race the first; '' for a row the dialog may tick.
 function heldReason(row: SecurityRow): string {
   const pull = pullWords(row.context)
 
@@ -44,14 +44,10 @@ function heldReason(row: SecurityRow): string {
       return `An agent session works on ${pull === '' ? 'its pull request' : pull}`
     case 'routine':
       return `Autopilot is on ${pull === '' ? 'its pull request' : pull}`
-    case 'fix-open':
-      return `Your fix’s ${pull} is open`
     case 'dependabot-open':
       return `${pull} is open`
-    case 'bumped':
-      return `${pull} bumps it to ${row.context.pull?.bumpsTo ?? 'the fixed version'}`
     case 'waiting':
-      return `${pull} merged, waiting for GitHub`
+      return row.stillWaiting ? '' : `${pull} merged, waiting for GitHub`
     case 'resolve':
       return `${pull} merged: resolve it on GitHub`
     default:
@@ -59,17 +55,34 @@ function heldReason(row: SecurityRow): string {
   }
 }
 
-// asideReason is why a row the user set aside starts unticked, '' for any other: they may
-// still tick it.
+// asideReason is why a row that may be ticked starts unticked, '' for one that starts
+// ticked: the user set it aside, or a fix of it is under way that may never close its
+// alert (a pull request open, a bump, a merge GitHub still hasn't closed the alert after a
+// day), so the user decides whether to fix it again.
 function asideReason(row: SecurityRow): string {
+  const pull = pullWords(row.context)
+
   switch (row.state) {
     case 'snoozed':
       return 'Snoozed on this Mac'
     case 'dismissed':
       return 'Dismissed on this Mac'
+    case 'fix-open':
+      return `Your fix’s ${pull} is open: tick it to fix it again`
+    case 'bumped':
+      return `${pull} bumps it to ${row.context.pull?.bumpsTo || 'the fixed version'}: tick it to fix it anyway`
+    case 'waiting':
+      return `${pull} merged a day ago and GitHub still hasn’t closed the alert: tick it to fix it again`
     default:
       return ''
   }
+}
+
+// fixable reports a row the Fix dialog lets the user tick: every row but one an agent or a
+// routine is on now, Dependabot's pull request open, a merge GitHub is still closing the
+// alert after, or a secret to resolve on GitHub.
+export function fixable(row: SecurityRow): boolean {
+  return heldReason(row) === ''
 }
 
 // fixRow is row as the Fix dialog lists it, or null for a row with no alert.
@@ -81,7 +94,6 @@ function fixRow(row: SecurityRow): FixRow | null {
   }
 
   const held = heldReason(row)
-  const aside = asideReason(row)
 
   return {
     row,
@@ -89,23 +101,25 @@ function fixRow(row: SecurityRow): FixRow | null {
     alert,
     tickable: held === '',
     ticked: row.state === 'todo' || row.state === 'dependabot-failed',
-    reason: held !== '' ? held : aside,
+    reason: held !== '' ? held : asideReason(row),
   }
 }
 
 // fixRows are a card's repositories as the Fix dialog lists them: the one first named first,
-// then the rest in the card's order, each ticked to start when it is to do or Dependabot
-// couldn't, held with its reason when something is already happening there, and left
-// unticked, which the user may change, when they set it aside.
+// ticked when it may be, since its own Fix… opened the dialog, then the rest in the card's
+// order, each ticked to start when it is to do or Dependabot couldn't, held with its reason
+// while an agent or a routine is on it, and left unticked with its reason, which the user
+// may change, when they set it aside or a fix of it is under way.
 export function fixRows(rows: readonly SecurityRow[], first: string): FixRow[] {
   const out = rows.map(fixRow).filter((r): r is FixRow => r !== null)
   const lead = out.findIndex((r) => r.repo.toLowerCase() === first.toLowerCase())
+  const led = out[lead]
 
-  if (lead <= 0) {
+  if (led === undefined) {
     return out
   }
 
-  return [out[lead] as FixRow, ...out.slice(0, lead), ...out.slice(lead + 1)]
+  return [{ ...led, ticked: led.tickable }, ...out.slice(0, lead), ...out.slice(lead + 1)]
 }
 
 // fixCard is the card with key as the Fix dialog fixes it: its repositories from every
@@ -284,9 +298,55 @@ export function readsSecret(provider: string): string {
   return `The agent reads the file that holds the secret, so ${who} will see it. Revoke it first.`
 }
 
-// heldCount says how many repositories can't be ticked: "2 can’t be ticked", '' for none.
+// heldCount says how many repositories can't be ticked, an agent or a routine on each, or
+// a merge GitHub is closing the alert after: "2 repositories already being handled", ''
+// for none.
 export function heldCount(rows: readonly FixRow[]): string {
   const held = rows.filter((r) => !r.tickable).length
 
   return held === 0 ? '' : `${counted(held, 'repository', 'repositories')} already being handled`
+}
+
+// BatchOutcome is how one repository's launch from the Fix dialog ended: started (with what
+// it said, '' for nothing), held for a session running where it would start, or refused,
+// in words.
+export interface BatchOutcome {
+  repo: string
+  kind: 'started' | 'held' | 'failed'
+  message: string
+}
+
+// stoppedReport sums up, for the tab's toast, the Fix dialog's launches that ran before the
+// dialog closed, and those left to do: "Fix stopped when its dialog closed: 1 started, 1
+// held, 1 refused, 2 not started.", each named in its detail.
+export function stoppedReport(
+  outcomes: readonly BatchOutcome[],
+  left: readonly string[],
+): { text: string; detail: string; tone: 'success' | 'warning' } {
+  const of = (kind: BatchOutcome['kind']) => outcomes.filter((o) => o.kind === kind)
+  const started = of('started')
+  const held = of('held')
+  const failed = of('failed')
+  const counts = [
+    started.length > 0 ? `${formatCount(started.length)} started` : '',
+    held.length > 0 ? `${formatCount(held.length)} held` : '',
+    failed.length > 0 ? `${formatCount(failed.length)} refused` : '',
+    left.length > 0 ? `${formatCount(left.length)} not started` : '',
+  ].filter((p) => p !== '')
+  const named = (o: BatchOutcome) => (o.message === '' ? o.repo : `${o.repo} (${o.message.replace(/\.$/, '')})`)
+  const detail = [
+    started.length > 0 ? `Started: ${started.map(named).join(', ')}.` : '',
+    held.length > 0
+      ? `Held, a session already running where each would start: ${held.map((o) => o.repo).join(', ')}.`
+      : '',
+    failed.length > 0 ? `Refused: ${failed.map(named).join(', ')}.` : '',
+    left.length > 0 ? `Not started, still to do: ${left.join(', ')}.` : '',
+  ].filter((p) => p !== '')
+  const clean = held.length === 0 && failed.length === 0 && left.length === 0 && started.every((o) => o.message === '')
+
+  return {
+    text: `Fix stopped when its dialog closed: ${counts.length === 0 ? 'nothing started' : counts.join(', ')}.`,
+    detail: detail.join(' '),
+    tone: clean ? 'success' : 'warning',
+  }
 }

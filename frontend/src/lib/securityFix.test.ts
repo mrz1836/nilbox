@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import type { RepoTarget } from '../platform'
+import type { RepoTarget, SecurityRow } from '../platform'
 import { agents, codexAgent, repoTarget, securityCard, securityRow, securityView } from '../test/fixtures'
 import {
   agentsLine,
+  fixable,
   fixCard,
   fixRows,
   openLabel,
@@ -13,6 +14,7 @@ import {
   revokedFor,
   revokeLabel,
   revokeWhy,
+  stoppedReport,
 } from './securityFix'
 
 // on is repo's target, its launch landing on profile from source, in agent.
@@ -45,6 +47,46 @@ describe('fixRows', () => {
     const rows = [securityRow({ name: 'a' }), securityRow({ name: 'empty' }, [])]
 
     expect(fixRows(rows, '').map((r) => r.alert.key)).toEqual(['dependabot:acme-org/example-repo#7'])
+  })
+})
+
+describe('fixable', () => {
+  it('holds only a row an agent or a routine is on now, Dependabot’s open, a merge closing, or a secret to resolve', () => {
+    const at = (state: SecurityRow['state'], stillWaiting = false) =>
+      fixable(
+        securityRow({
+          state,
+          stillWaiting,
+          context: { state, pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
+        }),
+      )
+
+    const held = ['fixing', 'session', 'routine', 'dependabot-open', 'waiting', 'resolve'] as const
+    const free = ['todo', 'dependabot-failed', 'fix-open', 'bumped', 'snoozed', 'dismissed'] as const
+
+    expect(held.filter((state) => at(state))).toEqual([])
+    expect(free.filter((state) => !at(state))).toEqual([])
+
+    expect(at('waiting', true)).toBe(true)
+  })
+})
+
+describe('stoppedReport', () => {
+  it('sums up what started and what didn’t, and is quiet only when all of it started', () => {
+    expect(stoppedReport([{ repo: 'acme-org/a', kind: 'started', message: '' }], [])).toEqual({
+      text: 'Fix stopped when its dialog closed: 1 started.',
+      detail: 'Started: acme-org/a.',
+      tone: 'success',
+    })
+    expect(stoppedReport([], ['acme-org/a'])).toEqual({
+      text: 'Fix stopped when its dialog closed: 1 not started.',
+      detail: 'Not started, still to do: acme-org/a.',
+      tone: 'warning',
+    })
+    expect(stoppedReport([{ repo: 'acme-org/a', kind: 'started', message: 'It couldn’t be recorded.' }], []).tone).toBe(
+      'warning',
+    )
+    expect(stoppedReport([], []).text).toBe('Fix stopped when its dialog closed: nothing started.')
   })
 })
 

@@ -1,13 +1,16 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import { brand } from '../../generated/brand'
-import type { LaunchHold, Prompt, RepoTarget, SecurityCard, SecurityRow } from '../../platform'
+import type { LaunchHold, LaunchResult, Prompt, RepoTarget, SecurityCard, SecurityRow } from '../../platform'
+import { deferred, nextTask } from '../../test/async'
 import { renderAt } from '../../test/clock'
 import {
   agents,
   alertDefaults,
+  claudeAgent,
+  codexAgent,
   cloneTarget,
   defaultPrompts,
   launchResult,
@@ -120,15 +123,69 @@ function secretCard(validity: 'active' | 'inactive' | 'unknown', provider = 'Git
   )
 }
 
-// open renders the dialog on card, its Fix… on first, the library holding the prompts.
+// open renders the dialog on card, its Fix… on first, the library holding the prompts. Its
+// host unmounts it once it closes, as the Security tab does.
 function open(card: SecurityCard, first = 'acme-org/example-repo') {
   platform.listPrompts.mockResolvedValue(library)
   platform.getDefaultPrompts.mockResolvedValue({ ...defaultPrompts(), alerts: alertDefaults({ dependabot: 32 }) })
-  const onClose = vi.fn()
+  const onReport = vi.fn()
+  let unmount: () => void = () => undefined
+  const onClose = vi.fn(() => {
+    unmount()
+  })
+  const view = renderAt(
+    <FixDialog
+      card={card}
+      first={first}
+      agents={agents()}
+      cloneWhere="~/projects"
+      onClose={onClose}
+      onReport={onReport}
+    />,
+  )
 
-  renderAt(<FixDialog card={card} first={first} agents={agents()} cloneWhere="~/projects" onClose={onClose} />)
+  unmount = view.unmount
 
-  return { onClose, dialog: screen.getByRole('dialog') }
+  return { onClose, onReport, unmount: view.unmount, dialog: screen.getByRole('dialog') }
+}
+
+// runningHold is a launch on acme-org/api held back for a session already running where it
+// would start.
+function runningHold(): LaunchHold {
+  const dir = `~/projects/.${brand.slug}/worktrees/api/sec-net-20261128`
+
+  return {
+    key: 'running:s1',
+    reason: 'running',
+    running: [
+      {
+        sessionId: 's1',
+        agent: 'claude',
+        doing: 'working',
+        since: '2026-06-15T11:58:00Z',
+        dir,
+        worktree: 'sec-net-20261128',
+        repo: 'acme-org/api',
+        number: 0,
+        canFocus: true,
+        background: false,
+      },
+    ],
+    head: '',
+    files: [],
+    checked: 0,
+    total: 0,
+    error: '',
+    atHead: false,
+    dir,
+    worktree: 'sec-net-20261128',
+    dirty: 0,
+  }
+}
+
+// started is a launch that started in a worktree of its own, with nothing to say.
+function started(worktree = 'sec-net-20261128') {
+  return launchResult({ worktree, worktreeAction: 'create', notice: '' })
 }
 
 // box is the dialog's box of the repository named.
@@ -149,9 +206,12 @@ describe('FixDialog', () => {
         row('example-repo', 'todo'),
         row('failed-repo', 'dependabot-failed'),
         row('fixing-repo', 'fixing'),
+        pulled('session-repo', 'session', 40, 'fix'),
         pulled('fix-repo', 'fix-open', 123, 'fix'),
         pulled('bot-repo', 'dependabot-open', 12, 'dependabot'),
         pulled('merged-repo', 'waiting', 124, 'fix'),
+        { ...pulled('stale-repo', 'waiting', 125, 'fix'), stillWaiting: true },
+        pulled('bumped-repo', 'bumped', 45, 'fix'),
         row('quiet-repo', 'snoozed'),
       ]),
     )
@@ -159,30 +219,52 @@ describe('FixDialog', () => {
     expect(box(dialog, 'example-repo')).toBeChecked()
     expect(box(dialog, 'failed-repo')).toBeChecked()
 
+    // An agent or a routine on it now, Dependabot's pull request open, or a merge GitHub is
+    // closing the alert after: held.
     expect(box(dialog, 'fixing-repo')).toBeDisabled()
     expect(box(dialog, 'fixing-repo')).not.toBeChecked()
     expect(within(dialog).getByText('Not ticked: A fix’s agent session is running there.')).toBeInTheDocument()
-    expect(box(dialog, 'fix-repo')).toBeDisabled()
-    expect(within(dialog).getByText('Not ticked: Your fix’s #123 is open.')).toBeInTheDocument()
+    expect(box(dialog, 'session-repo')).toBeDisabled()
     expect(box(dialog, 'bot-repo')).toBeDisabled()
     expect(within(dialog).getByText('Not ticked: Dependabot #12 is open.')).toBeInTheDocument()
     expect(box(dialog, 'merged-repo')).toBeDisabled()
     expect(within(dialog).getByText('Not ticked: #124 merged, waiting for GitHub.')).toBeInTheDocument()
 
-    expect(box(dialog, 'quiet-repo')).not.toBeChecked()
-    expect(box(dialog, 'quiet-repo')).toBeEnabled()
+    // A fix under way that may never close the alert, or a row set aside: unticked, the
+    // user's to tick.
+    for (const name of ['fix-repo', 'stale-repo', 'bumped-repo', 'quiet-repo']) {
+      expect(box(dialog, name)).not.toBeChecked()
+      expect(box(dialog, name)).toBeEnabled()
+    }
+
+    expect(within(dialog).getByText('Your fix’s #123 is open: tick it to fix it again.')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(
+        '#125 merged a day ago and GitHub still hasn’t closed the alert: tick it to fix it again.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText('#45 bumps it to the fixed version: tick it to fix it anyway.')).toBeInTheDocument()
     expect(within(dialog).getByText('Snoozed on this Mac.')).toBeInTheDocument()
 
-    expect(within(dialog).getByText(/2 of 7 ticked · 4 repositories already being handled/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/2 of 10 ticked · 4 repositories already being handled/)).toBeInTheDocument()
     expect(await openButton(dialog, 'Open 2 in Claude')).toBeEnabled()
 
     await userEvent.click(box(dialog, 'quiet-repo'))
-    expect(await openButton(dialog, 'Open 3 in Claude')).toBeEnabled()
+    await userEvent.click(box(dialog, 'stale-repo'))
+    expect(await openButton(dialog, 'Open 4 in Claude')).toBeEnabled()
 
-    await userEvent.click(box(dialog, 'example-repo'))
-    await userEvent.click(box(dialog, 'failed-repo'))
-    await userEvent.click(box(dialog, 'quiet-repo'))
+    for (const name of ['example-repo', 'failed-repo', 'quiet-repo', 'stale-repo']) {
+      await userEvent.click(box(dialog, name))
+    }
+
     expect(await openButton(dialog, 'Open 0')).toBeDisabled()
+  })
+
+  it('ticks the repository whose own Fix… opened it, even one a fix is under way on', () => {
+    const { dialog } = open(advisory([row('api', 'todo'), pulled('web', 'fix-open', 123, 'fix')]), 'acme-org/web')
+
+    expect(box(dialog, 'web')).toBeChecked()
+    expect(box(dialog, 'api')).toBeChecked()
   })
 
   it('lists the repository whose Fix… opened it first', () => {
@@ -222,6 +304,7 @@ describe('FixDialog', () => {
         agents={agents()}
         cloneWhere="~/projects"
         onClose={vi.fn()}
+        onReport={vi.fn()}
       />,
     )
 
@@ -272,20 +355,30 @@ describe('FixDialog', () => {
   })
 
   it('launches each ticked repository one after another, each naming its alert, on its own profile', async () => {
-    const order: string[] = []
-    platform.launchRepo.mockImplementation((req) => {
-      order.push(req.repo)
-
-      return Promise.resolve(launchResult({ worktree: 'sec-net-20261128', worktreeAction: 'create', notice: '' }))
-    })
+    const first = deferred<LaunchResult>()
+    platform.launchRepo.mockImplementation((req) =>
+      req.repo === 'acme-org/example-repo' ? first.promise : Promise.resolve(started()),
+    )
     const { dialog, onClose } = open(advisory([row('example-repo', 'todo'), row('api', 'todo'), row('web', 'fixing')]))
 
     await userEvent.click(await openButton(dialog))
 
     await waitFor(() => {
+      expect(platform.launchRepo).toHaveBeenCalledOnce()
+    })
+    expect(within(dialog).getByText('Waiting its turn…')).toBeInTheDocument()
+    await nextTask()
+    expect(platform.launchRepo).toHaveBeenCalledOnce()
+
+    await act(async () => {
+      first.resolve(started())
+      await first.promise
+    })
+
+    await waitFor(() => {
       expect(onClose).toHaveBeenCalledOnce()
     })
-    expect(order).toEqual(['acme-org/example-repo', 'acme-org/api'])
+    expect(platform.launchRepo.mock.calls.map(([req]) => req.repo)).toEqual(['acme-org/example-repo', 'acme-org/api'])
     expect(platform.launchRepo).toHaveBeenCalledWith(
       expect.objectContaining({
         repo: 'acme-org/example-repo',
@@ -364,6 +457,215 @@ describe('FixDialog', () => {
       )
     })
     expect(within(dialog).getByRole('button', { name: 'Done' })).toBeInTheDocument()
+  })
+
+  it('stops after the launch in flight once closed, the rest left to do, and says what it did', async () => {
+    const first = deferred<LaunchResult>()
+    platform.launchRepo.mockImplementation((req) =>
+      req.repo === 'acme-org/api' ? first.promise : Promise.resolve(started()),
+    )
+    const { dialog, onClose, onReport } = open(
+      advisory([row('api', 'todo'), row('web', 'todo'), row('infra', 'todo')]),
+      'acme-org/api',
+    )
+
+    await userEvent.click(await openButton(dialog))
+    await waitFor(() => {
+      expect(platform.launchRepo).toHaveBeenCalledOnce()
+    })
+    expect(
+      within(dialog).getByText('Closing stops the launches after the one under way; the rest stay to do.'),
+    ).toBeInTheDocument()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await act(async () => {
+      first.resolve(started())
+      await first.promise
+    })
+    await nextTask()
+
+    expect(platform.launchRepo).toHaveBeenCalledOnce()
+    expect(onReport).toHaveBeenCalledExactlyOnceWith({
+      text: 'Fix stopped when its dialog closed: 1 started, 2 not started.',
+      detail: 'Started: acme-org/api. Not started, still to do: acme-org/web, acme-org/infra.',
+      tone: 'warning',
+    })
+  })
+
+  it('stops once its page hides it, and says what was held and refused', async () => {
+    const third = deferred<LaunchResult>()
+    platform.launchRepo.mockImplementation((req) => {
+      switch (req.repo) {
+        case 'acme-org/api':
+          return Promise.resolve(launchResult({ hold: runningHold() }))
+        case 'acme-org/busy':
+          return Promise.reject(new Error('A release is using acme-org/busy right now.'))
+        case 'acme-org/web':
+          return third.promise
+        default:
+          return Promise.resolve(started())
+      }
+    })
+    const { dialog, onReport, unmount } = open(
+      advisory([row('api', 'todo'), row('busy', 'todo'), row('web', 'todo'), row('infra', 'todo')]),
+      'acme-org/api',
+    )
+
+    await userEvent.click(await openButton(dialog))
+    await waitFor(() => {
+      expect(platform.launchRepo).toHaveBeenCalledTimes(3)
+    })
+
+    unmount()
+
+    await act(async () => {
+      third.resolve(started())
+      await third.promise
+    })
+    await nextTask()
+
+    expect(platform.launchRepo).toHaveBeenCalledTimes(3)
+    expect(onReport).toHaveBeenCalledExactlyOnceWith({
+      text: 'Fix stopped when its dialog closed: 1 started, 1 held, 1 refused, 1 not started.',
+      detail:
+        'Started: acme-org/web. Held, a session already running where each would start: acme-org/api. ' +
+        'Refused: acme-org/busy (A release is using acme-org/busy right now). Not started, still to do: acme-org/infra.',
+      tone: 'warning',
+    })
+  })
+
+  it('shows a clone that failed on its row, and starts the others all the same', async () => {
+    platform.resolveRepoLaunches.mockImplementation((req) =>
+      Promise.resolve(
+        req.repos.map((repo) =>
+          repo === 'acme-org/infra'
+            ? repoTarget(repo, { clone: cloneTarget({ repo, cloned: false, dir: '~/projects/infra' }) })
+            : repoTarget(repo),
+        ),
+      ),
+    )
+    platform.cloneRepository.mockRejectedValue(new Error('clone acme-org/infra: repository not found'))
+    platform.launchRepo.mockResolvedValue(started())
+    const { dialog, onClose } = open(advisory([row('infra', 'todo'), row('web', 'todo')]), 'acme-org/infra')
+
+    await userEvent.click(await openButton(dialog))
+
+    expect(await within(dialog).findByText('clone acme-org/infra: repository not found')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Started in sec-net-20261128')).toBeInTheDocument()
+    expect(platform.launchRepo).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ repo: 'acme-org/web' }))
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('opens again the repositories that didn’t start, never those that did', async () => {
+    let busy = true
+    platform.launchRepo.mockImplementation((req) =>
+      req.repo === 'acme-org/busy' && busy
+        ? Promise.reject(new Error('A release is using acme-org/busy right now.'))
+        : Promise.resolve(started()),
+    )
+    const { dialog, onClose } = open(advisory([row('api', 'todo'), row('busy', 'todo')]), 'acme-org/api')
+
+    await userEvent.click(await openButton(dialog))
+
+    expect(await within(dialog).findByText('A release is using acme-org/busy right now.')).toBeInTheDocument()
+    expect(box(dialog, 'api')).toBeDisabled()
+    expect(box(dialog, 'busy')).toBeEnabled()
+    expect(box(dialog, 'busy')).toBeChecked()
+    expect(within(dialog).getByRole('button', { name: 'Done' })).toBeInTheDocument()
+
+    busy = false
+    await userEvent.click(await openButton(dialog, 'Open 1 in Claude'))
+
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledOnce()
+    })
+    expect(platform.launchRepo.mock.calls.map(([req]) => req.repo)).toEqual([
+      'acme-org/api',
+      'acme-org/busy',
+      'acme-org/busy',
+    ])
+  })
+
+  it('stays open for a fix the Security tab couldn’t record, and leaves it to tick again', async () => {
+    const unrecorded =
+      'The fix started, but the Security tab couldn’t record it, so its row won’t follow the session or its pull request.'
+    platform.launchRepo.mockResolvedValue(launchResult({ worktree: 'sec-net-20261128', notice: unrecorded }))
+    const { dialog, onClose } = open(advisory([row('api', 'todo')]), 'acme-org/api')
+
+    await userEvent.click(await openButton(dialog))
+
+    expect(await within(dialog).findByText(`Started in sec-net-20261128. ${unrecorded}`)).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(box(dialog, 'api')).toBeEnabled()
+    expect(box(dialog, 'api')).not.toBeChecked()
+  })
+
+  describe('repositories that launch in different agents', () => {
+    // mixedTargets resolve api to Claude and web to Codex with no agent chosen, and each to
+    // the agent the request names otherwise.
+    const mixedTargets = (req: { repos: string[]; agent: string }) =>
+      Promise.resolve(
+        req.repos.map((repo) => {
+          const target = repoTarget(repo)
+          const own = repo === 'acme-org/web' ? codexAgent() : claudeAgent()
+          const chosen = req.agent === 'codex' ? codexAgent() : req.agent === 'claude' ? claudeAgent() : own
+
+          return target.resolution === null
+            ? target
+            : { ...target, resolution: { ...target.resolution, agent: chosen, agentInherited: own.id } }
+        }),
+      )
+
+    it('turn the model and effort off while none is chosen, and send none of them', async () => {
+      platform.resolveRepoLaunches.mockImplementation(mixedTargets)
+      platform.launchRepo.mockResolvedValue(started())
+      const { dialog } = open(advisory([row('api', 'todo'), row('web', 'todo')]), 'acme-org/api')
+
+      expect(await within(dialog).findByText('1 in Claude, 1 in Codex')).toBeInTheDocument()
+      expect(within(dialog).getByRole('combobox', { name: 'Model' })).toBeDisabled()
+      expect(within(dialog).getByRole('combobox', { name: 'Effort' })).toBeDisabled()
+      expect(within(dialog).getByText(/These repositories launch in different agents/)).toBeInTheDocument()
+      expect(within(dialog).getByRole('radio', { name: 'Claude' })).not.toBeChecked()
+      expect(within(dialog).getByRole('radio', { name: 'Codex' })).not.toBeChecked()
+
+      await userEvent.click(await openButton(dialog, 'Open 2'))
+
+      await waitFor(() => {
+        expect(platform.launchRepo).toHaveBeenCalledTimes(2)
+      })
+
+      for (const [req] of platform.launchRepo.mock.calls) {
+        expect(req).toMatchObject({ agent: '', model: null, effort: null, fast: null, profile: '' })
+      }
+    })
+
+    it('send the agent the user chooses to every repository, the lead’s own included', async () => {
+      platform.resolveRepoLaunches.mockImplementation(mixedTargets)
+      platform.launchRepo.mockResolvedValue(started())
+      const { dialog } = open(advisory([row('api', 'todo'), row('web', 'todo')]), 'acme-org/api')
+
+      await within(dialog).findByText('1 in Claude, 1 in Codex')
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'Claude' }))
+
+      await waitFor(() => {
+        expect(platform.resolveRepoLaunches).toHaveBeenLastCalledWith(expect.objectContaining({ agent: 'claude' }))
+      })
+      expect(await within(dialog).findByRole('combobox', { name: 'Model' })).toBeEnabled()
+      await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Model' }), 'opus')
+
+      await userEvent.click(await openButton(dialog, 'Open 2 in Claude'))
+
+      await waitFor(() => {
+        expect(platform.launchRepo).toHaveBeenCalledTimes(2)
+      })
+
+      for (const [req] of platform.launchRepo.mock.calls) {
+        expect(req).toMatchObject({ agent: 'claude', model: 'opus' })
+      }
+    })
   })
 
   it('clones a repository with no clone into the clone root first, then launches it there', async () => {

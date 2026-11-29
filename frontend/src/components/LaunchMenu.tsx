@@ -2,7 +2,7 @@ import { useId, type ReactNode } from 'react'
 
 import { agentOf, effortLabel, modelLabel, planToggleLabel, promptApplies, sourceLabel } from '../lib/launch'
 import { savableChoices, withAgent, type Choices, type SaveStatus } from '../lib/launchChoices'
-import type { AgentInfo, LaunchSetting, Profile, Prompt, Resolution } from '../platform'
+import type { AgentID, AgentInfo, LaunchSetting, Profile, Prompt, Resolution } from '../platform'
 import { buttonClass, linkClass, primaryButtonClass, quietButtonClass, smallButtonClass } from './controls'
 import { AlertIcon, StarIcon, TerminalIcon } from './icons'
 import { LaunchPreviewSection, type LaunchSubject } from './LaunchPreviewSection'
@@ -92,6 +92,25 @@ export interface LaunchFieldsProps {
   // launches whose profile is never chosen here, as the Security tab's Fix dialog launches
   // each repository on its own; without it, the profile is chosen here.
   profile?: ReactNode
+  // inheritedAgents are the agents a launch on several repositories lands on with none chosen
+  // here, each repository on its own launch defaults, as the Fix dialog's: an agent shows
+  // chosen only when it is chosen here or every repository lands on it, a click on one that
+  // not every repository lands on chooses it for them all, and while they land on more than
+  // one with none chosen, the model, effort, and Fast mode, each agent's own, are off.
+  // Without it, the agent is resolved's alone.
+  inheritedAgents?: readonly AgentID[]
+}
+
+// landsOnOne is the one agent every repository of inheritedAgents lands on with none
+// chosen, or null when they land on more than one; with no list, the one resolved.
+function landsOnOne(inheritedAgents: readonly AgentID[] | undefined, resolved: ResolvedLaunch): AgentID | null {
+  if (inheritedAgents === undefined || inheritedAgents.length === 0) {
+    return resolved.agentInherited
+  }
+
+  const first = inheritedAgents[0] ?? resolved.agentInherited
+
+  return inheritedAgents.every((a) => a === first) ? first : null
 }
 
 // LaunchFields are the launch options' own settings, as the launch menu and the Deps page's
@@ -112,6 +131,7 @@ export function LaunchFields({
   prompt,
   worktree: worktreeNote,
   profile: profileNote,
+  inheritedAgents,
 }: LaunchFieldsProps) {
   const id = useId()
   const untrusted = !subject.trusted
@@ -119,7 +139,12 @@ export function LaunchFields({
   // its cache lists when the app read one.
   const agent = agentOf(agents, resolved.agent.id) ?? { ...resolved.agent, installed: true, path: '' }
   const agentProfiles = profiles.filter((p) => p.agent === agent.id)
-  const agentId = choices.agent === '' ? resolved.agentInherited : choices.agent
+  // inherited is the agent the launch lands on with none chosen, null while its
+  // repositories land on more than one; mixed reports those with none chosen here, whose
+  // model, effort, and Fast mode can't be set for them all.
+  const inherited = landsOnOne(inheritedAgents, resolved)
+  const mixed = choices.agent === '' && inherited === null
+  const agentId = choices.agent === '' ? inherited : choices.agent
   const profile = choices.profile === '' ? resolved.profile.value : choices.profile
   const worktree = choices.worktree ?? resolved.worktree.inherited
   const planMode = choices.planMode ?? resolved.planMode.inherited
@@ -147,7 +172,7 @@ export function LaunchFields({
                 title={
                   !a.installed
                     ? `${a.name} isn’t installed (${a.command} wasn’t found)`
-                    : a.id === resolved.agentInherited
+                    : a.id === inherited
                       ? sourceLabel(resolved.agentInheritedSource)
                       : a.path
                 }
@@ -160,7 +185,7 @@ export function LaunchFields({
                   checked={agentId === a.id}
                   disabled={!a.installed}
                   onChange={() => {
-                    onChoices(withAgent(choices, a.id === resolved.agentInherited ? '' : a.id))
+                    onChoices(withAgent(choices, a.id === inherited ? '' : a.id))
                   }}
                   className="sr-only"
                 />
@@ -223,15 +248,19 @@ export function LaunchFields({
           </label>
           <select
             id={`${id}-model`}
-            value={choices.model ?? ''}
+            value={mixed ? '' : (choices.model ?? '')}
+            disabled={mixed}
+            aria-describedby={mixed ? `${id}-mixed` : undefined}
             onChange={(e) => {
               const value = e.target.value
 
               set({ model: value === '' || value === resolved.model.inherited ? null : value })
             }}
-            className="w-full truncate rounded-md border border-border bg-surface px-2 py-1 text-body"
+            className="w-full truncate rounded-md border border-border bg-surface px-2 py-1 text-body disabled:cursor-not-allowed disabled:opacity-disabled"
           >
-            <option value="">{defaultLabel(resolved.model, (v) => modelLabel(v, agent.models))}</option>
+            <option value="">
+              {mixed ? 'Each agent’s own' : defaultLabel(resolved.model, (v) => modelLabel(v, agent.models))}
+            </option>
             {choices.model !== null && !agent.models.some((c) => c.value === choices.model) && (
               <option value={choices.model}>{choices.model}</option>
             )}
@@ -243,11 +272,21 @@ export function LaunchFields({
           </select>
           <label
             htmlFor={`${id}-effort`}
-            className={`text-xs text-muted ${resolved.effortOff ? 'opacity-disabled' : ''}`}
+            className={`text-xs text-muted ${resolved.effortOff || mixed ? 'opacity-disabled' : ''}`}
           >
             Effort
           </label>
-          {resolved.effortOff ? (
+          {mixed ? (
+            <select
+              id={`${id}-effort`}
+              value=""
+              disabled
+              aria-describedby={`${id}-mixed`}
+              className="w-full truncate rounded-md border border-border bg-surface px-2 py-1 text-body disabled:cursor-not-allowed disabled:opacity-disabled"
+            >
+              <option value="">Each agent’s own</option>
+            </select>
+          ) : resolved.effortOff ? (
             <select
               id={`${id}-effort`}
               value=""
@@ -277,7 +316,13 @@ export function LaunchFields({
             </select>
           )}
         </div>
-        {resolved.effortOff && (
+        {mixed && (
+          <p id={`${id}-mixed`} className="-mt-1 text-xs text-muted">
+            These repositories launch in different agents, each with models and efforts of its own: choose one agent
+            above to set them for all.
+          </p>
+        )}
+        {!mixed && resolved.effortOff && (
           <p id={`${id}-effort-help`} className="-mt-1 text-xs text-muted">
             {agent.name} uses the effort in its own config; change it in the session with /model. To set it here, turn
             on Settings → Launching → Set Codex’s effort at launch.
@@ -326,7 +371,7 @@ export function LaunchFields({
                 : 'this launch'}
           </span>
         </label>
-        {agent.fastMode && (
+        {agent.fastMode && !mixed && (
           <div>
             <label className="flex cursor-pointer items-center gap-2">
               <input

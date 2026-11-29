@@ -10,6 +10,7 @@ import {
   severityLabels,
   type SecurityTab,
 } from '../../lib/security'
+import { fixable } from '../../lib/securityFix'
 import { snoozeLength } from '../../lib/triage'
 import { formatAgo, formatFull } from '../../lib/time'
 import {
@@ -437,19 +438,17 @@ export function SecurityRowLine({ card, row, tab, open, onToggle, actions }: Sec
             {actions.fixChecks?.(failing)}
           </span>
         )}
-        {actions.onFix !== undefined &&
-          tab === 'open' &&
-          (row.state === 'todo' || row.state === 'dependabot-failed') && (
-            <button
-              type="button"
-              onClick={() => {
-                actions.onFix?.(card, repo)
-              }}
-              className={ghostButtonClass}
-            >
-              Fix…
-            </button>
-          )}
+        {actions.onFix !== undefined && tab === 'open' && fixable(row) && (
+          <button
+            type="button"
+            onClick={() => {
+              actions.onFix?.(card, repo)
+            }}
+            className={ghostButtonClass}
+          >
+            Fix…
+          </button>
+        )}
         <span className="shrink-0 text-muted tabular-nums" title={formatFull(row.newestAt)}>
           <RelativeTime iso={row.newestAt} show={formatAgo} />
         </span>

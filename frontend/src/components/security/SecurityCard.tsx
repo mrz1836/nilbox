@@ -10,6 +10,7 @@ import {
   whatFixes,
   type SecurityTab,
 } from '../../lib/security'
+import { fixable } from '../../lib/securityFix'
 import { snoozeChoices, snoozeLength } from '../../lib/triage'
 import {
   openExternal,
@@ -37,6 +38,11 @@ interface NextMove {
   label: string
   title: string
   act: () => void
+}
+
+// asksFix reports a row whose next move is Fix…: to do, or Dependabot couldn't.
+function asksFix(row: SecurityCard['rows'][number]): boolean {
+  return row.state === 'todo' || row.state === 'dependabot-failed'
 }
 
 // firstContext is the first context of the card's rows in state, with its row.
@@ -78,7 +84,7 @@ function nextMove(card: SecurityCard, tab: SecurityTab, actions: SecurityActions
     }
   }
 
-  const todo = card.rows.find((r) => r.state === 'todo' || r.state === 'dependabot-failed')
+  const todo = card.rows.find(asksFix)
   const fix = actions.onFix
 
   if (todo !== undefined && fix !== undefined) {
@@ -181,9 +187,28 @@ function triageItems(card: SecurityCard, tab: SecurityTab, perRepo: boolean, act
   }
 
   const { targets, name } = setAsideOf(card, perRepo)
+  // fixRow is the first row the Fix dialog may tick, when the card's next move isn't Fix…
+  // already: a fix's pull request open, a bump, or a merge GitHub hasn't closed the alert
+  // after in a day, which may each never close it.
+  const fixRow = card.rows.some(asksFix) ? undefined : card.rows.find(fixable)
+  const fix = actions.onFix
+  const fixItems: MenuItem[] =
+    fixRow === undefined || fix === undefined
+      ? []
+      : [
+          {
+            label: 'Fix…',
+            title: 'Launch an agent on the repositories to fix again',
+            onSelect: () => {
+              fix(card, repoName(fixRow))
+            },
+          },
+        ]
 
   return [
-    ...snoozeChoices.map((days) => ({
+    ...fixItems,
+    ...snoozeChoices.map((days, i) => ({
+      divided: i === 0 && fixItems.length > 0,
       label: `Snooze for ${snoozeLength(days)}`,
       hint: days === actions.snoozeDays ? 'Default' : undefined,
       onSelect: () => {

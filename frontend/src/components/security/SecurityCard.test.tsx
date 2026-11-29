@@ -244,6 +244,63 @@ describe('SecurityCardView’s rows', () => {
     )
   })
 
+  it('offers Fix… on a row whose fix may never close its alert, from its row and the card’s menu', async () => {
+    const onFix = vi.fn()
+    const handlers = actions({ onFix })
+    showCard(
+      securityCard({
+        states: [{ state: 'fix-open', count: 1 }],
+        toDo: 0,
+        rows: [rowIn('api', ctx('fix-open', { pull: pull(123, 'fix') }))],
+      }),
+      handlers,
+    )
+
+    const card = screen.getByRole('listitem', { name: /golang/ })
+    expect(within(card).getByRole('button', { name: 'Open #123' })).toBeInTheDocument()
+
+    const api = card.querySelector('[data-row="acme-org/api"]') as HTMLElement
+    await userEvent.click(within(api).getByRole('button', { name: 'Fix…' }))
+    expect(onFix).toHaveBeenLastCalledWith(
+      expect.objectContaining({ key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }),
+      'acme-org/api',
+    )
+
+    await userEvent.click(within(card).getByRole('button', { name: /^More for/ }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Fix…' }))
+    expect(onFix).toHaveBeenCalledTimes(2)
+    expect(onFix).toHaveBeenLastCalledWith(
+      expect.objectContaining({ key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }),
+      'acme-org/api',
+    )
+  })
+
+  it('offers no Fix… on a row an agent is on', async () => {
+    const handlers = actions({ onFix: vi.fn() })
+    showCard(
+      securityCard({
+        states: [{ state: 'fixing', count: 1 }],
+        toDo: 0,
+        rows: [
+          rowIn(
+            'api',
+            ctx('fixing', {
+              session: { id: 's1', agent: 'claude', needsYou: false, since: isoAgo({ m: 4 }), canFocus: true },
+            }),
+          ),
+        ],
+      }),
+      handlers,
+    )
+
+    const card = screen.getByRole('listitem', { name: /golang/ })
+    expect(within(card).queryByRole('button', { name: 'Fix…' })).not.toBeInTheDocument()
+
+    await userEvent.click(within(card).getByRole('button', { name: /^More for/ }))
+    await screen.findByRole('menuitem', { name: /Dismiss/ })
+    expect(screen.queryByRole('menuitem', { name: 'Fix…' })).not.toBeInTheDocument()
+  })
+
   it('dismisses an alert alone, and brings a set-aside one back', async () => {
     const handlers = actions()
     showCard(securityCard(), handlers)

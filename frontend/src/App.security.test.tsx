@@ -10,7 +10,9 @@ import {
   item,
   list,
   notification,
+  securityCard,
   securityRelated,
+  securityRow,
   securityView,
   settings,
   snapshot,
@@ -287,5 +289,69 @@ describe('App’s Security tab', () => {
     await waitFor(() => {
       expect(screen.getByTestId('security-count')).toHaveTextContent('3')
     })
+  })
+
+  it('offers Fix checks on a Dependabot pull request the inbox holds, by its item, and none once it doesn’t', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    const failing = (itemId: number) =>
+      securityView({
+        open: [
+          securityCard({
+            states: [{ state: 'dependabot-open', count: 1 }],
+            rows: [
+              securityRow({
+                state: 'dependabot-open',
+                context: {
+                  state: 'dependabot-open',
+                  pull: {
+                    number: 12,
+                    url: 'https://github.com/acme-org/example-repo/pull/12',
+                    state: 'open',
+                    by: 'dependabot',
+                    mergedAt: '',
+                    itemId,
+                    title: 'Bump golang.org/x/net from 0.30.0 to 0.31.0',
+                    checks: 'FAILURE',
+                    checksFailing: true,
+                    review: '',
+                    autoMergePending: false,
+                    mergeBot: '',
+                    bumpsTo: '0.31.0',
+                  },
+                  session: null,
+                  routine: null,
+                  dependabotError: null,
+                  snoozedUntil: '',
+                },
+              }),
+            ],
+          }),
+        ],
+        snoozed: [],
+      })
+    platform.securityCards.mockResolvedValue(failing(1))
+    await renderApp()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Security' }))
+
+    const fixChecks = await screen.findByRole('button', { name: 'Fix checks on #12' })
+    await userEvent.click(fixChecks)
+    expect(await screen.findByRole('dialog', { name: 'Launch options' })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(platform.resolveLaunch).toHaveBeenCalledWith(
+        expect.objectContaining({ itemId: 1, situation: 'checks_failing' }),
+      )
+    })
+    await userEvent.click(
+      within(screen.getByRole('dialog', { name: 'Launch options' })).getByRole('button', { name: 'Close' }),
+    )
+
+    platform.securityCards.mockResolvedValue(failing(99))
+    send('security:updated', { open: 1, cards: 1, badge: 1, new: 0, closed: 0 })
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Fix checks on #12' })).not.toBeInTheDocument()
+    })
+    expect(screen.getByRole('listitem', { name: /golang.org\/x\/net/ })).toBeInTheDocument()
   })
 })

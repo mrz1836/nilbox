@@ -515,6 +515,7 @@ export default function SecurityView({
             onClose={() => {
               setFixing(null)
             }}
+            onReport={triage.say}
           />
         </Suspense>
       )}
