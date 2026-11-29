@@ -330,7 +330,9 @@ type refusingGitHub struct {
 	t *testing.T
 }
 
-func (g refusingGitHub) SecurityAlerts(context.Context, []repo.Name, map[string][]string) (map[string]github.RepoAlerts, error) {
+func (g refusingGitHub) SecurityAlerts(
+	context.Context, []repo.Name, map[string][]string, map[string][]int,
+) (map[string]github.RepoAlerts, error) {
 	g.t.Error("the blast radius asked GitHub for Dependabot's alerts")
 
 	return nil, errFake
@@ -504,7 +506,7 @@ func TestABlastRowsFixIsFollowedToItsEnd(t *testing.T) {
 		"recorded as the advisory's fix on the repository, no alert of its own")
 
 	// Its session runs in the task worktree.
-	r.live.set(LiveSession{ID: "s1", Agent: agent.Claude, Repo: rr.quiet, Dir: worktree, Since: r.clock.Now()})
+	r.live.set(AgentSession{ID: "s1", Agent: agent.Claude, Repo: rr.quiet, Dir: worktree, Since: r.clock.Now(), Active: true})
 	quiet := rowOf(t, r.cards(t), radiusCard, rr.quiet)
 	assert.Equal(t, RowFixing, quiet.State)
 	require.NotNil(t, quiet.Context.Session)
@@ -678,9 +680,9 @@ type oneRepoGitHub struct {
 }
 
 func (g oneRepoGitHub) SecurityAlerts(
-	ctx context.Context, repos []repo.Name, fixBranches map[string][]string,
+	ctx context.Context, repos []repo.Name, fixBranches map[string][]string, pulls map[string][]int,
 ) (map[string]github.RepoAlerts, error) {
-	out, err := g.memGitHub.SecurityAlerts(ctx, repos, fixBranches)
+	out, err := g.memGitHub.SecurityAlerts(ctx, repos, fixBranches, pulls)
 
 	for k, a := range out {
 		if k != g.on.Key() {

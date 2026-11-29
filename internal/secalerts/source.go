@@ -161,7 +161,7 @@ func (s *Service) forget(back bool) func() {
 	defer s.mu.Unlock()
 
 	s.swept, s.sweepErr, s.heldUntil = time.Time{}, nil, time.Time{}
-	s.related, s.radius = map[pullKey]relatedPull{}, nil
+	s.related, s.radius, s.atWork = map[pullKey]relatedPull{}, nil, map[int64]bool{}
 
 	if !back {
 		return func() {}

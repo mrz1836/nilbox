@@ -31,6 +31,8 @@ type SecurityFix struct {
 	MergedAt    *time.Time
 	PRClosedAt  *time.Time
 	ClosedAt    *time.Time
+	PRChecks    string
+	PRReview    string
 }
 
 type SecurityMerge struct {

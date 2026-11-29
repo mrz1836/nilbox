@@ -85,3 +85,12 @@ UPDATE security_alerts
 SET last_seen_at = sqlc.arg(seen_at)
 WHERE repo_owner = sqlc.arg(repo_owner) AND repo_name = sqlc.arg(repo_name) AND kind = sqlc.arg(kind)
     AND state = 'open' AND number IN (sqlc.slice(numbers));
+
+-- name: ListDependabotPulls :many
+-- ListDependabotPulls returns the Dependabot pull request each open Dependabot alert last
+-- named, by repository: the read asks each one still open by its number, so one the alert's
+-- update stops naming, as once it merged before GitHub closed the alert, is still known.
+SELECT repo_owner, repo_name, number, dependabot_pr
+FROM security_alerts
+WHERE kind = 'dependabot' AND state = 'open' AND dependabot_pr IS NOT NULL
+ORDER BY repo_owner, repo_name, number;

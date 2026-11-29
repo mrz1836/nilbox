@@ -109,6 +109,11 @@ export const ScriptrunsProgress = "scriptruns:progress";
 export const ScriptrunsUpdated = "scriptruns:updated";
 
 /**
+ * Name of the custom event "security:progress".
+ */
+export const SecurityProgress = "security:progress";
+
+/**
  * Name of the custom event "security:updated".
  */
 export const SecurityUpdated = "security:updated";

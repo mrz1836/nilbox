@@ -27,6 +27,7 @@ import {
   findCard,
   findCardByURL,
   pullWords,
+  requirementWords,
   rowAdminOnlyLine,
   secretFlags,
   secretSteps,
@@ -46,6 +47,7 @@ function context(state: SecurityContext['state'], overrides: Partial<SecurityCon
 // pull is a related pull request, numbered number, related by by.
 function pull(number: number, by: 'fix' | 'dependabot' | 'bump', overrides = {}) {
   return {
+    repo: 'acme-org/example-repo',
     number,
     url: `https://github.com/acme-org/example-repo/pull/${String(number)}`,
     state: 'open' as const,
@@ -54,6 +56,7 @@ function pull(number: number, by: 'fix' | 'dependabot' | 'bump', overrides = {})
     itemId: 0,
     title: '',
     checks: '',
+    checksState: 'none' as const,
     checksFailing: false,
     review: '',
     autoMergePending: false,
@@ -324,9 +327,24 @@ describe('the Security tab’s words', () => {
     expect(cardTrack(securityCard({ rows: [behind, maybe] })).map((s) => s.look)).toEqual(['ok', 'ok', 'ok'])
   })
 
+  it('says a requirement as people read it: an exact version without GitHub’s =, a range as it is', () => {
+    expect(requirementWords('= v0.3.7')).toBe('v0.3.7')
+    expect(requirementWords('=1.5.0')).toBe('1.5.0')
+    expect(requirementWords(' = 2.3.1 ')).toBe('2.3.1')
+    expect(requirementWords('0.30.0')).toBe('0.30.0')
+    expect(requirementWords('>= 1.0.0, < 1.2.3')).toBe('>= 1.0.0, < 1.2.3')
+    expect(requirementWords('< 0.31.0')).toBe('< 0.31.0')
+    expect(requirementWords('^4.1.0')).toBe('^4.1.0')
+    expect(requirementWords('= 1.0.0, = 1.0.1')).toBe('= 1.0.0, = 1.0.1')
+    expect(requirementWords('==1.0')).toBe('==1.0')
+    expect(requirementWords('')).toBe('')
+    expect(alertWhere(securityAlert({ requirements: '= v0.3.7' }))).toBe('go.mod requires v0.3.7')
+    expect(alertWhere(securityAlert({ requirements: '>= 1.0.0, < 1.2.3' }))).toBe('go.mod requires >= 1.0.0, < 1.2.3')
+  })
+
   it('says where an alert is, and never the secret', () => {
-    expect(alertWhere(securityAlert())).toBe('go.mod requires = 0.30.0')
-    expect(alertWhere(securityAlert({ scope: 'development' }))).toBe('go.mod requires = 0.30.0 · development')
+    expect(alertWhere(securityAlert())).toBe('go.mod requires 0.30.0')
+    expect(alertWhere(securityAlert({ scope: 'development' }))).toBe('go.mod requires 0.30.0 · development')
     expect(
       alertWhere(
         securityAlert({

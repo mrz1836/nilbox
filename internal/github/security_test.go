@@ -209,7 +209,7 @@ func TestSecurityAlertsReadsEachRepository(t *testing.T) {
 	// The caller's own purpose never hides what the read is for.
 	ctx := github.WithPurpose(t.Context(), github.PurposeInbox)
 
-	got, err := client.SecurityAlerts(ctx, tok(), repos, githubtest.SecurityFixBranches())
+	got, err := client.SecurityAlerts(ctx, tok(), repos, githubtest.SecurityFixBranches(), githubtest.SecurityPullNumbers())
 	require.NoError(t, err)
 
 	queries, _ := fake.sent()
@@ -242,6 +242,7 @@ func TestSecurityAlertsReadsEachRepository(t *testing.T) {
 				ManifestPath: "go.mod", Requirements: "= 0.30.0", Scope: "RUNTIME",
 				DependabotPull: &github.AlertPull{
 					Number: 12, State: github.StateOpen, HeadRef: "dependabot/go_modules/golang.org/x/net-0.31.0",
+					Checks: "FAILURE",
 				},
 			},
 			{
@@ -267,26 +268,41 @@ func TestSecurityAlertsReadsEachRepository(t *testing.T) {
 		FixPulls: map[string]github.AlertPull{
 			"worktree-sec-net-2026-11-20": {
 				Number: 45, State: github.StateMerged, MergedAt: nov(21, 12, 18, 2), HeadRef: "worktree-sec-net-2026-11-20",
+				Checks: "SUCCESS", Review: "APPROVED",
 			},
-			"worktree-sec-yaml-2026-11-27": {Number: 46, State: github.StateOpen, HeadRef: "worktree-sec-yaml-2026-11-27"},
+			"worktree-sec-yaml-2026-11-27": {
+				Number: 46, State: github.StateOpen, HeadRef: "worktree-sec-yaml-2026-11-27", Checks: "PENDING",
+				Review: "REVIEW_REQUIRED",
+			},
 		},
-	}, got[repos[0].Key()], "a fix branch with no pull request is left out")
+		Pulls: map[int]github.AlertPull{
+			12: {Number: 12, State: github.StateOpen, HeadRef: "dependabot/go_modules/golang.org/x/net-0.31.0", Checks: "FAILURE"},
+			13: {
+				Number: 13, State: github.StateMerged, MergedAt: nov(28, 4, 58, 11),
+				HeadRef: "dependabot/npm_and_yarn/web/example-yaml-2.4.1",
+			},
+		},
+	}, got[repos[0].Key()], "a fix branch with no pull request is left out, and so is a pull request GitHub can't find, "+
+		"which leaves the read whole")
 
 	assert.Equal(t, github.RepoAlerts{
 		Repo: repos[1], Read: github.AlertsListed, Enabled: github.AlertsTurnedOff, Archived: true,
 		Alerts: []github.DependabotAlert{}, FixPulls: map[string]github.AlertPull{},
+		Pulls: map[int]github.AlertPull{},
 	}, got[repos[1].Key()], "alerts off list none, and say so")
 
 	assert.Equal(t, github.RepoAlerts{
 		Repo: repos[2], Read: github.AlertsRepoNotFound, Enabled: github.AlertsSettingUnknown,
 		Problem: "Could not resolve to a Repository with the name 'acme-org/gone-repo'.",
 		Alerts:  []github.DependabotAlert{}, FixPulls: map[string]github.AlertPull{},
+		Pulls: map[int]github.AlertPull{},
 	}, got[repos[2].Key()], "a repository GitHub can't resolve is told apart from one with none open")
 
 	assert.Equal(t, github.RepoAlerts{
 		Repo: repos[3], Read: github.AlertsRefused, Enabled: github.AlertsTurnedOn,
 		Problem: "Resource not accessible by personal access token",
 		Alerts:  []github.DependabotAlert{}, FixPulls: map[string]github.AlertPull{},
+		Pulls: map[int]github.AlertPull{},
 	}, got[repos[3].Key()], "alerts GitHub refused are unknown, never none, though their setting was read")
 
 	busy := got[repos[4].Key()]
@@ -396,7 +412,7 @@ func TestSecurityAlertsSayWhenGitHubAnsweredARepositoryInPart(t *testing.T) {
 			})
 
 			got, err := client.SecurityAlerts(t.Context(), tok(), []repo.Name{exampleRepo()},
-				map[string][]string{"acme-org/example-repo": {"worktree-sec-a"}})
+				map[string][]string{"acme-org/example-repo": {"worktree-sec-a"}}, nil)
 			require.NoError(t, err)
 
 			answer := got[exampleRepo().Key()]
@@ -420,7 +436,7 @@ func TestSecurityAlertsTellARefusalForWantOfAScope(t *testing.T) {
 			"message": "Your token has not been granted the required scopes to execute this query."}]}`, nil)
 	})
 
-	got, err := client.SecurityAlerts(t.Context(), tok(), []repo.Name{exampleRepo()}, nil)
+	got, err := client.SecurityAlerts(t.Context(), tok(), []repo.Name{exampleRepo()}, nil, nil)
 	require.ErrorIs(t, err, github.ErrScopeRefused, "a whole query refused for want of a scope says so")
 	require.ErrorIs(t, err, github.ErrGraphQL)
 	assert.Nil(t, got)
@@ -429,7 +445,7 @@ func TestSecurityAlertsTellARefusalForWantOfAScope(t *testing.T) {
 		answerWith(w, http.StatusOK, `{"data": null, "errors": [{"type": "NOT_FOUND", "path": ["r0"], "message": "Could not resolve"}]}`, nil)
 	})
 
-	_, err = client.SecurityAlerts(t.Context(), tok(), []repo.Name{exampleRepo()}, nil)
+	_, err = client.SecurityAlerts(t.Context(), tok(), []repo.Name{exampleRepo()}, nil, nil)
 	require.ErrorIs(t, err, github.ErrGraphQL)
 	require.NotErrorIs(t, err, github.ErrScopeRefused, "any other refusal doesn't")
 }
@@ -570,7 +586,7 @@ func TestSecurityAlertsAskAtMostFiftyRepositoriesAndAHundredConnectionsAQuery(t 
 				}
 			})
 
-			got, err := client.SecurityAlerts(t.Context(), tok(), tt.repos, tt.fixes)
+			got, err := client.SecurityAlerts(t.Context(), tok(), tt.repos, tt.fixes, nil)
 			require.NoError(t, err)
 
 			mu.Lock()
@@ -614,7 +630,7 @@ func TestSecurityAlertsHalveAQueryGitHubGivesUpOn(t *testing.T) {
 		answerEachRepository(t, w, query)
 	})
 
-	got, err := client.SecurityAlerts(t.Context(), tok(), numberedRepos(50), nil)
+	got, err := client.SecurityAlerts(t.Context(), tok(), numberedRepos(50), nil, nil)
 	require.NoError(t, err)
 	assert.Len(t, got, 50)
 	assert.Equal(t, 3, fake.calls.Count(graphQLCall))
@@ -628,7 +644,7 @@ func TestSecurityAlertsAsksAboutEachRepositoryOnceAndNeverAboutAName(t *testing.
 		answerEachRepository(t, w, query)
 	})
 
-	got, err := client.SecurityAlerts(t.Context(), tok(), nil, nil)
+	got, err := client.SecurityAlerts(t.Context(), tok(), nil, nil, nil)
 	require.NoError(t, err)
 	assert.NotNil(t, got)
 	assert.Empty(t, got)
@@ -638,7 +654,7 @@ func TestSecurityAlertsAsksAboutEachRepositoryOnceAndNeverAboutAName(t *testing.
 	invalid := repo.Name{Owner: "-acme-org", Repo: "example-repo"}
 
 	got, err = client.SecurityAlerts(t.Context(), tok(), []repo.Name{first, invalid, {Owner: "acme-org", Repo: "example-repo"}},
-		map[string][]string{"acme-org/example-repo": {"worktree-sec-a", "", "worktree-sec-a", "fix-\xff"}})
+		map[string][]string{"acme-org/example-repo": {"worktree-sec-a", "", "worktree-sec-a", "fix-\xff"}}, nil)
 	require.NoError(t, err)
 
 	queries, _ := fake.sent()
@@ -699,7 +715,7 @@ func TestSecurityAlertsFailOnAnErrorAboutNoRepository(t *testing.T) {
 			})
 
 			got, err := client.SecurityAlerts(t.Context(), tok(), []repo.Name{exampleRepo()},
-				map[string][]string{"acme-org/example-repo": {"worktree-sec-a"}})
+				map[string][]string{"acme-org/example-repo": {"worktree-sec-a"}}, nil)
 			require.ErrorIs(t, err, tt.want)
 			assert.Nil(t, got, "a passing problem never makes a repository look clean")
 		})
@@ -1159,7 +1175,7 @@ func TestSecurityAlertsReadTheViewersAccessWhateverTheAlertsSay(t *testing.T) {
 				answerWith(w, http.StatusOK, body+"}", nil)
 			})
 
-			got, err := client.SecurityAlerts(t.Context(), tok(), []repo.Name{exampleRepo()}, nil)
+			got, err := client.SecurityAlerts(t.Context(), tok(), []repo.Name{exampleRepo()}, nil, nil)
 			require.NoError(t, err)
 
 			answer := got[exampleRepo().Key()]

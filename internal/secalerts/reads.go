@@ -9,6 +9,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
 	"github.com/mrz1836/nilbox/internal/store"
@@ -31,6 +32,8 @@ func scanningLists() []List {
 // while the REST budget, as the sweep finds it as these reads begin, is down to its
 // reserve. No token stops every read; a rate limit stops those not yet sent.
 func (r *sweepRun) readScanning(ctx context.Context, set []member, caps map[capKey]capRow) error {
+	r.progress.start(event.SecurityScanning, len(set))
+
 	if until, held := r.s.restHeld(ctx); held {
 		r.held(until)
 
@@ -53,7 +56,12 @@ func (r *sweepRun) readScanning(ctx context.Context, set []member, caps map[capK
 			rows[l] = c
 		}
 
-		g.Go(func() error { return r.readRepo(gctx, rows, limit) })
+		g.Go(func() error {
+			r.progress.begin(m.name, r.s.now())
+			defer r.progress.end(m.name)
+
+			return r.readRepo(gctx, rows, limit)
+		})
 	}
 
 	return g.Wait()
@@ -192,7 +200,7 @@ func (r *sweepRun) readList(ctx context.Context, c capRow) (capRow, error) {
 	case errors.Is(err, ErrSignedOut), ctx.Err() != nil:
 		return c, err
 	case github.RateLimited(err):
-		r.noted(c.repo.String() + ": " + uierr.Message(err))
+		r.noted(c.repo, uierr.Message(err))
 
 		return c, errRateLimited
 	}
@@ -249,7 +257,7 @@ func (r *sweepRun) applyList(ctx context.Context, c capRow, got listed, err erro
 
 	c = listCap(c, got, err, r.now)
 	if !c.read.readable() {
-		r.noted(c.repo.String() + ": " + c.problem)
+		r.noted(c.repo, c.problem)
 	}
 
 	var changed tally

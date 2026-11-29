@@ -454,13 +454,24 @@ function waitingDetail(kind: SecurityAlertKind, clone: boolean, stillWaiting: bo
     : 'GitHub closes the alert on its own'
 }
 
+// requirementWords is what a manifest requires as people read it: an exact version without
+// GitHub's "=" ("= v0.3.7" reads "v0.3.7"), and a range or a constraint as GitHub writes it
+// (">= 1.0.0, < 1.2.3", "^4.1.0"), as Go words it for a prompt (secalerts.RequirementWords).
+export function requirementWords(requirements: string): string {
+  const words = requirements.trim()
+  const exact = /^=\s*([^\s,<>=!~^|]+)$/.exec(words)
+
+  return exact?.[1] ?? words
+}
+
 // alertWhere says where an alert is: the manifest and what it requires, the file and line,
 // or where GitHub first found a secret, and whether it is in more places.
 export function alertWhere(alert: SecurityAlert): string {
   if (alert.manifestPath !== '') {
     const scope = alert.scope === 'development' ? ' · development' : ''
+    const requires = requirementWords(alert.requirements)
 
-    return `${alert.manifestPath}${alert.requirements === '' ? '' : ` requires ${alert.requirements}`}${scope}`
+    return `${alert.manifestPath}${requires === '' ? '' : ` requires ${requires}`}${scope}`
   }
 
   if (alert.location === null) {

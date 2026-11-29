@@ -111,8 +111,9 @@ func TestASweepReadsEveryRepositoryAndGroupsItsAlertsByWhatFixesThem(t *testing.
 	alert := net.Rows[1].Alerts[0]
 	assert.Equal(t, "dependabot:acme-org/example-repo#7", alert.Key)
 	assert.Equal(t, ScopeRuntime, alert.Scope)
-	assert.Equal(t, &Pull{Number: 12, State: PullOpen, HeadRef: "dependabot/go_modules/golang.org/x/net-0.31.0"},
-		alert.DependabotPull)
+	assert.Equal(t, &Pull{
+		Number: 12, State: PullOpen, HeadRef: "dependabot/go_modules/golang.org/x/net-0.31.0", Checks: "FAILURE",
+	}, alert.DependabotPull, "with its checks, read in the same query")
 
 	yaml := cardOf(t, view.Open, "dependabot:GHSA-8m4q-rv3w-p9jc")
 	assert.True(t, yaml.DevelopmentOnly)

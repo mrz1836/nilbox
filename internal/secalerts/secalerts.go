@@ -104,7 +104,9 @@ var (
 // Go's ecosystem, by GHSA ID, many in one request. A read with no token to read with returns an error matching
 // ErrSignedOut. Core adapts *github.Client; a build from source can stand fixtures in for it.
 type GitHub interface {
-	SecurityAlerts(ctx context.Context, repos []repo.Name, fixBranches map[string][]string) (map[string]github.RepoAlerts, error)
+	SecurityAlerts(
+		ctx context.Context, repos []repo.Name, fixBranches map[string][]string, pulls map[string][]int,
+	) (map[string]github.RepoAlerts, error)
 	CodeScanningAlerts(ctx context.Context, r repo.Name, etag string) (*github.AlertList[github.CodeScanningAlert], error)
 	SecretScanningAlerts(
 		ctx context.Context, r repo.Name, etag string, types ...string,
@@ -166,10 +168,12 @@ type Items interface {
 	Pulls(ctx context.Context) ([]InboxPull, error)
 }
 
-// LiveSession is an agent session that hasn't ended, as the sessions follow it: the item
-// it works on (none, ItemID 0 and Number 0, for a repository's launch, as a fix is), the
-// folder it runs in, and whether it waits for the user.
-type LiveSession struct {
+// AgentSession is an agent session the sessions follow, as they list it: the item it works
+// on (none, ItemID 0 and Number 0, for a repository's launch, as a fix is), the folder it
+// runs in, and where it stands. The window shows a session from its own list of the
+// sessions, by ID, as the inbox's cards do; the rows read where it stands to decide their
+// state.
+type AgentSession struct {
 	ID     string
 	Agent  agent.ID
 	ItemID int64
@@ -179,17 +183,25 @@ type LiveSession struct {
 	// Dir is the absolute folder it runs in: a fix's task worktree, for a fix's session.
 	Dir string
 
-	// NeedsYou reports it waiting for the user's approval or answer, Since when it came to
-	// the state it is in, and CanFocus whether Show in terminal can bring its tab forward.
+	// Active reports its agent at work or waiting for the user (starting, working, needing
+	// an approval or an answer, or running where it can't be asked how it is), which keeps
+	// a fix's row Fixing; one idle, failed, or ended isn't. NeedsYou reports it waiting for
+	// the user's approval or answer, and Ended one whose agent quit.
+	Active   bool
 	NeedsYou bool
+	Ended    bool
+
+	// Since is when it came to the state it is in, and CanFocus whether Show in terminal can
+	// bring its tab forward.
 	Since    time.Time
 	CanFocus bool
 }
 
-// Sessions reads the agent sessions that haven't ended, none while the app doesn't follow
-// sessions, asking nothing. Core adapts the sessions.
+// Sessions reads the agent sessions the sessions follow, newest first, those that ended
+// lately included, none while the app doesn't follow sessions, asking nothing. Core adapts
+// the sessions.
 type Sessions interface {
-	Live(ctx context.Context) ([]LiveSession, error)
+	List(ctx context.Context) ([]AgentSession, error)
 }
 
 // RoutineOn is an Autopilot routine on an item: running there, or due to run next, with
@@ -258,6 +270,11 @@ type Config struct {
 	// worked out from; nil reads none, and no card has one.
 	Manifests Manifests
 
+	// Inbox reads now the related pull requests a sweep found that the inbox doesn't hold,
+	// each once; nil hands it none. It is the user's own inbox whatever source stands in, and
+	// hears nothing while one does.
+	Inbox Inbox
+
 	// Home is the user's home folder, under which a folder written with ~, as a fix's task
 	// worktree may be, is read.
 	Home string
@@ -301,6 +318,7 @@ type Service struct {
 	prefs   *prefs.Store
 
 	settings Settings
+	inbox    Inbox
 	home     string
 	clock    clock.Clock
 	events   event.Sink
@@ -348,6 +366,16 @@ type Service struct {
 	// held are the merges the inbox reported while a source stood in, kept for the
 	// Config's own until it is back (StandIn).
 	held []MergedPull
+
+	// progress is how far the sweep running has got, nil while none runs (Status).
+	progress *sweepProgress
+
+	// atWork is, by fix, whether a session of it was at work when the sessions were last
+	// looked at (settledFixes), and asked the related pull requests handed to the inbox to
+	// read (unheldPulls), each once; onPulls, the Sweeper's, hears those to hand it.
+	atWork  map[int64]bool
+	asked   map[pullKey]bool
+	onPulls func([]PullRef)
 }
 
 // NewService returns a Service.
@@ -358,9 +386,10 @@ func NewService(cfg Config) *Service {
 			items: cfg.Items, sessions: cfg.Sessions, routines: cfg.Routines, notices: cfg.Notices,
 			manifests: cfg.Manifests,
 		},
-		prefsDB: cfg.Pool, prefs: prefs.New(cfg.Pool, cfg.Clock), settings: cfg.Settings,
+		prefsDB: cfg.Pool, prefs: prefs.New(cfg.Pool, cfg.Clock), settings: cfg.Settings, inbox: cfg.Inbox,
 		home: cfg.Home, clock: clock.Or(cfg.Clock), events: event.Or(cfg.Events), logger: logging.Or(cfg.Logger),
-		running: make(chan struct{}, 1), related: map[pullKey]relatedPull{},
+		running: make(chan struct{}, 1), related: map[pullKey]relatedPull{}, atWork: map[int64]bool{},
+		asked: map[pullKey]bool{},
 	}
 
 	s.use(s.base)

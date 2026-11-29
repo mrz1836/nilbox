@@ -128,11 +128,12 @@ func (p securityPrompts) SecurityOn() {
 	}
 }
 
-// securityFollower hears the Security tab's settings as stored, and that the pinned and
-// muted repositories changed: *secalerts.Sweeper.
+// securityFollower hears the Security tab's settings as stored, that the pinned and muted
+// repositories changed, and that the agent sessions changed: *secalerts.Sweeper.
 type securityFollower interface {
 	SettingsChanged(enabled bool)
 	RulesChanged()
+	SessionsChanged()
 }
 
 // rulesFollower hears that the user changed rules it follows: the pinned and muted
@@ -156,7 +157,8 @@ type waker interface {
 	Wake()
 }
 
-// Emit passes e on, waking the watcher first for an event.SessionsUpdated, turns an
+// Emit passes e on, waking the watcher first for an event.SessionsUpdated and telling the
+// Security tab's sweeper, which follows its fixes' sessions, turns an
 // event.IntegrationsChanged into a wake of the tool finder or an event.ToolsUpdated, an
 // event.RepoRulesChanged into an event.InboxUpdated and a word to the Release page, an
 // event.ThreadRulesChanged into a word to the mirror of the GitHub notifications, an
@@ -175,9 +177,7 @@ func (f *followSwitch) Emit(e event.Event) {
 
 		return
 	case event.SessionsUpdated:
-		if f.watcher != nil {
-			f.watcher.Wake()
-		}
+		f.followSessions()
 	case event.IntegrationsChanged:
 		if e.CopyChosen && f.tools != nil {
 			f.tools.Wake()
@@ -191,6 +191,18 @@ func (f *followSwitch) Emit(e event.Event) {
 	}
 
 	f.sink.Emit(e)
+}
+
+// followSessions wakes the watcher, and tells the Security tab's sweeper, which follows its
+// fixes' sessions, that the agent sessions changed.
+func (f *followSwitch) followSessions() {
+	if f.watcher != nil {
+		f.watcher.Wake()
+	}
+
+	if f.security != nil {
+		f.security.SessionsChanged()
+	}
 }
 
 // followRules passes a change of rules, or of what to do with a new version, on to what

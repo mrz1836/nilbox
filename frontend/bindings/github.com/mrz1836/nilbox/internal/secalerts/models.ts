@@ -4,6 +4,9 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as agent$0 from "../agent/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as event$0 from "../event/models.js";
 
 /**
  * Advisory is a Dependabot card's advisory and the package it covers.
@@ -211,6 +214,14 @@ export interface Card {
     "rows": Row[] | null;
 
     /**
+     * Sessions and Pulls are its rows' (Row.Sessions, Row.Pulls), in the order of its rows,
+     * each once, every pull request naming its repository: what its next move and session
+     * tag show. Never nil.
+     */
+    "sessions": SessionContext[] | null;
+    "pulls": PullContext[] | null;
+
+    /**
      * Blast is what a Go advisory's card says of the clones checked for the repositories
      * without an alert of it (its blast radius: when they were read, how many were checked,
      * and those left out), nil for any other card, before the clones were read, and on a
@@ -240,6 +251,41 @@ export interface CardBlast {
     "rangeProblem": string;
     "rangesPartial": boolean;
 }
+
+/**
+ * ChecksState is where a related pull request's checks stand, in a word: from the inbox's
+ * read while it holds the pull request, else from the sweep's (Dependabot's pull request,
+ * or a fix's from its branch).
+ */
+export type ChecksState = "passing" | "failing" | "running" | "none";
+
+/**
+ * The values of ChecksState, by the names of their Go constants.
+ */
+export const ChecksState = {
+    /**
+     * Where a pull request's checks stand.
+     *
+     * ChecksPassing is every check passing (GitHub's SUCCESS).
+     */
+    ChecksPassing: "passing",
+
+    /**
+     * ChecksFailing is a check that failed or errored (FAILURE or ERROR), which offers Fix
+     * checks on the pull request.
+     */
+    ChecksFailing: "failing",
+
+    /**
+     * ChecksRunning is checks still running or expected (PENDING or EXPECTED).
+     */
+    ChecksRunning: "running",
+
+    /**
+     * ChecksNone is a pull request with no checks, or whose checks no read has said yet.
+     */
+    ChecksNone: "none",
+} as const;
 
 /**
  * Chip is one card a pull request relates to, as its chip says it: an advisory's GHSA ID
@@ -454,6 +500,12 @@ export interface Pull {
      * HeadRef is its head branch.
      */
     "headRef": string;
+
+    /**
+     * Checks is GitHub's overall result of its checks as the sweep last read it (SUCCESS,
+     * FAILURE, ERROR, PENDING, or EXPECTED), "" for none or before a read said.
+     */
+    "checks": string;
 }
 
 /**
@@ -461,6 +513,10 @@ export interface Pull {
  * read and the fix's record, and from the inbox's own card when the inbox holds it.
  */
 export interface PullContext {
+    /**
+     * Repo is its repository, as owner/name.
+     */
+    "repo": string;
     "number": number;
     "url": string;
     "state": PullState;
@@ -479,11 +535,16 @@ export interface PullContext {
     "title": string;
 
     /**
-     * Checks is GitHub's overall result of its checks, as the inbox read it ("" when not
-     * known), and ChecksFailing reports them failing, which offers Fix checks on it;
-     * Review is its review decision, "" when none is needed or it isn't known.
+     * Checks is GitHub's overall result of its checks (SUCCESS, FAILURE, ERROR, PENDING, or
+     * EXPECTED), as the inbox read it while it holds the pull request, else as the sweep
+     * did (Dependabot's pull request, and a fix's from its branch), "" when neither said;
+     * ChecksState says it in a word (passing, failing, running, or none), and ChecksFailing
+     * reports them failing, which offers Fix checks on it. Review is its review decision
+     * (APPROVED, CHANGES_REQUESTED, or REVIEW_REQUIRED), from the inbox, else from the
+     * sweep's read of a fix's pull request, "" when none is needed or it isn't known.
      */
     "checks": string;
+    "checksState": ChecksState;
     "checksFailing": boolean;
     "review": string;
 
@@ -698,6 +759,19 @@ export interface Row {
     "adminOnly": List[] | null;
 
     /**
+     * Sessions are the agent sessions of the fixes launched for its alerts there, each in
+     * its fix's task worktree, newest first, those that ended lately included, never nil:
+     * what its session tag and panel show beside whatever state it is in (a fix's row is
+     * Fixing only while one is Active), which the window finds by ID in its own list of the
+     * sessions, as an inbox card finds its item's. Pulls are its related pull requests (the
+     * fix's, Dependabot's, and those that bump the package), each once, with where each
+     * stands (its checks and review included) and, for one the inbox holds, its item, which
+     * a click opens in the review sheet; never nil.
+     */
+    "sessions": SessionContext[] | null;
+    "pulls": PullContext[] | null;
+
+    /**
      * Blast is a row no alert of GitHub's is behind, which the clones alone raise on a Go
      * advisory's card: a repository with no open alert of it whose clone requires its
      * package at a version it covers, its key for a fix's launch and each go.mod that does;
@@ -890,13 +964,18 @@ export interface Section {
 }
 
 /**
- * SessionContext is an agent session running about a row's alerts, which the window shows
- * as its sessions' tag (Claude · working · 4m), with Show in terminal while CanFocus.
+ * SessionContext is an agent session about a row's alerts: its ID, by which the window
+ * finds the session in its own list of them (the one the inbox's cards follow) for its
+ * session tag and panel, and where it stands, for a window that can't, as while sample
+ * alerts stand in. Active reports its agent at work or waiting for the user, NeedsYou
+ * waiting for the user, and Ended one whose agent quit.
  */
 export interface SessionContext {
     "id": string;
     "agent": agent$0.ID;
+    "active": boolean;
     "needsYou": boolean;
+    "ended": boolean;
 
     /**
      * Since is when it came to the state it is in, as RFC 3339.
@@ -1057,6 +1136,13 @@ export interface Status {
      * refills, as RFC 3339, "" when the last sweep waited for none.
      */
     "heldUntil": string;
+
+    /**
+     * Progress is how far the sweep reading now has got, as event.SecurityProgress tells it
+     * while it runs, so a window opened meanwhile shows where it stands: null while none
+     * reads.
+     */
+    "progress": event$0.SecurityProgress | null;
 }
 
 /**

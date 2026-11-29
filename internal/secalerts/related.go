@@ -165,7 +165,7 @@ func chipsOf(p InboxPull, alerts []relatedAlert, fixes []fixRow, facts *rowFacts
 
 	for key, by := range how {
 		chips = append(chips, chipOf(key, by, cardOn(alerts, key, p)))
-		facts.relate(p.Repo, facts.pullContext(p.Repo, p.Number, by, PullOpen, ""), key)
+		facts.relate(p.Repo, facts.pullContext(p.Repo, p.Number, by, pullRead{state: PullOpen}), key)
 	}
 
 	slices.SortFunc(chips, func(a, b Chip) int {

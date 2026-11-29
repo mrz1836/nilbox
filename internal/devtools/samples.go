@@ -21,9 +21,11 @@ import (
 // from source shows every kind of card and every state a row can be in without a real
 // alert, and without a request to GitHub. Seven repositories, six of them cloned and one pinned
 // without a clone; Dependabot alerts from critical to low, on runtime and development
-// dependencies, one with Dependabot's pull request open (its checks failing), one that
-// Dependabot couldn't update, one another pull request bumps, merges waiting for GitHub;
-// code scanning alerts, one with a fix's pull request open and one whose fix merged; and
+// dependencies, Dependabot's pull requests open with their checks failing, passing, and
+// running, one that Dependabot couldn't update, one another pull request bumps, merges
+// waiting for GitHub, and a fix whose session is at work with its pull request open beside
+// it; code scanning alerts, one whose fix's session went idle with its pull request open,
+// its session riding along, and one whose fix merged; and
 // leaked secrets, one still active, one inactive whose fix merged, to resolve on GitHub,
 // and a generic one; and the clones' Go requirements, so a Go advisory's blast radius has
 // clones with no alert that require a version it covers: one whose Dependabot alerts are
@@ -82,8 +84,9 @@ type sampleSet struct {
 	secrets    map[string]sampleList[github.SecretScanningAlert]
 	generic    map[string]sampleList[github.SecretScanningAlert]
 	fixPulls   map[string]map[string]github.AlertPull
+	byNumber   map[string]map[int]github.AlertPull
 	fixes      []secalerts.Fix
-	sessions   []secalerts.LiveSession
+	sessions   []secalerts.AgentSession
 	pulls      []secalerts.InboxPull
 	clones     []repo.Name
 	pinned     []string
@@ -113,7 +116,7 @@ func newSampleSet(now time.Time, dir string) *sampleSet {
 	s := &sampleSet{
 		now: now, dependabot: map[string]github.RepoAlerts{}, code: map[string]sampleList[github.CodeScanningAlert]{},
 		secrets: map[string]sampleList[github.SecretScanningAlert]{}, generic: map[string]sampleList[github.SecretScanningAlert]{},
-		fixPulls: map[string]map[string]github.AlertPull{}, clones: []repo.Name{web, api, tools, notes},
+		fixPulls: map[string]map[string]github.AlertPull{}, byNumber: map[string]map[int]github.AlertPull{}, clones: []repo.Name{web, api, tools, notes},
 		pinned: []string{infra.String()}, firstOnly: map[string]bool{}, reads: &atomic.Int32{},
 	}
 
@@ -144,9 +147,14 @@ func (s *sampleSet) addDependabot(web, api, infra, tools, notes repo.Name) {
 	webBuild := s.advisory(web, 9, 5*24*time.Hour, ghsaBuild, "MODERATE", "example-bundler", "NPM",
 		"Prototype pollution in example-bundler's option parser", "< 4.2.1", "4.2.1", "^4.1.0")
 	webBuild.ManifestPath, webBuild.Scope = "web/package-lock.json", "DEVELOPMENT"
+	webBuild.DependabotPull = &github.AlertPull{
+		Number: 19, State: github.StateOpen, HeadRef: "dependabot/npm_and_yarn/web/example-bundler-4.2.1", Checks: "PENDING",
+	}
 
 	toolsNet := net(tools, 11, 2*time.Hour)
-	toolsNet.DependabotPull = &github.AlertPull{Number: 12, State: github.StateOpen, HeadRef: "dependabot/go_modules/golang.org/x/net-0.33.0"}
+	toolsNet.DependabotPull = &github.AlertPull{
+		Number: 12, State: github.StateOpen, HeadRef: "dependabot/go_modules/golang.org/x/net-0.33.0", Checks: "FAILURE",
+	}
 	toolsJWT := s.advisory(tools, 13, 3*24*time.Hour, ghsaJWT, "MODERATE", "github.com/example/jwt", "GO",
 		"Token audience isn't checked by github.com/example/jwt", "< 2.4.0", "2.4.0", "= 2.3.1")
 	toolsJWT.DependabotPull = &github.AlertPull{
@@ -164,7 +172,12 @@ func (s *sampleSet) addDependabot(web, api, infra, tools, notes repo.Name) {
 
 	s.listDependabot(web, webNet, webYAML, webBuild)
 	s.listDependabot(api, net(api, 3, 3*time.Hour), apiJWT)
-	s.listDependabot(infra, net(infra, 2, 3*time.Hour))
+	infraNet := net(infra, 2, 3*time.Hour)
+	infraNet.DependabotPull = &github.AlertPull{
+		Number: 8, State: github.StateOpen, HeadRef: "dependabot/go_modules/golang.org/x/net-0.31.0", Checks: "SUCCESS",
+	}
+
+	s.listDependabot(infra, infraNet)
 	s.listDependabot(tools, toolsNet, toolsJWT, toolsLog)
 	s.listDependabot(notes, net(notes, 5, 3*time.Hour))
 }
@@ -345,17 +358,31 @@ func (s *sampleSet) addFixes(dir string, web, api, tools repo.Name) {
 		},
 	}
 
-	s.fixPulls[web.Key()] = map[string]github.AlertPull{branchXSS: {Number: 123, State: github.StateOpen, HeadRef: branchXSS}}
+	s.fixPulls[web.Key()] = map[string]github.AlertPull{branchXSS: {
+		Number: 123, State: github.StateOpen, HeadRef: branchXSS, Checks: "SUCCESS", Review: "REVIEW_REQUIRED",
+	}}
 	s.fixPulls[tools.Key()] = map[string]github.AlertPull{branchPath: {
 		Number: 31, State: github.StateMerged, MergedAt: s.ago(40 * time.Minute), HeadRef: branchPath,
 	}}
-	s.fixPulls[api.Key()] = map[string]github.AlertPull{branchKey: {
-		Number: 58, State: github.StateMerged, MergedAt: s.ago(2 * time.Hour), HeadRef: branchKey,
-	}}
+	s.fixPulls[api.Key()] = map[string]github.AlertPull{
+		branchKey: {Number: 58, State: github.StateMerged, MergedAt: s.ago(2 * time.Hour), HeadRef: branchKey},
 
-	s.sessions = []secalerts.LiveSession{{
-		ID: "sample-fix-session", Agent: agent.Claude, Repo: api, Dir: running, Since: s.ago(4 * time.Minute),
-	}}
+		// The running fix opened its pull request already, its session still at work.
+		branchNet: {Number: 77, State: github.StateOpen, HeadRef: branchNet, Checks: "PENDING", Review: "REVIEW_REQUIRED"},
+	}
+
+	// The net fix's session is at work, so its row is Fixing with #77 beside it; the XSS fix's
+	// finished its turn, so its row reads #123 open, its session riding along.
+	s.sessions = []secalerts.AgentSession{
+		{
+			ID: "sample-fix-session", Agent: agent.Claude, Repo: api, Dir: running, Active: true,
+			Since: s.ago(4 * time.Minute),
+		},
+		{
+			ID: "sample-idle-session", Agent: agent.Claude, Repo: web,
+			Dir: filepath.Join(dir, "samples", "worktrees", "web-"+branchXSS), Since: s.ago(3 * time.Hour),
+		},
+	}
 }
 
 // addInbox adds the inbox's pull requests the samples relate to: Dependabot's own, its
@@ -384,7 +411,7 @@ type sampleGitHub struct {
 // SecurityAlerts answers each repository's Dependabot read, with the fix branches' pull
 // requests asked about.
 func (g sampleGitHub) SecurityAlerts(
-	_ context.Context, repos []repo.Name, fixBranches map[string][]string,
+	_ context.Context, repos []repo.Name, fixBranches map[string][]string, pulls map[string][]int,
 ) (map[string]github.RepoAlerts, error) {
 	out := map[string]github.RepoAlerts{}
 	first := g.set.reads.Add(1) == 1
@@ -392,24 +419,40 @@ func (g sampleGitHub) SecurityAlerts(
 	for _, r := range repos {
 		a, ok := g.set.dependabot[r.Key()]
 		if !ok {
-			out[r.Key()] = github.RepoAlerts{Repo: r, Read: github.AlertsRepoNotFound, FixPulls: map[string]github.AlertPull{}}
+			out[r.Key()] = github.RepoAlerts{
+				Repo: r, Read: github.AlertsRepoNotFound, FixPulls: map[string]github.AlertPull{}, Pulls: map[int]github.AlertPull{},
+			}
 
 			continue
 		}
 
-		a.Alerts, a.FixPulls = g.set.listed(r, a, first), map[string]github.AlertPull{}
+		a.Alerts = g.set.listed(r, a, first)
 		a.Open = len(a.Alerts)
-
-		for _, branch := range fixBranches[r.Key()] {
-			if p, found := g.set.fixPulls[r.Key()][branch]; found {
-				a.FixPulls[branch] = p
-			}
-		}
-
+		a.FixPulls, a.Pulls = g.set.askedPulls(r, fixBranches[r.Key()], pulls[r.Key()])
 		out[r.Key()] = a
 	}
 
 	return out, nil
+}
+
+// askedPulls are the pull requests a read of r asks about beside its alerts, as the samples
+// hold them: the newest of each of branches, and each of numbers read by its number.
+func (s *sampleSet) askedPulls(r repo.Name, branches []string, numbers []int) (map[string]github.AlertPull, map[int]github.AlertPull) {
+	fixes, pulls := map[string]github.AlertPull{}, map[int]github.AlertPull{}
+
+	for _, branch := range branches {
+		if p, found := s.fixPulls[r.Key()][branch]; found {
+			fixes[branch] = p
+		}
+	}
+
+	for _, number := range numbers {
+		if p, found := s.pullOf(r, number); found {
+			pulls[number] = p
+		}
+	}
+
+	return fixes, pulls
 }
 
 // listed are the alerts a, r's Dependabot answer, lists on a read, the first or not: none
@@ -524,7 +567,7 @@ type sampleSessions struct {
 }
 
 // Live returns the session running in the fix's task worktree.
-func (s sampleSessions) Live(context.Context) ([]secalerts.LiveSession, error) {
+func (s sampleSessions) List(context.Context) ([]secalerts.AgentSession, error) {
 	return slices.Clone(s.set.sessions), nil
 }
 
@@ -536,4 +579,20 @@ type sampleItems struct {
 // Pulls returns them.
 func (i sampleItems) Pulls(context.Context) ([]secalerts.InboxPull, error) {
 	return slices.Clone(i.set.pulls), nil
+}
+
+// pullOf is r's pull request number as the samples hold it, read by its number: one an
+// alert's update named, or one it names no more (byNumber).
+func (s *sampleSet) pullOf(r repo.Name, number int) (github.AlertPull, bool) {
+	if p, ok := s.byNumber[r.Key()][number]; ok {
+		return p, true
+	}
+
+	for _, alert := range s.dependabot[r.Key()].Alerts {
+		if p := alert.DependabotPull; p != nil && p.Number == number {
+			return *p, true
+		}
+	}
+
+	return github.AlertPull{}, false
 }

@@ -53,8 +53,8 @@ func TestPromptAlertFillsInEachKindOfAlertFromItsCard(t *testing.T) {
 		Kind: prompts.AlertDependabot, URL: "https://github.com/acme-org/example-repo/security/dependabot/7",
 		Severity: "high", Advisory: "GHSA-2c6m-9xrv-q8fj", CVE: "CVE-2026-1, CVE-2026-2", Package: "golang.org/x/net",
 		Ecosystem: "Go", VulnerableRange: "< 0.31.0", PatchedVersion: "0.31.0", ManifestPath: "go.mod",
-		Requires: "= 0.30.0",
-	}, dependabot)
+		Requires: "0.30.0",
+	}, dependabot, "GitHub's = left off an exact version")
 
 	code := promptAlert(secalerts.OpenAlert{
 		Found: true, Kind: secalerts.KindCodeScanning,

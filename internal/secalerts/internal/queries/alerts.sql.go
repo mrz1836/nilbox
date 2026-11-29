@@ -154,6 +154,51 @@ func (q *Queries) ListClosedAlertsSince(ctx context.Context, since *time.Time) (
 	return items, nil
 }
 
+const listDependabotPulls = `-- name: ListDependabotPulls :many
+SELECT repo_owner, repo_name, number, dependabot_pr
+FROM security_alerts
+WHERE kind = 'dependabot' AND state = 'open' AND dependabot_pr IS NOT NULL
+ORDER BY repo_owner, repo_name, number
+`
+
+type ListDependabotPullsRow struct {
+	RepoOwner    string
+	RepoName     string
+	Number       int64
+	DependabotPR *string
+}
+
+// ListDependabotPulls returns the Dependabot pull request each open Dependabot alert last
+// named, by repository: the read asks each one still open by its number, so one the alert's
+// update stops naming, as once it merged before GitHub closed the alert, is still known.
+func (q *Queries) ListDependabotPulls(ctx context.Context) ([]ListDependabotPullsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDependabotPulls)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDependabotPullsRow{}
+	for rows.Next() {
+		var i ListDependabotPullsRow
+		if err := rows.Scan(
+			&i.RepoOwner,
+			&i.RepoName,
+			&i.Number,
+			&i.DependabotPR,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRepoAlerts = `-- name: ListRepoAlerts :many
 SELECT number, state, severity, group_key, fields, dependabot_pr, html_url
 FROM security_alerts

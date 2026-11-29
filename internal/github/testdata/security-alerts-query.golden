@@ -1,8 +1,9 @@
 query SecurityAlerts {
   r0: repository(owner: "acme-org", name: "example-repo") {
     ...SecurityRepoFields
-    f0: pullRequests(headRefName: "worktree-sec-net-2026-11-28", first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number state mergedAt isCrossRepository } }
-    f1: pullRequests(headRefName: "x\") { viewer { login } }\n#\t\u0000\u003c\u0026\u003e\u2028", first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number state mergedAt isCrossRepository } }
+    f0: pullRequests(headRefName: "worktree-sec-net-2026-11-28", first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number state mergedAt isCrossRepository statusCheckRollup { state } reviewDecision } }
+    f1: pullRequests(headRefName: "x\") { viewer { login } }\n#\t\u0000\u003c\u0026\u003e\u2028", first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number state mergedAt isCrossRepository statusCheckRollup { state } reviewDecision } }
+    p0: pullRequest(number: 12) { number state mergedAt headRefName statusCheckRollup { state } }
   }
   e0: repository(owner: "acme-org", name: "example-repo") { hasVulnerabilityAlertsEnabled }
   r1: repository(owner: "acme\"org\\", name: "x\") { viewer { login } }\n#\t\u0000\u003c\u0026\u003e\u2028") {
@@ -22,7 +23,7 @@ fragment SecurityRepoFields on Repository {
       number createdAt vulnerableManifestPath vulnerableRequirements dependencyScope
       securityAdvisory { ghsaId summary severity permalink identifiers { type value } }
       securityVulnerability { vulnerableVersionRange package { name ecosystem } firstPatchedVersion { identifier } }
-      dependabotUpdate { pullRequest { number state mergedAt headRefName } error { errorType title } }
+      dependabotUpdate { pullRequest { number state mergedAt headRefName statusCheckRollup { state } } error { errorType title } }
     }
   }
 }

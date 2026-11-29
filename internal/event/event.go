@@ -158,6 +158,9 @@ const (
 
 	// NameSecurityUpdated is SecurityUpdated's name.
 	NameSecurityUpdated = "security:updated"
+
+	// NameSecurityProgress is SecurityProgress's name.
+	NameSecurityProgress = "security:progress"
 )
 
 // Event is something that happened, or was asked for, that another part of the app
@@ -223,6 +226,7 @@ func WindowEvents() []WindowEvent {
 		DescribeItUpdated{},
 		DescribeItProposals{},
 		SecurityUpdated{},
+		SecurityProgress{},
 	}
 }
 
@@ -566,6 +570,71 @@ type SecurityUpdated struct {
 func (SecurityUpdated) Name() string { return NameSecurityUpdated }
 
 func (SecurityUpdated) window() {}
+
+// SecurityPhase is how far a sweep of the Security tab's alerts has got.
+type SecurityPhase string
+
+// The phases of a sweep of the Security tab's alerts, in order.
+const (
+	// SecurityFindingRepos is the repositories to read being worked out: the clones in the
+	// repository locations listed, and the pinned and muted repositories read. It counts
+	// nothing.
+	SecurityFindingRepos SecurityPhase = "repos"
+
+	// SecurityDependabot is Dependabot's alerts being read, one GraphQL query per 50
+	// repositories, counted by repository once their query answered.
+	SecurityDependabot SecurityPhase = "dependabot"
+
+	// SecurityScanning is the code scanning and secret scanning lists due being read, a
+	// REST read each, at most four repositories at once, counted by repository.
+	SecurityScanning SecurityPhase = "scanning"
+
+	// SecurityClones is the clones' go.mod files being read, for an open Go advisory's
+	// blast radius. It counts nothing.
+	SecurityClones SecurityPhase = "clones"
+)
+
+// SecurityProgress says how far a sweep of the Security tab's alerts has got, while it
+// runs: its phase, how many of the phase's repositories are done, the repositories being
+// read now and since when, so the window can name one that is slow, and the reads that
+// failed so far. It comes a few times a second at most, as the phase changes or a
+// repository's reads begin or end, never per request; the SecurityUpdated that follows the
+// sweep ends it, and the Security tab's status carries the same while a sweep runs, for a
+// window opened meanwhile.
+type SecurityProgress struct {
+	Phase SecurityPhase `json:"phase"`
+	Done  int           `json:"done"`
+	Total int           `json:"total"`
+
+	// Reread reports a read of a few repositories again, after a related merge or a fix's
+	// session stopped, rather than a whole sweep; StartedAt is when it started, as RFC 3339.
+	Reread    bool   `json:"reread"`
+	StartedAt string `json:"startedAt"`
+
+	// Reading are the repositories being read now, at most four, the longest first, and
+	// Failures the first reads that failed (at most MaxSecurityFailures), each with GitHub's
+	// words, of Failed in all. Neither is ever nil.
+	Reading  []SecurityRead `json:"reading"`
+	Failures []SecurityRead `json:"failures"`
+	Failed   int            `json:"failed"`
+}
+
+// MaxSecurityFailures is the most failed reads a SecurityProgress names.
+const MaxSecurityFailures = 5
+
+// SecurityRead is one repository's read in a sweep of the Security tab's alerts: the
+// repository, as owner/name, since when it has been read, as RFC 3339, and, for one that
+// failed, why, in words ("" otherwise).
+type SecurityRead struct {
+	Repo    string `json:"repo"`
+	Since   string `json:"since"`
+	Problem string `json:"problem"`
+}
+
+// Name returns NameSecurityProgress.
+func (SecurityProgress) Name() string { return NameSecurityProgress }
+
+func (SecurityProgress) window() {}
 
 // AutopilotUpdated says Autopilot changed: its routines, what they matched and ran, or
 // its engine (a cycle ended, or this copy took or lost the engine). It comes at most four

@@ -185,12 +185,13 @@ func (a *launchAlerts) RecordFix(ctx context.Context, fix launcher.StartedFix) e
 }
 
 // promptAlert is the open alert o as a prompt for security alerts is filled in with: its
-// kind, named alike in both packages, and its card's facts, never a secret.
+// kind, named alike in both packages, and its card's facts, never a secret, what its
+// manifest requires worded as people read it (secalerts.RequirementWords).
 func promptAlert(o secalerts.OpenAlert) prompts.Alert {
 	a := o.Alert
 	out := prompts.Alert{
 		Kind: prompts.AlertKind(o.Kind), URL: a.URL, Severity: string(a.Severity), ManifestPath: a.ManifestPath,
-		Requires: a.Requirements, Message: a.Message, NoAlert: o.NoAlert,
+		Requires: secalerts.RequirementWords(a.Requirements), Message: a.Message, NoAlert: o.NoAlert,
 	}
 
 	if loc := a.Location; loc != nil {

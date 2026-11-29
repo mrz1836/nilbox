@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mrz1836/nilbox/internal/clock"
+	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
 	"github.com/mrz1836/nilbox/internal/semver"
@@ -292,6 +293,8 @@ func (r *sweepRun) readRadius(ctx context.Context) error {
 
 		return s.resolveRadiusFixes(ctx, alerts, nil, r.now)
 	}
+
+	r.progress.start(event.SecurityClones, 0)
 
 	if err = r.readAdvisories(ctx, goGroups(alerts)); err != nil {
 		return err
@@ -780,7 +783,8 @@ func radiusAlerts(radii map[string]cardRadius) []shownAlert {
 func buildRadiusRow(key string, c cardRadius, r radiusRow, at place, p placing) Row {
 	row := Row{
 		Owner: r.repo.Owner, Name: r.repo.Repo, Cloned: true, Pinned: p.rules.IsPinned(r.repo), Read: ReadUnread,
-		Severity: c.severity, Alerts: []Alert{}, AdminOnly: p.adminOnlyOf(r.repo),
+		Severity: c.severity, Alerts: []Alert{}, AdminOnly: p.adminOnlyOf(r.repo), Sessions: []SessionContext{},
+		Pulls: []PullContext{},
 		Blast: &Blast{
 			Key: blastKey(r.repo, c.group), Tip: r.tip, Current: r.current, Alerts: r.alerts,
 			Requires: slices.Clone(r.hits),
@@ -811,6 +815,7 @@ func buildRadiusRow(key string, c cardRadius, r radiusRow, at place, p placing) 
 	}
 
 	stateRow(&row, append(contexts, cardTriageContexts(key, at, p)...), p.now)
+	facts.setWork(&row, alerts, pulls)
 
 	for _, pull := range pulls {
 		facts.relate(r.repo, pull, key)

@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/github/githubtest"
 	"github.com/mrz1836/nilbox/internal/repo"
@@ -469,10 +470,10 @@ type gitHubClient struct {
 }
 
 func (g gitHubClient) SecurityAlerts(
-	ctx context.Context, repos []repo.Name, fixBranches map[string][]string,
+	ctx context.Context, repos []repo.Name, fixBranches map[string][]string, pulls map[string][]int,
 ) (map[string]github.RepoAlerts, error) {
 	return withToken(ctx, g.tokens, func(tok github.Token) (map[string]github.RepoAlerts, error) {
-		return g.client.SecurityAlerts(ctx, tok, repos, fixBranches)
+		return g.client.SecurityAlerts(ctx, tok, repos, fixBranches, pulls)
 	})
 }
 
@@ -614,11 +615,11 @@ func (f *fakeItems) set(pulls ...InboxPull) {
 // fakeSessions is the agent sessions running a test gives the service.
 type fakeSessions struct {
 	mu   sync.Mutex
-	live []LiveSession
+	live []AgentSession
 	err  error
 }
 
-func (f *fakeSessions) Live(context.Context) ([]LiveSession, error) {
+func (f *fakeSessions) List(context.Context) ([]AgentSession, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -626,7 +627,7 @@ func (f *fakeSessions) Live(context.Context) ([]LiveSession, error) {
 }
 
 // set sets the sessions running.
-func (f *fakeSessions) set(live ...LiveSession) {
+func (f *fakeSessions) set(live ...AgentSession) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -748,9 +749,11 @@ type rig struct {
 	routines  *fakeRoutines
 	notices   *fakeNotices
 	manifests *fakeManifests
+	inbox     *fakeInbox
 	tokens    *githubtest.Tokens
 	clock     *testutil.Clock
 	events    *testutil.Events
+	progress  *testutil.Events
 	logs      *testutil.Logs
 }
 
@@ -765,8 +768,8 @@ func newRig(t *testing.T, clones ...repo.Name) *rig {
 	r := &rig{
 		gh: gh, repos: &fakeRepos{}, settings: &fakeSettings{cfg: securityprefs.Defaults()}, budget: &fakeBudget{},
 		items: &fakeItems{}, live: &fakeSessions{}, routines: &fakeRoutines{on: map[int64]RoutineOn{}},
-		notices: &fakeNotices{}, tokens: githubtest.NewTokens(), clock: testutil.NewClock(start),
-		events: &testutil.Events{}, logs: &testutil.Logs{},
+		notices: &fakeNotices{}, inbox: &fakeInbox{}, tokens: githubtest.NewTokens(), clock: testutil.NewClock(start),
+		events: &testutil.Events{}, progress: &testutil.Events{}, logs: &testutil.Logs{},
 	}
 	r.settings.cfg.Enabled = true
 	r.repos.set(clones, reporules.Rules{Pinned: []string{}, Muted: []string{}})
@@ -789,8 +792,8 @@ func (r *rig) serviceOver(pool *sql.DB) *Service {
 
 	return NewService(Config{
 		Pool: pool, GitHub: r.gitHub, Repos: r.repos, Settings: r.settings, Budget: r.budget, Items: r.items,
-		Sessions: r.live, Routines: r.routines, Notices: r.notices, Manifests: manifests, Clock: r.clock,
-		Events: r.events, Logger: r.logs.Logger(),
+		Sessions: r.live, Routines: r.routines, Notices: r.notices, Manifests: manifests, Inbox: r.inbox, Clock: r.clock,
+		Events: progressApart{rest: r.events, progress: r.progress}, Logger: r.logs.Logger(),
 	})
 }
 
@@ -943,6 +946,45 @@ func withFixPulls(answer gqlRepo, pulls ...string) gqlRepo {
 	return answer
 }
 
+// withNumberedPulls is answer with each pull request the query reads by number, in the
+// order it asks them (p0, p1, ...), each JSON as GitHub answers it (numberedPull, or null).
+func withNumberedPulls(answer gqlRepo, pulls ...string) gqlRepo {
+	var data map[string]json.RawMessage
+	if err := json.Unmarshal(answer.data, &data); err != nil {
+		panic(err)
+	}
+
+	for i, p := range pulls {
+		data["p"+strconv.Itoa(i)] = json.RawMessage(p)
+	}
+
+	encoded, err := json.Marshal(data)
+	if err != nil {
+		panic(err)
+	}
+
+	answer.data = encoded
+
+	return answer
+}
+
+// numberedPull is a pull request read by its number: number, in state, merged at mergedAt
+// ("" for null), its checks' overall state checks ("" for none).
+func numberedPull(number int, state, mergedAt, checks string) string {
+	merged, rollup := "null", "null"
+	if mergedAt != "" {
+		merged = strconv.Quote(mergedAt)
+	}
+
+	if checks != "" {
+		rollup = fmt.Sprintf(`{"state": %q}`, checks)
+	}
+
+	return fmt.Sprintf(`{"number": %d, "state": %q, "mergedAt": %s, `+
+		`"headRefName": "dependabot/go_modules/golang.org/x/net-0.31.0", "statusCheckRollup": %s}`,
+		number, state, merged, rollup)
+}
+
 // fixPullAnswer is a fix branch's answer: its newest pull request, number, in state, merged
 // at mergedAt ("" for null).
 func fixPullAnswer(number int, state, mergedAt string) string {
@@ -1074,4 +1116,44 @@ func secretAlert(number int, typ string) string {
 // list is a REST list of alerts, with etag.
 func list(etag string, alerts ...string) restAnswer {
 	return restAnswer{body: "[" + strings.Join(alerts, ",") + "]", etag: etag}
+}
+
+// fakeInbox is the inbox a test hands the related pull requests it doesn't hold, recording
+// each call's.
+type fakeInbox struct {
+	mu    sync.Mutex
+	reads [][]PullRef
+}
+
+func (f *fakeInbox) ReadPulls(_ context.Context, pulls []PullRef) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.reads = append(f.reads, slices.Clone(pulls))
+
+	return nil
+}
+
+// calls returns the pull requests each call was handed, in order.
+func (f *fakeInbox) calls() [][]PullRef {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.reads)
+}
+
+// progressApart is an event sink that keeps the sweeps' progress apart from the rest, so a
+// test counts what the window is told of the tab apart from how far a sweep got.
+type progressApart struct {
+	rest, progress *testutil.Events
+}
+
+func (p progressApart) Emit(e event.Event) {
+	if _, ok := e.(event.SecurityProgress); ok {
+		p.progress.Emit(e)
+
+		return
+	}
+
+	p.rest.Emit(e)
 }

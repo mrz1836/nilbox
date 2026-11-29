@@ -1,7 +1,7 @@
 Fix security advisory GHSA-2c6m-9xrv-q8fj in acme-org/example-repo: the clone requires golang.org/x/net (Go) at a version the advisory covers, rated high. GitHub shows no Dependabot alert of it on this repository: its Dependabot alerts are off there, or GitHub hasn't raised one yet.
 https://github.com/advisories/GHSA-2c6m-9xrv-q8fj
 
-The advisory covers < 0.31.0 (CVE-2026-12345). The first version that fixes it is 0.31.0. The clone's go.mod requires = 0.30.0, as the app last read it at origin's default branch.
+The advisory covers < 0.31.0 (CVE-2026-12345). The first version that fixes it is 0.31.0. The clone's go.mod requires 0.30.0, as the app last read it at origin's default branch.
 
 You are in a fresh worktree, deps-20261121, on a branch of its own, made from the repository's default branch, so your changes stay out of the main checkout. Make every change and every commit here, on this branch.
 

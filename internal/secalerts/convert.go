@@ -188,7 +188,10 @@ func validity(s string) Validity {
 
 // alertPull converts a pull request an alert's read names.
 func alertPull(p github.AlertPull) *Pull {
-	return &Pull{Number: p.Number, State: pullState(p.State), MergedAt: formatTime(timeOrNil(p.MergedAt)), HeadRef: p.HeadRef}
+	return &Pull{
+		Number: p.Number, State: pullState(p.State), MergedAt: formatTime(timeOrNil(p.MergedAt)), HeadRef: p.HeadRef,
+		Checks: p.Checks,
+	}
 }
 
 // pullState maps GitHub's state of a pull request: OPEN, CLOSED, or MERGED; anything else
@@ -228,4 +231,25 @@ func timeOrNil(t time.Time) *time.Time {
 	u := t.UTC()
 
 	return &u
+}
+
+// RequirementWords is what a manifest requires, as a Dependabot alert's
+// vulnerableRequirements says it, as people read it: an exact version without GitHub's
+// "=" ("= v0.3.7" reads "v0.3.7"), and anything else, a range or a constraint, as GitHub
+// writes it (">= 1.0.0, < 1.2.3", "^4.1.0"). The window words it the same way
+// (requirementWords in lib/security.ts).
+func RequirementWords(requirements string) string {
+	words := strings.TrimSpace(requirements)
+
+	version, exact := strings.CutPrefix(words, "=")
+	if !exact {
+		return words
+	}
+
+	version = strings.TrimSpace(version)
+	if version == "" || strings.ContainsAny(version, " ,<>=!~^|") {
+		return words
+	}
+
+	return version
 }

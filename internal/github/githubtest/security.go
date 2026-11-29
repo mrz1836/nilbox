@@ -56,11 +56,21 @@ func SecurityFixBranches() map[string][]string {
 	}
 }
 
+// SecurityPullNumbers are the pull requests SecurityAlertsAnswer answers by number, by
+// repository key: acme-org/example-repo's Dependabot pull request #12, open, its checks
+// failing, which its alert still names; #13, merged, which no alert's update names any
+// more; and #404, which GitHub can't find (p0 to p2).
+func SecurityPullNumbers() map[string][]int {
+	return map[string][]int{"acme-org/example-repo": {12, 13, 404}}
+}
+
 // SecurityAlertsAnswer is GitHub's answer to one SecurityAlerts query about
-// SecurityRepos, with SecurityFixBranches. Its first repository's alerts are a high one on
-// a runtime dependency with Dependabot's pull request open, a critical one on a
-// development dependency Dependabot couldn't update, and a low one with no patched version
-// and nothing from Dependabot.
+// SecurityRepos, with SecurityFixBranches and SecurityPullNumbers. Its first repository's
+// alerts are a high one on a runtime dependency with Dependabot's pull request open, its
+// checks failing, a critical one on a development dependency Dependabot couldn't update,
+// and a low one with no patched version and nothing from Dependabot; its fix branches'
+// pull requests are a merged one, its checks passing and approved, and an open one, its
+// checks running and its review required.
 func SecurityAlertsAnswer() []byte {
 	return []byte(strings.Replace(securityAlertsAnswer, busyAlertsMarker, busyAlerts(), 1))
 }
@@ -161,7 +171,10 @@ const securityAlertsAnswer = `{
                                 "number": 12,
                                 "state": "OPEN",
                                 "mergedAt": null,
-                                "headRefName": "dependabot/go_modules/golang.org/x/net-0.31.0"
+                                "headRefName": "dependabot/go_modules/golang.org/x/net-0.31.0",
+                                "statusCheckRollup": {
+                                    "state": "FAILURE"
+                                }
                             },
                             "error": null
                         }
@@ -242,7 +255,11 @@ const securityAlertsAnswer = `{
                         "number": 45,
                         "state": "MERGED",
                         "mergedAt": "2026-11-21T12:18:02Z",
-                        "isCrossRepository": false
+                        "isCrossRepository": false,
+                        "statusCheckRollup": {
+                            "state": "SUCCESS"
+                        },
+                        "reviewDecision": "APPROVED"
                     }
                 ]
             },
@@ -252,13 +269,34 @@ const securityAlertsAnswer = `{
                         "number": 46,
                         "state": "OPEN",
                         "mergedAt": null,
-                        "isCrossRepository": false
+                        "isCrossRepository": false,
+                        "statusCheckRollup": {
+                            "state": "PENDING"
+                        },
+                        "reviewDecision": "REVIEW_REQUIRED"
                     }
                 ]
             },
             "f2": {
                 "nodes": []
-            }
+            },
+            "p0": {
+                "number": 12,
+                "state": "OPEN",
+                "mergedAt": null,
+                "headRefName": "dependabot/go_modules/golang.org/x/net-0.31.0",
+                "statusCheckRollup": {
+                    "state": "FAILURE"
+                }
+            },
+            "p1": {
+                "number": 13,
+                "state": "MERGED",
+                "mergedAt": "2026-11-28T04:58:11Z",
+                "headRefName": "dependabot/npm_and_yarn/web/example-yaml-2.4.1",
+                "statusCheckRollup": null
+            },
+            "p2": null
         },
         "e0": {
             "hasVulnerabilityAlertsEnabled": true
@@ -417,6 +455,20 @@ const securityAlertsAnswer = `{
                 }
             ],
             "message": "Could not resolve to a Repository with the name 'acme-org/gone-repo'."
+        },
+        {
+            "type": "NOT_FOUND",
+            "path": [
+                "r0",
+                "p2"
+            ],
+            "locations": [
+                {
+                    "line": 9,
+                    "column": 5
+                }
+            ],
+            "message": "Could not resolve to a PullRequest with the number of 404."
         },
         {
             "type": "FORBIDDEN",

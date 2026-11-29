@@ -42,12 +42,13 @@ type secalertsGitHub struct {
 	client *github.Client
 }
 
-// SecurityAlerts reads Dependabot's alerts of repos, with the pull requests of fixBranches.
+// SecurityAlerts reads Dependabot's alerts of repos, with the pull requests of fixBranches
+// and those pulls names by number.
 func (g secalertsGitHub) SecurityAlerts(
-	ctx context.Context, repos []repo.Name, fixBranches map[string][]string,
+	ctx context.Context, repos []repo.Name, fixBranches map[string][]string, pulls map[string][]int,
 ) (map[string]github.RepoAlerts, error) {
 	got, err := github.WithToken(ctx, g.tokens, func(tok github.Token) (map[string]github.RepoAlerts, error) {
-		return g.client.SecurityAlerts(ctx, tok, repos, fixBranches)
+		return g.client.SecurityAlerts(ctx, tok, repos, fixBranches, pulls)
 	})
 
 	return got, securitySignedOut(err)
@@ -247,6 +248,35 @@ func (i secalertsItems) Pulls(ctx context.Context) ([]secalerts.InboxPull, error
 	return inboxPulls(snap), nil
 }
 
+// inboxRefresher is the inbox's whole refresh: *inbox.Service.
+type inboxRefresher interface {
+	Refresh(ctx context.Context) (inbox.Snapshot, error)
+}
+
+// secalertsInbox has the inbox read now the related pull requests the Security tab found
+// that it doesn't hold (secalerts.Inbox), each handed once while it is open: one refresh of
+// the inbox, however many are handed, joining one already running. The inbox has no read
+// of a pull request it doesn't hold, and only its searches tell which of its lists one
+// belongs to, so a refresh is the read that lands one the user is asked to review or is
+// assigned at once, with its card, its arrival, and its chip, rather than at the next
+// timed refresh; one that isn't the user's stays out.
+type secalertsInbox struct {
+	inbox inboxRefresher
+}
+
+// ReadPulls refreshes the inbox once, for every pull request of pulls.
+func (i secalertsInbox) ReadPulls(ctx context.Context, pulls []secalerts.PullRef) error {
+	if len(pulls) == 0 || i.inbox == nil {
+		return nil
+	}
+
+	if _, err := i.inbox.Refresh(ctx); err != nil {
+		return fmt.Errorf("refresh the inbox for the pull requests the Security tab found: %w", err)
+	}
+
+	return nil
+}
+
 // inboxPulls are snap's pull requests, each once.
 func inboxPulls(snap inbox.Snapshot) []secalerts.InboxPull {
 	out := []secalerts.InboxPull{}
@@ -276,37 +306,34 @@ func inboxPulls(snap inbox.Snapshot) []secalerts.InboxPull {
 	return out
 }
 
-// secalertsSessions reads the agent sessions running for the Security tab's rows
-// (secalerts.Sessions): those the sessions follow that haven't ended, none while the app
-// doesn't follow them, each in its absolute folder.
+// secalertsSessions reads the agent sessions for the Security tab's rows
+// (secalerts.Sessions): every one the sessions list, newest first, those that ended lately
+// included, none while the app doesn't follow them, each in its absolute folder, with
+// whether its agent is at work (activeSession).
 type secalertsSessions struct {
 	sessions *sessions.Service
 	home     string
 }
 
-// Live returns the sessions that haven't ended.
-func (s secalertsSessions) Live(ctx context.Context) ([]secalerts.LiveSession, error) {
+// List returns the sessions the sessions list.
+func (s secalertsSessions) List(ctx context.Context) ([]secalerts.AgentSession, error) {
 	snap, err := s.sessions.List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read the agent sessions: %w", err)
 	}
 
-	return liveSessions(snap, s.home), nil
+	return agentSessions(snap, s.home), nil
 }
 
-// liveSessions are snap's sessions that haven't ended, their folders with ~ expanded from
+// agentSessions are snap's sessions, newest first, their folders with ~ expanded from
 // home; none while the app doesn't follow sessions.
-func liveSessions(snap sessions.Snapshot, home string) []secalerts.LiveSession {
-	out := []secalerts.LiveSession{}
+func agentSessions(snap sessions.Snapshot, home string) []secalerts.AgentSession {
+	out := []secalerts.AgentSession{}
 	if !snap.Following {
 		return out
 	}
 
 	for _, s := range snap.Sessions {
-		if !s.State.Live() {
-			continue
-		}
-
 		dir, err := paths.ExpandHome(s.Dir, home)
 		if err != nil {
 			dir = s.Dir
@@ -314,13 +341,30 @@ func liveSessions(snap sessions.Snapshot, home string) []secalerts.LiveSession {
 
 		owner, name, _ := strings.Cut(s.Repo, "/")
 		since, _ := time.Parse(time.RFC3339, s.StateAt)
-		out = append(out, secalerts.LiveSession{
+		out = append(out, secalerts.AgentSession{
 			ID: s.ID, Agent: s.Agent, ItemID: s.ItemID, Repo: repo.Name{Owner: owner, Repo: name}, Number: s.Number,
-			Dir: dir, NeedsYou: s.State.NeedsYou(), Since: since, CanFocus: s.CanFocus,
+			Dir: dir, Active: activeSession(s.State), NeedsYou: s.State.NeedsYou(), Ended: !s.State.Live(), Since: since,
+			CanFocus: s.CanFocus,
 		})
 	}
 
 	return out
+}
+
+// activeSession reports a session whose agent is at work or waits for the user, which keeps
+// a fix's row Fixing: starting, working, needing an approval or an answer, or running where
+// it can't be asked how it is. One idle, failed, or ended isn't: the row falls through to
+// its pull request.
+func activeSession(state sessions.State) bool {
+	switch state {
+	case sessions.StateStarting, sessions.StateWorking, sessions.StateNeedsApproval, sessions.StateNeedsInput,
+		sessions.StateUnknown:
+		return true
+	case sessions.StateIdle, sessions.StateFailed, sessions.StateEnded:
+		return false
+	default:
+		return false
+	}
 }
 
 // secalertsRoutines reads what Autopilot does on the Security tab's related pull requests

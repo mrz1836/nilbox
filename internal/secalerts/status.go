@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mrz1836/nilbox/internal/clock"
+	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/textutil"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
@@ -68,6 +69,11 @@ type Status struct {
 	// HeldUntil is when the REST budget the code and secret scanning reads waited for
 	// refills, as RFC 3339, "" when the last sweep waited for none.
 	HeldUntil string `json:"heldUntil"`
+
+	// Progress is how far the sweep reading now has got, as event.SecurityProgress tells it
+	// while it runs, so a window opened meanwhile shows where it stands: null while none
+	// reads.
+	Progress *event.SecurityProgress `json:"progress"`
 }
 
 // ListStatus is what the sweeps learned of one list across the repositories they read:
@@ -144,6 +150,7 @@ func (s *Service) status(ctx context.Context) (Status, error) {
 	s.mu.Unlock()
 
 	out.Sweeping = len(s.running) > 0 || pending
+	out.Progress = s.progressNow()
 	out.Error = uierr.Message(sweepErr)
 	out.Open = n.open
 	out.HeldUntil = zeroOrFormat(heldUntil)

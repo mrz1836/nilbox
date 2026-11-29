@@ -84,7 +84,11 @@ func (s *Service) sweepWith(ctx context.Context, opts sweepOpts) error {
 	}
 
 	run := &sweepRun{s: s, cfg: cfg, full: opts.full, first: opts.first, only: opts.only, now: s.now()}
+	run.progress = s.startProgress(opts.only != nil)
 	err = run.do(swept)
+
+	// The progress ends before the window hears the sweep ended, so none follows that.
+	s.endProgress(run.progress)
 
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -157,6 +161,15 @@ func (s *Service) finish(ctx context.Context, run *sweepRun, err error) {
 	if len(run.changes.merged) > 0 && s.onMerged != nil {
 		s.onMerged(run.changes.merged)
 	}
+
+	pulls, pullsErr := s.unheldPulls(ctx)
+
+	switch {
+	case pullsErr != nil:
+		s.logger.WarnContext(ctx, "could not tell which related pull requests the inbox doesn't hold", "error", pullsErr)
+	case len(pulls) > 0 && s.onPulls != nil:
+		s.onPulls(pulls)
+	}
 }
 
 // tell tells the window what the tab shows changed: the alerts and cards as stored now,
@@ -181,6 +194,9 @@ type sweepRun struct {
 	first bool
 	only  map[string][]Kind
 	now   time.Time
+
+	// progress is how far it has got, which the window hears.
+	progress *sweepProgress
 
 	// fixes are the kinds of the fixes not yet resolved on each repository, by its key, as
 	// the sweep began.
@@ -213,6 +229,8 @@ func (r *sweepRun) do(ctx context.Context) error {
 // pinned repositories read, the clones followed before kept, and the listing's failure
 // returned.
 func (r *sweepRun) doAll(ctx context.Context) error {
+	r.progress.start(event.SecurityFindingRepos, 0)
+
 	set, rules, complete, failure, err := r.s.readSet(ctx)
 	if err != nil {
 		return err
@@ -333,15 +351,18 @@ func (r *sweepRun) onlyMembers(caps map[capKey]capRow, kind Kind) []member {
 	return out
 }
 
-// noted records one read that failed, with its words.
-func (r *sweepRun) noted(problem string) {
+// noted records one read of name that failed, with its words, for the log and the
+// progress.
+func (r *sweepRun) noted(name repo.Name, problem string) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
 	r.failed++
+
 	if r.firstProblem == "" {
-		r.firstProblem = problem
+		r.firstProblem = name.String() + ": " + problem
 	}
+	r.mu.Unlock()
+
+	r.progress.fail(name, problem, r.now)
 }
 
 // counted adds what one read changed, once it is stored.
@@ -390,7 +411,14 @@ func (r *sweepRun) readDependabot(ctx context.Context, set []member, caps map[ca
 		return err
 	}
 
-	answers, err := r.s.gh.SecurityAlerts(ctx, names(asked), branches)
+	pulls, err := r.s.dependabotPullNumbers(ctx, asked)
+	if err != nil {
+		return err
+	}
+
+	r.progress.start(event.SecurityDependabot, len(asked))
+
+	answers, err := r.s.gh.SecurityAlerts(ctx, names(asked), branches, pulls)
 
 	switch {
 	case errors.Is(err, github.ErrScopeRefused):
@@ -408,6 +436,8 @@ func (r *sweepRun) readDependabot(ctx context.Context, set []member, caps map[ca
 				return err
 			}
 		}
+
+		r.progress.add(1)
 	}
 
 	return nil
@@ -457,7 +487,7 @@ func (r *sweepRun) applyDependabot(ctx context.Context, name repo.Name, a github
 
 	c = dependabotCap(c, name, a, len(rows) > 0, r.now)
 	if !c.read.readable() {
-		r.noted(name.String() + ": " + c.problem)
+		r.noted(name, c.problem)
 	}
 
 	var changed tally
@@ -494,6 +524,11 @@ func (r *sweepRun) storeDependabot(
 	ctx context.Context, q *queries.Queries, name repo.Name, a github.RepoAlerts, rows []alertRow, first bool,
 ) (tally, error) {
 	complete := !a.Partial && !a.Truncated && a.Enabled != github.AlertsTurnedOff
+
+	rows, err := keepPulls(ctx, q, name, rows, a.Pulls)
+	if err != nil {
+		return tally{}, err
+	}
 
 	changed, err := reconcile(ctx, q, name, KindDependabot, rows, complete, everyGroup, r.now, first)
 	if err != nil {
@@ -629,6 +664,7 @@ func recordFixPull(ctx context.Context, q *queries.Queries, fix fixRow, p github
 
 	err := q.SetFixPull(ctx, queries.SetFixPullParams{
 		PRNumber: int64(pull.Number), PRState: string(pull.State), MergedAt: timeOrNil(p.MergedAt), PRClosedAt: closedAt,
+		PRChecks: p.Checks, PRReview: p.Review,
 		RepoOwner: fix.repo.Owner, RepoName: fix.repo.Repo, TaskBranch: fix.branch,
 	})
 	if err != nil {
@@ -688,6 +724,113 @@ func (s *Service) fixBranches(ctx context.Context, set []member) (map[string][]s
 	for _, f := range rows {
 		if key := repoOf(f.RepoOwner, f.RepoName).Key(); in[key] {
 			out[key] = append(out[key], f.TaskBranch)
+		}
+	}
+
+	return out, nil
+}
+
+// dependabotPullNumbers returns, by repository key, the Dependabot pull requests the open
+// alerts of the repositories of set last named that were still open then, for Dependabot's
+// query to read by their numbers (an object each, no connection): an alert's update may
+// stop naming its pull request once it merged, before GitHub closes the alert, and the read
+// still learns that it merged (keepPulls). One merged or closed is known for good.
+func (s *Service) dependabotPullNumbers(ctx context.Context, set []member) (map[string][]int, error) {
+	rows, err := s.q.ListDependabotPulls(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read the Dependabot pull requests named: %w", err)
+	}
+
+	in := make(map[string]bool, len(set))
+	for _, m := range set {
+		in[m.name.Key()] = true
+	}
+
+	out := map[string][]int{}
+
+	for _, row := range rows {
+		key := repoOf(row.RepoOwner, row.RepoName).Key()
+		if !in[key] {
+			continue
+		}
+
+		pull, ok, err := storedPull(row.DependabotPR)
+		if err != nil {
+			return nil, fmt.Errorf("read alert %d of %s/%s: %w", row.Number, row.RepoOwner, row.RepoName, err)
+		}
+
+		if ok && pull.Number > 0 && pull.State == PullOpen && !slices.Contains(out[key], pull.Number) {
+			out[key] = append(out[key], pull.Number)
+		}
+	}
+
+	return out, nil
+}
+
+// storedPull decodes an alert's stored Dependabot pull request, raw; ok is false for none.
+func storedPull(raw *string) (pull Pull, ok bool, err error) {
+	if raw == nil {
+		return Pull{}, false, nil
+	}
+
+	if pull, err = store.DecodeJSON[Pull](*raw); err != nil {
+		return Pull{}, false, err
+	}
+
+	return pull, true, nil
+}
+
+// keepPulls is rows, the alerts a listed Dependabot read of r found open, each with the
+// Dependabot pull request it last named, as stored through q, kept when its update no
+// longer names one, as once that pull request merged and before GitHub closed the alert,
+// and then as byNumber, the read of it by its number, says it stands now; so the row reads
+// it merged and waiting for GitHub, never to do again, and its merge has the repository
+// read again. A pull request the update names is taken as it says.
+func keepPulls(
+	ctx context.Context, q *queries.Queries, r repo.Name, rows []alertRow, byNumber map[int]github.AlertPull,
+) ([]alertRow, error) {
+	was, err := lastNamed(ctx, q, r)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range rows {
+		prev := was[rows[i].number]
+		if rows[i].pull != nil || prev == nil || prev.Number <= 0 {
+			continue
+		}
+
+		kept := *prev
+		if p, read := byNumber[kept.Number]; read {
+			kept = *alertPull(p)
+		}
+
+		rows[i].pull = &kept
+	}
+
+	return rows, nil
+}
+
+// lastNamed returns, by alert number, the Dependabot pull request each of r's stored
+// Dependabot alerts last named, as stored through q.
+func lastNamed(ctx context.Context, q *queries.Queries, r repo.Name) (map[int]*Pull, error) {
+	stored, err := q.ListRepoAlerts(ctx, queries.ListRepoAlertsParams{
+		RepoOwner: r.Owner, RepoName: r.Repo, Kind: string(KindDependabot),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read the stored Dependabot alerts of %s: %w", r, err)
+	}
+
+	out := make(map[int]*Pull, len(stored))
+
+	for _, a := range stored {
+		pull, ok, decodeErr := storedPull(a.DependabotPR)
+		if decodeErr != nil {
+			return nil, fmt.Errorf("read alert %d of %s: %w", a.Number, r, decodeErr)
+		}
+
+		if ok {
+			out[int(a.Number)] = &pull
 		}
 	}
 

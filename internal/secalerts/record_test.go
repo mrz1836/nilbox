@@ -33,9 +33,9 @@ func (r *rig) launched(alert string) LaunchedFix {
 }
 
 // fixSession is the agent session a fix's launch started in its task worktree, on repo.
-func (r *rig) fixSession(on repo.Name) LiveSession {
-	return LiveSession{
-		ID: "s-fix", Agent: "claude", Repo: on, Dir: launchedWorktree, Since: r.clock.Now(), CanFocus: true,
+func (r *rig) fixSession(on repo.Name) AgentSession {
+	return AgentSession{
+		ID: "s-fix", Agent: "claude", Repo: on, Dir: launchedWorktree, Since: r.clock.Now(), CanFocus: true, Active: true,
 	}
 }
 

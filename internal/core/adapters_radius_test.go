@@ -44,7 +44,7 @@ func radiusOther() repo.Name {
 type radiusGitHub struct{}
 
 func (radiusGitHub) SecurityAlerts(
-	_ context.Context, repos []repo.Name, _ map[string][]string,
+	_ context.Context, repos []repo.Name, _ map[string][]string, _ map[string][]int,
 ) (map[string]github.RepoAlerts, error) {
 	out := map[string]github.RepoAlerts{}
 

@@ -949,8 +949,9 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// what is already happening about each alert from the inbox's pull requests, the
 	// sessions, and Autopilot, all local; what a sweep finds new or fixed is told through
 	// the notifications; a pull request the inbox sees merge reaches it through the
-	// inbox's outcomes; and a Go advisory's blast radius reads the clones' Go requirements
-	// from the Deps page's own read of the clones.
+	// inbox's outcomes; a Go advisory's blast radius reads the clones' Go requirements
+	// from the Deps page's own read of the clones; and a related pull request a sweep finds
+	// that the inbox doesn't hold has the inbox refresh once.
 	security := secalerts.NewService(secalerts.Config{
 		Pool: pool, GitHub: secalertsGitHub{tokens: tokens, client: client},
 		Repos: secalertsRepos{
@@ -963,6 +964,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Routines:  secalertsRoutines{routines: routines, autopilot: autopilotPrefs{prefs: prefsstore.New(pool, opts.Clock)}},
 		Notices:   secalertsNotices{dispatcher: dispatcher, logger: logger},
 		Manifests: secalertsManifests{deps: depsPage},
+		Inbox:     secalertsInbox{inbox: inboxSvc},
 		Home:      opts.Home, Clock: opts.Clock, Events: opts.Events, Logger: logger,
 	})
 	securitySweeper := secalerts.NewSweeper(security)

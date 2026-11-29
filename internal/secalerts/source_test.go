@@ -60,9 +60,9 @@ func sampleSource(t *testing.T) (*Source, *memGitHub) {
 	repos.set([]repo.Name{sampleRepo()}, reporules.Rules{Pinned: []string{}, Muted: []string{}})
 
 	live := &fakeSessions{}
-	live.set(LiveSession{
+	live.set(AgentSession{
 		ID: "sample-session", Agent: "claude", Repo: sampleRepo(), Dir: "/work/sample-repo-sec-example-lib",
-		Since: start.Add(-4 * time.Minute),
+		Since: start.Add(-4 * time.Minute), Active: true,
 	})
 
 	return &Source{

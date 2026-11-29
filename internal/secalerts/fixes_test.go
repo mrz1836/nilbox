@@ -233,8 +233,8 @@ func TestTheRowsReadWhatIsHappeningAboutTheirAlerts(t *testing.T) {
 	r.gh.setGQL(exampleRepo(), listedWith(true, 1, false, depAlert(1, netGHSA, "HIGH", "golang.org/x/net")))
 	r.gh.setGQL(other, listedWith(true, 1, false, depAlertWith(1, netGHSA, "HIGH", "golang.org/x/net", "RUNTIME",
 		dependabotFailed("Dependabot can't update golang.org/x/net within the module's constraints"))))
-	r.live.set(LiveSession{
-		ID: "s-fix", Agent: "claude", Repo: exampleRepo(), Dir: fixWorktree, Since: r.clock.Now(), CanFocus: true,
+	r.live.set(AgentSession{
+		ID: "s-fix", Agent: "claude", Repo: exampleRepo(), Dir: fixWorktree, Since: r.clock.Now(), CanFocus: true, Active: true,
 	})
 	r.sweep(t)
 

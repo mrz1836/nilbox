@@ -205,6 +205,42 @@ const (
 	PullMerged PullState = "merged"
 )
 
+// ChecksState is where a related pull request's checks stand, in a word: from the inbox's
+// read while it holds the pull request, else from the sweep's (Dependabot's pull request,
+// or a fix's from its branch).
+type ChecksState string
+
+// Where a pull request's checks stand.
+const (
+	// ChecksPassing is every check passing (GitHub's SUCCESS).
+	ChecksPassing ChecksState = "passing"
+
+	// ChecksFailing is a check that failed or errored (FAILURE or ERROR), which offers Fix
+	// checks on the pull request.
+	ChecksFailing ChecksState = "failing"
+
+	// ChecksRunning is checks still running or expected (PENDING or EXPECTED).
+	ChecksRunning ChecksState = "running"
+
+	// ChecksNone is a pull request with no checks, or whose checks no read has said yet.
+	ChecksNone ChecksState = "none"
+)
+
+// checksState maps GitHub's overall result of a pull request's checks (statusCheckRollup's
+// state, or the inbox's read of it): none for "" and for a word this build doesn't know.
+func checksState(word string) ChecksState {
+	switch strings.ToUpper(word) {
+	case "SUCCESS":
+		return ChecksPassing
+	case "FAILURE", "ERROR":
+		return ChecksFailing
+	case "PENDING", "EXPECTED":
+		return ChecksRunning
+	default:
+		return ChecksNone
+	}
+}
+
 // TargetOf is what a triage target sets aside: a whole card, or one alert.
 type TargetOf string
 

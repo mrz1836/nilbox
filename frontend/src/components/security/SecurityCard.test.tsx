@@ -15,6 +15,7 @@ vi.mock('../../platform', () => import('../../test/platform').then((fake) => fak
 // pull is a pull request related to an alert, numbered number, related by by.
 function pull(number: number, by: SecurityPull['by'], overrides: Partial<SecurityPull> = {}): SecurityPull {
   return {
+    repo: 'acme-org/example-repo',
     number,
     url: `https://github.com/acme-org/example-repo/pull/${String(number)}`,
     state: 'open',
@@ -23,6 +24,7 @@ function pull(number: number, by: SecurityPull['by'], overrides: Partial<Securit
     itemId: 0,
     title: '',
     checks: '',
+    checksState: 'none',
     checksFailing: false,
     review: '',
     autoMergePending: false,
@@ -102,7 +104,15 @@ describe('SecurityCardView', () => {
 
   it('is blue, an agent’s move, while a fix runs, with its session beside the next move', async () => {
     const running = ctx('fixing', {
-      session: { id: 's1', agent: 'claude', needsYou: false, since: isoAgo({ m: 4 }), canFocus: true },
+      session: {
+        id: 's1',
+        agent: 'claude',
+        active: true,
+        needsYou: false,
+        ended: false,
+        since: isoAgo({ m: 4 }),
+        canFocus: true,
+      },
     })
     showCard(securityCard({ rows: [rowIn('api', running)], states: [{ state: 'fixing', count: 1 }], toDo: 0 }))
 
@@ -304,7 +314,15 @@ describe('SecurityCardView’s rows', () => {
           rowIn(
             'api',
             ctx('fixing', {
-              session: { id: 's1', agent: 'claude', needsYou: false, since: isoAgo({ m: 4 }), canFocus: true },
+              session: {
+                id: 's1',
+                agent: 'claude',
+                active: true,
+                needsYou: false,
+                ended: false,
+                since: isoAgo({ m: 4 }),
+                canFocus: true,
+              },
             }),
           ),
         ],

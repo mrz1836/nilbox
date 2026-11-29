@@ -41,7 +41,7 @@ type memGitHub struct {
 }
 
 func (g *memGitHub) SecurityAlerts(
-	_ context.Context, repos []repo.Name, _ map[string][]string,
+	_ context.Context, repos []repo.Name, _ map[string][]string, _ map[string][]int,
 ) (map[string]github.RepoAlerts, error) {
 	g.queries.Add(1)
 
@@ -217,7 +217,8 @@ func newBubbleRig(t *testing.T, clones ...repo.Name) *bubbleRig {
 	r.repos.set(clones, reporules.Rules{Pinned: []string{}, Muted: []string{}})
 
 	r.svc = NewService(Config{
-		Pool: testutil.DB(t), GitHub: r.gh, Repos: r.repos, Settings: r.settings, Events: r.events, Logger: r.logs.Logger(),
+		Pool: testutil.DB(t), GitHub: r.gh, Repos: r.repos, Settings: r.settings,
+		Events: progressApart{rest: r.events, progress: &testutil.Events{}}, Logger: r.logs.Logger(),
 	})
 
 	return r
@@ -410,7 +411,7 @@ func TestTheSweeperFollowsTheRulesAtOnceAndAsksGitHubNothing(t *testing.T) {
 
 		defer stop()
 
-		synctest.Wait()
+		r.toldAtLeast(t, 1) // the first sweep ended
 		require.Equal(t, 2, r.statusOf(t).Repos)
 
 		told := r.events.Count()
@@ -432,6 +433,25 @@ func TestTheSweeperFollowsTheRulesAtOnceAndAsksGitHubNothing(t *testing.T) {
 		assert.Equal(t, ReadUnread, caps[capKey{repo: pinned.Key(), list: ListCodeScanning}].read,
 			"the pinned one is read by the next sweep")
 	})
+}
+
+// toldAtLeast waits, on the bubble's clock, until the window was told n times: a sweep's
+// REST reads write in parallel, and while each waits for the database in its busy handler,
+// a sleep, synctest.Wait can find them all asleep and return before the sweep has ended.
+func (r *bubbleRig) toldAtLeast(t *testing.T, n int) {
+	t.Helper()
+
+	for range 10_000 {
+		synctest.Wait()
+
+		if r.events.Count() >= n {
+			return
+		}
+
+		time.Sleep(time.Millisecond)
+	}
+
+	require.Failf(t, "not told", "the window was told %d times, not %d", r.events.Count(), n)
 }
 
 // statusOf returns the rig's status, which must read.

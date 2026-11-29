@@ -109,6 +109,12 @@ type Card struct {
 	// (Row.Blast), after the alerts of their level.
 	Rows []Row `json:"rows"`
 
+	// Sessions and Pulls are its rows' (Row.Sessions, Row.Pulls), in the order of its rows,
+	// each once, every pull request naming its repository: what its next move and session
+	// tag show. Never nil.
+	Sessions []SessionContext `json:"sessions"`
+	Pulls    []PullContext    `json:"pulls"`
+
 	// Blast is what a Go advisory's card says of the clones checked for the repositories
 	// without an alert of it (its blast radius: when they were read, how many were checked,
 	// and those left out), nil for any other card, before the clones were read, and on a
@@ -195,6 +201,17 @@ type Row struct {
 	// GitHub shows them to admins alone, so what is open there isn't known, never none.
 	AdminOnly []List `json:"adminOnly"`
 
+	// Sessions are the agent sessions of the fixes launched for its alerts there, each in
+	// its fix's task worktree, newest first, those that ended lately included, never nil:
+	// what its session tag and panel show beside whatever state it is in (a fix's row is
+	// Fixing only while one is Active), which the window finds by ID in its own list of the
+	// sessions, as an inbox card finds its item's. Pulls are its related pull requests (the
+	// fix's, Dependabot's, and those that bump the package), each once, with where each
+	// stands (its checks and review included) and, for one the inbox holds, its item, which
+	// a click opens in the review sheet; never nil.
+	Sessions []SessionContext `json:"sessions"`
+	Pulls    []PullContext    `json:"pulls"`
+
 	// Blast is a row no alert of GitHub's is behind, which the clones alone raise on a Go
 	// advisory's card: a repository with no open alert of it whose clone requires its
 	// package at a version it covers, its key for a fix's launch and each go.mod that does;
@@ -256,6 +273,10 @@ type Pull struct {
 
 	// HeadRef is its head branch.
 	HeadRef string `json:"headRef"`
+
+	// Checks is GitHub's overall result of its checks as the sweep last read it (SUCCESS,
+	// FAILURE, ERROR, PENDING, or EXPECTED), "" for none or before a read said.
+	Checks string `json:"checks"`
 }
 
 // DependabotError is why Dependabot couldn't open a pull request for an alert, in its own
@@ -610,6 +631,7 @@ func buildCard(key string, alerts []shownAlert, at place, p placing) Card {
 	card.NewestAt, card.FirstSeenAt = clock.Format(newest.newestAt()), clock.Format(first)
 	card.DevelopmentOnly = devOnly
 	describeCard(&card, newest.row.fields)
+	sumWork(&card)
 
 	if t, ok := activeTriage(p.triage, TargetCard, key, p.now); ok && t.place() == at {
 		card.SnoozedUntil, card.DismissedAt = t.times()
@@ -650,6 +672,7 @@ func withRadius(card *Card, c cardRadius, at place, p placing) {
 	card.States = stateCounts(card.Rows)
 	card.ToDo = len(slices.DeleteFunc(slices.Clone(card.Rows), func(r Row) bool { return !r.State.Asks() }))
 	card.Asks = slices.ContainsFunc(card.Rows, Row.Counts)
+	sumWork(card)
 }
 
 // describeCard sets the card's title and its kind's part, from f, its newest alert's
@@ -680,7 +703,8 @@ func buildRow(alerts []shownAlert, at place, p placing) Row {
 	first := alerts[0]
 	row := Row{
 		Owner: first.repo.Owner, Name: first.repo.Repo, Alerts: make([]Alert, 0, len(alerts)), Read: ReadUnread,
-		Pinned: p.rules.IsPinned(first.repo), AdminOnly: p.adminOnlyOf(first.repo),
+		Pinned: p.rules.IsPinned(first.repo), AdminOnly: p.adminOnlyOf(first.repo), Sessions: []SessionContext{},
+		Pulls: []PullContext{},
 	}
 
 	if c, ok := p.caps[capKey{repo: first.repo.Key(), list: first.list()}]; ok {
@@ -712,6 +736,7 @@ func buildRow(alerts []shownAlert, at place, p placing) Row {
 
 	pulls := facts.relatedPulls(alerts)
 	stateRow(&row, facts.rowContexts(alerts, pulls, at, p), p.now)
+	facts.setWork(&row, alerts, pulls)
 
 	for _, pull := range pulls {
 		facts.relate(first.repo, pull, first.cardKey())

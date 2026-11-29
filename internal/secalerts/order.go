@@ -216,6 +216,8 @@ func narrowCard(c Card, row Row) Card {
 		out.FirstSeenAt = first
 	}
 
+	sumWork(&out)
+
 	return out
 }
 

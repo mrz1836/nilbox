@@ -35,7 +35,9 @@ type ownGitHub struct {
 	calls atomic.Int32
 }
 
-func (g *ownGitHub) SecurityAlerts(_ context.Context, repos []repo.Name, _ map[string][]string) (map[string]github.RepoAlerts, error) {
+func (g *ownGitHub) SecurityAlerts(
+	_ context.Context, repos []repo.Name, _ map[string][]string, _ map[string][]int,
+) (map[string]github.RepoAlerts, error) {
 	g.calls.Add(1)
 
 	out := map[string]github.RepoAlerts{}
@@ -263,6 +265,31 @@ func TestTheSampleAlertsShowEveryKindAndStateAskingGitHubNothing(t *testing.T) {
 	assert.Equal(t, []string{"dependabot:GHSA-samp-0003-jwt0@octo-user/notes"}, states[secalerts.RowMaybeFixed],
 		"a clone behind GitHub with no alert, which may already be fixed")
 
+	fixing := rowOn(t, view, "dependabot:GHSA-samp-0001-net0", "api")
+	assert.Equal(t, secalerts.RowFixing, fixing.State, "a fix's session at work")
+	require.NotNil(t, fixing.Context.Pull)
+	assert.Equal(t, 77, fixing.Context.Pull.Number, "its pull request known while the session is still open")
+
+	idle := rowOn(t, view, "code-scanning:CodeQL/js/xss", "web")
+	assert.Equal(t, secalerts.RowFixOpen, idle.State, "a fix whose session is idle, its pull request open")
+	assert.Equal(t, secalerts.ChecksPassing, idle.Context.Pull.ChecksState)
+	require.Len(t, idle.Sessions, 1, "the session riding along")
+	assert.False(t, idle.Sessions[0].Active)
+
+	checks := map[secalerts.ChecksState]bool{}
+
+	for _, c := range view.Open {
+		for _, row := range c.Rows {
+			if row.State == secalerts.RowDependabotOpen {
+				checks[row.Context.Pull.ChecksState] = true
+			}
+		}
+	}
+
+	assert.Equal(t, map[secalerts.ChecksState]bool{
+		secalerts.ChecksPassing: true, secalerts.ChecksFailing: true, secalerts.ChecksRunning: true,
+	}, checks, "Dependabot's pull requests with their checks passing, failing, and running")
+
 	status, err := r.svc.Status(t.Context())
 	require.NoError(t, err)
 	assert.Len(t, status.Unreadable, 2, "a list refused, and one refused for want of a scope")
@@ -454,4 +481,21 @@ func (f *fakeSamples) asked() []bool {
 	defer f.mu.Unlock()
 
 	return append([]bool{}, f.sets...)
+}
+
+// rowOn returns the row of the repository named repoName on the open card key.
+func rowOn(t *testing.T, v secalerts.View, key, repoName string) secalerts.Row {
+	t.Helper()
+
+	for _, c := range v.Open {
+		for _, row := range c.Rows {
+			if c.Key == key && row.Name == repoName {
+				return row
+			}
+		}
+	}
+
+	require.Failf(t, "no row", "%s has no open row on %s", repoName, key)
+
+	return secalerts.Row{}
 }

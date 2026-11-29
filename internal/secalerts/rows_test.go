@@ -118,10 +118,10 @@ func withPatched(a shownAlert, version string) shownAlert {
 }
 
 // liveIn is a session running in dir, on item (0 for a repository's launch).
-func liveIn(id, dir string, item int64) LiveSession {
-	return LiveSession{
+func liveIn(id, dir string, item int64) AgentSession {
+	return AgentSession{
 		ID: id, Agent: agent.Claude, ItemID: item, Repo: exampleRepo(), Dir: dir, Since: rowNow.Add(-4 * time.Minute),
-		CanFocus: true,
+		CanFocus: true, Active: true,
 	}
 }
 
@@ -129,7 +129,7 @@ func liveIn(id, dir string, item int64) LiveSession {
 type factsIn struct {
 	fixes    []fixRow
 	pulls    []InboxPull
-	sessions []LiveSession
+	sessions []AgentSession
 	routines map[int64]RoutineOn
 	merged   map[pullKey]mergedPull
 }
@@ -188,7 +188,7 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 			name: "a fix's session running in its task worktree", alerts: []shownAlert{netAlert(1)},
 			facts: factsIn{
 				fixes:    []fixRow{fixOf(netAlert(1)).opened(7)},
-				sessions: []LiveSession{liveIn("s-fix", worktree, 0), liveIn("s-else", "/work/elsewhere", 0)},
+				sessions: []AgentSession{liveIn("s-fix", worktree, 0), liveIn("s-else", "/work/elsewhere", 0)},
 			},
 			state: RowFixing, lines: []RowState{RowFixOpen},
 			check: func(t *testing.T, row Row) {
@@ -206,7 +206,7 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 			name: "a fix's task worktree written with ~ is its session's folder", alerts: []shownAlert{netAlert(1)},
 			facts: factsIn{
 				fixes:    []fixRow{withWorktree(fixOf(netAlert(1)), "~/projects/example-repo/.worktrees/sec-net")},
-				sessions: []LiveSession{liveIn("s-fix", rowHome+"/projects/example-repo/.worktrees/sec-net", 0)},
+				sessions: []AgentSession{liveIn("s-fix", rowHome+"/projects/example-repo/.worktrees/sec-net", 0)},
 			},
 			state: RowFixing, lines: []RowState{},
 		},
@@ -214,7 +214,7 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 			name: "a session in ~ form, the fix's folder absolute", alerts: []shownAlert{netAlert(1)},
 			facts: factsIn{
 				fixes:    []fixRow{withWorktree(fixOf(netAlert(1)), rowHome+"/projects/example-repo/.worktrees/sec-net")},
-				sessions: []LiveSession{liveIn("s-fix", "~/projects/example-repo/.worktrees/sec-net", 0)},
+				sessions: []AgentSession{liveIn("s-fix", "~/projects/example-repo/.worktrees/sec-net", 0)},
 			},
 			state: RowFixing, lines: []RowState{},
 		},
@@ -235,7 +235,7 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 			alerts: []shownAlert{netAlert(1)},
 			facts: factsIn{
 				fixes:    []fixRow{fixOf(netAlert(1)).merged(7, rowNow.Add(-time.Minute))},
-				sessions: []LiveSession{liveIn("s-fix", worktree, 0)},
+				sessions: []AgentSession{liveIn("s-fix", worktree, 0)},
 			},
 			state: RowWaiting, lines: []RowState{},
 		},
@@ -243,7 +243,7 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 			name: "a session on a related pull request", alerts: []shownAlert{withPull(netAlert(1), 12, PullOpen, "")},
 			facts: factsIn{
 				pulls:    []InboxPull{inboxPull(40, 12, "Bump golang.org/x/net from 0.30.0 to 0.31.0", "dependabot/x")},
-				sessions: []LiveSession{liveIn("s-pr", "/work/example-repo", 40)},
+				sessions: []AgentSession{liveIn("s-pr", "/work/example-repo", 40)},
 			},
 			state: RowSession, lines: []RowState{RowDependabotOpen},
 			check: func(t *testing.T, row Row) {
@@ -279,8 +279,9 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 			check: func(t *testing.T, row Row) {
 				t.Helper()
 				assert.Equal(t, &PullContext{
-					Number: 123, URL: "https://github.com/acme-org/example-repo/pull/123", State: PullOpen, By: RelatedFix,
-					ItemID: 41, Title: "Fix the flaw", Checks: "PENDING", Review: "REVIEW_REQUIRED",
+					Repo: "acme-org/example-repo", Number: 123, URL: "https://github.com/acme-org/example-repo/pull/123",
+					State: PullOpen, By: RelatedFix, ItemID: 41, Title: "Fix the flaw", Checks: "PENDING", ChecksState: ChecksRunning,
+					Review: "REVIEW_REQUIRED",
 				}, row.Context.Pull)
 			},
 		},
@@ -308,9 +309,135 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 			check: func(t *testing.T, row Row) {
 				t.Helper()
 				assert.Equal(t, &PullContext{
-					Number: 12, URL: "https://github.com/acme-org/example-repo/pull/12", State: PullOpen, By: RelatedDependabot,
+					Repo: "acme-org/example-repo", Number: 12, URL: "https://github.com/acme-org/example-repo/pull/12",
+					State: PullOpen, By: RelatedDependabot, ChecksState: ChecksNone,
 				}, row.Context.Pull, "its number and its page, no checks known")
 			},
+		},
+		{
+			name: "Dependabot's pull request the inbox doesn't hold, its checks as the sweep read them",
+			alerts: []shownAlert{func() shownAlert {
+				a := withPull(netAlert(1), 12, PullOpen, "")
+				a.row.pull.Checks = "PENDING"
+
+				return a
+			}()},
+			state: RowDependabotOpen, lines: []RowState{},
+			check: func(t *testing.T, row Row) {
+				t.Helper()
+				assert.Equal(t, ChecksRunning, row.Context.Pull.ChecksState, "#12 · checks running")
+				assert.Equal(t, []PullContext{*row.Context.Pull}, row.Pulls)
+			},
+		},
+		{
+			name: "the inbox's read of the checks is newer than the sweep's",
+			alerts: []shownAlert{func() shownAlert {
+				a := withPull(netAlert(1), 12, PullOpen, "")
+				a.row.pull.Checks = "PENDING"
+
+				return a
+			}()},
+			facts: factsIn{pulls: []InboxPull{{ItemID: 40, Repo: exampleRepo(), Number: 12, Checks: "FAILURE"}}},
+			state: RowDependabotOpen, lines: []RowState{},
+			check: func(t *testing.T, row Row) {
+				t.Helper()
+				assert.Equal(t, ChecksFailing, row.Context.Pull.ChecksState)
+				assert.True(t, row.Context.Pull.ChecksFailing)
+			},
+		},
+		{
+			name:   "your fix's pull request the inbox doesn't hold, its checks and review as the sweep read them",
+			alerts: []shownAlert{netAlert(1)},
+			facts: factsIn{fixes: []fixRow{func() fixRow {
+				f := fixOf(netAlert(1)).opened(215)
+				f.prChecks, f.prReview = "SUCCESS", "APPROVED"
+
+				return f
+			}()}},
+			state: RowFixOpen, lines: []RowState{},
+			check: func(t *testing.T, row Row) {
+				t.Helper()
+
+				pull := row.Context.Pull
+				assert.Equal(t, 215, pull.Number)
+				assert.Equal(t, ChecksPassing, pull.ChecksState)
+				assert.Equal(t, "APPROVED", pull.Review)
+				assert.Zero(t, pull.ItemID, "on GitHub, not the review sheet, until the inbox holds it")
+			},
+		},
+		{
+			name:   "a fix's session at work with its pull request known: fixing, the pull request beside it",
+			alerts: []shownAlert{netAlert(1)},
+			facts: factsIn{
+				fixes:    []fixRow{fixOf(netAlert(1))},
+				pulls:    []InboxPull{inboxPull(41, 215, "fix(deps): bump golang.org/x/net to 0.31.0", "worktree-sec-net")},
+				sessions: []AgentSession{liveIn("s-fix", worktree, 0)},
+			},
+			state: RowFixing, lines: []RowState{RowFixOpen},
+			check: func(t *testing.T, row Row) {
+				t.Helper()
+				assert.Equal(t, 215, row.Context.Pull.Number, "the row names #215 while the session runs")
+				assert.Equal(t, int64(41), row.Context.Pull.ItemID, "which opens the review sheet")
+				assert.Equal(t, 215, row.Lines[0].Pull.Number, "and the drawer lists it")
+				require.Len(t, row.Sessions, 1)
+				assert.Equal(t, "s-fix", row.Sessions[0].ID)
+				require.Len(t, row.Pulls, 1)
+				assert.Equal(t, "acme-org/example-repo", row.Pulls[0].Repo)
+			},
+		},
+		{
+			name:   "a fix's session gone idle: its pull request, the session riding along",
+			alerts: []shownAlert{netAlert(1)},
+			facts: factsIn{
+				fixes: []fixRow{fixOf(netAlert(1))},
+				pulls: []InboxPull{inboxPull(41, 215, "fix(deps): bump golang.org/x/net to 0.31.0", "worktree-sec-net")},
+				sessions: []AgentSession{func() AgentSession {
+					s := liveIn("s-fix", worktree, 0)
+					s.Active = false
+
+					return s
+				}()},
+			},
+			state: RowFixOpen, lines: []RowState{},
+			check: func(t *testing.T, row Row) {
+				t.Helper()
+				assert.Equal(t, 215, row.Context.Pull.Number, "#215 is open")
+				require.Len(t, row.Sessions, 1, "the session's tag still shows beside it")
+				assert.False(t, row.Sessions[0].Active)
+			},
+		},
+		{
+			name:   "a fix's session that ended with no pull request: to do again, the session riding along",
+			alerts: []shownAlert{netAlert(1)},
+			facts: factsIn{
+				fixes: []fixRow{fixOf(netAlert(1))},
+				sessions: []AgentSession{func() AgentSession {
+					s := liveIn("s-fix", worktree, 0)
+					s.Active, s.Ended = false, true
+
+					return s
+				}(), liveIn("s-elsewhere", "/work/elsewhere", 0)},
+			},
+			state: RowToDo, lines: []RowState{},
+			check: func(t *testing.T, row Row) {
+				t.Helper()
+				require.Len(t, row.Sessions, 1, "only the fix's own")
+				assert.True(t, row.Sessions[0].Ended)
+			},
+		},
+		{
+			name:   "an idle session on a related pull request leaves the row to it",
+			alerts: []shownAlert{withPull(netAlert(1), 12, PullOpen, "")},
+			facts: factsIn{
+				pulls: []InboxPull{inboxPull(40, 12, "Bump golang.org/x/net from 0.30.0 to 0.31.0", "dependabot/x")},
+				sessions: []AgentSession{func() AgentSession {
+					s := liveIn("s-pr", "/work/example-repo", 40)
+					s.Active = false
+
+					return s
+				}()},
+			},
+			state: RowDependabotOpen, lines: []RowState{},
 		},
 		{
 			name: "another pull request bumps the package past the first patched version", alerts: []shownAlert{netAlert(1)},
@@ -427,7 +554,7 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 		{
 			name: "snoozed with a fix running", alerts: []shownAlert{netAlert(1)}, at: placeSnoozed,
 			facts: factsIn{
-				fixes: []fixRow{fixOf(netAlert(1))}, sessions: []LiveSession{liveIn("s-fix", worktree, 0)},
+				fixes: []fixRow{fixOf(netAlert(1))}, sessions: []AgentSession{liveIn("s-fix", worktree, 0)},
 			},
 			state: RowFixing, lines: []RowState{RowSnoozed},
 		},
@@ -443,7 +570,7 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 					inboxPull(40, 12, "Bump golang.org/x/net from 0.30.0 to 0.31.0", "dependabot/x"),
 					inboxPull(42, 45, "Bump golang.org/x/net from 0.30.0 to 0.31.1", "renovate/net"),
 				},
-				sessions: []LiveSession{liveIn("s-fix", worktree, 0), liveIn("s-pr", "/work/example-repo", 40)},
+				sessions: []AgentSession{liveIn("s-fix", worktree, 0), liveIn("s-pr", "/work/example-repo", 40)},
 				routines: map[int64]RoutineOn{42: {RoutineID: 3, Routine: "Merge bumps"}},
 			},
 			state: RowFixing,

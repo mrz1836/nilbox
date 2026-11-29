@@ -1999,9 +1999,13 @@ export function securityCard(overrides: Partial<SecurityCard> = {}, alerts = [se
         developmentOnly: false,
         alerts,
         adminOnly: [],
+        sessions: [],
+        pulls: [],
         blast: null,
       },
     ],
+    sessions: [],
+    pulls: [],
     blast: null,
     ...overrides,
   }
@@ -2075,6 +2079,8 @@ export function securityRow(overrides: Partial<SecurityRow> = {}, alerts = [secu
     developmentOnly: false,
     alerts,
     adminOnly: [],
+    sessions: [],
+    pulls: [],
     blast: null,
     ...overrides,
   }
@@ -2084,6 +2090,7 @@ export function securityRow(overrides: Partial<SecurityRow> = {}, alerts = [secu
 // says otherwise.
 export function securityPull(overrides: Partial<SecurityPull> = {}): SecurityPull {
   return {
+    repo: 'acme-org/example-repo',
     number: 123,
     url: 'https://github.com/acme-org/example-repo/pull/123',
     state: 'open',
@@ -2092,6 +2099,7 @@ export function securityPull(overrides: Partial<SecurityPull> = {}): SecurityPul
     itemId: 0,
     title: '',
     checks: '',
+    checksState: 'none',
     checksFailing: false,
     review: '',
     autoMergePending: false,
@@ -2156,6 +2164,7 @@ export function securityStatus(overrides: Partial<SecurityStatus> = {}): Securit
     scopes: [],
     hidden: 0,
     heldUntil: '',
+    progress: null,
     ...overrides,
   }
 }

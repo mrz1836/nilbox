@@ -96,3 +96,24 @@ func TestTheScopeGitHubsWordsName(t *testing.T) {
 	assert.Equal(t, "gh auth refresh -s public_repo", refreshCommand([]string{"public_repo"}))
 	assert.Equal(t, "gh auth refresh -s repo", refreshCommand(nil))
 }
+
+func TestARequirementReadsAsPeopleReadIt(t *testing.T) {
+	t.Parallel()
+
+	for in, want := range map[string]string{
+		"= v0.3.7":          "v0.3.7",
+		"= 0.30.0":          "0.30.0",
+		"=1.5.0":            "1.5.0",
+		" = 2.3.1 ":         "2.3.1",
+		"0.30.0":            "0.30.0",
+		">= 1.0.0, < 1.2.3": ">= 1.0.0, < 1.2.3",
+		"< 0.31.0":          "< 0.31.0",
+		"^4.1.0":            "^4.1.0",
+		"= 1.0.0, = 1.0.1":  "= 1.0.0, = 1.0.1",
+		"==1.0":             "==1.0",
+		"=":                 "=",
+		"":                  "",
+	} {
+		assert.Equal(t, want, RequirementWords(in), "%q", in)
+	}
+}

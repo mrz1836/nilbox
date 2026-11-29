@@ -58,6 +58,7 @@ function secretCard(): SecurityCard {
 // its checks failing or passing.
 function dependabotOpen(failing: boolean) {
   const pull = {
+    repo: 'acme-org/example-repo',
     number: 12,
     url: 'https://github.com/acme-org/example-repo/pull/12',
     state: 'open' as const,
@@ -66,6 +67,7 @@ function dependabotOpen(failing: boolean) {
     itemId: 44,
     title: 'Bump golang.org/x/net from 0.30.0 to 0.31.0',
     checks: failing ? 'FAILURE' : 'SUCCESS',
+    checksState: 'none' as const,
     checksFailing: failing,
     review: '',
     autoMergePending: false,
@@ -663,6 +665,7 @@ describe('SecurityView', () => {
 
   it('follows a fixed row through its fix: its session, its pull request, the merge, and gone', () => {
     const fixPull = (state: 'open' | 'merged') => ({
+      repo: 'acme-org/example-repo',
       number: 123,
       url: 'https://github.com/acme-org/example-repo/pull/123',
       state,
@@ -671,6 +674,7 @@ describe('SecurityView', () => {
       itemId: 0,
       title: '',
       checks: '',
+      checksState: 'none' as const,
       checksFailing: false,
       review: '',
       autoMergePending: false,
@@ -708,7 +712,15 @@ describe('SecurityView', () => {
     rerender(
       <Plain
         view={at('fixing', {
-          session: { id: 's-fix', agent: 'claude', needsYou: false, since: '2026-06-15T11:56:00Z', canFocus: true },
+          session: {
+            id: 's-fix',
+            agent: 'claude',
+            active: true,
+            needsYou: false,
+            ended: false,
+            since: '2026-06-15T11:56:00Z',
+            canFocus: true,
+          },
         })}
         request={null}
       />,
@@ -739,6 +751,7 @@ describe('SecurityView', () => {
 
   it('follows a leaked secret’s merged fix to Resolve on GitHub', () => {
     const merged = {
+      repo: 'acme-org/example-repo',
       number: 9,
       url: 'https://github.com/acme-org/web/pull/9',
       state: 'merged' as const,
@@ -747,6 +760,7 @@ describe('SecurityView', () => {
       itemId: 0,
       title: '',
       checks: '',
+      checksState: 'none' as const,
       checksFailing: false,
       review: '',
       autoMergePending: false,

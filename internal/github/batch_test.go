@@ -107,7 +107,7 @@ func TestBatchedQueriesText(t *testing.T) {
 			name: "security alerts query",
 			query: func() (string, error) {
 				return securityAlertsQuery([]securityAsk{
-					{repo: plain, branches: []string{"worktree-sec-net-2026-11-28", hostileValue}},
+					{repo: plain, branches: []string{"worktree-sec-net-2026-11-28", hostileValue}, pulls: []int{12}},
 					{repo: hostile},
 				})
 			},

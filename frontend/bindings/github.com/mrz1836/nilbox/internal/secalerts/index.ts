@@ -8,6 +8,7 @@ export {
 
 export {
     Capability,
+    ChecksState,
     Kind,
     List,
     PullState,

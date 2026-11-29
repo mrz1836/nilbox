@@ -70,6 +70,7 @@ function row(name: string, state: SecurityRow['state'], over: Partial<SecurityRo
 // pulled is a row in state on a related pull request number, by by.
 function pulled(name: string, state: SecurityRow['state'], number: number, by: 'fix' | 'dependabot'): SecurityRow {
   const pull = {
+    repo: 'acme-org/example-repo',
     number,
     url: `https://github.com/acme-org/${name}/pull/${String(number)}`,
     state: state === 'waiting' ? ('merged' as const) : ('open' as const),
@@ -78,6 +79,7 @@ function pulled(name: string, state: SecurityRow['state'], number: number, by: '
     itemId: 0,
     title: '',
     checks: '',
+    checksState: 'none' as const,
     checksFailing: false,
     review: '',
     autoMergePending: false,

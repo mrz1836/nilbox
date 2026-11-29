@@ -45,6 +45,12 @@ type fakeSweeps struct {
 	merges  []MergedPull
 	rereads []reread
 	done    map[string]bool
+
+	// settled is what settledFixes answers each time, and settles how many times it was
+	// asked; inboxReads are the pull requests readInbox was handed, each call's.
+	settled    []rereadRepo
+	settles    int
+	inboxReads [][]PullRef
 }
 
 // reread is one re-read the fake ran: when, on the bubble's clock, and of which
@@ -524,5 +530,68 @@ func TestMergesHeardMomentsApartShareTheirReadsAgain(t *testing.T) {
 		assert.Len(t, reads[1].repos, 3, "and the one 6 minutes later the next")
 		assert.Equal(t, map[string][]Kind{third.Key(): {KindCodeScanning}}, reads[12].repos,
 			"each until its own hour is up")
+	})
+}
+
+func (f *fakeSweeps) settledFixes(context.Context) ([]rereadRepo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.settles++
+	out := f.settled
+	f.settled = nil
+
+	return out, nil
+}
+
+func (f *fakeSweeps) readInbox(_ context.Context, pulls []PullRef) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.inboxReads = append(f.inboxReads, slices.Clone(pulls))
+}
+
+func TestASettledFixAndUnheldPullsAreReadOnTheSweepersLoop(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeSweeps{on: true, interval: time.Hour, done: map[string]bool{}}
+		w := newSweeper(f, nil)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		go w.Run(ctx)
+
+		synctest.Wait()
+
+		// A session settles: the fix's repository is read once, at once.
+		f.mu.Lock()
+		f.settled = []rereadRepo{{repo: exampleRepo(), kinds: []Kind{KindDependabot}}}
+		f.mu.Unlock()
+
+		w.SessionsChanged()
+		synctest.Wait()
+
+		reads := f.readAgain()
+		require.Len(t, reads, 1, "read once")
+		assert.Equal(t, map[string][]Kind{exampleRepo().Key(): {KindDependabot}}, reads[0].repos)
+
+		// Another change with nothing settled reads nothing.
+		w.SessionsChanged()
+		synctest.Wait()
+
+		assert.Len(t, f.readAgain(), 1)
+
+		// Pull requests the inbox doesn't hold are handed to it on the loop, in one call.
+		w.queuePulls([]PullRef{{Repo: exampleRepo(), Number: 12}})
+		w.queuePulls([]PullRef{{Repo: exampleRepo(), Number: 13}})
+		synctest.Wait()
+
+		f.mu.Lock()
+		defer f.mu.Unlock()
+
+		assert.Equal(t, 2, f.settles)
+		assert.Equal(t, [][]PullRef{{{Repo: exampleRepo(), Number: 12}, {Repo: exampleRepo(), Number: 13}}}, f.inboxReads)
 	})
 }

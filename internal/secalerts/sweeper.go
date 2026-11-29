@@ -48,6 +48,13 @@ type sweeps interface {
 
 	// switched tells the window, and the menu bar, that the switch turned on or off.
 	switched(ctx context.Context)
+
+	// settledFixes returns the repositories of the fixes whose session stopped working with
+	// no pull request known, to read once.
+	settledFixes(ctx context.Context) ([]rereadRepo, error)
+
+	// readInbox hands the inbox the related pull requests it doesn't hold, to read now.
+	readInbox(ctx context.Context, pulls []PullRef)
 }
 
 // Sweeper runs the sweep on the periodic runner, a desktop worker that is never bound: once
@@ -65,10 +72,14 @@ type Sweeper struct {
 	toggle chan struct{}
 	logger *slog.Logger
 
-	// merges wakes the Sweeper's loop for the merges pending holds.
-	merges  chan struct{}
-	mu      sync.Mutex
-	pending []MergedPull
+	// merges wakes the Sweeper's loop for the merges pending holds, reads for the pull
+	// requests pulls holds for the inbox to read, and sessions for a change of the sessions.
+	merges   chan struct{}
+	reads    chan struct{}
+	sessions chan struct{}
+	mu       sync.Mutex
+	pending  []MergedPull
+	pulls    []PullRef
 }
 
 // NewSweeper returns a Sweeper over s, which hears the related pull requests s's sweeps
@@ -78,7 +89,7 @@ func NewSweeper(s *Service) *Sweeper {
 	w := newSweeper(s, s.logger)
 
 	s.mu.Lock()
-	s.onMerged, s.onStandIn = w.queue, w.job.Wake
+	s.onMerged, s.onStandIn, s.onPulls = w.queue, w.job.Wake, w.queuePulls
 	s.mu.Unlock()
 
 	return w
@@ -90,17 +101,20 @@ func newSweeper(s sweeps, logger *slog.Logger) *Sweeper {
 
 	return &Sweeper{
 		s: s, job: periodic.NewJob(s.every, sweepJob, s.timed, logger), rules: make(chan struct{}, 1),
-		clones: make(chan struct{}, 1), toggle: make(chan struct{}, 1), merges: make(chan struct{}, 1), logger: logger,
+		clones: make(chan struct{}, 1), toggle: make(chan struct{}, 1), merges: make(chan struct{}, 1),
+		reads: make(chan struct{}, 1), sessions: make(chan struct{}, 1), logger: logger,
 	}
 }
 
 // Run sweeps, follows the changes of the pinned and muted repositories and of the switch,
-// and reads again the repositories related merges went into, until ctx is canceled, and
-// returns once the sweep running has returned.
+// reads again the repositories related merges went into, and follows the fixes' sessions
+// and the pull requests the inbox doesn't hold, until ctx is canceled, and returns once the
+// sweep running has returned.
 func (w *Sweeper) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 
 	wg.Go(func() { w.follow(ctx) })
+	wg.Go(func() { w.followWork(ctx) })
 
 	w.job.Run(ctx)
 	wg.Wait()
@@ -141,6 +155,14 @@ func (w *Sweeper) ClonesChanged() {
 	wake(w.clones)
 }
 
+// SessionsChanged has the Sweeper look at the fixes' sessions again, as the sessions
+// changed: a fix whose session stopped working while neither the inbox nor the last read
+// holds its pull request has its repository read once, at once (settledFixes). It never
+// blocks.
+func (w *Sweeper) SessionsChanged() {
+	wake(w.sessions)
+}
+
 // queue has the Sweeper read again the repositories pulls went into, as the source in now
 // relates them: the related merges its own sweeps found, or those the inbox reported. It
 // never blocks.
@@ -154,6 +176,45 @@ func (w *Sweeper) queue(pulls []MergedPull) {
 	w.mu.Unlock()
 
 	wake(w.merges)
+}
+
+// queuePulls has the Sweeper hand pulls, related pull requests a sweep found that the inbox
+// doesn't hold, to the inbox to read, on its own loop, so no sweep, Check now included,
+// waits for the inbox's read. It never blocks.
+func (w *Sweeper) queuePulls(pulls []PullRef) {
+	if len(pulls) == 0 {
+		return
+	}
+
+	w.mu.Lock()
+	w.pulls = append(w.pulls, pulls...)
+	w.mu.Unlock()
+
+	wake(w.reads)
+}
+
+// takePulls returns the pull requests pending for the inbox, and forgets them.
+func (w *Sweeper) takePulls() []PullRef {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	out := w.pulls
+	w.pulls = nil
+
+	return out
+}
+
+// settle reads once the repositories of the fixes whose session just stopped working with
+// no pull request known, logging a failure.
+func (w *Sweeper) settle(ctx context.Context) {
+	due, err := w.s.settledFixes(ctx)
+	if err == nil && len(due) > 0 {
+		_, err = w.s.reread(ctx, due)
+	}
+
+	if err != nil && ctx.Err() == nil {
+		w.logger.WarnContext(ctx, "could not read a fix's repository again once its session stopped", "error", err)
+	}
 }
 
 // takeMerged returns the merges pending, and forgets them.
@@ -195,6 +256,25 @@ func (w *Sweeper) follow(ctx context.Context) {
 
 		if next := plans.soonest(); !next.IsZero() {
 			timer.Reset(max(time.Until(next), 0))
+		}
+	}
+}
+
+// followWork follows what the sweeps leave to do on their own: the fixes' sessions changing,
+// a fix whose session stopped with no pull request known read once (settle), and the related
+// pull requests the inbox doesn't hold handed to it to read, until ctx is canceled. It runs
+// beside follow, so the inbox's read never holds up a re-read after a merge.
+func (w *Sweeper) followWork(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-w.reads:
+			if pulls := w.takePulls(); len(pulls) > 0 {
+				w.s.readInbox(ctx, pulls)
+			}
+		case <-w.sessions:
+			w.settle(ctx)
 		}
 	}
 }

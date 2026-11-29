@@ -1,7 +1,7 @@
 Fix Dependabot alert GHSA-2c6m-9xrv-q8fj in acme-org/example-repo: golang.org/x/net (Go) is at a version the advisory covers, rated high.
 https://github.com/acme-org/example-repo/security/dependabot/7
 
-The advisory covers < 0.31.0 (CVE-2026-12345). The first version that fixes it is 0.31.0. The alert names go.mod, which requires = 0.30.0.
+The advisory covers < 0.31.0 (CVE-2026-12345). The first version that fixes it is 0.31.0. The alert names go.mod, which requires 0.30.0.
 
 You are in the clone's own checkout. First check that it is clean and on the repository's default branch, and if it isn't, stop and say so. Then make a branch of your own for this fix, and commit only there.
 

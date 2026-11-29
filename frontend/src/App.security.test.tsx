@@ -312,6 +312,7 @@ describe('App’s Security tab', () => {
                 context: {
                   state: 'dependabot-open',
                   pull: {
+                    repo: 'acme-org/example-repo',
                     number: 12,
                     url: 'https://github.com/acme-org/example-repo/pull/12',
                     state: 'open',
@@ -320,6 +321,7 @@ describe('App’s Security tab', () => {
                     itemId,
                     title: 'Bump golang.org/x/net from 0.30.0 to 0.31.0',
                     checks: 'FAILURE',
+                    checksState: 'none',
                     checksFailing: true,
                     review: '',
                     autoMergePending: false,

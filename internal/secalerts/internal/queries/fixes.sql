@@ -3,7 +3,7 @@
 -- closed unmerged: the sweep asks about their branches, and the rows read what each has come
 -- to. By repository and branch.
 SELECT id, kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at, pr_number,
-    pr_state, merged_at, pr_closed_at, closed_at
+    pr_state, merged_at, pr_closed_at, closed_at, pr_checks, pr_review
 FROM security_fixes
 WHERE closed_at IS NULL
 ORDER BY repo_owner, repo_name, task_branch;
@@ -12,17 +12,17 @@ ORDER BY repo_owner, repo_name, task_branch;
 -- ListFixesResolvedSince returns the fixes resolved at or after a time: a pull request from
 -- one's branch still relates to the alert it fixed, just fixed.
 SELECT id, kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at, pr_number,
-    pr_state, merged_at, pr_closed_at, closed_at
+    pr_state, merged_at, pr_closed_at, closed_at, pr_checks, pr_review
 FROM security_fixes
 WHERE closed_at IS NOT NULL AND closed_at >= sqlc.arg(since)
 ORDER BY repo_owner, repo_name, task_branch;
 
 -- name: SetFixPull :exec
 -- SetFixPull records the pull request a fix's branch has on GitHub, as the sweep read it,
--- and since when it has been closed unmerged.
+-- with its checks and its review, and since when it has been closed unmerged.
 UPDATE security_fixes
 SET pr_number = sqlc.arg(pr_number), pr_state = sqlc.arg(pr_state), merged_at = sqlc.narg(merged_at),
-    pr_closed_at = sqlc.narg(pr_closed_at)
+    pr_closed_at = sqlc.narg(pr_closed_at), pr_checks = sqlc.arg(pr_checks), pr_review = sqlc.arg(pr_review)
 WHERE repo_owner = sqlc.arg(repo_owner) AND repo_name = sqlc.arg(repo_name) AND task_branch = sqlc.arg(task_branch);
 
 -- name: ResolveFix :execrows
@@ -51,6 +51,8 @@ ON CONFLICT (repo_owner, repo_name, task_branch) DO UPDATE SET
     pr_state = '',
     merged_at = NULL,
     pr_closed_at = NULL,
+    pr_checks = '',
+    pr_review = '',
     closed_at = NULL
 WHERE security_fixes.closed_at IS NOT NULL OR security_fixes.kind <> excluded.kind
     OR security_fixes.group_key <> excluded.group_key OR security_fixes.alert_number <> excluded.alert_number;

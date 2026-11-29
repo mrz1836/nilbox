@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -54,6 +55,8 @@ type Context struct {
 // PullContext is a pull request related to an alert, and where it stands: from the alert's
 // read and the fix's record, and from the inbox's own card when the inbox holds it.
 type PullContext struct {
+	// Repo is its repository, as owner/name.
+	Repo   string    `json:"repo"`
 	Number int       `json:"number"`
 	URL    string    `json:"url"`
 	State  PullState `json:"state"`
@@ -67,12 +70,17 @@ type PullContext struct {
 	ItemID int64  `json:"itemId"`
 	Title  string `json:"title"`
 
-	// Checks is GitHub's overall result of its checks, as the inbox read it ("" when not
-	// known), and ChecksFailing reports them failing, which offers Fix checks on it;
-	// Review is its review decision, "" when none is needed or it isn't known.
-	Checks        string `json:"checks"`
-	ChecksFailing bool   `json:"checksFailing"`
-	Review        string `json:"review"`
+	// Checks is GitHub's overall result of its checks (SUCCESS, FAILURE, ERROR, PENDING, or
+	// EXPECTED), as the inbox read it while it holds the pull request, else as the sweep
+	// did (Dependabot's pull request, and a fix's from its branch), "" when neither said;
+	// ChecksState says it in a word (passing, failing, running, or none), and ChecksFailing
+	// reports them failing, which offers Fix checks on it. Review is its review decision
+	// (APPROVED, CHANGES_REQUESTED, or REVIEW_REQUIRED), from the inbox, else from the
+	// sweep's read of a fix's pull request, "" when none is needed or it isn't known.
+	Checks        string      `json:"checks"`
+	ChecksState   ChecksState `json:"checksState"`
+	ChecksFailing bool        `json:"checksFailing"`
+	Review        string      `json:"review"`
 
 	// AutoMergePending reports it merging by itself once its checks pass: an auto-merge bot
 	// approved it (MergeBot), or GitHub's auto-merge is on.
@@ -83,12 +91,17 @@ type PullContext struct {
 	BumpsTo string `json:"bumpsTo"`
 }
 
-// SessionContext is an agent session running about a row's alerts, which the window shows
-// as its sessions' tag (Claude · working · 4m), with Show in terminal while CanFocus.
+// SessionContext is an agent session about a row's alerts: its ID, by which the window
+// finds the session in its own list of them (the one the inbox's cards follow) for its
+// session tag and panel, and where it stands, for a window that can't, as while sample
+// alerts stand in. Active reports its agent at work or waiting for the user, NeedsYou
+// waiting for the user, and Ended one whose agent quit.
 type SessionContext struct {
 	ID       string   `json:"id"`
 	Agent    agent.ID `json:"agent"`
+	Active   bool     `json:"active"`
 	NeedsYou bool     `json:"needsYou"`
+	Ended    bool     `json:"ended"`
 
 	// Since is when it came to the state it is in, as RFC 3339.
 	Since    string `json:"since"`
@@ -146,6 +159,8 @@ type fixRow struct {
 	worktree    string
 	prNumber    int
 	prState     PullState
+	prChecks    string
+	prReview    string
 	mergedAt    *time.Time
 	prClosedAt  *time.Time
 }
@@ -155,7 +170,8 @@ func decodeFix(f queries.SecurityFix) fixRow {
 	return fixRow{
 		id: f.ID, kind: Kind(f.Kind), group: f.GroupKey, repo: repoOf(f.RepoOwner, f.RepoName),
 		alertNumber: int(f.AlertNumber), branch: f.TaskBranch, worktree: f.Worktree, prNumber: int(f.PRNumber),
-		prState: PullState(f.PRState), mergedAt: f.MergedAt, prClosedAt: f.PRClosedAt,
+		prState: PullState(f.PRState), prChecks: f.PRChecks, prReview: f.PRReview, mergedAt: f.MergedAt,
+		prClosedAt: f.PRClosedAt,
 	}
 }
 
@@ -186,7 +202,7 @@ type rowFacts struct {
 	pulls    map[string][]InboxPull
 	byNumber map[pullKey]InboxPull
 	updates  map[pullKey]bump.Update
-	sessions []LiveSession
+	sessions []AgentSession
 	routines map[int64]RoutineOn
 	merged   map[pullKey]mergedPull
 	now      time.Time
@@ -295,14 +311,14 @@ func (s *Service) readPulls(ctx context.Context) []InboxPull {
 	return pulls
 }
 
-// readSessions reads the agent sessions running, none without Sessions or when they can't
-// be read.
-func (s *Service) readSessions(ctx context.Context) []LiveSession {
+// readSessions reads the agent sessions the sessions list, newest first, ended ones
+// included, none without Sessions or when they can't be read.
+func (s *Service) readSessions(ctx context.Context) []AgentSession {
 	if s.sessions == nil {
 		return nil
 	}
 
-	live, err := s.sessions.Live(ctx)
+	listed, err := s.sessions.List(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			s.logger.WarnContext(ctx, "could not read the agent sessions for the Security tab", "error", err)
@@ -311,7 +327,7 @@ func (s *Service) readSessions(ctx context.Context) []LiveSession {
 		return nil
 	}
 
-	return live
+	return listed
 }
 
 // readRoutines reads what Autopilot does on the items with ids, none without Routines, for
@@ -386,7 +402,8 @@ func (f *rowFacts) dependabotPulls(alerts []shownAlert) []PullContext {
 
 	for _, a := range alerts {
 		if p := a.row.pull; p != nil && p.Number > 0 {
-			out = append(out, f.pullContext(a.repo, p.Number, RelatedDependabot, p.State, p.MergedAt))
+			out = append(out, f.pullContext(a.repo, p.Number, RelatedDependabot,
+				pullRead{state: p.State, mergedAt: p.MergedAt, checks: p.Checks}))
 		}
 	}
 
@@ -457,36 +474,50 @@ func (f *rowFacts) fixesOf(alerts []shownAlert) []fixRow {
 // else the inbox's pull request from that branch, open, never one from a fork.
 func (f *rowFacts) fixPull(fix fixRow) (PullContext, bool) {
 	if fix.prNumber > 0 {
-		return f.pullContext(fix.repo, fix.prNumber, RelatedFix, cmp.Or(fix.prState, PullOpen), formatTime(fix.mergedAt)), true
+		return f.pullContext(fix.repo, fix.prNumber, RelatedFix, pullRead{
+			state: cmp.Or(fix.prState, PullOpen), mergedAt: formatTime(fix.mergedAt), checks: fix.prChecks, review: fix.prReview,
+		}), true
 	}
 
 	for _, p := range f.pulls[fix.repo.Key()] {
 		if p.Branch == fix.branch && !p.IsCrossRepository {
-			return f.pullContext(fix.repo, p.Number, RelatedFix, PullOpen, ""), true
+			return f.pullContext(fix.repo, p.Number, RelatedFix, pullRead{state: PullOpen}), true
 		}
 	}
 
 	return PullContext{}, false
 }
 
-// pullContext is pull request number on r, related by by, in state, merged at mergedAt (""
-// unless it merged), with what the inbox holds of it: an open one the inbox lists is open.
-func (f *rowFacts) pullContext(r repo.Name, number int, by RelatedBy, state PullState, mergedAt string) PullContext {
-	out := PullContext{Number: number, URL: github.PullURL(r, number), State: state, By: by, MergedAt: mergedAt}
+// pullRead is where a related pull request stands as the app's own records say: its state,
+// when it merged ("" unless it did), and its checks and review as the sweep last read them,
+// "" when it didn't say.
+type pullRead struct {
+	state    PullState
+	mergedAt string
+	checks   string
+	review   string
+}
 
-	p, ok := f.byNumber[keyOfPull(r, number)]
-	if !ok {
-		return out
+// pullContext is pull request number on r, related by by, as read says it stands, with what
+// the inbox holds of it, its own read newer: an open one the inbox lists is open.
+func (f *rowFacts) pullContext(r repo.Name, number int, by RelatedBy, read pullRead) PullContext {
+	out := PullContext{
+		Repo: r.String(), Number: number, URL: github.PullURL(r, number), State: read.state, By: by,
+		MergedAt: read.mergedAt, Checks: read.checks, Review: read.review,
 	}
 
-	out.ItemID, out.Title, out.URL = p.ItemID, p.Title, cmp.Or(p.URL, out.URL)
-	out.Checks, out.Review, out.MergeBot = p.Checks, p.Review, p.MergeBot
-	out.ChecksFailing = p.Checks == "FAILURE" || p.Checks == "ERROR"
-	out.AutoMergePending = p.MergeBot != "" || p.AutoMerge
+	if p, ok := f.byNumber[keyOfPull(r, number)]; ok {
+		out.ItemID, out.Title, out.URL = p.ItemID, p.Title, cmp.Or(p.URL, out.URL)
+		out.Checks, out.Review, out.MergeBot = cmp.Or(p.Checks, out.Checks), cmp.Or(p.Review, out.Review), p.MergeBot
+		out.AutoMergePending = p.MergeBot != "" || p.AutoMerge
 
-	if u, bumps := f.updates[keyOfPull(r, number)]; bumps {
-		out.BumpsTo = u.To
+		if u, bumps := f.updates[keyOfPull(r, number)]; bumps {
+			out.BumpsTo = u.To
+		}
 	}
+
+	out.ChecksState = checksState(out.Checks)
+	out.ChecksFailing = out.ChecksState == ChecksFailing
 
 	return out
 }
@@ -505,7 +536,7 @@ func (f *rowFacts) bumps(alerts []shownAlert) []PullContext {
 		}
 
 		if slices.ContainsFunc(alerts, func(a shownAlert) bool { return bumpsPast(u, a) }) {
-			out = append(out, f.pullContext(r, p.Number, RelatedBump, PullOpen, ""))
+			out = append(out, f.pullContext(r, p.Number, RelatedBump, pullRead{state: PullOpen}))
 		}
 	}
 
@@ -598,8 +629,10 @@ func openState(by RelatedBy) RowState {
 	}
 }
 
-// fixSessions are the sessions running in the task worktrees of alerts' fixes whose pull
-// requests, among pulls, haven't merged: once one has, its session is done with the fix.
+// fixSessions are the sessions at work (AgentSession.Active: working, or waiting for the
+// user) in the task worktrees of alerts' fixes whose pull requests, among pulls, haven't
+// merged: once one has, its session is done with the fix, and one idle or ended leaves the
+// row to its pull request, or to do.
 func (f *rowFacts) fixSessions(alerts []shownAlert, pulls []PullContext) []Context {
 	var out []Context
 
@@ -609,23 +642,29 @@ func (f *rowFacts) fixSessions(alerts []shownAlert, pulls []PullContext) []Conte
 			continue
 		}
 
-		for _, s := range f.sessionsIn(fix) {
-			c := Context{State: RowFixing, Session: sessionContext(s)}
-			if hasPull {
-				c.Pull = new(pull)
-			}
-
-			out = append(out, c)
+		for _, s := range slices.DeleteFunc(f.sessionsIn(fix), func(s AgentSession) bool { return !s.Active }) {
+			out = append(out, fixingContext(s, pull, hasPull))
 		}
 	}
 
 	return out
 }
 
-// sessionsIn are the sessions running in fix's task worktree, on its repository, the two
-// folders compared absolute, each written with ~ or not.
-func (f *rowFacts) sessionsIn(fix fixRow) []LiveSession {
-	var out []LiveSession
+// fixingContext is a fix's session s at work, with the fix's pull request beside it when it
+// has one (hasPull).
+func fixingContext(s AgentSession, pull PullContext, hasPull bool) Context {
+	c := Context{State: RowFixing, Session: sessionContext(s)}
+	if hasPull {
+		c.Pull = new(pull)
+	}
+
+	return c
+}
+
+// sessionsIn are the sessions in fix's task worktree, on its repository, newest first, ended
+// ones included, the two folders compared absolute, each written with ~ or not.
+func (f *rowFacts) sessionsIn(fix fixRow) []AgentSession {
+	var out []AgentSession
 
 	worktree := f.absolute(fix.worktree)
 
@@ -636,6 +675,77 @@ func (f *rowFacts) sessionsIn(fix fixRow) []LiveSession {
 	}
 
 	return out
+}
+
+// rowSessions are the sessions in the task worktrees of alerts' fixes, one repository's on
+// a card, newest first, each once, whatever each is doing: what the row's session tag
+// shows, beside whatever state the row is in.
+func (f *rowFacts) rowSessions(alerts []shownAlert) []SessionContext {
+	out := []SessionContext{}
+	seen := map[string]bool{}
+
+	for _, fix := range f.fixesOf(alerts) {
+		if fix.worktree == "" {
+			continue
+		}
+
+		for _, s := range f.sessionsIn(fix) {
+			if !seen[s.ID] {
+				seen[s.ID] = true
+				out = append(out, *sessionContext(s))
+			}
+		}
+	}
+
+	// The fixes' sessions come in the list's order, newest first, whichever fix each is of.
+	order := make(map[string]int, len(f.sessions))
+	for i, s := range f.sessions {
+		order[s.ID] = i
+	}
+
+	slices.SortStableFunc(out, func(a, b SessionContext) int { return cmp.Compare(order[a.ID], order[b.ID]) })
+
+	return out
+}
+
+// setWork sets on row what is under way about alerts there: the sessions of their fixes
+// (rowSessions), and pulls, their related pull requests, never nil.
+func (f *rowFacts) setWork(row *Row, alerts []shownAlert, pulls []PullContext) {
+	row.Sessions, row.Pulls = f.rowSessions(alerts), slices.Clone(pulls)
+
+	if row.Pulls == nil {
+		row.Pulls = []PullContext{}
+	}
+}
+
+// sumWork sets on card what is under way about it across its rows: their sessions and
+// their related pull requests, in the order of its rows, each once.
+func sumWork(card *Card) {
+	card.Sessions, card.Pulls = []SessionContext{}, []PullContext{}
+
+	for _, r := range card.Rows {
+		card.Sessions = append(card.Sessions, r.Sessions...)
+		card.Pulls = append(card.Pulls, r.Pulls...)
+	}
+
+	card.Sessions = uniqueBy(card.Sessions, func(s SessionContext) string { return s.ID })
+	card.Pulls = uniqueBy(card.Pulls, func(p PullContext) string { return p.Repo + "#" + strconv.Itoa(p.Number) })
+}
+
+// uniqueBy is items, each key once, in order.
+func uniqueBy[T any](items []T, key func(T) string) []T {
+	seen := make(map[string]bool, len(items))
+
+	return slices.DeleteFunc(items, func(item T) bool {
+		k := key(item)
+		if seen[k] {
+			return true
+		}
+
+		seen[k] = true
+
+		return false
+	})
 }
 
 // absolute is dir with a leading ~ read under the home folder, or as it is when it can't
@@ -663,7 +773,8 @@ func (f *rowFacts) fixPullIn(fix fixRow, pulls []PullContext) (PullContext, bool
 	return pull, true
 }
 
-// pullSessions are the sessions running on the open related pull requests the inbox holds.
+// pullSessions are the sessions at work (AgentSession.Active) on the open related pull
+// requests the inbox holds: one idle or ended leaves the row to the pull request.
 func (f *rowFacts) pullSessions(pulls []PullContext) []Context {
 	var out []Context
 
@@ -673,7 +784,7 @@ func (f *rowFacts) pullSessions(pulls []PullContext) []Context {
 		}
 
 		for _, s := range f.sessions {
-			if s.ItemID == pull.ItemID {
+			if s.ItemID == pull.ItemID && s.Active {
 				out = append(out, Context{State: RowSession, Session: sessionContext(s), Pull: new(pull)})
 			}
 		}
@@ -724,13 +835,15 @@ func triageContexts(alerts []shownAlert, at place, p placing) []Context {
 }
 
 // sessionContext is a running session, as a row shows it.
-func sessionContext(s LiveSession) *SessionContext {
+func sessionContext(s AgentSession) *SessionContext {
 	since := ""
 	if !s.Since.IsZero() {
 		since = clock.Format(s.Since)
 	}
 
-	return &SessionContext{ID: s.ID, Agent: s.Agent, NeedsYou: s.NeedsYou, Since: since, CanFocus: s.CanFocus}
+	return &SessionContext{
+		ID: s.ID, Agent: s.Agent, Active: s.Active, NeedsYou: s.NeedsYou, Ended: s.Ended, Since: since, CanFocus: s.CanFocus,
+	}
 }
 
 // stateRow sets row's state, context, and lines from contexts, and whether it is still

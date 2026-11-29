@@ -276,7 +276,8 @@ type Data struct {
 	PatchedVersion  string
 
 	// ManifestPath is the manifest a Dependabot alert names, such as "go.mod", and Requires
-	// the version it requires, such as "= 0.30.0".
+	// the version it requires, such as "0.30.0" (GitHub's "=" left off an exact version), or a
+	// range as GitHub writes it.
 	ManifestPath string
 	Requires     string
 
@@ -379,7 +380,7 @@ func alertSheet() []Variable {
 		text("VulnerableRange", `The versions the advisory covers, such as "< 0.31.0"`, dependabot),
 		text("PatchedVersion", "The first version it's fixed in, or empty when none is", dependabot),
 		text("ManifestPath", "The manifest the alert names, such as go.mod", dependabot),
-		text("Requires", `The version that manifest requires, such as "= 0.30.0"`, dependabot),
+		text("Requires", `The version that manifest requires, such as "0.30.0", or a range as GitHub writes it`, dependabot),
 		{
 			Name: "NoAlert", Group: groupAlert, Type: typeYesNo, AlertKinds: dependabot,
 			Description: "GitHub shows no alert of the advisory there, though the clone requires a version it covers; " +

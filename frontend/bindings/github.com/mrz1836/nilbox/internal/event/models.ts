@@ -359,6 +359,85 @@ export interface ScriptRunsUpdated {
 }
 
 /**
+ * SecurityPhase is how far a sweep of the Security tab's alerts has got.
+ */
+export type SecurityPhase = "repos" | "dependabot" | "scanning" | "clones";
+
+/**
+ * The values of SecurityPhase, by the names of their Go constants.
+ */
+export const SecurityPhase = {
+    /**
+     * The phases of a sweep of the Security tab's alerts, in order.
+     *
+     * SecurityFindingRepos is the repositories to read being worked out: the clones in the
+     * repository locations listed, and the pinned and muted repositories read. It counts
+     * nothing.
+     */
+    SecurityFindingRepos: "repos",
+
+    /**
+     * SecurityDependabot is Dependabot's alerts being read, one GraphQL query per 50
+     * repositories, counted by repository once their query answered.
+     */
+    SecurityDependabot: "dependabot",
+
+    /**
+     * SecurityScanning is the code scanning and secret scanning lists due being read, a
+     * REST read each, at most four repositories at once, counted by repository.
+     */
+    SecurityScanning: "scanning",
+
+    /**
+     * SecurityClones is the clones' go.mod files being read, for an open Go advisory's
+     * blast radius. It counts nothing.
+     */
+    SecurityClones: "clones",
+} as const;
+
+/**
+ * SecurityProgress says how far a sweep of the Security tab's alerts has got, while it
+ * runs: its phase, how many of the phase's repositories are done, the repositories being
+ * read now and since when, so the window can name one that is slow, and the reads that
+ * failed so far. It comes a few times a second at most, as the phase changes or a
+ * repository's reads begin or end, never per request; the SecurityUpdated that follows the
+ * sweep ends it, and the Security tab's status carries the same while a sweep runs, for a
+ * window opened meanwhile.
+ */
+export interface SecurityProgress {
+    "phase": SecurityPhase;
+    "done": number;
+    "total": number;
+
+    /**
+     * Reread reports a read of a few repositories again, after a related merge or a fix's
+     * session stopped, rather than a whole sweep; StartedAt is when it started, as RFC 3339.
+     */
+    "reread": boolean;
+    "startedAt": string;
+
+    /**
+     * Reading are the repositories being read now, at most four, the longest first, and
+     * Failures the first reads that failed (at most MaxSecurityFailures), each with GitHub's
+     * words, of Failed in all. Neither is ever nil.
+     */
+    "reading": SecurityRead[] | null;
+    "failures": SecurityRead[] | null;
+    "failed": number;
+}
+
+/**
+ * SecurityRead is one repository's read in a sweep of the Security tab's alerts: the
+ * repository, as owner/name, since when it has been read, as RFC 3339, and, for one that
+ * failed, why, in words ("" otherwise).
+ */
+export interface SecurityRead {
+    "repo": string;
+    "since": string;
+    "problem": string;
+}
+
+/**
  * SecurityUpdated says what the Security tab shows changed: a sweep ended, whether its
  * reads worked or not, the user set a card or an alert aside or brought one back, or the
  * switch turned on or off. The window and the menu bar read the cards and the status

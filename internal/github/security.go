@@ -19,11 +19,12 @@ import (
 // securityRepoPrefix and its index, as in r0, and about whether its alerts are on under
 // securityEnabledPrefix and the same index, as in e0, apart, since GitHub may refuse that
 // field, which can't be null, and would null the whole repository with it. Each fix branch
-// asked about in a repository is under securityFixPrefix and its index, as in f0.
+// asked about in a repository is under securityFixPrefix and its index, as in f0, and each
+// pull request read by its number under securityPullPrefix and its index, as in p0.
 //
 // A repository is one connection of at most securityAlertsMax open alerts, and each fix
-// branch one more of a single pull request; GitHub prices a query at a point per hundred
-// connections. So a query holds at most securityBatch repositories and at most
+// branch one more of a single pull request; a pull request read by its number is an object,
+// no connection. GitHub prices a query at a point per hundred connections. So a query holds at most securityBatch repositories and at most
 // securityConnections connections, and a repository whose fix branches alone pass that is
 // asked about in a query of its own, which costs more. Measured in November 2026, all 99 of
 // a fleet's repositories in one such query cost 1 point. At most securityParallel queries
@@ -37,6 +38,7 @@ const (
 	securityRepoPrefix    = "r"
 	securityEnabledPrefix = "e"
 	securityFixPrefix     = "f"
+	securityPullPrefix    = "p"
 )
 
 // securityRepoFragment is what the Dependabot read asks of each repository, with
@@ -44,7 +46,8 @@ const (
 // (viewerPermission, which can be null, so a refusal of it nulls nothing else, and which
 // adds no connection), its default branch's newest commit, and its open alerts, each with
 // its advisory, the vulnerable package and versions, the manifest that requires it, and
-// what Dependabot did about it (its pull request, or why it couldn't open one).
+// what Dependabot did about it (its pull request, with its checks' overall state, an object
+// that adds no connection, or why it couldn't open one).
 const securityRepoFragment = `
 fragment SecurityRepoFields on Repository {
   isArchived viewerPermission
@@ -56,7 +59,7 @@ fragment SecurityRepoFields on Repository {
       number createdAt vulnerableManifestPath vulnerableRequirements dependencyScope
       securityAdvisory { ghsaId summary severity permalink identifiers { type value } }
       securityVulnerability { vulnerableVersionRange package { name ecosystem } firstPatchedVersion { identifier } }
-      dependabotUpdate { pullRequest { number state mergedAt headRefName } error { errorType title } }
+      dependabotUpdate { pullRequest { number state mergedAt headRefName statusCheckRollup { state } } error { errorType title } }
     }
   }
 }
@@ -64,9 +67,16 @@ fragment SecurityRepoFields on Repository {
 
 // securityFixField is what the Dependabot read asks of one fix branch, with its alias and
 // its name, written by graphQLString, in place of its verbs: the newest pull request whose
-// head branch has that name, with whether it came from another repository (a fork).
+// head branch has that name, with whether it came from another repository (a fork), its
+// checks' overall state, and its review decision.
 const securityFixField = "    %s: pullRequests(headRefName: %s, first: 1, orderBy: {field: CREATED_AT, direction: DESC}) " +
-	"{ nodes { number state mergedAt isCrossRepository } }\n"
+	"{ nodes { number state mergedAt isCrossRepository statusCheckRollup { state } reviewDecision } }\n"
+
+// securityPullField is what the Dependabot read asks of one pull request it reads by its
+// number, with its alias and its number in place of its verbs: an alert's Dependabot pull
+// request the caller knows of, which the alert's update may no longer name, as once it
+// merged and before GitHub closed the alert. An object, so it adds no connection.
+const securityPullField = "    %s: pullRequest(number: %d) { number state mergedAt headRefName statusCheckRollup { state } }\n"
 
 // The types of an advisory's identifiers, as GitHub names them.
 const (
@@ -178,6 +188,12 @@ type RepoAlerts struct {
 	// repository itself. A branch with none is left out, and so is one whose newest pull
 	// request came from a fork, which is never taken for the fix's. Never nil.
 	FixPulls map[string]AlertPull
+
+	// Pulls holds, by number, the pull requests the read was asked to read by their number
+	// (an alert's Dependabot pull request its update may no longer name) that GitHub
+	// answered. One it couldn't find, or answered null, is left out, and an error about one
+	// says nothing of the alerts: the read stays whole. Never nil.
+	Pulls map[int]AlertPull
 }
 
 // DependabotAlert is one open Dependabot alert on a repository.
@@ -231,6 +247,13 @@ type AlertPull struct {
 
 	// HeadRef is its head branch's name.
 	HeadRef string
+
+	// Checks is GitHub's overall result of its head commit's checks (statusCheckRollup's
+	// state: SUCCESS, FAILURE, ERROR, PENDING, or EXPECTED), "" when it has none. Review is
+	// its review decision (APPROVED, CHANGES_REQUESTED, or REVIEW_REQUIRED), read of a fix
+	// branch's pull request alone, "" when none is required.
+	Checks string
+	Review string
 }
 
 // DependabotError is why Dependabot couldn't open a pull request for an alert, in its own
@@ -254,21 +277,22 @@ func PullURL(r repo.Name, number int) string {
 
 // SecurityAlerts reads, for each repository, Dependabot's open alerts on it, at most 30,
 // with what Dependabot did about each, whether its alerts are on, whether it is archived,
-// and its default branch's newest commit; and, for each fix branch fixBranches names under
-// the repository's Key, the newest pull request from that branch. The answers are keyed by
-// each repository's Key, and every repository asked about has one, which says how its read
-// went (RepoAlerts.Read and Partial), so a repository GitHub can't resolve, won't show the
-// alerts of, or answered in part is never taken for one with fewer open; a repository
-// named twice is asked about once. Any error but one about a single repository fails the
+// and its default branch's newest commit; for each fix branch fixBranches names under the
+// repository's Key, the newest pull request from that branch; and each pull request pulls
+// names by number under the repository's Key, read whatever the alerts' updates name, which
+// adds no connection. The answers are keyed by each repository's Key, and every repository
+// asked about has one, which says how its read went (RepoAlerts.Read and Partial), so a
+// repository GitHub can't resolve, won't show the alerts of, or answered in part is never
+// taken for one with fewer open; a repository named twice is asked about once. Any error but one about a single repository fails the
 // whole call, and one GitHub refused for want of a scope matches ErrScopeRefused too. The
 // repositories are asked about at most 50 to a query, and at most a hundred connections,
 // so 99 without fix branches cost two queries of a point each, at most four queries at a
 // time; every request is counted for PurposeSecurityDependabot.
 func (c *Client) SecurityAlerts(
-	ctx context.Context, tok Token, repos []repo.Name, fixBranches map[string][]string,
+	ctx context.Context, tok Token, repos []repo.Name, fixBranches map[string][]string, pulls map[string][]int,
 ) (map[string]RepoAlerts, error) {
 	ctx = WithPurpose(ctx, PurposeSecurityDependabot)
-	asks, out := securityAsks(repos, fixBranches)
+	asks, out := securityAsks(repos, fixBranches, pulls)
 
 	answers, err := fanOut(ctx, securityChunks(asks), securityParallel,
 		func(ctx context.Context, batch []securityAsk) (map[string]RepoAlerts, error) {
@@ -285,22 +309,27 @@ func (c *Client) SecurityAlerts(
 	return out, nil
 }
 
-// securityAsk is one repository a Dependabot query asks about, with its fix branches.
+// securityAsk is one repository a Dependabot query asks about, with its fix branches and
+// the pull requests it reads by number.
 type securityAsk struct {
 	repo     repo.Name
 	branches []string
+	pulls    []int
 }
 
 // connections is how many connections asking about a's repository adds to a query: its
-// alerts, and one per fix branch.
+// alerts, and one per fix branch; a pull request read by number is an object, none.
 func (a securityAsk) connections() int {
 	return 1 + len(a.branches)
 }
 
 // securityAsks returns what the Dependabot read asks about repos: each repository once,
-// with the fix branches fixBranches names under its Key, and the answers of those it
-// never asks about, a name that can't be a repository's, which read as not found.
-func securityAsks(repos []repo.Name, fixBranches map[string][]string) ([]securityAsk, map[string]RepoAlerts) {
+// with the fix branches fixBranches and the pull requests pulls name under its Key, and
+// the answers of those it never asks about, a name that can't be a repository's, which
+// read as not found.
+func securityAsks(
+	repos []repo.Name, fixBranches map[string][]string, pulls map[string][]int,
+) ([]securityAsk, map[string]RepoAlerts) {
 	out := map[string]RepoAlerts{}
 	asks := make([]securityAsk, 0, len(repos))
 
@@ -311,10 +340,19 @@ func securityAsks(repos []repo.Name, fixBranches map[string][]string) ([]securit
 			continue
 		}
 
-		asks = append(asks, securityAsk{repo: r, branches: fixBranchNames(fixBranches[r.Key()])})
+		asks = append(asks, securityAsk{
+			repo: r, branches: fixBranchNames(fixBranches[r.Key()]), pulls: pullNumbers(pulls[r.Key()]),
+		})
 	}
 
 	return asks, out
+}
+
+// pullNumbers returns the pull requests a query reads by number: each once, in order, but
+// a number no pull request can have.
+func pullNumbers(numbers []int) []int {
+	return uniqueBy(slices.DeleteFunc(slices.Clone(numbers), func(n int) bool { return n <= 0 }),
+		strconv.Itoa)
 }
 
 // securityChunks splits asks, in order, into queries of at most securityBatch
@@ -355,6 +393,7 @@ func fixBranchNames(branches []string) []string {
 func emptyRepoAlerts(r repo.Name, read AlertsRead) RepoAlerts {
 	return RepoAlerts{
 		Repo: r, Read: read, Enabled: AlertsSettingUnknown, Alerts: []DependabotAlert{}, FixPulls: map[string]AlertPull{},
+		Pulls: map[int]AlertPull{},
 	}
 }
 
@@ -465,9 +504,11 @@ func repoAlerts(ask securityAsk, raw json.RawMessage, errs []graphQLError) (Repo
 		return RepoAlerts{}, err
 	}
 
-	// An error on the viewer's access alone leaves it unknown, and says nothing of the
-	// alerts.
-	errs = slices.DeleteFunc(slices.Clone(errs), aboutViewerPermission)
+	// An error on the viewer's access alone leaves it unknown, and one on a pull request
+	// read by its number leaves that one out: neither says anything of the alerts.
+	errs = slices.DeleteFunc(slices.Clone(errs), func(e graphQLError) bool {
+		return aboutViewerPermission(e) || aboutNumberedPull(e)
+	})
 
 	if r.VulnerabilityAlerts == nil {
 		out := emptyRepoAlerts(ask.repo, refusedRead(errs))
@@ -476,17 +517,27 @@ func repoAlerts(ask securityAsk, raw json.RawMessage, errs []graphQLError) (Repo
 		return out, nil
 	}
 
-	fixes, err := fixPulls(raw, ask.branches)
+	fixes, pulls, err := askedPulls(raw, ask)
 	if err != nil {
 		return RepoAlerts{}, err
 	}
 
+	return listedRepoAlerts(ask, r, errs, fixes, pulls), nil
+}
+
+// listedRepoAlerts is the answer about ask's repository, r, whose alerts GitHub listed, given
+// errs, the errors about it that say something of them, and the pull requests read beside
+// them: Partial with an error under it, or alerts it can't keep.
+func listedRepoAlerts(
+	ask securityAsk, r securityRepo, errs []graphQLError, fixes map[string]AlertPull, pulls map[int]AlertPull,
+) RepoAlerts {
 	listed := r.VulnerabilityAlerts
 	alerts, dropped := listed.alerts(ask.repo)
 
 	out := RepoAlerts{
 		Repo: ask.repo, Read: AlertsListed, Archived: r.IsArchived, ViewerPermission: r.ViewerPermission,
 		Alerts: alerts, Open: listed.TotalCount, Truncated: listed.PageInfo.HasNextPage, FixPulls: fixes,
+		Pulls:   pulls,
 		Partial: len(errs) > 0 || dropped > 0 || len(alerts) < min(listed.TotalCount, securityAlertsMax),
 	}
 
@@ -498,7 +549,24 @@ func repoAlerts(ask securityAsk, raw json.RawMessage, errs []graphQLError) (Repo
 		out.DefaultBranchOID = r.DefaultBranchRef.Target.OID
 	}
 
-	return out, nil
+	return out
+}
+
+// askedPulls reads, from raw, the answer about ask's repository, the pull requests it asked
+// about beside its alerts: the newest of each fix branch (fixPulls), and those it read by
+// their numbers (numberedPulls).
+func askedPulls(raw json.RawMessage, ask securityAsk) (map[string]AlertPull, map[int]AlertPull, error) {
+	fixes, err := fixPulls(raw, ask.branches)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	pulls, err := numberedPulls(raw, ask.pulls)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return fixes, pulls, nil
 }
 
 // aboutViewerPermission reports an error on a repository's viewerPermission alone, which
@@ -511,6 +579,52 @@ func aboutViewerPermission(e graphQLError) bool {
 	field, _ := e.Path[1].(string)
 
 	return field == "viewerPermission"
+}
+
+// aboutNumberedPull reports an error on a pull request read by its number, or a field of
+// one, as one GitHub can't find: it leaves that pull request null, and says nothing of the
+// repository's alerts.
+func aboutNumberedPull(e graphQLError) bool {
+	if len(e.Path) < 2 {
+		return false
+	}
+
+	field, _ := e.Path[1].(string)
+
+	return isBatchAlias(field, securityPullPrefix)
+}
+
+// numberedPulls reads, from raw, a repository's answer, each pull request of numbers, which
+// the query read under securityPullPrefix and its index, by its number. One whose answer is
+// missing or null, or that has no number, is left out.
+func numberedPulls(raw json.RawMessage, numbers []int) (map[int]AlertPull, error) {
+	out := make(map[int]AlertPull, len(numbers))
+	if len(numbers) == 0 {
+		return out, nil
+	}
+
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+
+	for j := range numbers {
+		answer := fields[batchAlias(securityPullPrefix, j)]
+		if isNull(answer) {
+			continue
+		}
+
+		var p graphQLAlertPull
+		if err := json.Unmarshal(answer, &p); err != nil {
+			return nil, err
+		}
+
+		if pull, ok := p.pull(p.HeadRefName); ok {
+			out[pull.Number] = pull
+		}
+	}
+
+	return out, nil
 }
 
 // unreadRepo says why a repository's alias came back null, from errs, the errors about it:
@@ -649,6 +763,10 @@ func writeSecurityAsk(b *strings.Builder, i int, ask securityAsk) error {
 		}
 
 		fmt.Fprintf(b, securityFixField, batchAlias(securityFixPrefix, j), ref)
+	}
+
+	for j, number := range ask.pulls {
+		fmt.Fprintf(b, securityPullField, batchAlias(securityPullPrefix, j), number)
 	}
 
 	b.WriteString("  }\n")
@@ -821,12 +939,17 @@ func (u *graphQLDependabotUpdate) addTo(alert *DependabotAlert) {
 }
 
 // graphQLAlertPull is a pull request an alert's read names. HeadRefName is asked of
-// Dependabot's alone; a fix branch's is the branch asked about.
+// Dependabot's and of one read by its number alone; a fix branch's is the branch asked
+// about. ReviewDecision is asked of a fix branch's alone.
 type graphQLAlertPull struct {
-	Number      int        `json:"number"`
-	State       string     `json:"state"`
-	MergedAt    *time.Time `json:"mergedAt"`
-	HeadRefName string     `json:"headRefName"`
+	Number            int        `json:"number"`
+	State             string     `json:"state"`
+	MergedAt          *time.Time `json:"mergedAt"`
+	HeadRefName       string     `json:"headRefName"`
+	ReviewDecision    string     `json:"reviewDecision"`
+	StatusCheckRollup *struct {
+		State string `json:"state"`
+	} `json:"statusCheckRollup"`
 }
 
 // pull converts the pull request, whose head branch is headRef; ok is false for one
@@ -836,7 +959,11 @@ func (p *graphQLAlertPull) pull(headRef string) (AlertPull, bool) {
 		return AlertPull{}, false
 	}
 
-	out := AlertPull{Number: p.Number, State: p.State, HeadRef: headRef}
+	out := AlertPull{Number: p.Number, State: p.State, HeadRef: headRef, Review: p.ReviewDecision}
+	if p.StatusCheckRollup != nil {
+		out.Checks = p.StatusCheckRollup.State
+	}
+
 	if p.MergedAt != nil {
 		out.MergedAt = p.MergedAt.UTC()
 	}

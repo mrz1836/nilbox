@@ -34,6 +34,7 @@ function guideRow(now: Date, name: string, state: SecurityRow['state'], pinned =
       pull:
         state === 'dependabot-open'
           ? {
+              repo: `acme-org/${name}`,
               number: 12,
               url: '',
               state: 'open',
@@ -42,6 +43,7 @@ function guideRow(now: Date, name: string, state: SecurityRow['state'], pinned =
               itemId: 0,
               title: '',
               checks: 'FAILURE',
+              checksState: 'failing',
               checksFailing: true,
               review: '',
               autoMergePending: false,
@@ -51,7 +53,15 @@ function guideRow(now: Date, name: string, state: SecurityRow['state'], pinned =
           : null,
       session:
         state === 'fixing'
-          ? { id: 'guide', agent: 'claude', needsYou: false, since: guideTime(now, 0.07), canFocus: false }
+          ? {
+              id: 'guide',
+              agent: 'claude',
+              active: true,
+              needsYou: false,
+              ended: false,
+              since: guideTime(now, 0.07),
+              canFocus: false,
+            }
           : null,
       routine: null,
       dependabotError: null,
@@ -88,6 +98,8 @@ function guideRow(now: Date, name: string, state: SecurityRow['state'], pinned =
       },
     ],
     adminOnly: [],
+    sessions: [],
+    pulls: [],
     blast: null,
   }
 }
@@ -161,6 +173,8 @@ export function guideCard(now: Date): SecurityCard {
       guideRow(now, 'infra', 'todo', true),
       guideBlastRow(now, 'billing'),
     ],
+    sessions: [],
+    pulls: [],
     blast: {
       readAt: guideTime(now, 0.5),
       checked: 1,

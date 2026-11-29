@@ -150,11 +150,19 @@ func TestTheSecurityTabsClonesAreTheOnesOnGitHubAndSayWhenALocationWasntRead(t *
 }
 
 // recordedSecurity is a Sweeper as core's relay tells it: the switch as each change stored
-// it, and how many times the rules changed.
+// it, and how many times the rules and the sessions changed.
 type recordedSecurity struct {
 	mu       sync.Mutex
 	switches []bool
 	rules    int
+	sessions int
+}
+
+func (r *recordedSecurity) SessionsChanged() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.sessions++
 }
 
 func (r *recordedSecurity) SettingsChanged(enabled bool) {
@@ -171,7 +179,7 @@ func (r *recordedSecurity) RulesChanged() {
 	r.rules++
 }
 
-func TestTheRelayTellsTheSecurityTabsSweepOfItsSettingsAndTheRules(t *testing.T) {
+func TestTheRelayTellsTheSecurityTabsSweepOfItsSettingsTheRulesAndTheSessions(t *testing.T) {
 	t.Parallel()
 
 	sink := &testutil.Events{}
@@ -181,10 +189,13 @@ func TestTheRelayTellsTheSecurityTabsSweepOfItsSettingsAndTheRules(t *testing.T)
 	f.Emit(event.SecurityChanged{Enabled: true})
 	f.Emit(event.SecurityChanged{Enabled: false})
 	f.Emit(event.RepoRulesChanged{})
+	f.Emit(event.SessionsUpdated{})
 
 	assert.Equal(t, []bool{true, false}, security.switches, "turning the switch on starts the first sweep, off stops it")
 	assert.Equal(t, 1, security.rules, "a pin or a mute reaches the tab")
-	assert.Equal(t, []event.Event{event.InboxUpdated{}}, sink.All(), "the switch stays in Go")
+	assert.Equal(t, 1, security.sessions, "a change of the sessions reaches its fixes' rows")
+	assert.Equal(t, []event.Event{event.InboxUpdated{}, event.SessionsUpdated{}}, sink.All(),
+		"the switch stays in Go; the sessions' change reaches the window too")
 }
 
 // securityTold is an event sink that hears when the Security tab tells the window
@@ -349,21 +360,31 @@ func TestTheSecurityTabReadsTheInboxsPullRequestsAndTheSessionsRunning(t *testin
 	}, inboxPulls(snap), "every list's pull requests, no issue")
 
 	home := t.TempDir()
-	live := liveSessions(sessions.Snapshot{Following: true, Sessions: []sessions.Session{
+	listed := agentSessions(sessions.Snapshot{Following: true, Sessions: []sessions.Session{
 		{
 			ID: "s1", Agent: agent.Claude, Repo: securityRepoName, Dir: "~/projects/example-repo/.worktrees/sec",
 			State: sessions.StateNeedsApproval, StateAt: "2026-11-28T08:56:00Z", CanFocus: true,
 		},
 		{ID: "s2", Agent: agent.Claude, Repo: securityRepoName, Dir: "/work/elsewhere", State: sessions.StateEnded},
+		{ID: "s3", Agent: agent.Codex, Repo: securityRepoName, Dir: "/work/idle", State: sessions.StateIdle},
 	}}, home)
 
-	assert.Equal(t, []secalerts.LiveSession{{
-		ID: "s1", Agent: agent.Claude, Repo: securityRepo,
-		Dir: filepath.Join(home, "projects", "example-repo", ".worktrees", "sec"), NeedsYou: true,
-		Since: time.Date(2026, 11, 28, 8, 56, 0, 0, time.UTC), CanFocus: true,
-	}}, live, "the running ones, in their absolute folders")
-	assert.Empty(t, liveSessions(sessions.Snapshot{Sessions: []sessions.Session{{ID: "s1"}}}, ""),
+	assert.Equal(t, []secalerts.AgentSession{
+		{
+			ID: "s1", Agent: agent.Claude, Repo: securityRepo,
+			Dir: filepath.Join(home, "projects", "example-repo", ".worktrees", "sec"), Active: true, NeedsYou: true,
+			Since: time.Date(2026, 11, 28, 8, 56, 0, 0, time.UTC), CanFocus: true,
+		},
+		{ID: "s2", Agent: agent.Claude, Repo: securityRepo, Dir: "/work/elsewhere", Ended: true},
+		{ID: "s3", Agent: agent.Codex, Repo: securityRepo, Dir: "/work/idle"},
+	}, listed, "every one, newest first, in its absolute folder, at work only while working or waiting for the user")
+	assert.Empty(t, agentSessions(sessions.Snapshot{Sessions: []sessions.Session{{ID: "s1"}}}, ""),
 		"none while the app doesn't follow sessions")
+
+	for _, state := range sessions.States() {
+		want := state != sessions.StateIdle && state != sessions.StateFailed && state != sessions.StateEnded
+		assert.Equal(t, want, activeSession(state), "%s", state)
+	}
 }
 
 func TestTheSecurityTabReadsWhatAutopilotDoesNext(t *testing.T) {
@@ -488,4 +509,34 @@ func TestCloneItAsksTheSecurityTabFirst(t *testing.T) {
 	c := bootstrap(t, testOptions(t))
 	require.NoError(t, (&securityClones{refuse: refusesClones(c.Security)}).MayClone(t.Context(), securityRepo),
 		"the user's own alerts' repositories may be cloned")
+}
+
+// countedRefresher is an inbox whose refreshes are counted.
+type countedRefresher struct {
+	mu    sync.Mutex
+	count int
+}
+
+func (c *countedRefresher) Refresh(context.Context) (inbox.Snapshot, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.count++
+
+	return inbox.Snapshot{}, nil
+}
+
+func TestTheSecurityTabsUnheldPullRequestsAreOneRefreshOfTheInbox(t *testing.T) {
+	t.Parallel()
+
+	refresher := &countedRefresher{}
+	in := secalertsInbox{inbox: refresher}
+
+	require.NoError(t, in.ReadPulls(t.Context(), nil))
+	assert.Zero(t, refresher.count, "nothing handed, nothing read")
+
+	require.NoError(t, in.ReadPulls(t.Context(), []secalerts.PullRef{
+		{Repo: securityRepo, Number: 12}, {Repo: securityRepo, Number: 14},
+	}))
+	assert.Equal(t, 1, refresher.count, "one refresh however many are handed")
 }

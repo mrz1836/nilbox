@@ -162,6 +162,7 @@ func (s *Service) relatedOf(pulls []MergedPull, cards map[pullKey]map[string]boo
 		pull := r.pull
 		pull.Number, pull.State, pull.MergedAt = p.Number, PullMerged, formatTime(timeOrNil(p.At))
 		pull.By, pull.URL = byOf(pull.By, related), cmp.Or(pull.URL, github.PullURL(p.Repo, p.Number))
+		pull.Repo, pull.ChecksState = cmp.Or(pull.Repo, p.Repo.String()), cmp.Or(pull.ChecksState, checksState(pull.Checks))
 		out = append(out, mergeRecord{repo: p.Repo, at: p.At, pull: pull, cards: related})
 	}
 
@@ -239,6 +240,8 @@ func decodeMerge(r queries.SecurityMerge) (mergedPull, error) {
 
 	pull.Number, pull.State = int(r.Number), PullMerged
 	pull.MergedAt = cmp.Or(formatTime(r.MergedAt), pull.MergedAt)
+	pull.Repo = cmp.Or(pull.Repo, repoOf(r.RepoOwner, r.RepoName).String())
+	pull.ChecksState = cmp.Or(pull.ChecksState, checksState(pull.Checks))
 
 	return mergedPull{pull: pull, cards: cards}, nil
 }
