@@ -47,6 +47,41 @@ describe('useSecurity', () => {
     })
   })
 
+  it('reads the cards again as the inbox, the sessions, and Autopilot change, as the menu bar does', async () => {
+    const { result } = renderHook(() => useSecurity(true))
+
+    await waitFor(() => {
+      expect(result.current.view?.badge).toBe(1)
+    })
+
+    const reads = platform.securityCards.mock.calls.length
+    const statuses = platform.securityStatus.mock.calls.length
+
+    for (const [i, name] of (['inbox:updated', 'sessions:updated', 'autopilot:updated'] as const).entries()) {
+      platform.securityCards.mockResolvedValue(securityView({ badge: 10 + i }))
+      send(name)
+
+      await waitFor(() => {
+        expect(result.current.view?.badge).toBe(10 + i)
+      })
+    }
+
+    expect(platform.securityCards).toHaveBeenCalledTimes(reads + 3)
+    expect(platform.securityStatus, 'the sweep is as it was').toHaveBeenCalledTimes(statuses)
+  })
+
+  it('hears neither the inbox, the sessions, nor Autopilot while off', () => {
+    renderHook(() => useSecurity(false))
+
+    for (const name of ['inbox:updated', 'sessions:updated', 'autopilot:updated'] as const) {
+      expect(() => {
+        send(name)
+      }).toThrow(`nothing listens for ${name}`)
+    }
+
+    expect(platform.securityCards).not.toHaveBeenCalled()
+  })
+
   it('holds no view the switch says is off', async () => {
     platform.securityCards.mockResolvedValue(securityView({ enabled: false }))
     const { result } = renderHook(() => useSecurity(true))

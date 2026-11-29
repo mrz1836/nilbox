@@ -4,7 +4,7 @@ import { alertKindInfo } from '../../lib/alertPrompts'
 import { all, attempt } from '../../lib/call'
 import { agentName as agentLabel } from '../../lib/launch'
 import { noChoices, repoLaunchRequest, type Choices } from '../../lib/launchChoices'
-import { alertWhere, blastWhere, contextLine } from '../../lib/security'
+import { alertWhere, blastWhere, contextLine, stateLabelOf } from '../../lib/security'
 import {
   agentsLine,
   agentsOf,
@@ -195,7 +195,7 @@ function FixRowItem({ fix, card, target, checked, locked, cloneWhere, launch, on
               <span className="text-muted">{fix.row.owner}/</span>
               <span className="font-medium">{fix.row.name}</span>
             </span>
-            <StateTag state={fix.row.state} />
+            <StateTag state={fix.row.state} label={stateLabelOf(fix.row)} />
             {where !== '' && (
               <code className="ml-auto shrink-0 truncate font-mono text-caption text-muted" title={where}>
                 {where}

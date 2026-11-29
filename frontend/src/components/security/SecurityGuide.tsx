@@ -1,7 +1,8 @@
 import { useId, useRef, useState } from 'react'
 
 import { useModalDialog } from '../../lib/useModalDialog'
-import type { SecurityCard, SecurityRow } from '../../platform'
+import { noSessionsById } from '../../lib/securitySessions'
+import type { AgentInfo, SecurityCard, SecurityRow } from '../../platform'
 import { iconButtonClass, sheetDialogClass } from '../controls'
 import { XIcon } from '../icons'
 import { SecurityCardView } from './SecurityCard'
@@ -61,6 +62,9 @@ function guideRow(now: Date, name: string, state: SecurityRow['state'], pinned =
               ended: false,
               since: guideTime(now, 0.07),
               canFocus: false,
+              dir: '',
+              prompt: 'Fix security alert',
+              launchedAt: guideTime(now, 0.25),
             }
           : null,
       routine: null,
@@ -188,16 +192,20 @@ export function guideCard(now: Date): SecurityCard {
 }
 
 // inertActions are the sample's actions, which do nothing: its wrapper is inert besides.
-export const inertActions: SecurityActions = {
-  agents: [{ id: 'claude', name: 'Claude' }],
-  snoozeDays: 3,
-  cloneWhere: '~/projects',
-  samples: false,
-  onSnooze: () => undefined,
-  onDismiss: () => undefined,
-  onRestore: () => undefined,
-  onOpenPull: () => undefined,
-  onClone: () => Promise.resolve(''),
+// Its session is its own, never one of the window's, with the agents named as they are.
+export function inertActions(agents: readonly AgentInfo[]): SecurityActions {
+  return {
+    agents,
+    sessions: noSessionsById,
+    snoozeDays: 3,
+    cloneWhere: '~/projects',
+    samples: false,
+    onSnooze: () => undefined,
+    onDismiss: () => undefined,
+    onRestore: () => undefined,
+    onOpenPull: () => undefined,
+    onClone: () => Promise.resolve(''),
+  }
 }
 
 // legend says what each part of a card means, in the order the eye meets them.
@@ -208,19 +216,19 @@ const legend: readonly { part: string; says: string }[] = [
   },
   {
     part: 'The title and chips',
-    says: 'What it is: an advisory, a code scanning rule, or one leaked secret, with its severity, its kind, development only, and for a secret whether it still works and where it leaked; the GHSA or rule ID opens its page on GitHub, and a click on the title unfolds every repository. Leaked secrets come first in every order.',
+    says: 'What it is: an advisory, a code scanning rule, or one leaked secret; a click on the title unfolds every repository. Its shield chip, as a related pull request in your inbox carries it, names its GHSA, rule, or secret and its severity, and opens its page on GitHub; then development only, and for a secret whether it still works and where it leaked. Leaked secrets come first in every order.',
   },
   {
     part: 'The line under it',
-    says: 'What fixes it, said once: the package and the version that fixes it, a rule’s tool and short name, or where a secret is; with more than one repository, each one’s state counted, as in “3 fixing, 1 PR open, 4 to do”.',
+    says: 'Where it stands, in the edge’s color, as in “2 to do”; then what fixes it, said once: the package and the version that fixes it, a rule’s tool and short name, or where a secret is; with more than one repository, the other states counted, as in “3 fixing, 1 PR open”.',
   },
   {
     part: 'The track',
-    says: 'Where the fixes stand: someone on it, a pull request open, merged and waiting for GitHub to close the alert. A cross marks failing checks.',
+    says: 'Where the fixes stand, as an inbox card’s track: the fix, its pull request, and the merge GitHub closes the alert after. Each mark means what the inbox’s key says: a tick fine, a cross failing checks, a pulsing dot running, a clock waiting for your approval, a dashed ring waiting. Point at a step for what it says.',
   },
   {
     part: 'The next move',
-    says: 'What to do next: Resolve on GitHub for a secret whose fix merged, Fix… while a repository is to do, the pull request once one is open, or Open on GitHub; the agent’s session shows beside it while one works.',
+    says: 'What to do next: Resolve on GitHub for a secret whose fix merged, Fix… while a repository is to do, the pull request once one is open (Open #215 in the review sheet while your inbox holds it, else #2 on GitHub), or Open on GitHub; beside it, the agent’s session, which opens its panel, as an inbox card’s does.',
   },
   {
     part: 'The rows',
@@ -234,7 +242,7 @@ const legend: readonly { part: string; says: string }[] = [
 
 // SecurityGuideDialog shows How to read the Security tab in a native modal <dialog>, as the
 // card guide does: the sample card, inert, then the legend. Render it only while it is open.
-export function SecurityGuideDialog({ onClose }: { onClose: () => void }) {
+export function SecurityGuideDialog({ agents, onClose }: { agents: readonly AgentInfo[]; onClose: () => void }) {
   const id = useId()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -265,8 +273,8 @@ export function SecurityGuideDialog({ onClose }: { onClose: () => void }) {
         </button>
       </header>
       <div className="flex flex-col gap-4 px-5 pt-3 pb-5">
-        <ul inert data-testid="security-guide-sample" className="list-none">
-          <SecurityCardView card={card} tab="open" actions={inertActions} />
+        <ul inert data-testid="security-guide-sample" className="@container rounded-lg border border-border bg-surface">
+          <SecurityCardView card={card} tab="open" actions={inertActions(agents)} />
         </ul>
         <ol className="flex list-decimal flex-col gap-2 pl-5 text-sm">
           {legend.map((l) => (

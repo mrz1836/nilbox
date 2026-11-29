@@ -711,6 +711,7 @@ export type SecuritySection = NonNullLists<secalerts.Section>
 export type SecurityRow = NonNullLists<secalerts.Row>
 export type SecurityContext = NonNullLists<secalerts.Context>
 export type SecurityPull = NonNullLists<secalerts.PullContext>
+export type SecuritySession = secalerts.SessionContext
 export type SecurityRowState = secalerts.RowState
 export type SecuritySeverity = secalerts.Severity
 export type SecuritySortOrder = secalerts.SortOrder

@@ -5,6 +5,7 @@
 import type {
   SecurityAlert,
   SecurityAlertKind,
+  SecurityPull,
   SecurityBlast,
   SecurityBlastRequirement,
   SecurityCard,
@@ -22,7 +23,7 @@ import type {
   SecurityView,
 } from '../platform'
 import { counted, formatCount } from './format'
-import type { Edge } from './nextStep'
+import type { Edge, Story } from './nextStep'
 import { formatFull } from './time'
 import type { Tone } from './tone'
 
@@ -108,7 +109,7 @@ export const stateLabels: Readonly<Record<SecurityRowState, string>> = {
   'fix-open': 'PR open',
   'dependabot-open': 'Dependabot PR',
   bumped: 'Bumped',
-  waiting: 'Waiting',
+  waiting: 'Waiting for GitHub',
   resolve: 'Resolve on GitHub',
   behind: 'Fixed on GitHub',
   'maybe-fixed': 'Clone behind GitHub',
@@ -137,6 +138,12 @@ export const stateTones: Readonly<Record<SecurityRowState, Tone>> = {
   todo: 'accent',
 }
 
+// stateLabelOf names a row's state on its tag: its state's name, but a row the clones
+// alone raise waits for the clone to fetch the merge, never for GitHub.
+export function stateLabelOf(row: Pick<SecurityRow, 'state' | 'blast'>): string {
+  return row.state === 'waiting' && row.blast !== null ? 'Waiting for your clone' : stateLabels[row.state]
+}
+
 // asks reports a row state that still asks something of the user: to do, Dependabot
 // couldn't, or a secret to resolve on GitHub (Go's RowState.Asks).
 export function asks(state: SecurityRowState): boolean {
@@ -163,15 +170,82 @@ export function cardEdge(card: SecurityCard, tab: SecurityTab): Edge {
   return card.rows.some((r) => agentOn(r.state)) ? 'agent' : 'waiting'
 }
 
-// statesLine sums a card's rows by state: "3 fixing, 1 PR open, 4 to do".
-export function statesLine(card: SecurityCard): string {
-  return card.states
-    .map(({ state, count }) => {
-      const [one, many] = stateCounts[state]
+// countWords words a count of rows in a state: "3 fixing", "1 PR open".
+function countWords(state: SecurityRowState, count: number): string {
+  const [one, many] = stateCounts[state]
 
-      return `${formatCount(count)} ${count === 1 ? one : many}`
-    })
+  return `${formatCount(count)} ${count === 1 ? one : many}`
+}
+
+// statesLine sums a card's rows by state: "3 fixing, 1 PR open, 4 to do", leaving out the
+// state its story leads with (except), which says its own count.
+export function statesLine(card: SecurityCard, except?: SecurityRowState): string {
+  return card.states
+    .filter(({ state }) => state !== except)
+    .map(({ state, count }) => countWords(state, count))
     .join(', ')
+}
+
+// leadStates are the states a card's story may lead with, in the order it picks one: what
+// asks something of the user first, then what an agent does, then what others do.
+const leadStates: readonly SecurityRowState[] = [
+  'resolve',
+  'todo',
+  'dependabot-failed',
+  'fixing',
+  'session',
+  'routine',
+  'fix-open',
+  'dependabot-open',
+  'bumped',
+  'waiting',
+  'maybe-fixed',
+  'behind',
+  'snoozed',
+  'dismissed',
+]
+
+// cardLead is the state a card's story leads with, and how many of its rows are in it:
+// the first of leadStates any row is in; null for a card with no row.
+export function cardLead(card: SecurityCard): { state: SecurityRowState; count: number } | null {
+  for (const state of leadStates) {
+    const count = card.states.find((c) => c.state === state)?.count ?? 0
+
+    if (count > 0) {
+      return { state, count }
+    }
+  }
+
+  return null
+}
+
+// cardStory is a card's story, the inbox card's (card/CardStory) at the start of its second
+// line, in its edge's color: where it stands, by the state its rows lead with ("To do", or
+// on a card of many rows "2 to do"); "Snoozed" or "Dismissed" in those lists. The byline
+// after it (cardLine) counts the other states.
+export function cardStory(card: SecurityCard, tab: SecurityTab): Story {
+  const story: Story = { text: '', detail: '', icon: 'dot', triage: false, state: '' }
+
+  if (tab !== 'open') {
+    return {
+      ...story,
+      text: tab === 'snoozed' ? 'Snoozed' : 'Dismissed',
+      icon: tab === 'snoozed' ? 'clock' : 'archive',
+    }
+  }
+
+  const lead = cardLead(card)
+
+  if (lead === null) {
+    return story
+  }
+
+  const text =
+    card.rows.length === 1
+      ? stateLabelOf(card.rows[0] ?? { state: lead.state, blast: null })
+      : countWords(lead.state, lead.count)
+
+  return { ...story, text, icon: lead.state === 'fixing' || lead.state === 'session' ? 'ping' : 'dot' }
 }
 
 // countStates counts rows by state in the order Go counts a card's (RowState's, which
@@ -207,10 +281,63 @@ export function whatFixes(card: SecurityCard): string {
 // its tool and the rule's short name, and for a secret where it is; then, on a card of more
 // than one repository, each state counted ("6 repositories: 3 fixing, 1 PR open, 2 to do").
 // A card of one repository never names it: its row does.
-export function cardLine(card: SecurityCard): string {
-  const counts = card.rows.length > 1 ? `${counted(card.repos, 'repository', 'repositories')}: ${statesLine(card)}` : ''
+export function cardLine(card: SecurityCard, except?: SecurityRowState): string {
+  const states = statesLine(card, except)
+  const repos = counted(card.repos, 'repository', 'repositories')
+  const counts = card.rows.length > 1 ? (states === '' ? repos : `${repos}: ${states}`) : ''
 
   return [...cardWhat(card), counts].filter((p) => p !== '').join(' · ')
+}
+
+// ShieldWords are what a card's 🛡 chip says, the inbox chip's words for its kind and its
+// severity: what it is, its accessible name, its tooltip, and the page a click opens.
+export interface ShieldWords {
+  words: string
+  label: string
+  title: string
+  url: string
+}
+
+// shieldWords are a card's 🛡 chip, as a related pull request's chip says its card
+// (card/SecurityChip's chipWords), with its severity always: "GHSA-2c6m-9xrv-q8fj · high"
+// for an advisory, whose click opens the advisory's page; "CodeQL go/clear-text-logging ·
+// medium" for a rule, its first alert's page, where GitHub shows the rule's help; and
+// "Leaked secret · critical", the alert's page.
+export function shieldWords(card: SecurityCard): ShieldWords {
+  const first = card.rows[0]?.alerts[0]
+  const severity = severityLabels[card.severity].toLowerCase()
+  const alertURL = first?.url ?? ''
+
+  switch (card.kind) {
+    case 'dependabot': {
+      const ghsa = card.advisory?.ghsa || card.group
+      const url = card.advisory?.url || alertURL
+
+      return {
+        words: `${ghsa} · ${severity}`,
+        label: `Dependabot alert ${ghsa}, ${severity}`,
+        title: `${card.advisory?.summary || card.title}\nClick to open the advisory on GitHub`,
+        url,
+      }
+    }
+    case 'code-scanning': {
+      const rule = card.rule === null ? card.group : [card.rule.tool, card.rule.id].filter((p) => p !== '').join(' ')
+
+      return {
+        words: `${rule} · ${severity}`,
+        label: `Code scanning alert ${rule}, ${severity}`,
+        title: `${card.rule?.name || card.title}\nClick to open the alert, with the rule’s help, on GitHub`,
+        url: alertURL,
+      }
+    }
+    case 'secret-scanning':
+      return {
+        words: `Leaked secret · ${severity}`,
+        label: `Secret scanning alert, ${severity}`,
+        title: `${card.title}\nClick to open the alert on GitHub`,
+        url: alertURL,
+      }
+  }
 }
 
 // cardWhat is what fixes a card, in a few words each, as its line says it: its group when
@@ -241,67 +368,195 @@ export function ruleShortName(rule: { id: string; name: string }): string {
   return rule.id === '' ? rule.name : (rule.id.split('/').pop() ?? rule.id)
 }
 
-// TrackLook is how a step of a card's track is drawn, as the inbox card's StateTrack draws
-// its own (card/StateTrack's Look).
+// TrackLook is how a step of a card's track is drawn, each exactly as the inbox card's
+// track draws it and its key says (card/StateTrack's Look): ok is fine, bad failing,
+// running running, held waiting for approval, waiting a dashed ring that waits, and none a
+// dotted ring with nothing to say yet.
 export type TrackLook = 'ok' | 'bad' | 'running' | 'held' | 'waiting' | 'none'
 
-// TrackStep is one step of where a card's fix stands: someone on it, a pull request, and
-// the merge waiting for GitHub to close the alert.
+// TrackStep is one step of where a card's fix stands, the fix, its pull request, and the
+// merge GitHub closes the alert after, with the sentence its hover title and accessible
+// name say.
 export interface TrackStep {
   step: 'fix' | 'pull' | 'merge'
   look: TrackLook
+  sentence: string
 }
 
-// rowStage is how far a row's fix has come: 0 nothing, 1 someone on it, 2 a pull request
-// open, 3 merged, waiting for GitHub (or, for a secret, for the user to resolve it). A
-// clone behind GitHub (an alert GitHub closed, or none that may already be fixed) has no
-// fix of its own under way, so the track leaves it out (onTrack).
-function rowStage(state: SecurityRowState): number {
-  switch (state) {
-    case 'fixing':
-    case 'session':
-    case 'routine':
-      return 1
-    case 'fix-open':
-    case 'dependabot-open':
-    case 'bumped':
-      return 2
-    case 'waiting':
-    case 'resolve':
-      return 3
+// RowTrack is where one row's fix stands on each step, with the pull request its pull
+// request's step is about.
+interface RowTrack {
+  fix: TrackLook
+  pull: TrackLook
+  merge: TrackLook
+  shown: SecurityPull | null
+}
+
+// rowContexts are every context of a row: what sets its state, and the rest its drawer lists.
+function rowContexts(row: SecurityRow): SecurityContext[] {
+  return [row.context, ...row.lines]
+}
+
+// checksLook is how the pull request's step looks by its checks: failing, running, fine
+// once they pass, and waiting while none said.
+function checksLook(pull: SecurityPull): TrackLook {
+  if (pull.checksFailing || pull.checksState === 'failing') {
+    return 'bad'
+  }
+
+  switch (pull.checksState) {
+    case 'running':
+      return 'running'
+    case 'passing':
+      return 'ok'
     default:
-      return 0
+      return 'waiting'
   }
 }
 
-// cardTrack is where a card's fix stands, in three steps: each done once every row has
-// passed it, running while some row is at it, and waiting with none there yet; the pull
-// request's step fails while one's checks fail, and the merge's is held while a secret
-// waits to be resolved on GitHub.
+// pullsOf are a row's related pull requests, each once: those Go listed for it, and those
+// its contexts name.
+export function pullsOf(row: SecurityRow): SecurityPull[] {
+  const seen = new Set<string>()
+
+  return [...row.pulls, ...rowContexts(row).flatMap((c) => c.pull ?? [])].filter((p) => {
+    const key = `${p.repo}#${String(p.number)}`
+
+    if (seen.has(key)) {
+      return false
+    }
+
+    seen.add(key)
+
+    return true
+  })
+}
+
+// openPull is a row's related pull request open, the fix's first, then Dependabot's, then
+// one that bumps the package; null for none.
+function openPull(row: SecurityRow): SecurityPull | null {
+  const open = pullsOf(row).filter((p) => p.state === 'open')
+
+  return open.find((p) => p.by === 'fix') ?? open.find((p) => p.by === 'dependabot') ?? open[0] ?? null
+}
+
+// rowTrack is where a row's fix stands: an agent on it (running, or waiting for the user's
+// approval), its pull request open (by its checks) or merged, and the merge waiting for
+// GitHub (or, for a secret, for the user to resolve it).
+function rowTrack(row: SecurityRow): RowTrack {
+  const contexts = rowContexts(row)
+  const agent = contexts.find((c) => c.state === 'fixing' || c.state === 'session' || c.state === 'routine')
+  const merged = contexts.find((c) => c.state === 'waiting' || c.state === 'resolve')
+  const pull = openPull(row)
+  const fixed = merged !== undefined || pull !== null
+  const needsYou = row.sessions.some((s) => s.active && s.needsYou) || agent?.session?.needsYou === true
+  let fix: TrackLook = fixed ? 'ok' : 'none'
+
+  if (agent !== undefined) {
+    fix = needsYou ? 'held' : 'running'
+  }
+
+  if (merged !== undefined) {
+    return { fix, pull: 'ok', merge: 'waiting', shown: merged.pull }
+  }
+
+  return { fix, pull: pull === null ? 'none' : checksLook(pull), merge: 'none', shown: pull }
+}
+
+// lookOrder is the order a step's look is chosen in across a card's rows: what fails, then
+// what waits for the user, then what runs, then what waits, then fine once a row passed it,
+// and nothing to say only while none did.
+const lookOrder: readonly TrackLook[] = ['bad', 'held', 'running', 'waiting', 'ok', 'none']
+
+// worstLook is the look of a step across rows, by lookOrder.
+function worstLook(looks: readonly TrackLook[]): TrackLook {
+  return lookOrder.find((l) => looks.includes(l)) ?? 'none'
+}
+
+// pullSentence names the pull request a step is about and where its checks stand: "#77 ·
+// checks running", "#31 merged".
+function pullSentence(pull: SecurityPull | null, look: TrackLook): string {
+  if (pull === null) {
+    return look === 'ok' ? 'merged' : 'open'
+  }
+
+  const number = `#${String(pull.number)}`
+
+  if (pull.state === 'merged') {
+    return `${number} merged`
+  }
+
+  const checks = checksWordsOf(pull)
+
+  return checks === '' ? `${number} open` : `${number} · ${checks}`
+}
+
+// mergeSentence says what a merge waits for, for a card of kind: GitHub to close the alert,
+// at its next analysis for code scanning, the user to resolve a secret on GitHub, or, for a
+// row the clones alone raise (clone), the clone to fetch it.
+function mergeSentence(kind: SecurityAlertKind, clone: boolean): string {
+  if (kind === 'secret-scanning') {
+    return 'Merged: resolve the alert on GitHub, as a secret never closes on a merge'
+  }
+
+  if (clone) {
+    return 'Merged: waiting for your clone to fetch it'
+  }
+
+  return kind === 'code-scanning'
+    ? 'Merged: waiting for GitHub’s next analysis to close the alert'
+    : 'Merged: waiting for GitHub to close the alert'
+}
+
+// cardTrack is where a card's fix stands, in three steps: the fix (an agent on it), its
+// pull request (by its checks), and the merge GitHub closes the alert after, each step's
+// look the worst of its rows' (lookOrder), fine once every row passed it, and each with
+// its sentence. A clone behind GitHub (an alert closed there, or none that may already be
+// fixed) has no fix of its own under way, so the track leaves it out; a card of none but
+// those is fine throughout.
 export function cardTrack(card: SecurityCard): TrackStep[] {
-  const stages = card.rows.filter(onTrack).map((r) => rowStage(r.state))
-  const failing = card.rows.some((r) => r.context.pull?.checksFailing === true)
-  const resolve = card.rows.some((r) => r.state === 'resolve')
-  const lookOf = (stage: number): TrackLook => {
-    if (stages.every((s) => s > stage)) {
-      return 'ok'
-    }
+  const rows = card.rows.filter(onTrack)
+  const tracks = rows.map(rowTrack)
+  const fix = rows.length === 0 ? 'ok' : worstLook(tracks.map((t) => t.fix))
+  const pull = rows.length === 0 ? 'ok' : worstLook(tracks.map((t) => t.pull))
+  const merge = rows.length === 0 ? 'ok' : worstLook(tracks.map((t) => t.merge))
+  const pullRow = tracks.find((t) => t.pull === pull)
+  const agents = tracks.filter((t) => t.fix === 'running' || t.fix === 'held').length
+  const pulls = tracks.filter((t) => t.shown !== null).length
+  const more = pulls > 1 ? `, and ${counted(pulls - 1, 'more', 'more')}` : ''
+  const mergeRow = rows.find((_, i) => tracks[i]?.merge === 'waiting')
 
-    if (!stages.some((s) => s === stage)) {
-      return stages.some((s) => s > stage) ? 'ok' : 'none'
-    }
-
-    if (stage === 2 && failing) {
-      return 'bad'
-    }
-
-    return stage === 3 && resolve ? 'held' : stage === 3 ? 'waiting' : 'running'
+  const fixSentence: Record<TrackLook, string> = {
+    ok: 'The fix: done',
+    bad: 'The fix: done',
+    held: 'The fix: an agent waits for your approval',
+    running: agents > 1 ? `The fix: agents on ${formatCount(agents)} repositories` : 'The fix: an agent is on it',
+    waiting: 'The fix: done',
+    none: 'The fix: not started yet',
   }
 
   return [
-    { step: 'fix', look: lookOf(1) },
-    { step: 'pull', look: lookOf(2) },
-    { step: 'merge', look: lookOf(3) },
+    { step: 'fix', look: fix, sentence: fixSentence[fix] },
+    {
+      step: 'pull',
+      look: pull,
+      sentence:
+        pull === 'none'
+          ? 'Its pull request: none yet'
+          : rows.length === 0
+            ? 'Its pull request: fixed on GitHub'
+            : `Its pull request: ${pullSentence(pullRow?.shown ?? null, pull)}${more}`,
+    },
+    {
+      step: 'merge',
+      look: merge,
+      sentence:
+        merge === 'none'
+          ? 'Merged: not yet'
+          : mergeRow === undefined
+            ? 'GitHub closed it'
+            : mergeSentence(card.kind, mergeRow.blast !== null),
+    },
   ]
 }
 
@@ -309,18 +564,6 @@ export function cardTrack(card: SecurityCard): TrackStep[] {
 // closed there or none at all, which fetching tells, not a fix.
 function onTrack(row: SecurityRow): boolean {
   return row.state !== 'behind' && row.state !== 'maybe-fixed'
-}
-
-// trackSentence says a card's track in words, for a screen reader and its tooltip.
-export function trackSentence(card: SecurityCard): string {
-  const n = (stage: number) => card.rows.filter((r) => rowStage(r.state) === stage).length
-  const parts = [
-    n(1) > 0 ? `${formatCount(n(1))} being fixed` : '',
-    n(2) > 0 ? counted(n(2), 'pull request open', 'pull requests open') : '',
-    n(3) > 0 ? `${formatCount(n(3))} merged, waiting` : '',
-  ].filter((p) => p !== '')
-
-  return parts.length === 0 ? 'No fix under way yet' : parts.join(', ')
 }
 
 // pullWords names a related pull request: "#123", "Dependabot #12", or "#45".
@@ -340,10 +583,16 @@ export interface ContextLine {
   detail: string
 }
 
-// reviewWords says where a pull request's review stands, from the inbox's read: "approved",
-// "changes requested", "review required", or '' when none is needed or it isn't known.
+// reviewWords says where a context's pull request's review stands (reviewWordsOf).
 function reviewWords(ctx: SecurityContext): string {
-  switch (ctx.pull?.review ?? '') {
+  return reviewWordsOf(ctx.pull?.review ?? '')
+}
+
+// reviewWordsOf says where a pull request's review stands, from its review decision:
+// "approved", "changes requested", "review required", or '' when none is needed or it
+// isn't known.
+function reviewWordsOf(review: string): string {
+  switch (review) {
     case 'APPROVED':
       return 'approved'
     case 'CHANGES_REQUESTED':
@@ -355,24 +604,36 @@ function reviewWords(ctx: SecurityContext): string {
   }
 }
 
-// checksWords says where a pull request's checks stand, from the inbox's read: "checks
-// failing", "checks passing", or '' when not known.
-function checksWords(ctx: SecurityContext): string {
-  const checks = ctx.pull?.checks ?? ''
-
-  if (ctx.pull?.checksFailing === true) {
+// checksWordsOf says where a pull request's checks stand, as Go said it in a word
+// (checksState, from the inbox's read while it holds the pull request, else the sweep's):
+// "checks failing", "checks passing", "checks running", or '' when none said.
+export function checksWordsOf(pull: SecurityPull): string {
+  if (pull.checksFailing) {
     return 'checks failing'
   }
 
-  switch (checks) {
-    case 'SUCCESS':
+  switch (pull.checksState) {
+    case 'failing':
+      return 'checks failing'
+    case 'passing':
       return 'checks passing'
-    case 'PENDING':
-    case 'EXPECTED':
+    case 'running':
       return 'checks running'
-    default:
+    case 'none':
       return ''
   }
+}
+
+// checksWords says where a context's pull request's checks stand (checksWordsOf), '' for
+// none.
+function checksWords(ctx: SecurityContext): string {
+  return ctx.pull === null ? '' : checksWordsOf(ctx.pull)
+}
+
+// pullLine names a pull request with where its checks and review stand: "#77 · checks
+// running · review required", as a row says its fix's.
+export function pullLine(pull: SecurityPull): string {
+  return [`#${String(pull.number)}`, checksWordsOf(pull), reviewWordsOf(pull.review)].filter(Boolean).join(' · ')
 }
 
 // contextLine words one context of a row, for a card of kind: what is happening about its
@@ -408,7 +669,7 @@ export function contextLine(
         text: [number, checksWords(ctx), ctx.pull?.autoMergePending === true ? 'auto-merge pending' : '']
           .filter(Boolean)
           .join(' · '),
-        detail: '',
+        detail: ctx.pull !== null && ctx.pull.itemId === 0 ? dependabotInboxWords : '',
       }
     case 'bumped':
       return { text: `${number} to ${ctx.pull?.bumpsTo ?? ''}`.trim(), detail: ctx.pull?.title ?? '' }
@@ -436,6 +697,11 @@ export function contextLine(
       return { text: 'Nothing is happening about it yet', detail: '' }
   }
 }
+
+// dependabotInboxWords say why Dependabot's pull request opens on GitHub rather than in
+// the review sheet: the inbox holds it only once it asks for the user's review.
+export const dependabotInboxWords =
+  'Dependabot’s pull requests come to your inbox only when they ask for your review, so this one opens on GitHub'
 
 // waitingDetail is what a merge waits for, for a card of kind: GitHub to close the alert,
 // at its next analysis for code scanning, or, for a row the clones alone raise (clone), the

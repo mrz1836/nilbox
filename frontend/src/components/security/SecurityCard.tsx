@@ -1,17 +1,25 @@
 import { useId, useState } from 'react'
 
+import type { Edge } from '../../lib/nextStep'
 import {
   cardBlastLines,
   cardEdge,
+  cardLead,
   cardLine,
+  cardStory,
   cardTrack,
+  dependabotInboxWords,
+  pullsOf,
   repoName,
   secretFlags,
-  trackSentence,
+  shieldWords,
+  validityWords,
   whatFixes,
   type SecurityTab,
 } from '../../lib/security'
 import { fixable } from '../../lib/securityFix'
+import { cardSessions } from '../../lib/securitySessions'
+import { formatAge } from '../../lib/time'
 import { snoozeChoices, snoozeLength } from '../../lib/triage'
 import {
   openExternal,
@@ -20,43 +28,38 @@ import {
   type SecurityPull,
   type SecurityTarget,
 } from '../../platform'
+import { ActionColumn, cardVerbClass } from '../card/CardActions'
 import { edgeBar } from '../card/CardParts'
-import { ghostButtonClass, inkLinkClass, primaryButtonClass, smallButtonClass } from '../controls'
-import { MoreIcon, ShieldAlertIcon } from '../icons'
+import { CardStory } from '../card/CardStory'
+import { ShieldChip } from '../card/SecurityChip'
+import { lookIcon, Track } from '../card/StateTrack'
+import { ghostButtonClass, inkLinkClass } from '../controls'
+import { ExternalIcon, MoreIcon, ShieldAlertIcon } from '../icons'
+import { CardChips, type CardChip } from '../ItemRow'
 import { MenuButton, type MenuItem } from '../Menu'
-import { Chip, KindChip, SecurityTrack, SessionPill, SeverityChip, ValidityChip } from './parts'
-import { ownTriage, SecurityRowLine, type SecurityActions } from './SecurityRow'
+import { RelativeTime } from '../RelativeTime'
+import { SessionTag } from '../SessionTag'
+import { Chip } from './parts'
+import { ownTriage, SecurityRowLine, type CardMove, type SecurityActions } from './SecurityRow'
 
 // cardURL is a card's page on GitHub: an advisory's, or its one alert's, or its first's.
 export function cardURL(card: SecurityCard): string {
   return card.advisory?.url || card.rows[0]?.alerts[0]?.url || ''
 }
 
-// cardIdLink is a card's ID as its chip shows it, and the page it opens: an advisory's GHSA
-// ID, its advisory's page; a code scanning rule's ID, its first alert's page, where GitHub
-// shows the rule's help; null for a secret, whose card opens on GitHub already, and for an
-// ID with no page to open.
-function cardIdLink(card: SecurityCard): { text: string; url: string; title: string } | null {
-  if (card.advisory !== null && card.advisory.ghsa !== '' && card.advisory.url !== '') {
-    return { text: card.advisory.ghsa, url: card.advisory.url, title: 'Open the advisory on GitHub' }
-  }
-
-  const first = card.rows[0]?.alerts[0]
-
-  if (card.rule !== null && card.rule.id !== '' && first !== undefined && first.url !== '') {
-    return { text: card.rule.id, url: first.url, title: 'Open the alert, with the rule’s help, on GitHub' }
-  }
-
-  return null
-}
-
-// NextMove is a card's next move, its primary button: Fix… while a row is to do and the
-// Fix dialog can open, Resolve on GitHub for a secret whose fix merged, the related pull
-// request open, or Open on GitHub.
+// NextMove is a card's next move, its primary button: its words, its tooltip, and its
+// accessible name when the words alone don't say where it opens; whether it is the user's
+// move, loud in the edge's color, or quiet; and whether it opens GitHub, which its ↗ marks.
 interface NextMove {
+  verb: string
   label: string
   title: string
+  name?: string
+  loud: boolean
+  external: boolean
   act: () => void
+  // pull is the related pull request it opens, if it opens one.
+  pull?: SecurityPull
 }
 
 // asksFix reports a row whose next move is Fix…: to do, or Dependabot couldn't.
@@ -77,11 +80,61 @@ function firstContext(card: SecurityCard, states: readonly SecurityContext['stat
   return null
 }
 
-// nextMove is a card's primary in the tab it shows in.
+// cardPull is the related pull request a card's next move opens, while one is open: the
+// fix's first (as soon as it is known, even while its session still works), then
+// Dependabot's, then one that bumps the package; null for none.
+export function cardPull(card: SecurityCard): SecurityPull | null {
+  const open = [...card.pulls, ...card.rows.flatMap(pullsOf)].filter((p) => p.state === 'open')
+
+  return open.find((p) => p.by === 'fix') ?? open.find((p) => p.by === 'dependabot') ?? open[0] ?? null
+}
+
+// pullMove opens a related pull request as an inbox card opens its item: in the review
+// sheet while the inbox holds it ("Open #215"), else on GitHub, which its words say ("#2 on
+// GitHub", with ↗): Dependabot's come to the inbox only when they ask for the user's review.
+function pullMove(pull: SecurityPull, actions: SecurityActions): NextMove {
+  const number = `#${String(pull.number)}`
+  const act = () => {
+    actions.onOpenPull(pull)
+  }
+
+  if (pull.itemId > 0) {
+    return {
+      verb: 'open-pull',
+      label: `Open ${number}`,
+      title: `Open ${number} in the review sheet`,
+      loud: false,
+      external: false,
+      act,
+      pull,
+    }
+  }
+
+  return {
+    verb: 'open-pull',
+    label: `${number} on GitHub`,
+    name: `Open ${number} on GitHub`,
+    title:
+      pull.by === 'dependabot'
+        ? `Open Dependabot’s ${number} on GitHub. ${dependabotInboxWords}.`
+        : `Open ${number} on GitHub: your inbox doesn’t hold it`,
+    loud: false,
+    external: true,
+    act,
+    pull,
+  }
+}
+
+// nextMove is a card's primary in the tab it shows in: Resolve on GitHub for a secret whose
+// fix merged; Fix… while a row is to do and the Fix dialog can open, the user's move, loud;
+// the related pull request once one is open (cardPull); or Open on GitHub.
 function nextMove(card: SecurityCard, tab: SecurityTab, actions: SecurityActions): NextMove {
   const open: NextMove = {
+    verb: 'open',
     label: 'Open on GitHub',
     title: 'Open it on GitHub',
+    loud: false,
+    external: false,
     act: () => {
       openExternal(cardURL(card))
     },
@@ -95,8 +148,11 @@ function nextMove(card: SecurityCard, tab: SecurityTab, actions: SecurityActions
 
   if (resolve !== null) {
     return {
+      verb: 'resolve',
       label: 'Resolve on GitHub',
       title: 'A secret never closes on a merge: mark it revoked on GitHub',
+      loud: true,
+      external: false,
       act: () => {
         openExternal(resolve.row.alerts[0]?.url ?? cardURL(card))
       },
@@ -108,27 +164,91 @@ function nextMove(card: SecurityCard, tab: SecurityTab, actions: SecurityActions
 
   if (todo !== undefined && fix !== undefined) {
     return {
+      verb: 'fix',
       label: 'Fix…',
       title: 'Choose the repositories to fix, and launch an agent on each',
+      loud: true,
+      external: false,
       act: () => {
         fix(card, repoName(todo))
       },
     }
   }
 
-  const pull = firstContext(card, ['fix-open', 'dependabot-open', 'bumped'])?.ctx.pull
+  const pull = cardPull(card)
 
-  if (pull !== undefined && pull !== null) {
-    return {
-      label: `Open #${String(pull.number)}`,
-      title: pull.itemId > 0 ? 'Open it in the review sheet' : 'Open it on GitHub',
-      act: () => {
-        actions.onOpenPull(pull)
-      },
+  return pull === null ? open : pullMove(pull, actions)
+}
+
+// PrimaryMove is a card's primary button, the inbox card's (cardVerbClass): loud in its
+// edge's color for the user's own move, quiet otherwise.
+function PrimaryMove({ move, edge }: { move: NextMove; edge: Edge }) {
+  return (
+    <button
+      type="button"
+      data-verb={move.verb}
+      aria-label={move.name}
+      title={move.title}
+      onClick={move.act}
+      className={cardVerbClass(edge, !move.loud)}
+    >
+      {move.label}
+      {move.external && <ExternalIcon className="size-3 shrink-0" />}
+    </button>
+  )
+}
+
+// noCardMove is what a row of a card of many rows takes from its card's next move: nothing,
+// since that move is the card's, never one row's.
+const noCardMove: CardMove = { pull: null, resolve: false }
+
+// avatarTints are each severity's shield, where an inbox card shows its author, spelled out
+// in full so Tailwind finds them, as a bot's mark sits on its own tint.
+const avatarTints: Readonly<Record<SecurityCard['severity'], string>> = {
+  critical: 'bg-danger/14 text-danger',
+  high: 'bg-warning/14 text-warning',
+  medium: 'bg-caution/14 text-caution',
+  low: 'bg-raised text-muted',
+}
+
+// cardChips are a card's chips after its 🛡 chip, as an inbox card's follow its risk chip
+// (CardChips: the first two, then "+N"): for a secret whether it still works and where it
+// leaked, and development only.
+function cardChips(card: SecurityCard): CardChip[] {
+  const first = card.rows[0]?.alerts[0]
+  const out: CardChip[] = []
+
+  if (card.kind === 'secret-scanning' && first !== undefined) {
+    const validity = validityWords[first.validity]
+
+    out.push({
+      key: 'validity',
+      words: validity.label,
+      node: (
+        <Chip tone={validity.tone} title={validity.title}>
+          {validity.label}
+        </Chip>
+      ),
+    })
+
+    for (const flag of secretFlags(first)) {
+      out.push({ key: flag, words: flag, node: <Chip tone="danger">{flag}</Chip> })
     }
   }
 
-  return open
+  if (card.developmentOnly) {
+    out.push({
+      key: 'development',
+      words: 'Development only',
+      node: (
+        <Chip tone="muted" title="Each alert is on a dependency needed only to develop">
+          Development only
+        </Chip>
+      ),
+    })
+  }
+
+  return out
 }
 
 // Triage is what a card's menu sets aside or brings back, and how its toast names it.
@@ -267,23 +387,39 @@ export interface SecurityCardViewProps {
   highlighted?: boolean
 }
 
-// SecurityCardView is one card of the Security tab, in the inbox card's anatomy: the edge
-// down its left side in the color of whose move it is (the user's, an agent's in blue, or
-// someone else's), its title, a button that unfolds every row's drawer and folds them
-// again, with its chips (severity, kind, development only, and for a secret whether it
-// still works and where it leaked) and its GHSA or rule ID, which opens its page on GitHub,
-// one line of what fixes it (and, with more than one row, the rows' states counted),
-// the track of where its fix stands, its next move with the agent's session beside it, and
-// its menu (Snooze, Dismiss, Bring back, Open on GitHub); then a row per repository, each
-// unfolding into its drawer, and, on a Go advisory's card, what its clones without an alert
-// said (its blast radius: how many were checked, and those left out). Never the secret
-// itself.
+// cardGrid is the inbox card's grid (ItemRow), its columns and their widths the same, so
+// a Security card's parts line up with an inbox card's: the edge, the shield where the
+// author's picture is, the body, the state column (dropped in a narrow list), and the
+// action column; its rows span from the body to the card's end on a grid of the same
+// columns, each row's moves and session in the action column.
+const cardGrid =
+  'grid grid-cols-[0.1875rem_1.875rem_minmax(0,1fr)_var(--card-state)_var(--card-actions)] gap-x-3.5 [--card-actions:20.75rem] [--card-primary:5.625rem] [--card-state:8.25rem] @max-5xl:[--card-actions:16.875rem] @max-4xl:[--card-state:4.75rem] @max-3xl:[--card-actions:10.75rem] @max-3xl:[--card-primary:auto] @max-xl:grid-cols-[0.1875rem_1.875rem_minmax(0,1fr)_var(--card-actions)]'
+
+// SecurityCardView is one card of the Security tab, an inbox card in its anatomy and its
+// parts (ItemRow): the edge down its left side in the color of whose move it is (the
+// user's, an agent's in blue, or someone else's); a shield in its severity's tone where an
+// inbox card shows its author; its title, a button that unfolds every row's drawer and
+// folds them again; its second line, the inbox card's story (CardStory: where it stands, by
+// the state its rows lead with), its byline (what fixes it, and with more than one row the
+// others counted, and how long ago its newest alert was raised), then its chips, the 🛡
+// chip a related pull request carries (ShieldChip: its advisory, rule, or secret and its
+// severity, which opens its page on GitHub) and the inbox's chips after it (CardChips); the
+// inbox's track (Track) of where its fix stands, each step titled; the inbox's action
+// column (ActionColumn), its next move (the inbox's primary) and the agent's slot, the
+// inbox's session tag and panel (SessionTag) with its menu (Snooze, Dismiss, Bring back,
+// Open on GitHub); then a row per repository, each unfolding into its drawer, and, on a Go
+// advisory's card, what its clones without an alert said (its blast radius). Never the
+// secret itself.
 export function SecurityCardView({ card, tab, actions, perRepo = false, highlighted = false }: SecurityCardViewProps) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
+  const edge = cardEdge(card, tab)
   const move = nextMove(card, tab, actions)
-  const session = firstContext(card, ['fixing', 'session'])
-  const secret = card.kind === 'secret-scanning'
-  const firstAlert = card.rows[0]?.alerts[0]
+  const story = cardStory(card, tab)
+  const line = cardLine(card, tab === 'open' && card.rows.length > 1 ? cardLead(card)?.state : undefined)
+  const sessions = cardSessions(card, actions.sessions)
+  const shield = shieldWords(card)
+  const chips = cardChips(card)
+  const blast = card.blast === null ? [] : cardBlastLines(card.blast)
 
   const toggle = (repo: string) => {
     setOpen((was) => {
@@ -304,10 +440,8 @@ export function SecurityCardView({ card, tab, actions, perRepo = false, highligh
   const toggleAll = () => {
     setOpen(allOpen ? new Set() : new Set(card.rows.map(repoName)))
   }
-  const line = cardLine(card)
-  const idLink = cardIdLink(card)
-  // chipsId names the chips, which describe the card to a screen reader: its severity and
-  // kind, which its line no longer repeats.
+  // chipsId names what the chips say, which describes the card to a screen reader: its
+  // kind and severity, and for a secret whether it still works and where it leaked.
   const chipsId = useId()
 
   return (
@@ -316,115 +450,134 @@ export function SecurityCardView({ card, tab, actions, perRepo = false, highligh
       data-highlighted={highlighted || undefined}
       aria-label={card.title}
       aria-describedby={chipsId}
-      className="relative scroll-mt-12 rounded-lg border border-border bg-surface py-2.5 pr-2.5 pl-4 shadow-card data-highlighted:ring-2 data-highlighted:ring-accent/45"
+      className={`group relative ${cardGrid} scroll-mt-12 items-center border-b border-border py-3 pr-4 transition-colors last:border-b-0 hover:bg-raised/40 data-highlighted:bg-accent/10`}
     >
       <span
         aria-hidden="true"
-        data-edge={cardEdge(card, tab)}
-        className={`absolute top-2 bottom-2 left-1.5 w-0.75 rounded-sm ${edgeBar[cardEdge(card, tab)]}`}
+        data-edge={edge}
+        data-guide="edge"
+        className={`col-start-1 row-span-2 row-start-1 -my-0.5 self-stretch rounded-r-[0.1875rem] ${edgeBar[edge]}`}
       />
-      <div className="flex items-start gap-3">
-        <ShieldAlertIcon className={`mt-0.5 size-4 shrink-0 ${secret ? 'text-danger' : 'text-muted'}`} />
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            {/* The heading doesn't clip: the title truncates inside its button, so the
-                button's focus ring is drawn whole. */}
-            <h3 className="flex max-w-full min-w-0 text-body-lg font-semibold">
-              <button
-                type="button"
-                data-card-title
-                aria-expanded={allOpen}
-                title={allOpen ? 'Fold every repository’s details' : 'Unfold every repository’s details'}
-                onClick={toggleAll}
-                className={`${inkLinkClass} max-w-full min-w-0 cursor-pointer truncate rounded-sm text-left focus-visible:outline-2 focus-visible:outline-accent`}
-              >
-                {card.title}
-              </button>
-            </h3>
-            <span id={chipsId} className="contents">
-              <SeverityChip severity={card.severity} />
-              <KindChip kind={card.kind} />
-            </span>
-            {card.developmentOnly && (
-              <Chip tone="muted" title="Each alert is on a dependency needed only to develop">
-                Development only
-              </Chip>
-            )}
-            {secret && firstAlert !== undefined && <ValidityChip validity={firstAlert.validity} />}
-            {secret &&
-              firstAlert !== undefined &&
-              secretFlags(firstAlert).map((f) => (
-                <Chip key={f} tone="danger">
-                  {f}
-                </Chip>
-              ))}
-            {idLink !== null && (
-              <button
-                type="button"
-                data-card-id
-                title={idLink.title}
-                onClick={() => {
-                  openExternal(idLink.url)
-                }}
-                className="cursor-pointer rounded-sm font-mono text-caption text-muted hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent"
-              >
-                {idLink.text}
-              </button>
-            )}
-          </div>
-          {line !== '' && (
-            <p data-line className="mt-1 truncate text-xs text-muted" title={line}>
-              {line}
-            </p>
-          )}
+      <span
+        aria-hidden="true"
+        data-guide="avatar"
+        className={`col-start-2 row-start-1 grid size-7 place-items-center rounded-lg ${avatarTints[card.severity]}`}
+      >
+        <ShieldAlertIcon className="size-4" />
+      </span>
+      <div className="col-start-3 row-start-1 min-w-0">
+        <div className="flex min-w-0 items-center gap-2">
+          {/* The heading doesn't clip: the title truncates inside its button, so the
+              button's focus ring is drawn whole. */}
+          <h3 className="flex max-w-full min-w-0">
+            <button
+              type="button"
+              data-card-title
+              data-guide="title"
+              aria-expanded={allOpen}
+              title={`${card.title}\n${allOpen ? 'Fold every repository’s details' : 'Unfold every repository’s details'}`}
+              onClick={toggleAll}
+              className={`${inkLinkClass} relative z-10 max-w-full min-w-[8ch] cursor-pointer truncate rounded-sm text-left text-sm font-semibold focus-visible:outline-2 focus-visible:outline-accent`}
+            >
+              {card.title}
+            </button>
+          </h3>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <SecurityTrack steps={cardTrack(card)} sentence={trackSentence(card)} />
-          <button
-            type="button"
-            title={move.title}
-            onClick={move.act}
-            className={move.label === 'Fix…' ? primaryButtonClass : smallButtonClass}
-          >
-            {move.label}
-          </button>
-          {session !== null && <SessionPill ctx={session.ctx} agents={actions.agents} />}
-          <MenuButton
-            label={`More for ${card.title}`}
-            title="Snooze, dismiss, or open it on GitHub"
-            items={() => triageItems(card, tab, perRepo, actions)}
-            className={ghostButtonClass}
-          >
-            <MoreIcon className="size-3.5" />
-          </MenuButton>
+        {/* The second line clips at the card's edge, but not while a chip's panel is open
+            or keyboard focus is in it, so the focus ring shows whole. */}
+        <div className="mt-1 flex min-w-0 items-center gap-2 overflow-hidden text-xs whitespace-nowrap text-muted has-[:focus-visible]:overflow-visible has-[[aria-expanded=true]]:overflow-visible">
+          {story.text !== '' && <CardStory story={story} edge={edge} />}
+          <span data-guide="byline" data-line title={line} className="relative z-10 min-w-0 truncate">
+            {story.text !== '' && (
+              <span aria-hidden="true" className="mr-2 opacity-60">
+                ·
+              </span>
+            )}
+            {line}
+            {card.newestAt !== '' && (
+              <>
+                {line === '' ? '' : ' · '}
+                <RelativeTime iso={card.newestAt} show={formatAge} />
+              </>
+            )}
+          </span>
+          <span id={chipsId} className="sr-only">
+            {[shield.label, ...chips.map((c) => c.words)].join(', ')}
+          </span>
+          <span className="relative z-10 inline-flex shrink-0 items-center gap-1.5">
+            <ShieldChip
+              severity={card.severity}
+              words={shield.words}
+              label={shield.label}
+              title={shield.title}
+              onClick={() => {
+                openExternal(shield.url || cardURL(card))
+              }}
+            />
+            <CardChips chips={chips} />
+          </span>
         </div>
       </div>
-      <ul aria-label={`Repositories with ${card.title}`} className="mt-2 flex flex-col gap-0.5">
-        {card.rows.map((row) => {
-          const repo = repoName(row)
+      <div data-state-column className="col-start-4 row-start-1 flex flex-col items-end justify-center @max-xl:hidden">
+        <Track
+          titled
+          steps={cardTrack(card).map((s) => ({
+            name: s.step,
+            state: s.look,
+            look: s.look,
+            icon: lookIcon(s.look),
+            sentence: s.sentence,
+          }))}
+        />
+      </div>
+      <ActionColumn
+        className="col-[-2/-1] row-start-1"
+        primary={<PrimaryMove move={move} edge={edge} />}
+        agent={
+          <span className="inline-flex max-w-full min-w-0 items-center gap-1">
+            {sessions.length > 0 && <SessionTag sessions={sessions} agents={actions.agents} align="right" shrinks />}
+            <MenuButton
+              label={`More for ${card.title}`}
+              title="Snooze, dismiss, or open it on GitHub"
+              items={() => triageItems(card, tab, perRepo, actions)}
+              className={ghostButtonClass}
+            >
+              <MoreIcon className="size-3.5" />
+            </MenuButton>
+          </span>
+        }
+      />
+      <div className="col-[3/-1] row-start-2 mt-2 grid grid-cols-subgrid">
+        <ul aria-label={`Repositories with ${card.title}`} className="col-span-full grid grid-cols-subgrid gap-y-0.5">
+          {card.rows.map((row) => {
+            const repo = repoName(row)
 
-          return (
-            <SecurityRowLine
-              key={repo}
-              card={card}
-              row={row}
-              tab={tab}
-              open={open.has(repo)}
-              onToggle={() => {
-                toggle(repo)
-              }}
-              actions={actions}
-            />
-          )
-        })}
-      </ul>
-      {card.blast !== null && cardBlastLines(card.blast).length > 0 && (
-        <div data-blast-card className="mt-1.5 flex flex-col gap-0.5 pl-1.5 text-xs text-muted">
-          {cardBlastLines(card.blast).map((l) => (
-            <p key={l}>{l}</p>
-          ))}
-        </div>
-      )}
+            return (
+              <SecurityRowLine
+                key={repo}
+                card={card}
+                row={row}
+                tab={tab}
+                cardMove={
+                  card.rows.length === 1 ? { pull: move.pull ?? null, resolve: move.verb === 'resolve' } : noCardMove
+                }
+                open={open.has(repo)}
+                onToggle={() => {
+                  toggle(repo)
+                }}
+                actions={actions}
+              />
+            )
+          })}
+        </ul>
+        {blast.length > 0 && (
+          <div data-blast-card className="col-span-full mt-1.5 flex flex-col gap-0.5 pl-1.5 text-xs text-muted">
+            {blast.map((l) => (
+              <p key={l}>{l}</p>
+            ))}
+          </div>
+        )}
+      </div>
     </li>
   )
 }

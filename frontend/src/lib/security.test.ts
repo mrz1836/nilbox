@@ -21,19 +21,25 @@ import {
   capabilityLine,
   cardBlastLines,
   cardEdge,
+  cardLead,
   cardLine,
+  cardStory,
   cardTrack,
+  checksWordsOf,
   contextLine,
+  dependabotInboxWords,
   findCard,
   findCardByURL,
+  pullLine,
   pullWords,
   requirementWords,
   rowAdminOnlyLine,
   secretFlags,
   secretSteps,
+  shieldWords,
+  stateLabelOf,
   stateLabels,
   statesLine,
-  trackSentence,
   triageWords,
   unreadableLine,
   whatFixes,
@@ -97,6 +103,49 @@ describe('the Security tab’s words', () => {
     // says, the severity and development only.
     expect(cardLine(advisoryCard('todo'))).toBe('golang.org/x/net · fixed in 0.31.0')
     expect(cardLine({ ...advisoryCard('todo'), developmentOnly: true })).toBe('golang.org/x/net · fixed in 0.31.0')
+    // The state the story leads with says its own count, so the line leaves it out.
+    expect(cardLine(card, 'todo')).toBe(
+      'golang.org/x/net · fixed in 0.31.0 · 7 repositories: 3 fixing, 1 PR open, 2 Dependabot PRs',
+    )
+    expect(cardLine(advisoryCard('todo', 'todo'), 'todo')).toBe('golang.org/x/net · fixed in 0.31.0 · 2 repositories')
+  })
+
+  it('tells the story of a card by the state its rows lead with, as an inbox card’s story', () => {
+    const many = advisoryCard('fixing', 'dependabot-open', 'todo', 'todo')
+
+    expect(cardLead(many)).toEqual({ state: 'todo', count: 2 })
+    expect(cardStory(many, 'open')).toEqual({ text: '2 to do', detail: '', icon: 'dot', triage: false, state: '' })
+    expect(cardStory(advisoryCard('todo'), 'open').text).toBe('To do')
+    expect(cardStory(advisoryCard('fixing', 'fix-open'), 'open')).toMatchObject({ text: '1 fixing', icon: 'ping' })
+    expect(cardStory(advisoryCard('resolve', 'todo'), 'open').text).toBe('1 to resolve on GitHub')
+    expect(cardStory(advisoryCard('waiting'), 'open').text).toBe('Waiting for GitHub')
+    expect(cardStory(advisoryCard('todo'), 'snoozed')).toMatchObject({ text: 'Snoozed', icon: 'clock' })
+    expect(cardStory(advisoryCard('todo'), 'dismissed')).toMatchObject({ text: 'Dismissed', icon: 'archive' })
+    expect(cardLead(securityCard({ rows: [], states: [] }))).toBeNull()
+  })
+
+  it('says a card’s 🛡 chip as a related pull request’s chip says it, with its severity', () => {
+    expect(shieldWords(advisoryCard('todo'))).toEqual({
+      words: 'GHSA-2c6m-9xrv-q8fj · high',
+      label: 'Dependabot alert GHSA-2c6m-9xrv-q8fj, high',
+      title: 'Excessive memory use\nClick to open the advisory on GitHub',
+      url: 'https://github.com/advisories/GHSA-2c6m-9xrv-q8fj',
+    })
+    expect(
+      shieldWords(
+        securityCard({
+          kind: 'code-scanning',
+          severity: 'medium',
+          rule: { tool: 'CodeQL', id: 'go/xss', name: 'XSS', description: '' },
+        }),
+      ),
+    ).toMatchObject({
+      words: 'CodeQL go/xss · medium',
+      url: 'https://github.com/acme-org/example-repo/security/dependabot/7',
+    })
+    expect(shieldWords(securityCard({ kind: 'secret-scanning', severity: 'critical' })).words).toBe(
+      'Leaked secret · critical',
+    )
   })
 
   it('names a card by what fixes it', () => {
@@ -144,28 +193,108 @@ describe('the Security tab’s words', () => {
     expect(asks('waiting')).toBe(false)
   })
 
-  it('draws where the fix stands, step by step', () => {
-    expect(cardTrack(advisoryCard('todo')).map((s) => s.look)).toEqual(['none', 'none', 'none'])
-    expect(cardTrack(advisoryCard('fixing', 'todo')).map((s) => s.look)).toEqual(['running', 'none', 'none'])
-    expect(cardTrack(advisoryCard('fix-open')).map((s) => s.look)).toEqual(['ok', 'running', 'none'])
-    expect(cardTrack(advisoryCard('waiting')).map((s) => s.look)).toEqual(['ok', 'ok', 'waiting'])
-    expect(cardTrack(advisoryCard('resolve')).map((s) => s.look)).toEqual(['ok', 'ok', 'held'])
-    expect(trackSentence(advisoryCard('fixing', 'fix-open', 'waiting'))).toBe(
-      '1 being fixed, 1 pull request open, 1 merged, waiting',
-    )
-    expect(trackSentence(advisoryCard('todo'))).toBe('No fix under way yet')
+  it('draws where the fix stands, step by step, each look as the inbox’s key says it', () => {
+    const looks = (card: ReturnType<typeof advisoryCard>) => cardTrack(card).map((s) => s.look)
+    const sentences = (card: ReturnType<typeof advisoryCard>) => cardTrack(card).map((s) => s.sentence)
+    const withPull = (state: SecurityContext['state'], overrides = {}) => {
+      const card = advisoryCard(state)
+      card.rows[0] = securityRow({ state, context: context(state, { pull: pull(77, 'fix', overrides) }) })
 
-    const failing = advisoryCard('dependabot-open')
-    failing.rows[0] = securityRow({
-      state: 'dependabot-open',
-      context: context('dependabot-open', { pull: pull(12, 'dependabot', { checksFailing: true }) }),
+      return card
+    }
+
+    expect(looks(advisoryCard('todo'))).toEqual(['none', 'none', 'none'])
+    expect(sentences(advisoryCard('todo'))).toEqual([
+      'The fix: not started yet',
+      'Its pull request: none yet',
+      'Merged: not yet',
+    ])
+    // An agent at work is running; one waiting for the user's approval is held.
+    expect(looks(advisoryCard('fixing', 'todo'))).toEqual(['running', 'none', 'none'])
+    expect(sentences(advisoryCard('fixing', 'fixing'))[0]).toBe('The fix: agents on 2 repositories')
+    const asking = advisoryCard('fixing')
+    asking.rows[0] = securityRow({
+      state: 'fixing',
+      context: context('fixing'),
+      sessions: [
+        {
+          id: 's1',
+          agent: 'claude',
+          active: true,
+          needsYou: true,
+          ended: false,
+          since: '',
+          canFocus: true,
+          dir: '',
+          prompt: '',
+          launchedAt: '',
+        },
+      ],
     })
-    expect(cardTrack(failing)[1]?.look).toBe('bad')
+    expect(cardTrack(asking)[0]).toEqual({
+      step: 'fix',
+      look: 'held',
+      sentence: 'The fix: an agent waits for your approval',
+    })
+    // A pull request's step is its checks': waiting while none said, running, failing, or fine.
+    expect(looks(withPull('fix-open'))).toEqual(['ok', 'waiting', 'none'])
+    expect(sentences(withPull('fix-open'))[1]).toBe('Its pull request: #77 open')
+    expect(looks(withPull('fix-open', { checksState: 'running' }))[1]).toBe('running')
+    expect(sentences(withPull('fix-open', { checksState: 'running' }))[1]).toBe(
+      'Its pull request: #77 · checks running',
+    )
+    expect(looks(withPull('fix-open', { checksState: 'passing' }))[1]).toBe('ok')
+    expect(looks(withPull('dependabot-open', { checksState: 'failing', checksFailing: true }))[1]).toBe('bad')
+    // A fix's pull request known while its session still works shows on its step.
+    const both = advisoryCard('fixing')
+    both.rows[0] = securityRow({
+      state: 'fixing',
+      context: context('fixing'),
+      pulls: [pull(77, 'fix', { checksState: 'running' })],
+    })
+    expect(looks(both)).toEqual(['running', 'running', 'none'])
+    // Merged, the last step waits: for GitHub, its next analysis, or the user to resolve a secret.
+    expect(looks(withPull('waiting', { state: 'merged' }))).toEqual(['ok', 'ok', 'waiting'])
+    expect(sentences(withPull('waiting', { state: 'merged' }))).toEqual([
+      'The fix: done',
+      'Its pull request: #77 merged',
+      'Merged: waiting for GitHub to close the alert',
+    ])
+    expect(cardTrack({ ...advisoryCard('waiting'), kind: 'code-scanning' })[2]?.sentence).toBe(
+      'Merged: waiting for GitHub’s next analysis to close the alert',
+    )
+    expect(cardTrack({ ...advisoryCard('resolve'), kind: 'secret-scanning' })[2]).toEqual({
+      step: 'merge',
+      look: 'waiting',
+      sentence: 'Merged: resolve the alert on GitHub, as a secret never closes on a merge',
+    })
+    // The worst look of the rows', and fine once a row passed the step.
+    expect(looks(advisoryCard('fixing', 'waiting', 'todo'))).toEqual(['running', 'ok', 'waiting'])
+  })
+
+  it('says where a pull request’s checks and review stand, from Go’s word for them', () => {
+    expect(checksWordsOf(pull(2, 'dependabot', { checksState: 'passing' }))).toBe('checks passing')
+    expect(checksWordsOf(pull(2, 'dependabot', { checksState: 'failing' }))).toBe('checks failing')
+    expect(checksWordsOf(pull(2, 'dependabot', { checksState: 'running' }))).toBe('checks running')
+    expect(checksWordsOf(pull(2, 'dependabot', { checksState: 'none', checks: 'SUCCESS' }))).toBe('')
+    expect(checksWordsOf(pull(2, 'dependabot', { checksFailing: true }))).toBe('checks failing')
+    expect(pullLine(pull(77, 'fix', { checksState: 'running', review: 'REVIEW_REQUIRED' }))).toBe(
+      '#77 · checks running · review required',
+    )
+    expect(pullLine(pull(77, 'fix'))).toBe('#77')
+  })
+
+  it('names a row’s state on its tag, a row the clones alone raise waiting for its clone', () => {
+    expect(stateLabelOf(securityRow({ state: 'waiting' }))).toBe('Waiting for GitHub')
+    expect(stateLabelOf(blastRow({ state: 'waiting' }))).toBe('Waiting for your clone')
+    expect(stateLabelOf(securityRow({ state: 'todo' }))).toBe('To do')
   })
 
   it('words what is happening about an alert there, never its state’s tag again', () => {
     expect(pullWords(context('dependabot-open', { pull: pull(12, 'dependabot') }))).toBe('Dependabot #12')
-    expect(contextLine(context('fix-open', { pull: pull(123, 'fix', { checks: 'SUCCESS' }) }), 'dependabot')).toEqual({
+    expect(
+      contextLine(context('fix-open', { pull: pull(123, 'fix', { checksState: 'passing' }) }), 'dependabot'),
+    ).toEqual({
       text: '#123 · checks passing',
       detail: '',
     })
@@ -183,7 +312,13 @@ describe('the Security tab’s words', () => {
         context('dependabot-open', { pull: pull(12, 'dependabot', { checksFailing: true, autoMergePending: true }) }),
         'dependabot',
       ),
-    ).toEqual({ text: '#12 · checks failing · auto-merge pending', detail: '' })
+    ).toEqual({ text: '#12 · checks failing · auto-merge pending', detail: dependabotInboxWords })
+    expect(
+      contextLine(
+        context('dependabot-open', { pull: pull(2, 'dependabot', { checksState: 'running', itemId: 9 }) }),
+        'dependabot',
+      ),
+    ).toEqual({ text: '#2 · checks running', detail: '' })
     expect(contextLine(context('bumped', { pull: pull(45, 'bump', { bumpsTo: '0.31.0' }) }), 'dependabot').text).toBe(
       '#45 to 0.31.0',
     )

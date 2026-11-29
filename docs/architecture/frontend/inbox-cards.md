@@ -36,7 +36,11 @@ and its words) come from `useNowAs` as primitives, so a clock tick renders no ro
 
 The state column is `card/StateTrack` over `card/SizeGlyph` for a pull request, or
 `card/IssueState`, without tooltips (the numbers are in the peek and the screen-reader sentence),
-and `card/RiskChip` is the one chip for trust and sensitive files. `card/CardActions` renders the
+and `card/RiskChip` is the one chip for trust and sensitive files. `StateTrack` draws its steps
+with `Track` (each look's mark is `lookIcon`'s, as the key explains it), and `CardActions` its
+column with `ActionColumn`; the Security tab's card draws its own track, titled step by step, and
+its next move and session tag in them, and its 🛡 chip with `card/SecurityChip`'s `ShieldChip`, so
+it is an inbox card in its parts ([The Security tab](security-tab.md)). `card/CardActions` renders the
 primary and frames `LaunchControls`' `card` variant, which follows the card's session
 (`cardSession`) and keeps its hold, take-over, and clone dialogs mounted. The card's session is the
 newest running, else the newest that ended in the last day, unless it ended with nothing to read

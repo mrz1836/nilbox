@@ -199,6 +199,7 @@ import type {
   SecurityChipInfo,
   SecurityRelated,
   SecurityPull,
+  SecuritySession,
   SecurityRow,
   SecurityUnreadable,
   SecurityStatus,
@@ -2105,6 +2106,25 @@ export function securityPull(overrides: Partial<SecurityPull> = {}): SecurityPul
     autoMergePending: false,
     mergeBot: '',
     bumpsTo: '',
+    ...overrides,
+  }
+}
+
+// securitySession is a fix's agent session as Go names it on a Security row: Claude, at
+// work since a few minutes before the fixed clock's time, its tab one Show in terminal
+// brings forward, unless overrides says otherwise.
+export function securitySession(overrides: Partial<SecuritySession> = {}): SecuritySession {
+  return {
+    id: 's1',
+    agent: 'claude',
+    active: true,
+    needsYou: false,
+    ended: false,
+    since: '2026-06-15T11:56:00Z',
+    canFocus: true,
+    dir: '',
+    prompt: 'Fix security alert',
+    launchedAt: '2026-06-15T11:45:00Z',
     ...overrides,
   }
 }

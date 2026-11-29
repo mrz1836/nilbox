@@ -118,6 +118,7 @@ import {
   setDepsSort,
   type AfterMerge,
   type AgentID,
+  type AgentSession,
   type AppNotification,
   type AutopilotTarget,
   type GitHubBulkDone,
@@ -147,6 +148,10 @@ const WorktreesView = lazy(() => import('./components/WorktreesView').then((m) =
 // The Security tab (Labs) loads on its first visit too, so a window that never opens it
 // never pays for it.
 const SecurityView = lazy(() => import('./components/security/SecurityView'))
+
+// noAgentSessions is the Security tab's sessions before the list loads, shared so it stays
+// the same array.
+const noAgentSessions: readonly AgentSession[] = []
 // The first-run setup loads only when it shows, so a window opening on the inbox never
 // pays for it.
 const SetupView = lazy(() => import('./components/setup/SetupView'))
@@ -1696,6 +1701,7 @@ export function App() {
                                   }}
                                   request={securityRequest}
                                   agents={config.agents}
+                                  sessions={agentSessions.snapshot?.sessions ?? noAgentSessions}
                                   snoozeDays={config.settings?.snoozeDays ?? defaultSnoozeDays}
                                   toastSeconds={toastSeconds}
                                   cloneWhere={config.settings?.cloneRoot ?? ''}

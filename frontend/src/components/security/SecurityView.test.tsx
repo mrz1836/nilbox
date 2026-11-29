@@ -7,6 +7,7 @@ import type { SecurityTab } from '../../lib/security'
 import type { SecurityState } from '../../lib/useSecurity'
 import type {
   AgentInfo,
+  AgentSession,
   SecurityCard,
   SecurityContext,
   SecurityPull,
@@ -16,6 +17,7 @@ import type {
 } from '../../platform'
 import { renderAt } from '../../test/clock'
 import {
+  agentSession,
   agents as bothAgents,
   cloneTarget,
   levelShown,
@@ -24,6 +26,7 @@ import {
   securityCard,
   securityRow,
   securityScope,
+  securitySession,
   securityStatus,
   securityUnreadable,
   securityView,
@@ -88,6 +91,7 @@ interface HostProps {
   request?: SecurityRequest | null
   fixChecks?: (pull: SecurityPull) => ReactNode
   agents?: AgentInfo[]
+  sessions?: AgentSession[]
   onShowItem?: (itemId: number, url: string) => void
   onClearQuery?: () => void
 }
@@ -100,6 +104,7 @@ function Host({
   request = null,
   fixChecks,
   agents = [],
+  sessions = [],
   onShowItem = vi.fn(),
   onClearQuery = vi.fn(),
 }: HostProps) {
@@ -117,6 +122,7 @@ function Host({
       onClearQuery={onClearQuery}
       request={request}
       agents={agents}
+      sessions={sessions}
       snoozeDays={3}
       toastSeconds={12}
       cloneWhere="~/projects"
@@ -147,6 +153,7 @@ function Plain({ view, request }: { view: View; request: SecurityRequest | null 
       onClearQuery={vi.fn()}
       request={request}
       agents={[]}
+      sessions={[]}
       snoozeDays={3}
       toastSeconds={12}
       cloneWhere="~/projects"
@@ -712,15 +719,7 @@ describe('SecurityView', () => {
     rerender(
       <Plain
         view={at('fixing', {
-          session: {
-            id: 's-fix',
-            agent: 'claude',
-            active: true,
-            needsYou: false,
-            ended: false,
-            since: '2026-06-15T11:56:00Z',
-            canFocus: true,
-          },
+          session: securitySession({ id: 's-fix' }),
         })}
         request={null}
       />,
@@ -732,7 +731,7 @@ describe('SecurityView', () => {
 
     rerender(<Plain view={at('fix-open', { pull: fixPull('open') })} request={null} />)
     expect(edge()).toBe('waiting')
-    expect(within(cardNamed(/golang/)).getByRole('button', { name: 'Open #123' })).toBeInTheDocument()
+    expect(within(cardNamed(/golang/)).getByRole('button', { name: 'Open #123 on GitHub' })).toBeInTheDocument()
     expect(within(cardNamed(/golang/)).getAllByText('#123').length).toBeGreaterThan(0)
     expect(within(cardNamed(/golang/)).queryByText(/is open/)).not.toBeInTheDocument()
 
@@ -747,6 +746,50 @@ describe('SecurityView', () => {
     rerender(<Plain view={{ ...gone, shown: levelShown(gone) }} request={null} />)
     expect(screen.queryByRole('listitem', { name: /golang/ })).not.toBeInTheDocument()
     expect(screen.getByText('Nothing open')).toBeInTheDocument()
+  })
+
+  it('shows each fix’s session from the window’s own list, by its ID, with the inbox’s tag', async () => {
+    const card = securityCard({
+      repos: 2,
+      states: [
+        { state: 'fixing', count: 1 },
+        { state: 'todo', count: 1 },
+      ],
+      rows: [
+        securityRow({
+          name: 'api',
+          state: 'fixing',
+          context: {
+            state: 'fixing',
+            pull: null,
+            session: securitySession({ id: 's-fix' }),
+            routine: null,
+            dependabotError: null,
+            snoozedUntil: '',
+          },
+          sessions: [securitySession({ id: 's-fix' })],
+        }),
+        securityRow({ name: 'web' }),
+      ],
+      sessions: [securitySession({ id: 's-fix' })],
+    })
+    const view = securityView({ open: [card], snoozed: [] })
+    const asks = agentSession({
+      id: 's-fix',
+      state: 'needs_approval',
+      detail: 'Permission prompt',
+      stateAt: '2026-06-15T11:59:00Z',
+    })
+    renderAt(<Host initial={{ ...view, shown: levelShown(view) }} agents={bothAgents()} sessions={[asks]} />)
+
+    const tags = within(cardNamed(/golang/)).getAllByRole('button', { name: /^Claude session: needs approval/ })
+    expect(tags).toHaveLength(2)
+    expect(tags[0]).toHaveTextContent('Claude · needs approval · 1m')
+    expect(tags[0]).toHaveAttribute('title', expect.stringMatching(/^Claude needs approval: Permission prompt/))
+
+    await userEvent.click(tags[1] as HTMLElement)
+    const panel = await screen.findByRole('dialog', { name: 'Agent sessions' })
+    expect(within(panel).getByText('I need to run the test suite. May I?')).toBeInTheDocument()
   })
 
   it('follows a leaked secret’s merged fix to Resolve on GitHub', () => {

@@ -127,6 +127,13 @@ function verbClass(step: Step, compact: boolean, pill?: string): string {
   return `${verbShape} ${pill ?? tone(step)}`
 }
 
+// cardVerbClass is a card's primary button's shape and colors, quiet, or loud in its
+// edge's color, for a card the inbox's rules don't decide: the Security tab's, whose next
+// move is its own.
+export function cardVerbClass(edge: Edge, quietly: boolean): string {
+  return `${verbShape} ${quietly ? quiet : loud[edge]}`
+}
+
 // DecideVerb opens the routine's Needs you card in the Autopilot tab. It reads the rows'
 // Autopilot itself, so only it renders again as Autopilot's matches change.
 function DecideVerb({ item, step, compact = false }: PrimaryVerbProps) {
@@ -395,19 +402,40 @@ export function CardActions({
           {primary}
         </div>
       ) : (
-        <div
-          data-guide="actions"
-          className="relative z-10 grid min-w-0 grid-cols-[minmax(var(--card-primary),max-content)_minmax(0,1fr)] items-center gap-x-1.5 has-[[aria-expanded=true]]:z-20 @max-3xl:[&:has([data-pill-label])_[data-pill-label]]:sr-only"
-        >
-          <div data-primary-slot className="flex min-w-0 justify-start">
-            {primary}
-          </div>
-          <div data-agent-slot className="flex min-w-0 justify-end">
-            {agent}
-          </div>
-        </div>
+        <ActionColumn primary={primary} agent={agent} />
       )}
       <ErrorText error={error} className={compact ? compactOutcomeClass : cardOutcomeClass} />
     </>
+  )
+}
+
+export interface ActionColumnProps {
+  primary: ReactNode
+  agent?: ReactNode
+  // guide marks the column for the card guide's marker (data-guide), on the card's own
+  // column; a row's under the card leaves it off.
+  guide?: boolean
+  // className places the column in a grid other than the inbox card's.
+  className?: string
+}
+
+// ActionColumn is a card's action column, its two slots (see CardActions): the primary's,
+// as wide as the longest common primary (--card-primary), the primary at its start, and
+// the agent's, the rest of the column, its control at its end. The Security tab's card
+// and its rows draw theirs in it too, so their moves and sessions line up with the
+// inbox's.
+export function ActionColumn({ primary, agent, guide = true, className = '' }: ActionColumnProps) {
+  return (
+    <div
+      data-guide={guide ? 'actions' : undefined}
+      className={`relative z-10 grid min-w-0 grid-cols-[minmax(var(--card-primary),max-content)_minmax(0,1fr)] items-center gap-x-1.5 has-[[aria-expanded=true]]:z-20 @max-3xl:[&:has([data-pill-label])_[data-pill-label]]:sr-only ${className}`}
+    >
+      <div data-primary-slot className="flex min-w-0 justify-start">
+        {primary}
+      </div>
+      <div data-agent-slot className="flex min-w-0 justify-end">
+        {agent}
+      </div>
+    </div>
   )
 }

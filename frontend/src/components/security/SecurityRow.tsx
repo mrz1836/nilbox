@@ -8,14 +8,18 @@ import {
   blastSentence,
   contextLine,
   noAlertTitle,
+  pullLine,
+  pullsOf,
   repoName,
   rowAdminOnlyLine,
   secretFlags,
   secretSteps,
   severityLabels,
+  stateLabelOf,
   type SecurityTab,
 } from '../../lib/security'
 import { fixable } from '../../lib/securityFix'
+import { rowSessions, type SessionsById } from '../../lib/securitySessions'
 import { snoozeLength } from '../../lib/triage'
 import { formatAgo, formatFull } from '../../lib/time'
 import {
@@ -29,12 +33,14 @@ import {
   type SecurityRow,
   type SecurityTarget,
 } from '../../platform'
+import { ActionColumn } from '../card/CardActions'
 import { tagClass } from '../card/CardParts'
 import { ErrorText, ghostButtonClass, linkClass, smallButtonClass, smallIconButtonClass } from '../controls'
 import { ChevronRightIcon, ExternalIcon, PinIcon } from '../icons'
 import { RelativeTime } from '../RelativeTime'
+import { SessionTag } from '../SessionTag'
 import { Spinner } from '../Spinner'
-import { SessionPill, SeverityChip, StateTag, ValidityChip } from './parts'
+import { SeverityChip, StateTag, ValidityChip } from './parts'
 
 // SecurityActions are what a card and its rows do: the user's triage (snooze, dismiss,
 // bring back), of a card or of alerts, each confirmed by the tab's toast with an Undo;
@@ -43,7 +49,10 @@ import { SessionPill, SeverityChip, StateTag, ValidityChip } from './parts'
 // Dependabot pull request whose checks fail. While samples stand in for the user's alerts,
 // nothing acts on their repositories: no Clone it, no Fix…, and no Fix checks.
 export interface SecurityActions {
-  agents: readonly Pick<AgentInfo, 'id' | 'name'>[]
+  agents: readonly AgentInfo[]
+  // sessions are the window's agent sessions by ID, the list the inbox's cards follow,
+  // where a card and its rows find their sessions for the inbox's session tag and panel.
+  sessions: SessionsById
   snoozeDays: number
   // cloneWhere is where a new clone goes, the clone root, as in "~/projects".
   cloneWhere: string
@@ -126,14 +135,28 @@ function PullLink({ pull, actions, children }: { pull: SecurityPull; actions: Se
   )
 }
 
+// CardMove is what a card of one row's next move already does for its row, which the row's
+// drawer doesn't offer again: the related pull request it opens, and whether it is Resolve
+// on GitHub.
+export interface CardMove {
+  pull: SecurityPull | null
+  resolve: boolean
+}
+
+// samePull reports a and b the same pull request.
+function samePull(a: SecurityPull, b: SecurityPull | null): boolean {
+  return b !== null && a.repo === b.repo && a.number === b.number
+}
+
 // ContextItem is one thing happening about a row's alerts, in its drawer: the context's
-// sentence and what follows it, the session's pill with Show in terminal, and the pull
-// request's link.
+// sentence and what follows it, and the pull request's link, unless its card's next move
+// opens it already. A session's tag is the row's, or its card's, never said again here.
 function ContextItem({
   ctx,
   card,
   stillWaiting,
   clone,
+  cardMove,
   actions,
 }: {
   ctx: SecurityContext
@@ -141,9 +164,13 @@ function ContextItem({
   stillWaiting: boolean
   // clone reports a row the clones alone raise, with no alert for GitHub to close.
   clone: boolean
+  cardMove: CardMove
   actions: SecurityActions
 }) {
   const line = contextLine(ctx, card.kind, stillWaiting, clone)
+  // opened reports the pull request its card's next move opens already, which it lists
+  // without offering the same again.
+  const opened = ctx.pull !== null && samePull(ctx.pull, cardMove.pull)
 
   return (
     <li className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -152,8 +179,7 @@ function ContextItem({
       {line.detail !== '' && (
         <span className={stillWaiting && ctx.state === 'waiting' ? 'text-warning' : 'text-muted'}>{line.detail}</span>
       )}
-      <SessionPill ctx={ctx} agents={actions.agents} />
-      {ctx.pull !== null && (
+      {ctx.pull !== null && !opened && (
         <PullLink pull={ctx.pull} actions={actions}>
           {ctx.pull.itemId > 0 ? 'Review' : 'Open on GitHub'}
         </PullLink>
@@ -321,19 +347,25 @@ function Drawer({
   card,
   row,
   tab,
+  cardMove,
   actions,
 }: {
   id: string
   card: SecurityCard
   row: SecurityRow
   tab: SecurityTab
+  cardMove: CardMove
   actions: SecurityActions
 }) {
   const repo = repoName(row)
   const resolve = [row.context, ...row.lines].some((c) => c.state === 'resolve')
 
   return (
-    <div id={id} data-drawer className="ml-4 flex flex-col gap-2.5 border-l border-border py-2 pr-1 pl-3 text-xs">
+    <div
+      id={id}
+      data-drawer
+      className="col-span-full ml-4 flex flex-col gap-2.5 border-l border-border py-2 pr-1 pl-3 text-xs"
+    >
       <ul aria-label={`What is happening about it on ${repo}`} className="flex flex-col gap-1.5">
         {[row.context, ...row.lines].map((ctx, i) => (
           <ContextItem
@@ -342,6 +374,7 @@ function Drawer({
             card={card}
             stillWaiting={row.stillWaiting}
             clone={row.blast !== null}
+            cardMove={cardMove}
             actions={actions}
           />
         ))}
@@ -369,15 +402,17 @@ function Drawer({
       )}
       {resolve && (
         <p className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              openExternal(row.alerts[0]?.url ?? '')
-            }}
-            className={smallButtonClass}
-          >
-            Resolve on GitHub
-          </button>
+          {!cardMove.resolve && (
+            <button
+              type="button"
+              onClick={() => {
+                openExternal(row.alerts[0]?.url ?? '')
+              }}
+              className={smallButtonClass}
+            >
+              Resolve on GitHub
+            </button>
+          )}
           <span className="text-muted">Mark it revoked there once the provider says it no longer works.</span>
         </p>
       )}
@@ -441,17 +476,33 @@ export interface SecurityRowLineProps {
   card: SecurityCard
   row: SecurityRow
   tab: SecurityTab
+  // cardMove is what its card's next move does for it already, on a card of one row.
+  cardMove: CardMove
   open: boolean
   onToggle: () => void
   actions: SecurityActions
 }
 
+// fixPull is a row's fix's pull request while it is open, which the row names as soon as
+// it is known, even while the fix's session still works beside it; null for none.
+function fixPull(row: SecurityRow): SecurityPull | null {
+  return pullsOf(row).find((p) => p.by === 'fix' && p.state === 'open') ?? null
+}
+
 // rowSaid is what a row says in a few words, never its state's name again: for one to do,
 // where its alert is (none for a leaked secret, whose card's line says where it is), or, for
 // a row the clones alone raise, why GitHub shows no alert and what its clone requires ("No
-// alert yet, but the clone requires 0.30.0"); otherwise its context's words (said).
+// alert yet, but the clone requires 0.30.0"); for a fix at work, its pull request with its
+// checks and review once it is known, and nothing before (its session's tag says it is at
+// work); otherwise its context's words (said).
 function rowSaid(card: SecurityCard, row: SecurityRow, said: string): string {
   const first = row.alerts[0]
+
+  if (row.state === 'fixing') {
+    const pull = fixPull(row)
+
+    return pull === null ? '' : pullLine(pull)
+  }
 
   if (row.state !== 'todo') {
     return said
@@ -468,16 +519,72 @@ function rowSaid(card: SecurityCard, row: SecurityRow, said: string): string {
   return card.kind === 'secret-scanning' ? '' : alertWhere(first)
 }
 
+// RowMoves are a row's own moves, in its action column's first slot: Fix checks on its
+// Dependabot pull request whose checks fail, Clone it for a pinned repository with no
+// clone (in its drawer once unfolded), and Fix… on a card of more than one row, where it
+// means this repository first: a card of one row, as every card of the Repo and Org orders
+// is, has its own Fix… alone, never the same twice.
+function RowMoves({
+  card,
+  row,
+  tab,
+  open,
+  actions,
+}: {
+  card: SecurityCard
+  row: SecurityRow
+  tab: SecurityTab
+  open: boolean
+  actions: SecurityActions
+}) {
+  const repo = repoName(row)
+  const failing = tab === 'open' && actions.fixChecks !== undefined ? failingPull(row) : null
+  const fix = card.rows.length > 1 && actions.onFix !== undefined && tab === 'open' && fixable(row)
+  const clone = !row.cloned && !open && !actions.samples
+
+  if (failing === null && !fix && !clone) {
+    return null
+  }
+
+  return (
+    <span data-row-controls className="inline-flex min-w-0 items-center gap-1.5">
+      {failing !== null && (
+        <span data-fix-checks className="inline-flex shrink-0 flex-col items-start">
+          {actions.fixChecks?.(failing)}
+        </span>
+      )}
+      {clone && <CloneIt repo={repo} actions={actions} />}
+      {fix && (
+        <button
+          type="button"
+          title={`Fix ${repo} first: choose the repositories to fix, this one ticked`}
+          onClick={() => {
+            actions.onFix?.(card, repo)
+          }}
+          className={smallButtonClass}
+        >
+          Fix…
+        </button>
+      )}
+    </span>
+  )
+}
+
 // SecurityRowLine is one repository's row on a card, as the Worktrees view's rows are,
-// unfolding into a drawer: its state's dot and name, its repository (pinned marked, Not
-// cloned with Clone it, No alert for a row the clones alone raise whose state says
+// unfolding into a drawer, on the card's own columns (a subgrid of the inbox card's), so
+// its moves and session line up with the card's: its state's dot and name (on a card of
+// more than one row: a card of one says it in its story), its repository
+// (pinned marked, Not cloned, No alert for a row the clones alone raise whose state says
 // something else), what is happening there in a few words (for such a row to do, why
-// GitHub shows no alert and what the clone requires), can't be read when its
-// list's last read didn't list it, its newest alert's age, and the chevron, whose → and ←
-// unfold and fold it and ↑ ↓ move between rows. A click anywhere on the row unfolds or folds
-// it, as the Worktrees view's rows do, but on a control in it, after a drag across its text,
-// or as it closes a menu; the keyboard reaches the same through the chevron.
-export function SecurityRowLine({ card, row, tab, open, onToggle, actions }: SecurityRowLineProps) {
+// GitHub shows no alert and what the clone requires; for a fix, its pull request with its
+// checks and review once known), can't be read when its list's last read didn't list it;
+// then, on a card of more than one row, its newest alert's age in the state column; and in
+// the action column its own moves (RowMoves), its session's tag (the inbox's SessionTag,
+// on a card of more than one row: a card of one shows it already), and the chevron, whose
+// → and ← unfold and fold it and ↑ ↓ move between rows. A click anywhere on the row unfolds
+// or folds it, as the Worktrees view's rows do, but on a control in it, after a drag across
+// its text, or as it closes a menu; the keyboard reaches the same through the chevron.
+export function SecurityRowLine({ card, row, tab, cardMove, open, onToggle, actions }: SecurityRowLineProps) {
   const drawerId = useId()
   const repo = repoName(row)
   const line = contextLine(row.context, card.kind, row.stillWaiting, row.blast !== null)
@@ -487,7 +594,10 @@ export function SecurityRowLine({ card, row, tab, open, onToggle, actions }: Sec
   const noAlert = row.blast !== null && !['behind', 'maybe-fixed', 'todo'].includes(row.state)
   // pressedOverMenu is a press that began while a menu was open, which only closes it.
   const pressedOverMenu = useRef(false)
-  const failing = tab === 'open' && actions.fixChecks !== undefined ? failingPull(row) : null
+  // many reports a card of more than one row, whose rows each say what its card can't say
+  // for all of them: their own state, session, and age.
+  const many = card.rows.length > 1
+  const sessions = many ? rowSessions(row, actions.sessions) : []
 
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     if ((e.key === 'ArrowRight' && !open) || (e.key === 'ArrowLeft' && open)) {
@@ -509,7 +619,7 @@ export function SecurityRowLine({ card, row, tab, open, onToggle, actions }: Sec
   }
 
   return (
-    <li data-row={repo} data-open={open || undefined} className="group flex flex-col">
+    <li data-row={repo} data-open={open || undefined} className="group/row col-span-full grid grid-cols-subgrid">
       {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- the row's click is a pointer's shortcut for its chevron, which the keyboard and a screen reader reach */}
       <div
         data-row-line
@@ -525,88 +635,84 @@ export function SecurityRowLine({ card, row, tab, open, onToggle, actions }: Sec
             onToggle()
           }
         }}
-        className="flex min-h-7.5 cursor-pointer items-center gap-2.5 rounded-md py-0.5 pr-0.5 pl-1.5 text-xs group-data-open:bg-raised/75 hover:bg-raised/60"
+        className="col-span-full grid min-h-7.5 cursor-pointer grid-cols-subgrid items-center rounded-md py-0.5 pl-1.5 text-xs group-data-open/row:bg-raised/75 hover:bg-raised/60"
       >
-        <StateTag state={row.state} />
-        <span className="inline-flex min-w-0 shrink items-center gap-1 text-control">
-          <span className="truncate">
-            <span className="text-muted">{row.owner}/</span>
-            <span className="font-medium text-text">{row.name}</span>
+        <span className="flex min-w-0 items-center gap-2.5">
+          {many && <StateTag state={row.state} label={stateLabelOf(row)} />}
+          <span className="inline-flex min-w-0 shrink items-center gap-1 text-control">
+            <span className="truncate">
+              <span className="text-muted">{row.owner}/</span>
+              <span className="font-medium text-text">{row.name}</span>
+            </span>
+            {row.pinned && (
+              <span role="img" aria-label="Pinned" title="Pinned" className="inline-flex text-accent">
+                <PinIcon filled className="size-3" />
+              </span>
+            )}
           </span>
-          {row.pinned && (
-            <span role="img" aria-label="Pinned" title="Pinned" className="inline-flex text-accent">
-              <PinIcon filled className="size-3" />
+          {!row.cloned && (
+            <span
+              title={
+                actions.samples
+                  ? 'A sample repository: nothing clones it'
+                  : `Pinned without a clone: its alerts read from GitHub, and a fix clones it into ${actions.cloneWhere} first`
+              }
+              className={`${tagClass} text-warning`}
+            >
+              Not cloned
+            </span>
+          )}
+          {noAlert && row.blast !== null && (
+            <span title={noAlertTitle(row.blast)} className={`${tagClass} text-warning`}>
+              No alert
+            </span>
+          )}
+          {readProblem(row) && (
+            <span title={row.problem} className={`${tagClass} text-warning`}>
+              Can’t be read
+            </span>
+          )}
+          {row.stillWaiting && <span className={`${tagClass} text-warning`}>Still waiting after a day</span>}
+          {row.severity !== card.severity && <span className="text-muted">{severityLabels[row.severity]}</span>}
+          <span className="min-w-0 flex-1 truncate text-muted" title={said}>
+            {said}
+          </span>
+        </span>
+        <span className="flex justify-end text-muted tabular-nums @max-xl:hidden">
+          {many && row.newestAt !== '' && (
+            <span title={formatFull(row.newestAt)}>
+              <RelativeTime iso={row.newestAt} show={formatAgo} />
             </span>
           )}
         </span>
-        {!row.cloned && (
-          <span
-            title={
-              actions.samples
-                ? 'A sample repository: nothing clones it'
-                : `Pinned without a clone: its alerts read from GitHub, and a fix clones it into ${actions.cloneWhere} first`
-            }
-            className={`${tagClass} text-warning`}
-          >
-            Not cloned
-          </span>
-        )}
-        {noAlert && row.blast !== null && (
-          <span title={noAlertTitle(row.blast)} className={`${tagClass} text-warning`}>
-            No alert
-          </span>
-        )}
-        {readProblem(row) && (
-          <span title={row.problem} className={`${tagClass} text-warning`}>
-            Can’t be read
-          </span>
-        )}
-        {row.stillWaiting && <span className={`${tagClass} text-warning`}>Still waiting after a day</span>}
-        {row.severity !== card.severity && <span className="text-muted">{severityLabels[row.severity]}</span>}
-        <span className="min-w-0 flex-1 truncate text-muted" title={said}>
-          {said}
-        </span>
-        {card.rows.length > 1 && (
-          <span data-row-controls className="inline-flex">
-            <SessionPill ctx={row.context} agents={actions.agents} />
-          </span>
-        )}
-        {!row.cloned && !open && !actions.samples && <CloneIt repo={repo} actions={actions} />}
-        {failing !== null && (
-          <span data-fix-checks data-row-controls className="inline-flex shrink-0 flex-col items-end">
-            {actions.fixChecks?.(failing)}
-          </span>
-        )}
-        {actions.onFix !== undefined && tab === 'open' && fixable(row) && (
-          <button
-            type="button"
-            onClick={() => {
-              actions.onFix?.(card, repo)
-            }}
-            className={ghostButtonClass}
-          >
-            Fix…
-          </button>
-        )}
-        {row.newestAt !== '' && (
-          <span className="shrink-0 text-muted tabular-nums" title={formatFull(row.newestAt)}>
-            <RelativeTime iso={row.newestAt} show={formatAgo} />
-          </span>
-        )}
-        <button
-          type="button"
-          data-security-toggle
-          aria-expanded={open}
-          aria-controls={open ? drawerId : undefined}
-          aria-label={`${open ? 'Fold' : 'Unfold'} ${repo}`}
-          onClick={onToggle}
-          onKeyDown={onKeyDown}
-          className={smallIconButtonClass}
-        >
-          <ChevronRightIcon className={`size-3.5 motion-safe:transition-transform ${open ? 'rotate-90' : ''}`} />
-        </button>
+        <ActionColumn
+          guide={false}
+          className="pr-0.5"
+          primary={<RowMoves card={card} row={row} tab={tab} open={open} actions={actions} />}
+          agent={
+            <span className="inline-flex max-w-full min-w-0 items-center gap-1">
+              {sessions.length > 0 && (
+                <span data-row-controls className="inline-flex min-w-0">
+                  <SessionTag sessions={sessions} agents={actions.agents} align="right" shrinks />
+                </span>
+              )}
+              <button
+                type="button"
+                data-security-toggle
+                aria-expanded={open}
+                aria-controls={open ? drawerId : undefined}
+                aria-label={`${open ? 'Fold' : 'Unfold'} ${repo}`}
+                onClick={onToggle}
+                onKeyDown={onKeyDown}
+                className={smallIconButtonClass}
+              >
+                <ChevronRightIcon className={`size-3.5 motion-safe:transition-transform ${open ? 'rotate-90' : ''}`} />
+              </button>
+            </span>
+          }
+        />
       </div>
-      {open && <Drawer id={drawerId} card={card} row={row} tab={tab} actions={actions} />}
+      {open && <Drawer id={drawerId} card={card} row={row} tab={tab} cardMove={cardMove} actions={actions} />}
     </li>
   )
 }

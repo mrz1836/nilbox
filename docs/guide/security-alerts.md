@@ -115,36 +115,46 @@ read, it says **Nothing open that the sweep could read** instead, and its shield
 
 Alerts are grouped by what fixes them:
 
-- **Dependabot, one card per advisory:** its summary, its GHSA ID (which opens the advisory on
-  GitHub), its package and the version that fixes it (*golang.org/x/net · fixed in 0.31.0*, or
-  *no fixed version yet*).
-- **Code scanning, one card per tool and rule:** the rule's name, its ID (which opens its alert
-  on GitHub, with the rule's help), and the tool with the rule's short name (*CodeQL ·
-  clear-text-logging*).
+- **Dependabot, one card per advisory:** its summary, its GHSA ID (on its 🛡 chip, which opens
+  the advisory on GitHub), its package and the version that fixes it (*golang.org/x/net · fixed
+  in 0.31.0*, or *no fixed version yet*).
+- **Code scanning, one card per tool and rule:** the rule's name, its ID (on its 🛡 chip, which
+  opens its alert on GitHub, with the rule's help), and the tool with the rule's short name
+  (*CodeQL · clear-text-logging*).
 - **Secret scanning, one card per alert, always first:** the secret's type, and where GitHub
   first found it (*config/app.yml:12*, *and more places* when it found it elsewhere too). A
   leaked secret counts as critical.
 
-A card reads as an inbox card does:
+A card is an inbox card, built of the same parts:
 
 - **The edge,** for whose move it is: the accent while a repository is yours to do, blue while
-  an agent is on it, grey while it waits on GitHub or a review.
-- **The title and chips:** its severity (**Critical**, **High**, **Medium**, or **Low**), its
-  kind, **Development only** when every alert of it is on a dependency needed only to develop,
-  and for a secret whether its provider says it still works (**Active**, **Inactive**, or
-  **Validity unknown**) and where it went (**Leaked publicly**, **In other repositories**,
-  **Push protection bypassed**). A click on the title unfolds every repository's row, and a
-  second folds them again.
-- **The line under it,** what fixes it, said once, and, on a card of more than one repository,
-  each one's state counted: *golang.org/x/net · fixed in 0.31.0 · 10 repositories: 3 fixing, 1
-  PR open, 2 Dependabot PRs, 4 to do*.
-- **The track,** where the fixes stand: someone on it, a pull request open, merged and waiting
-  for GitHub to close the alert. A cross marks failing checks, and a clock a merge still
-  waiting.
+  an agent is on it, grey while it waits on GitHub or a review. A shield in the severity's color
+  stands where an inbox card shows its author.
+- **The title:** a click unfolds every repository's row, and a second folds them again.
+- **The line under it,** as an inbox card's: where it stands first, in the edge's color (**To
+  do**, or on a card of many repositories *2 to do*), then what fixes it, said once, with, on a
+  card of more than one repository, the other states counted, and how long ago its newest alert
+  was raised: *2 to do · golang.org/x/net · fixed in 0.31.0 · 10 repositories: 3 fixing, 1 PR
+  open, 2 Dependabot PRs · 2h*. Then its chips: the 🛡 chip a related pull request carries in
+  your inbox (*GHSA-xxxx · high*, *CodeQL go/xss · medium*, *Leaked secret · critical*), which
+  opens it on GitHub; **Development only** when every alert of it is on a dependency needed only
+  to develop; and for a secret whether its provider says it still works (**Active**,
+  **Inactive**, or **Validity unknown**) and where it went (**Leaked publicly**, **In other
+  repositories**, **Push protection bypassed**), two at most, then *+2*.
+- **The track,** the inbox card's, where the fixes stand in three steps: the fix (an agent on
+  it), its pull request, and the merge GitHub closes the alert after. Each step means what the
+  inbox's key says: a tick is fine, a cross failing checks, a pulsing dot running (an agent at
+  work, or checks running), a clock waiting for your approval, a dashed ring waiting (a pull
+  request whose checks haven't said, a merge GitHub hasn't closed the alert after), and a dotted
+  ring nothing yet. Point at a step for what it says: *Its pull request: #77 · checks running*.
 - **The next move:** **Resolve on GitHub** for a secret whose fix merged, **Fix…** while a
-  repository is to do, **Open #123** once a pull request is open (in the review sheet while your
-  inbox holds it), or **Open on GitHub**; the agent's session shows beside it while one works,
-  as **Claude · working · 4m** or **needs approval**, with **Show in terminal**.
+  repository is to do, then the pull request once one is open, your fix's first, as soon as it
+  is known, even while its session still works: **Open #215** opens it in the review sheet while
+  your inbox holds it, and **#2 on GitHub** ↗ opens it on GitHub otherwise (Dependabot's pull
+  requests come to your inbox only when they ask for your review); or **Open on GitHub**. Beside
+  it, the inbox's session tag, **Claude · working · 4m**, **needs approval**, or **idle** once its
+  turn is done: point at it for what it is doing, and click it (or press Enter on it) for the
+  session's panel, with **Show in terminal**, **Show in Finder**, and the rest.
 - **The ⋯ menu:** the inbox's snooze lengths and **Dismiss on this Mac**, which set the whole
   card aside, on every repository (in the Level and Recent orders); **Bring back** once set aside; **Open on GitHub**; and
   **Fix…** when no repository is to do but one could be fixed again, which opens the dialog with
@@ -156,12 +166,16 @@ development dependencies comes after the rest of its level.
 
 ## The rows
 
-Under each card, one row per repository: its state, the repository (a pin when you pinned it),
-**Not cloned** with **Clone it** for a pinned repository you haven't cloned, **No alert** on a row
-the clones alone raise ([below](#other-clones-that-require-it)) while its state says something
-else (a fix running there, say), what is happening there in a few words, **Can't be read** and
-**Still waiting after a day** when they apply, its severity when it isn't the card's, the
-session's tag, **Fix checks on #12** and **Fix…** where they apply, and its newest alert's age. A click anywhere on the row (but on a button in it, or
+Under each card, one row per repository, on the card's own columns, so its moves and session
+line up with the card's: its state (on a card of more than one repository; a card of one says it
+on its line), the repository (a pin when you pinned it), **Not cloned** with **Clone it** for a
+pinned repository you haven't cloned, **No alert** on a row the clones alone raise
+([below](#other-clones-that-require-it)) while its state says something else (a fix running
+there, say), what is happening there in a few words, **Can't be read** and **Still waiting after
+a day** when they apply, its severity when it isn't the card's, its newest alert's age, **Fix
+checks on #12** where it applies, and, on a card of more than one repository, its own **Fix…**
+(this repository first) and its session's tag; a card of one repository, as every card of the
+Repo and Org orders is, has its own **Fix…** and tag alone. A click anywhere on the row (but on a button in it, or
 after a drag across its text) unfolds its drawer; from the keyboard, the chevron does, with
 **→** and **←** to unfold and fold and **↑** and **↓** to move between rows.
 
@@ -169,13 +183,13 @@ The first thing that applies sets the row's state; the drawer lists every one th
 
 | State | What it means | What the row says |
 |---|---|---|
-| **Fixing** | An agent session a Fix… started is at work in its own worktree, or waits for your approval or answer (once it is idle or ended, the row reads its pull request, the session's tag beside it) | *An agent session is running*, and its pull request once it opened one |
+| **Fixing** | An agent session a Fix… started is at work in its own worktree, or waits for your approval or answer (once it is idle or ended, the row reads its pull request, the session's tag beside it) | Its pull request with its checks and review once it opened one, *#215 · checks running · review required*, its session's tag beside it |
 | **Agent on its PR** | A session you started runs on a related pull request in your inbox | *#12* |
 | **Autopilot** | An [Autopilot](autopilot/README.md) routine is on a related pull request | *⚡ Fix Dependabot security failures*, what it does next, and *on #12* |
 | **PR open** | Your fix's pull request is open | *#123 · checks passing · approved* |
-| **Dependabot PR** | Dependabot's own pull request is open | *#27 · checks failing*, and *auto-merge pending* when an auto-merge bot approved it |
+| **Dependabot PR** | Dependabot's own pull request is open | *#27 · checks passing*, *failing*, or *running*, and *auto-merge pending* when an auto-merge bot approved it; its drawer says it comes to your inbox only when it asks for your review |
 | **Bumped** | Another pull request in your inbox bumps the package to the fixed version or past it | *#45 to 0.31.0* |
-| **Waiting** | A related pull request merged, and GitHub hasn't closed the alert yet | *#123 merged*; its drawer says GitHub closes it on its own (code scanning: at its next analysis), and after a day, **Still waiting after a day** |
+| **Waiting for GitHub** | A related pull request merged, Dependabot's included, and GitHub hasn't closed the alert yet | *#2 merged*, never **To do** with **Fix…**; its drawer says GitHub closes it on its own (code scanning: at its next analysis), and after a day, **Still waiting after a day** (a row the clones alone raise: **Waiting for your clone**, until it fetches the merge) |
 | **Resolve on GitHub** | A secret's fix merged: a secret never closes on a merge | *#123 merged*, with **Resolve on GitHub** in its drawer |
 | **Fixed on GitHub** | GitHub closed the alert here, but your clone still requires a version it covers | *Your clone is behind* ([below](#other-clones-that-require-it)) |
 | **Clone behind GitHub** | No alert here, and your clone, behind GitHub, may already be fixed | *GitHub shows no alert, so it may already be fixed* ([below](#other-clones-that-require-it)) |
@@ -184,8 +198,7 @@ The first thing that applies sets the row's state; the drawer lists every one th
 | **To do** | Nothing above | Where the alert is, *go.mod requires 0.30.0* (an exact version without GitHub's =, a range as GitHub writes it) or a file and line; nothing for a leaked secret, whose card's line says where; and for a row the clones alone raise, why GitHub shows no alert there, as **No alert yet, but the clone requires 0.30.0** |
 
 **The drawer** lists each of those, with a link to its pull request (**Review** in the review
-sheet while your inbox holds it, else **Open on GitHub**) and **Show in terminal** for a
-session; what GitHub didn't list on the last read, or that it counts more open than it listed;
+sheet while your inbox holds it, else **Open on GitHub**); what GitHub didn't list on the last read, or that it counts more open than it listed;
 **Not cloned** and where **Clone it** makes the clone (your clone root, `~/projects` to start
 with, with `gh repo clone`, on your click alone: a sweep never clones); **Resolve on GitHub**
 for a secret whose fix merged; and each alert: its number, severity, where it is, when GitHub
@@ -269,9 +282,9 @@ dialog says; the rest stay to do, and a toast sums up what happened (*Fix stoppe
 dialog closed: 1 started, 2 not started.*).
 
 From then on, the row follows the fix: **Fixing** while its session is at work or waits for you,
-with its pull request beside it once it opened one; **PR open** once the session is idle or
+with its pull request beside it once it opened one (and the card's next move opens it); **PR open** once the session is idle or
 ended (with the pull request's checks and review, the session's tag still beside it);
-**Waiting** from the merge; and gone once GitHub closes the alert. When a session stops with no
+**Waiting for GitHub** from the merge; and gone once GitHub closes the alert. When a session stops with no
 pull request known, the app reads that repository once at once (about a point) to find the one it
 just opened. A session that ended without a pull request, or a pull request closed unmerged,
 leaves the row to do again. The pull request comes back through your inbox's

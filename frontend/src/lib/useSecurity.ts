@@ -25,10 +25,17 @@ export interface SecurityState {
 
 // useSecurity reads the Security tab's view and status while on, Security alerts (beta)
 // as the settings say, and again each time Go says the tab changed (security:updated):
-// after a sweep, a triage, or the switch. Off, it reads nothing and holds nothing.
+// after a sweep, a triage, or the switch. Its cards are read again too as the inbox, the
+// agent sessions, and Autopilot change, which decide what is happening about each alert
+// (a fix's session at work or done, its pull request in the inbox, a routine on it), as
+// the menu bar's Security group reads them again; that read asks GitHub nothing. Off, it
+// reads nothing and holds nothing.
 export function useSecurity(on: boolean): SecurityState {
   const cards = useQuery(() => securityCards(), [], { enabled: on, log: 'could not read the Security tab' })
   const status = useQuery(() => securityStatus(), [], { enabled: on, log: 'could not read the Security tab’s sweep' })
+  const readCards = () => {
+    void cards.refetch()
+  }
 
   useOn(
     'security:updated',
@@ -38,6 +45,9 @@ export function useSecurity(on: boolean): SecurityState {
     },
     on,
   )
+  useOn('inbox:updated', readCards, on)
+  useOn('sessions:updated', readCards, on)
+  useOn('autopilot:updated', readCards, on)
 
   return {
     view: on && cards.data?.enabled === true ? cards.data : null,

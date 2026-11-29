@@ -16,6 +16,7 @@ import {
 } from '../../lib/security'
 import { filterSecurity } from '../../lib/securityFilter'
 import { fixCard } from '../../lib/securityFix'
+import { sessionsById } from '../../lib/securitySessions'
 import { formatAgo, formatUntil } from '../../lib/time'
 import type { SecurityState } from '../../lib/useSecurity'
 import { useNowAs } from '../../lib/useNow'
@@ -28,6 +29,7 @@ import {
   setSecurityWarningsHidden,
   snoozeSecurity,
   type AgentInfo,
+  type AgentSession,
   type SecurityPull,
   type SecuritySortOrder,
   type SecurityTarget,
@@ -76,6 +78,9 @@ export interface SecurityViewProps {
   onClearQuery: () => void
   request: SecurityRequest | null
   agents: readonly AgentInfo[]
+  // sessions are the window's agent sessions, the list the inbox's cards follow
+  // (useSessions), where the cards and rows find theirs by ID.
+  sessions: readonly AgentSession[]
   snoozeDays: number
   toastSeconds: number
   // cloneWhere is where a new clone goes, the clone root, as in "~/projects".
@@ -395,6 +400,7 @@ export default function SecurityView({
   onClearQuery,
   request,
   agents,
+  sessions,
   snoozeDays,
   toastSeconds,
   cloneWhere,
@@ -468,6 +474,7 @@ export default function SecurityView({
 
   const actions: SecurityActions = {
     agents,
+    sessions: sessionsById(sessions),
     snoozeDays,
     cloneWhere,
     samples: view.samples,
@@ -577,7 +584,7 @@ export default function SecurityView({
                     <span className="ml-1.5">· {counted(section.cards.length, 'card', 'cards')}</span>
                   </h3>
                 )}
-                <ul className="flex flex-col gap-2">
+                <ul className="@container rounded-lg border border-border bg-surface">
                   {section.cards.map((card) => (
                     <SecurityCardView
                       key={`${card.key}@${card.rows[0]?.owner ?? ''}/${card.rows[0]?.name ?? ''}`}
@@ -610,6 +617,7 @@ export default function SecurityView({
       )}
       {guide && (
         <SecurityGuideDialog
+          agents={agents}
           onClose={() => {
             setGuide(false)
           }}

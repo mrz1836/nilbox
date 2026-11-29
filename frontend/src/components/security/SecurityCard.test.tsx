@@ -2,10 +2,19 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { SecurityTab } from '../../lib/security'
+import { dependabotInboxWords, type SecurityTab } from '../../lib/security'
+import { noSessionsById, sessionsById } from '../../lib/securitySessions'
 import type { SecurityCard, SecurityContext, SecurityPull, SecurityRow } from '../../platform'
 import { isoAgo, renderAt } from '../../test/clock'
-import { blastRow, securityAlert, securityCard, securityRow } from '../../test/fixtures'
+import {
+  agents,
+  agentSession,
+  blastRow,
+  securityAlert,
+  securityCard,
+  securityRow,
+  securitySession,
+} from '../../test/fixtures'
 import { platform } from '../../test/platform'
 import { openPullWith, SecurityCardView } from './SecurityCard'
 import type { SecurityActions } from './SecurityRow'
@@ -47,7 +56,8 @@ function rowIn(name: string, context: SecurityContext, overrides: Partial<Securi
 // actions are a card's actions, each a mock.
 function actions(overrides: Partial<SecurityActions> = {}): SecurityActions {
   return {
-    agents: [{ id: 'claude', name: 'Claude' }],
+    agents: agents(),
+    sessions: noSessionsById,
     snoozeDays: 3,
     cloneWhere: '~/projects',
     samples: false,
@@ -71,26 +81,61 @@ function showCard(card: SecurityCard, act = actions(), tab: SecurityTab = 'open'
 }
 
 describe('SecurityCardView', () => {
-  it('draws the inbox card’s anatomy: the edge, the chips, the line, and the track', () => {
+  it('draws the inbox card’s anatomy: the edge, the story, the byline, the chips, and the track', () => {
     showCard(securityCard({ developmentOnly: true }))
 
     const card = screen.getByRole('listitem', { name: /golang/ })
     expect(card.querySelector('[data-edge]')).toHaveAttribute('data-edge', 'yours')
-    expect(within(card).getByText('High')).toBeInTheDocument()
-    expect(within(card).getByText('Dependabot')).toBeInTheDocument()
+    expect(card.querySelector('[data-edge]')).toHaveClass('bg-accent')
+    expect(card.querySelector('[data-guide="story"]')).toHaveTextContent('To do')
+    expect(within(card).getByRole('button', { name: 'Dependabot alert GHSA-2c6m-9xrv-q8fj, high' })).toHaveTextContent(
+      'GHSA-2c6m-9xrv-q8fj · high',
+    )
     expect(within(card).getByText('Development only')).toBeInTheDocument()
-    expect(within(card).getByRole('img', { name: 'No fix under way yet' })).toBeInTheDocument()
+    expect(within(card).getByRole('img', { name: 'The fix: not started yet' })).toBeInTheDocument()
+    expect(within(card).getByRole('img', { name: 'Its pull request: none yet' })).toBeInTheDocument()
+    expect(within(card).getByRole('img', { name: 'Merged: not yet' })).toBeInTheDocument()
     expect(card.querySelector('[data-line]')).toHaveTextContent('GHSA-2c6m-9xrv-q8fj')
     expect(card.querySelector('[data-line]')).not.toHaveTextContent('acme-org/example-repo')
-    expect(card.querySelector('[data-line]')).not.toHaveTextContent(/high|Development|Dependabot/i)
+    expect(card.querySelector('[data-line]')).not.toHaveTextContent(/high|Development|Dependabot|To do/i)
+    expect(card.querySelector('[data-primary-slot]')).toHaveTextContent('Open on GitHub')
   })
 
   it('names the card by its title and describes it by its chips, its severity and kind', () => {
     showCard(securityCard())
 
     const card = screen.getByRole('listitem', { name: /golang/ })
-    expect(card).toHaveAccessibleDescription(/High/)
+    expect(card).toHaveAccessibleDescription(/high/)
     expect(card).toHaveAccessibleDescription(/Dependabot/)
+  })
+
+  it('gives each step of its track the inbox key’s look, with its sentence as its title and name', () => {
+    showCard(
+      securityCard({
+        rows: [
+          rowIn('api', ctx('fix-open', { pull: pull(77, 'fix', { checksState: 'running' }) })),
+          rowIn('web', ctx('waiting', { pull: pull(21, 'fix', { state: 'merged' }) })),
+        ],
+        repos: 2,
+        states: [
+          { state: 'fix-open', count: 1 },
+          { state: 'waiting', count: 1 },
+        ],
+        toDo: 0,
+      }),
+    )
+
+    const steps = Array.from(document.querySelectorAll('[data-state-column] [data-step]'))
+    expect(steps.map((s) => [s.getAttribute('data-step'), s.getAttribute('data-state')])).toEqual([
+      ['fix', 'ok'],
+      ['pull', 'running'],
+      ['merge', 'waiting'],
+    ])
+    expect(steps[1]).toHaveAttribute('title', 'Its pull request: #77 · checks running, and 1 more')
+    expect(steps[1]).toHaveAccessibleName('Its pull request: #77 · checks running, and 1 more')
+    expect(steps[2]).toHaveAttribute('title', 'Merged: waiting for GitHub to close the alert')
+    expect(steps[0]?.querySelector('svg')).not.toBeNull()
+    expect(steps[1]?.querySelector('svg')).toBeNull()
   })
 
   it('draws the title’s focus ring whole: the heading never clips it', () => {
@@ -102,28 +147,143 @@ describe('SecurityCardView', () => {
     expect(title?.closest('h3')).not.toHaveClass('overflow-hidden')
   })
 
-  it('is blue, an agent’s move, while a fix runs, with its session beside the next move', async () => {
-    const running = ctx('fixing', {
-      session: {
-        id: 's1',
-        agent: 'claude',
-        active: true,
-        needsYou: false,
-        ended: false,
-        since: isoAgo({ m: 4 }),
-        canFocus: true,
-      },
-    })
+  it('is blue, an agent’s move, while a fix runs, with the inbox’s session tag and panel beside the next move', async () => {
+    const running = ctx('fixing', { session: securitySession({ since: isoAgo({ m: 4 }) }) })
     showCard(securityCard({ rows: [rowIn('api', running)], states: [{ state: 'fixing', count: 1 }], toDo: 0 }))
 
     const card = screen.getByRole('listitem', { name: /golang/ })
     expect(card.querySelector('[data-edge]')).toHaveAttribute('data-edge', 'agent')
-    expect(card.querySelector('[data-session="s1"]')).toHaveTextContent('Claude · working · 4m')
-    expect(card.querySelectorAll('[data-session="s1"]')).toHaveLength(1)
 
-    await userEvent.click(within(card).getAllByRole('button', { name: 'Show in terminal' })[0] as HTMLElement)
+    // A one-row card shows its session once, on the card; its row doesn't say it again.
+    const tags = within(card).getAllByRole('button', { name: /^Claude session/ })
+    expect(tags).toHaveLength(1)
+    expect(tags[0]).toHaveTextContent('Claude · working · 4m')
+    expect(tags[0]).toHaveAttribute('title', 'Claude working')
+    expect(tags[0]?.closest('[data-agent-slot]')).not.toBeNull()
 
+    tags[0]?.focus()
+    await userEvent.keyboard('{Enter}')
+    const panel = await screen.findByRole('dialog', { name: 'Agent sessions' })
+    expect(within(panel).getByText('Fix security alert prompt')).toBeInTheDocument()
+
+    await userEvent.click(within(panel).getByRole('button', { name: 'Show in terminal' }))
     expect(platform.focusSession).toHaveBeenCalledExactlyOnceWith('s1')
+  })
+
+  it('shows a session’s real state from the window’s list, as the inbox maps it, while its row moves on', async () => {
+    const idle = agentSession({
+      id: 's1',
+      itemId: 0,
+      kind: '',
+      number: 0,
+      state: 'idle',
+      detail: '',
+      stateAt: isoAgo({ m: 2 }),
+      lastMessage: 'Opened #215.',
+    })
+    showCard(
+      securityCard({
+        rows: [
+          rowIn('api', ctx('fix-open', { pull: pull(215, 'fix', { itemId: 9 }) }), {
+            sessions: [securitySession({ active: false })],
+          }),
+        ],
+        states: [{ state: 'fix-open', count: 1 }],
+        toDo: 0,
+        sessions: [securitySession({ active: false })],
+      }),
+      actions({ sessions: sessionsById([idle]) }),
+    )
+
+    const tag = screen.getByRole('button', { name: /^Claude session: idle/ })
+    expect(tag).toHaveTextContent('Claude · idle · 2m')
+
+    await userEvent.click(tag)
+    const panel = await screen.findByRole('dialog', { name: 'Agent sessions' })
+    expect(within(panel).getByText('Opened #215.')).toBeInTheDocument()
+    expect(within(panel).getByText(/Review prompt/)).toBeInTheDocument()
+  })
+
+  it('opens its fix’s pull request as its next move once it is known, its session still at work beside it', async () => {
+    const handlers = actions()
+    const fix = pull(215, 'fix', { itemId: 9, checksState: 'running', review: 'REVIEW_REQUIRED' })
+    showCard(
+      securityCard({
+        rows: [
+          rowIn('api', ctx('fixing', { session: securitySession() }), {
+            lines: [ctx('fix-open', { pull: fix })],
+            sessions: [securitySession()],
+            pulls: [fix],
+          }),
+          rowIn('web', ctx('dependabot-open', { pull: pull(2, 'dependabot', { checksState: 'passing' }) })),
+        ],
+        repos: 2,
+        states: [
+          { state: 'fixing', count: 1 },
+          { state: 'dependabot-open', count: 1 },
+        ],
+        toDo: 0,
+        pulls: [fix],
+      }),
+      handlers,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open #215' }))
+    expect(handlers.onOpenPull).toHaveBeenCalledExactlyOnceWith(fix)
+
+    const api = document.querySelector('[data-row="acme-org/api"]') as HTMLElement
+    expect(within(api).getByText('#215 · checks running · review required')).toBeInTheDocument()
+    expect(within(api).getByRole('button', { name: /^Claude session: working/ })).toBeInTheDocument()
+
+    await userEvent.click(within(api).getByRole('button', { name: 'Unfold acme-org/api' }))
+    const drawer = api.querySelector('[data-drawer]') as HTMLElement
+    expect(within(drawer).getByText('An agent session is running')).toBeInTheDocument()
+    expect(within(drawer).getByText('#215 · checks running · review required')).toBeInTheDocument()
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Review' }))
+    expect(handlers.onOpenPull).toHaveBeenCalledTimes(2)
+  })
+
+  it('says Dependabot’s pull request’s checks, opens it on GitHub, and says why it isn’t in the inbox', async () => {
+    const handlers = actions()
+    showCard(
+      securityCard({
+        rows: [rowIn('api', ctx('dependabot-open', { pull: pull(2, 'dependabot', { checksState: 'passing' }) }))],
+        states: [{ state: 'dependabot-open', count: 1 }],
+        toDo: 0,
+      }),
+      handlers,
+    )
+
+    const card = screen.getByRole('listitem', { name: /golang/ })
+    expect(card.querySelector('[data-guide="story"]')).toHaveTextContent('Dependabot PR')
+    expect(within(card).getByText('#2 · checks passing')).toBeInTheDocument()
+
+    const next = within(card).getByRole('button', { name: 'Open #2 on GitHub' })
+    expect(next).toHaveTextContent('#2 on GitHub')
+    expect(next).toHaveAttribute('title', expect.stringContaining('only when they ask for your review'))
+    await userEvent.click(next)
+    expect(handlers.onOpenPull).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ number: 2 }))
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Unfold acme-org/api' }))
+    expect(within(card).getByText(dependabotInboxWords)).toBeInTheDocument()
+  })
+
+  it('says Dependabot’s merged pull request waits for GitHub, never To do with Fix…', () => {
+    showCard(
+      securityCard({
+        rows: [rowIn('api', ctx('waiting', { pull: pull(2, 'dependabot', { state: 'merged' }) }))],
+        states: [{ state: 'waiting', count: 1 }],
+        toDo: 0,
+        asks: false,
+      }),
+      actions({ onFix: vi.fn() }),
+    )
+
+    const card = screen.getByRole('listitem', { name: /golang/ })
+    expect(card.querySelector('[data-guide="story"]')).toHaveTextContent('Waiting for GitHub')
+    expect(within(card).getByText('#2 merged')).toBeInTheDocument()
+    expect(within(card).queryByText(/To do/)).not.toBeInTheDocument()
+    expect(within(card).queryByRole('button', { name: 'Fix…' })).not.toBeInTheDocument()
   })
 
   it('says in each row’s drawer what is happening about its alerts there', async () => {
@@ -273,7 +433,7 @@ describe('SecurityCardView’s rows', () => {
     )
   })
 
-  it('offers Fix… on a row whose fix may never close its alert, from its row and the card’s menu', async () => {
+  it('offers Fix… on a row whose fix may never close its alert, from the card’s menu', async () => {
     const onFix = vi.fn()
     const handlers = actions({ onFix })
     showCard(
@@ -286,22 +446,54 @@ describe('SecurityCardView’s rows', () => {
     )
 
     const card = screen.getByRole('listitem', { name: /golang/ })
-    expect(within(card).getByRole('button', { name: 'Open #123' })).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: 'Open #123 on GitHub' })).toBeInTheDocument()
 
+    // One row: its card's Fix… alone, never the same twice.
     const api = card.querySelector('[data-row="acme-org/api"]') as HTMLElement
-    await userEvent.click(within(api).getByRole('button', { name: 'Fix…' }))
-    expect(onFix).toHaveBeenLastCalledWith(
-      expect.objectContaining({ key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }),
-      'acme-org/api',
-    )
+    expect(within(api).queryByRole('button', { name: 'Fix…' })).not.toBeInTheDocument()
 
     await userEvent.click(within(card).getByRole('button', { name: /^More for/ }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Fix…' }))
-    expect(onFix).toHaveBeenCalledTimes(2)
-    expect(onFix).toHaveBeenLastCalledWith(
+    expect(onFix).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }),
       'acme-org/api',
     )
+  })
+
+  it('offers a row’s own Fix… only on a card of more than one row, where it means that repository first', async () => {
+    const onFix = vi.fn()
+    const two = securityCard({
+      repos: 2,
+      states: [{ state: 'todo', count: 2 }],
+      toDo: 2,
+      rows: [securityRow({ name: 'api' }), securityRow({ name: 'web' })],
+    })
+    const { unmount } = renderAt(
+      <ul>
+        <SecurityCardView card={two} tab="open" actions={actions({ onFix })} />
+      </ul>,
+    )
+
+    const card = screen.getByRole('listitem', { name: /golang/ })
+    expect(card.querySelector('[data-primary-slot]')).toHaveTextContent('Fix…')
+
+    const web = card.querySelector('[data-row="acme-org/web"]') as HTMLElement
+    await userEvent.click(within(web).getByRole('button', { name: 'Fix…' }))
+    expect(onFix).toHaveBeenCalledExactlyOnceWith(two, 'acme-org/web')
+    unmount()
+
+    // A card of one row, as the Repo and Org orders show every card: the card's Fix… alone.
+    for (const perRepo of [false, true]) {
+      const { unmount: done } = renderAt(
+        <ul>
+          <SecurityCardView card={securityCard()} tab="open" actions={actions({ onFix })} perRepo={perRepo} />
+        </ul>,
+      )
+
+      expect(screen.getAllByRole('button', { name: 'Fix…' })).toHaveLength(1)
+      expect(document.querySelector('[data-row] [data-primary-slot] button')).toBeNull()
+      done()
+    }
   })
 
   it('offers no Fix… on a row an agent is on', async () => {
@@ -310,22 +502,7 @@ describe('SecurityCardView’s rows', () => {
       securityCard({
         states: [{ state: 'fixing', count: 1 }],
         toDo: 0,
-        rows: [
-          rowIn(
-            'api',
-            ctx('fixing', {
-              session: {
-                id: 's1',
-                agent: 'claude',
-                active: true,
-                needsYou: false,
-                ended: false,
-                since: isoAgo({ m: 4 }),
-                canFocus: true,
-              },
-            }),
-          ),
-        ],
+        rows: [rowIn('api', ctx('fixing', { session: securitySession({ since: isoAgo({ m: 4 }) }) }))],
       }),
       handlers,
     )
@@ -379,7 +556,7 @@ describe('SecurityCardView’s rows', () => {
     expect(platform.openExternal).toHaveBeenCalledTimes(2)
   })
 
-  it('resolves a secret on GitHub from its drawer', async () => {
+  it('says in a secret’s drawer how to resolve it, leaving Resolve on GitHub to its card', async () => {
     const alert = securityAlert({ url: 'https://github.com/acme-org/api/security/secret-scanning/2' })
     showCard(
       securityCard({
@@ -390,11 +567,31 @@ describe('SecurityCardView’s rows', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/api' }))
     const drawer = document.querySelector('[data-drawer]') as HTMLElement
-    await userEvent.click(within(drawer).getByRole('button', { name: 'Resolve on GitHub' }))
+    expect(within(drawer).getByText(/Mark it revoked there/)).toBeInTheDocument()
+    expect(within(drawer).queryByRole('button', { name: 'Resolve on GitHub' })).not.toBeInTheDocument()
 
+    await userEvent.click(screen.getByRole('button', { name: 'Resolve on GitHub' }))
     expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(
       'https://github.com/acme-org/api/security/secret-scanning/2',
     )
+  })
+
+  it('lists a one-row card’s pull request in its drawer, leaving its opening to the card’s next move', async () => {
+    const handlers = actions()
+    showCard(
+      securityCard({
+        rows: [rowIn('api', ctx('fix-open', { pull: pull(123, 'fix', { itemId: 7 }) }))],
+        states: [{ state: 'fix-open', count: 1 }],
+        toDo: 0,
+      }),
+      handlers,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/api' }))
+    const drawer = document.querySelector('[data-drawer]') as HTMLElement
+    expect(within(drawer).getByText('#123')).toBeInTheDocument()
+    expect(within(drawer).queryByRole('button', { name: 'Review' })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Open #123' })).toHaveLength(1)
   })
 
   it('brings a card set aside whole back whole, its alerts offering no Bring back of their own', async () => {
@@ -516,7 +713,7 @@ describe('SecurityCardView’s rows', () => {
       throw new Error('the row is drawn')
     }
 
-    expect(within(row).getByText('Fixed on GitHub')).toBeInTheDocument()
+    expect(document.querySelector('[data-guide="story"]')).toHaveTextContent('Fixed on GitHub')
     expect(within(row).getByText('Your clone is behind')).toBeInTheDocument()
     expect(within(row).queryByText('No alert')).not.toBeInTheDocument()
     expect(within(row).queryByRole('button', { name: 'Fix…' })).not.toBeInTheDocument()
@@ -624,7 +821,7 @@ describe('SecurityCardView’s rows', () => {
       }),
     )
 
-    await userEvent.click(screen.getByRole('button', { name: 'GHSA-2c6m-9xrv-q8fj' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Dependabot alert GHSA-2c6m-9xrv-q8fj, high' }))
     expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith('https://github.com/advisories/GHSA-2c6m-9xrv-q8fj')
   })
 
@@ -647,13 +844,21 @@ describe('SecurityCardView’s rows', () => {
     )
 
     expect(document.querySelector('[data-line]')).toHaveTextContent('CodeQL · clear-text-logging')
-    await userEvent.click(screen.getByRole('button', { name: 'go/clear-text-logging' }))
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Code scanning alert CodeQL go/clear-text-logging, high' }),
+    )
     expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(alert.url)
   })
 
   it('unfolds a row from a click anywhere on it, never from a control in it, nor a drag across its text', async () => {
     const handlers = actions({ onFix: vi.fn() })
-    showCard(securityCard({ rows: [securityRow({ name: 'web', cloned: false, pinned: true })] }), handlers)
+    showCard(
+      securityCard({
+        repos: 2,
+        rows: [securityRow({ name: 'web', cloned: false, pinned: true }), securityRow({ name: 'api' })],
+      }),
+      handlers,
+    )
 
     const line = document.querySelector('[data-row="acme-org/web"] [data-row-line]')
 
@@ -716,7 +921,8 @@ describe('SecurityCardView’s rows', () => {
   })
 
   it('takes no action in How to read’s sample', async () => {
-    const { inertActions } = await import('./SecurityGuide')
+    const { inertActions: inertOf } = await import('./SecurityGuide')
+    const inertActions = inertOf(agents())
     const target = [{ of: 'card' as const, key: 'k' }]
 
     inertActions.onSnooze(target, 'k', 3)
