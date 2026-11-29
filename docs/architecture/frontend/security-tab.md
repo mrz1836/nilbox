@@ -79,7 +79,8 @@ the top, with what the filter looks at and Clear filter.
 
 **Notices.** What the sweep couldn't read is the inbox's banner (`ErrorBanner`, in its `warning`
 and `muted` tones, which read out politely as a status), each one short line, its list in a
-disclosure ("· Show", "Hide the list") once it holds more than one thing: the warning
+disclosure, each its own ("· Show", "· Hide", as the app's other disclosures say), once it holds
+more than one thing: the warning
 (`warningsLine`: "Code scanning and secret scanning can’t be read on 3 repositories · Secret
 scanning needs another scope"; one repository's one list says itself whole, `unreadableLine`),
 listing each list GitHub didn't list on the last read, never as clean, and each scope GitHub
@@ -119,49 +120,63 @@ GitHub, or a toast says so; with the tab off, a toast says where to turn it on.
 ## Cards, rows, and drawers
 
 `SecurityCard.tsx`'s `SecurityCardView` is an inbox card, built of the inbox card's own parts on
-its own grid (`ItemRow`'s columns and widths, `cardGrid`), in a list drawn as the inbox's lists are
+its own box (`card/CardParts`' `cardRowClass`, which `ItemRow` draws too: its grid, the
+`group` its lit controls follow, and the `item-row` the busy fade follows), in a list drawn as
+the inbox's lists are
 (an `@container` bordered surface, cards divided by a hairline): the edge (`cardEdge`, the inbox's
 `edgeBar`, spanning the card and its rows) in the color of whose move it is, the user's while a
 row asks (to do, Dependabot couldn't, a secret to resolve), an agent's, blue, while one is on it
 and none asks, someone else's otherwise; a shield in its severity's tint where an inbox card
 shows its author; the title, a button (`aria-expanded`, Enter and Space, a focus ring, the inbox
-title's look) that unfolds every row's drawer and folds them again; then the inbox's second line:
+title's look) that unfolds every row's drawer and folds them again, and opens the card on GitHub
+with ⌘ held, the inbox's ↗ after it on hover, and, as on an inbox card, the stretched toggle
+under them all, so a click on the card's empty space shows its details (every row's drawer);
+then the inbox's second line:
 `card/CardStory` with the story `cardStory` makes, where the card stands by the state its rows
 lead with (`cardLead`: what asks first, then an agent's, then the rest; "To do", or on a card of
 many rows "2 to do"; in the Snoozed and Dismissed lists, the inbox's triage story, its
 `TriageTag`, "Back Wed, 9:00 AM" or "Dismissed 2d ago", from `setAsideOf`, or "Snoozed" or
 "Dismissed" while no time is known, then where it stands, muted), the byline (`cardLine`, said once:
-what fixes it, an advisory's package and the version that fixes it, a rule's tool and short name,
-or where a secret is, then, only on a card of more than one row, the other states counted, never
+what fixes it, an advisory's package and the version that fixes it, for a rule on a card of one
+repository the file and line it is at (its chip says the tool and the rule), or where a secret
+is, then, only on a card of more than one row, the other states counted, never
 the story's again, and the newest alert's age), and the chips: the 🛡 chip a related pull request
 carries (`card/SecurityChip`'s `ShieldChip`, `shieldWords`: "GHSA-xxxx · high", "CodeQL
 go/xss · medium", "Leaked secret · critical", which opens the advisory's page, or the alert's on
 GitHub), then the inbox's `CardChips` (a secret's validity and where it leaked, development only:
-two, then "+N"), all said to a screen reader as the card's description. The state column is the
-inbox's track (`card/StateTrack`'s `Track`, titled) from `cardTrack`: the fix (an agent on it,
-running, or waiting for the user's approval, held), its pull request (by its checks, from Go's
-`checksState`: waiting, running, failing, fine), and the merge GitHub closes the alert after
-(waiting; for a secret, the user's resolve), each look the worst of its rows' (`lookOrder`), each
-look exactly what the inbox's key says, and each step titled and named by its sentence ("Its pull
-request: #77 · checks running"), which no hover control covers. The action column is the inbox's
+two, then "+N", each drawn with `card/CardParts`' `ToneChip`, as the merge bot's chip is), all
+said to a screen reader as the card's description. The state column is the inbox's track
+(`card/StateTrack`'s `Track`, titled) from `cardTrack`: the fix (an agent on it, running, or
+waiting for the user's approval, held), its pull request (by its checks, from Go's `checksState`:
+waiting, running, failing, fine), and the merge GitHub closes the alert after
+(waiting; for a secret, the user's resolve), the pull request's step the one the card's next move
+opens (`cardPull`), the others counted in its sentence ("Its pull request: #77 · checks running,
+and 1 more: #12 · checks failing"), every other step the worst of its rows' (`lookOrder`), each
+look exactly what the inbox's key says, and each step titled and named by its sentence, which no
+hover control covers. The action column is the inbox's
 (`card/CardActions`' `ActionColumn`): the human's next move (`nextMove`, in the inbox's primary,
-`cardVerbClass`: Resolve on GitHub for a secret whose fix merged, loud; the related pull request
-once one is open, quiet, `cardPull`, the fix's first even while its session still works, then
-Dependabot's, then a bump: **Open #215** into the review sheet while the inbox holds it, else
-**Open #2** with its ↗, named and titled as opening on GitHub, Dependabot's saying why the inbox
-doesn't hold it, words that fit the primary's slot, `--card-primary`, so the agent's pill beside
-it reads whole at the default width, as an inbox card's does; else Open on GitHub, loud while a
-row is the user's to do, as an inbox card's own move is beside Work on it; in the Snoozed and
-Dismissed lists, **Unsnooze** or **Restore**, quiet, as an inbox card's there, bringing back what
+`cardVerbClass`, in the inbox's short words, which fit its slot, `--card-primary`, so the agent's
+pill beside it reads whole, "on GitHub" in the name and tooltip of one that opens GitHub, as no
+mark says it on an inbox card's either, and loud in the edge's color whenever the edge says the
+move is the user's, as an inbox card's always is beside an orange edge: **Resolve** (on GitHub)
+for a secret whose fix merged; the related pull request once one is open, `cardPull`, the fix's
+first even while its session still works, then Dependabot's, then a bump: **Open #215** into the
+review sheet while the inbox holds it, else **Open #2** on GitHub, Dependabot's saying why the
+inbox doesn't hold it; else **Open** (on GitHub); in the Snoozed and Dismissed lists,
+**Unsnooze** or **Restore**, quiet, as an inbox card's there, bringing back what
 `broughtBackOf` names), then the
 agent's slot, the inbox card's own (`card/AgentSlot`, which `LaunchControls`' card variant draws
-too, `FixSlot`): with no session, **✦ Fix…**, the agent's move, which opens the Fix dialog on the
-kind's default prompt as an inbox card's launch opens its options, and its ▾, the prompts for the
-card's kind (`fixPrompts`, from App's prompt library and default prompts, the default first),
-each opening the dialog with it chosen; both off, saying why, while no row is to do (`asksFix`:
-to do, or Dependabot couldn't, the rows plan 6.4 gives Fix, so a card whose every row has
-something happening about it already, a pull request, a bump, a merge, invites no second fix; a
-leaked secret's opens its one repository's dialog with its revoke gate). With a
+too, `FixSlot`): with no session, **✦ Fix…**, the agent's move, and its ▾ (Launch options), which
+both open the Fix dialog, as an inbox card's launch and its ▾ both open its launch options: the
+dialog is the inbox's launch options for a fix of many repositories (`LaunchFrame`,
+`LaunchFields` with its prompt, agent, model, and effort, and the Preview), its focus on the
+prompt; the inbox's own panel resolves one item's launch and saves one repository's defaults,
+where a fix resolves each repository's own (`ResolveRepos`) and launches each. Both open on the
+card's first row to do, else the first the dialog may tick (`fixable`: a fix that may never
+close its alert, a merge GitHub hasn't closed it after in a day, a clone that may already be
+fixed), which the dialog leaves unticked; both off, saying why, while no row may be ticked (an
+agent or a pull request on each, or GitHub closing it); a leaked secret's opens its one
+repository's dialog with its revoke gate. With a
 session, the card's (`cardSession` of `cardSessions`, `lib/securitySessions.ts`: each
 `SessionContext` Go names found by its ID in the window's own list of the sessions, App's
 `useSessions`, or, for one that list lacks, as a sample's, `contextSession`, made from what Go said
@@ -174,17 +189,19 @@ failed as a pill too. Its triage is the inbox card's (`CardTriage`, as `ItemRow`
 (every row's drawer, as the title does), the inbox's Snooze split button and Dismiss
 (`TriageControls`' `SnoozeSplit` and `DismissButton`, the lengths and Snooze settings… from
 `snoozeMenu`, App's `openSnoozeSettings`), and the card's ⋯ (`cardMenu`, the inbox card's menu
-button): Open on GitHub, Copy link, then Snooze (the same `snoozeMenu`) and Dismiss, or, in the
-Snoozed and Dismissed lists, Unsnooze or Restore. In the Level and Recent orders they set the
+button): Open on GitHub, Copy link, then Alert actions, gathered as the inbox's Inbox actions
+are (`alertActions`): Pin or mute repository (the inbox's `repoRuleItems`, its repository's pin
+and mute and its org's, or each repository's on a card of many; App's repository rules, changed
+through `useItemActions`' `ruleChange`, the inbox's toast and Undo), then Snooze (the same
+`snoozeMenu`) and Dismiss, or, in the Snoozed and Dismissed lists, Unsnooze or Restore. In the
+Level and Recent orders they set the
 whole card aside, its advisory or rule on every repository; a card of one repository, as the
 Repo and Org orders show them (`perRepo`), sets that repository's alerts aside alone, and its
 toast says where (`setAsideOf`), and one of a row the clones alone raise, which has no alert of
 its own, offers no snooze or dismiss there (the whole card's stay in the Level and Recent
 orders). Its Unsnooze or Restore brings back what put it there (`broughtBackOf`): the card, set
 aside whole, or each of its alerts set aside alone; with neither, it offers none, its primary
-Open on GitHub. Leaked secrets come first in every order, as Go
-orders them.Leaked secrets come first in every order, as Go
-orders them.
+Open. Leaked secrets come first in every order, as Go orders them.
 
 **The blast radius.** A Go advisory's card also lists the rows the clones alone raise
 ([internal/secalerts](../secalerts/blast-radius.md)), each with `row.blast`, which says whether
@@ -205,30 +222,34 @@ module and version, `indirect`, the range it is in, the first version that fixes
 was read (`origin/main` in the clone, asking GitHub nothing); and opens the advisory's page. Once
 its fix merged it reads **#41 merged**, and **It clears once your clone has fetched it**
 (`contextLine`'s `clone`), not waiting for GitHub. Under the rows, the card says what it learned
-of the clones without an alert (`cardBlastLines`): how many were checked, from origin's default
-branch; the repositories with no clone, which aren't checked; the archived ones, left out; those
+of the clones without an alert (`cardBlastLines`): "Checked 2 other clones at origin’s default
+branch, where GitHub shows no alert."; the repositories with no clone, which aren't checked; the archived ones, left out; those
 whose clone or Dependabot alerts couldn't be read whole; a range it can't read; and when GitHub's
 list of the advisory's versions couldn't be read whole. How to read's sample card holds such a
 row.
 
 `SecurityRow.tsx`'s `SecurityRowLine` is a repository's row, as the Worktrees view's rows are, on
 the card's own columns (a subgrid), so its moves and session line up with the card's: its state
-(on a card of more than one row; a card of one says it in its story), its repository (pinned marked, **Not cloned** with **Clone it** for a pinned repository
+(on a card of more than one row; a card of one says it in its story), its repository (none under
+its own heading in the Repo order, its name alone under its owner's in the Org order, `heading`;
+pinned marked, **Not cloned** with **Clone it** for a pinned repository
 without a clone, which calls the launcher's `CloneRepo` and says where it went), what is
 happening there in a few words that never repeat its state's tag (`rowSaid`, `contextLine`:
 **Dependabot PR** "#27 · checks failing" (from Go's `checksState`), **PR open** "#123 · checks
 passing · approved", **Agent on its PR** "#12", **Bumped** "#45 to 0.31.0", **Waiting for GitHub**
 "#2 merged" (a row the clones alone raise, **Waiting for your clone**, `stateLabelOf`; what it waits
 for in its drawer), **Fixed on GitHub** "Your clone is behind"; for one to do, where its alert is,
-but a leaked secret's, whose card's line says it),
+but a leaked secret's, or a code scanning card's of one row, whose card's line says it),
 **Can't be read** while its list's last read didn't list it, **Still waiting after a day**; on a
-card of more than one row its newest alert's age in the state column; and in the action column
+card of more than one row its newest alert's age in the state column, in the inbox's short form
+(`formatAge`, "3h"); and in the action column
 its own moves (`RowMoves`: Fix checks and Clone it), then its own Fix… (`RowFix`), which a row
 offers only while it is to do (`asksFix`) and only on a card of more than one row, where it
 means that repository first, as a row's
 verb, `LaunchControls`' `rowVerbClass`, under its card's ✦ Fix…, so a card of one, as every card
 of the Repo and Org orders is, has its own Fix… alone, its sessions' `SessionTag` (`rowSessions`, on a card of more
-than one row, saying which repository's session it is), and the chevron, whose → and ← unfold and fold it and ↑ ↓ move between
+than one row, saying which repository's session it is, never the session the card's pill shows,
+`pillSession`, so one session shows once), and the chevron, whose → and ← unfold and fold it and ↑ ↓ move between
 rows, and whose Enter and Space do. A fix at work names its pull request with its checks and
 review once known ("#215 · checks running · review required", `pullLine`), its session's tag
 beside it. Its repository filters by it (`FilterText`). A click anywhere on the row unfolds or
@@ -240,15 +261,18 @@ lights it as a Worktrees row is lit. Its drawer is the Worktrees view's (`worktr
 `drawerBoxClass`, its columns, headings, and footer): on top, its band (`worktrees/SafetyBand`
 with `rowBand`: its state and its context's words, then what follows them, amber while it asks
 something of the user or its checks fail, green once a merge or GitHub fixed it, blue
-otherwise); then three columns, Also happening, each other context that applies (`contextLine`:
+otherwise); then three columns, Also happening, each other context that applies, each pull
+request linked once a drawer and never the one its card's next move opens, which every row of
+the card is handed (`CardMove`), nor one its band names again (`contextLine`:
 the session (whose tag is the row's or its card's, never again here), the routine, the fix's pull
 request, Dependabot's with its checks and auto-merge and, while the inbox doesn't hold it, that
 Dependabot's pull requests come to the inbox only when they ask for the user's review,
 the bump, the merge waiting, Dependabot couldn't, snoozed, dismissed), each with its pull
-request's link (the review sheet while the inbox holds it, else GitHub: `openPullWith`; on a card
-of one row, none for the pull request its card's next move opens, nor a second Resolve on GitHub,
-`CardMove`), or "Nothing else"; its alerts, or for a row the clones alone raise what its clone
-requires; and About it (where it is read from, Not cloned, that its secret scanning is shown to
+request's link (the review sheet while the inbox holds it, else GitHub: `openPullWith`; never a
+second Resolve on GitHub where its card's next move resolves, `CardMove`), or "Nothing else"; its
+alerts, headed as a Worktrees column is ("Alerts 1"), or for a row the clones alone raise what
+its clone requires; and About it (its clone's Path, `row.displayDir`, with Copy, as a Worktrees
+drawer shows a worktree's: Go's `Row.Dir` from the last listing of the clones; Not cloned, that its secret scanning is shown to
 admins alone, `row.adminOnly`, `rowAdminOnlyLine`, and that GitHub counts more open than it
 listed); then what GitHub didn't list; and its footer of actions in words: its state's pull
 request (Review #12, or Open #12 on GitHub, unless its card's next move opens it), Resolve on
@@ -307,20 +331,25 @@ repository's launch settings. It is the launch options' own frame (`LaunchFrame`
    (`RepoTarget.problem`: archived, read access only, or what couldn't be read of it) or can't be
    cloned where Clone it would put it (`clone.taken`) is held with that sentence; one **Not
    cloned** is ticked and says it "clones into ~/projects first".
-2. **The launch options**, as Upgrade's (`LaunchFields`, `LaunchPreviewSection`): the prompt, from
-   the prompts for security alerts that cover the card's kind (`fixPrompts`, its own filter, since
-   `promptApplies(p, '')` offers prompts for repositories alone), the kind's default first; the
-   agent, model, effort, plan mode, and Fast mode as the launch menu's layer. Each repository
-   resolves its own launch defaults with the prompt and agent chosen (the launcher's
+2. **The launch options**, as Upgrade's (`LaunchFields`, `LaunchPreviewSection`): the prompt, in
+   the launch options' own Prompt (`LaunchMenu`'s `PromptChoice`, which an item's draw too, its
+   name said whole under it), focus moving to it once it shows and kept as it moves from the view
+   that waits for each repository's settings into the launch options (`promptFocus`), until the
+   user moves on, from the prompts for security alerts that cover the card's kind (`fixPrompts`,
+   its own filter, since `promptApplies(p, '')` offers prompts for repositories alone), the kind's
+   default first; the worktree row as an item's (a new one for each repository, checked and
+   fixed); the agent, model, effort, plan mode, and Fast mode as the launch menu's layer. Each
+   repository resolves its own launch defaults with the prompt and agent chosen (the launcher's
    `ResolveRepos`, one call for them all, listing the clones once), so the profile is never chosen
-   here: `LaunchFields`' `profile` stands a sentence in place of its choice, the profiles summed up
-   (`profilesLine`: "2 on your default profile, 1 on acme-org's work profile"), and the agents
+   here: `LaunchFields`' `profile` stands a sentence in place of its choice, the profiles summed
+   up (`profilesLine`: "2 on your default profile, 1 on acme-org's work profile"), and the agents
    when they differ (`agentsLine`). `LaunchFields`' `inheritedAgents` are the agents the ticked
    repositories land on: while they land on more than one and none is chosen, no agent shows
    chosen, the model and effort are off with a line saying why, Fast mode hides, and no launch is
-   sent any of them; a click on an agent not every one lands on sends it to them all. The settings shown and the preview are the first ticked
-   repository's with a clone (`PreviewRepo`, its alert named). The button names the count and the
-   agent (`openLabel`): **Open 3 in Claude**, or **Open 3** across agents.
+   sent any of them; a click on an agent not every one lands on sends it to them all. The settings
+   shown and the preview are the first ticked repository's with a clone (`PreviewRepo`, its alert
+   named). The button names the count and the agent (`openLabel`): **Open 3 in Claude**, or **Open
+   3** across agents.
 
 **Open** launches the ticked repositories one after another, each once the one before it ended:
 one not cloned is cloned first (`CloneRepo`), then `LaunchRepo` with its first alert
@@ -353,7 +382,11 @@ actions that do nothing, its parts numbered by the guide's markers (`card/CardGu
 `edge`, `avatar`, `title`, `story`, `byline`, `chips`, `track`, `actions`, and, marked on the sample
 alone, `guided`, `rows` on its first row and `blast` on its first row the clones alone raise,
 whose markers sit `left` of them in the empty column under the shield), the card's rows set
-lower there so the markers under its line have room; then `GuideLegend`, one paragraph a marker
+lower there so the markers under its line have room. Its sample (an agent fixing one
+repository, its pull request open, one repository to do, a clone with no alert) and the dialog,
+as wide as the window allows up to 88rem, so the sample card has a page's widths, show every
+part its paragraphs describe whole, the pill's words and the line's counts and age included;
+then `GuideLegend`, one paragraph a marker
 (`securityParts`); then the key, as the inbox's: `EdgeKey` with the edges a Security card takes,
 `TrackKey` with the track's looks it draws, in the inbox's words, How bad (each severity's
 shield, `avatarTints`), and Everything else.

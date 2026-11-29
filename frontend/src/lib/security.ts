@@ -94,7 +94,7 @@ const stateCounts: Readonly<Record<SecurityRowState, readonly [string, string]>>
   bumped: ['bumped', 'bumped'],
   waiting: ['waiting for GitHub', 'waiting for GitHub'],
   resolve: ['to resolve on GitHub', 'to resolve on GitHub'],
-  behind: ['clone behind', 'clones behind'],
+  behind: ['fixed on GitHub', 'fixed on GitHub'],
   'maybe-fixed': ['clone behind GitHub', 'clones behind GitHub'],
   'dependabot-failed': ['Dependabot couldn’t', 'Dependabot couldn’t'],
   snoozed: ['snoozed', 'snoozed'],
@@ -295,11 +295,12 @@ export function whatFixes(card: SecurityCard): string {
 }
 
 // cardLine is a card's one line, which never says again what its chips say (the kind, the
-// severity, development only, the GHSA or rule ID): what fixes it, for an advisory its
-// package and the version that fixes it ("golang.org/x/net · fixed in 0.31.0"), for a rule
-// its tool and the rule's short name, and for a secret where it is; then, on a card of more
-// than one repository, each state counted ("6 repositories: 3 fixing, 1 PR open, 2 to do").
-// A card of one repository never names it: its row does.
+// severity, development only, the GHSA or rule ID, a rule's tool): what fixes it, for an
+// advisory its package and the version that fixes it ("golang.org/x/net · fixed in 0.31.0"),
+// for a rule, on a card of one repository, the file and line it is at, and for a secret
+// where it is; then, on a card of more than one repository, each state counted
+// ("6 repositories: 3 fixing, 1 PR open, 2 to do"). A card of one repository never names
+// it: its row does.
 export function cardLine(card: SecurityCard, except?: SecurityRowState): string {
   const states = statesLine(card, except)
   const repos = counted(card.repos, 'repository', 'repositories')
@@ -375,16 +376,12 @@ function cardWhat(card: SecurityCard): string[] {
       return [card.advisory.package || card.group, patched === '' ? 'no fixed version yet' : `fixed in ${patched}`]
     }
     case 'code-scanning':
-      return card.rule === null ? [card.group] : [card.rule.tool, ruleShortName(card.rule)]
+      // Its chip says the tool and the rule: a card of one repository says where the
+      // alert is instead, and one of many counts them (cardLine).
+      return card.rows.length === 1 && first !== undefined ? [alertWhere(first)] : []
     case 'secret-scanning':
       return [first === undefined ? '' : alertWhere(first)]
   }
-}
-
-// ruleShortName is a code scanning rule's short name: its ID's last part, as
-// clear-text-logging of go/clear-text-logging, else its name.
-export function ruleShortName(rule: { id: string; name: string }): string {
-  return rule.id === '' ? rule.name : (rule.id.split('/').pop() ?? rule.id)
 }
 
 // TrackLook is how a step of a card's track is drawn, each exactly as the inbox card's
@@ -459,6 +456,20 @@ function openPull(row: SecurityRow): SecurityPull | null {
   return open.find((p) => p.by === 'fix') ?? open.find((p) => p.by === 'dependabot') ?? open[0] ?? null
 }
 
+// cardPull is the related pull request a card's next move opens, while one is open: the
+// fix's first (as soon as it is known, even while its session still works), then
+// Dependabot's, then one that bumps the package; null for none.
+export function cardPull(card: SecurityCard): SecurityPull | null {
+  const open = [...card.pulls, ...card.rows.flatMap(pullsOf)].filter((p) => p.state === 'open')
+
+  return open.find((p) => p.by === 'fix') ?? open.find((p) => p.by === 'dependabot') ?? open[0] ?? null
+}
+
+// samePull reports a and b the same pull request.
+export function samePull(a: SecurityPull, b: SecurityPull | null): boolean {
+  return b !== null && a.repo === b.repo && a.number === b.number
+}
+
 // rowTrack is where a row's fix stands: an agent on it (running, or waiting for the user's
 // approval), its pull request open (by its checks) or merged, and the merge waiting for
 // GitHub (or, for a secret, for the user to resolve it).
@@ -528,7 +539,8 @@ function mergeSentence(kind: SecurityAlertKind, clone: boolean): string {
 }
 
 // cardTrack is where a card's fix stands, in three steps: the fix (an agent on it), its
-// pull request (by its checks), and the merge GitHub closes the alert after, each step's
+// pull request (by its checks: the one the card's next move opens, cardPull, the others
+// counted in its sentence), and the merge GitHub closes the alert after, each other step's
 // look the worst of its rows' (lookOrder), fine once every row passed it, and each with
 // its sentence. A clone behind GitHub (an alert closed there, or none that may already be
 // fixed) has no fix of its own under way, so the track leaves it out; a card of none but
@@ -537,12 +549,19 @@ export function cardTrack(card: SecurityCard): TrackStep[] {
   const rows = card.rows.filter(onTrack)
   const tracks = rows.map(rowTrack)
   const fix = rows.length === 0 ? 'ok' : worstLook(tracks.map((t) => t.fix))
-  const pull = rows.length === 0 ? 'ok' : worstLook(tracks.map((t) => t.pull))
+  // The pull request's step is the one the card's next move opens, while one is open, as an
+  // inbox card's track and primary are about one pull request; the rest are counted in its
+  // sentence. With none open, it is the worst of the rows'.
+  const opened = cardPull(card)
+  const pull = opened !== null ? checksLook(opened) : rows.length === 0 ? 'ok' : worstLook(tracks.map((t) => t.pull))
   const merge = rows.length === 0 ? 'ok' : worstLook(tracks.map((t) => t.merge))
-  const pullRow = tracks.find((t) => t.pull === pull)
+  const pullRow = opened !== null ? { shown: opened } : tracks.find((t) => t.pull === pull)
   const agents = tracks.filter((t) => t.fix === 'running' || t.fix === 'held').length
-  const pulls = tracks.filter((t) => t.shown !== null).length
-  const more = pulls > 1 ? `, and ${counted(pulls - 1, 'more', 'more')}` : ''
+  const others = tracks.filter((t) => t.shown !== null && !samePull(t.shown, pullRow?.shown ?? null))
+  const more =
+    others.length === 0
+      ? ''
+      : `, and ${counted(others.length, 'more', 'more')}: ${others.map((t) => pullSentence(t.shown, t.pull)).join(', ')}`
   const mergeRow = rows.find((_, i) => tracks[i]?.merge === 'waiting')
 
   const fixSentence: Record<TrackLook, string> = {
@@ -723,7 +742,12 @@ export function contextLine(
 // of the user, blue while an agent or a routine is on it or a pull request is open, green
 // once a merge or GitHub fixed it and only the closing is left.
 export function rowBand(row: SecurityRow, kind: SecurityAlertKind): Safety {
-  const line = contextLine(row.context, kind, row.stillWaiting, row.blast !== null)
+  const said = contextLine(row.context, kind, row.stillWaiting, row.blast !== null)
+  // A fix's session names its pull request after it ("#77 open"), which a line of the drawer
+  // names already with where it stands: the band leaves it to that line.
+  const pull = row.context.pull
+  const named = pull !== null && row.lines.some((l) => l.pull !== null && samePull(l.pull, pull))
+  const line = named && row.context.state === 'fixing' ? { ...said, detail: '' } : said
   const text = line.text === '' ? stateLabelOf(row) : `${stateLabelOf(row)}: ${line.text}`
   const failing = row.context.pull?.checksFailing === true
 
@@ -897,7 +921,7 @@ export function cardBlastLines(blast: SecurityCardBlast): string[] {
   }
 
   return [
-    `Your clones without an alert: ${formatCount(blast.checked)} checked, from origin’s default branch.`,
+    `Checked ${counted(blast.checked, 'other clone', 'other clones')} at origin’s default branch, where GitHub shows no alert.`,
     blast.uncloned.length > 0
       ? `${counted(blast.uncloned.length, 'repository has', 'repositories have')} no clone, so ${blast.uncloned.length === 1 ? 'it isn’t' : 'they aren’t'} checked: ${names(blast.uncloned)}.`
       : '',

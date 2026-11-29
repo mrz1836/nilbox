@@ -15,9 +15,10 @@ export interface GuideDialogProps {
 
 // GuideDialog shows a guide to reading a page's cards in a native modal <dialog>
 // (useModalDialog, as ConfirmDialog is): the rest of the window inert and dimmed behind it,
-// focus on Close as it opens, Escape or Close to close it, and focus back where it was. The
-// inbox's How to read a card and the Security tab's How to read are shown in it. Render it
-// only while it is open.
+// focus on Close as it opens, Escape or Close to close it, and focus back where it was. It is
+// as wide as the window allows, up to a wide list's own width, so its sample card has the
+// widths a card has on the page and reads whole. The inbox's How to read a card and the
+// Security tab's How to read are shown in it. Render it only while it is open.
 export function GuideDialog({ title, onClose, children }: GuideDialogProps) {
   const id = useId()
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -30,7 +31,7 @@ export function GuideDialog({ title, onClose, children }: GuideDialogProps) {
       aria-modal="true"
       aria-labelledby={`${id}-title`}
       onCancel={cancel}
-      className={`${sheetDialogClass} max-h-[calc(100%-3rem)] w-[calc(100%-2rem)] max-w-5xl overflow-y-auto motion-safe:animate-pop-in`}
+      className={`${sheetDialogClass} max-h-[calc(100%-3rem)] w-[calc(100%-2rem)] max-w-[88rem] overflow-y-auto motion-safe:animate-pop-in`}
     >
       <header className="flex items-center gap-3 border-b border-border py-3 pr-2.5 pl-5">
         <h2 id={`${id}-title`} className="min-w-0 flex-1 text-base font-semibold">

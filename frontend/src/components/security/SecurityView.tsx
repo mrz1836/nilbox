@@ -15,7 +15,7 @@ import {
   type SecurityTab,
 } from '../../lib/security'
 import { filterSecurity } from '../../lib/securityFilter'
-import { fixCard, fixPrompts } from '../../lib/securityFix'
+import { fixCard } from '../../lib/securityFix'
 import { sessionsById } from '../../lib/securitySessions'
 import { formatAgo, formatUntil, formatWhen } from '../../lib/time'
 import { snoozeEnd } from '../../lib/triage'
@@ -32,8 +32,8 @@ import {
   snoozeSecurity,
   type AgentInfo,
   type AgentSession,
-  type AlertDefaults,
-  type Prompt,
+  type RepoRules,
+  type Settings,
   type SecurityPull,
   type SecuritySortOrder,
   type SecurityTarget,
@@ -56,6 +56,7 @@ import { RefreshBar } from '../RefreshBar'
 import { RelativeTime } from '../RelativeTime'
 import { TabPanel } from '../Tabs'
 import { Toast, type ToastMessage } from '../Toast'
+import { ruleChange } from '../useItemActions'
 import { openPullWith, SecurityCardView } from './SecurityCard'
 import { SecurityGuideDialog } from './SecurityGuide'
 import type { SecurityActions } from './SecurityRow'
@@ -83,9 +84,6 @@ interface Fixing {
   promptId: number
 }
 
-// noAlertDefaults is no default prompt for any kind of alert, until the defaults load.
-const noAlertDefaults: AlertDefaults = { dependabot: 0, codeScanning: 0, secretScanning: 0 }
-
 // listTitle names the tab's list, its tabs, and its sort ("Sort alerts by").
 const listTitle = 'alerts'
 
@@ -109,10 +107,13 @@ export interface SecurityViewProps {
   // sessions are the window's agent sessions, the list the inbox's cards follow
   // (useSessions), where the cards and rows find theirs by ID.
   sessions: readonly AgentSession[]
-  // prompts are the prompt library's agent prompts, and alertDefaults each kind of alert's
-  // default prompt, which a card's ▾ offers (null until they load).
-  prompts: readonly Prompt[]
-  alertDefaults: AlertDefaults | null
+  // repoRules are the pinned and muted repositories and orgs, from the settings, which a
+  // card's menu pins and mutes its repositories by, as an inbox card's does; onSettingsSaved
+  // receives the settings as stored after each change, and onRepoRuleSettings opens them in
+  // Settings → Repositories. Without repoRules, no card offers them.
+  repoRules?: RepoRules | undefined
+  onSettingsSaved?: ((settings: Settings) => void) | undefined
+  onRepoRuleSettings?: (() => void) | undefined
   snoozeDays: number
   // onSnoozeSettings opens the snooze settings, from a snooze's menu.
   onSnoozeSettings?: (() => void) | undefined
@@ -162,6 +163,7 @@ function SweepStatus({ security, sweeping, error }: { security: SecurityState; s
 
 // Disclosure is a notice's "· Show" that unfolds its list, and folds it again.
 function Disclosure({ open, controls, onToggle }: { open: boolean; controls: string; onToggle: () => void }) {
+  // Its words are Show and Hide, as the app's other disclosures' are.
   return (
     <>
       <span aria-hidden="true"> · </span>
@@ -172,7 +174,7 @@ function Disclosure({ open, controls, onToggle }: { open: boolean; controls: str
         onClick={onToggle}
         className="font-medium underline-offset-2 hover:underline"
       >
-        {open ? 'Hide the list' : 'Show'}
+        {open ? 'Hide' : 'Show'}
       </button>
     </>
   )
@@ -191,7 +193,9 @@ function Notices({ security, samples }: { security: SecurityState; samples: bool
   const status = security.status
   const id = useId()
   const [error, setError] = useState('')
-  const [open, setOpen] = useState<'warnings' | 'admins' | ''>('')
+  // Each notice unfolds its own list, the other staying as it is.
+  const [warningsOpen, setWarningsOpen] = useState(false)
+  const [adminsOpen, setAdminsOpen] = useState(false)
   // closed are the keys closed while samples stand in, which Go keeps no record of.
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set())
 
@@ -223,10 +227,6 @@ function Notices({ security, samples }: { security: SecurityState; samples: bool
     })
   }
 
-  const toggle = (which: 'warnings' | 'admins') => {
-    setOpen(open === which ? '' : which)
-  }
-
   // single is the one warning a notice says whole, with nothing to unfold.
   const single = status.scopes.length === 0 && status.unreadable.length === 1 ? status.unreadable[0] : undefined
 
@@ -245,15 +245,15 @@ function Notices({ security, samples }: { security: SecurityState; samples: bool
               {single === undefined ? warningsLine(status.unreadable, status.scopes) : unreadableLine(single)}
               {single === undefined && (
                 <Disclosure
-                  open={open === 'warnings'}
+                  open={warningsOpen}
                   controls={`${id}-warnings`}
                   onToggle={() => {
-                    toggle('warnings')
+                    setWarningsOpen(!warningsOpen)
                   }}
                 />
               )}
             </p>
-            {single === undefined && open === 'warnings' && (
+            {single === undefined && warningsOpen && (
               <div id={`${id}-warnings`} className="flex flex-col gap-1.5 text-xs">
                 {status.unreadable.length > 0 && (
                   <ul aria-label="What can’t be read" className="flex flex-col gap-0.5">
@@ -289,14 +289,14 @@ function Notices({ security, samples }: { security: SecurityState; samples: bool
               <span aria-hidden="true"> · </span>
               shown only to admins
               <Disclosure
-                open={open === 'admins'}
+                open={adminsOpen}
                 controls={`${id}-admins`}
                 onToggle={() => {
-                  toggle('admins')
+                  setAdminsOpen(!adminsOpen)
                 }}
               />
             </p>
-            {open === 'admins' && (
+            {adminsOpen && (
               <ul
                 id={`${id}-admins`}
                 aria-label="Repositories whose secret scanning only admins see"
@@ -478,8 +478,9 @@ export default function SecurityView({
   request,
   agents,
   sessions,
-  prompts,
-  alertDefaults,
+  repoRules,
+  onSettingsSaved,
+  onRepoRuleSettings,
   snoozeDays,
   onSnoozeSettings,
   toastSeconds,
@@ -612,7 +613,21 @@ export default function SecurityView({
     onFix: (card, repo, promptId = 0) => {
       setFixing({ key: card.key, first: repo, promptId })
     },
-    fixPrompts: (kind) => fixPrompts(prompts, { kind }, alertDefaults ?? noAlertDefaults),
+    rules:
+      repoRules === undefined
+        ? undefined
+        : {
+            repoRules,
+            onRepoRule: (target, rule) => {
+              void ruleChange({
+                repoRules,
+                onSettingsSaved,
+                showToast: triage.say,
+                closeToast: triage.close,
+              }).changeRule(target, rule)
+            },
+            onRepoRuleSettings: onRepoRuleSettings ?? (() => undefined),
+          },
     fixChecks: view.samples ? undefined : fixChecks,
   }
   // fixed is the card the Fix dialog fixes, its repositories from every list, while it is
@@ -673,7 +688,7 @@ export default function SecurityView({
           {filterWords}
         </NoMatches>
       )}
-      <section aria-label="Security alerts" className={listFrameClass}>
+      <section aria-label="Security alerts" hidden={filtering && matches === 0} className={listFrameClass}>
         <ListHeader<SecurityTab> baseId={id} title={listTitle} tabs={tabs} value={tab} onChange={onTab}>
           <SortControl<SecuritySortOrder>
             title={listTitle}
@@ -714,6 +729,7 @@ export default function SecurityView({
                         actions={actions}
                         perRepo={perRepo && card.kind !== 'secret-scanning'}
                         highlighted={card.key === highlighted}
+                        heading={section.heading}
                       />
                     ))}
                   </ul>

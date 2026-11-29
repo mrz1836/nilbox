@@ -39,12 +39,12 @@ import {
   type RepoTarget,
   type SecurityCard,
 } from '../../platform'
-import { buttonClass, ErrorText, fieldClass, primaryButtonClass, quietButtonClass } from '../controls'
+import { buttonClass, ErrorText, primaryButtonClass, quietButtonClass } from '../controls'
 import { ErrorBanner } from '../ErrorBanner'
 import { AlertIcon, ShieldAlertIcon, TerminalIcon } from '../icons'
 import { LaunchFrame } from '../LaunchDialog'
 import { LaunchHoldDialog } from '../LaunchHoldDialog'
-import { LaunchFields, launchSectionTitle } from '../LaunchMenu'
+import { LaunchFields, launchSectionTitle, PromptChoice } from '../LaunchMenu'
 import { LaunchPreviewSection, type LaunchSubject } from '../LaunchPreviewSection'
 import { Spinner } from '../Spinner'
 import type { ToastMessage } from '../Toast'
@@ -301,6 +301,40 @@ export default function FixDialog({
     stopped.current = true
     onClose()
   }
+  // promptFocus is where the prompt's focus stands: it takes the focus once it first shows,
+  // and keeps it while it moves between the view that waits for each repository's launch
+  // settings and the launch options, its new select taking the focus the old one had, until
+  // the user moves the focus elsewhere.
+  const promptFocus = useRef<'first' | 'held' | 'away'>('first')
+  const focusPrompt = (el: HTMLDivElement | null) => {
+    const select = el?.querySelector('select')
+
+    if (el === null || select === null || select === undefined) {
+      return undefined
+    }
+
+    if (promptFocus.current !== 'away') {
+      promptFocus.current = 'held'
+      select.focus()
+    }
+
+    const held = () => {
+      promptFocus.current = 'held'
+    }
+    const left = (e: FocusEvent) => {
+      if (e.relatedTarget !== null) {
+        promptFocus.current = 'away'
+      }
+    }
+
+    el.addEventListener('focusin', held)
+    el.addEventListener('focusout', left)
+
+    return () => {
+      el.removeEventListener('focusin', held)
+      el.removeEventListener('focusout', left)
+    }
+  }
 
   const config = useQuery(() => all([listPrompts(), listProfiles(), getDefaultPrompts()]), [])
   const profiles = config.data?.[1] ?? []
@@ -544,27 +578,22 @@ export default function FixDialog({
     </div>
   )
 
+  // promptChoice is the launch options' own Prompt (PromptChoice), the prompts for security
+  // alerts that cover the card's kind, said whole under it when its name says more. The
+  // dialog's focus moves to it once it shows, as an item's launch options open on it.
+  const shownPrompt = offered.find((p) => p.id === promptId)
   const promptChoice = (
-    <div className="flex items-center gap-2">
-      <label htmlFor={`${id}-prompt`} className="shrink-0 text-xs text-muted">
-        Prompt
-      </label>
-      <select
-        id={`${id}-prompt`}
-        data-initial-focus
+    <div ref={focusPrompt}>
+      <PromptChoice
+        id={id}
         value={promptId}
+        options={offered.map((p) => ({ id: p.id, label: p.nickname }))}
+        about={shownPrompt === undefined || shownPrompt.name === shownPrompt.nickname ? '' : shownPrompt.name}
         disabled={running}
-        onChange={(e) => {
-          choose({ ...choices, promptId: Number(e.target.value) })
+        onChange={(chosen) => {
+          choose({ ...choices, promptId: chosen })
         }}
-        className={`${fieldClass} min-w-0 flex-1`}
-      >
-        {offered.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.nickname}
-          </option>
-        ))}
-      </select>
+      />
     </div>
   )
 
@@ -627,10 +656,11 @@ export default function FixDialog({
             </div>
           }
           worktree={
-            <p className="text-text">
-              Each runs in a new worktree of its own, sec-<span className="font-mono">…</span>, off its default branch,
-              and opens its own pull request. Your clones aren’t touched.
-            </p>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked disabled className="checkbox" />
+              <span className="text-muted">Start in a worktree</span>
+              <span className="ml-auto text-caption text-muted">always, one for each repository</span>
+            </label>
           }
         />
         {subject === null ? (

@@ -139,9 +139,9 @@ Alerts are grouped by what fixes them:
 - **Dependabot, one card per advisory:** its summary, its GHSA ID (on its 🛡 chip, which opens
   the advisory on GitHub), its package and the version that fixes it (*golang.org/x/net · fixed
   in 0.31.0*, or *no fixed version yet*).
-- **Code scanning, one card per tool and rule:** the rule's name, its ID (on its 🛡 chip, which
-  opens its alert on GitHub, with the rule's help), and the tool with the rule's short name
-  (*CodeQL · clear-text-logging*).
+- **Code scanning, one card per tool and rule:** the rule's name, its tool and ID (on its 🛡
+  chip, which opens its alert on GitHub, with the rule's help), and, on a card of one
+  repository, the file and line the alert is at (*internal/auth/session.go:88*).
 - **Secret scanning, one card per alert, always first:** the secret's type, and where GitHub
   first found it (*config/app.yml:12*, *and more places* when it found it elsewhere too). A
   leaked secret counts as critical.
@@ -151,7 +151,9 @@ A card is an inbox card, built of the same parts:
 - **The edge,** for whose move it is: the accent while a repository is yours to do, blue while
   an agent is on it, grey while it waits on GitHub or a review. A shield in the severity's color
   stands where an inbox card shows its author.
-- **The title:** a click unfolds every repository's row, and a second folds them again.
+- **The title:** a click unfolds every repository's row, and a second folds them again; ⌘-click,
+  or the ↗ beside it while you point at the card, opens it on GitHub. A click on the card's empty
+  space shows its details too, every repository's drawer, as on an inbox card.
 - **The line under it,** as an inbox card's: where it stands first, in the edge's color (**To
   do**, or on a card of many repositories *2 to do*), then what fixes it, said once, with, on a
   card of more than one repository, the other states counted, and how long ago its newest alert
@@ -167,18 +169,22 @@ A card is an inbox card, built of the same parts:
   inbox's key says: a tick is fine, a cross failing checks, a pulsing dot running (an agent at
   work, or checks running), a clock waiting for your approval, a dashed ring waiting (a pull
   request whose checks haven't said, a merge GitHub hasn't closed the alert after), and a dotted
-  ring nothing yet. Point at a step for what it says: *Its pull request: #77 · checks running*.
-- **Your move:** **Resolve on GitHub** for a secret whose fix merged; the pull request once one
-  is open, your fix's first, as soon as it is known, even while its session still works: **Open
-  #215** opens it in the review sheet while your inbox holds it, and **Open #2** ↗ opens it on
-  GitHub otherwise (Dependabot's pull requests come to your inbox only when they ask for your
-  review); or **Open on GitHub**. In **Snoozed** and **Dismissed**, **Unsnooze** or **Restore**,
-  as an inbox card's.
-- **The agent's move,** beside it, as an inbox card's **✦ Work on it** is: **✦ Fix…**, which opens
-  the Fix dialog ([below](#fix)) on the default prompt for the kind of alert, and its ▾, the
-  prompts for that kind, the default first, each opening the dialog with it chosen. It is off, and
-  says why, while no repository is to do: each is being fixed, waits on a pull request, a bump,
-  or GitHub. Once a
+  ring nothing yet. Its pull request's step is the one your move opens, the others counted:
+  point at a step for what it says, *Its pull request: #77 · checks running, and 1 more: #12 ·
+  checks failing*.
+- **Your move,** in an inbox card's short words, in the edge's color while it is yours, filled as
+  you point at the card: **Resolve** (on GitHub) for a secret whose fix merged; the pull request
+  once one is open, your fix's first, as soon as it is known, even while its session still works:
+  **Open #215** opens it in the review sheet while your inbox holds it, and **Open #2** opens it
+  on GitHub otherwise (Dependabot's pull requests come to your inbox only when they ask for your
+  review); or **Open** (on GitHub). Its tooltip says where it opens. In **Snoozed** and
+  **Dismissed**, **Unsnooze** or **Restore**, as an inbox card's.
+- **The agent's move,** beside it, as an inbox card's **✦ Work on it** is: **✦ Fix…** and its ▾,
+  which both open the Fix dialog ([below](#fix)), its launch options (the prompt, the agent, the
+  model, and the rest) as an inbox card's ▾ opens its own. It opens on the first repository to
+  do, else on one the dialog lets you tick, unticked, such as one still waiting after a day or a
+  clone that may already be fixed. It is off, and says why, while every repository has an agent
+  or a pull request on it, or waits on GitHub. Once a
   fix's session starts, the same place shows it as an inbox card does, in the same colors:
   **Claude working · 4m** (click it, or press Enter on it, for the session's panel, with **Show in
   terminal**, **Show in Finder**, and the rest), **needs approval**, **Claude's done** once its
@@ -187,9 +193,11 @@ A card is an inbox card, built of the same parts:
 - **Snooze, Dismiss, and more,** as on an inbox card: point at the card (or move the keyboard's
   focus into it) and its track gives way to the inbox's quiet controls: **Show details** (every
   repository's drawer), the **Snooze** split button (**3d** in one click, its ▾ for the other
-  lengths and Snooze settings), **Dismiss**, and **⋯**: **Open on GitHub**, **Copy link**,
-  **Snooze**, and **Dismiss**, or **Unsnooze** or **Restore** once set aside. In the Level and
-  Recent orders they set the whole card aside, on every repository.
+  lengths and Snooze settings), **Dismiss**, and **⋯**: **Open on GitHub**, **Copy link**, and
+  **Alert actions**, as an inbox card's ⋯ gathers its Inbox actions: **Pin or mute repository**
+  (its repository's, or its org's; on a card of many, each repository's), **Snooze**, and
+  **Dismiss**, or **Unsnooze** or **Restore** once set aside. In the Level and Recent orders they
+  set the whole card aside, on every repository.
 
 Low-severity alerts and those on development dependencies show like the rest, but never count
 toward the badge or raise a banner. In the Level order, low is the last level, and a card only on
@@ -197,20 +205,22 @@ development dependencies comes after the rest of its level.
 
 ## The rows
 
-Under each card, one row per repository, on the card's own columns, so its moves and session
-line up with the card's: its state (on a card of more than one repository; a card of one says it
-on its line), the repository (a pin when you pinned it), **Not cloned** with **Clone it** for a
-pinned repository you haven't cloned, **No alert** on a row the clones alone raise
-([below](#other-clones-that-require-it)) while its state says something else (a fix running
-there, say), what is happening there in a few words, **Can't be read** and **Still waiting after
-a day** when they apply, its severity when it isn't the card's, its newest alert's age, **Fix
-checks on #12** where it applies, and, on a card of more than one repository, its session's tag
-and, on a row to do (**To do** or **Dependabot couldn't**) alone, its own **✦ Fix…** (this
-repository first): a row with something already happening about it, a bump or a pull request
-among them, invites no second fix. A card of one repository, as every card of the Repo and Org
-orders is, has its own **Fix…** and tag alone. A click anywhere on the row (but on a button in it, or
-after a drag across its text) unfolds its drawer; from the keyboard, the chevron does, with
-**→** and **←** to unfold and fold and **↑** and **↓** to move between rows.
+Under each card, one row per repository, on the card's own columns, so its moves and session line
+up with the card's: its state (on a card of more than one repository; a card of one says it on
+its line), the repository (a pin when you pinned it; under a repository's heading in the Repo
+order it isn't named again, and under an owner's in the Org order, only by its name), **Not
+cloned** with **Clone it** for a pinned repository you haven't cloned, **No alert** on a row the
+clones alone raise ([below](#other-clones-that-require-it)) while its state says something else
+(a fix running there, say), what is happening there in a few words, **Can't be read** and **Still
+waiting after a day** when they apply, its severity when it isn't the card's, its newest alert's
+age (*3h*), **Fix checks on #12** where it applies, and, on a card of more than one repository,
+its session's tag, unless it is the session the card's pill shows already, and, on a row to do
+(**To do** or **Dependabot couldn't**) alone, its own **✦ Fix…** (this repository first): a row
+with something already happening about it, a bump or a pull request among them, invites no second
+fix. A card of one repository, as every card of the Repo and Org orders is, has its own **Fix…**
+and tag alone. A click anywhere on the row (but on a button in it, or after a drag across its
+text) unfolds its drawer; from the keyboard, the chevron does, with **→** and **←** to unfold and
+fold and **↑** and **↓** to move between rows.
 
 The first thing that applies sets the row's state; the drawer lists every one that applies:
 
@@ -231,18 +241,20 @@ The first thing that applies sets the row's state; the drawer lists every one th
 | **To do** | Nothing above | Where the alert is, *go.mod requires 0.30.0* (an exact version without GitHub's =, a range as GitHub writes it) or a file and line; nothing for a leaked secret, whose card's line says where; and for a row the clones alone raise, why GitHub shows no alert there, as **No alert yet, but the clone requires 0.30.0** |
 
 **The drawer** is the Worktrees view's: on top, a band says the row's state in its words, amber
-while it asks something of you; then, side by side, what else is happening there (each with a
-link to its pull request: **Review** in the review sheet while your inbox holds it, else **Open
-on GitHub**), its alerts, and **About** it (where it is read from, **Not cloned** and where
-**Clone it** makes the clone: your clone root, `~/projects` to start with, with `gh repo clone`,
-on your click alone, as a sweep never clones; that its secret scanning is shown to admins alone;
-that GitHub counts more open than it listed); what GitHub didn't list on the last read; and its
-actions in words: the state's pull request (**Review #12**, or **Open #12 on GitHub**), **Resolve
-on GitHub** for a secret whose fix merged, and **Clone it**. Each alert gives its number,
-severity, where it is, when GitHub raised it, what the tool said, and for a secret its validity,
-where it leaked, and its steps (revoke it at its provider, remove it from the code without
-rewriting history, resolve the alert on GitHub), with the inbox's **Snooze** split button and
-**Dismiss**, or **Unsnooze** or **Restore**, for that alert alone, and **↗** to open it on GitHub.
+while it asks something of you; then, side by side, what else is happening there (a link to each
+pull request, once: **Review** in the review sheet while your inbox holds it, else **Open on
+GitHub**, never the one the card's own move opens), its **Alerts**, and **About** it (its clone's
+**Path**, with **Copy**, as the Worktrees view shows a path, **Not cloned** and where **Clone
+it** makes the clone: your clone root, `~/projects` to start with, with `gh repo clone`, on your
+click alone, as a sweep never clones; that its secret scanning is shown to admins alone; that
+GitHub counts more open than it listed); what GitHub didn't list on the last read; and its
+actions in words: the state's pull request (**Review #12**, or **Open #12 on GitHub**) unless
+something above links it already, **Resolve on GitHub** for a secret whose fix merged, and
+**Clone it**. Each alert gives its number, severity, where it is, when GitHub raised it, what the
+tool said, and for a secret its validity, where it leaked, and its steps (revoke it at its
+provider, remove it from the code without rewriting history, resolve the alert on GitHub), with
+the inbox's **Snooze** split button and **Dismiss**, or **Unsnooze** or **Restore**, for that
+alert alone, and **↗** to open it on GitHub.
 
 ## Other clones that require it
 

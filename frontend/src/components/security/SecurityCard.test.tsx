@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -10,7 +10,6 @@ import {
   agents,
   agentSession,
   blastRow,
-  prompt,
   securityAlert,
   securityCard,
   securityRow,
@@ -59,7 +58,6 @@ function actions(overrides: Partial<SecurityActions> = {}): SecurityActions {
   return {
     agents: agents(),
     sessions: noSessionsById,
-    fixPrompts: () => [],
     snoozeDays: 3,
     onSnoozeSettings: vi.fn(),
     onCopyLink: vi.fn(),
@@ -84,6 +82,15 @@ function showCard(card: SecurityCard, act = actions(), tab: SecurityTab = 'open'
   return act
 }
 
+// openAlertActions opens a card's ⋯ and its Alert actions, as the inbox gathers its Inbox
+// actions, and returns the submenu's queries.
+async function openAlertActions(card: HTMLElement = document.body) {
+  await userEvent.click(within(card).getByRole('button', { name: 'More actions' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Alert actions' }))
+
+  return within(screen.getByRole('menu', { name: 'Alert actions' }))
+}
+
 describe('SecurityCardView', () => {
   it('draws the inbox card’s anatomy: the edge, the story, the byline, the chips, and the track', () => {
     showCard(securityCard({ developmentOnly: true }))
@@ -102,7 +109,11 @@ describe('SecurityCardView', () => {
     expect(card.querySelector('[data-line]')).toHaveTextContent('GHSA-2c6m-9xrv-q8fj')
     expect(card.querySelector('[data-line]')).not.toHaveTextContent('acme-org/example-repo')
     expect(card.querySelector('[data-line]')).not.toHaveTextContent(/high|Development|Dependabot|To do/i)
-    expect(card.querySelector('[data-primary-slot]')).toHaveTextContent('Open on GitHub')
+    // Its primary is the inbox's word, and says GitHub in its name, as no mark does.
+    const primary = card.querySelector('[data-primary-slot] button') as HTMLElement
+    expect(primary).toHaveTextContent(/^Open$/)
+    expect(primary).toHaveAccessibleName('Open on GitHub')
+    expect(primary.querySelector('svg')).toBeNull()
   })
 
   it('names the card by its title and describes it by its chips, its severity and kind', () => {
@@ -135,8 +146,8 @@ describe('SecurityCardView', () => {
       ['pull', 'running'],
       ['merge', 'waiting'],
     ])
-    expect(steps[1]).toHaveAttribute('title', 'Its pull request: #77 · checks running, and 1 more')
-    expect(steps[1]).toHaveAccessibleName('Its pull request: #77 · checks running, and 1 more')
+    expect(steps[1]).toHaveAttribute('title', 'Its pull request: #77 · checks running, and 1 more: #21 merged')
+    expect(steps[1]).toHaveAccessibleName('Its pull request: #77 · checks running, and 1 more: #21 merged')
     expect(steps[2]).toHaveAttribute('title', 'Merged: waiting for GitHub to close the alert')
     expect(steps[0]?.querySelector('svg')).not.toBeNull()
     expect(steps[1]?.querySelector('svg')).toBeNull()
@@ -165,7 +176,7 @@ describe('SecurityCardView', () => {
     expect(pills[0]).toHaveClass('border-run')
     expect(pills[0]).toHaveAttribute('title', 'Claude working')
     expect(pills[0]?.closest('[data-agent-slot]')).not.toBeNull()
-    expect(within(card).getByRole('button', { name: 'Fix with: no prompt' })).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: 'Launch options' })).toBeInTheDocument()
 
     pills[0]?.focus()
     await userEvent.keyboard('{Enter}')
@@ -265,38 +276,28 @@ describe('SecurityCardView', () => {
     const pill = screen.getByRole('button', { name: /^Claude session: needs approval/ })
     expect(pill).toHaveClass('text-warning')
     expect(pill.closest('[data-agent-slot]')).not.toBeNull()
-    expect(document.querySelector('[data-primary-slot]')).toHaveTextContent('Open on GitHub')
+    expect(document.querySelector('[data-primary-slot]')).toHaveTextContent('Open')
   })
 
-  it('offers ✦ Fix… in its agent’s slot, always, and its ▾ the prompts for its kind, each opening the Fix dialog on it', async () => {
+  it('offers ✦ Fix… in its agent’s slot, and its ▾ opens the same launch options, as an inbox card’s does', async () => {
     const onFix = vi.fn()
     const card = securityCard({ rows: [securityRow({ name: 'api' })] })
-    showCard(
-      card,
-      actions({
-        onFix,
-        fixPrompts: () => [
-          prompt({ id: 31, nickname: 'Fix security alert', appliesTo: 'alert', alertKinds: ['dependabot'] }),
-          prompt({ id: 32, nickname: 'Bump it carefully', appliesTo: 'alert', alertKinds: ['dependabot'] }),
-        ],
-      }),
-    )
+    showCard(card, actions({ onFix }))
 
     const slot = document.querySelector('[data-agent-slot]') as HTMLElement
     const pill = within(slot).getByRole('button', { name: /^Fix golang.*…$/ })
     expect(pill).toHaveTextContent('Fix…')
     expect(pill).toBeEnabled()
-    expect(document.querySelector('[data-primary-slot]')).toHaveTextContent('Open on GitHub')
+    expect(document.querySelector('[data-primary-slot]')).toHaveTextContent('Open')
 
     await userEvent.click(pill)
     expect(onFix).toHaveBeenLastCalledWith(card, 'acme-org/api')
 
-    await userEvent.click(within(slot).getByRole('button', { name: 'Fix with: Fix security alert' }))
-    const items = await screen.findAllByRole('menuitem')
-    expect(items.map((i) => i.textContent)).toEqual(['Fix security alert, Default', 'Bump it carefully'])
-
-    await userEvent.click(items[1] as HTMLElement)
-    expect(onFix).toHaveBeenLastCalledWith(card, 'acme-org/api', 32)
+    const options = within(slot).getByRole('button', { name: 'Launch options' })
+    expect(options).toHaveAttribute('aria-haspopup', 'dialog')
+    await userEvent.click(options)
+    expect(onFix).toHaveBeenCalledTimes(2)
+    expect(onFix).toHaveBeenLastCalledWith(card, 'acme-org/api')
   })
 
   it('keeps its ✦ Fix… off, saying why, while no repository can be ticked, and offers a leaked secret its own', () => {
@@ -341,16 +342,73 @@ describe('SecurityCardView', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open #215' }))
     expect(handlers.onOpenPull).toHaveBeenCalledExactlyOnceWith(fix)
 
+    // Its session is the card's pill: the row doesn't show it again.
     const api = document.querySelector('[data-row="acme-org/api"]') as HTMLElement
     expect(within(api).getByText('#215 · checks running · review required')).toBeInTheDocument()
-    expect(within(api).getByRole('button', { name: /^Claude session: working/ })).toBeInTheDocument()
+    expect(within(api).queryByRole('button', { name: /^Claude session/ })).not.toBeInTheDocument()
+    expect(document.querySelector('[data-agent-slot]')).toHaveTextContent(/Claude working/)
 
+    // Its drawer names #215 once and never offers it again: the card's next move opens it.
     await userEvent.click(within(api).getByRole('button', { name: 'Unfold acme-org/api' }))
     const drawer = api.querySelector('[data-drawer]') as HTMLElement
     expect(within(drawer).getByText('Fixing: An agent session is running')).toBeInTheDocument()
+    expect(within(drawer).queryByText('#215 open')).not.toBeInTheDocument()
     expect(within(drawer).getByText('#215 · checks running · review required')).toBeInTheDocument()
-    await userEvent.click(within(drawer).getByRole('button', { name: 'Review' }))
-    expect(handlers.onOpenPull).toHaveBeenCalledTimes(2)
+    expect(within(drawer).queryByRole('button', { name: /^(Review|Open #)/ })).not.toBeInTheDocument()
+  })
+
+  it('links in a drawer’s other lines a pull request the card’s move doesn’t open, once', async () => {
+    const handlers = actions()
+    const fix = pull(215, 'fix', { itemId: 9 })
+    const bot = pull(12, 'dependabot', { repo: 'acme-org/api', checksState: 'failing' })
+    showCard(
+      securityCard({
+        rows: [
+          rowIn('web', ctx('fix-open', { pull: fix })),
+          rowIn('api', ctx('fixing', { session: securitySession() }), {
+            lines: [ctx('dependabot-open', { pull: bot })],
+            sessions: [securitySession()],
+          }),
+        ],
+        repos: 2,
+        states: [
+          { state: 'fix-open', count: 1 },
+          { state: 'fixing', count: 1 },
+        ],
+        toDo: 0,
+        pulls: [fix],
+      }),
+      handlers,
+    )
+
+    const api = document.querySelector('[data-row="acme-org/api"]') as HTMLElement
+    await userEvent.click(within(api).getByRole('button', { name: 'Unfold acme-org/api' }))
+    const also = within(api.querySelector('[data-drawer]') as HTMLElement).getByRole('list', {
+      name: 'What else is happening about it on acme-org/api',
+    })
+
+    await userEvent.click(within(also).getByRole('button', { name: 'Open on GitHub' }))
+    expect(handlers.onOpenPull).toHaveBeenCalledExactlyOnceWith(bot)
+  })
+
+  it('pins or mutes each of a card’s repositories from its menu, one submenu each', async () => {
+    const onRepoRule = vi.fn()
+    showCard(
+      securityCard({
+        rows: [rowIn('web', ctx('todo')), rowIn('api', ctx('todo'))],
+        repos: 2,
+        states: [{ state: 'todo', count: 2 }],
+        toDo: 2,
+      }),
+      actions({ rules: { repoRules: { pinned: [], muted: [] }, onRepoRule, onRepoRuleSettings: vi.fn() } }),
+    )
+
+    const menu = await openAlertActions()
+    await userEvent.click(menu.getByRole('menuitem', { name: 'Pin or mute repository' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'acme-org/api' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Pin acme-org/api' }))
+
+    expect(onRepoRule).toHaveBeenCalledExactlyOnceWith('acme-org/api', 'pinned')
   })
 
   it('says Dependabot’s pull request’s checks, opens it on GitHub, and says why it isn’t in the inbox', async () => {
@@ -524,10 +582,12 @@ describe('SecurityCardView’s rows', () => {
       handlers,
     )
 
+    // The card's next move opens #123, so its drawer names it and never offers it again.
     await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/api' }))
     const drawer = document.querySelector('[data-drawer]') as HTMLElement
     expect(within(drawer).getByText(/^PR open: #123/)).toBeInTheDocument()
-    await userEvent.click(within(drawer).getByRole('button', { name: 'Review #123' }))
+    expect(within(drawer).queryByRole('button', { name: /#123/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Open #123' }))
     expect(handlers.onOpenPull).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ number: 123 }))
 
     await userEvent.click(screen.getByRole('button', { name: 'Open alert #7 on acme-org/api on GitHub' }))
@@ -545,7 +605,7 @@ describe('SecurityCardView’s rows', () => {
     )
   })
 
-  it('invites no fix where something is happening about every repository already: its ✦ Fix… off, saying why', async () => {
+  it('offers the card’s ✦ Fix… where the dialog lets a row be ticked, though no row is to do, and no row’s own', async () => {
     const onFix = vi.fn()
     const handlers = actions({ onFix })
     showCard(
@@ -563,14 +623,30 @@ describe('SecurityCardView’s rows', () => {
     const api = card.querySelector('[data-row="acme-org/api"]') as HTMLElement
     expect(within(api).queryByRole('button', { name: /^Fix / })).not.toBeInTheDocument()
 
-    const fix = within(card).getByRole('button', { name: /^Fix golang.*…$/ })
-    expect(fix).toBeDisabled()
-    expect(fix).toHaveAttribute('title', expect.stringMatching(/^Nothing here to fix now/))
-    expect(onFix).not.toHaveBeenCalled()
+    await userEvent.click(within(card).getByRole('button', { name: /^Fix golang.*…$/ }))
+    expect(onFix).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }),
+      'acme-org/api',
+    )
 
-    await userEvent.click(within(card).getByRole('button', { name: 'More actions' }))
-    await screen.findByRole('menuitem', { name: 'Dismiss' })
+    const menu = await openAlertActions(card)
+    expect(menu.getByRole('menuitem', { name: 'Dismiss' })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: 'Fix…' })).not.toBeInTheDocument()
+  })
+
+  it('keeps its ✦ Fix… off, saying why, while every repository has an agent or a pull request on it', () => {
+    showCard(
+      securityCard({
+        rows: [rowIn('tools', ctx('dependabot-open', { pull: pull(2, 'dependabot') }))],
+        states: [{ state: 'dependabot-open', count: 1 }],
+        toDo: 0,
+      }),
+      actions({ onFix: vi.fn() }),
+    )
+
+    const off = screen.getByRole('button', { name: /^Fix golang.*…$/ })
+    expect(off).toBeDisabled()
+    expect(off).toHaveAttribute('title', expect.stringMatching(/^Nothing here to fix now/))
   })
 
   it('offers a row’s own Fix… only on a row to do, never one bumped, fixing, or waiting', () => {
@@ -640,8 +716,8 @@ describe('SecurityCardView’s rows', () => {
     const card = screen.getByRole('listitem', { name: /golang/ })
     expect(within(card).queryByRole('button', { name: 'Fix…' })).not.toBeInTheDocument()
 
-    await userEvent.click(within(card).getByRole('button', { name: 'More actions' }))
-    await screen.findByRole('menuitem', { name: 'Dismiss' })
+    const menu = await openAlertActions(card)
+    expect(menu.getByRole('menuitem', { name: 'Dismiss' })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: 'Fix…' })).not.toBeInTheDocument()
   })
 
@@ -668,8 +744,7 @@ describe('SecurityCardView’s rows', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Unsnooze #7 on acme-org/example-repo' }))
     expect(handlers.onRestore).toHaveBeenCalledExactlyOnceWith(target, '#7 on acme-org/example-repo', true)
 
-    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Unsnooze' }))
+    await userEvent.click((await openAlertActions()).getByRole('menuitem', { name: 'Unsnooze' }))
     expect(handlers.onRestore).toHaveBeenLastCalledWith(target, '#7 on acme-org/example-repo', true)
 
     // In the Snoozed list, the card's primary brings it back, as an inbox card's does.
@@ -731,8 +806,7 @@ describe('SecurityCardView’s rows', () => {
     const drawer = document.querySelector('[data-drawer]') as HTMLElement
     expect(within(drawer).queryByRole('button', { name: /^Unsnooze/ })).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Unsnooze' }))
+    await userEvent.click((await openAlertActions()).getByRole('menuitem', { name: 'Unsnooze' }))
     expect(handlers.onRestore).toHaveBeenCalledExactlyOnceWith(
       [{ of: 'card', key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }],
       'golang.org/x/net: excessive memory use in an HTTP/2 server',
@@ -745,6 +819,7 @@ describe('SecurityCardView’s rows', () => {
 
     expect(document.querySelector('[data-verb="restore"]')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    expect(screen.queryByRole('menuitem', { name: 'Alert actions' })).not.toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: 'Restore' })).not.toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Open on GitHub' })).toBeInTheDocument()
   })
@@ -754,8 +829,7 @@ describe('SecurityCardView’s rows', () => {
     const two = [securityAlert(), securityAlert({ key: 'dependabot:acme-org/web#8', number: 8 })]
     showCard(securityCard({ rows: [securityRow({ name: 'web' }, two)] }), handlers, 'open', true)
 
-    await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Dismiss' }))
+    await userEvent.click((await openAlertActions()).getByRole('menuitem', { name: 'Dismiss' }))
 
     expect(handlers.onDismiss).toHaveBeenCalledExactlyOnceWith(
       [
@@ -803,7 +877,7 @@ describe('SecurityCardView’s rows', () => {
 
     expect(within(row).queryByText('No alert')).not.toBeInTheDocument()
     expect(within(row).getByText('Dependabot alerts are off here, but the clone requires 0.30.0')).toBeInTheDocument()
-    expect(screen.getByText(/^Your clones without an alert: 3 checked/)).toBeInTheDocument()
+    expect(screen.getByText(/^Checked 3 other clones at origin’s default branch/)).toBeInTheDocument()
     expect(screen.getByText('1 repository has no clone, so it isn’t checked: acme-org/infra.')).toBeInTheDocument()
     expect(
       screen.getByText('1 archived repository is left out, as nothing can be fixed there: acme-org/old.'),
@@ -915,8 +989,8 @@ describe('SecurityCardView’s rows', () => {
     expect(within(triage).queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    expect(screen.queryByRole('menuitem', { name: 'Alert actions' })).not.toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: /^Snooze/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('menuitem', { name: 'Dismiss' })).not.toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Open on GitHub' })).toBeInTheDocument()
   })
 
@@ -978,7 +1052,9 @@ describe('SecurityCardView’s rows', () => {
       ),
     )
 
-    expect(document.querySelector('[data-line]')).toHaveTextContent('CodeQL · clear-text-logging')
+    // Its line says where the alert is, never its chip's tool and rule again, and its row
+    // leaves where to the line.
+    expect(document.querySelector('[data-line]')).not.toHaveTextContent('clear-text-logging')
     await userEvent.click(
       screen.getByRole('button', { name: 'Code scanning alert CodeQL go/clear-text-logging, high' }),
     )
@@ -1053,16 +1129,27 @@ describe('SecurityCardView’s rows', () => {
     expect(screen.getByTitle('A sample repository: nothing clones it')).toBeInTheDocument()
   })
 
-  it('opens the card on GitHub from its primary, and says when no prompt fixes its kind', async () => {
+  it('opens the card on GitHub from its primary, its title’s ↗, and ⌘ on its title, and shows its details from its empty space', async () => {
     showCard(securityCard(), actions({ onFix: vi.fn() }))
 
-    await userEvent.click(screen.getByRole('button', { name: 'Open on GitHub' }))
+    await userEvent.click(document.querySelector('[data-verb="open"]') as HTMLElement)
     expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(
       'https://github.com/acme-org/example-repo/security/dependabot/7',
     )
 
-    await userEvent.click(screen.getByRole('button', { name: /^Fix with:/ }))
-    expect(screen.getByRole('menuitem', { name: 'No prompt fixes this kind of alert' })).toBeDisabled()
+    // The ↗ by its title opens it too, as an inbox card's does, and ⌘ on its title.
+    const title = document.querySelector('[data-card-title]') as HTMLElement
+    await userEvent.click(within(title.closest('div') as HTMLElement).getByRole('button', { name: 'Open on GitHub' }))
+    expect(platform.openExternal).toHaveBeenCalledTimes(2)
+    fireEvent.click(title, { metaKey: true })
+    expect(platform.openExternal).toHaveBeenCalledTimes(3)
+    expect(document.querySelector('[data-row][data-open]')).toBeNull()
+
+    // A click on the card's empty space shows its details, as an inbox card's does.
+    await userEvent.click(
+      screen.getAllByRole('button', { name: 'Show details' }).find((b) => b.tabIndex === -1) as HTMLElement,
+    )
+    expect(document.querySelector('[data-row][data-open]')).not.toBeNull()
   })
 
   it('resolves a secret on GitHub from its row’s drawer on a card of many rows, and quiets a set-aside row', async () => {
@@ -1097,6 +1184,74 @@ describe('SecurityCardView’s rows', () => {
     expect(document.querySelector('[data-row="acme-org/api"]')).toHaveTextContent('Nothing is happening about it yet')
   })
 
+  it('fills its primary while it is the user’s move, as an inbox card’s always is beside an orange edge', () => {
+    showCard(
+      securityCard({
+        repos: 2,
+        states: [
+          { state: 'todo', count: 1 },
+          { state: 'fix-open', count: 1 },
+        ],
+        rows: [securityRow({ name: 'web' }), rowIn('api', ctx('fix-open', { pull: pull(77, 'fix') }))],
+      }),
+    )
+
+    expect(document.querySelector('[data-edge]')).toHaveAttribute('data-edge', 'yours')
+    const primary = screen.getByRole('button', { name: 'Open #77 on GitHub' })
+    expect(primary).toHaveTextContent(/^Open #77$/)
+    expect(primary).toHaveClass('border-accent/45', 'card-lit:bg-accent')
+  })
+
+  it('names a different session on a row of many, never the card’s pill’s again, in the inbox’s words', () => {
+    const first = securitySession({ id: 's1', since: isoAgo({ m: 4 }) })
+    const second = securitySession({ id: 's2', since: isoAgo({ m: 2 }), launchedAt: isoAgo({ m: 2 }) })
+    showCard(
+      securityCard({
+        repos: 2,
+        states: [{ state: 'fixing', count: 2 }],
+        toDo: 0,
+        rows: [
+          rowIn('api', ctx('fixing', { session: first }), { sessions: [first] }),
+          rowIn('web', ctx('fixing', { session: second }), { sessions: [second] }),
+        ],
+      }),
+    )
+
+    const tags = [...document.querySelectorAll('[data-row]')].map(
+      (r) => within(r as HTMLElement).queryAllByRole('button', { name: /^Claude session/ }).length,
+    )
+    expect(tags.filter((n) => n > 0)).toHaveLength(1)
+  })
+
+  it('says a row’s age in the inbox’s short form, and its drawer’s alerts as Worktrees heads a column', async () => {
+    showCard(
+      securityCard({
+        repos: 2,
+        rows: [securityRow({ name: 'api', newestAt: isoAgo({ h: 3 }) }), securityRow({ name: 'web' })],
+      }),
+    )
+
+    const api = document.querySelector('[data-row="acme-org/api"]') as HTMLElement
+    expect(within(api).getByText('3h')).toBeInTheDocument()
+
+    await userEvent.click(within(api).getByRole('button', { name: 'Unfold acme-org/api' }))
+    expect(within(api).getByRole('heading', { name: /^Alerts\s*1$/ })).toBeInTheDocument()
+  })
+
+  it('names where its clone is in its drawer’s About, as a Worktrees drawer shows a path', async () => {
+    showCard(
+      securityCard({
+        rows: [securityRow({ dir: '/Users/example/projects/example-repo', displayDir: '~/projects/example-repo' })],
+      }),
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/example-repo' }))
+    const drawer = document.querySelector('[data-drawer]') as HTMLElement
+    expect(within(drawer).getByText('Path')).toBeInTheDocument()
+    expect(within(drawer).getByText('~/projects/example-repo')).toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: 'Copy the path' })).toBeInTheDocument()
+  })
+
   it('takes no action in How to read’s sample', async () => {
     const { inertActions: inertOf } = await import('./SecurityGuide')
     const inertActions = inertOf(agents())
@@ -1107,7 +1262,6 @@ describe('SecurityCardView’s rows', () => {
     inertActions.onRestore(target, 'k')
     inertActions.onOpenPull(pull(1, 'fix'))
     inertActions.onFix?.(securityCard(), 'acme-org/x', 31)
-    expect(inertActions.fixPrompts('dependabot')).toEqual([])
     await expect(inertActions.onClone('acme-org/x')).resolves.toBe('')
     expect(platform.openExternal).not.toHaveBeenCalled()
   })

@@ -295,6 +295,28 @@ describe('FixDialog', () => {
         agent: '',
       })
     })
+
+    // The prompt keeps the focus it took as it first showed, once the launch options it
+    // moves into resolve, and choosing another resolves each repository's again.
+    const prompt = within(dialog).getByRole('combobox', { name: 'Prompt' })
+    expect(prompt).toHaveFocus()
+
+    await userEvent.selectOptions(prompt, 'Fix security alert')
+    await waitFor(() => {
+      expect(platform.resolveRepoLaunches).toHaveBeenLastCalledWith({
+        repos: ['acme-org/example-repo'],
+        promptId: 31,
+        agent: '',
+      })
+    })
+    await waitFor(() => {
+      expect(within(dialog).getByRole('combobox', { name: 'Prompt' })).toHaveValue('31')
+    })
+    expect(within(dialog).getByRole('combobox', { name: 'Prompt' })).toHaveFocus()
+
+    // Once the user moves on, it never takes the focus back.
+    await userEvent.tab()
+    expect(within(dialog).getByRole('combobox', { name: 'Prompt' })).not.toHaveFocus()
   })
 
   it('says when no prompt covers the kind', async () => {

@@ -13,6 +13,7 @@ import {
   repoName,
   rowAdminOnlyLine,
   rowBand,
+  samePull,
   secretFlags,
   secretSteps,
   severityLabels,
@@ -21,11 +22,10 @@ import {
 } from '../../lib/security'
 import { useRowToggle } from '../../lib/rowToggle'
 import { rowSessions, type SessionsById } from '../../lib/securitySessions'
-import { formatAgo, formatFull } from '../../lib/time'
+import { formatAge, formatAgo, formatFull } from '../../lib/time'
 import {
   openExternal,
   type AgentInfo,
-  type Prompt,
   type SecurityAlert,
   type SecurityBlast,
   type SecurityCard,
@@ -36,6 +36,7 @@ import {
 } from '../../platform'
 import { ActionColumn } from '../card/CardActions'
 import { FilterText, tagClass } from '../card/CardParts'
+import type { RepoRuleActions } from '../ItemMenu'
 import {
   ErrorText,
   ghostButtonClass,
@@ -58,6 +59,7 @@ import {
   drawerColumnsClass,
   drawerFooterClass,
 } from '../worktrees/layout'
+import { CopyButton } from '../worktrees/CopyButton'
 import { SafetyBand } from '../worktrees/SafetyBand'
 import { SeverityChip, StateTag, ValidityChip } from './parts'
 
@@ -100,9 +102,9 @@ export interface SecurityActions {
   // onFix opens the Fix dialog for a card, the repository named ticked first, on the
   // prompt chosen from the card's ▾ (its kind's default when none is).
   onFix?: ((card: SecurityCard, repo: string, promptId?: number) => void) | undefined
-  // fixPrompts are the prompts that fix a kind of alert, the kind's default first, which a
-  // card's ▾ offers.
-  fixPrompts: (kind: SecurityCard['kind']) => readonly Prompt[]
+  // rules are what a card's menu pins and mutes its repositories with (Pin or mute
+  // repository, the inbox's); without them it offers none.
+  rules?: RepoRuleActions | undefined
   // fixChecks is the inbox's Fix checks launch for a Dependabot pull request whose checks
   // fail, null when the inbox doesn't hold it; undefined offers none, as for samples.
   fixChecks?: ((pull: SecurityPull) => ReactNode) | undefined
@@ -177,20 +179,16 @@ export interface CardMove {
   resolve: boolean
 }
 
-// samePull reports a and b the same pull request.
-function samePull(a: SecurityPull, b: SecurityPull | null): boolean {
-  return b !== null && a.repo === b.repo && a.number === b.number
-}
-
 // ContextItem is one thing happening about a row's alerts, in its drawer: the context's
-// sentence and what follows it, and the pull request's link, unless its card's next move
-// opens it already. A session's tag is the row's, or its card's, never said again here.
+// sentence and what follows it, and its pull request's link where the drawer links it
+// (linked: once a drawer, never one its card's next move opens). A session's tag is the
+// row's, or its card's, never said again here.
 function ContextItem({
   ctx,
   card,
   stillWaiting,
   clone,
-  cardMove,
+  linked,
   actions,
 }: {
   ctx: SecurityContext
@@ -198,13 +196,10 @@ function ContextItem({
   stillWaiting: boolean
   // clone reports a row the clones alone raise, with no alert for GitHub to close.
   clone: boolean
-  cardMove: CardMove
+  linked: boolean
   actions: SecurityActions
 }) {
   const line = contextLine(ctx, card.kind, stillWaiting, clone)
-  // opened reports the pull request its card's next move opens already, which it lists
-  // without offering the same again.
-  const opened = ctx.pull !== null && samePull(ctx.pull, cardMove.pull)
 
   return (
     <li className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -213,7 +208,7 @@ function ContextItem({
       {line.detail !== '' && (
         <span className={stillWaiting && ctx.state === 'waiting' ? 'text-warning' : 'text-muted'}>{line.detail}</span>
       )}
-      {ctx.pull !== null && !opened && (
+      {ctx.pull !== null && linked && (
         <PullLink pull={ctx.pull} actions={actions}>
           {ctx.pull.itemId > 0 ? 'Review' : 'Open on GitHub'}
         </PullLink>
@@ -361,11 +356,14 @@ function BlastItem({ blast, row }: { blast: SecurityBlast; row: SecurityRow }) {
 }
 
 // DrawerColumn is one of a drawer's columns, under its heading in capitals, as a Worktrees
-// drawer's are.
-function DrawerColumn({ heading, children }: { heading: string; children: ReactNode }) {
+// drawer's are, its count after it (Alerts 2) as theirs say Changes 23.
+function DrawerColumn({ heading, count, children }: { heading: string; count?: number; children: ReactNode }) {
   return (
     <div className={drawerColumnClass}>
-      <h4 className={columnHeadingClass}>{heading}</h4>
+      <h4 className={columnHeadingClass}>
+        {heading}
+        {count !== undefined && <span className="tabular-nums">{count}</span>}
+      </h4>
       {children}
     </div>
   )
@@ -399,10 +397,21 @@ function Drawer({
   const resolve = [row.context, ...row.lines].some((c) => c.state === 'resolve') && !cardMove.resolve
   const advisory = row.blast !== null ? (card.advisory?.url ?? '') : ''
   const clone = !row.cloned && !actions.samples
-  // pull is the pull request the row's state names, which its footer opens, unless its card's
-  // next move opens it already.
+  // Each pull request is linked once a drawer, and never the one its card's next move opens:
+  // the one the row's state names in its footer, then each other a line names, by its line.
+  const linkedPulls: SecurityPull[] = cardMove.pull === null ? [] : [cardMove.pull]
+  const links = (p: SecurityPull | null): boolean => {
+    if (p === null || linkedPulls.some((l) => samePull(p, l))) {
+      return false
+    }
+
+    linkedPulls.push(p)
+
+    return true
+  }
   const first = row.context.pull
-  const pull = first !== null && !samePull(first, cardMove.pull) ? first : null
+  const pull = first !== null && links(first) ? first : null
+  const lineLinks = row.lines.map((ctx) => links(ctx.pull))
   const about: { term: string; value: ReactNode }[] = [
     {
       term: 'Repository',
@@ -414,16 +423,30 @@ function Drawer({
       ),
     },
     {
-      term: 'Clone',
-      value: row.cloned ? (
-        <span className="text-muted">Read from your clone and from GitHub</span>
-      ) : actions.samples ? (
-        <span className="text-muted">Not cloned: a sample repository, so nothing clones it</span>
-      ) : (
-        <span className="text-muted">
-          Not cloned: its alerts read from GitHub. A fix needs a clone: Clone it makes one in {actions.cloneWhere}.
-        </span>
-      ),
+      // Where its clone is, as a Worktrees drawer shows a worktree's path, once the clones
+      // were listed in this run.
+      term: row.cloned && row.dir !== '' ? 'Path' : 'Clone',
+      value:
+        row.cloned && row.dir !== '' ? (
+          <>
+            <span className="font-mono text-caption [overflow-wrap:anywhere]">{row.displayDir}</span>{' '}
+            <CopyButton
+              text={row.dir}
+              what="clone path"
+              ariaLabel="Copy the path"
+              title="Copy the path"
+              className={`${quietButtonClass} align-[-0.125rem]`}
+            />
+          </>
+        ) : row.cloned ? (
+          <span className="text-muted">Read from your clone and from GitHub</span>
+        ) : actions.samples ? (
+          <span className="text-muted">Not cloned: a sample repository, so nothing clones it</span>
+        ) : (
+          <span className="text-muted">
+            Not cloned: its alerts read from GitHub. A fix needs a clone: Clone it makes one in {actions.cloneWhere}.
+          </span>
+        ),
     },
   ]
 
@@ -459,7 +482,7 @@ function Drawer({
                   card={card}
                   stillWaiting={row.stillWaiting}
                   clone={row.blast !== null}
-                  cardMove={cardMove}
+                  linked={lineLinks[i] === true}
                   actions={actions}
                 />
               ))}
@@ -473,7 +496,7 @@ function Drawer({
             </div>
           </DrawerColumn>
         ) : (
-          <DrawerColumn heading={counted(row.alerts.length, 'Alert', 'Alerts')}>
+          <DrawerColumn heading="Alerts" count={row.alerts.length}>
             {row.alerts.length === 0 ? (
               <p className={columnNoneClass}>None listed</p>
             ) : (
@@ -576,6 +599,12 @@ export interface SecurityRowLineProps {
   actions: SecurityActions
   // guide marks the row for How to read's marker (data-guide), on its sample card alone.
   guide?: string | undefined
+  // pillSession is the session its card's agent slot shows as its pill, by its ID, which
+  // the row's tag never shows again.
+  pillSession?: string
+  // heading is the section's heading the card shows under in the Repo and Org orders, its
+  // repository (which the row then doesn't name) or its owner (which it doesn't repeat).
+  heading?: string
 }
 
 // fixPull is a row's fix's pull request while it is open, which the row names as soon as
@@ -618,7 +647,10 @@ function rowSaid(card: SecurityCard, row: SecurityRow, tab: SecurityTab, said: s
     return said
   }
 
-  return card.kind === 'secret-scanning' ? '' : alertWhere(first)
+  // A leaked secret's card says where it is, and so does a code scanning card of one row.
+  return card.kind === 'secret-scanning' || (card.kind === 'code-scanning' && card.rows.length === 1)
+    ? ''
+    : alertWhere(first)
 }
 
 // RowMoves are a row's own moves, in its action column's first slot: Fix checks on its
@@ -707,7 +739,18 @@ function RowFix({ card, row, actions }: { card: SecurityCard; row: SecurityRow; 
 // → and ← unfold and fold it and ↑ ↓ move between rows. A click anywhere on the row unfolds
 // or folds it, as the Worktrees view's rows do, but on a control in it, after a drag across
 // its text, or as it closes a menu; the keyboard reaches the same through the chevron.
-export function SecurityRowLine({ card, row, tab, cardMove, open, onToggle, actions, guide }: SecurityRowLineProps) {
+export function SecurityRowLine({
+  card,
+  row,
+  tab,
+  cardMove,
+  open,
+  onToggle,
+  actions,
+  guide,
+  pillSession = '',
+  heading = '',
+}: SecurityRowLineProps) {
   const drawerId = useId()
   const repo = repoName(row)
   const line = contextLine(row.context, card.kind, row.stillWaiting, row.blast !== null)
@@ -719,7 +762,15 @@ export function SecurityRowLine({ card, row, tab, cardMove, open, onToggle, acti
   // many reports a card of more than one row, whose rows each say what its card can't say
   // for all of them: their own state, session, and age.
   const many = card.rows.length > 1
-  const sessions = many ? rowSessions(row, actions.sessions) : []
+  const sessions = many ? rowSessions(row, actions.sessions).filter((s) => s.id !== pillSession) : []
+  // named says how much of its repository the row names: none under its own heading, its
+  // name alone under its owner's.
+  const named =
+    heading.toLowerCase() === repo.toLowerCase()
+      ? 'none'
+      : heading.toLowerCase() === row.owner.toLowerCase()
+        ? 'name'
+        : 'all'
 
   return (
     <li data-row={repo} data-open={open || undefined} className="group/row col-span-full grid grid-cols-subgrid">
@@ -734,12 +785,14 @@ export function SecurityRowLine({ card, row, tab, cardMove, open, onToggle, acti
         <span className="flex min-w-0 items-center gap-2.5">
           {many && <StateTag state={row.state} label={stateLabelOf(row)} />}
           <span className="inline-flex min-w-0 shrink items-center gap-1 text-control">
-            <span className="truncate">
-              <FilterText filterKey="repo" value={repo} name="repository" onFilterBy={actions.onFilterBy}>
-                <span className="text-muted">{row.owner}/</span>
-                <span className="font-medium text-text">{row.name}</span>
-              </FilterText>
-            </span>
+            {named !== 'none' && (
+              <span className="truncate">
+                <FilterText filterKey="repo" value={repo} name="repository" onFilterBy={actions.onFilterBy}>
+                  {named === 'all' && <span className="text-muted">{row.owner}/</span>}
+                  <span className="font-medium text-text">{row.name}</span>
+                </FilterText>
+              </span>
+            )}
             {row.pinned && (
               <span role="img" aria-label="Pinned" title="Pinned" className="inline-flex text-accent">
                 <PinIcon filled className="size-3" />
@@ -777,7 +830,7 @@ export function SecurityRowLine({ card, row, tab, cardMove, open, onToggle, acti
         <span className="flex justify-end text-muted tabular-nums @max-xl:hidden">
           {many && row.newestAt !== '' && (
             <span title={formatFull(row.newestAt)}>
-              <RelativeTime iso={row.newestAt} show={formatAgo} />
+              <RelativeTime iso={row.newestAt} show={formatAge} />
             </span>
           )}
         </span>

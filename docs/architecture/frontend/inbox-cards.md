@@ -41,10 +41,13 @@ with `Track` (each look's mark is `lookIcon`'s, as the key explains it), `CardAc
 with `ActionColumn`, and `LaunchControls`' card variant its agent's slot with `card/AgentSlot`
 (the split control closed by its ▾: the launch, or the session's pill for its state); the
 Security tab's card draws its own track, titled step by step, its next move and its agent's slot
-(✦ Fix… and a ▾ of prompts, or its session's pill) in them, and its 🛡 chip with
-`card/SecurityChip`'s `ShieldChip`, so it is an inbox card in its parts ([The Security
-tab](security-tab.md)). `card/CardActions` renders the
-primary and frames `LaunchControls`' `card` variant, which follows the card's session
+(✦ Fix… and its ▾, both opening its Fix dialog's launch options, or its session's pill) in them,
+and its 🛡 chip with `card/SecurityChip`'s `ShieldChip`, so it is an inbox card in its parts
+([The Security tab](security-tab.md)): its box is `card/CardParts`' `cardRowClass`, which
+`ItemRow` draws too, its chips `ToneChip`, which `MergeBotChip` is drawn with, its menu's Pin or
+mute repository `ItemMenu`'s `repoRuleItems` with `useItemActions`' `ruleChange`, and its Fix
+dialog's prompt `LaunchMenu`'s `PromptChoice`, the launch options' own. `card/CardActions`
+renders the primary and frames `LaunchControls`' `card` variant, which follows the card's session
 (`cardSession`) and keeps its hold, take-over, and clone dialogs mounted. The card's session is the
 newest running, else the newest that ended in the last day, unless it ended with nothing to read
 (`silent`: no last message and no review, merge, or close; a failed one still shows) or the item

@@ -97,6 +97,10 @@ describe('the Security tab’s words', () => {
     const card = advisoryCard('fixing', 'fixing', 'fixing', 'fix-open', 'dependabot-open', 'dependabot-open', 'todo')
 
     expect(statesLine(card)).toBe('3 fixing, 1 PR open, 2 Dependabot PRs, 1 to do')
+    // Each state is counted with its row's own label, so two near ones read apart.
+    expect(statesLine(advisoryCard('behind', 'maybe-fixed', 'maybe-fixed'))).toBe(
+      '1 fixed on GitHub, 2 clones behind GitHub',
+    )
     expect(cardLine(card)).toBe(
       'golang.org/x/net · fixed in 0.31.0 · 7 repositories: 3 fixing, 1 PR open, 2 Dependabot PRs, 1 to do',
     )
@@ -193,14 +197,26 @@ describe('the Security tab’s words', () => {
         ]),
       ),
     ).toBe('config/dev.env:3')
+    // A rule's tool and ID are its chip's: a card of one repository says where the alert is
+    // instead, and one of many counts its repositories.
+    const located = securityAlert({
+      manifestPath: '',
+      location: { path: 'internal/auth/session.go', startLine: 88, endLine: 88, commit: 'abc' },
+    })
+    const rule = { tool: 'CodeQL', id: 'go/clear-text-logging', name: '', description: '' }
+    expect(cardLine(securityCard({ kind: 'code-scanning', rule }, [located]))).toBe('internal/auth/session.go:88')
     expect(
       cardLine(
         securityCard({
           kind: 'code-scanning',
-          rule: { tool: 'CodeQL', id: 'go/clear-text-logging', name: '', description: '' },
+          rule,
+          repos: 2,
+          states: [{ state: 'todo', count: 2 }],
+          rows: [securityRow({ name: 'api' }, [located]), securityRow({ name: 'web' }, [located])],
         }),
+        'todo',
       ),
-    ).toBe('CodeQL · clear-text-logging')
+    ).toBe('2 repositories')
   })
 
   it('colors the edge for whose move it is: the user’s, an agent’s, or someone else’s', () => {
@@ -445,7 +461,7 @@ describe('the Security tab’s words', () => {
 
     expect(cardBlastLines(none)).toEqual([])
     expect(cardBlastLines({ ...none, checked: 96 })).toEqual([
-      'Your clones without an alert: 96 checked, from origin’s default branch.',
+      'Checked 96 other clones at origin’s default branch, where GitHub shows no alert.',
     ])
     expect(
       cardBlastLines({

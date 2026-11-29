@@ -8,10 +8,10 @@ import {
   cardEdge,
   cardLead,
   cardLine,
+  cardPull,
   cardStory,
   cardTrack,
   dependabotInboxWords,
-  pullsOf,
   repoName,
   secretFlags,
   setAsideOf as setAsideTag,
@@ -20,6 +20,7 @@ import {
   whatFixes,
   type SecurityTab,
 } from '../../lib/security'
+import { fixable } from '../../lib/securityFix'
 import { cardSessions } from '../../lib/securitySessions'
 import { cardSession, endedShownMs, sinceWhen } from '../../lib/sessions'
 import { formatAge } from '../../lib/time'
@@ -35,7 +36,7 @@ import {
 } from '../../platform'
 import { ActionColumn, cardVerbClass } from '../card/CardActions'
 import { AgentSlot, optionsClass } from '../card/AgentSlot'
-import { edgeBar, TriageTag } from '../card/CardParts'
+import { cardRowClass, edgeBar, ToneChip, TriageTag } from '../card/CardParts'
 import { CardStory } from '../card/CardStory'
 import { ShieldChip } from '../card/SecurityChip'
 import { lookIcon, Track } from '../card/StateTrack'
@@ -47,14 +48,15 @@ import {
   ExternalIcon,
   LinkIcon,
   MoreIcon,
+  MuteIcon,
   ResetIcon,
   ShieldAlertIcon,
 } from '../icons'
 import { CardChips, type CardChip } from '../ItemRow'
+import { repoRuleItems } from '../ItemMenu'
 import { MenuButton, type MenuItem } from '../Menu'
 import { RelativeTime } from '../RelativeTime'
 import { DismissButton, hoverClass, SnoozeSplit, snoozeMenu } from '../TriageControls'
-import { Chip } from './parts'
 import {
   asksFix,
   dismissTitle,
@@ -70,16 +72,18 @@ export function cardURL(card: SecurityCard): string {
   return card.advisory?.url || card.rows[0]?.alerts[0]?.url || ''
 }
 
-// NextMove is a card's next move, its primary button: its words, its tooltip, and its
-// accessible name when the words alone don't say where it opens; whether it is the user's
-// move, loud in the edge's color, or quiet; and whether it opens GitHub, which its ↗ marks.
+// NextMove is a card's next move, its primary button: its words, as short as the inbox's
+// primaries so it fits their slot (--card-primary) and the agent's pill beside it reads
+// whole; its tooltip, and its accessible name where the words alone don't say where it
+// opens ("on GitHub", which, as on an inbox card's, no mark says); and whether it is the
+// user's move, loud in the edge's color, as an inbox card's always is beside an orange
+// edge, or quiet.
 interface NextMove {
   verb: string
   label: string
   title: string
   name?: string
   loud: boolean
-  external: boolean
   act: () => void
   // pull is the related pull request it opens, if it opens one.
   pull?: SecurityPull
@@ -98,21 +102,12 @@ function firstContext(card: SecurityCard, states: readonly SecurityContext['stat
   return null
 }
 
-// cardPull is the related pull request a card's next move opens, while one is open: the
-// fix's first (as soon as it is known, even while its session still works), then
-// Dependabot's, then one that bumps the package; null for none.
-export function cardPull(card: SecurityCard): SecurityPull | null {
-  const open = [...card.pulls, ...card.rows.flatMap(pullsOf)].filter((p) => p.state === 'open')
-
-  return open.find((p) => p.by === 'fix') ?? open.find((p) => p.by === 'dependabot') ?? open[0] ?? null
-}
-
 // pullMove opens a related pull request as an inbox card opens its item: in the review
-// sheet while the inbox holds it ("Open #215"), else on GitHub, which its ↗ marks and its
-// name and tooltip say ("Open #2" ↗): Dependabot's come to the inbox only when they ask for
-// the user's review. Its words fit the primary's slot (--card-primary), so the agent's pill
-// beside it reads whole, as an inbox card's does.
-function pullMove(pull: SecurityPull, actions: SecurityActions): NextMove {
+// sheet while the inbox holds it ("Open #215"), else on GitHub, which its name and tooltip
+// say ("Open #2"): Dependabot's come to the inbox only when they ask for the user's review.
+// It is loud while it is the user's move (the card's edge says yours), as an inbox card's
+// primary is.
+function pullMove(pull: SecurityPull, edge: Edge, actions: SecurityActions): NextMove {
   const number = `#${String(pull.number)}`
   const act = () => {
     actions.onOpenPull(pull)
@@ -123,8 +118,7 @@ function pullMove(pull: SecurityPull, actions: SecurityActions): NextMove {
       verb: 'open-pull',
       label: `Open ${number}`,
       title: `Open ${number} in the review sheet`,
-      loud: false,
-      external: false,
+      loud: edge === 'yours',
       act,
       pull,
     }
@@ -138,25 +132,25 @@ function pullMove(pull: SecurityPull, actions: SecurityActions): NextMove {
       pull.by === 'dependabot'
         ? `Open Dependabot’s ${number} on GitHub. ${dependabotInboxWords}.`
         : `Open ${number} on GitHub: your inbox doesn’t hold it`,
-    loud: false,
-    external: true,
+    loud: edge === 'yours',
     act,
     pull,
   }
 }
 
 // nextMove is a card's primary, the human's move, in the tab it shows in: in the Snoozed and
-// Dismissed lists, Unsnooze or Restore, as an inbox card's there; else Resolve on GitHub for
-// a secret whose fix merged; the related pull request once one is open (cardPull); or Open
-// on GitHub, loud in the edge's color while a row is the user's to do, as an inbox card's
-// own move is beside its agent's Work on it. The fix is the agent's move, the slot's.
+// Dismissed lists, Unsnooze or Restore, as an inbox card's there; else Resolve (on GitHub)
+// for a secret whose fix merged; the related pull request once one is open (cardPull); or
+// Open (on GitHub); each loud in the edge's color while a row is the user's to do, as an
+// inbox card's own move is beside its agent's Work on it. The fix is the agent's move, the
+// slot's.
 function nextMove(card: SecurityCard, tab: SecurityTab, edge: Edge, actions: SecurityActions): NextMove {
   const open: NextMove = {
     verb: 'open',
-    label: 'Open on GitHub',
+    label: 'Open',
+    name: 'Open on GitHub',
     title: 'Open it on GitHub',
     loud: edge === 'yours',
-    external: false,
     act: () => {
       openExternal(cardURL(card))
     },
@@ -173,7 +167,6 @@ function nextMove(card: SecurityCard, tab: SecurityTab, edge: Edge, actions: Sec
           label: snoozed ? 'Unsnooze' : 'Restore',
           title: snoozed ? 'End the snooze and put it back in Open now' : 'Put it back in Open',
           loud: false,
-          external: false,
           act: () => {
             actions.onRestore(back.targets, back.name, snoozed)
           },
@@ -185,10 +178,10 @@ function nextMove(card: SecurityCard, tab: SecurityTab, edge: Edge, actions: Sec
   if (resolve !== null) {
     return {
       verb: 'resolve',
-      label: 'Resolve on GitHub',
+      label: 'Resolve',
+      name: 'Resolve on GitHub',
       title: 'A secret never closes on a merge: mark it revoked on GitHub',
       loud: true,
-      external: false,
       act: () => {
         openExternal(resolve.row.alerts[0]?.url ?? cardURL(card))
       },
@@ -197,41 +190,23 @@ function nextMove(card: SecurityCard, tab: SecurityTab, edge: Edge, actions: Sec
 
   const pull = cardPull(card)
 
-  return pull === null ? open : pullMove(pull, actions)
+  return pull === null ? open : pullMove(pull, edge, actions)
 }
 
-// fixFirst is the repository a card's Fix… ticks first: its first row to do (asksFix), the
-// rows a fix is the next move on; undefined for none, when every repository has something
-// happening about it already, so the card invites no fix.
+// fixFirst is the repository a card's Fix… lists first: its first row to do (asksFix), else
+// the first the Fix dialog lets the user tick (fixable: a fix that may never close its
+// alert, a merge GitHub hasn't closed it after in a day, a clone that may already be fixed),
+// which it leaves unticked; undefined for none, when every repository has an agent or a pull
+// request on it, or waits on GitHub.
 function fixFirst(card: SecurityCard): SecurityCard['rows'][number] | undefined {
-  return card.rows.find(asksFix)
-}
-
-// fixMenu is the slot's ▾ on a card, as an inbox card's opens its launch options: the
-// prompts for the card's kind of alert, the kind's default first, each opening the Fix
-// dialog with it chosen; or, with none, why.
-function fixMenu(card: SecurityCard, first: string, actions: SecurityActions): MenuItem[] {
-  const fix = actions.onFix
-  const offered = actions.fixPrompts(card.kind)
-
-  if (fix === undefined || offered.length === 0) {
-    return [{ label: 'No prompt fixes this kind of alert', disabled: true, title: 'Add one on the Prompts page' }]
-  }
-
-  return offered.map((p, i) => ({
-    label: p.nickname,
-    hint: i === 0 ? 'Default' : undefined,
-    title: p.name,
-    onSelect: () => {
-      fix(card, first, p.id)
-    },
-  }))
+  return card.rows.find(asksFix) ?? card.rows.find(fixable)
 }
 
 // FixSlot is a card's agent slot, the inbox card's own (AgentSlot): with no session, ✦ Fix…,
-// which opens the Fix dialog on the kind's default prompt, as an inbox card's Work on it
-// opens its launch options, and the ▾, the prompts for the card's kind of alert, each
-// opening the dialog with it chosen; off, and saying why, while no repository can be ticked.
+// which opens the Fix dialog, the inbox's launch options (LaunchFrame, LaunchFields, and the
+// Preview) for a fix of many repositories, as an inbox card's launch opens its options, and
+// the ▾, which opens the same, as an inbox card's does; off, and saying why, while no
+// repository may be ticked.
 // With a session, the card's session as its pill, in the inbox's colors for its state, which
 // opens its sessions' panel; one waiting on the user or failed shows too, since the card's
 // primary is its own move.
@@ -265,6 +240,11 @@ function FixSlot({
     card.kind === 'secret-scanning'
       ? 'Fix the leaked secret: revoke it first, then launch an agent on its repository'
       : 'Choose the repositories to fix, and launch an agent on each'
+  const open = () => {
+    if (can) {
+      fix(card, repo)
+    }
+  }
 
   return (
     <AgentSlot
@@ -279,27 +259,23 @@ function FixSlot({
         title: can
           ? why
           : tab === 'open'
-            ? 'Nothing here to fix now: each repository is being fixed, or waits on a pull request or on GitHub'
+            ? 'Nothing here to fix now: each repository has an agent or a pull request on it, or waits on GitHub'
             : 'Nothing here to fix now',
         disabled: !can,
-        onClick: () => {
-          if (can) {
-            fix(card, repo)
-          }
-        },
+        onClick: open,
       }}
       options={(joined) => (
-        <MenuButton
-          label={`Fix with: ${actions.fixPrompts(card.kind)[0]?.nickname ?? 'no prompt'}`}
-          title="Fix with another prompt for these alerts"
-          heading="Fix with"
-          items={() => fixMenu(card, repo, actions)}
+        <button
+          type="button"
           disabled={!can}
-          boxClassName="flex"
+          aria-label="Launch options"
+          title="Prompt, agent, and options for the fix"
+          aria-haspopup="dialog"
+          onClick={open}
           className={optionsClass(joined)}
         >
           <ChevronDownIcon className="size-3 shrink-0" />
-        </MenuButton>
+        </button>
       )}
       onShowTerminal={(sessionId) => {
         void attempt(focusSession(sessionId)).then((shown) => {
@@ -323,14 +299,9 @@ function PrimaryMove({ move, edge }: { move: NextMove; edge: Edge }) {
       className={cardVerbClass(edge, !move.loud)}
     >
       {move.label}
-      {move.external && <ExternalIcon className="size-3 shrink-0" />}
     </button>
   )
 }
-
-// noCardMove is what a row of a card of many rows takes from its card's next move: nothing,
-// since that move is the card's, never one row's.
-const noCardMove: CardMove = { pull: null, resolve: false }
 
 // avatarTints are each severity's shield, where an inbox card shows its author, spelled out
 // in full so Tailwind finds them, as a bot's mark sits on its own tint.
@@ -355,14 +326,14 @@ function cardChips(card: SecurityCard): CardChip[] {
       key: 'validity',
       words: validity.label,
       node: (
-        <Chip tone={validity.tone} title={validity.title}>
+        <ToneChip tone={validity.tone} title={validity.title}>
           {validity.label}
-        </Chip>
+        </ToneChip>
       ),
     })
 
     for (const flag of secretFlags(first)) {
-      out.push({ key: flag, words: flag, node: <Chip tone="danger">{flag}</Chip> })
+      out.push({ key: flag, words: flag, node: <ToneChip tone="danger">{flag}</ToneChip> })
     }
   }
 
@@ -371,9 +342,9 @@ function cardChips(card: SecurityCard): CardChip[] {
       key: 'development',
       words: 'Development only',
       node: (
-        <Chip tone="muted" title="Each alert is on a dependency needed only to develop">
+        <ToneChip tone="muted" title="Each alert is on a dependency needed only to develop">
           Development only
-        </Chip>
+        </ToneChip>
       ),
     })
   }
@@ -436,13 +407,92 @@ function broughtBackOf(card: SecurityCard): Triage | null {
 // menuIconClass is a menu item's icon, as the inbox card's menu draws it.
 const menuIconClass = 'size-3.5 shrink-0 text-muted'
 
+// repositoryItems are a card's Pin or mute repository, the inbox's (repoRuleItems): its
+// repository's pin and mute, and its org's, or, on a card of many, each repository's under
+// its name; none where the tab can't change the rules (as in How to read's sample).
+function repositoryItems(card: SecurityCard, actions: SecurityActions): MenuItem[] {
+  const rules = actions.rules
+
+  if (rules === undefined || card.rows.length === 0) {
+    return []
+  }
+
+  const repos = [...new Set(card.rows.map(repoName))]
+  const only = repos.length === 1 ? repos[0] : undefined
+
+  return [
+    {
+      label: 'Pin or mute repository',
+      icon: <MuteIcon className={menuIconClass} />,
+      items: () =>
+        only === undefined
+          ? repos.map((repo) => ({ label: repo, items: () => repoRuleItems(repo, rules) }))
+          : repoRuleItems(only, rules),
+    },
+  ]
+}
+
+// alertActions are a card's own actions, gathered as an inbox card's Inbox actions are: in
+// the Open list, its repository's pin or mute, then Snooze (the inbox's lengths,
+// snoozeMenu) and Dismiss, for what setAsideOf sets aside; in the Snoozed and Dismissed
+// lists, Unsnooze or Restore, for what put it there (broughtBackOf), then the pin or mute.
+function alertActions(card: SecurityCard, tab: SecurityTab, perRepo: boolean, actions: SecurityActions): MenuItem[] {
+  const repository = repositoryItems(card, actions)
+
+  if (tab !== 'open') {
+    const back = broughtBackOf(card)
+    const snoozed = tab === 'snoozed'
+
+    return [
+      ...(back === null
+        ? []
+        : [
+            {
+              label: snoozed ? 'Unsnooze' : 'Restore',
+              icon: <ResetIcon className={menuIconClass} />,
+              title: snoozed ? 'End the snooze and put it back in Open now' : 'Put it back in Open',
+              onSelect: () => {
+                actions.onRestore(back.targets, back.name, snoozed)
+              },
+            },
+          ]),
+      ...repository,
+    ]
+  }
+
+  const aside = setAsideOf(card, perRepo)
+
+  return [
+    ...repository,
+    ...(aside === null
+      ? []
+      : [
+          {
+            label: 'Snooze',
+            icon: <ClockIcon className={menuIconClass} />,
+            divided: repository.length > 0,
+            items: () => snoozeMenu(snoozeOf(aside.targets, aside.name, actions)),
+          },
+          {
+            label: 'Dismiss',
+            icon: <ArchiveIcon className={menuIconClass} />,
+            title: dismissTitle,
+            onSelect: () => {
+              actions.onDismiss(aside.targets, aside.name)
+            },
+          },
+        ]),
+  ]
+}
+
 // cardMenu is a card's ⋯, the inbox card's menu (ItemMenu) for what a Security card does:
-// open it on GitHub or copy its link; then, in the Open list, Snooze (the inbox's lengths,
-// snoozeMenu) and Dismiss, for what setAsideOf sets aside, or, in the Snoozed and Dismissed
-// lists, Unsnooze or Restore, for what put it there (broughtBackOf).
+// open it on GitHub or copy its link; then its own actions, gathered under Alert actions
+// as an inbox card's are under Inbox actions (alertActions), while it has any.
 function cardMenu(card: SecurityCard, tab: SecurityTab, perRepo: boolean, actions: SecurityActions): MenuItem[] {
   const url = cardURL(card)
-  const items: MenuItem[] = [
+  const own = alertActions(card, tab, perRepo, actions)
+
+  return [
     {
       label: 'Open on GitHub',
       icon: <ExternalIcon className={menuIconClass} />,
@@ -458,49 +508,18 @@ function cardMenu(card: SecurityCard, tab: SecurityTab, perRepo: boolean, action
         actions.onCopyLink(url)
       },
     },
-  ]
-
-  if (tab !== 'open') {
-    const back = broughtBackOf(card)
-    const snoozed = tab === 'snoozed'
-
-    return back === null
-      ? items
+    ...(own.length === 0
+      ? []
       : [
-          ...items,
           {
-            label: snoozed ? 'Unsnooze' : 'Restore',
-            icon: <ResetIcon className={menuIconClass} />,
-            title: snoozed ? 'End the snooze and put it back in Open now' : 'Put it back in Open',
+            label: 'Alert actions',
+            icon: <ShieldAlertIcon className={menuIconClass} />,
+            title: 'Snooze, dismiss, pin, or mute it. These stay on this Mac.',
             divided: true,
-            onSelect: () => {
-              actions.onRestore(back.targets, back.name, snoozed)
-            },
+            items: () => own,
           },
-        ]
-  }
-
-  const aside = setAsideOf(card, perRepo)
-
-  return aside === null
-    ? items
-    : [
-        ...items,
-        {
-          label: 'Snooze',
-          icon: <ClockIcon className={menuIconClass} />,
-          divided: true,
-          items: () => snoozeMenu(snoozeOf(aside.targets, aside.name, actions)),
-        },
-        {
-          label: 'Dismiss',
-          icon: <ArchiveIcon className={menuIconClass} />,
-          title: dismissTitle,
-          onSelect: () => {
-            actions.onDismiss(aside.targets, aside.name)
-          },
-        },
-      ]
+        ]),
+  ]
 }
 
 // CardTriage is a card's quiet controls, the inbox card's (ItemRow's data-triage), over its
@@ -578,6 +597,9 @@ export interface SecurityCardViewProps {
   // guided marks its first row, and its first row the clones alone raise, for How to read's
   // markers (data-guide), as the sample card is.
   guided?: boolean
+  // heading is the section's heading the card shows under in the Repo and Org orders, its
+  // repository or its owner, which its rows don't say again.
+  heading?: string
 }
 
 // guideOf is the data-guide mark of a card's row at index i: rows on its first, blast on
@@ -589,14 +611,6 @@ function guideOf(card: SecurityCard, i: number): string | undefined {
 
   return card.rows.findIndex((r) => r.blast !== null) === i ? 'blast' : undefined
 }
-
-// cardGrid is the inbox card's grid (ItemRow), its columns and their widths the same, so
-// a Security card's parts line up with an inbox card's: the edge, the shield where the
-// author's picture is, the body, the state column (dropped in a narrow list), and the
-// action column; its rows span from the body to the card's end on a grid of the same
-// columns, each row's moves and session in the action column.
-const cardGrid =
-  'grid grid-cols-[0.1875rem_1.875rem_minmax(0,1fr)_var(--card-state)_var(--card-actions)] gap-x-3.5 [--card-actions:20.75rem] [--card-primary:5.625rem] [--card-state:8.25rem] @max-5xl:[--card-actions:16.875rem] @max-4xl:[--card-state:4.75rem] @max-3xl:[--card-actions:10.75rem] @max-3xl:[--card-primary:auto] @max-xl:grid-cols-[0.1875rem_1.875rem_minmax(0,1fr)_var(--card-actions)]'
 
 // SecurityCardView is one card of the Security tab, an inbox card in its anatomy and its
 // parts (ItemRow): the edge down its left side in the color of whose move it is (the
@@ -622,6 +636,7 @@ export function SecurityCardView({
   perRepo = false,
   highlighted = false,
   guided = false,
+  heading = '',
 }: SecurityCardViewProps) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
   const edge = cardEdge(card, tab)
@@ -634,6 +649,10 @@ export function SecurityCardView({
   const asideKnown = tab === 'snoozed' ? aside.snoozedUntil !== '' : aside.dismissedAt !== ''
   const line = cardLine(card, tab === 'open' && card.rows.length > 1 ? cardLead(card)?.state : undefined)
   const sessions = cardSessions(card, actions.sessions)
+  // pillSession is the session the card's agent slot shows as its pill, which no row's tag
+  // shows again; cardMove what the card's next move opens, which no drawer offers again.
+  const pillSession = useNowAs((now) => cardSession(sessions, now)?.id ?? '')
+  const cardMove: CardMove = { pull: move.pull ?? null, resolve: move.verb === 'resolve' }
   const shield = shieldWords(card)
   const chips = cardChips(card)
   const blast = card.blast === null ? [] : cardBlastLines(card.blast)
@@ -667,7 +686,7 @@ export function SecurityCardView({
       data-highlighted={highlighted || undefined}
       aria-label={card.title}
       aria-describedby={chipsId}
-      className={`group relative ${cardGrid} scroll-mt-12 items-center border-b border-border py-3 pr-4 transition-colors last:border-b-0 hover:bg-raised/40 data-highlighted:bg-accent/10`}
+      className={`${cardRowClass} scroll-mt-12`}
     >
       <span
         aria-hidden="true"
@@ -692,13 +711,42 @@ export function SecurityCardView({
               data-card-title
               data-guide="title"
               aria-expanded={allOpen}
-              title={`${card.title}\n${allOpen ? 'Fold every repository’s details' : 'Unfold every repository’s details'}`}
-              onClick={toggleAll}
+              title={`${card.title}\n${allOpen ? 'Fold every repository’s details' : 'Unfold every repository’s details'}; ⌘-click opens GitHub`}
+              onClick={(e) => {
+                if (e.metaKey) {
+                  openExternal(cardURL(card))
+                } else {
+                  toggleAll()
+                }
+              }}
               className={`${inkLinkClass} relative z-10 max-w-full min-w-[8ch] cursor-pointer truncate rounded-sm text-left text-sm font-semibold focus-visible:outline-2 focus-visible:outline-accent`}
             >
               {card.title}
             </button>
           </h3>
+          {/* The stretched toggle, as an inbox card's: a click on the card's empty space
+              shows its details, every repository's drawer, as Show details does. Every
+              control and everything with a title sits above it (relative z-10). Keyboard
+              users reach Show details instead, which keyboard focus in the card reveals. */}
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Show details"
+            aria-expanded={allOpen}
+            onClick={toggleAll}
+            className="absolute inset-0 z-0"
+          />
+          <button
+            type="button"
+            aria-label="Open on GitHub"
+            title="Open on GitHub"
+            onClick={() => {
+              openExternal(cardURL(card))
+            }}
+            className="relative z-10 shrink-0 rounded-sm text-muted/70 opacity-0 transition-opacity group-hover:opacity-100 hover:text-accent focus-visible:opacity-100"
+          >
+            <ExternalIcon className="size-3" />
+          </button>
         </div>
         {/* The second line clips at the card's edge, but not while a chip's panel is open
             or keyboard focus is in it, so the focus ring shows whole. */}
@@ -748,7 +796,7 @@ export function SecurityCardView({
       </div>
       <div
         data-state-column
-        className="col-start-4 row-start-1 flex flex-col items-end justify-center transition-opacity @max-xl:hidden card-lit:opacity-0"
+        className="relative z-10 col-start-4 row-start-1 flex flex-col items-end justify-center transition-opacity @max-xl:hidden card-lit:opacity-0"
       >
         <Track
           titled
@@ -774,7 +822,7 @@ export function SecurityCardView({
       {/* How to read's sample leaves room between its lines and its rows for the markers
           under its story, byline, and chips, as the inbox's guide leaves room around its
           sample. */}
-      <div className={`col-[3/-1] row-start-2 grid grid-cols-subgrid ${guided ? 'mt-7' : 'mt-2'}`}>
+      <div className={`relative z-10 col-[3/-1] row-start-2 grid grid-cols-subgrid ${guided ? 'mt-7' : 'mt-2'}`}>
         <ErrorText error={slotError} className="col-span-full mb-1" />
         <ul aria-label={`Repositories with ${card.title}`} className="col-span-full grid grid-cols-subgrid gap-y-0.5">
           {card.rows.map((row, i) => {
@@ -787,9 +835,9 @@ export function SecurityCardView({
                 row={row}
                 tab={tab}
                 guide={guided ? guideOf(card, i) : undefined}
-                cardMove={
-                  card.rows.length === 1 ? { pull: move.pull ?? null, resolve: move.verb === 'resolve' } : noCardMove
-                }
+                cardMove={cardMove}
+                pillSession={pillSession}
+                heading={heading}
                 open={open.has(repo)}
                 onToggle={() => {
                   toggle(repo)

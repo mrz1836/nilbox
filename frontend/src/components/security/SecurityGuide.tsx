@@ -48,20 +48,20 @@ function guideRow(now: Date, name: string, state: SecurityRow['state'], pinned =
     context: {
       state,
       pull:
-        state === 'dependabot-open'
+        state === 'fixing'
           ? {
               repo: `acme-org/${name}`,
-              number: 12,
+              number: 77,
               url: '',
               state: 'open',
-              by: 'dependabot',
+              by: 'fix',
               mergedAt: '',
               itemId: 0,
               title: '',
-              checks: 'FAILURE',
-              checksState: 'failing',
-              checksFailing: true,
-              review: '',
+              checks: 'PENDING',
+              checksState: 'running',
+              checksFailing: false,
+              review: 'REVIEW_REQUIRED',
               autoMergePending: false,
               mergeBot: '',
               bumpsTo: '',
@@ -150,9 +150,10 @@ function guideBlastRow(now: Date, name: string): SecurityRow {
   }
 }
 
-// guideCard is the guide's sample: an advisory on three repositories, one fixing, one with
-// Dependabot's pull request, and one pinned without a clone, to do; and a fourth with no
-// alert whose clone requires a version it covers, to do.
+// guideCard is the guide's sample: an advisory on two repositories, one an agent is fixing,
+// its pull request open with its checks running, and one pinned without a clone, to do; and
+// a third with no alert whose clone requires a version it covers, to do. Each line of it
+// reads whole at the guide's width, as each paragraph of its legend describes it.
 export function guideCard(now: Date): SecurityCard {
   return {
     key: 'dependabot:GHSA-guid-e000-0001',
@@ -173,11 +174,10 @@ export function guideCard(now: Date): SecurityCard {
     },
     rule: null,
     secret: null,
-    repos: 4,
-    alerts: 3,
+    repos: 3,
+    alerts: 2,
     states: [
       { state: 'fixing', count: 1 },
-      { state: 'dependabot-open', count: 1 },
       { state: 'todo', count: 2 },
     ],
     toDo: 2,
@@ -186,12 +186,7 @@ export function guideCard(now: Date): SecurityCard {
     firstSeenAt: guideTime(now, 5),
     snoozedUntil: '',
     dismissedAt: '',
-    rows: [
-      guideRow(now, 'api', 'fixing'),
-      guideRow(now, 'tools', 'dependabot-open'),
-      guideRow(now, 'infra', 'todo', true),
-      guideBlastRow(now, 'billing'),
-    ],
+    rows: [guideRow(now, 'api', 'fixing'), guideRow(now, 'infra', 'todo', true), guideBlastRow(now, 'billing')],
     sessions: [],
     pulls: [],
     blast: {
@@ -212,7 +207,6 @@ export function inertActions(agents: readonly AgentInfo[]): SecurityActions {
   return {
     agents,
     sessions: noSessionsById,
-    fixPrompts: () => [],
     snoozeDays: 3,
     onSnoozeSettings: () => undefined,
     onCopyLink: () => undefined,
@@ -248,7 +242,7 @@ export const securityParts: readonly GuidePart[] = [
     part: 'title',
     side: 'above',
     title: 'What it is',
-    text: 'An advisory, a code scanning rule, or one leaked secret. Click it to unfold every repository.',
+    text: 'An advisory, a code scanning rule, or one leaked secret. Click it, or the card’s empty space, to unfold every repository; ⌘-click opens it on GitHub.',
   },
   {
     part: 'story',
@@ -260,7 +254,7 @@ export const securityParts: readonly GuidePart[] = [
     part: 'byline',
     side: 'below',
     title: 'What fixes it',
-    text: 'The package and the version that fixes it, a rule’s tool, or where a secret is; the other repositories counted; and when its newest alert was raised.',
+    text: 'The package and the version that fixes it, where a rule’s alert or a secret is; the other repositories counted; and when its newest alert was raised.',
   },
   {
     part: 'chips',
@@ -272,13 +266,13 @@ export const securityParts: readonly GuidePart[] = [
     part: 'track',
     side: 'above',
     title: 'Where the fix stands',
-    text: 'The fix, its pull request’s checks, and the merge GitHub closes the alert after. Hover the card for Snooze, Dismiss, and more.',
+    text: 'The fix, the checks of the pull request your move opens, and the merge GitHub closes the alert after. Hover the card for Snooze, Dismiss, and more.',
   },
   {
     part: 'actions',
     side: 'above',
     title: 'Your move, and the agent’s',
-    text: 'Your move is the filled button: Open on GitHub, the pull request once one is open, or Resolve on GitHub for a secret. The agent’s sits beside it: ✦ Fix… and its prompts, or its session’s live status while it works.',
+    text: 'Your move is the button in the edge’s color while it is yours, filled as you point at the card: Open, on GitHub, the pull request once one is open, or Resolve, for a secret. The agent’s sits beside it: ✦ Fix… and its ▾, the fix’s launch options, or its session’s live status while it works.',
   },
   {
     part: 'rows',

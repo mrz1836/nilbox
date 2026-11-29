@@ -8,8 +8,8 @@ import type { SecurityState } from '../../lib/useSecurity'
 import type {
   AgentInfo,
   AgentSession,
-  AlertDefaults,
-  Prompt,
+  RepoRules,
+  Settings,
   SecurityCard,
   SecurityContext,
   SecurityProgress,
@@ -100,8 +100,9 @@ interface HostProps {
   fixChecks?: (pull: SecurityPull) => ReactNode
   agents?: AgentInfo[]
   sessions?: AgentSession[]
-  prompts?: Prompt[]
-  defaults?: AlertDefaults
+  repoRules?: RepoRules
+  onSettingsSaved?: (settings: Settings) => void
+  onRepoRuleSettings?: () => void
   onShowItem?: (itemId: number, url: string) => void
   onClearQuery?: () => void
   onFilterBy?: (key: string, value: string) => void
@@ -118,8 +119,9 @@ function Host({
   fixChecks,
   agents = [],
   sessions = [],
-  prompts = [],
-  defaults,
+  repoRules,
+  onSettingsSaved,
+  onRepoRuleSettings,
   onShowItem = vi.fn(),
   onClearQuery = vi.fn(),
   onFilterBy,
@@ -148,11 +150,12 @@ function Host({
       onClearQuery={onClearQuery}
       onFilterBy={onFilterBy}
       onSnoozeSettings={onSnoozeSettings}
+      repoRules={repoRules}
+      onSettingsSaved={onSettingsSaved}
+      onRepoRuleSettings={onRepoRuleSettings}
       request={request}
       agents={agents}
       sessions={sessions}
-      prompts={prompts}
-      alertDefaults={defaults ?? null}
       snoozeDays={3}
       toastSeconds={12}
       cloneWhere="~/projects"
@@ -186,14 +189,21 @@ function Plain({ view, request }: { view: View; request: SecurityRequest | null 
       request={request}
       agents={[]}
       sessions={[]}
-      prompts={[]}
-      alertDefaults={null}
       snoozeDays={3}
       toastSeconds={12}
       cloneWhere="~/projects"
       onShowItem={vi.fn()}
     />
   )
+}
+
+// openAlertActions opens a card's ⋯ and its Alert actions, as the inbox gathers its Inbox
+// actions, and returns the submenu's queries.
+async function openAlertActions(card: HTMLElement) {
+  await userEvent.click(within(card).getByRole('button', { name: 'More actions' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Alert actions' }))
+
+  return within(screen.getByRole('menu', { name: 'Alert actions' }))
 }
 
 // cardNamed is the card whose title is name.
@@ -247,8 +257,8 @@ describe('SecurityView', () => {
     platform.restoreSecurity.mockResolvedValue(securityView())
     renderAt(<Host initial={securityView()} />)
 
-    await userEvent.click(within(cardNamed(/golang/)).getByRole('button', { name: 'More actions' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Snooze' }))
+    const menu = await openAlertActions(cardNamed(/golang/))
+    await userEvent.click(menu.getByRole('menuitem', { name: 'Snooze' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: /^3 days/ }))
 
     expect(platform.snoozeSecurity).toHaveBeenCalledExactlyOnceWith(
@@ -328,8 +338,9 @@ describe('SecurityView', () => {
     renderAt(<Host initial={securityView()} />)
 
     await userEvent.click(screen.getByRole('tab', { name: /Snoozed/ }))
-    await userEvent.click(within(cardNamed(/^Clear-text logging/)).getByRole('button', { name: 'More actions' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Unsnooze' }))
+    await userEvent.click(
+      (await openAlertActions(cardNamed(/^Clear-text logging/))).getByRole('menuitem', { name: 'Unsnooze' }),
+    )
 
     expect(
       await screen.findByText('· That isn’t set aside any more, so there is nothing to bring back.'),
@@ -380,7 +391,7 @@ describe('SecurityView', () => {
     expect(screen.getByText('Code scanning can’t be read on octo-user/notes: Not accessible')).toBeInTheDocument()
     expect(screen.getByText('gh auth refresh -s security_events')).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Hide the list' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Hide' }))
     expect(screen.queryByText('gh auth refresh -s security_events')).not.toBeInTheDocument()
   })
 
@@ -540,6 +551,59 @@ describe('SecurityView', () => {
     expect(onClearQuery).toHaveBeenCalledOnce()
   })
 
+  it('hides the list when the filter matches nothing anywhere, as an inbox list with no match hides', () => {
+    renderAt(<Host initial={securityView()} query="kind:secret-scanning" />)
+
+    expect(document.querySelector('section[aria-label="Security alerts"]')).not.toBeVisible()
+    expect(screen.getByText('No matches here')).not.toBeVisible()
+  })
+
+  it('pins or mutes a card’s repository from its menu, as an inbox card’s does, and Undo puts the rule back', async () => {
+    const onSettingsSaved = vi.fn()
+    renderAt(<Host initial={securityView()} repoRules={{ pinned: [], muted: [] }} onSettingsSaved={onSettingsSaved} />)
+
+    const menu = await openAlertActions(cardNamed(/golang/))
+    await userEvent.click(menu.getByRole('menuitem', { name: 'Pin or mute repository' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Mute acme-org/example-repo' }))
+
+    expect(platform.setRepoRule).toHaveBeenCalledExactlyOnceWith('acme-org/example-repo', 'muted')
+    expect(await screen.findByText('Muted acme-org/example-repo')).toBeInTheDocument()
+    expect(onSettingsSaved).toHaveBeenCalledOnce()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(platform.setRepoRule).toHaveBeenLastCalledWith('acme-org/example-repo', '')
+  })
+
+  it('unfolds each notice’s list on its own, with Show and Hide', async () => {
+    renderAt(
+      <Host
+        initial={securityView()}
+        status={securityStatus({
+          unreadable: [securityUnreadable({ problem: 'Not accessible' })],
+          scopes: [securityScope()],
+          adminOnly: [securityUnreadable({ name: 'notes', list: 'secret-scanning', key: 'unreadable:notes' })],
+        })}
+      />,
+    )
+
+    const [warnings, admins] = screen.getAllByRole('button', { name: 'Show' })
+    await userEvent.click(warnings as HTMLElement)
+    await userEvent.click(admins as HTMLElement)
+
+    expect(screen.getByText('gh auth refresh -s security_events')).toBeInTheDocument()
+    expect(screen.getByText('octo-user/notes')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Hide' })).toHaveLength(2)
+  })
+
+  it('names under a repository’s heading no repository again on its cards’ rows', () => {
+    const view = securityView({ order: 'repo' })
+    const shown = { ...view.shown, open: [{ heading: 'acme-org/example-repo', pinned: false, cards: view.open }] }
+    renderAt(<Host initial={{ ...view, shown }} />)
+
+    const row = document.querySelector('[data-row="acme-org/example-repo"] [data-row-line]') as HTMLElement
+    expect(row).not.toHaveTextContent('example-repo')
+  })
+
   it('points to the lists that hold what the filter matches, as an inbox list does', async () => {
     renderAt(<Host initial={securityView()} query="clear-text" />)
 
@@ -562,8 +626,7 @@ describe('SecurityView', () => {
     platform.restoreSecurity.mockRejectedValue(new Error('The alerts could not be brought back.'))
     renderAt(<Host initial={securityView()} />)
 
-    await userEvent.click(within(cardNamed(/golang/)).getByRole('button', { name: 'More actions' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Dismiss' }))
+    await userEvent.click((await openAlertActions(cardNamed(/golang/))).getByRole('menuitem', { name: 'Dismiss' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
 
     expect(await screen.findByText('· The alerts could not be brought back.')).toBeInTheDocument()
@@ -854,7 +917,7 @@ describe('SecurityView', () => {
     expect(screen.getByText(/^Nothing open\./)).toBeInTheDocument()
   })
 
-  it('offers the prompts that fix the card’s kind from its ▾, the default first, and opens the Fix dialog on the one chosen', async () => {
+  it('opens the Fix dialog at its launch options from the card’s ▾, the prompt chosen there', async () => {
     const library = [
       prompt({ id: 31, nickname: 'Fix security alert', appliesTo: 'alert', alertKinds: ['dependabot'] }),
       prompt({ id: 32, nickname: 'Bump it carefully', appliesTo: 'alert', alertKinds: ['dependabot'] }),
@@ -863,24 +926,17 @@ describe('SecurityView', () => {
     platform.listPrompts.mockResolvedValue(library)
     platform.getDefaultPrompts.mockResolvedValue(defaultPrompts({ alerts: alertDefaults({ dependabot: 32 }) }))
     const view = securityView({ open: [securityCard()], snoozed: [] })
-    renderAt(
-      <Host
-        initial={{ ...view, shown: levelShown(view) }}
-        agents={bothAgents()}
-        prompts={library}
-        defaults={alertDefaults({ dependabot: 32 })}
-      />,
-    )
+    renderAt(<Host initial={{ ...view, shown: levelShown(view) }} agents={bothAgents()} />)
 
-    await userEvent.click(within(cardNamed(/golang/)).getByRole('button', { name: 'Fix with: Bump it carefully' }))
-
-    const items = await screen.findAllByRole('menuitem')
-    expect(items.map((i) => i.textContent)).toEqual(['Bump it carefully, Default', 'Fix security alert'])
-
-    await userEvent.click(items[1] as HTMLElement)
+    await userEvent.click(within(cardNamed(/golang/)).getByRole('button', { name: 'Launch options' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'Fix the alert' })
-    expect(await within(dialog).findByRole('combobox', { name: 'Prompt' })).toHaveValue('31')
+    const choice = await within(dialog).findByRole('combobox', { name: 'Prompt' })
+    expect(choice).toHaveValue('32')
+    expect([...choice.querySelectorAll('option')].map((o) => o.textContent)).toEqual([
+      'Bump it carefully',
+      'Fix security alert',
+    ])
   })
 
   it('shows each fix’s session from the window’s own list, by its ID, with the inbox’s tag', async () => {
@@ -917,16 +973,16 @@ describe('SecurityView', () => {
     })
     renderAt(<Host initial={{ ...view, shown: levelShown(view) }} agents={bothAgents()} sessions={[asks]} />)
 
-    // The card's pill, in the inbox's colors for a session waiting on the user, and its
-    // row's tag, which says which repository's it is.
+    // The card's pill, in the inbox's colors for a session waiting on the user; its row
+    // doesn't show the same session again.
     const tags = within(cardNamed(/golang/)).getAllByRole('button', { name: /^Claude session: needs approval/ })
-    expect(tags).toHaveLength(2)
+    expect(tags).toHaveLength(1)
     expect(tags[0]).toHaveTextContent(/Claude needs approval\s*1m/)
     expect(tags[0]).toHaveClass('text-warning')
     expect(tags[0]).toHaveAttribute('title', 'Claude needs approval: Permission prompt')
-    expect(tags[1]).toHaveTextContent('Claude · needs approval · 1m')
+    expect(tags[0]?.closest('[data-agent-slot]')).not.toBeNull()
 
-    await userEvent.click(tags[1] as HTMLElement)
+    await userEvent.click(tags[0] as HTMLElement)
     const panel = await screen.findByRole('dialog', { name: 'Agent sessions' })
     expect(within(panel).getByText('I need to run the test suite. May I?')).toBeInTheDocument()
   })
