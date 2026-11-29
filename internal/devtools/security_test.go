@@ -222,7 +222,7 @@ func TestTheSampleAlertsShowEveryKindAndStateAskingGitHubNothing(t *testing.T) {
 
 	st, err := r.samples.Set(t.Context(), true)
 	require.NoError(t, err)
-	assert.Equal(t, devtools.SamplesState{On: true, Enabled: true, Repos: 5, Open: 16}, st)
+	assert.Equal(t, devtools.SamplesState{On: true, Enabled: true, Repos: 7, Open: 16}, st)
 	assert.Equal(t, st, r.samples.State())
 	assert.Zero(t, r.gh.calls.Load(), "no request to GitHub")
 	assert.FileExists(t, filepath.Join(r.dir, "security-samples.db"), "kept in a database of their own")
@@ -242,10 +242,15 @@ func TestTheSampleAlertsShowEveryKindAndStateAskingGitHubNothing(t *testing.T) {
 	states := rowsByState(view)
 	for _, s := range []secalerts.RowState{
 		secalerts.RowFixing, secalerts.RowFixOpen, secalerts.RowDependabotOpen, secalerts.RowBumped,
-		secalerts.RowWaiting, secalerts.RowResolve, secalerts.RowDependabotFailed, secalerts.RowToDo,
+		secalerts.RowWaiting, secalerts.RowResolve, secalerts.RowBehind, secalerts.RowDependabotFailed, secalerts.RowToDo,
 	} {
 		assert.NotEmpty(t, states[s], "a row %s", s)
 	}
+
+	assert.Equal(t, []string{"dependabot:GHSA-samp-0002-yaml@octo-user/site"}, states[secalerts.RowBehind],
+		"a clone behind on an alert GitHub closed")
+	assert.Contains(t, states[secalerts.RowToDo], "dependabot:GHSA-samp-0001-net0@acme-org/billing",
+		"a clone with no alert that requires a version the advisory covers")
 
 	status, err := r.svc.Status(t.Context())
 	require.NoError(t, err)

@@ -148,7 +148,7 @@ func (s *SecuritySamples) putIn(ctx context.Context) (SamplesState, error) {
 	set := newSampleSet(s.now(), s.dir)
 	src := &secalerts.Source{
 		Pool: db, GitHub: sampleGitHub{set: set}, Repos: sampleRepos{set: set}, Items: sampleItems{set: set},
-		Sessions: sampleSessions{set: set}, Fixes: set.fixes,
+		Sessions: sampleSessions{set: set}, Manifests: sampleManifests{set: set}, Fixes: set.fixes,
 	}
 
 	if err = secalerts.StandIn(ctx, s.svc, src); err != nil {
@@ -157,7 +157,13 @@ func (s *SecuritySamples) putIn(ctx context.Context) (SamplesState, error) {
 
 	s.db = db
 
+	// Two reads: the second finds closed the alerts only the first lists, so a clone is
+	// behind on a closed alert.
 	status, err := s.svc.CheckNow(ctx)
+	if err == nil {
+		status, err = s.svc.CheckNow(ctx)
+	}
+
 	s.state = SamplesState{On: true, Enabled: status.Enabled, Repos: status.Repos, Open: status.Open}
 
 	return s.state, err

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/mrz1836/nilbox/internal/agent"
@@ -23,7 +24,11 @@ import (
 // Dependabot couldn't update, one another pull request bumps, merges waiting for GitHub;
 // code scanning alerts, one with a fix's pull request open and one whose fix merged; and
 // leaked secrets, one still active, one inactive whose fix merged, to resolve on GitHub,
-// and a generic one. Every time is counted back from when the samples go in.
+// and a generic one; and the clones' Go requirements, so a Go advisory's blast radius has a
+// clone with no alert that requires a version it covers (acme-org/billing, whose Dependabot
+// alerts are off) and one whose alert GitHub closed while its clone is behind
+// (octo-user/site, whose alert only the samples' first read lists). Every time is counted
+// back from when the samples go in.
 
 // The sample repositories, by owner and name.
 const (
@@ -38,6 +43,13 @@ func sampleRepoNames() (web, api, infra, tools, notes repo.Name) {
 	return repo.Name{Owner: sampleOrg, Repo: "web"}, repo.Name{Owner: sampleOrg, Repo: "api"},
 		repo.Name{Owner: sampleOrg, Repo: "infra"}, repo.Name{Owner: sampleUser, Repo: "tools"},
 		repo.Name{Owner: sampleUser, Repo: "notes"}
+}
+
+// sampleRadiusNames are the two clones only a Go advisory's blast radius raises a row on:
+// acme-org/billing, with Dependabot's alerts off, and octo-user/site, whose alert of the
+// YAML advisory GitHub closes after the samples' first read.
+func sampleRadiusNames() (billing, site repo.Name) {
+	return repo.Name{Owner: sampleOrg, Repo: "billing"}, repo.Name{Owner: sampleUser, Repo: "site"}
 }
 
 // The sample advisories, rules, and branches.
@@ -72,6 +84,13 @@ type sampleSet struct {
 	pulls      []secalerts.InboxPull
 	clones     []repo.Name
 	pinned     []string
+
+	// goClones are the clones' Go requirements; firstOnly the repositories whose Dependabot
+	// alerts only the first read lists, so the next finds them closed; and reads counts the
+	// Dependabot reads.
+	goClones  []secalerts.GoClone
+	firstOnly map[string]bool
+	reads     *atomic.Int32
 }
 
 // sampleList is one repository's REST list: its alerts, or the error GitHub answers with.
@@ -92,10 +111,11 @@ func newSampleSet(now time.Time, dir string) *sampleSet {
 		now: now, dependabot: map[string]github.RepoAlerts{}, code: map[string]sampleList[github.CodeScanningAlert]{},
 		secrets: map[string]sampleList[github.SecretScanningAlert]{}, generic: map[string]sampleList[github.SecretScanningAlert]{},
 		fixPulls: map[string]map[string]github.AlertPull{}, clones: []repo.Name{web, api, tools, notes},
-		pinned: []string{infra.String()},
+		pinned: []string{infra.String()}, firstOnly: map[string]bool{}, reads: &atomic.Int32{},
 	}
 
 	s.addDependabot(web, api, infra, tools, notes)
+	s.addRadius(web, api, tools, notes)
 	s.addCode(web, api, tools, notes)
 	s.addSecrets(web, api, tools, notes)
 	s.addFixes(dir, web, api, tools)
@@ -144,6 +164,47 @@ func (s *sampleSet) addDependabot(web, api, infra, tools, notes repo.Name) {
 	s.listDependabot(infra, net(infra, 2, 3*time.Hour))
 	s.listDependabot(tools, toolsNet, toolsJWT, toolsLog)
 	s.listDependabot(notes, net(notes, 5, 3*time.Hour))
+}
+
+// addRadius adds the clones' Go requirements, and the two clones only a Go advisory's blast
+// radius raises a row on: billing requires golang.org/x/net at a version its advisory
+// covers, with Dependabot's alerts off; site still requires gopkg.in/yaml.v3 at one the
+// YAML advisory covers, its alert of it listed by the first read alone.
+func (s *sampleSet) addRadius(web, api, tools, notes repo.Name) {
+	billing, site := sampleRadiusNames()
+	s.clones = append(s.clones, billing, site)
+
+	siteYAML := s.advisory(site, 3, 2*24*time.Hour, ghsaYAML, "HIGH", "gopkg.in/yaml.v3", "GO",
+		"Unbounded alias expansion in gopkg.in/yaml.v3", "< 3.0.2", "3.0.2", "= 3.0.1")
+	s.listDependabot(site, siteYAML)
+	s.firstOnly[site.Key()] = true
+	s.dependabot[billing.Key()] = github.RepoAlerts{
+		Repo: billing, Read: github.AlertsListed, Enabled: github.AlertsTurnedOff, DefaultBranchOID: "0a1b2c3d4e5f",
+		Alerts: []github.DependabotAlert{}, FixPulls: map[string]github.AlertPull{},
+	}
+
+	net, yaml := "golang.org/x/net", "gopkg.in/yaml.v3"
+	s.goClones = []secalerts.GoClone{
+		sampleGoClone(web, req(net, "v0.30.0"), req(yaml, "v3.0.1")),
+		sampleGoClone(api, req(net, "v0.30.0"), req("github.com/example/jwt", "v2.3.0")),
+		sampleGoClone(tools, req(net, "v0.30.0"), req("github.com/example/jwt", "v2.3.1"),
+			req("github.com/example/logfmt", "v1.0.3")),
+		sampleGoClone(notes, req(net, "v0.30.0")),
+		sampleGoClone(billing, req(net, "v0.30.0"), req(yaml, "v3.0.2")),
+		sampleGoClone(site, req(net, "v0.31.0"), req(yaml, "v3.0.1")),
+	}
+}
+
+// sampleGoClone is r's clone at origin/main, with its root go.mod requiring requires.
+func sampleGoClone(r repo.Name, requires ...secalerts.GoRequirement) secalerts.GoClone {
+	return secalerts.GoClone{
+		Repo: r, Tip: "origin/main", Modules: []secalerts.GoModule{{Path: "go.mod", Read: true, Requires: requires}},
+	}
+}
+
+// req is a requirement of module at version.
+func req(module, version string) secalerts.GoRequirement {
+	return secalerts.GoRequirement{Module: module, Version: version}
 }
 
 // advisory is one Dependabot alert, number on r, raised d ago, of an advisory: its GHSA ID,
@@ -303,6 +364,7 @@ func (g sampleGitHub) SecurityAlerts(
 	_ context.Context, repos []repo.Name, fixBranches map[string][]string,
 ) (map[string]github.RepoAlerts, error) {
 	out := map[string]github.RepoAlerts{}
+	first := g.set.reads.Add(1) == 1
 
 	for _, r := range repos {
 		a, ok := g.set.dependabot[r.Key()]
@@ -312,7 +374,8 @@ func (g sampleGitHub) SecurityAlerts(
 			continue
 		}
 
-		a.Alerts, a.FixPulls = slices.Clone(a.Alerts), map[string]github.AlertPull{}
+		a.Alerts, a.FixPulls = g.set.listed(r, a, first), map[string]github.AlertPull{}
+		a.Open = len(a.Alerts)
 
 		for _, branch := range fixBranches[r.Key()] {
 			if p, found := g.set.fixPulls[r.Key()][branch]; found {
@@ -324,6 +387,16 @@ func (g sampleGitHub) SecurityAlerts(
 	}
 
 	return out, nil
+}
+
+// listed are the alerts a, r's Dependabot answer, lists on a read, the first or not: none
+// after the first for a repository whose alerts only the first lists.
+func (s *sampleSet) listed(r repo.Name, a github.RepoAlerts, first bool) []github.DependabotAlert {
+	if s.firstOnly[r.Key()] && !first {
+		return []github.DependabotAlert{}
+	}
+
+	return slices.Clone(a.Alerts)
 }
 
 // CodeScanningAlerts answers r's code scanning read.
@@ -376,6 +449,17 @@ func (r sampleRepos) Clones(context.Context) (secalerts.Clones, error) {
 // RepoRules pins the samples' pinned repository, and mutes none.
 func (r sampleRepos) RepoRules(context.Context) (reporules.Rules, error) {
 	return reporules.Rules{Pinned: slices.Clone(r.set.pinned), Muted: []string{}}, nil
+}
+
+// sampleManifests is the samples' clones' Go requirements (secalerts.Manifests), read as
+// the samples go in.
+type sampleManifests struct {
+	set *sampleSet
+}
+
+// GoClones returns them.
+func (m sampleManifests) GoClones(context.Context) (secalerts.GoClones, error) {
+	return secalerts.GoClones{Clones: slices.Clone(m.set.goClones), ReadAt: m.set.now}, nil
 }
 
 // sampleSessions is the samples' session running (secalerts.Sessions).
