@@ -7,6 +7,7 @@
 - [The blast radius](blast-radius.md)
 - [What can't be read, and hiding it](warnings.md)
 - [What follows a sweep: progress, re-reads, a fix's session, and the inbox](follow-through.md)
+- [A source standing in: the inspector's sample alerts](source.md)
 
 `internal/secalerts/` is the Security tab's core, behind a Labs switch that is off on every
 install: it reads every open Dependabot, code scanning, and secret scanning alert on the
@@ -374,7 +375,7 @@ it, its pull request forgotten. It then tells the window the tab changed, so the
 fix's session at once. A record that fails is tried once more by the launcher, which then says
 in the launch's notice that the fix started unrecorded.
 
-While a source stands in (below), every open alert reads as a sample (`OpenAlert.Sample`), which
+While [a source stands in](source.md), every open alert reads as a sample (`OpenAlert.Sample`), which
 the launcher refuses to fix ("Fix is off on sample alerts: their repositories are samples, not
 yours.", `launcher.ErrSampleAlert`), and `RecordFix` refuses one all the same
 (`ErrSampleRepository`), so no sample's fix ever reaches the user's tables.
@@ -504,8 +505,9 @@ Bound through `boundOptions`, each result's lists never nil (`internal/core/boun
 
 - `Cards(ctx) (View, error)`: `Enabled`, and the cards in `Open`, `Snoozed`, and `Dismissed`, and
   `Samples`, true while a source stands in (below).
-- `Status(ctx) (Status, error)`: `Enabled`, `Sweeping` (a sweep reading, or the one the switch
-  or the user's own alerts coming back asked for, `pending`, about to), `SweptAt`, `Error`,
+- `Status(ctx) (Status, error)`: `Enabled`, `Sweeping` (a sweep whose `Progress` runs, or the one
+  the switch or the user's own alerts coming back asked for, `pending`, about to; [what follows a
+  sweep](follow-through.md#how-far-a-sweep-has-got)), `SweptAt`, `Error`,
   `Repos`, `Open`, `Summary` (as the switch turned on says it: *"Dependabot alerts on 18 of 20
   repositories, code scanning on 12, secret scanning on 12. Nothing open."*), `Learned` (its first
   sentence alone, without the alerts open, which the tab's empty list says), `Lists` (each list's `Enabled`,
@@ -565,39 +567,8 @@ cards, opens the tab.
 
 ## A source standing in
 
-A build from source can stand another source of alerts in for the Service's own (`source.go`):
-`StandIn(ctx, s, src)`, a function, not a bound method, so the window never reaches it. A
-`Source` is a database of its own, migrated as the app's is, and what reads GitHub, the
-repositories, the inbox's pull requests, the sessions, Autopilot, and the clones' Go
-requirements, plus the fixes to record in it (`Fix`, through `AddFix`, the query a launch will
-record its fix with). Every call of the
-Service holds its source to read for as long as it runs (`swap`, an RWMutex; a sweep holds it
-from start to end), and `StandIn` holds it to write as it changes the source, so no call ever
-reads one source and writes the other; it forgets what the Service held of the source it
-leaves (the last sweep's time and error, what its views related, the clones' Go requirements
-it read), and tells the window the tab
-changed, nothing found or closed. A source standing in tells no notice, so no banner or entry
-in the history names one of its alerts; `nil` puts the Config's own back, the user's tables
-exactly as they were. The tab's order and the settings are the user's whichever source is in.
-The inspector's sample alerts (`internal/devtools`, [`magex
-inspect:security`](../../development/inspector.md)) are such a source, and a repoguard test
-(`TestOnlyTheInspectorStandsSampleAlertsIn`) keeps every other caller of `StandIn` out, since
-every release compiles secalerts.
-
-While one stands in, the view says so (`View.Samples`), so the window offers nothing that acts on
-its repositories, neither Clone it nor a fix, and `MayClone(s)`, a function the window never
-reaches, which the launcher asks before `CloneRepo` (core's `securityClones`), refuses one anyway (`ErrSampleRepository`, in words:
-"Clone it is off on sample alerts: their repositories are samples, not yours."); a fix of one is
-refused as well (`OpenAlert.Sample`, above). The merges the
-inbox reports meanwhile (`Sweeper.Merged`, through `outside`) belong to the user's own tables, so
-the Service keeps them (`held`) and hands them to the Sweeper as the Config's own comes back,
-while the merges the stand-in's own sweeps find are followed in it. Putting the Config's own back
-while the switch is on asks for the sweep the switch asks for as it turns on (`pending`, waking
-the timed sweep through `onStandIn`), so the user's own alerts are read again at once and the
-Labs sentence says what that sweep learned. With its context done, as the app quits, `StandIn`
-only swaps the source back, telling nothing and asking for no sweep: the inspector puts the
-user's own back that way before it closes the samples' database, so nothing still under way
-meets it closed.
+A build from source can stand another source of alerts in for the Service's own, the
+inspector's sample alerts: [A source standing in](source.md).
 
 ## What core adapts
 

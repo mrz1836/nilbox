@@ -26,7 +26,9 @@ notes none, its REST reads given the repository's Dependabot row as Dependabot's
 it). The progress ends before the sweep's `event.SecurityUpdated`, so none follows it, and ends
 however the sweep does, a panic the periodic runner recovers included (`defer endProgress`). While a sweep runs, the bound `Status`
 carries the same (`Status.Progress`, null while none runs), so a window opened mid-sweep shows
-where it stands. The Security tab's header and Settings → Security show it ([the sweep's
+where it stands, and says it sweeps (`Status.Sweeping`) only while that progress runs, or while
+the sweep the switch asked for is about to: a status read on hearing the sweep's
+`event.SecurityUpdated` says none reads, though the sweep holds its slot a moment more. The Security tab's header and Settings → Security show it ([the sweep's
 progress](../frontend/security-tab.md#the-sweeps-progress)), and name a read past 10 seconds as
 slow.
 

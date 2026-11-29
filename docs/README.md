@@ -192,6 +192,7 @@ before changing it.
 | [The blast radius](architecture/secalerts/blast-radius.md) | A Go advisory's other clones that require a version it covers, from the clones alone   |
 | [What can't be read, and hiding it](architecture/secalerts/warnings.md) | Secret scanning only admins see, and the page's warnings hidden on this Mac |
 | [What follows a sweep](architecture/secalerts/follow-through.md) | A sweep's progress, Dependabot's pull request kept, the re-reads after a merge, a fix's session stopping, and the inbox's read |
+| [A source standing in](architecture/secalerts/source.md) | The inspector's sample alerts standing in for the user's own, and what they refuse |
 | [`internal/notify`](architecture/notify.md)          | The app's own notifications: the history, gathering, and the native banners           |
 | [`internal/notifyprefs`](architecture/notifyprefs.md) | The notification kinds, and their banner switches                                        |
 

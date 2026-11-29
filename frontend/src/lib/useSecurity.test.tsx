@@ -1,6 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
+import type { SecurityStatus } from '../platform'
+import { deferred } from '../test/async'
 import { securityProgress, securityRelated, securityStatus, securityView } from '../test/fixtures'
 import { platform, send } from '../test/platform'
 import { useSecurity, useSecurityChips } from './useSecurity'
@@ -129,18 +131,74 @@ describe('useSecurity', () => {
     expect(result.current.progress?.phase).toBe('repos')
   })
 
-  it('takes no progress of a sweep the status says already ended', async () => {
+  it('keeps where a sweep stands through an update during it, and drops it once the status says it ended', async () => {
+    platform.securityStatus.mockResolvedValue(securityStatus({ sweeping: true, progress: securityProgress() }))
+    const { result } = renderHook(() => useSecurity(true))
+
+    await waitFor(() => {
+      expect(result.current.progress?.done).toBe(12)
+    })
+
+    send(
+      'security:progress',
+      securityProgress({
+        phase: 'clones',
+        done: 0,
+        total: 0,
+        failures: [{ repo: 'acme-org/api', since: '2026-06-15T11:59:30Z', problem: 'Bad credentials' }],
+        failed: 3,
+      }),
+    )
+    expect(result.current.progress).toMatchObject({ phase: 'clones', failed: 3 })
+
+    // A triage or a change of the pinned repositories tells the tab it changed while the
+    // sweep still reads: until the status answers, the progress stays as heard, then the
+    // status's own, never the sweep's start.
+    const mid = deferred<SecurityStatus>()
+    platform.securityStatus.mockReturnValueOnce(mid.promise)
+    send('security:updated', { open: 0, cards: 0, badge: 0, new: 0, closed: 0 })
+
+    expect(result.current.sweeping).toBe(true)
+    expect(result.current.progress).toMatchObject({ phase: 'clones', failed: 3 })
+
+    await act(async () => {
+      mid.resolve(securityStatus({ sweeping: true, progress: securityProgress({ phase: 'clones', failed: 3 }) }))
+      await Promise.resolve()
+    })
+    expect(result.current.sweeping).toBe(true)
+    expect(result.current.progress).toMatchObject({ phase: 'clones', failed: 3 })
+
+    // The sweep ends: its progress ended first, so the status read on its update says so.
+    platform.securityStatus.mockResolvedValue(securityStatus({ sweptAt: '2026-06-15T12:00:00Z' }))
+    send('security:updated', { open: 0, cards: 0, badge: 0, new: 0, closed: 0 })
+
+    await waitFor(() => {
+      expect(result.current.sweeping).toBe(false)
+    })
+    expect(result.current.progress).toBeNull()
+
+    // The next sweep, a timed one, starts with no update.
+    send('security:progress', securityProgress({ phase: 'repos', done: 0, total: 0 }))
+    expect(result.current.progress?.phase).toBe('repos')
+  })
+
+  it('says only that it reads while the sweep the switch asked for hasn’t begun', async () => {
     platform.securityStatus.mockResolvedValue(securityStatus({ sweptAt: '2026-06-15T12:00:00Z' }))
     const { result } = renderHook(() => useSecurity(true))
 
+    send('security:progress', securityProgress({ phase: 'clones', failed: 2 }))
     await waitFor(() => {
       expect(result.current.status).not.toBeNull()
     })
 
-    send('security:progress', securityProgress({ startedAt: '2026-06-15T11:59:00Z' }))
+    platform.securityStatus.mockResolvedValue(securityStatus({ sweeping: true, progress: null }))
+    send('security:updated', { open: 0, cards: 0, badge: 0, new: 0, closed: 0 })
 
-    expect(result.current.sweeping).toBe(false)
-    expect(result.current.progress).toBeNull()
+    await waitFor(() => {
+      expect(result.current.status?.sweeping).toBe(true)
+    })
+    expect(result.current.sweeping).toBe(true)
+    expect(result.current.progress, 'never the last sweep’s').toBeNull()
   })
 
   it('holds no view the switch says is off', async () => {

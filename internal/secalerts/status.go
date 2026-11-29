@@ -21,8 +21,11 @@ type Status struct {
 	// Enabled is the switch: off, the rest is empty.
 	Enabled bool `json:"enabled"`
 
-	// Sweeping reports a sweep reading now, or asked for at once and about to: the one the
-	// switch asks for as it turns on, or as the user's own alerts come back from sample ones.
+	// Sweeping reports a sweep reading now, one whose progress the window hears (Progress),
+	// or asked for at once and about to: the one the switch asks for as it turns on, or as
+	// the user's own alerts come back from sample ones. A sweep's progress ends before the
+	// window hears it ended, so a status read on hearing that says it reads no more, though
+	// the sweep still holds its slot for a moment.
 	Sweeping bool `json:"sweeping"`
 
 	// SweptAt is when the last sweep read, as RFC 3339, "" before the first. Error is what
@@ -150,8 +153,8 @@ func (s *Service) status(ctx context.Context) (Status, error) {
 	swept, sweepErr, heldUntil, pending := s.swept, s.sweepErr, s.heldUntil, s.pending
 	s.mu.Unlock()
 
-	out.Sweeping = len(s.running) > 0 || pending
 	out.Progress = s.progressNow()
+	out.Sweeping = out.Progress != nil || pending
 	out.Error = uierr.Message(sweepErr)
 	out.Open = n.open
 	out.HeldUntil = zeroOrFormat(heldUntil)

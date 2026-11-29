@@ -19,10 +19,10 @@ import {
 export interface SecurityState {
   view: SecurityView | null
   status: SecurityStatus | null
-  // sweeping reports a sweep reading now, as the status says or a security:progress since
-  // the last security:updated does (a timed sweep starts with no update), and progress how
-  // far it has got, the last progress heard, else the status's, or null while none reads
-  // or before it first says.
+  // sweeping reports a sweep reading now, as the status says or a security:progress heard
+  // since the status was last read does (a timed sweep starts with no update), and progress
+  // how far it has got: the newer of the last progress heard and the status's, or null while
+  // none reads or before it first says.
   sweeping: boolean
   progress: SecurityProgress | null
   error: string
@@ -39,33 +39,50 @@ export interface SecurityState {
 // (a fix's session at work or done, its pull request in the inbox, a routine on it), as
 // the menu bar's Security group reads them again; that read asks GitHub nothing. While a
 // sweep runs, it follows how far it has got (security:progress), from the status's progress
-// for a window opened meanwhile, as the Deps page follows a read of the clones; the
-// security:updated that follows the sweep ends it. Off, it reads nothing and holds nothing.
+// for a window opened meanwhile, as the Deps page follows a read of the clones. A
+// security:updated during a sweep (a triage, a change of the pinned repositories) keeps
+// where it stands; the status read after the one that follows the sweep says it ended.
+// Off, it reads nothing and holds nothing.
 export function useSecurity(on: boolean): SecurityState {
   const cards = useQuery(() => securityCards(), [], { enabled: on, log: 'could not read the Security tab' })
   const status = useQuery(() => securityStatus(), [], { enabled: on, log: 'could not read the Security tab’s sweep' })
-  // heard is the progress heard since the last security:updated, null before any.
-  const [heard, setHeard] = useState<SecurityProgress | null>(null)
+  // heard is the last progress heard, numbered in the order heard, null before any.
+  const [heard, setHeard] = useState<Heard | null>(null)
+  // read is the status as last answered, with the number of the last progress heard by
+  // then: one heard later is newer than what the status says.
+  const [read, setRead] = useState<{ data: SecurityStatus | undefined; after: number }>({
+    data: undefined,
+    after: 0,
+  })
   const readCards = () => {
     void cards.refetch()
+  }
+
+  if (status.data !== read.data) {
+    setRead({ data: status.data, after: heard?.n ?? 0 })
   }
 
   useOn(
     'security:updated',
     () => {
-      setHeard(null)
       void cards.refetch()
       void status.refetch()
     },
     on,
   )
-  useOn('security:progress', setHeard, on)
+  useOn(
+    'security:progress',
+    (progress) => {
+      setHeard((was) => ({ progress, n: (was?.n ?? 0) + 1 }))
+    },
+    on,
+  )
   useOn('inbox:updated', readCards, on)
   useOn('sessions:updated', readCards, on)
   useOn('autopilot:updated', readCards, on)
 
   const shown = on ? (status.data ?? null) : null
-  const live = on ? liveProgress(heard, shown) : null
+  const live = on ? liveProgress(heard, shown, read.data === status.data ? read.after : (heard?.n ?? 0)) : null
 
   return {
     view: on && cards.data?.enabled === true ? cards.data : null,
@@ -86,20 +103,24 @@ export function useSecurity(on: boolean): SecurityState {
   }
 }
 
-// liveProgress is how far the sweep running has got: the progress heard, unless it is of a
-// sweep the status says already ended (one told just as it ended, which started before the
-// last sweep read), else the status's while it says it sweeps; null while none reads.
-function liveProgress(heard: SecurityProgress | null, status: SecurityStatus | null): SecurityProgress | null {
-  if (heard !== null && !(status !== null && status.sweptAt !== '' && before(heard.startedAt, status.sweptAt))) {
-    return heard
+// Heard is a progress heard, and its number in the order heard.
+interface Heard {
+  progress: SecurityProgress
+  n: number
+}
+
+// liveProgress is how far the sweep running has got: a progress heard since the status was
+// read (after, the number of the last one heard by then), which is the newest; else, while
+// the status says a sweep reads, its own, as far as it had got when read, so an update
+// during a sweep, which reads the status again, never sends it back to its start; null
+// once the status says none reads, a sweep's progress ending before the update that says
+// it ended, or while the sweep the switch asked for hasn't begun.
+function liveProgress(heard: Heard | null, status: SecurityStatus | null, after: number): SecurityProgress | null {
+  if (heard !== null && (status === null || heard.n > after)) {
+    return heard.progress
   }
 
   return status?.sweeping === true ? status.progress : null
-}
-
-// before reports whether time a comes before time b, both RFC 3339.
-function before(a: string, b: string): boolean {
-  return Date.parse(a) < Date.parse(b)
 }
 
 // SecurityChips are the chips of the inbox's pull requests that relate to an alert, by

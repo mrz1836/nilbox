@@ -785,6 +785,11 @@ func newRig(t *testing.T, clones ...repo.Name) *rig {
 // serviceOver is a Service over pool and the rig's fakes, the clones' Go requirements read
 // once the rig has them (withManifests).
 func (r *rig) serviceOver(pool *sql.DB) *Service {
+	return r.serviceTelling(pool, progressApart{rest: r.events, progress: r.progress})
+}
+
+// serviceTelling is serviceOver's Service, telling events.
+func (r *rig) serviceTelling(pool *sql.DB, events event.Sink) *Service {
 	var manifests Manifests
 	if r.manifests != nil {
 		manifests = r.manifests
@@ -793,7 +798,7 @@ func (r *rig) serviceOver(pool *sql.DB) *Service {
 	return NewService(Config{
 		Pool: pool, GitHub: r.gitHub, Repos: r.repos, Settings: r.settings, Budget: r.budget, Items: r.items,
 		Sessions: r.live, Routines: r.routines, Notices: r.notices, Manifests: manifests, Inbox: r.inbox, Clock: r.clock,
-		Events: progressApart{rest: r.events, progress: r.progress}, Logger: r.logs.Logger(),
+		Events: events, Logger: r.logs.Logger(),
 	})
 }
 

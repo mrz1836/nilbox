@@ -1083,8 +1083,11 @@ export interface Status {
     "enabled": boolean;
 
     /**
-     * Sweeping reports a sweep reading now, or asked for at once and about to: the one the
-     * switch asks for as it turns on, or as the user's own alerts come back from sample ones.
+     * Sweeping reports a sweep reading now, one whose progress the window hears (Progress),
+     * or asked for at once and about to: the one the switch asks for as it turns on, or as
+     * the user's own alerts come back from sample ones. A sweep's progress ends before the
+     * window hears it ended, so a status read on hearing that says it reads no more, though
+     * the sweep still holds its slot for a moment.
      */
     "sweeping": boolean;
 

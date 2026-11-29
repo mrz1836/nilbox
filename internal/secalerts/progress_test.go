@@ -3,6 +3,7 @@ package secalerts
 import (
 	"context"
 	"net/http"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -59,6 +60,49 @@ func TestASweepTellsHowFarItHasGotAndTheStatusSaysSoMeanwhile(t *testing.T) {
 		assert.LessOrEqual(t, p.Done, p.Total)
 		assert.LessOrEqual(t, len(p.Reading), RestParallel)
 	}
+}
+
+// statusOnUpdate reads the status as each event.SecurityUpdated is told, as a window does on
+// hearing it, and keeps whether it said a sweep reads.
+type statusOnUpdate struct {
+	svc *Service
+
+	mu       sync.Mutex
+	sweeping []bool
+}
+
+// Emit reads the status on an event.SecurityUpdated.
+func (s *statusOnUpdate) Emit(e event.Event) {
+	if _, ok := e.(event.SecurityUpdated); !ok || s.svc == nil {
+		return
+	}
+
+	st, err := s.svc.Status(context.Background())
+	if err != nil {
+		return
+	}
+
+	s.mu.Lock()
+	s.sweeping = append(s.sweeping, st.Sweeping)
+	s.mu.Unlock()
+}
+
+func TestTheStatusReadOnHearingASweepEndedSaysItReadsNoMore(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	heard := &statusOnUpdate{}
+	svc := r.serviceTelling(r.svc.db, heard)
+	heard.svc = svc
+
+	require.NoError(t, svc.sweep(t.Context(), true))
+
+	heard.mu.Lock()
+	defer heard.mu.Unlock()
+
+	require.NotEmpty(t, heard.sweeping, "the sweep told the window it ended")
+	assert.False(t, heard.sweeping[len(heard.sweeping)-1],
+		"the window, reading the status as it hears that, never says Checking… for a sweep that ended")
 }
 
 func TestASweepsProgressNamesTheReadsThatFailed(t *testing.T) {
