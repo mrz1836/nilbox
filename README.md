@@ -957,7 +957,8 @@ Off until you turn it on in **Settings → Labs**.
 - **Every alert, one place:** the open Dependabot, code scanning, and secret scanning alerts of
   every clone in your repository locations and every repository you pin, muted ones left out,
   never a whole org. A pinned repository you haven't cloned still shows its alerts, with
-  **Clone it**.
+  **Clone it**, which clones it into the clone root with `gh repo clone`, as a card's launch
+  offers to, on your click alone.
 - **Grouped by what fixes it:** one card per advisory, however many repositories it is on, one
   per code scanning rule, and one per leaked secret, always first. A card says what fixes it
   (*golang.org/x/net · fixed in 0.31.0 · 10 repositories: 3 fixing, 1 PR open, 2 Dependabot
@@ -971,14 +972,16 @@ Off until you turn it on in **Settings → Labs**.
   clones alone, and adds a row for each that requires a version it covers though GitHub shows
   no alert there (**No alert yet, but the clone requires 0.30.0**).
 - **Sorted and filtered your way:** **Level**, **Recent**, **Repo**, or **Org**, kept across
-  launches; **⌘F** with `kind:`, `severity:`, `repo:`, `package:`, `state:`, `is:secret`, and
-  `is:todo`; and **Snooze** and **Dismiss** on this Mac, with **Undo**.
+  launches; **⌘F** with `kind:`, `severity:`, `scope:`, `repo:`, `package:`, `state:`,
+  `is:secret`, `is:dev`, and `is:todo`; and **Snooze** and **Dismiss** on this Mac, with
+  **Undo**.
 - **Beyond the tab:** a 🛡 chip on every inbox pull request that relates to an alert, a Security
   group in the menu bar (never in the icon's number, nor toward inbox nil), and banners for a
   new leaked secret and a new critical alert, each with its switch.
-- **About a point a sweep:** one GraphQL query reads Dependabot's alerts on up to 50
-  repositories, and the scanning reads cost nothing while nothing changed, every 30 minutes by
-  default and on **Check now**. No new scope, and no write to an alert, ever.
+- **About a point a sweep for every 50 repositories:** one GraphQL query reads Dependabot's
+  alerts on up to 50 repositories, and the scanning reads cost nothing while nothing changed,
+  every 30 minutes by default and on **Check now**. No new scope, and no write to an alert,
+  ever.
 
 More in [Security alerts](docs/guide/security-alerts.md).
 
