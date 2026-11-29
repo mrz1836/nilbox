@@ -714,9 +714,11 @@ export function App() {
       ? 'inbox'
       : nav.view
   // notificationLists are the Notifications page's Show and Type, Autopilot's type read as
-  // every type while Autopilot is off, since the page doesn't offer it then.
+  // every type while Autopilot is off, and the Security tab's while it is, since the page
+  // doesn't offer either then.
+  const appType = nav.notificationLists.app.type
   const notificationLists =
-    autopilotOn || nav.notificationLists.app.type !== 'autopilot'
+    (autopilotOn || appType !== 'autopilot') && (securityOn || appType !== 'security')
       ? nav.notificationLists
       : { ...nav.notificationLists, app: { ...nav.notificationLists.app, type: 'all' as const } }
   const inboxQuery = useQueryOf(nav.queries.inbox)

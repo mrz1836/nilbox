@@ -286,6 +286,38 @@ describe('NotificationsView', () => {
       expect(screen.queryByText('Add the widget cache')).not.toBeInTheDocument()
     })
 
+    it('offers the Security type only while Security alerts (beta) is on, listing its entries alone', async () => {
+      const leaked = notification({
+        id: 10,
+        kind: 'security_secret',
+        itemId: 0,
+        itemKind: '',
+        number: 0,
+        title: 'GitHub Personal Access Token',
+        securityCard: 'secret-scanning:acme-org/example-repo#3',
+      })
+      const lists: NotificationLists = { ...startLists, app: { show: 'all', type: 'security' } }
+
+      const { unmount } = renderPage({ notifications: history([...entries, leaked]), lists })
+
+      const off = screen.getByRole('radiogroup', { name: 'Type' })
+      expect(within(off).queryByRole('radio', { name: 'Security' })).not.toBeInTheDocument()
+      // A Security type chosen before the tab was turned off lists every type.
+      expect(within(off).getByRole('radio', { name: 'All' })).toBeChecked()
+      expect(screen.getByText('Add the widget cache')).toBeInTheDocument()
+      unmount()
+
+      const on = settings()
+      renderPage({
+        notifications: history([...entries, leaked]),
+        stored: { ...on, security: { ...on.security, enabled: true } },
+      })
+
+      await userEvent.click(screen.getByRole('radio', { name: 'Security' }))
+      expect(screen.getByText('GitHub Personal Access Token')).toBeInTheDocument()
+      expect(screen.queryByText('Add the widget cache')).not.toBeInTheDocument()
+    })
+
     it('heads an Autopilot alert by its routine, and marks it with Autopilot’s bolt', () => {
       renderPage({ notifications: history([autopilotAlert({ id: 9 })]) })
 

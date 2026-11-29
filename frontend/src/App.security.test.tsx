@@ -56,6 +56,14 @@ describe('App’s Security tab', () => {
     expect(platform.securityCards).not.toHaveBeenCalled()
     expect(platform.securityRelated).not.toHaveBeenCalled()
     expect(document.querySelector('[data-security-chip]')).toBeNull()
+
+    // The Notifications page offers no Security type either.
+    await userEvent.click(
+      within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Notifications' }),
+    )
+    const type = await screen.findByRole('radiogroup', { name: 'Type' })
+    expect(within(type).getByRole('radio', { name: 'Reviews' })).toBeInTheDocument()
+    expect(within(type).queryByRole('radio', { name: 'Security' })).not.toBeInTheDocument()
   })
 
   it('shows the tab with its badge while on, and its cards on a click', async () => {

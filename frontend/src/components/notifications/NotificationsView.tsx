@@ -111,6 +111,7 @@ export default function NotificationsView({
             onOpen={onOpen}
             onSettings={onNotificationSettings}
             autopilot={settings?.autopilot.enabled === true}
+            security={settings?.security.enabled === true}
           />
         ) : (
           <GitHubNotificationsTab

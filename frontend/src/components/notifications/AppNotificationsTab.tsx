@@ -15,7 +15,8 @@ import { EntryRow } from './EntryRow'
 import { NoMatches, PageNote, Toolbar } from './parts'
 
 // showOptions and typeOptions are the tab's Show and Type, as the segmented controls offer
-// them; Autopilot's type only while Autopilot (beta) is on.
+// them; Autopilot's type only while Autopilot (beta) is on, and the Security tab's only while
+// Security alerts (beta) is.
 const showOptions: readonly { value: NotificationShow; label: string }[] = [
   { value: 'unread', label: 'Unread' },
   { value: 'all', label: 'All' },
@@ -23,7 +24,10 @@ const showOptions: readonly { value: NotificationShow; label: string }[] = [
 
 const typeOptions = appTypeOrder.map((id) => ({ value: id, label: appTypes[id].label }))
 
-const typeOptionsOff = typeOptions.filter((o) => o.value !== 'autopilot')
+// offeredTypes are the Type options with Autopilot's and the Security tab's while each is on.
+function offeredTypes(autopilot: boolean, security: boolean) {
+  return typeOptions.filter((o) => (autopilot || o.value !== 'autopilot') && (security || o.value !== 'security'))
+}
 
 export interface AppNotificationsTabProps {
   notifications: NotificationsState
@@ -40,8 +44,9 @@ export interface AppNotificationsTabProps {
   onOpen: (entry: AppNotification) => void
   onSettings: () => void
   // autopilot is Autopilot (beta), on unless it says off: off, Type offers no Autopilot,
-  // and a choice of it lists every type.
+  // and a choice of it lists every type; security is Security alerts (beta), the same way.
   autopilot?: boolean
+  security?: boolean
 }
 
 // AppNotificationsTab is the Notifications page's tab of the app's own notifications: the
@@ -61,8 +66,9 @@ export function AppNotificationsTab({
   onOpen,
   onSettings,
   autopilot = true,
+  security = true,
 }: AppNotificationsTabProps) {
-  const type = !autopilot && chosen === 'autopilot' ? 'all' : chosen
+  const type = (!autopilot && chosen === 'autopilot') || (!security && chosen === 'security') ? 'all' : chosen
   const { log, error, markRead, markUnread, markAllRead, markError, clear } = notifications
   const [asking, setAsking] = useState(false)
   const clearing = useMutation(clear)
@@ -101,13 +107,7 @@ export function AppNotificationsTab({
     <div className="flex min-h-0 flex-1 flex-col">
       <Toolbar>
         <Segmented label="Show" size="sm" value={show} options={showOptions} onChange={onShow} />
-        <Segmented
-          label="Type"
-          size="sm"
-          value={type}
-          options={autopilot ? typeOptions : typeOptionsOff}
-          onChange={onType}
-        />
+        <Segmented label="Type" size="sm" value={type} options={offeredTypes(autopilot, security)} onChange={onType} />
         <span className="ml-auto flex items-center gap-1">
           {log.unread > 0 && (
             <button type="button" onClick={markAllRead} className={quietButtonClass}>
