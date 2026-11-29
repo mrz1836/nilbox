@@ -328,8 +328,12 @@ finds the alert as stored, open or not, whatever the switch says, since the laun
 a moment before (`ErrUnknownAlert` for one never stored; `ErrBadFix` for a key that isn't one, no
 branch, or a worktree that isn't absolute), and stores its card's fix on the repository
 (`AddFix`): a Dependabot or code scanning alert's fix is its card's group's there, a secret's its
-one alert's, a fix already recorded on the branch kept as it was. It then tells the window the
-tab changed, so the row shows the fix's session at once.
+one alert's. A fix already recorded on the branch is kept as it was while it is unresolved and of
+the same card; one resolved, or of another card, is the branch's past (a task's name taken again
+the same day once the morning's fix merged and its branch was deleted), so the new fix replaces
+it, its pull request forgotten. It then tells the window the tab changed, so the row shows the
+fix's session at once. A record that fails is tried once more by the launcher, which then says
+in the launch's notice that the fix started unrecorded.
 
 While a source stands in (below), every open alert reads as a sample (`OpenAlert.Sample`), which
 the launcher refuses to fix ("Fix is off on sample alerts: their repositories are samples, not

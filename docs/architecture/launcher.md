@@ -175,15 +175,18 @@ its worktree's name, is `sec-<slug>-<YYYYMMDD>` (`fixTaskNow`, `prompts.AlertTas
 `net`, `github.com/acme-org/sdk/v2` is `sdk-v2`), a rule's (`go/clear-text-logging` is
 `clear-text-logging`), or a secret's type (`GitHub Personal Access Token` is
 `github-personal-access`), lower-case runs of letters and digits joined by hyphens, at most 24
-bytes cut at a hyphen (`prompts.MaxAlertSlug`), so the task, its `-2` to `-99` when the name is
-taken, and its branch `worktree-<task>` stay short; `validTask` (`taskPattern` and `maxTaskLen`)
+bytes cut at a hyphen (`item.MaxTaskSlug`, which `prompts.MaxAlertSlug` is), so the task, its `-2`
+to `-99` when the name is taken, and its branch `worktree-<task>` stay short; `validTask`
+(`taskPattern`, and `maxTaskLen`, `item.MaxTaskBase`, the limit the worktree maker checks too)
 holds a plan to that shape, and its files are still named `repo-<YYYYMMDD>` (`taskDate`). A
 second fix the same day takes the maker's next free name, as a second upgrade does. Once its
 session started, the launch hands the fix to `Config.Fixes` (a `FixRecorder`, core's
 `launchAlerts`, which records it on the Security tab, `secalerts.RecordFix`): the alert's key, the
 worktree's branch, its absolute folder, and when, on a context the call's own cancel never
-reaches, so a launch that started is never left unrecorded; a record that fails is logged, as a
-session's own is, and a launch held back or refused records nothing. `NewAlertPromptSource` is
+reaches, so the window closing meanwhile never leaves it unrecorded. A record that fails is tried
+once more, then logged, and the launch's `Notice` says the fix started but the Security tab
+couldn't record it, so its row won't follow it (`unrecordedFix`), which the Fix dialog shows on
+that row; a launch held back or refused records nothing. `NewAlertPromptSource` is
 the prompt editor's `prompts.AlertPreviewSource`: an open alert's data as a fix would fill it in,
 for its repository as the inbox last stored it, with the profile its launch would resolve to, and
 no clone's remote or session facts.
@@ -194,9 +197,12 @@ no clone's remote or session facts.
 or, with none, where `CloneRepo` would make it (`CloneTarget`'s `Dir`, `Taken`, `Where`), and its
 own launch settings with the request's prompt and agent (a `Resolution`, its profile its own
 launch defaults', its org's above all), or, in words, why it can't launch (`Problem`: a name that
-isn't one, one GitHub takes no push to, a prompt that can't launch it). It lists the clones once
-for them all (`localrepos.Resolver.ResolveEach`), runs only their read-only remote lookups, and
-writes nothing; more than 500 repositories is `ErrTooManyRepos`. The Security tab's Fix dialog
+isn't one, one GitHub takes no push to, a prompt that can't launch it, or what can't be read of
+it, where its clone would go or what the inbox stored of it). It lists the clones once for them
+all (`localrepos.Resolver.ResolveEach`), runs only their read-only remote lookups, and writes
+nothing; it fails only when what every launch reads (the settings, the prompts, the profiles, the
+launch defaults, the clones) can't be read, and for more than 500 repositories
+(`ErrTooManyRepos`). The Security tab's Fix dialog
 reads it before it clones or launches anything, to tick, sum up the profiles, and launch each
 repository on its own.
 
