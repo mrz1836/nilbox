@@ -200,6 +200,14 @@ describe('SecuritySection', () => {
   it('links to its banners in Notifications and its default prompts in Launching', async () => {
     const { onOpenSetting } = renderSection()
 
+    expect(screen.getByRole('button', { name: /^Open Notifications/ })).toHaveAccessibleDescription(
+      'Whether a new leaked secret, a new critical or high alert, or a fix’s alert closed shows a banner.',
+    )
+    expect(screen.getByRole('button', { name: /^Open Launching/ })).toHaveAccessibleDescription(
+      'The prompt the Fix dialog starts with for each kind of alert.',
+    )
+    expect(screen.queryByText(/is in Labs|every other banner/)).not.toBeInTheDocument()
+
     await userEvent.click(screen.getByRole('button', { name: /^Open Notifications/ }))
     expect(onOpenSetting).toHaveBeenLastCalledWith('notifications', 'Security alerts')
 

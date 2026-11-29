@@ -328,7 +328,8 @@ merging](worktrees-view.md), which branches go with them, and protected branches
 **Tools**, [integrations](tools.md) (mage-x, go-pre-commit, and
 Scripts); **Labs**, the parts still being built, each off until you turn it on
 ([Autopilot (beta)](autopilot/README.md) and [Security alerts (beta)](security-alerts.md), each a
-switch and its one line, whose own section shows only while it is on); back up and restore ([your whole setup in one file](backing-up.md)); and the app's
+switch and its one line, whose own section shows only while it is on, the line then linking to
+it); back up and restore ([your whole setup in one file](backing-up.md)); and the app's
 version. Each change is saved as you make it, except the clone root, which its **Save**
 button saves (or **Choose…**, as soon as it picks a folder), and launch defaults, which are saved
 with theirs. Escape or the back arrow returns to the view you came from.

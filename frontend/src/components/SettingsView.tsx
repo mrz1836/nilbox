@@ -115,12 +115,11 @@ export interface SettingsViewProps {
 }
 
 // Asked is a setting a section's link turned to, by its section and its row's label, which
-// scrolls into view once that section shows; seq numbers the asks, so the same one asked
-// again scrolls again.
+// scrolls into view once that section shows. Each ask is an object of its own, so the same
+// one asked again scrolls again.
 interface Asked {
   section: SettingsSection
   label: string
-  seq: number
 }
 
 // SettingsView is the settings page: a sidebar of sections and the chosen section's
@@ -159,7 +158,7 @@ export function SettingsView({
   security = null,
 }: SettingsViewProps) {
   const headingId = useId()
-  const [chosen, setSection] = useState<SectionId>(initialSection)
+  const [chosen, setChosen] = useState<SectionId>(initialSection)
   // openedAt is the opening the page last turned to its section for.
   const [openedAt, setOpenedAt] = useState(opened)
   // hidden is what the settings leave out now: Autopilot's section while Autopilot (beta)
@@ -183,7 +182,14 @@ export function SettingsView({
   // with more beyond it, so a list taller than the window shows that it goes on.
   const [sidebarScroller, sidebarEdges] = useScrollEdges()
   const [contentScroller, contentEdges] = useScrollEdges()
+  // asked is the setting a link turned to, until the page turns anywhere else.
   const [asked, setAsked] = useState<Asked | null>(null)
+
+  // setSection turns to a section at its top, forgetting any setting a link asked for.
+  const setSection = (to: SectionId) => {
+    setChosen(to)
+    setAsked(null)
+  }
 
   if (opened !== openedAt) {
     setOpenedAt(opened)
@@ -211,10 +217,11 @@ export function SettingsView({
   }, [asked, section])
 
   // openSetting turns to a setting of another section, as Settings → Security's links to
-  // its banners and default prompts do.
-  const openSetting = (to: SettingsSection, label: string) => {
-    setSection(to)
-    setAsked({ section: to, label, seq: (asked?.seq ?? 0) + 1 })
+  // its banners and default prompts do, or to a section's top with no label, as Labs' links
+  // to the sections its switches show do.
+  const openSetting = (to: SettingsSection, label = '') => {
+    setChosen(to)
+    setAsked(label === '' ? null : { section: to, label })
   }
 
   // The open section's place in the sidebar scrolls into view when it changes to one out of
@@ -448,7 +455,12 @@ export function SettingsView({
                   (settings === null ? (
                     loading
                   ) : (
-                    <LabsSection settings={settings} onSaved={onSaved} onLaunchChanged={onLaunchChanged} />
+                    <LabsSection
+                      settings={settings}
+                      onSaved={onSaved}
+                      onLaunchChanged={onLaunchChanged}
+                      onOpenSection={openSetting}
+                    />
                   ))}
                 {section === 'backup' && (
                   <BackupSection

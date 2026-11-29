@@ -24,11 +24,15 @@ tab's list (`securityTab`: Open, Snoozed, or Dismissed), so the toolbar's field 
 shows, and its query (`Nav.queries.security`, "Filter alerts").
 
 While a sweep runs, `useSecurity` follows how far it has got, as the Deps page follows a read of
-the clones (`useManifests`): `progress` is the last `security:progress` heard since the last
-`security:updated`, which clears it, else the status's own `progress`, for a window opened
-mid-sweep, and `sweeping` is the status's, or any progress heard, since a timed sweep starts
-with no update. A progress of a sweep the status says already ended (one that started before
-the status's `sweptAt`) is never taken.
+the clones (`useManifests`): `progress` is the newer of the last `security:progress` heard and
+the status's own `progress` (each progress heard is numbered, and each status answer marks the
+last one heard by then, so one heard later is newer), the status's alone for a window opened
+mid-sweep; `sweeping` is the status's, or a progress heard since it was read, since a timed
+sweep starts with no update. A `security:updated` during a sweep (a triage, a change of the
+pinned repositories, a fix recorded) reads the status again but never sends the progress back to
+the sweep's start; the one that follows the sweep comes after its progress ended, so the status
+it reads says none reads, and the progress goes. While the sweep the switch asked for hasn't
+begun, the status says it sweeps with no progress, and the header only says it reads.
 
 ## The sweep's progress
 
@@ -61,8 +65,9 @@ the inbox has Refresh, its mark turning and a bar running under the row while a 
 has got (`SweepProgress`, below), where the inbox shows its `ProgressStatus`, and the guide's
 **?**, How to read the Security tab, with no page heading; then what the sweep couldn't read, as the inbox's banners (`Notices`, below); then one list
 framed as an inbox list (`ListSection`'s `listFrameClass` and `ListHeader`): its tabs, Open (its
-count strong, "3 of 8" while the filter narrows it), then Snoozed and Dismissed as an inbox list's
-set-aside tabs (`setAsideTab`: the clock and the archive, their counts while they hold something,
+count strong, written as an inbox list's own count, "1000", or "3 of 8" while the filter narrows
+it), then Snoozed and Dismissed as an inbox list's set-aside tabs (`setAsideTab`: the clock and
+the archive, their counts while they hold something, written the same way,
 their words hidden where the header is narrow), and at the header's right the order, the inbox's
 sort (`ListSortControl`'s `SortControl`, "Sort alerts by", `sortChoices`: Level, Recent, Repo, and
 Org), whose change calls `SetSortOrder` and shows the view it answers; then the list's sections
@@ -406,16 +411,18 @@ provides only while the tab is on, so a chip that changes renders that chip alon
 ## Settings
 
 Settings → Labs (`LabsSection`) holds **Security alerts (beta)** alone, its switch and its one
-line, as it holds Autopilot (beta) (10a, item 2): turning it on stores it, which starts the
-first sweep in Go, one, and reads the prompt library again (the switch gave it the starters for
-security alerts). Its settings are a section of their own, **Security** (`SecuritySection`,
+line ("Open security alerts, grouped by what fixes them. Still being built."),
+as it holds Autopilot (beta) (10a, item 2), each line ending, while its switch is on, with a link
+to the switch's own section (**Settings → Security**, **Settings → Autopilot**, `Line`, through
+`SettingsView`'s `openSetting`): turning it on stores it, which starts the first sweep in Go,
+one, and reads the prompt library again (the switch gave it the starters for security alerts). Its settings are a section of their own, **Security** (`SecuritySection`,
 marked Beta), in a sidebar group of its own after Autopilot's, shown only while the switch is on
 (`hiddenOf`, `shownSection`; asked for while off, the page opens Labs, as for Autopilot). It
 reads App's `useSecurity` state, which `SettingsView` hands it, and holds, in order:
 
 - **Check every**, the sweep's interval, from `securitySweepChoices`, at the section's top as
-  Service status holds its check's (Autopilot has no interval to follow), and **Generic
-  secrets**, each saved as soon as it is set. Settings → Refreshing keeps no row for it, as it
+  Service status holds its check's (Autopilot has no interval to follow), with what a sweep costs
+  and that a change applies at once, and **Generic secrets**, each saved as soon as it is set. Settings → Refreshing keeps no row for it, as it
   keeps none for the status check's.
 - **Last sweep**, with **Check now** (as Autopilot's This Mac has Check again): what the sweeps
   learned (`capabilityLine`, the status's `summary`) and when the last one read, or, while one
@@ -425,10 +432,12 @@ reads App's `useSecurity` state, which `SettingsView` hands it, and holds, in or
   is its admins' alone, each one the user hid on the tab with a notice's × marked *hidden on the
   tab*, so this section is where a hidden notice stays visible (the owner chose it over a "show
   hidden" control).
-- **Banners and prompts**: rows that turn to the Security banners in Notifications and the
-  per-kind default prompts in Launching, which stay where every other banner and default lives.
-  `SettingsView`'s `openSetting` turns to the section and scrolls the setting's row (its
-  `data-setting`) to the top.
+- **Banners and prompts**: a row each, what it holds and a button that turns to it (**Open
+  Notifications**, **Open Launching**), each fact said once: the banners and the per-kind default
+  prompts stay where every other banner and default lives. `SettingsView`'s `openSetting` turns
+  to the section and scrolls the setting's row (its `data-setting`) to the top, once: the setting
+  asked for is forgotten as the page turns anywhere else (`setSection`), so the sidebar, or
+  Settings opened again, opens that section at its top.
 
 The API budget's menu (`RateGauge`) says the tab's share of GraphQL and REST in one line once it
 spent something (`securityShareOf`).

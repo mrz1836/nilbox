@@ -14,7 +14,9 @@ GitHub, never merges, and never holds a secret.
 ## Turning it on
 
 It is off on every install, until you turn on **Settings → Labs → Security alerts (beta)**, a
-switch and its one line, as Autopilot (beta) is. Off, nothing of it shows or runs: no tab, no
+switch and its one line, *Open security alerts, grouped by what fixes them.
+Still being built.*, as Autopilot (beta) is; while it is on, the line ends with a link to
+**Settings → Security**. Off, nothing of it shows or runs: no tab, no
 chip on a pull request, no request to GitHub, nothing in the menu bar, and none of its settings.
 What it read before stays on your Mac, and shows again once you turn it back on.
 
@@ -466,7 +468,8 @@ example-repo**. Click one to open its card in the tab. It adds nothing to the ic
 
 The tab's own section of Settings, shown while the Labs switch is on, marked **Beta**:
 
-- **Check every**, how often the sweep reads (above), and **Generic secrets** (above).
+- **Check every**, how often the sweep reads (above), what a sweep costs, and that a change
+  applies at once, and **Generic secrets** (above).
 - **Last sweep**, with **Check now**: what the sweeps learned and when the last one read, and,
   while one runs, how far it has got as the tab's header says it, with each repository being
   read now and how long it has taken, marked **slow** past 10 seconds, and each read that failed,
@@ -474,7 +477,8 @@ The tab's own section of Settings, shown while the Labs switch is on, marked **B
 - **What it couldn't read**, always: each repository's list the last sweep couldn't read and
   why, each kind GitHub refused for want of a scope with the command that grants one, and where
   secret scanning is shown only to admins, including what you hid on the tab with a notice's
-  **×**, marked **hidden on the tab**. This is where a hidden notice stays in view.
+  **×**, marked **hidden on the tab**. This is where a hidden notice stays in view. Until a list
+  is read again, the tab shows the alerts it last listed there.
 - **Banners and prompts**: **Open Notifications** and **Open Launching** turn to the Security
   banners and the default prompt for each kind of alert, which stay with every other banner and
   default.

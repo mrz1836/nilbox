@@ -1615,6 +1615,73 @@ describe('SettingsView Labs and Autopilot (beta)', () => {
     expect(scrolled).toContain('Prompt for Dependabot alerts')
   })
 
+  it('turns to a section at its top once a link’s setting was shown, never back to that setting', async () => {
+    const s = { ...settings(), security: { ...settings().security, enabled: true } }
+    const scrolled: string[] = []
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scrolled.push(this.getAttribute('data-setting') ?? '')
+    })
+    const props: SettingsViewProps = {
+      settings: s,
+      agents: agents(),
+      profiles: [profile()],
+      prompts: prompts(),
+      defaultPrompts: defaultPrompts(),
+      launchDefaults: [],
+      account: account(),
+      theme: 'system',
+      onThemeChange: () => Promise.resolve({ ok: true, data: undefined }),
+      onSaved: vi.fn(),
+      onLaunchChanged: () => Promise.resolve(),
+      onClose: vi.fn(),
+    }
+    const { rerender } = render(<SettingsView {...props} initialSection="security" opened={1} />)
+
+    await userEvent.click(screen.getByRole('button', { name: /^Open Notifications/ }))
+    expect(scrolled.filter((l) => l === 'Security alerts')).toHaveLength(1)
+
+    await openSection('Appearance')
+    await openSection('Notifications')
+    expect(screen.getByRole('region', { name: 'Notifications' })).toBeInTheDocument()
+    expect(
+      scrolled.filter((l) => l === 'Security alerts'),
+      'the sidebar opens it at its top',
+    ).toHaveLength(1)
+
+    rerender(<SettingsView {...props} initialSection="notifications" opened={2} />)
+    expect(screen.getByRole('region', { name: 'Notifications' })).toBeInTheDocument()
+    expect(
+      scrolled.filter((l) => l === 'Security alerts'),
+      'nor does opening Settings there again',
+    ).toHaveLength(1)
+
+    await openSection('Security')
+    await userEvent.click(screen.getByRole('button', { name: /^Open Notifications/ }))
+    expect(
+      scrolled.filter((l) => l === 'Security alerts'),
+      'the link asked again shows it again',
+    ).toHaveLength(2)
+  })
+
+  it('links each Labs switch that is on to its own section, as one line', async () => {
+    const s = settings()
+    renderSettings({ section: 'labs', current: s })
+
+    const labs = within(screen.getByRole('region', { name: 'Labs' }))
+    expect(labs.getByRole('switch', { name: 'Security alerts (beta)' })).toHaveAccessibleDescription(
+      'Open security alerts, grouped by what fixes them. Still being built.',
+    )
+    expect(labs.queryByRole('button', { name: 'Settings → Security' }), 'not while it is off').not.toBeInTheDocument()
+
+    await userEvent.click(labs.getByRole('button', { name: 'Settings → Autopilot' }))
+    expect(screen.getByRole('region', { name: 'Autopilot' })).toBeInTheDocument()
+
+    await openSection('Labs')
+    await userEvent.click(screen.getByRole('switch', { name: 'Security alerts (beta)' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Settings → Security' }))
+    expect(screen.getByRole('region', { name: 'Security' })).toBeInTheDocument()
+  })
+
   it('opens Labs, where Autopilot is turned on, when asked for Autopilot’s section while it is off', () => {
     renderSettings({ section: 'autopilot', current: autopilotOff() })
 

@@ -21,7 +21,7 @@ import { Spinner } from '../Spinner'
 import { SweepProgress } from '../security/SweepProgress'
 import { rowMatchClass, useSetting } from './match'
 import { everyWords, securitySweepDefault } from './RefreshingSection'
-import { Group, groupClass, Note, rowDescribedBy, SectionIntro, SettingRow, SwitchRow } from './rows'
+import { Group, groupClass, rowDescribedBy, SectionIntro, SettingRow, SwitchRow } from './rows'
 import type { SectionProps } from './types'
 
 export interface SecuritySectionProps extends SectionProps {
@@ -77,8 +77,7 @@ function LastSweep({ security }: { security: SecurityState | null }) {
           </button>
         }
       >
-        What the sweeps read on your clones and pinned repositories. Check now reads every list at once, those GitHub
-        said are off or refused included, as the Security tab’s does.
+        What the last sweep read, or how far the one under way has got. Check now reads every list again at once.
       </SectionIntro>
       <div data-testid="security-sweep" className="flex flex-col gap-1.5 text-xs text-muted">
         {sweeping ? (
@@ -131,8 +130,8 @@ function Unreadable({ status }: { status: SecurityStatus | null }) {
   return (
     <div className="flex flex-col gap-3">
       <SectionIntro title="What it couldn’t read">
-        Every list the last sweep couldn’t read, by repository, and why, including what you hid on the Security tab. Its
-        rows there show the alerts last listed, never none.
+        Each list the last sweep couldn’t read, and why, including the warnings you hid on the Security tab. Until a
+        list is read again, the tab shows the alerts it last listed.
       </SectionIntro>
       {items.length === 0 && scopes.length === 0 ? (
         <p className="text-xs text-muted">
@@ -217,7 +216,7 @@ export function SecuritySection({ settings: stored, onSaved, security, onOpenSet
         <SettingRow
           label="Check every"
           controlId={`${id}-every`}
-          description="How often a sweep reads the open alerts of your clones and pinned repositories again: about a point for every 50 repositories, and the scanning reads free while nothing changed."
+          description="How often a sweep reads the alerts of your clones and pinned repositories again: about a point for every 50 repositories, and the scanning reads are free while nothing changed. A change applies at once."
           error={errorFor('interval')}
         >
           <select
@@ -255,11 +254,11 @@ export function SecuritySection({ settings: stored, onSaved, security, onOpenSet
       <LastSweep security={security} />
       <Unreadable status={security?.status ?? null} />
       <div className="flex flex-col gap-3">
-        <SectionIntro title="Banners and prompts">They stay with every other banner and default prompt.</SectionIntro>
+        <SectionIntro title="Banners and prompts" />
         <Group>
           <LinkRow
             label="Banners"
-            description="Whether a new leaked secret, a new critical or high alert, and a fix’s alert closed each show a banner, in Settings → Notifications."
+            description="Whether a new leaked secret, a new critical or high alert, or a fix’s alert closed shows a banner."
             go="Open Notifications"
             onOpen={() => {
               onOpenSetting('notifications', 'Security alerts')
@@ -267,7 +266,7 @@ export function SecuritySection({ settings: stored, onSaved, security, onOpenSet
           />
           <LinkRow
             label="Prompts"
-            description="The prompt the Fix dialog starts with for each kind of alert, in Settings → Launching."
+            description="The prompt the Fix dialog starts with for each kind of alert."
             go="Open Launching"
             onOpen={() => {
               onOpenSetting('launching', 'Prompt for Dependabot alerts')
@@ -275,10 +274,6 @@ export function SecuritySection({ settings: stored, onSaved, security, onOpenSet
           />
         </Group>
       </div>
-      <Note>
-        A change applies at once: a sweep already due under the new interval starts straight away. Security alerts
-        (beta) itself is in Labs.
-      </Note>
     </div>
   )
 }
