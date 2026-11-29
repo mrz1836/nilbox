@@ -1,8 +1,8 @@
 # The Security tab
 
-[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`frontend`](README.md) · Code: [`frontend/src/components/security`](../../../frontend/src/components/security) · See also: [`internal/secalerts`](../secalerts.md)
+[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`frontend`](README.md) · Code: [`frontend/src/components/security`](../../../frontend/src/components/security) · See also: [`internal/secalerts`](../secalerts/README.md)
 
-The Security tab (Labs) shows what [`internal/secalerts`](../secalerts.md) read and decided: Go
+The Security tab (Labs) shows what [`internal/secalerts`](../secalerts/README.md) read and decided: Go
 groups the alerts into cards, sets each repository's row's state and context, counts the badge,
 and orders every list; the window words it, filters it, and decides nothing. Off, as on a fresh
 install and until the settings load (`securityOn`, the settings' `security.enabled`), the window
@@ -43,7 +43,8 @@ or the secret's type), and `is:secret` and `is:dev` keep the cards they name; `r
 `scope:`, and `is:todo` keep only a card's rows that match, and the card while one does, its
 counts recounted over them (`countStates`) so its line sums what it shows; words
 match the card's title, its advisory's IDs and summary, its rule, its secret's type, and its
-rows' repositories, files, and messages. A section left with no card drops. Its suggestions are
+rows' repositories, files, and messages, and what a clone requires on a row the clones alone
+raise. A section left with no card drops. Its suggestions are
 the query module's (`suggest`), over the list's cards.
 
 A card asked for elsewhere (a row of the menu bar's Security group, by its key in
@@ -76,9 +77,29 @@ forward); and its menu: the inbox's snooze lengths, Dismiss on this Mac, Bring b
 aside, and Open on GitHub. In the Level and Recent orders it sets the whole card aside, its
 advisory or rule on every repository; a card of one repository, as the Repo and Org orders show
 them (`perRepo`), sets that repository's alerts aside alone, and its toast says where
-(`setAsideOf`). Its Bring back brings back what put it there (`broughtBackOf`): the card, set
-aside whole, or each of its alerts set aside alone; with neither, it offers none. Leaked secrets
-come first in every order, as Go orders them.
+(`setAsideOf`), and one of a row the clones alone raise, which has no alert of its own, offers
+no snooze or dismiss there (the whole card's stay in the Level and Recent orders). Its Bring back
+brings back what put it there (`broughtBackOf`): the card, set aside whole, or each of its alerts
+set aside alone; with neither, it offers none. Leaked secrets come first in every order, as Go
+orders them.
+
+**The blast radius.** A Go advisory's card also lists the rows the clones alone raise
+([internal/secalerts](../secalerts/blast-radius.md)), each with `row.blast`: one with no
+alert of it reads **No alert, but the clone requires 0.30.0** (`blastLine`, the version without
+go.mod's `v`) beside a **No alert** tag, whose title says whether Dependabot's alerts are off
+there (its `read`, `disabled`) or GitHub hasn't raised it, and is to do like any other row, its
+Fix… included; one whose alert GitHub closed while its clone is behind reads **Fixed on GitHub ·
+your clone is behind** (the `behind` state, **Clone behind**), offers no Fix…, and stays off the
+card's track (`cardTrack` follows the fixes alone). Such a row has no alert's age. Its drawer
+(`BlastItem`) says GitHub raised no alert there, or closed it, lists each `go.mod` that requires
+the package (its module and version, `indirect`, the range it is in, the first version that
+fixes it), says what was read (`origin/main` in the clone, asking GitHub nothing) and, for one
+behind, that fetching clears it, and opens the advisory's page. Once its fix merged it reads
+**#41 merged · clears once your clone has fetched it** (`contextLine`'s `clone`), not waiting for
+GitHub. Under the rows, the card says what it learned of the clones without an alert
+(`cardBlastLines`): how many were checked, from origin's default branch, with no request; the
+repositories with no clone, which aren't checked; the clones that couldn't be told; and a range
+it can't read. How to read's sample card holds such a row.
 
 `SecurityRow.tsx`'s `SecurityRowLine` is a repository's row, as the Worktrees view's rows are: its
 state, its repository (pinned marked, **Not cloned** with **Clone it** for a pinned repository
@@ -121,11 +142,15 @@ repository's launch settings. It is the launch options' own frame (`LaunchFrame`
 
 1. **The repositories**, in the merged-branches dialog's style (`useTicks`, a box per row ticked by
    a rule, a count of the ticked): each row's box, its repository, its state (`StateTag`) and what
-   is happening there, and its version (`alertWhere`). Ticked to start: to do and Dependabot
-   couldn't (`fixRows`), and the repository whose own Fix… opened the dialog. Held, never ticked,
-   each with why: an agent or a routine on it now (a fix's session, one on the related pull
-   request), Dependabot's pull request open, a merge GitHub is still closing the alert after, a
-   secret to resolve. Unticked but tickable, each with why: snoozed, dismissed, and a fix under
+   is happening there, and its version (`alertWhere`, or `blastWhere` for a row the clones alone
+   raise, "go.mod requires 0.30.0"). Each launch names its row's first alert (`FixRow.key`), or,
+   for a row with none, the row's own key (`row.blast.key`), which Go reads as that advisory on
+   that repository. Ticked to start: to do and Dependabot couldn't (`fixRows`), and the
+   repository whose own Fix… opened the dialog. Held, never ticked, each with why: an agent or a
+   routine on it now (a fix's session, one on the related pull request), Dependabot's pull
+   request open, a merge GitHub is still closing the alert after (for a row with no alert, a
+   merge its clone hasn't fetched), a secret to resolve, and a clone behind an alert GitHub
+   closed ("Fixed on GitHub: fetch your clone, and the row clears"). Unticked but tickable, each with why: snoozed, dismissed, and a fix under
    way that may never close the alert, the fix's pull request open, a bump, or a merge GitHub
    hasn't closed it after in a day (`fixable`). A repository Go says can't launch
    (`RepoTarget.problem`: archived, read access only, or what couldn't be read of it) or can't be
@@ -197,7 +222,8 @@ tab's share of GraphQL and REST in one line once it spent something (`securitySh
 ## Tests
 
 `lib/security.test.ts` and `lib/securityFilter.test.ts` test the words, the edge, the track, the
-lookups, and every filter key, and `lib/securityFix.test.ts` the Fix dialog's rules;
+lookups, every filter key, and a row the clones alone raise, and `lib/securityFix.test.ts` the Fix
+dialog's rules, such a row's key and its clone behind held;
 `SecurityView.test.tsx` the lists, the order, triage with Undo, the empty state, what can't be
 read, the filter, a card asked for, Clone it, How to read, the Fix dialog opening (from the Repo
 order too), Fix checks, a row as its fix moves from its session to gone, and Check now;
@@ -205,8 +231,10 @@ order too), Fix checks, a row as its fix moves from its session to gone, and Che
 count on the button, the launches in turn with their alerts (the second waiting for the first), a
 hold, a busy clone, and a failed clone on their rows, the batch stopped by closing and its toast,
 the rows that didn't start opened again, a fix left unrecorded, mixed agents with and without one
-chosen, a repository cloned first, the preview, and the secret's revoke box in each validity; `SecurityCard.test.tsx` the card's anatomy and every row's context in its
-drawer; `SecurityChip.test.tsx`, `card/CompactRow.test.tsx`, and `review/ReviewHeader.test.tsx` the chip; `LabsSection.test.tsx`
+chosen, a repository cloned first, the preview, the secret's revoke box in each validity, and a
+row with no alert launched by its own key beside a clone behind held; `SecurityCard.test.tsx` the
+card's anatomy, every row's context in its drawer, and the rows the clones alone raise, their
+drawer, the card's word on the clones, and a card of one such row with no triage of its own; `SecurityChip.test.tsx`, `card/CompactRow.test.tsx`, and `review/ReviewHeader.test.tsx` the chip; `LabsSection.test.tsx`
 and `RefreshingSection.test.tsx` the settings; `useSecurity.test.tsx` the reads; and
 `App.security.test.tsx` the tab, its badge, the menu bar's and a banner's card, the chip's, and Fix
 checks found by its item.

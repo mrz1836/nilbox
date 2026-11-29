@@ -1,6 +1,10 @@
 # internal/secalerts
 
-[Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/secalerts`](../../internal/secalerts), [`internal/securityprefs`](../../internal/securityprefs) · See also: [The security reads](budget-and-github.md#security-alerts)
+[Docs](../../README.md) › [Architecture](../../README.md#architecture) · Code: [`internal/secalerts`](../../../internal/secalerts), [`internal/securityprefs`](../../../internal/securityprefs) · See also: [The security reads](../budget-and-github.md#security-alerts)
+
+**In this folder:**
+
+- [The blast radius](blast-radius.md)
 
 `internal/secalerts/` is the Security tab's core, behind a Labs switch that is off on every
 install: it reads every open Dependabot, code scanning, and secret scanning alert on the
@@ -9,10 +13,12 @@ by what fixes them, says on each repository's row what is already happening abou
 there, relates the inbox's pull requests to them, reads a repository again after a related
 merge, tells the user what is new or fixed through the notifications, and keeps the user's own
 triage, on this Mac alone. It writes nothing to GitHub, and never stores a secret. The window's
-tab and its Fix dialog are [the Security tab](frontend/security-tab.md), which launches each fix
-through the launcher ([a fix of a security alert](launcher.md)) and which records each one here
-as it starts (below); the blast radius is later work. This note says what the core does, and
-which of its tables those read and write.
+tab and its Fix dialog are [the Security tab](../frontend/security-tab.md), which launches each fix
+through the launcher ([a fix of a security alert](../launcher.md)) and which records each one here
+as it starts (below). A Go advisory's card also has a row for each clone with no alert of it
+whose `go.mod` requires a version it covers, from the clones alone ([the blast
+radius](blast-radius.md)). This note says what the core does, and which of its tables those
+read and write.
 
 ## The settings
 
@@ -109,6 +115,8 @@ A sweep reads, in order:
    when (`HeldUntil`). A rate limit stops the reads left for that sweep.
 4. **The clean-up** (`prune`): the alerts GitHub closed more than `ClosedKept` (30 days) ago, the
    snoozes that ended, and the triage of every card and alert no stored alert keys any more.
+5. **The clones' Go requirements**, while a Go advisory is open (`readRadius`, [the blast
+   radius](blast-radius.md)): none read, and none kept, while none is.
 
 A re-read after a related merge (below) is a sweep too (`sweepWith` with `only`), of those
 repositories alone, so it never syncs the set nor prunes.
@@ -305,13 +313,14 @@ applies is listed, in the order of `RowState`; the first sets the row's `State` 
 | `bumped` | another pull request bumps the package past the first patched version | `Pull` with `BumpsTo` ("#45 bumps it to 0.31.0") |
 | `waiting` | a related pull request merged, the alert open: waiting for GitHub (code scanning: for the next analysis) | `Pull` with `MergedAt`; `StillWaiting` a day (`WaitingFor`) after the merge |
 | `resolve` | a secret's related pull request merged: a secret never closes on a merge, so its last step is **Resolve on GitHub** | `Pull` |
+| `behind` | a row the clones alone raise on a repository whose alert of the advisory GitHub closed, its clone still requiring a version it covers ([the blast radius](blast-radius.md)) | none |
 | `dependabot-failed` | Dependabot said it couldn't open a pull request | `DependabotError`, its own words |
 | `snoozed`, `dismissed` | the user's triage, where it puts the row | `SnoozedUntil` |
 | `todo` | nothing above | none |
 
 `RowState.Ticked` is `todo` and `dependabot-failed`, which the Fix dialog ticks; `Asks` adds
 `resolve`, which the badge and the menu bar count, since only the user can resolve a secret on
-GitHub. A fix's session stops counting once its pull request merged, and a merge waiting comes
+GitHub. `behind` is neither: fetching the clone clears it. A fix's session stops counting once its pull request merged, and a merge waiting comes
 before Dependabot couldn't, so a fix that merged never reads as to do again.
 
 ## Fixes launched
@@ -346,6 +355,14 @@ from the branch), **PR open** once the session ended, **Waiting for GitHub** fro
 on, **Still waiting**), and gone once a complete read no longer lists the alert, the fix resolved
 in that read's transaction; a secret's merged fix reads **Resolve on GitHub** until someone
 resolves it there. A session that ended with no pull request leaves the row to do again.
+
+## The blast radius
+
+A Go advisory's card also has a row for each clone in the set with no alert of it whose
+`go.mod`, at origin's default branch, requires its module at a version it covers, from the
+clones alone, asking GitHub nothing; a repository whose alert of it GitHub closed while its
+clone still requires one reads `behind`. How the clones are read and what it costs, the rows,
+and a fix of one are in [the blast radius](blast-radius.md).
 
 ## Fixes, and when each kind clears
 
@@ -489,7 +506,8 @@ Bound through `boundOptions`, each result's lists never nil (`internal/core/boun
 - `Snooze(ctx, targets, days)`, `Dismiss(ctx, targets)`, `Restore(ctx, targets) (View, error)`.
 - `SetSortOrder(ctx, order) (View, error)`: keeps the tab's order (above), returning the view in it.
 - `Related(ctx) (Related, error)`: the inbox's pull requests that relate to an alert (above).
-- `OpenAlert(ctx, key) (OpenAlert, error)`: the open alert with that key (`open.go`), whatever
+- `OpenAlert(ctx, key) (OpenAlert, error)`: the open alert with that key, or the row with that key
+  the clones alone raise ([the blast radius](blast-radius.md)) (`open.go`), whatever
   the user's triage set it aside as, with its card's part of it (`Advisory`, `Rule`, or `Secret`),
   its row's `Alert`, and `Sample` while a source stands in, or `Found` false for one not open, of a repository the sweep no longer
   reads, a generic secret while their switch is off, and any while the switch is off. It asks
@@ -499,7 +517,8 @@ Bound through `boundOptions`, each result's lists never nil (`internal/core/boun
 
 The view's `Badge`, each card's `States` and `Asks`, and each row's `State`, `Context`, `Lines`,
 and `StillWaiting` are the rows' context (above); a row's `Lines` and a card's `States` are never
-nil, and a context's parts are null when they don't apply.
+nil, and a context's parts are null when they don't apply. A card's `Blast` and a row's `Blast`
+are the blast radius's, null for the rest, their lists never nil.
 
 The closed sets are named string types, all their constants in `enums.go`: `Kind`, `Severity`,
 `List`, `Capability`, `Read`, `Scope`, `Validity`, `PullState`, `TargetOf`, `RowState`,
@@ -513,7 +532,7 @@ change).
 
 ## The menu bar
 
-The menu bar's Security group ([`internal/menubar`](menubar.md#the-security-group-securitygo))
+The menu bar's Security group ([`internal/menubar`](../menubar.md#the-security-group-securitygo))
 lists the cards the badge counts, worst first, in the tab's own order: core's `ShellSecurity`
 (the desktop shell's `Security`) reads them from `Cards` (`securityMenu`: each named by what
 fixes it, the package, the tool and rule, or the secret's type, with the repositories whose rows
@@ -533,17 +552,19 @@ cards, opens the tab.
 A build from source can stand another source of alerts in for the Service's own (`source.go`):
 `StandIn(ctx, s, src)`, a function, not a bound method, so the window never reaches it. A
 `Source` is a database of its own, migrated as the app's is, and what reads GitHub, the
-repositories, the inbox's pull requests, the sessions, and Autopilot, plus the fixes to record
-in it (`Fix`, through `AddFix`, the query a launch will record its fix with). Every call of the
+repositories, the inbox's pull requests, the sessions, Autopilot, and the clones' Go
+requirements, plus the fixes to record in it (`Fix`, through `AddFix`, the query a launch will
+record its fix with). Every call of the
 Service holds its source to read for as long as it runs (`swap`, an RWMutex; a sweep holds it
 from start to end), and `StandIn` holds it to write as it changes the source, so no call ever
 reads one source and writes the other; it forgets what the Service held of the source it
-leaves (the last sweep's time and error, what its views related), and tells the window the tab
+leaves (the last sweep's time and error, what its views related, the clones' Go requirements
+it read), and tells the window the tab
 changed, nothing found or closed. A source standing in tells no notice, so no banner or entry
 in the history names one of its alerts; `nil` puts the Config's own back, the user's tables
 exactly as they were. The tab's order and the settings are the user's whichever source is in.
 The inspector's sample alerts (`internal/devtools`, [`magex
-inspect:security`](../development/inspector.md)) are such a source, and a repoguard test
+inspect:security`](../../development/inspector.md)) are such a source, and a repoguard test
 (`TestOnlyTheInspectorStandsSampleAlertsIn`) keeps every other caller of `StandIn` out, since
 every release compiles secalerts.
 
@@ -568,13 +589,15 @@ secalerts declares its narrow interfaces, which `internal/core/adapters_secalert
 `GitHub` (`secalertsGitHub`, the shared client with the borrowed token; a build from source can
 stand fixtures in for it), `Repos` (`secalertsRepos`), `Settings` (`securitySettings`), `Budget`
 (`secalertsBudget`), `Items` (`secalertsItems`), `Sessions` (`secalertsSessions`), `Routines`
-(`secalertsRoutines`), and `Notices` (`secalertsNotices`, its kinds mapped by
+(`secalertsRoutines`), `Manifests` (`secalertsManifests`, the Deps page's read of the clones,
+`goClones` converting it), and `Notices` (`secalertsNotices`, its kinds mapped by
 `securityNoticeKinds`, which `TestEverySecurityNoticeIsAKindOfNotification` holds to
 `notifyprefs.SecurityKinds`); core also hands it the inbox's merges (`securityOutcomes`), the
 clones the user makes (`securityClones`), the fixes the launcher starts (`launchAlerts`, through
 `RecordFix`), and the shell its cards (`ShellSecurity`). It never imports the launcher, the inbox, settings, the
 sessions, the worktrees, core, the desktop shell, the notifications or their kinds, Autopilot,
-localrepos, the budget, or the menu bar (`internal/repoguard/deps_test.go`);
+localrepos, the budget, the Deps page (manifests), or the menu bar
+(`internal/repoguard/deps_test.go`);
 `internal/securityprefs` is a leaf that imports only prefval.
 
 ## Tests
@@ -596,4 +619,11 @@ the sweep running, the switch's races, and a merge a sweep found read again 2 mi
 view, the status, or the log. `order_test.go` walks each order on fixed cards, and the kept
 order across a restart, a refused one, and a write that failed; `source_test.go` stands a source
 in, sweeps and triages it, and puts the user's own back, every row of the five tables as it was,
-no request to the user's GitHub, and no notice.
+no request to the user's GitHub, and no notice. `radius_test.go` walks the blast radius over a
+fake `Manifests`: the two kinds of row and their ticks, the badge, a clone with no clone, one at
+HEAD, one replaced, a range and a version that can't be read, only Go's advisories, a read only
+while one is open, no banner, the triage and the orders, the key, a row's fix from `RecordFix`
+through every state to resolved, and, with a GitHub that fails the test on any call, the read,
+the view, `OpenAlert`, `Related`, and `RecordFix` asking nothing; core's
+`adapters_radius_test.go` launches a row's fix through core's wiring to its `security_fixes` row
+and checks its bound shapes.

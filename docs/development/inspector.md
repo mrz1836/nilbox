@@ -63,14 +63,17 @@ refused, and the connection can't write besides.
 
 **Sample security alerts.** `magex inspect:security samples=on` stands sample alerts in for the
 Security tab's own (Labs), so the tab shows every kind of card and every state a row can be in
-with no real alert and no request to GitHub: five repositories, one pinned without a clone, so
+with no real alert and no request to GitHub: seven repositories, one pinned without a clone, so
 its rows say **Not cloned**; Dependabot alerts from critical to low, on runtime and development
 dependencies, one with Dependabot's pull request open (its checks failing), one Dependabot
 couldn't update, one another pull request bumps, merges waiting for GitHub (one still waiting
 after a day); code scanning alerts with a fix running in its worktree, a fix's pull request open,
 and one merged waiting for the next analysis; a leaked secret still active, one inactive whose
 fix merged, to resolve on GitHub, and a generic one; and a list GitHub refuses and one it
-refuses for want of a scope, so the tab says what it can't read. They are kept in a database of
+refuses for want of a scope, so the tab says what it can't read; and, from the clones alone, a
+Go advisory's blast radius: a clone with no alert that requires a version the advisory covers,
+and one behind an alert GitHub closed (with the switch off as they go in, Check now once after
+turning it on shows that one). They are kept in a database of
 their own in `devtools/`, never yours, and raise no banner; the tab shows them once **Security
 alerts (beta)** is on in Settings → Labs, whose first sweep reads them, or at once when it is on
 already. `samples=off` puts your own alerts back exactly as they were and removes the samples,

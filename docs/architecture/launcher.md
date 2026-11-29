@@ -161,7 +161,11 @@ its ID (`repoPrompt`: none, one that is gone, or one for items is `ErrNoRepoProm
 alerts: the request names the open alert it fixes by the Security tab's key
 (`RepoLaunchRequest.Alert`), which the launcher reads through its own `AlertReader`
 (`Config.Alerts`, core's `launchAlerts` over `secalerts.Service.OpenAlert`, so the launcher never
-imports secalerts: an `OpenAlert`, the alert's repository and its `prompts.Alert`). `launchAlert`,
+imports secalerts: an `OpenAlert`, the alert's repository and its `prompts.Alert`). The key is the
+reader's alone, so it may name a row the Security tab's blast radius raises with no alert of
+its own, that advisory on that repository (`dependabot:<owner/name>@<GHSA>`; see
+[internal/secalerts](secalerts/blast-radius.md)), which the reader reads, and the recorder
+records, as an alert's, with the same refusals here and no change to the launch. `launchAlert`,
 in `resolveRepo`, so each of the three, refuses in words (`uierr`): a prompt for alerts with no
 alert, and an alert with a prompt for repositories (`ErrNoAlert`); an alert that isn't open, or
 can't be read, as with no reader or the Security tab off (`ErrAlertGone`); one on another repository

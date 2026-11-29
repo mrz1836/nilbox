@@ -25,7 +25,7 @@ hour at most for each budget); `update_ready` (a new version ready to restart in
 available with Just tell me, told once per version); Autopilot's five, which `AutopilotKinds`
 lists in the same order: `autopilot_alert`, `autopilot_needs_you`, `autopilot_finished`,
 `autopilot_checks`, and `autopilot_problem`; and the Security tab's four (Labs, see
-[`internal/secalerts`](secalerts.md#notices)), which `SecurityKinds` lists in the same order:
+[`internal/secalerts`](secalerts/README.md#notices)), which `SecurityKinds` lists in the same order:
 `security_secret` (a newly leaked secret), `security_critical` (a new critical alert, never a
 secret), `security_high` (a new high one), and `security_fixed` (an alert a fix was launched for,
 closed on GitHub). `Kind.Valid` reports a kind of `Kinds`, `Kind.Autopilot` one of

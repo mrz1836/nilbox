@@ -182,7 +182,8 @@ before changing it.
 | [`internal/statusprefs`](architecture/statusprefs.md) | The service status catalog and what the user watches                                         |
 | [`internal/svcstatus`](architecture/svcstatus.md)    | Follows GitHub's, Claude's, and OpenAI's status pages                                         |
 | [`internal/milestones`](architecture/milestones.md)  | The log of the inbox at nil: the streak, the achievements, and confetti at most once a day    |
-| [`internal/secalerts`](architecture/secalerts.md)    | The Security tab's alerts (Labs): the sweep, the capability cache, the cards, triage, and fixes |
+| [`internal/secalerts`](architecture/secalerts/README.md)    | The Security tab's alerts (Labs): the sweep, the capability cache, the cards, triage, and fixes |
+| [The blast radius](architecture/secalerts/blast-radius.md) | A Go advisory's other clones that require a version it covers, from the clones alone   |
 | [`internal/notify`](architecture/notify.md)          | The app's own notifications: the history, gathering, and the native banners           |
 | [`internal/notifyprefs`](architecture/notifyprefs.md) | The notification kinds, and their banner switches                                        |
 
@@ -307,7 +308,7 @@ before changing it.
 | `internal/prefs`, `internal/prefs/prefval`, `internal/settings` | `CLAUDE.md`'s [Data layer](../CLAUDE.md#data-layer), and the package docs          |
 | `internal/uierr`                                     | `CLAUDE.md`'s [Logging and errors](../CLAUDE.md#logging-and-errors), and the package doc      |
 | `internal/repoguard`                                 | `CLAUDE.md`'s [Rules every change keeps](../CLAUDE.md#rules-every-change-keeps), and the package doc |
-| `internal/securityprefs`                             | [`internal/secalerts`](architecture/secalerts.md)                                             |
+| `internal/securityprefs`                             | [`internal/secalerts`](architecture/secalerts/README.md)                                             |
 | `internal/snooze` | The package doc; what it does in [Snooze, dismiss, and pin](guide/snooze-dismiss-pin.md) |
 | `internal/appdata`, `internal/logging`, `internal/timing` | The package docs; where the app keeps its files in [Data location](guide/data-location.md) |
 

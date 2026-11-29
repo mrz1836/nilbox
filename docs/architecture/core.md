@@ -9,7 +9,7 @@ release, hooks, repository scripts, the Deps page ([internal/manifests](manifest
 the mirror of the user's GitHub notifications, the
 backup of the user's setup, the service status check, the first-run setup, the app's updates,
 Autopilot's routines, [Describe it](describeit.md), and the Security tab's alerts
-([internal/secalerts](secalerts.md), whose GitHub, repositories, settings, budget, the inbox's
+([internal/secalerts](secalerts/README.md), whose GitHub, repositories, settings, budget, the inbox's
 pull requests, the sessions running, Autopilot, and notices `adapters_secalerts.go` adapts, which
 also hands it the inbox's merges as the last sink of `outcomesFanOut` and the shell its cards
 for the menu bar's Security group, `ShellSecurity`).

@@ -286,7 +286,7 @@ that before changing the package, and put new design detail there, never here
   and OpenAI's status pages.
 - [`internal/milestones`](docs/architecture/milestones.md): the log of the inbox at
   nil: the streak, the achievements, and confetti at most once a day.
-- [`internal/secalerts`](docs/architecture/secalerts.md): the Security tab's alerts (Labs).
+- [`internal/secalerts`](docs/architecture/secalerts/README.md): the Security tab's alerts (Labs).
 
 **The sheets**
 

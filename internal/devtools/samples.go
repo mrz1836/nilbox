@@ -18,7 +18,7 @@ import (
 
 // The Security tab's sample alerts: a stand-in for everything the tab reads, so a build
 // from source shows every kind of card and every state a row can be in without a real
-// alert, and without a request to GitHub. Five repositories, four of them cloned and one pinned
+// alert, and without a request to GitHub. Seven repositories, six of them cloned and one pinned
 // without a clone; Dependabot alerts from critical to low, on runtime and development
 // dependencies, one with Dependabot's pull request open (its checks failing), one that
 // Dependabot couldn't update, one another pull request bumps, merges waiting for GitHub;
