@@ -23,6 +23,6 @@ while focus isn't in a field or on a control; Escape never skips.
 | **Finish** | Throws confetti (unless [Celebrations](inbox-nil.md) is quiet or off), prints a `go test`-style log of the setup with a **Fix** beside whatever needs attention, previews the inbox, shows [how to read a card](inbox-cards.md) (a sample card and the key to its colors and symbols), and opens it with **Open my inbox**, in the footer every step's **Continue** sits in, which stays at the bottom of the window while a step taller than it scrolls |
 
 macOS asks to allow banners only once the setup ends, or from its Notifications step, never
-the moment the window opens. **Skip setup** ends it at any step. **Settings → About → Run
+the moment the window opens. **Skip setup** ends it at any step before **Finish**. **Settings → About → Run
 setup again** opens it from Welcome, every step showing what is set already, so it doubles as
 a check of your setup.

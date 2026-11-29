@@ -251,11 +251,12 @@ export function FinishStep({
       </div>
 
       {/* The way out is the other steps' footer, held at the bottom of the page while the
-          log and the guide scroll under it, so it is in view at any window size. */}
+          log and the guide scroll under it, so it is in view at any window size, its button
+          the larger one the end of the setup has. */}
       <StepFooter>
-        <button type="button" onClick={onDone} className={`${primaryButtonClass} ml-auto`}>
+        <button type="button" onClick={onDone} className={`${primaryButtonClass} ml-auto px-5 py-2 text-base`}>
           Open my inbox
-          <ChevronRightIcon className="size-3.5" />
+          <ChevronRightIcon className="size-4" />
         </button>
       </StepFooter>
 

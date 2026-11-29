@@ -33,6 +33,7 @@ open again. It reaches nothing else, and the boundary test keeps it from the inb
 settings, the store, the runs, and the backup, which core adapts.
 
 The window draws it in `frontend/src/components/setup/` (`SetupView`, a step per component), each
-step's Back and Continue, and Finish's Open my inbox, in one footer (`StepFooter`) after the
-step's content, which sticks to the bottom of the page while a step taller than the window
-scrolls, so the way on is always in view.
+step's Back and Continue, and Finish's Open my inbox (the larger button the end of the setup has),
+in one footer (`StepFooter`) after the step's content, which sticks to the bottom of the page
+while a step taller than the window scrolls, so the way on is always in view. The top bar's Skip
+setup shows on every step but Finish, which leaves nothing to skip.

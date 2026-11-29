@@ -79,9 +79,9 @@ export interface SetupViewProps {
 const interactive = 'button, a, input, textarea, select, summary, [role="button"], [contenteditable="true"], dialog'
 
 // SetupView is the first-run setup, over the whole window: a draggable top bar with the
-// logo, where the user stands, and Skip setup; a bar of segments, one per step; a rail of
-// the steps, each reached one a way back to it; and the step itself, its heading, its
-// lead, what it sets, and Back and Continue. Enter continues while focus isn't in a field
+// logo, where the user stands, and Skip setup (until Finish, which leaves nothing to skip);
+// a bar of segments, one per step; a rail of the steps, each reached one a way back to it;
+// and the step itself, its heading, its lead, what it sets, and Back and Continue. Enter continues while focus isn't in a field
 // or on a control; Escape never skips. Every choice is saved as it is made, through the
 // settings' own setters, and the step too, so a quit part way through comes back to it.
 // The window beneath is inert while it shows (App).
@@ -249,15 +249,18 @@ export default function SetupView(props: SetupViewProps) {
         <p className="min-w-0 truncate text-body font-medium text-muted" data-testid="setup-progress">
           {progressText(step, toolsShown)}
         </p>
-        <button
-          type="button"
-          onClick={() => {
-            setSkipping(true)
-          }}
-          className={`${quietButtonClass} ml-auto shrink-0 [--wails-draggable:no-drag]`}
-        >
-          Skip setup
-        </button>
+        {/* At Finish there is nothing left to skip. */}
+        {step !== 'finish' && (
+          <button
+            type="button"
+            onClick={() => {
+              setSkipping(true)
+            }}
+            className={`${quietButtonClass} ml-auto shrink-0 [--wails-draggable:no-drag]`}
+          >
+            Skip setup
+          </button>
+        )}
       </div>
 
       <div

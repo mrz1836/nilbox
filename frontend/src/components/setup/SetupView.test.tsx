@@ -305,12 +305,15 @@ describe('SetupView', () => {
     const open = await screen.findByRole('button', { name: 'Open my inbox' })
     expect(open.closest('[data-step-footer]')).toHaveClass('sticky', 'bottom-0')
     expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Skip setup' }), 'nothing is left to skip').not.toBeInTheDocument()
   })
 
   it('holds Back and Continue in that footer on the other steps', async () => {
     render(<Harness start="agents" />)
 
     const footer = (await screen.findByRole('button', { name: 'Back' })).closest('[data-step-footer]')
+
+    expect(screen.getByRole('button', { name: 'Skip setup' })).toBeInTheDocument()
 
     expect(footer).toHaveClass('sticky', 'bottom-0')
     expect(within(footer as HTMLElement).getByRole('button', { name: 'Continue' })).toBeInTheDocument()

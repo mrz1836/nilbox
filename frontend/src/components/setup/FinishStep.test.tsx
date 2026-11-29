@@ -98,6 +98,7 @@ describe('FinishStep', () => {
 
     expect(footer).not.toBeNull()
     expect(footer).toHaveClass('sticky', 'bottom-0', 'border-t', 'bg-background')
+    expect(open, 'the larger button the end of the setup has').toHaveClass('px-5', 'py-2', 'text-base')
     expect(footer?.parentElement).toBe(screen.getByRole('heading', { name: 'You’re all set' }).closest('section'))
     expect(footer?.nextElementSibling ?? null).toBeNull()
   })
