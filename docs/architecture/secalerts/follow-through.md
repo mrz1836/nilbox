@@ -51,7 +51,9 @@ GitHub**, never to do, and its merge counts as newly merged, so it is recorded i
 or closed is final and read by number no more; one GitHub can't find keeps its last state, and
 an error about it leaves the read whole (`github.RepoAlerts.Pulls`). A closed alert's is never
 kept: one GitHub opens again, as when a revert brings the vulnerable version back, is to do
-again until Dependabot or a fix acts on it, never its old merge waiting for GitHub.
+again until Dependabot or a fix acts on it, never its old merge waiting for GitHub: the read that
+finds it open forgets its card's merges on that repository at once (`forgetReopenedMerges`), before
+any clean-up, unless an alert of the card there never closed, which they still wait for.
 
 ## Re-reads after a merge
 

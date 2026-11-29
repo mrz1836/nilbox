@@ -226,7 +226,7 @@ showing, never closed.
   JSON object), and the keys of the cards it relates to (`cards`, a JSON array): a row reads it
   merged until its alert closes, across a restart, and a bump that left the inbox with its merge
   is known only here. The full sweep's clean-up forgets one once no card it relates to has an
-  alert open on its repository.
+  alert open on its repository, and a read forgets a reopened alert's at once.
 - `security_triage`: a card or an alert snoozed until a time or dismissed (exactly one), and, for
   a card, the keys of the alerts it held then (`alerts`, a JSON array).
 

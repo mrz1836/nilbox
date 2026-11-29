@@ -16,3 +16,10 @@ ON CONFLICT (repo_owner, repo_name, number) DO NOTHING;
 -- DeleteMerge forgets a merge no card it relates to has an alert open for any more.
 DELETE FROM security_merges
 WHERE repo_owner = sqlc.arg(repo_owner) AND repo_name = sqlc.arg(repo_name) AND number = sqlc.arg(number);
+
+-- name: SetMergeCards :exec
+-- SetMergeCards records the keys of the cards a merge still relates to, once one of them
+-- no longer waits for it, as once GitHub opened its alert again.
+UPDATE security_merges
+SET cards = sqlc.arg(cards)
+WHERE repo_owner = sqlc.arg(repo_owner) AND repo_name = sqlc.arg(repo_name) AND number = sqlc.arg(number);

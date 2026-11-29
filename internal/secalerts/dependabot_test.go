@@ -41,6 +41,7 @@ func TestDependabotsPullRequestIsFollowedFromOpenToMergedToGone(t *testing.T) {
 	assert.NotContains(t, queries[0], "pullRequest(number:", "no pull request known before the first read")
 
 	// Still named and open: the read asks #2 by its number too, an object, no connection.
+	r.gh.setGQL(exampleRepo(), withNumberedPulls(named(dependabotPull(2, "OPEN", "")), numberedPull(2, "OPEN", "", "PENDING")))
 	r.sweep(t)
 
 	queries, _ = r.gh.sent()
@@ -293,10 +294,10 @@ func TestAReopenedAlertKeepsNoneOfItsOldPullRequest(t *testing.T) {
 	unnamed := listedWith(true, 1, false, depAlertWith(1, netGHSA, "HIGH", netPackage, "RUNTIME", "null"))
 
 	r.gh.setGQL(exampleRepo(), listedWith(true, 1, false,
-		depAlertWith(1, netGHSA, "HIGH", netPackage, "RUNTIME", dependabotPull(2, "OPEN", ""))))
+		depAlertWith(1, netGHSA, "HIGH", netPackage, "RUNTIME", dependabotPull(3, "OPEN", ""))))
 	r.sweep(t)
 
-	r.gh.setGQL(exampleRepo(), withNumberedPulls(unnamed, numberedPull(2, "MERGED", "2026-11-29T04:58:11Z", "")))
+	r.gh.setGQL(exampleRepo(), withNumberedPulls(unnamed, numberedPull(3, "MERGED", "2026-11-29T04:58:11Z", "")))
 	r.sweep(t)
 	require.Equal(t, RowWaiting, rowOf(t, r.cards(t), key, exampleRepo()).State)
 
@@ -313,4 +314,83 @@ func TestAReopenedAlertKeepsNoneOfItsOldPullRequest(t *testing.T) {
 	assert.Equal(t, RowToDo, row.State, "to do again, never its old merge waiting for GitHub")
 	assert.Nil(t, row.Alerts[0].DependabotPull, "the closed alert's pull request isn't kept")
 	assert.False(t, row.StillWaiting)
+}
+
+// mergedAndRecorded has r's Dependabot #2, which alert 1 of netGHSA on example-repo named,
+// merge, as the read of it by number says, the others of nodes listed beside it, and
+// records the merge in security_merges, as the Sweeper does.
+func (r *rig) mergedAndRecorded(t *testing.T, nodes ...string) {
+	t.Helper()
+
+	var merged []MergedPull
+
+	r.svc.onMerged = func(pulls []MergedPull) { merged = append(merged, pulls...) }
+
+	r.gh.setGQL(exampleRepo(), listedWith(true, 1+len(nodes), false, append([]string{
+		depAlertWith(1, netGHSA, "HIGH", netPackage, "RUNTIME", dependabotPull(2, "OPEN", "")),
+	}, nodes...)...))
+	r.sweep(t)
+
+	r.gh.setGQL(exampleRepo(), withNumberedPulls(listedWith(true, 1+len(nodes), false, append([]string{
+		depAlertWith(1, netGHSA, "HIGH", netPackage, "RUNTIME", "null"),
+	}, nodes...)...), numberedPull(2, "MERGED", "2026-11-29T04:58:11Z", "")))
+	r.sweep(t)
+
+	_, err := r.svc.relatedMerges(t.Context(), merged)
+	require.NoError(t, err)
+	require.Equal(t, []int64{2}, testutil.Column[int64](t, r.svc.db, `SELECT number FROM security_merges`))
+}
+
+func TestAnAlertReopenedBeforeTheCleanUpIsToDoAtOnce(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	key := "dependabot:" + netGHSA
+
+	r.mergedAndRecorded(t)
+
+	// GitHub closes the alert, as a re-read after the merge finds, which never prunes: the
+	// merge is still recorded.
+	r.gh.setGQL(exampleRepo(), listedRepo(true))
+	_, err := r.svc.reread(t.Context(), []rereadRepo{{repo: exampleRepo(), kinds: []Kind{KindDependabot}}})
+	require.NoError(t, err)
+	require.Empty(t, r.cards(t).Open)
+	require.Len(t, testutil.Column[int64](t, r.svc.db, `SELECT number FROM security_merges`), 1)
+
+	// GitHub opens it again before any clean-up: the read that finds it open forgets the merge.
+	r.gh.setGQL(exampleRepo(), listedWith(true, 1, false,
+		depAlertWith(1, netGHSA, "HIGH", netPackage, "RUNTIME", "null")))
+	_, err = r.svc.reread(t.Context(), []rereadRepo{{repo: exampleRepo(), kinds: []Kind{KindDependabot}}})
+	require.NoError(t, err)
+
+	row := rowOf(t, r.cards(t), key, exampleRepo())
+	assert.Equal(t, RowToDo, row.State, "to do at once, never the old merge waiting for GitHub")
+	assert.Empty(t, row.Pulls)
+	assert.Empty(t, testutil.Column[int64](t, r.svc.db, `SELECT number FROM security_merges`), "the merge is forgotten")
+}
+
+func TestAMergeStillWaitsForAnAlertOfItsCardThatNeverClosed(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	key := "dependabot:" + netGHSA
+	second := depAlertWith(4, netGHSA, "HIGH", netPackage, "RUNTIME", "null")
+	r.mergedAndRecorded(t, second)
+
+	// GitHub closes alert 4 alone, then opens it again; alert 1 never closed.
+	stillOpen := withNumberedPulls(listedWith(true, 1, false, depAlertWith(1, netGHSA, "HIGH", netPackage, "RUNTIME", "null")),
+		numberedPull(2, "MERGED", "2026-11-29T04:58:11Z", ""))
+	r.gh.setGQL(exampleRepo(), stillOpen)
+	r.sweep(t)
+
+	both := stillOpen
+	both.data = withNumberedPulls(listedWith(true, 2, false,
+		depAlertWith(1, netGHSA, "HIGH", netPackage, "RUNTIME", "null"), second),
+		numberedPull(2, "MERGED", "2026-11-29T04:58:11Z", "")).data
+	r.gh.setGQL(exampleRepo(), both)
+	r.sweep(t)
+
+	assert.Equal(t, RowWaiting, rowOf(t, r.cards(t), key, exampleRepo()).State,
+		"the merge still waits for the alert that never closed")
+	assert.Equal(t, []int64{2}, testutil.Column[int64](t, r.svc.db, `SELECT number FROM security_merges`))
 }

@@ -225,11 +225,107 @@ func reconcile(
 		delete(was, int64(row.number))
 	}
 
+	if err = forgetReopenedMerges(ctx, q, r, kind, rows, stored); err != nil {
+		return tally{}, err
+	}
+
 	if complete {
 		out.closed, err = closeUnlisted(ctx, q, r, kind, was, owns, now)
 	}
 
 	return out, err
+}
+
+// forgetReopenedMerges forgets, through q, the merges recorded for the cards on r of the
+// alerts of kind rows, a read, lists open that were stored closed: GitHub opened them again
+// after the merge (a revert brought the vulnerable version back, say), so the merge waits
+// for nothing any more and the row is to do at once, never waiting until the clean-up. A
+// card with an alert there stored open keeps its merges, which still wait for that one.
+func forgetReopenedMerges(
+	ctx context.Context, q *queries.Queries, r repo.Name, kind Kind, rows []alertRow, stored []queries.ListRepoAlertsRow,
+) error {
+	before := make(map[int64]queries.ListRepoAlertsRow, len(stored))
+	waiting := map[string]bool{}
+
+	for _, a := range stored {
+		before[a.Number] = a
+
+		if a.State == stateOpen {
+			waiting[cardKey(kind, a.GroupKey, r, int(a.Number))] = true
+		}
+	}
+
+	reopened := map[string]bool{}
+
+	for _, row := range rows {
+		was, ok := before[int64(row.number)]
+		if key := cardKey(kind, row.group, r, row.number); ok && was.State != stateOpen && !waiting[key] {
+			reopened[key] = true
+		}
+	}
+
+	if len(reopened) == 0 {
+		return nil
+	}
+
+	return dropMergeCards(ctx, q, r, reopened)
+}
+
+// dropMergeCards has every merge recorded on r, through q, relate to none of the cards
+// keyed in drop, forgetting one left relating to none.
+func dropMergeCards(ctx context.Context, q *queries.Queries, r repo.Name, drop map[string]bool) error {
+	merges, err := q.ListMerges(ctx)
+	if err != nil {
+		return fmt.Errorf("read the merges seen: %w", err)
+	}
+
+	for _, m := range merges {
+		if repoOf(m.RepoOwner, m.RepoName).Key() != r.Key() {
+			continue
+		}
+
+		keys, decodeErr := store.DecodeJSON[[]string](m.Cards)
+		if decodeErr != nil {
+			return fmt.Errorf("read the merge of %s#%d: %w", r, m.Number, decodeErr)
+		}
+
+		kept := slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return drop[k] })
+		if err = keepMergeCards(ctx, q, m, len(keys), kept); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// keepMergeCards records, through q, that merge m, which related to had cards, relates to
+// kept alone: unchanged when it lost none, forgotten when it relates to none.
+func keepMergeCards(ctx context.Context, q *queries.Queries, m queries.SecurityMerge, had int, kept []string) error {
+	switch {
+	case len(kept) == had:
+		return nil
+	case len(kept) == 0:
+		err := q.DeleteMerge(ctx, queries.DeleteMergeParams{RepoOwner: m.RepoOwner, RepoName: m.RepoName, Number: m.Number})
+		if err != nil {
+			return fmt.Errorf("forget the merge of %s/%s#%d: %w", m.RepoOwner, m.RepoName, m.Number, err)
+		}
+
+		return nil
+	default:
+		cards, err := store.EncodeJSON(kept)
+		if err != nil {
+			return err
+		}
+
+		err = q.SetMergeCards(ctx, queries.SetMergeCardsParams{
+			Cards: cards, RepoOwner: m.RepoOwner, RepoName: m.RepoName, Number: m.Number,
+		})
+		if err != nil {
+			return fmt.Errorf("record the merge of %s/%s#%d: %w", m.RepoOwner, m.RepoName, m.Number, err)
+		}
+
+		return nil
+	}
 }
 
 // listedAgain is what row, an alert of kind on r a read listed open, changed, stored as was

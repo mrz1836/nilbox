@@ -99,3 +99,28 @@ func (q *Queries) ListMerges(ctx context.Context) ([]SecurityMerge, error) {
 	}
 	return items, nil
 }
+
+const setMergeCards = `-- name: SetMergeCards :exec
+UPDATE security_merges
+SET cards = ?1
+WHERE repo_owner = ?2 AND repo_name = ?3 AND number = ?4
+`
+
+type SetMergeCardsParams struct {
+	Cards     string
+	RepoOwner string
+	RepoName  string
+	Number    int64
+}
+
+// SetMergeCards records the keys of the cards a merge still relates to, once one of them
+// no longer waits for it, as once GitHub opened its alert again.
+func (q *Queries) SetMergeCards(ctx context.Context, arg SetMergeCardsParams) error {
+	_, err := q.db.ExecContext(ctx, setMergeCards,
+		arg.Cards,
+		arg.RepoOwner,
+		arg.RepoName,
+		arg.Number,
+	)
+	return err
+}
