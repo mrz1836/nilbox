@@ -52,7 +52,11 @@ from a card's menu, under **Inbox actions → Pin or mute repository**, which of
 repository and its org, or in **Settings → Repositories → Pinned and muted**, which lists every
 rule, each org first and then its repositories, with **Pinned** or **Muted** to switch and **✕**
 to take it off, above a field that adds one (an org such as `acme-org`, a repository such as
-`acme-org/example-repo`, or a link to either on GitHub).
+`acme-org/example-repo`, or a link to either on GitHub). The field suggests your clones' and the
+inbox's orgs and repositories that have no rule yet; a repository typed in full that is neither,
+or a link to one, comes first, as *Pin acme-org/example-repo · not cloned or in your inbox yet*,
+since any repository can be pinned (the [Security tab](security-alerts.md) reads a pinned one's
+alerts, clone or not).
 
 - **Pinned:** the repository's items count as pinned. They come right after the items you pinned
   yourself, newest activity first, and match `is:pinned`. Their cards show a filled pin, marked

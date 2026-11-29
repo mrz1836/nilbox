@@ -131,6 +131,72 @@ describe('RepoRules', () => {
     expect(document.querySelector('datalist option[value="beta-org/tools"]')).not.toBeNull()
   })
 
+  it.each([
+    ['acme-org/example-repo', 'acme-org/example-repo'],
+    ['https://github.com/acme-org/example-repo', 'acme-org/example-repo'],
+    ['http://www.github.com/Acme-Org/example.repo/', 'Acme-Org/example.repo'],
+    ['  acme-org/example-repo/  ', 'acme-org/example-repo'],
+  ])('offers %j first, as a repository the app doesn’t know yet, and pins it', async (typed, target) => {
+    platform.listLaunchTargets.mockResolvedValue([
+      { owner: 'acme-org', name: 'web', items: 2, cloned: false },
+      { owner: 'beta-org', name: 'tools', items: 0, cloned: true },
+    ])
+    platform.setRepoRule.mockResolvedValue(settings({ repoRules: { pinned: [target], muted: [] } }))
+    renderSection()
+
+    await waitFor(() => {
+      expect(document.querySelectorAll('datalist option')).toHaveLength(2)
+    })
+
+    await userEvent.type(field(), typed)
+
+    const options = [...document.querySelectorAll('datalist option')]
+    expect(options).toHaveLength(3)
+    expect(options[0]).toHaveValue(typed)
+    expect(options[0]).toHaveTextContent(`Pin ${target} · not cloned or in your inbox yet`)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Pin' }))
+    expect(platform.setRepoRule).toHaveBeenCalledExactlyOnceWith(target, 'pinned')
+    await waitFor(() => {
+      expect(document.querySelectorAll('datalist option')).toHaveLength(2)
+    })
+  })
+
+  it.each([
+    ['an org alone', 'acme-org'],
+    ['a repository the inbox holds, in any case', 'Acme-Org/Web'],
+    ['a clone, by its link', 'https://github.com/beta-org/tools'],
+    ['one with a rule of its own', 'solo/app'],
+    ['a link past the repository', 'https://github.com/acme-org/example-repo/pulls'],
+    ['a link to another host', 'https://gitlab.com/acme-org/example-repo'],
+    ['what GitHub could not have', 'acme org/example repo'],
+    ['an owner with nothing after the slash', 'acme-org/'],
+  ])('offers nothing more for %s', async (_, typed) => {
+    platform.listLaunchTargets.mockResolvedValue([
+      { owner: 'acme-org', name: 'web', items: 2, cloned: false },
+      { owner: 'beta-org', name: 'tools', items: 0, cloned: true },
+    ])
+    renderSection({ pinned: ['solo/app'], muted: [] })
+
+    await waitFor(() => {
+      expect(document.querySelectorAll('datalist option')).toHaveLength(2)
+    })
+
+    await userEvent.type(field(), typed)
+
+    expect(document.querySelectorAll('datalist option')).toHaveLength(2)
+    expect(document.querySelector('datalist')).not.toHaveTextContent('not cloned or in your inbox yet')
+  })
+
+  it('offers no unknown repository while the targets load, as they may hold it', async () => {
+    platform.listLaunchTargets.mockReturnValue(new Promise(() => undefined))
+    renderSection()
+
+    await userEvent.type(field(), 'acme-org/example-repo')
+
+    expect(document.querySelectorAll('datalist option')).toHaveLength(0)
+  })
+
   it('refuses what can’t be a GitHub org or repository, and says why a change failed', async () => {
     platform.setRepoRule.mockRejectedValue(new Error('too many repositories and orgs: keep each list to 500'))
     renderSection()

@@ -13,3 +13,12 @@ pinned themselves, and a muted one's are in each list's Muted tab, never `NeedsY
 out of the menu bar's count), told in no arrival, followed by no checks follower, and
 given no file check by a refresh, though their details still come with it. It is a leaf:
 it imports only `internal/repo` and `prefval`.
+
+Settings → Repositories → Pinned and muted (`frontend/src/components/settings/RepoRules.tsx`)
+lists the rules over a field that takes an org, a repository, or a link to either
+(`parseTarget`, `lib/repoRules.ts`). Its suggestions are the launcher's targets
+(`ListLaunchTargets`: the clones' and the inbox's orgs and repositories) with no rule of their
+own, and, first, a repository typed in full, or a link to one, that neither the targets nor the
+rules hold ("Pin acme-org/example-repo · not cloned or in your inbox yet"), since any repository
+can be pinned; an org alone, a link past a repository, or text GitHub could not have is never
+offered, and none is while the targets load.
