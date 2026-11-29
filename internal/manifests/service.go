@@ -113,8 +113,9 @@ type Service struct {
 	going    sync.WaitGroup
 
 	// mu guards the last read of the clones: whether there is one, the locations and the
-	// rules it read under, when it landed, why the read after it failed, and the page it
-	// made; what each clone's last read found (kept), by its folder resolved; and the
+	// rules it read under, when it landed, why the read after it failed, the page it made,
+	// and every clone it read (read: those the page leaves out for holding no module too);
+	// what each clone's last read found (kept), by its folder resolved; and the
 	// pinned and muted repositories as last read (lastRules), and the repositories marked
 	// up to date (lastChecks), which stand while they can't be read.
 	mu         sync.Mutex
@@ -124,6 +125,7 @@ type Service struct {
 	scanned    time.Time
 	failure    string
 	page       Page
+	read       []Clone
 	kept       map[string]keptClone
 	lastRules  reporules.Rules
 	lastChecks map[string]time.Time
@@ -165,15 +167,27 @@ func (s *Service) List(ctx context.Context, refresh bool) (Page, error) {
 
 // readPage is List, within the app's lifetime.
 func (s *Service) readPage(ctx context.Context, refresh bool) (Page, error) {
+	if err := s.readClones(ctx, refresh); err != nil {
+		return Page{}, err
+	}
+
+	return s.servePage(ctx), nil
+}
+
+// readClones has the last read of the clones current, as List serves it: kept as it is
+// while it is under FreshFor old and was read from the repository locations, and under the
+// pinned and muted repositories, as they are now; read again otherwise, or when refresh is
+// set, a read the callers share, apart from the one that started it, within ScanTimeout.
+func (s *Service) readClones(ctx context.Context, refresh bool) error {
 	roots, err := s.clones.Roots(ctx)
 	if err != nil {
-		return Page{}, fmt.Errorf("read the repository locations: %w", err)
+		return fmt.Errorf("read the repository locations: %w", err)
 	}
 
 	rules := s.readRules(ctx)
 
 	if !refresh && s.fresh(roots, rules) {
-		return s.servePage(ctx), nil
+		return nil
 	}
 
 	detached := func(ctx context.Context) (struct{}, error) {
@@ -190,11 +204,9 @@ func (s *Service) readPage(ctx context.Context, refresh bool) (Page, error) {
 		return struct{}{}, s.scanAll(ctx, roots, rules)
 	}
 
-	if _, err = s.scanning.Do(ctx, scanKey+roots.Key(), detached); err != nil {
-		return Page{}, err
-	}
+	_, err = s.scanning.Do(ctx, scanKey+roots.Key(), detached)
 
-	return s.servePage(ctx), nil
+	return err
 }
 
 // scanKey starts the key a read of the clones runs under, one at a time, with the

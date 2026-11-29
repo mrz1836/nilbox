@@ -260,11 +260,16 @@ func TestReadsRealClones(t *testing.T) {
 		{
 			Kind: KindGo, Path: goModFile, Lockfile: goSumFile, ChangedAt: templateTime, Subject: bumpCommit,
 			GoModule: "github.com/acme-org/example-repo", GoVersion: "1.25.0", Toolchain: "go1.25.3", Direct: 1, Indirect: 1,
-			Workspaces: []string{},
+			Workspaces: []string{}, required: true,
+			requires: []GoRequirement{
+				{Module: "github.com/acme-org/lib", Version: "v1.3.0"},
+				textIndirect(),
+			},
 		},
 		{
 			Kind: KindGo, Path: toolsGoMod, ChangedAt: templateTime, Subject: initialCommit,
 			GoModule: "github.com/acme-org/example-repo/tools", GoVersion: "1.24", Direct: 1, Workspaces: []string{},
+			requires: []GoRequirement{{Module: "github.com/acme-org/tool", Version: "v0.1.0"}}, required: true,
 		},
 		{
 			Kind: KindJS, Path: webPackage, Lockfile: webLock, ChangedAt: templateTime, Subject: initialCommit, Name: "web",

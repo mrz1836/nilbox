@@ -35,7 +35,7 @@ type dirRead struct {
 // fails keeps the last page, with why, unless there is none to keep, or the locations
 // changed. A read cut short, as by ScanTimeout or the app's quit, keeps no page.
 func (s *Service) scanAll(ctx context.Context, roots localrepos.Roots, rules reporules.Rules) error {
-	page, read, err := s.scan(ctx, roots, rules)
+	page, read, rows, err := s.scan(ctx, roots, rules)
 	if err == nil {
 		err = ctx.Err()
 	}
@@ -59,6 +59,7 @@ func (s *Service) scanAll(ctx context.Context, roots localrepos.Roots, rules rep
 	}
 
 	s.has, s.roots, s.ruled, s.scanned, s.failure, s.page = true, roots, rules, s.clock.Now(), "", page
+	s.read = rows
 
 	for key := range s.kept {
 		if !read[key] {
@@ -70,9 +71,11 @@ func (s *Service) scanAll(ctx context.Context, roots localrepos.Roots, rules rep
 }
 
 // scan lists the clones in roots and reads each, scanParallel at a time, telling the
-// window how far it has got, and returns the page and the clones it read, by folder
-// resolved.
-func (s *Service) scan(ctx context.Context, roots localrepos.Roots, rules reporules.Rules) (Page, map[string]bool, error) {
+// window how far it has got, and returns the page, the clones it read, by folder resolved,
+// and their rows, in the order read, those the page leaves out for holding no module too.
+func (s *Service) scan(
+	ctx context.Context, roots localrepos.Roots, rules reporules.Rules,
+) (Page, map[string]bool, []Clone, error) {
 	told := progress.New(s.events, progress.Every, func(phase event.ManifestsPhase, done, total int) event.Event {
 		return event.ManifestsProgress{Phase: phase, Done: done, Total: total}
 	})
@@ -82,7 +85,7 @@ func (s *Service) scan(ctx context.Context, roots localrepos.Roots, rules reporu
 
 	dirs, err := s.clones.Dirs(ctx, roots)
 	if err != nil {
-		return Page{}, nil, uierr.New("Couldn't list the clones in "+roots.Where(s.home)+".", err)
+		return Page{}, nil, nil, uierr.New("Couldn't list the clones in "+roots.Where(s.home)+".", err)
 	}
 
 	told.Start(event.ManifestsReadingClones, len(dirs))
@@ -96,14 +99,16 @@ func (s *Service) scan(ctx context.Context, roots localrepos.Roots, rules reporu
 	})
 
 	read := map[string]bool{}
+	rows := []Clone{}
 
 	for _, r := range reads {
 		if r.outcome == outcomeRead {
 			read[r.key] = true
+			rows = append(rows, r.row)
 		}
 	}
 
-	return assemble(reads), read, nil
+	return assemble(reads), read, rows, nil
 }
 
 // parallel calls fn for each of items, n at a time, and returns once all have.

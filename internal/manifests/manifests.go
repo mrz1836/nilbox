@@ -269,4 +269,11 @@ type Module struct {
 
 	// changed is ChangedAt as a time, for sorting.
 	changed time.Time
+
+	// requires are a Go module's requirements as the build uses them, and required reports
+	// its go.mod read whole, so they are known: none for a JavaScript package, and none
+	// known for a go.mod that couldn't be read. They are held in memory alone, for the
+	// Security tab's blast radius (GoRequirements), never shown on the page nor stored.
+	requires []GoRequirement
+	required bool
 }
