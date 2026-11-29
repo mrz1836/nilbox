@@ -32,6 +32,11 @@ than secret scanning's) all stay warnings.
 
 ## Hiding a warning
 
+The lists only admins see hide the same way: their keys (`Unreadable.Key`) are among the
+current ones (`currentWarnings`), so the window's one line of them hides by its every key, each
+`AdminOnly` marked `Hidden`, and shows again once a repository joins the set; they never count in
+`Status.Hidden`, that line being a note, not a warning.
+
 Each warning has a key made of everything it says (`Unreadable.Key`: its repository, list, how
 the read went, and GitHub's words; `ScopeProblem.Key`: its kind, scopes, command, and words;
 `warningKey`, a kind's prefix and half a SHA-256 in hex), so a warning whose state or words
@@ -58,7 +63,8 @@ refused), tells an admin's, a writer's, a reader's, and an unknown access's secr
 scanning refusal apart (and code scanning's), shows a row's `AdminOnly`, hides a warning across a
 restart and shows it again once its list read and failed again or GitHub's words changed, hides
 the scope warning and shows them all again, shows more than a triage's 500 at once, keeps the
-generic secrets' keys while their switch is off, refuses hiding while samples stand in, and
-refuses what isn't a key; `internal/github`'s
+generic secrets' keys while their switch is off, refuses hiding while samples stand in, hides
+the lists only admins see until a repository joins them, and refuses what isn't a key;
+`internal/github`'s
 `TestSecurityAlertsReadTheViewersAccessWhateverTheAlertsSay` reads the access from each kind of
 answer.

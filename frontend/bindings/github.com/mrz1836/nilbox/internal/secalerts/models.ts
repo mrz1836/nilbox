@@ -1125,7 +1125,8 @@ export interface Status {
      * AdminOnly are the repositories' secret scanning lists (the default one and the
      * generic secrets') GitHub refused where the viewer isn't an admin: GitHub shows them to
      * admins, so they are expected, never a problem to raise, but never read as clean either.
-     * Unreadable leaves them out.
+     * Unreadable leaves them out. Each the user hid on this Mac is marked so (Hidden), and
+     * left out of the count of the hidden warnings.
      */
     "adminOnly": Unreadable[] | null;
 

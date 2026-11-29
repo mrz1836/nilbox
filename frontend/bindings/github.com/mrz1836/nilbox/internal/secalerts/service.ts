@@ -85,12 +85,12 @@ export function SetSortOrder(order: $models.SortOrder): $CancellablePromise<$mod
 }
 
 /**
- * SetWarningsHidden hides, or with hidden false shows again, the page-level warnings with
- * keys (Unreadable.Key, ScopeProblem.Key), on this Mac, writing the keys kept and reading
- * them back in one transaction, and returns the status. A key no warning raised now has is
- * left out, and the keys of warnings no longer raised are forgotten with it. A key that
- * isn't a warning's, more than MaxWarningKeys, and any while sample alerts stand in are
- * refused, and nothing is stored. GitHub never hears.
+ * SetWarningsHidden hides, or with hidden false shows again, the page-level notices with
+ * keys (Unreadable.Key, of a warning or of a list only admins see, and ScopeProblem.Key), on
+ * this Mac, writing the keys kept and reading them back in one transaction, and returns the
+ * status. A key no notice raised now has is left out, and the keys of notices no longer
+ * raised are forgotten with it. A key that isn't a notice's, more than MaxWarningKeys, and
+ * any while sample alerts stand in are refused, and nothing is stored. GitHub never hears.
  */
 export function SetWarningsHidden(keys: string[] | null, hidden: boolean): $CancellablePromise<$models.Status> {
     return $Call.ByID(2746249777, keys, hidden);

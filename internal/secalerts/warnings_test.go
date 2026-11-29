@@ -141,6 +141,44 @@ func TestARowSaysItsSecretScanningIsForAdminsAlone(t *testing.T) {
 	assert.Equal(t, []List{ListSecretScanning}, row.AdminOnly)
 }
 
+func TestTheListsOnlyAdminsSeeHideUntilTheirSetChanges(t *testing.T) {
+	t.Parallel()
+
+	writer, other := name(acmeOrg, "write-repo"), name(acmeOrg, "other-repo")
+	r := newRig(t, writer, other)
+
+	for _, repoName := range []repo.Name{writer, other} {
+		r.gh.setGQL(repoName, withPermission("WRITE"))
+	}
+
+	r.gh.setREST(callSecret, writer, notFound())
+	r.checkNow(t)
+
+	st := r.status(t)
+	require.Len(t, st.AdminOnly, 1)
+	assert.False(t, st.AdminOnly[0].Hidden)
+
+	st, err := r.svc.SetWarningsHidden(t.Context(), []string{st.AdminOnly[0].Key}, true)
+	require.NoError(t, err)
+	assert.True(t, st.AdminOnly[0].Hidden, "the line hides as a warning does")
+	assert.Zero(t, st.Hidden, "and never counts among the hidden warnings")
+
+	r.restart()
+	r.checkNow(t)
+	assert.True(t, r.status(t).AdminOnly[0].Hidden, "remembered on this Mac, across a sweep")
+
+	// Another repository joins the set: its list shows, and the line with it.
+	r.gh.setREST(callSecret, other, notFound())
+	r.checkNow(t)
+
+	st = r.status(t)
+	require.Len(t, st.AdminOnly, 2)
+
+	shown := slices.IndexFunc(st.AdminOnly, func(u Unreadable) bool { return !u.Hidden })
+	require.GreaterOrEqual(t, shown, 0, "a repository new to the set is never hidden")
+	assert.Equal(t, "other-repo", st.AdminOnly[shown].Name)
+}
+
 func TestAWarningHiddenStaysHiddenUntilWhatItSaysChanges(t *testing.T) {
 	t.Parallel()
 

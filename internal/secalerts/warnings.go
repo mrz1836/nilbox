@@ -17,9 +17,10 @@ import (
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
-// The Security tab's page-level warnings, each a list the last read couldn't list
-// (Status.Unreadable) or a kind refused for want of a scope (Status.Scopes), can be hidden on
-// this Mac (SetWarningsHidden). A hidden warning is kept by a key made of everything it says
+// The Security tab's page-level notices, each a list the last read couldn't list
+// (Status.Unreadable), a kind refused for want of a scope (Status.Scopes), or a secret
+// scanning list GitHub shows only to the repository's admins (Status.AdminOnly), can be
+// hidden on this Mac (SetWarningsHidden). A hidden warning is kept by a key made of everything it says
 // (its repository, list, how the read went, and GitHub's words; or its kind, scopes,
 // command, and words), so one whose state changes says something else under another key and
 // shows again; and the keys of warnings no longer raised are forgotten by each full or timed
@@ -83,8 +84,14 @@ func validWarningKey(key string) bool {
 	return err == nil
 }
 
-// markHidden marks each of out's warnings whose key is in hidden, and counts them.
+// markHidden marks each of out's warnings whose key is in hidden, and counts them, and
+// marks each list only admins see whose key is in hidden, which it leaves out of the count:
+// that line is a note, never a warning.
 func markHidden(out *Status, hidden map[string]bool) {
+	for i := range out.AdminOnly {
+		out.AdminOnly[i].Hidden = hidden[out.AdminOnly[i].Key]
+	}
+
 	for i := range out.Unreadable {
 		if hidden[out.Unreadable[i].Key] {
 			out.Unreadable[i].Hidden = true
@@ -122,9 +129,9 @@ func (s *Service) hiddenWarnings(ctx context.Context) map[string]bool {
 	return out
 }
 
-// currentWarnings are the keys of the warnings the tab raises now, from the caps, by key,
-// the generic secrets' lists' among them whether their switch is on or not: while it is
-// off, they keep their last read's.
+// currentWarnings are the keys of the warnings the tab raises now, and of the lists only
+// admins see, from the caps, by key, the generic secrets' lists' among them whether their
+// switch is on or not: while it is off, they keep their last read's.
 func (s *Service) currentWarnings(ctx context.Context) (map[string]bool, error) {
 	caps, err := s.listCaps(ctx)
 	if err != nil {
@@ -139,6 +146,10 @@ func (s *Service) currentWarnings(ctx context.Context) (map[string]bool, error) 
 		out[u.Key] = true
 	}
 
+	for _, u := range st.AdminOnly {
+		out[u.Key] = true
+	}
+
 	for _, p := range st.Scopes {
 		out[p.Key] = true
 	}
@@ -146,12 +157,12 @@ func (s *Service) currentWarnings(ctx context.Context) (map[string]bool, error) 
 	return out, nil
 }
 
-// SetWarningsHidden hides, or with hidden false shows again, the page-level warnings with
-// keys (Unreadable.Key, ScopeProblem.Key), on this Mac, writing the keys kept and reading
-// them back in one transaction, and returns the status. A key no warning raised now has is
-// left out, and the keys of warnings no longer raised are forgotten with it. A key that
-// isn't a warning's, more than MaxWarningKeys, and any while sample alerts stand in are
-// refused, and nothing is stored. GitHub never hears.
+// SetWarningsHidden hides, or with hidden false shows again, the page-level notices with
+// keys (Unreadable.Key, of a warning or of a list only admins see, and ScopeProblem.Key), on
+// this Mac, writing the keys kept and reading them back in one transaction, and returns the
+// status. A key no notice raised now has is left out, and the keys of notices no longer
+// raised are forgotten with it. A key that isn't a notice's, more than MaxWarningKeys, and
+// any while sample alerts stand in are refused, and nothing is stored. GitHub never hears.
 func (s *Service) SetWarningsHidden(ctx context.Context, keys []string, hidden bool) (Status, error) {
 	s.swap.RLock()
 	defer s.swap.RUnlock()
