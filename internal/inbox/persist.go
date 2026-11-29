@@ -492,6 +492,7 @@ func detailsRow(itemID int64, d github.ItemDetails, now time.Time) (queries.Upse
 		Mergeable:              d.Mergeable,
 		MergeState:             d.MergeState,
 		ChecksState:            d.Checks.State,
+		ChecksRollup:           d.Checks.GitHubState(),
 		ChecksPassed:           int64(d.Checks.Passed),
 		ChecksFailed:           int64(d.Checks.Failed),
 		ChecksPending:          int64(d.Checks.Pending),

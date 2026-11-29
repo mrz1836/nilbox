@@ -63,7 +63,9 @@ the pull request rule, required checks and signatures, no force push, no deletio
 push-time file rules, Copilot's review, and a linear history for squash or rebase) and classic
 protection neither requires deployments nor locks the branch; BLOCKED, `viewerCanMergeAsAdmin`, and
 `REVIEW_REQUIRED`; the rollup SUCCESS with each required check (the rules' and classic protection's)
-present by name and passed; and no review thread unresolved. A list longer than its page, and a
+present by name and passed, a run GitHub canceled that a newer run of its workflow replaced
+(`RollupContext.Replaced`, [replaced runs](budget-and-github.md#replaced-workflow-runs)) neither
+failing the rollup nor reporting for its check; and no review thread unresolved. A list longer than its page, and a
 null, fail closed. GitHub still working it out (UNKNOWN, a rollup pending, expected, or missing) is
 `ErrPastRulesNotYet`; anything else `ErrPastRulesRefused`, which wraps `ErrNotOffered`. A state
 GitHub would merge anyway merges as any other.
@@ -196,7 +198,9 @@ shows. The sheet shows them in its Commits tab, the third, and says so above the
 The summary lists each reviewer's latest review without its text, which is in the conversation, then
 who the card says the pull request still asks to review (`withRequests`, from `review_users` and
 `review_teams`, no request), above the checks, which show every failing one and fold the rest under
-their counts once they pass `openChecks` rows.
+their counts once they pass `openChecks` rows. A run a newer run of its workflow replaced folds
+among the skipped, marked **replaced** (`replacedCheck`: state CANCELLED with the outcome skipped,
+which only such a run has), and `Unrun` leaves out a replaced run that ran no check.
 
 A merge that went through tells its `Merges` the repository, without waiting (core: the Release
 page's `Refresher`, which reads that repository's row again); a close tells it nothing. `EditLabels`

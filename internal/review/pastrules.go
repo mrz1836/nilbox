@@ -316,12 +316,13 @@ func checksPassed(own *github.OwnMerge) (string, bool) {
 }
 
 // requiredPassed refuses a required check, by name, that didn't report among contexts, or
-// that any of its runs failed.
+// that any of its runs failed. A run GitHub canceled that a newer run of its workflow
+// replaced (RollupContext.Replaced) is neither: the newer run reports for the check.
 func requiredPassed(contexts []github.RollupContext, name string) string {
 	reported := false
 
 	for _, c := range contexts {
-		if c.Name != name {
+		if c.Name != name || c.Replaced {
 			continue
 		}
 

@@ -47,7 +47,7 @@ fragment CheckFields on Node {
           __typename
           ... on CheckRun {
             name conclusion status detailsUrl startedAt completedAt
-            checkSuite { app { name } workflowRun { workflow { name } } }
+            checkSuite { databaseId app { name } workflowRun { workflow { databaseId name } } }
           }
           ... on StatusContext { context state targetUrl createdAt }
         }
@@ -132,7 +132,9 @@ type HeadCheck struct {
 	Status     string
 	Conclusion string
 
-	// Outcome is how it counts: passed, failed, pending, or skipped.
+	// Outcome is how it counts: passed, failed, pending, or skipped. A check run GitHub
+	// canceled in a run a newer run of its workflow replaced, as the read's own runs tell,
+	// is skipped (replaced.go).
 	Outcome string
 
 	// URL is its page on GitHub, or the page its status links to.
@@ -346,27 +348,18 @@ type checksNode struct {
 
 // checkContext is one check run or commit status as CheckFields reads it.
 type checkContext struct {
-	TypeName    string    `json:"__typename"`
-	Name        string    `json:"name"`
-	Conclusion  string    `json:"conclusion"`
-	Status      string    `json:"status"`
-	DetailsURL  string    `json:"detailsUrl"`
-	StartedAt   time.Time `json:"startedAt"`
-	CompletedAt time.Time `json:"completedAt"`
-	CheckSuite  *struct {
-		App *struct {
-			Name string `json:"name"`
-		} `json:"app"`
-		WorkflowRun *struct {
-			Workflow *struct {
-				Name string `json:"name"`
-			} `json:"workflow"`
-		} `json:"workflowRun"`
-	} `json:"checkSuite"`
-	Context   string    `json:"context"`
-	State     string    `json:"state"`
-	TargetURL string    `json:"targetUrl"`
-	CreatedAt time.Time `json:"createdAt"`
+	TypeName    string             `json:"__typename"`
+	Name        string             `json:"name"`
+	Conclusion  string             `json:"conclusion"`
+	Status      string             `json:"status"`
+	DetailsURL  string             `json:"detailsUrl"`
+	StartedAt   time.Time          `json:"startedAt"`
+	CompletedAt time.Time          `json:"completedAt"`
+	CheckSuite  *graphQLCheckSuite `json:"checkSuite"`
+	Context     string             `json:"context"`
+	State       string             `json:"state"`
+	TargetURL   string             `json:"targetUrl"`
+	CreatedAt   time.Time          `json:"createdAt"`
 }
 
 // headChecks converts a pull request's answer; ok is false for anything else. A head
@@ -385,8 +378,10 @@ func (n *checksNode) headChecks() (string, HeadChecks, bool) {
 	required := n.required()
 
 	ctxs := n.CheckList.Contexts
+	newest := noteSuites(newestSuites{}, ctxs.Nodes)
+
 	for i, c := range ctxs.Nodes {
-		check, ok := c.check()
+		check, ok := c.checkIn(newest)
 		if !ok {
 			continue
 		}
@@ -401,6 +396,26 @@ func (n *checksNode) headChecks() (string, HeadChecks, bool) {
 	out.Complete = !ctxs.PageInfo.HasNextPage && ctxs.TotalCount <= len(ctxs.Nodes)
 
 	return n.ID, out, true
+}
+
+// suite is the check run's suite, nil for a status or a null context.
+func (c *checkContext) suite() *graphQLCheckSuite {
+	if c == nil {
+		return nil
+	}
+
+	return c.CheckSuite
+}
+
+// checkIn converts one context as check does, a check run GitHub canceled in a run a newer
+// run of its workflow replaced, as newest holds the runs, counting as skipped.
+func (c *checkContext) checkIn(newest newestSuites) (HeadCheck, bool) {
+	out, ok := c.check()
+	if ok && out.Kind == CheckKindRun && c.CheckSuite.replacedIn(newest, c.Conclusion) {
+		out.Outcome = CheckSkipped
+	}
+
+	return out, ok
 }
 
 // required lists whether each context is required, in the contexts' order, nil where
@@ -467,9 +482,7 @@ func (c *checkContext) run() HeadCheck {
 		out.App = s.App.Name
 	}
 
-	if s.WorkflowRun != nil && s.WorkflowRun.Workflow != nil {
-		out.Workflow = s.WorkflowRun.Workflow.Name
-	}
+	out.Workflow = s.workflowName()
 
 	return out
 }

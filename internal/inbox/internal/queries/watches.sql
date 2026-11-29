@@ -3,15 +3,15 @@
 -- whose node IDs are among node_ids, for the watch pass to tell which changed since: the
 -- item's lists, update time, draft flag, and state, whether a routine's search watched it
 -- already, and its details when a read has brought them (a column of missing details is
--- NULL). account_id comes before the list, so its parameter keeps its number however long
--- the list is.
+-- NULL), GitHub's own checks state (checks_rollup) beside the card's. account_id comes
+-- before the list, so its parameter keeps its number however long the list is.
 SELECT
     i.id, i.node_id, i.reason_review_requested, i.reason_authored, i.reason_assigned, i.reason_pushed,
     i.item_updated_at,
     i.is_draft, i.state, i.fetched_at,
     CAST(EXISTS (SELECT 1 FROM item_watches w WHERE w.item_id = i.id) AS BOOLEAN) AS watched,
-    d.item_id AS details_item_id, d.head_oid, d.checks_state, d.base_ref, d.merge_state, d.mergeable,
-    d.fetched_at AS details_fetched_at
+    d.item_id AS details_item_id, d.head_oid, d.checks_state, d.checks_rollup, d.base_ref, d.merge_state,
+    d.mergeable, d.fetched_at AS details_fetched_at
 FROM items i
 LEFT JOIN item_details d ON d.item_id = i.id
 WHERE i.account_id = sqlc.arg(account_id) AND i.node_id IN (sqlc.slice(node_ids));

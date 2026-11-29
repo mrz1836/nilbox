@@ -24,7 +24,7 @@ fragment OwnMergeFields on PullRequest {
       totalCount
       nodes {
         __typename
-        ... on CheckRun { name conclusion status }
+        ... on CheckRun { name conclusion status checkSuite { databaseId workflowRun { workflow { databaseId name } } } }
         ... on StatusContext { context state }
       }
     }
@@ -99,7 +99,9 @@ type OwnMerge struct {
 
 	// Rollup is the head commit's checks and statuses together (SUCCESS, FAILURE, PENDING,
 	// ERROR, or EXPECTED), "" when GitHub has none for it; Contexts are its checks and
-	// statuses, the first hundred, and ContextCount how many there are.
+	// statuses, the first hundred, and ContextCount how many there are. Rollup is GitHub's,
+	// but where every context was read and the only failures are replaced runs
+	// (RollupContext.Replaced): then it is what the other contexts say.
 	Rollup       string
 	Contexts     []RollupContext
 	ContextCount int
@@ -155,10 +157,13 @@ func (o *OwnMerge) RulesWhole() bool {
 }
 
 // RollupContext is one of the rollup's checks or statuses: a check run's name and its
-// conclusion ("" while it runs), or a status's context and its state.
+// conclusion ("" while it runs), or a status's context and its state. Replaced reports a
+// check run GitHub canceled in a run a newer run of its workflow replaced, as the read's
+// own runs tell (replaced.go), which says nothing of the commit.
 type RollupContext struct {
-	Name  string
-	State string
+	Name     string
+	State    string
+	Replaced bool
 }
 
 // Passed reports a check run that passed, or a status that did.
@@ -216,14 +221,8 @@ type ownMergeNode struct {
 	StatusCheckRollup *struct {
 		State    string `json:"state"`
 		Contexts *struct {
-			TotalCount int `json:"totalCount"`
-			Nodes      []*struct {
-				TypeName   string `json:"__typename"`
-				Name       string `json:"name"`
-				Conclusion string `json:"conclusion"`
-				Context    string `json:"context"`
-				State      string `json:"state"`
-			} `json:"nodes"`
+			TotalCount int                `json:"totalCount"`
+			Nodes      []*ownMergeContext `json:"nodes"`
 		} `json:"contexts"`
 	} `json:"statusCheckRollup"`
 	OwnCommits *struct {
@@ -305,6 +304,7 @@ func (n *ownMergeNode) rollup(out *OwnMerge) {
 	}
 
 	out.ContextCount = r.Contexts.TotalCount
+	newest := noteSuites(newestSuites{}, r.Contexts.Nodes)
 
 	for _, c := range r.Contexts.Nodes {
 		switch {
@@ -313,9 +313,60 @@ func (n *ownMergeNode) rollup(out *OwnMerge) {
 		case c.TypeName == "StatusContext":
 			out.Contexts = append(out.Contexts, RollupContext{Name: c.Context, State: c.State})
 		default:
-			out.Contexts = append(out.Contexts, RollupContext{Name: c.Name, State: c.Conclusion})
+			out.Contexts = append(out.Contexts, RollupContext{
+				Name: c.Name, State: c.Conclusion, Replaced: c.CheckSuite.replacedIn(newest, c.Conclusion),
+			})
 		}
 	}
+
+	if out.Rollup == RollupFailure && out.ChecksWhole() {
+		out.Rollup = rollupWithoutReplaced(out.Contexts)
+	}
+}
+
+// ownMergeContext is one of the rollup's check runs or statuses as OwnMergeFields reads it;
+// the other type's fields decode to zero values.
+type ownMergeContext struct {
+	TypeName   string             `json:"__typename"`
+	Name       string             `json:"name"`
+	Conclusion string             `json:"conclusion"`
+	CheckSuite *graphQLCheckSuite `json:"checkSuite"`
+	Context    string             `json:"context"`
+	State      string             `json:"state"`
+}
+
+// suite is the check run's suite, nil for a status or a null context.
+func (c *ownMergeContext) suite() *graphQLCheckSuite {
+	if c == nil {
+		return nil
+	}
+
+	return c.CheckSuite
+}
+
+// rollupWithoutReplaced is the state of a whole rollup GitHub reports FAILURE: still
+// FAILURE when a context failed that isn't a replaced run, and otherwise what the rest say.
+// A check run's conclusion and a status's state share their words (SUCCESS, FAILURE, ...),
+// a run still going has none, and a word neither knows counts as still to report.
+func rollupWithoutReplaced(contexts []RollupContext) string {
+	pending, expected := 0, 0
+
+	for _, c := range contexts {
+		run, status := checkRunOutcome(c.State), statusOutcome(c.State)
+
+		switch {
+		case c.Replaced:
+		case c.State == RollupExpected:
+			pending++
+			expected++
+		case run == outcomeFailed || status == outcomeFailed:
+			return RollupFailure
+		case run == outcomePending && status == outcomePending:
+			pending++
+		}
+	}
+
+	return settledState(pending, expected)
 }
 
 // commits reads the newest commits' signatures into out: a null list, or a null commit,

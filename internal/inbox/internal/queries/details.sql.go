@@ -83,12 +83,14 @@ const upsertDetails = `-- name: UpsertDetails :exec
 INSERT INTO item_details (
     item_id, labels, projects, comments, additions, deletions, changed_files, commits, head_oid, base_ref, mergeable,
     merge_state,
-    checks_state, checks_passed, checks_failed, checks_pending, checks_skipped, checks_awaiting,
+    checks_state, checks_rollup, checks_passed, checks_failed, checks_pending, checks_skipped, checks_awaiting,
     checks_awaiting_on_github, checks_held,
     review_decision, reviewers, reviewed, approvals, changes_requested, sub_issues_total, sub_issues_completed,
     review_users, review_teams, auto_merge_method, auto_merge_at, issue_info, closing_pulls, approving_bots,
     review_texts, fetched_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+)
 ON CONFLICT (item_id) DO UPDATE SET
     labels = excluded.labels,
     projects = excluded.projects,
@@ -102,6 +104,7 @@ ON CONFLICT (item_id) DO UPDATE SET
     merge_state = excluded.merge_state,
     mergeable = excluded.mergeable,
     checks_state = excluded.checks_state,
+    checks_rollup = excluded.checks_rollup,
     checks_passed = excluded.checks_passed,
     checks_failed = excluded.checks_failed,
     checks_pending = excluded.checks_pending,
@@ -141,6 +144,7 @@ type UpsertDetailsParams struct {
 	Mergeable              string
 	MergeState             string
 	ChecksState            string
+	ChecksRollup           string
 	ChecksPassed           int64
 	ChecksFailed           int64
 	ChecksPending          int64
@@ -183,6 +187,7 @@ func (q *Queries) UpsertDetails(ctx context.Context, arg UpsertDetailsParams) er
 		arg.Mergeable,
 		arg.MergeState,
 		arg.ChecksState,
+		arg.ChecksRollup,
 		arg.ChecksPassed,
 		arg.ChecksFailed,
 		arg.ChecksPending,

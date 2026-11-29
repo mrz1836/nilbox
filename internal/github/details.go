@@ -1,6 +1,7 @@
 package github
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -151,7 +152,11 @@ fragment DetailFields on Node {
       nodes {
         commit {
           checkSuites(first: 50) {
-            nodes { conclusion creator { login } workflowRun { databaseId event workflow { name } } }
+            totalCount
+            nodes {
+              databaseId conclusion creator { login }
+              workflowRun { databaseId event workflow { databaseId name } }
+            }
           }
         }
       }
@@ -422,10 +427,20 @@ type Label struct {
 
 // Checks counts the head commit's check runs and commit statuses by outcome.
 type Checks struct {
-	// State is GitHub's overall result: SUCCESS, FAILURE, ERROR, PENDING, or EXPECTED,
-	// and "" when the head commit has no checks.
+	// State is the overall result: SUCCESS, FAILURE, ERROR, PENDING, or EXPECTED, and ""
+	// when the head commit has no checks. It is GitHub's (Rollup) but where the only
+	// failures are check runs GitHub canceled in runs a newer run of their workflow
+	// replaced (replaced.go), which say nothing of the commit: then it is what the other
+	// checks say.
 	State string
 
+	// Rollup is GitHub's own overall result, statusCheckRollup's state, which counts those
+	// canceled runs as failures. A routine's watched search reads it alone, so it is what
+	// tells whether the checks moved since this read.
+	Rollup string
+
+	// Passed, Failed, Pending, and Skipped count the check runs and statuses by outcome,
+	// those replaced canceled runs as skipped.
 	Passed  int
 	Failed  int
 	Pending int
@@ -447,6 +462,13 @@ type Checks struct {
 	// Held are the held runs Awaiting and AwaitingOnGitHub count, each with its workflow's
 	// name, in GitHub's order; nil when none is held.
 	Held []HeldRun
+}
+
+// GitHubState is GitHub's own overall result: Rollup, or State where no read set Rollup,
+// as in Checks built by hand, whose State is GitHub's word. A read leaves Rollup "" only
+// when State is "" too.
+func (c *Checks) GitHubState() string {
+	return cmp.Or(c.Rollup, c.State)
 }
 
 // HeldRun is a workflow run GitHub holds for approval: its workflow's name, "" when GitHub
@@ -1033,7 +1055,7 @@ func (r *graphQLRollup) checks() Checks {
 		return Checks{}
 	}
 
-	c := Checks{State: r.State}
+	c := Checks{State: r.State, Rollup: r.State}
 
 	for _, s := range r.Contexts.CheckRunCountsByState {
 		c.add(checkRunOutcome(s.State), s.Count)
@@ -1046,11 +1068,56 @@ func (r *graphQLRollup) checks() Checks {
 	return c
 }
 
-// checks counts the head commit's checks from its rollup, and the workflow runs held for
-// approval from its check suites, which the rollup leaves out, apart by whether GitHub
-// takes their approval through its API.
+// count adds up how many of the rollup's check runs are in state, or, with statuses set,
+// how many of its statuses are; zero for a nil rollup.
+func (r *graphQLRollup) count(state string, statuses bool) int {
+	if r == nil {
+		return 0
+	}
+
+	counts := r.Contexts.CheckRunCountsByState
+	if statuses {
+		counts = r.Contexts.StatusContextCountsByState
+	}
+
+	n := 0
+
+	for _, s := range counts {
+		if s.State == state {
+			n += max(s.Count, 0)
+		}
+	}
+
+	return n
+}
+
+// skipReplaced counts the rollup's canceled check runs as skipped rather than failed, once
+// a newer run of its workflow replaced each one's (canceledReplaced), and when nothing else
+// failed, takes the state the other checks give in place of GitHub's FAILURE.
+func (c *Checks) skipReplaced(r *graphQLRollup) {
+	n := min(r.count(CheckRunCanceled, false), c.Failed)
+	if n == 0 {
+		return
+	}
+
+	c.Failed -= n
+	c.Skipped += n
+
+	if c.State == RollupFailure && c.Failed == 0 {
+		c.State = settledState(c.Pending, r.count(RollupExpected, true))
+	}
+}
+
+// checks counts the head commit's checks from its rollup, those GitHub canceled in runs a
+// newer run of their workflow replaced as skipped, and the workflow runs held for approval
+// from its check suites, which the rollup leaves out, apart by whether GitHub takes their
+// approval through its API.
 func (n *detailsNode) checks() Checks {
 	c := n.StatusCheckRollup.checks()
+	if n.HeadSuites.canceledReplaced(n.IsCrossRepository) {
+		c.skipReplaced(n.StatusCheckRollup)
+	}
+
 	c.Held = n.HeadSuites.held(n.IsCrossRepository)
 
 	for _, r := range c.Held {
@@ -1070,23 +1137,43 @@ func (n *detailsNode) checks() Checks {
 type graphQLHeadSuites struct {
 	Nodes []*struct {
 		Commit *struct {
-			CheckSuites struct {
-				Nodes []*graphQLSuite `json:"nodes"`
-			} `json:"checkSuites"`
+			CheckSuites graphQLSuiteList `json:"checkSuites"`
 		} `json:"commit"`
 	} `json:"nodes"`
+}
+
+// graphQLSuiteList is a commit's check suites, the first page of them, and how many it has.
+type graphQLSuiteList struct {
+	TotalCount int             `json:"totalCount"`
+	Nodes      []*graphQLSuite `json:"nodes"`
+}
+
+// list returns the last commit's check suites, or nil when there is no commit.
+func (h graphQLHeadSuites) list() *graphQLSuiteList {
+	for _, n := range slices.Backward(h.Nodes) {
+		if n != nil && n.Commit != nil {
+			return &n.Commit.CheckSuites
+		}
+	}
+
+	return nil
 }
 
 // suites returns the last commit's check suites, nulls included, or nil when there is no
 // commit.
 func (h graphQLHeadSuites) suites() []*graphQLSuite {
-	for _, n := range slices.Backward(h.Nodes) {
-		if n != nil && n.Commit != nil {
-			return n.Commit.CheckSuites.Nodes
-		}
+	if l := h.list(); l != nil {
+		return l.Nodes
 	}
 
 	return nil
+}
+
+// partial reports a last commit with more check suites than were read.
+func (h graphQLHeadSuites) partial() bool {
+	l := h.list()
+
+	return l != nil && l.TotalCount > len(l.Nodes)
 }
 
 // held lists the suites whose workflow run waits for approval, each with its workflow's
@@ -1140,7 +1227,7 @@ func checkRunOutcome(state string) outcome {
 		return outcomePassed
 	case "SKIPPED":
 		return outcomeSkipped
-	case "FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE": //nolint:misspell // GitHub's enum value
+	case RollupFailure, "TIMED_OUT", CheckRunCanceled, "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE":
 		return outcomeFailed
 	default:
 		return outcomePending

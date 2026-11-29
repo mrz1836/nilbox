@@ -347,6 +347,47 @@ func TestASecondPassWithNothingChangedReadsNoDetails(t *testing.T) {
 	})
 }
 
+func TestAWatchedPullRequestWithAReplacedRunIsReadAgainOnlyWhenItMoves(t *testing.T) {
+	t.Parallel()
+
+	// A newer run canceled an older run of its workflow, so GitHub's state, all a search
+	// reads, stays FAILURE, while the card's follows the newer run: running, then passed.
+	synctest.Test(t, func(t *testing.T) {
+		h := newWatchHarness(t)
+		defer h.stop()
+
+		h.startWatching(t)
+		h.refresh(t)
+		synctest.Wait()
+
+		step := func(card string) {
+			h.next()
+
+			h.client.mu.Lock()
+			h.client.detailsIDs, h.client.detailsOpts = nil, nil
+			h.client.mu.Unlock()
+
+			h.client.watches[depQuery] = answer(watched(pr(1, "OWNER", false), headA, "SUCCESS"),
+				watched(dependabot(7), headB, github.RollupFailure))
+			d := watchedPRDetails(headB, card)
+			d.Checks.Rollup = github.RollupFailure
+			h.client.details[nodeID(7)] = d
+
+			h.refresh(t)
+			synctest.Wait()
+		}
+
+		step(github.RollupPending)
+		assert.Equal(t, [][]string{{nodeID(7)}}, h.watchedDetails(), "a new head commit is read")
+
+		step(github.RollupSuccess)
+		assert.Equal(t, [][]string{{nodeID(7)}}, h.watchedDetails(), "the newer run, still running then, is read again")
+
+		step(github.RollupSuccess)
+		assert.Empty(t, h.watchedDetails(), "then left alone, though GitHub's state isn't the card's")
+	})
+}
+
 func TestARefreshStoresTheInboxWhenTheWatchRequestFails(t *testing.T) {
 	t.Parallel()
 

@@ -88,7 +88,7 @@ fragment ReviewFields on PullRequest {
         __typename
         ... on CheckRun {
           name conclusion status detailsUrl isRequired(pullRequestId: $id)
-          checkSuite { id workflowRun { workflow { name } } }
+          checkSuite { id databaseId workflowRun { workflow { databaseId name } } }
         }
         ... on StatusContext { context state targetUrl isRequired(pullRequestId: $id) }
       }
@@ -98,7 +98,7 @@ fragment ReviewFields on PullRequest {
     nodes {
       commit {
         checkSuites(first: 50) {
-          nodes { id conclusion app { name } workflowRun { databaseId url workflow { name } } }
+          nodes { id databaseId conclusion app { name } workflowRun { databaseId url workflow { databaseId name } } }
         }
       }
     }
@@ -352,7 +352,9 @@ type Check struct {
 	State string
 
 	// Outcome is where the check is counted: CheckPassed, CheckFailed, CheckPending, or
-	// CheckSkipped.
+	// CheckSkipped. The review sheet's list counts a check run GitHub canceled in a run a
+	// newer run of its workflow replaced as CheckSkipped (replaced.go); the release read
+	// doesn't tell those apart.
 	Outcome string
 
 	// URL is the check's page, "" when it has none.
@@ -687,31 +689,80 @@ func (c *graphQLCommit) oid() string {
 // graphQLCheck is one check run or commit status of a rollup. Which fields are set depends
 // on the type; the others decode to zero values.
 type graphQLCheck struct {
-	TypeName   string `json:"__typename"`
-	Name       string `json:"name"`
-	Conclusion string `json:"conclusion"`
-	Status     string `json:"status"`
-	DetailsURL string `json:"detailsUrl"`
-	RunURL     string `json:"url"`
-	IsRequired bool   `json:"isRequired"`
-	CheckSuite *struct {
-		ID          string `json:"id"`
-		WorkflowRun *struct {
-			Workflow *struct {
-				Name string `json:"name"`
-			} `json:"workflow"`
-		} `json:"workflowRun"`
-	} `json:"checkSuite"`
-	Context   string `json:"context"`
-	State     string `json:"state"`
-	TargetURL string `json:"targetUrl"`
+	TypeName   string             `json:"__typename"`
+	Name       string             `json:"name"`
+	Conclusion string             `json:"conclusion"`
+	Status     string             `json:"status"`
+	DetailsURL string             `json:"detailsUrl"`
+	RunURL     string             `json:"url"`
+	IsRequired bool               `json:"isRequired"`
+	CheckSuite *graphQLCheckSuite `json:"checkSuite"`
+	Context    string             `json:"context"`
+	State      string             `json:"state"`
+	TargetURL  string             `json:"targetUrl"`
+}
+
+// suite is the check run's suite, nil for a status or a null node.
+func (c *graphQLCheck) suite() *graphQLCheckSuite {
+	if c == nil {
+		return nil
+	}
+
+	return c.CheckSuite
+}
+
+// graphQLCheckSuite is the check suite a check run belongs to: its node ID and ID, the app
+// that holds it, and its GitHub Actions run's workflow. Each query asks for what it needs;
+// the rest decode to zero values.
+type graphQLCheckSuite struct {
+	ID         string `json:"id"`
+	DatabaseID int64  `json:"databaseId"`
+	App        *struct {
+		Name string `json:"name"`
+	} `json:"app"`
+	WorkflowRun *struct {
+		Workflow *graphQLWorkflow `json:"workflow"`
+	} `json:"workflowRun"`
+}
+
+// workflowKey is the key of the workflow whose run the suite is, the zero key for a nil
+// suite or one without a run.
+func (s *graphQLCheckSuite) workflowKey() workflowKey {
+	if s == nil || s.WorkflowRun == nil {
+		return workflowKey{}
+	}
+
+	return s.WorkflowRun.Workflow.key()
+}
+
+// workflowName is the name of the workflow whose run the suite is, or "".
+func (s *graphQLCheckSuite) workflowName() string {
+	if s != nil && s.WorkflowRun != nil && s.WorkflowRun.Workflow != nil {
+		return s.WorkflowRun.Workflow.Name
+	}
+
+	return ""
+}
+
+// noteIn notes the suite's run among newest; a nil suite is none.
+func (s *graphQLCheckSuite) noteIn(newest newestSuites) {
+	if s != nil {
+		newest.add(s.workflowKey(), s.DatabaseID)
+	}
+}
+
+// replacedIn reports a check run with conclusion, of this suite, that GitHub canceled in a
+// run a newer run of its workflow replaced, as newest holds the runs.
+func (s *graphQLCheckSuite) replacedIn(newest newestSuites, conclusion string) bool {
+	return s != nil && newest.replacedRun(conclusion, s.workflowKey(), s.DatabaseID)
 }
 
 // graphQLSuite is one of the head commit's check suites. The details query asks only for
-// its conclusion, its creator, and its run's ID, event, and workflow's name; the rest decode
-// to zero values there.
+// its ID, conclusion, creator, and its run's ID, event, and workflow; the rest decode to
+// zero values there.
 type graphQLSuite struct {
 	ID         string        `json:"id"`
+	DatabaseID int64         `json:"databaseId"`
 	Conclusion string        `json:"conclusion"`
 	Creator    *graphQLActor `json:"creator"`
 	App        *struct {
@@ -723,12 +774,10 @@ type graphQLSuite struct {
 // graphQLSuiteRun is a check suite's GitHub Actions workflow run: its ID, the event that
 // started it, its page, and its workflow.
 type graphQLSuiteRun struct {
-	DatabaseID int64  `json:"databaseId"`
-	Event      string `json:"event"`
-	URL        string `json:"url"`
-	Workflow   *struct {
-		Name string `json:"name"`
-	} `json:"workflow"`
+	DatabaseID int64            `json:"databaseId"`
+	Event      string           `json:"event"`
+	URL        string           `json:"url"`
+	Workflow   *graphQLWorkflow `json:"workflow"`
 }
 
 // runID is the suite's workflow run's ID, 0 for a nil suite or one without a run.
@@ -818,14 +867,17 @@ func (s *graphQLSuite) name() string {
 // unrun lists the head commit's check suites that ended without passing, a conclusion a
 // check run with it fails on (a suite still queued has none, and one that passed, was
 // skipped, or was neutral doesn't fail), and without a check among the rollup's contexts,
-// skipping nulls. The suites are read from the head commit, not the rollup, so a fork's
-// runs held for approval are listed while no check has run and the rollup is null.
+// skipping nulls and a run GitHub canceled that a newer run of its workflow replaced. The
+// suites are read from the head commit, not the rollup, so a fork's runs held for approval
+// are listed while no check has run and the rollup is null.
 func (n *reviewNode) unrun() []UnrunSuite {
 	out := []UnrunSuite{}
 	ran := n.suitesRan()
+	newest := n.newestSuites()
 
 	for _, s := range n.HeadSuites.suites() {
-		if s == nil || s.ID == "" || ran[s.ID] || checkRunOutcome(s.Conclusion) != outcomeFailed {
+		if s == nil || s.ID == "" || ran[s.ID] || checkRunOutcome(s.Conclusion) != outcomeFailed ||
+			newest.replacedRun(s.Conclusion, s.workflowKey(), s.DatabaseID) {
 			continue
 		}
 
@@ -857,6 +909,17 @@ func (n *reviewNode) suitesRan() map[string]bool {
 	}
 
 	return ran
+}
+
+// newestSuites notes the runs of the head commit's suites and of the rollup's check runs,
+// so a newer run is known whichever of the two lists it.
+func (n *reviewNode) newestSuites() newestSuites {
+	newest := newestOf(n.HeadSuites.suites())
+	if n.CheckList == nil {
+		return newest
+	}
+
+	return noteSuites(newest, n.CheckList.Contexts.Nodes)
 }
 
 // fill copies the review fields into r, telling the pull request self apart from the other
@@ -1001,17 +1064,28 @@ func (n *reviewNode) reviews() []Review {
 	return out
 }
 
-// checks converts the head commit's checks, skipping nulls and other nodes.
+// checks converts the head commit's checks, skipping nulls and other nodes. A check run
+// GitHub canceled in a run a newer run of its workflow replaced counts as skipped, keeping
+// its state (CheckRunCanceled), which only such a run has with that outcome.
 func (n *reviewNode) checks() []Check {
 	out := []Check{}
 	if n.CheckList == nil {
 		return out
 	}
 
+	newest := n.newestSuites()
+
 	for _, c := range n.CheckList.Contexts.Nodes {
-		if check, ok := c.check(); ok {
-			out = append(out, check)
+		check, ok := c.check()
+		if !ok {
+			continue
 		}
+
+		if check.Kind == CheckKindRun && c.CheckSuite.replacedIn(newest, c.Conclusion) {
+			check.Outcome = CheckSkipped
+		}
+
+		out = append(out, check)
 	}
 
 	return out
@@ -1031,12 +1105,8 @@ func (c *graphQLCheck) check() (Check, bool) {
 		}
 
 		check := Check{
-			Kind: CheckKindRun, Name: c.Name, State: state, Outcome: counted.word(), URL: c.DetailsURL, RunURL: c.RunURL,
-			Required: c.IsRequired,
-		}
-
-		if s := c.CheckSuite; s != nil && s.WorkflowRun != nil && s.WorkflowRun.Workflow != nil {
-			check.Workflow = s.WorkflowRun.Workflow.Name
+			Kind: CheckKindRun, Name: c.Name, Workflow: c.CheckSuite.workflowName(), State: state,
+			Outcome: counted.word(), URL: c.DetailsURL, RunURL: c.RunURL, Required: c.IsRequired,
 		}
 
 		return check, check.Name != ""

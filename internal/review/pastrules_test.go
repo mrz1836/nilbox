@@ -79,6 +79,23 @@ func TestARoutineMergesYourOwnPullRequestPastTheRules(t *testing.T) {
 	assert.Zero(t, h.github.called(callSubmit), "nothing approves it")
 }
 
+func TestARoutineMergesPastTheRulesBesideARunANewerOneReplaced(t *testing.T) {
+	t.Parallel()
+
+	// A newer run of the required check's workflow canceled an older one, whose canceled
+	// run stays on the head: the newer run's pass reports for the check.
+	h := ownAwaiting(t, false)
+	h.github.own.Contexts = append([]github.RollupContext{{Name: "test", State: github.CheckRunCanceled, Replaced: true}},
+		h.github.own.Contexts...)
+	h.github.own.ContextCount = 2
+
+	res, err := h.svc.Act(t.Context(), routineReq(false))
+	require.NoError(t, err)
+
+	assert.Equal(t, OutcomeMerged, res.Outcome)
+	require.Len(t, h.github.merges, 1)
+}
+
 func TestARoutineMergesNormallyWhatGitHubWouldMergeNow(t *testing.T) {
 	t.Parallel()
 
@@ -194,6 +211,13 @@ func TestARoutineNeverMergesPastTheRulesWhatAnyCheckRefuses(t *testing.T) {
 				o.Contexts, o.ContextCount = append(o.Contexts, github.RollupContext{Name: "test", State: "SKIPPED"}), 2
 			},
 			want: "“test” didn't pass",
+		},
+		{
+			name: "a required check whose only run a newer run replaced",
+			own: func(o *github.OwnMerge) {
+				o.Contexts = []github.RollupContext{{Name: "test", State: github.CheckRunCanceled, Replaced: true}}
+			},
+			want: "“test” didn't report",
 		},
 		{name: "an unresolved thread", own: func(o *github.OwnMerge) { o.ThreadCount, o.ThreadsRead, o.Unresolved = 1, 1, 1 }, want: "isn't resolved"},
 		{name: "more threads than a page", own: func(o *github.OwnMerge) { o.ThreadCount = 101 }, want: "more review threads"},

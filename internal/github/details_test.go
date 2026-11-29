@@ -82,7 +82,7 @@ func TestFetchDetailsReadsEachItem(t *testing.T) {
 			// conclusion yet waits for nothing. Each held run comes with its workflow's name,
 			// "" when GitHub gave none.
 			Checks: Checks{
-				State: "SUCCESS", Passed: 15, Skipped: 15, Awaiting: 1, AwaitingOnGitHub: 1,
+				State: "SUCCESS", Rollup: RollupSuccess, Passed: 15, Skipped: 15, Awaiting: 1, AwaitingOnGitHub: 1,
 				Held: []HeldRun{{}, {Workflow: "Auto-merge Trigger", OnGitHub: true}},
 			},
 			// Asked: octo-user, the team, and octo-approver again. Reviewed and not asked
@@ -104,7 +104,7 @@ func TestFetchDetailsReadsEachItem(t *testing.T) {
 			Commits:        6,
 			HeadOID:        "2222222222222222222222222222222222222222",
 			Mergeable:      "CONFLICTING",
-			Checks:         Checks{State: "FAILURE", Passed: 18, Failed: 5, Pending: 4},
+			Checks:         Checks{State: "FAILURE", Rollup: RollupFailure, Passed: 18, Failed: 5, Pending: 4},
 			Reviews:        Reviews{Decision: "CHANGES_REQUESTED", Reviewers: 1, Reviewed: 1, ChangesRequested: 1},
 			ReviewRequests: noRequests(),
 			// GitHub counts three assignees but returned one, so who they all are is unknown.

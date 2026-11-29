@@ -80,7 +80,7 @@ func TestFetchItemReadsTheItemAndItsDetails(t *testing.T) {
 		Commits:        3,
 		HeadOID:        "1111111111111111111111111111111111111111",
 		Mergeable:      "UNKNOWN",
-		Checks:         Checks{State: "SUCCESS", Passed: 9},
+		Checks:         Checks{State: "SUCCESS", Rollup: RollupSuccess, Passed: 9},
 		Reviews:        Reviews{Decision: "APPROVED", Reviewers: 1, Reviewed: 1, Approvals: 1},
 		ReviewRequests: noRequests(),
 		Assignees:      []string{"fork-contributor"},

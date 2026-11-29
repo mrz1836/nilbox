@@ -567,8 +567,8 @@ SELECT
     i.item_updated_at,
     i.is_draft, i.state, i.fetched_at,
     CAST(EXISTS (SELECT 1 FROM item_watches w WHERE w.item_id = i.id) AS BOOLEAN) AS watched,
-    d.item_id AS details_item_id, d.head_oid, d.checks_state, d.base_ref, d.merge_state, d.mergeable,
-    d.fetched_at AS details_fetched_at
+    d.item_id AS details_item_id, d.head_oid, d.checks_state, d.checks_rollup, d.base_ref, d.merge_state,
+    d.mergeable, d.fetched_at AS details_fetched_at
 FROM items i
 LEFT JOIN item_details d ON d.item_id = i.id
 WHERE i.account_id = ?1 AND i.node_id IN (/*SLICE:node_ids*/?)
@@ -594,6 +594,7 @@ type ListWatchBaselineRow struct {
 	DetailsItemID         *int64
 	HeadOID               *string
 	ChecksState           *string
+	ChecksRollup          *string
 	BaseRef               *string
 	MergeState            *string
 	Mergeable             *string
@@ -604,8 +605,8 @@ type ListWatchBaselineRow struct {
 // whose node IDs are among node_ids, for the watch pass to tell which changed since: the
 // item's lists, update time, draft flag, and state, whether a routine's search watched it
 // already, and its details when a read has brought them (a column of missing details is
-// NULL). account_id comes before the list, so its parameter keeps its number however long
-// the list is.
+// NULL), GitHub's own checks state (checks_rollup) beside the card's. account_id comes
+// before the list, so its parameter keeps its number however long the list is.
 func (q *Queries) ListWatchBaseline(ctx context.Context, arg ListWatchBaselineParams) ([]ListWatchBaselineRow, error) {
 	query := listWatchBaseline
 	var queryParams []interface{}
@@ -641,6 +642,7 @@ func (q *Queries) ListWatchBaseline(ctx context.Context, arg ListWatchBaselinePa
 			&i.DetailsItemID,
 			&i.HeadOID,
 			&i.ChecksState,
+			&i.ChecksRollup,
 			&i.BaseRef,
 			&i.MergeState,
 			&i.Mergeable,

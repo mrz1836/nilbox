@@ -242,7 +242,9 @@ rows are stored; one a later read stored (its `fetched_at` or its details' after
 went out) is left as that read stored it, and keeps no row when that read left it closed; one stored
 merged keeps no row, since nothing comes back from a merge and the search's open is older; any other
 is stored, and its details read when `needsDetails` says: no details; another update time, draft
-flag, or state; a pull request's other head commit, base branch, or checks' state, checks still
+flag, or state; a pull request's other head commit, base branch, or checks' state (GitHub's own,
+compared with the `checks_rollup` the last read stored, never the card's `checks_state`, which a
+[replaced run](budget-and-github.md#replaced-workflow-runs) can set apart from it), checks still
 running at the last read, or a merge state GitHub hadn't worked out; or, new to the watches, details
 missing or older than `detailsStaleAfter`. Details at least `detailsStaleAfter` (30 minutes) old,
 and nothing else, are read as room allows (`fillStale`, oldest first): in the room the moved items
@@ -462,6 +464,18 @@ run (`checks.awaitingApproval`), ignored or not, since either way the checks hav
 stored before the squashed `0023_checks_awaiting_on_github` counts every held run as approvable,
 and one stored before `0024_checks_held` has no names, so
 its runs match no ignored workflow, until the next whole refresh reads its details again.
+
+## Replaced runs (migration `0123_checks_rollup`)
+
+A check run GitHub canceled in a run that a newer run of its workflow replaced on the same commit
+counts as skipped ([replaced runs](budget-and-github.md#replaced-workflow-runs)), so where nothing
+else failed, `item_details.checks_state` holds the state the other checks give, not GitHub's
+`FAILURE`, and the card, its track, the checks follower (which follows a card while its state is
+PENDING, as while the newer run goes), and a routine's facts (`checks.state`, `checks.failed`, and
+`checks.failedNames`, so **Checks fail** never fires on it) all read it so. `checks_rollup` keeps
+GitHub's own state (`Checks.GitHubState`), which the watch pass compares a routine's search
+against. The migration copies `checks_state` into it, which held GitHub's state until then, and a
+row's `checks_state` keeps GitHub's word until the next whole refresh reads its details again.
 
 ## The reads for Autopilot
 

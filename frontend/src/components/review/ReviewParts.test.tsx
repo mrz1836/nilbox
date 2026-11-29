@@ -145,10 +145,57 @@ describe('ReviewSummary', () => {
     expect(skipped).toHaveTextContent('other')
     await userEvent.click(screen.getByRole('button', { name: 'e2e' }))
     expect(platform.openExternal).toHaveBeenCalledWith('https://example.test/run/1')
+    expect(screen.queryByText('replaced')).not.toBeInTheDocument()
     expect(screen.getByText('requested changes')).toBeInTheDocument()
     expect(screen.getByText('dismissed')).toBeInTheDocument()
     expect(screen.getByText('commented')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Agent config/ })).toBeInTheDocument()
+  })
+
+  it('folds a run a newer run replaced among the skipped, saying so', () => {
+    // GitHub canceled the first run when a newer one started, and the newer one passed:
+    // the canceled run counts as skipped, not failing.
+    renderAt(
+      <ReviewSummary
+        review={review({
+          checks: [
+            {
+              name: 'manage',
+              workflow: 'PR Management',
+              state: 'CANCELLED',
+              outcome: 'skipped',
+              url: '',
+              required: false,
+            },
+            {
+              name: 'manage',
+              workflow: 'PR Management',
+              state: 'SUCCESS',
+              outcome: 'passed',
+              url: '',
+              required: false,
+            },
+            { name: 'lint', workflow: 'CI', state: 'CANCELLED', outcome: 'failed', url: '', required: false },
+          ],
+        })}
+        item={undefined}
+      />,
+    )
+
+    expect(screen.getByText('3 checks · 1 failing')).toBeInTheDocument()
+
+    const skipped = screen.getByText('1 skipped').closest('details')
+    expect(skipped).toHaveTextContent('managereplaced')
+    expect(screen.getByText('replaced')).toHaveAttribute(
+      'title',
+      'GitHub canceled this run when a newer run replaced it',
+    )
+    expect(
+      within(screen.getByRole('list', { name: 'Checks' }))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+      'a canceled run no newer run replaced still fails, untagged',
+    ).toEqual(['lint', 'manage'])
   })
 
   it('names the workflow runs GitHub counts as not passing that ran no check', () => {

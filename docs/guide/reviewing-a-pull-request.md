@@ -59,7 +59,12 @@ Every card gets it, in any list.
   below); who it is assigned to (see [Assignees](#assignees) below); and the checks, listed open
   with the failing ones first, then those running, then those
   passed, the required ones marked, and the skipped ones folded away below them under their count
-  (click a count to open or fold it). A check that is queued
+  (click a count to open or fold it). A run GitHub canceled because a newer run of the same
+  workflow replaced it on the same commit, as a workflow's `concurrency: cancel-in-progress` does
+  when two events start it seconds apart, never ran to a verdict: it folds away with the skipped
+  ones, marked **replaced**, and neither the sheet nor the card counts it as failing, though
+  GitHub's own checks badge does. A run canceled any other way still counts as failing. A check
+  that is queued
   or in progress has a ring swelling slowly out of its amber dot, as a working session's dot
   does on its card, and so does the count of those running (**43 checks · 5 failing · 5
   running**), so a folded list still shows that CI is at work. With reduced motion, the dots

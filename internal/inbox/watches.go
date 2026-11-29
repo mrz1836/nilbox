@@ -801,12 +801,15 @@ func (p *passPlan) fillStale() {
 
 // pullMoved reports whether a watched pull request's search says more than its stored
 // details: another head commit, base branch, or checks' state, checks still running at
-// the last read, or a merge state GitHub hadn't worked out.
+// the last read, or a merge state GitHub hadn't worked out. The search reads GitHub's own
+// checks state, so it is compared with the one GitHub gave the last read (checks_rollup),
+// not the card's, which counts a canceled run a newer one replaced as skipped
+// (github.Checks.State) and would otherwise read as moved on every pass.
 func pullMoved(it github.WatchItem, st *queries.ListWatchBaselineRow) bool {
-	head, checks := store.Deref(st.HeadOID), store.Deref(st.ChecksState)
+	head, checks, rollup := store.Deref(st.HeadOID), store.Deref(st.ChecksState), store.Deref(st.ChecksRollup)
 
 	switch {
-	case !strings.EqualFold(head, it.HeadOID), store.Deref(st.BaseRef) != it.BaseRef, checks != it.ChecksState:
+	case !strings.EqualFold(head, it.HeadOID), store.Deref(st.BaseRef) != it.BaseRef, rollup != it.ChecksState:
 		return true
 	case checks == "PENDING" || checks == "EXPECTED":
 		return true
