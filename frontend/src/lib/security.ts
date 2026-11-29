@@ -22,10 +22,11 @@ import type {
   SecurityValidity,
   SecurityView,
 } from '../platform'
-import { counted, formatCount } from './format'
+import { counted, formatCount, joinList } from './format'
 import type { Edge, Story } from './nextStep'
 import { formatFull } from './time'
 import type { Tone } from './tone'
+import type { Safety } from './worktrees'
 
 // SecurityTab is one of the tab's lists.
 export type SecurityTab = 'open' | 'snoozed' | 'dismissed'
@@ -221,31 +222,49 @@ export function cardLead(card: SecurityCard): { state: SecurityRowState; count: 
 
 // cardStory is a card's story, the inbox card's (card/CardStory) at the start of its second
 // line, in its edge's color: where it stands, by the state its rows lead with ("To do", or
-// on a card of many rows "2 to do"); "Snoozed" or "Dismissed" in those lists. The byline
-// after it (cardLine) counts the other states.
+// on a card of many rows "2 to do"). In the Snoozed and Dismissed lists it is the inbox's
+// triage story: the triage tag (TriageTag, from setAsideOf: when it comes back, or when it
+// was dismissed), then, muted, where it stands. The byline after it (cardLine) counts the
+// other states.
 export function cardStory(card: SecurityCard, tab: SecurityTab): Story {
   const story: Story = { text: '', detail: '', icon: 'dot', triage: false, state: '' }
+  const lead = cardLead(card)
+  const text =
+    lead === null
+      ? ''
+      : card.rows.length === 1
+        ? stateLabelOf(card.rows[0] ?? { state: lead.state, blast: null })
+        : countWords(lead.state, lead.count)
 
   if (tab !== 'open') {
-    return {
-      ...story,
-      text: tab === 'snoozed' ? 'Snoozed' : 'Dismissed',
-      icon: tab === 'snoozed' ? 'clock' : 'archive',
-    }
-  }
+    // Where it stands, after the tag that says it is set aside, never that again.
+    const stands = lead === null || lead.state === 'snoozed' || lead.state === 'dismissed' ? '' : text
 
-  const lead = cardLead(card)
+    return { ...story, icon: tab === 'snoozed' ? 'clock' : 'archive', triage: true, state: stands }
+  }
 
   if (lead === null) {
     return story
   }
 
-  const text =
-    card.rows.length === 1
-      ? stateLabelOf(card.rows[0] ?? { state: lead.state, blast: null })
-      : countWords(lead.state, lead.count)
-
   return { ...story, text, icon: lead.state === 'fixing' || lead.state === 'session' ? 'ping' : 'dot' }
+}
+
+// setAsideOf is what a card in the Snoozed or Dismissed list says of its triage (TriageTag):
+// its own, or, for a card whose alerts were set aside one by one, the soonest an alert comes
+// back (an alert's, or a row's snooze) and the latest one was dismissed; '' where none says.
+// No routine sets an alert aside.
+export function setAsideOf(card: SecurityCard): { snoozedUntil: string; dismissedAt: string; setAsideBy: number } {
+  const alerts = card.rows.flatMap((r) => r.alerts)
+  const contexts = card.rows.flatMap((r) => [r.context, ...r.lines])
+  const until = [...alerts, ...contexts].map((a) => a.snoozedUntil).filter((t) => t !== '')
+  const dismissed = alerts.map((a) => a.dismissedAt).filter((t) => t !== '')
+
+  return {
+    snoozedUntil: card.snoozedUntil || ([...until].sort()[0] ?? ''),
+    dismissedAt: card.dismissedAt || ([...dismissed].sort().at(-1) ?? ''),
+    setAsideBy: 0,
+  }
 }
 
 // countStates counts rows by state in the order Go counts a card's (RowState's, which
@@ -698,6 +717,33 @@ export function contextLine(
   }
 }
 
+// rowBand is what a row's drawer says on top, as a Worktrees drawer's band says what a
+// removal would cost: its state and what is happening there, in its context's words, then,
+// quieter, what follows them; in the tone of whose move it is: amber while it asks something
+// of the user, blue while an agent or a routine is on it or a pull request is open, green
+// once a merge or GitHub fixed it and only the closing is left.
+export function rowBand(row: SecurityRow, kind: SecurityAlertKind): Safety {
+  const line = contextLine(row.context, kind, row.stillWaiting, row.blast !== null)
+  const text = line.text === '' ? stateLabelOf(row) : `${stateLabelOf(row)}: ${line.text}`
+  const failing = row.context.pull?.checksFailing === true
+
+  if (asks(row.state) || failing) {
+    return { tone: 'warning', icon: 'alert', text: [text], also: line.detail === '' ? [] : [line.detail], command: '' }
+  }
+
+  if (row.state === 'waiting' || row.state === 'behind') {
+    return { tone: 'success', icon: 'shield', text: [text], also: line.detail === '' ? [] : [line.detail], command: '' }
+  }
+
+  return {
+    tone: 'info',
+    icon: agentOn(row.state) ? 'ring' : 'info',
+    text: [text],
+    also: line.detail === '' ? [] : [line.detail],
+    command: '',
+  }
+}
+
 // dependabotInboxWords say why Dependabot's pull request opens on GitHub rather than in
 // the review sheet: the inbox holds it only once it asks for the user's review.
 export const dependabotInboxWords =
@@ -891,12 +937,6 @@ export function secretSteps(card: SecurityCard): string[] {
   ]
 }
 
-// triageWords say a triage in a toast: "Snoozed golang.org/x/net for 3 days", "Dismissed
-// an alert on acme-org/web".
-export function triageWords(what: 'snooze' | 'dismiss', name: string, days = 0): string {
-  return what === 'snooze' ? `Snoozed ${name} for ${counted(days, 'day', 'days')}` : `Dismissed ${name} on this Mac`
-}
-
 // listOf is a view's cards in one list, in the Level order.
 export function listOf(view: SecurityView, tab: SecurityTab): SecurityCard[] {
   return view[tab]
@@ -975,16 +1015,36 @@ function names(repos: readonly string[]): string {
     : `${repos.slice(0, 3).join(', ')} and ${formatCount(repos.length - 3)} more`
 }
 
-// adminOnlyLine says, quietly, where secret scanning isn't read because GitHub shows it to
-// the repository's admins alone, '' for nowhere: never a warning, never clean.
-export function adminOnlyLine(status: SecurityStatus): string {
-  const repos = [...new Set(status.adminOnly.map((u) => `${u.owner}/${u.name}`))]
+// adminOnlyRepos are the repositories whose secret scanning isn't read because GitHub shows
+// it to their admins alone, each once, in the status's order.
+export function adminOnlyRepos(status: SecurityStatus): string[] {
+  return [...new Set(status.adminOnly.map((u) => `${u.owner}/${u.name}`))]
+}
 
-  if (repos.length === 0) {
-    return ''
+// warningsLine says in one short line what the sweep couldn't read, never as clean, for a
+// notice that lists the rest under it: "Code scanning and secret scanning can’t be read on 3
+// repositories · Secret scanning needs another scope".
+export function warningsLine(
+  unreadable: readonly SecurityUnreadable[],
+  scopes: readonly Pick<SecurityStatus['scopes'][number], 'kind'>[],
+): string {
+  const repos = new Set(unreadable.map((u) => `${u.owner}/${u.name}`))
+  const lists = [...new Set(unreadable.map((u) => listLabels[u.list]))]
+  const parts =
+    repos.size === 0
+      ? []
+      : [`${sentence(joinList(lists))} can’t be read on ${counted(repos.size, 'repository', 'repositories')}`]
+
+  for (const p of scopes) {
+    parts.push(`${sentence(listLabels[p.kind])} needs another scope`)
   }
 
-  return `Secret scanning alerts are shown only to each repository’s admins, so they aren’t read on ${names(repos)}.`
+  return parts.join(' · ')
+}
+
+// sentence starts words with a capital, as a sentence starts.
+function sentence(words: string): string {
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`
 }
 
 // rowAdminOnlyLine says, in a row's drawer, that its repository's secret scanning isn't read

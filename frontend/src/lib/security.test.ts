@@ -11,7 +11,7 @@ import {
   securityView,
 } from '../test/fixtures'
 import {
-  adminOnlyLine,
+  adminOnlyRepos,
   alertWhere,
   asks,
   badgeTitle,
@@ -36,12 +36,13 @@ import {
   rowAdminOnlyLine,
   secretFlags,
   secretSteps,
+  setAsideOf,
   shieldWords,
   stateLabelOf,
   stateLabels,
   statesLine,
-  triageWords,
   unreadableLine,
+  warningsLine,
   whatFixes,
 } from './security'
 
@@ -119,8 +120,27 @@ describe('the Security tab’s words', () => {
     expect(cardStory(advisoryCard('fixing', 'fix-open'), 'open')).toMatchObject({ text: '1 fixing', icon: 'ping' })
     expect(cardStory(advisoryCard('resolve', 'todo'), 'open').text).toBe('1 to resolve on GitHub')
     expect(cardStory(advisoryCard('waiting'), 'open').text).toBe('Waiting for GitHub')
-    expect(cardStory(advisoryCard('todo'), 'snoozed')).toMatchObject({ text: 'Snoozed', icon: 'clock' })
-    expect(cardStory(advisoryCard('todo'), 'dismissed')).toMatchObject({ text: 'Dismissed', icon: 'archive' })
+    // In the Snoozed and Dismissed lists, the inbox's triage story: its tag first, then where
+    // it stands, never that it is set aside again.
+    expect(cardStory(advisoryCard('todo'), 'snoozed')).toMatchObject({
+      text: '',
+      icon: 'clock',
+      triage: true,
+      state: 'To do',
+    })
+    expect(cardStory(advisoryCard('dismissed'), 'dismissed')).toMatchObject({
+      icon: 'archive',
+      triage: true,
+      state: '',
+    })
+    expect(
+      setAsideOf(
+        securityCard({}, [
+          securityAlert({ snoozedUntil: '2026-12-03T09:00:00Z' }),
+          securityAlert({ key: 'b', snoozedUntil: '2026-12-01T09:00:00Z' }),
+        ]),
+      ),
+    ).toEqual({ snoozedUntil: '2026-12-01T09:00:00Z', dismissedAt: '', setAsideBy: 0 })
     expect(cardLead(securityCard({ rows: [], states: [] }))).toBeNull()
   })
 
@@ -533,9 +553,9 @@ describe('the Security tab’s words', () => {
     expect(unreadableLine(securityUnreadable({ list: 'secret-scanning', read: 'needs-scope' }))).toBe(
       'Secret scanning can’t be read on octo-user/notes',
     )
-    expect(adminOnlyLine(securityStatus())).toBe('')
+    expect(adminOnlyRepos(securityStatus())).toEqual([])
     expect(
-      adminOnlyLine(
+      adminOnlyRepos(
         securityStatus({
           adminOnly: [
             securityUnreadable({ name: 'a', list: 'secret-scanning' }),
@@ -544,16 +564,25 @@ describe('the Security tab’s words', () => {
           ],
         }),
       ),
-    ).toBe(
-      'Secret scanning alerts are shown only to each repository’s admins, so they aren’t read on octo-user/a, octo-user/b.',
+    ).toEqual(['octo-user/a', 'octo-user/b'])
+    expect(warningsLine([securityUnreadable({ problem: 'Not accessible' })], [])).toBe(
+      'Code scanning can’t be read on 1 repository',
     )
+    expect(
+      warningsLine(
+        [
+          securityUnreadable({ name: 'a' }),
+          securityUnreadable({ name: 'a', list: 'secret-scanning' }),
+          securityUnreadable({ name: 'b' }),
+        ],
+        [{ kind: 'secret-scanning' }],
+      ),
+    ).toBe('Code scanning and secret scanning can’t be read on 2 repositories · Secret scanning needs another scope')
     expect(rowAdminOnlyLine([])).toBe('')
     expect(rowAdminOnlyLine(['secret-scanning'])).toBe(
       'Secret scanning alerts are shown only to the repository’s admins, so what is open there isn’t known.',
     )
     expect(badgeTitle(0)).toBe('Nothing to do')
     expect(badgeTitle(2)).toBe('2 cards to do')
-    expect(triageWords('snooze', 'golang.org/x/net', 3)).toBe('Snoozed golang.org/x/net for 3 days')
-    expect(triageWords('dismiss', 'golang.org/x/net')).toBe('Dismissed golang.org/x/net on this Mac')
   })
 })

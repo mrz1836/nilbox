@@ -81,25 +81,30 @@ last refilled**. What each read costs, measured, is in
 
 ## What can't be read
 
-The tab never shows a repository as clean when it couldn't read it. Under the header, a box
-lists each repository's list the last read didn't list, in GitHub's words (*Code scanning can't
-be read on acme-org/example-repo: Resource not accessible by integration*), and each kind GitHub
-refused for want of a scope, with the command that grants one; that repository's row shows the
-alerts it last listed, tagged **Can't be read**. Each warning's **×** hides it on this Mac until
-what it says changes, and **2 hidden · Show** brings them all back.
+The tab never shows a repository as clean when it couldn't read it. Under the header, an amber
+banner, as the inbox's are, says so in one line: one list in GitHub's words (*Code scanning can't
+be read on acme-org/example-repo: Resource not accessible by integration*), or, for more, how
+many repositories and what needs a scope (*Code scanning and secret scanning can't be read on 3
+repositories · Secret scanning needs another scope*), whose **Show** lists each, with the
+command that grants a scope. That repository's row shows the alerts it last listed, tagged
+**Can't be read**. The banner's **×** hides it on this Mac; it comes back, whole, once what it
+says changes, such as another repository that can't be read.
 
 GitHub shows a repository's secret scanning alerts only to its admins (and to whoever its org
-lets see them), so where you aren't one, the tab expects the refusal: a quiet line says *Secret
-scanning alerts are shown only to each repository's admins, so they aren't read on
-acme-org/example-repo*, never a warning, and that row's drawer says the same. What is open there
-isn't known, so it isn't counted as clean either.
+lets see them), so where you aren't one, the tab expects the refusal: a quiet grey banner says
+*Secret scanning isn't read on 2 repositories · shown only to admins · Show*, never a warning,
+its **Show** listing them, and each such row's drawer says the same. What is open there isn't
+known, so it isn't counted as clean either. Its **×** hides it until the set of repositories
+changes. While sample alerts stand in, either **×** hides its banner until the window reloads.
 
 ## The tab
 
-The header holds the tab's name, when the sweep last read (**Read 4m ago**, or **Checking…**
-while one runs), **Check now**, **How to read** (a sample card with every part explained), and,
-on the right, the order: **Level**, **Recent**, **Repo**, or **Org**. Under it, **Open**,
-**Snoozed**, and **Dismissed**, each counting its cards.
+The top row is the inbox's: **Check now** where the inbox has **Refresh**, when the sweep last
+read (**Read 4m ago**, or *Reading your repositories' alerts…* while one runs), and **?**, How to
+read the Security tab: a sample card with its parts numbered, as the inbox's How to read a card
+numbers its own, the legend of each, and the key to its colors and marks. The list is framed as an inbox list: its tabs, **Open**, **Snoozed** (a
+clock), and **Dismissed**, each counting its cards (*3 of 8* while the filter narrows them), and,
+at the right, the order: **Level**, **Recent**, **Repo**, or **Org**.
 
 The tab's **badge** counts the cards that ask something of you, its tooltip *2 cards to do*: a
 card whose every repository is being handled stops asking, and a snoozed or dismissed one, a
@@ -107,9 +112,13 @@ low-severity alert, and an alert on a development dependency never count. The ba
 nothing to the menu bar icon's number, which stays the inbox's, and no alert keeps you from
 [inbox nil](inbox-nil.md): alerts matter, but many aren't for today.
 
-An empty **Open** says **Nothing open**, with what the sweeps can read and what you set aside
-(*1 snoozed, 10 dismissed on this Mac.*), under a clean shield; while some repository can't be
-read, it says **Nothing open that the sweep could read** instead, and its shield warns.
+An empty list says so as an inbox list's empty tab does: **Nothing open.**, with what the sweeps
+can read and what you set aside (*1 snoozed, 10 dismissed on this Mac.*), or, while some
+repository can't be read or its secret scanning is its admins' alone, **Nothing open that the
+sweep could read.** The toolbar's filter works as the inbox's (⌘F, or **/**): when it matches
+nothing anywhere the inbox's **No items match** says so with **Clear filter**, and a list with
+no match points to the ones that hold some (*1 in Snoozed*). A click on a row's repository
+filters by it, as on an inbox card.
 
 ## The cards
 
@@ -149,21 +158,26 @@ A card is an inbox card, built of the same parts:
   ring nothing yet. Point at a step for what it says: *Its pull request: #77 · checks running*.
 - **Your move:** **Resolve on GitHub** for a secret whose fix merged; the pull request once one
   is open, your fix's first, as soon as it is known, even while its session still works: **Open
-  #215** opens it in the review sheet while your inbox holds it, and **#2 on GitHub** ↗ opens it on
+  #215** opens it in the review sheet while your inbox holds it, and **Open #2** ↗ opens it on
   GitHub otherwise (Dependabot's pull requests come to your inbox only when they ask for your
-  review); or **Open on GitHub**.
+  review); or **Open on GitHub**. In **Snoozed** and **Dismissed**, **Unsnooze** or **Restore**,
+  as an inbox card's.
 - **The agent's move,** beside it, as an inbox card's **✦ Work on it** is: **✦ Fix…**, which opens
   the Fix dialog ([below](#fix)) on the default prompt for the kind of alert, and its ▾, the
   prompts for that kind, the default first, each opening the dialog with it chosen. It is off, and
-  says why, while every repository is being fixed or waits on a pull request or on GitHub. Once a
+  says why, while no repository is to do: each is being fixed, waits on a pull request, a bump,
+  or GitHub. Once a
   fix's session starts, the same place shows it as an inbox card does, in the same colors:
   **Claude working · 4m** (click it, or press Enter on it, for the session's panel, with **Show in
   terminal**, **Show in Finder**, and the rest), **needs approval**, **Claude's done** once its
   turn is done (which shows its terminal), and **Findings** once it ended (which opens the panel,
   with what it last said).
-- **The ⋯ menu,** at the end of the title's line: the inbox's snooze lengths and **Dismiss on this
-  Mac**, which set the whole card aside, on every repository (in the Level and Recent orders);
-  **Bring back** once set aside; and **Open on GitHub**.
+- **Snooze, Dismiss, and more,** as on an inbox card: point at the card (or move the keyboard's
+  focus into it) and its track gives way to the inbox's quiet controls: **Show details** (every
+  repository's drawer), the **Snooze** split button (**3d** in one click, its ▾ for the other
+  lengths and Snooze settings), **Dismiss**, and **⋯**: **Open on GitHub**, **Copy link**,
+  **Snooze**, and **Dismiss**, or **Unsnooze** or **Restore** once set aside. In the Level and
+  Recent orders they set the whole card aside, on every repository.
 
 Low-severity alerts and those on development dependencies show like the rest, but never count
 toward the badge or raise a banner. In the Level order, low is the last level, and a card only on
@@ -178,9 +192,11 @@ pinned repository you haven't cloned, **No alert** on a row the clones alone rai
 ([below](#other-clones-that-require-it)) while its state says something else (a fix running
 there, say), what is happening there in a few words, **Can't be read** and **Still waiting after
 a day** when they apply, its severity when it isn't the card's, its newest alert's age, **Fix
-checks on #12** where it applies, and, on a card of more than one repository, its own **✦ Fix…**
-(this repository first) and its session's tag; a card of one repository, as every card of the
-Repo and Org orders is, has its own **Fix…** and tag alone. A click anywhere on the row (but on a button in it, or
+checks on #12** where it applies, and, on a card of more than one repository, its session's tag
+and, on a row to do (**To do** or **Dependabot couldn't**) alone, its own **✦ Fix…** (this
+repository first): a row with something already happening about it, a bump or a pull request
+among them, invites no second fix. A card of one repository, as every card of the Repo and Org
+orders is, has its own **Fix…** and tag alone. A click anywhere on the row (but on a button in it, or
 after a drag across its text) unfolds its drawer; from the keyboard, the chevron does, with
 **→** and **←** to unfold and fold and **↑** and **↓** to move between rows.
 
@@ -202,14 +218,19 @@ The first thing that applies sets the row's state; the drawer lists every one th
 | **Snoozed**, **Dismissed** | You set it aside on this Mac | *On this Mac, until* when, or that GitHub still has it open |
 | **To do** | Nothing above | Where the alert is, *go.mod requires 0.30.0* (an exact version without GitHub's =, a range as GitHub writes it) or a file and line; nothing for a leaked secret, whose card's line says where; and for a row the clones alone raise, why GitHub shows no alert there, as **No alert yet, but the clone requires 0.30.0** |
 
-**The drawer** lists each of those, with a link to its pull request (**Review** in the review
-sheet while your inbox holds it, else **Open on GitHub**); what GitHub didn't list on the last read, or that it counts more open than it listed;
-**Not cloned** and where **Clone it** makes the clone (your clone root, `~/projects` to start
-with, with `gh repo clone`, on your click alone: a sweep never clones); **Resolve on GitHub**
-for a secret whose fix merged; and each alert: its number, severity, where it is, when GitHub
-raised it, what the tool said, and for a secret its validity, where it leaked, and its steps
-(revoke it at its provider, remove it from the code without rewriting history, resolve the alert
-on GitHub), with its own **Snooze**, **Dismiss**, or **Bring back**, and **Open on GitHub**.
+**The drawer** is the Worktrees view's: on top, a band says the row's state in its words, amber
+while it asks something of you; then, side by side, what else is happening there (each with a
+link to its pull request: **Review** in the review sheet while your inbox holds it, else **Open
+on GitHub**), its alerts, and **About** it (where it is read from, **Not cloned** and where
+**Clone it** makes the clone: your clone root, `~/projects` to start with, with `gh repo clone`,
+on your click alone, as a sweep never clones; that its secret scanning is shown to admins alone;
+that GitHub counts more open than it listed); what GitHub didn't list on the last read; and its
+actions in words: the state's pull request (**Review #12**, or **Open #12 on GitHub**), **Resolve
+on GitHub** for a secret whose fix merged, and **Clone it**. Each alert gives its number,
+severity, where it is, when GitHub raised it, what the tool said, and for a secret its validity,
+where it leaked, and its steps (revoke it at its provider, remove it from the code without
+rewriting history, resolve the alert on GitHub), with the inbox's **Snooze** split button and
+**Dismiss**, or **Unsnooze** or **Restore**, for that alert alone, and **↗** to open it on GitHub.
 
 ## Other clones that require it
 
@@ -223,7 +244,7 @@ turns on whether the clone is at the commit GitHub has for the default branch:
 | The clone requires a covered version, and… | The row says | Asks |
 |---|---|---|
 | Alerts are on, no alert, and the clone matches GitHub | **No alert yet, but the clone requires 0.30.0** | To do, ticked for Fix… |
-| Alerts are on, no alert, and the clone is behind GitHub | **Clone behind GitHub** · **GitHub shows no alert, so it may already be fixed** | No; Fix… offers it unticked |
+| Alerts are on, no alert, and the clone is behind GitHub | **Clone behind GitHub** · **GitHub shows no alert, so it may already be fixed** | No; no Fix… of its own, and the Fix dialog offers it unticked |
 | Dependabot alerts are off there | **Dependabot alerts are off here, but the clone requires 0.30.0**, and **· clone behind GitHub** when it is | To do, ticked |
 | GitHub didn't say whether they are on | **Dependabot alerts may be off here, but the clone requires 0.30.0**, and **· clone behind GitHub** when it is | To do, ticked |
 | GitHub closed the alert, and the clone is behind | **Fixed on GitHub** · **Your clone is behind** | No: fetch the clone, and the row clears |
@@ -371,14 +392,16 @@ those.
 
 ## Snooze and dismiss
 
-A card's menu snoozes it for one of the inbox's lengths (1 day to 30 days, your default marked)
-or dismisses it, and each alert in a drawer has its own **Snooze** and **Dismiss**. Either goes
-to **Snoozed** or **Dismissed**, and **Bring back** returns it; a toast confirms each, with
-**Undo**. A card set aside takes the alerts it holds then: a new alert of it on another
+A card snoozes and dismisses as an inbox card does: the **Snooze** split button and **Dismiss**
+that show while you point at it, or its **⋯** menu, with the inbox's lengths (1 day to 30 days,
+your default marked) and **Snooze settings…**; each alert in a drawer has the same, for that
+alert alone. Either goes to **Snoozed** (*Back Wed, 9:00 AM*) or **Dismissed**, where the card's
+own button, **Unsnooze** or **Restore**, brings it back; the inbox's toast confirms each
+(*Snoozed until Wed, 9:00 AM*, *Dismissed*), with **Undo**. A card set aside takes the alerts it holds then: a new alert of it on another
 repository brings the card back with it, the alerts you set aside staying where they are. A
 snooze ends at the same time of day, on its own. All of this stays on your Mac: GitHub never
-hears, and **Dismiss on this Mac** leaves the alert open there, so only GitHub closing it takes
-it out of the tab.
+hears, and a dismissal leaves the alert open there, so only GitHub closing it takes it out of
+the tab.
 
 ## The chip on pull requests
 

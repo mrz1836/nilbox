@@ -1,16 +1,29 @@
-import { useId, useRef, useState } from 'react'
+import { useState } from 'react'
 
-import { useModalDialog } from '../../lib/useModalDialog'
+import { severityLabels } from '../../lib/security'
 import { noSessionsById } from '../../lib/securitySessions'
+import { useClock } from '../../lib/useNow'
 import type { AgentInfo, SecurityCard, SecurityRow } from '../../platform'
-import { iconButtonClass, sheetDialogClass } from '../controls'
-import { XIcon } from '../icons'
-import { SecurityCardView } from './SecurityCard'
+import {
+  EdgeKey,
+  GuideLegend,
+  GuideSample,
+  guideFrameClass,
+  KeyGroup,
+  keyGridClass,
+  keyRowClass,
+  TrackKey,
+  type GuidePart,
+} from '../card/CardGuide'
+import { GuideDialog } from '../card/CardGuideDialog'
+import { ShieldAlertIcon } from '../icons'
+import { avatarTints, SecurityCardView } from './SecurityCard'
 import type { SecurityActions } from './SecurityRow'
 
-// The Security tab's How to read, the card guide's pattern (card/CardGuide): the real card,
-// drawn from a fixed sample inside an inert wrapper, so nothing in it takes a click or
-// asks for anything, then a legend of its parts and of what each row's state means.
+// The Security tab's How to read, the inbox's card guide (card/CardGuide) for a Security
+// card: the real card, drawn from a fixed sample inside an inert wrapper, so nothing in it
+// takes a click or asks for anything, its parts numbered by the guide's markers, then the
+// legend of its parts and the key.
 
 // guideTime is the sample's times, counted back from when the guide opens.
 function guideTime(now: Date, hours: number): string {
@@ -199,6 +212,8 @@ export function inertActions(agents: readonly AgentInfo[]): SecurityActions {
     sessions: noSessionsById,
     fixPrompts: () => [],
     snoozeDays: 3,
+    onSnoozeSettings: () => undefined,
+    onCopyLink: () => undefined,
     cloneWhere: '~/projects',
     samples: false,
     onSnooze: () => undefined,
@@ -211,87 +226,135 @@ export function inertActions(agents: readonly AgentInfo[]): SecurityActions {
   }
 }
 
-// legend says what each part of a card means, in the order the eye meets them.
-const legend: readonly { part: string; says: string }[] = [
+// securityParts are the parts How to read numbers on its sample card, 1 to 10, in the
+// legend's order, each found by the data-guide name the card's part carries, its marker
+// placed as the inbox's card guide places its own (GuidePart).
+export const securityParts: readonly GuidePart[] = [
   {
-    part: 'The edge',
-    says: 'Whose move it is: the accent while a repository is yours to do, blue while an agent is on it, grey while it waits on GitHub or a review.',
+    part: 'edge',
+    side: 'center',
+    title: 'Whose move',
+    text: 'The left edge: accent while a repository is yours to do, blue while an agent is on it, grey while it waits on a pull request or on GitHub.',
   },
   {
-    part: 'The title and chips',
-    says: 'What it is: an advisory, a code scanning rule, or one leaked secret; a click on the title unfolds every repository. Its shield chip, as a related pull request in your inbox carries it, names its GHSA, rule, or secret and its severity, and opens its page on GitHub; then development only, and for a secret whether it still works and where it leaked. Leaked secrets come first in every order.',
+    part: 'avatar',
+    side: 'above',
+    title: 'How bad',
+    text: 'A shield in its severity’s color: red critical, amber high, yellow medium, grey low.',
   },
   {
-    part: 'The line under it',
-    says: 'Where it stands, in the edge’s color, as in “2 to do”; then what fixes it, said once: the package and the version that fixes it, a rule’s tool and short name, or where a secret is; with more than one repository, the other states counted, as in “3 fixing, 1 PR open”.',
+    part: 'title',
+    side: 'above',
+    title: 'What it is',
+    text: 'An advisory, a code scanning rule, or one leaked secret. Click it to unfold every repository.',
   },
   {
-    part: 'The track',
-    says: 'Where the fixes stand, as an inbox card’s track: the fix, its pull request, and the merge GitHub closes the alert after. Each mark means what the inbox’s key says: a tick fine, a cross failing checks, a pulsing dot running, a clock waiting for your approval, a dashed ring waiting. Point at a step for what it says.',
+    part: 'story',
+    side: 'below',
+    title: 'Where it stands',
+    text: 'What its repositories lead with, in the edge’s color: “2 to do”, “Fixing”, “Waiting for GitHub”.',
   },
   {
-    part: 'The next move',
-    says: 'Your move: Resolve on GitHub for a secret whose fix merged, the pull request once one is open (Open #215 in the review sheet while your inbox holds it, else #2 on GitHub), or Open on GitHub. Beside it, the agent’s, as an inbox card’s Work on it: ✦ Fix… and its ▾ of prompts, or, once a fix’s session starts, that session, which opens its panel.',
+    part: 'byline',
+    side: 'below',
+    title: 'What fixes it',
+    text: 'The package and the version that fixes it, a rule’s tool, or where a secret is; the other repositories counted; and when its newest alert was raised.',
   },
   {
-    part: 'The rows',
-    says: 'One per repository: its state and what is happening there. Click a row to unfold it for its session, its pull requests, why Dependabot couldn’t, and each alert, which you can snooze or dismiss on this Mac alone.',
+    part: 'chips',
+    side: 'below',
+    title: 'Chips',
+    text: 'Its GHSA, rule, or secret and its severity, which opens its page on GitHub, as on a related pull request in your inbox; then development only, and for a secret whether it still works and where it leaked.',
   },
   {
-    part: 'No alert',
-    says: 'A Go advisory also checks your other clones, from their own git alone: one whose go.mod requires a version it covers gets a row though GitHub shows no alert there, to do like any other, when its Dependabot alerts are off (“Dependabot alerts are off here, but the clone requires 0.30.0”) or GitHub hasn’t raised one yet (“No alert yet”). One whose clone is behind GitHub, with alerts on, reads “GitHub shows no alert, so it may already be fixed”, and one whose alert GitHub closed reads “Fixed on GitHub · Your clone is behind”: neither asks anything until you fetch the clone. Repositories with no clone, and archived ones, aren’t checked, and the card says so.',
+    part: 'track',
+    side: 'above',
+    title: 'Where the fix stands',
+    text: 'The fix, its pull request’s checks, and the merge GitHub closes the alert after. Hover the card for Snooze, Dismiss, and more.',
+  },
+  {
+    part: 'actions',
+    side: 'above',
+    title: 'Your move, and the agent’s',
+    text: 'Your move is the filled button: Open on GitHub, the pull request once one is open, or Resolve on GitHub for a secret. The agent’s sits beside it: ✦ Fix… and its prompts, or its session’s live status while it works.',
+  },
+  {
+    part: 'rows',
+    side: 'left',
+    title: 'Each repository',
+    text: 'Its state and what is happening there. Click a row to unfold it: its pull requests, why Dependabot couldn’t, and each alert, which you can snooze or dismiss on this Mac.',
+  },
+  {
+    part: 'blast',
+    side: 'left',
+    title: 'No alert',
+    text: 'A Go advisory checks your other clones too, from their own git: one whose go.mod requires a version it covers gets a row, to do, though GitHub shows no alert there.',
   },
 ]
 
-// SecurityGuideDialog shows How to read the Security tab in a native modal <dialog>, as the
-// card guide does: the sample card, inert, then the legend. Render it only while it is open.
+// severityKey is each severity's shield, as a card shows it where an inbox card shows its
+// author, with its word.
+const severityKey: readonly SecurityCard['severity'][] = ['critical', 'high', 'medium', 'low']
+
+// Key says what a Security card's colors and symbols mean, the inbox card guide's key for
+// what a Security card shows: the edge's colors it uses, the track's symbols, a severity's
+// shield, and where the rest is.
+function Key() {
+  return (
+    <div className={keyGridClass}>
+      <EdgeKey
+        edges={['yours', 'agent', 'waiting']}
+        words={{ yours: 'A repository is yours to do', waiting: 'Waiting on a pull request or GitHub' }}
+      />
+      <TrackKey looks={['ok', 'bad', 'running', 'held', 'waiting']} />
+      <KeyGroup caption="How bad">
+        {severityKey.map((severity) => (
+          <li key={severity} className={keyRowClass}>
+            <span
+              aria-hidden="true"
+              className={`grid size-5 shrink-0 place-items-center rounded-md ${avatarTints[severity]}`}
+            >
+              <ShieldAlertIcon className="size-3" />
+            </span>
+            {severityLabels[severity]}
+          </li>
+        ))}
+      </KeyGroup>
+      <KeyGroup caption="Everything else">
+        <li>
+          Snooze and Dismiss stay on this Mac: GitHub never hears, and an alert leaves only once GitHub closes it.
+        </li>
+        <li>Low alerts, and those only on development dependencies, show but never count in the badge.</li>
+        <li>Leaked secrets come first in every order.</li>
+      </KeyGroup>
+    </div>
+  )
+}
+
+// SecurityGuideDialog is How to read the Security tab, in the inbox's guide dialog
+// (GuideDialog), laid out as its How to read a card is: the real card, drawn from a fixed
+// sample (guideCard) in an inert frame, its parts numbered by the guide's markers
+// (GuideSample), then the legend of what each says (GuideLegend), then the key. Render it
+// only while it is open.
 export function SecurityGuideDialog({ agents, onClose }: { agents: readonly AgentInfo[]; onClose: () => void }) {
-  const id = useId()
-  const dialogRef = useRef<HTMLDialogElement>(null)
-  const closeRef = useRef<HTMLButtonElement>(null)
-  const cancel = useModalDialog(dialogRef, onClose, () => closeRef.current)
-  const [card] = useState(() => guideCard(new Date()))
+  const clock = useClock()
+  const [card] = useState(() => guideCard(clock.getSnapshot()))
 
   return (
-    <dialog
-      ref={dialogRef}
-      aria-modal="true"
-      aria-labelledby={`${id}-title`}
-      onCancel={cancel}
-      className={`${sheetDialogClass} max-h-[calc(100%-3rem)] w-[calc(100%-2rem)] max-w-4xl overflow-y-auto motion-safe:animate-pop-in`}
-    >
-      <header className="flex items-center gap-3 border-b border-border py-3 pr-2.5 pl-5">
-        <h2 id={`${id}-title`} className="min-w-0 flex-1 text-base font-semibold">
-          How to read the Security tab
-        </h2>
-        <button
-          ref={closeRef}
-          type="button"
-          aria-label="Close"
-          title="Close (Esc)"
-          onClick={onClose}
-          className={iconButtonClass}
-        >
-          <XIcon className="size-4" />
-        </button>
-      </header>
-      <div className="flex flex-col gap-4 px-5 pt-3 pb-5">
-        <ul inert data-testid="security-guide-sample" className="@container rounded-lg border border-border bg-surface">
-          <SecurityCardView card={card} tab="open" actions={inertActions(agents)} />
-        </ul>
-        <ol className="flex list-decimal flex-col gap-2 pl-5 text-sm">
-          {legend.map((l) => (
-            <li key={l.part}>
-              <span className="font-semibold">{l.part}.</span> <span className="text-muted">{l.says}</span>
-            </li>
-          ))}
-        </ol>
-        <p className="text-xs text-muted">
-          Snooze and Dismiss are on this Mac alone: GitHub never hears, and an alert leaves the tab only once GitHub
-          closes it. Low alerts and those on development dependencies show, but never count in the badge; in the Level
-          order, a card only on development dependencies comes after the rest of its level.
-        </p>
+    <GuideDialog title="How to read the Security tab" onClose={onClose}>
+      <div className="@container flex flex-col gap-4.5">
+        <GuideSample parts={securityParts} markers>
+          <div inert data-testid="security-guide-sample" className={guideFrameClass}>
+            <ul className="@container">
+              <SecurityCardView card={card} tab="open" actions={inertActions(agents)} guided />
+            </ul>
+          </div>
+        </GuideSample>
+        <GuideLegend parts={securityParts} label="The parts of a Security card" />
+        <div className="border-t border-border pt-4">
+          <Key />
+        </div>
       </div>
-    </dialog>
+    </GuideDialog>
   )
 }

@@ -3,26 +3,28 @@ import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } fr
 import { attempt } from '../../lib/call'
 import { counted, formatCount } from '../../lib/format'
 import {
-  adminOnlyLine,
+  adminOnlyRepos,
   capabilityLine,
   listLabels,
   listOf,
   sectionsOf,
   securityTabs,
   sortChoices,
-  triageWords,
   unreadableLine,
+  warningsLine,
   type SecurityTab,
 } from '../../lib/security'
 import { filterSecurity } from '../../lib/securityFilter'
 import { fixCard, fixPrompts } from '../../lib/securityFix'
 import { sessionsById } from '../../lib/securitySessions'
-import { formatAgo, formatUntil } from '../../lib/time'
+import { formatAgo, formatUntil, formatWhen } from '../../lib/time'
+import { snoozeEnd } from '../../lib/triage'
 import type { SecurityState } from '../../lib/useSecurity'
-import { useNowAs } from '../../lib/useNow'
+import { useClock, useNowAs } from '../../lib/useNow'
 import {
   checkSecurityNow,
   cloneRepository,
+  copyText,
   dismissSecurity,
   restoreSecurity,
   setSecuritySortOrder,
@@ -37,13 +39,22 @@ import {
   type SecurityTarget,
   type SecurityView as View,
 } from '../../platform'
-import { BetaBadge } from '../BetaBadge'
 import { CommandLine } from '../CommandLine'
-import { ErrorText, quietButtonClass, Segmented, smallIconButtonClass } from '../controls'
-import { HelpIcon, RefreshIcon, ShieldAlertIcon, ShieldCheckIcon, XIcon } from '../icons'
+import { ErrorText } from '../controls'
+import { ErrorBanner } from '../ErrorBanner'
+import {
+  ListHeader,
+  listFrameClass,
+  ListNote,
+  NoMatches,
+  NoMatchesHere,
+  setAsideTab,
+  type Elsewhere,
+} from '../ListSection'
+import { SortControl } from '../ListSortControl'
+import { RefreshBar } from '../RefreshBar'
 import { RelativeTime } from '../RelativeTime'
-import { Spinner } from '../Spinner'
-import { TabPanel, Tabs } from '../Tabs'
+import { TabPanel } from '../Tabs'
 import { Toast, type ToastMessage } from '../Toast'
 import { openPullWith, SecurityCardView } from './SecurityCard'
 import { SecurityGuideDialog } from './SecurityGuide'
@@ -74,6 +85,13 @@ interface Fixing {
 // noAlertDefaults is no default prompt for any kind of alert, until the defaults load.
 const noAlertDefaults: AlertDefaults = { dependabot: 0, codeScanning: 0, secretScanning: 0 }
 
+// listTitle names the tab's list, its tabs, and its sort ("Sort alerts by").
+const listTitle = 'alerts'
+
+// filterWords say what the toolbar's filter looks at, under No items match.
+const filterWords =
+  'The filter looks at the alerts in every list, snoozed and dismissed ones too: their titles, packages, rules, GHSA and CVE IDs, repositories, and files, and the keys kind:, severity:, scope:, repo:, package:, state:, and is:.'
+
 export interface SecurityViewProps {
   security: SecurityState
   // tab is the list shown, which App keeps so the toolbar's field counts what it shows.
@@ -82,6 +100,9 @@ export interface SecurityViewProps {
   // query is the toolbar's filter, and onClearQuery clears it.
   query: string
   onClearQuery: () => void
+  // onFilterBy adds a filter to the toolbar's query, or takes it away, from a row's
+  // repository, as an inbox card's does.
+  onFilterBy?: ((key: string, value: string) => void) | undefined
   request: SecurityRequest | null
   agents: readonly AgentInfo[]
   // sessions are the window's agent sessions, the list the inbox's cards follow
@@ -92,6 +113,8 @@ export interface SecurityViewProps {
   prompts: readonly Prompt[]
   alertDefaults: AlertDefaults | null
   snoozeDays: number
+  // onSnoozeSettings opens the snooze settings, from a snooze's menu.
+  onSnoozeSettings?: (() => void) | undefined
   toastSeconds: number
   // cloneWhere is where a new clone goes, the clone root, as in "~/projects".
   cloneWhere: string
@@ -103,83 +126,94 @@ export interface SecurityViewProps {
   fixChecks?: ((pull: SecurityPull) => ReactNode) | undefined
 }
 
-// SweepLine says how the sweep stands, in the tab's header: when it last read, Check now,
-// and what held or stopped it.
-function SweepLine({ security }: { security: SecurityState }) {
+// SweepStatus says how the sweep stands, beside Check now, where the inbox says when it
+// last refreshed: while a sweep reads, that it reads; else when the last sweep read, and
+// what held or stopped it.
+function SweepStatus({ security, sweeping, error }: { security: SecurityState; sweeping: boolean; error: string }) {
   const status = security.status
-  const [checking, setChecking] = useState(false)
-  const [error, setError] = useState('')
   const held = useNowAs((now) =>
     status === null || status.heldUntil === ''
       ? ''
       : `REST reads wait for the budget, ${formatUntil(now, status.heldUntil)}`,
   )
 
-  const check = () => {
-    setChecking(true)
-    setError('')
-    void attempt(checkSecurityNow()).then((result) => {
-      setChecking(false)
-
-      if (!result.ok) {
-        setError(result.error)
-      }
-
-      security.reload()
-    })
-  }
-
-  const sweeping = checking || status?.sweeping === true
-
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+    <span data-sweep className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
       {sweeping ? (
-        <span className="inline-flex items-center gap-1.5">
-          <Spinner className="size-3" />
-          Checking…
-        </span>
+        <span className="text-muted">Reading your repositories’ alerts…</span>
       ) : (
-        status !== null &&
-        status.sweptAt !== '' && (
-          <span>
-            Read <RelativeTime iso={status.sweptAt} show={formatAgo} />
-          </span>
-        )
+        <span className="text-muted">
+          {status === null || status.sweptAt === '' ? (
+            'Not read yet'
+          ) : (
+            <>
+              Read <RelativeTime iso={status.sweptAt} show={formatAgo} />
+            </>
+          )}
+        </span>
       )}
-      <button type="button" disabled={sweeping} onClick={check} className={quietButtonClass}>
-        <RefreshIcon className="size-3" />
-        Check now
-      </button>
       {held !== '' && <span className="text-warning">{held}</span>}
       {status !== null && status.error !== '' && <span className="text-warning">{status.error}</span>}
       <ErrorText error={error} />
-    </div>
+    </span>
   )
 }
 
-// Readability says what the sweep couldn't read, never as clean: each repository's list
-// GitHub didn't list on the last read, and each kind turned off for want of a scope, with
-// the command that grants it, each with a Hide that keeps it hidden on this Mac until what
-// it says changes; a quiet "2 hidden · Show" that brings the hidden ones back; and, quietly,
-// where secret scanning isn't read because GitHub shows it to admins alone. While sample
-// alerts stand in (samples), nothing hides or shows: the warnings are the samples', and
-// what is hidden the user's.
-function Readability({ security, samples }: { security: SecurityState; samples: boolean }) {
+// Disclosure is a notice's "· Show" that unfolds its list, and folds it again.
+function Disclosure({ open, controls, onToggle }: { open: boolean; controls: string; onToggle: () => void }) {
+  return (
+    <>
+      <span aria-hidden="true"> · </span>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={controls}
+        onClick={onToggle}
+        className="font-medium underline-offset-2 hover:underline"
+      >
+        {open ? 'Hide the list' : 'Show'}
+      </button>
+    </>
+  )
+}
+
+// Notices are what the sweep couldn't read, as the inbox's banners say what holds it up,
+// each hideable as they are (ErrorBanner's close), on this Mac, until what it says changes:
+// the warning that some repositories' lists can't be read, or that a kind needs a scope,
+// with the command that grants it, never as clean; and, quietly, where secret scanning
+// isn't read because GitHub shows it to admins alone. Each is one short line, with its list
+// in a disclosure once it holds more than one thing. A notice shows while any of what it
+// says isn't hidden, so one that changes shows whole again. While sample alerts stand in
+// (samples), Go keeps nothing hidden, the notices being the samples', so a close hides them
+// until the window reloads.
+function Notices({ security, samples }: { security: SecurityState; samples: boolean }) {
   const status = security.status
+  const id = useId()
   const [error, setError] = useState('')
+  const [open, setOpen] = useState<'warnings' | 'admins' | ''>('')
+  // closed are the keys closed while samples stand in, which Go keeps no record of.
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set())
 
   if (status === null) {
     return null
   }
 
-  const shown = status.unreadable.filter((u) => !u.hidden)
-  const scopes = status.scopes.filter((p) => !p.hidden)
-  const hidden = [...status.unreadable, ...status.scopes].filter((w) => w.hidden).map((w) => w.key)
-  const quiet = adminOnlyLine(status)
+  const hidden = (w: { key: string; hidden: boolean }) => w.hidden || closed.has(w.key)
+  const warnings = [...status.unreadable, ...status.scopes]
+  const warned = warnings.some((w) => !hidden(w))
+  const admins = adminOnlyRepos(status)
+  const adminsShown = status.adminOnly.some((u) => !hidden(u))
 
-  const setHidden = (keys: string[], hide: boolean) => {
+  const hide = (keys: string[]) => {
     setError('')
-    void attempt(setSecurityWarningsHidden(keys, hide)).then((result) => {
+
+    if (samples) {
+      setClosed((was) => new Set([...was, ...keys]))
+
+      return
+    }
+
+    void attempt(setSecurityWarningsHidden(keys, true)).then((result) => {
       if (result.ok) {
         security.setStatus(result.data)
       } else {
@@ -188,143 +222,118 @@ function Readability({ security, samples }: { security: SecurityState; samples: 
     })
   }
 
-  if (shown.length === 0 && scopes.length === 0 && hidden.length === 0 && quiet === '' && error === '') {
-    return null
+  const toggle = (which: 'warnings' | 'admins') => {
+    setOpen(open === which ? '' : which)
   }
 
+  // single is the one warning a notice says whole, with nothing to unfold.
+  const single = status.scopes.length === 0 && status.unreadable.length === 1 ? status.unreadable[0] : undefined
+
   return (
-    <div data-readability className="flex flex-col gap-1.5">
-      {(shown.length > 0 || scopes.length > 0) && (
-        <div className="flex flex-col gap-1.5 rounded-md border border-warning/45 bg-warning/5 px-3 py-2 text-xs">
-          {shown.map((u) => (
-            <p key={u.key} data-warning={u.key} className="flex items-start gap-2 text-warning">
-              <span className="min-w-0 flex-1">{unreadableLine(u)}</span>
-              {!samples && (
-                <HideWarning
-                  label={unreadableLine(u)}
-                  onHide={() => {
-                    setHidden([u.key], true)
+    <>
+      {warned && (
+        <ErrorBanner
+          tone="warning"
+          closeLabel="Hide these warnings"
+          onClose={() => {
+            hide(warnings.map((w) => w.key))
+          }}
+        >
+          <div data-readability className="flex flex-col gap-1.5">
+            <p>
+              {single === undefined ? warningsLine(status.unreadable, status.scopes) : unreadableLine(single)}
+              {single === undefined && (
+                <Disclosure
+                  open={open === 'warnings'}
+                  controls={`${id}-warnings`}
+                  onToggle={() => {
+                    toggle('warnings')
                   }}
                 />
               )}
             </p>
-          ))}
-          {scopes.map((p) => (
-            <div key={p.key} data-warning={p.key} className="flex flex-col gap-1">
-              <p className="flex items-start gap-2 text-muted">
-                <span className="min-w-0 flex-1">Grant one of the scopes GitHub takes it with, then Check now:</span>
-                {!samples && (
-                  <HideWarning
-                    label={`Grant a scope for ${listLabels[p.kind]}`}
-                    onHide={() => {
-                      setHidden([p.key], true)
-                    }}
-                  />
+            {single === undefined && open === 'warnings' && (
+              <div id={`${id}-warnings`} className="flex flex-col gap-1.5 text-xs">
+                {status.unreadable.length > 0 && (
+                  <ul aria-label="What can’t be read" className="flex flex-col gap-0.5">
+                    {status.unreadable.map((u) => (
+                      <li key={u.key} data-warning={u.key}>
+                        {unreadableLine(u)}
+                      </li>
+                    ))}
+                  </ul>
                 )}
-              </p>
-              <CommandLine command={p.command} />
-            </div>
-          ))}
-        </div>
+                {status.scopes.map((p) => (
+                  <div key={p.key} data-warning={p.key} className="flex flex-col gap-1 text-muted">
+                    <p>Grant one of the scopes GitHub takes {listLabels[p.kind]} with, then Check now:</p>
+                    <CommandLine command={p.command} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </ErrorBanner>
       )}
-      {hidden.length > 0 && !samples && (
-        <p className="flex items-center gap-1.5 text-xs text-muted">
-          <span>{formatCount(hidden.length)} hidden</span>
-          <span aria-hidden="true">·</span>
-          <button
-            type="button"
-            title="Show the warnings hidden on this Mac again"
-            onClick={() => {
-              setHidden(hidden, false)
-            }}
-            className={quietButtonClass}
-          >
-            Show
-          </button>
-        </p>
+      {adminsShown && (
+        <ErrorBanner
+          tone="muted"
+          closeLabel="Hide this note"
+          onClose={() => {
+            hide(status.adminOnly.map((u) => u.key))
+          }}
+        >
+          <div data-admin-only className="flex flex-col gap-1.5">
+            <p>
+              Secret scanning isn’t read on {counted(admins.length, 'repository', 'repositories')}
+              <span aria-hidden="true"> · </span>
+              shown only to admins
+              <Disclosure
+                open={open === 'admins'}
+                controls={`${id}-admins`}
+                onToggle={() => {
+                  toggle('admins')
+                }}
+              />
+            </p>
+            {open === 'admins' && (
+              <ul
+                id={`${id}-admins`}
+                aria-label="Repositories whose secret scanning only admins see"
+                className="flex flex-col gap-0.5 text-xs"
+              >
+                {admins.map((repo) => (
+                  <li key={repo}>{repo}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </ErrorBanner>
       )}
-      {quiet !== '' && <p className="text-xs text-muted">{quiet}</p>}
       <ErrorText error={error} />
-    </div>
+    </>
   )
 }
 
-// HideWarning hides one warning on this Mac, until what it says changes.
-function HideWarning({ label, onHide }: { label: string; onHide: () => void }) {
-  return (
-    <button
-      type="button"
-      aria-label={`Hide: ${label}`}
-      title="Hide this on this Mac, until it changes"
-      onClick={onHide}
-      className={smallIconButtonClass}
-    >
-      <XIcon className="size-3" />
-    </button>
-  )
-}
-
-// Empty says a list holds nothing: on Open, "Nothing open" with what the sweeps can read
-// and what the user set aside, never as clean when some repository can't be read, whose
-// shield then warns, nor when GitHub shows some repository's secret scanning to its admins
-// alone, whose shield is then muted; with a filter, that nothing matches.
-function Empty({
-  tab,
-  filtered,
-  security,
-  view,
-  onClearQuery,
-}: {
-  tab: SecurityTab
-  filtered: boolean
-  security: SecurityState
-  view: View
-  onClearQuery: () => void
-}) {
-  if (filtered) {
-    return (
-      <div role="status" className="flex flex-col items-center gap-2 py-16 text-center text-sm text-muted">
-        <p>No alert matches the filter.</p>
-        <button type="button" onClick={onClearQuery} className={quietButtonClass}>
-          Clear the filter
-        </button>
-      </div>
-    )
+// emptyWords is what an empty list says in place of its cards, as an inbox list's tab says
+// it (ListNote): on Open, that nothing is open, never as clean while some repository can't
+// be read or its secret scanning is its admins' alone, with what the sweeps can read and what
+// the user set aside; on Snoozed and Dismissed, what comes there.
+function emptyWords(tab: SecurityTab, security: SecurityState, view: View): string {
+  if (tab === 'snoozed') {
+    return 'Nothing snoozed. A snoozed alert comes back to Open on its own when its time is up.'
   }
 
-  if (tab !== 'open') {
-    return (
-      <p role="status" className="py-16 text-center text-sm text-muted">
-        {tab === 'snoozed' ? 'Nothing snoozed.' : 'Nothing dismissed.'}
-      </p>
-    )
+  if (tab === 'dismissed') {
+    return 'Nothing dismissed. A dismissed alert stays here until you restore it, while GitHub keeps it open.'
   }
 
   const status = security.status
-  const unreadable = (status?.unreadable.length ?? 0) > 0
-  // adminOnly is secret scanning GitHub shows only to the admins of some repository: not a
-  // problem to warn of, but nothing the sweep read, so never clean either.
-  const adminOnly = !unreadable && (status?.adminOnly.length ?? 0) > 0
+  const partial = (status?.unreadable.length ?? 0) > 0 || (status?.adminOnly.length ?? 0) > 0
   const learned = status !== null && status.learned !== '' ? status.learned : capabilityLine(status)
-  const aside = setAsideLine(view)
 
-  return (
-    <div role="status" className="flex flex-col items-center gap-2 px-6 py-16 text-center">
-      <span data-icon={unreadable ? 'warning' : adminOnly ? 'partial' : 'clean'} className="inline-flex">
-        {unreadable ? (
-          <ShieldAlertIcon className="size-8 text-warning" />
-        ) : adminOnly ? (
-          <ShieldAlertIcon className="size-8 text-muted" />
-        ) : (
-          <ShieldCheckIcon className="size-8 text-success" />
-        )}
-      </span>
-      <p className="text-body-lg font-semibold">
-        {unreadable || adminOnly ? 'Nothing open that the sweep could read' : 'Nothing open'}
-      </p>
-      <p className="max-w-lg text-sm text-muted">{[learned, aside].filter((p) => p !== '').join(' ')}</p>
-    </div>
-  )
+  return [partial ? 'Nothing open that the sweep could read.' : 'Nothing open.', learned, setAsideLine(view)]
+    .filter((p) => p !== '')
+    .join(' ')
 }
 
 // setAsideLine says what the user set aside on this Mac, "1 snoozed, 10 dismissed on this
@@ -338,9 +347,38 @@ function setAsideLine(view: View): string {
   return parts.length === 0 ? '' : `${parts.join(', ')} on this Mac.`
 }
 
-// useTriage runs the tab's triage: each change sets what Go answered as the view at once,
-// and says so in a toast whose Undo brings it back; a refusal says why.
+// snoozedUntil is when what a snooze set aside comes back, as Go answered it: its card's
+// time, or its first alert's; '' when the view doesn't say.
+function snoozedUntil(view: View, targets: readonly SecurityTarget[]): string {
+  const first = targets[0]
+
+  if (first === undefined) {
+    return ''
+  }
+
+  for (const card of [...view.snoozed, ...view.open]) {
+    if (first.of === 'card' && card.key === first.key) {
+      return card.snoozedUntil
+    }
+
+    for (const row of card.rows) {
+      const alert = row.alerts.find((a) => a.key === first.key)
+
+      if (first.of === 'alert' && alert !== undefined && alert.snoozedUntil !== '') {
+        return alert.snoozedUntil
+      }
+    }
+  }
+
+  return ''
+}
+
+// useTriage runs the tab's triage as the inbox's cards do theirs (useItemActions): each
+// change sets what Go answered as the view at once, and says so in the inbox's toast,
+// "Snoozed until Tue 9:00 AM", "Dismissed", "Unsnoozed", or "Restored", with what it was
+// as its detail, and Undo after a snooze or a dismissal; a refusal says why.
 function useTriage(security: SecurityState) {
+  const clock = useClock()
   const [toast, setToast] = useState<ToastMessage | null>(null)
   const seq = useRef(0)
 
@@ -349,26 +387,34 @@ function useTriage(security: SecurityState) {
     setToast({ ...message, id: seq.current })
   }
 
-  const run = (call: Promise<View>, text: string, undo?: () => Promise<View>) => {
+  const run = (
+    what: string,
+    name: string,
+    call: Promise<View>,
+    text: (view: View) => string,
+    undo?: () => Promise<View>,
+  ) => {
     void attempt(call).then((result) => {
       if (!result.ok) {
-        say({ text: result.error, tone: 'error' })
+        say({ text: `Could not ${what} “${name}”`, detail: result.error, tone: 'error' })
 
         return
       }
 
       security.setView(result.data)
       say({
-        text,
+        text: text(result.data),
+        detail: name,
         ...(undo === undefined
           ? {}
           : {
               undo: () => {
+                setToast(null)
                 void attempt(undo()).then((back) => {
                   if (back.ok) {
                     security.setView(back.data)
                   } else {
-                    say({ text: back.error, tone: 'error' })
+                    say({ text: `Could not restore “${name}”`, detail: back.error, tone: 'error' })
                   }
                 })
               },
@@ -384,36 +430,57 @@ function useTriage(security: SecurityState) {
     },
     say,
     snooze: (targets: SecurityTarget[], name: string, days: number) => {
-      run(snoozeSecurity(targets, days), triageWords('snooze', name, days), () => restoreSecurity(targets))
+      run(
+        'snooze',
+        name,
+        snoozeSecurity(targets, days),
+        (view) => {
+          const now = clock.getSnapshot()
+          const until = snoozedUntil(view, targets)
+
+          return `Snoozed until ${formatWhen(now, until === '' ? snoozeEnd(now, days) : new Date(until))}`
+        },
+        () => restoreSecurity(targets),
+      )
     },
     dismiss: (targets: SecurityTarget[], name: string) => {
-      run(dismissSecurity(targets), triageWords('dismiss', name), () => restoreSecurity(targets))
+      run(
+        'dismiss',
+        name,
+        dismissSecurity(targets),
+        () => 'Dismissed',
+        () => restoreSecurity(targets),
+      )
     },
-    restore: (targets: SecurityTarget[], name: string) => {
-      run(restoreSecurity(targets), `Brought back ${name}`)
+    restore: (targets: SecurityTarget[], name: string, snoozed = false) => {
+      run('restore', name, restoreSecurity(targets), () => (snoozed ? 'Unsnoozed' : 'Restored'))
     },
   }
 }
 
-// SecurityView is the Security tab (Labs): its header, with the sweep's last read and
-// Check now, How to read, and the order at its right (Level, Recent, Repo, Org, kept across
-// launches, which Go orders); what the sweep couldn't read; the Open, Snoozed, and Dismissed
-// lists, each counting its cards; and the list's sections, under quiet headings in the Repo
-// and Org orders, narrowed by the toolbar's filter, which never reorders them. A card asked
-// for elsewhere (the menu bar, a banner, a chip) scrolls into view, marked. It loads on its
-// first visit, so the inbox's first paint never pays for it.
+// SecurityView is the Security tab (Labs), drawn as the inbox is: the inbox's refresh row
+// (RefreshBar), with Check now, when the sweep last read, and How to read; what the sweep
+// couldn't read, as the inbox's banners (Notices); then one list as an inbox list is
+// (ListHeader): its tabs, Open, then Snoozed (a clock) and Dismissed, each counting its
+// cards, and the order at its right (SortControl: Level, Recent, Repo, Org, kept across
+// launches, which Go orders), over the list's sections, under quiet headings in the Repo and
+// Org orders, narrowed by the toolbar's filter, which never reorders them. A card asked for
+// elsewhere (the menu bar, a banner, a chip) scrolls into view, marked. It loads on its first
+// visit, so the inbox's first paint never pays for it.
 export default function SecurityView({
   security,
   tab,
   onTab,
   query,
   onClearQuery,
+  onFilterBy,
   request,
   agents,
   sessions,
   prompts,
   alertDefaults,
   snoozeDays,
+  onSnoozeSettings,
   toastSeconds,
   cloneWhere,
   onShowItem,
@@ -425,6 +492,8 @@ export default function SecurityView({
   const [guide, setGuide] = useState(false)
   const [fixing, setFixing] = useState<Fixing | null>(null)
   const [orderError, setOrderError] = useState('')
+  const [checking, setChecking] = useState(false)
+  const [checkError, setCheckError] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
   // scrolled is the request last scrolled to, and faded the one whose mark has faded.
   const scrolled = useRef(0)
@@ -473,6 +542,22 @@ export default function SecurityView({
     )
   }
 
+  const sweeping = checking || security.status?.sweeping === true
+
+  const check = () => {
+    setChecking(true)
+    setCheckError('')
+    void attempt(checkSecurityNow()).then((result) => {
+      setChecking(false)
+
+      if (!result.ok) {
+        setCheckError(result.error)
+      }
+
+      security.reload()
+    })
+  }
+
   const choose = (order: SecuritySortOrder) => {
     setOrderError('')
     void attempt(setSecuritySortOrder(order)).then((result) => {
@@ -488,6 +573,17 @@ export default function SecurityView({
     agents,
     sessions: sessionsById(sessions),
     snoozeDays,
+    onSnoozeSettings: onSnoozeSettings ?? (() => undefined),
+    onCopyLink: (url) => {
+      void attempt(copyText(url)).then((result) => {
+        triage.say(
+          result.ok
+            ? { text: 'Link copied', detail: url }
+            : { text: 'Could not copy the link', detail: result.error, tone: 'error' },
+        )
+      })
+    },
+    onFilterBy,
     cloneWhere,
     samples: view.samples,
     onSnooze: triage.snooze,
@@ -522,97 +618,110 @@ export default function SecurityView({
   // open and the view still holds the card.
   const fixed = fixing === null ? null : fixCard(view, fixing.key)
 
-  const all = sectionsOf(view, tab)
-  const filtered = filterSecurity(all, query)
-  const sections = filtered?.sections ?? all
-  const perRepo = view.order === 'repo' || view.order === 'org'
-  const tabs = securityTabs.map((t) => {
-    const n = listOf(view, t.id).length
-    const shown = t.id === tab && filtered !== null
+  // Each list as the filter leaves it, every list's counted as the inbox's tabs count theirs
+  // while it filters.
+  const lists = securityTabs.map((t) => {
+    const all = sectionsOf(view, t.id)
+    const filtered = filterSecurity(all, query)
 
-    return {
-      value: t.id,
-      label: t.label,
-      count: shown ? `${formatCount(filtered.matches)} of ${formatCount(n)}` : n === 0 ? '' : formatCount(n),
-      filtered: shown,
-    }
+    return { tab: t, n: listOf(view, t.id).length, sections: filtered?.sections ?? all, filtered }
+  })
+  const shown = lists.find((l) => l.tab.id === tab) ?? lists[0]
+  const filtering = shown?.filtered != null
+  const sections = shown?.sections ?? []
+  const matches = lists.reduce((n, l) => n + (l.filtered?.matches ?? l.n), 0)
+  const elsewhere: Elsewhere<SecurityTab>[] = lists
+    .filter((l) => l.tab.id !== tab && (l.filtered?.matches ?? 0) > 0)
+    .map((l) => ({ tab: l.tab.id, name: l.tab.label, count: l.filtered?.matches ?? 0 }))
+  const perRepo = view.order === 'repo' || view.order === 'org'
+  const tabs = lists.map((l) => {
+    const count = l.filtered?.matches ?? l.n
+
+    return l.tab.id === 'open'
+      ? {
+          value: l.tab.id,
+          label: l.tab.label,
+          count: filtering ? `${formatCount(count)} of ${formatCount(l.n)}` : formatCount(l.n),
+          strong: true,
+          filtered: filtering,
+        }
+      : setAsideTab<SecurityTab>(l.tab.id, l.tab.id === 'snoozed' ? 'Snoozed' : 'Dismissed', count, filtering)
   })
 
   return (
-    <div className="flex h-full flex-col">
-      <header className="flex flex-col gap-2 border-b border-border px-4 pt-3">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <h2 className="flex items-center gap-2 text-heading font-semibold">
-            Security
-            <BetaBadge />
-          </h2>
-          <SweepLine security={security} />
-          <span className="ml-auto flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setGuide(true)
-              }}
-              className={quietButtonClass}
-            >
-              <HelpIcon className="size-3" />
-              How to read
-            </button>
-            <Segmented<SecuritySortOrder>
-              label="Sort alerts by"
-              size="sm"
-              value={view.order}
-              options={sortChoices}
-              onChange={choose}
-            />
-          </span>
-        </div>
-        <ErrorText error={orderError} />
-        <Readability security={security} samples={view.samples} />
-        <Tabs
-          baseId={id}
-          label="Alerts"
-          tabs={tabs}
-          value={tab}
-          onChange={onTab}
-          className="flex shrink-0 items-end gap-1"
-        />
-      </header>
-      <TabPanel baseId={id} value={tab} className="min-h-0 flex-1 overflow-y-auto px-4">
-        <div ref={listRef} className="py-3">
-          {sections.length === 0 ? (
-            <Empty tab={tab} filtered={filtered !== null} security={security} view={view} onClearQuery={onClearQuery} />
-          ) : (
-            sections.map((section, i) => (
-              <section
-                key={`${section.heading}-${String(i)}`}
-                aria-label={section.heading === '' ? (i === 0 ? 'Alerts' : 'More alerts') : section.heading}
-                className="mb-4 flex flex-col gap-2"
-              >
-                {section.heading !== '' && (
-                  <h3 className="sticky top-0 z-20 -mx-4 bg-background px-4 py-1.5 text-xs text-muted">
-                    <span className="font-semibold text-text">{section.heading}</span>
-                    {section.pinned && <span className="ml-1.5">· pinned</span>}
-                    <span className="ml-1.5">· {counted(section.cards.length, 'card', 'cards')}</span>
-                  </h3>
-                )}
-                <ul className="@container rounded-lg border border-border bg-surface">
-                  {section.cards.map((card) => (
-                    <SecurityCardView
-                      key={`${card.key}@${card.rows[0]?.owner ?? ''}/${card.rows[0]?.name ?? ''}`}
-                      card={card}
-                      tab={tab}
-                      actions={actions}
-                      perRepo={perRepo && card.kind !== 'secret-scanning'}
-                      highlighted={card.key === highlighted}
-                    />
-                  ))}
-                </ul>
-              </section>
-            ))
-          )}
-        </div>
-      </TabPanel>
+    <div className="flex flex-col gap-4 p-4">
+      <RefreshBar
+        label="Check now"
+        busyLabel="Checking…"
+        busy={sweeping}
+        onRefresh={check}
+        title="Read every repository’s alerts now, the lists GitHub said are off and those it refused included"
+        guide={{
+          label: 'How to read the Security tab',
+          onOpen: () => {
+            setGuide(true)
+          },
+        }}
+        barTestId="security-loading-bar"
+      >
+        <SweepStatus security={security} sweeping={sweeping} error={checkError} />
+      </RefreshBar>
+      <Notices security={security} samples={view.samples} />
+      {filtering && matches === 0 && (
+        <NoMatches query={query} onClear={onClearQuery}>
+          {filterWords}
+        </NoMatches>
+      )}
+      <section aria-label="Security alerts" className={listFrameClass}>
+        <ListHeader<SecurityTab> baseId={id} title={listTitle} tabs={tabs} value={tab} onChange={onTab}>
+          <SortControl<SecuritySortOrder>
+            title={listTitle}
+            sort={view.order}
+            options={sortChoices}
+            onSortChange={choose}
+          />
+        </ListHeader>
+        {orderError !== '' && <ErrorText error={orderError} className="px-4 pt-2" />}
+        <TabPanel baseId={id} value={tab}>
+          <div ref={listRef}>
+            {sections.length === 0 ? (
+              filtering ? (
+                <NoMatchesHere elsewhere={elsewhere} onSelect={onTab} />
+              ) : (
+                <ListNote>{emptyWords(tab, security, view)}</ListNote>
+              )
+            ) : (
+              sections.map((section, i) => (
+                <section
+                  key={`${section.heading}-${String(i)}`}
+                  aria-label={section.heading === '' ? (i === 0 ? 'Alerts' : 'More alerts') : section.heading}
+                  className="border-b border-border last:border-b-0"
+                >
+                  {section.heading !== '' && (
+                    <h3 className="sticky top-0 z-30 border-b border-border bg-surface px-4 py-1.5 text-xs text-muted">
+                      <span className="font-semibold text-text">{section.heading}</span>
+                      {section.pinned && <span className="ml-1.5">· pinned</span>}
+                      <span className="ml-1.5">· {counted(section.cards.length, 'card', 'cards')}</span>
+                    </h3>
+                  )}
+                  <ul className="@container">
+                    {section.cards.map((card) => (
+                      <SecurityCardView
+                        key={`${card.key}@${card.rows[0]?.owner ?? ''}/${card.rows[0]?.name ?? ''}`}
+                        card={card}
+                        tab={tab}
+                        actions={actions}
+                        perRepo={perRepo && card.kind !== 'secret-scanning'}
+                        highlighted={card.key === highlighted}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              ))
+            )}
+          </div>
+        </TabPanel>
+      </section>
       {fixing !== null && fixed !== null && (
         <Suspense fallback={null}>
           <FixDialog

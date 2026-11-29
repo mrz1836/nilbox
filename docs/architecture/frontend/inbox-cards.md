@@ -76,7 +76,9 @@ words and fields (the app's `DefaultPrompts` field, the launch defaults' column)
 library's usage words, and the import dialog read.
 
 The triage (`TriageControls`' `card` mode, Show details, `ItemMenu`) is absolutely placed in the
-state column's grid area, both lines named, over the end of the body once a narrow list drops the
+state column's grid area (the Security tab's cards place theirs, `CardTriage`, the same way, with
+the same `SnoozeSplit`, `DismissButton`, and `snoozeMenu`, each taking a `SnoozeChoice` rather
+than an item, and `BringBackButton`), both lines named, over the end of the body once a narrow list drops the
 column. A stretched toggle, the button right after the title (`absolute inset-0 z-0`, `tabIndex`
 -1), opens `card/CardPeek` on a click of empty space; every control and every titled element sits
 above it (`relative z-10`, and `z-20` while one of their panels is open, since the panel's own
@@ -204,9 +206,14 @@ full, a second sample follows it (`NudgeSample`, `guideNudgeItem`): a pull reque
 been quiet two days since the user asked for changes, on a card given inert edits with an `onNudge`
 and a threshold of a day, so it shows Nudge.
 
+`GuideSample` (the markers over a sample, measured from its parts' `data-guide`, a `left` side
+besides `center`, `above`, and `below`), `GuideLegend`, `KeyGroup`, `EdgeKey`, and `TrackKey` are
+exported, and `card/CardGuideDialog`'s `GuideDialog` is the dialog, so the Security tab's How to
+read is the same guide for its card ([The Security tab](security-tab.md)).
+
 `card/CardGuideDialog` shows the full guide in a modal; App owns whether it is open, loads it on its
 first opening, so the inbox's chunk holds none of the guide, and hands `onShowCardGuide` to
-`InboxView` (How to read a card, beside the last-refreshed time) and `SettingsView` (Settings →
+`InboxView` (How to read a card, beside the last-refreshed time, in the refresh row `RefreshBar` draws, as it draws the Security tab's; that tab heads its list with `ListSection`'s `ListHeader`, `setAsideTab`, and `SortControl`, and says its empty and unmatched lists with `ListNote`, `NoMatchesHere`, and `NoMatches`) and `SettingsView` (Settings →
 Cards' row). Setup's Finish step shows the compact guide, and App provides `CardPrefsContext` around
 the setup too. `useModalDialog`'s Tab wrap passes over the controls of an inert part of a dialog,
 which take no focus.

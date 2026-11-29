@@ -534,7 +534,7 @@ type NavAction =
   | { type: 'cleanups' }
   | { type: 'reveal' }
   | { type: 'search'; view: SearchView; query: string }
-  | { type: 'filterBy'; key: string; value: string }
+  | { type: 'filterBy'; view: 'inbox' | 'security'; key: string; value: string }
   | { type: 'notifications'; tab: NotificationsTab }
   | { type: 'notificationLists'; lists: NotificationLists }
 
@@ -570,8 +570,8 @@ function search(nav: Nav, view: SearchView, query: string): Nav {
 // settings opens the settings at a section, remembering the page to go back to, unless
 // they are open already; closeSettings goes back; cleanups opens the Worktrees view at
 // its recently cleaned-up list; reveal opens the inbox unfiltered, so the item asked for
-// is surely in it; search sets a page's query; filterBy adds a filter to the inbox's
-// query, or takes it away; notifications opens the Notifications page on a tab, as View
+// is surely in it; search sets a page's query; filterBy adds a filter to the inbox's or
+// the Security tab's query, or takes it away; notifications opens the Notifications page on a tab, as View
 // all does and as choosing a tab there does; and notificationLists sets its tabs' Show and
 // Type.
 function navigate(nav: Nav, action: NavAction): Nav {
@@ -595,7 +595,16 @@ function navigate(nav: Nav, action: NavAction): Nav {
     case 'search':
       return search(nav, action.view, action.query)
     case 'filterBy':
-      return search(nav, 'inbox', toggleFilter(nav.queries.inbox, action.key, action.value, inboxSpec))
+      return search(
+        nav,
+        action.view,
+        toggleFilter(
+          nav.queries[action.view],
+          action.key,
+          action.value,
+          action.view === 'inbox' ? inboxSpec : securitySpec,
+        ),
+      )
     case 'notifications':
       return visit(nav, 'notifications', { notificationsTab: action.tab, historyFocus: false })
     case 'notificationLists':
@@ -734,7 +743,11 @@ export function App() {
   const settingsIndex = useSettingsIndex()
   // onFilterBy is made once, so the inbox's cards, which take it, keep their identity.
   const [onFilterBy] = useState(() => (key: string, value: string) => {
-    go({ type: 'filterBy', key, value })
+    go({ type: 'filterBy', view: 'inbox', key, value })
+  })
+  // onSecurityFilterBy is the Security tab's, which a row's repository adds to its query.
+  const [onSecurityFilterBy] = useState(() => (key: string, value: string) => {
+    go({ type: 'filterBy', view: 'security', key, value })
   })
   // searchRef is the toolbar's field, which ⌘F focuses.
   const searchRef = useRef<HTMLInputElement>(null)
@@ -1699,6 +1712,8 @@ export function App() {
                                   onClearQuery={() => {
                                     go({ type: 'search', view: 'security', query: '' })
                                   }}
+                                  onFilterBy={onSecurityFilterBy}
+                                  onSnoozeSettings={openSnoozeSettings}
                                   request={securityRequest}
                                   agents={config.agents}
                                   sessions={agentSessions.snapshot?.sessions ?? noAgentSessions}

@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 
 import { counted } from '../../lib/format'
 import {
@@ -12,15 +12,15 @@ import {
   pullsOf,
   repoName,
   rowAdminOnlyLine,
+  rowBand,
   secretFlags,
   secretSteps,
   severityLabels,
   stateLabelOf,
   type SecurityTab,
 } from '../../lib/security'
-import { fixable } from '../../lib/securityFix'
+import { useRowToggle } from '../../lib/rowToggle'
 import { rowSessions, type SessionsById } from '../../lib/securitySessions'
-import { snoozeLength } from '../../lib/triage'
 import { formatAgo, formatFull } from '../../lib/time'
 import {
   openExternal,
@@ -35,13 +35,30 @@ import {
   type SecurityTarget,
 } from '../../platform'
 import { ActionColumn } from '../card/CardActions'
-import { tagClass } from '../card/CardParts'
-import { ErrorText, ghostButtonClass, linkClass, smallButtonClass, smallIconButtonClass } from '../controls'
-import { ChevronRightIcon, ExternalIcon, PinIcon, SparkIcon } from '../icons'
+import { FilterText, tagClass } from '../card/CardParts'
+import {
+  ErrorText,
+  ghostButtonClass,
+  linkClass,
+  quietButtonClass,
+  smallButtonClass,
+  smallIconButtonClass,
+} from '../controls'
+import { AlertIcon, ChevronRightIcon, ExternalIcon, EyeIcon, PinIcon, SparkIcon } from '../icons'
 import { rowVerbClass } from '../LaunchControls'
 import { RelativeTime } from '../RelativeTime'
 import { SessionTag } from '../SessionTag'
 import { Spinner } from '../Spinner'
+import { BringBackButton, DismissButton, SnoozeSplit, type SnoozeChoice } from '../TriageControls'
+import {
+  columnHeadingClass,
+  columnNoneClass,
+  drawerBoxClass,
+  drawerColumnClass,
+  drawerColumnsClass,
+  drawerFooterClass,
+} from '../worktrees/layout'
+import { SafetyBand } from '../worktrees/SafetyBand'
 import { SeverityChip, StateTag, ValidityChip } from './parts'
 
 // SecurityActions are what a card and its rows do: the user's triage (snooze, dismiss,
@@ -57,13 +74,23 @@ export interface SecurityActions {
   // where a card and its rows find their sessions for the inbox's session tag and panel.
   sessions: SessionsById
   snoozeDays: number
+  // onSnoozeSettings opens the snooze settings, from a snooze's menu, as an inbox card's
+  // does.
+  onSnoozeSettings: () => void
+  // onCopyLink puts a card's page on GitHub on the clipboard, and says so in the toast.
+  onCopyLink: (url: string) => void
+  // onFilterBy adds a filter to the tab's query, or takes it away: a row's repository
+  // offers it when clicked, as an inbox card's does. Without it the repository is text.
+  onFilterBy?: ((key: string, value: string) => void) | undefined
   // cloneWhere is where a new clone goes, the clone root, as in "~/projects".
   cloneWhere: string
   // samples reports sample alerts, whose repositories are samples (View.samples).
   samples: boolean
   onSnooze: (targets: SecurityTarget[], name: string, days: number) => void
   onDismiss: (targets: SecurityTarget[], name: string) => void
-  onRestore: (targets: SecurityTarget[], name: string) => void
+  // onRestore brings back what is set aside; snoozed says it was snoozed, which its toast
+  // says it unsnoozed.
+  onRestore: (targets: SecurityTarget[], name: string, snoozed?: boolean) => void
   // onOpenPull opens a related pull request: in the review sheet while the inbox holds
   // it, on GitHub otherwise.
   onOpenPull: (pull: SecurityPull) => void
@@ -195,11 +222,28 @@ function ContextItem({
   )
 }
 
+// snoozeOf is the snooze of targets, named name in its toast, as an inbox card's snooze is
+// (SnoozeSplit, snoozeMenu): the Snooze button's own length, the other lengths, and the
+// snooze settings.
+export function snoozeOf(targets: SecurityTarget[], name: string, actions: SecurityActions): SnoozeChoice {
+  return {
+    snoozeDays: actions.snoozeDays,
+    onSnooze: (days) => {
+      actions.onSnooze(targets, name, days)
+    },
+    onChangeDefault: actions.onSnoozeSettings,
+  }
+}
+
+// dismissTitle is Dismiss's tooltip on the Security tab, whose dismissal stays on this Mac
+// as an inbox card's does, with what that means for an alert.
+export const dismissTitle = 'Dismiss: hide it until you restore it. GitHub never hears, so the alert stays open there'
+
 // AlertItem is one alert on a row, in its drawer: its number, severity, where it is, what
 // the tool said, and for a secret whether it still works, where it leaked, and the steps;
-// then its own triage, Snooze and Dismiss while open, or Bring back while it is set aside
-// by its own (one set aside with its whole card comes back with its card), and Open on
-// GitHub. Never the secret: Go never holds it.
+// then its own triage, the inbox card's Snooze split button and Dismiss while open, or
+// Unsnooze or Restore while it is set aside by its own (one set aside with its whole card
+// comes back with its card), and Open on GitHub. Never the secret: Go never holds it.
 function AlertItem({
   alert,
   card,
@@ -220,7 +264,7 @@ function AlertItem({
   const setAside = ownTriage(alert)
 
   return (
-    <li data-alert={alert.key} className="flex flex-col gap-1 rounded-md border border-border/70 px-2.5 py-2">
+    <li data-alert={alert.key} className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-medium text-text tabular-nums">#{alert.number}</span>
         <SeverityChip severity={alert.severity} />
@@ -229,41 +273,28 @@ function AlertItem({
         <span className="text-muted" title={formatFull(raised)}>
           raised <RelativeTime iso={raised} show={formatAgo} />
         </span>
-        <span className="ml-auto flex items-center gap-0.5">
+        <span data-alert-triage className="ml-auto flex items-center gap-0.5">
           {tab === 'open' && !setAside ? (
             <>
-              <button
-                type="button"
-                onClick={() => {
-                  actions.onSnooze(target, name, actions.snoozeDays)
-                }}
-                title={`Snooze this alert for ${snoozeLength(actions.snoozeDays)}`}
-                className={ghostButtonClass}
-              >
-                Snooze
-              </button>
-              <button
-                type="button"
-                onClick={() => {
+              <SnoozeSplit snooze={snoozeOf(target, name, actions)} what={name} />
+              <DismissButton
+                what={name}
+                title={dismissTitle}
+                onDismiss={() => {
                   actions.onDismiss(target, name)
                 }}
-                title="Dismiss this alert on this Mac: GitHub never hears"
-                className={ghostButtonClass}
-              >
-                Dismiss
-              </button>
+              />
             </>
           ) : (
             setAside && (
-              <button
-                type="button"
+              <BringBackButton
+                label={alert.snoozedUntil !== '' ? 'Unsnooze' : 'Restore'}
+                name={`${alert.snoozedUntil !== '' ? 'Unsnooze' : 'Restore'} ${name}`}
+                title={alert.snoozedUntil !== '' ? 'End the snooze and put it back in Open now' : 'Put it back in Open'}
                 onClick={() => {
-                  actions.onRestore(target, name)
+                  actions.onRestore(target, name, alert.snoozedUntil !== '')
                 }}
-                className={ghostButtonClass}
-              >
-                Bring back
-              </button>
+              />
             )
           )}
           <button
@@ -273,7 +304,7 @@ function AlertItem({
             onClick={() => {
               openExternal(alert.url)
             }}
-            className={smallIconButtonClass}
+            className={ghostButtonClass}
           >
             <ExternalIcon className="size-3.5" />
           </button>
@@ -304,12 +335,10 @@ function AlertItem({
 
 // BlastItem is a row the clones alone raise, in its drawer: why GitHub shows no alert there
 // (or closed it while the clone is behind), each go.mod that requires the package at a
-// version the advisory covers, what was read, and the advisory's page.
-function BlastItem({ blast, card, row }: { blast: SecurityBlast; card: SecurityCard; row: SecurityRow }) {
-  const url = card.advisory?.url ?? ''
-
+// version the advisory covers, and what was read. The drawer's footer opens the advisory.
+function BlastItem({ blast, row }: { blast: SecurityBlast; row: SecurityRow }) {
   return (
-    <div data-blast className="flex flex-col gap-1.5 rounded-md border border-border/70 px-2.5 py-2">
+    <div data-blast className="flex flex-col gap-1.5">
       <p className="text-text">{blastSentence(blast, row.state)}</p>
       <ul aria-label={`What ${repoName(row)} requires`} className="flex flex-col gap-0.5">
         {blast.requires.map((req) => (
@@ -327,28 +356,30 @@ function BlastItem({ blast, card, row }: { blast: SecurityBlast; card: SecurityC
       <p className="text-muted">
         Read from {blast.tip === '' ? 'your clone' : `${blast.tip} in your clone`}, asking GitHub nothing.
       </p>
-      {url !== '' && (
-        <p>
-          <button
-            type="button"
-            onClick={() => {
-              openExternal(url)
-            }}
-            className={smallButtonClass}
-          >
-            Open the advisory
-          </button>
-        </p>
-      )}
     </div>
   )
 }
 
-// Drawer is a row unfolded: what is happening about its alerts there (its state's context,
-// then every other that applies), what its read said when GitHub didn't list it whole, Not
-// cloned with Clone it for a pinned repository with no clone, Resolve on GitHub for a
-// secret whose fix merged, and each of its alerts, or, for a row the clones alone raise,
-// what its clone requires.
+// DrawerColumn is one of a drawer's columns, under its heading in capitals, as a Worktrees
+// drawer's are.
+function DrawerColumn({ heading, children }: { heading: string; children: ReactNode }) {
+  return (
+    <div className={drawerColumnClass}>
+      <h4 className={columnHeadingClass}>{heading}</h4>
+      {children}
+    </div>
+  )
+}
+
+// Drawer is a row unfolded, the Worktrees view's drawer (worktrees/layout): on top, its
+// band (SafetyBand, rowBand), what is happening about its alerts there in its state's words;
+// then every other thing that applies, its alerts with their own triage, or, for a row the clones alone raise, what its clone
+// requires, and what is known of the repository (where it is read from, Not cloned, what
+// GitHub didn't list, that its secret scanning is shown to admins alone), side by side, or
+// one above another when narrow; then what its last read couldn't list; and its actions in
+// words: its state's pull request (Review #12, or Open #12 on GitHub), unless its card's next
+// move opens it, Resolve on GitHub for a secret whose fix merged, Clone it for a pinned repository
+// with no clone, and the advisory's page for a row with no alert.
 function Drawer({
   id,
   card,
@@ -365,74 +396,158 @@ function Drawer({
   actions: SecurityActions
 }) {
   const repo = repoName(row)
-  const resolve = [row.context, ...row.lines].some((c) => c.state === 'resolve')
+  const resolve = [row.context, ...row.lines].some((c) => c.state === 'resolve') && !cardMove.resolve
+  const advisory = row.blast !== null ? (card.advisory?.url ?? '') : ''
+  const clone = !row.cloned && !actions.samples
+  // pull is the pull request the row's state names, which its footer opens, unless its card's
+  // next move opens it already.
+  const first = row.context.pull
+  const pull = first !== null && !samePull(first, cardMove.pull) ? first : null
+  const about: { term: string; value: ReactNode }[] = [
+    {
+      term: 'Repository',
+      value: (
+        <>
+          {repo}
+          {row.pinned && <span className="text-muted"> · pinned</span>}
+        </>
+      ),
+    },
+    {
+      term: 'Clone',
+      value: row.cloned ? (
+        <span className="text-muted">Read from your clone and from GitHub</span>
+      ) : actions.samples ? (
+        <span className="text-muted">Not cloned: a sample repository, so nothing clones it</span>
+      ) : (
+        <span className="text-muted">
+          Not cloned: its alerts read from GitHub. A fix needs a clone: Clone it makes one in {actions.cloneWhere}.
+        </span>
+      ),
+    },
+  ]
+
+  if (row.adminOnly.length > 0) {
+    about.push({
+      term: 'Secret scanning',
+      value: <span className="text-muted">{rowAdminOnlyLine(row.adminOnly)}</span>,
+    })
+  }
+
+  if (row.truncated) {
+    about.push({
+      term: 'Alerts',
+      value: (
+        <span className="text-muted">GitHub counts more open here than it listed; the rest are on GitHub alone.</span>
+      ),
+    })
+  }
 
   return (
-    <div
-      id={id}
-      data-drawer
-      className="col-span-full ml-4 flex flex-col gap-2.5 border-l border-border py-2 pr-1 pl-3 text-xs"
-    >
-      <ul aria-label={`What is happening about it on ${repo}`} className="flex flex-col gap-1.5">
-        {[row.context, ...row.lines].map((ctx, i) => (
-          <ContextItem
-            key={`${ctx.state}-${String(i)}`}
-            ctx={ctx}
-            card={card}
-            stillWaiting={row.stillWaiting}
-            clone={row.blast !== null}
-            cardMove={cardMove}
-            actions={actions}
-          />
-        ))}
-      </ul>
-      {!row.cloned &&
-        (actions.samples ? (
-          <p className="text-muted">Not cloned: {repo} is a sample repository, so nothing clones it.</p>
+    <div id={id} data-drawer aria-label={`About ${repo}`} className={`col-span-full ${drawerBoxClass}`}>
+      <SafetyBand safety={rowBand(row, card.kind)} />
+      <div className={drawerColumnsClass}>
+        <DrawerColumn heading="Also happening">
+          {row.lines.length === 0 ? (
+            <p className={columnNoneClass}>Nothing else</p>
+          ) : (
+            <ul aria-label={`What else is happening about it on ${repo}`} className="flex flex-col gap-1.5 text-xs">
+              {row.lines.map((ctx, i) => (
+                <ContextItem
+                  key={`${ctx.state}-${String(i)}`}
+                  ctx={ctx}
+                  card={card}
+                  stillWaiting={row.stillWaiting}
+                  clone={row.blast !== null}
+                  cardMove={cardMove}
+                  actions={actions}
+                />
+              ))}
+            </ul>
+          )}
+        </DrawerColumn>
+        {row.blast !== null ? (
+          <DrawerColumn heading="What the clone requires">
+            <div className="text-xs">
+              <BlastItem blast={row.blast} row={row} />
+            </div>
+          </DrawerColumn>
         ) : (
-          <p className="flex flex-wrap items-center gap-2 text-muted">
-            <span>
-              Not cloned: {repo} is pinned, and its alerts read from GitHub. A fix needs a clone: Clone it makes one in{' '}
-              {actions.cloneWhere}.
-            </span>
-            <CloneIt repo={repo} actions={actions} />
-          </p>
-        ))}
-      {row.adminOnly.length > 0 && <p className="text-muted">{rowAdminOnlyLine(row.adminOnly)}</p>}
+          <DrawerColumn heading={counted(row.alerts.length, 'Alert', 'Alerts')}>
+            {row.alerts.length === 0 ? (
+              <p className={columnNoneClass}>None listed</p>
+            ) : (
+              <ul
+                aria-label={`${counted(row.alerts.length, 'alert', 'alerts')} on ${repo}`}
+                className="flex flex-col gap-2.5 text-xs"
+              >
+                {row.alerts.map((a) => (
+                  <AlertItem key={a.key} alert={a} card={card} row={row} tab={tab} actions={actions} />
+                ))}
+              </ul>
+            )}
+          </DrawerColumn>
+        )}
+        <DrawerColumn heading="About">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 text-xs">
+            {about.map(({ term, value }) => (
+              <div key={term} className="contents">
+                <dt className="whitespace-nowrap text-muted">{term}</dt>
+                <dd className="min-w-0 leading-normal">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </DrawerColumn>
+      </div>
       {row.problem !== '' && (
-        <p className="text-warning">
+        <p className="flex items-start gap-1.5 border-t border-border/70 px-3 py-1.5 text-xs text-warning">
+          <AlertIcon className="mt-0.5 size-3 shrink-0" />
           GitHub didn’t list this repository’s alerts on the last read: {row.problem}. It shows those it last listed.
         </p>
       )}
-      {row.truncated && (
-        <p className="text-muted">GitHub counts more open here than it listed; the rest are on GitHub alone.</p>
-      )}
-      {resolve && (
-        <p className="flex items-center gap-2">
-          {!cardMove.resolve && (
+      {(pull !== null || resolve || clone || advisory !== '') && (
+        <div className={drawerFooterClass}>
+          {pull !== null && (
             <button
               type="button"
+              title={pull.itemId > 0 ? 'Open it in the review sheet' : 'Open it on GitHub'}
+              onClick={() => {
+                actions.onOpenPull(pull)
+              }}
+              className={quietButtonClass}
+            >
+              {pull.itemId > 0 ? <EyeIcon className="size-3.5" /> : <ExternalIcon className="size-3.5" />}
+              {pull.itemId > 0 ? `Review #${String(pull.number)}` : `Open #${String(pull.number)} on GitHub`}
+            </button>
+          )}
+          {resolve && (
+            <button
+              type="button"
+              title="Mark it revoked there once the provider says it no longer works"
               onClick={() => {
                 openExternal(row.alerts[0]?.url ?? '')
               }}
-              className={smallButtonClass}
+              className={quietButtonClass}
             >
+              <ExternalIcon className="size-3.5" />
               Resolve on GitHub
             </button>
           )}
-          <span className="text-muted">Mark it revoked there once the provider says it no longer works.</span>
-        </p>
-      )}
-      {row.blast !== null && <BlastItem blast={row.blast} card={card} row={row} />}
-      {row.alerts.length > 0 && (
-        <ul
-          aria-label={`${counted(row.alerts.length, 'alert', 'alerts')} on ${repo}`}
-          className="flex flex-col gap-1.5"
-        >
-          {row.alerts.map((a) => (
-            <AlertItem key={a.key} alert={a} card={card} row={row} tab={tab} actions={actions} />
-          ))}
-        </ul>
+          {advisory !== '' && (
+            <button
+              type="button"
+              onClick={() => {
+                openExternal(advisory)
+              }}
+              className={quietButtonClass}
+            >
+              <ExternalIcon className="size-3.5" />
+              Open the advisory
+            </button>
+          )}
+          <span className="flex-1" />
+          {clone && <CloneIt repo={repo} actions={actions} />}
+        </div>
       )}
     </div>
   )
@@ -450,35 +565,6 @@ function readProblem(row: SecurityRow): boolean {
   return row.read !== 'listed' && row.read !== 'unread' && row.read !== 'disabled'
 }
 
-// selectingText reports a click that ends a drag across text, which selects the words
-// rather than acting on the row they're in, as the Worktrees view's rows read it.
-function selectingText(): boolean {
-  return (window.getSelection()?.toString() ?? '') !== ''
-}
-
-// rowControls are what a row's click leaves to themselves: its buttons and links, a menu,
-// a dialog, and the cells marked as controls (the session's pill, Fix checks).
-const rowControls = 'button, a, input, label, select, textarea, dialog, [role="menu"], [data-row-controls]'
-
-// onAControl reports a click on one of a row's controls, or on something rendered out of
-// the row's place, whose clicks still bubble through React to the row.
-function onAControl(e: MouseEvent<HTMLElement>): boolean {
-  const target = e.target as Element
-
-  return !e.currentTarget.contains(target) || target.closest(rowControls) !== null
-}
-
-// menuOpen reports a menu open anywhere in the window, which a press outside it closes: the
-// click that press ends only closes the menu, never folding or unfolding the row.
-function menuOpen(): boolean {
-  return document.querySelector('[role="menu"]') !== null
-}
-
-// rowToggles finds every row's chevron, in the order the page shows them.
-function rowToggles(): HTMLElement[] {
-  return Array.from(document.querySelectorAll<HTMLElement>('[data-security-toggle]'))
-}
-
 export interface SecurityRowLineProps {
   card: SecurityCard
   row: SecurityRow
@@ -488,6 +574,8 @@ export interface SecurityRowLineProps {
   open: boolean
   onToggle: () => void
   actions: SecurityActions
+  // guide marks the row for How to read's marker (data-guide), on its sample card alone.
+  guide?: string | undefined
 }
 
 // fixPull is a row's fix's pull request while it is open, which the row names as soon as
@@ -501,9 +589,16 @@ function fixPull(row: SecurityRow): SecurityPull | null {
 // a row the clones alone raise, why GitHub shows no alert and what its clone requires ("No
 // alert yet, but the clone requires 0.30.0"); for a fix at work, its pull request with its
 // checks and review once it is known, and nothing before (its session's tag says it is at
-// work); otherwise its context's words (said).
-function rowSaid(card: SecurityCard, row: SecurityRow, said: string): string {
+// work); in the Snoozed and Dismissed lists, nothing of its triage, which its card's story
+// says; otherwise its context's words (said).
+function rowSaid(card: SecurityCard, row: SecurityRow, tab: SecurityTab, said: string): string {
   const first = row.alerts[0]
+
+  // In the Snoozed and Dismissed lists the card's story says when it comes back, or when it
+  // was dismissed, never its row again.
+  if (tab !== 'open' && (row.state === 'snoozed' || row.state === 'dismissed')) {
+    return ''
+  }
 
   if (row.state === 'fixing') {
     const pull = fixPull(row)
@@ -560,14 +655,24 @@ function RowMoves({
   )
 }
 
+// asksFix reports a row whose next move is a fix, as the plan's table of contexts has it: to
+// do, or Dependabot couldn't open a pull request. Every other row has something happening
+// about it already (a fix, a pull request, a bump, a merge GitHub closes it after) or waits
+// on the user otherwise, so it invites no fix of its own; the Fix dialog can still tick one
+// that may never close the alert.
+export function asksFix(row: Pick<SecurityRow, 'state'>): boolean {
+  return row.state === 'todo' || row.state === 'dependabot-failed'
+}
+
 // RowFix is a row's own Fix… on a card of more than one row, where it means this repository
-// first, under its card's ✦ Fix… in the agent's slot, as a row's verb (rowVerbClass): a card
-// of one row, as every card of the Repo and Org orders is, has its own Fix… alone.
+// first, under its card's ✦ Fix… in the agent's slot, as a row's verb (rowVerbClass), only on
+// a row to do (asksFix): a card of one row, as every card of the Repo and Org orders is, has
+// its own Fix… alone.
 function RowFix({ card, row, actions }: { card: SecurityCard; row: SecurityRow; actions: SecurityActions }) {
   const repo = repoName(row)
   const fix = actions.onFix
 
-  if (card.rows.length < 2 || fix === undefined || !fixable(row)) {
+  if (card.rows.length < 2 || fix === undefined || !asksFix(row)) {
     return null
   }
 
@@ -602,65 +707,38 @@ function RowFix({ card, row, actions }: { card: SecurityCard; row: SecurityRow; 
 // → and ← unfold and fold it and ↑ ↓ move between rows. A click anywhere on the row unfolds
 // or folds it, as the Worktrees view's rows do, but on a control in it, after a drag across
 // its text, or as it closes a menu; the keyboard reaches the same through the chevron.
-export function SecurityRowLine({ card, row, tab, cardMove, open, onToggle, actions }: SecurityRowLineProps) {
+export function SecurityRowLine({ card, row, tab, cardMove, open, onToggle, actions, guide }: SecurityRowLineProps) {
   const drawerId = useId()
   const repo = repoName(row)
   const line = contextLine(row.context, card.kind, row.stillWaiting, row.blast !== null)
-  const said = rowSaid(card, row, line.text)
+  const said = rowSaid(card, row, tab, line.text)
   // noAlert reports a row the clones alone raise where GitHub shows no alert at all, whose
   // state says something else: one to do, or that may already be fixed, says so itself.
   const noAlert = row.blast !== null && !['behind', 'maybe-fixed', 'todo'].includes(row.state)
-  // pressedOverMenu is a press that began while a menu was open, which only closes it.
-  const pressedOverMenu = useRef(false)
+  const toggle = useRowToggle(open, onToggle, 'data-security-toggle')
   // many reports a card of more than one row, whose rows each say what its card can't say
   // for all of them: their own state, session, and age.
   const many = card.rows.length > 1
   const sessions = many ? rowSessions(row, actions.sessions) : []
-
-  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
-    if ((e.key === 'ArrowRight' && !open) || (e.key === 'ArrowLeft' && open)) {
-      e.preventDefault()
-      onToggle()
-
-      return
-    }
-
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const toggles = rowToggles()
-      const next = toggles[toggles.indexOf(e.currentTarget) + (e.key === 'ArrowDown' ? 1 : -1)]
-
-      if (next !== undefined) {
-        e.preventDefault()
-        next.focus()
-      }
-    }
-  }
 
   return (
     <li data-row={repo} data-open={open || undefined} className="group/row col-span-full grid grid-cols-subgrid">
       {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- the row's click is a pointer's shortcut for its chevron, which the keyboard and a screen reader reach */}
       <div
         data-row-line
-        onMouseDown={() => {
-          pressedOverMenu.current = menuOpen()
-        }}
-        onClick={(e) => {
-          const closingMenu = pressedOverMenu.current
-
-          pressedOverMenu.current = false
-
-          if (!closingMenu && !selectingText() && !onAControl(e)) {
-            onToggle()
-          }
-        }}
-        className="col-span-full grid min-h-7.5 cursor-pointer grid-cols-subgrid items-center rounded-md py-0.5 pl-1.5 text-xs group-data-open/row:bg-raised/75 hover:bg-raised/60"
+        data-guide={guide}
+        onMouseDown={toggle.row.onMouseDown}
+        onClick={toggle.row.onClick}
+        className="col-span-full grid min-h-7.5 cursor-pointer grid-cols-subgrid items-center rounded-md py-0.5 pl-1.5 text-xs group-data-open/row:bg-raised/75 focus-within:bg-raised/60 hover:bg-raised/60"
       >
         <span className="flex min-w-0 items-center gap-2.5">
           {many && <StateTag state={row.state} label={stateLabelOf(row)} />}
           <span className="inline-flex min-w-0 shrink items-center gap-1 text-control">
             <span className="truncate">
-              <span className="text-muted">{row.owner}/</span>
-              <span className="font-medium text-text">{row.name}</span>
+              <FilterText filterKey="repo" value={repo} name="repository" onFilterBy={actions.onFilterBy}>
+                <span className="text-muted">{row.owner}/</span>
+                <span className="font-medium text-text">{row.name}</span>
+              </FilterText>
             </span>
             {row.pinned && (
               <span role="img" aria-label="Pinned" title="Pinned" className="inline-flex text-accent">
@@ -722,7 +800,7 @@ export function SecurityRowLine({ card, row, tab, cardMove, open, onToggle, acti
                 aria-controls={open ? drawerId : undefined}
                 aria-label={`${open ? 'Fold' : 'Unfold'} ${repo}`}
                 onClick={onToggle}
-                onKeyDown={onKeyDown}
+                onKeyDown={toggle.onChevronKeyDown}
                 className={smallIconButtonClass}
               >
                 <ChevronRightIcon className={`size-3.5 motion-safe:transition-transform ${open ? 'rotate-90' : ''}`} />
