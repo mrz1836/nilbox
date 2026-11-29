@@ -73,8 +73,9 @@ const setAsideIcons = {
 } as const
 
 // setAsideTab is a tab a list sets items aside in, after the list's own: Snoozed (a
-// clock), Dismissed, or Muted, its count while it holds something, its words hidden where
-// the header is narrow (compactLabel), and its count drawn as a filter's while one is on.
+// clock), Dismissed, or Muted, its count while it holds something, written as the list's
+// own tab writes its count (countText), its words hidden where the header is narrow
+// (compactLabel), and its count drawn as a filter's while one is on.
 export function setAsideTab<T extends string>(
   value: T,
   label: keyof typeof setAsideIcons,
@@ -84,7 +85,7 @@ export function setAsideTab<T extends string>(
   return {
     value,
     label,
-    count: count > 0 ? formatCount(count) : '',
+    count: count > 0 ? String(count) : '',
     icon: setAsideIcons[label],
     labelClassName: compactLabel,
     title: label,

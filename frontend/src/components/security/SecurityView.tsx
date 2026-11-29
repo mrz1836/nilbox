@@ -657,7 +657,7 @@ export default function SecurityView({
       ? {
           value: l.tab.id,
           label: l.tab.label,
-          count: filtering ? `${formatCount(count)} of ${formatCount(l.n)}` : formatCount(l.n),
+          count: filtering ? `${formatCount(count)} of ${formatCount(l.n)}` : String(l.n),
           strong: true,
           filtered: filtering,
         }
