@@ -1,6 +1,6 @@
 import type { InboxItem } from '../../platform'
 import { BotIcon } from '../icons'
-import { tagClass } from './CardParts'
+import { tagClass, ToneChip } from './CardParts'
 
 // mergeBotOf is the listed auto-merge bot whose latest review approved a pull request
 // (Settings → Reviewing → Auto-merge bots), or '' when the setting is off, none did, or the
@@ -19,13 +19,10 @@ export function mergeBotTitle(bot: string): string {
 // the icon alone.
 export function MergeBotChip({ bot }: { bot: string }) {
   return (
-    <span
-      title={mergeBotTitle(bot)}
-      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-success/45 bg-success/10 px-1.5 py-px text-caption leading-4 font-medium text-success"
-    >
+    <ToneChip tone="success" title={mergeBotTitle(bot)}>
       <BotIcon className="size-3 shrink-0" />
       <span className="@max-3xl:sr-only">Auto-merge</span>
-    </span>
+    </ToneChip>
   )
 }
 

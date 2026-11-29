@@ -19,7 +19,7 @@ import { CardAvatar } from './card/CardAvatar'
 import { LinkChip } from './card/CardLinks'
 import { MergeBotChip, mergeBotOf } from './card/MergeBotChip'
 import { CompactRow } from './card/CompactRow'
-import { edgeBar, FilterText, PinGlyph, tagClass, TriageTag, UnreadDot } from './card/CardParts'
+import { cardRowClass, edgeBar, FilterText, PinGlyph, tagClass, TriageTag, UnreadDot } from './card/CardParts'
 import { CardPeek } from './card/CardPeek'
 import { CardStory } from './card/CardStory'
 import { IssueState } from './card/IssueState'
@@ -504,7 +504,7 @@ export const ItemRow = memo(function ItemRow({
       data-highlighted={highlighted || undefined}
       data-rule={step.rule}
       aria-busy={going !== '' || undefined}
-      className="item-row group relative grid grid-cols-[0.1875rem_1.875rem_minmax(0,1fr)_var(--card-state)_var(--card-actions)] items-center gap-x-3.5 border-b border-border py-3 pr-4 transition-colors [--card-actions:20.75rem] [--card-primary:5.625rem] [--card-state:8.25rem] last:border-b-0 hover:bg-raised/40 data-highlighted:bg-accent/10 @max-5xl:[--card-actions:16.875rem] @max-4xl:[--card-state:4.75rem] @max-3xl:[--card-actions:10.75rem] @max-3xl:[--card-primary:auto] @max-xl:grid-cols-[0.1875rem_1.875rem_minmax(0,1fr)_var(--card-actions)]"
+      className={cardRowClass}
     >
       <span
         aria-hidden="true"

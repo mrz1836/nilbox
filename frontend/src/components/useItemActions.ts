@@ -36,6 +36,54 @@ function ruleChangeWords(target: string, was: RepoRule, rule: RepoRule): { text:
   }
 }
 
+// RuleChangeOptions are what a change of a repository's or an org's rule needs: the rules
+// as stored, where the settings a change stored go, and the toast that says it.
+export interface RuleChangeOptions {
+  repoRules: RepoRules
+  onSettingsSaved?: ((settings: Settings) => void) | undefined
+  showToast: (message: Omit<ToastMessage, 'id'>) => void
+  closeToast: () => void
+}
+
+// ruleChange pins, mutes, or takes the rule off a repository or an org: setRule sets it and
+// records the settings as stored, or says why it couldn't, resolving with whether it did;
+// changeRule does so as a card asked, and says so in a toast whose Undo puts back the rule
+// the target had. The inbox's cards and the Security tab's change rules with it.
+export function ruleChange({ repoRules, onSettingsSaved, showToast, closeToast }: RuleChangeOptions) {
+  const setRule = async (target: string, rule: RepoRule): Promise<boolean> => {
+    const result = await attempt(setRepoRule(target, rule))
+
+    if (!result.ok) {
+      showToast({ text: `Could not change the rule for ${target}`, detail: result.error, tone: 'error' })
+
+      return false
+    }
+
+    onSettingsSaved?.(result.data)
+
+    return true
+  }
+
+  const changeRule = async (target: string, rule: RepoRule): Promise<boolean> => {
+    const was = ownRule(repoRules, target)
+    const done = await setRule(target, rule)
+
+    if (done) {
+      showToast({
+        ...ruleChangeWords(target, was, rule),
+        undo: () => {
+          closeToast()
+          void setRule(target, was)
+        },
+      })
+    }
+
+    return done
+  }
+
+  return { setRule, changeRule }
+}
+
 export interface ItemActionsOptions {
   // inbox is the window's shared inbox state (useInbox), whose triage and edits the rows
   // make.
@@ -144,41 +192,10 @@ export function useItemActions({
     })
   }
 
-  // setRule sets the rule of a target and records the settings as stored, or says why it
-  // couldn't. It resolves with whether it did.
-  const setRule = async (target: string, rule: RepoRule): Promise<boolean> => {
-    const result = await attempt(setRepoRule(target, rule))
-
-    if (!result.ok) {
-      showToast({ text: `Could not change the rule for ${target}`, detail: result.error, tone: 'error' })
-
-      return false
-    }
-
-    onSettingsSaved?.(result.data)
-
-    return true
-  }
-
-  // changeRule pins, mutes, or takes the rule off a repository or an org, as a card asked,
-  // and says so in a toast whose Undo puts back the rule the target had. The inbox shows the
-  // change once the backend has rebuilt it under the new rules ("inbox:updated").
-  const changeRule = async (target: string, rule: RepoRule): Promise<boolean> => {
-    const was = ownRule(repoRules, target)
-    const done = await setRule(target, rule)
-
-    if (done) {
-      showToast({
-        ...ruleChangeWords(target, was, rule),
-        undo: () => {
-          closeToast()
-          void setRule(target, was)
-        },
-      })
-    }
-
-    return done
-  }
+  // changeRule pins, mutes, or takes the rule off a repository or an org
+  // (ruleChange). The inbox shows the change once the backend has rebuilt it under the new
+  // rules ("inbox:updated").
+  const { changeRule } = ruleChange({ repoRules, onSettingsSaved, showToast, closeToast })
 
   const dismissIt = async (item: InboxItem): Promise<boolean> => {
     const result = await dismiss(item.id)

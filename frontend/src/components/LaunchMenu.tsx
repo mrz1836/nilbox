@@ -47,6 +47,67 @@ export interface LaunchMenuProps {
   onCancel: () => void
 }
 
+export interface PromptChoiceProps {
+  // id names the select, and the line under it.
+  id: string
+  // value is the prompt chosen, and options the prompts offered, each with its words.
+  value: number
+  options: readonly { id: number; label: string }[]
+  // about says the chosen prompt whole, under the select, '' for nothing more to say.
+  about: string
+  disabled?: boolean
+  onChange: (id: number) => void
+  // onManage opens the prompts on the Prompts page; without it the section offers none.
+  onManage?: (() => void) | undefined
+}
+
+// PromptChoice is the launch options' Prompt: its heading, Manage, the select the dialog's
+// focus starts on, and the chosen prompt said whole under it. An item's launch options and
+// the Security tab's Fix dialog choose their prompt with it.
+export function PromptChoice({ id, value, options, about, disabled = false, onChange, onManage }: PromptChoiceProps) {
+  return (
+    <>
+      <div className="flex items-baseline justify-between">
+        <label htmlFor={`${id}-prompt`} className={launchSectionTitle}>
+          Prompt
+        </label>
+        {onManage !== undefined && (
+          <button type="button" onClick={onManage} className={quietButtonClass}>
+            Manage
+          </button>
+        )}
+      </div>
+      <div className="flex flex-col gap-1 px-2">
+        {/* The dialog opens with focus on the prompt, the choice most often changed. A
+            select keeps the dialog one size however many prompts there are, and its menu
+            shows every one. */}
+        <select
+          id={`${id}-prompt`}
+          data-initial-focus
+          value={value}
+          disabled={disabled}
+          aria-describedby={about === '' ? undefined : `${id}-prompt-about`}
+          onChange={(e) => {
+            onChange(Number(e.target.value))
+          }}
+          className="w-full truncate rounded-md border border-border bg-surface px-2 py-1.5 text-sm font-medium"
+        >
+          {options.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label}
+            </option>
+          ))}
+        </select>
+        {about !== '' && (
+          <p id={`${id}-prompt-about`} className="line-clamp-2 text-xs text-muted">
+            {about}
+          </p>
+        )}
+      </div>
+    </>
+  )
+}
+
 // launchSectionTitle heads each section of the launch options, as Agent and Profile, and
 // the upgrade's choice in the Deps page's dialog.
 export const launchSectionTitle = 'px-2 pb-1 text-caption font-semibold tracking-wide text-muted uppercase'
@@ -483,46 +544,22 @@ export function LaunchMenu({
           profiles={profiles}
           resolveError={resolveError}
           prompt={
-            <>
-              <div className="flex items-baseline justify-between">
-                <label htmlFor={`${id}-prompt`} className={launchSectionTitle}>
-                  Prompt
-                </label>
-                <button type="button" onClick={onManagePrompts} className={quietButtonClass}>
-                  Manage
-                </button>
-              </div>
-              <div className="flex flex-col gap-1 px-2">
-                {/* The dialog opens with focus on the prompt, the choice most often changed. A
-                    select keeps the dialog one size however many prompts there are, and its
-                    menu shows every one. */}
-                <select
-                  id={`${id}-prompt`}
-                  data-initial-focus
-                  value={promptId}
-                  aria-describedby={about === '' ? undefined : `${id}-prompt-about`}
-                  onChange={(e) => {
-                    const chosen = Number(e.target.value)
-
-                    onChoices({ ...choices, promptId: chosen === resolved.prompt.inheritedId ? 0 : chosen })
-                  }}
-                  className="w-full truncate rounded-md border border-border bg-surface px-2 py-1.5 text-sm font-medium"
-                >
-                  {applicable.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.id === resolved.prompt.inheritedId
-                        ? `${p.nickname} · ${sourceLabel(resolved.prompt.inheritedSource)}`
-                        : p.nickname}
-                    </option>
-                  ))}
-                </select>
-                {about !== '' && (
-                  <p id={`${id}-prompt-about`} className="line-clamp-2 text-xs text-muted">
-                    {about}
-                  </p>
-                )}
-              </div>
-            </>
+            <PromptChoice
+              id={id}
+              value={promptId}
+              options={applicable.map((p) => ({
+                id: p.id,
+                label:
+                  p.id === resolved.prompt.inheritedId
+                    ? `${p.nickname} · ${sourceLabel(resolved.prompt.inheritedSource)}`
+                    : p.nickname,
+              }))}
+              about={about}
+              onChange={(chosen) => {
+                onChoices({ ...choices, promptId: chosen === resolved.prompt.inheritedId ? 0 : chosen })
+              }}
+              onManage={onManagePrompts}
+            />
           }
         />
 
