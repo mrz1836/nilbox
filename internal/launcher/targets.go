@@ -57,8 +57,10 @@ type RepoTarget struct {
 // made yet: its clone in the repository locations, or where CloneRepo would make one, and
 // its own launch settings with the request's prompt and agent, its profile its own. It
 // lists the clones once for them all, runs only the clones' read-only remote lookups, and
-// writes nothing. A repository that can't launch says why on its own target; the call
-// fails only when nothing can be read, and for more than 500 repositories.
+// writes nothing. A repository that can't launch, or what can't be read of one (where its
+// clone would go, what the inbox stored of it), says why on its own target; the call fails
+// only when what every launch reads (the settings, the prompts, the profiles, the launch
+// defaults, the clones) can't be read, and for more than 500 repositories.
 func (s *Service) ResolveRepos(ctx context.Context, req RepoTargetsRequest) ([]RepoTarget, error) {
 	if len(req.Repos) > maxRepoTargets {
 		return nil, uierr.New(fmt.Sprintf("That's more than %d repositories at once.", maxRepoTargets),
@@ -91,12 +93,7 @@ func (s *Service) ResolveRepos(ctx context.Context, req RepoTargetsRequest) ([]R
 	out := make([]RepoTarget, 0, len(req.Repos))
 
 	for _, full := range req.Repos {
-		target, targetErr := s.repoTarget(ctx, w, roots, clones, full, req)
-		if targetErr != nil {
-			return nil, targetErr
-		}
-
-		out = append(out, target)
+		out = append(out, s.repoTarget(ctx, w, roots, clones, full, req))
 	}
 
 	return out, nil
@@ -106,31 +103,37 @@ func (s *Service) ResolveRepos(ctx context.Context, req RepoTargetsRequest) ([]R
 // would go under roots, and its launch resolved against w, or why it can't be.
 func (s *Service) repoTarget(ctx context.Context, w world, roots localrepos.Roots, clones map[string]localrepos.Match,
 	full string, req RepoTargetsRequest,
-) (RepoTarget, error) {
+) RepoTarget {
 	target := RepoTarget{Repo: full, Clone: CloneTarget{Repo: full}}
 
 	name, problem := targetName(full)
 	if problem != "" {
 		target.Problem = problem
 
-		return target, nil
+		return target
 	}
 
 	var err error
 
+	// What can't be read of one repository, where its clone would go or what the inbox
+	// stored of it, is that repository's problem alone.
 	if target.Clone, err = cloneTargetOf(name, clones, roots, s.home); err != nil {
-		return RepoTarget{}, err
+		target.Clone, target.Problem = CloneTarget{Repo: full}, uierr.Message(err)
+
+		return target
 	}
 
 	facts, err := s.storedRepo(ctx, name)
 	if err != nil {
-		return RepoTarget{}, err
+		target.Problem = uierr.Message(err)
+
+		return target
 	}
 
 	if err = repoAllows(name, facts); err != nil {
 		target.Problem = uierr.Message(err)
 
-		return target, nil
+		return target
 	}
 
 	res, _, _, err := resolve(w, subject{repo: name, trusted: true, repository: true},
@@ -138,12 +141,12 @@ func (s *Service) repoTarget(ctx context.Context, w world, roots localrepos.Root
 	if err != nil {
 		target.Problem = uierr.Message(err)
 
-		return target, nil
+		return target
 	}
 
 	target.Resolution = &res
 
-	return target, nil
+	return target
 }
 
 // targetName reads full as a repository's name, or says, in a sentence for the window, why

@@ -97,10 +97,10 @@ func validTaskBase(task string) bool {
 	return len(task) <= maxTaskBase && taskBase.MatchString(task)
 }
 
-// maxTaskBase is the longest task's base name, a fix's with a slug of 24 (sec-, the slug,
-// and -<YYYYMMDD>), so its worktree's folder and its branch, worktree-<name>-99 at most,
-// stay short names.
-const maxTaskBase = 4 + 24 + 9
+// maxTaskBase is the longest task's base name, a fix's with its slug at its longest (sec-,
+// the slug, and -<YYYYMMDD>), as the launcher names one (item.MaxTaskBase), so its
+// worktree's folder and its branch, worktree-<name>-99 at most, stay short names.
+const maxTaskBase = item.MaxTaskBase
 
 // maxTaskNames is how many names a task's worktree may try in one day: its base, then
 // <base>-2 up to <base>-<maxTaskNames>.

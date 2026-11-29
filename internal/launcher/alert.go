@@ -77,16 +77,20 @@ type FixRecorder interface {
 }
 
 // StartedFix is a fix of a security alert whose session started: the alert's key, as the
-// Security tab names it, its repository, the task's branch its worktree was made on
-// (worktree-<task>), that worktree's absolute folder, and when it started. Every field is
-// a plain value.
+// Security tab names it, which names its repository too, the task's branch its worktree was
+// made on (worktree-<task>), that worktree's absolute folder, and when it started. Every
+// field is a plain value.
 type StartedFix struct {
 	Alert    string
-	Repo     repo.Name
 	Branch   string
 	Worktree string
 	At       time.Time
 }
+
+// unrecordedFix is what a fix's launch says when its session started but the Security tab
+// couldn't record it, even on a second try.
+const unrecordedFix = "The fix started, but the Security tab couldn't record it, so its row won't follow the " +
+	"session or its pull request. Check the Security tab once the pull request is open."
 
 // launchAlert returns the open alert req names for its launch on the repository name with
 // prompt, and whether it names one: none for a prompt for repositories. It refuses, in
@@ -153,22 +157,30 @@ func (s *Service) openAlert(ctx context.Context, key string) (OpenAlert, error) 
 }
 
 // recordFix records the fix of a security alert the planned launch p started, through the
-// FixRecorder, at at. The session has started by then, so a record that fails is logged
-// rather than returned, as the session's own is; and it is made whatever becomes of the
-// call that started it, as when the window closes meanwhile.
-func (s *Service) recordFix(ctx context.Context, p planned, at time.Time) {
+// FixRecorder, at at, on a context the call's own cancel never reaches, so the window
+// closing meanwhile never stops it. The session has started by then, so a record that fails
+// is tried once more, then logged and said in the words it returns, for the launch's notice;
+// "" once recorded, and for a launch that fixes no alert.
+func (s *Service) recordFix(ctx context.Context, p planned, at time.Time) string {
 	if s.fixes == nil || p.alert == nil || p.worktree == nil {
-		return
+		return ""
 	}
 
-	fix := StartedFix{
-		Alert: p.alertKey, Repo: repo.Name{Owner: p.row.Owner, Repo: p.row.Name}, Branch: p.worktree.Branch,
-		Worktree: p.plan.Dir, At: at,
+	fix := StartedFix{Alert: p.alertKey, Branch: p.worktree.Branch, Worktree: p.plan.Dir, At: at}
+	record := context.WithoutCancel(ctx)
+
+	err := s.fixes.RecordFix(record, fix)
+	if err != nil {
+		err = s.fixes.RecordFix(record, fix)
 	}
 
-	if err := s.fixes.RecordFix(context.WithoutCancel(ctx), fix); err != nil {
+	if err != nil {
 		s.logger.WarnContext(ctx, "could not record the fix of the security alert", "alert", p.alertKey, "error", err)
+
+		return unrecordedFix
 	}
+
+	return ""
 }
 
 // NewAlertPromptSource returns the prompts.AlertPreviewSource the prompt editor previews a

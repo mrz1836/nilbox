@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/mrz1836/nilbox/internal/agent"
+	"github.com/mrz1836/nilbox/internal/item"
 	"github.com/mrz1836/nilbox/internal/localrepos"
 	"github.com/mrz1836/nilbox/internal/paths"
 	"github.com/mrz1836/nilbox/internal/profiles"
@@ -52,9 +53,9 @@ const (
 	taskDay    = "20060102"
 	taskDayLen = len(taskDay)
 
-	// maxTaskLen is the longest task: a fix's, sec-<slug>-<YYYYMMDD>, its slug at
-	// prompts.MaxAlertSlug.
-	maxTaskLen = len("sec-") + prompts.MaxAlertSlug + 1 + taskDayLen
+	// maxTaskLen is the longest task: a fix's, sec-<slug>-<YYYYMMDD>, its slug at its
+	// longest, which the worktree maker takes too (item.MaxTaskBase).
+	maxTaskLen = item.MaxTaskBase
 
 	// githubWeb is GitHub's website, which a repository's page is under.
 	githubWeb = "https://github.com/"
@@ -221,7 +222,8 @@ func (s *Service) PreviewRepo(ctx context.Context, req RepoLaunchRequest) (Previ
 //  4. trust the folder, write the prompt file and the script, open it in the terminal
 //     chosen in settings, and record the session, with no item, under the ID minted for it;
 //  5. for a fix of a security alert, record the fix (FixRecorder): the alert, the task's
-//     branch, and the worktree's absolute folder.
+//     branch, and the worktree's absolute folder, trying once more when that fails, then
+//     saying so in the result's Notice.
 //
 // A launch that fails once its worktree is made removes that worktree again, with its own
 // branch, where the worktree maker can (WorktreeDiscarder): it is new and unused, and a
@@ -250,7 +252,9 @@ func (s *Service) LaunchRepo(ctx context.Context, req RepoLaunchRequest) (Launch
 		return res, err
 	}
 
-	s.recordFix(ctx, p, s.clock.Now())
+	if unrecorded := s.recordFix(ctx, p, s.clock.Now()); unrecorded != "" {
+		res.Notice = strings.TrimSpace(res.Notice + " " + unrecorded)
+	}
 
 	return res, nil
 }

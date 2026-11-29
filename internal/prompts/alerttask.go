@@ -3,6 +3,8 @@ package prompts
 import (
 	"regexp"
 	"strings"
+
+	"github.com/mrz1836/nilbox/internal/item"
 )
 
 // A fix of a security alert starts in a new worktree of its own, as an upgrade of a
@@ -15,8 +17,9 @@ const (
 	// MaxAlertSlug caps a fix's slug, in bytes, so its task (sec-<slug>-<YYYYMMDD>, with
 	// the worktree maker's -2 to -99 after it when the name is taken) and its branch
 	// (worktree-<task>) stay short names, well within what git and every file system take
-	// for one path's part.
-	MaxAlertSlug = 24
+	// for one path's part: item.MaxTaskSlug, which the launcher and the worktree maker
+	// check a task against.
+	MaxAlertSlug = item.MaxTaskSlug
 
 	// minSlugCut is the shortest a long slug is cut to at a hyphen: one whose first hyphen
 	// before the cap comes sooner is cut at the cap itself.

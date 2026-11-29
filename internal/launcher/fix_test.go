@@ -24,11 +24,13 @@ import (
 // errFixStore is a record of a fix that couldn't be stored.
 var errFixStore = errors.New("the fix couldn't be recorded")
 
-// fakeFixes records each fix the launches start, or fails.
+// fakeFixes records each fix the launches start, or fails: the first fails times, or every
+// one with err.
 type fakeFixes struct {
 	mu    sync.Mutex
 	fixes []StartedFix
 	err   error
+	fails int
 }
 
 func (f *fakeFixes) RecordFix(_ context.Context, fix StartedFix) error {
@@ -36,6 +38,12 @@ func (f *fakeFixes) RecordFix(_ context.Context, fix StartedFix) error {
 	defer f.mu.Unlock()
 
 	f.fixes = append(f.fixes, fix)
+
+	if f.fails > 0 {
+		f.fails--
+
+		return errFixStore
+	}
 
 	return f.err
 }
@@ -148,9 +156,10 @@ func TestAFixThatStartsIsRecordedWithItsWorktree(t *testing.T) {
 	got := fixes.all()
 	require.Len(t, got, 1)
 	assert.Equal(t, StartedFix{
-		Alert: dependabotAlert, Repo: repo.Name{Owner: acmeOrg, Repo: exampleRepo}, Branch: "worktree-sec-net-20260314",
-		Worktree: h.taskWorktree("sec-net-20260314"), At: fixedNow(),
+		Alert: dependabotAlert, Branch: "worktree-sec-net-20260314", Worktree: h.taskWorktree("sec-net-20260314"),
+		At: fixedNow(),
 	}, got[0], "the worktree's absolute folder, which the rows find its session by")
+	assert.Empty(t, res.Notice)
 	assert.True(t, filepath.IsAbs(got[0].Worktree))
 	assert.Equal(t, "~/projects/."+brand.Slug+"/worktrees/example-repo/sec-net-20260314", res.Dir,
 		"the window's own, with ~")
@@ -203,7 +212,7 @@ func TestOnlyAFixThatStartsIsRecorded(t *testing.T) {
 	})
 }
 
-func TestAFixWhoseRecordFailsStillStarts(t *testing.T) {
+func TestAFixWhoseRecordFailsStillStartsAndSaysSo(t *testing.T) {
 	t.Parallel()
 
 	h := newLaunchHarness(t)
@@ -212,8 +221,36 @@ func TestAFixWhoseRecordFailsStillStarts(t *testing.T) {
 	fixes.err = errFixStore
 
 	res, _, _ := h.launchRepo(t, h.alertRequest(t, "Fix security alert", dependabotAlert))
-	assert.Equal(t, "sec-net-20260314", res.Worktree, "the session started; the record's failure is logged")
-	assert.Len(t, fixes.all(), 1)
+	assert.Equal(t, "sec-net-20260314", res.Worktree, "the session started")
+	assert.Len(t, fixes.all(), 2, "the record is tried once more")
+	assert.Equal(t, unrecordedFix, res.Notice, "and the launch says it couldn't be recorded")
+	assert.Contains(t, res.Notice, "couldn't record it")
+}
+
+func TestAFixWhoseRecordFailsOnceIsRecordedOnTheSecondTry(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	h.withAlerts(t)
+	fixes := h.withFixes()
+	fixes.fails = 1
+
+	res, _, _ := h.launchRepo(t, h.alertRequest(t, "Fix security alert", dependabotAlert))
+	assert.Len(t, fixes.all(), 2)
+	assert.Empty(t, res.Notice, "recorded on the second try: nothing to say")
+}
+
+func TestAnUnrecordedFixKeepsWhatItsWorktreeWorkedAround(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	h.withAlerts(t)
+	fixes := h.withFixes()
+	fixes.err = errFixStore
+	h.maker.notice = "The default branch couldn't be fetched, so it starts from the last one fetched."
+
+	res, _, _ := h.launchRepo(t, h.alertRequest(t, "Fix security alert", dependabotAlert))
+	assert.Equal(t, h.maker.notice+" "+unrecordedFix, res.Notice)
 }
 
 func TestAFixOfASampleAlertIsRefused(t *testing.T) {
@@ -331,6 +368,36 @@ func TestResolveReposRefusesWhatCantBeResolved(t *testing.T) {
 
 	_, err = h.service().ResolveRepos(t.Context(), RepoTargetsRequest{Repos: make([]string, maxRepoTargets+1)})
 	require.ErrorIs(t, err, ErrTooManyRepos)
+}
+
+// brokenFacts can't read what the inbox stored of one repository, and knows nothing of the
+// rest.
+type brokenFacts struct{ broken string }
+
+func (b brokenFacts) RepoFacts(_ context.Context, name repo.Name) (StoredRepo, error) {
+	if name.Key() == b.broken {
+		return StoredRepo{}, errFixStore
+	}
+
+	return StoredRepo{}, nil
+}
+
+func TestResolveReposSaysWhatCantBeReadOfOneRepositoryOnItsOwnTarget(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	h.withAlerts(t)
+	h.cfg.RepoFacts = brokenFacts{broken: "acme-org/broken-repo"}
+
+	got, err := h.service().ResolveRepos(t.Context(), RepoTargetsRequest{
+		Repos: []string{"acme-org/broken-repo", exampleOwner}, PromptID: h.promptID(t, "Fix security alert"),
+	})
+	require.NoError(t, err, "one repository that can't be read fails none of the others")
+	require.Len(t, got, 2)
+	assert.Nil(t, got[0].Resolution)
+	assert.Contains(t, got[0].Problem, "Read what the inbox knows of acme-org/broken-repo")
+	assert.NotNil(t, got[1].Resolution)
+	assert.Empty(t, got[1].Problem)
 }
 
 // TestAFixsTaskMatchesWhatItsPlanTakes keeps the launcher's check of a task in step with
