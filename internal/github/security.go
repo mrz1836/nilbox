@@ -40,13 +40,14 @@ const (
 )
 
 // securityRepoFragment is what the Dependabot read asks of each repository, with
-// securityAlertsMax in place of its verb: whether it is archived, its default branch's
-// newest commit, and its open alerts, each with its advisory, the vulnerable package and
-// versions, the manifest that requires it, and what Dependabot did about it (its pull
-// request, or why it couldn't open one).
+// securityAlertsMax in place of its verb: whether it is archived, the viewer's access to it
+// (viewerPermission, which can be null, so a refusal of it nulls nothing else, and which
+// adds no connection), its default branch's newest commit, and its open alerts, each with
+// its advisory, the vulnerable package and versions, the manifest that requires it, and
+// what Dependabot did about it (its pull request, or why it couldn't open one).
 const securityRepoFragment = `
 fragment SecurityRepoFields on Repository {
-  isArchived
+  isArchived viewerPermission
   defaultBranchRef { target { oid } }
   vulnerabilityAlerts(states: OPEN, first: %d) {
     totalCount
@@ -152,6 +153,13 @@ type RepoAlerts struct {
 
 	// Archived reports an archived repository.
 	Archived bool
+
+	// ViewerPermission is the viewer's access to the repository, as GitHub words it (ADMIN,
+	// MAINTAIN, WRITE, TRIAGE, or READ), "" when it didn't say: GitHub shows a repository's
+	// secret scanning alerts to its admins, so a refused read of them elsewhere is expected.
+	// Unlike the fields above, it is read whenever the repository resolved, its alerts
+	// refused or not.
+	ViewerPermission string
 
 	// DefaultBranchOID is the default branch's newest commit, "" for an empty repository.
 	DefaultBranchOID string
@@ -457,9 +465,13 @@ func repoAlerts(ask securityAsk, raw json.RawMessage, errs []graphQLError) (Repo
 		return RepoAlerts{}, err
 	}
 
+	// An error on the viewer's access alone leaves it unknown, and says nothing of the
+	// alerts.
+	errs = slices.DeleteFunc(slices.Clone(errs), aboutViewerPermission)
+
 	if r.VulnerabilityAlerts == nil {
 		out := emptyRepoAlerts(ask.repo, refusedRead(errs))
-		out.Problem = firstProblem(errs)
+		out.Problem, out.ViewerPermission = firstProblem(errs), r.ViewerPermission
 
 		return out, nil
 	}
@@ -473,7 +485,7 @@ func repoAlerts(ask securityAsk, raw json.RawMessage, errs []graphQLError) (Repo
 	alerts, dropped := listed.alerts(ask.repo)
 
 	out := RepoAlerts{
-		Repo: ask.repo, Read: AlertsListed, Archived: r.IsArchived,
+		Repo: ask.repo, Read: AlertsListed, Archived: r.IsArchived, ViewerPermission: r.ViewerPermission,
 		Alerts: alerts, Open: listed.TotalCount, Truncated: listed.PageInfo.HasNextPage, FixPulls: fixes,
 		Partial: len(errs) > 0 || dropped > 0 || len(alerts) < min(listed.TotalCount, securityAlertsMax),
 	}
@@ -487,6 +499,18 @@ func repoAlerts(ask securityAsk, raw json.RawMessage, errs []graphQLError) (Repo
 	}
 
 	return out, nil
+}
+
+// aboutViewerPermission reports an error on a repository's viewerPermission alone, which
+// can be null, so it leaves the rest of the repository as it is.
+func aboutViewerPermission(e graphQLError) bool {
+	if len(e.Path) != 2 {
+		return false
+	}
+
+	field, _ := e.Path[1].(string)
+
+	return field == "viewerPermission"
 }
 
 // unreadRepo says why a repository's alias came back null, from errs, the errors about it:
@@ -642,7 +666,8 @@ func writeSecurityAsk(b *strings.Builder, i int, ask securityAsk) error {
 // (fixPulls reads them). GitHub's nulls decode to zero values, and a null
 // vulnerabilityAlerts to nil: alerts GitHub refused.
 type securityRepo struct {
-	IsArchived       bool `json:"isArchived"`
+	IsArchived       bool   `json:"isArchived"`
+	ViewerPermission string `json:"viewerPermission"`
 	DefaultBranchRef *struct {
 		Target *struct {
 			OID string `json:"oid"`

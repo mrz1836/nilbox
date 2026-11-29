@@ -13,7 +13,7 @@ query SecurityAlerts {
 }
 
 fragment SecurityRepoFields on Repository {
-  isArchived
+  isArchived viewerPermission
   defaultBranchRef { target { oid } }
   vulnerabilityAlerts(states: OPEN, first: 30) {
     totalCount

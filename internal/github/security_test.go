@@ -1108,3 +1108,64 @@ func TestSecretScanningAlertsNeverKeepTheSecret(t *testing.T) {
 		}
 	}
 }
+
+func TestSecurityAlertsReadTheViewersAccessWhateverTheAlertsSay(t *testing.T) {
+	t.Parallel()
+
+	const listed = `"vulnerabilityAlerts": {"totalCount": 0, "pageInfo": {"hasNextPage": false}, "nodes": []}`
+
+	tests := []struct {
+		name, r0, errors string
+		want             string
+		read             github.AlertsRead
+		partial          bool
+	}{
+		{name: "an admin", r0: `{"isArchived": false, "viewerPermission": "ADMIN", ` + listed + `}`, want: "ADMIN", read: github.AlertsListed},
+		{name: "a writer", r0: `{"isArchived": false, "viewerPermission": "WRITE", ` + listed + `}`, want: "WRITE", read: github.AlertsListed},
+		{
+			name: "a reader whose alerts GitHub refused",
+			r0:   `{"isArchived": false, "viewerPermission": "READ", "vulnerabilityAlerts": null}`,
+			errors: `[{"type": "FORBIDDEN", "path": ["r0", "vulnerabilityAlerts"],
+				"message": "You don't have access to this repository's alerts."}]`,
+			want: "READ", read: github.AlertsRefused,
+		},
+		{
+			name: "one GitHub didn't say, with no error", r0: `{"isArchived": false, "viewerPermission": null, ` + listed + `}`,
+			read: github.AlertsListed,
+		},
+		{
+			name:   "one GitHub refused to say, which leaves the alerts whole",
+			r0:     `{"isArchived": false, "viewerPermission": null, ` + listed + `}`,
+			errors: `[{"type": "FORBIDDEN", "path": ["r0", "viewerPermission"], "message": "Refused"}]`,
+			read:   github.AlertsListed,
+		},
+		{
+			name: "a repository GitHub couldn't resolve", r0: `null`,
+			errors: `[{"type": "NOT_FOUND", "path": ["r0"], "message": "Could not resolve to a Repository"}]`,
+			read:   github.AlertsRepoNotFound,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			body := `{"data": {"r0": ` + tt.r0 + `, "e0": null, "rateLimit": {"cost": 1}}`
+			if tt.errors != "" {
+				body += `, "errors": ` + tt.errors
+			}
+
+			client, _, _ := securityClient(t, func(w http.ResponseWriter, _ *http.Request, _ string) {
+				answerWith(w, http.StatusOK, body+"}", nil)
+			})
+
+			got, err := client.SecurityAlerts(t.Context(), tok(), []repo.Name{exampleRepo()}, nil)
+			require.NoError(t, err)
+
+			answer := got[exampleRepo().Key()]
+			assert.Equal(t, tt.want, answer.ViewerPermission)
+			assert.Equal(t, tt.read, answer.Read)
+			assert.Equal(t, tt.partial, answer.Partial, "an error on the viewer's access alone is no part of the list unanswered")
+		})
+	}
+}
