@@ -206,7 +206,7 @@ const legend: readonly { part: string; says: string }[] = [
   },
   {
     part: 'The next move',
-    says: 'What to do next: open the pull request, resolve a secret on GitHub, or open the alert; the agent’s session shows beside it while one works.',
+    says: 'What to do next: Resolve on GitHub for a secret whose fix merged, Fix… while a repository is to do, the pull request once one is open, or Open on GitHub; the agent’s session shows beside it while one works.',
   },
   {
     part: 'The rows',
@@ -214,7 +214,7 @@ const legend: readonly { part: string; says: string }[] = [
   },
   {
     part: 'No alert',
-    says: 'A Go advisory also checks your other clones, from their own git alone: one whose go.mod requires a version it covers gets a row though GitHub shows no alert there, to do like any other, when its Dependabot alerts are off (“Dependabot alerts are off here, but the clone requires 0.30.0”) or GitHub hasn’t raised one yet (“No alert yet”). One whose clone is behind GitHub, with alerts on, reads “GitHub shows no alert, so it may already be fixed”, and one whose alert GitHub closed reads “Fixed on GitHub · your clone is behind”: neither asks anything until you fetch the clone. Repositories with no clone, and archived ones, aren’t checked, and the card says so.',
+    says: 'A Go advisory also checks your other clones, from their own git alone: one whose go.mod requires a version it covers gets a row though GitHub shows no alert there, to do like any other, when its Dependabot alerts are off (“Dependabot alerts are off here, but the clone requires 0.30.0”) or GitHub hasn’t raised one yet (“No alert yet”). One whose clone is behind GitHub, with alerts on, reads “GitHub shows no alert, so it may already be fixed”, and one whose alert GitHub closed reads “Fixed on GitHub · Your clone is behind”: neither asks anything until you fetch the clone. Repositories with no clone, and archived ones, aren’t checked, and the card says so.',
   },
 ]
 

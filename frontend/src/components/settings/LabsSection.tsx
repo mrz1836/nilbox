@@ -136,7 +136,7 @@ export function LabsSection({ settings: stored, onSaved, onLaunchChanged }: Labs
         <SwitchRow
           label="Security alerts (beta)"
           controlId={`${id}-security`}
-          description="A Security tab with the open Dependabot, code scanning, and secret scanning alerts of the repositories you clone and pin, grouped by what fixes them, and what is already happening about each. It reads them from GitHub, about a point a sweep, and never writes to an alert. Still being built."
+          description="A Security tab with the open Dependabot, code scanning, and secret scanning alerts of the repositories you clone and pin, grouped by what fixes them, and what is already happening about each. It reads them from GitHub, about a point a sweep for every 50 repositories, and never writes to an alert. Still being built."
           checked={security.enabled}
           error={changed === 'security' ? error : ''}
           onChange={(enabled) => {
