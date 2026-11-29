@@ -948,6 +948,10 @@ More in [Agents in the background](docs/guide/autopilot/agents-in-the-background
 
 ### <code>Security alerts (beta)</code>
 
+<p align="center">
+  <img src="docs/images/feature-security.svg" width="100%" alt="The Security tab, marked Beta, with three cards. A leaked GitHub Personal Access Token, critical and still active, comes first. Below it, one card for a golang.org/x/net advisory, fixed in 0.31.0, on 5 repositories, unfolded to show what is already happening on each: your fix's pull request open with its checks running, Dependabot's pull request with auto-merge pending, a merge GitHub is closing the alert after, a pinned repository not cloned yet with Clone it, and a clone with no alert whose go.mod still requires a covered version. A third card, a CodeQL alert, has Claude working on its fix. The card's Fix… opens Fix the alert, with the two repositories to do ticked and the three already being handled left out, and Open 2 in Claude, an agent on each, in its own worktree and pull request. The tab only reads, and never writes to an alert.">
+</p>
+
 Off until you turn it on in **Settings → Labs**.
 
 <details>

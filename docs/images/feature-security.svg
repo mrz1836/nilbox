@@ -1,0 +1,323 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="816" viewBox="0 0 1320 816" role="img" aria-labelledby="security-title security-desc">
+  <title id="security-title">Security alerts (beta): every alert, grouped by what fixes it</title>
+  <desc id="security-desc">The Security tab, marked Beta, with its badge counting 2 cards to do, its Open, Snoozed, and Dismissed lists, the Level, Recent, Repo, and Org orders, and Check now. Three cards. A leaked GitHub Personal Access Token, critical and still active, comes first, to do, with Open and Fix… buttons. Below it, one card for a single advisory on golang.org/x/net, high, fixed in 0.31.0, on 5 repositories, unfolded to show what is already happening on each: on acme-org/api your fix's pull request #215 is open with its checks running; on acme-org/web Dependabot's pull request #27 passes its checks with auto-merge pending; on acme-org/cli #41 merged and GitHub closes the alert on its own; acme-org/infra is pinned but not cloned, with Clone it, and its go.mod requires 0.30.0; and acme-org/billing has no alert yet, but its clone requires 0.30.0. The card also checked 7 other clones with no alert, from their own git. A third card, a CodeQL reflected cross-site scripting alert of medium severity, has Claude working on its fix. Callouts: one card per fix, so an advisory on five repositories is one card and leaked secrets come first; each repository's row says what is already happening, even on clones with no alert yet; and Fix… puts an agent on each repository you tick, in its own worktree and pull request. The card's Fix… opens the Fix the alert dialog, with infra and billing ticked, api tickable, and web and cli left out because they are already being handled: 2 of 5 ticked, and Open 2 in Claude. The tab only reads, and never writes to an alert.</desc>
+  <defs>
+    <path id="mark" d="M201.8 52L206.2 52C264.3 52 293.4 52 319.6 60.6C358.8 73.4 386.6 101.2 399.4 140.4C408 166.6 408 195.7 408 253.8L408 258.2C408 316.3 408 345.4 399.4 371.6C386.6 410.8 358.8 438.6 319.6 451.4C293.4 460 264.3 460 206.2 460L201.8 460C143.7 460 114.6 460 88.4 451.4C49.2 438.6 21.4 410.8 8.6 371.6C0 345.4 0 316.3 0 258.2L0 253.8C0 195.7 0 166.6 8.6 140.4C21.4 101.2 49.2 73.4 88.4 60.6C114.6 52 143.7 52 201.8 52ZM162.7 126C137.1 126 124.4 126 112.9 129.8C95.6 135.4 83.4 147.6 77.8 164.9C74 176.4 74 189.1 74 214.7L74 297.3C74 322.9 74 335.6 77.8 347.1C83.4 364.4 95.6 376.6 112.9 382.2C124.4 386 137.1 386 162.7 386L245.3 386C270.9 386 283.6 386 295.1 382.2C312.4 376.6 324.6 364.4 330.2 347.1C334 335.6 334 322.9 334 297.3L334 214.7C334 189.1 334 176.4 330.2 164.9C324.6 147.6 312.4 135.4 295.1 129.8C283.6 126 270.9 126 245.3 126L162.7 126ZM320.3 0H407.6L87.7 512H0.4Z"/>
+    <path id="spark" d="M0-7C0.9-2.2 2.2-0.9 7 0C2.2 0.9 0.9 2.2 0 7C-0.9 2.2-2.2 0.9-7 0C-2.2-0.9-0.9-2.2 0-7Z"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="816" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1A1F29"/>
+      <stop offset="0.55" stop-color="#11141B"/>
+      <stop offset="1" stop-color="#0B0D12"/>
+    </linearGradient>
+    <radialGradient id="ember" cx="560" cy="500" r="660" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#E8743B" stop-opacity="0.15"/>
+      <stop offset="0.5" stop-color="#E8743B" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#E8743B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glyph" x1="0" y1="0" x2="0" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFC690"/>
+      <stop offset="0.45" stop-color="#F5803F"/>
+      <stop offset="1" stop-color="#D24F1B"/>
+    </linearGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1" fill="#FFFFFF" fill-opacity="0.05"/>
+    </pattern>
+    <clipPath id="frame"><rect width="1320" height="816" rx="28"/></clipPath>
+    <clipPath id="c1"><rect x="80" y="338" width="824" height="64" rx="10"/></clipPath>
+    <clipPath id="c2"><rect x="80" y="414" width="824" height="264" rx="10"/></clipPath>
+    <clipPath id="c3"><rect x="80" y="690" width="824" height="64" rx="10"/></clipPath>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="18"/>
+      <feOffset dy="16"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.55"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+    <marker id="head" viewBox="0 0 12 12" refX="6" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1.5L10.5 6L1 10.5Z" fill="#F5803F"/>
+    </marker>
+    <!-- The track's steps, as the inbox card's -->
+    <g id="ok"><circle r="10" fill="#3DBE8B" fill-opacity="0.12" stroke="#3DBE8B" stroke-width="1.8"/><path d="M-4.2 0.3L-1.2 3.3L4.4-2.6" fill="none" stroke="#3DBE8B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="wait"><circle r="10" fill="#161A22" stroke="#5B6372" stroke-width="1.6" stroke-dasharray="3.2 3.2"/></g>
+    <!-- Line glyphs: each takes its stroke from the <use> that places it -->
+    <g id="g-shield" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M0-8L6.5-5.4V0.4C6.5 4.4 3.8 6.9 0 8.2C-3.8 6.9-6.5 4.4-6.5 0.4V-5.4Z"/><path d="M0-3.8V0.6M0 3.5V3.6"/></g>
+    <g id="g-merge" fill="none" stroke-width="1.8" stroke-linecap="round"><circle cx="-4" cy="-5.5" r="2"/><circle cx="-4" cy="5.5" r="2"/><circle cx="4.5" cy="3.2" r="2"/><path d="M-4-3.5V3.5M-4-3.5C-4 1 -0.5 3.2 2.5 3.2"/></g>
+    <g id="g-branch" fill="none" stroke-width="1.8" stroke-linecap="round"><circle cx="-4" cy="-5.5" r="2"/><circle cx="-4" cy="5.5" r="2"/><circle cx="4.5" cy="-4" r="2"/><path d="M-4-3.5V3.5M4.5-2C4.5 1.2 1 1.4-2.4 3.9"/></g>
+    <g id="g-check" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M-4.2 0.3L-1.2 3.3L4.4-2.6"/></g>
+    <g id="g-clock" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle r="7"/><path d="M0-3.8V0L2.8 1.8"/></g>
+    <g id="g-refresh" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.2-1.6A6.4 6.4 0 1 0 4.6 4.4"/><path d="M6.6-6.4V-1.4H1.6"/></g>
+    <g id="g-pin" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M-3.2-6.5H3.2M-2-6.5V-2.2L-4.4 0.8H4.4L2-2.2V-6.5M0 0.8V6.5"/></g>
+    <g id="g-chev" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M-1.8-3.6L1.8 0L-1.8 3.6"/></g>
+    <g id="cb-on"><rect x="-7.5" y="-7.5" width="15" height="15" rx="4" fill="#E8743B"/><path d="M-3.6 0.2L-1.1 2.7L3.8-2.4" fill="none" stroke="#1A0E06" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="cb-off"><rect x="-7" y="-7" width="14" height="14" rx="3.5" fill="#0F1218" stroke="#4A5262" stroke-width="1.2"/></g>
+  </defs>
+  <style>
+    .sans { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    .mono { font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+    .eyebrow { font-size: 14px; font-weight: 700; letter-spacing: 2.8px; fill: #E8743B; }
+    .headline { font-size: 44px; font-weight: 800; letter-spacing: -0.6px; fill: #F2F3F5; }
+    .lede { font-size: 19px; fill: #9AA3B2; }
+    .lede b, .lede .b { font-weight: 600; fill: #D5D9E0; }
+    .tab { font-size: 15.5px; fill: #8A93A3; }
+    .card { fill: #1A1E27; stroke: #2A303C; }
+    .ttl { font-size: 16.5px; font-weight: 700; fill: #E6E8EC; }
+    .line { font-size: 14px; fill: #7D8595; }
+    .story { font-weight: 700; }
+    .chip { font-size: 12.5px; font-weight: 600; }
+    .btn { font-size: 14.5px; font-weight: 700; }
+    .st { font-size: 14px; font-weight: 650; fill: #C4CAD4; }
+    .repo { font-size: 14px; fill: #7D8595; }
+    .repo .n { font-weight: 600; fill: #E6E8EC; }
+    .what { font-size: 14px; fill: #9AA3B2; }
+    .what .k { font-weight: 600; fill: #D5D9E0; }
+    .foot { font-size: 13.5px; fill: #7D8595; }
+    .badge { font-size: 12.5px; font-weight: 700; fill: #C4CAD4; }
+    .seg { font-size: 13px; fill: #8A93A3; }
+    .dlg { font-size: 13.5px; fill: #9AA3B2; }
+    .dlg-n { font-size: 14.5px; font-weight: 600; fill: #E6E8EC; }
+    .num { font-size: 15px; font-weight: 800; fill: #1A0E06; }
+    .co-t { font-size: 18px; font-weight: 700; fill: #F2F3F5; }
+    .co-d { font-size: 15.5px; fill: #9AA3B2; }
+    .pulse { animation: pulse 1.8s ease-in-out infinite; }
+    .flow { fill: none; stroke: #F5803F; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 0.1 11; animation: flow 0.9s linear infinite; }
+    @keyframes pulse { 50% { opacity: 0.3; } }
+    @keyframes flow { to { stroke-dashoffset: -11.1; } }
+    @media (prefers-reduced-motion: reduce) { .pulse, .flow { animation: none; } }
+  </style>
+
+  <!-- Backdrop -->
+  <g clip-path="url(#frame)">
+    <rect width="1320" height="816" fill="url(#bg)"/>
+    <rect width="1320" height="816" fill="url(#dots)"/>
+    <rect width="1320" height="816" fill="url(#ember)"/>
+  </g>
+  <rect x="0.5" y="0.5" width="1319" height="815" rx="27.5" fill="none" stroke="#2A303C"/>
+
+  <!-- Headline -->
+  <g class="sans">
+    <text class="eyebrow" x="64" y="76">SECURITY ALERTS</text>
+    <rect x="248.5" y="61.5" width="46" height="19" rx="9.5" fill="#E8743B" fill-opacity="0.1" stroke="#E8743B" stroke-opacity="0.45"/>
+    <text x="271.5" y="75.5" text-anchor="middle" font-size="12.5" font-weight="700" letter-spacing="1" fill="#E8743B">BETA</text>
+    <text class="headline" x="62" y="128">Every alert.<tspan dx="14">Grouped by what fixes it.</tspan></text>
+    <text class="lede" x="64" y="166">Dependabot, code scanning, and secret scanning across your clones and pins,<tspan class="b" dx="5">one card per fix</tspan>.</text>
+    <text class="lede" x="64" y="194">Tick the ones you want and<tspan class="b" dx="5">an agent fixes each</tspan>. The tab only reads:<tspan class="b" dx="5">it never writes to an alert</tspan>.</text>
+  </g>
+
+  <!-- The window -->
+  <g class="sans">
+    <g filter="url(#shadow)"><rect x="64" y="224" width="856" height="546" rx="14" fill="#13161D"/></g>
+    <path d="M78 224H906A14 14 0 0 1 920 238V274H64V238A14 14 0 0 1 78 224Z" fill="#191D26"/>
+    <rect x="64.5" y="224.5" width="855" height="545" rx="13.5" fill="none" stroke="#2F3542"/>
+    <line x1="64" y1="274.5" x2="920" y2="274.5" stroke="#2A303C"/>
+    <circle cx="88" cy="249" r="5.5" fill="#F05D5E" fill-opacity="0.8"/>
+    <circle cx="106" cy="249" r="5.5" fill="#E9B44C" fill-opacity="0.8"/>
+    <circle cx="124" cy="249" r="5.5" fill="#3DBE8B" fill-opacity="0.8"/>
+    <use href="#mark" transform="translate(150 239) scale(0.039)" fill="url(#glyph)"/>
+    <text x="172" y="255" font-size="17" font-weight="800" fill="#E6E8EC">nilbox</text>
+    <text class="tab" x="252" y="255">Inbox</text>
+    <rect x="297" y="240" width="22" height="20" rx="10" fill="#2A303C"/>
+    <text class="badge" x="308" y="254.5" text-anchor="middle">4</text>
+    <text class="tab" x="343" y="255">Notifications</text>
+    <text class="tab" x="463" y="255">Autopilot</text>
+    <text class="tab" x="555" y="255" style="fill:#E6E8EC;font-weight:600">Security</text>
+    <rect x="623" y="240" width="22" height="20" rx="10" fill="#E8743B" fill-opacity="0.14"/>
+    <text class="badge" x="634" y="254.5" text-anchor="middle" style="fill:#E6E8EC">2</text>
+    <rect x="549" y="271" width="102" height="3" rx="1.5" fill="#E8743B"/>
+    <text class="tab" x="671" y="255">Worktrees</text>
+    <rect x="766.5" y="236.5" width="138" height="27" rx="7" fill="#0F1218" stroke="#2F3542"/>
+    <circle cx="783" cy="249" r="5" fill="none" stroke="#6E7686" stroke-width="1.6"/>
+    <path d="M786.6 252.6L790 256" stroke="#6E7686" stroke-width="1.6" stroke-linecap="round"/>
+    <text x="797" y="255" font-size="14" fill="#6E7686">Filter alerts</text>
+    <text x="894" y="254.5" text-anchor="end" font-size="13" fill="#6E7686">⌘F</text>
+
+    <!-- The lists, the order, and Check now -->
+    <text x="82" y="305" font-size="15" font-weight="600" fill="#E6E8EC">Open</text>
+    <rect x="125" y="291" width="22" height="20" rx="10" fill="#E8743B" fill-opacity="0.14"/>
+    <text class="badge" x="136" y="305.5" text-anchor="middle" style="fill:#E6E8EC">3</text>
+    <rect x="78" y="321" width="73" height="3" rx="1.5" fill="#E8743B"/>
+    <use href="#g-clock" transform="translate(180 300) scale(0.8)" stroke="#8A93A3"/>
+    <text x="192" y="305" font-size="15" fill="#8A93A3">Snoozed</text>
+    <rect x="255" y="291" width="22" height="20" rx="10" fill="#2A303C"/>
+    <text class="badge" x="266" y="305.5" text-anchor="middle">1</text>
+    <text x="300" y="305" font-size="15" fill="#8A93A3">Dismissed</text>
+    <rect x="374" y="291" width="22" height="20" rx="10" fill="#2A303C"/>
+    <text class="badge" x="385" y="305.5" text-anchor="middle">2</text>
+    <text x="596" y="309" text-anchor="end" font-size="13.5" fill="#6E7686">Read 4m ago</text>
+    <rect x="606.5" y="291.5" width="170" height="26" rx="7" fill="#0F1218" stroke="#2F3542"/>
+    <rect x="609" y="294" width="42" height="21" rx="5" fill="#2A303C"/>
+    <text class="seg" x="630" y="309" text-anchor="middle" style="fill:#E6E8EC;font-weight:600">Level</text>
+    <text class="seg" x="677" y="309" text-anchor="middle">Recent</text>
+    <text class="seg" x="722" y="309" text-anchor="middle">Repo</text>
+    <text class="seg" x="757.5" y="309" text-anchor="middle">Org</text>
+    <rect x="784.5" y="290.5" width="120" height="28" rx="7" fill="#161A22" stroke="#3A4150"/>
+    <use href="#g-refresh" transform="translate(802 304.5) scale(0.85)" stroke="#C4CAD4"/>
+    <text x="815" y="309.5" font-size="14" font-weight="600" fill="#E6E8EC">Check now</text>
+    <line x1="64" y1="324.5" x2="920" y2="324.5" stroke="#222833"/>
+
+    <!-- Card 1: a leaked secret, always first -->
+    <rect class="card" x="80" y="338" width="824" height="64" rx="10"/>
+    <rect x="80" y="338" width="4" height="64" fill="#E8743B" clip-path="url(#c1)"/>
+    <rect x="98" y="354" width="32" height="32" rx="8" fill="#F05D5E" fill-opacity="0.14"/>
+    <use href="#g-shield" x="114" y="370" stroke="#F05D5E"/>
+    <text class="ttl" x="144" y="365">GitHub Personal Access Token</text>
+    <rect x="396.5" y="350.5" width="182" height="21" rx="10.5" fill="#F05D5E" fill-opacity="0.1" stroke="#F05D5E" stroke-opacity="0.45"/>
+    <use href="#g-shield" transform="translate(410 361) scale(0.68)" stroke="#F05D5E"/>
+    <text class="chip" x="420" y="365.5" fill="#F05D5E">Leaked secret · critical</text>
+    <rect x="586.5" y="350.5" width="64" height="21" rx="10.5" fill="#F05D5E" fill-opacity="0.1" stroke="#F05D5E" stroke-opacity="0.45"/>
+    <circle cx="599" cy="361" r="3.5" fill="#F05D5E"/>
+    <text class="chip" x="607" y="365.5" fill="#F05D5E">Active</text>
+    <text class="line" x="144" y="388"><tspan class="story" fill="#F5803F">To do</tspan> ·<tspan class="mono" dx="4" font-size="13.5" fill="#9AA3B2">config/app.yml:12</tspan> · acme-org/web · 3h</text>
+    <rect x="696.5" y="353.5" width="87" height="33" rx="8" fill="#E8743B" fill-opacity="0.14" stroke="#E8743B"/>
+    <text class="btn" x="740" y="375" text-anchor="middle" fill="#F5803F">Open</text>
+    <rect x="790.5" y="353.5" width="107" height="33" rx="8" fill="#161A22" stroke="#3A4150"/>
+    <use href="#spark" x="825.5" y="370" fill="#F5803F"/>
+    <text class="btn" x="839" y="375" fill="#E6E8EC">Fix…</text>
+
+    <!-- Card 2: one advisory on five repositories, unfolded -->
+    <rect class="card" x="80" y="414" width="824" height="264" rx="10"/>
+    <rect x="80" y="414" width="4" height="264" fill="#E8743B" clip-path="url(#c2)"/>
+    <rect x="98" y="430" width="32" height="32" rx="8" fill="#E9B44C" fill-opacity="0.14"/>
+    <use href="#g-shield" x="114" y="446" stroke="#E9B44C"/>
+    <text class="ttl" x="144" y="441">HTTP/2 memory exhaustion</text>
+    <rect x="374.5" y="426.5" width="210" height="21" rx="10.5" fill="#E9B44C" fill-opacity="0.1" stroke="#E9B44C" stroke-opacity="0.45"/>
+    <use href="#g-shield" transform="translate(388 437) scale(0.68)" stroke="#E9B44C"/>
+    <text class="chip" x="398" y="441.5" fill="#E9B44C">GHSA-2c6m-9xrv-q8fj · high</text>
+    <text class="line" x="144" y="464"><tspan class="story" fill="#F5803F">2 to do</tspan> · golang.org/x/net · fixed in 0.31.0 · 5 repositories</text>
+    <line x1="614" y1="446" x2="628" y2="446" stroke="#3A4150" stroke-width="1.5"/>
+    <line x1="648" y1="446" x2="662" y2="446" stroke="#3A4150" stroke-width="1.5"/>
+    <use href="#ok" x="604" y="446"/>
+    <circle cx="638" cy="446" r="10" fill="#161A22" stroke="#E9B44C" stroke-opacity="0.35" stroke-width="1.8"/>
+    <circle class="pulse" cx="638" cy="446" r="3.6" fill="#E9B44C"/>
+    <use href="#wait" x="672" y="446"/>
+    <rect x="696.5" y="429.5" width="87" height="33" rx="8" fill="#E8743B" fill-opacity="0.14" stroke="#E8743B"/>
+    <text class="btn" x="740" y="451" text-anchor="middle" fill="#F5803F" font-size="14">Open #215</text>
+    <rect x="790.5" y="429.5" width="107" height="33" rx="8" fill="#161A22" stroke="#3A4150"/>
+    <use href="#spark" x="825.5" y="446" fill="#F5803F"/>
+    <text class="btn" x="839" y="451" fill="#E6E8EC">Fix…</text>
+
+    <!-- Each repository's row -->
+    <line x1="96" y1="478.5" x2="888" y2="478.5" stroke="#262C37"/>
+    <use href="#g-chev" x="130" y="495" stroke="#5B6372"/>
+    <text class="st" x="144" y="500">PR open</text>
+    <text class="repo" x="296" y="500">acme-org/<tspan class="n">api</tspan></text>
+    <circle class="pulse" cx="449" cy="495" r="3.5" fill="#E9B44C"/>
+    <text class="what" x="460" y="500"><tspan class="k">#215</tspan> · checks running · review required</text>
+
+    <use href="#g-chev" x="130" y="529" stroke="#5B6372"/>
+    <text class="st" x="144" y="534">Dependabot PR</text>
+    <text class="repo" x="296" y="534">acme-org/<tspan class="n">web</tspan></text>
+    <use href="#g-check" transform="translate(449 529) scale(0.85)" stroke="#3DBE8B"/>
+    <text class="what" x="460" y="534"><tspan class="k">#27</tspan> ·<tspan dx="4" fill="#3DBE8B">checks passing</tspan> · auto-merge pending</text>
+
+    <use href="#g-chev" x="130" y="563" stroke="#5B6372"/>
+    <text class="st" x="144" y="568">Waiting for GitHub</text>
+    <text class="repo" x="296" y="568">acme-org/<tspan class="n">cli</tspan></text>
+    <use href="#g-merge" transform="translate(449 563) scale(0.8)" stroke="#A78BFA"/>
+    <text class="what" x="460" y="568"><tspan class="k">#41</tspan> merged · GitHub closes it on its own</text>
+
+    <use href="#g-chev" x="130" y="597" stroke="#5B6372"/>
+    <text class="st" x="144" y="602" style="fill:#F5803F">To do</text>
+    <text class="repo" x="296" y="602">acme-org/<tspan class="n">infra</tspan></text>
+    <use href="#g-pin" transform="translate(404 597) scale(0.85)" stroke="#9AA3B2"/>
+    <rect x="444.5" y="587.5" width="80" height="20" rx="10" fill="#2A303C"/>
+    <text x="484.5" y="601.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="#C4CAD4">Not cloned</text>
+    <text x="533" y="602" font-size="14" font-weight="600" fill="#F5803F">Clone it</text>
+    <text class="what" x="598" y="602">·<tspan class="mono" dx="4" font-size="13.5" fill="#D5D9E0">go.mod</tspan> requires 0.30.0</text>
+    <rect x="790.5" y="587.5" width="107" height="24" rx="6" fill="#161A22" stroke="#3A4150"/>
+    <use href="#spark" transform="translate(827 599.5) scale(0.78)" fill="#F5803F"/>
+    <text x="838" y="604.5" font-size="13.5" font-weight="600" fill="#E6E8EC">Fix…</text>
+
+    <rect x="88" y="615" width="808" height="30" rx="6" fill="#E8743B" fill-opacity="0.05"/>
+    <use href="#g-chev" x="130" y="631" stroke="#5B6372"/>
+    <text class="st" x="144" y="636" style="fill:#F5803F">To do</text>
+    <text class="repo" x="296" y="636">acme-org/<tspan class="n">billing</tspan></text>
+    <text class="what" x="444" y="636"><tspan class="k">No alert yet,</tspan> but the clone requires 0.30.0</text>
+    <rect x="790.5" y="621.5" width="107" height="24" rx="6" fill="#161A22" stroke="#3A4150"/>
+    <use href="#spark" transform="translate(827 633.5) scale(0.78)" fill="#F5803F"/>
+    <text x="838" y="638.5" font-size="13.5" font-weight="600" fill="#E6E8EC">Fix…</text>
+
+    <line x1="96" y1="650.5" x2="888" y2="650.5" stroke="#262C37"/>
+    <use href="#g-branch" transform="translate(150 664) scale(0.75)" stroke="#7D8595"/>
+    <text class="foot" x="164" y="669">Also checked 7 clones with no alert, from their own git: 1 requires a covered version.</text>
+
+    <!-- Card 3: a code scanning alert an agent is fixing -->
+    <rect class="card" x="80" y="690" width="824" height="64" rx="10"/>
+    <rect x="80" y="690" width="4" height="64" fill="#8FA4C4" clip-path="url(#c3)"/>
+    <rect x="98" y="706" width="32" height="32" rx="8" fill="#F28C38" fill-opacity="0.14"/>
+    <use href="#g-shield" x="114" y="722" stroke="#F28C38"/>
+    <text class="ttl" x="144" y="717">Reflected cross-site scripting</text>
+    <rect x="390.5" y="702.5" width="244" height="21" rx="10.5" fill="#F28C38" fill-opacity="0.1" stroke="#F28C38" stroke-opacity="0.45"/>
+    <use href="#g-shield" transform="translate(404 713) scale(0.68)" stroke="#F28C38"/>
+    <text class="chip" x="414" y="717.5" fill="#F28C38">CodeQL go/reflected-xss · medium</text>
+    <text class="line" x="144" y="740"><tspan class="story" fill="#8FA4C4">Fixing</tspan> ·<tspan class="mono" dx="4" font-size="13.5" fill="#9AA3B2">internal/web/search.go:88</tspan> · acme-org/search · 1d</text>
+    <rect x="696.5" y="705.5" width="87" height="33" rx="8" fill="#161A22" stroke="#3A4150"/>
+    <text class="btn" x="740" y="727" text-anchor="middle" fill="#C4CAD4">Open</text>
+    <rect x="790.5" y="705.5" width="107" height="33" rx="8" fill="#8FA4C4" fill-opacity="0.12" stroke="#8FA4C4" stroke-opacity="0.55"/>
+    <circle class="pulse" cx="803.5" cy="722" r="4.5" fill="#8FA4C4"/>
+    <text x="814" y="727" font-size="13" font-weight="700" fill="#AFC0DA">Claude · 4m</text>
+  </g>
+
+  <!-- Fix… opens its dialog -->
+  <path d="M901 446H924Q934 446 934 456V520Q934 530 944 530" fill="none" stroke="#E8743B" stroke-width="8" stroke-opacity="0.3" filter="url(#glow)"/>
+  <path d="M901 446H924Q934 446 934 456V520Q934 530 942 530" fill="none" stroke="#E8743B" stroke-opacity="0.45" stroke-width="2.5" marker-end="url(#head)"/>
+  <path class="flow" d="M901 446H924Q934 446 934 456V520Q934 530 940 530"/>
+
+  <!-- The Fix dialog -->
+  <g class="sans">
+    <g filter="url(#shadow)"><rect x="948" y="498" width="340" height="286" rx="12" fill="#161A22"/></g>
+    <rect x="948.5" y="498.5" width="339" height="285" rx="11.5" fill="none" stroke="#3A4150"/>
+    <text x="968" y="530" font-size="16.5" font-weight="700" fill="#F2F3F5">Fix the alert</text>
+    <text class="dlg" x="968" y="551">golang.org/x/net · fixed in 0.31.0</text>
+
+    <use href="#cb-on" x="975.5" y="574"/>
+    <text class="dlg-n" x="992" y="579">infra</text>
+    <text class="dlg" x="1268" y="579" text-anchor="end">clones into ~/projects first</text>
+    <use href="#cb-on" x="975.5" y="599"/>
+    <text class="dlg-n" x="992" y="604">billing</text>
+    <text class="dlg" x="1268" y="604" text-anchor="end">No alert yet · requires 0.30.0</text>
+    <use href="#cb-off" x="975.5" y="624"/>
+    <text class="dlg-n" x="992" y="629">api</text>
+    <text class="dlg" x="1268" y="629" text-anchor="end">Your PR #215 is open</text>
+    <g opacity="0.5">
+      <use href="#cb-off" x="975.5" y="649"/>
+      <text class="dlg-n" x="992" y="654">web</text>
+      <text class="dlg" x="1268" y="654" text-anchor="end">Dependabot’s PR #27 is open</text>
+      <use href="#cb-off" x="975.5" y="674"/>
+      <text class="dlg-n" x="992" y="679">cli</text>
+      <text class="dlg" x="1268" y="679" text-anchor="end">GitHub is closing it</text>
+    </g>
+    <line x1="964" y1="695.5" x2="1272" y2="695.5" stroke="#2A303C"/>
+    <text class="dlg" x="968" y="718"><tspan font-weight="600" fill="#D5D9E0">2 of 5 ticked</tspan> · 3 already being handled</text>
+    <rect x="1052.5" y="734.5" width="69" height="33" rx="7" fill="#161A22" stroke="#3A4150"/>
+    <text class="btn" x="1087" y="756" text-anchor="middle" fill="#E6E8EC" style="font-weight:500">Cancel</text>
+    <rect x="1129.5" y="734.5" width="138" height="33" rx="7" fill="#E8743B" fill-opacity="0.16" stroke="#E8743B" stroke-opacity="0.75"/>
+    <text class="btn" x="1198.5" y="756" text-anchor="middle" fill="#F5803F">Open 2 in Claude</text>
+  </g>
+
+  <!-- Numbered markers -->
+  <g class="sans">
+    <circle cx="80" cy="446" r="15" fill="#11141B"/><circle cx="80" cy="446" r="12.5" fill="#F5803F"/><text class="num" x="80" y="451.5" text-anchor="middle">1</text>
+    <circle cx="80" cy="564" r="15" fill="#11141B"/><circle cx="80" cy="564" r="12.5" fill="#F5803F"/><text class="num" x="80" y="569.5" text-anchor="middle">2</text>
+    <circle cx="896" cy="428" r="15" fill="#11141B"/><circle cx="896" cy="428" r="12.5" fill="#F5803F"/><text class="num" x="896" y="433.5" text-anchor="middle">3</text>
+  </g>
+
+  <!-- Callouts -->
+  <g class="sans">
+    <circle cx="976" cy="244" r="14" fill="#F5803F"/><text class="num" x="976" y="249.5" text-anchor="middle">1</text>
+    <text class="co-t" x="1002" y="250">One card per fix</text>
+    <text class="co-d" x="1002" y="276">An advisory on five repositories</text>
+    <text class="co-d" x="1002" y="298">is one card. Secrets come first.</text>
+
+    <circle cx="976" cy="334" r="14" fill="#F5803F"/><text class="num" x="976" y="339.5" text-anchor="middle">2</text>
+    <text class="co-t" x="1002" y="340">What’s already happening</text>
+    <text class="co-d" x="1002" y="366">Your PR, Dependabot’s, a merge,</text>
+    <text class="co-d" x="1002" y="388">and clones with no alert yet.</text>
+
+    <circle cx="976" cy="424" r="14" fill="#F5803F"/><text class="num" x="976" y="429.5" text-anchor="middle">3</text>
+    <text class="co-t" x="1002" y="430">Fix… the ones you tick</text>
+    <text class="co-d" x="1002" y="456">An agent on each, in its own</text>
+    <text class="co-d" x="1002" y="478">worktree and pull request:</text>
+  </g>
+</svg>
