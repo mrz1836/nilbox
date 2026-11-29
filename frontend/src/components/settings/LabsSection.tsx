@@ -33,8 +33,8 @@ const kindNames = {
 
 // SecuritySweep says what the Security tab's sweep learned once its switch is on: the
 // sweep the switch asked for under way ("Reading…", for as long as Go says it sweeps),
-// then 6.8's sentence ("Dependabot alerts on 94 of 99 repositories, code scanning on 79,
-// secret scanning on 61. Nothing open."), and each kind GitHub refused for want of a scope,
+// then what it learned ("Dependabot alerts on 18 of 20 repositories, code scanning on 12,
+// secret scanning on 12. Nothing open."), and each kind GitHub refused for want of a scope,
 // with the command that grants it, and Check now. It reads the status again each time the
 // tab changes, as that sweep ends.
 function SecuritySweep() {

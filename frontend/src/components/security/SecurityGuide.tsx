@@ -263,8 +263,8 @@ export function SecurityGuideDialog({ onClose }: { onClose: () => void }) {
         </ol>
         <p className="text-xs text-muted">
           Snooze and Dismiss are on this Mac alone: GitHub never hears, and an alert leaves the tab only once GitHub
-          closes it. Low alerts and those on development dependencies show, lower in their level, and never count in the
-          badge.
+          closes it. Low alerts and those on development dependencies show, but never count in the badge; in the Level
+          order, a card only on development dependencies comes after the rest of its level.
         </p>
       </div>
     </dialog>

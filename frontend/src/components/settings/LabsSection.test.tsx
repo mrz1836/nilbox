@@ -51,12 +51,12 @@ describe('LabsSection', () => {
     expect(screen.getByRole('button', { name: 'Check now' })).toBeDisabled()
 
     platform.securityStatus.mockResolvedValue(
-      securityStatus({ summary: 'Dependabot alerts on 94 of 99 repositories, code scanning on 79. Nothing open.' }),
+      securityStatus({ summary: 'Dependabot alerts on 18 of 20 repositories, code scanning on 12. Nothing open.' }),
     )
     send('security:updated', { open: 0, cards: 0, badge: 0, new: 0, closed: 0 })
 
     expect(
-      await screen.findByText('Dependabot alerts on 94 of 99 repositories, code scanning on 79. Nothing open.'),
+      await screen.findByText('Dependabot alerts on 18 of 20 repositories, code scanning on 12. Nothing open.'),
     ).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Generic secrets' })).toBeChecked()
     expect(platform.checkSecurityNow).not.toHaveBeenCalled()

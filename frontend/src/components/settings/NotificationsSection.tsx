@@ -260,7 +260,8 @@ export function NotificationsSection({ settings: stored, onSaved }: SectionProps
           <SectionIntro title="Security alerts">
             What a sweep of your repositories’ alerts finds new, and what a fix you launched closed. A new leaked secret
             and a new critical alert start on; the rest wait in the Security tab and the menu bar. Low alerts and those
-            only on development dependencies never show a banner. Clicking one opens its card in the Security tab.
+            only on development dependencies never show a banner. Clicking one opens its card in the Security tab, or
+            the tab itself for a summary of several.
           </SectionIntro>
           <Group>
             <BannerSwitches kinds={securityKinds} id={id} off={off} describedBy={errorId} onSwitch={switchBanner} />
