@@ -45,10 +45,13 @@ Mac, or shows them again, and returns the status, each warning marked `Hidden` a
 `Status.Hidden`: it writes the keys kept under `security.view.hiddenWarnings` (`KeyHiddenWarnings`,
 a list of strings, which secalerts alone writes, as it writes the tab's order) and reads them back
 in one transaction (`keepHidden`), keeping only the keys of warnings raised now; a key that isn't
-a warning's, or more than `MaxWarningKeys` (20,000, so Show brings every hidden warning back at
-once), is refused (`ErrBadWarning`), and so is any while sample alerts stand in
-(`ErrSampleWarning`: the warnings are the samples', the keys the user's, and the window offers
-no Hide or Show then); nothing is stored. Each full or timed sweep forgets the keys of the
+a warning's, or more than `MaxWarningKeys` (20,000) at once, is refused (`ErrBadWarning`), and so
+is any while sample alerts stand in (`ErrSampleWarning`: the warnings are the samples', the keys
+the user's, so the window's × hides a sample's notice in the window alone, until it reloads);
+nothing is stored. The window offers no Show: a hidden notice comes back on its own once what it
+says changes, and Settings → Security always lists everything the last sweep couldn't read,
+hidden or not, each one the user hid marked so (`hidden: false`, which shows keys again, is left
+for a caller that asks). Each full or timed sweep forgets the keys of the
 warnings no longer raised (`forgetHidden`), so a list that read and then failed the same way
 shows its warning again; the generic secrets' lists, read no more while their switch is off,
 keep their last read's warnings meanwhile (`currentWarnings` counts them either way), so turning

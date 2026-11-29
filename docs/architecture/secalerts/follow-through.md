@@ -20,8 +20,11 @@ read for the blast radius), how many of the phase's repositories are done of how
 it is a re-read (`Reread`), when it started, the repositories being read now and since when,
 the longest first (`Reading`, at most four), so the window can name one that is slow, and the
 reads that failed so far (`Failed`, the first `event.MaxSecurityFailures` named in `Failures`
-with GitHub's words, from the same `noted` the log's count comes from). The progress ends before
-the sweep's `event.SecurityUpdated`, so none follows it. While a sweep runs, the bound `Status`
+with GitHub's words, from the same `noted` the log's count comes from; a secret scanning list
+GitHub refused where the viewer isn't an admin is expected, never a failed read: `applyList`
+notes none, its REST reads given the repository's Dependabot row as Dependabot's read just left
+it). The progress ends before the sweep's `event.SecurityUpdated`, so none follows it, and ends
+however the sweep does, a panic the periodic runner recovers included (`defer endProgress`). While a sweep runs, the bound `Status`
 carries the same (`Status.Progress`, null while none runs), so a window opened mid-sweep shows
 where it stands. The Security tab's header and Settings → Security show it ([the sweep's
 progress](../frontend/security-tab.md#the-sweeps-progress)), and name a read past 10 seconds as
@@ -39,13 +42,16 @@ transaction committed.
 ## Dependabot's pull request, kept
 
 An alert's `dependabotUpdate.pullRequest` may stop naming its pull request once it merged, before
-GitHub closes the alert (seen live: the row fell back to to do and offered Fix…). So a listed read keeps, on each alert whose update names none, the
-pull request it last named (`keepPulls`, `security_alerts.dependabot_pr`), as the same query's
+GitHub closes the alert (seen live: the row fell back to to do and offered Fix…). So a listed
+read keeps, on each alert stored open whose update names none, the pull request it last named
+(`keepPulls`, `lastNamed`, `security_alerts.dependabot_pr`), as the same query's
 read of it by its number says it stands now: merged, the row reads **#2 merged · waiting for
 GitHub**, never to do, and its merge counts as newly merged, so it is recorded in
 `security_merges` and its repository read again 2 minutes on, as a fix's merge is. One merged
 or closed is final and read by number no more; one GitHub can't find keeps its last state, and
-an error about it leaves the read whole (`github.RepoAlerts.Pulls`).
+an error about it leaves the read whole (`github.RepoAlerts.Pulls`). A closed alert's is never
+kept: one GitHub opens again, as when a revert brings the vulnerable version back, is to do
+again until Dependabot or a fix acts on it, never its old merge waiting for GitHub.
 
 ## Re-reads after a merge
 
@@ -95,17 +101,19 @@ reads nothing. A source standing in, or the Config's own coming back, forgets it
 
 The inbox holds only the pull requests the user authored, is asked to review, or is assigned, so
 Dependabot's own may never be there, and a fix's arrives only at the inbox's next refresh. After
-each sweep or re-read (`finish`), the open related pull requests the tables hold, Dependabot's
-own for each open alert and each unresolved fix's (`openRelatedPulls`), that the inbox doesn't
-hold and that were never handed before (`unheldPulls`, kept in `Service.asked`) are handed to the
-`Sweeper` (`onPulls`), whose loop hands them to the inbox (`Inbox`, `readInbox`), so no sweep,
+each sweep or re-read (`finish`), the related pull requests its reads just stored open newly or
+open again (`tally.pulls`: Dependabot's own for an alert, from `newlyOpen`, and a fix's from its
+branch, from `recordFixPulls`), that the inbox doesn't hold and that weren't handed before in
+this run (`unheldPulls`, kept in `Service.asked`), are handed to the `Sweeper` (`onPulls`), whose loop hands them to the inbox (`Inbox`, `readInbox`), so no sweep,
 Check now included, waits for it. Core's `secalertsInbox` refreshes the inbox once for them,
 however many (joining a refresh already running): the inbox has no read of a pull request it
 doesn't hold, and only its searches tell which of its lists one belongs to, so a refresh is what
 lands one the user is asked to review or is assigned at once, with its card, its arrival, and its
 chip. One that isn't the user's stays out, its row carrying its checks from the sweep's own read,
 and is never handed again, so nothing is read again while nothing changed: one refresh per
-sweep that newly found any, none otherwise. Nothing is handed while a source stands in.
+sweep that newly found any, none otherwise. One stored open before, by this run or an earlier
+one, is never handed, so a start of the app costs no refresh for what the inbox had the chance
+to read already. Nothing is handed while a source stands in.
 
 ## Tests
 
@@ -113,9 +121,12 @@ sweep that newly found any, none otherwise. Nothing is handed while a source sta
 merged (read by its number in the same query, the row waiting, its merge recorded and read again),
 to GitHub closing the alert and the card gone, keeps a read whole when GitHub can't find a pull
 request by its number, reads a fix's repository once as its session stops with no pull request
-known (and not when the inbox or the last read holds it, nor twice), and hands the inbox each
-related pull request it doesn't hold once, counting the reads, none for a sample's.
-`progress_test.go` reads the status mid-sweep and the progress told; `rows_test.go` walks a fix's
+known (and not when the inbox or the last read holds it, nor twice), hands the inbox each
+related pull request it doesn't hold once, counting the reads, none for a sample's and none
+already stored when the app starts again, and keeps no pull request of an alert GitHub closed
+and opened again. `progress_test.go` reads the status mid-sweep and the progress told, none left
+once a sweep failed, panicked, or was switched off as it read, and no admins-only refusal
+counted as a failed read; `rows_test.go` walks a fix's
 session at work, idle, and ended, the checks from the sweep and from the inbox, and the rows'
 sessions and pull requests; `sweeper_test.go` runs a settled fix's read and the inbox's hand-off
 on the Sweeper's loop.

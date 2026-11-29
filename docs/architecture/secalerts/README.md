@@ -376,11 +376,15 @@ yours.", `launcher.ErrSampleAlert`), and `RecordFix` refuses one all the same
 (`ErrSampleRepository`), so no sample's fix ever reaches the user's tables.
 
 From the record on, the row follows the fix through every state (`rows.go`, above): **Fixing**
-while its session runs in its task worktree (its pull request beside it once the sweep finds it
-from the branch), **PR open** once the session ended, **Waiting for GitHub** from the merge (a day
-on, **Still waiting**), and gone once a complete read no longer lists the alert, the fix resolved
-in that read's transaction; a secret's merged fix reads **Resolve on GitHub** until someone
-resolves it there. A session that ended with no pull request leaves the row to do again.
+while its session's agent works or waits for an approval or an answer in its task worktree (its
+pull request beside it once the inbox or the sweep knows it from the branch); once the session is
+idle or ended the row falls through to its pull request, **PR open**, the session's tag still
+beside it; **Waiting for GitHub** from the merge (a day on, **Still waiting**); and gone once a
+complete read no longer lists the alert, the fix resolved in that read's transaction. A secret's
+merged fix reads **Resolve on GitHub** until someone resolves it there. A session that stopped
+with no pull request known has the repository read once ([what follows a
+sweep](follow-through.md#when-a-fixs-session-stops)); one that ended with none leaves the row to
+do again, its tag beside it.
 
 ## The blast radius
 

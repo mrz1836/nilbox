@@ -473,5 +473,6 @@ The fixtures of all three are in `internal/github/githubtest` (`security.go`), w
 neutral names, since the fleet they were measured on had no alert open. What the Security tab does
 with the reads is in [internal/secalerts](secalerts/README.md). A related pull request a sweep finds
 open that the inbox doesn't hold has the inbox refresh once, its own whole refresh counted for
-the inbox's purpose, at most once a sweep, and only for one never handed before ([what follows
+the inbox's purpose, at most once a sweep, and only for one the sweep stored open newly, never one
+stored before ([what follows
 a sweep](secalerts/follow-through.md#pull-requests-the-inbox-doesnt-hold)).
