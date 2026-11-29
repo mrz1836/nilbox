@@ -103,11 +103,18 @@ export const dangerVerbButtonClass = `${buttonShape} border-border bg-surface te
 export const tagClass =
   'shrink-0 cursor-help rounded-full border border-border bg-raised px-1.5 text-marker leading-[0.9375rem] font-semibold text-muted'
 
-// drawerClass is a row's drawer, under it, from the branch's column to the row's end, on a
-// raised background; in a narrow grid, across the row under the state's column. It is the
-// container its columns follow.
-export const drawerClass =
-  '@container col-[2/-1] mt-0.5 mr-0.5 mb-2.5 overflow-hidden rounded-lg border border-border bg-raised/40 shadow-drawer @max-xl:col-span-full @max-xl:ml-5.5'
+// drawerBoxClass is a row's drawer as it looks, on a raised background, wherever its grid
+// places it: the Worktrees view's (drawerPlaceClass), and the Security tab's rows'. It is
+// the container its columns follow.
+export const drawerBoxClass =
+  '@container mt-0.5 mr-0.5 mb-2.5 overflow-hidden rounded-lg border border-border bg-raised/40 shadow-drawer'
+
+// drawerPlaceClass places a worktree's drawer under its row, from the branch's column to
+// the row's end; in a narrow grid, across the row under the state's column.
+export const drawerPlaceClass = 'col-[2/-1] @max-xl:col-span-full @max-xl:ml-5.5'
+
+// drawerClass is a worktree's drawer, placed under its row.
+export const drawerClass = `${drawerPlaceClass} ${drawerBoxClass}`
 
 // drawerColumnsClass sets the drawer's three columns side by side, and under 48rem one
 // above another.

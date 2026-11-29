@@ -126,30 +126,55 @@ function SnoozeEnd({ days }: { days: number }) {
   return useNowAs((now) => capitalize(formatWhen(now, snoozeEnd(now, days))))
 }
 
-// snoozeItems are the snooze lengths an item can be snoozed for, each with when it would
-// end and the Snooze button's own length marked, then the snooze settings. They are built
-// only as a menu opens; each one's end follows the clock while it is open.
-export function snoozeItems(item: InboxItem, actions: TriageActions): MenuItem[] {
+// SnoozeChoice is what a snooze offers, for an item or anything else set aside the same
+// way (the Security tab's cards and alerts): the Snooze button's own length, what a
+// snooze of days does, and the snooze settings.
+export interface SnoozeChoice {
+  snoozeDays: number
+  onSnooze: (days: number) => void
+  onChangeDefault: () => void
+}
+
+// snoozeMenu are the snooze lengths, each with when it would end and the Snooze button's
+// own length marked, then the snooze settings. They are built only as a menu opens; each
+// one's end follows the clock while it is open.
+export function snoozeMenu({ snoozeDays, onSnooze, onChangeDefault }: SnoozeChoice): MenuItem[] {
   return [
     ...snoozeChoices.map((days) => ({
       label: snoozeLength(days),
       hint: (
         <>
           <SnoozeEnd days={days} />
-          {days === actions.snoozeDays && <DefaultTag />}
+          {days === snoozeDays && <DefaultTag />}
         </>
       ),
       onSelect: () => {
-        actions.onSnooze(item, days)
+        onSnooze(days)
       },
     })),
     {
       label: 'Snooze settings…',
       icon: <SlidersIcon className="size-3.5 text-muted" />,
       divided: true,
-      onSelect: actions.onChangeDefault,
+      onSelect: onChangeDefault,
     },
   ]
+}
+
+// snoozeOf is an item's snooze choice, from the rows' triage actions.
+function snoozeOf(item: InboxItem, actions: TriageActions): SnoozeChoice {
+  return {
+    snoozeDays: actions.snoozeDays,
+    onSnooze: (days) => {
+      actions.onSnooze(item, days)
+    },
+    onChangeDefault: actions.onChangeDefault,
+  }
+}
+
+// snoozeItems are the snooze lengths an item can be snoozed for (snoozeMenu).
+export function snoozeItems(item: InboxItem, actions: TriageActions): MenuItem[] {
+  return snoozeMenu(snoozeOf(item, actions))
 }
 
 // PinButton pins an item to the top of its lists, or, on a pinned item, marks it in the
@@ -193,16 +218,19 @@ function PinButton({ item, actions }: { item: InboxItem; actions: TriageActions 
 }
 
 // SnoozeSplit is the Snooze split button: the Snooze button's own length in one click,
-// with the arrow for another length. Each half draws its focus ring inside itself, so the
-// ring follows that half's shape rather than crossing the other.
-function SnoozeSplit({ item, actions }: { item: InboxItem; actions: TriageActions }) {
+// with the arrow for another length (snoozeMenu). Each half draws its focus ring inside
+// itself, so the ring follows that half's shape rather than crossing the other. what names
+// what it snoozes, for a screen reader, where the button alone wouldn't say ("Snooze #3 for
+// 3 days"); an inbox card's says nothing more.
+export function SnoozeSplit({ snooze, what = '' }: { snooze: SnoozeChoice; what?: string }) {
   const clock = useClock()
   // pointedAt is when the pointer or focus last reached the Snooze button, whose tooltip
   // says when a snooze from then would end. It is worked out only then, so the rows
   // have nothing to render as the clock moves on.
   const [pointedAt, setPointedAt] = useState<Date | null>(null)
-  const { snoozeDays } = actions
+  const { snoozeDays } = snooze
   const length = snoozeLength(snoozeDays)
+  const named = what === '' ? '' : ` ${what}`
   const snoozeTitle =
     pointedAt === null
       ? `Snooze for ${length}`
@@ -216,12 +244,12 @@ function SnoozeSplit({ item, actions }: { item: InboxItem; actions: TriageAction
     <div className="flex items-center">
       <button
         type="button"
-        aria-label={`Snooze for ${length}`}
+        aria-label={`Snooze${named} for ${length}`}
         title={snoozeTitle}
         onPointerEnter={point}
         onFocus={point}
         onClick={() => {
-          actions.onSnooze(item, snoozeDays)
+          snooze.onSnooze(snoozeDays)
         }}
         className={`${ghostButtonClass} rounded-r-none pr-1 focus-visible:-outline-offset-2`}
       >
@@ -229,10 +257,10 @@ function SnoozeSplit({ item, actions }: { item: InboxItem; actions: TriageAction
         {snoozeShort(snoozeDays)}
       </button>
       <MenuButton
-        label="Snooze for…"
+        label={`Snooze${named} for…`}
         title="Snooze for another length"
         heading="Snooze until"
-        items={() => snoozeItems(item, actions)}
+        items={() => snoozeMenu(snooze)}
         className={`${ghostButtonClass} rounded-l-none px-1 focus-visible:-outline-offset-2`}
       >
         <ChevronDownIcon className="size-3" />
@@ -241,16 +269,23 @@ function SnoozeSplit({ item, actions }: { item: InboxItem; actions: TriageAction
   )
 }
 
-// DismissButton hides an item until the user restores it.
-function DismissButton({ item, actions }: { item: InboxItem; actions: TriageActions }) {
+// DismissButton hides what it dismisses until the user restores it: an item, or, with what
+// and title, anything else set aside the same way.
+export function DismissButton({
+  onDismiss,
+  what = '',
+  title = 'Dismiss: hide it until you restore it',
+}: {
+  onDismiss: () => void
+  what?: string
+  title?: string
+}) {
   return (
     <button
       type="button"
-      aria-label="Dismiss"
-      title="Dismiss: hide it until you restore it"
-      onClick={() => {
-        actions.onDismiss(item)
-      }}
+      aria-label={what === '' ? 'Dismiss' : `Dismiss ${what}`}
+      title={title}
+      onClick={onDismiss}
       className={ghostButtonClass}
     >
       <ArchiveIcon className="size-3.5" />
@@ -297,6 +332,30 @@ export function bringBack(item: InboxItem, tab: Exclude<TriageTab, 'inbox'>, act
   }
 }
 
+// BringBackButton is the button that brings back what a set-aside tab holds: Unsnooze or
+// Restore, with its accessible name where the words alone don't say what (an alert's), or
+// Unmute with its mute's mark.
+export function BringBackButton({
+  label,
+  name,
+  title,
+  muted = false,
+  onClick,
+}: {
+  label: string
+  name?: string | undefined
+  title: string
+  muted?: boolean
+  onClick: () => void
+}) {
+  return (
+    <button type="button" aria-label={name} title={title} onClick={onClick} className={ghostButtonClass}>
+      {muted ? <MuteIcon className="size-3.5" /> : <ResetIcon className="size-3.5" />}
+      {label}
+    </button>
+  )
+}
+
 // BringBack is the one button of the tabs an item is set aside in, always shown, since
 // bringing items back is what those tabs are for (bringBack). A pinned item's pin sits
 // beside it.
@@ -313,16 +372,13 @@ function BringBack({
 
   return (
     <div className="flex items-center gap-0.5 self-center">
-      <button
-        type="button"
-        aria-label={tab === 'muted' ? action.name : undefined}
+      <BringBackButton
+        label={action.label}
+        name={tab === 'muted' ? action.name : undefined}
         title={action.title}
+        muted={tab === 'muted'}
         onClick={action.run}
-        className={ghostButtonClass}
-      >
-        {tab === 'muted' ? <MuteIcon className="size-3.5" /> : <ResetIcon className="size-3.5" />}
-        {action.label}
-      </button>
+      />
       {isPinned(item) && <PinButton item={item} actions={actions} />}
     </div>
   )
@@ -371,8 +427,12 @@ export function TriageControls({ item, tab, actions, work, start, mode = 'row' }
         >
           <RefreshIcon className={`size-3.5 ${refreshing ? 'motion-safe:animate-spin' : ''}`} />
         </button>
-        <SnoozeSplit item={item} actions={actions} />
-        <DismissButton item={item} actions={actions} />
+        <SnoozeSplit snooze={snoozeOf(item, actions)} />
+        <DismissButton
+          onDismiss={() => {
+            actions.onDismiss(item)
+          }}
+        />
       </div>
       {/* A pinned item's pin shows without hovering, to mark it and unpin it, except on a
           card, whose title line marks it. */}
@@ -399,8 +459,12 @@ export function SheetTriage({ item, tab, actions }: SheetTriageProps) {
 
   return (
     <div className="flex items-center gap-0.5">
-      <SnoozeSplit item={item} actions={actions} />
-      <DismissButton item={item} actions={actions} />
+      <SnoozeSplit snooze={snoozeOf(item, actions)} />
+      <DismissButton
+        onDismiss={() => {
+          actions.onDismiss(item)
+        }}
+      />
       <PinButton item={item} actions={actions} />
     </div>
   )

@@ -70,8 +70,13 @@ function ByRoutine({ id }: { id: number }) {
   )
 }
 
+// SetAside is what a card in the Snoozed or Dismissed tab says of its triage: when it comes
+// back, when it was dismissed, and the routine that did it (0 for the user): an inbox
+// item's, or a Security card's.
+export type SetAside = Pick<InboxItem, 'snoozedUntil' | 'dismissedAt' | 'setAsideBy'>
+
 // SnoozedTag says when a snoozed item comes back, and which routine snoozed it, when one did.
-function SnoozedTag({ item, className }: { item: InboxItem; className: string }) {
+function SnoozedTag({ item, className }: { item: SetAside; className: string }) {
   const back = useNowAs((now) => formatWhen(now, new Date(item.snoozedUntil)))
   const by = useMarkedBy(item.setAsideBy)
   const name = useRoutineName(by)
@@ -99,7 +104,7 @@ function SnoozedTag({ item, className }: { item: InboxItem; className: string })
 
 // DismissedTag says how long ago an item was dismissed, and by which routine, when one
 // did.
-function DismissedTag({ item, className }: { item: InboxItem; className: string }) {
+function DismissedTag({ item, className }: { item: SetAside; className: string }) {
   const ago = useNowAs((now) => formatAgo(now, item.dismissedAt))
   const by = useMarkedBy(item.setAsideBy)
   const name = useRoutineName(by)
@@ -129,7 +134,7 @@ function DismissedTag({ item, className }: { item: InboxItem; className: string 
 // back, or how long ago it was dismissed, and which routine did it, when one did, until
 // the user changes it. Each tag reads the clock itself, so a tick renders a tag only when
 // its words change. While Autopilot (beta) is off, no tag names a routine (useMarkedBy).
-export function TriageTag({ item, tab }: { item: InboxItem; tab: TriageTab }) {
+export function TriageTag({ item, tab }: { item: SetAside; tab: TriageTab }) {
   const quiet = `${tagClass} relative z-10 inline-flex min-w-0 items-center gap-1 text-muted`
 
   return tab === 'snoozed' ? (
