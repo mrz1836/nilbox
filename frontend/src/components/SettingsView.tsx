@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 
 import type { Result } from '../lib/call'
 import type { GitHubThreadsState } from '../lib/useGitHubThreads'
+import type { SecurityState } from '../lib/useSecurity'
 import type { UpdateControl } from '../lib/useUpdate'
 import { counted, formatCount } from '../lib/format'
 import { isTyping, useKeyDown } from '../lib/keys'
@@ -44,6 +45,7 @@ import { NotificationsSection } from './settings/NotificationsSection'
 import { ProfilesSection } from './settings/ProfilesSection'
 import { RepositoriesSection } from './settings/RepositoriesSection'
 import { ReviewingSection } from './settings/ReviewingSection'
+import { SecuritySection } from './settings/SecuritySection'
 import { SensitiveFilesSection } from './settings/SensitiveFilesSection'
 import { ServiceStatusSection } from './settings/ServiceStatusSection'
 import { SnoozingSection } from './settings/SnoozingSection'
@@ -107,6 +109,18 @@ export interface SettingsViewProps {
   // autopilotEngine is Autopilot's engine as the window last read it, or null (the
   // default) until it has, which Autopilot's Last checked says.
   autopilotEngine?: AutopilotEngine | null | undefined
+  // security is the Security tab as the window shares it, whose sweep the Security section
+  // shows, or null (the default) until the window has it.
+  security?: SecurityState | null | undefined
+}
+
+// Asked is a setting a section's link turned to, by its section and its row's label, which
+// scrolls into view once that section shows; seq numbers the asks, so the same one asked
+// again scrolls again.
+interface Asked {
+  section: SettingsSection
+  label: string
+  seq: number
 }
 
 // SettingsView is the settings page: a sidebar of sections and the chosen section's
@@ -142,13 +156,15 @@ export function SettingsView({
   onShowCardGuide,
   onManageReplies,
   autopilotEngine = null,
+  security = null,
 }: SettingsViewProps) {
   const headingId = useId()
   const [chosen, setSection] = useState<SectionId>(initialSection)
   // openedAt is the opening the page last turned to its section for.
   const [openedAt, setOpenedAt] = useState(opened)
   // hidden is what the settings leave out now: Autopilot's section while Autopilot (beta)
-  // is off, whose place Labs takes, where it is turned on.
+  // is off, and the Security tab's while Security alerts (beta) is off, whose place Labs
+  // takes, where each is turned on.
   const hidden = hiddenOf(settings)
   const section = shownSection(chosen, hidden) ? chosen : 'labs'
   const match = matchSettings(query, hidden)
@@ -167,6 +183,7 @@ export function SettingsView({
   // with more beyond it, so a list taller than the window shows that it goes on.
   const [sidebarScroller, sidebarEdges] = useScrollEdges()
   const [contentScroller, contentEdges] = useScrollEdges()
+  const [asked, setAsked] = useState<Asked | null>(null)
 
   if (opened !== openedAt) {
     setOpenedAt(opened)
@@ -183,6 +200,22 @@ export function SettingsView({
       contentRef.current?.querySelector('[data-match]')?.scrollIntoView({ block: 'nearest' })
     }
   }, [query, section])
+
+  // A setting a link turned to scrolls to the top of its section once that section shows.
+  useEffect(() => {
+    if (asked !== null && asked.section === section) {
+      contentRef.current
+        ?.querySelector(`[data-setting="${CSS.escape(asked.label)}"]`)
+        ?.scrollIntoView({ block: 'start' })
+    }
+  }, [asked, section])
+
+  // openSetting turns to a setting of another section, as Settings → Security's links to
+  // its banners and default prompts do.
+  const openSetting = (to: SettingsSection, label: string) => {
+    setSection(to)
+    setAsked({ section: to, label, seq: (asked?.seq ?? 0) + 1 })
+  }
 
   // The open section's place in the sidebar scrolls into view when it changes to one out of
   // sight, as when the page opens at About from the menu bar with the sidebar taller than
@@ -312,7 +345,7 @@ export function SettingsView({
                 <h2 id={headingId} className="text-lg font-semibold">
                   {current.label}
                 </h2>
-                {section === 'autopilot' && <BetaBadge />}
+                {(section === 'autopilot' || section === 'security') && <BetaBadge />}
               </div>
               {current.description !== '' && <p className="mt-1 text-sm text-muted">{current.description}</p>}
               <div ref={contentRef} className="mt-6">
@@ -361,6 +394,17 @@ export function SettingsView({
                       agents={agents}
                       profiles={profiles}
                       engine={autopilotEngine}
+                    />
+                  ))}
+                {section === 'security' &&
+                  (settings === null ? (
+                    loading
+                  ) : (
+                    <SecuritySection
+                      settings={settings}
+                      onSaved={onSaved}
+                      security={security}
+                      onOpenSetting={openSetting}
                     />
                   ))}
                 {section === 'launching' &&

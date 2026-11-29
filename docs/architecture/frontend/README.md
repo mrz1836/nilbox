@@ -74,7 +74,8 @@ tab](../autopilot/autopilot-tab.md).
 `components/security/` is the Security tab (Labs), loaded on its first visit, its Fix dialog on
 the first Fix…, and
 `card/SecurityChip` the chip of a security alert on a related pull request, both shown only while
-Security alerts (beta) is on; Go orders the tab's lists and the window only shows and filters
+Security alerts (beta) is on, as its settings section is (`settings/SecuritySection`, Labs
+keeping the switch alone); Go orders the tab's lists and the window only shows and filters
 them. Full design: [The Security tab](security-tab.md).
 
 Theme colors come from the `--color-*` tokens `internal/brandgen` writes to
@@ -137,7 +138,9 @@ the WebKit of the oldest supported macOS, 13.3.
 Each of these is the one way the pages do it, never a copy. `useOn` (`lib/useOn.ts`) hears a window
 event while the component is mounted (or `enabled`) and `useKeyDown` (`lib/keys.ts`) every key that
 bubbles up to the document or the window, each calling the latest handler rendered, so a new one
-never subscribes again. `lib/dialogs.ts` opens the system's file dialogs (`pickFileToOpen`,
+never subscribes again. `useSeconds` (`lib/useSeconds.ts`) is the time moving on every second while
+something runs, as a script run's elapsed time and a security sweep's are counted, and
+`ProgressStatus` how far any read has got, a phase in words and a thin bar. `lib/dialogs.ts` opens the system's file dialogs (`pickFileToOpen`,
 `pickFileToSave`): the path, '' on a cancel, or the failure worded for the page. `logFailure`
 (`lib/call.ts`) runs a call whose failure the user asked nothing about and writes it to the console;
 `terminalLabel` (`lib/terminals.ts`) names a terminal app, or a fallback for one this build doesn't

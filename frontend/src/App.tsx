@@ -1843,6 +1843,7 @@ export function App() {
                                 onShowCardGuide={showCardGuide}
                                 onManageReplies={openPrompts}
                                 autopilotEngine={autopilot.engine}
+                                security={securityOn ? security : null}
                               />
                             </Suspense>
                           </Activity>

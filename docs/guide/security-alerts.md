@@ -13,23 +13,24 @@ GitHub, never merges, and never holds a secret.
 
 ## Turning it on
 
-It is off on every install, until you turn on **Settings → Labs → Security alerts (beta)**.
-Off, nothing of it shows or runs: no tab, no chip on a pull request, no request to GitHub,
-nothing in the menu bar, and none of its rows in Settings. What it read before stays on your
-Mac, and shows again once you turn it back on.
+It is off on every install, until you turn on **Settings → Labs → Security alerts (beta)**, a
+switch and its one line, as Autopilot (beta) is. Off, nothing of it shows or runs: no tab, no
+chip on a pull request, no request to GitHub, nothing in the menu bar, and none of its settings.
+What it read before stays on your Mac, and shows again once you turn it back on.
 
-Turning it on runs the first sweep at once. Under the switch, **Reading your repositories'
-alerts…** gives way to what it learned, such as *Dependabot alerts on 18 of 20 repositories,
-code scanning on 12, secret scanning on 12. Nothing open.*, with its own **Check now**. It asks
-for no new scope: on the repositories it was measured on, the `repo` scope your token already
-has read every list. Should GitHub ever refuse a list for want of a scope, the tab says which,
-leaves that list unread on the repositories it was refused on, and shows the command that
-grants a scope GitHub takes it with (`gh auth refresh -s security_events`, say), as the inbox
-offers `read:project`. Turning it on also adds the three [prompts for security
+Turning it on runs the first sweep at once, and gives it a section of its own, [**Settings →
+Security**](#settings--security), after Autopilot's, where **Last sweep** shows how far that
+sweep has got, then what it learned, such as *Dependabot alerts on 18 of 20 repositories, code
+scanning on 12, secret scanning on 12. Nothing open.*, with its own **Check now**. It asks for no
+new scope: on the repositories it was measured on, the `repo` scope your token already has read
+every list. Should GitHub ever refuse a list for want of a scope, the tab says which, leaves that
+list unread on the repositories it was refused on, and shows the command that grants a scope
+GitHub takes it with (`gh auth refresh -s security_events`, say), as the inbox offers
+`read:project`. Turning it on also adds the three [prompts for security
 alerts](#prompts-for-security-alerts) to your library, and its rows to **Settings →
-Refreshing**, **Settings → Notifications**, and **Settings → Launching**.
+Notifications** and **Settings → Launching**.
 
-**Generic secrets**, beside it while it is on, and on by default, reads the secret types
+**Generic secrets**, in Settings → Security, and on by default, reads the secret types
 GitHub's default list leaves out: passwords, generic API keys, and high-entropy strings. They
 are read once a day, and on **Check now**, wherever secret scanning is on. A generic secret's
 card is a leaked secret's like any other, but its provider can rarely say whether it still
@@ -63,9 +64,10 @@ sweep.
   its answer, and the app has no place to keep one. A leaked secret's card says what kind of
   secret it is and where; never the secret itself.
 
-**How often:** a sweep every 30 minutes, which **Settings → Refreshing → Security alerts**
-sets (every 10 minutes, 15, 30, an hour, or 2 hours; it has no off, since the Labs switch is
-one), and **Check now** in the tab's header whenever you like. After a pull request that relates
+**How often:** a sweep every 30 minutes, which **Settings → Security → Check every** sets (every
+10 minutes, 15, 30, an hour, or 2 hours; it has no off, since the Labs switch is one), as
+Service status sets its own check, and **Check now** in the tab's header or in Settings →
+Security whenever you like. After a pull request that relates
 to an alert merges, its repository is read again 2 minutes later, then every 5 minutes for an
 hour, and merges minutes apart share those reads. Dependabot's alerts, and whether they are on,
 come with every sweep's query. A code scanning or secret scanning list GitHub says is off is
@@ -96,13 +98,23 @@ lets see them), so where you aren't one, the tab expects the refusal: a quiet gr
 its **Show** listing them, and each such row's drawer says the same. What is open there isn't
 known, so it isn't counted as clean either. Its **×** hides it until the set of repositories
 changes. While sample alerts stand in, either **×** hides its banner until the window reloads.
+Whatever you hid, [Settings → Security](#settings--security) always lists what the last sweep
+couldn't read, each hidden one marked **hidden on the tab**.
 
 ## The tab
 
 The top row is the inbox's: **Check now** where the inbox has **Refresh**, when the sweep last
-read (**Read 4m ago**, or *Reading your repositories' alerts…* while one runs), and **?**, How to
-read the Security tab: a sample card with its parts numbered, as the inbox's How to read a card
-numbers its own, the legend of each, and the key to its colors and marks. The list is framed as an inbox list: its tabs, **Open**, **Snoozed** (a
+read (**Read 4m ago**), and **?**, How to read the Security tab. While a sweep runs, **Check
+now** reads **Checking…**, a bar runs under the row, and where the inbox says how far its refresh
+has got, the tab says how far the sweep has, as the Scripts tab's Deps page says how far a read
+of your clones has: the lists being read and how many repositories are done of how many, with a
+thin bar (*Reading code scanning and secret scanning · 41 of 120 repositories*), how long it has
+run, counted every second, then the repository read the longest, or, once a read takes more than
+10 seconds, which one is slow (*acme-org/api is slow*), and how many reads failed so far (*2
+reads failed*, each named with GitHub's words in its tooltip). A timed sweep shows the same, and
+a window opened mid-sweep picks it up where it stands. **?** opens a sample card with its parts
+numbered, as the inbox's How to read a card numbers its own, the legend of each, and the key to
+its colors and marks. The list is framed as an inbox list: its tabs, **Open**, **Snoozed** (a
 clock), and **Dismissed**, each counting its cards (*3 of 8* while the filter narrows them), and,
 at the right, the order: **Level**, **Recent**, **Repo**, or **Org**.
 
@@ -437,6 +449,26 @@ the Security tab, or the tab itself for one that sums up many. Each is kept in t
 cards the badge counts, worst first, five at most and **N more…**, such as **Critical ·
 golang.org/x/net · 3 repositories** or **Leaked secret · GitHub Personal Access Token ·
 example-repo**. Click one to open its card in the tab. It adds nothing to the icon's number.
+
+## Settings → Security
+
+The tab's own section of Settings, shown while the Labs switch is on, marked **Beta**:
+
+- **Check every**, how often the sweep reads (above), and **Generic secrets** (above).
+- **Last sweep**, with **Check now**: what the sweeps learned and when the last one read, and,
+  while one runs, how far it has got as the tab's header says it, with each repository being
+  read now and how long it has taken, marked **slow** past 10 seconds, and each read that failed,
+  with GitHub's words; then what held or stopped it.
+- **What it couldn't read**, always: each repository's list the last sweep couldn't read and
+  why, each kind GitHub refused for want of a scope with the command that grants one, and where
+  secret scanning is shown only to admins, including what you hid on the tab with a notice's
+  **×**, marked **hidden on the tab**. This is where a hidden notice stays in view.
+- **Banners and prompts**: **Open Notifications** and **Open Launching** turn to the Security
+  banners and the default prompt for each kind of alert, which stay with every other banner and
+  default.
+
+Settings → Refreshing has no row for the sweep, as it has none for the status check, which
+Settings → Service status sets.
 
 ## Prompts for security alerts
 

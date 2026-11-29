@@ -23,16 +23,43 @@ again on `security:updated` and `inbox:updated`, as a map of the chips by item. 
 tab's list (`securityTab`: Open, Snoozed, or Dismissed), so the toolbar's field counts what it
 shows, and its query (`Nav.queries.security`, "Filter alerts").
 
+While a sweep runs, `useSecurity` follows how far it has got, as the Deps page follows a read of
+the clones (`useManifests`): `progress` is the last `security:progress` heard since the last
+`security:updated`, which clears it, else the status's own `progress`, for a window opened
+mid-sweep, and `sweeping` is the status's, or any progress heard, since a timed sweep starts
+with no update. A progress of a sweep the status says already ended (one that started before
+the status's `sweptAt`) is never taken.
+
+## The sweep's progress
+
+`components/security/SweepProgress.tsx` shows how far a sweep has got as the Scripts tab's pages
+show a read of the clones and a run (10a, item 17): the shared `ProgressStatus` (a spinner, the
+lists being read in words, how many repositories are done of how many, and a thin bar for a phase
+that counts them; `sweepStep` in `lib/securityProgress.ts`, as `readStep` in `lib/manifests.ts`
+words the Deps page's), then how long the sweep has run, counted every second as `RunPanel`
+counts a run's (`useSeconds`, `formatDuration`), then, in one line, the repository read the
+longest, or, once any is slow, which ("acme-org/api is slow", past `slowAfterMs`, 10 seconds:
+the Scripts pages have no threshold of their own, a list answers in about a second, and the
+GitHub client gives up at 30), and how many reads failed so far, each named with GitHub's words
+in the count's tooltip. In `detail`, as Settings → Security shows it, the repositories being
+read now are listed under the line, each with its time once it is a second or more and marked
+once slow, and the reads that failed with why. A read Go counts as failed includes a refusal,
+an admins-only secret scanning list's too (`noted` in `internal/secalerts`), which the tab's
+notices word quietly. Only the
+step is a status a screen reader reads; the time and the lists aren't, so nothing is heard every
+second. The words live apart from `lib/security`, which the first paint loads, since only the
+tab and the settings page, each loaded on its first visit, show them.
+
 ## The page
 
 `components/security/SecurityView.tsx`, loaded on its first visit (`lazy` in App), so the inbox's
 first paint never pays for it, is drawn as the inbox is, with the inbox's own components (10a,
 item 12): the inbox's refresh row (`RefreshBar`, which `InboxView` draws too), **Check now** where
-the inbox has Refresh, its mark turning and a bar running under the row while a sweep runs (the
-status's `sweeping`, or the click's own call), then when the sweep last read (`SweepStatus`: "Read
-4m ago", "Reading your repositories’ alerts…" while it runs, where the inbox shows its
-`ProgressStatus`, and what held or stopped it), and the guide's **?**, How to read the Security
-tab; then what the sweep couldn't read, as the inbox's banners (`Notices`, below); then one list
+the inbox has Refresh, its mark turning and a bar running under the row while a sweep runs
+(`useSecurity`'s `sweeping`, or the click's own call), then when the sweep last read
+(`SweepStatus`: "Read 4m ago", and what held or stopped it), or, while a sweep runs, how far it
+has got (`SweepProgress`, below), where the inbox shows its `ProgressStatus`, and the guide's
+**?**, How to read the Security tab, with no page heading; then what the sweep couldn't read, as the inbox's banners (`Notices`, below); then one list
 framed as an inbox list (`ListSection`'s `listFrameClass` and `ListHeader`): its tabs, Open (its
 count strong, "3 of 8" while the filter narrows it), then Snoozed and Dismissed as an inbox list's
 set-aside tabs (`setAsideTab`: the clock and the archive, their counts while they hold something,
@@ -345,16 +372,33 @@ provides only while the tab is on, so a chip that changes renders that chip alon
 
 ## Settings
 
-Settings → Labs (`LabsSection`) holds **Security alerts (beta)**: turning it on stores it, which
-starts the first sweep in Go, one, and reads the prompt library again (the switch gave it the
-starters for security alerts); `SecuritySweep` says "Reading your repositories’ alerts…" while
-the status says it sweeps (the sweep the switch asked for included), then, as `security:updated`
-ends it, what the sweep learned (the status's `summary`, *"Dependabot alerts on 18 of 20
-repositories, code scanning on 12, secret scanning on 12. Nothing open."*), with each scope
-refused and its command, and its own Check now; **Generic secrets** shows beside it while it is on. Settings →
-Refreshing (`RefreshingSection`) has the sweep's interval as a row of its own while the tab is
-on, from `securitySweepChoices`, since it has no off. The API budget's menu (`RateGauge`) says the
-tab's share of GraphQL and REST in one line once it spent something (`securityShareOf`).
+Settings → Labs (`LabsSection`) holds **Security alerts (beta)** alone, its switch and its one
+line, as it holds Autopilot (beta) (10a, item 2): turning it on stores it, which starts the
+first sweep in Go, one, and reads the prompt library again (the switch gave it the starters for
+security alerts). Its settings are a section of their own, **Security** (`SecuritySection`,
+marked Beta), in a sidebar group of its own after Autopilot's, shown only while the switch is on
+(`hiddenOf`, `shownSection`; asked for while off, the page opens Labs, as for Autopilot). It
+reads App's `useSecurity` state, which `SettingsView` hands it, and holds, in order:
+
+- **Check every**, the sweep's interval, from `securitySweepChoices`, at the section's top as
+  Service status holds its check's (Autopilot has no interval to follow), and **Generic
+  secrets**, each saved as soon as it is set. Settings → Refreshing keeps no row for it, as it
+  keeps none for the status check's.
+- **Last sweep**, with **Check now** (as Autopilot's This Mac has Check again): what the sweeps
+  learned (`capabilityLine`, the status's `summary`) and when the last one read, or, while one
+  runs, `SweepProgress` in `detail`; then what held or stopped it.
+- **What it couldn't read**, always: each repository's list and why (`unreadableLine`), by
+  repository, each kind refused for want of a scope with its command, and where secret scanning
+  is its admins' alone, each one the user hid on the tab with a notice's × marked *hidden on the
+  tab*, so this section is where a hidden notice stays visible (the owner chose it over a "show
+  hidden" control).
+- **Banners and prompts**: rows that turn to the Security banners in Notifications and the
+  per-kind default prompts in Launching, which stay where every other banner and default lives.
+  `SettingsView`'s `openSetting` turns to the section and scrolls the setting's row (its
+  `data-setting`) to the top.
+
+The API budget's menu (`RateGauge`) says the tab's share of GraphQL and REST in one line once it
+spent something (`securityShareOf`).
 
 ## Tests
 
@@ -387,7 +431,12 @@ context in its drawer, the rows the clones alone raise in each of their wordings
 the card's word on the clones, the title's focus ring unclipped, a card of one such row with no triage of its own, the
 title unfolding every drawer (by keyboard too), the GHSA and rule IDs opening GitHub, a row
 unfolding from a click on it but never from a control or a drag, and a row's admins-only line; `SecurityChip.test.tsx`, `card/CompactRow.test.tsx`, and `review/ReviewHeader.test.tsx` the chip; `LabsSection.test.tsx`
-and `RefreshingSection.test.tsx` the settings; `useSecurity.test.tsx` the reads, the cards' again on the inbox's, the sessions', and Autopilot's
-updates; `securitySessions.test.ts` the sessions found by ID or made from Go's words; and
+and `SecuritySection.test.tsx` the settings (with `SettingsView.test.tsx` for the section shown
+only while on and its links, and `RefreshingSection.test.tsx` for the row it no longer has);
+`lib/securityProgress.test.ts` the progress's words, the slow threshold, and the failures, and
+`SecurityView.test.tsx` and `SecuritySection.test.tsx` the progress drawn mid-sweep;
+`useSecurity.test.tsx` the reads, the cards' again on the inbox's, the sessions', and
+Autopilot's updates, and the progress followed from the status, from its events, and never past
+the sweep's end; `securitySessions.test.ts` the sessions found by ID or made from Go's words; and
 `App.security.test.tsx` the tab, its badge, the menu bar's and a banner's card, the chip's, and Fix
 checks found by its item.

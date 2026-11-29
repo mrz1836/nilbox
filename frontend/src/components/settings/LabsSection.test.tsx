@@ -3,8 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { Settings } from '../../platform'
-import { securityScope, securityStatus, settings } from '../../test/fixtures'
-import { platform, send } from '../../test/platform'
+import { settings } from '../../test/fixtures'
+import { platform } from '../../test/platform'
 import { renderSaving, type SavingProps } from '../../test/settings'
 import { LabsSection } from './LabsSection'
 
@@ -27,19 +27,21 @@ function renderLabs(current: Settings = settings(), onLaunchChanged = vi.fn(() =
 }
 
 describe('LabsSection', () => {
-  it('starts Security alerts (beta) off, with no Generic secrets and no sweep', () => {
-    renderLabs()
+  it('holds only Security alerts (beta) and its line while it is on, as for Autopilot', () => {
+    renderLabs(on())
 
-    expect(screen.getByRole('switch', { name: 'Security alerts (beta)' })).not.toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Security alerts (beta)' })).toBeChecked()
+    expect(screen.getAllByRole('switch')).toHaveLength(2)
     expect(screen.queryByRole('switch', { name: 'Generic secrets' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Check now' })).not.toBeInTheDocument()
     expect(screen.queryByTestId('security-sweep')).not.toBeInTheDocument()
     expect(platform.securityStatus).not.toHaveBeenCalled()
   })
 
-  it('turns it on, reads the prompt library again, and says the one sweep the switch starts until it ends', async () => {
-    platform.securityStatus.mockResolvedValue(securityStatus({ sweptAt: '', summary: '', sweeping: true }))
+  it('turns it on, which starts the sweep in Go, and reads the prompt library again, asking for no sweep itself', async () => {
     const { onSaved, onLaunchChanged } = renderLabs()
 
+    expect(screen.getByRole('switch', { name: 'Security alerts (beta)' })).not.toBeChecked()
     await userEvent.click(screen.getByRole('switch', { name: 'Security alerts (beta)' }))
 
     expect(platform.setSecurityEnabled).toHaveBeenCalledExactlyOnceWith(true)
@@ -47,59 +49,12 @@ describe('LabsSection', () => {
       expect(onLaunchChanged).toHaveBeenCalledOnce()
     })
     expect(onSaved.mock.lastCall?.[0].security.enabled).toBe(true)
-    expect(await screen.findByText('Reading your repositories’ alerts…')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Check now' })).toBeDisabled()
-
-    platform.securityStatus.mockResolvedValue(
-      securityStatus({ summary: 'Dependabot alerts on 18 of 20 repositories, code scanning on 12. Nothing open.' }),
-    )
-    send('security:updated', { open: 0, cards: 0, badge: 0, new: 0, closed: 0 })
-
-    expect(
-      await screen.findByText('Dependabot alerts on 18 of 20 repositories, code scanning on 12. Nothing open.'),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('switch', { name: 'Generic secrets' })).toBeChecked()
     expect(platform.checkSecurityNow).not.toHaveBeenCalled()
+    expect(screen.queryByRole('switch', { name: 'Generic secrets' })).not.toBeInTheDocument()
   })
 
-  it('shows the scope GitHub refused a kind for, with the command that grants it', async () => {
-    platform.securityStatus.mockResolvedValue(
-      securityStatus({
-        scopes: [securityScope({ scopes: ['security_events'] })],
-      }),
-    )
+  it('turns the switch off with no sweep', async () => {
     renderLabs(on())
-
-    expect(
-      await screen.findByText(/Secret scanning is off where GitHub refused it for want of a scope/),
-    ).toBeInTheDocument()
-    expect(screen.getByText('gh auth refresh -s security_events')).toBeInTheDocument()
-  })
-
-  it('reads the sweep again as the tab changes, and checks now', async () => {
-    platform.securityStatus.mockResolvedValue(securityStatus({ summary: 'First.' }))
-    renderLabs(on())
-
-    expect(await screen.findByText('First.')).toBeInTheDocument()
-
-    platform.securityStatus.mockResolvedValue(securityStatus({ summary: 'Second.' }))
-    send('security:updated', { open: 0, cards: 0, badge: 0, new: 0, closed: 0 })
-    expect(await screen.findByText('Second.')).toBeInTheDocument()
-
-    platform.checkSecurityNow.mockResolvedValue(securityStatus({ summary: 'Third.' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Check now' }))
-    expect(await screen.findByText('Third.')).toBeInTheDocument()
-  })
-
-  it('turns Generic secrets off, and the switch off with no sweep', async () => {
-    platform.setSecurityGenericSecrets.mockResolvedValue({
-      ...on(),
-      security: { ...on().security, genericSecrets: false },
-    })
-    renderLabs(on())
-
-    await userEvent.click(screen.getByRole('switch', { name: 'Generic secrets' }))
-    expect(platform.setSecurityGenericSecrets).toHaveBeenCalledExactlyOnceWith(false)
 
     await userEvent.click(screen.getByRole('switch', { name: 'Security alerts (beta)' }))
     expect(platform.setSecurityEnabled).toHaveBeenCalledExactlyOnceWith(false)
@@ -122,27 +77,5 @@ describe('LabsSection', () => {
     await userEvent.click(screen.getByRole('switch', { name: 'Autopilot (beta)' }))
 
     expect(platform.setAutopilotEnabled).toHaveBeenCalledExactlyOnceWith(!settings().autopilot.enabled)
-  })
-})
-
-describe('LabsSection’s sweep', () => {
-  it('says why Check now failed', async () => {
-    platform.checkSecurityNow.mockRejectedValue(new Error('No GitHub token to read the alerts with.'))
-    renderLabs(on())
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Check now' }))
-
-    expect(await screen.findByText('No GitHub token to read the alerts with.')).toBeInTheDocument()
-  })
-
-  it('starts exactly one sweep as it turns on: the switch’s own, never a Check now beside it', async () => {
-    platform.securityStatus.mockResolvedValue(securityStatus({ sweeping: true }))
-    renderLabs()
-
-    await userEvent.click(screen.getByRole('switch', { name: 'Security alerts (beta)' }))
-
-    expect(await screen.findByText('Reading your repositories’ alerts…')).toBeInTheDocument()
-    expect(platform.setSecurityEnabled).toHaveBeenCalledOnce()
-    expect(platform.checkSecurityNow).not.toHaveBeenCalled()
   })
 })

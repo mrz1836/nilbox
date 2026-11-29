@@ -170,34 +170,12 @@ describe('RefreshingSection', () => {
 })
 
 describe('RefreshingSection’s Security alerts', () => {
-  it('shows the sweep’s row only while Security alerts (beta) is on', () => {
-    const { unmount } = render(<RefreshingSection settings={settings()} onSaved={vi.fn()} />)
+  it('leaves the sweep’s interval to Settings → Security, as the status check’s is left to Service status', () => {
+    const s = settings()
+    renderSection({ ...s, security: { ...s.security, enabled: true } })
 
     expect(screen.queryByRole('combobox', { name: 'Security alerts' })).not.toBeInTheDocument()
-    unmount()
-
-    const s = settings()
-    renderSection({ ...s, security: { ...s.security, enabled: true, sweepInterval: 3600 } })
-
-    expect(screen.getByRole('combobox', { name: 'Security alerts' })).toHaveValue('3600')
-    expect(labels('Security alerts')).toEqual([
-      'Every 10 minutes',
-      'Every 15 minutes',
-      'Every 30 minutes (default)',
-      'Every hour',
-      'Every 2 hours',
-    ])
-  })
-
-  it('stores the interval chosen', async () => {
-    const s = settings()
-    const { onSaved } = renderSection({ ...s, security: { ...s.security, enabled: true } })
-
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Security alerts' }), '600')
-
-    expect(platform.setSecuritySweepInterval).toHaveBeenCalledExactlyOnceWith(600)
-    await waitFor(() => {
-      expect((onSaved.mock.lastCall?.[0] as Settings | undefined)?.security.sweepInterval).toBe(600)
-    })
+    expect(screen.queryByRole('combobox', { name: 'Check every' })).not.toBeInTheDocument()
+    expect(platform.setSecuritySweepInterval).not.toHaveBeenCalled()
   })
 })

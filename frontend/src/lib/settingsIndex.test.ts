@@ -135,6 +135,22 @@ describe('matchSettings', () => {
     )
   })
 
+  it('finds the Security section’s settings, after Autopilot’s, only while Security alerts (beta) is on', () => {
+    const on = hiddenOf(settings({ security: { enabled: true, sweepInterval: 1800, genericSecrets: true } }))
+    const off = hiddenOf(settings())
+
+    expect(sectionGroups.find((group) => group.heading === 'Security')?.sections).toEqual(['security'])
+    expect(shownSection('security', on)).toBe(true)
+    expect(shownSection('security', off)).toBe(false)
+    expect(matchSettings('generic secrets', on)?.isMatch('security', 'Generic secrets')).toBe(true)
+    expect(matchSettings('generic secrets', on)?.sections.has('labs'), 'no longer in Labs').toBe(false)
+    expect(matchSettings('Dependabot interval', on)?.isMatch('security', 'Check every')).toBe(true)
+    expect(matchSettings('Dependabot interval', on)?.sections.has('refreshing'), 'nor in Refreshing').toBe(false)
+    expect(matchSettings('hidden warnings', on)?.isMatch('security', 'What it couldn’t read')).toBe(true)
+    expect(matchSettings('gh auth refresh', on)?.isMatch('security', 'Last sweep')).toBe(true)
+    expect(matchSettings('generic secrets', off)?.matches).toBe(0)
+  })
+
   it('finds the prompt for each situation a pull request can be in, in Launching', () => {
     const labels = [
       'Prompt when checks fail',
@@ -221,7 +237,15 @@ describe('matchSettings', () => {
     expect(match?.isMatch('autopilot', 'Pause Autopilot')).toBe(true)
     expect(match?.isMatch('autopilot', 'Last checked')).toBe(true)
     expect(sectionInfo.autopilot.label).toBe('Autopilot')
-    expect(sectionGroups.map((group) => group.heading)).toEqual(['', 'Inbox', 'Autopilot', 'Agents', 'Tools', ''])
+    expect(sectionGroups.map((group) => group.heading)).toEqual([
+      '',
+      'Inbox',
+      'Autopilot',
+      'Security',
+      'Agents',
+      'Tools',
+      '',
+    ])
     expect(sectionGroups.find((group) => group.heading === 'Autopilot')?.sections).toEqual(['autopilot'])
     expect(sectionInfo.backup.description).toMatch(/your Autopilot routines/)
   })

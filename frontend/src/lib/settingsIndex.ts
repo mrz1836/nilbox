@@ -23,6 +23,7 @@ export type SettingsSection =
   | 'cards'
   | 'reviewing'
   | 'autopilot'
+  | 'security'
   | 'launching'
   | 'worktrees'
   | 'profiles'
@@ -43,14 +44,17 @@ export interface SectionGroup {
 
 // sectionGroups is the sidebar, in the order the app is used: the settings of the whole
 // app, then the inbox's, then Autopilot's, which acts on the inbox's items, then the
-// agents' in the order they are set up (where the clones live, the profiles a launch runs
-// with, the launch itself and what it trusts, and the worktrees it leaves behind), then
-// the tools, then what is still being built (Labs), and last the setup as a whole, kept in
-// a backup, and About. Autopilot's group shows only while Autopilot (beta) is on (Hidden).
+// Security tab's, as the tabs follow one another, then the agents' in the order they are
+// set up (where the clones live, the profiles a launch runs with, the launch itself and
+// what it trusts, and the worktrees it leaves behind), then the tools, then what is still
+// being built (Labs), and last the setup as a whole, kept in a backup, and About.
+// Autopilot's group shows only while Autopilot (beta) is on, and the Security tab's while
+// Security alerts (beta) is (Hidden).
 export const sectionGroups: readonly SectionGroup[] = [
   { heading: '', sections: ['account', 'appearance', 'notifications', 'github', 'refreshing', 'status'] },
   { heading: 'Inbox', sections: ['snoozing', 'cards', 'reviewing'] },
   { heading: 'Autopilot', sections: ['autopilot'] },
+  { heading: 'Security', sections: ['security'] },
   { heading: 'Agents', sections: ['repositories', 'profiles', 'launching', 'trust', 'files', 'worktrees'] },
   { heading: 'Tools', sections: ['integrations'] },
   { heading: '', sections: ['labs', 'backup', 'about'] },
@@ -58,7 +62,8 @@ export const sectionGroups: readonly SectionGroup[] = [
 
 // Hidden says which settings that come and go the window leaves out now: Autopilot's
 // section, and its banner switches in Notifications, while Autopilot (beta) is off, and the
-// Security tab's banner switches while Security alerts (beta) is off.
+// Security tab's section, banner switches, and default prompts while Security alerts (beta)
+// is off.
 export interface Hidden {
   autopilot: boolean
   security: boolean
@@ -75,7 +80,7 @@ const nothingHidden: Hidden = { autopilot: false, security: false }
 
 // shownSection reports whether the settings page shows section, as hidden says.
 export function shownSection(section: SettingsSection, hidden: Hidden = nothingHidden): boolean {
-  return !(hidden.autopilot && section === 'autopilot')
+  return !(hidden.autopilot && section === 'autopilot') && !(hidden.security && section === 'security')
 }
 
 // sectionOrder is the sidebar's order, its headings aside.
@@ -127,6 +132,11 @@ export const sectionInfo: Readonly<Record<SettingsSection, { label: string; desc
     label: 'Autopilot',
     description:
       'Pause Autopilot, the mode new routines start in, the limits every routine keeps to, whether routines merge your own pull requests past the rules, how long its history is kept, and the Claude Code that Describe it runs.',
+  },
+  security: {
+    label: 'Security',
+    description:
+      'How often the Security tab reads your repositories’ alerts, whether it reads the generic secrets, what the last sweep read and what it couldn’t, and where its banners and prompts are set.',
   },
   launching: {
     label: 'Launching',
@@ -528,6 +538,38 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
       keywords: ['engine', 'heartbeat', 'cycle', 'last run', 'nothing happens', 'another copy', 'status'],
     },
   ],
+  // How often it sweeps and Generic secrets, what the last sweep read with Check now, what
+  // it couldn't read, and the links to its banners and default prompts.
+  security: [
+    {
+      label: 'Check every',
+      keywords: [
+        'sweep',
+        'interval',
+        'how often',
+        'refresh',
+        'Refreshing',
+        'Dependabot',
+        'code scanning',
+        'API budget',
+      ],
+    },
+    {
+      label: 'Generic secrets',
+      keywords: ['password', 'generic API key', 'high entropy', 'secret scanning', 'leaked secret'],
+    },
+    {
+      label: 'Last sweep',
+      keywords: ['Check now', 'sweep', 'read', 'progress', 'scope', 'gh auth refresh', 'security_events', 'learned'],
+    },
+    {
+      label: 'What it couldn’t read',
+      keywords: ['unreadable', 'refused', 'failed', 'admins', 'hidden warnings', 'notices', 'not found', 'scope'],
+    },
+    { label: 'Banners and prompts', keywords: ['Notifications', 'Launching', 'elsewhere'] },
+    { label: 'Banners', keywords: ['notifications', 'leaked secret', 'critical', 'notify'] },
+    { label: 'Prompts', keywords: ['default prompt', 'Fix security alert', 'Launching', 'Remove leaked secret'] },
+  ],
   launching: [
     { label: 'Terminal', keywords: ['iTerm2', 'Warp', 'terminal app', 'open sessions in'] },
     { label: 'Default agent', keywords: ['coding agent', ...agentNames] },
@@ -589,11 +631,6 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
     { label: 'Release checks', keywords: ['Release page', 'CI', 'checks', 'default branch', 'follow', 'interval'] },
     { label: 'Worktrees', keywords: ['sweep', 'cleanup', 'interval'] },
     { label: 'GitHub notifications', keywords: ['notifications', 'GitHub inbox', 'poll interval', 'interval'] },
-    {
-      label: 'Security alerts',
-      keywords: ['security sweep', 'Dependabot', 'code scanning', 'secret scanning', 'interval'],
-      security: true,
-    },
     { label: 'Pushes from this Mac', keywords: ['git push', 'push', 'commit', 'branch', 'clone', 'local', 'instant'] },
     {
       label: 'Notice pushes from this Mac',
@@ -729,11 +766,6 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
     {
       label: 'Security alerts (beta)',
       keywords: ['Security tab', 'Dependabot', 'code scanning', 'CodeQL', 'secret scanning', 'leaked secret', 'beta'],
-    },
-    {
-      label: 'Generic secrets',
-      keywords: ['password', 'generic API key', 'high entropy', 'secret scanning', 'leaked secret'],
-      security: true,
     },
   ],
   backup: [

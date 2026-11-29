@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 
 import { useSettingsSave } from '../../lib/useSettingsSave'
-import { setRefreshInterval, setSecuritySweepInterval, setWatchPushes, type Settings } from '../../platform'
+import { setRefreshInterval, setWatchPushes, type Settings } from '../../platform'
 import { Group, Note, SectionIntro, SettingRow, SwitchRow } from './rows'
 import type { SectionProps } from './types'
 
@@ -77,21 +77,22 @@ export function everyWords(seconds: number): string {
 }
 
 // securitySweepDefault is how often a fresh database sweeps the Security tab's alerts, in
-// seconds (securityprefs.DefaultSweepInterval), which its select marks.
+// seconds (securityprefs.DefaultSweepInterval), which its select in Settings → Security
+// marks.
 export const securitySweepDefault = 1800
 
 // RefreshingSection holds how often the app reads the inbox, the running checks, the
 // Release page's running checks, the worktrees, and the GitHub notifications again on its
 // own, each a select of the intervals Go offers, saved as soon as it is chosen; what reads
-// them again works its next wait out from the new interval at once; and, while Security
-// alerts (beta) is on, how often its sweep reads the alerts, a row of its own, since it has
-// no off. Below them, the switch that has a pull request pushed to from this Mac read again
-// at once. How often the status pages are checked is in Settings → Service status.
+// them again works its next wait out from the new interval at once. Below them, the switch
+// that has a pull request pushed to from this Mac read again at once. How often the status
+// pages are checked is in Settings → Service status, and how often the Security tab's sweep
+// reads the alerts in Settings → Security, each in its own section.
 export function RefreshingSection({ settings: stored, onSaved }: SectionProps) {
   const id = useId()
   const { settings, save, error } = useSettingsSave(stored, onSaved)
   // changed is the setting changed last, beside which a refusal shows.
-  const [changed, setChanged] = useState<IntervalKind | 'watchPushes' | 'security'>('inbox')
+  const [changed, setChanged] = useState<IntervalKind | 'watchPushes'>('inbox')
 
   const choose = (kind: IntervalKind, seconds: number) => {
     setChanged(kind)
@@ -99,11 +100,6 @@ export function RefreshingSection({ settings: stored, onSaved }: SectionProps) {
     const refresh: Settings['refresh'] = { ...settings.refresh, [kind]: seconds }
 
     void save({ refresh }, () => setRefreshInterval(kind, seconds))
-  }
-
-  const sweep = (sweepInterval: number) => {
-    setChanged('security')
-    void save({ security: { ...settings.security, sweepInterval } }, () => setSecuritySweepInterval(sweepInterval))
   }
 
   const watch = (watchPushes: boolean) => {
@@ -148,31 +144,6 @@ export function RefreshingSection({ settings: stored, onSaved }: SectionProps) {
             </SettingRow>
           )
         })}
-        {settings.security.enabled && (
-          <SettingRow
-            label="Security alerts"
-            controlId={`${id}-security`}
-            description="The open Dependabot, code scanning, and secret scanning alerts of your clones and pinned repositories, read again from GitHub: about a point for every 50 repositories, and the scanning reads free while nothing changed. Check now on the Security tab reads them at once."
-            error={changed === 'security' ? error : ''}
-          >
-            <select
-              id={`${id}-security`}
-              value={settings.security.sweepInterval}
-              aria-describedby={`${id}-security-help`}
-              onChange={(e) => {
-                sweep(Number(e.target.value))
-              }}
-              className="rounded-md border border-border bg-surface px-2 py-1 text-sm"
-            >
-              {settings.securitySweepChoices.map((seconds) => (
-                <option key={seconds} value={seconds}>
-                  {everyWords(seconds)}
-                  {seconds === securitySweepDefault ? ' (default)' : ''}
-                </option>
-              ))}
-            </select>
-          </SettingRow>
-        )}
       </Group>
       <Note>A change applies at once: a refresh already due under the new interval starts straight away.</Note>
       <SectionIntro title="Pushes from this Mac">

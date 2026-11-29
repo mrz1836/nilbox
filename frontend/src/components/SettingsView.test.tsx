@@ -1555,6 +1555,66 @@ describe('SettingsView Labs and Autopilot (beta)', () => {
     )
   })
 
+  it('shows the Security section, marked Beta, after Autopilot’s only while Security alerts (beta) is on', async () => {
+    const { onSaved } = renderSettings({ section: 'labs' })
+
+    expect(sections()).not.toContain('Security')
+    expect(within(screen.getByRole('region', { name: 'Labs' })).getAllByRole('switch')).toHaveLength(2)
+
+    await userEvent.click(screen.getByRole('switch', { name: 'Security alerts (beta)' }))
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledWith(
+        expect.objectContaining({ security: expect.objectContaining({ enabled: true }) as unknown }),
+      )
+    })
+
+    const nav = within(screen.getByRole('navigation', { name: 'Settings sections' }))
+    expect(
+      within(nav.getByRole('group', { name: 'Security' }))
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Security'])
+    expect(sections().indexOf('Security')).toBe(sections().indexOf('Autopilot') + 1)
+    expect(
+      within(screen.getByRole('region', { name: 'Labs' })).queryByRole('switch', { name: 'Generic secrets' }),
+    ).toBeNull()
+
+    await openSection('Security')
+
+    const region = screen.getByRole('region', { name: 'Security' })
+    expect(within(region).getByRole('heading', { level: 2, name: 'Security' }).parentElement).toHaveTextContent(
+      'SecurityBeta',
+    )
+    expect(within(region).getByRole('combobox', { name: 'Check every' })).toBeInTheDocument()
+    expect(within(region).getByRole('switch', { name: 'Generic secrets' })).toBeChecked()
+  })
+
+  it('opens Labs when asked for the Security section while Security alerts (beta) is off', () => {
+    renderSettings({ section: 'security' })
+
+    expect(screen.getByRole('region', { name: 'Labs' })).toBeInTheDocument()
+  })
+
+  it('turns from the Security section to its banners in Notifications and its prompts in Launching', async () => {
+    const s = settings()
+    const scrolled: string[] = []
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scrolled.push(this.getAttribute('data-setting') ?? '')
+    })
+    renderSettings({ section: 'security', current: { ...s, security: { ...s.security, enabled: true } } })
+
+    await userEvent.click(screen.getByRole('button', { name: /^Open Notifications/ }))
+
+    expect(screen.getByRole('region', { name: 'Notifications' })).toBeInTheDocument()
+    expect(scrolled).toContain('Security alerts')
+
+    await openSection('Security')
+    await userEvent.click(screen.getByRole('button', { name: /^Open Launching/ }))
+
+    expect(screen.getByRole('region', { name: 'Launching' })).toBeInTheDocument()
+    expect(scrolled).toContain('Prompt for Dependabot alerts')
+  })
+
   it('opens Labs, where Autopilot is turned on, when asked for Autopilot’s section while it is off', () => {
     renderSettings({ section: 'autopilot', current: autopilotOff() })
 

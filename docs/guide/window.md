@@ -306,13 +306,15 @@ your account, appearance (the theme, the text size, the size the window opens at
 [notifications](menu-bar.md) (the menu bar icon and which banners show),
 [GitHub notifications](github-notifications.md) (whether the app reads them, and when they are
 cleared), refreshing (how often the inbox, the running checks, the Release page's running checks,
-the worktrees, your GitHub notifications, and, while it is on, the Security tab's alerts are read
-again), and service status (which services
+the worktrees, and your GitHub notifications are read again), and service status (which services
 you watch, and how often they are checked); then,
 under **Inbox**, snoozing (how long the [Snooze](snooze-dismiss-pin.md) button sets an item
 aside, and what [wakes a snooze early](snooze-dismiss-pin.md#waking-a-snooze-early)), cards (the labels the
 [cards](inbox-cards.md) leave out), and reviewing (the merge method and your
-[review replies](prompts.md#review-replies)); under **Agents**, in the order you set them up,
+[review replies](prompts.md#review-replies)); under **Autopilot** and **Security**, while each is
+on in Labs, its own section (the [Security section](security-alerts.md#settings--security): how
+often its sweep reads, Generic secrets, what the last sweep read and couldn't, with **Check now**,
+and the way to its banners and default prompts); under **Agents**, in the order you set them up,
 repositories (the clone root, the other [repository locations](launching-a-session.md#repository-locations), and the
 [launch defaults](launch-defaults.md) for orgs and repositories), [coding agents and
 profiles](agents-and-profiles.md), launching ([the
@@ -325,9 +327,8 @@ shell](launching-a-session.md)), trust (the [trusted bots](outside-contributors.
 merging](worktrees-view.md), which branches go with them, and protected branches); under
 **Tools**, [integrations](tools.md) (mage-x, go-pre-commit, and
 Scripts); **Labs**, the parts still being built, each off until you turn it on
-([Autopilot (beta)](autopilot/README.md), whose own section, under **Autopilot**, shows only while it
-is on, and [Security alerts (beta)](security-alerts.md), with **Generic secrets** beside it while
-it is on); back up and restore ([your whole setup in one file](backing-up.md)); and the app's
+([Autopilot (beta)](autopilot/README.md) and [Security alerts (beta)](security-alerts.md), each a
+switch and its one line, whose own section shows only while it is on); back up and restore ([your whole setup in one file](backing-up.md)); and the app's
 version. Each change is saved as you make it, except the clone root, which its **Save**
 button saves (or **Choose…**, as soon as it picks a folder), and launch defaults, which are saved
 with theirs. Escape or the back arrow returns to the view you came from.
