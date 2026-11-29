@@ -19,6 +19,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/launcher"
 	"github.com/mrz1836/nilbox/internal/launcher/terminal"
 	"github.com/mrz1836/nilbox/internal/manifests"
+	"github.com/mrz1836/nilbox/internal/menubar"
 	prefsstore "github.com/mrz1836/nilbox/internal/prefs"
 	"github.com/mrz1836/nilbox/internal/prompts"
 	"github.com/mrz1836/nilbox/internal/repo"
@@ -164,6 +165,11 @@ func TestTheBlastRadiusHoldsNoNullLists(t *testing.T) {
 	j := slices.IndexFunc(view.Open[i].Rows, func(r secalerts.Row) bool { return r.Blast != nil })
 	require.GreaterOrEqual(t, j, 0, "the clone with no alert has a row")
 	assert.Equal(t, key, view.Open[i].Rows[j].Blast.Key)
+
+	menu := securityMenu(view)
+	k := slices.IndexFunc(menu.Cards, func(c menubar.SecurityCard) bool { return c.Key == "dependabot:"+radiusGHSA })
+	require.GreaterOrEqual(t, k, 0, "the menu bar's Security group lists the card its row with no alert asks on")
+	assert.Contains(t, menu.Cards[k].Repos, boundOwner+"/"+boundRepo)
 
 	open, err := security.OpenAlert(t.Context(), key)
 	require.NoError(t, err)
