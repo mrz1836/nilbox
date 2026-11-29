@@ -70,7 +70,8 @@ couldn't update, one another pull request bumps, merges waiting for GitHub (one 
 after a day); code scanning alerts with a fix running in its worktree, a fix's pull request open,
 and one merged waiting for the next analysis; a leaked secret still active, one inactive whose
 fix merged, to resolve on GitHub, and a generic one; and a list GitHub refuses and one it
-refuses for want of a scope, so the tab says what it can't read; and, from the clones alone, a
+refuses for want of a scope, so the tab says what it can't read, and secret scanning only a
+repository's admins see, said quietly; and, from the clones alone, a
 Go advisory's blast radius: a clone with no alert that requires a version the advisory covers,
 and one behind an alert GitHub closed (with the switch off as they go in, Check now once after
 turning it on shows that one). They are kept in a database of

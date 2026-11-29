@@ -116,7 +116,8 @@ own, for `magex inspect:security` (the `security` command, `samples=on` or `off`
 seven repositories in neutral names (Dependabot, code scanning, the default secret list, and the
 generic secrets), the fixes launched and the session running in one's worktree, the inbox's pull
 requests that relate, and the clones' Go requirements (`addRadius`: a clone with Dependabot's
-alerts off that requires a version the sample `golang.org/x/net` advisory covers, and one whose
+alerts off, whose secret scanning only its admins see, that requires a version the sample
+`golang.org/x/net` advisory covers, and one whose
 alert of the YAML advisory only the samples' first read lists, so the next finds it closed and
 the clone behind), and stands in for secalerts' `GitHub`, `Repos`, `Sessions`, `Items`, and
 `Manifests` with them. Putting them in opens a fresh database in the inspector's folder
