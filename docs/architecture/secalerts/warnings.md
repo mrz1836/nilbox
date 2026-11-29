@@ -1,0 +1,54 @@
+# What can't be read, and hiding it
+
+[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`internal/secalerts`](README.md) · Code: [`status.go`](../../../internal/secalerts/status.go), [`warnings.go`](../../../internal/secalerts/warnings.go) · See also: [The security reads](../budget-and-github.md#security-alerts), [the Security tab](../frontend/security-tab.md)
+
+The status says what the sweeps couldn't read, never as clean (`Status.Unreadable`, `Scopes`).
+Two things keep that from becoming noise the user can do nothing about.
+
+## Where only admins see secret scanning
+
+GitHub shows a repository's secret scanning alerts to its admins (and to the people its
+organization lets see them, such as security managers), and answers anyone else's read with a
+404 or a 403, which the client reads as refused. So the Dependabot read, which asks every
+repository in the set every sweep, also asks the viewer's access to it (`viewerPermission` on the
+repository's fragment: [The security reads](../budget-and-github.md#security-alerts)), and
+`dependabotCap` keeps it on the repository's Dependabot row (`security_repo_caps.viewer_permission`,
+migration `0121_security_permission.sql`, `Permission`: `admin`, `maintain`, `write`, `triage`,
+`read`, or unknown, `permissionOf` mapping GitHub's word, anything else unknown), whenever GitHub
+resolved the repository; one it couldn't keeps the last access read.
+
+A secret scanning list, the default one or the generic secrets', whose last read was refused on
+a repository whose access is known and isn't `admin` (`adminOnly`) is then expected: the status
+lists it apart (`Status.AdminOnly`), never among `Unreadable`, so the page raises no warning for
+it, and every row of that repository says so (`Row.AdminOnly`, the generic secrets' only while
+their switch is on), while `ListStatus.Unreadable` still counts it: what is open there isn't
+known, and is never read as none. Its read keeps the one-day backoff of any refused read
+(`RefusedFor`) rather than being skipped, since someone who isn't an admin may be let see the
+alerts. A repository whose access no read said, an admin's refusal, a refusal for want of a
+scope, and code scanning (whose alerts GitHub shows to anyone with write access, so another rule
+than secret scanning's) all stay warnings.
+
+## Hiding a warning
+
+Each warning has a key made of everything it says (`Unreadable.Key`: its repository, list, how
+the read went, and GitHub's words; `ScopeProblem.Key`: its kind, scopes, command, and words;
+`warningKey`, a kind's prefix and half a SHA-256 in hex), so a warning whose state or words
+change has another key. The bound `SetWarningsHidden(ctx, keys, hidden)` hides those keys on this
+Mac, or shows them again, and returns the status, each warning marked `Hidden` and counted in
+`Status.Hidden`: it writes the keys kept under `security.view.hiddenWarnings` (`KeyHiddenWarnings`,
+a list of strings, which secalerts alone writes, as it writes the tab's order) and reads them back
+in one transaction (`keepHidden`), keeping only the keys of warnings raised now; a key that isn't
+a warning's is refused (`ErrBadWarning`), and nothing is stored. Each full or timed sweep forgets
+the keys of the warnings no longer raised (`forgetHidden`), so a list that read and then failed
+the same way shows its warning again; a source standing in forgets none, the keys being the
+user's. Hidden keys that can't be read are logged, and every warning shows. GitHub never hears.
+
+## Tests
+
+`warnings_test.go` maps every access, keeps it on the Dependabot row across a repository GitHub
+couldn't resolve, tells an admin's, a writer's, a reader's, and an unknown access's secret
+scanning refusal apart (and code scanning's), shows a row's `AdminOnly`, hides a warning across a
+restart and shows it again once its list read and failed again or GitHub's words changed, hides
+the scope warning and shows them all again, and refuses what isn't a key; `internal/github`'s
+`TestSecurityAlertsReadTheViewersAccessWhateverTheAlertsSay` reads the access from each kind of
+answer.

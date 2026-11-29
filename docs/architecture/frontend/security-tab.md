@@ -26,7 +26,11 @@ first paint never pays for it: a header with the sweep's last read and Check now
 what held or stopped it), How to read, and the order at its right, `Segmented` with Level, Recent,
 Repo, and Org (`sortChoices`), whose change calls `SetSortOrder` and shows the view it answers;
 then what the sweep couldn't read (`Readability`: each repository's list the last read didn't
-list, never as clean, and each scope GitHub refused, with its `gh auth refresh` command); the
+list, never as clean, and each scope GitHub refused, with its `gh auth refresh` command, each with
+a Hide that keeps it hidden on this Mac until what it says changes, through `SetWarningsHidden`,
+whose answer the status shows at once; a quiet "2 hidden · Show" that shows them all again; and,
+quietly, under the box, where secret scanning isn't read because GitHub shows it to admins alone,
+`adminOnlyLine`, never a warning: [what can't be read](../secalerts/warnings.md)); the
 three lists as `Tabs`, each counting its cards (Go's lists, the same whatever the order), "3 of 8"
 while the filter narrows the one shown, its matches counted in the same cards (a card the Repo and
 Org orders show on several repositories once); and the list's sections (`view.shown`), each under
@@ -64,10 +68,16 @@ GitHub, or a toast says so; with the tab off, a toast says where to turn it on.
 `SecurityCard.tsx`'s `SecurityCardView` is the inbox card's anatomy: the edge (`cardEdge`, the
 inbox's `edgeBar`) in the color of whose move it is, the user's while a row asks (to do,
 Dependabot couldn't, a secret to resolve), an agent's, blue, while one is on it and none asks,
-someone else's otherwise; the title with its chips (`parts.tsx`: severity, kind, development
-only, and for a secret its validity and where it leaked); one line of why (`cardLine`: what fixes
-it, its severity, the patched version, and each state counted, "10 repositories: 3 fixing, 1 PR
-open, 2 Dependabot PRs, 4 to do."); the track (`SecurityTrack`, the inbox's `StateTrack`'s look,
+someone else's otherwise; the title, a button (`aria-expanded`, Enter and Space, a focus ring,
+the inbox title's hover) that unfolds every row's drawer and folds them again, with its chips
+(`parts.tsx`: severity, kind, development only, and for a secret its validity and where it
+leaked), which describe the card to a screen reader (`aria-describedby`), and its GHSA ID, or a
+code scanning rule's ID, a button that opens the advisory's page, or the rule's alert's page, on
+GitHub (`cardIdLink`); one line (`cardLine`) that says each fact once, never what a chip says:
+what fixes it (an advisory's package and the version that fixes it, "golang.org/x/net · fixed in
+0.31.0"; a rule's tool and short name, "CodeQL · clear-text-logging"; where a secret is), and,
+only on a card of more than one row, each state counted ("10 repositories: 3 fixing, 1 PR open,
+2 Dependabot PRs, 4 to do"), never naming a single row's repository; the track (`SecurityTrack`, the inbox's `StateTrack`'s look,
 from `cardTrack`: someone on it, a pull request open, merged and waiting, each step done once
 every row passed it, a cross while one's checks fail, held while a secret waits to be resolved);
 the next move (`nextMove`: Fix… while a row is to do and the Fix dialog can open, Resolve on
@@ -104,13 +114,20 @@ it can't read. How to read's sample card holds such a row.
 `SecurityRow.tsx`'s `SecurityRowLine` is a repository's row, as the Worktrees view's rows are: its
 state, its repository (pinned marked, **Not cloned** with **Clone it** for a pinned repository
 without a clone, which calls the launcher's `CloneRepo` and says where it went), what is
-happening there in a few words, **Can't be read** while its list's last read didn't list it,
-**Still waiting after a day**, its newest alert's age, and the chevron, whose → and ← unfold and
-fold it and ↑ ↓ move between rows. Its drawer lists every context that applies (`contextLine`:
+happening there in a few words that never repeat its state's name (`rowSaid`, `contextLine`:
+"#27 is open · checks failing", "#45 to 0.31.0", "#123 merged · waiting for GitHub", "Fixed on
+GitHub"; for one to do, where its alert is, but a leaked secret's, whose card's line says it),
+**Can't be read** while its list's last read didn't list it, **Still waiting after a day**, its
+newest alert's age, and the chevron, whose → and ← unfold and fold it and ↑ ↓ move between rows,
+and whose Enter and Space do. A click anywhere on the row unfolds or folds it, as the Worktrees
+view's rows do (the same rules: never a click on a control in it, a button, a link, the session's
+pill or Fix checks, `data-row-controls`; nor one that ends a drag across its text, or closes a
+menu), its drawer outside that hit target. Its drawer lists every context that applies (`contextLine`:
 the session, the routine, the fix's pull request, Dependabot's with its checks and auto-merge,
 the bump, the merge waiting, Dependabot couldn't, snoozed, dismissed), each with its pull
 request's link (the review sheet while the inbox holds it, else GitHub: `openPullWith`), what
-GitHub didn't list, Resolve on GitHub, and each alert: its number, severity, where it is
+GitHub didn't list, that its secret scanning is shown to admins alone (`row.adminOnly`,
+`rowAdminOnlyLine`), Resolve on GitHub, and each alert: its number, severity, where it is
 (`alertWhere`), when it was raised, what the tool said, and for a secret its validity, where it
 leaked, and the steps (`secretSteps`), never the secret; with its own Snooze and Dismiss while
 open, Bring back while it is set aside by its own triage (`ownTriage`; one set aside with its
@@ -221,11 +238,12 @@ tab's share of GraphQL and REST in one line once it spent something (`securitySh
 
 ## Tests
 
-`lib/security.test.ts` and `lib/securityFilter.test.ts` test the words, the edge, the track, the
-lookups, every filter key, and a row the clones alone raise, and `lib/securityFix.test.ts` the Fix
+`lib/security.test.ts` and `lib/securityFilter.test.ts` test the words (each fact said once),
+the edge, the track, the lookups, every filter key, a row the clones alone raise, and the lines
+of what can't be read, and `lib/securityFix.test.ts` the Fix
 dialog's rules, such a row's key and its clone behind held;
 `SecurityView.test.tsx` the lists, the order, triage with Undo, the empty state, what can't be
-read, the filter, a card asked for, Clone it, How to read, the Fix dialog opening (from the Repo
+read, its warnings hidden and shown again (the scope's too), the admins-only line, the filter, a card asked for, Clone it, How to read, the Fix dialog opening (from the Repo
 order too), Fix checks, a row as its fix moves from its session to gone, and Check now;
 `FixDialog.test.tsx` the ticks and their reasons, the prompt filter, the profiles summed up, the
 count on the button, the launches in turn with their alerts (the second waiting for the first), a
@@ -233,8 +251,10 @@ hold, a busy clone, and a failed clone on their rows, the batch stopped by closi
 the rows that didn't start opened again, a fix left unrecorded, mixed agents with and without one
 chosen, a repository cloned first, the preview, the secret's revoke box in each validity, and a
 row with no alert launched by its own key beside a clone behind held; `SecurityCard.test.tsx` the
-card's anatomy, every row's context in its drawer, and the rows the clones alone raise, their
-drawer, the card's word on the clones, and a card of one such row with no triage of its own; `SecurityChip.test.tsx`, `card/CompactRow.test.tsx`, and `review/ReviewHeader.test.tsx` the chip; `LabsSection.test.tsx`
+card's anatomy, every row's context in its drawer, the rows the clones alone raise, their
+drawer, the card's word on the clones, a card of one such row with no triage of its own, the
+title unfolding every drawer (by keyboard too), the GHSA and rule IDs opening GitHub, a row
+unfolding from a click on it but never from a control or a drag, and a row's admins-only line; `SecurityChip.test.tsx`, `card/CompactRow.test.tsx`, and `review/ReviewHeader.test.tsx` the chip; `LabsSection.test.tsx`
 and `RefreshingSection.test.tsx` the settings; `useSecurity.test.tsx` the reads; and
 `App.security.test.tsx` the tab, its badge, the menu bar's and a banner's card, the chip's, and Fix
 checks found by its item.

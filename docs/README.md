@@ -184,6 +184,7 @@ before changing it.
 | [`internal/milestones`](architecture/milestones.md)  | The log of the inbox at nil: the streak, the achievements, and confetti at most once a day    |
 | [`internal/secalerts`](architecture/secalerts/README.md)    | The Security tab's alerts (Labs): the sweep, the capability cache, the cards, triage, and fixes |
 | [The blast radius](architecture/secalerts/blast-radius.md) | A Go advisory's other clones that require a version it covers, from the clones alone   |
+| [What can't be read, and hiding it](architecture/secalerts/warnings.md) | Secret scanning only admins see, and the page's warnings hidden on this Mac |
 | [`internal/notify`](architecture/notify.md)          | The app's own notifications: the history, gathering, and the native banners           |
 | [`internal/notifyprefs`](architecture/notifyprefs.md) | The notification kinds, and their banner switches                                        |
 

@@ -5,6 +5,7 @@
 **In this folder:**
 
 - [The blast radius](blast-radius.md)
+- [What can't be read, and hiding it](warnings.md)
 
 `internal/secalerts/` is the Security tab's core, behind a Labs switch that is off on every
 install: it reads every open Dependabot, code scanning, and secret scanning alert on the
@@ -197,9 +198,10 @@ showing, never closed.
   the secret's type, location, and validity; never a secret), `dependabot_pr` and
   `dependabot_error` (JSON objects, NULL for none), `html_url`, GitHub's `created_at` and
   `updated_at`, and `first_seen_at` and `last_seen_at`.
-- `security_repo_caps`: one row per repository and list, as above, plus `cloned`, and
+- `security_repo_caps`: one row per repository and list, as above, plus `cloned`,
   `first_listed_at`, when a read first listed the list there, NULL while none has, which tells
-  a first read (below).
+  a first read (below), and, on the Dependabot row, `viewer_permission`
+  (`0121_security_permission.sql`; [what can't be read](warnings.md)).
 - `security_fixes`: a fix launched for a card on a repository (its kind, group, and, for a
   secret's card, the alert's number), its task branch and worktree (the folder the launch made,
   which the rows find its session by), when it launched, its pull request once the sweep found
@@ -499,9 +501,11 @@ Bound through `boundOptions`, each result's lists never nil (`internal/core/boun
   repositories, code scanning on 79, secret scanning on 61. Nothing open."*), `Learned` (its first
   sentence alone, without the alerts open, which the tab's empty list says), `Lists` (each list's `Enabled`,
   `Disabled`, `Unknown`, `Unreadable` counts, the generic secrets' only while their switch is on),
-  `Unreadable` (the rows whose last read didn't list), `Scopes` (`ScopeProblem`: the kind, the
-  scopes, the command, GitHub's words), and `HeldUntil`. After a restart, `SweptAt` is the newest
-  read stored until a sweep ends.
+  `Unreadable` (the rows whose last read didn't list), `AdminOnly`, `Scopes` (`ScopeProblem`: the
+  kind, the scopes, the command, GitHub's words), `Hidden`, and `HeldUntil` ([what can't be
+  read](warnings.md)). After a restart, `SweptAt` is the newest read stored until a sweep ends.
+- `SetWarningsHidden(ctx, keys, hidden) (Status, error)`: hides the page's warnings on this Mac,
+  or shows them again ([what can't be read](warnings.md)).
 - `CheckNow(ctx) (Status, error)`: a full sweep, then the status; nothing while the switch is off.
 - `Snooze(ctx, targets, days)`, `Dismiss(ctx, targets)`, `Restore(ctx, targets) (View, error)`.
 - `SetSortOrder(ctx, order) (View, error)`: keeps the tab's order (above), returning the view in it.
@@ -518,10 +522,11 @@ Bound through `boundOptions`, each result's lists never nil (`internal/core/boun
 The view's `Badge`, each card's `States` and `Asks`, and each row's `State`, `Context`, `Lines`,
 and `StillWaiting` are the rows' context (above); a row's `Lines` and a card's `States` are never
 nil, and a context's parts are null when they don't apply. A card's `Blast` and a row's `Blast`
-are the blast radius's, null for the rest, their lists never nil.
+are the blast radius's, null for the rest, their lists never nil; a row's `AdminOnly` is never
+nil.
 
 The closed sets are named string types, all their constants in `enums.go`: `Kind`, `Severity`,
-`List`, `Capability`, `Read`, `Scope`, `Validity`, `PullState`, `TargetOf`, `RowState`,
+`List`, `Capability`, `Read`, `Permission`, `Scope`, `Validity`, `PullState`, `TargetOf`, `RowState`,
 `RelatedBy`, `NoticeKind`, and `SortOrder`.
 
 `event.SecurityUpdated` (`security:updated`, registered in `main_desktop.go`) tells the window
