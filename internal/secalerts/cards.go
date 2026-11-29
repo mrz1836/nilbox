@@ -190,6 +190,11 @@ type Row struct {
 	// raise (Blast).
 	Alerts []Alert `json:"alerts"`
 
+	// AdminOnly are the repository's secret scanning lists (the default one, and the generic
+	// secrets' while their switch is on) GitHub refused where the viewer isn't an admin:
+	// GitHub shows them to admins alone, so what is open there isn't known, never none.
+	AdminOnly []List `json:"adminOnly"`
+
 	// Blast is a row no alert of GitHub's is behind, which the clones alone raise on a Go
 	// advisory's card: a repository with no open alert of it whose clone requires its
 	// package at a version it covers, its key for a fix's launch and each go.mod that does;
@@ -389,7 +394,9 @@ func (s *Service) view(ctx context.Context) (View, counts, error) {
 		return empty, counts{}, err
 	}
 
-	view, n := placeCards(alerts, placing{caps: caps, triage: triage, rules: rules, now: now, facts: facts, radii: radii})
+	view, n := placeCards(alerts, placing{
+		caps: caps, triage: triage, rules: rules, now: now, facts: facts, radii: radii, generic: cfg.GenericSecrets,
+	})
 	view.Enabled, view.Order, view.Shown, view.Samples = true, order, showView(view, order), s.sample
 
 	s.rememberRelated(facts.related)
@@ -483,6 +490,28 @@ type placing struct {
 	// raise, which join their card in the place radiusAt says (radiusPlaces).
 	radii    map[string]cardRadius
 	radiusAt map[string]place
+
+	// generic is the Generic secrets switch, which decides whether the generic secrets'
+	// list is one a row says only admins see.
+	generic bool
+}
+
+// adminOnlyOf are r's secret scanning lists GitHub refused where the viewer isn't an admin
+// (adminOnly), by p's caps, the generic secrets' only while their switch is on; never nil.
+func (p placing) adminOnlyOf(r repo.Name) []List {
+	out := []List{}
+
+	for _, l := range []List{ListSecretScanning, ListGenericSecrets} {
+		if l == ListGenericSecrets && !p.generic {
+			continue
+		}
+
+		if c, ok := p.caps[capKey{repo: r.Key(), list: l}]; ok && adminOnly(c, p.caps) {
+			out = append(out, l)
+		}
+	}
+
+	return out
 }
 
 // triageOf returns the triage that sets a aside: its card's, when the card was set aside
@@ -651,7 +680,7 @@ func buildRow(alerts []shownAlert, at place, p placing) Row {
 	first := alerts[0]
 	row := Row{
 		Owner: first.repo.Owner, Name: first.repo.Repo, Alerts: make([]Alert, 0, len(alerts)), Read: ReadUnread,
-		Pinned: p.rules.IsPinned(first.repo),
+		Pinned: p.rules.IsPinned(first.repo), AdminOnly: p.adminOnlyOf(first.repo),
 	}
 
 	if c, ok := p.caps[capKey{repo: first.repo.Key(), list: first.list()}]; ok {

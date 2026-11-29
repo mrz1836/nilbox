@@ -26,7 +26,8 @@ import (
 // leaked secrets, one still active, one inactive whose fix merged, to resolve on GitHub,
 // and a generic one; and the clones' Go requirements, so a Go advisory's blast radius has a
 // clone with no alert that requires a version it covers (acme-org/billing, whose Dependabot
-// alerts are off) and one whose alert GitHub closed while its clone is behind
+// alerts are off, and whose secret scanning only its admins see) and one whose alert GitHub
+// closed while its clone is behind
 // (octo-user/site, whose alert only the samples' first read lists). Every time is counted
 // back from when the samples go in.
 
@@ -180,8 +181,12 @@ func (s *sampleSet) addRadius(web, api, tools, notes repo.Name) {
 	s.firstOnly[site.Key()] = true
 	s.dependabot[billing.Key()] = github.RepoAlerts{
 		Repo: billing, Read: github.AlertsListed, Enabled: github.AlertsTurnedOff, DefaultBranchOID: "0a1b2c3d4e5f",
-		Alerts: []github.DependabotAlert{}, FixPulls: map[string]github.AlertPull{},
+		ViewerPermission: "WRITE", Alerts: []github.DependabotAlert{}, FixPulls: map[string]github.AlertPull{},
 	}
+
+	// Its secret scanning alerts are its admins' alone, so GitHub's refusal is expected.
+	s.secrets[billing.Key()] = sampleList[github.SecretScanningAlert]{err: fmt.Errorf("%w: %w", github.ErrAlertsRefused,
+		&github.StatusError{StatusCode: 404, Message: "Not Found"})}
 
 	net, yaml := "golang.org/x/net", "gopkg.in/yaml.v3"
 	s.goClones = []secalerts.GoClone{
@@ -226,7 +231,7 @@ func (s *sampleSet) advisory(
 func (s *sampleSet) listDependabot(r repo.Name, alerts ...github.DependabotAlert) {
 	s.dependabot[r.Key()] = github.RepoAlerts{
 		Repo: r, Read: github.AlertsListed, Enabled: github.AlertsTurnedOn, DefaultBranchOID: "0a1b2c3d4e5f",
-		Alerts: alerts, Open: len(alerts), FixPulls: map[string]github.AlertPull{},
+		ViewerPermission: "ADMIN", Alerts: alerts, Open: len(alerts), FixPulls: map[string]github.AlertPull{},
 	}
 }
 

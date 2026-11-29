@@ -1,6 +1,9 @@
 package secalerts
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // The closed sets of the bound shapes, each a named string type whose constants are all
 // declared here, in one file, as the bindings generator needs (magex app:bindings).
@@ -134,6 +137,39 @@ const (
 // readable reports whether r leaves the list's alerts known: listed, or off.
 func (r Read) readable() bool {
 	return r == ReadUnread || r == ReadListed || r == ReadDisabled
+}
+
+// Permission is the viewer's access to a repository, as the Dependabot read last said it.
+// GitHub shows a repository's secret scanning alerts to its admins (and to the people its
+// organization lets see them), so a refused read of them where the viewer isn't an admin
+// is expected (Status.AdminOnly), never a problem to raise.
+type Permission string
+
+// The viewer's access to a repository, most first.
+const (
+	PermissionAdmin    Permission = "admin"
+	PermissionMaintain Permission = "maintain"
+	PermissionWrite    Permission = "write"
+	PermissionTriage   Permission = "triage"
+	PermissionRead     Permission = "read"
+
+	// PermissionUnknown is a repository no read has said the viewer's access to.
+	PermissionUnknown Permission = ""
+)
+
+// Permissions returns every known access, most first.
+func Permissions() []Permission {
+	return []Permission{PermissionAdmin, PermissionMaintain, PermissionWrite, PermissionTriage, PermissionRead}
+}
+
+// permissionOf maps GitHub's word for the viewer's access (ADMIN, MAINTAIN, WRITE, TRIAGE,
+// or READ, as viewerPermission names it): unknown for anything else, and for none.
+func permissionOf(word string) Permission {
+	if p := Permission(strings.ToLower(word)); slices.Contains(Permissions(), p) {
+		return p
+	}
+
+	return PermissionUnknown
 }
 
 // Scope is whether a vulnerable dependency is needed to run the code or only to develop it,

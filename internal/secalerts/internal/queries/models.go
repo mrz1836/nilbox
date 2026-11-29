@@ -36,20 +36,21 @@ type SecurityMerge struct {
 }
 
 type SecurityRepoCap struct {
-	RepoOwner     string
-	RepoName      string
-	List          string
-	Capability    string
-	CheckedAt     *time.Time
-	Etag          string
-	Read          string
-	ReadAt        *time.Time
-	FirstListedAt *time.Time
-	Problem       string
-	Scopes        string
-	Truncated     bool
-	OpenCount     int64
-	Cloned        bool
+	RepoOwner        string
+	RepoName         string
+	List             string
+	Capability       string
+	CheckedAt        *time.Time
+	Etag             string
+	Read             string
+	ReadAt           *time.Time
+	FirstListedAt    *time.Time
+	Problem          string
+	Scopes           string
+	Truncated        bool
+	OpenCount        int64
+	Cloned           bool
+	ViewerPermission string
 }
 
 type SecurityTriage struct {

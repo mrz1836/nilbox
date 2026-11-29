@@ -147,6 +147,9 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		"secalerts.Service.Dismiss": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Security.Dismiss(ctx, []secalerts.Target{{Of: secalerts.TargetAlert, Key: boundSecretAlert}})
 		},
+		"secalerts.Service.SetWarningsHidden": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Security.SetWarningsHidden(ctx, []string{}, true)
+		},
 		"secalerts.Service.SetSortOrder": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Security.SetSortOrder(ctx, secalerts.SortOrg)
 		},

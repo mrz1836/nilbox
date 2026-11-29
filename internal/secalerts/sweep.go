@@ -248,6 +248,8 @@ func (r *sweepRun) doAll(ctx context.Context) error {
 		return err
 	}
 
+	r.s.forgetHidden(ctx, r.cfg.GenericSecrets)
+
 	return failure
 }
 
@@ -514,14 +516,19 @@ func (r *sweepRun) storeDependabot(
 	return changed, nil
 }
 
-// dependabotCap is c, name's Dependabot row, as answer a, read at now, leaves it: listed
-// alerts, or GitHub saying they are on, turn the list on; GitHub saying they are off, with
+// dependabotCap is c, name's Dependabot row, as answer a, read at now, leaves it, with the
+// viewer's access to the repository whenever GitHub resolved it: listed alerts, or GitHub
+// saying they are on, turn the list on; GitHub saying they are off, with
 // none listed, turns it off, a read that says so (ReadDisabled), the alerts stored before
 // kept showing; a setting GitHub wouldn't say, with none listed, and a repository it
 // couldn't read leave the capability as it was.
 func dependabotCap(c capRow, name repo.Name, a github.RepoAlerts, listed bool, now time.Time) capRow {
 	c.repo, c.list, c.readAt, c.etag, c.scopes = name, ListDependabot, &now, "", []string{}
 	c.problem, c.truncated, c.open = a.Problem, false, 0
+
+	if a.Read != github.AlertsRepoNotFound {
+		c.permission = permissionOf(a.ViewerPermission)
+	}
 
 	switch a.Read {
 	case github.AlertsListed:

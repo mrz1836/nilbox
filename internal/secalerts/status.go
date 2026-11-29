@@ -46,13 +46,24 @@ type Status struct {
 	Lists []ListStatus `json:"lists"`
 
 	// Unreadable are the repositories' lists the last read couldn't list: refused, not
-	// found, refused for want of a scope, or failed, by repository and list. Their rows
-	// show the alerts last listed, never none.
+	// found, refused for want of a scope, or failed, by repository and list, each one the
+	// user hid on this Mac marked so (Hidden). Their rows show the alerts last listed,
+	// never none.
 	Unreadable []Unreadable `json:"unreadable"`
 
+	// AdminOnly are the repositories' secret scanning lists (the default one and the
+	// generic secrets') GitHub refused where the viewer isn't an admin: GitHub shows them to
+	// admins, so they are expected, never a problem to raise, but never read as clean either.
+	// Unreadable leaves them out.
+	AdminOnly []Unreadable `json:"adminOnly"`
+
 	// Scopes are the kinds turned off for want of a scope, with the command that grants
-	// one, by kind.
+	// one, by kind, each one the user hid marked so.
 	Scopes []ScopeProblem `json:"scopes"`
+
+	// Hidden is how many of Unreadable and Scopes the user hid on this Mac
+	// (SetWarningsHidden); each comes back once what it says changes.
+	Hidden int `json:"hidden"`
 
 	// HeldUntil is when the REST budget the code and secret scanning reads waited for
 	// refills, as RFC 3339, "" when the last sweep waited for none.
@@ -70,23 +81,29 @@ type ListStatus struct {
 }
 
 // Unreadable is one repository's list the last read couldn't list, how it went, and
-// GitHub's words.
+// GitHub's words; the key a warning of it is hidden by (Key, which changes with any of
+// them), and whether the user hid it.
 type Unreadable struct {
 	Owner   string `json:"owner"`
 	Name    string `json:"name"`
 	List    List   `json:"list"`
 	Read    Read   `json:"read"`
 	Problem string `json:"problem"`
+	Key     string `json:"key"`
+	Hidden  bool   `json:"hidden"`
 }
 
 // ScopeProblem is a kind turned off because GitHub refused a read of it for want of a
 // scope: the scopes it takes the read with, any one of them, the command that grants the
-// one to ask for, and GitHub's words. Check now asks again once it is granted.
+// one to ask for, and GitHub's words. Check now asks again once it is granted. Key and
+// Hidden are as an Unreadable's.
 type ScopeProblem struct {
 	Kind    Kind     `json:"kind"`
 	Scopes  []string `json:"scopes"`
 	Command string   `json:"command"`
 	Problem string   `json:"problem"`
+	Key     string   `json:"key"`
+	Hidden  bool     `json:"hidden"`
 }
 
 // Status returns how the sweep stands. It asks GitHub nothing.
@@ -132,6 +149,7 @@ func (s *Service) status(ctx context.Context) (Status, error) {
 	out.HeldUntil = zeroOrFormat(heldUntil)
 
 	describeCaps(&out, caps, cfg.GenericSecrets)
+	markHidden(&out, s.hiddenWarnings(ctx))
 
 	if swept.IsZero() {
 		swept = lastRead(caps)
@@ -164,11 +182,11 @@ func (s *Service) CheckNow(ctx context.Context) (Status, error) {
 
 // emptyStatus is the status with every list empty.
 func emptyStatus() Status {
-	return Status{Lists: []ListStatus{}, Unreadable: []Unreadable{}, Scopes: []ScopeProblem{}}
+	return Status{Lists: []ListStatus{}, Unreadable: []Unreadable{}, AdminOnly: []Unreadable{}, Scopes: []ScopeProblem{}}
 }
 
-// describeCaps fills in out's repositories, lists, unreadable lists, and scope problems
-// from caps, the generic secrets' only while generic is on.
+// describeCaps fills in out's repositories, lists, unreadable lists (those only admins see
+// apart), and scope problems from caps, the generic secrets' only while generic is on.
 func describeCaps(out *Status, caps map[capKey]capRow, generic bool) {
 	repos := map[string]bool{}
 	byList := map[List]*ListStatus{}
@@ -183,11 +201,7 @@ func describeCaps(out *Status, caps map[capKey]capRow, generic bool) {
 		repos[key.repo] = true
 
 		if st, ok := byList[c.list]; ok && countCap(st, c) {
-			out.Unreadable = append(out.Unreadable, Unreadable{
-				Owner: c.repo.Owner, Name: c.repo.Repo, List: c.list, Read: c.read, Problem: c.problem,
-			})
-
-			noteScope(scopes, c)
+			noteUnreadable(out, scopes, c, caps)
 		}
 	}
 
@@ -200,9 +214,42 @@ func describeCaps(out *Status, caps map[capKey]capRow, generic bool) {
 	for _, k := range Kinds() {
 		if p, ok := scopes[k]; ok {
 			p.Command = refreshCommand(p.Scopes)
+			p.Key = scopeKey(*p)
 			out.Scopes = append(out.Scopes, *p)
 		}
 	}
+}
+
+// noteUnreadable adds c, one repository's row its last read couldn't list, to out: among
+// the lists only admins see, when GitHub refused it where the viewer isn't one (adminOnly),
+// else among the warnings, with its kind's scope problem when it is one.
+func noteUnreadable(out *Status, scopes map[Kind]*ScopeProblem, c capRow, caps map[capKey]capRow) {
+	u := Unreadable{Owner: c.repo.Owner, Name: c.repo.Repo, List: c.list, Read: c.read, Problem: c.problem}
+	u.Key = unreadableKey(u)
+
+	if adminOnly(c, caps) {
+		out.AdminOnly = append(out.AdminOnly, u)
+
+		return
+	}
+
+	out.Unreadable = append(out.Unreadable, u)
+
+	noteScope(scopes, c)
+}
+
+// adminOnly reports c, one repository's row, a secret scanning list (the default one or the
+// generic secrets') GitHub refused where the Dependabot read, by caps, says the viewer
+// isn't an admin: GitHub shows those to admins, so its refusal is expected. One whose
+// access no read has said, and every other refusal, stays a problem to raise.
+func adminOnly(c capRow, caps map[capKey]capRow) bool {
+	if c.list.Kind() != KindSecretScanning || c.read != ReadRefused {
+		return false
+	}
+
+	p := caps[capKey{repo: c.repo.Key(), list: ListDependabot}].permission
+
+	return p != PermissionUnknown && p != PermissionAdmin
 }
 
 // shownLists are the lists the status describes, in order: every one, but the generic

@@ -171,11 +171,11 @@ func TestASweepReadsEveryRepositoryAndGroupsItsAlertsByWhatFixesThem(t *testing.
 			Owner: "octo-org", Name: "example-repo", List: ListDependabot, Read: ReadRefused,
 			Problem: st.Unreadable[3].Problem,
 		},
-	}, st.Unreadable, "a repository whose alerts can't be read says so, never shows clean")
+	}, unkeyed(st.Unreadable), "a repository whose alerts can't be read says so, never shows clean")
 	require.Len(t, st.Scopes, 1)
 	assert.Equal(t, ScopeProblem{
 		Kind: KindDependabot, Scopes: []string{"repo"}, Command: "gh auth refresh -s repo", Problem: st.Unreadable[2].Problem,
-	}, st.Scopes[0], "the scope GitHub's words name, and the command that grants it")
+	}, unkeyedScope(st.Scopes[0]), "the scope GitHub's words name, and the command that grants it")
 
 	busy := r.capOf(t, name("octo-user", "busy-repo"), ListDependabot)
 	assert.True(t, busy.truncated)
@@ -469,7 +469,7 @@ func TestAScopeRefusalTurnsOffTheListWhereItWasRefusedUntilCheckNow(t *testing.T
 	assert.Equal(t, ScopeProblem{
 		Kind: KindSecretScanning, Scopes: []string{"repo", "security_events"},
 		Command: "gh auth refresh -s security_events", Problem: "Resource not accessible by personal access token",
-	}, st.Scopes[0])
+	}, unkeyedScope(st.Scopes[0]))
 
 	r.clock.Advance(time.Hour)
 	r.sweep(t)

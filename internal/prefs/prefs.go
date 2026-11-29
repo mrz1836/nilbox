@@ -49,7 +49,9 @@
 //     where it opens again.
 //   - secalerts writes security.view.*: security.view.sort, the order the Security tab
 //     lists its cards in (Level, Recent, Repo, or Org), which it writes and reads back in
-//     one transaction as the user chooses it.
+//     one transaction as the user chooses it; and security.view.hiddenWarnings, the keys of
+//     the page-level warnings the user hid on this Mac, which it also forgets once their
+//     warnings are no longer raised.
 //   - milestones writes milestones.*: milestones.log, the log of the inbox reaching nil
 //     (the streak, the best one, how many nils the user earned, the achievements unlocked,
 //     and the last day confetti flew on its own).

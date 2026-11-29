@@ -255,6 +255,8 @@ func TestTheSampleAlertsShowEveryKindAndStateAskingGitHubNothing(t *testing.T) {
 	status, err := r.svc.Status(t.Context())
 	require.NoError(t, err)
 	assert.Len(t, status.Unreadable, 2, "a list refused, and one refused for want of a scope")
+	require.Len(t, status.AdminOnly, 1, "and secret scanning only the repository's admins see")
+	assert.Equal(t, "billing", status.AdminOnly[0].Name)
 	require.Len(t, status.Scopes, 1)
 	assert.Equal(t, "gh auth refresh -s security_events", status.Scopes[0].Command)
 	assert.Empty(t, r.notices.all(), "the samples raise no banner and write no entry in the history")

@@ -68,7 +68,7 @@ func (q *Queries) ForgetFirstListed(ctx context.Context, list string) error {
 
 const listCaps = `-- name: ListCaps :many
 SELECT repo_owner, repo_name, list, capability, checked_at, etag, read, read_at, first_listed_at, problem, scopes,
-    truncated, open_count, cloned
+    truncated, open_count, cloned, viewer_permission
 FROM security_repo_caps
 ORDER BY repo_owner, repo_name, list
 `
@@ -99,6 +99,7 @@ func (q *Queries) ListCaps(ctx context.Context) ([]SecurityRepoCap, error) {
 			&i.Truncated,
 			&i.OpenCount,
 			&i.Cloned,
+			&i.ViewerPermission,
 		); err != nil {
 			return nil, err
 		}
@@ -124,28 +125,30 @@ SET capability = ?1,
     problem = ?7,
     scopes = ?8,
     truncated = ?9,
-    open_count = ?10
-WHERE repo_owner = ?11 AND repo_name = ?12 AND list = ?13
+    open_count = ?10,
+    viewer_permission = ?11
+WHERE repo_owner = ?12 AND repo_name = ?13 AND list = ?14
 `
 
 type SetCapReadParams struct {
-	Capability    string
-	CheckedAt     *time.Time
-	Etag          string
-	Read          string
-	ReadAt        *time.Time
-	FirstListedAt *time.Time
-	Problem       string
-	Scopes        string
-	Truncated     bool
-	OpenCount     int64
-	RepoOwner     string
-	RepoName      string
-	List          string
+	Capability       string
+	CheckedAt        *time.Time
+	Etag             string
+	Read             string
+	ReadAt           *time.Time
+	FirstListedAt    *time.Time
+	Problem          string
+	Scopes           string
+	Truncated        bool
+	OpenCount        int64
+	ViewerPermission string
+	RepoOwner        string
+	RepoName         string
+	List             string
 }
 
 // SetCapRead records how a read of one of a repository's lists went, and what it learned
-// of the list there.
+// of the list there, and of the viewer's access to the repository (” for none learned).
 func (q *Queries) SetCapRead(ctx context.Context, arg SetCapReadParams) error {
 	_, err := q.db.ExecContext(ctx, setCapRead,
 		arg.Capability,
@@ -158,6 +161,7 @@ func (q *Queries) SetCapRead(ctx context.Context, arg SetCapReadParams) error {
 		arg.Scopes,
 		arg.Truncated,
 		arg.OpenCount,
+		arg.ViewerPermission,
 		arg.RepoOwner,
 		arg.RepoName,
 		arg.List,
