@@ -359,7 +359,7 @@ export function SecurityCardView({ card, tab, actions, perRepo = false, highligh
           )
         })}
       </ul>
-      {card.blast !== null && (
+      {card.blast !== null && cardBlastLines(card.blast).length > 0 && (
         <div data-blast-card className="mt-1.5 flex flex-col gap-0.5 pl-1.5 text-xs text-muted">
           {cardBlastLines(card.blast).map((l) => (
             <p key={l}>{l}</p>

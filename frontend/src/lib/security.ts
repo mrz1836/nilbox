@@ -462,8 +462,13 @@ export function blastLine(blast: SecurityBlast): string {
 
 // cardBlastLines say what a Go advisory's card learned of the clones with no alert of it:
 // how many were checked, and those left out, the repositories with no clone, those whose
-// clone couldn't be read, and a range that can't be read, each a sentence.
+// clone couldn't be read, and a range that can't be read, each a sentence; none when no
+// clone without an alert was there to check.
 export function cardBlastLines(blast: SecurityCardBlast): string[] {
+  if (blast.checked === 0 && blast.uncloned.length === 0 && blast.unread.length === 0 && blast.rangeProblem === '') {
+    return []
+  }
+
   const names = (repos: readonly string[]) =>
     repos.length <= 3 ? repos.join(', ') : `${repos.slice(0, 3).join(', ')} and ${formatCount(repos.length - 3)} more`
 

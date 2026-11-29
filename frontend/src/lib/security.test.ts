@@ -201,6 +201,9 @@ describe('the Security tab’s words', () => {
 
   it('says what a Go advisory learned of the clones without an alert, and what it left out', () => {
     expect(
+      cardBlastLines({ readAt: '2026-11-28T09:00:00Z', checked: 0, uncloned: [], unread: [], rangeProblem: '' }),
+    ).toEqual([])
+    expect(
       cardBlastLines({ readAt: '2026-11-28T09:00:00Z', checked: 96, uncloned: [], unread: [], rangeProblem: '' }),
     ).toEqual(['Your clones without an alert: 96 checked, from origin’s default branch, no request to GitHub.'])
     expect(
