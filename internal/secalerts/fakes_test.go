@@ -521,7 +521,7 @@ func (f *fakeRepos) Clones(context.Context) (Clones, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	return Clones{Repos: slices.Clone(f.clones.Repos), Complete: f.clones.Complete}, f.err
+	return Clones{Repos: slices.Clone(f.clones.Repos), Complete: f.clones.Complete, Dirs: maps.Clone(f.clones.Dirs)}, f.err
 }
 
 func (f *fakeRepos) RepoRules(context.Context) (reporules.Rules, error) {

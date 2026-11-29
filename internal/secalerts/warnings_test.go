@@ -179,6 +179,29 @@ func TestTheListsOnlyAdminsSeeHideUntilTheirSetChanges(t *testing.T) {
 	assert.Equal(t, "other-repo", st.AdminOnly[shown].Name)
 }
 
+func TestARowNamesWhereItsCloneIs(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.repos.mu.Lock()
+	r.repos.clones.Dirs = map[string]CloneDir{
+		exampleRepo().Key(): {Path: "/Users/example/projects/example-repo", Display: "~/projects/example-repo"},
+	}
+	r.repos.mu.Unlock()
+
+	answer := withPermission("ADMIN")
+	answer.data = []byte(`{"isArchived": false, "viewerPermission": "ADMIN", "defaultBranchRef": null, ` +
+		`"vulnerabilityAlerts": {"totalCount": 1, "pageInfo": {"hasNextPage": false}, "nodes": [` +
+		depAlert(1, netGHSA, "HIGH", "golang.org/x/net") + `]}}`)
+	r.gh.setGQL(exampleRepo(), answer)
+	r.checkNow(t)
+
+	row := rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo())
+	assert.True(t, row.Cloned)
+	assert.Equal(t, "/Users/example/projects/example-repo", row.Dir)
+	assert.Equal(t, "~/projects/example-repo", row.DisplayDir, "as the window shows a folder")
+}
+
 func TestAWarningHiddenStaysHiddenUntilWhatItSaysChanges(t *testing.T) {
 	t.Parallel()
 

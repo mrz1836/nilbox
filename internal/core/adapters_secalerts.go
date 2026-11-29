@@ -128,11 +128,18 @@ func (r secalertsRepos) Clones(ctx context.Context) (secalerts.Clones, error) {
 		return secalerts.Clones{}, fmt.Errorf("read the clones' remotes: %w", err)
 	}
 
-	out := secalerts.Clones{Repos: make([]repo.Name, 0, len(found)), Complete: len(listed.Skipped) == 0}
+	out := secalerts.Clones{
+		Repos: make([]repo.Name, 0, len(found)), Complete: len(listed.Skipped) == 0,
+		Dirs: make(map[string]secalerts.CloneDir, len(found)),
+	}
 
 	for _, clone := range found {
 		if origin, onGitHub := clone.Remotes["origin"]; onGitHub {
 			out.Repos = append(out.Repos, origin)
+
+			if _, seen := out.Dirs[origin.Key()]; !seen {
+				out.Dirs[origin.Key()] = secalerts.CloneDir{Path: clone.Path, Display: paths.Tilde(clone.Path, r.home)}
+			}
 		}
 	}
 

@@ -159,9 +159,13 @@ type Row struct {
 	Name  string `json:"name"`
 
 	// Cloned reports a repository among the user's clones; one that isn't is pinned alone.
-	// Pinned reports one pinned, by its own rule or its org's.
-	Cloned bool `json:"cloned"`
-	Pinned bool `json:"pinned"`
+	// Pinned reports one pinned, by its own rule or its org's. Dir is where its clone is, as
+	// the last listing of the clones found it, and DisplayDir that folder as the window shows
+	// it (under ~): both "" for one not cloned, or before a listing in this run.
+	Cloned     bool   `json:"cloned"`
+	Pinned     bool   `json:"pinned"`
+	Dir        string `json:"dir"`
+	DisplayDir string `json:"displayDir"`
 
 	// Read is how the last read of the card's list there went, and Problem GitHub's words
 	// for one that didn't list: a row whose list can't be read now shows the alerts it
@@ -415,8 +419,13 @@ func (s *Service) view(ctx context.Context) (View, counts, error) {
 		return empty, counts{}, err
 	}
 
+	s.mu.Lock()
+	dirs := s.dirs
+	s.mu.Unlock()
+
 	view, n := placeCards(alerts, placing{
 		caps: caps, triage: triage, rules: rules, now: now, facts: facts, radii: radii, generic: cfg.GenericSecrets,
+		dirs: dirs,
 	})
 	view.Enabled, view.Order, view.Shown, view.Samples = true, order, showView(view, order), s.sample
 
@@ -515,6 +524,9 @@ type placing struct {
 	// generic is the Generic secrets switch, which decides whether the generic secrets'
 	// list is one a row says only admins see.
 	generic bool
+
+	// dirs are where each clone is, by its repository's key, which a cloned row names.
+	dirs map[string]CloneDir
 }
 
 // adminOnlyOf are r's secret scanning lists GitHub refused where the viewer isn't an admin
@@ -709,6 +721,11 @@ func buildRow(alerts []shownAlert, at place, p placing) Row {
 
 	if c, ok := p.caps[capKey{repo: first.repo.Key(), list: first.list()}]; ok {
 		row.Cloned, row.Read, row.Problem, row.Truncated = c.cloned, c.read, c.problem, c.truncated
+	}
+
+	if row.Cloned {
+		dir := p.dirs[first.repo.Key()]
+		row.Dir, row.DisplayDir = dir.Path, dir.Display
 	}
 
 	newest := first.newestAt()

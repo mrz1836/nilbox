@@ -120,6 +120,16 @@ type GitHub interface {
 type Clones struct {
 	Repos    []repo.Name
 	Complete bool
+
+	// Dirs are where each clone is, by its repository's key (repo.Name.Key): its folder,
+	// and the folder as the window shows it, under ~ when it is in the home folder.
+	Dirs map[string]CloneDir
+}
+
+// CloneDir is where a clone is: its folder, and the folder as the window shows it.
+type CloneDir struct {
+	Path    string
+	Display string
 }
 
 // Repos is where a sweep learns which repositories it reads: the clones, and the pinned and
@@ -356,6 +366,10 @@ type Service struct {
 	// related is what the rows last related to an alert, by repository and number, which
 	// tells a merge of a pull request already gone from the inbox apart.
 	related map[pullKey]relatedPull
+
+	// dirs are where each clone is, by its repository's key, as the last listing of the
+	// clones found them, which the rows name: held here alone, never stored.
+	dirs map[string]CloneDir
 
 	// radius is the clones' Go requirements the last sweep that found a Go advisory open
 	// read (readRadius), which each view works the blast radius out from, nil for none: held

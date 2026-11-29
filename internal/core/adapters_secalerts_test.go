@@ -132,16 +132,25 @@ func TestTheSecurityTabsClonesAreTheOnesOnGitHubAndSayWhenALocationWasntRead(t *
 
 	got, err := repos.Clones(t.Context())
 	require.NoError(t, err)
+
+	sdk := repo.Name{Owner: boundOwner, Repo: boundRepo}
+	web := repo.Name{Owner: boundOwner, Repo: "web-repo"}
+	sdkDir := secalerts.CloneDir{Path: filepath.Join(root, "sdk"), Display: "~/projects/sdk"}
+
 	assert.Equal(t, secalerts.Clones{
-		Repos:    []repo.Name{{Owner: boundOwner, Repo: boundRepo}, {Owner: boundOwner, Repo: "web-repo"}},
+		Repos:    []repo.Name{sdk, web},
 		Complete: true,
-	}, got, "every location read, each clone on GitHub once, one with no origin left out")
+		Dirs: map[string]secalerts.CloneDir{
+			sdk.Key(): sdkDir,
+			web.Key(): {Path: filepath.Join(away, "web"), Display: "~/away/web"},
+		},
+	}, got, "every location read, each clone on GitHub once, where it is, one with no origin left out")
 
 	require.NoError(t, os.RemoveAll(away))
 
 	got, err = repos.Clones(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, secalerts.Clones{Repos: []repo.Name{{Owner: boundOwner, Repo: boundRepo}}}, got,
+	assert.Equal(t, secalerts.Clones{Repos: []repo.Name{sdk}, Dirs: map[string]secalerts.CloneDir{sdk.Key(): sdkDir}}, got,
 		"a location that couldn't be read leaves the listing incomplete")
 
 	rules, err := repos.RepoRules(t.Context())

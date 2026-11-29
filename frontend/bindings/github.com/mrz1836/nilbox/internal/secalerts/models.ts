@@ -699,10 +699,14 @@ export interface Row {
 
     /**
      * Cloned reports a repository among the user's clones; one that isn't is pinned alone.
-     * Pinned reports one pinned, by its own rule or its org's.
+     * Pinned reports one pinned, by its own rule or its org's. Dir is where its clone is, as
+     * the last listing of the clones found it, and DisplayDir that folder as the window shows
+     * it (under ~): both "" for one not cloned, or before a listing in this run.
      */
     "cloned": boolean;
     "pinned": boolean;
+    "dir": string;
+    "displayDir": string;
 
     /**
      * Read is how the last read of the card's list there went, and Problem GitHub's words

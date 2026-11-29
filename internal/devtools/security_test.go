@@ -269,6 +269,7 @@ func TestTheSampleAlertsShowEveryKindAndStateAskingGitHubNothing(t *testing.T) {
 	assert.Equal(t, secalerts.RowFixing, fixing.State, "a fix's session at work")
 	require.NotNil(t, fixing.Context.Pull)
 	assert.Equal(t, 77, fixing.Context.Pull.Number, "its pull request known while the session is still open")
+	assert.Equal(t, "~/projects/api", fixing.DisplayDir, "where its clone is, which its drawer names")
 
 	idle := rowOn(t, view, "code-scanning:CodeQL/js/xss", "web")
 	assert.Equal(t, secalerts.RowFixOpen, idle.State, "a fix whose session is idle, its pull request open")

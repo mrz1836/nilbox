@@ -82,6 +82,10 @@ func (s *Service) readSet(ctx context.Context) (set []member, rules reporules.Ru
 		}
 
 		listErr, clones = fmt.Errorf("list the clones: %w", err), Clones{}
+	} else {
+		s.mu.Lock()
+		s.dirs = clones.Dirs
+		s.mu.Unlock()
 	}
 
 	return repoSet(clones.Repos, rules), rules, clones.Complete, listErr, nil

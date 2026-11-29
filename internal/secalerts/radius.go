@@ -785,6 +785,7 @@ func buildRadiusRow(key string, c cardRadius, r radiusRow, at place, p placing) 
 		Owner: r.repo.Owner, Name: r.repo.Repo, Cloned: true, Pinned: p.rules.IsPinned(r.repo), Read: ReadUnread,
 		Severity: c.severity, Alerts: []Alert{}, AdminOnly: p.adminOnlyOf(r.repo), Sessions: []SessionContext{},
 		Pulls: []PullContext{},
+		Dir:   p.dirs[r.repo.Key()].Path, DisplayDir: p.dirs[r.repo.Key()].Display,
 		Blast: &Blast{
 			Key: blastKey(r.repo, c.group), Tip: r.tip, Current: r.current, Alerts: r.alerts,
 			Requires: slices.Clone(r.hits),

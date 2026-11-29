@@ -544,9 +544,17 @@ type sampleRepos struct {
 	set *sampleSet
 }
 
-// Clones lists the samples' clones, whole.
+// Clones lists the samples' clones, whole, each where a clone root of ~/projects would
+// put it, which a sample row's drawer names.
 func (r sampleRepos) Clones(context.Context) (secalerts.Clones, error) {
-	return secalerts.Clones{Repos: slices.Clone(r.set.clones), Complete: true}, nil
+	dirs := make(map[string]secalerts.CloneDir, len(r.set.clones))
+
+	for _, clone := range r.set.clones {
+		dir := "~/projects/" + clone.Repo
+		dirs[clone.Key()] = secalerts.CloneDir{Path: dir, Display: dir}
+	}
+
+	return secalerts.Clones{Repos: slices.Clone(r.set.clones), Complete: true, Dirs: dirs}, nil
 }
 
 // RepoRules pins the samples' pinned repository, and mutes none.

@@ -49,7 +49,11 @@ every clone in the repository locations whose `origin` is on GitHub (the roots, 
 and the read-only remote lookup `localrepos.Scan`, as Release and Deps list them), plus every
 pinned repository (`repos.pinned`'s `owner/name` targets; a pinned org is never a whole org's
 worth), less every muted one, a repository's own rule over its org's (`reporules.Rules.IsMuted`).
-Each is in once, by its key, cloned when any clone is of it.
+Each is in once, by its key, cloned when any clone is of it. The listing says where each clone
+is too (`Clones.Dirs`: its folder, and the folder under `~` as the window shows it, the first
+clone of a repository when there are several), which the Service holds from the last listing
+that worked, never stored, and a cloned row carries (`Row.Dir`, `Row.DisplayDir`), so its
+drawer names it as a Worktrees drawer names a path.
 
 Every repository in the set has a row in `security_repo_caps` for each of its four lists, which
 the sweep gives it first (`syncSet`). One that leaves the set (unpinned, muted, its clone gone)

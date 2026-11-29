@@ -37,6 +37,8 @@ function guideRow(now: Date, name: string, state: SecurityRow['state'], pinned =
     name,
     cloned: !pinned,
     pinned,
+    dir: '',
+    displayDir: '',
     read: 'listed',
     problem: '',
     truncated: false,

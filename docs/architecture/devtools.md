@@ -121,7 +121,8 @@ alerts off, whose secret scanning only its admins see, that requires a version t
 logfmt advisory covers, no alert raised yet; one behind GitHub (`behind`) requiring one the jwt
 advisory covers, which may already be fixed; and one whose alert of the YAML advisory only the
 samples' first read lists, so the next finds it closed and the clone behind), answers each
-advisory's ranges with those its alerts name, and stands in for secalerts' `GitHub`, `Repos`,
+advisory's ranges with those its alerts name, and stands in for secalerts' `GitHub`, `Repos`
+(each clone where a clone root of `~/projects` would put it, as a row's drawer names it),
 `Sessions`, `Items`, and `Manifests` with them. Putting them in opens a fresh database in the inspector's folder
 (`security-samples.db`, migrated by `store.Open`) and hands it and the stand-ins to
 `secalerts.StandIn`, which records the fixes in it, then runs Check now twice, which reads them
