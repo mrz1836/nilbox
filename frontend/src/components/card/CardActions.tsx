@@ -428,7 +428,7 @@ export function ActionColumn({ primary, agent, guide = true, className = '' }: A
   return (
     <div
       data-guide={guide ? 'actions' : undefined}
-      className={`relative z-10 grid min-w-0 grid-cols-[minmax(var(--card-primary),max-content)_minmax(0,1fr)] items-center gap-x-1.5 has-[[aria-expanded=true]]:z-20 @max-3xl:[&:has([data-pill-label])_[data-pill-label]]:sr-only ${className}`}
+      className={`relative z-10 grid min-w-0 grid-cols-[minmax(var(--card-primary),max-content)_minmax(0,1fr)] items-center gap-x-1.5 has-[[aria-expanded=true]]:z-20 @max-3xl:[&:has([data-pill-label])_[data-pill-label]]:sr-only${className === '' ? '' : ` ${className}`}`}
     >
       <div data-primary-slot className="flex min-w-0 justify-start">
         {primary}

@@ -96,18 +96,27 @@ running, or waiting for the user's approval, held), its pull request (by its che
 (waiting; for a secret, the user's resolve), each look the worst of its rows' (`lookOrder`), each
 look exactly what the inbox's key says, and each step titled and named by its sentence ("Its pull
 request: #77 · checks running"), which no hover control covers. The action column is the inbox's
-(`card/CardActions`' `ActionColumn`): the next move (`nextMove`, in the inbox's primary,
-`cardVerbClass`: loud in the edge's color for the user's own move, Resolve on GitHub for a secret
-whose fix merged or Fix… while a row is to do and the Fix dialog can open; quiet for the related
-pull request once one is open, `cardPull`, the fix's first even while its session still works,
-then Dependabot's, then a bump: **Open #215** into the review sheet while the inbox holds it,
-else **#2 on GitHub** with its ↗, Dependabot's saying why the inbox doesn't hold it; else Open on
-GitHub), then the agent's slot: the inbox's `SessionTag` of the card's sessions (`cardSessions`,
-`lib/securitySessions.ts`: each `SessionContext` Go names found by its ID in the window's own list
-of the sessions, App's `useSessions`, so its state, hover, panel, and keyboard are the inbox's, or,
-for one that list lacks, as a sample's, `contextSession`, made from what Go said of it), and its
-menu: the inbox's snooze lengths, Dismiss on this Mac, Bring back once set aside, and Open on
-GitHub. In the Level and Recent orders it sets the whole card aside, its
+(`card/CardActions`' `ActionColumn`): the human's next move (`nextMove`, in the inbox's primary,
+`cardVerbClass`: Resolve on GitHub for a secret whose fix merged, loud; the related pull request
+once one is open, quiet, `cardPull`, the fix's first even while its session still works, then
+Dependabot's, then a bump: **Open #215** into the review sheet while the inbox holds it, else **#2
+on GitHub** with its ↗, Dependabot's saying why the inbox doesn't hold it; else Open on GitHub,
+loud while a row is the user's to do, as an inbox card's own move is beside Work on it), then the
+agent's slot, the inbox card's own (`card/AgentSlot`, which `LaunchControls`' card variant draws
+too, `FixSlot`): with no session, **✦ Fix…**, the agent's move, which opens the Fix dialog on the
+kind's default prompt as an inbox card's launch opens its options, and its ▾, the prompts for the
+card's kind (`fixPrompts`, from App's prompt library and default prompts, the default first),
+each opening the dialog with it chosen; both off, saying why, while no repository may be ticked
+(`fixable`; a leaked secret's opens its one repository's dialog with its revoke gate). With a
+session, the card's (`cardSession` of `cardSessions`, `lib/securitySessions.ts`: each
+`SessionContext` Go names found by its ID in the window's own list of the sessions, App's
+`useSessions`, or, for one that list lacks, as a sample's, `contextSession`, made from what Go said
+of it), the slot is the inbox's pill for its state, in its colors: working, which opens its
+panel, with Show in terminal; done, which shows its terminal; Findings once it ended, which opens
+its panel; and, since the card's primary is its own move (`waits`), one waiting on the user or
+failed as a pill too. The card's menu (⋯, at the end of its title's line, so the ▾ ends the
+column where an inbox card's does): the inbox's snooze lengths, Dismiss on this Mac, Bring back
+once set aside, and Open on GitHub. In the Level and Recent orders it sets the whole card aside, its
 advisory or rule on every repository; a card of one repository, as the Repo and Org orders show
 them (`perRepo`), sets that repository's alerts aside alone, and its toast says where
 (`setAsideOf`), and one of a row the clones alone raise, which has no alert of its own, offers
@@ -153,10 +162,11 @@ for in its drawer), **Fixed on GitHub** "Your clone is behind"; for one to do, w
 but a leaked secret's, whose card's line says it),
 **Can't be read** while its list's last read didn't list it, **Still waiting after a day**; on a
 card of more than one row its newest alert's age in the state column; and in the action column
-its own moves (`RowMoves`: Fix checks, Clone it, and Fix…, which a row offers only on a card of
-more than one row, where it means that repository first, so a card of one, as every card of the
-Repo and Org orders is, has its own Fix… alone), its sessions' `SessionTag` (`rowSessions`, on a
-card of more than one row), and the chevron, whose → and ← unfold and fold it and ↑ ↓ move between
+its own moves (`RowMoves`: Fix checks and Clone it), then its own Fix… (`RowFix`), which a row
+offers only on a card of more than one row, where it means that repository first, as a row's
+verb, `LaunchControls`' `rowVerbClass`, under its card's ✦ Fix…, so a card of one, as every card
+of the Repo and Org orders is, has its own Fix… alone, its sessions' `SessionTag` (`rowSessions`, on a card of more
+than one row, saying which repository's session it is), and the chevron, whose → and ← unfold and fold it and ↑ ↓ move between
 rows, and whose Enter and Space do. A fix at work names its pull request with its checks and
 review once known ("#215 · checks running · review required", `pullLine`), its session's tag
 beside it. A click anywhere on the row unfolds or folds it, as the Worktrees
@@ -183,8 +193,9 @@ checks fail, while the inbox holds it (`failingPull`: the `dependabot-open` cont
 launch control (`LaunchControls`, its row variant, with `situation="checks_failing"` and the verb
 `verb` names), so it is an item's launch with its situation's prompt, exactly as an inbox card's
 Fix checks, never a repository's. On sample alerts (`view.samples`, as the inspector puts them in)
-no row offers Clone it, Fix…, or Fix checks, since their repositories are samples; Go refuses the
-clone, and a fix of a sample alert, too.
+no row offers Clone it or Fix checks, since their repositories are samples, and the Fix dialog
+opens as on any card but launches nothing (`samples`), saying so; Go refuses the clone, and a fix
+of a sample alert, too.
 
 Every triage goes through the view's `useTriage`: `Snooze`, `Dismiss`, or `Restore` with its
 targets, a card or alerts, the view it answers shown at once, and a toast saying it, whose Undo
@@ -195,10 +206,11 @@ where the clone went, or that the repository was already cloned (`CloneTarget.fo
 ## The Fix dialog
 
 `FixDialog.tsx` loads on the first Fix… (`React.lazy` in `SecurityView`, so neither the first paint
-nor the tab's own chunk carries it). A card's Fix… opens it on the card's first row to do, a row's
-(on every row the dialog may tick, `fixable`) on its repository, the card's menu's Fix… (while no
-row is to do but one may be ticked) on the first such, and in the Repo and Org orders on the whole
-card (`fixCard`: the card's
+nor the tab's own chunk carries it). A card's ✦ Fix… opens it on the card's first row to do, else
+the first the dialog may tick, on the kind's default prompt, or on the prompt chosen from its ▾
+(`promptId`); a row's own Fix… (on every row the dialog may tick, `fixable`, on a card of more
+than one row) on its repository; and in the Repo and Org orders on the whole card (`fixCard`: the
+card's
 repositories from every list, the open ones first, each once), the repository clicked listed and
 ticked first. Its words and rules are `lib/securityFix.ts`; Go decides every row's state and every
 repository's launch settings. It is the launch options' own frame (`LaunchFrame`), in two parts:

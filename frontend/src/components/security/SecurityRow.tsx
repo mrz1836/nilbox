@@ -25,6 +25,7 @@ import { formatAgo, formatFull } from '../../lib/time'
 import {
   openExternal,
   type AgentInfo,
+  type Prompt,
   type SecurityAlert,
   type SecurityBlast,
   type SecurityCard,
@@ -36,7 +37,8 @@ import {
 import { ActionColumn } from '../card/CardActions'
 import { tagClass } from '../card/CardParts'
 import { ErrorText, ghostButtonClass, linkClass, smallButtonClass, smallIconButtonClass } from '../controls'
-import { ChevronRightIcon, ExternalIcon, PinIcon } from '../icons'
+import { ChevronRightIcon, ExternalIcon, PinIcon, SparkIcon } from '../icons'
+import { rowVerbClass } from '../LaunchControls'
 import { RelativeTime } from '../RelativeTime'
 import { SessionTag } from '../SessionTag'
 import { Spinner } from '../Spinner'
@@ -47,7 +49,8 @@ import { SeverityChip, StateTag, ValidityChip } from './parts'
 // opening a related pull request; cloning a pinned repository with no clone; the Fix
 // dialog, whose button doesn't show while onFix is undefined; and Fix checks on a
 // Dependabot pull request whose checks fail. While samples stand in for the user's alerts,
-// nothing acts on their repositories: no Clone it, no Fix…, and no Fix checks.
+// nothing acts on their repositories: no Clone it and no Fix checks, and the Fix dialog
+// shows what a fix offers and launches nothing.
 export interface SecurityActions {
   agents: readonly AgentInfo[]
   // sessions are the window's agent sessions by ID, the list the inbox's cards follow,
@@ -67,8 +70,12 @@ export interface SecurityActions {
   // onClone clones a repository, by owner/name, into the clone root, and resolves to why
   // it couldn't, '' once it did.
   onClone: (repo: string) => Promise<string>
-  // onFix opens the Fix dialog for a card, the repository named ticked first.
-  onFix?: ((card: SecurityCard, repo: string) => void) | undefined
+  // onFix opens the Fix dialog for a card, the repository named ticked first, on the
+  // prompt chosen from the card's ▾ (its kind's default when none is).
+  onFix?: ((card: SecurityCard, repo: string, promptId?: number) => void) | undefined
+  // fixPrompts are the prompts that fix a kind of alert, the kind's default first, which a
+  // card's ▾ offers.
+  fixPrompts: (kind: SecurityCard['kind']) => readonly Prompt[]
   // fixChecks is the inbox's Fix checks launch for a Dependabot pull request whose checks
   // fail, null when the inbox doesn't hold it; undefined offers none, as for samples.
   fixChecks?: ((pull: SecurityPull) => ReactNode) | undefined
@@ -520,18 +527,14 @@ function rowSaid(card: SecurityCard, row: SecurityRow, said: string): string {
 }
 
 // RowMoves are a row's own moves, in its action column's first slot: Fix checks on its
-// Dependabot pull request whose checks fail, Clone it for a pinned repository with no
-// clone (in its drawer once unfolded), and Fix… on a card of more than one row, where it
-// means this repository first: a card of one row, as every card of the Repo and Org orders
-// is, has its own Fix… alone, never the same twice.
+// Dependabot pull request whose checks fail, and Clone it for a pinned repository with no
+// clone (in its drawer once unfolded).
 function RowMoves({
-  card,
   row,
   tab,
   open,
   actions,
 }: {
-  card: SecurityCard
   row: SecurityRow
   tab: SecurityTab
   open: boolean
@@ -539,10 +542,9 @@ function RowMoves({
 }) {
   const repo = repoName(row)
   const failing = tab === 'open' && actions.fixChecks !== undefined ? failingPull(row) : null
-  const fix = card.rows.length > 1 && actions.onFix !== undefined && tab === 'open' && fixable(row)
   const clone = !row.cloned && !open && !actions.samples
 
-  if (failing === null && !fix && !clone) {
+  if (failing === null && !clone) {
     return null
   }
 
@@ -554,19 +556,34 @@ function RowMoves({
         </span>
       )}
       {clone && <CloneIt repo={repo} actions={actions} />}
-      {fix && (
-        <button
-          type="button"
-          title={`Fix ${repo} first: choose the repositories to fix, this one ticked`}
-          onClick={() => {
-            actions.onFix?.(card, repo)
-          }}
-          className={smallButtonClass}
-        >
-          Fix…
-        </button>
-      )}
     </span>
+  )
+}
+
+// RowFix is a row's own Fix… on a card of more than one row, where it means this repository
+// first, under its card's ✦ Fix… in the agent's slot, as a row's verb (rowVerbClass): a card
+// of one row, as every card of the Repo and Org orders is, has its own Fix… alone.
+function RowFix({ card, row, actions }: { card: SecurityCard; row: SecurityRow; actions: SecurityActions }) {
+  const repo = repoName(row)
+  const fix = actions.onFix
+
+  if (card.rows.length < 2 || fix === undefined || !fixable(row)) {
+    return null
+  }
+
+  return (
+    <button
+      type="button"
+      aria-label={`Fix ${repo}…`}
+      title={`Fix ${repo} first: choose the repositories to fix, this one ticked`}
+      onClick={() => {
+        fix(card, repo)
+      }}
+      className={rowVerbClass}
+    >
+      <SparkIcon className="size-3 shrink-0 text-accent" />
+      Fix…
+    </button>
   )
 }
 
@@ -579,8 +596,9 @@ function RowMoves({
 // GitHub shows no alert and what the clone requires; for a fix, its pull request with its
 // checks and review once known), can't be read when its list's last read didn't list it;
 // then, on a card of more than one row, its newest alert's age in the state column; and in
-// the action column its own moves (RowMoves), its session's tag (the inbox's SessionTag,
-// on a card of more than one row: a card of one shows it already), and the chevron, whose
+// the action column its own moves (RowMoves), and, on a card of more than one row (a card
+// of one has them already), its own Fix… (RowFix) and its session's tag (the inbox's
+// SessionTag), and the chevron, whose
 // → and ← unfold and fold it and ↑ ↓ move between rows. A click anywhere on the row unfolds
 // or folds it, as the Worktrees view's rows do, but on a control in it, after a drag across
 // its text, or as it closes a menu; the keyboard reaches the same through the chevron.
@@ -688,9 +706,10 @@ export function SecurityRowLine({ card, row, tab, cardMove, open, onToggle, acti
         <ActionColumn
           guide={false}
           className="pr-0.5"
-          primary={<RowMoves card={card} row={row} tab={tab} open={open} actions={actions} />}
+          primary={<RowMoves row={row} tab={tab} open={open} actions={actions} />}
           agent={
             <span className="inline-flex max-w-full min-w-0 items-center gap-1">
+              <RowFix card={card} row={row} actions={actions} />
               {sessions.length > 0 && (
                 <span data-row-controls className="inline-flex min-w-0">
                   <SessionTag sessions={sessions} agents={actions.agents} align="right" shrinks />

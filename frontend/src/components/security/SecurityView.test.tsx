@@ -8,6 +8,8 @@ import type { SecurityState } from '../../lib/useSecurity'
 import type {
   AgentInfo,
   AgentSession,
+  AlertDefaults,
+  Prompt,
   SecurityCard,
   SecurityContext,
   SecurityPull,
@@ -19,6 +21,8 @@ import { renderAt } from '../../test/clock'
 import {
   agentSession,
   agents as bothAgents,
+  alertDefaults,
+  defaultPrompts,
   cloneTarget,
   levelShown,
   prompt,
@@ -92,6 +96,8 @@ interface HostProps {
   fixChecks?: (pull: SecurityPull) => ReactNode
   agents?: AgentInfo[]
   sessions?: AgentSession[]
+  prompts?: Prompt[]
+  defaults?: AlertDefaults
   onShowItem?: (itemId: number, url: string) => void
   onClearQuery?: () => void
 }
@@ -105,6 +111,8 @@ function Host({
   fixChecks,
   agents = [],
   sessions = [],
+  prompts = [],
+  defaults,
   onShowItem = vi.fn(),
   onClearQuery = vi.fn(),
 }: HostProps) {
@@ -123,6 +131,8 @@ function Host({
       request={request}
       agents={agents}
       sessions={sessions}
+      prompts={prompts}
+      alertDefaults={defaults ?? null}
       snoozeDays={3}
       toastSeconds={12}
       cloneWhere="~/projects"
@@ -154,6 +164,8 @@ function Plain({ view, request }: { view: View; request: SecurityRequest | null 
       request={request}
       agents={[]}
       sessions={[]}
+      prompts={[]}
+      alertDefaults={null}
       snoozeDays={3}
       toastSeconds={12}
       cloneWhere="~/projects"
@@ -556,7 +568,7 @@ describe('SecurityView', () => {
     expect(screen.queryByText(/^Cloned /)).not.toBeInTheDocument()
   })
 
-  it('offers neither Clone it, Fix…, nor Fix checks on sample alerts', () => {
+  it('offers neither Clone it nor Fix checks on sample alerts, and its Fix dialog launches nothing', async () => {
     const failing = dependabotOpen(true)
     const view = securityView({
       samples: true,
@@ -570,9 +582,14 @@ describe('SecurityView', () => {
 
     expect(screen.getByText('Not cloned')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Clone it' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Fix…' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Fix checks on #12' })).not.toBeInTheDocument()
     expect(fixChecks).not.toHaveBeenCalled()
+
+    await userEvent.click(within(cardNamed(/golang/)).getByRole('button', { name: /^Fix golang.*…$/ }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Fix the alert' })
+    expect(within(dialog).getByText(/Sample alerts, on sample repositories/)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /^Open/ })).toBeDisabled()
   })
 
   it('says why a clone failed, beside its button', async () => {
@@ -609,7 +626,7 @@ describe('SecurityView', () => {
     ])
     renderAt(<Host initial={securityView()} agents={bothAgents()} />)
 
-    await userEvent.click(within(cardNamed(/golang/)).getAllByRole('button', { name: 'Fix…' })[0] as HTMLElement)
+    await userEvent.click(within(cardNamed(/golang/)).getByRole('button', { name: /^Fix golang.*…$/ }))
 
     const dialog = await screen.findByRole('dialog', { name: 'Fix the alert' })
     expect(within(dialog).getByRole('checkbox', { name: /acme-org\/example-repo/ })).toBeChecked()
@@ -648,7 +665,7 @@ describe('SecurityView', () => {
     renderAt(<Host initial={view} />)
 
     const web = screen.getByRole('region', { name: 'acme-org/web' })
-    await userEvent.click(within(web).getAllByRole('button', { name: 'Fix…' })[0] as HTMLElement)
+    await userEvent.click(within(web).getByRole('button', { name: /^Fix golang.*…$/ }))
 
     const dialog = await screen.findByRole('dialog', { name: 'Fix the alert' })
     const boxes = within(dialog).getAllByRole('checkbox')
@@ -714,7 +731,7 @@ describe('SecurityView', () => {
     const { rerender } = renderAt(<Plain view={at('todo')} request={null} />)
 
     expect(edge()).toBe('yours')
-    expect(within(cardNamed(/golang/)).getAllByRole('button', { name: 'Fix…' }).length).toBeGreaterThan(0)
+    expect(within(cardNamed(/golang/)).getByRole('button', { name: /^Fix golang.*…$/ })).toBeEnabled()
 
     rerender(
       <Plain
@@ -725,8 +742,8 @@ describe('SecurityView', () => {
       />,
     )
     expect(edge()).toBe('agent')
-    expect(within(cardNamed(/golang/)).queryByRole('button', { name: 'Fix…' })).not.toBeInTheDocument()
-    expect(within(cardNamed(/golang/)).getAllByText(/claude · working/).length).toBeGreaterThan(0)
+    expect(within(cardNamed(/golang/)).queryByRole('button', { name: /^Fix golang.*…$/ })).not.toBeInTheDocument()
+    expect(within(cardNamed(/golang/)).getByRole('button', { name: /^claude session: working/ })).toBeInTheDocument()
     expect(within(cardNamed(/golang/)).getAllByText('Fixing').length).toBeGreaterThan(0)
 
     rerender(<Plain view={at('fix-open', { pull: fixPull('open') })} request={null} />)
@@ -746,6 +763,35 @@ describe('SecurityView', () => {
     rerender(<Plain view={{ ...gone, shown: levelShown(gone) }} request={null} />)
     expect(screen.queryByRole('listitem', { name: /golang/ })).not.toBeInTheDocument()
     expect(screen.getByText('Nothing open')).toBeInTheDocument()
+  })
+
+  it('offers the prompts that fix the card’s kind from its ▾, the default first, and opens the Fix dialog on the one chosen', async () => {
+    const library = [
+      prompt({ id: 31, nickname: 'Fix security alert', appliesTo: 'alert', alertKinds: ['dependabot'] }),
+      prompt({ id: 32, nickname: 'Bump it carefully', appliesTo: 'alert', alertKinds: ['dependabot'] }),
+      prompt({ id: 33, nickname: 'Fix code scanning', appliesTo: 'alert', alertKinds: ['code-scanning'] }),
+    ]
+    platform.listPrompts.mockResolvedValue(library)
+    platform.getDefaultPrompts.mockResolvedValue(defaultPrompts({ alerts: alertDefaults({ dependabot: 32 }) }))
+    const view = securityView({ open: [securityCard()], snoozed: [] })
+    renderAt(
+      <Host
+        initial={{ ...view, shown: levelShown(view) }}
+        agents={bothAgents()}
+        prompts={library}
+        defaults={alertDefaults({ dependabot: 32 })}
+      />,
+    )
+
+    await userEvent.click(within(cardNamed(/golang/)).getByRole('button', { name: 'Fix with: Bump it carefully' }))
+
+    const items = await screen.findAllByRole('menuitem')
+    expect(items.map((i) => i.textContent)).toEqual(['Bump it carefully, Default', 'Fix security alert'])
+
+    await userEvent.click(items[1] as HTMLElement)
+
+    const dialog = await screen.findByRole('dialog', { name: 'Fix the alert' })
+    expect(await within(dialog).findByRole('combobox', { name: 'Prompt' })).toHaveValue('31')
   })
 
   it('shows each fix’s session from the window’s own list, by its ID, with the inbox’s tag', async () => {
@@ -782,10 +828,14 @@ describe('SecurityView', () => {
     })
     renderAt(<Host initial={{ ...view, shown: levelShown(view) }} agents={bothAgents()} sessions={[asks]} />)
 
+    // The card's pill, in the inbox's colors for a session waiting on the user, and its
+    // row's tag, which says which repository's it is.
     const tags = within(cardNamed(/golang/)).getAllByRole('button', { name: /^Claude session: needs approval/ })
     expect(tags).toHaveLength(2)
-    expect(tags[0]).toHaveTextContent('Claude · needs approval · 1m')
-    expect(tags[0]).toHaveAttribute('title', expect.stringMatching(/^Claude needs approval: Permission prompt/))
+    expect(tags[0]).toHaveTextContent(/Claude needs approval\s*1m/)
+    expect(tags[0]).toHaveClass('text-warning')
+    expect(tags[0]).toHaveAttribute('title', 'Claude needs approval: Permission prompt')
+    expect(tags[1]).toHaveTextContent('Claude · needs approval · 1m')
 
     await userEvent.click(tags[1] as HTMLElement)
     const panel = await screen.findByRole('dialog', { name: 'Agent sessions' })
@@ -835,8 +885,10 @@ describe('SecurityView', () => {
       within(cardNamed('GitHub Personal Access Token')).getByRole('button', { name: 'Resolve on GitHub' }),
     ).toBeInTheDocument()
     expect(
-      within(cardNamed('GitHub Personal Access Token')).queryByRole('button', { name: 'Fix…' }),
-    ).not.toBeInTheDocument()
+      within(cardNamed('GitHub Personal Access Token')).getByRole('button', {
+        name: /^Fix GitHub Personal Access Token…$/,
+      }),
+    ).toBeDisabled()
   })
 
   it('offers no Fix checks while Dependabot’s checks pass', () => {

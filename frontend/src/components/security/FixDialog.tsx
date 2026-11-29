@@ -60,6 +60,11 @@ export interface FixDialogProps {
   agents: readonly AgentInfo[]
   // cloneWhere is where a new clone goes, the clone root, as in "~/projects".
   cloneWhere: string
+  // promptId is the prompt the card's ▾ chose to fix it with, 0 for the kind's default.
+  promptId?: number
+  // samples reports sample alerts standing in (View.samples): the dialog shows what a fix
+  // offers, and launches nothing, since their repositories are samples.
+  samples?: boolean
   onClose: () => void
   // onReport says, in the tab's toast, what started and what didn't once the dialog closed
   // while its launches ran: closing stops them after the one under way.
@@ -258,10 +263,19 @@ function FixRowItem({ fix, card, target, checked, locked, cloneWhere, launch, on
 // the secret kind's prompt, the warning that the agent's provider will read the file that
 // holds it, and Open off until the user ticks that they revoked it (ticked for them when
 // its provider says it no longer works). Never the secret: Go never holds it.
-export default function FixDialog({ card, first, agents, cloneWhere, onClose, onReport }: FixDialogProps) {
+export default function FixDialog({
+  card,
+  first,
+  agents,
+  cloneWhere,
+  promptId: chosenPrompt = 0,
+  samples = false,
+  onClose,
+  onReport,
+}: FixDialogProps) {
   const id = useId()
   const secret = card.kind === 'secret-scanning'
-  const [choices, setChoices] = useState<Choices>(noChoices)
+  const [choices, setChoices] = useState<Choices>(() => ({ ...noChoices, promptId: chosenPrompt }))
   const ticks = useTicks()
   const [launches, setLaunches] = useState<ReadonlyMap<string, RowLaunch>>(() => new Map())
   const [running, setRunning] = useState(false)
@@ -327,6 +341,7 @@ export default function FixDialog({ card, first, agents, cloneWhere, onClose, on
   const provider = providerOf(agents, agentIds[0] ?? resolved?.agent.id ?? '')
   const launched = launches.size > 0 && !running
   const canOpen =
+    !samples &&
     !running &&
     chosen.length > 0 &&
     chosenTargets.length === chosen.length &&
@@ -684,6 +699,11 @@ export default function FixDialog({ card, first, agents, cloneWhere, onClose, on
           <div className="mt-1 border-t border-border">{options}</div>
         </div>
         <div className="flex shrink-0 flex-col gap-2 border-t border-border px-3 py-2.5">
+          {samples && (
+            <p role="status" className="text-xs text-muted">
+              Sample alerts, on sample repositories: this shows what a fix offers, and launches nothing.
+            </p>
+          )}
           <ErrorText error={error} />
           {running && (
             <p className="text-xs text-muted">

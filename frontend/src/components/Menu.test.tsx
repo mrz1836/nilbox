@@ -13,6 +13,22 @@ function items(onSelect = vi.fn()): MenuItem[] {
 }
 
 describe('MenuButton', () => {
+  it('stays shut while turned off, and lays its box out as asked', async () => {
+    const build = vi.fn(() => [{ label: 'One', onSelect: vi.fn() }])
+    const { container } = render(
+      <MenuButton label="Fix with" items={build} disabled boxClassName="flex">
+        ▾
+      </MenuButton>,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Fix with' }))
+
+    expect(screen.getByRole('button', { name: 'Fix with' })).toBeDisabled()
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(build).not.toHaveBeenCalled()
+    expect(container.firstElementChild).toHaveClass('relative', 'flex')
+  })
+
   it('builds its items only while open, when given a function', async () => {
     const build = vi.fn(() => items())
     render(

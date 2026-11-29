@@ -15,7 +15,7 @@ import {
   type SecurityTab,
 } from '../../lib/security'
 import { filterSecurity } from '../../lib/securityFilter'
-import { fixCard } from '../../lib/securityFix'
+import { fixCard, fixPrompts } from '../../lib/securityFix'
 import { sessionsById } from '../../lib/securitySessions'
 import { formatAgo, formatUntil } from '../../lib/time'
 import type { SecurityState } from '../../lib/useSecurity'
@@ -30,6 +30,8 @@ import {
   snoozeSecurity,
   type AgentInfo,
   type AgentSession,
+  type AlertDefaults,
+  type Prompt,
   type SecurityPull,
   type SecuritySortOrder,
   type SecurityTarget,
@@ -61,12 +63,16 @@ const highlightMs = 4000
 // FixDialog loads on the first Fix…, so the tab's own code stays small.
 const FixDialog = lazy(() => import('./FixDialog'))
 
-// Fixing is the card the Fix dialog is open on, by its key, and the repository whose Fix…
-// opened it, listed first.
+// Fixing is the card the Fix dialog is open on, by its key, the repository whose Fix…
+// opened it, listed first, and the prompt its ▾ chose, 0 for its kind's default.
 interface Fixing {
   key: string
   first: string
+  promptId: number
 }
+
+// noAlertDefaults is no default prompt for any kind of alert, until the defaults load.
+const noAlertDefaults: AlertDefaults = { dependabot: 0, codeScanning: 0, secretScanning: 0 }
 
 export interface SecurityViewProps {
   security: SecurityState
@@ -81,6 +87,10 @@ export interface SecurityViewProps {
   // sessions are the window's agent sessions, the list the inbox's cards follow
   // (useSessions), where the cards and rows find theirs by ID.
   sessions: readonly AgentSession[]
+  // prompts are the prompt library's agent prompts, and alertDefaults each kind of alert's
+  // default prompt, which a card's ▾ offers (null until they load).
+  prompts: readonly Prompt[]
+  alertDefaults: AlertDefaults | null
   snoozeDays: number
   toastSeconds: number
   // cloneWhere is where a new clone goes, the clone root, as in "~/projects".
@@ -401,6 +411,8 @@ export default function SecurityView({
   request,
   agents,
   sessions,
+  prompts,
+  alertDefaults,
   snoozeDays,
   toastSeconds,
   cloneWhere,
@@ -498,12 +510,12 @@ export default function SecurityView({
 
       return ''
     },
-    // Fix… and Fix checks stay off sample alerts, whose repositories are samples.
-    onFix: view.samples
-      ? undefined
-      : (card, repo) => {
-          setFixing({ key: card.key, first: repo })
-        },
+    // Fix… opens on sample alerts too, its dialog launching nothing; Fix checks stays off
+    // them, since their repositories are samples.
+    onFix: (card, repo, promptId = 0) => {
+      setFixing({ key: card.key, first: repo, promptId })
+    },
+    fixPrompts: (kind) => fixPrompts(prompts, { kind }, alertDefaults ?? noAlertDefaults),
     fixChecks: view.samples ? undefined : fixChecks,
   }
   // fixed is the card the Fix dialog fixes, its repositories from every list, while it is
@@ -606,6 +618,8 @@ export default function SecurityView({
           <FixDialog
             card={fixed}
             first={fixing.first}
+            promptId={fixing.promptId}
+            samples={view.samples}
             agents={agents}
             cloneWhere={cloneWhere}
             onClose={() => {

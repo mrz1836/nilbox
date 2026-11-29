@@ -197,6 +197,7 @@ export function inertActions(agents: readonly AgentInfo[]): SecurityActions {
   return {
     agents,
     sessions: noSessionsById,
+    fixPrompts: () => [],
     snoozeDays: 3,
     cloneWhere: '~/projects',
     samples: false,
@@ -205,6 +206,8 @@ export function inertActions(agents: readonly AgentInfo[]): SecurityActions {
     onRestore: () => undefined,
     onOpenPull: () => undefined,
     onClone: () => Promise.resolve(''),
+    // Fix… shows as on any card, its slot's launch on: the wrapper takes no click.
+    onFix: () => undefined,
   }
 }
 
@@ -228,7 +231,7 @@ const legend: readonly { part: string; says: string }[] = [
   },
   {
     part: 'The next move',
-    says: 'What to do next: Resolve on GitHub for a secret whose fix merged, Fix… while a repository is to do, the pull request once one is open (Open #215 in the review sheet while your inbox holds it, else #2 on GitHub), or Open on GitHub; beside it, the agent’s session, which opens its panel, as an inbox card’s does.',
+    says: 'Your move: Resolve on GitHub for a secret whose fix merged, the pull request once one is open (Open #215 in the review sheet while your inbox holds it, else #2 on GitHub), or Open on GitHub. Beside it, the agent’s, as an inbox card’s Work on it: ✦ Fix… and its ▾ of prompts, or, once a fix’s session starts, that session, which opens its panel.',
   },
   {
     part: 'The rows',

@@ -1,5 +1,7 @@
 import { useId, useState } from 'react'
 
+import { attempt } from '../../lib/call'
+
 import type { Edge } from '../../lib/nextStep'
 import {
   cardBlastLines,
@@ -19,26 +21,30 @@ import {
 } from '../../lib/security'
 import { fixable } from '../../lib/securityFix'
 import { cardSessions } from '../../lib/securitySessions'
+import { cardSession, endedShownMs, sinceWhen } from '../../lib/sessions'
 import { formatAge } from '../../lib/time'
 import { snoozeChoices, snoozeLength } from '../../lib/triage'
+import { useNowAs } from '../../lib/useNow'
 import {
+  focusSession,
   openExternal,
+  type AgentSession,
   type SecurityCard,
   type SecurityContext,
   type SecurityPull,
   type SecurityTarget,
 } from '../../platform'
 import { ActionColumn, cardVerbClass } from '../card/CardActions'
+import { AgentSlot, optionsClass } from '../card/AgentSlot'
 import { edgeBar } from '../card/CardParts'
 import { CardStory } from '../card/CardStory'
 import { ShieldChip } from '../card/SecurityChip'
 import { lookIcon, Track } from '../card/StateTrack'
-import { ghostButtonClass, inkLinkClass } from '../controls'
-import { ExternalIcon, MoreIcon, ShieldAlertIcon } from '../icons'
+import { ErrorText, inkLinkClass, smallIconButtonClass } from '../controls'
+import { ChevronDownIcon, ExternalIcon, MoreIcon, ShieldAlertIcon } from '../icons'
 import { CardChips, type CardChip } from '../ItemRow'
 import { MenuButton, type MenuItem } from '../Menu'
 import { RelativeTime } from '../RelativeTime'
-import { SessionTag } from '../SessionTag'
 import { Chip } from './parts'
 import { ownTriage, SecurityRowLine, type CardMove, type SecurityActions } from './SecurityRow'
 
@@ -125,15 +131,16 @@ function pullMove(pull: SecurityPull, actions: SecurityActions): NextMove {
   }
 }
 
-// nextMove is a card's primary in the tab it shows in: Resolve on GitHub for a secret whose
-// fix merged; Fix… while a row is to do and the Fix dialog can open, the user's move, loud;
-// the related pull request once one is open (cardPull); or Open on GitHub.
-function nextMove(card: SecurityCard, tab: SecurityTab, actions: SecurityActions): NextMove {
+// nextMove is a card's primary, the human's move, in the tab it shows in: Resolve on GitHub
+// for a secret whose fix merged; the related pull request once one is open (cardPull); or
+// Open on GitHub, loud in the edge's color while a row is the user's to do, as an inbox
+// card's own move is beside its agent's Work on it. The fix is the agent's move, the slot's.
+function nextMove(card: SecurityCard, tab: SecurityTab, edge: Edge, actions: SecurityActions): NextMove {
   const open: NextMove = {
     verb: 'open',
     label: 'Open on GitHub',
     title: 'Open it on GitHub',
-    loud: false,
+    loud: edge === 'yours',
     external: false,
     act: () => {
       openExternal(cardURL(card))
@@ -159,25 +166,119 @@ function nextMove(card: SecurityCard, tab: SecurityTab, actions: SecurityActions
     }
   }
 
-  const todo = card.rows.find(asksFix)
-  const fix = actions.onFix
-
-  if (todo !== undefined && fix !== undefined) {
-    return {
-      verb: 'fix',
-      label: 'Fix…',
-      title: 'Choose the repositories to fix, and launch an agent on each',
-      loud: true,
-      external: false,
-      act: () => {
-        fix(card, repoName(todo))
-      },
-    }
-  }
-
   const pull = cardPull(card)
 
   return pull === null ? open : pullMove(pull, actions)
+}
+
+// fixFirst is the repository a card's Fix… ticks first: its first row to do, else the
+// first the Fix dialog may tick (a fix's pull request open, a bump, or a merge GitHub hasn't
+// closed the alert after in a day, which may each never close it); undefined for none.
+function fixFirst(card: SecurityCard): SecurityCard['rows'][number] | undefined {
+  return card.rows.find(asksFix) ?? card.rows.find(fixable)
+}
+
+// fixMenu is the slot's ▾ on a card, as an inbox card's opens its launch options: the
+// prompts for the card's kind of alert, the kind's default first, each opening the Fix
+// dialog with it chosen; or, with none, why.
+function fixMenu(card: SecurityCard, first: string, actions: SecurityActions): MenuItem[] {
+  const fix = actions.onFix
+  const offered = actions.fixPrompts(card.kind)
+
+  if (fix === undefined || offered.length === 0) {
+    return [{ label: 'No prompt fixes this kind of alert', disabled: true, title: 'Add one on the Prompts page' }]
+  }
+
+  return offered.map((p, i) => ({
+    label: p.nickname,
+    hint: i === 0 ? 'Default' : undefined,
+    title: p.name,
+    onSelect: () => {
+      fix(card, first, p.id)
+    },
+  }))
+}
+
+// FixSlot is a card's agent slot, the inbox card's own (AgentSlot): with no session, ✦ Fix…,
+// which opens the Fix dialog on the kind's default prompt, as an inbox card's Work on it
+// opens its launch options, and the ▾, the prompts for the card's kind of alert, each
+// opening the dialog with it chosen; off, and saying why, while no repository can be ticked.
+// With a session, the card's session as its pill, in the inbox's colors for its state, which
+// opens its sessions' panel; one waiting on the user or failed shows too, since the card's
+// primary is its own move.
+function FixSlot({
+  card,
+  tab,
+  sessions,
+  actions,
+  onError,
+}: {
+  card: SecurityCard
+  tab: SecurityTab
+  sessions: readonly AgentSession[]
+  actions: SecurityActions
+  onError: (message: string) => void
+}) {
+  // The card's session reads the clock for plain values alone, as an inbox card's does.
+  const sessionId = useNowAs((now) => cardSession(sessions, now)?.id ?? null)
+  const sessionFresh = useNowAs((now) => {
+    const s = cardSession(sessions, now)
+
+    return s?.state === 'failed' && now.getTime() - Date.parse(sinceWhen(s)) < endedShownMs
+  })
+  const found = sessions.find((s) => s.id === sessionId) ?? null
+  const session = found?.state === 'failed' && !sessionFresh ? null : found
+  const first = fixFirst(card)
+  const fix = actions.onFix
+  const can = first !== undefined && fix !== undefined
+  const repo = first === undefined ? '' : repoName(first)
+  const why =
+    card.kind === 'secret-scanning'
+      ? 'Fix the leaked secret: revoke it first, then launch an agent on its repository'
+      : 'Choose the repositories to fix, and launch an agent on each'
+
+  return (
+    <AgentSlot
+      session={session}
+      sessions={sessions}
+      agents={actions.agents}
+      busy={false}
+      waits
+      launch={{
+        words: 'Fix…',
+        label: `Fix ${card.title}…`,
+        title: can
+          ? why
+          : tab === 'open'
+            ? 'Nothing here to fix now: each repository is being fixed, or waits on a pull request or on GitHub'
+            : 'Nothing here to fix now',
+        disabled: !can,
+        onClick: () => {
+          if (can) {
+            fix(card, repo)
+          }
+        },
+      }}
+      options={(joined) => (
+        <MenuButton
+          label={`Fix with: ${actions.fixPrompts(card.kind)[0]?.nickname ?? 'no prompt'}`}
+          title="Fix with another prompt for these alerts"
+          heading="Fix with"
+          items={() => fixMenu(card, repo, actions)}
+          disabled={!can}
+          boxClassName="flex"
+          className={optionsClass(joined)}
+        >
+          <ChevronDownIcon className="size-3 shrink-0" />
+        </MenuButton>
+      )}
+      onShowTerminal={(sessionId) => {
+        void attempt(focusSession(sessionId)).then((shown) => {
+          onError(shown.ok ? '' : shown.error)
+        })
+      }}
+    />
+  )
 }
 
 // PrimaryMove is a card's primary button, the inbox card's (cardVerbClass): loud in its
@@ -331,32 +432,13 @@ function triageItems(card: SecurityCard, tab: SecurityTab, perRepo: boolean, act
   }
 
   const aside = setAsideOf(card, perRepo)
-  // fixRow is the first row the Fix dialog may tick, when the card's next move isn't Fix…
-  // already: a fix's pull request open, a bump, or a merge GitHub hasn't closed the alert
-  // after in a day, which may each never close it.
-  const fixRow = card.rows.some(asksFix) ? undefined : card.rows.find(fixable)
-  const fix = actions.onFix
-  const fixItems: MenuItem[] =
-    fixRow === undefined || fix === undefined
-      ? []
-      : [
-          {
-            label: 'Fix…',
-            title: 'Launch an agent on the repositories to fix again',
-            onSelect: () => {
-              fix(card, repoName(fixRow))
-            },
-          },
-        ]
 
   if (aside === null) {
-    return [...fixItems, { ...open, divided: fixItems.length > 0 }]
+    return [{ ...open, divided: false }]
   }
 
   return [
-    ...fixItems,
-    ...snoozeChoices.map((days, i) => ({
-      divided: i === 0 && fixItems.length > 0,
+    ...snoozeChoices.map((days) => ({
       label: `Snooze for ${snoozeLength(days)}`,
       hint: days === actions.snoozeDays ? 'Default' : undefined,
       onSelect: () => {
@@ -406,14 +488,15 @@ const cardGrid =
 // severity, which opens its page on GitHub) and the inbox's chips after it (CardChips); the
 // inbox's track (Track) of where its fix stands, each step titled; the inbox's action
 // column (ActionColumn), its next move (the inbox's primary) and the agent's slot, the
-// inbox's session tag and panel (SessionTag) with its menu (Snooze, Dismiss, Bring back,
-// Open on GitHub); then a row per repository, each unfolding into its drawer, and, on a Go
+// inbox's own (AgentSlot: ✦ Fix… and its ▾ of prompts, or the card's session as its pill,
+// which opens its panel), with its menu (Snooze, Dismiss, Bring back, Open on GitHub); then a row per repository, each unfolding into its drawer, and, on a Go
 // advisory's card, what its clones without an alert said (its blast radius). Never the
 // secret itself.
 export function SecurityCardView({ card, tab, actions, perRepo = false, highlighted = false }: SecurityCardViewProps) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
   const edge = cardEdge(card, tab)
-  const move = nextMove(card, tab, actions)
+  const move = nextMove(card, tab, edge, actions)
+  const [slotError, setSlotError] = useState('')
   const story = cardStory(card, tab)
   const line = cardLine(card, tab === 'open' && card.rows.length > 1 ? cardLead(card)?.state : undefined)
   const sessions = cardSessions(card, actions.sessions)
@@ -482,6 +565,18 @@ export function SecurityCardView({ card, tab, actions, perRepo = false, highligh
               {card.title}
             </button>
           </h3>
+          {/* The card's menu, at the end of its title's line, out of the action column, so
+              its ▾ ends the column where an inbox card's does. */}
+          <span className="relative z-10 -my-1 ml-auto shrink-0 has-[[aria-expanded=true]]:z-20">
+            <MenuButton
+              label={`More for ${card.title}`}
+              title="Snooze, dismiss, or open it on GitHub"
+              items={() => triageItems(card, tab, perRepo, actions)}
+              className={`${smallIconButtonClass} aria-expanded:bg-raised aria-expanded:text-text`}
+            >
+              <MoreIcon className="size-3.5" />
+            </MenuButton>
+          </span>
         </div>
         {/* The second line clips at the card's edge, but not while a chip's panel is open
             or keyboard focus is in it, so the focus ring shows whole. */}
@@ -534,20 +629,13 @@ export function SecurityCardView({ card, tab, actions, perRepo = false, highligh
         className="col-[-2/-1] row-start-1"
         primary={<PrimaryMove move={move} edge={edge} />}
         agent={
-          <span className="inline-flex max-w-full min-w-0 items-center gap-1">
-            {sessions.length > 0 && <SessionTag sessions={sessions} agents={actions.agents} align="right" shrinks />}
-            <MenuButton
-              label={`More for ${card.title}`}
-              title="Snooze, dismiss, or open it on GitHub"
-              items={() => triageItems(card, tab, perRepo, actions)}
-              className={ghostButtonClass}
-            >
-              <MoreIcon className="size-3.5" />
-            </MenuButton>
+          <span className="inline-flex max-w-full min-w-0 items-center">
+            <FixSlot card={card} tab={tab} sessions={sessions} actions={actions} onError={setSlotError} />
           </span>
         }
       />
       <div className="col-[3/-1] row-start-2 mt-2 grid grid-cols-subgrid">
+        <ErrorText error={slotError} className="col-span-full mb-1" />
         <ul aria-label={`Repositories with ${card.title}`} className="col-span-full grid grid-cols-subgrid gap-y-0.5">
           {card.rows.map((row) => {
             const repo = repoName(row)

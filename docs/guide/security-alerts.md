@@ -147,18 +147,23 @@ A card is an inbox card, built of the same parts:
   work, or checks running), a clock waiting for your approval, a dashed ring waiting (a pull
   request whose checks haven't said, a merge GitHub hasn't closed the alert after), and a dotted
   ring nothing yet. Point at a step for what it says: *Its pull request: #77 · checks running*.
-- **The next move:** **Resolve on GitHub** for a secret whose fix merged, **Fix…** while a
-  repository is to do, then the pull request once one is open, your fix's first, as soon as it
-  is known, even while its session still works: **Open #215** opens it in the review sheet while
-  your inbox holds it, and **#2 on GitHub** ↗ opens it on GitHub otherwise (Dependabot's pull
-  requests come to your inbox only when they ask for your review); or **Open on GitHub**. Beside
-  it, the inbox's session tag, **Claude · working · 4m**, **needs approval**, or **idle** once its
-  turn is done: point at it for what it is doing, and click it (or press Enter on it) for the
-  session's panel, with **Show in terminal**, **Show in Finder**, and the rest.
-- **The ⋯ menu:** the inbox's snooze lengths and **Dismiss on this Mac**, which set the whole
-  card aside, on every repository (in the Level and Recent orders); **Bring back** once set aside; **Open on GitHub**; and
-  **Fix…** when no repository is to do but one could be fixed again, which opens the dialog with
-  the first such repository ticked.
+- **Your move:** **Resolve on GitHub** for a secret whose fix merged; the pull request once one
+  is open, your fix's first, as soon as it is known, even while its session still works: **Open
+  #215** opens it in the review sheet while your inbox holds it, and **#2 on GitHub** ↗ opens it on
+  GitHub otherwise (Dependabot's pull requests come to your inbox only when they ask for your
+  review); or **Open on GitHub**.
+- **The agent's move,** beside it, as an inbox card's **✦ Work on it** is: **✦ Fix…**, which opens
+  the Fix dialog ([below](#fix)) on the default prompt for the kind of alert, and its ▾, the
+  prompts for that kind, the default first, each opening the dialog with it chosen. It is off, and
+  says why, while every repository is being fixed or waits on a pull request or on GitHub. Once a
+  fix's session starts, the same place shows it as an inbox card does, in the same colors:
+  **Claude working · 4m** (click it, or press Enter on it, for the session's panel, with **Show in
+  terminal**, **Show in Finder**, and the rest), **needs approval**, **Claude's done** once its
+  turn is done (which shows its terminal), and **Findings** once it ended (which opens the panel,
+  with what it last said).
+- **The ⋯ menu,** at the end of the title's line: the inbox's snooze lengths and **Dismiss on this
+  Mac**, which set the whole card aside, on every repository (in the Level and Recent orders);
+  **Bring back** once set aside; and **Open on GitHub**.
 
 Low-severity alerts and those on development dependencies show like the rest, but never count
 toward the badge or raise a banner. In the Level order, low is the last level, and a card only on
@@ -173,7 +178,7 @@ pinned repository you haven't cloned, **No alert** on a row the clones alone rai
 ([below](#other-clones-that-require-it)) while its state says something else (a fix running
 there, say), what is happening there in a few words, **Can't be read** and **Still waiting after
 a day** when they apply, its severity when it isn't the card's, its newest alert's age, **Fix
-checks on #12** where it applies, and, on a card of more than one repository, its own **Fix…**
+checks on #12** where it applies, and, on a card of more than one repository, its own **✦ Fix…**
 (this repository first) and its session's tag; a card of one repository, as every card of the
 Repo and Org orders is, has its own **Fix…** and tag alone. A click anywhere on the row (but on a button in it, or
 after a drag across its text) unfolds its drawer; from the keyboard, the chevron does, with
@@ -235,13 +240,14 @@ shows no alert there and links the advisory; once its pull request merged, the r
 
 ## Fix…
 
-**Fix…** opens one dialog, **Fix the alert**, in two parts.
+**✦ Fix…** (or a prompt from its ▾, or a row's own **Fix…**) opens one dialog, **Fix the alert**,
+in two parts.
 
 **The repositories**, a row each with its box, its state, what is happening there, and its
 version (*go.mod requires 0.30.0*), and a count, as *3 of 5 ticked · 2 repositories already
 being handled*. Ticked to start: the rows to do and those Dependabot couldn't fix, and the
-repository whose own **Fix…** opened the dialog (from the card's ⋯ menu, the first one that can
-be fixed again). Never ticked, each saying why: a row an agent or a routine is on now, one with
+repository whose own **Fix…** opened the dialog (from the card's **✦ Fix…**, its first to do,
+else the first that can be fixed again; from its ▾, with the prompt chosen). Never ticked, each saying why: a row an agent or a routine is on now, one with
 Dependabot's pull request open, one whose merge GitHub is still closing the alert after, a
 secret to resolve on GitHub, and a clone behind an alert GitHub closed. Unticked, but yours to tick, each saying why: a row you snoozed or dismissed, one whose
 fix's pull request is open, one another pull request bumps, one still waiting a day after its

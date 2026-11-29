@@ -10,6 +10,7 @@ import {
   agents,
   agentSession,
   blastRow,
+  prompt,
   securityAlert,
   securityCard,
   securityRow,
@@ -58,6 +59,7 @@ function actions(overrides: Partial<SecurityActions> = {}): SecurityActions {
   return {
     agents: agents(),
     sessions: noSessionsById,
+    fixPrompts: () => [],
     snoozeDays: 3,
     cloneWhere: '~/projects',
     samples: false,
@@ -147,21 +149,23 @@ describe('SecurityCardView', () => {
     expect(title?.closest('h3')).not.toHaveClass('overflow-hidden')
   })
 
-  it('is blue, an agent’s move, while a fix runs, with the inbox’s session tag and panel beside the next move', async () => {
+  it('is blue, an agent’s move, while a fix runs, its session the inbox’s pill in the agent’s slot, which opens its panel', async () => {
     const running = ctx('fixing', { session: securitySession({ since: isoAgo({ m: 4 }) }) })
     showCard(securityCard({ rows: [rowIn('api', running)], states: [{ state: 'fixing', count: 1 }], toDo: 0 }))
 
     const card = screen.getByRole('listitem', { name: /golang/ })
     expect(card.querySelector('[data-edge]')).toHaveAttribute('data-edge', 'agent')
 
-    // A one-row card shows its session once, on the card; its row doesn't say it again.
-    const tags = within(card).getAllByRole('button', { name: /^Claude session/ })
-    expect(tags).toHaveLength(1)
-    expect(tags[0]).toHaveTextContent('Claude · working · 4m')
-    expect(tags[0]).toHaveAttribute('title', 'Claude working')
-    expect(tags[0]?.closest('[data-agent-slot]')).not.toBeNull()
+    // A one-row card shows its session once, as the card's pill; its row doesn't say it again.
+    const pills = within(card).getAllByRole('button', { name: /^Claude session/ })
+    expect(pills).toHaveLength(1)
+    expect(pills[0]).toHaveTextContent(/Claude working\s*4m/)
+    expect(pills[0]).toHaveClass('border-run')
+    expect(pills[0]).toHaveAttribute('title', 'Claude working')
+    expect(pills[0]?.closest('[data-agent-slot]')).not.toBeNull()
+    expect(within(card).getByRole('button', { name: 'Fix with: no prompt' })).toBeInTheDocument()
 
-    tags[0]?.focus()
+    pills[0]?.focus()
     await userEvent.keyboard('{Enter}')
     const panel = await screen.findByRole('dialog', { name: 'Agent sessions' })
     expect(within(panel).getByText('Fix security alert prompt')).toBeInTheDocument()
@@ -170,7 +174,7 @@ describe('SecurityCardView', () => {
     expect(platform.focusSession).toHaveBeenCalledExactlyOnceWith('s1')
   })
 
-  it('shows a session’s real state from the window’s list, as the inbox maps it, while its row moves on', async () => {
+  it('shows a session’s real state from the window’s list, in the inbox’s pill for it, while its row moves on', async () => {
     const idle = agentSession({
       id: 's1',
       itemId: 0,
@@ -181,27 +185,131 @@ describe('SecurityCardView', () => {
       stateAt: isoAgo({ m: 2 }),
       lastMessage: 'Opened #215.',
     })
+    const card = securityCard({
+      rows: [
+        rowIn('api', ctx('fix-open', { pull: pull(215, 'fix', { itemId: 9 }) }), {
+          sessions: [securitySession({ active: false })],
+        }),
+      ],
+      states: [{ state: 'fix-open', count: 1 }],
+      toDo: 0,
+      sessions: [securitySession({ active: false })],
+    })
+    const { unmount } = renderAt(
+      <ul>
+        <SecurityCardView card={card} tab="open" actions={actions({ sessions: sessionsById([idle]) })} />
+      </ul>,
+    )
+
+    // Its turn done, the pill shows its terminal, as an inbox card's does.
+    const done = screen.getByRole('button', { name: /Claude’s done/ })
+    expect(done).toHaveClass('text-success')
+    expect(done).toHaveTextContent(/Claude’s done\s*· 2m/)
+
+    await userEvent.click(done)
+    expect(platform.focusSession).toHaveBeenCalledExactlyOnceWith('s1')
+    unmount()
+
+    // Ended, its Findings open its panel, where what it last said is.
+    const ended = { ...idle, state: 'ended' as const, endedAt: isoAgo({ m: 1 }), canFocus: false }
+    renderAt(
+      <ul>
+        <SecurityCardView card={card} tab="open" actions={actions({ sessions: sessionsById([ended]) })} />
+      </ul>,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Claude session ended. Read what it found' }))
+    const panel = await screen.findByRole('dialog', { name: 'Agent sessions' })
+    expect(within(panel).getByText('Opened #215.')).toBeInTheDocument()
+    expect(within(panel).getByText(/Review prompt/)).toBeInTheDocument()
+  })
+
+  it('says why Show in terminal failed, under the card', async () => {
+    platform.focusSession.mockRejectedValue(new Error('That session’s tab is gone.'))
+    const idle = agentSession({ id: 's1', itemId: 0, kind: '', number: 0, state: 'idle', stateAt: isoAgo({ m: 2 }) })
     showCard(
       securityCard({
         rows: [
-          rowIn('api', ctx('fix-open', { pull: pull(215, 'fix', { itemId: 9 }) }), {
-            sessions: [securitySession({ active: false })],
-          }),
+          rowIn('api', ctx('fix-open', { pull: pull(215, 'fix') }), { sessions: [securitySession({ active: false })] }),
         ],
         states: [{ state: 'fix-open', count: 1 }],
         toDo: 0,
-        sessions: [securitySession({ active: false })],
       }),
       actions({ sessions: sessionsById([idle]) }),
     )
 
-    const tag = screen.getByRole('button', { name: /^Claude session: idle/ })
-    expect(tag).toHaveTextContent('Claude · idle · 2m')
+    await userEvent.click(screen.getByRole('button', { name: /Claude’s done/ }))
+    expect(await screen.findByText('That session’s tab is gone.')).toBeInTheDocument()
+  })
 
-    await userEvent.click(tag)
-    const panel = await screen.findByRole('dialog', { name: 'Agent sessions' })
-    expect(within(panel).getByText('Opened #215.')).toBeInTheDocument()
-    expect(within(panel).getByText(/Review prompt/)).toBeInTheDocument()
+  it('shows a session waiting on the user as its pill, its primary keeping the card’s own move', () => {
+    const asks = agentSession({
+      id: 's1',
+      itemId: 0,
+      kind: '',
+      number: 0,
+      state: 'needs_approval',
+      stateAt: isoAgo({ m: 1 }),
+    })
+    showCard(
+      securityCard({
+        rows: [rowIn('api', ctx('fixing', { session: securitySession({ needsYou: true }) }))],
+        states: [{ state: 'fixing', count: 1 }],
+        toDo: 0,
+      }),
+      actions({ sessions: sessionsById([asks]) }),
+    )
+
+    const pill = screen.getByRole('button', { name: /^Claude session: needs approval/ })
+    expect(pill).toHaveClass('text-warning')
+    expect(pill.closest('[data-agent-slot]')).not.toBeNull()
+    expect(document.querySelector('[data-primary-slot]')).toHaveTextContent('Open on GitHub')
+  })
+
+  it('offers ✦ Fix… in its agent’s slot, always, and its ▾ the prompts for its kind, each opening the Fix dialog on it', async () => {
+    const onFix = vi.fn()
+    const card = securityCard({ rows: [securityRow({ name: 'api' })] })
+    showCard(
+      card,
+      actions({
+        onFix,
+        fixPrompts: () => [
+          prompt({ id: 31, nickname: 'Fix security alert', appliesTo: 'alert', alertKinds: ['dependabot'] }),
+          prompt({ id: 32, nickname: 'Bump it carefully', appliesTo: 'alert', alertKinds: ['dependabot'] }),
+        ],
+      }),
+    )
+
+    const slot = document.querySelector('[data-agent-slot]') as HTMLElement
+    const pill = within(slot).getByRole('button', { name: /^Fix golang.*…$/ })
+    expect(pill).toHaveTextContent('Fix…')
+    expect(pill).toBeEnabled()
+    expect(document.querySelector('[data-primary-slot]')).toHaveTextContent('Open on GitHub')
+
+    await userEvent.click(pill)
+    expect(onFix).toHaveBeenLastCalledWith(card, 'acme-org/api')
+
+    await userEvent.click(within(slot).getByRole('button', { name: 'Fix with: Fix security alert' }))
+    const items = await screen.findAllByRole('menuitem')
+    expect(items.map((i) => i.textContent)).toEqual(['Fix security alert, Default', 'Bump it carefully'])
+
+    await userEvent.click(items[1] as HTMLElement)
+    expect(onFix).toHaveBeenLastCalledWith(card, 'acme-org/api', 32)
+  })
+
+  it('keeps its ✦ Fix… off, saying why, while no repository can be ticked, and offers a leaked secret its own', () => {
+    showCard(
+      securityCard({
+        rows: [rowIn('api', ctx('dependabot-open', { pull: pull(2, 'dependabot') }))],
+        states: [{ state: 'dependabot-open', count: 1 }],
+        toDo: 0,
+      }),
+      actions({ onFix: vi.fn() }),
+    )
+
+    const off = screen.getByRole('button', { name: /^Fix golang.*…$/ })
+    expect(off).toBeDisabled()
+    expect(off).toHaveAttribute('title', expect.stringMatching(/^Nothing here to fix now/))
   })
 
   it('opens its fix’s pull request as its next move once it is known, its session still at work beside it', async () => {
@@ -426,14 +534,14 @@ describe('SecurityCardView’s rows', () => {
     const web = screen
       .getByRole('listitem', { name: /golang/ })
       .querySelector('[data-row="acme-org/web"]') as HTMLElement
-    await userEvent.click(within(web).getByRole('button', { name: 'Fix…' }))
+    await userEvent.click(within(web).getByRole('button', { name: 'Fix acme-org/web…' }))
     expect(onFix).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }),
       'acme-org/web',
     )
   })
 
-  it('offers Fix… on a row whose fix may never close its alert, from the card’s menu', async () => {
+  it('offers Fix… on a row whose fix may never close its alert, from the card’s own ✦ Fix…', async () => {
     const onFix = vi.fn()
     const handlers = actions({ onFix })
     showCard(
@@ -448,16 +556,19 @@ describe('SecurityCardView’s rows', () => {
     const card = screen.getByRole('listitem', { name: /golang/ })
     expect(within(card).getByRole('button', { name: 'Open #123 on GitHub' })).toBeInTheDocument()
 
-    // One row: its card's Fix… alone, never the same twice.
+    // One row: its card's Fix… alone, never the same twice, and not in its menu either.
     const api = card.querySelector('[data-row="acme-org/api"]') as HTMLElement
-    expect(within(api).queryByRole('button', { name: 'Fix…' })).not.toBeInTheDocument()
+    expect(within(api).queryByRole('button', { name: /^Fix / })).not.toBeInTheDocument()
 
-    await userEvent.click(within(card).getByRole('button', { name: /^More for/ }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Fix…' }))
+    await userEvent.click(within(card).getByRole('button', { name: /^Fix golang.*…$/ }))
     expect(onFix).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }),
       'acme-org/api',
     )
+
+    await userEvent.click(within(card).getByRole('button', { name: /^More for/ }))
+    await screen.findByRole('menuitem', { name: /Dismiss/ })
+    expect(screen.queryByRole('menuitem', { name: 'Fix…' })).not.toBeInTheDocument()
   })
 
   it('offers a row’s own Fix… only on a card of more than one row, where it means that repository first', async () => {
@@ -475,10 +586,10 @@ describe('SecurityCardView’s rows', () => {
     )
 
     const card = screen.getByRole('listitem', { name: /golang/ })
-    expect(card.querySelector('[data-primary-slot]')).toHaveTextContent('Fix…')
+    expect(card.querySelector('[data-agent-slot]')).toHaveTextContent('Fix…')
 
     const web = card.querySelector('[data-row="acme-org/web"]') as HTMLElement
-    await userEvent.click(within(web).getByRole('button', { name: 'Fix…' }))
+    await userEvent.click(within(web).getByRole('button', { name: 'Fix acme-org/web…' }))
     expect(onFix).toHaveBeenCalledExactlyOnceWith(two, 'acme-org/web')
     unmount()
 
@@ -490,8 +601,8 @@ describe('SecurityCardView’s rows', () => {
         </ul>,
       )
 
-      expect(screen.getAllByRole('button', { name: 'Fix…' })).toHaveLength(1)
-      expect(document.querySelector('[data-row] [data-primary-slot] button')).toBeNull()
+      expect(screen.getAllByRole('button', { name: /^Fix .*…$/ })).toHaveLength(1)
+      expect(document.querySelector('[data-row] [data-agent-slot] button[aria-label^="Fix "]')).toBeNull()
       done()
     }
   })
@@ -678,7 +789,7 @@ describe('SecurityCardView’s rows', () => {
       screen.getByText('1 archived repository is left out, as nothing can be fixed there: acme-org/old.'),
     ).toBeInTheDocument()
 
-    await userEvent.click(within(row).getByRole('button', { name: 'Fix…' }))
+    await userEvent.click(within(row).getByRole('button', { name: 'Fix acme-org/billing…' }))
     expect(onFix).toHaveBeenCalledExactlyOnceWith(card, 'acme-org/billing')
 
     await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/billing' }))
@@ -716,7 +827,7 @@ describe('SecurityCardView’s rows', () => {
     expect(document.querySelector('[data-guide="story"]')).toHaveTextContent('Fixed on GitHub')
     expect(within(row).getByText('Your clone is behind')).toBeInTheDocument()
     expect(within(row).queryByText('No alert')).not.toBeInTheDocument()
-    expect(within(row).queryByRole('button', { name: 'Fix…' })).not.toBeInTheDocument()
+    expect(within(row).queryByRole('button', { name: /^Fix / })).not.toBeInTheDocument()
   })
 
   it('words each row the clones alone raise as GitHub’s alerts and the clone’s commit have it', () => {
@@ -764,7 +875,7 @@ describe('SecurityCardView’s rows', () => {
     ).toBeInTheDocument()
     expect(within(rowOf('maybe')).getByText('Clone behind GitHub')).toBeInTheDocument()
     expect(within(rowOf('maybe')).getByText('GitHub shows no alert, so it may already be fixed')).toBeInTheDocument()
-    expect(within(rowOf('maybe')).getByRole('button', { name: 'Fix…' })).toBeInTheDocument()
+    expect(within(rowOf('maybe')).getByRole('button', { name: 'Fix acme-org/maybe…' })).toBeInTheDocument()
 
     for (const name of ['yet', 'off-behind', 'unknown', 'maybe']) {
       expect(within(rowOf(name)).queryByText('No alert')).not.toBeInTheDocument()
@@ -874,7 +985,7 @@ describe('SecurityCardView’s rows', () => {
     await userEvent.click(line)
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
 
-    await userEvent.click(within(line).getByRole('button', { name: 'Fix…' }))
+    await userEvent.click(within(line).getByRole('button', { name: 'Fix acme-org/web…' }))
     expect(handlers.onFix).toHaveBeenCalledOnce()
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
 
@@ -929,6 +1040,8 @@ describe('SecurityCardView’s rows', () => {
     inertActions.onDismiss(target, 'k')
     inertActions.onRestore(target, 'k')
     inertActions.onOpenPull(pull(1, 'fix'))
+    inertActions.onFix?.(securityCard(), 'acme-org/x', 31)
+    expect(inertActions.fixPrompts('dependabot')).toEqual([])
     await expect(inertActions.onClone('acme-org/x')).resolves.toBe('')
     expect(platform.openExternal).not.toHaveBeenCalled()
   })

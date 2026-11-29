@@ -1702,6 +1702,8 @@ export function App() {
                                   request={securityRequest}
                                   agents={config.agents}
                                   sessions={agentSessions.snapshot?.sessions ?? noAgentSessions}
+                                  prompts={config.prompts}
+                                  alertDefaults={config.defaultPrompts?.alerts ?? null}
                                   snoozeDays={config.settings?.snoozeDays ?? defaultSnoozeDays}
                                   toastSeconds={toastSeconds}
                                   cloneWhere={config.settings?.cloneRoot ?? ''}
