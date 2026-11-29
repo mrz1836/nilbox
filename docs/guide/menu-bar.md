@@ -112,10 +112,11 @@ an [agent session](following-a-session.md) waits for you or finishes its turn; t
 the history doesn't keep them. The [Security tab](security-alerts.md#banners-and-the-menu-bar)'s
 four kinds have switches of their own too, under **Security alerts**, while Security alerts
 (beta) is on: a new leaked secret and a new critical alert start on, a new high alert and a
-fix's alert closed start off, and a low alert, a medium one, and one on a development dependency
-never show a banner; what a first read finds already open is summed up in one banner of each
-kind, and clicking one opens its card in the tab. A banner gives the kind, the repository and
-number, and the title; a snooze that ended early adds what was new. When one refresh finds more than three, a single banner
+fix's alert closed start off, and a *new* medium or low alert, or one on a development
+dependency, never shows a banner; what a first read finds already open is summed up in one
+banner of each kind, and clicking one opens its card in the tab, or the tab itself for a summary
+of several. A banner gives the kind, the repository and number, and the title; a snooze that
+ended early adds what was new. When one refresh finds more than three, a single banner
 sums them up, such as **5 new in your inbox: 3 review requests, 2 assignments**. Clicking a banner
 brings the window forward with its item in view. A release is about no item: its banner gives the
 repository and the version, and clicking it opens the tag on GitHub, the release once it is

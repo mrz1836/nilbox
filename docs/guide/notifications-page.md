@@ -20,7 +20,8 @@ The whole history, up to the latest 1,000, in the local database (the `notificat
 whether or not a banner was shown. **Type** is **Reviews**, **Assigned**, **Snoozes**, **Releases**,
 **Runs**, **Status**, **API budget**, **Updates**, **Autopilot** (its five kinds together,
 offered while Autopilot (beta) is on), or **Security** (the [Security tab](security-alerts.md)'s
-four kinds together, whose entries open their card in the tab). Click an entry to open it as the bell does, which marks
+four kinds together, offered while Security alerts (beta) is on, whose entries open their card in
+the tab). Click an entry to open it as the bell does, which marks
 it read. Point at one: an unread entry offers **✓ Done**, and a read one **Mark unread**, which
 puts it back on the bell. **Mark all done** marks them all read, and **Clear history** forgets every
 notification, after asking; banners and settings stay.
