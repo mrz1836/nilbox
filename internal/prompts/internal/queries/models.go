@@ -25,4 +25,5 @@ type Prompt struct {
 	Purpose     string
 	ReplyAction string
 	UUID        string
+	AlertKinds  string
 }

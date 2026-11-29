@@ -28,6 +28,7 @@ const noUsage: PromptUsage = {
   slotPlaces: [],
   kinds: [],
   replies: [],
+  alerts: [],
   routines: [],
 }
 
@@ -114,6 +115,14 @@ describe('usage', () => {
 
     expect(usageCount(usage)).toBe(3)
     expect(usagePlaces(usage)).toEqual(['App default for issues', 'acme-org (all repositories)', 'acme-org/api'])
+  })
+
+  it('words a kind of security alert’s default, which counts in no place that holds a prompt', () => {
+    const usage: PromptUsage = { ...noUsage, alerts: ['dependabot', 'secret-scanning'] }
+
+    expect(usageSummary(usage)).toBe('App default for Dependabot alerts and leaked secrets')
+    expect(usagePlaces(usage)).toEqual(['App default for Dependabot alerts', 'App default for leaked secrets'])
+    expect(usageCount(usage)).toBe(0)
   })
 
   it('says which routines run a prompt, by name for one', () => {

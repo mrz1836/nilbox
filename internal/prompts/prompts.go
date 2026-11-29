@@ -1,8 +1,10 @@
 // Package prompts is the prompt library: the prompts a launch can fill in for a pull
 // request or issue, with the launch settings each one sets, and the defaults for each
 // kind of item; the prompts for repositories, which a launch fills in for a clone rather
-// than for an item (AppliesToRepo); and, beside them in the same table, the review replies
-// the review sheet fills in as the text of a review (see Purpose).
+// than for an item (AppliesToRepo); the prompts for security alerts, which a fix of one of
+// the Security tab's alerts fills in for its repository and the alert, with a default for
+// each kind of alert (AppliesToAlert); and, beside them in the same table, the review
+// replies the review sheet fills in as the text of a review (see Purpose).
 //
 // A prompt is a Go text/template over Data. Parse checks one the way a launch runs it,
 // and explains each problem with its line and column. The app adds the starter prompts
@@ -23,12 +25,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/clock"
 	"github.com/mrz1836/nilbox/internal/item"
 	"github.com/mrz1836/nilbox/internal/logging"
 	"github.com/mrz1836/nilbox/internal/textutil"
+	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
 var (
@@ -60,6 +64,10 @@ var (
 
 	// ErrNotSituation is returned when a default that isn't a situation's is set as one.
 	ErrNotSituation = errors.New("that isn't the default of a situation a pull request can be in")
+
+	// ErrNotAlertPrompt is returned when a prompt that isn't one for security alerts, or
+	// one that doesn't cover the kind, is made a kind of alert's default.
+	ErrNotAlertPrompt = errors.New("the prompt isn't one for that kind of security alert")
 )
 
 // Purpose is what a prompt is for.
@@ -185,9 +193,14 @@ type Prompt struct {
 	// Nickname is the short label the launch menu shows.
 	Nickname string `json:"nickname"`
 
-	// AppliesTo is AppliesToPR, AppliesToIssue, or AppliesToAny, or AppliesToRepo for an
-	// agent prompt a repository's launch fills in.
+	// AppliesTo is AppliesToPR, AppliesToIssue, or AppliesToAny, AppliesToRepo for an
+	// agent prompt a repository's launch fills in, or AppliesToAlert for one a fix of a
+	// security alert fills in.
 	AppliesTo AppliesTo `json:"appliesTo"`
+
+	// AlertKinds names the kinds of security alert a prompt for alerts covers, in the
+	// order AlertKinds lists them; empty for every other prompt, which covers none.
+	AlertKinds []AlertKind `json:"alertKinds"`
 
 	// Body is the Go text/template.
 	Body string `json:"body"`
@@ -258,6 +271,11 @@ type Usage struct {
 	// never keeps a reply from being deleted.
 	Replies []ReplySlot `json:"replies"`
 
+	// Alerts lists the kinds of security alert whose default prompt it is. As with a
+	// reply, being one never keeps a prompt from being deleted: the kind falls back to
+	// another prompt that covers it.
+	Alerts []AlertKind `json:"alerts"`
+
 	// Routines names the Autopilot routines whose steps run or comment it, sorted, each
 	// once.
 	Routines []string `json:"routines"`
@@ -299,7 +317,12 @@ type Input struct {
 	Name      string    `json:"name"`
 	Nickname  string    `json:"nickname"`
 	AppliesTo AppliesTo `json:"appliesTo"`
-	Body      string    `json:"body"`
+
+	// AlertKinds names the kinds of security alert a prompt for alerts covers; ignored
+	// for every other prompt.
+	AlertKinds []AlertKind `json:"alertKinds"`
+
+	Body string `json:"body"`
 
 	// Purpose is what a new prompt is for; "" is an agent prompt. A saved prompt keeps
 	// the purpose it was created with.
@@ -358,6 +381,46 @@ type DefaultPrompts struct {
 
 	// Replies are the default replies.
 	Replies ReplyDefaults `json:"replies"`
+
+	// Alerts are the default prompt for each kind of security alert.
+	Alerts AlertDefaults `json:"alerts"`
+}
+
+// AlertDefaults are the default prompt for each kind of security alert, by prompt ID: a
+// prompt for alerts that covers the kind; 0 where no such prompt is stored. A stored default
+// that is gone, or no longer covers the kind, falls back to the first prompt by nickname
+// that does.
+type AlertDefaults struct {
+	Dependabot     int64 `json:"dependabot"`
+	CodeScanning   int64 `json:"codeScanning"`
+	SecretScanning int64 `json:"secretScanning"`
+}
+
+// For returns the default prompt for kind's alerts.
+func (a AlertDefaults) For(kind AlertKind) int64 {
+	switch kind {
+	case AlertDependabot:
+		return a.Dependabot
+	case AlertCodeScanning:
+		return a.CodeScanning
+	case AlertSecretScanning:
+		return a.SecretScanning
+	default:
+		return 0
+	}
+}
+
+// Kinds lists the kinds of alert whose default prompt is id, in AlertKinds order.
+func (a AlertDefaults) Kinds(id int64) []AlertKind {
+	out := []AlertKind{}
+
+	for _, kind := range AlertKinds() {
+		if id != 0 && a.For(kind) == id {
+			out = append(out, kind)
+		}
+	}
+
+	return out
 }
 
 // ReplyDefaults are the default reply for each review, by prompt ID; 0 where none is
@@ -439,10 +502,22 @@ func (p Prompt) IsRepo() bool {
 	return !p.IsReply() && p.AppliesTo == AppliesToRepo
 }
 
+// IsAlert reports a prompt for security alerts: an agent prompt that applies to alerts,
+// which only a repository's launch for one of its alerts fills in, never one on a pull
+// request or an issue.
+func (p Prompt) IsAlert() bool {
+	return !p.IsReply() && p.AppliesTo == AppliesToAlert
+}
+
+// CoversAlert reports a prompt for security alerts that covers kind's alerts.
+func (p Prompt) CoversAlert(kind AlertKind) bool {
+	return p.IsAlert() && slices.Contains(p.AlertKinds, kind)
+}
+
 // Template parses the prompt's text, as a reply's in reply mode, failing when it has
 // errors.
 func (p Prompt) Template() (*Template, error) {
-	t, diags := parseFor(p.Purpose, p.Body, p.AppliesTo)
+	t, diags := parseFor(p.Purpose, p.Body, p.AppliesTo, p.AlertKinds)
 	if t != nil {
 		return t, nil
 	}
@@ -470,6 +545,15 @@ type PreviewSource interface {
 	PreviewData(ctx context.Context, itemID int64) (Data, error)
 }
 
+// AlertPreviewSource fills in Data for an open security alert. The launcher implements it,
+// over the Security tab's alerts.
+type AlertPreviewSource interface {
+	// AlertPreviewData returns the data a fix of the open alert with key would fill a prompt
+	// for security alerts with, leaving the session facts for the caller to set, and the
+	// alert's kind. It fails for an alert that isn't open.
+	AlertPreviewData(ctx context.Context, key string) (Data, AlertKind, error)
+}
+
 // Config holds a Service's dependencies. Store is required. Usage is optional: without
 // it, a prompt's usage names only the app's default prompts. Source is optional:
 // without it, previews use sample data. File and Database are optional: without them,
@@ -483,6 +567,10 @@ type Config struct {
 
 	// Source fills in previews with an inbox item's data.
 	Source PreviewSource
+
+	// Alerts fills in a prompt for security alerts' previews with an open alert's data.
+	// Optional: without it, they use a sample alert.
+	Alerts AlertPreviewSource
 
 	// File is the copy of the library kept beside the database, written after every
 	// change to the library.
@@ -540,6 +628,7 @@ type Service struct {
 	usage    UsageSource
 	routines RoutineSource
 	source   PreviewSource
+	alerts   AlertPreviewSource
 	file     *LibraryFile
 	database string
 	app      string
@@ -552,7 +641,7 @@ type Service struct {
 // NewService returns a Service over cfg.
 func NewService(cfg Config) *Service {
 	return &Service{
-		store: cfg.Store, usage: cfg.Usage, routines: cfg.Routines, source: cfg.Source, file: cfg.File,
+		store: cfg.Store, usage: cfg.Usage, routines: cfg.Routines, source: cfg.Source, alerts: cfg.Alerts, file: cfg.File,
 		database: cfg.Database, app: cfg.App, clock: clock.Or(cfg.Clock), logger: logging.Or(cfg.Logger),
 		changed: cfg.Changed, renamed: cfg.Renamed,
 	}
@@ -828,7 +917,7 @@ func (s *Service) SetSlotDefault(ctx context.Context, slot DefaultSlot, id int64
 			return fmt.Errorf("%w: %q can't be %s", ErrNotAgentPrompt, p.Nickname, slot.describe())
 		}
 
-		if !slot.takes(p.Purpose, p.ReplyAction, p.AppliesTo) {
+		if !slot.fits(p) {
 			return fmt.Errorf("%w: %q doesn't apply to pull requests, so it can't be %s", ErrWrongKind, p.Nickname,
 				slot.describe())
 		}
@@ -841,6 +930,46 @@ func (s *Service) SetSlotDefault(ctx context.Context, slot DefaultSlot, id int64
 	s.saved(ctx)
 
 	return nil
+}
+
+// SetAlertDefault makes the prompt with id the default prompt for kind's security alerts,
+// which a fix of one starts with, and returns the library's defaults as they are then,
+// read in the same transaction as the write. The prompt must be a prompt for security
+// alerts that covers the kind.
+func (s *Service) SetAlertDefault(ctx context.Context, kind AlertKind, id int64) (DefaultPrompts, error) {
+	if !kind.Valid() {
+		return DefaultPrompts{}, uierr.New("Choose a kind of security alert.",
+			fmt.Errorf("%w: unknown kind of alert %q", ErrNotAlertPrompt, kind))
+	}
+
+	var out DefaultPrompts
+
+	err := s.store.inTx(ctx, func(st *Store) error {
+		p, err := st.Lookup(ctx, id)
+		if err != nil {
+			return err
+		}
+
+		if !p.CoversAlert(kind) {
+			return uierr.New(fmt.Sprintf("“%s” isn't a prompt for %s. Pick one that covers them.", p.Nickname,
+				kind.Plural()), fmt.Errorf("%w: %q isn't for %s", ErrNotAlertPrompt, p.Nickname, kind.Plural()))
+		}
+
+		if err = st.setAlertDefault(ctx, kind, id); err != nil {
+			return err
+		}
+
+		out, err = st.Defaults(ctx)
+
+		return err
+	})
+	if err != nil {
+		return DefaultPrompts{}, err
+	}
+
+	s.saved(ctx)
+
+	return out, nil
 }
 
 // Variables returns every variable a prompt can use, for the cheat sheet.
@@ -906,9 +1035,9 @@ func resetPrompt(ctx context.Context, st *Store, p Prompt, starter Starter, usag
 // input returns the starter as an Input.
 func (st Starter) input() Input {
 	return Input{
-		Name: st.Name, Nickname: st.Nickname, AppliesTo: st.AppliesTo, Body: st.Body, Purpose: st.purpose(),
-		ReplyAction: st.ReplyAction,
-		Models:      agent.CloneModels(st.Models), Effort: st.Effort, PlanMode: st.PlanMode, Worktree: st.Worktree,
+		Name: st.Name, Nickname: st.Nickname, AppliesTo: st.AppliesTo, AlertKinds: slices.Clone(st.AlertKinds),
+		Body: st.Body, Purpose: st.purpose(), ReplyAction: st.ReplyAction,
+		Models: agent.CloneModels(st.Models), Effort: st.Effort, PlanMode: st.PlanMode, Worktree: st.Worktree,
 		ExtraFlags: agent.JoinArgs(st.ExtraArgs),
 	}
 }

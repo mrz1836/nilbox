@@ -25,7 +25,7 @@ const KeyBannersOn = "notify.bannersOn"
 // Kind is a kind of notification: one of the inbox's kinds of arrival (see
 // inbox.Arrival), a moment an agent session needs the user, an event about no item, such
 // as a release that reached GitHub, a run that failed, or a service the user watches
-// going down or coming back, or one of Autopilot's notices.
+// going down or coming back, one of Autopilot's notices, or one of the Security tab's.
 type Kind string
 
 // Kinds of notification.
@@ -88,6 +88,21 @@ const (
 	// KindAutopilotProblem is something wrong with a routine, told once as it starts: a
 	// search GitHub fails, or a routine that won't load. It may be about no item.
 	KindAutopilotProblem Kind = "autopilot_problem"
+
+	// KindSecuritySecret is a secret newly leaked into a repository the Security tab reads
+	// (Labs), as GitHub's secret scanning raised it. It is about no item.
+	KindSecuritySecret Kind = "security_secret"
+
+	// KindSecurityCritical is a new critical Dependabot or code scanning alert on such a
+	// repository, a leaked secret never among them. It is about no item.
+	KindSecurityCritical Kind = "security_critical"
+
+	// KindSecurityHigh is a new high one. It starts off: it waits in the Security tab.
+	KindSecurityHigh Kind = "security_high"
+
+	// KindSecurityFixed is an alert a fix launched from the Security tab was for, closed on
+	// GitHub. It starts off.
+	KindSecurityFixed Kind = "security_fixed"
 )
 
 // ErrUnknownKind is returned for a kind of notification that is not one of Kinds.
@@ -99,7 +114,18 @@ func Kinds() []Kind {
 		KindReviewRequested, KindAssigned, KindWoke, KindSessionNeedsYou, KindSessionFinished, KindReleaseDone,
 		KindReleasePublished, KindReleaseFailed, KindRunFailed, KindServiceStatus, KindBudgetDraining, KindUpdateReady,
 		KindAutopilotAlert, KindAutopilotNeedsYou, KindAutopilotFinished, KindAutopilotChecks, KindAutopilotProblem,
+		KindSecuritySecret, KindSecurityCritical, KindSecurityHigh, KindSecurityFixed,
 	}
+}
+
+// SecurityKinds returns the Security tab's kinds of notification, in the order of Kinds.
+func SecurityKinds() []Kind {
+	return []Kind{KindSecuritySecret, KindSecurityCritical, KindSecurityHigh, KindSecurityFixed}
+}
+
+// Security reports whether k is one of the Security tab's kinds.
+func (k Kind) Security() bool {
+	return slices.Contains(SecurityKinds(), k)
 }
 
 // AutopilotKinds returns Autopilot's kinds of notification, in the order of Kinds.
@@ -121,9 +147,11 @@ func (k Kind) Valid() bool {
 
 // DefaultOn reports whether a kind's banners are on until the user turns them off. The
 // sessions' kinds start off: the coding agents and the terminal can already notify the
-// user themselves.
+// user themselves. So do the Security tab's new high alerts and its fixes' alerts closed,
+// which wait in the tab and the menu bar: only a new leaked secret and a new critical
+// alert start on.
 func (k Kind) DefaultOn() bool {
-	return k != KindSessionNeedsYou && k != KindSessionFinished
+	return !slices.Contains([]Kind{KindSessionNeedsYou, KindSessionFinished, KindSecurityHigh, KindSecurityFixed}, k)
 }
 
 // DecodeBannersOff reads the kinds whose banners are off, in the order of Kinds, from the

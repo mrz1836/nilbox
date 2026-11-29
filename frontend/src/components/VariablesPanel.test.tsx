@@ -44,6 +44,8 @@ describe('VariablesPanel', () => {
               description: 'The routine that started the run, or empty for a click',
               prOnly: false,
               itemOnly: true,
+              alertOnly: false,
+              alertKinds: [],
             },
             {
               name: 'Unattended',
@@ -52,6 +54,8 @@ describe('VariablesPanel', () => {
               description: 'Autopilot started the run, with no one watching',
               prOnly: false,
               itemOnly: true,
+              alertOnly: false,
+              alertKinds: [],
             },
           ],
         })}
@@ -152,5 +156,54 @@ describe('VariablesPanel', () => {
       within(screen.getByRole('region', { name: 'Session' })).getByRole('button', { name: /\{\{\.InWorktree\}\}/ }),
     ).not.toHaveClass('opacity-60')
     expect(screen.getByText(/Values are for the sample repository\./)).toBeInTheDocument()
+  })
+
+  it('lists a security alert’s variables only while the Security tab is on, marked for alerts alone', () => {
+    const { unmount } = render(<VariablesPanel {...props()} />)
+
+    expect(screen.queryByRole('region', { name: 'Security alert' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /\{\{\.Package\}\}/ })).not.toBeInTheDocument()
+    unmount()
+
+    render(<VariablesPanel {...props({ securityOn: true })} />)
+
+    const alerts = within(screen.getByRole('region', { name: 'Security alert' }))
+    const pkg = alerts.getByRole('button', { name: /\{\{\.Package\}\}/ })
+    expect(pkg).toHaveClass('opacity-60')
+    expect(pkg).toHaveTextContent('Alerts only')
+  })
+
+  it('dims an item’s variables, and an alert’s no kind it covers has, for a prompt for security alerts', () => {
+    render(
+      <VariablesPanel {...props({ appliesTo: 'alert', alertKinds: ['dependabot'], valuesFor: 'the sample alert' })} />,
+    )
+
+    expect(within(screen.getByRole('region', { name: 'Item' })).getAllByText('Item only')).toHaveLength(4)
+
+    const alerts = within(screen.getByRole('region', { name: 'Security alert' }))
+    expect(alerts.getByRole('button', { name: /\{\{\.Package\}\}/ })).not.toHaveClass('opacity-60')
+    expect(alerts.getByRole('button', { name: /\{\{\.Package\}\}/ })).toHaveTextContent('Dependabot')
+    expect(alerts.getByRole('button', { name: /\{\{\.Rule\}\}/ })).toHaveClass('opacity-60')
+    expect(alerts.getByRole('button', { name: /\{\{\.Rule\}\}/ })).toHaveTextContent('Code scanning')
+    expect(alerts.getByRole('button', { name: /\{\{\.AlertURL\}\}/ })).not.toHaveTextContent(/only|Dependabot/)
+    expect(
+      within(screen.getByRole('region', { name: 'Repository' })).getByRole('button', { name: /\{\{\.Repo\}\}/ }),
+    ).not.toHaveClass('opacity-60')
+    expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual([
+      'Item',
+      'Repository',
+      'Pull request',
+      'Session',
+      'Security alert',
+      'Syntax',
+    ])
+  })
+
+  it('dims a security alert’s variables for a prompt for repositories', () => {
+    render(<VariablesPanel {...props({ appliesTo: 'repo', securityOn: true })} />)
+
+    expect(
+      within(screen.getByRole('region', { name: 'Security alert' })).getByRole('button', { name: /\{\{\.Rule\}\}/ }),
+    ).toHaveClass('opacity-60')
   })
 })

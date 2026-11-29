@@ -48,6 +48,7 @@ import * as release from '../../bindings/github.com/mrz1836/nilbox/internal/rele
 import type * as reporules from '../../bindings/github.com/mrz1836/nilbox/internal/reporules'
 import * as review from '../../bindings/github.com/mrz1836/nilbox/internal/review'
 import * as scriptrun from '../../bindings/github.com/mrz1836/nilbox/internal/scriptrun'
+import * as secalerts from '../../bindings/github.com/mrz1836/nilbox/internal/secalerts'
 import * as scripts from '../../bindings/github.com/mrz1836/nilbox/internal/scripts'
 import type * as sensitive from '../../bindings/github.com/mrz1836/nilbox/internal/sensitive'
 import * as sessions from '../../bindings/github.com/mrz1836/nilbox/internal/sessions'
@@ -398,6 +399,14 @@ export type RepoResolution = Omit<NonNullLists<launcher.RepoResolution>, 'kind'>
 export type RepoLaunchPreview = Omit<LaunchPreview, 'resolution'> & {
   resolution: Omit<Resolution, 'kind'> & { kind: item.Kind | '' }
 }
+// RepoTarget is one repository's launch as the Security tab's Fix dialog sees it before any
+// clone or launch: where its clone is, or where Clone it would make one, and what its own
+// launch settings resolve to (its profile above all, never chosen in the dialog), or why it
+// can't launch.
+export type RepoTargetsRequest = NonNullLists<launcher.RepoTargetsRequest>
+export type RepoTarget = Omit<NonNullLists<launcher.RepoTarget>, 'resolution'> & {
+  resolution: (Omit<Resolution, 'kind'> & { kind: item.Kind | '' }) | null
+}
 export type LaunchSetting = NonNullLists<launcher.Setting>
 export type LaunchSource = launcher.Source
 // Situation is the situation of a pull request a launch is for, as an inbox card names it,
@@ -682,6 +691,43 @@ export type ImportSource = NonNullLists<prompts.ImportSource>
 export type BundleDefaults = NonNullLists<prompts.BundleDefaults>
 export type DefaultOffer = NonNullLists<prompts.DefaultOffer>
 export type DefaultSlot = prompts.DefaultSlot
+export type PromptAlertKind = prompts.AlertKind
+export type AlertDefaults = NonNullLists<prompts.AlertDefaults>
+// The Security tab (Labs): its cards in each list, in the Level order, and each list as the
+// tab shows it in the order the user chose (shown, in sections, which Go orders); a card's
+// rows, each repository's, with what is happening about its alerts there (its context and
+// lines), and, on a Go advisory's card, the rows its clones alone raise (its blast radius:
+// a row's Blast, and what the card says of the clones checked); the sweep's status; the
+// inbox's pull requests that relate to an alert, each with a chip per card; and what a
+// triage sets aside. The closed sets of values are Go's own.
+export type SecurityView = NonNullLists<secalerts.View>
+export type SecurityCard = NonNullLists<secalerts.Card>
+export type SecurityBlast = NonNullLists<secalerts.Blast>
+export type SecurityBlastRequirement = secalerts.BlastRequirement
+export type SecurityCardBlast = NonNullLists<secalerts.CardBlast>
+export type SecurityAlert = NonNullLists<secalerts.Alert>
+export type SecurityAlertKind = secalerts.Kind
+export type SecuritySection = NonNullLists<secalerts.Section>
+export type SecurityRow = NonNullLists<secalerts.Row>
+export type SecurityContext = NonNullLists<secalerts.Context>
+export type SecurityPull = NonNullLists<secalerts.PullContext>
+export type SecuritySession = secalerts.SessionContext
+export type SecurityRowState = secalerts.RowState
+export type SecuritySeverity = secalerts.Severity
+export type SecuritySortOrder = secalerts.SortOrder
+export type SecurityValidity = secalerts.Validity
+export type SecurityList = secalerts.List
+export type SecurityRead = secalerts.Read
+export type SecurityStatus = NonNullLists<secalerts.Status>
+// SecurityProgress is how far a sweep running has got, as the "security:progress" event
+// says while it runs, and the status's progress for a window opened meanwhile.
+export type SecurityProgress = NonNullLists<Events.CustomEvents['security:progress']>
+export type SecurityPhase = SecurityProgress['phase']
+export type SecurityUnreadable = NonNullLists<secalerts.Unreadable>
+export type SecurityTarget = secalerts.Target
+export type SecurityRelated = NonNullLists<secalerts.Related>
+export type SecurityRelatedItem = NonNullLists<secalerts.RelatedItem>
+export type SecurityChipInfo = NonNullLists<secalerts.Chip>
 export type PromptExport = NonNullLists<prompts.ExportResult>
 
 // A backup of the user's whole setup, in Settings: what one export wrote, what importing
@@ -957,6 +1003,9 @@ export const {
   Preview: previewLaunch,
   CloneTarget: cloneTarget,
   Clone: cloneRepo,
+  // CloneRepo clones a repository by its owner/name, on the user's click alone: the
+  // Security tab's Clone it, on a pinned repository the inbox may never have held.
+  CloneRepo: cloneRepository,
   LinkClone: linkClone,
   Resume: resumeSession,
   TakeOver: takeOverRun,
@@ -972,6 +1021,11 @@ export const resolveRepoLaunch: (req: RepoLaunchRequest) => CancellablePromise<R
 export const previewRepoLaunch: (req: RepoLaunchRequest) => CancellablePromise<RepoLaunchPreview> =
   launcherService.PreviewRepo
 export const { LaunchRepo: launchRepo } = launcherService
+// resolveRepoLaunches resolves several repositories' launches at once, each on its own
+// launch defaults with the request's prompt and agent, and says where each one's clone is,
+// or would be cloned: the Security tab's Fix dialog, before it clones or launches anything.
+export const resolveRepoLaunches: (req: RepoTargetsRequest) => CancellablePromise<RepoTarget[]> =
+  launcherService.ResolveRepos
 
 // TakeOverRequest asks to take an agent's background run over: stop it while it works, and
 // resume its conversation in the terminal, under its fence unless profile widens it.
@@ -1057,11 +1111,30 @@ export const {
   SetDefault: setDefaultPrompt,
   SetReplyDefault: setReplyDefault,
   SetSlotDefault: setSlotDefault,
+  SetAlertDefault: setAlertDefault,
   Export: exportPrompts,
   Backups: listPromptBackups,
   PreviewImport: previewPromptImport,
   Import: importPrompts,
 } = narrow(prompts.Service)
+
+// The Security tab's alerts as it shows them, read from what its sweeps stored and empty
+// while it is off, which the prompt editor previews a prompt for security alerts with too;
+// the sweep's status, and Check now, which sweeps at once; the user's own triage, on this
+// Mac alone, each returning the view; the order kept across launches, returning the view in
+// it; the page's warnings hidden on this Mac, returning the status; and the inbox's pull
+// requests that relate to an alert, for their chip. None writes to GitHub.
+export const {
+  Cards: securityCards,
+  Status: securityStatus,
+  CheckNow: checkSecurityNow,
+  Snooze: snoozeSecurity,
+  Dismiss: dismissSecurity,
+  Restore: restoreSecurity,
+  SetSortOrder: setSecuritySortOrder,
+  SetWarningsHidden: setSecurityWarningsHidden,
+  Related: securityRelated,
+} = narrow(secalerts.Service)
 
 export const { Export: exportBackup, Preview: previewBackup, Import: importBackup } = narrow(backup.Service)
 
@@ -1151,6 +1224,9 @@ export const {
   SetGitHubNotificationTrigger: setGitHubNotificationTrigger,
   SetGitHubNotificationAction: setGitHubNotificationAction,
   SetUpdateMode: setUpdateMode,
+  SetSecurityEnabled: setSecurityEnabled,
+  SetSecurityGenericSecrets: setSecurityGenericSecrets,
+  SetSecuritySweepInterval: setSecuritySweepInterval,
   SetAutopilotEnabled: setAutopilotEnabled,
   SetAutopilotPaused: setAutopilotPaused,
   SetAutopilotDefaultMode: setAutopilotDefaultMode,

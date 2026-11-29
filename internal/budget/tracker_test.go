@@ -89,6 +89,42 @@ func TestTheSpendIsSplitByPurposeAndTheSharesAddUp(t *testing.T) {
 	assert.Equal(t, p, restored.gauge(12).GraphQL.Purposes, "the split outlives the app")
 }
 
+func TestTheSecurityTabsReadsAreAShareOfTheirOwn(t *testing.T) {
+	t.Parallel()
+
+	tr, _, _ := newTestTracker()
+
+	tagged := func(used int, p github.Purpose) github.RateReading {
+		r := graphql(used, reset)
+		r.Purpose = p
+
+		return r
+	}
+
+	tr.ObserveRate(tagged(100, github.PurposeInbox), 3)
+	tr.ObserveRate(tagged(102, github.PurposeSecurityDependabot), 2)
+	tr.ObserveRate(tagged(103, github.PurposeSecurityCodeScanning), 1)
+	tr.ObserveRate(tagged(104, github.PurposeSecuritySecrets), 1)
+	tr.ObserveRate(tagged(105, github.PurposeOther), 1)
+
+	got := tr.gauge(12).GraphQL
+	assert.Equal(t, Purposes{Inbox: 3, Security: 4, Other: 1}, got.Purposes, "the Security tab's reads are one share")
+	assert.Equal(t, 8, got.Spent)
+
+	state, err := tr.state()
+	require.NoError(t, err)
+
+	restored, _, _ := newTestTracker()
+	require.NoError(t, restored.Restore(state))
+	assert.Equal(t, got.Purposes, restored.gauge(12).GraphQL.Purposes, "the split outlives the app")
+
+	for _, p := range []github.Purpose{
+		github.PurposeSecurityDependabot, github.PurposeSecurityCodeScanning, github.PurposeSecuritySecrets,
+	} {
+		assert.Contains(t, knownPurposes(), p, "a restart keeps %s apart", p)
+	}
+}
+
 func TestAKeptPurposeThisBuildDoesntKnowCountsAsOther(t *testing.T) {
 	t.Parallel()
 

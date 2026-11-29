@@ -31,7 +31,17 @@ import { DepsUpgradeSheet } from './DepsUpgradeSheet'
 vi.mock('../../platform', () => import('../../test/platform').then((fake) => fake.platform))
 
 // noUsage is where a prompt for repositories is a default: nowhere, as no default takes one.
-const noUsage = { defaults: [], slots: [], orgs: [], repos: [], slotPlaces: [], kinds: [], replies: [], routines: [] }
+const noUsage = {
+  defaults: [],
+  slots: [],
+  orgs: [],
+  repos: [],
+  slotPlaces: [],
+  kinds: [],
+  replies: [],
+  alerts: [],
+  routines: [],
+}
 
 // repoPrompt is a prompt for repositories as the library lists it.
 function repoPrompt(overrides: Partial<Prompt>): Prompt {
@@ -56,6 +66,7 @@ const asked: RepoLaunchRequest = {
   repo: 'acme-org/api-server',
   dir: '~/projects/api-server',
   promptId: 21,
+  alert: '',
   agent: '',
   profile: '',
   model: null,

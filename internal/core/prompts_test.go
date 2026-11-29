@@ -20,6 +20,20 @@ import (
 	"github.com/mrz1836/nilbox/internal/testutil"
 )
 
+// offStarters counts the starter prompts a library is given while the Security tab is off,
+// as it is in a fresh database: every one but those for security alerts, which wait for it.
+func offStarters() int {
+	n := 0
+
+	for _, st := range prompts.Starters() {
+		if st.AppliesTo != prompts.AppliesToAlert {
+			n++
+		}
+	}
+
+	return n
+}
+
 // olderBuild is a database as a build whose migrations were later combined into fewer
 // files left it: a history this build disagrees with, so it is set aside, holding the
 // prompt library and launch defaults the user built in it.
@@ -237,12 +251,12 @@ func TestBootstrapBringsThePromptsBackFromTheLibraryFile(t *testing.T) {
 	assert.Nil(t, info.DataReset, "nothing was set aside")
 	require.NotNil(t, info.Restored)
 	assert.Equal(t, "~/data/prompts.json", info.Restored.From)
-	assert.Equal(t, len(prompts.Starters())+1, info.Restored.Prompts)
+	assert.Equal(t, offStarters()+1, info.Restored.Prompts)
 	assert.Equal(t, 1, info.Restored.LaunchDefaults)
 
 	lib := libraryByNickname(t, again)
 	require.Contains(t, lib, "Triage it")
-	assert.Len(t, lib, len(prompts.Starters())+1, "the starters are not added a second time")
+	assert.Len(t, lib, offStarters()+1, "the starters are not added a second time")
 
 	defaults, err := again.Prompts.Defaults(t.Context())
 	require.NoError(t, err)
@@ -308,9 +322,65 @@ func TestBootstrapStartsWhenNoPromptsCanBeBroughtBack(t *testing.T) {
 	assert.Nil(t, info.Restored)
 	assert.Contains(t, logs.String(), "could not bring back all of the prompt library")
 
-	assert.Len(t, libraryByNickname(t, c), len(prompts.Starters()), "the app starts with the starters")
+	assert.Len(t, libraryByNickname(t, c), offStarters(), "the app starts with the starters")
 
 	written, err := os.ReadFile(paths.Prompts)
 	require.NoError(t, err)
 	assert.Equal(t, "{ not json", string(written), "an unreadable copy is left for the user, never overwritten")
+}
+
+// TestTurningTheSecurityTabOnAddsItsStarterPrompts checks that the starter prompts for
+// security alerts wait for the Security tab: a fresh library holds none and writes the
+// version 4 file, and turning the tab on adds the three, makes each its kind's default, and
+// rewrites the copy beside the database as version 5, before the setter returns; turning it
+// off and on again adds nothing more, and a start with the tab on adds none twice.
+func TestTurningTheSecurityTabOnAddsItsStarterPrompts(t *testing.T) {
+	t.Parallel()
+
+	opts := testOptions(t, ".claude")
+	c := bootstrap(t, opts)
+	ctx := t.Context()
+
+	all, err := c.Prompts.List(ctx)
+	require.NoError(t, err)
+	require.Len(t, all, offStarters())
+
+	_, err = c.Prompts.Create(ctx, prompts.Input{
+		Name: "Mine", Nickname: "Mine", AppliesTo: prompts.AppliesToAny,
+		Body: "Look at {{.URL}}",
+	})
+	require.NoError(t, err)
+
+	file, err := prompts.NewLibraryFile(opts.Paths.Prompts, "", nil).Load()
+	require.NoError(t, err)
+	assert.Equal(t, prompts.BundleVersionNoAlerts, file.Version)
+
+	_, err = c.Settings.SetSecurityEnabled(ctx, true)
+	require.NoError(t, err)
+
+	all, err = c.Prompts.List(ctx)
+	require.NoError(t, err)
+	assert.Len(t, all, len(prompts.Starters())+1, "every starter, the three for security alerts among them")
+
+	defaults, err := c.Prompts.Defaults(ctx)
+	require.NoError(t, err)
+	assert.NotZero(t, defaults.Alerts.Dependabot)
+	assert.NotZero(t, defaults.Alerts.CodeScanning)
+	assert.NotZero(t, defaults.Alerts.SecretScanning)
+
+	file, err = prompts.NewLibraryFile(opts.Paths.Prompts, "", nil).Load()
+	require.NoError(t, err)
+	assert.Equal(t, prompts.BundleVersion, file.Version, "the copy beside the database holds them now")
+
+	_, err = c.Settings.SetSecurityEnabled(ctx, false)
+	require.NoError(t, err)
+	_, err = c.Settings.SetSecurityEnabled(ctx, true)
+	require.NoError(t, err)
+	require.NoError(t, c.Close())
+
+	c = bootstrap(t, opts)
+
+	all, err = c.Prompts.List(t.Context())
+	require.NoError(t, err)
+	assert.Len(t, all, len(prompts.Starters())+1, "none is added twice")
 }

@@ -2,7 +2,7 @@ import { useId, type ReactNode } from 'react'
 
 import { agentOf, effortLabel, modelLabel, planToggleLabel, promptApplies, sourceLabel } from '../lib/launch'
 import { savableChoices, withAgent, type Choices, type SaveStatus } from '../lib/launchChoices'
-import type { AgentInfo, LaunchSetting, Profile, Prompt, Resolution } from '../platform'
+import type { AgentID, AgentInfo, LaunchSetting, Profile, Prompt, Resolution } from '../platform'
 import { buttonClass, linkClass, primaryButtonClass, quietButtonClass, smallButtonClass } from './controls'
 import { AlertIcon, StarIcon, TerminalIcon } from './icons'
 import { LaunchPreviewSection, type LaunchSubject } from './LaunchPreviewSection'
@@ -47,6 +47,67 @@ export interface LaunchMenuProps {
   onCancel: () => void
 }
 
+export interface PromptChoiceProps {
+  // id names the select, and the line under it.
+  id: string
+  // value is the prompt chosen, and options the prompts offered, each with its words.
+  value: number
+  options: readonly { id: number; label: string }[]
+  // about says the chosen prompt whole, under the select, '' for nothing more to say.
+  about: string
+  disabled?: boolean
+  onChange: (id: number) => void
+  // onManage opens the prompts on the Prompts page; without it the section offers none.
+  onManage?: (() => void) | undefined
+}
+
+// PromptChoice is the launch options' Prompt: its heading, Manage, the select the dialog's
+// focus starts on, and the chosen prompt said whole under it. An item's launch options and
+// the Security tab's Fix dialog choose their prompt with it.
+export function PromptChoice({ id, value, options, about, disabled = false, onChange, onManage }: PromptChoiceProps) {
+  return (
+    <>
+      <div className="flex items-baseline justify-between">
+        <label htmlFor={`${id}-prompt`} className={launchSectionTitle}>
+          Prompt
+        </label>
+        {onManage !== undefined && (
+          <button type="button" onClick={onManage} className={quietButtonClass}>
+            Manage
+          </button>
+        )}
+      </div>
+      <div className="flex flex-col gap-1 px-2">
+        {/* The dialog opens with focus on the prompt, the choice most often changed. A
+            select keeps the dialog one size however many prompts there are, and its menu
+            shows every one. */}
+        <select
+          id={`${id}-prompt`}
+          data-initial-focus
+          value={value}
+          disabled={disabled}
+          aria-describedby={about === '' ? undefined : `${id}-prompt-about`}
+          onChange={(e) => {
+            onChange(Number(e.target.value))
+          }}
+          className="w-full truncate rounded-md border border-border bg-surface px-2 py-1.5 text-sm font-medium"
+        >
+          {options.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label}
+            </option>
+          ))}
+        </select>
+        {about !== '' && (
+          <p id={`${id}-prompt-about`} className="line-clamp-2 text-xs text-muted">
+            {about}
+          </p>
+        )}
+      </div>
+    </>
+  )
+}
+
 // launchSectionTitle heads each section of the launch options, as Agent and Profile, and
 // the upgrade's choice in the Deps page's dialog.
 export const launchSectionTitle = 'px-2 pb-1 text-caption font-semibold tracking-wide text-muted uppercase'
@@ -88,6 +149,29 @@ export interface LaunchFieldsProps {
   // worktree says where a repository's launch runs, in place of the worktree choice an
   // item's launch offers; without it, the worktree shows as always on.
   worktree?: ReactNode
+  // profile says which profiles the launch lands on, in place of the choice of one, for
+  // launches whose profile is never chosen here, as the Security tab's Fix dialog launches
+  // each repository on its own; without it, the profile is chosen here.
+  profile?: ReactNode
+  // inheritedAgents are the agents a launch on several repositories lands on with none chosen
+  // here, each repository on its own launch defaults, as the Fix dialog's: an agent shows
+  // chosen only when it is chosen here or every repository lands on it, a click on one that
+  // not every repository lands on chooses it for them all, and while they land on more than
+  // one with none chosen, the model, effort, and Fast mode, each agent's own, are off.
+  // Without it, the agent is resolved's alone.
+  inheritedAgents?: readonly AgentID[]
+}
+
+// landsOnOne is the one agent every repository of inheritedAgents lands on with none
+// chosen, or null when they land on more than one; with no list, the one resolved.
+function landsOnOne(inheritedAgents: readonly AgentID[] | undefined, resolved: ResolvedLaunch): AgentID | null {
+  if (inheritedAgents === undefined || inheritedAgents.length === 0) {
+    return resolved.agentInherited
+  }
+
+  const first = inheritedAgents[0] ?? resolved.agentInherited
+
+  return inheritedAgents.every((a) => a === first) ? first : null
 }
 
 // LaunchFields are the launch options' own settings, as the launch menu and the Deps page's
@@ -107,6 +191,8 @@ export function LaunchFields({
   resolveError,
   prompt,
   worktree: worktreeNote,
+  profile: profileNote,
+  inheritedAgents,
 }: LaunchFieldsProps) {
   const id = useId()
   const untrusted = !subject.trusted
@@ -114,7 +200,12 @@ export function LaunchFields({
   // its cache lists when the app read one.
   const agent = agentOf(agents, resolved.agent.id) ?? { ...resolved.agent, installed: true, path: '' }
   const agentProfiles = profiles.filter((p) => p.agent === agent.id)
-  const agentId = choices.agent === '' ? resolved.agentInherited : choices.agent
+  // inherited is the agent the launch lands on with none chosen, null while its
+  // repositories land on more than one; mixed reports those with none chosen here, whose
+  // model, effort, and Fast mode can't be set for them all.
+  const inherited = landsOnOne(inheritedAgents, resolved)
+  const mixed = choices.agent === '' && inherited === null
+  const agentId = choices.agent === '' ? inherited : choices.agent
   const profile = choices.profile === '' ? resolved.profile.value : choices.profile
   const worktree = choices.worktree ?? resolved.worktree.inherited
   const planMode = choices.planMode ?? resolved.planMode.inherited
@@ -142,7 +233,7 @@ export function LaunchFields({
                 title={
                   !a.installed
                     ? `${a.name} isn’t installed (${a.command} wasn’t found)`
-                    : a.id === resolved.agentInherited
+                    : a.id === inherited
                       ? sourceLabel(resolved.agentInheritedSource)
                       : a.path
                 }
@@ -155,7 +246,7 @@ export function LaunchFields({
                   checked={agentId === a.id}
                   disabled={!a.installed}
                   onChange={() => {
-                    onChoices(withAgent(choices, a.id === resolved.agentInherited ? '' : a.id))
+                    onChoices(withAgent(choices, a.id === inherited ? '' : a.id))
                   }}
                   className="sr-only"
                 />
@@ -174,37 +265,41 @@ export function LaunchFields({
         <p id={`${id}-profile-title`} className={launchSectionTitle}>
           Profile
         </p>
-        <div role="radiogroup" aria-labelledby={`${id}-profile-title`} className="flex flex-wrap gap-1.5 px-2 pb-1">
-          {agentProfiles.length === 0 && (
-            <p className="text-xs text-muted">{`No ${agent.name} profiles: run ${agent.command} once to make ~/${agent.configDir}.`}</p>
-          )}
-          {agentProfiles.map((p) => (
-            <label
-              key={p.name}
-              title={
-                !p.signedIn
-                  ? `Not signed in: run ${p.configDir === '' ? '' : `${agent.configEnv}=${p.folder} `}${agent.command} login`
-                  : p.name === resolved.profile.inherited
-                    ? sourceLabel(resolved.profile.inheritedSource)
-                    : p.folder
-              }
-              className="cursor-pointer rounded-full border border-border px-2.5 py-0.5 text-body text-muted transition-colors select-none hover:text-text has-checked:border-accent has-checked:bg-accent/10 has-checked:text-text has-focus-visible:outline-2 has-focus-visible:outline-accent"
-            >
-              <input
-                type="radio"
-                name={`${id}-profile`}
-                value={p.name}
-                checked={profile === p.name}
-                onChange={() => {
-                  set({ profile: p.name === resolved.profile.inherited ? '' : p.name })
-                }}
-                className="sr-only"
-              />
-              {p.name}
-              {!p.signedIn && <span className="ml-1 text-caption text-warning">· not signed in</span>}
-            </label>
-          ))}
-        </div>
+        {profileNote !== undefined ? (
+          <div className="px-2 pb-1">{profileNote}</div>
+        ) : (
+          <div role="radiogroup" aria-labelledby={`${id}-profile-title`} className="flex flex-wrap gap-1.5 px-2 pb-1">
+            {agentProfiles.length === 0 && (
+              <p className="text-xs text-muted">{`No ${agent.name} profiles: run ${agent.command} once to make ~/${agent.configDir}.`}</p>
+            )}
+            {agentProfiles.map((p) => (
+              <label
+                key={p.name}
+                title={
+                  !p.signedIn
+                    ? `Not signed in: run ${p.configDir === '' ? '' : `${agent.configEnv}=${p.folder} `}${agent.command} login`
+                    : p.name === resolved.profile.inherited
+                      ? sourceLabel(resolved.profile.inheritedSource)
+                      : p.folder
+                }
+                className="cursor-pointer rounded-full border border-border px-2.5 py-0.5 text-body text-muted transition-colors select-none hover:text-text has-checked:border-accent has-checked:bg-accent/10 has-checked:text-text has-focus-visible:outline-2 has-focus-visible:outline-accent"
+              >
+                <input
+                  type="radio"
+                  name={`${id}-profile`}
+                  value={p.name}
+                  checked={profile === p.name}
+                  onChange={() => {
+                    set({ profile: p.name === resolved.profile.inherited ? '' : p.name })
+                  }}
+                  className="sr-only"
+                />
+                {p.name}
+                {!p.signedIn && <span className="ml-1 text-caption text-warning">· not signed in</span>}
+              </label>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="mt-1 flex flex-col gap-2 border-t border-border px-3.5 pt-3 pb-2">
@@ -214,15 +309,19 @@ export function LaunchFields({
           </label>
           <select
             id={`${id}-model`}
-            value={choices.model ?? ''}
+            value={mixed ? '' : (choices.model ?? '')}
+            disabled={mixed}
+            aria-describedby={mixed ? `${id}-mixed` : undefined}
             onChange={(e) => {
               const value = e.target.value
 
               set({ model: value === '' || value === resolved.model.inherited ? null : value })
             }}
-            className="w-full truncate rounded-md border border-border bg-surface px-2 py-1 text-body"
+            className="w-full truncate rounded-md border border-border bg-surface px-2 py-1 text-body disabled:cursor-not-allowed disabled:opacity-disabled"
           >
-            <option value="">{defaultLabel(resolved.model, (v) => modelLabel(v, agent.models))}</option>
+            <option value="">
+              {mixed ? 'Each agent’s own' : defaultLabel(resolved.model, (v) => modelLabel(v, agent.models))}
+            </option>
             {choices.model !== null && !agent.models.some((c) => c.value === choices.model) && (
               <option value={choices.model}>{choices.model}</option>
             )}
@@ -234,11 +333,21 @@ export function LaunchFields({
           </select>
           <label
             htmlFor={`${id}-effort`}
-            className={`text-xs text-muted ${resolved.effortOff ? 'opacity-disabled' : ''}`}
+            className={`text-xs text-muted ${resolved.effortOff || mixed ? 'opacity-disabled' : ''}`}
           >
             Effort
           </label>
-          {resolved.effortOff ? (
+          {mixed ? (
+            <select
+              id={`${id}-effort`}
+              value=""
+              disabled
+              aria-describedby={`${id}-mixed`}
+              className="w-full truncate rounded-md border border-border bg-surface px-2 py-1 text-body disabled:cursor-not-allowed disabled:opacity-disabled"
+            >
+              <option value="">Each agent’s own</option>
+            </select>
+          ) : resolved.effortOff ? (
             <select
               id={`${id}-effort`}
               value=""
@@ -268,7 +377,13 @@ export function LaunchFields({
             </select>
           )}
         </div>
-        {resolved.effortOff && (
+        {mixed && (
+          <p id={`${id}-mixed`} className="-mt-1 text-xs text-muted">
+            These repositories launch in different agents, each with models and efforts of its own: choose one agent
+            above to set them for all.
+          </p>
+        )}
+        {!mixed && resolved.effortOff && (
           <p id={`${id}-effort-help`} className="-mt-1 text-xs text-muted">
             {agent.name} uses the effort in its own config; change it in the session with /model. To set it here, turn
             on Settings → Launching → Set Codex’s effort at launch.
@@ -317,7 +432,7 @@ export function LaunchFields({
                 : 'this launch'}
           </span>
         </label>
-        {agent.fastMode && (
+        {agent.fastMode && !mixed && (
           <div>
             <label className="flex cursor-pointer items-center gap-2">
               <input
@@ -429,46 +544,22 @@ export function LaunchMenu({
           profiles={profiles}
           resolveError={resolveError}
           prompt={
-            <>
-              <div className="flex items-baseline justify-between">
-                <label htmlFor={`${id}-prompt`} className={launchSectionTitle}>
-                  Prompt
-                </label>
-                <button type="button" onClick={onManagePrompts} className={quietButtonClass}>
-                  Manage
-                </button>
-              </div>
-              <div className="flex flex-col gap-1 px-2">
-                {/* The dialog opens with focus on the prompt, the choice most often changed. A
-                    select keeps the dialog one size however many prompts there are, and its
-                    menu shows every one. */}
-                <select
-                  id={`${id}-prompt`}
-                  data-initial-focus
-                  value={promptId}
-                  aria-describedby={about === '' ? undefined : `${id}-prompt-about`}
-                  onChange={(e) => {
-                    const chosen = Number(e.target.value)
-
-                    onChoices({ ...choices, promptId: chosen === resolved.prompt.inheritedId ? 0 : chosen })
-                  }}
-                  className="w-full truncate rounded-md border border-border bg-surface px-2 py-1.5 text-sm font-medium"
-                >
-                  {applicable.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.id === resolved.prompt.inheritedId
-                        ? `${p.nickname} · ${sourceLabel(resolved.prompt.inheritedSource)}`
-                        : p.nickname}
-                    </option>
-                  ))}
-                </select>
-                {about !== '' && (
-                  <p id={`${id}-prompt-about`} className="line-clamp-2 text-xs text-muted">
-                    {about}
-                  </p>
-                )}
-              </div>
-            </>
+            <PromptChoice
+              id={id}
+              value={promptId}
+              options={applicable.map((p) => ({
+                id: p.id,
+                label:
+                  p.id === resolved.prompt.inheritedId
+                    ? `${p.nickname} · ${sourceLabel(resolved.prompt.inheritedSource)}`
+                    : p.nickname,
+              }))}
+              about={about}
+              onChange={(chosen) => {
+                onChoices({ ...choices, promptId: chosen === resolved.prompt.inheritedId ? 0 : chosen })
+              }}
+              onManage={onManagePrompts}
+            />
           }
         />
 

@@ -8,9 +8,9 @@ import { isBumpResult } from '../../lib/release'
 import { formatDuration, isLive, readLog, runDuration, runPlace, runTerminalName } from '../../lib/scriptRuns'
 import { copyLabel, useCopy } from '../../lib/useCopy'
 import { useMutation } from '../../lib/useMutation'
-import { useNow } from '../../lib/useNow'
 import { useOn } from '../../lib/useOn'
 import { useQuery } from '../../lib/useQuery'
+import { useSeconds } from '../../lib/useSeconds'
 import {
   getScriptRun,
   markScriptRunSeen,
@@ -32,32 +32,14 @@ import { HookResult } from './HookResult'
 import { LogView } from './LogView'
 import { RunStatus } from './RunStatus'
 
-// tickMs is how often a running run's elapsed time moves on.
-const tickMs = 1000
-
 // Elapsed is how long a run took, or, while it runs, how long it has been running,
-// counted every second. The window's clock (a minute's tick) stands in until the first
-// second has passed.
+// counted every second (useSeconds). The window's clock (a minute's tick) stands in until
+// the first second has passed.
 function Elapsed({ run }: { run: ScriptRun }) {
   const live = isLive(run.status)
-  const now = useNow()
-  const [tick, setTick] = useState<number | null>(null)
+  const now = useSeconds(live)
 
-  useEffect(() => {
-    if (!live) {
-      return undefined
-    }
-
-    const timer = setInterval(() => {
-      setTick(Date.now())
-    }, tickMs)
-
-    return () => {
-      clearInterval(timer)
-    }
-  }, [live])
-
-  const text = live ? formatDuration((tick ?? now.getTime()) - Date.parse(run.startedAt)) : runDuration(run)
+  const text = live ? formatDuration(now - Date.parse(run.startedAt)) : runDuration(run)
 
   return text === '' ? null : <span className="tabular-nums">{text}</span>
 }

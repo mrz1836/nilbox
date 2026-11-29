@@ -34,11 +34,19 @@ interface HarnessProps {
   onChanged?: () => void
   // request asks the page to open a prompt, as App passes the Deps page's Edit on.
   request?: PromptRequest | null
+  // securityOn is the Security tab's switch, as App passes it on.
+  securityOn?: boolean
 }
 
 // Harness holds the library the way App does: a reload brings in `next` and
 // `nextReplies`, where set.
-function Harness({ initial = prompts(), initialReplies = replyPrompts(), onChanged, request = null }: HarnessProps) {
+function Harness({
+  initial = prompts(),
+  initialReplies = replyPrompts(),
+  onChanged,
+  request = null,
+  securityOn = false,
+}: HarnessProps) {
   const [list, setList] = useState(initial)
   const [replies, setReplies] = useState(initialReplies)
 
@@ -51,6 +59,7 @@ function Harness({ initial = prompts(), initialReplies = replyPrompts(), onChang
       variables={variables()}
       items={[item(), item({ id: 2, kind: 'issue', number: 12, title: 'Crash on start' })]}
       request={request}
+      securityOn={securityOn}
       onChanged={() => {
         onChanged?.()
 
@@ -1106,7 +1115,17 @@ describe('PromptsView prompts for repositories', () => {
   // one within the dependencies' majors and one across them, each in a worktree and out of
   // plan mode, and neither a default anywhere, since nothing is a repository's default.
   function repoPrompts(): Prompt[] {
-    const usage = { defaults: [], slots: [], orgs: [], repos: [], slotPlaces: [], kinds: [], replies: [], routines: [] }
+    const usage = {
+      defaults: [],
+      slots: [],
+      orgs: [],
+      repos: [],
+      slotPlaces: [],
+      kinds: [],
+      replies: [],
+      alerts: [],
+      routines: [],
+    }
 
     return [
       prompt({
@@ -1231,6 +1250,232 @@ describe('PromptsView prompts for repositories', () => {
   })
 })
 
+describe('PromptsView prompts for security alerts', () => {
+  // alertPrompts are the starters for security alerts, a Dependabot alert's fix and a
+  // leaked secret's, each in a worktree and out of plan mode.
+  function alertPrompts(): Prompt[] {
+    const usage = { defaults: [], slots: [], orgs: [], repos: [], slotPlaces: [], kinds: [], replies: [], routines: [] }
+
+    return [
+      prompt({
+        id: 41,
+        name: 'Fix a Dependabot security alert',
+        nickname: 'Fix security alert',
+        appliesTo: 'alert',
+        alertKinds: ['dependabot'],
+        body: 'Fix {{.Advisory}} in {{.Repo}}.\n',
+        planMode: false,
+        worktree: true,
+        starterKey: 'fix-security-alert',
+        usage: { ...usage, alerts: ['dependabot'] },
+      }),
+      prompt({
+        id: 42,
+        name: 'Remove a leaked secret',
+        nickname: 'Remove leaked secret',
+        appliesTo: 'alert',
+        alertKinds: ['secret-scanning'],
+        body: 'Remove the {{.SecretType}} from {{.Repo}}.\n',
+        planMode: false,
+        worktree: true,
+        starterKey: 'remove-leaked-secret',
+        usage: { ...usage, alerts: [] },
+      }),
+    ]
+  }
+
+  it('lists them in a group of their own, last, the default marked', () => {
+    render(<Harness initial={[...prompts(), ...alertPrompts()]} securityOn />)
+
+    expect(
+      library()
+        .getAllByRole('region')
+        .map((r) => r.getAttribute('aria-label')),
+    ).toEqual(['Pull requests', 'Issues', 'Both', 'Security alerts'])
+    expect(library().getByRole('button', { name: 'Security alerts, 2 prompts' })).toBeInTheDocument()
+  })
+
+  it('offers Security alerts only while the Security tab is on, or for a prompt that already is one', async () => {
+    const { unmount } = render(<Harness />)
+    await waitForCheck()
+
+    expect(screen.queryByRole('radio', { name: 'Security alerts' })).not.toBeInTheDocument()
+    expect(
+      within(screen.getByRole('complementary', { name: 'Variables' })).queryByRole('region', {
+        name: 'Security alert',
+      }),
+    ).not.toBeInTheDocument()
+    unmount()
+
+    render(<Harness initial={[...prompts(), ...alertPrompts()]} />)
+    await waitForCheck()
+    await userEvent.click(library().getByRole('button', { name: /Fix security alert/ }))
+
+    expect(screen.getByRole('radio', { name: 'Security alerts' })).toBeChecked()
+  })
+
+  it('makes a prompt one for security alerts, covering every kind until some are unticked', async () => {
+    render(<Harness securityOn />)
+    await waitForCheck()
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Security alerts' }))
+
+    const kinds = screen.getByRole('group', { name: 'Alerts' })
+    expect(
+      within(kinds)
+        .getAllByRole('checkbox')
+        .map((c) => [c.parentElement?.textContent, (c as HTMLInputElement).checked]),
+    ).toEqual([
+      ['Dependabot', true],
+      ['Code scanning', true],
+      ['Leaked secrets', true],
+    ])
+    await waitFor(() => {
+      expect(lastCheck().input).toEqual(
+        expect.objectContaining({ appliesTo: 'alert', alertKinds: ['dependabot', 'code-scanning', 'secret-scanning'] }),
+      )
+    })
+    expect(lastCheck()).toEqual(expect.objectContaining({ itemId: 0 }))
+
+    await userEvent.click(within(kinds).getByRole('checkbox', { name: 'Code scanning' }))
+    await waitFor(() => {
+      expect(lastCheck().input.alertKinds).toEqual(['dependabot', 'secret-scanning'])
+    })
+
+    await userEvent.click(screen.getByRole('button', { name: /Launch settings/ }))
+    expect(screen.getByText(/A fix of a security alert launches for its repository/)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(platform.updatePrompt).toHaveBeenCalledWith(
+      3,
+      expect.objectContaining({ appliesTo: 'alert', alertKinds: ['dependabot', 'secret-scanning'] }),
+    )
+  })
+
+  it('shows why the kinds of alert are refused', async () => {
+    const refusal =
+      'Choose the kinds of alert it’s for: Dependabot alerts, code scanning alerts, leaked secrets, or more than one.'
+    platform.checkPrompt.mockImplementation((req) =>
+      Promise.resolve(
+        req.input.appliesTo === 'alert' && (req.input.alertKinds ?? []).length === 0
+          ? checkResult({ fields: [{ field: 'alertKinds', message: refusal }] })
+          : checkResult(),
+      ),
+    )
+    render(<Harness initial={[...prompts(), ...alertPrompts()]} securityOn />)
+    await waitForCheck()
+    await userEvent.click(library().getByRole('button', { name: /Fix security alert/ }))
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Dependabot' }))
+
+    expect(await screen.findByText(refusal)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  })
+
+  it('previews with an open alert it covers, or a sample one', async () => {
+    render(<Harness initial={[...prompts(), ...alertPrompts()]} securityOn />)
+    await waitForCheck()
+    await userEvent.click(library().getByRole('button', { name: /Fix security alert/ }))
+
+    // The Dependabot alert is offered, and the code scanning one, which it doesn't cover, isn't.
+    await waitFor(() => {
+      expect(lastCheck()).toEqual(
+        expect.objectContaining({ id: 41, itemId: 0, alertKey: 'dependabot:acme-org/example-repo#7' }),
+      )
+    })
+    expect(platform.securityCards).toHaveBeenCalled()
+
+    const sheet = within(screen.getByRole('complementary', { name: 'Variables' }))
+    expect(sheet.getByText(/Values are for example-repo #7/)).toBeInTheDocument()
+    const alerts = within(sheet.getByRole('region', { name: 'Security alert' }))
+    expect(alerts.getByTitle('Insert {{.Package}}')).not.toHaveClass('opacity-60')
+    expect(alerts.getByTitle('Insert {{.Rule}}')).toHaveClass('opacity-60')
+    expect(alerts.getByTitle('Insert {{.Rule}}')).toHaveTextContent('Code scanning')
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Preview' }))
+    const pick = screen.getByRole('combobox', { name: 'Preview with' })
+    expect(
+      within(pick)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['A sample alert', 'example-repo #7 · golang.org/x/net: excessive memory use in an HTTP/2 server'])
+
+    await userEvent.selectOptions(pick, '')
+    await waitFor(() => {
+      expect(lastCheck().alertKey).toBe('')
+    })
+  })
+
+  it('previews with a sample alert while the Security tab is off', async () => {
+    render(<Harness initial={[...prompts(), ...alertPrompts()]} />)
+    await waitForCheck()
+    await userEvent.click(library().getByRole('button', { name: /Remove leaked secret/ }))
+
+    await waitFor(() => {
+      expect(lastCheck()).toEqual(expect.objectContaining({ id: 42, alertKey: '' }))
+    })
+    expect(platform.securityCards).not.toHaveBeenCalled()
+    expect(screen.getByRole('complementary', { name: 'Variables' })).toHaveTextContent(
+      'Values are for the sample alert.',
+    )
+  })
+
+  it('says a prompt is a kind of alert’s default, and that deleting it hands the kind on', async () => {
+    next = [...prompts(), ...alertPrompts().filter((p) => p.id !== 41)]
+    render(<Harness initial={[...prompts(), ...alertPrompts()]} securityOn />)
+    await waitForCheck()
+    await userEvent.click(library().getByRole('button', { name: /Fix security alert/ }))
+
+    const used = screen.getByText('App default for Dependabot alerts')
+    expect(used).toHaveAttribute('title', 'App default for Dependabot alerts')
+    expect(used.querySelector('svg')).not.toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: 'More actions for Fix security alert' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete…' }))
+
+    const dialog = within(screen.getByRole('dialog', { name: 'Delete “Fix security alert”?' }))
+    expect(
+      dialog.getByText(
+        'It’s a starter prompt, and it won’t be added back. It stops being the default for Dependabot alerts; ' +
+          'another prompt that covers them takes its place, if there is one.',
+      ),
+    ).toBeInTheDocument()
+
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete prompt' }))
+
+    expect(platform.deletePrompt).toHaveBeenCalledWith(41)
+    expect(await screen.findByText('Deleted “Fix security alert”.')).toBeInTheDocument()
+  })
+
+  it('says a prompt that is no kind of alert’s default is not a default anywhere', async () => {
+    render(<Harness initial={[...prompts(), ...alertPrompts()]} securityOn />)
+    await waitForCheck()
+    await userEvent.click(library().getByRole('button', { name: /Remove leaked secret/ }))
+
+    expect(screen.getByText('Not a default anywhere')).toBeInTheDocument()
+  })
+
+  it('shows why a default alert prompt can’t stop being one for alerts', async () => {
+    const refusal =
+      'It’s the default for Dependabot alerts, so it has to stay a prompt for security alerts. Choose another default for them in Settings → Launching first.'
+    platform.checkPrompt.mockImplementation((req) =>
+      Promise.resolve(
+        req.input.appliesTo === 'alert'
+          ? checkResult()
+          : checkResult({ fields: [{ field: 'appliesTo', message: refusal }] }),
+      ),
+    )
+    render(<Harness initial={[...prompts(), ...alertPrompts()]} securityOn />)
+    await waitForCheck()
+    await userEvent.click(library().getByRole('button', { name: /Fix security alert/ }))
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Pull requests' }))
+
+    expect(await screen.findByText(refusal)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  })
+})
+
 describe('PromptsView review replies', () => {
   // replyLibrary returns the replies part of the library.
   function replyLibrary() {
@@ -1271,6 +1516,7 @@ describe('PromptsView review replies', () => {
               slotPlaces: [],
               kinds: [],
               replies: ['request_changes'],
+              alerts: [],
               routines: [],
             },
           }),
@@ -1284,6 +1530,7 @@ describe('PromptsView review replies', () => {
               slotPlaces: [],
               kinds: [],
               replies: ['comment'],
+              alerts: [],
               routines: [],
             },
           }),

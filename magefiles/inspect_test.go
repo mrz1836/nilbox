@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -72,11 +73,12 @@ func inspected(t *testing.T) string {
 	stop()
 
 	server := devtools.NewServer(devtools.Config{
-		Logs:   logs,
-		Events: devtools.NewFeed[devtools.EventEntry](10),
-		Page:   page,
-		Shot:   func(context.Context) ([]byte, error) { return []byte("png"), nil },
-		About:  func() devtools.About { return devtools.About{Version: "v1", Started: at} },
+		Logs:    logs,
+		Events:  devtools.NewFeed[devtools.EventEntry](10),
+		Page:    page,
+		Shot:    func(context.Context) ([]byte, error) { return []byte("png"), nil },
+		About:   func() devtools.About { return devtools.About{Version: "v1", Started: at} },
+		Samples: &samples{},
 	})
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -98,6 +100,32 @@ func inspected(t *testing.T) string {
 	})
 
 	return dir
+}
+
+// samples are the sample security alerts of the inspected app: in or out, as last set,
+// read with the Labs switch on, five repositories and three alerts.
+type samples struct {
+	mu sync.Mutex
+	on bool
+}
+
+func (s *samples) Set(_ context.Context, on bool) (devtools.SamplesState, error) {
+	s.mu.Lock()
+	s.on = on
+	s.mu.Unlock()
+
+	return s.State(), nil
+}
+
+func (s *samples) State() devtools.SamplesState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if !s.on {
+		return devtools.SamplesState{}
+	}
+
+	return devtools.SamplesState{On: true, Enabled: true, Repos: 5, Open: 3}
 }
 
 // withArgs gives the rig's targets args, as magex hands them.
@@ -215,6 +243,28 @@ func TestInspect(t *testing.T) {
 		assert.Contains(t, string(line.Value), `"text":"Should say for how long"`)
 		assert.NotContains(t, string(line.Value), `"shot"`)
 		assert.Equal(t, "  picture    "+g.path(shotsDir+"/note-1.png")+"\n", rest)
+	})
+
+	t.Run("puts the sample security alerts in and takes them out", func(t *testing.T) {
+		t.Parallel()
+
+		// The inspected app's samples are one, which the other subtests leave alone.
+		on := newRig(t)
+		withArgs(t, on, "data="+dir, "samples=on")
+		require.NoError(t, on.runner().inspectSecurity(noResolve))
+		assert.Equal(t, "The Security tab shows sample alerts: 3 alerts on 5 repositories, asking GitHub nothing. "+
+			"magex inspect:security samples=off puts yours back.\n", on.out.String())
+
+		state := newRig(t)
+		withArgs(t, state, "data="+dir)
+		require.NoError(t, state.runner().inspectSecurity(noResolve))
+		assert.Contains(t, state.out.String(), "shows sample alerts", "with no samples= it says where they stand")
+
+		off := newRig(t)
+		withArgs(t, off, "data="+dir, "samples=off")
+		require.NoError(t, off.runner().inspectSecurity(noResolve))
+		assert.Equal(t, "The Security tab shows your own alerts. magex inspect:security samples=on puts sample ones in.\n",
+			off.out.String())
 	})
 
 	t.Run("passes on the inspector's refusal", func(t *testing.T) {

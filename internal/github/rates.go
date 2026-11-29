@@ -48,9 +48,9 @@ type RateReading struct {
 	Purpose Purpose
 }
 
-// Purpose names what the app sent a request for, among the parts that spend the GraphQL
-// budget on their own: the inbox's refresh, the routines' searches, the checks follower,
-// and Autopilot's own reads.
+// Purpose names what the app sent a request for, among the parts that spend a budget on
+// their own: the inbox's refresh, the routines' searches, the checks follower, Autopilot's
+// own reads, and the Security tab's reads of each kind of alert.
 type Purpose string
 
 // The purposes a request can be sent for.
@@ -72,6 +72,14 @@ const (
 	// PurposeAutopilot is Autopilot's own reads: check names, a routine's test, and the
 	// reads before it acts.
 	PurposeAutopilot Purpose = "autopilot"
+
+	// PurposeSecurityDependabot is the Security tab's read of Dependabot's alerts
+	// (SecurityAlerts), PurposeSecurityCodeScanning its reads of code scanning alerts
+	// (CodeScanningAlerts), and PurposeSecuritySecrets its reads of secret scanning alerts
+	// (SecretScanningAlerts). Each read names its own, whatever its caller's context says.
+	PurposeSecurityDependabot   Purpose = "security-dependabot"
+	PurposeSecurityCodeScanning Purpose = "security-code-scanning"
+	PurposeSecuritySecrets      Purpose = "security-secrets"
 )
 
 // purposeKey is the context key WithPurpose stores a Purpose under.

@@ -1,0 +1,769 @@
+import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+
+import { attempt } from '../../lib/call'
+import { counted, formatCount } from '../../lib/format'
+import {
+  adminOnlyRepos,
+  capabilityLine,
+  listLabels,
+  listOf,
+  sectionsOf,
+  securityTabs,
+  sortChoices,
+  unreadableLine,
+  warningsLine,
+  type SecurityTab,
+} from '../../lib/security'
+import { filterSecurity } from '../../lib/securityFilter'
+import { fixCard } from '../../lib/securityFix'
+import { sessionsById } from '../../lib/securitySessions'
+import { formatAgo, formatUntil, formatWhen } from '../../lib/time'
+import { snoozeEnd } from '../../lib/triage'
+import type { SecurityState } from '../../lib/useSecurity'
+import { useClock, useNowAs } from '../../lib/useNow'
+import {
+  checkSecurityNow,
+  cloneRepository,
+  copyText,
+  dismissSecurity,
+  restoreSecurity,
+  setSecuritySortOrder,
+  setSecurityWarningsHidden,
+  snoozeSecurity,
+  type AgentInfo,
+  type AgentSession,
+  type RepoRules,
+  type Settings,
+  type SecurityPull,
+  type SecuritySortOrder,
+  type SecurityTarget,
+  type SecurityView as View,
+} from '../../platform'
+import { CommandLine } from '../CommandLine'
+import { ErrorText } from '../controls'
+import { ErrorBanner } from '../ErrorBanner'
+import {
+  ListHeader,
+  listFrameClass,
+  ListNote,
+  NoMatches,
+  NoMatchesHere,
+  setAsideTab,
+  type Elsewhere,
+} from '../ListSection'
+import { SortControl } from '../ListSortControl'
+import { RefreshBar } from '../RefreshBar'
+import { RelativeTime } from '../RelativeTime'
+import { TabPanel } from '../Tabs'
+import { Toast, type ToastMessage } from '../Toast'
+import { ruleChange } from '../useItemActions'
+import { openPullWith, SecurityCardView } from './SecurityCard'
+import { SecurityGuideDialog } from './SecurityGuide'
+import type { SecurityActions } from './SecurityRow'
+import { SweepProgress } from './SweepProgress'
+
+// SecurityRequest asks the tab to show a card, by its key, which App found from what asked
+// (the menu bar's Security group, a banner, a pull request's chip), having opened its list;
+// seq numbers the requests, so asking for the same card again shows it again.
+export interface SecurityRequest {
+  key: string
+  seq: number
+}
+
+// highlightMs is how long a card asked for stays marked once it has scrolled into view.
+const highlightMs = 4000
+
+// FixDialog loads on the first Fix…, so the tab's own code stays small.
+const FixDialog = lazy(() => import('./FixDialog'))
+
+// Fixing is the card the Fix dialog is open on, by its key, the repository whose Fix…
+// opened it, listed first, and the prompt its ▾ chose, 0 for its kind's default.
+interface Fixing {
+  key: string
+  first: string
+  promptId: number
+}
+
+// listTitle names the tab's list, its tabs, and its sort ("Sort alerts by").
+const listTitle = 'alerts'
+
+// filterWords say what the toolbar's filter looks at, under No items match.
+const filterWords =
+  'The filter looks at the alerts in every list, snoozed and dismissed ones too: their titles, packages, rules, GHSA and CVE IDs, repositories, and files, and the keys kind:, severity:, scope:, repo:, package:, state:, and is:.'
+
+export interface SecurityViewProps {
+  security: SecurityState
+  // tab is the list shown, which App keeps so the toolbar's field counts what it shows.
+  tab: SecurityTab
+  onTab: (tab: SecurityTab) => void
+  // query is the toolbar's filter, and onClearQuery clears it.
+  query: string
+  onClearQuery: () => void
+  // onFilterBy adds a filter to the toolbar's query, or takes it away, from a row's
+  // repository, as an inbox card's does.
+  onFilterBy?: ((key: string, value: string) => void) | undefined
+  request: SecurityRequest | null
+  agents: readonly AgentInfo[]
+  // sessions are the window's agent sessions, the list the inbox's cards follow
+  // (useSessions), where the cards and rows find theirs by ID.
+  sessions: readonly AgentSession[]
+  // repoRules are the pinned and muted repositories and orgs, from the settings, which a
+  // card's menu pins and mutes its repositories by, as an inbox card's does; onSettingsSaved
+  // receives the settings as stored after each change, and onRepoRuleSettings opens them in
+  // Settings → Repositories. Without repoRules, no card offers them.
+  repoRules?: RepoRules | undefined
+  onSettingsSaved?: ((settings: Settings) => void) | undefined
+  onRepoRuleSettings?: (() => void) | undefined
+  snoozeDays: number
+  // onSnoozeSettings opens the snooze settings, from a snooze's menu.
+  onSnoozeSettings?: (() => void) | undefined
+  toastSeconds: number
+  // cloneWhere is where a new clone goes, the clone root, as in "~/projects".
+  cloneWhere: string
+  // onShowItem opens an item of the inbox in its sheet, or its page when the inbox no
+  // longer holds it.
+  onShowItem: (itemId: number, url: string) => void
+  // fixChecks is the inbox's Fix checks launch for a Dependabot pull request whose checks
+  // fail, while the inbox holds it: "Fix checks on #12", or null when it can't be offered.
+  fixChecks?: ((pull: SecurityPull) => ReactNode) | undefined
+}
+
+// SweepStatus says how the sweep stands, beside Check now, where the inbox says when it
+// last refreshed: while a sweep reads, how far it has got (SweepProgress), where the inbox
+// shows its own; else when the last sweep read, and what held or stopped it.
+function SweepStatus({ security, sweeping, error }: { security: SecurityState; sweeping: boolean; error: string }) {
+  const status = security.status
+  const held = useNowAs((now) =>
+    status === null || status.heldUntil === ''
+      ? ''
+      : `REST reads wait for the budget, ${formatUntil(now, status.heldUntil)}`,
+  )
+
+  return (
+    <span data-sweep className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+      {sweeping ? (
+        <SweepProgress progress={security.progress} />
+      ) : (
+        <span className="text-muted">
+          {status === null || status.sweptAt === '' ? (
+            'Not read yet'
+          ) : (
+            <>
+              Read <RelativeTime iso={status.sweptAt} show={formatAgo} />
+            </>
+          )}
+        </span>
+      )}
+      {held !== '' && <span className="text-warning">{held}</span>}
+      {status !== null && status.error !== '' && <span className="text-warning">{status.error}</span>}
+      <ErrorText error={error} />
+    </span>
+  )
+}
+
+// Disclosure is a notice's "· Show" that unfolds its list, and folds it again.
+function Disclosure({ open, controls, onToggle }: { open: boolean; controls: string; onToggle: () => void }) {
+  // Its words are Show and Hide, as the app's other disclosures' are.
+  return (
+    <>
+      <span aria-hidden="true"> · </span>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={controls}
+        onClick={onToggle}
+        className="font-medium underline-offset-2 hover:underline"
+      >
+        {open ? 'Hide' : 'Show'}
+      </button>
+    </>
+  )
+}
+
+// Notices are what the sweep couldn't read, as the inbox's banners say what holds it up,
+// each hideable as they are (ErrorBanner's close), on this Mac, until what it says changes:
+// the warning that some repositories' lists can't be read, or that a kind needs a scope,
+// with the command that grants it, never as clean; and, quietly, where secret scanning
+// isn't read because GitHub shows it to admins alone. Each is one short line, with its list
+// in a disclosure once it holds more than one thing. A notice shows while any of what it
+// says isn't hidden, so one that changes shows whole again. While sample alerts stand in
+// (samples), Go keeps nothing hidden, the notices being the samples', so a close hides them
+// until the window reloads.
+function Notices({ security, samples }: { security: SecurityState; samples: boolean }) {
+  const status = security.status
+  const id = useId()
+  const [error, setError] = useState('')
+  // Each notice unfolds its own list, the other staying as it is.
+  const [warningsOpen, setWarningsOpen] = useState(false)
+  const [adminsOpen, setAdminsOpen] = useState(false)
+  // closed are the keys closed while samples stand in, which Go keeps no record of.
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set())
+
+  if (status === null) {
+    return null
+  }
+
+  const hidden = (w: { key: string; hidden: boolean }) => w.hidden || closed.has(w.key)
+  const warnings = [...status.unreadable, ...status.scopes]
+  const warned = warnings.some((w) => !hidden(w))
+  const admins = adminOnlyRepos(status)
+  const adminsShown = status.adminOnly.some((u) => !hidden(u))
+
+  const hide = (keys: string[]) => {
+    setError('')
+
+    if (samples) {
+      setClosed((was) => new Set([...was, ...keys]))
+
+      return
+    }
+
+    void attempt(setSecurityWarningsHidden(keys, true)).then((result) => {
+      if (result.ok) {
+        security.setStatus(result.data)
+      } else {
+        setError(result.error)
+      }
+    })
+  }
+
+  // single is the one warning a notice says whole, with nothing to unfold.
+  const single = status.scopes.length === 0 && status.unreadable.length === 1 ? status.unreadable[0] : undefined
+
+  return (
+    <>
+      {warned && (
+        <ErrorBanner
+          tone="warning"
+          closeLabel="Hide these warnings"
+          onClose={() => {
+            hide(warnings.map((w) => w.key))
+          }}
+        >
+          <div data-readability className="flex flex-col gap-1.5">
+            <p>
+              {single === undefined ? warningsLine(status.unreadable, status.scopes) : unreadableLine(single)}
+              {single === undefined && (
+                <Disclosure
+                  open={warningsOpen}
+                  controls={`${id}-warnings`}
+                  onToggle={() => {
+                    setWarningsOpen(!warningsOpen)
+                  }}
+                />
+              )}
+            </p>
+            {single === undefined && warningsOpen && (
+              <div id={`${id}-warnings`} className="flex flex-col gap-1.5 text-xs">
+                {status.unreadable.length > 0 && (
+                  <ul aria-label="What can’t be read" className="flex flex-col gap-0.5">
+                    {status.unreadable.map((u) => (
+                      <li key={u.key} data-warning={u.key}>
+                        {unreadableLine(u)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {status.scopes.map((p) => (
+                  <div key={p.key} data-warning={p.key} className="flex flex-col gap-1 text-muted">
+                    <p>Grant one of the scopes GitHub takes {listLabels[p.kind]} with, then Check now:</p>
+                    <CommandLine command={p.command} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </ErrorBanner>
+      )}
+      {adminsShown && (
+        <ErrorBanner
+          tone="muted"
+          closeLabel="Hide this note"
+          onClose={() => {
+            hide(status.adminOnly.map((u) => u.key))
+          }}
+        >
+          <div data-admin-only className="flex flex-col gap-1.5">
+            <p>
+              Secret scanning isn’t read on {counted(admins.length, 'repository', 'repositories')}
+              <span aria-hidden="true"> · </span>
+              shown only to admins
+              <Disclosure
+                open={adminsOpen}
+                controls={`${id}-admins`}
+                onToggle={() => {
+                  setAdminsOpen(!adminsOpen)
+                }}
+              />
+            </p>
+            {adminsOpen && (
+              <ul
+                id={`${id}-admins`}
+                aria-label="Repositories whose secret scanning only admins see"
+                className="flex flex-col gap-0.5 text-xs"
+              >
+                {admins.map((repo) => (
+                  <li key={repo}>{repo}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </ErrorBanner>
+      )}
+      <ErrorText error={error} />
+    </>
+  )
+}
+
+// emptyWords is what an empty list says in place of its cards, as an inbox list's tab says
+// it (ListNote): on Open, that nothing is open, never as clean while some repository can't
+// be read or its secret scanning is its admins' alone, with what the sweeps can read and what
+// the user set aside; on Snoozed and Dismissed, what comes there.
+function emptyWords(tab: SecurityTab, security: SecurityState, view: View): string {
+  if (tab === 'snoozed') {
+    return 'Nothing snoozed. A snoozed alert comes back to Open on its own when its time is up.'
+  }
+
+  if (tab === 'dismissed') {
+    return 'Nothing dismissed. A dismissed alert stays here until you restore it, while GitHub keeps it open.'
+  }
+
+  const status = security.status
+  const partial = (status?.unreadable.length ?? 0) > 0 || (status?.adminOnly.length ?? 0) > 0
+  const learned = status !== null && status.learned !== '' ? status.learned : capabilityLine(status)
+
+  return [partial ? 'Nothing open that the sweep could read.' : 'Nothing open.', learned, setAsideLine(view)]
+    .filter((p) => p !== '')
+    .join(' ')
+}
+
+// setAsideLine says what the user set aside on this Mac, "1 snoozed, 10 dismissed on this
+// Mac.", or "" for nothing.
+function setAsideLine(view: View): string {
+  const parts = [
+    view.snoozed.length > 0 ? `${formatCount(view.snoozed.length)} snoozed` : '',
+    view.dismissed.length > 0 ? `${formatCount(view.dismissed.length)} dismissed` : '',
+  ].filter((p) => p !== '')
+
+  return parts.length === 0 ? '' : `${parts.join(', ')} on this Mac.`
+}
+
+// snoozedUntil is when what a snooze set aside comes back, as Go answered it: its card's
+// time, or its first alert's; '' when the view doesn't say.
+function snoozedUntil(view: View, targets: readonly SecurityTarget[]): string {
+  const first = targets[0]
+
+  if (first === undefined) {
+    return ''
+  }
+
+  for (const card of [...view.snoozed, ...view.open]) {
+    if (first.of === 'card' && card.key === first.key) {
+      return card.snoozedUntil
+    }
+
+    for (const row of card.rows) {
+      const alert = row.alerts.find((a) => a.key === first.key)
+
+      if (first.of === 'alert' && alert !== undefined && alert.snoozedUntil !== '') {
+        return alert.snoozedUntil
+      }
+    }
+  }
+
+  return ''
+}
+
+// useTriage runs the tab's triage as the inbox's cards do theirs (useItemActions): each
+// change sets what Go answered as the view at once, and says so in the inbox's toast,
+// "Snoozed until Tue 9:00 AM", "Dismissed", "Unsnoozed", or "Restored", with what it was
+// as its detail, and Undo after a snooze or a dismissal; a refusal says why.
+function useTriage(security: SecurityState) {
+  const clock = useClock()
+  const [toast, setToast] = useState<ToastMessage | null>(null)
+  const seq = useRef(0)
+
+  const say = (message: Omit<ToastMessage, 'id'>) => {
+    seq.current += 1
+    setToast({ ...message, id: seq.current })
+  }
+
+  const run = (
+    what: string,
+    name: string,
+    call: Promise<View>,
+    text: (view: View) => string,
+    undo?: () => Promise<View>,
+  ) => {
+    void attempt(call).then((result) => {
+      if (!result.ok) {
+        say({ text: `Could not ${what} “${name}”`, detail: result.error, tone: 'error' })
+
+        return
+      }
+
+      security.setView(result.data)
+      say({
+        text: text(result.data),
+        detail: name,
+        ...(undo === undefined
+          ? {}
+          : {
+              undo: () => {
+                setToast(null)
+                void attempt(undo()).then((back) => {
+                  if (back.ok) {
+                    security.setView(back.data)
+                  } else {
+                    say({ text: `Could not restore “${name}”`, detail: back.error, tone: 'error' })
+                  }
+                })
+              },
+            }),
+      })
+    })
+  }
+
+  return {
+    toast,
+    close: () => {
+      setToast(null)
+    },
+    say,
+    snooze: (targets: SecurityTarget[], name: string, days: number) => {
+      run(
+        'snooze',
+        name,
+        snoozeSecurity(targets, days),
+        (view) => {
+          const now = clock.getSnapshot()
+          const until = snoozedUntil(view, targets)
+
+          return `Snoozed until ${formatWhen(now, until === '' ? snoozeEnd(now, days) : new Date(until))}`
+        },
+        () => restoreSecurity(targets),
+      )
+    },
+    dismiss: (targets: SecurityTarget[], name: string) => {
+      run(
+        'dismiss',
+        name,
+        dismissSecurity(targets),
+        () => 'Dismissed',
+        () => restoreSecurity(targets),
+      )
+    },
+    restore: (targets: SecurityTarget[], name: string, snoozed = false) => {
+      run('restore', name, restoreSecurity(targets), () => (snoozed ? 'Unsnoozed' : 'Restored'))
+    },
+  }
+}
+
+// SecurityView is the Security tab (Labs), drawn as the inbox is: the inbox's refresh row
+// (RefreshBar), with Check now, when the sweep last read, and How to read; what the sweep
+// couldn't read, as the inbox's banners (Notices); then one list as an inbox list is
+// (ListHeader): its tabs, Open, then Snoozed (a clock) and Dismissed, each counting its
+// cards, and the order at its right (SortControl: Level, Recent, Repo, Org, kept across
+// launches, which Go orders), over the list's sections, under quiet headings in the Repo and
+// Org orders, narrowed by the toolbar's filter, which never reorders them. A card asked for
+// elsewhere (the menu bar, a banner, a chip) scrolls into view, marked. It loads on its first
+// visit, so the inbox's first paint never pays for it.
+export default function SecurityView({
+  security,
+  tab,
+  onTab,
+  query,
+  onClearQuery,
+  onFilterBy,
+  request,
+  agents,
+  sessions,
+  repoRules,
+  onSettingsSaved,
+  onRepoRuleSettings,
+  snoozeDays,
+  onSnoozeSettings,
+  toastSeconds,
+  cloneWhere,
+  onShowItem,
+  fixChecks,
+}: SecurityViewProps) {
+  const id = useId()
+  const view = security.view
+  const triage = useTriage(security)
+  const [guide, setGuide] = useState(false)
+  const [fixing, setFixing] = useState<Fixing | null>(null)
+  const [orderError, setOrderError] = useState('')
+  const [checking, setChecking] = useState(false)
+  const [checkError, setCheckError] = useState('')
+  const listRef = useRef<HTMLDivElement>(null)
+  // scrolled is the request last scrolled to, and faded the one whose mark has faded.
+  const scrolled = useRef(0)
+  const fade = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const [faded, setFaded] = useState(0)
+  // highlighted is the card a click elsewhere asked for, which App opened the list of,
+  // marked until its mark fades.
+  const highlighted = request !== null && request.seq !== faded ? request.key : ''
+
+  // The card asked for scrolls into view once, as soon as its list shows it, and its mark
+  // fades a little later; a refresh of the list never pulls it back.
+  useEffect(() => {
+    if (request === null || request.key === '' || scrolled.current === request.seq) {
+      return
+    }
+
+    const card = listRef.current?.querySelector(`[data-card="${CSS.escape(request.key)}"]`)
+
+    if (card === null || card === undefined) {
+      return
+    }
+
+    scrolled.current = request.seq
+    card.scrollIntoView({ block: 'center' })
+    clearTimeout(fade.current)
+
+    const seq = request.seq
+
+    fade.current = setTimeout(() => {
+      setFaded(seq)
+    }, highlightMs)
+  }, [request, tab, view])
+
+  useEffect(
+    () => () => {
+      clearTimeout(fade.current)
+    },
+    [],
+  )
+
+  if (view === null) {
+    return (
+      <p role="status" className="p-4 text-sm text-muted">
+        {security.error === '' ? 'Loading…' : `Could not read the Security tab: ${security.error}`}
+      </p>
+    )
+  }
+
+  const sweeping = checking || security.sweeping
+
+  const check = () => {
+    setChecking(true)
+    setCheckError('')
+    void attempt(checkSecurityNow()).then((result) => {
+      setChecking(false)
+
+      if (!result.ok) {
+        setCheckError(result.error)
+      }
+
+      security.reload()
+    })
+  }
+
+  const choose = (order: SecuritySortOrder) => {
+    setOrderError('')
+    void attempt(setSecuritySortOrder(order)).then((result) => {
+      if (result.ok) {
+        security.setView(result.data)
+      } else {
+        setOrderError(result.error)
+      }
+    })
+  }
+
+  const actions: SecurityActions = {
+    agents,
+    sessions: sessionsById(sessions),
+    snoozeDays,
+    onSnoozeSettings: onSnoozeSettings ?? (() => undefined),
+    onCopyLink: (url) => {
+      void attempt(copyText(url)).then((result) => {
+        triage.say(
+          result.ok
+            ? { text: 'Link copied', detail: url }
+            : { text: 'Could not copy the link', detail: result.error, tone: 'error' },
+        )
+      })
+    },
+    onFilterBy,
+    cloneWhere,
+    samples: view.samples,
+    onSnooze: triage.snooze,
+    onDismiss: triage.dismiss,
+    onRestore: triage.restore,
+    onOpenPull: openPullWith(onShowItem),
+    onClone: async (repo) => {
+      const result = await attempt(cloneRepository(repo))
+
+      if (!result.ok) {
+        return result.error
+      }
+
+      triage.say({
+        text: result.data.found
+          ? `${repo} is already cloned, in ${result.data.dir}`
+          : `Cloned ${repo} into ${result.data.dir}`,
+        tone: 'success',
+      })
+
+      return ''
+    },
+    // Fix… opens on sample alerts too, its dialog launching nothing; Fix checks stays off
+    // them, since their repositories are samples.
+    onFix: (card, repo, promptId = 0) => {
+      setFixing({ key: card.key, first: repo, promptId })
+    },
+    rules:
+      repoRules === undefined
+        ? undefined
+        : {
+            repoRules,
+            onRepoRule: (target, rule) => {
+              void ruleChange({
+                repoRules,
+                onSettingsSaved,
+                showToast: triage.say,
+                closeToast: triage.close,
+              }).changeRule(target, rule)
+            },
+            onRepoRuleSettings: onRepoRuleSettings ?? (() => undefined),
+          },
+    fixChecks: view.samples ? undefined : fixChecks,
+  }
+  // fixed is the card the Fix dialog fixes, its repositories from every list, while it is
+  // open and the view still holds the card.
+  const fixed = fixing === null ? null : fixCard(view, fixing.key)
+
+  // Each list as the filter leaves it, every list's counted as the inbox's tabs count theirs
+  // while it filters.
+  const lists = securityTabs.map((t) => {
+    const all = sectionsOf(view, t.id)
+    const filtered = filterSecurity(all, query)
+
+    return { tab: t, n: listOf(view, t.id).length, sections: filtered?.sections ?? all, filtered }
+  })
+  const shown = lists.find((l) => l.tab.id === tab) ?? lists[0]
+  const filtering = shown?.filtered != null
+  const sections = shown?.sections ?? []
+  const matches = lists.reduce((n, l) => n + (l.filtered?.matches ?? l.n), 0)
+  const elsewhere: Elsewhere<SecurityTab>[] = lists
+    .filter((l) => l.tab.id !== tab && (l.filtered?.matches ?? 0) > 0)
+    .map((l) => ({ tab: l.tab.id, name: l.tab.label, count: l.filtered?.matches ?? 0 }))
+  const perRepo = view.order === 'repo' || view.order === 'org'
+  const tabs = lists.map((l) => {
+    const count = l.filtered?.matches ?? l.n
+
+    return l.tab.id === 'open'
+      ? {
+          value: l.tab.id,
+          label: l.tab.label,
+          count: filtering ? `${formatCount(count)} of ${formatCount(l.n)}` : String(l.n),
+          strong: true,
+          filtered: filtering,
+        }
+      : setAsideTab<SecurityTab>(l.tab.id, l.tab.id === 'snoozed' ? 'Snoozed' : 'Dismissed', count, filtering)
+  })
+
+  return (
+    <div className="flex flex-col gap-4 p-4">
+      <RefreshBar
+        label="Check now"
+        busyLabel="Checking…"
+        busy={sweeping}
+        onRefresh={check}
+        title="Read every repository’s alerts now, the lists GitHub said are off and those it refused included"
+        guide={{
+          label: 'How to read the Security tab',
+          onOpen: () => {
+            setGuide(true)
+          },
+        }}
+        barTestId="security-loading-bar"
+      >
+        <SweepStatus security={security} sweeping={sweeping} error={checkError} />
+      </RefreshBar>
+      <Notices security={security} samples={view.samples} />
+      {filtering && matches === 0 && (
+        <NoMatches query={query} onClear={onClearQuery}>
+          {filterWords}
+        </NoMatches>
+      )}
+      <section aria-label="Security alerts" hidden={filtering && matches === 0} className={listFrameClass}>
+        <ListHeader<SecurityTab> baseId={id} title={listTitle} tabs={tabs} value={tab} onChange={onTab}>
+          <SortControl<SecuritySortOrder>
+            title={listTitle}
+            sort={view.order}
+            options={sortChoices}
+            onSortChange={choose}
+          />
+        </ListHeader>
+        {orderError !== '' && <ErrorText error={orderError} className="px-4 pt-2" />}
+        <TabPanel baseId={id} value={tab}>
+          <div ref={listRef}>
+            {sections.length === 0 ? (
+              filtering ? (
+                <NoMatchesHere elsewhere={elsewhere} onSelect={onTab} />
+              ) : (
+                <ListNote>{emptyWords(tab, security, view)}</ListNote>
+              )
+            ) : (
+              sections.map((section, i) => (
+                <section
+                  key={`${section.heading}-${String(i)}`}
+                  aria-label={section.heading === '' ? (i === 0 ? 'Alerts' : 'More alerts') : section.heading}
+                  className="border-b border-border last:border-b-0"
+                >
+                  {section.heading !== '' && (
+                    <h3 className="sticky top-0 z-30 border-b border-border bg-surface px-4 py-1.5 text-xs text-muted">
+                      <span className="font-semibold text-text">{section.heading}</span>
+                      {section.pinned && <span className="ml-1.5">· pinned</span>}
+                      <span className="ml-1.5">· {counted(section.cards.length, 'card', 'cards')}</span>
+                    </h3>
+                  )}
+                  <ul className="@container">
+                    {section.cards.map((card) => (
+                      <SecurityCardView
+                        key={`${card.key}@${card.rows[0]?.owner ?? ''}/${card.rows[0]?.name ?? ''}`}
+                        card={card}
+                        tab={tab}
+                        actions={actions}
+                        perRepo={perRepo && card.kind !== 'secret-scanning'}
+                        highlighted={card.key === highlighted}
+                        heading={section.heading}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              ))
+            )}
+          </div>
+        </TabPanel>
+      </section>
+      {fixing !== null && fixed !== null && (
+        <Suspense fallback={null}>
+          <FixDialog
+            card={fixed}
+            first={fixing.first}
+            promptId={fixing.promptId}
+            samples={view.samples}
+            agents={agents}
+            cloneWhere={cloneWhere}
+            onClose={() => {
+              setFixing(null)
+            }}
+            onReport={triage.say}
+          />
+        </Suspense>
+      )}
+      {guide && (
+        <SecurityGuideDialog
+          agents={agents}
+          onClose={() => {
+            setGuide(false)
+          }}
+        />
+      )}
+      <Toast toast={triage.toast} seconds={toastSeconds} onClose={triage.close} />
+    </div>
+  )
+}

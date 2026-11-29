@@ -100,6 +100,12 @@ func tableOwners() map[string]string {
 		"autopilot_baselines":     "autopilot",
 		"autopilot_runs":          "autopilot",
 		"autopilot_effects":       "autopilot",
+		"security_alerts":         "secalerts",
+		"security_repo_caps":      "secalerts",
+		"security_fixes":          "secalerts",
+		"security_merges":         "secalerts",
+		"security_triage":         "secalerts",
+		"security_advisories":     "secalerts",
 	}
 }
 

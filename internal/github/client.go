@@ -33,8 +33,10 @@ const (
 	// maxMessageRunes caps how much of an API error message is kept.
 	maxMessageRunes = 300
 
-	// scopesHeader carries a classic OAuth token's granted scopes.
-	scopesHeader = "X-OAuth-Scopes"
+	// scopesHeader carries a classic OAuth token's granted scopes, and
+	// acceptedScopesHeader the scopes the request it answers is taken with.
+	scopesHeader         = "X-OAuth-Scopes"
+	acceptedScopesHeader = "X-Accepted-OAuth-Scopes"
 
 	// unreachableMessage is what the user is told about a request GitHub never answered.
 	unreachableMessage = "Could not reach GitHub. Check your internet connection, then try again."
@@ -84,6 +86,13 @@ type StatusError struct {
 	// RetryAfter is how long GitHub asked the app to wait before trying again (its
 	// Retry-After header), or 0 when it did not say.
 	RetryAfter time.Duration
+
+	// Scopes is the token's scopes as the answer reported them (X-OAuth-Scopes), and
+	// AcceptedScopes the scopes GitHub takes the request with, any one of them
+	// (X-Accepted-OAuth-Scopes); each "" when the answer didn't say, as for a token that
+	// reports no scopes. MissingScope reads them; neither is in Error.
+	Scopes         string
+	AcceptedScopes string
 }
 
 // Error describes the status, GitHub's message, and a hint for a rejected token.
@@ -418,6 +427,7 @@ func (c *Client) do(
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return nil, nil, &StatusError{
 			StatusCode: resp.StatusCode, Message: apiMessage(data), RetryAfter: retryAfter(resp.Header),
+			Scopes: resp.Header.Get(scopesHeader), AcceptedScopes: resp.Header.Get(acceptedScopesHeader),
 		}
 	}
 
@@ -814,9 +824,10 @@ func (e *queryError) Error() string {
 	return ErrGraphQL.Error() + ": " + e.message
 }
 
-// Is reports whether target is ErrGraphQL.
+// Is reports whether target is ErrGraphQL, or ErrScopeRefused for errors one of which is
+// GitHub refusing a field for want of a scope.
 func (e *queryError) Is(target error) bool {
-	return target == ErrGraphQL
+	return target == ErrGraphQL || (e.scopes && target == ErrScopeRefused)
 }
 
 // refusedForScope reports a query that failed because the token lacks a scope one of its

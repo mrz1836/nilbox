@@ -108,6 +108,35 @@ own; one that takes longer than the request allows is left to finish.
 PRAGMA that sets nothing): the one way a package other than a table's owner reads a table, for a
 build from source alone, and never to write.
 
+## Sample security alerts
+
+`SecuritySamples` (`security.go`, `samples.go`) stands the Security tab's sample alerts in for its
+own, for `magex inspect:security` (the `security` command, `samples=on` or `off`, through
+`Config.Samples`): `newSampleSet` builds, from the time they go in, what GitHub would answer for
+seven repositories in neutral names (Dependabot, code scanning, the default secret list, and the
+generic secrets), the fixes launched and the session running in one's worktree, the inbox's pull
+requests that relate, and the clones' Go requirements (`addRadius`: a clone with Dependabot's
+alerts off, whose secret scanning only its admins see, that requires a version the sample
+`golang.org/x/net` advisory covers; one current with GitHub (`sampleCommit`) requiring one the
+logfmt advisory covers, no alert raised yet; one behind GitHub (`behind`) requiring one the jwt
+advisory covers, which may already be fixed; and one whose alert of the YAML advisory only the
+samples' first read lists, so the next finds it closed and the clone behind), answers each
+advisory's ranges with those its alerts name, and stands in for secalerts' `GitHub`, `Repos`
+(each clone where a clone root of `~/projects` would put it, as a row's drawer names it),
+`Sessions`, `Items`, and `Manifests` with them. Putting them in opens a fresh database in the inspector's folder
+(`security-samples.db`, migrated by `store.Open`) and hands it and the stand-ins to
+`secalerts.StandIn`, which records the fixes in it, then runs Check now twice, which reads them
+while the Labs switch is on (with it off, the switch's own sweep is the first read, and Check
+now the second); taking them out puts the Service's own source back and removes every file
+of that database, and a run's start removes what a run that stopped short left. The user's own
+tables are never read or written while they are in, so nothing of them is left behind and
+nothing is told; their tests check every row of the five tables, the notices, and the user's
+GitHub's reads. While they are in, the view says so (`View.Samples`), so the tab offers no
+Clone it or Fix… on their repositories, and the launcher's clone of one is refused. The desktop
+side (`devKit.start`) builds it over core's `Security` service, and `devKit.stop` closes it as
+the app quits (`Close`): it puts the Service's own source back first, telling nothing, then
+removes the database, so nothing still under way meets it closed.
+
 ## Trust
 
 The socket is the user's alone, and anything the user runs could already read the data folder. But a

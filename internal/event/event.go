@@ -152,6 +152,15 @@ const (
 
 	// NameUpdateQuitHeld is UpdateQuitHeld's name.
 	NameUpdateQuitHeld = "updates:quitHeld"
+
+	// NameSecurityChanged is SecurityChanged's name.
+	NameSecurityChanged = "settings:securityChanged"
+
+	// NameSecurityUpdated is SecurityUpdated's name.
+	NameSecurityUpdated = "security:updated"
+
+	// NameSecurityProgress is SecurityProgress's name.
+	NameSecurityProgress = "security:progress"
 )
 
 // Event is something that happened, or was asked for, that another part of the app
@@ -216,6 +225,8 @@ func WindowEvents() []WindowEvent {
 		AutopilotRun{},
 		DescribeItUpdated{},
 		DescribeItProposals{},
+		SecurityUpdated{},
+		SecurityProgress{},
 	}
 }
 
@@ -264,7 +275,8 @@ func (InboxProgress) window() {}
 
 // RevealItem asks for the window to come forward with an item in view, for a click on
 // the item in the menu bar or on its notification, or with the run a notification is about
-// open in Scripts → Runs, or with what an Autopilot notification is about. A click on a
+// open in Scripts → Runs, or with what an Autopilot notification is about, or with a card
+// of the Security tab open, for a click on a row of the menu bar's Security group. A click on a
 // banner also names the notification it stands for, which the window marks read. A
 // request that names no item, URL, run, Autopilot target, or notification, such as a click
 // on a banner that stands for many items, only brings the window forward; the frontend is
@@ -293,15 +305,20 @@ type RevealItem struct {
 	// Autopilot is what an Autopilot notification opens in the Autopilot tab, or the zero
 	// target for none.
 	Autopilot AutopilotTarget `json:"autopilot"`
+
+	// Security is the key of the Security tab's card to open, as a row of the menu bar's
+	// Security group names it, or "" for none.
+	Security string `json:"security"`
 }
 
 // Name returns NameRevealItem.
 func (RevealItem) Name() string { return NameRevealItem }
 
 // Named reports whether the request names anything for the window to show or mark: an
-// item, a URL, a run, a notification, or an Autopilot target.
+// item, a URL, a run, a notification, an Autopilot target, or a Security tab's card.
 func (r RevealItem) Named() bool {
-	return r.ItemID != 0 || r.URL != "" || r.RunID != 0 || r.NotificationID != 0 || !r.Autopilot.IsZero()
+	return r.ItemID != 0 || r.URL != "" || r.RunID != 0 || r.NotificationID != 0 || !r.Autopilot.IsZero() ||
+		r.Security != ""
 }
 
 func (RevealItem) window() {}
@@ -519,6 +536,105 @@ type InboxItemsChanged struct {
 
 // Name returns NameInboxItemsChanged.
 func (InboxItemsChanged) Name() string { return NameInboxItemsChanged }
+
+// SecurityChanged says the user changed one of the Security tab's settings (Security
+// alerts (beta), how often its sweep runs, or whether it reads generic secrets), and it
+// was stored. It stays in Go: core tells the sweep, which runs at once when the switch
+// was turned on, stops the sweep running when it was turned off, and otherwise follows the
+// new settings from its next wait; the window has the settings from the setter.
+type SecurityChanged struct {
+	// Enabled is the switch as stored.
+	Enabled bool
+}
+
+// Name returns NameSecurityChanged.
+func (SecurityChanged) Name() string { return NameSecurityChanged }
+
+// SecurityUpdated says what the Security tab shows changed: a sweep ended, whether its
+// reads worked or not, the user set a card or an alert aside or brought one back, or the
+// switch turned on or off. The window and the menu bar read the cards and the status
+// again. Open and Cards count, as the sweep left them, the open alerts of the repositories
+// it reads and the cards they make, set aside or not, and Badge the tab's badge: the cards
+// not set aside with a row that still asks something of the user, the low-severity and
+// development-only ones left out. New and Closed are the alerts the sweep found first, and
+// those GitHub closed, in the sweep that sent it, 0 for any other change.
+type SecurityUpdated struct {
+	Open   int `json:"open"`
+	Cards  int `json:"cards"`
+	Badge  int `json:"badge"`
+	New    int `json:"new"`
+	Closed int `json:"closed"`
+}
+
+// Name returns NameSecurityUpdated.
+func (SecurityUpdated) Name() string { return NameSecurityUpdated }
+
+func (SecurityUpdated) window() {}
+
+// SecurityPhase is how far a sweep of the Security tab's alerts has got.
+type SecurityPhase string
+
+// The phases of a sweep of the Security tab's alerts, in order.
+const (
+	// SecurityFindingRepos is the repositories to read being worked out: the clones in the
+	// repository locations listed, and the pinned and muted repositories read. It counts
+	// nothing.
+	SecurityFindingRepos SecurityPhase = "repos"
+
+	// SecurityDependabot is Dependabot's alerts being read, one GraphQL query per 50
+	// repositories, counted by repository once their query answered.
+	SecurityDependabot SecurityPhase = "dependabot"
+
+	// SecurityScanning is the code scanning and secret scanning lists due being read, a
+	// REST read each, at most four repositories at once, counted by repository.
+	SecurityScanning SecurityPhase = "scanning"
+
+	// SecurityClones is the clones' go.mod files being read, for an open Go advisory's
+	// blast radius. It counts nothing.
+	SecurityClones SecurityPhase = "clones"
+)
+
+// SecurityProgress says how far a sweep of the Security tab's alerts has got, while it
+// runs: its phase, how many of the phase's repositories are done, the repositories being
+// read now and since when, so the window can name one that is slow, and the reads that
+// failed so far. It comes a few times a second at most, as the phase changes or a
+// repository's reads begin or end, never per request; the SecurityUpdated that follows the
+// sweep ends it, and the Security tab's status carries the same while a sweep runs, for a
+// window opened meanwhile.
+type SecurityProgress struct {
+	Phase SecurityPhase `json:"phase"`
+	Done  int           `json:"done"`
+	Total int           `json:"total"`
+
+	// Reread reports a read of a few repositories again, after a related merge or a fix's
+	// session stopped, rather than a whole sweep; StartedAt is when it started, as RFC 3339.
+	Reread    bool   `json:"reread"`
+	StartedAt string `json:"startedAt"`
+
+	// Reading are the repositories being read now, at most four, the longest first, and
+	// Failures the first reads that failed (at most MaxSecurityFailures), each with GitHub's
+	// words, of Failed in all. Neither is ever nil.
+	Reading  []SecurityRead `json:"reading"`
+	Failures []SecurityRead `json:"failures"`
+	Failed   int            `json:"failed"`
+}
+
+// MaxSecurityFailures is the most failed reads a SecurityProgress names.
+const MaxSecurityFailures = 5
+
+// SecurityRead is one repository's read in a sweep of the Security tab's alerts: the
+// repository, as owner/name, since when it has been read, as RFC 3339, and, for one that
+// failed, why, in words ("" otherwise).
+type SecurityRead struct {
+	Repo    string `json:"repo"`
+	Since   string `json:"since"`
+	Problem string `json:"problem"`
+}
+
+// Name returns NameSecurityProgress.
+func (SecurityProgress) Name() string { return NameSecurityProgress }
+
+func (SecurityProgress) window() {}
 
 // AutopilotUpdated says Autopilot changed: its routines, what they matched and ran, or
 // its engine (a cycle ended, or this copy took or lost the engine). It comes at most four

@@ -67,15 +67,14 @@ import {
   type Settings,
   type Worktree,
 } from '../platform'
-import { iconButtonClass, smallButtonClass } from './controls'
 import { ErrorBanner } from './ErrorBanner'
-import { HelpIcon, RefreshIcon } from './icons'
 import { InboxFilling } from './InboxFilling'
 import type { InboxNil } from './InboxNil'
 import { LinksContext, type Links } from './ItemLink'
-import { ListSection, type Reveal } from './ListSection'
+import { ListSection, NoMatches, type Reveal } from './ListSection'
 import { ProgressStatus } from './ProgressStatus'
 import { ProjectsTip } from './ProjectsTip'
+import { RefreshBar } from './RefreshBar'
 import { RelativeTime } from './RelativeTime'
 import { RetryStatus } from './RetryStatus'
 import { defaultToastSeconds, Toast, type ToastMessage } from './Toast'
@@ -274,28 +273,6 @@ export function resultTone(result: ReviewResult): 'warning' | 'success' {
 
 // sections are the inbox's lists as its sections show them, in order.
 const sections: readonly { key: ListKey; title: string }[] = inboxLists.map((key) => ({ key, title: listTitles[key] }))
-
-// NoMatches says that nothing in the inbox matches the query, what the filter looks at,
-// and offers to clear it. It sits at the top, where the eye already is.
-function NoMatches({ query, onClear }: { query: string; onClear: (() => void) | undefined }) {
-  return (
-    <div className="flex items-start gap-4 rounded-lg border border-border bg-surface px-4 py-3">
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium">No items match “{query.trim()}”</p>
-        <p className="mt-0.5 text-xs text-muted">
-          The filter looks at the items in your inbox, snoozed and dismissed ones too: their titles, repositories,
-          numbers, branches, authors, labels, and projects. It doesn&apos;t search descriptions or comments, which
-          aren&apos;t kept here.
-        </p>
-      </div>
-      {onClear !== undefined && (
-        <button type="button" onClick={onClear} className={`${smallButtonClass} shrink-0`}>
-          Clear filter
-        </button>
-      )}
-    </div>
-  )
-}
 
 // firstMessage returns the first non-empty message.
 function firstMessage(...messages: string[]): string {
@@ -917,16 +894,14 @@ export function InboxView({
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      <div className="relative flex items-center gap-3 text-sm">
-        <button
-          type="button"
-          disabled={refreshing}
-          onClick={refresh}
-          className="flex items-center gap-1.5 rounded-md border border-border bg-surface px-3 py-1 font-medium hover:bg-raised disabled:opacity-disabled"
-        >
-          <RefreshIcon className={`size-3.5 ${refreshing ? 'motion-safe:animate-spin' : ''}`} />
-          {refreshing ? (retry === null ? 'Refreshing…' : 'Retrying…') : 'Refresh'}
-        </button>
+      <RefreshBar
+        label="Refresh"
+        busyLabel={retry === null ? 'Refreshing…' : 'Retrying…'}
+        busy={refreshing}
+        onRefresh={refresh}
+        guide={onShowCardGuide === undefined ? undefined : { label: 'How to read a card', onOpen: onShowCardGuide }}
+        barTestId="inbox-loading-bar"
+      >
         {refreshing ? (
           <ProgressStatus step={progressStep(progress)} />
         ) : (
@@ -943,25 +918,7 @@ export function InboxView({
             {retry !== null && <RetryStatus at={retry.at} failures={retry.failures} error={lastError} />}
           </>
         )}
-        {onShowCardGuide !== undefined && (
-          <button
-            type="button"
-            aria-label="How to read a card"
-            title="How to read a card"
-            onClick={onShowCardGuide}
-            className={`${iconButtonClass} border border-border`}
-          >
-            <HelpIcon className="size-3.5" />
-          </button>
-        )}
-        {refreshing && (
-          <div
-            aria-hidden="true"
-            data-testid="inbox-loading-bar"
-            className="loading-bar absolute inset-x-0 -bottom-2.25"
-          />
-        )}
-      </div>
+      </RefreshBar>
       {refreshFailure !== '' ? (
         <ErrorBanner
           onClose={() => {
@@ -990,7 +947,13 @@ export function InboxView({
           }}
         />
       )}
-      {filter !== null && filter.matches === 0 && <NoMatches query={filter.query} onClear={onClearFilter} />}
+      {filter !== null && filter.matches === 0 && (
+        <NoMatches query={filter.query} onClear={onClearFilter}>
+          The filter looks at the items in your inbox, snoozed and dismissed ones too: their titles, repositories,
+          numbers, branches, authors, labels, and projects. It doesn&apos;t search descriptions or comments, which
+          aren&apos;t kept here.
+        </NoMatches>
+      )}
       {party && thrown !== null && reached?.n === thrown.n && (
         <Suspense fallback={null}>
           <reached.Party

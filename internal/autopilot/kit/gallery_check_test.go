@@ -12,7 +12,6 @@ import (
 	"github.com/mrz1836/nilbox/internal/autopilot/kit"
 	"github.com/mrz1836/nilbox/internal/autopilot/spec"
 	"github.com/mrz1836/nilbox/internal/autopilotprefs"
-	"github.com/mrz1836/nilbox/internal/prompts"
 )
 
 // gallerySnapshot is the snapshot of a fresh setup, as the app writes one: no routine,
@@ -53,7 +52,7 @@ func gallerySnapshot() kit.Snapshot {
 		})
 	}
 
-	for _, v := range prompts.Variables() {
+	for _, v := range itemVariables() {
 		vocab.Variables = append(vocab.Variables, kit.Variable{
 			Name: v.Name, Group: v.Group, Type: v.Type, Description: v.Description, PROnly: v.PROnly,
 		})

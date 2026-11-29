@@ -142,6 +142,34 @@ func (r Resolver) Resolve(ctx context.Context, name repo.Name) (Match, error) {
 	return Match{}, fmt.Errorf("%w of %s %s", ErrCloneNotFound, name, where)
 }
 
+// ResolveEach lists the clones in every location once and returns the clone of each of
+// names that has one, keyed by its Name.Key(), chosen as Resolve chooses one: a name with
+// no clone is left out.
+func (r Resolver) ResolveEach(ctx context.Context, names []repo.Name) (map[string]Match, error) {
+	out := map[string]Match{}
+	if len(names) == 0 {
+		return out, nil
+	}
+
+	found, err := r.Roots.Clones(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	repos, err := Scan(ctx, found.Dirs, r.Git)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, name := range names {
+		if match, ok := pick(repos, name); ok {
+			out[name.Key()] = match
+		}
+	}
+
+	return out, nil
+}
+
 // pick returns the first of repos whose origin is name, else the first with another
 // remote that is.
 func pick(repos []LocalRepo, name repo.Name) (Match, bool) {

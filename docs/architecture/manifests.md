@@ -51,7 +51,9 @@ when the clone holds it and the tree gives it at most a mebibyte (`maxManifest`)
 module's module path, `go` directive, toolchain, and how many modules it requires directly and as
 `// indirect`, and a package's name, package manager (its `packageManager` field's, else its
 lockfile's writer), workspace patterns, and how many dependencies, dev, peer, and optional
-dependencies it names: counts, never the names. `go.mod` is parsed by hand, line by line by go.mod's
+dependencies it names: counts, never the names, on the page. A `go.mod`'s requirements are kept
+too, in memory alone, for the Security tab's blast radius ([Go requirements](#go-requirements)),
+never on the page nor stored. `go.mod` is parsed by hand, line by line by go.mod's
 grammar, the single-line and block forms alike (`gomod.go`: golang.org/x/mod is no dependency of the
 app's, and a directive it doesn't read is skipped, its block too, so a newer Go's `go.mod` still
 reads), and `package.json` with `encoding/json` (`packagejson.go`: a byte order mark read past, each
@@ -67,6 +69,45 @@ workspace file counting for pnpm) and its workspace files (`Workspaces`, its `go
 dates that stop at its shallow commits, and when the clone last fetched (`FetchedAt`) is the
 modification time of its `FETCH_HEAD` (gitread's `FetchHead` says where git keeps it, which
 `os.Lstat` looks at, never into).
+
+## Go requirements
+
+The parser keeps each `require` line's module path and version, the single-line and block forms
+alike, a quoted word unquoted, and whether it says `// indirect` (as the counts read it), and
+each `replace` and `exclude` directive, so `GoRequirement` holds each module required as the
+build uses it (`goMod.requirements`), one per module path in the order first required:
+
+- a `replace` of the module by the same path at another version (`golang.org/x/net =>
+  golang.org/x/net v0.33.0`) is the version used, one naming the version required (`m v1.0.0 =>
+  ...`) winning over one naming none, and the last of each kind applying, as the go command
+  reads them;
+- a `replace` by another module (a fork) or by a folder (`=> ../net`), and an `exclude` of the
+  version required, leave the version unknown (`""`), since what the build then uses isn't in
+  the `go.mod`: the blast radius never matches one, never guessing;
+- a `replace` of another shape, which the go command refuses, changes nothing;
+- a module required on more than one line is used at the highest of their versions
+  (`internal/semver`), as minimal version selection picks it, and at an unknown one when a version
+  of it can't be read, `// indirect` only when every line says so;
+- a requirement whose path or version isn't one plain word of printable text, at most
+  `maxName` and `maxVersion` runes, is left out, though counted.
+
+The requirements ride on the module (`Module.requires`, unexported, so neither the page nor the
+bindings carry them) with what a read of the clones keeps, so a clone whose commit is unchanged
+gives them again for free. `GoRequirements(ctx, s)`, a function the window never reaches, gives
+the Security tab every clone the last read of the clones read (`GoClones`: one that holds no
+module included, with none; muted ones and those whose origin isn't on GitHub left out), each
+with its repository, what was read (`Tip`, `AtHead`, the commit, which the Security tab compares
+with GitHub's default branch), why it couldn't be read, whether it has more `go.mod` files than
+the read takes (`Truncated`), and each `go.mod` (its path, whether it was read whole, and its
+requirements), and when the read landed. It reads the clones first, as `List` does, when the last read isn't current (under
+`FreshFor`, from the same locations and rules): one the Deps page made five minutes ago or less
+runs no git; any other is the page's own read, shared with a window's that runs meanwhile
+(`readClones`), at one rev-parse for each clone whose commit is unchanged (two with no default
+branch stored), plus its origin's read, and a tree, a blob, and a log for each module of one
+whose commit moved. A read that fails keeps the last one, as the page does, and the call is held
+to the app's lifetime (`Scans`). `FuzzParseGoMod` holds any bytes to plain-word requirements, one
+per module, and a `go.mod` written the way go writes one, with a replace or an exclude of its
+requirement, to the version that leaves.
 
 ## What counts
 
@@ -106,8 +147,8 @@ no clone, so the page the window gets back moves the clone at once.
 
 ## What is kept
 
-What a clone's read found is kept in memory (`keptClone`) by its folder resolved (`paths.Resolved`)
-and the commit read, with where its `FETCH_HEAD` is and its time, so reading the clone again at the
+What a clone's read found is kept in memory (`keptClone`), its `go.mod` files' requirements
+included, by its folder resolved (`paths.Resolved`) and the commit read, with where its `FETCH_HEAD` is and its time, so reading the clone again at the
 same commit runs no git beyond what found the commit: one rev-parse when the app stored the default
 branch, and one more, origin's HEAD, when it didn't. Whether it is shallow is read again only once
 it fetched since. A read in which a git read failed in a way the next may not is not kept, but one

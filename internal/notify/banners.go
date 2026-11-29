@@ -103,6 +103,11 @@ var kindTitles = map[notifyprefs.Kind]string{
 	KindAutopilotFinished: "Agent finished",
 	KindAutopilotChecks:   "Checks after a fix",
 	KindAutopilotProblem:  "Autopilot problem",
+
+	KindSecuritySecret:   "Leaked secret",
+	KindSecurityCritical: "Critical security alert",
+	KindSecurityHigh:     "High security alert",
+	KindSecurityFixed:    "Security alert fixed",
 }
 
 // summaryNouns name each kind in a summary banner, singular and plural.
@@ -124,6 +129,10 @@ var summaryNouns = map[notifyprefs.Kind][2]string{
 	KindAutopilotFinished: {"agent finished", "agents finished"},
 	KindAutopilotChecks:   {"fix checked", "fixes checked"},
 	KindAutopilotProblem:  {"Autopilot problem", "Autopilot problems"},
+	KindSecuritySecret:    {"leaked secret", "leaked secrets"},
+	KindSecurityCritical:  {"critical security alert", "critical security alerts"},
+	KindSecurityHigh:      {"high security alert", "high security alerts"},
+	KindSecurityFixed:     {"security alert fixed", "security alerts fixed"},
 }
 
 // maxTitleRunes bounds an item title in a banner body; the system wraps and cuts the rest.

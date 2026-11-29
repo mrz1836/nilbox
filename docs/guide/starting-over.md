@@ -14,7 +14,7 @@ release and Nilbox Dev share one data folder, so a reset in either starts both o
 
 | Starts over | Stays |
 |---|---|
-| Settings and repository locations, pinned and muted repositories and orgs, triage, the cached inbox, the notification history, the mirror of your GitHub notifications, worktree records, session history, run history, Autopilot's history, script trust, tool records, the cached diffs, conversations, and profile pictures, and Describe it's conversations and proposals | Your prompts, launch defaults, and your own scripts, which come back from the database set aside; your Autopilot routines, switched off; Describe it's agent and its plugin for your own Claude Code; `backups/` and `logs/`; your clones and worktrees on disk (the next listing records them again); your agents' own config; and GitHub itself |
+| Settings and repository locations, pinned and muted repositories and orgs, triage, the cached inbox, the notification history, the mirror of your GitHub notifications, worktree records, session history, run history, Autopilot's history, the Security tab's alerts, fixes, and triage, script trust, tool records, the cached diffs, conversations, and profile pictures, and Describe it's conversations and proposals | Your prompts, launch defaults, and your own scripts, which come back from the database set aside; your Autopilot routines, switched off; Describe it's agent and its plugin for your own Claude Code; `backups/` and `logs/`; your clones and worktrees on disk (the next listing records them again); your agents' own config; and GitHub itself |
 
 The database is set aside, with its `-wal` and `-shm` files, as `nilbox.db.reset-<UTC time>`,
 and the newest three such copies are kept. To undo a reset, quit the app and rename the newest

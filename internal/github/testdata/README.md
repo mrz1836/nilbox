@@ -38,10 +38,13 @@ that is not hex. A refreshed file must keep every case a test asserts on.
 ## The query golden files
 
 The `*-query.golden` files are not responses: each holds the whole text of one batched query
-(states, merged branches, latest releases, release status, release compare) as the package
-writes it for a plain repository and a hostile one. `TestBatchedQueriesText` in `batch_test.go`
-compares the queries with them. After a deliberate change to a query, rewrite them with
-`go test ./internal/github -run TestBatchedQueriesText -update`, and review the diff.
+(states, merged branches, latest releases, release status, release compare, security alerts) as
+the package writes it for a plain repository and a hostile one. `TestBatchedQueriesText` in
+`batch_test.go` compares the queries with them. After a deliberate change to a query, rewrite them
+with `go test ./internal/github -run TestBatchedQueriesText -update`, and review the diff.
+
+The security reads' answers are not here: they live in `../githubtest/security.go`, written by
+hand, so other packages' tests can serve them too.
 
 <br>
 

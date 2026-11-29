@@ -355,10 +355,10 @@ func validateRequest(req Request) (agent.Agent, error) {
 
 // checkSubject checks what a launch is for, by its item's kind and number and its task: an
 // item of a kind with a positive number, or, for a repository's launch, a task
-// (taskPattern) with no kind and number 0.
+// (validTask) with no kind and number 0.
 func checkSubject(kind item.Kind, number int, task string) error {
 	switch {
-	case task != "" && (!taskPattern.MatchString(task) || kind != "" || number != 0):
+	case task != "" && (!validTask(task) || kind != "" || number != 0):
 		return fmt.Errorf("%w: %q", ErrInvalidTask, task)
 	case task != "":
 		return nil

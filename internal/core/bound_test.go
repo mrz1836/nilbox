@@ -45,6 +45,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/review"
 	"github.com/mrz1836/nilbox/internal/scriptrun"
 	"github.com/mrz1836/nilbox/internal/scripts"
+	"github.com/mrz1836/nilbox/internal/secalerts"
 	"github.com/mrz1836/nilbox/internal/sensitive"
 	"github.com/mrz1836/nilbox/internal/settings"
 	"github.com/mrz1836/nilbox/internal/setup"
@@ -104,6 +105,56 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		},
 		"settings.Service.Get": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.Get(ctx)
+		},
+		"settings.Service.SetSecurityEnabled": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Settings.SetSecurityEnabled(ctx, true)
+		},
+		"settings.Service.SetSecuritySweepInterval": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Settings.SetSecuritySweepInterval(ctx, 3600)
+		},
+		"settings.Service.SetSecurityGenericSecrets": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Settings.SetSecurityGenericSecrets(ctx, true)
+		},
+		"secalerts.Service.Status": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Security.Status(ctx)
+		},
+		"secalerts.Service.Cards": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Security.Cards(ctx)
+		},
+		"secalerts.Service.Related": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Security.Related(ctx)
+		},
+		"secalerts.Service.CheckNow": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			// Off, so the check reads nothing from the network; secalerts' own tests read the
+			// alerts. The switch is on again for the calls after it.
+			if _, err := c.Settings.SetSecurityEnabled(ctx, false); err != nil {
+				return nil, err
+			}
+
+			got, err := c.Security.CheckNow(ctx)
+			if _, onErr := c.Settings.SetSecurityEnabled(ctx, true); onErr != nil {
+				return nil, onErr
+			}
+
+			return got, err
+		},
+		"secalerts.Service.OpenAlert": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Security.OpenAlert(ctx, "dependabot:acme-org/example-repo#1")
+		},
+		"secalerts.Service.Snooze": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Security.Snooze(ctx, []secalerts.Target{{Of: secalerts.TargetCard, Key: "code-scanning:CodeQL/go/a"}}, 3)
+		},
+		"secalerts.Service.Dismiss": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Security.Dismiss(ctx, []secalerts.Target{{Of: secalerts.TargetAlert, Key: boundSecretAlert}})
+		},
+		"secalerts.Service.SetWarningsHidden": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Security.SetWarningsHidden(ctx, []string{}, true)
+		},
+		"secalerts.Service.SetSortOrder": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Security.SetSortOrder(ctx, secalerts.SortOrg)
+		},
+		"secalerts.Service.Restore": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Security.Restore(ctx, []secalerts.Target{{Of: secalerts.TargetCard, Key: "dependabot:GHSA-aaaa-aaaa-aaaa"}})
 		},
 		"settings.Service.CollapsedSections": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.CollapsedSections(ctx)
@@ -393,6 +444,24 @@ func boundCalls(t *testing.T) map[string]boundCall {
 			require.NoError(t, err)
 			require.Len(t, got, 2, "an item no longer stored is left out")
 			require.NotEmpty(t, got[0].Problem+got[1].Problem, "one item cannot resolve")
+
+			return got, nil
+		},
+		"launcher.Service.ResolveRepos": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			all, err := c.Prompts.List(ctx)
+			require.NoError(t, err)
+
+			i := slices.IndexFunc(all, func(p prompts.Prompt) bool { return p.AppliesTo == prompts.AppliesToRepo })
+			require.GreaterOrEqual(t, i, 0, "a prompt for repositories is seeded")
+
+			got, err := c.Launcher.ResolveRepos(ctx, launcher.RepoTargetsRequest{
+				Repos:    []string{boundOwner + "/" + boundRepo, boundOwner + "/pinned-repo", "not a name"},
+				PromptID: all[i].ID,
+			})
+			require.NoError(t, err)
+			require.Len(t, got, 3)
+			require.NotNil(t, got[1].Resolution, "a repository with no clone still resolves")
+			require.NotEmpty(t, got[2].Problem, "a name that isn't one says so on its own target")
 
 			return got, nil
 		},
@@ -1276,8 +1345,43 @@ func seedBound(t *testing.T) (*Core, seededItems) {
 	require.NoError(t, err)
 
 	seedOutsideProposal(t, opts.Paths.Describe, now)
+	seedSecurity(t, c, now)
 
 	return c, seededItems{item: ids[0], stuck: ids[1]}
+}
+
+// boundSecretAlert is the key of the secret scanning alert seedSecurity stores.
+const boundSecretAlert = "secret-scanning:acme-org/example-repo#3"
+
+// seedSecurity turns the Security tab on and stores, at now, the alerts of one repository
+// the sweep reads, as sparse as a build that stored less would leave them: a Dependabot
+// alert snoozed, a code scanning one, and a secret dismissed, with a read refused for want
+// of a scope.
+func seedSecurity(t *testing.T, c *Core, now time.Time) {
+	t.Helper()
+
+	ctx := t.Context()
+	_, err := c.Settings.SetSecurityEnabled(ctx, true)
+	require.NoError(t, err)
+
+	for _, list := range []string{"dependabot", "code-scanning", "secret-scanning", "generic-secrets"} {
+		_, err = c.DB.ExecContext(ctx, `INSERT INTO security_repo_caps (repo_owner, repo_name, list, read, read_at)
+			VALUES ('acme-org', 'example-repo', ?, 'needs-scope', ?)`, list, now)
+		require.NoError(t, err)
+	}
+
+	_, err = c.DB.ExecContext(ctx, `INSERT INTO security_alerts (repo_owner, repo_name, kind, number, severity,
+		group_key, first_seen_at, last_seen_at) VALUES
+		('acme-org', 'example-repo', 'dependabot', 1, 'high', 'GHSA-aaaa-aaaa-aaaa', ?, ?),
+		('acme-org', 'example-repo', 'code-scanning', 2, 'low', 'CodeQL/go/a', ?, ?),
+		('acme-org', 'example-repo', 'secret-scanning', 3, 'critical', 'password', ?, ?)`,
+		now, now, now, now, now, now)
+	require.NoError(t, err)
+
+	_, err = c.DB.ExecContext(ctx, `INSERT INTO security_triage (target, key, snoozed_until, dismissed_at, updated_at)
+		VALUES ('card', 'dependabot:GHSA-aaaa-aaaa-aaaa', ?, NULL, ?), ('alert', ?, NULL, ?, ?)`,
+		now.Add(time.Hour), now, boundSecretAlert, now, now)
+	require.NoError(t, err)
 }
 
 // seedOutsideProposal writes a proposal from the user's own Claude Code into Describe it's

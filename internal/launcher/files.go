@@ -4,7 +4,6 @@ import (
 	"errors"
 	"log/slog"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/mrz1836/nilbox/internal/appdata"
@@ -69,10 +68,10 @@ func writeLaunchFiles(
 const repoFilePrefix = "repo-"
 
 // filePrefix is what the plan's launch files are named from: <kind>-<number> for an item's
-// launch, and repo-<YYYYMMDD>, its task's date, for a repository's.
+// launch, and repo-<YYYYMMDD>, its task's date, for a repository's, a fix's included.
 func (p Plan) filePrefix() string {
 	if p.Task != "" {
-		return repoFilePrefix + strings.TrimPrefix(p.Task, taskPrefix)
+		return repoFilePrefix + taskDate(p.Task)
 	}
 
 	return string(p.Kind) + "-" + strconv.Itoa(p.Number)

@@ -23,10 +23,11 @@ import (
 func bugReportLeavesOut() map[string]string {
 	return map[string]string{
 		// Catalogs, the same in every build.
-		"SensitiveCategories": "the built-in categories of sensitive files, the same in every build",
-		"StatusProviders":     "the status pages the check can watch, the same in every build",
-		"RefreshChoices":      "the intervals each refresh can be set to, the same in every build",
-		"DefaultWindowSize":   "the size a fresh database opens the window at, the same in every build",
+		"SensitiveCategories":  "the built-in categories of sensitive files, the same in every build",
+		"StatusProviders":      "the status pages the check can watch, the same in every build",
+		"RefreshChoices":       "the intervals each refresh can be set to, the same in every build",
+		"SecuritySweepChoices": "the intervals the Security tab's sweep can be set to, the same in every build",
+		"DefaultWindowSize":    "the size a fresh database opens the window at, the same in every build",
 
 		// What the window remembers of how it was last left, which no bug turns on.
 		"ReviewTab":                "the review sheet's tab chosen last",
@@ -184,7 +185,7 @@ func TestABugReportWordsEveryDefaultPrompt(t *testing.T) {
 	library := map[int64]prompts.Prompt{7: {ID: 7, StarterKey: "review"}}
 	words := func(d prompts.DefaultPrompts) string {
 		return joined([]appinfo.StateSection{{
-			Title: "Prompts", Lines: append(replyParts(d, library), launchPromptParts(d, library)...),
+			Title: "Prompts", Lines: append(replyParts(d, library), launchPromptParts(d, library, true)...),
 		}})
 	}
 
@@ -213,4 +214,8 @@ func TestABugReportWordsEveryDefaultPrompt(t *testing.T) {
 	}
 
 	walk(reflect.ValueOf(&d).Elem(), "")
+
+	off := launchPromptParts(prompts.DefaultPrompts{Alerts: prompts.AlertDefaults{Dependabot: 7}}, library, false)
+	assert.NotContains(t, joined([]appinfo.StateSection{{Title: "Prompts", Lines: off}}), "alerts",
+		"while the Security tab is off, the report words no kind of alert's prompt")
 }

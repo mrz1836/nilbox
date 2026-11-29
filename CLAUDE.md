@@ -286,6 +286,7 @@ that before changing the package, and put new design detail there, never here
   and OpenAI's status pages.
 - [`internal/milestones`](docs/architecture/milestones.md): the log of the inbox at
   nil: the streak, the achievements, and confetti at most once a day.
+- [`internal/secalerts`](docs/architecture/secalerts/README.md): the Security tab's alerts (Labs).
 
 **The sheets**
 
@@ -423,10 +424,10 @@ package imports the driver, and nothing imports an ORM (`internal/repoguard` enf
 - **Prefs.** `internal/prefs` owns the `prefs` table. Any package reads any key, but each key has
   exactly one writer: settings writes the user's settings, including the rule keys that the trust,
   snooze, sensitive, notifyprefs, branchrules, reporules, integrationprefs, threadrules,
-  statusprefs, updateprefs, autopilotprefs, and heldruns packages declare (`update.mode`,
-  the `autopilot.*` settings, and `checks.ignoredWorkflows` among them); inbox
-  writes `inbox.*`; prompts writes `prompts.*`; setup writes `setup.*`; milestones writes
-  `milestones.*`; update writes its state,
+  statusprefs, updateprefs, autopilotprefs, securityprefs, and heldruns packages declare
+  (`update.mode`, the `autopilot.*` settings, `security.enabled`, and `checks.ignoredWorkflows`
+  among them); inbox writes `inbox.*`; prompts writes `prompts.*`; secalerts writes
+  `security.view.*`; setup writes `setup.*`; milestones writes `milestones.*`; update writes its state,
   the other `update.*` keys (the package doc has the full list); Autopilot's engine writes its
   own state, `autopilot.engine`, never a setting. Settings and
   those leaves write a switch and a list of strings one way, through the leaf

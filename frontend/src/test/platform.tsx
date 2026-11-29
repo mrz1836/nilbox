@@ -86,7 +86,10 @@ import {
   repoLaunchPreview,
   repoResolution,
   repoScripts,
+  repoTarget,
   resolution,
+  securityStatus,
+  securityView,
   review,
   reviewerCandidates,
   reviewResult,
@@ -177,7 +180,12 @@ function threadRules(change: Partial<real.ThreadRules>): Partial<real.Settings> 
 
 // fromInput is a prompt the editor saves, as the library lists it once stored.
 function fromInput(input: Parameters<Platform['createPrompt']>[0]): Partial<real.Prompt> {
-  return { ...input, models: input.models ?? {}, extraFlags: input.extraFlags ?? {} }
+  return {
+    ...input,
+    models: input.models ?? {},
+    extraFlags: input.extraFlags ?? {},
+    alertKinds: input.alertKinds ?? [],
+  }
 }
 
 // answers are the fake's defaults: every read answers with the shared fixtures, every
@@ -377,10 +385,12 @@ function answers(subscribe: Loose<Platform['on']>): { [K in keyof Platform]: Loo
     previewLaunch: () => Promise.resolve(launchPreview()),
     cloneTarget: () => Promise.resolve(cloneTarget()),
     cloneRepo: () => Promise.resolve(cloneTarget()),
+    cloneRepository: (repo) => Promise.resolve(cloneTarget({ repo, cloned: true })),
     linkClone: () => Promise.resolve(linkedClone()),
     resumeSession: () => Promise.resolve(launchResult({ worktreeAction: 'resume' })),
     takeOverRun: () => Promise.resolve(launchResult({ worktreeAction: 'resume' })),
     resolveRepoLaunch: () => Promise.resolve(repoResolution()),
+    resolveRepoLaunches: (req) => Promise.resolve(req.repos.map((repo) => repoTarget(repo))),
     previewRepoLaunch: () => Promise.resolve(repoLaunchPreview()),
     launchRepo: () =>
       Promise.resolve(
@@ -456,12 +466,23 @@ function answers(subscribe: Loose<Platform['on']>): { [K in keyof Platform]: Loo
     setDefaultPrompt: done,
     setReplyDefault: done,
     setSlotDefault: done,
+    setAlertDefault: () => Promise.resolve(defaultPrompts()),
     exportPrompts: (_path, ids) =>
       Promise.resolve({ prompts: ids === null || ids.length === 0 ? prompts().length : ids.length, replies: 0 }),
     listPromptBackups: () => Promise.resolve([promptBackup()]),
     previewPromptImport: () => Promise.resolve(importPreview()),
     importPrompts: (chosen) =>
       Promise.resolve({ added: chosen?.length ?? 0, replaced: 0, skipped: 0, defaults: 0, first: 9 }),
+
+    securityCards: () => Promise.resolve(securityView()),
+    securityStatus: () => Promise.resolve(securityStatus()),
+    checkSecurityNow: () => Promise.resolve(securityStatus()),
+    snoozeSecurity: () => Promise.resolve(securityView()),
+    dismissSecurity: () => Promise.resolve(securityView()),
+    restoreSecurity: () => Promise.resolve(securityView()),
+    setSecuritySortOrder: (order) => Promise.resolve(securityView({ order })),
+    setSecurityWarningsHidden: () => Promise.resolve(securityStatus()),
+    securityRelated: () => Promise.resolve({ enabled: false, pulls: [] }),
 
     BackupMode: { ModeMerge: 'combine', ModeReplace: 'replace' },
     exportBackup: (path, sections) =>
@@ -674,6 +695,9 @@ function answers(subscribe: Loose<Platform['on']>): { [K in keyof Platform]: Loo
     showInstallLog: done,
     restartToUpdateNow: () => Promise.resolve({ restarted: true, status: updateReady({ state: 'installing' }) }),
     setUpdateMode: (updateMode) => stored({ updateMode }),
+    setSecurityEnabled: (enabled) => stored({ security: { ...settings().security, enabled } }),
+    setSecurityGenericSecrets: (genericSecrets) => stored({ security: { ...settings().security, genericSecrets } }),
+    setSecuritySweepInterval: (sweepInterval) => stored({ security: { ...settings().security, sweepInterval } }),
     setAutopilotEnabled: (enabled) => stored(autopilotSettings({ enabled })),
     setAutopilotPaused: (paused) => stored(autopilotSettings({ paused })),
     setAutopilotDefaultMode: (defaultMode) => stored(autopilotSettings({ defaultMode })),

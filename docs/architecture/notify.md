@@ -21,14 +21,17 @@ kinds of arrival (`KindReviewRequested`, `KindAssigned`, and `KindWoke`, the str
 (`KindReleaseDone`, `KindReleasePublished`, `KindReleaseFailed`, `KindRunFailed`,
 `KindServiceStatus`, `KindBudgetDraining`, and `KindUpdateReady`), Autopilot's five
 (`KindAutopilotAlert`, `KindAutopilotNeedsYou`, `KindAutopilotFinished`, `KindAutopilotChecks`,
-and `KindAutopilotProblem`), and, in `sessions.go`, the sessions' two (`KindSessionNeedsYou` and
-`KindSessionFinished`), which the history never keeps. `TestKindsAreTheInboxArrivals` holds them
-to `notifyprefs.Kinds`, in its order. Every kind but the sessions' has a banner title
-(`kindTitles`: *Review requested*, *Assigned to you*, *Back from snooze*, *Released*,
-*Published*, *Release workflow failed*, *Run failed*, *Service status*, *API budget draining
-fast*, *New version*, *Autopilot alert*, *Needs your OK*, *Agent finished*, *Checks after a fix*,
-and *Autopilot problem*) and a summary noun, singular and plural (`summaryNouns`), which
-`TestEveryKindHasATitleAndASummaryNoun` checks, the two tables holding no other kind.
+and `KindAutopilotProblem`), the Security tab's four (`KindSecuritySecret`,
+`KindSecurityCritical`, `KindSecurityHigh`, and `KindSecurityFixed`, each about no item), and, in
+`sessions.go`, the sessions' two (`KindSessionNeedsYou` and `KindSessionFinished`), which the
+history never keeps. `TestKindsAreTheInboxArrivals` holds them to `notifyprefs.Kinds`, in its
+order. Every kind but the sessions' has a banner title (`kindTitles`: *Review requested*,
+*Assigned to you*, *Back from snooze*, *Released*, *Published*, *Release workflow failed*, *Run
+failed*, *Service status*, *API budget draining fast*, *New version*, *Autopilot alert*, *Needs
+your OK*, *Agent finished*, *Checks after a fix*, *Autopilot problem*, *Leaked secret*,
+*Critical security alert*, *High security alert*, and *Security alert fixed*) and a summary noun,
+singular and plural (`summaryNouns`), which `TestEveryKindHasATitleAndASummaryNoun` checks, the
+two tables holding no other kind.
 
 ## The history (`notify.go`, migration `0101_inbox`)
 
@@ -38,8 +41,10 @@ and *Autopilot problem*) and a summary noun, singular and plural (`summaryNouns`
 NULL`), `item_kind` (`''`, `pr`, or `issue`), `repo_owner` and `repo_name`, `number`, `title`,
 `url`, `author`, `detail`, a failed run's `run_id` and `run_started` (no reference: the run
 history forgets its oldest runs, and hands an id out again once cleared), `heading`, the Autopilot
-target (`autopilot_routine`, `autopilot_match`, `autopilot_run`, and `autopilot_created`), and
-`once_key`. The repository, number, title, and URL are copies, so an entry still reads once its
+target (`autopilot_routine`, `autopilot_match`, `autopilot_run`, and `autopilot_created`),
+`once_key`, and `security_card` (`0120_notification_cards`: the key of the Security tab's card
+an entry of its kinds is about, `Entry.SecurityCard`, which a click opens in the tab; `''` for one
+that sums up many cards, every other kind, and every entry recorded before). The repository, number, title, and URL are copies, so an entry still reads once its
 item has left the inbox (`TestAnEntryOutlivesItsItem`). Times come from the injected
 `clock.Clock`, stored in UTC and read back as RFC 3339 (`clock.Format`).
 
@@ -239,4 +244,9 @@ svcstatus, update, scriptrun, and Autopilot, among others, off it):
   `Tell`, gathering a notice marked `Burst`, its error returned to the engine, with the kind
   `noticeKinds` maps it to, the routine's name as an alert's `Heading`, the notice's `Banner` and
   `Key`, its item, and its `event.AutopilotTarget` ([Notices](autopilot/notices.md)).
+- **The Security tab** (`secalertsNotices`, `adapters_secalerts.go`, secalerts' `Notices`):
+  `Gather` with one of its four kinds, about no item, its sentence and body, the repository when
+  it is about one, and the alert's or advisory's page on GitHub as its URL, so a burst of more
+  than three, as a sweep that finds many, sums up in one banner
+  ([`internal/secalerts`](secalerts/README.md#notices)).
 - **The agent sessions** go to `SessionBanners` instead, never the Dispatcher.

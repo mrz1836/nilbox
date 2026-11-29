@@ -121,6 +121,36 @@ describe('matchSettings', () => {
     expect(match?.isMatch('notifications', 'Review requests')).toBe(false)
   })
 
+  it('finds the Security tab’s switches by its alerts, only while it is on', () => {
+    const on = hiddenOf(settings({ security: { enabled: true, sweepInterval: 1800, genericSecrets: true } }))
+    const match = matchSettings('security banner', on)
+
+    for (const kind of notificationKinds.filter((k) => k.security === true)) {
+      expect(match?.isMatch('notifications', kind.label)).toBe(true)
+    }
+
+    expect(on.security).toBe(false)
+    expect(matchSettings('leaked secret', hiddenOf(settings()))?.isMatch('notifications', 'New leaked secrets')).toBe(
+      false,
+    )
+  })
+
+  it('finds the Security section’s settings, after Autopilot’s, only while Security alerts (beta) is on', () => {
+    const on = hiddenOf(settings({ security: { enabled: true, sweepInterval: 1800, genericSecrets: true } }))
+    const off = hiddenOf(settings())
+
+    expect(sectionGroups.find((group) => group.heading === 'Security')?.sections).toEqual(['security'])
+    expect(shownSection('security', on)).toBe(true)
+    expect(shownSection('security', off)).toBe(false)
+    expect(matchSettings('generic secrets', on)?.isMatch('security', 'Generic secrets')).toBe(true)
+    expect(matchSettings('generic secrets', on)?.sections.has('labs'), 'no longer in Labs').toBe(false)
+    expect(matchSettings('Dependabot interval', on)?.isMatch('security', 'Check every')).toBe(true)
+    expect(matchSettings('Dependabot interval', on)?.sections.has('refreshing'), 'nor in Refreshing').toBe(false)
+    expect(matchSettings('hidden warnings', on)?.isMatch('security', 'What it couldn’t read')).toBe(true)
+    expect(matchSettings('gh auth refresh', on)?.isMatch('security', 'Last sweep')).toBe(true)
+    expect(matchSettings('generic secrets', off)?.matches).toBe(0)
+  })
+
   it('finds the prompt for each situation a pull request can be in, in Launching', () => {
     const labels = [
       'Prompt when checks fail',
@@ -174,8 +204,9 @@ describe('matchSettings', () => {
     expect(sectionInfo.backup.label).toBe('Back up and restore')
   })
 
-  it('finds Autopilot (beta) in Labs, which says what it is for', () => {
-    expect(found('beta')).toEqual([['labs', 1]])
+  it('finds Autopilot (beta) and Security alerts (beta) in Labs, which say what they are for', () => {
+    expect(found('beta')).toEqual([['labs', 2]])
+    expect(matchSettings('Dependabot')?.isMatch('labs', 'Security alerts (beta)')).toBe(true)
     expect(matchSettings('experimental')?.isMatch('labs', 'Autopilot (beta)')).toBe(true)
     expect(sectionInfo.labs.label).toBe('Labs')
     expect(sectionInfo.labs.description).toContain(brand.name)
@@ -184,9 +215,9 @@ describe('matchSettings', () => {
   it('finds none of Autopilot’s settings but its switch in Labs while Autopilot is off', () => {
     const off = hiddenOf(autopilotOff())
 
-    expect(off).toEqual({ autopilot: true })
-    expect(hiddenOf(null), 'while the settings load').toEqual({ autopilot: true })
-    expect(hiddenOf(settings())).toEqual({ autopilot: false })
+    expect(off).toEqual({ autopilot: true, security: true })
+    expect(hiddenOf(null), 'while the settings load').toEqual({ autopilot: true, security: true })
+    expect(hiddenOf(settings())).toEqual({ autopilot: false, security: true })
     expect(shownSection('autopilot', off)).toBe(false)
     expect(shownSection('labs', off)).toBe(true)
 
@@ -206,7 +237,15 @@ describe('matchSettings', () => {
     expect(match?.isMatch('autopilot', 'Pause Autopilot')).toBe(true)
     expect(match?.isMatch('autopilot', 'Last checked')).toBe(true)
     expect(sectionInfo.autopilot.label).toBe('Autopilot')
-    expect(sectionGroups.map((group) => group.heading)).toEqual(['', 'Inbox', 'Autopilot', 'Agents', 'Tools', ''])
+    expect(sectionGroups.map((group) => group.heading)).toEqual([
+      '',
+      'Inbox',
+      'Autopilot',
+      'Security',
+      'Agents',
+      'Tools',
+      '',
+    ])
     expect(sectionGroups.find((group) => group.heading === 'Autopilot')?.sections).toEqual(['autopilot'])
     expect(sectionInfo.backup.description).toMatch(/your Autopilot routines/)
   })

@@ -469,6 +469,7 @@ export function promptInput(p: KitNewPrompt): PromptInput {
     name: p.name,
     nickname: p.nickname,
     appliesTo: p.appliesTo,
+    alertKinds: [],
     body: p.body,
     purpose: p.purpose,
     replyAction: p.replyAction ?? '',

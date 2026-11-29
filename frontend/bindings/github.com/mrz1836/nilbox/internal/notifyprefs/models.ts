@@ -5,9 +5,9 @@
  * Kind is a kind of notification: one of the inbox's kinds of arrival (see
  * inbox.Arrival), a moment an agent session needs the user, an event about no item, such
  * as a release that reached GitHub, a run that failed, or a service the user watches
- * going down or coming back, or one of Autopilot's notices.
+ * going down or coming back, one of Autopilot's notices, or one of the Security tab's.
  */
-export type Kind = "review_requested" | "assigned" | "woke" | "session_needs_you" | "session_finished" | "release_done" | "release_published" | "release_failed" | "run_failed" | "service_status" | "budget_draining" | "update_ready" | "autopilot_alert" | "autopilot_needs_you" | "autopilot_finished" | "autopilot_checks" | "autopilot_problem";
+export type Kind = "review_requested" | "assigned" | "woke" | "session_needs_you" | "session_finished" | "release_done" | "release_published" | "release_failed" | "run_failed" | "service_status" | "budget_draining" | "update_ready" | "autopilot_alert" | "autopilot_needs_you" | "autopilot_finished" | "autopilot_checks" | "autopilot_problem" | "security_secret" | "security_critical" | "security_high" | "security_fixed";
 
 /**
  * The values of Kind, by the names of their Go constants.
@@ -107,4 +107,27 @@ export const Kind = {
      * search GitHub fails, or a routine that won't load. It may be about no item.
      */
     KindAutopilotProblem: "autopilot_problem",
+
+    /**
+     * KindSecuritySecret is a secret newly leaked into a repository the Security tab reads
+     * (Labs), as GitHub's secret scanning raised it. It is about no item.
+     */
+    KindSecuritySecret: "security_secret",
+
+    /**
+     * KindSecurityCritical is a new critical Dependabot or code scanning alert on such a
+     * repository, a leaked secret never among them. It is about no item.
+     */
+    KindSecurityCritical: "security_critical",
+
+    /**
+     * KindSecurityHigh is a new high one. It starts off: it waits in the Security tab.
+     */
+    KindSecurityHigh: "security_high",
+
+    /**
+     * KindSecurityFixed is an alert a fix launched from the Security tab was for, closed on
+     * GitHub. It starts off.
+     */
+    KindSecurityFixed: "security_fixed",
 } as const;

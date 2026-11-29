@@ -1,6 +1,7 @@
 package item_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -99,4 +100,17 @@ func TestParseWorktreeNameRefusesOtherNames(t *testing.T) {
 			assert.Zero(t, number)
 		})
 	}
+}
+
+// TestATasksLimitsLeaveRoomForEveryNameOfIt holds the longest task, a fix's with its slug at
+// its longest, to its base name's limit, which the launcher and the worktree maker share,
+// with room for the maker's -99 in a branch's name.
+func TestATasksLimitsLeaveRoomForEveryNameOfIt(t *testing.T) {
+	t.Parallel()
+
+	longest := "sec-" + strings.Repeat("a", item.MaxTaskSlug) + "-20261128"
+
+	assert.Len(t, longest, item.MaxTaskBase)
+	assert.Equal(t, 37, item.MaxTaskBase)
+	assert.Less(t, len("worktree-"+longest+"-99"), 64, "a branch's name stays short")
 }

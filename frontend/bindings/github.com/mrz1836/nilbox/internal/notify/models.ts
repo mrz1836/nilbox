@@ -58,8 +58,8 @@ export interface Notification {
     /**
      * Kind is KindReviewRequested, KindAssigned, KindWoke, one of a release's kinds
      * (KindReleaseDone, KindReleasePublished, or KindReleaseFailed), KindRunFailed,
-     * KindServiceStatus, KindBudgetDraining, KindUpdateReady, or one of Autopilot's
-     * (notifyprefs.AutopilotKinds).
+     * KindServiceStatus, KindBudgetDraining, KindUpdateReady, one of Autopilot's
+     * (notifyprefs.AutopilotKinds), or one of the Security tab's (notifyprefs.SecurityKinds).
      */
     "kind": notifyprefs$0.Kind;
 
@@ -124,4 +124,11 @@ export interface Notification {
      * created at its CreatedAt.
      */
     "autopilot": event$0.AutopilotTarget;
+
+    /**
+     * SecurityCard is the key of the Security tab's card a notification of one of its kinds
+     * is about, which a click opens in the tab, or "" for one that sums up many, for every
+     * other kind, and for one recorded before cards were named.
+     */
+    "securityCard": string;
 }

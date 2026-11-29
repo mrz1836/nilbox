@@ -21,8 +21,9 @@ var trayIcon []byte
 
 // tray is the menu bar icon: the mark, with how many items need the user beside it, and a
 // menu that opens the window, lists the agent sessions waiting for the user and then the
-// items by list, then Autopilot's group while the user has a routine, offers the app's
-// update in a build that updates, refreshes, and quits. A click on a session brings its
+// items by list, then Autopilot's group while the user has a routine, then the Security
+// group while one of the Security tab's cards asks something of the user, offers the
+// app's update in a build that updates, refreshes, and quits. A click on a session brings its
 // terminal forward. The shell decides when it shows and what it says; its clicks go back
 // to the shell.
 //
@@ -136,6 +137,7 @@ func (t *tray) build(sum menubar.Summary) {
 	}
 
 	addAutopilot(m, sum.Autopilot, shell)
+	addSecurity(m, sum.Security, shell)
 	addUpdates(m, sum.Updates, shell)
 
 	m.Add("Refresh Now").OnClick(func(*application.Context) { shell.RefreshNow() })
@@ -184,6 +186,27 @@ func addAutopilot(m *application.Menu, group menubar.Autopilot, shell *desktop.S
 	m.AddCheckbox(menubar.PauseLabel, group.Paused).OnClick(func(*application.Context) {
 		shell.AutopilotAction(menubar.AutopilotPause, menubar.Working{})
 	})
+
+	m.AddSeparator()
+}
+
+// addSecurity adds the Security group, while one of the Security tab's cards asks
+// something of the user: its heading, each card, worst first, which brings the window
+// forward, and how many more ask, then a separator. It adds nothing to the icon's count.
+func addSecurity(m *application.Menu, group menubar.Security, shell *desktop.Shell) {
+	if !group.Shown {
+		return
+	}
+
+	addSectionHeader(m, menubar.SecurityTitle)
+
+	for _, row := range group.Rows {
+		m.Add(row.Label).SetTooltip(row.Tooltip).OnClick(func(*application.Context) { shell.SecurityOpen(row) })
+	}
+
+	if group.More > 0 {
+		m.Add(menubar.MoreLabel(group.More)).OnClick(func(*application.Context) { shell.ShowWindow() })
+	}
 
 	m.AddSeparator()
 }

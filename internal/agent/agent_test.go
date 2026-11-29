@@ -46,6 +46,20 @@ func TestLookup(t *testing.T) {
 	require.ErrorIs(t, err, agent.ErrUnknownAgent)
 }
 
+// TestEveryAgentNamesItsProvider holds each agent to the company whose models it runs,
+// which the Fix dialog names before an agent reads a leaked secret.
+func TestEveryAgentNamesItsProvider(t *testing.T) {
+	t.Parallel()
+
+	want := map[agent.ID]string{agent.Claude: "Anthropic", agent.Codex: "OpenAI"}
+
+	for _, a := range agent.All() {
+		assert.Equal(t, want[a.ID], a.Provider, a.ID)
+	}
+
+	assert.Len(t, agent.All(), len(want))
+}
+
 func TestAllHasUniqueIDsAndCompleteSpecs(t *testing.T) {
 	t.Parallel()
 

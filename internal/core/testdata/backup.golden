@@ -44,8 +44,11 @@
     "menuBar": true,
     "bannersOff": [
       "session_needs_you",
-      "session_finished"
+      "session_finished",
+      "security_high",
+      "security_fixed"
     ],
+    "bannersOn": [],
     "githubNotifications": {
       "read": true,
       "auto": false,
@@ -134,6 +137,11 @@
       "catchUpHours": 24,
       "historyDays": 90,
       "logDays": 30
+    },
+    "security": {
+      "enabled": false,
+      "sweepInterval": 1800,
+      "genericSecrets": true
     }
   },
   "repositories": {

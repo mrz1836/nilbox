@@ -1,0 +1,1235 @@
+import { act, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useState, type ReactNode } from 'react'
+import { describe, expect, it, vi } from 'vitest'
+
+import type { SecurityTab } from '../../lib/security'
+import type { SecurityState } from '../../lib/useSecurity'
+import type {
+  AgentInfo,
+  AgentSession,
+  RepoRules,
+  Settings,
+  SecurityCard,
+  SecurityContext,
+  SecurityProgress,
+  SecurityPull,
+  SecurityRow,
+  SecurityStatus,
+  SecurityView as View,
+} from '../../platform'
+import { renderAt } from '../../test/clock'
+import {
+  agentSession,
+  agents as bothAgents,
+  alertDefaults,
+  defaultPrompts,
+  cloneTarget,
+  levelShown,
+  prompt,
+  securityAlert,
+  securityCard,
+  securityProgress,
+  securityRow,
+  securityScope,
+  securitySession,
+  securityStatus,
+  securityUnreadable,
+  securityView,
+} from '../../test/fixtures'
+import { platform } from '../../test/platform'
+import SecurityView, { type SecurityRequest } from './SecurityView'
+
+vi.mock('../../platform', () => import('../../test/platform').then((fake) => fake.platform))
+
+// secretCard is a leaked secret's card, active, leaked publicly past push protection.
+function secretCard(): SecurityCard {
+  return securityCard(
+    {
+      key: 'secret-scanning:acme-org/web#1',
+      kind: 'secret-scanning',
+      group: 'github_personal_access_token',
+      severity: 'critical',
+      title: 'GitHub Personal Access Token',
+      secret: {
+        type: 'github_personal_access_token',
+        typeName: 'GitHub Personal Access Token',
+        generic: false,
+        provider: 'GitHub',
+      },
+      rows: [securityRow({ name: 'web', severity: 'critical' })],
+    },
+    [],
+  )
+}
+
+// dependabotOpen is a row whose Dependabot pull request, #12, the inbox holds as item 44,
+// its checks failing or passing.
+function dependabotOpen(failing: boolean) {
+  const pull = {
+    repo: 'acme-org/example-repo',
+    number: 12,
+    url: 'https://github.com/acme-org/example-repo/pull/12',
+    state: 'open' as const,
+    by: 'dependabot' as const,
+    mergedAt: '',
+    itemId: 44,
+    title: 'Bump golang.org/x/net from 0.30.0 to 0.31.0',
+    checks: failing ? 'FAILURE' : 'SUCCESS',
+    checksState: 'none' as const,
+    checksFailing: failing,
+    review: '',
+    autoMergePending: false,
+    mergeBot: '',
+    bumpsTo: '0.31.0',
+  }
+
+  return securityRow({
+    state: 'dependabot-open',
+    context: { state: 'dependabot-open', pull, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
+  })
+}
+
+interface HostProps {
+  initial: View | null
+  status?: SecurityStatus | null
+  // progress is how far the sweep running has got, as App's state hears it.
+  progress?: SecurityProgress | null
+  query?: string
+  request?: SecurityRequest | null
+  fixChecks?: (pull: SecurityPull) => ReactNode
+  agents?: AgentInfo[]
+  sessions?: AgentSession[]
+  repoRules?: RepoRules
+  onSettingsSaved?: (settings: Settings) => void
+  onRepoRuleSettings?: () => void
+  onShowItem?: (itemId: number, url: string) => void
+  onClearQuery?: () => void
+  onFilterBy?: (key: string, value: string) => void
+  onSnoozeSettings?: () => void
+}
+
+// Host holds the tab's view and list as App does, taking each view a change answered with.
+function Host({
+  initial,
+  status = securityStatus(),
+  progress = null,
+  query = '',
+  request = null,
+  fixChecks,
+  agents = [],
+  sessions = [],
+  repoRules,
+  onSettingsSaved,
+  onRepoRuleSettings,
+  onShowItem = vi.fn(),
+  onClearQuery = vi.fn(),
+  onFilterBy,
+  onSnoozeSettings,
+}: HostProps) {
+  const [view, setView] = useState(initial)
+  const [shownStatus, setStatus] = useState(status)
+  const [tab, setTab] = useState<SecurityTab>('open')
+  const security: SecurityState = {
+    view,
+    status: shownStatus,
+    sweeping: shownStatus?.sweeping === true || progress !== null,
+    progress,
+    error: '',
+    setView,
+    setStatus,
+    reload: vi.fn(),
+  }
+
+  return (
+    <SecurityView
+      security={security}
+      tab={tab}
+      onTab={setTab}
+      query={query}
+      onClearQuery={onClearQuery}
+      onFilterBy={onFilterBy}
+      onSnoozeSettings={onSnoozeSettings}
+      repoRules={repoRules}
+      onSettingsSaved={onSettingsSaved}
+      onRepoRuleSettings={onRepoRuleSettings}
+      request={request}
+      agents={agents}
+      sessions={sessions}
+      snoozeDays={3}
+      toastSeconds={12}
+      cloneWhere="~/projects"
+      onShowItem={onShowItem}
+      fixChecks={fixChecks}
+    />
+  )
+}
+
+// Plain is the tab over view as given, on its Open list, so a test can hand it a refreshed
+// view as App does after a sweep.
+function Plain({ view, request }: { view: View; request: SecurityRequest | null }) {
+  const security: SecurityState = {
+    view,
+    status: securityStatus(),
+    sweeping: false,
+    progress: null,
+    error: '',
+    setView: vi.fn(),
+    setStatus: vi.fn(),
+    reload: vi.fn(),
+  }
+
+  return (
+    <SecurityView
+      security={security}
+      tab="open"
+      onTab={vi.fn()}
+      query=""
+      onClearQuery={vi.fn()}
+      request={request}
+      agents={[]}
+      sessions={[]}
+      snoozeDays={3}
+      toastSeconds={12}
+      cloneWhere="~/projects"
+      onShowItem={vi.fn()}
+    />
+  )
+}
+
+// openAlertActions opens a card's ⋯ and its Alert actions, as the inbox gathers its Inbox
+// actions, and returns the submenu's queries.
+async function openAlertActions(card: HTMLElement) {
+  await userEvent.click(within(card).getByRole('button', { name: 'More actions' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Alert actions' }))
+
+  return within(screen.getByRole('menu', { name: 'Alert actions' }))
+}
+
+// cardNamed is the card whose title is name.
+function cardNamed(name: string | RegExp): HTMLElement {
+  return screen.getByRole('listitem', { name })
+}
+
+describe('SecurityView', () => {
+  it('shows each list’s cards with their counts, the sweep, and the order, as the inbox heads its lists', () => {
+    renderAt(<Host initial={securityView()} />)
+
+    expect(screen.getByRole('button', { name: 'Check now' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'How to read the Security tab' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /Open/ })).toHaveTextContent('1')
+    expect(screen.getByRole('tab', { name: /Snoozed/ })).toHaveTextContent('1')
+    expect(screen.getByRole('tab', { name: /Snoozed/ }).querySelector('svg')).not.toBeNull()
+    expect(screen.getByRole('radiogroup', { name: 'Sort alerts by' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Level' })).toBeChecked()
+    expect(cardNamed('golang.org/x/net: excessive memory use in an HTTP/2 server')).toBeInTheDocument()
+    expect(screen.getByText('10m ago').parentElement).toHaveTextContent('Read 10m ago')
+  })
+
+  it('sorts by the order chosen, which Go keeps and orders, under quiet headings', async () => {
+    const byRepo = securityView({ order: 'repo' })
+    platform.setSecuritySortOrder.mockResolvedValue({
+      ...byRepo,
+      shown: { ...byRepo.shown, open: [{ heading: 'acme-org/example-repo', pinned: true, cards: byRepo.open }] },
+    })
+    renderAt(<Host initial={securityView()} />)
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Repo' }))
+
+    expect(platform.setSecuritySortOrder).toHaveBeenCalledExactlyOnceWith('repo')
+    expect(await screen.findByRole('heading', { name: /acme-org\/example-repo/ })).toHaveTextContent('pinned')
+    expect(screen.getByRole('radio', { name: 'Repo' })).toBeChecked()
+  })
+
+  it('says why an order wasn’t kept', async () => {
+    platform.setSecuritySortOrder.mockRejectedValue(new Error('Sort the Security tab by level, recent, repo, or org.'))
+    renderAt(<Host initial={securityView()} />)
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Org' }))
+
+    expect(await screen.findByText('Sort the Security tab by level, recent, repo, or org.')).toBeInTheDocument()
+  })
+
+  it('snoozes a card from its menu, says until when as the inbox does, and Undo brings it back', async () => {
+    const until = '2026-11-28T09:00:00Z'
+    const snoozed = securityView({ open: [], snoozed: [securityCard({ snoozedUntil: until })] })
+    platform.snoozeSecurity.mockResolvedValue(snoozed)
+    platform.restoreSecurity.mockResolvedValue(securityView())
+    renderAt(<Host initial={securityView()} />)
+
+    const menu = await openAlertActions(cardNamed(/golang/))
+    await userEvent.click(menu.getByRole('menuitem', { name: 'Snooze' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^3 days/ }))
+
+    expect(platform.snoozeSecurity).toHaveBeenCalledExactlyOnceWith(
+      [{ of: 'card', key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }],
+      3,
+    )
+    expect(await screen.findByText(/^Snoozed until /)).toBeInTheDocument()
+    expect(screen.getByText('· golang.org/x/net: excessive memory use in an HTTP/2 server')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+
+    expect(platform.restoreSecurity).toHaveBeenCalledExactlyOnceWith([
+      { of: 'card', key: 'dependabot:GHSA-2c6m-9xrv-q8fj' },
+    ])
+    expect(await screen.findByRole('listitem', { name: /golang.org\/x\/net/ })).toBeInTheDocument()
+  })
+
+  it('snoozes a card for the Snooze button’s own length, and opens the snooze settings from its picker', async () => {
+    const onSnoozeSettings = vi.fn()
+    platform.snoozeSecurity.mockResolvedValue(securityView())
+    renderAt(<Host initial={securityView()} onSnoozeSettings={onSnoozeSettings} />)
+
+    const triage = cardNamed(/golang/).querySelector('[data-triage]') as HTMLElement
+    await userEvent.click(within(triage).getByRole('button', { name: 'Snooze for 3 days' }))
+    expect(platform.snoozeSecurity).toHaveBeenCalledExactlyOnceWith(
+      [{ of: 'card', key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }],
+      3,
+    )
+
+    await userEvent.click(within(triage).getByRole('button', { name: 'Snooze for…' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Snooze settings…' }))
+    expect(onSnoozeSettings).toHaveBeenCalledOnce()
+  })
+
+  it('dismisses one alert from its row’s drawer, on this Mac alone', async () => {
+    platform.dismissSecurity.mockResolvedValue(securityView())
+    renderAt(<Host initial={securityView()} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/example-repo' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss #7 on acme-org/example-repo' }))
+
+    expect(platform.dismissSecurity).toHaveBeenCalledExactlyOnceWith([
+      { of: 'alert', key: 'dependabot:acme-org/example-repo#7' },
+    ])
+    expect(await screen.findByText('· #7 on acme-org/example-repo')).toBeInTheDocument()
+    expect(screen.getByText('· #7 on acme-org/example-repo').parentElement).toHaveTextContent(/^Dismissed/)
+  })
+
+  it('says a refusal in its toast', async () => {
+    platform.dismissSecurity.mockRejectedValue(new Error('That card or alert isn’t open on the Security tab any more.'))
+    renderAt(<Host initial={securityView()} />)
+
+    const triage = cardNamed(/golang/).querySelector('[data-triage]') as HTMLElement
+    await userEvent.click(within(triage).getByRole('button', { name: 'Dismiss' }))
+
+    expect(await screen.findByText(/^Could not dismiss “golang.org\/x\/net/)).toBeInTheDocument()
+    expect(screen.getByText('· That card or alert isn’t open on the Security tab any more.')).toBeInTheDocument()
+  })
+
+  it('brings a snoozed card back with its primary, as an inbox card’s Unsnooze', async () => {
+    platform.restoreSecurity.mockResolvedValue(securityView())
+    renderAt(<Host initial={securityView()} />)
+
+    await userEvent.click(screen.getByRole('tab', { name: /Snoozed/ }))
+    await userEvent.click(within(cardNamed(/^Clear-text logging/)).getByRole('button', { name: 'Unsnooze' }))
+
+    expect(platform.restoreSecurity).toHaveBeenCalledExactlyOnceWith([
+      { of: 'card', key: 'code-scanning:CodeQL/go/clear-text-logging' },
+    ])
+    expect(await screen.findByText('Unsnoozed')).toBeInTheDocument()
+  })
+
+  it('never says it brought back what Go says changed nothing', async () => {
+    platform.restoreSecurity.mockRejectedValue(
+      new Error('That isn’t set aside any more, so there is nothing to bring back.'),
+    )
+    renderAt(<Host initial={securityView()} />)
+
+    await userEvent.click(screen.getByRole('tab', { name: /Snoozed/ }))
+    await userEvent.click(
+      (await openAlertActions(cardNamed(/^Clear-text logging/))).getByRole('menuitem', { name: 'Unsnooze' }),
+    )
+
+    expect(
+      await screen.findByText('· That isn’t set aside any more, so there is nothing to bring back.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/^Unsnoozed/)).not.toBeInTheDocument()
+  })
+
+  it('sets one repository’s alerts aside from a card of the Repo order, and says so', async () => {
+    const view = securityView({ order: 'repo' })
+    const shown = {
+      ...view.shown,
+      open: [{ heading: 'acme-org/example-repo', pinned: false, cards: view.open }],
+    }
+    platform.snoozeSecurity.mockResolvedValue(view)
+    renderAt(<Host initial={{ ...view, shown }} />)
+
+    const triage = cardNamed(/golang/).querySelector('[data-triage]') as HTMLElement
+    await userEvent.click(within(triage).getByRole('button', { name: 'Snooze for 3 days' }))
+
+    expect(platform.snoozeSecurity).toHaveBeenCalledExactlyOnceWith(
+      [{ of: 'alert', key: 'dependabot:acme-org/example-repo#7' }],
+      3,
+    )
+    expect(await screen.findByText(/ on acme-org\/example-repo$/)).toBeInTheDocument()
+  })
+
+  it('says Nothing open, as an inbox list’s empty tab, with what the sweep learned, and what it couldn’t read', async () => {
+    const empty = securityView({ open: [], snoozed: [], badge: 0 })
+    renderAt(
+      <Host
+        initial={empty}
+        status={securityStatus({
+          unreadable: [securityUnreadable({ problem: 'Not accessible' })],
+          scopes: [securityScope()],
+        })}
+      />,
+    )
+
+    expect(
+      screen.getByText(/^Nothing open that the sweep could read\. Dependabot alerts on 3 of 3/),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Code scanning can’t be read on 1 repository · Secret scanning needs another scope'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('gh auth refresh -s security_events')).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show' }))
+    expect(screen.getByText('Code scanning can’t be read on octo-user/notes: Not accessible')).toBeInTheDocument()
+    expect(screen.getByText('gh auth refresh -s security_events')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Hide' }))
+    expect(screen.queryByText('gh auth refresh -s security_events')).not.toBeInTheDocument()
+  })
+
+  it('says one warning whole, with nothing to unfold', () => {
+    renderAt(
+      <Host
+        initial={securityView()}
+        status={securityStatus({ unreadable: [securityUnreadable({ problem: 'Not accessible' })] })}
+      />,
+    )
+
+    expect(screen.getByText('Code scanning can’t be read on octo-user/notes: Not accessible')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Show' })).not.toBeInTheDocument()
+  })
+
+  it('hides the warnings on this Mac with the banner’s close, until what they say changes', async () => {
+    const warned = securityUnreadable({ problem: 'Not accessible' })
+    const scope = securityScope()
+    platform.setSecurityWarningsHidden.mockResolvedValueOnce(
+      securityStatus({ unreadable: [{ ...warned, hidden: true }], scopes: [{ ...scope, hidden: true }], hidden: 2 }),
+    )
+    const { rerender } = renderAt(
+      <Host initial={securityView()} status={securityStatus({ unreadable: [warned], scopes: [scope] })} />,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Hide these warnings' }))
+
+    expect(platform.setSecurityWarningsHidden).toHaveBeenCalledExactlyOnceWith([warned.key, scope.key], true)
+    expect(screen.queryByText(/can’t be read on/)).not.toBeInTheDocument()
+
+    // A warning that wasn't hidden, as one raised since, brings the banner back whole.
+    rerender(
+      <Host
+        key="changed"
+        initial={securityView()}
+        status={securityStatus({
+          unreadable: [{ ...warned, hidden: true }, securityUnreadable({ name: 'web', key: 'unreadable:web' })],
+          scopes: [{ ...scope, hidden: true }],
+        })}
+      />,
+    )
+    expect(
+      screen.getByText('Code scanning can’t be read on 2 repositories · Secret scanning needs another scope'),
+    ).toBeInTheDocument()
+  })
+
+  it('hides the warnings while sample alerts stand in until the window reloads, never on this Mac', async () => {
+    const warned = securityUnreadable({ problem: 'Not accessible' })
+    renderAt(<Host initial={securityView({ samples: true })} status={securityStatus({ unreadable: [warned] })} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Hide these warnings' }))
+
+    expect(screen.queryByText('Code scanning can’t be read on octo-user/notes: Not accessible')).not.toBeInTheDocument()
+    expect(platform.setSecurityWarningsHidden).not.toHaveBeenCalled()
+  })
+
+  it('says quietly, never as a warning, where secret scanning is shown to admins alone, in one line it can hide', async () => {
+    const notes = securityUnreadable({ name: 'notes', list: 'secret-scanning', key: 'unreadable:notes' })
+    const web = securityUnreadable({ name: 'web', list: 'secret-scanning', key: 'unreadable:web' })
+    platform.setSecurityWarningsHidden.mockResolvedValueOnce(
+      securityStatus({
+        adminOnly: [
+          { ...notes, hidden: true },
+          { ...web, hidden: true },
+        ],
+      }),
+    )
+    renderAt(<Host initial={securityView()} status={securityStatus({ adminOnly: [notes, web] })} />)
+
+    const quiet = document.querySelector('[data-admin-only]')?.closest('[data-tone]') as HTMLElement
+    expect(quiet).toHaveAttribute('data-tone', 'muted')
+    expect(quiet).toHaveTextContent('Secret scanning isn’t read on 2 repositories · shown only to admins · Show')
+    expect(within(quiet).queryByText('octo-user/notes')).not.toBeInTheDocument()
+
+    await userEvent.click(within(quiet).getByRole('button', { name: 'Show' }))
+    expect(within(quiet).getByText('octo-user/notes')).toBeInTheDocument()
+    expect(within(quiet).getByText('octo-user/web')).toBeInTheDocument()
+
+    await userEvent.click(within(quiet).getByRole('button', { name: 'Hide this note' }))
+    expect(platform.setSecurityWarningsHidden).toHaveBeenCalledExactlyOnceWith([notes.key, web.key], true)
+    expect(document.querySelector('[data-admin-only]')).toBeNull()
+  })
+
+  it('never says Nothing open plainly while some repository’s secret scanning is its admins’ alone', () => {
+    renderAt(
+      <Host
+        initial={securityView({ open: [], snoozed: [], badge: 0 })}
+        status={securityStatus({ adminOnly: [securityUnreadable({ name: 'notes', list: 'secret-scanning' })] })}
+      />,
+    )
+
+    expect(screen.getByText(/^Nothing open that the sweep could read\./)).toBeInTheDocument()
+  })
+
+  it('says Nothing open when every repository reads clean', () => {
+    renderAt(<Host initial={securityView({ open: [], snoozed: [], badge: 0 })} />)
+
+    expect(screen.getByText(/^Nothing open\. Dependabot alerts on 3 of 3/)).toBeInTheDocument()
+  })
+
+  it('says what is set aside, never the alerts open, after Nothing open', () => {
+    const aside = securityView({ open: [], dismissed: [securityCard()], badge: 0 })
+    renderAt(
+      <Host
+        initial={aside}
+        status={securityStatus({
+          open: 16,
+          unreadable: [securityUnreadable()],
+        })}
+      />,
+    )
+
+    expect(
+      screen.getByText(
+        'Nothing open that the sweep could read. Dependabot alerts on 3 of 3 repositories, code scanning on 2, secret scanning on 2. 1 snoozed, 1 dismissed on this Mac.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/alerts open/)).not.toBeInTheDocument()
+  })
+
+  it('narrows the list by the toolbar’s filter, counting what matches', () => {
+    const view = securityView({ open: [securityCard(), secretCard()] })
+    renderAt(<Host initial={{ ...view, shown: levelShown(view) }} query="is:secret" />)
+
+    expect(cardNamed('GitHub Personal Access Token')).toBeInTheDocument()
+    expect(screen.queryByRole('listitem', { name: /golang/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /Open/ })).toHaveTextContent('1 of 2')
+  })
+
+  it('counts a card the Repo order shows on many repositories once, as the list counts it', () => {
+    const card = securityCard({
+      rows: [securityRow({ name: 'api' }), securityRow({ name: 'web' })],
+    })
+    const view = securityView({ open: [card, secretCard()], order: 'repo' })
+    const narrowed = (name: string) => ({ ...card, rows: card.rows.filter((r) => r.name === name) })
+    const shown = {
+      ...view.shown,
+      open: [
+        { heading: '', pinned: false, cards: [secretCard()] },
+        { heading: 'acme-org/api', pinned: false, cards: [narrowed('api')] },
+        { heading: 'acme-org/web', pinned: false, cards: [narrowed('web'), { ...secretCard(), key: 'x' }] },
+      ],
+    }
+    renderAt(<Host initial={{ ...view, shown }} query="kind:dependabot" />)
+
+    expect(screen.getAllByRole('listitem', { name: /golang/ })).toHaveLength(2)
+    expect(screen.getByRole('tab', { name: /Open/ })).toHaveTextContent('1 of 2')
+  })
+
+  it('says when the filter matches nothing, as the inbox does, and clears it', async () => {
+    const onClearQuery = vi.fn()
+    renderAt(<Host initial={securityView()} query="kind:secret-scanning" onClearQuery={onClearQuery} />)
+
+    expect(screen.getByText('No items match “kind:secret-scanning”')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filter' }))
+    expect(onClearQuery).toHaveBeenCalledOnce()
+  })
+
+  it('hides the list when the filter matches nothing anywhere, as an inbox list with no match hides', () => {
+    renderAt(<Host initial={securityView()} query="kind:secret-scanning" />)
+
+    expect(document.querySelector('section[aria-label="Security alerts"]')).not.toBeVisible()
+    expect(screen.getByText('No matches here')).not.toBeVisible()
+  })
+
+  it('pins or mutes a card’s repository from its menu, as an inbox card’s does, and Undo puts the rule back', async () => {
+    const onSettingsSaved = vi.fn()
+    renderAt(<Host initial={securityView()} repoRules={{ pinned: [], muted: [] }} onSettingsSaved={onSettingsSaved} />)
+
+    const menu = await openAlertActions(cardNamed(/golang/))
+    await userEvent.click(menu.getByRole('menuitem', { name: 'Pin or mute repository' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Mute acme-org/example-repo' }))
+
+    expect(platform.setRepoRule).toHaveBeenCalledExactlyOnceWith('acme-org/example-repo', 'muted')
+    expect(await screen.findByText('Muted acme-org/example-repo')).toBeInTheDocument()
+    expect(onSettingsSaved).toHaveBeenCalledOnce()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(platform.setRepoRule).toHaveBeenLastCalledWith('acme-org/example-repo', '')
+  })
+
+  it('unfolds each notice’s list on its own, with Show and Hide', async () => {
+    renderAt(
+      <Host
+        initial={securityView()}
+        status={securityStatus({
+          unreadable: [securityUnreadable({ problem: 'Not accessible' })],
+          scopes: [securityScope()],
+          adminOnly: [securityUnreadable({ name: 'notes', list: 'secret-scanning', key: 'unreadable:notes' })],
+        })}
+      />,
+    )
+
+    const [warnings, admins] = screen.getAllByRole('button', { name: 'Show' })
+    await userEvent.click(warnings as HTMLElement)
+    await userEvent.click(admins as HTMLElement)
+
+    expect(screen.getByText('gh auth refresh -s security_events')).toBeInTheDocument()
+    expect(screen.getByText('octo-user/notes')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Hide' })).toHaveLength(2)
+  })
+
+  it('names under a repository’s heading no repository again on its cards’ rows', () => {
+    const view = securityView({ order: 'repo' })
+    const shown = { ...view.shown, open: [{ heading: 'acme-org/example-repo', pinned: false, cards: view.open }] }
+    renderAt(<Host initial={{ ...view, shown }} />)
+
+    const row = document.querySelector('[data-row="acme-org/example-repo"] [data-row-line]') as HTMLElement
+    expect(row).not.toHaveTextContent('example-repo')
+  })
+
+  it('points to the lists that hold what the filter matches, as an inbox list does', async () => {
+    renderAt(<Host initial={securityView()} query="clear-text" />)
+
+    expect(screen.getByText('No matches here')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '1 in Snoozed' }))
+    expect(screen.getByRole('tab', { name: /Snoozed/ })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('filters by a row’s repository, as an inbox card’s does', async () => {
+    const onFilterBy = vi.fn()
+    renderAt(<Host initial={securityView()} onFilterBy={onFilterBy} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Filter by repository acme-org/example-repo' }))
+    expect(onFilterBy).toHaveBeenCalledExactlyOnceWith('repo', 'acme-org/example-repo')
+    expect(document.querySelector('[data-row]')).not.toHaveAttribute('data-open')
+  })
+
+  it('closes its toast, and says a refusal of Undo', async () => {
+    platform.dismissSecurity.mockResolvedValue(securityView())
+    platform.restoreSecurity.mockRejectedValue(new Error('The alerts could not be brought back.'))
+    renderAt(<Host initial={securityView()} />)
+
+    await userEvent.click((await openAlertActions(cardNamed(/golang/))).getByRole('menuitem', { name: 'Dismiss' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+    expect(await screen.findByText('· The alerts could not be brought back.')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await waitFor(() => {
+      expect(screen.queryByText('· The alerts could not be brought back.')).not.toBeInTheDocument()
+    })
+  })
+
+  it('marks the card asked for, on the list that holds it', () => {
+    renderAt(<Host initial={securityView()} request={{ key: 'dependabot:GHSA-2c6m-9xrv-q8fj', seq: 1 }} />)
+
+    expect(cardNamed('golang.org/x/net: excessive memory use in an HTTP/2 server')).toHaveAttribute('data-highlighted')
+  })
+
+  it('scrolls to the card asked for once, never again as the list refreshes, and lets its mark fade', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    try {
+      const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+      const request = { key: 'dependabot:GHSA-2c6m-9xrv-q8fj', seq: 1 }
+      const { rerender } = renderAt(<Plain view={securityView()} request={request} />)
+
+      expect(scroll).toHaveBeenCalledOnce()
+
+      rerender(<Plain view={securityView({ badge: 2 })} request={request} />)
+      rerender(<Plain view={securityView({ badge: 3 })} request={request} />)
+      expect(scroll).toHaveBeenCalledOnce()
+      expect(cardNamed(/golang/)).toHaveAttribute('data-highlighted')
+
+      act(() => {
+        vi.advanceTimersByTime(4000)
+      })
+      expect(cardNamed(/golang/)).not.toHaveAttribute('data-highlighted')
+
+      rerender(<Plain view={securityView()} request={{ ...request, seq: 2 }} />)
+      expect(scroll).toHaveBeenCalledTimes(2)
+      expect(cardNamed(/golang/)).toHaveAttribute('data-highlighted')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('waits for the card asked for to show before scrolling to it', () => {
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+    const request = { key: 'dependabot:GHSA-2c6m-9xrv-q8fj', seq: 1 }
+    const { rerender } = renderAt(<Plain view={securityView({ open: [] })} request={request} />)
+
+    expect(scroll).not.toHaveBeenCalled()
+
+    rerender(<Plain view={securityView()} request={request} />)
+    expect(scroll).toHaveBeenCalledOnce()
+  })
+
+  it('clones a pinned repository with no clone, on a click', async () => {
+    const view = securityView({
+      open: [securityCard({ rows: [securityRow({ name: 'infra', cloned: false, pinned: true })] })],
+    })
+    platform.cloneRepository.mockResolvedValue(cloneTarget({ repo: 'acme-org/infra', dir: '~/projects/infra' }))
+    renderAt(<Host initial={{ ...view, shown: levelShown(view) }} />)
+
+    expect(screen.getByText('Not cloned')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clone it' }))
+
+    expect(platform.cloneRepository).toHaveBeenCalledExactlyOnceWith('acme-org/infra')
+    expect(await screen.findByText('Cloned acme-org/infra into ~/projects/infra')).toBeInTheDocument()
+  })
+
+  it('says a repository cloned outside the app is already cloned', async () => {
+    const view = securityView({ open: [securityCard({ rows: [securityRow({ name: 'infra', cloned: false })] })] })
+    platform.cloneRepository.mockResolvedValue(cloneTarget({ repo: 'acme-org/infra', dir: '~/src/infra', found: true }))
+    renderAt(<Host initial={{ ...view, shown: levelShown(view) }} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clone it' }))
+
+    expect(await screen.findByText('acme-org/infra is already cloned, in ~/src/infra')).toBeInTheDocument()
+    expect(screen.queryByText(/^Cloned /)).not.toBeInTheDocument()
+  })
+
+  it('offers neither Clone it nor Fix checks on sample alerts, and its Fix dialog launches nothing', async () => {
+    const failing = dependabotOpen(true)
+    const view = securityView({
+      samples: true,
+      open: [
+        securityCard({ rows: [securityRow({ name: 'infra', cloned: false, pinned: true })] }),
+        securityCard({ key: 'dependabot:GHSA-other', title: 'Another advisory', rows: [failing] }),
+      ],
+    })
+    const fixChecks = vi.fn(() => <button type="button">Fix checks on #12</button>)
+    renderAt(<Host initial={{ ...view, shown: levelShown(view) }} fixChecks={fixChecks} />)
+
+    expect(screen.getByText('Not cloned')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Clone it' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Fix checks on #12' })).not.toBeInTheDocument()
+    expect(fixChecks).not.toHaveBeenCalled()
+
+    await userEvent.click(within(cardNamed(/golang/)).getByRole('button', { name: /^Fix golang.*…$/ }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Fix the alert' })
+    expect(within(dialog).getByText(/Sample alerts, on sample repositories/)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /^Open/ })).toBeDisabled()
+  })
+
+  it('says why a clone failed, beside its button', async () => {
+    const view = securityView({ open: [securityCard({ rows: [securityRow({ name: 'infra', cloned: false })] })] })
+    platform.cloneRepository.mockRejectedValue(
+      new Error('clone acme-org/infra into ~/projects/infra: it already exists'),
+    )
+    renderAt(<Host initial={{ ...view, shown: levelShown(view) }} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clone it' }))
+
+    expect(await screen.findByText('clone acme-org/infra into ~/projects/infra: it already exists')).toBeInTheDocument()
+  })
+
+  it('opens How to read, a sample card with its parts numbered, the legend, and the key', async () => {
+    renderAt(<Host initial={securityView()} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'How to read the Security tab' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'How to read the Security tab' })
+    const sample = within(dialog).getByTestId('security-guide-sample')
+    expect(sample).toHaveAttribute('inert')
+
+    // One marker for each paragraph, each on the part of the sample its paragraph says.
+    const legend = within(dialog).getByRole('list', { name: 'The parts of a Security card' })
+    const parts = [...dialog.querySelectorAll('[data-marker]')].map((m) => m.getAttribute('data-marker'))
+    expect(parts).toHaveLength(within(legend).getAllByRole('listitem').length)
+    expect(parts).toEqual(['edge', 'avatar', 'title', 'story', 'byline', 'chips', 'track', 'actions', 'rows', 'blast'])
+
+    expect(parts.filter((part) => sample.querySelector(`[data-guide="${String(part)}"]`) === null)).toEqual([])
+
+    expect(within(legend).getByText('Whose move')).toBeInTheDocument()
+    expect(within(dialog).getByText('Waiting for approval')).toBeInTheDocument()
+    expect(within(dialog).getAllByText('How bad')).toHaveLength(2)
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+  })
+
+  it('opens the Fix dialog on the card, its code loaded on the first Fix…', async () => {
+    platform.listPrompts.mockResolvedValue([
+      prompt({ id: 31, nickname: 'Fix security alert', appliesTo: 'alert', alertKinds: ['dependabot'] }),
+    ])
+    renderAt(<Host initial={securityView()} agents={bothAgents()} />)
+
+    await userEvent.click(within(cardNamed(/golang/)).getByRole('button', { name: /^Fix golang.*…$/ }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Fix the alert' })
+    expect(within(dialog).getByRole('checkbox', { name: /acme-org\/example-repo/ })).toBeChecked()
+    expect(await within(dialog).findByRole('button', { name: 'Open 1 in Claude' })).toBeEnabled()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+  })
+
+  it('opens the whole card’s Fix dialog from a repository’s card in the Repo order, that repository first', async () => {
+    const card = securityCard({
+      repos: 2,
+      rows: [securityRow({ name: 'api' }), securityRow({ name: 'web' })],
+    })
+    const narrowed = { ...card, repos: 1, rows: [securityRow({ name: 'web' })] }
+    const view = securityView({
+      open: [card],
+      snoozed: [],
+      order: 'repo',
+      shown: {
+        open: [
+          {
+            heading: 'acme-org/api',
+            pinned: false,
+            cards: [{ ...card, repos: 1, rows: [securityRow({ name: 'api' })] }],
+          },
+          { heading: 'acme-org/web', pinned: false, cards: [narrowed] },
+        ],
+        snoozed: [],
+        dismissed: [],
+      },
+    })
+    renderAt(<Host initial={view} />)
+
+    const web = screen.getByRole('region', { name: 'acme-org/web' })
+    await userEvent.click(within(web).getByRole('button', { name: /^Fix golang.*…$/ }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Fix the alert' })
+    const boxes = within(dialog).getAllByRole('checkbox')
+    expect(boxes).toHaveLength(2)
+    expect(boxes[0]).toHaveAccessibleName(/acme-org\/web/)
+    expect(boxes[1]).toHaveAccessibleName(/acme-org\/api/)
+  })
+
+  it('offers Fix checks on a Dependabot pull request whose checks fail, as the inbox launches it', () => {
+    const view = securityView({
+      open: [securityCard({ states: [{ state: 'dependabot-open', count: 1 }], rows: [dependabotOpen(true)] })],
+    })
+    const fixChecks = vi.fn((pull: SecurityPull) => (
+      <button type="button">{`Fix checks on #${String(pull.number)}`}</button>
+    ))
+    renderAt(<Host initial={{ ...view, shown: levelShown(view) }} fixChecks={fixChecks} />)
+
+    expect(screen.getByRole('button', { name: 'Fix checks on #12' })).toBeInTheDocument()
+    expect(fixChecks).toHaveBeenCalledWith(expect.objectContaining({ number: 12, itemId: 44 }))
+  })
+
+  it('follows a fixed row through its fix: its session, its pull request, the merge, and gone', () => {
+    const fixPull = (state: 'open' | 'merged') => ({
+      repo: 'acme-org/example-repo',
+      number: 123,
+      url: 'https://github.com/acme-org/example-repo/pull/123',
+      state,
+      by: 'fix' as const,
+      mergedAt: state === 'merged' ? '2026-06-15T10:00:00Z' : '',
+      itemId: 0,
+      title: '',
+      checks: '',
+      checksState: 'none' as const,
+      checksFailing: false,
+      review: '',
+      autoMergePending: false,
+      mergeBot: '',
+      bumpsTo: '',
+    })
+    const at = (state: SecurityRow['state'], over: Partial<SecurityContext> = {}, stillWaiting = false) => {
+      const context: SecurityContext = {
+        state,
+        pull: null,
+        session: null,
+        routine: null,
+        dependabotError: null,
+        snoozedUntil: '',
+        ...over,
+      }
+      const card = securityCard({
+        states: [{ state, count: 1 }],
+        toDo: state === 'todo' ? 1 : 0,
+        rows: [securityRow({ state, context, stillWaiting })],
+      })
+      const view = securityView({ open: [card], snoozed: [], badge: state === 'todo' ? 1 : 0 })
+
+      return { ...view, shown: levelShown(view) }
+    }
+    const edge = () =>
+      cardNamed(/golang/)
+        .querySelector('[data-edge]')
+        ?.getAttribute('data-edge')
+    const { rerender } = renderAt(<Plain view={at('todo')} request={null} />)
+
+    expect(edge()).toBe('yours')
+    expect(within(cardNamed(/golang/)).getByRole('button', { name: /^Fix golang.*…$/ })).toBeEnabled()
+
+    rerender(
+      <Plain
+        view={at('fixing', {
+          session: securitySession({ id: 's-fix' }),
+        })}
+        request={null}
+      />,
+    )
+    expect(edge()).toBe('agent')
+    expect(within(cardNamed(/golang/)).queryByRole('button', { name: /^Fix golang.*…$/ })).not.toBeInTheDocument()
+    expect(within(cardNamed(/golang/)).getByRole('button', { name: /^claude session: working/ })).toBeInTheDocument()
+    expect(within(cardNamed(/golang/)).getAllByText('Fixing').length).toBeGreaterThan(0)
+
+    rerender(<Plain view={at('fix-open', { pull: fixPull('open') })} request={null} />)
+    expect(edge()).toBe('waiting')
+    expect(within(cardNamed(/golang/)).getByRole('button', { name: 'Open #123 on GitHub' })).toBeInTheDocument()
+    expect(within(cardNamed(/golang/)).getAllByText('#123').length).toBeGreaterThan(0)
+    expect(within(cardNamed(/golang/)).queryByText(/is open/)).not.toBeInTheDocument()
+
+    rerender(<Plain view={at('waiting', { pull: fixPull('merged') })} request={null} />)
+    expect(within(cardNamed(/golang/)).getAllByText('#123 merged').length).toBe(1)
+    expect(within(cardNamed(/golang/)).queryByText(/waiting for GitHub/)).not.toBeInTheDocument()
+
+    rerender(<Plain view={at('waiting', { pull: fixPull('merged') }, true)} request={null} />)
+    expect(within(cardNamed(/golang/)).getByText('Still waiting after a day')).toBeInTheDocument()
+
+    const gone = securityView({ open: [], snoozed: [], badge: 0 })
+    rerender(<Plain view={{ ...gone, shown: levelShown(gone) }} request={null} />)
+    expect(screen.queryByRole('listitem', { name: /golang/ })).not.toBeInTheDocument()
+    expect(screen.getByText(/^Nothing open\./)).toBeInTheDocument()
+  })
+
+  it('opens the Fix dialog at its launch options from the card’s ▾, the prompt chosen there', async () => {
+    const library = [
+      prompt({ id: 31, nickname: 'Fix security alert', appliesTo: 'alert', alertKinds: ['dependabot'] }),
+      prompt({ id: 32, nickname: 'Bump it carefully', appliesTo: 'alert', alertKinds: ['dependabot'] }),
+      prompt({ id: 33, nickname: 'Fix code scanning', appliesTo: 'alert', alertKinds: ['code-scanning'] }),
+    ]
+    platform.listPrompts.mockResolvedValue(library)
+    platform.getDefaultPrompts.mockResolvedValue(defaultPrompts({ alerts: alertDefaults({ dependabot: 32 }) }))
+    const view = securityView({ open: [securityCard()], snoozed: [] })
+    renderAt(<Host initial={{ ...view, shown: levelShown(view) }} agents={bothAgents()} />)
+
+    await userEvent.click(within(cardNamed(/golang/)).getByRole('button', { name: 'Launch options' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Fix the alert' })
+    const choice = await within(dialog).findByRole('combobox', { name: 'Prompt' })
+    expect(choice).toHaveValue('32')
+    expect([...choice.querySelectorAll('option')].map((o) => o.textContent)).toEqual([
+      'Bump it carefully',
+      'Fix security alert',
+    ])
+  })
+
+  it('shows each fix’s session from the window’s own list, by its ID, with the inbox’s tag', async () => {
+    const card = securityCard({
+      repos: 2,
+      states: [
+        { state: 'fixing', count: 1 },
+        { state: 'todo', count: 1 },
+      ],
+      rows: [
+        securityRow({
+          name: 'api',
+          state: 'fixing',
+          context: {
+            state: 'fixing',
+            pull: null,
+            session: securitySession({ id: 's-fix' }),
+            routine: null,
+            dependabotError: null,
+            snoozedUntil: '',
+          },
+          sessions: [securitySession({ id: 's-fix' })],
+        }),
+        securityRow({ name: 'web' }),
+      ],
+      sessions: [securitySession({ id: 's-fix' })],
+    })
+    const view = securityView({ open: [card], snoozed: [] })
+    const asks = agentSession({
+      id: 's-fix',
+      state: 'needs_approval',
+      detail: 'Permission prompt',
+      stateAt: '2026-06-15T11:59:00Z',
+    })
+    renderAt(<Host initial={{ ...view, shown: levelShown(view) }} agents={bothAgents()} sessions={[asks]} />)
+
+    // The card's pill, in the inbox's colors for a session waiting on the user; its row
+    // doesn't show the same session again.
+    const tags = within(cardNamed(/golang/)).getAllByRole('button', { name: /^Claude session: needs approval/ })
+    expect(tags).toHaveLength(1)
+    expect(tags[0]).toHaveTextContent(/Claude needs approval\s*1m/)
+    expect(tags[0]).toHaveClass('text-warning')
+    expect(tags[0]).toHaveAttribute('title', 'Claude needs approval: Permission prompt')
+    expect(tags[0]?.closest('[data-agent-slot]')).not.toBeNull()
+
+    await userEvent.click(tags[0] as HTMLElement)
+    const panel = await screen.findByRole('dialog', { name: 'Agent sessions' })
+    expect(within(panel).getByText('I need to run the test suite. May I?')).toBeInTheDocument()
+  })
+
+  it('follows a leaked secret’s merged fix to Resolve on GitHub', () => {
+    const merged = {
+      repo: 'acme-org/example-repo',
+      number: 9,
+      url: 'https://github.com/acme-org/web/pull/9',
+      state: 'merged' as const,
+      by: 'fix' as const,
+      mergedAt: '2026-06-15T10:00:00Z',
+      itemId: 0,
+      title: '',
+      checks: '',
+      checksState: 'none' as const,
+      checksFailing: false,
+      review: '',
+      autoMergePending: false,
+      mergeBot: '',
+      bumpsTo: '',
+    }
+    const card = {
+      ...secretCard(),
+      states: [{ state: 'resolve' as const, count: 1 }],
+      rows: [
+        securityRow({
+          name: 'web',
+          state: 'resolve',
+          context: {
+            state: 'resolve',
+            pull: merged,
+            session: null,
+            routine: null,
+            dependabotError: null,
+            snoozedUntil: '',
+          },
+        }),
+      ],
+    }
+    const view = securityView({ open: [card], snoozed: [] })
+    renderAt(<Plain view={{ ...view, shown: levelShown(view) }} request={null} />)
+
+    expect(
+      within(cardNamed('GitHub Personal Access Token')).getByRole('button', { name: 'Resolve on GitHub' }),
+    ).toBeInTheDocument()
+    expect(
+      within(cardNamed('GitHub Personal Access Token')).getByRole('button', {
+        name: /^Fix GitHub Personal Access Token…$/,
+      }),
+    ).toBeDisabled()
+  })
+
+  it('offers no Fix checks while Dependabot’s checks pass', () => {
+    const view = securityView({
+      open: [securityCard({ states: [{ state: 'dependabot-open', count: 1 }], rows: [dependabotOpen(false)] })],
+    })
+    const fixChecks = vi.fn(() => <button type="button">Fix checks on #12</button>)
+    renderAt(<Host initial={{ ...view, shown: levelShown(view) }} fixChecks={fixChecks} />)
+
+    expect(screen.queryByRole('button', { name: 'Fix checks on #12' })).not.toBeInTheDocument()
+    expect(fixChecks).not.toHaveBeenCalled()
+  })
+
+  it('says why Check now failed', async () => {
+    platform.checkSecurityNow.mockRejectedValue(new Error('A sweep is under way.'))
+    renderAt(<Host initial={securityView()} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Check now' }))
+
+    expect(await screen.findByText('A sweep is under way.')).toBeInTheDocument()
+  })
+
+  it('shows no notice before the status is read, and says why one couldn’t be hidden', async () => {
+    const { unmount } = renderAt(<Host initial={securityView()} status={null} />)
+    expect(document.querySelector('[data-tone]')).toBeNull()
+    unmount()
+
+    platform.setSecurityWarningsHidden.mockRejectedValue(new Error('That isn’t a warning of the Security tab.'))
+    renderAt(<Host initial={securityView()} status={securityStatus({ unreadable: [securityUnreadable()] })} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Hide these warnings' }))
+    expect(await screen.findByText('That isn’t a warning of the Security tab.')).toBeInTheDocument()
+  })
+
+  it('says what comes to an empty Snoozed or Dismissed, as an inbox list’s empty tab does', async () => {
+    renderAt(<Host initial={securityView({ snoozed: [], dismissed: [] })} />)
+
+    await userEvent.click(screen.getByRole('tab', { name: /Snoozed/ }))
+    expect(screen.getByText(/^Nothing snoozed\. A snoozed alert comes back to Open/)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('tab', { name: /Dismissed/ }))
+    expect(screen.getByText(/^Nothing dismissed\. A dismissed alert stays here/)).toBeInTheDocument()
+  })
+
+  it('says until when an alert snoozed alone comes back, as Go answered it', async () => {
+    const alone = securityCard({}, [securityAlert({ snoozedUntil: '2026-12-01T09:00:00Z' })])
+    platform.snoozeSecurity.mockResolvedValue(securityView({ open: [alone] }))
+    renderAt(<Host initial={securityView()} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/example-repo' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Snooze #7 on acme-org/example-repo for 3 days' }))
+
+    expect(await screen.findByText(/^Snoozed until /)).toBeInTheDocument()
+  })
+
+  it('copies a card’s link from its menu, and says so', async () => {
+    platform.copyText.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('The clipboard refused it.'))
+    renderAt(<Host initial={securityView()} />)
+
+    const card = cardNamed(/golang/)
+    await userEvent.click(within(card).getByRole('button', { name: 'More actions' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Copy link' }))
+    expect(platform.copyText).toHaveBeenCalledExactlyOnceWith(
+      'https://github.com/acme-org/example-repo/security/dependabot/7',
+    )
+    expect(await screen.findByText('Link copied')).toBeInTheDocument()
+
+    await userEvent.click(within(card).getByRole('button', { name: 'More actions' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Copy link' }))
+    expect(await screen.findByText('Could not copy the link')).toBeInTheDocument()
+  })
+
+  it('offers the snooze settings from a picker even with no way to open them', async () => {
+    renderAt(<Host initial={securityView()} />)
+
+    const triage = cardNamed(/golang/).querySelector('[data-triage]') as HTMLElement
+    await userEvent.click(within(triage).getByRole('button', { name: 'Snooze for…' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Snooze settings…' }))
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('checks now, and says it is checking', async () => {
+    let finish: (st: SecurityStatus) => void = () => undefined
+    platform.checkSecurityNow.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    renderAt(<Host initial={securityView()} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Check now' }))
+
+    expect(screen.getByText('Checking…')).toBeInTheDocument()
+
+    await act(async () => {
+      finish(securityStatus())
+      await Promise.resolve()
+    })
+
+    expect(screen.queryByText('Checking…')).not.toBeInTheDocument()
+  })
+
+  it('shows how far a sweep has got right of Check now, where it says when it last read, with the slow and the failed', () => {
+    renderAt(
+      <Host
+        initial={securityView()}
+        progress={securityProgress({
+          done: 12,
+          total: 40,
+          reading: [
+            { repo: 'acme-org/api', since: '2026-06-15T11:59:35Z', problem: '' },
+            { repo: 'acme-org/web', since: '2026-06-15T11:59:58Z', problem: '' },
+          ],
+          failures: [{ repo: 'beta-org/tools', since: '2026-06-15T11:59:20Z', problem: 'Bad credentials' }],
+          failed: 1,
+        })}
+      />,
+    )
+
+    const header = document.querySelector('[data-sweep]') as HTMLElement
+
+    expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled()
+    expect(screen.getByTestId('security-loading-bar')).toBeInTheDocument()
+    expect(within(header).getByRole('status')).toHaveTextContent(
+      'Reading code scanning and secret scanning · 12 of 40 repositories',
+    )
+    expect(header).toHaveTextContent('1 min')
+    expect(within(header).getByText('acme-org/api is slow')).toHaveClass('text-warning')
+    expect(within(header).getByText('1 read failed')).toHaveAttribute('title', 'beta-org/tools: Bad credentials')
+    expect(header).not.toHaveTextContent(/Read \d+m ago/)
+    expect(screen.queryByRole('heading', { name: 'Security' })).not.toBeInTheDocument()
+  })
+
+  it('names the repository read the longest while none is slow', () => {
+    renderAt(
+      <Host
+        initial={securityView()}
+        progress={securityProgress({
+          reading: [
+            { repo: 'acme-org/api', since: '2026-06-15T11:59:58Z', problem: '' },
+            { repo: 'acme-org/web', since: '2026-06-15T11:59:59Z', problem: '' },
+          ],
+        })}
+      />,
+    )
+
+    const header = document.querySelector('[data-sweep]') as HTMLElement
+
+    expect(within(header).getByText('acme-org/api')).toHaveClass('text-muted')
+    expect(within(header).queryByText('acme-org/web')).not.toBeInTheDocument()
+    expect(within(header).queryByText(/is slow|failed/)).not.toBeInTheDocument()
+  })
+
+  it('says only that it reads while the sweep hasn’t said how far it got', () => {
+    renderAt(<Host initial={securityView()} status={securityStatus({ sweeping: true })} />)
+
+    expect(within(document.querySelector('[data-sweep]') as HTMLElement).getByRole('status')).toHaveTextContent(
+      'Reading your repositories’ alerts…',
+    )
+  })
+
+  it('waits for the view while it loads', () => {
+    renderAt(<Host initial={null} />)
+
+    expect(screen.getByRole('status')).toHaveTextContent('Loading…')
+  })
+
+  it('shows a leaked secret first, with whether it still works and the steps, never the secret', async () => {
+    const card = secretCard()
+    card.rows = [
+      securityRow({ name: 'web', severity: 'critical' }, [
+        securityAlert({
+          key: 'secret-scanning:acme-org/web#1',
+          number: 1,
+          severity: 'critical',
+          manifestPath: '',
+          requirements: '',
+          validity: 'active',
+          publiclyLeaked: true,
+          pushProtectionBypassed: true,
+          location: { path: 'deploy/release.sh', startLine: 14, endLine: 14, commit: 'abc' },
+        }),
+      ]),
+    ]
+    const view = securityView({ open: [card, securityCard()] })
+    renderAt(<Host initial={{ ...view, shown: levelShown(view) }} />)
+
+    const shown = screen.getAllByRole('listitem').filter((li) => li.hasAttribute('data-card'))
+    expect(shown[0]).toHaveAccessibleName('GitHub Personal Access Token')
+    expect(within(shown[0] as HTMLElement).getByText('Active')).toBeInTheDocument()
+    expect(within(shown[0] as HTMLElement).getAllByText('Leaked publicly').length).toBeGreaterThan(0)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/web' }))
+
+    expect(screen.getByText('Revoke it at GitHub')).toBeInTheDocument()
+    expect(screen.getByText('Resolve the alert on GitHub')).toBeInTheDocument()
+    expect(screen.getAllByText('deploy/release.sh:14').length).toBeGreaterThan(0)
+  })
+})

@@ -10,6 +10,7 @@ Every card gets it, in any list.
 ## What it shows
 
 - **The header:** the title, `owner/repo#n`, who opened it with the same trust tag the card has,
+  the [security alert's chip](security-alerts.md#the-chip-on-pull-requests) when one relates,
   which branch merges into which, and where it sits in its list, as in **3 of 8 in Yours**.
   **←** and **→** (or the arrow keys, while you aren't typing) step to the previous or next card
   in the same list and tab, in the order the list shows them: only the cards the

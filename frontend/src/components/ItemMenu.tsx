@@ -90,10 +90,14 @@ export function teamsText(teams: readonly string[]): string {
   return `the ${joinList(named)} teams`
 }
 
-// repoRuleItems pin or mute the item's repository, or every repository of its org, or take
-// either rule off, each target by its own rule, then open the rules in Settings.
-function repoRuleItems(item: InboxItem, triage: TriageActions): MenuItem[] {
-  const repo = item.repo
+// RepoRuleActions are what a menu's Pin or mute repository needs: the rules as stored, the
+// change of one target's rule, and Settings → Repositories.
+export type RepoRuleActions = Pick<TriageActions, 'repoRules' | 'onRepoRule' | 'onRepoRuleSettings'>
+
+// repoRuleItems pin or mute a repository, owner/name, or every repository of its org, or take
+// either rule off, each target by its own rule, then open the rules in Settings: an inbox
+// card's item's repository, or a Security card's.
+export function repoRuleItems(repo: string, triage: RepoRuleActions): MenuItem[] {
   const org = orgOf(repo)
   const toggles = (target: string, scope: string, divided: boolean): MenuItem[] => {
     const own = ownRule(triage.repoRules, target)
@@ -202,7 +206,7 @@ function inboxActions(
   const repository: MenuItem = {
     label: 'Pin or mute repository',
     icon: <MuteIcon className={iconClass} />,
-    items: () => repoRuleItems(item, triage),
+    items: () => repoRuleItems(item.repo, triage),
   }
 
   if (tab === 'muted') {

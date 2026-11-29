@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { Status } from '../lib/statusOrder'
-import { ListSortControl, type ListSortControlProps } from './ListSortControl'
+import { ListSortControl, SortControl, type ListSortControlProps } from './ListSortControl'
 
 vi.mock('../platform', () => import('../test/platform').then((fake) => fake.platform))
 
@@ -162,5 +162,28 @@ describe('ListSortControl', () => {
     render(<Stored customized={false} />)
     await userEvent.click(screen.getByRole('button', { name: 'Status order' }))
     expect(screen.getByRole('button', { name: 'Reset' })).toBeDisabled()
+  })
+})
+
+describe('SortControl', () => {
+  it('is the same choice of sort for a list of other sorts, named for its list', async () => {
+    const onSortChange = vi.fn()
+    render(
+      <SortControl<'level' | 'recent'>
+        title="alerts"
+        sort="level"
+        options={[
+          { value: 'level', label: 'Level', title: 'Worst first' },
+          { value: 'recent', label: 'Recent', title: 'The newest first' },
+        ]}
+        onSortChange={onSortChange}
+      />,
+    )
+
+    const group = screen.getByRole('radiogroup', { name: 'Sort alerts by' })
+    expect(within(group).getByRole('radio', { name: 'Level' })).toBeChecked()
+
+    await userEvent.click(within(group).getByRole('radio', { name: 'Recent' }))
+    expect(onSortChange).toHaveBeenCalledExactlyOnceWith('recent')
   })
 })

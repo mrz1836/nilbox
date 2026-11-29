@@ -44,6 +44,10 @@ func (s DefaultSlot) Label() string {
 		return "Default nudge reply"
 	case DefaultSlotChecksFailing, DefaultSlotConflicts, DefaultSlotChangesRequested, DefaultSlotRereview:
 		return "Default prompt " + s.When()
+	case DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning, DefaultSlotAlertSecretScanning:
+		kind, _ := s.alertKind()
+
+		return "Default prompt for " + kind.Plural()
 	default:
 		return "Default"
 	}
@@ -401,7 +405,7 @@ func previewDefaults(p *backup.Plan, lib Library, defaults BundleDefaults, final
 		now := byID[lib.Defaults.Slot(slot)].Nickname
 		next, ok := final[defaults.For(slot)]
 
-		switch fits := ok && slot.takes(next.Purpose, next.ReplyAction, next.AppliesTo); {
+		switch fits := ok && slot.fits(next); {
 		case fits && next.Nickname != now:
 			p.Add(backup.Item{Label: slot.Label(), Change: backup.ChangeUpdate, Detail: nowWords(next.Nickname, now)})
 		case !fits && now != "" && slot.noFallback():
@@ -541,12 +545,14 @@ func replaceDefaults(ctx context.Context, st *Store, before DefaultPrompts, defa
 // reply reports whether the slot is one of the default replies.
 func (s DefaultSlot) reply() bool {
 	_, kind := s.kind()
+	_, alert := s.alertKind()
 
-	return !kind && !s.situation()
+	return !kind && !alert && !s.situation()
 }
 
 // noFallback reports whether the slot is left with none when nothing fits it: a reply's or
-// a situation's, where a kind's falls back to the first prompt that applies.
+// a situation's, where a kind's falls back to the first prompt that applies, and a kind of
+// security alert's to the first prompt that covers it.
 func (s DefaultSlot) noFallback() bool {
 	return s.reply() || s.situation()
 }

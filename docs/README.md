@@ -106,6 +106,12 @@ How the app behaves on your Mac, feature by feature, grouped as the README's Fea
 | [Routine searches](guide/autopilot/routine-searches.md) | What a routine's own searches read, what they cost, and when they fail                     |
 | [When a routine misbehaves](guide/autopilot/when-a-routine-misbehaves.md) | What to do when a routine does what you didn't want, or nothing          |
 
+### Security alerts (beta)
+
+| Page                                                 | What's in it                                                                                  |
+|------------------------------------------------------|-----------------------------------------------------------------------------------------------|
+| [Security alerts](guide/security-alerts.md)          | The Security tab (Labs): what it reads and how often, the cards and rows, the blast radius, sorting, the filter, triage, the chip, banners, Fix…, a leaked secret, when an alert clears, and what it never does |
+
 ### Your clones
 
 | Page                                                 | What's in it                                                                                  |
@@ -182,6 +188,11 @@ before changing it.
 | [`internal/statusprefs`](architecture/statusprefs.md) | The service status catalog and what the user watches                                         |
 | [`internal/svcstatus`](architecture/svcstatus.md)    | Follows GitHub's, Claude's, and OpenAI's status pages                                         |
 | [`internal/milestones`](architecture/milestones.md)  | The log of the inbox at nil: the streak, the achievements, and confetti at most once a day    |
+| [`internal/secalerts`](architecture/secalerts/README.md)    | The Security tab's alerts (Labs): the sweep, the capability cache, the cards, triage, and fixes |
+| [The blast radius](architecture/secalerts/blast-radius.md) | A Go advisory's other clones that require a version it covers, from the clones alone   |
+| [What can't be read, and hiding it](architecture/secalerts/warnings.md) | Secret scanning only admins see, and the page's warnings hidden on this Mac |
+| [What follows a sweep](architecture/secalerts/follow-through.md) | A sweep's progress, Dependabot's pull request kept, the re-reads after a merge, a fix's session stopping, and the inbox's read |
+| [A source standing in](architecture/secalerts/source.md) | The inspector's sample alerts standing in for the user's own, and what they refuse |
 | [`internal/notify`](architecture/notify.md)          | The app's own notifications: the history, gathering, and the native banners           |
 | [`internal/notifyprefs`](architecture/notifyprefs.md) | The notification kinds, and their banner switches                                        |
 
@@ -284,6 +295,7 @@ before changing it.
 | [`frontend`](architecture/frontend/README.md)        | The React + TypeScript + Vite + Tailwind window: the build and its checks, shared hooks, both sheets, and the pages |
 | [The inbox cards](architecture/frontend/inbox-cards.md) | `ItemRow` and the card's parts, its settings, and the party at inbox nil                   |
 | [The Scripts tab's pages](architecture/frontend/scripts-pages.md) | The Release page's rows and the Deps page                                         |
+| [The Security tab](architecture/frontend/security-tab.md) | The Security tab's cards, rows, order, filter, settings, and Fix dialog, and the chip on related pull requests |
 | [The Worktrees page](architecture/frontend/worktrees-page.md) | `WorktreesView`, its grid, and its rows                                              |
 
 ### Packages covered elsewhere
@@ -305,6 +317,7 @@ before changing it.
 | `internal/prefs`, `internal/prefs/prefval`, `internal/settings` | `CLAUDE.md`'s [Data layer](../CLAUDE.md#data-layer), and the package docs          |
 | `internal/uierr`                                     | `CLAUDE.md`'s [Logging and errors](../CLAUDE.md#logging-and-errors), and the package doc      |
 | `internal/repoguard`                                 | `CLAUDE.md`'s [Rules every change keeps](../CLAUDE.md#rules-every-change-keeps), and the package doc |
+| `internal/securityprefs`                             | [`internal/secalerts`](architecture/secalerts/README.md)                                             |
 | `internal/snooze` | The package doc; what it does in [Snooze, dismiss, and pin](guide/snooze-dismiss-pin.md) |
 | `internal/appdata`, `internal/logging`, `internal/timing` | The package docs; where the app keeps its files in [Data location](guide/data-location.md) |
 

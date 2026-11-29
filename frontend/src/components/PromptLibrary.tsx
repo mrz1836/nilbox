@@ -50,13 +50,15 @@ function appliesGroup(appliesTo: PromptAppliesTo, title: string): Group {
   return { key: appliesTo, title, holds: (p) => p.appliesTo === appliesTo }
 }
 
-// promptGroups are the agent prompts' groups: one for each kind of item, both, and then
-// repositories, whose prompts the Deps page's upgrades launch rather than an item's.
+// promptGroups are the agent prompts' groups: one for each kind of item, both, then
+// repositories, whose prompts the Deps page's upgrades launch rather than an item's, and
+// security alerts, whose prompts a fix of an alert launches for its repository.
 const promptGroups: readonly Group[] = [
   appliesGroup('pr', 'Pull requests'),
   appliesGroup('issue', 'Issues'),
   appliesGroup('any', 'Both'),
   appliesGroup('repo', 'Repositories'),
+  appliesGroup('alert', 'Security alerts'),
 ]
 
 const replyListGroups: readonly Group[] = replyGroups.map(({ action, title }) => ({
@@ -102,9 +104,11 @@ const modeOptions: readonly SegmentOption<PromptPurpose>[] = [
 ]
 
 // isDefault reports whether a prompt is an app default: an agent prompt's for a kind of
-// item or a pull request's situation, or a reply's for a review.
+// item, a pull request's situation, or a kind of security alert, or a reply's for a review.
 function isDefault(p: Prompt): boolean {
-  return p.usage.defaults.length > 0 || p.usage.slots.length > 0 || p.usage.replies.length > 0
+  return (
+    p.usage.defaults.length > 0 || p.usage.slots.length > 0 || p.usage.replies.length > 0 || p.usage.alerts.length > 0
+  )
 }
 
 interface GroupHeadingProps {

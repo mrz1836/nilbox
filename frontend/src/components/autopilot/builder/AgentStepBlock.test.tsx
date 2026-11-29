@@ -21,7 +21,17 @@ vi.mock('../../../platform', () => import('../../../test/platform').then((fake) 
 // library is the prompt library: the small one's agent prompts, an approval's reply, which
 // no agent step runs, and the two starters for repositories, which no routine runs.
 function library(): Prompt[] {
-  const usage = { defaults: [], slots: [], orgs: [], repos: [], slotPlaces: [], kinds: [], replies: [], routines: [] }
+  const usage = {
+    defaults: [],
+    slots: [],
+    orgs: [],
+    repos: [],
+    slotPlaces: [],
+    kinds: [],
+    replies: [],
+    alerts: [],
+    routines: [],
+  }
 
   return [
     ...prompts(),

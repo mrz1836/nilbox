@@ -135,8 +135,10 @@ commit's hex ID (`prompts.CommitID`).
 **A repository's launch** (`repo.go`) starts a session on a repository rather than on an inbox item,
 as the Deps page's Upgrade does. The bound `ResolveRepo`, `PreviewRepo`, and `LaunchRepo` take a
 `RepoLaunchRequest` (the repository, its clone's folder as the window names it, the ID of a prompt
-for repositories, and the launch menu's choices, but never a worktree's name, which the launcher
-works out from the user's day, `Config.Location`, the machine's time zone unless set) and return the
+for repositories or for security alerts, the key of the open alert a prompt for alerts fixes
+(`Alert`), and the launch menu's choices, but never a worktree's name, which the launcher
+works out from the alert it fixes and the user's day, `Config.Location`, the machine's time zone
+unless set) and return the
 shapes an item's launch does, so the window's launch controls serve both: `RepoResolution` is a
 `Resolution` (item 0, no kind, trusted, the worktree always on, and the prompt the launch's own,
 inheriting none) with a `Notice`, and `PreviewRepo` a `Preview`, its worktree and prompt the ones it
@@ -152,15 +154,69 @@ didn't give) lets the launch go ahead, saying so in the `Notice`, which also say
 request opens on the fork itself. The clone: one the repository locations hold
 (`ErrNotInLocations`), the clone's own folder rather than a linked worktree
 (`localrepos.CheckAddable`), with a remote that points at the repository (`cloneOf`, which the check
-of a linked clone shares). The prompt: only a prompt for repositories, by its ID (`repoPrompt`:
-none, one that is gone, or one for items is `ErrNoRepoPrompt`, worded).
+of a linked clone shares). The prompt: only a prompt for repositories or for security alerts, by
+its ID (`repoPrompt`: none, one that is gone, or one for items is `ErrNoRepoPrompt`, worded).
+
+**A fix of a security alert** (`alert.go`) is a repository's launch whose prompt is one for security
+alerts: the request names the open alert it fixes by the Security tab's key
+(`RepoLaunchRequest.Alert`), which the launcher reads through its own `AlertReader`
+(`Config.Alerts`, core's `launchAlerts` over `secalerts.Service.OpenAlert`, so the launcher never
+imports secalerts: an `OpenAlert`, the alert's repository and its `prompts.Alert`). The key is the
+reader's alone, so it may name a row the Security tab's blast radius raises with no alert of
+its own, that advisory on that repository (`dependabot:<owner/name>@<GHSA>`; see
+[internal/secalerts](secalerts/blast-radius.md)), which the reader reads, and the recorder
+records, as an alert's, with the same refusals here and no change to the launch. `launchAlert`,
+in `resolveRepo`, so each of the three, refuses in words (`uierr`): a prompt for alerts with no
+alert, and an alert with a prompt for repositories (`ErrNoAlert`); an alert that isn't open, or
+can't be read, as with no reader or the Security tab off (`ErrAlertGone`); one on another repository
+than the request's (`ErrAlertElsewhere`); and one of a kind the prompt doesn't cover
+(`prompts.ErrWrongKind`); and a sample alert, one the reader marks `OpenAlert.Sample` while a build
+from source's samples stand in for the user's own (`ErrSampleAlert`: "Fix is off on sample alerts:
+their repositories are samples, not yours."). The plan keeps the alert (`planned.alert`, with its
+key), and `fillRepo` adds its values to the repository's (`Data.WithAlert`). Its task, the base of
+its worktree's name, is `sec-<slug>-<YYYYMMDD>` (`fixTaskNow`, `prompts.AlertTask`) in place of
+`deps-<YYYYMMDD>`: the slug names what fixes it, a package's last part (`golang.org/x/net` is
+`net`, `github.com/acme-org/sdk/v2` is `sdk-v2`), a rule's (`go/clear-text-logging` is
+`clear-text-logging`), or a secret's type (`GitHub Personal Access Token` is
+`github-personal-access`), lower-case runs of letters and digits joined by hyphens, at most 24
+bytes cut at a hyphen (`item.MaxTaskSlug`, which `prompts.MaxAlertSlug` is), so the task, its `-2`
+to `-99` when the name is taken, and its branch `worktree-<task>` stay short; `validTask`
+(`taskPattern`, and `maxTaskLen`, `item.MaxTaskBase`, the limit the worktree maker checks too)
+holds a plan to that shape, and its files are still named `repo-<YYYYMMDD>` (`taskDate`). A
+second fix the same day takes the maker's next free name, as a second upgrade does. Once its
+session started, the launch hands the fix to `Config.Fixes` (a `FixRecorder`, core's
+`launchAlerts`, which records it on the Security tab, `secalerts.RecordFix`): the alert's key, the
+worktree's branch, its absolute folder, and when, on a context the call's own cancel never
+reaches, so the window closing meanwhile never leaves it unrecorded. A record that fails is tried
+once more, then logged, and the launch's `Notice` says the fix started but the Security tab
+couldn't record it, so its row won't follow it (`unrecordedFix`), which the Fix dialog shows on
+that row; a launch held back or refused records nothing. `NewAlertPromptSource` is
+the prompt editor's `prompts.AlertPreviewSource`: an open alert's data as a fix would fill it in,
+for its repository as the inbox last stored it, with the profile its launch would resolve to, and
+no clone's remote or session facts.
+
+**Several repositories' launches at once** (`targets.go`): the bound `ResolveRepos` takes a
+`RepoTargetsRequest` (repositories, the prompt, and an agent, never a profile) and returns a
+`RepoTarget` for each, never failing for one repository: its clone in the repository locations,
+or, with none, where `CloneRepo` would make it (`CloneTarget`'s `Dir`, `Taken`, `Where`), and its
+own launch settings with the request's prompt and agent (a `Resolution`, its profile its own
+launch defaults', its org's above all), or, in words, why it can't launch (`Problem`: a name that
+isn't one, one GitHub takes no push to, a prompt that can't launch it, or what can't be read of
+it, where its clone would go or what the inbox stored of it). It lists the clones once for them
+all (`localrepos.Resolver.ResolveEach`), runs only their read-only remote lookups, and writes
+nothing; it fails only when what every launch reads (the settings, the prompts, the profiles, the
+launch defaults, the clones) can't be read, and for more than 500 repositories
+(`ErrTooManyRepos`). The Security tab's Fix dialog
+reads it before it clones or launches anything, to tick, sum up the profiles, and launch each
+repository on its own.
 
 It is planned as an item's launch is, the launch defaults keyed by the repository, and differs where
 a repository has no item: it is trusted, as the user's own repository is, so no outside
 contributor's limit applies; no file is checked, so only a session running in the folder it would
 start in holds it back, which `Alongside` confirms; it always starts in a new worktree of its own
-(`WorktreeRequest.Task`, `deps-<YYYYMMDD>`, which the maker takes or passes for the first free name
-past it; see [internal/worktrees](worktrees.md)), and its prompt is filled in again once the
+(`WorktreeRequest.Task`, `deps-<YYYYMMDD>`, or a fix's `sec-<slug>-<YYYYMMDD>`, which the maker
+takes or passes for the first free name past it; see [internal/worktrees](worktrees.md)), and its
+prompt is filled in again once the
 worktree is made (`fillRepo`: `prompts.RepoData` with the default branch the worktree starts from
 and the clone's remote, then `WithWorktree`, no item's field), since a launch made meanwhile may
 have taken the name planned; its files are named `repo-<YYYYMMDD>` (`Plan.Task`; `checkSubject`
@@ -177,3 +233,15 @@ since a retry makes another. `Resume` refuses such a session (`ErrNoItem`, by it
 number, `ResumableSession.Repo`), which has no item to plan its resumption on. The launcher itself
 runs only the clone's read-only remote lookup; the worktree maker fetches the default branch and
 makes the worktree.
+
+An item's launch never clones on its own: `CloneTarget` says where the missing clone would go,
+and `Clone`, on the user's click, runs `gh repo clone owner/name <clone root>/<name>` as an argv
+(never through a shell), refusing anything already at the target, and remembers the new clone.
+`CloneRepo` is the same clone keyed by a repository's owner/name rather than an item, for the
+Security tab's **Clone it** on a pinned repository the inbox may never have held: it asks
+`Config.MayClone` first, which core answers from the Security tab and which refuses, in words,
+a sample alert's repository; it finds a clone in the repository locations as a launch does and
+returns one it has as it is (`CloneTarget.Found`, nothing run), refuses a name that breaks
+GitHub's rules (`repo.ErrInvalid`), and runs one clone at a time with `Clone`. Either tells
+`Config.Cloned` of the clone it made, and `CloneRepo` of one it found, made outside the app,
+which core hands the Security tab's sweep, so its rows show it at once.

@@ -102,6 +102,7 @@ describe('App with the first-run setup', () => {
       runStarted: '',
       notificationId: 0,
       autopilot: autopilotTarget(),
+      security: '',
     })
     expect(platform.openExternal).not.toHaveBeenCalled()
   })

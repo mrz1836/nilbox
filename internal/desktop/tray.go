@@ -64,18 +64,17 @@ func (s *Shell) signalRedraw() {
 
 // redrawTray redraws the menu bar each time it is asked to, one redraw at a time, until
 // ctx ends: in full when any ask since the last redraw was for that, else only when the
-// sessions waiting for the user, Autopilot's group, or the update's rows changed. An ask
-// to read Autopilot again reads it first, whether or not the icon shows, since the
-// window's close asks what it last said.
+// sessions waiting for the user, Autopilot's group, the Security group, or the update's
+// rows changed. An ask to read Autopilot again reads it first, whether or not the icon
+// shows, since the window's close asks what it last said, and so does one to read the
+// Security tab again.
 func (s *Shell) redrawTray(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-s.redraw:
-			if s.autopilotAsked.Swap(false) {
-				s.readAutopilot(ctx)
-			}
+			s.readAsked(ctx)
 
 			if s.full.Swap(false) {
 				s.drawTray(ctx)
@@ -86,9 +85,21 @@ func (s *Shell) redrawTray(ctx context.Context) {
 	}
 }
 
+// readAsked reads again what an ask since the last redraw asked for: Autopilot's state, and
+// the Security tab's cards.
+func (s *Shell) readAsked(ctx context.Context) {
+	if s.autopilotAsked.Swap(false) {
+		s.readAutopilot(ctx)
+	}
+
+	if s.securityAsked.Swap(false) {
+		s.readSecurity(ctx)
+	}
+}
+
 // redrawChanged draws the menu bar as drawTray does, but only when the rows of the
-// sessions waiting for the user, of Autopilot's group, or of the update differ from the
-// ones it was last drawn with, or it has not been drawn.
+// sessions waiting for the user, of Autopilot's group, of the Security group, or of the
+// update differ from the ones it was last drawn with, or it has not been drawn.
 func (s *Shell) redrawChanged(ctx context.Context) {
 	if !s.showsTray() {
 		return
@@ -98,7 +109,8 @@ func (s *Shell) redrawChanged(ctx context.Context) {
 	waiting, updates := s.waiting(ctx), s.updateRows(ctx, now)
 
 	if s.drawn && slices.Equal(menubar.WaitingEntries(waiting), s.drawnWaiting) && sameUpdates(updates, s.drawnUpdates) &&
-		menubar.SameAutopilot(menubar.AutopilotGroup(s.autopilotMenu, now), s.drawnAutopilot) {
+		menubar.SameAutopilot(menubar.AutopilotGroup(s.autopilotMenu, now), s.drawnAutopilot) &&
+		menubar.SameSecurity(menubar.SecurityGroup(s.securityMenu), s.drawnSecurity) {
 		return
 	}
 
@@ -135,10 +147,11 @@ func (s *Shell) drawTrayWith(ctx context.Context, now time.Time, waiting []sessi
 
 	sum := menubar.Summarize(snap, waiting, s.autopilotMenu, now)
 	sum.Updates = updates
+	sum.Security = menubar.SecurityGroup(s.securityMenu)
 
 	s.tray.Draw(sum)
 	s.drawn, s.drawnWaiting, s.drawnUpdates = true, menubar.WaitingEntries(waiting), updates
-	s.drawnAutopilot = sum.Autopilot
+	s.drawnAutopilot, s.drawnSecurity = sum.Autopilot, sum.Security
 	s.wakeAt(soonest(soonest(sum.NextChange, updates.Until), sum.Autopilot.NextChange), now)
 }
 

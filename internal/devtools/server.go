@@ -54,6 +54,10 @@ type Config struct {
 	// About describes the running app.
 	About func() About
 
+	// Samples stands the Security tab's sample alerts in for the user's own, and takes
+	// them out; nil has none.
+	Samples Samples
+
 	// Now is the time: time.Now unless a test sets it.
 	Now func() time.Time
 }

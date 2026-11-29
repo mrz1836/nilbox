@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import type { SheetBack, SheetStep } from '../../lib/sheet'
 import type { InboxItem, Review } from '../../platform'
 import { MergeBotTag } from '../card/MergeBotChip'
+import { SecurityChip } from '../card/SecurityChip'
 import { PullRequestIcon } from '../icons'
 import { TrustTag } from '../ItemRow'
 import { SheetHeader } from '../SheetHeader'
@@ -65,6 +66,7 @@ export function ReviewHeader({
           </span>
           {item !== undefined && <TrustTag item={item} />}
           {item !== undefined && <MergeBotTag item={item} />}
+          {item !== undefined && <SecurityChip itemId={item.id} look="tag" />}
           {review !== null && review.headRef !== '' && (
             <span className="font-mono text-caption">
               {review.headRef} → {review.baseRef}

@@ -5,6 +5,7 @@ export {
     InboxPhase,
     ManifestsPhase,
     ReleasesPhase,
+    SecurityPhase,
     WorktreesPhase
 } from "./models.js";
 
@@ -30,6 +31,9 @@ export type {
     ReviewProgress,
     ScriptRunProgress,
     ScriptRunsUpdated,
+    SecurityProgress,
+    SecurityRead,
+    SecurityUpdated,
     ServiceStatusUpdated,
     SessionsUpdated,
     ToolsUpdated,

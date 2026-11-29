@@ -23,8 +23,10 @@ import {
   opensAutopilot,
   opensBudget,
   opensRun,
+  opensSecurity,
   opensUpdate,
   quickViewMax,
+  securityKinds,
   sessionKinds,
   startLists,
   targetNamed,
@@ -53,6 +55,10 @@ describe('notifications', () => {
       'autopilot_finished',
       'autopilot_checks',
       'autopilot_problem',
+      'security_secret',
+      'security_critical',
+      'security_high',
+      'security_fixed',
       'session_needs_you',
       'session_finished',
     ])
@@ -61,7 +67,7 @@ describe('notifications', () => {
   it('describes every kind the backend has, once, in exactly one of Settings’ groups', () => {
     expect([...notificationKinds.map((k) => k.kind)].sort()).toEqual([...allNotificationKinds].sort())
     expect(new Set(notificationKinds.map((k) => k.kind)).size).toBe(notificationKinds.length)
-    expect([...inboxKinds, ...autopilotKinds, ...sessionKinds].map((k) => k.kind).sort()).toEqual(
+    expect([...inboxKinds, ...autopilotKinds, ...securityKinds, ...sessionKinds].map((k) => k.kind).sort()).toEqual(
       [...allNotificationKinds].sort(),
     )
 
@@ -106,9 +112,17 @@ describe('notifications', () => {
               ? 'budget'
               : opensUpdate(notification({ kind }))
                 ? 'update'
-                : 'item',
+                : opensSecurity(notification({ kind }))
+                  ? 'security'
+                  : 'item',
       ]),
     )
+  })
+
+  it('opens a Security tab’s entry as its card, every other kind as its own', () => {
+    expect(securityKinds.map((k) => opensSecurity(notification({ kind: k.kind })))).toEqual([true, true, true, true])
+    expect(opensSecurity(notification({ kind: 'run_failed' }))).toBe(false)
+    expect(opensSecurity(notification())).toBe(false)
   })
 
   it('heads an Autopilot alert by its routine, and every other entry by its kind', () => {
@@ -233,6 +247,7 @@ describe('the history’s lists', () => {
       'budget',
       'update',
       'autopilot',
+      'security',
     ])
     expect(appTypeOrder.map((id) => appTypes[id].label)).toEqual([
       'All',
@@ -245,11 +260,19 @@ describe('the history’s lists', () => {
       'API budget',
       'Updates',
       'Autopilot',
+      'Security',
     ])
 
     for (const id of appTypeOrder) {
       expect(appTypes[id].none).not.toBe('')
     }
+  })
+
+  it('offers the Security tab’s four kinds as one type', () => {
+    expect(appTypes.security.kinds).toEqual(['security_secret', 'security_critical', 'security_high', 'security_fixed'])
+    expect(appTypeOf(notification({ kind: 'security_fixed' }))).toBe('security')
+    expect(kindTitle('security_secret')).toBe('Leaked secret')
+    expect(kindTitle('security_critical')).toBe('Critical security alert')
   })
 
   it('offers Autopilot’s five kinds as one type', () => {
@@ -317,6 +340,16 @@ describe('the history’s lists', () => {
     expect(bannerEntry(notification({ kind: 'woke', itemId: 0, url: '' }), none)).toBe(false)
     // A banner about an item never matches the update's entry.
     expect(bannerEntry(update, { ...none, itemId: 1 })).toBe(false)
+  })
+
+  it('tells a Security banner that sums up many cards, naming no page, by the entry’s kind', () => {
+    const none = { itemId: 0, url: '', runId: 0, autopilot: nothing }
+    const summed = notification({ kind: 'security_high', itemId: 0, itemKind: '', url: '' })
+
+    expect(bannerEntry(summed, none)).toBe(true)
+    expect(bannerOpens(summed, none, true)).toBe('security')
+    // One about a page is told by the page, as ever.
+    expect(bannerEntry(notification({ kind: 'security_high', itemId: 0, itemKind: '' }), none)).toBe(false)
   })
 
   it('opens what a clicked banner’s entry opens, by its kind', () => {

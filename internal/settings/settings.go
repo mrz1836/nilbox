@@ -37,6 +37,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/prefs/prefval"
 	"github.com/mrz1836/nilbox/internal/profiles"
 	"github.com/mrz1836/nilbox/internal/reporules"
+	"github.com/mrz1836/nilbox/internal/securityprefs"
 	"github.com/mrz1836/nilbox/internal/sensitive"
 	"github.com/mrz1836/nilbox/internal/snooze"
 	"github.com/mrz1836/nilbox/internal/statusprefs"
@@ -342,6 +343,12 @@ type Settings struct {
 	// the limits and the daily cap, and how long its history is kept (see the
 	// autopilotprefs package).
 	Autopilot autopilotprefs.Config `json:"autopilot"`
+
+	// Security is the Security tab's settings: Security alerts (beta), how often its sweep
+	// runs, and Generic secrets (see the securityprefs package), and SecuritySweepChoices
+	// what the sweep's interval can be set to, in seconds, shortest first.
+	Security             securityprefs.Config `json:"security"`
+	SecuritySweepChoices []int                `json:"securitySweepChoices"`
 }
 
 // ProfileLookup finds an agent's stored profile by name, or returns
@@ -864,6 +871,8 @@ func fromStored(stored map[string]string) Settings {
 		StatusProviders:      statusprefs.Catalog(),
 		UpdateMode:           updateprefs.Decode(stored[updateprefs.KeyMode]),
 		Autopilot:            autopilotprefs.Decode(stored),
+		Security:             securityprefs.Decode(stored),
+		SecuritySweepChoices: securityprefs.SweepIntervals(),
 	}
 
 	if v := agent.ID(stored[KeyDefaultAgent]); agent.Known(v) {
@@ -993,6 +1002,6 @@ func settingKeys() []string {
 		KeyRefreshNotifications, KeyRefreshReleaseChecks, KeyRefreshServiceStatus, KeyWatchPushes, updateprefs.KeyMode,
 		KeyHiddenLabels, KeyCardAvatars, KeyCardDensity, KeyCardUnread, KeyIgnoredWorkflows, KeyMergeBotsOn, KeyMergeBots,
 	), append(append(append(append(collapsedKeys(), orderKeys()...), branchrules.Keys()...), reporules.Keys()...),
-		append(append(append(integrationprefs.Keys(), threadrules.Keys()...), statusprefs.Keys()...),
-			autopilotprefs.Keys()...)...)...)
+		append(append(append(append(integrationprefs.Keys(), threadrules.Keys()...), statusprefs.Keys()...),
+			autopilotprefs.Keys()...), securityprefs.Keys()...)...)...)
 }

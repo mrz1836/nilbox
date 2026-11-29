@@ -70,6 +70,20 @@ describe('LaunchControls, row variant', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  it('names its verb, as a Security row’s Fix checks, and launches the item for its situation', async () => {
+    renderRow({ verb: 'Fix checks on #7', situation: 'checks_failing', initial: {} })
+
+    const open = screen.getByRole('button', { name: 'Fix checks on #7' })
+
+    await userEvent.click(open)
+
+    const dialog = await screen.findByRole('dialog', { name: 'Launch options' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Open in Claude' }))
+
+    expect(platform.launch).toHaveBeenCalledOnce()
+    expect(platform.launch.mock.calls[0]?.[0]).toMatchObject({ itemId: 1, situation: 'checks_failing' })
+  })
+
   it('marks a choice changed for this launch on the button', async () => {
     renderRow()
 

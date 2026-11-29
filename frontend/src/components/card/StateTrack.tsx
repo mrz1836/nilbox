@@ -32,11 +32,35 @@ const stepClass = 'relative grid size-4.75 shrink-0 place-items-center rounded-f
 // TrackStep is one step of the track: how it looks, what it shows inside (nothing for a
 // ring), and the sentence that says it. state names what it stands for, which data-state
 // carries.
-interface TrackStep {
+export interface TrackStep {
   state: string
   look: Look
   icon: ReactNode
   sentence: string
+}
+
+// lookIcon is what a step of a look shows inside its circle, as the inbox's key explains
+// each (card/CardGuide): a tick for fine, a cross for failing, a clock for waiting for
+// approval, a dot swelling for running, the re-review and auto-merge marks, and nothing
+// for a ring that waits or has nothing to say yet.
+export function lookIcon(look: Look): ReactNode {
+  switch (look) {
+    case 'ok':
+      return <CheckIcon className={iconClass} />
+    case 'bad':
+      return <XIcon className={iconClass} />
+    case 'rereview':
+      return <RereviewIcon className={iconClass} />
+    case 'held':
+      return <ClockIcon className={iconClass} />
+    case 'running':
+      return <StatusDot color="bg-warning" ping />
+    case 'auto':
+      return <AutopilotIcon className={iconClass} />
+    case 'waiting':
+    case 'none':
+      return null
+  }
 }
 
 // checksStep is the checks' step: the checks signal's kind, and its sentence.
@@ -163,6 +187,56 @@ function trackOf(item: InboxItem): { shown: TrackStep[]; sentence: string } {
   }
 }
 
+// NamedStep is a step of a track with its name, which data-step carries.
+export type NamedStep = TrackStep & { name: string }
+
+export interface TrackProps {
+  steps: readonly NamedStep[]
+  // sentence says every step, for a screen reader, on a track whose steps aren't titled.
+  sentence?: string
+  // titled gives each step its sentence as its hover title and its accessible name, on a
+  // track no hover control covers, as the Security tab's card's is.
+  titled?: boolean
+}
+
+// Track is steps in a row joined by a line, each a circle in its look with its mark: the
+// inbox card's track of a pull request (StateTrack), and the Security tab's card's of
+// where its fix stands. Untitled, a screen reader reads sentence, the steps' together;
+// titled, each step is an image named by its sentence, which its hover title says too.
+export function Track({ steps, sentence = '', titled = false }: TrackProps) {
+  return (
+    <div data-guide="track" className="relative flex items-center gap-2.75">
+      <span aria-hidden="true" className="absolute inset-x-2.5 top-1/2 h-px -translate-y-1/2 bg-border" />
+      {steps.map((step) =>
+        titled ? (
+          <span
+            key={step.name}
+            role="img"
+            aria-label={step.sentence}
+            title={step.sentence}
+            data-step={step.name}
+            data-state={step.state}
+            className={`${stepClass} ${looks[step.look]}`}
+          >
+            {step.icon}
+          </span>
+        ) : (
+          <span
+            key={step.name}
+            aria-hidden="true"
+            data-step={step.name}
+            data-state={step.state}
+            className={`${stepClass} ${looks[step.look]}`}
+          >
+            {step.icon}
+          </span>
+        ),
+      )}
+      {!titled && <span className="sr-only">{sentence}</span>}
+    </div>
+  )
+}
+
 // StateTrack is where a pull request stands, as three steps in a row joined by a line:
 // its checks, its review, and whether it can merge, each a circle with a mark in its
 // color when it says something, and a ring when there is nothing yet to say. A draft shows
@@ -173,23 +247,7 @@ function trackOf(item: InboxItem): { shown: TrackStep[]; sentence: string } {
 export function StateTrack({ item }: { item: InboxItem }) {
   const { shown, sentence } = trackOf(item)
 
-  return (
-    <div data-guide="track" className="relative flex items-center gap-2.75">
-      <span aria-hidden="true" className="absolute inset-x-2.5 top-1/2 h-px -translate-y-1/2 bg-border" />
-      {shown.map((step, i) => (
-        <span
-          key={names[i]}
-          aria-hidden="true"
-          data-step={names[i]}
-          data-state={step.state}
-          className={`${stepClass} ${looks[step.look]}`}
-        >
-          {step.icon}
-        </span>
-      ))}
-      <span className="sr-only">{sentence}</span>
-    </div>
-  )
+  return <Track steps={shown.map((step, i) => ({ ...step, name: names[i] ?? '' }))} sentence={sentence} />
 }
 
 // trackStepClass is a step's circle in a look, as the card guide's key draws the track's

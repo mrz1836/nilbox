@@ -85,6 +85,10 @@ export interface SessionTagProps {
   // align puts the sessions' panel's left edge under the tag's, by default, or its right
   // edge, for a tag near the window's right side.
   align?: 'left' | 'right'
+  // shrinks lets the tag narrow below its words, cutting them short, in a crowded slot, as
+  // a Security card's action column is (SessionsButton's shrinks); by default it keeps its
+  // width.
+  shrinks?: boolean
 }
 
 // SessionTag follows an item's agent session on its card: a status dot and "Claude ·
@@ -94,7 +98,13 @@ export interface SessionTagProps {
 // of its dot (SessionDot), and one in the item's worktree carries the worktree mark,
 // wherever it was launched from, unless markWorktree is off. It opens the item's sessions
 // (SessionsButton). An item with neither shows nothing.
-export function SessionTag({ sessions, agents, markWorktree = true, align = 'left' }: SessionTagProps) {
+export function SessionTag({
+  sessions,
+  agents,
+  markWorktree = true,
+  align = 'left',
+  shrinks = false,
+}: SessionTagProps) {
   // shown is the session the tag follows; it reads the clock so an ended session leaves
   // the card a day after it ended.
   const shownID = useNowAs((now) => cardSession(sessions, now)?.id ?? null)
@@ -116,6 +126,7 @@ export function SessionTag({ sessions, agents, markWorktree = true, align = 'lef
       sessions={sessions}
       agents={agents}
       align={align}
+      shrinks={shrinks}
       label={`${name} session: ${label}${inWorktree ? ', in its worktree' : ''}. Show the item's sessions`}
       title={inWorktree ? `${what}\nIn its worktree: ${shown.dir}` : what}
       className={`inline-flex max-w-72 items-center gap-1.5 rounded-full px-2 py-px text-caption leading-4 font-medium transition-colors hover:bg-raised aria-expanded:ring-1 aria-expanded:ring-border ${stateText[shown.state]} ${stateTint[shown.state]}`}

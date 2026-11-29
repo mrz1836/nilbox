@@ -65,6 +65,7 @@ type Portable struct {
 	SensitivePatterns   *[]string            `json:"sensitivePatterns,omitempty"`
 	MenuBar             *bool                `json:"menuBar,omitempty"`
 	BannersOff          *[]notifyprefs.Kind  `json:"bannersOff,omitempty"`
+	BannersOn           *[]notifyprefs.Kind  `json:"bannersOn,omitempty"`
 	GitHubNotifications *PortableThreadRules `json:"githubNotifications,omitempty"`
 	Refresh             map[RefreshKind]int  `json:"refresh,omitempty"`
 	WatchPushes         *bool                `json:"watchPushes,omitempty"`
@@ -88,6 +89,7 @@ type Portable struct {
 	Integrations        *PortableIntegration `json:"integrations,omitempty"`
 	UpdateMode          *updateprefs.Mode    `json:"updateMode,omitempty"`
 	Autopilot           *PortableAutopilot   `json:"autopilot,omitempty"`
+	Security            *PortableSecurity    `json:"security,omitempty"`
 }
 
 // PortableInboxOrder is the inbox order in portable form: the order itself, and the
@@ -205,6 +207,7 @@ func portableOf(set Settings) Portable {
 		TrustedBots: &set.TrustedBots, SnoozeDays: &set.SnoozeDays, SnoozeWake: &set.SnoozeWake,
 		SensitiveScope: &set.SensitiveFiles.Scope, SensitiveOff: &set.SensitiveFiles.Off,
 		SensitivePatterns: &set.SensitiveFiles.Patterns, MenuBar: &set.MenuBar, BannersOff: &set.BannersOff,
+		BannersOn: new(startOffOn(set.BannersOff)),
 		GitHubNotifications: &PortableThreadRules{
 			Read: &gh.Read, Auto: &gh.Auto, Action: &gh.Action, TriggersOff: &gh.TriggersOff, Watching: &gh.Watching,
 			BotActivity: &gh.BotActivity,
@@ -230,6 +233,7 @@ func portableOf(set Settings) Portable {
 		},
 		UpdateMode: &set.UpdateMode,
 		Autopilot:  portableAutopilot(set.Autopilot),
+		Security:   portableSecurity(set.Security),
 	}
 }
 
@@ -261,6 +265,7 @@ const (
 	tellsStatusRules
 	tellsUpdates
 	tellsAutopilot
+	tellsSecurity
 )
 
 // PortablePlan is what importing a backup's settings, or its repositories, does: the plan
@@ -367,7 +372,8 @@ func (bp *BackupPart) ApplyPortable(ctx context.Context, tx *sql.Tx, plan Portab
 // they would had the user changed each one: the theme, the text size, the menu bar, the
 // sessions followed, the integrations, the GitHub notification rules, the refresh
 // intervals, the pinned and muted repositories, what the service status check watches,
-// what the app does when a new version is out, and Autopilot's settings.
+// what the app does when a new version is out, Autopilot's settings, and the Security
+// tab's.
 func (bp *BackupPart) Announce(ctx context.Context, plan PortablePlan) {
 	s := bp.s
 
@@ -391,6 +397,7 @@ func (bp *BackupPart) Announce(ctx context.Context, plan PortablePlan) {
 		tellsStatusRules:  event.StatusRulesChanged{},
 		tellsUpdates:      event.UpdatesChanged{},
 		tellsAutopilot:    event.AutopilotChanged{},
+		tellsSecurity:     event.SecurityChanged{Enabled: set.Security.Enabled},
 	}
 
 	// A chosen copy wakes the tools' finder, which tells the window too.
@@ -472,10 +479,7 @@ func (s *Service) portableFields() []portableField {
 				return checkSensitivePatterns(patterns)
 			}, nil),
 		boolField("Menu bar icon", tellsMenuBar, KeyMenuBar, func(p Portable) *bool { return p.MenuBar }),
-		pointerField("Notification banners", tellsNothing, func(p Portable) *[]notifyprefs.Kind { return p.BannersOff },
-			func(_ context.Context, off []notifyprefs.Kind) (map[string]string, error) {
-				return checkBannersOff(off)
-			}, nil),
+		s.bannersField(),
 	)
 
 	fields = append(fields, threadFields()...)
@@ -542,7 +546,7 @@ func (s *Service) portableFields() []portableField {
 			func(m updateprefs.Mode) string { return string(m) }),
 	)
 
-	return append(append(fields, s.integrationFields()...), s.autopilotFields()...)
+	return append(append(append(fields, s.integrationFields()...), s.autopilotFields()...), securityFields()...)
 }
 
 // threadFields are the GitHub notification rules a backup can hold.

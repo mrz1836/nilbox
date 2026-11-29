@@ -39,6 +39,16 @@ describe('SessionTag', () => {
     )
   })
 
+  it('keeps its width, unless asked to narrow in a crowded slot', () => {
+    const { rerender } = renderTag([agentSession()])
+    const wrapper = () => screen.getByRole('button', { name: /^Claude session/ }).parentElement
+
+    expect(wrapper()).toHaveClass('shrink-0')
+
+    rerender(<SessionTag sessions={[agentSession()]} agents={agents()} shrinks />)
+    expect(wrapper()).not.toHaveClass('shrink-0')
+  })
+
   it('carries no worktree mark for a session in the clone itself', () => {
     renderTag([agentSession({ worktree: '', dir: '~/projects/example-repo' })])
 

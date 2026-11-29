@@ -203,7 +203,7 @@ func TestARepoPromptImportsAsOne(t *testing.T) {
 	assert.Equal(t, AppliesToPR, byNickname(t, s, "Thanks").AppliesTo, "a reply is never for repositories")
 	assert.Equal(t, AppliesToAny, byNickname(t, s, "Odd").AppliesTo, "what this build doesn't know still applies to both")
 
-	assert.Equal(t, 4, BundleVersion, "a file that can hold prompts for repositories is one an older build refuses")
+	assert.Equal(t, 4, BundleVersionNoAlerts, "a file that can hold prompts for repositories is one an older build refuses")
 
 	for version := 1; version <= BundleVersion; version++ {
 		b := bundleOf(mine("Old"))

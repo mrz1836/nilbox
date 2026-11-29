@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import type { ItemDetails } from '../../platform'
 import { details, item } from '../../test/fixtures'
 import { AutopilotIcon, CheckIcon, ClockIcon, ConflictIcon, RereviewIcon, XIcon } from '../icons'
-import { MiniTrack, StateTrack } from './StateTrack'
+import { lookIcon, MiniTrack, StateTrack, Track, type Look } from './StateTrack'
 
 // shapes describes the shapes an svg draws, each by its tag and attributes, to tell one
 // icon from another, or '' for none.
@@ -202,6 +202,55 @@ describe('StateTrack', () => {
       expect(s).toHaveClass('border-dotted')
     }
     expect(container.querySelector('.sr-only')).toHaveTextContent('Checks, review, and merge: not read yet')
+  })
+})
+
+describe('Track', () => {
+  it('draws each look’s mark as the inbox’s key explains it', () => {
+    const marks: [Look, ComponentType | null][] = [
+      ['ok', CheckIcon],
+      ['bad', XIcon],
+      ['rereview', RereviewIcon],
+      ['held', ClockIcon],
+      ['auto', AutopilotIcon],
+      ['waiting', null],
+      ['none', null],
+    ]
+
+    for (const [look, Icon] of marks) {
+      const { container, unmount } = render(<>{lookIcon(look)}</>)
+      expect([look, shapes(container.querySelector('svg'))]).toEqual([look, drawing(Icon)])
+      unmount()
+    }
+
+    const { container } = render(<>{lookIcon('running')}</>)
+    expect(container.querySelector('svg')).toBeNull()
+    expect(container.firstElementChild).not.toBeNull()
+  })
+
+  it('titles and names each step by its sentence when titled, for a track no hover control covers', () => {
+    const { getByRole, container } = render(
+      <Track
+        titled
+        steps={[
+          {
+            name: 'fix',
+            state: 'running',
+            look: 'running',
+            icon: lookIcon('running'),
+            sentence: 'The fix: an agent is on it',
+          },
+          { name: 'pull', state: 'none', look: 'none', icon: null, sentence: 'Its pull request: none yet' },
+        ]}
+      />,
+    )
+
+    expect(getByRole('img', { name: 'The fix: an agent is on it' })).toHaveAttribute(
+      'title',
+      'The fix: an agent is on it',
+    )
+    expect(getByRole('img', { name: 'Its pull request: none yet' })).toHaveAttribute('data-step', 'pull')
+    expect(container.querySelector('.sr-only')).toBeNull()
   })
 })
 

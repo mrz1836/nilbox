@@ -19,11 +19,12 @@ import { CardAvatar } from './card/CardAvatar'
 import { LinkChip } from './card/CardLinks'
 import { MergeBotChip, mergeBotOf } from './card/MergeBotChip'
 import { CompactRow } from './card/CompactRow'
-import { edgeBar, FilterText, PinGlyph, tagClass, TriageTag, UnreadDot } from './card/CardParts'
+import { cardRowClass, edgeBar, FilterText, PinGlyph, tagClass, TriageTag, UnreadDot } from './card/CardParts'
 import { CardPeek } from './card/CardPeek'
 import { CardStory } from './card/CardStory'
 import { IssueState } from './card/IssueState'
 import { RiskChip, trustTitle } from './card/RiskChip'
+import { SecurityChip } from './card/SecurityChip'
 import { SizeGlyph } from './card/SizeGlyph'
 import { StateTrack } from './card/StateTrack'
 import { ghostButtonClass, inkLinkClass } from './controls'
@@ -298,7 +299,8 @@ function Byline({
 // activity the user hasn't seen (and Settings → Cards' Unread dots is on) and a pin when
 // pinned, with up to two labels; its second, the story in the edge's color (CardStory: one sentence of why it is
 // here, or, in the Snoozed and Dismissed tabs, when it comes back or was dismissed, then,
-// muted, where it stands), the byline, then the risk chip, the link to the item GitHub links it to (LinkChip: an
+// muted, where it stands), the byline, then the risk chip, the chip of a security alert it relates to
+// (SecurityChip, while the Security tab is on), the link to the item GitHub links it to (LinkChip: an
 // issue's fix, or the issue a pull request closes), the auto-merge chip (MergeBotChip: a listed bot approved the
 // pull request, so it merges itself once its checks pass), the ⚡ chip (AutopilotChip), and the worktree chip. The state
 // column shows where a pull request stands (StateTrack, over its size, SizeGlyph) or an
@@ -502,7 +504,7 @@ export const ItemRow = memo(function ItemRow({
       data-highlighted={highlighted || undefined}
       data-rule={step.rule}
       aria-busy={going !== '' || undefined}
-      className="item-row group relative grid grid-cols-[0.1875rem_1.875rem_minmax(0,1fr)_var(--card-state)_var(--card-actions)] items-center gap-x-3.5 border-b border-border py-3 pr-4 transition-colors [--card-actions:20.75rem] [--card-primary:5.625rem] [--card-state:8.25rem] last:border-b-0 hover:bg-raised/40 data-highlighted:bg-accent/10 @max-5xl:[--card-actions:16.875rem] @max-4xl:[--card-state:4.75rem] @max-3xl:[--card-actions:10.75rem] @max-3xl:[--card-primary:auto] @max-xl:grid-cols-[0.1875rem_1.875rem_minmax(0,1fr)_var(--card-actions)]"
+      className={cardRowClass}
     >
       <span
         aria-hidden="true"
@@ -572,6 +574,7 @@ export const ItemRow = memo(function ItemRow({
           <Byline item={item} onFilterBy={onFilterBy} />
           <span className="relative z-10 inline-flex shrink-0 items-center gap-1.5 empty:hidden has-[[aria-expanded=true]]:z-30">
             <RiskChip item={item} onFilesSettings={onFilesSettings} />
+            <SecurityChip itemId={item.id} />
             <LinkChip item={item} />
             <CardChips chips={chips} />
           </span>

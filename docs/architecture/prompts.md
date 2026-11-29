@@ -3,33 +3,35 @@
 [Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/prompts`](../../internal/prompts) · Guide: [Prompts](../guide/prompts.md)
 
 `internal/prompts/` is the prompt library: the agent prompts a launch fills in for a pull request,
-an issue, or a repository, each with the launch settings it sets; the review replies the sheets
-fill in as the text of a review or a comment, which share its table (`Purpose`); the app's defaults
-among them; the starters the app ships; and the copies of the library it keeps and moves:
-`prompts.json`, export and import, and a backup's prompts section. It owns the `prompts` table and
-every `prompts.*` preference, and emits no event. The window binds its `Service`; the launcher, the
-launch defaults, the sheets' replies, and Autopilot read its `Store` through interfaces and
-adapters of their own; core hands the backup a `BackupPart` and Autopilot's export and import a
-`RoutinePrompts`, types of their own the window never reaches. What the user sees is in
-[Prompts](../guide/prompts.md), the file format in [Prompt files](../prompt-files.md), and what
-outlives the database in
+an issue, a repository, or one of the Security tab's alerts, each with the launch settings it sets;
+the review replies the sheets fill in as the text of a review or a comment, which share its table
+(`Purpose`); the app's defaults among them; the starters the app ships; and the copies of the
+library it keeps and moves: `prompts.json`, export and import, and a backup's prompts section. It
+owns the `prompts` table and every `prompts.*` preference, and emits no event. The window binds its
+`Service`; the launcher, the launch defaults, the sheets' replies, and Autopilot read its `Store`
+through interfaces and adapters of their own; core hands the backup a `BackupPart` and Autopilot's
+export and import a `RoutinePrompts`, types of their own the window never reaches. What the user
+sees is in [Prompts](../guide/prompts.md), the file format in [Prompt files](../prompt-files.md),
+and what outlives the database in
 [`internal/store`](store.md#prompts-launch-defaults-and-the-users-scripts-outlive-the-database),
 whose [Prompts for repositories](store.md#prompts-for-repositories) these notes don't repeat.
 
 ## The table and the store (`store.go`, `internal/queries`)
 
 `prompts` (migration `0100_settings`, made again by `0111_repo_prompts` so `applies_to` may be
-`'repo'`) holds one row per prompt or reply: `name` (the title), `nickname`
-(`COLLATE NOCASE UNIQUE`, so prompts and replies share one set of nicknames), `applies_to` (`pr`,
-`issue`, `any`, or `repo`), `body`, the launch settings (`models` and `agent_args`, JSON objects
-keyed by agent; `effort`; `plan_mode` and `worktree`, NULL to inherit), `starter_key`,
-`created_at`, `updated_at`, `purpose` (`agent` or `reply`), and `reply_action` (`''` for an agent
-prompt, else `approve`, `request_changes`, or `comment`), and `uuid` (`0116_record_uuids`: the
-prompt's UUID, which never changes; see
-[Records named for good](store.md#records-named-for-good-uuids)). Its checks tie `purpose` and
-`reply_action` together and keep a reply off `repo`. The queries in `internal/queries/prompts.sql`
-are `ListPrompts` (by nickname ignoring case, then by id), `GetPrompt`, `CountNickname`,
-`InsertPrompt`, `UpdatePrompt`, `DeletePrompt`, and, for the UUIDs, `CountPromptUUID`,
+`'repo'`, and by `0119_alert_prompts` so it may be `'alert'`) holds one row per prompt or reply:
+`name` (the title), `nickname` (`COLLATE NOCASE UNIQUE`, so prompts and replies share one set of
+nicknames), `applies_to` (`pr`, `issue`, `any`, `repo`, or `alert`), `alert_kinds` (the kinds of
+security alert a prompt for alerts covers, a JSON array, `'[]'` for every other prompt), `body`, the
+launch settings (`models` and `agent_args`, JSON objects keyed by agent; `effort`; `plan_mode` and
+`worktree`, NULL to inherit), `starter_key`, `created_at`, `updated_at`, `purpose` (`agent` or
+`reply`), and `reply_action` (`''` for an agent prompt, else `approve`, `request_changes`, or
+`comment`), and `uuid` (`0116_record_uuids`: the prompt's UUID, which never changes; see [Records
+named for good](store.md#records-named-for-good-uuids)). Its checks tie `purpose` and `reply_action`
+together, keep a reply off `repo` and `alert`, and keep every prompt but one for alerts off a kind
+of alert. The queries in `internal/queries/prompts.sql` are `ListPrompts` (by nickname ignoring
+case, then by id), `GetPrompt`, `CountNickname`, `InsertPrompt`, `UpdatePrompt` (which writes
+`alert_kinds` with `applies_to`), `DeletePrompt`, and, for the UUIDs, `CountPromptUUID`,
 `PromptsWithoutUUID`, and `SetPromptUUID`; `UpdatePrompt` leaves `purpose`, `starter_key`,
 `created_at`, and `uuid` as they are. `insert` keeps a prompt's `UUID` when it is canonical and no
 prompt has it (`uuidFor`), as one restored or imported is, and otherwise mints one; `Duplicate`'s
@@ -48,12 +50,15 @@ cut to 20 runes.
 
 The app's defaults are preferences holding a prompt's ID: `prompts.default.pr` and
 `prompts.default.issue`, the kinds'; `prompts.default.checks_failing`, `.conflicts`,
-`.changes_requested`, and `.rereview`, the situations'; and `prompts.default.reply.approve`,
-`.approve.bots`, `.request_changes`, `.comment`, and `.nudge`, the default replies.
+`.changes_requested`, and `.rereview`, the situations'; `prompts.default.reply.approve`,
+`.approve.bots`, `.request_changes`, `.comment`, and `.nudge`, the default replies; and
+`prompts.default.alert.dependabot`, `.code-scanning`, and `.secret-scanning`, the default prompt for
+each kind of security alert.
 `prompts.seeded` and `prompts.seededSlots` (JSON lists) record the starters the library was given
-and the situations it filled once. `DefaultSlot` names the eleven defaults (`DefaultSlots`: the
-kinds', the situations', then the replies' under their `ReplySlot` names), a situation's under its
-launcher `Situation`'s name.
+and the situations it filled once. `DefaultSlot` names the fourteen defaults (`DefaultSlots`: the
+kinds', the situations', the replies' under their `ReplySlot` names, then the kinds of alert's,
+`alert_dependabot`, `alert_code_scanning`, and `alert_secret_scanning`), a situation's under its
+launcher `Situation`'s name, and `DefaultSlot.fits` says what each takes.
 
 `Store.Library` reads every prompt once with the defaults as they apply, which `Defaults` returns.
 A kind's stored default that is gone, or no longer an agent prompt covering the kind, falls back to
@@ -62,26 +67,32 @@ which covers no kind (`AppliesTo.Covers`), is never one. A situation's that is g
 an agent prompt for pull requests, leaves the situation with none (`pickSituation`), so a pull
 request in it launches with the prompt it would have anyway; a reply that no longer fits its slot
 (`ReplySlot.fits`: a reply for the slot's review that applies to pull requests) leaves that review
-empty (`pickReplies`). The setters check first: `SetDefault(kind, id)` takes an agent prompt that
-covers the kind (`ErrNotAgentPrompt`, `ErrWrongKind`), `SetSlotDefault` a situation's slot alone
-(`ErrNotSituation`) and an agent prompt for pull requests, and `SetReplyDefault` a known slot and a
-reply that fits it (`ErrNotReply`, `ErrWrongKind`); the last two take 0 for none.
+empty (`pickReplies`); a kind of alert's that is gone, or no longer a prompt for alerts covering
+it, falls back to the first that does, by nickname, else none (`pickAlerts`). The setters check
+first: `SetDefault(kind, id)` takes an agent prompt that covers the kind (`ErrNotAgentPrompt`,
+`ErrWrongKind`), `SetSlotDefault` a situation's slot alone (`ErrNotSituation`) and an agent prompt
+for pull requests, and `SetReplyDefault` a known slot and a reply that fits it (`ErrNotReply`,
+`ErrWrongKind`); the last two take 0 for none. `SetAlertDefault(kind, id)` takes a known kind and a
+prompt for alerts that covers it (`ErrNotAlertPrompt`, worded with `uierr`), checking, writing, and
+reading the library's defaults back in one transaction, which it returns.
 
 ## Where a prompt is used, and deleting (`usage.go`)
 
 `Usage` says where a prompt is a default and who runs it: `Defaults` (the kinds whose stored
 default it is), `Slots` (the situations'), `Orgs` and `Repos` (the launch defaults naming it for a
 kind), `SlotPlaces` (those naming it for a situation), `Kinds` (every kind it is a default for
-anywhere, a situation's counting as a pull request's), `Replies`, and `Routines`. `loadUsage`
+anywhere, a situation's counting as a pull request's), `Replies`, `Alerts` (the kinds of security
+alert whose stored default it is, while it still covers each: `addAlertDefaults`), and `Routines`. `loadUsage`
 builds it from the stored IDs (`storedDefaults`, never `Library`'s fallbacks), the launch defaults'
 `UsageSource.PromptUses` (each a `Use`), and the routines' `RoutineSource.RoutineUses` (each a
 `RoutineUse`, naming a prompt by a starter's key, which names the user's copy of that starter
 whatever it is called, or else by a nickname, ignoring case). `normalizeUsage` sorts the lists and
 leaves none nil, and `describeUsage` words them ("a default for acme-org and 2 repositories").
 
-`Usage.InUse` counts all but `Replies` and the derived `Kinds`. `Delete` first refuses a prompt a
-routine runs (`refuseRoutineUse`; routines that can't be read refuse it with their error).
-`Store.remove` then, in one transaction, clears each reply slot whose default the prompt is, refuses
+`Usage.InUse` counts all but `Replies`, `Alerts`, and the derived `Kinds`. `Delete` first refuses a
+prompt a routine runs (`refuseRoutineUse`; routines that can't be read refuse it with their error).
+`Store.remove` then, in one transaction, clears each reply slot and each kind of alert whose default
+the prompt is (`clearLooseDefaults`), refuses
 it while it is a kind's or a situation's stored default, and deletes the row, which the launch
 defaults' six `ON DELETE RESTRICT` foreign keys refuse while one names it. Each refusal is an
 `InUseError` (matching `ErrPromptInUse`) whose `Usage` the service fills in, so its sentence says
@@ -101,17 +112,21 @@ inside the transaction that saves it:
 - for a reply, one of the three actions, the one each default reply it is needs
   (`checkReplyAction`), and `pr`, `issue`, or `any`, covering pull requests while it is a default
   reply (`checkReplyAppliesTo`);
-- for an agent prompt, one of the four applies-to values, covering every kind in `Usage.Kinds`
-  (`checkAppliesTo`), and never switched to `repo` while a routine runs it (`checkRepoSwitch`); and
-  its models, effort, and extra flags as `agent.CheckSettings` takes them, which returns what the
-  row stores;
+- for an agent prompt, one of the five applies-to values, covering every kind in `Usage.Kinds`
+  and staying `alert` while `Usage.Alerts` holds a kind (`checkAppliesTo`, which says to choose
+  another default in Settings → Launching first), and never switched to `repo` or `alert` while a
+  routine runs it
+  (`checkRepoSwitch`); for one for alerts, at least one kind of alert, and every kind in
+  `Usage.Alerts` (`checkAlertKinds`, at `alertKinds`; `normalized` keeps the kinds this build knows,
+  each once, in order, and clears them from any other prompt); and its models, effort, and extra
+  flags as `agent.CheckSettings` takes them, which returns what the row stores;
 - a text that parses for its purpose (`parseFor`).
 
 The problems come back together as an `agent.ValidationError` wrapping `ErrInvalidPrompt`, each an
-`agent.FieldError` on `name`, `nickname`, `appliesTo`, `replyAction`, `body`, `effort`, `models` or
-`extraFlags` for an agent the build doesn't know, or a per-agent field such as `models.codex`.
-`Update` keeps the stored purpose, and reads the usage it checks against before its transaction
-opens.
+`agent.FieldError` on `name`, `nickname`, `appliesTo`, `alertKinds`, `replyAction`, `body`,
+`effort`, `models` or `extraFlags` for an agent the build doesn't know, or a per-agent field such as
+`models.codex`. `Update` keeps the stored purpose, and reads the usage it checks against before its
+transaction opens.
 
 `Duplicate` copies a prompt as the user's own (no starter key), titled `<title> (copy)`, under
 `freeNickname("<nickname> copy")`. `Reset` gives a starter's copy its shipped title, text, and
@@ -121,10 +136,12 @@ settings (`ErrNotStarter` for any other), and its nickname unless another prompt
 
 ## Templates (`data.go`, `template.go`)
 
-A prompt is a Go `text/template` over `Data`, whose 42 fields are its variables. `Variables` lists
+A prompt is a Go `text/template` over `Data`, whose 58 fields are its variables. `Variables` lists
 them in field order (`TestVariablesMatchData`), each with its `Group` (Item, Repository, Pull
-request, Session, or Autopilot), `Type`, `PROnly` (empty for an issue), and `ItemOnly` (empty for a
-repository's launch: all but the ten `repoVariables`). `Data` holds an item's address and short
+request, Session, Autopilot, or Security alert), `Type`, `PROnly` (empty for an issue), `ItemOnly`
+(empty for a repository's launch: all but the ten `repoVariables` and the alerts'), and, for the
+sixteen a fix of a security alert fills in (`alertSheet`), `AlertOnly` and `AlertKinds`, the kinds
+of alert that have it (never nil). `Data` holds an item's address and short
 facts, never its description or comments. `.Routine`, `.Trigger`, `.Attempt`, and `.Unattended`
 are filled in by a routine's launch alone (the launcher's `withRoutine`, and `.Unattended` in the
 background). `Sample(kind)` and `SampleRepo` (acme-org/example-repo) are made-up data for checks
@@ -137,7 +154,8 @@ Every fill sanitizes first (`Data.sanitized`): each text becomes one plain line
 (`textutil.OneLine`); `.Title`, `.Dependency`, `.FromVersion`, and `.ToVersion` are cut to 200
 runes, `.Labels` and `.FailedChecks` to 300, `.SensitiveFiles` to 1,000, `.Remote` and
 `.HeadCommit` to 100, and `.Routine` and `.Trigger` to 80; `.Attempt` is held between 0 and 100;
-and `.ReviewedCommit` survives only as a commit's ID (`CommitID`: 7 to 64 lower-case hex digits).
+and `.ReviewedCommit` survives only as a commit's ID (`CommitID`: 7 to 64 lower-case hex digits);
+every alert's text is cut to 200 runes, and `.Message` to 300 (`sanitizeAlert`).
 `.BranchIsPlain` and `.RemoteIsPlain` are worked out from the values as given, and hold only for a
 `plainName` (`textutil.ShellSafe`, not starting with `-`) that sanitizing left unchanged, so a name
 with a hidden character never passes for the one it shows as. `TestEveryDataTextIsSanitized` fails
@@ -157,11 +175,11 @@ grows without limit.
 
 ## Checking a template (`check.go`, `walk.go`)
 
-`Parse(body, appliesTo)` and `ParseReply` (the same checker in reply mode) return the `*Template`,
-nil when any `Diagnostic` is an error, and every `Diagnostic`: a `SeverityError` or
-`SeverityWarning`, its 1-based `Line`, its `Column` and `Length` in UTF-16 code units as the editor
-indexes text (all 0 for the whole prompt), and a sentence saying how to fix it. `checker.check`
-takes, in order:
+`Parse(body, appliesTo, kinds...)`, the kinds of alert for a prompt for alerts, and `ParseReply`
+(the same checker in reply mode) return the `*Template`, nil when any `Diagnostic` is an error, and
+every `Diagnostic`: a `SeverityError` or `SeverityWarning`, its 1-based `Line`, its `Column` and
+`Length` in UTF-16 code units as the editor indexes text (all 0 for the whole prompt), and a
+sentence saying how to fix it. `checker.check` takes, in order:
 
 1. the raw text: something there, valid UTF-8 with no NUL, at most 20,000 runes (`checkText`);
 2. Go's parse, its errors reworded and placed (`parseError`, `explainParseError`), an unclosed
@@ -176,13 +194,18 @@ takes, in order:
    printed first a warning;
 6. `trySamples`, which fills it in for all it applies to (`samplesFor`): each kind it covers, as
    `Sample(kind)` and with every yes/no flipped and the optional text emptied, in the clone and in a
-   worktree (a pull request's also at its head); or `SampleRepo`, with and without a default branch
-   and remote, in the clone and in `deps-20260115`. A failure is placed where Go reports it
-   (`execError`), so an error that shows only when a prompt runs, in the branches the samples take,
-   is caught.
+   worktree (a pull request's also at its head); `SampleRepo`, with and without a default branch
+   and remote, in the clone and in `deps-20260115`; or, for a prompt for alerts, `SampleAlert` of
+   each kind it covers (every kind when it names none), with and without its optional values, in
+   the clone and in the worktree a fix of it names (`sampleAlertWorktree`: `sec-net-20260115`,
+   `sec-clear-text-logging-20260115`, `sec-github-personal-access-20260115`). A
+   failure is placed where Go reports it (`execError`), so an error that shows only when a prompt
+   runs, in the branches the samples take, is caught.
 
-Warnings never block saving: a pull-request-only variable in a prompt for issues, an item's
-variable in a prompt for repositories, a session variable (`.InWorktree`, `.WorktreeOnPRHead`,
+Warnings never block saving (`emptyHere`): a pull-request-only variable in a prompt for issues,
+an item's variable in a prompt for repositories or for alerts, an alert's variable in any other
+prompt, one a kind of alert the prompt covers doesn't have (".Rule is empty for Dependabot alerts:
+it's only set for code scanning alerts."), a session variable (`.InWorktree`, `.WorktreeOnPRHead`,
 `.Worktree`, `.Profile`) in a reply, and a value that starts the prompt. `Prompt.Template()` parses
 a stored prompt for its purpose, failing with `ErrInvalidTemplate` and the first error, which is
 how a launch and a sheet's reply refuse a prompt imported with problems.
@@ -196,12 +219,17 @@ as a launch would fill it in, with the profile its launch would resolve to and n
 the request's session (`InWorktree`, `AtPRHead`); or, with no item, the sample of the kind it
 applies to; for an item gone or of a kind the prompt isn't for, the same sample, saying why in
 `PreviewNote`. A prompt for repositories previews with `SampleRepo` alone, in the clone or in
-`deps-20260115` (`repoPreviewData`). `CheckResult` adds to the problems the preview (`Execute`), the
-`Notice` an agent prompt would end with, and each variable's value (`Values`).
+`deps-20260115` (`repoPreviewData`). A prompt for alerts previews with the open alert
+`CheckRequest.AlertKey` names, from the `AlertPreviewSource` (`Config.Alerts`, the launcher's
+`NewAlertPromptSource`), when it is one of a kind the prompt covers, or else, saying why, a sample
+alert of the first kind it covers (`alertPreviewData`), in a worktree named as a fix of it names
+its own (`AlertTask`, `alerttask.go`: `sec-<slug>-<YYYYMMDD>`, on the samples' day). `CheckResult` adds to the problems the
+preview (`Execute`), the `Notice` an agent prompt would end with, each variable's value (`Values`),
+and whether the data was a sample.
 
-## The starters (`starters.go`, `starters_major.go`, `starters_routines.go`, `starters_repo.go`)
+## The starters (`starters.go`, `starters_major.go`, `starters_routines.go`, `starters_repo.go`, `starters_alert.go`)
 
-`Starters()` lists the 19 a build ships, in the order `Seed` adds them, each a `Starter` with its
+`Starters()` lists the 22 a build ships, in the order `Seed` adds them, each a `Starter` with its
 key (its copy's `starter_key`), title, nickname, applies-to, text, and settings:
 
 - `builtStarters`, the launcher's and the sheets': `review-pr`, `work-on-issue`, `quick-look` (set
@@ -215,9 +243,11 @@ key (its copy's `starter_key`), title, nickname, applies-to, text, and settings:
 - `routineStarters`, the ones Autopilot's templates run: `heal-dependabot-pr`, `address-review`,
   `resolve-conflicts`, `rerun-failed-jobs` (`haiku` at `low` effort), and `reply-needs-repro`, a
   comment reply for issues;
-- `repoStarters`: `deps-minor` and `deps-major`, out of plan mode in a worktree.
+- `repoStarters`: `deps-minor` and `deps-major`, out of plan mode in a worktree;
+- `alertStarters`: `fix-security-alert`, `fix-code-scanning-alert`, and `remove-leaked-secret`, out
+  of plan mode in a worktree (below).
 
-That is thirteen agent prompts and six replies. A starter reply's `Slot` is the default it becomes
+That is sixteen agent prompts and six replies. A starter reply's `Slot` is the default it becomes
 while that slot has none: LGTM `approve`, Update OK `approve_bots`, Needs changes
 `request_changes`, Question `comment`, and Nudge `nudge`; Needs repro fills none.
 
@@ -231,7 +261,7 @@ every command in its backticks to read as plain shell words, so a value someone 
 command only through `shellquote`, and only when plain. `TestEveryStarterIsClean` requires each to
 parse with no diagnostic and fill in for every sample. Golden files under `testdata/` pin Review and
 Work on it (the launcher's original prompts, byte for byte), Fix dep security, Audit major
-update, and the two for repositories; `-update` rewrites them.
+update, the two for repositories, and the three for alerts; `-update` rewrites them.
 
 A change to a starter's text keeps the text it replaces in `Earlier`, byte for byte, each pinned by
 its SHA-256 in `TestEarlierStarterTextsAreAsShipped` (only `fix-dependency-security` has any, two).
@@ -247,13 +277,20 @@ transaction, or none of it when a write fails:
    still running inserts them;
 2. adds every starter whose key `prompts.seeded` lacks (`seedMissing`), under a free nickname with
    its settings as shipped, making Review the default for pull requests and Work on it the one for
-   issues where none is stored, and each starter reply its slot's default where the slot has none,
-   and records the keys, so a starter deleted after it was added never comes back;
+   issues where none is stored, each starter reply its slot's default where the slot has none, and
+   each starter for alerts the default of its kind where none is stored, and records the keys, so a
+   starter deleted after it was added never comes back; the starters for alerts wait for the
+   Security tab (`securityprefs.KeyEnabled`, `securityOn`), left out and unrecorded while it is
+   off, so a library whose user never turns it on holds none and writes version 4 files;
 3. brings every copy still on an `Earlier` text up to date (`refreshStarters`);
 4. fills each situation's slot not in `prompts.seededSlots` once (`seedSlots`), with the library's
    copy of the slot's starter (`DefaultSlot.starter`: Fix checks, Resolve conflicts, Address
    review, Re-review) when it holds one that fits and the slot has none, recording the slot either
    way, so one the user cleared, or whose starter they deleted, stays as they left it.
+
+`SeedSecurity(ctx, svc)` runs it again when the user turns the Security tab on (core's
+`securityPrompts`, from `followSwitch`'s `event.SecurityChanged`, before the setter returns), and,
+when it added any, writes the library file and tells `Changed`.
 
 `AddStarter(key)`, bound, adds one starter back on the user's word, the way an Autopilot template
 whose prompt was deleted brings it back: it returns the library's copy when there is one, else adds
@@ -261,26 +298,72 @@ the starter as `seedStarter` does (a kind's or a reply slot's default only where
 never a situation's), records its key, and returns the copy. A key this build doesn't ship is
 `ErrUnknownStarter`, worded.
 
+## Prompts for security alerts (`alert.go`, `starters_alert.go`)
+
+A prompt for security alerts (`AppliesToAlert`, `Prompt.IsAlert`) is an agent prompt a repository's
+launch fills in for one of the Security tab's open alerts there, and covers the kinds of alert it
+names (`AlertKind`: `AlertDependabot`, `AlertCodeScanning`, `AlertSecretScanning`, the values
+`secalerts.Kind` has, all declared in `alert.go`; `Prompt.CoversAlert`). It covers no kind of item,
+so no launch on a pull request or issue fills one in, nor is it a kind's or a situation's default.
+`Alert` is what a fix fills it in from, plain text, never a secret: the kind, the alert's page and
+severity; a Dependabot alert's advisory (its GHSA ID), CVEs, package, ecosystem, vulnerable range,
+first patched version, manifest, and the version it requires, and whether no alert is behind it
+(`NoAlert`: a row the Security tab's blast radius raises, where GitHub shows no alert of the
+advisory but the clone requires a version it covers, its page the advisory's); a code scanning
+alert's rule, tool, and message; a location (`AlertLocation`: `path:line` or `path:start-end`);
+and a secret's type and provider. `Data.WithAlert` sets the seventeen variables from it, a value
+another kind's alert has left empty (`NoAlert` false). The editor's preview fills one in from an open alert (above) or a sample.
+
+The three starters each cover one kind, start at once in a worktree of their own, put an alert's
+values in the prose alone (the commands name only the repository, the remote under `remoteOK`, and
+the default branch under `defaultBranchOK`, as the upgrades do), and end in a pull request:
+
+- **Fix a Dependabot security alert** (`fix-security-alert`, Fix security alert): the package moved
+  to the first patched version or later in every manifest that requires it, with the ecosystem's
+  own tools, the checks and the audit run, and a pull request that names the advisory; with no
+  patched version it changes nothing and says what a person could do. With `NoAlert` it says
+  GitHub shows no Dependabot alert of the advisory on the repository (its alerts off, or not
+  raised yet), that the clone's `go.mod` requires a version it covers, links the advisory, has
+  the agent stop if the default branch no longer requires such a version, and never says an
+  alert will close.
+- **Fix a code scanning alert** (`fix-code-scanning-alert`, Fix code scanning): the code at the
+  rule's location fixed without changing what it does, never by silencing the tool, a test where one
+  makes sense, and a pull request that names the rule; a false positive is left for a person.
+- **Remove a leaked secret** (`remove-leaked-secret`, Remove leaked secret): the value moved out of
+  the code to an environment variable or the repository's own pattern for secrets, never put
+  anywhere new (a command typed, a commit message, the pull request's text, a test, a log, a reply;
+  the diff that removes it is expected, as history holds it already), its copies found by the name
+  that holds it or by a pattern read from the line GitHub names, never by typing it, history never
+  rewritten, and a pull request that names what to rotate.
+
+None ever dismisses, resolves, or reopens the alert on GitHub. `TestAlertStarterGoldens` pins
+each, the Dependabot fix with no alert behind it among them.
+
 ## The file format (`bundle.go`)
 
 `Bundle` is the one portable form of prompts, specified in [Prompt files](../prompt-files.md): an
 export, an import's file, `prompts.json`, a backup's prompts section, and the prompts an Autopilot
 export carries. It names prompts and defaults by nickname, never by ID (`BundleDefaults`), and
-writes every field; each prompt carries its `uuid` too (`omitempty`, so a file an older build
-wrote has none, which adding the field didn't need a new version for), and the defaults name
-each default's prompt by UUID beside its nickname (`BundleDefaults.UUIDs`). An import's offers
-find a default's prompt among the file's by UUID, then by nickname (`sourcePrompt`), and
-`restoreDefaults` and `replaceDefaults` find it through one helper (`defaultPrompt`): the
-nickname the file's prompt ended up under here (the links, the file's own prompts first), then
-the prompt with its UUID in the library, as for one left out of an import. `BundleFormat` is
-`brand.Slug + ".prompts"`; `BundleVersion` is 4, raised only
-for a change an older build would misread (2: each agent's settings; 3: replies; 4: prompts for
-repositories), and `BundlePrompt.UnmarshalJSON` reads version 1's single `model` and `extraArgs`
-list as Claude Code's. `DecodeBundle` refuses more than 8 MiB or 1,000 prompts
-(`ErrBundleTooLarge`), a file that isn't one (`ErrNotBundle`), and a newer version
-(`ErrNewerBundle`), ignores unknown fields, and never returns a nil list. `newBundle` writes the
-whole library with its `records` (`startersAdded`, `slotsSeeded`), or the chosen prompts without
-them, each with the defaults it is.
+writes every field; each prompt carries its `uuid` too (`omitempty`, so a file an older build wrote
+has none, which adding the field didn't need a new version for), and the defaults name each
+default's prompt by UUID beside its nickname (`BundleDefaults.UUIDs`). An import's offers find a
+default's prompt among the file's by UUID, then by nickname (`sourcePrompt`), and `restoreDefaults`
+and `replaceDefaults` find it through one helper (`defaultPrompt`): the nickname the file's prompt
+ended up under here (the links, the file's own prompts first), then the prompt with its UUID in the
+library, as for one left out of an import. `BundleFormat` is `brand.Slug + ".prompts"`;
+`BundleVersion` is 5, the newest read, raised only for a change an older build would misread (2:
+each agent's settings; 3: replies; 4: prompts for repositories; 5: prompts for security alerts, with
+`alertKinds` and `defaults.alerts`, each `omitempty`), and `BundlePrompt.UnmarshalJSON` reads
+version 1's single `model` and `extraArgs` list as Claude Code's. A file is written as version 5
+only when it holds a prompt for alerts, or a default names one, and as `BundleVersionNoAlerts`, 4,
+otherwise (`versionFor`, in `newBundle`, which every writer goes through: Export,
+`LibraryFile.Save`, a backup's `BackupPart.Bundle`, and an Autopilot export's prompts), so a build
+from before them still imports every file that holds none, byte for byte as it wrote one
+(`TestALibraryWithNoAlertPromptWritesTheFileAsBefore`, whose golden that build wrote).
+`DecodeBundle` refuses more than 8 MiB or 1,000 prompts (`ErrBundleTooLarge`), a file that isn't one
+(`ErrNotBundle`), and a newer version (`ErrNewerBundle`), ignores unknown fields, and never returns
+a nil list. `newBundle` writes the whole library with its `records` (`startersAdded`,
+`slotsSeeded`), or the chosen prompts without them, each with the defaults it is.
 
 ## The copy beside the database (`libraryfile.go`)
 
@@ -324,10 +407,11 @@ stores the prompts it is handed and the defaults it names, all or none (`importI
 backup** is this import, never the startup's `Restore`.
 
 A database is read through `store.OpenSnapshot`, read-only, whichever build wrote it
-(`readSnapshot`): its `prompts` rows by `promptColumns`, a column it lacks taking its default and
-the older single `model` and `extra_args` read as Claude Code's (`SnapshotModels`, `SnapshotArgs`,
-which the launch defaults' snapshot read shares), and its preferences (`snapshotRecords`: the
-defaults by the nicknames of the IDs they hold, and the two records), none when they can't be read.
+(`readSnapshot`): its `prompts` rows by `promptColumns` (`alert_kinds` among them), a column it
+lacks taking its default and the older single `model` and `extra_args` read as Claude Code's
+(`SnapshotModels`, `SnapshotArgs`, which the launch defaults' snapshot read shares), and its
+preferences (`snapshotRecords`: the defaults by the nicknames of the IDs they hold, and the two
+records), none when they can't be read.
 
 The planner (`planner.plan`) decides from the library it was given, one prompt at a time, each as
 though those before it were in, so a preview and the import after it agree. `cleanImport` first
@@ -335,10 +419,14 @@ makes the prompt one this build would store, noting each change on the entry: na
 cut to 80 and 20 runes, one missing filled from the other (else "Imported prompt" and "Imported");
 a starter key not matching `^[a-z0-9][a-z0-9-]{0,39}$` dropped; a starter's `Earlier` text read as
 its text now; a `uuid` that isn't a canonical, non-Nil UUID dropped; for an agent prompt, an
-unknown applies-to read as `any`, and each model or flag for
+unknown applies-to read as `any` (`alert` is known, whatever the file's version, so a version 4
+file that says it is never read as one for items), the kinds of alert a prompt for alerts names
+kept as this build knows them, and none for one that names none, which then fixes no alert
+(`cleanImportKinds`), and each model or flag for
 an agent this build doesn't know, a model that isn't one word, flags `agent.CheckOverrides`
 refuses, and an effort `agent.ValidateEffortAny` refuses left out; for a reply, every setting
-dropped, an unknown action read as `comment`, and `repo` or an unknown applies-to read as `pr`. A
+dropped, an unknown action read as `comment`, and `repo`, `alert`, or an unknown applies-to read
+as `pr`. A
 text with problems is kept, with a note. Then the `ImportOutcome`:
 
 - `skip` when the library holds the prompt already: the same title, text, and settings under any
@@ -346,9 +434,10 @@ text with problems is kept, with a note. Then the `ImportOutcome`:
   (`untouchedImport`);
 - `replace` when the library's copy of its starter is still as added (`untouchedStored`), not yet
   saved over in this import, and the prompt can take its place (`takesPlace`: it covers every kind
-  the copy is a default for, fits every reply slot it is, and doesn't make a copy a routine runs a
-  prompt for repositories); the copy keeps its ID and starter key, so it stays a default wherever it
-  was and `Reset` still restores the shipped text;
+  the copy is a default for, fits every reply slot it is, covers every kind of alert it is the
+  default for, and doesn't make a copy a routine runs a prompt for repositories or alerts); the copy
+  keeps its ID and starter key, so it stays a default wherever it was and `Reset` still restores the
+  shipped text;
 - `add`, or `rename` under a free nickname such as "Review 2".
 
 An added prompt keeps its starter key only while the library has no copy of that starter, and each
@@ -381,23 +470,23 @@ falling back as `Library` does (`replaceDefaults`).
 
 ## Renames, and Autopilot (`routinebundle.go`)
 
-A routine names each prompt it runs by the prompt's UUID, beside a starter's key or a nickname,
-its fallback where no prompt has the UUID (as on another Mac). The library learns of them through
-`Config.Routines` (`RoutineSource`): each `RoutineUse` resolves to one prompt (`usedPrompt`: its UUID
-first, then the user's copy of its starter, then its nickname, ignoring case), so its `Usage` names
-the routines that run it whatever it is called now, `Delete` refuses a prompt one runs,
+A routine names each prompt it runs by the prompt's UUID, beside a starter's key or a nickname, its
+fallback where no prompt has the UUID (as on another Mac). The library learns of them through
+`Config.Routines` (`RoutineSource`): each `RoutineUse` resolves to one prompt (`usedPrompt`: its
+UUID first, then the user's copy of its starter, then its nickname, ignoring case), so its `Usage`
+names the routines that run it whatever it is called now, `Delete` refuses a prompt one runs,
 `checkRepoSwitch` refuses to make it one for repositories, and an import never makes a starter's
 copy one runs a prompt for repositories. Every change to the library, whatever made it (an edit,
-`Reset`, an import or a backup saving over a starter's copy, a delete), tells `Config.Changed`
-after the library file is written, which core points at the launch defaults' copy and at
-Autopilot's `Follower.Follow` (`internal/autopilot/follow.go`): it stamps every routine with the
-UUID and the nickname now of each prompt it names, so a reset or an import that renames a prompt
-never breaks a routine. `Update` also tells `Config.Renamed(from, to)` when the nickname changed
-(compared exactly, so a change of case counts), once the change is stored and before the library
-file and `Changed`, which `Follow` replays on a routine that names the prompt by its old nickname
-alone, as one stored before UUIDs; a starter's key follows its prompt on its own. Core logs a
-failure; the routine still finds its prompt by UUID, and the next change or start writes its
-name (see [The routines, kept](autopilot/routines-kept.md)).
+`Reset`, an import or a backup saving over a starter's copy, a delete), tells `Config.Changed` after
+the library file is written, which core points at the launch defaults' copy and at Autopilot's
+`Follower.Follow` (`internal/autopilot/follow.go`): it stamps every routine with the UUID and the
+nickname now of each prompt it names, so a reset or an import that renames a prompt never breaks a
+routine. `Update` also tells `Config.Renamed(from, to)` when the nickname changed (compared exactly,
+so a change of case counts), once the change is stored and before the library file and `Changed`,
+which `Follow` replays on a routine that names the prompt by its old nickname alone, as one stored
+before UUIDs; a starter's key follows its prompt on its own. Core logs a failure; the routine still
+finds its prompt by UUID, and the next change or start writes its name (see [The routines,
+kept](autopilot/routines-kept.md)).
 
 `RoutinePrompts` (`NewRoutinePrompts`), never bound, carries the prompts an Autopilot export names
 (core's `routinePromptTransfer`; see [Easy mode](autopilot/easy-mode.md)): `Bundled(nicknames)`
@@ -430,7 +519,12 @@ its UUID first (`draft.PromptIndex`).
 - **The backup** reaches it only through `BackupPart`; `internal/backup` may not import it, and it
   imports backup's words (`backup.Plan`, `backup.Mode`, `backup.Count`).
 - **Describe it** gets names, never text (core's `kitPrompt`, `kitStarter`), without the prompts
-  for repositories and their starters (`itemPrompts`, `itemStarters`), and the `Variables`.
+  for repositories or alerts and their starters (`itemPrompts`, `itemStarters`), and the
+  `Variables` but the alerts' (`itemVariables`).
+- **The Security tab's fixes** launch through the launcher's `LaunchRepo`, naming the alert
+  (`RepoLaunchRequest.Alert`), which the launcher reads through its own `AlertReader`, core's
+  `launchAlerts` over `secalerts.Service.OpenAlert`, and fills in with `AlertData`.
 - **`cmd/nilbox`** binds the `Service` (`binders`): `List`, `Create`, `Update`, `Delete`,
-  `Duplicate`, `Reset`, `Defaults`, `SetDefault`, `SetSlotDefault`, `SetReplyDefault`, `Variables`,
+  `Duplicate`, `Reset`, `Defaults`, `SetDefault`, `SetSlotDefault`, `SetReplyDefault`,
+  `SetAlertDefault`, `Variables`,
   `Check`, `Export`, `Backups`, `PreviewImport`, `Import`, and `AddStarter`.

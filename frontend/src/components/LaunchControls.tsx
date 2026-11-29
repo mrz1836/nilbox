@@ -3,8 +3,7 @@ import { Suspense, use, useEffect, useId, useState, type MouseEvent, type ReactN
 import { launchHold } from '../lib/autopilot'
 import { attempt } from '../lib/call'
 import { agentName as agentLabel, type LaunchOptions } from '../lib/launch'
-import { sinceWhen, stateLabel, stateText } from '../lib/sessions'
-import { formatAge } from '../lib/time'
+import { stateLabel } from '../lib/sessions'
 import {
   defaultsInput,
   emptyDefaults,
@@ -48,13 +47,11 @@ import {
   type Situation,
 } from '../platform'
 import { AutopilotRowsContext, useTakeOverTerminal, useWatch } from './autopilot/AutopilotChip'
+import { AgentSlot, optionsClass } from './card/AgentSlot'
 import { ConfirmDialog } from './ConfirmDialog'
 import { ErrorText, linkClass, smallButtonClass } from './controls'
-import { AlertIcon, AutopilotIcon, ChevronDownIcon, LockIcon, SparkIcon, TerminalIcon } from './icons'
+import { AlertIcon, AutopilotIcon, ChevronDownIcon, SparkIcon, TerminalIcon } from './icons'
 import { LaunchDialog, LaunchHoldDialog, LaunchMenu, preloadDialogs, TakeOverDialog } from './launchDialogs'
-import { RelativeTime } from './RelativeTime'
-import { SessionDot } from './SessionDot'
-import { SessionsButton } from './SessionTag'
 
 // LaunchControlsProps are the launch options every launch control shares, and the item's
 // own.
@@ -100,7 +97,15 @@ export interface LaunchControlsProps extends LaunchOptions {
   // peek renders the card's peek (CardPeek), while it is open, after the action column,
   // handing it the agent's button that opens the launch options.
   peek?: ((launch: ReactNode) => ReactNode) | undefined
+  // verb names the row variant's button in place of "Open in Claude" while nothing runs,
+  // as a Security row's "Fix checks on #12" names its situation's launch.
+  verb?: string | undefined
 }
+
+// rowVerbClass is the row variant's one button, the row's verb, which a Security row's own
+// Fix… is too.
+export const rowVerbClass =
+  'inline-flex h-6 items-center gap-1.25 rounded-md border border-border bg-surface px-2.25 text-xs font-semibold whitespace-nowrap text-text transition-colors hover:bg-raised disabled:opacity-disabled disabled:hover:bg-surface aria-expanded:bg-raised'
 
 // LaunchPlace is where a row's launch control goes in the grid it renders into (boxClass and
 // outcomeClass): its button's cell, and its outcome's, under the row.
@@ -108,14 +113,6 @@ export interface LaunchPlace {
   boxClass: string
   outcomeClass: string
 }
-
-// partRing draws a focus ring inside a part of the card's agent slot, so it follows that
-// part's own shape within the slot's split control rather than crossing its neighbors.
-const partRing = 'focus-visible:-outline-offset-2'
-
-// joinedPart is a part of the agent slot's split control after its first: the top, right,
-// and bottom of a border, its left edge the part before it.
-const joinedPart = `border border-l-0 border-border ${partRing}`
 
 // LaunchState is where the row's launch stands. A launch that finds no local clone ends
 // in noClone, which keeps the request so a confirmed clone, or one the user finds
@@ -198,6 +195,7 @@ export function LaunchControls({
   onOpen,
   column,
   peek,
+  verb,
 }: LaunchControlsProps) {
   // start is the choices a launch starts from, and goes back to after it.
   const start: Choices = { ...noChoices, ...initial }
@@ -602,7 +600,7 @@ export function LaunchControls({
       aria-expanded={open}
       aria-controls={open ? id : undefined}
       onClick={showOptions}
-      className={`inline-flex shrink-0 items-center gap-1 px-1.75 text-muted transition-colors hover:bg-raised hover:text-text disabled:opacity-disabled aria-expanded:bg-raised ${joined ? `rounded-r-lg ${joinedPart}` : 'h-7.5 rounded-lg border border-border'}`}
+      className={optionsClass(joined)}
     >
       {changed && <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-accent" />}
       {problem !== '' && <AlertIcon className="size-3 shrink-0 text-warning" />}
@@ -610,205 +608,51 @@ export function LaunchControls({
     </button>
   )
 
-  // split is the agent slot's one control: its parts, the first narrowing and cutting its
-  // words short when the action column is short, then the ▾, always last, so the ▾ sits at
-  // the slot's right edge whatever the session's state.
-  const split = (parts: ReactNode) => (
-    <div className="inline-flex h-7.5 max-w-full min-w-0 items-stretch text-body">
-      {parts}
-      {cardOptions(true)}
-    </div>
+  // cardSlot is the card's agent slot (AgentSlot), by the card's session: with none, the
+  // launch (its prompt's nickname for a situation or an issue, else the agent's name),
+  // which opens the launch options rather than launching at once, as the ▾ does; a session
+  // that failed longer ago leaves the card to the item's own move, and the slot to a fresh
+  // launch. Once a session ended, its Findings open the item's sheet, or its page.
+  const cardSlot = () => (
+    <AgentSlot
+      session={running?.state === 'failed' && !sessionFresh ? null : running}
+      sessions={sessions ?? []}
+      agents={agents}
+      busy={busy}
+      launch={{
+        // Until the agent is known, the launch names "the agent", so it never shares the
+        // name Open with the card's primary beside it.
+        words:
+          state.kind === 'launching' || state.kind === 'linking'
+            ? 'Opening…'
+            : state.kind === 'cloning'
+              ? 'Cloning…'
+              : nickname !== ''
+                ? nickname
+                : agentName === ''
+                  ? 'Agent'
+                  : agentName,
+        label: agentName === '' ? 'Open in the agent' : nickname === '' ? openLabel : `${openLabel}: ${nickname}`,
+        title: firstTitle,
+        disabled: busy || resolution === null || held,
+        ...(untrusted ? { locked: 'Launches read-only: an outside contributor’s' } : {}),
+        expanded: open,
+        controls: open ? id : undefined,
+        onClick: showOptions,
+      }}
+      options={cardOptions}
+      onShowTerminal={(sessionId) => {
+        void showTerminal(sessionId)
+      }}
+      onFindings={() => {
+        if (onOpen === undefined) {
+          openExternal(item.url)
+        } else {
+          onOpen()
+        }
+      }}
+    />
   )
-
-  // cardSlot is the card's agent slot, by the card's session, one split control closed by
-  // the ▾: with none, the launch (its prompt's nickname for a situation or an issue, else
-  // the agent's name), which opens the launch options rather than starting at once; while
-  // one starts or works, a pill with its state and age that opens
-  // the item's sessions, its border running slowly round, then Show in terminal, or Watch
-  // for a background run; once its turn is done, a pill that shows its terminal; once it
-  // ended, a pill that opens what it found, the item's sheet, or the run's view for a
-  // background run. Waiting on the user or failed today, the card's primary is the way in,
-  // and the slot has only the ▾; a session that failed longer ago leaves the card to the
-  // item's own move, and the slot to a fresh launch.
-  const cardSlot = () => {
-    const session = running?.state === 'failed' && !sessionFresh ? null : running
-
-    if (session === null) {
-      // Until the agent is known, the launch names "the agent", so it never shares the
-      // name Open with the card's primary beside it. It opens the launch options, as the ▾
-      // does.
-      return split(
-        <button
-          type="button"
-          disabled={busy || resolution === null || held}
-          onClick={showOptions}
-          aria-label={
-            agentName === '' ? 'Open in the agent' : nickname === '' ? openLabel : `${openLabel}: ${nickname}`
-          }
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          aria-controls={open ? id : undefined}
-          title={firstTitle}
-          className={`inline-flex min-w-0 items-center gap-1.5 rounded-l-lg border border-border pr-1.75 pl-2.25 font-semibold text-text transition-colors hover:bg-raised disabled:opacity-disabled disabled:hover:bg-transparent ${partRing}`}
-        >
-          <SparkIcon className="size-3.5 shrink-0 text-accent" />
-          <span className="min-w-0 truncate @max-3xl:sr-only">
-            {state.kind === 'launching' || state.kind === 'linking'
-              ? 'Opening…'
-              : state.kind === 'cloning'
-                ? 'Cloning…'
-                : nickname !== ''
-                  ? nickname
-                  : agentName === ''
-                    ? 'Agent'
-                    : agentName}
-          </span>
-          {untrusted && (
-            <span title="Launches read-only: an outside contributor’s" className="inline-flex shrink-0">
-              <LockIcon className="size-3 shrink-0 text-warning" />
-            </span>
-          )}
-        </button>,
-      )
-    }
-
-    const name = agentLabel(agents, session.agent)
-    const label = stateLabel(session.state)
-    const since = sinceWhen(session)
-    // A pill, the split's first part, narrows within the slot, its mark held and its words
-    // cut short, so nothing of it ever runs past its border.
-    const pill = `inline-flex min-w-0 items-center gap-1.75 rounded-l-lg px-2.5 font-semibold ${partRing}`
-    const done = `${pill} border border-success/22 bg-success/10 text-success transition-colors hover:bg-success/14`
-    // words are a pill's words, then how long the session has been as it is, after a dot
-    // when dotted, as one line that truncates at its end, so the age is cut before the
-    // words are; a list narrower than 48rem leaves the age out (and CardActions the words,
-    // data-pill-label, but for screen readers).
-    const words = (text: string, dotted: boolean) => (
-      <span data-pill-label className="min-w-0 truncate">
-        {text}
-        {since !== '' && (
-          <>
-            {' '}
-            <span className="@max-3xl:hidden">
-              {dotted && '· '}
-              <RelativeTime iso={since} show={formatAge} className="font-medium text-muted tabular-nums" />
-            </span>
-          </>
-        )}
-      </span>
-    )
-    // iconPart is a part between the pill and the ▾: an icon button, as wide as it is tall.
-    const iconPart = `inline-flex w-7.5 shrink-0 items-center justify-center text-muted transition-colors hover:bg-raised hover:text-text disabled:opacity-disabled disabled:hover:bg-transparent ${joinedPart}`
-
-    switch (session.state) {
-      case 'starting':
-      case 'working':
-      case 'unknown':
-        return split(
-          <>
-            <SessionsButton
-              sessions={sessions ?? [session]}
-              agents={agents}
-              align="right"
-              shrinks
-              label={`${name} session: ${label}. Show the item's sessions`}
-              title={session.detail === '' ? `${name} ${label}` : `${name} ${label}: ${session.detail}`}
-              className={`${pill} border-run ${stateText[session.state]} motion-safe:animate-border-run`}
-            >
-              <SessionDot state={session.state} />
-              {words(`${name} ${label}`, false)}
-            </SessionsButton>
-            {session.runId !== 0 ? (
-              <button
-                type="button"
-                aria-label="Watch"
-                disabled={busy || watch === undefined}
-                onClick={() => {
-                  watch?.(session.id)
-                }}
-                title={`${name} ${label} in the background, for Autopilot: watch it, stop it, or take it over from its run.`}
-                className={iconPart}
-              >
-                <AutopilotIcon className="size-3.5" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                aria-label="Show in terminal"
-                disabled={busy || !session.canFocus}
-                onClick={() => {
-                  void showTerminal(session.id)
-                }}
-                title={
-                  session.canFocus
-                    ? `${name} ${label}: show its terminal tab. To start another session, use the launch options.`
-                    : `${name} is starting; its terminal tab can be shown once it has started.`
-                }
-                className={iconPart}
-              >
-                <TerminalIcon className="size-3.5" />
-              </button>
-            )}
-          </>,
-        )
-      case 'idle':
-        return split(
-          session.canFocus ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                void showTerminal(session.id)
-              }}
-              title={`${name}’s turn is done: show its terminal tab`}
-              className={done}
-            >
-              <SessionDot state={session.state} />
-              {words(`${name}’s done`, true)}
-            </button>
-          ) : (
-            <SessionsButton
-              sessions={sessions ?? [session]}
-              agents={agents}
-              align="right"
-              shrinks
-              title={`${name}’s turn is done`}
-              className={done}
-            >
-              <SessionDot state={session.state} />
-              {words(`${name}’s done`, true)}
-            </SessionsButton>
-          ),
-        )
-      case 'ended': {
-        const background = session.runId !== 0 && watch !== undefined
-
-        return split(
-          <button
-            type="button"
-            onClick={() => {
-              if (background) {
-                watch(session.id)
-              } else if (onOpen === undefined) {
-                openExternal(item.url)
-              } else {
-                onOpen()
-              }
-            }}
-            title={`${name}’s session ended: read what it found`}
-            className={done}
-          >
-            <SparkIcon className="size-3.5 shrink-0" />
-            {words('Findings', true)}
-          </button>,
-        )
-      }
-      case 'needs_approval':
-      case 'needs_input':
-      case 'failed':
-        return cardOptions(false)
-    }
-  }
 
   // outcomes say how the last launch went, in the grid the controls render into
   // (outcomeClass), with the dialogs a launch can open.
@@ -1001,7 +845,10 @@ export function LaunchControls({
   if (variant === 'row') {
     // The row's verb opens the launch options, as the split button does, with no arrow: the
     // dot of a choice changed for this launch, which its name says too, and the alert of a
-    // prompt that can't resolve, ride on it instead.
+    // prompt that can't resolve, ride on it instead. A verb of its own names it while
+    // nothing runs.
+    const rowWords = verb !== undefined && opening === openLabel ? verb : opening
+
     return (
       <>
         <div className={boxClass}>
@@ -1009,16 +856,16 @@ export function LaunchControls({
             type="button"
             disabled={busy || resolution === null || held}
             onClick={showOptions}
-            aria-label={changed ? `${opening}, changed for this launch` : undefined}
+            aria-label={changed ? `${rowWords}, changed for this launch` : undefined}
             aria-haspopup="dialog"
             aria-expanded={open}
             aria-controls={open ? id : undefined}
             title={firstTitle}
-            className="inline-flex h-6 items-center gap-1.25 rounded-md border border-border bg-surface px-2.25 text-xs font-semibold whitespace-nowrap text-text transition-colors hover:bg-raised disabled:opacity-disabled disabled:hover:bg-surface aria-expanded:bg-raised"
+            className={rowVerbClass}
           >
             {changed && <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-accent" />}
             {problem !== '' && <AlertIcon className="size-3 shrink-0 text-warning" />}
-            {opening}
+            {rowWords}
           </button>
           {dialog}
         </div>

@@ -25,6 +25,8 @@ export type {
     PromptChoice,
     RepoLaunchRequest,
     RepoResolution,
+    RepoTarget,
+    RepoTargetsRequest,
     Resolution,
     ResumeRequest,
     RunningSession,

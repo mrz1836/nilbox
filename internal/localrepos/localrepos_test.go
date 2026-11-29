@@ -1,12 +1,14 @@
 package localrepos
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -304,6 +306,51 @@ func TestResolveFallsBackToOtherRemote(t *testing.T) {
 	assert.Equal(t, filepath.Join(root, "b-fork"), got.Repo.Path)
 	assert.Equal(t, "upstream", got.MatchedRemote)
 	assert.False(t, got.OriginMatched())
+}
+
+// countingGit counts the git commands it runs through Runner.
+type countingGit struct {
+	execpath.Runner
+
+	runs atomic.Int32
+}
+
+func (c *countingGit) Run(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+	c.runs.Add(1)
+
+	return c.Runner.Run(ctx, name, args...)
+}
+
+func TestResolveEachListsTheClonesOnce(t *testing.T) {
+	t.Parallel()
+
+	git := isolatedGit(t)
+
+	home := t.TempDir()
+	root := filepath.Join(home, "projects")
+	initRepo(t, filepath.Join(root, "a-fork"), "origin", "git@github.com:octo-user/example-repo.git", "upstream", exampleHTTPS)
+	initRepo(t, filepath.Join(root, "z-main"), "origin", exampleHTTPS)
+
+	counted := &countingGit{Runner: git}
+	r := Resolver{Roots: rootsAt(t, "~/projects", home), Home: home, Git: counted}
+	missing := repo.Name{Owner: exampleOwner, Repo: "missing-repo"}
+	names := []repo.Name{{Owner: "Acme-Org", Repo: "Example-Repo"}, missing, {Owner: "octo-user", Repo: exampleName}}
+
+	got, err := r.ResolveEach(t.Context(), names)
+	require.NoError(t, err)
+	assert.Equal(t, int32(2), counted.runs.Load(),
+		"one remote lookup per clone, however many names: the clones are listed once")
+	assert.Equal(t, filepath.Join(root, "a-fork"), got[names[2].Key()].Repo.Path)
+	require.Len(t, got, 2, "a name with no clone is left out")
+	assert.Equal(t, filepath.Join(root, "z-main"), got[exampleRepo().Key()].Repo.Path, "origin wins, as Resolve has it")
+	assert.Equal(t, "origin", got[exampleRepo().Key()].MatchedRemote)
+
+	none, err := Resolver{Roots: Roots{}, Git: &testutil.Runner{}}.ResolveEach(t.Context(), nil)
+	require.NoError(t, err, "no names asks nothing, not even the roots")
+	assert.Empty(t, none)
+
+	_, err = Resolver{Roots: Roots{}, Git: &testutil.Runner{}}.ResolveEach(t.Context(), []repo.Name{missing})
+	require.ErrorIs(t, err, paths.ErrEmpty)
 }
 
 func TestResolveUnknownRepoError(t *testing.T) {

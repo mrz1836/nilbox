@@ -207,9 +207,11 @@ func worktreesLine(s settings.Settings) string {
 }
 
 // labsLine is always there, so a report says whether Autopilot (beta) is on even when its
-// section is left out.
+// section is left out, and how the Security tab's sweep is set.
 func labsLine(s settings.Settings) string {
-	return pageLine("Labs", "Autopilot (beta) "+onOff(s.Autopilot.Enabled))
+	return pageLine("Labs", "Autopilot (beta) "+onOff(s.Autopilot.Enabled),
+		"Security alerts (beta) "+onOff(s.Security.Enabled)+", every "+seconds(s.Security.SweepInterval)+
+			", generic secrets "+onOff(s.Security.GenericSecrets))
 }
 
 // promptWords tells which prompt a default names without naming it: none, one of the
@@ -254,14 +256,26 @@ func replyParts(d prompts.DefaultPrompts, library map[int64]prompts.Prompt) []st
 }
 
 // launchPromptParts words the default prompt of each kind of item and each situation a
-// pull request can be in, as the Launching page lists them.
-func launchPromptParts(d prompts.DefaultPrompts, library map[int64]prompts.Prompt) []string {
-	return []string{
-		"pull requests " + promptWords(d.PR, library), "issues " + promptWords(d.Issue, library),
-		"checks fail " + promptWords(d.ChecksFailing, library), "conflicts " + promptWords(d.Conflicts, library),
-		"changes requested " + promptWords(d.ChangesRequested, library),
-		"review again " + promptWords(d.Rereview, library),
+// pull request can be in, as the Launching page lists them, and, while the Security tab is
+// on (security), each kind of security alert's, which the page shows only then.
+func launchPromptParts(d prompts.DefaultPrompts, library map[int64]prompts.Prompt, security bool) []string {
+	parts := make([]string, 0, 6+len(prompts.AlertKinds()))
+	parts = append(parts,
+		"pull requests "+promptWords(d.PR, library), "issues "+promptWords(d.Issue, library),
+		"checks fail "+promptWords(d.ChecksFailing, library), "conflicts "+promptWords(d.Conflicts, library),
+		"changes requested "+promptWords(d.ChangesRequested, library),
+		"review again "+promptWords(d.Rereview, library),
+	)
+
+	if !security {
+		return parts
 	}
+
+	for _, kind := range prompts.AlertKinds() {
+		parts = append(parts, kind.Plural()+" "+promptWords(d.Alerts.For(kind), library))
+	}
+
+	return parts
 }
 
 // profileParts counts each agent's profiles, those signed in, and those whose folder is

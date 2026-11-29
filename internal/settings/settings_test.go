@@ -27,6 +27,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/prefs"
 	"github.com/mrz1836/nilbox/internal/profiles"
 	"github.com/mrz1836/nilbox/internal/reporules"
+	"github.com/mrz1836/nilbox/internal/securityprefs"
 	"github.com/mrz1836/nilbox/internal/sensitive"
 	"github.com/mrz1836/nilbox/internal/snooze"
 	"github.com/mrz1836/nilbox/internal/statusprefs"
@@ -94,7 +95,10 @@ func TestPrefDefaults(t *testing.T) {
 		Branches:            branchrules.Defaults(),
 		RepoRules:           reporules.Rules{Pinned: []string{}, Muted: []string{}},
 		MenuBar:             DefaultMenuBar,
-		BannersOff:          []notifyprefs.Kind{notifyprefs.KindSessionNeedsYou, notifyprefs.KindSessionFinished},
+		BannersOff: []notifyprefs.Kind{
+			notifyprefs.KindSessionNeedsYou, notifyprefs.KindSessionFinished, notifyprefs.KindSecurityHigh,
+			notifyprefs.KindSecurityFixed,
+		},
 		Theme:               ThemeSystem,
 		TextSize:            TextSizeDefault,
 		Celebrations:        CelebrationsMilestones,
@@ -138,6 +142,8 @@ func TestPrefDefaults(t *testing.T) {
 		UpdateMode:      updateprefs.ModeDownload,
 		Autopilot:       autopilotprefs.Defaults(),
 
+		Security:                 securityprefs.Defaults(),
+		SecuritySweepChoices:     securityprefs.SweepIntervals(),
 		DefaultProtectedBranches: []string{"main", "master"},
 	}, got)
 }
@@ -283,6 +289,9 @@ func TestSettersPersist(t *testing.T) {
 	require.NoError(t, testutil.ErrOf(svc.SetGitHubNotificationAction(t.Context(), threadrules.ActionRead)))
 	require.NoError(t, testutil.ErrOf(svc.SetUpdateMode(t.Context(), updateprefs.ModeOff)))
 	require.NoError(t, testutil.ErrOf(svc.SetAutopilotAgentsAtOnce(t.Context(), 1)))
+	require.NoError(t, testutil.ErrOf(svc.SetSecurityEnabled(t.Context(), true)))
+	require.NoError(t, testutil.ErrOf(svc.SetSecuritySweepInterval(t.Context(), 900)))
+	require.NoError(t, testutil.ErrOf(svc.SetSecurityGenericSecrets(t.Context(), false)))
 	require.NoError(t, testutil.ErrOf(svc.SetCardAvatars(t.Context(), false)))
 	require.NoError(t, testutil.ErrOf(svc.SetCardDensity(t.Context(), CardCompact)))
 	require.NoError(t, testutil.ErrOf(svc.SetCardUnread(t.Context(), false)))
@@ -310,7 +319,9 @@ func TestSettersPersist(t *testing.T) {
 		SensitiveFiles:      sensitive.DefaultConfig(),
 		SensitiveCategories: sensitive.Categories(),
 		MenuBar:             false,
-		BannersOff:          []notifyprefs.Kind{notifyprefs.KindWoke, notifyprefs.KindSessionFinished},
+		BannersOff: []notifyprefs.Kind{
+			notifyprefs.KindWoke, notifyprefs.KindSessionFinished, notifyprefs.KindSecurityHigh, notifyprefs.KindSecurityFixed,
+		},
 		Theme:               DefaultTheme,
 		TextSize:            TextSizeLarger,
 		Celebrations:        CelebrationsOff,
@@ -356,6 +367,8 @@ func TestSettersPersist(t *testing.T) {
 		UpdateMode:      updateprefs.ModeOff,
 		Autopilot:       autopilotOf(func(c *autopilotprefs.Config) { c.AgentsAtOnce = 1 }),
 
+		Security:                 securityprefs.Config{Enabled: true, SweepInterval: 900},
+		SecuritySweepChoices:     securityprefs.SweepIntervals(),
 		DefaultProtectedBranches: branchrules.DefaultProtected(),
 		RepoRules:                reporules.Rules{Pinned: []string{}, Muted: []string{"acme-org"}},
 	}, got)
@@ -768,7 +781,10 @@ func TestSettersReturnTheStoredSettings(t *testing.T) {
 			"notification banner",
 			func() (Settings, error) { return svc.SetNotificationBanner(ctx, notifyprefs.KindAssigned, false) },
 			func(s Settings) any { return s.BannersOff },
-			[]notifyprefs.Kind{notifyprefs.KindAssigned, notifyprefs.KindSessionNeedsYou, notifyprefs.KindSessionFinished},
+			[]notifyprefs.Kind{
+				notifyprefs.KindAssigned, notifyprefs.KindSessionNeedsYou, notifyprefs.KindSessionFinished,
+				notifyprefs.KindSecurityHigh, notifyprefs.KindSecurityFixed,
+			},
 		},
 		{
 			"follow sessions", func() (Settings, error) { return svc.SetFollowSessions(ctx, false) },

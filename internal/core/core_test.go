@@ -226,7 +226,7 @@ func TestServicesListsBoundServices(t *testing.T) {
 		c.Settings, c.Profiles, c.Prompts, c.LaunchDefaults, c.Inbox, c.Launcher, c.Worktrees, c.Notifications,
 		c.AppInfo, c.Budget, c.Sessions, c.Review, c.Issues, c.Avatars, c.Integrations, c.ScriptRuns, c.Release,
 		c.Hooks, c.Scripts, c.GHThreads, c.Backup, c.ServiceStatus, c.Setup, c.Updates, c.Autopilot, c.Milestones,
-		c.DescribeIt, c.Manifests,
+		c.DescribeIt, c.Manifests, c.Security,
 	}, services)
 
 	for _, s := range services {
@@ -238,6 +238,7 @@ func TestServicesListsBoundServices(t *testing.T) {
 	assert.NotNil(t, c.ToolFinder)
 	assert.NotNil(t, c.Runs)
 	assert.NotNil(t, c.ReleaseFollower)
+	assert.NotNil(t, c.SecuritySweeper)
 	assert.NotNil(t, c.ServiceStatusChecker)
 	assert.NotNil(t, c.Scheduler)
 	assert.NotNil(t, c.ChecksFollower)
@@ -449,7 +450,7 @@ func TestBootstrapStartsFreshWhenTheDatabaseCannotBeRead(t *testing.T) {
 	// The fresh database is set up like any new one.
 	all, err := c.Prompts.List(t.Context())
 	require.NoError(t, err)
-	assert.Len(t, all, len(prompts.Starters()))
+	assert.Len(t, all, offStarters())
 	assert.Equal(t, []string{profiles.DefaultName}, profileNames(t, c))
 }
 
@@ -525,7 +526,7 @@ func TestBootstrapAddsTheStarterPrompts(t *testing.T) {
 
 	all, err := c.Prompts.List(t.Context())
 	require.NoError(t, err)
-	assert.Len(t, all, len(prompts.Starters()))
+	assert.Len(t, all, offStarters())
 
 	defaults, err := c.Prompts.Defaults(t.Context())
 	require.NoError(t, err)
@@ -554,5 +555,5 @@ func TestBootstrapAddsTheStarterPrompts(t *testing.T) {
 
 	all, err = c.Prompts.List(t.Context())
 	require.NoError(t, err)
-	assert.Len(t, all, len(prompts.Starters())-1)
+	assert.Len(t, all, offStarters()-1)
 }

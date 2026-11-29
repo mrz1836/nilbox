@@ -59,6 +59,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/review"
 	"github.com/mrz1836/nilbox/internal/scriptrun"
 	"github.com/mrz1836/nilbox/internal/scripts"
+	"github.com/mrz1836/nilbox/internal/secalerts"
 	"github.com/mrz1836/nilbox/internal/sessions"
 	"github.com/mrz1836/nilbox/internal/sessions/observe/claude"
 	"github.com/mrz1836/nilbox/internal/sessions/observe/codex"
@@ -193,6 +194,14 @@ type Core struct {
 	// routines, prompts, settings, and rules for the user to review.
 	DescribeIt *describeit.Service
 
+	// Security is the Security tab's alerts (Labs): the cards, the sweep's status, Check
+	// now, and the user's own triage.
+	Security *secalerts.Service
+
+	// SecuritySweeper sweeps the Security tab's alerts as often as its settings say, while
+	// its switch is on; the desktop shell runs it as deferred work. It is not bound.
+	SecuritySweeper *secalerts.Sweeper
+
 	// DescribeItWorker keeps Describe it's folder, snapshot, and plugin current, and follows
 	// the proposals from the user's own Claude Code; the desktop shell runs it as deferred
 	// work. It is not bound.
@@ -208,6 +217,10 @@ type Core struct {
 	// Autopilot group and the window's close, and Pause Autopilot, which the menu's
 	// checkbox row writes through the settings. It is not bound.
 	ShellAutopilot ShellAutopilot
+
+	// ShellSecurity is the Security tab as the desktop shell reads it, for the menu bar's
+	// Security group. It is not bound.
+	ShellSecurity ShellSecurity
 
 	// ShellSettings are the settings the desktop shell reads when the app launches. They
 	// are not bound.
@@ -429,7 +442,7 @@ func (c *Core) Services() []any {
 		c.Settings, c.Profiles, c.Prompts, c.LaunchDefaults, c.Inbox, c.Launcher, c.Worktrees, c.Notifications,
 		c.AppInfo, c.Budget, c.Sessions, c.Review, c.Issues, c.Avatars, c.Integrations, c.ScriptRuns, c.Release,
 		c.Hooks, c.Scripts, c.GHThreads, c.Backup, c.ServiceStatus, c.Setup, c.Updates, c.Autopilot, c.Milestones,
-		c.DescribeIt, c.Manifests,
+		c.DescribeIt, c.Manifests, c.Security,
 	}
 }
 
@@ -592,6 +605,8 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// once the inbox is built, below.
 	sessionNotes := &sessionOutcomes{logger: logger}
 	sheetNotes := &sheetOutcomes{logger: logger}
+	// The Security tab hears the pull requests the inbox sees merge, once it is built, below.
+	securityNotes := &securityOutcomes{}
 	// The push watch hears every change to the inbox, so it watches a pull request newly
 	// listed at once; it is built once the inbox is, below.
 	pushes := &pushWaker{}
@@ -605,7 +620,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Arrivals: dispatcher,
 		Outcomes: outcomesFanOut{
 			threads: ghThreadOutcomes{settler: ghthreads.NewSettler(ghThreads)}, engine: engine, sessions: sessionNotes,
-			sheets: sheetNotes,
+			sheets: sheetNotes, security: securityNotes,
 		},
 		Usage:   tracker,
 		Watches: watchSource,
@@ -695,7 +710,14 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		files: launchFiles{Service: inboxSvc, routines: inbox.NewRoutines(inboxSvc)}, changes: inboxStore,
 	}
 
-	launch := launcher.NewService(launcher.Config{
+	// A fix of a security alert reads the alert from the Security tab's service, built
+	// further down, and records each fix that starts there, so its row follows it whatever
+	// the window does; the reader is handed the service then.
+	alertReader := &launchAlerts{}
+	// A clone the user makes reaches the Security tab's rows at once; the tab is built
+	// further down too.
+	securityCloned := &securityClones{}
+	launch := launcher.NewService(withSecurity(launcher.Config{
 		Items:      launchItems{Store: inboxStore},
 		Settings:   settingsView[launcher.LaunchSettings]{settings: prefs, part: launchSettings},
 		Profiles:   profileStore,
@@ -718,7 +740,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		TakeOvers:  background,
 		RepoFacts:  repoFacts{store: inboxStore},
 		Logger:     logger,
-	})
+	}, alertReader, securityCloned))
 	background.launch, background.maker = launcher.NewBackgrounds(launch), worktreeMaker{maker: worktrees.NewMaker(sweeps)}
 
 	previews := launcher.NewPromptSource(launch)
@@ -920,6 +942,37 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		// A routine's Run one of my scripts runs through Repo scripts' own run, in the app.
 		scripts: repoScripts, history: scriptRuns, waker: engine,
 	})
+	// The Security tab's alerts (Labs, off until the user turns it on) are read through the
+	// shared client's security reads, for the clones and the pinned repositories less the
+	// muted ones, the REST reads held while the REST budget is down to its reserve; the
+	// switch and the interval reach the sweep through the settings' events. Its rows read
+	// what is already happening about each alert from the inbox's pull requests, the
+	// sessions, and Autopilot, all local; what a sweep finds new or fixed is told through
+	// the notifications; a pull request the inbox sees merge reaches it through the
+	// inbox's outcomes; a Go advisory's blast radius reads the clones' Go requirements
+	// from the Deps page's own read of the clones; and a related pull request a sweep finds
+	// that the inbox doesn't hold has the inbox refresh once.
+	security := secalerts.NewService(secalerts.Config{
+		Pool: pool, GitHub: secalertsGitHub{tokens: tokens, client: client},
+		Repos: secalertsRepos{
+			settings: prefs, home: opts.Home, git: runner, reader: locations, prefs: prefsstore.New(pool, opts.Clock),
+		},
+		Settings:  securitySettings{prefs: prefsstore.New(pool, opts.Clock)},
+		Budget:    secalertsBudget{budget: budgetSvc, clock: opts.Clock},
+		Items:     secalertsItems{inbox: inboxSvc},
+		Sessions:  secalertsSessions{sessions: follow.service, home: opts.Home},
+		Routines:  secalertsRoutines{routines: routines, autopilot: autopilotPrefs{prefs: prefsstore.New(pool, opts.Clock)}},
+		Notices:   secalertsNotices{dispatcher: dispatcher, logger: logger},
+		Manifests: secalertsManifests{deps: depsPage},
+		Inbox:     secalertsInbox{inbox: inboxSvc},
+		Home:      opts.Home, Clock: opts.Clock, Events: opts.Events, Logger: logger,
+	})
+	securitySweeper := secalerts.NewSweeper(security)
+	followed.security = securitySweeper
+	alertReader.security = security
+	securityNotes.sweeper = securitySweeper
+	securityCloned.sweeper, securityCloned.refuse = securitySweeper, refusesClones(security)
+
 	routinePromptUses := routinePrompts{follow: routineFollows}
 	// A bug report words the settings the services below keep too, so they are wired in
 	// once they are built.
@@ -931,7 +984,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Milestones: milestones.NewService(pool, milestones.WithClock(opts.Clock), milestones.WithLogger(logger)),
 		Profiles:   profiles.NewService(profileStore, opts.Home, search, profiles.WithLogger(logger)),
 		Prompts: prompts.NewService(prompts.Config{
-			Store: promptStore, Usage: defaultsStore, Source: previews,
+			Store: promptStore, Usage: defaultsStore, Source: previews, Alerts: launcher.NewAlertPromptSource(launch),
 			File: info.kept.promptFile, Database: opts.Paths.DB, App: opts.Version, Clock: opts.Clock, Logger: logger,
 			Changed: func(ctx context.Context) {
 				info.kept.saveDefaults(ctx)
@@ -1001,6 +1054,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Autopilot:             routines,
 		AutopilotEngine:       engine.engine,
 		ShellAutopilot:        ShellAutopilot{routines: routines, settings: prefs},
+		ShellSecurity:         ShellSecurity{security: security},
 		UpdateEngine:          updateEngine,
 		UpdateWorker:          updateWorker,
 		tokens:                tokens,
@@ -1010,7 +1064,13 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		budget:                tracker,
 		budgetKeeper:          keeper,
 		dispatcher:            dispatcher,
+		Security:              security,
+		SecuritySweeper:       securitySweeper,
 	}
+
+	// Turning the Security tab on adds the starter prompts for security alerts, which wait
+	// for it.
+	followed.securityPrompts = securityPrompts{prompts: c.Prompts, logger: logger}
 
 	// The backup reaches every category through its owner, so it is built once they are.
 	c.Backup = newBackup(pool, c, promptStore, opts, logger)

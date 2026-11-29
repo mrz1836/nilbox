@@ -5,7 +5,7 @@ import { CardPrefsContext, defaultCardPrefs, type CardPrefs } from '../../lib/ca
 import { renderAt } from '../../test/clock'
 import { mocks } from '../../test/platform'
 import { followResizes } from '../../test/stubs'
-import { CardGuide, guideParts } from './CardGuide'
+import { CardGuide, GuideSample, guideParts } from './CardGuide'
 
 vi.mock('../../platform', () => import('../../test/platform').then((fake) => fake.platform))
 
@@ -362,5 +362,24 @@ describe('CardGuide', () => {
     expect(card).toHaveAttribute('data-rule', 'awaiting_author')
     expect(card).toHaveTextContent('Waiting on the author · you requested changes, quiet for 2d')
     expect(nudge.getByRole('button', { name: 'Nudge', hidden: true })).toHaveAttribute('data-verb', 'nudge')
+  })
+})
+
+describe('GuideSample', () => {
+  it('numbers another sample’s parts, a part on its left at its middle', () => {
+    const resizes = followResizes()
+    renderAt(
+      <GuideSample parts={[{ part: 'row', side: 'left', title: 'Each repository', text: 'One row each.' }]} markers>
+        <div inert>
+          <span data-guide="row" />
+        </div>
+      </GuideSample>,
+    )
+
+    layOut({ row: rect(160, 140, 400, 24) })
+    resizes.resize()
+
+    expect(marker('row')).toBeVisible()
+    expect(spotOf(marker('row'))).toEqual([60, 102])
   })
 })

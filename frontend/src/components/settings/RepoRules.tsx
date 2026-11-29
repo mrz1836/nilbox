@@ -30,10 +30,43 @@ function optionText(t: LaunchTarget): string {
   return t.name === '' ? t.owner : `${t.owner}/${t.name}`
 }
 
+// unknownWords say a repository the field offers is one the app knows nothing of yet, so it
+// is plain that it can be pinned all the same.
+const unknownWords = 'not cloned or in your inbox yet'
+
+// Unknown is a repository typed in full, as owner/name or a link to it on GitHub, that
+// neither the clones nor the inbox hold and that has no rule of its own, which the field
+// offers first: value is what choosing it leaves in the field, the text exactly as typed, so
+// the web view, which lists an option whose value starts with or holds the field's text,
+// always lists it, and which the field reads as it reads any; target is the repository it
+// names.
+interface Unknown {
+  value: string
+  target: string
+}
+
+// unknownTarget is the repository draft names in full when the targets offered (known, all
+// of them, ruled or not) don't hold it and rules give it none of its own, else null: an org
+// alone, or text GitHub could not have, is never offered.
+function unknownTarget(draft: string, known: readonly LaunchTarget[], rules: Settings['repoRules']): Unknown | null {
+  const target = parseTarget(draft)
+
+  if (target === null || !target.includes('/') || ownRule(rules, target) !== '') {
+    return null
+  }
+
+  const key = targetKey(target)
+
+  return known.some((t) => targetKey(optionText(t)) === key) ? null : { value: draft, target }
+}
+
 // RepoRules lists the pinned and muted repositories and orgs, each org first and then its
 // repositories, each with its rule to switch and a button that takes it off, above a field
-// that pins or mutes another. A pinned one's items stay at the top of every inbox list; a
-// muted one's wait in each list's Muted tab, and the Release page lists it apart.
+// that pins or mutes another. Its suggestions are the clones and the inbox's repositories
+// and orgs with no rule yet, and, first, a repository typed in full (or a link to it) that
+// neither holds, so one the app doesn't know yet plainly can be pinned. A pinned one's items
+// stay at the top of every inbox list; a muted one's wait in each list's Muted tab, and the
+// Release page lists it apart.
 export function RepoRules({ settings, save }: RepoRulesProps) {
   const id = useId()
   const [draft, setDraft] = useState('')
@@ -44,6 +77,9 @@ export function RepoRules({ settings, save }: RepoRulesProps) {
   // offered are the targets the field suggests: those with no rule of their own yet. A
   // repository whose org has a rule is still offered, since its own rule wins.
   const offered = (targets.data ?? noTargets).filter((t) => ownRule(settings.repoRules, optionText(t)) === '')
+  // unknown is a repository typed in full that the app doesn't know yet, offered first so
+  // it is plain the field takes it; none while the targets load, as one may hold it.
+  const unknown = targets.pending ? null : unknownTarget(draft, targets.data ?? noTargets, settings.repoRules)
   // orgs are the orgs with a rule of their own, whose repositories' rows sit under theirs.
   const orgs = new Set(rows.filter((r) => !r.target.includes('/')).map((r) => targetKey(r.target)))
 
@@ -138,6 +174,11 @@ export function RepoRules({ settings, save }: RepoRulesProps) {
               className={`${fieldClass} w-full font-mono text-body`}
             />
             <datalist id={`${id}-targets`}>
+              {unknown !== null && (
+                <option key={`unknown:${unknown.value}`} value={unknown.value}>
+                  {`Pin ${unknown.target} · ${unknownWords}`}
+                </option>
+              )}
               {offered.map((t) => (
                 <option key={optionText(t)} value={optionText(t)}>
                   {targetHint(t)}

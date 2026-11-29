@@ -269,7 +269,7 @@ func restoreDefaults(ctx context.Context, st *Store, defaults BundleDefaults, id
 func fittingPrompt(ctx context.Context, st *Store, ids map[string]int64, defaults BundleDefaults, slot DefaultSlot,
 ) (Prompt, bool, error) {
 	p, ok, err := defaultPrompt(ctx, st, ids, defaults, slot)
-	if err != nil || !ok || !slot.takes(p.Purpose, p.ReplyAction, p.AppliesTo) {
+	if err != nil || !ok || !slot.fits(p) {
 		return Prompt{}, false, err
 	}
 
@@ -306,8 +306,13 @@ func defaultPrompt(ctx context.Context, st *Store, ids map[string]int64, default
 }
 
 // setSlot stores id as slot's default; 0 leaves a reply slot or a situation's with none,
-// and a kind's default to fall back to the first prompt that applies.
+// and a kind's default, or a kind of security alert's, to fall back to the first prompt
+// that applies.
 func setSlot(ctx context.Context, st *Store, slot DefaultSlot, id int64) error {
+	if kind, ok := slot.alertKind(); ok {
+		return st.setAlertDefault(ctx, kind, id)
+	}
+
 	if kind, ok := slot.kind(); ok {
 		if id == 0 {
 			return st.prefs.Delete(ctx, defaultPrefKey(kind))

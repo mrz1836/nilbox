@@ -24,6 +24,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/paths"
 	"github.com/mrz1836/nilbox/internal/profiles"
 	"github.com/mrz1836/nilbox/internal/prompts"
+	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/sensitive"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
@@ -132,8 +133,19 @@ type Config struct {
 	Git execpath.Runner
 
 	// GH runs `gh repo clone owner/name <dir>` when the user confirms cloning a
-	// repository that has no local clone. It runs nothing else; without it, Clone fails.
+	// repository that has no local clone. It runs nothing else; without it, Clone and
+	// CloneRepo fail.
 	GH execpath.Runner
+
+	// Cloned hears each repository Clone or CloneRepo made a clone of, once it is made, or
+	// CloneRepo found one of already, made outside the app, so what follows the clones
+	// notices it at once: the Security tab's rows. Optional.
+	Cloned func(r repo.Name)
+
+	// MayClone is asked before CloneRepo clones or looks for anything, and an error it
+	// returns, in words for the window, refuses the clone: the Security tab refuses one of a
+	// sample alert's repository. Optional; nil refuses none.
+	MayClone func(ctx context.Context, r repo.Name) error
 
 	// Finder finds the agent's binary.
 	Finder execpath.Finder
@@ -193,6 +205,14 @@ type Config struct {
 	// it, as for a repository the inbox never saw, the launch goes ahead, saying the app
 	// can't tell.
 	RepoFacts RepoFacts
+
+	// Alerts reads the open security alert a repository's launch with a prompt for alerts
+	// fixes. Optional: without it, every such launch is refused, as for an alert not open.
+	Alerts AlertReader
+
+	// Fixes records each fix of a security alert that starts, for the Security tab's rows.
+	// Optional: without it, none is recorded.
+	Fixes FixRecorder
 
 	// Location is where the user is, whose date names a repository's launch's worktree,
 	// deps-<YYYYMMDD>. It defaults to the machine's time zone.
@@ -396,10 +416,14 @@ type Service struct {
 	runs      RunFolders
 	takeOvers TakeOvers
 	repoFacts RepoFacts
+	alerts    AlertReader
+	fixes     FixRecorder
+	cloned    func(r repo.Name)
+	mayClone  func(ctx context.Context, r repo.Name) error
 	zone      *time.Location
 	logger    *slog.Logger
 
-	// cloneMu runs one Clone at a time.
+	// cloneMu runs one Clone or CloneRepo at a time.
 	cloneMu sync.Mutex
 }
 
@@ -436,6 +460,10 @@ func NewService(cfg Config) *Service {
 		runs:      cfg.RunFolders,
 		takeOvers: cfg.TakeOvers,
 		repoFacts: cfg.RepoFacts,
+		alerts:    cfg.Alerts,
+		fixes:     cfg.Fixes,
+		cloned:    cfg.Cloned,
+		mayClone:  cfg.MayClone,
 		zone:      cfg.Location,
 		logger:    logging.Or(cfg.Logger),
 	}
@@ -620,13 +648,20 @@ type planned struct {
 	running *Hold
 
 	// task is a repository's launch's task, the base of its worktree's name, as
-	// deps-20261121, and "" for an item's launch. row then holds the repository alone: no
+	// deps-20261121 or, for a fix of a security alert, sec-net-20261121, and "" for an
+	// item's launch. row then holds the repository alone: no
 	// item, a kind, or a number, its URL the repository's, and its title the prompt's name.
 	task string
 
 	// tmpl is a repository's launch's prompt, which is filled in again for the worktree
 	// made, whose name may not be the one planned; nil for an item's launch.
 	tmpl *prompts.Template
+
+	// alert is the security alert a repository's launch with a prompt for alerts fixes,
+	// whose values fill the prompt in, and alertKey its key, as the Security tab names it,
+	// which the fix is recorded under; nil and "" for any other launch.
+	alert    *prompts.Alert
+	alertKey string
 }
 
 // worktreeName is the item's worktree name, or a repository's launch's, as planned or as

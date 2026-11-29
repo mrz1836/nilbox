@@ -1555,6 +1555,133 @@ describe('SettingsView Labs and Autopilot (beta)', () => {
     )
   })
 
+  it('shows the Security section, marked Beta, after Autopilot’s only while Security alerts (beta) is on', async () => {
+    const { onSaved } = renderSettings({ section: 'labs' })
+
+    expect(sections()).not.toContain('Security')
+    expect(within(screen.getByRole('region', { name: 'Labs' })).getAllByRole('switch')).toHaveLength(2)
+
+    await userEvent.click(screen.getByRole('switch', { name: 'Security alerts (beta)' }))
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledWith(
+        expect.objectContaining({ security: expect.objectContaining({ enabled: true }) as unknown }),
+      )
+    })
+
+    const nav = within(screen.getByRole('navigation', { name: 'Settings sections' }))
+    expect(
+      within(nav.getByRole('group', { name: 'Security' }))
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Security'])
+    expect(sections().indexOf('Security')).toBe(sections().indexOf('Autopilot') + 1)
+    expect(
+      within(screen.getByRole('region', { name: 'Labs' })).queryByRole('switch', { name: 'Generic secrets' }),
+    ).toBeNull()
+
+    await openSection('Security')
+
+    const region = screen.getByRole('region', { name: 'Security' })
+    expect(within(region).getByRole('heading', { level: 2, name: 'Security' }).parentElement).toHaveTextContent(
+      'SecurityBeta',
+    )
+    expect(within(region).getByRole('combobox', { name: 'Check every' })).toBeInTheDocument()
+    expect(within(region).getByRole('switch', { name: 'Generic secrets' })).toBeChecked()
+  })
+
+  it('opens Labs when asked for the Security section while Security alerts (beta) is off', () => {
+    renderSettings({ section: 'security' })
+
+    expect(screen.getByRole('region', { name: 'Labs' })).toBeInTheDocument()
+  })
+
+  it('turns from the Security section to its banners in Notifications and its prompts in Launching', async () => {
+    const s = settings()
+    const scrolled: string[] = []
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scrolled.push(this.getAttribute('data-setting') ?? '')
+    })
+    renderSettings({ section: 'security', current: { ...s, security: { ...s.security, enabled: true } } })
+
+    await userEvent.click(screen.getByRole('button', { name: /^Open Notifications/ }))
+
+    expect(screen.getByRole('region', { name: 'Notifications' })).toBeInTheDocument()
+    expect(scrolled).toContain('Security alerts')
+
+    await openSection('Security')
+    await userEvent.click(screen.getByRole('button', { name: /^Open Launching/ }))
+
+    expect(screen.getByRole('region', { name: 'Launching' })).toBeInTheDocument()
+    expect(scrolled).toContain('Prompt for Dependabot alerts')
+  })
+
+  it('turns to a section at its top once a link’s setting was shown, never back to that setting', async () => {
+    const s = { ...settings(), security: { ...settings().security, enabled: true } }
+    const scrolled: string[] = []
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scrolled.push(this.getAttribute('data-setting') ?? '')
+    })
+    const props: SettingsViewProps = {
+      settings: s,
+      agents: agents(),
+      profiles: [profile()],
+      prompts: prompts(),
+      defaultPrompts: defaultPrompts(),
+      launchDefaults: [],
+      account: account(),
+      theme: 'system',
+      onThemeChange: () => Promise.resolve({ ok: true, data: undefined }),
+      onSaved: vi.fn(),
+      onLaunchChanged: () => Promise.resolve(),
+      onClose: vi.fn(),
+    }
+    const { rerender } = render(<SettingsView {...props} initialSection="security" opened={1} />)
+
+    await userEvent.click(screen.getByRole('button', { name: /^Open Notifications/ }))
+    expect(scrolled.filter((l) => l === 'Security alerts')).toHaveLength(1)
+
+    await openSection('Appearance')
+    await openSection('Notifications')
+    expect(screen.getByRole('region', { name: 'Notifications' })).toBeInTheDocument()
+    expect(
+      scrolled.filter((l) => l === 'Security alerts'),
+      'the sidebar opens it at its top',
+    ).toHaveLength(1)
+
+    rerender(<SettingsView {...props} initialSection="notifications" opened={2} />)
+    expect(screen.getByRole('region', { name: 'Notifications' })).toBeInTheDocument()
+    expect(
+      scrolled.filter((l) => l === 'Security alerts'),
+      'nor does opening Settings there again',
+    ).toHaveLength(1)
+
+    await openSection('Security')
+    await userEvent.click(screen.getByRole('button', { name: /^Open Notifications/ }))
+    expect(
+      scrolled.filter((l) => l === 'Security alerts'),
+      'the link asked again shows it again',
+    ).toHaveLength(2)
+  })
+
+  it('links each Labs switch that is on to its own section, as one line', async () => {
+    const s = settings()
+    renderSettings({ section: 'labs', current: s })
+
+    const labs = within(screen.getByRole('region', { name: 'Labs' }))
+    expect(labs.getByRole('switch', { name: 'Security alerts (beta)' })).toHaveAccessibleDescription(
+      'Open security alerts, grouped by what fixes them. Still being built.',
+    )
+    expect(labs.queryByRole('button', { name: 'Settings → Security' }), 'not while it is off').not.toBeInTheDocument()
+
+    await userEvent.click(labs.getByRole('button', { name: 'Settings → Autopilot' }))
+    expect(screen.getByRole('region', { name: 'Autopilot' })).toBeInTheDocument()
+
+    await openSection('Labs')
+    await userEvent.click(screen.getByRole('switch', { name: 'Security alerts (beta)' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Settings → Security' }))
+    expect(screen.getByRole('region', { name: 'Security' })).toBeInTheDocument()
+  })
+
   it('opens Labs, where Autopilot is turned on, when asked for Autopilot’s section while it is off', () => {
     renderSettings({ section: 'autopilot', current: autopilotOff() })
 

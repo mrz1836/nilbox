@@ -11,7 +11,7 @@ where to save the file (`Nilbox backup <date>.json`):
 
 | Category | Holds |
 |---|---|
-| **Settings** | Every setting but the window's memory: the agent and profile defaults, launching, worktrees and branch rules, trusted bots, snoozing, sensitive files, notifications and banners, the GitHub notification rules, refreshing, reviewing, appearance, the inbox's sorting, and the integrations' switches, options, and chosen copies |
+| **Settings** | Every setting but the window's memory: the agent and profile defaults, launching, worktrees and branch rules, trusted bots, snoozing, sensitive files, notifications and banners, the GitHub notification rules, refreshing, reviewing, appearance, the inbox's sorting, the [Security tab](security-alerts.md)'s switch, sweep, and Generic secrets, and the integrations' switches, options, and chosen copies |
 | **Repositories** | The clone folder, the other repository locations, and the pinned and muted repositories and orgs |
 | **Prompts and replies** | The whole [prompt library](prompts.md), its defaults and the record of deleted starters included |
 | **Launch defaults** | Every org's and repository's [launch defaults](launch-defaults.md), naming prompts by nickname |

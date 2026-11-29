@@ -530,27 +530,34 @@ func (d describeSetup) inboxNames(ctx context.Context) (kit.InboxNames, error) {
 
 // describeVocabulary is the part of this build's vocabulary that packages above kit hold:
 // the template gallery, the starter prompts a routine can run (their names alone), and the
-// variables a prompt's text can name.
+// variables a prompt's text for an item can name.
 func describeVocabulary() kit.Vocabulary {
 	return kit.Vocabulary{
 		Templates: converted(autopilot.Gallery(), kitTemplate), Starters: converted(itemStarters(), kitStarter),
-		Variables: converted(prompts.Variables(), kitVariable),
+		Variables: converted(itemVariables(), kitVariable),
 	}
 }
 
-// itemPrompts returns the library's prompts but those for repositories, in order: a routine
-// runs its prompts on pull requests and issues, which a prompt for repositories never
-// launches on, so Describe it never offers one.
+// itemPrompts returns the library's prompts but those for repositories and for security
+// alerts, in order: a routine runs its prompts on pull requests and issues, which neither
+// ever launches on, so Describe it never offers one.
 func itemPrompts(library []prompts.Prompt) []prompts.Prompt {
-	return slices.DeleteFunc(slices.Clone(library), prompts.Prompt.IsRepo)
+	return slices.DeleteFunc(slices.Clone(library), func(p prompts.Prompt) bool { return p.IsRepo() || p.IsAlert() })
 }
 
-// itemStarters returns the starter prompts but those for repositories, in order, as
-// itemPrompts leaves the library's out.
+// itemStarters returns the starter prompts but those for repositories and for security
+// alerts, in order, as itemPrompts leaves the library's out.
 func itemStarters() []prompts.Starter {
 	return slices.DeleteFunc(prompts.Starters(), func(st prompts.Starter) bool {
-		return st.AppliesTo == prompts.AppliesToRepo
+		return st.AppliesTo == prompts.AppliesToRepo || st.AppliesTo == prompts.AppliesToAlert
 	})
+}
+
+// itemVariables returns the variables a prompt for an item can name, in order: every one
+// but a security alert's, which only a fix of an alert fills in, so Describe it, whose
+// prompts are for items, never offers one.
+func itemVariables() []prompts.Variable {
+	return slices.DeleteFunc(prompts.Variables(), func(v prompts.Variable) bool { return v.AlertOnly })
 }
 
 // converted returns each of list as convert makes it, in order; never nil.

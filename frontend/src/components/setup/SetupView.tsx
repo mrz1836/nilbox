@@ -48,6 +48,7 @@ import { FinishStep } from './FinishStep'
 import { GitHubStep } from './GitHubStep'
 import { NotificationsStep } from './NotificationsStep'
 import { SetupRail } from './SetupRail'
+import { StepFooter } from './StepFooter'
 import { ToolsStep } from './ToolsStep'
 import { WelcomeStep } from './WelcomeStep'
 
@@ -78,9 +79,9 @@ export interface SetupViewProps {
 const interactive = 'button, a, input, textarea, select, summary, [role="button"], [contenteditable="true"], dialog'
 
 // SetupView is the first-run setup, over the whole window: a draggable top bar with the
-// logo, where the user stands, and Skip setup; a bar of segments, one per step; a rail of
-// the steps, each reached one a way back to it; and the step itself, its heading, its
-// lead, what it sets, and Back and Continue. Enter continues while focus isn't in a field
+// logo, where the user stands, and Skip setup (until Finish, which leaves nothing to skip);
+// a bar of segments, one per step; a rail of the steps, each reached one a way back to it;
+// and the step itself, its heading, its lead, what it sets, and Back and Continue. Enter continues while focus isn't in a field
 // or on a control; Escape never skips. Every choice is saved as it is made, through the
 // settings' own setters, and the step too, so a quit part way through comes back to it.
 // The window beneath is inert while it shows (App).
@@ -248,15 +249,18 @@ export default function SetupView(props: SetupViewProps) {
         <p className="min-w-0 truncate text-body font-medium text-muted" data-testid="setup-progress">
           {progressText(step, toolsShown)}
         </p>
-        <button
-          type="button"
-          onClick={() => {
-            setSkipping(true)
-          }}
-          className={`${quietButtonClass} ml-auto shrink-0 [--wails-draggable:no-drag]`}
-        >
-          Skip setup
-        </button>
+        {/* At Finish there is nothing left to skip. */}
+        {step !== 'finish' && (
+          <button
+            type="button"
+            onClick={() => {
+              setSkipping(true)
+            }}
+            className={`${quietButtonClass} ml-auto shrink-0 [--wails-draggable:no-drag]`}
+          >
+            Skip setup
+          </button>
+        )}
       </div>
 
       <div
@@ -289,7 +293,10 @@ export default function SetupView(props: SetupViewProps) {
           />
         )}
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className={`mx-auto flex max-w-2xl flex-col px-8 ${hero ? 'py-12' : 'py-10'}`}>
+          {/* The bottom pads less where a step's footer follows, which pads its own. */}
+          <div
+            className={`mx-auto flex max-w-2xl flex-col px-8 ${hero ? 'pt-12' : 'pt-10'} ${step === 'welcome' ? 'pb-12' : 'pb-4'}`}
+          >
             {!hero && (
               <>
                 <p className="text-caption font-semibold tracking-[0.14em] text-accent uppercase">
@@ -384,7 +391,7 @@ export default function SetupView(props: SetupViewProps) {
             </div>
 
             {!hero && (
-              <div className="mt-10 flex items-center justify-between gap-4 border-t border-border pt-5">
+              <StepFooter>
                 <button
                   type="button"
                   onClick={() => {
@@ -399,7 +406,7 @@ export default function SetupView(props: SetupViewProps) {
                   {continueLabel}
                   <ChevronRightIcon className="size-3.5" />
                 </button>
-              </div>
+              </StepFooter>
             )}
           </div>
         </div>

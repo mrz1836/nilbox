@@ -56,6 +56,7 @@ func (codex) info() Agent {
 		KeyEnv:     []string{"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"},
 		LoginArgs:  []string{"login"},
 		StatusPart: "openai.codex-cli",
+		Provider:   "OpenAI",
 	}
 }
 

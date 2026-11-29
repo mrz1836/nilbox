@@ -7,20 +7,51 @@ import (
 
 	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/item"
+	"github.com/mrz1836/nilbox/internal/securityprefs"
 )
 
 // Seed adds each starter prompt this build ships that was never added before, and makes
-// the review and work-on-issue starters the default prompts, and each starter reply the
-// default reply for its slot, where no default is set yet.
+// the review and work-on-issue starters the default prompts, each starter reply the
+// default reply for its slot, and each starter for security alerts the default for the
+// kinds of alert it covers, where no default is set yet.
 // A starter that was added once is never added again, so one the user deleted stays
-// deleted. A starter whose nickname is taken gets a free one. It then gives each copy of a
-// starter whose text is still one of the starter's earlier texts the text this build ships
-// (Starter.Earlier), keeping the copy's title, nickname, and settings, and fills each
-// situation's slot never filled before (see seedSlots). First it gives a UUID to every
-// prompt without one, as a build from before UUIDs inserts them. It does all of it or, when
-// a write fails, none.
+// deleted. A starter whose nickname is taken gets a free one. The starters for security
+// alerts wait for the Security tab (securityprefs.KeyEnabled): while it is off they are left
+// out and unrecorded, so the library of someone who never turns it on holds none, and a
+// file it writes stays one an older build reads (see Bundle.Version); SeedSecurity adds them
+// once it is on. It then gives each copy of a starter whose text is still one of the
+// starter's earlier texts the text this build ships (Starter.Earlier), keeping the copy's
+// title, nickname, and settings, and fills each situation's slot never filled before (see
+// seedSlots). First it gives a UUID to every prompt without one, as a build from before
+// UUIDs inserts them. It does all of it or, when a write fails, none.
 func Seed(ctx context.Context, s *Store) error {
-	return s.inTx(ctx, func(st *Store) error {
+	_, err := seed(ctx, s)
+
+	return err
+}
+
+// SeedSecurity runs Seed once the user turns the Security tab on, so the starters for
+// security alerts it left out are added then, and, when it added any, writes the copy of
+// the library beside the database and tells Config.Changed, as any change to the library
+// does. Core runs it on the switch's change.
+func SeedSecurity(ctx context.Context, s *Service) error {
+	added, err := seed(ctx, s.store)
+	if err != nil {
+		return err
+	}
+
+	if added > 0 {
+		s.saved(ctx)
+	}
+
+	return nil
+}
+
+// seed is Seed, returning how many starters it added.
+func seed(ctx context.Context, s *Store) (int, error) {
+	added := 0
+
+	err := s.inTx(ctx, func(st *Store) error {
 		if _, err := st.giveUUIDs(ctx); err != nil {
 			return err
 		}
@@ -30,6 +61,8 @@ func Seed(ctx context.Context, s *Store) error {
 			return err
 		}
 
+		before := len(seeded)
+
 		if seeded, err = seedMissing(ctx, st, seeded); err != nil {
 			return err
 		}
@@ -38,12 +71,16 @@ func Seed(ctx context.Context, s *Store) error {
 			return err
 		}
 
+		added = len(seeded) - before
+
 		if err = refreshStarters(ctx, st); err != nil {
 			return err
 		}
 
 		return seedSlots(ctx, st)
 	})
+
+	return added, err
 }
 
 // seedSlots fills each situation's slot that was never filled before, once, in a new
@@ -105,7 +142,7 @@ func fillSlot(ctx context.Context, st *Store, lib Library, slot DefaultSlot) err
 // slot, and whether there is one.
 func slotStarterCopy(all []Prompt, slot DefaultSlot) (Prompt, bool) {
 	for _, p := range all {
-		if p.StarterKey != "" && p.StarterKey == slot.starter() && slot.takes(p.Purpose, p.ReplyAction, p.AppliesTo) {
+		if p.StarterKey != "" && p.StarterKey == slot.starter() && slot.fits(p) {
 			return p, true
 		}
 	}
@@ -137,15 +174,21 @@ func refreshStarters(ctx context.Context, st *Store) error {
 	return nil
 }
 
-// seedMissing adds every starter not in seeded and returns seeded with their keys.
+// seedMissing adds every starter not in seeded and returns seeded with their keys: the
+// starters for security alerts only while the Security tab is on.
 func seedMissing(ctx context.Context, st *Store, seeded []string) ([]string, error) {
 	defaults, err := st.storedDefaults(ctx)
 	if err != nil {
 		return nil, err
 	}
 
+	security, err := st.securityOn(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	for _, starter := range Starters() {
-		if slices.Contains(seeded, starter.Key) {
+		if slices.Contains(seeded, starter.Key) || (starter.AppliesTo == AppliesToAlert && !security) {
 			continue
 		}
 
@@ -160,8 +203,9 @@ func seedMissing(ctx context.Context, st *Store, seeded []string) ([]string, err
 }
 
 // seedStarter adds one starter, and makes it the default for its kind when it is the
-// review or work-on-issue starter and no default is set, or the default reply for its slot
-// when that slot has none.
+// review or work-on-issue starter and no default is set, the default reply for its slot
+// when that slot has none, or, for a starter for security alerts, the default for each kind
+// of alert it covers that has none.
 func seedStarter(ctx context.Context, st *Store, starter Starter, defaults DefaultPrompts) error {
 	nickname, err := st.freeNickname(ctx, starter.Nickname)
 	if err != nil {
@@ -186,7 +230,37 @@ func seedStarter(ctx context.Context, st *Store, starter Starter, defaults Defau
 		return st.setDefault(ctx, item.KindIssue, id)
 	case starter.Slot != "" && defaults.Replies.For(starter.Slot) == 0:
 		return st.setReplyDefault(ctx, starter.Slot, id)
+	case starter.AppliesTo == AppliesToAlert:
+		return seedAlertDefaults(ctx, st, starter.AlertKinds, defaults.Alerts, id)
 	default:
 		return nil
 	}
+}
+
+// seedAlertDefaults makes the prompt with id the default for each of kinds whose stored
+// default in stored is none.
+func seedAlertDefaults(ctx context.Context, st *Store, kinds []AlertKind, stored AlertDefaults, id int64) error {
+	for _, kind := range kinds {
+		if stored.For(kind) != 0 {
+			continue
+		}
+
+		if err := st.setAlertDefault(ctx, kind, id); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// securityOn reports whether the Security tab is on (securityprefs.KeyEnabled), which the
+// starters for security alerts wait for. A value its setter would refuse counts as off, as
+// securityprefs reads it.
+func (s *Store) securityOn(ctx context.Context) (bool, error) {
+	values, err := s.prefs.GetMany(ctx, securityprefs.KeyEnabled)
+	if err != nil {
+		return false, fmt.Errorf("read whether the Security tab is on: %w", err)
+	}
+
+	return securityprefs.Decode(values).Enabled, nil
 }

@@ -1,15 +1,19 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"maps"
+	"strings"
 
 	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/execpath"
 	"github.com/mrz1836/nilbox/internal/inbox"
 	"github.com/mrz1836/nilbox/internal/launcher"
+	"github.com/mrz1836/nilbox/internal/prompts"
 	"github.com/mrz1836/nilbox/internal/repo"
+	"github.com/mrz1836/nilbox/internal/secalerts"
 	"github.com/mrz1836/nilbox/internal/sensitive"
 	"github.com/mrz1836/nilbox/internal/settings"
 	"github.com/mrz1836/nilbox/internal/shellenv"
@@ -130,6 +134,85 @@ func (r repoFacts) RepoFacts(ctx context.Context, name repo.Name) (launcher.Stor
 	// The two types have the same fields, so a conversion copies every one, and a field
 	// added to one but not the other stops the build here.
 	return launcher.StoredRepo(facts), err
+}
+
+// withSecurity is cfg wired to the Security tab: the launcher reads the alert a fix names
+// and records each fix that starts through alerts, and tells clones of each clone it makes
+// and asks it before CloneRepo, each handed the tab's service once it is built.
+func withSecurity(cfg launcher.Config, alerts *launchAlerts, clones *securityClones) launcher.Config {
+	cfg.Alerts, cfg.Fixes = alerts, alerts
+	cfg.Cloned, cfg.MayClone = clones.Cloned, clones.MayClone
+
+	return cfg
+}
+
+// launchAlerts hands the launcher the open security alert a fix of one names, from the
+// Security tab's service, which the launcher never imports, and records each fix that
+// starts there. Its security is set once the Security tab's service is built, after the
+// launcher, and before any launch. It implements launcher.AlertReader and
+// launcher.FixRecorder.
+type launchAlerts struct {
+	security *secalerts.Service
+}
+
+// OpenAlert returns the open alert with key, and whether it is open, a sample alert marked
+// so the launcher refuses its fix.
+func (a *launchAlerts) OpenAlert(ctx context.Context, key string) (launcher.OpenAlert, bool, error) {
+	if a.security == nil {
+		return launcher.OpenAlert{}, false, nil
+	}
+
+	open, err := a.security.OpenAlert(ctx, key)
+	if err != nil || !open.Found {
+		return launcher.OpenAlert{}, false, err
+	}
+
+	return launcher.OpenAlert{
+		Repo: repo.Name{Owner: open.Owner, Repo: open.Name}, Alert: promptAlert(open), Sample: open.Sample,
+	}, true, nil
+}
+
+// RecordFix records the fix of a security alert a launch started, on the Security tab, at
+// once, so its row follows the fix's session and pull request whatever the window does.
+func (a *launchAlerts) RecordFix(ctx context.Context, fix launcher.StartedFix) error {
+	if a.security == nil {
+		return nil
+	}
+
+	return secalerts.RecordFix(ctx, a.security, secalerts.LaunchedFix{
+		Alert: fix.Alert, Branch: fix.Branch, Worktree: fix.Worktree, At: fix.At,
+	})
+}
+
+// promptAlert is the open alert o as a prompt for security alerts is filled in with: its
+// kind, named alike in both packages, and its card's facts, never a secret, what its
+// manifest requires worded as people read it (secalerts.RequirementWords).
+func promptAlert(o secalerts.OpenAlert) prompts.Alert {
+	a := o.Alert
+	out := prompts.Alert{
+		Kind: prompts.AlertKind(o.Kind), URL: a.URL, Severity: string(a.Severity), ManifestPath: a.ManifestPath,
+		Requires: secalerts.RequirementWords(a.Requirements), Message: a.Message, NoAlert: o.NoAlert,
+	}
+
+	if loc := a.Location; loc != nil {
+		out.Location = prompts.AlertLocation(loc.Path, loc.StartLine, loc.EndLine)
+	}
+
+	if adv := o.Advisory; adv != nil {
+		out.Advisory, out.CVE, out.Package, out.Ecosystem = adv.GHSA, strings.Join(adv.CVEs, ", "), adv.Package,
+			adv.Ecosystem
+		out.VulnerableRange, out.PatchedVersion = adv.VulnerableRange, adv.PatchedVersion
+	}
+
+	if rule := o.Rule; rule != nil {
+		out.Rule, out.Tool = cmp.Or(rule.ID, rule.Name), rule.Tool
+	}
+
+	if secret := o.Secret; secret != nil {
+		out.SecretType, out.Provider = cmp.Or(secret.TypeName, secret.Type), secret.Provider
+	}
+
+	return out
 }
 
 // trusters returns each agent's Truster, which marks the folder a session starts in

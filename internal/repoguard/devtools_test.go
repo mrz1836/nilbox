@@ -1,6 +1,7 @@
 package repoguard_test
 
 import (
+	"go/ast"
 	"go/build/constraint"
 	"slices"
 	"strings"
@@ -122,4 +123,71 @@ func TestImportsInspector(t *testing.T) {
 	assert.False(t, inspectorScope("internal/devtools/server.go"))
 	assert.False(t, inspectorScope("cmd/app/main_test.go"))
 	assert.False(t, inspectorScope("magefiles/inspect.go"))
+}
+
+// The Security tab's sample alerts are the inspector's alone: secalerts.StandIn is exported
+// in a package every release compiles, so only the inspector, which no release carries,
+// may call it, and a release can never stand another source in for the user's own alerts.
+
+// standInFunc is the secalerts function that stands another source of alerts in.
+const standInFunc = "StandIn"
+
+// callsStandIn returns "file:line" for each reference to secalerts.StandIn in the Go file
+// rel, as file names the import.
+func callsStandIn(t *testing.T, module, rel string) []string {
+	t.Helper()
+
+	fset, file, ok := goSyntax(t, rel)
+	if !ok {
+		return nil
+	}
+
+	imports := importNames(file)
+
+	var found []string
+
+	ast.Inspect(file, func(n ast.Node) bool {
+		if name, ok := refIn(asExpr(n), imports, module+"/internal/secalerts"); ok && name == standInFunc {
+			found = append(found, fset.Position(n.Pos()).String())
+		}
+
+		return true
+	})
+
+	return found
+}
+
+// asExpr is n as an expression, nil for any other node.
+func asExpr(n ast.Node) ast.Expr {
+	expr, _ := n.(ast.Expr)
+
+	return expr
+}
+
+func TestOnlyTheInspectorStandsSampleAlertsIn(t *testing.T) {
+	t.Parallel()
+
+	module := modulePath(t, moduleRoot(t))
+
+	var found []string
+
+	for _, rel := range goFiles(t) {
+		if !loggingScope(rel) || strings.HasPrefix(rel, inspectorPackage+"/") ||
+			!slices.Contains(fileImports(t, rel), module+"/internal/secalerts") {
+			continue
+		}
+
+		found = append(found, callsStandIn(t, module, rel)...)
+	}
+
+	assert.Empty(t, found, "only "+inspectorPackage+", which no release carries, may call secalerts."+standInFunc)
+}
+
+func TestCallsStandInFindsAReference(t *testing.T) {
+	t.Parallel()
+
+	module := modulePath(t, moduleRoot(t))
+
+	assert.NotEmpty(t, callsStandIn(t, module, inspectorPackage+"/security.go"), "the inspector's own calls are found")
+	assert.Empty(t, callsStandIn(t, module, "internal/core/adapters_secalerts.go"))
 }

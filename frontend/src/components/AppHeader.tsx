@@ -4,6 +4,7 @@ import { brand } from '../generated/brand'
 import type { AutopilotBadge, AutopilotLive } from '../lib/autopilot'
 import { counted, formatCount } from '../lib/format'
 import { scriptsBadgeTitle, type ScriptsBadge } from '../lib/scriptsTab'
+import { badgeTitle } from '../lib/security'
 import type { GitHubThreadsState } from '../lib/useGitHubThreads'
 import type { NotificationsState } from '../lib/useNotifications'
 import type { ServiceStatusState } from '../lib/useServiceStatus'
@@ -21,14 +22,16 @@ import { Spinner } from './Spinner'
 
 // View is the page the window shows. Settings is opened from the account menu (or ⌘,)
 // rather than from a tab.
-export type View = 'inbox' | 'notifications' | 'autopilot' | 'worktrees' | 'prompts' | 'scripts' | 'settings'
+export type View =
+  'inbox' | 'notifications' | 'autopilot' | 'security' | 'worktrees' | 'prompts' | 'scripts' | 'settings'
 
 // tabs are the view tabs, in their order: Notifications sits beside the Inbox, and
-// Autopilot after it, so neither moves when Scripts comes and goes at the end.
+// Autopilot and Security after it, so none moves when Scripts comes and goes at the end.
 const tabs: readonly { id: View; label: string }[] = [
   { id: 'inbox', label: 'Inbox' },
   { id: 'notifications', label: 'Notifications' },
   { id: 'autopilot', label: 'Autopilot' },
+  { id: 'security', label: 'Security' },
   { id: 'worktrees', label: 'Worktrees' },
   { id: 'prompts', label: 'Prompts' },
   { id: 'scripts', label: 'Scripts' },
@@ -70,6 +73,10 @@ export interface AppHeaderProps {
   // or null while the tab doesn't show: Autopilot (beta) is off. The tab, while it shows,
   // is marked Beta.
   autopilot?: AutopilotBadge | null
+  // security is the Security tab's badge, the cards that ask something of the user, or
+  // null while the tab doesn't show: Security alerts (beta) is off. The tab, while it
+  // shows, is marked Beta.
+  security?: { badge: number } | null
   onOpenSettings: () => void
   // notifications is the notification history the bell shows; without it there is no bell.
   // onOpenNotification shows an entry's item, and onNotificationSettings opens their
@@ -176,6 +183,10 @@ function tabCount(id: View, props: AppHeaderProps): TabCount {
         title: worktreesTitle(worktreeCount, worktreeAttention),
         attention: worktreeAttention > 0,
       }
+    case 'security':
+      return props.security === null || props.security === undefined
+        ? { count: 0, title: '', attention: false }
+        : { count: props.security.badge, title: badgeTitle(props.security.badge), attention: false }
     case 'scripts':
       return scripts === null
         ? { count: 0, title: '', attention: false }
@@ -246,7 +257,8 @@ export function AppHeader(props: AppHeaderProps) {
         {tabs.map(({ id, label }) => {
           if (
             (id === 'scripts' && (props.scripts ?? null) === null) ||
-            (id === 'autopilot' && props.autopilot === null)
+            (id === 'autopilot' && props.autopilot === null) ||
+            (id === 'security' && (props.security ?? null) === null)
           ) {
             return null
           }
@@ -283,7 +295,7 @@ export function AppHeader(props: AppHeaderProps) {
                   />
                 )}
                 {label}
-                {id === 'autopilot' && <BetaBadge />}
+                {(id === 'autopilot' || id === 'security') && <BetaBadge />}
                 {id === 'inbox' && props.inboxRefreshing === true && (
                   <span data-testid="inbox-refreshing" title="Refreshing from GitHub…" className="flex">
                     <Spinner className="size-3" />

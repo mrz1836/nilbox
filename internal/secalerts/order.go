@@ -1,0 +1,285 @@
+package secalerts
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/mrz1836/nilbox/internal/store"
+	"github.com/mrz1836/nilbox/internal/uierr"
+)
+
+// The order the Security tab shows its cards in, one choice for every list, which the user
+// picks with the toggle at the right of the tab's header and the app keeps across launches.
+// Every order lives here, the Level order's sortCards included: the window shows the
+// sections a view's Shown holds as they come, and filters them, but never orders them.
+
+// KeySortOrder is the preference the tab's order is kept under. Secalerts alone writes it
+// (SetSortOrder), as it writes no other key; an unknown value reads as SortLevel.
+const KeySortOrder = "security.view.sort"
+
+// Shown is each list's cards as the tab shows them in the view's Order, in sections. Every
+// list is never nil, and holds no section without a card.
+type Shown struct {
+	Open      []Section `json:"open"`
+	Snoozed   []Section `json:"snoozed"`
+	Dismissed []Section `json:"dismissed"`
+}
+
+// Section is a run of cards under one heading, in order.
+type Section struct {
+	// Heading is the repository its cards are on ("owner/name") in the Repo order, or the
+	// owner they belong to in the Org order; "" for none: the leaked secrets, first in every
+	// order, and every card of the Level and Recent orders.
+	Heading string `json:"heading"`
+
+	// Pinned reports a repository heading's repository pinned, by its own rule or its
+	// org's, which the Org order lists first within its owner.
+	Pinned bool `json:"pinned"`
+
+	// Cards are its cards. In the Repo and Org orders each is a card's row for one
+	// repository alone (Rows holds that one row), with the card's key, title, and part, and
+	// its counts, severity, and times that row's; a leaked secret's card has one row anyway.
+	Cards []Card `json:"cards"`
+}
+
+// emptyShown is Shown with every list empty.
+func emptyShown() Shown {
+	return Shown{Open: []Section{}, Snoozed: []Section{}, Dismissed: []Section{}}
+}
+
+// showView orders each of v's lists by order, in sections.
+func showView(v View, order SortOrder) Shown {
+	return Shown{Open: sections(v.Open, order), Snoozed: sections(v.Snoozed, order), Dismissed: sections(v.Dismissed, order)}
+}
+
+// sections orders cards, in the Level order as placeCards leaves them, by order: the
+// leaked secrets first, in the order's own order, under no heading; then, for Level and
+// Recent, every other card under no heading, and for Repo and Org, each card's rows one
+// card each, under the heading of their repository or of its owner.
+func sections(cards []Card, order SortOrder) []Section {
+	out := []Section{}
+
+	if order == SortRecent {
+		cards = slices.Clone(cards)
+		slices.SortStableFunc(cards, compareRecent)
+	}
+
+	secrets, rest := splitSecrets(cards)
+	if len(secrets) > 0 {
+		out = append(out, Section{Cards: secrets})
+	}
+
+	switch order {
+	case SortRepo:
+		return append(out, byRepo(rest)...)
+	case SortOrg:
+		return append(out, byOrg(rest)...)
+	case SortLevel, SortRecent:
+	}
+
+	if len(rest) > 0 {
+		out = append(out, Section{Cards: rest})
+	}
+
+	return out
+}
+
+// splitSecrets splits cards, each list in the order given, into the leaked secrets' and the
+// rest.
+func splitSecrets(cards []Card) (secrets, rest []Card) {
+	secrets, rest = []Card{}, []Card{}
+
+	for _, c := range cards {
+		if c.Kind == KindSecretScanning {
+			secrets = append(secrets, c)
+		} else {
+			rest = append(rest, c)
+		}
+	}
+
+	return secrets, rest
+}
+
+// compareRecent orders the newest card first, by when its newest alert was raised, then by
+// key. Every time is RFC 3339 in UTC (clock.Format), so its text sorts in time order.
+func compareRecent(a, b Card) int {
+	return cmp.Or(strings.Compare(b.NewestAt, a.NewestAt), strings.Compare(a.Key, b.Key))
+}
+
+// repoCards are the cards one repository's rows make, one card a row.
+type repoCards struct {
+	owner, name string
+	pinned      bool
+	cards       []Card
+}
+
+// key is the repository's owner/name in lower case, which orders it.
+func (r repoCards) key() string {
+	return strings.ToLower(r.owner + "/" + r.name)
+}
+
+// perRepo splits each card into one card per row, gathered by repository, each
+// repository's in the Level order, the repositories A to Z by owner/name ignoring case.
+func perRepo(cards []Card) []repoCards {
+	by := map[string]*repoCards{}
+
+	for _, c := range cards {
+		for _, row := range c.Rows {
+			key := strings.ToLower(row.Owner + "/" + row.Name)
+
+			r, ok := by[key]
+			if !ok {
+				r = &repoCards{owner: row.Owner, name: row.Name}
+				by[key] = r
+			}
+
+			r.pinned = r.pinned || row.Pinned
+			r.cards = append(r.cards, narrowCard(c, row))
+		}
+	}
+
+	out := make([]repoCards, 0, len(by))
+	for _, r := range by {
+		sortCards(r.cards)
+		out = append(out, *r)
+	}
+
+	slices.SortFunc(out, func(a, b repoCards) int { return strings.Compare(a.key(), b.key()) })
+
+	return out
+}
+
+// byRepo is the Repo order of cards: a section for each repository, A to Z, its cards one
+// row each, in the Level order.
+func byRepo(cards []Card) []Section {
+	repos := perRepo(cards)
+	out := make([]Section, 0, len(repos))
+
+	for _, r := range repos {
+		out = append(out, Section{Heading: r.owner + "/" + r.name, Pinned: r.pinned, Cards: r.cards})
+	}
+
+	return out
+}
+
+// byOrg is the Org order of cards: a section for each owner, A to Z, its repositories
+// together, the pinned ones first, then A to Z by name, each repository's cards one row
+// each, in the Level order.
+func byOrg(cards []Card) []Section {
+	repos := perRepo(cards)
+
+	slices.SortStableFunc(repos, func(a, b repoCards) int {
+		return cmp.Or(
+			strings.Compare(strings.ToLower(a.owner), strings.ToLower(b.owner)),
+			compareTrue(a.pinned, b.pinned),
+			strings.Compare(a.key(), b.key()),
+		)
+	})
+
+	out := []Section{}
+
+	for _, r := range repos {
+		if n := len(out); n > 0 && strings.EqualFold(out[n-1].Heading, r.owner) {
+			out[n-1].Cards = append(out[n-1].Cards, r.cards...)
+
+			continue
+		}
+
+		out = append(out, Section{Heading: r.owner, Cards: slices.Clone(r.cards)})
+	}
+
+	return out
+}
+
+// narrowCard is c as one repository's row alone shows it: the card's key, kind, group,
+// title, part, and triage, with row as its one row, and its severity, counts, and times
+// that row's; what the card says of the clones checked for its blast radius stays on the
+// card the Level and Recent orders show.
+func narrowCard(c Card, row Row) Card {
+	out := c
+	out.Rows, out.Blast = []Row{row}, nil
+	out.Repos, out.Alerts = 1, len(row.Alerts)
+	out.Severity, out.NewestAt = row.Severity, row.NewestAt
+	out.DevelopmentOnly = c.Kind == KindDependabot && row.DevelopmentOnly
+	out.States = stateCounts(out.Rows)
+	out.ToDo, out.Asks = 0, row.Counts()
+
+	if row.State.Asks() {
+		out.ToDo = 1
+	}
+
+	if first := firstSeen(row.Alerts); first != "" {
+		out.FirstSeenAt = first
+	}
+
+	sumWork(&out)
+
+	return out
+}
+
+// firstSeen is the earliest of alerts' first-seen times, "" for none.
+func firstSeen(alerts []Alert) string {
+	first := ""
+
+	for _, a := range alerts {
+		if first == "" || a.FirstSeenAt < first {
+			first = a.FirstSeenAt
+		}
+	}
+
+	return first
+}
+
+// sortOrder reads the tab's order as kept: Level when none is kept, or one this build
+// doesn't know.
+func (s *Service) sortOrder(ctx context.Context) (SortOrder, error) {
+	value, _, err := s.prefs.Get(ctx, KeySortOrder)
+	if err != nil {
+		return SortLevel, fmt.Errorf("read the Security tab's order: %w", err)
+	}
+
+	if order := SortOrder(value); order.Valid() {
+		return order, nil
+	}
+
+	return SortLevel, nil
+}
+
+// SetSortOrder keeps order as the Security tab's order for every list, writing it and
+// reading it back in one transaction, and returns the view in it. An order this build
+// doesn't know is refused, and nothing is stored.
+func (s *Service) SetSortOrder(ctx context.Context, order SortOrder) (View, error) {
+	s.swap.RLock()
+	defer s.swap.RUnlock()
+
+	if !order.Valid() {
+		return View{}, uierr.New("Sort the Security tab by level, recent, repo, or org.",
+			fmt.Errorf("%w: %q", ErrUnknownOrder, order))
+	}
+
+	err := store.InTx(ctx, s.prefsDB, func(tx *sql.Tx) error {
+		p := s.prefs.WithTx(tx)
+
+		if err := p.Set(ctx, KeySortOrder, string(order)); err != nil {
+			return err
+		}
+
+		stored, _, err := p.Get(ctx, KeySortOrder)
+		if err == nil && SortOrder(stored) != order {
+			err = fmt.Errorf("%w: kept %q", ErrUnknownOrder, stored)
+		}
+
+		return err
+	})
+	if err != nil {
+		return View{}, fmt.Errorf("keep the Security tab's order: %w", err)
+	}
+
+	view, _, err := s.view(ctx)
+
+	return view, err
+}

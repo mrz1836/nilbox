@@ -11,7 +11,6 @@ import (
 
 	"github.com/mrz1836/nilbox/internal/appdata"
 	"github.com/mrz1836/nilbox/internal/github"
-	"github.com/mrz1836/nilbox/internal/prompts"
 	"github.com/mrz1836/nilbox/internal/testutil"
 )
 
@@ -154,7 +153,7 @@ func TestBootstrapWithoutARunnerStillBuildsEveryService(t *testing.T) {
 
 	all, err := c.Prompts.List(t.Context())
 	require.NoError(t, err)
-	assert.Len(t, all, len(prompts.Starters()))
+	assert.Len(t, all, offStarters(), "every starter but those for security alerts, whose tab is off")
 }
 
 func TestItemStatesAsksWithTheBorrowedToken(t *testing.T) {

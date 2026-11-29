@@ -663,13 +663,15 @@ func (w *engineWaker) Wake() {
 // on a clear on its way to GitHub.
 //
 // The agent sessions hear what came of their items on GitHub (sessionOutcomes), which only
-// the sessions panel reads, and the sheets last what the inbox's own edits changed of the
-// items they keep (sheetOutcomes).
+// the sessions panel reads, the sheets what the inbox's own edits changed of the items they
+// keep (sheetOutcomes), and the Security tab last the pull requests seen merged
+// (securityOutcomes), which it only queues.
 type outcomesFanOut struct {
 	threads  inbox.OutcomeSink
 	engine   engineOutcomes
 	sessions inbox.OutcomeSink
 	sheets   inbox.OutcomeSink
+	security inbox.OutcomeSink
 }
 
 // engineOutcomes is how the fan-out tells Autopilot's engine; *engineWaker is it.
@@ -677,7 +679,8 @@ type engineOutcomes interface {
 	Outcomes(ctx context.Context, outcomes []autopilot.Outcome)
 }
 
-// Settle tells the engine, then the mirror, then the sessions, then the sheets.
+// Settle tells the engine, then the mirror, then the sessions, then the sheets, then the
+// Security tab.
 func (o outcomesFanOut) Settle(ctx context.Context, outcomes []inbox.Outcome) {
 	if o.engine != nil {
 		o.engine.Outcomes(ctx, toEngineOutcomes(outcomes))
@@ -693,6 +696,10 @@ func (o outcomesFanOut) Settle(ctx context.Context, outcomes []inbox.Outcome) {
 
 	if o.sheets != nil {
 		o.sheets.Settle(ctx, outcomes)
+	}
+
+	if o.security != nil {
+		o.security.Settle(ctx, outcomes)
 	}
 }
 

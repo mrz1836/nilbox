@@ -30,4 +30,5 @@ type Notification struct {
 	AutopilotRun     int64
 	AutopilotCreated string
 	OnceKey          string
+	SecurityCard     string
 }

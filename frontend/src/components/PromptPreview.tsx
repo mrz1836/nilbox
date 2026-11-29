@@ -1,20 +1,22 @@
 import { useId, type Ref } from 'react'
 
+import type { AlertChoice } from '../lib/alertPrompts'
 import { formatCount } from '../lib/format'
 import { copyLabel, useCopy } from '../lib/useCopy'
 import type { InboxItem, ItemKind, PromptCheckResult } from '../platform'
 import { quietButtonClass } from './controls'
 import { AlertIcon, CheckIcon, CopyIcon } from './icons'
 
-// PreviewKind is what a preview fills a prompt in for: a pull request, an issue, or a
-// repository, for a prompt for repositories.
-export type PreviewKind = ItemKind | 'repo'
+// PreviewKind is what a preview fills a prompt in for: a pull request, an issue, a
+// repository, for a prompt for repositories, or a security alert, for one for alerts.
+export type PreviewKind = ItemKind | 'repo' | 'alert'
 
 // sampleText names the sample a preview fills a prompt in for when no item is chosen.
 const sampleText: Readonly<Record<PreviewKind, string>> = {
   pr: 'A sample pull request',
   issue: 'A sample issue',
   repo: 'A sample repository',
+  alert: 'A sample alert',
 }
 
 export interface PromptPreviewProps {
@@ -37,6 +39,12 @@ export interface PromptPreviewProps {
   hasErrors: boolean
   // reply marks a review reply, which starts no session: it has no session switches.
   reply?: boolean
+  // alerts are the open security alerts a prompt for alerts covers, offered to preview it
+  // with in place of the items when kind is 'alert'; alertKey is the chosen one, or '' for
+  // a sample, and onAlertChange picks another.
+  alerts?: readonly AlertChoice[]
+  alertKey?: string
+  onAlertChange?: (key: string) => void
   // bodyRef is the filled-in text's scroll region, which the page focuses to scroll it
   // with the keyboard.
   bodyRef?: Ref<HTMLDivElement>
@@ -59,7 +67,8 @@ function sentText(result: PromptCheckResult): string {
 // launch would send it, in a frame like the editor's: the item to fill it in for and the
 // session facts the prompt can test above, the text at the editor's own size, and its
 // length and a copy button below. A review reply shows as the review sheet would fill it
-// in, with no session; a prompt for repositories, for the sample repository.
+// in, with no session; a prompt for repositories, for the sample repository; and a prompt
+// for security alerts, for an open alert it covers, or a sample one.
 export function PromptPreview({
   items,
   itemId,
@@ -73,6 +82,9 @@ export function PromptPreview({
   hasErrors,
   reply = false,
   bodyRef,
+  alerts = [],
+  alertKey = '',
+  onAlertChange,
 }: PromptPreviewProps) {
   const id = useId()
   const noun = reply ? 'reply' : 'prompt'
@@ -86,21 +98,39 @@ export function PromptPreview({
           <label htmlFor={`${id}-item`} className="shrink-0 text-xs font-medium text-muted">
             Preview with
           </label>
-          <select
-            id={`${id}-item`}
-            value={itemId}
-            onChange={(e) => {
-              onItemChange(Number(e.target.value))
-            }}
-            className="min-w-0 flex-1 truncate rounded-md border border-border bg-surface px-2 py-1 text-body"
-          >
-            <option value={0}>{sampleText[kind]}</option>
-            {items.map((item) => (
-              <option key={item.id} value={item.id}>
-                {itemLabel(item)}
-              </option>
-            ))}
-          </select>
+          {kind === 'alert' ? (
+            <select
+              id={`${id}-item`}
+              value={alertKey}
+              onChange={(e) => {
+                onAlertChange?.(e.target.value)
+              }}
+              className="min-w-0 flex-1 truncate rounded-md border border-border bg-surface px-2 py-1 text-body"
+            >
+              <option value="">{sampleText.alert}</option>
+              {alerts.map((a) => (
+                <option key={a.key} value={a.key}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <select
+              id={`${id}-item`}
+              value={itemId}
+              onChange={(e) => {
+                onItemChange(Number(e.target.value))
+              }}
+              className="min-w-0 flex-1 truncate rounded-md border border-border bg-surface px-2 py-1 text-body"
+            >
+              <option value={0}>{sampleText[kind]}</option>
+              {items.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {itemLabel(item)}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
         {!reply && (
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">

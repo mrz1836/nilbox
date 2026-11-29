@@ -24,15 +24,17 @@ func TestSetNotificationBanner(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []notifyprefs.Kind{
 		notifyprefs.KindReviewRequested, notifyprefs.KindWoke, notifyprefs.KindSessionNeedsYou,
-		notifyprefs.KindSessionFinished,
-	}, got.BannersOff, "the sessions' kinds start off")
+		notifyprefs.KindSessionFinished, notifyprefs.KindSecurityHigh, notifyprefs.KindSecurityFixed,
+	}, got.BannersOff, "the sessions' kinds start off, and so do the Security tab's new high alerts and fixes")
 
 	require.NoError(t, testutil.ErrOf(svc.SetNotificationBanner(t.Context(), notifyprefs.KindReviewRequested, true)))
 	require.NoError(t, testutil.ErrOf(svc.SetNotificationBanner(t.Context(), notifyprefs.KindSessionFinished, true)))
 
 	got, err = svc.Get(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, []notifyprefs.Kind{notifyprefs.KindWoke, notifyprefs.KindSessionNeedsYou}, got.BannersOff)
+	assert.Equal(t, []notifyprefs.Kind{
+		notifyprefs.KindWoke, notifyprefs.KindSessionNeedsYou, notifyprefs.KindSecurityHigh, notifyprefs.KindSecurityFixed,
+	}, got.BannersOff)
 
 	stored, err := prefs.New(svc.pool, nil).GetMany(t.Context(), notifyprefs.KeyBannersOff, notifyprefs.KeyBannersOn)
 	require.NoError(t, err)

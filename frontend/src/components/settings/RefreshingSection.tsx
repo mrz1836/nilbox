@@ -76,12 +76,18 @@ export function everyWords(seconds: number): string {
   return seconds === 3600 ? 'Every hour' : `Every ${String(seconds / 3600)} hours`
 }
 
+// securitySweepDefault is how often a fresh database sweeps the Security tab's alerts, in
+// seconds (securityprefs.DefaultSweepInterval), which its select in Settings → Security
+// marks.
+export const securitySweepDefault = 1800
+
 // RefreshingSection holds how often the app reads the inbox, the running checks, the
 // Release page's running checks, the worktrees, and the GitHub notifications again on its
 // own, each a select of the intervals Go offers, saved as soon as it is chosen; what reads
 // them again works its next wait out from the new interval at once. Below them, the switch
 // that has a pull request pushed to from this Mac read again at once. How often the status
-// pages are checked is in Settings → Service status.
+// pages are checked is in Settings → Service status, and how often the Security tab's sweep
+// reads the alerts in Settings → Security, each in its own section.
 export function RefreshingSection({ settings: stored, onSaved }: SectionProps) {
   const id = useId()
   const { settings, save, error } = useSettingsSave(stored, onSaved)

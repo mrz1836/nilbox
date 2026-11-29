@@ -83,6 +83,19 @@ func (r Ref) Key() string {
 	return r.Repo.Key() + "#" + strconv.Itoa(r.Number)
 }
 
+// A repository's launch runs in a task's worktree rather than an item's: an upgrade's,
+// deps-<YYYYMMDD>, or a fix of a security alert's, sec-<slug>-<YYYYMMDD>. The launcher names
+// a task and the worktree maker checks it, each against these limits, so the two never
+// drift apart.
+const (
+	// MaxTaskSlug is the longest slug a fix's task holds, in bytes.
+	MaxTaskSlug = 24
+
+	// MaxTaskBase is the longest task's base name: a fix's, its slug at MaxTaskSlug. The
+	// worktree maker adds -2 up to -99 to a name that is taken.
+	MaxTaskBase = len("sec-") + MaxTaskSlug + len("-YYYYMMDD")
+)
+
 // WorktreeName is the name of the worktree a session on an item runs in: "pr-<n>" for a
 // pull request and "issue-<n>" for an issue. The same item always gets the same name, so
 // launching it again finds its worktree. The coding agent gives a worktree started at a

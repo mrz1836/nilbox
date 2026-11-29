@@ -1,5 +1,6 @@
-import { useEffect, useEffectEvent, useId, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useId, type ReactNode } from 'react'
 
+import { useRowToggle } from '../../lib/rowToggle'
 import { showable } from '../../lib/sessions'
 import { useMutation } from '../../lib/useMutation'
 import { readable, type WorktreeDetailsState } from '../../lib/useWorktreeDetails'
@@ -46,39 +47,6 @@ import {
   WorkCell,
   WorkMark,
 } from './RowCells'
-
-// selectingText reports a click that ends a drag across text, which selects the words
-// rather than acting on the row they're in, as a Release row reads it.
-function selectingText(): boolean {
-  return (window.getSelection()?.toString() ?? '') !== ''
-}
-
-// controls are what a row's click leaves to themselves: its buttons and links, a menu, a
-// dialog, and the cells of its verb, its tools, and its chevron.
-const controls = 'button, a, input, label, select, textarea, dialog, [role="menu"], [data-row-controls]'
-
-// onAControl reports a click on one of a row's controls, or on something rendered out of
-// the row's place (a launch's dialog), whose clicks still bubble through React to the row.
-function onAControl(e: MouseEvent<HTMLElement>): boolean {
-  const target = e.target as Element
-
-  return !e.currentTarget.contains(target) || target.closest(controls) !== null
-}
-
-// menuOpen reports a menu open anywhere in the window, which a press outside it closes: the
-// click that press ends only closes the menu, as on the Mac, and never folds or unfolds the
-// row it lands on.
-function menuOpen(): boolean {
-  return document.querySelector('[role="menu"]') !== null
-}
-
-// neighbor is the chevron of the row step rows after the one whose chevron from is, across
-// every clone on the page, or undefined past either end.
-function neighbor(from: HTMLElement, step: number): HTMLElement | undefined {
-  const toggles = Array.from(document.querySelectorAll<HTMLElement>('[data-worktree-toggle]'))
-
-  return toggles[toggles.indexOf(from) + step]
-}
 
 // Opening is what a row opens: its worktree in the terminal or in Finder, or the terminal
 // tab of the session at work in it, by the session's ID.
@@ -194,9 +162,7 @@ export function WorktreeLine({
     clearOpenError()
   }, [listing])
 
-  // pressedOverMenu records that the row was pressed while a menu was open, which the press
-  // closes; the click it ends then leaves the row as it was.
-  const pressedOverMenu = useRef(false)
+  const toggle = useRowToggle(open, onToggle, 'data-worktree-toggle')
 
   const onTerminal = () => {
     void opener.run('terminal')
@@ -211,27 +177,6 @@ export function WorktreeLine({
   const onShowTerminal = () => {
     if (showable(session)) {
       void opener.run({ session: session.id })
-    }
-  }
-
-  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
-    const unfold = e.key === 'ArrowRight' && !open
-    const fold = e.key === 'ArrowLeft' && open
-
-    if (unfold || fold) {
-      e.preventDefault()
-      onToggle()
-
-      return
-    }
-
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const next = neighbor(e.currentTarget, e.key === 'ArrowDown' ? 1 : -1)
-
-      if (next !== undefined) {
-        e.preventDefault()
-        next.focus()
-      }
     }
   }
 
@@ -268,18 +213,8 @@ export function WorktreeLine({
       <li
         data-open={open || undefined}
         aria-busy={work?.state === 'doing' ? true : undefined}
-        onMouseDown={() => {
-          pressedOverMenu.current = menuOpen()
-        }}
-        onClick={(e) => {
-          const closingMenu = pressedOverMenu.current
-
-          pressedOverMenu.current = false
-
-          if (!closingMenu && !selectingText() && !onAControl(e)) {
-            onToggle()
-          }
-        }}
+        onMouseDown={toggle.row.onMouseDown}
+        onClick={toggle.row.onClick}
         className={work === null || work.state === 'left' ? rowClass : `${rowClass} ${dimClass}`}
       >
         <Edge worktree={worktree} />
@@ -349,7 +284,7 @@ export function WorktreeLine({
             aria-controls={open ? drawerId : undefined}
             aria-label={`${open ? 'Fold' : 'Unfold'} ${rowName}`}
             onClick={onToggle}
-            onKeyDown={onKeyDown}
+            onKeyDown={toggle.onChevronKeyDown}
             className={toolButtonClass}
           >
             <ChevronRightIcon className={`size-3.5 motion-safe:transition-transform ${open ? 'rotate-90' : ''}`} />

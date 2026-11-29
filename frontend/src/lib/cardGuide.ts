@@ -45,6 +45,7 @@ const guideAgent: AgentInfo = {
   signInArgs: [],
   keyEnv: [],
   loginArgs: [],
+  provider: '',
   statusPart: '',
   background: {
     background: false,

@@ -66,6 +66,11 @@ export interface MenuButtonProps {
   header?: ReactNode | ((close: () => void) => ReactNode)
   // panelClassName sizes the menu: by default it is at least 13rem wide.
   panelClassName?: string
+  // disabled turns the button off, as a split control's ▾ is while nothing can launch.
+  disabled?: boolean
+  // boxClassName lays out the box around the button and its menu, as a split control's
+  // last part stretches it to the control's height (flex).
+  boxClassName?: string
 }
 
 // noItems is a closed menu's items.
@@ -334,6 +339,8 @@ export function MenuButton({
   heading,
   header,
   panelClassName = 'min-w-52',
+  disabled = false,
+  boxClassName = '',
 }: MenuButtonProps) {
   const id = useId()
   const menuRef = useRef<HTMLDivElement>(null)
@@ -391,7 +398,7 @@ export function MenuButton({
   }
 
   return (
-    <div className="relative">
+    <div className={boxClassName === '' ? 'relative' : `relative ${boxClassName}`}>
       <button
         ref={triggerRef}
         type="button"
@@ -400,6 +407,7 @@ export function MenuButton({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
+        disabled={disabled}
         onClick={toggle}
         onKeyDown={onTriggerKeyDown}
         className={className}

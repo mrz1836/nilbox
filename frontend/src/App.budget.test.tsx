@@ -42,6 +42,7 @@ describe('App’s API budget', () => {
       runStarted: '',
       notificationId: 12,
       autopilot: autopilotTarget(),
+      security: '',
     })
 
     expect(await screen.findByRole('dialog', { name: 'API budget' })).toBeInTheDocument()

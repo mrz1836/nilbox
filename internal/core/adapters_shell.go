@@ -10,6 +10,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/periodic"
 	"github.com/mrz1836/nilbox/internal/prefs"
+	"github.com/mrz1836/nilbox/internal/prompts"
 	"github.com/mrz1836/nilbox/internal/sessions"
 	"github.com/mrz1836/nilbox/internal/settings"
 	"github.com/mrz1836/nilbox/internal/setup"
@@ -79,9 +80,14 @@ func (s ShellSettings) TextSize(ctx context.Context) (settings.TextSize, error) 
 // update's check follows the new choice at once, and the window hears the update changed.
 // An event.AutopilotChanged stays in Go as well: Autopilot's engine runs a cycle under the
 // new settings, and the shell and the window hear Autopilot changed, so the menu bar's
-// Pause row follows a change made anywhere, in a copy that doesn't hold the engine too. The
-// watcher, the finder, the Release page, the mirror, the status check,
-// the update's check, and the engine are set once, before any setting can change.
+// Pause row follows a change made anywhere, in a copy that doesn't hold the engine too. So
+// does an event.SecurityChanged: the Security tab's sweep runs at once when its switch was
+// turned on, stops when it was turned off, and otherwise follows the new settings, and the
+// starter prompts for security alerts are added once it is on, before the setter returns;
+// and an
+// event.RepoRulesChanged reaches the Security tab too, which follows the new rules. The
+// watcher, the finder, the Release page, the mirror, the status check, the update's check,
+// the engine, and the sweep are set once, before any setting can change.
 type followSwitch struct {
 	sink        event.Sink
 	watcher     *sessions.Watcher
@@ -92,6 +98,42 @@ type followSwitch struct {
 	statusRules rulesFollower
 	updates     waker
 	autopilot   waker
+	security    securityFollower
+
+	// securityPrompts adds the starter prompts for security alerts once the Security tab is
+	// on; set once the prompt library is built, before any setting can change.
+	securityPrompts securityStarters
+}
+
+// securityStarters adds the starter prompts for security alerts, which wait for the
+// Security tab: securityPrompts.
+type securityStarters interface {
+	SecurityOn()
+}
+
+// securityPrompts adds the starter prompts for security alerts the library left out while
+// the Security tab was off, once it is on (prompts.SeedSecurity), and writes the library's
+// copy when it added any. A failure is logged: the next start, with the tab on, adds them.
+type securityPrompts struct {
+	prompts *prompts.Service
+	logger  *slog.Logger
+}
+
+// SecurityOn adds the starters for security alerts the library hasn't been given.
+func (p securityPrompts) SecurityOn() {
+	ctx := context.Background()
+
+	if err := prompts.SeedSecurity(ctx, p.prompts); err != nil {
+		p.logger.WarnContext(ctx, "could not add the starter prompts for security alerts", "error", err)
+	}
+}
+
+// securityFollower hears the Security tab's settings as stored, that the pinned and muted
+// repositories changed, and that the agent sessions changed: *secalerts.Sweeper.
+type securityFollower interface {
+	SettingsChanged(enabled bool)
+	RulesChanged()
+	SessionsChanged()
 }
 
 // rulesFollower hears that the user changed rules it follows: the pinned and muted
@@ -115,7 +157,8 @@ type waker interface {
 	Wake()
 }
 
-// Emit passes e on, waking the watcher first for an event.SessionsUpdated, turns an
+// Emit passes e on, waking the watcher first for an event.SessionsUpdated and telling the
+// Security tab's sweeper, which follows its fixes' sessions, turns an
 // event.IntegrationsChanged into a wake of the tool finder or an event.ToolsUpdated, an
 // event.RepoRulesChanged into an event.InboxUpdated and a word to the Release page, an
 // event.ThreadRulesChanged into a word to the mirror of the GitHub notifications, an
@@ -134,9 +177,7 @@ func (f *followSwitch) Emit(e event.Event) {
 
 		return
 	case event.SessionsUpdated:
-		if f.watcher != nil {
-			f.watcher.Wake()
-		}
+		f.followSessions()
 	case event.IntegrationsChanged:
 		if e.CopyChosen && f.tools != nil {
 			f.tools.Wake()
@@ -152,23 +193,36 @@ func (f *followSwitch) Emit(e event.Event) {
 	f.sink.Emit(e)
 }
 
+// followSessions wakes the watcher, and tells the Security tab's sweeper, which follows its
+// fixes' sessions, that the agent sessions changed.
+func (f *followSwitch) followSessions() {
+	if f.watcher != nil {
+		f.watcher.Wake()
+	}
+
+	if f.security != nil {
+		f.security.SessionsChanged()
+	}
+}
+
 // followRules passes a change of rules, or of what to do with a new version, on to what
 // follows them, and reports whether e was one; none reaches the window as it is.
 func (f *followSwitch) followRules(e event.Event) bool {
-	switch e.(type) {
+	switch e := e.(type) {
 	case event.ThreadRulesChanged:
 		tellRulesChanged(f.threadRules)
 	case event.StatusRulesChanged:
 		tellRulesChanged(f.statusRules)
 	case event.RepoRulesChanged:
-		f.sink.Emit(event.InboxUpdated{})
-		tellRulesChanged(f.releases)
+		f.followRepoRules()
 	case event.UpdatesChanged:
 		if f.updates != nil {
 			f.updates.Wake()
 		}
 
 		f.sink.Emit(event.UpdatesUpdated{})
+	case event.SecurityChanged:
+		f.followSecurity(e.Enabled)
 	case event.AutopilotChanged:
 		if f.autopilot != nil {
 			f.autopilot.Wake()
@@ -182,6 +236,31 @@ func (f *followSwitch) followRules(e event.Event) bool {
 	}
 
 	return true
+}
+
+// followSecurity passes a change of the Security tab's settings on, the switch as stored
+// being enabled: the starter prompts for security alerts are added once it is on, and the
+// sweep follows the new settings.
+func (f *followSwitch) followSecurity(enabled bool) {
+	if enabled && f.securityPrompts != nil {
+		f.securityPrompts.SecurityOn()
+	}
+
+	if f.security != nil {
+		f.security.SettingsChanged(enabled)
+	}
+}
+
+// followRepoRules passes a change of the pinned and muted repositories on: the window and
+// the menu bar hear the inbox changed, the Release page regroups, and the Security tab
+// follows the new set.
+func (f *followSwitch) followRepoRules() {
+	f.sink.Emit(event.InboxUpdated{})
+	tellRulesChanged(f.releases)
+
+	if f.security != nil {
+		f.security.RulesChanged()
+	}
 }
 
 // refreshEvery says how often the app reads kind again on its own, as the settings say

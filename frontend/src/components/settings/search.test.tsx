@@ -12,6 +12,7 @@ import {
   settings,
   updateStatus,
 } from '../../test/fixtures'
+import type { Settings } from '../../platform'
 import { updateOf } from '../../test/query'
 import { SettingsView } from '../SettingsView'
 import { SettingMatch } from './match'
@@ -24,10 +25,15 @@ vi.mock('../../platform', () => import('../../test/platform').then((fake) => fak
 // and the templates' rows render once per fixture agent.
 const exemptions: Readonly<Partial<Record<SettingsSection, Readonly<Record<string, string>>>>> = {}
 
+// securityOn is stored with Security alerts (beta) on, which shows its banner switches.
+function securityOn(stored: Settings): Settings {
+  return { ...stored, security: { ...stored.security, enabled: true } }
+}
+
 // shownLabels renders a section of the settings page with the shared fixtures, Autopilot
-// (beta) on unless stored says otherwise, and lists the labels of the rows it marks for
-// "Find a setting".
-async function shownLabels(section: SettingsSection, stored = settings()): Promise<string[]> {
+// (beta) and Security alerts (beta) on unless stored says otherwise, and lists the labels
+// of the rows it marks for "Find a setting".
+async function shownLabels(section: SettingsSection, stored = securityOn(settings())): Promise<string[]> {
   const view = render(
     <SettingsView
       initialSection={section}
@@ -95,10 +101,17 @@ describe('the settings index', () => {
   })
 
   it('marks exactly the entries Autopilot (beta) off leaves out', async () => {
-    const shown = await shownLabels('notifications', autopilotOff())
+    const shown = await shownLabels('notifications', securityOn(autopilotOff()))
 
     expect(shown).toEqual(settingsIndex.notifications.filter((e) => e.autopilot !== true).map((e) => e.label))
     expect(settingsIndex.notifications.some((e) => e.autopilot === true)).toBe(true)
+  })
+
+  it('marks exactly the entries Security alerts (beta) off leaves out', async () => {
+    const shown = await shownLabels('notifications', settings())
+
+    expect(shown).toEqual(settingsIndex.notifications.filter((e) => e.security !== true).map((e) => e.label))
+    expect(settingsIndex.notifications.some((e) => e.security === true)).toBe(true)
   })
 })
 

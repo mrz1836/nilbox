@@ -1,4 +1,4 @@
-import { use, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
+import { use, useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from 'react'
 
 import { rowAutopilot } from '../lib/autopilot'
 import { formatCount } from '../lib/format'
@@ -12,12 +12,12 @@ import { worktreeOf } from '../lib/itemWorktrees'
 import { sessionsOf } from '../lib/sessions'
 import type { AgentSession, InboxItem, ItemResolution, ListKind, ListSort, Worktree } from '../platform'
 import { AutopilotRowsContext } from './autopilot/AutopilotChip'
-import { iconButtonClass, inkLinkClass, quietButtonClass, Segmented } from './controls'
+import { iconButtonClass, inkLinkClass, quietButtonClass, Segmented, smallButtonClass } from './controls'
 import { ArchiveIcon, ChevronDownIcon, ClockIcon, MuteIcon } from './icons'
 import type { EditActions } from './ItemMenu'
 import { ItemRow } from './ItemRow'
 import { ListSortControl } from './ListSortControl'
-import { TabPanel, tabPanelId, Tabs } from './Tabs'
+import { TabPanel, tabPanelId, Tabs, type TabItem } from './Tabs'
 import type { TriageActions } from './TriageControls'
 
 // Reveal asks the inbox to show an item: its list opens at the item's tab, and its row
@@ -64,6 +64,147 @@ function emptyText(tab: TriageTab, title: string): string {
 // header about 47rem at every text size. The tabs keep their names for assistive tech and
 // as their tooltips.
 const compactLabel = '@max-[60rem]:sr-only'
+
+// setAsideIcons are the marks of the tabs a list sets items aside in.
+const setAsideIcons = {
+  Snoozed: <ClockIcon className="size-3.5" />,
+  Dismissed: <ArchiveIcon className="size-3.5" />,
+  Muted: <MuteIcon className="size-3.5" />,
+} as const
+
+// setAsideTab is a tab a list sets items aside in, after the list's own: Snoozed (a
+// clock), Dismissed, or Muted, its count while it holds something, written as the list's
+// own tab writes its count (countText), its words hidden where the header is narrow
+// (compactLabel), and its count drawn as a filter's while one is on.
+export function setAsideTab<T extends string>(
+  value: T,
+  label: keyof typeof setAsideIcons,
+  count: number,
+  filtered: boolean,
+): TabItem<T> {
+  return {
+    value,
+    label,
+    count: count > 0 ? String(count) : '',
+    icon: setAsideIcons[label],
+    labelClassName: compactLabel,
+    title: label,
+    filtered,
+  }
+}
+
+// listFrameClass is a list's frame: its tabs over its cards, in one bordered surface.
+export const listFrameClass = 'rounded-lg border border-border bg-surface'
+
+export interface ListHeaderProps<T extends string> {
+  // baseId ties the tabs to the list's TabPanel; title names them.
+  baseId: string
+  title: string
+  tabs: readonly TabItem<T>[]
+  value: T
+  onChange: (tab: T) => void
+  // collapsed leaves off the rule under the header, which the list then ends with.
+  collapsed?: boolean
+  // children are the header's controls at its right: the kind, the sort, the toggle.
+  children?: ReactNode
+}
+
+// ListHeader is a list's header: its tabs, the list's own first, then the tabs it sets
+// items aside in (setAsideTab), and its controls at the right. The inbox's lists and the
+// Security tab's alerts are headed by it.
+export function ListHeader<T extends string>({
+  baseId,
+  title,
+  tabs,
+  value,
+  onChange,
+  collapsed = false,
+  children,
+}: ListHeaderProps<T>) {
+  return (
+    <div className={`@container flex items-center gap-1 px-1.5 ${collapsed ? '' : 'border-b border-border'}`}>
+      <Tabs
+        baseId={baseId}
+        label={title}
+        value={value}
+        onChange={onChange}
+        tabs={tabs}
+        className="flex flex-1 items-center gap-1"
+        tabClassName="pt-2.5"
+      />
+      {children}
+    </div>
+  )
+}
+
+// ListNote is what a list's tab says in place of its cards: that it is empty, and what
+// comes there.
+export function ListNote({ children }: { children: ReactNode }) {
+  return <p className="px-4 py-3 text-sm text-muted">{children}</p>
+}
+
+// Elsewhere is another tab that holds matches of the filter, for a tab that holds none.
+export interface Elsewhere<T extends string> {
+  tab: T
+  name: string
+  count: number
+}
+
+// NoMatchesHere says a tab holds no match of the filter, and points to the tabs that do
+// ("2 in Snoozed"), each a click away.
+export function NoMatchesHere<T extends string>({
+  elsewhere,
+  onSelect,
+}: {
+  elsewhere: readonly Elsewhere<T>[]
+  onSelect: (tab: T) => void
+}) {
+  return (
+    <p className="flex flex-wrap items-center gap-x-1.5 px-4 py-3 text-sm text-muted">
+      No matches here
+      {elsewhere.map((t) => (
+        <span key={t.tab} className="flex items-center gap-1.5">
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={() => {
+              onSelect(t.tab)
+            }}
+            className={`${inkLinkClass} font-medium`}
+          >
+            {formatCount(t.count)} in {t.name}
+          </button>
+        </span>
+      ))}
+    </p>
+  )
+}
+
+// NoMatches says that nothing a page lists matches the query, what the filter looks at
+// (children), and offers to clear it. It sits at the top, where the eye already is.
+export function NoMatches({
+  query,
+  onClear,
+  children,
+}: {
+  query: string
+  onClear: (() => void) | undefined
+  children: ReactNode
+}) {
+  return (
+    <div className="flex items-start gap-4 rounded-lg border border-border bg-surface px-4 py-3">
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium">No items match “{query.trim()}”</p>
+        <p className="mt-0.5 text-xs text-muted">{children}</p>
+      </div>
+      {onClear !== undefined && (
+        <button type="button" onClick={onClear} className={`${smallButtonClass} shrink-0`}>
+          Clear filter
+        </button>
+      )}
+    </div>
+  )
+}
 
 // kindWords name the items a list shows only one kind of, for its empty tab.
 const kindWords: Readonly<Record<Exclude<ListKind, 'all'>, string>> = {
@@ -257,7 +398,6 @@ export function ListSection({
     }
   }
 
-  const hiddenCount = (n: number) => (n > 0 ? String(n) : '')
   const listCount =
     filtering || narrowed
       ? `${formatCount(ofKind(shown.inbox, order.kind).length)} of ${formatCount(triaged.inbox.length)}`
@@ -268,47 +408,21 @@ export function ListSection({
       ref={sectionRef}
       aria-label={title}
       hidden={empty || (filtering && triageTabs.every((t) => matched[t].length === 0))}
-      className="rounded-lg border border-border bg-surface"
+      className={listFrameClass}
     >
-      <div className={`@container flex items-center gap-1 px-1.5 ${collapsed ? '' : 'border-b border-border'}`}>
-        <Tabs
-          baseId={id}
-          label={title}
-          value={tab}
-          onChange={select}
-          tabs={[
-            { value: 'inbox', label: title, count: listCount, strong: true, filtered: filtering || narrowed },
-            {
-              value: 'snoozed',
-              label: 'Snoozed',
-              count: hiddenCount(shown.snoozed.length),
-              icon: <ClockIcon className="size-3.5" />,
-              labelClassName: compactLabel,
-              title: 'Snoozed',
-              filtered: filtering,
-            },
-            {
-              value: 'dismissed',
-              label: 'Dismissed',
-              count: hiddenCount(shown.dismissed.length),
-              icon: <ArchiveIcon className="size-3.5" />,
-              labelClassName: compactLabel,
-              title: 'Dismissed',
-              filtered: filtering,
-            },
-            {
-              value: 'muted',
-              label: 'Muted',
-              count: hiddenCount(shown.muted.length),
-              icon: <MuteIcon className="size-3.5" />,
-              labelClassName: compactLabel,
-              title: 'Muted',
-              filtered: filtering,
-            },
-          ]}
-          className="flex flex-1 items-center gap-1"
-          tabClassName="pt-2.5"
-        />
+      <ListHeader
+        baseId={id}
+        title={title}
+        value={tab}
+        onChange={select}
+        collapsed={collapsed}
+        tabs={[
+          { value: 'inbox', label: title, count: listCount, strong: true, filtered: filtering || narrowed },
+          setAsideTab<TriageTab>('snoozed', 'Snoozed', shown.snoozed.length, filtering),
+          setAsideTab<TriageTab>('dismissed', 'Dismissed', shown.dismissed.length, filtering),
+          setAsideTab<TriageTab>('muted', 'Muted', shown.muted.length, filtering),
+        ]}
+      >
         {kindable && (
           <Segmented<ListKind>
             label={`Show in ${title}`}
@@ -351,26 +465,13 @@ export function ListSection({
             <ChevronDownIcon className={`size-4 transition-transform ${collapsed ? '-rotate-90' : ''}`} />
           </button>
         )}
-      </div>
+      </ListHeader>
       <TabPanel ref={panelRef} baseId={id} value={tab} hidden={collapsed}>
         {collapsed ? null : items.length === 0 && filtering ? (
-          <p className="flex flex-wrap items-center gap-x-1.5 px-4 py-3 text-sm text-muted">
-            No matches here
-            {elsewhere.map((t) => (
-              <span key={t} className="flex items-center gap-1.5">
-                <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    select(t)
-                  }}
-                  className={`${inkLinkClass} font-medium`}
-                >
-                  {formatCount(matched[t].length)} in {tabNames[t]}
-                </button>
-              </span>
-            ))}
-          </p>
+          <NoMatchesHere
+            elsewhere={elsewhere.map((t) => ({ tab: t, name: tabNames[t], count: matched[t].length }))}
+            onSelect={select}
+          />
         ) : items.length === 0 && tab === 'inbox' && order.kind !== 'all' ? (
           <p className="flex flex-wrap items-center gap-x-1.5 px-4 py-3 text-sm text-muted">
             No {kindWords[order.kind]} here.
@@ -385,7 +486,7 @@ export function ListSection({
             </button>
           </p>
         ) : items.length === 0 ? (
-          <p className="px-4 py-3 text-sm text-muted">{emptyText(tab, title)}</p>
+          <ListNote>{emptyText(tab, title)}</ListNote>
         ) : (
           <ul className="@container">
             {items.map((item) => (

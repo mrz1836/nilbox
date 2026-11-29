@@ -23,6 +23,7 @@ export type SettingsSection =
   | 'cards'
   | 'reviewing'
   | 'autopilot'
+  | 'security'
   | 'launching'
   | 'worktrees'
   | 'profiles'
@@ -43,37 +44,43 @@ export interface SectionGroup {
 
 // sectionGroups is the sidebar, in the order the app is used: the settings of the whole
 // app, then the inbox's, then Autopilot's, which acts on the inbox's items, then the
-// agents' in the order they are set up (where the clones live, the profiles a launch runs
-// with, the launch itself and what it trusts, and the worktrees it leaves behind), then
-// the tools, then what is still being built (Labs), and last the setup as a whole, kept in
-// a backup, and About. Autopilot's group shows only while Autopilot (beta) is on (Hidden).
+// Security tab's, as the tabs follow one another, then the agents' in the order they are
+// set up (where the clones live, the profiles a launch runs with, the launch itself and
+// what it trusts, and the worktrees it leaves behind), then the tools, then what is still
+// being built (Labs), and last the setup as a whole, kept in a backup, and About.
+// Autopilot's group shows only while Autopilot (beta) is on, and the Security tab's while
+// Security alerts (beta) is (Hidden).
 export const sectionGroups: readonly SectionGroup[] = [
   { heading: '', sections: ['account', 'appearance', 'notifications', 'github', 'refreshing', 'status'] },
   { heading: 'Inbox', sections: ['snoozing', 'cards', 'reviewing'] },
   { heading: 'Autopilot', sections: ['autopilot'] },
+  { heading: 'Security', sections: ['security'] },
   { heading: 'Agents', sections: ['repositories', 'profiles', 'launching', 'trust', 'files', 'worktrees'] },
   { heading: 'Tools', sections: ['integrations'] },
   { heading: '', sections: ['labs', 'backup', 'about'] },
 ]
 
 // Hidden says which settings that come and go the window leaves out now: Autopilot's
-// section, and its banner switches in Notifications, while Autopilot (beta) is off.
+// section, and its banner switches in Notifications, while Autopilot (beta) is off, and the
+// Security tab's section, banner switches, and default prompts while Security alerts (beta)
+// is off.
 export interface Hidden {
   autopilot: boolean
+  security: boolean
 }
 
-// hiddenOf is what the settings hide: Autopilot's settings while it is off, and while the
-// settings load, since a fresh install has it off.
-export function hiddenOf(settings: { autopilot: { enabled: boolean } } | null): Hidden {
-  return { autopilot: settings?.autopilot.enabled !== true }
+// hiddenOf is what the settings hide: Autopilot's settings while it is off, the Security
+// tab's while it is, and both while the settings load, since a fresh install has them off.
+export function hiddenOf(settings: { autopilot: { enabled: boolean }; security: { enabled: boolean } } | null): Hidden {
+  return { autopilot: settings?.autopilot.enabled !== true, security: settings?.security.enabled !== true }
 }
 
 // nothingHidden hides no setting.
-const nothingHidden: Hidden = { autopilot: false }
+const nothingHidden: Hidden = { autopilot: false, security: false }
 
 // shownSection reports whether the settings page shows section, as hidden says.
 export function shownSection(section: SettingsSection, hidden: Hidden = nothingHidden): boolean {
-  return !(hidden.autopilot && section === 'autopilot')
+  return !(hidden.autopilot && section === 'autopilot') && !(hidden.security && section === 'security')
 }
 
 // sectionOrder is the sidebar's order, its headings aside.
@@ -125,6 +132,11 @@ export const sectionInfo: Readonly<Record<SettingsSection, { label: string; desc
     label: 'Autopilot',
     description:
       'Pause Autopilot, the mode new routines start in, the limits every routine keeps to, whether routines merge your own pull requests past the rules, how long its history is kept, and the Claude Code that Describe it runs.',
+  },
+  security: {
+    label: 'Security',
+    description:
+      'How often the Security tab reads your repositories’ alerts, whether it reads the generic secrets, what the last sweep read and what it couldn’t, and where its banners and prompts are set.',
   },
   launching: {
     label: 'Launching',
@@ -187,6 +199,9 @@ export interface SettingEntry {
   // autopilot marks one of Autopilot's settings outside its own section, which shows, as
   // that section does, only while Autopilot (beta) is on.
   autopilot?: boolean
+  // security marks one of the Security tab's settings, which shows only while Security
+  // alerts (beta) is on.
+  security?: boolean
 }
 
 // agentNames are the coding agents' names, as their rows' labels hold them, and as people
@@ -198,18 +213,37 @@ const agentNames = ['Claude', 'Claude Code', 'Codex']
 const agents: Readonly<Record<string, readonly string[]>> = { Claude: ['Claude Code'], Codex: [] }
 
 // BannerGroup is one of the groups Settings → Notifications lists the banner switches in.
-type BannerGroup = 'inbox' | 'autopilot' | 'session'
+type BannerGroup = 'inbox' | 'autopilot' | 'security' | 'session'
+
+// groupOf is the group a kind's switch is listed in.
+function groupOf(k: (typeof notificationKinds)[number]): BannerGroup {
+  if (k.session === true) {
+    return 'session'
+  }
+
+  if (k.autopilot === true) {
+    return 'autopilot'
+  }
+
+  return k.security === true ? 'security' : 'inbox'
+}
 
 // banner is each switch of a group of notification kinds, under its label; Autopilot's are
-// found by Autopilot's name and its routines too, and only while Autopilot is on.
+// found by Autopilot's name and its routines too, and only while Autopilot is on, and the
+// Security tab's by its alerts, only while it is on.
 function banner(group: BannerGroup): SettingEntry[] {
   return notificationKinds
-    .filter((k) => (k.session === true ? 'session' : k.autopilot === true ? 'autopilot' : 'inbox') === group)
-    .map((k) =>
-      group === 'autopilot'
-        ? { label: k.label, keywords: [k.title, 'banner', 'notify', 'Autopilot', 'routine'], autopilot: true }
-        : { label: k.label, keywords: [k.title, 'banner', 'notify'] },
-    )
+    .filter((k) => groupOf(k) === group)
+    .map((k) => {
+      switch (group) {
+        case 'autopilot':
+          return { label: k.label, keywords: [k.title, 'banner', 'notify', 'Autopilot', 'routine'], autopilot: true }
+        case 'security':
+          return { label: k.label, keywords: [k.title, 'banner', 'notify', 'security', 'alert'], security: true }
+        default:
+          return { label: k.label, keywords: [k.title, 'banner', 'notify'] }
+      }
+    })
 }
 
 // settingsIndex lists each section's settings in the order the section shows them, with
@@ -253,6 +287,12 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
     { label: 'Test', keywords: ['test notification', 'send a test', 'sample banner', 'permission'] },
     { label: 'Autopilot', keywords: ['Autopilot banners', 'routines', 'notices'], autopilot: true },
     ...banner('autopilot'),
+    {
+      label: 'Security alerts',
+      keywords: ['security banners', 'leaked secret', 'Dependabot', 'code scanning'],
+      security: true,
+    },
+    ...banner('security'),
     { label: 'Agent sessions', keywords: ['session banners', ...agentNames] },
     ...banner('session'),
   ],
@@ -498,6 +538,38 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
       keywords: ['engine', 'heartbeat', 'cycle', 'last run', 'nothing happens', 'another copy', 'status'],
     },
   ],
+  // How often it sweeps and Generic secrets, what the last sweep read with Check now, what
+  // it couldn't read, and the links to its banners and default prompts.
+  security: [
+    {
+      label: 'Check every',
+      keywords: [
+        'sweep',
+        'interval',
+        'how often',
+        'refresh',
+        'Refreshing',
+        'Dependabot',
+        'code scanning',
+        'API budget',
+      ],
+    },
+    {
+      label: 'Generic secrets',
+      keywords: ['password', 'generic API key', 'high entropy', 'secret scanning', 'leaked secret'],
+    },
+    {
+      label: 'Last sweep',
+      keywords: ['Check now', 'sweep', 'read', 'progress', 'scope', 'gh auth refresh', 'security_events', 'learned'],
+    },
+    {
+      label: 'What it couldn’t read',
+      keywords: ['unreadable', 'refused', 'failed', 'admins', 'hidden warnings', 'notices', 'not found', 'scope'],
+    },
+    { label: 'Banners and prompts', keywords: ['Notifications', 'Launching', 'elsewhere'] },
+    { label: 'Banners', keywords: ['notifications', 'leaked secret', 'critical', 'notify'] },
+    { label: 'Prompts', keywords: ['default prompt', 'Fix security alert', 'Launching', 'Remove leaked secret'] },
+  ],
   launching: [
     { label: 'Terminal', keywords: ['iTerm2', 'Warp', 'terminal app', 'open sessions in'] },
     { label: 'Default agent', keywords: ['coding agent', ...agentNames] },
@@ -523,6 +595,21 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
     {
       label: 'Prompt when you’re asked to review again',
       keywords: ['situation prompt', 'Re-review', 'pushed since your review', 're-requested', 'default prompt'],
+    },
+    {
+      label: 'Prompt for Dependabot alerts',
+      keywords: ['security alert', 'Fix security alert', 'vulnerability', 'advisory', 'default prompt'],
+      security: true,
+    },
+    {
+      label: 'Prompt for code scanning alerts',
+      keywords: ['security alert', 'Fix code scanning', 'CodeQL', 'default prompt'],
+      security: true,
+    },
+    {
+      label: 'Prompt for leaked secrets',
+      keywords: ['security alert', 'Remove leaked secret', 'secret scanning', 'default prompt'],
+      security: true,
     },
     { label: 'Start in a worktree', keywords: ['worktree default', 'git worktree'] },
     { label: 'Follow agent sessions', keywords: ['session status', 'transcript', 'working', 'waiting'] },
@@ -676,6 +763,10 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
       label: 'Autopilot (beta)',
       keywords: ['Autopilot', 'beta', 'experimental', 'preview', 'early access', 'routines', 'turn on', 'automation'],
     },
+    {
+      label: 'Security alerts (beta)',
+      keywords: ['Security tab', 'Dependabot', 'code scanning', 'CodeQL', 'secret scanning', 'leaked secret', 'beta'],
+    },
   ],
   backup: [
     {
@@ -815,7 +906,11 @@ function rowMatches(terms: readonly Term[], found: readonly Indexed[], section: 
 
 // shownEntry reports whether the settings page shows an entry of section, as hidden says.
 function shownEntry({ section, entry }: Indexed, hidden: Hidden): boolean {
-  return shownSection(section, hidden) && !(hidden.autopilot && entry.autopilot === true)
+  return (
+    shownSection(section, hidden) &&
+    !(hidden.autopilot && entry.autopilot === true) &&
+    !(hidden.security && entry.security === true)
+  )
 }
 
 // matchSettings finds the settings a query names, among those hidden leaves shown (all of

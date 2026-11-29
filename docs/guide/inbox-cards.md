@@ -38,8 +38,10 @@ Cards** can make every card one line instead (**Compact cards**, below).
   **assigned** when it is assigned to you, in either list), and how long ago it last changed. Then, only when there is something to say, one
   risk chip for who opened it and the [sensitive files](sensitive-files.md) it changes (such as
   **Outside · Workflows**, or **Untrusted bot · Not all files checked**; click it for the
-  files), a link to the item GitHub ties it to (see **An issue and its fix**, below), the
-  routine's ⚡ chip, and a worktree chip when the item's worktree, as the
+  files), the 🛡 chip of a pull request that relates to a security alert, while the
+  [Security tab](security-alerts.md#the-chip-on-pull-requests) is on (**GHSA-xxxx-xxxx-xxxx ·
+  high**, which opens its card), a link to the item GitHub ties it to (see **An issue and its
+  fix**, below), the routine's ⚡ chip, and a worktree chip when the item's worktree, as the
   [Worktrees view](worktrees-view.md) last listed it, has uncommitted changes or a session
   running in it (hover it for the worktree's path). The card says nothing of your
   [notifications on GitHub](github-notifications.md): the toolbar's GitHub button lists them.
@@ -170,8 +172,8 @@ dimmed; the title and number, the labels as up to six dots in their colors (hove
 names; hidden labels stay hidden), the link to an issue's fix or a pull request's issue, the pin,
 and the unread dot; the story as a chip tinted with the edge's color (in the Snoozed and Dismissed
 tabs, when it comes back or was dismissed, then where it stands); the risk as its shield alone
-(hover it for who opened it and the sensitive files); the track as three dots, filled for a tick, a
-cross, or ↻, half-filled for runs held, pinging while checks run, dashed while a step waits and
+(hover it for who opened it and the sensitive files), and beside it a security alert's shield
+while one relates; the track as three dots, filled for a tick, a cross, or ↻, half-filled for runs held, pinging while checks run, dashed while a step waits and
 dotted with nothing yet to say (hover them for the three sentences), or for an issue a ring of its
 sub-issues done, else a dot in its project status's color; the size grade, or an issue's priority or
 size; how long ago it last changed; and your next move as words in the edge's color, filled while

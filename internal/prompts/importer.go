@@ -109,7 +109,8 @@ type planned struct {
 func (p planned) stored() Prompt {
 	out := Prompt{
 		UUID: p.Prompt.UUID, Name: p.Prompt.Name, Nickname: p.Nickname, AppliesTo: p.Prompt.AppliesTo,
-		Body: p.Prompt.Body, Purpose: purposeOf(p.Prompt.Purpose), ReplyAction: p.Prompt.Action,
+		AlertKinds: alertKindsOf(p.Prompt.Purpose, p.Prompt.AppliesTo, p.Prompt.AlertKinds),
+		Body:       p.Prompt.Body, Purpose: purposeOf(p.Prompt.Purpose), ReplyAction: p.Prompt.Action,
 		Models: agent.CloneModels(p.Prompt.Models), Effort: p.Prompt.Effort, PlanMode: p.Prompt.PlanMode,
 		Worktree: p.Prompt.Worktree, ExtraArgs: agent.CloneArgs(p.Prompt.ExtraArgs),
 	}
@@ -231,15 +232,16 @@ func (pl *planner) replaceable(p BundlePrompt) (int, bool) {
 }
 
 // takesPlace reports whether p can be saved over the stored prompt q, used as usage says:
-// p applies to every kind of item q is a default for and can be every default reply q is,
-// and it makes q no prompt for repositories while a routine runs q, as the editor refuses
-// that switch.
+// p applies to every kind of item q is a default for, can be every default reply q is, and
+// covers every kind of security alert q is the default for, and it makes q no prompt for
+// repositories or for alerts while a routine runs q, as the editor refuses that switch.
 func takesPlace(p BundlePrompt, q Prompt, usage Usage) bool {
 	covers := !slices.ContainsFunc(usage.Kinds, func(k item.Kind) bool { return !p.AppliesTo.Covers(k) })
 	fits := !slices.ContainsFunc(usage.Replies, func(s ReplySlot) bool { return !s.takes(p.Purpose, p.Action, p.AppliesTo) })
-	switches := p.AppliesTo == AppliesToRepo && q.AppliesTo != AppliesToRepo && len(usage.Routines) > 0
+	alerts := !slices.ContainsFunc(usage.Alerts, func(k AlertKind) bool { return !bundledAsPrompt(p).CoversAlert(k) })
+	switches := !p.AppliesTo.coversItems() && q.AppliesTo.coversItems() && len(usage.Routines) > 0
 
-	return covers && fits && !switches
+	return covers && fits && alerts && !switches
 }
 
 // hasStarter reports whether the library holds a prompt from the starter key.
@@ -316,7 +318,7 @@ func cleanImport(in BundlePrompt) (BundlePrompt, []string) {
 	p.Purpose, p.Action = PurposeAgent, ""
 
 	switch p.AppliesTo {
-	case AppliesToPR, AppliesToIssue, AppliesToAny, AppliesToRepo:
+	case AppliesToPR, AppliesToIssue, AppliesToAny, AppliesToRepo, AppliesToAlert:
 	default:
 		p.AppliesTo = AppliesToAny
 
@@ -324,6 +326,9 @@ func cleanImport(in BundlePrompt) (BundlePrompt, []string) {
 	}
 
 	var settingNotes []string
+
+	p.AlertKinds, settingNotes = cleanImportKinds(p.AppliesTo, p.AlertKinds)
+	notes = append(notes, settingNotes...)
 
 	p.Models, p.ExtraArgs, settingNotes = cleanAgentSettings(p.Models, p.ExtraArgs)
 	notes = append(notes, settingNotes...)
@@ -333,11 +338,31 @@ func cleanImport(in BundlePrompt) (BundlePrompt, []string) {
 		p.Effort = ""
 	}
 
-	if t, _ := Parse(p.Body, p.AppliesTo); t == nil {
+	if t, _ := Parse(p.Body, p.AppliesTo, p.AlertKinds...); t == nil {
 		notes = append(notes, "Its text has problems to fix before it can launch.")
 	}
 
 	return p, notes
+}
+
+// cleanImportKinds returns the kinds of security alert an imported agent prompt that applies
+// to appliesTo covers of kinds, as this build stores them, with a note for what it changed:
+// for a prompt for alerts, the kinds this build knows, each once, in order, and none when it
+// named none of them, which no launch then takes until the editor gives it some; and none
+// for every other prompt. A file can never give a prompt a kind it didn't name.
+func cleanImportKinds(appliesTo AppliesTo, kinds []AlertKind) ([]AlertKind, []string) {
+	clean := alertKindsOf(PurposeAgent, appliesTo, kinds)
+
+	switch {
+	case appliesTo != AppliesToAlert:
+		return clean, nil
+	case len(clean) == 0:
+		return clean, []string{"It didn’t say which kinds of security alert it’s for, so it fixes none until you choose them."}
+	case slices.ContainsFunc(kinds, func(k AlertKind) bool { return !k.Valid() }):
+		return clean, []string{"The kinds of alert this version doesn’t know were left out."}
+	default:
+		return clean, nil
+	}
 }
 
 // cleanReply returns a reply read from a file or a backup as this build would store it:
@@ -358,10 +383,12 @@ func cleanReply(p BundlePrompt) (BundlePrompt, []string) {
 
 	// A reply that names nothing this build knows applies to pull requests, as every reply
 	// did before comment replies could be for issues, and so does one that says it is for
-	// repositories, which no reply is.
+	// repositories or for security alerts, which no reply is.
+	p.AlertKinds = nil
+
 	switch p.AppliesTo {
 	case AppliesToPR, AppliesToIssue, AppliesToAny:
-	case AppliesToRepo:
+	case AppliesToRepo, AppliesToAlert:
 		p.AppliesTo = AppliesToPR
 	default:
 		p.AppliesTo = AppliesToPR
@@ -477,16 +504,23 @@ func untouchedStored(p Prompt) bool {
 // sameContent reports whether a stored prompt and an imported one have the same title,
 // text, and settings, whatever their nicknames.
 func sameContent(q Prompt, p BundlePrompt) bool {
-	return q.Name == p.Name && q.AppliesTo == p.AppliesTo && q.Body == p.Body &&
-		purposeOf(q.Purpose) == purposeOf(p.Purpose) && q.ReplyAction == p.Action &&
-		agent.EqualModels(q.Models, p.Models) && q.Effort == p.Effort && sameBool(q.PlanMode, p.PlanMode) &&
+	return q.Name == p.Name && q.AppliesTo == p.AppliesTo && slices.Equal(q.AlertKinds, p.AlertKinds) &&
+		q.Body == p.Body && purposeOf(q.Purpose) == purposeOf(p.Purpose) && q.ReplyAction == p.Action &&
+		sameSettings(q, p)
+}
+
+// sameSettings reports whether a stored prompt and an imported one have the same launch
+// settings.
+func sameSettings(q Prompt, p BundlePrompt) bool {
+	return agent.EqualModels(q.Models, p.Models) && q.Effort == p.Effort && sameBool(q.PlanMode, p.PlanMode) &&
 		sameBool(q.Worktree, p.Worktree) && agent.EqualArgs(q.ExtraArgs, p.ExtraArgs)
 }
 
 // bundledAsPrompt returns a portable prompt as a Prompt, for comparing with a starter.
 func bundledAsPrompt(p BundlePrompt) Prompt {
 	return Prompt{
-		UUID: p.UUID, Name: p.Name, Nickname: p.Nickname, AppliesTo: p.AppliesTo, Body: p.Body,
+		UUID: p.UUID, Name: p.Name, Nickname: p.Nickname, AppliesTo: p.AppliesTo,
+		AlertKinds: alertKindsOf(p.Purpose, p.AppliesTo, p.AlertKinds), Body: p.Body,
 		Purpose: purposeOf(p.Purpose), ReplyAction: p.Action, Models: agent.CloneModels(p.Models), Effort: p.Effort,
 		PlanMode: p.PlanMode, Worktree: p.Worktree, ExtraArgs: agent.CloneArgs(p.ExtraArgs), StarterKey: p.StarterKey,
 	}
@@ -600,6 +634,7 @@ func promptColumns() []string {
 	return []string{
 		"id", "name", "nickname", "applies_to", "body", "model", "models", "effort", "plan_mode", "worktree",
 		"extra_args", "agent_args", "starter_key", "created_at", "updated_at", "purpose", "reply_action", "uuid",
+		"alert_kinds",
 	}
 }
 
@@ -648,6 +683,7 @@ func readSnapshot(ctx context.Context, path string) (Bundle, snapshotIDs, error)
 			PlanMode: row.Bool("plan_mode"), Worktree: row.Bool("worktree"), ExtraArgs: args,
 			StarterKey: row.Text("starter_key"), CreatedAt: row.Time("created_at"), UpdatedAt: row.Time("updated_at"),
 			Purpose: purposeOf(Purpose(row.Text("purpose"))), Action: ReplyAction(row.Text("reply_action")),
+			AlertKinds: snapshotKinds(row),
 		}
 
 		if id, ok := row.Int("id"); ok {
@@ -692,6 +728,23 @@ func snapshotRecords(ctx context.Context, db *sql.DB, ids snapshotIDs) (BundleDe
 	}
 
 	return defaults, snapshotList(values[prefSeeded]), snapshotList(values[prefSeededSlots])
+}
+
+// snapshotKinds reads the kinds of security alert a backed-up prompt covers; a backup from
+// before them, and a prompt that covers none, has none, nil as a file's.
+func snapshotKinds(row store.Row) []AlertKind {
+	stored := row.Strings("alert_kinds")
+	if len(stored) == 0 {
+		return nil
+	}
+
+	out := make([]AlertKind, 0, len(stored))
+
+	for _, kind := range stored {
+		out = append(out, AlertKind(kind))
+	}
+
+	return out
 }
 
 // snapshotList reads a list a backup's prefs keep as JSON; a missing or unreadable one is
@@ -742,9 +795,11 @@ func SnapshotArgs(row store.Row, perAgent, single string) map[agent.ID][]string 
 	return agent.CloneArgs(map[agent.ID][]string{agent.Claude: row.Strings(single)})
 }
 
-// slotPrefKey returns the preference holding slot's default: a kind's, a situation's, or a
-// reply's.
+// slotPrefKey returns the preference holding slot's default: a kind's, a situation's, a
+// reply's, or a kind of security alert's.
 func slotPrefKey(slot DefaultSlot) string {
+	kind, alert := slot.alertKind()
+
 	switch {
 	case slot == DefaultSlotPR:
 		return prefDefaultPR
@@ -752,6 +807,8 @@ func slotPrefKey(slot DefaultSlot) string {
 		return prefDefaultIssue
 	case slot.situation():
 		return situationPrefKey(slot)
+	case alert:
+		return alertPrefKey(kind)
 	default:
 		return replyPrefKey(ReplySlot(slot))
 	}

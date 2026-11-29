@@ -281,7 +281,7 @@ func TestUsageWordsNameTheSituation(t *testing.T) {
 	assert.Equal(t, []string{"beta-org"}, three.Orgs, "a use naming no slot is the kind's")
 	assert.Equal(t, []SlotPlace{}, three.SlotPlaces)
 
-	app := normalizeUsage(defaultUsage(DefaultPrompts{PR: 4, Rereview: 4, Conflicts: 4})[4])
+	app := normalizeUsage(defaultUsage(DefaultPrompts{PR: 4, Rereview: 4, Conflicts: 4}, nil)[4])
 	assert.Equal(t, []DefaultSlot{DefaultSlotConflicts, DefaultSlotRereview}, app.Slots, "in DefaultSlots order")
 	assert.Equal(t, "the default for pull requests, and the default when it has conflicts, and the default when "+
 		"you're asked to review again", describeUsage(app))

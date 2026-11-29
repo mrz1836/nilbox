@@ -20,8 +20,11 @@
 //     the autopilot.* settings, which autopilotprefs declares: Pause Autopilot, the mode
 //     new routines start in, the limits, the daily cap, and how long the history is kept;
 //     never autopilot.engine, the Autopilot engine's own state, which the engine writes;
-//     and checks.ignoredWorkflows, which heldruns declares: the workflows whose held runs
-//     never count toward where a pull request stands).
+//     checks.ignoredWorkflows, which heldruns declares: the workflows whose held runs
+//     never count toward where a pull request stands; and security.enabled,
+//     security.sweepInterval, and security.genericSecrets, which securityprefs declares:
+//     the Security tab's switch, how often it sweeps, and whether it reads the generic
+//     secrets, never security.view.*, which secalerts writes).
 //   - inbox writes inbox.*: the account and status of the last refresh, and the cached
 //     avatar.
 //   - prompts writes prompts.*: the default prompts and the starters already added.
@@ -44,6 +47,11 @@
 //   - setup writes setup.*: whether the first-run setup is done (setup.done), which it
 //     decides once per database at startup, and the step the user was on (setup.step),
 //     where it opens again.
+//   - secalerts writes security.view.*: security.view.sort, the order the Security tab
+//     lists its cards in (Level, Recent, Repo, or Org), which it writes and reads back in
+//     one transaction as the user chooses it; and security.view.hiddenWarnings, the keys of
+//     the page-level warnings the user hid on this Mac, which it also forgets once their
+//     warnings are no longer raised.
 //   - milestones writes milestones.*: milestones.log, the log of the inbox reaching nil
 //     (the streak, the best one, how many nils the user earned, the achievements unlocked,
 //     and the last day confetti flew on its own).

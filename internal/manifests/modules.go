@@ -186,9 +186,13 @@ func readGoMod(m *Module, data []byte) bool {
 
 	if !ok {
 		m.Problem = "This go.mod names no module."
+
+		return false
 	}
 
-	return ok
+	m.requires, m.required = mod.requirements(), true
+
+	return true
 }
 
 // readPackageJSON reads a package.json's bytes into m, and reports whether it read as one:

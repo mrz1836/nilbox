@@ -106,6 +106,93 @@ func ProjectsScope(header string) ProjectScope {
 	}
 }
 
+// ErrScopeRefused matches a request GitHub refused for want of a scope the token lacks: a
+// GraphQL query one of whose errors is INSUFFICIENT_SCOPES, and a *ScopeError.
+var ErrScopeRefused = errors.New("GitHub refused the request for want of a scope the token lacks")
+
+// ScopeError is GitHub refusing a REST request for want of a scope the token lacks
+// (StatusError.MissingScope). It matches ErrScopeRefused, and unwraps to GitHub's answer.
+type ScopeError struct {
+	// Accepted are the scopes GitHub takes the request with, any one of them, as in repo
+	// and security_events: `gh auth refresh -s <scope>` grants one.
+	Accepted []string
+
+	// Err is GitHub's answer.
+	Err error
+}
+
+// Error names the scopes GitHub takes the request with, and its answer.
+func (e *ScopeError) Error() string {
+	return "the token has none of the scopes GitHub takes this request with (" + strings.Join(e.Accepted, ", ") + "): " +
+		e.Err.Error()
+}
+
+// Unwrap returns GitHub's answer.
+func (e *ScopeError) Unwrap() error {
+	return e.Err
+}
+
+// Is reports whether target is ErrScopeRefused.
+func (e *ScopeError) Is(target error) bool {
+	return target == ErrScopeRefused
+}
+
+// MissingScope reports an answer that refused its request for want of a scope: the token
+// reported its scopes (Scopes), and none of them is, or holds, any of those GitHub takes
+// the request with (AcceptedScopes), which it returns. An answer that reports either list
+// empty, as one to a token that reports no scopes, says nothing of a scope, so ok is false.
+func (e *StatusError) MissingScope() (accepted []string, ok bool) {
+	granted, reported := grantedScopes(e.Scopes)
+	if !reported {
+		return nil, false
+	}
+
+	for scope := range strings.SplitSeq(e.AcceptedScopes, ",") {
+		if scope = strings.TrimSpace(scope); scope != "" {
+			accepted = append(accepted, scope)
+		}
+	}
+
+	for _, scope := range accepted {
+		if holdsScope(granted, scope) {
+			return nil, false
+		}
+	}
+
+	return accepted, len(accepted) > 0
+}
+
+// scopeHolders names, for a scope, the broader scopes that hold it, as GitHub's classic
+// scopes nest: repo holds security_events and public_repo, admin:org holds write:org,
+// which holds read:org, and project holds read:project.
+func scopeHolders() map[string][]string {
+	return map[string][]string{
+		"security_events": {scopeRepo},
+		"public_repo":     {scopeRepo},
+		"repo:status":     {scopeRepo},
+		"repo_deployment": {scopeRepo},
+		"repo:invite":     {scopeRepo},
+		scopeReadOrg:      {"write:org", "admin:org"},
+		"write:org":       {"admin:org"},
+		scopeReadProject:  {scopeProject},
+	}
+}
+
+// holdsScope reports whether granted, a token's scopes, include scope or one that holds it.
+func holdsScope(granted map[string]bool, scope string) bool {
+	if granted[scope] {
+		return true
+	}
+
+	for _, holder := range scopeHolders()[scope] {
+		if granted[holder] {
+			return true
+		}
+	}
+
+	return false
+}
+
 // grantedScopes reads an X-OAuth-Scopes header into a set. reported is false for an
 // empty header: a token that reports no scopes.
 func grantedScopes(header string) (granted map[string]bool, reported bool) {

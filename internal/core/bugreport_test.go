@@ -24,6 +24,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/profiles"
 	"github.com/mrz1836/nilbox/internal/prompts"
 	"github.com/mrz1836/nilbox/internal/reporules"
+	"github.com/mrz1836/nilbox/internal/securityprefs"
 	"github.com/mrz1836/nilbox/internal/sensitive"
 	"github.com/mrz1836/nilbox/internal/settings"
 	"github.com/mrz1836/nilbox/internal/snooze"
@@ -135,6 +136,7 @@ func privateSettings() settings.Settings {
 		WatchPushes:   true,
 		ServiceStatus: privateServiceStatus(),
 		Autopilot:     autopilotprefs.Config{Enabled: true},
+		Security:      securityprefs.Config{Enabled: true, SweepInterval: 900},
 	}
 }
 
@@ -151,7 +153,7 @@ func privateOthers() otherSettings {
 	}
 
 	return otherSettings{
-		replies: replyParts(defaults, library), prompts: launchPromptParts(defaults, library),
+		replies: replyParts(defaults, library), prompts: launchPromptParts(defaults, library, true),
 		profiles: profileParts([]profiles.Profile{
 			{Agent: agent.Claude, Name: profiles.DefaultName, SignedIn: true},
 			{Agent: agent.Claude, Name: "employer-profile", Folder: "~/.claude_employer-profile", Missing: true},
@@ -252,12 +254,13 @@ func TestABugReportStatesTheSettingsAndIntegrationsWithNothingPersonal(t *testin
 			"start in a worktree on · follow sessions on · Codex effort off, fast off · " +
 			"API key for Claude Code on, Codex off",
 		"Launching prompts: pull requests the user's own · issues a starter · checks fail a starter · " +
-			"conflicts a missing prompt · changes requested none · review again none",
+			"conflicts a missing prompt · changes requested none · review again none · Dependabot alerts none · " +
+			"code scanning alerts none · leaked secrets none",
 		"Trust: trusted bots the user's own (2)",
 		"Sensitive files: scope collaborators · categories off: docs · own patterns 1",
 		"Worktrees: automatic cleanup on · delete own branch on, pull request's on, tick merged off · " +
 			"protected branches the user's own (2)",
-		"Labs: Autopilot (beta) on",
+		"Labs: Autopilot (beta) on · Security alerts (beta) on, every 900 s, generic secrets off",
 		"magex: on (auto), update · 1.30.0 from Homebrew, a link · a copy the user chose · latest 1.30.1 · " +
 			"1 other copies",
 		"go-pre-commit: off (off), missing",

@@ -995,7 +995,15 @@ describe('App', () => {
     // reveal sends a request to show an item, as the shell does for a click in the menu
     // bar or on a notification.
     function reveal(itemId: number, url = '') {
-      send('inbox:reveal', { itemId, url, runId: 0, runStarted: '', notificationId: 0, autopilot: autopilotTarget() })
+      send('inbox:reveal', {
+        itemId,
+        url,
+        runId: 0,
+        runStarted: '',
+        notificationId: 0,
+        autopilot: autopilotTarget(),
+        security: '',
+      })
     }
 
     // row returns the inbox row of the item titled title in the Review requested list.
@@ -1768,6 +1776,7 @@ describe('App’s filter field', () => {
       runStarted: '',
       notificationId: 0,
       autopilot: autopilotTarget(),
+      security: '',
     })
   }
 
@@ -2356,6 +2365,7 @@ describe('the Scripts tab', () => {
       runStarted: '2026-11-10T16:00:00Z',
       notificationId: 0,
       autopilot: autopilotTarget(),
+      security: '',
     })
 
     expect(await screen.findByRole('heading', { name: 'Checks · all files', level: 2 })).toBeInTheDocument()
@@ -2417,6 +2427,7 @@ describe('the Scripts tab', () => {
       runStarted: '2026-11-10T16:00:00Z',
       notificationId: 0,
       autopilot: autopilotTarget(),
+      security: '',
     })
 
     expect(within(await toast()).getByText('Turn on an integration in Settings to see your runs.')).toBeInTheDocument()
@@ -2601,7 +2612,15 @@ describe('the Notifications page', () => {
       notificationId: number
       autopilot?: AutopilotTarget
     }) {
-      send('inbox:reveal', { itemId: 0, url: '', runId: 0, runStarted: '', autopilot: autopilotTarget(), ...change })
+      send('inbox:reveal', {
+        itemId: 0,
+        url: '',
+        runId: 0,
+        runStarted: '',
+        autopilot: autopilotTarget(),
+        ...change,
+        security: '',
+      })
     }
 
     it('marks a clicked banner’s entry read, but only while the entry is the one it stood for', async () => {
@@ -2662,6 +2681,7 @@ describe('the Notifications page', () => {
         runStarted: '',
         notificationId: 7,
         autopilot: alert.autopilot,
+        security: '',
       })
 
       expect(platform.markNotificationsRead).toHaveBeenCalledExactlyOnceWith([7])
@@ -2958,6 +2978,7 @@ describe('Autopilot (beta)', () => {
       runStarted: '',
       notificationId: 0,
       autopilot: autopilotTarget({ activity: true }),
+      security: '',
     })
 
     const said = await screen.findByRole('group', { name: 'Notification' })

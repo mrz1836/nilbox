@@ -403,6 +403,7 @@ describe('what a card applies', () => {
       name: 'Fix the failing checks',
       nickname: 'Fix it',
       appliesTo: 'pr',
+      alertKinds: [],
       body: 'Fix the failing checks of {{.Repo}} #{{.Number}}.',
       purpose: 'agent',
       replyAction: '',

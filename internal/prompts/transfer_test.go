@@ -226,7 +226,7 @@ func TestExportWritesTheWholeLibrary(t *testing.T) {
 		want.setUUID(slot, uuids[want.For(slot)])
 	}
 
-	require.Len(t, want.UUIDs, len(DefaultSlots()))
+	require.Len(t, want.UUIDs, len(DefaultSlots())-len(AlertKinds()), "the Security tab is off: no prompt for alerts")
 	assert.Equal(t, want, got.Defaults, "each default by its prompt's nickname, and its UUID")
 	assert.ElementsMatch(t, []string{
 		StarterReviewPR, StarterWorkOnIssue, StarterQuickLook, StarterFixChecks,
@@ -237,7 +237,7 @@ func TestExportWritesTheWholeLibrary(t *testing.T) {
 	}, got.StartersAdded)
 	assert.Equal(t, []string{"checks_failing", "conflicts", "changes_requested", "rereview"}, got.SlotsSeeded,
 		"the situations' slots the library filled travel with it")
-	assert.Len(t, got.Prompts, len(Starters()))
+	assert.Len(t, got.Prompts, len(offStarters()))
 
 	info, err := os.Stat(path)
 	require.NoError(t, err)
@@ -313,7 +313,7 @@ func TestPreviewImportSaysWhatEachPromptWouldDo(t *testing.T) {
 
 	// A preview changes nothing.
 	assert.NotEqual(t, "Review {{.URL}} my way.", byNickname(t, s, "Review").Body)
-	assert.Len(t, nicknames(t, s), len(Starters()))
+	assert.Len(t, nicknames(t, s), len(offStarters()))
 }
 
 func TestPreviewImportRenamesWithinOneFile(t *testing.T) {
@@ -449,7 +449,7 @@ func TestImportStoresWhatThePreviewSaid(t *testing.T) {
 
 	saved, err := readBundleFile(filepath.Join(dir, "prompts.json"))
 	require.NoError(t, err)
-	assert.Len(t, saved.Prompts, len(Starters())+1, "the library file is written after the import")
+	assert.Len(t, saved.Prompts, len(offStarters())+1, "the library file is written after the import")
 }
 
 func TestImportRecordsTheStartersItAdds(t *testing.T) {
@@ -461,7 +461,7 @@ func TestImportRecordsTheStartersItAdds(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, Seed(t.Context(), s.store))
 
-	assert.Len(t, nicknames(t, s), len(Starters()), "seeding later does not add the starter a second time")
+	assert.Len(t, nicknames(t, s), len(offStarters()), "seeding later does not add the starter a second time")
 	assert.Contains(t, promptPrefs(t, db)[prefSeeded], StarterQuickLook)
 }
 
@@ -565,7 +565,7 @@ func TestBackupsListsEveryCopyNewestFirst(t *testing.T) {
 	require.Len(t, backups, 4)
 
 	assert.Equal(t, BackupLibrary, backups[0].Kind, "the library file was written just now")
-	assert.Equal(t, len(Starters())+1, backups[0].Prompts)
+	assert.Equal(t, len(offStarters())+1, backups[0].Prompts)
 	assert.Zero(t, backups[0].New, "the library holds everything in its own copy")
 	assert.Empty(t, backups[0].Error)
 
@@ -745,10 +745,10 @@ func TestRestoreBringsBackTheLibraryFromTheDatabaseSetAside(t *testing.T) {
 
 	restored, err := Restore(t.Context(), s.store, old, file)
 	require.NoError(t, err)
-	assert.Equal(t, len(Starters()), restored.Count)
+	assert.Equal(t, len(offStarters()), restored.Count)
 	assert.Equal(t, old, restored.From)
 	assert.Equal(t, "Security", restored.Nicknames[security.ID], "what the database set aside names by ID can be matched")
-	assert.Len(t, restored.Nicknames, len(Starters()))
+	assert.Len(t, restored.Nicknames, len(offStarters()))
 
 	require.NoError(t, Seed(t.Context(), s.store))
 	assert.ElementsMatch(t, []string{

@@ -60,9 +60,13 @@ by `chore`. GitHub has no call that marks many done, and the client sends neithe
 many read (`PUT /notifications`, `PUT /repos/{owner}/{name}/notifications`).
 
 Every request carries what it was sent for (`github.WithPurpose`: the inbox's refresh, the routines'
-searches, the checks follower, or Autopilot's own reads), and the `Tracker` splits each budget's
-spend by it (`Reading.Purposes`, which add up to `Spent`); the budget menu says Autopilot's share in
-one line, only once it spent something.
+searches, the checks follower, Autopilot's own reads, or one of the Security tab's three reads, which
+name their own, [below](#security-alerts)), and the `Tracker` splits each budget's spend by it
+(`Reading.Purposes`, which add up to `Spent`: the Security tab's three reads count as one share,
+`Security`, and a purpose the gauge has no share for counts in `Other`; a restart keeps each
+apart); the budget menu says Autopilot's share in one line, only once it spent something, and the
+Security tab's in another (its GraphQL points and REST requests since each budget refilled, a
+free 304 counting nothing), only once it spent something.
 
 ## The token and the account it belongs to
 
@@ -339,3 +343,136 @@ request's assignees too (`assignees(first: 10) { totalCount nodes { login } }`, 
 GitHub assigns ten at most), into `PullReview.Assignees`; the read still costs one point (GitHub's
 dry run, in November 2026: 2,722 nodes, ten more than without them), and so does `FetchAssignable`
 (100 nodes).
+
+## Security alerts
+
+The Security tab reads three kinds of alert on the repositories it follows, each with a read of its
+own and a purpose of its own, which the read sets itself whatever its caller's context names, so the
+budget always counts it apart. None writes to an alert. Measured in November 2026 on a token with
+`repo` and without `security_events`: Dependabot's GraphQL read answers on private repositories, and
+the code scanning and secret scanning reads on public ones; on the private ones measured, those two
+features were off, so whether they need `security_events` there is not known. A read GitHub refuses
+for want of a scope says so apart from any other refusal (below), so the tab can turn that kind off
+and show `gh auth refresh -s <scope>`.
+
+- **Dependabot** (`SecurityAlerts(ctx, tok, repos, fixBranches)`, `security.go`,
+  `PurposeSecurityDependabot`): GraphQL queries of at most 50 repositories and at most a hundred
+  connections each (a repository's alerts are one, and each fix branch one more), so a query costs a
+  point; a repository whose fix branches alone pass that is a query by itself. Each repository is
+  under its own alias (`r0: repository(owner:, name:)`, written by `repoField`), and whether its
+  alerts are on (`hasVulnerabilityAlertsEnabled`, a field that can't be null, which GitHub may
+  refuse an account without admin rights, nulling the repository with it) under a second alias of
+  the same repository (`e0: repository(...) { hasVulnerabilityAlertsEnabled }`, no connection), so a
+  refusal there leaves the alerts readable and the setting `AlertsSettingUnknown`. At most four
+  queries are in flight, and one GitHub gives up on as too slow is halved (`sendHalving`), as the
+  release queries are. Of each repository it reads `isArchived`, the viewer's access
+  (`viewerPermission`, which can be null, so a refusal of it nulls nothing else, and which adds no
+  connection: `RepoAlerts.ViewerPermission`, GitHub's word, whenever the repository resolved, its
+  alerts refused or not, an error on it alone leaving it unknown and the read whole), the default
+  branch's newest commit,
+  and `vulnerabilityAlerts(states: OPEN, first: 30)` with each alert's advisory (GHSA ID, summary,
+  severity, permalink, CVE identifiers), package and ecosystem, vulnerable range, first patched
+  version, manifest path, `vulnerableRequirements`, `dependencyScope`, and `dependabotUpdate`
+  (Dependabot's pull request, with its checks' overall state, `statusCheckRollup { state }`, or
+  its error's type and title), with each alert's page built from its number
+  (`DependabotAlertURL`); for each fix branch `fixBranches` names under the repository's `Key`, the
+  newest pull request from it (`pullRequests(headRefName:, first: 1, orderBy: CREATED_AT DESC)`),
+  with its checks' state and `reviewDecision`, one from a fork never taken for the fix's; and each
+  pull request `pulls` names by number under the repository's `Key` (an alert's Dependabot pull
+  request its update may stop naming once it merged), `p0: pullRequest(number:) { number state
+  mergedAt headRefName statusCheckRollup { state } }` under the repository's alias (written by
+  `securityPullField`), into `RepoAlerts.Pulls`. `statusCheckRollup` and `pullRequest(number:)` are
+  objects, no connection, so they cost nothing: validated read-only against GitHub's live schema in
+  November 2026, the query with a fix branch and two pull requests by number cost 1 point, and a
+  number GitHub can't find comes back null with a `NOT_FOUND` whose path is `["r0", "p1"]`, which
+  leaves that pull request out and the read whole (`aboutNumberedPull`), never `Partial`. Measured
+  in November 2026, all 99 repositories of a fleet in one aliased query cost 1 point, so a sweep of
+  99 without fix branches costs two queries of a point each.
+  - **How each read went.** Every repository asked about has an answer (`RepoAlerts.Read`):
+    `AlertsListed` with its open alerts, none when none are open or its alerts are off (`Enabled`);
+    `AlertsRepoNotFound` for one whose alias came back null with a `NOT_FOUND`, or with no error,
+    and for a name that can't be a repository's, which is never sent; `AlertsNeedScope` for one
+    GitHub refused for want of a scope (`INSUFFICIENT_SCOPES`); and `AlertsRefused` for one GitHub
+    resolved but whose alerts it refused (any other error on a field under it) or that it won't show
+    (a `FORBIDDEN` on it, as SAML single sign-on), each with GitHub's words in `Problem`. None of
+    the last three ever reads as none open. A listed repository GitHub answered in part is
+    `Partial`, with GitHub's words when it gave any: an error under its alias (on an alert, a field
+    of one, or a fix branch), an alert left null or without its advisory's GHSA ID, which is never
+    kept, or fewer alerts than its own count. The caller shows what came back but never takes an
+    alert missing from it for one closed. Any GraphQL error about no single repository fails the
+    whole call, and one whose errors say a scope is missing matches `ErrScopeRefused` as well as
+    `ErrGraphQL`.
+  - The read never pages: a repository with more than 30 open has `Truncated` set
+    (`pageInfo.hasNextPage`) and `Open` holds GitHub's count. Severities keep GraphQL's names
+    (`CRITICAL`, `HIGH`, `MODERATE`, `LOW`).
+- **An advisory's ranges** (`AdvisoryRanges(ctx, tok, ghsas)`, `advisories.go`,
+  `PurposeSecurityDependabot`): every range of versions each Go advisory named covers in Go's
+  ecosystem, for the blast radius, which matches the user's clones against more ranges than the
+  alerts name. Each advisory is under an alias of its own, its GHSA ID written by
+  `graphQLString`, at most 50 a query (`advisoryBatch`), each one connection, so a query costs a
+  point and many advisories one request:
+
+  ```graphql
+  query SecurityAdvisories {
+    a0: securityAdvisory(ghsaId: "GHSA-xxxx-xxxx-xxxx") {
+      vulnerabilities(ecosystem: GO, first: 25) {
+        nodes { package { name } vulnerableVersionRange firstPatchedVersion { identifier } }
+        pageInfo { hasNextPage }
+      }
+    }
+    rateLimit { cost }
+  }
+  ```
+
+  Each answer (`AdvisoryRanges`) holds the ranges, a package and a range each, with its first
+  patched version, in GitHub's order, at most 25 (`Truncated` past them); an advisory GitHub
+  doesn't know, or answers with an error about its alias alone, is there with `Found` false, and
+  any other error fails the call.
+- **Code scanning** (`CodeScanningAlerts(ctx, tok, repo, etag)`, `scanning.go`,
+  `PurposeSecurityCodeScanning`) and **secret scanning** (`SecretScanningAlerts`,
+  `PurposeSecuritySecrets`): one REST `GET repos/{owner}/{name}/code-scanning/alerts` or
+  `.../secret-scanning/alerts` each, `state=open&per_page=100`, sent with the ETag the last answer
+  carried (`withETag`), so while nothing changed GitHub answers a free 304, which returns
+  `ErrNotModified` and leaves the caller's last answer standing; a 200 costs one REST point and
+  carries the next ETag (`AlertList.ETag`). Neither pages: GitHub's `Link` naming a next page sets
+  `AlertList.Truncated`, and the alerts past the first hundred stay on GitHub. A 403 or 404 in words
+  that say the feature is off ("not enabled", "is disabled", "must be enabled", "no analysis found";
+  measured: "Code scanning is not enabled" on a private repository, "Secret scanning is disabled" on
+  a repository with it off) is `ErrAlertsDisabled`. Any other 403 or 404 is `ErrAlertsRefused`:
+  GitHub answers 404 to hide alerts from an account without the rights, as it hides a repository,
+  and the sweep asks only about repositories it knows, so a 404 is never read as a repository gone.
+  A refusal whose answer reports the token's scopes (`X-OAuth-Scopes`), none of them holding any of
+  those GitHub takes the read with (`X-Accepted-OAuth-Scopes`), carries a `*ScopeError` naming them
+  (`ScopeError.Accepted`, matching `ErrScopeRefused`); `do` keeps both headers on every
+  `StatusError` (`Scopes`, `AcceptedScopes`, read by `StatusError.MissingScope`), and a token that
+  reports no scopes, as a fine-grained one, is never told one is missing. Each error wraps GitHub's
+  answer. A rate limit, a wait GitHub asks for, and a token it refused keep their own errors, so
+  none is ever taken for a feature that is off or a refusal.
+- **Never a secret.** The secret scanning read always sends `hide_secret=true` (measured: without
+  it, the answer holds the plaintext secret), and `SecretScanningAlert` has no field for the secret,
+  so one GitHub sends anyway is never decoded. It keeps the secret's type and name, where GitHub
+  first found it (path, lines, commit) and whether elsewhere too, its validity (`active`,
+  `inactive`, or `unknown`), whether it leaked in public or into other repositories, whether push
+  protection was bypassed, and its resolution. `githubtest.SecretScanningAnswer` holds a secret
+  (`githubtest.LeakedSecret`), and a test checks that no part of it survives the read.
+- **Generic secrets.** GitHub's default secret scanning list leaves out its generic types
+  (`GenericSecretTypes`: `password`, `generic_api_key`, `generic_high_entropy_secret`), which a read
+  lists only when it names them: `SecretScanningAlerts(ctx, tok, repo, etag, types...)` sends them
+  on the same read, `&secret_type=password,generic_api_key,generic_high_entropy_secret` after
+  `state=open&per_page=100&hide_secret=true`, for the same purpose, with an ETag of its own, so a
+  304 costs nothing. Should GitHub refuse the joined parameter, a 400 or a 422
+  (`joinedTypesRefused`; a 403 or a 404 refuses or hides the alerts whatever the types, and stands),
+  it reads each type on its own, in turn, as go-broadcast does, and merges them by alert number,
+  newest first: a merge carries no ETag, so the next read of the types is never conditional, and
+  fails as soon as one read does.
+  The Security tab's sweep reads them once a day, and on Check now, where secret scanning is on
+  ([internal/secalerts](secalerts/README.md#generic-secrets)). `githubtest.GenericSecretScanningAnswer`
+  holds the secret too, and a test checks that no part of it survives the read, merged or not.
+
+The fixtures of all three are in `internal/github/githubtest` (`security.go`), written by hand with
+neutral names, since the fleet they were measured on had no alert open. What the Security tab does
+with the reads is in [internal/secalerts](secalerts/README.md). A related pull request a sweep finds
+open that the inbox doesn't hold has the inbox refresh once, its own whole refresh counted for
+the inbox's purpose, at most once a sweep, and only for one the sweep stored open newly, never one
+stored before ([what follows
+a sweep](secalerts/follow-through.md#pull-requests-the-inbox-doesnt-hold)).

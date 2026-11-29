@@ -946,6 +946,76 @@ More in [Agents in the background](docs/guide/autopilot/agents-in-the-background
 
 <br>
 
+### <code>Security alerts (beta)</code>
+
+Off until you turn it on in **Settings → Labs**.
+
+<details>
+<summary><strong>The Security tab</strong>: every open alert on your repositories, grouped by what fixes it</summary>
+<br/>
+
+- **Every alert, one place:** the open Dependabot, code scanning, and secret scanning alerts of
+  every clone in your repository locations and every repository you pin, muted ones left out,
+  never a whole org. A pinned repository you haven't cloned still shows its alerts, with
+  **Clone it**, which clones it into the clone root with `gh repo clone`, as a card's launch
+  offers to, on your click alone.
+- **Grouped by what fixes it:** one card per advisory, however many repositories it is on, one
+  per code scanning rule, and one per leaked secret, always first. A card says what fixes it
+  (*golang.org/x/net · fixed in 0.31.0 · 10 repositories: 3 fixing, 1 PR open, 2 Dependabot
+  PRs, 4 to do*), in the inbox card's anatomy: the edge, the chips, the track, the next move,
+  and **How to read**.
+- **What is already happening,** on each repository's row: an agent session on it, your fix's
+  pull request and its checks, Dependabot's pull request (with **Fix checks on #12** when its
+  checks fail) or why Dependabot couldn't open one, another pull request that bumps the
+  package, or a merge waiting for GitHub to close the alert.
+- **Your other clones too:** a Go advisory's card checks every other clone's `go.mod`, from your
+  clones alone, and adds a row for each that requires a version it covers though GitHub shows
+  no alert there (**No alert yet, but the clone requires 0.30.0**).
+- **Sorted and filtered your way:** **Level**, **Recent**, **Repo**, or **Org**, kept across
+  launches; **⌘F** with `kind:`, `severity:`, `scope:`, `repo:`, `package:`, `state:`,
+  `is:secret`, `is:dev`, and `is:todo`; and **Snooze** and **Dismiss** on this Mac, with
+  **Undo**.
+- **Beyond the tab:** a 🛡 chip on every inbox pull request that relates to an alert, a Security
+  group in the menu bar (never in the icon's number, nor toward inbox nil), and banners for a
+  new leaked secret and a new critical alert, each with its switch.
+- **About a point a sweep for every 50 repositories:** one GraphQL query reads Dependabot's
+  alerts on up to 50 repositories, and the scanning reads cost nothing while nothing changed,
+  every 30 minutes by default and on **Check now**. No new scope, and no write to an alert,
+  ever.
+
+More in [Security alerts](docs/guide/security-alerts.md).
+
+</details>
+
+<details>
+<summary><strong>Fix…</strong>: an agent on each repository you tick, each in its own worktree and pull request</summary>
+<br/>
+
+- **Tick the ones you want now:** **Fix…** lists the card's repositories, ticking the ones to do
+  and leaving the ones already being handled, each with why. Fix 3 of 10 now, and the rest stay
+  to do.
+- **Each on its own launch defaults:** the dialog sets the prompt, agent, model, and effort for
+  all of them, but never the profile: each repository launches on its own org's, and the
+  dialog sums them up (*2 on your default profile, 1 on acme-org's work profile*).
+- **Nothing shared:** each repository gets its own fresh worktree off its default branch, its
+  own terminal tab and session, and opens its own pull request, which comes back through your
+  inbox's **Yours**. Nilbox never merges it.
+- **Followed to the end:** the row follows the fix from the session to its pull request, its
+  merge, and gone once GitHub closes the alert; Dependabot's alerts close about a minute after
+  the merge, and the repository is read again to see it.
+- **A leaked secret, one at a time:** never in a batch, and only once you tick that you revoked
+  it while its provider says it still works or can't say; the dialog says plainly that the
+  agent's provider will see the file. Nilbox never holds the secret.
+- **Prompts of their own:** **Fix security alert**, **Fix code scanning**, and **Remove leaked
+  secret**, a default for each kind in **Settings → Launching**.
+
+More in [Fix…](docs/guide/security-alerts.md#fix) and
+[A leaked secret](docs/guide/security-alerts.md#a-leaked-secret).
+
+</details>
+
+<br>
+
 ### <code>Your clones</code>
 
 <p align="center">
@@ -1195,7 +1265,9 @@ More in [Tools the app finds and installs](docs/guide/tools.md) and
 - **Native banners** for new review requests, new assignments, snoozes that end early, releases
   you started that reach GitHub, are published, or whose release workflow fails, and runs from the
   Scripts tab that fail, each kind with its own switch, all on by default. Two more, for agent
-  sessions that wait for you or finish a turn, start off.
+  sessions that wait for you or finish a turn, start off. While Security alerts (beta) is on,
+  four more tell of its alerts: a new leaked secret and a new critical alert, on to start with,
+  and a new high alert and a fix's alert closed, off.
 - **Clicking a banner** brings the window forward with its item in view, or opens the release or
   the run it's about, and marks it read. More than three at once are summed up in one banner,
   and **Send a test** shows a sample.
@@ -1240,8 +1312,9 @@ More in [The window](docs/guide/window.md).
   scale together, so nothing clips.
 - **Window size:** open at Compact, Standard, Large (the default), or Extra large.
 - **Refreshing:** how often the app reads the inbox (every 2 minutes to every hour), the pull
-  requests whose checks are running (off, or every 30 seconds to every 2 minutes), and the
-  worktrees' sweep (every 5 minutes to every hour). A change applies at once.
+  requests whose checks are running (off, or every 30 seconds to every 2 minutes), the
+  worktrees' sweep (every 5 minutes to every hour), and, while Security alerts (beta) is on, its
+  sweep (every 10 minutes to every 2 hours). A change applies at once.
 - **Service status:** which services' status pages the app checks (GitHub, Claude, and OpenAI's
   Codex, each with a switch), which of each one's parts you care about (Git Operations, API
   Requests, Issues, Pull Requests, and Actions; the Claude API and Claude Code; and the Codex
@@ -1288,7 +1361,7 @@ More in [The window](docs/guide/window.md).
 | ✅ First-run setup                    | **Supported** | GitHub, clones, agent, terminal, notifications, and tools, in steps |
 | 🧪 Autopilot                         | **Beta**      | Routines that triage, fix, and merge, off until turned on in Labs   |
 | 🧪 Describe it                       | **Beta**      | Say what you want, and Claude Code proposes the routines to apply   |
-| 🚧 Security alert sweeps             | **Planned**   | Sweep security alerts across every repository                       |
+| 🧪 Security alert sweeps             | **Beta**      | Alerts on every clone, grouped by fix, off until turned on in Labs  |
 | 🚧 More coding agents and terminals  | **Planned**   | Beyond Claude Code, Codex, iTerm2, Warp, and Terminal.app           |
 | 🚧 More integrations                 | **Planned**   | Beyond mage-x and go-pre-commit                                     |
 | 🚧 Linux and Windows                 | **Planned**   | The core is plain Go and already builds and tests on Linux          |
@@ -1309,6 +1382,7 @@ More in [The window](docs/guide/window.md).
 | **Git**           | Every git command Nilbox runs is an argument list, never a shell, and none runs a hook or a program a clone's own config names                                                                  |
 | **Integrations**  | mage-x and go-pre-commit, found and run with your login shell's environment, as your terminal runs them; one runner records every run and its whole log                                         |
 | **Autopilot**     | One engine loop, the only writer of its ledger, so a routine acts once per occurrence across refreshes and restarts; every limit checked in Go before a start; GitHub writes only through the review and issue sheets' own services; background agents held in by a hook on every tool call and the agent's own sandbox; Describe it runs Claude Code a turn at a time with no tools but the app's own binary as its tool server, which reads a snapshot of your setup and can only write proposals for you to review |
+| **Security alerts** | Behind Labs: one batched GraphQL query reads Dependabot's alerts on up to 50 repositories for about a point, and conditional REST reads the scanning alerts, free while nothing changed; a Go advisory's other clones are checked from their own git; nothing is written to an alert, no secret is ever held, and each fix is the launcher's own repository launch, one worktree and pull request per repository |
 
 <br>
 
@@ -1327,7 +1401,10 @@ More in [The window](docs/guide/window.md).
 > request, approval of held workflow runs, or close you send from the review sheet, or a comment or
 > close you send from the issue
 > sheet, or a step of an [Autopilot](docs/guide/autopilot/changes-on-github.md) routine
-> you made and turned on, which sends only what those sheets send, and never a close. The git
+> you made and turned on, which sends only what those sheets send, and never a close. The
+> [Security tab](docs/guide/security-alerts.md) (beta), once you turn it on, only reads: your
+> repositories' alerts, from `api.github.com` alone, with the scopes your token already has,
+> asking GitHub to leave each leaked secret's value out of its answer. The git
 > it runs reaches a clone's own
 > remote only to make a worktree, to check a release before and after magex pushes its tag, and
 > for Repo scripts' branch check and **Pull**, which ask an origin that isn't on GitHub only when

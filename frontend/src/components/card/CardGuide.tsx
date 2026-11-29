@@ -15,9 +15,10 @@ import { edgeBar } from './CardParts'
 import { StatusDot } from '../StatusDot'
 import { trackStepClass, type Look } from './StateTrack'
 
-// Side is where a part's marker sits: centered on the edge, over the part's start, or under
-// it.
-type Side = 'center' | 'above' | 'below'
+// Side is where a part's marker sits: centered on the edge, over the part's start, under
+// it, or before it, at its middle (a Security card's rows, in the empty column under the
+// card's shield).
+export type Side = 'center' | 'above' | 'below' | 'left'
 
 // GuidePart is one part of a card the guide numbers: the data-guide name the card's part
 // carries, where its marker sits, and what the legend says of it.
@@ -81,7 +82,7 @@ export const guideParts: readonly GuidePart[] = [
 ]
 
 // edgeKey is each edge's color with its words, the most urgent first.
-const edgeKey: readonly { edge: Edge; words: string }[] = [
+export const edgeKey: readonly { edge: Edge; words: string }[] = [
   { edge: 'urgent', words: 'Something waits on you now' },
   { edge: 'blocked', words: 'Blocked' },
   { edge: 'yours', words: 'Your move' },
@@ -92,7 +93,7 @@ const edgeKey: readonly { edge: Edge; words: string }[] = [
 
 // KeyLook is a look of the track's steps the key explains: every one but the dotted ring of
 // nothing to say yet, and auto-merge's bolt.
-type KeyLook = Extract<Look, 'ok' | 'bad' | 'rereview' | 'running' | 'held' | 'waiting'>
+export type KeyLook = Extract<Look, 'ok' | 'bad' | 'rereview' | 'running' | 'held' | 'waiting'>
 
 // keyIconClass is a symbol's mark, as the track draws it.
 const keyIconClass = 'size-2.5 [stroke-width:2.4]'
@@ -108,7 +109,7 @@ const keyIcons: Readonly<Record<KeyLook, ReactNode>> = {
 }
 
 // trackKey is each of the track's symbols with its words.
-const trackKey: readonly { look: KeyLook; words: string }[] = [
+export const trackKey: readonly { look: KeyLook; words: string }[] = [
   { look: 'ok', words: 'Fine' },
   { look: 'bad', words: 'Failing, or changes requested' },
   { look: 'rereview', words: 'Pushed since your review' },
@@ -155,11 +156,12 @@ function sameSpots(a: readonly (Spot | null)[], b: readonly (Spot | null)[]): bo
 }
 
 // spotClass places a marker against its anchor: centered on it, above it, or below it,
-// each just before the part's start.
+// each just before the part's start, or left of it, at its middle.
 const spotClass: Readonly<Record<Side, string>> = {
   center: '-translate-1/2',
   above: '-mt-1 -ml-1 -translate-y-full',
   below: 'mt-1 -ml-1',
+  left: '-ml-2 -translate-x-full -translate-y-1/2',
 }
 
 // spotOf is where the marker of a part sits, measured against the sample's box, or null
@@ -187,33 +189,26 @@ function spotOf(guide: GuidePart, el: Element | null, box: DOMRect, scale: Scale
       return { left: x(r.left), top: y(r.top) }
     case 'below':
       return { left: x(r.left), top: y(r.bottom) }
+    case 'left':
+      return { left: x(r.left), top: y(r.top + r.height / 2) }
   }
 }
 
-// Sample is the real card, ItemRow, drawn from the guide's sample (lib/cardGuide) inside an
-// inert wrapper: nothing in it can be clicked, focused, or fetched. It has no triage, no
-// menu, and no sheet to open; an empty CardPicturesContext, so its avatar shows initials and
-// asks for no picture; and no AutopilotRowsContext, so no routine's chip. It is always the
-// comfortable card, the one the legend numbers, and shows the unread dot while Unread dots
-// is on. With markers, it numbers its parts: each marker is placed from the part's measured
-// box, in the sample's own pixels however the dialog scales it, after layout and again
-// whenever the sample's box changes size, and stays hidden until its part is measured.
-function Sample({ markers }: { markers: boolean }) {
-  const { unread } = use(CardPrefsContext)
-  const clock = useClock()
-  // The sample is made once, as the guide opens, so the card keeps it while it shows.
-  const [sample] = useState(() => {
-    const now = clock.getSnapshot()
+export interface GuideSampleProps {
+  // parts are the parts the markers number, in order, each found by its data-guide name.
+  parts: readonly GuidePart[]
+  // markers numbers them; without, the sample shows alone.
+  markers: boolean
+  // children are the sample itself: a real card, in an inert frame.
+  children: ReactNode
+}
 
-    return {
-      item: guideItem(now),
-      sessions: [guideSession(now)],
-      resolution: guideResolution(),
-      launch: guideLaunchOptions(),
-    }
-  })
-  const [spots, setSpots] = useState<readonly (Spot | null)[]>(() => guideParts.map(() => null))
-  const prefs: CardPrefs = { ...defaultCardPrefs, avatars: false, density: 'comfortable', unread }
+// GuideSample is a guide's sample card with its parts numbered: each marker is placed from
+// its part's measured box, in the sample's own pixels however the dialog scales it, after
+// layout and again whenever the sample's box changes size, and stays hidden until its part
+// is measured. The inbox's card guide and the Security tab's How to read number theirs so.
+export function GuideSample({ parts, markers, children }: GuideSampleProps) {
+  const [spots, setSpots] = useState<readonly (Spot | null)[]>(() => parts.map(() => null))
 
   // measure follows the box the markers sit in, while there are markers.
   const measure = (el: HTMLDivElement | null) => {
@@ -224,9 +219,7 @@ function Sample({ markers }: { markers: boolean }) {
     const place = () => {
       const box = el.getBoundingClientRect()
       const scale = scaleOf(el, box)
-      const next = guideParts.map((guide) =>
-        spotOf(guide, el.querySelector(`[data-guide="${guide.part}"]`), box, scale),
-      )
+      const next = parts.map((guide) => spotOf(guide, el.querySelector(`[data-guide="${guide.part}"]`), box, scale))
 
       setSpots((was) => (sameSpots(was, next) ? was : next))
     }
@@ -243,24 +236,9 @@ function Sample({ markers }: { markers: boolean }) {
 
   return (
     <div ref={measure} className={`relative ${markers ? 'py-7' : ''}`}>
-      <div inert className="isolate overflow-hidden rounded-lg border border-border bg-surface text-left">
-        <CardPrefsContext value={prefs}>
-          <CardPicturesContext value={noPictures}>
-            <AutopilotRowsContext value={null}>
-              <ul className="@container">
-                <ItemRow
-                  item={sample.item}
-                  launch={sample.launch}
-                  resolution={sample.resolution}
-                  sessions={sample.sessions}
-                />
-              </ul>
-            </AutopilotRowsContext>
-          </CardPicturesContext>
-        </CardPrefsContext>
-      </div>
+      {children}
       {markers &&
-        guideParts.map((guide, i) => {
+        parts.map((guide, i) => {
           const spot = spots[i] ?? null
 
           return (
@@ -277,6 +255,53 @@ function Sample({ markers }: { markers: boolean }) {
           )
         })}
     </div>
+  )
+}
+
+// guideFrameClass is the frame a guide's sample card sits in, inert, as a list holds it.
+export const guideFrameClass = 'isolate overflow-hidden rounded-lg border border-border bg-surface text-left'
+
+// Sample is the real card, ItemRow, drawn from the guide's sample (lib/cardGuide) inside an
+// inert wrapper: nothing in it can be clicked, focused, or fetched. It has no triage, no
+// menu, and no sheet to open; an empty CardPicturesContext, so its avatar shows initials and
+// asks for no picture; and no AutopilotRowsContext, so no routine's chip. It is always the
+// comfortable card, the one the legend numbers, and shows the unread dot while Unread dots
+// is on. With markers, it numbers its parts (GuideSample).
+function Sample({ markers }: { markers: boolean }) {
+  const { unread } = use(CardPrefsContext)
+  const clock = useClock()
+  // The sample is made once, as the guide opens, so the card keeps it while it shows.
+  const [sample] = useState(() => {
+    const now = clock.getSnapshot()
+
+    return {
+      item: guideItem(now),
+      sessions: [guideSession(now)],
+      resolution: guideResolution(),
+      launch: guideLaunchOptions(),
+    }
+  })
+  const prefs: CardPrefs = { ...defaultCardPrefs, avatars: false, density: 'comfortable', unread }
+
+  return (
+    <GuideSample parts={guideParts} markers={markers}>
+      <div inert className={guideFrameClass}>
+        <CardPrefsContext value={prefs}>
+          <CardPicturesContext value={noPictures}>
+            <AutopilotRowsContext value={null}>
+              <ul className="@container">
+                <ItemRow
+                  item={sample.item}
+                  launch={sample.launch}
+                  resolution={sample.resolution}
+                  sessions={sample.sessions}
+                />
+              </ul>
+            </AutopilotRowsContext>
+          </CardPicturesContext>
+        </CardPrefsContext>
+      </div>
+    </GuideSample>
   )
 }
 
@@ -302,7 +327,7 @@ function NudgeSample() {
   return (
     <section aria-label="When the author goes quiet" className="flex flex-col gap-2">
       <p className={captionClass}>When the author goes quiet</p>
-      <div inert className="isolate overflow-hidden rounded-lg border border-border bg-surface text-left">
+      <div inert className={guideFrameClass}>
         <CardPrefsContext value={shown}>
           <CardPicturesContext value={noPictures}>
             <AutopilotRowsContext value={null}>
@@ -321,14 +346,11 @@ function NudgeSample() {
   )
 }
 
-// Legend says what each numbered part of the card is, in the markers' order.
-function Legend() {
+// GuideLegend says what each numbered part of a sample card is, in the markers' order.
+export function GuideLegend({ parts, label }: { parts: readonly GuidePart[]; label: string }) {
   return (
-    <ol
-      aria-label="The parts of a card"
-      className="grid grid-cols-2 gap-x-4.5 gap-y-3 text-xs text-muted @3xl:grid-cols-4"
-    >
-      {guideParts.map((guide, i) => (
+    <ol aria-label={label} className="grid grid-cols-2 gap-x-4.5 gap-y-3 text-xs text-muted @3xl:grid-cols-4">
+      {parts.map((guide, i) => (
         <li key={guide.part} className="flex items-start gap-2.25">
           <span
             aria-hidden="true"
@@ -347,7 +369,7 @@ function Legend() {
 }
 
 // KeyGroup is one group of the key, under its caption.
-function KeyGroup({ caption, children }: { caption: string; children: ReactNode }) {
+export function KeyGroup({ caption, children }: { caption: string; children: ReactNode }) {
   const id = useId()
 
   return (
@@ -363,7 +385,62 @@ function KeyGroup({ caption, children }: { caption: string; children: ReactNode 
 }
 
 // keyRowClass lays out one entry of the key: its swatch or symbol, then its words.
-const keyRowClass = 'flex items-center gap-2'
+export const keyRowClass = 'flex items-center gap-2'
+
+// keyGridClass lays the key's groups out side by side.
+export const keyGridClass = 'grid grid-cols-2 gap-4 text-xs text-muted @3xl:grid-cols-4'
+
+// EdgeKey is the key's group of the edge's colors, those of edges alone, with their words
+// (words overrides them, by edge).
+export function EdgeKey({
+  edges = edgeKey.map((k) => k.edge),
+  words = {},
+}: {
+  edges?: readonly Edge[]
+  words?: Partial<Record<Edge, string>>
+}) {
+  return (
+    <KeyGroup caption="Whose move">
+      {edgeKey
+        .filter(({ edge }) => edges.includes(edge))
+        .map(({ edge, words: own }) => (
+          <li key={edge} className={keyRowClass}>
+            <span
+              aria-hidden="true"
+              data-swatch={edge}
+              className={`size-2.75 shrink-0 rounded-[0.1875rem] ${edgeBar[edge]}`}
+            />
+            {words[edge] ?? own}
+          </li>
+        ))}
+    </KeyGroup>
+  )
+}
+
+// TrackKey is the key's group of the track's symbols, those of looks alone, with their
+// words (words overrides them, by look).
+export function TrackKey({
+  looks = trackKey.map((k) => k.look),
+  words = {},
+}: {
+  looks?: readonly KeyLook[]
+  words?: Partial<Record<KeyLook, string>>
+}) {
+  return (
+    <KeyGroup caption="The track">
+      {trackKey
+        .filter(({ look }) => looks.includes(look))
+        .map(({ look, words: own }) => (
+          <li key={look} className={keyRowClass}>
+            <span aria-hidden="true" className={trackStepClass(look)}>
+              {keyIcons[look]}
+            </span>
+            {words[look] ?? own}
+          </li>
+        ))}
+    </KeyGroup>
+  )
+}
 
 // Key says what the card's colors and symbols mean: the edge's colors, the track's
 // symbols, a person's avatar and a bot's, the unread dot while Unread dots is on, and where
@@ -372,29 +449,9 @@ function Key() {
   const { unread } = use(CardPrefsContext)
 
   return (
-    <div className="grid grid-cols-2 gap-4 text-xs text-muted @3xl:grid-cols-4">
-      <KeyGroup caption="Whose move">
-        {edgeKey.map(({ edge, words }) => (
-          <li key={edge} className={keyRowClass}>
-            <span
-              aria-hidden="true"
-              data-swatch={edge}
-              className={`size-2.75 shrink-0 rounded-[0.1875rem] ${edgeBar[edge]}`}
-            />
-            {words}
-          </li>
-        ))}
-      </KeyGroup>
-      <KeyGroup caption="The track">
-        {trackKey.map(({ look, words }) => (
-          <li key={look} className={keyRowClass}>
-            <span aria-hidden="true" className={trackStepClass(look)}>
-              {keyIcons[look]}
-            </span>
-            {words}
-          </li>
-        ))}
-      </KeyGroup>
+    <div className={keyGridClass}>
+      <EdgeKey />
+      <TrackKey />
       <KeyGroup caption="Who">
         <li className={keyRowClass}>
           <span
@@ -444,7 +501,7 @@ export function CardGuide({ variant }: CardGuideProps) {
   return (
     <div className="@container flex flex-col gap-4.5">
       <Sample markers={full} />
-      {full && <Legend />}
+      {full && <GuideLegend parts={guideParts} label="The parts of a card" />}
       <div className={full ? 'border-t border-border pt-4' : ''}>
         <Key />
       </div>

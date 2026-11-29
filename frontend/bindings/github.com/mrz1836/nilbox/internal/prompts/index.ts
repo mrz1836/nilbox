@@ -7,6 +7,7 @@ export {
 };
 
 export {
+    AlertKind,
     AppliesTo,
     BackupKind,
     DefaultSlot,
@@ -19,6 +20,7 @@ export {
 } from "./models.js";
 
 export type {
+    AlertDefaults,
     Backup,
     BundleDefaults,
     BundlePrompt,

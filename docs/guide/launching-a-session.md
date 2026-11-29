@@ -260,8 +260,8 @@ a partial clone, the checkout fetches the files it writes from the clone's promi
 under the same guards. Every worktree made or adopted is
 recorded with its item, and each session started in it with its agent and time, so the
 [Worktrees view](worktrees-view.md) links it and its cleanup finds it. An
-[upgrade from Deps](deps.md) is the exception: it has no item, so it makes a new worktree of its
-own every time, from the default branch, which nothing resumes and no record names, and its
+[upgrade from Deps](deps.md), or a [fix from the Security tab](security-alerts.md#fix), is the
+exception: it has no item, so it makes a new worktree of its own every time, from the default branch, which nothing resumes and no record names, and its
 pushed branch links it to its pull request instead.
 
 ## What a clone's own config may hold

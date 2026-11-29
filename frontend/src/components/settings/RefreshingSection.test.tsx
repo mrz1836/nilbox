@@ -168,3 +168,14 @@ describe('RefreshingSection', () => {
     ])
   })
 })
+
+describe('RefreshingSection’s Security alerts', () => {
+  it('leaves the sweep’s interval to Settings → Security, as the status check’s is left to Service status', () => {
+    const s = settings()
+    renderSection({ ...s, security: { ...s.security, enabled: true } })
+
+    expect(screen.queryByRole('combobox', { name: 'Security alerts' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Check every' })).not.toBeInTheDocument()
+    expect(platform.setSecuritySweepInterval).not.toHaveBeenCalled()
+  })
+})

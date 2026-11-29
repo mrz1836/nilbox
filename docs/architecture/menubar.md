@@ -4,7 +4,7 @@
 
 `internal/menubar/` is what decides the menu bar icon's words: it works out the count beside it
 and every row of its menu, from the stored inbox, the agent sessions waiting for the user,
-Autopilot's glance, and the app's update. It is pure: it keeps no state, reads nothing itself,
+Autopilot's glance, the Security tab's cards, and the app's update. It is pure: it keeps no state, reads nothing itself,
 and imports no Wails; of the app it imports only `agent`, `brand`, `inbox`, `sessions`,
 `textutil`, and `update`, for the values it is handed (`inbox.Snapshot`, `sessions.Session`,
 `update.Status`) and their helpers, so it builds and is tested on any OS. The desktop shell
@@ -48,7 +48,8 @@ the user sees is [The menu bar icon](../guide/menu-bar.md#the-menu-bar-icon).
   of an item that isn't muted ends, and the count goes up with nothing stored; zero for none.
 - **Autopilot.** `Autopilot` is `AutopilotGroup(autopilot, now)` (below).
 
-`Summary.Updates` is left empty: the shell fills it in from `UpdateRows`.
+`Summary.Updates` is left empty: the shell fills it in from `UpdateRows`, and so is
+`Summary.Security`, which it fills in from `SecurityGroup`.
 
 ## Autopilot's group (`autopilot.go`)
 
@@ -75,6 +76,22 @@ so a user without one never sees Autopilot named; otherwise it is `Shown`, under
 leaves them as they were redraws nothing. A click on a row of the group is an `AutopilotAction`:
 `AutopilotWatch` (a run's row), `AutopilotActivity` (the row of what waits), or `AutopilotPause`;
 its *N more…* row (`WorkingMore`) only brings the window forward.
+
+## The Security group (`security.go`)
+
+`SecurityGroup(st)` works out the Security group (Labs) from a `SecurityState`: whether the
+tab's switch is on (`On`), and the cards that still ask something of the user, the ones its badge
+counts, worst first, in the tab's own order, each a `SecurityCard` (its `Key`, whether it is a leaked secret's, its
+`Severity`, its `Name`, what fixes it, its `Title`, and the `Repos` whose rows count toward the
+badge). Core's
+`ShellSecurity` adapts it from secalerts' view, none while the switch is off. With no card, the
+group is the zero `Security`, so the menu says nothing of the tab; otherwise it is `Shown`, under
+`SecurityTitle` (*Security*), its first `PerSection` cards as `Rows` and the rest counted in
+`More`. A row is "Critical · golang.org/x/net · 3 repositories", "High · CodeQL
+go/clear-text-logging · example-repo", or "Leaked secret · GitHub Personal Access Token ·
+example-repo", the name cut to 48 runes; its tooltip the card's title and the repositories whose
+rows ask. It adds nothing to `Count`, which stays the inbox's. `SameSecurity` reports whether two
+groups draw the same rows.
 
 ## The update's rows (`updates.go`)
 
@@ -123,6 +140,11 @@ into it:
 - **Autopilot read again** (`askAutopilot`, `readAutopilot`) on `event.AutopilotUpdated` and at the
   shell's start, whether or not the icon shows, since the window's close asks what it last read;
   then only what changed is drawn.
+- **The Security tab read again** (`askSecurity`, `readSecurity`, over the shell's `Security`) on
+  `event.SecurityUpdated` and at the shell's start, and, while its switch is on
+  (`SecurityState.On`, as last read), with every `event.InboxUpdated`, `event.SessionsUpdated`,
+  and `event.AutopilotUpdated` too (`askSecurityIfOn`), since its rows read those; then only
+  what changed is drawn (`SameSecurity`). Cards that can't be read keep the last read, logged.
 
 A draw (`drawTray`, or `redrawChanged` once it sees a change) reads the sessions waiting and the
 update's rows (`updateRows`: `UpdateRows` over the update's status and the shell's `UpdateNote`);
@@ -136,8 +158,8 @@ The `tray` draws the menu in this order: *Open* and the app's name; the sessions
 bringing its terminal tab forward (`Shell.FocusSession`, which shows its item instead when the
 terminal can't be); `Nothing` when no list and no session shows; each list under its heading (a
 native section heading where macOS has one, `addSectionHeader`), each entry revealing its item
-(`event.RevealItem`) and *N more…* bringing the window forward; Autopilot's group; the update's
-rows; **Refresh Now**; the status line, disabled, with the error as its tooltip when the refresh
+(`event.RevealItem`) and *N more…* bringing the window forward; Autopilot's group; the Security
+group, each row bringing the window forward (`Shell.SecurityOpen`); the update's rows; **Refresh Now**; the status line, disabled, with the error as its tooltip when the refresh
 failed; the inspector's row in a build from source (`devKit.menu`); and *Quit* (⌘Q). It sets
 `Summary.Label` beside the template icon. Every change runs on the main thread, in the order it
 was asked for, and the shell never waits for it.

@@ -346,6 +346,24 @@ func boundaries() []boundary {
 				"logs, or opens the store or any service (TestTheToolServerRunsNothing holds its own files to it too)",
 		},
 		{
+			pkg: "internal/secalerts",
+			forbidden: append(slices.Clone(sheets),
+				"internal/notify", "internal/notifyprefs", "internal/autopilot", "internal/localrepos", "internal/budget",
+				"internal/manifests", "internal/scriptrun", "internal/menubar"),
+			why: "secalerts reads GitHub through its own GitHub interface, the clones and the rules through its Repos, " +
+				"its settings through its Settings, the budget through its Budget, the inbox's pull requests through " +
+				"its Items, the sessions running through its Sessions, Autopilot through its Routines, and the " +
+				"clones' Go requirements through its Manifests (the Deps page's read), and tells the notifications " +
+				"through its Notices, which core adapts (adapters_secalerts.go); it never imports the launcher: the " +
+				"window launches a fix through the launcher's own bindings",
+		},
+		{
+			pkg:       "internal/securityprefs",
+			forbidden: append(slices.Clone(noService), "internal/secalerts", "internal/event"),
+			why: "securityprefs declares the Security tab's settings keys, which settings writes and secalerts reads; " +
+				"it knows no store, service, or secalerts itself",
+		},
+		{
 			pkg:       "internal/autopilotprefs",
 			forbidden: append(slices.Clone(noService), "internal/autopilot", "internal/event"),
 			why: "autopilotprefs declares Autopilot's settings keys and a routine's modes, which settings writes " +

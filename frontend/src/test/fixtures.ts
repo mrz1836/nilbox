@@ -3,6 +3,7 @@
 import { brand } from '../generated/brand'
 import catalogJSON from './autopilotCatalog.json'
 import type {
+  AlertDefaults,
   AssigneeCandidate,
   AssigneeCandidates,
   AutopilotCatalog,
@@ -153,6 +154,7 @@ import type {
   RemoveResult,
   RepoLaunchPreview,
   RepoResolution,
+  RepoTarget,
   RepoScripts,
   Resolution,
   SituationChoice,
@@ -192,6 +194,17 @@ import type {
   UpdateLocation,
   UpdateLocationKind,
   UpdateStatus,
+  SecurityAlert,
+  SecurityCard,
+  SecurityChipInfo,
+  SecurityRelated,
+  SecurityPull,
+  SecuritySession,
+  SecurityRow,
+  SecurityUnreadable,
+  SecurityProgress,
+  SecurityStatus,
+  SecurityView,
 } from '../platform'
 
 // appInfo is a development build's identity on macOS, with no data reset.
@@ -331,6 +344,7 @@ export function notification(overrides: Partial<AppNotification> = {}): AppNotif
     runStarted: '',
     heading: '',
     autopilot: autopilotTarget(),
+    securityCard: '',
     ...overrides,
   }
 }
@@ -1190,6 +1204,7 @@ export function claudeAgent(overrides: Partial<Agent> = {}): Agent {
     signInArgs: ['auth', 'status', '--json'],
     keyEnv: ['ANTHROPIC_API_KEY'],
     loginArgs: ['auth', 'login'],
+    provider: 'Anthropic',
     statusPart: 'claude.code',
     background: {
       background: true,
@@ -1253,6 +1268,7 @@ export function codexAgent(overrides: Partial<Agent> = {}): Agent {
     signInArgs: ['login', 'status'],
     keyEnv: ['OPENAI_API_KEY', 'CODEX_API_KEY'],
     loginArgs: ['login'],
+    provider: 'OpenAI',
     statusPart: 'openai.codex-cli',
     background: {
       background: true,
@@ -1339,7 +1355,7 @@ export function settings(overrides: Partial<Settings> = {}): Settings {
     repoRules: { pinned: [], muted: [] },
     sensitiveCategories: sensitiveCategories(),
     menuBar: true,
-    bannersOff: ['session_needs_you', 'session_finished'],
+    bannersOff: ['session_needs_you', 'session_finished', 'security_high', 'security_fixed'],
     theme: 'system',
     textSize: 'default',
     celebrations: 'milestones',
@@ -1402,6 +1418,9 @@ export function settings(overrides: Partial<Settings> = {}): Settings {
       logDays: 30,
       mergePastRules: false,
     },
+    // Security alerts (beta) is off, as a fresh database has it.
+    security: { enabled: false, sweepInterval: 1800, genericSecrets: true },
+    securitySweepChoices: [600, 900, 1800, 3600, 7200],
     ...overrides,
   }
 }
@@ -1749,6 +1768,7 @@ export function prompt(overrides: Partial<Prompt> = {}): Prompt {
     name: 'Review a pull request',
     nickname: 'Review',
     appliesTo: 'pr',
+    alertKinds: [],
     body: 'Review pull request #{{.Number}} in {{.Repo}}: {{.Title}}\n{{.URL}}\n',
     purpose: 'agent',
     replyAction: '',
@@ -1768,6 +1788,7 @@ export function prompt(overrides: Partial<Prompt> = {}): Prompt {
       slotPlaces: [],
       kinds: ['pr'],
       replies: [],
+      alerts: [],
       routines: [],
     },
     createdAt: '2026-06-01T09:00:00Z',
@@ -1898,8 +1919,352 @@ export function defaultPrompts(overrides: Partial<DefaultPrompts> = {}): Default
     changesRequested: 0,
     rereview: 0,
     replies: { approve: 0, approveBots: 0, requestChanges: 0, comment: 0, nudge: 0 },
+    alerts: alertDefaults(),
     ...overrides,
   }
+}
+
+// alertDefaults are the default prompts for security alerts: none, as in a library that
+// never had the Security tab on.
+export function alertDefaults(overrides: Partial<AlertDefaults> = {}): AlertDefaults {
+  return { dependabot: 0, codeScanning: 0, secretScanning: 0, ...overrides }
+}
+
+// securityAlert is a Dependabot alert on acme-org/example-repo, as a Security card's row
+// holds it.
+export function securityAlert(overrides: Partial<SecurityAlert> = {}): SecurityAlert {
+  return {
+    key: 'dependabot:acme-org/example-repo#7',
+    number: 7,
+    url: 'https://github.com/acme-org/example-repo/security/dependabot/7',
+    severity: 'high',
+    createdAt: '2026-11-20T09:00:00Z',
+    updatedAt: '',
+    firstSeenAt: '2026-11-20T09:05:00Z',
+    lastSeenAt: '2026-11-28T09:05:00Z',
+    snoozedUntil: '',
+    dismissedAt: '',
+    manifestPath: 'go.mod',
+    requirements: '= 0.30.0',
+    scope: 'runtime',
+    dependabotPull: null,
+    dependabotError: null,
+    ref: '',
+    message: '',
+    location: null,
+    moreLocations: false,
+    validity: 'unknown',
+    publiclyLeaked: false,
+    multiRepo: false,
+    pushProtectionBypassed: false,
+    ...overrides,
+  }
+}
+
+// securityCard is a Dependabot advisory's card with one row, on acme-org/example-repo,
+// holding alerts, to do.
+export function securityCard(overrides: Partial<SecurityCard> = {}, alerts = [securityAlert()]): SecurityCard {
+  return {
+    key: 'dependabot:GHSA-2c6m-9xrv-q8fj',
+    kind: 'dependabot',
+    group: 'GHSA-2c6m-9xrv-q8fj',
+    severity: 'high',
+    title: 'golang.org/x/net: excessive memory use in an HTTP/2 server',
+    developmentOnly: false,
+    advisory: null,
+    rule: null,
+    secret: null,
+    repos: 1,
+    alerts: alerts.length,
+    states: [{ state: 'todo', count: 1 }],
+    toDo: 1,
+    asks: true,
+    newestAt: '2026-11-20T09:00:00Z',
+    firstSeenAt: '2026-11-20T09:05:00Z',
+    snoozedUntil: '',
+    dismissedAt: '',
+    rows: [
+      {
+        owner: 'acme-org',
+        name: 'example-repo',
+        cloned: true,
+        pinned: false,
+        dir: '',
+        displayDir: '',
+        read: 'listed',
+        problem: '',
+        truncated: false,
+        severity: 'high',
+        newestAt: '2026-11-20T09:00:00Z',
+        state: 'todo',
+        context: { state: 'todo', pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
+        lines: [],
+        stillWaiting: false,
+        developmentOnly: false,
+        alerts,
+        adminOnly: [],
+        sessions: [],
+        pulls: [],
+        blast: null,
+      },
+    ],
+    sessions: [],
+    pulls: [],
+    blast: null,
+    ...overrides,
+  }
+}
+
+// levelShown is each of a view's lists as the Level order shows them: one section, under no
+// heading, of its cards as they come, none for an empty list, as Go sends them.
+export function levelShown(view: Pick<SecurityView, 'open' | 'snoozed' | 'dismissed'>): SecurityView['shown'] {
+  const one = (cards: SecurityCard[]) => (cards.length === 0 ? [] : [{ heading: '', pinned: false, cards }])
+
+  return { open: one(view.open), snoozed: one(view.snoozed), dismissed: one(view.dismissed) }
+}
+
+// securityView is the Security tab with its switch on: a Dependabot card open, and a code
+// scanning card snoozed whole, by its own triage, in the Level order, unless overrides says
+// otherwise; its shown lists follow its own, unless overrides names them.
+export function securityView(overrides: Partial<SecurityView> = {}): SecurityView {
+  const view = securityLists(overrides)
+
+  return { ...view, shown: overrides.shown ?? levelShown(view) }
+}
+
+// securityLists is securityView without its shown lists.
+function securityLists(overrides: Partial<SecurityView>): Omit<SecurityView, 'shown'> {
+  return {
+    enabled: true,
+    open: [securityCard()],
+    snoozed: [
+      securityCard(
+        {
+          key: 'code-scanning:CodeQL/go/clear-text-logging',
+          kind: 'code-scanning',
+          title: 'Clear-text logging',
+          snoozedUntil: '2026-06-18T12:00:00Z',
+        },
+        [
+          securityAlert({
+            key: 'code-scanning:acme-org/example-repo#4',
+            number: 4,
+            url: 'https://github.com/acme-org/example-repo/security/code-scanning/4',
+            manifestPath: '',
+            requirements: '',
+          }),
+        ],
+      ),
+    ],
+    dismissed: [],
+    badge: 1,
+    order: 'level',
+    samples: false,
+    ...overrides,
+  }
+}
+
+// securityRow is a card's row on owner/name, to do, holding alerts.
+export function securityRow(overrides: Partial<SecurityRow> = {}, alerts = [securityAlert()]): SecurityRow {
+  return {
+    owner: 'acme-org',
+    name: 'example-repo',
+    cloned: true,
+    dir: '',
+    displayDir: '',
+    pinned: false,
+    read: 'listed',
+    problem: '',
+    truncated: false,
+    severity: 'high',
+    newestAt: '2026-11-20T09:00:00Z',
+    state: 'todo',
+    context: { state: 'todo', pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
+    lines: [],
+    stillWaiting: false,
+    developmentOnly: false,
+    alerts,
+    adminOnly: [],
+    sessions: [],
+    pulls: [],
+    blast: null,
+    ...overrides,
+  }
+}
+
+// securityPull is a pull request a row relates to: the fix's #123, open, unless overrides
+// says otherwise.
+export function securityPull(overrides: Partial<SecurityPull> = {}): SecurityPull {
+  return {
+    repo: 'acme-org/example-repo',
+    number: 123,
+    url: 'https://github.com/acme-org/example-repo/pull/123',
+    state: 'open',
+    by: 'fix',
+    mergedAt: '',
+    itemId: 0,
+    title: '',
+    checks: '',
+    checksState: 'none',
+    checksFailing: false,
+    review: '',
+    autoMergePending: false,
+    mergeBot: '',
+    bumpsTo: '',
+    ...overrides,
+  }
+}
+
+// securitySession is a fix's agent session as Go names it on a Security row: Claude, at
+// work since a few minutes before the fixed clock's time, its tab one Show in terminal
+// brings forward, unless overrides says otherwise.
+export function securitySession(overrides: Partial<SecuritySession> = {}): SecuritySession {
+  return {
+    id: 's1',
+    agent: 'claude',
+    active: true,
+    needsYou: false,
+    ended: false,
+    since: '2026-06-15T11:56:00Z',
+    canFocus: true,
+    dir: '',
+    prompt: 'Fix security alert',
+    launchedAt: '2026-06-15T11:45:00Z',
+    ...overrides,
+  }
+}
+
+// blastRow is a row the clones alone raise on owner/name: no alert of the advisory there,
+// its Dependabot alerts off, its clone current with GitHub and its go.mod requiring
+// golang.org/x/net 0.30.0, to do.
+export function blastRow(overrides: Partial<SecurityRow> = {}): SecurityRow {
+  const name = overrides.name ?? 'billing'
+
+  return securityRow(
+    {
+      name,
+      read: 'disabled',
+      newestAt: '',
+      blast: {
+        key: `dependabot:acme-org/${name}@GHSA-2c6m-9xrv-q8fj`,
+        tip: 'origin/main',
+        current: true,
+        alerts: 'disabled',
+        requires: [
+          {
+            manifestPath: 'go.mod',
+            module: 'golang.org/x/net',
+            version: 'v0.30.0',
+            indirect: false,
+            vulnerableRange: '< 0.31.0',
+            patchedVersion: '0.31.0',
+          },
+        ],
+      },
+      ...overrides,
+    },
+    [],
+  )
+}
+
+// securityStatus is the Security tab's sweep, on, having read three repositories, nothing
+// it couldn't read.
+export function securityStatus(overrides: Partial<SecurityStatus> = {}): SecurityStatus {
+  return {
+    enabled: true,
+    sweeping: false,
+    sweptAt: '2026-06-15T11:50:00Z',
+    error: '',
+    repos: 3,
+    open: 2,
+    summary: 'Dependabot alerts on 3 of 3 repositories, code scanning on 2, secret scanning on 2. 2 alerts open.',
+    learned: 'Dependabot alerts on 3 of 3 repositories, code scanning on 2, secret scanning on 2.',
+    lists: [
+      { list: 'dependabot', enabled: 3, disabled: 0, unknown: 0, unreadable: 0 },
+      { list: 'code-scanning', enabled: 2, disabled: 1, unknown: 0, unreadable: 0 },
+      { list: 'secret-scanning', enabled: 2, disabled: 1, unknown: 0, unreadable: 0 },
+    ],
+    unreadable: [],
+    adminOnly: [],
+    scopes: [],
+    hidden: 0,
+    heldUntil: '',
+    progress: null,
+    ...overrides,
+  }
+}
+
+// securityProgress is a sweep reading code scanning and secret scanning, 12 of 40
+// repositories done, started a minute before FIXED_NOW, reading nothing just now, with no
+// read failed, unless overrides says otherwise.
+export function securityProgress(overrides: Partial<SecurityProgress> = {}): SecurityProgress {
+  return {
+    phase: 'scanning',
+    done: 12,
+    total: 40,
+    reread: false,
+    startedAt: '2026-06-15T11:59:00Z',
+    reading: [],
+    failures: [],
+    failed: 0,
+    ...overrides,
+  }
+}
+
+// securityUnreadable is a list the sweep couldn't read: octo-user/notes's code scanning,
+// refused, shown, unless overrides says otherwise.
+export function securityUnreadable(overrides: Partial<SecurityUnreadable> = {}): SecurityUnreadable {
+  return {
+    owner: 'octo-user',
+    name: 'notes',
+    list: 'code-scanning',
+    read: 'refused',
+    problem: '',
+    key: `unreadable:${'0'.repeat(31)}1`,
+    hidden: false,
+    ...overrides,
+  }
+}
+
+// securityScope is secret scanning refused for want of a scope, with the command that
+// grants it, shown, unless overrides says otherwise.
+export function securityScope(
+  overrides: Partial<SecurityStatus['scopes'][number]> = {},
+): SecurityStatus['scopes'][number] {
+  return {
+    kind: 'secret-scanning',
+    scopes: ['repo', 'security_events'],
+    command: 'gh auth refresh -s security_events',
+    problem: '',
+    key: `scope:${'0'.repeat(31)}2`,
+    hidden: false,
+    ...overrides,
+  }
+}
+
+// securityChip is the chip of the Dependabot card securityCard is, on a pull request
+// Dependabot opened for it.
+export function securityChip(overrides: Partial<SecurityChipInfo> = {}): SecurityChipInfo {
+  return {
+    cardKey: 'dependabot:GHSA-2c6m-9xrv-q8fj',
+    kind: 'dependabot',
+    by: 'dependabot',
+    severity: 'high',
+    ghsa: 'GHSA-2c6m-9xrv-q8fj',
+    tool: '',
+    ruleId: '',
+    secretType: '',
+    summary: 'golang.org/x/net: excessive memory use in an HTTP/2 server',
+    url: 'https://github.com/advisories/GHSA-2c6m-9xrv-q8fj',
+    fixed: false,
+    ...overrides,
+  }
+}
+
+// securityRelated is the inbox's pull requests that relate to an alert: the item with id,
+// with chips, the Security tab on.
+export function securityRelated(id = 1, chips = [securityChip()]): SecurityRelated {
+  return { enabled: true, pulls: [{ itemId: id, repo: 'acme-org/example-repo', number: 12, chips }] }
 }
 
 // prompts is a small library: two pull request prompts, an issue prompt, and one for both.
@@ -1910,7 +2275,17 @@ export function prompts(): Prompt[] {
       name: 'Fix a pull request’s failing checks',
       nickname: 'Fix checks',
       starterKey: 'fix-checks',
-      usage: { defaults: [], slots: [], orgs: [], repos: [], slotPlaces: [], kinds: [], replies: [], routines: [] },
+      usage: {
+        defaults: [],
+        slots: [],
+        orgs: [],
+        repos: [],
+        slotPlaces: [],
+        kinds: [],
+        replies: [],
+        alerts: [],
+        routines: [],
+      },
     }),
     prompt({
       id: 2,
@@ -1928,6 +2303,7 @@ export function prompts(): Prompt[] {
         slotPlaces: [],
         kinds: ['pr'],
         replies: [],
+        alerts: [],
         routines: [],
       },
     }),
@@ -1947,6 +2323,7 @@ export function prompts(): Prompt[] {
         slotPlaces: [],
         kinds: ['issue'],
         replies: [],
+        alerts: [],
         routines: [],
       },
     }),
@@ -1957,16 +2334,29 @@ export function prompts(): Prompt[] {
       appliesTo: 'any',
       body: 'Explain {{.URL}}\n',
       starterKey: '',
-      usage: { defaults: [], slots: [], orgs: [], repos: [], slotPlaces: [], kinds: [], replies: [], routines: [] },
+      usage: {
+        defaults: [],
+        slots: [],
+        orgs: [],
+        repos: [],
+        slotPlaces: [],
+        kinds: [],
+        replies: [],
+        alerts: [],
+        routines: [],
+      },
     }),
   ]
 }
 
 // variables are a few of the variables a prompt can name, each marked prOnly when only a
-// pull request fills it in, and itemOnly when a repository's launch, which has no item,
-// leaves it empty.
+// pull request fills it in, itemOnly when a repository's launch, which has no item, leaves
+// it empty, and alertOnly, with the kinds of alert that have it, when only a fix of a
+// security alert fills it in.
 export function variables(): PromptVariable[] {
-  const item = { group: 'Item', prOnly: false, itemOnly: true }
+  const none = { alertOnly: false, alertKinds: [] }
+  const item = { ...none, group: 'Item', prOnly: false, itemOnly: true }
+  const alert = { group: 'Security alert', type: 'text', prOnly: false, itemOnly: false, alertOnly: true }
 
   return [
     { ...item, name: 'Kind', type: 'text', description: '"pull request" or "issue"' },
@@ -1980,6 +2370,7 @@ export function variables(): PromptVariable[] {
       description: 'The repository, as owner/name',
       prOnly: false,
       itemOnly: false,
+      ...none,
     },
     {
       name: 'Branch',
@@ -1988,6 +2379,7 @@ export function variables(): PromptVariable[] {
       description: 'The head branch',
       prOnly: true,
       itemOnly: true,
+      ...none,
     },
     {
       name: 'InWorktree',
@@ -1996,6 +2388,25 @@ export function variables(): PromptVariable[] {
       description: 'The session starts in its own worktree',
       prOnly: false,
       itemOnly: false,
+      ...none,
+    },
+    {
+      ...alert,
+      name: 'Package',
+      description: 'The vulnerable package, such as golang.org/x/net',
+      alertKinds: ['dependabot'],
+    },
+    {
+      ...alert,
+      name: 'Rule',
+      description: 'A code scanning alert’s rule, such as go/clear-text-logging',
+      alertKinds: ['code-scanning'],
+    },
+    {
+      ...alert,
+      name: 'AlertURL',
+      description: 'The alert’s page on GitHub',
+      alertKinds: ['dependabot', 'code-scanning', 'secret-scanning'],
     },
   ]
 }
@@ -2109,6 +2520,33 @@ export function repoLaunchPreview(overrides: Partial<RepoLaunchPreview> = {}): R
   }
 }
 
+// repoTarget is a repository's launch as the Fix dialog resolves it before anything runs:
+// repo, cloned under the clone root, on the app's default profile with the Fix security
+// alert starter, unless overrides says otherwise.
+export function repoTarget(repo = 'acme-org/example-repo', overrides: Partial<RepoTarget> = {}): RepoTarget {
+  const [owner = '', name = ''] = repo.split('/')
+
+  return {
+    repo,
+    clone: cloneTarget({ repo, dir: `~/projects/${name}` }),
+    resolution: {
+      ...repoResolution(),
+      owner,
+      repo,
+      prompt: {
+        id: 31,
+        nickname: 'Fix security alert',
+        name: 'Fix a Dependabot alert',
+        source: 'launch',
+        inheritedId: 0,
+        inheritedSource: '',
+      },
+    },
+    problem: '',
+    ...overrides,
+  }
+}
+
 export function itemResolution(overrides: Partial<ItemResolution> = {}): ItemResolution {
   return { ...resolution(), problem: '', ...overrides }
 }
@@ -2168,6 +2606,7 @@ export function cloneTarget(overrides: Partial<CloneTarget> = {}): CloneTarget {
     taken: false,
     elsewhere: '',
     where: '',
+    found: false,
     ...overrides,
   }
 }
@@ -2238,7 +2677,7 @@ export function rate(overrides: Partial<Rate> = {}): Rate {
 
 // noPurposes is a budget's spend split by what each request was for, with nothing spent.
 function noPurposes(): BudgetReading['purposes'] {
-  return { inbox: 0, watches: 0, follower: 0, autopilot: 0, other: 0 }
+  return { inbox: 0, watches: 0, follower: 0, autopilot: 0, security: 0, other: 0 }
 }
 
 // noDrain is a budget that is not draining.
@@ -3669,6 +4108,7 @@ export function replyPrompt(overrides: Partial<Prompt> = {}): Prompt {
       slotPlaces: [],
       kinds: [],
       replies: ['approve'],
+      alerts: [],
       routines: [],
     },
     ...overrides,
@@ -3695,6 +4135,7 @@ export function replyPrompts(): Prompt[] {
         slotPlaces: [],
         kinds: [],
         replies: ['approve_bots'],
+        alerts: [],
         routines: [],
       },
     }),
@@ -3705,7 +4146,17 @@ export function replyPrompts(): Prompt[] {
       body: 'Thanks, @{{.Author}}. A few things to change first:\n\n- \n',
       replyAction: 'request_changes',
       starterKey: 'needs-changes',
-      usage: { defaults: [], slots: [], orgs: [], repos: [], slotPlaces: [], kinds: [], replies: [], routines: [] },
+      usage: {
+        defaults: [],
+        slots: [],
+        orgs: [],
+        repos: [],
+        slotPlaces: [],
+        kinds: [],
+        replies: [],
+        alerts: [],
+        routines: [],
+      },
     }),
     replyPrompt({
       id: 24,
@@ -3714,7 +4165,17 @@ export function replyPrompts(): Prompt[] {
       body: 'A question before I approve, @{{.Author}}:\n\n',
       replyAction: 'comment',
       starterKey: '',
-      usage: { defaults: [], slots: [], orgs: [], repos: [], slotPlaces: [], kinds: [], replies: [], routines: [] },
+      usage: {
+        defaults: [],
+        slots: [],
+        orgs: [],
+        repos: [],
+        slotPlaces: [],
+        kinds: [],
+        replies: [],
+        alerts: [],
+        routines: [],
+      },
     }),
   ]
 }

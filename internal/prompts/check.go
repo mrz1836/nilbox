@@ -41,18 +41,32 @@ type checker struct {
 	known     map[string]Variable
 	diags     []Diagnostic
 
+	// alerts are the kinds of security alert a prompt for alerts covers: every kind when it
+	// names none; none for any other prompt.
+	alerts []AlertKind
+
 	// reply checks a review reply's text (see ParseReply).
 	reply bool
 }
 
-// newChecker returns a checker for body, a prompt that applies to appliesTo.
-func newChecker(body string, appliesTo AppliesTo) *checker {
+// newChecker returns a checker for body, a prompt that applies to appliesTo, covering the
+// kinds of alert kinds names when it is one for security alerts, or every kind when kinds
+// names none this build knows.
+func newChecker(body string, appliesTo AppliesTo, kinds []AlertKind) *checker {
 	known := make(map[string]Variable)
 	for _, v := range Variables() {
 		known[v.Name] = v
 	}
 
-	return &checker{body: body, appliesTo: appliesTo, known: known}
+	c := &checker{body: body, appliesTo: appliesTo, known: known}
+
+	if appliesTo == AppliesToAlert {
+		if c.alerts = cleanAlertKinds(kinds); len(c.alerts) == 0 {
+			c.alerts = AlertKinds()
+		}
+	}
+
+	return c
 }
 
 // check runs every check and returns the template, or nil when there were errors.
@@ -294,7 +308,7 @@ func (c *checker) execError(err error, hint string) {
 // every session it can start in, and once more with the yes/no values flipped and the
 // optional text empty, so errors in conditional text show up too.
 func (c *checker) trySamples(t *Template) {
-	for _, set := range samplesFor(c.appliesTo) {
+	for _, set := range samplesFor(c.appliesTo, c.alerts) {
 		for _, data := range set.variants {
 			if _, err := t.Execute(data); err != nil {
 				c.execError(err, "for "+set.plural)
@@ -311,14 +325,23 @@ type sampleSet struct {
 }
 
 // samplesFor returns the sample data for each thing a prompt that applies to appliesTo
-// launches on: the sample repository alone for a prompt for repositories, and otherwise
-// each kind of item it covers.
-func samplesFor(appliesTo AppliesTo) []sampleSet {
-	if appliesTo == AppliesToRepo {
-		return []sampleSet{{plural: "repositories", variants: sampleRepoVariants()}}
-	}
-
+// launches on: the sample repository alone for a prompt for repositories, a sample alert of
+// each of alerts for a prompt for security alerts, and otherwise each kind of item it
+// covers.
+func samplesFor(appliesTo AppliesTo, alerts []AlertKind) []sampleSet {
 	var out []sampleSet
+
+	switch appliesTo {
+	case AppliesToRepo:
+		return []sampleSet{{plural: "repositories", variants: sampleRepoVariants()}}
+	case AppliesToAlert:
+		for _, kind := range alerts {
+			out = append(out, sampleSet{plural: kind.Plural(), variants: sampleAlertVariants(kind)})
+		}
+
+		return out
+	case AppliesToPR, AppliesToIssue, AppliesToAny:
+	}
 
 	for _, kind := range item.Kinds() {
 		if appliesTo.Covers(kind) {

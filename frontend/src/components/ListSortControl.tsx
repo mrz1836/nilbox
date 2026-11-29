@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 import { moveStatus, statusKey, type Status } from '../lib/statusOrder'
 import type { TriageTab } from '../lib/triage'
@@ -60,6 +60,28 @@ export interface ListSortControlProps {
   customized: boolean
   // onOrderChange stores a new order; an empty one resets it.
   onOrderChange: (order: readonly string[]) => void
+}
+
+// SortControlProps are a list's choice of sort: its title, which names the control ("Sort
+// Yours by"), the sort chosen, and the sorts offered, each with its tooltip.
+export interface SortControlProps<T extends string> {
+  title: string
+  sort: T
+  options: readonly SegmentOption<T>[]
+  onSortChange: (sort: T) => void
+  // children follow the choice, such as the status order's button.
+  children?: ReactNode
+}
+
+// SortControl is the sort of a list's header, at its right: the inbox's lists' own
+// (ListSortControl), and the Security tab's, which orders its cards by its own sorts.
+export function SortControl<T extends string>({ title, sort, options, onSortChange, children }: SortControlProps<T>) {
+  return (
+    <div className="relative flex shrink-0 items-center gap-1">
+      <Segmented<T> label={`Sort ${title} by`} size="sm" value={sort} options={options} onChange={onSortChange} />
+      {children}
+    </div>
+  )
 }
 
 // Move is the last move, so focus can follow the status that moved.
@@ -124,14 +146,7 @@ export function ListSortControl({
   }
 
   return (
-    <div className="relative flex shrink-0 items-center gap-1">
-      <Segmented<ListSort>
-        label={`Sort ${title} by`}
-        size="sm"
-        value={sort}
-        options={options}
-        onChange={onSortChange}
-      />
+    <SortControl<ListSort> title={title} sort={sort} options={options} onSortChange={onSortChange}>
       {byStatus && (
         <button
           ref={triggerRef}
@@ -227,6 +242,6 @@ export function ListSortControl({
           {announcement}
         </p>
       </PopoverPanel>
-    </div>
+    </SortControl>
   )
 }

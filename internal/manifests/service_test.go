@@ -93,6 +93,11 @@ func TestListReadsEveryCloneStalestFirst(t *testing.T) {
 				Kind: KindGo, Path: goModFile, Lockfile: goSumFile, ChangedAt: clock.Format(daysAgo(400)),
 				Subject: "bump the go module", GoModule: "github.com/acme-org/example-repo", GoVersion: "1.25.0",
 				Toolchain: "go1.25.3", Direct: 1, Indirect: 1, Workspaces: []string{}, changed: daysAgo(400),
+				requires: []GoRequirement{
+					{Module: "github.com/acme-org/lib", Version: "v1.2.3"},
+					textIndirect(),
+				},
+				required: true,
 			},
 			{
 				Kind: KindJS, Path: webPackage, Lockfile: webLock, ChangedAt: clock.Format(daysAgo(30)), Subject: "bump web",

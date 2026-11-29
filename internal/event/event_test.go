@@ -80,6 +80,9 @@ func TestEveryEventHasItsOwnName(t *testing.T) {
 		{event.UpdateRestartFailed{}, event.NameUpdateRestartFailed},
 		{event.UpdateQuitHeld{}, event.NameUpdateQuitHeld},
 		{event.QuitKept{}, event.NameQuitKept},
+		{event.SecurityChanged{}, event.NameSecurityChanged},
+		{event.SecurityUpdated{}, event.NameSecurityUpdated},
+		{event.SecurityProgress{}, event.NameSecurityProgress},
 	}
 
 	seen := make(map[string]bool, len(all))
@@ -108,6 +111,7 @@ func TestTheWindowHearsOnlyTheWindowEvents(t *testing.T) {
 		event.NameReleasesUpdated, event.NameReleasesProgress, event.NameHooksUpdated, event.NameWorktreesProgress,
 		event.NameManifestsProgress, event.NameGHThreadsUpdated, event.NameGHThreadsBulk, event.NameServiceStatusUpdated, event.NameUpdatesUpdated, event.NameUpdateRestartRequested,
 		event.NameAutopilotUpdated, event.NameAutopilotRun, event.NameDescribeItUpdated, event.NameDescribeItProposals,
+		event.NameSecurityUpdated, event.NameSecurityProgress,
 	}, names)
 
 	for _, e := range []event.Event{
@@ -130,6 +134,7 @@ func TestTheWindowHearsOnlyTheWindowEvents(t *testing.T) {
 		event.UpdateQuitHeld{},
 		event.QuitConfirmed{Restarting: true},
 		event.QuitKept{},
+		event.SecurityChanged{Enabled: true},
 	} {
 		_, ok := e.(event.WindowEvent)
 		assert.False(t, ok, "%s stays in Go", e.Name())
@@ -155,7 +160,7 @@ func TestReleasesProgressIsSentAsTheFrontendReadsIt(t *testing.T) {
 func TestRevealItemIsSentAsTheFrontendReadsIt(t *testing.T) {
 	t.Parallel()
 
-	const none = `"autopilot":{"routineId":0,"matchId":0,"runId":0,"createdAt":"","activity":false}`
+	const none = `"autopilot":{"routineId":0,"matchId":0,"runId":0,"createdAt":"","activity":false},"security":""`
 
 	data, err := json.Marshal(event.RevealItem{ItemID: 7, URL: "https://github.com/acme-org/example-repo/pull/12"})
 	require.NoError(t, err)
@@ -175,8 +180,15 @@ func TestRevealItemIsSentAsTheFrontendReadsIt(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"itemId":7,"url":"","runId":0,"runStarted":"","notificationId":3,`+
-		`"autopilot":{"routineId":2,"matchId":9,"runId":0,"createdAt":"2026-11-16T09:00:00Z","activity":false}}`, string(data),
+		`"autopilot":{"routineId":2,"matchId":9,"runId":0,"createdAt":"2026-11-16T09:00:00Z","activity":false},`+
+		`"security":""}`, string(data),
 		"an Autopilot notification's click carries its target")
+
+	data, err = json.Marshal(event.RevealItem{Security: "dependabot:GHSA-aaaa-aaaa-aaaa"})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"itemId":0,"url":"","runId":0,"runStarted":"","notificationId":0,`+
+		`"autopilot":{"routineId":0,"matchId":0,"runId":0,"createdAt":"","activity":false},`+
+		`"security":"dependabot:GHSA-aaaa-aaaa-aaaa"}`, string(data), "a row of the Security group opens its card")
 }
 
 func TestARevealNamesSomethingOnlyWithAPartSet(t *testing.T) {
@@ -185,6 +197,7 @@ func TestARevealNamesSomethingOnlyWithAPartSet(t *testing.T) {
 	assert.False(t, event.RevealItem{}.Named())
 	assert.False(t, event.RevealItem{RunStarted: "2026-11-10T16:00:00Z"}.Named(), "a start alone names no run")
 	assert.True(t, event.RevealItem{ItemID: 1}.Named())
+	assert.True(t, event.RevealItem{Security: "dependabot:GHSA-aaaa-aaaa-aaaa"}.Named())
 	assert.True(t, event.RevealItem{URL: "https://github.com/acme-org"}.Named())
 	assert.True(t, event.RevealItem{RunID: 1}.Named())
 	assert.True(t, event.RevealItem{NotificationID: 1}.Named())

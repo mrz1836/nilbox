@@ -85,8 +85,16 @@ func TestExportHoldsEveryKindOfPromptAndEveryDefault(t *testing.T) {
 		"repositories too")
 
 	for _, slot := range DefaultSlots() {
+		if _, alert := slot.alertKind(); alert {
+			assert.Empty(t, b.Defaults.For(slot), "the Security tab is off, so the library has no %s", slot)
+
+			continue
+		}
+
 		assert.NotEmpty(t, b.Defaults.For(slot), "the default for %s is written", slot)
 	}
+
+	assert.Equal(t, BundleVersionNoAlerts, b.Version)
 }
 
 func TestPreviewOffersTheFilesDefaultsThatFit(t *testing.T) {
@@ -236,7 +244,7 @@ func TestDefaultSlotsCoverTheKindsTheSituationsAndTheReplies(t *testing.T) {
 	assert.Equal(t, []DefaultSlot{
 		DefaultSlotPR, DefaultSlotIssue, DefaultSlotChecksFailing, DefaultSlotConflicts, DefaultSlotChangesRequested,
 		DefaultSlotRereview, DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges, DefaultSlotComment,
-		DefaultSlotNudge,
+		DefaultSlotNudge, DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning, DefaultSlotAlertSecretScanning,
 	}, DefaultSlots())
 
 	for _, slot := range ReplySlots() {
@@ -251,12 +259,31 @@ func TestDefaultSlotsCoverTheKindsTheSituationsAndTheReplies(t *testing.T) {
 		assert.False(t, isKind, "%s is a pull request's prompt only in its situation", slot)
 		assert.True(t, slot.situation(), slot)
 		assert.False(t, slot.reply(), slot)
-		assert.True(t, slot.takes(PurposeAgent, ReplyNone, AppliesToPR), slot)
-		assert.True(t, slot.takes("", ReplyNone, AppliesToAny), slot)
-		assert.False(t, slot.takes(PurposeAgent, ReplyNone, AppliesToIssue), "%s takes a prompt for pull requests", slot)
-		assert.False(t, slot.takes(PurposeReply, ReplyApprove, AppliesToPR), "%s takes no reply", slot)
+		assert.True(t, slot.fits(Prompt{Purpose: PurposeAgent, AppliesTo: AppliesToPR}), slot)
+		assert.True(t, slot.fits(Prompt{AppliesTo: AppliesToAny}), slot)
+		assert.False(t, slot.fits(Prompt{Purpose: PurposeAgent, AppliesTo: AppliesToIssue}),
+			"%s takes a prompt for pull requests", slot)
+		assert.False(t, slot.fits(Prompt{Purpose: PurposeReply, ReplyAction: ReplyApprove, AppliesTo: AppliesToPR}),
+			"%s takes no reply", slot)
 		assert.NotEmpty(t, slot.starter(), slot)
 		assert.NotEqual(t, "Default", slot.Label(), slot)
+	}
+
+	for _, kind := range AlertKinds() {
+		slot := kind.slot()
+		got, ok := slot.alertKind()
+		assert.True(t, ok, slot)
+		assert.Equal(t, kind, got)
+		assert.False(t, slot.situation(), slot)
+		assert.False(t, slot.reply(), slot)
+		assert.False(t, slot.noFallback(), "%s falls back to a prompt that covers it", slot)
+		assert.Equal(t, "Default prompt for "+kind.Plural(), slot.Label())
+		assert.True(t, slot.fits(Prompt{Purpose: PurposeAgent, AppliesTo: AppliesToAlert, AlertKinds: []AlertKind{kind}}))
+		assert.False(t, slot.fits(Prompt{Purpose: PurposeAgent, AppliesTo: AppliesToAlert}),
+			"%s takes a prompt that covers its kind", slot)
+		assert.False(t, slot.fits(Prompt{Purpose: PurposeAgent, AppliesTo: AppliesToAny, AlertKinds: []AlertKind{kind}}),
+			"%s takes a prompt for security alerts alone", slot)
+		assert.Equal(t, alertPrefKey(kind), slotPrefKey(slot))
 	}
 
 	kind, ok := DefaultSlotIssue.kind()
