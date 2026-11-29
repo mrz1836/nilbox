@@ -215,7 +215,8 @@ func TestABlastRowAsksOnlyAsATodoRowDoes(t *testing.T) {
 			// The alert's own row is handled: Dependabot's pull request is open.
 			r.gh.setGQL(alerted, listedWith(true, 1, false, strings.Replace(
 				goAlert(1, tt.severity, netModule, "GO", "< 0.31.0", "0.31.0"),
-				`"dependabotUpdate": null`, `"dependabotUpdate": `+dependabotPull(12, "OPEN", ""), 1)))
+				`"dependabotUpdate": null`, `"dependabotUpdate": `+dependabotPull(12, "OPEN", ""), 1,
+			)))
 			r.gh.setGQL(fixed, listedWith(true, 1, false, radiusAlert(2, tt.severity)))
 			r.checkNow(t)
 			r.gh.setGQL(fixed, listedRepo(true))
