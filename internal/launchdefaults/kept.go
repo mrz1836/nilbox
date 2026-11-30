@@ -84,6 +84,12 @@ type Kept struct {
 	// here: "off" or "on", left out to inherit. A copy without it, as an older build's,
 	// inherits.
 	AutopilotOutside Outside `json:"autopilotOutside,omitempty"`
+
+	// BaseBranch is a repository's base branch, where its new worktrees start and their
+	// pull requests open against, left out when it uses GitHub's default branch. A copy
+	// without it, as an older build's, uses the default branch, and an older build reading
+	// this one ignores it, so the format's version stays 2.
+	BaseBranch string `json:"baseBranch,omitempty"`
 }
 
 // keptV1 is the part of a version 1 copy that version 2 keeps per agent: one profile,
@@ -298,7 +304,7 @@ func keep(ctx context.Context, d Defaults, library PromptLookup) (Kept, error) {
 	k := Kept{
 		Owner: d.Owner, Name: d.Name, Agent: d.Agent, Profiles: agent.CloneModels(d.Profiles),
 		Models: agent.CloneModels(d.Models), Effort: d.Effort, PlanMode: d.PlanMode, Worktree: d.Worktree,
-		ExtraArgs: agent.CloneArgs(d.ExtraArgs), AutopilotOutside: d.AutopilotOutside,
+		ExtraArgs: agent.CloneArgs(d.ExtraArgs), AutopilotOutside: d.AutopilotOutside, BaseBranch: d.BaseBranch,
 	}
 
 	ids := promptIDs{
@@ -352,12 +358,13 @@ func setUUID(k *Kept, key, u string) {
 
 // defaultsColumns are the columns a backup's launch defaults are read from: both the
 // per-agent ones and the single ones builds before them kept, which were Claude's. A
-// backup an older build wrote may lack some, and each one missing inherits.
+// backup an older build wrote may lack some, and each one missing inherits, as a missing
+// base_branch uses GitHub's default branch.
 func defaultsColumns() []string {
 	return []string{
 		"owner", "name", "agent", "profile", "profiles", "pr_prompt_id", "issue_prompt_id", "checks_prompt_id",
 		"conflicts_prompt_id", "changes_prompt_id", "rereview_prompt_id", "model", "models", "effort", "plan_mode",
-		"worktree", "extra_args", "agent_args", "autopilot_outside",
+		"worktree", "extra_args", "agent_args", "autopilot_outside", "base_branch",
 	}
 }
 
@@ -387,6 +394,7 @@ func ReadSnapshot(ctx context.Context, path string, promptOf func(id int64) (nic
 			PlanMode: row.Bool("plan_mode"), Worktree: row.Bool("worktree"),
 			ExtraArgs:        prompts.SnapshotArgs(row, "agent_args", "extra_args"),
 			AutopilotOutside: outsideOf(new(row.Text("autopilot_outside"))),
+			BaseBranch:       row.Text("base_branch"),
 		}
 
 		for _, p := range promptsOf(&k, new(promptIDs)) {
@@ -516,10 +524,15 @@ func restorableWith(k Kept, ids promptIDs) (restoring, bool) {
 		Owner: strings.TrimSpace(k.Owner), Name: strings.TrimSpace(k.Name),
 		Agent: agent.ID(strings.TrimSpace(string(k.Agent))), Effort: strings.TrimSpace(k.Effort),
 		PlanMode: k.PlanMode, Worktree: k.Worktree, AutopilotOutside: outsideOf(new(string(k.AutopilotOutside))),
+		BaseBranch: strings.TrimSpace(k.BaseBranch),
 	}
 
 	if !repo.ValidOwner(in.Owner) || (in.Name != "" && !repo.ValidRepo(in.Name)) {
 		return restoring{}, false
+	}
+
+	if checkBaseBranch(in.Name, in.BaseBranch) != "" {
+		in.BaseBranch = ""
 	}
 
 	if !agent.Known(in.Agent) {

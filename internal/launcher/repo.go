@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -314,7 +315,8 @@ func (s *Service) planRepo(ctx context.Context, req RepoLaunchRequest, mode plan
 	}
 
 	p := planned{
-		row: l.target.row(l.prompt), res: l.res, clone: l.target.clone, driver: driver, task: s.taskNow(), tmpl: tmpl,
+		row: l.target.row(l.prompt, l.res.BaseBranch), res: l.res, clone: l.target.clone, driver: driver,
+		task: s.taskNow(), tmpl: tmpl,
 	}
 
 	if l.fixes {
@@ -424,12 +426,13 @@ func (s *Service) repoTargetOf(ctx context.Context, w world, name repo.Name, dir
 }
 
 // row is what a repository's launch shows and records in place of an item: the
-// repository, its page as the URL, the prompt's name as the title, and the default branch
-// the inbox last stored, with no item, kind, or number.
-func (t repoTarget) row(p prompts.Prompt) launchItemRow {
+// repository, its page as the URL, the prompt's name as the title, and the branch its
+// worktree starts from, base, the repository's base branch, when that is set, else the
+// default branch the inbox last stored, with no item, kind, or number.
+func (t repoTarget) row(p prompts.Prompt, base string) launchItemRow {
 	return launchItemRow{
 		Owner: t.name.Owner, Name: t.name.Repo, URL: githubWeb + t.name.String(), Title: p.Name,
-		DefaultBranch: t.facts.DefaultBranch,
+		DefaultBranch: cmp.Or(base, t.facts.DefaultBranch),
 	}
 }
 
@@ -612,15 +615,16 @@ func (s *Service) fillRepo(ctx context.Context, p planned) (string, error) {
 	return text, nil
 }
 
-// defaultBranch is the default branch a repository's launch's prompt names: the one its
-// worktree starts from, as made or as planned, which is the inbox's when that is a branch's
-// name, else the one the inbox last stored, "" when neither is known.
+// defaultBranch is the branch a repository's launch's prompt names as .DefaultBranch: the
+// one its worktree starts from, as made or as planned, which is the repository's base
+// branch when its launch defaults set one, else the inbox's default branch when that is a
+// branch's name; else the one the row names (startBranch), "" when none is known.
 func (p planned) defaultBranch() string {
 	if p.worktree != nil && p.worktree.DefaultBranch != "" {
 		return p.worktree.DefaultBranch
 	}
 
-	return p.row.DefaultBranch
+	return p.startBranch()
 }
 
 // repoSessionName names a repository's launch's session in the agent's prompt box, its

@@ -3,6 +3,8 @@ package core
 import (
 	"cmp"
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"strings"
@@ -93,7 +95,18 @@ func (m worktreeMaker) PlanWorktree(ctx context.Context, req launcher.WorktreeRe
 func (m worktreeMaker) EnsureWorktree(ctx context.Context, req launcher.WorktreeRequest) (launcher.Worktree, error) {
 	got, err := m.maker.Ensure(ctx, ensureRequest(req))
 
-	return launcherWorktree(got), err
+	return launcherWorktree(got), launchWorktreeError(err)
+}
+
+// launchWorktreeError is an error of the worktrees package's Maker as the launcher reads it: a
+// branch to start from that couldn't be fetched is launcher.ErrStartUnfetched too, so the
+// launcher can say where a base branch was set. Its words and its chain stay as they are.
+func launchWorktreeError(err error) error {
+	if errors.Is(err, worktrees.ErrStartUnfetched) {
+		return fmt.Errorf("%w: %w", launcher.ErrStartUnfetched, err)
+	}
+
+	return err
 }
 
 // DiscardWorktree removes a task's worktree a repository's launch made but couldn't start

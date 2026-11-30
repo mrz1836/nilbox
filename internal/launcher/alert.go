@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -224,7 +225,7 @@ func (a alertSource) AlertPreviewData(ctx context.Context, key string) (prompts.
 	r.org, r.repo = w.rules.For(open.Repo)
 	r.agent, _ = r.inheritedAgent()
 
-	data := prompts.AlertData(open.Repo, facts.DefaultBranch, "", open.Alert)
+	data := prompts.AlertData(open.Repo, cmp.Or(w.rules.BaseBranch(open.Repo), facts.DefaultBranch), "", open.Alert)
 	data.Profile, data.Me = w.settings.DefaultProfiles[r.agent.ID], viewer
 
 	if inherited, _, profileErr := r.inheritedProfile(); profileErr == nil {

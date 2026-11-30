@@ -43,7 +43,7 @@ func (q *Queries) DeleteLaunchDefaults(ctx context.Context, arg DeleteLaunchDefa
 const listLaunchDefaults = `-- name: ListLaunchDefaults :many
 SELECT id, owner, name, agent, pr_prompt_id, issue_prompt_id, effort, plan_mode, worktree, created_at, updated_at,
     profiles, models, agent_args, autopilot_outside, checks_prompt_id, conflicts_prompt_id, changes_prompt_id,
-    rereview_prompt_id
+    rereview_prompt_id, base_branch
 FROM launch_defaults
 ORDER BY owner COLLATE NOCASE, name COLLATE NOCASE
 `
@@ -80,6 +80,7 @@ func (q *Queries) ListLaunchDefaults(ctx context.Context) ([]LaunchDefault, erro
 			&i.ConflictsPromptID,
 			&i.ChangesPromptID,
 			&i.RereviewPromptID,
+			&i.BaseBranch,
 		); err != nil {
 			return nil, err
 		}
@@ -153,8 +154,8 @@ const saveLaunchDefaults = `-- name: SaveLaunchDefaults :one
 INSERT INTO launch_defaults (
     owner, name, agent, profiles, pr_prompt_id, issue_prompt_id, checks_prompt_id, conflicts_prompt_id,
     changes_prompt_id, rereview_prompt_id, models, effort, plan_mode, worktree, agent_args, autopilot_outside,
-    created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    base_branch, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (owner, name) DO UPDATE SET
     agent = excluded.agent,
     profiles = excluded.profiles,
@@ -170,10 +171,11 @@ ON CONFLICT (owner, name) DO UPDATE SET
     worktree = excluded.worktree,
     agent_args = excluded.agent_args,
     autopilot_outside = excluded.autopilot_outside,
+    base_branch = excluded.base_branch,
     updated_at = excluded.updated_at
 RETURNING id, owner, name, agent, pr_prompt_id, issue_prompt_id, effort, plan_mode, worktree, created_at, updated_at,
     profiles, models, agent_args, autopilot_outside, checks_prompt_id, conflicts_prompt_id, changes_prompt_id,
-    rereview_prompt_id
+    rereview_prompt_id, base_branch
 `
 
 type SaveLaunchDefaultsParams struct {
@@ -193,6 +195,7 @@ type SaveLaunchDefaultsParams struct {
 	Worktree          *bool
 	AgentArgs         string
 	AutopilotOutside  *string
+	BaseBranch        string
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 }
@@ -219,6 +222,7 @@ func (q *Queries) SaveLaunchDefaults(ctx context.Context, arg SaveLaunchDefaults
 		arg.Worktree,
 		arg.AgentArgs,
 		arg.AutopilotOutside,
+		arg.BaseBranch,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
@@ -243,6 +247,7 @@ func (q *Queries) SaveLaunchDefaults(ctx context.Context, arg SaveLaunchDefaults
 		&i.ConflictsPromptID,
 		&i.ChangesPromptID,
 		&i.RereviewPromptID,
+		&i.BaseBranch,
 	)
 	return i, err
 }

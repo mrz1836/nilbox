@@ -22,6 +22,7 @@ import {
   profile,
   prompt,
   prompts,
+  repoLaunchPreview,
   repoResolution,
   runningHold,
 } from '../../test/fixtures'
@@ -116,7 +117,11 @@ interface Options {
 function renderSheet({ clone = manifestsClone(), library = [...prompts(), minor, major] }: Options = {}) {
   platform.listPrompts.mockResolvedValue(library)
 
-  const handlers = { onOpenPrompts: vi.fn<() => void>(), onClose: vi.fn<() => void>() }
+  const handlers = {
+    onOpenPrompts: vi.fn<() => void>(),
+    onOpenSettings: vi.fn<() => void>(),
+    onClose: vi.fn<() => void>(),
+  }
   const view = renderAt(<DepsUpgradeSheet clone={clone} {...handlers} />)
 
   return { ...handlers, unmount: view.unmount }
@@ -174,6 +179,35 @@ describe('DepsUpgradeSheet', () => {
     expect(s.queryByRole('checkbox', { name: /Use profile permissions/ })).not.toBeInTheDocument()
     expect(s.queryByText(/GitHub hasn’t said/)).not.toBeInTheDocument()
     expect(s.getByRole('button', { name: 'Start upgrade' })).toBeEnabled()
+  })
+
+  it('names the repository’s base branch the worktree starts from, and opens the settings to change it', async () => {
+    platform.previewRepoLaunch.mockResolvedValue(
+      repoLaunchPreview({
+        worktree: {
+          name: 'deps-20260615',
+          path: `~/projects/.${brand.slug}/worktrees/api-server/deps-20260615`,
+          branch: 'worktree-deps-20260615',
+          action: 'create',
+          base: 'origin/develop',
+          baseFromSettings: true,
+          dirty: -1,
+        },
+      }),
+    )
+    const { onClose, onOpenSettings } = renderSheet()
+    const s = await sheet()
+
+    expect(
+      await s.findByText(
+        'Runs in a new worktree, deps-20260615, off origin/develop, this repository’s base branch. Your clone isn’t touched.',
+      ),
+    ).toBeInTheDocument()
+
+    await userEvent.click(s.getByRole('button', { name: 'Change the base branch in Settings' }))
+
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(onOpenSettings).toHaveBeenCalledOnce()
   })
 
   it('says it is working out the settings, and waits to start, until the launch resolves', async () => {
@@ -319,7 +353,9 @@ describe('DepsUpgradeSheet', () => {
 
   it('says why the launch settings couldn’t load', async () => {
     platform.listPrompts.mockRejectedValue(new Error('database is locked'))
-    renderAt(<DepsUpgradeSheet clone={manifestsClone()} onOpenPrompts={vi.fn()} onClose={vi.fn()} />)
+    renderAt(
+      <DepsUpgradeSheet clone={manifestsClone()} onOpenPrompts={vi.fn()} onOpenSettings={vi.fn()} onClose={vi.fn()} />,
+    )
 
     expect(await dialog().findByRole('alert')).toHaveTextContent(
       'Couldn’t load the launch settings: database is locked',

@@ -287,12 +287,12 @@ func TestPromptDataHoldsOnlyACommitAsTheReviewedCommit(t *testing.T) {
 			Kind: item.KindPR, Number: 7, Owner: acmeOrg, Name: exampleRepo, ViewerReviewCommit: tt.stored,
 		}
 
-		d := row.promptData(trust.NewPolicy(nil), "default", "octo-user", nil)
+		d := row.promptData(trust.NewPolicy(nil), "", "default", "octo-user", nil)
 		assert.Equal(t, tt.want, d.ReviewedCommit, tt.name)
 	}
 
 	issue := launchItemRow{Kind: item.KindIssue, Number: 3, ViewerReviewCommit: full}
-	assert.Empty(t, issue.promptData(trust.NewPolicy(nil), "default", "octo-user", nil).ReviewedCommit,
+	assert.Empty(t, issue.promptData(trust.NewPolicy(nil), "", "default", "octo-user", nil).ReviewedCommit,
 		"an issue has no reviewed commit")
 }
 

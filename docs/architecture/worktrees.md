@@ -11,7 +11,13 @@ folder registers a linked worktree or can't be read, and one a record names, rea
 `linkedWorktrees`, which the sweep's count shares. A pull request's worktree fetches its head, and,
 on every Ensure, made or found, its base into the remote-tracking ref (`fetchBase`, the default
 branch's own fetch: best-effort, a notice when it fails, never a checkout or a local branch moved),
-so an agent has a fresh base to rebase onto or compare with.
+so an agent has a fresh base to rebase onto or compare with. An issue's worktree and a task's start
+from `EnsureRequest.DefaultBranch`, the branch the launcher says work starts from: the repository's
+base branch when its launch defaults set one, else its default branch as GitHub reported it
+([internal/launcher](launcher.md#a-repositorys-base-branch)); with none, the one the clone last
+learned from its remote's HEAD, else the one the remote names now. When that branch can't be
+fetched and no copy was fetched before, the error wraps `ErrStartUnfetched`, which the launcher
+words with where a base branch was set; the package itself knows nothing of launch defaults.
 
 Only `internal/worktrees/create.go` fetches or runs `git worktree add` (Repo scripts' pull, in
 [internal/scripts](scripts.md), fetches only as `git pull` itself does), and nothing the app runs
@@ -188,8 +194,8 @@ A repository's launch asks for a worktree for a task on the repository itself ra
 `sec-<slug>-<YYYYMMDD>`, its slug lower-case runs of letters and digits joined by hyphens, at most
 `maxTaskBase` long, `item.MaxTaskBase`, the limit the launcher names a task within, with no
 kind, number, base, or head, `checkSubject`). It is made new every
-time, as an issue's is, from the repository's default branch as just fetched, through the default
-branch's fetch and `git worktree add --no-track -b worktree-<name>`, so no new argv (`Ensured.Task` is the name taken, and `DefaultBranch` the branch
+time, as an issue's is, from the branch the request names (`DefaultBranch`, the repository's base
+branch or else its default branch) as just fetched, through that branch's fetch and `git worktree add --no-track -b worktree-<name>`, so no new argv (`Ensured.Task` is the name taken, and `DefaultBranch` the branch
 it starts from, or, for `Plan`, which asks no remote, the request's or the one the clone last
 learned from its remote's HEAD), and it is never resumed, adopted, attached, or recorded: one reused
 could build on commits a merged pull request already took, and a record names an item, so it would

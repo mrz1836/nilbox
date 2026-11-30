@@ -87,7 +87,7 @@ the row's empty space, unfolds `DepsDrawer.tsx`. The notes are the upgrade an ag
 (`upgradeSessions`, the sessions of number 0 and kind '' in `useSessions`' `byItem`, the one shown
 picked as a card's is, `cardSession`), then when the user marked it (`checkedAgo`, *checked 3d ago*,
 as of the clock, `checkedTitle` in its tooltip), then `cloneNotes` (none counted, or age unknown,
-read at HEAD, shallow, not all read). The upgrade's tag, `UpgradeTag`, is a button while the
+base branch, or base branch not fetched, read at HEAD, shallow, not all read). The upgrade's tag, `UpgradeTag`, is a button while the
 session is `showable` (`lib/sessions`: not ended, and `canFocus`, the field a card's Show terminal
 waits on), which calls the page's `onShowTerminal`: `DepsPage` holds one `useMutation` over
 `focusSession` for every row's tag and shows its error in the head, beside `markError`, until the
@@ -123,7 +123,10 @@ Edit that closes the dialog and opens that prompt on the Prompts tab (App's `ope
 `PromptsView` a `PromptRequest`, which it opens as a library click would, asking first over unsaved
 changes, and `PromptLibrary` scrolls the open prompt into sight); resolves and plans the launch with
 `ResolveRepo` and `PreviewRepo` (`repoLaunchRequest`) as the prompt, agent, or profile changes, the
-plan naming the worktree and its base in the dialog's sentence and showing a refusal, such as every
+plan naming the worktree and its base in the dialog's sentence (`WorktreeWhere`: *…off
+origin/develop, this repository's base branch* when the plan's `baseFromSettings` says so, with a
+Change that closes the dialog and opens Settings → Repositories, through the page's
+`onOpenSettings`) and showing a refusal, such as every
 name for today's worktree being taken, before Start, which waits for both and while either fails;
 shows the launch options' own settings (`LaunchFields`, from `LaunchMenu.tsx`, the worktree's
 sentence in place of its choice) and their preview (`LaunchPreviewSection`); starts with

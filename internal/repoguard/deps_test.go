@@ -249,8 +249,9 @@ func boundaries() []boundary {
 			forbidden: append(slices.Clone(noService),
 				"internal/scriptrun", "internal/launcher", "internal/worktrees", "internal/desktop", "internal/notify",
 				"internal/release", "internal/hooks", "internal/scripts", "internal/setup", "internal/integrations"),
-			why: "manifests reads the clones through gitread and its own Clones, the pinned and muted repositories " +
-				"and the stored default branches through its own RuleSource and DefaultBranches, and opens the " +
+			why: "manifests reads the clones through gitread and its own Clones, the pinned and muted repositories, " +
+				"the stored default branches, and the launch defaults' base branches through its own RuleSource, " +
+				"DefaultBranches, and BaseBranches, and opens the " +
 				"terminal and Finder through its own FolderOpener and Revealer, which core adapts; it keeps what it " +
 				"reads in memory, and only the repositories the user marked up to date in its own table, through " +
 				"its own queries, never the store; it starts no run, and asks nothing of GitHub or a registry",

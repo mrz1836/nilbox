@@ -242,6 +242,14 @@ export interface ItemResolution {
     "situations": SituationChoice[] | null;
 
     /**
+     * BaseBranch is the base branch the repository's own launch defaults set, where a new
+     * worktree for an issue or a repository's task starts and its pull request opens
+     * against, as develop; "" uses GitHub's default branch. An org's defaults never set
+     * it, and a pull request's launch never starts from it: it has a head of its own.
+     */
+    "baseBranch": string;
+
+    /**
      * Problem says why the item cannot be launched as it stands, or "".
      */
     "problem": string;
@@ -602,6 +610,14 @@ export interface RepoResolution {
     "situations": SituationChoice[] | null;
 
     /**
+     * BaseBranch is the base branch the repository's own launch defaults set, where a new
+     * worktree for an issue or a repository's task starts and its pull request opens
+     * against, as develop; "" uses GitHub's default branch. An org's defaults never set
+     * it, and a pull request's launch never starts from it: it has a head of its own.
+     */
+    "baseBranch": string;
+
+    /**
      * Notice says, in a sentence or two the sheet shows as they are, what the app can't
      * tell of the repository, or what the launch does differently there, such as that
      * GitHub hasn't said whether the user can push to it; "" when there is nothing to say.
@@ -724,6 +740,14 @@ export interface Resolution {
      * only name the prompt: a launch for a situation resolves its other settings itself.
      */
     "situations": SituationChoice[] | null;
+
+    /**
+     * BaseBranch is the base branch the repository's own launch defaults set, where a new
+     * worktree for an issue or a repository's task starts and its pull request opens
+     * against, as develop; "" uses GitHub's default branch. An org's defaults never set
+     * it, and a pull request's launch never starts from it: it has a head of its own.
+     */
+    "baseBranch": string;
 }
 
 /**
@@ -1030,6 +1054,13 @@ export interface WorktreePlan {
      * Base names what a created worktree starts from, or "".
      */
     "base": string;
+
+    /**
+     * BaseFromSettings reports a created worktree that starts from the base branch the
+     * repository's launch defaults set (Base reads origin/develop then), rather than from
+     * GitHub's default branch.
+     */
+    "baseFromSettings": boolean;
 
     /**
      * Dirty is how many files have uncommitted changes in an existing worktree, or -1

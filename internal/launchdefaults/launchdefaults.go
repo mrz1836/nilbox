@@ -1,13 +1,15 @@
 // Package launchdefaults stores launch defaults for orgs and repositories: the coding
 // agent, each agent's profile, model, and extra flags, the default prompt for each kind of
 // item and for each situation a pull request can be in, and the effort, plan mode, and
-// worktree that launches on their items start from.
+// worktree that launches on their items start from; and a repository's base branch, where
+// its new worktrees start and their pull requests open against.
 //
 // An owner's defaults (Name "") apply to every repository of that owner, and a
 // repository's own defaults win over them. Every setting inherits when it is "", nil, or
 // has no entry for the agent, so a row only holds what differs. The launcher resolves the
 // full order: the app's settings, then the owner's defaults, the repository's, the chosen
-// prompt's, and last the launch menu's.
+// prompt's, and last the launch menu's. The base branch is the exception: only a
+// repository's own defaults set it, and "" uses GitHub's default branch.
 package launchdefaults
 
 import (
@@ -21,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/mrz1836/nilbox/internal/agent"
+	"github.com/mrz1836/nilbox/internal/gitread"
 	"github.com/mrz1836/nilbox/internal/item"
 	"github.com/mrz1836/nilbox/internal/logging"
 	"github.com/mrz1836/nilbox/internal/profiles"
@@ -43,6 +46,7 @@ const (
 	FieldEffort        = agent.FieldEffort
 	FieldExtraFlags    = agent.FieldExtraFlags
 	FieldOutside       = "autopilotOutside"
+	FieldBaseBranch    = "baseBranch"
 
 	// The default prompt for each situation a pull request can be in.
 	FieldChecksPromptID    = "checksPromptId"
@@ -141,6 +145,12 @@ type Defaults struct {
 	// contributors' items here; "" inherits.
 	AutopilotOutside Outside `json:"autopilotOutside"`
 
+	// BaseBranch is the branch a repository's new worktrees start from, for an issue, an
+	// upgrade of its dependencies, or a fix of a security alert, and that their pull
+	// requests open against, such as develop; "" uses GitHub's default branch. Only a
+	// repository's defaults set it, never an org's, and it is never inherited.
+	BaseBranch string `json:"baseBranch"`
+
 	// UpdatedAt is when the defaults were last saved, as RFC 3339.
 	UpdatedAt string `json:"updatedAt"`
 }
@@ -178,13 +188,17 @@ type Input struct {
 	// AutopilotOutside says whether Autopilot may run agents, in plan mode, on outside
 	// contributors' items here; "" inherits.
 	AutopilotOutside Outside `json:"autopilotOutside"`
+
+	// BaseBranch is the branch a repository's new worktrees start from and their pull
+	// requests open against; "" uses GitHub's default branch. An org's must be "".
+	BaseBranch string `json:"baseBranch"`
 }
 
-// Empty reports whether every setting inherits.
+// Empty reports whether every setting inherits and no base branch is set.
 func (in Input) Empty() bool {
 	return in.Agent == agent.Inherit && !anySet(in.Profiles) && !in.namesAPrompt() && !anySet(in.Models) &&
 		in.Effort == "" && in.PlanMode == nil && in.Worktree == nil && !anySet(in.ExtraFlags) &&
-		in.AutopilotOutside == OutsideInherit
+		in.AutopilotOutside == OutsideInherit && in.BaseBranch == ""
 }
 
 // namesAPrompt reports whether any default prompt is set, a kind's or a situation's.
@@ -517,6 +531,17 @@ func (idx Index) OutsideAllowed(name repo.Name) (allowed bool, from string) {
 	}
 }
 
+// BaseBranch returns the base branch the repository name's own defaults set, "" when they
+// set none or none are stored. Its org's defaults are never read: a base branch is a
+// repository's alone.
+func (idx Index) BaseBranch(name repo.Name) string {
+	if _, own := idx.For(name); own != nil {
+		return own.BaseBranch
+	}
+
+	return ""
+}
+
 // emptyDefaults returns the defaults of a target that sets nothing.
 func emptyDefaults(owner, name string) Defaults {
 	return Defaults{
@@ -525,9 +550,9 @@ func emptyDefaults(owner, name string) Defaults {
 	}
 }
 
-// normalized trims the owner, the name, the agent, each agent's entry, and the outside
-// contributors' choice, and leaves out each agent's entry that is blank. The effort is checked
-// as given.
+// normalized trims the owner, the name, the agent, each agent's entry, the outside
+// contributors' choice, and the base branch, and leaves out each agent's entry that is
+// blank. The effort is checked as given.
 func (in Input) normalized() Input {
 	in.Owner = strings.TrimSpace(in.Owner)
 	in.Name = strings.TrimSpace(in.Name)
@@ -536,6 +561,7 @@ func (in Input) normalized() Input {
 	in.Models = trimmed(in.Models)
 	in.ExtraFlags = trimmed(in.ExtraFlags)
 	in.AutopilotOutside = Outside(strings.TrimSpace(string(in.AutopilotOutside)))
+	in.BaseBranch = strings.TrimSpace(in.BaseBranch)
 
 	return in
 }
@@ -572,6 +598,8 @@ func validate(ctx context.Context, known ProfileLookup, library PromptLookup, in
 	if !in.AutopilotOutside.Valid() {
 		add(FieldOutside, "Choose Inherit, Off, or On (plan mode only).")
 	}
+
+	add(FieldBaseBranch, checkBaseBranch(in.Name, in.BaseBranch))
 
 	profileFields, err := checkProfiles(ctx, known, in.Profiles)
 	if err != nil {
@@ -624,6 +652,22 @@ func checkName(name string) string {
 	}
 
 	return ""
+}
+
+// checkBaseBranch checks a base branch, which may be "" to use GitHub's default branch: a
+// name git would take as a branch's and the app may hand it, set on a repository's
+// defaults, never an org's (name "").
+func checkBaseBranch(name, branch string) string {
+	switch {
+	case branch == "":
+		return ""
+	case name == "":
+		return "Set a base branch on a repository, not an org."
+	case !gitread.ValidBranch(branch):
+		return "That isn't a branch name git would take, such as develop."
+	default:
+		return ""
+	}
 }
 
 // checkAgent checks the coding agent, which may be agent.Inherit.

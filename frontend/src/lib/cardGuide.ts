@@ -266,6 +266,7 @@ export function guideResolution(): ItemResolution {
     extraArgs: [],
     warnings: [],
     situations: [{ situation: 'rereview', prompt: rereview }],
+    baseBranch: '',
     problem: '',
   }
 }

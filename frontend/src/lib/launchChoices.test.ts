@@ -183,7 +183,15 @@ describe('launch defaults', () => {
       worktree: null,
       extraFlags: {},
       autopilotOutside: '',
+      baseBranch: '',
     })
+  })
+
+  it('keeps a repository’s base branch when the menu saves its choices over its defaults', () => {
+    const base = defaultsInput(launchDefaults({ name: 'example-repo', baseBranch: 'develop' }))
+
+    expect(base.baseBranch).toBe('develop')
+    expect(withChoices(base, { ...noChoices, effort: 'low' }, 'issue', 'claude').baseBranch).toBe('develop')
   })
 
   it('keeps the stored choice for Autopilot on outside contributors’ items when the menu saves over it', () => {

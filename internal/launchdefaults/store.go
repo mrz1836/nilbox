@@ -116,6 +116,7 @@ func (s *Store) save(ctx context.Context, in Input, checked agent.Checked) (Defa
 		IssuePromptID: in.IssuePromptID, ChecksPromptID: in.ChecksPromptID, ConflictsPromptID: in.ConflictsPromptID,
 		ChangesPromptID: in.ChangesPromptID, RereviewPromptID: in.RereviewPromptID, Effort: in.Effort,
 		PlanMode: in.PlanMode, Worktree: in.Worktree, AutopilotOutside: in.AutopilotOutside.stored(),
+		BaseBranch: in.BaseBranch,
 	}
 
 	var err error
@@ -192,6 +193,6 @@ func fromRow(row queries.LaunchDefault) (Defaults, error) {
 		RereviewPromptID: row.RereviewPromptID, Models: textutil.NonNilMap(models), Effort: row.Effort,
 		PlanMode: row.PlanMode, Worktree: row.Worktree, ExtraArgs: agent.CloneArgs(args),
 		ExtraFlags: agent.JoinArgs(args), AutopilotOutside: outsideOf(row.AutopilotOutside),
-		UpdatedAt: clock.Format(row.UpdatedAt),
+		BaseBranch: row.BaseBranch, UpdatedAt: clock.Format(row.UpdatedAt),
 	}, nil
 }

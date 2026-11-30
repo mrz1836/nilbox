@@ -31,6 +31,29 @@ origin's `main` and `master` the clone has, that guess's own read kept so it rea
 with no such ref (one that never fetched the branch, say) or no default branch known is read at
 HEAD, which its row says (`AtHead`, and `AtHeadWhy` in words).
 
+## A repository's base branch
+
+A repository whose launch defaults set a base branch
+([internal/launchdefaults](launchdefaults.md#a-repositorys-base-branch)) is read there instead, at
+the commit an upgrade then starts from. `BaseBranches` (core's `depsBases`, over the launch
+defaults' store) gives every repository's at once, by its name folded, read once per read of the
+clones (`readBases`; ones that can't be read are logged, and the last ones read stand), and
+`readDir` hands each clone its own (`candidate.base`). `resolveTip` still works out the default
+branch's tip first; `baseTip` then reads `refs/remotes/origin/<base>`, and when the clone has it,
+the row reads there (`Tip` `origin/develop`, `BaseBranch` set, `DefaultBranch` still GitHub's).
+A clone that hasn't fetched it is read at its default branch as before, and `BaseWhy` says so
+(*This clone hasn't fetched origin/develop, the repository's base branch, so origin/main was
+read.*). The window notes either on the row.
+
+The Security tab follows GitHub's default branch, where the alerts are, so a clone read at its base
+branch is read at its default branch too, kept unexported on the row (`Clone.ofDefault`): from the
+same read when both branches are at one commit, else a read of its own. `goClones` builds each
+`GoClone` from it, so the Security tab's `current` check against GitHub's default OID and the blast
+radius never see the base branch (`TestTheSecurityTabReadsTheDefaultBranchBesideABaseBranch`).
+The base branches a read ran under join the freshness key (`fresh`, as the pinned and muted
+repositories do), so a setting changed since reads the clones again on the next `List`
+(`TestAChangedBaseBranchReadsTheClonesAgain`).
+
 ## A clone's read
 
 One `git ls-tree -r -z -l --full-tree <commit>` (gitread's `Tree`) lists every file with its object
@@ -148,14 +171,16 @@ no clone, so the page the window gets back moves the clone at once.
 ## What is kept
 
 What a clone's read found is kept in memory (`keptClone`), its `go.mod` files' requirements
-included, by its folder resolved (`paths.Resolved`) and the commit read, with where its `FETCH_HEAD` is and its time, so reading the clone again at the
+included, by its folder resolved (`paths.Resolved`) and the commit read (`keptKey`: a clone read at
+its base branch keeps its default branch's read beside it, `ofDefault`, each reused while its commit
+stands, and drops it once no base branch is read), with where its `FETCH_HEAD` is and its time, so reading the clone again at the
 same commit runs no git beyond what found the commit: one rev-parse when the app stored the default
 branch, and one more, origin's HEAD, when it didn't. Whether it is shallow is read again only once
 it fetched since. A read in which a git read failed in a way the next may not is not kept, but one
 git cut off for printing more than its cap (`execpath.ErrOutputLimit`) is, since it would again at
 that commit; a clone no longer read keeps nothing. The page itself is served as it is for `FreshFor`
-(five minutes) while the repository locations and the pinned and muted repositories are as it was
-read under; `List` with refresh set reads every clone again, as does any call once the page is older
+(five minutes) while the repository locations, the pinned and muted repositories, and the base
+branches are as it was read under; `List` with refresh set reads every clone again, as does any call once the page is older
 or either changed.
 
 ## A read of the clones

@@ -325,6 +325,54 @@ func TestSeedBringsAnUnchangedStarterUpToDate(t *testing.T) {
 	assert.Equal(t, edited.Body, byNickname(t, s, "Dep sec").Body)
 }
 
+// TestSeedBringsTheStartersFromBeforeABaseBranchUpToDate gives each starter that names the
+// branch work starts from now the text it had before a repository could set a base
+// branch, and one of them that text with a line of the user's: Seed brings each unedited
+// copy up to date, and leaves the edited one as the user made it.
+func TestSeedBringsTheStartersFromBeforeABaseBranchUpToDate(t *testing.T) {
+	t.Parallel()
+
+	s, _ := seededWithSecurity(t)
+	ctx := t.Context()
+
+	nicknames := []string{
+		"Work on it", "Upgrade deps", "Upgrade majors too", "Fix security alert", "Fix code scanning",
+		"Remove leaked secret",
+	}
+
+	for _, nickname := range nicknames {
+		p := byNickname(t, s, nickname)
+		st, ok := starterFor(p.StarterKey)
+		require.True(t, ok, nickname)
+		require.Len(t, st.Earlier, 1, nickname)
+
+		earlier := p
+		earlier.Body = st.Earlier[0]
+
+		if nickname == "Upgrade majors too" {
+			earlier.Body += "Be brief.\n"
+		}
+
+		require.NoError(t, s.store.update(ctx, p.ID, earlier))
+	}
+
+	require.NoError(t, Seed(ctx, s.store))
+
+	for _, nickname := range nicknames {
+		p := byNickname(t, s, nickname)
+		st, _ := starterFor(p.StarterKey)
+
+		if nickname == "Upgrade majors too" {
+			assert.Equal(t, st.Earlier[0]+"Be brief.\n", p.Body, "an edited copy is the user's")
+
+			continue
+		}
+
+		assert.Equal(t, st.Body, p.Body, nickname)
+		assert.False(t, p.Modified, nickname)
+	}
+}
+
 func TestSeedFindsAFreeNickname(t *testing.T) {
 	t.Parallel()
 

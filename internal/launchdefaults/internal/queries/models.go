@@ -28,4 +28,5 @@ type LaunchDefault struct {
 	ConflictsPromptID *int64
 	ChangesPromptID   *int64
 	RereviewPromptID  *int64
+	BaseBranch        string
 }

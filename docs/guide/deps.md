@@ -16,8 +16,11 @@ offline and signed out, and finding what is outdated is the agent's job.
   GitHub, at the commit an upgrade starts from. The default branch is the one Nilbox knows from
   GitHub, else the one the clone's `origin/HEAD` names, else `main` or `master`, whichever
   origin has. A clone without that branch from origin (one that never fetched it, say) is read
-  at its HEAD, and its row says so and why. Your files on disk are never read, so a change you
-  haven't pushed and fetched doesn't count.
+  at its HEAD, and its row says so and why. A repository whose
+  [launch defaults](launch-defaults.md#a-repositorys-base-branch) set a base branch, such as
+  `develop`, is read at `origin/develop` instead, and its row notes **base branch**; a clone that
+  hasn't fetched it yet is read at its default branch, noted **base branch not fetched**. Your
+  files on disk are never read, so a change you haven't pushed and fetched doesn't count.
 - **How old:** a module's age is the newest commit, merges left out, that changed its manifest
   or its lockfile: a `go.mod`'s `go.sum` beside it, or the nearest `pnpm-lock.yaml`,
   `package-lock.json`, `yarn.lock`, or `bun.lock` to a `package.json`, in its folder or one
@@ -144,7 +147,10 @@ can't tell of the repository (below); then, in the launch options' sections:
   the branch it starts from, and anything that would refuse the launch, such as every name for
   today's worktree being taken, shows at once. The worktree is always new, on a branch of its
   own (`worktree-deps-20261121`), made from the default branch, fetched first, so an upgrade
-  never builds on commits a merged pull request already took.
+  never builds on commits a merged pull request already took. A repository with a
+  [base branch](launch-defaults.md#a-repositorys-base-branch) starts from it instead: *off
+  origin/develop, this repository's base branch.* **Change** opens **Settings → Repositories**,
+  where the repository's launch defaults set it.
 - **Preview the launch** shows exactly what it would run, the prompt filled in, without starting
   anything.
 - **The notice** says what the app can't tell: that GitHub hasn't said whether you can push to
@@ -168,11 +174,12 @@ run it shows you, takes the Upgrade dialog's place.
    and its recent pull requests, upgrades the Go modules (with `magex deps:update` where the
    repository uses magex) and the JavaScript packages (with the manager its lockfile or
    `packageManager` names), runs the repository's own checks, commits, pushes the branch under
-   its own name (`git push -u <remote> HEAD`), and opens the pull request against the default
-   branch (`gh pr create --repo <repo> --base <default>`): what moved, in a table per manifest,
+   its own name (`git push -u <remote> HEAD`), and opens the pull request against the branch it
+   started from, the default branch or the repository's base branch
+   (`gh pr create --repo <repo> --base <branch>`): what moved, in a table per manifest,
    what it held back, the advisories it fixes, what it ran to check it, and the open Dependabot
-   or Renovate pull requests it supersedes. It never force-pushes, pushes to the default branch,
-   or merges, and when it's blocked, it stops and says what you need to do.
+   or Renovate pull requests it supersedes. It never force-pushes, pushes to the default branch
+   or the base branch, or merges, and when it's blocked, it stops and says what you need to do.
 2. The [Worktrees view](worktrees-view.md) lists the worktree, and once its branch is pushed
    and the pull request open, links it to that pull request by its branch.
 3. The pull request shows in the inbox under **Yours**.

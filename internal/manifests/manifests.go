@@ -206,6 +206,13 @@ type Clone struct {
 	// knows none.
 	DefaultBranch string `json:"defaultBranch"`
 
+	// BaseBranch reports a clone read at its repository's base branch, which its launch
+	// defaults set (Tip reads origin/develop then), rather than at its default branch.
+	// BaseWhy says why a base branch that is set wasn't read, as when the clone hasn't
+	// fetched it, "" when it was or none is set.
+	BaseBranch bool   `json:"baseBranch"`
+	BaseWhy    string `json:"baseWhy"`
+
 	// FetchedAt is when the clone last fetched, RFC 3339, "" when it never did or that
 	// can't be read; Shallow reports a shallow clone, whose dates stop at its shallow
 	// commits; and Truncated one with more than maxModules modules, of which only the
@@ -222,6 +229,11 @@ type Clone struct {
 	key    string
 	oldest time.Time
 	aged   time.Time
+
+	// ofDefault is, for a clone read at its base branch (BaseBranch), the read at its
+	// default branch, which the Security tab's requirements come from (goClones): its
+	// tip, commit, error, and modules; nil for any other clone, whose own read is that.
+	ofDefault *Clone
 }
 
 // Module is a Go module or a JavaScript package in a clone.

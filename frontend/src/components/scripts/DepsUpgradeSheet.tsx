@@ -28,7 +28,7 @@ import { AlertIcon, BoxIcon, InfoIcon, TerminalIcon } from '../icons'
 import { LaunchFrame } from '../LaunchDialog'
 import { LaunchHoldDialog } from '../LaunchHoldDialog'
 import { LaunchFields, launchSectionTitle } from '../LaunchMenu'
-import { LaunchPreviewSection, type LaunchSubject } from '../LaunchPreviewSection'
+import { baseBranchNote, LaunchPreviewSection, type LaunchSubject } from '../LaunchPreviewSection'
 import { Spinner } from '../Spinner'
 
 export interface DepsUpgradeSheetProps {
@@ -37,6 +37,9 @@ export interface DepsUpgradeSheetProps {
   // onOpenPrompts opens the Prompts tab, where the upgrade's prompts are edited: on the
   // prompt promptId, when an Edit names one.
   onOpenPrompts: (promptId?: number) => void
+  // onOpenSettings opens Settings → Repositories, where the repository's base branch is
+  // set in its launch defaults.
+  onOpenSettings: () => void
   // onClose closes the dialog; an upgrade it started goes on in the terminal.
   onClose: () => void
 }
@@ -78,13 +81,35 @@ function manifestGroups(clone: ManifestsClone): ManifestGroup[] {
 }
 
 // worktreeSentence says where the upgrade runs: in a new worktree, by the name and from the
-// base the plan gives it once there is one, never in the clone itself.
+// base the plan gives it once there is one, never in the clone itself, and, when that base is
+// the base branch the repository's launch defaults set, says so.
 function worktreeSentence(plan: WorktreePlan | null): string {
   if (plan === null) {
     return 'Runs in a new worktree off the default branch. Your clone isn’t touched.'
   }
 
-  return `Runs in a new worktree, ${plan.name}, off ${plan.base}. Your clone isn’t touched.`
+  const note = plan.baseFromSettings ? baseBranchNote : ''
+
+  return `Runs in a new worktree, ${plan.name}, off ${plan.base}${note}. Your clone isn’t touched.`
+}
+
+// WorktreeWhere is where the upgrade runs (worktreeSentence), with a Change that opens the
+// settings where the base branch is set: always, so a repository that works on another
+// branch than its default one finds where to say so.
+function WorktreeWhere({ plan, onChange }: { plan: WorktreePlan | null; onChange: () => void }) {
+  return (
+    <p className="text-text">
+      {worktreeSentence(plan)}{' '}
+      <button
+        type="button"
+        onClick={onChange}
+        className={`${linkClass} text-xs`}
+        aria-label="Change the base branch in Settings"
+      >
+        Change
+      </button>
+    </p>
+  )
 }
 
 // StartState is where the upgrade's start stands. One the app held back for a session
@@ -99,7 +124,8 @@ type StartState =
   | { kind: 'failed'; message: string }
 
 // DepsUpgradeSheet launches an agent that upgrades one clone's dependencies in a new
-// worktree made from origin's default branch, and opens a pull request with the result. It
+// worktree made from origin's default branch, or from the base branch the repository's
+// launch defaults set, which the sheet names with a Change that opens them, and opens a pull request with the result. It
 // is a dialog the size of what it holds, in the launch options' own frame (LaunchFrame), as
 // an item's launch options are. As it opens, it reads the prompt library, the agents, and
 // their profiles, and offers the upgrade's two starters, Minor and patch (chosen) and Majors
@@ -118,7 +144,7 @@ type StartState =
 // Start another starts beside it. A start says nothing once it starts, as a launch from a
 // card says nothing: the dialog closes, and the Deps page's row follows the session. Only
 // what the launch worked around keeps the dialog open, to say it.
-export function DepsUpgradeSheet({ clone, onOpenPrompts, onClose }: DepsUpgradeSheetProps) {
+export function DepsUpgradeSheet({ clone, onOpenPrompts, onOpenSettings, onClose }: DepsUpgradeSheetProps) {
   const id = useId()
   const [choices, setChoices] = useState<Choices>(noChoices)
   const [state, setState] = useState<StartState>({ kind: 'idle' })
@@ -203,6 +229,11 @@ export function DepsUpgradeSheet({ clone, onOpenPrompts, onClose }: DepsUpgradeS
   const openPrompts = (target?: number) => {
     onClose()
     onOpenPrompts(target)
+  }
+
+  const openSettings = () => {
+    onClose()
+    onOpenSettings()
   }
 
   // run starts the upgrade request asks for. A start held back asks the user first; one
@@ -387,7 +418,7 @@ export function DepsUpgradeSheet({ clone, onOpenPrompts, onClose }: DepsUpgradeS
                 agents={agents}
                 profiles={profiles}
                 resolveError=""
-                worktree={<p className="text-text">{worktreeSentence(planned.data?.worktree ?? null)}</p>}
+                worktree={<WorktreeWhere plan={planned.data?.worktree ?? null} onChange={openSettings} />}
               />
             </div>
             <LaunchPreviewSection subject={subject} choices={{ ...choices, promptId }} label="Preview the launch" />

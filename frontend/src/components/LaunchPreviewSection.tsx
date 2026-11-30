@@ -36,8 +36,10 @@ export interface LaunchPreviewSectionProps {
 type PreviewState = { kind: 'loading' } | { kind: 'ready'; preview: Plan } | { kind: 'failed'; message: string }
 
 // PlannedWorktree is what a plan does to the item's worktree, as the launch menu's Preview
-// and a routine's both have it.
-export type PlannedWorktree = Pick<WorktreePlan, 'path' | 'branch' | 'base' | 'dirty'> & { action: string }
+// and a routine's both have it; baseFromSettings, which a routine's never sets, says a new
+// worktree starts from the base branch the repository's launch defaults set.
+export type PlannedWorktree = Pick<WorktreePlan, 'path' | 'branch' | 'base' | 'dirty'> &
+  Partial<Pick<WorktreePlan, 'baseFromSettings'>> & { action: string }
 
 // Plan is a launch planned and not started, as the launch menu's Preview and a routine's
 // Preview both have it: the filled-in prompt, the worktree it makes or resumes, where it
@@ -55,6 +57,10 @@ export interface Plan {
   terminal: string
 }
 
+// baseBranchNote follows a new worktree's base when it is the base branch the repository's
+// launch defaults set, rather than its default branch.
+export const baseBranchNote = ', this repository’s base branch'
+
 // inheritedEntry says, in one entry, the variables another agent session would hand down
 // that a launch unsets: "unset 15 inherited session variables".
 export function inheritedEntry(names: readonly string[]): string {
@@ -62,9 +68,10 @@ export function inheritedEntry(names: readonly string[]): string {
 }
 
 // worktreeLine says what the launch does to the item's worktree: "Creates … from the pull
-// request's head", or "Resumes … · 2 uncommitted files".
+// request's head", "Creates … from origin/develop, this repository's base branch", or
+// "Resumes … · 2 uncommitted files".
 export function worktreeLine(wt: PlannedWorktree): string {
-  const from = wt.base === '' ? '' : ` from ${wt.base}`
+  const from = wt.base === '' ? '' : ` from ${wt.base}${wt.baseFromSettings === true ? baseBranchNote : ''}`
   const dirty = wt.dirty > 0 ? ` · ${counted(wt.dirty, 'uncommitted file', 'uncommitted files')}` : ''
 
   switch (wt.action) {

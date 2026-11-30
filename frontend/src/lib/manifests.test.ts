@@ -240,6 +240,27 @@ describe('the rows', () => {
     expect(tipWords(FIXED_NOW, manifestsClone({ tip: 'HEAD', atHead: true }))).toBe('Read at HEAD')
   })
 
+  it('says when a clone was read at its repository’s base branch', () => {
+    expect(tipWords(FIXED_NOW, manifestsClone({ tip: 'origin/develop', baseBranch: true }))).toBe(
+      'As of origin/develop, the base branch, fetched 3d ago',
+    )
+    expect(cloneNotes(manifestsClone({ tip: 'origin/develop', baseBranch: true }))).toEqual([
+      {
+        kind: 'base',
+        text: 'base branch',
+        title:
+          'Read at origin/develop, the base branch this repository’s launch defaults set, rather than at its default ' +
+          'branch. Upgrades start there too.',
+      },
+    ])
+
+    const why = 'This clone hasn’t fetched origin/develop, the repository’s base branch, so origin/master was read.'
+
+    expect(cloneNotes(manifestsClone({ baseWhy: why }))).toEqual([
+      { kind: 'nobase', text: 'base branch not fetched', title: why },
+    ])
+  })
+
   it('says when a clone was marked up to date in its age’s tooltip', () => {
     expect(ageTitle(FIXED_NOW, manifestsClone({ checkedAt: '2026-06-13T12:00:00Z' }))).toBe(
       'Last changed Tuesday, April 15, 2025 at 12:00 PM\nchore(deps): bump the go modules (#41)\n' +

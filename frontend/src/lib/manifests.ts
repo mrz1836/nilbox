@@ -201,15 +201,20 @@ export function toolsText(tools: readonly ManifestTool[]): string {
 
 // tipWords says what of a clone was read, as of now, for its age's tooltip: origin's
 // default branch as the clone last fetched it, "As of origin/master, fetched 3d ago", or
-// its HEAD, and why.
-export function tipWords(now: Date, clone: Pick<ManifestsClone, 'tip' | 'atHead' | 'atHeadWhy' | 'fetchedAt'>): string {
+// its base branch, "As of origin/develop, the base branch, fetched 3d ago", or its HEAD,
+// and why.
+export function tipWords(
+  now: Date,
+  clone: Pick<ManifestsClone, 'tip' | 'atHead' | 'atHeadWhy' | 'fetchedAt' | 'baseBranch'>,
+): string {
   if (clone.atHead) {
     return clone.atHeadWhy === '' ? 'Read at HEAD' : `Read at HEAD: ${clone.atHeadWhy}`
   }
 
   const fetched = formatAgo(now, clone.fetchedAt)
+  const tip = clone.baseBranch ? `${clone.tip}, the base branch` : clone.tip
 
-  return fetched === '' ? `As of ${clone.tip}` : `As of ${clone.tip}, fetched ${fetched}`
+  return fetched === '' ? `As of ${tip}` : `As of ${tip}, fetched ${fetched}`
 }
 
 // ageTitle is the tooltip of a clone's age, as of now: when its stalest counted module last
@@ -275,9 +280,10 @@ export function checkedTitle(clone: CloneAge & Pick<ManifestsClone, 'checkedAt'>
 }
 
 // DepsNoteKind is what a note about a clone is about: an age no counted module's history
-// gave, no module that counts, a clone read at HEAD rather than at origin's default branch,
-// a shallow clone, or one with more modules than were read.
-export type DepsNoteKind = 'unknown' | 'none' | 'head' | 'shallow' | 'truncated'
+// gave, no module that counts, a clone read at its base branch, or one whose base branch it
+// hasn't fetched, a clone read at HEAD rather than at origin's default branch, a shallow
+// clone, or one with more modules than were read.
+export type DepsNoteKind = 'unknown' | 'none' | 'base' | 'nobase' | 'head' | 'shallow' | 'truncated'
 
 // DepsNote is one thing to know about how a clone was read: what it is about, the few
 // words its row shows, and the sentence its tooltip says.
@@ -289,7 +295,8 @@ export interface DepsNote {
 
 // cloneNotes says what to know about how a clone was read, in order: that none of its
 // modules counts, or else an age that isn't known, with why when a counted module says,
-// then a read at HEAD, a shallow clone, and more modules than were read. A clone that
+// then a read at its base branch, or a base branch it hasn't fetched, a read at HEAD, a
+// shallow clone, and more modules than were read. A clone that
 // couldn't be read has none: its error says it all.
 export function cloneNotes(clone: ManifestsClone): DepsNote[] {
   if (clone.error !== '') {
@@ -314,6 +321,18 @@ export function cloneNotes(clone: ManifestsClone): DepsNote[] {
         clone.modules.find((m) => m.uncounted === '' && m.problem !== '')?.problem ??
         'No commit that changed its go.mod or package.json files was found.',
     })
+  }
+
+  if (clone.baseBranch) {
+    notes.push({
+      kind: 'base',
+      text: 'base branch',
+      title:
+        `Read at ${clone.tip}, the base branch this repository’s launch defaults set, rather than at its default ` +
+        'branch. Upgrades start there too.',
+    })
+  } else if (clone.baseWhy !== '') {
+    notes.push({ kind: 'nobase', text: 'base branch not fetched', title: clone.baseWhy })
   }
 
   if (clone.atHead) {

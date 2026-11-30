@@ -303,9 +303,48 @@ func (f *fakeBranches) set(name, branch string) {
 	f.branches[owner+"/"+name] = branch
 }
 
+// fakeBases are the base branches the repositories' launch defaults set, by repository
+// folded, or a failure to read them.
+type fakeBases struct {
+	mu    sync.Mutex
+	bases map[string]string
+	err   error
+}
+
+func (f *fakeBases) BaseBranches(context.Context) (map[string]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return maps.Clone(f.bases), f.err
+}
+
+// set has the repository acme-org/<name> set branch as its base branch, "" for none.
+func (f *fakeBases) set(name, branch string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	key := repo.Name{Owner: owner, Repo: name}.Key()
+	if branch == "" {
+		delete(f.bases, key)
+
+		return
+	}
+
+	f.bases[key] = branch
+}
+
+// fail has the next reads of the base branches fail with err, nil for none.
+func (f *fakeBases) fail(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.err = err
+}
+
 // rig is a Service over a clone root of folders that read as clones, under a home of its
 // own, answered by the fake git, with a fake clock, the rules, the stored default
-// branches, and a database of its own for the repositories marked up to date.
+// branches, the base branches, and a database of its own for the repositories marked up
+// to date.
 type rig struct {
 	t        *testing.T
 	home     string
@@ -315,6 +354,7 @@ type rig struct {
 	clock    *testutil.Clock
 	rules    *fakeRules
 	branches *fakeBranches
+	bases    *fakeBases
 	db       *sql.DB
 	events   *testutil.Events
 	logs     *testutil.Logs
@@ -331,15 +371,16 @@ func newRig(t *testing.T) *rig {
 	home := testutil.RealTempDir(t)
 	r := &rig{
 		t: t, home: home, root: filepath.Join(home, "projects"), git: newFakeGit(), clock: testutil.NewClock(rigStart),
-		rules: &fakeRules{}, branches: &fakeBranches{branches: map[string]string{}}, db: testutil.DB(t),
-		events: &testutil.Events{}, logs: &testutil.Logs{},
+		rules: &fakeRules{}, branches: &fakeBranches{branches: map[string]string{}},
+		bases: &fakeBases{bases: map[string]string{}}, db: testutil.DB(t), events: &testutil.Events{},
+		logs: &testutil.Logs{},
 	}
 	require.NoError(t, os.MkdirAll(r.root, 0o700))
 
 	r.clones = localrepostest.New(r.root)
 	r.svc = NewService(Config{
-		Clones: r.clones, Git: r.git, Rules: r.rules, Branches: r.branches, DB: r.db, Home: home, Clock: r.clock,
-		Events: r.events, Logger: r.logs.Logger(),
+		Clones: r.clones, Git: r.git, Rules: r.rules, Branches: r.branches, Bases: r.bases, DB: r.db, Home: home,
+		Clock: r.clock, Events: r.events, Logger: r.logs.Logger(),
 	})
 
 	return r

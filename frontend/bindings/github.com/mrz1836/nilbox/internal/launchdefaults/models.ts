@@ -73,6 +73,14 @@ export interface Defaults {
     "autopilotOutside": Outside;
 
     /**
+     * BaseBranch is the branch a repository's new worktrees start from, for an issue, an
+     * upgrade of its dependencies, or a fix of a security alert, and that their pull
+     * requests open against, such as develop; "" uses GitHub's default branch. Only a
+     * repository's defaults set it, never an org's, and it is never inherited.
+     */
+    "baseBranch": string;
+
+    /**
      * UpdatedAt is when the defaults were last saved, as RFC 3339.
      */
     "updatedAt": string;
@@ -112,6 +120,12 @@ export interface Input {
      * contributors' items here; "" inherits.
      */
     "autopilotOutside": Outside;
+
+    /**
+     * BaseBranch is the branch a repository's new worktrees start from and their pull
+     * requests open against; "" uses GitHub's default branch. An org's must be "".
+     */
+    "baseBranch": string;
 }
 
 /**

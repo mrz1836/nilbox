@@ -245,7 +245,7 @@ func (s *Service) planBackground(ctx context.Context, req BackgroundRequest, mod
 		return p, holdErr
 	}
 
-	data := withRoutine(row.promptData(w.policy, profile.Name, "", p.check), launch.Routine)
+	data := withRoutine(row.promptData(w.policy, p.startBranch(), profile.Name, "", p.check), launch.Routine)
 	data.Unattended = true
 	p.prompt, err = s.fillIn(ctx, data, prompt.Nickname, tmpl, p.planned)
 

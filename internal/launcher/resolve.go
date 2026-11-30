@@ -144,6 +144,12 @@ type Resolution struct {
 	// that situation with no choice of its own would resolve it; empty for an issue. They
 	// only name the prompt: a launch for a situation resolves its other settings itself.
 	Situations []SituationChoice `json:"situations"`
+
+	// BaseBranch is the base branch the repository's own launch defaults set, where a new
+	// worktree for an issue or a repository's task starts and its pull request opens
+	// against, as develop; "" uses GitHub's default branch. An org's defaults never set
+	// it, and a pull request's launch never starts from it: it has a head of its own.
+	BaseBranch string `json:"baseBranch"`
 }
 
 // world is everything resolution reads besides the item: the app's settings, the prompt
@@ -282,6 +288,7 @@ func resolve(w world, it subject, req LaunchRequest) (Resolution, profiles.Profi
 
 	res := Resolution{
 		ItemID: it.id, Kind: it.kind, Owner: it.repo.Owner, Repo: it.repo.String(), Trusted: it.trusted,
+		BaseBranch: w.rules.BaseBranch(it.repo),
 	}
 
 	if err := r.resolveAgent(req.Agent, &res); err != nil {

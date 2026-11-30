@@ -234,6 +234,32 @@ number, `ResumableSession.Repo`), which has no item to plan its resumption on. T
 runs only the clone's read-only remote lookup; the worktree maker fetches the default branch and
 makes the worktree.
 
+## A repository's base branch
+
+A repository whose own launch defaults set a base branch
+([internal/launchdefaults](launchdefaults.md#a-repositorys-base-branch)) starts its new work there.
+`resolve` reads it into `Resolution.BaseBranch` (`launchdefaults.Index.BaseBranch`, the
+repository's own row alone), and the plan picks the branch once: `planned.startBranch` is
+`cmp.Or(res.BaseBranch, row.DefaultBranch)`.
+
+- `worktreeRequest` hands it to the maker as `WorktreeRequest.DefaultBranch` for an issue's
+  worktree and a repository task's, which are made from that branch; a pull request's keeps
+  GitHub's default branch, which its worktree, made from its head, doesn't start from.
+- An item's prompt data (`promptData`, whose `base` is `startBranch`, or in the prompt editor's
+  preview `Index.BaseBranch`) and a repository's (`repoTarget.row`, `fillRepo` through
+  `planned.defaultBranch`, and the alert preview's `AlertPreviewData`) name it as
+  `.DefaultBranch`, so the starters' `gh pr create --base` opens the pull request against it and a
+  preview matches the launch.
+- `WorktreePlan.BaseFromSettings` (`planned.fromSettings`) marks a created worktree that starts
+  from it, which the window words as *…from origin/develop, this repository's base branch*.
+- When the maker can't fetch it and no copy was fetched before, its error wraps
+  `ErrStartUnfetched` (core's `launchWorktreeError` maps `worktrees.ErrStartUnfetched` to it), and
+  `ensureWorktree` adds where the branch was set (`unfetchedBase`): *This repository's base branch is
+  set to develop in Settings → Repositories → Launch defaults.*
+
+A repository with no base branch launches exactly as before (`TestARepositoryWithNoBaseBranchStartsFromItsDefaultBranch`),
+and a pull request's launch never changes (`TestABaseBranchLeavesAPullRequestsLaunch`).
+
 An item's launch never clones on its own: `CloneTarget` says where the missing clone would go,
 and `Clone`, on the user's click, runs `gh repo clone owner/name <clone root>/<name>` as an argv
 (never through a shell), refusing anything already at the target, and remembers the new clone.

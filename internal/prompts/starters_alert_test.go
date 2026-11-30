@@ -99,7 +99,8 @@ func TestAlertStartersAreForTheirKindOfAlert(t *testing.T) {
 		assert.Equal(t, new(false), st.PlanMode, "%s opens its own pull request, so it starts at once", st.Key)
 		assert.Empty(t, st.Models, st.Key)
 		assert.Empty(t, st.Effort, st.Key)
-		assert.Empty(t, st.Earlier, st.Key)
+		assert.Equal(t, []string{beforeBaseBranch(st.Body)}, st.Earlier,
+			"%s's copies from before a base branch take its text now", st.Key)
 		assert.Empty(t, st.ExtraArgs, st.Key)
 	}
 

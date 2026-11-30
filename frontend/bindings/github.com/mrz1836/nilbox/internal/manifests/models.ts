@@ -73,6 +73,15 @@ export interface Clone {
     "defaultBranch": string;
 
     /**
+     * BaseBranch reports a clone read at its repository's base branch, which its launch
+     * defaults set (Tip reads origin/develop then), rather than at its default branch.
+     * BaseWhy says why a base branch that is set wasn't read, as when the clone hasn't
+     * fetched it, "" when it was or none is set.
+     */
+    "baseBranch": boolean;
+    "baseWhy": string;
+
+    /**
      * FetchedAt is when the clone last fetched, RFC 3339, "" when it never did or that
      * can't be read; Shallow reports a shallow clone, whose dates stop at its shallow
      * commits; and Truncated one with more than maxModules modules, of which only the

@@ -109,6 +109,7 @@ describe('LaunchDefaultsSection', () => {
       worktree: false,
       extraFlags: { claude: '--advisor fable' },
       autopilotOutside: '',
+      baseBranch: '',
     })
     expect(onChanged).toHaveBeenCalledOnce()
     expect(await screen.findByText('Saved the defaults for acme-org.')).toBeInTheDocument()
@@ -254,6 +255,81 @@ describe('LaunchDefaultsSection', () => {
         issuePromptId: null,
       }),
     )
+  })
+
+  it('sets a repository’s base branch, which an org’s form never offers', async () => {
+    const { onChanged } = renderSection([
+      launchDefaults(),
+      launchDefaults({ name: 'example-repo', profiles: {}, baseBranch: 'develop' }),
+    ])
+
+    const rows = within(screen.getByRole('list', { name: 'Launch defaults' }))
+    expect(rows.getByText('base: develop')).toBeInTheDocument()
+    expect(rows.getAllByText(/^base: /)).toHaveLength(1)
+
+    await userEvent.click(nth(rows.getAllByRole('button', { name: 'Edit' }), 0))
+
+    const org = within(screen.getByRole('form', { name: 'Launch defaults for acme-org' }))
+    expect(org.queryByRole('textbox', { name: 'Base branch' })).not.toBeInTheDocument()
+
+    await userEvent.click(org.getByRole('button', { name: 'Cancel' }))
+    await userEvent.click(nth(rows.getAllByRole('button', { name: 'Edit' }), 1))
+
+    const repo = within(screen.getByRole('form', { name: 'Launch defaults for acme-org/example-repo' }))
+    const field = repo.getByRole('textbox', { name: 'Base branch' })
+    expect(field).toHaveValue('develop')
+    expect(field).toHaveAttribute('placeholder', 'GitHub’s default')
+    expect(field).toHaveAccessibleDescription(
+      'New worktrees for this repository’s issues, dependency upgrades, and security fixes start here, and their pull ' +
+        'requests open against it. Releases and security alerts still follow GitHub’s default branch.',
+    )
+
+    await userEvent.clear(field)
+    await userEvent.type(field, 'development')
+    await waitFor(() => {
+      expect(platform.checkLaunchDefaults).toHaveBeenLastCalledWith(
+        expect.objectContaining({ name: 'example-repo', baseBranch: 'development' }),
+      )
+    })
+    await userEvent.click(repo.getByRole('button', { name: 'Save defaults' }))
+
+    expect(platform.saveLaunchDefaults).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ owner: 'acme-org', name: 'example-repo', baseBranch: 'development' }),
+    )
+    expect(onChanged).toHaveBeenCalledOnce()
+  })
+
+  it('shows a base branch’s problem, and leaves one out once the target is an org', async () => {
+    platform.checkLaunchDefaults.mockImplementation((input) =>
+      Promise.resolve(
+        input.baseBranch === 'my branch'
+          ? [{ field: 'baseBranch', message: 'That isn’t a branch name git would take, such as develop.' }]
+          : [],
+      ),
+    )
+    renderSection()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add defaults' }))
+
+    const form = within(screen.getByRole('form', { name: 'New launch defaults' }))
+    await userEvent.type(form.getByRole('combobox', { name: 'Defaults for' }), 'acme-org/api')
+    await userEvent.type(form.getByRole('textbox', { name: 'Base branch' }), 'my branch')
+
+    expect(await form.findByText('That isn’t a branch name git would take, such as develop.')).toBeInTheDocument()
+    expect(form.getByRole('textbox', { name: 'Base branch' })).toHaveAccessibleDescription(
+      'That isn’t a branch name git would take, such as develop.',
+    )
+    expect(form.getByRole('button', { name: 'Save defaults' })).toBeDisabled()
+
+    await userEvent.clear(form.getByRole('combobox', { name: 'Defaults for' }))
+    await userEvent.type(form.getByRole('combobox', { name: 'Defaults for' }), 'acme-org')
+
+    expect(form.queryByRole('textbox', { name: 'Base branch' })).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(platform.checkLaunchDefaults).toHaveBeenLastCalledWith(
+        expect.objectContaining({ owner: 'acme-org', name: '', baseBranch: '' }),
+      )
+    })
   })
 
   it('shows the check’s problems and refuses a target that already has defaults', async () => {

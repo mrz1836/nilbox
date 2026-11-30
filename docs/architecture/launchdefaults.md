@@ -7,7 +7,8 @@
 what launches on an org's or a repository's items start from: the coding agent; each agent's
 profile, model, and extra flags; the default prompt for pull requests, for issues, and for each of
 the four situations a pull request can be in; the effort, plan mode, and worktree, which every
-agent shares; and whether Autopilot may run agents on outside contributors' items there. The
+agent shares; whether Autopilot may run agents on outside contributors' items there; and, for a
+repository alone, its base branch, where its new work starts ([below](#a-repositorys-base-branch)). The
 package stores and checks the rows; the launcher resolves them ([internal/launcher](launcher.md)),
 and **Settings → Repositories → Launch defaults** edits them
 ([Launch defaults](../guide/launch-defaults.md)). It uses `agent`, `prompts`, and `profiles` for
@@ -33,12 +34,15 @@ a row holds only what differs:
   `*int64`;
 - `Effort`, and `PlanMode` and `Worktree` (each a `*bool`), shared by every agent: an agent that
   lacks the effort level launches with its own default;
-- `AutopilotOutside`, an `Outside` (below).
+- `AutopilotOutside`, an `Outside` (below);
+- `BaseBranch`, a repository's base branch, `""` for GitHub's default branch, which is no
+  setting that inherits: an org's row never sets one (below).
 
 `Defaults.UpdatedAt` is when the row was last saved, as RFC 3339, and `Target` names it as
 `acme-org` or `acme-org/example-repo`. `Input.Empty` reports an input where every setting inherits,
-the outside contributors' choice included, so that choice alone is a row worth keeping
-(`TestTheOutsideContributorsChoiceIsALaunchDefaultOfItsOwn`).
+the outside contributors' choice included, and no base branch is set, so either alone is a row
+worth keeping (`TestTheOutsideContributorsChoiceIsALaunchDefaultOfItsOwn`,
+`TestSaveABaseBranchAlone`).
 
 ## Saving, checking, and listing
 
@@ -49,10 +53,11 @@ the outside contributors' choice included, so that choice alone is a row worth k
 `Check` validates an `Input` as `Save` would, without saving it, and returns its
 `agent.FieldError`s, never nil.
 
-`Save` trims the owner, the name, the agent, the outside contributors' choice, and each agent's
-entry, dropping the blank ones (`normalized`; the effort is checked as given), then checks the input
-(`validate`), in this order: the owner (`repo.ValidOwner`); the name (`repo.ValidRepo`, or `""`);
-the agent (`agent.Known`, or `agent.Inherit`); the outside contributors' choice; each agent's
+`Save` trims the owner, the name, the agent, the outside contributors' choice, the base branch, and
+each agent's entry, dropping the blank ones (`normalized`; the effort is checked as given), then
+checks the input (`validate`), in this order: the owner (`repo.ValidOwner`); the name
+(`repo.ValidRepo`, or `""`); the agent (`agent.Known`, or `agent.Inherit`); the outside
+contributors' choice; the base branch (`checkBaseBranch`, on `FieldBaseBranch`); each agent's
 profile, by agent ID, through `ProfileLookup`; the six prompts, through `PromptLookup`, where one
 that is gone, a review reply, or one that doesn't cover the kind is refused, and a situation's must
 cover pull requests; and last the models, the effort, and the flags (`agent.CheckSettings`, the
@@ -90,7 +95,7 @@ situation's), which makes the `Store` a `prompts.UsageSource`. Saving and removi
 so only the package writes: `Service`, `Restore`, and `BackupPart`. The queries, in
 `internal/launchdefaults/internal/queries/launchdefaults.sql`:
 
-- `ListLaunchDefaults`, every row by `owner COLLATE NOCASE` and then `name COLLATE NOCASE`, so an
+- `ListLaunchDefaults`, every row, `base_branch` among its columns, by `owner COLLATE NOCASE` and then `name COLLATE NOCASE`, so an
   owner's own row (name `''`) comes before its repositories';
 - `ListPromptUses`, the owner, name, and six prompt columns of every row that names a prompt, in
   the same order;
@@ -104,7 +109,8 @@ so only the package writes: `Service`, `Restore`, and `BackupPart`. The queries,
 The table is in the base migration `0100_settings.sql`: `owner` and `name` (`COLLATE NOCASE`,
 `UNIQUE (owner, name)`, `name` `''` by default); `agent` and `effort` (`''` inherits); `plan_mode`
 and `worktree` (`BOOLEAN`, NULL inherits); `profiles`, `models`, and `agent_args` (TEXT, each
-checked to be a JSON object, `{}` by default); `autopilot_outside` (NULL, `'off'`, or `'on'`); the
+checked to be a JSON object, `{}` by default); `autopilot_outside` (NULL, `'off'`, or `'on'`);
+`base_branch` (`0124_launch_base_branch`, TEXT, `''` by default, checked in Go); the
 six prompt columns, `pr_prompt_id`, `issue_prompt_id`, `checks_prompt_id`, `conflicts_prompt_id`,
 `changes_prompt_id`, and `rereview_prompt_id`; and `created_at` and `updated_at`, which a save
 stamps from the injected `clock.Clock` in UTC. Each prompt column references `prompts (id)` `ON
@@ -153,6 +159,30 @@ that is gone, a prompt that doesn't cover the kind) is skipped with a warning in
 `Resolution.Warnings`, and the next layer answers. A repository's launch (`ResolveRepo`) reads the
 repository's and its org's rows the same way, but takes only the prompt it names and always makes
 a worktree. The guide gives the same order in the user's words.
+
+## A repository's base branch
+
+`BaseBranch` (`base_branch`) is the branch a repository's new worktrees start from and their pull
+requests open against, such as `develop` where work lands on an integration branch before it is
+merged into the default one; `""` uses GitHub's default branch, as every row stored before
+`0124_launch_base_branch` does. It is opt-in and explicit: nothing works it out from GitHub's
+protected branches, which would cost a request per repository and say little.
+
+`checkBaseBranch` takes `""`, and otherwise a name `gitread.ValidBranch` takes (one git would take
+as a branch's, which can't be read as an option, a range, a refspec, or a pattern), on a
+repository's row alone: on an org's (`Name` `""`) it is refused with *Set a base branch on a
+repository, not an org.* (`TestBaseBranchValidation`). The package imports `gitread` for that
+check alone; gitread forbids importing services, not being imported. `Index.BaseBranch(name)`
+reads the repository's own row and never its org's, `""` when it has none (`TestIndexBaseBranch`).
+
+The launcher's resolution carries it as `Resolution.BaseBranch` and starts an issue's and a
+repository task's new worktree from it ([internal/launcher](launcher.md#a-repositorys-base-branch));
+the Deps page reads the clone there ([internal/manifests](manifests.md#a-repositorys-base-branch)),
+through core's `depsBases` (`internal/core/adapters_manifests.go`), which reads every row once per
+read of the clones. The Release page, the Security tab's reads, and Repo scripts keep GitHub's
+default branch. The copy and a backup keep it as `baseBranch`, left out when it is `""`; a restore
+or an import leaves out, with a note on an import, one `checkBaseBranch` refuses
+(`TestRestoreDropsABaseBranchItWouldRefuse`, `TestImportCarriesTheBaseBranch`).
 
 ## A situation's prompt
 
@@ -222,9 +252,9 @@ a prompt that is gone is written as `""`, which inherits. Beside them, `promptUU
 named prompt's UUID, keyed by its slot (`pr`, `issue`, `checks`, `conflicts`, `changes`,
 `rereview`; `keptPrompt.key`), left out when none is named, so a restore finds a prompt whose
 nickname was cleaned or renamed on the way back; adding it left `KeptVersion` at 2, since an older
-build ignores it. It keeps `profiles`, `models`, and
-`extraArgs` per agent (lists, not a line), and leaves `autopilotOutside` and the four situations'
-prompts out when they inherit. `DecodeKept` reads any version up to `KeptVersion`: another `format`
+build ignores it, as adding `baseBranch` did. It keeps `profiles`, `models`, and
+`extraArgs` per agent (lists, not a line), and leaves `autopilotOutside`, `baseBranch`, and the four
+situations' prompts out when they inherit or are `""`. `DecodeKept` reads any version up to `KeptVersion`: another `format`
 or a version below 1 is `ErrNotKept`, a newer version `ErrNewerKept`, and a version 1 copy's single
 `profile`, `model`, and `extraArgs` are Claude Code's (`keptV1.claudeOnly`,
 `TestLoadReadsAVersionOneCopy`). Its lists and maps are never nil. `File.Load` refuses a file over
@@ -243,7 +273,8 @@ the copy, through `File.Load`, where a copy that isn't there holds none. `ReadSn
 database file of any schema read-only (`store.OpenSnapshot`) and reads `launch_defaults` by the
 columns of every build (`defaultsColumns`): the per-agent `profiles`, `models`, and `agent_args`,
 and the single `profile`, `model`, and `extra_args` of the builds before them, which were Claude
-Code's (`prompts.SnapshotModels`, `prompts.SnapshotArgs`). A column it lacks inherits, and each
+Code's (`prompts.SnapshotModels`, `prompts.SnapshotArgs`), and `base_branch`. A column it lacks
+inherits, or for `base_branch` is `""`, and each
 prompt ID is named by its nickname and its UUID in that database
 (`TestReadSnapshotReadsAnOlderSchema`).
 
@@ -278,7 +309,8 @@ are exactly the file's, and each row here that the file lacks is planned as a re
 file's rows is cleaned as a restore cleans one (`cleanKept`), with a note for what it leaves out: a
 target that isn't an org or a repository (the whole row), an agent or an effort this build doesn't
 know, each agent's profile, model, or flags it drops, and an outside contributors' choice it
-doesn't know. A prompt `known` doesn't find for its kind inherits, with a note (`resolvePrompt`).
+doesn't know, and a base branch it would refuse (`cleanBaseBranch`). A prompt `known` doesn't find
+for its kind inherits, with a note (`resolvePrompt`).
 Core's `known` looks first among the prompts the library will hold for the file once the same
 import's prompts section is applied (`backup.How.Prompts`: an agent prompt that covers the kind),
 then, unless a Replace takes the prompts too, in the library by nickname ignoring case. A target
@@ -300,7 +332,9 @@ commits.
 ## Who reads them
 
 - **The launcher** reads every row through `DefaultsReader` on each resolution, an item's launch's
-  and a repository's alike (above).
+  and a repository's alike (above), the base branch among them.
+- **The Deps page** reads each repository's base branch through core's `depsBases`, a
+  `manifests.BaseBranches`, once per read of the clones.
 - **Autopilot** reaches the rows two ways, both through core's adapters. An agent step is the
   launcher's own launch with the routine's choices in the launch menu's place (`routineRequest`),
   so a routine's Inherit means exactly what a click uses, both rows included; and `outsideRules`

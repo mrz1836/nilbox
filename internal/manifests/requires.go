@@ -73,7 +73,9 @@ func GoRequirements(ctx context.Context, s *Service) (GoClones, error) {
 	return s.goClones(), nil
 }
 
-// goClones is the last read's clones, as GoRequirements returns them.
+// goClones is the last read's clones, as GoRequirements returns them: each at its default
+// branch, as GitHub's alerts are, so a clone the page reads at its base branch gives the
+// read of its default branch beside it (Clone.ofDefault).
 func (s *Service) goClones() GoClones {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -86,12 +88,17 @@ func (s *Service) goClones() GoClones {
 			continue
 		}
 
-		g := GoClone{
-			Repo: name, Dir: c.Dir, Tip: c.Tip, Commit: c.Commit, AtHead: c.AtHead, Error: c.Error,
-			Truncated: c.Truncated, Modules: []GoModule{},
+		read := c
+		if c.ofDefault != nil {
+			read = *c.ofDefault
 		}
 
-		for _, m := range c.Modules {
+		g := GoClone{
+			Repo: name, Dir: c.Dir, Tip: read.Tip, Commit: read.Commit, AtHead: read.AtHead, Error: read.Error,
+			Truncated: read.Truncated, Modules: []GoModule{},
+		}
+
+		for _, m := range read.Modules {
 			if m.Kind == KindGo {
 				g.Modules = append(g.Modules, GoModule{Path: m.Path, Read: m.required, Requires: slices.Clone(m.requires)})
 			}
