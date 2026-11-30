@@ -597,6 +597,81 @@ func (q *Queries) LeaveUnassigned(ctx context.Context, arg LeaveUnassignedParams
 	return err
 }
 
+const listBranchPulls = `-- name: ListBranchPulls :many
+SELECT i.number, i.title, i.url, r.owner AS repo_owner, r.name AS repo_name, i.head_ref, i.state,
+    i.is_draft, i.is_cross_repository, i.author_login, i.author_type, i.author_association
+FROM items i
+JOIN repos r ON r.id = i.repo_id
+WHERE i.account_id = ?1
+  AND i.kind = 'pr'
+  AND i.state IN ('OPEN', 'MERGED')
+  AND i.head_ref LIKE ?2
+ORDER BY r.owner, r.name, i.number
+`
+
+type ListBranchPullsParams struct {
+	AccountID     int64
+	BranchPattern string
+}
+
+type ListBranchPullsRow struct {
+	Number            int64
+	Title             string
+	URL               string
+	RepoOwner         string
+	RepoName          string
+	HeadRef           string
+	State             string
+	IsDraft           bool
+	IsCrossRepository bool
+	AuthorLogin       string
+	AuthorType        string
+	AuthorAssociation string
+}
+
+// ListBranchPulls returns the stored pull requests of the account with account_id, listed
+// or not, open or merged, whose head branch is LIKE branch_pattern: those opened from an
+// issue's worktree branch, which a snapshot links to the issue as GitHub's closing
+// references link theirs. One closed without merging is left out, as GitHub leaves it out
+// of an issue's, and so is one whose state no read has said. LIKE ignores case, so the
+// caller holds each branch to its exact name. Each comes with who opened it and whether its
+// branch is in a fork, so the snapshot decides its trust, by repository and number.
+func (q *Queries) ListBranchPulls(ctx context.Context, arg ListBranchPullsParams) ([]ListBranchPullsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBranchPulls, arg.AccountID, arg.BranchPattern)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBranchPullsRow{}
+	for rows.Next() {
+		var i ListBranchPullsRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.Title,
+			&i.URL,
+			&i.RepoOwner,
+			&i.RepoName,
+			&i.HeadRef,
+			&i.State,
+			&i.IsDraft,
+			&i.IsCrossRepository,
+			&i.AuthorLogin,
+			&i.AuthorType,
+			&i.AuthorAssociation,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listClosingIssues = `-- name: ListClosingIssues :many
 SELECT i.id, i.account_id, i.node_id, i.number, r.owner AS repo_owner, r.name AS repo_name,
     CAST(1 AS BOOLEAN) AS listed, CAST(0 AS BOOLEAN) AS followed, i.kind, d.closing_pulls

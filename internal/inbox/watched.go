@@ -53,6 +53,11 @@ func (s *Service) ItemsByID(ctx context.Context, ids []int64) ([]Item, error) {
 		return out, fmt.Errorf("read the items: %w", err)
 	}
 
+	err = attachBranchPulls(ctx, s.q, accountID, rows)
+	if err != nil {
+		return out, err
+	}
+
 	scope, rules, cards := s.scopes.scope(status), reporules.Decode(status), cardRulesOf(status)
 
 	for _, r := range rows {

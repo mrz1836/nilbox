@@ -35,6 +35,7 @@ describe('cardLinks', () => {
         merged: false,
         draft: false,
         trusted: true,
+        byBranch: false,
       },
       {
         kind: 'pr',
@@ -46,6 +47,7 @@ describe('cardLinks', () => {
         merged: true,
         draft: false,
         trusted: false,
+        byBranch: false,
       },
     ])
   })
@@ -68,6 +70,42 @@ describe('cardLinks', () => {
 
   it('links nothing for an issue whose details aren’t read yet', () => {
     expect(cardLinks(item({ kind: 'issue', details: null }), index)).toEqual([])
+  })
+})
+
+describe('cardLinks by an issue’s worktree branch', () => {
+  // The issue #7 is linked to the listed pull request #12 by its worktree branch alone, as
+  // GitHub links none into a branch other than the default; #5 still names #8 GitHub’s way.
+  const fromBranch = item({ id: 4, number: 12, title: 'Upgrade the client', branch: 'worktree-issue-7' })
+  const branchIssue = item({
+    id: 5,
+    kind: 'issue',
+    number: 7,
+    title: 'Investigate the client upgrade',
+    details: details({
+      closingPulls: [
+        closingPull({
+          number: 12,
+          title: 'Upgrade the client',
+          url: 'https://github.com/acme-org/example-repo/pull/12',
+          linkedBy: 'branch',
+        }),
+      ],
+    }),
+  })
+  const index = linkIndex(snapshot({ yours: list([pull, issue, fromBranch, branchIssue]) }))
+
+  it('marks the issue’s link to the pull request as the branch’s, and both ends say so', () => {
+    expect(cardLinks(branchIssue, index).map((l) => [l.kind, l.number, l.id, l.byBranch])).toEqual([
+      ['pr', 12, 4, true],
+    ])
+    expect(cardLinks(fromBranch, index).map((l) => [l.kind, l.number, l.id, l.byBranch])).toEqual([
+      ['issue', 7, 5, true],
+    ])
+  })
+
+  it('keeps GitHub’s links GitHub’s', () => {
+    expect(cardLinks(pull, index).map((l) => [l.number, l.byBranch])).toEqual([[5, false]])
   })
 })
 
@@ -101,6 +139,37 @@ describe('linkWords', () => {
       'an issue a pull request closes',
       cardLinks(pull, linkIndex(snapshot({ yours: list([pull, issue]) })))[0],
       'Closes #5 The retry test is flaky once merged',
+    ],
+    [
+      'an open fix from the issue’s worktree branch',
+      fix === undefined ? undefined : { ...fix, byBranch: true },
+      'Fix in progress: #8 Fix the flaky retry test, from this issue’s worktree branch',
+    ],
+    [
+      'a merged fix from the issue’s worktree branch',
+      fix === undefined ? undefined : { ...fix, byBranch: true, merged: true },
+      'Fix merged: #8 Fix the flaky retry test, from this issue’s worktree branch; GitHub won’t close the issue',
+    ],
+    [
+      'an untrusted fix from the issue’s worktree branch',
+      foreign === undefined ? undefined : { ...foreign, byBranch: true, merged: false },
+      'Fix in progress: other-repo#30 Fix the flaky retry test, from this issue’s worktree branch, from outside the project',
+    ],
+    [
+      'an issue whose worktree branch a pull request was opened from',
+      {
+        kind: 'issue',
+        repo: 'acme-org/example-repo',
+        number: 7,
+        title: 'Investigate the client upgrade',
+        url: '',
+        id: 5,
+        merged: false,
+        draft: false,
+        trusted: true,
+        byBranch: true,
+      },
+      'For #7 Investigate the client upgrade, from its worktree branch; GitHub won’t close it on merge',
     ],
   ])('says what %s is', (_name, link, want) => {
     expect(link === undefined ? '' : linkWords(link, 'acme-org/example-repo')).toBe(want)

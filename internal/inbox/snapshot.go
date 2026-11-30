@@ -291,8 +291,9 @@ type Details struct {
 	Issue IssueInfo `json:"issue"`
 
 	// ClosingPulls are the first five open or merged pull requests that close an issue once
-	// they merge, in GitHub's order. It is empty for a pull request, whose card finds the
-	// listed issues it closes in theirs.
+	// they merge, in GitHub's order, then the stored ones opened from the issue's worktree
+	// branch that GitHub doesn't link (ClosingLinkBranch), by repository and number. It is
+	// empty for a pull request, whose card finds the listed issues it closes in theirs.
 	ClosingPulls []ClosingPull `json:"closingPulls"`
 
 	// Comments counts what people wrote in the conversation: its comments and, for a pull
@@ -452,7 +453,8 @@ type IssueRef struct {
 }
 
 // ClosingPull is a pull request that closes an issue once it merges, open or merged: one
-// whose description says it closes the issue, or one someone linked to it by hand.
+// whose description says it closes the issue, or one someone linked to it by hand, or one
+// opened from the issue's worktree branch (LinkedBy).
 type ClosingPull struct {
 	// Repo is its repository as "owner/name", which may be another than the issue's.
 	Repo   string `json:"repo"`
@@ -469,7 +471,28 @@ type ClosingPull struct {
 	// pull request of theirs closes an issue, from a fork too, so only a trusted one tells
 	// the issue's card that the work moved to it.
 	Trusted bool `json:"trusted"`
+
+	// LinkedBy is how the inbox knows it is the issue's: GitHub's closing reference, or
+	// the issue's worktree branch, which GitHub closes nothing for.
+	LinkedBy ClosingLink `json:"linkedBy"`
 }
+
+// ClosingLink is how the inbox knows a pull request closes an issue.
+type ClosingLink string
+
+const (
+	// ClosingLinkGitHub is GitHub's closing reference: the pull request's description says
+	// it closes the issue, which GitHub reads only for one into the default branch, or
+	// someone linked the two by hand. GitHub closes the issue once the pull request merges
+	// into the default branch.
+	ClosingLinkGitHub ClosingLink = "github"
+
+	// ClosingLinkBranch is a pull request in the issue's repository opened from the issue's
+	// worktree branch (item.WorktreeBranch), which GitHub doesn't link: a launch on the
+	// issue made it. GitHub closes nothing when it merges, so the issue stays open until
+	// someone closes it.
+	ClosingLinkBranch ClosingLink = "branch"
+)
 
 // SubIssues counts an issue's sub-issues.
 type SubIssues struct {
@@ -601,6 +624,11 @@ func (s *Service) buildSnapshot(ctx context.Context) (Snapshot, settingsKey, int
 	}
 
 	rows, err := loadItems(ctx, s.q, accountID)
+	if err != nil {
+		return Snapshot{}, settingsKey{}, 0, err
+	}
+
+	err = attachBranchPulls(ctx, s.q, accountID, rows)
 	if err != nil {
 		return Snapshot{}, settingsKey{}, 0, err
 	}
@@ -806,6 +834,10 @@ type itemRow struct {
 	SubIssues        SubIssues
 	IssueInfo        storedIssueInfo
 	ClosingPulls     []storedClosingPull
+
+	// BranchPulls are the stored pull requests opened from an issue's worktree branch
+	// (branchPulls.attach), none for a pull request.
+	BranchPulls []storedClosingPull
 
 	// ApprovingBots are the bots whose latest review approves a pull request, by login, as
 	// the details last read them: none in a row stored before they were.
@@ -1059,22 +1091,37 @@ func (s storedIssueInfo) issueInfo() IssueInfo {
 	return info
 }
 
-// closingPulls converts an issue's stored closing pull requests, deciding each one's trust
-// with policy: viewer's own are trusted however they were opened. Never nil.
-func closingPulls(stored []storedClosingPull, policy trust.Policy, viewer string) []ClosingPull {
-	out := make([]ClosingPull, 0, len(stored))
+// closingPulls converts an issue's stored closing pull requests, GitHub's, then those
+// opened from its worktree branch (branch) that GitHub's don't hold, deciding each one's
+// trust with policy: viewer's own are trusted however they were opened. Never nil.
+func closingPulls(stored, branch []storedClosingPull, policy trust.Policy, viewer string) []ClosingPull {
+	out := make([]ClosingPull, 0, len(stored)+len(branch))
 
 	for _, p := range stored {
-		author := trust.Author{Login: p.AuthorLogin, Type: p.AuthorType, Association: p.AuthorAssociation}
-		mine := viewer != "" && strings.EqualFold(p.AuthorLogin, viewer)
+		out = append(out, closingPullOf(p, ClosingLinkGitHub, policy, viewer))
+	}
 
-		out = append(out, ClosingPull{
-			Repo: p.Repo, Number: p.Number, Title: p.Title, URL: p.URL, Merged: p.Merged, IsDraft: p.Draft,
-			Trusted: mine || policy.Trusted(author, true, p.Fork),
-		})
+	for _, p := range branch {
+		linked := func(c ClosingPull) bool { return c.Number == p.Number && strings.EqualFold(c.Repo, p.Repo) }
+
+		if !slices.ContainsFunc(out, linked) {
+			out = append(out, closingPullOf(p, ClosingLinkBranch, policy, viewer))
+		}
 	}
 
 	return out
+}
+
+// closingPullOf converts one stored closing pull request, linked to its issue by, deciding
+// its trust as closingPulls does.
+func closingPullOf(p storedClosingPull, by ClosingLink, policy trust.Policy, viewer string) ClosingPull {
+	author := trust.Author{Login: p.AuthorLogin, Type: p.AuthorType, Association: p.AuthorAssociation}
+	mine := viewer != "" && strings.EqualFold(p.AuthorLogin, viewer)
+
+	return ClosingPull{
+		Repo: p.Repo, Number: p.Number, Title: p.Title, URL: p.URL, Merged: p.Merged, IsDraft: p.Draft,
+		Trusted: mine || policy.Trusted(author, true, p.Fork), LinkedBy: by,
+	}
 }
 
 // decodeColumn reads a nullable JSON array column, nil when it is NULL.
@@ -1169,7 +1216,7 @@ func (r *itemRow) details(policy trust.Policy, viewer string, cards cardRules) *
 		},
 		SubIssues:    r.SubIssues,
 		Issue:        r.IssueInfo.issueInfo(),
-		ClosingPulls: closingPulls(r.ClosingPulls, policy, viewer),
+		ClosingPulls: closingPulls(r.ClosingPulls, r.BranchPulls, policy, viewer),
 		AutoMerge:    r.AutoMerge,
 		MergeBot:     cards.mergeBots.Match(r.ApprovingBots),
 		FetchedAt:    formatOptionalTime(r.DetailsFetchedAt),

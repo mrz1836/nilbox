@@ -102,6 +102,52 @@ func TestParseWorktreeNameRefusesOtherNames(t *testing.T) {
 	}
 }
 
+func TestWorktreeBranch(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		kind   item.Kind
+		number int
+		want   string
+	}{
+		{kind: item.KindPR, number: 7, want: "worktree-pr-7"},
+		{kind: item.KindIssue, number: 1104, want: "worktree-issue-1104"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			t.Parallel()
+
+			branch := item.WorktreeBranch(tt.kind, tt.number)
+			assert.Equal(t, tt.want, branch)
+
+			kind, number, ok := item.ParseWorktreeBranch(branch)
+			require.True(t, ok)
+			assert.Equal(t, tt.kind, kind)
+			assert.Equal(t, tt.number, number)
+		})
+	}
+}
+
+func TestParseWorktreeBranchRefusesOtherBranches(t *testing.T) {
+	t.Parallel()
+
+	for _, branch := range []string{
+		"", "issue-12", "worktree-", "worktree-issue-", "worktree-issue-012", "Worktree-issue-12",
+		"worktree-Issue-12", "worktree-issue-12-2", "worktree-deps-20261129", "feature/worktree-issue-12",
+		"refs/heads/worktree-issue-12",
+	} {
+		t.Run(branch, func(t *testing.T) {
+			t.Parallel()
+
+			kind, number, ok := item.ParseWorktreeBranch(branch)
+			assert.False(t, ok)
+			assert.Empty(t, kind)
+			assert.Zero(t, number)
+		})
+	}
+}
+
 // TestATasksLimitsLeaveRoomForEveryNameOfIt holds the longest task, a fix's with its slug at
 // its longest, to its base name's limit, which the launcher and the worktree maker share,
 // with room for the maker's -99 in a branch's name.

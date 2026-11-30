@@ -1562,15 +1562,15 @@ func TestRefreshStoresEachItemsDetails(t *testing.T) {
 		ClosingPulls: []ClosingPull{
 			{
 				Repo: "acme-org/docs-repo", Number: 4, Title: "Fix the docs", URL: "https://github.com/acme-org/docs-repo/pull/4",
-				Trusted: true,
+				Trusted: true, LinkedBy: ClosingLinkGitHub,
 			},
 			{
 				Repo: "acme-org/docs-repo", Number: 5, Title: "A stranger's fix", URL: "https://github.com/acme-org/docs-repo/pull/5",
-				IsDraft: true,
+				IsDraft: true, LinkedBy: ClosingLinkGitHub,
 			},
 			{
 				Repo: "acme-org/other-repo", Number: 6, Title: "My fix", URL: "https://github.com/acme-org/other-repo/pull/6",
-				Merged: true, Trusted: true,
+				Merged: true, Trusted: true, LinkedBy: ClosingLinkGitHub,
 			},
 		},
 		FetchedAt: "2026-01-10T12:00:00Z",

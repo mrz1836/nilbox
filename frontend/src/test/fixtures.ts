@@ -1117,7 +1117,7 @@ export function issueInfo(overrides: Partial<IssueInfo> = {}): IssueInfo {
 }
 
 // closingPull is an open pull request from someone trusted that closes an issue once it
-// merges: #8 in the item fixture's repository, unless overridden.
+// merges, as GitHub links it: #8 in the item fixture's repository, unless overridden.
 export function closingPull(overrides: Partial<ClosingPull> = {}): ClosingPull {
   return {
     repo: 'acme-org/example-repo',
@@ -1127,6 +1127,7 @@ export function closingPull(overrides: Partial<ClosingPull> = {}): ClosingPull {
     merged: false,
     isDraft: false,
     trusted: true,
+    linkedBy: 'github',
     ...overrides,
   }
 }

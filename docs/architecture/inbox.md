@@ -373,6 +373,9 @@ refresh superseded. The `MergeFollower` then tells the window (`ended`, the Serv
 so the card shows the issue as it is. A follow whose issues all closed tells nothing more, since
 its round's own update took them out, and one that showed nothing tells nothing.
 
+A [worktree branch's link](budget-and-github.md#an-issues-closing-pull-requests) counts for
+neither: GitHub closes nothing for it, so `closes` skips it.
+
 ## A bot author's picture
 
 The item fields every inbox read shares (`ItemFields`) ask a bot author for its picture's URL, at no
