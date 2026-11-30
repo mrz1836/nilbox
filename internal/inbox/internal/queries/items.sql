@@ -416,15 +416,19 @@ WHERE id = sqlc.arg(id);
 -- read_before, or whose head commit had no checks at all then, none held for approval
 -- either, and whose last activity on GitHub (item_updated_at) is no older than
 -- active_since, as when it was read just after it was opened or pushed to, before GitHub
--- queued its checks; the longest unread first, each with its number, its repository's owner
--- and name, and whether it is listed and whether a routine's search follows it: the listed
+-- queued its checks, or whose held workflow runs the user just approved (approved, by item
+-- ID), whatever their checks and the runs still held, since GitHub creates the approved
+-- runs' checks some seconds later and an approval moves no activity; the longest unread
+-- first, each with its number, its repository's owner and name, and whether it is listed
+-- and whether a routine's search follows it: the listed
 -- ones neither dismissed nor snoozed at now, and, while watched says this copy reads the
 -- routines' searches (none does while Autopilot is off), the ones a routine's search
 -- watches and follows (item_watches.follow), whatever their triage, since a routine acts on
 -- their checks. They are the ones the inbox follows until their checks end. The follow
 -- leaves out the listed ones of a muted repository or org that no search follows, which only
 -- the prefs name, and takes the first of the rest, so it reads them all; they are listed and
--- watched items, a few hundred at most.
+-- watched items, a few hundred at most. approved comes last, so the parameters before it
+-- keep their numbers however long it is; empty, it matches nothing.
 SELECT i.id, i.account_id, i.node_id, i.number, r.owner AS repo_owner, r.name AS repo_name,
     CAST(i.reason_review_requested = 1 OR i.reason_authored = 1 OR i.reason_assigned = 1 OR i.reason_pushed = 1 AS BOOLEAN) AS listed,
     CAST(CAST(sqlc.arg(watched) AS BOOLEAN) = 1
@@ -439,9 +443,6 @@ WHERE a.login = sqlc.arg(login)
   AND i.kind = 'pr'
   AND i.node_id <> ''
   AND i.state NOT IN ('CLOSED', 'MERGED')
-  AND (d.checks_state IN ('PENDING', 'EXPECTED')
-    OR (d.checks_state = '' AND d.checks_awaiting = 0 AND d.checks_awaiting_on_github = 0
-      AND i.item_updated_at >= sqlc.arg(active_since)))
   AND d.fetched_at < sqlc.arg(read_before)
   AND (
     ((i.reason_review_requested = 1 OR i.reason_authored = 1 OR i.reason_assigned = 1 OR i.reason_pushed = 1)
@@ -450,6 +451,10 @@ WHERE a.login = sqlc.arg(login)
     OR (CAST(sqlc.arg(watched) AS BOOLEAN) = 1
       AND EXISTS (SELECT 1 FROM item_watches w WHERE w.item_id = i.id AND w.follow = 1))
   )
+  AND (d.checks_state IN ('PENDING', 'EXPECTED')
+    OR (d.checks_state = '' AND d.checks_awaiting = 0 AND d.checks_awaiting_on_github = 0
+      AND i.item_updated_at >= sqlc.arg(active_since))
+    OR i.id IN (sqlc.slice(approved)))
 ORDER BY d.fetched_at, i.id;
 
 -- name: ListOpenPullsInRepo :many

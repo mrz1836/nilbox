@@ -70,8 +70,8 @@ export const unknownWait = 2000
 // Once the sheet approved a pull request's held workflow runs, GitHub takes a few seconds to
 // create their checks. The sheet reads again at once, then approvalWait apart, up to
 // approvalRetries times, until fewer runs wait for approval and a check is running: at most
-// five reads, each of which rewrites the inbox card, so it shows the checks running and the
-// inbox's checks follower takes them from there.
+// five reads, each of which rewrites the inbox card. However they go, the inbox shows the
+// card's checks running and its checks follower reads it until they come.
 export const approvalRetries = 4
 export const approvalWait = 3000
 

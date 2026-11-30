@@ -22,7 +22,8 @@ repository's, and those a routine's search follows, 50 a round at most, the list
 a request side by side through `(*github.Client).FetchItems`, and nothing while none runs; a pull
 request whose workflow runs GitHub holds for approval, `item_details.checks_awaiting` and
 `checks_awaiting_on_github`, which its card marks held in place of the rollup's state, isn't
-running, and waits for the whole refresh), the merge follower (`inbox.MergeFollower`: a few seconds
+running, and waits for the whole refresh, until the user approves them from the review sheet, after
+which it is followed as running for a few minutes), the merge follower (`inbox.MergeFollower`: a few seconds
 after each merge the inbox learns of, its own through the Actor or one a read finds, the listed
 issues the merged pull request closes, read again every five seconds while GitHub still has one
 open, and the repository's other open pull requests on the branch merged into, read again as the

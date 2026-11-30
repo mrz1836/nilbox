@@ -36,7 +36,7 @@ an item out of the assigned list once it is no longer assigned to them, as the i
 `ReadIssue` does too, stamped like the inbox's own edits (`review_left_at`, `assign_left_at`), so a
 lagging search keeps it out until it moves, and `RefreshItem` and `ReadPull` read the user's own
 verdict with it at no extra point, so an approval or a request for changes the agent left with gh
-reaches the card at once and is told once as the user's review (see [internal/inbox](inbox.md)).
+reaches the card at once and is told once as the user's review (see [internal/inbox](inbox/README.md)).
 
 `LastWords` reads a session's whole last message from the agent's own files, on demand, for the
 review sheet, and `Usage` its token counts, for the sessions panel (a `UsageReader` per agent:

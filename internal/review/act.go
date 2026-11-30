@@ -633,7 +633,9 @@ func (a *action) updateBranch(ctx context.Context, s *Service, tok github.Token)
 
 // approveRuns approves each held run, one request each, in the order the sheet listed them.
 // A run an earlier try approved, or GitHub refused for what it is, is skipped, so the
-// inbox's retry with a fresh token never sends one twice. A refusal for what the run is
+// inbox's retry with a fresh token never sends one twice. Once GitHub approved any, the
+// action reports it (Acted.RunsApproved), and the inbox treats the pull request's checks
+// as running until a read finds them, since GitHub creates them some seconds later. A refusal for what the run is
 // (github.ErrRunNotApprovable) is remembered (Service.rememberOnGitHub), never tried again,
 // and the rest go on; with none approved, the action comes to OutcomeRunsOnGitHub. Any other
 // refusal stops it and is returned; Act makes it the result's reason once any run was
@@ -665,6 +667,7 @@ func (a *action) approveRuns(ctx context.Context, s *Service, tok github.Token) 
 		}
 
 		a.approvedRuns = append(a.approvedRuns, run.RunID)
+		a.acted.RunsApproved, a.acted.RunsHead = true, a.head
 		a.outcome = OutcomeRunsApproved
 		a.steps = append(a.steps, "Approved "+name)
 	}

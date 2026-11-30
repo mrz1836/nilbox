@@ -223,7 +223,7 @@ for approval, which ran no check) is a replaced run, and the commit has no more 
 first 50 read (`totalCount`). Then the canceled count moves to `Checks.Skipped`, and where nothing
 else failed, `Checks.State` is what the rest say (PENDING, EXPECTED, or SUCCESS), while
 `Checks.Rollup` keeps GitHub's word, which a routine's watched search compares against
-([`internal/inbox`](inbox.md)). Otherwise the card counts them all as failing, as GitHub does. The
+([`internal/inbox`](inbox/README.md)). Otherwise the card counts them all as failing, as GitHub does. The
 fields are scalars, which cost nothing: a batch of 25 pull requests' details cost the same points
 with them and without, in about the same time, and a read of one pull request's review sheet, check
 names, or merge state one point (measured in November 2026). A count of each suite's canceled check
@@ -318,7 +318,7 @@ assignee GitHub allows (`MaxAssignees`), the selection the issue sheet's and the
 queries ask for, so GraphQL merges the two where they spread the fragment. `ItemDetails.Assignees`
 lists the logins in GitHub's order, never nil when GitHub brought them all, and nil when the read
 can't tell: the field absent or null, or fewer logins than `totalCount` (`allLogins`). It is never
-stored; the inbox only decides which lists an item is in with it (see [internal/inbox](inbox.md)).
+stored; the inbox only decides which lists an item is in with it (see [internal/inbox](inbox/README.md)).
 Measured with `rateLimit(dryRun: true)` in November 2026, it costs no point: a batch of 25 costs 1
 point with it and without, and a read of 100 items 5 either way, where in the inbox query's assigned
 search it would double that search's price, 1 point to 2. The dry run gave GitHub's documented price

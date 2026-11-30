@@ -270,7 +270,7 @@ that before changing the package, and put new design detail there, never here
 
 - [`internal/budget`, `internal/github`](docs/architecture/budget-and-github.md):
   the one GitHub client, its request and write rules, and the API budget.
-- [`internal/inbox`](docs/architecture/inbox.md): the searches, Review requested and
+- [`internal/inbox`](docs/architecture/inbox/README.md): the searches, Review requested and
   Yours, triage, the checks and merge followers, and the routines' watched searches.
 - [`internal/reporules`](docs/architecture/reporules.md): pinned and muted repositories
   and orgs.

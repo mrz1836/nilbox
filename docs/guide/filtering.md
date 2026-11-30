@@ -1,6 +1,6 @@
 # Filtering
 
-[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/inbox`](../architecture/inbox.md), [`frontend`](../architecture/frontend/README.md)
+[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/inbox`](../architecture/inbox/README.md), [`frontend`](../architecture/frontend/README.md)
 
 The toolbar's field filters the page you're on: **Filter inbox**, **Filter notifications**,
 **Filter alerts** (the [Security tab](security-alerts.md#filtering)), **Filter worktrees**, or

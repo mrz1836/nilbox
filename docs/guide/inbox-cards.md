@@ -1,6 +1,6 @@
 # Inbox cards
 
-[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/inbox`](../architecture/inbox.md), [The inbox cards (frontend)](../architecture/frontend/inbox-cards.md), [`internal/avatars`](../architecture/avatars.md)
+[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/inbox`](../architecture/inbox/README.md), [The inbox cards (frontend)](../architecture/frontend/inbox-cards.md), [`internal/avatars`](../architecture/avatars.md)
 
 Each pull request or issue in the inbox is a card two lines high, built to answer three
 questions at a glance: where it stands, what changed, and what to do next. **Settings →

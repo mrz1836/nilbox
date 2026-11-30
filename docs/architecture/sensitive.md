@@ -169,7 +169,7 @@ is sensitive. `BenchmarkEvaluateLargePullRequest` evaluates a pull request of 3,
 ## How a pull request's files are read
 
 The inbox owns the reads and the table, `item_files` (`internal/inbox/files.go`; see
-[`internal/inbox`](inbox.md)). A refresh's `checkFiles` picks its targets in inbox order
+[`internal/inbox`](inbox/README.md)). A refresh's `checkFiles` picks its targets in inbox order
 (`fileTargets`): listed pull requests outside a muted repository or org whose files are checked
 under the scope, judged for the account this refresh read, that have a node ID and a head, and
 whose last check failed, is for another head, or is missing (`fileScope.due`), at most

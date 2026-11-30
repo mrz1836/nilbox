@@ -1,6 +1,7 @@
 package inbox
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -90,6 +91,13 @@ type Acted struct {
 	// assigned to the user, so it is in the assigned list.
 	SelfAssigned   bool
 	SelfAssignedAt time.Time
+
+	// RunsApproved reports held workflow runs GitHub approved, at the user's click, on the
+	// head commit RunsHead names ("" when the action did not say): GitHub starts them, and
+	// creates their checks a few seconds later, so the inbox treats the pull request as one
+	// whose checks are running until a read finds them (see approvals.go).
+	RunsApproved bool
+	RunsHead     string
 }
 
 // with returns what a and b made happen together, as two tries of one action do.
@@ -110,6 +118,9 @@ func (a Acted) with(b Acted) Acted {
 	a.SelfAssigned = a.SelfAssigned || b.SelfAssigned
 	a.SelfAssignedAt = later(a.SelfAssignedAt, b.SelfAssignedAt)
 
+	a.RunsApproved = a.RunsApproved || b.RunsApproved
+	a.RunsHead = cmp.Or(b.RunsHead, a.RunsHead) // only a try that approved one names it
+
 	return a
 }
 
@@ -125,7 +136,7 @@ func strongerEvent(a, b string) string {
 
 // any reports whether the action changed anything the inbox records.
 func (a Acted) any() bool {
-	return a.Reviewed || a.Merged || a.Closed || a.Rerequested || a.RequestsEdited || a.SelfAssigned
+	return a.Reviewed || a.Merged || a.Closed || a.Rerequested || a.RequestsEdited || a.SelfAssigned || a.RunsApproved
 }
 
 // PullRead is what a caller's read of a pull request found: the item as GitHub answered,
@@ -635,12 +646,18 @@ func pullTargetOfRow(row editRow) PullTarget {
 // requests changes is the user's verdict at the head they saw (see recordReview); the
 // user's review requested again puts it back in Review requested (see recordRerequest); a
 // reviewer edit rewrites who it asks to review (see recordRequests); the user's own
-// assignment puts it in the assigned list (see recordSelfAssigned); a merge or a close
-// takes it out of every list, as an item write numbered now, after
+// assignment puts it in the assigned list (see recordSelfAssigned); an approval of its
+// held workflow runs is noted at the head the action names, else the stored one, so its
+// checks show and are followed as running until a read finds them (see approvals.go); a
+// merge or a close takes it out of every list, as an item write numbered now, after
 // GitHub's answer, so a refresh that was fetching applies it again. A merge has the
 // repository's other open pull requests on its base read again (see noteMerged).
 func (s *Service) recordActed(ctx context.Context, row editRow, acted Acted) error {
 	target := pullTargetOfRow(row)
+
+	if acted.RunsApproved {
+		s.approved.add(row.ID, cmp.Or(acted.RunsHead, target.Head), s.now())
+	}
 
 	if acted.Reviewed {
 		if err := s.recordReview(ctx, target, acted); err != nil {

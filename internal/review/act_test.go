@@ -924,6 +924,8 @@ func TestApproveHeldRuns(t *testing.T) {
 	assert.Equal(t, []string{callApprove, callApprove}, h.github.requests(),
 		"no text is posted, and nothing else is read or sent")
 	assert.Equal(t, []string{"Checking your account", "Approving Workflow 101", "Approving Workflow 102"}, h.steps(t))
+	assert.Equal(t, []Acted{{RunsApproved: true, RunsHead: headA}}, h.inbox.acted,
+		"the inbox hears the runs were approved on the head the user saw, so it treats their checks as running")
 
 	opened, err := h.svc.Open(t.Context(), pullID)
 	require.NoError(t, err)
@@ -1006,6 +1008,8 @@ func TestApprovingHeldRunsPartwayIsAResult(t *testing.T) {
 		"wouldn't approve workflow run 102 of acme-org/example-repo: Resource not accessible by integration", res.Message)
 	assert.Equal(t, []string{"Approved Workflow 101"}, res.Steps)
 	assert.Equal(t, []string{"acme-org/example-repo:101"}, h.github.approved, "the first refusal stops the rest")
+	assert.Equal(t, []Acted{{RunsApproved: true, RunsHead: headA}}, h.inbox.acted,
+		"the run GitHub approved stands, so the inbox hears of it all the same")
 }
 
 func TestApprovingHeldRunsThatGitHubRefusesFirstIsAnError(t *testing.T) {
@@ -1018,6 +1022,7 @@ func TestApprovingHeldRunsThatGitHubRefusesFirstIsAnError(t *testing.T) {
 	require.ErrorIs(t, err, errGateShut, "nothing happened, so it is an error")
 	assert.Empty(t, h.github.approved)
 	assert.Equal(t, 1, h.github.called(callApprove))
+	assert.Equal(t, []Acted{{}}, h.inbox.acted, "with no run approved, the inbox has nothing to follow")
 }
 
 func TestApprovingHeldRunsOfAPullRequestPushedSinceSendsNothing(t *testing.T) {
@@ -1095,6 +1100,7 @@ func TestARunGitHubWontApproveFromTheSheetIsRemembered(t *testing.T) {
 	assert.Empty(t, res.Reason)
 	assert.Equal(t, []string{"Workflow 101 can only be approved on GitHub"}, res.Steps)
 	assert.Equal(t, 1, h.github.called(callApprove), "it is never tried again")
+	assert.Equal(t, []Acted{{}}, h.inbox.acted, "nothing started, so the inbox has nothing to follow")
 
 	// The sheet, read again, shows it waiting for approval on GitHub, and offers nothing.
 	r := h.refreshed(t)

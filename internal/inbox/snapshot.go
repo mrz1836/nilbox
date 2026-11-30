@@ -595,13 +595,16 @@ func (s *Service) Snapshot(ctx context.Context) (Snapshot, error) {
 }
 
 // withRunState returns snap, a copy, saying whether a whole refresh runs now, when a
-// failed one is tried again, and which of its issues GitHub is closing after a merge of
-// the account with accountID (see closeQueue.mark). The snapshot kept is never changed,
-// so a refresh's start or end, a try planned, or a merge's follow needs no new one.
+// failed one is tried again, which of its issues GitHub is closing after a merge of the
+// account with accountID (see closeQueue.mark), and which of its pull requests' checks are
+// starting after the user approved their held runs (see approvedRuns.mark). The snapshot
+// kept is never changed, so a refresh's start or end, a try planned, a merge's follow, or
+// an approval needs no new one.
 func (s *Service) withRunState(snap Snapshot, accountID int64) Snapshot {
 	snap.Refreshing = s.refreshing.Load()
 	snap.Retry = s.retries.state()
 	s.closes.mark(accountID, &snap.ReviewRequested, &snap.Yours)
+	s.approved.mark(s.now(), &snap.ReviewRequested, &snap.Yours)
 
 	return snap
 }

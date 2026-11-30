@@ -64,7 +64,8 @@ const (
 
 // refreshRunning reads again, in requests of followBatch sent side by side, the listed pull
 // requests whose checks were still running when the inbox last read them, or whose head
-// commit had no checks yet within followUnchecked of their last activity, neither
+// commit had no checks yet within followUnchecked of their last activity, or of the user's
+// approval of their held workflow runs (see approvals.go), neither
 // dismissed nor snoozed, nor of a repository or org the user muted, and the ones a
 // routine's search follows, muted or not, in the copy that reads the routines' searches
 // alone (so in none while Autopilot is off), and stores each as RefreshItem would, so a card
@@ -98,15 +99,18 @@ func (s *Service) followRound(ctx context.Context) ([]Outcome, []int64, error) {
 
 	now := s.clock.Now().UTC()
 	login := stored[prefViewer]
+	approved, over := s.approved.follow(now)
 
 	// The pull requests a routine's search follows only while this copy reads the
 	// routines' searches: none does while Autopilot is off, and what is stored of them then
 	// is stale.
 	listed, err := s.q.ListRunningChecks(ctx, queries.ListRunningChecksParams{
 		Watched: holdsWatches(s.watchSource), Login: login, ReadBefore: now.Add(-followFresh),
-		ActiveSince: now.Add(-followUnchecked), Now: &now,
+		ActiveSince: now.Add(-followUnchecked), Now: &now, Approved: approved,
 	})
 	if err != nil {
+		s.tellApprovalsOver(over)
+
 		return nil, nil, fmt.Errorf("read the pull requests whose checks run: %w", err)
 	}
 
@@ -117,7 +121,20 @@ func (s *Service) followRound(ctx context.Context) ([]Outcome, []int64, error) {
 		err = fmt.Errorf("follow the running checks: %w", err)
 	}
 
+	// A round that stored anything told the window already, and the snapshot it read
+	// marks no approval that is over.
+	s.tellApprovalsOver(over && len(res.wrote) == 0)
+
 	return res.told, res.wrote, err
+}
+
+// tellApprovalsOver tells the window the inbox changed when over says an approval of held
+// runs ended (see approvals.go), so a card that showed its checks starting while none came
+// shows them as they are.
+func (s *Service) tellApprovalsOver(over bool) {
+	if over {
+		s.notify()
+	}
 }
 
 // followRow is an item a follow reads again, a pull request but for the issues a merge

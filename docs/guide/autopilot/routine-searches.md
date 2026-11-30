@@ -1,6 +1,6 @@
 # Routine searches
 
-[Docs](../../README.md) › [User guide](../../README.md#user-guide) › [Autopilot](README.md) · Design: [The searches, and the builder's reads of the inbox](../../architecture/autopilot/searches.md), [`internal/inbox`](../../architecture/inbox.md)
+[Docs](../../README.md) › [User guide](../../README.md#user-guide) › [Autopilot](README.md) · Design: [The searches, and the builder's reads of the inbox](../../architecture/autopilot/searches.md), [`internal/inbox`](../../architecture/inbox/README.md)
 
 An Autopilot routine watches either the inbox's own lists, which every refresh reads already,
 or a GitHub search of its own, such as Dependabot's pull requests in your account. While a

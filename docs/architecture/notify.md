@@ -78,7 +78,7 @@ row. The table also has an index on `created_at` (`notifications_created_at`).
 `notify.NewStore` to the inbox among its `inbox.Keepers` (`itemKeepers`,
 `internal/core/adapters_inbox.go`), so the prune of old items keeps an item while an entry names
 it, and the entry still opens its sheet ([State, arrivals, and the
-prune](inbox.md#state-arrivals-and-the-prune)).
+prune](inbox/README.md#state-arrivals-and-the-prune)).
 
 `Notification` is a row as the window reads it: `ID`, `Kind`, `CreatedAt`, `Read`, `ItemID` (0 once
 the item is gone, or for none), `ItemKind` (`""` for an entry about no item, whose `Number` and
@@ -220,7 +220,7 @@ svcstatus, update, scriptrun, and Autopilot, among others, off it):
 - **The inbox** (`inbox.Config.Arrivals`): `Arrived` after each whole refresh with the review
   requests, assignments, and snoozes ended early that it found (`inbox.Arrival`: none on an
   account's first refresh, for an item dismissed or still snoozed, or for a muted repository or
-  org; [`internal/inbox`](inbox.md)).
+  org; [`internal/inbox`](inbox/README.md)).
 - **A release** (`releaseNotices`, `internal/core/adapters_release.go`, the release `Notifier`):
   `Notify` with `release_done`, `release_published`, or `release_failed`, its title, body, page,
   and repository ([`internal/release`](release.md)).

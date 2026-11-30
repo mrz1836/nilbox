@@ -270,6 +270,11 @@ type Service struct {
 	merges *mergeQueue
 	closes *closeQueue
 
+	// approved holds the pull requests whose held workflow runs the user just approved,
+	// which the follower reads and the cards show running until their checks come (see
+	// approvals.go).
+	approved approvedRuns
+
 	// refreshes runs one whole refresh at a time; a refresh asked for while one runs
 	// joins it.
 	refreshes flight.Group[Snapshot]

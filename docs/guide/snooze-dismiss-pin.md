@@ -1,6 +1,6 @@
 # Snooze, dismiss, and pin
 
-[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/inbox`](../architecture/inbox.md), [`internal/reporules`](../architecture/reporules.md)
+[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/inbox`](../architecture/inbox/README.md), [`internal/reporules`](../architecture/reporules.md)
 
 Each list has four tabs: the list itself with its count (**Review requested 14**), then
 **Snoozed**, **Dismissed**, and **Muted**, each counted once it holds anything. In a narrow

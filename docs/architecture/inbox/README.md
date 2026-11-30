@@ -1,6 +1,10 @@
 # internal/inbox
 
-[Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/inbox`](../../internal/inbox) · Guide: [Inbox cards](../guide/inbox-cards.md), [Filtering](../guide/filtering.md), [Snooze, dismiss, and pin](../guide/snooze-dismiss-pin.md), [The item menu and edits on GitHub](../guide/item-menu.md), [Routine searches](../guide/autopilot/routine-searches.md)
+[Docs](../../README.md) › [Architecture](../../README.md#architecture) · Code: [`internal/inbox`](../../../internal/inbox) · Guide: [Inbox cards](../../guide/inbox-cards.md), [Filtering](../../guide/filtering.md), [Snooze, dismiss, and pin](../../guide/snooze-dismiss-pin.md), [The item menu and edits on GitHub](../../guide/item-menu.md), [Routine searches](../../guide/autopilot/routine-searches.md)
+
+**In this folder:**
+
+- [The checks: held, approved, and replaced runs, and check names](checks.md)
 
 These notes cover what the inbox does for Autopilot: the routines' searches, which each
 refresh reads after the inbox's own four searches, and the reads Autopilot makes through it.
@@ -88,7 +92,7 @@ snapshot already carries: `Details.HeadOID`, the head the details last read, and
 `Item.ReviewRequestedAt`, the `review_requested_at` stamp of the request now open ("" with none,
 and for one listed only because it was pushed to). An ended session whose review was left on
 another commit, or that ended before the request arrived, is past
-([inbox cards](frontend/inbox-cards.md)), so neither asks GitHub anything.
+([inbox cards](../frontend/inbox-cards.md)), so neither asks GitHub anything.
 
 Autopilot's facts and searches keep GitHub's own three lists. The snapshot alone partitions them
 (`addItems`): an item that asks for the user's review, or was pushed to since the user requested
@@ -110,7 +114,7 @@ already reads the live state for a close or a merge, and the inbox's own Unassig
 as reviewer stamp `assign_left_at` and `review_left_at` (see `UpsertItem`), but those stamps cover
 only what the user does from the inbox. A whole refresh reads each listed item's assignees with its
 details, at no point more (`ItemDetails.Assignees`, see [internal/budget and
-internal/github](budget-and-github.md)), and once every listed item's details are in hand (after
+internal/github](../budget-and-github.md)), and once every listed item's details are in hand (after
 `readMoreDetails`, before the file checks), `dropLeft` takes out of the assigned search's results
 the items no longer assigned to the viewer (`unassigned`, ignoring case) and out of Review
 requested's the pull requests that no longer ask the viewer (`answeredReview`), each counted out of
@@ -244,7 +248,7 @@ merged keeps no row, since nothing comes back from a merge and the search's open
 is stored, and its details read when `needsDetails` says: no details; another update time, draft
 flag, or state; a pull request's other head commit, base branch, or checks' state (GitHub's own,
 compared with the `checks_rollup` the last read stored, never the card's `checks_state`, which a
-[replaced run](budget-and-github.md#replaced-workflow-runs) can set apart from it), checks still
+[replaced run](../budget-and-github.md#replaced-workflow-runs) can set apart from it), checks still
 running at the last read, or a merge state GitHub hadn't worked out; or, new to the watches, details
 missing or older than `detailsStaleAfter`. Details at least `detailsStaleAfter` (30 minutes) old,
 and nothing else, are read as room allows (`fillStale`, oldest first): in the room the moved items
@@ -373,7 +377,7 @@ refresh superseded. The `MergeFollower` then tells the window (`ended`, the Serv
 so the card shows the issue as it is. A follow whose issues all closed tells nothing more, since
 its round's own update took them out, and one that showed nothing tells nothing.
 
-A [worktree branch's link](budget-and-github.md#an-issues-closing-pull-requests) counts for
+A [worktree branch's link](../budget-and-github.md#an-issues-closing-pull-requests) counts for
 neither: GitHub closes nothing for it, so `closes` skips it.
 
 ## A bot author's picture
@@ -446,39 +450,6 @@ read. The rows that hang off an item by its id go with it, by their foreign keys
 details, file check, and check names, and the review sheet's `review_diffs` (with
 `review_diff_files`) and the issue sheet's `issue_views`, which are only caches and are read again
 on the next visit. (An item with watch rows or local state is never pruned.)
-
-## Held workflow runs (migration `0101_inbox`)
-
-A details read stores the runs GitHub holds for approval apart (`github.Checks`):
-`item_details.checks_awaiting` counts those the user can approve from the review sheet,
-`checks_awaiting_on_github` those GitHub approves only on its site, and `checks_held` lists each
-with its workflow's name. The snapshot counts them again as each card is built, with
-`heldruns.Count` over the held runs, the stored `merge_state`, and **Ignored workflows**
-(`checks.ignoredWorkflows`, in the snapshot cache's `settingsKey`, so a change of the list builds
-the next snapshot again from what is stored and asks GitHub nothing; the window reads it again as it
-saves the settings, `inboxKey`): a run of an ignored workflow never counts, and one held on GitHub
-counts only while GitHub reports the merge `BLOCKED`. The snapshot's `Checks.Awaiting` and
-`AwaitingOnGitHub` carry what counts to the card, whose **{n} run(s) await your approval** (rule 6)
-counts the first alone, while its track marks both held and says the second as **{n} workflow run(s)
-waiting for approval on GitHub**; a run that doesn't count is in neither, so its checks read as they
-are, its worst detail and rule 15 never see it, and a fork's approved pull request whose only held
-run is one a review started reads **Approved · ready to merge**. A routine's facts count every held
-run (`checks.awaitingApproval`), ignored or not, since either way the checks haven't all run. A row
-stored before the squashed `0023_checks_awaiting_on_github` counts every held run as approvable,
-and one stored before `0024_checks_held` has no names, so
-its runs match no ignored workflow, until the next whole refresh reads its details again.
-
-## Replaced runs (migration `0123_checks_rollup`)
-
-A check run GitHub canceled in a run that a newer run of its workflow replaced on the same commit
-counts as skipped ([replaced runs](budget-and-github.md#replaced-workflow-runs)), so where nothing
-else failed, `item_details.checks_state` holds the state the other checks give, not GitHub's
-`FAILURE`, and the card, its track, the checks follower (which follows a card while its state is
-PENDING, as while the newer run goes), and a routine's facts (`checks.state`, `checks.failed`, and
-`checks.failedNames`, so **Checks fail** never fires on it) all read it so. `checks_rollup` keeps
-GitHub's own state (`Checks.GitHubState`), which the watch pass compares a routine's search
-against. The migration copies `checks_state` into it, which held GitHub's state until then, and a
-row's `checks_state` keeps GitHub's word until the next whole refresh reads its details again.
 
 ## The reads for Autopilot
 
@@ -555,22 +526,6 @@ never a reversal, and going further than a routine (a dismissal over its snooze,
 its pin) takes nothing back either, nor does snoozing again what a routine snoozed once that snooze
 has ended.
 
-## Check names
-
-`github.FetchChecks` reads each pull request's checks on its head commit, a fragment of its own
-(`CheckFields`) modeled on the review sheet's `checkList` selection, with each run's `startedAt` and
-`completedAt` and each status's `createdAt`, under one alias per pull request (`node(id:)`) in
-batches of 25, four side by side, a point each: whether a check is required takes the pull request's
-own ID (`isRequired(pullRequestId:)`), which a fragment can't take, so each alias asks for it beside
-the fragment, over the same contexts in the same order. A name repeats, once per event that ran it;
-`item_checks` stores every run, and `facts.Build` dedupes them. `HeadChecks.Settled` is the newest
-completion once every check has finished, stored as `settled_at`, by the facts' own rule
-(`HeadCheck.Running`): a check runs while it is pending, or has no completion time and wasn't
-skipped. A head with more than a page (100) of checks is read in part (`Complete` false): its names
-are partial, so a negation over them is unknown, and it settles once every check read has finished
-and the rollup over all of them (`HeadChecks.Rollup`, and the details' checks state for the facts)
-says the rest have too, at the newest time read.
-
 ## The budget's purposes
 
 Each request's context names what it was sent for (`github.WithPurpose`): the refresh is
@@ -591,5 +546,5 @@ refresh stored about a repository, matched ignoring case, from the database alon
 branch, the viewer's permission, whether GitHub has it archived, disabled, or locked, and why, and
 whether it is a fork, and of what (`RepoFacts`, with `Found` false for one the inbox never saw).
 Core converts it field for field into the launcher's `StoredRepo` (`repoFacts` in
-`adapters_launch.go`), which a repository's launch checks ([internal/launcher](launcher.md)), so the
+`adapters_launch.go`), which a repository's launch checks ([internal/launcher](../launcher.md)), so the
 launcher never imports the inbox.

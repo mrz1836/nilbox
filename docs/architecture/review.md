@@ -113,7 +113,11 @@ Trigger can only be approved on GitHub"), not an error, and the sheet reads agai
 once GitHub approved any, a refusal of the rest is the result's `Reason` (`runs_approved`, "Approved
 2 of 4 ..."), not an error. The sheet stays open after it, with the draft, and reads again
 (`ReadAgain`) at once, then three seconds apart up to four more times, until fewer runs are held and
-a check is running; each read rewrites the card, which the checks follower then keeps current. Each
+a check is running; each read rewrites the card, which the checks follower then keeps current. Once
+GitHub approved any run, `Act` says so to the inbox (`Acted.RunsApproved`, with the head), which
+treats the pull request as one whose checks are running for a few minutes, however the sheet's reads
+went: the card shows them running while the head has none yet, and the checks follower reads it every
+round until they come ([internal/inbox](inbox/checks.md#approved-workflow-runs-approvalsgo)). Each
 step is reported as an `event.ReviewProgress`, which the sheet shows while the user waits.
 
 Line comments are checked against the cached diff (`hunks.go`) before anything is sent; a routine's

@@ -1,6 +1,6 @@
 # The item menu and edits on GitHub
 
-[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/inbox`](../architecture/inbox.md), [`internal/budget` and `internal/github`](../architecture/budget-and-github.md)
+[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/inbox`](../architecture/inbox/README.md), [`internal/budget` and `internal/github`](../architecture/budget-and-github.md)
 
 Every card has a **More actions** menu (**⋯**) at the end of its triage buttons, which shows as
 you hover the card or move focus into it. It gathers everything you can do with the item:

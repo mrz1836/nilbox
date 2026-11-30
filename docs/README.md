@@ -20,7 +20,7 @@ keeps; everything else is here, one topic to a file.
   for one file is a folder: its `README.md` holds the topic's own notes and lists the rest in
   reading order.
 - **Architecture mirrors the tree.** The notes on `internal/<path>` are at
-  `architecture/<path>.md`: `internal/inbox` is [architecture/inbox.md](architecture/inbox.md),
+  `architecture/<path>.md`: `internal/review` is [architecture/review.md](architecture/review.md),
   and `cmd/nilbox` is [architecture/cmd/nilbox.md](architecture/cmd/nilbox.md). Packages that
   share notes, or have none of their own, are in
   [Packages covered elsewhere](#packages-covered-elsewhere).
@@ -180,7 +180,8 @@ before changing it.
 | Notes                                                | What's in them                                                                                |
 |------------------------------------------------------|-----------------------------------------------------------------------------------------------|
 | [`internal/budget` and `internal/github`](architecture/budget-and-github.md) | The one GitHub client, its request and write rules, and the API budget |
-| [`internal/inbox`](architecture/inbox.md)            | The searches, Review requested and Yours, triage, the checks and merge followers, and the routines' watched searches |
+| [`internal/inbox`](architecture/inbox/README.md)     | The searches, Review requested and Yours, triage, the checks and merge followers, and the routines' watched searches |
+| [The checks](architecture/inbox/checks.md)           | Held workflow runs, those the user just approved followed as running, replaced runs, and check names |
 | [`internal/reporules`](architecture/reporules.md)    | Pinned and muted repositories and orgs                                                        |
 | [`internal/heldruns`](architecture/heldruns.md)      | Which held workflow runs count toward where a pull request stands, and the Ignored workflows setting |
 | [`internal/threadrules`](architecture/threadrules.md) | The rules for clearing GitHub notifications                                                  |

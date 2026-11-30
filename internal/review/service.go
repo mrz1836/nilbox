@@ -177,6 +177,8 @@ type Target struct {
 // GitHub's time of the edit (RerequestedAt). RequestsEdited reports a reviewer edit GitHub
 // made, with who the pull request asks after it (ReviewRequests). SelfAssigned reports an
 // assignee edit that assigned the user, as of GitHub's time of the edit (SelfAssignedAt).
+// RunsApproved reports held workflow runs GitHub approved, on the head commit RunsHead
+// names, which the inbox then treats as checks running until a read finds them.
 type Acted struct {
 	Reviewed       bool
 	ReviewedAt     time.Time
@@ -189,6 +191,8 @@ type Acted struct {
 	RequestsEdited bool
 	SelfAssigned   bool
 	SelfAssignedAt time.Time
+	RunsApproved   bool
+	RunsHead       string
 }
 
 // PullRead is what a read found. Its fields match inbox.PullRead's.

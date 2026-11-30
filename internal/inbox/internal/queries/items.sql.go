@@ -1620,26 +1620,28 @@ WHERE a.login = ?2
   AND i.kind = 'pr'
   AND i.node_id <> ''
   AND i.state NOT IN ('CLOSED', 'MERGED')
-  AND (d.checks_state IN ('PENDING', 'EXPECTED')
-    OR (d.checks_state = '' AND d.checks_awaiting = 0 AND d.checks_awaiting_on_github = 0
-      AND i.item_updated_at >= ?3))
-  AND d.fetched_at < ?4
+  AND d.fetched_at < ?3
   AND (
     ((i.reason_review_requested = 1 OR i.reason_authored = 1 OR i.reason_assigned = 1 OR i.reason_pushed = 1)
       AND l.dismissed_at IS NULL
-      AND (l.snoozed_until IS NULL OR l.snoozed_until <= ?5))
+      AND (l.snoozed_until IS NULL OR l.snoozed_until <= ?4))
     OR (CAST(?1 AS BOOLEAN) = 1
       AND EXISTS (SELECT 1 FROM item_watches w WHERE w.item_id = i.id AND w.follow = 1))
   )
+  AND (d.checks_state IN ('PENDING', 'EXPECTED')
+    OR (d.checks_state = '' AND d.checks_awaiting = 0 AND d.checks_awaiting_on_github = 0
+      AND i.item_updated_at >= ?5)
+    OR i.id IN (/*SLICE:approved*/?))
 ORDER BY d.fetched_at, i.id
 `
 
 type ListRunningChecksParams struct {
 	Watched     bool
 	Login       string
-	ActiveSince time.Time
 	ReadBefore  time.Time
 	Now         *time.Time
+	ActiveSince time.Time
+	Approved    []int64
 }
 
 type ListRunningChecksRow struct {
@@ -1659,23 +1661,36 @@ type ListRunningChecksRow struct {
 // read_before, or whose head commit had no checks at all then, none held for approval
 // either, and whose last activity on GitHub (item_updated_at) is no older than
 // active_since, as when it was read just after it was opened or pushed to, before GitHub
-// queued its checks; the longest unread first, each with its number, its repository's owner
-// and name, and whether it is listed and whether a routine's search follows it: the listed
+// queued its checks, or whose held workflow runs the user just approved (approved, by item
+// ID), whatever their checks and the runs still held, since GitHub creates the approved
+// runs' checks some seconds later and an approval moves no activity; the longest unread
+// first, each with its number, its repository's owner and name, and whether it is listed
+// and whether a routine's search follows it: the listed
 // ones neither dismissed nor snoozed at now, and, while watched says this copy reads the
 // routines' searches (none does while Autopilot is off), the ones a routine's search
 // watches and follows (item_watches.follow), whatever their triage, since a routine acts on
 // their checks. They are the ones the inbox follows until their checks end. The follow
 // leaves out the listed ones of a muted repository or org that no search follows, which only
 // the prefs name, and takes the first of the rest, so it reads them all; they are listed and
-// watched items, a few hundred at most.
+// watched items, a few hundred at most. approved comes last, so the parameters before it
+// keep their numbers however long it is; empty, it matches nothing.
 func (q *Queries) ListRunningChecks(ctx context.Context, arg ListRunningChecksParams) ([]ListRunningChecksRow, error) {
-	rows, err := q.db.QueryContext(ctx, listRunningChecks,
-		arg.Watched,
-		arg.Login,
-		arg.ActiveSince,
-		arg.ReadBefore,
-		arg.Now,
-	)
+	query := listRunningChecks
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.Watched)
+	queryParams = append(queryParams, arg.Login)
+	queryParams = append(queryParams, arg.ReadBefore)
+	queryParams = append(queryParams, arg.Now)
+	queryParams = append(queryParams, arg.ActiveSince)
+	if len(arg.Approved) > 0 {
+		for _, v := range arg.Approved {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:approved*/?", strings.Repeat(",?", len(arg.Approved))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:approved*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
