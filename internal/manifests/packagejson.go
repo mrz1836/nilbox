@@ -78,9 +78,11 @@ func parsePackageJSON(data []byte) (packageJSON, error) {
 }
 
 // managerOf returns the manager a packageManager field names, as in "pnpm@9.1.0" or
-// "yarn@4.5.0+sha512.…", or ToolNone for one it doesn't know.
+// "yarn@4.5.0+sha512.…", or ToolNone for one it doesn't know. Space around the name,
+// before its "@" as well as around the field, is read past.
 func managerOf(field string) Tool {
-	name, _, _ := strings.Cut(strings.TrimSpace(field), "@")
+	name, _, _ := strings.Cut(field, "@")
+	name = strings.TrimSpace(name)
 
 	for _, t := range []Tool{ToolPNPM, ToolNPM, ToolYarn, ToolBun} {
 		if name == string(t) {

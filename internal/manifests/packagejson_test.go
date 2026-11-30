@@ -45,6 +45,11 @@ func TestParsePackageJSON(t *testing.T) {
 		},
 		{name: "bun", data: `{"packageManager": "bun@1.1.0"}`, want: packageJSON{manager: ToolBun, workspaces: []string{}}},
 		{name: "npm", data: `{"packageManager": " npm@10.0.0 "}`, want: packageJSON{manager: ToolNPM, workspaces: []string{}}},
+		{
+			name: "space before the version's at sign",
+			data: `{"packageManager": "pnpm \t@9.1.0"}`,
+			want: packageJSON{manager: ToolPNPM, workspaces: []string{}},
+		},
 		{name: "an empty object", data: "  {}  ", want: packageJSON{workspaces: []string{}}},
 	}
 
@@ -98,6 +103,7 @@ func FuzzParsePackageJSON(f *testing.F) {
 		{`{"dependencies": {"a": 1, "a": 2}, "devDependencies": [1]}`, "é", "deno", 255},
 		{"\ufeff{\"packageManager\": \"bun@\"}", "", "npm", 1},
 		{"0", "\x84\x82", "0", 1},
+		{"", "", "npm ", 0},
 	} {
 		f.Add([]byte(seed.data), seed.name, seed.manager, seed.deps)
 	}
