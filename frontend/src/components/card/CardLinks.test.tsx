@@ -96,6 +96,30 @@ describe('LinkChip', () => {
     ).toBeInTheDocument()
   })
 
+  it('links an issue and the pull request opened from its worktree branch, both ways, never saying GitHub closes it', async () => {
+    const branchIssue = item({
+      ...issue,
+      details: details({ closingPulls: [closingPull({ merged: true, linkedBy: 'branch' })] }),
+    })
+    const links = inbox([pull, branchIssue])
+
+    chip(branchIssue, links)
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: 'Fix merged: #8 Fix the flaky retry test, from this issue’s worktree branch; GitHub won’t close the issue. Show it in the inbox',
+      }),
+    )
+    expect(links.reveal).toHaveBeenCalledExactlyOnceWith(1)
+
+    chip(pull, links)
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: 'For #5 The retry test is flaky, from its worktree branch; GitHub won’t close it on merge. Show it in the inbox',
+      }),
+    )
+    expect(links.reveal).toHaveBeenLastCalledWith(2)
+  })
+
   it('outside the inbox, still links an issue to GitHub, and a pull request to nothing', async () => {
     chip(issue, null)
     await userEvent.click(screen.getByRole('button', { name: /^Fix in progress: #8 .*Open it on GitHub$/ }))

@@ -7,6 +7,7 @@ export {
 };
 
 export {
+    ClosingLink,
     ProjectAccess,
     ReviewRequest,
     ViewerVerdict

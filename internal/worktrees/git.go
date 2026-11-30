@@ -14,6 +14,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/execpath"
 	"github.com/mrz1836/nilbox/internal/flight"
 	"github.com/mrz1836/nilbox/internal/gitread"
+	"github.com/mrz1836/nilbox/internal/item"
 	"github.com/mrz1836/nilbox/internal/textutil"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
@@ -27,7 +28,7 @@ const (
 
 	// ownBranchPrefix starts the name of the branch an item's worktree is made on:
 	// "worktree-<name>". It is the only kind of branch a worktree is ever made on.
-	ownBranchPrefix = "worktree-"
+	ownBranchPrefix = item.WorktreeBranchPrefix
 )
 
 // ErrGitCommandNotAllowed is returned for a git command outside the allowlist; it is

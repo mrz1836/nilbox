@@ -260,6 +260,22 @@ pull request's card finds the listed issues that name it, so a pull request's ow
 nothing. A trusted fix turns an issue's story to **Fix in progress** or **Fix merged** (`nextStep`);
 an untrusted one only links.
 
+GitHub reads closing keywords only in a pull request into the default branch, so a pull request
+an agent opens from an issue's worktree into another base (a repository that works on a
+`development` branch, say) never comes back in the issue's list. Its branch still names the issue:
+an issue's worktree is made on `item.WorktreeBranch` (`worktree-issue-<n>`), so the snapshot adds
+the stored pull requests on that branch in the issue's repository, listed or not, open or merged,
+after GitHub's (`internal/inbox/branchlinks.go`: `ListBranchPulls`, `attachBranchPulls`), each
+`ClosingPull.LinkedBy` `branch` rather than `github`, and one GitHub already lists once. They come
+from the inbox's own rows, so they cost no request, and the snapshot and a routine's Watching list
+(`ItemsByID`) read them with one query, none when no issue is among the rows; a merged one stays
+linked while its row is kept (`PruneItems`, 30 days unread). Their trust is decided as GitHub's
+are, from who opened them and whether the branch is in a fork. GitHub closes nothing when one
+merges, so the follow of a merge never marks or reads its issue (`closeQueue.closes` skips it, and
+`ListClosingIssues` reads only the stored `closing_pulls`), and the window's words never say a
+merge closes the issue (`linkWords`, the peek's **linked by its worktree branch**). A branch the
+agent renamed links nothing.
+
 ## Auto-merge bots
 
 Many orgs run a GitHub App of their own (such as `acme-org-automerge`) that approves a bot's pull

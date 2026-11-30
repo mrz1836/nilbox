@@ -120,6 +120,28 @@ func ParseWorktreeName(name string) (kind Kind, number int, ok bool) {
 	return Kind(prefix), n, true
 }
 
+// WorktreeBranchPrefix starts the name of the branch every worktree is made on, an item's
+// or a task's: "worktree-<name>", as Claude Code names a worktree's branch too.
+const WorktreeBranchPrefix = "worktree-"
+
+// WorktreeBranch is the branch an item's worktree is made on: "worktree-pr-<n>" or
+// "worktree-issue-<n>". A pull request opened from an issue's worktree, unless the agent
+// switched branches, has that issue's.
+func WorktreeBranch(kind Kind, number int) string {
+	return WorktreeBranchPrefix + WorktreeName(kind, number)
+}
+
+// ParseWorktreeBranch reads a branch WorktreeBranch gives, as ParseWorktreeName reads its
+// name. ok is false for any other branch, a task's among them.
+func ParseWorktreeBranch(branch string) (kind Kind, number int, ok bool) {
+	name, found := strings.CutPrefix(branch, WorktreeBranchPrefix)
+	if !found {
+		return "", 0, false
+	}
+
+	return ParseWorktreeName(name)
+}
+
 // validNumber reports whether s is a positive decimal of at most maxNumberDigits digits
 // without a leading zero.
 func validNumber(s string) bool {

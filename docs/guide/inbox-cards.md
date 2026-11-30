@@ -120,6 +120,17 @@ Cards** can make every card one line instead (**Compact cards**, below).
   closing on GitHub…** and takes no clicks, so you can tell it is on its way out. An issue
   GitHub keeps open, as one whose fix merged into a branch other than the default, comes back
   as it was once those reads end, and says **Fix merged**.
+- **A fix from the issue's worktree.** GitHub reads **Closes #12** only in a pull request into
+  the repository's default branch, so a pull request into another, such as `development`, is
+  never tied to its issue. When you launch an agent on an issue, it works in the issue's own
+  worktree, on the branch `worktree-issue-12`, so a pull request opened from that branch in the
+  same repository is linked to issue #12 all the same, from what your inbox already holds,
+  with no request to GitHub. The links, the trust, and the story are the same as GitHub's, and
+  the hover says where the link came from (**Fix in progress: #14 Retry the upload, from this
+  issue's worktree branch**). GitHub closes nothing when such a pull request merges, so the
+  card never fades as closing; it says **Fix merged** (**GitHub won't close the issue**, on
+  hover) until you close the issue. A pull request whose branch the agent renamed isn't
+  linked.
 
 **Hover a card** for its triage over the track: **Show details**, refresh it, snooze it,
 dismiss it, pin or unpin it, and the menu of everything else. They stay while the card is busy

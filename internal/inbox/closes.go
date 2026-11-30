@@ -207,7 +207,9 @@ func (q *closeQueue) markList(accountID int64, l *List) {
 
 // closes reports whether it is an issue one of whose closing pull requests is the merged
 // pull request of a follow still owed for the account with accountID, its repository
-// compared ignoring case, and records each such follow as shown. The caller holds q.mu.
+// compared ignoring case, and records each such follow as shown. One opened from the
+// issue's worktree branch counts for nothing: GitHub closes nothing when it merges. The
+// caller holds q.mu.
 func (q *closeQueue) closes(accountID int64, it Item) bool {
 	if it.Kind != item.KindIssue || it.Details == nil {
 		return false
@@ -216,6 +218,10 @@ func (q *closeQueue) closes(accountID int64, it Item) bool {
 	found := false
 
 	for _, p := range it.Details.ClosingPulls {
+		if p.LinkedBy == ClosingLinkBranch {
+			continue
+		}
+
 		name, err := repo.Parse(p.Repo)
 		if err != nil {
 			continue

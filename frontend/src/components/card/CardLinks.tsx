@@ -46,8 +46,9 @@ function actionWords(link: CardLink): string {
   return link.id > 0 ? 'Show it in the inbox' : 'Open it on GitHub'
 }
 
-// LinkChip connects a card to the items GitHub links it to: on an issue's card, the pull
-// requests that close it once they merge; on a pull request's, the listed issues it closes.
+// LinkChip connects a card to the items GitHub, or an issue's worktree branch, links it to:
+// on an issue's card, the pull requests that close it once they merge; on a pull request's,
+// the listed issues it closes.
 // It names the first with its mark, and "+N" for the rest, which its tooltip names with the
 // first; a click shows the first's card in the inbox, highlighted, or opens it on GitHub when
 // the inbox doesn't hold it, as the mark after its name then says. The peek lists them all
@@ -84,9 +85,14 @@ export function LinkChip({ item, compact = false }: { item: InboxItem; compact?:
 }
 
 // standWords say where a linked pull request stands, after its title in the peek: merged,
-// a draft, and from outside the project when the issue's card doesn't take its word.
+// a draft, linked by the issue's worktree branch rather than GitHub, and from outside the
+// project when the issue's card doesn't take its word.
 function standWords(link: CardLink): string {
-  const words = [link.merged ? 'merged' : link.draft ? 'draft' : '', link.trusted ? '' : 'from outside the project']
+  const words = [
+    link.merged ? 'merged' : link.draft ? 'draft' : '',
+    link.byBranch ? 'linked by its worktree branch' : '',
+    link.trusted ? '' : 'from outside the project',
+  ]
 
   return words.filter((word) => word !== '').join(' · ')
 }

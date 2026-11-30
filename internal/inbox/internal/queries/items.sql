@@ -514,6 +514,24 @@ WHERE a.login = sqlc.arg(login)
   AND d.closing_pulls <> '[]'
 ORDER BY i.id;
 
+-- name: ListBranchPulls :many
+-- ListBranchPulls returns the stored pull requests of the account with account_id, listed
+-- or not, open or merged, whose head branch is LIKE branch_pattern: those opened from an
+-- issue's worktree branch, which a snapshot links to the issue as GitHub's closing
+-- references link theirs. One closed without merging is left out, as GitHub leaves it out
+-- of an issue's, and so is one whose state no read has said. LIKE ignores case, so the
+-- caller holds each branch to its exact name. Each comes with who opened it and whether its
+-- branch is in a fork, so the snapshot decides its trust, by repository and number.
+SELECT i.number, i.title, i.url, r.owner AS repo_owner, r.name AS repo_name, i.head_ref, i.state,
+    i.is_draft, i.is_cross_repository, i.author_login, i.author_type, i.author_association
+FROM items i
+JOIN repos r ON r.id = i.repo_id
+WHERE i.account_id = sqlc.arg(account_id)
+  AND i.kind = 'pr'
+  AND i.state IN ('OPEN', 'MERGED')
+  AND i.head_ref LIKE sqlc.arg(branch_pattern)
+ORDER BY r.owner, r.name, i.number;
+
 -- name: ListPushTargets :many
 -- ListPushTargets returns the open pull requests of the account with login whose branch the
 -- push watch follows in the user's clones: the listed ones, neither dismissed nor snoozed at

@@ -75,8 +75,35 @@ export interface Checks {
 }
 
 /**
+ * ClosingLink is how the inbox knows a pull request closes an issue.
+ */
+export type ClosingLink = "github" | "branch";
+
+/**
+ * The values of ClosingLink, by the names of their Go constants.
+ */
+export const ClosingLink = {
+    /**
+     * ClosingLinkGitHub is GitHub's closing reference: the pull request's description says
+     * it closes the issue, which GitHub reads only for one into the default branch, or
+     * someone linked the two by hand. GitHub closes the issue once the pull request merges
+     * into the default branch.
+     */
+    ClosingLinkGitHub: "github",
+
+    /**
+     * ClosingLinkBranch is a pull request in the issue's repository opened from the issue's
+     * worktree branch (item.WorktreeBranch), which GitHub doesn't link: a launch on the
+     * issue made it. GitHub closes nothing when it merges, so the issue stays open until
+     * someone closes it.
+     */
+    ClosingLinkBranch: "branch",
+} as const;
+
+/**
  * ClosingPull is a pull request that closes an issue once it merges, open or merged: one
- * whose description says it closes the issue, or one someone linked to it by hand.
+ * whose description says it closes the issue, or one someone linked to it by hand, or one
+ * opened from the issue's worktree branch (LinkedBy).
  */
 export interface ClosingPull {
     /**
@@ -100,6 +127,12 @@ export interface ClosingPull {
      * the issue's card that the work moved to it.
      */
     "trusted": boolean;
+
+    /**
+     * LinkedBy is how the inbox knows it is the issue's: GitHub's closing reference, or
+     * the issue's worktree branch, which GitHub closes nothing for.
+     */
+    "linkedBy": ClosingLink;
 }
 
 /**
@@ -131,8 +164,9 @@ export interface Details {
 
     /**
      * ClosingPulls are the first five open or merged pull requests that close an issue once
-     * they merge, in GitHub's order. It is empty for a pull request, whose card finds the
-     * listed issues it closes in theirs.
+     * they merge, in GitHub's order, then the stored ones opened from the issue's worktree
+     * branch that GitHub doesn't link (ClosingLinkBranch), by repository and number. It is
+     * empty for a pull request, whose card finds the listed issues it closes in theirs.
      */
     "closingPulls": ClosingPull[] | null;
 
