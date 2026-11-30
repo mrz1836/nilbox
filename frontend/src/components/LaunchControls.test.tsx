@@ -827,6 +827,7 @@ describe('LaunchControls', () => {
       worktree: null,
       extraFlags: {},
       autopilotOutside: '',
+      baseBranch: '',
     })
     expect(await menu.findByText('Saved as the default for acme-org/example-repo.')).toBeInTheDocument()
     expect(onDefaultsSaved).toHaveBeenCalledOnce()
@@ -1435,6 +1436,7 @@ describe('LaunchControls with more than one agent', () => {
           branch: 'worktree-pr-7',
           action: 'resume',
           base: '',
+          baseFromSettings: false,
           dirty: 2,
         },
         env: ['export CODEX_HOME=~/.codex_alt'],

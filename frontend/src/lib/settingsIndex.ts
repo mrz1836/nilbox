@@ -690,7 +690,19 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
       label: 'Pinned and muted',
       keywords: ['pin repository', 'pin org', 'mute', 'mute org', 'hide repository', 'silence', 'ignore', 'muted tab'],
     },
-    { label: 'Launch defaults', keywords: ['org defaults', 'repository defaults', 'organization', 'overrides'] },
+    {
+      label: 'Launch defaults',
+      keywords: [
+        'org defaults',
+        'repository defaults',
+        'organization',
+        'overrides',
+        'base branch',
+        'development branch',
+        'develop',
+        'integration branch',
+      ],
+    },
   ],
   trust: [
     {

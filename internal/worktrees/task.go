@@ -36,9 +36,9 @@ func (m *Maker) Discard(ctx context.Context, clone, path, branch string) (Remove
 }
 
 // findTask works out a task's new worktree, changing nothing and asking no remote: under
-// the first free name (freeTaskName), on a new branch of its own, from the repository's
-// default branch, the request's when it is a branch's name, else the one the clone last
-// learned from its remote's HEAD, if any. The clone must be the repository's own folder,
+// the first free name (freeTaskName), on a new branch of its own, from the request's
+// DefaultBranch when it is a branch's name (the repository's base branch, else its default
+// branch), else the default branch the clone last learned from its remote's HEAD, if any. The clone must be the repository's own folder,
 // the main worktree git lists first, not a linked worktree: a task's worktree goes beside
 // the clone's own, where a listing and a sweep find it as the app's.
 func (m *Maker) findTask(ctx context.Context, g git, req EnsureRequest, entries []Entry) (found, error) {

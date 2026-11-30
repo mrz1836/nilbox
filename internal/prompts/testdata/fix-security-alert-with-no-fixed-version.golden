@@ -3,7 +3,7 @@ https://github.com/acme-org/example-repo/security/dependabot/7
 
 The advisory covers < 0.31.0. It names no version that fixes it yet. The alert names go.mod, which requires 0.30.0.
 
-You are in a fresh worktree, deps-20261121, on a branch of its own, made from the repository's default branch, so your changes stay out of the main checkout. Make every change and every commit here, on this branch.
+You are in a fresh worktree, deps-20261121, on a branch of its own, made from main, so your changes stay out of the main checkout. Make every change and every commit here, on this branch.
 
 1. Learn the repository's rules before you change anything. Read AGENTS.md, CLAUDE.md, .github/AGENTS.md, and any CONTRIBUTING file, the conventions under .github/tech-conventions/, and the pull request template (.github/pull_request_template.md, or one under .github/PULL_REQUEST_TEMPLATE/), wherever they exist. See how recent pull requests are titled and described with `gh pr list --repo acme-org/example-repo --state merged --limit 10 --json number,title,body`, and follow the repository's own conventions for commits, checks, and pull requests throughout.
 

@@ -120,7 +120,7 @@ func TestDepsStartersPushAndOpenThePullRequestInTheClonesRepository(t *testing.T
 		}, shellWords(t, merged), "%s reads the clone's own repository's pull requests", key)
 
 		assert.Contains(t, out, "You are in a fresh worktree, "+depsWorktree+", on a branch of its own", key)
-		assert.Contains(t, out, "Never force-push, push to the default branch, or merge anything.", key)
+		assert.Contains(t, out, "Never force-push, push to the default branch or main, or merge anything.", key)
 		assert.NotContains(t, out, "--force", key)
 	}
 }

@@ -73,7 +73,7 @@ How the app behaves on your Mac, feature by feature, grouped as the README's Fea
 |------------------------------------------------------|-----------------------------------------------------------------------------------------------|
 | [Launching a session](guide/launching-a-session.md)  | What a launch does: the terminal, Warp, locations, worktrees, a clone's own config, trust     |
 | [Coding agents and profiles](guide/agents-and-profiles.md) | How the app finds Claude Code, Codex, and their profiles, and picks one                 |
-| [Launch defaults](guide/launch-defaults.md)          | What launches use for an org or a repository, and the order the defaults resolve in           |
+| [Launch defaults](guide/launch-defaults.md)          | What launches use for an org or a repository, a base branch, and the order they resolve in    |
 | [Prompts](guide/prompts.md)                          | The prompt library: starters, writing and checking a prompt, review replies, keeping them     |
 | [Following a session](guide/following-a-session.md)  | What the app reads of each session it starts, where it shows it, and Show in terminal         |
 | [Outside contributors](guide/outside-contributors.md) | When an item is trusted, and what a launch may do on one that isn't                          |

@@ -26,6 +26,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/prompts"
 	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/sensitive"
+	"github.com/mrz1836/nilbox/internal/textutil"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
@@ -713,13 +714,34 @@ func (p planned) onPRHead() bool {
 
 // worktreeRequest asks for the item's worktree in the launch's clone, made at the head
 // the launch checked when it checked one, or, for a repository's launch, for its task's new
-// worktree, which has no item, base, or head.
+// worktree, which has no item, base, or head. An issue's worktree and a task's start from
+// the launch's start branch (startBranch); a pull request's starts from its own head, so
+// it is handed GitHub's default branch as ever.
 func (p planned) worktreeRequest() WorktreeRequest {
+	from := p.startBranch()
+	if p.task == "" && p.row.Kind == item.KindPR {
+		from = p.row.DefaultBranch
+	}
+
 	return WorktreeRequest{
 		Clone: p.clone.Dir, Remote: p.clone.Remote, Owner: p.row.Owner, Name: p.row.Name, Kind: p.row.Kind,
-		Number: p.row.Number, DefaultBranch: p.row.DefaultBranch, Base: p.row.BaseRef, Head: p.checkedHead(),
-		Task: p.task,
+		Number: p.row.Number, DefaultBranch: from, Base: p.row.BaseRef, Head: p.checkedHead(), Task: p.task,
 	}
+}
+
+// startBranch is the branch the launch's new work starts from and its pull request opens
+// against: the repository's base branch when its launch defaults set one, else GitHub's
+// default branch as the inbox last stored it, "" when neither is known.
+func (p planned) startBranch() string {
+	return cmp.Or(p.res.BaseBranch, p.row.DefaultBranch)
+}
+
+// fromSettings reports a worktree the launch makes from the base branch the repository's
+// launch defaults set, rather than from GitHub's default branch: an issue's or a task's
+// new one.
+func (p planned) fromSettings() bool {
+	return p.res.BaseBranch != "" && p.worktree != nil && p.worktree.Action == WorktreeCreate &&
+		(p.task != "" || p.row.Kind != item.KindPR)
 }
 
 // planMode is what a plan is for.
@@ -786,7 +808,7 @@ func (s *Service) plan(ctx context.Context, req LaunchRequest, mode planMode, re
 		return p, nil
 	}
 
-	data := withRoutine(row.promptData(w.policy, profile.Name, "", p.check), req.Routine)
+	data := withRoutine(row.promptData(w.policy, p.startBranch(), profile.Name, "", p.check), req.Routine)
 	p.prompt, err = s.fillIn(ctx, data, prompt.Nickname, tmpl, p)
 
 	return p, err
@@ -859,12 +881,30 @@ func (s *Service) ensureWorktree(ctx context.Context, p *planned) error {
 
 	wt, err := s.worktrees.EnsureWorktree(ctx, p.worktreeRequest())
 	if err != nil {
-		return err
+		return p.unfetchedBase(err)
 	}
 
 	p.worktree, p.plan.Dir = &wt, wt.Path
 
 	return nil
+}
+
+// unfetchedBase adds to err, a worktree that couldn't be made, where its branch was set,
+// when it was to start from the repository's base branch and that branch couldn't be
+// fetched with no copy fetched before (ErrStartUnfetched): the name may be wrong, or the
+// branch gone from the remote, and only the settings say where it came from.
+func (p planned) unfetchedBase(err error) error {
+	if !p.fromSettings() || !errors.Is(err, ErrStartUnfetched) {
+		return err
+	}
+
+	return uierr.New(textutil.EndSentence(uierr.Message(err))+" "+baseBranchNote(p.res.BaseBranch), err)
+}
+
+// baseBranchNote says where a repository's base branch is set.
+func baseBranchNote(branch string) string {
+	return fmt.Sprintf("This repository's base branch is set to %s in Settings → Repositories → Launch defaults.",
+		branch)
 }
 
 // fileCheckKind is which file check a plan reads.
@@ -1046,7 +1086,7 @@ func (p planned) preview(home string) Preview {
 	if wt := p.worktree; wt != nil {
 		preview.Worktree = &WorktreePlan{
 			Name: p.worktreeName(), Path: paths.Tilde(wt.Path, home), Branch: wt.Branch, Action: wt.Action,
-			Base: wt.Base, Dirty: wt.Dirty,
+			Base: wt.Base, Dirty: wt.Dirty, BaseFromSettings: p.fromSettings(),
 		}
 	}
 

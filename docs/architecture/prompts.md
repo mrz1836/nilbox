@@ -145,7 +145,10 @@ of alert that have it (never nil). `Data` holds an item's address and short
 facts, never its description or comments. `.Routine`, `.Trigger`, `.Attempt`, and `.Unattended`
 are filled in by a routine's launch alone (the launcher's `withRoutine`, and `.Unattended` in the
 background). `Sample(kind)` and `SampleRepo` (acme-org/example-repo) are made-up data for checks
-and previews, and `RepoData` a repository's launch's, with no item.
+and previews, and `RepoData` a repository's launch's, with no item. `.DefaultBranch` is the branch
+work starts from and pull requests open against: the repository's base branch when its launch
+defaults set one, else its default branch, as the launcher fills it in
+([internal/launcher](launcher.md#a-repositorys-base-branch)).
 `WithSession(inWorktree, atPRHead)` sets an item's session (`.Worktree` as `item.WorktreeName`
 names it, such as `pr-7`), `WithWorktree(name)` a repository's launch's own, and `WithUpdate` a
 bot's pull request's dependency fields (`bump.Parse`).
@@ -260,11 +263,15 @@ each agent starter with hostile values in every session and trust it can launch 
 every command in its backticks to read as plain shell words, so a value someone else chose reaches a
 command only through `shellquote`, and only when plain. `TestEveryStarterIsClean` requires each to
 parse with no diagnostic and fill in for every sample. Golden files under `testdata/` pin Review and
-Work on it (the launcher's original prompts, byte for byte), Fix dep security, Audit major
+Work on it (the launcher's original prompts, byte for byte, but for the pull request Work on it
+opens against `.DefaultBranch` when that is known, `issuePRBase`), Fix dep security, Audit major
 update, the two for repositories, and the three for alerts; `-update` rewrites them.
 
 A change to a starter's text keeps the text it replaces in `Earlier`, byte for byte, each pinned by
-its SHA-256 in `TestEarlierStarterTextsAreAsShipped` (only `fix-dependency-security` has any, two).
+its SHA-256 in `TestEarlierStarterTextsAreAsShipped`: `fix-dependency-security` has two, and Work on
+it, the two for repositories, and the three for alerts one each, their texts from before a
+repository could set a base branch (`workOnIssueBodyV1`, and `beforeBaseBranch`, which swaps the
+fragments that now name `.DefaultBranch` back to the words they replaced).
 `upToDate` gives a copy still holding one this build's text, leaving its title, nickname, and
 settings as the user made them; `Seed` does it to the stored copies, and an import to a file's.
 
@@ -316,7 +323,11 @@ another kind's alert has left empty (`NoAlert` false). The editor's preview fill
 
 The three starters each cover one kind, start at once in a worktree of their own, put an alert's
 values in the prose alone (the commands name only the repository, the remote under `remoteOK`, and
-the default branch under `defaultBranchOK`, as the upgrades do), and end in a pull request:
+`.DefaultBranch` under `defaultBranchOK`, as the upgrades do), and end in a pull request. Each, like
+the upgrades, names the branch it is made from and opens against (`startBranch`, in the prose under
+`defaultBranchOK` too, else *the repository's default branch*) and never pushes to the default
+branch or that one (`neverPushTo`); how an alert closes stays the default branch's, which is
+GitHub's:
 
 - **Fix a Dependabot security alert** (`fix-security-alert`, Fix security alert): the package moved
   to the first patched version or later in every manifest that requires it, with the ecosystem's

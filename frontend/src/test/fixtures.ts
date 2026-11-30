@@ -2458,6 +2458,7 @@ export function resolution(overrides: Partial<Resolution> = {}): Resolution {
     extraArgs: [],
     warnings: [],
     situations: [],
+    baseBranch: '',
     ...overrides,
   }
 }
@@ -2512,6 +2513,7 @@ export function repoLaunchPreview(overrides: Partial<RepoLaunchPreview> = {}): R
       branch: 'worktree-deps-20260615',
       action: 'create',
       base: 'origin/master',
+      baseFromSettings: false,
       dirty: -1,
     },
     command: "claude <prompt> --model opus '--name=Upgrade deps · api-server'",
@@ -2570,6 +2572,7 @@ export function launchDefaults(overrides: Partial<LaunchDefaults> = {}): LaunchD
     extraArgs: {},
     extraFlags: {},
     autopilotOutside: '',
+    baseBranch: '',
     updatedAt: '2026-06-15T09:00:00Z',
     ...overrides,
   }
@@ -2585,6 +2588,7 @@ export function launchPreview(overrides: Partial<LaunchPreview> = {}): LaunchPre
       branch: 'worktree-pr-7',
       action: 'create',
       base: 'the pull request’s head',
+      baseFromSettings: false,
       dirty: 0,
     },
     command: "claude <prompt> --dangerously-skip-permissions '--name=Review · example-repo#7'",
@@ -4513,6 +4517,8 @@ export function manifestsClone(overrides: Partial<ManifestsClone> = {}): Manifes
     atHead: false,
     atHeadWhy: '',
     defaultBranch: 'master',
+    baseBranch: false,
+    baseWhy: '',
     fetchedAt: '2026-06-12T12:00:00Z',
     shallow: false,
     truncated: false,

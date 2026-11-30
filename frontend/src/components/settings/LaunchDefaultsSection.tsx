@@ -108,6 +108,10 @@ function summary(
     out.push(`starts ${agentName(agents, d.agent)}`)
   }
 
+  if (d.baseBranch !== '') {
+    out.push(`base: ${d.baseBranch}`)
+  }
+
   for (const [id, profile] of perAgentEntries(d.profiles, agents)) {
     out.push(`${agentName(agents, id)} profile ${profile}`)
   }
@@ -142,8 +146,8 @@ function summary(
 
 // LaunchDefaultsSection lists the launch defaults saved for orgs and repositories, and
 // edits them: the coding agent, each agent's profile, model, and extra flags, the default
-// prompt for each kind and for each situation a pull request can be in, and the effort,
-// plan mode, and worktree. An org's defaults apply to
+// prompt for each kind and for each situation a pull request can be in, the effort, plan
+// mode, and worktree, and a repository's base branch. An org's defaults apply to
 // each of its repositories; a repository's own win over them. Every value left on Inherit
 // shows what it inherits.
 export function LaunchDefaultsSection({
@@ -355,19 +359,22 @@ function DefaultsEditor({
 
   const target = editing.kind === 'existing' ? { owner: editing.owner, name: editing.name } : parseTarget(targetDraft)
   const { owner: targetOwner, name: targetName } = target
+  // A base branch is a repository's alone: an org's form has no field for it, so one typed
+  // before the target became an org is left out rather than refused.
+  const baseBranch = targetName === '' ? '' : input.baseBranch
   // Check the form as it changes, once a target is named.
   const check = useDebouncedQuery(
     () =>
-      checkLaunchDefaults({ ...input, owner: targetOwner, name: targetName }).then(
+      checkLaunchDefaults({ ...input, owner: targetOwner, name: targetName, baseBranch }).then(
         (list): Record<string, string | undefined> => Object.fromEntries(list.map((f) => [f.field, f.message])),
       ),
-    [input, targetOwner, targetName],
+    [input, targetOwner, targetName, baseBranch],
     150,
     { enabled: targetOwner !== '', log: 'could not check the launch defaults' },
   )
   // errors are the last check's, once a target is named.
   const errors: Record<string, string | undefined> = targetOwner === '' ? {} : (check.data ?? {})
-  const full: LaunchDefaultsInput = { ...input, owner: target.owner, name: target.name }
+  const full: LaunchDefaultsInput = { ...input, owner: target.owner, name: target.name, baseBranch }
   const org = target.name === '' ? undefined : findDefaults(launchDefaults, target.owner, '')
   const exists = editing.kind === 'new' && findDefaults(launchDefaults, target.owner, target.name) !== undefined
   // offered are the targets the field suggests: those with no defaults yet. A repository
@@ -647,6 +654,30 @@ function DefaultsEditor({
               : 'Added after the profile’s and the org’s flags.'
           }
         />
+        {target.name !== '' && (
+          <div className="col-span-2">
+            <Field
+              label="Base branch"
+              controlId={`${id}-base`}
+              hint="New worktrees for this repository’s issues, dependency upgrades, and security fixes start here, and their pull requests open against it. Releases and security alerts still follow GitHub’s default branch."
+              error={errors.baseBranch}
+            >
+              <input
+                id={`${id}-base`}
+                value={input.baseBranch}
+                placeholder="GitHub’s default"
+                spellCheck={false}
+                autoComplete="off"
+                aria-invalid={errors.baseBranch !== undefined}
+                aria-describedby={describedBy(`${id}-base`, errors.baseBranch, true)}
+                onChange={(e) => {
+                  set({ baseBranch: e.target.value })
+                }}
+                className={`${fieldClass} w-full font-mono text-body`}
+              />
+            </Field>
+          </div>
+        )}
         {settings.autopilot.enabled && (
           <div className="col-span-2 flex flex-col gap-1">
             <span className="text-xs font-medium text-muted">Autopilot on outside contributors’ items</span>

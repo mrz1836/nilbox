@@ -184,6 +184,40 @@ func TestEnsureStartsAnIssuesWorktreeFromTheDefaultBranch(t *testing.T) {
 	assert.Equal(t, "origin/main", got.Base)
 }
 
+// TestEnsureStartsAnIssuesWorktreeFromABaseBranch starts an issue's worktree from the
+// branch the request names, as the launcher names a repository's base branch, and refuses
+// one the remote doesn't have, with no copy fetched before, as ErrStartUnfetched.
+func TestEnsureStartsAnIssuesWorktreeFromABaseBranch(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t)
+	f := newRemoteFixture(t, e)
+	m, _ := e.maker(&fakeLaunches{})
+
+	testutil.RunGit(t, f.bare, "branch", "develop", f.main)
+
+	req := f.request(item.KindIssue, 12)
+	req.DefaultBranch = "develop"
+
+	planned, err := m.Plan(t.Context(), req)
+	require.NoError(t, err)
+	assert.Equal(t, "origin/develop", planned.Base, "a plan names it, asking no remote")
+
+	got, err := m.Ensure(t.Context(), req)
+	require.NoError(t, err)
+	assert.Equal(t, "origin/develop", got.Base)
+	assert.Equal(t, f.main, got.Head)
+	assert.Empty(t, got.Notice)
+
+	missing := f.request(item.KindIssue, 13)
+	missing.DefaultBranch = "no-such-branch"
+
+	_, err = m.Ensure(t.Context(), missing)
+	require.ErrorIs(t, err, ErrStartUnfetched)
+	assert.Equal(t, "Couldn't fetch origin/no-such-branch.", uierr.Message(err))
+	assert.NoDirExists(t, ManagedPath(f.clone, "issue-13"))
+}
+
 func TestEnsureStartsFromTheLastFetchWhenTheRemoteIsUnreachable(t *testing.T) {
 	t.Parallel()
 

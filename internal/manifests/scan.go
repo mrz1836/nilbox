@@ -31,11 +31,12 @@ type dirRead struct {
 	row     Clone
 }
 
-// scanAll reads every clone in roots under rules and keeps the page it makes. A read that
+// scanAll reads every clone in roots under rules and bases and keeps the page it makes. A read that
 // fails keeps the last page, with why, unless there is none to keep, or the locations
 // changed. A read cut short, as by ScanTimeout or the app's quit, keeps no page.
-func (s *Service) scanAll(ctx context.Context, roots localrepos.Roots, rules reporules.Rules) error {
-	page, read, rows, err := s.scan(ctx, roots, rules)
+func (s *Service) scanAll(ctx context.Context, roots localrepos.Roots, rules reporules.Rules, bases map[string]string,
+) error {
+	page, read, rows, err := s.scan(ctx, roots, rules, bases)
 	if err == nil {
 		err = ctx.Err()
 	}
@@ -58,11 +59,11 @@ func (s *Service) scanAll(ctx context.Context, roots localrepos.Roots, rules rep
 		return nil
 	}
 
-	s.has, s.roots, s.ruled, s.scanned, s.failure, s.page = true, roots, rules, s.clock.Now(), "", page
+	s.has, s.roots, s.ruled, s.based, s.scanned, s.failure, s.page = true, roots, rules, bases, s.clock.Now(), "", page
 	s.read = rows
 
 	for key := range s.kept {
-		if !read[key] {
+		if !read[key.clone] {
 			delete(s.kept, key) // a clone no longer read keeps nothing
 		}
 	}
@@ -70,11 +71,11 @@ func (s *Service) scanAll(ctx context.Context, roots localrepos.Roots, rules rep
 	return nil
 }
 
-// scan lists the clones in roots and reads each, scanParallel at a time, telling the
-// window how far it has got, and returns the page, the clones it read, by folder resolved,
+// scan lists the clones in roots and reads each under rules and bases, scanParallel at a
+// time, telling the window how far it has got, and returns the page, the clones it read, by folder resolved,
 // and their rows, in the order read, those the page leaves out for holding no module too.
 func (s *Service) scan(
-	ctx context.Context, roots localrepos.Roots, rules reporules.Rules,
+	ctx context.Context, roots localrepos.Roots, rules reporules.Rules, bases map[string]string,
 ) (Page, map[string]bool, []Clone, error) {
 	told := progress.New(s.events, progress.Every, func(phase event.ManifestsPhase, done, total int) event.Event {
 		return event.ManifestsProgress{Phase: phase, Done: done, Total: total}
@@ -93,7 +94,7 @@ func (s *Service) scan(
 	reads := make([]dirRead, len(dirs))
 
 	parallel(dirs, scanParallel, func(i int, dir string) {
-		reads[i] = s.readDir(ctx, dir, rules)
+		reads[i] = s.readDir(ctx, dir, rules, bases)
 
 		told.Add(1)
 	})
@@ -133,8 +134,8 @@ func parallel[T any](items []T, n int, fn func(i int, item T)) {
 // readDir reads the clone at dir under rules, within cloneTimeout, so one on a disk that
 // stopped answering doesn't hold up the rest: left out when its origin isn't on GitHub,
 // or can't be read, or its repository is muted; read otherwise, its repository marked
-// when it is pinned.
-func (s *Service) readDir(ctx context.Context, dir string, rules reporules.Rules) dirRead {
+// when it is pinned, at its base branch in bases when it sets one.
+func (s *Service) readDir(ctx context.Context, dir string, rules reporules.Rules, bases map[string]string) dirRead {
 	ctx, cancel := context.WithTimeout(ctx, cloneTimeout)
 	defer cancel()
 
@@ -147,7 +148,9 @@ func (s *Service) readDir(ctx context.Context, dir string, rules reporules.Rules
 		return dirRead{outcome: outcomeMuted}
 	}
 
-	c := candidate{dir: dir, key: paths.Resolved(dir), name: name, pinned: rules.IsPinned(name)}
+	c := candidate{
+		dir: dir, key: paths.Resolved(dir), name: name, pinned: rules.IsPinned(name), base: bases[name.Key()],
+	}
 
 	return dirRead{outcome: outcomeRead, key: c.key, row: s.readClone(ctx, c)}
 }

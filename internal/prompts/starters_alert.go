@@ -25,11 +25,12 @@ const (
 )
 
 // alertWhere says where a fix works: in a fresh worktree on a branch of its own, made from
-// the default branch, or in the clone's own checkout, where it makes a branch first.
+// the branch work starts from, or in the clone's own checkout, where it makes a branch
+// first.
 const alertWhere = `{{if .InWorktree}}
-You are in a fresh worktree{{if .Worktree}}, {{.Worktree}},{{end}} on a branch of its own, made from the repository's default branch, so your changes stay out of the main checkout. Make every change and every commit here, on this branch.
+You are in a fresh worktree{{if .Worktree}}, {{.Worktree}},{{end}} on a branch of its own, made from ` + startBranch + `, so your changes stay out of the main checkout. Make every change and every commit here, on this branch.
 {{else}}
-You are in the clone's own checkout. First check that it is clean and on the repository's default branch, and if it isn't, stop and say so. Then make a branch of your own for this fix, and commit only there.
+You are in the clone's own checkout. First check that it is clean and on ` + startBranch + `, and if it isn't, stop and say so. Then make a branch of your own for this fix, and commit only there.
 {{end}}`
 
 // alertVerifyStep runs the repository's own checks, and fixes what the change breaks; each
@@ -39,17 +40,17 @@ const alertVerifyStep = `Verify with the repository's own checks, the way its CL
 	"`go-pre-commit run --all-files`" + ` where it is configured. Fix what your change breaks, and never skip, delete, or weaken a check to get a pass.`
 
 // alertPushStep follows a fix's commit: it pushes the branch under its own name and opens
-// the pull request in the clone's own repository, against the default branch, up to its
-// description, which each fix words and ends with {{end}}. A remote whose name isn't plain
+// the pull request in the clone's own repository, against the branch work starts from, up
+// to its description, which each fix words and ends with {{end}}. A remote whose name isn't plain
 // gets no push, and so no pull request: the session commits and stops.
 const alertPushStep = `{{if not ` + remoteOK + `}}Then stop: the clone's remote for the repository has a name that isn't plain (` + plainWords + `), so no command here names it. Say what you committed, so a person can push it and open the pull request.` +
-	"{{else}}Push this branch under its own name with `git push -u " + remoteVar + " HEAD`" + `, then open the pull request against the default branch with ` +
+	"{{else}}Push this branch under its own name with `git push -u " + remoteVar + " HEAD`" + `, then open the pull request against ` + startBranch + ` with ` +
 	"`gh pr create --repo {{shellquote .Repo}}{{if " + defaultBranchOK + "}} --base {{shellquote .DefaultBranch}}{{end}}`" + `, following the pull request template and the style of the recent titles. `
 
 // alertNeverStart and alertNeverEnd say what no fix ever does, and how it ends; each fix
 // says between them how its alert closes once the fix is in.
 const (
-	alertNeverStart = `Never force-push, push to the default branch, or merge anything, and never dismiss, resolve, or reopen the alert on GitHub: `
+	alertNeverStart = `Never force-push, ` + neverPushTo + `, or merge anything, and never dismiss, resolve, or reopen the alert on GitHub: `
 	alertNeverEnd   = ` When you're blocked, as when you can't push or a check fails that you can't fix, stop and explain what a person needs to do. Otherwise, finish by printing the pull request's URL.`
 )
 
@@ -79,7 +80,7 @@ const fixSecurityAlertBody = `{{if .NoAlert}}Fix security advisory {{if .Advisor
 
 5. Commit in the repository's own style, as in fix(deps): bump {{if .Package}}{{.Package}}{{else}}the package{{end}} to {{.PatchedVersion}}. ` + alertPushStep + `Its description names the advisory{{if .Advisory}}, {{.Advisory}}{{end}}{{if .CVE}} ({{.CVE}}){{end}}, and links {{if .NoAlert}}it, saying GitHub shows no Dependabot alert of it on this repository{{else}}the alert{{end}}; says what moved, from → to, in each manifest; and lists what you ran to verify it, and the results.{{end}}
 
-6. {{if .NoAlert}}Never force-push, push to the default branch, or merge anything. GitHub shows no alert of this advisory on this repository, so none closes once the fix is in, and there is none to dismiss or resolve.{{else}}` + alertNeverStart + `the alert closes on its own once the fix reaches the default branch.{{end}}` + alertNeverEnd + `{{else}}Change nothing: with no fixed version, no bump fixes it, so don't guess one. Say what you found: which manifests require the package, and at which versions, and what a person could do instead, such as a workaround the advisory gives, a replacement for the package, or waiting for a release.
+6. {{if .NoAlert}}Never force-push, ` + neverPushTo + `, or merge anything. GitHub shows no alert of this advisory on this repository, so none closes once the fix is in, and there is none to dismiss or resolve.{{else}}` + alertNeverStart + `the alert closes on its own once the fix reaches the default branch.{{end}}` + alertNeverEnd + `{{else}}Change nothing: with no fixed version, no bump fixes it, so don't guess one. Say what you found: which manifests require the package, and at which versions, and what a person could do instead, such as a workaround the advisory gives, a replacement for the package, or waiting for a release.
 
 4. Commit nothing, push nothing, and open no pull request{{if not .NoAlert}}, and never dismiss, resolve, or reopen the alert on GitHub{{end}}: what to do about it is a person's decision.{{end}}
 
@@ -148,17 +149,17 @@ func alertStarters() []Starter {
 		{
 			Key: StarterFixSecurityAlert, Name: "Fix a Dependabot security alert", Nickname: "Fix security alert",
 			AppliesTo: AppliesToAlert, AlertKinds: []AlertKind{AlertDependabot}, Body: fixSecurityAlertBody,
-			PlanMode: new(false), Worktree: new(true),
+			Earlier: []string{beforeBaseBranch(fixSecurityAlertBody)}, PlanMode: new(false), Worktree: new(true),
 		},
 		{
 			Key: StarterFixCodeScanning, Name: "Fix a code scanning alert", Nickname: "Fix code scanning",
 			AppliesTo: AppliesToAlert, AlertKinds: []AlertKind{AlertCodeScanning}, Body: fixCodeScanningBody,
-			PlanMode: new(false), Worktree: new(true),
+			Earlier: []string{beforeBaseBranch(fixCodeScanningBody)}, PlanMode: new(false), Worktree: new(true),
 		},
 		{
 			Key: StarterRemoveLeakedSecret, Name: "Remove a leaked secret", Nickname: "Remove leaked secret",
 			AppliesTo: AppliesToAlert, AlertKinds: []AlertKind{AlertSecretScanning}, Body: removeLeakedSecretBody,
-			PlanMode: new(false), Worktree: new(true),
+			Earlier: []string{beforeBaseBranch(removeLeakedSecretBody)}, PlanMode: new(false), Worktree: new(true),
 		},
 	}
 }

@@ -57,7 +57,7 @@ A prompt's text names the item's facts as `{{.Name}}`, filled in for each item; 
 - `{{.Repo}}` (Repository, text): The repository, as owner/name.
 - `{{.Owner}}` (Repository, text): The repository's owner.
 - `{{.RepoName}}` (Repository, text): The repository's name.
-- `{{.DefaultBranch}}` (Repository, text): The repository's default branch.
+- `{{.DefaultBranch}}` (Repository, text): The branch work starts from and pull requests open against: the repository's base branch when its launch defaults set one, else its default branch.
 - `{{.Remote}}` (Repository, text): The clone's remote for the repository, such as "origin", or empty without a clone.
 - `{{.RemoteIsPlain}}` (Repository, yes/no): The remote's name is plain (ASCII letters, digits, and -_./:,+@%=, not starting with - or =), so a command can name it.
 - `{{.Branch}}` (Pull request, text, pull requests only): The head branch.

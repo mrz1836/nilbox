@@ -146,6 +146,7 @@ export function defaultsInput(d: LaunchDefaults): LaunchDefaultsInput {
     worktree: d.worktree,
     extraFlags: { ...d.extraFlags },
     autopilotOutside: d.autopilotOutside,
+    baseBranch: d.baseBranch,
   }
 }
 
@@ -169,6 +170,7 @@ export function emptyDefaults(owner: string, name: string): LaunchDefaultsInput 
     worktree: null,
     extraFlags: {},
     autopilotOutside: '',
+    baseBranch: '',
   }
 }
 

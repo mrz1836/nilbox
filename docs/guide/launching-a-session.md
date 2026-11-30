@@ -217,10 +217,11 @@ A launch finds the item's worktree, or makes it, in this order:
    real head. When the launch checked the pull request's files, the head fetched must be the
    commit it checked: if the pull request was pushed to in between, the fetched branch is deleted
    again and the launch asks you to open it again, which checks the new commits.
-5. **Create** an issue's worktree from the repository's default branch: its remote-tracking
-   branch is fetched, then `git worktree add --no-track -b worktree-issue-<n>`, so a push never
-   lands on the default branch. When the fetch fails (offline, say) and an earlier fetch left the
-   branch, the worktree starts from that, and the launch says so.
+5. **Create** an issue's worktree from the repository's default branch, or from its
+   [base branch](launch-defaults.md#a-repositorys-base-branch) when its launch defaults set one:
+   its remote-tracking branch is fetched, then `git worktree add --no-track -b
+   worktree-issue-<n>`, so a push never lands on that branch. When the fetch fails (offline, say)
+   and an earlier fetch left the branch, the worktree starts from that, and the launch says so.
 
 Whichever of these a pull request's launch does, it also fetches the branch the pull request
 merges into, such as `main`, into its remote-tracking branch, `origin/main`, the same fetch an
@@ -261,7 +262,8 @@ under the same guards. Every worktree made or adopted is
 recorded with its item, and each session started in it with its agent and time, so the
 [Worktrees view](worktrees-view.md) links it and its cleanup finds it. An
 [upgrade from Deps](deps.md), or a [fix from the Security tab](security-alerts.md#fix), is the
-exception: it has no item, so it makes a new worktree of its own every time, from the default branch, which nothing resumes and no record names, and its
+exception: it has no item, so it makes a new worktree of its own every time, from the default
+branch (or the repository's base branch), which nothing resumes and no record names, and its
 pushed branch links it to its pull request instead.
 
 ## What a clone's own config may hold

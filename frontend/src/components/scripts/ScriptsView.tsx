@@ -505,6 +505,9 @@ export default function ScriptsView({
           key={upgrade.key}
           clone={upgrade.clone}
           onOpenPrompts={onOpenPrompts}
+          onOpenSettings={() => {
+            onOpenSettings('repositories')
+          }}
           onClose={() => {
             setUpgrade(null)
           }}

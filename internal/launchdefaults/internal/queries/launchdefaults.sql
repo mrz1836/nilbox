@@ -4,7 +4,7 @@
 -- repositories'.
 SELECT id, owner, name, agent, pr_prompt_id, issue_prompt_id, effort, plan_mode, worktree, created_at, updated_at,
     profiles, models, agent_args, autopilot_outside, checks_prompt_id, conflicts_prompt_id, changes_prompt_id,
-    rereview_prompt_id
+    rereview_prompt_id, base_branch
 FROM launch_defaults
 ORDER BY owner COLLATE NOCASE, name COLLATE NOCASE;
 
@@ -27,8 +27,8 @@ ORDER BY owner COLLATE NOCASE, name COLLATE NOCASE;
 INSERT INTO launch_defaults (
     owner, name, agent, profiles, pr_prompt_id, issue_prompt_id, checks_prompt_id, conflicts_prompt_id,
     changes_prompt_id, rereview_prompt_id, models, effort, plan_mode, worktree, agent_args, autopilot_outside,
-    created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    base_branch, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (owner, name) DO UPDATE SET
     agent = excluded.agent,
     profiles = excluded.profiles,
@@ -44,10 +44,11 @@ ON CONFLICT (owner, name) DO UPDATE SET
     worktree = excluded.worktree,
     agent_args = excluded.agent_args,
     autopilot_outside = excluded.autopilot_outside,
+    base_branch = excluded.base_branch,
     updated_at = excluded.updated_at
 RETURNING id, owner, name, agent, pr_prompt_id, issue_prompt_id, effort, plan_mode, worktree, created_at, updated_at,
     profiles, models, agent_args, autopilot_outside, checks_prompt_id, conflicts_prompt_id, changes_prompt_id,
-    rereview_prompt_id;
+    rereview_prompt_id, base_branch;
 
 -- name: DeleteLaunchDefaults :execrows
 -- DeleteLaunchDefaults removes an org's (name '') or a repository's launch defaults,

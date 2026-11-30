@@ -145,7 +145,8 @@ type Data struct {
 	// RepoName is the repository's name without its owner.
 	RepoName string
 
-	// DefaultBranch is the repository's default branch.
+	// DefaultBranch is the branch work starts from and pull requests open against: the
+	// repository's base branch when its launch defaults set one, else its default branch.
 	DefaultBranch string
 
 	// Remote is the clone's git remote for the repository, such as "origin", or
@@ -412,7 +413,11 @@ func cheatSheet() []Variable {
 		{Name: "Repo", Group: groupRepo, Type: typeText, Description: "The repository, as owner/name"},
 		{Name: "Owner", Group: groupRepo, Type: typeText, Description: "The repository's owner"},
 		{Name: "RepoName", Group: groupRepo, Type: typeText, Description: "The repository's name"},
-		{Name: "DefaultBranch", Group: groupRepo, Type: typeText, Description: "The repository's default branch"},
+		{
+			Name: "DefaultBranch", Group: groupRepo, Type: typeText,
+			Description: "The branch work starts from and pull requests open against: the repository's base branch " +
+				"when its launch defaults set one, else its default branch",
+		},
 		{
 			Name: "Remote", Group: groupRepo, Type: typeText,
 			Description: `The clone's remote for the repository, such as "origin", or empty without a clone`,

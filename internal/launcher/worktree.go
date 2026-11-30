@@ -9,8 +9,15 @@ import (
 	"github.com/mrz1836/nilbox/internal/item"
 )
 
-// ErrNoWorktrees is returned for a worktree launch when the Service has no WorktreeMaker.
-var ErrNoWorktrees = errors.New("worktrees are not available")
+var (
+	// ErrNoWorktrees is returned for a worktree launch when the Service has no
+	// WorktreeMaker.
+	ErrNoWorktrees = errors.New("worktrees are not available")
+
+	// ErrStartUnfetched is what a WorktreeMaker's error wraps when the branch a new
+	// worktree was to start from couldn't be fetched, and no copy of it was fetched before.
+	ErrStartUnfetched = errors.New("the branch the worktree starts from couldn't be fetched")
+)
 
 // WorktreeAction is what a launch does to give its item a worktree.
 type WorktreeAction string
@@ -47,7 +54,10 @@ type WorktreeRequest struct {
 	Kind   item.Kind
 	Number int
 
-	// DefaultBranch is the repository's default branch as GitHub reported it, or "".
+	// DefaultBranch is the branch an issue's or a task's new worktree starts from: the
+	// repository's base branch when its launch defaults set one, else its default branch
+	// as GitHub reported it, or "". A pull request's is GitHub's default branch, which its
+	// worktree, made from its head, doesn't start from.
 	DefaultBranch string
 
 	// Base is the branch a pull request merges into, as the last refresh read it, or "".
@@ -87,8 +97,9 @@ type Worktree struct {
 	Notice string
 
 	// Task is the name a repository's launch's worktree was made under, or would be, as
-	// deps-20261121-2, and DefaultBranch the default branch it starts from, as made, or as
-	// far as a plan knows it ("" when it doesn't); both "" for an item's.
+	// deps-20261121-2, and DefaultBranch the branch it starts from (the request's, else
+	// the default branch), as made, or as far as a plan knows it ("" when it doesn't);
+	// both "" for an item's.
 	Task          string
 	DefaultBranch string
 }
@@ -145,6 +156,11 @@ type WorktreePlan struct {
 
 	// Base names what a created worktree starts from, or "".
 	Base string `json:"base"`
+
+	// BaseFromSettings reports a created worktree that starts from the base branch the
+	// repository's launch defaults set (Base reads origin/develop then), rather than from
+	// GitHub's default branch.
+	BaseFromSettings bool `json:"baseFromSettings"`
 
 	// Dirty is how many files have uncommitted changes in an existing worktree, or -1
 	// when unknown.

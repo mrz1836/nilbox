@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -161,14 +162,16 @@ func (r launchItemRow) repoRef() repoRef {
 
 // promptData is what a prompt is filled in from for the item, judged by policy and
 // launched with profile by viewer, with the sensitive files its file check found (nil
-// when its files are not checked). The session facts are left for WithSession.
-func (r launchItemRow) promptData(policy trust.Policy, profile, viewer string, check *sensitive.Check) prompts.Data {
+// when its files are not checked). Its .DefaultBranch is base, the repository's base
+// branch, when that is set, else GitHub's default branch. The session facts are left for
+// WithSession.
+func (r launchItemRow) promptData(policy trust.Policy, base, profile, viewer string, check *sensitive.Check) prompts.Data {
 	isPR := r.Kind == item.KindPR
 
 	d := prompts.Data{
 		Kind: r.Kind.Noun(), IsPR: isPR, Number: r.Number, Title: r.Title, URL: r.URL,
 		Author: r.AuthorLogin, IsBot: r.author().IsBot(), Labels: strings.Join(r.Labels, ", "),
-		Repo: r.repo().String(), Owner: r.Owner, RepoName: r.Name, DefaultBranch: r.DefaultBranch,
+		Repo: r.repo().String(), Owner: r.Owner, RepoName: r.Name, DefaultBranch: cmp.Or(base, r.DefaultBranch),
 		Profile: profile, Me: viewer, OutsideContributor: r.class(policy) == trust.ClassOutside,
 	}
 
@@ -259,7 +262,7 @@ func (p promptSource) PreviewData(ctx context.Context, itemID int64) (prompts.Da
 		return prompts.Data{}, err
 	}
 
-	return row.promptData(w.policy, profile, viewer, check), nil
+	return row.promptData(w.policy, w.rules.BaseBranch(row.repo()), profile, viewer, check), nil
 }
 
 // withRoutine fills in what a routine's launch tells its prompt: the routine, what made

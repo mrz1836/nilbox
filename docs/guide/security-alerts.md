@@ -313,8 +313,10 @@ and the dialog sums them up, as *2 on your default profile, 1 on acme-org's work
 the ticked repositories launch different agents (*2 in Claude, 1 in Codex*), no agent shows
 chosen, and the model and effort stay off until you choose one, which then applies to them all.
 Each repository runs in a new worktree of its own, `sec-<what fixes it>-<date>` (such as
-`sec-net-20261128`), off its freshly fetched default branch, and opens its own pull request;
-your clones aren't touched. **Preview** shows exactly what the first ticked repository with a
+`sec-net-20261128`), off its freshly fetched default branch, or its
+[base branch](launch-defaults.md#a-repositorys-base-branch) when its launch defaults set one, and
+opens its own pull request against that branch; your clones aren't touched. Whether a clone is
+current, and the blast radius, still go by GitHub's default branch, where the alerts are. **Preview** shows exactly what the first ticked repository with a
 clone would run. Settings for security fixes alone (a model, an effort, plan mode) go on the
 prompt's own [launch settings](prompts.md#launch-settings).
 

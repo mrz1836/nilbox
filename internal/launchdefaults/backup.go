@@ -254,6 +254,7 @@ func cleanKept(k Kept) (Kept, []string, bool) {
 	trimPrompts(&k)
 
 	k.AutopilotOutside, notes = cleanOutside(where, k.AutopilotOutside, notes)
+	k.BaseBranch, notes = cleanBaseBranch(where, k.Name, k.BaseBranch, notes)
 
 	return k, notes, true
 }
@@ -283,6 +284,17 @@ func cleanOutside(where string, o Outside, notes []string) (Outside, []string) {
 	return OutsideInherit, append(notes, fmt.Sprintf(
 		"%s: whether Autopilot acts on outside contributors' items, %q, was left out.", where, o,
 	))
+}
+
+// cleanBaseBranch returns a kept base branch as this build stores it, "" for one it would
+// refuse (a name git wouldn't take, or one on an org's row, name ""), and notes with a note
+// added when it left one out.
+func cleanBaseBranch(where, name, branch string, notes []string) (string, []string) {
+	if branch = strings.TrimSpace(branch); checkBaseBranch(name, branch) == "" {
+		return branch, notes
+	}
+
+	return "", append(notes, fmt.Sprintf("%s: its base branch, %q, was left out.", where, branch))
 }
 
 // dropped notes each of an agent's settings what that was in given and left out of kept.

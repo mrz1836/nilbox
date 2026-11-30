@@ -648,4 +648,6 @@ func TestInputEmpty(t *testing.T) {
 	assert.False(t, launchdefaults.Input{Owner: acme, ConflictsPromptID: &id}.Empty())
 	assert.False(t, launchdefaults.Input{Owner: acme, ChangesPromptID: &id}.Empty())
 	assert.False(t, launchdefaults.Input{Owner: acme, RereviewPromptID: &id}.Empty())
+	assert.False(t, launchdefaults.Input{Owner: acme, Name: "example-repo", BaseBranch: "develop"}.Empty(),
+		"a row that sets only a base branch is kept")
 }

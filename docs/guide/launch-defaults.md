@@ -5,7 +5,8 @@
 **Settings → Repositories → Launch defaults** sets what launches use for an org's repositories,
 or for one repository: the coding agent; a profile, a model, and extra flags for each agent; the
 default prompt for pull requests, for issues, and for each situation a pull request can be in
-(below); and the effort, plan mode, and worktree, which every agent shares. Each value can also
+(below); and the effort, plan mode, and worktree, which every agent shares. A repository can also
+set its [base branch](#a-repositorys-base-branch), where its new work starts. Each value can also
 inherit, and the form shows what it inherits and from where. The per-agent values sit on a tab per agent, so a repository can launch on your work
 account with either agent. The launch menu's **Save these choices as the default for** saves its
 choices for the repository or the whole org in one click, and says when a saved choice won't
@@ -53,6 +54,49 @@ next layer's first word as its value. Each agent reserves its own flags:
   `review`, `resume`, `apply`, and the rest), which would run that command instead of a
   session, without the launch's sandbox. Other overrides, such as `-c model_verbosity=low`, and
   `-p` (a Codex config profile) are fine.
+
+## A repository's base branch
+
+Most repositories work on, and open pull requests against, GitHub's default branch (`main` or
+`master`). Some run a long-lived integration branch instead: work lands on `develop`, say, and
+`develop` is merged into `main` for a release. For such a repository, set **Base branch** in its
+launch defaults (open **Edit** on the repository's row, or **Add defaults** for
+`acme-org/example-repo`). Leave it empty, its placeholder *GitHub's default*, and nothing changes.
+
+It is a repository's setting alone: an org's form has no such field, and a repository never
+inherits one from its org. The value must be a branch name git would take, such as `develop` or
+`release/next`; the form says so when it isn't. The row's summary shows it as a chip, `base: develop`.
+
+With a base branch set, Nilbox uses it in place of the default branch wherever new work starts:
+
+| Follows the base branch | Stays on GitHub's default branch |
+|---|---|
+| The new worktree of an issue, a [dependency upgrade](deps.md), and a [security fix](security-alerts.md): each is made from `origin/develop`, fetched first | The [Release](release.md) page, and the release offered after a merge |
+| The pull request those open: the starters run `gh pr create --base develop`, and *Work on an issue* says to open its pull request against it | The [Security](security-alerts.md) tab: whether a clone is current, the blast radius, and how an alert closes |
+| The prompts' `.DefaultBranch`, so your own prompts name it too | [Repo scripts](repo-scripts.md)' `NILBOX_DEFAULT_BRANCH`, and their trust question |
+| The [Deps](deps.md) page's versions, read at `origin/develop` | A pull request's own launch, which starts at its head and has a base of its own |
+
+Where you see it:
+
+- **Upgrade dependencies** says *Runs in a new worktree, deps-20261121, off origin/develop, this
+  repository's base branch*, with **Change**, which opens **Settings → Repositories**.
+- **Preview** in a launch menu, and the Security tab's **Fix**, say *Creates … from origin/develop,
+  this repository's base branch*.
+- The Deps page's row notes **base branch**. A clone that hasn't fetched `origin/develop` yet is
+  read at its default branch instead, noted **base branch not fetched**; the upgrade's worktree
+  still fetches `develop` before it starts.
+- A launch whose base branch can't be fetched, and was never fetched before, fails with *Couldn't
+  fetch origin/develop. This repository's base branch is set to develop in Settings → Repositories →
+  Launch defaults.* Check the name, or that the branch is still on GitHub.
+
+An issue's worktree made before you set the base branch is resumed as it is, from where it started.
+
+The worktree drawer's *Behind origin/master*, and the branch cleanup's protection of a remote's
+default branch, still go by origin's own default branch. Add the base branch to **Settings →
+Worktrees → protected branches**, so that cleaning up merged branches never offers it.
+
+Backups and the copy beside the database keep the base branch, and a backup from an older version,
+which has none, leaves it empty.
 
 ## A situation's prompt
 

@@ -264,14 +264,14 @@ func (m *fakeMaker) answer(req WorktreeRequest) Worktree {
 	} else if req.Kind == item.KindPR {
 		wt.Base = "the pull request's head"
 	} else {
-		wt.Base = req.Remote + "/main"
+		wt.Base = req.Remote + "/" + cmp.Or(req.DefaultBranch, "main")
 	}
 
 	return wt
 }
 
 // taskAnswer is what the fake would make for a task: a new worktree beside the clone, from
-// the default branch the request names or else main, under the first of its base,
+// the branch the request names or else main, under the first of its base,
 // <base>-2, <base>-3, and on, with no folder yet.
 func (m *fakeMaker) taskAnswer(req WorktreeRequest) Worktree {
 	root := filepath.Dir(worktreeOf(WorktreeRequest{Clone: req.Clone, Kind: item.KindPR, Number: 1}))
@@ -286,8 +286,9 @@ func (m *fakeMaker) taskAnswer(req WorktreeRequest) Worktree {
 	}
 
 	return Worktree{
-		Path: filepath.Join(root, name), Branch: "worktree-" + name, Action: WorktreeCreate, Base: req.Remote + "/main",
-		Notice: m.notice, Task: name, DefaultBranch: cmp.Or(req.DefaultBranch, "main"),
+		Path: filepath.Join(root, name), Branch: "worktree-" + name, Action: WorktreeCreate,
+		Base: req.Remote + "/" + cmp.Or(req.DefaultBranch, "main"), Notice: m.notice, Task: name,
+		DefaultBranch: cmp.Or(req.DefaultBranch, "main"),
 	}
 }
 

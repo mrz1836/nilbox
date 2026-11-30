@@ -17,6 +17,7 @@ function plan(overrides: Partial<WorktreePlan> = {}): WorktreePlan {
     branch: 'worktree-pr-7',
     action: 'create',
     base: 'the pull request’s head',
+    baseFromSettings: false,
     dirty: 0,
     ...overrides,
   }
@@ -35,6 +36,15 @@ describe('worktreeLine', () => {
       'Takes over ~/projects/example-repo/.claude/worktrees/pr-7',
     )
     expect(worktreeLine(plan({ action: 'resume' }))).toBe('Resumes ~/projects/.app/worktrees/example-repo/pr-7')
+  })
+
+  it('says when a new worktree starts from the repository’s base branch', () => {
+    const task = plan({ path: '~/projects/.app/worktrees/example-repo/issue-3', base: 'origin/develop' })
+
+    expect(worktreeLine({ ...task, baseFromSettings: true })).toBe(
+      'Creates ~/projects/.app/worktrees/example-repo/issue-3 from origin/develop, this repository’s base branch',
+    )
+    expect(worktreeLine(task)).toBe('Creates ~/projects/.app/worktrees/example-repo/issue-3 from origin/develop')
   })
 
   it('counts the uncommitted files in a worktree it reuses', () => {

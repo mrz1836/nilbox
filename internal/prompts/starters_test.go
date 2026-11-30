@@ -64,7 +64,9 @@ func starterTemplate(t *testing.T, key string) *Template {
 }
 
 // TestStarterGoldens pins the review and work-on-issue starters to the launcher's
-// original prompts, byte for byte, so launches render exactly as before. Each case's
+// original prompts, byte for byte, so launches render exactly as before, but for the pull
+// request work on an issue opens against the branch it starts from, when that is known
+// (the last case). Each case's
 // expected prompt is its golden file under testdata. After a deliberate change to a
 // starter, rewrite them with go test ./internal/prompts -run TestStarterGoldens -update,
 // and review the diff.
@@ -77,6 +79,9 @@ func TestStarterGoldens(t *testing.T) {
 	worktreeIssue := issueData()
 	worktreeIssue.InWorktree = true
 
+	baseIssue := worktreeIssue
+	baseIssue.DefaultBranch = "develop"
+
 	tests := []struct {
 		name    string
 		starter string
@@ -86,6 +91,7 @@ func TestStarterGoldens(t *testing.T) {
 		{name: "review PR in a worktree at the head", starter: StarterReviewPR, data: headPR},
 		{name: "work on issue in the clone", starter: StarterWorkOnIssue, data: issueData()},
 		{name: "work on issue in a worktree", starter: StarterWorkOnIssue, data: worktreeIssue},
+		{name: "work on issue from a base branch", starter: StarterWorkOnIssue, data: baseIssue},
 	}
 
 	for _, tt := range tests {
@@ -105,6 +111,33 @@ func TestStarterGoldens(t *testing.T) {
 			assert.Equal(t, string(want), got)
 		})
 	}
+}
+
+// TestWorkOnIssueNamesOnlyAPlainBase checks that work on an issue names the branch its pull
+// request opens against only when shellquote leaves it as it is, and says nothing of the
+// base otherwise, so gh opens the pull request against the default branch itself.
+func TestWorkOnIssueNamesOnlyAPlainBase(t *testing.T) {
+	t.Parallel()
+
+	tmpl := starterTemplate(t, StarterWorkOnIssue)
+
+	for _, branch := range []string{"", "release branch", "main`id`", "ma\u00efn", "~main", "=main"} {
+		data := issueData()
+		data.DefaultBranch = branch
+
+		out, err := tmpl.Render(data)
+		require.NoError(t, err)
+		assert.NotContains(t, out, "gh pr create", "%q is never named", branch)
+		assert.NotContains(t, out, "If you open a pull request", branch)
+	}
+
+	data := issueData()
+	data.DefaultBranch = "release/2.x"
+
+	out, err := tmpl.Render(data)
+	require.NoError(t, err)
+	assert.Contains(t, out, "If you open a pull request, open it against release/2.x with "+
+		"`gh pr create --repo acme-org/example-repo --base release/2.x`.\n")
 }
 
 func TestStarterReviewIsWorktreeAware(t *testing.T) {
@@ -835,6 +868,15 @@ func TestEarlierStarterTextsAreAsShipped(t *testing.T) {
 			"dedd6bd89c91000fe065776b76e828d1acc2587eb9d55c624435b1a4fc9b700d",
 			"8dbdd2caec8ad756463ed0c89fa1c9097fda47285eb80970825b632c412ee1fe",
 		},
+
+		// The texts from before a repository could set a base branch: each named the
+		// default branch in words, and the issue's said nothing of its pull request's base.
+		StarterWorkOnIssue:        {"d3c2ab28bb90568372e203583161029bc4e1dfba595341722ad8fe64ef3bdfac"},
+		StarterDepsMinor:          {"89e6bc285d60515b14a242758abff081939e17d0f42e2a54fb503f7310b21a31"},
+		StarterDepsMajor:          {"ff80ed92f5292a2102ae4edbf2685a224bb00f08fec6a049487d27aa383e7555"},
+		StarterFixSecurityAlert:   {"2b78a912ce462bfe1fa614aaff26c553a45e709f63e4c575baccca01312d6e90"},
+		StarterFixCodeScanning:    {"56ec72f9943f8b56f7e2ab6c515d8f0b444e35852d8f159cf0639dc273c0fd0c"},
+		StarterRemoveLeakedSecret: {"51299a4577709d85d45558afb5f9de6031844326f3ca6bfdbc78c949cd8c50c4"},
 	}
 
 	got := map[string][]string{}

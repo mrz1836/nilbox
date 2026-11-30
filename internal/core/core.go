@@ -832,7 +832,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// follower is filled in once Autopilot's service is built, below.
 	routineFollows := &routineFollow{logger: logger}
 	repoScripts := newScripts(pool, opts, logger, deps, inboxStore, func(ctx context.Context) { routineFollows.follow(ctx) })
-	depsPage := newManifests(pool, opts, logger, deps, inboxStore)
+	depsPage := newManifests(pool, opts, logger, deps, inboxStore, depsBases{store: defaultsStore})
 
 	// What reads the inbox, the running checks, the Release page's running checks, and the
 	// worktrees again on its own does so as often as the settings say, and works its next
@@ -1218,15 +1218,16 @@ func newScripts(pool *sql.DB, opts Options, logger *slog.Logger, deps hookDeps, 
 
 // newManifests builds the Deps page's service over the same clones and read-only git as
 // the Hooks page's: the pinned and muted repositories Release reads, the default branches
-// the inbox stored, the terminal the runs open in for a row's Open in terminal, and Finder
+// the inbox stored, the base branches the launch defaults set (bases), the terminal the runs open in for a row's Open in terminal, and Finder
 // for a manifest's Reveal in Finder, and the database it keeps the repositories marked up to
 // date in. It reads every clone from its own git objects alone, so it needs no runner, lock,
 // or shell environment beyond git's.
 func newManifests(pool *sql.DB, opts Options, logger *slog.Logger, deps hookDeps, branches manifests.DefaultBranches,
+	bases manifests.BaseBranches,
 ) *manifests.Service {
 	return manifests.NewService(manifests.Config{
 		Clones: hooksClones{settings: deps.settings, home: opts.Home, git: deps.runner, reader: deps.locations},
-		Git:    deps.git, Rules: releaseRules{prefs: prefsstore.New(pool, opts.Clock)}, Branches: branches,
+		Git:    deps.git, Rules: releaseRules{prefs: prefsstore.New(pool, opts.Clock)}, Branches: branches, Bases: bases,
 		Terminal: &worktreeTerminal{opener: deps.terminal}, Reveal: revealer(deps.runner), DB: pool, Home: opts.Home,
 		Clock: opts.Clock, Events: opts.Events, Logger: logger,
 	})

@@ -72,6 +72,10 @@ var (
 	// cannot be found.
 	ErrNoDefaultBranch = errors.New("the repository's default branch could not be found")
 
+	// ErrStartUnfetched is returned when the branch an issue's or a task's new worktree
+	// starts from couldn't be fetched, and no copy of it was fetched before.
+	ErrStartUnfetched = errors.New("the branch the worktree starts from could not be fetched")
+
 	// ErrHeadMoved is returned when a pull request's head fetched for its new worktree is
 	// not the commit whose files the launch checked.
 	ErrHeadMoved = errors.New("the pull request's head moved after its files were checked")
@@ -123,8 +127,10 @@ type EnsureRequest struct {
 	Kind   item.Kind
 	Number int
 
-	// DefaultBranch is the repository's default branch as GitHub reports it, or "". An
-	// issue's worktree starts from it.
+	// DefaultBranch is the branch an issue's or a task's new worktree starts from, or "":
+	// the repository's base branch when its launch defaults set one, else its default
+	// branch as GitHub reports it. With "", the worktree starts from the default branch
+	// the clone last learned from its remote, else the one the remote names now.
 	DefaultBranch string
 
 	// Base is the branch a pull request merges into, or "". Ensure fetches it into its
@@ -140,7 +146,7 @@ type EnsureRequest struct {
 	// Task asks, in place of an item's worktree, for a new worktree for a task on the
 	// repository itself, such as an upgrade of its dependencies or a fix of a security
 	// alert: its base name, as in deps-20261121 or sec-net-20261121 (taskBase). A task request has no Kind, Number, Base, or Head. Its
-	// worktree is made every time, from the repository's default branch, under the first
+	// worktree is made every time, from DefaultBranch (see there), under the first
 	// free name of the base, <base>-2, <base>-3, and on (freeTaskName), and never resumed,
 	// adopted, attached, or recorded: one reused could build on commits a merged pull
 	// request already took. Pushed under its own branch's name, it is related to its pull
@@ -178,9 +184,9 @@ type Ensured struct {
 	// first free name past it, as deps-20261121-2; "" for an item's.
 	Task string
 
-	// DefaultBranch is the default branch a task's worktree starts from: as Ensure fetched
-	// it, or, for Plan, which asks no remote, the request's or the one the clone last
-	// learned from its remote's HEAD, "" when it knows neither; "" for an item's.
+	// DefaultBranch is the branch a task's worktree starts from: as Ensure fetched it, or,
+	// for Plan, which asks no remote, the request's or the one the clone last learned from
+	// its remote's HEAD, "" when it knows neither; "" for an item's.
 	DefaultBranch string
 }
 
@@ -231,8 +237,9 @@ func (m *Maker) Plan(ctx context.Context, req EnsureRequest) (Ensured, error) {
 //     commit on it and never moving it;
 //  4. for a pull request, its head fetched from the item's remote into the item's branch,
 //     and a worktree added on it;
-//  5. for an issue, the repository's default branch fetched, and a worktree added on a
-//     new item's branch from it.
+//  5. for an issue, the branch it starts from (DefaultBranch: the repository's base
+//     branch, else its default branch) fetched, and a worktree added on a new item's
+//     branch from it.
 //
 // Entries whose directories are gone are pruned first. When the worktree's directory is
 // taken by something git does not know, git's entries are pruned and the add is tried
@@ -673,9 +680,11 @@ func (m *Maker) verifyHead(ctx context.Context, g git, req EnsureRequest, branch
 	)
 }
 
-// fetchDefault fetches the default branch of the item's repository from its remote and
+// fetchDefault fetches the branch an issue's or a task's worktree starts from, the
+// request's DefaultBranch, else the repository's default branch, from its remote and
 // returns its remote-tracking ref. When the fetch fails but an earlier fetch left the ref,
-// it starts from that, with a notice saying so.
+// it starts from that, with a notice saying so; with no such ref, the error is
+// ErrStartUnfetched.
 func (m *Maker) fetchDefault(ctx context.Context, g git, req EnsureRequest) (string, string, error) {
 	branch, err := m.defaultBranch(ctx, g, req)
 	if err != nil {
@@ -698,7 +707,7 @@ func (m *Maker) fetchDefault(ctx context.Context, g git, req EnsureRequest) (str
 	}
 
 	return "", "", uierr.New(fmt.Sprintf("Couldn't fetch %s/%s.", remote, branch)+extra,
-		fmt.Errorf("fetch %s/%s: %w", remote, branch, cause))
+		fmt.Errorf("%w: fetch %s/%s: %w", ErrStartUnfetched, remote, branch, cause))
 }
 
 // remoteWhy works out what a guarded command that failed adds to the sentence that says
