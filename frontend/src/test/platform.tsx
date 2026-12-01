@@ -514,6 +514,7 @@ function answers(subscribe: Loose<Platform['on']>): { [K in keyof Platform]: Loo
     setDefaultProfile: (agent, name) => stored({ defaultProfiles: { ...settings().defaultProfiles, [agent]: name } }),
     setWorktreeDefault: (worktreeDefault) => stored({ worktreeDefault }),
     setWorktreeAutoCleanup: (worktreeAutoCleanup) => stored({ worktreeAutoCleanup }),
+    setWorktreeReviewCleanup: (worktreeReviewCleanup) => stored({ worktreeReviewCleanup }),
     setFollowSessions: (followSessions) => stored({ followSessions }),
     setCodexEffort: (codexEffort) => stored({ codexEffort }),
     setCodexFast: (codexFast) => stored({ codexFast }),

@@ -2,6 +2,7 @@ package worktrees
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -489,4 +490,163 @@ func TestSweeperSurvivesAPanicAndLogsFailures(t *testing.T) {
 	svc := NewService(Config{Settings: fakeSettings{err: errFakeSettings}, Git: execpath.Exec{}, Logger: logger})
 	require.ErrorIs(t, svc.sweepOnce(t.Context()), errFakeSettings)
 	assert.Equal(t, uierr.Message(errFakeSettings), svc.LastSweep().Error)
+}
+
+// reviewFixture is a clone with agent worktrees of open pull requests the user reviewed,
+// or not, around the latest session the app launched in each, and one of a pull request
+// closed without merging.
+type reviewFixture struct {
+	repo     string
+	gh       *fakeGitHub
+	launches *fakeLaunches
+
+	reviewed, reviewedEarlier, reviewedDirty, reviewedUnpushed, reviewedUnlaunched, closed string
+}
+
+// reviewedPR is an open pull request's state on GitHub whose head is head, and which the
+// user approved or requested changes on at at.
+func reviewedPR(head string, at time.Time) ItemState {
+	s := pr(ItemOpen, head)
+	s.ReviewedAt = at
+
+	return s
+}
+
+// newReviewFixture makes the review fixture's worktrees in a fresh clone of the env.
+func newReviewFixture(t *testing.T, e *env) *reviewFixture {
+	t.Helper()
+
+	f := &reviewFixture{repo: e.newGitHubRepo(t, "example-repo"), gh: &fakeGitHub{}, launches: &fakeLaunches{}}
+	after, before := listedAt().Add(5*time.Minute), listedAt().Add(-time.Hour)
+
+	var head string
+
+	// launched makes the agent worktree name for pull request number, records the app's
+	// launch there at listedAt, and pushes its head unless kept is set.
+	launched := func(name string, number int, kept bool) (string, string) {
+		path, made := agentWorktree(t, f.repo, name)
+		if !kept {
+			pushed(t, f.repo, name, made)
+		}
+
+		f.launches.records = append(f.launches.records, launchOf(f.repo, name, item.KindPR, number))
+
+		return path, made
+	}
+
+	// Reviewed after the latest session started, and holds nothing: finished.
+	f.reviewed, head = launched("pr-1", 1, false)
+	f.gh.set("example-repo", 1, reviewedPR(head, after))
+
+	// Reviewed before the latest session started, as when it is reviewed again: open.
+	f.reviewedEarlier, head = launched("pr-2", 2, false)
+	f.gh.set("example-repo", 2, reviewedPR(head, before))
+
+	// Reviewed, but it holds uncommitted changes: open, never "needs a look".
+	f.reviewedDirty, head = launched("pr-3", 3, false)
+	dirty(t, f.reviewedDirty)
+	f.gh.set("example-repo", 3, reviewedPR(head, after))
+
+	// Reviewed, but its commit isn't on GitHub, nor the pull request's head: open.
+	f.reviewedUnpushed, _ = launched("pr-4", 4, true)
+	f.gh.set("example-repo", 4, reviewedPR("a different head", after))
+
+	// Reviewed, but the app launched no session there: open.
+	f.reviewedUnlaunched, head = agentWorktree(t, f.repo, "pr-5")
+	pushed(t, f.repo, "pr-5", head)
+	f.gh.set("example-repo", 5, reviewedPR(head, after))
+
+	// Closed without merging, and holds nothing: finished.
+	f.closed, head = launched("pr-6", 6, false)
+	f.gh.set("example-repo", 6, pr(ItemClosed, head))
+
+	return f
+}
+
+// stagesOf lists svc's worktrees and returns each linked one's stage and whether its item
+// counts as reviewed, by its folder's name.
+func stagesOf(t *testing.T, svc *Service) map[string]string {
+	t.Helper()
+
+	snap, err := svc.List(t.Context())
+	require.NoError(t, err)
+
+	out := map[string]string{}
+
+	for _, wt := range rows(snap.Repos) {
+		if wt.Item != nil {
+			out[filepath.Base(wt.Path)] = fmt.Sprintf("%s reviewed=%t", wt.Stage, wt.Item.Reviewed)
+		}
+	}
+
+	return out
+}
+
+func TestReviewedPullRequestsWorktreesAreFinishedWhileCleanupAfterReviewingIsOn(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t)
+	f := newReviewFixture(t, e)
+
+	assert.Equal(t, map[string]string{
+		"pr-1": "finished reviewed=true",
+		"pr-2": "active reviewed=false",
+		"pr-3": "active reviewed=true",
+		"pr-4": "active reviewed=true",
+		"pr-5": "active reviewed=false",
+		"pr-6": "finished reviewed=false",
+	}, stagesOf(t, e.linked(linkDeps{gh: f.gh, launches: f.launches, reviews: true})))
+
+	assert.Equal(t, map[string]string{
+		"pr-1": "active reviewed=false",
+		"pr-2": "active reviewed=false",
+		"pr-3": "active reviewed=false",
+		"pr-4": "active reviewed=false",
+		"pr-5": "active reviewed=false",
+		"pr-6": "finished reviewed=false",
+	}, stagesOf(t, e.linked(linkDeps{gh: f.gh, launches: f.launches})), "with the setting off, an open pull request is open")
+}
+
+func TestSweepCleansUpReviewedPullRequestsWithCleanupAfterReviewingAlone(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t)
+	f := newReviewFixture(t, e)
+	svc := e.linked(linkDeps{gh: f.gh, launches: f.launches, reviews: true})
+
+	report := svc.Sweep(t.Context())
+
+	assert.True(t, report.Enabled, "cleanup after reviewing is automatic cleanup too")
+	assert.Empty(t, report.Failed)
+	require.Len(t, report.Cleaned, 1)
+	assert.Equal(t, "acme-org/example-repo#1", report.Cleaned[0].Item)
+	assert.Equal(t, 1, report.Leftover, "pr-6, closed, is finished but left while cleanup after merging is off")
+
+	paths := gitWorktreePaths(t, f.repo)
+	assert.NotContains(t, paths, resolvedPath(f.reviewed))
+
+	for _, kept := range []string{f.reviewedEarlier, f.reviewedDirty, f.reviewedUnpushed, f.reviewedUnlaunched, f.closed} {
+		assert.Contains(t, paths, resolvedPath(kept))
+	}
+
+	assert.NotContains(t, branches(t, f.repo), "worktree-pr-1", "its own branch went with it, every commit on GitHub")
+	assert.Contains(t, f.launches.forgotten, "example-repo/pr-1", "its record went with it, so a later review makes a new worktree")
+}
+
+func TestSweepCleansUpClosedPullRequestsAfterMergingAlone(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t)
+	f := newReviewFixture(t, e)
+	svc := e.linked(linkDeps{gh: f.gh, launches: f.launches, auto: true})
+
+	report := svc.Sweep(t.Context())
+
+	assert.Empty(t, report.Failed)
+	require.Len(t, report.Cleaned, 1)
+	assert.Equal(t, "acme-org/example-repo#6", report.Cleaned[0].Item, "a pull request closed without merging is done too")
+
+	paths := gitWorktreePaths(t, f.repo)
+	assert.NotContains(t, paths, resolvedPath(f.closed))
+	assert.Contains(t, paths, resolvedPath(f.reviewed), "a reviewed pull request is open while cleanup after reviewing is off")
 }

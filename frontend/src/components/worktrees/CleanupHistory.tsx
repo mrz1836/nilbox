@@ -42,8 +42,13 @@ function DoneMark({ item }: { item: LinkedItem | null }) {
   return item.state === 'merged' ? <MergeIcon className={icon} /> : <PullRequestIcon className={icon} />
 }
 
-// howWords say who cleaned a worktree up: the app, after its pull request merged or its
-// issue closed, or the user.
+// afterWords say what the automatic cleanup of a worktree came after: its pull request's
+// merge, its pull request's or issue's close, or, for a pull request still open, the
+// user's review of it.
+const afterWords: Readonly<Record<LinkedItem['state'], string>> = { merged: 'merge', closed: 'close', open: 'review' }
+
+// howWords say who cleaned a worktree up: the app, after its pull request merged, closed,
+// or got the user's review, or its issue closed, or the user.
 function howWords(cleanup: WorktreeCleanup): string {
   if (!cleanup.automatic) {
     return 'by you'
@@ -51,7 +56,7 @@ function howWords(cleanup: WorktreeCleanup): string {
 
   const { item } = cleanup
 
-  return `automatic · after ${item === null ? 'it finished' : item.kind === 'pr' ? 'merge' : 'close'}`
+  return `automatic · after ${item === null ? 'it finished' : item.kind === 'pr' ? afterWords[item.state] : 'close'}`
 }
 
 // CleanupLine is one cleaned-up worktree: where it was, what it was for, who cleaned it up,

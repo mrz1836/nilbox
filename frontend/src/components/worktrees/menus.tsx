@@ -244,7 +244,7 @@ export function cleanupMenuItems(o: CleanupMenuOptions): MenuItem[] {
       label: 'Clean up finished…',
       icon: <CheckIcon className={icon} />,
       disabled: true,
-      note: 'None is finished: no worktree whose pull request merged or issue closed has all its work on GitHub',
+      note: 'None is finished: no worktree whose pull request or issue is done, or that you reviewed, has all its work on GitHub',
     })
   }
 

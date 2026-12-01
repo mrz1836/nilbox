@@ -9,7 +9,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/mrz1836/nilbox/internal/branchrules"
 	"github.com/mrz1836/nilbox/internal/clock"
 	"github.com/mrz1836/nilbox/internal/clonelock"
 	"github.com/mrz1836/nilbox/internal/event"
@@ -26,14 +25,15 @@ import (
 const DefaultSweepInterval = 5 * time.Minute
 
 // Sweep checks the worktrees made for pull requests and issues and, when automatic
-// cleanup is on, cleans up each finished one whose pull request merged or whose issue
-// closed (see autoCleanable for which count), and that no running process works in; when
-// the processes cannot be listed, it cleans up none. It never lists every clone: it looks
-// only in clones with worktrees the app or Claude Code made, or with records, so it is
-// cheap to run on a timer. It also checks the records against git (see reconcile), and
-// counts the linked worktrees of every clone from their git directories, again without
-// running git. The report is kept for LastSweep, and an event.WorktreesUpdated is emitted when a
-// worktree was removed or either count changed.
+// cleanup is on, cleans up each finished one whose pull request merged or closed, or whose
+// issue closed, and, when Clean up after reviewing is on, each whose pull request the user
+// reviewed (see autoCleanable and sweepTakes for which count), that no running process
+// works in; when the processes cannot be listed, it cleans up none. It never lists every
+// clone: it looks only in clones with worktrees the app or Claude Code made, or with
+// records, so it is cheap to run on a timer. It also checks the records against git (see
+// reconcile), and counts the linked worktrees of every clone from their git directories,
+// again without running git. The report is kept for LastSweep, and an
+// event.WorktreesUpdated is emitted when a worktree was removed or either count changed.
 func (s *Service) Sweep(ctx context.Context) SweepReport {
 	report, _ := s.sweepAndKeep(ctx) // the report says what failed, as the user is told
 
@@ -122,8 +122,8 @@ func (s *Service) sweep(ctx context.Context) (SweepReport, error) {
 	// A location that can't be read lists no clones: their records still bring them in.
 	found, _ := roots.Clones(ctx)
 
-	report.Enabled = prefs.AutoCleanup
-	err = s.sweepAgentWork(ctx, g, roots, found, prefs.Branches, &report)
+	report.Enabled = prefs.AutoCleanup || prefs.ReviewCleanup
+	err = s.sweepAgentWork(ctx, g, roots, found, prefs, &report)
 
 	// Counted last, so the worktrees the sweep removed are not.
 	report.WorktreeCount = countWorktrees(found.Dirs)
@@ -136,7 +136,7 @@ func (s *Service) sweep(ctx context.Context) (SweepReport, error) {
 // returns the error that stopped it before it could clean up anything, which it also
 // words in the report.
 func (s *Service) sweepAgentWork(ctx context.Context, g git, roots localrepos.Roots, found localrepos.Found,
-	rules branchrules.Rules, report *SweepReport,
+	prefs SweepSettings, report *SweepReport,
 ) error {
 	records := s.records(ctx)
 
@@ -148,7 +148,7 @@ func (s *Service) sweepAgentWork(ctx context.Context, g git, roots localrepos.Ro
 		return nil
 	}
 
-	snap, err := s.assessClones(ctx, g, roots, clones, records, rules, nil)
+	snap, err := s.assessClones(ctx, g, roots, clones, records, prefs, nil)
 	if err != nil {
 		report.Error = uierr.Message(err)
 
@@ -165,7 +165,7 @@ func (s *Service) sweepAgentWork(ctx context.Context, g git, roots localrepos.Ro
 	}
 
 	for repo, wt := range rows(snap.Repos) {
-		s.sweepRow(ctx, g, repo.Path, *wt, !snap.SessionsUnknown && !skipped[repo.Path], rules, report)
+		s.sweepRow(ctx, g, repo.Path, *wt, !snap.SessionsUnknown && !skipped[repo.Path], prefs, report)
 	}
 
 	return nil
@@ -176,10 +176,10 @@ func (s *Service) sweepAgentWork(ctx context.Context, g git, roots localrepos.Ro
 // using the clone; the sweep removes nothing then. A run that takes the clone meanwhile
 // skips the worktree rather than fail it: the next sweep tries again.
 func (s *Service) sweepRow(ctx context.Context, g git, repoPath string, wt Worktree, mayRemove bool,
-	rules branchrules.Rules, report *SweepReport,
+	prefs SweepSettings, report *SweepReport,
 ) {
-	if report.Enabled && mayRemove && autoCleanable(wt) && ctx.Err() == nil {
-		res, err := s.cleanUpRow(ctx, g, repoPath, wt, true, defaultBranches(wt, rules))
+	if mayRemove && sweepTakes(wt, prefs) && ctx.Err() == nil {
+		res, err := s.cleanUpRow(ctx, g, repoPath, wt, true, defaultBranches(wt, prefs.Branches))
 
 		switch busy, isBusy := errors.AsType[*clonelock.BusyError](err); {
 		case res.Removed:
@@ -196,6 +196,21 @@ func (s *Service) sweepRow(ctx context.Context, g git, repoPath string, wt Workt
 	if wt.CanCleanUp || wt.Stage == StageNeedsReview {
 		report.Leftover++
 	}
+}
+
+// sweepTakes reports a worktree the sweep cleans up, as the user's settings say: one whose
+// pull request they reviewed while Clean up after reviewing is on (LinkedItem.Reviewed is
+// set only then), and any other autoCleanable one while Clean up after merging is on.
+func sweepTakes(wt Worktree, prefs SweepSettings) bool {
+	if !autoCleanable(wt) {
+		return false
+	}
+
+	if wt.Item.Reviewed {
+		return prefs.ReviewCleanup
+	}
+
+	return prefs.AutoCleanup
 }
 
 // sweepClones lists the clones worth checking: those the locations found with worktrees

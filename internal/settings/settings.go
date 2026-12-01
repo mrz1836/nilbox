@@ -60,8 +60,14 @@ const (
 	KeyWorktreeDefault = "launch.worktree"
 
 	// KeyWorktreeAutoCleanup is whether a worktree is cleaned up on its own once its pull
-	// request merges or its issue closes (see the worktrees package for what is checked).
+	// request merges or closes, or its issue closes (see the worktrees package for what is
+	// checked).
 	KeyWorktreeAutoCleanup = "worktrees.autoCleanup"
+
+	// KeyWorktreeReviewCleanup is whether an open pull request's worktree is cleaned up on
+	// its own once the user approved it or requested changes after the latest session
+	// launched there (see the worktrees package for what is checked).
+	KeyWorktreeReviewCleanup = "worktrees.reviewCleanup"
 
 	// KeyTerminal is the terminal app launches open in.
 	KeyTerminal = "launch.terminal"
@@ -112,6 +118,7 @@ const (
 	DefaultProfile         = profiles.DefaultName
 	DefaultWorktreeDefault = true
 	DefaultAutoCleanup     = true
+	DefaultReviewCleanup   = true
 	DefaultTerminal        = TerminalITerm2
 	DefaultCloneRoot       = "~/projects"
 	DefaultFollowSessions  = true
@@ -145,8 +152,13 @@ type Settings struct {
 	WorktreeDefault bool `json:"worktreeDefault"`
 
 	// WorktreeAutoCleanup cleans up a finished worktree on its own once its pull request
-	// merges or its issue closes.
+	// merges or closes, or its issue closes.
 	WorktreeAutoCleanup bool `json:"worktreeAutoCleanup"`
+
+	// WorktreeReviewCleanup counts an open pull request's worktree as finished once the
+	// user approved it or requested changes after the latest session launched there, and
+	// cleans it up on its own then.
+	WorktreeReviewCleanup bool `json:"worktreeReviewCleanup"`
 
 	// Terminal is TerminalITerm2, TerminalWarp, or TerminalApp.
 	Terminal terminal.ID `json:"terminal"`
@@ -568,6 +580,12 @@ func (s *Service) SetWorktreeAutoCleanup(ctx context.Context, on bool) (Settings
 	return s.save(ctx, setting(KeyWorktreeAutoCleanup, prefval.EncodeBool(on)))
 }
 
+// SetWorktreeReviewCleanup stores whether the worktree of a pull request the user
+// reviewed is cleaned up on its own, and returns the settings with it.
+func (s *Service) SetWorktreeReviewCleanup(ctx context.Context, on bool) (Settings, error) {
+	return s.save(ctx, setting(KeyWorktreeReviewCleanup, prefval.EncodeBool(on)))
+}
+
 // SetBranchRules stores the rules for deleting local branches, and returns the settings
 // with them. Every rule is stored together, so the rules never mix two saves; a protected
 // pattern that cannot match a branch is refused, and nothing is stored.
@@ -812,27 +830,28 @@ func fromStored(stored map[string]string) Settings {
 	mergeBots := trust.DecodeMergeBots(stored)
 
 	out := Settings{
-		DefaultAgent:        DefaultAgent,
-		DefaultProfiles:     map[agent.ID]string{},
-		WorktreeDefault:     prefval.Bool(stored[KeyWorktreeDefault], DefaultWorktreeDefault),
-		WorktreeAutoCleanup: prefval.Bool(stored[KeyWorktreeAutoCleanup], DefaultAutoCleanup),
-		Terminal:            DefaultTerminal,
-		FollowSessions:      prefval.Bool(stored[KeyFollowSessions], DefaultFollowSessions),
-		CodexEffort:         prefval.Bool(stored[KeyCodexEffort], false),
-		CodexFast:           prefval.Bool(stored[KeyCodexFast], false),
-		ClaudeAPIKey:        prefval.Bool(stored[KeyClaudeAPIKey], false),
-		CodexAPIKey:         prefval.Bool(stored[KeyCodexAPIKey], false),
-		CloneRoot:           storedCloneRoot(stored),
-		CloneLocations:      decodeCloneLocations(stored[KeyCloneLocations]),
-		TrustedBots:         trust.DecodeBots(rawBots, hasBots),
-		DefaultTrustedBots:  trust.DefaultBots(),
-		SnoozeDays:          snooze.DecodeDays(stored),
-		SnoozeWake:          snooze.DecodeRules(stored),
-		WindowSize:          DefaultWindowSize(),
-		DefaultWindowSize:   DefaultWindowSize(),
-		SensitiveFiles:      sensitive.DecodeConfig(stored),
-		SensitiveCategories: sensitive.Categories(),
-		Branches:            branchrules.Decode(stored),
+		DefaultAgent:          DefaultAgent,
+		DefaultProfiles:       map[agent.ID]string{},
+		WorktreeDefault:       prefval.Bool(stored[KeyWorktreeDefault], DefaultWorktreeDefault),
+		WorktreeAutoCleanup:   prefval.Bool(stored[KeyWorktreeAutoCleanup], DefaultAutoCleanup),
+		WorktreeReviewCleanup: prefval.Bool(stored[KeyWorktreeReviewCleanup], DefaultReviewCleanup),
+		Terminal:              DefaultTerminal,
+		FollowSessions:        prefval.Bool(stored[KeyFollowSessions], DefaultFollowSessions),
+		CodexEffort:           prefval.Bool(stored[KeyCodexEffort], false),
+		CodexFast:             prefval.Bool(stored[KeyCodexFast], false),
+		ClaudeAPIKey:          prefval.Bool(stored[KeyClaudeAPIKey], false),
+		CodexAPIKey:           prefval.Bool(stored[KeyCodexAPIKey], false),
+		CloneRoot:             storedCloneRoot(stored),
+		CloneLocations:        decodeCloneLocations(stored[KeyCloneLocations]),
+		TrustedBots:           trust.DecodeBots(rawBots, hasBots),
+		DefaultTrustedBots:    trust.DefaultBots(),
+		SnoozeDays:            snooze.DecodeDays(stored),
+		SnoozeWake:            snooze.DecodeRules(stored),
+		WindowSize:            DefaultWindowSize(),
+		DefaultWindowSize:     DefaultWindowSize(),
+		SensitiveFiles:        sensitive.DecodeConfig(stored),
+		SensitiveCategories:   sensitive.Categories(),
+		Branches:              branchrules.Decode(stored),
 
 		DefaultProtectedBranches: branchrules.DefaultProtected(),
 		RepoRules:                reporules.Decode(stored),
@@ -993,7 +1012,7 @@ func settingKeys() []string {
 	}
 
 	return append(append(keys,
-		KeyWorktreeDefault, KeyWorktreeAutoCleanup, KeyTerminal, KeyFollowSessions, KeyCodexEffort, KeyCodexFast,
+		KeyWorktreeDefault, KeyWorktreeAutoCleanup, KeyWorktreeReviewCleanup, KeyTerminal, KeyFollowSessions, KeyCodexEffort, KeyCodexFast,
 		KeyClaudeAPIKey, KeyCodexAPIKey, KeyCloneRoot, KeyCloneLocations, KeyTrustedBots,
 		KeySnoozeDays, KeyWindowSize,
 		snooze.PrefWakeCommits, snooze.PrefWakeReviews, snooze.PrefWakeComments, snooze.PrefWakeReady,

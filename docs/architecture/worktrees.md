@@ -539,6 +539,25 @@ or normalize. `Matches` runs `path.Match` on the whole name: `*` matches any run
 `/` (`release/*` protects `release/1.2`, not `release/1.2/fix`), `?` any one but `/`, `[a-z]` one of
 a set; a plain name protects that branch.
 
+## A reviewed pull request (`LinkedItem.Reviewed`)
+
+A worktree made to review someone's pull request is done with once the review is, while the pull
+request stays open. The states query reads the viewer's latest review with each pull request
+(`viewerLatestReview { state submittedAt }`, one object, so the request still costs one point),
+and core's `worktreeState` passes its time as `ItemState.ReviewedAt` only when it approved the pull
+request or requested changes: one that only commented, or was dismissed, says nothing of whether
+the review is done (a reply on a line after the review is the viewer's latest then, so the worktree
+stays), and a pull request the viewer opened can have neither. With `SweepSettings.ReviewCleanup`
+(`worktrees.reviewCleanup`, on by default), `linkedItem` marks an open pull request `Reviewed` when
+its worktree's record counts a launch (`linkTarget.launched`) and that review was submitted after
+the latest launch started (the record's `LastAgentAt`, `linkTarget.lastLaunch`): a review from
+before it, as of a pull request launched on again to review its new commits, is no answer while
+that session may still be on its way to one. A worktree linked by its branch or its copies is never
+`Reviewed`. `stageOf` makes a reviewed worktree `StageFinished` when it holds nothing that isn't on
+GitHub (`holdsNothingNew`), and leaves it `StageActive` otherwise, never `StageNeedsReview`: the pull
+request is open, and the work is the user's. Once cleaned up, its record is forgotten with it, so
+the next launch on the pull request makes a new worktree at its head.
+
 ## The cleanup history (`history.go`, `worktree_cleanups`)
 
 `recordCleanup` stores each worktree `cleanUpRow` removed, by hand or by the sweep, as a
@@ -561,16 +580,19 @@ unless it is a clone location), and those of the records the locations hold. Wit
 drops the records whose clone is gone; else it assesses them as a listing does (`assessClones`),
 and its report's `Error` is the listing's `LinkError`, or why the sweep couldn't run.
 
-With automatic cleanup on (`Enabled`, `worktrees.autoCleanup`) and the processes listed, it skips
-the clones a run is using (`skippedClones`) and cleans up each worktree `autoCleanable` takes,
-with the branches `defaultBranches` names, into `Cleaned` or `Failed`; a run that took the clone
-meanwhile (`clonelock.BusyError`) leaves it for the next sweep. `autoCleanable` takes a finished
-worktree with an item (`sweepMayTake`: one linked by its pushed branch or copies only when
-`Managed`, one on GitHub only as copies only once `copyState.merged`, see
-[Copied work counts as on GitHub](#copied-work-counts-as-on-github-copyjudgego)):
-a merged pull request's when the app launched a session there (`LinkedItem.Launched`) or HEAD is
-its head, a closed issue's when the app launched one there, and, linked by copies, the merged pull
-request its copy record names. Each worktree left `CanCleanUp` or `StageNeedsReview` counts in
+With automatic cleanup on (`Enabled`: `worktrees.autoCleanup`, `AutoCleanup`, or
+`worktrees.reviewCleanup`, `ReviewCleanup`) and the processes listed, it skips the clones a run is
+using (`skippedClones`) and cleans up each worktree `sweepTakes` takes, with the branches
+`defaultBranches` names, into `Cleaned` or `Failed`; a run that took the clone meanwhile
+(`clonelock.BusyError`) leaves it for the next sweep. `sweepTakes` takes what `autoCleanable`
+does, a reviewed pull request's worktree (`LinkedItem.Reviewed`) while `ReviewCleanup` is on and
+any other while `AutoCleanup` is. `autoCleanable` takes a finished worktree with an item
+(`sweepMayTake`: one linked by its pushed branch or copies only when `Managed`, one on GitHub only
+as copies only once `copyState.merged`, see
+[Copied work counts as on GitHub](#copied-work-counts-as-on-github-copyjudgego)): a merged or
+closed pull request's when the app launched a session there (`LinkedItem.Launched`) or HEAD is its
+head, a reviewed pull request's, a closed issue's when the app launched one there, and, linked by
+copies, the merged pull request its copy record names. Each worktree left `CanCleanUp` or `StageNeedsReview` counts in
 `Leftover`. `WorktreeCount`, counted last without git (`countWorktrees`: each common git folder's
 `worktrees/` entries with a non-empty `gitdir`), leaves out what it removed. The report is kept
 for `LastSweep`, and `event.WorktreesUpdated` goes out when the sweep removed a worktree or

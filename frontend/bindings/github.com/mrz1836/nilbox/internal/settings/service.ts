@@ -932,6 +932,14 @@ export function SetWorktreeDefault(on: boolean): $CancellablePromise<$models.Set
 }
 
 /**
+ * SetWorktreeReviewCleanup stores whether the worktree of a pull request the user
+ * reviewed is cleaned up on its own, and returns the settings with it.
+ */
+export function SetWorktreeReviewCleanup(on: boolean): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(3354835700, on);
+}
+
+/**
  * SuggestCloneRoots suggests folders under home that could be the clone root or another
  * repository location, for the setup. It returns the folders in home that have clones,
  * whatever they are named, one level down too, the most clones first, leaving out those

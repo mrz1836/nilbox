@@ -2,16 +2,22 @@ import { useId } from 'react'
 
 import { logFailure } from '../../lib/call'
 import { useSettingsSave } from '../../lib/useSettingsSave'
-import { setBranchRules, setWorktreeAutoCleanup, sweepWorktrees, type BranchRules } from '../../platform'
+import {
+  setBranchRules,
+  setWorktreeAutoCleanup,
+  setWorktreeReviewCleanup,
+  sweepWorktrees,
+  type BranchRules,
+} from '../../platform'
 import { ErrorText, quietButtonClass, Switch } from '../controls'
 import { Group, joinIds, Note, rowDescribedBy, SectionIntro, SettingRow } from './rows'
 import { StringListEditor } from './StringListEditor'
 import type { SectionProps } from './types'
 import { useListChange } from './useListChange'
 
-// Field is where a refusal shows: under the cleanup switch, under the branch switches, or
+// Field is where a refusal shows: under a cleanup switch, under the branch switches, or
 // under the protected branch field.
-type Field = 'cleanup' | 'rules' | 'protected'
+type Field = 'cleanup' | 'review' | 'rules' | 'protected'
 
 // sameList reports whether two lists hold the same patterns in the same order.
 function sameList(a: readonly string[], b: readonly string[]): boolean {
@@ -52,8 +58,8 @@ const ruleSwitches: readonly RuleSwitch[] = [
 ]
 
 // WorktreesSection is the settings page's Worktrees section: whether finished worktrees
-// are cleaned up on their own, which branches go with a worktree or with the cleanup of
-// merged branches, and the branches that never go.
+// are cleaned up on their own, after merging and after reviewing, which branches go with a
+// worktree or with the cleanup of merged branches, and the branches that never go.
 export function WorktreesSection({ settings: stored, onSaved }: SectionProps) {
   const id = useId()
   const { settings, save } = useSettingsSave(stored, onSaved)
@@ -100,7 +106,7 @@ export function WorktreesSection({ settings: stored, onSaved }: SectionProps) {
         <SettingRow
           label="Clean up after merging"
           controlId={`${id}-cleanup`}
-          description="Removes a session’s worktree once its pull request merges or its issue closes, if it has no uncommitted changes, all its commits are on GitHub, and no session runs in it, with the branches the switches below delete. Checked every few minutes; ignored files in it go with it."
+          description="Removes a session’s worktree once its pull request merges or closes or its issue closes, if it has no uncommitted changes, all its commits are on GitHub, and no session runs in it, with the branches the switches below delete. Checked every few minutes; ignored files in it go with it."
           error={errorOf('cleanup')}
         >
           <Switch
@@ -115,6 +121,28 @@ export function WorktreesSection({ settings: stored, onSaved }: SectionProps) {
                 field: 'cleanup',
                 // Turned on, it sweeps at once rather than at the next check.
                 ...(worktreeAutoCleanup ? { then: sweepNow } : {}),
+              })
+            }}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Clean up after reviewing"
+          controlId={`${id}-review`}
+          description="Removes a pull request’s worktree once you approve it or request changes after the latest session there started, while the pull request is still open, on the same terms. Reviewing it again starts a new worktree at the pull request’s head. A review that only comments doesn’t count."
+          error={errorOf('review')}
+        >
+          <Switch
+            id={`${id}-review`}
+            checked={settings.worktreeReviewCleanup}
+            disabled={busy}
+            describedBy={rowDescribedBy(`${id}-review`, errorOf('review'))}
+            onChange={(worktreeReviewCleanup) => {
+              store({
+                shows: { worktreeReviewCleanup },
+                call: () => setWorktreeReviewCleanup(worktreeReviewCleanup),
+                field: 'review',
+                // Turned on, it sweeps at once rather than at the next check.
+                ...(worktreeReviewCleanup ? { then: sweepNow } : {}),
               })
             }}
           />

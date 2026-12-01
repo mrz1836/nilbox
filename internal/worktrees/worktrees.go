@@ -178,6 +178,13 @@ type LinkedItem struct {
 	// Launched reports a worktree the app launched a session in, which the automatic
 	// cleanup looks after. Others are linked by their name or branch alone.
 	Launched bool `json:"launched"`
+
+	// Reviewed reports an open pull request the user approved or requested changes on
+	// after the latest session the app launched in the worktree started, while Clean up
+	// after reviewing is on (SweepSettings.ReviewCleanup): the review is done, so the
+	// worktree is finished once it holds nothing that isn't on GitHub, and a later review
+	// starts from a new worktree at the pull request's head then.
+	Reviewed bool `json:"reviewed"`
 }
 
 // Session is a running process that works in a worktree. The processes it started there,
@@ -229,6 +236,11 @@ func (s Session) name() string {
 // done reports a merged or closed item.
 func (i *LinkedItem) done() bool {
 	return i != nil && (i.State == ItemMerged || i.State == ItemClosed)
+}
+
+// over reports an item the worktree's work is over for: done, or reviewed (Reviewed).
+func (i *LinkedItem) over() bool {
+	return i.done() || (i != nil && i.Reviewed)
 }
 
 // Repo is one clone in the repository locations and its worktrees.
@@ -582,7 +594,7 @@ type SweepReport struct {
 	// At is when the sweep finished, in RFC 3339, or "".
 	At string `json:"at"`
 
-	// Enabled reports whether automatic cleanup was on.
+	// Enabled reports whether automatic cleanup was on, after merging or after reviewing.
 	Enabled bool `json:"enabled"`
 
 	// Cleaned lists the worktrees the sweep removed.

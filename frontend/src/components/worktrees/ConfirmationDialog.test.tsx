@@ -118,6 +118,15 @@ describe('ConfirmationDialog for one worktree', () => {
     expect(dialog.getByText('Made for pull request #7, merged.')).toBeInTheDocument()
   })
 
+  it('says a reviewed pull request’s worktree is open and reviewed', () => {
+    const dialog = single(
+      'cleanUp',
+      finishedWorktree({ item: linkedItem({ state: 'open', closedAt: '', reviewed: true }) }),
+    )
+
+    expect(dialog.getByText('Made for pull request #7, open, which you reviewed.')).toBeInTheDocument()
+  })
+
   it.each([
     [
       'cleanUp',

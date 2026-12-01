@@ -388,9 +388,16 @@ export interface Settings {
 
     /**
      * WorktreeAutoCleanup cleans up a finished worktree on its own once its pull request
-     * merges or its issue closes.
+     * merges or closes, or its issue closes.
      */
     "worktreeAutoCleanup": boolean;
+
+    /**
+     * WorktreeReviewCleanup counts an open pull request's worktree as finished once the
+     * user approved it or requested changes after the latest session launched there, and
+     * cleans it up on its own then.
+     */
+    "worktreeReviewCleanup": boolean;
 
     /**
      * Terminal is TerminalITerm2, TerminalWarp, or TerminalApp.

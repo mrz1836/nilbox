@@ -44,7 +44,8 @@ func (w *worktreeTerminal) OpenFolder(ctx context.Context, dir string) error {
 // sweepSettings is the part of the settings the worktree service reads.
 func sweepSettings(s settings.Settings) worktrees.SweepSettings {
 	return worktrees.SweepSettings{
-		CloneRoot: s.CloneRoot, CloneLocations: s.CloneLocations, AutoCleanup: s.WorktreeAutoCleanup, Branches: s.Branches,
+		CloneRoot: s.CloneRoot, CloneLocations: s.CloneLocations, AutoCleanup: s.WorktreeAutoCleanup,
+		ReviewCleanup: s.WorktreeReviewCleanup, Branches: s.Branches,
 	}
 }
 
@@ -177,11 +178,17 @@ func worktreeMerged(prs []github.MergedPR) []worktrees.MergedPR {
 }
 
 // worktreeState converts GitHub's answer about an item for the worktree service. An item
-// GitHub reports neither merged nor closed is open.
+// GitHub reports neither merged nor closed is open. The viewer's latest review counts
+// only when it approved the pull request or requested changes: one that only commented,
+// or was dismissed, says nothing of whether the review is done.
 func worktreeState(s github.ItemState) worktrees.ItemState {
 	out := worktrees.ItemState{
 		PullRequest: s.PullRequest, Title: s.Title, URL: s.URL, State: worktrees.ItemOpen, ClosedAt: s.ClosedAt,
 		HeadOID: s.HeadOID, HeadRef: s.HeadRef,
+	}
+
+	if s.ViewerReview == github.ReviewStateApproved || s.ViewerReview == github.ReviewStateChangesRequested {
+		out.ReviewedAt = s.ViewerReviewedAt
 	}
 
 	switch s.State {

@@ -242,6 +242,11 @@ describe('edgeTitle', () => {
     ],
     ['holding work', both, 'It holds work that isn’t on GitHub yet'],
     ['ready', ready, 'Done on GitHub; cleaning it up loses nothing'],
+    [
+      'ready, reviewed',
+      row({ item: linkedItem({ state: 'open', closedAt: '', reviewed: true }), stage: 'finished', canCleanUp: true }),
+      'You reviewed its pull request; cleaning it up loses nothing',
+    ],
     ['open, with no edge', openClean, ''],
     ['its folder gone', prunable, 'Its folder is gone'],
     ['locked by hand', handLocked, 'Locked by hand'],

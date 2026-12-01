@@ -431,7 +431,7 @@ describe('WorktreesView cleanups', () => {
     const finished = menu.getByRole('menuitem', { name: 'Clean up finished…' })
     expect(finished).toBeDisabled()
     expect(finished).toHaveAccessibleDescription(
-      'None is finished: no worktree whose pull request merged or issue closed has all its work on GitHub',
+      'None is finished: no worktree whose pull request or issue is done, or that you reviewed, has all its work on GitHub',
     )
     expect(menu.getByRole('menuitem', { name: 'Remove clean worktrees…' })).toBeDisabled()
     expect(menu.getByRole('menuitem', { name: 'Clean up merged branches…' })).toBeEnabled()

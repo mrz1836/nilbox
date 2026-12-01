@@ -52,10 +52,13 @@ function costOf(fresh: Worktree, repoPath: string, { repos, now, sessions, agent
 }
 
 // itemText names the item a worktree is linked to, how (linkedBy), and where it stands, as
-// in "Made for pull request #7, merged", "On the branch of pull request #42, open", or "Its
-// commits were copied onto pull request #42, merged".
+// in "Made for pull request #7, merged", "On the branch of pull request #42, open", "Made
+// for pull request #9, open, which you reviewed", or "Its commits were copied onto pull
+// request #42, merged".
 function itemText(linkedBy: WorktreeLinkKind, item: LinkedItem): string {
-  return `${linkWords[linkedBy]} ${item.kind === 'pr' ? 'pull request' : 'issue'} #${String(item.number)}, ${item.state}`
+  const reviewed = item.reviewed ? ', which you reviewed' : ''
+
+  return `${linkWords[linkedBy]} ${item.kind === 'pr' ? 'pull request' : 'issue'} #${String(item.number)}, ${item.state}${reviewed}`
 }
 
 type Single = Extract<Confirmation, { repoPath: string }>

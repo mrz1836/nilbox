@@ -314,7 +314,7 @@ describe('cleanupMenuItems', () => {
 
   it('says why each cleanup has nothing to take', () => {
     expect(shown(menu().items)).toEqual([
-      'Clean up finished… (off: None is finished: no worktree whose pull request merged or issue closed has all its work on GitHub)',
+      'Clean up finished… (off: None is finished: no worktree whose pull request or issue is done, or that you reviewed, has all its work on GitHub)',
       'Remove clean worktrees… (off: None is clean and unlocked)',
       'Clean up merged branches…',
     ])

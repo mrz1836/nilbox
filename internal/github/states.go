@@ -35,11 +35,12 @@ const (
 )
 
 // stateFieldsFragment is what the states query reads about a pull request or issue: just
-// enough to tell whether it is done, and, for a pull request, the commit it ended on.
+// enough to tell whether it is done, and, for a pull request, the commit it ended on and
+// the viewer's latest review (viewerLatestReview, a single object, so it costs no point).
 const stateFieldsFragment = `
 fragment StateFields on IssueOrPullRequest {
   __typename
-  ... on PullRequest { title url prState: state closedAt mergedAt headRefOid headRefName }
+  ... on PullRequest { title url prState: state closedAt mergedAt headRefOid headRefName viewerLatestReview { state submittedAt } }
   ... on Issue { title url issueState: state closedAt }
 }
 `
@@ -80,6 +81,14 @@ type ItemState struct {
 	// HeadRef is the name of a pull request's head branch, as in feature-x; "" for an
 	// issue.
 	HeadRef string
+
+	// ViewerReview is the state of the viewer's latest submitted review of a pull request
+	// (ReviewStateApproved, ReviewStateChangesRequested, ReviewStateCommented, or
+	// ReviewStateDismissed), and ViewerReviewedAt when it was submitted; "" and zero for an
+	// issue, a pull request the viewer hasn't reviewed, and one whose head ask found it. A
+	// review only started (ReviewStatePending) reads as none.
+	ViewerReview     string
+	ViewerReviewedAt time.Time
 }
 
 // HeadQuery asks which pull requests of a repository have a branch of a given name as
@@ -304,6 +313,11 @@ type statesNode struct {
 	MergedAt   time.Time `json:"mergedAt"`
 	HeadRefOID string    `json:"headRefOid"`
 	HeadRef    string    `json:"headRefName"`
+
+	ViewerLatestReview *struct {
+		State       string    `json:"state"`
+		SubmittedAt time.Time `json:"submittedAt"`
+	} `json:"viewerLatestReview"`
 }
 
 // headConnection is the pull requests a head ask found.
@@ -341,6 +355,10 @@ func (r *statesRepo) state() (ItemState, bool) {
 		out.PullRequest, out.State, out.HeadOID, out.HeadRef = true, n.PRState, n.HeadRefOID, n.HeadRef
 		if !n.MergedAt.IsZero() {
 			out.ClosedAt = n.MergedAt.UTC()
+		}
+
+		if r := n.ViewerLatestReview; r != nil && r.State != "" && r.State != ReviewStatePending {
+			out.ViewerReview, out.ViewerReviewedAt = r.State, r.SubmittedAt.UTC()
 		}
 	case typeIssue:
 		out.State = n.IssueState

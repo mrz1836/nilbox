@@ -1336,6 +1336,7 @@ export function settings(overrides: Partial<Settings> = {}): Settings {
     defaultProfiles: { claude: 'default', codex: 'default' },
     worktreeDefault: true,
     worktreeAutoCleanup: true,
+    worktreeReviewCleanup: true,
     terminal: 'iterm2',
     followSessions: true,
     codexEffort: false,
@@ -3112,6 +3113,7 @@ export function linkedItem(overrides: Partial<LinkedItem> = {}): LinkedItem {
     headOid: 'fc1c3975011e66491785ace891c893e4fc716587',
     headRef: '',
     launched: true,
+    reviewed: false,
     ...overrides,
   }
 }

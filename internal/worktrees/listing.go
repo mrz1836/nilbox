@@ -10,7 +10,6 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/mrz1836/nilbox/internal/branchrules"
 	"github.com/mrz1836/nilbox/internal/clock"
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/gitread"
@@ -70,7 +69,7 @@ func (s *Service) list(ctx context.Context, tracker *listProgress) (Snapshot, er
 		return Snapshot{}, err
 	}
 
-	snap, err := s.assessClones(ctx, g, roots, clones, records, prefs.Branches, tracker)
+	snap, err := s.assessClones(ctx, g, roots, clones, records, prefs, tracker)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -174,7 +173,7 @@ func (s *Service) assessClone(ctx context.Context, repoPath string) (git, Snapsh
 		return git{}, Snapshot{}, err
 	}
 
-	snap, err := s.assessClones(ctx, g, roots, []localrepos.LocalRepo{clone}, s.records(ctx), prefs.Branches, nil)
+	snap, err := s.assessClones(ctx, g, roots, []localrepos.LocalRepo{clone}, s.records(ctx), prefs, nil)
 	if err != nil {
 		return git{}, Snapshot{}, err
 	}
@@ -191,7 +190,7 @@ func (s *Service) assessClone(ctx context.Context, repoPath string) (git, Snapsh
 // made after the listing then has no record yet rather than a record that seems to name a
 // worktree gone, and the git commands the listing runs are not mistaken for sessions.
 func (s *Service) assessClones(ctx context.Context, g git, roots localrepos.Roots, clones []localrepos.LocalRepo,
-	records []worklog.Record, rules branchrules.Rules, tracker *listProgress,
+	records []worklog.Record, prefs SweepSettings, tracker *listProgress,
 ) (Snapshot, error) {
 	tracker.Start(event.WorktreesListing, len(clones))
 
@@ -238,7 +237,7 @@ func (s *Service) assessClones(ctx context.Context, g git, roots localrepos.Root
 	refs := s.readAllRefs(ctx, g, snap.Repos, names)
 	s.detectCopies(ctx, g, snap.Repos, remotes, refs)
 	s.judgeCoverage(ctx, g, snap.Repos, remotes, refs, s.liveCopies(ctx, listings, copied))
-	snap.LinkError = s.link(ctx, snap.Repos, remotes, refs, recorded, tracker)
+	snap.LinkError = s.link(ctx, snap.Repos, remotes, refs, recorded, prefs.ReviewCleanup, tracker)
 	s.recordCopies(ctx, snap.Repos)
 	s.judgeCopied(ctx, g, snap.Repos, refs)
 	s.adopt(ctx, snap.Repos, recorded)
@@ -246,7 +245,7 @@ func (s *Service) assessClones(ctx context.Context, g git, roots localrepos.Root
 	describeSessions(snap.Repos, running, s.describe)
 	snap.SessionsUnknown = !known
 	s.tally(&snap)
-	s.markBranches(ctx, g, snap.Repos, refs, rules)
+	s.markBranches(ctx, g, snap.Repos, refs, prefs.Branches)
 
 	return snap, nil
 }

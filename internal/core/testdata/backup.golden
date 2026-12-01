@@ -17,6 +17,7 @@
     "claudeApiKey": false,
     "codexApiKey": false,
     "worktreeAutoCleanup": true,
+    "worktreeReviewCleanup": true,
     "branches": {
       "own": true,
       "pullRequest": true,

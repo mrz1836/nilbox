@@ -189,14 +189,15 @@ export function Reveal(repoPath: string, path: string): $CancellablePromise<void
 
 /**
  * Sweep checks the worktrees made for pull requests and issues and, when automatic
- * cleanup is on, cleans up each finished one whose pull request merged or whose issue
- * closed (see autoCleanable for which count), and that no running process works in; when
- * the processes cannot be listed, it cleans up none. It never lists every clone: it looks
- * only in clones with worktrees the app or Claude Code made, or with records, so it is
- * cheap to run on a timer. It also checks the records against git (see reconcile), and
- * counts the linked worktrees of every clone from their git directories, again without
- * running git. The report is kept for LastSweep, and an event.WorktreesUpdated is emitted when a
- * worktree was removed or either count changed.
+ * cleanup is on, cleans up each finished one whose pull request merged or closed, or whose
+ * issue closed, and, when Clean up after reviewing is on, each whose pull request the user
+ * reviewed (see autoCleanable and sweepTakes for which count), that no running process
+ * works in; when the processes cannot be listed, it cleans up none. It never lists every
+ * clone: it looks only in clones with worktrees the app or Claude Code made, or with
+ * records, so it is cheap to run on a timer. It also checks the records against git (see
+ * reconcile), and counts the linked worktrees of every clone from their git directories,
+ * again without running git. The report is kept for LastSweep, and an
+ * event.WorktreesUpdated is emitted when a worktree was removed or either count changed.
  */
 export function Sweep(): $CancellablePromise<$models.SweepReport> {
     return $Call.ByID(1408242560);

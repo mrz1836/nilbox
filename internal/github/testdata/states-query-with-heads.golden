@@ -7,6 +7,6 @@ query ItemStates {
 
 fragment StateFields on IssueOrPullRequest {
   __typename
-  ... on PullRequest { title url prState: state closedAt mergedAt headRefOid headRefName }
+  ... on PullRequest { title url prState: state closedAt mergedAt headRefOid headRefName viewerLatestReview { state submittedAt } }
   ... on Issue { title url issueState: state closedAt }
 }

@@ -660,6 +660,10 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
   ],
   worktrees: [
     { label: 'Clean up after merging', keywords: ['automatic cleanup', 'auto cleanup', 'remove worktrees', 'sweep'] },
+    {
+      label: 'Clean up after reviewing',
+      keywords: ['review worktrees', 'approved', 'changes requested', 'temporary worktrees', 'sweep'],
+    },
     { label: 'Branches', keywords: ['delete branches', 'branch rules'] },
     { label: 'Delete the worktree’s own branch', keywords: ['own branch'] },
     { label: 'Delete the pull request’s branch', keywords: ['PR branch', 'head branch'] },

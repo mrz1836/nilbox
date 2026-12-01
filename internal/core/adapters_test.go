@@ -64,7 +64,7 @@ func TestSettingsViewsReadTheSettingsAsTheyAreNow(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, worktrees.SweepSettings{
 		CloneRoot: settings.DefaultCloneRoot, CloneLocations: []localrepos.Location{}, AutoCleanup: true,
-		Branches: branchrules.Defaults(),
+		ReviewCleanup: true, Branches: branchrules.Defaults(),
 	}, swept)
 
 	// A change the user makes reaches the next read, with no restart.
@@ -76,6 +76,7 @@ func TestSettingsViewsReadTheSettingsAsTheyAreNow(t *testing.T) {
 
 	require.NoError(t, testutil.ErrOf(c.Settings.SetWorktreeDefault(ctx, false)))
 	require.NoError(t, testutil.ErrOf(c.Settings.SetWorktreeAutoCleanup(ctx, false)))
+	require.NoError(t, testutil.ErrOf(c.Settings.SetWorktreeReviewCleanup(ctx, false)))
 	require.NoError(t, testutil.ErrOf(c.Settings.SetTerminal(ctx, settings.TerminalApp)))
 	require.NoError(t, testutil.ErrOf(c.Settings.SetCloneRoot(ctx, root)))
 	require.NoError(t, testutil.ErrOf(c.Settings.SetTrustedBots(ctx, []string{"renovate"})))
@@ -238,6 +239,24 @@ func TestWorktreeStateReadsGitHubsWords(t *testing.T) {
 			PullRequest: true, Title: "Fix things", URL: "https://github.com/acme-org/example-repo/pull/1",
 			State: want, ClosedAt: closed, HeadOID: "abc123",
 		}, got, state)
+	}
+}
+
+func TestWorktreeStateCountsOnlyAReviewThatDecided(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
+	for review, want := range map[string]time.Time{
+		github.ReviewStateApproved:         at,
+		github.ReviewStateChangesRequested: at,
+		github.ReviewStateCommented:        {},
+		github.ReviewStateDismissed:        {},
+		"":                                 {},
+	} {
+		got := worktreeState(github.ItemState{PullRequest: true, State: github.StateOpen, ViewerReview: review, ViewerReviewedAt: at})
+
+		assert.Equal(t, want, got.ReviewedAt, review)
 	}
 }
 

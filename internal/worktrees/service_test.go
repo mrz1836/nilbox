@@ -30,12 +30,13 @@ var (
 // listedAt is the fixed time snapshots are stamped with.
 func listedAt() time.Time { return time.Date(2026, 11, 5, 9, 30, 0, 0, time.UTC) }
 
-// fakeSettings serves a clone root, the automatic cleanup setting, and the branch rules:
-// the defaults unless rules is set.
+// fakeSettings serves a clone root, the automatic cleanup settings (after merging, auto,
+// and after reviewing, reviews), and the branch rules: the defaults unless rules is set.
 type fakeSettings struct {
 	root      string
 	locations []localrepos.Location
 	auto      bool
+	reviews   bool
 	rules     *branchrules.Rules
 	err       error
 }
@@ -46,7 +47,9 @@ func (f fakeSettings) Get(context.Context) (SweepSettings, error) {
 		rules = *f.rules
 	}
 
-	return SweepSettings{CloneRoot: f.root, CloneLocations: f.locations, AutoCleanup: f.auto, Branches: rules}, f.err
+	return SweepSettings{
+		CloneRoot: f.root, CloneLocations: f.locations, AutoCleanup: f.auto, ReviewCleanup: f.reviews, Branches: rules,
+	}, f.err
 }
 
 // rootsOf builds the Roots of the clone root root and the other locations extra.

@@ -201,6 +201,7 @@ func worktreesLine(s settings.Settings) string {
 	b := s.Branches
 
 	return pageLine("Worktrees", "automatic cleanup "+onOff(s.WorktreeAutoCleanup),
+		"after reviewing "+onOff(s.WorktreeReviewCleanup),
 		fmt.Sprintf("delete own branch %s, pull request's %s, tick merged %s", onOff(b.Own), onOff(b.PullRequest),
 			onOff(b.Merged)),
 		"protected branches "+counted(sameSet(b.Protected, s.DefaultProtectedBranches), len(b.Protected)))

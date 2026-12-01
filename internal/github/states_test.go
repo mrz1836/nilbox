@@ -19,17 +19,19 @@ import (
 	"github.com/mrz1836/nilbox/internal/repo"
 )
 
-// statesBody is a states response: a merged pull request, a closed issue, an open pull
-// request, and a ref GitHub could not find.
+// statesBody is a states response: a merged pull request whose viewer only started a
+// review, a closed issue, an open pull request the viewer requested changes on, and a ref
+// GitHub could not find.
 const statesBody = `{
   "data": {
     "r0": {"item": {"__typename": "PullRequest", "title": "Add locktimes", "url": "https://github.com/acme-org/example-repo/pull/184",
       "prState": "MERGED", "closedAt": "2026-11-06T18:00:00Z", "mergedAt": "2026-11-06T18:00:05Z", "headRefOid": "fc1c3975011e66491785ace891c893e4fc716587",
-      "headRefName": "add-locktimes"}},
+      "headRefName": "add-locktimes", "viewerLatestReview": {"state": "PENDING", "submittedAt": null}}},
     "r1": {"item": {"__typename": "Issue", "title": "Crash on start", "url": "https://github.com/acme-org/example-repo/issues/7",
       "issueState": "CLOSED", "closedAt": "2026-11-05T10:00:00Z"}},
     "r2": {"item": {"__typename": "PullRequest", "title": "Still going", "url": "https://github.com/acme-org/other-repo/pull/3",
-      "prState": "OPEN", "closedAt": null, "mergedAt": null, "headRefOid": "abc"}},
+      "prState": "OPEN", "closedAt": null, "mergedAt": null, "headRefOid": "abc",
+      "viewerLatestReview": {"state": "CHANGES_REQUESTED", "submittedAt": "2026-11-07T09:30:00-05:00"}}},
     "r3": null
   },
   "errors": [{"type": "NOT_FOUND", "message": "Could not resolve to a Repository with the name 'acme-org/gone'."}]
@@ -57,6 +59,7 @@ func TestFetchItemStatesReadsEachRef(t *testing.T) {
 		assert.Contains(t, req.Query, `r0: repository(owner: "acme-org", name: "example-repo") { item: issueOrPullRequest(number: 184)`)
 		assert.Contains(t, req.Query, `r3: repository(owner: "acme-org", name: "gone")`)
 		assert.Contains(t, req.Query, "fragment StateFields on IssueOrPullRequest")
+		assert.Contains(t, req.Query, "viewerLatestReview { state submittedAt }")
 
 		_, _ = io.WriteString(w, statesBody)
 	})
@@ -73,7 +76,7 @@ func TestFetchItemStatesReadsEachRef(t *testing.T) {
 		ClosedAt:    time.Date(2026, 11, 6, 18, 0, 5, 0, time.UTC),
 		HeadOID:     "fc1c3975011e66491785ace891c893e4fc716587",
 		HeadRef:     "add-locktimes",
-	}, states[refs[0].Key()], "a merged pull request is dated by its merge")
+	}, states[refs[0].Key()], "a merged pull request is dated by its merge, and a review only started is none")
 
 	assert.Equal(t, ItemState{
 		Title:    "Crash on start",
@@ -84,6 +87,9 @@ func TestFetchItemStatesReadsEachRef(t *testing.T) {
 
 	assert.Equal(t, StateOpen, states[refs[2].Key()].State)
 	assert.True(t, states[refs[2].Key()].ClosedAt.IsZero())
+	assert.Equal(t, ReviewStateChangesRequested, states[refs[2].Key()].ViewerReview)
+	assert.Equal(t, time.Date(2026, 11, 7, 14, 30, 0, 0, time.UTC), states[refs[2].Key()].ViewerReviewedAt,
+		"the viewer's latest review is read, in UTC")
 	assert.NotContains(t, states, refs[3].Key(), "a ref GitHub cannot find is left out")
 }
 

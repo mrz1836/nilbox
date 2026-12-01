@@ -1163,6 +1163,7 @@ export const {
   SetDefaultProfile: setDefaultProfile,
   SetWorktreeDefault: setWorktreeDefault,
   SetWorktreeAutoCleanup: setWorktreeAutoCleanup,
+  SetWorktreeReviewCleanup: setWorktreeReviewCleanup,
   SetFollowSessions: setFollowSessions,
   SetCodexEffort: setCodexEffort,
   SetCodexFast: setCodexFast,

@@ -145,7 +145,8 @@ and one is asked about again only once it moves, or now and then while no pull r
 Each linked worktree gets a stage, which places its row (**Rows**, above):
 
 - **in use**: a session is running in it.
-- **ready to clean up**: its pull request merged or its issue closed, and removing it loses
+- **ready to clean up**: its pull request merged or closed, its issue closed, or, with **Clean
+  up after reviewing** on, you reviewed its pull request (below), and removing it loses
   nothing. It has no uncommitted changes but [files missing from its
   folder](#files-missing-from-the-folder), every commit it has is on GitHub (on a
   remote-tracking branch, as the pull request's head, which GitHub keeps after the branch is
@@ -154,7 +155,8 @@ Each linked worktree gets a stage, which places its row (**Rows**, above):
   [copy](#copied-work)), and no session runs in it.
 - **needs a look**: its item is done, but it holds uncommitted changes or commits that are not
   on GitHub.
-- An item still open gets no marker; the row just says it is open.
+- An item still open gets no marker; the row just says it is open. So does a pull request you
+  reviewed while its worktree holds work that isn't on GitHub: that work is yours.
 
 GitHub decides when a worktree is finished, and git alone decides whether removing it is safe,
 so a name or branch that only looks like an item's can never cost work. If GitHub can't be
@@ -221,24 +223,37 @@ until you dismiss it, click **Check again**, or make the next change.
   `git worktree prune`, which touches no worktree that exists and no branch.
 - The main checkout shows only as its clone's note, and is never removable.
 
-## Cleaning up after a merge
+## Cleaning up after a merge or a review
 
 A worktree stays after its session ends, so the next launch on the item resumes it, and no agent
 removes one whose pull request merges later. So every five minutes (or as set in **Settings →
 Refreshing**) the app checks the clones that have worktrees it or Claude Code made, or records,
 without listing every clone, and, with **Clean up after merging** on (**Settings → Worktrees**, on
-by default), cleans up each finished worktree whose pull request merged or whose issue closed and
-that no session runs in, with the branches **Settings → Worktrees** deletes. Which worktrees it
-takes depends on how each is linked, so a name or a branch that only looks like an item's is never
-enough:
+by default), cleans up each finished worktree whose pull request merged or closed or whose issue
+closed and that no session runs in, with the branches **Settings → Worktrees** deletes. Which
+worktrees it takes depends on how each is linked, so a name or a branch that only looks like an
+item's is never enough:
 
 - one linked by its name, or by the pushed branch it is on, only when the app launched a
-  session in it, or its HEAD is the merged pull request's own head commit, and one linked by
-  its branch only when the app or Claude Code made it, too;
+  session in it, or its HEAD is the pull request's own head commit, and one linked by its
+  branch only when the app or Claude Code made it, too;
 - one linked by its commits' copies only when the app or Claude Code made it, and the pull
   request the copies went into merged with every copy;
 - and any worktree whose work is on GitHub only as copies only once the pull request they went
   into merged with every copy, never while it is open.
+
+A worktree you made to review someone's pull request is done once you've reviewed it, though the
+pull request stays open. With **Clean up after reviewing** on (**Settings → Worktrees**, on by
+default), the worktree of an open pull request counts as finished, and the same check cleans it
+up, once your latest review of the pull request approves it or requests changes and was
+submitted after the latest session the app launched in the worktree started, and the worktree
+holds nothing of yours: no uncommitted changes, and every commit on GitHub. A review from before
+that session, as when you launch again to review the pull request's new commits, doesn't count,
+so the worktree stays while that review is on its way. A review that only comments doesn't
+count, nor one that was dismissed; GitHub takes a reply you leave on a line after your review as
+your latest review, so the worktree then stays for you to clean up. Reviewing the pull request
+again later makes a new worktree at its head as it is then. GitHub tells the app your latest
+review in the request that reads the pull request's state, at no extra cost.
 
 A toast names what was cleaned up, with **View** to open the list below. The same check
 updates the **Worktrees** tab's count, which it reads from each clone's git directory without
@@ -250,7 +265,7 @@ Removing a worktree also removes the files git ignores in it, such as build outp
 A toast is easy to miss, so every cleanup, by hand or automatic, is also recorded, and the bottom of
 the Worktrees view lists the newest five (**Show N more** for the rest), one line each. Each line
 names the repository and worktree, the pull request or issue it was for, whether you or the
-automatic cleanup removed it, which branch went with it, the commit it was at, which is on GitHub,
+automatic cleanup removed it (after a merge, a close, or your review), which branch went with it, the commit it was at, which is on GitHub,
 and when. Pointing at a line shows its actions: **Copy restore command** copies the `git worktree
 add` that brings the worktree back at that commit, on the branch that went with it when one did (for
 a pull request whose head git has pruned since, `git fetch origin pull/<n>/head` fetches it first),

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/mrz1836/nilbox/internal/clock"
 	"github.com/mrz1836/nilbox/internal/event"
@@ -30,8 +31,14 @@ type linkTarget struct {
 	refs []item.Ref
 
 	// launched reports a worktree the app launched a session in, whose record names the
-	// one item exactly.
-	launched bool
+	// one item exactly, and lastLaunch when the latest session the app launched there
+	// started.
+	launched   bool
+	lastLaunch time.Time
+
+	// reviews reports that Clean up after reviewing is on, so an open pull request the user
+	// reviewed since lastLaunch counts as reviewed (LinkedItem.Reviewed).
+	reviews bool
 }
 
 // link fills in the item of each worktree made for a pull request or issue, or on a pushed
@@ -45,15 +52,15 @@ type linkTarget struct {
 //
 // remotes maps each repository's Path to its remotes (remote name to repository), refs to
 // its refs as read for this listing, and recorded holds the live records by their
-// worktree's resolved path.
+// worktree's resolved path. reviews reports that Clean up after reviewing is on.
 func (s *Service) link(ctx context.Context, repos []Repo, remotes map[string]map[string]repo.Name,
-	refs map[string]cloneRefs, recorded map[string]worklog.Record, tracker *listProgress,
+	refs map[string]cloneRefs, recorded map[string]worklog.Record, reviews bool, tracker *listProgress,
 ) string {
 	if s.github == nil {
 		return ""
 	}
 
-	targets := linkTargets(repos, remotes, recorded)
+	targets := linkTargets(repos, remotes, recorded, reviews)
 	heads := branchTargets(repos, remotes, refs, namedOf(targets))
 	copied := copyTargets(repos, remotes, refs)
 	vouched := recordTargets(repos, refs)
@@ -108,12 +115,16 @@ func namedOf(targets []linkTarget) map[*Worktree]bool {
 	return named
 }
 
-// linkTargets lists the worktrees of repos that may belong to a pull request or issue.
-func linkTargets(repos []Repo, remotes map[string]map[string]repo.Name, recorded map[string]worklog.Record) []linkTarget {
+// linkTargets lists the worktrees of repos that may belong to a pull request or issue;
+// reviews reports that Clean up after reviewing is on.
+func linkTargets(repos []Repo, remotes map[string]map[string]repo.Name, recorded map[string]worklog.Record,
+	reviews bool,
+) []linkTarget {
 	var targets []linkTarget
 
 	for r, wt := range rows(repos) {
 		if t, ok := linkTargetFor(wt, remotes[r.Path], recorded); ok {
+			t.reviews = reviews
 			targets = append(targets, t)
 		}
 	}
@@ -132,7 +143,7 @@ func linkTargetFor(wt *Worktree, remotes map[string]repo.Name, recorded map[stri
 	if r, ok := recorded[paths.Resolved(wt.Path)]; ok {
 		ref := item.Ref{Repo: repo.Name{Owner: r.Owner, Repo: r.Name}, Number: r.Number, Kind: r.Kind}
 
-		return linkTarget{wt: wt, kind: r.Kind, refs: []item.Ref{ref}, launched: r.Launches > 0}, true
+		return linkTarget{wt: wt, kind: r.Kind, refs: []item.Ref{ref}, launched: r.Launches > 0, lastLaunch: r.LastAgentAt}, true
 	}
 
 	kind, number, ok := worktreeItem(wt)
@@ -259,7 +270,21 @@ func linkedItem(t linkTarget, ref item.Ref, state ItemState) *LinkedItem {
 		linked.ClosedAt = clock.Format(state.ClosedAt)
 	}
 
+	linked.Reviewed = reviewedSinceLaunch(t, linked, state)
+
 	return linked
+}
+
+// reviewedSinceLaunch reports an open pull request the user approved or requested changes
+// on after the latest session the app launched in t's worktree started, while Clean up
+// after reviewing is on (t.reviews). A review from before that session, as of a pull
+// request reviewed again, is no answer: the session may still be on its way to one.
+func reviewedSinceLaunch(t linkTarget, linked *LinkedItem, state ItemState) bool {
+	if !t.reviews || !t.launched || t.lastLaunch.IsZero() {
+		return false
+	}
+
+	return linked.Kind == item.KindPR && linked.State == ItemOpen && state.ReviewedAt.After(t.lastLaunch)
 }
 
 // assess works out a linked worktree's stage and whether it may be removed. GitHub
@@ -307,7 +332,9 @@ func headIsItemHead(wt *Worktree) bool {
 // stageOf is a linked worktree's stage. A worktree a running process works in is in use;
 // Prune clears a worktree whose directory is gone, and one with no item, or locked by
 // hand, has no stage. Files missing from its folder alone keep no done worktree from being
-// finished: removing it loses none of them.
+// finished: removing it loses none of them. A worktree of a pull request the user reviewed
+// (LinkedItem.Reviewed) is finished once it holds nothing that isn't on GitHub, and
+// otherwise stays active, as the pull request is still open.
 func stageOf(wt *Worktree) Stage {
 	switch {
 	case len(wt.InUse) > 0 && !wt.Prunable:
@@ -316,13 +343,20 @@ func stageOf(wt *Worktree) Stage {
 		return lockedStage(wt)
 	case wt.Prunable, wt.Item == nil:
 		return StageNone
+	case wt.Item.over() && holdsNothingNew(wt):
+		return StageFinished
 	case !wt.Item.done():
 		return StageActive
-	case wt.nothingUncommitted() && wt.Error == "" && wt.OnGitHub:
-		return StageFinished
 	default:
 		return StageNeedsReview
 	}
+}
+
+// holdsNothingNew reports a worktree removing which loses nothing: no uncommitted changes
+// (files missing from its folder alone aside), every commit on GitHub, and a status git
+// could read.
+func holdsNothingNew(wt *Worktree) bool {
+	return wt.nothingUncommitted() && wt.Error == "" && wt.OnGitHub
 }
 
 // lockedStage is the stage of a worktree under a live lock: in use when an agent session
@@ -336,9 +370,10 @@ func lockedStage(wt *Worktree) Stage {
 }
 
 // autoCleanable reports a finished worktree the automatic sweep may remove: its pull
-// request merged, or its issue closed. A worktree the app did not launch a session in
-// counts only when it is linked by commit too, its HEAD being the merged pull request's
-// head, so a name or branch that only looks like an item's is never enough. One linked by
+// request merged or closed, or the user reviewed it (LinkedItem.Reviewed), or its issue
+// closed. A worktree the app did not launch a session in counts only when it is linked by
+// commit too, its HEAD being the pull request's head, so a name or branch that only looks
+// like an item's is never enough; a reviewed one always had a session. One linked by
 // the pushed branch it is on, or by its commits' copies, counts only when the app or Claude
 // Code made it (Managed), so a worktree the user made by hand is only ever cleaned up by
 // hand. One whose work is on GitHub only as copies counts only once its copy record's pull
@@ -353,10 +388,19 @@ func autoCleanable(wt Worktree) bool {
 	case wt.LinkedBy == LinkCopy:
 		return it.Kind == item.KindPR && it.State == ItemMerged && wt.copies.merged && isRecordPR(it, wt.copies.record)
 	case it.Kind == item.KindPR:
-		return it.State == ItemMerged && (it.Launched || it.HeadOID == wt.Head)
+		return prAutoCleanable(wt)
 	default:
 		return it.State == ItemClosed && it.Launched
 	}
+}
+
+// prAutoCleanable reports a finished pull request's worktree the automatic sweep may
+// remove: one the user reviewed (LinkedItem.Reviewed), and one whose pull request merged or
+// closed when the app launched a session there or HEAD is the pull request's head.
+func prAutoCleanable(wt Worktree) bool {
+	it := wt.Item
+
+	return it.Reviewed || it.done() && (it.Launched || it.HeadOID == wt.Head)
 }
 
 // sweepMayTake reports a finished worktree with an item that the sweep may look at at all:

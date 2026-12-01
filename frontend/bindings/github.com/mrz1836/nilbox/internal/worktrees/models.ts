@@ -466,6 +466,15 @@ export interface LinkedItem {
      * cleanup looks after. Others are linked by their name or branch alone.
      */
     "launched": boolean;
+
+    /**
+     * Reviewed reports an open pull request the user approved or requested changes on
+     * after the latest session the app launched in the worktree started, while Clean up
+     * after reviewing is on (SweepSettings.ReviewCleanup): the review is done, so the
+     * worktree is finished once it holds nothing that isn't on GitHub, and a later review
+     * starts from a new worktree at the pull request's head then.
+     */
+    "reviewed": boolean;
 }
 
 /**
@@ -766,7 +775,7 @@ export interface SweepReport {
     "at": string;
 
     /**
-     * Enabled reports whether automatic cleanup was on.
+     * Enabled reports whether automatic cleanup was on, after merging or after reviewing.
      */
     "enabled": boolean;
 

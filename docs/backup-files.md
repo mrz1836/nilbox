@@ -111,7 +111,7 @@ is each entry left out.
 |---|---|
 | `defaultAgent`, `defaultProfiles` | The coding agent launches use, and each agent's profile (by name). |
 | `terminal`, `worktreeDefault`, `followSessions`, `codexEffort`, `codexFast`, `claudeApiKey`, `codexApiKey` | Launching: the terminal app, *Start in a worktree*, following sessions, Codex's effort and Fast mode, and whether an API key in your shell may sign Claude Code or Codex in. |
-| `worktreeAutoCleanup`, `branches` | Cleaning up worktrees, and the branch rules (`own`, `pullRequest`, `merged`, `protected`). |
+| `worktreeAutoCleanup`, `worktreeReviewCleanup`, `branches` | Cleaning up worktrees after a merge and after a review, and the branch rules (`own`, `pullRequest`, `merged`, `protected`). |
 | `trustedBots` | The bots whose items are trusted, by login. |
 | `snoozeDays`, `snoozeWake` | Snoozing (`commits`, `reviews`, `comments`, `ready`). |
 | `sensitiveScope`, `sensitiveOff`, `sensitivePatterns` | Sensitive files: whose are checked, the built-in categories turned off, and your own patterns. |

@@ -81,8 +81,14 @@ describe('CleanupHistory', () => {
     [
       'a pull request closed without merging',
       { item: linkedItem({ state: 'closed', closedAt: '2026-06-14T12:00:00Z' }) },
-      'automatic · after merge',
+      'automatic · after close',
       'Pull request, closed without merging 1d ago',
+    ],
+    [
+      'a pull request the user reviewed',
+      { item: linkedItem({ state: 'open', closedAt: '' }) },
+      'automatic · after review',
+      'Pull request, open',
     ],
   ])('says who cleaned up %s, and marks what it was for', (_label, overrides, how, mark) => {
     renderHistory([worktreeCleanup(overrides)])

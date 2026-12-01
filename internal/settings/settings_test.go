@@ -76,25 +76,26 @@ func TestPrefDefaults(t *testing.T) {
 	got, err := svc.Get(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, Settings{
-		DefaultAgent:        agent.Claude,
-		DefaultProfiles:     map[agent.ID]string{agent.Claude: "default", agent.Codex: "default"},
-		WorktreeDefault:     true,
-		WorktreeAutoCleanup: true,
-		Terminal:            "iterm2",
-		FollowSessions:      true,
-		CloneRoot:           "~/projects",
-		CloneLocations:      []localrepos.Location{},
-		TrustedBots:         []string{"dependabot", "github-actions", "renovate"},
-		DefaultTrustedBots:  []string{"dependabot", "github-actions", "renovate"},
-		SnoozeDays:          3,
-		SnoozeWake:          snooze.Rules{Commits: 1, Reviews: "decisions", Comments: 0, Ready: true},
-		WindowSize:          WindowSize{Width: 1440, Height: 900},
-		DefaultWindowSize:   WindowSize{Width: 1440, Height: 900},
-		SensitiveFiles:      sensitive.Config{Scope: "collaborators", Off: []string{}, Patterns: []string{}},
-		SensitiveCategories: sensitive.Categories(),
-		Branches:            branchrules.Defaults(),
-		RepoRules:           reporules.Rules{Pinned: []string{}, Muted: []string{}},
-		MenuBar:             DefaultMenuBar,
+		DefaultAgent:          agent.Claude,
+		DefaultProfiles:       map[agent.ID]string{agent.Claude: "default", agent.Codex: "default"},
+		WorktreeDefault:       true,
+		WorktreeAutoCleanup:   true,
+		WorktreeReviewCleanup: true,
+		Terminal:              "iterm2",
+		FollowSessions:        true,
+		CloneRoot:             "~/projects",
+		CloneLocations:        []localrepos.Location{},
+		TrustedBots:           []string{"dependabot", "github-actions", "renovate"},
+		DefaultTrustedBots:    []string{"dependabot", "github-actions", "renovate"},
+		SnoozeDays:            3,
+		SnoozeWake:            snooze.Rules{Commits: 1, Reviews: "decisions", Comments: 0, Ready: true},
+		WindowSize:            WindowSize{Width: 1440, Height: 900},
+		DefaultWindowSize:     WindowSize{Width: 1440, Height: 900},
+		SensitiveFiles:        sensitive.Config{Scope: "collaborators", Off: []string{}, Patterns: []string{}},
+		SensitiveCategories:   sensitive.Categories(),
+		Branches:              branchrules.Defaults(),
+		RepoRules:             reporules.Rules{Pinned: []string{}, Muted: []string{}},
+		MenuBar:               DefaultMenuBar,
 		BannersOff: []notifyprefs.Kind{
 			notifyprefs.KindSessionNeedsYou, notifyprefs.KindSessionFinished, notifyprefs.KindSecurityHigh,
 			notifyprefs.KindSecurityFixed,
@@ -261,6 +262,7 @@ func TestSettersPersist(t *testing.T) {
 	require.NoError(t, testutil.ErrOf(svc.SetDefaultProfile(t.Context(), agent.Codex, "work")))
 	require.NoError(t, testutil.ErrOf(svc.SetWorktreeDefault(t.Context(), false)))
 	require.NoError(t, testutil.ErrOf(svc.SetWorktreeAutoCleanup(t.Context(), false)))
+	require.NoError(t, testutil.ErrOf(svc.SetWorktreeReviewCleanup(t.Context(), false)))
 	require.NoError(t, testutil.ErrOf(svc.SetTerminal(t.Context(), TerminalApp)))
 	require.NoError(t, testutil.ErrOf(svc.SetTerminal(t.Context(), TerminalITerm2)))
 	require.NoError(t, testutil.ErrOf(svc.SetCloneRoot(t.Context(), " ~/code/clones/ ")))
@@ -377,12 +379,14 @@ func TestSettersPersist(t *testing.T) {
 	require.NoError(t, testutil.ErrOf(svc.SetCloneRoot(t.Context(), abs)))
 	require.NoError(t, testutil.ErrOf(svc.SetWorktreeDefault(t.Context(), true)))
 	require.NoError(t, testutil.ErrOf(svc.SetWorktreeAutoCleanup(t.Context(), true)))
+	require.NoError(t, testutil.ErrOf(svc.SetWorktreeReviewCleanup(t.Context(), true)))
 
 	got, err = svc.Get(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, abs, got.CloneRoot)
 	assert.True(t, got.WorktreeDefault)
 	assert.True(t, got.WorktreeAutoCleanup)
+	assert.True(t, got.WorktreeReviewCleanup)
 }
 
 func TestSetRejectsInvalid(t *testing.T) {
@@ -468,6 +472,7 @@ func TestGetFallsBackOnBadStoredValues(t *testing.T) {
 	setPref(t, db, KeyDefaultAgent, "example-agent")
 	setPref(t, db, KeyWorktreeDefault, "maybe")
 	setPref(t, db, KeyWorktreeAutoCleanup, "sometimes")
+	setPref(t, db, KeyWorktreeReviewCleanup, "often")
 	setPref(t, db, KeyTerminal, "no-such-terminal")
 	setPref(t, db, KeyCloneRoot, "   ")
 	setPref(t, db, KeySnoozeDays, "-2")
@@ -710,6 +715,10 @@ func TestSettersReturnTheStoredSettings(t *testing.T) {
 		{
 			"worktree cleanup", func() (Settings, error) { return svc.SetWorktreeAutoCleanup(ctx, false) },
 			func(s Settings) any { return s.WorktreeAutoCleanup }, false,
+		},
+		{
+			"worktree cleanup after reviewing", func() (Settings, error) { return svc.SetWorktreeReviewCleanup(ctx, false) },
+			func(s Settings) any { return s.WorktreeReviewCleanup }, false,
 		},
 		{
 			"clone root", func() (Settings, error) { return svc.SetCloneRoot(ctx, "~/code") },

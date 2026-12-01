@@ -65,14 +65,15 @@ func privateServiceStatus() statusprefs.Config {
 // them holding something.
 func privateSettings() settings.Settings {
 	return settings.Settings{
-		DefaultAgent:        agent.Claude,
-		DefaultProfiles:     map[agent.ID]string{agent.Claude: "employer-profile", agent.Codex: "default"},
-		WorktreeDefault:     true,
-		WorktreeAutoCleanup: true,
-		Terminal:            "iterm2",
-		FollowSessions:      true,
-		ClaudeAPIKey:        true,
-		CloneRoot:           "/srv/private-user/work",
+		DefaultAgent:          agent.Claude,
+		DefaultProfiles:       map[agent.ID]string{agent.Claude: "employer-profile", agent.Codex: "default"},
+		WorktreeDefault:       true,
+		WorktreeAutoCleanup:   true,
+		WorktreeReviewCleanup: true,
+		Terminal:              "iterm2",
+		FollowSessions:        true,
+		ClaudeAPIKey:          true,
+		CloneRoot:             "/srv/private-user/work",
 		CloneLocations: []localrepos.Location{
 			{Path: "/srv/private-user/elsewhere", Kind: localrepos.KindFolder},
 			{Path: "~/Desktop/private-repo", Kind: localrepos.KindClone},
@@ -258,7 +259,7 @@ func TestABugReportStatesTheSettingsAndIntegrationsWithNothingPersonal(t *testin
 			"code scanning alerts none · leaked secrets none",
 		"Trust: trusted bots the user's own (2)",
 		"Sensitive files: scope collaborators · categories off: docs · own patterns 1",
-		"Worktrees: automatic cleanup on · delete own branch on, pull request's on, tick merged off · " +
+		"Worktrees: automatic cleanup on · after reviewing on · delete own branch on, pull request's on, tick merged off · " +
 			"protected branches the user's own (2)",
 		"Labs: Autopilot (beta) on · Security alerts (beta) on, every 900 s, generic secrets off",
 		"magex: on (auto), update · 1.30.0 from Homebrew, a link · a copy the user chose · latest 1.30.1 · " +

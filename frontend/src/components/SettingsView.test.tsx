@@ -821,7 +821,7 @@ describe('SettingsView', () => {
 
     const toggle = screen.getByRole('switch', { name: 'Clean up after merging' })
     expect(toggle).toBeChecked()
-    expect(toggle).toHaveAccessibleDescription(/once its pull request merges or its issue closes/)
+    expect(toggle).toHaveAccessibleDescription(/once its pull request merges or closes or its issue closes/)
 
     await userEvent.click(toggle)
 
@@ -830,6 +830,38 @@ describe('SettingsView', () => {
       expect(onSaved).toHaveBeenCalledWith(settings({ worktreeAutoCleanup: false }))
     })
     expect(platform.sweepWorktrees).not.toHaveBeenCalled()
+  })
+
+  it('turns the cleanup after reviewing off and on, sweeping at once when turned on, and shows a refusal', async () => {
+    const { onSaved } = renderSettings()
+    await openSection('Worktrees')
+
+    const toggle = screen.getByRole('switch', { name: 'Clean up after reviewing' })
+    expect(toggle).toBeChecked()
+    expect(toggle).toHaveAccessibleDescription(/once you approve it or request changes after the latest session/)
+
+    await userEvent.click(toggle)
+
+    expect(platform.setWorktreeReviewCleanup).toHaveBeenCalledWith(false)
+    await vi.waitFor(() => {
+      expect(onSaved).toHaveBeenCalledWith(settings({ worktreeReviewCleanup: false }))
+    })
+    expect(platform.sweepWorktrees).not.toHaveBeenCalled()
+
+    await userEvent.click(screen.getByRole('switch', { name: 'Clean up after reviewing' }))
+
+    expect(platform.setWorktreeReviewCleanup).toHaveBeenCalledWith(true)
+    await vi.waitFor(() => {
+      expect(platform.sweepWorktrees).toHaveBeenCalledOnce()
+    })
+
+    platform.setWorktreeReviewCleanup.mockRejectedValue(new Error('database is locked'))
+    await userEvent.click(screen.getByRole('switch', { name: 'Clean up after reviewing' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('database is locked')
+    expect(screen.getByRole('switch', { name: 'Clean up after reviewing' })).toHaveAccessibleDescription(
+      /doesn’t count\. database is locked$/,
+    )
   })
 
   it('sweeps when the automatic cleanup is turned on, and shows a refusal', async () => {
@@ -1932,7 +1964,7 @@ describe('SettingsView search', () => {
     expect(sidebar()).toEqual(['Refreshing', 'Launching', 'Worktrees'])
     expect(screen.getByRole('button', { name: 'Refreshing (1 match)' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Launching (1 match)' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Worktrees (6 matches)' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('button', { name: 'Worktrees (7 matches)' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('region', { name: 'Worktrees' })).toBeInTheDocument()
   })
 

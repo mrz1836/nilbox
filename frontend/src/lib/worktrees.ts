@@ -83,7 +83,9 @@ export function edgeTitle(wt: Worktree): string {
     case 'risk':
       return 'It holds work that isn’t on GitHub yet'
     case 'ready':
-      return 'Done on GitHub; cleaning it up loses nothing'
+      return wt.item?.reviewed === true
+        ? 'You reviewed its pull request; cleaning it up loses nothing'
+        : 'Done on GitHub; cleaning it up loses nothing'
     case 'open':
       return ''
     case 'problem':

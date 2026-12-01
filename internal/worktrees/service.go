@@ -163,8 +163,13 @@ type SweepSettings struct {
 	CloneLocations []localrepos.Location
 
 	// AutoCleanup lets the automatic sweep clean up a finished worktree once its pull
-	// request merges or its issue closes.
+	// request merges or closes, or its issue closes.
 	AutoCleanup bool
+
+	// ReviewCleanup counts an open pull request's worktree as finished once the user
+	// approved the pull request or requested changes after the latest session the app
+	// launched there (LinkedItem.Reviewed), and lets the automatic sweep clean it up.
+	ReviewCleanup bool
 
 	// Branches are the user's rules for deleting branches: the automatic sweep follows
 	// them, and nothing ever deletes a branch they protect.
@@ -196,6 +201,11 @@ type ItemState struct {
 
 	// HeadRef is a pull request's head branch; "" for an issue.
 	HeadRef string
+
+	// ReviewedAt is when the user submitted their latest review of a pull request, when
+	// that review approved it or requested changes; zero when it did neither, or there is
+	// none, and for an issue.
+	ReviewedAt time.Time
 }
 
 // GitHub reads the current state of pull requests and issues. The app adapts the GitHub

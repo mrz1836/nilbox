@@ -249,6 +249,9 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		"settings.Service.SetWorktreeAutoCleanup": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.SetWorktreeAutoCleanup(ctx, false)
 		},
+		"settings.Service.SetWorktreeReviewCleanup": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Settings.SetWorktreeReviewCleanup(ctx, false)
+		},
 		"settings.Service.SetCloneRoot": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.SetCloneRoot(ctx, "~/projects")
 		},

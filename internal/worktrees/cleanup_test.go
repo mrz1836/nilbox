@@ -246,6 +246,7 @@ type linkDeps struct {
 	history   History
 	events    *testutil.Events
 	auto      bool
+	reviews   bool
 	procs     processTable
 	running   procs.Lister
 	runs      RunFolders
@@ -266,7 +267,7 @@ func (e *env) linked(deps linkDeps) *Service {
 	// The dependencies held as interfaces are nil when unset; the fakes held as pointers
 	// are set only when given, so an unset one is a nil interface too.
 	cfg := Config{
-		Settings: fakeSettings{root: cloneRoot, locations: deps.locations, auto: deps.auto, rules: deps.rules},
+		Settings: fakeSettings{root: cloneRoot, locations: deps.locations, auto: deps.auto, reviews: deps.reviews, rules: deps.rules},
 		Git:      e.git,
 		Finder:   execpath.Search{},
 		Home:     e.home,
