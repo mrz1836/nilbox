@@ -521,6 +521,26 @@ describe('SecurityView', () => {
     expect(screen.getByRole('tab', { name: /Open/ })).toHaveTextContent('1 of 2')
   })
 
+  it('ends a list the filter hides some of with how many, and clears the filter from there', async () => {
+    const onClearQuery = vi.fn()
+    const view = securityView({ open: [securityCard(), secretCard(), { ...secretCard(), key: 'other' }] })
+    renderAt(
+      <Host initial={{ ...view, shown: levelShown(view) }} query="kind:dependabot" onClearQuery={onClearQuery} />,
+    )
+
+    expect(screen.getByText('2 more cards don’t match “kind:dependabot”')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filter' }))
+    expect(onClearQuery).toHaveBeenCalledOnce()
+  })
+
+  it('says nothing more under a list the filter hides none of', () => {
+    renderAt(<Host initial={securityView()} query="golang" />)
+
+    expect(cardNamed(/golang/)).toBeInTheDocument()
+    expect(screen.queryByText(/match “golang”/)).not.toBeInTheDocument()
+  })
+
   it('counts a card the Repo order shows on many repositories once, as the list counts it', () => {
     const card = securityCard({
       rows: [securityRow({ name: 'api' }), securityRow({ name: 'web' })],

@@ -403,8 +403,9 @@ Leaked secrets stay first in every order.
 ## Filtering
 
 Press **⌘F** (**Filter alerts**) to narrow the list shown, as the inbox's [filter](filtering.md)
-does: it never reorders it, the tab counts its matches as **3 of 8**, and the badge stays the
-same. Words match titles, packages, rules, GHSA and CVE IDs, repositories, and files. The keys:
+does: it never reorders it, the tab counts its matches as **3 of 8**, the list ends by saying
+how many cards it hides, with **Clear filter**, and the badge stays the same. Clicking a row's
+repository filters by it too. Words match titles, packages, rules, GHSA and CVE IDs, repositories, and files. The keys:
 
 | Key | Keeps |
 |---|---|

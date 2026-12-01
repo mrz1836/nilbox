@@ -56,9 +56,10 @@ Descriptions and comments aren't kept on your Mac, so the filter can't search th
 ## The inbox while filtered
 
 Each list keeps its order (pinned items first, then its sort) and shows only its matches, and
-its tab says how many, as **5 of 38**, in a dashed pill of its own. Snoozed, Dismissed, and Muted
-count their matches too, and a tab with none points to the one that has some, as **No matches here ·
-2 in Snoozed**. A list with no match anywhere hides and comes back as you left it, and a collapsed
+its tab says how many, as **5 of 38**, in a dashed pill of its own, and ends by saying how many it
+hides, as **33 more items don't match "repo:acme-org/web" · Clear filter**. Snoozed, Dismissed, and
+Muted count their matches too, and a tab with none points to the one that has some, as **No matches
+here · 2 in Snoozed**. A list with no match anywhere hides and comes back as you left it, and a collapsed
 list shows open while you filter without forgetting that it was collapsed. The words you typed are
 marked in each title. When nothing matches, the top of the page says so and offers **Clear filter**.
 The **Inbox** tab's count stays the whole inbox's.

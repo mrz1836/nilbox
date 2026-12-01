@@ -79,8 +79,9 @@ and what the user set aside ("1 snoozed, 10 dismissed on this Mac.", `setAsideLi
 "Nothing open that the sweep could read." while some repository can't be read or its secret
 scanning is its admins' alone (`status.adminOnly`), never clean; on Snoozed and Dismissed, what
 comes there. With the filter on, a list with no match points to the lists that hold some
-(`NoMatchesHere`, "1 in Snoozed"), and when no list holds one, the inbox's `NoMatches` says so at
-the top, with what the filter looks at and Clear filter.
+(`NoMatchesHere`, "1 in Snoozed"), a list with some ends by saying how many cards it hides, with
+Clear filter (`FilterHides`, as an inbox list's tab ends), and when no list holds one, the inbox's
+`NoMatches` says so at the top, with what the filter looks at and Clear filter.
 
 **Notices.** What the sweep couldn't read is the inbox's banner (`ErrorBanner`, in its `warning`
 and `muted` tones, which read out politely as a status), each one short line, its list in a

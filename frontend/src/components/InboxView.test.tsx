@@ -2330,6 +2330,22 @@ describe('InboxView filtering', () => {
     expect(review.getByText('1 of 2')).toHaveAttribute('data-filtered', 'true')
   })
 
+  it('ends a tab the filter hides some of with how many, and clears the filter from there', async () => {
+    render(<Harness launch={launchOptions} clock={fixedNow} query=" widget " />)
+
+    const review = await section('Review requested')
+
+    expect(review.getByText('1 more item doesn’t match “widget”')).toBeInTheDocument()
+
+    await userEvent.click(review.getByRole('button', { name: 'Clear filter' }))
+
+    expect(clearFilter).toHaveBeenCalledOnce()
+
+    await userEvent.click(review.getByRole('tab', { name: 'Snoozed 1 matching' }))
+
+    expect(review.queryByText(/match “widget”/)).not.toBeInTheDocument()
+  })
+
   it('hides a list with no match, which comes back as it was left', async () => {
     const view = render(<Harness launch={launchOptions} clock={fixedNow} />)
     const yours = await section('Yours')

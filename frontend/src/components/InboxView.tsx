@@ -1011,6 +1011,8 @@ export function InboxView({
                 },
               }}
               matched={filter?.lists[key]}
+              query={filter?.query}
+              onClearFilter={onClearFilter}
               marks={filter?.marks ?? ''}
               onFilterBy={onFilterBy}
               onOpen={sheets ? openIn[key] : undefined}

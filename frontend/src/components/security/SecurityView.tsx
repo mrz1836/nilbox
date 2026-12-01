@@ -45,6 +45,7 @@ import { CommandLine } from '../CommandLine'
 import { ErrorText } from '../controls'
 import { ErrorBanner } from '../ErrorBanner'
 import {
+  FilterHides,
   ListHeader,
   listFrameClass,
   ListNote,
@@ -717,34 +718,46 @@ export default function SecurityView({
                 <ListNote>{emptyWords(tab, security, view)}</ListNote>
               )
             ) : (
-              sections.map((section, i) => (
-                <section
-                  key={`${section.heading}-${String(i)}`}
-                  aria-label={section.heading === '' ? (i === 0 ? 'Alerts' : 'More alerts') : section.heading}
-                  className="border-b border-border last:border-b-0"
-                >
-                  {section.heading !== '' && (
-                    <h3 className="sticky top-0 z-30 border-b border-border bg-surface px-4 py-1.5 text-xs text-muted">
-                      <span className="font-semibold text-text">{section.heading}</span>
-                      {section.pinned && <span className="ml-1.5">· pinned</span>}
-                      <span className="ml-1.5">· {counted(section.cards.length, 'card', 'cards')}</span>
-                    </h3>
-                  )}
-                  <ul className="@container">
-                    {section.cards.map((card) => (
-                      <SecurityCardView
-                        key={`${card.key}@${card.rows[0]?.owner ?? ''}/${card.rows[0]?.name ?? ''}`}
-                        card={card}
-                        tab={tab}
-                        actions={actions}
-                        perRepo={perRepo && card.kind !== 'secret-scanning'}
-                        highlighted={card.key === highlighted}
-                        heading={section.heading}
-                      />
-                    ))}
-                  </ul>
-                </section>
-              ))
+              <>
+                <div>
+                  {sections.map((section, i) => (
+                    <section
+                      key={`${section.heading}-${String(i)}`}
+                      aria-label={section.heading === '' ? (i === 0 ? 'Alerts' : 'More alerts') : section.heading}
+                      className="border-b border-border last:border-b-0"
+                    >
+                      {section.heading !== '' && (
+                        <h3 className="sticky top-0 z-30 border-b border-border bg-surface px-4 py-1.5 text-xs text-muted">
+                          <span className="font-semibold text-text">{section.heading}</span>
+                          {section.pinned && <span className="ml-1.5">· pinned</span>}
+                          <span className="ml-1.5">· {counted(section.cards.length, 'card', 'cards')}</span>
+                        </h3>
+                      )}
+                      <ul className="@container">
+                        {section.cards.map((card) => (
+                          <SecurityCardView
+                            key={`${card.key}@${card.rows[0]?.owner ?? ''}/${card.rows[0]?.name ?? ''}`}
+                            card={card}
+                            tab={tab}
+                            actions={actions}
+                            perRepo={perRepo && card.kind !== 'secret-scanning'}
+                            highlighted={card.key === highlighted}
+                            heading={section.heading}
+                          />
+                        ))}
+                      </ul>
+                    </section>
+                  ))}
+                </div>
+                {shown?.filtered != null && (
+                  <FilterHides
+                    hidden={shown.n - shown.filtered.matches}
+                    noun={['card', 'cards']}
+                    query={query}
+                    onClear={onClearQuery}
+                  />
+                )}
+              </>
             )}
           </div>
         </TabPanel>

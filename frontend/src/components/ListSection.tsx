@@ -1,7 +1,7 @@
 import { use, useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from 'react'
 
 import { rowAutopilot } from '../lib/autopilot'
-import { formatCount } from '../lib/format'
+import { counted, formatCount } from '../lib/format'
 import type { FilteredList } from '../lib/inboxFilter'
 import type { LaunchOptions } from '../lib/launch'
 import { ofKind, shownItems, statusRanking } from '../lib/listOrder'
@@ -180,6 +180,43 @@ export function NoMatchesHere<T extends string>({
   )
 }
 
+// FilterHides ends a filtered tab that still shows some of its cards with how many more the
+// filter hides there, the filter's own words, and a way to clear it, so a tab's "1 of 2"
+// never leaves the rest to be hunted for. noun names one card and many. It says nothing
+// while the filter hides nothing in the tab.
+export function FilterHides({
+  hidden,
+  noun,
+  query,
+  onClear,
+}: {
+  hidden: number
+  noun: readonly [one: string, many: string]
+  query: string
+  onClear: (() => void) | undefined
+}) {
+  if (hidden <= 0) {
+    return null
+  }
+
+  return (
+    <p
+      data-filter-hides
+      className="flex flex-wrap items-center gap-x-1.5 border-t border-border px-4 py-2 text-xs text-muted"
+    >
+      {`${counted(hidden, `more ${noun[0]}`, `more ${noun[1]}`)} ${hidden === 1 ? 'doesn’t' : 'don’t'} match “${query.trim()}”`}
+      {onClear !== undefined && (
+        <>
+          <span aria-hidden="true">·</span>
+          <button type="button" onClick={onClear} className={`${inkLinkClass} font-medium`}>
+            Clear filter
+          </button>
+        </>
+      )}
+    </p>
+  )
+}
+
 // NoMatches says that nothing a page lists matches the query, what the filter looks at
 // (children), and offers to clear it. It sits at the top, where the eye already is.
 export function NoMatches({
@@ -253,6 +290,10 @@ export interface ListSectionProps {
   // shows only those items, and hides itself when no tab has any. triaged stays whole,
   // for the statuses the list sorts by and for finding a revealed item's tab.
   matched?: FilteredList | undefined
+  // query is the filter's words, and onClearFilter clears it, for the line that ends a tab
+  // the filter hides some of (FilterHides).
+  query?: string | undefined
+  onClearFilter?: (() => void) | undefined
   // marks is what each card highlights in its title (see Highlight).
   marks?: string
   // onFilterBy adds a filter to the inbox's query, or takes it away, as a card's
@@ -279,8 +320,9 @@ export interface ListSectionProps {
 // own tab once something arrives.
 //
 // While the inbox is filtered, each tab shows only its matching items, in its own order,
-// and counts them; a tab with none points to the tabs that have some. A list with no
-// match anywhere is hidden the same way, so it comes back as it was.
+// and counts them; a tab with none points to the tabs that have some, and a tab with some
+// ends by saying how many more the filter hides there (FilterHides). A list with no match
+// anywhere is hidden the same way, so it comes back as it was.
 //
 // The list is a container its cards narrow with (@container), and it reads where the
 // routines stand on each item for its card (rowAutopilot), as a plain string, so an
@@ -300,6 +342,8 @@ export function ListSection({
   reveal,
   order,
   matched,
+  query = '',
+  onClearFilter,
   marks = '',
   onFilterBy,
   onOpen,
@@ -488,27 +532,37 @@ export function ListSection({
         ) : items.length === 0 ? (
           <ListNote>{emptyText(tab, title)}</ListNote>
         ) : (
-          <ul className="@container">
-            {items.map((item) => (
-              <ItemRow
-                key={item.id}
-                item={item}
-                launch={launch}
-                resolution={resolutions.get(item.id) ?? null}
-                worktree={worktreeOf(worktrees, item)}
-                sessions={sessionsOf(sessions, item)}
-                tab={tab}
-                triage={triage}
-                edits={edits}
-                onFilesSettings={onFilesSettings}
-                highlighted={item.id === highlight}
-                marks={marks}
-                onFilterBy={onFilterBy}
-                onOpen={onOpen}
-                autopilot={rowAutopilot(rows?.chips.get(item.id))}
+          <>
+            <ul className="@container">
+              {items.map((item) => (
+                <ItemRow
+                  key={item.id}
+                  item={item}
+                  launch={launch}
+                  resolution={resolutions.get(item.id) ?? null}
+                  worktree={worktreeOf(worktrees, item)}
+                  sessions={sessionsOf(sessions, item)}
+                  tab={tab}
+                  triage={triage}
+                  edits={edits}
+                  onFilesSettings={onFilesSettings}
+                  highlighted={item.id === highlight}
+                  marks={marks}
+                  onFilterBy={onFilterBy}
+                  onOpen={onOpen}
+                  autopilot={rowAutopilot(rows?.chips.get(item.id))}
+                />
+              ))}
+            </ul>
+            {filtering && (
+              <FilterHides
+                hidden={triaged[tab].length - matched[tab].length}
+                noun={['item', 'items']}
+                query={query}
+                onClear={onClearFilter}
               />
-            ))}
-          </ul>
+            )}
+          </>
         )}
       </TabPanel>
     </section>
