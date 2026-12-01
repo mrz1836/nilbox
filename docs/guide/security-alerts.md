@@ -181,7 +181,9 @@ A card is an inbox card, built of the same parts:
   on GitHub otherwise (Dependabot's pull requests come to your inbox only when they ask for your
   review); or **Open** (on GitHub). Its tooltip says where it opens. In **Snoozed** and
   **Dismissed**, **Unsnooze** or **Restore**, as an inbox card's.
-- **The agent's move,** beside it, as an inbox card's **✦ Work on it** is: **✦ Fix…** and its ▾,
+- **The agent's move,** beside it, as an inbox card's **✦ Work on it** is: **✦ Fix…**, named for
+  the prompt the fix starts with (**✦ Fix security alert**, or the prompt you made the kind's
+  default in Prompts) as an inbox card's is named for its prompt, and its ▾,
   which both open the Fix dialog ([below](#fix)), its launch options (the prompt, the agent, the
   model, and the rest) as an inbox card's ▾ opens its own. It opens on the first repository to
   do, else on one the dialog lets you tick, unticked, such as one still waiting after a day or a

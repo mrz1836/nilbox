@@ -102,6 +102,10 @@ export interface SecurityActions {
   // onFix opens the Fix dialog for a card, the repository named ticked first, on the
   // prompt chosen from the card's ▾ (its kind's default when none is).
   onFix?: ((card: SecurityCard, repo: string, promptId?: number) => void) | undefined
+  // fixName is the nickname of the prompt a card's Fix… opens the dialog on (fixName), which
+  // the card's ✦ launch says; without it, or while it is '' (the library still loading, or a
+  // kind no prompt covers), the launch says Fix….
+  fixName?: ((card: SecurityCard) => string) | undefined
   // rules are what a card's menu pins and mutes its repositories with (Pin or mute
   // repository, the inbox's); without them it offers none.
   rules?: RepoRuleActions | undefined

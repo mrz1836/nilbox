@@ -15,7 +15,7 @@ import {
   type SecurityTab,
 } from '../../lib/security'
 import { filterSecurity } from '../../lib/securityFilter'
-import { fixCard } from '../../lib/securityFix'
+import { fixCard, fixName } from '../../lib/securityFix'
 import { sessionsById } from '../../lib/securitySessions'
 import { formatAgo, formatUntil, formatWhen } from '../../lib/time'
 import { snoozeEnd } from '../../lib/triage'
@@ -32,6 +32,8 @@ import {
   snoozeSecurity,
   type AgentInfo,
   type AgentSession,
+  type DefaultPrompts,
+  type Prompt,
   type RepoRules,
   type Settings,
   type SecurityPull,
@@ -107,6 +109,11 @@ export interface SecurityViewProps {
   // sessions are the window's agent sessions, the list the inbox's cards follow
   // (useSessions), where the cards and rows find theirs by ID.
   sessions: readonly AgentSession[]
+  // prompts are the prompt library, and defaultPrompts the default of each slot (null while
+  // they load), App's launch configuration: a card's ✦ Fix… is named for the prompt its
+  // dialog opens on, and says Fix… without them.
+  prompts?: readonly Prompt[] | undefined
+  defaultPrompts?: DefaultPrompts | null | undefined
   // repoRules are the pinned and muted repositories and orgs, from the settings, which a
   // card's menu pins and mutes its repositories by, as an inbox card's does; onSettingsSaved
   // receives the settings as stored after each change, and onRepoRuleSettings opens them in
@@ -478,6 +485,8 @@ export default function SecurityView({
   request,
   agents,
   sessions,
+  prompts = [],
+  defaultPrompts = null,
   repoRules,
   onSettingsSaved,
   onRepoRuleSettings,
@@ -613,6 +622,7 @@ export default function SecurityView({
     onFix: (card, repo, promptId = 0) => {
       setFixing({ key: card.key, first: repo, promptId })
     },
+    fixName: (card) => (defaultPrompts === null ? '' : fixName(prompts, card, defaultPrompts.alerts)),
     rules:
       repoRules === undefined
         ? undefined
@@ -758,6 +768,7 @@ export default function SecurityView({
       {guide && (
         <SecurityGuideDialog
           agents={agents}
+          fixName={actions.fixName}
           onClose={() => {
             setGuide(false)
           }}

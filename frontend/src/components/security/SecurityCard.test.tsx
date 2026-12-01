@@ -300,6 +300,20 @@ describe('SecurityCardView', () => {
     expect(onFix).toHaveBeenLastCalledWith(card, 'acme-org/api')
   })
 
+  it('names its ✦ launch for the prompt the Fix dialog opens on, as an inbox card’s is named', async () => {
+    const onFix = vi.fn()
+    const card = securityCard({ rows: [securityRow({ name: 'api' })] })
+    showCard(card, actions({ onFix, fixName: () => 'Fix security alert' }))
+
+    const slot = document.querySelector('[data-agent-slot]') as HTMLElement
+    const launch = within(slot).getByRole('button', { name: /^Fix golang.*…$/ })
+    expect(launch).toHaveTextContent('Fix security alert')
+    expect(launch).toHaveAttribute('title', expect.stringMatching(/with “Fix security alert”$/))
+
+    await userEvent.click(launch)
+    expect(onFix).toHaveBeenLastCalledWith(card, 'acme-org/api')
+  })
+
   it('keeps its ✦ Fix… off, saying why, while no repository can be ticked, and offers a leaked secret its own', () => {
     showCard(
       securityCard({

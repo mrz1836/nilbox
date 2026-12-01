@@ -203,10 +203,11 @@ function fixFirst(card: SecurityCard): SecurityCard['rows'][number] | undefined 
 }
 
 // FixSlot is a card's agent slot, the inbox card's own (AgentSlot): with no session, ✦ Fix…,
-// which opens the Fix dialog, the inbox's launch options (LaunchFrame, LaunchFields, and the
-// Preview) for a fix of many repositories, as an inbox card's launch opens its options, and
-// the ▾, which opens the same, as an inbox card's does; off, and saying why, while no
-// repository may be ticked.
+// named for the prompt the dialog opens on (actions.fixName, "✦ Fix security alert") as an
+// inbox card's launch is named for its prompt, which opens the Fix dialog, the inbox's launch
+// options (LaunchFrame, LaunchFields, and the Preview) for a fix of many repositories, as an
+// inbox card's launch opens its options, and the ▾, which opens the same, as an inbox card's
+// does; off, and saying why, while no repository may be ticked.
 // With a session, the card's session as its pill, in the inbox's colors for its state, which
 // opens its sessions' panel; one waiting on the user or failed shows too, since the card's
 // primary is its own move.
@@ -236,10 +237,14 @@ function FixSlot({
   const fix = actions.onFix
   const can = first !== undefined && fix !== undefined
   const repo = first === undefined ? '' : repoName(first)
+  // name is the prompt the dialog opens on, which the launch says, as an inbox card's says
+  // its prompt's; Fix… while none is known.
+  const name = actions.fixName?.(card) ?? ''
+  const prompt = name === '' ? '' : ` with “${name}”`
   const why =
     card.kind === 'secret-scanning'
-      ? 'Fix the leaked secret: revoke it first, then launch an agent on its repository'
-      : 'Choose the repositories to fix, and launch an agent on each'
+      ? `Fix the leaked secret: revoke it first, then launch an agent on its repository${prompt}`
+      : `Choose the repositories to fix, and launch an agent on each${prompt}`
   const open = () => {
     if (can) {
       fix(card, repo)
@@ -254,7 +259,7 @@ function FixSlot({
       busy={false}
       waits
       launch={{
-        words: 'Fix…',
+        words: name === '' ? 'Fix…' : name,
         label: `Fix ${card.title}…`,
         title: can
           ? why

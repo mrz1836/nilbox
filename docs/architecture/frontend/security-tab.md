@@ -171,7 +171,10 @@ inbox doesn't hold it; else **Open** (on GitHub); in the Snoozed and Dismissed l
 **Unsnooze** or **Restore**, quiet, as an inbox card's there, bringing back what
 `broughtBackOf` names), then the
 agent's slot, the inbox card's own (`card/AgentSlot`, which `LaunchControls`' card variant draws
-too, `FixSlot`): with no session, **✦ Fix…**, the agent's move, and its ▾ (Launch options), which
+too, `FixSlot`): with no session, **✦ Fix…**, the agent's move, named for the prompt the dialog
+opens on (`fixName` in `lib/securityFix.ts`, `fixPrompts`' first, from App's prompt library and
+its alert defaults, "✦ Fix security alert") as an inbox card's launch is named for its prompt,
+and saying Fix… while none is known, and its ▾ (Launch options), which
 both open the Fix dialog, as an inbox card's launch and its ▾ both open its launch options: the
 dialog is the inbox's launch options for a fix of many repositories (`LaunchFrame`,
 `LaunchFields` with its prompt, agent, model, and effort, and the Preview), its focus on the

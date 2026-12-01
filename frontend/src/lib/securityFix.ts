@@ -179,6 +179,13 @@ export function fixPrompts(
   return preferred === undefined ? covering : [preferred, ...covering.filter((p) => p !== preferred)]
 }
 
+// fixName is the nickname of the prompt the Fix dialog opens a card of kind on, fixPrompts'
+// first, which the card's ✦ launch says as an inbox card's says its prompt's ("Fix security
+// alert"); '' for a kind no prompt covers, where the launch says Fix….
+export function fixName(library: readonly Prompt[], card: Pick<SecurityCard, 'kind'>, defaults: AlertDefaults): string {
+  return fixPrompts(library, card, defaults)[0]?.nickname ?? ''
+}
+
 // profileWords names where a repository's launch lands: "your default profile",
 // "acme-org’s work profile", "acme-org/api’s work profile", or "the prompt’s work profile".
 function profileWords(target: RepoTarget): string {

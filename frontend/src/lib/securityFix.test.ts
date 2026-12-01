@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import type { RepoTarget, SecurityRow } from '../platform'
+import type { Prompt, RepoTarget, SecurityRow } from '../platform'
 import {
   agents,
+  alertDefaults,
   blastRow,
   codexAgent,
+  prompt,
   repoTarget,
   securityCard,
   securityPull,
@@ -15,6 +17,7 @@ import {
   agentsLine,
   fixable,
   fixCard,
+  fixName,
   fixRows,
   openLabel,
   profilesLine,
@@ -238,5 +241,30 @@ describe('the leaked secret’s revoke box', () => {
     expect(revokeWhy('unknown', { ...card, secret: null })).toBe(
       'Its provider can’t say whether it still works: revoke it to be sure.',
     )
+  })
+})
+
+describe('fixName', () => {
+  const alertPrompt = (id: number, nickname: string, kinds: Prompt['alertKinds']) =>
+    prompt({ id, nickname, appliesTo: 'alert', alertKinds: kinds })
+  const library = [
+    prompt(),
+    alertPrompt(7, 'Bump it', ['dependabot']),
+    alertPrompt(8, 'Fix security alert', ['dependabot', 'code-scanning']),
+    { ...alertPrompt(9, 'Thanks', ['dependabot']), purpose: 'reply' as const },
+  ]
+
+  it('names the kind’s default prompt, which the Fix dialog opens on', () => {
+    expect(fixName(library, { kind: 'dependabot' }, alertDefaults({ dependabot: 8 }))).toBe('Fix security alert')
+  })
+
+  it('names the first prompt covering the kind when its default is not one, never a reply', () => {
+    expect(fixName(library, { kind: 'dependabot' }, alertDefaults())).toBe('Bump it')
+    expect(fixName(library, { kind: 'code-scanning' }, alertDefaults({ codeScanning: 7 }))).toBe('Fix security alert')
+  })
+
+  it('names nothing for a kind no prompt covers', () => {
+    expect(fixName(library, { kind: 'secret-scanning' }, alertDefaults())).toBe('')
+    expect(fixName([], { kind: 'dependabot' }, alertDefaults())).toBe('')
   })
 })

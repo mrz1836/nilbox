@@ -202,8 +202,9 @@ export function guideCard(now: Date): SecurityCard {
 }
 
 // inertActions are the sample's actions, which do nothing: its wrapper is inert besides.
-// Its session is its own, never one of the window's, with the agents named as they are.
-export function inertActions(agents: readonly AgentInfo[]): SecurityActions {
+// Its session is its own, never one of the window's, with the agents named as they are, and
+// its ✦ Fix… named for the prompt a fix starts with, as the tab's cards are (fixName).
+export function inertActions(agents: readonly AgentInfo[], fixName?: SecurityActions['fixName']): SecurityActions {
   return {
     agents,
     sessions: noSessionsById,
@@ -219,6 +220,7 @@ export function inertActions(agents: readonly AgentInfo[]): SecurityActions {
     onClone: () => Promise.resolve(''),
     // Fix… shows as on any card, its slot's launch on: the wrapper takes no click.
     onFix: () => undefined,
+    fixName,
   }
 }
 
@@ -272,7 +274,7 @@ export const securityParts: readonly GuidePart[] = [
     part: 'actions',
     side: 'above',
     title: 'Your move, and the agent’s',
-    text: 'Your move is the button in the edge’s color while it is yours, filled as you point at the card: Open, on GitHub, the pull request once one is open, or Resolve, for a secret. The agent’s sits beside it: ✦ Fix… and its ▾, the fix’s launch options, or its session’s live status while it works.',
+    text: 'Your move is the button in the edge’s color while it is yours, filled as you point at the card: Open, on GitHub, the pull request once one is open, or Resolve, for a secret. The agent’s sits beside it: ✦ and the prompt a fix starts with, as ✦ Work on it is on an inbox card, and its ▾, the fix’s launch options, or its session’s live status while it works.',
   },
   {
     part: 'rows',
@@ -332,7 +334,15 @@ function Key() {
 // sample (guideCard) in an inert frame, its parts numbered by the guide's markers
 // (GuideSample), then the legend of what each says (GuideLegend), then the key. Render it
 // only while it is open.
-export function SecurityGuideDialog({ agents, onClose }: { agents: readonly AgentInfo[]; onClose: () => void }) {
+export function SecurityGuideDialog({
+  agents,
+  fixName,
+  onClose,
+}: {
+  agents: readonly AgentInfo[]
+  fixName?: SecurityActions['fixName']
+  onClose: () => void
+}) {
   const clock = useClock()
   const [card] = useState(() => guideCard(clock.getSnapshot()))
 
@@ -342,7 +352,7 @@ export function SecurityGuideDialog({ agents, onClose }: { agents: readonly Agen
         <GuideSample parts={securityParts} markers>
           <div inert data-testid="security-guide-sample" className={guideFrameClass}>
             <ul className="@container">
-              <SecurityCardView card={card} tab="open" actions={inertActions(agents)} guided />
+              <SecurityCardView card={card} tab="open" actions={inertActions(agents, fixName)} guided />
             </ul>
           </div>
         </GuideSample>

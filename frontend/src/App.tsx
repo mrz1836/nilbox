@@ -1717,6 +1717,8 @@ export function App() {
                                   request={securityRequest}
                                   agents={config.agents}
                                   sessions={agentSessions.snapshot?.sessions ?? noAgentSessions}
+                                  prompts={config.prompts}
+                                  defaultPrompts={config.defaultPrompts}
                                   repoRules={config.settings?.repoRules}
                                   onSettingsSaved={setSettings}
                                   onRepoRuleSettings={openRepoRuleSettings}
