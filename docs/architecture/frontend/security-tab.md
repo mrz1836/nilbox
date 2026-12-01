@@ -195,11 +195,16 @@ its panel; and, since the card's primary is its own move (`waits`), one waiting 
 failed as a pill too. Its triage is the inbox card's (`CardTriage`, as `ItemRow`'s
 `data-triage`): over the state column's place, which fades for it, while the card is lit (the
 `card-lit` variant: the pointer on it, keyboard focus in it, or its menu open), **Show details**
-(every row's drawer, as the title does), the inbox's Snooze split button and Dismiss
+(every row's drawer, as the title does), **Refresh** (the inbox card's: `actions.onRefresh`,
+`refreshSecurityCard`, the card's alerts read again on its repositories alone, the icon spinning
+and the triage kept in sight while it reads, `useRowWork`, which its menu item shares; the view Go
+answers with is shown, with **No longer open on GitHub** when the card closed, and none is offered
+without `onRefresh`, as How to read's sample), the inbox's Snooze split button and Dismiss
 (`TriageControls`' `SnoozeSplit` and `DismissButton`, the lengths and Snooze settings… from
 `snoozeMenu`, App's `openSnoozeSettings`), and the card's ⋯ (`cardMenu`, the inbox card's menu
 button): Open on GitHub, Copy link, then Alert actions, gathered as the inbox's Inbox actions
-are (`alertActions`): Pin or mute repository (the inbox's `repoRuleItems`, its repository's pin
+are (`alertActions`): Refresh from GitHub (`refreshItems`, first in Open, last in the Snoozed and
+Dismissed lists, as the inbox's), Pin or mute repository (the inbox's `repoRuleItems`, its repository's pin
 and mute and its org's, or each repository's on a card of many; App's repository rules, changed
 through `useItemActions`' `ruleChange`, the inbox's toast and Undo), then Snooze (the same
 `snoozeMenu`) and Dismiss, or, in the Snoozed and Dismissed lists, Unsnooze or Restore. In the

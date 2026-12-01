@@ -134,6 +134,16 @@ A sweep reads, in order:
 A re-read after a related merge ([what follows a sweep](follow-through.md)) is a sweep too (`sweepWith` with `only`), of those
 repositories alone, so it never syncs the set nor prunes.
 
+A card's Refresh (the bound `Refresh`, `refresh.go`) is such a re-read too, of the card's
+repositories alone, from every list that holds the card (`cardRepos`), and for its kind alone: a
+Dependabot card's in one query, a code scanning card's code scanning lists, and a secret's
+secret scanning list and, while their switch is on, the generic secrets' (`lists`, by the kinds
+`only` names for each repository), each REST list with its ETag. It is full, as Check now is, so a
+list GitHub said is off, refused, or refused for want of a scope is asked again, on those
+repositories alone. It waits for a sweep running, leaves the status as the last whole sweep left
+it, tells the window and the notices what it found, and returns the view, where a card whose
+alerts all closed is gone; a card no longer shown, or the switch off, reads nothing.
+
 Each sweep tells the window how far it has got, and the status says so while it runs ([what
 follows a sweep](follow-through.md#how-far-a-sweep-has-got)).
 
@@ -599,7 +609,9 @@ the inbox's pull requests, the sessions, Autopilot, and the notices; the fixes a
 record, and refuses what is no fix and a sample's). A table test walks every row state
 (`rows_test.go`), and sweeps walk each kind's clearing and each fix's resolution
 (`fixes_test.go`), the notices (`notices_test.go`), the three rules of the chip
-(`related_test.go`), and the re-reads (`rereads_test.go`). The
+(`related_test.go`), the re-reads (`rereads_test.go`), and a card's Refresh, counting each read it
+sends, its ETags, a list GitHub refused asked again, and nothing read for a card not shown or
+while off (`refresh_test.go`). The
 `Sweeper` (its re-read schedule included) and the real Service's `every`, `timed`, and `changed`
 run in a `testing/synctest` bubble, the database opened inside it and GitHub an in-process
 stand-in (`memGitHub`), which also shows four REST reads in flight at most, Check now waiting for

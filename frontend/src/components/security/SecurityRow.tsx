@@ -93,6 +93,10 @@ export interface SecurityActions {
   // onRestore brings back what is set aside; snoozed says it was snoozed, which its toast
   // says it unsnoozed.
   onRestore: (targets: SecurityTarget[], name: string, snoozed?: boolean) => void
+  // onRefresh reads one card's alerts from GitHub again, on its repositories alone, and
+  // settles once the tab shows what it read, saying why it couldn't itself, so it never
+  // rejects. Without it, a card offers no refresh, as How to read's sample doesn't.
+  onRefresh?: ((card: SecurityCard) => Promise<void>) | undefined
   // onOpenPull opens a related pull request: in the review sheet while the inbox holds
   // it, on GitHub otherwise.
   onOpenPull: (pull: SecurityPull) => void

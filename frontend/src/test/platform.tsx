@@ -477,6 +477,7 @@ function answers(subscribe: Loose<Platform['on']>): { [K in keyof Platform]: Loo
     securityCards: () => Promise.resolve(securityView()),
     securityStatus: () => Promise.resolve(securityStatus()),
     checkSecurityNow: () => Promise.resolve(securityStatus()),
+    refreshSecurityCard: () => Promise.resolve(securityView()),
     snoozeSecurity: () => Promise.resolve(securityView()),
     dismissSecurity: () => Promise.resolve(securityView()),
     restoreSecurity: () => Promise.resolve(securityView()),

@@ -20,6 +20,7 @@ import {
   whatFixes,
   type SecurityTab,
 } from '../../lib/security'
+import { useRowWork } from '../../lib/rowWork'
 import { fixable } from '../../lib/securityFix'
 import { cardSessions } from '../../lib/securitySessions'
 import { cardSession, endedShownMs, sinceWhen } from '../../lib/sessions'
@@ -49,6 +50,7 @@ import {
   LinkIcon,
   MoreIcon,
   MuteIcon,
+  RefreshIcon,
   ResetIcon,
   ShieldAlertIcon,
 } from '../icons'
@@ -437,18 +439,53 @@ function repositoryItems(card: SecurityCard, actions: SecurityActions): MenuItem
   ]
 }
 
+// CardRefresh is a card's Refresh, which its quiet button and its menu share: whether it
+// reads now (busy), and run, which starts it unless the card is busy already.
+interface CardRefresh {
+  busy: boolean
+  run: () => void
+}
+
+// refreshTitle says what a card's Refresh reads, and what it leaves alone.
+const refreshTitle = 'Read its alerts from GitHub again, on its repositories alone, without checking every repository'
+
+// refreshItems are a card's Refresh from GitHub, as an inbox card's menu has it, or none
+// where the card offers no refresh; divided where it follows other actions.
+function refreshItems(refresh: CardRefresh | null, divided: boolean): MenuItem[] {
+  if (refresh === null) {
+    return []
+  }
+
+  return [
+    {
+      label: 'Refresh from GitHub',
+      icon: <RefreshIcon className={menuIconClass} />,
+      title: refreshTitle,
+      disabled: refresh.busy,
+      divided,
+      onSelect: refresh.run,
+    },
+  ]
+}
+
 // alertActions are a card's own actions, gathered as an inbox card's Inbox actions are: in
-// the Open list, its repository's pin or mute, then Snooze (the inbox's lengths,
-// snoozeMenu) and Dismiss, for what setAsideOf sets aside; in the Snoozed and Dismissed
-// lists, Unsnooze or Restore, for what put it there (broughtBackOf), then the pin or mute.
-function alertActions(card: SecurityCard, tab: SecurityTab, perRepo: boolean, actions: SecurityActions): MenuItem[] {
+// the Open list, Refresh from GitHub, its repository's pin or mute, then Snooze (the
+// inbox's lengths, snoozeMenu) and Dismiss, for what setAsideOf sets aside; in the Snoozed
+// and Dismissed lists, Unsnooze or Restore, for what put it there (broughtBackOf), then the
+// pin or mute, then Refresh from GitHub.
+function alertActions(
+  card: SecurityCard,
+  tab: SecurityTab,
+  perRepo: boolean,
+  actions: SecurityActions,
+  refresh: CardRefresh | null,
+): MenuItem[] {
   const repository = repositoryItems(card, actions)
 
   if (tab !== 'open') {
     const back = broughtBackOf(card)
     const snoozed = tab === 'snoozed'
-
-    return [
+    const others = [
       ...(back === null
         ? []
         : [
@@ -463,11 +500,14 @@ function alertActions(card: SecurityCard, tab: SecurityTab, perRepo: boolean, ac
           ]),
       ...repository,
     ]
+
+    return [...others, ...refreshItems(refresh, others.length > 0)]
   }
 
   const aside = setAsideOf(card, perRepo)
 
   return [
+    ...refreshItems(refresh, false),
     ...repository,
     ...(aside === null
       ? []
@@ -475,7 +515,7 @@ function alertActions(card: SecurityCard, tab: SecurityTab, perRepo: boolean, ac
           {
             label: 'Snooze',
             icon: <ClockIcon className={menuIconClass} />,
-            divided: repository.length > 0,
+            divided: repository.length > 0 || refresh !== null,
             items: () => snoozeMenu(snoozeOf(aside.targets, aside.name, actions)),
           },
           {
@@ -493,9 +533,15 @@ function alertActions(card: SecurityCard, tab: SecurityTab, perRepo: boolean, ac
 // cardMenu is a card's ⋯, the inbox card's menu (ItemMenu) for what a Security card does:
 // open it on GitHub or copy its link; then its own actions, gathered under Alert actions
 // as an inbox card's are under Inbox actions (alertActions), while it has any.
-function cardMenu(card: SecurityCard, tab: SecurityTab, perRepo: boolean, actions: SecurityActions): MenuItem[] {
+function cardMenu(
+  card: SecurityCard,
+  tab: SecurityTab,
+  perRepo: boolean,
+  actions: SecurityActions,
+  refresh: CardRefresh | null,
+): MenuItem[] {
   const url = cardURL(card)
-  const own = alertActions(card, tab, perRepo, actions)
+  const own = alertActions(card, tab, perRepo, actions, refresh)
 
   return [
     {
@@ -519,7 +565,10 @@ function cardMenu(card: SecurityCard, tab: SecurityTab, perRepo: boolean, action
           {
             label: 'Alert actions',
             icon: <ShieldAlertIcon className={menuIconClass} />,
-            title: 'Snooze, dismiss, pin, or mute it. These stay on this Mac.',
+            title:
+              refresh === null
+                ? 'Snooze, dismiss, pin, or mute it. These stay on this Mac.'
+                : 'Snooze, dismiss, pin, mute, or refresh it. These stay on this Mac.',
             divided: true,
             items: () => own,
           },
@@ -529,9 +578,10 @@ function cardMenu(card: SecurityCard, tab: SecurityTab, perRepo: boolean, action
 
 // CardTriage is a card's quiet controls, the inbox card's (ItemRow's data-triage), over its
 // state column while it is lit (hoverClass: the pointer on it, keyboard focus in it, or its
-// menu open): Show details, which unfolds every repository's drawer and folds them again;
-// in the Open list the inbox's Snooze split button and Dismiss, for what setAsideOf sets
-// aside; and the card's menu (cardMenu).
+// menu open), and while it refreshes: Show details, which unfolds every repository's drawer
+// and folds them again; Refresh, the inbox card's, which reads the card's alerts again on
+// its repositories alone, spinning while it does; in the Open list the inbox's Snooze split
+// button and Dismiss, for what setAsideOf sets aside; and the card's menu (cardMenu).
 function CardTriage({
   card,
   tab,
@@ -539,6 +589,7 @@ function CardTriage({
   allOpen,
   onToggleAll,
   actions,
+  refresh,
 }: {
   card: SecurityCard
   tab: SecurityTab
@@ -546,13 +597,15 @@ function CardTriage({
   allOpen: boolean
   onToggleAll: () => void
   actions: SecurityActions
+  refresh: CardRefresh | null
 }) {
   const aside = tab === 'open' ? setAsideOf(card, perRepo) : null
+  const busy = refresh?.busy === true
 
   return (
     <div
       data-triage
-      className={`${hoverClass(null)} absolute inset-y-0 right-0 z-20 col-[4/5] row-[1/2] w-max rounded-lg wash-raised p-0.5 @max-xl:col-[3/4]`}
+      className={`${hoverClass(busy ? 'refresh' : null)} absolute inset-y-0 right-0 z-20 col-[4/5] row-[1/2] w-max rounded-lg wash-raised p-0.5 @max-xl:col-[3/4]`}
     >
       <button
         type="button"
@@ -564,6 +617,18 @@ function CardTriage({
       >
         <ChevronDownIcon className={`size-3.5 transition-transform ${allOpen ? 'rotate-180' : ''}`} />
       </button>
+      {refresh !== null && (
+        <button
+          type="button"
+          aria-label="Refresh from GitHub"
+          title={refreshTitle}
+          disabled={busy}
+          onClick={refresh.run}
+          className={`${ghostButtonClass} disabled:cursor-default`}
+        >
+          <RefreshIcon className={`size-3.5 ${busy ? 'motion-safe:animate-spin' : ''}`} />
+        </button>
+      )}
       {aside !== null && (
         <div className="flex items-center gap-0.5 self-center">
           <SnoozeSplit snooze={snoozeOf(aside.targets, aside.name, actions)} />
@@ -579,7 +644,7 @@ function CardTriage({
         <MenuButton
           label="More actions"
           title="More actions"
-          items={() => cardMenu(card, tab, perRepo, actions)}
+          items={() => cardMenu(card, tab, perRepo, actions, refresh)}
           className={`${ghostButtonClass} px-1`}
         >
           <MoreIcon className="size-4" />
@@ -630,7 +695,7 @@ function guideOf(card: SecurityCard, i: number): string | undefined {
 // column (ActionColumn), its next move (the inbox's primary) and the agent's slot, the
 // inbox's own (AgentSlot: ✦ Fix… and its ▾ of prompts, or the card's session as its pill,
 // which opens its panel); over its state column while it is lit, the inbox card's triage
-// (CardTriage: Show details, Snooze, Dismiss, and ⋯); then a row per repository, each
+// (CardTriage: Show details, Refresh, Snooze, Dismiss, and ⋯); then a row per repository, each
 // unfolding into its drawer, and, on a Go
 // advisory's card, what its clones without an alert said (its blast radius). Never the
 // secret itself.
@@ -647,6 +712,19 @@ export function SecurityCardView({
   const edge = cardEdge(card, tab)
   const move = nextMove(card, tab, edge, actions)
   const [slotError, setSlotError] = useState('')
+  // work is the card's read from GitHub under way, which its Refresh button and its menu
+  // share, so a second click sends no second read.
+  const [work, start] = useRowWork()
+  const onRefresh = actions.onRefresh
+  const refresh: CardRefresh | null =
+    onRefresh === undefined
+      ? null
+      : {
+          busy: work === 'refresh',
+          run: () => {
+            start('refresh', () => onRefresh(card))
+          },
+        }
   const story = cardStory(card, tab)
   // aside is when a card in the Snoozed or Dismissed list comes back, or was dismissed, which
   // its triage story says while it is known.
@@ -814,7 +892,15 @@ export function SecurityCardView({
           }))}
         />
       </div>
-      <CardTriage card={card} tab={tab} perRepo={perRepo} allOpen={allOpen} onToggleAll={toggleAll} actions={actions} />
+      <CardTriage
+        card={card}
+        tab={tab}
+        perRepo={perRepo}
+        allOpen={allOpen}
+        onToggleAll={toggleAll}
+        actions={actions}
+        refresh={refresh}
+      />
       <ActionColumn
         className="col-[-2/-1] row-start-1"
         primary={<PrimaryMove move={move} edge={edge} />}

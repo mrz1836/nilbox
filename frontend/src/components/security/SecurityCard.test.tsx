@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -826,6 +826,56 @@ describe('SecurityCardView’s rows', () => {
       'golang.org/x/net: excessive memory use in an HTTP/2 server',
       true,
     )
+  })
+
+  it('reads the card again from its Refresh, spinning and in sight while it reads, and once however often clicked', async () => {
+    let settle: () => void = () => undefined
+    const onRefresh = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          settle = resolve
+        }),
+    )
+    const card = securityCard()
+    showCard(card, actions({ onRefresh }))
+
+    const triage = document.querySelector('[data-triage]') as HTMLElement
+    const button = within(triage).getByRole('button', { name: 'Refresh from GitHub' })
+    expect(triage).toHaveClass('opacity-0')
+
+    await userEvent.click(button)
+
+    expect(onRefresh).toHaveBeenCalledExactlyOnceWith(card)
+    expect(button).toBeDisabled()
+    expect(button.querySelector('svg')).toHaveClass('motion-safe:animate-spin')
+    expect(triage).not.toHaveClass('opacity-0')
+    expect((await openAlertActions()).getByRole('menuitem', { name: 'Refresh from GitHub' })).toBeDisabled()
+    expect(onRefresh).toHaveBeenCalledOnce()
+
+    await act(async () => {
+      settle()
+      await Promise.resolve()
+    })
+
+    expect(button).toBeEnabled()
+    expect(triage).toHaveClass('opacity-0')
+  })
+
+  it('offers Refresh from GitHub first among an open card’s actions, and last on a set-aside one', async () => {
+    const onRefresh = vi.fn(() => Promise.resolve())
+    const view = showCard(securityCard(), actions({ onRefresh }))
+    let menu = await openAlertActions()
+
+    expect(menu.getAllByRole('menuitem')[0]).toHaveAccessibleName('Refresh from GitHub')
+
+    await userEvent.click(menu.getByRole('menuitem', { name: 'Refresh from GitHub' }))
+    expect(view.onRefresh).toHaveBeenCalledOnce()
+
+    document.body.replaceChildren()
+    showCard(securityCard({ snoozedUntil: '2026-06-18T12:00:00Z' }), actions({ onRefresh }), 'snoozed')
+    menu = await openAlertActions()
+
+    expect(menu.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Unsnooze', 'Refresh from GitHub'])
   })
 
   it('offers no Restore on a card whose triage is gone', async () => {

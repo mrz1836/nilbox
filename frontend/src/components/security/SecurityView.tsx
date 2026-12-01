@@ -5,6 +5,7 @@ import { counted, formatCount } from '../../lib/format'
 import {
   adminOnlyRepos,
   capabilityLine,
+  findCard,
   listLabels,
   listOf,
   sectionsOf,
@@ -26,6 +27,7 @@ import {
   cloneRepository,
   copyText,
   dismissSecurity,
+  refreshSecurityCard,
   restoreSecurity,
   setSecuritySortOrder,
   setSecurityWarningsHidden,
@@ -601,6 +603,24 @@ export default function SecurityView({
     onSnooze: triage.snooze,
     onDismiss: triage.dismiss,
     onRestore: triage.restore,
+    // onRefresh reads the card's alerts again on its repositories alone and shows the view
+    // it answers with, saying so when the card closed on GitHub, as an inbox card's
+    // Refresh says an item no longer open is gone.
+    onRefresh: async (card) => {
+      const result = await attempt(refreshSecurityCard(card.key))
+
+      if (!result.ok) {
+        triage.say({ text: `Could not refresh “${card.title}”`, detail: result.error, tone: 'error' })
+
+        return
+      }
+
+      security.setView(result.data)
+
+      if (findCard(result.data, card.key) === null) {
+        triage.say({ text: 'No longer open on GitHub', detail: card.title })
+      }
+    },
     onOpenPull: openPullWith(onShowItem),
     onClone: async (repo) => {
       const result = await attempt(cloneRepository(repo))

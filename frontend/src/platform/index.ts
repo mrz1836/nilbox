@@ -1120,7 +1120,8 @@ export const {
 
 // The Security tab's alerts as it shows them, read from what its sweeps stored and empty
 // while it is off, which the prompt editor previews a prompt for security alerts with too;
-// the sweep's status, and Check now, which sweeps at once; the user's own triage, on this
+// the sweep's status, and Check now, which sweeps at once; Refresh, which reads one card's
+// alerts again on its repositories alone, returning the view; the user's own triage, on this
 // Mac alone, each returning the view; the order kept across launches, returning the view in
 // it; the page's warnings hidden on this Mac, returning the status; and the inbox's pull
 // requests that relate to an alert, for their chip. None writes to GitHub.
@@ -1128,6 +1129,7 @@ export const {
   Cards: securityCards,
   Status: securityStatus,
   CheckNow: checkSecurityNow,
+  Refresh: refreshSecurityCard,
   Snooze: snoozeSecurity,
   Dismiss: dismissSecurity,
   Restore: restoreSecurity,

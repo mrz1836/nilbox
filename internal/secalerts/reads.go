@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/github"
+	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
 	"github.com/mrz1836/nilbox/internal/store"
 	"github.com/mrz1836/nilbox/internal/uierr"
@@ -98,7 +100,7 @@ func (l *rateLimit) stopped() bool {
 // readRepo reads, in turn, each of one repository's REST lists that is due, rows being its
 // rows. None is sent once a read met the rate limit.
 func (r *sweepRun) readRepo(ctx context.Context, rows map[List]capRow, limit *rateLimit) error {
-	for _, l := range r.lists() {
+	for _, l := range r.lists(rows[ListDependabot].repo) {
 		if !r.due(rows[l], rows[ListSecretScanning]) {
 			continue
 		}
@@ -124,14 +126,18 @@ func (r *sweepRun) readRepo(ctx context.Context, rows map[List]capRow, limit *ra
 	return nil
 }
 
-// lists are the REST lists the sweep reads of each repository, in turn: code scanning's
-// alone for a re-read after a related merge, since a secret never closes on one.
-func (r *sweepRun) lists() []List {
-	if r.only != nil {
-		return []List{ListCodeScanning}
+// lists are the REST lists the sweep reads of the repository name, in turn: every one, or,
+// on a re-read of some repositories alone, those of the kinds it names for name: code
+// scanning's after a related merge, since a secret never closes on one, and a card's own
+// kind's on the refresh of it (Refresh).
+func (r *sweepRun) lists(name repo.Name) []List {
+	if r.only == nil {
+		return scanningLists()
 	}
 
-	return scanningLists()
+	kinds := r.only[name.Key()]
+
+	return slices.DeleteFunc(scanningLists(), func(l List) bool { return !slices.Contains(kinds, l.Kind()) })
 }
 
 // errRateLimited is a REST read GitHub refused for its rate limits: no other is sent this

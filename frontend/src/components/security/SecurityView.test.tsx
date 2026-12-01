@@ -578,6 +578,29 @@ describe('SecurityView', () => {
     expect(screen.getByText('No matches here')).not.toBeVisible()
   })
 
+  it('refreshes one card from GitHub and shows the view Go answers with, saying when the card closed', async () => {
+    platform.refreshSecurityCard.mockResolvedValue(securityView({ open: [] }))
+    renderAt(<Host initial={securityView()} />)
+
+    const card = cardNamed(/golang/)
+    await userEvent.click(within(card).getByRole('button', { name: 'Refresh from GitHub' }))
+
+    expect(platform.refreshSecurityCard).toHaveBeenCalledExactlyOnceWith(securityCard().key)
+    expect(await screen.findByText('No longer open on GitHub')).toBeInTheDocument()
+    expect(screen.queryByRole('listitem', { name: /golang/ })).not.toBeInTheDocument()
+  })
+
+  it('says why a card’s refresh failed, leaving the card as it was', async () => {
+    platform.refreshSecurityCard.mockRejectedValue(new Error('No GitHub token to read the alerts with.'))
+    renderAt(<Host initial={securityView()} />)
+
+    await userEvent.click(within(cardNamed(/golang/)).getByRole('button', { name: 'Refresh from GitHub' }))
+
+    const title = await screen.findByText(/^Could not refresh “golang/)
+    expect(title.closest('[role="status"]')).toHaveTextContent('No GitHub token to read the alerts with.')
+    expect(cardNamed(/golang/)).toBeInTheDocument()
+  })
+
   it('pins or mutes a card’s repository from its menu, as an inbox card’s does, and Undo puts the rule back', async () => {
     const onSettingsSaved = vi.fn()
     renderAt(<Host initial={securityView()} repoRules={{ pinned: [], muted: [] }} onSettingsSaved={onSettingsSaved} />)

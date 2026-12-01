@@ -37,9 +37,10 @@ func (s *Service) sweep(ctx context.Context, full bool) error {
 
 // sweepOpts says what a sweep reads: every list again (full); with every alert it finds
 // open taken for one found on a first read (first); or the repositories of only alone, each
-// for the kinds of alert it names, as a re-read after a related merge, which never syncs the
-// set nor prunes. switchOn is a timed sweep the switch turned on asked for as it was
-// called: should another sweep take the slot first and run that one, it reads nothing.
+// for the kinds of alert it names, as a re-read after a related merge or the refresh of a
+// card (Refresh, which is full as well), which never syncs the set nor prunes. switchOn is
+// a timed sweep the switch turned on asked for as it was called: should another sweep take
+// the slot first and run that one, it reads nothing.
 type sweepOpts struct {
 	full     bool
 	first    bool
@@ -312,23 +313,24 @@ func (r *sweepRun) hasFix(name repo.Name, kind Kind) bool {
 }
 
 // doOnly re-reads the repositories of r.only that the sweep reads, each for the kinds of
-// alert it names: Dependabot's in one query, then code scanning's, never syncing the set
-// nor pruning. The Dependabot query's failure is returned once the code scanning reads are
-// done.
+// alert it names: Dependabot's in one query, then the REST lists of those kinds (lists),
+// never syncing the set nor pruning. The Dependabot query's failure is returned once the
+// REST reads are done.
 func (r *sweepRun) doOnly(ctx context.Context) error {
 	caps, err := r.s.listCaps(ctx)
 	if err != nil {
 		return err
 	}
 
-	dependabot, code := r.onlyMembers(caps, KindDependabot), r.onlyMembers(caps, KindCodeScanning)
+	dependabot := r.onlyMembers(caps, KindDependabot)
+	scanning := r.onlyMembers(caps, KindCodeScanning, KindSecretScanning)
 
 	failure := r.readDependabot(ctx, dependabot, caps)
 	if errors.Is(failure, ErrSignedOut) || ctx.Err() != nil {
 		return failure
 	}
 
-	if err = r.readScanning(ctx, code); err != nil {
+	if err = r.readScanning(ctx, scanning); err != nil {
 		return err
 	}
 
@@ -336,13 +338,13 @@ func (r *sweepRun) doOnly(ctx context.Context) error {
 }
 
 // onlyMembers returns the repositories of r.only the sweep still reads, by caps, that are
-// to be read again for kind, in order of their keys.
-func (r *sweepRun) onlyMembers(caps map[capKey]capRow, kind Kind) []member {
+// to be read again for any of kinds, in order of their keys.
+func (r *sweepRun) onlyMembers(caps map[capKey]capRow, kinds ...Kind) []member {
 	var out []member
 
 	for _, key := range slices.Sorted(maps.Keys(r.only)) {
 		c, followed := caps[capKey{repo: key, list: ListDependabot}]
-		if followed && slices.Contains(r.only[key], kind) {
+		if followed && slices.ContainsFunc(kinds, func(k Kind) bool { return slices.Contains(r.only[key], k) }) {
 			out = append(out, member{name: c.repo, cloned: c.cloned})
 		}
 	}

@@ -78,6 +78,14 @@ for want of a scope is asked again only on **Check now**, which asks about every
 No REST read goes out while the REST budget is down to its last hundredth: the header then says
 **REST reads wait for the budget**, and until when.
 
+**One card at a time:** a card's **Refresh** (the ↻ beside **Show details** while the pointer is
+on it, or **Refresh from GitHub** under its ⋯ → **Alert actions**) reads that card's alerts again
+now, on its repositories alone, without waiting for the next sweep or checking every repository:
+one Dependabot query for a Dependabot card, a code scanning read per repository for a code
+scanning card, and the secret's lists for a leaked secret. A list that hasn't changed costs
+nothing, and, as **Check now** does, it asks again a list GitHub said is off or refused. A card
+whose alerts all closed leaves, and the toast says **No longer open on GitHub**.
+
 The [API budget gauge](window.md#api-budget-gauge)'s panel says what the tab spent once it spent
 something, such as **Security alerts: 2 GraphQL points and 3 REST requests since each budget
 last refilled**. What each read costs, measured, is in

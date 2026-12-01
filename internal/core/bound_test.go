@@ -75,6 +75,23 @@ type seededItems struct {
 // items, a notification, a worktree cleanup, and a clone with a linked worktree.
 type boundCall func(ctx context.Context, c *Core, ids seededItems) (any, error)
 
+// whileSecurityOff runs call, a Security call that would read GitHub, with the Security tab
+// off, so it reads nothing from the network (secalerts' own tests read the alerts), and
+// turns the switch on again for the calls after it.
+func whileSecurityOff(ctx context.Context, c *Core, call func() (any, error)) (any, error) {
+	if _, err := c.Settings.SetSecurityEnabled(ctx, false); err != nil {
+		return nil, err
+	}
+
+	got, err := call()
+
+	if _, onErr := c.Settings.SetSecurityEnabled(ctx, true); onErr != nil {
+		return nil, onErr
+	}
+
+	return got, err
+}
+
 // boundCalls are the bound methods whose results hold a list or a map, each by its
 // service's type and its name. A list the window receives is [] and a map {}, never null,
 // so the frontend reads them without a fallback.
@@ -125,18 +142,10 @@ func boundCalls(t *testing.T) map[string]boundCall {
 			return c.Security.Related(ctx)
 		},
 		"secalerts.Service.CheckNow": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
-			// Off, so the check reads nothing from the network; secalerts' own tests read the
-			// alerts. The switch is on again for the calls after it.
-			if _, err := c.Settings.SetSecurityEnabled(ctx, false); err != nil {
-				return nil, err
-			}
-
-			got, err := c.Security.CheckNow(ctx)
-			if _, onErr := c.Settings.SetSecurityEnabled(ctx, true); onErr != nil {
-				return nil, onErr
-			}
-
-			return got, err
+			return whileSecurityOff(ctx, c, func() (any, error) { return c.Security.CheckNow(ctx) })
+		},
+		"secalerts.Service.Refresh": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return whileSecurityOff(ctx, c, func() (any, error) { return c.Security.Refresh(ctx, "code-scanning:CodeQL/go/a") })
 		},
 		"secalerts.Service.OpenAlert": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Security.OpenAlert(ctx, "dependabot:acme-org/example-repo#1")

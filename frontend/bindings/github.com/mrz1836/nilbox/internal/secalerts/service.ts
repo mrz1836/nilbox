@@ -56,6 +56,23 @@ export function OpenAlert(key: string): $CancellablePromise<$models.OpenAlert> {
 }
 
 /**
+ * Refresh reads one card's alerts from GitHub again, the card with key as the tab names it
+ * (Card.Key), on its repositories alone and for its kind alone, so the user need not wait
+ * for the next sweep nor sweep every repository with Check now: a Dependabot card's
+ * repositories in one Dependabot query, a code scanning card's code scanning lists, and a
+ * secret's secret scanning lists, the generic secrets' while their switch is on, each REST
+ * list sent with its ETag, so a list that hasn't changed costs nothing. As Check now does,
+ * it asks again a list GitHub said is off or refused, on those repositories alone. It is a
+ * re-read (sweepWith with only): it waits for a sweep running, never syncs the set nor
+ * prunes, leaves the status as the last whole sweep left it, and tells the window and the
+ * notices what it found. It returns the view as the read left it, where a card whose
+ * alerts all closed is gone; a card no longer shown, or the switch off, reads nothing.
+ */
+export function Refresh(key: string): $CancellablePromise<$models.View> {
+    return $Call.ByID(197993403, key);
+}
+
+/**
  * Related returns the inbox's pull requests that relate to an open or just fixed alert,
  * each with a chip for each card, by item. It asks GitHub nothing. While the switch is off,
  * it holds none.
