@@ -1,7 +1,6 @@
 import { useEffectEvent, useLayoutEffect, useRef, type ReactNode } from 'react'
 
 import { useModalDialog } from '../lib/useModalDialog'
-import { sheetDialogClass } from './controls'
 
 export interface SheetProps {
   // labelledBy is the ID of the element that names the sheet, such as its title.
@@ -55,12 +54,23 @@ export function Sheet({ labelledBy, onClose, initialFocus, refocus = 0, toast, c
       aria-modal="true"
       aria-labelledby={labelledBy}
       onCancel={cancel}
-      // The sheet cuts off what runs past it with overflow: clip, never hidden, which would
-      // leave the sheet itself scrollable: a file picked in its list (scrollIntoView) could
-      // then scroll the header away. Only its own panes scroll, as in App's window column.
-      className={`${sheetDialogClass} h-[calc(100%-3rem)] max-h-none w-[calc(100%-3rem)] max-w-none overflow-clip open:flex open:flex-col`}
+      // The dialog itself fills the window, unseen, and its body draws the sheet, 1.5rem in
+      // from each edge. In the app's WebKit, a dialog standing in from the window's corner
+      // sometimes had a pane that scrolls inside it (the review sheet's Files) drawn shifted
+      // by that much, right and down, past its column, though laid out where it belongs;
+      // no headless WebKit shows it, nor any picture the inspector takes. A dialog at the
+      // corner has no such offset to misapply.
+      //
+      // Both cut off what runs past them with overflow: clip, never hidden, which would leave
+      // them scrollable: a file picked in its list (scrollIntoView) could then scroll the
+      // header away. Only the sheet's own panes scroll, as in App's window column.
+      className="m-0 size-full max-h-none max-w-none overflow-clip bg-transparent p-6 text-text backdrop:bg-scrim open:flex open:flex-col"
     >
-      <div ref={bodyRef} tabIndex={-1} className="relative flex min-h-0 flex-1 flex-col outline-none">
+      <div
+        ref={bodyRef}
+        tabIndex={-1}
+        className="relative flex min-h-0 flex-1 flex-col overflow-clip rounded-xl border border-border bg-surface shadow-xl outline-none"
+      >
         {children}
       </div>
       {toast}

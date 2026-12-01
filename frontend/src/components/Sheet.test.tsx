@@ -29,6 +29,21 @@ describe('Sheet', () => {
     expect(document.activeElement).toBe(screen.getByRole('dialog').firstElementChild)
   })
 
+  it('draws the sheet in its body, the dialog filling the window unseen at its corner', () => {
+    render(
+      <Sheet labelledBy="title" onClose={vi.fn()}>
+        <Body />
+      </Sheet>,
+    )
+
+    // The desktop's WebKit could draw a pane that scrolls inside the sheet shifted by the
+    // dialog's own offset from the window's corner, so the dialog keeps none.
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveClass('m-0', 'size-full', 'bg-transparent', 'p-6', 'overflow-clip')
+    expect(dialog).not.toHaveClass('m-auto', 'border', 'rounded-xl')
+    expect(dialog.firstElementChild).toHaveClass('rounded-xl', 'border', 'bg-surface', 'overflow-clip')
+  })
+
   it('starts focus on the control it is told to, while it can take focus', () => {
     const { unmount } = render(
       <Sheet labelledBy="title" onClose={vi.fn()} initialFocus='[data-step="next"]:not(:disabled)'>

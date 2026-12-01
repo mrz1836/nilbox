@@ -77,8 +77,9 @@ export const linkClass = 'font-medium text-accent hover:underline'
 export const inkLinkClass = 'text-text hover:text-accent hover:underline'
 
 // modalClass is a modal dialog's card, dimming the page behind it; the caller adds its
-// width, such as max-w-md. sheetDialogClass is the larger, unpadded shell of a sheet or a
-// picker, which adds its own size, overflow, and layout.
+// width, such as max-w-md. sheetDialogClass is the larger, unpadded shell of a picker, the
+// launch options, or the card guide, which adds its own size, overflow, and layout; a Sheet
+// draws its own (see Sheet).
 export const modalClass =
   'm-auto w-[calc(100%-2rem)] rounded-lg border border-border bg-surface p-4 text-text shadow-lg backdrop:bg-scrim'
 export const sheetDialogClass =
