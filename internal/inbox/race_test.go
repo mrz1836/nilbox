@@ -63,6 +63,11 @@ func reviewRequested(n int) []int {
 	return []int{1, 2}
 }
 
+// FetchInboxSplit answers as FetchInbox does.
+func (c *raceClient) FetchInboxSplit(ctx context.Context, tok github.Token) (*github.Inbox, error) {
+	return c.FetchInbox(ctx, tok)
+}
+
 func (c *raceClient) FetchInbox(context.Context, github.Token) (*github.Inbox, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

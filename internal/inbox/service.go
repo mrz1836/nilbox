@@ -150,7 +150,11 @@ type TokenSource interface {
 // implements it. No error it returns holds the token's text, so the inbox stores and
 // shows them as they are.
 type Client interface {
+	// FetchInbox reads the inbox's searches in one request, and FetchInboxSplit in one
+	// request each, while GitHub's search runs too slow for the one (split.go).
 	FetchInbox(ctx context.Context, tok github.Token) (*github.Inbox, error)
+	FetchInboxSplit(ctx context.Context, tok github.Token) (*github.Inbox, error)
+
 	FetchDetails(ctx context.Context, tok github.Token, ids []string, opts github.DetailOptions) (*github.Details, error)
 	FetchItem(ctx context.Context, tok github.Token, id string, opts github.DetailOptions) (*github.ItemUpdate, error)
 	FetchItems(ctx context.Context, tok github.Token, ids []string, opts github.DetailOptions) (*github.ItemUpdates, error)
@@ -288,6 +292,10 @@ type Service struct {
 	// retries plans the next try of the refreshes that failed for a reason a later try
 	// may well not meet (see retry.go), which every snapshot read says (Snapshot.Retry).
 	retries retries
+
+	// split holds the inbox's searches to one request each for a while after GitHub was
+	// slow to answer them in one (see split.go).
+	split searchSplit
 
 	// pending holds what whole refreshes found until a caller of Refresh tells it,
 	// outside the refresh's flight.
@@ -648,7 +656,7 @@ func (s *Service) fetch(ctx context.Context, tok github.Token, listed []string, 
 	g.Go(func() error {
 		var err error
 
-		got.inbox, err = s.client.FetchInbox(gctx, tok)
+		got.inbox, err = s.fetchInbox(gctx, tok)
 
 		return err
 	})

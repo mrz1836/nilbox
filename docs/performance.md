@@ -341,6 +341,9 @@ every five minutes, that is 12 refreshes, and 60 points, per hour, out of the 5,
 hourly GraphQL budget GitHub reported: 1.20%. With 20 items, a refresh cost 3 points, 36 an
 hour (0.72%). The REST `/rate_limit` request does not count against GitHub's rate limits.
 
+While GitHub's search runs slow, the four searches go one request each for a while
+([why](architecture/inbox/README.md#a-refresh-whose-searches-run-slow)): 3 points more a refresh (0.72%).
+
 The details cost grows with the inbox: one request per 10 items up to 40 items, then four
 larger requests up to 100 items, then requests of 25 items; each costs a point. Since the
 details read each pull request's merge state too (`mergeStateStatus`, which GitHub works out

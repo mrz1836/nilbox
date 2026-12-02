@@ -206,6 +206,33 @@ set on the copy returned, as `Refreshing` is), and `LastError` is recorded as fo
 window shows a planned try as a countdown beside the time of the last refresh (`RetryStatus`) in
 place of the error banner, and the menu bar's status says when it is due.
 
+## A refresh whose searches run slow
+
+GitHub cuts off a request that runs past about 10 seconds, answering with a 502 or a 504
+(`github.TimedOut`), and counts extra points against the budget for the hour after. The four searches
+in one request take longer than any one of them alone, so while GitHub's search runs slow, the
+batched inbox query can fail every time where each search sent alone would not: measured in December
+2026, it took 6 to 8 seconds, then 10.8 and a 502, while the four sent side by side took 5.2 in all.
+So a whole refresh reads the inbox in one request (`FetchInbox`, a point) while that answers in good
+time, and in one request per search (`FetchInboxSplit`, side by side, a point each, the viewer with
+the first) for a while after it didn't (`split.go`):
+
+- The batched query timed out: the refresh reads the inbox again, split, at once, so it still
+  succeeds, and a hold starts. Only a timeout does: a refused token, a rate limit, or another 5xx
+  would meet a smaller request the same way, and goes to the retry plan as before.
+- It answered, but took `splitSlow` (6 seconds) or longer, near the cut (it answered in 1.4 to 3.9
+  when measured): the refresh keeps what it read, and a hold starts.
+
+While a hold lasts, every whole refresh reads split. It lasts `splitFirst` (30 minutes), twice as long
+for each one more in a row, up to `splitMost` (8 hours); the first refresh after it reads batched
+again, and one that answers in good time ends the streak. So a slow spell costs at most one timeout
+a hold, rather than one a refresh, and a spell that outlives its hold, or an inbox too large to read
+in one request, pays it less and less often. A split refresh costs three points more than a batched
+one. The split read fails whole when any of its requests does, since a list read in part would drop
+every item its missing search returns; that failure goes to the retry plan, whose tries read split
+while the hold lasts. The hold lives in memory while the app runs, never stored, and the log tells
+when it starts and when the searches go together again, at Info.
+
 ## The searches, after the refresh's store
 
 `Config.Watches` (`WatchSource`) gives the searches of the enabled routines of the account signed

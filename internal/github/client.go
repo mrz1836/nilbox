@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/mrz1836/nilbox/internal/brand"
 	"github.com/mrz1836/nilbox/internal/item"
 	"github.com/mrz1836/nilbox/internal/repo"
@@ -174,9 +176,29 @@ func NewClient(version string) *Client {
 }
 
 // FetchInbox runs the batched inbox query: one POST to /graphql. The result includes the
-// token's X-OAuth-Scopes header for CheckScopes.
+// token's X-OAuth-Scopes header for CheckScopes. FetchInboxSplit reads the same with each
+// search in a request of its own.
 func (c *Client) FetchInbox(ctx context.Context, tok Token) (*Inbox, error) {
 	inbox, err := c.fetchInbox(ctx, tok)
+
+	return inbox, Redact(err, tok)
+}
+
+// FetchInboxSplit reads what FetchInbox reads, with each of the inbox's searches in a
+// request of its own, sent side by side, the viewer in the first: four POSTs to /graphql,
+// a point each, where FetchInbox's one costs one point in all. GitHub cuts off a request
+// that runs past about 10 seconds (TimedOut), and the four searches in one request take
+// longer than any one of them, so while GitHub's search runs slow, the batched query can
+// run past the cut where each search alone stays well under it, and this read takes only
+// as long as its slowest search: measured in December 2026, the batched query took 6 to
+// 8 seconds and then failed at 10.8, while the four side by side took 5.2.
+//
+// It fails when any of its requests does, stopping the rest: an inbox read in part would
+// drop every item the missing search returns. Its RateLimit is the latest of the
+// requests' readings, with Cost the sum of theirs, and OAuthScopes is the first
+// request's X-OAuth-Scopes header.
+func (c *Client) FetchInboxSplit(ctx context.Context, tok Token) (*Inbox, error) {
+	inbox, err := c.fetchInboxSplit(ctx, tok)
 
 	return inbox, Redact(err, tok)
 }
@@ -198,6 +220,59 @@ func (c *Client) fetchInbox(ctx context.Context, tok Token) (*Inbox, error) {
 
 	inbox := resp.Data.inbox()
 	inbox.OAuthScopes = header.Get(scopesHeader)
+
+	return inbox, nil
+}
+
+// inboxPart is one of FetchInboxSplit's answers: its data and its headers.
+type inboxPart struct {
+	data   *graphQLData
+	header http.Header
+}
+
+// fetchInboxSplit sends inboxSplitQueries side by side and merges their answers.
+func (c *Client) fetchInboxSplit(ctx context.Context, tok Token) (*Inbox, error) {
+	parts := make([]inboxPart, len(inboxSplitQueries))
+
+	g, gctx := errgroup.WithContext(ctx)
+
+	for i, query := range inboxSplitQueries {
+		g.Go(func() error {
+			resp, header, err := postGraphQL[graphQLData](gctx, c, tok, "inbox", graphQLRequest{Query: query}, anyError)
+			if err != nil {
+				return err
+			}
+
+			parts[i] = inboxPart{data: resp.Data, header: header}
+
+			return nil
+		})
+	}
+
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+
+	merged := graphQLData{Viewer: parts[0].data.Viewer}
+
+	var rate QueryRate
+
+	for i, s := range inboxSearches {
+		*s.field(&merged) = *s.field(parts[i].data)
+
+		reading := parts[i].data.RateLimit.queryRate()
+		cost := rate.Cost + reading.Cost
+
+		if i == 0 || reading.Later(rate) {
+			rate = reading
+		}
+
+		rate.Cost = cost
+	}
+
+	inbox := merged.inbox()
+	inbox.RateLimit = rate
+	inbox.OAuthScopes = parts[0].header.Get(scopesHeader)
 
 	return inbox, nil
 }
