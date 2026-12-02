@@ -33,6 +33,7 @@ import {
   afterMerge,
   agents,
   closingPull,
+  contact,
   details,
   issue,
   issueRef,
@@ -2250,6 +2251,93 @@ describe('InboxView edits on GitHub', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'View comment' }))
     expect(platform.openExternal).toHaveBeenCalledWith(url)
+  })
+
+  it('nudges a person from Waiting on people, on Slack, snoozing every pull request, with one Undo', async () => {
+    const pull = (id: number, number: number, repo: string) =>
+      item({
+        id,
+        number,
+        repo,
+        title: `Change ${String(number)}`,
+        url: `https://github.com/${repo}/pull/${String(number)}`,
+        author: 'contributor-a',
+        assigned: true,
+        updatedAt: '2026-06-01T09:00:00Z',
+        details: details({ viewerVerdict: 'changes' }),
+      })
+    const first = pull(7, 434, 'acme-org/example-repo')
+    const second = pull(8, 12, 'acme-org/other-repo')
+    platform.getInboxSnapshot.mockResolvedValue(snapshot({ yours: list([first, second]) }))
+    platform.snoozeItem.mockImplementation((id) =>
+      Promise.resolve(
+        snapshot({
+          yours: list([first, second].map((i) => (i.id === id ? { ...i, snoozedUntil: '2026-06-18T12:00:00Z' } : i))),
+        }),
+      ),
+    )
+    render(<Harness launch={launchOptions} clock={fixedNow} />)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Waiting on 1 person' }))
+    const people = within(screen.getByRole('dialog', { name: 'Waiting on 1 person' }))
+    await userEvent.click(people.getByRole('button', { name: 'Nudge @contributor-a' }))
+
+    const dialog = within(await screen.findByRole('dialog', { name: 'Nudge @contributor-a' }))
+    await waitFor(() => {
+      expect(platform.lookupContact).toHaveBeenCalledWith('contributor-a')
+    })
+    await userEvent.click(dialog.getByRole('radio', { name: 'Slack' }))
+    await userEvent.click(dialog.getByRole('checkbox', { name: /Then snooze all 2/ }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Copy message' }))
+
+    await waitFor(() => {
+      expect(platform.snoozeItem).toHaveBeenCalledTimes(2)
+    })
+    expect(platform.copyText).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Hi, following up on these PRs'))
+    expect(platform.noteNudges).toHaveBeenCalledExactlyOnceWith({ itemIds: [7, 8], via: 'slack' })
+    expect(platform.snoozeItem.mock.calls.map(([id]) => id)).toEqual([7, 8])
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Copied your message for @contributor-a and snoozed 2 pull requests until',
+    )
+    expect(screen.getByRole('status')).toHaveTextContent('example-repo #434, other-repo #12')
+    expect(await screen.findByRole('dialog', { name: 'Waiting on 1 person' }), 'back to the list').toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => {
+      expect(platform.restoreItem).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  it('says which snooze after a nudge was refused', async () => {
+    const waiting = item({
+      id: 7,
+      number: 434,
+      title: 'Add the widget cache',
+      author: 'contributor-a',
+      assigned: true,
+      updatedAt: '2026-06-01T09:00:00Z',
+      details: details({ viewerVerdict: 'changes' }),
+    })
+    const other = { ...waiting, id: 8, number: 12, repo: 'acme-org/other-repo', title: 'Cache the tokens' }
+    platform.getInboxSnapshot.mockResolvedValue(snapshot({ yours: list([waiting, other]) }))
+    platform.lookupContact.mockResolvedValue(
+      contact({ login: 'contributor-a', name: '', slack: '', email: 'ada@example.com', githubName: '' }),
+    )
+    platform.snoozeItem.mockRejectedValue(new Error('the database is locked'))
+    render(<Harness launch={launchOptions} clock={fixedNow} />)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Waiting on 1 person' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Nudge @contributor-a' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Nudge @contributor-a' }))
+    await waitFor(() => {
+      expect(dialog.getByRole('radio', { name: 'Email' })).toBeChecked()
+    })
+    await userEvent.click(dialog.getByRole('checkbox', { name: /Then snooze all 2/ }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Open email' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Could not snooze')
+    expect(platform.snoozeItem, 'the first refusal stops the rest').toHaveBeenCalledOnce()
+    expect(platform.openExternal).toHaveBeenCalledWith(expect.stringMatching(/^mailto:ada@example\.com\?/))
   })
 
   it('says why an edit failed, and leaves the item where it was', async () => {

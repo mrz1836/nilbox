@@ -4,7 +4,7 @@
 // comment on the pull request's conversation (the inbox's Nudge), which the card's primary
 // offers once the author has been quiet for Settings → Reviewing's Offer a nudge after.
 
-import type { InboxItem } from '../platform'
+import type { InboxItem, InboxSnapshot, NudgeVia } from '../platform'
 import { formatAge, formatAgo } from './time'
 
 // hourMs is an hour in milliseconds.
@@ -54,12 +54,26 @@ export function nudgeDue(item: InboxItem, now: Date, afterHours: number): boolea
   return !Number.isNaN(since) && now.getTime() - since >= afterHours * hourMs
 }
 
+// viaWords say where a nudge went, after "you nudged them": "" for a comment on GitHub,
+// which a nudge has always been, " on Slack", or " by email".
+export function viaWords(via: NudgeVia): string {
+  switch (via) {
+    case 'slack':
+      return ' on Slack'
+    case 'email':
+      return ' by email'
+    default:
+      return ''
+  }
+}
+
 // quietWords say how long a pull request has waited on its author, at now: since the
-// user's nudge, "you nudged them 5h ago", or else since it last moved, "quiet for 2d".
+// user's nudge, "you nudged them 5h ago" ("on Slack" or "by email" when it went there),
+// or else since it last moved, "quiet for 2d".
 export function quietWords(item: InboxItem, now: Date): string {
   return item.nudgedAt === ''
     ? `quiet for ${formatAge(now, item.updatedAt)}`
-    : `you nudged them ${formatAgo(now, item.nudgedAt)}`
+    : `you nudged them${viaWords(item.nudgedVia)} ${formatAgo(now, item.nudgedAt)}`
 }
 
 // nudgeWords are what a card's story says of the wait, at now, for a pull request waiting
@@ -72,4 +86,75 @@ export function nudgeWords(item: InboxItem, now: Date, afterHours: number): stri
   }
 
   return item.nudgedAt !== '' || nudgeDue(item, now, afterHours) ? quietWords(item, now) : ''
+}
+
+// waitingItems are the pull requests in the inbox waiting on their authors that a nudge can
+// ask, snoozed ones too, by repository and number: everything but what the user dismissed or
+// a muted rule set apart, which needs no one.
+export function waitingItems(snapshot: InboxSnapshot | null): InboxItem[] {
+  if (snapshot === null) {
+    return []
+  }
+
+  return [...snapshot.reviewRequested.items, ...snapshot.yours.items]
+    .filter((item) => nudgeable(item) && item.dismissedAt === '' && item.repoRule !== 'muted')
+    .sort((a, b) => a.repo.localeCompare(b.repo) || a.number - b.number)
+}
+
+// sameLogin reports two GitHub logins naming one person, as GitHub compares them.
+export function sameLogin(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase()
+}
+
+// waitingOn are author's pull requests waitingItems lists.
+export function waitingOn(snapshot: InboxSnapshot | null, author: string): InboxItem[] {
+  return waitingItems(snapshot).filter((item) => sameLogin(item.author, author))
+}
+
+// LastNudge is the latest nudge among some pull requests: when, as RFC 3339, and where it
+// went; '' and '' with none.
+export interface LastNudge {
+  at: string
+  via: NudgeVia
+}
+
+// lastNudge is the latest nudge among items.
+export function lastNudge(items: readonly InboxItem[]): LastNudge {
+  let last: LastNudge = { at: '', via: '' }
+
+  for (const item of items) {
+    if (item.nudgedAt !== '' && (last.at === '' || Date.parse(item.nudgedAt) > Date.parse(last.at))) {
+      last = { at: item.nudgedAt, via: item.nudgedVia }
+    }
+  }
+
+  return last
+}
+
+// WaitingAuthor is one person with pull requests waiting on them: their login, as their
+// latest pull request spells it, the pull requests, and the latest nudge among them.
+export interface WaitingAuthor {
+  author: string
+  items: InboxItem[]
+  last: LastNudge
+}
+
+// waitingAuthors groups waitingItems by author: those with the most first, then by login.
+export function waitingAuthors(snapshot: InboxSnapshot | null): WaitingAuthor[] {
+  const byLogin = new Map<string, InboxItem[]>()
+
+  for (const item of waitingItems(snapshot)) {
+    const key = item.author.toLowerCase()
+
+    byLogin.set(key, [...(byLogin.get(key) ?? []), item])
+  }
+
+  return [...byLogin.values()]
+    .map((items) => ({ author: newest(items).author, items, last: lastNudge(items) }))
+    .sort((a, b) => b.items.length - a.items.length || a.author.localeCompare(b.author))
+}
+
+// newest is the item among items, never empty, with the latest activity.
+function newest(items: readonly InboxItem[]): InboxItem {
+  return items.reduce((a, b) => (Date.parse(b.updatedAt) > Date.parse(a.updatedAt) ? b : a))
 }

@@ -41,6 +41,7 @@ import * as manifests from '../../bindings/github.com/mrz1836/nilbox/internal/ma
 import * as milestones from '../../bindings/github.com/mrz1836/nilbox/internal/milestones'
 import * as notify from '../../bindings/github.com/mrz1836/nilbox/internal/notify'
 import type * as notifyprefs from '../../bindings/github.com/mrz1836/nilbox/internal/notifyprefs'
+import * as people from '../../bindings/github.com/mrz1836/nilbox/internal/people'
 import * as profiles from '../../bindings/github.com/mrz1836/nilbox/internal/profiles'
 import type * as bump from '../../bindings/github.com/mrz1836/nilbox/internal/bump'
 import * as prompts from '../../bindings/github.com/mrz1836/nilbox/internal/prompts'
@@ -221,6 +222,14 @@ export type InboxSnapshot = NonNullLists<inbox.Snapshot>
 // A nudge of a pull request's author: the comment to post, and what GitHub posting it left.
 export type NudgeRequest = NonNullLists<inbox.NudgeRequest>
 export type Nudged = NonNullLists<inbox.Nudged>
+// NudgeVia is where a nudge of a pull request's author went (a comment on GitHub, a message
+// on Slack, or an email), or '' for none, and SentNudge a nudge the user sent themselves
+// outside GitHub: the pull requests it asked about and where it went.
+export type NudgeVia = inbox.NudgeVia
+export type SentNudge = NonNullLists<inbox.SentNudge>
+// Contact is how the user reaches a person outside GitHub: what they call them, their
+// Slack name, and their email, which the user enters and the Nudge dialog reads.
+export type Contact = people.Contact
 // InboxProgress is how far a whole refresh of the inbox has got, as the "inbox:progress"
 // event says, whoever started the refresh.
 export type InboxProgress = Events.CustomEvents['inbox:progress']
@@ -961,6 +970,9 @@ export const {
   Unassign: unassignItem,
   RemoveReviewRequest: removeReviewRequest,
   Nudge: nudgeAuthor,
+  // NoteNudges records a nudge the user sent themselves on Slack or by email, from the
+  // text the Nudge dialog wrote, on each pull request it asked about. It makes no request.
+  NoteNudges: noteNudges,
   // MarkSeen marks the items with ids read, and MarkUnseen the one with id unread, on this
   // Mac alone. Neither tells the window the inbox changed: it reads the inbox again itself.
   MarkSeen: markItemsSeen,
@@ -971,6 +983,16 @@ export const {
 } = narrow(inbox.Service)
 
 export const { List: listProfiles, Agents: listAgents, Rediscover: rediscoverProfiles } = narrow(profiles.Service)
+
+// The user's contacts: how they reach people outside GitHub. Save and Delete return every
+// contact, read back in the same transaction; Lookup returns a person's, or an unsaved one
+// with GitHub's name for them.
+export const {
+  List: listContacts,
+  Lookup: lookupContact,
+  Save: saveContact,
+  Delete: deleteContact,
+} = narrow(people.Contacts)
 
 // The inbox's milestones. Reached records that the inbox reached nil, in the local log, and
 // says what that was worth: the streak, the count, what it unlocked, and whether confetti

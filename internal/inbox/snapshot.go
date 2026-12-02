@@ -165,6 +165,10 @@ type Item struct {
 	// measures how long the author has been quiet from the later of it and UpdatedAt.
 	NudgedAt string `json:"nudgedAt"`
 
+	// NudgedVia is where that nudge went, "" while NudgedAt is "". A nudge from before the
+	// inbox kept where one went was a comment on GitHub.
+	NudgedVia NudgeVia `json:"nudgedVia"`
+
 	// PinnedAt is when the item was pinned, as RFC 3339, or "" when it is not. Pinned
 	// items come first in each list, the most recently pinned first. A pin outlasts a
 	// snooze or a dismissal.
@@ -800,6 +804,7 @@ type itemRow struct {
 	// nudged the author from the inbox, each nil with none (see nudged).
 	ViewerReviewAt *time.Time
 	NudgedAt       *time.Time
+	NudgedVia      string
 
 	// ReviewRequestedAt is when the inbox first saw the item in Review requested, while it
 	// is there, nil otherwise (see Item.ReviewRequestedAt).
@@ -930,7 +935,7 @@ func itemRowOf(r queries.ListItemsRow) (itemRow, error) {
 		ReasonAuthored: r.ReasonAuthored, ReasonAssigned: r.ReasonAssigned, ReasonPushed: r.ReasonPushed,
 		ViewerReviewState: r.ViewerReviewState, ViewerReviewCommit: r.ViewerReviewCommit, ReviewLeftAt: r.ReviewLeftAt,
 		SeenActivityAt: r.SeenActivityAt, ViewerReviewAt: r.ViewerReviewAt, NudgedAt: r.NudgedAt,
-		ReviewRequestedAt: r.ReviewRequestedAt,
+		NudgedVia: r.NudgedVia, ReviewRequestedAt: r.ReviewRequestedAt,
 
 		HasDetails: r.DetailsItemID != nil, Labels: labels, Projects: projects,
 		Comments: int(store.Deref(r.Comments)), Additions: int(store.Deref(r.Additions)),
@@ -993,6 +998,7 @@ func (r *itemRow) item(scope fileScope, viewer string, cards cardRules) Item {
 		SnoozedUntil:      formatOptionalTime(r.SnoozedUntil),
 		WokeBy:            decodeReasons(r.WakeReasons),
 		NudgedAt:          formatOptionalTime(r.nudged()),
+		NudgedVia:         r.nudgedVia(),
 		PinnedAt:          formatOptionalTime(r.PinnedAt),
 		SetAsideBy:        store.Deref(r.SetAsideBy),
 		PinnedBy:          store.Deref(r.PinnedBy),
@@ -1012,6 +1018,19 @@ func (r *itemRow) nudged() *time.Time {
 	}
 
 	return r.NudgedAt
+}
+
+// nudgedVia is where the nudge nudged reports went, or "" with none: a nudge stored before
+// the inbox kept where one went was a comment on GitHub.
+func (r *itemRow) nudgedVia() NudgeVia {
+	switch {
+	case r.nudged() == nil:
+		return NudgeViaNone
+	case r.NudgedVia == "":
+		return NudgeViaGitHub
+	default:
+		return NudgeVia(r.NudgedVia)
+	}
 }
 
 // unread reports activity on the row the user hasn't seen: they never saw it, or its last

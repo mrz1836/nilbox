@@ -198,6 +198,10 @@ type Core struct {
 	// now, and the user's own triage.
 	Security *secalerts.Service
 
+	// Contacts keeps how the user reaches people outside GitHub, which the Nudge dialog reads
+	// and Settings → Contacts edits.
+	Contacts *people.Contacts
+
 	// SecuritySweeper sweeps the Security tab's alerts as often as its settings say, while
 	// its switch is on; the desktop shell runs it as deferred work. It is not bound.
 	SecuritySweeper *secalerts.Sweeper
@@ -442,7 +446,7 @@ func (c *Core) Services() []any {
 		c.Settings, c.Profiles, c.Prompts, c.LaunchDefaults, c.Inbox, c.Launcher, c.Worktrees, c.Notifications,
 		c.AppInfo, c.Budget, c.Sessions, c.Review, c.Issues, c.Avatars, c.Integrations, c.ScriptRuns, c.Release,
 		c.Hooks, c.Scripts, c.GHThreads, c.Backup, c.ServiceStatus, c.Setup, c.Updates, c.Autopilot, c.Milestones,
-		c.DescribeIt, c.Manifests, c.Security,
+		c.DescribeIt, c.Manifests, c.Security, c.Contacts,
 	}
 }
 
@@ -1019,6 +1023,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Review:                reviewSheet,
 		Issues:                issueSheet,
 		Avatars:               pictures,
+		Contacts:              people.NewContacts(people.ContactsConfig{Pool: pool, Clock: opts.Clock}),
 		Watcher:               follow.watcher,
 		ShellSessions:         ShellSessions{ledger: follow.ledger, service: follow.service},
 		ProfileStore:          profileStore,

@@ -85,6 +85,7 @@ func tableOwners() map[string]string {
 		"people_reads":            "people",
 		"people_assignable":       "people",
 		"people_assignable_reads": "people",
+		"people_contacts":         "people",
 		"gh_threads":              "ghthreads",
 		"gh_thread_moments":       "ghthreads",
 		"gh_thread_clears":        "ghthreads",

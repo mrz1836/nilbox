@@ -203,6 +203,7 @@ describe('SettingsView', () => {
       'Snoozing',
       'Cards',
       'Reviewing',
+      'Contacts',
       'Autopilot',
       'Repositories',
       'Profiles',
@@ -1489,7 +1490,7 @@ describe('SettingsView escape and trust', () => {
         .getAllByRole('button')
         .map((b) => b.textContent)
 
-    expect(names('Inbox')).toEqual(['Snoozing', 'Cards', 'Reviewing'])
+    expect(names('Inbox')).toEqual(['Snoozing', 'Cards', 'Reviewing', 'Contacts'])
     expect(names('Autopilot')).toEqual(['Autopilot'])
     expect(names('Agents')).toEqual(['Repositories', 'Profiles', 'Launching', 'Trust', 'Sensitive files', 'Worktrees'])
     expect(names('Tools')).toEqual(['Integrations'])
@@ -2003,7 +2004,7 @@ describe('SettingsView search', () => {
 
     rerender(<SettingsView {...searchProps('')} />)
 
-    expect(sidebar()).toHaveLength(20)
+    expect(sidebar()).toHaveLength(21)
     expect(sidebar()).toContain('Account')
     expect(screen.getByRole('region', { name: 'Notifications' })).toBeInTheDocument()
     expect(matched()).toEqual([])

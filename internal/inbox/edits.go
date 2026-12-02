@@ -46,6 +46,13 @@ var (
 
 	// ErrEmptyNudge is returned for a nudge with no text.
 	ErrEmptyNudge = errors.New("the nudge has no text")
+
+	// ErrNudgeVia is returned for a nudge the user sent themselves that names no place
+	// outside GitHub it went: Slack or email.
+	ErrNudgeVia = errors.New("a nudge sent outside GitHub went to Slack or email")
+
+	// ErrNoNudged is returned for a nudge the user sent themselves about no pull request.
+	ErrNoNudged = errors.New("the nudge names no pull request")
 )
 
 // Unassign takes the signed-in user off the assignees of an item assigned to them, on
@@ -139,6 +146,64 @@ func (s *Service) Nudge(ctx context.Context, req NudgeRequest) (Nudged, error) {
 	return Nudged{Snapshot: snap, URL: comment.URL}, nil
 }
 
+// SentNudge is a nudge the user sent themselves, outside GitHub: the pull requests it asked
+// about, by their ids in the inbox, all one author's, and where it went, Slack or email.
+type SentNudge struct {
+	ItemIDs []int64  `json:"itemIds"`
+	Via     NudgeVia `json:"via"`
+}
+
+// NoteNudges records a nudge the user sent the author of one or more pull requests
+// themselves, on Slack or by email, from the text the Nudge dialog wrote: each pull request
+// keeps the time as its NudgedAt and where it went, as GitHub's Nudge keeps a comment's, so
+// its card stops offering another until the author has been quiet as long again, and says
+// where the last one went. It makes no request and changes nothing on GitHub, and it stores
+// nothing unless every pull request is one a nudge can ask about, all in one transaction.
+func (s *Service) NoteNudges(ctx context.Context, sent SentNudge) (Snapshot, error) {
+	if err := s.checkSent(ctx, sent); err != nil {
+		return Snapshot{}, fmt.Errorf("note a nudge: %w", err)
+	}
+
+	err := store.InTx(ctx, s.db, func(tx *sql.Tx) error {
+		q := s.q.WithTx(tx)
+		stamp := s.now()
+
+		for _, id := range sent.ItemIDs {
+			note := queries.NoteNudgeParams{NudgedAt: &stamp, NudgedVia: string(sent.Via), ID: id}
+			if err := q.NoteNudge(ctx, note); err != nil {
+				return fmt.Errorf("save when item %d was nudged: %w", id, err)
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("note a nudge: %w", err)
+	}
+
+	return s.changed(ctx)
+}
+
+// checkSent checks a nudge the user sent themselves: it went to Slack or email, and asks
+// about at least one pull request, each one a nudge can ask about (nudgeTarget).
+func (s *Service) checkSent(ctx context.Context, sent SentNudge) error {
+	if sent.Via != NudgeViaSlack && sent.Via != NudgeViaEmail {
+		return fmt.Errorf("%w: %q", ErrNudgeVia, sent.Via)
+	}
+
+	if len(sent.ItemIDs) == 0 {
+		return ErrNoNudged
+	}
+
+	for _, id := range sent.ItemIDs {
+		if _, err := s.nudgeTarget(ctx, id); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 // nudgeTarget reads the item with id, and checks that it is an open pull request someone
 // else opened, whose author a nudge can ask.
 func (s *Service) nudgeTarget(ctx context.Context, id int64) (queries.GetEditItemRow, error) {
@@ -163,7 +228,7 @@ func (s *Service) nudgeTarget(ctx context.Context, id int64) (queries.GetEditIte
 
 // storeNudge stores a nudge GitHub posted on the pull request with id at posted, in one
 // transaction: when it was posted, the later of then and now standing in for a time GitHub
-// left out, and one more comment on its conversation.
+// left out, that it went to GitHub, and one more comment on its conversation.
 func (s *Service) storeNudge(ctx context.Context, id int64, posted time.Time) error {
 	stamp := posted.UTC()
 	if stamp.IsZero() {
@@ -173,7 +238,8 @@ func (s *Service) storeNudge(ctx context.Context, id int64, posted time.Time) er
 	err := store.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		q := s.q.WithTx(tx)
 
-		if err := q.NoteNudge(ctx, queries.NoteNudgeParams{NudgedAt: &stamp, ID: id}); err != nil {
+		note := queries.NoteNudgeParams{NudgedAt: &stamp, NudgedVia: string(NudgeViaGitHub), ID: id}
+		if err := q.NoteNudge(ctx, note); err != nil {
 			return fmt.Errorf("save when it was nudged: %w", err)
 		}
 

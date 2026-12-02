@@ -61,3 +61,22 @@ nor seen assigned in a year go, then the oldest past 100,000, a search's read af
 the whole list's after a year. `Summary` counts the people and the repositories anything names,
 and `Forget` empties every table in one transaction (the people's rows take what names them
 with them, by their foreign keys).
+
+## Contacts (`contacts.go`, migration `0125_nudge_contacts`)
+`people_contacts` holds how the user reaches a person outside GitHub: one row per login,
+lower-cased (`login_key`), with the login as last saved, the **name** the user calls them, their
+**Slack** name or handle, and their **email**, each `''` when unknown. It is the user's own data,
+unlike the rest of the directory, which is a cache of what the app read on GitHub, so nothing
+prunes it, `Forget` keeps it, and it has no foreign key to `people`, so `PruneUnseenPeople` never
+takes it. `Contacts` is its own bound service, so the window reaches none of the directory's
+other methods: `List` returns every contact by login, each with the directory's name for the
+person (`GitHubName`, a LEFT JOIN on `people`); `Lookup` returns one, or, for anyone the user
+keeps none for, an unsaved one with that name alone, so the Nudge dialog can greet them either
+way; `Save` keeps a contact's trimmed fields, replacing what was kept, and `Delete` forgets one,
+each returning every contact read back in the same transaction. A save with every field empty
+deletes the contact. `Save` refuses (`ErrInvalidContact`, worded for the window) a login GitHub
+could not have issued (`repo.ValidOwner`, a leading `@` dropped), a name over 100 characters or
+a Slack name over 80, a control character in either, and an email that is not a bare address
+(`net/mail` reads it as the address alone, no space, 254 characters at most). Nothing here makes
+a request, and the window, not the app, sends what a contact addresses: it copies the message
+for Slack, and hands the email to the user's mail app as a `mailto:` address.

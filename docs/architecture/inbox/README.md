@@ -158,6 +158,20 @@ comment's address. The window decides when to offer one (`lib/nudge.ts`) and fil
 locally from the prompt library's default **Nudge** reply, so a nudge spends one REST request and
 nothing else.
 
+A nudge can also go outside GitHub, which people often miss: the window writes a message on Slack
+or an email to the author about one or more of their pull requests (`lib/nudgeMessage.ts`), copies
+the message or opens the email in the user's mail app, and then calls `NoteNudges` (`edits.go`)
+with the pull requests and where it went (`SentNudge`, `NudgeVia` `slack` or `email`). It makes no
+request: it checks every pull request as `Nudge` does (`checkSent`, `nudgeTarget`: refusing a place
+that isn't Slack or email, `ErrNudgeVia`, and no pull request, `ErrNoNudged`) and stamps them all
+with now in one transaction, or none. Every nudge records where it went, beside its time
+(`items.nudged_via`, migration `0125_nudge_contacts`: `github` for a comment, `''` for one stored
+before the column, which `Item.NudgedVia` reads as `github`), so a card says **you nudged them on
+Slack 2h ago**, and the dialog opens on where the person's last nudge went. `Item.NudgedVia` is
+`''` whenever `Item.NudgedAt` is. A comment counts on the card and a message does not, since only
+the comment is on GitHub. How the user reaches each person is the people directory's contacts
+([`internal/people`](../people.md#contacts-contactsgo-migration-0125_nudge_contacts)).
+
 ## A refresh the window can watch
 
 `runRefresh` sets `Service.refreshing`, which every snapshot read reports (`Snapshot.Refreshing`,

@@ -753,7 +753,7 @@ SELECT
     i.author_login, i.author_type, i.author_association, i.is_cross_repository, i.is_draft, i.head_ref,
     i.item_updated_at, i.reason_review_requested, i.reason_authored, i.reason_assigned, i.reason_pushed,
     i.viewer_review_state, i.viewer_review_commit, i.review_left_at, i.author_avatar_url, i.seen_activity_at,
-    i.viewer_review_at, i.nudged_at, i.review_requested_at,
+    i.viewer_review_at, i.nudged_at, i.nudged_via, i.review_requested_at,
     d.item_id AS details_item_id, d.labels, d.projects, d.comments, d.additions, d.deletions,
     d.changed_files, d.commits, d.mergeable, d.checks_state, d.checks_passed, d.checks_failed,
     d.checks_pending, d.checks_skipped, d.checks_awaiting, d.checks_awaiting_on_github, d.checks_held,
@@ -800,6 +800,7 @@ type ListItemsRow struct {
 	SeenActivityAt         *time.Time
 	ViewerReviewAt         *time.Time
 	NudgedAt               *time.Time
+	NudgedVia              string
 	ReviewRequestedAt      *time.Time
 	DetailsItemID          *int64
 	Labels                 *string
@@ -891,6 +892,7 @@ func (q *Queries) ListItems(ctx context.Context, accountID int64) ([]ListItemsRo
 			&i.SeenActivityAt,
 			&i.ViewerReviewAt,
 			&i.NudgedAt,
+			&i.NudgedVia,
 			&i.ReviewRequestedAt,
 			&i.DetailsItemID,
 			&i.Labels,
@@ -959,7 +961,7 @@ SELECT
     i.author_login, i.author_type, i.author_association, i.is_cross_repository, i.is_draft, i.head_ref,
     i.item_updated_at, i.reason_review_requested, i.reason_authored, i.reason_assigned, i.reason_pushed,
     i.viewer_review_state, i.viewer_review_commit, i.review_left_at, i.author_avatar_url, i.seen_activity_at,
-    i.viewer_review_at, i.nudged_at, i.review_requested_at,
+    i.viewer_review_at, i.nudged_at, i.nudged_via, i.review_requested_at,
     d.item_id AS details_item_id, d.labels, d.projects, d.comments, d.additions, d.deletions,
     d.changed_files, d.commits, d.mergeable, d.checks_state, d.checks_passed, d.checks_failed,
     d.checks_pending, d.checks_skipped, d.checks_awaiting, d.checks_awaiting_on_github, d.checks_held,
@@ -1010,6 +1012,7 @@ type ListItemsByIDRow struct {
 	SeenActivityAt         *time.Time
 	ViewerReviewAt         *time.Time
 	NudgedAt               *time.Time
+	NudgedVia              string
 	ReviewRequestedAt      *time.Time
 	DetailsItemID          *int64
 	Labels                 *string
@@ -1110,6 +1113,7 @@ func (q *Queries) ListItemsByID(ctx context.Context, arg ListItemsByIDParams) ([
 			&i.SeenActivityAt,
 			&i.ViewerReviewAt,
 			&i.NudgedAt,
+			&i.NudgedVia,
 			&i.ReviewRequestedAt,
 			&i.DetailsItemID,
 			&i.Labels,
@@ -1899,18 +1903,20 @@ func (q *Queries) MarkUnseen(ctx context.Context, arg MarkUnseenParams) (int64, 
 }
 
 const noteNudge = `-- name: NoteNudge :exec
-UPDATE items SET nudged_at = ? WHERE id = ?
+UPDATE items SET nudged_at = ?, nudged_via = ? WHERE id = ?
 `
 
 type NoteNudgeParams struct {
-	NudgedAt *time.Time
-	ID       int64
+	NudgedAt  *time.Time
+	NudgedVia string
+	ID        int64
 }
 
-// NoteNudge records that the user nudged the author of the pull request with id, with a
-// comment GitHub says it posted at nudged_at (see 0107_nudges).
+// NoteNudge records that the user nudged the author of the pull request with id at
+// nudged_at, through nudged_via: a comment GitHub says it posted then, or a message on Slack
+// or by email the user sent (see 0107_nudges and 0125_nudge_contacts).
 func (q *Queries) NoteNudge(ctx context.Context, arg NoteNudgeParams) error {
-	_, err := q.db.ExecContext(ctx, noteNudge, arg.NudgedAt, arg.ID)
+	_, err := q.db.ExecContext(ctx, noteNudge, arg.NudgedAt, arg.NudgedVia, arg.ID)
 	return err
 }
 

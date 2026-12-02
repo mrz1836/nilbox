@@ -44,6 +44,7 @@ import { SettingMatch } from './settings/match'
 import { NotificationsSection } from './settings/NotificationsSection'
 import { ProfilesSection } from './settings/ProfilesSection'
 import { RepositoriesSection } from './settings/RepositoriesSection'
+import { ContactsSection } from './settings/ContactsSection'
 import { ReviewingSection } from './settings/ReviewingSection'
 import { SecuritySection } from './settings/SecuritySection'
 import { SensitiveFilesSection } from './settings/SensitiveFilesSection'
@@ -391,6 +392,7 @@ export function SettingsView({
                   ) : (
                     <ReviewingSection settings={settings} onSaved={onSaved} onManageReplies={onManageReplies} />
                   ))}
+                {section === 'contacts' && <ContactsSection />}
                 {section === 'autopilot' &&
                   (settings === null ? (
                     loading

@@ -76,14 +76,16 @@ Cards** can make every card one line instead (**Compact cards**, below).
   Settings → Reviewing, see [Nudges](reviewing-a-pull-request.md)), its story says so (**you requested changes, quiet for
   2d**) and its primary becomes **Nudge**, outlined in the accent color while its edge stays
   grey: it still waits on the author, but asking them is yours to do. **Nudge** opens a short
-  dialog, **Nudge @author**, with the pull request, how long it has been quiet, and a comment
-  already filled in from your **Nudge** reply in [Prompts → Review replies](prompts.md#review-replies);
-  **Replies** picks another of your comment replies, and **Manage replies…** opens them. **Post
-  comment** (or ⌘↩) posts it on the pull request's conversation, and **Then snooze for 3 days**
-  (your snooze length; ticked to start with when **Snooze after a nudge** is on) snoozes it
-  after, until it comes back early when the author pushes. A toast says **Nudged @author on
-  example-repo #434**, with **View comment**, or, snoozed, **Nudged @author and snoozed until
-  Sat**, with **Undo**. The card then says **you nudged them just now** with a quiet **Open**,
+  dialog, **Nudge @author**, with the pull request and how long it has been quiet, and three
+  ways to send it, since people often miss GitHub's notifications (see [Nudging on Slack or by
+  email](#nudging-on-slack-or-by-email) below). **GitHub comment** starts from your **Nudge** reply in
+  [Prompts → Review replies](prompts.md#review-replies); **Replies** picks another of your comment
+  replies, and **Manage replies…** opens them. **Post comment** (or ⌘↩) posts it on the pull
+  request's conversation, and **Then snooze for 3 days** (your snooze length; ticked to start with
+  when **Snooze after a nudge** is on) snoozes it after, until it comes back early when the author
+  pushes. A toast says **Nudged @author on example-repo #434**, with **View comment**, or,
+  snoozed, **Nudged @author and snoozed until Sat**, with **Undo**. The card then says **you
+  nudged them just now** (**on Slack** or **by email** when it went there) with a quiet **Open**,
   and offers **Nudge** again only once the pull request has been quiet that long since. Any
   push, comment, or review restarts the wait; a nudge from before your latest request for
   changes counts for nothing, so a new round of review starts clean; and a bot's pull request
@@ -135,6 +137,38 @@ Cards** can make every card one line instead (**Compact cards**, below).
 **Hover a card** for its triage over the track: **Show details**, refresh it, snooze it,
 dismiss it, pin or unpin it, and the menu of everything else. They stay while the card is busy
 with GitHub.
+
+## Nudging on Slack or by email
+
+People often miss GitHub's notifications, so the Nudge dialog sends a nudge three ways:
+**GitHub comment**, **Slack**, or **Email**. It opens on where your last nudge of that person went,
+else on Slack or email when you keep how to reach them there (below), else on a comment.
+
+- **Every pull request at once.** When the author has more than one pull request waiting on them,
+  snoozed ones included, the dialog lists them, each with a box and what else it needs (**merge
+  conflict**, **failing check**, **snoozed**, how long it has been quiet). A message on Slack or an
+  email asks about every one ticked, all ticked to start with. A comment starts with the one you
+  opened it on, and **Post 2 comments** posts the same comment on each one you tick.
+- **The message.** Slack and email get the dialog's own short, plain message, in your voice:
+  *Hi Ada, following up on example-repo #434, Add the widget cache. I requested some changes there,
+  so it's back with you. Could you take a look when you have a chance?*, with the link below it, or
+  a list with each link for several. It has no emoji and nothing a person wouldn't write. Change it
+  as you like; **Reset** writes it again. An email has a **Subject** too, and ends with *Thanks*, for
+  your mail app's signature to follow.
+- **Sending it.** **Copy message** copies the message for you to paste to them in Slack, and the
+  toast's **Open Slack** brings Slack forward. **Open email** opens a new email to them in your
+  mail app, for you to send. The app sends neither itself, and makes no request. Each pull request
+  then says **you nudged them on Slack just now** (or **by email**), and **Then snooze all 2 for 3
+  days** snoozes every one, with one **Undo**.
+- **Who they are.** The dialog greets them by the **Name** you keep for them, else by GitHub's name
+  for them, and holds their **Slack** name or **Email**. What you type there is saved to your
+  contacts when you send it (**Settings → Contacts**), on this Mac only.
+
+**Waiting on N people**, beside **Refresh**, shows while any pull request waits on its author. It
+lists each person with how many of theirs wait on you, how many are snoozed, and when you last
+nudged them and where (or how long they have been quiet), with **Slack** and **Email** marks for
+the ways you keep to reach them. **Nudge** opens the dialog for all of that person's pull requests;
+after it, or **Cancel**, the list comes back, so you can go down it one person at a time.
 
 ## Show details
 

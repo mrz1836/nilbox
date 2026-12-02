@@ -23,7 +23,16 @@ dialog (`components/NudgeDialog`'s `useNudge`, rendered by `InboxView` and `useS
 starts from the default Nudge reply (`ReplyList.nudge`, filled by `FillReply`), posts through
 `InboxState.nudge`, which shows the snapshot it answers with, marks the item read, and says so in a
 toast with View comment, or, with Then snooze ticked (`CardPrefs.nudgeSnooze` starts it), snoozes
-it, the snooze's toast saying both. One the user approved says so (`approved_by_you`, quiet, no
+it, the snooze's toast saying both. The dialog also sends a nudge on Slack or by email: it lists the
+author's pull requests waiting on them (`lib/nudge.ts`' `waitingOn`, snoozed ones too, none the user
+dismissed or a muted rule set apart), writes one plain message for those ticked
+(`lib/nudgeMessage.ts`), greets the author by the contact `lookupContact` reads, copies it
+(`copyText`) or opens it as a `mailto:` address, records it (`InboxState.noteNudges`), saves the
+contact the user changed first (`saveContact`), and snoozes every one with one toast and one Undo
+(`useItemActions`' `snoozeAll`). It opens on where the person's last nudge went (`lastNudge`,
+`startingChannel`). `waitingAuthors` groups the inbox by author for **Waiting on N people**
+(`components/WaitingDialog`), whose button `InboxView` shows beside Refresh, and whose Nudge opens
+the dialog with every pull request ticked. One the user approved says so (`approved_by_you`, quiet, no
 situation; with auto-merge on, rule 16's story) until it is ready to merge, when rule 15 offers the
 merge, and its held workflow runs ask for the user's approval as a review's do (`runs_held`, with
 Open). Neither rule applies while a review request of the user's is open: the author asked again, so

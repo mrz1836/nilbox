@@ -146,6 +146,7 @@ export function guideItem(now: Date): InboxItem {
     snoozedUntil: '',
     wokeBy: null,
     nudgedAt: '',
+    nudgedVia: '',
     pinnedAt: '',
     setAsideBy: 0,
     pinnedBy: 0,
