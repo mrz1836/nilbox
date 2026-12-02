@@ -186,7 +186,7 @@ func TestASweepReadsEveryRepositoryAndGroupsItsAlertsByWhatFixesThem(t *testing.
 
 	events := r.events.All()
 	require.NotEmpty(t, events)
-	assert.Equal(t, event.SecurityUpdated{Open: 40, Cards: 10, Badge: 8, New: 40}, events[len(events)-1])
+	assert.Equal(t, event.SecurityUpdated{Open: 40, Cards: 10, Badge: 10, New: 40}, events[len(events)-1])
 }
 
 func TestASecondSweepAsksOnlyWhatChangedAndCountsNoAlertTwice(t *testing.T) {
@@ -211,7 +211,7 @@ func TestASecondSweepAsksOnlyWhatChangedAndCountsNoAlertTwice(t *testing.T) {
 	assert.Len(t, generic, 8, "the generic secrets are read once a day")
 
 	events := r.events.All()
-	assert.Equal(t, event.SecurityUpdated{Open: 40, Cards: 10, Badge: 8}, events[len(events)-1],
+	assert.Equal(t, event.SecurityUpdated{Open: 40, Cards: 10, Badge: 10}, events[len(events)-1],
 		"a 304 keeps every alert, none new and none closed")
 
 	r.clock.Advance(GenericEvery)

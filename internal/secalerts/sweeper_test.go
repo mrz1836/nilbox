@@ -387,7 +387,7 @@ func TestASweepTellsTheWindowWhatItFound(t *testing.T) {
 
 	assert.Equal(t, []event.Event{
 		event.SecurityUpdated{Open: 1, Cards: 1, Badge: 1, New: 1},
-		event.SecurityUpdated{Open: 1, Cards: 1, New: 1, Closed: 1}, // a low card, left out of the badge
+		event.SecurityUpdated{Open: 1, Cards: 1, Badge: 1, New: 1, Closed: 1}, // a low card, counted, though it asks nothing
 	}, r.events.All())
 }
 

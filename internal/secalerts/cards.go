@@ -32,11 +32,14 @@ type View struct {
 	Snoozed   []Card `json:"snoozed"`
 	Dismissed []Card `json:"dismissed"`
 
-	// Badge is the tab's badge: how many of the cards not set aside ask (Card.Asks), each
-	// with a row that still asks something of the user and is neither low nor only on
-	// development dependencies, so a card whose every repository is being handled stops
-	// asking. It counts the same whatever the order shown.
-	Badge int `json:"badge"`
+	// Badge is the tab's badge: how many cards are not set aside, the count the Open list
+	// shows, so a tab that holds a card always says so. Asking is how many of those ask
+	// (Card.Asks), each with a row that still asks something of the user and is neither low
+	// nor only on development dependencies, so a card whose every repository is being
+	// handled stops asking; the tab marks its badge while one does. Both count the same
+	// whatever the order shown.
+	Badge  int `json:"badge"`
+	Asking int `json:"asking"`
 
 	// Order is the order the tab shows its cards in, as the user last chose it
 	// (SetSortOrder), the same for every list: SortLevel until they choose. Shown is each
@@ -87,8 +90,8 @@ type Card struct {
 	States []StateCount `json:"states"`
 
 	// ToDo is how many of its rows still ask something of the user (RowState.Asks), and
-	// Asks whether one of those counts toward the badge (Row.Counts): neither low nor only
-	// on development dependencies.
+	// Asks whether one of those counts toward the badge's mark (View.Asking, Row.Counts):
+	// neither low nor only on development dependencies.
 	ToDo int  `json:"toDo"`
 	Asks bool `json:"asks"`
 
@@ -193,7 +196,7 @@ type Row struct {
 	StillWaiting bool `json:"stillWaiting"`
 
 	// DevelopmentOnly reports a Dependabot row each of whose alerts is on a development
-	// dependency, which counts toward neither the badge nor the menu bar.
+	// dependency, which counts toward neither the badge's mark nor the menu bar.
 	DevelopmentOnly bool `json:"developmentOnly"`
 
 	// Alerts are its alerts, worst first, then by number: none on a row the clones alone
@@ -595,9 +598,11 @@ func placeCards(alerts []shownAlert, p placing) (View, counts) {
 		sortCards(*lists[i])
 	}
 
+	out.Badge = len(out.Open)
+
 	for _, c := range out.Open {
 		if c.Asks {
-			out.Badge++
+			out.Asking++
 		}
 	}
 
@@ -762,9 +767,9 @@ func buildRow(alerts []shownAlert, at place, p placing) Row {
 	return row
 }
 
-// Counts reports whether r counts toward the badge and the menu bar: it still asks
-// something of the user (RowState.Asks), and its alerts are neither low nor only on
-// development dependencies.
+// Counts reports whether r counts toward the badge's mark (View.Asking) and the menu bar:
+// it still asks something of the user (RowState.Asks), and its alerts are neither low nor
+// only on development dependencies.
 func (r Row) Counts() bool {
 	return r.State.Asks() && r.Severity != SeverityLow && !r.DevelopmentOnly
 }

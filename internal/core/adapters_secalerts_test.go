@@ -424,7 +424,7 @@ func TestTheSecurityTabReadsWhatAutopilotDoesNext(t *testing.T) {
 	}, on, "a match open on the item, at its step, over a routine due next; one closed says nothing")
 }
 
-func TestTheMenuBarsSecurityGroupIsTheCardsTheBadgeCounts(t *testing.T) {
+func TestTheMenuBarsSecurityGroupIsTheCardsThatAsk(t *testing.T) {
 	t.Parallel()
 
 	asks := secalerts.Row{Owner: boundOwner, Name: boundRepo, State: secalerts.RowToDo, Severity: secalerts.SeverityHigh}

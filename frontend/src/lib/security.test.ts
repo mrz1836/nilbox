@@ -598,7 +598,9 @@ describe('the Security tab’s words', () => {
     expect(rowAdminOnlyLine(['secret-scanning'])).toBe(
       'Secret scanning alerts are shown only to the repository’s admins, so what is open there isn’t known.',
     )
-    expect(badgeTitle(0)).toBe('Nothing to do')
-    expect(badgeTitle(2)).toBe('2 cards to do')
+    expect(badgeTitle(0, 0)).toBe('Nothing open')
+    expect(badgeTitle(4, 0)).toBe('4 open cards')
+    expect(badgeTitle(1, 1)).toBe('1 open card · 1 needs you')
+    expect(badgeTitle(3, 2)).toBe('3 open cards · 2 need you')
   })
 })

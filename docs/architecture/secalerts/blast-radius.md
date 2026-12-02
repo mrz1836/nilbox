@@ -68,7 +68,7 @@ each `go.mod` that requires such a version, the shallowest first, with its modul
 worst, its `Read`, `Problem`, and `Truncated` its Dependabot row's, and its state what is
 happening about the advisory there first (a fix of it, a related pull request), then
 `maybe-fixed` where it applies, then the card's triage, `todo` otherwise; `todo` counts toward
-the badge and the menu bar unless low, like any other row. A closed alert stays stored past
+the badge's mark and the menu bar unless low, like any other row. A closed alert stays stored past
 `ClosedKept` while its advisory is open on some repository (`PruneClosedAlerts`), so a row never
 flips from fixed on GitHub to no alert a month on. Left out, never guessed, with the card saying
 so (`Card.Blast`, with how many were checked, `Checked`, when they were read, and the first range

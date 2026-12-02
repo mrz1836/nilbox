@@ -1079,7 +1079,14 @@ export function rowAdminOnlyLine(lists: readonly SecurityList[]): string {
     : 'Secret scanning alerts are shown only to the repository’s admins, so what is open there isn’t known.'
 }
 
-// badgeTitle explains the tab's badge.
-export function badgeTitle(badge: number): string {
-  return badge === 0 ? 'Nothing to do' : `${counted(badge, 'card', 'cards')} to do`
+// badgeTitle explains the tab's badge: the open cards, the Open list's count, then how
+// many of them ask something of the user (the view's asking), which mark the badge.
+export function badgeTitle(badge: number, asking: number): string {
+  if (badge === 0) {
+    return 'Nothing open'
+  }
+
+  const open = counted(badge, 'open card', 'open cards')
+
+  return asking > 0 ? `${open} · ${formatCount(asking)} ${asking === 1 ? 'needs' : 'need'} you` : open
 }

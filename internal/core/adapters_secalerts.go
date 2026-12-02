@@ -557,7 +557,7 @@ func refusesClones(security *secalerts.Service) func() error {
 }
 
 // ShellSecurity is the Security tab as the menu bar reads it (desktop.Security): its cards
-// that still ask something of the user, those the tab's badge counts, worst first; none
+// that still ask something of the user, those that mark the tab's badge, worst first; none
 // while the switch is off.
 type ShellSecurity struct {
 	security *secalerts.Service
@@ -577,7 +577,7 @@ func (s ShellSecurity) State(ctx context.Context) (menubar.SecurityState, error)
 	return securityMenu(view), nil
 }
 
-// securityMenu is the menu bar's group of view: its open cards the badge counts, in the
+// securityMenu is the menu bar's group of view: its open cards that ask (Card.Asks), in the
 // tab's Level order, worst first, each with the repositories whose rows count, the switch
 // as the view says it.
 func securityMenu(view secalerts.View) menubar.SecurityState {

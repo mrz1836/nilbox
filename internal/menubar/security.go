@@ -16,8 +16,8 @@ import (
 const SecurityTitle = "Security"
 
 // SecurityState is what the group is drawn from, as the Security tab reads its cards
-// (core adapts secalerts' view): the cards its badge counts, worst first, and whether its
-// switch is on.
+// (core adapts secalerts' view): the cards that ask (secalerts.Card.Asks), worst first,
+// and whether its switch is on.
 type SecurityState struct {
 	On    bool
 	Cards []SecurityCard

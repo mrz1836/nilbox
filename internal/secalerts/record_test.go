@@ -93,7 +93,8 @@ func TestARowFollowsItsRecordedFixThroughEveryState(t *testing.T) {
 	row = rowOf(t, r.cards(t), card, exampleRepo())
 	assert.Equal(t, RowFixOpen, row.State)
 	assert.Equal(t, RelatedFix, row.Context.Pull.By)
-	assert.Equal(t, 0, r.cards(t).Badge, "being handled: the card stops asking")
+	assert.Equal(t, 0, r.cards(t).Asking, "being handled: the card stops asking")
+	assert.Equal(t, 1, r.cards(t).Badge, "though the tab still counts it open")
 
 	// 3. It merges: waiting for GitHub to close the alert, a day on still waiting.
 	r.clock.Advance(time.Hour)
@@ -146,7 +147,7 @@ func TestASecretsRowFollowsItsFixToResolveOnGitHub(t *testing.T) {
 	r.sweep(t)
 	assert.Equal(t, RowResolve, rowOf(t, r.cards(t), key, exampleRepo()).State,
 		"a secret never closes on a merge: Resolve on GitHub")
-	assert.Equal(t, 1, r.cards(t).Badge, "and it asks until the user resolves it")
+	assert.Equal(t, 1, r.cards(t).Asking, "and it asks until the user resolves it")
 
 	r.gh.setREST(callSecret, exampleRepo(), list(`W/"3"`))
 	r.sweep(t)

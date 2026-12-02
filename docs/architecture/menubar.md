@@ -80,10 +80,10 @@ its *N more…* row (`WorkingMore`) only brings the window forward.
 ## The Security group (`security.go`)
 
 `SecurityGroup(st)` works out the Security group (Labs) from a `SecurityState`: whether the
-tab's switch is on (`On`), and the cards that still ask something of the user, the ones its badge
-counts, worst first, in the tab's own order, each a `SecurityCard` (its `Key`, whether it is a leaked secret's, its
+tab's switch is on (`On`), and the cards that still ask something of the user, the ones that mark its
+badge, worst first, in the tab's own order, each a `SecurityCard` (its `Key`, whether it is a leaked secret's, its
 `Severity`, its `Name`, what fixes it, its `Title`, and the `Repos` whose rows count toward the
-badge). Core's
+badge's mark). Core's
 `ShellSecurity` adapts it from secalerts' view, none while the switch is off. With no card, the
 group is the zero `Security`, so the menu says nothing of the tab; otherwise it is `Shown`, under
 `SecurityTitle` (*Security*), its first `PerSection` cards as `Rows` and the rest counted in

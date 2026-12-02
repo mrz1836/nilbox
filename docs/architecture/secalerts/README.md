@@ -277,13 +277,15 @@ read from the rules as the view is built. Each row has its state (below), and is
 `DevelopmentOnly` when each of its alerts is on a development dependency; each card counts its
 rows by state (`States`, in the order of `RowState`, for its one line: *"3 fixing, 1 PR open, 4
 to do"*), how many still ask something of the user (`ToDo`), and whether one of those counts
-toward the badge (`Asks`: `Row.Counts`, a row that asks and is neither low nor
-development-only). The view's `Badge` is the tab's badge: the cards not set aside that ask, so a
-card whose every repository is being handled, or whose only row asking is low or on a
-development dependency, stops asking; it counts the same whatever the order shown. Within one
-level, the Level order puts the cards with more repositories to do (`ToDo`) first, then the
-newest. The view's lists keep that order whatever the user chose; the tab shows them in the
-order below.
+toward the badge's mark (`Asks`: `Row.Counts`, a row that asks and is neither low nor
+development-only). The view's `Badge` is the tab's badge: every card not set aside, the count the
+Open list shows, so a tab that holds a card always says so (a badge of the cards that ask alone
+read 0 beside an Open list of development-only cards). Its `Asking` is how many of those ask,
+which marks the badge with a dot, so a card whose every repository is being handled, or whose
+only row asking is low or on a development dependency, stops asking; both count the same
+whatever the order shown. Within one level, the Level order puts the cards with more
+repositories to do (`ToDo`) first, then the newest. The view's lists keep that order whatever
+the user chose; the tab shows them in the order below.
 
 ## The order
 
@@ -305,8 +307,8 @@ under no heading:
   severity, and times that row's), in the Level order within.
 - **Org**: as Repo, a section per owner, A to Z, its pinned repositories first, then A to Z.
 
-The badge and the lists' own cards stay the same whatever the order, and the menu bar reads the
-lists, never `Shown`.
+The badge, its mark, and the lists' own cards stay the same whatever the order, and the menu
+bar reads the lists, never `Shown`.
 
 ## What each row says
 
@@ -350,10 +352,10 @@ applies is listed, in the order of `RowState`; the first sets the row's `State` 
 | `todo` | nothing above | none |
 
 `RowState.Ticked` is `todo` and `dependabot-failed`, which the Fix dialog ticks; `Asks` adds
-`resolve`, which the badge and the menu bar count, since only the user can resolve a secret on
-GitHub. `behind` and `maybe-fixed` are neither: fetching the clone tells. A fix's session stops
-counting once its pull request merged, and a merge waiting comes before Dependabot couldn't, so
-a fix that merged never reads as to do again.
+`resolve`, which the badge's mark and the menu bar count, since only the user can resolve a
+secret on GitHub. `behind` and `maybe-fixed` are neither: fetching the clone tells. A fix's
+session stops counting once its pull request merged, and a merge waiting comes before
+Dependabot couldn't, so a fix that merged never reads as to do again.
 
 Whatever its state, each row carries what is under way about it there, for the window's own
 components: `Sessions`, the sessions of its fixes, each in its fix's task worktree, newest first,
@@ -541,11 +543,11 @@ Bound through `boundOptions`, each result's lists never nil (`internal/core/boun
   launcher as a `prompts.Alert` (`promptAlert`), for a repository's launch with a prompt for
   security alerts and for the prompt editor's preview, so secalerts never imports the launcher.
 
-The view's `Badge`, each card's `States` and `Asks`, and each row's `State`, `Context`, `Lines`,
-and `StillWaiting` are the rows' context (above); a row's `Lines` and a card's `States` are never
-nil, and a context's parts are null when they don't apply. A card's `Blast` and a row's `Blast`
-are the blast radius's, null for the rest, their lists never nil; a row's `AdminOnly` is never
-nil.
+The view's `Badge` and `Asking`, each card's `States` and `Asks`, and each row's `State`,
+`Context`, `Lines`, and `StillWaiting` are the rows' context (above); a row's `Lines` and a
+card's `States` are never nil, and a context's parts are null when they don't apply. A card's
+`Blast` and a row's `Blast` are the blast radius's, null for the rest, their lists never nil; a
+row's `AdminOnly` is never nil.
 
 The closed sets are named string types, all their constants in `enums.go`: `Kind`, `Severity`,
 `List`, `Capability`, `Read`, `Permission`, `Scope`, `Validity`, `PullState`, `ChecksState`,
@@ -561,10 +563,10 @@ change).
 ## The menu bar
 
 The menu bar's Security group ([`internal/menubar`](../menubar.md#the-security-group-securitygo))
-lists the cards the badge counts, worst first, in the tab's own order: core's `ShellSecurity`
-(the desktop shell's `Security`) reads them from `Cards` (`securityMenu`: each named by what
-fixes it, the package, the tool and rule, or the secret's type, with the repositories whose rows
-count, and whether the switch is on). It adds nothing to the icon's number, which stays the
+lists the cards that ask (the badge's mark), worst first, in the tab's own order: core's
+`ShellSecurity` (the desktop shell's `Security`) reads them from `Cards` (`securityMenu`: each
+named by what fixes it, the package, the tool and rule, or the secret's type, with the
+repositories whose rows count, and whether the switch is on). It adds nothing to the icon's number, which stays the
 inbox's, and shows nothing while the switch is off. The shell reads it again on every
 `event.SecurityUpdated` and at its start, and, while the switch is on, on every
 `event.InboxUpdated`, `event.SessionsUpdated`, and `event.AutopilotUpdated`, whose changes the

@@ -1559,7 +1559,7 @@ export function App() {
               worktreeAttention={sweeps.attention}
               scripts={scriptsShown ? scriptsBadge(scriptRuns.runs, integrations.tools) : null}
               autopilot={autopilotOn ? autopilotBadge(autopilot.glance, autopilot.routines, autopilot.engine) : null}
-              security={securityOn ? { badge: security.view?.badge ?? 0 } : null}
+              security={securityOn ? { badge: security.view?.badge ?? 0, asking: security.view?.asking ?? 0 } : null}
               onOpenSettings={openSettings}
               notifications={notifications}
               onOpenNotification={openNotification}

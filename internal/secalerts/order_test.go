@@ -189,6 +189,7 @@ func TestTheOrderIsKeptAcrossLaunches(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, SortRepo, view.Order)
 	assert.Equal(t, before.Badge, view.Badge, "the badge counts the same whatever the order")
+	assert.Equal(t, before.Asking, view.Asking, "and so does its mark")
 	assert.Equal(t, before.Open, view.Open, "the lists themselves stay in the Level order")
 	require.NotEmpty(t, view.Shown.Open)
 	assert.Equal(t, "acme-org/example-repo", view.Shown.Open[0].Heading)

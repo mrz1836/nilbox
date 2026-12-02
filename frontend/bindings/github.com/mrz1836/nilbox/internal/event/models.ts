@@ -443,9 +443,9 @@ export interface SecurityRead {
  * switch turned on or off. The window and the menu bar read the cards and the status
  * again. Open and Cards count, as the sweep left them, the open alerts of the repositories
  * it reads and the cards they make, set aside or not, and Badge the tab's badge: the cards
- * not set aside with a row that still asks something of the user, the low-severity and
- * development-only ones left out. New and Closed are the alerts the sweep found first, and
- * those GitHub closed, in the sweep that sent it, 0 for any other change.
+ * not set aside, as the Open list counts them, whether they ask something of the user or
+ * not. New and Closed are the alerts the sweep found first, and those GitHub closed, in
+ * the sweep that sent it, 0 for any other change.
  */
 export interface SecurityUpdated {
     "open": number;

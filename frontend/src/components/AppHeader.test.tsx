@@ -381,10 +381,10 @@ describe('AppHeader', () => {
     expect(scripts).not.toHaveAttribute('title')
   })
 
-  it('shows the Security tab after Autopilot while Security alerts is on, marked Beta, counting its cards to do', async () => {
+  it('shows the Security tab after Autopilot while Security alerts is on, marked Beta, counting its open cards', async () => {
     const { onViewChange } = renderHeader({
       autopilot: { count: 0, attention: false, failed: false, title: '', live: 'off' },
-      security: { badge: 2 },
+      security: { badge: 2, asking: 1 },
     })
 
     const views = within(screen.getByRole('navigation', { name: 'Views' })).getAllByRole('button')
@@ -400,13 +400,22 @@ describe('AppHeader', () => {
     const tab = screen.getByRole('button', { name: 'Security' })
     expect(within(tab).getByText('Beta')).toBeInTheDocument()
     expect(screen.getByTestId('security-count')).toHaveTextContent('2')
-    expect(tab).toHaveAttribute('title', '2 cards to do')
+    expect(screen.getByTestId('security-attention')).toHaveClass('bg-warning')
+    expect(tab).toHaveAttribute('title', '2 open cards · 1 needs you')
 
     await userEvent.click(tab)
     expect(onViewChange).toHaveBeenCalledWith('security')
   })
 
-  it('shows no Security tab while Security alerts is off, and no count while nothing asks', () => {
+  it('counts the Security tab’s open cards when none asks, as development-only and low ones don’t, with no dot', () => {
+    renderHeader({ security: { badge: 4, asking: 0 } })
+
+    expect(screen.getByTestId('security-count')).toHaveTextContent('4')
+    expect(screen.queryByTestId('security-attention')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Security' })).toHaveAttribute('title', '4 open cards')
+  })
+
+  it('shows no Security tab while Security alerts is off, and no count while nothing is open', () => {
     const { unmount } = renderAt(
       <AppHeader
         view="inbox"
@@ -421,7 +430,7 @@ describe('AppHeader', () => {
     expect(screen.queryByRole('button', { name: 'Security' })).not.toBeInTheDocument()
     unmount()
 
-    renderHeader({ security: { badge: 0 } })
+    renderHeader({ security: { badge: 0, asking: 0 } })
     expect(screen.getByRole('button', { name: 'Security' })).toBeInTheDocument()
     expect(screen.queryByTestId('security-count')).not.toBeInTheDocument()
   })

@@ -17,8 +17,11 @@ status (`Status`) while the tab is on, and again on every `security:updated`, af
 re-read, a triage, or the switch; it reads the view again, never the status, on `inbox:updated`,
 `sessions:updated`, and `autopilot:updated`, which decide what is happening about each alert, as
 the menu bar's Security group does (a local read, no request); `setView` takes the view a triage
-or a change of order answered with, so the tab shows it at once. Its `view.badge` is the tab's badge in `AppHeader` (the
-Security tab, after Autopilot, marked Beta). `useSecurityChips` reads `Related` while on, and
+or a change of order answered with, so the tab shows it at once. Its `view.badge` is the tab's
+badge in `AppHeader` (the Security tab, after Autopilot, marked Beta), the open cards as the
+Open list counts them, and its `view.asking` marks the badge with the amber dot the Worktrees
+tab's uses while some of them ask something of the user (`badgeTitle`: *4 open cards · 1 needs
+you*), so a tab of development-only or low cards still counts them, unmarked. `useSecurityChips` reads `Related` while on, and
 again on `security:updated` and `inbox:updated`, as a map of the chips by item. App keeps the
 tab's list (`securityTab`: Open, Snoozed, or Dismissed), so the toolbar's field counts what it
 shows, and its query (`Nav.queries.security`, "Filter alerts").

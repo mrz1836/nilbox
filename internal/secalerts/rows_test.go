@@ -609,7 +609,7 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 	}
 }
 
-func TestACardCountsItsRowsByStateAndTheBadgeTheCardsThatAsk(t *testing.T) {
+func TestACardCountsItsRowsByStateAndTheBadgeEveryOpenCardMarkedForThoseThatAsk(t *testing.T) {
 	t.Parallel()
 
 	other := name(acmeOrg, "other-repo")
@@ -649,11 +649,12 @@ func TestACardCountsItsRowsByStateAndTheBadgeTheCardsThatAsk(t *testing.T) {
 		{State: RowToDo, Count: 1},
 	}, net.States, "what the card's one line sums up")
 	assert.True(t, net.Asks)
-	assert.Equal(t, 1, view.Badge, "a low card, a development-only one, and one every repository handles, left out")
-	assert.Equal(t, 1, n.badge)
+	assert.Equal(t, 1, view.Asking, "a low card, a development-only one, and one every repository handles, left out")
+	assert.Equal(t, 4, view.Badge, "the badge counts every open card, as the Open list does")
+	assert.Equal(t, 4, n.badge)
 }
 
-func TestTheBadgeCountsRowsNotDevelopmentOnlyAndCardsSortByRepositoriesToDo(t *testing.T) {
+func TestTheBadgesMarkCountsRowsNotDevelopmentOnlyAndCardsSortByRepositoriesToDo(t *testing.T) {
 	t.Parallel()
 
 	other, third := name(acmeOrg, "other-repo"), name(acmeOrg, "third-repo")
@@ -689,7 +690,8 @@ func TestTheBadgeCountsRowsNotDevelopmentOnlyAndCardsSortByRepositoriesToDo(t *t
 
 	assert.Equal(t, []string{"dependabot:GHSA-nnnn", "dependabot:GHSA-dddd", "dependabot:GHSA-wwww"}, keys,
 		"within one level, the cards with more repositories to do first")
-	assert.Equal(t, 2, view.Badge, "the card whose one row asking is development-only stops asking")
+	assert.Equal(t, 2, view.Asking, "the card whose one row asking is development-only stops asking")
+	assert.Equal(t, 3, view.Badge, "though the badge still counts it")
 
 	for _, c := range view.Open {
 		if c.Key == "dependabot:GHSA-dddd" {

@@ -336,8 +336,9 @@ func (s RowState) Ticked() bool {
 	return s == RowToDo || s == RowDependabotFailed
 }
 
-// Asks reports a row that still asks something of the user, which the badge and the menu
-// bar count: one ticked for Fix, or a secret whose fix merged, to resolve on GitHub.
+// Asks reports a row that still asks something of the user, which the badge's mark and
+// the menu bar count: one ticked for Fix, or a secret whose fix merged, to resolve on
+// GitHub.
 func (s RowState) Asks() bool {
 	return s.Ticked() || s == RowResolve
 }

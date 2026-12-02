@@ -25,9 +25,9 @@ menu:
   agents working, what waits for your OK, and **Pause Autopilot** (see [Autopilot's
   notifications and the menu bar](autopilot/notifications-and-menu-bar.md)).
 - While Security alerts (beta) is on and a card there asks something of you, a **Security**
-  group: the [Security tab](security-alerts.md#banners-and-the-menu-bar)'s cards its badge
-  counts, worst first, five at most and **N more…**, such as **Critical · golang.org/x/net · 3
-  repositories**. Click one to open its card in the tab. It adds nothing to the icon's number.
+  group: the [Security tab](security-alerts.md#banners-and-the-menu-bar)'s cards that ask,
+  those its badge's dot marks, worst first, five at most and **N more…**, such as **Critical ·
+  golang.org/x/net · 3 repositories**. Click one to open its card in the tab. It adds nothing to the icon's number.
 - In a build that updates itself (see [Updates](updates.md)): **Check for Updates…** (**Checking
   for Updates…** while a check runs), then **Restart to Update (0.3.0)** once a new version is
   ready, or **Update to 0.3.0…** while one is found but not downloaded, which bring the window

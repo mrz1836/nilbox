@@ -184,8 +184,8 @@ export interface Card {
 
     /**
      * ToDo is how many of its rows still ask something of the user (RowState.Asks), and
-     * Asks whether one of those counts toward the badge (Row.Counts): neither low nor only
-     * on development dependencies.
+     * Asks whether one of those counts toward the badge's mark (View.Asking, Row.Counts):
+     * neither low nor only on development dependencies.
      */
     "toDo": number;
     "asks": boolean;
@@ -745,7 +745,7 @@ export interface Row {
 
     /**
      * DevelopmentOnly reports a Dependabot row each of whose alerts is on a development
-     * dependency, which counts toward neither the badge nor the menu bar.
+     * dependency, which counts toward neither the badge's mark nor the menu bar.
      */
     "developmentOnly": boolean;
 
@@ -1247,12 +1247,15 @@ export interface View {
     "dismissed": Card[] | null;
 
     /**
-     * Badge is the tab's badge: how many of the cards not set aside ask (Card.Asks), each
-     * with a row that still asks something of the user and is neither low nor only on
-     * development dependencies, so a card whose every repository is being handled stops
-     * asking. It counts the same whatever the order shown.
+     * Badge is the tab's badge: how many cards are not set aside, the count the Open list
+     * shows, so a tab that holds a card always says so. Asking is how many of those ask
+     * (Card.Asks), each with a row that still asks something of the user and is neither low
+     * nor only on development dependencies, so a card whose every repository is being
+     * handled stops asking; the tab marks its badge while one does. Both count the same
+     * whatever the order shown.
      */
     "badge": number;
+    "asking": number;
 
     /**
      * Order is the order the tab shows its cards in, as the user last chose it

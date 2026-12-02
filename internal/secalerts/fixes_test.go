@@ -109,7 +109,7 @@ func TestASecretClearsOnlyOnceItIsResolvedOnGitHub(t *testing.T) {
 
 	assert.Equal(t, RowResolve, rowOf(t, r.cards(t), key, exampleRepo()).State, "still, however long after the merge")
 	assert.Nil(t, r.fixClosedAt(t, fix))
-	assert.Equal(t, 1, r.cards(t).Badge, "it still asks")
+	assert.Equal(t, 1, r.cards(t).Asking, "it still asks")
 
 	r.gh.setREST(callSecret, exampleRepo(), list(`W/"3"`))
 	r.sweep(t)
@@ -255,7 +255,7 @@ func TestTheRowsReadWhatIsHappeningAboutTheirAlerts(t *testing.T) {
 	assert.Equal(t, []StateCount{
 		{State: RowFixing, Count: 1}, {State: RowWaiting, Count: 1}, {State: RowDependabotFailed, Count: 1},
 	}, view.Open[0].States)
-	assert.Equal(t, 1, view.Badge, "Dependabot couldn't on one repository: the card still asks")
+	assert.Equal(t, 1, view.Asking, "Dependabot couldn't on one repository: the card still asks")
 
 	r.live.set()
 	assert.Equal(t, RowToDo, rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo()).State,

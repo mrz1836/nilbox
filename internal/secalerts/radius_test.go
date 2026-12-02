@@ -195,7 +195,7 @@ func TestTheBlastRadiusRaisesRowsFromTheClonesAlone(t *testing.T) {
 
 	assert.Equal(t, []StateCount{{State: RowBehind, Count: 1}, {State: RowToDo, Count: 3}}, card.States)
 	assert.Equal(t, 3, card.ToDo)
-	assert.Equal(t, 1, r.cards(t).Badge)
+	assert.Equal(t, 1, r.cards(t).Asking)
 }
 
 func TestABlastRowAsksOnlyAsATodoRowDoes(t *testing.T) {
@@ -234,7 +234,8 @@ func TestABlastRowAsksOnlyAsATodoRowDoes(t *testing.T) {
 			card := openCard(t, v, radiusCard)
 			assert.Equal(t, RowDependabotOpen, rowNamed(card, alerted).State)
 			assert.Equal(t, tt.asks, card.Asks)
-			assert.Equal(t, map[bool]int{true: 1, false: 0}[tt.asks], v.Badge)
+			assert.Equal(t, map[bool]int{true: 1, false: 0}[tt.asks], v.Asking)
+			assert.Equal(t, 1, v.Badge, "the badge counts the card, asking or not")
 		})
 	}
 }

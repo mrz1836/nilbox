@@ -73,10 +73,11 @@ export interface AppHeaderProps {
   // or null while the tab doesn't show: Autopilot (beta) is off. The tab, while it shows,
   // is marked Beta.
   autopilot?: AutopilotBadge | null
-  // security is the Security tab's badge, the cards that ask something of the user, or
-  // null while the tab doesn't show: Security alerts (beta) is off. The tab, while it
-  // shows, is marked Beta.
-  security?: { badge: number } | null
+  // security is the Security tab's badge: its open cards, as the Open list counts them, and
+  // how many of them ask something of the user, which mark it with an amber dot; or null
+  // while the tab doesn't show: Security alerts (beta) is off. The tab, while it shows, is
+  // marked Beta.
+  security?: { badge: number; asking: number } | null
   onOpenSettings: () => void
   // notifications is the notification history the bell shows; without it there is no bell.
   // onOpenNotification shows an entry's item, and onNotificationSettings opens their
@@ -149,8 +150,10 @@ function notificationsTitle(own: number, github: number): string {
 // tabCount is the count a tab shows; Prompts and Settings show none. Notifications counts
 // the unread, the app's own and GitHub's together. Autopilot counts the agents working,
 // with an amber dot while something waits for the user and a red one while a routine is
-// broken or can't run, and says whether it runs now (live). Scripts counts the runs going, with a red dot after a run failed
-// until it is opened, and an amber one while a tool that's on can't be used.
+// broken or can't run, and says whether it runs now (live). Security counts its open cards,
+// with an amber dot while one asks something of the user. Scripts counts the runs going,
+// with a red dot after a run failed until it is opened, and an amber one while a tool
+// that's on can't be used.
 function tabCount(id: View, props: AppHeaderProps): TabCount {
   const { inboxCount = 0, worktreeCount = 0, worktreeAttention = 0, scripts = null, autopilot = null } = props
 
@@ -186,7 +189,11 @@ function tabCount(id: View, props: AppHeaderProps): TabCount {
     case 'security':
       return props.security === null || props.security === undefined
         ? { count: 0, title: '', attention: false }
-        : { count: props.security.badge, title: badgeTitle(props.security.badge), attention: false }
+        : {
+            count: props.security.badge,
+            title: badgeTitle(props.security.badge, props.security.asking),
+            attention: props.security.asking > 0,
+          }
     case 'scripts':
       return scripts === null
         ? { count: 0, title: '', attention: false }

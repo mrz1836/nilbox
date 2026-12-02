@@ -128,11 +128,13 @@ its colors and marks. The list is framed as an inbox list: its tabs, **Open**, *
 clock), and **Dismissed**, each counting its cards (*3 of 8* while the filter narrows them), and,
 at the right, the order: **Level**, **Recent**, **Repo**, or **Org**.
 
-The tab's **badge** counts the cards that ask something of you, its tooltip *2 cards to do*: a
-card whose every repository is being handled stops asking, and a snoozed or dismissed one, a
-low-severity alert, and an alert on a development dependency never count. The badge adds
-nothing to the menu bar icon's number, which stays the inbox's, and no alert keeps you from
-[inbox nil](inbox-nil.md): alerts matter, but many aren't for today.
+The tab's **badge** counts its open cards, the number the **Open** list shows, so a tab with
+cards in it always says so: *4 open cards*. A snoozed or dismissed card isn't counted. An amber
+dot on the badge marks the cards that still ask something of you, its tooltip *4 open cards · 1
+needs you*: a card whose every repository is being handled stops asking, and a low-severity
+alert or one on a development dependency never asks. The badge adds nothing to the menu bar
+icon's number, which stays the inbox's, and no alert keeps you from [inbox nil](inbox-nil.md):
+alerts matter, but many aren't for today.
 
 An empty list says so as an inbox list's empty tab does: **Nothing open.**, with what the sweeps
 can read and what you set aside (*1 snoozed, 10 dismissed on this Mac.*), or, while some
@@ -211,9 +213,9 @@ A card is an inbox card, built of the same parts:
   **Dismiss**, or **Unsnooze** or **Restore** once set aside. In the Level and Recent orders they
   set the whole card aside, on every repository.
 
-Low-severity alerts and those on development dependencies show like the rest, but never count
-toward the badge or raise a banner. In the Level order, low is the last level, and a card only on
-development dependencies comes after the rest of its level.
+Low-severity alerts and those on development dependencies show like the rest and count on the
+badge, but never mark it, join the menu bar, or raise a banner. In the Level order, low is the
+last level, and a card only on development dependencies comes after the rest of its level.
 
 ## The rows
 
@@ -473,9 +475,9 @@ the Security tab, or the tab itself for one that sums up many. Each is kept in t
 [Notifications page](notifications-page.md)'s history, under **Security**.
 
 **The menu bar** gets a **Security** group of its own while a card asks something of you: the
-cards the badge counts, worst first, five at most and **N more…**, such as **Critical ·
-golang.org/x/net · 3 repositories** or **Leaked secret · GitHub Personal Access Token ·
-example-repo**. Click one to open its card in the tab. It adds nothing to the icon's number.
+cards that ask, those the badge's dot marks, worst first, five at most and **N more…**, such as
+**Critical · golang.org/x/net · 3 repositories** or **Leaked secret · GitHub Personal Access
+Token · example-repo**. Click one to open its card in the tab. It adds nothing to the icon's number.
 
 ## Settings → Security
 
