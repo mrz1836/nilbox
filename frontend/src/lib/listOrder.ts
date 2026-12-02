@@ -8,7 +8,7 @@ import type { TriagedList, TriageTab } from './triage'
 
 // ShownOrder is how a list orders each of its tabs, in each tab's own order (Recent), by
 // project status in the user's order of status names (see statusOrder), or by repository
-// or author A to Z (see nameOrder), and which kind of item it shows on its own tab: every
+// or author A to Z (see nameOrder), and which kind of item it shows on every tab: every
 // one, or only its pull requests or its issues.
 export interface ShownOrder {
   sort: ListSort
@@ -42,10 +42,10 @@ export function statusRanking(items: readonly InboxItem[], stored: readonly stri
 }
 
 // shownItems is a list tab's items as its section shows them: the filter's matches while
-// one is on, on the list's own tab only the kind it shows (ofKind), and on every tab in
-// the list's sort: by project status (statusRanking), repository, or author, or the tab's
-// own order as triage gives it (Recent): the list's newest activity first, Snoozed's
-// soonest back, Dismissed's most recently dismissed.
+// one is on, on every tab only the kind the list shows (ofKind), and in the list's sort:
+// by project status (statusRanking), repository, or author, or the tab's own order as
+// triage gives it (Recent): the list's newest activity first, Snoozed's soonest back,
+// Dismissed's most recently dismissed.
 export function shownItems(
   list: TriagedList,
   tab: TriageTab,
@@ -53,7 +53,7 @@ export function shownItems(
   order: ShownOrder,
 ): readonly InboxItem[] {
   const shown = matched ?? list
-  const items = tab === 'inbox' ? ofKind(shown.inbox, order.kind) : shown[tab]
+  const items = ofKind(shown[tab], order.kind)
 
   switch (order.sort) {
     case 'status':

@@ -2122,6 +2122,33 @@ describe('InboxView’s kind switch', () => {
     expect(shown.getByRole('tab', { name: /Yours/ })).toHaveTextContent('3')
   })
 
+  it('narrows the Snoozed tab too, offering the switch there while it holds both kinds', async () => {
+    platform.getInboxSnapshot.mockResolvedValue(
+      snapshot({
+        yours: list([
+          item({ id: 1, kind: 'issue', title: 'An issue', details: details() }),
+          item({ id: 4, kind: 'pr', title: 'A snoozed pull request', snoozedUntil: '2026-06-20T09:00:00Z' }),
+          item({ id: 5, kind: 'issue', title: 'A snoozed issue', snoozedUntil: '2026-06-20T09:00:00Z' }),
+        ]),
+      }),
+    )
+    render(<Harness launch={launchOptions} clock={fixedNow} />)
+
+    const shown = await section('Yours')
+    expect(shown.queryByRole('radiogroup', { name: 'Show in Yours' }), 'its own tab holds issues only').toBeNull()
+
+    await userEvent.click(shown.getByRole('tab', { name: /Snoozed/ }))
+    expect(titles(shown)).toEqual(['A snoozed pull request', 'A snoozed issue'])
+
+    await userEvent.click(shown.getByRole('radio', { name: 'PRs' }))
+    expect(titles(shown)).toEqual(['A snoozed pull request'])
+    expect(shown.getByRole('tab', { name: /Snoozed/ })).toHaveTextContent('1')
+    expect(platform.setListKind).toHaveBeenCalledWith('yours', 'pr')
+
+    await userEvent.click(shown.getByRole('tab', { name: /Yours/ }))
+    expect(shown.getByText('No pull requests here.'), 'the list2019s own tab is narrowed too').toBeInTheDocument()
+  })
+
   it('opens showing the kind it was left on, and says when that kind has none', async () => {
     platform.getInboxSnapshot.mockResolvedValue(
       snapshot({ yours: list([item({ id: 1, kind: 'issue', title: 'An issue', details: details() })]) }),

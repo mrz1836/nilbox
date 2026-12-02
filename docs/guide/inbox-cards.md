@@ -390,12 +390,14 @@ statuses you placed that are not in the list now keep their places.
 
 ### Showing one kind
 
-A list that holds both pull requests and issues, **Yours** in practice, has an **All | PRs |
-Issues** switch to the left of the sort toggle. **PRs** or **Issues** shows only that kind on the
-list's own tab, in the same order, and its count then reads *N of M*, so nothing is hidden without
-saying so; the sheets step through the same cards. A kind with nothing left in the list says so, with
-**Show all**. Snoozed, Dismissed, and Muted always show both kinds. The choice is kept for each list
-across launches, and a notification that opens a card of the other kind shows the whole list again.
+A tab that holds both pull requests and issues has an **All | PRs | Issues** switch to the left of
+the sort toggle, on the list's own tab and on Snoozed, Dismissed, and Muted alike. **PRs** or
+**Issues** shows only that kind on every tab of the list, in the same order: the list's own count
+then reads *N of M*, and each other tab counts only that kind, so nothing is hidden without saying
+so; the sheets step through the same cards. A tab with nothing of that kind says so, with **Show
+all**, and the switch stays while it narrows, so it can always be turned back. The choice is kept
+for each list across launches, and a notification that opens a card of the other kind shows the
+whole list again.
 
 ### The scope
 

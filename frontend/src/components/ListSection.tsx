@@ -368,11 +368,12 @@ export function ListSection({
   // The sort shows on every tab of an open list, whatever it holds, so it never comes and
   // goes as items do.
   const sortable = !collapsed
-  // The kind shows on the list's own tab while it holds both kinds, or shows only one, so
-  // it can always be turned back; narrowed says it shows only one.
+  // The kind narrows every tab of the list, and its switch shows on any tab that holds both
+  // kinds, or while it shows only one, so it can always be turned back; narrowed says it
+  // shows only one.
   const narrowed = order.kind !== 'all'
-  const bothKinds = triaged.inbox.some((i) => i.kind === 'pr') && triaged.inbox.some((i) => i.kind === 'issue')
-  const kindable = tab === 'inbox' && !collapsed && (bothKinds || narrowed)
+  const bothKinds = triaged[tab].some((i) => i.kind === 'pr') && triaged[tab].some((i) => i.kind === 'issue')
+  const kindable = !collapsed && (bothKinds || narrowed)
   const panelRef = useRef<HTMLDivElement>(null)
   // revealed is the last reveal request handled, and highlight the row it highlights.
   const [revealed, setRevealed] = useState(0)
@@ -398,7 +399,7 @@ export function ListSection({
   // A card asked for that the list's kind leaves out, as one a notification opens, shows
   // every item again, so its row is there to see.
   const showRevealed = useEffectEvent((id: number) => {
-    const card = triaged.inbox.find((i) => i.id === id)
+    const card = triageTabs.flatMap((t) => triaged[t]).find((i) => i.id === id)
 
     if (card !== undefined && narrowed && card.kind !== order.kind) {
       order.onKindChange('all')
@@ -462,9 +463,14 @@ export function ListSection({
         collapsed={collapsed}
         tabs={[
           { value: 'inbox', label: title, count: listCount, strong: true, filtered: filtering || narrowed },
-          setAsideTab<TriageTab>('snoozed', 'Snoozed', shown.snoozed.length, filtering),
-          setAsideTab<TriageTab>('dismissed', 'Dismissed', shown.dismissed.length, filtering),
-          setAsideTab<TriageTab>('muted', 'Muted', shown.muted.length, filtering),
+          setAsideTab<TriageTab>('snoozed', 'Snoozed', ofKind(shown.snoozed, order.kind).length, filtering || narrowed),
+          setAsideTab<TriageTab>(
+            'dismissed',
+            'Dismissed',
+            ofKind(shown.dismissed, order.kind).length,
+            filtering || narrowed,
+          ),
+          setAsideTab<TriageTab>('muted', 'Muted', ofKind(shown.muted, order.kind).length, filtering || narrowed),
         ]}
       >
         {kindable && (
@@ -516,7 +522,7 @@ export function ListSection({
             elsewhere={elsewhere.map((t) => ({ tab: t, name: tabNames[t], count: matched[t].length }))}
             onSelect={select}
           />
-        ) : items.length === 0 && tab === 'inbox' && order.kind !== 'all' ? (
+        ) : items.length === 0 && order.kind !== 'all' && (tab === 'inbox' || shown[tab].length > 0) ? (
           <p className="flex flex-wrap items-center gap-x-1.5 px-4 py-3 text-sm text-muted">
             No {kindWords[order.kind]} here.
             <button
