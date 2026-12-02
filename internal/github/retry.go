@@ -37,6 +37,17 @@ func Retryable(err error) bool {
 	return errors.Is(err, io.ErrUnexpectedEOF)
 }
 
+// TimedOut reports GitHub cutting a request off for running too long: one that runs past
+// about 10 seconds is answered with a 502 Bad Gateway, at times a 504 Gateway Timeout,
+// and GitHub counts extra points against the budget for the hour after. The same request
+// sent again would likely meet the same cut, while a smaller one may well get through.
+// Every TimedOut error is Retryable.
+func TimedOut(err error) bool {
+	status, ok := errors.AsType[*StatusError](err)
+
+	return ok && (status.StatusCode == http.StatusBadGateway || status.StatusCode == http.StatusGatewayTimeout)
+}
+
 // RetryAfter is how long GitHub asked the app to wait before it tries again after err:
 // what its answer's Retry-After said, or a minute for a rate limit that said nothing; 0
 // for any other error.

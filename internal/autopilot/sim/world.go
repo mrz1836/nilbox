@@ -314,6 +314,12 @@ func rate() github.QueryRate {
 	return github.QueryRate{Cost: 1, Limit: 5000, Remaining: 4900, Used: 100}
 }
 
+// FetchInboxSplit answers as FetchInbox does: the world's search is never too slow for
+// one request.
+func (w *World) FetchInboxSplit(ctx context.Context, tok github.Token) (*github.Inbox, error) {
+	return w.FetchInbox(ctx, tok)
+}
+
 // FetchInbox answers with the user's lists: Review requested, Authored, and Assigned.
 func (w *World) FetchInbox(context.Context, github.Token) (*github.Inbox, error) {
 	if err := w.down(); err != nil {

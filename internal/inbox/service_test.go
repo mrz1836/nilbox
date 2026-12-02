@@ -79,6 +79,15 @@ type fakeClient struct {
 	inboxGate  chan struct{}
 	gateOpened sync.Once
 
+	// whileBatched, when set, runs inside each FetchInbox, as a test's way to have GitHub
+	// take a while to answer. FetchInboxSplit answers with splitInbox when set, and inbox
+	// otherwise, and splitErr fails it. batchedReads and splitReads count the calls.
+	whileBatched func()
+	splitInbox   *github.Inbox
+	splitErr     error
+	batchedReads int
+	splitReads   int
+
 	// viewer is the account FetchViewer reports, octoUser when "", and viewerErr fails
 	// it; viewerReads counts its calls. edited is what an edit answers (an empty answer
 	// when nil), editErr fails every edit, and edits records each as "unassign <ref>
@@ -159,8 +168,30 @@ func (c *fakeClient) FetchInbox(_ context.Context, tok github.Token) (*github.In
 	defer c.mu.Unlock()
 
 	c.gotTokens = append(c.gotTokens, tok.Reveal())
+	c.batchedReads++
+
+	if c.whileBatched != nil {
+		c.whileBatched()
+	}
 
 	return c.inbox, github.Redact(c.inboxErr, tok)
+}
+
+// FetchInboxSplit answers with splitInbox, or inbox when that is nil, failing with
+// splitErr.
+func (c *fakeClient) FetchInboxSplit(_ context.Context, tok github.Token) (*github.Inbox, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.gotTokens = append(c.gotTokens, tok.Reveal())
+	c.splitReads++
+
+	answer := c.inbox
+	if c.splitInbox != nil {
+		answer = c.splitInbox
+	}
+
+	return answer, github.Redact(c.splitErr, tok)
 }
 
 func (c *fakeClient) FetchRateLimits(_ context.Context, tok github.Token) (*github.RateLimits, error) {
@@ -419,6 +450,14 @@ func (c *fakeClient) passDetailsGates(ctx context.Context, opts github.DetailOpt
 	}
 
 	return c.watchDetailsGate.pass(ctx)
+}
+
+// reads returns how many times the inbox was read in one request and in one per search.
+func (c *fakeClient) reads() (batched, split int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return c.batchedReads, c.splitReads
 }
 
 // projectsOf returns the canned projects of the item with id when opts asks for them and

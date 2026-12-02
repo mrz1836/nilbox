@@ -17,7 +17,9 @@
 // scrubbed of the token text.
 //
 // The inbox comes from one batched GraphQL request (four aliased searches plus the
-// query's rate-limit cost); the REST rate-limit endpoint fills in the remaining budgets.
+// query's rate-limit cost), or, while GitHub's search runs too slow for that, from one
+// request per search (FetchInboxSplit); the REST rate-limit endpoint fills in the
+// remaining budgets.
 package github
 
 import (
