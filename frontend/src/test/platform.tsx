@@ -37,6 +37,7 @@ import {
   budgetGauge,
   checkResult,
   cloneTarget,
+  contact,
   defaultPrompts,
   described,
   describeAgentChoice,
@@ -358,12 +359,30 @@ function answers(subscribe: Loose<Platform['on']>): { [K in keyof Platform]: Loo
     removeReviewRequest: inbox,
     nudgeAuthor: () =>
       Promise.resolve({ snapshot: snapshot(), url: 'https://github.com/acme-org/example-repo/pull/7#issuecomment-1' }),
+    noteNudges: inbox,
     markItemsSeen: done,
     markItemUnseen: done,
     checkItemFiles: () => Promise.resolve(fileCheck()),
 
     // Each time at nil is the first day, unlocking nothing, unless a test says otherwise.
     reachedNil: (reach) => Promise.resolve(nilMoment({ earned: reach.earned, cleared: reach.cleared })),
+
+    // The user has saved no contacts, and the directory knows no one's name, unless a test
+    // says otherwise. Save and Delete answer with what was asked of them alone.
+    listContacts: () => Promise.resolve([]),
+    lookupContact: (login) =>
+      Promise.resolve({
+        ...contact({ login }),
+        name: '',
+        slack: '',
+        email: '',
+        githubName: '',
+        saved: false,
+        updatedAt: '',
+      }),
+    saveContact: (c) =>
+      Promise.resolve(c.name === '' && c.slack === '' && c.email === '' ? [] : [{ ...c, saved: true }]),
+    deleteContact: () => Promise.resolve([]),
 
     listProfiles: () => Promise.resolve([profile(), profile({ agent: 'codex', folder: '~/.codex' })]),
     listAgents: () => Promise.resolve(agents()),

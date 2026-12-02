@@ -64,13 +64,14 @@ describe('shownItems', () => {
     ])
   })
 
-  it('narrows only the list’s own tab to its kind, whatever the sort', () => {
+  it('narrows every tab of the list to its kind, whatever the sort', () => {
     const tabs = triaged([item({ id: 1, kind: 'pr', repo: 'acme-org/web' }), issue(2)])
     tabs.muted = [item({ id: 30, kind: 'pr', repo: 'acme-org/web' }), issue(31)]
     const repoIssues = { sort: 'repo' as const, stored: [], kind: 'issue' as const }
 
     expect(ids(shownItems(tabs, 'inbox', undefined, repoIssues))).toEqual([2])
-    expect(ids(shownItems(tabs, 'muted', undefined, repoIssues))).toEqual([31, 30])
+    expect(ids(shownItems(tabs, 'muted', undefined, repoIssues))).toEqual([31])
+    expect(ids(shownItems(tabs, 'muted', undefined, { ...repoIssues, kind: 'all' }))).toEqual([31, 30])
   })
 
   it('orders a tab by repository or author, A–Z, pinned first and newest first in each', () => {
@@ -88,7 +89,7 @@ describe('shownItems', () => {
     expect(ids(shownItems(named, 'inbox', undefined, { ...newestFirst, sort: 'author' }))).toEqual([4, 2, 3, 5, 1])
   })
 
-  it('shows only the kind the list shows on its own tab, sorted as it is, and every item on the others', () => {
+  it('shows only the kind the list shows on every tab, sorted as it is', () => {
     const pull = item({ id: 5, number: 5, kind: 'pr', details: details() })
     const mixed = triaged([done, pull, issue(3, 'In progress')])
     mixed.snoozed = [item({ id: 93, kind: 'pr' }), issue(90)]
@@ -96,7 +97,8 @@ describe('shownItems', () => {
     expect(ids(shownItems(mixed, 'inbox', undefined, { ...newestFirst, kind: 'pr' }))).toEqual([5])
     expect(ids(shownItems(mixed, 'inbox', undefined, { ...newestFirst, kind: 'issue' }))).toEqual([1, 3])
     expect(ids(shownItems(mixed, 'inbox', undefined, { ...byStatus, kind: 'issue' }))).toEqual([3, 1])
-    expect(ids(shownItems(mixed, 'snoozed', undefined, { ...newestFirst, kind: 'issue' }))).toEqual([93, 90])
+    expect(ids(shownItems(mixed, 'snoozed', undefined, { ...newestFirst, kind: 'issue' }))).toEqual([90])
+    expect(ids(shownItems(mixed, 'snoozed', undefined, { ...newestFirst, kind: 'pr' }))).toEqual([93])
     expect(ids(ofKind(mixed.inbox, 'all'))).toEqual([1, 5, 3])
   })
 

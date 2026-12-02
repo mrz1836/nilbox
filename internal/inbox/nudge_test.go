@@ -158,3 +158,91 @@ func TestANudgeGitHubPostedButTheInboxCouldNotRecordSaysSo(t *testing.T) {
 	require.NotNil(t, after.Details)
 	assert.Equal(t, before.Details.Comments, after.Details.Comments)
 }
+
+func TestANudgeSaysItWentToGitHub(t *testing.T) {
+	t.Parallel()
+
+	h, ids := editHarness(t)
+	h.client.comment = &github.Comment{URL: commentURL, CreatedAt: h.clock.Now()}
+	assert.Empty(t, itemByNumber(t, h.snapshot(t).ReviewRequested, 1).NudgedVia, "never nudged")
+
+	got, err := h.svc.Nudge(t.Context(), NudgeRequest{ItemID: ids[1], Body: nudgeBody})
+	require.NoError(t, err)
+	assert.Equal(t, NudgeViaGitHub, itemByNumber(t, got.Snapshot.ReviewRequested, 1).NudgedVia)
+
+	h.exec(t, "UPDATE items SET nudged_via = '' WHERE id = ?", ids[1])
+	h.svc.snapshots.empty()
+	assert.Equal(t, NudgeViaGitHub, itemByNumber(t, h.snapshot(t).ReviewRequested, 1).NudgedVia,
+		"a nudge stored before the inbox kept where one went was a comment")
+}
+
+func TestNoteNudgesRecordsAMessageTheUserSentOnEveryPullRequest(t *testing.T) {
+	t.Parallel()
+
+	for _, via := range []NudgeVia{NudgeViaSlack, NudgeViaEmail} {
+		t.Run(string(via), func(t *testing.T) {
+			t.Parallel()
+
+			h, ids := editHarness(t)
+			calls := h.events.Count()
+			requests := h.client.requests()
+			before := itemByNumber(t, h.snapshot(t).ReviewRequested, 1)
+			require.NotNil(t, before.Details)
+
+			got, err := h.svc.NoteNudges(t.Context(), SentNudge{ItemIDs: []int64{ids[1], ids[2]}, Via: via})
+			require.NoError(t, err)
+
+			for _, n := range []int{1, 2} {
+				after := itemByNumber(t, got.ReviewRequested, n)
+				assert.Equal(t, clock.Format(h.clock.Now().UTC()), after.NudgedAt, "stamped now")
+				assert.Equal(t, via, after.NudgedVia)
+			}
+
+			after := itemByNumber(t, got.ReviewRequested, 1)
+			require.NotNil(t, after.Details)
+			assert.Equal(t, before.Details.Comments, after.Details.Comments, "no comment on GitHub")
+			assert.Equal(t, requests, h.client.requests(), "no request")
+			assert.Empty(t, h.client.edits)
+			assert.Greater(t, h.events.Count(), calls, "the window hears of it")
+		})
+	}
+}
+
+func TestNoteNudgesStoresNothingUnlessEveryPullRequestCanBeNudged(t *testing.T) {
+	t.Parallel()
+
+	h, ids := editHarness(t)
+
+	_, err := h.svc.NoteNudges(t.Context(), SentNudge{ItemIDs: []int64{ids[1], ids[3]}, Via: NudgeViaSlack})
+	require.ErrorIs(t, err, ErrNotPull, "an issue among them")
+
+	h.exec(t, "UPDATE items SET state = ? WHERE id = ?", github.StateMerged, ids[2])
+	_, err = h.svc.NoteNudges(t.Context(), SentNudge{ItemIDs: []int64{ids[1], ids[2]}, Via: NudgeViaEmail})
+	require.ErrorIs(t, err, ErrNotNudgeable)
+	assert.Equal(t, "acme-org/example-repo#2 is no longer open.", uierr.Message(err))
+
+	_, err = h.svc.NoteNudges(t.Context(), SentNudge{ItemIDs: []int64{ids[1]}, Via: NudgeViaGitHub})
+	require.ErrorIs(t, err, ErrNudgeVia, "a comment goes through Nudge")
+
+	_, err = h.svc.NoteNudges(t.Context(), SentNudge{ItemIDs: []int64{ids[1]}, Via: "pigeon"})
+	require.ErrorIs(t, err, ErrNudgeVia)
+
+	_, err = h.svc.NoteNudges(t.Context(), SentNudge{Via: NudgeViaSlack})
+	require.ErrorIs(t, err, ErrNoNudged)
+
+	h.svc.snapshots.empty()
+	assert.Empty(t, itemByNumber(t, h.snapshot(t).ReviewRequested, 1).NudgedAt, "nothing was stored")
+}
+
+func TestNoteNudgesReportsAFailedWrite(t *testing.T) {
+	t.Parallel()
+
+	h, ids := editHarness(t)
+	refuse(t, h, "BEFORE UPDATE OF nudged_at ON items", "")
+
+	_, err := h.svc.NoteNudges(t.Context(), SentNudge{ItemIDs: []int64{ids[1], ids[2]}, Via: NudgeViaSlack})
+	require.ErrorContains(t, err, "was nudged")
+
+	h.svc.snapshots.empty()
+	assert.Empty(t, itemByNumber(t, h.snapshot(t).ReviewRequested, 1).NudgedAt)
+}

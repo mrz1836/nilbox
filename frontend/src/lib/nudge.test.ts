@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vitest'
 
 import type { InboxItem } from '../platform'
-import { details, item } from '../test/fixtures'
-import { awaitsAuthor, nudgeable, nudgeDue, nudgeWords, quietSince, quietWords } from './nudge'
+import { details, item, list, snapshot } from '../test/fixtures'
+import {
+  awaitsAuthor,
+  lastNudge,
+  nudgeable,
+  nudgeDue,
+  nudgeWords,
+  quietSince,
+  quietWords,
+  waitingAuthors,
+  waitingItems,
+  waitingOn,
+} from './nudge'
 
 // waiting is someone else's pull request the user requested changes on, last active at
 // 09:00 on June 15th, not pushed to since.
@@ -91,5 +102,77 @@ describe('the words', () => {
       'you nudged them 5h ago',
     )
     expect(nudgeWords(waiting({ authored: true }), at('2026-06-17T09:00:00Z'), 24)).toBe('')
+  })
+})
+
+describe('where a nudge went', () => {
+  it('says so after the nudge, but for a comment on GitHub', () => {
+    const now = at('2026-06-17T09:00:00Z')
+
+    expect(quietWords(waiting({ nudgedAt: '2026-06-17T04:00:00Z', nudgedVia: 'slack' }), now)).toBe(
+      'you nudged them on Slack 5h ago',
+    )
+    expect(quietWords(waiting({ nudgedAt: '2026-06-17T04:00:00Z', nudgedVia: 'email' }), now)).toBe(
+      'you nudged them by email 5h ago',
+    )
+    expect(quietWords(waiting({ nudgedAt: '2026-06-17T04:00:00Z', nudgedVia: 'github' }), now)).toBe(
+      'you nudged them 5h ago',
+    )
+  })
+})
+
+describe('who is waited on', () => {
+  // The inbox: two of octo-b's pull requests (one snoozed, in Review requested), one of
+  // octo-a's, and what waits on no one: octo-a's dismissed one, one in a muted repository,
+  // one pushed to since, a bot's, and the user's own.
+  const b1 = waiting({
+    id: 1,
+    author: 'octo-b',
+    repo: 'acme-org/zeta-repo',
+    number: 3,
+    updatedAt: '2026-06-16T09:00:00Z',
+  })
+  const b2 = waiting({
+    id: 2,
+    author: 'Octo-B',
+    repo: 'acme-org/alpha-repo',
+    number: 9,
+    snoozedUntil: '2026-06-20T09:00:00Z',
+  })
+  const a1 = waiting({ id: 3, author: 'octo-a', nudgedAt: '2026-06-16T09:00:00Z', nudgedVia: 'slack' })
+  const shown = snapshot({
+    reviewRequested: list([b2]),
+    yours: list([
+      b1,
+      a1,
+      waiting({ id: 4, author: 'octo-a', dismissedAt: '2026-06-16T09:00:00Z' }),
+      waiting({ id: 5, author: 'octo-a', repoRule: 'muted' }),
+      waiting({ id: 6, author: 'octo-a', details: details({ viewerVerdict: 'changes', pushedSinceReview: true }) }),
+      waiting({ id: 7, author: 'renovate', authorIsBot: true }),
+      waiting({ id: 8, authored: true }),
+    ]),
+  })
+
+  it('lists the pull requests a nudge can ask about, snoozed ones too, by repository', () => {
+    expect(waitingItems(shown).map((i) => i.id)).toEqual([2, 3, 1])
+    expect(waitingItems(null)).toEqual([])
+    expect(waitingOn(shown, 'OCTO-B').map((i) => i.id)).toEqual([2, 1])
+  })
+
+  it('groups them by person, the most first, named as their latest spells it, with the latest nudge', () => {
+    expect(waitingAuthors(shown)).toEqual([
+      { author: 'octo-b', items: [b2, b1], last: { at: '', via: '' } },
+      { author: 'octo-a', items: [a1], last: { at: '2026-06-16T09:00:00Z', via: 'slack' } },
+    ])
+  })
+
+  it('finds the latest nudge among them', () => {
+    expect(
+      lastNudge([
+        waiting({ nudgedAt: '2026-06-16T09:00:00Z', nudgedVia: 'github' }),
+        waiting({ nudgedAt: '2026-06-17T09:00:00Z', nudgedVia: 'email' }),
+        waiting(),
+      ]),
+    ).toEqual({ at: '2026-06-17T09:00:00Z', via: 'email' })
   })
 })

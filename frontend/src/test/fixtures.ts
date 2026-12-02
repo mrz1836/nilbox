@@ -79,6 +79,7 @@ import type {
   ReviewUnrun,
   YourReview,
   CloneTarget,
+  Contact,
   LinkedClone,
   LocationPreview,
   LocationState,
@@ -311,6 +312,7 @@ export function item(overrides: Partial<InboxItem> = {}): InboxItem {
     snoozedUntil: '',
     wokeBy: null,
     nudgedAt: '',
+    nudgedVia: '',
     pinnedAt: '',
     setAsideBy: 0,
     pinnedBy: 0,
@@ -5454,6 +5456,20 @@ export function describeAttachment(overrides: Partial<DescribeAttachment> = {}):
     id: 3,
     label: 'Snooze passing bot PRs',
     words: 'The routine “Snooze passing bot PRs”.',
+    ...overrides,
+  }
+}
+
+// contact is a contact the user saved for octo-other: their name, Slack name, and email.
+export function contact(overrides: Partial<Contact> = {}): Contact {
+  return {
+    login: 'octo-other',
+    name: 'Octo Other',
+    slack: '@octo',
+    email: 'octo@example.com',
+    githubName: 'Octo Other',
+    saved: true,
+    updatedAt: '2026-06-15T09:00:00Z',
     ...overrides,
   }
 }

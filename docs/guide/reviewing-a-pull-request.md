@@ -376,6 +376,14 @@ never offers one. **Snooze after a nudge** (off to start with) starts each nudge
 snooze** ticked, for your snooze length. A note under them links to **Prompts → Review replies**,
 where the **Nudge** reply the comment starts from is kept.
 
+A nudge can go to Slack or by email instead of a comment, for every pull request waiting on the
+person at once ([Nudging on Slack or by email](inbox-cards.md#nudging-on-slack-or-by-email)).
+**Settings → Contacts** keeps how you reach each person: their GitHub username, the **Name** the
+message greets them by, their **Slack** name, and their **Email**. Change one in place and
+**Save**, **Delete** one, or fill in the last row and **Add**; leaving every field but the
+username empty deletes it. The Nudge dialog saves what you type into it here too. Contacts stay
+on this Mac, and are never sent anywhere.
+
 ## Safe by construction
 
 - **Pinned to the commit you saw.** Every merge names the head commit as the SHA the head must

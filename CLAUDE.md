@@ -299,7 +299,7 @@ that before changing the package, and put new design detail there, never here
 - [`internal/avatars`](docs/architecture/avatars.md): the profile pictures the sheets
   and the inbox's cards show, people's and bots'.
 - [`internal/people`](docs/architecture/people.md): the local directory of who works on
-  each repository and who can be assigned there, which the pickers suggest from.
+  each repository and who can be assigned there, which the pickers suggest from, and contacts.
 - [`internal/assignees`](docs/architecture/assignees.md): whom both sheets' assignee
   pickers offer, and when a read of GitHub is due.
 - [`internal/bump`](docs/architecture/bump.md): reads a dependency update from a bot's

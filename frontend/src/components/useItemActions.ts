@@ -18,7 +18,7 @@ import {
 } from '../platform'
 import { teamsText, type EditActions } from './ItemMenu'
 import { useNudge } from './NudgeDialog'
-import type { ToastMessage } from './Toast'
+import type { ToastAction, ToastMessage } from './Toast'
 import type { TriageActions } from './TriageControls'
 
 // ruleChangeWords is what the toast says once a target's rule changed from was to rule,
@@ -137,9 +137,12 @@ export interface ItemActions {
   // ended says what became of an item its sheet found merged or closed on GitHub since the
   // inbox last read it, as the sheet moves on from it, and offers it on GitHub.
   ended: (item: EndedItem) => void
-  // nudgeDialog is the Nudge dialog the rows' edits open (edits.onNudge), while it is open,
-  // which the list renders.
+  // nudgeDialog is the Nudge dialog the rows' edits open (edits.onNudge), or the Waiting on
+  // people list (openWaiting), while one is open, which the list renders. waiting counts the
+  // people that list names.
   nudgeDialog: ReactNode
+  waiting: number
+  openWaiting: () => void
 }
 
 // useItemActions builds what the rows of a list of items do with them: the inbox's own
@@ -222,6 +225,56 @@ export function useItemActions({
     const text = until === '' ? lead : `${lead} until ${formatWhen(clock.getSnapshot(), new Date(until))}`
 
     showToast({ text, detail: item.title, undo: undo(item) })
+
+    return true
+  }
+
+  // snoozeAll snoozes the pull requests a nudge asked about, one after another, and says so
+  // in one toast, with action, if any, and an Undo that brings every one back; a single pull
+  // request is snoozeIt's. A snooze the backend refused stops the rest, and says why.
+  const snoozeAll = async (items: InboxItem[], days: number, lead: string, action?: ToastAction): Promise<boolean> => {
+    const [first] = items
+
+    if (first === undefined) {
+      return false
+    }
+
+    let until = ''
+
+    for (const one of items) {
+      const result = await snooze(one.id, days)
+
+      if (!result.ok) {
+        failed('snooze', one, result.error)
+
+        return false
+      }
+
+      until = findItem(result.data, one.id)?.snoozedUntil ?? until
+    }
+
+    const what = items.length === 1 ? '' : ` ${String(items.length)} pull requests`
+    const text =
+      until === '' ? `${lead}${what}` : `${lead}${what} until ${formatWhen(clock.getSnapshot(), new Date(until))}`
+
+    showToast({
+      text,
+      detail:
+        items.length === 1
+          ? first.title
+          : items.map((i) => `${i.repo.slice(i.repo.indexOf('/') + 1)} #${String(i.number)}`).join(', '),
+      undo: () => {
+        closeToast()
+        for (const one of items) {
+          void restore(one.id).then((result) => {
+            if (!result.ok) {
+              failed('undo the change to', one, result.error)
+            }
+          })
+        }
+      },
+      ...(action === undefined ? {} : { action }),
+    })
 
     return true
   }
@@ -331,11 +384,15 @@ export function useItemActions({
   // nudging is the Nudge dialog the rows open. The comment it posts is the user's own
   // activity, so the item is marked read once GitHub posted it.
   const nudging = useNudge({
+    snapshot: inbox.snapshot,
     nudge: inbox.nudge,
+    noteNudges: inbox.noteNudges,
     snoozeDays,
-    snoozeIt,
-    markRead: (item) => {
-      mark(item, false)
+    snoozeAll,
+    markRead: (items) => {
+      for (const one of items) {
+        mark(one, false)
+      }
     },
     showToast,
     closeToast,
@@ -412,5 +469,7 @@ export function useItemActions({
     seen,
     ended,
     nudgeDialog: nudging.dialog,
+    waiting: nudging.waiting,
+    openWaiting: nudging.onWaiting,
   }
 }

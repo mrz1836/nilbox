@@ -22,6 +22,7 @@ export type SettingsSection =
   | 'snoozing'
   | 'cards'
   | 'reviewing'
+  | 'contacts'
   | 'autopilot'
   | 'security'
   | 'launching'
@@ -52,7 +53,7 @@ export interface SectionGroup {
 // Security alerts (beta) is (Hidden).
 export const sectionGroups: readonly SectionGroup[] = [
   { heading: '', sections: ['account', 'appearance', 'notifications', 'github', 'refreshing', 'status'] },
-  { heading: 'Inbox', sections: ['snoozing', 'cards', 'reviewing'] },
+  { heading: 'Inbox', sections: ['snoozing', 'cards', 'reviewing', 'contacts'] },
   { heading: 'Autopilot', sections: ['autopilot'] },
   { heading: 'Security', sections: ['security'] },
   { heading: 'Agents', sections: ['repositories', 'profiles', 'launching', 'trust', 'files', 'worktrees'] },
@@ -127,6 +128,11 @@ export const sectionInfo: Readonly<Record<SettingsSection, { label: string; desc
     label: 'Reviewing',
     description:
       'How the review sheet merges a pull request, and whether it merges your own past the rules, the workflows whose held runs never count, the people the pickers suggest, and where its replies are kept.',
+  },
+  contacts: {
+    label: 'Contacts',
+    description:
+      'How you reach the people whose pull requests wait on you outside GitHub: their names, Slack names, and emails, which a nudge on Slack or by email uses.',
   },
   autopilot: {
     label: 'Autopilot',
@@ -441,6 +447,13 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
     {
       label: 'Review replies',
       keywords: ['reply', 'LGTM', 'approval', 'request changes', 'comment', 'templates', 'review text'],
+    },
+  ],
+  // How the user reaches people outside GitHub, for a nudge on Slack or by email.
+  contacts: [
+    {
+      label: 'Contacts',
+      keywords: ['slack', 'email', 'nudge', 'people', 'reach', 'handle', 'address', 'follow up', 'name', 'mail'],
     },
   ],
   // The switch and the default mode, the limits, merging past the rules, what holds an

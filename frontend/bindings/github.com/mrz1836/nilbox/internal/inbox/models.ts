@@ -414,6 +414,12 @@ export interface Item {
     "nudgedAt": string;
 
     /**
+     * NudgedVia is where that nudge went, "" while NudgedAt is "". A nudge from before the
+     * inbox kept where one went was a comment on GitHub.
+     */
+    "nudgedVia": NudgeVia;
+
+    /**
      * PinnedAt is when the item was pinned, as RFC 3339, or "" when it is not. Pinned
      * items come first in each list, the most recently pinned first. A pin outlasts a
      * snooze or a dismissal.
@@ -538,6 +544,41 @@ export interface NudgeRequest {
     "itemId": number;
     "body": string;
 }
+
+/**
+ * NudgeVia is where a nudge of a pull request's author went: a comment the inbox posted on
+ * GitHub (Nudge), or a message the user sent themselves on Slack or by email from what the
+ * Nudge dialog wrote (NoteNudges). The items table keeps it as nudged_via.
+ */
+export type NudgeVia = "" | "github" | "slack" | "email";
+
+/**
+ * The values of NudgeVia, by the names of their Go constants.
+ */
+export const NudgeVia = {
+    /**
+     * The places a nudge goes.
+     *
+     * NudgeViaNone is no nudge: a pull request whose author the user hasn't nudged since their
+     * standing verdict.
+     */
+    NudgeViaNone: "",
+
+    /**
+     * NudgeViaGitHub is a comment on the pull request's conversation.
+     */
+    NudgeViaGitHub: "github",
+
+    /**
+     * NudgeViaSlack is a message on Slack.
+     */
+    NudgeViaSlack: "slack",
+
+    /**
+     * NudgeViaEmail is an email.
+     */
+    NudgeViaEmail: "email",
+} as const;
 
 /**
  * Nudged is what a nudge GitHub posted leaves: the new snapshot, in which the item says
@@ -728,6 +769,15 @@ export interface Reviews {
      */
     "approvals": number;
     "changesRequested": number;
+}
+
+/**
+ * SentNudge is a nudge the user sent themselves, outside GitHub: the pull requests it asked
+ * about, by their ids in the inbox, all one author's, and where it went, Slack or email.
+ */
+export interface SentNudge {
+    "itemIds": number[] | null;
+    "via": NudgeVia;
 }
 
 /**

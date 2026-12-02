@@ -78,6 +78,18 @@ export function MarkUnseen(id: number): $CancellablePromise<void> {
 }
 
 /**
+ * NoteNudges records a nudge the user sent the author of one or more pull requests
+ * themselves, on Slack or by email, from the text the Nudge dialog wrote: each pull request
+ * keeps the time as its NudgedAt and where it went, as GitHub's Nudge keeps a comment's, so
+ * its card stops offering another until the author has been quiet as long again, and says
+ * where the last one went. It makes no request and changes nothing on GitHub, and it stores
+ * nothing unless every pull request is one a nudge can ask about, all in one transaction.
+ */
+export function NoteNudges(sent: $models.SentNudge): $CancellablePromise<$models.Snapshot> {
+    return $Call.ByID(3358005090, sent);
+}
+
+/**
  * Nudge posts req's text as a comment on the conversation of a pull request someone else
  * opened, on GitHub, to ask its author about the changes the user requested, and returns
  * the new snapshot with the comment's address. The item keeps when GitHub posted it, as

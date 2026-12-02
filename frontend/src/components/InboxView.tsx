@@ -67,6 +67,7 @@ import {
   type Settings,
   type Worktree,
 } from '../platform'
+import { quietButtonClass } from './controls'
 import { ErrorBanner } from './ErrorBanner'
 import { InboxFilling } from './InboxFilling'
 import type { InboxNil } from './InboxNil'
@@ -655,6 +656,8 @@ export function InboxView({
     seen,
     ended,
     nudgeDialog,
+    waiting,
+    openWaiting,
   } = useItemActions({
     inbox,
     snoozeDays,
@@ -917,6 +920,16 @@ export function InboxView({
             </span>
             {retry !== null && <RetryStatus at={retry.at} failures={retry.failures} error={lastError} />}
           </>
+        )}
+        {waiting > 0 && (
+          <button
+            type="button"
+            onClick={openWaiting}
+            title="Pull requests you asked for changes on, by who they wait on. Nudge each person in one message."
+            className={`${quietButtonClass} ml-auto`}
+          >
+            {`Waiting on ${String(waiting)} ${waiting === 1 ? 'person' : 'people'}`}
+          </button>
         )}
       </RefreshBar>
       {refreshFailure !== '' ? (

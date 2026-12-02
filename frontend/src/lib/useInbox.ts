@@ -6,6 +6,7 @@ import {
   getInboxSnapshot,
   markItemsSeen,
   markItemUnseen,
+  noteNudges as noteItemNudges,
   nudgeAuthor,
   pinItem,
   refreshInbox,
@@ -17,6 +18,7 @@ import {
   type InboxProgress,
   type InboxSnapshot,
   type Nudged,
+  type SentNudge,
 } from '../platform'
 import { attempt, type Result } from './call'
 import { shareSnapshot } from './share'
@@ -73,6 +75,10 @@ export interface InboxState {
   // GitHub has posted it; then it resolves with the new inbox once it is shown, the item
   // saying when it was nudged, and the comment's address, or with why it failed.
   nudge: (id: number, body: string) => Promise<Result<Nudged>>
+  // noteNudges records a nudge the user sent themselves, on Slack or by email, on each pull
+  // request it asked about, on this Mac alone; it resolves with the new inbox once it is
+  // shown, each item saying when it was nudged and where, or with why it failed.
+  noteNudges: (sent: SentNudge) => Promise<Result<InboxSnapshot>>
   // markRead marks items read, and markUnread one unread, on this Mac alone, whatever
   // Settings → Cards' Unread dots says: the window marks what the user saw and did (an
   // item's sheet opening, stepping away, or closing, the item opened on GitHub, a card's
@@ -298,6 +304,7 @@ export function useInbox(): InboxState {
     unassign: (id) => attempt(record(next(), unassignItem(id))),
     removeReviewRequest: (id) => attempt(record(next(), removeItemReviewRequest(id))),
     nudge: (id, body) => attempt(nudged(id, body)),
+    noteNudges: (sent) => attempt(record(next(), noteItemNudges(sent))),
     markRead: (ids) => mark(ids, false, () => markItemsSeen([...ids])),
     markUnread: (id) => mark([id], true, () => markItemUnseen(id)),
     marks,

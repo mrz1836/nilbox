@@ -64,6 +64,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/measure"
 	"github.com/mrz1836/nilbox/internal/milestones"
 	"github.com/mrz1836/nilbox/internal/notify"
+	"github.com/mrz1836/nilbox/internal/people"
 	"github.com/mrz1836/nilbox/internal/profiles"
 	"github.com/mrz1836/nilbox/internal/prompts"
 	releases "github.com/mrz1836/nilbox/internal/release"
@@ -538,7 +539,7 @@ func binders() []func(svc any) (application.Service, bool) {
 		binder[integrations.Service], binder[scriptrun.Service], binder[releases.Service], binder[hooks.Service],
 		binder[scripts.Service], binder[ghthreads.Service], binder[backup.Service], binder[svcstatus.Service],
 		binder[setup.Service], binder[update.Service], binder[autopilot.Service], binder[milestones.Service],
-		binder[describeit.Service], binder[manifests.Service], binder[secalerts.Service],
+		binder[describeit.Service], binder[manifests.Service], binder[secalerts.Service], binder[people.Contacts],
 	}
 }
 

@@ -8,6 +8,7 @@ export {
 
 export {
     ClosingLink,
+    NudgeVia,
     ProjectAccess,
     ReviewRequest,
     ViewerVerdict
@@ -33,6 +34,7 @@ export type {
     RateGauge,
     RefreshRetry,
     Reviews,
+    SentNudge,
     Snapshot,
     SubIssues
 } from "./models.js";
