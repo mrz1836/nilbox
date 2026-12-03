@@ -1,0 +1,168 @@
+package fixlist
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
+
+// message is an agent's message showing a fix list: the marker, then lines.
+func message(lines ...string) string {
+	return Marker + "\n" + strings.Join(lines, "\n") + "\n"
+}
+
+func TestParse(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		message string
+		want    List
+	}{
+		{name: "no marker", message: "- [ ] An issue\n", want: List{}},
+		{name: "empty", message: "", want: List{}},
+		{
+			name:    "the issues found",
+			message: message("- [ ] Nil map write in `cache.Put`", "- [ ] No test for the empty key"),
+			want: List{Found: true, Items: []Item{
+				{Text: "Nil map write in `cache.Put`"}, {Text: "No test for the empty key"},
+			}},
+		},
+		{
+			name: "fixed, with commits, and one left for the author",
+			message: message(
+				"- [x] Nil map write in cache.Put (1a2b3c4)",
+				"- [X] Missing test `9f8e7d6c5b4a39281706f5e4d3c2b1a098765432`",
+				"- [ ] Rename the public API — for the author: it breaks callers",
+				"- [ ] Pick a cache size -- for the author: a product call",
+				"- [x] Close the file [abcdef0]",
+			),
+			want: List{Found: true, Items: []Item{
+				{Text: "Nil map write in cache.Put", Done: true, Commit: "1a2b3c4"},
+				{Text: "Missing test", Done: true, Commit: "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432"},
+				{Text: "Rename the public API — for the author: it breaks callers", ForAuthor: true},
+				{Text: "Pick a cache size — for the author: a product call", ForAuthor: true},
+				{Text: "Close the file", Done: true, Commit: "abcdef0"},
+			}},
+		},
+		{
+			name: "nothing to fix", message: message("Nothing to fix."),
+			want: List{Found: true, Items: []Item{}},
+		},
+		{
+			name: "the last marker wins",
+			message: message("- [ ] Old issue") + "\nThen I fixed it.\n\n" +
+				message("- [x] Old issue (1a2b3c4)", "- [ ] New issue"),
+			want: List{Found: true, Items: []Item{
+				{Text: "Old issue", Done: true, Commit: "1a2b3c4"}, {Text: "New issue"},
+			}},
+		},
+		{
+			name:    "in a code fence, indented, with blank lines between, stopping at the summary",
+			message: "```\n  " + Marker + "\n\n  * [ ] First\n\n  1. [x] Second (ABCDEF1)\n```\n\nFixed one, left one.\n- [ ] Not in the list\n",
+			want: List{Found: true, Items: []Item{
+				{Text: "First"}, {Text: "Second", Done: true, Commit: "abcdef1"},
+			}},
+		},
+		{
+			name:    "CRLF line ends",
+			message: Marker + "\r\n- [ ] First\r\n- [x] Second (1a2b3c4)\r\n",
+			want: List{Found: true, Items: []Item{
+				{Text: "First"}, {Text: "Second", Done: true, Commit: "1a2b3c4"},
+			}},
+		},
+		{
+			name:    "a SHA that's too short, or not hex, stays in the text",
+			message: message("- [x] Fix it (1a2b3c)", "- [x] Fix that (zzzzzzz)", "- [x] Fix 1a2b3c4d"),
+			want: List{Found: true, Items: []Item{
+				{Text: "Fix it (1a2b3c)", Done: true},
+				{Text: "Fix that (zzzzzzz)", Done: true},
+				{Text: "Fix 1a2b3c4d", Done: true},
+			}},
+		},
+		{
+			name:    "control characters and hidden marks become one plain line",
+			message: message("- [ ] Fix\tthe \u202ewidget\x1b[31m"),
+			want:    List{Found: true, Items: []Item{{Text: "Fix the widget [31m"}}},
+		},
+		{
+			name:    "a box with no text is no issue",
+			message: message("- [ ] (1a2b3c4)", "- [ ] Real"),
+			want:    List{Found: true, Items: []Item{{Text: "Real"}}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, Parse(tt.message))
+		})
+	}
+}
+
+func TestParseCapsTheList(t *testing.T) {
+	t.Parallel()
+
+	lines := make([]string, 0, MaxItems+5)
+	for range MaxItems + 5 {
+		lines = append(lines, "- [ ] "+strings.Repeat("é", MaxTextRunes+10))
+	}
+
+	list := Parse(message(lines...))
+	assert.Len(t, list.Items, MaxItems)
+
+	for _, it := range list.Items {
+		assert.Equal(t, strings.Repeat("é", MaxTextRunes), it.Text)
+	}
+}
+
+func TestListCounts(t *testing.T) {
+	t.Parallel()
+
+	list := Parse(message(
+		"- [x] One (1a2b3c4)", "- [ ] Two", "- [ ] Three — for the author: why", "- [x] Four",
+	))
+
+	fixed, total, forAuthor := list.Counts()
+	assert.Equal(t, []int{2, 4, 1}, []int{fixed, total, forAuthor})
+	assert.True(t, list.ToFix())
+	assert.False(t, list.Nothing())
+
+	onlyAuthor := Parse(message("- [ ] Decide — for the author: a product call"))
+	assert.False(t, onlyAuthor.ToFix(), "a list left wholly to the author has nothing to fix")
+
+	nothing := Parse(message("Nothing to fix."))
+	assert.True(t, nothing.Nothing())
+	assert.False(t, nothing.ToFix())
+	assert.False(t, List{}.Nothing(), "no list says nothing")
+}
+
+func TestStartsList(t *testing.T) {
+	t.Parallel()
+
+	for message, want := range map[string]bool{
+		Marker + "\n- [ ] One":           true,
+		"\n\n  " + Marker + "\n":         true,
+		"```\n" + Marker + "\n- [ ] One": true,
+		Marker:                           true,
+		"Here's the list:\n" + Marker:    false,
+		"":                               false,
+		SectionStart:                     false,
+		"- [ ] One\n" + Marker:           false,
+	} {
+		assert.Equal(t, want, StartsList(message), "%q", message)
+	}
+}
+
+func TestListText(t *testing.T) {
+	t.Parallel()
+
+	list := Parse(message("- [x] One (1a2b3c4)", "- [ ] Two — for the author: why", "- [x] Three"))
+	assert.Equal(t, "- [x] One (1a2b3c4)\n- [ ] Two — for the author: why\n- [x] Three\n", list.Text())
+	assert.NotContains(t, list.Text(), Marker)
+
+	assert.Equal(t, "Nothing to fix.\n", Parse(message("Nothing to fix.")).Text())
+	assert.Empty(t, List{}.Text())
+}

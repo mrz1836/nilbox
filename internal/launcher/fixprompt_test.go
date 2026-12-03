@@ -1,6 +1,9 @@
 package launcher
 
 import (
+	"context"
+	"errors"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -94,4 +97,69 @@ func TestAFixPassPushesOnlyWhereItsLaunchMay(t *testing.T) {
 		assert.Contains(t, prompt, tt.says, tt.name)
 		assert.NotContains(t, prompt, "git push", tt.name)
 	}
+}
+
+// errPassRefused is what fakePasses refuses a pass with.
+var errPassRefused = errors.New("refused by the test")
+
+// fakePasses records the fix passes a launch reports.
+type fakePasses struct {
+	mu     sync.Mutex
+	passes []StartedPass
+	fail   int
+}
+
+// RecordPass records pass, refusing it while fail counts down.
+func (f *fakePasses) RecordPass(_ context.Context, pass StartedPass) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.fail > 0 {
+		f.fail--
+
+		return errPassRefused
+	}
+
+	f.passes = append(f.passes, pass)
+
+	return nil
+}
+
+// TestALaunchOfFixRecordsItsPass checks a launch whose prompt asks for a fix list records
+// its pass, with the session the app follows, the head and the folder it started at, and
+// whether it may change files, and a launch of any other prompt records none.
+func TestALaunchOfFixRecordsItsPass(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	h.exec(t, `INSERT INTO item_details (item_id, head_oid, fetched_at) VALUES (?, ?, ?)`, h.trustedPR,
+		"ABCDEF0123456789ABCDEF0123456789ABCDEF01", fixedNow())
+	h.exec(t, `INSERT INTO prefs (key, value, updated_at) VALUES ('inbox.viewer', 'octo-user', ?)`, fixedNow())
+
+	passes := &fakePasses{fail: 1}
+	h.cfg.Passes = passes
+
+	res, _ := h.launch(t, LaunchRequest{ItemID: h.trustedPR, PromptID: h.promptID(t, "Fix")})
+	require.Len(t, passes.passes, 1, "recorded on the second try")
+
+	got := passes.passes[0]
+	assert.Equal(t, StartedPass{
+		SessionID: testSessionID, ItemID: h.trustedPR, Repo: got.Repo, Number: 7,
+		Head: "abcdef0123456789abcdef0123456789abcdef01",
+		Dir:  worktreeOf(WorktreeRequest{Clone: h.clone, Kind: item.KindPR, Number: 7}), Writes: true,
+		Own: true, At: fixedNow(),
+	}, got, "octo-user's own pull request, at the head the inbox read")
+	assert.Equal(t, "acme-org/example-repo", got.Repo.String())
+	assert.Equal(t, testSessionID, res.SessionID)
+
+	_, _ = h.launch(t, LaunchRequest{ItemID: h.trustedPR, PromptID: h.promptID(t, "Review")})
+	assert.Len(t, passes.passes, 1, "Review is no fix pass")
+
+	outside := newLaunchHarness(t)
+	outsidePasses := &fakePasses{}
+	outside.cfg.Passes = outsidePasses
+
+	_, _ = outside.launch(t, LaunchRequest{ItemID: outside.outsidePR, PromptID: outside.promptID(t, "Fix")})
+	require.Len(t, outsidePasses.passes, 1)
+	assert.False(t, outsidePasses.passes[0].Writes, "an outside contributor's pass only plans")
 }

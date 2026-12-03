@@ -1,0 +1,181 @@
+// Package fixes follows the fix passes the app launches. A fix pass is a launch of a fix
+// prompt on a pull request (prompts.Prompt.FixPass), whose agent fixes what it finds on the
+// pull request's own branch rather than asking its author to, and shows its list of issues
+// as a GitHub task list under fixlist.Marker, ticking each once it is fixed. The package
+// owns the fix_passes table.
+//
+// A pass is recorded when its launch starts (Service.Record, through the launcher's
+// PassRecorder), under the ID the app minted for the launch's session, and followed through
+// that session, then through each one that resumes it. The Follower reads the list from the
+// agent's own files on this Mac, never from GitHub: the whole of a session's last message,
+// only when the start of it the sessions' watcher keeps shows a list (fixlist.StartsList),
+// and only when that start changed, the session stopped working, or a minute passed while it
+// works. It works out on this Mac, from the folder the session runs in, whether the agent's
+// commits are on the pull request's branch on GitHub: the head the inbox last read is the
+// folder's head, or has it as an ancestor. The window reads the passes (Service.Recent) for
+// the cards' counts and the review sheet's checklist.
+//
+// The package reads the sessions, the inbox's pull requests, and the clone only through the
+// interfaces it declares (Sessions, Pulls, Git), which core adapts.
+package fixes
+
+import (
+	"time"
+
+	"github.com/mrz1836/nilbox/internal/fixlist"
+	"github.com/mrz1836/nilbox/internal/repo"
+)
+
+// Following: how a pass is followed.
+const (
+	// ReadEvery is how often a session that works is read again while the start of its last
+	// message, which is all the watcher keeps, shows a list that hasn't changed: the agent
+	// may have ticked an issue past those first characters.
+	ReadEvery = time.Minute
+
+	// CloseAfter is how long a pass is followed once its session ended with no session
+	// resuming it, so a resume still carries it on, and the push the agent made last is seen.
+	CloseAfter = 24 * time.Hour
+
+	// RecentWindow is how far back Recent reaches for passes the app no longer follows.
+	RecentWindow = 7 * 24 * time.Hour
+
+	// KeepClosed is how long a pass is kept once the app stopped following it, and
+	// KeepPerItem how many of an item's closed passes are kept, the newest.
+	KeepClosed  = 30 * 24 * time.Hour
+	KeepPerItem = 20
+)
+
+// Tell is how a pass may tell its pull request's author on GitHub.
+type Tell string
+
+// How a pass may tell the author.
+const (
+	// TellAuto tells the author once the agent starts fixing: the user asked at launch.
+	TellAuto Tell = "auto"
+
+	// TellAsk tells the author only when the user clicks to.
+	TellAsk Tell = "ask"
+
+	// TellNever never tells: a pass that couldn't push, as one that only plans, or a pass on
+	// a bot's pull request or the user's own.
+	TellNever Tell = "never"
+)
+
+// NoticeState is what the app has told a pass's pull request's author.
+type NoticeState string
+
+// What the author has been told.
+const (
+	// NoticeNone is nothing yet.
+	NoticeNone NoticeState = ""
+
+	// NoticeTold is a pass whose comment is posted and whose section is in the description.
+	NoticeTold NoticeState = "told"
+
+	// NoticeStopped is a pass whose section the author removed, or whose markers are
+	// damaged: the app writes no more.
+	NoticeStopped NoticeState = "stopped"
+)
+
+// Started is a fix pass whose launch started, as the launcher records it. Every field is a
+// plain value.
+type Started struct {
+	// SessionID is the ID the app minted for the launch's session.
+	SessionID string
+
+	// ItemID is the inbox's pull request, Repo its repository, and Number its number.
+	ItemID int64
+	Repo   repo.Name
+	Number int
+
+	// Head is the pull request's head commit the launch started at, or "" when it wasn't
+	// known, and Dir the folder its session runs in: its worktree, or the clone.
+	Head string
+	Dir  string
+
+	// Writes reports a session that may change files: its access doesn't only plan.
+	Writes bool
+
+	// Tell reports that the user asked at launch to tell the author on GitHub.
+	Tell bool
+
+	// Bot and Own report a pull request a bot opened, and one the user opened.
+	Bot bool
+	Own bool
+
+	// At is when it started.
+	At time.Time
+}
+
+// tell is how the pass may tell the author: never when it can't push, or the author is a
+// bot or the user; at once when the user asked at launch; else on a click.
+func (s Started) tell() Tell {
+	switch {
+	case !s.Writes || s.Bot || s.Own:
+		return TellNever
+	case s.Tell:
+		return TellAuto
+	default:
+		return TellAsk
+	}
+}
+
+// Pass is a fix pass as the window shows it. Every field is a plain value.
+type Pass struct {
+	// SessionID is the ID of the session its launch started, and FollowID the one it is
+	// followed through now: the launch's, or the newest that resumed it.
+	SessionID string `json:"sessionId"`
+	FollowID  string `json:"followId"`
+
+	// ItemID is the inbox's pull request, Repo its repository as owner/name, and Number its
+	// number.
+	ItemID int64  `json:"itemId"`
+	Repo   string `json:"repo"`
+	Number int    `json:"number"`
+
+	// Items are the issues the agent last listed, never nil; Fixed counts those ticked,
+	// Total all of them, and ForAuthor those left for the author.
+	Items     []fixlist.Item `json:"items"`
+	Fixed     int            `json:"fixed"`
+	Total     int            `json:"total"`
+	ForAuthor int            `json:"forAuthor"`
+
+	// Listed reports that the agent showed a list, and Nothing that it found nothing to fix.
+	Listed  bool `json:"listed"`
+	Nothing bool `json:"nothing"`
+
+	// Pushed reports that every commit the agent made is on the pull request's branch on
+	// GitHub, as the app last worked it out.
+	Pushed bool `json:"pushed"`
+
+	// Text is the list as markdown without its marker, for a person to paste into a review.
+	Text string `json:"text"`
+
+	// Notice is what the author has been told, and CanTell reports that a click may tell
+	// them now.
+	Notice  Notice `json:"notice"`
+	CanTell bool   `json:"canTell"`
+
+	// Open reports a pass the app still follows.
+	Open bool `json:"open"`
+
+	// LaunchedAt is when it started, and EndedAt when its session last ended, or "", as RFC
+	// 3339.
+	LaunchedAt string `json:"launchedAt"`
+	EndedAt    string `json:"endedAt"`
+}
+
+// Notice is what the app has told a pass's pull request's author on GitHub.
+type Notice struct {
+	State NoticeState `json:"state"`
+
+	// CommentURL is the comment the app posted, or "".
+	CommentURL string `json:"commentUrl"`
+
+	// InBody reports that the app's section is in the pull request's description.
+	InBody bool `json:"inBody"`
+
+	// Problem says why the last write failed, or "".
+	Problem string `json:"problem"`
+}

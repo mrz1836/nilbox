@@ -26,11 +26,12 @@ const frontendDist = frontendDir + "/dist"
 // 21,134 gzipped), rounded up, raw to the next 10 kB and gzipped to the next 5 kB, the
 // headroom the 750 kB chunk limit in vite.config.ts leaves the entry chunk, so raise one
 // only deliberately, in the same change that grows the first paint, never to quiet the
-// gate. The JS was raised from 950,000 once, by the inbox's Pinned group, which shows on
-// the inbox's first screen and so belongs in its first paint: 956,682 bytes then, rounded
-// up to the next 10 kB.
+// gate. The JS was raised from 950,000 by the inbox's Pinned group, which shows on the
+// inbox's first screen and so belongs in its first paint (956,682 bytes then, rounded up to
+// the next 10 kB), and from 960,000 by the fix passes the cards count, which show there too
+// (960,478 bytes then, rounded up likewise).
 const (
-	firstPaintJSBytes    = 960_000
+	firstPaintJSBytes    = 970_000
 	firstPaintJSGzipped  = 325_000
 	firstPaintCSSBytes   = 140_000
 	firstPaintCSSGzipped = 25_000

@@ -1,0 +1,139 @@
+package fixes
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/mrz1836/nilbox/internal/event"
+	"github.com/mrz1836/nilbox/internal/fixlist"
+	"github.com/mrz1836/nilbox/internal/testutil"
+)
+
+// at is when the store tests' passes start.
+func at() time.Time {
+	return time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+}
+
+func TestRecordStartsAPassAndClosesTheOlderOnItsPullRequest(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	ctx := t.Context()
+
+	require.NoError(t, Record(ctx, r.svc, started(at())))
+	assert.Equal(t, []event.Event{event.FixesUpdated{}}, r.events.All(), "the window hears it")
+
+	p := r.pass(t, testSession)
+	assert.Equal(t, Pass{
+		SessionID: testSession, FollowID: testSession, ItemID: testItem, Repo: "acme-org/example-repo", Number: 7,
+		Items: p.Items, Open: true, LaunchedAt: "2026-12-01T09:00:00Z",
+	}, p)
+
+	later := started(at().Add(time.Hour))
+	later.SessionID = "s2"
+	require.NoError(t, Record(ctx, r.svc, later))
+
+	assert.False(t, r.pass(t, testSession).Open, "the newer pass on the pull request replaces it")
+	assert.True(t, r.pass(t, "s2").Open)
+
+	other := started(at().Add(2 * time.Hour))
+	other.SessionID, other.ItemID = "s3", 8
+	require.NoError(t, Record(ctx, r.svc, other))
+	assert.True(t, r.pass(t, "s2").Open, "a pass on another pull request leaves it")
+
+	passes, err := r.svc.Recent(ctx)
+	require.NoError(t, err)
+	require.Len(t, passes, 3)
+	assert.Equal(t, []string{"s3", "s2", testSession}, []string{
+		passes[0].SessionID, passes[1].SessionID,
+		passes[2].SessionID,
+	}, "newest first")
+}
+
+func TestStartedTellsAsItMay(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		edit func(*Started)
+		want Tell
+	}{
+		{name: "a teammate's pass, asked to tell", edit: func(s *Started) { s.Tell = true }, want: TellAuto},
+		{name: "a teammate's pass", edit: func(*Started) {}, want: TellAsk},
+		{name: "a pass that only plans", edit: func(s *Started) { s.Tell, s.Writes = true, false }, want: TellNever},
+		{name: "a bot's pull request", edit: func(s *Started) { s.Tell, s.Bot = true, true }, want: TellNever},
+		{name: "the user's own pull request", edit: func(s *Started) { s.Tell, s.Own = true, true }, want: TellNever},
+	} {
+		s := started(at())
+		tt.edit(&s)
+		assert.Equal(t, tt.want, s.tell(), tt.name)
+	}
+}
+
+func TestCanTellNeedsSomethingToFix(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	ctx := t.Context()
+
+	never := started(at())
+	never.Writes = false
+	require.NoError(t, Record(ctx, r.svc, never))
+	require.NoError(t, r.store.setList(ctx, testSession, parseList("- [ ] One"), "", at()))
+	assert.False(t, r.pass(t, testSession).CanTell, "a pass that only plans never tells")
+
+	ask := started(at().Add(time.Minute))
+	ask.SessionID = "s2"
+	require.NoError(t, Record(ctx, r.svc, ask))
+	assert.False(t, r.pass(t, "s2").CanTell, "nothing listed yet")
+
+	require.NoError(t, r.store.setList(ctx, "s2", parseList("- [ ] Decide — for the author: why"), "", at()))
+	assert.False(t, r.pass(t, "s2").CanTell, "only the author's to decide")
+
+	require.NoError(t, r.store.setList(ctx, "s2", parseList(), "", at()))
+	p := r.pass(t, "s2")
+	assert.False(t, p.CanTell, "nothing to fix")
+	assert.True(t, p.Nothing)
+	assert.Equal(t, "Nothing to fix.\n", p.Text)
+
+	require.NoError(t, r.store.setList(ctx, "s2", parseList("- [ ] One"), "", at()))
+	assert.True(t, r.pass(t, "s2").CanTell)
+}
+
+func TestPruneForgetsPassesLongClosed(t *testing.T) {
+	t.Parallel()
+
+	db := testutil.DB(t)
+	st := NewStore(db)
+	ctx := t.Context()
+
+	for i := range KeepPerItem + 2 {
+		s := started(at().Add(time.Duration(i) * time.Minute))
+		s.SessionID = "s" + string(rune('a'+i))
+		require.NoError(t, st.insert(ctx, s))
+	}
+
+	open, err := st.open(ctx)
+	require.NoError(t, err)
+	require.Len(t, open, 1, "each newer pass closed the one before")
+
+	forgot, err := st.prune(ctx, at().Add(time.Hour))
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), forgot, "past the newest twenty of the item")
+
+	forgot, err = st.prune(ctx, at().Add(KeepClosed+time.Hour))
+	require.NoError(t, err)
+	assert.Equal(t, int64(KeepPerItem-1), forgot, "the closed ones, a month on; the open one stays")
+
+	recent, err := st.recent(ctx, at().Add(-time.Hour))
+	require.NoError(t, err)
+	assert.Len(t, recent, 1)
+}
+
+// parseList is the list a message of lines under the marker shows.
+func parseList(lines ...string) fixlist.List {
+	return fixlist.Parse(listMessage(lines...))
+}

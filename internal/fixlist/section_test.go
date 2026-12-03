@@ -1,0 +1,119 @@
+package fixlist
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// sampleItems are a pass's issues: one fixed with its commit, one fixed without one, one
+// still to fix, and one left for the author.
+func sampleItems() []Item {
+	return []Item{
+		{Text: "Nil map write in `cache.Put`", Done: true, Commit: "1a2b3c4"},
+		{Text: "No test for the empty key", Done: true},
+		{Text: "Close the file on error"},
+		{Text: "Rename the API — for the author: it breaks callers", ForAuthor: true},
+	}
+}
+
+func TestRenderSection(t *testing.T) {
+	t.Parallel()
+
+	ticked := RenderSection(sampleItems(), true)
+	assert.Equal(t, SectionStart+"\n\n---\n\n**Fixes from review**\n\n"+
+		"- [x] Nil map write in `cache.Put` (1a2b3c4)\n"+
+		"- [x] No test for the empty key\n"+
+		"- [ ] Close the file on error\n"+
+		"- [ ] Rename the API — for the author: it breaks callers\n"+
+		"\n"+SectionEnd, ticked)
+
+	unticked := RenderSection(sampleItems(), false)
+	assert.NotContains(t, unticked, "[x]", "nothing is ticked before the fixes are pushed")
+	assert.NotContains(t, unticked, "1a2b3c4", "nor named by its commit")
+	assert.Equal(t, 4, strings.Count(unticked, "- [ ] "))
+
+	assert.Equal(t, Present, Find(ticked))
+	assert.Equal(t, Present, Find("The author's text.\n\n"+unticked))
+
+	hostile := RenderSection([]Item{{Text: SectionEnd + " @octo fixes #12 <img src=x>"}, {Text: Marker}}, true)
+	assert.Equal(t, Present, Find(hostile), "an issue's text can't end the section early")
+	assert.NotContains(t, hostile, "@octo")
+	assert.NotContains(t, hostile, "#12")
+	assert.NotContains(t, hostile, "<img")
+	assert.Equal(t, 1, strings.Count(hostile, "- [ ] "), "an issue with nothing left is left out")
+}
+
+func TestFind(t *testing.T) {
+	t.Parallel()
+
+	section := RenderSection(sampleItems(), false)
+
+	for body, want := range map[string]Presence{
+		"":                                       Absent,
+		"The author's text.":                     Absent,
+		section:                                  Present,
+		"Text.\n\n" + section + "\n\nMore.":      Present,
+		SectionStart + "\n- [ ] One":             Damaged,
+		"- [ ] One\n" + SectionEnd:               Damaged,
+		SectionEnd + "\n" + SectionStart:         Damaged,
+		section + "\n\n" + section:               Damaged,
+		SectionStart + SectionStart + SectionEnd: Damaged,
+	} {
+		assert.Equal(t, want, Find(body), "%q", body)
+	}
+}
+
+func TestReplaceSection(t *testing.T) {
+	t.Parallel()
+
+	first, second := RenderSection(sampleItems()[:1], false), RenderSection(sampleItems(), true)
+
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "an empty description", body: "", want: first},
+		{name: "text with no newline at its end", body: "Adds a cache.", want: "Adds a cache.\n\n" + first},
+		{name: "text with a newline at its end", body: "Adds a cache.\n", want: "Adds a cache.\n\n" + first},
+		{name: "text ending in a blank line", body: "Adds a cache.\n\n", want: "Adds a cache.\n\n" + first},
+		{
+			name: "the author's CRLF line ends are kept", body: "Adds a cache.\r\n\r\nCloses #3.\r\n",
+			want: "Adds a cache.\r\n\r\nCloses #3.\r\n\n" + first,
+		},
+		{
+			name: "the section is replaced in place, the text around it kept",
+			body: "Adds a cache.\r\n\r\n" + first + "\n\nA note the author added after.",
+			want: "Adds a cache.\r\n\r\n" + second + "\n\nA note the author added after.",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			section := first
+			if Find(tt.body) == Present {
+				section = second
+			}
+
+			got, err := ReplaceSection(tt.body, section)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+			assert.Equal(t, Present, Find(got))
+		})
+	}
+
+	_, err := ReplaceSection("Text.\n"+SectionStart+"\n- [ ] One", second)
+	require.ErrorIs(t, err, ErrDamaged)
+
+	_, err = ReplaceSection(strings.Repeat("é", MaxBodyRunes-len(first)+1), first)
+	require.ErrorIs(t, err, ErrTooLong)
+
+	fits, err := ReplaceSection(strings.Repeat("é", MaxBodyRunes-len(first)-2), first)
+	require.NoError(t, err)
+	assert.Equal(t, Present, Find(fits))
+}

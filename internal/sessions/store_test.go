@@ -597,3 +597,34 @@ func TestAFailedWriteStoresNothing(t *testing.T) {
 		require.NoError(t, err, "the first step is undone with the second")
 	})
 }
+
+// TestResumedByFindsTheNewestResume checks the session that carries a conversation on is
+// found from the one it resumed: the newest of those that resumed it, and none for a
+// session nobody resumed.
+func TestResumedByFindsTheNewestResume(t *testing.T) {
+	t.Parallel()
+
+	store := sessions.NewStore(testutil.DB(t))
+	ctx := t.Context()
+
+	require.NoError(t, store.Insert(ctx, record("s1", 12)))
+
+	_, found, err := store.ResumedBy(ctx, "s1")
+	require.NoError(t, err)
+	assert.False(t, found, "nobody resumed it yet")
+
+	for i, id := range []string{"s2", "s3"} {
+		r := record(id, 12)
+		r.ResumedFrom, r.LaunchedAt = "s1", launched().Add(time.Duration(i+1)*time.Minute)
+		require.NoError(t, store.Insert(ctx, r))
+	}
+
+	next, found, err := store.ResumedBy(ctx, "s1")
+	require.NoError(t, err)
+	assert.True(t, found)
+	assert.Equal(t, "s3", next, "the newest resume")
+
+	_, found, err = store.ResumedBy(ctx, "")
+	require.NoError(t, err)
+	assert.False(t, found, "a session that resumed nothing names none")
+}

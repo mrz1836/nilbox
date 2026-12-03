@@ -27,6 +27,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/branchrules"
 	"github.com/mrz1836/nilbox/internal/clock"
 	"github.com/mrz1836/nilbox/internal/describeit"
+	"github.com/mrz1836/nilbox/internal/fixes"
 	"github.com/mrz1836/nilbox/internal/ghthreads"
 	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/hooks"
@@ -42,6 +43,7 @@ import (
 	prefsstore "github.com/mrz1836/nilbox/internal/prefs"
 	"github.com/mrz1836/nilbox/internal/prompts"
 	"github.com/mrz1836/nilbox/internal/release"
+	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/reporules"
 	"github.com/mrz1836/nilbox/internal/review"
 	"github.com/mrz1836/nilbox/internal/scriptrun"
@@ -249,6 +251,18 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		},
 		"sessions.Service.List": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Sessions.List(ctx)
+		},
+		"fixes.Service.Recent": func(ctx context.Context, c *Core, ids seededItems) (any, error) {
+			// A pass that listed nothing yet, so its items are the empty list a pass starts with.
+			err := fixes.Record(ctx, c.Fixes, fixes.Started{
+				SessionID: "0f8c1e2a-5b4d-4c3e-9a1f-2b3c4d5e6f70", ItemID: ids.item,
+				Repo: repo.Name{Owner: boundOwner, Repo: ghRepo}, Number: 7, Writes: true,
+			})
+			if err != nil {
+				return nil, err
+			}
+
+			return c.Fixes.Recent(ctx)
 		},
 		"profiles.Service.Agents": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Profiles.Agents(ctx)

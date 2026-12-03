@@ -173,7 +173,7 @@ before changing it.
 | [`internal/appinfo`](architecture/appinfo.md)        | App info, Report a bug, and Send feedback                                                     |
 | [`internal/devtools`](architecture/devtools.md)      | The inspector a build from source carries (the `devtools` tag, never a release's), which `magex inspect:*` talks to |
 | [`internal/store`](architecture/store.md)            | Opens the database, self-heals, backs up and restores; what outlives the database            |
-| [Shared building blocks](architecture/shared-building-blocks.md) | `repo`, `item`, `agent`, `procs`, `execpath`, `shellenv`, `clock`, `periodic`, `flight`, `paths`, `progress`, `textutil`, `toolsigns`, and the test support |
+| [Shared building blocks](architecture/shared-building-blocks.md) | `repo`, `item`, `agent`, `procs`, `execpath`, `shellenv`, `clock`, `periodic`, `flight`, `paths`, `progress`, `textutil`, `toolsigns`, `fixlist`, and the test support |
 
 ### GitHub, the inbox, and notifications
 
@@ -215,6 +215,7 @@ before changing it.
 |------------------------------------------------------|-----------------------------------------------------------------------------------------------|
 | [`internal/launcher`](architecture/launcher.md)      | Resolves, plans, and opens a launch; the terminal drivers, holds, trust, and `workspacetrust` |
 | [`internal/sessions`](architecture/sessions.md)      | Follows the agent sessions launches start                                                     |
+| [`internal/fixes`](architecture/fixes.md)            | Follows the fix passes: each one's checklist, whether its fixes are pushed, and the checklist's markers (`internal/fixlist`) |
 | [`internal/prompts`](architecture/prompts.md)        | The prompt library and review replies: starters, templates and their checks, defaults, and the copy beside the database |
 | [`internal/launchdefaults`](architecture/launchdefaults.md) | The org and repository launch defaults, how they resolve, and the copy beside the database |
 | [`internal/profiles`](architecture/profiles.md)      | The coding agents' profiles: discovery, pruning, and sign-in                             |

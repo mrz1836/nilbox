@@ -161,6 +161,9 @@ const (
 
 	// NameSecurityProgress is SecurityProgress's name.
 	NameSecurityProgress = "security:progress"
+
+	// NameFixesUpdated is FixesUpdated's name.
+	NameFixesUpdated = "fixes:updated"
 )
 
 // Event is something that happened, or was asked for, that another part of the app
@@ -227,6 +230,7 @@ func WindowEvents() []WindowEvent {
 		DescribeItProposals{},
 		SecurityUpdated{},
 		SecurityProgress{},
+		FixesUpdated{},
 	}
 }
 
@@ -635,6 +639,16 @@ type SecurityRead struct {
 func (SecurityProgress) Name() string { return NameSecurityProgress }
 
 func (SecurityProgress) window() {}
+
+// FixesUpdated says a fix pass started, or what the app knows of one changed: the list its
+// agent last showed, whether the fixes are pushed, or what the pull request's author was
+// told. The window reads the passes again.
+type FixesUpdated struct{}
+
+// Name returns NameFixesUpdated.
+func (FixesUpdated) Name() string { return NameFixesUpdated }
+
+func (FixesUpdated) window() {}
 
 // AutopilotUpdated says Autopilot changed: its routines, what they matched and ran, or
 // its engine (a cycle ended, or this copy took or lost the engine). It comes at most four

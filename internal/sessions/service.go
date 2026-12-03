@@ -337,6 +337,12 @@ func (l *Ledger) Get(ctx context.Context, id string) (Record, error) {
 	return l.store.Get(ctx, id)
 }
 
+// ResumedBy returns the ID of the newest session that resumed the one with id, by the app's
+// Resume or the agent's own, as the watcher links it, and false when none did.
+func (l *Ledger) ResumedBy(ctx context.Context, id string) (string, bool, error) {
+	return l.store.ResumedBy(ctx, id)
+}
+
 // AgentProcesses returns the coding agent of each running session's process, by PID, or
 // none while the app does not follow sessions, when the processes it knows may be stale.
 func (l *Ledger) AgentProcesses(ctx context.Context) (map[int]agent.ID, error) {

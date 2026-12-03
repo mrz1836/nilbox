@@ -135,6 +135,12 @@ only to label the card's agent button. `promptData` fills `.ReviewedCommit` from
 `IsCrossRepository`, and `.HeadRepo` with the repository itself for a branch there (a fork's name
 isn't stored); `plan` sets `.FullAccessOverride` for a click's launch on an outside contributor's
 item with the restriction lifted (`personsChoices`, so never a routine's), which Fix's push reads.
+Once a launch on a pull request whose filled-in prompt holds `fixlist.Marker` started, `Launch`
+hands its fix pass to `Config.Passes` (a `PassRecorder`, `pass.go`, core's `launchPasses`; the
+name keeps it apart from a security alert's `FixRecorder`): the session's ID, the pull request,
+the head it started at, its folder, whether its access lets it change files (`agent.Access.Plans`
+on the access `BuildPlan` now keeps on every plan), and whether the author is a bot or the user,
+on a context the call's own cancel never reaches, tried twice, then logged ([internal/fixes](fixes.md)).
 
 `internal/workspacetrust` marks the launch folder trusted in each agent's own config (Claude's
 `.claude.json`, Codex's `config.toml`, appended to and never rewritten).

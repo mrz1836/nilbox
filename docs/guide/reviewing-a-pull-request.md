@@ -71,7 +71,8 @@ Every card gets it, in any list.
   hold still.
 - **The latest agent session** on the pull request, with what it last said. **Show all** reads
   the whole message from the agent's own files on this Mac, and **Use as review comment** puts it
-  into your review's text, to edit before you send it.
+  into your review's text, to edit before you send it. A [fix pass](#fixing-instead-of-asking-for-changes)'s
+  session shows its checklist instead, with how many are fixed and whether the fixes are pushed.
 - **Your review**, at the foot of the right column and always in view: the text, a **Replies**
   menu of your [review replies](prompts.md#review-replies), the line comments waiting to go, the action
   button, and **Open in Claude** (or **Open in Codex**: the item's launch button, with its
@@ -383,6 +384,28 @@ message greets them by, their **Slack** name, and their **Email**. Change one in
 **Save**, **Delete** one, or fill in the last row and **Add**; leaving every field but the
 username empty deletes it. The Nudge dialog saves what you type into it here too. Contacts stay
 on this Mac, and are never sent anywhere.
+
+## Fixing instead of asking for changes
+
+When a teammate asks for your review, writing up each problem for them to fix often takes about
+as long as fixing it. The card's agent button on a teammate's pull request you're asked to review
+launches **Fix** (the review requested situation's prompt, see [Launch
+defaults](launch-defaults.md#a-situations-prompt)): its agent reviews the pull request in a
+worktree at its head, shows what it found as a GitHub task list, fixes each issue in a commit of its
+own, ticking it, leaves what only the author can decide unticked with why, runs the repository's
+checks, and pushes once to the pull request's own branch, never forced. A bot's or an outside
+contributor's pull request keeps launching **Review**; pick **Fix** from the launch menu there when
+you mean to.
+
+Nilbox follows the pass from the agent's own files on this Mac, never from GitHub, so it costs no
+request. The card counts it (**Fixed 2 of 3**, or **3 issues** before the first fix, or **Nothing
+to fix**), its tooltip lists the issues, and once the session ends its pill says the same in place
+of **Findings**. Here, the latest session's checklist shows with whether the fixes are pushed,
+which Nilbox works out from the worktree and the head its last read of the pull request found.
+**Use as review comment** puts the checklist into your review without the hidden line the agent
+wrote above it. Finishing is one **Approve** once you're happy with the fixes; under a branch rule
+that requires approval of the most recent push, your approval doesn't count for your own push, so
+ask another reviewer there.
 
 ## Safe by construction
 

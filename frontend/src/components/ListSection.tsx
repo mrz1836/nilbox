@@ -12,6 +12,7 @@ import { worktreeOf } from '../lib/itemWorktrees'
 import { sessionsOf } from '../lib/sessions'
 import type { AgentSession, InboxItem, ItemResolution, ListKind, ListSort, Worktree } from '../platform'
 import { AutopilotRowsContext } from './autopilot/AutopilotChip'
+import { FixesContext, rowFix } from './card/FixChip'
 import { iconButtonClass, inkLinkClass, quietButtonClass, Segmented, smallButtonClass } from './controls'
 import { ArchiveIcon, ChevronDownIcon, ClockIcon, MuteIcon } from './icons'
 import type { EditActions } from './ItemMenu'
@@ -380,8 +381,9 @@ export interface ListSectionProps {
 // anywhere is hidden the same way, so it comes back as it was.
 //
 // The list is a container its cards narrow with (@container), and it reads where the
-// routines stand on each item for its card (rowAutopilot), as a plain string, so an
-// Autopilot update renders only the cards it changes.
+// routines stand on each item for its card (rowAutopilot), and what a fix pass on it says
+// (rowFix), each as a plain string, so an Autopilot update, or a pass's, renders only the
+// cards it changes.
 export function ListSection({
   title,
   triaged,
@@ -407,6 +409,7 @@ export function ListSection({
   const id = useId()
   const sectionRef = useRef<HTMLElement>(null)
   const rows = use(AutopilotRowsContext)
+  const fixes = use(FixesContext)
   const [tab, setTab] = useState<TriageTab>('inbox')
   // A tab can sort by project status; the statuses are those of its items, and the order
   // the user's, with each status they haven't placed placed by its name.
@@ -580,6 +583,7 @@ export function ListSection({
                   onFilterBy={onFilterBy}
                   onOpen={onOpen}
                   autopilot={rowAutopilot(rows?.chips.get(item.id))}
+                  fix={item.kind === 'pr' ? rowFix(fixes, item.repo, item.number) : ''}
                 />
               ))}
             </ul>

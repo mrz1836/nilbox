@@ -13,6 +13,7 @@ import {
   avatarDataURL,
   details,
   fileCheck,
+  fixPass,
   githubThreads,
   item,
   itemRef,
@@ -307,6 +308,18 @@ describe.each(densities)('App rendering, %s cards', (density) => {
 
     expect(notifications.mounts).toBe(0)
 
+    // A fix pass's update, which only the card of its pull request shows: its chip, and
+    // that row, since what the card says of it changed.
+    platform.listFixes.mockImplementation(() => Promise.resolve([fixPass({ itemId: 50, number: 50 })]))
+    const fixes = await measure(async () => {
+      send('fixes:updated')
+      await (density === 'compact'
+        ? screen.findByRole('img', { name: 'Fixed 1 of 3' }, wait)
+        : screen.findByText('Fixed 1 of 3', {}, wait))
+    })
+
+    expect(fixes.mounts).toBe(0)
+
     // Collapsing a list takes its rows out of the document, and leaves its pinned ones in
     // Pinned.
     const collapse = await measure(async () => {
@@ -393,6 +406,7 @@ describe.each(densities)('App rendering, %s cards', (density) => {
           update: 1,
           threads: 0,
           notifications: 0,
+          fixes: 1,
           collapse: 0,
           away: 0,
           back: 0,
@@ -404,6 +418,7 @@ describe.each(densities)('App rendering, %s cards', (density) => {
           update: 2 * rows,
           threads: 2 * rows,
           notifications: 2 * rows,
+          fixes: 2 * rows,
           collapse: rows,
           away: 2 * rows,
           back: rows,
@@ -415,6 +430,7 @@ describe.each(densities)('App rendering, %s cards', (density) => {
     expect(update.rows).toBeLessThanOrEqual(most.update)
     expect(threads.rows).toBeLessThanOrEqual(most.threads)
     expect(notifications.rows).toBeLessThanOrEqual(most.notifications)
+    expect(fixes.rows).toBeLessThanOrEqual(most.fixes)
     expect(collapse.rows).toBeLessThanOrEqual(most.collapse)
     expect(away.rows).toBeLessThanOrEqual(most.away)
     expect(back.rows).toBeLessThanOrEqual(most.back)
@@ -429,6 +445,7 @@ describe.each(densities)('App rendering, %s cards', (density) => {
         update,
         threads,
         notifications,
+        fixes,
         collapse,
         away,
         back,

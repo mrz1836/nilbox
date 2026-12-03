@@ -1,0 +1,105 @@
+# internal/fixes
+
+[Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/fixes`](../../internal/fixes), [`internal/fixlist`](../../internal/fixlist) · Guide: [Reviewing a pull request](../guide/reviewing-a-pull-request.md#fixing-instead-of-asking-for-changes)
+
+`internal/fixes` follows the fix passes the app launches. A fix pass is a launch of a fix prompt
+on a pull request (`prompts.Prompt.FixPass`, the Fix starter's among them), whose agent fixes what
+it finds on the pull request's own branch rather than asking its author to, and shows its list of
+issues as a GitHub task list under `fixlist.Marker`, ticking each once it is fixed. The package
+owns the `fix_passes` table (`0127_fix_passes.sql`), and reads the sessions, the inbox's pull
+requests, and the clone only through the interfaces it declares (`Sessions`, `Pulls`, `Git`),
+which core adapts (`internal/core/adapters_fixes.go`); the repoguard boundary keeps it off GitHub,
+the inbox, the settings, the sessions, the launcher, and core.
+
+## The checklist (`internal/fixlist`)
+
+A leaf, importing only the brand and `textutil`, so the prompts, the launcher, this package, and
+the GitHub writes share one spelling of each marker, each an HTML comment GitHub shows as nothing:
+`Marker`, the first line of every message that shows the list, and `SectionStart` and
+`SectionEnd`, around the section the app writes into a description.
+
+- `InPrompt` reports a text with `Marker` alone on a line, a fix prompt's.
+- `StartsList` reports a message whose first line that isn't blank or a code fence is `Marker`:
+  the start of a session's last message the watcher keeps (500 characters) is enough to tell a
+  list from the rest.
+- `Parse` reads the issues under the last marker: lines of a task list (`- [ ] issue`, `- [x]
+  issue (abc1234)`, any bullet or number), blank lines between them allowed, through a code fence,
+  until the first other line; a trailing 7 to 40 hex digits in parentheses, brackets, or backticks
+  is the issue's `Commit`, lower-cased; "— for the author: why" (an em or en dash, or one or two
+  hyphens) marks `ForAuthor`; a marker with no issue is a list with nothing to fix. Each issue is
+  one line of plain text (`textutil.OneLine`), at most 280 runes, and a list keeps the first 50.
+  `List.Text` writes the list as markdown without its marker, for a person to paste.
+- `Clean` makes an issue's text safe for a description: cut first, so no cut opens a code span; no
+  marker and no comment, even inside a code span, removed until nothing more goes, so no removal
+  can join the text around it into one; outside code spans, tags removed the same way and every
+  `<` left written as `&lt;`, mentions, `#123`, `owner/repo#123`, and `GH-123` given a zero-width
+  space so they link nothing and a closing keyword closes nothing, web addresses in backticks,
+  and an image's markdown made a link's.
+- `RenderSection` writes the section: its start marker, a blank line, `---`, a blank line,
+  **Fixes from review**, each issue cleaned, ticked with its commit only when `ticks` says the
+  fixes are pushed, and its end marker. `Find` reads a description as `Absent`, `Present` (exactly
+  one start, then one end), or `Damaged`; `ReplaceSection` puts a section in place of the one
+  there, keeping every byte of the author's text around it, or after the text past a blank line,
+  and refuses a damaged one (`ErrDamaged`) and a description past GitHub's 65,536 characters
+  (`ErrTooLong`).
+
+`FuzzParse`, `FuzzClean`, and `FuzzReplaceSection` check the caps, that no marker or tag outside a
+code span survives `Clean`, and that the author's text before the section stays.
+
+## Recording a pass
+
+The launcher records a pass as its session starts (`launcher.PassRecorder`, `recordPass` in
+`internal/launcher/pass.go`, through core's `launchPasses` and `fixes.Record`, a function rather
+than a method, so the window, which binds the `Service`'s methods, can't call it): a launch on a
+pull request whose filled-in prompt holds the marker. It records the session's app ID (the row's
+key), the pull request, the head it started at (the one whose files it checked, else the inbox's),
+the folder the session runs in, whether the session may change files (`!agent.Access.Plans()`,
+from the access `BuildPlan` keeps on the plan), and whether the author is a bot or the user. That
+gives the pass's `Tell`: `never` for a pass that only plans, a bot's pull request, or the user's
+own; `auto` when the user asked at launch; `ask` otherwise. Recording a pass closes the older open
+passes on the same pull request in the same transaction: the newest is the one its card shows. A
+resume or a take-over records nothing: the follower carries the pass on.
+
+## Following it (`Follower`)
+
+The `Follower` is a deferred desktop worker, never bound. It makes a round over the open passes
+once it starts, after pruning, then whenever it is woken: by a session that started or changed (core
+hands the sessions' watcher, ledger, and service a sink, `sessionsHeard`, that wakes it on an
+`event.SessionsUpdated` and tells the Security tab's sweeper too, which until then heard only the
+switch), by a pass recorded, or by the inbox reading a pull request again (core's items-changed
+callback, `Follower.ItemsChanged`). A round returns when it is next due, which one timer waits for:
+`ReadEvery` (a minute) while a session works and its list shows, and `CloseAfter` (a day) after a
+session ended. Each pass, in `Service.followPass`:
+
+1. Its session (`Sessions.Session`): one the ledger no longer holds closes the pass; one that ended
+   hands the pass to the newest session that resumed it (`Sessions.ResumedBy`, the sessions'
+   `GetResumedBy`, which covers the app's Resume and a resume the watcher found outside the app),
+   whose ID becomes the pass's `follow_id`.
+2. Its list, read in full (`Sessions.LastWords`, the agent's own files on this Mac) only when the
+   start the watcher keeps shows a list and that start changed since the last read, the session
+   stopped working, or a minute passed while it works (an issue ticked past the start changes
+   nothing the watcher keeps). A message read in part is left for the next look, and a list that
+   changed is stored with what was read and when.
+3. Whether its fixes are pushed, when the pull request was read again, the list changed, or the
+   session stopped working: the folder's head (`Git.Head`, gitread's allowlist) differs from the
+   head the launch started at, and the pull request's head as the inbox last read it (`Pulls.Head`)
+   is that commit or has it as an ancestor (`Git.IsAncestor`). Nothing here asks GitHub: the push
+   watch has the inbox read the pull request again once the branch moves. A folder that can't be
+   read, as once its worktree is cleaned up, leaves what was known.
+4. A session that ended is recorded once, and its pass closed a day later when nothing resumed it.
+
+A round that changed anything emits one `event.FixesUpdated` ("fixes:updated"). The store keeps a
+closed pass 30 days, and each item's newest 20 closed ones.
+
+## What the window reads (`Service.Recent`)
+
+`Recent` lists the open passes and every other launched in the last week, newest first, each a
+`Pass`: its sessions, the pull request, its `Items` (never nil) with `Fixed`, `Total`, and
+`ForAuthor`, `Listed` and `Nothing`, `Pushed`, `Text` (the list without its marker), its
+`Notice`, `CanTell`, `Open`, and its times. The window (`lib/useFixes.ts`, `lib/fixes.ts`) keeps
+each pull request's newest pass, by repository and number, in `FixesContext`: the card's chip
+(`FixChip`) and a compact card's mark (`FixMark`) read it, and their list hands each row only the
+chip's words (`rowFix`), a plain string, so a pass that changes renders only its row; an ended
+session's pill says what its pass fixed (`FixWords`) in place of Findings; and the review sheet's
+`AgentVerdict` shows the checklist of the latest session's pass, which Use as review comment puts
+into the review as `Text`, so the marker never reaches GitHub.

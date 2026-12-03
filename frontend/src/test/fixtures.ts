@@ -42,6 +42,7 @@ import type {
   Agent,
   AgentID,
   AgentSession,
+  FixPass,
   AgentInfo,
   AgentVersion,
   ToolVersion,
@@ -3486,6 +3487,39 @@ export function agentSession(overrides: Partial<AgentSession> = {}): AgentSessio
 }
 
 // sessionsSnapshot is what the sessions service lists: followed, with sessions.
+// fixPass is a fix pass on pull request 7 in acme-org/example-repo, started by the
+// agentSession fixture's session: three issues, one fixed and pushed, one left for the
+// author.
+export function fixPass(overrides: Partial<FixPass> = {}): FixPass {
+  return {
+    sessionId: '0f8c1e2a-5b4d-4c3e-9a1f-2b3c4d5e6f70',
+    followId: '0f8c1e2a-5b4d-4c3e-9a1f-2b3c4d5e6f70',
+    itemId: 1,
+    repo: 'acme-org/example-repo',
+    number: 7,
+    items: [
+      { text: 'Nil map write in `cache.Put`', done: true, commit: '1a2b3c4', forAuthor: false },
+      { text: 'No test for the empty key', done: false, commit: '', forAuthor: false },
+      { text: 'Rename the API — for the author: it breaks callers', done: false, commit: '', forAuthor: true },
+    ],
+    fixed: 1,
+    total: 3,
+    forAuthor: 1,
+    listed: true,
+    nothing: false,
+    pushed: true,
+    text:
+      '- [x] Nil map write in `cache.Put` (1a2b3c4)\n- [ ] No test for the empty key\n' +
+      '- [ ] Rename the API — for the author: it breaks callers\n',
+    notice: { state: '', commentUrl: '', inBody: false, problem: '' },
+    canTell: true,
+    open: true,
+    launchedAt: '2026-06-15T09:00:00Z',
+    endedAt: '',
+    ...overrides,
+  }
+}
+
 export function sessionsSnapshot(sessions: AgentSession[] = [], following = true): SessionsSnapshot {
   return { following, sessions }
 }

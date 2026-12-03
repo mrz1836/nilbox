@@ -29,22 +29,23 @@ type boundary struct {
 // boundaries are the package dependencies the app keeps cut. A forbidden path covers
 // the packages under it too.
 func boundaries() []boundary {
-	// inbox and settings are the inbox's and the settings' packages, which many boundaries
-	// name.
+	// inbox, settings, and core are the inbox's, the settings', and core's packages, which
+	// many boundaries name.
 	const (
 		inbox    = "internal/inbox"
 		settings = "internal/settings"
+		core     = "internal/core"
 	)
 
 	// services are the app's services that a building block below them never imports,
 	// and noService adds the store: what a leaf that serves any of them never imports.
-	services := []string{"internal/github", settings, inbox, "internal/core"}
+	services := []string{"internal/github", settings, inbox, core}
 	noService := append([]string{"internal/store"}, services...)
 	// sheets are what the review sheet and the issue sheet reach only through the
 	// interfaces each declares.
 	sheets := []string{
 		inbox, settings, "internal/prompts", "internal/launcher", "internal/worktrees",
-		"internal/sessions", "internal/core", "internal/desktop",
+		"internal/sessions", core, "internal/desktop",
 	}
 
 	return []boundary{
@@ -74,21 +75,21 @@ func boundaries() []boundary {
 		{
 			pkg: "internal/event",
 			forbidden: []string{
-				"internal/core", "internal/inbox", settings, "internal/worktrees", "internal/notify",
+				core, "internal/inbox", settings, "internal/worktrees", "internal/notify",
 				"internal/appinfo", "internal/store",
 			},
 			why: "every service emits events, so the event types depend on none of them",
 		},
 		{
 			pkg:       "internal/budget",
-			forbidden: []string{"internal/core", "internal/inbox", "internal/worktrees", settings, "internal/store"},
+			forbidden: []string{core, "internal/inbox", "internal/worktrees", settings, "internal/store"},
 			why:       "the budget hears the GitHub client's readings and the inbox's refreshes, and keeps its state, through interfaces",
 		},
 		{
 			pkg: "internal/sessions",
 			forbidden: []string{
 				"internal/launcher", settings, "internal/notify", "internal/inbox", "internal/github",
-				"internal/desktop", "internal/core",
+				"internal/desktop", core,
 			},
 			why: "sessions follows the agents through its own Observer, Switch, Focuser, AttentionSink, and Rereader " +
 				"interfaces, and never reaches GitHub: the inbox reads a session's item again, through core",
@@ -101,8 +102,17 @@ func boundaries() []boundary {
 				"request again, through core",
 		},
 		{
+			pkg: "internal/fixes",
+			forbidden: []string{
+				"internal/github", inbox, settings, "internal/sessions", "internal/launcher", core,
+				"internal/desktop",
+			},
+			why: "fixes reads the sessions, the inbox's pull requests, and the clone through its own Sessions, Pulls, " +
+				"and Git interfaces, which core adapts, and tells the author through the ones it declares for that",
+		},
+		{
 			pkg:       "internal/desktop",
-			forbidden: []string{"internal/core", "internal/setup"},
+			forbidden: []string{core, "internal/setup"},
 			why: "the shell reaches the services through the interfaces it declares, and hears whether the setup " +
 				"shows through its Settings; the desktop bootstrap wires the core into it",
 		},
@@ -149,7 +159,7 @@ func boundaries() []boundary {
 		{
 			pkg: "internal/svcstatus",
 			forbidden: []string{
-				"internal/notify", settings, "internal/core", inbox, "internal/desktop", "internal/store",
+				"internal/notify", settings, core, inbox, "internal/desktop", "internal/store",
 			},
 			why: "svcstatus reads the status pages through the GitHub client's FetchStatus, its settings through its " +
 				"Config's Rules, and tells of a change through its own Notifier, which core adapts to the " +
@@ -312,7 +322,7 @@ func boundaries() []boundary {
 			forbidden: []string{
 				inbox, "internal/review", "internal/issues", "internal/ghthreads", "internal/launcher",
 				"internal/worktrees", "internal/sessions", "internal/scriptrun", "internal/notify", settings,
-				"internal/desktop", "internal/core",
+				"internal/desktop", core,
 			},
 			why: "Autopilot reaches the inbox, the sheets, the launcher, the worktrees, the sessions, the runs, the " +
 				"notifications, and the settings through the narrow interfaces it declares, which core adapts " +
@@ -373,7 +383,7 @@ func boundaries() []boundary {
 		{
 			pkg: "internal/setup",
 			forbidden: []string{
-				inbox, settings, "internal/core", "internal/desktop", "internal/store", "internal/backup",
+				inbox, settings, core, "internal/desktop", "internal/store", "internal/backup",
 				"internal/scriptrun", "internal/integrations", "internal/profiles", "internal/notify",
 			},
 			why: "the setup reaches the inbox, the clones, the runs, and the backup through the narrow interfaces it " +

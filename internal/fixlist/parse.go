@@ -1,0 +1,238 @@
+package fixlist
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/mrz1836/nilbox/internal/textutil"
+)
+
+// Caps on a list, so a message nobody checked can't make the app hold or write much.
+const (
+	// MaxItems caps the issues a list holds; Parse keeps the first.
+	MaxItems = 50
+
+	// MaxTextRunes caps an issue's text.
+	MaxTextRunes = 280
+)
+
+// Item is one issue of a fix list, as its agent last showed it.
+type Item struct {
+	// Text is what the issue is, one line, with what the agent wrote for the author after
+	// it, and without its commit.
+	Text string `json:"text"`
+
+	// Done reports an issue the agent ticked: fixed and committed.
+	Done bool `json:"done"`
+
+	// Commit is the commit that fixed it, as the agent named it after its text: 7 to 40
+	// lower-case hex digits, or "" when it named none.
+	Commit string `json:"commit"`
+
+	// ForAuthor reports an issue the agent left for the pull request's author to decide,
+	// its line ending "— for the author: " and why.
+	ForAuthor bool `json:"forAuthor"`
+}
+
+// List is the fix list one message shows.
+type List struct {
+	// Found reports a message that shows a list: one of its lines is Marker alone.
+	Found bool
+
+	// Items are the issues under the last marker, at most MaxItems.
+	Items []Item
+}
+
+// Nothing reports a list the agent found nothing to fix for: the marker with no issue
+// under it.
+func (l List) Nothing() bool {
+	return l.Found && len(l.Items) == 0
+}
+
+// Counts returns how many of the list's issues are fixed, how many there are, and how many
+// the agent left for the author.
+func (l List) Counts() (fixed, total, forAuthor int) {
+	for _, it := range l.Items {
+		switch {
+		case it.Done:
+			fixed++
+		case it.ForAuthor:
+			forAuthor++
+		}
+	}
+
+	return fixed, len(l.Items), forAuthor
+}
+
+// ToFix reports a list with at least one issue the agent means to fix: one not left for
+// the author.
+func (l List) ToFix() bool {
+	for _, it := range l.Items {
+		if !it.ForAuthor {
+			return true
+		}
+	}
+
+	return false
+}
+
+var (
+	// itemPattern is one line of a task list: a bullet or a number, the box, and the text.
+	itemPattern = regexp.MustCompile(`^\s*(?:[-*+]|\d{1,3}[.)])\s+\[([ xX])\]\s+(.+?)\s*$`)
+
+	// commitPattern is a commit named at the end of an issue's text: in parentheses or
+	// brackets, or in backticks, or both.
+	commitPattern = regexp.MustCompile("\\s*(?:[(\\[]\\s*`?([0-9a-fA-F]{7,40})`?\\s*[)\\]]|`([0-9a-fA-F]{7,40})`)\\s*$")
+
+	// authorPattern is what an agent writes before why it left an issue for the author: an
+	// em or en dash, or one or two hyphens, then "for the author", as the prompt asks.
+	authorPattern = regexp.MustCompile(`(?i)\s+(?:—|–|--?)\s*for the author\b\s*:?\s*`)
+)
+
+// authorSep is how the app writes what an agent wrote before why it left an issue for the
+// author.
+const authorSep = " — for the author: "
+
+// Parse reads the fix list message shows: the issues under the last line of it that is
+// Marker alone, each a line of a GitHub task list ("- [ ] issue", "- [x] issue (abc1234)"),
+// with blank lines between them allowed, until the first line that is neither. A code fence
+// around the list is read through, and a marker with no issue under it is a list with
+// nothing to fix. A message with no marker shows no list. Each issue's text is one line of
+// plain text, at most MaxTextRunes, and the list keeps the first MaxItems.
+func Parse(message string) List {
+	lines := strings.Split(strings.ReplaceAll(message, "\r\n", "\n"), "\n")
+
+	start := lastMarker(lines)
+	if start < 0 {
+		return List{}
+	}
+
+	return List{Found: true, Items: readItems(lines[start+1:])}
+}
+
+// lastMarker returns the index of the last of lines that is Marker alone, or -1 for none.
+func lastMarker(lines []string) int {
+	for i, line := range slices.Backward(lines) {
+		if strings.TrimSpace(line) == Marker {
+			return i
+		}
+	}
+
+	return -1
+}
+
+// readItems reads the issues of the task list lines open with, through blank lines and a
+// code fence before the first, until the first line that is neither an issue nor blank,
+// keeping the first MaxItems; never nil.
+func readItems(lines []string) []Item {
+	items := []Item{}
+
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+
+		if trimmed == "" || (len(items) == 0 && fence(trimmed)) {
+			continue
+		}
+
+		m := itemPattern.FindStringSubmatch(line)
+		if m == nil {
+			break
+		}
+
+		if it, ok := parseItem(m[1] != " ", m[2]); ok && len(items) < MaxItems {
+			items = append(items, it)
+		}
+	}
+
+	return items
+}
+
+// parseItem reads one issue from its box's state and its text: the commit named at its
+// end, and what the agent left for the author. It reports false for an issue with no text.
+func parseItem(done bool, raw string) (Item, bool) {
+	text := textutil.OneLine(raw)
+	it := Item{Done: done}
+
+	if m := commitPattern.FindStringSubmatchIndex(text); m != nil {
+		at := 2 // the commit in parentheses or brackets, else the one in backticks alone
+		if m[at] < 0 {
+			at = 4
+		}
+
+		it.Commit, text = strings.ToLower(text[m[at]:m[at+1]]), strings.TrimSpace(text[:m[0]])
+	}
+
+	if loc := authorPattern.FindStringIndex(text); loc != nil {
+		why := strings.TrimSpace(text[loc[1]:])
+		text = strings.TrimSpace(text[:loc[0]])
+		it.ForAuthor = true
+
+		if why != "" {
+			text += authorSep + why
+		} else {
+			text += strings.TrimRight(authorSep, " :")
+		}
+	}
+
+	it.Text = textutil.Clip(text, MaxTextRunes)
+
+	return it, it.Text != ""
+}
+
+// fence reports a line that opens or closes a code fence.
+func fence(line string) bool {
+	return strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~")
+}
+
+// StartsList reports whether message, as the start of a session's last message, starts
+// with a fix list: its first line that isn't blank or a code fence is Marker alone. It
+// reads only the start, so a follower can tell from the few hundred characters a session
+// keeps whether the whole message is worth reading.
+func StartsList(message string) bool {
+	for line := range strings.Lines(message) {
+		trimmed := strings.TrimSpace(line)
+
+		if trimmed == "" || fence(trimmed) {
+			continue
+		}
+
+		return trimmed == Marker
+	}
+
+	return false
+}
+
+// Text returns the list as markdown without its marker: each issue as a line of a GitHub
+// task list, ticked when it is done, its commit after it. It is what a person may paste
+// into a review: the marker never leaves the app.
+func (l List) Text() string {
+	var b strings.Builder
+
+	for _, it := range l.Items {
+		b.WriteString(taskLine(it, true))
+		b.WriteByte('\n')
+	}
+
+	if l.Nothing() {
+		b.WriteString("Nothing to fix.\n")
+	}
+
+	return b.String()
+}
+
+// taskLine writes it as one line of a GitHub task list, ticked with its commit after it
+// when it is done and ticks says to.
+func taskLine(it Item, ticks bool) string {
+	box := "- [ ] "
+	if ticks && it.Done {
+		box = "- [x] "
+	}
+
+	line := box + it.Text
+	if ticks && it.Done && it.Commit != "" {
+		line += " (" + it.Commit + ")"
+	}
+
+	return line
+}

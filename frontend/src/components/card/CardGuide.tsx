@@ -77,7 +77,7 @@ export const guideParts: readonly GuidePart[] = [
     part: 'actions',
     side: 'above',
     title: 'Your move, and the agent’s',
-    text: 'Your move is the filled button; the agent’s sits beside it, or its live status while it works.',
+    text: 'Your move is the filled button; the agent’s sits beside it, or its live status while it works. On a teammate’s pull request you’re asked to review, the agent’s is Fix: it fixes what it finds, and a chip counts what it fixed.',
   },
 ]
 

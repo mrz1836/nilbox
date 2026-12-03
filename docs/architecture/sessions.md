@@ -85,7 +85,13 @@ The `Watcher` follows a session the user resumed themselves (`claude --resume <i
 under a new ID, with no prompt, no PID, and `RunID` 0, since the user resumed it in a terminal
 even when the ended one was a background run's, so the Watcher follows it from then on and
 `CanFocus` holds once its PID is known. Its `Terminal` is the ended one's, which Show in terminal
-checks against `TERM_PROGRAM` as above.
+checks against `TERM_PROGRAM` as above. `Ledger.ResumedBy` (the `GetResumedBy` query) names the
+newest session that resumed one, by the app's Resume or the Watcher's revival alike, so a [fix
+pass](fixes.md) is followed through it.
+
+Every `event.SessionsUpdated` the Watcher, the Ledger, and the Service emit goes through core's
+`sessionsHeard` sink, which also wakes the fix passes' follower and tells the Security tab's sweeper
+that the sessions changed.
 
 `ShowFolder` shows a session's folder in Finder through core's `open -R` Revealer. The bound
 `Forget` deletes an ended session's record on the user's click (the panel's ×), refusing one still

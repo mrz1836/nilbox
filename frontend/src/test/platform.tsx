@@ -424,6 +424,7 @@ function answers(subscribe: Loose<Platform['on']>): { [K in keyof Platform]: Loo
       ),
 
     listSessions: () => Promise.resolve(sessionsSnapshot()),
+    listFixes: () => Promise.resolve([]),
     focusSession: done,
     showSessionFolder: done,
     forgetSession: done,

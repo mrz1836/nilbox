@@ -113,6 +113,21 @@ func (q *Queries) ForgetEndedSession(ctx context.Context, id string) (int64, err
 	return result.RowsAffected()
 }
 
+const getResumedBy = `-- name: GetResumedBy :one
+SELECT id FROM agent_sessions
+WHERE resumed_from = ?1 AND resumed_from <> ''
+ORDER BY launched_at DESC, id DESC
+LIMIT 1
+`
+
+// GetResumedBy returns the ID of the newest session that resumed the session with id.
+func (q *Queries) GetResumedBy(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getResumedBy, id)
+	var id_2 string
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const getRunSession = `-- name: GetRunSession :one
 SELECT id, agent_session_id, resumed_from, agent, profile, config_dir, prompt, prompt_head, terminal,
     item_id, owner, name, kind, number, title, url, dir, clone_path, worktree, pid,
