@@ -323,6 +323,10 @@ type Settings struct {
 	NudgeAfterHours int  `json:"nudgeAfterHours"`
 	NudgeSnooze     bool `json:"nudgeSnooze"`
 
+	// FixTellAuthor is whether a fix pass tells its pull request's author on GitHub unless
+	// its launch says otherwise (see KeyFixTellAuthor).
+	FixTellAuthor bool `json:"fixTellAuthor"`
+
 	// Integrations is each integration's switch, and the copy of each tool the user chose.
 	Integrations integrationprefs.Config `json:"integrations"`
 
@@ -885,6 +889,7 @@ func fromStored(stored map[string]string) Settings {
 		BypassOwn:            prefval.Bool(stored[KeyBypassOwn], DefaultBypassOwn),
 		NudgeAfterHours:      decodeNudgeAfterHours(stored[KeyNudgeAfterHours]),
 		NudgeSnooze:          prefval.Bool(stored[KeyNudgeSnooze], DefaultNudgeSnooze),
+		FixTellAuthor:        prefval.Bool(stored[KeyFixTellAuthor], DefaultFixTellAuthor),
 		Integrations:         integrationprefs.Decode(stored),
 		GitHubNotifications:  threadrules.Decode(stored),
 		Refresh:              decodeRefreshIntervals(stored),
@@ -1021,7 +1026,7 @@ func settingKeys() []string {
 		KeySnoozeDays, KeyWindowSize,
 		snooze.PrefWakeCommits, snooze.PrefWakeReviews, snooze.PrefWakeComments, snooze.PrefWakeReady,
 		sensitive.PrefScope, sensitive.PrefOff, sensitive.PrefPatterns, KeyMenuBar, notifyprefs.KeyBannersOff, notifyprefs.KeyBannersOn, KeyTheme,
-		KeyTextSize, KeyCelebrations, KeyToastSeconds, KeyProjectsTipDismissed, KeyReviewTab, KeyNotificationsTab, KeyConversationOrder, KeyMergeMethod, KeyBypassOwn, KeyNudgeAfterHours, KeyNudgeSnooze, KeyRefreshInbox, KeyRefreshChecks, KeyRefreshWorktrees,
+		KeyTextSize, KeyCelebrations, KeyToastSeconds, KeyProjectsTipDismissed, KeyReviewTab, KeyNotificationsTab, KeyConversationOrder, KeyMergeMethod, KeyBypassOwn, KeyNudgeAfterHours, KeyNudgeSnooze, KeyFixTellAuthor, KeyRefreshInbox, KeyRefreshChecks, KeyRefreshWorktrees,
 		KeyRefreshNotifications, KeyRefreshReleaseChecks, KeyRefreshServiceStatus, KeyWatchPushes, updateprefs.KeyMode,
 		KeyHiddenLabels, KeyCardAvatars, KeyCardDensity, KeyCardUnread, KeyIgnoredWorkflows, KeyMergeBotsOn, KeyMergeBots,
 		KeyPinnedCollapsed,

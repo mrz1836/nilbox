@@ -84,8 +84,25 @@ export function fixTitle(pass: FixPass): string {
   return [fixWords(pass), ...lines].join('\n')
 }
 
-// fixedAndPushed reports a pass that fixed something and pushed it, which the review
-// sheet's approval thanks the author for.
+// fixedAndPushed reports a pass that fixed something on its pull request and pushed it: the
+// review sheet's approval then starts from the default for pull requests you fixed.
 export function fixedAndPushed(pass: FixPass | undefined): boolean {
   return pass !== undefined && pass.fixed > 0 && pass.pushed
+}
+
+// noticeWords says what the app told a pass's pull request's author on GitHub, for the review
+// sheet: "Told the author", with where, once its comment is posted or its checklist is in
+// the description, that it writes no more once the author took its checklist out, or ''
+// before it told them anything.
+export function noticeWords(pass: FixPass): string {
+  const { notice } = pass
+
+  switch (notice.state) {
+    case 'told':
+      return notice.inBody ? 'Told the author · checklist in the description' : 'Told the author'
+    case 'stopped':
+      return 'The checklist in the description was taken out or edited by hand, so it is no longer updated'
+    default:
+      return ''
+  }
 }

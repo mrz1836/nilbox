@@ -450,6 +450,14 @@ export function SetDepsSort(sort: integrationprefs$0.DepsSort): $CancellableProm
 }
 
 /**
+ * SetFixTellAuthor stores whether a fix pass tells its pull request's author on GitHub
+ * unless its launch says otherwise, and returns the settings with it.
+ */
+export function SetFixTellAuthor(on: boolean): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(3775710216, on);
+}
+
+/**
  * SetFollowSessions stores whether the app follows the agent sessions it launches, and
  * returns the settings with it. While it is off, no agent is asked about its sessions,
  * and the window shows none; launches are still recorded. Once it is stored, an

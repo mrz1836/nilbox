@@ -199,14 +199,14 @@ func TestAPassKnowsOnceItsFixesArePushed(t *testing.T) {
 		r := newRig(t)
 		found := listMessage("- [x] One (1a2b3c4)")
 		r.sessions.set(testSession, Session{Working: true, LastMessage: found}, found)
-		r.git.setHead(testDir, launchHead)
+		r.git.setHead(launchHead)
 		r.pulls.set(launchHead)
 		r.run(t)
 		r.record(t, started(time.Now()))
 
 		assert.False(t, r.pass(t, testSession).Pushed, "nothing committed")
 
-		r.git.setHead(testDir, fixedHead)
+		r.git.setHead(fixedHead)
 		r.follower.ItemsChanged([]int64{testItem})
 		synctest.Wait()
 		assert.False(t, r.pass(t, testSession).Pushed, "committed, but the pull request is still at the launch's head")
@@ -224,7 +224,7 @@ func TestAPassKnowsOnceItsFixesArePushed(t *testing.T) {
 		synctest.Wait()
 		assert.True(t, r.pass(t, testSession).Pushed, "someone pushed on top of it")
 
-		r.git.setHead(testDir, "")
+		r.git.setHead("")
 		r.pulls.set(launchHead)
 		r.follower.ItemsChanged([]int64{testItem})
 		synctest.Wait()

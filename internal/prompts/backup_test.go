@@ -109,18 +109,20 @@ func TestReplaceMatchesByNicknameAndDeletesTheRest(t *testing.T) {
 	assert.Equal(t, []string{
 		"update Review", "same LGTM", "add Fresh", "add Fix checks",
 		"remove Address review", "remove Audit major update", "remove Fix", "remove Fix checks", "remove Fix dep security",
-		"remove Heal Dependabot PR", "remove Needs changes", "remove Needs repro", "remove Nudge", "remove Question",
+		"remove Fix started", "remove Fixed, LGTM", "remove Heal Dependabot PR", "remove Needs changes",
+		"remove Needs repro", "remove Nudge", "remove Question",
 		"remove Re-review", "remove Re-run failed jobs", "remove Resolve conflicts", "remove Update OK",
 		"remove Upgrade deps", "remove Upgrade majors too", "remove Work on it",
 		"update Default prompt for issues", "update Default prompt when checks fail",
 		"update Default prompt when it has conflicts", "update Default prompt when changes are requested",
 		"update Default prompt when you're asked to review", "update Default prompt when you're asked to review again",
 		"update Default approval reply for bots", "update Default reply for requested changes",
-		"update Default comment reply", "update Default nudge reply",
+		"update Default comment reply", "update Default nudge reply", "update Default comment when a fix starts",
+		"update Default approval reply for fixed pull requests",
 	}, items(plan.Plan))
 	assert.Equal(t, []string{"“Quick look” is kept: the launch defaults for acme-org use it."}, plan.Notes)
-	assert.Equal(t, backup.Count{Add: 2, Update: 1 + 10, Same: 1, Remove: 17}, count,
-		"the prompts, and the ten defaults the file changes or leaves with none")
+	assert.Equal(t, backup.Count{Add: 2, Update: 1 + 12, Same: 1, Remove: 19}, count,
+		"the prompts, and the twelve defaults the file changes or leaves with none")
 
 	assert.Equal(t, []string{"Fix checks", "Fresh", lgtmNick, "Quick look", reviewNick}, nicknames(t, s),
 		"exactly the file's prompts, and the one a launch default keeps")

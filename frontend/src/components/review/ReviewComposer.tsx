@@ -133,20 +133,42 @@ export interface ReplyBody {
   // list is the replies for the review the selected action sends, with the defaults, or
   // undefined while they load.
   list: ReviewReplyList | undefined
-  // fallback is the default reply for the pull request, a bot's or a person's, or 0.
+  // fallback is the default reply for the pull request (fallbackOf), or 0.
   fallback: number
   // body is the text: the draft's once the user wrote any, else the default reply filled
   // in for the pull request.
   body: string
 }
 
+// fallbackOf is the reply a review of a pull request starts from, among list's: a bot's
+// default on a bot's pull request, then, once a fix pass fixed the pull request and pushed
+// its fixes (fixed), the default for pull requests you fixed, which only approvals have,
+// then the default; 0 while the replies load.
+export function fallbackOf(list: ReviewReplyList | undefined, isBot: boolean, fixed: boolean): number {
+  if (list === undefined) {
+    return 0
+  }
+
+  if (isBot) {
+    return list.defaultBots
+  }
+
+  return fixed && list.defaultFixed !== 0 ? list.defaultFixed : list.default
+}
+
 // useReplyBody works out the review's text for the pull request with id, opened by a bot
-// or not, with the draft, for the action selected.
-export function useReplyBody(id: number, isBot: boolean, draft: ReviewDraft, action: ReviewAction): ReplyBody {
+// or not, and fixed by a fix pass or not, with the draft, for the action selected.
+export function useReplyBody(
+  id: number,
+  isBot: boolean,
+  fixed: boolean,
+  draft: ReviewDraft,
+  action: ReviewAction,
+): ReplyBody {
   const replyAction = replyActionOf(action)
   const replies = useQuery(() => reviewReplies(replyAction), [replyAction])
   const list = replies.data
-  const fallback = list === undefined ? 0 : isBot ? list.defaultBots : list.default
+  const fallback = fallbackOf(list, isBot, fixed)
   const filled = useQuery(() => fillReply(id, fallback), [id, fallback], { enabled: !draft.edited && fallback !== 0 })
   const body = draft.edited ? draft.body : fallback === 0 ? '' : (filled.data ?? '')
 

@@ -33,6 +33,8 @@ const (
 	DefaultSlotRequestChanges DefaultSlot = "request_changes"
 	DefaultSlotComment        DefaultSlot = "comment"
 	DefaultSlotNudge          DefaultSlot = "nudge"
+	DefaultSlotFixStarted     DefaultSlot = "fix_started"
+	DefaultSlotApproveFixed   DefaultSlot = "approve_fixed"
 
 	// The default prompt for a fix of each kind of security alert: a Dependabot alert, a
 	// code scanning alert, and a leaked secret.
@@ -84,7 +86,8 @@ func (s DefaultSlot) When() string {
 	case DefaultSlotRereview:
 		return "when you're asked to review again"
 	case DefaultSlotPR, DefaultSlotIssue, DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges,
-		DefaultSlotComment, DefaultSlotNudge, DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning,
+		DefaultSlotComment, DefaultSlotNudge, DefaultSlotFixStarted, DefaultSlotApproveFixed,
+		DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning,
 		DefaultSlotAlertSecretScanning:
 		return ""
 	default:
@@ -104,7 +107,7 @@ func (s DefaultSlot) alertKind() (AlertKind, bool) {
 		return AlertSecretScanning, true
 	case DefaultSlotPR, DefaultSlotIssue, DefaultSlotChecksFailing, DefaultSlotConflicts, DefaultSlotChangesRequested,
 		DefaultSlotReviewRequested, DefaultSlotRereview, DefaultSlotApprove, DefaultSlotApproveBots,
-		DefaultSlotRequestChanges, DefaultSlotComment, DefaultSlotNudge:
+		DefaultSlotRequestChanges, DefaultSlotComment, DefaultSlotNudge, DefaultSlotFixStarted, DefaultSlotApproveFixed:
 		return "", false
 	default:
 		return "", false
@@ -121,7 +124,8 @@ func (s DefaultSlot) kind() (item.Kind, bool) {
 		return item.KindIssue, true
 	case DefaultSlotChecksFailing, DefaultSlotConflicts, DefaultSlotChangesRequested, DefaultSlotReviewRequested,
 		DefaultSlotRereview, DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges, DefaultSlotComment,
-		DefaultSlotNudge, DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning, DefaultSlotAlertSecretScanning:
+		DefaultSlotNudge, DefaultSlotFixStarted, DefaultSlotApproveFixed, DefaultSlotAlertDependabot,
+		DefaultSlotAlertCodeScanning, DefaultSlotAlertSecretScanning:
 		return "", false
 	default:
 		return "", false
@@ -154,7 +158,8 @@ func (s DefaultSlot) starter() string {
 	case DefaultSlotRereview:
 		return StarterRereview
 	case DefaultSlotPR, DefaultSlotIssue, DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges,
-		DefaultSlotComment, DefaultSlotNudge, DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning,
+		DefaultSlotComment, DefaultSlotNudge, DefaultSlotFixStarted, DefaultSlotApproveFixed,
+		DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning,
 		DefaultSlotAlertSecretScanning:
 		return ""
 	default:
@@ -199,7 +204,7 @@ func (d DefaultPrompts) Slot(slot DefaultSlot) int64 {
 	case DefaultSlotRereview:
 		return d.Rereview
 	case DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges, DefaultSlotComment,
-		DefaultSlotNudge:
+		DefaultSlotNudge, DefaultSlotFixStarted, DefaultSlotApproveFixed:
 		return d.Replies.For(ReplySlot(slot))
 	case DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning, DefaultSlotAlertSecretScanning:
 		kind, _ := slot.alertKind()
@@ -228,7 +233,7 @@ func (d *BundleDefaults) For(slot DefaultSlot) string {
 	case DefaultSlotRereview:
 		return d.Rereview
 	case DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges, DefaultSlotComment,
-		DefaultSlotNudge:
+		DefaultSlotNudge, DefaultSlotFixStarted, DefaultSlotApproveFixed:
 		return d.Replies[ReplySlot(slot)]
 	case DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning, DefaultSlotAlertSecretScanning:
 		kind, _ := slot.alertKind()
@@ -257,7 +262,7 @@ func (d *BundleDefaults) Set(slot DefaultSlot, nickname string) {
 	case DefaultSlotRereview:
 		d.Rereview = nickname
 	case DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges, DefaultSlotComment,
-		DefaultSlotNudge:
+		DefaultSlotNudge, DefaultSlotFixStarted, DefaultSlotApproveFixed:
 		d.setReply(ReplySlot(slot), nickname)
 	case DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning, DefaultSlotAlertSecretScanning:
 		kind, _ := slot.alertKind()

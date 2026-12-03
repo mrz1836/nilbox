@@ -39,7 +39,7 @@ type StartedPass struct {
 	// Writes reports a session that may change files: its access doesn't only plan.
 	Writes bool
 
-	// Tell reports that the user asked at launch to tell the author on GitHub.
+	// Tell reports that the launch asked to tell the author on GitHub (LaunchRequest.TellAuthor).
 	Tell bool
 
 	// Bot and Own report a pull request a bot opened, and one the user opened.
@@ -67,7 +67,7 @@ func (s *Service) recordPass(ctx context.Context, p planned, ref sessionRef, at 
 	pass := StartedPass{
 		SessionID: ref.id, ItemID: p.row.ID, Repo: p.row.repo(), Number: p.row.Number,
 		Head: cmp.Or(p.checkedHead(), strings.ToLower(p.row.HeadOID)), Dir: p.plan.Dir,
-		Writes: !p.plan.access.Plans(), Bot: p.row.author().IsBot(),
+		Writes: !p.plan.access.Plans(), Tell: p.tell, Bot: p.row.author().IsBot(),
 		Own: viewer != "" && strings.EqualFold(viewer, p.row.AuthorLogin), At: at,
 	}
 

@@ -36,6 +36,7 @@ func launchSettings(s settings.Settings) launcher.LaunchSettings {
 		EffortOverrides: s.CodexEffort,
 		FastMode:        s.CodexFast,
 		APIKeys:         s.APIKeys(),
+		FixTellAuthor:   s.FixTellAuthor,
 	}
 }
 

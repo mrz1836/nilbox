@@ -320,6 +320,14 @@ export interface LaunchRequest {
     "fullAccessOverride": boolean;
 
     /**
+     * TellAuthor has a fix pass tell its pull request's author on GitHub, or not: the
+     * comment once the agent starts fixing, and the checklist in the description. nil
+     * follows the settings (LaunchSettings.FixTellAuthor) on a teammate's pull request, and
+     * tells an outside contributor nothing. A launch of any other prompt ignores it.
+     */
+    "tellAuthor": boolean | null;
+
+    /**
      * Confirmed is the Key of a Hold the user confirmed: the launch goes ahead if it
      * would be held back for exactly that reason again, and is held back otherwise.
      */

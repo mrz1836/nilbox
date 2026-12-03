@@ -137,6 +137,8 @@ function slotText(slot: DefaultSlot): string {
     case 'request_changes':
     case 'comment':
     case 'nudge':
+    case 'fix_started':
+    case 'approve_fixed':
       return `the default reply for ${replySlotPlaces[slot]}`
     case 'alert_dependabot':
       return `the default prompt for ${alertKindInfo.dependabot.plural}`

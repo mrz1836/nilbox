@@ -374,6 +374,16 @@ func builtStarters() []Starter {
 			Key: StarterFixPR, Name: "Review and fix a pull request", Nickname: "Fix",
 			AppliesTo: AppliesToPR, Body: fixPRBody, PlanMode: new(false), Worktree: new(true),
 		},
+		{
+			Key: StarterReplyFixStarted, Name: "Tell the author a fix started", Nickname: "Fix started",
+			AppliesTo: AppliesToPR, Body: replyFixStartedBody, Purpose: PurposeReply, ReplyAction: ReplyComment,
+			Slot: SlotFixStarted,
+		},
+		{
+			Key: StarterReplyApproveFixed, Name: "Approve what you fixed", Nickname: "Fixed, LGTM",
+			AppliesTo: AppliesToPR, Body: replyApproveFixedBody, Purpose: PurposeReply, ReplyAction: ReplyApprove,
+			Slot: SlotApproveFixed,
+		},
 	}
 }
 

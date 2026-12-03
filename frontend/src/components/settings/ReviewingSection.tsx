@@ -14,6 +14,7 @@ import {
   setMergeBots,
   setMergeBotsOn,
   setMergeMethod,
+  setFixTellAuthor,
   setNudgeAfterHours,
   setNudgeSnooze,
   type MergeMethodSetting,
@@ -281,13 +282,15 @@ export function ReviewingSection({ settings: stored, onSaved, onManageReplies }:
   const id = useId()
   const { settings, save } = useSettingsSave(stored, onSaved)
   // error is why the last choice of a merge method was refused, bypassError why the last
-  // change of Merge your own pull requests past the rules was, and nudgeError and
-  // snoozeError why the last change of Offer a nudge after and of Snooze after a nudge was;
-  // a refused ignored workflow shows its own.
+  // change of Merge your own pull requests past the rules was, nudgeError and snoozeError
+  // why the last change of Offer a nudge after and of Snooze after a nudge was, and
+  // tellError why the last change of Tell the author when a fix starts was; a refused
+  // ignored workflow shows its own.
   const [error, setError] = useState('')
   const [bypassError, setBypassError] = useState('')
   const [nudgeError, setNudgeError] = useState('')
   const [snoozeError, setSnoozeError] = useState('')
+  const [tellError, setTellError] = useState('')
   // Every change of the ignored workflows runs through one action: one at a time, with the
   // list's controls held while it runs.
   const { draft, setDraft, refusal, refuse, store: change, busy } = useListChange(save)
@@ -327,6 +330,14 @@ export function ReviewingSection({ settings: stored, onSaved, onManageReplies }:
     const result = await save({ nudgeSnooze }, () => setNudgeSnooze(nudgeSnooze))
 
     setSnoozeError(result.ok ? '' : result.error)
+  }
+
+  const chooseTell = async (fixTellAuthor: boolean) => {
+    setTellError('')
+
+    const result = await save({ fixTellAuthor }, () => setFixTellAuthor(fixTellAuthor))
+
+    setTellError(result.ok ? '' : result.error)
   }
 
   // store replaces the ignored workflows.
@@ -438,6 +449,37 @@ export function ReviewingSection({ settings: stored, onSaved, onManageReplies }:
         </Group>
         <Note>
           The comment starts from your <strong className="font-semibold text-text">Nudge</strong> reply in{' '}
+          {onManageReplies === undefined ? (
+            <span className="text-text">Prompts › Review replies</span>
+          ) : (
+            <button type="button" onClick={onManageReplies} className={linkClass}>
+              Prompts › Review replies
+            </button>
+          )}
+          .
+        </Note>
+      </section>
+      <section aria-labelledby={`${id}-fixes`} className="flex flex-col gap-3">
+        <SectionIntro id={`${id}-fixes`} title="Fixes">
+          When a teammate asks for your review, <em>Fix</em> has an agent fix what it finds on the pull request’s own
+          branch, rather than asking its author to. The agent posts nothing on GitHub: telling the author is the app’s.
+        </SectionIntro>
+        <Group>
+          <SwitchRow
+            label="Tell the author when a fix starts"
+            controlId={`${id}-fix-tell`}
+            description="Once the agent starts fixing, comment on the pull request, and keep the agent’s checklist at the end of its description, ticked once the fixes are pushed. The launch options can say otherwise for one launch; an outside contributor is told only when you tick it there."
+            error={tellError}
+            checked={settings.fixTellAuthor}
+            onChange={(on) => {
+              void chooseTell(on)
+            }}
+          />
+        </Group>
+        <Note>
+          A fix’s comment starts from your <strong className="font-semibold text-text">Fix started</strong> reply, and
+          your approval of a pull request you fixed from your{' '}
+          <strong className="font-semibold text-text">Fixed, LGTM</strong> reply, in{' '}
           {onManageReplies === undefined ? (
             <span className="text-text">Prompts › Review replies</span>
           ) : (

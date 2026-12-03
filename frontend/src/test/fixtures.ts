@@ -1392,6 +1392,7 @@ export function settings(overrides: Partial<Settings> = {}): Settings {
     bypassOwn: false,
     nudgeAfterHours: 24,
     nudgeSnooze: false,
+    fixTellAuthor: true,
     integrations: integrationsConfig(),
     githubNotifications: {
       read: true,
@@ -1934,7 +1935,7 @@ export function defaultPrompts(overrides: Partial<DefaultPrompts> = {}): Default
     changesRequested: 0,
     reviewRequested: 0,
     rereview: 0,
-    replies: { approve: 0, approveBots: 0, requestChanges: 0, comment: 0, nudge: 0 },
+    replies: { approve: 0, approveBots: 0, requestChanges: 0, comment: 0, nudge: 0, fixStarted: 0, approveFixed: 0 },
     alerts: alertDefaults(),
     ...overrides,
   }
@@ -2701,7 +2702,7 @@ export function rate(overrides: Partial<Rate> = {}): Rate {
 
 // noPurposes is a budget's spend split by what each request was for, with nothing spent.
 function noPurposes(): BudgetReading['purposes'] {
-  return { inbox: 0, watches: 0, follower: 0, autopilot: 0, security: 0, other: 0 }
+  return { inbox: 0, watches: 0, follower: 0, autopilot: 0, security: 0, fixes: 0, other: 0 }
 }
 
 // noDrain is a budget that is not draining.
@@ -3511,6 +3512,7 @@ export function fixPass(overrides: Partial<FixPass> = {}): FixPass {
     text:
       '- [x] Nil map write in `cache.Put` (1a2b3c4)\n- [ ] No test for the empty key\n' +
       '- [ ] Rename the API — for the author: it breaks callers\n',
+    tell: 'ask',
     notice: { state: '', commentUrl: '', inBody: false, problem: '' },
     canTell: true,
     open: true,
@@ -4143,6 +4145,7 @@ export function replyList(overrides: Partial<ReviewReplyList> = {}): ReviewReply
     default: 21,
     defaultBots: 22,
     nudge: 0,
+    defaultFixed: 0,
     ...overrides,
   }
 }

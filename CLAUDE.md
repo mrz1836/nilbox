@@ -309,7 +309,7 @@ that before changing the package, and put new design detail there, never here
 - [`internal/sessions`](docs/architecture/sessions.md): follows the agent sessions
   launches start.
 - [`internal/fixes`](docs/architecture/fixes.md): follows the fix passes and their checklist
-  (`internal/fixlist`).
+  (`internal/fixlist`), and tells the author when asked.
 
 **Clones and worktrees**
 

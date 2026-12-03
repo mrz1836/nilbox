@@ -8,6 +8,26 @@ import "github.com/mrz1836/nilbox/internal/fixlist"
 // request it isn't the user's place to change.
 const StarterFixPR = "fix-pr"
 
+// The starter replies of a fix pass: the comment that tells the pull request's author the
+// user is fixing what the review found (SlotFixStarted), and the approval once the fixes
+// are pushed (SlotApproveFixed).
+const (
+	StarterReplyFixStarted   = "reply-fix-started"
+	StarterReplyApproveFixed = "reply-approve-fixed"
+)
+
+// The fix pass's starter replies, in the user's voice, as every starter reply is written:
+// the comment points the author to the section the app keeps in the description, and asks
+// them not to push meanwhile, which could make the agent's one push fail.
+const (
+	replyFixStartedBody = "Hi @{{.Author}}, rather than ask for changes, I'm fixing a few things here myself. " +
+		"They're listed at the end of the description and get ticked once they're pushed. Please hold off on " +
+		"pushing to this branch until I'm done.\n"
+
+	replyApproveFixedBody = "Fixed the things listed at the end of the description, and approved. Thanks for the " +
+		"work on this, @{{.Author}}!\n"
+)
+
 // fixPRBody reviews a pull request, then fixes what it found at the pull request's head,
 // one commit per issue, and pushes once. It shows its list of issues as a GitHub task list
 // under fixlist.Marker, again after each fix with that issue ticked, and once more at the

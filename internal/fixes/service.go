@@ -2,6 +2,8 @@ package fixes
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -11,6 +13,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/fixlist"
 	"github.com/mrz1836/nilbox/internal/logging"
+	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
 // Sessions reads the sessions a pass is followed through. The app adapts the sessions'
@@ -57,12 +60,24 @@ type Git interface {
 	IsAncestor(ctx context.Context, dir, oid, of string) (bool, error)
 }
 
-// Config holds a Service's dependencies. Store, Sessions, Pulls, and Git are required.
+// GitHub tells a pass's pull request's author on GitHub: the only writes a pass makes. The
+// app adapts the inbox's Actor, which gives every write the inbox's footing, the GitHub
+// client, and the user's fix-started reply to it.
+type GitHub interface {
+	// Tell makes telling on the pull request with itemID, and reports what GitHub made of
+	// it, even with an error: a step GitHub made stands. An error that trying again won't
+	// change wraps ErrRefused.
+	Tell(ctx context.Context, itemID int64, telling Telling) (Told, error)
+}
+
+// Config holds a Service's dependencies. Store, Sessions, Pulls, and Git are required;
+// without GitHub, a pass tells no one.
 type Config struct {
 	Store    *Store
 	Sessions Sessions
 	Pulls    Pulls
 	Git      Git
+	GitHub   GitHub
 
 	// Events hears an event.FixesUpdated whenever a pass starts or changes.
 	Events event.Sink
@@ -71,13 +86,14 @@ type Config struct {
 	Logger *slog.Logger
 }
 
-// Service is the fix passes as the window binds them: Recent. A launch records each pass
-// through Record, and the Follower follows them.
+// Service is the fix passes as the window binds them: Recent, and TellAuthor. A launch
+// records each pass through Record, and the Follower follows them.
 type Service struct {
 	store    *Store
 	sessions Sessions
 	pulls    Pulls
 	git      Git
+	github   GitHub
 	events   event.Sink
 	clock    clock.Clock
 	logger   *slog.Logger
@@ -85,13 +101,18 @@ type Service struct {
 	// mu guards wake, which wakes the Follower once there is one.
 	mu   sync.Mutex
 	wake func()
+
+	// tellMu lets one telling run at a time, the Follower's or a click's, each deciding
+	// from the pass as it stands once the one before is recorded, so no comment is posted
+	// twice.
+	tellMu sync.Mutex
 }
 
 // NewService returns the Service over cfg.
 func NewService(cfg Config) *Service {
 	return &Service{
-		store: cfg.Store, sessions: cfg.Sessions, pulls: cfg.Pulls, git: cfg.Git, events: event.Or(cfg.Events),
-		clock: clock.Or(cfg.Clock), logger: logging.Or(cfg.Logger),
+		store: cfg.Store, sessions: cfg.Sessions, pulls: cfg.Pulls, git: cfg.Git, github: cfg.GitHub,
+		events: event.Or(cfg.Events), clock: clock.Or(cfg.Clock), logger: logging.Or(cfg.Logger),
 	}
 }
 
@@ -109,6 +130,110 @@ func (s *Service) Recent(ctx context.Context) ([]Pass, error) {
 	}
 
 	return out, nil
+}
+
+// TellAuthor tells the author of the pull request of the pass whose launch started the
+// session with sessionID on GitHub now, at the user's click: the comment, unless one is
+// posted or the user chose none, then the section in the description, each fixed issue
+// ticked once the fixes are pushed. It is the window's Tell the author, and its Retry of a
+// write that failed. It returns the pass as it stands after, with an error worded for the
+// window when GitHub refused.
+func (s *Service) TellAuthor(ctx context.Context, sessionID string) (Pass, error) {
+	s.tellMu.Lock()
+	defer s.tellMu.Unlock()
+
+	p, err := s.store.get(ctx, sessionID)
+	if err != nil {
+		return Pass{}, err
+	}
+
+	if s.github == nil || !p.canTell() {
+		return p.pass(), uierr.New("This fix pass can't tell the author now.", fmt.Errorf("%w: %s", ErrNotTellable, sessionID))
+	}
+
+	telling, changes := p.next()
+	if !changes {
+		telling = Telling{} // nothing left to write: the click clears the problem
+	}
+
+	err = s.tell(ctx, &p, telling, s.clock.Now())
+	s.events.Emit(event.FixesUpdated{})
+	s.woken() // the Follower takes it from here: a rewrite, or a retry, is its
+
+	return p.pass(), err
+}
+
+// followTell makes the telling of the pass id's author due on its own (record.dueTell),
+// once a telling before it, a click's, is recorded, with the session working or not. It
+// returns how long until a telling is next due on its own, zero for none, and whether the
+// pass changed.
+func (s *Service) followTell(ctx context.Context, id string, working bool) (time.Duration, bool) {
+	if s.github == nil {
+		return 0, false
+	}
+
+	s.tellMu.Lock()
+	defer s.tellMu.Unlock()
+
+	p, err := s.store.get(ctx, id)
+	if err != nil {
+		s.logger.WarnContext(ctx, "could not read a fix pass to tell its author", "pass", id, "error", err)
+
+		return 0, false
+	}
+
+	now := s.clock.Now()
+
+	telling, wait, due := p.dueTell(working, now)
+	if !due || wait > 0 {
+		return wait, false
+	}
+
+	if err = s.tell(ctx, &p, telling, now); err != nil {
+		s.logger.InfoContext(ctx, "could not tell a fix pass's author", "pass", id, "error", err)
+	}
+
+	_, wait, due = p.dueTell(working, now)
+	if !due {
+		wait = 0
+	}
+
+	return wait, true
+}
+
+// tell makes telling of p's author through GitHub at now, and records what it left on p
+// and in the store, even with an error (see record.applied): a failure is p's problem, tried
+// again RetryAfter later unless trying again won't change it (ErrRefused). An empty
+// telling writes nothing, and clears the problem.
+func (s *Service) tell(ctx context.Context, p *record, telling Telling, now time.Time) error {
+	var (
+		told Told
+		err  error
+	)
+
+	if telling.Comment || telling.Section != "" {
+		told, err = s.github.Tell(ctx, p.ItemID, telling)
+	}
+
+	o := outcome{told: told, at: now}
+	if told.Section == SectionWritten {
+		o.written = telling.Section
+	}
+
+	if err != nil {
+		o.problem = uierr.Message(err)
+		if !errors.Is(err, ErrRefused) {
+			o.retryAt = now.Add(RetryAfter)
+		}
+	}
+
+	if storeErr := s.store.told(ctx, p.SessionID, *p, o); storeErr != nil {
+		err = errors.Join(err, storeErr)
+	}
+
+	*p = p.applied(o)
+
+	return err
 }
 
 // Record records on s a pass its launch just started, stops following the older passes on
@@ -208,7 +333,15 @@ func (s *Service) followPass(ctx context.Context, p record, itemChanged bool, wo
 		updated = s.followPush(ctx, &p) || updated
 	}
 
-	return s.due(ctx, p, sess, now), updated
+	next := s.due(ctx, p, sess, now)
+
+	if _, _, due := p.dueTell(sess.Working, now); !due {
+		return next, updated
+	}
+
+	tellNext, told := s.followTell(ctx, p.SessionID, sess.Working)
+
+	return sooner(next, tellNext), updated || told
 }
 
 // noteWorking records in working whether the session of the pass id works, and reports

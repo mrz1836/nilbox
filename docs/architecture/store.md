@@ -143,12 +143,15 @@ starter's text keeps the text it replaces, byte for byte, in the starter's `Earl
 SHA-256 in `TestEarlierStarterTextsAreAsShipped`), and `Seed` gives every copy still holding one the
 new text, keeping its title, nickname, and settings, as an import does a file's; a copy whose text
 the user changed, or a duplicate, is never touched. A starter reply becomes its slot's default reply
-(`prompts.ReplySlot`: `approve`, `approve_bots`, `request_changes`, `comment`, and `nudge`, each in
-the pref `prompts.default.reply.<slot>`, `approve_bots` as `approve.bots`) as `Seed` adds it, when
-the slot has none, so a library from a build before a slot existed gets the slot's starter and its
-default once: the **Nudge** reply (`reply-nudge`, a comment reply for pull requests) that a card's
-Nudge posts, which the review sheet's comment replies carry as `review.ReplyList.Nudge`, so the
-nudge dialog fills it in through the same `FillReply`.
+(`prompts.ReplySlot`: `approve`, `approve_bots`, `request_changes`, `comment`, `nudge`,
+`fix_started`, and `approve_fixed`, each in the pref `prompts.default.reply.<slot>`, `approve_bots`
+as `approve.bots` and `approve_fixed` as `approve.fixed`) as `Seed` adds it, when the slot has none,
+so a library from a build before a slot existed gets the slot's starter and its default once: the
+**Nudge** reply (`reply-nudge`, a comment reply for pull requests) that a card's Nudge posts, which
+the review sheet's comment replies carry as `review.ReplyList.Nudge`, so the nudge dialog fills it
+in through the same `FillReply`; and a fix pass's two, **Fix started** (`reply-fix-started`), the
+comment it tells the author with, and **Fixed, LGTM** (`reply-approve-fixed`), which the approval
+replies carry as `review.ReplyList.DefaultFixed`.
 
 After the starters, `Seed` fills the app's prompt for each situation a pull request can be in
 (`prompts.DefaultSlot`'s `checks_failing`, `conflicts`, `changes_requested`, and `rereview`, the

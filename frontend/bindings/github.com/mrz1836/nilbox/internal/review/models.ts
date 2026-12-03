@@ -701,6 +701,14 @@ export interface ReplyList {
      * comment replies; 0 for none, and for every other review.
      */
     "nudge": number;
+
+    /**
+     * DefaultFixed is the reply an approval of a pull request starts with once a fix pass
+     * fixed something on it and pushed it, among the approval replies (a bot's pull request
+     * keeps DefaultBots); 0 for every other review. It falls back to Default when none is
+     * chosen.
+     */
+    "defaultFixed": number;
 }
 
 /**

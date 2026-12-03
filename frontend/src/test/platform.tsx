@@ -47,6 +47,7 @@ import {
   describeTurn,
   explanation,
   fileCheck,
+  fixPass,
   galleryTemplate,
   githubSignIn,
   githubThreadList,
@@ -425,6 +426,19 @@ function answers(subscribe: Loose<Platform['on']>): { [K in keyof Platform]: Loo
 
     listSessions: () => Promise.resolve(sessionsSnapshot()),
     listFixes: () => Promise.resolve([]),
+    tellFixAuthor: (sessionId) =>
+      Promise.resolve(
+        fixPass({
+          sessionId,
+          notice: {
+            state: 'told',
+            commentUrl: 'https://github.com/acme-org/example-repo/pull/7#issuecomment-9',
+            inBody: true,
+            problem: '',
+          },
+          canTell: false,
+        }),
+      ),
     focusSession: done,
     showSessionFolder: done,
     forgetSession: done,
@@ -586,6 +600,7 @@ function answers(subscribe: Loose<Platform['on']>): { [K in keyof Platform]: Loo
     setBypassOwn: (bypassOwn) => stored({ bypassOwn }),
     setNudgeAfterHours: (nudgeAfterHours) => stored({ nudgeAfterHours }),
     setNudgeSnooze: (nudgeSnooze) => stored({ nudgeSnooze }),
+    setFixTellAuthor: (fixTellAuthor) => stored({ fixTellAuthor }),
     setIntegrationEnabled: (id, state) =>
       stored({ integrations: integrationsConfig({ switches: { ...integrationsConfig().switches, [id]: state } }) }),
     setIntegrationPath: (id, path) =>

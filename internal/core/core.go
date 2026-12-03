@@ -764,19 +764,24 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Logger:     logger,
 	}, alertReader, securityCloned))
 
-	// A fix pass is followed through the sessions the app follows, its list read from the
-	// agent's own files, and whether its fixes are pushed worked out from the clone with
-	// gitread's reads and the head the inbox last read.
-	fixPasses := fixes.NewService(fixes.Config{
-		Store: fixes.NewStore(pool), Sessions: fixSessions{ledger: follow.ledger, service: follow.service},
-		Pulls: fixPulls{store: inboxStore}, Git: fixGit{git: shellGit}, Events: opts.Events, Clock: opts.Clock,
-		Logger: logger,
-	})
-	fixFollower := fixes.NewFollower(fixPasses)
-	fixesWake.follower, passRecorder.fixes = fixFollower, fixPasses
 	background.launch, background.maker = launcher.NewBackgrounds(launch), worktreeMaker{maker: worktrees.NewMaker(sweeps)}
 
 	previews := launcher.NewPromptSource(launch)
+	// The review sheet and the issue sheet read and act through the inbox's one Actor, and
+	// so do Autopilot's GitHub steps, through them, and a fix pass telling its author.
+	actor := inbox.NewActor(inboxSvc)
+	// A fix pass is followed through the sessions the app follows, its list read from the
+	// agent's own files, and whether its fixes are pushed worked out from the clone with
+	// gitread's reads and the head the inbox last read. It tells the author through the
+	// Actor, with the user's fix-started reply filled in as the review sheet fills a reply.
+	fixPasses := fixes.NewService(fixes.Config{
+		Store: fixes.NewStore(pool), Sessions: fixSessions{ledger: follow.ledger, service: follow.service},
+		Pulls: fixPulls{store: inboxStore}, Git: fixGit{git: shellGit},
+		GitHub: fixGitHub{actor: actor, client: client, replies: replyFiller{store: promptStore, source: previews}},
+		Events: opts.Events, Clock: opts.Clock, Logger: logger,
+	})
+	fixFollower := fixes.NewFollower(fixPasses)
+	fixesWake.follower, passRecorder.fixes = fixFollower, fixPasses
 	// One terminal opens the runs in the user's terminal, and the terminal in a run's folder
 	// or a clone, for the runs and for Release alike.
 	terminals := terminalRuns{
@@ -889,11 +894,9 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// A status page turned on or off, or a part ticked, reaches the check at once.
 	followed.statusRules = serviceStatusChecker
 
-	// The review sheet and the issue sheet read and act through the inbox's one Actor, and
-	// so do Autopilot's GitHub steps, through them. One avatars service keeps the pictures
-	// the sheets show (through the issue sheet's Avatars) and the inbox's cards show (bound
-	// itself), so a picture is downloaded, kept, and backed off once for both.
-	actor := inbox.NewActor(inboxSvc)
+	// One avatars service keeps the pictures the sheets show (through the issue sheet's
+	// Avatars) and the inbox's cards show (bound itself), so a picture is downloaded, kept,
+	// and backed off once for both.
 	pictures := avatars.NewService(avatars.Config{Pool: pool, Fetcher: client, Clock: opts.Clock, Logger: logger})
 	// The review sheet learns who works on each repository into the people directory, and
 	// its reviewer picker suggests from it. Both sheets' assignee pickers offer people from

@@ -1,13 +1,20 @@
 import { use, useState } from 'react'
 
 import { attempt } from '../../lib/call'
-import { fixWords, sessionFix } from '../../lib/fixes'
+import { fixWords, noticeWords, sessionFix } from '../../lib/fixes'
 import { agentName } from '../../lib/launch'
 import { sinceWhen, stateLabel } from '../../lib/sessions'
 import { formatAgo } from '../../lib/time'
-import { sessionLastWords, type AgentInfo, type AgentSession } from '../../platform'
+import {
+  openExternal,
+  sessionLastWords,
+  tellFixAuthor,
+  type AgentInfo,
+  type AgentSession,
+  type FixPass,
+} from '../../platform'
 import { FixesContext } from '../card/FixChip'
-import { quietButtonClass } from '../controls'
+import { linkClass, quietButtonClass } from '../controls'
 import { Markdown } from '../Markdown'
 import { RelativeTime } from '../RelativeTime'
 
@@ -26,7 +33,9 @@ export interface AgentVerdictProps {
 // sheet's text, for the user to edit and send. An agent never reviews or comments on its
 // own. A fix pass's session shows its checklist instead (FixesContext): each issue its
 // agent found, ticked once fixed, which Use puts into the sheet's text as it is, without
-// the marker the agent wrote above it.
+// the marker the agent wrote above it. Under it, what the app told the author on GitHub
+// (FixNotice): the app, never the agent, posts a pass's comment and keeps its checklist in
+// the description, and only because the user asked, at launch or with Tell the author.
 export function AgentVerdict({ sessions, agents, onUse, useLabel = 'Use as review comment' }: AgentVerdictProps) {
   const latest = sessions?.[0]
   const fixes = use(FixesContext)
@@ -58,6 +67,7 @@ export function AgentVerdict({ sessions, agents, onUse, useLabel = 'Use as revie
           )}
         </p>
       )}
+      {list !== undefined && <FixNotice pass={list} />}
       {text === '' ? <p className="text-xs text-muted">It hasn’t said anything yet.</p> : <Markdown text={text} />}
       {shown?.partial === true && <p className="text-xs text-muted">Only the start of the message could be read.</p>}
       {error !== '' && <p className="text-xs text-danger">{error}</p>}
@@ -93,5 +103,63 @@ export function AgentVerdict({ sessions, agents, onUse, useLabel = 'Use as revie
         </div>
       )}
     </section>
+  )
+}
+
+// FixNotice says what the app told a fix pass's pull request's author on GitHub: that it
+// told them, with a link to its comment, or why its last write failed, with Retry, or else,
+// while it may, offers Tell the author, which comments and puts the checklist at the end of
+// the description now. The pass comes back through FixesContext once the app reads it again.
+function FixNotice({ pass }: { pass: FixPass }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const words = noticeWords(pass)
+  const problem = error !== '' ? error : pass.notice.problem
+
+  const tell = () => {
+    setBusy(true)
+    setError('')
+
+    void attempt(tellFixAuthor(pass.sessionId)).then((result) => {
+      setBusy(false)
+      setError(result.ok ? '' : result.error)
+    })
+  }
+
+  if (words === '' && problem === '' && !pass.canTell) {
+    return null
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+      {words !== '' && <span>{words}</span>}
+      {pass.notice.commentUrl !== '' && (
+        <button
+          type="button"
+          onClick={() => {
+            openExternal(pass.notice.commentUrl)
+          }}
+          className={linkClass}
+        >
+          View comment ↗
+        </button>
+      )}
+      {problem !== '' && (
+        <span role="alert" className="text-danger">
+          {problem}
+        </span>
+      )}
+      {pass.canTell && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={tell}
+          title="Comment on the pull request, and keep this checklist at the end of its description, ticked once the fixes are pushed"
+          className={quietButtonClass}
+        >
+          {problem !== '' ? 'Retry' : busy ? 'Telling the author…' : 'Tell the author'}
+        </button>
+      )}
+    </div>
   )
 }

@@ -15,7 +15,7 @@ settings**.
 
 ## Starter prompts
 
-The app adds fourteen starter prompts, each once, besides six [starter replies](#starter-replies):
+The app adds fourteen starter prompts, each once, besides eight [starter replies](#starter-replies):
 **Review** (review a pull request), **Work on it** (work on an issue), **Quick look** (a fast read
 of a pull request's diff for blockers only, set to Sonnet at low effort without a worktree), **Fix
 checks** (find and fix a pull request's failing checks, then push the fix), and **Fix dep security**
@@ -228,7 +228,13 @@ requests.
 automated update." when the title says nothing it can read, and "All checks pass." only when they
 do. **Needs changes** (request changes) and **Question** (comment). **Nudge** (comment, the default
 for nudges): "Hi @{{.Author}}, just checking in on the changes requested here. Is anything unclear,
-or anything blocking you? Happy to help." **Needs repro** (comment, for issues: it asks the person
+or anything blocking you? Happy to help." **Fix started** (comment, the default when a fix starts:
+the comment a [fix pass](reviewing-a-pull-request.md#fixing-instead-of-asking-for-changes) tells the
+author with): "Hi @{{.Author}}, rather than ask for changes, I'm fixing a few things here myself.
+They're listed at the end of the description and get ticked once they're pushed. Please hold off on
+pushing to this branch until I'm done." **Fixed, LGTM** (approve, the default for pull requests you
+fixed): "Fixed the things listed at the end of the description, and approved. Thanks for the work
+on this, @{{.Author}}!" **Needs repro** (comment, for issues: it asks the person
 who opened the issue how to reproduce it, and fills no default, since a review's default is for pull
 requests; the Ask for a repro on quiet bugs template comments it). Like the starter prompts, each is
 added once, and **Reset to original** restores one you changed.
@@ -236,15 +242,19 @@ added once, and **Reset to original** restores one you changed.
 ### Defaults
 
 The **⋯** menu makes a reply the default for approvals, for approvals of bots' pull requests, for
-requests for changes, for comments, or for nudges. The sheet fills the default in for the review
-you're about to send, a bot's default on a bot's pull request, until you write your own text; with
-no default, the text starts empty. The default for nudges is a comment reply too: it fills in the
+approvals of pull requests you fixed, for requests for changes, for comments, for nudges, or for
+the comment when a fix starts. The sheet fills the default in for the review you're about to send,
+a bot's default on a bot's pull request, and the fixed default once a fix pass fixed the pull
+request and pushed its fixes, until you write your own text; with no default, the text starts
+empty. With no default for when a fix starts, a fix pass posts no comment, and only keeps its list
+in the description. The default for nudges is a comment reply too: it fills in the
 comment a **Waiting on the author** card's **Nudge** posts to the author of a pull request you
 requested changes on, and with none the comment starts empty. Deleting a reply that is a default
 clears that default. A default is for pull requests, so a reply for issues alone is never one, and
 the defaults for comments and nudges can't be changed to one; the issue sheet has no default. A
 library from before nudges gets the **Nudge** starter as the default for nudges once, unless you
-already chose one.
+already chose one, and one from before fix passes gets **Fix started** and **Fixed, LGTM** the same
+way.
 
 ### Writing one
 

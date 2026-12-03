@@ -98,6 +98,12 @@ export interface Purposes {
     "security": number;
 
     /**
+     * Fixes is the fix passes telling their pull requests' authors: the reads of a
+     * description (GraphQL), and the comments and the edits of a description (REST).
+     */
+    "fixes": number;
+
+    /**
      * Other is everything else the app sent: an item's own read, a sheet's, an edit.
      */
     "other": number;

@@ -145,12 +145,12 @@ func (f *fakeGit) IsAncestor(_ context.Context, _, oid, of string) (bool, error)
 	return oid == of || f.ancestors[[2]string{oid, of}], nil
 }
 
-// setHead checks head out in dir; "" removes dir.
-func (f *fakeGit) setHead(dir, head string) {
+// setHead checks head out in testDir; "" removes it.
+func (f *fakeGit) setHead(head string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	f.heads[dir] = head
+	f.heads[testDir] = head
 }
 
 // rig is a Service over a fresh database and fakes, with its Follower.

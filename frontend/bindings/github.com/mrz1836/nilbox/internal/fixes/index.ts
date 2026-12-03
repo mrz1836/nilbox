@@ -7,7 +7,8 @@ export {
 };
 
 export {
-    NoticeState
+    NoticeState,
+    Tell
 } from "./models.js";
 
 export type {

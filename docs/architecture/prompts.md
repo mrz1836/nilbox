@@ -51,11 +51,12 @@ cut to 20 runes.
 The app's defaults are preferences holding a prompt's ID: `prompts.default.pr` and
 `prompts.default.issue`, the kinds'; `prompts.default.checks_failing`, `.conflicts`,
 `.changes_requested`, `.review_requested`, and `.rereview`, the situations'; `prompts.default.reply.approve`,
-`.approve.bots`, `.request_changes`, `.comment`, and `.nudge`, the default replies; and
+`.approve.bots`, `.request_changes`, `.comment`, `.nudge`, `.fix_started`, and `.approve.fixed`, the
+default replies; and
 `prompts.default.alert.dependabot`, `.code-scanning`, and `.secret-scanning`, the default prompt for
 each kind of security alert.
 `prompts.seeded` and `prompts.seededSlots` (JSON lists) record the starters the library was given
-and the situations it filled once. `DefaultSlot` names the fifteen defaults (`DefaultSlots`: the
+and the situations it filled once. `DefaultSlot` names the seventeen defaults (`DefaultSlots`: the
 kinds', the situations', the replies' under their `ReplySlot` names, then the kinds of alert's,
 `alert_dependabot`, `alert_code_scanning`, and `alert_secret_scanning`), a situation's under its
 launcher `Situation`'s name, and `DefaultSlot.fits` says what each takes.
@@ -238,7 +239,7 @@ and whether the data was a sample.
 
 ## The starters (`starters.go`, `starters_major.go`, `starters_routines.go`, `starters_repo.go`, `starters_alert.go`)
 
-`Starters()` lists the 23 a build ships, in the order `Seed` adds them, each a `Starter` with its
+`Starters()` lists the 25 a build ships, in the order `Seed` adds them, each a `Starter` with its
 key (its copy's `starter_key`), title, nickname, applies-to, text, and settings:
 
 - `builtStarters`, the launcher's and the sheets': `review-pr`, `work-on-issue`, `quick-look` (set
@@ -251,7 +252,9 @@ key (its copy's `starter_key`), title, nickname, applies-to, text, and settings:
   which closes it; and `fix-pr`, Fix (`starters_fix.go`: out of plan mode, in a worktree), the review
   requested situation's starter, which reviews a pull request and fixes what it finds at its head,
   one commit per issue, showing its list as a GitHub task list under `fixlist.Marker` after each
-  fix, and pushes once with `fixPush` (below);
+  fix, and pushes once with `fixPush` (below), and its two replies, `reply-fix-started`, the comment
+  a fix pass tells the author with, and `reply-approve-fixed`, the approval once its fixes are
+  pushed;
 - `routineStarters`, the ones Autopilot's templates run: `heal-dependabot-pr`, `address-review`,
   `resolve-conflicts`, `rerun-failed-jobs` (`haiku` at `low` effort), and `reply-needs-repro`, a
   comment reply for issues;
@@ -259,9 +262,10 @@ key (its copy's `starter_key`), title, nickname, applies-to, text, and settings:
 - `alertStarters`: `fix-security-alert`, `fix-code-scanning-alert`, and `remove-leaked-secret`, out
   of plan mode in a worktree (below).
 
-That is seventeen agent prompts and six replies. A starter reply's `Slot` is the default it becomes
-while that slot has none: LGTM `approve`, Update OK `approve_bots`, Needs changes
-`request_changes`, Question `comment`, and Nudge `nudge`; Needs repro fills none.
+That is seventeen agent prompts and eight replies. A starter reply's `Slot` is the default it
+becomes while that slot has none: LGTM `approve`, Update OK `approve_bots`, Needs changes
+`request_changes`, Question `comment`, Nudge `nudge`, Fix started `fix_started`, and Fixed, LGTM
+`approve_fixed`; Needs repro fills none.
 
 The agent starters for items pass an item's address and title, never its body, start with a word,
 and tell the agent to treat the item's words as information; the two for repositories name no item's

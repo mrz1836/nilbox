@@ -147,8 +147,8 @@ func TestALaunchOfFixRecordsItsPass(t *testing.T) {
 		SessionID: testSessionID, ItemID: h.trustedPR, Repo: got.Repo, Number: 7,
 		Head: "abcdef0123456789abcdef0123456789abcdef01",
 		Dir:  worktreeOf(WorktreeRequest{Clone: h.clone, Kind: item.KindPR, Number: 7}), Writes: true,
-		Own: true, At: fixedNow(),
-	}, got, "octo-user's own pull request, at the head the inbox read")
+		Tell: true, Own: true, At: fixedNow(),
+	}, got, "octo-user's own pull request, at the head the inbox read, told as the settings say")
 	assert.Equal(t, "acme-org/example-repo", got.Repo.String())
 	assert.Equal(t, testSessionID, res.SessionID)
 
@@ -162,4 +162,59 @@ func TestALaunchOfFixRecordsItsPass(t *testing.T) {
 	_, _ = outside.launch(t, LaunchRequest{ItemID: outside.outsidePR, PromptID: outside.promptID(t, "Fix")})
 	require.Len(t, outsidePasses.passes, 1)
 	assert.False(t, outsidePasses.passes[0].Writes, "an outside contributor's pass only plans")
+	assert.False(t, outsidePasses.passes[0].Tell, "and tells no one the user didn't tick the box for")
+}
+
+// TestAFixLaunchTellsTheAuthorAsAsked checks a fix pass's launch asks to tell the author as
+// the user chose at launch, else as the settings say on a teammate's pull request, never on
+// an outside contributor's the user didn't tick the box for, and never for a routine.
+func TestAFixLaunchTellsTheAuthorAsAsked(t *testing.T) {
+	t.Parallel()
+
+	no, yes := false, true
+
+	for _, tt := range []struct {
+		name    string
+		setting bool
+		req     func(h *launchHarness) LaunchRequest
+		want    bool
+	}{
+		{name: "the settings' yes", setting: true, want: true, req: func(h *launchHarness) LaunchRequest {
+			return LaunchRequest{ItemID: h.trustedPR}
+		}},
+		{name: "the settings' no", req: func(h *launchHarness) LaunchRequest { return LaunchRequest{ItemID: h.trustedPR} }},
+		{name: "the box unticked", setting: true, req: func(h *launchHarness) LaunchRequest {
+			return LaunchRequest{ItemID: h.trustedPR, TellAuthor: &no}
+		}},
+		{name: "the box ticked", want: true, req: func(h *launchHarness) LaunchRequest {
+			return LaunchRequest{ItemID: h.trustedPR, TellAuthor: &yes}
+		}},
+		{name: "an outside contributor's, by the settings", setting: true, req: func(h *launchHarness) LaunchRequest {
+			return LaunchRequest{ItemID: h.outsidePR, FullAccessOverride: true}
+		}},
+		{name: "an outside contributor's, ticked", want: true, req: func(h *launchHarness) LaunchRequest {
+			return LaunchRequest{ItemID: h.outsidePR, FullAccessOverride: true, TellAuthor: &yes}
+		}},
+		{name: "a routine's", setting: true, req: func(h *launchHarness) LaunchRequest {
+			return LaunchRequest{ItemID: h.trustedPR, TellAuthor: &yes, Routine: &RoutineLaunch{Name: "Fix teammates"}}
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newLaunchHarness(t)
+			_, err := h.settings.SetFixTellAuthor(t.Context(), tt.setting)
+			require.NoError(t, err)
+
+			passes := &fakePasses{}
+			h.cfg.Passes = passes
+
+			req := tt.req(h)
+			req.PromptID = h.promptID(t, "Fix")
+			_, _ = h.launch(t, req)
+
+			require.Len(t, passes.passes, 1)
+			assert.Equal(t, tt.want, passes.passes[0].Tell)
+		})
+	}
 }

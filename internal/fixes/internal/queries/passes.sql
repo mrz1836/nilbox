@@ -16,7 +16,7 @@ WHERE item_id = sqlc.arg(item_id) AND session_id <> sqlc.arg(session_id) AND clo
 -- ListOpenPasses returns every pass the app still follows, oldest first.
 SELECT session_id, follow_id, item_id, owner, name, number, tell, launch_head, worktree, list_items, listed, listed_at,
     seen_message, read_at, pushed, comment_id, comment_url, commented_at, section, written, written_at, problem,
-    problem_at, launched_at, ended_at, closed_at
+    retry_at, launched_at, ended_at, closed_at
 FROM fix_passes
 WHERE closed_at IS NULL
 ORDER BY launched_at, session_id;
@@ -26,7 +26,7 @@ ORDER BY launched_at, session_id;
 -- after a time, newest first.
 SELECT session_id, follow_id, item_id, owner, name, number, tell, launch_head, worktree, list_items, listed, listed_at,
     seen_message, read_at, pushed, comment_id, comment_url, commented_at, section, written, written_at, problem,
-    problem_at, launched_at, ended_at, closed_at
+    retry_at, launched_at, ended_at, closed_at
 FROM fix_passes
 WHERE closed_at IS NULL OR launched_at >= sqlc.arg(since)
 ORDER BY launched_at DESC, session_id DESC;
@@ -35,7 +35,7 @@ ORDER BY launched_at DESC, session_id DESC;
 -- GetPass returns one pass, by its launch's session.
 SELECT session_id, follow_id, item_id, owner, name, number, tell, launch_head, worktree, list_items, listed, listed_at,
     seen_message, read_at, pushed, comment_id, comment_url, commented_at, section, written, written_at, problem,
-    problem_at, launched_at, ended_at, closed_at
+    retry_at, launched_at, ended_at, closed_at
 FROM fix_passes
 WHERE session_id = ?;
 
@@ -92,13 +92,14 @@ WHERE session_id = sqlc.arg(session_id);
 -- write that went through clears the problem the one before left.
 UPDATE fix_passes
 SET section = sqlc.arg(section), written = sqlc.arg(written), written_at = sqlc.narg(written_at), problem = '',
-    problem_at = NULL
+    retry_at = NULL
 WHERE session_id = sqlc.arg(session_id);
 
 -- name: SetProblem :exec
--- SetProblem records why a pass's last write to GitHub failed, at problem_at, or clears it.
+-- SetProblem records why a pass's last write to GitHub failed, and when the app tries it
+-- again on its own, retry_at, NULL for only on the user's click.
 UPDATE fix_passes
-SET problem = sqlc.arg(problem), problem_at = sqlc.narg(problem_at)
+SET problem = sqlc.arg(problem), retry_at = sqlc.narg(retry_at)
 WHERE session_id = sqlc.arg(session_id);
 
 -- name: PruneClosedBefore :execrows

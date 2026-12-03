@@ -403,9 +403,40 @@ to fix**), its tooltip lists the issues, and once the session ends its pill says
 of **Findings**. Here, the latest session's checklist shows with whether the fixes are pushed,
 which Nilbox works out from the worktree and the head its last read of the pull request found.
 **Use as review comment** puts the checklist into your review without the hidden line the agent
-wrote above it. Finishing is one **Approve** once you're happy with the fixes; under a branch rule
-that requires approval of the most recent push, your approval doesn't count for your own push, so
-ask another reviewer there.
+wrote above it. Finishing is one **Approve** once you're happy with the fixes, which starts from
+your **Fixed, LGTM** reply once a pass fixed something and pushed it (a bot's pull request keeps
+its own default); under a branch rule that requires approval of the most recent push, your
+approval doesn't count for your own push, so ask another reviewer there.
+
+### Telling the author
+
+The agent posts nothing on GitHub: telling the author is Nilbox's, and only when you ask. A fix
+launch on a teammate's pull request asks to, unless you untick **Tell the author on GitHub** in its
+launch options or turn off **Settings → Reviewing → Fixes → Tell the author when a fix starts**
+(on to start with). An outside contributor's pull request is told only when you tick the box,
+which waits for **Use profile permissions for this item**, since without it the agent pushes
+nothing. A bot's pull request, and your own, are never told, and neither is a pass whose list
+holds only what the author has to decide: **Use as review comment** with **Request changes** is
+for that.
+
+Once the agent shows its list and starts fixing, Nilbox posts one comment, your **Fix started**
+reply (none, if you chose no default for it, and then only the checklist is written), and adds a
+section at the end of the description, under a divider, between hidden markers: **Fixes from
+review**, a task list GitHub counts ("0 of 3 tasks" in its lists). It never touches the author's
+own text. When the session stops working with its fixes pushed, it writes the section again with
+the fixed issues ticked, at most once a minute; nothing is ticked on GitHub before the push. A
+description edit notifies no one, so the author hears of the fix twice: the comment, and your
+approval. If the author takes the section out, or edits its markers by hand, Nilbox writes it no
+more.
+
+Here, under the checklist, Nilbox says what it told the author, with **View comment**. A launch
+that didn't ask offers **Tell the author**, which tells them now. A write that failed shows why,
+with **Retry**, and is tried again a minute later on its own, unless GitHub refused it for what it
+is (you can't edit the description, or the pull request closed), which only **Retry** tries again.
+Telling costs the comment, and one GraphQL point to read the description right before each of its
+edits, so about five points and requests a pass; the budget gauge counts them as **Fixes**. The
+card stays read through Nilbox's own writes, and a snoozed pull request doesn't wake for its
+comment.
 
 ## Safe by construction
 

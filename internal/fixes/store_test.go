@@ -29,7 +29,7 @@ func TestRecordStartsAPassAndClosesTheOlderOnItsPullRequest(t *testing.T) {
 	p := r.pass(t, testSession)
 	assert.Equal(t, Pass{
 		SessionID: testSession, FollowID: testSession, ItemID: testItem, Repo: "acme-org/example-repo", Number: 7,
-		Items: p.Items, Open: true, LaunchedAt: "2026-12-01T09:00:00Z",
+		Items: p.Items, Tell: TellAsk, Open: true, LaunchedAt: "2026-12-01T09:00:00Z",
 	}, p)
 
 	later := started(at().Add(time.Hour))

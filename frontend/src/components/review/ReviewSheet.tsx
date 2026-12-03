@@ -1,6 +1,7 @@
-import { Activity, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Activity, use, useId, useLayoutEffect, useRef, useState } from 'react'
 
 import { commitsSinceAnchor } from '../../lib/commits'
+import { fixedAndPushed, fixOf } from '../../lib/fixes'
 import { refText } from '../../lib/format'
 import { ignoreKey, type IgnoredWorkflows } from '../../lib/ignoredWorkflows'
 import { PicturesContext, reviewPictureLogins, usePictures } from '../../lib/pictures'
@@ -41,6 +42,7 @@ import {
 import type { AssigneeReads } from '../AssigneePicker'
 import { Description } from '../conversation/Description'
 import { Timeline } from '../conversation/Timeline'
+import { FixesContext } from '../card/FixChip'
 import { buttonClass } from '../controls'
 import { ErrorBanner } from '../ErrorBanner'
 import { CommentIcon, CommitIcon, DocumentIcon } from '../icons'
@@ -200,6 +202,7 @@ export function ReviewSheet({
 }: ReviewSheetProps) {
   const titleId = useId()
   const tabsId = useId()
+  const fixes = use(FixesContext)
   const loaded = useReview(id, ignoreKey(ignoring?.names), cardKey(item))
   const review = loaded.review
   // mark is how what the sheet read of the checks, the held runs, and the conversation stands
@@ -452,7 +455,10 @@ export function ReviewSheet({
   }
 
   const selected = review === null ? '' : selectedAction(review, draft.action)
-  const reply = useReplyBody(id, review?.isBot ?? item?.authorIsBot ?? false, draft, selected)
+  // fixed: the newest fix pass on the pull request fixed something and pushed it, so its
+  // approval starts from the default for pull requests you fixed.
+  const fixed = item !== undefined && fixedAndPushed(fixOf(fixes, item.repo, item.number))
+  const reply = useReplyBody(id, review?.isBot ?? item?.authorIsBot ?? false, fixed, draft, selected)
 
   // quoting is what a quote writes to: the pull request shown, its drafts, and the review's
   // text, as the sheet last rendered. quote, made once, reads it, so the conversation's

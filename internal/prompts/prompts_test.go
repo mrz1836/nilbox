@@ -185,9 +185,9 @@ func TestSeed(t *testing.T) {
 	ctx := t.Context()
 
 	assert.Equal(t, []string{
-		"Address review", "Audit major update", "Fix", "Fix checks", "Fix dep security", "Heal Dependabot PR", "LGTM",
-		"Needs changes", "Needs repro", "Nudge", "Question", "Quick look", "Re-review", "Re-run failed jobs",
-		"Resolve conflicts", "Review", "Update OK", "Upgrade deps", "Upgrade majors too", "Work on it",
+		"Address review", "Audit major update", "Fix", "Fix checks", "Fix dep security", "Fix started", "Fixed, LGTM",
+		"Heal Dependabot PR", "LGTM", "Needs changes", "Needs repro", "Nudge", "Question", "Quick look", "Re-review",
+		"Re-run failed jobs", "Resolve conflicts", "Review", "Update OK", "Upgrade deps", "Upgrade majors too", "Work on it",
 	}, nicknames(t, s))
 
 	review, work := byNickname(t, s, "Review"), byNickname(t, s, "Work on it")
@@ -204,7 +204,8 @@ func TestSeed(t *testing.T) {
 		ReviewRequested: byNickname(t, s, "Fix").ID, Rereview: byNickname(t, s, "Re-review").ID, Replies: ReplyDefaults{
 			Approve: byNickname(t, s, "LGTM").ID, ApproveBots: byNickname(t, s, "Update OK").ID,
 			RequestChanges: byNickname(t, s, "Needs changes").ID, Comment: byNickname(t, s, "Question").ID,
-			Nudge: byNickname(t, s, "Nudge").ID,
+			Nudge: byNickname(t, s, "Nudge").ID, FixStarted: byNickname(t, s, "Fix started").ID,
+			ApproveFixed: byNickname(t, s, "Fixed, LGTM").ID,
 		},
 	}, defaults)
 
@@ -219,9 +220,10 @@ func TestSeed(t *testing.T) {
 	require.NoError(t, s.Delete(ctx, quick.ID))
 	require.NoError(t, Seed(ctx, s.store))
 	assert.Equal(t, []string{
-		"Address review", "Audit major update", "Fix", "Fix checks", "Fix dep security", "Heal Dependabot PR", "LGTM",
-		"Needs changes", "Needs repro", "Nudge", "Question", "Re-review", "Re-run failed jobs", "Resolve conflicts",
-		"Review", "Update OK", "Upgrade deps", "Upgrade majors too", "Work on it",
+		"Address review", "Audit major update", "Fix", "Fix checks", "Fix dep security", "Fix started", "Fixed, LGTM",
+		"Heal Dependabot PR", "LGTM", "Needs changes", "Needs repro", "Nudge", "Question", "Re-review",
+		"Re-run failed jobs", "Resolve conflicts", "Review", "Update OK", "Upgrade deps", "Upgrade majors too",
+		"Work on it",
 	}, nicknames(t, s))
 }
 

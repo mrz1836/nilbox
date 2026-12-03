@@ -115,6 +115,7 @@ func TestPrefDefaults(t *testing.T) {
 		MergeBots:           []string{},
 		MergeMethod:         DefaultMergeMethod,
 		NudgeAfterHours:     DefaultNudgeAfterHours,
+		FixTellAuthor:       DefaultFixTellAuthor,
 		ReviewTab:           DefaultReviewTab,
 		NotificationsTab:    DefaultNotificationsTab,
 		ConversationOrder:   DefaultConversationOrder,
@@ -340,6 +341,7 @@ func TestSettersPersist(t *testing.T) {
 		MergeBots:           []string{"acme-org-automerge"},
 		MergeMethod:         DefaultMergeMethod,
 		NudgeAfterHours:     DefaultNudgeAfterHours,
+		FixTellAuthor:       DefaultFixTellAuthor,
 		ReviewTab:           DefaultReviewTab,
 		NotificationsTab:    DefaultNotificationsTab,
 		ConversationOrder:   DefaultConversationOrder,
@@ -479,6 +481,7 @@ func TestGetFallsBackOnBadStoredValues(t *testing.T) {
 	setPref(t, db, KeyToastSeconds, "61")
 	setPref(t, db, KeyNudgeAfterHours, "721")
 	setPref(t, db, KeyNudgeSnooze, "maybe")
+	setPref(t, db, KeyFixTellAuthor, "sometimes")
 	setPref(t, db, KeyBypassOwn, "maybe")
 	setPref(t, db, KeyCelebrations, "fireworks")
 	setPref(t, db, snooze.PrefWakeReviews, "sometimes")
@@ -758,6 +761,10 @@ func TestSettersReturnTheStoredSettings(t *testing.T) {
 		{
 			"nudge snooze", func() (Settings, error) { return svc.SetNudgeSnooze(ctx, true) },
 			func(s Settings) any { return s.NudgeSnooze }, true,
+		},
+		{
+			"fix tell author", func() (Settings, error) { return svc.SetFixTellAuthor(ctx, false) },
+			func(s Settings) any { return s.FixTellAuthor }, false,
 		},
 		{
 			"bypass own", func() (Settings, error) { return svc.SetBypassOwn(ctx, true) },

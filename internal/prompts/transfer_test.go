@@ -205,8 +205,8 @@ func TestExportWritesTheWholeLibrary(t *testing.T) {
 
 	n, err := s.Export(t.Context(), path, nil)
 	require.NoError(t, err)
-	assert.Equal(t, ExportResult{Prompts: 14, Replies: 6}, n,
-		"the starters are fourteen agent prompts, two of them for repositories, and six replies")
+	assert.Equal(t, ExportResult{Prompts: 14, Replies: 8}, n,
+		"the starters are fourteen agent prompts, two of them for repositories, and eight replies")
 
 	got, err := readBundleFile(path)
 	require.NoError(t, err)
@@ -217,7 +217,7 @@ func TestExportWritesTheWholeLibrary(t *testing.T) {
 		PR: "Review", Issue: "Work on it", ChecksFailing: "Fix checks", Conflicts: "Resolve conflicts",
 		ChangesRequested: "Address review", ReviewRequested: "Fix", Rereview: "Re-review", Replies: map[ReplySlot]string{
 			SlotApprove: "LGTM", SlotApproveBots: "Update OK", SlotRequestChanges: "Needs changes", SlotComment: "Question",
-			SlotNudge: "Nudge",
+			SlotNudge: "Nudge", SlotFixStarted: "Fix started", SlotApproveFixed: "Fixed, LGTM",
 		},
 	}
 
@@ -233,7 +233,7 @@ func TestExportWritesTheWholeLibrary(t *testing.T) {
 		StarterReplyLGTM, StarterReplyUpdateOK, StarterReplyNeedsChanges, StarterReplyQuestion,
 		StarterFixDependencySecurity, StarterRereview, StarterHealDependabot, StarterAddressReview, StarterResolveConflicts,
 		StarterRerunFailedJobs, StarterReplyNeedsRepro, StarterReplyNudge, StarterDepsMinor, StarterDepsMajor,
-		StarterAuditMajorUpdate, StarterFixPR,
+		StarterAuditMajorUpdate, StarterFixPR, StarterReplyFixStarted, StarterReplyApproveFixed,
 	}, got.StartersAdded)
 	assert.Equal(t, []string{"checks_failing", "conflicts", "changes_requested", "review_requested", "rereview"},
 		got.SlotsSeeded, "the situations' slots the library filled travel with it")
@@ -752,8 +752,8 @@ func TestRestoreBringsBackTheLibraryFromTheDatabaseSetAside(t *testing.T) {
 
 	require.NoError(t, Seed(t.Context(), s.store))
 	assert.ElementsMatch(t, []string{
-		"Address review", "Audit major update", "Fix", "Fix dep security", "Heal Dependabot PR", "LGTM", "Needs changes",
-		"Needs repro", "Nudge", "Question", "Quick look", "Re-review",
+		"Address review", "Audit major update", "Fix", "Fix dep security", "Fix started", "Fixed, LGTM",
+		"Heal Dependabot PR", "LGTM", "Needs changes", "Needs repro", "Nudge", "Question", "Quick look", "Re-review",
 		"Re-run failed jobs", "Resolve conflicts", "Review", "Security", "Update OK", "Upgrade deps", "Upgrade majors too",
 		"Work on it",
 	}, nicknames(t, s), "the deleted starter stays deleted")

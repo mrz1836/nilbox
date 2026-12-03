@@ -30,7 +30,9 @@
 -- the description: '' before it wrote one, 'written', 'removed' once the author took it out,
 -- or 'damaged' once its markers no longer read as one section; the app writes no more once
 -- it is removed or damaged. written is the section as the app last wrote it, at written_at.
--- problem is why the last write failed, at problem_at, '' and NULL once one succeeds.
+-- problem is why the last write failed, '' once one succeeds, and retry_at when the app
+-- tries it again on its own: NULL for a refusal trying again won't change, which only the
+-- user's click tries again.
 --
 -- launched_at is when the launch started it, ended_at when its session last ended, NULL
 -- while one runs, and closed_at when the app stopped following it: a later pass on the same
@@ -58,7 +60,7 @@ CREATE TABLE fix_passes (
     written      TEXT     NOT NULL DEFAULT '',
     written_at   DATETIME,
     problem      TEXT     NOT NULL DEFAULT '',
-    problem_at   DATETIME,
+    retry_at     DATETIME,
     launched_at  DATETIME NOT NULL,
     ended_at     DATETIME,
     closed_at    DATETIME

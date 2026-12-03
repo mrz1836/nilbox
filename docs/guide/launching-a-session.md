@@ -40,6 +40,17 @@ Either one costs that session the **Needs approval** and **Needs input** states 
 which then says it runs outside Codex's app server. Your own `--config` flags in a profile's
 extra flags cost the same.
 
+## Telling a fix's author
+
+A fix prompt, such as **Fix**, adds **Tell the author on GitHub** to the launch options of a
+person's pull request you didn't open: Nilbox then comments once the agent starts fixing, and keeps
+its checklist at the end of the description, ticked once the fixes are pushed (see [Telling the
+author](reviewing-a-pull-request.md#telling-the-author)). It starts from **Settings → Reviewing →
+Fixes → Tell the author when a fix starts** on a teammate's pull request, and a launch without the
+options, as the card's button makes, follows that setting too. An outside contributor's starts
+unticked, and waits for **Use profile permissions for this item**. It is this launch's alone, never
+saved as a launch default, and a routine's launch never tells anyone.
+
 ## API keys
 
 An agent runs on its profile's own sign-in, the one you made with `claude auth login` or `codex

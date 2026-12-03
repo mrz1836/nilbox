@@ -3,9 +3,9 @@ import { createContext } from 'react'
 import type { CardDensity } from '../platform'
 
 // Card preferences: how the inbox's cards look, as Settings → Cards stores them
-// (internal/settings' cards.* keys), and when they offer a nudge and how one starts, as
-// Settings → Reviewing does (review.nudgeAfterHours, review.nudgeSnooze). Both lists'
-// cards follow them.
+// (internal/settings' cards.* keys), when they offer a nudge and how one starts, as
+// Settings → Reviewing does (review.nudgeAfterHours, review.nudgeSnooze), and whether a fix
+// pass's launch tells the author (review.fixTellAuthor). Both lists' cards follow them.
 
 // CardPrefs are the cards' settings, each a primitive, so App builds the value from them
 // alone and a save of the settings that leaves them as they were makes no new value, and
@@ -26,6 +26,9 @@ export interface CardPrefs {
   // nudgeSnooze is Snooze after a nudge: whether the Nudge dialog starts with its Then
   // snooze box ticked.
   nudgeSnooze: boolean
+  // fixTellAuthor is Tell the author when a fix starts: whether a fix prompt's launch
+  // options start with Tell the author on GitHub ticked, on a teammate's pull request.
+  fixTellAuthor: boolean
 }
 
 // defaultCardPrefs are a fresh install's, the backend's defaults.
@@ -35,6 +38,7 @@ export const defaultCardPrefs: CardPrefs = {
   unread: true,
   nudgeAfterHours: 24,
   nudgeSnooze: false,
+  fixTellAuthor: true,
 }
 
 // CardPrefsContext gives the cards their settings. The window provides it from the

@@ -867,6 +867,7 @@ export type AgentSession = Omit<NonNullLists<sessions.Session>, 'kind'> & { kind
 export type FixPass = NonNullLists<fixes.Pass>
 export type FixItem = fixlist.Item
 export type FixNoticeState = fixes.NoticeState
+export type FixTell = fixes.Tell
 export type SessionWords = NonNullLists<sessions.Words>
 export type SessionUsage = NonNullLists<sessions.Usage>
 export type SessionsSnapshot = Omit<NonNullLists<sessions.Snapshot>, 'sessions'> & { sessions: AgentSession[] }
@@ -1063,8 +1064,10 @@ export const resolveRepoLaunches: (req: RepoTargetsRequest) => CancellablePromis
 export type TakeOverRequest = launcher.TakeOverRequest
 
 // listFixes reads the fix passes the app follows, and those launched in the last week,
-// newest first: each one's list as its agent last showed it, read on this Mac.
-export const listFixes: () => CancellablePromise<FixPass[]> = narrow(fixes.Service).Recent
+// newest first: each one's list as its agent last showed it, read on this Mac. tellFixAuthor
+// tells the author of a pass's pull request on GitHub now, at the user's click: its comment,
+// then its checklist in the description; it is Retry too, after a write that failed.
+export const { Recent: listFixes, TellAuthor: tellFixAuthor } = narrow(fixes.Service)
 
 const sessionsService = narrow(sessions.Service)
 
@@ -1246,6 +1249,7 @@ export const {
   SetBypassOwn: setBypassOwn,
   SetNudgeAfterHours: setNudgeAfterHours,
   SetNudgeSnooze: setNudgeSnooze,
+  SetFixTellAuthor: setFixTellAuthor,
   SetIntegrationEnabled: setIntegrationEnabled,
   SetIntegrationPath: setIntegrationPath,
   SetRunsIn: setRunsIn,

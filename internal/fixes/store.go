@@ -3,6 +3,7 @@ package fixes
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -19,14 +20,6 @@ const (
 	listedNone    = ""
 	listedItems   = "items"
 	listedNothing = "nothing"
-)
-
-// What the app knows of its section in a pull request's description (record.section).
-const (
-	sectionNone    = ""
-	sectionWritten = "written"
-	sectionRemoved = "removed"
-	sectionDamaged = "damaged"
 )
 
 // record is one pass as the store holds it.
@@ -53,12 +46,12 @@ type record struct {
 	CommentURL  string
 	CommentedAt time.Time
 
-	Section   string
+	Section   Section
 	Written   string
 	WrittenAt time.Time
 
-	Problem   string
-	ProblemAt time.Time
+	Problem string
+	RetryAt time.Time
 
 	LaunchedAt time.Time
 	EndedAt    time.Time
@@ -73,7 +66,75 @@ func (r record) list() fixlist.List {
 // stopped reports a pass whose section the author removed, or whose markers are damaged:
 // the app writes no more.
 func (r record) stopped() bool {
-	return r.Section == sectionRemoved || r.Section == sectionDamaged
+	return r.Section == SectionRemoved || r.Section == SectionDamaged
+}
+
+// started reports a pass whose author the app began telling: its comment is posted, or its
+// section reached the description.
+func (r record) started() bool {
+	return r.CommentID != 0 || r.Section != SectionNone
+}
+
+// mayTell reports a pass that may still write to GitHub: one whose launch may tell, still
+// followed, whose section the author kept, and whose agent listed something to fix.
+func (r record) mayTell() bool {
+	return r.Tell != TellNever && !r.stopped() && r.ClosedAt.IsZero() && r.list().ToFix()
+}
+
+// next returns r's next telling, and whether it would change anything on GitHub: the
+// comment, unless the app began telling already, and the section as it stands now, each
+// fixed issue ticked once the fixes are pushed, which changes nothing when it is what the
+// app last wrote.
+func (r record) next() (Telling, bool) {
+	t := Telling{Comment: !r.started(), Section: fixlist.RenderSection(r.Items, r.Pushed), Append: r.Section == SectionNone}
+
+	return t, t.Comment || t.Append || t.Section != r.Written
+}
+
+// dueTell returns the telling of r's author due on its own, with nobody's click, how long
+// until it is due, and false when none is:
+//
+//   - the first, once the agent works on its list, the sign it started fixing, when the
+//     user asked at launch (TellAuto);
+//   - the section's write, once the comment is posted but the section isn't;
+//   - the section's rewrite, once the session stopped working with its fixes pushed, so
+//     the description never ticks an issue before its fix is on GitHub.
+//
+// A write that failed is tried again RetryAfter later, whatever the session does, never
+// after a refusal (a click tries that again), and the section is written at most once every
+// WriteEvery.
+func (r record) dueTell(working bool, now time.Time) (Telling, time.Duration, bool) {
+	t, changes := r.next()
+	if !changes || !r.tellsOnItsOwn(working) {
+		return Telling{}, 0, false
+	}
+
+	wait := r.RetryAt.Sub(now)
+	if r.Section == SectionWritten {
+		wait = max(wait, r.WrittenAt.Add(WriteEvery).Sub(now))
+	}
+
+	return t, max(wait, 0), true
+}
+
+// tellsOnItsOwn reports whether r's next telling is the follower's to make, its session
+// working or not (see dueTell): a write that failed for what may change, and otherwise the
+// first once the agent works on its list for a pass told at launch, the section after a
+// comment that posted without it, and a rewrite once the session stopped with its fixes
+// pushed.
+func (r record) tellsOnItsOwn(working bool) bool {
+	switch {
+	case !r.mayTell():
+		return false
+	case r.Problem != "":
+		return !r.RetryAt.IsZero()
+	case !r.started():
+		return r.Tell == TellAuto && working
+	case r.Section == SectionWritten:
+		return !working && r.Pushed
+	default:
+		return true
+	}
 }
 
 // pass is r as the window shows it.
@@ -85,7 +146,7 @@ func (r record) pass() Pass {
 		SessionID: r.SessionID, FollowID: r.FollowID, ItemID: r.ItemID, Repo: r.Repo.String(), Number: r.Number,
 		Items: textutil.NonNil(r.Items), Fixed: fixed, Total: total, ForAuthor: forAuthor,
 		Listed: list.Found, Nothing: list.Nothing(), Pushed: r.Pushed, Text: list.Text(),
-		Notice: r.notice(), CanTell: r.canTell(), Open: r.ClosedAt.IsZero(),
+		Tell: r.Tell, Notice: r.notice(), CanTell: r.canTell(), Open: r.ClosedAt.IsZero(),
 		LaunchedAt: clock.Format(r.LaunchedAt), EndedAt: clock.Format(r.EndedAt),
 	}
 
@@ -98,7 +159,7 @@ func (r record) pass() Pass {
 
 // notice is what the author has been told.
 func (r record) notice() Notice {
-	n := Notice{CommentURL: r.CommentURL, InBody: r.Section == sectionWritten, Problem: r.Problem}
+	n := Notice{CommentURL: r.CommentURL, InBody: r.Section == SectionWritten, Problem: r.Problem}
 
 	switch {
 	case r.stopped():
@@ -113,13 +174,48 @@ func (r record) notice() Notice {
 // told reports a pass whose author the app told: its comment is posted, or its section is
 // in the description.
 func (r record) told() bool {
-	return r.CommentID != 0 || r.Section == sectionWritten
+	return r.CommentID != 0 || r.Section == SectionWritten
 }
 
-// canTell reports a pass a click may tell the author of now: one that may tell, whose
-// agent listed something to fix, not told yet, and still followed.
+// canTell reports a pass a click may tell the author of now: one that may still tell,
+// either not told yet, or whose last write failed.
 func (r record) canTell() bool {
-	return r.Tell != TellNever && r.list().ToFix() && !r.told() && !r.stopped() && r.ClosedAt.IsZero()
+	return r.mayTell() && (!r.told() || r.Problem != "")
+}
+
+// applied returns r with what a telling left (o): the comment GitHub posted, what became of
+// the section, and the problem, with when it is tried again (see Store.told).
+func (r record) applied(o outcome) record {
+	if o.told.CommentID != 0 {
+		r.CommentID, r.CommentURL, r.CommentedAt = o.told.CommentID, o.told.CommentURL, o.told.CommentedAt
+	}
+
+	if o.told.Section != SectionNone {
+		r.Section = o.told.Section
+	}
+
+	if o.told.Section == SectionWritten {
+		r.Written, r.WrittenAt = o.written, o.at
+	}
+
+	r.Problem, r.RetryAt = o.problem, o.retryAt
+
+	return r
+}
+
+// outcome is what one telling of a pass left, as the store records it.
+type outcome struct {
+	// told is what GitHub made of it, and at when it was made.
+	told Told
+	at   time.Time
+
+	// written is the section as the telling wrote it, when it did (told.Section).
+	written string
+
+	// problem says why it failed, "" when it didn't, and retryAt when the app tries it
+	// again on its own, zero for only on a click.
+	problem string
+	retryAt time.Time
 }
 
 // Store reads and writes the fix passes, the fix_passes table this package owns.
@@ -156,6 +252,73 @@ func (s *Store) insert(ctx context.Context, started Started) error {
 	}
 
 	return nil
+}
+
+// get returns the pass whose launch started the session with id, or ErrNotFound.
+func (s *Store) get(ctx context.Context, id string) (record, error) {
+	row, err := s.q.GetPass(ctx, id)
+
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return record{}, fmt.Errorf("%w: %s", ErrNotFound, id)
+	case err != nil:
+		return record{}, fmt.Errorf("read the fix pass: %w", err)
+	}
+
+	return fromRow(row)
+}
+
+// told records what a telling of the pass id, which stood as was before it, left (see
+// record.applied), in one transaction.
+func (s *Store) told(ctx context.Context, id string, was record, o outcome) error {
+	after := was.applied(o)
+
+	err := store.InTx(ctx, s.db, func(tx *sql.Tx) error {
+		q := s.q.WithTx(tx)
+
+		if err := setTold(ctx, q, id, after, o.told); err != nil {
+			return err
+		}
+
+		return q.SetProblem(ctx, queries.SetProblemParams{
+			Problem: after.Problem, RetryAt: timeOrNil(after.RetryAt), SessionID: id,
+		})
+	})
+	if err != nil {
+		return fmt.Errorf("record the telling of the fix pass's author: %w", err)
+	}
+
+	return nil
+}
+
+// setTold stores, with q, the comment GitHub posted for the pass id, and what became of its
+// section, as told reports them, from after, the pass with them.
+func setTold(ctx context.Context, q *queries.Queries, id string, after record, told Told) error {
+	if told.CommentID != 0 {
+		err := q.SetCommented(ctx, queries.SetCommentedParams{
+			CommentID: after.CommentID, CommentURL: after.CommentURL, CommentedAt: timeOrNil(after.CommentedAt), SessionID: id,
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	if told.Section == SectionNone {
+		return nil
+	}
+
+	return q.SetSection(ctx, queries.SetSectionParams{
+		Section: string(after.Section), Written: after.Written, WrittenAt: timeOrNil(after.WrittenAt), SessionID: id,
+	})
+}
+
+// timeOrNil is t in UTC for a nullable column, nil for the zero time.
+func timeOrNil(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+
+	return new(t.UTC())
 }
 
 // open returns every pass the app still follows, oldest first.
@@ -279,8 +442,8 @@ func fromRow(row queries.FixPass) (record, error) {
 		LaunchHead: row.LaunchHead, Worktree: row.Worktree, Items: textutil.NonNil(items), Listed: row.Listed,
 		ListedAt: store.Deref(row.ListedAt), SeenMessage: row.SeenMessage, ReadAt: store.Deref(row.ReadAt),
 		Pushed: row.Pushed, CommentID: row.CommentID, CommentURL: row.CommentURL,
-		CommentedAt: store.Deref(row.CommentedAt), Section: row.Section, Written: row.Written,
-		WrittenAt: store.Deref(row.WrittenAt), Problem: row.Problem, ProblemAt: store.Deref(row.ProblemAt),
+		CommentedAt: store.Deref(row.CommentedAt), Section: Section(row.Section), Written: row.Written,
+		WrittenAt: store.Deref(row.WrittenAt), Problem: row.Problem, RetryAt: store.Deref(row.RetryAt),
 		LaunchedAt: row.LaunchedAt, EndedAt: store.Deref(row.EndedAt), ClosedAt: store.Deref(row.ClosedAt),
 	}, nil
 }

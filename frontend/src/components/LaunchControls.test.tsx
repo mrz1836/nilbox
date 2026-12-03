@@ -61,6 +61,7 @@ const defaultRequest = {
   worktree: null,
   fast: null,
   fullAccessOverride: false,
+  tellAuthor: null,
   confirmed: '',
   alongside: '',
 }

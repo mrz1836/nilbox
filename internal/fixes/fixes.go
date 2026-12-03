@@ -15,11 +15,20 @@
 // folder's head, or has it as an ancestor. The window reads the passes (Service.Recent) for
 // the cards' counts and the review sheet's checklist.
 //
-// The package reads the sessions, the inbox's pull requests, and the clone only through the
-// interfaces it declares (Sessions, Pulls, Git), which core adapts.
+// A pass tells its pull request's author on GitHub only when the user asked: at launch
+// (TellAuto), when the agent starts fixing, or on a click (Service.TellAuthor). Telling is
+// one comment, then the app's own section at the end of the description, a task list GitHub
+// counts, which the app rewrites with the fixed issues ticked once the fixes are pushed and
+// the session stops working. The agent writes nothing on GitHub; the app does, through the
+// GitHub the app gives it, which holds the inbox's footing for every write.
+//
+// The package reads the sessions, the inbox's pull requests, and the clone, and writes to
+// GitHub, only through the interfaces it declares (Sessions, Pulls, Git, GitHub), which
+// core adapts.
 package fixes
 
 import (
+	"errors"
 	"time"
 
 	"github.com/mrz1836/nilbox/internal/fixlist"
@@ -44,6 +53,27 @@ const (
 	// KeepPerItem how many of an item's closed passes are kept, the newest.
 	KeepClosed  = 30 * 24 * time.Hour
 	KeepPerItem = 20
+
+	// RetryAfter is how long after a write to GitHub failed the app tries it again on its
+	// own, unless trying again won't change it (ErrRefused).
+	RetryAfter = time.Minute
+
+	// WriteEvery is the least time between two writes of a pass's section.
+	WriteEvery = time.Minute
+)
+
+var (
+	// ErrNotFound is returned for a pass no launch recorded.
+	ErrNotFound = errors.New("no such fix pass")
+
+	// ErrNotTellable is returned for a click that tells the author of a pass that can't
+	// tell them now (see Pass.CanTell).
+	ErrNotTellable = errors.New("the fix pass can't tell its pull request's author now")
+
+	// ErrRefused marks a telling that trying again won't change: the pull request is
+	// closed or gone, the user may not edit its description, or the description would be
+	// too long. The app tries it again only on the user's click.
+	ErrRefused = errors.New("the telling was refused")
 )
 
 // Tell is how a pass may tell its pull request's author on GitHub.
@@ -60,6 +90,23 @@ const (
 	// TellNever never tells: a pass that couldn't push, as one that only plans, or a pass on
 	// a bot's pull request or the user's own.
 	TellNever Tell = "never"
+)
+
+// Section is what the app knows of its section in a pull request's description.
+type Section string
+
+// What the app knows of its section.
+const (
+	// SectionNone is a section the app hasn't written yet.
+	SectionNone Section = ""
+
+	// SectionWritten is a section the app wrote, as the pass last wrote it.
+	SectionWritten Section = "written"
+
+	// SectionRemoved is a section the author took out of the description, and
+	// SectionDamaged one whose markers no longer read as one section: the app writes no more.
+	SectionRemoved Section = "removed"
+	SectionDamaged Section = "damaged"
 )
 
 // NoticeState is what the app has told a pass's pull request's author.
@@ -152,8 +199,10 @@ type Pass struct {
 	// Text is the list as markdown without its marker, for a person to paste into a review.
 	Text string `json:"text"`
 
-	// Notice is what the author has been told, and CanTell reports that a click may tell
-	// them now.
+	// Tell is how the pass may tell the author, Notice what they have been told, and
+	// CanTell reports that a click may tell them now: the first time, or again after a
+	// write that failed (Service.TellAuthor).
+	Tell    Tell   `json:"tell"`
 	Notice  Notice `json:"notice"`
 	CanTell bool   `json:"canTell"`
 
@@ -178,4 +227,31 @@ type Notice struct {
 
 	// Problem says why the last write failed, or "".
 	Problem string `json:"problem"`
+}
+
+// Telling is one telling of a pass's pull request's author on GitHub.
+type Telling struct {
+	// Comment asks for the comment that tells the author the user is fixing their pull
+	// request, as the user's fix-started reply fills it in, before the section: none when
+	// the user chose no such reply.
+	Comment bool
+
+	// Section is the app's section of the description, as fixlist.RenderSection makes it.
+	// Append reports the pass's first write: a description without a section gets it after
+	// the author's text, while a later write that finds none finds the author removed it.
+	Section string
+	Append  bool
+}
+
+// Told is what a telling made happen on GitHub.
+type Told struct {
+	// CommentID and CommentURL are the comment GitHub posted, at CommentedAt; zero when
+	// none was.
+	CommentID   int64
+	CommentURL  string
+	CommentedAt time.Time
+
+	// Section is what became of the section: written, or found removed or damaged, which
+	// writes nothing; SectionNone when the telling never reached it.
+	Section Section
 }

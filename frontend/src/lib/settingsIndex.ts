@@ -406,6 +406,14 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
       keywords: ['nudge', 'snooze', 'then snooze', 'until the author responds', 'set aside'],
     },
     {
+      label: 'Fixes',
+      keywords: ['fix', 'fix pass', 'fix instead of review', 'review requested', 'checklist', 'task list'],
+    },
+    {
+      label: 'Tell the author when a fix starts',
+      keywords: ['fix', 'tell the author', 'comment', 'description', 'checklist', 'task list', 'fixed', 'notify'],
+    },
+    {
       label: 'Ignored workflows',
       keywords: [
         'held runs',

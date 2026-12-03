@@ -47,6 +47,8 @@ const (
 	prefReplyRequestChanges = "prompts.default.reply.request_changes"
 	prefReplyComment        = "prompts.default.reply.comment"
 	prefReplyNudge          = "prompts.default.reply.nudge"
+	prefReplyFixStarted     = "prompts.default.reply.fix_started"
+	prefReplyApproveFixed   = "prompts.default.reply.approve.fixed"
 
 	// The default prompt IDs for security alerts, one per AlertKind.
 	prefAlertDependabot     = "prompts.default.alert.dependabot"
@@ -81,6 +83,10 @@ func replyPrefKey(slot ReplySlot) string {
 		return prefReplyComment
 	case SlotNudge:
 		return prefReplyNudge
+	case SlotFixStarted:
+		return prefReplyFixStarted
+	case SlotApproveFixed:
+		return prefReplyApproveFixed
 	default:
 		return prefReplyApprove
 	}
@@ -101,7 +107,8 @@ func situationPrefKey(slot DefaultSlot) string {
 	case DefaultSlotRereview:
 		return prefDefaultRereview
 	case DefaultSlotPR, DefaultSlotIssue, DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges,
-		DefaultSlotComment, DefaultSlotNudge, DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning,
+		DefaultSlotComment, DefaultSlotNudge, DefaultSlotFixStarted, DefaultSlotApproveFixed,
+		DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning,
 		DefaultSlotAlertSecretScanning:
 		return prefDefaultChecksFailing
 	default:
@@ -572,7 +579,8 @@ func (s *Store) storedReplies(ctx context.Context) (ReplyDefaults, error) {
 
 	return ReplyDefaults{
 		Approve: ids[SlotApprove], ApproveBots: ids[SlotApproveBots], RequestChanges: ids[SlotRequestChanges],
-		Comment: ids[SlotComment], Nudge: ids[SlotNudge],
+		Comment: ids[SlotComment], Nudge: ids[SlotNudge], FixStarted: ids[SlotFixStarted],
+		ApproveFixed: ids[SlotApproveFixed],
 	}, nil
 }
 
@@ -742,7 +750,8 @@ func pickReplies(all []Prompt, stored ReplyDefaults) ReplyDefaults {
 
 	return ReplyDefaults{
 		Approve: keep(SlotApprove), ApproveBots: keep(SlotApproveBots), RequestChanges: keep(SlotRequestChanges),
-		Comment: keep(SlotComment), Nudge: keep(SlotNudge),
+		Comment: keep(SlotComment), Nudge: keep(SlotNudge), FixStarted: keep(SlotFixStarted),
+		ApproveFixed: keep(SlotApproveFixed),
 	}
 }
 

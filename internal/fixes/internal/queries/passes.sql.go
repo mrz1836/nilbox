@@ -66,7 +66,7 @@ func (q *Queries) EndPass(ctx context.Context, arg EndPassParams) error {
 const getPass = `-- name: GetPass :one
 SELECT session_id, follow_id, item_id, owner, name, number, tell, launch_head, worktree, list_items, listed, listed_at,
     seen_message, read_at, pushed, comment_id, comment_url, commented_at, section, written, written_at, problem,
-    problem_at, launched_at, ended_at, closed_at
+    retry_at, launched_at, ended_at, closed_at
 FROM fix_passes
 WHERE session_id = ?
 `
@@ -98,7 +98,7 @@ func (q *Queries) GetPass(ctx context.Context, sessionID string) (FixPass, error
 		&i.Written,
 		&i.WrittenAt,
 		&i.Problem,
-		&i.ProblemAt,
+		&i.RetryAt,
 		&i.LaunchedAt,
 		&i.EndedAt,
 		&i.ClosedAt,
@@ -146,7 +146,7 @@ func (q *Queries) InsertPass(ctx context.Context, arg InsertPassParams) error {
 const listOpenPasses = `-- name: ListOpenPasses :many
 SELECT session_id, follow_id, item_id, owner, name, number, tell, launch_head, worktree, list_items, listed, listed_at,
     seen_message, read_at, pushed, comment_id, comment_url, commented_at, section, written, written_at, problem,
-    problem_at, launched_at, ended_at, closed_at
+    retry_at, launched_at, ended_at, closed_at
 FROM fix_passes
 WHERE closed_at IS NULL
 ORDER BY launched_at, session_id
@@ -185,7 +185,7 @@ func (q *Queries) ListOpenPasses(ctx context.Context) ([]FixPass, error) {
 			&i.Written,
 			&i.WrittenAt,
 			&i.Problem,
-			&i.ProblemAt,
+			&i.RetryAt,
 			&i.LaunchedAt,
 			&i.EndedAt,
 			&i.ClosedAt,
@@ -206,7 +206,7 @@ func (q *Queries) ListOpenPasses(ctx context.Context) ([]FixPass, error) {
 const listRecentPasses = `-- name: ListRecentPasses :many
 SELECT session_id, follow_id, item_id, owner, name, number, tell, launch_head, worktree, list_items, listed, listed_at,
     seen_message, read_at, pushed, comment_id, comment_url, commented_at, section, written, written_at, problem,
-    problem_at, launched_at, ended_at, closed_at
+    retry_at, launched_at, ended_at, closed_at
 FROM fix_passes
 WHERE closed_at IS NULL OR launched_at >= ?1
 ORDER BY launched_at DESC, session_id DESC
@@ -246,7 +246,7 @@ func (q *Queries) ListRecentPasses(ctx context.Context, since time.Time) ([]FixP
 			&i.Written,
 			&i.WrittenAt,
 			&i.Problem,
-			&i.ProblemAt,
+			&i.RetryAt,
 			&i.LaunchedAt,
 			&i.EndedAt,
 			&i.ClosedAt,
@@ -369,19 +369,20 @@ func (q *Queries) SetList(ctx context.Context, arg SetListParams) error {
 
 const setProblem = `-- name: SetProblem :exec
 UPDATE fix_passes
-SET problem = ?1, problem_at = ?2
+SET problem = ?1, retry_at = ?2
 WHERE session_id = ?3
 `
 
 type SetProblemParams struct {
 	Problem   string
-	ProblemAt *time.Time
+	RetryAt   *time.Time
 	SessionID string
 }
 
-// SetProblem records why a pass's last write to GitHub failed, at problem_at, or clears it.
+// SetProblem records why a pass's last write to GitHub failed, and when the app tries it
+// again on its own, retry_at, NULL for only on the user's click.
 func (q *Queries) SetProblem(ctx context.Context, arg SetProblemParams) error {
-	_, err := q.db.ExecContext(ctx, setProblem, arg.Problem, arg.ProblemAt, arg.SessionID)
+	_, err := q.db.ExecContext(ctx, setProblem, arg.Problem, arg.RetryAt, arg.SessionID)
 	return err
 }
 
@@ -425,7 +426,7 @@ func (q *Queries) SetRead(ctx context.Context, arg SetReadParams) error {
 const setSection = `-- name: SetSection :exec
 UPDATE fix_passes
 SET section = ?1, written = ?2, written_at = ?3, problem = '',
-    problem_at = NULL
+    retry_at = NULL
 WHERE session_id = ?4
 `
 

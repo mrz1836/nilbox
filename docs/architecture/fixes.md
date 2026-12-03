@@ -56,9 +56,11 @@ key), the pull request, the head it started at (the one whose files it checked, 
 the folder the session runs in, whether the session may change files (`!agent.Access.Plans()`,
 from the access `BuildPlan` keeps on the plan), and whether the author is a bot or the user. That
 gives the pass's `Tell`: `never` for a pass that only plans, a bot's pull request, or the user's
-own; `auto` when the user asked at launch; `ask` otherwise. Recording a pass closes the older open
-passes on the same pull request in the same transaction: the newest is the one its card shows. A
-resume or a take-over records nothing: the follower carries the pass on.
+own; `auto` when the launch asked (`LaunchRequest.TellAuthor`, which nil leaves to the settings'
+`review.fixTellAuthor` on a teammate's pull request and to no one on an outside contributor's,
+`tellAuthor`, and which a routine's launch never asks); `ask` otherwise. Recording a pass closes
+the older open passes on the same pull request in the same transaction: the newest is the one its
+card shows. A resume or a take-over records nothing: the follower carries the pass on.
 
 ## Following it (`Follower`)
 
@@ -87,9 +89,41 @@ session ended. Each pass, in `Service.followPass`:
    watch has the inbox read the pull request again once the branch moves. A folder that can't be
    read, as once its worktree is cleaned up, leaves what was known.
 4. A session that ended is recorded once, and its pass closed a day later when nothing resumed it.
+5. A telling of the author due on its own (`record.dueTell`, below).
 
 A round that changed anything emits one `event.FixesUpdated` ("fixes:updated"). The store keeps a
 closed pass 30 days, and each item's newest 20 closed ones.
+
+## Telling the author (`GitHub`, `Service.TellAuthor`)
+
+A pass writes to GitHub only through the `GitHub` it is given, core's `fixGitHub`, and only when
+the user asked: at launch (`TellAuto`), or with the review sheet's Tell the author
+(`Service.TellAuthor`, bound, which is its Retry too). A telling (`Telling`) is the comment, the
+user's `fix_started` reply filled in for the pull request (none when they chose no default), until
+the app began telling, then the section (`fixlist.RenderSection`, its fixed issues ticked only
+while `Pushed`), appended after the author's text on the pass's first write (`Append`) and only
+replaced after. `fixGitHub.Tell` runs under the inbox's `Actor.Tell`, the inbox's footing for a
+write: the item's lock, a token of the shown account (`checkViewer`), and an open pull request,
+listed or not, since an approval takes it out of Review requested. It posts the comment, then
+reads the description right before writing it (`FetchPullBody`, one GraphQL point), finds the
+section (`fixlist.Find`), and edits it (`EditPullBody`) only when it would change: a later write
+that finds none reports the section `removed`, and damaged markers `damaged`, and either stops the
+pass's writes for good (`NoticeStopped`). A token GitHub refuses is borrowed again, and the try
+that follows repeats no step the first made, so the comment is never posted twice. Every request
+carries `github.PurposeFixes`, the budget gauge's Fixes share. The inbox records the writes as
+the user's own (`recordTold`, one transaction): the comment counts among the item's comments
+(`CountOwnComment`) and in a running snooze's baseline, every other key kept, so it wakes nothing,
+and an item the user had seen stays read past the later of now and GitHub's stamps (`KeepSeen`).
+
+`record.dueTell` decides a telling on its own: the first once the agent works with something to
+fix on its list (`fixlist.List.ToFix`) for a `TellAuto` pass; the section after a comment that
+posted without it; and a rewrite once the session stopped working with its fixes pushed and the
+section would change, at most once every `WriteEvery` (a minute). A failed telling stores its
+problem: tried again `RetryAfter` (a minute) later on its own, whatever the session does, unless
+it wraps `ErrRefused` (a pull request closed or gone, a description the user can't edit or that
+would be too long, a write GitHub refused for what it is, `github.IsRefused`), which only a click
+tries again (`retry_at` NULL). One telling runs at a time (`tellMu`), each reading its pass fresh
+(`Store.get`), so the follower and a click never both post a comment.
 
 ## What the window reads (`Service.Recent`)
 
@@ -102,4 +136,11 @@ each pull request's newest pass, by repository and number, in `FixesContext`: th
 chip's words (`rowFix`), a plain string, so a pass that changes renders only its row; an ended
 session's pill says what its pass fixed (`FixWords`) in place of Findings; and the review sheet's
 `AgentVerdict` shows the checklist of the latest session's pass, which Use as review comment puts
-into the review as `Text`, so the marker never reaches GitHub.
+into the review as `Text`, so the marker never reaches GitHub, and under it what the app told the
+author (`FixNotice`): the comment's link, the problem with Retry, or Tell the author while
+`CanTell`. A pass that fixed something and pushed it (`fixedAndPushed`) has the sheet's approval
+start from the `approve_fixed` reply (`review.ReplyList.DefaultFixed`, `fallbackOf`), a bot's pull
+request keeping its own. The launch options offer Tell the author on GitHub for a fix prompt
+(`Prompt.FixPass`) on a person's pull request the user didn't open, from `CardPrefs.fixTellAuthor`
+on a teammate's, waiting on the outside-contributor override on an outside contributor's, and never
+saved as a default (`savableChoices`).

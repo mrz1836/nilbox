@@ -101,9 +101,11 @@ export interface Pass {
     "text": string;
 
     /**
-     * Notice is what the author has been told, and CanTell reports that a click may tell
-     * them now.
+     * Tell is how the pass may tell the author, Notice what they have been told, and
+     * CanTell reports that a click may tell them now: the first time, or again after a
+     * write that failed (Service.TellAuthor).
      */
+    "tell": Tell;
     "notice": Notice;
     "canTell": boolean;
 
@@ -119,3 +121,31 @@ export interface Pass {
     "launchedAt": string;
     "endedAt": string;
 }
+
+/**
+ * Tell is how a pass may tell its pull request's author on GitHub.
+ */
+export type Tell = "auto" | "ask" | "never";
+
+/**
+ * The values of Tell, by the names of their Go constants.
+ */
+export const Tell = {
+    /**
+     * How a pass may tell the author.
+     *
+     * TellAuto tells the author once the agent starts fixing: the user asked at launch.
+     */
+    TellAuto: "auto",
+
+    /**
+     * TellAsk tells the author only when the user clicks to.
+     */
+    TellAsk: "ask",
+
+    /**
+     * TellNever never tells: a pass that couldn't push, as one that only plans, or a pass on
+     * a bot's pull request or the user's own.
+     */
+    TellNever: "never",
+} as const;

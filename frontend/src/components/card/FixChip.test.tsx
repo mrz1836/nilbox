@@ -8,7 +8,18 @@ import { itemFixes } from '../../lib/fixes'
 import type { LaunchOptions } from '../../lib/launch'
 import type { FixPass, InboxItem } from '../../platform'
 import { at, renderAt } from '../../test/clock'
-import { agents, agentSession, details, fixPass, item, itemResolution, profile, prompts } from '../../test/fixtures'
+import {
+  agents,
+  agentSession,
+  details,
+  fixPass,
+  item,
+  itemResolution,
+  profile,
+  prompt,
+  prompts,
+} from '../../test/fixtures'
+import { platform } from '../../test/platform'
 import { ItemRow } from '../ItemRow'
 import { LaunchControls } from '../LaunchControls'
 import { AgentVerdict } from '../review/AgentVerdict'
@@ -165,5 +176,149 @@ describe('AgentVerdict of a fix pass', () => {
 
     expect(screen.getByText('The change looks good.')).toBeInTheDocument()
     expect(screen.queryByText('Fixed 1 of 3')).not.toBeInTheDocument()
+  })
+})
+
+describe('AgentVerdict telling the author of a fix pass', () => {
+  const session = agentSession({ state: 'ended', lastMessage: 'start of the message' })
+  const verdict = (pass: FixPass) => {
+    renderAt(withFixes([pass], <AgentVerdict sessions={[session]} agents={agents()} onUse={vi.fn()} />))
+
+    return within(screen.getByRole('region', { name: 'Agent verdict' }))
+  }
+
+  it('offers to tell the author, and asks the app to', async () => {
+    const shown = verdict(fixPass())
+
+    await userEvent.click(shown.getByRole('button', { name: 'Tell the author' }))
+
+    expect(platform.tellFixAuthor).toHaveBeenCalledExactlyOnceWith(fixPass().sessionId)
+  })
+
+  it('says it told the author, and links the comment', async () => {
+    const url = 'https://github.com/acme-org/example-repo/pull/7#issuecomment-9'
+    const shown = verdict(
+      fixPass({ notice: { state: 'told', commentUrl: url, inBody: true, problem: '' }, canTell: false }),
+    )
+
+    expect(shown.getByText('Told the author · checklist in the description')).toBeInTheDocument()
+    expect(shown.queryByRole('button', { name: 'Tell the author' })).not.toBeInTheDocument()
+
+    await userEvent.click(shown.getByRole('button', { name: 'View comment ↗' }))
+
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(url)
+  })
+
+  it('says why its last write failed, with Retry', async () => {
+    const problem = 'Your account can’t edit the description of acme-org/example-repo#7.'
+    const shown = verdict(fixPass({ notice: { state: '', commentUrl: '', inBody: false, problem } }))
+
+    expect(shown.getByRole('alert')).toHaveTextContent(problem)
+
+    await userEvent.click(shown.getByRole('button', { name: 'Retry' }))
+
+    expect(platform.tellFixAuthor).toHaveBeenCalledOnce()
+  })
+
+  it('shows a click GitHub refused', async () => {
+    platform.tellFixAuthor.mockRejectedValue(new Error('GitHub could not be reached.'))
+    const shown = verdict(fixPass())
+
+    await userEvent.click(shown.getByRole('button', { name: 'Tell the author' }))
+
+    expect(await shown.findByRole('alert')).toHaveTextContent('GitHub could not be reached.')
+    expect(shown.getByRole('button', { name: 'Retry' })).toBeEnabled()
+  })
+
+  it('says it writes no more once the author took the checklist out, and offers nothing', () => {
+    const shown = verdict(
+      fixPass({ notice: { state: 'stopped', commentUrl: '', inBody: false, problem: '' }, canTell: false }),
+    )
+
+    expect(shown.getByText(/no longer updated/)).toBeInTheDocument()
+    expect(shown.queryByRole('button', { name: /Tell the author|Retry/ })).not.toBeInTheDocument()
+  })
+
+  it('says nothing for a pass that may not tell, as on a bot’s pull request', () => {
+    const shown = verdict(fixPass({ tell: 'never', canTell: false }))
+
+    expect(shown.queryByText(/Told the author/)).not.toBeInTheDocument()
+    expect(shown.queryByRole('button', { name: 'Tell the author' })).not.toBeInTheDocument()
+  })
+})
+
+describe('the launch options’ Tell the author', () => {
+  // withFix is the prompt library with the Fix starter in it.
+  const withFix = [
+    ...prompts(),
+    prompt({ id: 9, name: 'Review and fix a pull request', nickname: 'Fix', fixPass: true }),
+  ]
+
+  // options renders the launch controls of it with the library holding Fix, opens the
+  // launch options, and chooses Fix.
+  async function options(it: InboxItem) {
+    renderPlain(
+      <LaunchControls item={it} resolution={itemResolution({ trusted: it.trusted })} {...launch} prompts={withFix} />,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: /^Launch options/ }))
+
+    const menu = within(await screen.findByRole('dialog', { name: 'Launch options' }))
+    const select = menu.getByRole('combobox', { name: 'Prompt' })
+    await userEvent.selectOptions(select, within(select).getByRole('option', { name: /^Fix$/ }))
+
+    return menu
+  }
+
+  it('starts from the settings on a teammate’s pull request, and sends the user’s choice', async () => {
+    const menu = await options(asked())
+    const tell = menu.getByRole('checkbox', { name: /^Tell the author on GitHub/ })
+
+    expect(tell).toBeChecked()
+    expect(tell.closest('label')).toHaveTextContent('Settings')
+
+    await userEvent.click(tell)
+    await userEvent.click(menu.getByRole('button', { name: 'Open in Claude' }))
+
+    expect(platform.launch).toHaveBeenCalledWith(expect.objectContaining({ promptId: 9, tellAuthor: false }))
+  })
+
+  it('waits on the override for an outside contributor’s, and starts unticked', async () => {
+    const menu = await options(asked({ trusted: false, trust: 'outside' }))
+    const tell = menu.getByRole('checkbox', { name: /^Tell the author on GitHub/ })
+
+    expect(tell).toBeDisabled()
+    expect(tell).not.toBeChecked()
+
+    await userEvent.click(menu.getByRole('checkbox', { name: 'Use profile permissions for this item' }))
+
+    expect(tell).toBeEnabled()
+    expect(tell).not.toBeChecked()
+
+    await userEvent.click(tell)
+    await userEvent.click(menu.getByRole('button', { name: 'Open in Claude' }))
+
+    expect(platform.launch).toHaveBeenCalledWith(
+      expect.objectContaining({ fullAccessOverride: true, tellAuthor: true }),
+    )
+  })
+
+  it('isn’t offered for the user’s own pull request, a bot’s, or a prompt that fixes nothing', async () => {
+    const own = await options(asked({ authored: true }))
+    expect(own.queryByRole('checkbox', { name: /^Tell the author on GitHub/ })).not.toBeInTheDocument()
+  })
+
+  it('isn’t offered for a bot’s pull request', async () => {
+    const bot = await options(asked({ trust: 'bot', authorIsBot: true }))
+    expect(bot.queryByRole('checkbox', { name: /^Tell the author on GitHub/ })).not.toBeInTheDocument()
+  })
+
+  it('isn’t offered for a prompt that fixes nothing', async () => {
+    const menu = await options(asked())
+    const select = menu.getByRole('combobox', { name: 'Prompt' })
+
+    await userEvent.selectOptions(select, within(select).getByRole('option', { name: /^Quick look/ }))
+
+    expect(menu.queryByRole('checkbox', { name: /^Tell the author on GitHub/ })).not.toBeInTheDocument()
   })
 })

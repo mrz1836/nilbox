@@ -48,8 +48,8 @@ func TestSeedRecordsWhatItAddedAndTheDefaults(t *testing.T) {
 	assert.Equal(t, map[string]string{
 		"prompts.seeded": `["review-pr","work-on-issue","quick-look","fix-checks","reply-lgtm","reply-update-ok",` +
 			`"reply-needs-changes","reply-question","fix-dependency-security","re-review","reply-nudge",` +
-			`"audit-major-update","fix-pr","heal-dependabot-pr","address-review","resolve-conflicts","rerun-failed-jobs",` +
-			`"reply-needs-repro","deps-minor","deps-major"]`,
+			`"audit-major-update","fix-pr","reply-fix-started","reply-approve-fixed","heal-dependabot-pr",` +
+			`"address-review","resolve-conflicts","rerun-failed-jobs","reply-needs-repro","deps-minor","deps-major"]`,
 		"prompts.seededSlots": `["checks_failing","conflicts","changes_requested","review_requested",` +
 			`"rereview"]`,
 		"prompts.default.pr":                    strconv.FormatInt(review.ID, 10),
@@ -64,6 +64,8 @@ func TestSeedRecordsWhatItAddedAndTheDefaults(t *testing.T) {
 		"prompts.default.reply.request_changes": id("Needs changes"),
 		"prompts.default.reply.comment":         id("Question"),
 		"prompts.default.reply.nudge":           id("Nudge"),
+		"prompts.default.reply.fix_started":     id("Fix started"),
+		"prompts.default.reply.approve.fixed":   id("Fixed, LGTM"),
 	}, promptPrefs(t, db))
 }
 
@@ -609,7 +611,8 @@ func TestLibraryHoldsEveryPromptAndTheDefaults(t *testing.T) {
 		Conflicts: idOf(t, s, "Resolve conflicts"), ChangesRequested: idOf(t, s, "Address review"),
 		ReviewRequested: idOf(t, s, "Fix"), Rereview: idOf(t, s, "Re-review"), Replies: ReplyDefaults{
 			Approve: idOf(t, s, "LGTM"), ApproveBots: idOf(t, s, "Update OK"), RequestChanges: idOf(t, s, "Needs changes"),
-			Comment: idOf(t, s, "Question"), Nudge: idOf(t, s, "Nudge"),
+			Comment: idOf(t, s, "Question"), Nudge: idOf(t, s, "Nudge"), FixStarted: idOf(t, s, "Fix started"),
+			ApproveFixed: idOf(t, s, "Fixed, LGTM"),
 		},
 	}, lib.Defaults)
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { agentSession, fixPass } from '../test/fixtures'
-import { fixedAndPushed, fixKey, fixOf, fixTitle, fixWords, itemFixes, noFixes, sessionFix } from './fixes'
+import { fixedAndPushed, fixKey, fixOf, fixTitle, fixWords, itemFixes, noFixes, noticeWords, sessionFix } from './fixes'
 
 describe('itemFixes', () => {
   it('keeps each pull request’s newest pass, by repository and number', () => {
@@ -73,5 +73,18 @@ describe('fixedAndPushed', () => {
     expect(fixedAndPushed(fixPass({ pushed: false }))).toBe(false)
     expect(fixedAndPushed(fixPass({ fixed: 0 }))).toBe(false)
     expect(fixedAndPushed(undefined)).toBe(false)
+  })
+})
+
+describe('noticeWords', () => {
+  it('says what the author was told on GitHub, and nothing before', () => {
+    const told = (inBody: boolean) => fixPass({ notice: { state: 'told', commentUrl: '', inBody, problem: '' } })
+
+    expect(noticeWords(fixPass())).toBe('')
+    expect(noticeWords(told(true))).toBe('Told the author · checklist in the description')
+    expect(noticeWords(told(false))).toBe('Told the author')
+    expect(noticeWords(fixPass({ notice: { state: 'stopped', commentUrl: '', inBody: false, problem: '' } }))).toMatch(
+      /no longer updated/,
+    )
   })
 })

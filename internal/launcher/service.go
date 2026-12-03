@@ -83,6 +83,10 @@ type LaunchSettings struct {
 	// APIKeys says, per agent, whether an API key in the environment may sign it in; an
 	// agent with no entry, or false, runs on the profile's own sign-in (see AgentEnv).
 	APIKeys map[agent.ID]bool
+
+	// FixTellAuthor has a fix pass tell its pull request's author on GitHub when its launch
+	// names no choice (LaunchRequest.TellAuthor).
+	FixTellAuthor bool
 }
 
 // SettingsReader reads the launch settings as they are now, so every launch sees the
@@ -270,6 +274,12 @@ type LaunchRequest struct {
 	// FullAccessOverride lifts the outside-contributor restriction for this launch only.
 	// The profile's own plan and permission settings still apply.
 	FullAccessOverride bool `json:"fullAccessOverride"`
+
+	// TellAuthor has a fix pass tell its pull request's author on GitHub, or not: the
+	// comment once the agent starts fixing, and the checklist in the description. nil
+	// follows the settings (LaunchSettings.FixTellAuthor) on a teammate's pull request, and
+	// tells an outside contributor nothing. A launch of any other prompt ignores it.
+	TellAuthor *bool `json:"tellAuthor"`
 
 	// Confirmed is the Key of a Hold the user confirmed: the launch goes ahead if it
 	// would be held back for exactly that reason again, and is held back otherwise.
@@ -675,6 +685,10 @@ type planned struct {
 	// which the fix is recorded under; nil and "" for any other launch.
 	alert    *prompts.Alert
 	alertKey string
+
+	// tell reports a launch that asks a fix pass to tell the pull request's author on
+	// GitHub (tellAuthor).
+	tell bool
 }
 
 // worktreeName is the item's worktree name, or a repository's launch's, as planned or as
@@ -822,8 +836,24 @@ func (s *Service) plan(ctx context.Context, req LaunchRequest, mode planMode, re
 
 	data := withRoutine(row.promptData(w.policy, p.startBranch(), profile.Name, "", p.check), req.Routine)
 	p.prompt, err = s.fillIn(ctx, withOverride(data, override), prompt.Nickname, tmpl, p)
+	p.tell = tellAuthor(req, w.settings.FixTellAuthor, data.OutsideContributor)
 
 	return p, err
+}
+
+// tellAuthor reports whether the launch req asks a fix pass to tell the pull request's
+// author on GitHub: the user's own choice, else setting on a teammate's pull request. An
+// outside contributor's is told only when the user ticked the box, and a routine's launch
+// never tells: nobody asked.
+func tellAuthor(req LaunchRequest, setting, outside bool) bool {
+	switch {
+	case req.Routine != nil:
+		return false
+	case req.TellAuthor != nil:
+		return *req.TellAuthor
+	default:
+		return setting && !outside
+	}
 }
 
 // place works out where and how a launch runs: the terminal driver, the clone, the

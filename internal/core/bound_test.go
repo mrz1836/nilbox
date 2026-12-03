@@ -562,6 +562,9 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		"settings.Service.SetNudgeSnooze": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.SetNudgeSnooze(ctx, true)
 		},
+		"settings.Service.SetFixTellAuthor": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Settings.SetFixTellAuthor(ctx, false)
+		},
 		"settings.Service.SetIntegrationEnabled": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.SetIntegrationEnabled(ctx, integrationprefs.MageX, integrationprefs.SwitchOff)
 		},
@@ -1183,6 +1186,7 @@ func unreachedBound() map[string]string {
 		"inbox.Service.Unassign":            "edits GitHub; its snapshot is built as Snapshot's",
 		"inbox.Service.RemoveReviewRequest": "edits GitHub; its snapshot is built as Snapshot's",
 		"inbox.Service.Nudge":               "edits GitHub; its snapshot is built as Snapshot's",
+		"fixes.Service.TellAuthor":          "edits GitHub; its pass is built as Recent's",
 		"inbox.Service.NoteNudges":          "needs the account GitHub signed in, which the fixture stores none of; its snapshot is built as Snapshot's",
 		"inbox.Service.CheckFiles":          "reads GitHub; nil for an item whose files are not checked",
 		"inbox.Service.StoredFiles":         "nil for an item whose files are not checked",

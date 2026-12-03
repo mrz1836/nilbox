@@ -700,4 +700,10 @@ type ReplyList struct {
 	// Nudge is the comment reply a nudge of a pull request's author starts with, among the
 	// comment replies; 0 for none, and for every other review.
 	Nudge int64 `json:"nudge"`
+
+	// DefaultFixed is the reply an approval of a pull request starts with once a fix pass
+	// fixed something on it and pushed it, among the approval replies (a bot's pull request
+	// keeps DefaultBots); 0 for every other review. It falls back to Default when none is
+	// chosen.
+	DefaultFixed int64 `json:"defaultFixed"`
 }

@@ -3,14 +3,23 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
+	"time"
 
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/fixes"
+	"github.com/mrz1836/nilbox/internal/fixlist"
+	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/gitread"
 	"github.com/mrz1836/nilbox/internal/inbox"
+	"github.com/mrz1836/nilbox/internal/item"
 	"github.com/mrz1836/nilbox/internal/launcher"
 	"github.com/mrz1836/nilbox/internal/sessions"
+	"github.com/mrz1836/nilbox/internal/uierr"
 )
+
+// errNoComment is a comment GitHub answered for with nothing to record.
+var errNoComment = errors.New("GitHub posted the comment but sent nothing back")
 
 // fixSessions adapts the sessions' ledger and service to fixes.Sessions: a pass is
 // followed through the sessions the app follows, and reads its list from the agent's own
@@ -77,6 +86,207 @@ func (g fixGit) Head(ctx context.Context, dir string) (string, error) {
 // IsAncestor reports whether oid is of, or an ancestor of it, in dir.
 func (g fixGit) IsAncestor(ctx context.Context, dir, oid, of string) (bool, error) {
 	return g.git.IsAncestor(ctx, dir, oid, of)
+}
+
+// fixClient is what a fix pass's telling asks GitHub: its comment, and its read and edit of
+// the description. The GitHub client is one.
+type fixClient interface {
+	AddComment(ctx context.Context, tok github.Token, ref item.Ref, body string) (*github.Comment, error)
+	FetchPullBody(ctx context.Context, tok github.Token, id string) (*github.PullBody, error)
+	EditPullBody(ctx context.Context, tok github.Token, ref item.Ref, body string) (time.Time, error)
+}
+
+// fixGitHub adapts the inbox's Actor, the GitHub client, and the user's fix-started reply
+// to fixes.GitHub: a pass tells its pull request's author on the inbox's footing (the item's
+// lock, and a token of the account whose inbox is shown), and its requests count as the fix
+// passes' share of the API budget (github.PurposeFixes).
+type fixGitHub struct {
+	actor   *inbox.Actor
+	client  fixClient
+	replies replyFiller
+}
+
+// Tell posts the comment, when telling asks for one and the user chose a fix-started reply,
+// then writes the section into the description as GitHub holds it right before
+// (writeSection), each under the inbox's Actor. A refusal that trying again won't change is
+// fixes.ErrRefused (fixRefused).
+func (g fixGitHub) Tell(ctx context.Context, itemID int64, telling fixes.Telling) (fixes.Told, error) {
+	ctx = github.WithPurpose(ctx, github.PurposeFixes)
+
+	t := &fixTelling{g: g, telling: telling}
+
+	if telling.Comment {
+		var err error
+		if t.comment, err = g.replies.fixStarted(ctx, itemID); err != nil {
+			return fixes.Told{}, err
+		}
+	}
+
+	err := g.actor.Tell(ctx, itemID, t.run)
+
+	return t.told, fixRefused(err)
+}
+
+// fixTelling is one telling under way, which keeps what GitHub made of it across the
+// Actor's tries: a token GitHub refuses is borrowed again, and the try that follows repeats
+// no step the first one made, so the comment is never posted twice.
+type fixTelling struct {
+	g       fixGitHub
+	telling fixes.Telling
+
+	// comment is the comment to post, "" for none.
+	comment string
+
+	// told is what GitHub made of it so far.
+	told fixes.Told
+}
+
+// run makes the steps of the telling no try made yet, with tok, on pr, and reports what
+// GitHub made of them for the inbox to record.
+func (t *fixTelling) run(ctx context.Context, tok github.Token, pr inbox.PullTarget) (inbox.Told, error) {
+	var did inbox.Told
+
+	if t.comment != "" && t.told.CommentID == 0 {
+		posted, err := t.post(ctx, tok, pr)
+		if err != nil {
+			return did, err
+		}
+
+		did.Commented, did.CommentedAt = true, posted.CreatedAt
+	}
+
+	if t.told.Section != fixes.SectionNone {
+		return did, nil
+	}
+
+	written, err := t.g.writeSection(ctx, tok, pr, t.telling)
+	t.told.Section, did.Edited, did.EditedAt = written.section, written.edited, written.at
+
+	return did, err
+}
+
+// post posts the comment on pr, and keeps what GitHub answered.
+func (t *fixTelling) post(ctx context.Context, tok github.Token, pr inbox.PullTarget) (*github.Comment, error) {
+	posted, err := t.g.client.AddComment(ctx, tok, pr.Ref, t.comment)
+
+	switch {
+	case err != nil:
+		return nil, err
+	case posted == nil:
+		return nil, fmt.Errorf("comment on %s: %w", pr.Ref, errNoComment)
+	}
+
+	t.told.CommentID, t.told.CommentURL, t.told.CommentedAt = posted.ID, posted.URL, posted.CreatedAt
+
+	return posted, nil
+}
+
+// sectionWrite is what writeSection made of a section: what became of it, and whether
+// GitHub changed the description, at at (zero when it didn't say).
+type sectionWrite struct {
+	section fixes.Section
+	edited  bool
+	at      time.Time
+}
+
+// writeSection writes telling's section into the description of pr as GitHub holds it
+// right before (one point to read it), in place of the section there, or after the author's
+// text on the pass's first write, with one edit, and none when the description already
+// holds it as it would be. A description whose section the author removed, or whose markers
+// are damaged, is left alone (sectionFound). GitHub takes no version to pin the edit to, so
+// the read right before keeps the window in which an edit of the author's could be lost to
+// milliseconds.
+func (g fixGitHub) writeSection(
+	ctx context.Context, tok github.Token, pr inbox.PullTarget, telling fixes.Telling,
+) (sectionWrite, error) {
+	body, err := g.client.FetchPullBody(ctx, tok, pr.NodeID)
+	if err == nil {
+		err = editRefusal(pr.Ref, body)
+	}
+
+	if err != nil {
+		return sectionWrite{}, err
+	}
+
+	if left, ok := sectionLeft(body.Body, telling.Append); ok {
+		return sectionWrite{section: left}, nil
+	}
+
+	updated, err := fixlist.ReplaceSection(body.Body, telling.Section)
+	if err != nil {
+		return sectionWrite{}, uierr.New(
+			fmt.Sprintf("The description of %s would be longer than GitHub takes with the list in it.", pr.Ref),
+			fmt.Errorf("%w: %w", fixes.ErrRefused, err),
+		)
+	}
+
+	if updated == body.Body {
+		return sectionWrite{section: fixes.SectionWritten}, nil
+	}
+
+	at, err := g.client.EditPullBody(ctx, tok, pr.Ref, updated)
+	if err != nil {
+		return sectionWrite{}, err
+	}
+
+	return sectionWrite{section: fixes.SectionWritten, edited: true, at: at}, nil
+}
+
+// editRefusal says why the description body of the pull request ref can't be edited, as
+// GitHub read it right before (fixes.ErrRefused), or nil when it can.
+func editRefusal(ref item.Ref, body *github.PullBody) error {
+	switch {
+	case body.Gone:
+		return uierr.New(fmt.Sprintf("GitHub could not find %s, or your account cannot see it.", ref), fixes.ErrRefused)
+	case !body.Open:
+		return uierr.New(fmt.Sprintf("%s is no longer open.", ref), fixes.ErrRefused)
+	case !body.CanUpdate:
+		return uierr.New(fmt.Sprintf("Your account can't edit the description of %s.", ref), fixes.ErrRefused)
+	default:
+		return nil
+	}
+}
+
+// sectionLeft reports a description, body, whose section the app leaves alone, and what
+// became of it: damaged markers, or, for a write that isn't the pass's first (appending
+// false), no section, which the author removed.
+func sectionLeft(body string, appending bool) (fixes.Section, bool) {
+	switch fixlist.Find(body) {
+	case fixlist.Damaged:
+		return fixes.SectionDamaged, true
+	case fixlist.Absent:
+		return fixes.SectionRemoved, !appending
+	case fixlist.Present:
+		return fixes.SectionNone, false
+	default:
+		return fixes.SectionNone, false
+	}
+}
+
+// fixRefused marks err as a telling that trying again won't change (fixes.ErrRefused): a
+// pull request the inbox no longer holds, holds merged or closed, or that isn't one, or a
+// write GitHub refused for what it is (github.IsRefused).
+func fixRefused(err error) error {
+	switch {
+	case err == nil || errors.Is(err, fixes.ErrRefused):
+		return err
+	case errors.Is(err, inbox.ErrNotOpen), errors.Is(err, item.ErrNotFound), errors.Is(err, inbox.ErrNotPull),
+		github.IsRefused(err):
+		return fmt.Errorf("%w: %w", fixes.ErrRefused, err)
+	default:
+		return err
+	}
+}
+
+// fixStarted returns the user's fix-started reply filled in for the pull request with
+// itemID, "" when they chose none.
+func (f replyFiller) fixStarted(ctx context.Context, itemID int64) (string, error) {
+	defaults, err := f.store.Defaults(ctx)
+	if err != nil || defaults.Replies.FixStarted == 0 {
+		return "", err
+	}
+
+	return f.fill(ctx, defaults.Replies.FixStarted, itemID)
 }
 
 // launchPasses adapts the fix passes' service to the launcher's PassRecorder. The service

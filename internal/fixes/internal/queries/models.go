@@ -31,7 +31,7 @@ type FixPass struct {
 	Written     string
 	WrittenAt   *time.Time
 	Problem     string
-	ProblemAt   *time.Time
+	RetryAt     *time.Time
 	LaunchedAt  time.Time
 	EndedAt     *time.Time
 	ClosedAt    *time.Time

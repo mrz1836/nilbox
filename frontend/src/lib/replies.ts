@@ -1,8 +1,9 @@
 // Shared wording for review replies: the prompts the review sheet fills in as a review's
 // text. A reply is written for one review (an approval, a request for changes, or a
-// comment) and can be the default reply for it, an approval also for bots' pull
-// requests, and a comment also for a nudge, the comment a card posts to ask the author of
-// a pull request the user requested changes on how it is going. It also lays out the
+// comment) and can be the default reply for it, an approval also for bots' pull requests
+// and for pull requests a fix pass fixed, and a comment also for a nudge, the comment a
+// card posts to ask the author of a pull request the user requested changes on how it is
+// going, and for the comment a fix pass tells the author with. It also lays out the
 // Replies menus they are picked from.
 
 import type { PromptReplyAction, ReplySlot } from '../platform'
@@ -32,6 +33,8 @@ export const replySlotBadges: Readonly<Record<ReplySlot, string>> = {
   request_changes: 'Default for changes',
   comment: 'Default for comments',
   nudge: 'Default for nudges',
+  fix_started: 'Default when a fix starts',
+  approve_fixed: 'Default for fixes',
 }
 
 // replySlotPlaces name what each default reply is the default for, as in "the default
@@ -42,6 +45,8 @@ export const replySlotPlaces: Readonly<Record<ReplySlot, string>> = {
   request_changes: 'requests for changes',
   comment: 'comments',
   nudge: 'nudges',
+  fix_started: 'comments when a fix starts',
+  approve_fixed: 'approvals of pull requests you fixed',
 }
 
 // replySlots lists the defaults a reply written for action can be, in the order the
@@ -49,11 +54,11 @@ export const replySlotPlaces: Readonly<Record<ReplySlot, string>> = {
 export function replySlots(action: PromptReplyAction): ReplySlot[] {
   switch (action) {
     case 'approve':
-      return ['approve', 'approve_bots']
+      return ['approve', 'approve_bots', 'approve_fixed']
     case 'request_changes':
       return ['request_changes']
     case 'comment':
-      return ['comment', 'nudge']
+      return ['comment', 'nudge', 'fix_started']
     default:
       return []
   }

@@ -3,10 +3,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { replyDefaultsText, replyMenuItems, replySlots, replyUsageSummary } from './replies'
 
 describe('replySlots', () => {
-  it('offers an approval both approval defaults, a comment the comments’ and the nudge’s, and the others their own', () => {
-    expect(replySlots('approve')).toEqual(['approve', 'approve_bots'])
+  it('offers an approval the approval defaults, a comment the comments’, the nudge’s, and a fix’s, and the others their own', () => {
+    expect(replySlots('approve')).toEqual(['approve', 'approve_bots', 'approve_fixed'])
     expect(replySlots('request_changes')).toEqual(['request_changes'])
-    expect(replySlots('comment')).toEqual(['comment', 'nudge'])
+    expect(replySlots('comment')).toEqual(['comment', 'nudge', 'fix_started'])
     expect(replySlots('')).toEqual([])
   })
 })
@@ -19,6 +19,8 @@ describe('replyUsageSummary', () => {
     expect(replyUsageSummary(['approve', 'approve_bots'])).toBe(
       'Default for approvals and approvals on bot pull requests',
     )
+    expect(replyUsageSummary(['fix_started'])).toBe('Default for comments when a fix starts')
+    expect(replyUsageSummary(['approve_fixed'])).toBe('Default for approvals of pull requests you fixed')
   })
 
   it('names the defaults for a sentence', () => {

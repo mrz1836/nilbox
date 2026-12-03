@@ -742,6 +742,29 @@ func RateLimited(err error) bool {
 	return ok && (rateLimited(status) || status.RetryAfter > 0)
 }
 
+// IsRefused reports whether err refused a write for what the write is, which sending it
+// again won't change: GitHub could not find the item (404, 410), or wouldn't make the
+// write (403 that isn't a rate limit, 422), or the client refused it before sending
+// (ErrInvalidWrite). A token GitHub refused, a rate limit, a server's failure, and a request
+// that got no answer are none of these: a later try may go through.
+func IsRefused(err error) bool {
+	if errors.Is(err, ErrInvalidWrite) {
+		return true
+	}
+
+	status, ok := errors.AsType[*StatusError](err)
+	if !ok || IsBadCredentials(err) || rateLimited(status) || status.RetryAfter > 0 {
+		return false
+	}
+
+	switch status.StatusCode {
+	case http.StatusForbidden, http.StatusNotFound, http.StatusGone, http.StatusUnprocessableEntity:
+		return true
+	default:
+		return false
+	}
+}
+
 // rateLimited reports an answer that refused a request for GitHub's rate limits rather
 // than for the request itself.
 func rateLimited(status *StatusError) bool {
