@@ -256,8 +256,7 @@ terminal, 2 KB, as scripts of their own), and the settings' search index (19 KB)
 inbox has painted.
 `magex frontend:gate` measures the first paint after its build, prints it, and fails when its
 script or its CSS outgrows its budget (`magefiles/firstpaint.go`: 960 KB, 325 KB gzipped, for
-the script, raised from 950 KB by the inbox's Pinned group, which shows on the inbox's first
-screen: 956,682 bytes, 319,670 gzipped, as the gate measured it on 2026-12-03; 140 KB, 25 KB gzipped, for the CSS), as the build itself fails on any one script
+the script, raised from 950 KB for the inbox's Pinned group; 140 KB, 25 KB gzipped, for the CSS), as the build itself fails on any one script
 over 750 KB (`vite.config.ts`). Its gzipped sizes come from Go's compressor and run about 2%
 above those in Vite's report. Before the shared script, Rolldown put those modules in common
 scripts by which scripts import them and merged into the entry each it could without a cycle,
