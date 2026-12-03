@@ -15,7 +15,7 @@ settings**.
 
 ## Starter prompts
 
-The app adds thirteen starter prompts, each once, besides six [starter replies](#starter-replies):
+The app adds fourteen starter prompts, each once, besides six [starter replies](#starter-replies):
 **Review** (review a pull request), **Work on it** (work on an issue), **Quick look** (a fast read
 of a pull request's diff for blockers only, set to Sonnet at low effort without a worktree), **Fix
 checks** (find and fix a pull request's failing checks, then push the fix), and **Fix dep security**
@@ -32,7 +32,13 @@ its checks never ran, run every check and build itself, then either say it's saf
 the code and push as Fix dep security does, or, for a dependency the repository can't take, post a
 note saying why and tell Dependabot `@dependabot ignore this major version`, which closes the pull
 request; it never approves or merges, only reports on a person's pull request, and starts in a
-worktree at high effort, out of plan mode). Four more are the starters Autopilot's
+worktree at high effort, out of plan mode), and **Fix** (review a pull request and fix what it finds
+on its own branch, rather than ask its author to: it lists the issues as a GitHub task list under a
+hidden marker line, fixes each in a commit of its own, ticking it in the list, leaves one only the
+author can decide unticked, runs the repository's checks, and pushes once as Fix dep security does;
+for a fork's pull request it pushes only when you lift the outside contributor restriction for the
+launch and the author lets maintainers push to the fork, and it posts nothing on GitHub itself; it
+starts in a worktree, out of plan mode). Four more are the starters Autopilot's
 [templates](autopilot/templates-and-quick-setup.md) run: **Heal Dependabot PR** (adapt the code to
 what a dependency update broke, never pinning it back or silencing a check, and push as Fix dep
 security does), **Address review** (work through the changes a review asked for, acting only on
@@ -61,9 +67,10 @@ None dismisses or resolves the alert on GitHub. A
 starter new in a later version is added to your library once, as these were, and a starter whose
 text you never changed takes the new text when a later version changes it, keeping the title and
 settings you gave it. Review and Work on it are the app's first defaults for pull requests and
-issues, and Fix checks, Resolve conflicts, Address review, and Re-review its first prompts for a
-pull request whose checks fail, that conflicts with its base, that a reviewer asked to change, and
-that you're asked to review again (see [Launch defaults](launch-defaults.md)); each of those is
+issues, and Fix checks, Resolve conflicts, Address review, Fix, and Re-review its first prompts for a
+pull request whose checks fail, that conflicts with its base, that a reviewer asked to change, that
+a teammate asks you to review, and that you're asked to review again (see [Launch
+defaults](launch-defaults.md)); each of those is
 filled once, so one you clear, or whose starter you delete, stays as you left it. From then on every
 prompt is yours to change, duplicate, or delete; a deleted starter is not added back. **Reset to
 original** restores a changed starter's title, text, and settings.
@@ -111,10 +118,10 @@ inserts it at the caret.
 |---|---|
 | `.Kind`, `.IsPR`, `.Number`, `.Title`, `.URL`, `.Author`, `.IsBot`, `.Labels`, `.IsDraft` | The item: its kind ("pull request" or "issue"), number, title (cut to 200 characters), address, author, whether a bot opened it, label names, and whether a pull request is a draft |
 | `.Repo`, `.Owner`, `.RepoName`, `.DefaultBranch`, `.Remote`, `.RemoteIsPlain` | The repository; the branch work starts from and pull requests open against (`.DefaultBranch`: its [base branch](launch-defaults.md#a-repositorys-base-branch) when its launch defaults set one, else its default branch); the clone's remote for it (such as `origin`, or `upstream` in a fork's clone; empty without a clone), and whether that remote's name is plain (see Values in commands) |
-| `.Branch`, `.BranchIsPlain`, `.HeadCommit`, `.ReviewedCommit`, `.Checks`, `.FailedChecks`, `.Review`, `.HasConflicts`, `.Additions`, `.Deletions`, `.ChangedFiles`, `.Commits` | A pull request's head branch, whether its name is plain exactly as GitHub reported it (see Values in commands), its head commit (the one whose files the launch checked), the commit your last review was on when your verdict requested changes or approved (empty otherwise), its checks ("passing", "failing", "pending", or empty), its failed checks' names, separated by commas (empty when they aren't known), its review decision, whether it conflicts with its base, and its size; empty or zero for issues |
+| `.Branch`, `.BranchIsPlain`, `.IsFork`, `.HeadRepo`, `.MaintainerCanModify`, `.HeadCommit`, `.ReviewedCommit`, `.Checks`, `.FailedChecks`, `.Review`, `.HasConflicts`, `.Additions`, `.Deletions`, `.ChangedFiles`, `.Commits` | A pull request's head branch, whether its name is plain exactly as GitHub reported it (see Values in commands), whether that branch is in a fork, the repository it is in as `owner/name` (this one, the fork, or empty when the launch doesn't know the fork), whether the fork's author lets this repository's maintainers push to it, its head commit (the one whose files the launch checked), the commit your last review was on when your verdict requested changes or approved (empty otherwise), its checks ("passing", "failing", "pending", or empty), its failed checks' names, separated by commas (empty when they aren't known), its review decision, whether it conflicts with its base, and its size; empty or zero for issues |
 | `.SensitiveFiles` | A checked pull request's [sensitive files](sensitive-files.md), each with its category, as in ".github/workflows/ci.yml (Workflows)", separated by commas; empty when there are none, and for issues |
 | `.Dependency`, `.FromVersion`, `.ToVersion`, `.UpdateType` | For a bot's dependency update, what its title says: the dependency (as in `golang.org/x/net`), the versions it moves between, and how big the jump is (`patch`, `minor`, `major`); empty when the title doesn't say, for a person's pull request, and for issues |
-| `.InWorktree`, `.WorktreeOnPRHead`, `.Worktree`, `.Profile`, `.Me`, `.OutsideContributor` | The session: whether it starts in a worktree, whether that worktree is at the pull request's head, its name, the profile, your login, and whether the item comes from an outside contributor |
+| `.InWorktree`, `.WorktreeOnPRHead`, `.Worktree`, `.Profile`, `.Me`, `.OutsideContributor`, `.FullAccessOverride` | The session: whether it starts in a worktree, whether that worktree is at the pull request's head, its name, the profile, your login, whether the item comes from an outside contributor, and whether you lifted that restriction for this launch (never for a routine's) |
 | `.Routine`, `.Trigger`, `.Attempt`, `.Unattended` | For a routine's launch: the routine that started it, what made it run (as in *Checks fail*), which of its tries on the item this is (1 for the first), and whether nobody is there to answer (a run in the background); empty, or 0, for your own launch |
 
 An item's description and comments are deliberately not variables: the agent reads them with
@@ -158,7 +165,8 @@ loses on its way into a prompt, shows as `main`. So name a branch or a remote in
 under `{{if .BranchIsPlain}}` or `{{if .RemoteIsPlain}}`, which hold when the name, exactly as
 given, is ASCII letters, digits, and `-_./:,+@%=` alone and starts with neither `-` nor `=`, as
 every Dependabot and Renovate branch does. A number needs no quoting, nor do `.Repo`, `.Owner`, and
-`.RepoName`, which GitHub keeps to letters, digits, and `-_.`, nor `.HeadCommit` and
+`.RepoName`, which GitHub keeps to letters, digits, and `-_.`, nor `.HeadRepo`, which holds a fork's
+name only when it keeps to the same rule and is empty otherwise, nor `.HeadCommit` and
 `.ReviewedCommit`, which are hex.
 
 ## Checking

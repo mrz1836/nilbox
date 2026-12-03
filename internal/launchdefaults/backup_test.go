@@ -247,7 +247,7 @@ func TestImportCarriesTheSituationsPrompts(t *testing.T) {
 	plan := h.importWith(t, []launchdefaults.Kept{
 		{
 			Owner: acme, ChecksPrompt: "Fix checks", ConflictsPrompt: "Gone", ChangesPrompt: "Work on it",
-			RereviewPrompt: " Re-review ",
+			ReviewPrompt: "Fix", RereviewPrompt: " Re-review ",
 		},
 		{Owner: beta, ConflictsPrompt: "Resolve conflicts"},
 		{Owner: "other-org", ChangesPrompt: "LGTM"},
@@ -264,8 +264,9 @@ func TestImportCarriesTheSituationsPrompts(t *testing.T) {
 	all, err := h.svc.List(t.Context())
 	require.NoError(t, err)
 	require.Len(t, all, 2)
-	assert.Equal(t, []*int64{new(ids["Fix checks"]), nil, nil, new(ids["Re-review"])}, situationIDs(all[0]))
-	assert.Equal(t, []*int64{nil, new(ids["Resolve conflicts"]), nil, nil}, situationIDs(all[1]))
+	assert.Equal(t, []*int64{new(ids["Fix checks"]), nil, nil, new(ids["Fix"]), new(ids["Re-review"])},
+		situationIDs(all[0]))
+	assert.Equal(t, []*int64{nil, new(ids["Resolve conflicts"]), nil, nil, nil}, situationIDs(all[1]))
 
 	// The same rows again change nothing, and Replace leaves exactly the file's.
 	kept, err := launchdefaults.NewBackupPart(h.svc).Kept(t.Context())
@@ -281,5 +282,5 @@ func TestImportCarriesTheSituationsPrompts(t *testing.T) {
 	all, err = h.svc.List(t.Context())
 	require.NoError(t, err)
 	require.Len(t, all, 1)
-	assert.Equal(t, []*int64{nil, nil, nil, new(ids["Fix checks"])}, situationIDs(all[0]))
+	assert.Equal(t, []*int64{nil, nil, nil, nil, new(ids["Fix checks"])}, situationIDs(all[0]))
 }

@@ -102,6 +102,7 @@ describe('LaunchDefaultsSection', () => {
       checksPromptId: null,
       conflictsPromptId: null,
       changesPromptId: null,
+      reviewPromptId: null,
       rereviewPromptId: null,
       models: { codex: 'gpt-6-sol' },
       effort: '',

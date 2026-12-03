@@ -606,6 +606,10 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
       keywords: ['situation prompt', 'review feedback', 'Address review', 'default prompt'],
     },
     {
+      label: 'Prompt when you’re asked to review',
+      keywords: ['situation prompt', 'Fix', 'review requested', 'fix instead of review', 'default prompt'],
+    },
+    {
       label: 'Prompt when you’re asked to review again',
       keywords: ['situation prompt', 'Re-review', 'pushed since your review', 're-requested', 'default prompt'],
     },

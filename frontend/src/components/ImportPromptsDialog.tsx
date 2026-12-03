@@ -129,6 +129,7 @@ function slotText(slot: DefaultSlot): string {
     case 'checks_failing':
     case 'conflicts':
     case 'changes_requested':
+    case 'review_requested':
     case 'rereview':
       return `the default prompt ${situationInfo[slot].when}`
     case 'approve':
@@ -170,6 +171,7 @@ function chosenDefaults(offers: readonly DefaultOffer[], entries: readonly Impor
       case 'checks_failing':
       case 'conflicts':
       case 'changes_requested':
+      case 'review_requested':
       case 'rereview':
         // A situation's field in the bundle's defaults is its field in the app's.
         out[situationInfo[offer.slot].app] = nickname

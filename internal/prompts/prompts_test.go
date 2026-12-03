@@ -185,9 +185,9 @@ func TestSeed(t *testing.T) {
 	ctx := t.Context()
 
 	assert.Equal(t, []string{
-		"Address review", "Audit major update", "Fix checks", "Fix dep security", "Heal Dependabot PR", "LGTM",
-		"Needs changes", "Needs repro", "Nudge", "Question", "Quick look", "Re-review", "Re-run failed jobs", "Resolve conflicts", "Review", "Update OK",
-		"Upgrade deps", "Upgrade majors too", "Work on it",
+		"Address review", "Audit major update", "Fix", "Fix checks", "Fix dep security", "Heal Dependabot PR", "LGTM",
+		"Needs changes", "Needs repro", "Nudge", "Question", "Quick look", "Re-review", "Re-run failed jobs",
+		"Resolve conflicts", "Review", "Update OK", "Upgrade deps", "Upgrade majors too", "Work on it",
 	}, nicknames(t, s))
 
 	review, work := byNickname(t, s, "Review"), byNickname(t, s, "Work on it")
@@ -201,7 +201,7 @@ func TestSeed(t *testing.T) {
 	assert.Equal(t, DefaultPrompts{
 		PR: review.ID, Issue: work.ID, ChecksFailing: byNickname(t, s, "Fix checks").ID,
 		Conflicts: byNickname(t, s, "Resolve conflicts").ID, ChangesRequested: byNickname(t, s, "Address review").ID,
-		Rereview: byNickname(t, s, "Re-review").ID, Replies: ReplyDefaults{
+		ReviewRequested: byNickname(t, s, "Fix").ID, Rereview: byNickname(t, s, "Re-review").ID, Replies: ReplyDefaults{
 			Approve: byNickname(t, s, "LGTM").ID, ApproveBots: byNickname(t, s, "Update OK").ID,
 			RequestChanges: byNickname(t, s, "Needs changes").ID, Comment: byNickname(t, s, "Question").ID,
 			Nudge: byNickname(t, s, "Nudge").ID,
@@ -219,9 +219,9 @@ func TestSeed(t *testing.T) {
 	require.NoError(t, s.Delete(ctx, quick.ID))
 	require.NoError(t, Seed(ctx, s.store))
 	assert.Equal(t, []string{
-		"Address review", "Audit major update", "Fix checks", "Fix dep security", "Heal Dependabot PR", "LGTM",
-		"Needs changes", "Needs repro", "Nudge", "Question", "Re-review", "Re-run failed jobs", "Resolve conflicts", "Review", "Update OK", "Upgrade deps",
-		"Upgrade majors too", "Work on it",
+		"Address review", "Audit major update", "Fix", "Fix checks", "Fix dep security", "Heal Dependabot PR", "LGTM",
+		"Needs changes", "Needs repro", "Nudge", "Question", "Re-review", "Re-run failed jobs", "Resolve conflicts",
+		"Review", "Update OK", "Upgrade deps", "Upgrade majors too", "Work on it",
 	}, nicknames(t, s))
 }
 

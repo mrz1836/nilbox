@@ -262,12 +262,12 @@ func replyParts(d prompts.DefaultPrompts, library map[int64]prompts.Prompt) []st
 // pull request can be in, as the Launching page lists them, and, while the Security tab is
 // on (security), each kind of security alert's, which the page shows only then.
 func launchPromptParts(d prompts.DefaultPrompts, library map[int64]prompts.Prompt, security bool) []string {
-	parts := make([]string, 0, 6+len(prompts.AlertKinds()))
+	parts := make([]string, 0, 7+len(prompts.AlertKinds()))
 	parts = append(parts,
 		"pull requests "+promptWords(d.PR, library), "issues "+promptWords(d.Issue, library),
 		"checks fail "+promptWords(d.ChecksFailing, library), "conflicts "+promptWords(d.Conflicts, library),
 		"changes requested "+promptWords(d.ChangesRequested, library),
-		"review again "+promptWords(d.Rereview, library),
+		"review requested "+promptWords(d.ReviewRequested, library), "review again "+promptWords(d.Rereview, library),
 	)
 
 	if !security {

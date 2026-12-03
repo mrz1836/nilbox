@@ -324,8 +324,14 @@ function itemStep({ item, backFromSnooze, nudge = noNudge }: StepInput): Step {
     return step('review_draft', 'waiting', story('Not ready for review', '', 'dot'), 'open', true)
   }
 
+  // A teammate's pull request launches the prompt for a review requested of the user, the
+  // Fix starter until the user picks another, which fixes what it finds rather than asking
+  // its author to: only a member's branch is one the user may push to. A bot's or an outside
+  // contributor's keeps the pull request's own prompt, Review.
   if (asked) {
-    return step('review', 'yours', story('Your review', worst, 'dot'), 'review')
+    const situation: Situation = item.trust === 'member' ? 'review_requested' : ''
+
+    return step('review', 'yours', story('Your review', worst, 'dot'), 'review', false, situation)
   }
 
   // 14. An issue. A trusted pull request on its way to closing it carries the work, so the

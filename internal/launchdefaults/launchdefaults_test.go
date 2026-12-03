@@ -296,6 +296,7 @@ func TestValidationOfASituationsPrompt(t *testing.T) {
 		{launchdefaults.FieldChecksPromptID, func(in *launchdefaults.Input, id *int64) { in.ChecksPromptID = id }},
 		{launchdefaults.FieldConflictsPromptID, func(in *launchdefaults.Input, id *int64) { in.ConflictsPromptID = id }},
 		{launchdefaults.FieldChangesPromptID, func(in *launchdefaults.Input, id *int64) { in.ChangesPromptID = id }},
+		{launchdefaults.FieldReviewPromptID, func(in *launchdefaults.Input, id *int64) { in.ReviewPromptID = id }},
 		{launchdefaults.FieldRereviewPromptID, func(in *launchdefaults.Input, id *int64) { in.RereviewPromptID = id }},
 	} {
 		for _, bad := range []struct {
@@ -647,6 +648,7 @@ func TestInputEmpty(t *testing.T) {
 	assert.False(t, launchdefaults.Input{Owner: acme, ChecksPromptID: &id}.Empty())
 	assert.False(t, launchdefaults.Input{Owner: acme, ConflictsPromptID: &id}.Empty())
 	assert.False(t, launchdefaults.Input{Owner: acme, ChangesPromptID: &id}.Empty())
+	assert.False(t, launchdefaults.Input{Owner: acme, ReviewPromptID: &id}.Empty())
 	assert.False(t, launchdefaults.Input{Owner: acme, RereviewPromptID: &id}.Empty())
 	assert.False(t, launchdefaults.Input{Owner: acme, Name: "example-repo", BaseBranch: "develop"}.Empty(),
 		"a row that sets only a base branch is kept")

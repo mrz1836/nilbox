@@ -42,7 +42,8 @@ func (s DefaultSlot) Label() string {
 		return "Default comment reply"
 	case DefaultSlotNudge:
 		return "Default nudge reply"
-	case DefaultSlotChecksFailing, DefaultSlotConflicts, DefaultSlotChangesRequested, DefaultSlotRereview:
+	case DefaultSlotChecksFailing, DefaultSlotConflicts, DefaultSlotChangesRequested, DefaultSlotReviewRequested,
+		DefaultSlotRereview:
 		return "Default prompt " + s.When()
 	case DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning, DefaultSlotAlertSecretScanning:
 		kind, _ := s.alertKind()

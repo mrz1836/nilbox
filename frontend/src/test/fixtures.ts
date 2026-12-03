@@ -1792,6 +1792,7 @@ export function prompt(overrides: Partial<Prompt> = {}): Prompt {
     extraArgs: {},
     extraFlags: {},
     starterKey: 'review-pr',
+    fixPass: false,
     modified: false,
     usage: {
       defaults: ['pr'],
@@ -1930,6 +1931,7 @@ export function defaultPrompts(overrides: Partial<DefaultPrompts> = {}): Default
     checksFailing: 0,
     conflicts: 0,
     changesRequested: 0,
+    reviewRequested: 0,
     rereview: 0,
     replies: { approve: 0, approveBots: 0, requestChanges: 0, comment: 0, nudge: 0 },
     alerts: alertDefaults(),
@@ -2483,10 +2485,12 @@ export function resolution(overrides: Partial<Resolution> = {}): Resolution {
 export function situationChoices(
   prompts: Partial<Record<SituationChoice['situation'], Partial<Resolution['prompt']>>> = {},
 ): SituationChoice[] {
-  return (['checks_failing', 'conflicts', 'changes_requested', 'rereview'] as const).map((situation) => ({
-    situation,
-    prompt: { ...resolution().prompt, ...prompts[situation] },
-  }))
+  return (['checks_failing', 'conflicts', 'changes_requested', 'review_requested', 'rereview'] as const).map(
+    (situation) => ({
+      situation,
+      prompt: { ...resolution().prompt, ...prompts[situation] },
+    }),
+  )
 }
 
 // repoResolution is a repository's launch settings as the Deps page's Upgrade resolves
@@ -2578,6 +2582,7 @@ export function launchDefaults(overrides: Partial<LaunchDefaults> = {}): LaunchD
     checksPromptId: null,
     conflictsPromptId: null,
     changesPromptId: null,
+    reviewPromptId: null,
     rereviewPromptId: null,
     models: {},
     effort: '',

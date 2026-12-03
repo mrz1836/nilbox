@@ -38,6 +38,8 @@ func withSituation(d launchdefaults.Defaults, s Situation, id *int64) launchdefa
 		d.ConflictsPromptID = id
 	case SituationChangesRequested:
 		d.ChangesPromptID = id
+	case SituationReviewRequested:
+		d.ReviewPromptID = id
 	case SituationRereview:
 		d.RereviewPromptID = id
 	case SituationNone:
@@ -55,6 +57,8 @@ func withAppSituation(d prompts.DefaultPrompts, s Situation, id int64) prompts.D
 		d.Conflicts = id
 	case SituationChangesRequested:
 		d.ChangesRequested = id
+	case SituationReviewRequested:
+		d.ReviewRequested = id
 	case SituationRereview:
 		d.Rereview = id
 	case SituationNone:
@@ -66,7 +70,7 @@ func withAppSituation(d prompts.DefaultPrompts, s Situation, id int64) prompts.D
 func TestEverySituationHasTheLibrarysSlotOfTheSameName(t *testing.T) {
 	t.Parallel()
 
-	require.Len(t, situations(), 4)
+	require.Len(t, situations(), 5)
 	assert.NotContains(t, situations(), SituationNone)
 
 	slots := make([]prompts.DefaultSlot, 0, len(situations()))
@@ -78,12 +82,13 @@ func TestEverySituationHasTheLibrarysSlotOfTheSameName(t *testing.T) {
 	}
 
 	// The library lists the situations' slots in the same order, after the kinds'.
-	assert.Equal(t, slots, prompts.DefaultSlots()[2:6])
+	assert.Equal(t, slots, prompts.DefaultSlots()[2:7])
 }
 
 // TestResolveASituationsPrompt resolves a launch for each situation through every layer:
 // the repository's prompt for it, the org's, the app's, and with none of them, exactly the
-// pull request's own, and skips one that is gone or isn't for pull requests.
+// pull request's own, and skips one that is gone or isn't for pull requests. The org's
+// prompt for pull requests beats the app's for a review requested of the user alone.
 func TestResolveASituationsPrompt(t *testing.T) {
 	t.Parallel()
 
@@ -96,6 +101,8 @@ func TestResolveASituationsPrompt(t *testing.T) {
 			skipped := func(source Source) string {
 				return "The " + string(source) + " default prompt " + s.when() + " no longer exists, so it was skipped."
 			}
+
+			overOrgPR, overOrgPRSource := appOverOrgPR(s)
 
 			tests := []struct {
 				name string
@@ -114,8 +121,12 @@ func TestResolveASituationsPrompt(t *testing.T) {
 				{name: "the org's when the repository inherits", org: new(quickID), app: fixID, want: quickID, source: SourceOrg},
 				{name: "the app's when both inherit", app: fixID, want: fixID, source: SourceApp},
 				{
-					name: "the app's over the org's prompt for pull requests", orgPR: new(bothID), app: fixID, want: fixID,
-					source: SourceApp,
+					name: "the app's and the org's prompt for pull requests", orgPR: new(bothID), app: fixID, want: overOrgPR,
+					source: overOrgPRSource,
+				},
+				{
+					name: "the org's own over its prompt for pull requests", org: new(quickID), orgPR: new(bothID), app: fixID,
+					want: quickID, source: SourceOrg,
 				},
 				{name: "none set: the org's prompt for pull requests", orgPR: new(bothID), want: bothID, source: SourceOrg},
 				{name: "none set at all: the app's prompt for pull requests", want: reviewID, source: SourceApp},
@@ -158,6 +169,18 @@ func TestResolveASituationsPrompt(t *testing.T) {
 			}
 		})
 	}
+}
+
+// appOverOrgPR returns the prompt a launch for s starts with when the app sets fixID for it
+// and the org sets bothID as its prompt for pull requests, and where it comes from: the
+// app's, but for a review requested of the user, where the org's prompt for pull requests
+// wins.
+func appOverOrgPR(s Situation) (int64, Source) {
+	if s.kindFirst() {
+		return bothID, SourceOrg
+	}
+
+	return fixID, SourceApp
 }
 
 // textOr returns list, or an empty list for nil, as Resolution.Warnings holds.
@@ -252,6 +275,9 @@ func TestResolutionNamesEachSituationsPrompt(t *testing.T) {
 		{Situation: SituationChangesRequested, Prompt: PromptChoice{
 			ID: bothID, Nickname: "Both", Source: SourceOrg, InheritedID: bothID, InheritedSource: SourceOrg,
 		}},
+		{Situation: SituationReviewRequested, Prompt: PromptChoice{
+			ID: bothID, Nickname: "Both", Source: SourceOrg, InheritedID: bothID, InheritedSource: SourceOrg,
+		}},
 		{Situation: SituationRereview, Prompt: PromptChoice{
 			ID: bothID, Nickname: "Both", Source: SourceOrg, InheritedID: bothID, InheritedSource: SourceOrg,
 		}},
@@ -332,7 +358,7 @@ func TestASituationsPromptResolvesFromTheStoredDefaults(t *testing.T) {
 			continue
 		}
 
-		assert.Equal(t, []string{"Quick look", "Resolve conflicts", "Address review", "Re-review"}, nicknames)
+		assert.Equal(t, []string{"Quick look", "Resolve conflicts", "Address review", "Fix", "Re-review"}, nicknames)
 		assert.True(t, slices.IsSortedFunc(r.Situations, func(a, b SituationChoice) int {
 			return slices.Index(situations(), a.Situation) - slices.Index(situations(), b.Situation)
 		}))

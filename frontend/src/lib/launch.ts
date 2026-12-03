@@ -193,7 +193,13 @@ export type PullSituation = Exclude<Situation, ''>
 
 // situations are the situations a pull request can be in, in the order the settings list
 // them.
-export const situations: readonly PullSituation[] = ['checks_failing', 'conflicts', 'changes_requested', 'rereview']
+export const situations: readonly PullSituation[] = [
+  'checks_failing',
+  'conflicts',
+  'changes_requested',
+  'review_requested',
+  'rereview',
+]
 
 // situationInfo is each situation's words and fields: when words it in a sentence, as in
 // "Prompt when checks fail"; who is the pull request it is about, for the settings; app is
@@ -217,6 +223,12 @@ export const situationInfo = {
     who: 'your pull request a reviewer asked to change',
     app: 'changesRequested',
     field: 'changesPromptId',
+  },
+  review_requested: {
+    when: 'when you’re asked to review',
+    who: 'a teammate’s pull request you’re asked to review',
+    app: 'reviewRequested',
+    field: 'reviewPromptId',
   },
   rereview: {
     when: 'when you’re asked to review again',

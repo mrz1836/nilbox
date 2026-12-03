@@ -1,0 +1,233 @@
+package prompts
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/mrz1836/nilbox/internal/fixlist"
+	"github.com/mrz1836/nilbox/internal/item"
+)
+
+// sampleFork is the fork the fix tests' outside contributor opened its pull request from.
+const sampleFork = "octo-contributor/example-repo"
+
+// teammateData is prompt data for a teammate's pull request 7, from a branch in the
+// repository itself, in a clone whose remote is origin.
+func teammateData() Data {
+	d := prData()
+	d.Author, d.Owner, d.RepoName = "octo-teammate", "acme-org", "example-repo"
+	d.Branch, d.HeadRepo, d.Remote = "fix-widget", d.Repo, "origin"
+	d.HeadCommit = sampleHeadCommit
+
+	return d
+}
+
+// forkPRData is prompt data for an outside contributor's pull request 7 from the main of
+// their fork, which lets maintainers push to it, launched with the restriction lifted.
+func forkPRData() Data {
+	d := teammateData()
+	d.Author, d.Branch, d.HeadRepo = "octo-contributor", "main", sampleFork
+	d.IsFork, d.MaintainerCanModify, d.OutsideContributor, d.FullAccessOverride = true, true, true, true
+
+	return d
+}
+
+// TestFixPRGoldens pins the Fix starter's text for a teammate's pull request in a worktree
+// at its head and in the clone, and for an outside contributor's from a fork, with the
+// restriction lifted and its author letting maintainers push, and without the override.
+// Rewrite them with go test ./internal/prompts -run TestFixPRGoldens -update.
+func TestFixPRGoldens(t *testing.T) {
+	t.Parallel()
+
+	noOverride := forkPRData()
+	noOverride.FullAccessOverride = false
+
+	tests := []struct {
+		name string
+		data Data
+	}{
+		{name: "fix PR in a worktree at the head", data: teammateData().WithSession(true, true)},
+		{name: "fix PR in the clone", data: teammateData()},
+		{name: "fix PR from a fork with maintainer edits", data: forkPRData().WithSession(true, false)},
+		{name: "fix PR from a fork without the override", data: noOverride.WithSession(true, true)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := starterTemplate(t, StarterFixPR).Render(tt.data)
+			require.NoError(t, err)
+
+			path := goldenPath(tt.name)
+			if *update {
+				writeGolden(t, path, got)
+			}
+
+			want, err := os.ReadFile(path) //nolint:gosec // a fixed case name under testdata
+			require.NoError(t, err)
+			assert.Equal(t, string(want), got)
+		})
+	}
+}
+
+// TestFixPRAsksForItsListUnderTheMarker checks that the Fix starter, filled in for every
+// sample it launches on, holds the marker alone on a line, so a launch with it is a fix
+// pass, and that the prompt is one (Prompt.FixPass), where no other starter is.
+func TestFixPRAsksForItsListUnderTheMarker(t *testing.T) {
+	t.Parallel()
+
+	tmpl := starterTemplate(t, StarterFixPR)
+
+	for _, data := range sampleVariants(item.KindPR) {
+		out, err := tmpl.Render(data)
+		require.NoError(t, err)
+		assert.True(t, fixlist.InPrompt(out), "the marker is a line of its own:\n%s", out)
+		assert.Contains(t, out, "\n"+fixlist.Marker+"\n")
+		assert.NotContains(t, out, "`"+fixlist.Marker, "the marker is never a command")
+	}
+
+	for _, st := range Starters() {
+		assert.Equal(t, st.Key == StarterFixPR, fixlist.InPrompt(st.Body), st.Key)
+	}
+
+	review, err := starterTemplate(t, StarterReviewPR).Render(teammateData().WithSession(true, true))
+	require.NoError(t, err)
+	assert.False(t, fixlist.InPrompt(review), "Review asks for no fix list")
+	assert.NotContains(t, review, fixlist.Marker)
+}
+
+// TestFixPRPushesOnlyWhereItMay renders the Fix starter for each kind of pull request it
+// can launch on and checks the one push it allows: to the clone's remote for a branch in
+// the repository itself, to the fork for an outside contributor's pull request the user
+// lifted the restriction on and whose author lets maintainers push, and nowhere otherwise.
+func TestFixPRPushesOnlyWhereItMay(t *testing.T) {
+	t.Parallel()
+
+	tmpl := starterTemplate(t, StarterFixPR)
+
+	with := func(edit func(*Data)) Data {
+		d := teammateData()
+		edit(&d)
+
+		return d
+	}
+	fork := func(edit func(*Data)) Data {
+		d := forkPRData()
+		edit(&d)
+
+		return d
+	}
+
+	const (
+		remotePush = "git push origin HEAD:refs/heads/fix-widget"
+		forkPush   = "git push https://github.com/" + sampleFork + ".git HEAD:refs/heads/main"
+		sshPush    = "git push git@github.com:" + sampleFork + ".git HEAD:refs/heads/main"
+	)
+
+	tests := []struct {
+		name string
+		data Data
+
+		// push is the one push the prompt gives, "" for none, and says what it says instead.
+		push string
+		says string
+	}{
+		{name: "a teammate's branch", data: teammateData(), push: remotePush},
+		{
+			name: "a trusted bot's branch", data: with(func(d *Data) { d.IsBot, d.Author = true, "dependabot" }),
+			push: remotePush, says: "the bot stops rebasing it",
+		},
+		{
+			name: "an outside contributor's branch, as it stands",
+			data: with(func(d *Data) { d.OutsideContributor = true }),
+			says: "push nothing: this pull request comes from a fork or from outside the repository's members",
+		},
+		{
+			name: "an outside contributor's branch in the repository, the restriction lifted",
+			data: with(func(d *Data) { d.OutsideContributor, d.FullAccessOverride = true, true }), push: remotePush,
+		},
+		{name: "a fork whose author lets maintainers push, the restriction lifted", data: forkPRData(), push: forkPush},
+		{
+			name: "a fork, as it stands", data: fork(func(d *Data) { d.FullAccessOverride = false }),
+			says: "push nothing: this pull request comes from a fork or from outside the repository's members",
+		},
+		{
+			name: "a fork whose author doesn't let maintainers push",
+			data: fork(func(d *Data) { d.MaintainerCanModify = false }),
+			says: "push nothing: the branch is in the author's fork, " + sampleFork + ", which doesn't let maintainers push to it",
+		},
+		{
+			name: "a fork this launch couldn't find", data: fork(func(d *Data) { d.HeadRepo = "" }),
+			says: "push nothing: the branch is in the author's fork, which this launch couldn't find",
+		},
+		{
+			name: "a fork whose name isn't a repository's", data: fork(func(d *Data) { d.HeadRepo = "octo/x;$(id)" }),
+			says: "push nothing: the branch is in the author's fork, which this launch couldn't find",
+		},
+		{
+			name: "a branch not known yet", data: with(func(d *Data) { d.Branch = "" }),
+			says: "push nothing: the pull request's head branch isn't known yet",
+		},
+		{
+			name: "a branch that isn't plain", data: with(func(d *Data) { d.Branch = hostileBranch }),
+			says: "push nothing: the pull request's head branch, as GitHub reports it, isn't a plain name",
+		},
+		{
+			name: "a fork's branch that isn't plain", data: fork(func(d *Data) { d.Branch = "ma\u200ein" }),
+			says: "push nothing: the pull request's head branch, as GitHub reports it, isn't a plain name",
+		},
+		{
+			name: "a remote that isn't plain", data: with(func(d *Data) { d.Remote = "up stream" }),
+			says: "push nothing: the clone's remote for the repository has a name that isn't plain",
+		},
+		{
+			name: "a fork, whatever the clone's remote", data: fork(func(d *Data) { d.Remote = "up stream" }),
+			push: forkPush,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, session := range []Data{tt.data.WithSession(true, true), tt.data.WithSession(true, false), tt.data} {
+				out, err := tmpl.Render(session)
+				require.NoError(t, err)
+				assertFixPush(t, out, tt.push, tt.says)
+
+				if tt.push == forkPush {
+					assert.Contains(t, out, "`"+sshPush+"`", "or over SSH")
+				}
+			}
+		})
+	}
+}
+
+// assertFixPush checks the Fix starter, as filled in, gives push as its one push, as one
+// command of plain shell words, or no push at all for "", says what says says, and never
+// forces a push.
+func assertFixPush(t *testing.T, out, push, says string) {
+	t.Helper()
+
+	assert.NotContains(t, out, "--force")
+	assert.Contains(t, out, "Never force-push")
+
+	if says != "" {
+		assert.Contains(t, out, says)
+	}
+
+	if push == "" {
+		assert.NotContains(t, out, "git push", "it pushes nothing")
+
+		return
+	}
+
+	got := command(t, out, "git push ", "`")
+	assert.Equal(t, push, got)
+	assert.Equal(t, strings.Fields(push), shellWords(t, got))
+}

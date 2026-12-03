@@ -820,6 +820,7 @@ describe('LaunchControls', () => {
       checksPromptId: null,
       conflictsPromptId: null,
       changesPromptId: null,
+      reviewPromptId: null,
       rereviewPromptId: null,
       models: {},
       effort: '',

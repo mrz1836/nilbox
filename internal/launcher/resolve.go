@@ -606,28 +606,30 @@ func (r *resolver) repoPrompt(requested int64, res *Resolution) (prompts.Prompt,
 // of those is set, the repository's, the org's, or the app's default for the item's kind.
 // So an org's prompt for pull requests never beats the app's for a situation: a review
 // prompt is the wrong one to fix checks with, and an org that wants its own sets its own
-// for the situation.
+// for the situation. A review requested of the user is the one exception (see
+// Situation.kindFirst): there, the repository's or the org's prompt for pull requests beats
+// the app's prompt for the situation, though not their own prompt for it.
 func (r *resolver) inheritedPrompt() (prompts.Prompt, Source, error) {
 	if p, source, ok := r.situationPrompt(); ok {
 		return p, source, nil
 	}
 
-	for _, l := range r.layers() {
-		id := l.defaults.PRPromptID
-		if r.item.kind == item.KindIssue {
-			id = l.defaults.IssuePromptID
-		}
+	kindFirst := r.situation.kindFirst()
 
-		if id == nil {
-			continue
+	if !kindFirst {
+		if p, ok := r.appSituationPrompt(); ok {
+			return p, SourceApp, nil
 		}
+	}
 
-		if p, ok := r.w.prompts[*id]; ok && p.AppliesTo.Covers(r.item.kind) {
-			return p, l.source, nil
+	if p, source, ok := r.kindPrompt(); ok {
+		return p, source, nil
+	}
+
+	if kindFirst {
+		if p, ok := r.appSituationPrompt(); ok {
+			return p, SourceApp, nil
 		}
-
-		r.warn("The %s default prompt for %s no longer exists, so it was skipped.", l.source,
-			r.item.kind.Plural())
 	}
 
 	if p, ok := r.w.prompts[r.w.defaults.For(r.item.kind)]; ok {
@@ -637,10 +639,9 @@ func (r *resolver) inheritedPrompt() (prompts.Prompt, Source, error) {
 	return prompts.Prompt{}, "", fmt.Errorf("%w (%s)", ErrNoPrompt, r.item.kind.Plural())
 }
 
-// situationPrompt resolves the prompt for the pull request's situation: the repository's,
-// the org's, or the app's, and reports false when the launch is for no situation, or none
-// of them is set. One that is gone, or isn't a prompt for pull requests, is skipped with a
-// warning.
+// situationPrompt resolves the repository's or the org's prompt for the pull request's
+// situation, and reports false when the launch is for no situation, or neither sets one.
+// One that is gone, or isn't a prompt for pull requests, is skipped with a warning.
 func (r *resolver) situationPrompt() (prompts.Prompt, Source, bool) {
 	if r.situation == SituationNone {
 		return prompts.Prompt{}, "", false
@@ -659,8 +660,42 @@ func (r *resolver) situationPrompt() (prompts.Prompt, Source, bool) {
 		r.warn("The %s default prompt %s no longer exists, so it was skipped.", l.source, r.situation.when())
 	}
 
-	if p, ok := r.w.prompts[r.w.defaults.Slot(r.situation.slot())]; ok && p.AppliesTo.Covers(item.KindPR) {
-		return p, SourceApp, true
+	return prompts.Prompt{}, "", false
+}
+
+// appSituationPrompt returns the app's prompt for the pull request's situation, and
+// reports false when the launch is for no situation, or the app sets none that is a prompt
+// for pull requests.
+func (r *resolver) appSituationPrompt() (prompts.Prompt, bool) {
+	if r.situation == SituationNone {
+		return prompts.Prompt{}, false
+	}
+
+	p, ok := r.w.prompts[r.w.defaults.Slot(r.situation.slot())]
+
+	return p, ok && p.AppliesTo.Covers(item.KindPR)
+}
+
+// kindPrompt resolves the repository's or the org's default prompt for the item's kind,
+// and reports false when neither sets one. One that is gone, or isn't for the item's kind,
+// is skipped with a warning.
+func (r *resolver) kindPrompt() (prompts.Prompt, Source, bool) {
+	for _, l := range r.layers() {
+		id := l.defaults.PRPromptID
+		if r.item.kind == item.KindIssue {
+			id = l.defaults.IssuePromptID
+		}
+
+		if id == nil {
+			continue
+		}
+
+		if p, ok := r.w.prompts[*id]; ok && p.AppliesTo.Covers(r.item.kind) {
+			return p, l.source, true
+		}
+
+		r.warn("The %s default prompt for %s no longer exists, so it was skipped.", l.source,
+			r.item.kind.Plural())
 	}
 
 	return prompts.Prompt{}, "", false

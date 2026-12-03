@@ -61,7 +61,7 @@ func TestExportHoldsEveryKindOfPromptAndEveryDefault(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "all.json")
 	n, err := s.Export(ctx, path, nil)
 	require.NoError(t, err)
-	assert.Equal(t, ExportResult{Prompts: 13, Replies: 7}, n)
+	assert.Equal(t, ExportResult{Prompts: 14, Replies: 7}, n)
 
 	b, err := readBundleFile(path)
 	require.NoError(t, err)
@@ -74,7 +74,7 @@ func TestExportHoldsEveryKindOfPromptAndEveryDefault(t *testing.T) {
 	const agentPR = "agent  pr"
 
 	assert.Equal(t, map[string]string{
-		reviewNick: agentPR, "Work on it": "agent  issue", "Quick look": agentPR, "Fix checks": agentPR,
+		reviewNick: agentPR, "Work on it": "agent  issue", "Quick look": agentPR, "Fix checks": agentPR, "Fix": agentPR,
 		lgtmNick: "reply approve pr", "Update OK": "reply approve pr", "Needs changes": "reply request_changes pr",
 		"Question": "reply comment pr", "Looking": "reply comment issue", "Fix dep security": agentPR,
 		"Heal Dependabot PR": agentPR, "Address review": agentPR, "Resolve conflicts": agentPR,
@@ -243,8 +243,9 @@ func TestDefaultSlotsCoverTheKindsTheSituationsAndTheReplies(t *testing.T) {
 
 	assert.Equal(t, []DefaultSlot{
 		DefaultSlotPR, DefaultSlotIssue, DefaultSlotChecksFailing, DefaultSlotConflicts, DefaultSlotChangesRequested,
-		DefaultSlotRereview, DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges, DefaultSlotComment,
-		DefaultSlotNudge, DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning, DefaultSlotAlertSecretScanning,
+		DefaultSlotReviewRequested, DefaultSlotRereview, DefaultSlotApprove, DefaultSlotApproveBots,
+		DefaultSlotRequestChanges, DefaultSlotComment, DefaultSlotNudge, DefaultSlotAlertDependabot,
+		DefaultSlotAlertCodeScanning, DefaultSlotAlertSecretScanning,
 	}, DefaultSlots())
 
 	for _, slot := range ReplySlots() {

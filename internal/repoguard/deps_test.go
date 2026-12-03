@@ -444,6 +444,11 @@ func leaves() []leaf {
 		why: "mcpserver is the tool mode, which serves kit's words and checks and writes kit's proposal files: it " +
 			"imports only kit and spec, appdata's whole-file writes, paths' readers, the brand, and the words",
 	}, leaf{
+		pkg: "internal/fixlist", allowed: []string{"internal/brand", "internal/textutil"},
+		why: "fixlist is a fix pass's checklist, which the prompts, the launcher, the follower of fix passes, and the " +
+			"GitHub writes share: it reads and writes nothing, so it imports only the brand, for its markers, and " +
+			"the words",
+	}, leaf{
 		pkg: "internal/autopilotprefs", allowed: []string{"internal/prefs/prefval"},
 		why: "autopilotprefs declares Autopilot's settings for settings to write and Autopilot to read, so it " +
 			"imports only prefval and the standard library",

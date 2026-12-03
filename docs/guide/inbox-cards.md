@@ -62,7 +62,9 @@ Cards** can make every card one line instead (**Compact cards**, below).
   Beside it, the agent's: **✦ Claude** to [open a session](launch-defaults.md), named for its
   prompt where the card names one: **✦ Fix checks**, **✦ Resolve conflicts**, or **✦ Address
   review** on your pull request whose checks fail, that conflicts with its base, or that a
-  reviewer asked to change, **✦ Re-review** on a pull request pushed to since your review
+  reviewer asked to change, **✦ Fix** on a teammate's pull request you're asked to review (it
+  fixes what it finds rather than asking the author to; a bot's or an outside contributor's keeps
+  **✦ Claude**, launching Review), **✦ Re-review** on a pull request pushed to since your review
   (each the prompt your [launch defaults](launch-defaults.md) choose for that situation), and
   **✦ Work on it** on an issue. It carries its lock when the item
   [launches read-only](outside-contributors.md), and the arrow for the launch options; or, once

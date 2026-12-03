@@ -29,4 +29,5 @@ type LaunchDefault struct {
 	ChangesPromptID   *int64
 	RereviewPromptID  *int64
 	BaseBranch        string
+	ReviewPromptID    *int64
 }

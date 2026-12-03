@@ -865,7 +865,7 @@ export interface Setting {
  * the repository's, else its org's, else the app's, and with none of them the pull
  * request's own. Each has the name of its prompts.DefaultSlot.
  */
-export type Situation = "" | "checks_failing" | "conflicts" | "changes_requested" | "rereview";
+export type Situation = "" | "checks_failing" | "conflicts" | "changes_requested" | "review_requested" | "rereview";
 
 /**
  * The values of Situation, by the names of their Go constants.
@@ -892,6 +892,14 @@ export const Situation = {
      * SituationChangesRequested is a pull request a reviewer asked to change.
      */
     SituationChangesRequested: "changes_requested",
+
+    /**
+     * SituationReviewRequested is a teammate's pull request the user is asked to review. Its
+     * prompt is the launch defaults' for it, the repository's, else its org's; else their own
+     * prompt for pull requests, which beats the app's for this situation alone (see
+     * kindFirst); else the app's.
+     */
+    SituationReviewRequested: "review_requested",
 
     /**
      * SituationRereview is a pull request the user is asked to review again.

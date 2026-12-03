@@ -176,6 +176,7 @@ describe('launch defaults', () => {
       checksPromptId: null,
       conflictsPromptId: null,
       changesPromptId: null,
+      reviewPromptId: null,
       rereviewPromptId: null,
       models: {},
       effort: '',

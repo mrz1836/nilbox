@@ -12,6 +12,7 @@ import (
 
 	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/clock"
+	"github.com/mrz1836/nilbox/internal/fixlist"
 	"github.com/mrz1836/nilbox/internal/item"
 	"github.com/mrz1836/nilbox/internal/prefs"
 	"github.com/mrz1836/nilbox/internal/prompts/internal/queries"
@@ -37,6 +38,7 @@ const (
 	prefDefaultChecksFailing    = "prompts.default.checks_failing"
 	prefDefaultConflicts        = "prompts.default.conflicts"
 	prefDefaultChangesRequested = "prompts.default.changes_requested"
+	prefDefaultReviewRequested  = "prompts.default.review_requested"
 	prefDefaultRereview         = "prompts.default.rereview"
 
 	// The default replies' IDs, one per ReplySlot.
@@ -94,6 +96,8 @@ func situationPrefKey(slot DefaultSlot) string {
 		return prefDefaultConflicts
 	case DefaultSlotChangesRequested:
 		return prefDefaultChangesRequested
+	case DefaultSlotReviewRequested:
+		return prefDefaultReviewRequested
 	case DefaultSlotRereview:
 		return prefDefaultRereview
 	case DefaultSlotPR, DefaultSlotIssue, DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges,
@@ -189,6 +193,7 @@ func (s *Store) Library(ctx context.Context) (Library, error) {
 			ChecksFailing:    pickSituation(all, stored.ChecksFailing),
 			Conflicts:        pickSituation(all, stored.Conflicts),
 			ChangesRequested: pickSituation(all, stored.ChangesRequested),
+			ReviewRequested:  pickSituation(all, stored.ReviewRequested),
 			Rereview:         pickSituation(all, stored.Rereview),
 			Replies:          pickReplies(all, stored.Replies),
 			Alerts:           pickAlerts(all, stored.Alerts),
@@ -494,7 +499,8 @@ func (s *Store) storedDefaults(ctx context.Context) (DefaultPrompts, error) {
 	return DefaultPrompts{
 		PR: prID, Issue: issueID, ChecksFailing: situations[DefaultSlotChecksFailing],
 		Conflicts: situations[DefaultSlotConflicts], ChangesRequested: situations[DefaultSlotChangesRequested],
-		Rereview: situations[DefaultSlotRereview], Replies: replies, Alerts: alerts,
+		ReviewRequested: situations[DefaultSlotReviewRequested], Rereview: situations[DefaultSlotRereview],
+		Replies: replies, Alerts: alerts,
 	}, nil
 }
 
@@ -802,6 +808,8 @@ func fromRow(row queries.Prompt) (Prompt, error) {
 		CreatedAt: clock.Format(row.CreatedAt),
 		UpdatedAt: clock.Format(row.UpdatedAt),
 	}
+
+	p.FixPass = p.Purpose == PurposeAgent && p.AppliesTo.Covers(item.KindPR) && fixlist.InPrompt(p.Body)
 
 	if st, ok := starterFor(row.StarterKey); ok {
 		p.Modified = !matchesStarter(p, st)

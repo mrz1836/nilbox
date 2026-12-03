@@ -368,6 +368,12 @@ func builtStarters() []Starter {
 			Key: StarterAuditMajorUpdate, Name: "Audit a major dependency update", Nickname: "Audit major update",
 			AppliesTo: AppliesToPR, Body: auditMajorUpdateBody, Effort: "high", PlanMode: new(false), Worktree: new(true),
 		},
+		{
+			// It commits and pushes at the pull request's head, so it works in a worktree of its
+			// own, out of plan mode, which would stop it before its first fix.
+			Key: StarterFixPR, Name: "Review and fix a pull request", Nickname: "Fix",
+			AppliesTo: AppliesToPR, Body: fixPRBody, PlanMode: new(false), Worktree: new(true),
+		},
 	}
 }
 

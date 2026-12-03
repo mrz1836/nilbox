@@ -809,7 +809,7 @@ func (s *Service) plan(ctx context.Context, req LaunchRequest, mode planMode, re
 	}
 
 	data := withRoutine(row.promptData(w.policy, p.startBranch(), profile.Name, "", p.check), req.Routine)
-	p.prompt, err = s.fillIn(ctx, data, prompt.Nickname, tmpl, p)
+	p.prompt, err = s.fillIn(ctx, withOverride(data, override), prompt.Nickname, tmpl, p)
 
 	return p, err
 }

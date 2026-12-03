@@ -6,7 +6,7 @@
 `launch_defaults` table) and of their copy beside the database, `launch-defaults.json`. A row sets
 what launches on an org's or a repository's items start from: the coding agent; each agent's
 profile, model, and extra flags; the default prompt for pull requests, for issues, and for each of
-the four situations a pull request can be in; the effort, plan mode, and worktree, which every
+the five situations a pull request can be in; the effort, plan mode, and worktree, which every
 agent shares; whether Autopilot may run agents on outside contributors' items there; and, for a
 repository alone, its base branch, where its new work starts ([below](#a-repositorys-base-branch)). The
 package stores and checks the rows; the launcher resolves them ([internal/launcher](launcher.md)),
@@ -30,8 +30,8 @@ a row holds only what differs:
   shell, stored as `ExtraArgs`, a map of `agent.ID` to a list of arguments, which `Defaults` also
   carries joined on one line (`ExtraFlags`, `agent.JoinArgs`);
 - `PRPromptID` and `IssuePromptID`, the kinds' default prompts, and `ChecksPromptID`,
-  `ConflictsPromptID`, `ChangesPromptID`, and `RereviewPromptID`, the situations' (below), each a
-  `*int64`;
+  `ConflictsPromptID`, `ChangesPromptID`, `ReviewPromptID`, and `RereviewPromptID`, the situations'
+  (below), each a `*int64`;
 - `Effort`, and `PlanMode` and `Worktree` (each a `*bool`), shared by every agent: an agent that
   lacks the effort level launches with its own default;
 - `AutopilotOutside`, an `Outside` (below);
@@ -111,8 +111,9 @@ The table is in the base migration `0100_settings.sql`: `owner` and `name` (`COL
 and `worktree` (`BOOLEAN`, NULL inherits); `profiles`, `models`, and `agent_args` (TEXT, each
 checked to be a JSON object, `{}` by default); `autopilot_outside` (NULL, `'off'`, or `'on'`);
 `base_branch` (`0124_launch_base_branch`, TEXT, `''` by default, checked in Go); the
-six prompt columns, `pr_prompt_id`, `issue_prompt_id`, `checks_prompt_id`, `conflicts_prompt_id`,
-`changes_prompt_id`, and `rereview_prompt_id`; and `created_at` and `updated_at`, which a save
+seven prompt columns, `pr_prompt_id`, `issue_prompt_id`, `checks_prompt_id`, `conflicts_prompt_id`,
+`changes_prompt_id`, `review_prompt_id` (`0126_launch_review_prompt`), and `rereview_prompt_id`; and
+`created_at` and `updated_at`, which a save
 stamps from the injected `clock.Clock` in UTC. Each prompt column references `prompts (id)` `ON
 DELETE RESTRICT` and has an index of its own, so a prompt that is a default anywhere can't be
 deleted: the prompts service's `Delete` fails with `prompts.ErrPromptInUse`, a
@@ -186,21 +187,24 @@ or an import leaves out, with a note on an import, one `checkBaseBranch` refuses
 
 ## A situation's prompt
 
-The four situation columns hold the default prompt for a pull request whose checks fail, that
-conflicts with its base, that a reviewer asked to change, and that the user is asked to review
-again. The launcher's `Situation` (`internal/launcher/situation.go`: `SituationChecksFailing`,
-`SituationConflicts`, `SituationChangesRequested`, and `SituationRereview`, each named as its
+The five situation columns hold the default prompt for a pull request whose checks fail, that
+conflicts with its base, that a reviewer asked to change, that a teammate asks the user to review,
+and that the user is asked to review again. The launcher's `Situation`
+(`internal/launcher/situation.go`: `SituationChecksFailing`, `SituationConflicts`,
+`SituationChangesRequested`, `SituationReviewRequested`, and `SituationRereview`, each named as its
 `prompts.DefaultSlot`) picks the column (`promptID`). A launch for one (`LaunchRequest.Situation`,
 ignored on an issue) takes the repository's prompt for it, else the org's, else the app's
 (`prompts.DefaultPrompts.Slot`, the pref `prompts.default.<slot>`), and with none of those set the
 pull request's own chain above (`inheritedPrompt`, which asks `situationPrompt` first), so an org's
-prompt for pull requests never beats the app's for a situation. A situation's prompt is a pull
+prompt for pull requests never beats the app's for a situation; but for a review requested of the
+user (`Situation.kindFirst`), the repository's and the org's prompts for pull requests come before
+the app's for it, so a review prompt chosen there keeps running. A situation's prompt is a pull
 request's: `validate` refuses one that doesn't cover pull requests on `checksPromptId`,
-`conflictsPromptId`, `changesPromptId`, or `rereviewPromptId` (`TestValidationOfASituationsPrompt`),
-and the launcher skips a stored one that no longer does, with a warning. `Resolution.Situations`
-resolves all four for a pull request, only to label the card's agent button. The copy and a backup
-leave a situation's prompt out when it inherits, so an older build's file, which has none, inherits
-all four (`TestAnOlderCopyWithoutTheSituationsPromptsInherits`).
+`conflictsPromptId`, `changesPromptId`, `reviewPromptId`, or `rereviewPromptId`
+(`TestValidationOfASituationsPrompt`), and the launcher skips a stored one that no longer does, with
+a warning. `Resolution.Situations` resolves all five for a pull request, only to label the card's
+agent button. The copy and a backup leave a situation's prompt out when it inherits, so an older
+build's file, which has none, inherits each (`TestAnOlderCopyWithoutTheSituationsPromptsInherits`).
 
 ## Autopilot on outside contributors' items
 
@@ -245,16 +249,17 @@ so the file always ends up holding the latest rows. It is written:
 
 The format is a document of `Kept` rows (`EncodeKept`: `format`, `version`, `savedAt` as RFC 3339,
 `app`, and `defaults`, as indented JSON ending in a newline, HTML left unescaped), named by
-`KeptFormat` (`<slug>.launch-defaults`) and `KeptVersion`, 2. A `Kept` names its six default
+`KeptFormat` (`<slug>.launch-defaults`) and `KeptVersion`, 2. A `Kept` names its seven default
 prompts by nickname (`prPrompt`, `issuePrompt`, `checksPrompt`, `conflictsPrompt`, `changesPrompt`,
-`rereviewPrompt`) rather than by ID, so it can be matched to a library brought back under new IDs;
+`reviewPrompt`, `rereviewPrompt`) rather than by ID, so it can be matched to a library brought back under new IDs;
 a prompt that is gone is written as `""`, which inherits. Beside them, `promptUUIDs` holds each
-named prompt's UUID, keyed by its slot (`pr`, `issue`, `checks`, `conflicts`, `changes`,
+named prompt's UUID, keyed by its slot (`pr`, `issue`, `checks`, `conflicts`, `changes`, `review`,
 `rereview`; `keptPrompt.key`), left out when none is named, so a restore finds a prompt whose
 nickname was cleaned or renamed on the way back; adding it left `KeptVersion` at 2, since an older
 build ignores it, as adding `baseBranch` did. It keeps `profiles`, `models`, and
-`extraArgs` per agent (lists, not a line), and leaves `autopilotOutside`, `baseBranch`, and the four
-situations' prompts out when they inherit or are `""`. `DecodeKept` reads any version up to `KeptVersion`: another `format`
+`extraArgs` per agent (lists, not a line), and leaves `autopilotOutside`, `baseBranch`, and the five
+situations' prompts out when they inherit or are `""`; `reviewPrompt` joined them with no version
+bump, since an older build ignores it. `DecodeKept` reads any version up to `KeptVersion`: another `format`
 or a version below 1 is `ErrNotKept`, a newer version `ErrNewerKept`, and a version 1 copy's single
 `profile`, `model`, and `extraArgs` are Claude Code's (`keptV1.claudeOnly`,
 `TestLoadReadsAVersionOneCopy`). Its lists and maps are never nil. `File.Load` refuses a file over

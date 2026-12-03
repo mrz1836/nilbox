@@ -309,7 +309,7 @@ const cases: readonly (readonly [string, StepInput, Want])[] = [
         { checks: { state: '', passed: 0, failed: 0, pending: 0, skipped: 0, awaiting: 0, awaitingOnGitHub: 2 } },
       ),
     }),
-    { rule: 'review', edge: 'yours', text: 'Your review', primary: 'review' },
+    { rule: 'review', edge: 'yours', text: 'Your review', primary: 'review', situation: 'review_requested' },
   ],
 
   [
@@ -381,7 +381,7 @@ const cases: readonly (readonly [string, StepInput, Want])[] = [
         },
       ),
     }),
-    { rule: 'review', edge: 'yours', text: 'Your review', primary: 'review' },
+    { rule: 'review', edge: 'yours', text: 'Your review', primary: 'review', situation: 'review_requested' },
   ],
 
   // After 6: the user requested changes on someone else's pull request, not pushed to since.
@@ -466,7 +466,7 @@ const cases: readonly (readonly [string, StepInput, Want])[] = [
   [
     'a review asked of the user again without a push, after they requested changes',
     input({ item: asked({ author: 'contributor-a' }, { ...changes, viewerVerdict: 'changes' }) }),
-    { rule: 'review', edge: 'yours', text: 'Your review', primary: 'review' },
+    { rule: 'review', edge: 'yours', text: 'Your review', primary: 'review', situation: 'review_requested' },
   ],
 
   // 11, ahead of 7 to 10: the author pushed since the user requested changes.
@@ -653,11 +653,32 @@ const cases: readonly (readonly [string, StepInput, Want])[] = [
     input({ item: asked({ isDraft: true }) }),
     { rule: 'review_draft', edge: 'waiting', text: 'Not ready for review', primary: 'open', quiet: true },
   ],
-  ['13 a review', input({ item: asked() }), { rule: 'review', edge: 'yours', text: 'Your review', primary: 'review' }],
+  [
+    '13 a review',
+    input({ item: asked() }),
+    { rule: 'review', edge: 'yours', text: 'Your review', primary: 'review', situation: 'review_requested' },
+  ],
+  [
+    '13 a review of a trusted bot’s pull request keeps its own prompt',
+    input({ item: asked({ author: 'dependabot[bot]', authorIsBot: true, trust: 'bot' }) }),
+    { rule: 'review', edge: 'yours', text: 'Your review', primary: 'review' },
+  ],
+  [
+    '13 a review of an outside contributor’s pull request keeps its own prompt',
+    input({ item: asked({ trust: 'outside', author: 'contributor-a' }) }),
+    { rule: 'review', edge: 'yours', text: 'Your review', primary: 'review' },
+  ],
   [
     '13 a review with checks still running',
     input({ item: asked({}, running) }),
-    { rule: 'review', edge: 'yours', text: 'Your review', detail: '5 checks still running', primary: 'review' },
+    {
+      rule: 'review',
+      edge: 'yours',
+      text: 'Your review',
+      detail: '5 checks still running',
+      primary: 'review',
+      situation: 'review_requested',
+    },
   ],
   [
     '13 a review with one check still running',
@@ -669,7 +690,14 @@ const cases: readonly (readonly [string, StepInput, Want])[] = [
         },
       ),
     }),
-    { rule: 'review', edge: 'yours', text: 'Your review', detail: '1 check still running', primary: 'review' },
+    {
+      rule: 'review',
+      edge: 'yours',
+      text: 'Your review',
+      detail: '1 check still running',
+      primary: 'review',
+      situation: 'review_requested',
+    },
   ],
   [
     '13 a review back early',
@@ -680,17 +708,25 @@ const cases: readonly (readonly [string, StepInput, Want])[] = [
       text: 'Your review',
       detail: 'back early: approved, 2 new commits',
       primary: 'review',
+      situation: 'review_requested',
     },
   ],
   [
     '13 a review back from snooze',
     input({ item: asked(), backFromSnooze: true }),
-    { rule: 'review', edge: 'yours', text: 'Your review', detail: 'back from snooze', primary: 'review' },
+    {
+      rule: 'review',
+      edge: 'yours',
+      text: 'Your review',
+      detail: 'back from snooze',
+      primary: 'review',
+      situation: 'review_requested',
+    },
   ],
   [
     '13 a review through a team',
     input({ item: asked({ reviewRequest: 'team' }) }),
-    { rule: 'review', edge: 'yours', text: 'Your review', primary: 'review' },
+    { rule: 'review', edge: 'yours', text: 'Your review', primary: 'review', situation: 'review_requested' },
   ],
 
   // 14: an issue.
@@ -1137,12 +1173,19 @@ const cases: readonly (readonly [string, StepInput, Want])[] = [
   [
     'approved, then asked again, not ready to merge',
     input({ item: asked({ author: 'contributor-a' }, { viewerVerdict: 'approved', ...failing }) }),
-    { rule: 'review', edge: 'yours', text: 'Your review', detail: 'checks failing', primary: 'review' },
+    {
+      rule: 'review',
+      edge: 'yours',
+      text: 'Your review',
+      detail: 'checks failing',
+      primary: 'review',
+      situation: 'review_requested',
+    },
   ],
   [
     'approved, then asked again, ready to merge',
     input({ item: asked({ author: 'contributor-a', assigned: true }, { viewerVerdict: 'approved' }) }),
-    { rule: 'review', edge: 'yours', text: 'Your review', primary: 'review' },
+    { rule: 'review', edge: 'yours', text: 'Your review', primary: 'review', situation: 'review_requested' },
   ],
   [
     'approved by you, with auto-merge on',
@@ -1298,12 +1341,26 @@ const cases: readonly (readonly [string, StepInput, Want])[] = [
   [
     'a review request with failing checks',
     input({ item: asked({}, failing) }),
-    { rule: 'review', edge: 'yours', text: 'Your review', detail: 'checks failing', primary: 'review' },
+    {
+      rule: 'review',
+      edge: 'yours',
+      text: 'Your review',
+      detail: 'checks failing',
+      primary: 'review',
+      situation: 'review_requested',
+    },
   ],
   [
     'a review request with conflicts and failing checks',
     input({ item: asked({}, { ...failing, mergeable: 'CONFLICTING' }) }),
-    { rule: 'review', edge: 'yours', text: 'Your review', detail: 'conflicts with its base', primary: 'review' },
+    {
+      rule: 'review',
+      edge: 'yours',
+      text: 'Your review',
+      detail: 'conflicts with its base',
+      primary: 'review',
+      situation: 'review_requested',
+    },
   ],
   [
     'the user’s own draft with checks running',
@@ -1370,6 +1427,7 @@ const cases: readonly (readonly [string, StepInput, Want])[] = [
       detail: 'new worktree',
       icon: 'ping',
       primary: 'review',
+      situation: 'review_requested',
       quiet: true,
     },
   ],
@@ -1497,7 +1555,7 @@ const cases: readonly (readonly [string, StepInput, Want])[] = [
   [
     'an idle session',
     input({ item: asked(), session: session('idle') }),
-    { rule: 'review', edge: 'yours', text: 'Your review', primary: 'review' },
+    { rule: 'review', edge: 'yours', text: 'Your review', primary: 'review', situation: 'review_requested' },
   ],
 ]
 

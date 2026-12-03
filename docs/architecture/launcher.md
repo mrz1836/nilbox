@@ -124,10 +124,17 @@ it (`HoldDirty`), `FullAccessOverride` is ignored, and its prompt names the rout
 pull request's situation (`LaunchRequest.Situation`, a `Situation` from `situation.go`, refused when
 unknown and ignored on an issue) resolves its prompt from the repository's launch defaults' column
 for it, the org's, then the app's (`prompts.DefaultPrompts`), and with none set, from the pull
-request's own chain, so an org's prompt for pull requests never beats the app's for a situation;
-`Resolution.Situations` names the four for a pull request, only to label the card's agent button.
-`promptData` fills `.ReviewedCommit` from the inbox's `viewer_review_commit` only when it is a
-commit's hex ID (`prompts.CommitID`).
+request's own chain, so an org's prompt for pull requests never beats the app's for a situation.
+The review requested situation (`SituationReviewRequested`, a teammate's pull request the card
+launches Fix on) is the one exception, `Situation.kindFirst`: after the repository's and the org's
+prompts for it come their prompts for pull requests, then the app's for the situation, so a review
+prompt chosen for an org before keeps running there (`inheritedPrompt`, with `situationPrompt`,
+`kindPrompt`, and `appSituationPrompt`). `Resolution.Situations` names the five for a pull request,
+only to label the card's agent button. `promptData` fills `.ReviewedCommit` from the inbox's
+`viewer_review_commit` only when it is a commit's hex ID (`prompts.CommitID`), `.IsFork` from
+`IsCrossRepository`, and `.HeadRepo` with the repository itself for a branch there (a fork's name
+isn't stored); `plan` sets `.FullAccessOverride` for a click's launch on an outside contributor's
+item with the restriction lifted (`personsChoices`, so never a routine's), which Fix's push reads.
 
 `internal/workspacetrust` marks the launch folder trusted in each agent's own config (Claude's
 `.claude.json`, Codex's `config.toml`, appended to and never rewritten).

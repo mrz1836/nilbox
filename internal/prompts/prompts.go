@@ -232,6 +232,11 @@ type Prompt struct {
 	// StarterKey names the starter the prompt came from, or "".
 	StarterKey string `json:"starterKey"`
 
+	// FixPass reports an agent prompt for pull requests that asks its agent for a list of
+	// the issues it fixes (fixlist.InPrompt), as the Fix starter does, so a launch with it is
+	// a fix pass, which the app follows and can tell the pull request's author of.
+	FixPass bool `json:"fixPass"`
+
 	// Modified reports whether a starter's text or settings were changed since it was
 	// added, so Reset would change it.
 	Modified bool `json:"modified"`
@@ -370,13 +375,15 @@ type DefaultPrompts struct {
 	PR    int64 `json:"pr"`
 	Issue int64 `json:"issue"`
 
-	// ChecksFailing, Conflicts, ChangesRequested, and Rereview are the default prompt for a
-	// pull request whose checks fail, that conflicts with its base, that a reviewer asked to
-	// change, and that the user is asked to review again; 0 where none is chosen, which
-	// leaves such a pull request the prompt it would have anyway.
+	// ChecksFailing, Conflicts, ChangesRequested, ReviewRequested, and Rereview are the
+	// default prompt for a pull request whose checks fail, that conflicts with its base, that
+	// a reviewer asked to change, that the user is asked to review, and that the user is
+	// asked to review again; 0 where none is chosen, which leaves such a pull request the
+	// prompt it would have anyway.
 	ChecksFailing    int64 `json:"checksFailing"`
 	Conflicts        int64 `json:"conflicts"`
 	ChangesRequested int64 `json:"changesRequested"`
+	ReviewRequested  int64 `json:"reviewRequested"`
 	Rereview         int64 `json:"rereview"`
 
 	// Replies are the default replies.

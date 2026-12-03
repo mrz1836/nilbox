@@ -312,7 +312,7 @@ func TestReadSnapshotReadsThePerAgentSchema(t *testing.T) {
 
 	_, err := h.svc.Save(t.Context(), launchdefaults.Input{
 		Owner: acme, Agent: agent.Codex, Profiles: map[agent.ID]string{agent.Codex: profileAlt}, PRPromptID: &h.review,
-		ChecksPromptID: new(ids["Fix checks"]), RereviewPromptID: new(ids["Re-review"]),
+		ChecksPromptID: new(ids["Fix checks"]), ReviewPromptID: new(ids["Fix"]), RereviewPromptID: new(ids["Re-review"]),
 		Models: map[agent.ID]string{agent.Codex: "gpt-6-sol"}, ExtraFlags: map[agent.ID]string{agent.Codex: "--search"},
 	})
 	require.NoError(t, err)
@@ -335,9 +335,9 @@ func TestReadSnapshotReadsThePerAgentSchema(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []launchdefaults.Kept{{
 		Owner: acme, Agent: agent.Codex, Profiles: map[agent.ID]string{agent.Codex: profileAlt}, PRPrompt: "Review",
-		ChecksPrompt: "Fix checks", RereviewPrompt: "Re-review",
+		ChecksPrompt: "Fix checks", ReviewPrompt: "Fix", RereviewPrompt: "Re-review",
 		PromptUUIDs: map[string]string{
-			"pr": uuids["Review"], "checks": uuids["Fix checks"], "rereview": uuids["Re-review"],
+			"pr": uuids["Review"], "checks": uuids["Fix checks"], "review": uuids["Fix"], "rereview": uuids["Re-review"],
 		},
 		Models: map[agent.ID]string{agent.Codex: "gpt-6-sol"}, ExtraArgs: map[agent.ID][]string{agent.Codex: {"--search"}},
 	}}, got)
@@ -384,7 +384,7 @@ func finder(ids map[string]int64) launchdefaults.PromptMatcher {
 
 // situationIDs returns d's default prompt for each situation, in the settings' order.
 func situationIDs(d launchdefaults.Defaults) []*int64 {
-	return []*int64{d.ChecksPromptID, d.ConflictsPromptID, d.ChangesPromptID, d.RereviewPromptID}
+	return []*int64{d.ChecksPromptID, d.ConflictsPromptID, d.ChangesPromptID, d.ReviewPromptID, d.RereviewPromptID}
 }
 
 func TestTheCopyKeepsTheSituationsPrompts(t *testing.T) {
@@ -397,7 +397,7 @@ func TestTheCopyKeepsTheSituationsPrompts(t *testing.T) {
 
 	_, err := svc.Save(t.Context(), launchdefaults.Input{
 		Owner: acme, ChecksPromptID: new(ids["Fix checks"]), ConflictsPromptID: new(ids["Resolve conflicts"]),
-		ChangesPromptID: new(ids["Address review"]), RereviewPromptID: new(ids["Re-review"]),
+		ChangesPromptID: new(ids["Address review"]), ReviewPromptID: new(ids["Fix"]), RereviewPromptID: new(ids["Re-review"]),
 	})
 	require.NoError(t, err)
 	_, err = svc.Save(t.Context(), launchdefaults.Input{Owner: acme, Name: exampleRepo, PRPromptID: &h.review})
@@ -408,11 +408,11 @@ func TestTheCopyKeepsTheSituationsPrompts(t *testing.T) {
 	assert.Equal(t, []launchdefaults.Kept{
 		{
 			Owner: acme, ChecksPrompt: "Fix checks", ConflictsPrompt: "Resolve conflicts", ChangesPrompt: "Address review",
-			RereviewPrompt: "Re-review", Profiles: map[agent.ID]string{}, Models: map[agent.ID]string{},
-			ExtraArgs: map[agent.ID][]string{},
+			ReviewPrompt: "Fix", RereviewPrompt: "Re-review", Profiles: map[agent.ID]string{},
+			Models: map[agent.ID]string{}, ExtraArgs: map[agent.ID][]string{},
 			PromptUUIDs: map[string]string{
 				"checks": uuids["Fix checks"], "conflicts": uuids["Resolve conflicts"], "changes": uuids["Address review"],
-				"rereview": uuids["Re-review"],
+				"review": uuids["Fix"], "rereview": uuids["Re-review"],
 			},
 		},
 		{
@@ -438,9 +438,10 @@ func TestTheCopyKeepsTheSituationsPrompts(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, all, 2)
 	assert.Equal(t, []*int64{
-		new(there["Fix checks"]), new(there["Resolve conflicts"]), new(there["Address review"]), new(there["Re-review"]),
+		new(there["Fix checks"]), new(there["Resolve conflicts"]), new(there["Address review"]), new(there["Fix"]),
+		new(there["Re-review"]),
 	}, situationIDs(all[0]))
-	assert.Equal(t, []*int64{nil, nil, nil, nil}, situationIDs(all[1]))
+	assert.Equal(t, []*int64{nil, nil, nil, nil, nil}, situationIDs(all[1]))
 }
 
 func TestAnOlderCopyWithoutTheSituationsPromptsInherits(t *testing.T) {
@@ -467,5 +468,5 @@ func TestAnOlderCopyWithoutTheSituationsPromptsInherits(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, all, 1)
 	assert.Equal(t, &h.review, all[0].PRPromptID)
-	assert.Equal(t, []*int64{nil, nil, nil, nil}, situationIDs(all[0]), "each situation inherits")
+	assert.Equal(t, []*int64{nil, nil, nil, nil, nil}, situationIDs(all[0]), "each situation inherits")
 }

@@ -299,7 +299,9 @@ func TestLaunchDefaultsKeepTheirSituationPrompts(t *testing.T) {
 
 	exec(`INSERT INTO launch_defaults (owner, name, created_at, updated_at) VALUES ('acme-org', '', ` + at + `, ` + at + `)`)
 
-	for _, column := range []string{"checks_prompt_id", "conflicts_prompt_id", "changes_prompt_id", "rereview_prompt_id"} {
+	for _, column := range []string{
+		"checks_prompt_id", "conflicts_prompt_id", "changes_prompt_id", "review_prompt_id", "rereview_prompt_id",
+	} {
 		var (
 			stored *int64
 			index  int

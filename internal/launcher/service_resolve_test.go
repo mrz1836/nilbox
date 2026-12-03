@@ -392,9 +392,10 @@ VALUES (?, '[{"name":"bug","color":""},{"name":"size/L","color":""}]', 12, 3, 2,
 	assert.Equal(t, prompts.Data{
 		Kind: "pull request", IsPR: true, Number: 7, Title: "Change 7", URL: "https://github.com/acme-org/x/7",
 		Author: "octo-user", Labels: "bug, size/L", Repo: "acme-org/example-repo", Owner: acmeOrg,
-		RepoName: exampleRepo, DefaultBranch: "main", Branch: "feature-branch", Checks: "failing", Review: "approved",
-		HasConflicts: true, Additions: 12, Deletions: 3, ChangedFiles: 2, Commits: 1, Profile: "work", Me: "octo-user",
-	}, got)
+		RepoName: exampleRepo, DefaultBranch: "main", Branch: "feature-branch", HeadRepo: "acme-org/example-repo",
+		Checks: "failing", Review: "approved", HasConflicts: true, Additions: 12, Deletions: 3, ChangedFiles: 2,
+		Commits: 1, Profile: "work", Me: "octo-user",
+	}, got, "its branch is in the repository itself")
 
 	issue, err := source.PreviewData(t.Context(), h.issue)
 	require.NoError(t, err)
