@@ -9,8 +9,8 @@ import { useInbox } from '../lib/useInbox'
 import { useInboxOrder } from '../lib/useInboxOrder'
 import { ClockContext } from '../lib/useNow'
 import { useTriage } from '../lib/useTriage'
-import type { NilMoment } from '../platform'
-import { deferred } from '../test/async'
+import type { InboxSnapshot, NilMoment } from '../platform'
+import { deferred, nextTask } from '../test/async'
 import { clockAt, FIXED_NOW, fixedNow } from '../test/clock'
 import { item, list, nilMoment, snapshot } from '../test/fixtures'
 import { platform } from '../test/platform'
@@ -53,13 +53,11 @@ describe('InboxView’s first party', () => {
     const refreshed = '2026-06-15T11:55:00Z'
     const last = item({ id: 1, title: 'Add the widget cache' })
     const moment = deferred<NilMoment>()
+    // The backend answers the dismissal when the test says, so its commits all land before
+    // the milestones answer, never among the commits the test counts.
+    const dismissal = deferred<InboxSnapshot>()
     platform.getInboxSnapshot.mockResolvedValue(snapshot({ lastRefreshedAt: refreshed, reviewRequested: list([last]) }))
-    platform.dismissItem.mockResolvedValue(
-      snapshot({
-        lastRefreshedAt: refreshed,
-        reviewRequested: list([{ ...last, dismissedAt: FIXED_NOW.toISOString() }]),
-      }),
-    )
+    platform.dismissItem.mockReturnValue(dismissal.promise)
     platform.reachedNil.mockReturnValue(moment.promise)
     // shown records, for each commit of the inbox, whether the party was on screen once it
     // committed.
@@ -83,6 +81,19 @@ describe('InboxView’s first party', () => {
     await waitFor(() => {
       expect(platform.reachedNil).toHaveBeenCalledOnce()
     })
+
+    // The dismissal settles first: inside act, its answer, the inbox it stored, and its toast
+    // all commit before act returns, so none of them is taken for the milestones' commit.
+    await act(async () => {
+      dismissal.resolve(
+        snapshot({
+          lastRefreshedAt: refreshed,
+          reviewRequested: list([{ ...last, dismissedAt: FIXED_NOW.toISOString() }]),
+        }),
+      )
+      await nextTask()
+    })
+    expect(screen.getByRole('status')).toHaveTextContent('Dismissed · Add the widget cache')
 
     // The milestones answer inside act, which lands that answer and every commit it sets off.
     const before = shown.length
