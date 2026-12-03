@@ -129,7 +129,7 @@ check, and the production build, which `chunkLimit` in `vite.config.ts` fails on
 `chunkSizeWarningLimit` (750 kB, above the biggest chunk, the entry, which holds the inbox, about
 473 kB), where Vite only warns; then it checks the first paint against its budgets
 (`magefiles/firstpaint.go`: the entry, the shared chunk of about 394 kB it preloads, which holds
-most of what the first paint and the pages share, and Rolldown's runtime, held to 950,000 bytes of
+most of what the first paint and the pages share, and Rolldown's runtime, held to 960,000 bytes of
 script, 325,000 gzipped, and the CSS to 140,000, 25,000 gzipped). The bundle targets Safari 16.4,
 the WebKit of the oldest supported macOS, 13.3.
 

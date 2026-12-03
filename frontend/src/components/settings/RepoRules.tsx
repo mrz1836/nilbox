@@ -65,8 +65,8 @@ function unknownTarget(draft: string, known: readonly LaunchTarget[], rules: Set
 // that pins or mutes another. Its suggestions are the clones and the inbox's repositories
 // and orgs with no rule yet, and, first, a repository typed in full (or a link to it) that
 // neither holds, so one the app doesn't know yet plainly can be pinned. A pinned one's items
-// stay at the top of every inbox list; a muted one's wait in each list's Muted tab, and the
-// Release page lists it apart.
+// show in the inbox's Pinned group, at its top; a muted one's wait in each list's Muted tab,
+// and the Release page lists it apart.
 export function RepoRules({ settings, save }: RepoRulesProps) {
   const id = useId()
   const [draft, setDraft] = useState('')
@@ -126,8 +126,8 @@ export function RepoRules({ settings, save }: RepoRulesProps) {
   return (
     <section aria-labelledby={`${id}-heading`} className="flex flex-col gap-3">
       <SectionIntro id={`${id}-heading`} title="Pinned and muted">
-        Pin an org or a repository to keep its pull requests and issues at the top of every inbox list. Mute one to move
-        them into each list&apos;s Muted tab, out of the counts, the menu bar, and the notifications. A
+        Pin an org or a repository to keep its pull requests and issues in Pinned, at the top of the inbox. Mute one to
+        move them into each list&apos;s Muted tab, out of the counts, the menu bar, and the notifications. A
         repository&apos;s own rule wins over its org&apos;s.
       </SectionIntro>
       <Group>

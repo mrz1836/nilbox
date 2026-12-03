@@ -99,7 +99,10 @@ Autopilot's facts and searches keep GitHub's own three lists. The snapshot alone
 changes, is in `ReviewRequested`, whatever else it is, and one the user opened or is assigned is
 otherwise in `Yours`, with `Item.Authored` and `Item.Assigned` saying which, so no item is in both
 and the lists' counts add up to `NeedsYou`. `Yours.Total` adds both searches' counts past their
-pages, an upper bound once either was cut. The window keys its sections by the list
+pages, an upper bound once either was cut. The window's Pinned group changes none of this: it
+gathers the pinned cards of both lists after triage, in the window alone
+([inbox cards](../frontend/inbox-cards.md)), and the snapshot still orders each list's pinned items
+first (`pinRank`). The window keys its sections by the list
 (`settings.ListKey`); `settings.AdoptSections` carried the former Authored and Assigned lists'
 window keys over to Yours once, and an older backup's inbox order is read the same way
 (`adoptFormerOrder`). Autopilot's sources and conditions keep the three reasons

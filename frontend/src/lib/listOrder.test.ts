@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { InboxItem } from '../platform'
-import { details, item, project } from '../test/fixtures'
+import { details, inboxOrder, item, project } from '../test/fixtures'
 import type { FilteredList } from './inboxFilter'
 import { keptInPlace, ofKind, sheetCards, shownItems, shownOrder, statusRanking } from './listOrder'
 import type { TriagedList } from './triage'
@@ -113,11 +113,7 @@ describe('shownItems', () => {
 
 describe('shownOrder', () => {
   it('reads how the inbox sorts a list, and newest activity first while the order loads', () => {
-    const order = {
-      sorts: { yours: 'status' as const },
-      statusOrder: ['Done'],
-      kinds: { reviewRequested: 'pr' as const },
-    }
+    const order = inboxOrder({ sorts: { yours: 'status' }, statusOrder: ['Done'], kinds: { reviewRequested: 'pr' } })
 
     expect(shownOrder(order, 'yours')).toEqual({ sort: 'status', stored: ['Done'], kind: 'all' })
     expect(shownOrder(order, 'reviewRequested')).toEqual({ sort: 'recent', stored: ['Done'], kind: 'pr' })

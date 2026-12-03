@@ -10,7 +10,7 @@ import type { IssueDrafts } from '../lib/issueDrafts'
 import { issueTone } from '../lib/issues'
 import { itemKey, noWorktrees, worktreeOf } from '../lib/itemWorktrees'
 import type { LaunchOptions } from '../lib/launch'
-import { sheetCards, shownOrder } from '../lib/listOrder'
+import { keptInPlace, sheetCards, shownOrder } from '../lib/listOrder'
 import { useCelebrations } from '../lib/celebrations'
 import { nilChip } from '../lib/milestones'
 import {
@@ -23,6 +23,7 @@ import {
   type Flourish,
   type PartyFold,
 } from '../lib/nil'
+import { pinnedTitle, sheetSource, type InboxSection } from '../lib/pinnedGroup'
 import type { ReviewDrafts } from '../lib/reviewDrafts'
 import { ruleFor, withRepoRule } from '../lib/repoRules'
 import { holdPlace } from '../lib/scroll'
@@ -41,7 +42,9 @@ import {
   byList,
   findItem,
   inboxLists,
+  isPinned,
   itemsByRef,
+  listOf,
   listTitles,
   tabOf,
   type TriagedInbox,
@@ -73,6 +76,7 @@ import { InboxFilling } from './InboxFilling'
 import type { InboxNil } from './InboxNil'
 import { LinksContext, type Links } from './ItemLink'
 import { ListSection, NoMatches, type Reveal } from './ListSection'
+import { PinnedSection } from './PinnedSection'
 import { ProgressStatus } from './ProgressStatus'
 import { ProjectsTip } from './ProjectsTip'
 import { RefreshBar } from './RefreshBar'
@@ -81,6 +85,7 @@ import { RetryStatus } from './RetryStatus'
 import { defaultToastSeconds, Toast, type ToastMessage } from './Toast'
 import { SheetTriage, type TriageActions } from './TriageControls'
 import { useItemActions } from './useItemActions'
+import { usePinnedGroup } from './usePinnedGroup'
 
 export type { Reveal } from './ListSection'
 
@@ -151,11 +156,12 @@ export interface InboxViewProps {
   onSnoozeSettings: () => void
   // onFilesSettings opens Settings → Sensitive files.
   onFilesSettings?: () => void
-  // collapsed holds the list names of the collapsed lists. It is null until the stored
-  // state loads; the lists wait for it, so a collapsed list never shows open first.
-  collapsed: ReadonlySet<ListKey> | null
-  // onCollapse collapses or opens a list.
-  onCollapse: (section: ListKey, collapsed: boolean) => void
+  // collapsed holds the collapsed sections: the lists, and the Pinned group. It is null
+  // until the stored state loads; the sections wait for it, so a collapsed one never shows
+  // open first.
+  collapsed: ReadonlySet<InboxSection> | null
+  // onCollapse collapses or opens a section.
+  onCollapse: (section: InboxSection, collapsed: boolean) => void
   // reveal is the item the menu bar or a notification last asked to show, or null.
   reveal?: Reveal | null
   // onReveal shows another card in the inbox, as a card's links ask (LinkChip); without
@@ -222,16 +228,19 @@ export interface SheetDrafts {
 // noRepoRules are the rules until the settings have loaded.
 const noRepoRules: RepoRules = { pinned: [], muted: [] }
 
-// Viewing is the card a sheet shows, and the list and tab it was opened from, which the
-// sheet steps through: the review sheet for a pull request, the issue sheet for an issue.
-// It keeps the card's kind, so the sheet stays as it was should the card leave the list,
-// and the header's step arrow it was stepped to with, if any, which keeps focus when the
-// step opens the other kind's sheet in its place.
+// Viewing is the card a sheet shows, its own list and the tab there, and the section the
+// sheet last stepped through: the review sheet for a pull request, the issue sheet for an
+// issue. The section is worked out afresh at each render (sheetSource), the Pinned group
+// while the card is pinned in its list's own tab, else its list's tab, so a pin or an
+// unpin keeps the sheet on its card. It keeps the card's kind, so the sheet stays as it was
+// should the card leave the list, and the header's step arrow it was stepped to with, if
+// any, which keeps focus when the step opens the other kind's sheet in its place.
 interface Viewing {
   id: number
   kind: ItemKind
   list: ListKey
   tab: TriageTab
+  from: InboxSection
   arrow: '' | 'prev' | 'next'
   // back is the sheet a link in it was followed from, which its back step returns to, or
   // null.
@@ -282,7 +291,9 @@ function firstMessage(...messages: string[]): string {
 
 // InboxView shows the inbox lists across the full width, with a refresh control, the
 // time of the last refresh, and the card guide's button beside it; only a list that holds
-// something, in any of its tabs, shows. A refresh that failed shows its error in a banner,
+// something, in any of its tabs, shows. Above them, the Pinned group (PinnedSection) holds
+// every pinned card of both lists' own tabs, out of their lists, in its own sort, while it
+// holds any (usePinnedGroup). A refresh that failed shows its error in a banner,
 // unless the inbox plans to try it again (a failure a later try may clear, as GitHub
 // answering a 500): then a countdown to that try sits beside the time (RetryStatus).
 // Each list has tabs for what was snoozed or dismissed from it and collapses from its
@@ -335,7 +346,11 @@ export function InboxView({
   ignoring = null,
 }: InboxViewProps) {
   const { snapshot, loadError, refreshError, refreshing, progress, caughtUp, refresh } = inbox
-  const { order, setListSort, setStatusOrder, setListKind } = inboxOrder
+  const { order, setListSort, setStatusOrder, setListKind, setPinnedSort, setPriorityBasis } = inboxOrder
+  // group is the inbox with its pinned cards gathered into the Pinned group at its top, out
+  // of their lists' own tabs, and sorted, and what the filter leaves of each.
+  const group = usePinnedGroup({ triaged, filter, order, sessions })
+  const { grouped, matches } = group
   // chosenOrder is the conversations' order the user chose here, shared by both sheets at
   // once, until the stored setting they remember it in comes back the same.
   const [chosenOrder, setChosenOrder] = useState<ConversationOrder | null>(null)
@@ -531,11 +546,14 @@ export function InboxView({
     }
   }, [fold])
 
-  // revealIn is the first list that holds the item to show, the one that shows it.
-  const revealIn =
+  // revealIn is the section that shows the item to show: the Pinned group for a pinned card
+  // in its list's own tab, else the first list that holds it.
+  const revealIn: InboxSection | null =
     reveal === null || snapshot === null
       ? null
-      : (sections.find(({ key }) => snapshot[key].items.some((item) => item.id === reveal.id))?.key ?? null)
+      : grouped?.home.has(reveal.id) === true
+        ? 'pinned'
+        : listOf(snapshot, reveal.id)
   // opened is the last reveal request whose list was opened, so a list the user collapses
   // afterwards stays collapsed.
   const opened = useRef(0)
@@ -572,30 +590,32 @@ export function InboxView({
     shown.current = snapshot
   }, [snapshot])
 
-  // openIn opens a card in its sheet from each list, and openFromMenu from a card's menu,
-  // in the first list that holds it; each is made once, so the cards, which take them,
-  // keep their identity.
+  // openIn opens a card in its sheet from each list and from the Pinned group, and
+  // openFromMenu from a card's menu, in the first list that holds it; each is made once, so
+  // the cards, which take them, keep their identity. A sheet opened on a pinned card in its
+  // list's own tab steps through the Pinned group.
   const [openIn] = useState(() => {
-    const open = (list: ListKey) => (item: InboxItem, tab: TriageTab) => {
-      setViewing({ id: item.id, kind: item.kind, list, tab, arrow: '', back: null, refocus: 0, came: null })
+    const open = (item: InboxItem, tab: TriageTab, list: ListKey, from: InboxSection) => {
+      setViewing({ id: item.id, kind: item.kind, list, tab, from, arrow: '', back: null, refocus: 0, came: null })
     }
+    const listOfCard = (item: InboxItem) =>
+      (shown.current === null ? null : listOf(shown.current, item.id)) ?? 'reviewRequested'
 
-    return byList(open)
-  })
-  const [openFromMenu] = useState(() => (item: InboxItem, tab: TriageTab) => {
-    const list = sections.find(({ key }) => shown.current?.[key].items.some((i) => i.id === item.id))?.key
+    return {
+      ...byList((list) => (item: InboxItem, tab: TriageTab) => {
+        open(item, tab, list, list)
+      }),
+      pinned: (item: InboxItem, tab: TriageTab) => {
+        open(item, tab, listOfCard(item), 'pinned')
+      },
+      menu: (item: InboxItem, tab: TriageTab) => {
+        const list = listOfCard(item)
 
-    setViewing({
-      id: item.id,
-      kind: item.kind,
-      list: list ?? 'reviewRequested',
-      tab,
-      arrow: '',
-      back: null,
-      refocus: 0,
-      came: null,
-    })
+        open(item, tab, list, tab === 'inbox' && isPinned(item) ? 'pinned' : list)
+      },
+    }
   })
+  const openFromMenu = openIn.menu
 
   const showToast = (message: Omit<ToastMessage, 'id'>) => {
     toastCount.current += 1
@@ -678,20 +698,25 @@ export function InboxView({
   useSheetVisits(viewingId, seen, onItemOpened)
 
   const viewed = viewing === null || snapshot === null ? undefined : findItem(snapshot, viewing.id)
-  // A sheet steps through the cards of its list and tab as the list shows them, pull
-  // requests and issues alike: the filter's matches, sorted by project status when the list
-  // is, and the card it shows, kept in its place should the filter stop matching it.
+  // source is the section the sheet steps through now (sheetSource). The sheet remembers it,
+  // so a card that then leaves the inbox, merged or closed, is stepped past among its
+  // neighbours there.
+  const source = viewing === null || grouped === null ? null : sheetSource(viewing, grouped)
+
+  if (viewing !== null && source !== null && source !== viewing.from) {
+    setViewing({ ...viewing, from: source })
+  }
+
+  // A sheet steps through the cards of its section and tab as the section shows them, pull
+  // requests and issues alike: the filter's matches, in the section's sort, and the card it
+  // shows, kept in its place should the filter stop matching it.
   const siblings =
-    viewing === null || triaged === null
+    viewing === null || grouped === null || source === null
       ? []
-      : sheetCards(
-          triaged.lists[viewing.list],
-          viewing.tab,
-          filter?.lists[viewing.list],
-          shownOrder(order, viewing.list),
-          viewing.id,
-        )
-  const listTitle = viewing === null ? '' : (sections.find(({ key }) => key === viewing.list)?.title ?? '')
+      : source === 'pinned'
+        ? keptInPlace(group.shown, group.all, viewing.id)
+        : sheetCards(grouped.lists[source], viewing.tab, matches?.lists[source], shownOrder(order, source), viewing.id)
+  const listTitle = source === null ? '' : source === 'pinned' ? pinnedTitle : listTitles[source]
 
   // toCard is the sheet from moved to the card with id among its cards, which switches the
   // sheet when its kind differs.
@@ -729,11 +754,14 @@ export function InboxView({
         return
       }
 
+      const tab = tabOf(triaged.lists[target.list], target.item.id) ?? 'inbox'
+
       setViewing({
         id: target.item.id,
         kind: target.item.kind,
         list: target.list,
-        tab: tabOf(triaged.lists[target.list], target.item.id) ?? 'inbox',
+        tab,
+        from: tab === 'inbox' && isPinned(target.item) ? 'pinned' : target.list,
         arrow: '',
         back:
           viewed === undefined
@@ -996,11 +1024,34 @@ export function InboxView({
         loadError === '' && <p className="text-sm text-muted">Loading the inbox…</p>
       ) : (
         <CardLinksContext value={cardLinks}>
+          <PinnedSection
+            items={group.shown}
+            total={group.all.length}
+            launch={launch}
+            resolutions={resolutions}
+            worktrees={worktrees}
+            sessions={sessions}
+            triage={triage}
+            edits={edits}
+            collapsed={filter === null && collapsed.has('pinned')}
+            onCollapse={(on) => {
+              onCollapse('pinned', on)
+            }}
+            onFilesSettings={onFilesSettings}
+            reveal={revealIn === 'pinned' ? reveal : null}
+            order={{ ...group.order, onSortChange: setPinnedSort, onBasisChange: setPriorityBasis }}
+            filtering={filter !== null}
+            query={filter?.query}
+            onClearFilter={onClearFilter}
+            marks={filter?.marks ?? ''}
+            onFilterBy={onFilterBy}
+            onOpen={sheets ? openIn.pinned : undefined}
+          />
           {sections.map(({ key, title }) => (
             <ListSection
               key={key}
               title={title}
-              triaged={triaged.lists[key]}
+              triaged={grouped?.lists[key] ?? triaged.lists[key]}
               launch={launch}
               resolutions={resolutions}
               worktrees={worktrees}
@@ -1023,7 +1074,7 @@ export function InboxView({
                   setListKind(key, kind)
                 },
               }}
-              matched={filter?.lists[key]}
+              matched={matches?.lists[key]}
               query={filter?.query}
               onClearFilter={onClearFilter}
               marks={filter?.marks ?? ''}

@@ -15,6 +15,8 @@ export {
     ListSort,
     MergeMethod,
     NotificationsTab,
+    PinnedSort,
+    PriorityBasis,
     RefreshKind,
     ReviewTab,
     TextSize,

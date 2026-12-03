@@ -2935,7 +2935,8 @@ describe('Autopilot (beta)', () => {
     platform.getSettings.mockResolvedValue(autopilotOff())
     await renderApp()
 
-    await screen.findByRole('region', { name: 'Review requested' })
+    // The inbox's one item is pinned, so it shows in Pinned, and its list hides.
+    await screen.findByRole('region', { name: 'Pinned' })
     await act(async () => {
       await Promise.resolve()
     })

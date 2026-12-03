@@ -4,7 +4,7 @@ import { attempt } from '../lib/call'
 import { ownRule } from '../lib/repoRules'
 import { endedText, type EndedItem } from '../lib/sheet'
 import { formatWhen } from '../lib/time'
-import { findItem, isDismissed, type TriageTab } from '../lib/triage'
+import { findItem, isDismissed, isMuted, isPinned, isSnoozed, listOf, listTitles, type TriageTab } from '../lib/triage'
 import type { InboxState } from '../lib/useInbox'
 import { useClock } from '../lib/useNow'
 import {
@@ -19,20 +19,20 @@ import {
 import { teamsText, type EditActions } from './ItemMenu'
 import { useNudge } from './NudgeDialog'
 import type { ToastAction, ToastMessage } from './Toast'
-import type { TriageActions } from './TriageControls'
+import { pinnedTarget, type TriageActions } from './TriageControls'
 
 // ruleChangeWords is what the toast says once a target's rule changed from was to rule,
 // and what that does.
 function ruleChangeWords(target: string, was: RepoRule, rule: RepoRule): { text: string; detail: string } {
   switch (rule) {
     case 'pinned':
-      return { text: `Pinned ${target}`, detail: 'Its items stay at the top of every list.' }
+      return { text: `Pinned ${target}`, detail: 'Its items are in Pinned, at the top of the inbox.' }
     case 'muted':
       return { text: `Muted ${target}`, detail: 'Its items wait in each list’s Muted tab.' }
     case '':
       return was === 'muted'
         ? { text: `Unmuted ${target}`, detail: 'Its items are back in the lists.' }
-        : { text: `Unpinned ${target}`, detail: 'Its items are back among the rest.' }
+        : { text: `Unpinned ${target}`, detail: 'Its items are back in their lists.' }
   }
 }
 
@@ -185,6 +185,76 @@ export function useItemActions({
     })
   }
 
+  // inItsList reports whether an item is in its list's own tab now: not muted, dismissed,
+  // or snoozed. A pinned item there shows in the inbox's Pinned group.
+  const inItsList = (item: InboxItem): boolean =>
+    !isMuted(item) && !isDismissed(item) && !isSnoozed(item, clock.getSnapshot())
+
+  // pinAgain and unpinAgain are a pin's and an unpin's Undo, which say why they couldn't.
+  const pinAgain = (item: InboxItem) => () => {
+    closeToast()
+    void pin(item.id).then((result) => {
+      if (!result.ok) {
+        failed('undo the change to', item, result.error)
+      }
+    })
+  }
+  const unpinAgain = (item: InboxItem) => () => {
+    closeToast()
+    void unpin(item.id).then((result) => {
+      if (!result.ok) {
+        failed('undo the change to', item, result.error)
+      }
+    })
+  }
+
+  // pinIt pins an item, and says where its card went: into the Pinned group from its
+  // list's own tab, or nowhere yet from a tab it is set aside in, where it waits pinned.
+  // Only the inbox's own lists move a card, so a routine's Watching list says nothing.
+  const pinIt = async (item: InboxItem) => {
+    const result = await pin(item.id)
+
+    if (!result.ok) {
+      failed('pin', item, result.error)
+
+      return
+    }
+
+    if (listed) {
+      const after = findItem(result.data, item.id) ?? item
+      const moved = inItsList(after) && !isPinned(item)
+
+      showToast({ text: moved ? 'Moved to Pinned' : 'Pinned', detail: item.title, undo: unpinAgain(item) })
+    }
+  }
+
+  // unpinIt unpins an item, and says where its card went: back to its list, or nowhere
+  // while its repository or org still pins it.
+  const unpinIt = async (item: InboxItem) => {
+    const result = await unpin(item.id)
+
+    if (!result.ok) {
+      failed('unpin', item, result.error)
+
+      return
+    }
+
+    const after = findItem(result.data, item.id)
+    const list = listOf(result.data, item.id)
+
+    if (!listed || after === undefined) {
+      return
+    }
+
+    const text = isPinned(after)
+      ? `Still pinned with ${pinnedTarget(after, repoRules)}`
+      : list !== null && inItsList(after)
+        ? `Back in ${listTitles[list]}`
+        : 'Unpinned'
+
+    showToast({ text, detail: item.title, undo: pinAgain(item) })
+  }
+
   // undo puts an item back the way it was before it was snoozed or dismissed.
   const undo = (item: InboxItem) => () => {
     closeToast()
@@ -305,20 +375,13 @@ export function useItemActions({
     onRestore: (item) => {
       void restoreIt(item)
     },
-    // A pin shows at once, as the item moves to the top, so it needs no toast.
+    // A pin moves the card into the Pinned group, and an unpin back to its list, at once;
+    // the toast says where it went, with an Undo, since the card leaves the pointer.
     onPin: (item) => {
-      void pin(item.id).then((result) => {
-        if (!result.ok) {
-          failed('pin', item, result.error)
-        }
-      })
+      void pinIt(item)
     },
     onUnpin: (item) => {
-      void unpin(item.id).then((result) => {
-        if (!result.ok) {
-          failed('unpin', item, result.error)
-        }
-      })
+      void unpinIt(item)
     },
     // A refreshed item that is still open updates in place; one that is not leaves the
     // inbox, which the toast explains.

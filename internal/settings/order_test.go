@@ -19,7 +19,7 @@ func TestInboxOrderStartsNewestFirst(t *testing.T) {
 
 	order, err := svc.InboxOrder(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, InboxOrder{Sorts: map[ListKey]ListSort{}, StatusOrder: []string{}, Kinds: map[ListKey]ListKind{}}, order)
+	assert.Equal(t, freshInboxOrder(), order)
 }
 
 func TestSetListKind(t *testing.T) {
@@ -191,10 +191,12 @@ func TestAnUnreadableInboxOrderIsNewestFirst(t *testing.T) {
 	setPref(t, db, statusSortKey(ListYours), "sometimes")
 	setPref(t, db, listSortKey(ListReviewRequested), "by label")
 	setPref(t, db, KeyStatusOrder, "not json")
+	setPref(t, db, KeyPinnedSort, "author")
+	setPref(t, db, KeyPriorityBasis, "size")
 
 	order, err := svc.InboxOrder(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, InboxOrder{Sorts: map[ListKey]ListSort{}, StatusOrder: []string{}, Kinds: map[ListKey]ListKind{}}, order)
+	assert.Equal(t, freshInboxOrder(), order)
 }
 
 func TestAnUnreadableListSortIsNewestFirstEvenWithALegacyStatusSort(t *testing.T) {
@@ -215,9 +217,10 @@ func TestAdoptFormerOrder(t *testing.T) {
 	current := InboxOrder{
 		Sorts:       map[ListKey]ListSort{ListYours: ListSortStatus, ListReviewRequested: ListSortAuthor},
 		StatusOrder: []string{"Ready"}, Kinds: map[ListKey]ListKind{ListReviewRequested: ListKindPRs},
+		PinnedSort: PinnedSortPriority, PriorityBasis: PriorityLabels,
 	}
 	assert.Equal(t, current, adoptFormerOrder(PortableInboxOrder{InboxOrder: current}),
-		"an order that names no former list is as it was")
+		"an order that names no former list is as it was, the Pinned group's sort and basis included")
 
 	statusSorted := PortableInboxOrder{
 		StatusOrder: []string{"Ready"}, StatusSorted: []ListKey{ListReviewRequested, ListYours},

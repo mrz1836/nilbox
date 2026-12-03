@@ -1,4 +1,4 @@
-import { use, useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from 'react'
+import { use, useEffect, useEffectEvent, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 
 import { rowAutopilot } from '../lib/autopilot'
 import { counted, formatCount } from '../lib/format'
@@ -30,6 +30,61 @@ export interface Reveal {
 
 // highlightMs is how long a revealed row stays highlighted.
 const highlightMs = 2400
+
+// RevealHighlight is a section's part in a reveal: the panel its rows are in, the row it
+// highlights, or null, and the last reveal request it handled.
+export interface RevealHighlight {
+  panelRef: RefObject<HTMLDivElement | null>
+  highlight: number | null
+  seq: number
+}
+
+// useRevealHighlight shows a section's revealed row: a new request highlights its row, and
+// onReveal hears it first, as the request arrives, so the section can turn to the tab that
+// holds it; the section itself is opened by the inbox view. Once the section is open, the
+// row scrolls into view, and the highlight fades. A request withdrawn, as leaving the inbox
+// withdraws it, ends its highlight, so coming back to the section, kept as it was left,
+// shows nothing again. The inbox's lists and its Pinned group share it.
+export function useRevealHighlight(
+  reveal: Reveal | null,
+  collapsed: boolean,
+  onReveal?: (id: number) => void,
+): RevealHighlight {
+  const panelRef = useRef<HTMLDivElement>(null)
+  // revealed is the last reveal request handled, and highlight the row it highlights.
+  const [revealed, setRevealed] = useState(0)
+  const [highlight, setHighlight] = useState<number | null>(null)
+
+  if (reveal !== null && reveal.seq !== revealed) {
+    setRevealed(reveal.seq)
+    onReveal?.(reveal.id)
+    setHighlight(reveal.id)
+  } else if (reveal === null && highlight !== null) {
+    setHighlight(null)
+  }
+
+  useEffect(() => {
+    if (highlight === null || collapsed) {
+      return undefined
+    }
+
+    const row = panelRef.current?.querySelector(`[data-item-id="${String(highlight)}"]`)
+
+    if (row instanceof HTMLElement && 'scrollIntoView' in row) {
+      row.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+    }
+
+    const timer = setTimeout(() => {
+      setHighlight(null)
+    }, highlightMs)
+
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [highlight, revealed, collapsed])
+
+  return { panelRef, highlight, seq: revealed }
+}
 
 // countText is a tab's size, as "N of M" when GitHub matched more than it returned.
 function countText(shown: number, total: number): string {
@@ -374,21 +429,10 @@ export function ListSection({
   const narrowed = order.kind !== 'all'
   const bothKinds = triaged[tab].some((i) => i.kind === 'pr') && triaged[tab].some((i) => i.kind === 'issue')
   const kindable = !collapsed && (bothKinds || narrowed)
-  const panelRef = useRef<HTMLDivElement>(null)
-  // revealed is the last reveal request handled, and highlight the row it highlights.
-  const [revealed, setRevealed] = useState(0)
-  const [highlight, setHighlight] = useState<number | null>(null)
-
-  // A new request to show an item turns to the tab that holds it; the list itself is
-  // opened by the inbox view. A request withdrawn, as leaving the inbox withdraws it, ends
-  // its highlight, so coming back to the list, kept as it was left, shows nothing again.
-  if (reveal !== null && reveal.seq !== revealed) {
-    setRevealed(reveal.seq)
-    setTab(tabOf(triaged, reveal.id) ?? 'inbox')
-    setHighlight(reveal.id)
-  } else if (reveal === null && highlight !== null) {
-    setHighlight(null)
-  }
+  // A new request to show an item turns to the tab that holds it.
+  const { panelRef, highlight, seq } = useRevealHighlight(reveal, collapsed, (shownId) => {
+    setTab(tabOf(triaged, shownId) ?? 'inbox')
+  })
 
   // A list that empties goes back to its own tab, so what arrives later shows there rather
   // than behind an empty Dismissed or Snoozed.
@@ -410,28 +454,7 @@ export function ListSection({
     if (highlight !== null) {
       showRevealed(highlight)
     }
-  }, [highlight, revealed])
-
-  // Once the list is open, the highlighted row scrolls into view, and the highlight fades.
-  useEffect(() => {
-    if (highlight === null || collapsed) {
-      return undefined
-    }
-
-    const row = panelRef.current?.querySelector(`[data-item-id="${String(highlight)}"]`)
-
-    if (row instanceof HTMLElement && 'scrollIntoView' in row) {
-      row.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
-    }
-
-    const timer = setTimeout(() => {
-      setHighlight(null)
-    }, highlightMs)
-
-    return () => {
-      clearTimeout(timer)
-    }
-  }, [highlight, revealed, collapsed])
+  }, [highlight, seq])
 
   // select shows a tab; choosing a tab of a collapsed list opens the list to show it.
   const select = (t: TriageTab) => {

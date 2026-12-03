@@ -117,6 +117,60 @@ describe('useCollapsedSections', () => {
     )
   })
 
+  it('loads the Pinned group’s state with the lists’, and holds neither until both answer', async () => {
+    const pinned = deferred<boolean>()
+    platform.getCollapsedSections.mockResolvedValue(['yours'])
+    platform.getPinnedCollapsed.mockReturnValue(pinned.promise)
+    const { result } = renderHook(() => useCollapsedSections())
+
+    await waitFor(() => {
+      expect(platform.getPinnedCollapsed).toHaveBeenCalledOnce()
+    })
+    expect(result.current.collapsed, 'the lists alone are not enough').toBeNull()
+
+    await act(async () => {
+      pinned.resolve(true)
+      await Promise.resolve()
+    })
+
+    await waitFor(() => {
+      expect(result.current.collapsed).toEqual(new Set(['yours', 'pinned']))
+    })
+  })
+
+  it('collapses and opens the Pinned group through its own setting, in order with the lists', async () => {
+    const { result } = await loaded()
+
+    act(() => {
+      result.current.setCollapsed('pinned', true)
+      result.current.setCollapsed('yours', true)
+    })
+
+    expect(result.current.collapsed).toEqual(new Set(['pinned', 'yours']))
+
+    act(() => {
+      result.current.setCollapsed('pinned', false)
+    })
+
+    expect(result.current.collapsed).toEqual(new Set(['yours']))
+
+    await waitFor(() => {
+      expect(platform.setPinnedCollapsed.mock.calls).toEqual([[true], [false]])
+    })
+    expect(platform.setSectionCollapsed.mock.calls, 'the group is no list').toEqual([['yours', true]])
+  })
+
+  it('opens every section when the Pinned group’s state cannot be read', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    platform.getCollapsedSections.mockResolvedValue(['yours'])
+    platform.getPinnedCollapsed.mockRejectedValue(new Error('database is locked'))
+
+    const { result } = await loaded()
+
+    expect(result.current.collapsed).toEqual(new Set())
+    expect(logged).toHaveBeenCalledWith('could not read the collapsed inbox sections', new Error('database is locked'))
+  })
+
   it('opens every section when the stored state cannot be read', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     platform.getCollapsedSections.mockRejectedValue(new Error('database is locked'))

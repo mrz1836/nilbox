@@ -2,8 +2,9 @@
 
 [Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/milestones`](../architecture/milestones.md)
 
-When every list is empty, the inbox throws a party in their place, above any list that still
-holds what you snoozed, dismissed, or muted: **inbox == nil**, a chip that says what the moment
+When every list is empty, the [Pinned group](snooze-dismiss-pin.md#the-pinned-group) included,
+the inbox throws a party in their place, above any list that still holds what you snoozed,
+dismissed, or muted (a pinned item there too): **inbox == nil**, a chip that says what the moment
 was worth, a one-liner, and a terminal that checks off each list, counts what you snoozed and
 dismissed (with when the first snooze comes back), keeps your streak (`streak … 4 // days
 running`, the `best` to beat, and `nil … 37 // and counting`), and panics, having nothing left

@@ -36,7 +36,7 @@ export interface TriageActions {
   onSnooze: (item: InboxItem, days: number) => void
   // onRestore brings back a snoozed or dismissed item.
   onRestore: (item: InboxItem) => void
-  // onPin keeps an item at the top of its lists, and onUnpin puts it back among the rest.
+  // onPin moves an item into the inbox's Pinned group, and onUnpin puts it back in its list.
   onPin: (item: InboxItem) => void
   onUnpin: (item: InboxItem) => void
   // onRefresh reads one item from GitHub again, and settles once the inbox shows it. It
@@ -177,8 +177,8 @@ export function snoozeItems(item: InboxItem, actions: TriageActions): MenuItem[]
   return snoozeMenu(snoozeOf(item, actions))
 }
 
-// PinButton pins an item to the top of its lists, or, on a pinned item, marks it in the
-// accent color and unpins it. An item pinned only with its repository or org gets a mark
+// PinButton pins an item into the inbox's Pinned group, or, on a pinned item, marks it in
+// the accent color and unpins it, back to its list. An item pinned only with its repository or org gets a mark
 // that says so instead: a row doesn't unpin a whole repository.
 function PinButton({ item, actions }: { item: InboxItem; actions: TriageActions }) {
   const pinned = isPinnedItself(item)
@@ -202,7 +202,7 @@ function PinButton({ item, actions }: { item: InboxItem; actions: TriageActions 
     <button
       type="button"
       aria-label={pinned ? 'Unpin' : 'Pin to top'}
-      title={pinned ? 'Pinned to the top of the list: click to unpin' : 'Pin to the top of the list'}
+      title={pinned ? 'Pinned: click to unpin it, back to its list' : 'Pin it to Pinned, at the top of the inbox'}
       onClick={() => {
         if (pinned) {
           actions.onUnpin(item)

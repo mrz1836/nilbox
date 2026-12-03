@@ -189,7 +189,7 @@ export function PinGlyph({ item, rules }: { item: InboxItem; rules: RepoRules | 
     ? `Pinned with ${rules === undefined ? item.repo : pinnedTarget(item, rules)}`
     : by > 0
       ? `Pinned by the routine ${name}`
-      : 'Pinned to the top of the list'
+      : 'Pinned by you'
   const title = itself ? label : `${label}: unpin it from the card’s menu or in Settings → Repositories`
 
   return (

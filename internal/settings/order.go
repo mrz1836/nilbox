@@ -91,8 +91,8 @@ const (
 var ErrInvalidStatusOrder = errors.New("invalid status order")
 
 // InboxOrder is how the inbox orders and narrows its lists: how each is sorted, the order
-// of the project statuses, and which show only one kind of item. Every field is a plain
-// value.
+// of the project statuses, which show only one kind of item, and how the Pinned group is
+// sorted. Every field is a plain value.
 type InboxOrder struct {
 	// Sorts holds each list sorted other than by newest activity first, with its sort. A
 	// list it leaves out keeps its newest activity first.
@@ -105,6 +105,12 @@ type InboxOrder struct {
 	// Kinds holds each list that shows only one kind of item on its own tab, with that
 	// kind. A list it leaves out shows every one.
 	Kinds map[ListKey]ListKind `json:"kinds"`
+
+	// PinnedSort is how the inbox's Pinned group is sorted, and PriorityBasis what its
+	// Priority sort ranks by. A backup made before the group leaves both empty, which an
+	// import leaves as they are.
+	PinnedSort    PinnedSort    `json:"pinnedSort"`
+	PriorityBasis PriorityBasis `json:"priorityBasis"`
 }
 
 // listKindKey is the preference that stores which kind of item list shows.
@@ -125,12 +131,12 @@ func statusSortKey(list ListKey) string {
 
 // orderKeys returns the preferences the inbox order reads.
 func orderKeys() []string {
-	keys := make([]string, 0, 3*len(listKeys())+1)
+	keys := make([]string, 0, 3*len(listKeys())+1+len(pinnedOrderKeys()))
 	for _, list := range listKeys() {
 		keys = append(keys, listSortKey(list), statusSortKey(list), listKindKey(list))
 	}
 
-	return append(keys, KeyStatusOrder)
+	return append(append(keys, KeyStatusOrder), pinnedOrderKeys()...)
 }
 
 // decodeListSort reads how list is sorted from the stored preferences: its own sort, once
@@ -149,10 +155,15 @@ func decodeListSort(stored map[string]string, list ListKey) ListSort {
 }
 
 // decodeInboxOrder reads the inbox order from the stored preferences. A sort that can't
-// be read is newest activity first, a kind that can't be read shows every item, and an
-// order that can't be read is empty.
+// be read is newest activity first (the Pinned group's own order for the group), a kind
+// that can't be read shows every item, a priority basis that can't be read is whose move it
+// is, and an order that can't be read is empty.
 func decodeInboxOrder(stored map[string]string) InboxOrder {
-	out := InboxOrder{Sorts: map[ListKey]ListSort{}, StatusOrder: []string{}, Kinds: map[ListKey]ListKind{}}
+	out := InboxOrder{
+		Sorts: map[ListKey]ListSort{}, StatusOrder: []string{}, Kinds: map[ListKey]ListKind{},
+		PinnedSort:    pinnedSorts().decode(stored[KeyPinnedSort]),
+		PriorityBasis: priorityBases().decode(stored[KeyPriorityBasis]),
+	}
 
 	for _, list := range listKeys() {
 		if sort := decodeListSort(stored, list); sort != ListSortRecent {
@@ -196,7 +207,8 @@ func cleanStatusOrder(order []string) []string {
 }
 
 // InboxOrder returns how the inbox orders its lists. On a fresh database every list is
-// newest activity first, and the status order is empty.
+// newest activity first, the status order is empty, and the Pinned group is in its own
+// order, its Priority sort ranking by whose move it is.
 func (s *Service) InboxOrder(ctx context.Context) (InboxOrder, error) {
 	stored, err := s.prefs.GetMany(ctx, orderKeys()...)
 	if err != nil {
@@ -275,11 +287,13 @@ func checkStatusOrder(order []string) (map[string]string, error) {
 // names the former Authored and Assigned lists, which it reads as AdoptSections reads their
 // stored keys: Yours takes the Assigned list's status sort and kind, unless the order gives
 // Yours a sort or a kind of its own, and the Authored list's are dropped. Sorts are kept as
-// they are, and an order that names none of these comes back as it is.
+// they are, the Pinned group's sort and priority basis too, and an order that names none of
+// these comes back as it is.
 func adoptFormerOrder(order PortableInboxOrder) InboxOrder {
 	out := InboxOrder{
 		Sorts: adoptStatusSorted(order), StatusOrder: order.StatusOrder,
-		Kinds: make(map[ListKey]ListKind, len(order.Kinds)),
+		Kinds:      make(map[ListKey]ListKind, len(order.Kinds)),
+		PinnedSort: order.PinnedSort, PriorityBasis: order.PriorityBasis,
 	}
 
 	_, ownKind := order.Kinds[ListYours]
@@ -324,13 +338,22 @@ func currentList(list ListKey) (ListKey, bool) {
 }
 
 // checkInboxOrder refuses an inbox order that names a list that isn't one, a sort a list
-// can't have, a kind a list can't show, or a status order SetStatusOrder would refuse, and
-// returns the writes of the whole order: every list's sort and kind, and the status order.
+// can't have, a kind a list can't show, a status order SetStatusOrder would refuse, or a
+// Pinned sort or priority basis that isn't a choice, and returns the writes of the whole
+// order: every list's sort and kind, the status order, and the Pinned group's sort and
+// basis when the order sets them (see checkPinnedOrder).
 func checkInboxOrder(order InboxOrder) (map[string]string, error) {
 	values, err := checkStatusOrder(order.StatusOrder)
 	if err != nil {
 		return nil, err
 	}
+
+	pinned, err := checkPinnedOrder(order)
+	if err != nil {
+		return nil, err
+	}
+
+	maps.Copy(values, pinned)
 
 	if err = checkPerList(order.Sorts, listSorts()); err != nil {
 		return nil, err

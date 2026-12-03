@@ -134,7 +134,8 @@ export function Get(): $CancellablePromise<$models.Settings> {
 
 /**
  * InboxOrder returns how the inbox orders its lists. On a fresh database every list is
- * newest activity first, and the status order is empty.
+ * newest activity first, the status order is empty, and the Pinned group is in its own
+ * order, its Priority sort ranking by whose move it is.
  */
 export function InboxOrder(): $CancellablePromise<$models.InboxOrder> {
     return $Call.ByID(324293363);
@@ -162,6 +163,14 @@ export function MenuBar(): $CancellablePromise<boolean> {
  */
 export function MergeMethod(): $CancellablePromise<$models.MergeMethod> {
     return $Call.ByID(3939744348);
+}
+
+/**
+ * PinnedCollapsed reports whether the user collapsed the inbox's Pinned group. It is open
+ * on a fresh database, and a stored value that is not a boolean counts as open.
+ */
+export function PinnedCollapsed(): $CancellablePromise<boolean> {
+    return $Call.ByID(639981646);
 }
 
 /**
@@ -625,6 +634,30 @@ export function SetNudgeSnooze(on: boolean): $CancellablePromise<$models.Setting
  */
 export function SetOfferAfterMerge(on: boolean): $CancellablePromise<$models.Settings> {
     return $Call.ByID(2786949455, on);
+}
+
+/**
+ * SetPinnedCollapsed stores whether the inbox's Pinned group is collapsed, so the inbox
+ * opens the same way at the next launch, and returns the settings with it.
+ */
+export function SetPinnedCollapsed(collapsed: boolean): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(2439499796, collapsed);
+}
+
+/**
+ * SetPinnedSort stores how the inbox's Pinned group is sorted, and returns the settings
+ * with it.
+ */
+export function SetPinnedSort(sort: $models.PinnedSort): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(1293955355, sort);
+}
+
+/**
+ * SetPriorityBasis stores what the Pinned group's Priority sort ranks by, and returns the
+ * settings with it.
+ */
+export function SetPriorityBasis(basis: $models.PriorityBasis): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(2527086357, basis);
 }
 
 /**

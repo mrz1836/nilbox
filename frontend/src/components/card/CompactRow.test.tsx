@@ -512,7 +512,7 @@ describe('CompactRow', () => {
       'Show details',
       '#7',
       'Labels: enhancement, needs-docs',
-      'Pinned to the top of the list',
+      'Pinned by you',
       'New since you last opened it',
     ])
     expect(title.lastElementChild).toHaveTextContent('Unread')

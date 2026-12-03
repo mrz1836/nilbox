@@ -212,6 +212,12 @@ export function sinceWhen(s: AgentSession): string {
   return s.endedAt === '' ? s.stateAt : s.endedAt
 }
 
+// failedLately reports a card's session that failed under a day ago at now, which its card
+// puts first (nextStep's rule 3).
+export function failedLately(s: AgentSession | null, now: Date): boolean {
+  return s?.state === 'failed' && now.getTime() - Date.parse(sinceWhen(s)) < endedShownMs
+}
+
 // worktreeWords say what a session's launch did to its item's worktree.
 const worktreeWords: Readonly<Record<SessionWorktreeAction, string>> = {
   '': 'in its worktree',

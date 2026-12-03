@@ -16,6 +16,7 @@ import {
   isPinnedItself,
   isSnoozed,
   itemsByRef,
+  listOf,
   listTitles,
   snoozeChoices,
   snoozeEnd,
@@ -391,5 +392,15 @@ describe('itemsByRef', () => {
     expect(refs.get('acme-org/example-repo#12')).toEqual({ item: issue, list: 'yours' })
     expect(refs.get('acme-org/api#12')).toEqual({ item: pull, list: 'reviewRequested' })
     expect(refs.has('acme-org/example-repo#13')).toBe(false)
+  })
+})
+
+describe('listOf', () => {
+  it('names the first list that holds an item, or none', () => {
+    const s = snapshot({ reviewRequested: list([item({ id: 1 })]), yours: list([item({ id: 2 })]) })
+
+    expect(listOf(s, 1)).toBe('reviewRequested')
+    expect(listOf(s, 2)).toBe('yours')
+    expect(listOf(s, 3)).toBeNull()
   })
 })

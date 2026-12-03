@@ -695,7 +695,7 @@ describe('ItemRow pin', () => {
   it('marks a pinned card before its title', () => {
     mountCard(asked({ pinnedAt: '2026-06-15T11:00:00Z' }), { triage: triageActionsOf() })
 
-    expect(screen.getByRole('img', { name: 'Pinned to the top of the list' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Pinned by you' })).toBeInTheDocument()
   })
 
   it('names the rule that pins it, which the card doesn’t unpin', () => {
@@ -1666,7 +1666,7 @@ describe('ItemRow unread dot', () => {
     const dot = within(row).getByTitle('New since you last opened it')
     expect(dot).toHaveTextContent('Unread')
     expect(dot.parentElement?.firstElementChild, 'first on the line').toBe(dot)
-    expect(dot.nextElementSibling).toBe(within(row).getByRole('img', { name: 'Pinned to the top of the list' }))
+    expect(dot.nextElementSibling).toBe(within(row).getByRole('img', { name: 'Pinned by you' }))
   })
 
   it('shows no dot on a card read since its last activity', () => {

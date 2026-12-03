@@ -4,7 +4,7 @@ import { Profiler, type ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ItemRowProps } from './components/ItemRow'
-import { triageList } from './lib/triage'
+import { isPinned, triageList } from './lib/triage'
 import type { AutopilotMatch, AutopilotState, CardDensity, InboxItem, InboxSnapshot, ListKey } from './platform'
 import { deferred, nextTask } from './test/async'
 import { FIXED_NOW, isoAgo } from './test/clock'
@@ -115,9 +115,19 @@ function inbox(change: (item: InboxItem) => InboxItem = (i) => i): InboxSnapshot
   })
 }
 
-// shown counts the rows a list shows in its own tab.
+// shown counts the rows in a list's own tab, and listed those the list shows itself: its
+// pinned ones show in Pinned.
 function shown(key: ListKey): number {
   return triageList(inbox()[key], FIXED_NOW).inbox.length
+}
+
+function listed(key: ListKey): number {
+  return triageList(inbox()[key], FIXED_NOW).inbox.filter((i) => !isPinned(i)).length
+}
+
+// pinnedRows counts the rows Pinned shows, from both lists.
+function pinnedRows(): number {
+  return shown('reviewRequested') + shown('yours') - listed('reviewRequested') - listed('yours')
 }
 
 // mountedRows counts the inbox rows in the document, showing or hidden.
@@ -229,6 +239,8 @@ describe.each(densities)('App rendering, %s cards', (density) => {
     })
 
     expect(mountedRows()).toBe(rows)
+    expect(pinnedRows()).toBeGreaterThan(0)
+    expect(document.querySelectorAll('[aria-label="Pinned"] [data-item-id]')).toHaveLength(pinnedRows())
     expect(cardsAre(density)).toBe(true)
 
     // The authors' pictures landing renders the avatars that show them, and no row. A
@@ -295,12 +307,13 @@ describe.each(densities)('App rendering, %s cards', (density) => {
 
     expect(notifications.mounts).toBe(0)
 
-    // Collapsing a list takes its rows out of the document.
+    // Collapsing a list takes its rows out of the document, and leaves its pinned ones in
+    // Pinned.
     const collapse = await measure(async () => {
       await userEvent.click(screen.getByLabelText('Collapse Yours'))
     })
 
-    expect(mountedRows()).toBe(rows - shown('yours'))
+    expect(mountedRows()).toBe(rows - listed('yours'))
     expect(collapse.mounts).toBe(0)
 
     // Leaving the inbox keeps it, hidden, so coming back mounts nothing.
@@ -313,7 +326,7 @@ describe.each(densities)('App rendering, %s cards', (density) => {
       await userEvent.click(views.getByLabelText('Inbox'))
     })
 
-    expect(mountedRows()).toBe(rows - shown('yours'))
+    expect(mountedRows()).toBe(rows - listed('yours'))
     expect(back.mounts).toBe(0)
 
     // Filtering by a phrase only Review requested's items have renders their rows again,
@@ -352,6 +365,23 @@ describe.each(densities)('App rendering, %s cards', (density) => {
     expect(guide.mounts).toBe(2)
     await userEvent.keyboard('{Escape}')
     expect(mountedRows()).toBe(unfiltered)
+
+    // Sorting Pinned by priority moves its rows, mounting none, and reads whose move each card
+    // is as a plain value of the clock, so the minute tick still renders no row.
+    const byPriority = await measure(async () => {
+      await userEvent.click(screen.getByLabelText('Priority'))
+    })
+
+    expect(byPriority.mounts).toBe(0)
+    expect(platform.setPinnedSort).toHaveBeenCalledWith('priority')
+
+    const priorityTick = await measure(() => {
+      act(() => {
+        vi.advanceTimersByTime(minute)
+      })
+    })
+
+    expect(priorityTick.rows).toBe(0)
 
     // Through the compiler, only the changed row renders again, and nothing else does (the
     // pictures render only the avatars); filtering renders only the rows it marks, and the
@@ -405,6 +435,8 @@ describe.each(densities)('App rendering, %s cards', (density) => {
         filter,
         clear,
         guide,
+        byPriority,
+        priorityTick,
       }).map(
         ([step, m]) => `  ${step}: ${String(m.rows)} / ${String(m.mounts)} / ${String(m.commits)} / ${String(m.ms)}`,
       )

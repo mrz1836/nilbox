@@ -107,7 +107,9 @@ func privateSettings() settings.Settings {
 			},
 			StatusOrder: []string{"Private status"},
 			Kinds:       map[settings.ListKey]settings.ListKind{settings.ListReviewRequested: settings.ListKindPRs},
+			PinnedSort:  settings.PinnedSortPriority, PriorityBasis: settings.PriorityLabels,
 		},
+		PinnedCollapsed:     true,
 		HiddenLabels:        []string{"size/*", "private-label/*", "wontfix"},
 		DefaultHiddenLabels: settings.DefaultHiddenLabels(),
 		CardAvatars:         true,
@@ -243,7 +245,7 @@ func TestABugReportStatesTheSettingsAndIntegrationsWithNothingPersonal(t *testin
 		"Snoozing: 3 days · wake on commits 1, reviews decisions, comments 1, ready for review on",
 		"Cards: density compact · author pictures on · unread dots on · hidden labels the user's own (3) · " +
 			"lists not newest first 2 (status 1, repo 0, author 1) · status order the user's own (1) · " +
-			"lists showing one kind 1 · collapsed lists 2",
+			"lists showing one kind 1 · collapsed lists 2 · pinned sort priority, priority by labels · pinned collapsed on",
 		"Reviewing: merge method squash · merge own past the rules on · nudge after 48 h · snooze after a nudge on · " +
 			"ignored workflows 1 · auto-merge bots on (2) · conversation newest first",
 		"Reviewing replies: approve a starter · approve bots none · request changes the user's own · comment none · " +
@@ -283,6 +285,8 @@ func TestABugReportSaysWhatIsLeftAtItsDefault(t *testing.T) {
 	s.DefaultProfiles = map[agent.ID]string{}
 	s.HiddenLabels = settings.DefaultHiddenLabels()
 	s.InboxOrder.StatusOrder = []string{}
+	s.InboxOrder.PinnedSort, s.InboxOrder.PriorityBasis = settings.PinnedSortRecent, settings.PriorityField
+	s.PinnedCollapsed = false
 	s.ServiceStatus = statusprefs.Defaults()
 	s.Refresh.ServiceStatus = 0
 	s.NudgeAfterHours = 0
@@ -300,6 +304,7 @@ func TestABugReportSaysWhatIsLeftAtItsDefault(t *testing.T) {
 		"profiles the agents' defaults",
 		fmt.Sprintf("hidden labels the default (%d)", len(settings.DefaultHiddenLabels())),
 		"status order the default ·",
+		"pinned sort recent, priority by field · pinned collapsed off\n",
 		"Service status: off · github on, parts the default (5) · claude on, parts the default (2) · " +
 			"openai on, parts the default (3)\n",
 		"nudges off",

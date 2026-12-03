@@ -355,7 +355,8 @@ export function ArchiveIcon(props: IconProps) {
   )
 }
 
-// PinIcon stands for pinning an item to the top of its list; filled, it marks one pinned.
+// PinIcon stands for pinning an item into the inbox's Pinned group; filled, it marks one
+// pinned.
 export function PinIcon({ filled = false, ...props }: IconProps & { filled?: boolean }) {
   return (
     <Icon {...props}>

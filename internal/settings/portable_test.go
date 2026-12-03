@@ -112,6 +112,8 @@ func customize(t *testing.T, svc *Service, db *sql.DB, home string) string {
 		func() (Settings, error) { return svc.SetListSort(ctx, ListYours, ListSortAuthor) },
 		func() (Settings, error) { return svc.SetListKind(ctx, ListReviewRequested, ListKindIssues) },
 		func() (Settings, error) { return svc.SetStatusOrder(ctx, []string{"In progress", "Blocked"}) },
+		func() (Settings, error) { return svc.SetPinnedSort(ctx, PinnedSortPriority) },
+		func() (Settings, error) { return svc.SetPriorityBasis(ctx, PriorityField) },
 		func() (Settings, error) { return svc.SetHiddenLabels(ctx, []string{"size/*", "wontfix"}) },
 		func() (Settings, error) { return svc.SetCardAvatars(ctx, false) },
 		func() (Settings, error) { return svc.SetCardDensity(ctx, CardCompact) },
@@ -145,6 +147,7 @@ func customize(t *testing.T, svc *Service, db *sql.DB, home string) string {
 		// The window's memory, which a backup never holds.
 		func() (Settings, error) { return svc.SetWindowSize(ctx, WindowSize{Width: 1000, Height: 700}) },
 		func() (Settings, error) { return svc.SetSectionCollapsed(ctx, ListYours, true) },
+		func() (Settings, error) { return svc.SetPinnedCollapsed(ctx, true) },
 		func() (Settings, error) { return svc.SetProjectsTipDismissed(ctx, true) },
 		func() (Settings, error) { return svc.SetReviewTab(ctx, ReviewTabComments) },
 		func() (Settings, error) { return svc.SetNotificationsTab(ctx, NotificationsTabGitHub) },
@@ -205,6 +208,9 @@ func TestPortableSettingsRoundTrip(t *testing.T) {
 	assert.Equal(t, magex, got.Integrations.Paths[integrationprefs.MageX])
 	assert.Equal(t, DefaultWindowSize(), got.WindowSize, "the window's memory is not imported")
 	assert.Empty(t, got.CollapsedSections)
+	assert.False(t, got.PinnedCollapsed)
+	assert.Equal(t, PinnedSortPriority, got.InboxOrder.PinnedSort, "the Pinned group's sort is the inbox order's")
+	assert.Equal(t, PriorityField, got.InboxOrder.PriorityBasis)
 	assert.False(t, got.ProjectsTipDismissed)
 	assert.Equal(t, DefaultReviewTab, got.ReviewTab)
 	assert.Equal(t, DefaultNotificationsTab, got.NotificationsTab)
@@ -292,6 +298,7 @@ func TestAnOlderBackupsInboxSortingComesBackOnYours(t *testing.T) {
 		Sorts:       map[ListKey]ListSort{ListReviewRequested: ListSortStatus, ListYours: ListSortStatus},
 		StatusOrder: []string{"Ready"},
 		Kinds:       map[ListKey]ListKind{ListYours: ListKindPRs},
+		PinnedSort:  PinnedSortRecent, PriorityBasis: PriorityMove,
 	}, got.InboxOrder, "Yours takes Assigned's, and Authored's are dropped")
 }
 

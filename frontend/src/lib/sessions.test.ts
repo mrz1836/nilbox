@@ -7,6 +7,7 @@ import {
   silent,
   carrierOf,
   compactCount,
+  failedLately,
   githubEventTone,
   githubEventWords,
   isLive,
@@ -245,5 +246,24 @@ describe('sessions', () => {
     )
     expect(compactCount(840)).toBe('840')
     expect(compactCount(2_500_000)).toBe('2.5M')
+  })
+})
+
+describe('failedLately', () => {
+  const hour = 3_600_000
+
+  it('reports a session that failed under a day ago, counted from when it ended', () => {
+    const failed = agentSession({ state: 'failed', endedAt: '2026-06-15T11:00:00Z', stateAt: '2026-06-10T11:00:00Z' })
+
+    // It ended an hour before FIXED_NOW.
+    expect(failedLately(failed, FIXED_NOW)).toBe(true)
+    expect(failedLately(failed, new Date(FIXED_NOW.getTime() + 22 * hour))).toBe(true)
+    expect(failedLately(failed, new Date(FIXED_NOW.getTime() + 23 * hour)), 'a day after it ended').toBe(false)
+  })
+
+  it('reports no other session, and none at all', () => {
+    expect(failedLately(agentSession({ state: 'ended', endedAt: '2026-06-15T11:00:00Z' }), FIXED_NOW)).toBe(false)
+    expect(failedLately(agentSession({ state: 'working' }), FIXED_NOW)).toBe(false)
+    expect(failedLately(null, FIXED_NOW)).toBe(false)
   })
 })
