@@ -4,20 +4,24 @@ import {
   getInboxOrder,
   setListKind,
   setListSort,
+  setPinnedSort,
+  setPriorityBasis,
   setStatusOrder,
   type InboxOrder,
   type ListKey,
   type ListKind,
   type ListSort,
+  type PinnedSort,
+  type PriorityBasis,
 } from '../platform'
 import { logFailure, serial } from './call'
 import { useQuery } from './useQuery'
 
 // InboxOrderState is how the inbox orders its lists, as the user last left it.
 export interface InboxOrderState {
-  // order is how each list is sorted, the user's order of the project statuses, and which
-  // lists show only one kind of item. It is null until the stored order loads, so a list
-  // never shows in one order and then jumps to another.
+  // order is how each list is sorted, the user's order of the project statuses, which
+  // lists show only one kind of item, and how the Pinned group is sorted. It is null until
+  // the stored order loads, so a list never shows in one order and then jumps to another.
   order: InboxOrder | null
   // setListSort sorts a list by project status, repository, or author, or by newest
   // activity again.
@@ -27,11 +31,15 @@ export interface InboxOrderState {
   // setStatusOrder stores the user's order of status names, first ranked highest; an
   // empty one puts every status back where its name places it.
   setStatusOrder: (order: readonly string[]) => void
+  // setPinnedSort sorts the Pinned group by priority, repository, or kind, or in its own
+  // order again, and setPriorityBasis picks what its Priority sort ranks by.
+  setPinnedSort: (sort: PinnedSort) => void
+  setPriorityBasis: (basis: PriorityBasis) => void
 }
 
-// newestFirst is every list by newest activity, as a stored order that cannot be read
-// shows.
-const newestFirst: InboxOrder = { sorts: {}, statusOrder: [], kinds: {} }
+// newestFirst is every list by newest activity, and the Pinned group in its own order, as
+// a stored order that cannot be read shows.
+const newestFirst: InboxOrder = { sorts: {}, statusOrder: [], kinds: {}, pinnedSort: 'recent', priorityBasis: 'move' }
 
 // useInboxOrder loads how the inbox orders its lists once, and stores each change. A
 // change shows at once and is stored in the order it was made; one that cannot be stored
@@ -78,6 +86,20 @@ export function useInboxOrder(): InboxOrderState {
         (was) => ({ ...was, statusOrder: [...order] }),
         () => setStatusOrder([...order]),
         'the status order',
+      )
+    },
+    setPinnedSort: (sort) => {
+      change(
+        (was) => ({ ...was, pinnedSort: sort }),
+        () => setPinnedSort(sort),
+        'how the Pinned group is sorted',
+      )
+    },
+    setPriorityBasis: (basis) => {
+      change(
+        (was) => ({ ...was, priorityBasis: basis }),
+        () => setPriorityBasis(basis),
+        'what the Pinned group ranks priority by',
       )
     },
   }

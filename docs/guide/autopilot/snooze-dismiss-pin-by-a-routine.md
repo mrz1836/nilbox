@@ -8,7 +8,8 @@ outside contributor's too, since it changes only what this Mac shows. A routine'
 long as the routine says, and wakes by your own [rules](../snooze-dismiss-pin.md#waking-a-snooze-early), as yours does.
 The row says which routine did it, *Snoozed by ⚡ Snooze passing bot PRs · back Thu, 9:00 AM*,
 *Dismissed by ⚡ ... · 2h ago*, or *Pinned by ⚡ ...*, until you change it yourself: your own
-snooze, dismissal, restore, pin, or unpin takes the mark over at once.
+snooze, dismissal, restore, pin, or unpin takes the mark over at once. A routine's pin moves the
+card into [the Pinned group](../snooze-dismiss-pin.md#the-pinned-group), as yours does.
 
 A routine's Snooze and Dismiss never replace what you set aside yourself: an item you snoozed or
 dismissed stays as you left it. Its Restore is there to bring an item back to your attention

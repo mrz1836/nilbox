@@ -144,7 +144,9 @@ func cardsLine(s settings.Settings) string {
 			sorted[settings.ListSortStatus], sorted[settings.ListSortRepo], sorted[settings.ListSortAuthor]),
 		"status order "+statusOrder,
 		fmt.Sprintf("lists showing one kind %d", len(s.InboxOrder.Kinds)),
-		fmt.Sprintf("collapsed lists %d", len(s.CollapsedSections)))
+		fmt.Sprintf("collapsed lists %d", len(s.CollapsedSections)),
+		"pinned sort "+string(s.InboxOrder.PinnedSort)+", priority by "+string(s.InboxOrder.PriorityBasis),
+		"pinned collapsed "+onOff(s.PinnedCollapsed))
 }
 
 // reviewingLine counts the ignored workflows and the auto-merge bots, never names them.

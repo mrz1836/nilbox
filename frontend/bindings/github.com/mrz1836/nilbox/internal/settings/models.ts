@@ -136,8 +136,8 @@ export const ConversationOrder = {
 
 /**
  * InboxOrder is how the inbox orders and narrows its lists: how each is sorted, the order
- * of the project statuses, and which show only one kind of item. Every field is a plain
- * value.
+ * of the project statuses, which show only one kind of item, and how the Pinned group is
+ * sorted. Every field is a plain value.
  */
 export interface InboxOrder {
     /**
@@ -157,6 +157,14 @@ export interface InboxOrder {
      * kind. A list it leaves out shows every one.
      */
     "kinds": { [_ in ListKey]?: ListKind } | null;
+
+    /**
+     * PinnedSort is how the inbox's Pinned group is sorted, and PriorityBasis what its
+     * Priority sort ranks by. A backup made before the group leaves both empty, which an
+     * import leaves as they are.
+     */
+    "pinnedSort": PinnedSort;
+    "priorityBasis": PriorityBasis;
 }
 
 /**
@@ -265,6 +273,47 @@ export const NotificationsTab = {
      * DefaultNotificationsTab is the tab a fresh database opens the Notifications page on.
      */
     DefaultNotificationsTab: "app",
+} as const;
+
+/**
+ * PinnedSort is how the inbox's Pinned group is sorted: its own order (items pinned
+ * themselves, the most recently pinned first, then those pinned with their repository or
+ * org, newest activity first), or by priority, repository, or kind, each stable over its
+ * own order.
+ */
+export type PinnedSort = "recent" | "priority" | "repo" | "kind";
+
+/**
+ * The values of PinnedSort, by the names of their Go constants.
+ */
+export const PinnedSort = {
+    /**
+     * The sorts the Pinned group can have.
+     */
+    PinnedSortRecent: "recent",
+    PinnedSortPriority: "priority",
+    PinnedSortRepo: "repo",
+    PinnedSortKind: "kind",
+} as const;
+
+/**
+ * PriorityBasis is what the Pinned group's Priority sort ranks by: whose move it is (the
+ * card's edge, from urgent to waiting), the item's priority labels (P0, "priority: high"),
+ * or the Priority field of its GitHub projects. Labels and the field fall back to whose
+ * move for ties, and put the items with neither last.
+ */
+export type PriorityBasis = "move" | "labels" | "field";
+
+/**
+ * The values of PriorityBasis, by the names of their Go constants.
+ */
+export const PriorityBasis = {
+    /**
+     * The bases the Priority sort can rank by.
+     */
+    PriorityMove: "move",
+    PriorityLabels: "labels",
+    PriorityField: "field",
 } as const;
 
 /**
@@ -546,6 +595,11 @@ export interface Settings {
      * inbox shows them.
      */
     "collapsedSections": ListKey[] | null;
+
+    /**
+     * PinnedCollapsed is set while the user has the inbox's Pinned group collapsed.
+     */
+    "pinnedCollapsed": boolean;
 
     /**
      * ProjectsTipDismissed is set once the user puts away the inbox's tip about showing

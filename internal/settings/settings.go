@@ -260,6 +260,9 @@ type Settings struct {
 	// inbox shows them.
 	CollapsedSections []ListKey `json:"collapsedSections"`
 
+	// PinnedCollapsed is set while the user has the inbox's Pinned group collapsed.
+	PinnedCollapsed bool `json:"pinnedCollapsed"`
+
 	// ProjectsTipDismissed is set once the user puts away the inbox's tip about showing
 	// the GitHub projects an issue is in.
 	ProjectsTipDismissed bool `json:"projectsTipDismissed"`
@@ -863,6 +866,7 @@ func fromStored(stored map[string]string) Settings {
 		Celebrations:      celebrationChoices().decode(stored[KeyCelebrations]),
 		ToastSeconds:      decodeToastSeconds(stored[KeyToastSeconds]),
 		CollapsedSections: decodeCollapsed(stored),
+		PinnedCollapsed:   prefval.Bool(stored[KeyPinnedCollapsed], false),
 
 		ProjectsTipDismissed: prefval.Bool(stored[KeyProjectsTipDismissed], false),
 		ReviewTab:            reviewTabs().decode(stored[KeyReviewTab]),
@@ -1020,6 +1024,7 @@ func settingKeys() []string {
 		KeyTextSize, KeyCelebrations, KeyToastSeconds, KeyProjectsTipDismissed, KeyReviewTab, KeyNotificationsTab, KeyConversationOrder, KeyMergeMethod, KeyBypassOwn, KeyNudgeAfterHours, KeyNudgeSnooze, KeyRefreshInbox, KeyRefreshChecks, KeyRefreshWorktrees,
 		KeyRefreshNotifications, KeyRefreshReleaseChecks, KeyRefreshServiceStatus, KeyWatchPushes, updateprefs.KeyMode,
 		KeyHiddenLabels, KeyCardAvatars, KeyCardDensity, KeyCardUnread, KeyIgnoredWorkflows, KeyMergeBotsOn, KeyMergeBots,
+		KeyPinnedCollapsed,
 	), append(append(append(append(collapsedKeys(), orderKeys()...), branchrules.Keys()...), reporules.Keys()...),
 		append(append(append(append(integrationprefs.Keys(), threadrules.Keys()...), statusprefs.Keys()...),
 			autopilotprefs.Keys()...), securityprefs.Keys()...)...)...)

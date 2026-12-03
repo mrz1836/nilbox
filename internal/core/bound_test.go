@@ -172,6 +172,15 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		"settings.Service.InboxOrder": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.InboxOrder(ctx)
 		},
+		"settings.Service.SetPinnedCollapsed": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Settings.SetPinnedCollapsed(ctx, true)
+		},
+		"settings.Service.SetPinnedSort": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Settings.SetPinnedSort(ctx, settings.PinnedSortPriority)
+		},
+		"settings.Service.SetPriorityBasis": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Settings.SetPriorityBasis(ctx, settings.PriorityLabels)
+		},
 		"settings.Service.SetListSort": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.SetListSort(ctx, settings.ListYours, settings.ListSortRepo)
 		},

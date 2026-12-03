@@ -512,9 +512,12 @@ More in [Issue projects](docs/guide/inbox-cards.md#issue-projects).
   It waits in **Snoozed**, comes back at the same time of day, and says **Back from snooze** for a
   day after.
 - **Dismiss** an item until you restore it, however much it changes on GitHub.
-- **Pin** an item to the top of every list it's in. A pin outlasts a snooze or a dismissal.
+- **Pin** an item into **Pinned**, one group at the top of the inbox that gathers every pinned
+  item of both lists, with its own sorts: **Recent**, **Priority** (by whose move it is, priority
+  labels, or a project's Priority field), **Repo**, and **Kind**. A pin outlasts a snooze or a
+  dismissal.
 - **Pin or mute a repository or an org** from a card's menu or **Settings → Repositories**. A
-  pinned one's items come right after the items you pinned, and match `is:pinned`. A muted one's
+  pinned one's items join **Pinned**, right after the items you pinned, and match `is:pinned`. A muted one's
   wait in each list's **Muted** tab, out of the counts, the menu bar, and the notifications, and
   nothing follows their checks. A repository's own rule wins over its org's, so you can mute an
   org and pin one of its repositories.

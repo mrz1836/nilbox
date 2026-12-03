@@ -188,8 +188,8 @@ export function ListSortControl({
           </button>
         </div>
         <p className="px-3 pt-1 text-xs leading-relaxed text-muted">
-          {title} lists issues by their project status, top first. Pinned items stay on top, and issues without a status
-          come last.
+          {title} lists issues by their project status, top first, and issues without a status last. In Snoozed,
+          Dismissed, and Muted, pinned items stay on top.
         </p>
         <ol aria-label="Statuses, top ranked first" className="max-h-72 overflow-y-auto p-1.5">
           {shown.map((name, i) => {

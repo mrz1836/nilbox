@@ -8,7 +8,7 @@ import { agentName, type LaunchOptions } from '../lib/launch'
 import { autopilotState, nextStep } from '../lib/nextStep'
 import { nudgeDue, nudgeWords } from '../lib/nudge'
 import { leavingWords, useRowWork } from '../lib/rowWork'
-import { cardSession, endedShownMs, sinceWhen } from '../lib/sessions'
+import { cardSession, failedLately } from '../lib/sessions'
 import { formatAge, formatAgo } from '../lib/time'
 import { isBackFromSnooze, isPinned, type TriageTab } from '../lib/triage'
 import { useNowAs } from '../lib/useNow'
@@ -355,11 +355,7 @@ export const ItemRow = memo(function ItemRow({
   const peekId = useId()
   const [peeking, setPeeking] = useState(false)
   const sessionId = useNowAs((now) => cardSession(sessions, now, item)?.id ?? null)
-  const sessionFresh = useNowAs((now) => {
-    const s = cardSession(sessions, now, item)
-
-    return s?.state === 'failed' && now.getTime() - Date.parse(sinceWhen(s)) < endedShownMs
-  })
+  const sessionFresh = useNowAs((now) => failedLately(cardSession(sessions, now, item), now))
   const backFromSnooze = useNowAs((now) => item.snoozedUntil !== '' && isBackFromSnooze(item, now))
   const prefs = use(CardPrefsContext)
   // A nudge is due only where the card can post one (its edits' onNudge), and never while

@@ -58,6 +58,13 @@ type choiceSetting struct {
 	told func(value string) event.Event
 }
 
+// switchOn and switchOff are a switch's stored values, as the switches among the choice
+// settings take them.
+const (
+	switchOn  = "true"
+	switchOff = "false"
+)
+
 // choiceSettings are the settings that take one of a few values.
 func choiceSettings() []choiceSetting {
 	return []choiceSetting{
@@ -115,10 +122,10 @@ func choiceSettings() []choiceSetting {
 			},
 		},
 		{
-			name: "menu bar", key: KeyMenuBar, fallback: "true",
-			values:     []string{"false", "true", "false"},
+			name: "menu bar", key: KeyMenuBar, fallback: switchOn,
+			values:     []string{switchOff, switchOn, switchOff},
 			unreadable: []string{"", "sometimes", "on"},
-			readErr:    "read the menu bar setting", readOnErr: "true",
+			readErr:    "read the menu bar setting", readOnErr: switchOn,
 			get: func(ctx context.Context, svc *Service) (string, error) {
 				on, err := svc.MenuBar(ctx)
 
@@ -126,9 +133,9 @@ func choiceSettings() []choiceSetting {
 			},
 			field: func(s Settings) string { return strconv.FormatBool(s.MenuBar) },
 			set: func(ctx context.Context, svc *Service, value string) (Settings, error) {
-				return svc.SetMenuBar(ctx, value == "true")
+				return svc.SetMenuBar(ctx, value == switchOn)
 			},
-			told: func(value string) event.Event { return event.MenuBarChanged{On: value == "true"} },
+			told: func(value string) event.Event { return event.MenuBarChanged{On: value == switchOn} },
 		},
 		{
 			name: "collapsed section", key: collapsedKey(ListYours), fallback: "",
@@ -148,6 +155,55 @@ func choiceSettings() []choiceSetting {
 			},
 			refuse: func(ctx context.Context, svc *Service, value string) (Settings, error) {
 				return svc.SetSectionCollapsed(ctx, ListKey(value), true)
+			},
+		},
+		{
+			name: "pinned sort", key: KeyPinnedSort, fallback: "recent",
+			values:   []string{"priority", "repo", "kind", "recent", "kind"},
+			refused:  []string{"", "Priority", " repo", "status", "author", "ui.pinned.sort", "label"},
+			sentinel: ErrInvalidPinnedSort, message: `"label": choose one of recent, priority, repo, kind`,
+			unreadable: []string{"", "status", "KIND", "repo "},
+			readErr:    "read the inbox order", readOnErr: "",
+			get: func(ctx context.Context, svc *Service) (string, error) {
+				got, err := svc.InboxOrder(ctx)
+
+				return string(got.PinnedSort), err
+			},
+			field: func(s Settings) string { return string(s.InboxOrder.PinnedSort) },
+			set: func(ctx context.Context, svc *Service, value string) (Settings, error) {
+				return svc.SetPinnedSort(ctx, PinnedSort(value))
+			},
+		},
+		{
+			name: "priority basis", key: KeyPriorityBasis, fallback: "move",
+			values:   []string{"labels", "field", "move", "labels"},
+			refused:  []string{"", "Labels", " field", "edge", "ui.pinned.priority", "project"},
+			sentinel: ErrInvalidPriorityBasis, message: `"project": choose one of move, labels, field`,
+			unreadable: []string{"", "edge", "FIELD", "labels "},
+			readErr:    "read the inbox order", readOnErr: "",
+			get: func(ctx context.Context, svc *Service) (string, error) {
+				got, err := svc.InboxOrder(ctx)
+
+				return string(got.PriorityBasis), err
+			},
+			field: func(s Settings) string { return string(s.InboxOrder.PriorityBasis) },
+			set: func(ctx context.Context, svc *Service, value string) (Settings, error) {
+				return svc.SetPriorityBasis(ctx, PriorityBasis(value))
+			},
+		},
+		{
+			name: "pinned collapsed", key: KeyPinnedCollapsed, fallback: switchOff,
+			values:     []string{switchOn, switchOff, switchOn},
+			unreadable: []string{"", "sometimes", "on"},
+			readErr:    "read whether the Pinned group is collapsed", readOnErr: switchOff,
+			get: func(ctx context.Context, svc *Service) (string, error) {
+				on, err := svc.PinnedCollapsed(ctx)
+
+				return strconv.FormatBool(on), err
+			},
+			field: func(s Settings) string { return strconv.FormatBool(s.PinnedCollapsed) },
+			set: func(ctx context.Context, svc *Service, value string) (Settings, error) {
+				return svc.SetPinnedCollapsed(ctx, value == switchOn)
 			},
 		},
 	}

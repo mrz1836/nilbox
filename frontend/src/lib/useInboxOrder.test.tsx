@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
-import { settings } from '../test/fixtures'
+import { inboxOrder, settings } from '../test/fixtures'
 import { platform } from '../test/platform'
 import { useInboxOrder } from './useInboxOrder'
 
@@ -20,13 +20,13 @@ async function loaded() {
 
 describe('useInboxOrder', () => {
   it('is null until the stored order loads, then holds it', async () => {
-    platform.getInboxOrder.mockResolvedValue({ sorts: { yours: 'status' }, statusOrder: ['In progress'], kinds: {} })
+    platform.getInboxOrder.mockResolvedValue(inboxOrder({ sorts: { yours: 'status' }, statusOrder: ['In progress'] }))
     const { result } = renderHook(() => useInboxOrder())
 
     expect(result.current.order).toBeNull()
 
     await waitFor(() => {
-      expect(result.current.order).toEqual({ sorts: { yours: 'status' }, statusOrder: ['In progress'], kinds: {} })
+      expect(result.current.order).toEqual(inboxOrder({ sorts: { yours: 'status' }, statusOrder: ['In progress'] }))
     })
   })
 
@@ -87,7 +87,7 @@ describe('useInboxOrder', () => {
   })
 
   it('sorts a second list alongside the first, each its own way', async () => {
-    platform.getInboxOrder.mockResolvedValue({ sorts: { yours: 'status' }, statusOrder: [], kinds: {} })
+    platform.getInboxOrder.mockResolvedValue(inboxOrder({ sorts: { yours: 'status' } }))
     const { result } = await loaded()
 
     act(() => {
@@ -130,12 +130,56 @@ describe('useInboxOrder', () => {
     platform.getInboxOrder.mockRejectedValue(new Error('locked'))
     const { result } = await loaded()
 
-    expect(result.current.order).toEqual({ sorts: {}, statusOrder: [], kinds: {} })
+    expect(result.current.order).toEqual(inboxOrder())
     expect(settings().inboxOrder).toEqual(result.current.order)
 
     act(() => {
       result.current.setStatusOrder(['Ready'])
     })
-    expect(result.current.order).toEqual({ sorts: {}, statusOrder: ['Ready'], kinds: {} })
+    expect(result.current.order).toEqual(inboxOrder({ statusOrder: ['Ready'] }))
+  })
+
+  it('sorts the Pinned group and picks what priority ranks by, keeping the lists’ order', async () => {
+    const { result } = await loaded()
+
+    act(() => {
+      result.current.setListSort('yours', 'repo')
+      result.current.setPinnedSort('priority')
+    })
+    expect(result.current.order).toEqual(inboxOrder({ sorts: { yours: 'repo' }, pinnedSort: 'priority' }))
+
+    act(() => {
+      result.current.setPriorityBasis('field')
+    })
+    expect(result.current.order?.priorityBasis).toBe('field')
+    expect(result.current.order?.pinnedSort, 'the basis leaves the sort').toBe('priority')
+
+    act(() => {
+      result.current.setPinnedSort('recent')
+    })
+    expect(result.current.order?.priorityBasis, 'the basis is kept for the next time').toBe('field')
+
+    await waitFor(() => {
+      expect(platform.setPinnedSort.mock.calls).toEqual([['priority'], ['recent']])
+    })
+    expect(platform.setPriorityBasis).toHaveBeenCalledWith('field')
+  })
+
+  it('keeps a Pinned sort it could not store for this session, and logs why', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    platform.setPinnedSort.mockRejectedValue(new Error('locked'))
+    platform.setPriorityBasis.mockRejectedValue(new Error('locked'))
+    const { result } = await loaded()
+
+    act(() => {
+      result.current.setPinnedSort('kind')
+      result.current.setPriorityBasis('labels')
+    })
+
+    expect(result.current.order).toEqual(inboxOrder({ pinnedSort: 'kind', priorityBasis: 'labels' }))
+    await waitFor(() => {
+      expect(logged).toHaveBeenCalledWith('could not store how the Pinned group is sorted', expect.any(Error))
+    })
+    expect(logged).toHaveBeenCalledWith('could not store what the Pinned group ranks priority by', expect.any(Error))
   })
 })

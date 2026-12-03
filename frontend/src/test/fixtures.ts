@@ -115,6 +115,7 @@ import type {
   TimelineLineComment,
   TimelinePage,
   InboxList,
+  InboxOrder,
   InboxSnapshot,
   Info,
   InstallPlan,
@@ -1332,6 +1333,13 @@ export function autopilotOff(overrides: Partial<Settings> = {}): Settings {
   return { ...base, autopilot: { ...base.autopilot, enabled: false } }
 }
 
+// inboxOrder is the inbox order of a fresh database, with overrides: every list newest
+// activity first and showing every item, no status order, and the Pinned group in its own
+// order, its Priority sort ranking by whose move it is.
+export function inboxOrder(overrides: Partial<InboxOrder> = {}): InboxOrder {
+  return { sorts: {}, statusOrder: [], kinds: {}, pinnedSort: 'recent', priorityBasis: 'move', ...overrides }
+}
+
 export function settings(overrides: Partial<Settings> = {}): Settings {
   return {
     defaultAgent: 'claude',
@@ -1365,11 +1373,12 @@ export function settings(overrides: Partial<Settings> = {}): Settings {
     celebrations: 'milestones',
     toastSeconds: 12,
     collapsedSections: [],
+    pinnedCollapsed: false,
     projectsTipDismissed: false,
     reviewTab: 'files',
     notificationsTab: 'app',
     conversationOrder: 'oldest',
-    inboxOrder: { sorts: {}, statusOrder: [], kinds: {} },
+    inboxOrder: inboxOrder(),
     hiddenLabels: ['size/*'],
     defaultHiddenLabels: ['size/*'],
     cardAvatars: true,

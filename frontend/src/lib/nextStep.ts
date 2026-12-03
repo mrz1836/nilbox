@@ -7,7 +7,7 @@
 import type { AgentSession, InboxItem, Situation } from '../platform'
 import { counted, formatCount } from './format'
 import { awaitsAuthor } from './nudge'
-import { needsYou, whereWords } from './sessions'
+import { cardSession, failedLately, needsYou, whereWords } from './sessions'
 import { checksSignal, reviewsSignal } from './signals'
 import { wakeSummary, type TriageTab } from './triage'
 
@@ -474,4 +474,29 @@ export function nextStep(input: StepInput): Step {
   }
 
   return liveStep(input)
+}
+
+// cardEdgeAt is whose move the card of an item in its list's own tab is at now: the edge
+// nextStep gives it, with the session its card shows (cardSession) and the routine's state
+// on it, as its list words it (rowAutopilot). The edge never depends on a nudge, a return
+// from a snooze, or the agent's name, so it reads none of them. The Pinned group's Priority
+// sort ranks by it, and agrees with the cards' edges as it does.
+export function cardEdgeAt(
+  item: InboxItem,
+  sessions: readonly AgentSession[] | undefined,
+  autopilotRow: string,
+  now: Date,
+): Edge {
+  const session = cardSession(sessions, now, item)
+
+  return nextStep({
+    item,
+    tab: 'inbox',
+    session,
+    sessionFresh: failedLately(session, now),
+    backFromSnooze: false,
+    autopilot: autopilotState(autopilotRow),
+    agent: '',
+    mutedTarget: '',
+  }).edge
 }

@@ -403,15 +403,15 @@ Status field was renamed or deleted shows its name alone. Pull requests show no 
 
 Every open list has a **Recent | Repo | Author** toggle at the right of its header, on each of its
 tabs and whatever they hold, plus **Status** while the tab's issues are in projects (**Yours** in
-practice). **Recent** is the tab's own order: on the list's own tab, pinned items first, then newest
-activity; on **Snoozed**, soonest back first; on **Dismissed**, most recently dismissed first; and on
-**Muted**, the list's order. **Repo** and **Author** keep the pinned items first, then group the
-rest by repository (`owner/name`) or by author, A–Z and ignoring case; items in one group keep the
-tab's own order. There are no group headers: the cards are only reordered, and the sheets step
+practice). **Recent** is the tab's own order: on the list's own tab, newest activity first (its
+pinned items are in [the Pinned group](#sorting-the-pinned-group)); on **Snoozed**, soonest back
+first; on **Dismissed**, most recently dismissed first; and on **Muted**, the list's order. **Repo**
+and **Author** group the items by repository (`owner/name`) or by author, A–Z and ignoring case,
+with a set-aside tab's pinned items first; items in one group keep the tab's own order. There are no group headers: the cards are only reordered, and the sheets step
 through them in the same order. Each list keeps one choice for all its tabs, so Review requested
 can sort by repository, its Muted tab included, while Yours sorts by status.
 
-**Status** keeps the pinned items first, then lists the issues by their project status, an issue in
+**Status** lists the issues by their project status (a set-aside tab's pinned items first), an issue in
 several projects by its best one; issues of one status stay newest first, and issues without a
 status come last. Click the arrows icon beside the toggle for **Status order**: the statuses found
 in the list, top ranked first, each moved with its up and down arrows. Every project names its own
@@ -421,6 +421,19 @@ anything else, new work (**Backlog**), work set aside (**Blocked**, **Deferred**
 done last. It goes after the last status you placed at the same point or an earlier one. **Reset**
 puts every status back where its name places it. The toggle and the order are kept across launches;
 statuses you placed that are not in the list now keep their places.
+
+### Sorting the Pinned group
+
+[The Pinned group](snooze-dismiss-pin.md#the-pinned-group) at the top of the inbox has its own
+**Recent | Priority | Repo | Kind** toggle. **Recent** is its own order: the items pinned
+themselves, most recently pinned first, then those pinned with their repository or org, newest
+activity first. **Repo** sorts it A–Z by repository, and **Kind** puts the pull requests before the
+issues. **Priority** ranks it most urgent first; the arrows icon beside the toggle picks what it
+ranks by: **Whose move** (each card's colored edge, from waiting on you now to waiting on others),
+**Priority labels** (`P0`, `priority: high`, `critical`, …), or the **Project Priority field**,
+which pull requests don't have, so they come after. Labels and the field break ties by whose move,
+and put the items with neither last. Every sort keeps the group's own order among items alike, the
+sheets step through the group in the same order, and the choices are kept across launches.
 
 ### Showing one kind
 

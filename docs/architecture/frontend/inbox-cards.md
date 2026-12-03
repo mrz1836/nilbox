@@ -43,6 +43,31 @@ rules 1 to 19 give the item in its list. The row passes it every input, and thos
 time (the card's session, whether a failed one is fresh, back from a snooze, whether a nudge is due
 and its words) come from `useNowAs` as primitives, so a clock tick renders no row.
 
+The Pinned group (`components/PinnedSection`) is grouped in the window alone, after triage and
+after the filter: the snapshot keeps its two partitioned lists, which the menu bar, `NeedsYou`, and
+`TriagedInbox.count` read. `lib/pinnedGroup.ts` is pure: `groupInbox` takes every `isPinned` item
+out of both lists' own tab into `pinned`, in the group's own order (`pinnedFirst`, the backend's
+`ListItems` order and `snapshot.go`'s `pinRank` merged across both lists), records each card's own
+list in `home`, and takes the cards moved out of each list's `total` (never below its own tab); a
+list with no pinned card stays the same object, and the set-aside tabs keep their pins.
+`groupMatches` splits the filter's matches the same way, so every place `InboxView` read
+`filter.lists` now reads it, and a pinned match shows once. `sortPinned` is stable over the group's
+own order: `sortAtoZ` (`lib/nameOrder.ts`, which `sortByName` is built on) for Repo, a partition for
+Kind, and `lib/priority.ts`' `sortByPriority` for Priority, by whose move each card is, its
+priority labels (`priorityRank`), or its Priority field (`projects.ts`' `priorityFieldRule`), the
+last two falling back to the edge for ties. `components/usePinnedGroup` runs it for `InboxView`, so
+the group and its sheets step through one order. Only while sorted by Priority does it read the
+cards' edges (`nextStep.ts`' `cardEdgeAt`, with `sessions.ts`' `failedLately`, which `ItemRow`
+shares) and the rows' Autopilot, through `useNowAs(now => …join(' '))`: a plain string, so a minute
+tick renders nothing unless an edge changes, which the render check measures. A sheet's `Viewing`
+keeps its card's own `list` and the section it stepped through last (`from`); each render works out
+the section afresh (`sheetSource`: the group while the card is pinned in its list's own tab, else
+its list, else `from` for a card gone from the inbox), so a pin or an unpin from the sheet, a
+routine, or a refresh keeps the sheet on its card. The pin and unpin toasts are worked out from the
+snapshot the backend answers with, not the one rendered, so `triage` keeps its identity and no row
+renders again for them. `useCollapsedSections` loads the group's collapse with the lists'
+(`InboxSection`), and both share `ListSection`'s `useRevealHighlight`.
+
 The state column is `card/StateTrack` over `card/SizeGlyph` for a pull request, or
 `card/IssueState`, without tooltips (the numbers are in the peek and the screen-reader sentence),
 and `card/RiskChip` is the one chip for trust and sensitive files. `StateTrack` draws its steps

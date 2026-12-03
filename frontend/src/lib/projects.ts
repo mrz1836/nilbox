@@ -15,10 +15,14 @@ export function projectText(project: Project): string {
   return project.status === '' ? project.title : `${project.title}: ${project.status}`
 }
 
+// priorityFieldRule picks a project's or an issue's Priority field by its name, which the
+// cards feature and the Pinned group's Priority sort can rank by (see priority).
+export const priorityFieldRule = /\b(priority|prio)\b/i
+
 // featuredRules pick the fields a card shows beside a project's status, by name, in the
 // order they show: how urgent the issue is, then how big. Every other field is in the
 // project's tooltip.
-const featuredRules: readonly RegExp[] = [/\b(priority|prio)\b/i, /\b(size|effort)\b/i]
+const featuredRules: readonly RegExp[] = [priorityFieldRule, /\b(size|effort)\b/i]
 
 // featuredFields returns the fields a card shows beside the project's status: the first
 // field named like each of featuredRules.

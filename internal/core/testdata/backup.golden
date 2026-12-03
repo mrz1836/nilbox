@@ -93,7 +93,9 @@
     "inboxOrder": {
       "sorts": {},
       "statusOrder": [],
-      "kinds": {}
+      "kinds": {},
+      "pinnedSort": "recent",
+      "priorityBasis": "move"
     },
     "hiddenLabels": [
       "size/*"

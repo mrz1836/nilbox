@@ -57,7 +57,7 @@ export interface InboxState {
   dismiss: (id: number) => Promise<Result<InboxSnapshot>>
   snooze: (id: number, days: number) => Promise<Result<InboxSnapshot>>
   restore: (id: number) => Promise<Result<InboxSnapshot>>
-  // pin keeps an item at the top of its lists, and unpin puts it back among the rest,
+  // pin moves an item into the inbox's Pinned group, and unpin puts it back in its list,
   // each shown at once like the actions above.
   pin: (id: number) => Promise<Result<InboxSnapshot>>
   unpin: (id: number) => Promise<Result<InboxSnapshot>>

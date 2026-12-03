@@ -122,14 +122,15 @@ export function isDismissed(item: InboxItem): boolean {
   return item.dismissedAt !== ''
 }
 
-// isPinnedItself reports whether the item itself is pinned to the top of its lists, which
-// its pin button unpins.
+// isPinnedItself reports whether the item itself is pinned, into the inbox's Pinned group,
+// which its pin button unpins.
 export function isPinnedItself(item: InboxItem): boolean {
   return item.pinnedAt !== ''
 }
 
-// isPinned reports whether an item is pinned: itself, or with its repository or org. The
-// items pinned themselves come first, then those pinned with their repository.
+// isPinned reports whether an item is pinned: itself, or with its repository or org. In its
+// list's own tab such an item shows in the inbox's Pinned group (see pinnedGroup), the items
+// pinned themselves first, then those pinned with their repository.
 export function isPinned(item: InboxItem): boolean {
   return isPinnedItself(item) || item.repoRule === 'pinned'
 }
@@ -194,6 +195,12 @@ export function findItem(snapshot: InboxSnapshot, id: number): InboxItem | undef
   return undefined
 }
 
+// listOf is the first of the inbox's lists that holds the item with id, or null when none
+// does.
+export function listOf(snapshot: InboxSnapshot, id: number): ListKey | null {
+  return inboxLists.find((list) => snapshot[list].items.some((item) => item.id === id)) ?? null
+}
+
 // ListedItem is an item of the inbox and the list that holds it.
 export interface ListedItem {
   item: InboxItem
@@ -231,7 +238,7 @@ export interface TriageChange {
 
 // listsNewer reports whether a lists before b among the items not pinned: newest activity
 // first, then the higher ID, as the backend orders them.
-function listsNewer(a: InboxItem, b: InboxItem): boolean {
+export function listsNewer(a: InboxItem, b: InboxItem): boolean {
   const at = timeOf(a.updatedAt)
   const bt = timeOf(b.updatedAt)
 
@@ -240,7 +247,7 @@ function listsNewer(a: InboxItem, b: InboxItem): boolean {
 
 // pinRank is where an item comes in its lists: 0 pinned itself, 1 pinned with its
 // repository or org, 2 neither.
-function pinRank(item: InboxItem): number {
+export function pinRank(item: InboxItem): number {
   if (isPinnedItself(item)) {
     return 0
   }

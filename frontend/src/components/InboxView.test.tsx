@@ -18,6 +18,7 @@ import { ClockContext } from '../lib/useNow'
 import { useTriage } from '../lib/useTriage'
 import type {
   AfterMerge,
+  AgentSession,
   Celebrations,
   InboxItem,
   InboxSnapshot,
@@ -31,12 +32,14 @@ import { deferred } from '../test/async'
 import { clockAt, FIXED_NOW, fixedNow, fromNow } from '../test/clock'
 import {
   afterMerge,
+  agentSession,
   agents,
   closingPull,
   contact,
   details,
   issue,
   issueRef,
+  inboxOrder,
   issueResult,
   item,
   itemResolution,
@@ -99,6 +102,8 @@ interface HarnessProps {
   showing?: boolean
   // celebrations is how the window celebrates, as App provides it.
   celebrations?: Celebrations
+  // sessions are each item's agent sessions by itemKey, as App follows them.
+  sessions?: ReadonlyMap<string, readonly AgentSession[]>
 }
 
 // Harness renders the view over the real inbox state, triage, and collapsed lists, the
@@ -125,6 +130,7 @@ function Inbox({
   releases = true,
   repoRules = { pinned: [], muted: [] },
   showing = true,
+  sessions,
 }: Omit<HarnessProps, 'clock' | 'celebrations'>) {
   const inbox = useInbox()
   const drafts = useReviewDrafts()
@@ -164,6 +170,7 @@ function Inbox({
       onSettingsSaved={settingsSaved}
       onRepoRuleSettings={repoRuleSettings}
       onConversationOrder={conversationOrdered}
+      {...(sessions === undefined ? {} : { sessions })}
     />
   )
 }
@@ -939,7 +946,7 @@ describe('InboxView triage', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Restored · Rename the flag')
   })
 
-  it('pins an item to the top, marks it, and unpins it from its pin', async () => {
+  it('pins an item into Pinned, marks it, and unpins it back to its list, saying where each went', async () => {
     const other = item({ id: 4, number: 10, title: 'Tidy the docs' })
     platform.getInboxSnapshot.mockResolvedValue(snapshot({ reviewRequested: list([fresh, other]) }))
     platform.pinItem.mockResolvedValue(
@@ -949,39 +956,44 @@ describe('InboxView triage', () => {
     render(<Harness launch={launchOptions} clock={fixedNow} />)
 
     const review = await section('Review requested')
-    const titles = () => review.getAllByRole('listitem').map((row) => within(row).getAllByRole('button')[0]?.title)
+    const titles = (scope: typeof review) =>
+      scope.getAllByRole('listitem').map((row) => within(row).getAllByRole('button')[0]?.title)
     const pins = review.getAllByRole('button', { name: 'Pin to top' })
     expect(pins).toHaveLength(2)
     expect(pins[1]?.parentElement).toHaveClass('opacity-0')
-    expect(review.queryByRole('img', { name: 'Pinned to the top of the list' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Pinned' }), 'no group while nothing is pinned').not.toBeInTheDocument()
 
     await userEvent.click(pins[1] as HTMLElement)
 
     expect(platform.pinItem).toHaveBeenCalledWith(4)
-    const unpin = await review.findByRole('button', { name: 'Unpin' })
-    // The pin shows before the stored order lands, so the order is waited for too.
-    await waitFor(() => {
-      expect(titles()).toEqual(['Tidy the docs', 'Add the widget cache'])
-    })
+    const pinned = await section('Pinned')
+    expect(titles(pinned)).toEqual(['Tidy the docs'])
+    expect(titles(review), 'it left its list').toEqual(['Add the widget cache'])
+    expect(pinned.getByRole('tab', { name: 'Pinned 1' })).toBeInTheDocument()
+    expect(review.getByRole('tab', { name: 'Review requested 1' })).toBeInTheDocument()
     // A pinned card is marked before its title, so its Unpin shows only on hover, in the
     // accent color.
-    const mark = review.getByRole('img', { name: 'Pinned to the top of the list' })
+    const unpin = pinned.getByRole('button', { name: 'Unpin' })
+    const mark = pinned.getByRole('img', { name: 'Pinned by you' })
     expect(mark.closest('li')).toBe(unpin.closest('li'))
     expect(unpin.parentElement).toHaveClass('opacity-0', 'card-lit:opacity-100')
     expect(unpin).toHaveClass('text-accent')
     expect(unpin).not.toHaveClass('text-muted')
-    expect(unpin).toHaveAttribute('title', 'Pinned to the top of the list: click to unpin')
-    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    expect(unpin).toHaveAttribute('title', 'Pinned: click to unpin it, back to its list')
+    expect(await screen.findByRole('status')).toHaveTextContent('Moved to Pinned · Tidy the docs')
 
     await userEvent.click(unpin)
 
     expect(platform.unpinItem).toHaveBeenCalledWith(4)
     await waitFor(() => {
-      expect(review.queryByRole('button', { name: 'Unpin' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: 'Pinned' })).not.toBeInTheDocument()
     })
-    // The pin goes before the stored order lands, so the order is waited for too.
+    // The unpin goes before the stored order lands, so the order is waited for too.
     await waitFor(() => {
-      expect(titles()).toEqual(['Add the widget cache', 'Tidy the docs'])
+      expect(titles(review)).toEqual(['Add the widget cache', 'Tidy the docs'])
+    })
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent('Back in Review requested · Tidy the docs')
     })
   })
 
@@ -992,9 +1004,10 @@ describe('InboxView triage', () => {
     render(<Harness launch={launchOptions} clock={fixedNow} />)
 
     const review = await section('Review requested')
+    expect(screen.queryByRole('region', { name: 'Pinned' }), 'a snoozed pin waits in Snoozed').not.toBeInTheDocument()
     await userEvent.click(review.getByRole('tab', { name: 'Snoozed 1' }))
     expect(review.getByRole('button', { name: 'Unsnooze' })).toBeInTheDocument()
-    expect(review.getByRole('img', { name: 'Pinned to the top of the list' })).toBeInTheDocument()
+    expect(review.getByRole('img', { name: 'Pinned by you' })).toBeInTheDocument()
 
     await userEvent.click(review.getByRole('button', { name: 'Unpin' }))
 
@@ -1002,6 +1015,7 @@ describe('InboxView triage', () => {
     await waitFor(() => {
       expect(review.queryByRole('button', { name: 'Unpin' })).not.toBeInTheDocument()
     })
+    expect(await screen.findByRole('status')).toHaveTextContent('Unpinned · Bump the parser')
 
     // An item set aside without a pin offers the card's Pin, on hover.
     await userEvent.click(review.getByRole('tab', { name: 'Dismissed 1' }))
@@ -1020,16 +1034,18 @@ describe('InboxView triage', () => {
     render(<Harness launch={launchOptions} clock={fixedNow} />)
 
     const review = await section('Review requested')
+    const pinned = await section('Pinned')
     await userEvent.click(review.getByRole('button', { name: 'Pin to top' }))
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Could not pin “Add the widget cache” · database is locked',
     )
 
-    // The refused pin goes, leaving the pin the item already had.
+    // The refused pin goes, the card back in its list, leaving the pin the item already had.
     await waitFor(() => {
-      expect(review.getAllByRole('button', { name: 'Unpin' })).toHaveLength(1)
+      expect(pinned.getAllByRole('button', { name: 'Unpin' })).toHaveLength(1)
     })
-    await userEvent.click(review.getByRole('button', { name: 'Unpin' }))
+    expect(await review.findByRole('button', { name: 'Pin to top' })).toBeInTheDocument()
+    await userEvent.click(pinned.getByRole('button', { name: 'Unpin' }))
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Could not unpin “Rename the flag” · database is locked',
     )
@@ -1043,12 +1059,16 @@ describe('InboxView triage', () => {
     render(<Harness launch={launchOptions} clock={fixedNow} />)
 
     const review = await section('Review requested')
-    const titles = () => review.getAllByRole('listitem').map((row) => within(row).getAllByRole('button')[0]?.title)
+    const titles = (scope: typeof review) =>
+      scope.getAllByRole('listitem').map((row) => within(row).getAllByRole('button')[0]?.title)
     await userEvent.click(review.getAllByRole('button', { name: 'Pin to top' })[1] as HTMLElement)
 
-    // Pinned before the backend answers: at the top, with its pin filled.
-    expect(review.getByRole('button', { name: 'Unpin' })).toBeInTheDocument()
-    expect(titles()).toEqual(['Tidy the docs', 'Add the widget cache'])
+    // Pinned before the backend answers: in the group, with its pin filled.
+    const pinned = await section('Pinned')
+    expect(pinned.getByRole('button', { name: 'Unpin' })).toBeInTheDocument()
+    expect(titles(pinned)).toEqual(['Tidy the docs'])
+    expect(titles(review)).toEqual(['Add the widget cache'])
+    expect(screen.getByRole('status'), 'the toast waits for the backend').toBeEmptyDOMElement()
 
     await act(async () => {
       pin.reject(new Error('database is locked'))
@@ -1057,11 +1077,11 @@ describe('InboxView triage', () => {
 
     expect(await screen.findByRole('status')).toHaveTextContent('Could not pin “Tidy the docs” · database is locked')
     await waitFor(() => {
-      expect(review.queryByRole('button', { name: 'Unpin' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: 'Pinned' })).not.toBeInTheDocument()
     })
     // The pin goes before the stored order lands, so the order is waited for too.
     await waitFor(() => {
-      expect(titles()).toEqual(['Add the widget cache', 'Tidy the docs'])
+      expect(titles(review)).toEqual(['Add the widget cache', 'Tidy the docs'])
     })
   })
 
@@ -1953,7 +1973,7 @@ describe('InboxView’s list sort', () => {
     expect(platform.setListSort).toHaveBeenLastCalledWith('yours', 'recent')
   })
 
-  it('sorts Review requested by repository and by author, pinned first, without Status', async () => {
+  it('sorts Review requested by repository and by author, without Status, its pinned card in Pinned', async () => {
     platform.getInboxSnapshot.mockResolvedValue(
       snapshot({
         // Pinned first, then newest first, as the inbox lists them.
@@ -1981,14 +2001,15 @@ describe('InboxView’s list sort', () => {
       'Repo',
       'Author',
     ])
-    expect(titles(shown)).toEqual(['Pinned docs by Zed', 'Web by Zoe', 'API by Bo', 'Web by Ana'])
+    expect(titles(shown)).toEqual(['Web by Zoe', 'API by Bo', 'Web by Ana'])
+    expect(titles(await section('Pinned'))).toEqual(['Pinned docs by Zed'])
 
     await userEvent.click(sort.getByRole('radio', { name: 'Repo' }))
-    expect(titles(shown)).toEqual(['Pinned docs by Zed', 'API by Bo', 'Web by Zoe', 'Web by Ana'])
+    expect(titles(shown)).toEqual(['API by Bo', 'Web by Zoe', 'Web by Ana'])
     expect(platform.setListSort).toHaveBeenCalledWith('reviewRequested', 'repo')
 
     await userEvent.click(sort.getByRole('radio', { name: 'Author' }))
-    expect(titles(shown)).toEqual(['Pinned docs by Zed', 'Web by Ana', 'API by Bo', 'Web by Zoe'])
+    expect(titles(shown)).toEqual(['Web by Ana', 'API by Bo', 'Web by Zoe'])
     expect(platform.setListSort).toHaveBeenLastCalledWith('reviewRequested', 'author')
   })
 
@@ -2001,7 +2022,7 @@ describe('InboxView’s list sort', () => {
         ]),
       }),
     )
-    platform.getInboxOrder.mockResolvedValue({ sorts: { reviewRequested: 'repo' }, statusOrder: [], kinds: {} })
+    platform.getInboxOrder.mockResolvedValue(inboxOrder({ sorts: { reviewRequested: 'repo' } }))
     render(<Harness launch={launchOptions} clock={fixedNow} />)
 
     const shown = await section('Review requested')
@@ -2011,11 +2032,9 @@ describe('InboxView’s list sort', () => {
 
   it('opens sorted by status as it was left, in the user’s order', async () => {
     platform.getInboxSnapshot.mockResolvedValue(assigned())
-    platform.getInboxOrder.mockResolvedValue({
-      sorts: { yours: 'status' },
-      statusOrder: ['Deferred', 'In progress', 'Ready'],
-      kinds: {},
-    })
+    platform.getInboxOrder.mockResolvedValue(
+      inboxOrder({ sorts: { yours: 'status' }, statusOrder: ['Deferred', 'In progress', 'Ready'] }),
+    )
     render(<Harness launch={launchOptions} clock={fixedNow} />)
 
     const shown = await section('Yours')
@@ -2154,7 +2173,7 @@ describe('InboxView’s kind switch', () => {
     platform.getInboxSnapshot.mockResolvedValue(
       snapshot({ yours: list([item({ id: 1, kind: 'issue', title: 'An issue', details: details() })]) }),
     )
-    platform.getInboxOrder.mockResolvedValue({ sorts: {}, statusOrder: [], kinds: { yours: 'pr' } })
+    platform.getInboxOrder.mockResolvedValue(inboxOrder({ kinds: { yours: 'pr' } }))
     render(<Harness launch={launchOptions} clock={fixedNow} />)
 
     const shown = await section('Yours')
@@ -2169,7 +2188,7 @@ describe('InboxView’s kind switch', () => {
 
   it('shows every item again to reveal a card of the kind the list leaves out', async () => {
     platform.getInboxSnapshot.mockResolvedValue(mixed())
-    platform.getInboxOrder.mockResolvedValue({ sorts: {}, statusOrder: [], kinds: { yours: 'issue' } })
+    platform.getInboxOrder.mockResolvedValue(inboxOrder({ kinds: { yours: 'issue' } }))
     render(<Harness launch={launchOptions} clock={fixedNow} reveal={{ id: 2, seq: 1 }} />)
 
     const shown = await section('Yours')
@@ -3280,9 +3299,12 @@ describe('InboxView triage in the sheets', () => {
     await userEvent.click(within(sheet).getByRole('button', { name: 'Pin to top' }))
 
     expect(platform.pinItem).toHaveBeenCalledWith(2)
-    expect(await within(sheet).findByText('1 of 2 in Yours'), 'pinned to the top of the list').toBeInTheDocument()
+    expect(await within(sheet).findByText('1 of 1 in Pinned'), 'it steps through Pinned now').toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: 'Crash on start' })).toBe(sheet)
     expect(within(sheet).getByRole('button', { name: 'Unpin' })).toBeInTheDocument()
+    expect(await within(sheet).findByRole('group', { name: 'Notification' })).toHaveTextContent(
+      'Moved to Pinned · Crash on start',
+    )
   })
 
   it('restores a dismissed card from its sheet, which closes once the tab holds no other', async () => {
@@ -3722,5 +3744,381 @@ describe('InboxView sheets of items merged or closed since the last refresh', ()
     expect(await toast()).toHaveTextContent('acme-org/example-repo#3 was closed · Parser bug')
     expect(await screen.findByRole('dialog', { name: 'Parser drops the trailing newline' })).toBe(sheet)
     expect(within(sheet).queryByRole('button', { name: /^Back to/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('InboxView’s Pinned group', () => {
+  // Two reviews asked of the user, a pull request of the user's own, and an issue assigned
+  // to them, newest first, each with its details read.
+  const asked = item({
+    id: 1,
+    number: 1,
+    title: 'Review the cache',
+    repo: 'acme-org/web',
+    reviewRequest: 'you',
+    updatedAt: '2026-06-15T11:00:00Z',
+    details: details(),
+  })
+  const askedToo = item({
+    id: 2,
+    number: 2,
+    title: 'Review the docs',
+    reviewRequest: 'you',
+    updatedAt: '2026-06-15T10:00:00Z',
+    details: details(),
+  })
+  const mine = item({
+    id: 3,
+    number: 3,
+    title: 'Fix the parser',
+    repo: 'acme-org/api',
+    authored: true,
+    updatedAt: '2026-06-15T09:00:00Z',
+    details: details(),
+  })
+  const bug = item({
+    id: 4,
+    kind: 'issue',
+    number: 4,
+    title: 'Crash on start',
+    repo: 'acme-org/zeta',
+    assigned: true,
+    updatedAt: '2026-06-15T08:00:00Z',
+    details: details(),
+  })
+
+  // pin pins a card itself, at a time this morning.
+  const pin = (card: InboxItem, at: string): InboxItem => ({ ...card, pinnedAt: `2026-06-15T${at}:00Z` })
+
+  // titles are a section's cards, in order.
+  const titles = (scope: Awaited<ReturnType<typeof section>>) =>
+    scope.getAllByRole('listitem').map((row) => within(row).getAllByRole('button')[0]?.title)
+
+  it('gathers the pinned cards of both lists at the top of the inbox, out of their lists', async () => {
+    platform.getInboxSnapshot.mockResolvedValue(
+      snapshot({ reviewRequested: list([pin(asked, '11:30'), askedToo]), yours: list([mine, pin(bug, '11:45')]) }),
+    )
+    render(<Harness launch={launchOptions} clock={fixedNow} />)
+
+    const pinned = await section('Pinned')
+    const review = await section('Review requested')
+    const yours = await section('Yours')
+    expect(titles(pinned), 'the most recently pinned first, across both lists').toEqual([
+      'Crash on start',
+      'Review the cache',
+    ])
+    expect(titles(review)).toEqual(['Review the docs'])
+    expect(titles(yours)).toEqual(['Fix the parser'])
+
+    const regions = screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))
+    expect(regions.slice(0, 3), 'the group first').toEqual(['Pinned', 'Review requested', 'Yours'])
+
+    // The group and the lists hold the inbox's count between them.
+    expect(pinned.getByRole('tab', { name: 'Pinned 2' })).toBeInTheDocument()
+    expect(review.getByRole('tab', { name: 'Review requested 1' })).toBeInTheDocument()
+    expect(yours.getByRole('tab', { name: 'Yours 1' })).toBeInTheDocument()
+  })
+
+  it('puts the items pinned with their repository after those pinned themselves', async () => {
+    const ruled = (card: InboxItem): InboxItem => ({ ...card, repoRule: 'pinned' })
+    platform.getInboxSnapshot.mockResolvedValue(
+      snapshot({ reviewRequested: list([ruled(asked)]), yours: list([ruled(mine), pin(bug, '06:00')]) }),
+    )
+    render(
+      <Harness
+        launch={launchOptions}
+        clock={fixedNow}
+        repoRules={{ pinned: ['acme-org/web', 'acme-org/api'], muted: [] }}
+      />,
+    )
+
+    const pinned = await section('Pinned')
+    expect(titles(pinned)).toEqual(['Crash on start', 'Review the cache', 'Fix the parser'])
+    expect(pinned.getByRole('img', { name: 'Pinned with acme-org/web' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Review requested' }), 'its one card is pinned').toBeNull()
+  })
+
+  it('undoes a pin and an unpin from their toasts', async () => {
+    const before = snapshot({ reviewRequested: list([asked, askedToo]) })
+    const after = snapshot({ reviewRequested: list([{ ...asked, pinnedAt: FIXED_NOW.toISOString() }, askedToo]) })
+    platform.getInboxSnapshot.mockResolvedValue(before)
+    platform.pinItem.mockImplementation(storing(after))
+    platform.unpinItem.mockImplementation(storing(before))
+    render(<Harness launch={launchOptions} clock={fixedNow} />)
+
+    const review = await section('Review requested')
+    await userEvent.click(review.getAllByRole('button', { name: 'Pin to top' })[0] as HTMLElement)
+    expect(await screen.findByRole('status')).toHaveTextContent('Moved to Pinned · Review the cache')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(platform.unpinItem).toHaveBeenCalledExactlyOnceWith(1)
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Pinned' })).not.toBeInTheDocument()
+    })
+
+    await userEvent.click(review.getAllByRole('button', { name: 'Pin to top' })[0] as HTMLElement)
+    const pinned = await section('Pinned')
+    await userEvent.click(pinned.getByRole('button', { name: 'Unpin' }))
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent('Back in Review requested · Review the cache')
+    })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(platform.pinItem).toHaveBeenCalledTimes(3)
+    expect(await section('Pinned')).toBeTruthy()
+  })
+
+  it('says a card its repository still pins stays in Pinned once unpinned itself', async () => {
+    const both = { ...pin(bug, '11:00'), repoRule: 'pinned' as const }
+    platform.getInboxSnapshot.mockResolvedValue(snapshot({ yours: list([both]) }))
+    platform.unpinItem.mockImplementation(storing(snapshot({ yours: list([{ ...both, pinnedAt: '' }]) })))
+    render(<Harness launch={launchOptions} clock={fixedNow} repoRules={{ pinned: ['acme-org'], muted: [] }} />)
+
+    const pinned = await section('Pinned')
+    await userEvent.click(pinned.getByRole('button', { name: 'Unpin' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Still pinned with acme-org · Crash on start')
+    expect(await pinned.findByRole('img', { name: 'Pinned with acme-org' })).toBeInTheDocument()
+    expect(titles(pinned)).toEqual(['Crash on start'])
+  })
+
+  it('sends a snoozed pin to its list’s Snoozed tab, and takes it back on Unsnooze', async () => {
+    const pinnedBug = pin(bug, '11:00')
+    const snoozedBug = { ...pinnedBug, snoozedUntil: '2026-06-18T12:00:00Z' }
+    platform.getInboxSnapshot.mockResolvedValue(snapshot({ yours: list([mine, pinnedBug]) }))
+    platform.snoozeItem.mockImplementation(storing(snapshot({ yours: list([mine, snoozedBug]) })))
+    platform.restoreItem.mockImplementation(storing(snapshot({ yours: list([mine, pinnedBug]) })))
+    render(<Harness launch={launchOptions} clock={fixedNow} />)
+
+    const pinned = await section('Pinned')
+    await userEvent.click(pinned.getByRole('button', { name: 'Snooze for 3 days' }))
+
+    expect(platform.snoozeItem).toHaveBeenCalledWith(4, 3)
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Pinned' })).not.toBeInTheDocument()
+    })
+    const yours = await section('Yours')
+    await userEvent.click(yours.getByRole('tab', { name: 'Snoozed 1' }))
+    expect(yours.getByRole('img', { name: 'Pinned by you' }), 'it waits there pinned').toBeInTheDocument()
+
+    await userEvent.click(yours.getByRole('button', { name: 'Unsnooze' }))
+
+    expect(titles(await section('Pinned'))).toEqual(['Crash on start'])
+    expect(await screen.findByRole('status')).toHaveTextContent('Unsnoozed · Crash on start')
+  })
+
+  it('sorts by kind, repository, and priority, storing each, each stable over its own order', async () => {
+    platform.getInboxSnapshot.mockResolvedValue(
+      snapshot({
+        reviewRequested: list([pin(asked, '11:40')]),
+        yours: list([pin(mine, '11:30'), pin(bug, '11:50')]),
+      }),
+    )
+    // An agent waits on the user's approval on their own pull request, so it is urgent.
+    const sessions = new Map([['acme-org/api#3', [agentSession({ itemId: 3, repo: 'acme-org/api', number: 3 })]]])
+    render(<Harness launch={launchOptions} clock={fixedNow} sessions={sessions} />)
+
+    const pinned = await section('Pinned')
+    const sort = within(pinned.getByRole('radiogroup', { name: 'Sort Pinned by' }))
+    expect(titles(pinned)).toEqual(['Crash on start', 'Review the cache', 'Fix the parser'])
+
+    await userEvent.click(sort.getByRole('radio', { name: 'Kind' }))
+    expect(titles(pinned), 'pull requests, then issues').toEqual([
+      'Review the cache',
+      'Fix the parser',
+      'Crash on start',
+    ])
+    expect(platform.setPinnedSort).toHaveBeenLastCalledWith('kind')
+
+    await userEvent.click(sort.getByRole('radio', { name: 'Repo' }))
+    expect(titles(pinned)).toEqual(['Fix the parser', 'Review the cache', 'Crash on start'])
+    expect(platform.setPinnedSort).toHaveBeenLastCalledWith('repo')
+
+    await userEvent.click(sort.getByRole('radio', { name: 'Priority' }))
+    expect(titles(pinned), 'the agent waiting on the user first, then the rest as pinned').toEqual([
+      'Fix the parser',
+      'Crash on start',
+      'Review the cache',
+    ])
+    expect(platform.setPinnedSort).toHaveBeenLastCalledWith('priority')
+
+    await userEvent.click(sort.getByRole('radio', { name: 'Recent' }))
+    expect(titles(pinned)).toEqual(['Crash on start', 'Review the cache', 'Fix the parser'])
+  })
+
+  it('ranks priority by labels once chosen, the unlabelled last', async () => {
+    const labelled = (card: InboxItem, name: string) => ({
+      ...card,
+      details: details({ labels: [{ name, color: '' }] }),
+    })
+    platform.getInboxSnapshot.mockResolvedValue(
+      snapshot({
+        reviewRequested: list([pin(labelled(asked, 'priority: high'), '11:40')]),
+        yours: list([pin(mine, '11:50'), pin(labelled(bug, 'P0'), '11:30')]),
+      }),
+    )
+    platform.getInboxOrder.mockResolvedValue(inboxOrder({ pinnedSort: 'priority' }))
+    render(<Harness launch={launchOptions} clock={fixedNow} />)
+
+    const pinned = await section('Pinned')
+    await userEvent.click(pinned.getByRole('button', { name: 'Rank priority by' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'Priority labels' }))
+
+    expect(platform.setPriorityBasis).toHaveBeenCalledExactlyOnceWith('labels')
+    expect(titles(pinned)).toEqual(['Crash on start', 'Review the cache', 'Fix the parser'])
+  })
+
+  it('opens sorted as it was left', async () => {
+    platform.getInboxSnapshot.mockResolvedValue(
+      snapshot({ reviewRequested: list([pin(asked, '11:40')]), yours: list([pin(bug, '11:50'), pin(mine, '11:30')]) }),
+    )
+    platform.getInboxOrder.mockResolvedValue(inboxOrder({ pinnedSort: 'kind' }))
+    render(<Harness launch={launchOptions} clock={fixedNow} />)
+
+    const pinned = await section('Pinned')
+    expect(pinned.getByRole('radio', { name: 'Kind' })).toBeChecked()
+    expect(titles(pinned)).toEqual(['Review the cache', 'Fix the parser', 'Crash on start'])
+    expect(platform.setPinnedSort).not.toHaveBeenCalled()
+  })
+
+  it('narrows with the filter, a pinned match showing once, in the group', async () => {
+    const otherBug = item({ id: 5, kind: 'issue', number: 5, title: 'Leak on exit', assigned: true })
+    platform.getInboxSnapshot.mockResolvedValue(
+      snapshot({ reviewRequested: list([pin(asked, '11:40')]), yours: list([pin(bug, '11:50'), otherBug]) }),
+    )
+    render(<Harness launch={launchOptions} clock={fixedNow} query="is:issue" />)
+
+    const pinned = await section('Pinned')
+    expect(titles(pinned)).toEqual(['Crash on start'])
+    expect(pinned.getByRole('tab', { name: 'Pinned 1 of 2 matching' })).toBeInTheDocument()
+    expect(titles(await section('Yours'))).toEqual(['Leak on exit'])
+    expect(screen.getAllByRole('button', { name: 'Crash on start' })).toHaveLength(1)
+    expect(screen.queryByRole('region', { name: 'Review requested' }), 'no match there').toBeNull()
+  })
+
+  it('collapses on its own, stored apart from the lists, and opens as it was left', async () => {
+    platform.getInboxSnapshot.mockResolvedValue(snapshot({ yours: list([pin(bug, '11:50'), mine]) }))
+    const { unmount } = render(<Harness launch={launchOptions} clock={fixedNow} />)
+
+    const pinned = await section('Pinned')
+    await userEvent.click(pinned.getByRole('button', { name: 'Collapse Pinned' }))
+
+    expect(pinned.queryByRole('button', { name: 'Crash on start' })).not.toBeInTheDocument()
+    expect(pinned.getByRole('tab', { name: 'Pinned 1' })).toBeInTheDocument()
+    expect((await section('Yours')).getByRole('button', { name: 'Fix the parser' })).toBeInTheDocument()
+    expect(platform.setPinnedCollapsed).toHaveBeenCalledExactlyOnceWith(true)
+    expect(platform.setSectionCollapsed).not.toHaveBeenCalled()
+    unmount()
+
+    platform.getPinnedCollapsed.mockResolvedValue(true)
+    render(<Harness launch={launchOptions} clock={fixedNow} />)
+
+    const again = await section('Pinned')
+    expect(again.getByRole('button', { name: 'Expand Pinned' })).toHaveAttribute('aria-expanded', 'false')
+    expect(again.queryByRole('button', { name: 'Crash on start' })).not.toBeInTheDocument()
+  })
+
+  it('reveals a pinned card in the group, opening it when collapsed', async () => {
+    platform.getPinnedCollapsed.mockResolvedValue(true)
+    platform.getInboxSnapshot.mockResolvedValue(snapshot({ yours: list([pin(bug, '11:50'), mine]) }))
+    Element.prototype.scrollIntoView = vi.fn()
+
+    try {
+      render(<Harness launch={launchOptions} clock={fixedNow} reveal={{ id: 4, seq: 1 }} />)
+
+      const pinned = await section('Pinned')
+      await waitFor(() => {
+        expect(pinned.getByRole('button', { name: 'Collapse Pinned' })).toHaveAttribute('aria-expanded', 'true')
+      })
+      expect(platform.setPinnedCollapsed).toHaveBeenCalledExactlyOnceWith(false)
+      expect(pinned.getByRole('button', { name: 'Crash on start' }).closest('li')).toHaveAttribute(
+        'data-highlighted',
+        'true',
+      )
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    }
+  })
+
+  it('throws no party while the group holds anything', async () => {
+    platform.getInboxSnapshot.mockResolvedValue(
+      snapshot({ yours: list([pin(bug, '11:50')]), lastRefreshedAt: '2026-06-15T11:55:00Z' }),
+    )
+    render(<Harness launch={launchOptions} clock={fixedNow} />)
+
+    expect(titles(await section('Pinned'))).toEqual(['Crash on start'])
+    expect(screen.queryByRole('region', { name: 'inbox == nil' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Yours' }), 'its one card is pinned').toBeNull()
+    expect(platform.reachedNil).not.toHaveBeenCalled()
+  })
+
+  describe('a sheet opened from it', () => {
+    const parser = pin(
+      item({ id: 11, kind: 'issue', number: 12, title: 'Parser drops the trailing newline', assigned: true }),
+      '11:50',
+    )
+    const crash = pin(item({ id: 12, kind: 'issue', number: 13, title: 'Crash on start', assigned: true }), '11:40')
+    const flag = item({ id: 13, kind: 'issue', number: 14, title: 'Rename the flag', assigned: true })
+
+    // readsOf answers each read of an issue with its card's name and title.
+    function readsOf(cards: readonly InboxItem[]) {
+      const read = (id: number) => {
+        const c = cards.find((card) => card.id === id) ?? parser
+
+        return Promise.resolve(issue({ id, repo: c.repo, number: c.number, title: c.title }))
+      }
+
+      platform.openIssue.mockImplementation(read)
+      platform.refreshIssue.mockImplementation(read)
+    }
+
+    it('steps through the group, and stays on a card unpinned from it, now in its list', async () => {
+      platform.getInboxSnapshot.mockResolvedValue(snapshot({ yours: list([parser, crash, flag]) }))
+      platform.unpinItem.mockImplementation(
+        storing(snapshot({ yours: list([parser, flag, { ...crash, pinnedAt: '' }]) })),
+      )
+      readsOf([parser, crash, flag])
+      render(<Harness launch={launchOptions} clock={fixedNow} reviews />)
+
+      await userEvent.click(
+        (await section('Pinned')).getByRole('button', { name: 'Parser drops the trailing newline' }),
+      )
+      const sheet = await screen.findByRole('dialog', { name: 'Parser drops the trailing newline' })
+      expect(within(sheet).getByText('1 of 2 in Pinned')).toBeInTheDocument()
+
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Next' }))
+      const next = await screen.findByRole('dialog', { name: 'Crash on start' })
+      expect(within(next).getByText('2 of 2 in Pinned')).toBeInTheDocument()
+      expect(within(next).getByRole('button', { name: 'Next' }), 'the group ends there').toBeDisabled()
+
+      await userEvent.click(within(next).getByRole('button', { name: 'Unpin' }))
+
+      expect(platform.unpinItem).toHaveBeenCalledWith(12)
+      expect(await within(next).findByText('2 of 2 in Yours'), 'back in its list, the sheet on it').toBeInTheDocument()
+      expect(screen.getByRole('dialog', { name: 'Crash on start' })).toBe(next)
+      expect(within(next).getByRole('button', { name: 'Pin to top' })).toBeInTheDocument()
+      expect(await within(next).findByRole('group', { name: 'Notification' })).toHaveTextContent(
+        'Back in Yours · Crash on start',
+      )
+    })
+
+    it('moves on to the next pinned card once one is snoozed from it', async () => {
+      platform.getInboxSnapshot.mockResolvedValue(snapshot({ yours: list([parser, crash, flag]) }))
+      platform.snoozeItem.mockImplementation(
+        storing(snapshot({ yours: list([{ ...parser, snoozedUntil: '2026-06-18T12:00:00Z' }, crash, flag]) })),
+      )
+      readsOf([parser, crash, flag])
+      render(<Harness launch={launchOptions} clock={fixedNow} reviews />)
+
+      await userEvent.click(
+        (await section('Pinned')).getByRole('button', { name: 'Parser drops the trailing newline' }),
+      )
+      const sheet = await screen.findByRole('dialog', { name: 'Parser drops the trailing newline' })
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Snooze for 3 days' }))
+
+      expect(platform.snoozeItem).toHaveBeenCalledWith(11, 3)
+      const next = await screen.findByRole('dialog', { name: 'Crash on start' })
+      expect(within(next).getByText('1 of 1 in Pinned'), 'the next pinned card, not the list’s').toBeInTheDocument()
+    })
   })
 })

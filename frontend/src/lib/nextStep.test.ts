@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
 import type { AgentSession, InboxItem, ItemDetails } from '../platform'
+import { FIXED_NOW } from '../test/clock'
 import { agentSession, closingPull, details, item, project } from '../test/fixtures'
-import { autopilotState, nextStep, type Step, type StepInput } from './nextStep'
+import { autopilotState, cardEdgeAt, nextStep, type Step, type StepInput } from './nextStep'
 
 // input is what a card in the inbox tab reads, with no session, no routine, and the agent
 // known, changed by overrides.
@@ -1512,5 +1513,52 @@ describe('autopilotState', () => {
     expect(autopilotState('working:Fix checks')).toEqual({ state: 'working', routine: 'Fix checks' })
     expect(autopilotState('')).toEqual({ state: '', routine: '' })
     expect(autopilotState('done:Fix checks')).toEqual({ state: '', routine: '' })
+  })
+})
+
+describe('cardEdgeAt', () => {
+  const asked = item({ reviewRequest: 'you', details: details() })
+  const hour = 3_600_000
+  const ago = (ms: number) => new Date(FIXED_NOW.getTime() - ms).toISOString()
+
+  it('is the edge a card in its list’s own tab shows, from the item alone', () => {
+    expect(cardEdgeAt(asked, undefined, '', FIXED_NOW)).toBe('yours')
+    expect(cardEdgeAt(item({ authored: true, details: details() }), undefined, '', FIXED_NOW)).toBe('ready')
+    expect(cardEdgeAt(item({ details: null }), undefined, '', FIXED_NOW), 'its details still loading').toBe('waiting')
+  })
+
+  it('reads the card’s session at now: one waiting on the user, at work, or failed lately', () => {
+    expect(cardEdgeAt(asked, [agentSession({ state: 'needs_input' })], '', FIXED_NOW)).toBe('urgent')
+    expect(cardEdgeAt(asked, [agentSession({ state: 'working' })], '', FIXED_NOW)).toBe('agent')
+
+    const failed = agentSession({ state: 'failed', endedAt: ago(hour), lastMessage: 'Tests failed' })
+    expect(cardEdgeAt(asked, [failed], '', FIXED_NOW)).toBe('blocked')
+    expect(
+      cardEdgeAt(asked, [failed], '', new Date(FIXED_NOW.getTime() + 24 * hour)),
+      'a failure over a day old shows no more',
+    ).toBe('yours')
+  })
+
+  it('reads where a routine stands, as the lists word it', () => {
+    expect(cardEdgeAt(asked, undefined, 'needs:Heal bot PRs', FIXED_NOW)).toBe('urgent')
+    expect(cardEdgeAt(asked, undefined, 'working:Fix checks', FIXED_NOW)).toBe('agent')
+  })
+
+  it('agrees with nextStep in the list’s own tab, whatever the story says of a snooze or a nudge', () => {
+    const back = { ...asked, snoozedUntil: ago(hour) }
+
+    expect(cardEdgeAt(back, undefined, '', FIXED_NOW)).toBe(
+      nextStep({
+        item: back,
+        tab: 'inbox',
+        session: null,
+        sessionFresh: false,
+        backFromSnooze: true,
+        nudge: { due: true, words: 'quiet for 3 days' },
+        autopilot: autopilotState(''),
+        agent: 'Claude',
+        mutedTarget: '',
+      }).edge,
+    )
   })
 })

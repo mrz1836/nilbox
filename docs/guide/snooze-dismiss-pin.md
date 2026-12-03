@@ -20,13 +20,13 @@ on its own tab.
   **Dismissed** tab, most recently dismissed first, however much it changes on GitHub.
 - **Unsnooze** and **Restore**, on the cards in those tabs, put an item back in its list right
   away.
-- **Pin** (the pushpin, the last of the card's triage buttons, just before its **⋯**) keeps an item
-  at the top of its list, above everything not pinned. With more than one pinned, the most recently
-  pinned comes first; the rest keep their order by last activity. A pinned card shows a filled pin
-  before its title, in the accent color, without hovering; hover the card and click the pin among
-  its buttons to unpin, and the item goes back to its place. A pin outlasts a snooze or a dismissal:
-  the item waits in its tab, pin showing, and comes back pinned, so **Undo** leaves the pin as it
-  was.
+- **Pin** (the pushpin, the last of the card's triage buttons, just before its **⋯**) moves an
+  item out of its list into [the Pinned group](#the-pinned-group) at the top of the inbox, and a
+  toast says **Moved to Pinned**, with **Undo**. A pinned card shows a filled pin before its
+  title, in the accent color, without hovering; hover the card and click the pin among its
+  buttons to unpin, and the item goes back to its list, which the toast names (**Back in
+  Yours**). A pin outlasts a snooze or a dismissal: the item waits in its tab, pin showing, and
+  comes back to the group pinned, so **Undo** leaves the pin as it was.
 
 Every one of these is also in the card's [menu](item-menu.md), under
 **Inbox actions**, and in the header of the [review sheet](reviewing-a-pull-request.md) and the
@@ -37,6 +37,39 @@ the cards the same rule muted. A toast at the bottom of the window confirms each
 dismissal, with **Undo**, over the sheet while one is open. The default length and the wake rules are under **Settings → Snoozing**, which the
 snooze menu's **Snooze settings…** opens. Snoozes, dismissals, and pins are kept in the local database only:
 GitHub never hears about them. The **N of M** count of a list leaves out the items set aside.
+
+## The Pinned group
+
+The Pinned group sits at the top of the inbox, above **Review requested** and **Yours**, and
+holds every pinned item of both lists, so the items that matter most are never buried under a
+long list. It shows only while it holds something.
+
+- **What moves:** an item pinned in its list's own tab leaves the list for the group, and the
+  list's count drops by one; the toolbar's **Inbox** count and the menu bar are as they were. A
+  snoozed, dismissed, or muted pin stays in that tab, marked, and joins the group when it comes
+  back. Unpin it, and it goes back to its list.
+- **Whose pins:** items you pinned, items a
+  [routine](autopilot/snooze-dismiss-pin-by-a-routine.md) pinned, and items pinned with their
+  repository or org (see below) all show in the group.
+- **Its own order (Recent):** the items pinned themselves first, the most recently pinned
+  first, then those pinned with their repository or org, newest activity first, across both
+  lists.
+- **Sorts:** the group's header has its own sort: **Recent**, **Priority**, **Repo** (A–Z), and
+  **Kind** (pull requests, then issues). Each keeps the group's own order among items alike.
+- **Priority:** while sorted by priority, the button beside the sort picks what it ranks by:
+  - **Whose move** (the default), the card's colored edge: waiting on you now, blocked, yours,
+    ready, an agent on it, then waiting on others. The order follows the cards as they change, as
+    when an agent starts.
+  - **Priority labels**, such as `P0` to `P4`, `priority: high`, `high-priority`, or `critical`.
+    A bare `high` or `low` label names no priority on its own.
+  - **Project Priority field**, an issue's Priority field in its projects or its organization's
+    issue fields. Pull requests have no such field, so they come after.
+
+  Labels and the field fall back to whose move for ties, and put the items with neither last.
+- **The rest:** the group collapses from its header like a list, the filter narrows it as it
+  narrows the lists (**1 of 3** while filtering), and a sheet opened from it steps through the
+  group (**1 of 3 in Pinned**). The sort, the priority basis, and whether it is collapsed are
+  kept for the next launch; a [backup](../backup-files.md) carries the sort and the basis.
 
 ## One toast at a time
 
@@ -58,8 +91,9 @@ or a link to one, comes first, as *Pin acme-org/example-repo · not cloned or in
 since any repository can be pinned (the [Security tab](security-alerts.md) reads a pinned one's
 alerts, clone or not).
 
-- **Pinned:** the repository's items count as pinned. They come right after the items you pinned
-  yourself, newest activity first, and match `is:pinned`. Their cards show a filled pin, marked
+- **Pinned:** the repository's items count as pinned. They show in [the Pinned
+  group](#the-pinned-group), right after the items you pinned yourself, newest activity first, and
+  match `is:pinned`. Their cards show a filled pin, marked
   **Pinned with acme-org**, which a card doesn't unpin: the rule does.
 - **Muted:** the repository's items wait in each list's **Muted** tab, whether or not they are
   also snoozed or dismissed. They count nowhere: not in the **Inbox** tab, the menu bar, or a

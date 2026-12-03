@@ -872,6 +872,8 @@ export type WindowSize = NonNullLists<settings.WindowSize>
 export type ListKey = settings.ListKey
 export type ListKind = settings.ListKind
 export type ListSort = settings.ListSort
+export type PinnedSort = settings.PinnedSort
+export type PriorityBasis = settings.PriorityBasis
 export type Theme = settings.Theme
 export type TextSize = settings.TextSize
 export type MergeMethodSetting = settings.MergeMethod
@@ -1208,6 +1210,8 @@ export const {
   SetToastSeconds: setToastSeconds,
   CollapsedSections: getCollapsedSections,
   SetSectionCollapsed: setSectionCollapsed,
+  PinnedCollapsed: getPinnedCollapsed,
+  SetPinnedCollapsed: setPinnedCollapsed,
   SetProjectsTipDismissed: setProjectsTipDismissed,
   SetReviewTab: setReviewTab,
   SetNotificationsTab: setNotificationsTab,
@@ -1216,6 +1220,8 @@ export const {
   SetListSort: setListSort,
   SetListKind: setListKind,
   SetStatusOrder: setStatusOrder,
+  SetPinnedSort: setPinnedSort,
+  SetPriorityBasis: setPriorityBasis,
   SetHiddenLabels: setHiddenLabels,
   SetCardAvatars: setCardAvatars,
   SetCardDensity: setCardDensity,

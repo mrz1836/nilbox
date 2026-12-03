@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { InboxItem } from '../platform'
 import { item } from '../test/fixtures'
-import { sortByAuthor, sortByName, sortByRepo } from './nameOrder'
+import { sortAtoZ, sortByAuthor, sortByName, sortByRepo } from './nameOrder'
 
 const ids = (items: readonly InboxItem[]) => items.map((i) => i.id)
 
@@ -64,5 +64,26 @@ describe('sortByRepo and sortByAuthor', () => {
 
   it('groups by author login', () => {
     expect(ids(sortByAuthor(items))).toEqual([3, 2, 4, 1])
+  })
+})
+
+describe('sortAtoZ', () => {
+  it('sorts every item A–Z by the name, pinned or not, stable among one name', () => {
+    const items = [
+      card(1, 'web', 'x', '2026-06-15T11:00:00Z'),
+      card(2, 'api', 'x'),
+      card(3, 'Web', 'x'),
+      card(4, 'api', 'x', '2026-06-15T10:00:00Z'),
+    ]
+
+    expect(ids(sortAtoZ(items, (i) => i.repo))).toEqual([2, 4, 1, 3])
+  })
+
+  it('leaves the items it was given as they were', () => {
+    const items = [card(1, 'b', 'x'), card(2, 'a', 'x')]
+
+    sortAtoZ(items, (i) => i.repo)
+
+    expect(ids(items)).toEqual([1, 2])
   })
 })

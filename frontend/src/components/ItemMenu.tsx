@@ -112,7 +112,7 @@ export function repoRuleItems(repo: string, triage: RepoRuleActions): MenuItem[]
         title:
           own === 'pinned'
             ? 'Its items go back among the rest'
-            : 'Keep its items at the top of every list, after the items pinned themselves',
+            : 'Keep its items in Pinned, at the top of the inbox, after the items pinned themselves',
         divided,
         onSelect: set('pinned'),
       },
