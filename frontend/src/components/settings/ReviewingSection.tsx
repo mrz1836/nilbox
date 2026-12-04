@@ -468,7 +468,7 @@ export function ReviewingSection({ settings: stored, onSaved, onManageReplies }:
           <SwitchRow
             label="Tell the author when a fix starts"
             controlId={`${id}-fix-tell`}
-            description="Once the agent starts fixing, comment on the pull request, and keep the agent’s checklist at the end of its description, ticked once the fixes are pushed. The launch options can say otherwise for one launch; an outside contributor is told only when you tick it there."
+            description="As the review starts, comment that you’re reviewing the pull request, then, once the agent starts fixing, keep its checklist at the end of the description, ticked once the fixes are pushed. Your own review says the rest. The launch options can say otherwise for one launch; an outside contributor is told only when you tick it there."
             error={tellError}
             checked={settings.fixTellAuthor}
             onChange={(on) => {

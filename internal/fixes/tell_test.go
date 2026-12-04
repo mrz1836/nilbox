@@ -46,9 +46,14 @@ func (f *fakeGitHub) Tell(_ context.Context, item int64, t Telling) (Told, error
 
 // made is what GitHub making all of t reports.
 func made(t Telling) Told {
-	told := Told{Section: SectionWritten}
+	var told Told
+
 	if t.Comment {
 		told.CommentID, told.CommentURL, told.CommentedAt = 9, commentURL, time.Now()
+	}
+
+	if t.Section != "" {
+		told.Section = SectionWritten
 	}
 
 	return told
@@ -118,7 +123,7 @@ func section(lines []string, ticks bool) string {
 	return fixlist.RenderSection(fixlist.Parse(listMessage(lines...)).Items, ticks)
 }
 
-func TestAPassToldAtLaunchTellsOnceTheAgentStartsFixing(t *testing.T) {
+func TestAPassToldAtLaunchSaysSoThenKeepsItsChecklist(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
@@ -126,16 +131,18 @@ func TestAPassToldAtLaunchTellsOnceTheAgentStartsFixing(t *testing.T) {
 		r.sessions.set(testSession, Session{Working: true}, "")
 		r.run(t)
 		r.record(t, toldAtLaunch())
-		assert.Empty(t, gh.all(), "nothing to tell before the agent shows its list")
-
-		r.say(t, true, foundList())
-		require.Len(t, gh.all(), 1, "told once the agent works on its list")
-		assert.Equal(t, Telling{Comment: true, Section: section(foundList(), false), Append: true}, gh.all()[0],
-			"the comment, then the section, nothing ticked")
+		require.Len(t, gh.all(), 1, "the author hears as the review starts, before anything is found")
+		assert.Equal(t, Telling{Comment: true}, gh.all()[0], "the comment alone: the description waits for a list")
 
 		p := r.pass(t, testSession)
-		assert.Equal(t, Notice{State: NoticeTold, CommentURL: commentURL, InBody: true}, p.Notice)
+		assert.Equal(t, Notice{State: NoticeTold, CommentURL: commentURL}, p.Notice)
 		assert.False(t, p.CanTell, "told: there is nothing to click")
+
+		r.say(t, true, foundList())
+		require.Len(t, gh.all(), 2, "the checklist once the agent works on its list")
+		assert.Equal(t, Telling{Section: section(foundList(), false), Append: true}, gh.all()[1],
+			"no second comment, and nothing ticked")
+		assert.Equal(t, Notice{State: NoticeTold, CommentURL: commentURL, InBody: true}, r.pass(t, testSession).Notice)
 
 		// The agent fixes both, still working: the ticks stay on this Mac.
 		r.git.setHead(fixedHead)
@@ -143,26 +150,128 @@ func TestAPassToldAtLaunchTellsOnceTheAgentStartsFixing(t *testing.T) {
 		time.Sleep(ReadEvery)
 		synctest.Wait()
 		assert.Equal(t, 2, r.pass(t, testSession).Fixed)
-		assert.Len(t, gh.all(), 1, "nothing is ticked on GitHub before the push")
+		assert.Len(t, gh.all(), 2, "nothing is ticked on GitHub before the push")
 
 		// It pushes, and the inbox reads the pull request again: still working, so nothing yet.
 		r.pulls.set(fixedHead)
 		r.follower.ItemsChanged([]int64{testItem})
 		synctest.Wait()
 		assert.True(t, r.pass(t, testSession).Pushed)
-		assert.Len(t, gh.all(), 1, "not while the agent still works")
+		assert.Len(t, gh.all(), 2, "not while the agent still works")
 
 		// It stops: the section is written again, its fixes ticked.
 		r.say(t, false, fixedList())
-		require.Len(t, gh.all(), 2)
-		assert.Equal(t, Telling{Section: section(fixedList(), true)}, gh.all()[1],
-			"no second comment, and a description without the section now means the author removed it")
+		require.Len(t, gh.all(), 3)
+		assert.Equal(t, Telling{Section: section(fixedList(), true)}, gh.all()[2],
+			"a description without the section now means the author removed it")
 
 		// Nothing changed since: nothing more is written.
 		r.follower.Wake()
 		time.Sleep(time.Hour)
 		synctest.Wait()
-		assert.Len(t, gh.all(), 2)
+		assert.Len(t, gh.all(), 3)
+	})
+}
+
+func TestAChecklistTheAppSawOnlyOnceTheFixesWerePushedIsWrittenTicked(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		r, gh := tellRig(t)
+		r.sessions.set(testSession, Session{Working: true, LastMessage: "Reading the diff."}, "")
+		r.run(t)
+		r.record(t, toldAtLaunch())
+		require.Equal(t, []Telling{{Comment: true}}, gh.all())
+
+		// The agent lists, fixes, pushes, and stops between two of the app's looks: the app
+		// first sees its list, the final one, once it stopped.
+		r.git.setHead(fixedHead)
+		r.pulls.set(fixedHead)
+		r.say(t, false, fixedList())
+		require.Len(t, gh.all(), 2, "the checklist all the same, since the fixes are on GitHub")
+		assert.Equal(t, Telling{Section: section(fixedList(), true), Append: true}, gh.all()[1], "ticked at once")
+	})
+}
+
+func TestAListTheAgentStoppedAtWithoutPushingWaitsForAClick(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		r, gh := tellRig(t)
+		r.sessions.set(testSession, Session{Working: true, LastMessage: "Reading the diff."}, "")
+		r.run(t)
+		r.record(t, toldAtLaunch())
+
+		r.say(t, false, foundList()) // listed, then stopped to ask something, nothing pushed
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		assert.Equal(t, []Telling{{Comment: true}}, gh.all(), "no checklist of fixes nobody made")
+		assert.True(t, r.pass(t, testSession).CanTell, "a click may write it")
+	})
+}
+
+func TestNothingToFixWritesNoChecklist(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		list []string
+	}{
+		{name: "nothing to fix"},
+		{name: "only what the author decides", list: []string{"- [ ] Rename it — for the author: callers"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				r, gh := tellRig(t)
+				r.sessions.set(testSession, Session{Working: true}, "")
+				r.run(t)
+				r.record(t, toldAtLaunch())
+				r.say(t, true, tt.list)
+				r.say(t, false, tt.list)
+				time.Sleep(time.Hour)
+				synctest.Wait()
+
+				assert.Equal(t, []Telling{{Comment: true}}, gh.all(),
+					"the comment, which says only that the review is under way, and no checklist: the user's own "+
+						"review says the rest")
+				assert.False(t, r.pass(t, testSession).CanTell)
+			})
+		})
+	}
+}
+
+func TestAPassWithNoFixStartedReplyStillKeepsItsChecklist(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		r, gh := tellRig(t)
+		gh.answerWith(func(t Telling) (Told, error) {
+			told := made(t)
+			if t.Comment {
+				told = Told{NoReply: true, Section: told.Section}
+			}
+
+			return told, nil
+		})
+		r.sessions.set(testSession, Session{Working: true}, "")
+		r.run(t)
+		r.record(t, toldAtLaunch())
+		require.Len(t, gh.all(), 1)
+
+		p := r.pass(t, testSession)
+		assert.Equal(t, Notice{}, p.Notice, "no comment was posted")
+		assert.False(t, p.CanTell, "the comment is settled: there is none to post")
+
+		r.follower.Wake()
+		synctest.Wait()
+		assert.Len(t, gh.all(), 1, "a comment with no reply isn't asked for again")
+
+		r.say(t, true, foundList())
+		require.Len(t, gh.all(), 2)
+		assert.Equal(t, Telling{Section: section(foundList(), false), Append: true}, gh.all()[1], "the checklist alone")
+		assert.Equal(t, Notice{State: NoticeTold, InBody: true}, r.pass(t, testSession).Notice)
 	})
 }
 
@@ -175,18 +284,18 @@ func TestASectionIsWrittenAtMostOnceAMinute(t *testing.T) {
 		r.run(t)
 		r.record(t, toldAtLaunch())
 		r.say(t, true, foundList())
-		require.Len(t, gh.all(), 1)
+		require.Len(t, gh.all(), 2, "the comment, then the checklist")
 
 		// A quick agent: fixed, pushed, and stopped within the minute.
 		r.git.setHead(fixedHead)
 		r.pulls.set(fixedHead)
 		r.say(t, false, fixedList())
-		assert.Len(t, gh.all(), 1, "the section was written moments ago")
+		assert.Len(t, gh.all(), 2, "the section was written moments ago")
 
 		time.Sleep(WriteEvery)
 		synctest.Wait()
-		require.Len(t, gh.all(), 2, "a minute after the last write, on its own")
-		assert.Equal(t, section(fixedList(), true), gh.all()[1].Section)
+		require.Len(t, gh.all(), 3, "a minute after the last write, on its own")
+		assert.Equal(t, section(fixedList(), true), gh.all()[2].Section)
 	})
 }
 
@@ -211,7 +320,8 @@ func TestAPassThatMayOnlyAskWaitsForAClick(t *testing.T) {
 		require.NoError(t, err)
 		synctest.Wait()
 		require.Len(t, gh.all(), 1)
-		assert.Equal(t, Telling{Comment: true, Section: section(foundList(), false), Append: true}, gh.all()[0])
+		assert.Equal(t, Telling{Comment: true, Section: section(foundList(), false), Append: true}, gh.all()[0],
+			"the comment and the checklist at once")
 		assert.Equal(t, NoticeTold, p.Notice.State)
 		assert.False(t, p.CanTell)
 
@@ -229,22 +339,38 @@ func TestAPassThatMayOnlyAskWaitsForAClick(t *testing.T) {
 	})
 }
 
+func TestAClickBeforeTheListSaysTheReviewIsUnderWay(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		r, gh := tellRig(t)
+		r.sessions.set(testSession, Session{Working: true, LastMessage: "Reading the diff."}, "")
+		r.run(t)
+		r.record(t, started(time.Now()))
+		assert.True(t, r.pass(t, testSession).CanTell, "a click may say the review is under way before anything is found")
+
+		_, err := r.svc.TellAuthor(t.Context(), testSession)
+		require.NoError(t, err)
+		synctest.Wait()
+		assert.Equal(t, []Telling{{Comment: true}}, gh.all(), "the comment alone")
+		assert.False(t, r.pass(t, testSession).CanTell)
+
+		r.say(t, true, foundList())
+		require.Len(t, gh.all(), 2, "asked once, the checklist follows on its own")
+		assert.Equal(t, Telling{Section: section(foundList(), false), Append: true}, gh.all()[1])
+	})
+}
+
 func TestAPassTellsNoOneItMayNot(t *testing.T) {
 	t.Parallel()
 
 	for _, tt := range []struct {
 		name  string
 		start func(Started) Started
-		list  []string
 	}{
-		{name: "a launch that only plans", start: func(s Started) Started { s.Writes = false; return s }, list: foundList()},
-		{name: "a bot's pull request", start: func(s Started) Started { s.Bot = true; return s }, list: foundList()},
-		{name: "the user's own", start: func(s Started) Started { s.Own = true; return s }, list: foundList()},
-		{name: "nothing to fix", start: func(s Started) Started { return s }},
-		{
-			name: "only what the author decides", start: func(s Started) Started { return s },
-			list: []string{"- [ ] Rename it — for the author: callers"},
-		},
+		{name: "a launch that only plans", start: func(s Started) Started { s.Writes = false; return s }},
+		{name: "a bot's pull request", start: func(s Started) Started { s.Bot = true; return s }},
+		{name: "the user's own", start: func(s Started) Started { s.Own = true; return s }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -254,7 +380,7 @@ func TestAPassTellsNoOneItMayNot(t *testing.T) {
 				r.sessions.set(testSession, Session{Working: true}, "")
 				r.run(t)
 				r.record(t, tt.start(toldAtLaunch()))
-				r.say(t, true, tt.list)
+				r.say(t, true, foundList())
 
 				assert.Empty(t, gh.all())
 				assert.False(t, r.pass(t, testSession).CanTell)
@@ -266,6 +392,20 @@ func TestAPassTellsNoOneItMayNot(t *testing.T) {
 	}
 }
 
+func TestTheCommentWaitsNotForAnEndedSession(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		r, gh := tellRig(t)
+		r.sessions.set(testSession, Session{Ended: true}, "")
+		r.run(t)
+		r.record(t, toldAtLaunch())
+
+		assert.Empty(t, gh.all(), "a review that is over is no news")
+		assert.True(t, r.pass(t, testSession).CanTell, "a click may still tell")
+	})
+}
+
 func TestTellingStopsOnceTheAuthorRemovedTheSection(t *testing.T) {
 	t.Parallel()
 
@@ -275,14 +415,14 @@ func TestTellingStopsOnceTheAuthorRemovedTheSection(t *testing.T) {
 		r.run(t)
 		r.record(t, toldAtLaunch())
 		r.say(t, true, foundList())
-		require.Len(t, gh.all(), 1)
+		require.Len(t, gh.all(), 2)
 
 		gh.answerWith(func(Telling) (Told, error) { return Told{Section: SectionRemoved}, nil })
 		r.git.setHead(fixedHead)
 		r.pulls.set(fixedHead)
 		time.Sleep(WriteEvery)
 		r.say(t, false, fixedList())
-		require.Len(t, gh.all(), 2, "the rewrite found no section")
+		require.Len(t, gh.all(), 3, "the rewrite found no section")
 
 		p := r.pass(t, testSession)
 		assert.Equal(t, Notice{State: NoticeStopped, CommentURL: commentURL}, p.Notice)
@@ -294,7 +434,7 @@ func TestTellingStopsOnceTheAuthorRemovedTheSection(t *testing.T) {
 		r.say(t, false, append([]string{"- [x] One more (9a8b7c6)"}, fixedList()...))
 		time.Sleep(time.Hour)
 		synctest.Wait()
-		assert.Len(t, gh.all(), 2, "nothing more is written")
+		assert.Len(t, gh.all(), 3, "nothing more is written")
 	})
 }
 
@@ -303,31 +443,38 @@ func TestAFailedTellingIsTriedAgainAMinuteLater(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		r, gh := tellRig(t)
-		gh.answerWith(func(t Telling) (Told, error) {
-			// The comment goes through; the description's read doesn't.
-			return Told{CommentID: 9, CommentURL: commentURL, CommentedAt: time.Now()},
-				uierr.New("Could not reach GitHub.", errFake)
-		})
+		unreachable := func(Telling) (Told, error) { return Told{}, uierr.New("Could not reach GitHub.", errFake) }
+		gh.answerWith(unreachable)
 		r.sessions.set(testSession, Session{Working: true}, "")
 		r.run(t)
 		r.record(t, toldAtLaunch())
-		r.say(t, true, foundList())
 		require.Len(t, gh.all(), 1)
 
 		p := r.pass(t, testSession)
-		assert.Equal(t, Notice{State: NoticeTold, CommentURL: commentURL, Problem: "Could not reach GitHub."}, p.Notice)
+		assert.Equal(t, Notice{Problem: "Could not reach GitHub."}, p.Notice)
 		assert.True(t, p.CanTell, "a click may try again at once")
+
+		gh.answerWith(nil)
+		time.Sleep(RetryAfter)
+		synctest.Wait()
+		require.Len(t, gh.all(), 2, "the comment, tried again on its own")
+		assert.Equal(t, Telling{Comment: true}, gh.all()[1])
+		assert.Equal(t, Notice{State: NoticeTold, CommentURL: commentURL}, r.pass(t, testSession).Notice,
+			"the problem is gone")
+
+		// The checklist's first write fails too, then the session stops: tried again all the same.
+		gh.answerWith(unreachable)
+		r.say(t, true, foundList())
+		require.Len(t, gh.all(), 3)
 
 		gh.answerWith(nil)
 		r.sessions.set(testSession, Session{LastMessage: listMessage(foundList()...)}, listMessage(foundList()...))
 		time.Sleep(RetryAfter)
 		synctest.Wait()
-		require.Len(t, gh.all(), 2, "tried again on its own, the session working or not")
-		assert.Equal(t, Telling{Section: section(foundList(), false), Append: true}, gh.all()[1],
+		require.Len(t, gh.all(), 4, "tried again on its own, the session working or not")
+		assert.Equal(t, Telling{Section: section(foundList(), false), Append: true}, gh.all()[3],
 			"the section alone: the comment is posted")
-
-		p = r.pass(t, testSession)
-		assert.Equal(t, Notice{State: NoticeTold, CommentURL: commentURL, InBody: true}, p.Notice, "the problem is gone")
+		assert.Equal(t, Notice{State: NoticeTold, CommentURL: commentURL, InBody: true}, r.pass(t, testSession).Notice)
 	})
 }
 
@@ -337,20 +484,20 @@ func TestARefusedTellingWaitsForAClick(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, gh := tellRig(t)
 		gh.answerWith(func(Telling) (Told, error) {
-			return Told{}, fmt.Errorf("%w: %w", ErrRefused, uierr.New("Your account can't edit the description.", errFake))
+			return Told{}, fmt.Errorf("%w: %w", ErrRefused, uierr.New("Your account can't comment here.", errFake))
 		})
 		r.sessions.set(testSession, Session{Working: true}, "")
 		r.run(t)
 		r.record(t, toldAtLaunch())
-		r.say(t, true, foundList())
 		require.Len(t, gh.all(), 1)
 
+		r.say(t, true, foundList())
 		time.Sleep(time.Hour)
 		synctest.Wait()
-		assert.Len(t, gh.all(), 1, "trying again on its own wouldn't change GitHub's mind")
+		assert.Len(t, gh.all(), 1, "trying again on its own wouldn't change GitHub's mind, nor would the checklist")
 
 		p := r.pass(t, testSession)
-		assert.Equal(t, "Your account can't edit the description.", p.Notice.Problem)
+		assert.Equal(t, "Your account can't comment here.", p.Notice.Problem)
 		assert.Equal(t, NoticeNone, p.Notice.State, "nothing told")
 		assert.True(t, p.CanTell)
 
@@ -360,6 +507,7 @@ func TestARefusedTellingWaitsForAClick(t *testing.T) {
 		require.NoError(t, err, "the user fixed their access, say")
 		synctest.Wait()
 		require.Len(t, gh.all(), 2)
+		assert.Equal(t, Telling{Comment: true, Section: section(foundList(), false), Append: true}, gh.all()[1])
 		assert.Equal(t, Notice{State: NoticeTold, CommentURL: commentURL, InBody: true}, p.Notice)
 	})
 }

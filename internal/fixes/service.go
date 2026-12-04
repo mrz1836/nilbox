@@ -133,11 +133,12 @@ func (s *Service) Recent(ctx context.Context) ([]Pass, error) {
 }
 
 // TellAuthor tells the author of the pull request of the pass whose launch started the
-// session with sessionID on GitHub now, at the user's click: the comment, unless one is
-// posted or the user chose none, then the section in the description, each fixed issue
-// ticked once the fixes are pushed. It is the window's Tell the author, and its Retry of a
-// write that failed. It returns the pass as it stands after, with an error worded for the
-// window when GitHub refused.
+// session with sessionID on GitHub now, at the user's click: the comment, unless it settled,
+// then, once the agent listed something to fix, the section in the description, each fixed
+// issue ticked once the fixes are pushed. It is the window's Tell the author, and its Retry
+// of a write that failed. It returns the pass as it stands after, with an error worded for
+// the window when GitHub refused. From then on the follower keeps the section as a pass the
+// launch told.
 func (s *Service) TellAuthor(ctx context.Context, sessionID string) (Pass, error) {
 	s.tellMu.Lock()
 	defer s.tellMu.Unlock()
@@ -151,12 +152,8 @@ func (s *Service) TellAuthor(ctx context.Context, sessionID string) (Pass, error
 		return p.pass(), uierr.New("This fix pass can't tell the author now.", fmt.Errorf("%w: %s", ErrNotTellable, sessionID))
 	}
 
-	telling, changes := p.next()
-	if !changes {
-		telling = Telling{} // nothing left to write: the click clears the problem
-	}
-
-	err = s.tell(ctx, &p, telling, s.clock.Now())
+	// An empty telling, nothing left to write, only clears the problem.
+	err = s.tell(ctx, &p, p.clicked(), s.clock.Now())
 	s.events.Emit(event.FixesUpdated{})
 	s.woken() // the Follower takes it from here: a rewrite, or a retry, is its
 

@@ -909,6 +909,10 @@ func TestEarlierStarterTextsAreAsShipped(t *testing.T) {
 		StarterFixSecurityAlert:   {"2b78a912ce462bfe1fa614aaff26c553a45e709f63e4c575baccca01312d6e90"},
 		StarterFixCodeScanning:    {"56ec72f9943f8b56f7e2ab6c515d8f0b444e35852d8f159cf0639dc273c0fd0c"},
 		StarterRemoveLeakedSecret: {"51299a4577709d85d45558afb5f9de6031844326f3ca6bfdbc78c949cd8c50c4"},
+
+		// The Fix started reply's text from when the comment went out once the agent started
+		// fixing: it said the fixes were listed in the description.
+		StarterReplyFixStarted: {"3026c7acc44c2d56b485651fbc804d1b1cd9f76c50a7f870d07edb7905a0a0d4"},
 	}
 
 	got := map[string][]string{}

@@ -25,11 +25,12 @@ export function Recent(): $CancellablePromise<$models.Pass[] | null> {
 
 /**
  * TellAuthor tells the author of the pull request of the pass whose launch started the
- * session with sessionID on GitHub now, at the user's click: the comment, unless one is
- * posted or the user chose none, then the section in the description, each fixed issue
- * ticked once the fixes are pushed. It is the window's Tell the author, and its Retry of a
- * write that failed. It returns the pass as it stands after, with an error worded for the
- * window when GitHub refused.
+ * session with sessionID on GitHub now, at the user's click: the comment, unless it settled,
+ * then, once the agent listed something to fix, the section in the description, each fixed
+ * issue ticked once the fixes are pushed. It is the window's Tell the author, and its Retry
+ * of a write that failed. It returns the pass as it stands after, with an error worded for
+ * the window when GitHub refused. From then on the follower keeps the section as a pass the
+ * launch told.
  */
 export function TellAuthor(sessionID: string): $CancellablePromise<$models.Pass> {
     return $Call.ByID(3947161067, sessionID);

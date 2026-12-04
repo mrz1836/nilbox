@@ -10,6 +10,7 @@ import (
 
 	"github.com/mrz1836/nilbox/internal/fixlist"
 	"github.com/mrz1836/nilbox/internal/item"
+	"github.com/mrz1836/nilbox/internal/testutil"
 )
 
 // sampleFork is the fork the fix tests' outside contributor opened its pull request from.
@@ -230,4 +231,29 @@ func assertFixPush(t *testing.T, out, push, says string) {
 	got := command(t, out, "git push ", "`")
 	assert.Equal(t, push, got)
 	assert.Equal(t, strings.Fields(push), shellWords(t, got))
+}
+
+// TestTheFixStartedReplysFirstTextIsBroughtUpToDate checks a library whose Fix started reply
+// still holds its first text, which said the fixes were listed in the description, takes
+// the text a comment posted as the review starts needs, its nickname kept, while a copy the
+// user changed stays theirs.
+func TestTheFixStartedReplysFirstTextIsBroughtUpToDate(t *testing.T) {
+	t.Parallel()
+
+	s, db := seeded(t, nil)
+	reply := byNickname(t, s, "Fix started")
+	require.Equal(t, replyFixStartedBody, reply.Body)
+
+	testutil.Exec(t, db, "UPDATE prompts SET body = ?, nickname = 'Claim' WHERE id = ?", replyFixStartedBodyV1, reply.ID)
+	require.NoError(t, Seed(t.Context(), s.store))
+
+	got := byNickname(t, s, "Claim")
+	assert.Equal(t, replyFixStartedBody, got.Body, "the earlier text, untouched, takes the new one")
+	assert.Contains(t, got.Body, "I'm reviewing this now", "worded to hold whatever the review finds")
+
+	const own = "On it, @{{.Author}}.\n"
+
+	testutil.Exec(t, db, "UPDATE prompts SET body = ? WHERE id = ?", own, reply.ID)
+	require.NoError(t, Seed(t.Context(), s.store))
+	assert.Equal(t, own, byNickname(t, s, "Claim").Body, "the user's own text stays")
 }

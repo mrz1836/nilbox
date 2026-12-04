@@ -98,11 +98,14 @@ closed pass 30 days, and each item's newest 20 closed ones.
 
 A pass writes to GitHub only through the `GitHub` it is given, core's `fixGitHub`, and only when
 the user asked: at launch (`TellAuto`), or with the review sheet's Tell the author
-(`Service.TellAuthor`, bound, which is its Retry too). A telling (`Telling`) is the comment, the
-user's `fix_started` reply filled in for the pull request (none when they chose no default), until
-the app began telling, then the section (`fixlist.RenderSection`, its fixed issues ticked only
-while `Pushed`), appended after the author's text on the pass's first write (`Append`) and only
-replaced after. `fixGitHub.Tell` runs under the inbox's `Actor.Tell`, the inbox's footing for a
+(`Service.TellAuthor`, bound, which is its Retry too). A telling (`Telling`) holds the comment,
+the user's `fix_started` reply filled in for the pull request, which says the user is reviewing
+and is worded to hold whatever the review ends in, until it settles: posted, or, when the user
+chose no default, found to have no reply (`Told.NoReply`, which `commented_at` records without a
+comment, so the reply isn't looked up again). Then, once the agent listed something to fix, the
+section (`fixlist.RenderSection`, its fixed issues ticked only while `Pushed`, `""` for none),
+appended after the author's text on the pass's first write (`Append`) and only replaced after.
+A telling with nothing to write asks GitHub nothing. `fixGitHub.Tell` runs under the inbox's `Actor.Tell`, the inbox's footing for a
 write: the item's lock, a token of the shown account (`checkViewer`), and an open pull request,
 listed or not, since an approval takes it out of Review requested. It posts the comment, then
 reads the description right before writing it (`FetchPullBody`, one GraphQL point), finds the
@@ -115,10 +118,17 @@ the user's own (`recordTold`, one transaction): the comment counts among the ite
 (`CountOwnComment`) and in a running snooze's baseline, every other key kept, so it wakes nothing,
 and an item the user had seen stays read past the later of now and GitHub's stamps (`KeepSeen`).
 
-`record.dueTell` decides a telling on its own: the first once the agent works with something to
-fix on its list (`fixlist.List.ToFix`) for a `TellAuto` pass; the section after a comment that
-posted without it; and a rewrite once the session stopped working with its fixes pushed and the
-section would change, at most once every `WriteEvery` (a minute). A failed telling stores its
+`record.dueTell` decides a telling on its own: the comment as the pass starts, for a `TellAuto`
+pass while its session runs (`commentDue`), so the author hears as the review starts and never
+after it; the section's first write once the comment settled, or goes with it, and the agent works
+on a list with something to fix (`fixlist.List.ToFix`, `sectionDue`), or its fixes are pushed,
+however late the app saw the list, as for an agent that fixed, pushed, and stopped between two of
+its looks (a list the agent stopped at without pushing waits for a click); and a rewrite once the
+session stopped working with its fixes pushed and the section would change, at most once every
+`WriteEvery` (a minute). A review that finds nothing to fix, or only the author's to decide, writes
+no section: the user's own review says the rest. A click (`record.clicked`) tells what hasn't
+been told, the comment and, once there is one, the checklist, and a pass told by a click keeps
+its section from then on as one told at launch. A failed telling stores its
 problem: tried again `RetryAfter` (a minute) later on its own, whatever the session does, unless
 it wraps `ErrRefused` (a pull request closed or gone, a description the user can't edit or that
 would be too long, a write GitHub refused for what it is, `github.IsRefused`), which only a click
@@ -136,9 +146,10 @@ each pull request's newest pass, by repository and number, in `FixesContext`: th
 chip's words (`rowFix`), a plain string, so a pass that changes renders only its row; an ended
 session's pill says what its pass fixed (`FixWords`) in place of Findings; and the review sheet's
 `AgentVerdict` shows the checklist of the latest session's pass, which Use as review comment puts
-into the review as `Text`, so the marker never reaches GitHub, and under it what the app told the
-author (`FixNotice`): the comment's link, the problem with Retry, or Tell the author while
-`CanTell`. A pass that fixed something and pushed it (`fixedAndPushed`) has the sheet's approval
+into the review as `Text`, so the marker never reaches GitHub, and, from the pass's start, what the
+app told the author (`FixNotice`): the comment's link, the problem with Retry, or Tell the author
+while `CanTell` (a pass that may tell whose comment hasn't settled, whose last write failed, or
+whose checklist the description doesn't show yet). A pass that fixed something and pushed it (`fixedAndPushed`) has the sheet's approval
 start from the `approve_fixed` reply (`review.ReplyList.DefaultFixed`, `fallbackOf`), a bot's pull
 request keeping its own. The launch options offer Tell the author on GitHub for a fix prompt
 (`Prompt.FixPass`) on a person's pull request the user didn't open, from `CardPrefs.fixTellAuthor`

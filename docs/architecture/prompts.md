@@ -294,7 +294,9 @@ A change to a starter's text keeps the text it replaces in `Earlier`, byte for b
 its SHA-256 in `TestEarlierStarterTextsAreAsShipped`: `fix-dependency-security` has two, and Work on
 it, the two for repositories, and the three for alerts one each, their texts from before a
 repository could set a base branch (`workOnIssueBodyV1`, and `beforeBaseBranch`, which swaps the
-fragments that now name `.DefaultBranch` back to the words they replaced).
+fragments that now name `.DefaultBranch` back to the words they replaced). The Fix started reply
+has one (`replyFixStartedBodyV1`), from when its comment went out once the agent started fixing
+and said the fixes were listed in the description; it goes out as the review starts now.
 `upToDate` gives a copy still holding one this build's text, leaving its title, nickname, and
 settings as the user made them; `Seed` does it to the stored copies, and an import to a file's.
 

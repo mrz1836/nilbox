@@ -69,72 +69,107 @@ func (r record) stopped() bool {
 	return r.Section == SectionRemoved || r.Section == SectionDamaged
 }
 
-// started reports a pass whose author the app began telling: its comment is posted, or its
-// section reached the description.
-func (r record) started() bool {
-	return r.CommentID != 0 || r.Section != SectionNone
+// tells reports a pass that may still write to GitHub: one whose launch may tell, still
+// followed, and whose section the author kept.
+func (r record) tells() bool {
+	return r.Tell != TellNever && !r.stopped() && r.ClosedAt.IsZero()
 }
 
-// mayTell reports a pass that may still write to GitHub: one whose launch may tell, still
-// followed, whose section the author kept, and whose agent listed something to fix.
-func (r record) mayTell() bool {
-	return r.Tell != TellNever && !r.stopped() && r.ClosedAt.IsZero() && r.list().ToFix()
-}
-
-// next returns r's next telling, and whether it would change anything on GitHub: the
-// comment, unless the app began telling already, and the section as it stands now, each
-// fixed issue ticked once the fixes are pushed, which changes nothing when it is what the
-// app last wrote.
-func (r record) next() (Telling, bool) {
-	t := Telling{Comment: !r.started(), Section: fixlist.RenderSection(r.Items, r.Pushed), Append: r.Section == SectionNone}
-
-	return t, t.Comment || t.Append || t.Section != r.Written
+// commentSettled reports a pass whose comment is settled: posted, or found to have no
+// reply to post it with, which commented_at records without a comment.
+func (r record) commentSettled() bool {
+	return r.CommentID != 0 || !r.CommentedAt.IsZero()
 }
 
 // dueTell returns the telling of r's author due on its own, with nobody's click, how long
 // until it is due, and false when none is:
 //
-//   - the first, once the agent works on its list, the sign it started fixing, when the
-//     user asked at launch (TellAuto);
-//   - the section's write, once the comment is posted but the section isn't;
-//   - the section's rewrite, once the session stopped working with its fixes pushed, so
-//     the description never ticks an issue before its fix is on GitHub.
+//   - the comment, the user's fix-started reply saying they're reviewing the pull request,
+//     as the pass starts (commentDue);
+//   - the section's first write, once the agent works on a list with something to fix, the
+//     sign it started fixing, or its fixes are pushed (sectionDue);
+//   - the section's rewrite, once the session stopped working with its fixes pushed, so the
+//     description never ticks an issue before its fix is on GitHub.
 //
 // A write that failed is tried again RetryAfter later, whatever the session does, never
-// after a refusal (a click tries that again), and the section is written at most once every
-// WriteEvery.
+// after a refusal (a click tries that again), and the section is rewritten at most once
+// every WriteEvery.
 func (r record) dueTell(working bool, now time.Time) (Telling, time.Duration, bool) {
-	t, changes := r.next()
-	if !changes || !r.tellsOnItsOwn(working) {
+	if !r.tells() || (r.Problem != "" && r.RetryAt.IsZero()) {
+		return Telling{}, 0, false
+	}
+
+	retrying := r.Problem != ""
+	t := Telling{Comment: r.commentDue(retrying)}
+	t.Section, t.Append = r.sectionDue(working, retrying, t.Comment)
+
+	if !t.Comment && t.Section == "" {
 		return Telling{}, 0, false
 	}
 
 	wait := r.RetryAt.Sub(now)
-	if r.Section == SectionWritten {
+	if t.Section != "" && !t.Append {
 		wait = max(wait, r.WrittenAt.Add(WriteEvery).Sub(now))
 	}
 
 	return t, max(wait, 0), true
 }
 
-// tellsOnItsOwn reports whether r's next telling is the follower's to make, its session
-// working or not (see dueTell): a write that failed for what may change, and otherwise the
-// first once the agent works on its list for a pass told at launch, the section after a
-// comment that posted without it, and a rewrite once the session stopped with its fixes
-// pushed.
-func (r record) tellsOnItsOwn(working bool) bool {
-	switch {
-	case !r.mayTell():
-		return false
-	case r.Problem != "":
-		return !r.RetryAt.IsZero()
-	case !r.started():
-		return r.Tell == TellAuto && working
-	case r.Section == SectionWritten:
-		return !working && r.Pushed
-	default:
-		return true
+// commentDue reports whether r's comment is due on its own: not settled, for a pass the
+// launch told (TellAuto) while its session runs, so the author hears as the review starts
+// and never after it, or after a try that failed.
+func (r record) commentDue(retrying bool) bool {
+	return !r.commentSettled() && (retrying || (r.Tell == TellAuto && r.EndedAt.IsZero()))
+}
+
+// sectionDue returns the section r's author is to see on its own, and whether it is the
+// pass's first write (appending), or "" for none: nothing until the agent listed something
+// to fix; then the first write (firstWriteDue); then a rewrite, once the session stopped
+// with its fixes pushed, or after a try that failed, when the section would change.
+// commenting reports a telling that posts the comment too.
+func (r record) sectionDue(working, retrying, commenting bool) (string, bool) {
+	if !r.list().ToFix() {
+		return "", false
 	}
+
+	section := fixlist.RenderSection(r.Items, r.Pushed)
+
+	if r.Section == SectionNone && r.firstWriteDue(working, retrying, commenting) {
+		return section, true
+	}
+
+	if r.Section == SectionWritten && section != r.Written && (retrying || (!working && r.Pushed)) {
+		return section, false
+	}
+
+	return "", false
+}
+
+// firstWriteDue reports whether the section's first write is due on its own: once the
+// comment settled, or goes with it (commenting), which a pass the user never asked to tell
+// waits on, while the agent works on its list, once its fixes are pushed, however late the
+// app saw the list, as for an agent that fixed, pushed, and stopped between two looks, or
+// after a try that failed. A list the agent stopped at without pushing, as to ask the user
+// something, waits for a click.
+func (r record) firstWriteDue(working, retrying, commenting bool) bool {
+	return (r.commentSettled() || commenting) && (working || r.Pushed || retrying)
+}
+
+// clicked returns what a click on Tell the author, or on Retry, tells r's author now: the
+// comment, unless it settled, and the section, once the agent listed something to fix,
+// unless the description holds it as it would be. It may be empty, nothing left to write.
+func (r record) clicked() Telling {
+	t := Telling{Comment: !r.commentSettled()}
+
+	if !r.list().ToFix() {
+		return t
+	}
+
+	if section := fixlist.RenderSection(r.Items, r.Pushed); r.Section == SectionNone || section != r.Written {
+		t.Section, t.Append = section, r.Section == SectionNone
+	}
+
+	return t
 }
 
 // pass is r as the window shows it.
@@ -178,16 +213,21 @@ func (r record) told() bool {
 }
 
 // canTell reports a pass a click may tell the author of now: one that may still tell,
-// either not told yet, or whose last write failed.
+// whose last write failed, whose comment hasn't settled, or whose agent listed something to
+// fix that the description doesn't show yet.
 func (r record) canTell() bool {
-	return r.mayTell() && (!r.told() || r.Problem != "")
+	return r.tells() && (r.Problem != "" || !r.commentSettled() || (r.list().ToFix() && r.Section == SectionNone))
 }
 
-// applied returns r with what a telling left (o): the comment GitHub posted, what became of
-// the section, and the problem, with when it is tried again (see Store.told).
+// applied returns r with what a telling left (o): the comment GitHub posted, or that there
+// was no reply to post it with, what became of the section, and the problem, with when it is
+// tried again (see Store.told).
 func (r record) applied(o outcome) record {
-	if o.told.CommentID != 0 {
+	switch {
+	case o.told.CommentID != 0:
 		r.CommentID, r.CommentURL, r.CommentedAt = o.told.CommentID, o.told.CommentURL, o.told.CommentedAt
+	case o.told.NoReply:
+		r.CommentedAt = o.at
 	}
 
 	if o.told.Section != SectionNone {
@@ -291,10 +331,11 @@ func (s *Store) told(ctx context.Context, id string, was record, o outcome) erro
 	return nil
 }
 
-// setTold stores, with q, the comment GitHub posted for the pass id, and what became of its
-// section, as told reports them, from after, the pass with them.
+// setTold stores, with q, the comment GitHub posted for the pass id, or that it had none to
+// post, and what became of its section, as told reports them, from after, the pass with
+// them.
 func setTold(ctx context.Context, q *queries.Queries, id string, after record, told Told) error {
-	if told.CommentID != 0 {
+	if told.CommentID != 0 || told.NoReply {
 		err := q.SetCommented(ctx, queries.SetCommentedParams{
 			CommentID: after.CommentID, CommentURL: after.CommentURL, CommentedAt: timeOrNil(after.CommentedAt), SessionID: id,
 		})

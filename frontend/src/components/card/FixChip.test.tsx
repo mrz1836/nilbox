@@ -239,6 +239,38 @@ describe('AgentVerdict telling the author of a fix pass', () => {
     expect(shown.queryByRole('button', { name: /Tell the author|Retry/ })).not.toBeInTheDocument()
   })
 
+  it('says the author was told as the review starts, before any checklist', async () => {
+    const url = 'https://github.com/acme-org/example-repo/pull/7#issuecomment-9'
+    const shown = verdict(
+      fixPass({
+        listed: false,
+        items: [],
+        fixed: 0,
+        total: 0,
+        forAuthor: 0,
+        text: '',
+        notice: { state: 'told', commentUrl: url, inBody: false, problem: '' },
+        canTell: false,
+      }),
+    )
+
+    expect(shown.getByText('Told the author')).toBeInTheDocument()
+    expect(shown.getByText('start of the message')).toBeInTheDocument()
+    expect(shown.queryAllByRole('checkbox')).toHaveLength(0)
+
+    await userEvent.click(shown.getByRole('button', { name: 'View comment ↗' }))
+
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(url)
+  })
+
+  it('offers to tell the author before any checklist, when the launch didn’t', async () => {
+    const shown = verdict(fixPass({ listed: false, items: [], fixed: 0, total: 0, forAuthor: 0, text: '' }))
+
+    await userEvent.click(shown.getByRole('button', { name: 'Tell the author' }))
+
+    expect(platform.tellFixAuthor).toHaveBeenCalledExactlyOnceWith(fixPass().sessionId)
+  })
+
   it('says nothing for a pass that may not tell, as on a bot’s pull request', () => {
     const shown = verdict(fixPass({ tell: 'never', canTell: false }))
 

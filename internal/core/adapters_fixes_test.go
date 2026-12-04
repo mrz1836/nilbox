@@ -27,6 +27,11 @@ import (
 // fixCommentURL is the address the fake GitHub gives the comment a telling posts.
 const fixCommentURL = "https://github.com/acme-org/example-repo/pull/7#issuecomment-9"
 
+// fixStartedComment is the comment request the starter Fix started reply makes for the
+// rig's pull request.
+const fixStartedComment = "comment acme-org/example-repo#7 Hi @octo-other, I'm reviewing this now. If I find " +
+	"something I can fix, I may fix it here on the branch myself, so please hold off on pushing to it until I'm done."
+
 // fixHub is GitHub as a fix pass's telling reaches it: the pull request's description, which
 // an edit rewrites, and the requests asked, with the purpose each carried.
 type fixHub struct {
@@ -148,9 +153,7 @@ func TestAFixPassTellsTheAuthorWithACommentThenTheSection(t *testing.T) {
 	}, told)
 
 	assert.Equal(t, []string{
-		"comment acme-org/example-repo#7 Hi @octo-other, rather than ask for changes, I'm fixing a few things here " +
-			"myself. They're listed at the end of the description and get ticked once they're pushed. Please hold off " +
-			"on pushing to this branch until I'm done.",
+		fixStartedComment,
 		"read " + ghNode(ghPullNumber),
 		"edit acme-org/example-repo#7",
 	}, r.hub.asked(), "the user's fix-started reply, filled in, then one read right before the one edit")
@@ -171,6 +174,18 @@ func TestAFixPassTellsTheAuthorWithACommentThenTheSection(t *testing.T) {
 	_, err = r.gh.Tell(t.Context(), r.pull, fixes.Telling{Section: fixSection(true)})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"read " + ghNode(ghPullNumber)}, r.hub.asked()[asked:])
+}
+
+func TestAFixPassSaysItsReviewIsUnderWayWithoutTouchingTheDescription(t *testing.T) {
+	t.Parallel()
+
+	r := newFixRig(t, "Adds a cache.")
+
+	told, err := r.gh.Tell(t.Context(), r.pull, fixes.Telling{Comment: true})
+	require.NoError(t, err)
+	assert.Equal(t, fixes.Told{CommentID: 9, CommentURL: fixCommentURL, CommentedAt: ghNow()}, told)
+	assert.Equal(t, []string{fixStartedComment}, r.hub.asked(), "the comment alone: no read of the description")
+	assert.Equal(t, "Adds a cache.", r.hub.description())
 }
 
 func TestAFixPassLeavesADescriptionItNoLongerOwnsAlone(t *testing.T) {
@@ -196,9 +211,14 @@ func TestAFixPassWithNoFixStartedReplyPostsNoComment(t *testing.T) {
 	r := newFixRig(t, "")
 	require.NoError(t, prompts.NewService(prompts.Config{Store: r.library}).SetReplyDefault(t.Context(), prompts.SlotFixStarted, 0))
 
-	told, err := r.gh.Tell(t.Context(), r.pull, fixes.Telling{Comment: true, Section: fixSection(false), Append: true})
+	told, err := r.gh.Tell(t.Context(), r.pull, fixes.Telling{Comment: true})
 	require.NoError(t, err)
-	assert.Equal(t, fixes.Told{Section: fixes.SectionWritten}, told)
+	assert.Equal(t, fixes.Told{NoReply: true}, told, "the comment settles with none")
+	assert.Empty(t, r.hub.asked(), "nothing to write, so GitHub isn't asked")
+
+	told, err = r.gh.Tell(t.Context(), r.pull, fixes.Telling{Comment: true, Section: fixSection(false), Append: true})
+	require.NoError(t, err)
+	assert.Equal(t, fixes.Told{NoReply: true, Section: fixes.SectionWritten}, told)
 	assert.Equal(t, []string{"edit acme-org/example-repo#7"}, r.hub.writes(), "the section alone")
 	assert.Equal(t, fixSection(false), r.hub.description(), "an empty description takes the section as it is")
 }
@@ -214,9 +234,7 @@ func TestAFixPassNeverPostsItsCommentTwice(t *testing.T) {
 	assert.Equal(t, fixes.SectionWritten, told.Section)
 	assert.Equal(t, int64(9), told.CommentID)
 	assert.Equal(t, []string{
-		"comment acme-org/example-repo#7 Hi @octo-other, rather than ask for changes, I'm fixing a few things here " +
-			"myself. They're listed at the end of the description and get ticked once they're pushed. Please hold off " +
-			"on pushing to this branch until I'm done.",
+		fixStartedComment,
 		"edit acme-org/example-repo#7",
 	}, r.hub.writes(), "the second try repeats no step the first made")
 }

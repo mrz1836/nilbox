@@ -7,8 +7,9 @@ import (
 )
 
 // KeyFixTellAuthor is whether a fix pass on a teammate's pull request tells its author on
-// GitHub, unless its launch says otherwise: the comment the app posts when the agent starts
-// fixing, and the checklist it keeps in the pull request's description. The launch options'
+// GitHub, unless its launch says otherwise: the comment the app posts as the review starts,
+// saying the user is reviewing, and the checklist it keeps in the pull request's
+// description once the agent starts fixing. The launch options'
 // "Tell the author on GitHub" box starts from it, and a launch that names no choice, as the
 // card's button's, follows it (launcher.LaunchRequest.TellAuthor). An outside contributor's
 // pull request is told only when its launch's box is ticked, whatever it says.

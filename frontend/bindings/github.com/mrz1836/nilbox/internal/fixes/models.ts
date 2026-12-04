@@ -134,7 +134,8 @@ export const Tell = {
     /**
      * How a pass may tell the author.
      *
-     * TellAuto tells the author once the agent starts fixing: the user asked at launch.
+     * TellAuto tells the author as the pass starts, and keeps the checklist once the agent
+     * starts fixing: the user asked at launch.
      */
     TellAuto: "auto",
 

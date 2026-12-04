@@ -106,10 +106,11 @@ type fixGitHub struct {
 	replies replyFiller
 }
 
-// Tell posts the comment, when telling asks for one and the user chose a fix-started reply,
-// then writes the section into the description as GitHub holds it right before
-// (writeSection), each under the inbox's Actor. A refusal that trying again won't change is
-// fixes.ErrRefused (fixRefused).
+// Tell posts the comment, when telling asks for one and the user chose a fix-started reply
+// (fixes.Told.NoReply when they chose none), then writes the section, when telling holds
+// one, into the description as GitHub holds it right before (writeSection), each under the
+// inbox's Actor. A telling with nothing to write asks GitHub nothing. A refusal that trying
+// again won't change is fixes.ErrRefused (fixRefused).
 func (g fixGitHub) Tell(ctx context.Context, itemID int64, telling fixes.Telling) (fixes.Told, error) {
 	ctx = github.WithPurpose(ctx, github.PurposeFixes)
 
@@ -120,6 +121,12 @@ func (g fixGitHub) Tell(ctx context.Context, itemID int64, telling fixes.Telling
 		if t.comment, err = g.replies.fixStarted(ctx, itemID); err != nil {
 			return fixes.Told{}, err
 		}
+
+		t.told.NoReply = t.comment == ""
+	}
+
+	if t.comment == "" && telling.Section == "" {
+		return t.told, nil // nothing to write: GitHub isn't asked
 	}
 
 	err := g.actor.Tell(ctx, itemID, t.run)
@@ -155,7 +162,7 @@ func (t *fixTelling) run(ctx context.Context, tok github.Token, pr inbox.PullTar
 		did.Commented, did.CommentedAt = true, posted.CreatedAt
 	}
 
-	if t.told.Section != fixes.SectionNone {
+	if t.telling.Section == "" || t.told.Section != fixes.SectionNone {
 		return did, nil
 	}
 

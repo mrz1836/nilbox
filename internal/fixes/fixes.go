@@ -16,11 +16,13 @@
 // the cards' counts and the review sheet's checklist.
 //
 // A pass tells its pull request's author on GitHub only when the user asked: at launch
-// (TellAuto), when the agent starts fixing, or on a click (Service.TellAuthor). Telling is
-// one comment, then the app's own section at the end of the description, a task list GitHub
-// counts, which the app rewrites with the fixed issues ticked once the fixes are pushed and
-// the session stops working. The agent writes nothing on GitHub; the app does, through the
-// GitHub the app gives it, which holds the inbox's footing for every write.
+// (TellAuto), or on a click (Service.TellAuthor). Telling is one comment as the pass starts,
+// the user's reply saying they're reviewing the pull request, worded to hold whatever the
+// review finds, then, once the agent starts fixing, the app's own section at the end of the
+// description, a task list GitHub counts, which the app rewrites with the fixed issues
+// ticked once the fixes are pushed and the session stops working. The user's own review ends
+// it. The agent writes nothing on GitHub; the app does, through the GitHub the app gives it,
+// which holds the inbox's footing for every write.
 //
 // The package reads the sessions, the inbox's pull requests, and the clone, and writes to
 // GitHub, only through the interfaces it declares (Sessions, Pulls, Git, GitHub), which
@@ -81,7 +83,8 @@ type Tell string
 
 // How a pass may tell the author.
 const (
-	// TellAuto tells the author once the agent starts fixing: the user asked at launch.
+	// TellAuto tells the author as the pass starts, and keeps the checklist once the agent
+	// starts fixing: the user asked at launch.
 	TellAuto Tell = "auto"
 
 	// TellAsk tells the author only when the user clicks to.
@@ -231,14 +234,15 @@ type Notice struct {
 
 // Telling is one telling of a pass's pull request's author on GitHub.
 type Telling struct {
-	// Comment asks for the comment that tells the author the user is fixing their pull
+	// Comment asks for the comment that tells the author the user is reviewing their pull
 	// request, as the user's fix-started reply fills it in, before the section: none when
-	// the user chose no such reply.
+	// the user chose no such reply (Told.NoReply).
 	Comment bool
 
-	// Section is the app's section of the description, as fixlist.RenderSection makes it.
-	// Append reports the pass's first write: a description without a section gets it after
-	// the author's text, while a later write that finds none finds the author removed it.
+	// Section is the app's section of the description, as fixlist.RenderSection makes it,
+	// "" to leave the description alone. Append reports the pass's first write: a
+	// description without a section gets it after the author's text, while a later write
+	// that finds none finds the author removed it.
 	Section string
 	Append  bool
 }
@@ -246,10 +250,12 @@ type Telling struct {
 // Told is what a telling made happen on GitHub.
 type Told struct {
 	// CommentID and CommentURL are the comment GitHub posted, at CommentedAt; zero when
-	// none was.
+	// none was. NoReply reports a telling that asked for the comment and found no reply to
+	// post it with: the user chose none, so the comment settles without one.
 	CommentID   int64
 	CommentURL  string
 	CommentedAt time.Time
+	NoReply     bool
 
 	// Section is what became of the section: written, or found removed or damaged, which
 	// writes nothing; SectionNone when the telling never reached it.

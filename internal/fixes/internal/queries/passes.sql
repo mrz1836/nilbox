@@ -81,7 +81,9 @@ SET closed_at = sqlc.arg(closed_at)
 WHERE session_id = sqlc.arg(session_id) AND closed_at IS NULL;
 
 -- name: SetCommented :exec
--- SetCommented records the comment the app posted to tell a pass's pull request's author.
+-- SetCommented records the comment the app posted to tell a pass's pull request's author, at
+-- commented_at, or, with comment_id 0, that it found no reply to post it with at
+-- commented_at: either way the comment is settled.
 UPDATE fix_passes
 SET comment_id = sqlc.arg(comment_id), comment_url = sqlc.arg(comment_url), commented_at = sqlc.narg(commented_at)
 WHERE session_id = sqlc.arg(session_id);

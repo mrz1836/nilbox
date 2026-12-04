@@ -321,7 +321,8 @@ export interface LaunchRequest {
 
     /**
      * TellAuthor has a fix pass tell its pull request's author on GitHub, or not: the
-     * comment once the agent starts fixing, and the checklist in the description. nil
+     * comment as its review starts, and the checklist in the description once the agent
+     * starts fixing. nil
      * follows the settings (LaunchSettings.FixTellAuthor) on a teammate's pull request, and
      * tells an outside contributor nothing. A launch of any other prompt ignores it.
      */

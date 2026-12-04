@@ -33,9 +33,10 @@ export interface AgentVerdictProps {
 // sheet's text, for the user to edit and send. An agent never reviews or comments on its
 // own. A fix pass's session shows its checklist instead (FixesContext): each issue its
 // agent found, ticked once fixed, which Use puts into the sheet's text as it is, without
-// the marker the agent wrote above it. Under it, what the app told the author on GitHub
-// (FixNotice): the app, never the agent, posts a pass's comment and keeps its checklist in
-// the description, and only because the user asked, at launch or with Tell the author.
+// the marker the agent wrote above it. Under it, from the pass's start, what the app told
+// the author on GitHub (FixNotice): the app, never the agent, posts a pass's comment saying
+// the user is reviewing and keeps its checklist in the description, and only because the
+// user asked, at launch or with Tell the author.
 export function AgentVerdict({ sessions, agents, onUse, useLabel = 'Use as review comment' }: AgentVerdictProps) {
   const latest = sessions?.[0]
   const fixes = use(FixesContext)
@@ -67,7 +68,7 @@ export function AgentVerdict({ sessions, agents, onUse, useLabel = 'Use as revie
           )}
         </p>
       )}
-      {list !== undefined && <FixNotice pass={list} />}
+      {pass !== undefined && <FixNotice pass={pass} />}
       {text === '' ? <p className="text-xs text-muted">It hasn’t said anything yet.</p> : <Markdown text={text} />}
       {shown?.partial === true && <p className="text-xs text-muted">Only the start of the message could be read.</p>}
       {error !== '' && <p className="text-xs text-danger">{error}</p>}
@@ -108,8 +109,9 @@ export function AgentVerdict({ sessions, agents, onUse, useLabel = 'Use as revie
 
 // FixNotice says what the app told a fix pass's pull request's author on GitHub: that it
 // told them, with a link to its comment, or why its last write failed, with Retry, or else,
-// while it may, offers Tell the author, which comments and puts the checklist at the end of
-// the description now. The pass comes back through FixesContext once the app reads it again.
+// while it may, offers Tell the author, which comments that the user is reviewing and puts
+// the checklist, once there is one, at the end of the description. The pass comes back
+// through FixesContext once the app reads it again.
 function FixNotice({ pass }: { pass: FixPass }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -154,7 +156,7 @@ function FixNotice({ pass }: { pass: FixPass }) {
           type="button"
           disabled={busy}
           onClick={tell}
-          title="Comment on the pull request, and keep this checklist at the end of its description, ticked once the fixes are pushed"
+          title="Comment that you're reviewing the pull request, and keep the checklist at the end of its description, ticked once the fixes are pushed"
           className={quietButtonClass}
         >
           {problem !== '' ? 'Retry' : busy ? 'Telling the author…' : 'Tell the author'}

@@ -308,7 +308,9 @@ type SetCommentedParams struct {
 	SessionID   string
 }
 
-// SetCommented records the comment the app posted to tell a pass's pull request's author.
+// SetCommented records the comment the app posted to tell a pass's pull request's author, at
+// commented_at, or, with comment_id 0, that it found no reply to post it with at
+// commented_at: either way the comment is settled.
 func (q *Queries) SetCommented(ctx context.Context, arg SetCommentedParams) error {
 	_, err := q.db.ExecContext(ctx, setCommented,
 		arg.CommentID,

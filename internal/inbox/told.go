@@ -17,8 +17,8 @@ import (
 )
 
 // A fix pass tells its pull request's author on GitHub (see the fixes package): one comment
-// when the agent starts fixing, and the app's own section in the description, which it
-// rewrites once the fixes are pushed. The fixes package makes those writes through the
+// as its review starts, and, once the agent starts fixing, the app's own section in the
+// description, which it rewrites once the fixes are pushed. The fixes package makes those writes through the
 // Actor's Tell, so they stand on the inbox's footing as every other write does: the item's
 // lock, and a token of the account whose inbox is shown. The inbox records them as the
 // user's own, so they never read as news to the user: the comment counts among the item's

@@ -9,18 +9,28 @@ import "github.com/mrz1836/nilbox/internal/fixlist"
 const StarterFixPR = "fix-pr"
 
 // The starter replies of a fix pass: the comment that tells the pull request's author the
-// user is fixing what the review found (SlotFixStarted), and the approval once the fixes
-// are pushed (SlotApproveFixed).
+// user is reviewing it, as the pass starts (SlotFixStarted), and the approval once the
+// fixes are pushed (SlotApproveFixed).
 const (
 	StarterReplyFixStarted   = "reply-fix-started"
 	StarterReplyApproveFixed = "reply-approve-fixed"
 )
 
-// The fix pass's starter replies, in the user's voice, as every starter reply is written:
-// the comment points the author to the section the app keeps in the description, and asks
-// them not to push meanwhile, which could make the agent's one push fail.
+// The fix pass's starter replies, in the user's voice, as every starter reply is written.
+// The comment, posted as the pass starts, before anything is found, says the user is
+// reviewing, worded to hold whatever the review ends in (fixes, nothing to fix, or a request
+// for changes, which the user's own review says), and asks the author not to push
+// meanwhile, which could make the agent's one push fail. The approval points to the section
+// the app keeps in the description.
 const (
-	replyFixStartedBody = "Hi @{{.Author}}, rather than ask for changes, I'm fixing a few things here myself. " +
+	replyFixStartedBody = "Hi @{{.Author}}, I'm reviewing this now. If I find something I can fix, I may fix it " +
+		"here on the branch myself, so please hold off on pushing to it until I'm done.\n"
+
+	// replyFixStartedBodyV1 is the Fix started reply's first text, from when the comment
+	// went out once the agent started fixing: it said the fixes were listed in the
+	// description, which a comment posted as the review starts can't. A copy that still
+	// holds it gets the text now (Starter.Earlier).
+	replyFixStartedBodyV1 = "Hi @{{.Author}}, rather than ask for changes, I'm fixing a few things here myself. " +
 		"They're listed at the end of the description and get ticked once they're pushed. Please hold off on " +
 		"pushing to this branch until I'm done.\n"
 

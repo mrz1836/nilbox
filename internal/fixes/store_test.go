@@ -29,8 +29,8 @@ func TestRecordStartsAPassAndClosesTheOlderOnItsPullRequest(t *testing.T) {
 	p := r.pass(t, testSession)
 	assert.Equal(t, Pass{
 		SessionID: testSession, FollowID: testSession, ItemID: testItem, Repo: "acme-org/example-repo", Number: 7,
-		Items: p.Items, Tell: TellAsk, Open: true, LaunchedAt: "2026-12-01T09:00:00Z",
-	}, p)
+		Items: p.Items, Tell: TellAsk, CanTell: true, Open: true, LaunchedAt: "2026-12-01T09:00:00Z",
+	}, p, "a click may say the review is under way at once")
 
 	later := started(at().Add(time.Hour))
 	later.SessionID = "s2"
@@ -73,7 +73,7 @@ func TestStartedTellsAsItMay(t *testing.T) {
 	}
 }
 
-func TestCanTellNeedsSomethingToFix(t *testing.T) {
+func TestCanTellOnceTheCommentAndAChecklistAreDue(t *testing.T) {
 	t.Parallel()
 
 	r := newRig(t)
@@ -88,7 +88,12 @@ func TestCanTellNeedsSomethingToFix(t *testing.T) {
 	ask := started(at().Add(time.Minute))
 	ask.SessionID = "s2"
 	require.NoError(t, Record(ctx, r.svc, ask))
-	assert.False(t, r.pass(t, "s2").CanTell, "nothing listed yet")
+	assert.True(t, r.pass(t, "s2").CanTell, "the comment may say the review is under way before anything is listed")
+
+	was, err := r.store.get(ctx, "s2")
+	require.NoError(t, err)
+	require.NoError(t, r.store.told(ctx, "s2", was, outcome{told: Told{NoReply: true}, at: at()}))
+	assert.False(t, r.pass(t, "s2").CanTell, "the comment settled, with nothing listed yet")
 
 	require.NoError(t, r.store.setList(ctx, "s2", parseList("- [ ] Decide — for the author: why"), "", at()))
 	assert.False(t, r.pass(t, "s2").CanTell, "only the author's to decide")
@@ -100,7 +105,7 @@ func TestCanTellNeedsSomethingToFix(t *testing.T) {
 	assert.Equal(t, "Nothing to fix.\n", p.Text)
 
 	require.NoError(t, r.store.setList(ctx, "s2", parseList("- [ ] One"), "", at()))
-	assert.True(t, r.pass(t, "s2").CanTell)
+	assert.True(t, r.pass(t, "s2").CanTell, "a checklist the description doesn't show yet")
 }
 
 func TestPruneForgetsPassesLongClosed(t *testing.T) {

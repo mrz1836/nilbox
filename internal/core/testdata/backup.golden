@@ -312,10 +312,10 @@
       },
       {
         "uuid": "<uuid>",
-        "name": "Tell the author a fix started",
+        "name": "Tell the author you're reviewing",
         "nickname": "Fix started",
         "appliesTo": "pr",
-        "body": "Hi @{{.Author}}, rather than ask for changes, I'm fixing a few things here myself. They're listed at the end of the description and get ticked once they're pushed. Please hold off on pushing to this branch until I'm done.\n",
+        "body": "Hi @{{.Author}}, I'm reviewing this now. If I find something I can fix, I may fix it here on the branch myself, so please hold off on pushing to it until I'm done.\n",
         "purpose": "reply",
         "action": "comment",
         "models": {},

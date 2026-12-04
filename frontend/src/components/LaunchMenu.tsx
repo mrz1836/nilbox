@@ -501,8 +501,9 @@ export function LaunchFields({
 }
 
 // TellAuthorChoice is the launch options' Tell the author on GitHub, for a fix prompt: a
-// comment once the agent starts fixing, and its checklist at the end of the pull request's
-// description, ticked once the fixes are pushed. locked keeps it off until the
+// comment as the review starts, saying the user is reviewing, and, once the agent starts
+// fixing, its checklist at the end of the pull request's description, ticked once the fixes
+// are pushed. locked keeps it off until the
 // outside-contributor override lifts the restriction, and source says where its state
 // comes from ('' for nowhere to name).
 function TellAuthorChoice({
@@ -537,7 +538,7 @@ function TellAuthorChoice({
       <p id={`${id}-tell-help`} className="pt-0.5 pl-6 text-xs text-muted">
         {locked
           ? 'Use profile permissions for this item first: without them, the agent pushes nothing.'
-          : 'A comment once the agent starts fixing, and its checklist at the end of the description, ticked once the fixes are pushed.'}
+          : 'Comments that you’re reviewing as the review starts, then, once the agent starts fixing, keeps its checklist at the end of the description, ticked once the fixes are pushed.'}
       </p>
     </div>
   )

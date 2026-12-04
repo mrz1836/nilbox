@@ -229,10 +229,10 @@ automated update." when the title says nothing it can read, and "All checks pass
 do. **Needs changes** (request changes) and **Question** (comment). **Nudge** (comment, the default
 for nudges): "Hi @{{.Author}}, just checking in on the changes requested here. Is anything unclear,
 or anything blocking you? Happy to help." **Fix started** (comment, the default when a fix starts:
-the comment a [fix pass](reviewing-a-pull-request.md#fixing-instead-of-asking-for-changes) tells the
-author with): "Hi @{{.Author}}, rather than ask for changes, I'm fixing a few things here myself.
-They're listed at the end of the description and get ticked once they're pushed. Please hold off on
-pushing to this branch until I'm done." **Fixed, LGTM** (approve, the default for pull requests you
+the comment a [fix pass](reviewing-a-pull-request.md#telling-the-author) tells the author with as
+the review starts, so it holds whatever the review ends in): "Hi @{{.Author}}, I'm reviewing this
+now. If I find something I can fix, I may fix it here on the branch myself, so please hold off on
+pushing to it until I'm done." **Fixed, LGTM** (approve, the default for pull requests you
 fixed): "Fixed the things listed at the end of the description, and approved. Thanks for the work
 on this, @{{.Author}}!" **Needs repro** (comment, for issues: it asks the person
 who opened the issue how to reproduce it, and fills no default, since a review's default is for pull

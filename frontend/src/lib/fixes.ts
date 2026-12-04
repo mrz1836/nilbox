@@ -91,9 +91,9 @@ export function fixedAndPushed(pass: FixPass | undefined): boolean {
 }
 
 // noticeWords says what the app told a pass's pull request's author on GitHub, for the review
-// sheet: "Told the author", with where, once its comment is posted or its checklist is in
-// the description, that it writes no more once the author took its checklist out, or ''
-// before it told them anything.
+// sheet: "Told the author", with where, once its comment is posted, saying the user is
+// reviewing, or its checklist is in the description, that it writes no more once the author
+// took its checklist out, or '' before it told them anything.
 export function noticeWords(pass: FixPass): string {
   const { notice } = pass
 

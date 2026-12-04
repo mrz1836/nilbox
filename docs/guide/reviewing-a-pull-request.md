@@ -415,22 +415,26 @@ launch on a teammate's pull request asks to, unless you untick **Tell the author
 launch options or turn off **Settings → Reviewing → Fixes → Tell the author when a fix starts**
 (on to start with). An outside contributor's pull request is told only when you tick the box,
 which waits for **Use profile permissions for this item**, since without it the agent pushes
-nothing. A bot's pull request, and your own, are never told, and neither is a pass whose list
-holds only what the author has to decide: **Use as review comment** with **Request changes** is
-for that.
+nothing. A bot's pull request, and your own, are never told.
 
-Once the agent shows its list and starts fixing, Nilbox posts one comment, your **Fix started**
-reply (none, if you chose no default for it, and then only the checklist is written), and adds a
-section at the end of the description, under a divider, between hidden markers: **Fixes from
-review**, a task list GitHub counts ("0 of 3 tasks" in its lists). It never touches the author's
-own text. When the session stops working with its fixes pushed, it writes the section again with
-the fixed issues ticked, at most once a minute; nothing is ticked on GitHub before the push. A
-description edit notifies no one, so the author hears of the fix twice: the comment, and your
-approval. If the author takes the section out, or edits its markers by hand, Nilbox writes it no
+As the review starts, before anything is found, Nilbox posts one comment, your **Fix started**
+reply, which says you're reviewing the pull request and asks the author to hold off on pushing
+meanwhile, worded to hold whatever the review ends in (none, if you chose no default for it). Once
+the agent shows a list with something to fix and starts fixing, or once its fixes are pushed,
+Nilbox adds a section at the end of the description, under a divider, between hidden markers:
+**Fixes from review**, a task list GitHub counts ("0 of 3 tasks" in its lists). A list the agent
+stops at without pushing anything waits for **Tell the author**. It never touches the author's own text. When the
+session stops working with its fixes pushed, it writes the section again with the fixed issues
+ticked, at most once a minute; nothing is ticked on GitHub before the push. A review that finds
+nothing to fix, or only what the author has to decide, writes no section: your own review says the
+rest, an approval, or **Use as review comment** with **Request changes**. A description edit
+notifies no one, so the author hears from you twice: the comment as you start, and your review at
+the end. If the author takes the section out, or edits its markers by hand, Nilbox writes it no
 more.
 
-Here, under the checklist, Nilbox says what it told the author, with **View comment**. A launch
-that didn't ask offers **Tell the author**, which tells them now. A write that failed shows why,
+Here, under the agent's latest message, or its checklist once it shows one, Nilbox says what it
+told the author, with **View comment**. A launch that didn't ask offers **Tell the author**, which
+tells them now, and keeps the checklist from then on as one that asked. A write that failed shows why,
 with **Retry**, and is tried again a minute later on its own, unless GitHub refused it for what it
 is (you can't edit the description, or the pull request closed), which only **Retry** tries again.
 Telling costs the comment, and one GraphQL point to read the description right before each of its
