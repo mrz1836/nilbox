@@ -152,21 +152,13 @@ describe('an ended fix pass’s pill', () => {
   })
 })
 
-describe('AgentVerdict of a fix pass', () => {
-  it('shows the checklist, and puts it into the sheet without the marker', async () => {
-    const onUse = vi.fn()
+describe('AgentVerdict beside a fix pass', () => {
+  it('leaves a fix pass’s session to the sheet’s banner and Fix tab', () => {
     const session = agentSession({ state: 'ended', lastMessage: 'start of the message' })
 
-    renderAt(withFixes([fixPass()], <AgentVerdict sessions={[session]} agents={agents()} onUse={onUse} />))
+    renderAt(withFixes([fixPass()], <AgentVerdict sessions={[session]} agents={agents()} onUse={vi.fn()} />))
 
-    const verdict = screen.getByRole('region', { name: 'Agent verdict' })
-    expect(within(verdict).getByText('Fixed 1 of 3')).toBeInTheDocument()
-    expect(within(verdict).getByText('· pushed', { exact: false })).toBeInTheDocument()
-    expect(within(verdict).getAllByRole('checkbox')).toHaveLength(3)
-    expect(within(verdict).queryByText('start of the message')).not.toBeInTheDocument()
-
-    await userEvent.click(within(verdict).getByRole('button', { name: 'Use as review comment' }))
-    expect(onUse).toHaveBeenCalledExactlyOnceWith(fixPass().text)
+    expect(screen.queryByRole('region', { name: 'Agent verdict' })).not.toBeInTheDocument()
   })
 
   it('shows the last message of a session that is no fix pass’s', () => {
@@ -176,106 +168,6 @@ describe('AgentVerdict of a fix pass', () => {
 
     expect(screen.getByText('The change looks good.')).toBeInTheDocument()
     expect(screen.queryByText('Fixed 1 of 3')).not.toBeInTheDocument()
-  })
-})
-
-describe('AgentVerdict telling the author of a fix pass', () => {
-  const session = agentSession({ state: 'ended', lastMessage: 'start of the message' })
-  const verdict = (pass: FixPass) => {
-    renderAt(withFixes([pass], <AgentVerdict sessions={[session]} agents={agents()} onUse={vi.fn()} />))
-
-    return within(screen.getByRole('region', { name: 'Agent verdict' }))
-  }
-
-  it('offers to tell the author, and asks the app to', async () => {
-    const shown = verdict(fixPass())
-
-    await userEvent.click(shown.getByRole('button', { name: 'Tell the author' }))
-
-    expect(platform.tellFixAuthor).toHaveBeenCalledExactlyOnceWith(fixPass().sessionId)
-  })
-
-  it('says it told the author, and links the comment', async () => {
-    const url = 'https://github.com/acme-org/example-repo/pull/7#issuecomment-9'
-    const shown = verdict(
-      fixPass({ notice: { state: 'told', commentUrl: url, inBody: true, problem: '' }, canTell: false }),
-    )
-
-    expect(shown.getByText('Told the author · checklist in the description')).toBeInTheDocument()
-    expect(shown.queryByRole('button', { name: 'Tell the author' })).not.toBeInTheDocument()
-
-    await userEvent.click(shown.getByRole('button', { name: 'View comment ↗' }))
-
-    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(url)
-  })
-
-  it('says why its last write failed, with Retry', async () => {
-    const problem = 'Your account can’t edit the description of acme-org/example-repo#7.'
-    const shown = verdict(fixPass({ notice: { state: '', commentUrl: '', inBody: false, problem } }))
-
-    expect(shown.getByRole('alert')).toHaveTextContent(problem)
-
-    await userEvent.click(shown.getByRole('button', { name: 'Retry' }))
-
-    expect(platform.tellFixAuthor).toHaveBeenCalledOnce()
-  })
-
-  it('shows a click GitHub refused', async () => {
-    platform.tellFixAuthor.mockRejectedValue(new Error('GitHub could not be reached.'))
-    const shown = verdict(fixPass())
-
-    await userEvent.click(shown.getByRole('button', { name: 'Tell the author' }))
-
-    expect(await shown.findByRole('alert')).toHaveTextContent('GitHub could not be reached.')
-    expect(shown.getByRole('button', { name: 'Retry' })).toBeEnabled()
-  })
-
-  it('says it writes no more once the author took the checklist out, and offers nothing', () => {
-    const shown = verdict(
-      fixPass({ notice: { state: 'stopped', commentUrl: '', inBody: false, problem: '' }, canTell: false }),
-    )
-
-    expect(shown.getByText(/no longer updated/)).toBeInTheDocument()
-    expect(shown.queryByRole('button', { name: /Tell the author|Retry/ })).not.toBeInTheDocument()
-  })
-
-  it('says the author was told as the review starts, before any checklist', async () => {
-    const url = 'https://github.com/acme-org/example-repo/pull/7#issuecomment-9'
-    const shown = verdict(
-      fixPass({
-        listed: false,
-        items: [],
-        fixed: 0,
-        total: 0,
-        forAuthor: 0,
-        text: '',
-        notice: { state: 'told', commentUrl: url, inBody: false, problem: '' },
-        canTell: false,
-      }),
-    )
-
-    expect(shown.getByText('Told the author')).toBeInTheDocument()
-    expect(shown.getByText('start of the message')).toBeInTheDocument()
-    expect(shown.queryAllByRole('checkbox')).toHaveLength(0)
-
-    await userEvent.click(shown.getByRole('button', { name: 'View comment ↗' }))
-
-    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(url)
-  })
-
-  it('offers to tell the author before any checklist, when the launch didn’t', async () => {
-    const shown = verdict(fixPass({ listed: false, items: [], fixed: 0, total: 0, forAuthor: 0, text: '' }))
-
-    await userEvent.click(shown.getByRole('button', { name: 'Tell the author' }))
-
-    expect(platform.tellFixAuthor).toHaveBeenCalledExactlyOnceWith(fixPass().sessionId)
-  })
-
-  it('says nothing for a pass that may not tell, as on a bot’s pull request', () => {
-    const shown = verdict(fixPass({ tell: 'never', canTell: false }))
-
-    expect(shown.queryByText(/Told the author/)).not.toBeInTheDocument()
-    expect(shown.queryByRole('button', { name: 'Tell the author' })).not.toBeInTheDocument()
   })
 })
 

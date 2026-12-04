@@ -21,6 +21,7 @@ import {
   heldOnGitHub,
   heldRun,
   issueComment,
+  fixPass,
   item,
   itemResolution,
   mergeOffer,
@@ -40,6 +41,8 @@ import {
   yourReview,
 } from '../../test/fixtures'
 import { emit, platform } from '../../test/platform'
+import { itemFixes } from '../../lib/fixes'
+import { FixesContext } from '../card/FixChip'
 import { ReviewSheet, selectedAction, type ReviewSheetProps } from './ReviewSheet'
 
 vi.mock('../../platform', () => import('../../test/platform').then((fake) => fake.platform))
@@ -2085,6 +2088,87 @@ describe('selectedAction', () => {
   it('never keeps approving held runs, which runs only from the menu or the bar', () => {
     expect(selectedAction(held(), 'approve_runs')).toBe('approve_merge')
     expect(selectedAction(review({ offers: [approveRunsOffer()], primary: '' }), 'approve_runs')).toBe('')
+  })
+})
+
+describe('ReviewSheet with a fix pass', () => {
+  // told is the fixture's pass on pull request 7 once the author was told.
+  const told = fixPass({
+    notice: {
+      state: 'told',
+      commentUrl: 'https://github.com/acme-org/example-repo/pull/7#issuecomment-9',
+      inBody: true,
+      problem: '',
+    },
+    canTell: false,
+  })
+
+  it('says the next step above the tabs, and the Fix tab lists the pass, never remembered as the tab', async () => {
+    platform.refreshReview.mockResolvedValue(review())
+    const onTab = vi.fn()
+
+    renderAt(
+      <FixesContext value={itemFixes([told])}>
+        <Harness onTab={onTab} />
+      </FixesContext>,
+    )
+
+    const banner = within(await screen.findByRole('region', { name: 'Fix' }))
+    expect(
+      banner.getByText(/1 issue is left for the author: approve and note it, or ask for changes/),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Fix 1/3' })).toHaveAttribute('aria-selected', 'false')
+
+    await userEvent.click(banner.getByRole('button', { name: 'Show the fix' }))
+
+    expect(screen.getByRole('tab', { name: 'Fix 1/3' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('heading', { name: 'Fixed 1 of 3' })).toBeInTheDocument()
+    expect(banner.queryByRole('button', { name: 'Show the fix' })).not.toBeInTheDocument()
+    expect(onTab).not.toHaveBeenCalled()
+
+    await userEvent.click(screen.getByRole('tab', { name: /^Files/ }))
+    expect(onTab).toHaveBeenCalledExactlyOnceWith('files')
+  })
+
+  it('adds what was left for the author under the review’s text, and makes the checklist the review', async () => {
+    platform.refreshReview.mockResolvedValue(review())
+
+    renderAt(
+      <FixesContext value={itemFixes([told])}>
+        <Harness />
+      </FixesContext>,
+    )
+
+    const banner = within(await screen.findByRole('region', { name: 'Fix' }))
+    const box = screen.getByRole('textbox', { name: 'Your review' })
+
+    await waitFor(() => {
+      expect(box).toHaveValue('Reviewed and approved. Thanks, @octo-other!')
+    })
+    await userEvent.click(banner.getByRole('button', { name: 'Add them to your review' }))
+
+    expect(box).toHaveValue(
+      'Reviewed and approved. Thanks, @octo-other!\n\nOne thing is left for you:\n\n- Rename the API: it breaks callers',
+    )
+
+    await userEvent.click(banner.getByRole('button', { name: 'Show the fix' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Use the checklist as your review' }))
+
+    expect(box).toHaveValue(told.text)
+  })
+
+  it('shows no Fix tab for a pull request with no pass', async () => {
+    platform.refreshReview.mockResolvedValue(review())
+
+    renderAt(
+      <FixesContext value={itemFixes([fixPass({ number: 99 })])}>
+        <Harness />
+      </FixesContext>,
+    )
+
+    expect(await screen.findByRole('tab', { name: /^Files/ })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: /^Fix/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Fix' })).not.toBeInTheDocument()
   })
 })
 

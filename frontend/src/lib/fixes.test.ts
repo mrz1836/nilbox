@@ -1,7 +1,23 @@
 import { describe, expect, it } from 'vitest'
 
+import { brand } from '../generated/brand'
 import { agentSession, fixPass } from '../test/fixtures'
-import { fixedAndPushed, fixKey, fixOf, fixTitle, fixWords, itemFixes, noFixes, noticeWords, sessionFix } from './fixes'
+import {
+  agentSummary,
+  authorNotes,
+  fixedAndPushed,
+  fixGroups,
+  fixKey,
+  fixNext,
+  fixOf,
+  fixTitle,
+  fixWords,
+  itemFixes,
+  itemParts,
+  noFixes,
+  noticeWords,
+  sessionFix,
+} from './fixes'
 
 describe('itemFixes', () => {
   it('keeps each pull request’s newest pass, by repository and number', () => {
@@ -86,5 +102,66 @@ describe('noticeWords', () => {
     expect(noticeWords(fixPass({ notice: { state: 'stopped', commentUrl: '', inBody: false, problem: '' } }))).toMatch(
       /no longer updated/,
     )
+  })
+})
+
+describe('itemParts and authorNotes', () => {
+  it('splits what is wrong from why it was left for the author', () => {
+    expect(itemParts('Rename the API — for the author: it breaks callers')).toEqual({
+      what: 'Rename the API',
+      why: 'it breaks callers',
+    })
+    expect(itemParts('Rename the API — for the author')).toEqual({ what: 'Rename the API', why: '' })
+    expect(itemParts('Nil map write')).toEqual({ what: 'Nil map write', why: '' })
+  })
+
+  it('groups the issues, and words those left for the author for a review', () => {
+    const groups = fixGroups(fixPass())
+
+    expect([groups.fixed.length, groups.forAuthor.length, groups.open.length]).toEqual([1, 1, 1])
+    expect(authorNotes(fixPass())).toBe('One thing is left for you:\n\n- Rename the API: it breaks callers')
+    expect(authorNotes(fixPass({ items: [] }))).toBe('')
+  })
+})
+
+describe('fixNext', () => {
+  const told = { state: 'told' as const, commentUrl: 'https://github.com/x', inBody: true, problem: '' }
+
+  it('walks a pass from the review under way to the approval', () => {
+    const listing = fixPass({ listed: false, items: [], fixed: 0, total: 0, forAuthor: 0 })
+
+    expect(fixNext(listing, true, 'Claude')).toMatchObject({ tone: 'accent', action: 'tell' })
+    expect(fixNext(fixPass({ fixed: 1 }), true, 'Claude').words).toBe(
+      'Claude is fixing what it found: fixed 1 of 3 so far.',
+    )
+    expect(fixNext(fixPass(), false, 'Claude')).toMatchObject({ action: 'tell', tone: 'accent' })
+    expect(fixNext(fixPass({ notice: told }), false, 'Claude')).toMatchObject({ action: 'checklist' })
+    expect(fixNext(fixPass({ notice: told, canTell: false }), false, 'Claude')).toMatchObject({
+      action: 'notes',
+      tone: 'success',
+    })
+  })
+
+  it('says what holds the pass up', () => {
+    expect(fixNext(fixPass({ pushed: false, canTell: false }), false, 'Claude').tone).toBe('warning')
+    expect(fixNext(fixPass({ listed: false, canTell: false }), false, 'Claude').tone).toBe('muted')
+    expect(fixNext(fixPass({ nothing: true, items: [], canTell: false }), false, 'Claude').words).toBe(
+      'Claude found nothing to fix. Next: approve, if you agree.',
+    )
+    expect(
+      fixNext(fixPass({ notice: { state: '', commentUrl: '', inBody: false, problem: 'No.' } }), false, 'Claude'),
+    ).toEqual({ words: 'Couldn’t tell the author: No.', tone: 'warning', action: 'retry' })
+  })
+})
+
+describe('agentSummary', () => {
+  const marker = `<!-- ${brand.slug}:fixes -->`
+
+  it('leaves the marker and the list out of what the agent said', () => {
+    const message = `Here is what I found.\n${marker}\n- [x] One (1a2b3c4)\n- [ ] Two\n\nI fixed one.\n\n**Left:** two.`
+
+    expect(agentSummary(message)).toBe('Here is what I found.\n\nI fixed one.\n\n**Left:** two.')
+    expect(agentSummary(`${marker}\n\`\`\`\n- [ ] One\n\`\`\`\nDone.`)).toBe('Done.')
+    expect(agentSummary('  Just words.  ')).toBe('Just words.')
   })
 })

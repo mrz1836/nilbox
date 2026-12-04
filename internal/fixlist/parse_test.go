@@ -3,6 +3,7 @@ package fixlist
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -114,8 +115,27 @@ func TestParseCapsTheList(t *testing.T) {
 	assert.Len(t, list.Items, MaxItems)
 
 	for _, it := range list.Items {
-		assert.Equal(t, strings.Repeat("é", MaxTextRunes), it.Text)
+		assert.Equal(t, strings.Repeat("é", MaxTextRunes-1)+"…", it.Text)
 	}
+}
+
+// TestParseClipsALongIssueAtAWordAndBeforeAnOpenCodeSpan checks an issue past the cap is
+// cut at the end of a word near it, with an ellipsis, and before a code span the cut would
+// leave open, so its backtick never spills into what follows it on GitHub.
+func TestParseClipsALongIssueAtAWordAndBeforeAnOpenCodeSpan(t *testing.T) {
+	t.Parallel()
+
+	words := strings.TrimSpace(strings.Repeat("word ", MaxTextRunes/5+10))
+	it := Parse(message("- [ ] " + words)).Items[0]
+	assert.True(t, strings.HasSuffix(it.Text, "word…"), "cut at a word's end: %q", it.Text[len(it.Text)-20:])
+	assert.LessOrEqual(t, utf8.RuneCountInString(it.Text), MaxTextRunes)
+
+	path := "pkg/internal/storage/actionstore/aerospike/index.go"
+	long := "The sweep silently leaves coins out" + strings.Repeat(" of the range", 34) + " (`" + path + "`) (421fe67c)"
+	it = Parse(message("- [x] " + long)).Items[0]
+	assert.NotContains(t, it.Text, "`", "the code span the cut would open is left out")
+	assert.True(t, strings.HasSuffix(it.Text, "…"))
+	assert.Equal(t, "421fe67c", it.Commit, "the commit is read before the cut")
 }
 
 func TestListCounts(t *testing.T) {

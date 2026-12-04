@@ -400,10 +400,20 @@ you mean to.
 Nilbox follows the pass from the agent's own files on this Mac, never from GitHub, so it costs no
 request. The card counts it (**Fixed 2 of 3**, or **3 issues** before the first fix, or **Nothing
 to fix**), its tooltip lists the issues, and once the session ends its pill says the same in place
-of **Findings**. Here, the latest session's checklist shows with whether the fixes are pushed,
-which Nilbox works out from the worktree and the head its last read of the pull request found.
-**Use as review comment** puts the checklist into your review without the hidden line the agent
-wrote above it. Finishing is one **Approve** once you're happy with the fixes, which starts from
+of **Findings**.
+
+Here, a banner above the tabs says where the pass stands and what to do next, with a button for
+it: while the agent works, that it's at it; then **Tell the author**, while the author hasn't
+heard from you; then the review, **Approve** below once the fixes are pushed, with **Add them to
+your review** when the agent left issues for the author, which adds each, with why, under your
+review's text, so you can approve and note them, or ask for changes, without writing them up.
+Whether the fixes are pushed Nilbox works out from the worktree and the head its last read of the
+pull request found. **Show the fix** opens the **Fix** tab, beside Files, Comments, and Commits:
+what the agent fixed, each with its commit, what it left for the author, with why, what it hasn't
+fixed yet, and what it said around its list, read from its own files. **Use the checklist as your
+review** puts the list into your review without the hidden line the agent wrote above it. The
+side panel keeps to the review: a fix pass's session takes no room there. Finishing is one
+**Approve** once you're happy with the fixes, which starts from
 your **Fixed, LGTM** reply once a pass fixed something and pushed it (a bot's pull request keeps
 its own default); under a branch rule that requires approval of the most recent push, your
 approval doesn't count for your own push, so ask another reviewer there.
@@ -423,8 +433,8 @@ meanwhile, worded to hold whatever the review ends in (none, if you chose no def
 the agent shows a list with something to fix and starts fixing, or once its fixes are pushed,
 Nilbox adds a section at the end of the description, under a divider, between hidden markers:
 **Fixes from review**, a task list GitHub counts ("0 of 3 tasks" in its lists). A list the agent
-stops at without pushing anything waits for **Tell the author**. It never touches the author's own text. When the
-session stops working with its fixes pushed, it writes the section again with the fixed issues
+stops at without pushing anything waits for **Tell the author**. It never touches the author's own
+text. When the session stops working with its fixes pushed, it writes the section again with the fixed issues
 ticked, at most once a minute; nothing is ticked on GitHub before the push. A review that finds
 nothing to fix, or only what the author has to decide, writes no section: your own review says the
 rest, an approval, or **Use as review comment** with **Request changes**. A description edit
@@ -432,11 +442,12 @@ notifies no one, so the author hears from you twice: the comment as you start, a
 the end. If the author takes the section out, or edits its markers by hand, Nilbox writes it no
 more.
 
-Here, under the agent's latest message, or its checklist once it shows one, Nilbox says what it
-told the author, with **View comment**. A launch that didn't ask offers **Tell the author**, which
-tells them now, and keeps the checklist from then on as one that asked. A write that failed shows why,
-with **Retry**, and is tried again a minute later on its own, unless GitHub refused it for what it
-is (you can't edit the description, or the pull request closed), which only **Retry** tries again.
+The banner and the Fix tab say what Nilbox told the author, with **View your comment**. A launch
+that didn't ask offers **Tell the author** in the banner, which tells them now, and keeps the
+checklist from then on as one that asked. A write that failed shows why in the banner, with **Try
+again**, and is tried again a minute later on its own, unless GitHub refused it for what it is
+(you can't edit the description, or the pull request closed), which only **Try again** tries
+again.
 Telling costs the comment, and one GraphQL point to read the description right before each of its
 edits, so about five points and requests a pass; the budget gauge counts them as **Fixes**. The
 card stays read through Nilbox's own writes, and a snoozed pull request doesn't wake for its

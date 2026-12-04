@@ -2,6 +2,7 @@ import { Activity, use, useId, useLayoutEffect, useRef, useState } from 'react'
 
 import { commitsSinceAnchor } from '../../lib/commits'
 import { fixedAndPushed, fixOf } from '../../lib/fixes'
+import { agentName } from '../../lib/launch'
 import { refText } from '../../lib/format'
 import { ignoreKey, type IgnoredWorkflows } from '../../lib/ignoredWorkflows'
 import { PicturesContext, reviewPictureLogins, usePictures } from '../../lib/pictures'
@@ -45,7 +46,7 @@ import { Timeline } from '../conversation/Timeline'
 import { FixesContext } from '../card/FixChip'
 import { buttonClass } from '../controls'
 import { ErrorBanner } from '../ErrorBanner'
-import { CommentIcon, CommitIcon, DocumentIcon } from '../icons'
+import { ChecklistIcon, CommentIcon, CommitIcon, DocumentIcon } from '../icons'
 import { Sheet } from '../Sheet'
 import { TabPanel, Tabs } from '../Tabs'
 import type { ToastMessage } from '../Toast'
@@ -56,6 +57,8 @@ import { BehindBase } from './BehindBase'
 import { CommitList } from './CommitList'
 import { DiffView, fileAnchor, type Reveal } from './DiffView'
 import { FileList } from './FileList'
+import { FixBanner } from './FixBanner'
+import { FixTab } from './FixTab'
 import { HeldRuns } from './HeldRuns'
 import { menuOnly } from './ActionButton'
 import { ActionConfirmDialog } from './ActionConfirmDialog'
@@ -144,6 +147,10 @@ const assigneeReads: AssigneeReads = {
 // picker, which keeps their own row checked.
 const ownAssignment = 'Take yourself off with Unassign me, in the card’s menu.'
 
+// SheetTab is a tab of the sheet's larger column: one of the tabs the window remembers, or
+// the Fix tab of a pull request with a fix pass, which it never does.
+type SheetTab = ReviewTab | 'fix'
+
 // ConversationSkeleton is the conversation's placeholder while the first read comes.
 function ConversationSkeleton() {
   return (
@@ -203,6 +210,11 @@ export function ReviewSheet({
   const titleId = useId()
   const tabsId = useId()
   const fixes = use(FixesContext)
+  // fixPass is the newest fix pass on the pull request, followed through fixSession when the
+  // sheet has it: the banner says where it stands, and the Fix tab lists what it found.
+  const fixPass = item === undefined ? undefined : fixOf(fixes, item.repo, item.number)
+  const fixSession = fixPass === undefined ? undefined : sessions?.find((s) => s.id === fixPass.followId)
+  const fixAgent = fixSession === undefined ? 'The agent' : agentName(launch?.agents ?? [], fixSession.agent)
   const loaded = useReview(id, ignoreKey(ignoring?.names), cardKey(item))
   const review = loaded.review
   // mark is how what the sheet read of the checks, the held runs, and the conversation stands
@@ -221,7 +233,13 @@ export function ReviewSheet({
   const draft = drafts.get(id)
   // tab shows at once on a click, and the window remembers it (onTab) behind it; each tab
   // keeps its place while another shows.
-  const { tab, chooseTab, jumpTo, scroller } = useTabPlaces<ReviewTab>(id, openOn, onTab)
+  const { tab, chooseTab, jumpTo, scroller } = useTabPlaces<SheetTab>(id, openOn, (chosen) => {
+    // The Fix tab is the pull request's own while it has a fix pass, so it is never the tab
+    // the window remembers for the next sheet.
+    if (chosen !== 'fix') {
+      onTab(chosen)
+    }
+  })
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const textRef = useRef<HTMLTextAreaElement>(null)
   const act = useMutation(actOnReview)
@@ -454,11 +472,28 @@ export function ReviewSheet({
     void send(review, action, review.defaultMethod, false)
   }
 
+  // shownTab is the tab the larger column shows: the one chosen, but the Files tab for the
+  // Fix tab of a pull request with no fix pass, as after moving on to another.
+  const shownTab: SheetTab = tab === 'fix' && fixPass === undefined ? 'files' : tab
   const selected = review === null ? '' : selectedAction(review, draft.action)
   // fixed: the newest fix pass on the pull request fixed something and pushed it, so its
   // approval starts from the default for pull requests you fixed.
-  const fixed = item !== undefined && fixedAndPushed(fixOf(fixes, item.repo, item.number))
+  const fixed = fixedAndPushed(fixPass)
   const reply = useReplyBody(id, review?.isBot ?? item?.authorIsBot ?? false, fixed, draft, selected)
+
+  // useAsReview makes text, an agent's verdict or a fix pass's checklist, the review's text,
+  // a comment unless another action is chosen. addToReview adds text, as what a fix pass left
+  // for the author, under the review's text as it reads now: the user's, or the default reply.
+  const useAsReview = (text: string) => {
+    onDraft((d) => ({ ...d, body: text, edited: true, action: d.action === '' ? 'comment' : d.action }))
+  }
+  const addToReview = (text: string) => {
+    onDraft((d) => {
+      const now = (d.edited ? d.body : reply.body).trim()
+
+      return { ...d, body: now === '' ? text : `${now}\n\n${text}`, edited: true }
+    })
+  }
 
   // quoting is what a quote writes to: the pull request shown, its drafts, and the review's
   // text, as the sheet last rendered. quote, made once, reads it, so the conversation's
@@ -602,6 +637,18 @@ export function ReviewSheet({
               </button>
             </div>
           )}
+          {fixPass !== undefined && (
+            <FixBanner
+              pass={fixPass}
+              working={fixSession?.state === 'working'}
+              agent={fixAgent}
+              onNotes={addToReview}
+              onShow={() => {
+                chooseTab('fix')
+              }}
+              showing={shownTab === 'fix'}
+            />
+          )}
           {review !== null && (
             <SinceYourReview
               review={review}
@@ -644,7 +691,7 @@ export function ReviewSheet({
                 <Tabs
                   baseId={tabsId}
                   label="Pull request"
-                  value={tab}
+                  value={shownTab}
                   onChange={chooseTab}
                   tabs={[
                     {
@@ -668,6 +715,19 @@ export function ReviewSheet({
                       icon: <CommitIcon className="size-3.5" />,
                       count: review === null ? '' : String(review.commits),
                     },
+                    ...(fixPass === undefined
+                      ? []
+                      : [
+                          {
+                            value: 'fix' as const,
+                            label: 'Fix',
+                            icon: <ChecklistIcon className="size-3.5" />,
+                            count:
+                              fixPass.listed && !fixPass.nothing
+                                ? `${String(fixPass.fixed)}/${String(fixPass.total)}`
+                                : '',
+                          },
+                        ]),
                   ]}
                   className="flex shrink-0 gap-1 border-b border-border px-4 pt-3"
                 />
@@ -676,8 +736,8 @@ export function ReviewSheet({
                     <ReadingBanner key={id} target={target} />
                   </div>
                 )}
-                <TabPanel baseId={tabsId} value={tab} className="flex min-h-0 flex-1 flex-col">
-                  <Activity mode={tab === 'files' ? 'visible' : 'hidden'}>
+                <TabPanel baseId={tabsId} value={shownTab} className="flex min-h-0 flex-1 flex-col">
+                  <Activity mode={shownTab === 'files' ? 'visible' : 'hidden'}>
                     <div className="grid min-h-0 flex-1 grid-cols-[14rem_minmax(0,1fr)]">
                       <aside className="min-h-0 overflow-y-auto border-r border-border p-3">
                         {review === null || (reading && review.files.length === 0) ? (
@@ -726,7 +786,7 @@ export function ReviewSheet({
                       </main>
                     </div>
                   </Activity>
-                  <Activity mode={tab === 'comments' ? 'visible' : 'hidden'}>
+                  <Activity mode={shownTab === 'comments' ? 'visible' : 'hidden'}>
                     <div ref={scroller('comments')} className="min-h-0 flex-1 overflow-y-auto p-4">
                       {review === null || reading ? (
                         <ConversationSkeleton />
@@ -760,7 +820,7 @@ export function ReviewSheet({
                       )}
                     </div>
                   </Activity>
-                  <Activity mode={tab === 'commits' ? 'visible' : 'hidden'}>
+                  <Activity mode={shownTab === 'commits' ? 'visible' : 'hidden'}>
                     <div ref={scroller('commits')} className="min-h-0 flex-1 overflow-y-auto p-4">
                       {review === null || reading ? (
                         <ConversationSkeleton />
@@ -775,6 +835,19 @@ export function ReviewSheet({
                       )}
                     </div>
                   </Activity>
+                  {fixPass !== undefined && (
+                    <Activity mode={shownTab === 'fix' ? 'visible' : 'hidden'}>
+                      <div ref={scroller('fix')} className="min-h-0 flex-1 overflow-y-auto p-4">
+                        <FixTab
+                          pass={fixPass}
+                          session={fixSession}
+                          agent={fixAgent}
+                          onUse={useAsReview}
+                          onNotes={addToReview}
+                        />
+                      </div>
+                    </Activity>
+                  )}
                 </TabPanel>
               </section>
               {review === null ? (
@@ -826,18 +899,7 @@ export function ReviewSheet({
                         }
                       />
                     )}
-                    <AgentVerdict
-                      sessions={sessions}
-                      agents={launch?.agents ?? []}
-                      onUse={(text) => {
-                        onDraft((d) => ({
-                          ...d,
-                          body: text,
-                          edited: true,
-                          action: d.action === '' ? 'comment' : d.action,
-                        }))
-                      }}
-                    />
+                    <AgentVerdict sessions={sessions} agents={launch?.agents ?? []} onUse={useAsReview} />
                   </div>
                   <div className="shrink-0 border-t border-border p-4">
                     <ReviewComposer

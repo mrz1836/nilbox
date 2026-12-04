@@ -13,8 +13,9 @@ const (
 	// MaxItems caps the issues a list holds; Parse keeps the first.
 	MaxItems = 50
 
-	// MaxTextRunes caps an issue's text.
-	MaxTextRunes = 280
+	// MaxTextRunes caps an issue's text: room for a line that names its code, as agents
+	// write them (see clip).
+	MaxTextRunes = 500
 )
 
 // Item is one issue of a fix list, as its agent last showed it.
@@ -175,7 +176,7 @@ func parseItem(done bool, raw string) (Item, bool) {
 		}
 	}
 
-	it.Text = textutil.Clip(text, MaxTextRunes)
+	it.Text = clip(text)
 
 	return it, it.Text != ""
 }
@@ -235,4 +236,40 @@ func taskLine(it Item, ticks bool) string {
 	}
 
 	return line
+}
+
+// clipSlack is how far back from the cap clip looks for the end of a word to cut at.
+const clipSlack = 40
+
+// clip cuts text, one line, to at most MaxTextRunes: at the end of a word near the cap, and
+// before a code span the cut would leave open, with an ellipsis after it, so a clipped
+// issue reads as cut and never spills a backtick into what follows it.
+func clip(text string) string {
+	runes := []rune(text)
+	if len(runes) <= MaxTextRunes {
+		return text
+	}
+
+	cut := runes[:MaxTextRunes-1] // room for the ellipsis
+	if space := lastSpace(cut); space >= len(cut)-clipSlack {
+		cut = cut[:space]
+	}
+
+	out := string(cut)
+	if strings.Count(out, "`")%2 == 1 {
+		out = out[:strings.LastIndex(out, "`")]
+	}
+
+	return strings.TrimSpace(out) + "…"
+}
+
+// lastSpace returns the index of the last space in runes, or -1 for none.
+func lastSpace(runes []rune) int {
+	for i, r := range slices.Backward(runes) {
+		if r == ' ' {
+			return i
+		}
+	}
+
+	return -1
 }

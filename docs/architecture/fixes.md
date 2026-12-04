@@ -27,7 +27,9 @@ the GitHub writes share one spelling of each marker, each an HTML comment GitHub
   until the first other line; a trailing 7 to 40 hex digits in parentheses, brackets, or backticks
   is the issue's `Commit`, lower-cased; "— for the author: why" (an em or en dash, or one or two
   hyphens) marks `ForAuthor`; a marker with no issue is a list with nothing to fix. Each issue is
-  one line of plain text (`textutil.OneLine`), at most 280 runes, and a list keeps the first 50.
+  one line of plain text (`textutil.OneLine`), at most 500 runes, cut at the end of a word near
+  the cap and before a code span the cut would leave open, with an ellipsis (`clip`), so a long
+  issue's backtick never spills into what follows it on GitHub; a list keeps the first 50.
   `List.Text` writes the list as markdown without its marker, for a person to paste.
 - `Clean` makes an issue's text safe for a description: cut first, so no cut opens a code span; no
   marker and no comment, even inside a code span, removed until nothing more goes, so no removal
@@ -144,12 +146,19 @@ tries again (`retry_at` NULL). One telling runs at a time (`tellMu`), each readi
 each pull request's newest pass, by repository and number, in `FixesContext`: the card's chip
 (`FixChip`) and a compact card's mark (`FixMark`) read it, and their list hands each row only the
 chip's words (`rowFix`), a plain string, so a pass that changes renders only its row; an ended
-session's pill says what its pass fixed (`FixWords`) in place of Findings; and the review sheet's
-`AgentVerdict` shows the checklist of the latest session's pass, which Use as review comment puts
-into the review as `Text`, so the marker never reaches GitHub, and, from the pass's start, what the
-app told the author (`FixNotice`): the comment's link, the problem with Retry, or Tell the author
-while `CanTell` (a pass that may tell whose comment hasn't settled, whose last write failed, or
-whose checklist the description doesn't show yet). A pass that fixed something and pushed it (`fixedAndPushed`) has the sheet's approval
+session's pill says what its pass fixed (`FixWords`) in place of Findings. The review sheet shows
+the pull request's newest pass above its tabs and in a tab of its own, never in the side panel,
+whose `AgentVerdict` leaves a fix pass's session out. The banner (`FixBanner`, beside the sheet's
+other banners) says where the pass stands and the next step (`lib/fixes.ts`'s `fixNext`: the agent
+at work; Tell the author while `CanTell`, a pass that may tell whose comment hasn't settled, whose
+last write failed, or whose checklist the description doesn't show yet; a failed write with Try
+again; then the review, with Add them to your review for the issues left for the author,
+`authorNotes`, added under the review's text), with a button for it and the comment's link. Show
+the fix opens the Fix tab (`FixTab`, `SheetTab`'s `fix`, which the window never remembers as the
+last tab, since another pull request may have no pass): the issues sorted into fixed, left for the
+author, and still to fix (`fixGroups`, `itemParts`), and what the agent said around its list
+(`agentSummary` of its last words), with Use the checklist as your review, which puts `Text` into
+the review, so the marker never reaches GitHub. A pass that fixed something and pushed it (`fixedAndPushed`) has the sheet's approval
 start from the `approve_fixed` reply (`review.ReplyList.DefaultFixed`, `fallbackOf`), a bot's pull
 request keeping its own. The launch options offer Tell the author on GitHub for a fix prompt
 (`Prompt.FixPass`) on a person's pull request the user didn't open, from `CardPrefs.fixTellAuthor`

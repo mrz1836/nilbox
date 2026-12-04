@@ -35,9 +35,10 @@ var (
 // addresses kept from linking, the addresses in backticks, so it notifies no one and a
 // closing keyword in it closes nothing; and with an image's markdown made a link's, so it
 // loads nothing. Code spans are left as they are: GitHub links nothing in them. The text is
-// cut to MaxTextRunes before it is cleaned, so no cut can open a code span or a tag.
+// cut to MaxTextRunes before it is cleaned (clip, which cuts before a code span it would
+// leave open), so no cut can open a code span or a tag.
 func Clean(text string) string {
-	text = untilSettled(textutil.Clip(textutil.OneLine(text), MaxTextRunes), func(s string) string {
+	text = untilSettled(clip(textutil.OneLine(text)), func(s string) string {
 		for _, m := range []string{SectionStart, SectionEnd, Marker, "<!--", "-->"} {
 			s = strings.ReplaceAll(s, m, "")
 		}

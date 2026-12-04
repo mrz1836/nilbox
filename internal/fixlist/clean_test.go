@@ -62,7 +62,7 @@ func TestClean(t *testing.T) {
 		})
 	}
 
-	assert.Equal(t, strings.Repeat("a", MaxTextRunes), Clean(strings.Repeat("a", MaxTextRunes+5)), "it is capped")
-	cut := Clean("`" + strings.Repeat("<", MaxTextRunes+5) + "`")
-	assert.Equal(t, "`"+strings.Repeat("&lt;", MaxTextRunes-1), cut, "cut first, so a code span cut open is prose, cleaned")
+	assert.Equal(t, strings.Repeat("a", MaxTextRunes-1)+"…", Clean(strings.Repeat("a", MaxTextRunes+5)), "it is capped")
+	cut := Clean("See `" + strings.Repeat("<", MaxTextRunes+5) + "`")
+	assert.Equal(t, "See…", cut, "cut first, before a code span the cut would leave open")
 }
