@@ -23,7 +23,7 @@ var errNoComment = errors.New("GitHub posted the comment but sent nothing back")
 
 // fixSessions adapts the sessions' ledger and service to fixes.Sessions: a pass is
 // followed through the sessions the app follows, and reads its list from the agent's own
-// files through the service's LastWords.
+// files through sessions.WholeWords.
 type fixSessions struct {
 	ledger  *sessions.Ledger
 	service *sessions.Service
@@ -50,9 +50,11 @@ func (s fixSessions) ResumedBy(ctx context.Context, id string) (string, bool, er
 	return s.ledger.ResumedBy(ctx, id)
 }
 
-// LastWords returns what the session with id last said, in full.
+// LastWords returns what the session with id last said, whole, however long, so a list at
+// the start of a long message is read all the same; partial reports the ledger's start,
+// when the agent's files can't be read.
 func (s fixSessions) LastWords(ctx context.Context, id string) (string, bool, error) {
-	words, err := s.service.LastWords(ctx, id)
+	words, err := sessions.WholeWords(ctx, s.service, id)
 
 	return words.Text, words.Partial, err
 }

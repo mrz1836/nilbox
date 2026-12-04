@@ -39,7 +39,10 @@ verdict with it at no extra point, so an approval or a request for changes the a
 reaches the card at once and is told once as the user's review (see [internal/inbox](inbox/README.md)).
 
 `LastWords` reads a session's whole last message from the agent's own files, on demand, for the
-review sheet, and `Usage` its token counts, for the sessions panel (a `UsageReader` per agent:
+review sheet, cut to `MaxWordsRunes` (marked `Partial`, as the ledger's start is when the files
+can't be read); `WholeWords`, a function rather than a method, so the window never binds it,
+reads it never cut, for the fix passes' follower, which parses the list in it. `Usage` reads its
+token counts, for the sessions panel (a `UsageReader` per agent:
 Claude Code's transcript, each assistant message's usage once, read incrementally to 64 MB; Codex's
 last rollout token count; a background run's session its run's own, through `RunTokens`, which core
 adapts over Autopilot's ledger), never the network.

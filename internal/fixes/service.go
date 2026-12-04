@@ -106,8 +106,14 @@ type Service struct {
 
 	// tellMu lets one telling run at a time, the Follower's or a click's, each deciding
 	// from the pass as it stands once the one before is recorded, so no comment is posted
-	// twice.
+	// twice. It guards failures too.
 	tellMu sync.Mutex
+
+	// failures counts each pass's writes that failed in a row, by its session, for how long
+	// the next try waits (retryWait); a write that succeeds, or that GitHub refused, which
+	// waits for a click, clears it. It is kept in memory, so after a restart a pass's first
+	// try waits RetryAfter again.
+	failures map[string]int
 }
 
 // NewService returns the Service over cfg.
@@ -115,6 +121,7 @@ func NewService(cfg Config) *Service {
 	return &Service{
 		store: cfg.Store, sessions: cfg.Sessions, pulls: cfg.Pulls, git: cfg.Git, github: cfg.GitHub,
 		events: event.Or(cfg.Events), clock: clock.Or(cfg.Clock), logger: logging.Or(cfg.Logger),
+		failures: map[string]int{},
 	}
 }
 
@@ -201,9 +208,10 @@ func (s *Service) followTell(ctx context.Context, id string, working bool) (time
 }
 
 // tell makes telling of p's author through GitHub at now, and records what it left on p
-// and in the store, even with an error (see record.applied): a failure is p's problem, tried
-// again RetryAfter later unless trying again won't change it (ErrRefused). An empty
-// telling writes nothing, and clears the problem.
+// and in the store, even with an error (see record.applied): a failure is p's problem,
+// tried again RetryAfter later, and longer after each failure in a row (retryWait), unless
+// trying again won't change it (ErrRefused). An empty telling writes nothing, and clears
+// the problem. s.tellMu is held.
 func (s *Service) tell(ctx context.Context, p *record, telling Telling, now time.Time) error {
 	var (
 		told Told
@@ -219,11 +227,15 @@ func (s *Service) tell(ctx context.Context, p *record, telling Telling, now time
 		o.written = telling.Section
 	}
 
+	switch {
+	case err == nil, errors.Is(err, ErrRefused):
+		delete(s.failures, p.SessionID)
+	default:
+		o.retryAt = now.Add(s.retryWait(p.SessionID))
+	}
+
 	if err != nil {
 		o.problem = uierr.Message(err)
-		if !errors.Is(err, ErrRefused) {
-			o.retryAt = now.Add(RetryAfter)
-		}
 	}
 
 	if storeErr := s.store.told(ctx, p.SessionID, *p, o); storeErr != nil {
@@ -233,6 +245,16 @@ func (s *Service) tell(ctx context.Context, p *record, telling Telling, now time
 	*p = p.applied(o)
 
 	return err
+}
+
+// retryWait counts one more failure in a row of the writes of the pass with id, and returns
+// how long until it is tried again: RetryAfter after the first, twice as long after each
+// one after it, at most RetryAtMost. s.tellMu is held.
+func (s *Service) retryWait(id string) time.Duration {
+	n := s.failures[id]
+	s.failures[id] = n + 1
+
+	return min(RetryAfter<<min(n, 16), RetryAtMost)
 }
 
 // Record records on s a pass its launch just started, stops following the older passes on
@@ -409,8 +431,9 @@ const maxResumes = 16
 
 // readList reads the list p's agent last showed, when due (see readDue), and stores it
 // when it changed, reporting whether it did. again asks for the read whatever the start of
-// the message shows. A message read in part, as when the agent's files couldn't be read, is
-// left for the next look.
+// the message shows, as for a last message with words above its list. A message read in
+// part, when the agent's files couldn't be read, is left for the next look; a long one is
+// read whole (Sessions.LastWords).
 func (s *Service) readList(ctx context.Context, p *record, sess Session, again bool, now time.Time) bool {
 	if !readDue(*p, sess, again, now) {
 		return false
@@ -449,14 +472,18 @@ func (s *Service) readList(ctx context.Context, p *record, sess Session, again b
 	return true
 }
 
-// readDue reports whether p's session's last message is worth reading in full: its start
-// shows a list, and that start changed since the last read, again holds, or a minute passed
-// while it works, since an issue ticked past the start changes nothing the watcher keeps.
-// again holds once the session stopped working, and on the first look at p since the app
-// started: the agent may have gone on while the app was closed, and a newer build may read
-// the same list differently.
+// readDue reports whether p's session's last message is worth reading in full: when again
+// holds and the session doesn't work, whatever the message shows, since an agent may end
+// with words above its list; else when its start shows a list, and that start changed since
+// the last read, again holds, or a minute passed while it works, since an issue ticked past
+// the start changes nothing the watcher keeps. again holds once the session stopped
+// working, and on the first look at p since the app started: the agent may have gone on
+// while the app was closed, and a newer build may read the same list differently. Each is
+// one read of the agent's own files, never of GitHub.
 func readDue(p record, sess Session, again bool, now time.Time) bool {
 	switch {
+	case again && !sess.Working:
+		return true
 	case !fixlist.StartsList(sess.LastMessage):
 		return false
 	case sess.LastMessage != p.SeenMessage, again, p.ReadAt.IsZero():
@@ -496,7 +523,9 @@ func (s *Service) followPush(ctx context.Context, p *record) bool {
 // pushed reports whether every commit p's agent made is on the pull request's branch on
 // GitHub: the folder its session runs in is at another commit than the launch started at,
 // and the pull request's head, as the inbox last read it, is that commit or has it as an
-// ancestor. It reports known false when the folder can't be read.
+// ancestor. It reports known false when the folder can't be read, or git can't tell, as
+// when someone pushed to the branch after the agent and the clone hasn't fetched that
+// head: the fixes stay as pushed, or not, as the last look found them.
 func (s *Service) pushed(ctx context.Context, p record) (pushed, known bool) {
 	if p.Worktree == "" {
 		return false, false
@@ -521,8 +550,11 @@ func (s *Service) pushed(ctx context.Context, p record) (pushed, known bool) {
 	}
 
 	ok, err := s.git.IsAncestor(ctx, p.Worktree, head, pr)
+	if err != nil {
+		return false, false
+	}
 
-	return err == nil && ok, true
+	return ok, true
 }
 
 // ended records that p's session ended, once, and stops following p CloseAfter later, when

@@ -26,8 +26,10 @@ the GitHub writes share one spelling of each marker, each an HTML comment GitHub
 - `Parse` reads the issues under the last marker: lines of a task list (`- [ ] issue`, `- [x]
   issue (abc1234)`, any bullet or number), blank lines between them allowed, through a code fence,
   until the first other line; a trailing 7 to 40 hex digits in parentheses, brackets, or backticks
-  is the issue's `Commit`, lower-cased; "— for the author: why" (an em or en dash, or one or two
-  hyphens) marks `ForAuthor`, and a rating after it ("— for the author, blocking: why", or in
+  is a ticked issue's `Commit`, lower-cased, and an unticked issue, which names no commit, keeps
+  a number in brackets at its end, as "(10485760)", in its text; "— for the author: why" (an em
+  or en dash, or one or two hyphens) marks `ForAuthor`, and a rating after it ("— for the author,
+  blocking: why", or in
   parentheses) its `Severity`: `blocking` for blocking or blocker, `minor` for minor and the words
   agents use for it (non-blocking, nice to have, optional, nit), none without one, as a list from
   before the Review & fix prompt asked for ratings. The rating is taken out of the text, so the
@@ -96,20 +98,25 @@ session ended. Each pass, in `Service.followPass`:
    hands the pass to the newest session that resumed it (`Sessions.ResumedBy`, the sessions'
    `GetResumedBy`, which covers the app's Resume and a resume the watcher found outside the app),
    whose ID becomes the pass's `follow_id`.
-2. Its list, read in full (`Sessions.LastWords`, the agent's own files on this Mac) only when the
-   start the watcher keeps shows a list and that start changed since the last read, the session
-   stopped working, a minute passed while it works (an issue ticked past the start changes
-   nothing the watcher keeps), or the Follower looks at the pass for the first time since the app
-   started (the agent may have gone on while the app was closed, and a newer build may read the
-   same list differently, as when an issue's length cap changes). A message read in part is
-   left for the next look, and a list that changed is stored with what was read and when.
+2. Its list, read in full (`Sessions.LastWords`, the agent's own files on this Mac, which core
+   reads whole through `sessions.WholeWords`, never cut to the window's 20,000 runes, so a list
+   at the start of a long message is read all the same) only when the start the watcher keeps
+   shows a list and that start changed since the last read, or a minute passed while it works
+   (an issue ticked past the start changes nothing the watcher keeps); or, whatever the start
+   shows, as for an agent that ends with words above its list, once the session stopped working,
+   or when the Follower looks for the first time since the app started at a pass whose session
+   doesn't work (the agent may have gone on while the app was closed, and a newer build may read
+   the same list differently, as when an issue's length cap changes). A message read in part,
+   the ledger's start when the agent's files can't be read, is left for the next look, and a
+   list that changed is stored with what was read and when.
 3. Whether its fixes are pushed, when the pull request was read again, the list changed, the
    session stopped working, or on that first look: the folder's head (`Git.Head`, gitread's
    allowlist) differs from the head the launch started at, and the pull request's head as the
    inbox last read it (`Pulls.Head`) is that commit or has it as an ancestor (`Git.IsAncestor`).
    Nothing here asks GitHub: the push watch has the inbox read the pull request again once the
    branch moves. A folder that can't be read, as once its worktree is cleaned up, leaves what was
-   known.
+   known, and so does a head git can't compare, as one someone pushed after the agent that the
+   clone hasn't fetched.
 4. A session that ended is recorded once, and its pass closed a day later when nothing resumed it.
 5. A telling of the author due on its own (`record.dueTell`, below).
 
@@ -153,7 +160,9 @@ fix, or only the author's to decide, and nothing to add to the description, writ
 the user's own review says the rest. A click (`record.clicked`) tells what hasn't
 been told, the comment and, once there is one, the checklist, and a pass told by a click keeps
 its section from then on as one told at launch. A failed telling stores its
-problem: tried again `RetryAfter` (a minute) later on its own, whatever the session does, unless
+problem: tried again `RetryAfter` (a minute) later on its own, whatever the session does, twice
+as long after each failure in a row, at most `RetryAtMost` (half an hour), a count kept in
+memory (`failures`) and cleared by a write that succeeds or is refused, unless
 it wraps `ErrRefused` (a pull request closed or gone, a description the user can't edit or that
 would be too long, a write GitHub refused for what it is, `github.IsRefused`), which only a click
 tries again (`retry_at` NULL). One telling runs at a time (`tellMu`), each reading its pass fresh

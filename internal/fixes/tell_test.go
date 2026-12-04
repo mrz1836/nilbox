@@ -521,6 +521,57 @@ func TestAFailedTellingIsTriedAgainAMinuteLater(t *testing.T) {
 	})
 }
 
+func TestATellingThatKeepsFailingBacksOff(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		r, gh := tellRig(t)
+		down := func(Telling) (Told, error) { return Told{}, uierr.New("GitHub is down.", errFake) }
+		gh.answerWith(down)
+		r.sessions.set(testSession, Session{Working: true}, "")
+		r.run(t)
+		r.record(t, toldAtLaunch())
+		require.Len(t, gh.all(), 1, "the comment, as the pass starts")
+
+		// Each failure in a row doubles the wait, up to RetryAtMost.
+		tries := 1
+
+		for _, wait := range []time.Duration{
+			RetryAfter, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, RetryAtMost, RetryAtMost,
+		} {
+			time.Sleep(wait - time.Second)
+			synctest.Wait()
+			require.Len(t, gh.all(), tries, "not tried again before %s", wait)
+
+			time.Sleep(time.Second)
+			synctest.Wait()
+
+			tries++
+			require.Len(t, gh.all(), tries, "tried again %s on", wait)
+		}
+
+		// A try that succeeds clears the count, so the next failure waits RetryAfter again.
+		gh.answerWith(nil)
+		time.Sleep(RetryAtMost)
+		synctest.Wait()
+
+		tries++
+		require.Len(t, gh.all(), tries, "the comment is posted")
+
+		gh.answerWith(down)
+		r.say(t, true, foundList())
+
+		tries++
+		require.Len(t, gh.all(), tries, "the checklist's first write fails")
+
+		gh.answerWith(nil)
+		time.Sleep(RetryAfter)
+		synctest.Wait()
+		require.Len(t, gh.all(), tries+1, "tried again a minute on, as a first failure")
+		assert.True(t, r.pass(t, testSession).Notice.InBody)
+	})
+}
+
 func TestARefusedTellingWaitsForAClick(t *testing.T) {
 	t.Parallel()
 

@@ -117,12 +117,13 @@ func (f *fakePulls) set(head string) {
 	f.heads[testItem] = head
 }
 
-// fakeGit is the commits checked out in each folder, and which commits have which as
-// ancestors.
+// fakeGit is the commits checked out in each folder, which commits have which as
+// ancestors, and the commits the clone hasn't fetched, which git can't compare.
 type fakeGit struct {
 	mu        sync.Mutex
 	heads     map[string]string
 	ancestors map[[2]string]bool
+	missing   map[string]bool
 }
 
 // Head returns the commit checked out in dir, refusing a folder that's gone.
@@ -137,10 +138,15 @@ func (f *fakeGit) Head(_ context.Context, dir string) (string, error) {
 	return "", errFake
 }
 
-// IsAncestor reports whether oid is of or one of its ancestors.
+// IsAncestor reports whether oid is of or one of its ancestors, refusing a commit the clone
+// hasn't fetched, as git does.
 func (f *fakeGit) IsAncestor(_ context.Context, _, oid, of string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	if f.missing[oid] || f.missing[of] {
+		return false, errFake
+	}
 
 	return oid == of || f.ancestors[[2]string{oid, of}], nil
 }
@@ -172,7 +178,8 @@ func newRig(t *testing.T) *rig {
 
 	r := &rig{
 		store: NewStore(testutil.DB(t)), sessions: newFakeSessions(), pulls: &fakePulls{heads: map[int64]string{}},
-		git: &fakeGit{heads: map[string]string{}, ancestors: map[[2]string]bool{}}, events: &testutil.Events{},
+		git:    &fakeGit{heads: map[string]string{}, ancestors: map[[2]string]bool{}, missing: map[string]bool{}},
+		events: &testutil.Events{},
 	}
 
 	r.svc = NewService(Config{Store: r.store, Sessions: r.sessions, Pulls: r.pulls, Git: r.git, Events: r.events})

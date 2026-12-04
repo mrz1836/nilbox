@@ -56,9 +56,12 @@ const (
 	KeepClosed  = 30 * 24 * time.Hour
 	KeepPerItem = 20
 
-	// RetryAfter is how long after a write to GitHub failed the app tries it again on its
-	// own, unless trying again won't change it (ErrRefused).
-	RetryAfter = time.Minute
+	// RetryAfter is how long after a write to GitHub failed the app first tries it again on
+	// its own, unless trying again won't change it (ErrRefused). Each failure in a row after
+	// that doubles the wait, up to RetryAtMost, so a GitHub that keeps failing, as in an
+	// outage, is asked a few times an hour rather than every minute.
+	RetryAfter  = time.Minute
+	RetryAtMost = 30 * time.Minute
 
 	// WriteEvery is the least time between two writes of a pass's section.
 	WriteEvery = time.Minute

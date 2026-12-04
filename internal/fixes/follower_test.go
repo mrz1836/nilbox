@@ -116,6 +116,38 @@ func TestAPassFollowsTheListItsAgentShows(t *testing.T) {
 	})
 }
 
+func TestAListUnderWordsIsReadOnceTheSessionStops(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		found := listMessage("- [ ] One", "- [ ] Two")
+		r.sessions.set(testSession, Session{Working: true, LastMessage: found}, found)
+		r.run(t)
+		r.record(t, started(time.Now()))
+		require.Equal(t, 2, r.pass(t, testSession).Total)
+
+		final := "All done, and pushed.\n\n" + listMessage("- [x] One (1a2b3c4)", "- [x] Two (5e6f7a8)")
+		r.sessions.set(testSession, Session{Working: true, LastMessage: final}, final)
+		time.Sleep(ReadEvery)
+		synctest.Wait()
+		assert.Zero(t, r.pass(t, testSession).Fixed, "while the agent works, a message that doesn't start with a list isn't read")
+
+		r.sessions.set(testSession, Session{LastMessage: final}, final)
+		r.follower.Wake()
+		synctest.Wait()
+		assert.Equal(t, 2, r.pass(t, testSession).Fixed, "once it stops, its last message is read whatever it starts with")
+
+		// The app closes, and the agent, resumed meanwhile, fixes one more and stops.
+		r.quit()
+
+		more := "Pushed one more.\n\n" + listMessage("- [x] One (1a2b3c4)", "- [x] Two (5e6f7a8)", "- [x] Three (9b0c1d2)")
+		r.sessions.set(testSession, Session{LastMessage: more}, more)
+		r.restart(t)
+		assert.Equal(t, 3, r.pass(t, testSession).Fixed, "the first look after a restart reads it whatever it starts with")
+	})
+}
+
 func TestAPassSkipsAMessageReadInPart(t *testing.T) {
 	t.Parallel()
 
@@ -233,6 +265,14 @@ func TestAPassKnowsOnceItsFixesArePushed(t *testing.T) {
 		r.follower.ItemsChanged([]int64{testItem})
 		synctest.Wait()
 		assert.True(t, r.pass(t, testSession).Pushed, "someone pushed on top of it")
+
+		r.git.mu.Lock()
+		r.git.missing["4444444444444444444444444444444444444444"] = true
+		r.git.mu.Unlock()
+		r.pulls.set("4444444444444444444444444444444444444444")
+		r.follower.ItemsChanged([]int64{testItem})
+		synctest.Wait()
+		assert.True(t, r.pass(t, testSession).Pushed, "a head pushed since, which the clone hasn't fetched, leaves what was known")
 
 		r.git.setHead("")
 		r.pulls.set(launchHead)

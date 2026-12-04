@@ -215,14 +215,16 @@ func readItems(lines []string) []Item {
 	return items
 }
 
-// parseItem reads one issue from its box's state and its text: the commit named at its
-// end, and what the agent left for the author, rated or not, the rating taken out of the
-// text. It reports false for an issue with no text.
+// parseItem reads one issue from its box's state and its text: the commit named at the end
+// of a ticked one, as the prompt has the agent write it, and what the agent left for the
+// author, rated or not, the rating taken out of the text. An unticked issue names no
+// commit, so a number in brackets at its end, as "(10485760)", stays its text. It reports
+// false for an issue with no text.
 func parseItem(done bool, raw string) (Item, bool) {
 	text := textutil.OneLine(raw)
 	it := Item{Done: done}
 
-	if m := commitPattern.FindStringSubmatchIndex(text); m != nil {
+	if m := commitPattern.FindStringSubmatchIndex(text); done && m != nil {
 		at := 2 // the commit in parentheses or brackets, else the one in backticks alone
 		if m[at] < 0 {
 			at = 4

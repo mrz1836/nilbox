@@ -89,8 +89,16 @@ func TestParse(t *testing.T) {
 		},
 		{
 			name:    "a box with no text is no issue",
-			message: message("- [ ] (1a2b3c4)", "- [ ] Real"),
+			message: message("- [x] (1a2b3c4)", "- [ ] Real"),
 			want:    List{Found: true, Items: []Item{{Text: "Real"}}},
+		},
+		{
+			name:    "only a ticked issue names a commit, so an unticked one keeps a number at its end",
+			message: message("- [ ] Upload limit is wrong (10485760)", "- [x] Raise the upload limit (10485760) (1a2b3c4)"),
+			want: List{Found: true, Items: []Item{
+				{Text: "Upload limit is wrong (10485760)"},
+				{Text: "Raise the upload limit (10485760)", Done: true, Commit: "1a2b3c4"},
+			}},
 		},
 		{
 			name: "rated for the author, as the prompt asks and as agents vary it, the rating out of the text",

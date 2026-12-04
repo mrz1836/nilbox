@@ -39,6 +39,21 @@ type WordsReader interface {
 // agent's files can't be read, it returns the start the ledger keeps, marked Partial; a
 // session that said nothing has empty Words.
 func (s *Service) LastWords(ctx context.Context, id string) (Words, error) {
+	return s.lastWords(ctx, id, MaxWordsRunes)
+}
+
+// WholeWords returns what the session with id last said as LastWords does, never cut to
+// MaxWordsRunes, for a reader that parses the message rather than shows it, as the fix
+// passes' follower does: Partial then reports only the ledger's start, when the agent's
+// files can't be read. It is a function rather than a method, so the window, which binds
+// s's methods, never gets a message of any length.
+func WholeWords(ctx context.Context, s *Service, id string) (Words, error) {
+	return s.lastWords(ctx, id, 0)
+}
+
+// lastWords returns what the session with id last said, cut to limit runes when limit is
+// above zero (see LastWords).
+func (s *Service) lastWords(ctx context.Context, id string, limit int) (Words, error) {
 	r, err := s.store.Get(ctx, id)
 	if err != nil {
 		return Words{}, fmt.Errorf("read the session: %w", err)
@@ -47,7 +62,7 @@ func (s *Service) LastWords(ctx context.Context, id string) (Words, error) {
 	if reader := s.words[r.Agent]; reader != nil && r.AgentSessionID != "" {
 		text, readErr := reader.LastWords(ctx, r)
 		if text = strings.TrimSpace(text); readErr == nil && text != "" {
-			return clipWords(text), nil
+			return clipWords(text, limit), nil
 		}
 
 		if readErr != nil && !errors.Is(readErr, ErrNoWords) {
@@ -58,13 +73,13 @@ func (s *Service) LastWords(ctx context.Context, id string) (Words, error) {
 	return Words{Text: r.LastMessage, Partial: r.LastMessage != ""}, nil
 }
 
-// clipWords returns text as Words, cut to MaxWordsRunes.
-func clipWords(text string) Words {
-	if utf8.RuneCountInString(text) <= MaxWordsRunes {
+// clipWords returns text as Words, cut to limit runes when limit is above zero.
+func clipWords(text string, limit int) Words {
+	if limit <= 0 || utf8.RuneCountInString(text) <= limit {
 		return Words{Text: text}
 	}
 
-	return Words{Text: textutil.Clip(text, MaxWordsRunes), Partial: true}
+	return Words{Text: textutil.Clip(text, limit), Partial: true}
 }
 
 // wordsReaders returns the readers in cfg, by agent, leaving out nil ones.
