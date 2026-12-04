@@ -494,11 +494,12 @@ The banner and the Fix tab say what Nilbox told the author, with **View your com
 that didn't ask offers **Tell the author** in the banner until the agent is done, which tells them
 now, and keeps the checklist from then on as one that asked; once the agent is done, your review
 tells them. While **Confirm before posting to GitHub** is on, the click asks first, showing your
-**Fix started** comment exactly as it posts and saying when it adds the checklist to the
-description. A write that failed shows why in the banner, with **Try again**, and is tried again
-a minute later on its own, then less often while it keeps failing, at most every half hour,
-unless GitHub refused it for what it is (you can't edit the description, or the pull request
-closed), which only **Try again** tries again.
+**Fix started** comment exactly as it posts and saying what it adds to the description, the
+checklist or what the description should add or correct, if anything. A write that failed shows
+why in the banner, with **Try again**, and is tried again a minute later on its own, then less
+often while it keeps failing, at most every half hour, unless GitHub refused it for what it is
+(you can't edit the description, or the pull request closed), which only **Try again** tries
+again.
 Telling costs the comment, and one GraphQL point to read the description right before each of its
 edits, so about five points and requests a pass; the budget gauge counts them as **Fixes**. The
 card stays read through Nilbox's own writes, and a snoozed pull request doesn't wake for its

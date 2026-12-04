@@ -3526,6 +3526,7 @@ export function fixPass(overrides: Partial<FixPass> = {}): FixPass {
     tell: 'ask',
     notice: { state: '', commentUrl: '', inBody: false, problem: '' },
     canTell: true,
+    click: { comment: true, section: 'add' },
     open: true,
     launchedAt: '2026-06-15T09:00:00Z',
     endedAt: '',

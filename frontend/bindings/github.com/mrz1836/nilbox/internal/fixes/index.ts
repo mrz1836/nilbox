@@ -8,10 +8,12 @@ export {
 
 export {
     NoticeState,
+    SectionWrite,
     Tell
 } from "./models.js";
 
 export type {
+    Click,
     Notice,
     Pass
 } from "./models.js";

@@ -159,7 +159,9 @@ section would change, at most once every `WriteEvery` (a minute). A review that 
 fix, or only the author's to decide, and nothing to add to the description, writes no section:
 the user's own review says the rest. A click (`record.clicked`) tells what hasn't
 been told, the comment and, once there is one, the checklist, and a pass told by a click keeps
-its section from then on as one told at launch. A failed telling stores its
+its section from then on as one told at launch. Each pass carries what a click writes now
+(`Pass.Click`, from `record.clicked`: the comment, and the section added or updated, or
+neither), which the window's question before the click words. A failed telling stores its
 problem: tried again `RetryAfter` (a minute) later on its own, whatever the session does, twice
 as long after each failure in a row, at most `RetryAtMost` (half an hour), a count kept in
 memory (`failures`) and cleared by a write that succeeds or is refused, unless

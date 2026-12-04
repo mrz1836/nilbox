@@ -19,7 +19,29 @@ const toldNotice = { state: 'told' as const, commentUrl, inBody: true, problem: 
 
 // told is the fixture's pass once the author was told.
 function told(overrides: Partial<FixPass> = {}): FixPass {
-  return fixPass({ notice: toldNotice, canTell: false, ...overrides })
+  return fixPass({ notice: toldNotice, canTell: false, click: { comment: false, section: '' }, ...overrides })
+}
+
+// reviewing is a pass whose agent listed nothing yet: a click posts the comment alone.
+function reviewing(): FixPass {
+  return fixPass({
+    listed: false,
+    items: [],
+    fixed: 0,
+    total: 0,
+    forAuthor: 0,
+    text: '',
+    click: { comment: true, section: '' },
+  })
+}
+
+// commented is the fixture's pass once its comment posted, the last write failing for
+// problem, if any: a click adds the checklist alone.
+function commented(problem = ''): FixPass {
+  return fixPass({
+    notice: { state: 'told', commentUrl, inBody: false, problem },
+    click: { comment: false, section: 'add' },
+  })
 }
 
 // unrated is a pass done as a list from before the ratings leaves it: one issue fixed and
@@ -125,7 +147,7 @@ describe('FixBanner', () => {
   })
 
   it('says the agent is at it while it works, and offers to tell the author it’s under way', async () => {
-    const { region } = banner(fixPass({ listed: false, items: [], fixed: 0, total: 0, forAuthor: 0, text: '' }), {
+    const { region } = banner(reviewing(), {
       working: true,
     })
 
@@ -141,7 +163,7 @@ describe('FixBanner', () => {
   it('asks before telling the author, showing the comment it posts, while asking is on', async () => {
     platform.reviewReplies.mockResolvedValue(replyList({ fixStarted: 41 }))
     platform.fillReply.mockResolvedValue('Hi @octo-other, I’m reviewing this now.')
-    const listing = fixPass({ listed: false, items: [], fixed: 0, total: 0, forAuthor: 0, text: '' })
+    const listing = reviewing()
     const { region } = banner(listing, { working: true, confirm: true })
 
     await userEvent.click(region.getByRole('button', { name: 'Tell the author' }))
@@ -166,7 +188,7 @@ describe('FixBanner', () => {
   })
 
   it('says what telling adds once the comment is posted, or with no reply to post', async () => {
-    const { region } = banner(fixPass({ notice: { state: 'told', commentUrl, inBody: false, problem: '' } }), {
+    const { region } = banner(commented(), {
       confirm: true,
     })
 
@@ -194,6 +216,56 @@ describe('FixBanner', () => {
     ).toBeInTheDocument()
   })
 
+  it('claims no checklist when all the agent lists is the author’s to decide', async () => {
+    platform.reviewReplies.mockResolvedValue(replyList({ fixStarted: 41 }))
+    platform.fillReply.mockResolvedValue('Hi @octo-other, I’m reviewing this now.')
+    const authorOnly = fixPass({
+      items: [
+        {
+          text: 'Rename the API — for the author: it breaks callers',
+          done: false,
+          commit: '',
+          forAuthor: true,
+          severity: '',
+        },
+      ],
+      fixed: 0,
+      total: 1,
+      click: { comment: true, section: '' },
+    })
+    const { region } = banner(authorOnly, { working: true, confirm: true })
+    const button = region.getByRole('button', { name: 'Tell the author' })
+
+    expect(button).toHaveAttribute('title', 'Comments that you’re reviewing')
+    await userEvent.click(button)
+    expect(
+      within(await screen.findByRole('dialog', { name: 'Tell the author on #7?' })).getByText(
+        'This posts the comment below on acme-org/example-repo#7, saying you’re reviewing it.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('says a click adds what the description should say, with nothing to fix and no reply chosen', async () => {
+    const amending = fixPass({
+      items: [],
+      fixed: 0,
+      total: 0,
+      forAuthor: 0,
+      nothing: true,
+      text: 'Nothing to fix.\n',
+      amendments: ['The bugs it lists are fixed by later commits.'],
+    })
+    const { region } = banner(amending, { working: true, confirm: true })
+
+    await userEvent.click(region.getByRole('button', { name: 'Tell the author' }))
+
+    expect(
+      await screen.findByText(
+        'You chose no Fix started reply, so no comment is posted; this adds what the description should add or correct to the end of the description of acme-org/example-repo#7, under the author’s own text.',
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('says when the agent stopped with an issue still to fix, and offers to tell the author', async () => {
     const { region } = banner(fixPass())
 
@@ -208,7 +280,7 @@ describe('FixBanner', () => {
   })
 
   it('offers the checklist alone once the comment is posted', () => {
-    const { region } = banner(fixPass({ notice: { state: 'told', commentUrl, inBody: false, problem: '' } }))
+    const { region } = banner(commented())
 
     expect(region.getByRole('button', { name: 'Add the checklist' })).toHaveAttribute(
       'title',
@@ -222,7 +294,7 @@ describe('FixBanner', () => {
 
   it('shows a failed write, with a way to try again that says what it writes', async () => {
     const problem = 'Your account can’t edit the description of acme-org/example-repo#7.'
-    const { region } = banner(fixPass({ notice: { state: 'told', commentUrl, inBody: false, problem } }))
+    const { region } = banner(commented(problem))
 
     expect(region.getByText(`Couldn’t tell the author: ${problem}`)).toBeInTheDocument()
 
@@ -235,7 +307,7 @@ describe('FixBanner', () => {
 
   it('shows a click GitHub refused', async () => {
     platform.tellFixAuthor.mockRejectedValue(new Error('GitHub could not be reached.'))
-    const { region } = banner(fixPass({ listed: false, items: [], fixed: 0, total: 0, forAuthor: 0 }), {
+    const { region } = banner(reviewing(), {
       working: true,
     })
 

@@ -131,6 +131,21 @@ const (
 	NoticeStopped NoticeState = "stopped"
 )
 
+// SectionWrite is what a telling does to the app's section of the description.
+type SectionWrite string
+
+// What a telling does to the section.
+const (
+	// SectionWriteNone leaves the description as it is.
+	SectionWriteNone SectionWrite = ""
+
+	// SectionWriteAdd adds the section after the author's text: the pass's first write.
+	SectionWriteAdd SectionWrite = "add"
+
+	// SectionWriteUpdate writes the section over the one the description holds.
+	SectionWriteUpdate SectionWrite = "update"
+)
+
 // Started is a fix pass whose launch started, as the launcher records it. Every field is a
 // plain value.
 type Started struct {
@@ -220,6 +235,10 @@ type Pass struct {
 	Notice  Notice `json:"notice"`
 	CanTell bool   `json:"canTell"`
 
+	// Click is what a click telling the author writes now, as TellAuthor would, so the
+	// window's question before it says exactly that.
+	Click Click `json:"click"`
+
 	// Open reports a pass the app still follows.
 	Open bool `json:"open"`
 
@@ -227,6 +246,16 @@ type Pass struct {
 	// 3339.
 	LaunchedAt string `json:"launchedAt"`
 	EndedAt    string `json:"endedAt"`
+}
+
+// Click is what a click telling a pass's author (Service.TellAuthor) writes on GitHub now.
+type Click struct {
+	// Comment reports that it posts the comment, filled in from the user's fix-started
+	// reply, when they chose one.
+	Comment bool `json:"comment"`
+
+	// Section is what it does to the app's section of the description.
+	Section SectionWrite `json:"section"`
 }
 
 // Notice is what the app has told a pass's pull request's author on GitHub.

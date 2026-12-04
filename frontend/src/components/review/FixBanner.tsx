@@ -39,16 +39,45 @@ export interface FixBannerProps {
   confirm?: boolean
 }
 
-// tellTitle says what telling the author writes now: the checklist alone once the comment is
-// posted, else the comment, with the checklist once the agent listed what it found.
-function tellTitle(pass: FixPass): string {
-  if (pass.notice.commentUrl !== '') {
-    return 'Adds the checklist to the end of the description'
+// sectionWhat names what the app's section of the description holds once a click writes
+// it: the checklist, once the agent listed something to fix, and what the description should
+// add or correct, once it wrote any.
+function sectionWhat(pass: FixPass): string {
+  const checklist = pass.items.some((it) => !it.forAuthor)
+  const amends = pass.amendments.length > 0
+
+  if (checklist && amends) {
+    return 'the checklist and what the description should add or correct'
   }
 
-  return pass.listed
-    ? 'Comments that you’re reviewing, and adds the checklist to the end of the description'
-    : 'Comments that you’re reviewing'
+  return checklist ? 'the checklist' : 'what the description should add or correct'
+}
+
+// sectionDoes says what a click does to the section, after "adds" or "updates", or '' for
+// nothing: added after the author's text, or written over the one there.
+function sectionDoes(pass: FixPass, where: string): string {
+  switch (pass.click.section) {
+    case 'add':
+      return `adds ${sectionWhat(pass)} to the end of ${where}`
+    case 'update':
+      return `updates ${sectionWhat(pass)} at the end of ${where}`
+    default:
+      return ''
+  }
+}
+
+// tellTitle says what telling the author writes now, as the pass says a click does
+// (FixPass.click): the comment, the section, both, or neither.
+function tellTitle(pass: FixPass): string {
+  const section = sectionDoes(pass, 'the description')
+
+  if (pass.click.comment) {
+    return section === '' ? 'Comments that you’re reviewing' : `Comments that you’re reviewing, and ${section}`
+  }
+
+  return section === ''
+    ? 'Clears the failed try: nothing is left to write'
+    : section.charAt(0).toUpperCase() + section.slice(1)
 }
 
 // fixStartedText is the comment telling the author posts on the pull request with itemId: the
@@ -66,25 +95,33 @@ async function fixStartedText(itemId: number): Promise<string> {
   return filled.ok ? filled.data : ''
 }
 
-// tellDoes says what telling the author does on GitHub now: the comment it posts, text, or
-// none, and the checklist it adds to the description once the agent listed something.
+// tellDoes says what telling the author does on GitHub now, as the pass says a click does
+// (FixPass.click): the comment it posts, text, or none when the user chose no Fix started
+// reply, and what it does to the section, added under the author's own text or updated.
 function tellDoes(pass: FixPass, text: string): string {
   const where = `${pass.repo}#${String(pass.number)}`
-  const checklist = pass.listed && !pass.nothing
+  const noReply = pass.click.comment && text.trim() === ''
+  const under = pass.click.section === 'add' ? ', under the author’s own text' : ''
 
-  if (pass.notice.commentUrl !== '') {
-    return `This adds the checklist to the end of the description of ${where}, under the author’s own text.`
+  if (pass.click.comment && !noReply) {
+    const section = sectionDoes(pass, 'its description')
+
+    return section === ''
+      ? `This posts the comment below on ${where}, saying you’re reviewing it.`
+      : `This posts the comment below on ${where}, saying you’re reviewing it, and ${section}${under}.`
   }
 
-  if (text.trim() === '') {
-    return checklist
-      ? `You chose no Fix started reply, so no comment is posted; this adds the checklist to the end of the description of ${where}, under the author’s own text.`
-      : `You chose no Fix started reply, so nothing is posted on ${where}.`
+  const section = sectionDoes(pass, `the description of ${where}`)
+
+  if (section === '') {
+    return noReply
+      ? `You chose no Fix started reply, so nothing is posted on ${where}.`
+      : `Nothing is left to write on ${where}: this clears the failed try.`
   }
 
-  return checklist
-    ? `This posts the comment below on ${where}, saying you’re reviewing it, and adds the checklist to the end of its description, under the author’s own text.`
-    : `This posts the comment below on ${where}, saying you’re reviewing it.`
+  return noReply
+    ? `You chose no Fix started reply, so no comment is posted; this ${section}${under}.`
+    : `This ${section}${under}.`
 }
 
 // FixBanner says where a fix pass on the pull request stands and what to do next, above the
@@ -133,7 +170,7 @@ export function FixBanner({
     }
 
     void (async () => {
-      setAsking(pass.notice.commentUrl !== '' ? '' : await fixStartedText(pass.itemId))
+      setAsking(pass.click.comment ? await fixStartedText(pass.itemId) : '')
     })()
   }
 

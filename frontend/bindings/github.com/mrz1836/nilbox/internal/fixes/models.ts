@@ -6,6 +6,22 @@
 import * as fixlist$0 from "../fixlist/models.js";
 
 /**
+ * Click is what a click telling a pass's author (Service.TellAuthor) writes on GitHub now.
+ */
+export interface Click {
+    /**
+     * Comment reports that it posts the comment, filled in from the user's fix-started
+     * reply, when they chose one.
+     */
+    "comment": boolean;
+
+    /**
+     * Section is what it does to the app's section of the description.
+     */
+    "section": SectionWrite;
+}
+
+/**
  * Notice is what the app has told a pass's pull request's author on GitHub.
  */
 export interface Notice {
@@ -122,6 +138,12 @@ export interface Pass {
     "canTell": boolean;
 
     /**
+     * Click is what a click telling the author writes now, as TellAuthor would, so the
+     * window's question before it says exactly that.
+     */
+    "click": Click;
+
+    /**
      * Open reports a pass the app still follows.
      */
     "open": boolean;
@@ -133,6 +155,33 @@ export interface Pass {
     "launchedAt": string;
     "endedAt": string;
 }
+
+/**
+ * SectionWrite is what a telling does to the app's section of the description.
+ */
+export type SectionWrite = "" | "add" | "update";
+
+/**
+ * The values of SectionWrite, by the names of their Go constants.
+ */
+export const SectionWrite = {
+    /**
+     * What a telling does to the section.
+     *
+     * SectionWriteNone leaves the description as it is.
+     */
+    SectionWriteNone: "",
+
+    /**
+     * SectionWriteAdd adds the section after the author's text: the pass's first write.
+     */
+    SectionWriteAdd: "add",
+
+    /**
+     * SectionWriteUpdate writes the section over the one the description holds.
+     */
+    SectionWriteUpdate: "update",
+} as const;
 
 /**
  * Tell is how a pass may tell its pull request's author on GitHub.

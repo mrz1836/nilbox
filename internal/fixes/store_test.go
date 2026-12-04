@@ -29,7 +29,8 @@ func TestRecordStartsAPassAndClosesTheOlderOnItsPullRequest(t *testing.T) {
 	p := r.pass(t, testSession)
 	assert.Equal(t, Pass{
 		SessionID: testSession, FollowID: testSession, ItemID: testItem, Repo: "acme-org/example-repo", Number: 7,
-		Items: p.Items, Amendments: []string{}, Tell: TellAsk, CanTell: true, Open: true, LaunchedAt: "2026-12-01T09:00:00Z",
+		Items: p.Items, Amendments: []string{}, Tell: TellAsk, CanTell: true, Click: Click{Comment: true}, Open: true,
+		LaunchedAt: "2026-12-01T09:00:00Z",
 	}, p, "a click may say the review is under way at once")
 
 	later := started(at().Add(time.Hour))
@@ -106,6 +107,63 @@ func TestCanTellOnceTheCommentAndAChecklistAreDue(t *testing.T) {
 
 	require.NoError(t, r.store.setList(ctx, "s2", parseList("- [ ] One"), "", at()))
 	assert.True(t, r.pass(t, "s2").CanTell, "a checklist the description doesn't show yet")
+}
+
+// TestAClickSaysWhatItWrites checks that a pass tells the window what a click telling its
+// author writes now, as TellAuthor's telling (record.clicked) would, so the question asked
+// first says exactly that.
+func TestAClickSaysWhatItWrites(t *testing.T) {
+	t.Parallel()
+
+	toFix := []fixlist.Item{{Text: "One"}}
+	written := fixlist.RenderSection(fixlist.List{Found: true, Items: toFix}, false)
+	fixed := []fixlist.Item{{Text: "One", Done: true, Commit: "1a2b3c4"}}
+
+	tests := []struct {
+		name string
+		r    record
+		want Click
+	}{
+		{name: "the comment, before anything is listed", want: Click{Comment: true}},
+		{
+			name: "the comment, and the checklist after the author's text",
+			r:    record{Listed: listedItems, Items: toFix},
+			want: Click{Comment: true, Section: SectionWriteAdd},
+		},
+		{
+			name: "no checklist when all it lists is the author's to decide",
+			r:    record{Listed: listedItems, Items: []fixlist.Item{{Text: "Decide", ForAuthor: true}}},
+			want: Click{Comment: true},
+		},
+		{
+			name: "what the description should add, with nothing to fix",
+			r:    record{Listed: listedNothing, Items: []fixlist.Item{}, Amendments: []string{"It adds a flag"}, CommentID: 9},
+			want: Click{Section: SectionWriteAdd},
+		},
+		{
+			name: "no comment once the user chose no reply for it",
+			r:    record{CommentedAt: at()},
+			want: Click{},
+		},
+		{
+			name: "nothing once the description shows the checklist as it is",
+			r:    record{Listed: listedItems, Items: toFix, CommentID: 9, Section: SectionWritten, Written: written},
+			want: Click{},
+		},
+		{
+			name: "the checklist written over once it changed",
+			r:    record{Listed: listedItems, Items: fixed, Pushed: true, CommentID: 9, Section: SectionWritten, Written: written},
+			want: Click{Section: SectionWriteUpdate},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.r.click())
+		})
+	}
 }
 
 func TestPruneForgetsPassesLongClosed(t *testing.T) {

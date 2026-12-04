@@ -192,7 +192,7 @@ func (r record) pass() Pass {
 		Items: textutil.NonNil(r.Items), Amendments: textutil.NonNil(r.Amendments), Fixed: fixed, Total: total,
 		ForAuthor: forAuthor,
 		Listed:    list.Found, Nothing: list.Nothing(), Verdict: list.Verdict(), Pushed: r.Pushed, Text: list.Text(),
-		Tell: r.Tell, Notice: r.notice(), CanTell: r.canTell(), Open: r.ClosedAt.IsZero(),
+		Tell: r.Tell, Notice: r.notice(), CanTell: r.canTell(), Click: r.click(), Open: r.ClosedAt.IsZero(),
 		LaunchedAt: clock.Format(r.LaunchedAt), EndedAt: clock.Format(r.EndedAt),
 	}
 
@@ -201,6 +201,23 @@ func (r record) pass() Pass {
 	}
 
 	return p
+}
+
+// click is what a click telling r's author writes now (clicked), as the window says it.
+func (r record) click() Click {
+	t := r.clicked()
+	c := Click{Comment: t.Comment}
+
+	switch {
+	case t.Section == "":
+		c.Section = SectionWriteNone
+	case t.Append:
+		c.Section = SectionWriteAdd
+	default:
+		c.Section = SectionWriteUpdate
+	}
+
+	return c
 }
 
 // notice is what the author has been told.
