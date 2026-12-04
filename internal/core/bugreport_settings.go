@@ -158,6 +158,7 @@ func reviewingLine(s settings.Settings) string {
 
 	return pageLine("Reviewing", "merge method "+string(s.MergeMethod), "merge own past the rules "+onOff(s.BypassOwn),
 		nudge, "snooze after a nudge "+onOff(s.NudgeSnooze), "tell the author of a fix "+onOff(s.FixTellAuthor),
+		"confirm before posting "+onOff(s.ConfirmPosts),
 		fmt.Sprintf("ignored workflows %d", len(s.IgnoredWorkflows)),
 		fmt.Sprintf("auto-merge bots %s (%d)", onOff(s.MergeBotsOn), len(s.MergeBots)),
 		"conversation "+string(s.ConversationOrder)+" first")

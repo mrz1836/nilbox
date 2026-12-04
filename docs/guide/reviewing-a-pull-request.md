@@ -184,9 +184,14 @@ as on a Dependabot branch, opens its confirmation.
 Merge, Merge when ready (auto-merge), Approve & merge, and Approve & auto-merge open a confirmation
 with the merge methods the repository allows, the commit it merges, and any warnings to accept
 first: optional checks failing, or sensitive files of the danger level. **Cancel** is where the
-focus starts. Approve, Comment, Request changes, Update branch, Ask Dependabot to rebase, and
-Re-request my review are one click, but any action with a warning asks first, in a confirmation of
-its own with no merge methods. **Update branch** on a Dependabot pull request does: its confirmation
+focus starts. Approve, Comment, and Request changes ask too while **Settings → Reviewing → Posting
+→ Confirm before posting to GitHub** is on, as it is to start with: the question names the review
+(**Approve with notes on #7?**), says it goes to the pull request on GitHub at the commit you see,
+and shows its text exactly as it posts, with the line comments that go with it, and a merge's or
+a close's own question shows the text it posts first too. Turn it off and they are one click.
+Update branch, Ask Dependabot to rebase, and Re-request my review post nothing of yours and are one
+click, but any action with a warning asks first, in a confirmation of its own with no merge
+methods. **Update branch** on a Dependabot pull request does: its confirmation
 warns that Dependabot stops rebasing a pull request once someone else changes its branch, and that
 asking Dependabot to rebase keeps it managed, and it updates only once you tick **I've looked,
 update anyway**.
@@ -486,7 +491,9 @@ there yet.
 The banner and the Fix tab say what Nilbox told the author, with **View your comment**. A launch
 that didn't ask offers **Tell the author** in the banner until the agent is done, which tells them
 now, and keeps the checklist from then on as one that asked; once the agent is done, your review
-tells them. A write that failed shows why in the banner, with **Try
+tells them. While **Confirm before posting to GitHub** is on, the click asks first, showing your
+**Fix started** comment exactly as it posts and saying when it adds the checklist to the
+description. A write that failed shows why in the banner, with **Try
 again**, and is tried again a minute later on its own, unless GitHub refused it for what it is
 (you can't edit the description, or the pull request closed), which only **Try again** tries
 again.

@@ -6,7 +6,11 @@
 works out every action's offer and the one primary, and `Act` runs it again before any write. An
 offer with warnings asks first (`offers` sets `Offer.Confirm` for it), since `Act` refuses it unless
 the request accepts them; the window confirms a merge with its methods and any other action with
-none.
+none. While `settings.KeyConfirmPosts` (Settings → Reviewing → Confirm before posting to GitHub,
+on by default) is on, the window also asks before any offer that posts in the user's name, a
+review or one that posts the text first (`PostConfirmDialog`, which shows the text exactly as it
+goes), and a merge's or a close's own confirmation shows that text too; the sheets take it as
+their `confirmPosts`, from the host that opens them.
 
 Asking Dependabot to rebase is offered on every open Dependabot pull request, enabled once the sheet
 read it, for a user with push access, while the branch is behind or has conflicts; Update branch

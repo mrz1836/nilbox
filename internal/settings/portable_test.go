@@ -106,6 +106,7 @@ func customize(t *testing.T, svc *Service, db *sql.DB, home string) string {
 		func() (Settings, error) { return svc.SetNudgeAfterHours(ctx, 72) },
 		func() (Settings, error) { return svc.SetNudgeSnooze(ctx, true) },
 		func() (Settings, error) { return svc.SetFixTellAuthor(ctx, false) },
+		func() (Settings, error) { return svc.SetConfirmPosts(ctx, false) },
 		func() (Settings, error) { return svc.SetTheme(ctx, ThemeDark) },
 		func() (Settings, error) { return svc.SetTextSize(ctx, TextSizeLarge) },
 		func() (Settings, error) { return svc.SetCelebrations(ctx, CelebrationsQuiet) },

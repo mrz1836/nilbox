@@ -2092,6 +2092,72 @@ describe('selectedAction', () => {
   })
 })
 
+describe('ReviewSheet asking before posting', () => {
+  it('asks before a review posts, showing the text it sends, and sends it only once confirmed', async () => {
+    platform.refreshReview.mockResolvedValue(review())
+    renderAt(<Harness confirmPosts />)
+
+    const box = await screen.findByRole('textbox', { name: 'Your review' })
+
+    await waitFor(() => {
+      expect(box).toHaveValue('Reviewed and approved. Thanks, @octo-other!')
+    })
+    await choose('Approve')
+    await userEvent.click(await actionButton('Approve'))
+
+    let asked = within(await screen.findByRole('dialog', { name: 'Approve on #7?' }))
+
+    expect(asked.getByText(/This sends your review to acme-org\/example-repo#7 on GitHub/)).toBeInTheDocument()
+    expect(asked.getByRole('group', { name: 'What is posted' })).toHaveTextContent(
+      'Reviewed and approved. Thanks, @octo-other!',
+    )
+
+    await userEvent.click(asked.getByRole('button', { name: 'Cancel' }))
+    expect(platform.actOnReview, 'Cancel posts nothing').not.toHaveBeenCalled()
+
+    await userEvent.click(await actionButton('Approve'))
+    asked = within(await screen.findByRole('dialog', { name: 'Approve on #7?' }))
+    await userEvent.click(asked.getByRole('button', { name: 'Approve' }))
+
+    await waitFor(() => {
+      expect(platform.actOnReview).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'approve', body: 'Reviewed and approved. Thanks, @octo-other!' }),
+      )
+    })
+  })
+
+  it('shows the text a merge posts in its own question', async () => {
+    platform.refreshReview.mockResolvedValue(review())
+    renderAt(<Harness confirmPosts />)
+
+    const box = await screen.findByRole('textbox', { name: 'Your review' })
+
+    await waitFor(() => {
+      expect(box).toHaveValue('Reviewed and approved. Thanks, @octo-other!')
+    })
+    await userEvent.click(await actionButton('Approve & squash-merge'))
+
+    const merging = within(await screen.findByRole('dialog', { name: 'Approve and merge #7 into main?' }))
+
+    expect(merging.getByRole('group', { name: 'What is posted' })).toHaveTextContent(
+      'Reviewed and approved. Thanks, @octo-other!',
+    )
+    expect(screen.queryByRole('dialog', { name: /^Approve & squash-merge on/ }), 'one question, not two').toBeNull()
+  })
+
+  it('asks nothing more without the setting', async () => {
+    platform.refreshReview.mockResolvedValue(review())
+    renderAt(<Harness />)
+
+    await choose('Approve')
+    await userEvent.click(await actionButton('Approve'))
+
+    await waitFor(() => {
+      expect(platform.actOnReview).toHaveBeenCalledWith(expect.objectContaining({ action: 'approve' }))
+    })
+  })
+})
+
 describe('ReviewSheet with a fix pass', () => {
   // told is what the author of pull request 7 was told: the comment, and the checklist in the
   // description.

@@ -135,7 +135,7 @@ func (r reviewReplies) Offered(ctx context.Context, action review.ReplyAction) (
 	case review.ReplyRequestChanges:
 		out.Default, out.DefaultBots = d.RequestChanges, d.RequestChanges
 	case review.ReplyComment:
-		out.Default, out.DefaultBots, out.Nudge = d.Comment, d.Comment, d.Nudge
+		out.Default, out.DefaultBots, out.Nudge, out.FixStarted = d.Comment, d.Comment, d.Nudge, d.FixStarted
 	}
 
 	return out, nil

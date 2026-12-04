@@ -406,8 +406,24 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
       keywords: ['nudge', 'snooze', 'then snooze', 'until the author responds', 'set aside'],
     },
     {
+      label: 'Posting',
+      keywords: ['confirm', 'confirmation', 'ask first', 'post', 'approve', 'comment', 'request changes', 'send'],
+    },
+    {
+      label: 'Confirm before posting to GitHub',
+      keywords: ['confirm', 'confirmation', 'ask first', 'are you sure', 'post', 'approve', 'comment', 'preview'],
+    },
+    {
       label: 'Fixes',
-      keywords: ['fix', 'fix pass', 'fix instead of review', 'review requested', 'checklist', 'task list'],
+      keywords: [
+        'fix',
+        'review & fix',
+        'fix pass',
+        'fix instead of review',
+        'review requested',
+        'checklist',
+        'task list',
+      ],
     },
     {
       label: 'Tell the author when a fix starts',

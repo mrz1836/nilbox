@@ -87,6 +87,7 @@
     "nudgeAfterHours": 24,
     "nudgeSnooze": false,
     "fixTellAuthor": true,
+    "confirmPosts": true,
     "theme": "system",
     "textSize": "default",
     "celebrations": "milestones",

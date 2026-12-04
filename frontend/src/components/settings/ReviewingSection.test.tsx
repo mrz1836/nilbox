@@ -160,6 +160,22 @@ describe('ReviewingSection', () => {
     })
   })
 
+  it('saves whether the window asks before posting, on until turned off', async () => {
+    const { onSaved } = renderSection()
+    const confirm = within(screen.getByRole('region', { name: 'Posting' })).getByRole('switch', {
+      name: 'Confirm before posting to GitHub',
+    })
+
+    expect(confirm).toBeChecked()
+
+    await userEvent.click(confirm)
+
+    expect(platform.setConfirmPosts).toHaveBeenCalledWith(false)
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledWith(settings({ confirmPosts: false }))
+    })
+  })
+
   it('points at the fix replies, and opens the replies from there', async () => {
     const onManageReplies = vi.fn()
     renderSection(settings(), onManageReplies)

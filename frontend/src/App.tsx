@@ -1097,9 +1097,10 @@ export function App() {
   const hiddenKey = (config.settings?.hiddenLabels ?? defaultHiddenLabels).join('\n')
   const hideLabels = labelMatcher(hiddenKey.split('\n'))
   // cardAvatars, cardDensity, and cardUnread are Settings → Cards' Author pictures,
-  // Density, and Unread dots, and nudgeAfterHours, nudgeSnooze, and fixTellAuthor Settings →
-  // Reviewing's Offer a nudge after, Snooze after a nudge, and Tell the author when a fix
-  // starts, a fresh install's until the settings load. cardPrefs are built from such primitives alone, so a save of the settings that
+  // Density, and Unread dots, and nudgeAfterHours, nudgeSnooze, fixTellAuthor, and
+  // confirmPosts Settings → Reviewing's Offer a nudge after, Snooze after a nudge, Tell the
+  // author when a fix starts, and Confirm before posting to GitHub, a fresh install's until
+  // the settings load. cardPrefs are built from such primitives alone, so a save of the settings that
   // leaves the cards' as they were makes no new value, and renders no card.
   const cardAvatars = config.settings?.cardAvatars ?? defaultCardPrefs.avatars
   const cardDensity = config.settings?.cardDensity ?? defaultCardPrefs.density
@@ -1107,6 +1108,7 @@ export function App() {
   const nudgeAfterHours = config.settings?.nudgeAfterHours ?? defaultCardPrefs.nudgeAfterHours
   const nudgeSnooze = config.settings?.nudgeSnooze ?? defaultCardPrefs.nudgeSnooze
   const fixTellAuthor = config.settings?.fixTellAuthor ?? defaultCardPrefs.fixTellAuthor
+  const confirmPosts = config.settings?.confirmPosts ?? defaultCardPrefs.confirmPosts
   // celebrations is Settings → Appearance's Celebrations, a fresh install's until the
   // settings load: how the inbox's party, the setup's end, and a release celebrate.
   const celebrations = config.settings?.celebrations ?? defaultCelebrations
@@ -1117,6 +1119,7 @@ export function App() {
     nudgeAfterHours,
     nudgeSnooze,
     fixTellAuthor,
+    confirmPosts,
   }
   // cardPictures are the pictures of the inbox's authors, asked for once the settings load
   // and only while they say to show them on comfortable cards, so a user who turned them off,

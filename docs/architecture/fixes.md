@@ -179,8 +179,11 @@ Try again; what holds a finished pass up, fixes not on GitHub or issues still to
 author or Add the checklist there; then the review its `Verdict` recommends, said first, an
 approval with notes first for a list left unrated, and what Your review sends for it while Your
 review starts on it (`prepared`); and, once the user's standing review (`review.YourReview`) came
-after the pass started (`reviewedSince`), that they're done. The banner sends no review: Your
-review is the one place to send it. Until the user chooses another action, the sheet starts it on
+after the pass started (`reviewedSince`), that they're done. While Confirm before posting to
+GitHub is on (the banner's `confirm`), telling the author asks first (`PostConfirmDialog`), with
+the Fix started comment it posts filled in as the app fills it to post it (the comment replies'
+`review.ReplyList.FixStarted`, `fillReply`), or none, and whether it adds the checklist. The
+banner sends no review: Your review is the one place to send it. Until the user chooses another action, the sheet starts it on
 the review the pass recommends (`fixNext`'s first review, `verdictAction`: a plain approval or a
 request for changes, none the sheet doesn't offer), and the text it starts from, while the user
 hasn't written their own, is the reply the selected action starts from with `fixNotes` under it

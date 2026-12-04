@@ -601,6 +601,7 @@ function answers(subscribe: Loose<Platform['on']>): { [K in keyof Platform]: Loo
     setNudgeAfterHours: (nudgeAfterHours) => stored({ nudgeAfterHours }),
     setNudgeSnooze: (nudgeSnooze) => stored({ nudgeSnooze }),
     setFixTellAuthor: (fixTellAuthor) => stored({ fixTellAuthor }),
+    setConfirmPosts: (confirmPosts) => stored({ confirmPosts }),
     setIntegrationEnabled: (id, state) =>
       stored({ integrations: integrationsConfig({ switches: { ...integrationsConfig().switches, [id]: state } }) }),
     setIntegrationPath: (id, path) =>

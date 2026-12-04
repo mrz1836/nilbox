@@ -48,6 +48,7 @@ import { Sheet } from '../Sheet'
 import { TabPanel, Tabs, type TabItem } from '../Tabs'
 import { WorkLine } from '../WorkLine'
 import { IssueCloseDialog } from './IssueCloseDialog'
+import { PostConfirmDialog } from '../PostConfirmDialog'
 import { IssueComposer } from './IssueComposer'
 import { IssueHeader } from './IssueHeader'
 import type { IssueEdit } from './IssuePickers'
@@ -64,6 +65,11 @@ export interface IssueSheetProps extends SheetCommonProps {
   // or '' once it did, when the inbox closes the sheet; without it the sheet doesn't offer
   // it.
   onUnassign?: ((item: InboxItem) => Promise<string>) | undefined
+  // confirmPosts is Settings → Reviewing's Confirm before posting to GitHub: a comment asks
+  // first, showing what it posts (PostConfirmDialog), and a close's own question shows the
+  // text it posts first. The window passes the user's setting; without it, only a close
+  // asks.
+  confirmPosts?: boolean
 }
 
 // assigneeReads are the assignee picker's reads of an issue.
@@ -175,6 +181,7 @@ export function IssueSheet({
   back = null,
   triage,
   toast,
+  confirmPosts = false,
 }: IssueSheetProps) {
   const titleId = useId()
   const tabsId = useId()
@@ -184,6 +191,9 @@ export function IssueSheet({
   const draft = drafts.get(id)
   const act = useMutation(actOnIssue)
   const [confirming, setConfirming] = useState<IssueOffer | null>(null)
+  // posting is a comment the user is asked about while Confirm before posting is on
+  // (PostConfirmDialog).
+  const [posting, setPosting] = useState<IssueOffer | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
   // actedOn is the issue the last action ran on, whose error the composer shows.
   const [actedOn, setActedOn] = useState(0)
@@ -283,6 +293,12 @@ export function IssueSheet({
 
     if (offer.confirm) {
       setConfirming(offer)
+
+      return
+    }
+
+    if (confirmPosts && action === 'comment') {
+      setPosting(offer)
 
       return
     }
@@ -520,12 +536,28 @@ export function IssueSheet({
           issue={issue}
           offer={confirming}
           comment={closeNote(confirming, draft.body)}
+          posted={confirmPosts ? draft.body : ''}
           onCancel={() => {
             setConfirming(null)
           }}
           onConfirm={() => {
             setConfirming(null)
             void send(issue, confirming.action)
+          }}
+        />
+      )}
+      {posting !== null && issue !== null && (
+        <PostConfirmDialog
+          title={`${posting.label} on #${String(issue.number)}?`}
+          confirmLabel={posting.label}
+          does={`This posts your comment on ${issue.repo}#${String(issue.number)} on GitHub, as you see it below.`}
+          text={draft.body}
+          onCancel={() => {
+            setPosting(null)
+          }}
+          onConfirm={() => {
+            setPosting(null)
+            void send(issue, posting.action)
           }}
         />
       )}

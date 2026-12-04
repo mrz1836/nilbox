@@ -418,6 +418,14 @@ export function SetCodexFast(on: boolean): $CancellablePromise<$models.Settings>
 }
 
 /**
+ * SetConfirmPosts stores whether the window asks before a button posts to GitHub, and
+ * returns the settings with it.
+ */
+export function SetConfirmPosts(on: boolean): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(3196581962, on);
+}
+
+/**
  * SetConversationOrder stores the order the sheets list a conversation in,
  * ConversationOldest or ConversationNewest, and returns the settings with it.
  */

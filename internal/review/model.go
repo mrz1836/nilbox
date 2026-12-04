@@ -706,4 +706,9 @@ type ReplyList struct {
 	// keeps DefaultBots); 0 for every other review. It falls back to Default when none is
 	// chosen.
 	DefaultFixed int64 `json:"defaultFixed"`
+
+	// FixStarted is the comment reply a fix pass tells its pull request's author with, among
+	// the comment replies, so the window can show it before it is posted; 0 for none, which
+	// posts no comment, and for every other review.
+	FixStarted int64 `json:"fixStarted"`
 }

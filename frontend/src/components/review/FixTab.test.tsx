@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { brand } from '../../generated/brand'
 import type { FixItem, FixPass, YourReview } from '../../platform'
-import { agentSession, fixPass, ratedFixPass } from '../../test/fixtures'
+import { agentSession, fixPass, ratedFixPass, replyList } from '../../test/fixtures'
 import { platform } from '../../test/platform'
 import { FixBanner } from './FixBanner'
 import { FixTab } from './FixTab'
@@ -43,10 +43,14 @@ interface BannerOptions {
   working?: boolean
   reviewed?: YourReview['state']
   prepared?: boolean
+  confirm?: boolean
 }
 
 // banner renders the banner over pass, from another tab, and returns it.
-function banner(pass: FixPass, { working = false, reviewed = '', prepared = false }: BannerOptions = {}) {
+function banner(
+  pass: FixPass,
+  { working = false, reviewed = '', prepared = false, confirm = false }: BannerOptions = {},
+) {
   const onShow = vi.fn()
 
   render(
@@ -58,6 +62,7 @@ function banner(pass: FixPass, { working = false, reviewed = '', prepared = fals
       prepared={prepared}
       onShow={onShow}
       showing={false}
+      confirm={confirm}
     />,
   )
 
@@ -131,6 +136,62 @@ describe('FixBanner', () => {
     expect(button).toHaveAttribute('title', 'Comments that you’re reviewing')
     await userEvent.click(button)
     expect(platform.tellFixAuthor).toHaveBeenCalledExactlyOnceWith(fixPass().sessionId)
+  })
+
+  it('asks before telling the author, showing the comment it posts, while asking is on', async () => {
+    platform.reviewReplies.mockResolvedValue(replyList({ fixStarted: 41 }))
+    platform.fillReply.mockResolvedValue('Hi @octo-other, I’m reviewing this now.')
+    const listing = fixPass({ listed: false, items: [], fixed: 0, total: 0, forAuthor: 0, text: '' })
+    const { region } = banner(listing, { working: true, confirm: true })
+
+    await userEvent.click(region.getByRole('button', { name: 'Tell the author' }))
+
+    let asked = within(await screen.findByRole('dialog', { name: 'Tell the author on #7?' }))
+
+    expect(
+      asked.getByText('This posts the comment below on acme-org/example-repo#7, saying you’re reviewing it.'),
+    ).toBeInTheDocument()
+    expect(asked.getByRole('group', { name: 'What is posted' })).toHaveTextContent(
+      'Hi @octo-other, I’m reviewing this now.',
+    )
+    expect(platform.fillReply).toHaveBeenCalledWith(listing.itemId, 41)
+
+    await userEvent.click(asked.getByRole('button', { name: 'Cancel' }))
+    expect(platform.tellFixAuthor, 'Cancel tells no one').not.toHaveBeenCalled()
+
+    await userEvent.click(region.getByRole('button', { name: 'Tell the author' }))
+    asked = within(await screen.findByRole('dialog', { name: 'Tell the author on #7?' }))
+    await userEvent.click(asked.getByRole('button', { name: 'Tell the author' }))
+    expect(platform.tellFixAuthor).toHaveBeenCalledExactlyOnceWith(listing.sessionId)
+  })
+
+  it('says what telling adds once the comment is posted, or with no reply to post', async () => {
+    const { region } = banner(fixPass({ notice: { state: 'told', commentUrl, inBody: false, problem: '' } }), {
+      confirm: true,
+    })
+
+    await userEvent.click(region.getByRole('button', { name: 'Add the checklist' }))
+
+    const asked = within(await screen.findByRole('dialog', { name: 'Add the checklist on #7?' }))
+
+    expect(
+      asked.getByText(
+        'This adds the checklist to the end of the description of acme-org/example-repo#7, under the author’s own text.',
+      ),
+    ).toBeInTheDocument()
+    expect(asked.queryByRole('group', { name: 'What is posted' })).not.toBeInTheDocument()
+  })
+
+  it('says when no Fix started reply is chosen, so no comment goes', async () => {
+    const { region } = banner(fixPass(), { confirm: true })
+
+    await userEvent.click(region.getByRole('button', { name: 'Tell the author' }))
+
+    expect(
+      await screen.findByText(
+        'You chose no Fix started reply, so no comment is posted; this adds the checklist to the end of the description of acme-org/example-repo#7, under the author’s own text.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('says when the agent stopped with an issue still to fix, and offers to tell the author', async () => {

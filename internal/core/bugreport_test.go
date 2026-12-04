@@ -247,7 +247,7 @@ func TestABugReportStatesTheSettingsAndIntegrationsWithNothingPersonal(t *testin
 			"lists not newest first 2 (status 1, repo 0, author 1) · status order the user's own (1) · " +
 			"lists showing one kind 1 · collapsed lists 2 · pinned sort priority, priority by labels · pinned collapsed on",
 		"Reviewing: merge method squash · merge own past the rules on · nudge after 48 h · snooze after a nudge on · " +
-			"tell the author of a fix off · ignored workflows 1 · auto-merge bots on (2) · conversation newest first",
+			"tell the author of a fix off · confirm before posting off · ignored workflows 1 · auto-merge bots on (2) · conversation newest first",
 		"Reviewing replies: approve a starter · approve bots none · request changes the user's own · comment none · " +
 			"nudge a missing prompt · fix started none · approve fixed none",
 		"Repositories: clone root the user's own · other locations 2 · 1 pinned, 2 muted · " +

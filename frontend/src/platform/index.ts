@@ -1253,6 +1253,7 @@ export const {
   SetNudgeAfterHours: setNudgeAfterHours,
   SetNudgeSnooze: setNudgeSnooze,
   SetFixTellAuthor: setFixTellAuthor,
+  SetConfirmPosts: setConfirmPosts,
   SetIntegrationEnabled: setIntegrationEnabled,
   SetIntegrationPath: setIntegrationPath,
   SetRunsIn: setRunsIn,

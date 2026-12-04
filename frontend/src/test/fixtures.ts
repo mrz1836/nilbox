@@ -1395,6 +1395,7 @@ export function settings(overrides: Partial<Settings> = {}): Settings {
     nudgeAfterHours: 24,
     nudgeSnooze: false,
     fixTellAuthor: true,
+    confirmPosts: true,
     integrations: integrationsConfig(),
     githubNotifications: {
       read: true,
@@ -4185,6 +4186,7 @@ export function replyList(overrides: Partial<ReviewReplyList> = {}): ReviewReply
     defaultBots: 22,
     nudge: 0,
     defaultFixed: 0,
+    fixStarted: 0,
     ...overrides,
   }
 }

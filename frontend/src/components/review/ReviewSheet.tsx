@@ -62,6 +62,7 @@ import { FixTab } from './FixTab'
 import { HeldRuns } from './HeldRuns'
 import { menuOnly } from './ActionButton'
 import { ActionConfirmDialog } from './ActionConfirmDialog'
+import { PostConfirmDialog } from '../PostConfirmDialog'
 import { MergeConfirmDialog, merges } from './MergeConfirmDialog'
 import { commentFirst, heldBack, ReviewComposer, sendsText, sentText, useReplyBody } from './ReviewComposer'
 import { ReviewHeader } from './ReviewHeader'
@@ -93,6 +94,11 @@ export interface ReviewSheetProps extends SheetCommonProps {
   // ignoring is Settings → Reviewing's Ignored workflows, which the held runs' lines name and
   // add to; without it, they offer to ignore none.
   ignoring?: IgnoredWorkflows | null | undefined
+  // confirmPosts is Settings → Reviewing's Confirm before posting to GitHub: an action that
+  // posts in the user's name asks first, showing what it posts (PostConfirmDialog), and a
+  // merge's or a close's own question shows the text it posts first. The window passes the
+  // user's setting; without it, nothing asks that wouldn't anyway.
+  confirmPosts?: boolean
   // onRemoveReview takes the user off the pull request's requested reviewers on GitHub, and
   // resolves with why it couldn't, or '' once it did, when the inbox closes the sheet;
   // without it the sheet doesn't offer it.
@@ -204,6 +210,7 @@ export function ReviewSheet({
   toast,
   onToast,
   ignoring = null,
+  confirmPosts = false,
   onRemoveReview,
   onUnassign,
 }: ReviewSheetProps) {
@@ -244,6 +251,9 @@ export function ReviewSheet({
   const textRef = useRef<HTMLTextAreaElement>(null)
   const act = useMutation(actOnReview)
   const [confirming, setConfirming] = useState<ReviewOffer | null>(null)
+  // posting is an action that posts in the user's name while Confirm before posting asks
+  // the user about it (PostConfirmDialog).
+  const [posting, setPosting] = useState<ReviewOffer | null>(null)
   const [pushed, setPushed] = useState<Notice | null>(null)
   const [approved, setApproved] = useState<Notice | null>(null)
   const [unrequestFailed, setUnrequestFailed] = useState<Notice | null>(null)
@@ -452,26 +462,6 @@ export function ReviewSheet({
           })
         }
 
-  const run = (action: ReviewAction) => {
-    if (review === null) {
-      return
-    }
-
-    const offer = review.offers.find((o) => o.action === action)
-
-    if (offer === undefined || !offer.enabled) {
-      return
-    }
-
-    if (offer.confirm) {
-      setConfirming(offer)
-
-      return
-    }
-
-    void send(review, action, review.defaultMethod, false)
-  }
-
   // shownTab is the tab the larger column shows: the one chosen, but the Files tab for the
   // Fix tab of a pull request with no fix pass, as after moving on to another.
   const shownTab: SheetTab = tab === 'fix' && fixPass === undefined ? 'files' : tab
@@ -498,6 +488,41 @@ export function ReviewSheet({
   const reply = useReplyBody(id, isBot, fixed, draft, selected, notes)
   const actionLabel = (o: ReviewOffer) =>
     o.action === 'approve' && approveNotes !== '' ? 'Approve with notes' : o.label
+
+  // posts reports an offer that posts to GitHub in the user's name: a review, or an action
+  // that posts the text and line comments first, when there are any.
+  const posts = (offer: ReviewOffer) =>
+    offer.reviews ||
+    (offer.commentsFirst && (sentText(offer.action, draft, reply.body).trim() !== '' || draft.comments.length > 0))
+
+  // run runs action, once the sheet offers it: after its own question when it asks first, a
+  // merge's or a close's, after Confirm before posting's when it posts and that is on, and
+  // at once otherwise.
+  const run = (action: ReviewAction) => {
+    if (review === null) {
+      return
+    }
+
+    const offer = review.offers.find((o) => o.action === action)
+
+    if (offer === undefined || !offer.enabled) {
+      return
+    }
+
+    if (offer.confirm) {
+      setConfirming(offer)
+
+      return
+    }
+
+    if (confirmPosts && posts(offer)) {
+      setPosting(offer)
+
+      return
+    }
+
+    void send(review, action, review.defaultMethod, false)
+  }
 
   // useAsReview makes text, an agent's verdict or a fix pass's checklist, the review's text,
   // a comment unless another action is chosen.
@@ -654,6 +679,7 @@ export function ReviewSheet({
               agent={fixAgent}
               reviewed={fixReviewed}
               prepared={fixAction !== '' && selected === fixAction}
+              confirm={confirmPosts}
               onShow={() => {
                 chooseTab('fix')
               }}
@@ -940,7 +966,8 @@ export function ReviewSheet({
           staysOpen={progress.staysOpen}
         />
       )}
-      {/* A merge asks with its methods; any other action that asks first, with none. */}
+      {/* A merge asks with its methods; any other action that asks first, with none. Each
+          shows the text it posts first while Confirm before posting is on. */}
       {confirming !== null &&
         review !== null &&
         (merges(confirming.action) ? (
@@ -948,6 +975,7 @@ export function ReviewSheet({
             review={review}
             offer={confirming}
             comment={commentFirst(confirming, reply.body, draft.comments.length)}
+            posted={confirmPosts && posts(confirming) ? sentText(confirming.action, draft, reply.body) : ''}
             onCancel={() => {
               setConfirming(null)
             }}
@@ -961,6 +989,7 @@ export function ReviewSheet({
             review={review}
             offer={confirming}
             comment={commentFirst(confirming, sentText(confirming.action, draft, reply.body), draft.comments.length)}
+            posted={confirmPosts && posts(confirming) ? sentText(confirming.action, draft, reply.body) : ''}
             onCancel={() => {
               setConfirming(null)
             }}
@@ -970,6 +999,28 @@ export function ReviewSheet({
             }}
           />
         ))}
+      {posting !== null && review !== null && (
+        <PostConfirmDialog
+          title={`${actionLabel(posting)} on #${String(review.number)}?`}
+          confirmLabel={actionLabel(posting)}
+          does={
+            <>
+              This sends your {posting.reviews ? 'review' : 'comment'} to {review.repo}#{review.number} on GitHub, at
+              commit <span className="font-mono text-text">{review.head.slice(0, 7)}</span>, as you see it below.
+            </>
+          }
+          text={sentText(posting.action, draft, reply.body)}
+          comments={draft.comments.length}
+          warnings={posting.warnings}
+          onCancel={() => {
+            setPosting(null)
+          }}
+          onConfirm={() => {
+            setPosting(null)
+            void send(review, posting.action, review.defaultMethod, posting.warnings.length > 0)
+          }}
+        />
+      )}
     </Sheet>
   )
 }

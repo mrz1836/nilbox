@@ -565,6 +565,9 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		"settings.Service.SetFixTellAuthor": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.SetFixTellAuthor(ctx, false)
 		},
+		"settings.Service.SetConfirmPosts": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Settings.SetConfirmPosts(ctx, false)
+		},
 		"settings.Service.SetIntegrationEnabled": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.SetIntegrationEnabled(ctx, integrationprefs.MageX, integrationprefs.SwitchOff)
 		},

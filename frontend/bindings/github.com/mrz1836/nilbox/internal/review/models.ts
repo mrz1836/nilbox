@@ -709,6 +709,13 @@ export interface ReplyList {
      * chosen.
      */
     "defaultFixed": number;
+
+    /**
+     * FixStarted is the comment reply a fix pass tells its pull request's author with, among
+     * the comment replies, so the window can show it before it is posted; 0 for none, which
+     * posts no comment, and for every other review.
+     */
+    "fixStarted": number;
 }
 
 /**

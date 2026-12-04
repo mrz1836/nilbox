@@ -1,5 +1,6 @@
-import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, use, useRef, useState, type ReactNode } from 'react'
 
+import { CardPrefsContext } from '../../lib/cardPrefs'
 import type { IgnoredWorkflows } from '../../lib/ignoredWorkflows'
 import { issueTone } from '../../lib/issues'
 import { worktreeOf } from '../../lib/itemWorktrees'
@@ -112,6 +113,9 @@ export interface SheetHostOptions {
 // and edits through the inbox (useItemActions), their launch settings (ResolveItems), the
 // review or issue sheet, stepping through the list, and the toasts that say what was done.
 export function useSheetHost({ kit, items, listTitle, onClose }: SheetHostOptions): SheetHost {
+  // confirmPosts is Settings → Reviewing's Confirm before posting to GitHub, which the
+  // sheets this opens ask by.
+  const { confirmPosts } = use(CardPrefsContext)
   const key = items.map((i) => i.id).join(',')
   const resolutions = useQuery(
     () =>
@@ -254,6 +258,7 @@ export function useSheetHost({ kit, items, listTitle, onClose }: SheetHostOption
             onFilesSettings={kit.onFilesSettings}
             onToast={showToast}
             ignoring={kit.ignoring}
+            confirmPosts={confirmPosts}
             onRemoveReview={closingOnce(removeReviewOn)}
             onUnassign={closingOnce(unassignOn)}
           />
@@ -266,6 +271,7 @@ export function useSheetHost({ kit, items, listTitle, onClose }: SheetHostOption
               done(result.message, issue.title, issueTone(result))
             }}
             onUnassign={closingOnce(unassignOn)}
+            confirmPosts={confirmPosts}
           />
         )}
       </Suspense>

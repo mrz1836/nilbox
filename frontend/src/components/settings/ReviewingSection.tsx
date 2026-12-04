@@ -14,6 +14,7 @@ import {
   setMergeBots,
   setMergeBotsOn,
   setMergeMethod,
+  setConfirmPosts,
   setFixTellAuthor,
   setNudgeAfterHours,
   setNudgeSnooze,
@@ -284,13 +285,15 @@ export function ReviewingSection({ settings: stored, onSaved, onManageReplies }:
   // error is why the last choice of a merge method was refused, bypassError why the last
   // change of Merge your own pull requests past the rules was, nudgeError and snoozeError
   // why the last change of Offer a nudge after and of Snooze after a nudge was, and
-  // tellError why the last change of Tell the author when a fix starts was; a refused
+  // tellError why the last change of Tell the author when a fix starts was, and
+  // confirmError why the last change of Confirm before posting to GitHub was; a refused
   // ignored workflow shows its own.
   const [error, setError] = useState('')
   const [bypassError, setBypassError] = useState('')
   const [nudgeError, setNudgeError] = useState('')
   const [snoozeError, setSnoozeError] = useState('')
   const [tellError, setTellError] = useState('')
+  const [confirmError, setConfirmError] = useState('')
   // Every change of the ignored workflows runs through one action: one at a time, with the
   // list's controls held while it runs.
   const { draft, setDraft, refusal, refuse, store: change, busy } = useListChange(save)
@@ -338,6 +341,14 @@ export function ReviewingSection({ settings: stored, onSaved, onManageReplies }:
     const result = await save({ fixTellAuthor }, () => setFixTellAuthor(fixTellAuthor))
 
     setTellError(result.ok ? '' : result.error)
+  }
+
+  const chooseConfirm = async (confirmPosts: boolean) => {
+    setConfirmError('')
+
+    const result = await save({ confirmPosts }, () => setConfirmPosts(confirmPosts))
+
+    setConfirmError(result.ok ? '' : result.error)
   }
 
   // store replaces the ignored workflows.
@@ -459,10 +470,28 @@ export function ReviewingSection({ settings: stored, onSaved, onManageReplies }:
           .
         </Note>
       </section>
+      <section aria-labelledby={`${id}-posting`} className="flex flex-col gap-3">
+        <SectionIntro id={`${id}-posting`} title="Posting">
+          What the review and issue sheets do before a button posts to GitHub in your name.
+        </SectionIntro>
+        <Group>
+          <SwitchRow
+            label="Confirm before posting to GitHub"
+            controlId={`${id}-confirm-posts`}
+            description="Before Approve, Request changes, Comment, a comment on an issue, or Tell the author posts anything, show what it does, where, and the exact text it posts, and post only once you confirm. Merges and closes always ask, and show the text they post first while this is on."
+            error={confirmError}
+            checked={settings.confirmPosts}
+            onChange={(on) => {
+              void chooseConfirm(on)
+            }}
+          />
+        </Group>
+      </section>
       <section aria-labelledby={`${id}-fixes`} className="flex flex-col gap-3">
         <SectionIntro id={`${id}-fixes`} title="Fixes">
-          When a teammate asks for your review, <em>Fix</em> has an agent fix what it finds on the pull request’s own
-          branch, rather than asking its author to. The agent posts nothing on GitHub: telling the author is the app’s.
+          When a teammate asks for your review, <em>Review & fix</em> has an agent fix what it finds on the pull
+          request’s own branch, rather than asking its author to. The agent posts nothing on GitHub: telling the author
+          is the app’s.
         </SectionIntro>
         <Group>
           <SwitchRow

@@ -90,6 +90,9 @@ with **Manage replies…** to edit them; none is picked for you, so
 completed…** and **Close as not planned…**, which become the button once chosen, and **Unassign
 me**. When a fix has merged, the button starts as **Close as completed…**. Every close asks first,
 says your text is posted as a comment before it, and can be undone on GitHub by reopening the issue.
+While **Settings → Reviewing → Posting → Confirm before posting to GitHub** is on, as it is to start
+with, **Comment** asks too, showing the comment exactly as it posts, and a close's question shows
+the text it posts first; turn it off and **Comment** posts at once.
 The closes wait for the sheet's first read from GitHub, and are left out when GitHub doesn't let
 your account close the issue. On a locked conversation you can't write to, **Comment** is held back,
 and a close goes only without text.

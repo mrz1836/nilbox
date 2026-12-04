@@ -29,6 +29,10 @@ export interface CardPrefs {
   // fixTellAuthor is Tell the author when a fix starts: whether a fix prompt's launch
   // options start with Tell the author on GitHub ticked, on a teammate's pull request.
   fixTellAuthor: boolean
+  // confirmPosts is Confirm before posting to GitHub: whether the sheets ask before a
+  // button posts in the user's name, showing what it posts (review.confirmPosts). The lists
+  // hand it to the sheets they open.
+  confirmPosts: boolean
 }
 
 // defaultCardPrefs are a fresh install's, the backend's defaults.
@@ -39,6 +43,7 @@ export const defaultCardPrefs: CardPrefs = {
   nudgeAfterHours: 24,
   nudgeSnooze: false,
   fixTellAuthor: true,
+  confirmPosts: true,
 }
 
 // CardPrefsContext gives the cards their settings. The window provides it from the

@@ -1,8 +1,9 @@
-import { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 
 import type { IgnoredWorkflows } from '../lib/ignoredWorkflows'
 import { logFailure } from '../lib/call'
 import { CardLinksContext, linkIndex, type CardLinks } from '../lib/cardLinks'
+import { CardPrefsContext } from '../lib/cardPrefs'
 import { refText } from '../lib/format'
 import type { InboxFilter } from '../lib/inboxFilter'
 import { progressStep } from '../lib/inboxProgress'
@@ -346,6 +347,9 @@ export function InboxView({
   ignoring = null,
 }: InboxViewProps) {
   const { snapshot, loadError, refreshError, refreshing, progress, caughtUp, refresh } = inbox
+  // confirmPosts is Settings → Reviewing's Confirm before posting to GitHub, which the
+  // sheets the inbox opens ask by.
+  const { confirmPosts } = use(CardPrefsContext)
   const { order, setListSort, setStatusOrder, setListKind, setPinnedSort, setPriorityBasis } = inboxOrder
   // group is the inbox with its pinned cards gathered into the Pinned group at its top, out
   // of their lists' own tabs, and sorted, and what the filter leaves of each.
@@ -1106,6 +1110,7 @@ export function InboxView({
               onFilesSettings={onFilesSettings}
               onToast={showToast}
               ignoring={ignoring}
+              confirmPosts={confirmPosts}
               onRemoveReview={removeReviewHere}
               onUnassign={unassignHere}
             />
@@ -1119,6 +1124,7 @@ export function InboxView({
                 showToast({ text: result.message, detail: is.title, tone: issueTone(result) })
               }}
               onUnassign={unassignHere}
+              confirmPosts={confirmPosts}
             />
           )}
         </Suspense>
