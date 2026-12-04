@@ -3517,6 +3517,7 @@ export function fixPass(overrides: Partial<FixPass> = {}): FixPass {
     listed: true,
     nothing: false,
     verdict: '',
+    amendments: [],
     pushed: true,
     text:
       '- [x] Nil map write in `cache.Put` (1a2b3c4)\n- [ ] No test for the empty key\n' +

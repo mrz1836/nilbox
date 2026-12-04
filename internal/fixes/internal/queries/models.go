@@ -35,4 +35,5 @@ type FixPass struct {
 	LaunchedAt  time.Time
 	EndedAt     *time.Time
 	ClosedAt    *time.Time
+	Amendments  string
 }

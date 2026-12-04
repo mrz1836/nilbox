@@ -16,7 +16,7 @@ WHERE item_id = sqlc.arg(item_id) AND session_id <> sqlc.arg(session_id) AND clo
 -- ListOpenPasses returns every pass the app still follows, oldest first.
 SELECT session_id, follow_id, item_id, owner, name, number, tell, launch_head, worktree, list_items, listed, listed_at,
     seen_message, read_at, pushed, comment_id, comment_url, commented_at, section, written, written_at, problem,
-    retry_at, launched_at, ended_at, closed_at
+    retry_at, launched_at, ended_at, closed_at, amendments
 FROM fix_passes
 WHERE closed_at IS NULL
 ORDER BY launched_at, session_id;
@@ -26,7 +26,7 @@ ORDER BY launched_at, session_id;
 -- after a time, newest first.
 SELECT session_id, follow_id, item_id, owner, name, number, tell, launch_head, worktree, list_items, listed, listed_at,
     seen_message, read_at, pushed, comment_id, comment_url, commented_at, section, written, written_at, problem,
-    retry_at, launched_at, ended_at, closed_at
+    retry_at, launched_at, ended_at, closed_at, amendments
 FROM fix_passes
 WHERE closed_at IS NULL OR launched_at >= sqlc.arg(since)
 ORDER BY launched_at DESC, session_id DESC;
@@ -35,7 +35,7 @@ ORDER BY launched_at DESC, session_id DESC;
 -- GetPass returns one pass, by its launch's session.
 SELECT session_id, follow_id, item_id, owner, name, number, tell, launch_head, worktree, list_items, listed, listed_at,
     seen_message, read_at, pushed, comment_id, comment_url, commented_at, section, written, written_at, problem,
-    retry_at, launched_at, ended_at, closed_at
+    retry_at, launched_at, ended_at, closed_at, amendments
 FROM fix_passes
 WHERE session_id = ?;
 
@@ -47,11 +47,11 @@ SET follow_id = sqlc.arg(follow_id), ended_at = NULL
 WHERE session_id = sqlc.arg(session_id);
 
 -- name: SetList :exec
--- SetList stores the list a pass's agent last showed, read from the message whose start is
--- seen_message, at read_at.
+-- SetList stores the list a pass's agent last showed, with what it wrote below it to add to
+-- the description, read from the message whose start is seen_message, at read_at.
 UPDATE fix_passes
-SET list_items = sqlc.arg(list_items), listed = sqlc.arg(listed), listed_at = sqlc.narg(listed_at),
-    seen_message = sqlc.arg(seen_message), read_at = sqlc.narg(read_at)
+SET list_items = sqlc.arg(list_items), amendments = sqlc.arg(amendments), listed = sqlc.arg(listed),
+    listed_at = sqlc.narg(listed_at), seen_message = sqlc.arg(seen_message), read_at = sqlc.narg(read_at)
 WHERE session_id = sqlc.arg(session_id);
 
 -- name: SetRead :exec

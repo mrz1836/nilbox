@@ -37,33 +37,70 @@ const (
 	Damaged Presence = "damaged"
 )
 
-// sectionHeading heads the section's list in the description.
-const sectionHeading = "**Fixes from review**"
+// sectionHeading heads the section's list in the description, and amendHeading what the
+// agent added to the description below it.
+const (
+	sectionHeading = "**Fixes from review**"
+	amendHeading   = "**Amended in review**"
+)
 
 // RenderSection returns the section the app keeps at the end of a pull request's
-// description for items: its start marker, a divider that sets it apart from the author's
+// description for list: its start marker, a divider that sets it apart from the author's
 // text, a heading, each issue as a line of a GitHub task list, which GitHub counts as tasks,
-// cleaned for GitHub (Clean), and its end marker. ticks says whether a fixed issue shows
-// ticked with its commit: only once the fixes are pushed, so the description never says an
-// issue is fixed before the fix is on GitHub.
-func RenderSection(items []Item, ticks bool) string {
+// then, under a heading of their own, the lines the agent added to the description, each
+// cleaned for GitHub (Clean), and its end marker. A list with nothing but lines to add
+// leaves the issues' heading out; one without them writes the section as it always has.
+// ticks says whether a fixed issue shows ticked with its commit: only once the fixes are
+// pushed, so the description never says an issue is fixed before the fix is on GitHub.
+func RenderSection(list List, ticks bool) string {
 	var b strings.Builder
 
-	b.WriteString(SectionStart + "\n\n---\n\n" + sectionHeading + "\n\n")
+	b.WriteString(SectionStart + "\n\n---\n\n")
 
-	for _, it := range items {
-		it.Text = Clean(it.Text)
-		if it.Text == "" {
-			continue
+	amendments := cleanAll(list.Amendments)
+
+	if len(list.Items) > 0 || len(amendments) == 0 {
+		b.WriteString(sectionHeading + "\n\n")
+
+		for _, it := range list.Items {
+			it.Text = Clean(it.Text)
+			if it.Text == "" {
+				continue
+			}
+
+			b.WriteString(taskLine(it, ticks))
+			b.WriteByte('\n')
 		}
 
-		b.WriteString(taskLine(it, ticks))
 		b.WriteByte('\n')
 	}
 
-	b.WriteString("\n" + SectionEnd)
+	if len(amendments) > 0 {
+		b.WriteString(amendHeading + "\n\n")
+
+		for _, line := range amendments {
+			b.WriteString("- " + line + "\n")
+		}
+
+		b.WriteByte('\n')
+	}
+
+	b.WriteString(SectionEnd)
 
 	return b.String()
+}
+
+// cleanAll returns lines each cleaned for GitHub (Clean), without those it leaves empty.
+func cleanAll(lines []string) []string {
+	out := make([]string, 0, len(lines))
+
+	for _, line := range lines {
+		if cleaned := Clean(line); cleaned != "" {
+			out = append(out, cleaned)
+		}
+	}
+
+	return out
 }
 
 // Find reports what body, a pull request's description, holds of the app's section.

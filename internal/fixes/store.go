@@ -34,9 +34,10 @@ type record struct {
 	LaunchHead string
 	Worktree   string
 
-	Items    []fixlist.Item
-	Listed   string
-	ListedAt time.Time
+	Items      []fixlist.Item
+	Amendments []string
+	Listed     string
+	ListedAt   time.Time
 
 	SeenMessage string
 	ReadAt      time.Time
@@ -58,9 +59,9 @@ type record struct {
 	ClosedAt   time.Time
 }
 
-// list is the list the pass's agent last showed.
+// list is the list the pass's agent last showed, with what it added to the description.
 func (r record) list() fixlist.List {
-	return fixlist.List{Found: r.Listed != listedNone, Items: r.Items}
+	return fixlist.List{Found: r.Listed != listedNone, Items: r.Items, Amendments: r.Amendments}
 }
 
 // stopped reports a pass whose section the author removed, or whose markers are damaged:
@@ -124,48 +125,57 @@ func (r record) commentDue(retrying bool) bool {
 
 // sectionDue returns the section r's author is to see on its own, and whether it is the
 // pass's first write (appending), or "" for none: nothing until the agent listed something
-// to fix; then the first write (firstWriteDue); then a rewrite, once the session stopped
-// with its fixes pushed, or after a try that failed, when the section would change.
-// commenting reports a telling that posts the comment too.
+// to fix or to add to the description (fixlist.List.Writes); then the first write
+// (firstWriteDue); then a rewrite, once the session stopped with its fixes on GitHub, or
+// after a try that failed, when the section would change. commenting reports a telling that
+// posts the comment too.
 func (r record) sectionDue(working, retrying, commenting bool) (string, bool) {
-	if !r.list().ToFix() {
+	list := r.list()
+	if !list.Writes() {
 		return "", false
 	}
 
-	section := fixlist.RenderSection(r.Items, r.Pushed)
+	section := fixlist.RenderSection(list, r.Pushed)
 
 	if r.Section == SectionNone && r.firstWriteDue(working, retrying, commenting) {
 		return section, true
 	}
 
-	if r.Section == SectionWritten && section != r.Written && (retrying || (!working && r.Pushed)) {
+	if r.Section == SectionWritten && section != r.Written && (retrying || (!working && r.onGitHub())) {
 		return section, false
 	}
 
 	return "", false
 }
 
+// onGitHub reports a pass whose fixes are on GitHub: pushed, or none to push, as for a list
+// that only adds to the description, which a push has nothing to do with.
+func (r record) onGitHub() bool {
+	return r.Pushed || !r.list().ToFix()
+}
+
 // firstWriteDue reports whether the section's first write is due on its own: once the
 // comment settled, or goes with it (commenting), which a pass the user never asked to tell
-// waits on, while the agent works on its list, once its fixes are pushed, however late the
-// app saw the list, as for an agent that fixed, pushed, and stopped between two looks, or
-// after a try that failed. A list the agent stopped at without pushing, as to ask the user
-// something, waits for a click.
+// waits on, while the agent works on its list, once its fixes are on GitHub (onGitHub),
+// however late the app saw the list, as for an agent that fixed, pushed, and stopped between
+// two looks, or after a try that failed. A list the agent stopped at without pushing, as to
+// ask the user something, waits for a click.
 func (r record) firstWriteDue(working, retrying, commenting bool) bool {
-	return (r.commentSettled() || commenting) && (working || r.Pushed || retrying)
+	return (r.commentSettled() || commenting) && (working || r.onGitHub() || retrying)
 }
 
 // clicked returns what a click on Tell the author, or on Retry, tells r's author now: the
-// comment, unless it settled, and the section, once the agent listed something to fix,
-// unless the description holds it as it would be. It may be empty, nothing left to write.
+// comment, unless it settled, and the section, once the agent listed something to fix or to
+// add to the description, unless the description holds it as it would be. It may be empty,
+// nothing left to write.
 func (r record) clicked() Telling {
 	t := Telling{Comment: !r.commentSettled()}
 
-	if !r.list().ToFix() {
+	if !r.list().Writes() {
 		return t
 	}
 
-	if section := fixlist.RenderSection(r.Items, r.Pushed); r.Section == SectionNone || section != r.Written {
+	if section := fixlist.RenderSection(r.list(), r.Pushed); r.Section == SectionNone || section != r.Written {
 		t.Section, t.Append = section, r.Section == SectionNone
 	}
 
@@ -179,8 +189,9 @@ func (r record) pass() Pass {
 
 	p := Pass{
 		SessionID: r.SessionID, FollowID: r.FollowID, ItemID: r.ItemID, Repo: r.Repo.String(), Number: r.Number,
-		Items: textutil.NonNil(r.Items), Fixed: fixed, Total: total, ForAuthor: forAuthor,
-		Listed: list.Found, Nothing: list.Nothing(), Verdict: list.Verdict(), Pushed: r.Pushed, Text: list.Text(),
+		Items: textutil.NonNil(r.Items), Amendments: textutil.NonNil(r.Amendments), Fixed: fixed, Total: total,
+		ForAuthor: forAuthor,
+		Listed:    list.Found, Nothing: list.Nothing(), Verdict: list.Verdict(), Pushed: r.Pushed, Text: list.Text(),
 		Tell: r.Tell, Notice: r.notice(), CanTell: r.canTell(), Open: r.ClosedAt.IsZero(),
 		LaunchedAt: clock.Format(r.LaunchedAt), EndedAt: clock.Format(r.EndedAt),
 	}
@@ -214,9 +225,9 @@ func (r record) told() bool {
 
 // canTell reports a pass a click may tell the author of now: one that may still tell,
 // whose last write failed, whose comment hasn't settled, or whose agent listed something to
-// fix that the description doesn't show yet.
+// fix, or to add to the description, that the description doesn't show yet.
 func (r record) canTell() bool {
-	return r.tells() && (r.Problem != "" || !r.commentSettled() || (r.list().ToFix() && r.Section == SectionNone))
+	return r.tells() && (r.Problem != "" || !r.commentSettled() || (r.list().Writes() && r.Section == SectionNone))
 }
 
 // applied returns r with what a telling left (o): the comment GitHub posted, or that there
@@ -396,13 +407,19 @@ func (s *Store) setList(ctx context.Context, id string, list fixlist.List, seen 
 		return fmt.Errorf("store the fix list: %w", err)
 	}
 
+	amendments, err := store.EncodeJSON(textutil.NonNil(list.Amendments))
+	if err != nil {
+		return fmt.Errorf("store what the fix list adds to the description: %w", err)
+	}
+
 	listed := listedItems
 	if list.Nothing() {
 		listed = listedNothing
 	}
 
 	return s.wrap("store the fix list", s.q.SetList(ctx, queries.SetListParams{
-		ListItems: items, Listed: listed, ListedAt: new(at.UTC()), SeenMessage: seen, ReadAt: new(at.UTC()), SessionID: id,
+		ListItems: items, Amendments: amendments, Listed: listed, ListedAt: new(at.UTC()), SeenMessage: seen,
+		ReadAt: new(at.UTC()), SessionID: id,
 	}))
 }
 
@@ -477,10 +494,16 @@ func fromRow(row queries.FixPass) (record, error) {
 		return record{}, fmt.Errorf("fix pass %s: its list: %w", row.SessionID, err)
 	}
 
+	amendments, err := store.DecodeJSON[[]string](row.Amendments)
+	if err != nil {
+		return record{}, fmt.Errorf("fix pass %s: what it adds to the description: %w", row.SessionID, err)
+	}
+
 	return record{
 		SessionID: row.SessionID, FollowID: row.FollowID, ItemID: row.ItemID,
 		Repo: repo.Name{Owner: row.Owner, Repo: row.Name}, Number: int(row.Number), Tell: Tell(row.Tell),
-		LaunchHead: row.LaunchHead, Worktree: row.Worktree, Items: textutil.NonNil(items), Listed: row.Listed,
+		LaunchHead: row.LaunchHead, Worktree: row.Worktree, Items: textutil.NonNil(items),
+		Amendments: textutil.NonNil(amendments), Listed: row.Listed,
 		ListedAt: store.Deref(row.ListedAt), SeenMessage: row.SeenMessage, ReadAt: store.Deref(row.ReadAt),
 		Pushed: row.Pushed, CommentID: row.CommentID, CommentURL: row.CommentURL,
 		CommentedAt: store.Deref(row.CommentedAt), Section: Section(row.Section), Written: row.Written,

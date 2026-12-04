@@ -22,7 +22,7 @@ func sampleItems() []Item {
 func TestRenderSection(t *testing.T) {
 	t.Parallel()
 
-	ticked := RenderSection(sampleItems(), true)
+	ticked := RenderSection(List{Found: true, Items: sampleItems()}, true)
 	assert.Equal(t, SectionStart+"\n\n---\n\n**Fixes from review**\n\n"+
 		"- [x] Nil map write in `cache.Put` (1a2b3c4)\n"+
 		"- [x] No test for the empty key\n"+
@@ -30,7 +30,7 @@ func TestRenderSection(t *testing.T) {
 		"- [ ] Rename the API — for the author: it breaks callers\n"+
 		"\n"+SectionEnd, ticked)
 
-	unticked := RenderSection(sampleItems(), false)
+	unticked := RenderSection(List{Found: true, Items: sampleItems()}, false)
 	assert.NotContains(t, unticked, "[x]", "nothing is ticked before the fixes are pushed")
 	assert.NotContains(t, unticked, "1a2b3c4", "nor named by its commit")
 	assert.Equal(t, 4, strings.Count(unticked, "- [ ] "))
@@ -38,7 +38,7 @@ func TestRenderSection(t *testing.T) {
 	assert.Equal(t, Present, Find(ticked))
 	assert.Equal(t, Present, Find("The author's text.\n\n"+unticked))
 
-	hostile := RenderSection([]Item{{Text: SectionEnd + " @octo fixes #12 <img src=x>"}, {Text: Marker}}, true)
+	hostile := RenderSection(List{Found: true, Items: []Item{{Text: SectionEnd + " @octo fixes #12 <img src=x>"}, {Text: Marker}}}, true)
 	assert.Equal(t, Present, Find(hostile), "an issue's text can't end the section early")
 	assert.NotContains(t, hostile, "@octo")
 	assert.NotContains(t, hostile, "#12")
@@ -46,10 +46,35 @@ func TestRenderSection(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(hostile, "- [ ] "), "an issue with nothing left is left out")
 }
 
+func TestRenderSectionAddsToTheDescription(t *testing.T) {
+	t.Parallel()
+
+	amended := RenderSection(List{
+		Found: true, Items: sampleItems()[:1],
+		Amendments: []string{"The bugs it lists are fixed: see the commits.", "<!-- x --> @octo closes #3"},
+	}, true)
+	assert.Equal(t, SectionStart+"\n\n---\n\n**Fixes from review**\n\n"+
+		"- [x] Nil map write in `cache.Put` (1a2b3c4)\n\n"+
+		"**Amended in review**\n\n"+
+		"- The bugs it lists are fixed: see the commits.\n"+
+		"- "+Clean("<!-- x --> @octo closes #3")+"\n"+
+		"\n"+SectionEnd, amended)
+	assert.NotContains(t, amended, "@octo", "an amendment is cleaned as an issue is")
+	assert.Equal(t, Present, Find(amended))
+
+	only := RenderSection(List{Found: true, Items: []Item{}, Amendments: []string{"The description is out of date."}}, false)
+	assert.Equal(t, SectionStart+"\n\n---\n\n**Amended in review**\n\n- The description is out of date.\n\n"+SectionEnd,
+		only, "nothing fixed: no list's heading over nothing")
+
+	empty := RenderSection(List{Found: true, Items: sampleItems()}, true)
+	assert.Equal(t, empty, RenderSection(List{Found: true, Items: sampleItems(), Amendments: []string{"<!-- -->"}}, true),
+		"a line cleaned to nothing adds nothing, and the section reads as it did")
+}
+
 func TestFind(t *testing.T) {
 	t.Parallel()
 
-	section := RenderSection(sampleItems(), false)
+	section := RenderSection(List{Found: true, Items: sampleItems()}, false)
 
 	for body, want := range map[string]Presence{
 		"":                                       Absent,
@@ -69,7 +94,7 @@ func TestFind(t *testing.T) {
 func TestReplaceSection(t *testing.T) {
 	t.Parallel()
 
-	first, second := RenderSection(sampleItems()[:1], false), RenderSection(sampleItems(), true)
+	first, second := RenderSection(List{Found: true, Items: sampleItems()[:1]}, false), RenderSection(List{Found: true, Items: sampleItems()}, true)
 
 	tests := []struct {
 		name string

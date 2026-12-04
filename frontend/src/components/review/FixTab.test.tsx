@@ -270,6 +270,24 @@ describe('FixTab', () => {
     ).toBeInTheDocument()
   })
 
+  it('lists what the agent added to the description, and whether it is there yet', () => {
+    const line = 'The bugs it lists are fixed by later commits.'
+    const tab = (pass: FixPass) => <FixTab pass={pass} session={undefined} agent="Claude" onUse={vi.fn()} />
+    const { rerender } = render(tab(fixPass({ amendments: [line] })))
+
+    let amended = within(screen.getByRole('region', { name: 'Amended in the description' }))
+
+    expect(amended.getByText(line)).toBeInTheDocument()
+    expect(amended.getByText(/once the author is told/)).toBeInTheDocument()
+
+    rerender(tab(fixPass({ amendments: [line], notice: toldNotice })))
+    amended = within(screen.getByRole('region', { name: 'Amended in the description' }))
+    expect(amended.getByText(/^Added at the end of the description/)).toBeInTheDocument()
+
+    rerender(tab(fixPass()))
+    expect(screen.queryByRole('region', { name: 'Amended in the description' })).not.toBeInTheDocument()
+  })
+
   it('says a pass that found nothing has nothing to list', () => {
     render(
       <FixTab

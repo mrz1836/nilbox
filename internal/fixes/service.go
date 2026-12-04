@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/fixlist"
 	"github.com/mrz1836/nilbox/internal/logging"
+	"github.com/mrz1836/nilbox/internal/textutil"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
@@ -437,7 +439,9 @@ func (s *Service) readList(ctx context.Context, p *record, sess Session, again b
 		return false
 	}
 
-	p.Items, p.Listed, p.ListedAt, p.SeenMessage, p.ReadAt = list.Items, listedItems, now, sess.LastMessage, now
+	p.Items, p.Amendments, p.Listed, p.ListedAt = list.Items, textutil.NonNil(list.Amendments), listedItems, now
+	p.SeenMessage, p.ReadAt = sess.LastMessage, now
+
 	if list.Nothing() {
 		p.Listed = listedNothing
 	}
@@ -464,17 +468,7 @@ func readDue(p record, sess Session, again bool, now time.Time) bool {
 
 // sameList reports whether two lists show the same.
 func sameList(a, b fixlist.List) bool {
-	if a.Found != b.Found || len(a.Items) != len(b.Items) {
-		return false
-	}
-
-	for i := range a.Items {
-		if a.Items[i] != b.Items[i] {
-			return false
-		}
-	}
-
-	return true
+	return a.Found == b.Found && slices.Equal(a.Items, b.Items) && slices.Equal(a.Amendments, b.Amendments)
 }
 
 // followPush works out whether every commit p's agent made is on the pull request's branch

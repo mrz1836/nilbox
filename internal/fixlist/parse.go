@@ -14,8 +14,11 @@ const (
 	MaxItems = 50
 
 	// MaxTextRunes caps an issue's text: room for a line that names its code, as agents
-	// write them (see clip).
+	// write them (see clip). A line to add to the description is capped the same.
 	MaxTextRunes = 500
+
+	// MaxAmendments caps the lines a list adds to the description; Parse keeps the first.
+	MaxAmendments = 10
 )
 
 // Item is one issue of a fix list, as its agent last showed it.
@@ -45,12 +48,22 @@ type List struct {
 
 	// Items are the issues under the last marker, at most MaxItems.
 	Items []Item
+
+	// Amendments are the lines the agent wrote under AmendMarker, below the list, to add to
+	// the pull request's description: what it gets wrong or misses, at most MaxAmendments,
+	// each one line; nil for none.
+	Amendments []string
 }
 
 // Nothing reports a list the agent found nothing to fix for: the marker with no issue
-// under it.
+// under it. It may still add to the description (Amended).
 func (l List) Nothing() bool {
 	return l.Found && len(l.Items) == 0
+}
+
+// Amended reports a list with lines to add to the pull request's description.
+func (l List) Amended() bool {
+	return len(l.Amendments) > 0
 }
 
 // Counts returns how many of the list's issues are fixed, how many there are, and how many
@@ -68,6 +81,12 @@ func (l List) Counts() (fixed, total, forAuthor int) {
 	return fixed, len(l.Items), forAuthor
 }
 
+// Writes reports a list the app writes a section of the description for: one with an issue
+// the agent means to fix, or lines to add to the description.
+func (l List) Writes() bool {
+	return l.ToFix() || l.Amended()
+}
+
 // ToFix reports a list with at least one issue the agent means to fix: one not left for
 // the author.
 func (l List) ToFix() bool {
@@ -83,6 +102,9 @@ func (l List) ToFix() bool {
 var (
 	// itemPattern is one line of a task list: a bullet or a number, the box, and the text.
 	itemPattern = regexp.MustCompile(`^\s*(?:[-*+]|\d{1,3}[.)])\s+\[([ xX])\]\s+(.+?)\s*$`)
+
+	// linePattern is one line of a plain list: a bullet or a number, and the text.
+	linePattern = regexp.MustCompile(`^\s*(?:[-*+]|\d{1,3}[.)])\s+(.+?)\s*$`)
 
 	// commitPattern is a commit named at the end of an issue's text: in parentheses or
 	// brackets, or in backticks, or both.
@@ -109,27 +131,62 @@ const authorSep = " — for the author: "
 // until the first line that is neither. A code fence around the list is read through, and
 // a marker with no issue under it is a list with nothing to fix. A message with no marker
 // shows no list. Each issue's text is one line of plain text, at most MaxTextRunes, and the
-// list keeps the first MaxItems.
+// list keeps the first MaxItems. Below the list, the lines of a plain list under the last
+// AmendMarker after it are what to add to the description, read as the issues are, each
+// capped as an issue's text is, the first MaxAmendments kept.
 func Parse(message string) List {
 	lines := strings.Split(strings.ReplaceAll(message, "\r\n", "\n"), "\n")
 
-	start := lastMarker(lines)
+	start := lastMarker(lines, Marker)
 	if start < 0 {
 		return List{}
 	}
 
-	return List{Found: true, Items: readItems(lines[start+1:])}
+	below := lines[start+1:]
+	list := List{Found: true, Items: readItems(below)}
+
+	if amend := lastMarker(below, AmendMarker); amend >= 0 {
+		list.Amendments = readAmendments(below[amend+1:])
+	}
+
+	return list
 }
 
-// lastMarker returns the index of the last of lines that is Marker alone, or -1 for none.
-func lastMarker(lines []string) int {
+// lastMarker returns the index of the last of lines that is marker alone, or -1 for none.
+func lastMarker(lines []string, marker string) int {
 	for i, line := range slices.Backward(lines) {
-		if strings.TrimSpace(line) == Marker {
+		if strings.TrimSpace(line) == marker {
 			return i
 		}
 	}
 
 	return -1
+}
+
+// readAmendments reads the lines of the plain list lines open with, through blank lines and
+// a code fence before the first, until the first line that is neither, each one line of
+// plain text, clipped as an issue's is, keeping the first MaxAmendments; nil for none.
+func readAmendments(lines []string) []string {
+	var out []string
+
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+
+		if trimmed == "" || (len(out) == 0 && fence(trimmed)) {
+			continue
+		}
+
+		m := linePattern.FindStringSubmatch(line)
+		if m == nil {
+			break
+		}
+
+		if text := clip(textutil.OneLine(m[1])); text != "" && len(out) < MaxAmendments {
+			out = append(out, text)
+		}
+	}
+
+	return out
 }
 
 // readItems reads the issues of the task list lines open with, through blank lines and a

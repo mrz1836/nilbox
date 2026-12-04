@@ -66,7 +66,7 @@ func (q *Queries) EndPass(ctx context.Context, arg EndPassParams) error {
 const getPass = `-- name: GetPass :one
 SELECT session_id, follow_id, item_id, owner, name, number, tell, launch_head, worktree, list_items, listed, listed_at,
     seen_message, read_at, pushed, comment_id, comment_url, commented_at, section, written, written_at, problem,
-    retry_at, launched_at, ended_at, closed_at
+    retry_at, launched_at, ended_at, closed_at, amendments
 FROM fix_passes
 WHERE session_id = ?
 `
@@ -102,6 +102,7 @@ func (q *Queries) GetPass(ctx context.Context, sessionID string) (FixPass, error
 		&i.LaunchedAt,
 		&i.EndedAt,
 		&i.ClosedAt,
+		&i.Amendments,
 	)
 	return i, err
 }
@@ -146,7 +147,7 @@ func (q *Queries) InsertPass(ctx context.Context, arg InsertPassParams) error {
 const listOpenPasses = `-- name: ListOpenPasses :many
 SELECT session_id, follow_id, item_id, owner, name, number, tell, launch_head, worktree, list_items, listed, listed_at,
     seen_message, read_at, pushed, comment_id, comment_url, commented_at, section, written, written_at, problem,
-    retry_at, launched_at, ended_at, closed_at
+    retry_at, launched_at, ended_at, closed_at, amendments
 FROM fix_passes
 WHERE closed_at IS NULL
 ORDER BY launched_at, session_id
@@ -189,6 +190,7 @@ func (q *Queries) ListOpenPasses(ctx context.Context) ([]FixPass, error) {
 			&i.LaunchedAt,
 			&i.EndedAt,
 			&i.ClosedAt,
+			&i.Amendments,
 		); err != nil {
 			return nil, err
 		}
@@ -206,7 +208,7 @@ func (q *Queries) ListOpenPasses(ctx context.Context) ([]FixPass, error) {
 const listRecentPasses = `-- name: ListRecentPasses :many
 SELECT session_id, follow_id, item_id, owner, name, number, tell, launch_head, worktree, list_items, listed, listed_at,
     seen_message, read_at, pushed, comment_id, comment_url, commented_at, section, written, written_at, problem,
-    retry_at, launched_at, ended_at, closed_at
+    retry_at, launched_at, ended_at, closed_at, amendments
 FROM fix_passes
 WHERE closed_at IS NULL OR launched_at >= ?1
 ORDER BY launched_at DESC, session_id DESC
@@ -250,6 +252,7 @@ func (q *Queries) ListRecentPasses(ctx context.Context, since time.Time) ([]FixP
 			&i.LaunchedAt,
 			&i.EndedAt,
 			&i.ClosedAt,
+			&i.Amendments,
 		); err != nil {
 			return nil, err
 		}
@@ -341,13 +344,14 @@ func (q *Queries) SetFollow(ctx context.Context, arg SetFollowParams) error {
 
 const setList = `-- name: SetList :exec
 UPDATE fix_passes
-SET list_items = ?1, listed = ?2, listed_at = ?3,
-    seen_message = ?4, read_at = ?5
-WHERE session_id = ?6
+SET list_items = ?1, amendments = ?2, listed = ?3,
+    listed_at = ?4, seen_message = ?5, read_at = ?6
+WHERE session_id = ?7
 `
 
 type SetListParams struct {
 	ListItems   string
+	Amendments  string
 	Listed      string
 	ListedAt    *time.Time
 	SeenMessage string
@@ -355,11 +359,12 @@ type SetListParams struct {
 	SessionID   string
 }
 
-// SetList stores the list a pass's agent last showed, read from the message whose start is
-// seen_message, at read_at.
+// SetList stores the list a pass's agent last showed, with what it wrote below it to add to
+// the description, read from the message whose start is seen_message, at read_at.
 func (q *Queries) SetList(ctx context.Context, arg SetListParams) error {
 	_, err := q.db.ExecContext(ctx, setList,
 		arg.ListItems,
+		arg.Amendments,
 		arg.Listed,
 		arg.ListedAt,
 		arg.SeenMessage,

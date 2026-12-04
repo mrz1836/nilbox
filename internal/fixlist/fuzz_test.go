@@ -11,6 +11,7 @@ import (
 func FuzzParse(f *testing.F) {
 	f.Add(Marker + "\n- [ ] One\n- [x] Two (1a2b3c4)\n- [ ] Three — for the author: why\n")
 	f.Add(Marker + "\n- [ ] One — for the author, blocking: why\n- [ ] Two -- for the author (nice to have)\n")
+	f.Add(Marker + "\nNothing to fix.\n" + AmendMarker + "\n```\n- The description is out of date.\n* Two\n```\n")
 	f.Add("```\n" + Marker + "\n\n  1. [X] One `abcdef0`\n```\nSummary.\n")
 	f.Add(Marker + "\nNothing to fix.\n")
 	f.Add("- [ ] One\n" + Marker + "\r\n- [x] (1a2b3c4)\r\n")
@@ -34,7 +35,28 @@ func FuzzParse(f *testing.F) {
 		if list.Found && !strings.Contains(message, Marker) {
 			t.Fatalf("a list found with no marker in %q", message)
 		}
+
+		checkAmendments(t, list, message)
 	})
+}
+
+// checkAmendments fails t for lines to add to the description Parse could never read: past
+// the cap, with no marker over them, or not one line of text within an issue's cap.
+func checkAmendments(t *testing.T, list List, message string) {
+	t.Helper()
+
+	switch {
+	case len(list.Amendments) > MaxAmendments:
+		t.Fatalf("%d lines to add, over the cap", len(list.Amendments))
+	case list.Amended() && !strings.Contains(message, AmendMarker):
+		t.Fatalf("lines to add with no marker in %q", message)
+	}
+
+	for _, line := range list.Amendments {
+		if line == "" || strings.ContainsAny(line, "\n\r\t") || utf8.RuneCountInString(line) > MaxTextRunes {
+			t.Fatalf("line to add %q is not one line within the cap", line)
+		}
+	}
 }
 
 // checkItem fails t for an issue Parse could never read.
@@ -103,7 +125,7 @@ func FuzzClean(f *testing.F) {
 // before the section as it was, and leaves exactly one section, which Find reads, unless
 // it refuses.
 func FuzzReplaceSection(f *testing.F) {
-	section := RenderSection([]Item{{Text: "One", Done: true, Commit: "1a2b3c4"}, {Text: "Two"}}, true)
+	section := RenderSection(List{Found: true, Items: []Item{{Text: "One", Done: true, Commit: "1a2b3c4"}, {Text: "Two"}}}, true)
 
 	f.Add("", "One")
 	f.Add("Adds a cache.\r\n", "Two #3 @octo")
@@ -112,7 +134,7 @@ func FuzzReplaceSection(f *testing.F) {
 	f.Add(SectionEnd+"\n"+SectionStart, "Five")
 
 	f.Fuzz(func(t *testing.T, body, text string) {
-		got, err := ReplaceSection(body, RenderSection([]Item{{Text: text}}, false))
+		got, err := ReplaceSection(body, RenderSection(List{Found: true, Items: []Item{{Text: text}}}, false))
 		if err != nil {
 			if Find(body) != Damaged && utf8.RuneCountInString(body) < MaxBodyRunes-2*maxCleanRunes {
 				t.Fatalf("refused %q: %v", body, err)

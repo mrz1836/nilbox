@@ -137,7 +137,7 @@ func newFixRig(t *testing.T, body string) *fixRig {
 
 // fixSection is the section the rig's tellings write.
 func fixSection(ticks bool) string {
-	return fixlist.RenderSection([]fixlist.Item{{Text: "Nil map write", Done: true, Commit: "1a2b3c4"}}, ticks)
+	return fixlist.RenderSection(fixlist.List{Found: true, Items: []fixlist.Item{{Text: "Nil map write", Done: true, Commit: "1a2b3c4"}}}, ticks)
 }
 
 func TestAFixPassTellsTheAuthorWithACommentThenTheSection(t *testing.T) {

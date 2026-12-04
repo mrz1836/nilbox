@@ -5,7 +5,7 @@ import { stateLabel } from '../../lib/sessions'
 import { useQuery } from '../../lib/useQuery'
 import { openExternal, sessionLastWords, type AgentSession, type FixItem, type FixPass } from '../../platform'
 import { buttonClass, captionClass, linkClass } from '../controls'
-import { CheckIcon, DotIcon, HandIcon } from '../icons'
+import { CheckIcon, DotIcon, HandIcon, PencilIcon } from '../icons'
 import { Markdown } from '../Markdown'
 
 export interface FixTabProps {
@@ -86,6 +86,7 @@ export function FixTab({ pass, session, agent, onUse }: FixTabProps) {
       />
       <FixGroup title="Still to fix" items={groups.open} icon={<DotIcon className="size-4 text-muted" />} />
       <FixGroup title="Fixed" items={groups.fixed} icon={<CheckIcon className="size-4 text-success" />} />
+      <Amendments lines={pass.amendments} written={pass.notice.inBody} />
 
       <section className="space-y-2">
         <h3 className={captionClass}>What {agent} said</h3>
@@ -112,6 +113,40 @@ export function FixTab({ pass, session, agent, onUse }: FixTabProps) {
         </div>
       )}
     </div>
+  )
+}
+
+// Amendments are the lines the agent added to the description, the Fix tab's last group,
+// saying where they go, and whether they are there yet, written being whether the app's
+// section is in the description; nothing when there are none.
+function Amendments({ lines, written }: { lines: readonly string[]; written: boolean }) {
+  if (lines.length === 0) {
+    return null
+  }
+
+  return (
+    <section aria-label="Amended in the description" className="space-y-2">
+      <div>
+        <h3 className={captionClass}>Amended in the description · {lines.length}</h3>
+        <p className="text-xs text-muted">
+          {written
+            ? 'Added at the end of the description, under the author’s own text, which stays as it is.'
+            : 'Goes at the end of the description, under the author’s own text, once the author is told.'}
+        </p>
+      </div>
+      <ul className="space-y-2">
+        {lines.map((line, i) => (
+          <li key={`${String(i)}:${line}`} className="flex gap-2.5 rounded-md border border-border p-3">
+            <span className="mt-0.5 shrink-0">
+              <PencilIcon className="size-4 text-accent" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <Markdown text={line} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 

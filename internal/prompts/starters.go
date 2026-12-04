@@ -386,7 +386,7 @@ func builtStarters() []Starter {
 			// with the review: it fixes only what the review finds needs it.
 			Key: StarterFixPR, Name: "Review a pull request and fix what it needs", Nickname: "Review & fix",
 			AppliesTo: AppliesToPR, Body: fixPRBody, PlanMode: new(false), Worktree: new(true),
-			Earlier:      []string{fixPRBodyV1},
+			Earlier:      []string{fixPRBodyV1, fixPRBodyV2},
 			EarlierNames: []StarterName{{Name: "Review and fix a pull request", Nickname: "Fix"}},
 		},
 		{

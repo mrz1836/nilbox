@@ -6,8 +6,9 @@
 on a pull request (`prompts.Prompt.FixPass`, the Review & fix starter's among them), whose agent
 fixes what it finds on the pull request's own branch rather than asking its author to, and shows
 its list of issues as a GitHub task list under `fixlist.Marker`, ticking each once it is fixed. The
-package owns the `fix_passes` table (`0127_fix_passes.sql`), and reads the sessions, the inbox's pull
-requests, and the clone only through the interfaces it declares (`Sessions`, `Pulls`, `Git`),
+package owns the `fix_passes` table (`0127_fix_passes.sql`, its amendments
+`0128_fix_amendments.sql`), and reads the sessions, the inbox's pull requests, and the clone only
+through the interfaces it declares (`Sessions`, `Pulls`, `Git`),
 which core adapts (`internal/core/adapters_fixes.go`); the repoguard boundary keeps it off GitHub,
 the inbox, the settings, the sessions, the launcher, and core.
 
@@ -38,16 +39,24 @@ the GitHub writes share one spelling of each marker, each an HTML comment GitHub
   one line of plain text (`textutil.OneLine`), at most 500 runes, cut at the end of a word near
   the cap and before a code span the cut would leave open, with an ellipsis (`clip`), so a long
   issue's backtick never spills into what follows it on GitHub; a list keeps the first 50.
-  `List.Text` writes the list as markdown without its marker, for a person to paste.
+  Below the list, the lines of a plain list under the last `AmendMarker` after the list marker
+  are its `Amendments`: what the description should add or correct, which the prompt asks for
+  rather than an issue about the description, read as the issues are (through a fence, one line
+  each, clipped the same), the first `MaxAmendments` (10) kept; `Amended` reports some, and
+  `Writes` a list the app writes a section for, one with an issue to fix (`ToFix`) or a line to
+  add. `List.Text` writes the list as markdown without its marker, for a person to paste.
 - `Clean` makes an issue's text safe for a description: cut first, so no cut opens a code span; no
   marker and no comment, even inside a code span, removed until nothing more goes, so no removal
   can join the text around it into one; outside code spans, tags removed the same way and every
   `<` left written as `&lt;`, mentions, `#123`, `owner/repo#123`, and `GH-123` given a zero-width
   space so they link nothing and a closing keyword closes nothing, web addresses in backticks,
   and an image's markdown made a link's.
-- `RenderSection` writes the section: its start marker, a blank line, `---`, a blank line,
+- `RenderSection` writes a list's section: its start marker, a blank line, `---`, a blank line,
   **Fixes from review**, each issue cleaned, ticked with its commit only when `ticks` says the
-  fixes are pushed, and its end marker. `Find` reads a description as `Absent`, `Present` (exactly
+  fixes are pushed, then **Amended in review** and each line to add, cleaned, and its end marker.
+  A list with only lines to add leaves the issues' heading out, and one without them writes the
+  section byte for byte as before they existed, so no section written earlier reads as changed.
+  `Find` reads a description as `Absent`, `Present` (exactly
   one start, then one end), or `Damaged`; `ReplaceSection` puts a section in place of the one
   there, keeping every byte of the author's text around it, or after the text past a blank line,
   and refuses a damaged one (`ErrDamaged`) and a description past GitHub's 65,536 characters
@@ -134,12 +143,14 @@ and an item the user had seen stays read past the later of now and GitHub's stam
 `record.dueTell` decides a telling on its own: the comment as the pass starts, for a `TellAuto`
 pass while its session runs (`commentDue`), so the author hears as the review starts and never
 after it; the section's first write once the comment settled, or goes with it, and the agent works
-on a list with something to fix (`fixlist.List.ToFix`, `sectionDue`), or its fixes are pushed,
-however late the app saw the list, as for an agent that fixed, pushed, and stopped between two of
-its looks (a list the agent stopped at without pushing waits for a click); and a rewrite once the
-session stopped working with its fixes pushed and the section would change, at most once every
-`WriteEvery` (a minute). A review that finds nothing to fix, or only the author's to decide, writes
-no section: the user's own review says the rest. A click (`record.clicked`) tells what hasn't
+on a list with something to fix or to add to the description (`fixlist.List.Writes`,
+`sectionDue`), or its fixes are on GitHub (`onGitHub`: pushed, or none to push, as for a list that
+only adds to the description), however late the app saw the list, as for an agent that fixed,
+pushed, and stopped between two of its looks (a list the agent stopped at without pushing waits
+for a click); and a rewrite once the session stopped working with its fixes on GitHub and the
+section would change, at most once every `WriteEvery` (a minute). A review that finds nothing to
+fix, or only the author's to decide, and nothing to add to the description, writes no section:
+the user's own review says the rest. A click (`record.clicked`) tells what hasn't
 been told, the comment and, once there is one, the checklist, and a pass told by a click keeps
 its section from then on as one told at launch. A failed telling stores its
 problem: tried again `RetryAfter` (a minute) later on its own, whatever the session does, unless
@@ -151,9 +162,9 @@ tries again (`retry_at` NULL). One telling runs at a time (`tellMu`), each readi
 ## What the window reads (`Service.Recent`)
 
 `Recent` lists the open passes and every other launched in the last week, newest first, each a
-`Pass`: its sessions, the pull request, its `Items` (never nil, each with its `Severity`) with
-`Fixed`, `Total`, and `ForAuthor`, `Listed` and `Nothing`, `Verdict` (`List.Verdict`), `Pushed`,
-`Text` (the list without its marker), its
+`Pass`: its sessions, the pull request, its `Items` (never nil, each with its `Severity`) and
+`Amendments` (never nil), with `Fixed`, `Total`, and `ForAuthor`, `Listed` and `Nothing`,
+`Verdict` (`List.Verdict`), `Pushed`, `Text` (the list without its marker), its
 `Notice`, `CanTell`, `Open`, and its times. The window (`lib/useFixes.ts`, `lib/fixes.ts`) keeps
 each pull request's newest pass, by repository and number, in `FixesContext`: the card's chip
 (`FixChip`) and a compact card's mark (`FixMark`) read it, and their list hands each row only the
@@ -182,8 +193,9 @@ words. Cancel changes nothing. Show the fix opens the Fix tab (`FixTab`, `SheetT
 window never remembers as the last tab, since another pull request may have no pass): the issues
 left for the author by rating, blocking, minor, and unrated, each group's caption saying what puts
 an issue there, then still to fix and fixed (`fixGroups`, `itemParts`), and what the agent said
-around its list (`agentSummary` of its last words), with Use the checklist as your review, which
-puts `Text` into the review, so the marker never reaches GitHub. The chip's and mark's tone
+around its list (`agentSummary` of its last words), and what it added to the description
+(`Amendments`, saying whether the section holds them yet), with Use the checklist as your review,
+which puts `Text` into the review, so the marker never reaches GitHub. The chip's and mark's tone
 (`fixTone`) turns to the warning's once the pass recommends changes. A pass that fixed something,
 pushed it, and has its checklist in the description (`fixedInDescription`) has the sheet's
 approval start from the `approve_fixed` reply (`review.ReplyList.DefaultFixed`, `fallbackOf`),

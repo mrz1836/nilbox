@@ -470,10 +470,17 @@ text. When the session stops working with its fixes pushed, it writes the sectio
 ticked, at most once a minute; nothing is ticked on GitHub before the push. A review that finds
 nothing to fix, or only what the author has to decide, writes no section: your own review says the
 rest, as the banner sets it up. The section never says how an issue was rated: that is your
-review's to say. A description edit
-notifies no one, so the author hears from you twice: the comment as you start, and your review at
-the end. If the author takes the section out, or edits its markers by hand, Nilbox writes it no
-more.
+review's to say. A description edit notifies no one, so the author hears from you twice: the
+comment as you start, and your review at the end. If the author takes the section out, or edits
+its markers by hand, Nilbox writes it no more.
+
+The description itself is no issue for the list. When it is out of date, or misses what the
+repository's guides ask of a pull request, the agent doesn't leave that to the author: it writes
+what the description should add or correct, and Nilbox adds those lines to its section, under
+**Amended in review**, below the author's own text, which stays as it is. A review whose only
+change is to the description writes its section without waiting on a push, since there is none,
+and the **Fix** tab lists the lines under **Amended in the description**, saying whether they are
+there yet.
 
 The banner and the Fix tab say what Nilbox told the author, with **View your comment**. A launch
 that didn't ask offers **Tell the author** in the banner until the agent is done, which tells them

@@ -120,7 +120,7 @@ func (r *rig) say(t *testing.T, working bool, lines []string) {
 
 // section is the section the app writes for lines, ticked or not.
 func section(lines []string, ticks bool) string {
-	return fixlist.RenderSection(fixlist.Parse(listMessage(lines...)).Items, ticks)
+	return fixlist.RenderSection(fixlist.Parse(listMessage(lines...)), ticks)
 }
 
 func TestAPassToldAtLaunchSaysSoThenKeepsItsChecklist(t *testing.T) {
@@ -562,4 +562,38 @@ func TestTellAuthorOfAPassNoLaunchRecorded(t *testing.T) {
 
 	_, err := r.svc.TellAuthor(t.Context(), "s404")
 	require.ErrorIs(t, err, ErrNotFound)
+}
+
+func TestAPassThatOnlyAmendsTheDescriptionWritesWhatItAdds(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		r, gh := tellRig(t)
+		r.sessions.set(testSession, Session{Working: true}, "")
+		r.run(t)
+		r.record(t, toldAtLaunch())
+		require.Len(t, gh.all(), 1, "the comment as the review starts")
+
+		amends := []string{"Nothing to fix.", "", fixlist.AmendMarker, "- The description lists bugs later commits fixed."}
+		r.say(t, true, amends)
+
+		p := r.pass(t, testSession)
+		assert.True(t, p.Nothing, "nothing to fix in the code")
+		assert.Equal(t, []string{"The description lists bugs later commits fixed."}, p.Amendments)
+		require.Len(t, gh.all(), 2, "what it adds needs no push to be written")
+		assert.Equal(t, Telling{Section: section(amends, false), Append: true}, gh.all()[1])
+		assert.Contains(t, gh.all()[1].Section, "**Amended in review**")
+
+		// The agent stops with the same words: nothing more to write. It rewords them: written
+		// again once a minute has passed, with no push to wait for.
+		r.say(t, false, amends)
+		assert.Len(t, gh.all(), 2)
+
+		reworded := []string{"Nothing to fix.", "", fixlist.AmendMarker, "- The bugs it lists are fixed by later commits."}
+		r.say(t, false, reworded)
+		time.Sleep(WriteEvery)
+		synctest.Wait()
+		require.Len(t, gh.all(), 3)
+		assert.Equal(t, Telling{Section: section(reworded, false)}, gh.all()[2])
+	})
 }

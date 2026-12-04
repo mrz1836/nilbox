@@ -258,6 +258,30 @@ func assertFixPush(t *testing.T, out, push, says string) {
 	assert.Equal(t, strings.Fields(push), shellWords(t, got))
 }
 
+// TestFixPRAsksForWhatTheDescriptionNeedsUnderItsMarker checks the Review & fix starter asks
+// its agent to amend the description, never to list it as an issue, under a marker of its
+// own, as plain text, and that the line it shows reads back as one to add.
+func TestFixPRAsksForWhatTheDescriptionNeedsUnderItsMarker(t *testing.T) {
+	t.Parallel()
+
+	out, err := starterTemplate(t, StarterFixPR).Render(teammateData().WithSession(true, true))
+	require.NoError(t, err)
+	assert.Contains(t, out, "\n"+fixlist.AmendMarker+"\n")
+	assert.NotContains(t, out, "`"+fixlist.AmendMarker, "the marker is never a command")
+	assert.Contains(t, out, "The pull request's description is no issue for the list")
+
+	var shown string
+
+	for line := range strings.Lines(fixPRBody) {
+		if strings.HasPrefix(line, "- What it gets wrong") {
+			shown = strings.TrimSpace(line)
+		}
+	}
+
+	list := fixlist.Parse(fixlist.Marker + "\nNothing to fix.\n\n" + fixlist.AmendMarker + "\n" + shown + "\n")
+	assert.Equal(t, []string{strings.TrimPrefix(shown, "- ")}, list.Amendments)
+}
+
 // TestReviewAndFixsFirstNamesAreBroughtUpToDate checks a library whose copy of the Review &
 // fix starter still has the names it first shipped with, Fix, takes the names that lead
 // with the review, while names the user changed stay theirs, and so do the first names

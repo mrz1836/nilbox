@@ -267,3 +267,48 @@ func TestListText(t *testing.T) {
 	assert.Equal(t, "Nothing to fix.\n", Parse(message("Nothing to fix.")).Text())
 	assert.Empty(t, List{}.Text())
 }
+
+func TestParseReadsWhatToAddToTheDescription(t *testing.T) {
+	t.Parallel()
+
+	list := Parse(message(
+		"- [x] Nil map write (1a2b3c4)",
+		"- [ ] Rename it — for the author, minor: later",
+		"",
+		AmendMarker,
+		"",
+		"- The bugs listed above are fixed by later commits: retry scheduling and the stale tier.",
+		"* **Testing:** go test ./... and the Docker suite.",
+		"",
+		"Fixed one, left one.",
+		"- Not an amendment: past the summary.",
+	))
+
+	assert.Len(t, list.Items, 2, "the list stops at the marker over the amendments")
+	assert.Equal(t, []string{
+		"The bugs listed above are fixed by later commits: retry scheduling and the stale tier.",
+		"**Testing:** go test ./... and the Docker suite.",
+	}, list.Amendments)
+	assert.True(t, list.Amended())
+	assert.True(t, list.Writes())
+
+	only := Parse(message("Nothing to fix.", "", AmendMarker, "```", "- The description is out of date.", "```"))
+	assert.True(t, only.Nothing(), "nothing to fix in the code")
+	assert.Equal(t, []string{"The description is out of date."}, only.Amendments, "read through a fence")
+	assert.True(t, only.Writes(), "the description still has something to add")
+	assert.False(t, only.ToFix())
+
+	before := Parse(AmendMarker + "\n- Too early.\n" + message("- [ ] One"))
+	assert.Nil(t, before.Amendments, "an amendment above the list is not the list's")
+	assert.Nil(t, Parse(message("- [ ] One")).Amendments)
+	assert.False(t, Parse(message("- [ ] One")).Amended())
+
+	lines := make([]string, 0, MaxAmendments+3)
+	for range MaxAmendments + 3 {
+		lines = append(lines, "- "+strings.Repeat("é", MaxTextRunes+10))
+	}
+
+	capped := Parse(message(append([]string{"Nothing to fix.", AmendMarker}, lines...)...))
+	assert.Len(t, capped.Amendments, MaxAmendments)
+	assert.Equal(t, strings.Repeat("é", MaxTextRunes-1)+"…", capped.Amendments[0], "clipped as an issue is")
+}
