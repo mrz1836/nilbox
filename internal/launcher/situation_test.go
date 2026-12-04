@@ -88,7 +88,8 @@ func TestEverySituationHasTheLibrarysSlotOfTheSameName(t *testing.T) {
 // TestResolveASituationsPrompt resolves a launch for each situation through every layer:
 // the repository's prompt for it, the org's, the app's, and with none of them, exactly the
 // pull request's own, and skips one that is gone or isn't for pull requests. The org's
-// prompt for pull requests beats the app's for a review requested of the user alone.
+// prompt for pull requests beats the app's for a review requested of the user alone, and
+// only when it is a choice of the org's own, not the app's default for pull requests.
 func TestResolveASituationsPrompt(t *testing.T) {
 	t.Parallel()
 
@@ -108,10 +109,10 @@ func TestResolveASituationsPrompt(t *testing.T) {
 				name string
 
 				// org and repo are the situation's prompt in the org's and the repository's
-				// defaults, orgPR the org's prompt for pull requests, and app the app's for
-				// the situation.
-				org, repo, orgPR *int64
-				app              int64
+				// defaults, orgPR and repoPR their prompts for pull requests, and app the
+				// app's for the situation.
+				org, repo, orgPR, repoPR *int64
+				app                      int64
 
 				want     int64
 				source   Source
@@ -127,6 +128,14 @@ func TestResolveASituationsPrompt(t *testing.T) {
 				{
 					name: "the org's own over its prompt for pull requests", org: new(quickID), orgPR: new(bothID), app: fixID,
 					want: quickID, source: SourceOrg,
+				},
+				{
+					name: "the app's over an org's prompt for pull requests that is the app's own", orgPR: new(reviewID),
+					app: fixID, want: fixID, source: SourceApp,
+				},
+				{
+					name: "the app's over a repository's that restates the app's over the org's own", orgPR: new(bothID),
+					repoPR: new(reviewID), app: fixID, want: fixID, source: SourceApp,
 				},
 				{name: "none set: the org's prompt for pull requests", orgPR: new(bothID), want: bothID, source: SourceOrg},
 				{name: "none set at all: the app's prompt for pull requests", want: reviewID, source: SourceApp},
@@ -149,7 +158,7 @@ func TestResolveASituationsPrompt(t *testing.T) {
 				w.defaults = withAppSituation(w.defaults, s, tt.app)
 				w.rules = launchdefaults.NewIndex([]launchdefaults.Defaults{
 					withSituation(launchdefaults.Defaults{Owner: acmeOrg, PRPromptID: tt.orgPR}, s, tt.org),
-					withSituation(launchdefaults.Defaults{Owner: acmeOrg, Name: exampleRepo}, s, tt.repo),
+					withSituation(launchdefaults.Defaults{Owner: acmeOrg, Name: exampleRepo, PRPromptID: tt.repoPR}, s, tt.repo),
 				})
 
 				res, _, prompt, err := resolve(w, prSubject(), LaunchRequest{Situation: s})

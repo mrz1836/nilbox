@@ -71,8 +71,10 @@ func (s Situation) slot() prompts.DefaultSlot {
 // kindFirst reports a situation whose prompt an org's or a repository's own prompt for pull
 // requests picks before the app's prompt for it: a review requested of the user, for which
 // such a review prompt was chosen before the situation had a prompt of its own, so it keeps
-// running there. Every other situation's prompt is the wrong one for what the situation
-// asks, as a review prompt is to fix checks with, so only its own prompt beats the app's.
+// running there. Only a prompt of their own does: one that is the app's default for pull
+// requests restated makes no such choice (resolver.ownForKind). Every other situation's
+// prompt is the wrong one for what the situation asks, as a review prompt is to fix checks
+// with, so only its own prompt beats the app's.
 func (s Situation) kindFirst() bool {
 	return s == SituationReviewRequested
 }

@@ -608,28 +608,15 @@ func (r *resolver) repoPrompt(requested int64, res *Resolution) (prompts.Prompt,
 // prompt is the wrong one to fix checks with, and an org that wants its own sets its own
 // for the situation. A review requested of the user is the one exception (see
 // Situation.kindFirst): there, the repository's or the org's prompt for pull requests beats
-// the app's prompt for the situation, though not their own prompt for it.
+// the app's prompt for the situation, though not their own prompt for it, when it is a
+// choice of their own (ownForKind), not the app's default for pull requests restated.
 func (r *resolver) inheritedPrompt() (prompts.Prompt, Source, error) {
 	if p, source, ok := r.situationPrompt(); ok {
 		return p, source, nil
 	}
 
-	kindFirst := r.situation.kindFirst()
-
-	if !kindFirst {
-		if p, ok := r.appSituationPrompt(); ok {
-			return p, SourceApp, nil
-		}
-	}
-
-	if p, source, ok := r.kindPrompt(); ok {
+	if p, source, ok := r.appOrKindPrompt(); ok {
 		return p, source, nil
-	}
-
-	if kindFirst {
-		if p, ok := r.appSituationPrompt(); ok {
-			return p, SourceApp, nil
-		}
 	}
 
 	if p, ok := r.w.prompts[r.w.defaults.For(r.item.kind)]; ok {
@@ -637,6 +624,31 @@ func (r *resolver) inheritedPrompt() (prompts.Prompt, Source, error) {
 	}
 
 	return prompts.Prompt{}, "", fmt.Errorf("%w (%s)", ErrNoPrompt, r.item.kind.Plural())
+}
+
+// appOrKindPrompt resolves the prompt once the situation's own prompts set none: the app's
+// prompt for the situation, else the repository's or the org's for the item's kind; for a
+// review requested of the user (Situation.kindFirst), their prompt for the kind first, when
+// it is a choice of their own (ownForKind). It reports false when none is set.
+func (r *resolver) appOrKindPrompt() (prompts.Prompt, Source, bool) {
+	if !r.situation.kindFirst() {
+		if p, ok := r.appSituationPrompt(); ok {
+			return p, SourceApp, true
+		}
+
+		return r.kindPrompt()
+	}
+
+	kind, source, ok := r.kindPrompt()
+	if ok && r.ownForKind(kind) {
+		return kind, source, true
+	}
+
+	if p, appOK := r.appSituationPrompt(); appOK {
+		return p, SourceApp, true
+	}
+
+	return kind, source, ok
 }
 
 // situationPrompt resolves the repository's or the org's prompt for the pull request's
@@ -661,6 +673,16 @@ func (r *resolver) situationPrompt() (prompts.Prompt, Source, bool) {
 	}
 
 	return prompts.Prompt{}, "", false
+}
+
+// ownForKind reports whether p, the repository's or the org's prompt for the item's kind,
+// is a choice of its own: a prompt other than the app's default for the kind, which the
+// item would launch anyway. One that is the app's default says nothing the app doesn't, as
+// an org whose defaults name Review for pull requests beside its profile and model, set
+// before a review requested of the user had a prompt of its own, so the app's prompt for
+// that situation beats it.
+func (r *resolver) ownForKind(p prompts.Prompt) bool {
+	return p.ID != r.w.defaults.For(r.item.kind)
 }
 
 // appSituationPrompt returns the app's prompt for the pull request's situation, and

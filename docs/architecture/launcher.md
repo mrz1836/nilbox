@@ -129,7 +129,9 @@ The review requested situation (`SituationReviewRequested`, a teammate's pull re
 launches Fix on) is the one exception, `Situation.kindFirst`: after the repository's and the org's
 prompts for it come their prompts for pull requests, then the app's for the situation, so a review
 prompt chosen for an org before keeps running there (`inheritedPrompt`, with `situationPrompt`,
-`kindPrompt`, and `appSituationPrompt`). `Resolution.Situations` names the five for a pull request,
+`kindPrompt`, and `appSituationPrompt`). Only one of their own comes first (`ownForKind`): a
+prompt for pull requests that is the app's default anyway, as Review saved in an org's defaults
+beside its profile and model, makes no choice the app's Fix should yield to. `Resolution.Situations` names the five for a pull request,
 only to label the card's agent button. `promptData` fills `.ReviewedCommit` from the inbox's
 `viewer_review_commit` only when it is a commit's hex ID (`prompts.CommitID`), `.IsFork` from
 `IsCrossRepository`, and `.HeadRepo` with the repository itself for a branch there (a fork's name

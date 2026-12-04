@@ -198,7 +198,8 @@ ignored on an issue) takes the repository's prompt for it, else the org's, else 
 pull request's own chain above (`inheritedPrompt`, which asks `situationPrompt` first), so an org's
 prompt for pull requests never beats the app's for a situation; but for a review requested of the
 user (`Situation.kindFirst`), the repository's and the org's prompts for pull requests come before
-the app's for it, so a review prompt chosen there keeps running. A situation's prompt is a pull
+the app's for it, when one is a prompt other than the app's own for pull requests
+(`resolver.ownForKind`), so a review prompt chosen there keeps running. A situation's prompt is a pull
 request's: `validate` refuses one that doesn't cover pull requests on `checksPromptId`,
 `conflictsPromptId`, `changesPromptId`, `reviewPromptId`, or `rereviewPromptId`
 (`TestValidationOfASituationsPrompt`), and the launcher skips a stored one that no longer does, with
