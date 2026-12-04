@@ -298,7 +298,12 @@ it, the two for repositories, and the three for alerts one each, their texts fro
 repository could set a base branch (`workOnIssueBodyV1`, and `beforeBaseBranch`, which swaps the
 fragments that now name `.DefaultBranch` back to the words they replaced). The Fix started reply
 has one (`replyFixStartedBodyV1`), from when its comment went out once the agent started fixing
-and said the fixes were listed in the description; it goes out as the review starts now.
+and said the fixes were listed in the description; it goes out as the review starts now. Review &
+fix has three: `fixPRBodyV1` left an issue for the author unrated and recommended no review,
+`fixPRBodyV2` left a description that needed changes to the author, and `fixPRBodyV3` never looked
+for conflicts with the base branch, which the text now lists first and resolves by merging the base
+in, never by a rebase, so its one push stays a plain one (`fixPRIntroV1` and `fixPRStepsV1` are the
+earlier texts' steps without them). Its first names are in `EarlierNames`.
 `upToDate` gives a copy still holding one this build's text, leaving its title, nickname, and
 settings as the user made them; `Seed` does it to the stored copies, and an import to a file's.
 

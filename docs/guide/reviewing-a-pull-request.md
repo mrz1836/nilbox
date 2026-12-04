@@ -396,12 +396,13 @@ When a teammate asks for your review, writing up each problem for them to fix of
 as long as fixing it. The card's agent button on a teammate's pull request you're asked to review
 launches **Review & fix** (the review requested situation's prompt, see [Launch
 defaults](launch-defaults.md#a-situations-prompt)): its agent reviews the pull request in a
-worktree at its head, shows what it found as a GitHub task list, fixes each issue it can in a
-commit of its own, ticking it, runs the repository's checks, and pushes once to the pull request's
-own branch, never forced. What only the author can decide it leaves unticked with why, rated
-**blocking** or **minor** ([What blocks the merge](#what-blocks-the-merge)), and it ends by
-recommending your review. A bot's or an outside contributor's pull request keeps launching
-**Review**; pick **Review & fix** from the launch menu there when you mean to.
+worktree at its head, shows what it found as a GitHub task list, resolves any conflicts with the
+base branch first by merging the base in (never a rebase, so the push needs no force), fixes each
+issue it can in a commit of its own, ticking it, runs the repository's checks, and pushes once to
+the pull request's own branch, never forced. What only the author can decide it leaves unticked
+with why, rated **blocking** or **minor** ([What blocks the merge](#what-blocks-the-merge)), and
+it ends by recommending your review. A bot's or an outside contributor's pull request keeps
+launching **Review**; pick **Review & fix** from the launch menu there when you mean to.
 
 Nilbox follows the pass from the agent's own files on this Mac, never from GitHub, so it costs no
 request. The card counts it (**Fixed 2 of 3**, or **3 issues** before the first fix, or **Nothing
@@ -452,8 +453,9 @@ or required check that fails, a breaking change the pull request doesn't mean to
 that doesn't do what the pull request says. Anything else is **minor**: a follow-up, a
 nice-to-have, a missing test for code that works, a gap in test coverage or documentation, or a
 question. A check that fails for a reason the agent can't fix there goes on the list as blocking,
-and the fixes are pushed all the same. The agent fixes every issue it can, so what it leaves is
-what needs the author. To move the line, edit the Review & fix prompt in **Prompts**: its third
+as do conflicts with the base branch that only the author can settle, which the agent leaves
+unmerged; the fixes are pushed all the same. The agent fixes every issue it can, so what it leaves
+is what needs the author. To move the line, edit the Review & fix prompt in **Prompts**: its third
 step holds the threshold.
 
 ### Telling the author

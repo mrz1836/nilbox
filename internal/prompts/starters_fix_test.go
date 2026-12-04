@@ -282,6 +282,33 @@ func TestFixPRAsksForWhatTheDescriptionNeedsUnderItsMarker(t *testing.T) {
 	assert.Equal(t, []string{strings.TrimPrefix(shown, "- ")}, list.Amendments)
 }
 
+// TestFixPRResolvesConflictsByMergingTheBase checks the Review & fix starter, filled in for
+// every sample it launches on, has its agent look for conflicts with the base branch while
+// it reviews, list them first, and resolve them before any other fix by merging the base
+// in, never by a rebase, which would rewrite the branch's commits and need a force-push; and
+// that conflicts only the author can decide are left to them, blocking, the merge undone.
+func TestFixPRResolvesConflictsByMergingTheBase(t *testing.T) {
+	t.Parallel()
+
+	tmpl := starterTemplate(t, StarterFixPR)
+
+	for _, data := range sampleVariants(item.KindPR) {
+		out, err := tmpl.Render(data)
+		require.NoError(t, err)
+
+		check := strings.Index(out, " --json mergeable,baseRefName`")
+		merge := strings.Index(out, "merge it into the head, never rebasing")
+
+		require.NotEqual(t, -1, check, "it looks for conflicts:\n%s", out)
+		assert.Less(t, check, strings.Index(out, "\n"+fixlist.Marker+"\n"), "while it reviews, before its list")
+		assert.Contains(t, out, "Conflicts with the base branch are an issue for the list, the first.")
+		require.NotEqual(t, -1, merge, "it merges the base in:\n%s", out)
+		assert.Less(t, merge, strings.Index(out, "Fix the issues one at a time"), "before any other fix")
+		assert.Contains(t, out, "`git merge --abort` and leave the conflicts unticked for the author, rated blocking.")
+		assert.Contains(t, out, "Never force-push, and never rewrite a commit already on the branch.")
+	}
+}
+
 // TestReviewAndFixsFirstNamesAreBroughtUpToDate checks a library whose copy of the Review &
 // fix starter still has the names it first shipped with, Fix, takes the names that lead
 // with the review, while names the user changed stay theirs, and so do the first names

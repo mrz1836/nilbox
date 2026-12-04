@@ -915,11 +915,13 @@ func TestEarlierStarterTextsAreAsShipped(t *testing.T) {
 		StarterReplyFixStarted: {"3026c7acc44c2d56b485651fbc804d1b1cd9f76c50a7f870d07edb7905a0a0d4"},
 
 		// Review & fix's first text, which left an issue for the author unrated, pushed only
-		// once the checks passed, and recommended no review; and its second, which left a
-		// description that needed changes to the author.
+		// once the checks passed, and recommended no review; its second, which left a
+		// description that needed changes to the author; and its third, which never looked
+		// for conflicts with the base branch.
 		StarterFixPR: {
 			"48460d0aa7f000e045d409aa903dfc520cd12ed9d634babdbe2bec201ab125f6",
 			"1a0e35bc80f05d702873977269c9ef7caeaeff34de928bd99709217c8e826c50",
+			"d7da11a43931ad214fbfdbf4b33ef39a9d4d60059a1f47e163a5a9d6aa90c48e",
 		},
 	}
 
