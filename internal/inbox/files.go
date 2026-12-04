@@ -83,6 +83,21 @@ type filesStored = queries.ListStoredFilesRow
 type fileCheck struct {
 	files *github.ChangedFiles
 	err   error
+
+	// pull is what the check read of the pull request itself, its head first of all, or nil
+	// for a check that read nothing of it, as a refresh's.
+	pull *github.PullHead
+}
+
+// withPull returns out, the check c's files make, with what c read of the pull request
+// itself: the repository its branch is in, and whether its author lets maintainers push
+// there, which only a launch reads.
+func (c fileCheck) withPull(out sensitive.Check) sensitive.Check {
+	if c.pull != nil {
+		out.HeadRepo, out.MaintainerCanModify = c.pull.HeadRepo, c.pull.MaintainerCanModify
+	}
+
+	return out
 }
 
 // fileTarget is a pull request a refresh checks.
@@ -490,7 +505,7 @@ func (s *Service) checkFilesFor(ctx context.Context, itemID int64, unattended bo
 		}
 	}
 
-	return new(scope.matcher.Evaluate(stored.result(), stored.head, row.URL)), nil
+	return new(check.withPull(scope.matcher.Evaluate(stored.result(), stored.head, row.URL))), nil
 }
 
 // checkItemFiles reads one pull request's head and, when it moved since the stored check
@@ -520,8 +535,8 @@ func (s *Service) checkItemFiles(ctx context.Context, row checkItemRow) (fileChe
 	return check, seq
 }
 
-// readItemFiles reads a pull request's head and, unless prev is a successful check of
-// that head, its files, with tok.
+// readItemFiles reads a pull request's head, with the repository its branch is in, and,
+// unless prev is a successful check of that head, its files, with tok.
 func (s *Service) readItemFiles(ctx context.Context, tok github.Token, ref item.Ref, prev *sensitive.Result) fileCheck {
 	pull, err := s.client.FetchPullHead(ctx, tok, ref)
 	if err != nil {
@@ -529,12 +544,12 @@ func (s *Service) readItemFiles(ctx context.Context, tok github.Token, ref item.
 	}
 
 	if prev != nil && prev.Error == "" && strings.EqualFold(prev.Head, pull.Head) {
-		return fileCheck{files: storedChangedFiles(prev)}
+		return fileCheck{files: storedChangedFiles(prev), pull: pull}
 	}
 
 	files, err := s.client.FetchChangedFiles(ctx, tok, ref, pull.Head)
 
-	return fileCheck{files: files, err: err}
+	return fileCheck{files: files, err: err, pull: pull}
 }
 
 // storedChangedFiles turns a stored check back into the list GitHub returned.

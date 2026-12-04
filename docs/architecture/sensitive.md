@@ -160,7 +160,10 @@ A `Check` carries its `Status`, `Head`, `Checked` (the files listed) of `Total` 
 sorted by path, each a `Finding` with its path, previous path, change, the pattern it matched, and
 `URL`, its diff in the pull request on GitHub (`diffURL`: the files page at the anchor GitHub names
 `diff-` and the SHA-256 of the path, or `""` for a page not on `https://github.com/`).
-`Check.Category` returns one category's group. `Check.Summary` names the sensitive files for a
+Two more fields never reach the window (`json:"-"`): `HeadRepo`, the repository the head branch is
+in, and `MaintainerCanModify`, whether a fork's author lets maintainers push there, as the check's
+own read of the pull request found them (`github.PullHead`), for a launch's prompt alone; a stored
+check has neither. `Check.Category` returns one category's group. `Check.Summary` names the sensitive files for a
 prompt, each path with its category's `Short` and where a moved file came from, as in
 `.github/workflows/ci.yml (Workflows)` or `docs/old.yml (Workflows, moved from
 .github/workflows/ci.yml)`: at most `maxSummaryFiles` (20), then "and N more", and `""` when none
@@ -195,9 +198,10 @@ without asking GitHub.
 
 Three reads serve the rest. `StoredFiles` evaluates the last check without asking GitHub: pending
 when the item was pushed since. `CheckFiles`, bound, which the card's **Check now** calls, holds
-the item's lock, reads the pull request's head (`FetchPullHead`, one request), lists the files
-again unless a successful check of that head is stored, and stores the outcome unless a refresh
-that started later checked them too (`storeItemWrite`). `Routines.CheckFilesUnattended`, which the
+the item's lock, reads the pull request's head (`FetchPullHead`, one request, which also names the
+repository the branch is in and whether its author lets maintainers push, carried on the `Check` it
+returns), lists the files again unless a successful check of that head is stored, and stores the
+outcome unless a refresh that started later checked them too (`storeItemWrite`). `Routines.CheckFilesUnattended`, which the
 window never reaches, does the same under the unattended scope. A check that can't finish comes
 back as `failed`, never as an error, so the caller can hold back on it, and each returns
 `ErrNotChecked` for an item its scope leaves out.
@@ -218,7 +222,9 @@ back as `failed`, never as an error, so the caller can hold back on it, and each
   other categories never hold a launch back. See [`internal/launcher`](launcher.md).
 - **The prompt.** `promptData` fills `prompts.Data.SensitiveFiles` with `Check.Summary`, and
   `internal/prompts`' `sensitiveNotice` ends the prompt with the fixed line that names them, after
-  the outside-contributor line, clipped to `maxSensitiveRunes` (1,000).
+  the outside-contributor line, clipped to `maxSensitiveRunes` (1,000). For a pull request from a
+  fork, it fills `.HeadRepo` with the check's `HeadRepo` (`prompts.RepoID`, so a name GitHub doesn't
+  allow is none) and `.MaintainerCanModify`, which Fix's `fixPush` pushes to the fork by.
 - **Autopilot's fence.** `fence.DeniedCategories` (agent, workflows, and tooling) are the files no
   fenced agent edits, matched by `deniedMatcher` from this package's own patterns whatever the user
   turned off, without the user's patterns, and listed by `fence.DeniedPatterns` for each agent's

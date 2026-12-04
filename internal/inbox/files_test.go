@@ -258,6 +258,26 @@ func TestCheckFilesReusesAListForTheSameHead(t *testing.T) {
 	assert.Equal(t, calls+1, h.events.Count())
 }
 
+func TestCheckFilesNamesTheForkItsReadFound(t *testing.T) {
+	t.Parallel()
+
+	h := filesHarness(t, from(1, "outsider", "NONE", true))
+	id := itemByNumber(t, h.refresh(t).ReviewRequested, 1).ID
+	h.client.forks = map[string]github.PullHead{
+		refKey(1): {HeadRepo: "outsider/example-repo", MaintainerCanModify: true},
+	}
+
+	check, err := h.svc.CheckFiles(t.Context(), id)
+	require.NoError(t, err)
+	assert.Equal(t, "outsider/example-repo", check.HeadRepo, "for the launch that asked")
+	assert.True(t, check.MaintainerCanModify)
+
+	stored, err := h.svc.StoredFiles(t.Context(), id)
+	require.NoError(t, err)
+	assert.Empty(t, stored.HeadRepo, "a stored check read nothing of the pull request")
+	assert.False(t, stored.MaintainerCanModify)
+}
+
 func TestCheckFilesListsAgainAfterAPush(t *testing.T) {
 	t.Parallel()
 

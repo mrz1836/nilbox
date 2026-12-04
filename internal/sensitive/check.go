@@ -121,6 +121,14 @@ type Check struct {
 
 	// Error says why the last check failed, or is "".
 	Error string `json:"error"`
+
+	// HeadRepo is the repository the pull request's head branch is in, as owner/name, and
+	// MaintainerCanModify reports a fork whose author lets maintainers push to it, as the
+	// check's own read of the pull request found them: "" and false for a check that read
+	// nothing of it, as a stored one. Only a launch reads them, so they never reach the
+	// window.
+	HeadRepo            string `json:"-"`
+	MaintainerCanModify bool   `json:"-"`
 }
 
 // Category returns the group of a category's files, if it has any.

@@ -193,6 +193,12 @@ func (r launchItemRow) promptData(policy trust.Policy, base, profile, viewer str
 		if check != nil {
 			d.SensitiveFiles = check.Summary()
 		}
+
+		if check != nil && r.IsCrossRepository {
+			// The fork as the launch's own read of the pull request found it, a name GitHub
+			// allows or nothing, so a fix pushes there only when its author lets maintainers.
+			d.HeadRepo, d.MaintainerCanModify = prompts.RepoID(check.HeadRepo), check.MaintainerCanModify
+		}
 	}
 
 	return d.WithUpdate(r.Title)

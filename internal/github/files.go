@@ -49,6 +49,13 @@ type PullHead struct {
 
 	// State is "open" or "closed".
 	State string
+
+	// HeadRepo is the repository the head branch is in, as owner/name: the base repository
+	// itself, or a fork; "" when GitHub no longer has it, as for a deleted fork.
+	// MaintainerCanModify reports a fork whose author lets the base repository's
+	// maintainers push to the branch (GitHub's "Allow edits by maintainers").
+	HeadRepo            string
+	MaintainerCanModify bool
 }
 
 // ChangedFiles is a pull request's changed files at one head commit.
@@ -117,7 +124,8 @@ type PullFile struct {
 }
 
 // FetchPullHead reads a pull request's head commit and size as of now, with one REST
-// request.
+// request, and the repository its head branch is in, and whether its author lets
+// maintainers push there.
 func (c *Client) FetchPullHead(ctx context.Context, tok Token, ref item.Ref) (*PullHead, error) {
 	head, err := c.fetchPullHead(ctx, tok, ref)
 
@@ -333,10 +341,14 @@ func (c *Client) fetchPullHead(ctx context.Context, tok Token, ref item.Ref) (*P
 	}
 
 	var pull struct {
-		State        string `json:"state"`
-		ChangedFiles int    `json:"changed_files"`
-		Head         struct {
-			SHA string `json:"sha"`
+		State               string `json:"state"`
+		ChangedFiles        int    `json:"changed_files"`
+		MaintainerCanModify bool   `json:"maintainer_can_modify"`
+		Head                struct {
+			SHA  string `json:"sha"`
+			Repo *struct {
+				FullName string `json:"full_name"`
+			} `json:"repo"`
 		} `json:"head"`
 	}
 
@@ -348,7 +360,16 @@ func (c *Client) fetchPullHead(ctx context.Context, tok Token, ref item.Ref) (*P
 		return nil, fmt.Errorf("%w: %s has no head commit", ErrMalformedResponse, ref)
 	}
 
-	return &PullHead{Head: pull.Head.SHA, ChangedFiles: max(pull.ChangedFiles, 0), State: pull.State}, nil
+	head := &PullHead{
+		Head: pull.Head.SHA, ChangedFiles: max(pull.ChangedFiles, 0), State: pull.State,
+		MaintainerCanModify: pull.MaintainerCanModify,
+	}
+
+	if pull.Head.Repo != nil {
+		head.HeadRepo = pull.Head.Repo.FullName
+	}
+
+	return head, nil
 }
 
 // restFile is one entry of GET /repos/{owner}/{name}/pulls/{number}/files, as GitHub
