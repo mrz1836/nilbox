@@ -9,6 +9,7 @@ import {
   fixGroups,
   fixKey,
   fixNext,
+  fixNotes,
   fixOf,
   fixTitle,
   fixTone,
@@ -19,7 +20,6 @@ import {
   noticeWords,
   reviewedSince,
   reviewNotes,
-  reviewTitle,
   sessionFix,
   verdictAction,
 } from './fixes'
@@ -377,11 +377,35 @@ describe('fixNext', () => {
   })
 })
 
-describe('reviewTitle', () => {
-  it('says what each review’s button does to the review', () => {
-    expect(reviewTitle('approve')).toBe('Shows the approval to check before it’s sent')
-    expect(reviewTitle('approve_with_notes')).toMatch(/as notes/)
-    expect(reviewTitle('request_changes')).toMatch(/listing what blocks the merge, to check before it’s sent/)
+describe('fixNext once Your review starts on the review it recommends', () => {
+  it('says what Your review sends', () => {
+    expect(fixNext(ratedFixPass('approve'), false, 'Claude', '', true).words).toBe(
+      'Fixed 2 of 2 and pushed. Your review is ready to send.',
+    )
+    expect(fixNext(ratedFixPass('approve_with_notes'), false, 'Claude', '', true).words).toBe(
+      'Fixed 2 of 3 and pushed. The issue left for the author is minor: Your review approves, noting it.',
+    )
+    expect(fixNext(ratedFixPass('request_changes'), false, 'Claude', '', true).words).toBe(
+      'Fixed 2 of 4 and pushed. One issue left for the author blocks the merge: Your review asks for changes, listing it.',
+    )
+    expect(fixNext(unratedPass(), false, 'Claude', '', true)).toMatchObject({
+      words:
+        'Fixed 1 of 2 and pushed. 1 issue is left for the author, unrated: Your review approves, noting it. ' +
+        'Choose Request changes there if it blocks the merge.',
+      reviews: ['approve_with_notes', 'request_changes'],
+    })
+  })
+})
+
+describe('fixNotes', () => {
+  it('adds what a pass left to the review an action sends, and nothing to any other', () => {
+    const pass = ratedFixPass('request_changes', { notice: told })
+
+    expect(fixNotes(pass, 'request_changes')).toBe(reviewNotes(pass, 'request_changes'))
+    expect(fixNotes(pass, 'approve')).toBe(reviewNotes(pass, 'approve_with_notes'))
+    expect(fixNotes(pass, 'approve_merge'), 'an approval that merges too').toBe(reviewNotes(pass, 'approve_with_notes'))
+    expect(fixNotes(pass, 'comment')).toBe('')
+    expect(fixNotes(pass, 'merge_now')).toBe('')
   })
 })
 

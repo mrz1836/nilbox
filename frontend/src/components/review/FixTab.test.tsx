@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import { brand } from '../../generated/brand'
-import type { ReviewVerdict } from '../../lib/fixes'
 import type { FixItem, FixPass, YourReview } from '../../platform'
 import { agentSession, fixPass, ratedFixPass } from '../../test/fixtures'
 import { platform } from '../../test/platform'
@@ -43,12 +42,11 @@ function unrated(): FixPass {
 interface BannerOptions {
   working?: boolean
   reviewed?: YourReview['state']
-  canReview?: boolean
+  prepared?: boolean
 }
 
 // banner renders the banner over pass, from another tab, and returns it.
-function banner(pass: FixPass, { working = false, reviewed = '', canReview = true }: BannerOptions = {}) {
-  const onReview = vi.fn<(verdict: ReviewVerdict) => void>()
+function banner(pass: FixPass, { working = false, reviewed = '', prepared = false }: BannerOptions = {}) {
   const onShow = vi.fn()
 
   render(
@@ -57,86 +55,68 @@ function banner(pass: FixPass, { working = false, reviewed = '', canReview = tru
       working={working}
       agent="Claude"
       reviewed={reviewed}
-      onReview={onReview}
-      canReview={() => canReview}
+      prepared={prepared}
       onShow={onShow}
       showing={false}
     />,
   )
 
-  return { region: within(screen.getByRole('region', { name: 'Fix' })), onReview, onShow }
+  return { region: within(screen.getByRole('region', { name: 'Fix' })), onShow }
 }
 
 describe('FixBanner', () => {
-  it('leads with the review the agent recommends, and sets it up at a click', async () => {
-    const { region, onReview } = banner(ratedFixPass('request_changes', { notice: toldNotice, canTell: false }))
+  it('leads with the review the agent recommends, and says what Your review sends, with no button of its own', async () => {
+    const { region } = banner(ratedFixPass('request_changes', { notice: toldNotice, canTell: false }), {
+      prepared: true,
+    })
 
     expect(region.getByText('Recommended: Request changes.')).toBeInTheDocument()
     expect(
-      region.getByText('Fixed 2 of 4 and pushed. One issue left for the author blocks the merge.'),
+      region.getByText(
+        'Fixed 2 of 4 and pushed. One issue left for the author blocks the merge: Your review asks for changes, listing it.',
+      ),
     ).toBeInTheDocument()
+    expect(
+      region.queryByRole('button', { name: /Request changes|Approve/ }),
+      'the review is sent from Your review alone',
+    ).not.toBeInTheDocument()
 
     await userEvent.click(region.getByRole('button', { name: 'View your comment' }))
     expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(commentUrl)
-
-    const button = region.getByRole('button', { name: 'Request changes…' })
-
-    expect(button).toHaveAttribute(
-      'title',
-      expect.stringMatching(/listing what blocks the merge, to check before it’s sent/),
-    )
-    await userEvent.click(button)
-    expect(onReview).toHaveBeenCalledExactlyOnceWith('request_changes')
-    expect(region.queryByRole('button', { name: /Approve/ }), 'only the review recommended').not.toBeInTheDocument()
   })
 
-  it('recommends an approval with notes when all the agent left is minor', async () => {
-    const { region, onReview } = banner(ratedFixPass('approve_with_notes'))
-
-    expect(region.getByText('Recommended: Approve with notes.')).toBeInTheDocument()
-    expect(region.getByText('Fixed 2 of 3 and pushed. The issue left for the author is minor.')).toBeInTheDocument()
-
-    await userEvent.click(region.getByRole('button', { name: 'Approve with notes…' }))
-    expect(onReview).toHaveBeenCalledExactlyOnceWith('approve_with_notes')
+  it('recommends an approval with notes when all the agent left is minor', () => {
+    expect(
+      banner(ratedFixPass('approve_with_notes'), { prepared: true }).region.getByText(
+        'Fixed 2 of 3 and pushed. The issue left for the author is minor: Your review approves, noting it.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('recommends an approval when nothing is left for the author', () => {
     const { region } = banner(ratedFixPass('approve'))
 
     expect(region.getByText('Recommended: Approve.')).toBeInTheDocument()
-    expect(region.getByText('Fixed 2 of 2 and pushed.')).toBeInTheDocument()
-    expect(region.getByRole('button', { name: 'Approve…' })).toBeInTheDocument()
+    expect(region.getByText('Fixed 2 of 2 and pushed.'), 'Your review is on another action').toBeInTheDocument()
     expect(
       region.queryByRole('button', { name: 'Tell the author' }),
       'the review tells the author now',
     ).not.toBeInTheDocument()
   })
 
-  it('leaves what the agent didn’t rate to the user, with both reviews', async () => {
-    const { region, onReview } = banner(unrated())
-
+  it('leaves what the agent didn’t rate to the user, Your review starting on an approval with notes', () => {
     expect(
-      region.getByText(/1 issue is left for the author, unrated: approve and note it, or ask for changes/),
+      banner(unrated(), { prepared: true }).region.getByText(
+        /1 issue is left for the author, unrated: Your review approves, noting it\. Choose Request changes there if it blocks the merge\./,
+      ),
     ).toBeInTheDocument()
-    expect(region.queryByText(/Recommended/)).not.toBeInTheDocument()
-
-    await userEvent.click(region.getByRole('button', { name: 'Approve with notes…' }))
-    await userEvent.click(region.getByRole('button', { name: 'Request changes…' }))
-    expect(onReview.mock.calls).toEqual([['approve_with_notes'], ['request_changes']])
-  })
-
-  it('offers no review the sheet doesn’t', () => {
-    const { region } = banner(ratedFixPass('approve'), { canReview: false })
-
-    expect(region.getByText('Recommended: Approve.')).toBeInTheDocument()
-    expect(region.queryByRole('button', { name: 'Approve…' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Recommended/)).not.toBeInTheDocument()
   })
 
   it('says so once the user reviewed after the fix', () => {
     const { region } = banner(ratedFixPass('approve'), { reviewed: 'APPROVED' })
 
     expect(region.getByText('You approved it after the fix: nothing more to do here.')).toBeInTheDocument()
-    expect(region.queryByRole('button', { name: /…$/ })).not.toBeInTheDocument()
   })
 
   it('says the agent is at it while it works, and offers to tell the author it’s under way', async () => {

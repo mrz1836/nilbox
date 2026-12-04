@@ -2127,7 +2127,7 @@ describe('ReviewSheet with a fix pass', () => {
     expect(onTab).toHaveBeenCalledExactlyOnceWith('files')
   })
 
-  it('confirms an approval with notes before sending it, plainly, with the words the user settles on', async () => {
+  it('starts Your review on the approval with notes a pass recommends, the one button that sends it', async () => {
     platform.refreshReview.mockResolvedValue(review())
     const pass = ratedFixPass('approve_with_notes', { notice: told, canTell: false })
 
@@ -2139,42 +2139,62 @@ describe('ReviewSheet with a fix pass', () => {
 
     const banner = within(await screen.findByRole('region', { name: 'Fix' }))
     const box = screen.getByRole('textbox', { name: 'Your review' })
-
-    await waitFor(() => {
-      expect(box).toHaveValue('Reviewed and approved. Thanks, @octo-other!')
-    })
-
     const text =
       'Reviewed and approved. Thanks, @octo-other!\n\nOne small thing for later, not blocking:\n\n- Split the cache file: a follow-up'
 
-    await userEvent.click(banner.getByRole('button', { name: 'Approve with notes…' }))
+    await waitFor(() => {
+      expect(box, 'the reply, with what the pass left as a note').toHaveValue(text)
+    })
+    expect(banner.getByText(/Your review approves, noting it\./)).toBeInTheDocument()
+    expect(banner.queryByRole('button', { name: /Approve/ }), 'no second place to send it').not.toBeInTheDocument()
 
-    let dialog = within(await screen.findByRole('dialog', { name: 'Approve #7 with notes?' }))
-
-    expect(dialog.getByRole('textbox', { name: 'Review text' })).toHaveValue(text)
-    expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveFocus()
-
-    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
-    expect(screen.queryByRole('dialog', { name: 'Approve #7 with notes?' })).not.toBeInTheDocument()
-    expect(box, 'Cancel changes nothing').toHaveValue('Reviewed and approved. Thanks, @octo-other!')
-    expect(platform.actOnReview).not.toHaveBeenCalled()
-
-    await userEvent.click(banner.getByRole('button', { name: 'Approve with notes…' }))
-    dialog = within(await screen.findByRole('dialog', { name: 'Approve #7 with notes?' }))
-    await userEvent.type(dialog.getByRole('textbox', { name: 'Review text' }), '\n\nShip it.')
-    await userEvent.click(dialog.getByRole('button', { name: 'Approve' }))
+    await userEvent.click(await actionButton('Approve with notes'))
 
     await waitFor(() => {
       expect(platform.actOnReview).toHaveBeenCalledWith({
         itemId: 1,
         action: 'approve',
         head: review().head,
-        body: `${text}\n\nShip it.`,
+        body: text,
         comments: [],
         method: 'SQUASH',
         accept: false,
       })
     })
+  })
+
+  it('lets the user choose another review, whose notes follow it, and keeps their own words', async () => {
+    platform.refreshReview.mockResolvedValue(review())
+
+    renderAt(
+      <FixesContext value={itemFixes([ratedFixPass('approve_with_notes', { notice: told, canTell: false })])}>
+        <Harness />
+      </FixesContext>,
+    )
+
+    const box = await screen.findByRole('textbox', { name: 'Your review' })
+
+    await waitFor(() => {
+      expect(box).toHaveDisplayValue(/One small thing for later, not blocking:/)
+    })
+
+    await choose('Comment')
+    await waitFor(() => {
+      expect(box, 'a comment carries no notes').toHaveValue('Reviewed and approved. Thanks, @octo-other!')
+    })
+    expect(
+      within(screen.getByRole('region', { name: 'Fix' })).queryByText(/Your review approves/),
+    ).not.toBeInTheDocument()
+
+    await choose('Request changes')
+    await waitFor(() => {
+      expect(box).toHaveDisplayValue(/Not blocking:\n\n- Split the cache file: a follow-up/)
+    })
+
+    await userEvent.clear(box)
+    await userEvent.type(box, 'My own words.')
+    await choose('Approve with notes')
+    expect(box, 'the user’s own words stay as they wrote them').toHaveValue('My own words.')
   })
 
   it('makes the checklist the review from the Fix tab', async () => {
@@ -2195,7 +2215,7 @@ describe('ReviewSheet with a fix pass', () => {
     expect(screen.getByRole('textbox', { name: 'Your review' })).toHaveValue(pass.text)
   })
 
-  it('confirms a request for changes from its own reply, with what blocks the merge', async () => {
+  it('starts Your review on a request for changes from its own reply, with what blocks the merge', async () => {
     platform.refreshReview.mockResolvedValue(review())
     platform.reviewReplies.mockImplementation((action) =>
       Promise.resolve(
@@ -2217,7 +2237,6 @@ describe('ReviewSheet with a fix pass', () => {
       </FixesContext>,
     )
 
-    const banner = within(await screen.findByRole('region', { name: 'Fix' }))
     const text = [
       'Thanks, @octo-other. A few things need to change.',
       '',
@@ -2232,13 +2251,11 @@ describe('ReviewSheet with a fix pass', () => {
       '- Split the cache file: a follow-up',
     ].join('\n')
 
-    await userEvent.click(banner.getByRole('button', { name: 'Request changes…' }))
+    await waitFor(() => {
+      expect(screen.getByRole('textbox', { name: 'Your review' })).toHaveValue(text)
+    })
 
-    const dialog = within(await screen.findByRole('dialog', { name: 'Request changes on #7?' }))
-
-    expect(dialog.getByRole('textbox', { name: 'Review text' })).toHaveValue(text)
-
-    await userEvent.click(dialog.getByRole('button', { name: 'Request changes' }))
+    await userEvent.click(await actionButton('Request changes'))
 
     await waitFor(() => {
       expect(platform.actOnReview).toHaveBeenCalledWith(

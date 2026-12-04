@@ -176,20 +176,20 @@ other banners) says where the pass stands and the next step (`lib/fixes.ts`'s `f
 at work, with Tell the author while `CanTell`, a pass that may tell whose comment hasn't settled,
 whose last write failed, or whose checklist the description doesn't show yet; a failed write with
 Try again; what holds a finished pass up, fixes not on GitHub or issues still to fix, with Tell the
-author or Add the checklist there; then the review its `Verdict` recommends, said first, with a
-button for it, or both an approval with notes and a request for changes for a list left unrated;
-and, once the user's standing review (`review.YourReview`) came after the pass started
-(`reviewedSince`), that they're done. A review's button opens it to confirm (`FixReviewDialog`,
-the sheet's `reviewAs`): its action (`verdictAction`: a plain approval, never one that merges too,
-which stays a step of its own, or a request for changes, and none the sheet doesn't offer), what
-it does at which commit, and its text, editable, the user's own or else the reply that action
-starts from, filled as the composer fills it, with `reviewNotes` added under it once: a line on
-what was fixed unless the reply says it, then what blocks the merge, unrated issues among it for a
-request for changes, then the rest as not blocking, or, for an approval, all that's left as small
-things for later; with the line comments that go with it and the offer's warnings to accept.
-Nothing is sent before its confirm: then the sheet's own `send` sends it with the text the dialog
-settled on (`sendFixReview`), which the draft keeps too, so a review GitHub refuses keeps its
-words. Cancel changes nothing. Show the fix opens the Fix tab (`FixTab`, `SheetTab`'s `fix`, which the
+author or Add the checklist there; then the review its `Verdict` recommends, said first, an
+approval with notes first for a list left unrated, and what Your review sends for it while Your
+review starts on it (`prepared`); and, once the user's standing review (`review.YourReview`) came
+after the pass started (`reviewedSince`), that they're done. The banner sends no review: Your
+review is the one place to send it. Until the user chooses another action, the sheet starts it on
+the review the pass recommends (`fixNext`'s first review, `verdictAction`: a plain approval or a
+request for changes, none the sheet doesn't offer), and the text it starts from, while the user
+hasn't written their own, is the reply the selected action starts from with `fixNotes` under it
+(`useReplyBody`'s notes): under any approval, all that's left as small things for later, under a
+request for changes, what blocks the merge, unrated issues among it, then the rest as not
+blocking, each after a line on what was fixed unless the reply says it (`reviewNotes`), and
+nothing under any other action. The text box shows exactly what is sent, and the plain approval
+reads "Approve with notes" while it carries notes (the composer's `actionLabel`); it sends
+through the sheet's own `send`, as any review does. Show the fix opens the Fix tab (`FixTab`, `SheetTab`'s `fix`, which the
 window never remembers as the last tab, since another pull request may have no pass): the issues
 left for the author by rating, blocking, minor, and unrated, each group's caption saying what puts
 an issue there, then still to fix and fixed (`fixGroups`, `itemParts`), and what the agent said

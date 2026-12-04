@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 import { attempt } from '../../lib/call'
-import { actionLabels, fixNext, reviewTitle, verdictLabels, type FixNext, type ReviewVerdict } from '../../lib/fixes'
+import { actionLabels, fixNext, type FixNext } from '../../lib/fixes'
 import { openExternal, tellFixAuthor, type FixPass, type YourReview } from '../../platform'
 import { buttonClass, linkClass, primaryButtonClass } from '../controls'
 import { ChecklistIcon } from '../icons'
@@ -26,10 +26,9 @@ export interface FixBannerProps {
   // reviewed is the user's standing review when they left it after the pass started
   // (reviewedSince), or ''.
   reviewed: YourReview['state']
-  // onReview sets the review up as verdict says, for the user to read and send, and
-  // canReview reports a review the sheet offers now.
-  onReview: (verdict: ReviewVerdict) => void
-  canReview: (verdict: ReviewVerdict) => boolean
+  // prepared reports that Your review starts on the review the pass recommends, its notes
+  // in its text, so the banner says what it sends.
+  prepared: boolean
   // onShow opens the Fix tab, and showing reports that it is open, so the banner offers it
   // only from another tab.
   onShow: () => void
@@ -50,19 +49,17 @@ function tellTitle(pass: FixPass): string {
 
 // FixBanner says where a fix pass on the pull request stands and what to do next, above the
 // sheet's tabs, as the sheet's other banners do. Once the agent is done, that is the review
-// its ratings recommend, said first, with a button that sets the review up: the action, and
-// what the agent left for the author added to the review's text, which the user reads and
-// sends from Your review. What it left unrated is the user's call, between an approval with
-// notes and a request for changes. While the agent works, the button tells the author when
-// the app may and hasn't (tellFixAuthor), and after a failed write it tries again; the pass
-// comes back through the fix passes once the app reads them again. Show the fix opens the
-// Fix tab, which lists every issue.
-export function FixBanner({ pass, working, agent, reviewed, onReview, canReview, onShow, showing }: FixBannerProps) {
+// its ratings recommend, said first, and what Your review sends for it: the review is
+// written and sent there, in one place, its button starting on that review with what the
+// agent left for the author in its text. While the agent works, the banner's button tells
+// the author when the app may and hasn't (tellFixAuthor), and after a failed write it tries
+// again; the pass comes back through the fix passes once the app reads them again. Show the
+// fix opens the Fix tab, which lists every issue.
+export function FixBanner({ pass, working, agent, reviewed, prepared, onShow, showing }: FixBannerProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const next = fixNext(pass, working, agent, reviewed)
+  const next = fixNext(pass, working, agent, reviewed, prepared)
   const failed = error !== ''
-  const reviews = next.reviews.filter(canReview)
 
   const tell = () => {
     setBusy(true)
@@ -104,19 +101,6 @@ export function FixBanner({ pass, working, agent, reviewed, onReview, canReview,
           {busy ? 'Telling the author…' : actionLabels[next.action]}
         </button>
       )}
-      {reviews.map((verdict, i) => (
-        <button
-          key={verdict}
-          type="button"
-          onClick={() => {
-            onReview(verdict)
-          }}
-          title={reviewTitle(verdict)}
-          className={i === 0 && next.lead !== '' ? primaryButtonClass : buttonClass}
-        >
-          {verdictLabels[verdict]}…
-        </button>
-      ))}
       {!showing && (
         <button type="button" onClick={onShow} className={buttonClass}>
           Show the fix

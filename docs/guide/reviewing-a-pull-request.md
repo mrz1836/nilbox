@@ -405,8 +405,9 @@ of **Findings**.
 
 Here, a banner above the tabs says where the pass stands and what to do next. While the agent
 works, it says so, with **Tell the author** while the author hasn't heard from you. Once the agent
-is done and its fixes are pushed, it leads with the review the agent's ratings recommend, with a
-button that shows you that review to confirm:
+is done and its fixes are pushed, it leads with the review the agent's ratings recommend, and
+says what **Your review** sends for it: Your review starts on that review, its button named for it
+and its text ready to send, so there is one place to send the review.
 
 - **Approve** when the agent left nothing for the author.
 - **Approve with notes** when all it left is minor: the issues go under your approval as small
@@ -414,19 +415,19 @@ button that shows you that review to confirm:
 - **Request changes** when something it left blocks the merge: what blocks it is listed, then the
   rest as not blocking.
 
-The button opens a dialog that says what the review does, on which pull request and at which
-commit, with its whole text, which you can edit: your own words if you wrote any in **Your
-review**, else your reply for it, with the issues added under it, with why, and a line on what you
-fixed on the branch unless your reply says it. Your **Fixed, LGTM** reply does: it's the
+The text is your reply for that review, with the issues added under it, with why, and a line on
+what you fixed on the branch unless your reply says it. Your **Fixed, LGTM** reply does: it's the
 approval's default once a pass fixed something, pushed it, and has its checklist in the
-description (a bot's pull request keeps its own default). Nothing is sent until you click
-**Approve** or **Request changes** there, and **Cancel** changes nothing. The approval is a plain
-one: merging stays a step of its own, in **Your review**. A list
-the agent didn't rate, as one from before the ratings, offers both **Approve with notes** and
-**Request changes**: whether its issues block the merge is your call. Once you've approved or asked
-for changes since the pass started, the banner says so. If the agent stopped with issues still to
-fix, or its fixes aren't on GitHub yet, the banner says that instead. Whether the fixes are pushed
-Nilbox works out from the worktree and the head its last read of the pull request found.
+description (a bot's pull request keeps its own default). The text box shows exactly what is sent,
+and the button says exactly what it does, so nothing goes to GitHub until you click it. Edit the
+text as you like: once you type, the words are yours. Or pick another action from the button's
+menu: the notes follow it, an approval's under any approval, what blocks the merge under
+**Request changes**, and none under a comment. A list the agent didn't rate, as one from before
+the ratings, starts on **Approve with notes**: choose **Request changes** if an issue blocks the
+merge. Once you've approved or asked for changes since the pass started, the banner says so. If the
+agent stopped with issues still to fix, or its fixes aren't on GitHub yet, the banner says that
+instead. Whether the fixes are pushed Nilbox works out from the worktree and the head its last read
+of the pull request found.
 
 **Show the fix** opens the **Fix** tab, beside Files, Comments, and Commits: what the agent left for
 the author, by its rating, each with why, then what it hasn't fixed yet, what it fixed, each with

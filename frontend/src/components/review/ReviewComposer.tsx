@@ -43,7 +43,13 @@ export interface ReviewComposerProps {
   onRemoveReview?: (() => void) | undefined
   // textRef is the text box, which a quoted reply focuses.
   textRef?: RefObject<HTMLTextAreaElement | null>
+  // actionLabel names an offer on the button and in its menu, as an approval that carries
+  // a fix pass's notes reads "Approve with notes"; by default its own label.
+  actionLabel?: (offer: ReviewOffer) => string
 }
+
+// ownLabel names an offer by its own label.
+const ownLabel = (offer: ReviewOffer) => offer.label
 
 // replyActionOf is the review an action's text goes with, which decides the replies the
 // composer offers.
@@ -156,21 +162,38 @@ export function fallbackOf(list: ReviewReplyList | undefined, isBot: boolean, fi
   return fixed && list.defaultFixed !== 0 ? list.defaultFixed : list.default
 }
 
+// withNotes is text with notes added under it, a blank line between: the text as it is with
+// no notes, and the notes alone with no text.
+export function withNotes(text: string, notes: string): string {
+  if (notes === '') {
+    return text
+  }
+
+  const head = text.trim()
+
+  return head === '' ? notes : `${head}\n\n${notes}`
+}
+
 // useReplyBody works out the review's text for the pull request with id, opened by a bot
-// or not, and fixed by a fix pass or not, with the draft, for the action selected.
+// or not, and fixed by a fix pass or not, with the draft, for the action selected: the
+// user's own once they wrote any, else the reply the action starts from, filled in, with
+// notes under it, what a fix pass adds to the review that action sends (fixNotes). It is
+// empty while the replies load.
 export function useReplyBody(
   id: number,
   isBot: boolean,
   fixed: boolean,
   draft: ReviewDraft,
   action: ReviewAction,
+  notes = '',
 ): ReplyBody {
   const replyAction = replyActionOf(action)
   const replies = useQuery(() => reviewReplies(replyAction), [replyAction])
   const list = replies.data
   const fallback = fallbackOf(list, isBot, fixed)
   const filled = useQuery(() => fillReply(id, fallback), [id, fallback], { enabled: !draft.edited && fallback !== 0 })
-  const body = draft.edited ? draft.body : fallback === 0 ? '' : (filled.data ?? '')
+  const start = list === undefined ? undefined : fallback === 0 ? '' : filled.data
+  const body = draft.edited ? draft.body : start === undefined ? '' : withNotes(start, notes)
 
   return { list, fallback, body }
 }
@@ -196,8 +219,10 @@ export function ReviewComposer({
   onManageReplies,
   onRemoveReview,
   textRef,
+  actionLabel = ownLabel,
 }: ReviewComposerProps) {
   const { list, fallback, body } = reply
+  const offers = review.offers.map((o) => ({ ...o, label: actionLabel(o) }))
   const offerOf = (action: ReviewAction) => review.offers.find((o) => o.action === action)
   const offer = offerOf(selected)
   const firstNote = commentFirst(offer, body, draft.comments.length)
@@ -259,7 +284,7 @@ export function ReviewComposer({
       error={error}
       actions={
         <ActionButton
-          offers={review.offers}
+          offers={offers}
           selected={selected}
           busy={busy}
           onSelect={(action) => {

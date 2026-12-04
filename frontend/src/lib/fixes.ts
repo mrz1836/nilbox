@@ -262,8 +262,8 @@ export type FixAction = 'tell' | 'checklist' | 'retry' | ''
 
 // FixNext is the next step on a pull request a fix pass worked on, as the review sheet's
 // banner says it: the review it recommends, in a few words, or '', words to read, the tone
-// they take, a write its button asks for, and the reviews it offers to set up, the
-// recommended one first.
+// they take, a write its button asks for, and the reviews it recommends, the one Your
+// review starts on first.
 export interface FixNext {
   lead: string
   words: string
@@ -281,9 +281,16 @@ function step(next: Pick<FixNext, 'words' | 'tone'> & Partial<FixNext>): FixNext
 // the review the user left since the pass started (reviewedSince), if any: trying a failed
 // write again; while the agent works, telling the author when the app may and hasn't; once
 // the user reviewed, nothing; else the review the agent's ratings recommend, once its fixes
-// are on GitHub, or both reviews when what it left is unrated, the user's call. agent names
-// the agent, as in "Claude".
-export function fixNext(pass: FixPass, working: boolean, agent: string, reviewed: YourReview['state'] = ''): FixNext {
+// are on GitHub, an approval with notes first when what it left is unrated, the user's call,
+// saying what Your review sends once it starts on it (prepared). agent names the agent, as
+// in "Claude".
+export function fixNext(
+  pass: FixPass,
+  working: boolean,
+  agent: string,
+  reviewed: YourReview['state'] = '',
+  prepared = false,
+): FixNext {
   if (pass.notice.problem !== '') {
     return step({
       words: `Couldn’t tell the author: ${pass.notice.problem}`,
@@ -310,15 +317,15 @@ export function fixNext(pass: FixPass, working: boolean, agent: string, reviewed
     return step({ words: 'You asked for changes after the fix: it’s with the author now.', tone: 'muted' })
   }
 
-  return settledNext(pass, agent)
+  return settledNext(pass, agent, prepared)
 }
 
 // settledNext is fixNext once the agent stopped, before the user reviewed: what holds the
 // pass up, if anything, with telling the author while the agent stopped short of its list,
-// else the review it recommends, with what it fixed and left. Once the agent is done the
-// review is what tells the author, so the banner no longer offers the comment, which says a
-// review is starting.
-function settledNext(pass: FixPass, agent: string): FixNext {
+// else the review it recommends, with what it fixed and left, and, once Your review starts
+// on that review (prepared), what it says. Once the agent is done the review is what tells
+// the author, so the banner no longer offers the comment, which says a review is starting.
+function settledNext(pass: FixPass, agent: string, prepared: boolean): FixNext {
   if (!pass.listed) {
     return step({ words: `${agent} stopped without listing what it found: read its last message.`, tone: 'muted' })
   }
@@ -350,27 +357,44 @@ function settledNext(pass: FixPass, agent: string): FixNext {
 
   switch (pass.verdict) {
     case 'approve':
-      return step({ lead: 'Recommended: Approve.', words: done, tone: 'success', reviews: ['approve'] })
-    case 'approve_with_notes':
+      return step({
+        lead: 'Recommended: Approve.',
+        words: prepared ? `${done} Your review is ready to send.` : done,
+        tone: 'success',
+        reviews: ['approve'],
+      })
+    case 'approve_with_notes': {
+      const them = minor === 1 ? 'it' : 'them'
+
       return step({
         lead: 'Recommended: Approve with notes.',
-        words: `${done} ${minor === 1 ? 'The issue' : `The ${String(minor)} issues`} left for the author ${minor === 1 ? 'is' : 'are'} minor.`,
+        words: `${done} ${minor === 1 ? 'The issue' : `The ${String(minor)} issues`} left for the author ${minor === 1 ? 'is' : 'are'} minor${prepared ? `: Your review approves, noting ${them}.` : '.'}`,
         tone: 'success',
         reviews: ['approve_with_notes'],
       })
-    case 'request_changes':
+    }
+    case 'request_changes': {
+      const them = blocking === 1 ? 'it' : 'them'
+
       return step({
         lead: 'Recommended: Request changes.',
-        words: `${done} ${blocking === 1 ? 'One issue' : `${String(blocking)} issues`} left for the author ${blocking === 1 ? 'blocks' : 'block'} the merge.`,
+        words: `${done} ${blocking === 1 ? 'One issue' : `${String(blocking)} issues`} left for the author ${blocking === 1 ? 'blocks' : 'block'} the merge${prepared ? `: Your review asks for changes, listing ${them}.` : '.'}`,
         tone: 'warning',
         reviews: ['request_changes'],
       })
-    case '':
+    }
+    case '': {
+      const one = pass.forAuthor === 1
+      const left = `${done} ${counted(pass.forAuthor, 'issue is', 'issues are')} left for the author, ${groups.unrated.length < pass.forAuthor ? 'not all rated' : 'unrated'}`
+
       return step({
-        words: `${done} ${counted(pass.forAuthor, 'issue is', 'issues are')} left for the author, ${groups.unrated.length < pass.forAuthor ? 'not all rated' : 'unrated'}: approve and note ${pass.forAuthor === 1 ? 'it' : 'them'}, or ask for changes.`,
+        words: prepared
+          ? `${left}: Your review approves, noting ${one ? 'it' : 'them'}. Choose Request changes there if ${one ? 'it blocks' : 'any blocks'} the merge.`
+          : `${left}: approve and note ${one ? 'it' : 'them'}, or ask for changes.`,
         tone: 'accent',
         reviews: ['approve_with_notes', 'request_changes'],
       })
+    }
   }
 }
 
@@ -381,17 +405,20 @@ export const actionLabels: Readonly<Record<Exclude<FixAction, ''>, string>> = {
   retry: 'Try again',
 }
 
-// reviewTitle says what the fix banner's button for verdict does: it shows the review to
-// check, and edit, before anything is sent (FixReviewDialog).
-export function reviewTitle(verdict: ReviewVerdict): string {
-  switch (verdict) {
-    case 'approve':
-      return 'Shows the approval to check before it’s sent'
-    case 'approve_with_notes':
-      return 'Shows the approval, with what was left for the author as notes, to check before it’s sent'
-    case 'request_changes':
-      return 'Shows the request for changes, listing what blocks the merge, to check before it’s sent'
+// isApproval reports an action that approves, a merge after it or not.
+function isApproval(action: ReviewAction): boolean {
+  return action === 'approve' || action === 'approve_merge' || action === 'approve_auto_merge'
+}
+
+// fixNotes is what a pass adds to the review action sends (reviewNotes): under an approval,
+// what it left as small things for later, under a request for changes, what blocks the
+// merge and the rest, and nothing under any other action.
+export function fixNotes(pass: FixPass, action: ReviewAction): string {
+  if (action === 'request_changes') {
+    return reviewNotes(pass, 'request_changes')
   }
+
+  return isApproval(action) ? reviewNotes(pass, 'approve_with_notes') : ''
 }
 
 // fixMarker is the line a fix pass's agent writes above its list (fixlist.Marker).
