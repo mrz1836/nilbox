@@ -325,7 +325,7 @@ func (s *Service) followPass(ctx context.Context, p record, itemChanged bool, wo
 	now := s.clock.Now()
 	stopped, first := noteWorking(p.SessionID, sess, working)
 
-	updated := s.readList(ctx, &p, sess, stopped, now)
+	updated := s.readList(ctx, &p, sess, stopped || first, now)
 	if itemChanged || updated || stopped || first {
 		updated = s.followPush(ctx, &p) || updated
 	}
@@ -406,10 +406,11 @@ func (s *Service) session(ctx context.Context, p record) (Session, record, bool)
 const maxResumes = 16
 
 // readList reads the list p's agent last showed, when due (see readDue), and stores it
-// when it changed, reporting whether it did. A message read in part, as when the agent's
-// files couldn't be read, is left for the next look.
-func (s *Service) readList(ctx context.Context, p *record, sess Session, stopped bool, now time.Time) bool {
-	if !readDue(*p, sess, stopped, now) {
+// when it changed, reporting whether it did. again asks for the read whatever the start of
+// the message shows. A message read in part, as when the agent's files couldn't be read, is
+// left for the next look.
+func (s *Service) readList(ctx context.Context, p *record, sess Session, again bool, now time.Time) bool {
+	if !readDue(*p, sess, again, now) {
 		return false
 	}
 
@@ -445,14 +446,16 @@ func (s *Service) readList(ctx context.Context, p *record, sess Session, stopped
 }
 
 // readDue reports whether p's session's last message is worth reading in full: its start
-// shows a list, and that start changed since the last read, the session stopped working, or
-// a minute passed while it works, since an issue ticked past the start changes nothing the
-// watcher keeps.
-func readDue(p record, sess Session, stopped bool, now time.Time) bool {
+// shows a list, and that start changed since the last read, again holds, or a minute passed
+// while it works, since an issue ticked past the start changes nothing the watcher keeps.
+// again holds once the session stopped working, and on the first look at p since the app
+// started: the agent may have gone on while the app was closed, and a newer build may read
+// the same list differently.
+func readDue(p record, sess Session, again bool, now time.Time) bool {
 	switch {
 	case !fixlist.StartsList(sess.LastMessage):
 		return false
-	case sess.LastMessage != p.SeenMessage, stopped, p.ReadAt.IsZero():
+	case sess.LastMessage != p.SeenMessage, again, p.ReadAt.IsZero():
 		return true
 	default:
 		return sess.Working && !now.Before(p.ReadAt.Add(ReadEvery))

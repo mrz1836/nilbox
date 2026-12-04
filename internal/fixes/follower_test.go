@@ -12,10 +12,10 @@ import (
 	"github.com/mrz1836/nilbox/internal/fixlist"
 )
 
-// run runs the rig's Follower until the test ends, in the test's synctest bubble, and
-// returns once its first round is done. A test writes nothing while the Follower may: SQLite
-// waits out the other's lock on the bubble's clock, which synctest counts as durably
-// blocked (see the sessions watcher's tests).
+// run runs the rig's Follower until the test ends or quits it (rig.quit), in the test's
+// synctest bubble, and returns once its first round is done. A test writes nothing while
+// the Follower may: SQLite waits out the other's lock on the bubble's clock, which synctest
+// counts as durably blocked (see the sessions watcher's tests).
 func (r *rig) run(t *testing.T) {
 	t.Helper()
 
@@ -28,12 +28,22 @@ func (r *rig) run(t *testing.T) {
 		r.follower.Run(ctx)
 	}()
 
-	t.Cleanup(func() {
+	r.quit = func() {
 		cancel()
 		<-done
-	})
+	}
+	t.Cleanup(r.quit)
 
 	synctest.Wait()
+}
+
+// restart runs a new Follower over the rig's passes, as the app starting again does, once
+// the test quit the one it ran (rig.quit), as the app quitting does.
+func (r *rig) restart(t *testing.T) {
+	t.Helper()
+
+	r.follower = NewFollower(r.svc)
+	r.run(t)
 }
 
 // record records the test's pass, started now, and waits for the Follower's round.

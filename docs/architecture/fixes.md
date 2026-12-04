@@ -81,15 +81,18 @@ session ended. Each pass, in `Service.followPass`:
    whose ID becomes the pass's `follow_id`.
 2. Its list, read in full (`Sessions.LastWords`, the agent's own files on this Mac) only when the
    start the watcher keeps shows a list and that start changed since the last read, the session
-   stopped working, or a minute passed while it works (an issue ticked past the start changes
-   nothing the watcher keeps). A message read in part is left for the next look, and a list that
-   changed is stored with what was read and when.
-3. Whether its fixes are pushed, when the pull request was read again, the list changed, or the
-   session stopped working: the folder's head (`Git.Head`, gitread's allowlist) differs from the
-   head the launch started at, and the pull request's head as the inbox last read it (`Pulls.Head`)
-   is that commit or has it as an ancestor (`Git.IsAncestor`). Nothing here asks GitHub: the push
-   watch has the inbox read the pull request again once the branch moves. A folder that can't be
-   read, as once its worktree is cleaned up, leaves what was known.
+   stopped working, a minute passed while it works (an issue ticked past the start changes
+   nothing the watcher keeps), or the Follower looks at the pass for the first time since the app
+   started (the agent may have gone on while the app was closed, and a newer build may read the
+   same list differently, as when an issue's length cap changes). A message read in part is
+   left for the next look, and a list that changed is stored with what was read and when.
+3. Whether its fixes are pushed, when the pull request was read again, the list changed, the
+   session stopped working, or on that first look: the folder's head (`Git.Head`, gitread's
+   allowlist) differs from the head the launch started at, and the pull request's head as the
+   inbox last read it (`Pulls.Head`) is that commit or has it as an ancestor (`Git.IsAncestor`).
+   Nothing here asks GitHub: the push watch has the inbox read the pull request again once the
+   branch moves. A folder that can't be read, as once its worktree is cleaned up, leaves what was
+   known.
 4. A session that ended is recorded once, and its pass closed a day later when nothing resumed it.
 5. A telling of the author due on its own (`record.dueTell`, below).
 

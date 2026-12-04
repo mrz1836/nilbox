@@ -153,7 +153,8 @@ func (f *fakeGit) setHead(head string) {
 	f.heads[testDir] = head
 }
 
-// rig is a Service over a fresh database and fakes, with its Follower.
+// rig is a Service over a fresh database and fakes, with its Follower, which quit stops
+// once run started it.
 type rig struct {
 	svc      *Service
 	follower *Follower
@@ -162,6 +163,7 @@ type rig struct {
 	pulls    *fakePulls
 	git      *fakeGit
 	events   *testutil.Events
+	quit     func()
 }
 
 // newRig returns a rig whose clock is the system's, the bubble's in a synctest test.

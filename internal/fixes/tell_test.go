@@ -193,6 +193,49 @@ func TestAChecklistTheAppSawOnlyOnceTheFixesWerePushedIsWrittenTicked(t *testing
 	})
 }
 
+func TestAListIsReadInFullOnceTheAppStartsAgain(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		r, gh := tellRig(t)
+		r.sessions.set(testSession, Session{Working: true}, "")
+		r.run(t)
+		r.record(t, toldAtLaunch())
+		r.say(t, true, foundList())
+		require.Len(t, gh.all(), 2, "the comment, then the checklist")
+
+		// The app quits. While it is closed, the agent ticks both fixes past the start of its
+		// message, the part the sessions' watcher keeps, pushes, and stops.
+		r.quit()
+		r.git.setHead(fixedHead)
+		r.pulls.set(fixedHead)
+
+		found := listMessage(foundList()...)
+		r.sessions.set(testSession, Session{LastMessage: found}, listMessage(fixedList()...))
+		time.Sleep(time.Hour)
+
+		// The app starts again: its first look reads the list in full, and the description
+		// catches up.
+		reads := r.sessions.readCount()
+		r.restart(t)
+
+		p := r.pass(t, testSession)
+		assert.Equal(t, 2, p.Fixed, "the ticks past the start are read")
+		assert.True(t, p.Pushed)
+		assert.Equal(t, reads+1, r.sessions.readCount())
+		require.Len(t, gh.all(), 3)
+		assert.Equal(t, Telling{Section: section(fixedList(), true)}, gh.all()[2],
+			"ticked, since the fixes are on GitHub")
+
+		// Idle, it isn't read again until it changes.
+		r.follower.Wake()
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		assert.Equal(t, reads+1, r.sessions.readCount())
+		assert.Len(t, gh.all(), 3)
+	})
+}
+
 func TestAListTheAgentStoppedAtWithoutPushingWaitsForAClick(t *testing.T) {
 	t.Parallel()
 
