@@ -110,10 +110,10 @@ its own for the situation. A review you're asked for is the one exception: there
 or an org's own prompt for pull requests beats the app's prompt for the situation (though not their
 own prompt for it), so a review prompt you chose for an org keeps running there. Only a prompt of
 their own does: one that is the app's prompt for pull requests anyway, as **Review** saved beside an
-org's profile and model, makes no such choice, and the app's **Fix** runs. To keep a teammate's
-review requests on a review in an org, choose it for the org's **Prompt when you're asked to
-review**. The app's prompt
-for each starts on its starter (Fix checks, Resolve conflicts, Address review, Fix, Re-review).
+org's profile and model, makes no such choice, and the app's **Review & fix** runs. To keep a
+teammate's review requests on a review in an org, choose it for the org's **Prompt when you're
+asked to review**. The app's prompt for each starts on its starter (Fix checks, Resolve conflicts,
+Address review, Review & fix, Re-review).
 Only a teammate's pull request, a member's or a collaborator's branch in the repository itself,
 takes the situation of a review you're asked for: a bot's or an outside contributor's keeps the
 pull request's own prompt, Review, since Fix pushes to the branch it fixes. **Settings →

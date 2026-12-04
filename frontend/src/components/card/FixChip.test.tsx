@@ -172,14 +172,14 @@ describe('AgentVerdict beside a fix pass', () => {
 })
 
 describe('the launch options’ Tell the author', () => {
-  // withFix is the prompt library with the Fix starter in it.
+  // withFix is the prompt library with the Review & fix starter in it.
   const withFix = [
     ...prompts(),
-    prompt({ id: 9, name: 'Review and fix a pull request', nickname: 'Fix', fixPass: true }),
+    prompt({ id: 9, name: 'Review a pull request and fix what it needs', nickname: 'Review & fix', fixPass: true }),
   ]
 
-  // options renders the launch controls of it with the library holding Fix, opens the
-  // launch options, and chooses Fix.
+  // options renders the launch controls of it with the library holding Review & fix, opens the
+  // launch options, and chooses Review & fix.
   async function options(it: InboxItem) {
     renderPlain(
       <LaunchControls item={it} resolution={itemResolution({ trusted: it.trusted })} {...launch} prompts={withFix} />,
@@ -189,7 +189,7 @@ describe('the launch options’ Tell the author', () => {
 
     const menu = within(await screen.findByRole('dialog', { name: 'Launch options' }))
     const select = menu.getByRole('combobox', { name: 'Prompt' })
-    await userEvent.selectOptions(select, within(select).getByRole('option', { name: /^Fix$/ }))
+    await userEvent.selectOptions(select, within(select).getByRole('option', { name: /^Review & fix$/ }))
 
     return menu
   }

@@ -258,6 +258,40 @@ func assertFixPush(t *testing.T, out, push, says string) {
 	assert.Equal(t, strings.Fields(push), shellWords(t, got))
 }
 
+// TestReviewAndFixsFirstNamesAreBroughtUpToDate checks a library whose copy of the Review &
+// fix starter still has the names it first shipped with, Fix, takes the names that lead
+// with the review, while names the user changed stay theirs, and so do the first names
+// while another prompt has the new nickname.
+func TestReviewAndFixsFirstNamesAreBroughtUpToDate(t *testing.T) {
+	t.Parallel()
+
+	s, db := seeded(t, nil)
+	fix := byNickname(t, s, "Review & fix")
+	require.Equal(t, "Review a pull request and fix what it needs", fix.Name)
+
+	rename := func(name, nickname string) {
+		t.Helper()
+
+		testutil.Exec(t, db, "UPDATE prompts SET name = ?, nickname = ? WHERE id = ?", name, nickname, fix.ID)
+		require.NoError(t, Seed(t.Context(), s.store))
+	}
+
+	rename("Review and fix a pull request", "Fix")
+
+	got := byNickname(t, s, "Review & fix")
+	assert.Equal(t, fix.ID, got.ID, "the first names, untouched, take the new ones")
+	assert.Equal(t, "Review a pull request and fix what it needs", got.Name)
+
+	rename("My own fixer", "Fix")
+	assert.Equal(t, "My own fixer", byNickname(t, s, "Fix").Name, "a title the user changed keeps both names")
+
+	review := byNickname(t, s, "Review")
+	testutil.Exec(t, db, "UPDATE prompts SET nickname = 'Review & fix' WHERE id = ?", review.ID)
+	testutil.Exec(t, db, "UPDATE prompts SET nickname = 'Fix', name = 'Review and fix a pull request' WHERE id = ?", fix.ID)
+	require.NoError(t, Seed(t.Context(), s.store), "a nickname another prompt has never fails the seed")
+	assert.Equal(t, fix.ID, byNickname(t, s, "Fix").ID, "the first names stay while the new nickname is taken")
+}
+
 // TestTheFixStartedReplysFirstTextIsBroughtUpToDate checks a library whose Fix started reply
 // still holds its first text, which said the fixes were listed in the description, takes
 // the text a comment posted as the review starts needs, its nickname kept, while a copy the

@@ -216,7 +216,7 @@ describe('ItemRow', () => {
       'Re-review',
       'Re-review',
     ],
-    ['a teammate’s review request', asked(), 'review', 'Review', 'Fix'],
+    ['a teammate’s review request', asked(), 'review', 'Review', 'Review & fix'],
     ['an outside contributor’s review request', asked({ trust: 'outside' }), 'review', 'Review', 'Claude'],
     [
       'a trusted bot’s review request',
@@ -230,7 +230,7 @@ describe('ItemRow', () => {
       resolution: itemResolution({
         situations: situationChoices({
           checks_failing: { id: 3, nickname: 'Fix checks', inheritedId: 3 },
-          review_requested: { id: 7, nickname: 'Fix', inheritedId: 7 },
+          review_requested: { id: 7, nickname: 'Review & fix', inheritedId: 7 },
           rereview: { id: 6, nickname: 'Re-review', inheritedId: 6 },
         }),
       }),

@@ -32,8 +32,9 @@ its checks never ran, run every check and build itself, then either say it's saf
 the code and push as Fix dep security does, or, for a dependency the repository can't take, post a
 note saying why and tell Dependabot `@dependabot ignore this major version`, which closes the pull
 request; it never approves or merges, only reports on a person's pull request, and starts in a
-worktree at high effort, out of plan mode), and **Fix** (review a pull request and fix what it finds
-on its own branch, rather than ask its author to: it lists the issues as a GitHub task list under a
+worktree at high effort, out of plan mode), and **Review & fix** (review a pull request and fix
+what it needs on its own branch, rather than ask its author to: it lists the issues as a GitHub
+task list under a
 hidden marker line, fixes each in a commit of its own, ticking it in the list, leaves one only the
 author can decide unticked, rated blocking or minor against the threshold its third step sets out
 (see [What blocks the merge](reviewing-a-pull-request.md#what-blocks-the-merge)), runs the

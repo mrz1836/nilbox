@@ -247,7 +247,7 @@ func TestImportCarriesTheSituationsPrompts(t *testing.T) {
 	plan := h.importWith(t, []launchdefaults.Kept{
 		{
 			Owner: acme, ChecksPrompt: "Fix checks", ConflictsPrompt: "Gone", ChangesPrompt: "Work on it",
-			ReviewPrompt: "Fix", RereviewPrompt: " Re-review ",
+			ReviewPrompt: "Review & fix", RereviewPrompt: " Re-review ",
 		},
 		{Owner: beta, ConflictsPrompt: "Resolve conflicts"},
 		{Owner: "other-org", ChangesPrompt: "LGTM"},
@@ -264,7 +264,7 @@ func TestImportCarriesTheSituationsPrompts(t *testing.T) {
 	all, err := h.svc.List(t.Context())
 	require.NoError(t, err)
 	require.Len(t, all, 2)
-	assert.Equal(t, []*int64{new(ids["Fix checks"]), nil, nil, new(ids["Fix"]), new(ids["Re-review"])},
+	assert.Equal(t, []*int64{new(ids["Fix checks"]), nil, nil, new(ids["Review & fix"]), new(ids["Re-review"])},
 		situationIDs(all[0]))
 	assert.Equal(t, []*int64{nil, new(ids["Resolve conflicts"]), nil, nil, nil}, situationIDs(all[1]))
 

@@ -215,7 +215,7 @@ func TestExportWritesTheWholeLibrary(t *testing.T) {
 
 	want := BundleDefaults{
 		PR: "Review", Issue: "Work on it", ChecksFailing: "Fix checks", Conflicts: "Resolve conflicts",
-		ChangesRequested: "Address review", ReviewRequested: "Fix", Rereview: "Re-review", Replies: map[ReplySlot]string{
+		ChangesRequested: "Address review", ReviewRequested: "Review & fix", Rereview: "Re-review", Replies: map[ReplySlot]string{
 			SlotApprove: "LGTM", SlotApproveBots: "Update OK", SlotRequestChanges: "Needs changes", SlotComment: "Question",
 			SlotNudge: "Nudge", SlotFixStarted: "Fix started", SlotApproveFixed: "Fixed, LGTM",
 		},
@@ -752,10 +752,10 @@ func TestRestoreBringsBackTheLibraryFromTheDatabaseSetAside(t *testing.T) {
 
 	require.NoError(t, Seed(t.Context(), s.store))
 	assert.ElementsMatch(t, []string{
-		"Address review", "Audit major update", "Fix", "Fix dep security", "Fix started", "Fixed, LGTM",
+		"Address review", "Audit major update", "Fix dep security", "Fix started", "Fixed, LGTM",
 		"Heal Dependabot PR", "LGTM", "Needs changes", "Needs repro", "Nudge", "Question", "Quick look", "Re-review",
-		"Re-run failed jobs", "Resolve conflicts", "Review", "Security", "Update OK", "Upgrade deps", "Upgrade majors too",
-		"Work on it",
+		"Re-run failed jobs", "Resolve conflicts", "Review", "Review & fix", "Security", "Update OK", "Upgrade deps",
+		"Upgrade majors too", "Work on it",
 	}, nicknames(t, s), "the deleted starter stays deleted")
 	assert.Equal(t, byNickname(t, s, "Security").ID, restored.IDs["Security"], "each nickname finds its restored prompt")
 

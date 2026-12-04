@@ -57,7 +57,7 @@ func TestSeedRecordsWhatItAddedAndTheDefaults(t *testing.T) {
 		"prompts.default.checks_failing":        id("Fix checks"),
 		"prompts.default.conflicts":             id("Resolve conflicts"),
 		"prompts.default.changes_requested":     id("Address review"),
-		"prompts.default.review_requested":      id("Fix"),
+		"prompts.default.review_requested":      id("Review & fix"),
 		"prompts.default.rereview":              id("Re-review"),
 		"prompts.default.reply.approve":         id("LGTM"),
 		"prompts.default.reply.approve.bots":    id("Update OK"),
@@ -609,7 +609,7 @@ func TestLibraryHoldsEveryPromptAndTheDefaults(t *testing.T) {
 	assert.Equal(t, DefaultPrompts{
 		PR: idOf(t, s, "Review"), Issue: idOf(t, s, "Work on it"), ChecksFailing: idOf(t, s, "Fix checks"),
 		Conflicts: idOf(t, s, "Resolve conflicts"), ChangesRequested: idOf(t, s, "Address review"),
-		ReviewRequested: idOf(t, s, "Fix"), Rereview: idOf(t, s, "Re-review"), Replies: ReplyDefaults{
+		ReviewRequested: idOf(t, s, "Review & fix"), Rereview: idOf(t, s, "Re-review"), Replies: ReplyDefaults{
 			Approve: idOf(t, s, "LGTM"), ApproveBots: idOf(t, s, "Update OK"), RequestChanges: idOf(t, s, "Needs changes"),
 			Comment: idOf(t, s, "Question"), Nudge: idOf(t, s, "Nudge"), FixStarted: idOf(t, s, "Fix started"),
 			ApproveFixed: idOf(t, s, "Fixed, LGTM"),

@@ -367,7 +367,7 @@ func TestASituationsPromptResolvesFromTheStoredDefaults(t *testing.T) {
 			continue
 		}
 
-		assert.Equal(t, []string{"Quick look", "Resolve conflicts", "Address review", "Fix", "Re-review"}, nicknames)
+		assert.Equal(t, []string{"Quick look", "Resolve conflicts", "Address review", "Review & fix", "Re-review"}, nicknames)
 		assert.True(t, slices.IsSortedFunc(r.Situations, func(a, b SituationChoice) int {
 			return slices.Index(situations(), a.Situation) - slices.Index(situations(), b.Situation)
 		}))

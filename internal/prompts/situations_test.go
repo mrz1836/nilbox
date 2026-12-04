@@ -117,7 +117,7 @@ func situationDefaults(t *testing.T, s *Service) map[DefaultSlot]string {
 func startersOfSituations() map[DefaultSlot]string {
 	return map[DefaultSlot]string{
 		DefaultSlotChecksFailing: "Fix checks", DefaultSlotConflicts: "Resolve conflicts",
-		DefaultSlotChangesRequested: "Address review", DefaultSlotReviewRequested: "Fix", DefaultSlotRereview: "Re-review",
+		DefaultSlotChangesRequested: "Address review", DefaultSlotReviewRequested: "Review & fix", DefaultSlotRereview: "Re-review",
 	}
 }
 
@@ -159,20 +159,20 @@ func TestSeedFillsTheReviewRequestedSlotOfTheLastBuildsLibrary(t *testing.T) {
 	s, db := lastBuildsLibrary(t)
 	ctx := t.Context()
 	require.NoError(t, s.SetSlotDefault(ctx, DefaultSlotChecksFailing, 0))
-	require.NotContains(t, nicknames(t, s), "Fix")
+	require.NotContains(t, nicknames(t, s), "Review & fix")
 
 	require.NoError(t, Seed(ctx, s.store))
 
 	want := startersOfSituations()
 	want[DefaultSlotChecksFailing] = ""
-	assert.Equal(t, want, situationDefaults(t, s), "the new slot on Fix, a slot the user cleared left cleared")
+	assert.Equal(t, want, situationDefaults(t, s), "the new slot on Review & fix, a slot the user cleared left cleared")
 	assert.Equal(t, `["checks_failing","conflicts","changes_requested","rereview","review_requested"]`,
 		situationPrefs(t, db)[prefSeededSlots])
 
-	fix := byNickname(t, s, "Fix")
+	fix := byNickname(t, s, "Review & fix")
 	assert.Equal(t, StarterFixPR, fix.StarterKey)
 	assert.Equal(t, []DefaultSlot{DefaultSlotReviewRequested}, fix.Usage.Slots)
-	assert.True(t, fix.FixPass, "Fix asks its agent for a fix list")
+	assert.True(t, fix.FixPass, "Review & fix asks its agent for a fix list")
 	assert.False(t, byNickname(t, s, "Review").FixPass, "Review doesn't")
 
 	// The user clearing it later is theirs: the next start fills nothing.

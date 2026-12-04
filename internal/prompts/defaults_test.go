@@ -74,7 +74,7 @@ func TestExportHoldsEveryKindOfPromptAndEveryDefault(t *testing.T) {
 	const agentPR = "agent  pr"
 
 	assert.Equal(t, map[string]string{
-		reviewNick: agentPR, "Work on it": "agent  issue", "Quick look": agentPR, "Fix checks": agentPR, "Fix": agentPR,
+		reviewNick: agentPR, "Work on it": "agent  issue", "Quick look": agentPR, "Fix checks": agentPR, "Review & fix": agentPR,
 		lgtmNick: "reply approve pr", "Update OK": "reply approve pr", "Needs changes": "reply request_changes pr",
 		"Question": "reply comment pr", "Looking": "reply comment issue", "Fix dep security": agentPR,
 		"Heal Dependabot PR": agentPR, "Address review": agentPR, "Resolve conflicts": agentPR,

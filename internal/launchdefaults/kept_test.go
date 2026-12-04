@@ -312,7 +312,7 @@ func TestReadSnapshotReadsThePerAgentSchema(t *testing.T) {
 
 	_, err := h.svc.Save(t.Context(), launchdefaults.Input{
 		Owner: acme, Agent: agent.Codex, Profiles: map[agent.ID]string{agent.Codex: profileAlt}, PRPromptID: &h.review,
-		ChecksPromptID: new(ids["Fix checks"]), ReviewPromptID: new(ids["Fix"]), RereviewPromptID: new(ids["Re-review"]),
+		ChecksPromptID: new(ids["Fix checks"]), ReviewPromptID: new(ids["Review & fix"]), RereviewPromptID: new(ids["Re-review"]),
 		Models: map[agent.ID]string{agent.Codex: "gpt-6-sol"}, ExtraFlags: map[agent.ID]string{agent.Codex: "--search"},
 	})
 	require.NoError(t, err)
@@ -335,9 +335,9 @@ func TestReadSnapshotReadsThePerAgentSchema(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []launchdefaults.Kept{{
 		Owner: acme, Agent: agent.Codex, Profiles: map[agent.ID]string{agent.Codex: profileAlt}, PRPrompt: "Review",
-		ChecksPrompt: "Fix checks", ReviewPrompt: "Fix", RereviewPrompt: "Re-review",
+		ChecksPrompt: "Fix checks", ReviewPrompt: "Review & fix", RereviewPrompt: "Re-review",
 		PromptUUIDs: map[string]string{
-			"pr": uuids["Review"], "checks": uuids["Fix checks"], "review": uuids["Fix"], "rereview": uuids["Re-review"],
+			"pr": uuids["Review"], "checks": uuids["Fix checks"], "review": uuids["Review & fix"], "rereview": uuids["Re-review"],
 		},
 		Models: map[agent.ID]string{agent.Codex: "gpt-6-sol"}, ExtraArgs: map[agent.ID][]string{agent.Codex: {"--search"}},
 	}}, got)
@@ -397,7 +397,7 @@ func TestTheCopyKeepsTheSituationsPrompts(t *testing.T) {
 
 	_, err := svc.Save(t.Context(), launchdefaults.Input{
 		Owner: acme, ChecksPromptID: new(ids["Fix checks"]), ConflictsPromptID: new(ids["Resolve conflicts"]),
-		ChangesPromptID: new(ids["Address review"]), ReviewPromptID: new(ids["Fix"]), RereviewPromptID: new(ids["Re-review"]),
+		ChangesPromptID: new(ids["Address review"]), ReviewPromptID: new(ids["Review & fix"]), RereviewPromptID: new(ids["Re-review"]),
 	})
 	require.NoError(t, err)
 	_, err = svc.Save(t.Context(), launchdefaults.Input{Owner: acme, Name: exampleRepo, PRPromptID: &h.review})
@@ -408,11 +408,11 @@ func TestTheCopyKeepsTheSituationsPrompts(t *testing.T) {
 	assert.Equal(t, []launchdefaults.Kept{
 		{
 			Owner: acme, ChecksPrompt: "Fix checks", ConflictsPrompt: "Resolve conflicts", ChangesPrompt: "Address review",
-			ReviewPrompt: "Fix", RereviewPrompt: "Re-review", Profiles: map[agent.ID]string{},
+			ReviewPrompt: "Review & fix", RereviewPrompt: "Re-review", Profiles: map[agent.ID]string{},
 			Models: map[agent.ID]string{}, ExtraArgs: map[agent.ID][]string{},
 			PromptUUIDs: map[string]string{
 				"checks": uuids["Fix checks"], "conflicts": uuids["Resolve conflicts"], "changes": uuids["Address review"],
-				"review": uuids["Fix"], "rereview": uuids["Re-review"],
+				"review": uuids["Review & fix"], "rereview": uuids["Re-review"],
 			},
 		},
 		{
@@ -438,7 +438,7 @@ func TestTheCopyKeepsTheSituationsPrompts(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, all, 2)
 	assert.Equal(t, []*int64{
-		new(there["Fix checks"]), new(there["Resolve conflicts"]), new(there["Address review"]), new(there["Fix"]),
+		new(there["Fix checks"]), new(there["Resolve conflicts"]), new(there["Address review"]), new(there["Review & fix"]),
 		new(there["Re-review"]),
 	}, situationIDs(all[0]))
 	assert.Equal(t, []*int64{nil, nil, nil, nil, nil}, situationIDs(all[1]))

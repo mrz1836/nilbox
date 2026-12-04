@@ -46,10 +46,10 @@ not force full access: the item is then treated as trusted, and the selected pro
 plan-mode and permission settings decide.
 
 The prompts read the override too: with it ticked, a prompt's `.FullAccessOverride` is yes. The
-**Fix** starter, which pushes what it fixes, pushes nothing to an outside contributor's pull
-request without it. With it, Fix pushes to a branch in the repository itself through the clone's
-remote, and to a fork's branch only when the launch knows the fork and its author lets the
-repository's maintainers push there (GitHub's **Allow edits by maintainers**); otherwise it commits
+**Review & fix** starter, which pushes what it fixes, pushes nothing to an outside contributor's
+pull request without it. With it, Review & fix pushes to a branch in the repository itself through
+the clone's remote, and to a fork's branch only when the launch knows the fork and its author lets
+the repository's maintainers push there (GitHub's **Allow edits by maintainers**); otherwise it commits
 and says what a person could pass on. The launch learns both from the read of the pull request its
 [file check](sensitive-files.md) makes anyway, so it costs no request: the fork's name GitHub
 reports, kept only when it is one GitHub allows, and whether its author lets maintainers push. A

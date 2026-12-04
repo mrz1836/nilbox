@@ -284,11 +284,13 @@ Work on it (the launcher's original prompts, byte for byte, but for the pull req
 opens against `.DefaultBranch` when that is known, `issuePRBase`), Fix dep security, Audit major
 update, Fix (a teammate's pull request in a worktree and in the clone, a fork's with the
 restriction lifted, and one without), the two for repositories, and the three for alerts; `-update`
-rewrites them. `TestFixPRPushesOnlyWhereItMay` reads Fix's one push for every kind of pull request.
+rewrites them. `TestFixPRPushesOnlyWhereItMay` reads the Review & fix starter's one push for every
+kind of pull request.
 
-`fixlist.InPrompt` reports a prompt whose text holds `fixlist.Marker` alone on a line, as Fix's
-does; `fromRow` sets `Prompt.FixPass` for such an agent prompt for pull requests, so the window
-knows a fix prompt without the marker reaching TypeScript, and a launch with one is a fix pass.
+`fixlist.InPrompt` reports a prompt whose text holds `fixlist.Marker` alone on a line, as the
+Review & fix starter's does; `fromRow` sets `Prompt.FixPass` for such an agent prompt for pull
+requests, so the window knows a fix prompt without the marker reaching TypeScript, and a launch
+with one is a fix pass.
 
 A change to a starter's text keeps the text it replaces in `Earlier`, byte for byte, each pinned by
 its SHA-256 in `TestEarlierStarterTextsAreAsShipped`: `fix-dependency-security` has two, and Work on

@@ -305,10 +305,12 @@ func cleanImport(in BundlePrompt) (BundlePrompt, []string) {
 	p.Name, p.Nickname = textutil.Clip(p.Name, maxNameRunes), textutil.Clip(p.Nickname, maxNicknameRunes)
 
 	// A starter whose text is still one an earlier build shipped comes in with this
-	// build's text, its title and settings as the file has them, as Seed brings a stored
-	// copy up to date, so a file never brings back a text a later build fixed.
+	// build's text, and one whose title and nickname are still a pair an earlier build
+	// shipped with this build's names, its settings as the file has them, as Seed brings a
+	// stored copy up to date, so a file never brings back a text or a name a later build
+	// changed.
 	if current, ok := upToDate(bundledAsPrompt(p)); ok {
-		p.Body = current.Body
+		p.Body, p.Name, p.Nickname = current.Body, current.Name, current.Nickname
 	}
 
 	if p.Purpose == PurposeReply {

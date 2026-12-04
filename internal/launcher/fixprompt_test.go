@@ -70,10 +70,10 @@ func TestAFixPassPushesOnlyWhereItsLaunchMay(t *testing.T) {
 	t.Parallel()
 
 	h := newLaunchHarness(t)
-	fix := h.promptID(t, "Fix")
+	fix := h.promptID(t, "Review & fix")
 
 	res, _ := h.launch(t, LaunchRequest{ItemID: h.trustedPR, PromptID: fix})
-	assert.Equal(t, "Fix", res.Prompt)
+	assert.Equal(t, "Review & fix", res.Prompt)
 
 	teammate := promptFor(t, res.ScriptPath)
 	assert.True(t, fixlist.InPrompt(teammate), "the launch is a fix pass")
@@ -99,7 +99,7 @@ func TestAFixPassPushesOnlyWhereItsLaunchMay(t *testing.T) {
 	for _, tt := range tests {
 		outside := newLaunchHarness(t)
 
-		req := LaunchRequest{ItemID: outside.outsidePR, PromptID: outside.promptID(t, "Fix"), FullAccessOverride: tt.override}
+		req := LaunchRequest{ItemID: outside.outsidePR, PromptID: outside.promptID(t, "Review & fix"), FullAccessOverride: tt.override}
 		if tt.routine {
 			req = routineOf(req)
 		}
@@ -164,7 +164,7 @@ func TestAFixPassPushesToAForkOnlyWhereItsAuthorLets(t *testing.T) {
 			h.withFiles(check)
 
 			ran, err := h.service().Launch(t.Context(), LaunchRequest{
-				ItemID: h.outsidePR, PromptID: h.promptID(t, "Fix"), FullAccessOverride: true,
+				ItemID: h.outsidePR, PromptID: h.promptID(t, "Review & fix"), FullAccessOverride: true,
 			})
 			require.NoError(t, err)
 
@@ -225,7 +225,7 @@ func TestALaunchOfFixRecordsItsPass(t *testing.T) {
 	passes := &fakePasses{fail: 1}
 	h.cfg.Passes = passes
 
-	res, _ := h.launch(t, LaunchRequest{ItemID: h.trustedPR, PromptID: h.promptID(t, "Fix")})
+	res, _ := h.launch(t, LaunchRequest{ItemID: h.trustedPR, PromptID: h.promptID(t, "Review & fix")})
 	require.Len(t, passes.passes, 1, "recorded on the second try")
 
 	got := passes.passes[0]
@@ -245,7 +245,7 @@ func TestALaunchOfFixRecordsItsPass(t *testing.T) {
 	outsidePasses := &fakePasses{}
 	outside.cfg.Passes = outsidePasses
 
-	_, _ = outside.launch(t, LaunchRequest{ItemID: outside.outsidePR, PromptID: outside.promptID(t, "Fix")})
+	_, _ = outside.launch(t, LaunchRequest{ItemID: outside.outsidePR, PromptID: outside.promptID(t, "Review & fix")})
 	require.Len(t, outsidePasses.passes, 1)
 	assert.False(t, outsidePasses.passes[0].Writes, "an outside contributor's pass only plans")
 	assert.False(t, outsidePasses.passes[0].Tell, "and tells no one the user didn't tick the box for")
@@ -296,7 +296,7 @@ func TestAFixLaunchTellsTheAuthorAsAsked(t *testing.T) {
 			h.cfg.Passes = passes
 
 			req := tt.req(h)
-			req.PromptID = h.promptID(t, "Fix")
+			req.PromptID = h.promptID(t, "Review & fix")
 			_, _ = h.launch(t, req)
 
 			require.Len(t, passes.passes, 1)

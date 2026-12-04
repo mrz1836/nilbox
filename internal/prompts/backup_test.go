@@ -108,11 +108,11 @@ func TestReplaceMatchesByNicknameAndDeletesTheRest(t *testing.T) {
 	plan, count, links := applyBundle(t, s, db, b, backup.ModeReplace, false)
 	assert.Equal(t, []string{
 		"update Review", "same LGTM", "add Fresh", "add Fix checks",
-		"remove Address review", "remove Audit major update", "remove Fix", "remove Fix checks", "remove Fix dep security",
+		"remove Address review", "remove Audit major update", "remove Fix checks", "remove Fix dep security",
 		"remove Fix started", "remove Fixed, LGTM", "remove Heal Dependabot PR", "remove Needs changes",
 		"remove Needs repro", "remove Nudge", "remove Question",
-		"remove Re-review", "remove Re-run failed jobs", "remove Resolve conflicts", "remove Update OK",
-		"remove Upgrade deps", "remove Upgrade majors too", "remove Work on it",
+		"remove Re-review", "remove Re-run failed jobs", "remove Resolve conflicts", "remove Review & fix",
+		"remove Update OK", "remove Upgrade deps", "remove Upgrade majors too", "remove Work on it",
 		"update Default prompt for issues", "update Default prompt when checks fail",
 		"update Default prompt when it has conflicts", "update Default prompt when changes are requested",
 		"update Default prompt when you're asked to review", "update Default prompt when you're asked to review again",

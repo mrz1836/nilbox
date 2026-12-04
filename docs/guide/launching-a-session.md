@@ -42,8 +42,8 @@ extra flags cost the same.
 
 ## Telling a fix's author
 
-A fix prompt, such as **Fix**, adds **Tell the author on GitHub** to the launch options of a
-person's pull request you didn't open: Nilbox then comments that you're reviewing as the review
+A fix prompt, such as **Review & fix**, adds **Tell the author on GitHub** to the launch options of
+a person's pull request you didn't open: Nilbox then comments that you're reviewing as the review
 starts, and, once the agent starts fixing, keeps its checklist at the end of the description,
 ticked once the fixes are pushed (see [Telling the
 author](reviewing-a-pull-request.md#telling-the-author)). It starts from **Settings → Reviewing →

@@ -136,8 +136,9 @@ only to label the card's agent button. `promptData` fills `.ReviewedCommit` from
 `viewer_review_commit` only when it is a commit's hex ID (`prompts.CommitID`), `.IsFork` from
 `IsCrossRepository`, and `.HeadRepo` with the repository itself for a branch there (a fork's name
 isn't stored); `plan` sets `.FullAccessOverride` for a click's launch on an outside contributor's
-item with the restriction lifted (`personsChoices`, so never a routine's), which Fix's push reads.
-Once a launch on a pull request whose filled-in prompt holds `fixlist.Marker` started, `Launch`
+item with the restriction lifted (`personsChoices`, so never a routine's), which the Review & fix
+starter's push reads. Once a launch on a pull request whose filled-in prompt holds `fixlist.Marker`
+started, `Launch`
 hands its fix pass to `Config.Passes` (a `PassRecorder`, `pass.go`, core's `launchPasses`; the
 name keeps it apart from a security alert's `FixRecorder`): the session's ID, the pull request,
 the head it started at, its folder, whether its access lets it change files (`agent.Access.Plans`

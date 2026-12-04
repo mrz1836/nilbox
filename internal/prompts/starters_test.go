@@ -933,6 +933,29 @@ func TestEarlierStarterTextsAreAsShipped(t *testing.T) {
 	assert.Equal(t, shipped, got)
 }
 
+// TestEarlierStarterNamesAreAsShipped pins the titles and nicknames the starters shipped
+// with before their names changed, which copies the user never renamed are matched by.
+func TestEarlierStarterNamesAreAsShipped(t *testing.T) {
+	t.Parallel()
+
+	shipped := map[string][]StarterName{
+		// Review & fix's first names, before they led with the review.
+		StarterFixPR: {{Name: "Review and fix a pull request", Nickname: "Fix"}},
+	}
+
+	got := map[string][]StarterName{}
+
+	for _, st := range Starters() {
+		for _, names := range st.EarlierNames {
+			assert.NotEqual(t, StarterName{Name: st.Name, Nickname: st.Nickname}, names, st.Key)
+
+			got[st.Key] = append(got[st.Key], names)
+		}
+	}
+
+	assert.Equal(t, shipped, got)
+}
+
 // TestStarterUpToDate checks which copies of a starter take its text now: every one whose
 // text is still an earlier one, byte for byte, whatever else the user changed, which stays.
 func TestStarterUpToDate(t *testing.T) {

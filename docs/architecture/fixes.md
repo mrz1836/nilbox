@@ -3,10 +3,10 @@
 [Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/fixes`](../../internal/fixes), [`internal/fixlist`](../../internal/fixlist) · Guide: [Reviewing a pull request](../guide/reviewing-a-pull-request.md#fixing-instead-of-asking-for-changes)
 
 `internal/fixes` follows the fix passes the app launches. A fix pass is a launch of a fix prompt
-on a pull request (`prompts.Prompt.FixPass`, the Fix starter's among them), whose agent fixes what
-it finds on the pull request's own branch rather than asking its author to, and shows its list of
-issues as a GitHub task list under `fixlist.Marker`, ticking each once it is fixed. The package
-owns the `fix_passes` table (`0127_fix_passes.sql`), and reads the sessions, the inbox's pull
+on a pull request (`prompts.Prompt.FixPass`, the Review & fix starter's among them), whose agent
+fixes what it finds on the pull request's own branch rather than asking its author to, and shows
+its list of issues as a GitHub task list under `fixlist.Marker`, ticking each once it is fixed. The
+package owns the `fix_passes` table (`0127_fix_passes.sql`), and reads the sessions, the inbox's pull
 requests, and the clone only through the interfaces it declares (`Sessions`, `Pulls`, `Git`),
 which core adapts (`internal/core/adapters_fixes.go`); the repoguard boundary keeps it off GitHub,
 the inbox, the settings, the sessions, the launcher, and core.
@@ -29,9 +29,9 @@ the GitHub writes share one spelling of each marker, each an HTML comment GitHub
   hyphens) marks `ForAuthor`, and a rating after it ("— for the author, blocking: why", or in
   parentheses) its `Severity`: `blocking` for blocking or blocker, `minor` for minor and the words
   agents use for it (non-blocking, nice to have, optional, nit), none without one, as a list from
-  before the Fix prompt asked for ratings. The rating is taken out of the text, so the description
-  never says it: the review is the user's to say. A marker with no issue is a list with nothing
-  to fix. `List.Verdict` is the review a list recommends, as the prompt asks its agent to
+  before the Review & fix prompt asked for ratings. The rating is taken out of the text, so the
+  description never says it: the review is the user's to say. A marker with no issue is a list
+  with nothing to fix. `List.Verdict` is the review a list recommends, as the prompt asks its agent to
   recommend it: `request_changes` for any issue left that blocks the merge, `approve_with_notes`
   when all it left is minor, `approve` when it left nothing, and none before a list, while an
   issue is still to fix, or for an unrated one, unless another blocks the merge. Each issue is

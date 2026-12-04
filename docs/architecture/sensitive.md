@@ -224,7 +224,8 @@ back as `failed`, never as an error, so the caller can hold back on it, and each
   `internal/prompts`' `sensitiveNotice` ends the prompt with the fixed line that names them, after
   the outside-contributor line, clipped to `maxSensitiveRunes` (1,000). For a pull request from a
   fork, it fills `.HeadRepo` with the check's `HeadRepo` (`prompts.RepoID`, so a name GitHub doesn't
-  allow is none) and `.MaintainerCanModify`, which Fix's `fixPush` pushes to the fork by.
+  allow is none) and `.MaintainerCanModify`, which the Review & fix starter's `fixPush` pushes to
+  the fork by.
 - **Autopilot's fence.** `fence.DeniedCategories` (agent, workflows, and tooling) are the files no
   fenced agent edits, matched by `deniedMatcher` from this package's own patterns whatever the user
   turned off, without the user's patterns, and listed by `fence.DeniedPatterns` for each agent's

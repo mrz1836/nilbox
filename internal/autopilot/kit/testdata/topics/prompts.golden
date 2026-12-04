@@ -24,7 +24,7 @@ Prompts Nilbox ships, which the user's library holds a copy of unless they delet
 - `re-review`: "Re-review" (Re-review a pull request), `agent`, applies to `pr`.
 - `reply-nudge`: "Nudge" (Nudge the author), `reply` for `comment`, applies to `pr`.
 - `audit-major-update`: "Audit major update" (Audit a major dependency update), `agent`, applies to `pr`.
-- `fix-pr`: "Fix" (Review and fix a pull request), `agent`, applies to `pr`.
+- `fix-pr`: "Review & fix" (Review a pull request and fix what it needs), `agent`, applies to `pr`.
 - `reply-fix-started`: "Fix started" (Tell the author you're reviewing), `reply` for `comment`, applies to `pr`.
 - `reply-approve-fixed`: "Fixed, LGTM" (Approve what you fixed), `reply` for `approve`, applies to `pr`.
 - `heal-dependabot-pr`: "Heal Dependabot PR" (Heal a dependency update), `agent`, applies to `pr`.
