@@ -83,7 +83,7 @@ describe('FixBanner', () => {
 
     expect(button).toHaveAttribute(
       'title',
-      expect.stringMatching(/lists what blocks the merge, for you to read and send/),
+      expect.stringMatching(/listing what blocks the merge, to check before it’s sent/),
     )
     await userEvent.click(button)
     expect(onReview).toHaveBeenCalledExactlyOnceWith('request_changes')

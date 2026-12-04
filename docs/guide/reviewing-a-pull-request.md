@@ -406,7 +406,7 @@ of **Findings**.
 Here, a banner above the tabs says where the pass stands and what to do next. While the agent
 works, it says so, with **Tell the author** while the author hasn't heard from you. Once the agent
 is done and its fixes are pushed, it leads with the review the agent's ratings recommend, with a
-button that sets that review up in **Your review**:
+button that shows you that review to confirm:
 
 - **Approve** when the agent left nothing for the author.
 - **Approve with notes** when all it left is minor: the issues go under your approval as small
@@ -414,11 +414,14 @@ button that sets that review up in **Your review**:
 - **Request changes** when something it left blocks the merge: what blocks it is listed, then the
   rest as not blocking.
 
-The button picks the action, keeping an approval you chose that merges too, starts the text from
-your reply for it, and adds the issues under it, with why, once, and a line on what you fixed on
-the branch unless your reply says it: your **Fixed, LGTM** reply does, the approval's default once
-a pass fixed something, pushed it, and has its checklist in the description (a bot's pull request
-keeps its own default). Nothing is sent until you read it and send it from **Your review**. A list
+The button opens a dialog that says what the review does, on which pull request and at which
+commit, with its whole text, which you can edit: your own words if you wrote any in **Your
+review**, else your reply for it, with the issues added under it, with why, and a line on what you
+fixed on the branch unless your reply says it. Your **Fixed, LGTM** reply does: it's the
+approval's default once a pass fixed something, pushed it, and has its checklist in the
+description (a bot's pull request keeps its own default). Nothing is sent until you click
+**Approve** or **Request changes** there, and **Cancel** changes nothing. The approval is a plain
+one: merging stays a step of its own, in **Your review**. A list
 the agent didn't rate, as one from before the ratings, offers both **Approve with notes** and
 **Request changes**: whether its issues block the merge is your call. Once you've approved or asked
 for changes since the pass started, the banner says so. If the agent stopped with issues still to

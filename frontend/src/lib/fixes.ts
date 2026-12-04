@@ -236,25 +236,13 @@ export function reviewNotes(pass: FixPass, verdict: ReviewVerdict): string {
   return parts.join('\n\n')
 }
 
-// approvals are the actions that approve, a merge after it or not.
-const approvals: readonly ReviewAction[] = ['approve', 'approve_merge', 'approve_auto_merge']
+// verdictAction is the action that sends a review a pass recommends, among offers: a plain
+// approval, never one that merges too, which stays a step of its own, or a request for
+// changes; '' when the sheet doesn't offer it now, as on the user's own pull request.
+export function verdictAction(verdict: ReviewVerdict, offers: readonly ReviewOffer[]): ReviewAction | '' {
+  const action: ReviewAction = verdict === 'request_changes' ? 'request_changes' : 'approve'
 
-// verdictAction is the action a review a pass recommends runs, among offers: for an approval,
-// the approving action selected, as one that merges too, else a plain approval; for changes,
-// a request for them; '' when the sheet doesn't offer it now, as on the user's own pull
-// request.
-export function verdictAction(verdict: ReviewVerdict, selected: ReviewAction, offers: readonly ReviewOffer[]) {
-  const offered = (action: ReviewAction) => offers.some((o) => o.action === action && o.enabled)
-
-  if (verdict === 'request_changes') {
-    return offered('request_changes') ? 'request_changes' : ''
-  }
-
-  if (approvals.includes(selected) && offered(selected)) {
-    return selected
-  }
-
-  return offered('approve') ? 'approve' : ''
+  return offers.some((o) => o.action === action && o.enabled) ? action : ''
 }
 
 // reviewedSince is the user's standing review when they left it after the pass started, as
@@ -393,15 +381,16 @@ export const actionLabels: Readonly<Record<Exclude<FixAction, ''>, string>> = {
   retry: 'Try again',
 }
 
-// reviewTitle says what the fix banner's button for verdict does to the review.
+// reviewTitle says what the fix banner's button for verdict does: it shows the review to
+// check, and edit, before anything is sent (FixReviewDialog).
 export function reviewTitle(verdict: ReviewVerdict): string {
   switch (verdict) {
     case 'approve':
-      return 'Selects Approve in Your review, for you to read and send'
+      return 'Shows the approval to check before it’s sent'
     case 'approve_with_notes':
-      return 'Selects Approve in Your review and adds what was left for the author as notes, for you to read and send'
+      return 'Shows the approval, with what was left for the author as notes, to check before it’s sent'
     case 'request_changes':
-      return 'Selects Request changes in Your review and lists what blocks the merge, for you to read and send'
+      return 'Shows the request for changes, listing what blocks the merge, to check before it’s sent'
   }
 }
 

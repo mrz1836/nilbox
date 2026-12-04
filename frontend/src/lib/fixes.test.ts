@@ -238,19 +238,19 @@ describe('verdictAction', () => {
     offer({ action: 'comment' }),
   ]
 
-  it('approves as the user picked it, merging too, else plainly; and requests changes', () => {
-    expect(verdictAction('approve_with_notes', 'approve_merge', offers)).toBe('approve_merge')
-    expect(verdictAction('approve', 'comment', offers)).toBe('approve')
-    expect(verdictAction('request_changes', 'approve_merge', offers)).toBe('request_changes')
+  it('approves plainly, never merging too, and requests changes', () => {
+    expect(verdictAction('approve_with_notes', offers)).toBe('approve')
+    expect(verdictAction('approve', offers)).toBe('approve')
+    expect(verdictAction('request_changes', offers)).toBe('request_changes')
   })
 
   it('offers nothing the sheet doesn’t', () => {
-    const own: ReviewAction[] = ['comment']
+    const own: ReviewAction[] = ['comment', 'approve_merge']
     const only = own.map((action) => offer({ action }))
 
-    expect(verdictAction('approve', 'comment', only)).toBe('')
-    expect(verdictAction('request_changes', 'comment', [offer({ action: 'request_changes', enabled: false })])).toBe('')
-    expect(verdictAction('approve', 'approve_merge', [offer({ action: 'approve_merge', enabled: false })])).toBe('')
+    expect(verdictAction('approve', only), 'an approval that merges is no plain one').toBe('')
+    expect(verdictAction('request_changes', [offer({ action: 'request_changes', enabled: false })])).toBe('')
+    expect(verdictAction('approve', [offer({ enabled: false })])).toBe('')
   })
 })
 
@@ -379,9 +379,9 @@ describe('fixNext', () => {
 
 describe('reviewTitle', () => {
   it('says what each review’s button does to the review', () => {
-    expect(reviewTitle('approve')).toMatch(/^Selects Approve in Your review/)
+    expect(reviewTitle('approve')).toBe('Shows the approval to check before it’s sent')
     expect(reviewTitle('approve_with_notes')).toMatch(/as notes/)
-    expect(reviewTitle('request_changes')).toMatch(/lists what blocks the merge/)
+    expect(reviewTitle('request_changes')).toMatch(/listing what blocks the merge, to check before it’s sent/)
   })
 })
 

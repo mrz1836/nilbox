@@ -67,6 +67,7 @@ import { CommitList } from './CommitList'
 import { DiffView, fileAnchor, type Reveal } from './DiffView'
 import { FileList } from './FileList'
 import { FixBanner } from './FixBanner'
+import { FixReviewDialog } from './FixReviewDialog'
 import { FixTab } from './FixTab'
 import { HeldRuns } from './HeldRuns'
 import { menuOnly } from './ActionButton'
@@ -262,6 +263,15 @@ export function ReviewSheet({
   const textRef = useRef<HTMLTextAreaElement>(null)
   const act = useMutation(actOnReview)
   const [confirming, setConfirming] = useState<ReviewOffer | null>(null)
+  // fixReview is the review a fix pass recommends while the user confirms it
+  // (FixReviewDialog): the pull request it is for, its verdict, the action that sends it,
+  // and the text it starts from.
+  const [fixReview, setFixReview] = useState<{
+    id: number
+    verdict: ReviewVerdict
+    action: ReviewAction
+    text: string
+  } | null>(null)
   const [pushed, setPushed] = useState<Notice | null>(null)
   const [approved, setApproved] = useState<Notice | null>(null)
   const [unrequestFailed, setUnrequestFailed] = useState<Notice | null>(null)
@@ -290,7 +300,9 @@ export function ReviewSheet({
     drafts.update(id, change)
   }
 
-  const send = async (r: Review, action: ReviewAction, method: MergeMethod, accept: boolean) => {
+  // send runs action on r, with the composer's text, or body, the text a confirmation
+  // settled on before the draft holds it, as a fix pass's review does (FixReviewDialog).
+  const send = async (r: Review, action: ReviewAction, method: MergeMethod, accept: boolean, body?: string) => {
     const offer = r.offers.find((o) => o.action === action)
     // A review sends the text and line comments, and so do a merge with no review of its own
     // and a close, which post them as a comment first when there are any, as the offer says.
@@ -308,7 +320,7 @@ export function ReviewSheet({
       itemId: id,
       action,
       head: r.head,
-      body: text ? sentText(action, draft, reply.body) : '',
+      body: text ? (body ?? sentText(action, draft, reply.body)) : '',
       comments: text
         ? draft.comments.map((c) => ({
             path: c.path,
@@ -508,39 +520,62 @@ export function ReviewSheet({
   }
 
   // canReview reports a review a fix pass recommends that the sheet offers now.
-  const canReview = (verdict: ReviewVerdict) =>
-    review !== null && verdictAction(verdict, selected, review.offers) !== ''
+  const canReview = (verdict: ReviewVerdict) => review !== null && verdictAction(verdict, review.offers) !== ''
 
-  // reviewAs sets the review up as a fix pass recommends, or as the user chose: its action
-  // (verdictAction), and its text, the user's own or else the reply that action starts from,
-  // filled in as the composer fills it, with what the pass left for the author added under it
-  // once (reviewNotes). The user reads it in Your review, whose text box takes the focus, and
-  // sends it from there: the banner never sends a review itself.
+  // replyFor is the reply action starts from on this pull request, filled in as the composer
+  // fills it, or '' with none, or when it can't be read.
+  const replyFor = async (action: ReviewAction): Promise<string> => {
+    const replies = await attempt(reviewReplies(replyActionOf(action)))
+    const fallback = replies.ok ? fallbackOf(replies.data, isBot, fixed) : 0
+
+    if (fallback === 0) {
+      return ''
+    }
+
+    const filled = await attempt(fillReply(id, fallback))
+
+    return filled.ok ? filled.data : ''
+  }
+
+  // reviewAs opens the review a fix pass recommends, or the one the user chose, to confirm
+  // (FixReviewDialog): its action (verdictAction), and its text, the user's own when they
+  // wrote any, else the reply that action starts from, with what the pass left for the
+  // author added under it once (reviewNotes). Nothing is sent until the user confirms it
+  // there (sendFixReview).
   const reviewAs = (verdict: ReviewVerdict) => {
-    const action = review === null ? '' : verdictAction(verdict, selected, review.offers)
+    const action = review === null ? '' : verdictAction(verdict, review.offers)
 
     if (fixPass === undefined || action === '') {
       return
     }
 
     const notes = reviewNotes(fixPass, verdict)
-
-    onDraft((d) => ({ ...d, action }))
+    const own = draft.edited ? draft.body : null
 
     void (async () => {
-      const replies = await attempt(reviewReplies(replyActionOf(action)))
-      const fallback = replies.ok ? fallbackOf(replies.data, isBot, fixed) : 0
-      const filled = fallback === 0 ? null : await attempt(fillReply(id, fallback))
-      const start = filled?.ok === true ? filled.data : ''
+      const now = (own ?? (await replyFor(action))).trim()
+      const text = notes === '' || now.includes(notes) ? now : now === '' ? notes : `${now}\n\n${notes}`
 
-      onDraft((d) => {
-        const now = (d.edited ? d.body : start).trim()
-        const body = notes === '' || now.includes(notes) ? now : now === '' ? notes : `${now}\n\n${notes}`
-
-        return { ...d, action, body, edited: true }
-      })
-      textRef.current?.focus()
+      setFixReview({ id, verdict, action, text })
     })()
+  }
+
+  // fixOffer is the offer that sends the review being confirmed, while the sheet offers it.
+  const fixOffer = fixReview === null ? undefined : review?.offers.find((o) => o.action === fixReview.action)
+
+  // sendFixReview sends the review the user confirmed, with the text they settled on, which
+  // the draft keeps too, so a review GitHub refuses, as after a push, keeps its words.
+  const sendFixReview = (text: string) => {
+    if (review === null || fixReview === null) {
+      return
+    }
+
+    const { action } = fixReview
+    const offer = review.offers.find((o) => o.action === action)
+
+    setFixReview(null)
+    onDraft((d) => ({ ...d, action, body: text, edited: true }))
+    void send(review, action, review.defaultMethod, (offer?.warnings.length ?? 0) > 0, text)
   }
 
   // quoting is what a quote writes to: the pull request shown, its drafts, and the review's
@@ -976,6 +1011,19 @@ export function ReviewSheet({
           target={progress.target}
           steps={progress.steps}
           staysOpen={progress.staysOpen}
+        />
+      )}
+      {fixReview !== null && fixReview.id === id && review !== null && fixOffer !== undefined && (
+        <FixReviewDialog
+          review={review}
+          verdict={fixReview.verdict}
+          offer={fixOffer}
+          text={fixReview.text}
+          comments={draft.comments.length}
+          onSend={sendFixReview}
+          onCancel={() => {
+            setFixReview(null)
+          }}
         />
       )}
       {/* A merge asks with its methods; any other action that asks first, with none. */}

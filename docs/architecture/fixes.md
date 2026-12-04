@@ -168,14 +168,17 @@ Try again; what holds a finished pass up, fixes not on GitHub or issues still to
 author or Add the checklist there; then the review its `Verdict` recommends, said first, with a
 button for it, or both an approval with notes and a request for changes for a list left unrated;
 and, once the user's standing review (`review.YourReview`) came after the pass started
-(`reviewedSince`), that they're done. A review's button sets the composer up (the sheet's
-`reviewAs`): its action (`verdictAction`: the approving action selected, as one that merges too,
-else a plain approval, or a request for changes, and none the sheet doesn't offer), and its text,
-the user's or else the reply that action starts from, filled as the composer fills it, with
-`reviewNotes` added under it once: a line on what was fixed unless the reply says it, then what
-blocks the merge, unrated issues among it for a request for changes, then the rest as not
-blocking, or, for an approval, all that's left as small things for later. The user sends it; the
-banner sends nothing. Show the fix opens the Fix tab (`FixTab`, `SheetTab`'s `fix`, which the
+(`reviewedSince`), that they're done. A review's button opens it to confirm (`FixReviewDialog`,
+the sheet's `reviewAs`): its action (`verdictAction`: a plain approval, never one that merges too,
+which stays a step of its own, or a request for changes, and none the sheet doesn't offer), what
+it does at which commit, and its text, editable, the user's own or else the reply that action
+starts from, filled as the composer fills it, with `reviewNotes` added under it once: a line on
+what was fixed unless the reply says it, then what blocks the merge, unrated issues among it for a
+request for changes, then the rest as not blocking, or, for an approval, all that's left as small
+things for later; with the line comments that go with it and the offer's warnings to accept.
+Nothing is sent before its confirm: then the sheet's own `send` sends it with the text the dialog
+settled on (`sendFixReview`), which the draft keeps too, so a review GitHub refuses keeps its
+words. Cancel changes nothing. Show the fix opens the Fix tab (`FixTab`, `SheetTab`'s `fix`, which the
 window never remembers as the last tab, since another pull request may have no pass): the issues
 left for the author by rating, blocking, minor, and unrated, each group's caption saying what puts
 an issue there, then still to fix and fixed (`fixGroups`, `itemParts`), and what the agent said
