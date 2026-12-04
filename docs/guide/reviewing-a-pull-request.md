@@ -391,32 +391,61 @@ When a teammate asks for your review, writing up each problem for them to fix of
 as long as fixing it. The card's agent button on a teammate's pull request you're asked to review
 launches **Fix** (the review requested situation's prompt, see [Launch
 defaults](launch-defaults.md#a-situations-prompt)): its agent reviews the pull request in a
-worktree at its head, shows what it found as a GitHub task list, fixes each issue in a commit of its
-own, ticking it, leaves what only the author can decide unticked with why, runs the repository's
-checks, and pushes once to the pull request's own branch, never forced. A bot's or an outside
-contributor's pull request keeps launching **Review**; pick **Fix** from the launch menu there when
-you mean to.
+worktree at its head, shows what it found as a GitHub task list, fixes each issue it can in a
+commit of its own, ticking it, runs the repository's checks, and pushes once to the pull request's
+own branch, never forced. What only the author can decide it leaves unticked with why, rated
+**blocking** or **minor** ([What blocks the merge](#what-blocks-the-merge)), and it ends by
+recommending your review. A bot's or an outside contributor's pull request keeps launching
+**Review**; pick **Fix** from the launch menu there when you mean to.
 
 Nilbox follows the pass from the agent's own files on this Mac, never from GitHub, so it costs no
 request. The card counts it (**Fixed 2 of 3**, or **3 issues** before the first fix, or **Nothing
 to fix**), its tooltip lists the issues, and once the session ends its pill says the same in place
 of **Findings**.
 
-Here, a banner above the tabs says where the pass stands and what to do next, with a button for
-it: while the agent works, that it's at it; then **Tell the author**, while the author hasn't
-heard from you; then the review, **Approve** below once the fixes are pushed, with **Add them to
-your review** when the agent left issues for the author, which adds each, with why, under your
-review's text, so you can approve and note them, or ask for changes, without writing them up.
-Whether the fixes are pushed Nilbox works out from the worktree and the head its last read of the
-pull request found. **Show the fix** opens the **Fix** tab, beside Files, Comments, and Commits:
-what the agent fixed, each with its commit, what it left for the author, with why, what it hasn't
-fixed yet, and what it said around its list, read from its own files. **Use the checklist as your
-review** puts the list into your review without the hidden line the agent wrote above it. The
-side panel keeps to the review: a fix pass's session takes no room there. Finishing is one
-**Approve** once you're happy with the fixes, which starts from
-your **Fixed, LGTM** reply once a pass fixed something and pushed it (a bot's pull request keeps
-its own default); under a branch rule that requires approval of the most recent push, your
-approval doesn't count for your own push, so ask another reviewer there.
+Here, a banner above the tabs says where the pass stands and what to do next. While the agent
+works, it says so, with **Tell the author** while the author hasn't heard from you. Once the agent
+is done and its fixes are pushed, it leads with the review the agent's ratings recommend, with a
+button that sets that review up in **Your review**:
+
+- **Approve** when the agent left nothing for the author.
+- **Approve with notes** when all it left is minor: the issues go under your approval as small
+  things for later.
+- **Request changes** when something it left blocks the merge: what blocks it is listed, then the
+  rest as not blocking.
+
+The button picks the action, keeping an approval you chose that merges too, starts the text from
+your reply for it, and adds the issues under it, with why, once, and a line on what you fixed on
+the branch unless your reply says it: your **Fixed, LGTM** reply does, the approval's default once
+a pass fixed something, pushed it, and has its checklist in the description (a bot's pull request
+keeps its own default). Nothing is sent until you read it and send it from **Your review**. A list
+the agent didn't rate, as one from before the ratings, offers both **Approve with notes** and
+**Request changes**: whether its issues block the merge is your call. Once you've approved or asked
+for changes since the pass started, the banner says so. If the agent stopped with issues still to
+fix, or its fixes aren't on GitHub yet, the banner says that instead. Whether the fixes are pushed
+Nilbox works out from the worktree and the head its last read of the pull request found.
+
+**Show the fix** opens the **Fix** tab, beside Files, Comments, and Commits: what the agent left for
+the author, by its rating, each with why, then what it hasn't fixed yet, what it fixed, each with
+its commit, and what it said around its list, its recommendation included, read from its own
+files. **Use the checklist as your review** puts the whole list into your review without the hidden
+line the agent wrote above it. The side panel keeps to the review: a fix pass's session takes no
+room there. The card's chip takes the warning's color once something the agent left blocks the
+merge. Under a branch rule that requires approval of the most recent push, your approval doesn't
+count for your own push, so ask another reviewer there.
+
+### What blocks the merge
+
+The Fix prompt sets the threshold, and Nilbox reads each rating from the agent's list. An issue
+left for the author is **blocking** only when the agent can say what goes wrong if the pull
+request merges as it is: a bug, a crash, lost or corrupted data, a security hole, a build, test,
+or required check that fails, a breaking change the pull request doesn't mean to make, or a change
+that doesn't do what the pull request says. Anything else is **minor**: a follow-up, a
+nice-to-have, a missing test for code that works, a gap in test coverage or documentation, or a
+question. A check that fails for a reason the agent can't fix there goes on the list as blocking,
+and the fixes are pushed all the same. The agent fixes every issue it can, so what it leaves is
+what needs the author. To move the line, edit the Fix prompt in **Prompts**: its third step holds
+the threshold.
 
 ### Telling the author
 
@@ -437,14 +466,16 @@ stops at without pushing anything waits for **Tell the author**. It never touche
 text. When the session stops working with its fixes pushed, it writes the section again with the fixed issues
 ticked, at most once a minute; nothing is ticked on GitHub before the push. A review that finds
 nothing to fix, or only what the author has to decide, writes no section: your own review says the
-rest, an approval, or **Use as review comment** with **Request changes**. A description edit
+rest, as the banner sets it up. The section never says how an issue was rated: that is your
+review's to say. A description edit
 notifies no one, so the author hears from you twice: the comment as you start, and your review at
 the end. If the author takes the section out, or edits its markers by hand, Nilbox writes it no
 more.
 
 The banner and the Fix tab say what Nilbox told the author, with **View your comment**. A launch
-that didn't ask offers **Tell the author** in the banner, which tells them now, and keeps the
-checklist from then on as one that asked. A write that failed shows why in the banner, with **Try
+that didn't ask offers **Tell the author** in the banner until the agent is done, which tells them
+now, and keeps the checklist from then on as one that asked; once the agent is done, your review
+tells them. A write that failed shows why in the banner, with **Try
 again**, and is tried again a minute later on its own, unless GitHub refused it for what it is
 (you can't edit the description, or the pull request closed), which only **Try again** tries
 again.

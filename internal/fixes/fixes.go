@@ -195,6 +195,10 @@ type Pass struct {
 	Listed  bool `json:"listed"`
 	Nothing bool `json:"nothing"`
 
+	// Verdict is the review the list recommends, from how the agent rated what it left for
+	// the author (fixlist.List.Verdict).
+	Verdict fixlist.Verdict `json:"verdict"`
+
 	// Pushed reports that every commit the agent made is on the pull request's branch on
 	// GitHub, as the app last worked it out.
 	Pushed bool `json:"pushed"`

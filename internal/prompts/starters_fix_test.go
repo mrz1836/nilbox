@@ -102,6 +102,31 @@ func TestFixPRAsksForItsListUnderTheMarker(t *testing.T) {
 	assert.NotContains(t, review, fixlist.Marker)
 }
 
+// TestFixPRAsksForTheRatingsTheAppReads checks the lines the Fix starter shows its agent for
+// an issue left for the author read back rated, one blocking and one minor, and that it asks
+// for the recommendation each verdict of the app's names.
+func TestFixPRAsksForTheRatingsTheAppReads(t *testing.T) {
+	t.Parallel()
+
+	var shown []string
+
+	for line := range strings.Lines(fixPRBody) {
+		if strings.HasPrefix(line, "- [ ] The issue — for the author") {
+			shown = append(shown, strings.TrimSpace(line))
+		}
+	}
+
+	list := fixlist.Parse(fixlist.Marker + "\n" + strings.Join(shown, "\n"))
+	require.Len(t, list.Items, 2, "a line for each rating")
+	assert.Equal(t, []fixlist.Severity{fixlist.SeverityBlocking, fixlist.SeverityMinor},
+		[]fixlist.Severity{list.Items[0].Severity, list.Items[1].Severity})
+	assert.Equal(t, fixlist.VerdictRequestChanges, list.Verdict())
+
+	for _, verdict := range []string{"request changes", "approve with notes", "approve"} {
+		assert.Contains(t, fixPRBody, `"Recommendation: `+verdict+`"`)
+	}
+}
+
 // TestFixPRPushesOnlyWhereItMay renders the Fix starter for each kind of pull request it
 // can launch on and checks the one push it allows: to the clone's remote for a branch in
 // the repository itself, to the fork for an outside contributor's pull request the user

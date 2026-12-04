@@ -42,7 +42,9 @@ import type {
   Agent,
   AgentID,
   AgentSession,
+  FixItem,
   FixPass,
+  FixVerdict,
   AgentInfo,
   AgentVersion,
   ToolVersion,
@@ -3499,15 +3501,22 @@ export function fixPass(overrides: Partial<FixPass> = {}): FixPass {
     repo: 'acme-org/example-repo',
     number: 7,
     items: [
-      { text: 'Nil map write in `cache.Put`', done: true, commit: '1a2b3c4', forAuthor: false },
-      { text: 'No test for the empty key', done: false, commit: '', forAuthor: false },
-      { text: 'Rename the API — for the author: it breaks callers', done: false, commit: '', forAuthor: true },
+      { text: 'Nil map write in `cache.Put`', done: true, commit: '1a2b3c4', forAuthor: false, severity: '' },
+      { text: 'No test for the empty key', done: false, commit: '', forAuthor: false, severity: '' },
+      {
+        text: 'Rename the API — for the author: it breaks callers',
+        done: false,
+        commit: '',
+        forAuthor: true,
+        severity: '',
+      },
     ],
     fixed: 1,
     total: 3,
     forAuthor: 1,
     listed: true,
     nothing: false,
+    verdict: '',
     pushed: true,
     text:
       '- [x] Nil map write in `cache.Put` (1a2b3c4)\n- [ ] No test for the empty key\n' +
@@ -3520,6 +3529,35 @@ export function fixPass(overrides: Partial<FixPass> = {}): FixPass {
     endedAt: '',
     ...overrides,
   }
+}
+
+// ratedFixPass is fixPass once its agent is done and rated what it left, as the Fix prompt
+// asks: both fixes pushed, and, for verdict, an issue that blocks the merge and a minor one
+// for a request for changes, a minor one for an approval with notes, and none for an
+// approval.
+export function ratedFixPass(verdict: FixVerdict, overrides: Partial<FixPass> = {}): FixPass {
+  const blocking: FixItem = {
+    text: 'Rename the API — for the author: it breaks callers',
+    done: false,
+    commit: '',
+    forAuthor: true,
+    severity: 'blocking',
+  }
+  const minor: FixItem = {
+    text: 'Split the cache file — for the author: a follow-up',
+    done: false,
+    commit: '',
+    forAuthor: true,
+    severity: 'minor',
+  }
+  const left = verdict === 'request_changes' ? [blocking, minor] : verdict === 'approve_with_notes' ? [minor] : []
+  const items: FixItem[] = [
+    { text: 'Nil map write in `cache.Put`', done: true, commit: '1a2b3c4', forAuthor: false, severity: '' },
+    { text: 'No test for the empty key', done: true, commit: '5e6f7a8', forAuthor: false, severity: '' },
+    ...left,
+  ]
+
+  return fixPass({ items, fixed: 2, total: items.length, forAuthor: left.length, verdict, ...overrides })
 }
 
 export function sessionsSnapshot(sessions: AgentSession[] = [], following = true): SessionsSnapshot {

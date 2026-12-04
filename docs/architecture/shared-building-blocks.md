@@ -78,7 +78,8 @@ other.
 
 `internal/fixlist` is a fix pass's checklist: the markers a fix prompt's agent writes above its
 list and the app writes around its section in a pull request's description, and how the list is
-read (`Parse`, `StartsList`), cleaned for GitHub (`Clean`), and written there (`RenderSection`,
+read (`Parse`, `StartsList`), rated (`Severity`) and judged (`List.Verdict`, the review it
+recommends), cleaned for GitHub (`Clean`), and written there (`RenderSection`,
 `ReplaceSection`). It is a leaf that imports only the brand and `textutil`, so the prompts, the
 launcher, and the fix passes share one spelling of each marker; see
 [`internal/fixes`](fixes.md#the-checklist-internalfixlist).

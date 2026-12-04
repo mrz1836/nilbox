@@ -373,6 +373,7 @@ func builtStarters() []Starter {
 			// own, out of plan mode, which would stop it before its first fix.
 			Key: StarterFixPR, Name: "Review and fix a pull request", Nickname: "Fix",
 			AppliesTo: AppliesToPR, Body: fixPRBody, PlanMode: new(false), Worktree: new(true),
+			Earlier: []string{fixPRBodyV1},
 		},
 		{
 			Key: StarterReplyFixStarted, Name: "Tell the author you're reviewing", Nickname: "Fix started",

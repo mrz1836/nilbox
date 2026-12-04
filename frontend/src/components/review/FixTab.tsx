@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import { agentSummary, authorNotes, fixGroups, fixWords, itemParts, noticeWords } from '../../lib/fixes'
+import { agentSummary, fixGroups, fixWords, itemParts, noticeWords } from '../../lib/fixes'
 import { stateLabel } from '../../lib/sessions'
 import { useQuery } from '../../lib/useQuery'
 import { openExternal, sessionLastWords, type AgentSession, type FixItem, type FixPass } from '../../platform'
@@ -14,20 +14,20 @@ export interface FixTabProps {
   pass: FixPass
   session: AgentSession | undefined
   agent: string
-  // onUse puts the checklist into the review's text, and onNotes adds the issues left for
-  // the author to it.
+  // onUse puts the checklist into the review's text.
   onUse: (text: string) => void
-  onNotes: (text: string) => void
 }
 
-// FixTab is the review sheet's Fix tab: everything a fix pass found, sorted into what its
-// agent fixed, with each fix's commit, what it left for the author, with why, and what it
-// hasn't fixed yet, then what the agent said around its list, read in full from its own
-// files on this Mac, with the list left out. Use the checklist as your review puts the list
-// into the review's text, without the marker the agent wrote above it; Add them to your
-// review adds the issues left for the author. What to do next is the banner's, above the
-// tabs (FixBanner).
-export function FixTab({ pass, session, agent, onUse, onNotes }: FixTabProps) {
+// FixTab is the review sheet's Fix tab: everything a fix pass found, what the user decides on
+// first. What its agent left for the author comes by how it rated it: what blocks the merge,
+// what doesn't, and what a list from before the ratings left unrated; then what it hasn't
+// fixed yet, and what it fixed, each with its commit. Each group's caption says what puts an
+// issue there, the threshold the Fix prompt sets. Last comes what the agent said around its
+// list, read in full from its own files on this Mac, with the list left out. Use the
+// checklist as your review puts the list into the review's text, without the marker the
+// agent wrote above it. The review the pass recommends, and the button that sets it up, are
+// the banner's, above the tabs (FixBanner).
+export function FixTab({ pass, session, agent, onUse }: FixTabProps) {
   const groups = fixGroups(pass)
   // The agent's whole last message, read again as the pass changes, for what it said
   // around its list.
@@ -66,24 +66,26 @@ export function FixTab({ pass, session, agent, onUse, onNotes }: FixTabProps) {
 
       {pass.nothing && <p className="text-sm">{agent} found nothing to fix.</p>}
 
-      <FixGroup title="Fixed" items={groups.fixed} icon={<CheckIcon className="size-4 text-success" />} />
+      <FixGroup
+        title="Blocks the merge"
+        caption="Left for the author: something goes wrong if it merges as it is."
+        items={groups.blocking}
+        icon={<HandIcon className="size-4 text-warning" />}
+      />
+      <FixGroup
+        title="Not blocking"
+        caption="Left for the author: follow-ups and small things they can take or leave."
+        items={groups.minor}
+        icon={<HandIcon className="size-4 text-muted" />}
+      />
       <FixGroup
         title="Left for the author"
-        items={groups.forAuthor}
+        caption="Not rated: whether each blocks the merge is your call."
+        items={groups.unrated}
         icon={<HandIcon className="size-4 text-caution" />}
-        footer={
-          <button
-            type="button"
-            onClick={() => {
-              onNotes(authorNotes(pass))
-            }}
-            className={buttonClass}
-          >
-            Add them to your review
-          </button>
-        }
       />
       <FixGroup title="Still to fix" items={groups.open} icon={<DotIcon className="size-4 text-muted" />} />
+      <FixGroup title="Fixed" items={groups.fixed} icon={<CheckIcon className="size-4 text-success" />} />
 
       <section className="space-y-2">
         <h3 className={captionClass}>What {agent} said</h3>
@@ -113,19 +115,20 @@ export function FixTab({ pass, session, agent, onUse, onNotes }: FixTabProps) {
   )
 }
 
-// FixGroup is one of the Fix tab's groups of issues, with a count in its title, each issue
-// beside icon, what is wrong, why it was left for the author when the agent said, and the
-// commit that fixed it; nothing when it holds none.
+// FixGroup is one of the Fix tab's groups of issues, with a count in its title and what puts
+// an issue there under it, each issue beside icon: what is wrong, why it was left for the
+// author when the agent said, muted, and the commit that fixed it; nothing when it holds
+// none.
 function FixGroup({
   title,
+  caption,
   items,
   icon,
-  footer,
 }: {
   title: string
+  caption?: string
   items: readonly FixItem[]
   icon: ReactNode
-  footer?: ReactNode
 }) {
   if (items.length === 0) {
     return null
@@ -133,9 +136,12 @@ function FixGroup({
 
   return (
     <section aria-label={title} className="space-y-2">
-      <h3 className={captionClass}>
-        {title} · {items.length}
-      </h3>
+      <div>
+        <h3 className={captionClass}>
+          {title} · {items.length}
+        </h3>
+        {caption !== undefined && <p className="text-xs text-muted">{caption}</p>}
+      </div>
       <ul className="space-y-2">
         {items.map((it, i) => {
           const { what, why } = itemParts(it.text)
@@ -145,14 +151,13 @@ function FixGroup({
               <span className="mt-0.5 shrink-0">{icon}</span>
               <div className="min-w-0 flex-1 space-y-1">
                 <Markdown text={what} />
-                {why !== '' && <Markdown text={why} className="text-muted" />}
+                {why !== '' && <Markdown text={why} muted />}
               </div>
               {it.commit !== '' && <code className="shrink-0 text-xs text-muted">{it.commit}</code>}
             </li>
           )
         })}
       </ul>
-      {footer}
     </section>
   )
 }

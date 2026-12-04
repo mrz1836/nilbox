@@ -19,10 +19,13 @@ If nothing needs fixing, the message is that first line, then "Nothing to fix.":
 
 3. Fix the issues one at a time, here at the pull request's head: the least change that fixes each, with a test where one makes sense, each committed alone with a conventional message. After each, show the whole list again, starting with the same first line, with that issue ticked and its commit's short SHA after it:
 - [x] The issue (1a2b3c4)
-Leave an issue unticked, changing nothing for it, when it needs a decision only the author can make or a change beyond this pull request, and end its line with "— for the author: " and why.
+Fix every issue you can. Leave one unticked, changing nothing for it, only when it needs a decision only the author can make or a change beyond this pull request, and end its line with "— for the author, blocking: " or "— for the author, minor: " and why:
+- [ ] The issue — for the author, blocking: why
+- [ ] The issue — for the author, minor: why
+Rate it blocking only when you can say what goes wrong if the pull request merges as it is: a bug, a crash, lost or corrupted data, a security hole, a build, test, or required check that fails, a breaking change the pull request doesn't mean to make, or a change that doesn't do what the pull request says it does. Anything else is minor: a follow-up, a nice-to-have, a missing test for code that works, a gap in test coverage or documentation, or a question.
 
-4. Run the repository's own checks the way its CLAUDE.md, AGENTS.md, or contributing guide says, and fix what your changes broke in commits of their own. When they pass, push once, with `git push origin HEAD:refs/heads/fix-widget`. Never force-push. If the push is rejected because the branch moved, push nothing more and say so.
+4. Run the repository's own checks the way its CLAUDE.md, AGENTS.md, or contributing guide says, and fix what your changes broke in commits of their own. A check that fails for a reason you can't fix here goes on the list for the author, rated blocking. When the checks pass, or fail only for what you left for the author, push once, with `git push origin HEAD:refs/heads/fix-widget`. Never force-push. If the push is rejected because the branch moved, push nothing more and say so.
 
-5. End with one message: the list as it stands, starting with the same first line, then a short summary of what you fixed, what you left for the author, and what you pushed.
+5. End with one message: the list as it stands, starting with the same first line, then a short summary of what you fixed, what you left for the author, and what you pushed. Last, on a line of its own, recommend the review, with why in one sentence: "Recommendation: request changes" when anything you left is blocking, "Recommendation: approve with notes" when all you left is minor, or "Recommendation: approve" when you left nothing.
 
 Post nothing on GitHub yourself: no comment, review, label, or change to the description. Never force-push, and never rewrite a commit already on the branch.

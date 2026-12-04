@@ -1,7 +1,14 @@
 import { Activity, use, useId, useLayoutEffect, useRef, useState } from 'react'
 
 import { commitsSinceAnchor } from '../../lib/commits'
-import { fixedAndPushed, fixOf } from '../../lib/fixes'
+import {
+  fixedInDescription,
+  fixOf,
+  reviewedSince,
+  reviewNotes,
+  verdictAction,
+  type ReviewVerdict,
+} from '../../lib/fixes'
 import { agentName } from '../../lib/launch'
 import { refText } from '../../lib/format'
 import { ignoreKey, type IgnoredWorkflows } from '../../lib/ignoredWorkflows'
@@ -27,7 +34,9 @@ import {
   actOnReview,
   editAssignees,
   editReviewers,
+  fillReply,
   learnReviewAssignees,
+  reviewReplies,
   reviewAssigneeCandidates,
   searchReviewAssignees,
   openExternal,
@@ -63,7 +72,16 @@ import { HeldRuns } from './HeldRuns'
 import { menuOnly } from './ActionButton'
 import { ActionConfirmDialog } from './ActionConfirmDialog'
 import { MergeConfirmDialog, merges } from './MergeConfirmDialog'
-import { commentFirst, heldBack, ReviewComposer, sendsText, sentText, useReplyBody } from './ReviewComposer'
+import {
+  commentFirst,
+  fallbackOf,
+  heldBack,
+  replyActionOf,
+  ReviewComposer,
+  sendsText,
+  sentText,
+  useReplyBody,
+} from './ReviewComposer'
 import { ReviewHeader } from './ReviewHeader'
 import {
   DescriptionSkeleton,
@@ -476,23 +494,53 @@ export function ReviewSheet({
   // Fix tab of a pull request with no fix pass, as after moving on to another.
   const shownTab: SheetTab = tab === 'fix' && fixPass === undefined ? 'files' : tab
   const selected = review === null ? '' : selectedAction(review, draft.action)
-  // fixed: the newest fix pass on the pull request fixed something and pushed it, so its
-  // approval starts from the default for pull requests you fixed.
-  const fixed = fixedAndPushed(fixPass)
-  const reply = useReplyBody(id, review?.isBot ?? item?.authorIsBot ?? false, fixed, draft, selected)
+  // fixed: the newest fix pass on the pull request fixed something, pushed it, and has its
+  // checklist in the description, so its approval starts from the default for pull requests
+  // you fixed, which points the author there.
+  const fixed = fixedInDescription(fixPass)
+  const isBot = review?.isBot ?? item?.authorIsBot ?? false
+  const reply = useReplyBody(id, isBot, fixed, draft, selected)
 
   // useAsReview makes text, an agent's verdict or a fix pass's checklist, the review's text,
-  // a comment unless another action is chosen. addToReview adds text, as what a fix pass left
-  // for the author, under the review's text as it reads now: the user's, or the default reply.
+  // a comment unless another action is chosen.
   const useAsReview = (text: string) => {
     onDraft((d) => ({ ...d, body: text, edited: true, action: d.action === '' ? 'comment' : d.action }))
   }
-  const addToReview = (text: string) => {
-    onDraft((d) => {
-      const now = (d.edited ? d.body : reply.body).trim()
 
-      return { ...d, body: now === '' ? text : `${now}\n\n${text}`, edited: true }
-    })
+  // canReview reports a review a fix pass recommends that the sheet offers now.
+  const canReview = (verdict: ReviewVerdict) =>
+    review !== null && verdictAction(verdict, selected, review.offers) !== ''
+
+  // reviewAs sets the review up as a fix pass recommends, or as the user chose: its action
+  // (verdictAction), and its text, the user's own or else the reply that action starts from,
+  // filled in as the composer fills it, with what the pass left for the author added under it
+  // once (reviewNotes). The user reads it in Your review, whose text box takes the focus, and
+  // sends it from there: the banner never sends a review itself.
+  const reviewAs = (verdict: ReviewVerdict) => {
+    const action = review === null ? '' : verdictAction(verdict, selected, review.offers)
+
+    if (fixPass === undefined || action === '') {
+      return
+    }
+
+    const notes = reviewNotes(fixPass, verdict)
+
+    onDraft((d) => ({ ...d, action }))
+
+    void (async () => {
+      const replies = await attempt(reviewReplies(replyActionOf(action)))
+      const fallback = replies.ok ? fallbackOf(replies.data, isBot, fixed) : 0
+      const filled = fallback === 0 ? null : await attempt(fillReply(id, fallback))
+      const start = filled?.ok === true ? filled.data : ''
+
+      onDraft((d) => {
+        const now = (d.edited ? d.body : start).trim()
+        const body = notes === '' || now.includes(notes) ? now : now === '' ? notes : `${now}\n\n${notes}`
+
+        return { ...d, action, body, edited: true }
+      })
+      textRef.current?.focus()
+    })()
   }
 
   // quoting is what a quote writes to: the pull request shown, its drafts, and the review's
@@ -642,7 +690,9 @@ export function ReviewSheet({
               pass={fixPass}
               working={fixSession?.state === 'working'}
               agent={fixAgent}
-              onNotes={addToReview}
+              reviewed={reviewedSince(review?.yourReview, fixPass)}
+              onReview={reviewAs}
+              canReview={canReview}
               onShow={() => {
                 chooseTab('fix')
               }}
@@ -838,13 +888,7 @@ export function ReviewSheet({
                   {fixPass !== undefined && (
                     <Activity mode={shownTab === 'fix' ? 'visible' : 'hidden'}>
                       <div ref={scroller('fix')} className="min-h-0 flex-1 overflow-y-auto p-4">
-                        <FixTab
-                          pass={fixPass}
-                          session={fixSession}
-                          agent={fixAgent}
-                          onUse={useAsReview}
-                          onNotes={addToReview}
-                        />
+                        <FixTab pass={fixPass} session={fixSession} agent={fixAgent} onUse={useAsReview} />
                       </div>
                     </Activity>
                   )}

@@ -92,6 +92,36 @@ func TestParse(t *testing.T) {
 			message: message("- [ ] (1a2b3c4)", "- [ ] Real"),
 			want:    List{Found: true, Items: []Item{{Text: "Real"}}},
 		},
+		{
+			name: "rated for the author, as the prompt asks and as agents vary it, the rating out of the text",
+			message: message(
+				"- [ ] Rename the public API — for the author, blocking: it breaks callers",
+				"- [ ] Pick a cache size — for the author, minor: a product call",
+				"- [ ] Drop the flag -- For the Author (Blocker): it ships on",
+				"- [ ] Name it better – for the author (non-blocking): taste",
+				"- [ ] Add a benchmark - for the author; nice to have: later",
+				"- [ ] Split the file — for the author, not blocking",
+			),
+			want: List{Found: true, Items: []Item{
+				{Text: "Rename the public API — for the author: it breaks callers", ForAuthor: true, Severity: SeverityBlocking},
+				{Text: "Pick a cache size — for the author: a product call", ForAuthor: true, Severity: SeverityMinor},
+				{Text: "Drop the flag — for the author: it ships on", ForAuthor: true, Severity: SeverityBlocking},
+				{Text: "Name it better — for the author: taste", ForAuthor: true, Severity: SeverityMinor},
+				{Text: "Add a benchmark — for the author: later", ForAuthor: true, Severity: SeverityMinor},
+				{Text: "Split the file — for the author", ForAuthor: true, Severity: SeverityMinor},
+			}},
+		},
+		{
+			name: "a why that starts with a rating's word, or a word that is none, is no rating",
+			message: message(
+				"- [ ] Pin the version — for the author: blocking the release needs a call",
+				"- [ ] Rename it — for the author, because: callers break",
+			),
+			want: List{Found: true, Items: []Item{
+				{Text: "Pin the version — for the author: blocking the release needs a call", ForAuthor: true},
+				{Text: "Rename it — for the author: because: callers break", ForAuthor: true},
+			}},
+		},
 	}
 
 	for _, tt := range tests {
@@ -157,6 +187,57 @@ func TestListCounts(t *testing.T) {
 	assert.True(t, nothing.Nothing())
 	assert.False(t, nothing.ToFix())
 	assert.False(t, List{}.Nothing(), "no list says nothing")
+}
+
+func TestListVerdict(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		lines []string
+		want  Verdict
+	}{
+		{name: "nothing to fix", lines: []string{"Nothing to fix."}, want: VerdictApprove},
+		{name: "all fixed", lines: []string{"- [x] One (1a2b3c4)", "- [x] Two"}, want: VerdictApprove},
+		{
+			name:  "only minor issues left",
+			lines: []string{"- [x] One (1a2b3c4)", "- [ ] Two — for the author, minor: later"},
+			want:  VerdictApproveWithNotes,
+		},
+		{
+			name: "one blocks the merge, whatever else is left",
+			lines: []string{
+				"- [ ] One — for the author, minor: later", "- [ ] Two — for the author, blocking: it breaks callers",
+				"- [ ] Three — for the author: unrated",
+			},
+			want: VerdictRequestChanges,
+		},
+		{
+			name:  "an unrated issue left is the user's call",
+			lines: []string{"- [x] One", "- [ ] Two — for the author, minor: later", "- [ ] Three — for the author: why"},
+			want:  VerdictNone,
+		},
+		{
+			name:  "an issue still to fix: the agent isn't done",
+			lines: []string{"- [ ] One", "- [ ] Two — for the author, blocking: it breaks callers"},
+			want:  VerdictNone,
+		},
+		{
+			name:  "a rating on an issue fixed counts for nothing",
+			lines: []string{"- [x] One — for the author, blocking: why (1a2b3c4)"},
+			want:  VerdictApprove,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, Parse(message(tt.lines...)).Verdict())
+		})
+	}
+
+	assert.Equal(t, VerdictNone, List{}.Verdict(), "no list recommends nothing")
 }
 
 func TestStartsList(t *testing.T) {

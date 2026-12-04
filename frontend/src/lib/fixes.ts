@@ -3,8 +3,9 @@
 // showed. The cards count it ("Fixed 2 of 3"), and the review sheet shows its checklist.
 
 import { brand } from '../generated/brand'
-import type { AgentSession, FixPass } from '../platform'
+import type { AgentSession, FixPass, FixSeverity, FixVerdict, ReviewAction, ReviewOffer, YourReview } from '../platform'
 import { counted, formatCount } from './format'
+import type { Tone } from './tone'
 
 // ItemFixes holds each pull request's newest fix pass, by fixKey.
 export type ItemFixes = ReadonlyMap<string, FixPass>
@@ -73,22 +74,56 @@ export function fixWords(pass: FixPass | undefined): string {
   return counted(pass.total, 'issue', 'issues')
 }
 
-// fixTitle is a pass's tooltip: each issue, ticked once fixed, then what is left for the
-// author and whether the fixes are on GitHub yet.
+// ReviewVerdict is a review a pass can recommend, and the user can set up from it.
+export type ReviewVerdict = Exclude<FixVerdict, ''>
+
+// verdictLabels name each review a pass recommends, as the review sheet offers it.
+export const verdictLabels: Readonly<Record<ReviewVerdict, string>> = {
+  approve: 'Approve',
+  approve_with_notes: 'Approve with notes',
+  request_changes: 'Request changes',
+}
+
+// severityMarks mark an issue left for the author in a tooltip by how its agent rated it.
+const severityMarks: Readonly<Record<FixSeverity, string>> = { '': '', blocking: ' (blocking)', minor: ' (minor)' }
+
+// fixTitle is a pass's tooltip: each issue, ticked once fixed, with how its agent rated one
+// it left for the author, then whether the fixes are on GitHub yet, and the review the pass
+// recommends once they are.
 export function fixTitle(pass: FixPass): string {
-  const lines = pass.items.map((it) => `${it.done ? '✓' : '○'} ${it.text}`)
+  const lines = pass.items.map((it) => `${it.done ? '✓' : '○'} ${it.text}${it.done ? '' : severityMarks[it.severity]}`)
 
   if (pass.fixed > 0) {
     lines.push(pass.pushed ? 'The fixes are pushed.' : 'The fixes aren’t pushed yet.')
   }
 
+  if (pass.verdict !== '' && (pass.fixed === 0 || pass.pushed)) {
+    lines.push(`Recommended: ${verdictLabels[pass.verdict]}.`)
+  }
+
   return [fixWords(pass), ...lines].join('\n')
 }
 
-// fixedAndPushed reports a pass that fixed something on its pull request and pushed it: the
-// review sheet's approval then starts from the default for pull requests you fixed.
-export function fixedAndPushed(pass: FixPass | undefined): boolean {
-  return pass !== undefined && pass.fixed > 0 && pass.pushed
+// fixTone is the tone of a pass's chip and mark: muted once it found nothing, the accent's
+// while an issue is still to fix or a fix isn't on GitHub yet, then the warning's when
+// something it left for the author blocks the merge, and success otherwise.
+export function fixTone(pass: FixPass): Tone {
+  if (pass.nothing) {
+    return 'muted'
+  }
+
+  if (pass.fixed + pass.forAuthor < pass.total || (pass.fixed > 0 && !pass.pushed)) {
+    return 'accent'
+  }
+
+  return pass.verdict === 'request_changes' ? 'warning' : 'success'
+}
+
+// fixedInDescription reports a pass that fixed something on its pull request, pushed it, and
+// has its checklist in the description: the review sheet's approval then starts from the
+// default for pull requests you fixed, which points the author to that checklist.
+export function fixedInDescription(pass: FixPass | undefined): boolean {
+  return pass !== undefined && pass.fixed > 0 && pass.pushed && pass.notice.inBody
 }
 
 // noticeWords says what the app told a pass's pull request's author on GitHub, for the review
@@ -132,131 +167,242 @@ export function itemParts(text: string): FixItemParts {
   return { what: text.endsWith(forAuthorEnd) ? text.slice(0, -forAuthorEnd.length) : text, why: '' }
 }
 
-// FixGroups are a pass's issues as the Fix tab lists them: fixed, left for the author, and
-// still to fix.
+// FixGroups are a pass's issues as the Fix tab lists them: those left for the author, by how
+// its agent rated them, blocking the merge, minor, or unrated, as a list from before the
+// ratings leaves them; then those still to fix, and those fixed.
 export interface FixGroups {
-  fixed: FixPass['items']
-  forAuthor: FixPass['items']
+  blocking: FixPass['items']
+  minor: FixPass['items']
+  unrated: FixPass['items']
   open: FixPass['items']
+  fixed: FixPass['items']
 }
 
 // fixGroups sorts a pass's issues into the Fix tab's groups, each in the agent's order.
 export function fixGroups(pass: FixPass): FixGroups {
+  const left = pass.items.filter((it) => !it.done && it.forAuthor)
+
   return {
-    fixed: pass.items.filter((it) => it.done),
-    forAuthor: pass.items.filter((it) => !it.done && it.forAuthor),
+    blocking: left.filter((it) => it.severity === 'blocking'),
+    minor: left.filter((it) => it.severity === 'minor'),
+    unrated: left.filter((it) => it.severity === ''),
     open: pass.items.filter((it) => !it.done && !it.forAuthor),
+    fixed: pass.items.filter((it) => it.done),
   }
 }
 
-// authorNotes is what a review says of the issues a pass left for the author, as markdown
-// to add to it: each issue, and why when the agent said, or '' when it left none.
-export function authorNotes(pass: FixPass): string {
-  const left = fixGroups(pass).forAuthor.map((it) => itemParts(it.text))
+// noteLines are issues as a review lists them: what is wrong, and why when the agent said.
+function noteLines(items: FixPass['items']): string[] {
+  return items.map((it) => {
+    const { what, why } = itemParts(it.text)
 
-  if (left.length === 0) {
+    return why === '' ? `- ${what}` : `- ${what}: ${why}`
+  })
+}
+
+// reviewNotes is what a review sent as verdict says of a pass, as markdown to add under the
+// reply it starts from: what the agent fixed, unless that reply says so (the reply for pull
+// requests you fixed does, once the checklist is in the description), then what it left for
+// the author. A request for changes lists what blocks the merge, the unrated issues among it,
+// as the user chose them, then the rest as not blocking; an approval lists all it left,
+// unrated or minor, as small things for later. '' when there is nothing to add.
+export function reviewNotes(pass: FixPass, verdict: ReviewVerdict): string {
+  const groups = fixGroups(pass)
+  const approving = verdict !== 'request_changes'
+  const blocking = approving ? groups.blocking : [...groups.blocking, ...groups.unrated]
+  const notes = approving ? [...groups.minor, ...groups.unrated] : groups.minor
+  const parts: string[] = []
+
+  if (pass.fixed > 0 && pass.pushed && !(approving && pass.notice.inBody)) {
+    const where = pass.notice.inBody ? ', ticked at the end of the description' : ''
+
+    parts.push(`I fixed ${counted(pass.fixed, 'thing', 'things')} here on the branch myself${where}.`)
+  }
+
+  if (blocking.length > 0) {
+    parts.push(['Blocking:', '', ...noteLines(blocking)].join('\n'))
+  }
+
+  if (notes.length > 0) {
+    const head = !approving
+      ? 'Not blocking:'
+      : notes.length === 1
+        ? 'One small thing for later, not blocking:'
+        : 'A few small things for later, none of them blocking:'
+
+    parts.push([head, '', ...noteLines(notes)].join('\n'))
+  }
+
+  return parts.join('\n\n')
+}
+
+// approvals are the actions that approve, a merge after it or not.
+const approvals: readonly ReviewAction[] = ['approve', 'approve_merge', 'approve_auto_merge']
+
+// verdictAction is the action a review a pass recommends runs, among offers: for an approval,
+// the approving action selected, as one that merges too, else a plain approval; for changes,
+// a request for them; '' when the sheet doesn't offer it now, as on the user's own pull
+// request.
+export function verdictAction(verdict: ReviewVerdict, selected: ReviewAction, offers: readonly ReviewOffer[]) {
+  const offered = (action: ReviewAction) => offers.some((o) => o.action === action && o.enabled)
+
+  if (verdict === 'request_changes') {
+    return offered('request_changes') ? 'request_changes' : ''
+  }
+
+  if (approvals.includes(selected) && offered(selected)) {
+    return selected
+  }
+
+  return offered('approve') ? 'approve' : ''
+}
+
+// reviewedSince is the user's standing review when they left it after the pass started, as
+// its state, APPROVED or CHANGES_REQUESTED, or '' with none since.
+export function reviewedSince(yours: YourReview | null | undefined, pass: FixPass): YourReview['state'] {
+  if (yours === null || yours === undefined || !(Date.parse(yours.at) >= Date.parse(pass.launchedAt))) {
     return ''
   }
 
-  const lines = left.map(({ what, why }) => (why === '' ? `- ${what}` : `- ${what}: ${why}`))
-
-  return [left.length === 1 ? 'One thing is left for you:' : 'A few things are left for you:', '', ...lines].join('\n')
+  return yours.state
 }
 
-// FixAction is what the fix banner's button does: tell the author (or add the checklist to
-// the description, once the comment is posted), try a failed write again, add the issues
-// left for the author to the review, or nothing.
-export type FixAction = 'tell' | 'checklist' | 'retry' | 'notes' | ''
+// FixAction is a write to GitHub the fix banner's button asks for: telling the author, or
+// adding the checklist to the description once the comment is posted, or trying a failed
+// write again, or none.
+export type FixAction = 'tell' | 'checklist' | 'retry' | ''
 
 // FixNext is the next step on a pull request a fix pass worked on, as the review sheet's
-// banner says it: words to read, the tone they take, and what its button does.
+// banner says it: the review it recommends, in a few words, or '', words to read, the tone
+// they take, a write its button asks for, and the reviews it offers to set up, the
+// recommended one first.
 export interface FixNext {
+  lead: string
   words: string
   tone: 'accent' | 'success' | 'warning' | 'muted'
   action: FixAction
+  reviews: readonly ReviewVerdict[]
 }
 
-// fixNext works out the next step on a pass's pull request, its agent working or not:
-// telling the author when the app may and hasn't, then the review, an approval with what is
-// left for the author noted, once the fixes are on GitHub. agent names the agent, as in
-// "Claude".
-export function fixNext(pass: FixPass, working: boolean, agent: string): FixNext {
-  const ask: FixAction = pass.canTell ? (pass.notice.state === 'told' ? 'checklist' : 'tell') : ''
+// step is a FixNext with no lead, write, or review but those given.
+function step(next: Pick<FixNext, 'words' | 'tone'> & Partial<FixNext>): FixNext {
+  return { lead: '', action: '', reviews: [], ...next }
+}
 
+// fixNext works out the next step on a pass's pull request, its agent working or not, and
+// the review the user left since the pass started (reviewedSince), if any: trying a failed
+// write again; while the agent works, telling the author when the app may and hasn't; once
+// the user reviewed, nothing; else the review the agent's ratings recommend, once its fixes
+// are on GitHub, or both reviews when what it left is unrated, the user's call. agent names
+// the agent, as in "Claude".
+export function fixNext(pass: FixPass, working: boolean, agent: string, reviewed: YourReview['state'] = ''): FixNext {
   if (pass.notice.problem !== '') {
-    return {
+    return step({
       words: `Couldn’t tell the author: ${pass.notice.problem}`,
       tone: 'warning',
       action: pass.canTell ? 'retry' : '',
-    }
+    })
   }
 
   if (working) {
-    return {
+    return step({
       words: pass.listed
         ? `${agent} is fixing what it found: ${fixWords(pass).toLowerCase()} so far.`
         : `${agent} is reviewing this pull request, to fix what it finds.`,
       tone: 'accent',
-      action: ask === 'tell' ? 'tell' : '',
-    }
+      action: pass.canTell && pass.notice.state !== 'told' ? 'tell' : '',
+    })
   }
 
-  return settledNext(pass, agent, ask)
+  if (reviewed === 'APPROVED') {
+    return step({ words: 'You approved it after the fix: nothing more to do here.', tone: 'success' })
+  }
+
+  if (reviewed === 'CHANGES_REQUESTED') {
+    return step({ words: 'You asked for changes after the fix: it’s with the author now.', tone: 'muted' })
+  }
+
+  return settledNext(pass, agent)
 }
 
-// settledNext is fixNext once the agent stopped: what it left, and the step it asks of the
-// user, ask being what telling the author would do now.
-function settledNext(pass: FixPass, agent: string, ask: FixAction): FixNext {
+// settledNext is fixNext once the agent stopped, before the user reviewed: what holds the
+// pass up, if anything, with telling the author while the agent stopped short of its list,
+// else the review it recommends, with what it fixed and left. Once the agent is done the
+// review is what tells the author, so the banner no longer offers the comment, which says a
+// review is starting.
+function settledNext(pass: FixPass, agent: string): FixNext {
   if (!pass.listed) {
-    return {
-      words: `${agent} stopped without listing what it found: read its last message.`,
-      tone: 'muted',
-      action: '',
-    }
-  }
-
-  if (pass.nothing) {
-    return { words: `${agent} found nothing to fix. Next: approve, if you agree.`, tone: 'success', action: '' }
+    return step({ words: `${agent} stopped without listing what it found: read its last message.`, tone: 'muted' })
   }
 
   if (pass.fixed > 0 && !pass.pushed) {
-    return {
+    return step({
       words: `${fixWords(pass)}, not on GitHub yet: the agent’s push hasn’t been seen. Check its terminal.`,
       tone: 'warning',
-      action: '',
-    }
+    })
   }
 
-  const done = pass.fixed > 0 ? `${fixWords(pass)} and pushed.` : `${fixWords(pass)}, none fixed.`
+  const groups = fixGroups(pass)
 
-  if (ask !== '') {
-    return {
-      words:
-        ask === 'tell'
-          ? `${done} Next: tell the author, who hasn’t heard from you yet.`
-          : `${done} Next: add the checklist to the description.`,
-      tone: 'accent',
-      action: ask,
-    }
+  if (groups.open.length > 0) {
+    return step({
+      words: `${agent} stopped with ${counted(groups.open.length, 'issue', 'issues')} still to fix: see its terminal.`,
+      tone: 'warning',
+      action: pass.canTell ? (pass.notice.state === 'told' ? 'checklist' : 'tell') : '',
+    })
   }
 
-  if (pass.forAuthor > 0) {
-    return {
-      words: `${done} ${counted(pass.forAuthor, 'issue is', 'issues are')} left for the author: approve and note ${pass.forAuthor === 1 ? 'it' : 'them'}, or ask for changes.`,
-      tone: 'success',
-      action: 'notes',
-    }
-  }
+  const done = pass.nothing
+    ? `${agent} found nothing to fix.`
+    : pass.fixed > 0
+      ? `${fixWords(pass)} and pushed.`
+      : `${fixWords(pass)}, none fixed.`
+  const minor = groups.minor.length
+  const blocking = groups.blocking.length
 
-  return { words: `${done} Next: approve.`, tone: 'success', action: '' }
+  switch (pass.verdict) {
+    case 'approve':
+      return step({ lead: 'Recommended: Approve.', words: done, tone: 'success', reviews: ['approve'] })
+    case 'approve_with_notes':
+      return step({
+        lead: 'Recommended: Approve with notes.',
+        words: `${done} ${minor === 1 ? 'The issue' : `The ${String(minor)} issues`} left for the author ${minor === 1 ? 'is' : 'are'} minor.`,
+        tone: 'success',
+        reviews: ['approve_with_notes'],
+      })
+    case 'request_changes':
+      return step({
+        lead: 'Recommended: Request changes.',
+        words: `${done} ${blocking === 1 ? 'One issue' : `${String(blocking)} issues`} left for the author ${blocking === 1 ? 'blocks' : 'block'} the merge.`,
+        tone: 'warning',
+        reviews: ['request_changes'],
+      })
+    case '':
+      return step({
+        words: `${done} ${counted(pass.forAuthor, 'issue is', 'issues are')} left for the author, ${groups.unrated.length < pass.forAuthor ? 'not all rated' : 'unrated'}: approve and note ${pass.forAuthor === 1 ? 'it' : 'them'}, or ask for changes.`,
+        tone: 'accent',
+        reviews: ['approve_with_notes', 'request_changes'],
+      })
+  }
 }
 
-// actionLabels name the fix banner's button for each action.
+// actionLabels name the fix banner's button for each write it asks for.
 export const actionLabels: Readonly<Record<Exclude<FixAction, ''>, string>> = {
   tell: 'Tell the author',
   checklist: 'Add the checklist',
   retry: 'Try again',
-  notes: 'Add them to your review',
+}
+
+// reviewTitle says what the fix banner's button for verdict does to the review.
+export function reviewTitle(verdict: ReviewVerdict): string {
+  switch (verdict) {
+    case 'approve':
+      return 'Selects Approve in Your review, for you to read and send'
+    case 'approve_with_notes':
+      return 'Selects Approve in Your review and adds what was left for the author as notes, for you to read and send'
+    case 'request_changes':
+      return 'Selects Request changes in Your review and lists what blocks the merge, for you to read and send'
+  }
 }
 
 // fixMarker is the line a fix pass's agent writes above its list (fixlist.Marker).

@@ -21,7 +21,7 @@ const (
 // Item is one issue of a fix list, as its agent last showed it.
 type Item struct {
 	// Text is what the issue is, one line, with what the agent wrote for the author after
-	// it, and without its commit.
+	// it, and without its commit or its rating.
 	Text string `json:"text"`
 
 	// Done reports an issue the agent ticked: fixed and committed.
@@ -32,8 +32,10 @@ type Item struct {
 	Commit string `json:"commit"`
 
 	// ForAuthor reports an issue the agent left for the pull request's author to decide,
-	// its line ending "— for the author: " and why.
-	ForAuthor bool `json:"forAuthor"`
+	// its line ending "— for the author: " and why, and Severity how it rated the issue
+	// there ("— for the author, blocking: "), or none.
+	ForAuthor bool     `json:"forAuthor"`
+	Severity  Severity `json:"severity"`
 }
 
 // List is the fix list one message shows.
@@ -87,20 +89,27 @@ var (
 	commitPattern = regexp.MustCompile("\\s*(?:[(\\[]\\s*`?([0-9a-fA-F]{7,40})`?\\s*[)\\]]|`([0-9a-fA-F]{7,40})`)\\s*$")
 
 	// authorPattern is what an agent writes before why it left an issue for the author: an
-	// em or en dash, or one or two hyphens, then "for the author", as the prompt asks.
-	authorPattern = regexp.MustCompile(`(?i)\s+(?:—|–|--?)\s*for the author\b\s*:?\s*`)
+	// em or en dash, or one or two hyphens, then "for the author", as the prompt asks, and
+	// how it rated the issue (severityWords), after a comma or in parentheses.
+	authorPattern = regexp.MustCompile(`(?i)\s+(?:—|–|--?)\s*for the author\b(?:\s*[,;(]?\s*(` + severityWords +
+		`)\b\s*\)?)?\s*:?\s*`)
 )
+
+// severityWords are the ratings an agent may give an issue it left for the author: the
+// prompt's two, and the words agents use for them (severityOf).
+const severityWords = `blocking|blocker|non-blocking|nonblocking|not blocking|minor|nice[- ]to[- ]have|optional|nit`
 
 // authorSep is how the app writes what an agent wrote before why it left an issue for the
 // author.
 const authorSep = " — for the author: "
 
 // Parse reads the fix list message shows: the issues under the last line of it that is
-// Marker alone, each a line of a GitHub task list ("- [ ] issue", "- [x] issue (abc1234)"),
-// with blank lines between them allowed, until the first line that is neither. A code fence
-// around the list is read through, and a marker with no issue under it is a list with
-// nothing to fix. A message with no marker shows no list. Each issue's text is one line of
-// plain text, at most MaxTextRunes, and the list keeps the first MaxItems.
+// Marker alone, each a line of a GitHub task list ("- [ ] issue", "- [x] issue (abc1234)",
+// "- [ ] issue — for the author, minor: why"), with blank lines between them allowed,
+// until the first line that is neither. A code fence around the list is read through, and
+// a marker with no issue under it is a list with nothing to fix. A message with no marker
+// shows no list. Each issue's text is one line of plain text, at most MaxTextRunes, and the
+// list keeps the first MaxItems.
 func Parse(message string) List {
 	lines := strings.Split(strings.ReplaceAll(message, "\r\n", "\n"), "\n")
 
@@ -150,7 +159,8 @@ func readItems(lines []string) []Item {
 }
 
 // parseItem reads one issue from its box's state and its text: the commit named at its
-// end, and what the agent left for the author. It reports false for an issue with no text.
+// end, and what the agent left for the author, rated or not, the rating taken out of the
+// text. It reports false for an issue with no text.
 func parseItem(done bool, raw string) (Item, bool) {
 	text := textutil.OneLine(raw)
 	it := Item{Done: done}
@@ -164,8 +174,12 @@ func parseItem(done bool, raw string) (Item, bool) {
 		it.Commit, text = strings.ToLower(text[m[at]:m[at+1]]), strings.TrimSpace(text[:m[0]])
 	}
 
-	if loc := authorPattern.FindStringIndex(text); loc != nil {
-		why := strings.TrimSpace(text[loc[1]:])
+	if loc := authorPattern.FindStringSubmatchIndex(text); loc != nil {
+		if loc[2] >= 0 {
+			it.Severity = severityOf(text[loc[2]:loc[3]])
+		}
+
+		why := strings.TrimSpace(strings.TrimLeft(text[loc[1]:], ",; "))
 		text = strings.TrimSpace(text[:loc[0]])
 		it.ForAuthor = true
 

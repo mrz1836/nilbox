@@ -180,7 +180,7 @@ func (r record) pass() Pass {
 	p := Pass{
 		SessionID: r.SessionID, FollowID: r.FollowID, ItemID: r.ItemID, Repo: r.Repo.String(), Number: r.Number,
 		Items: textutil.NonNil(r.Items), Fixed: fixed, Total: total, ForAuthor: forAuthor,
-		Listed: list.Found, Nothing: list.Nothing(), Pushed: r.Pushed, Text: list.Text(),
+		Listed: list.Found, Nothing: list.Nothing(), Verdict: list.Verdict(), Pushed: r.Pushed, Text: list.Text(),
 		Tell: r.Tell, Notice: r.notice(), CanTell: r.canTell(), Open: r.ClosedAt.IsZero(),
 		LaunchedAt: clock.Format(r.LaunchedAt), EndedAt: clock.Format(r.EndedAt),
 	}

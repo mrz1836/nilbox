@@ -10,6 +10,7 @@ import (
 // reads is one line of text, its commit lower-case hex when it has one.
 func FuzzParse(f *testing.F) {
 	f.Add(Marker + "\n- [ ] One\n- [x] Two (1a2b3c4)\n- [ ] Three — for the author: why\n")
+	f.Add(Marker + "\n- [ ] One — for the author, blocking: why\n- [ ] Two -- for the author (nice to have)\n")
 	f.Add("```\n" + Marker + "\n\n  1. [X] One `abcdef0`\n```\nSummary.\n")
 	f.Add(Marker + "\nNothing to fix.\n")
 	f.Add("- [ ] One\n" + Marker + "\r\n- [x] (1a2b3c4)\r\n")
@@ -47,6 +48,22 @@ func checkItem(t *testing.T, it Item) {
 		t.Fatalf("issue text %q is over the cap", it.Text)
 	case it.Commit != "" && (len(it.Commit) < 7 || len(it.Commit) > 40 || strings.Trim(it.Commit, "0123456789abcdef") != ""):
 		t.Fatalf("commit %q is not lower-case hex", it.Commit)
+	}
+
+	checkRating(t, it)
+}
+
+// checkRating fails t for an issue rated though it wasn't left for the author, or rated
+// other than blocking or minor.
+func checkRating(t *testing.T, it Item) {
+	t.Helper()
+
+	if it.Severity == SeverityNone {
+		return
+	}
+
+	if !it.ForAuthor || (it.Severity != SeverityBlocking && it.Severity != SeverityMinor) {
+		t.Fatalf("issue %q rated %q", it.Text, it.Severity)
 	}
 }
 
