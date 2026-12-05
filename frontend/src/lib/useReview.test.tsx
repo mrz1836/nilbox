@@ -344,6 +344,27 @@ describe('useReview', () => {
       expect(result.current.review?.moved).toBe(false)
     })
 
+    it('reads what the card moved quietly, never dimming what the sheet shows', async () => {
+      const answer = deferred<ReturnType<typeof review>>()
+      platform.rebuildReview.mockResolvedValueOnce(moved).mockResolvedValue(still)
+      const { result, rerender } = await open()
+
+      expect(result.current.refreshing, 'the opening read answered').toBe(false)
+
+      platform.refreshReview.mockReturnValueOnce(answer.promise)
+      rerender({ card: 'b' })
+      await settle()
+      expect(platform.refreshReview).toHaveBeenCalledTimes(2)
+      expect(result.current.checking, 'a read under way').toBe(true)
+      expect(result.current.refreshing, 'the card asked for it while the user reads the sheet').toBe(false)
+
+      await act(async () => {
+        answer.resolve(review())
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(result.current.checking).toBe(false)
+    })
+
     it('reads once more at most for however many card changes came during a read', async () => {
       const answer = deferred<ReturnType<typeof review>>()
       platform.rebuildReview.mockResolvedValueOnce(moved).mockResolvedValueOnce(moved).mockResolvedValue(still)

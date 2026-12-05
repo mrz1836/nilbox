@@ -12,8 +12,11 @@ export interface IssueState {
   // issue is the issue as last read, its conversation joined to the earlier pages read
   // since, or null until the first read answers.
   issue: Issue | null
-  // checking reports a read from GitHub under way.
+  // checking reports a read from GitHub under way, and refreshing one that replaces a copy
+  // read before it, which the sheet dims meanwhile: every read of the issue's, its opening
+  // read or one the user asked for.
   checking: boolean
+  refreshing: boolean
   // error is why the last read failed, or ''.
   error: string
   // lastSeenAt is GitHub's time of the read the user last opened the issue on, what is
@@ -66,6 +69,7 @@ export function useIssue(id: number): IssueState {
   return {
     issue,
     checking: refreshed.pending,
+    refreshing: refreshed.pending,
     error: readError === '' ? openError : readError,
     lastSeenAt: conversation.lastSeenAt,
     reload: () => {

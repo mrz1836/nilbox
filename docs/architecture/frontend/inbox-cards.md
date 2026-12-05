@@ -159,6 +159,14 @@ time its details were read, never its triage), and a change builds the sheet aga
 once no read is under way, once however often it changed meanwhile, so the inbox's newer checks,
 readiness, labels, and review requests reach an open sheet with no request (see internal/review).
 
+`useReview`'s and `useIssue`'s `refreshing` is a read under way that replaces the copy the sheet
+shows: every issue read, and a pull request's opening read, one the user asked for, and one as the
+window comes back (`Round.dims`), never one the card or a follow asked for. Under it, `RefreshVeil`
+dims the sheet's body below its header, a beat after the read starts (`refresh-dim` and
+`refresh-note` in `index.css`, opacity alone, so nothing fixed inside it moves), under a status
+note with the copy's age, and marks it `aria-busy`; before any copy read, the placeholders show
+instead.
+
 `listMark` (`lib/useReview.ts`) marks what the sheet read of the checks, the held runs, and the
 conversation once it is older than what the sheet shows (the card read the pull request since,
 `counts.newer`) or than `oldAfter` (five minutes): faded under **Reading checks… · read 14m ago**

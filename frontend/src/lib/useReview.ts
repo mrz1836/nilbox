@@ -30,8 +30,11 @@ export interface ReviewState extends Omit<TimelineState, 'timeline'> {
   // review is the pull request as last read, its conversation joined to the earlier pages
   // read since, or null until the first read answers.
   review: Review | null
-  // checking reports a read from GitHub under way.
+  // checking reports a read from GitHub under way, and refreshing one that replaces a copy
+  // read before it, which the sheet dims meanwhile: the opening read, one the user asked
+  // for, and one as the window comes back after a while (Round.dims).
   checking: boolean
+  refreshing: boolean
   // error is why the last read failed, or ''.
   error: string
   // reload reads the pull request from GitHub again, however recently it was read: the
@@ -182,6 +185,11 @@ interface Round {
   n: number
   force: boolean
   rebuild: boolean
+  // dims marks a read that replaces a copy the sheet shows as no longer to be trusted, which
+  // the sheet dims until it answers (ReviewState.refreshing): its opening read, one the user
+  // asked for, and one as the window comes back after a while. A read the card or a follow
+  // asked for, while the user reads the sheet, leaves it as it is.
+  dims: boolean
 }
 
 // cardKey is what of the pull request's inbox card, as one value, changes whenever the inbox
@@ -204,13 +212,13 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
   // round counts the reads asked for after the first, for one pull request. Stepping to
   // another pull request starts its rounds afresh, so a reload asked for on one never forces
   // the reads of the next.
-  const [round, setRound] = useState<Round>({ id, n: 0, force: false, rebuild: false })
+  const [round, setRound] = useState<Round>({ id, n: 0, force: false, rebuild: false, dims: true })
   // built is the settings and the card the sheet of the pull request was last asked for with.
   const key = JSON.stringify([settingsKey, card])
   const [built, setBuilt] = useState({ id, key })
 
   if (round.id !== id) {
-    setRound({ id, n: 0, force: false, rebuild: false })
+    setRound({ id, n: 0, force: false, rebuild: false, dims: true })
   }
 
   if (built.id !== id) {
@@ -229,7 +237,7 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
   // However often the card changed while it ran, the sheet is built again once.
   if (built.id === id && built.key !== key && !refreshed.pending) {
     setBuilt({ id, key })
-    setRound((r) => ({ id, n: r.id === id ? r.n + 1 : 0, force: false, rebuild: true }))
+    setRound((r) => ({ id, n: r.id === id ? r.n + 1 : 0, force: false, rebuild: true, dims: false }))
   }
   const [patches, setPatches] = useState(noPatches)
   const [loading, setLoading] = useState<ReadonlySet<string>>(new Set())
@@ -268,7 +276,7 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
 
     const timer = setTimeout(() => {
       setFollow({ id, count: follows + 1, held })
-      setRound((r) => ({ id, n: r.n + 1, force: true, rebuild: false }))
+      setRound((r) => ({ id, n: r.n + 1, force: true, rebuild: false, dims: false }))
     }, approvalWait)
 
     return () => {
@@ -283,7 +291,7 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
 
     const timer = setTimeout(() => {
       setRetries({ id, count: tries + 1 })
-      setRound((r) => ({ id, n: r.n + 1, force: false, rebuild: false }))
+      setRound((r) => ({ id, n: r.n + 1, force: false, rebuild: false, dims: false }))
     }, unknownWait)
 
     return () => {
@@ -308,7 +316,7 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
     const last = Date.parse(lastRead)
     const wait = Number.isNaN(last) ? 0 : Math.max(0, last + readFloor - clock.read().getTime())
     const timer = setTimeout(() => {
-      setRound((r) => ({ id, n: r.n + 1, force: false, rebuild: false }))
+      setRound((r) => ({ id, n: r.n + 1, force: false, rebuild: false, dims: false }))
     }, wait)
 
     return () => {
@@ -327,7 +335,7 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
       return
     }
 
-    setRound((r) => ({ id, n: r.id === id ? r.n + 1 : 0, force: false, rebuild: false }))
+    setRound((r) => ({ id, n: r.id === id ? r.n + 1 : 0, force: false, rebuild: false, dims: true }))
   })
 
   useEffect(() => {
@@ -350,18 +358,19 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
     earlierError: conversation.earlierError,
     // A rebuild asks GitHub nothing, so the sheet says nothing of reading.
     checking: refreshed.pending && !rebuild,
+    refreshing: refreshed.pending && !rebuild && (fresh === undefined || (round.id === id && round.dims)),
     error: refreshed.error === '' ? opened.error : refreshed.error,
     reload: () => {
       // A read the user asked for ends a follow of approved runs: they read it themselves.
       setFollow(null)
-      setRound((r) => ({ id, n: r.n + 1, force: true, rebuild: false }))
+      setRound((r) => ({ id, n: r.n + 1, force: true, rebuild: false, dims: true }))
     },
     rebuild: () => {
-      setRound((r) => ({ id, n: r.id === id ? r.n + 1 : 0, force: false, rebuild: true }))
+      setRound((r) => ({ id, n: r.id === id ? r.n + 1 : 0, force: false, rebuild: true, dims: false }))
     },
     followRuns: (heldNow) => {
       setFollow({ id, count: 0, held: heldNow })
-      setRound((r) => ({ id, n: r.n + 1, force: true, rebuild: false }))
+      setRound((r) => ({ id, n: r.n + 1, force: true, rebuild: false, dims: false }))
     },
     following,
     loading,

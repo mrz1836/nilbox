@@ -437,4 +437,36 @@
       transform: translateX(250%);
     }
   }
+
+  /* A sheet's body while a read replaces the copy it shows (RefreshVeil) dims, and its note
+     shows, a beat after the read starts, so a quick answer never flickers; both end at once
+     with the read. Only opacity changes: a filter would make the body the containing block of
+     what is fixed inside it, as a menu. */
+  .refresh-dim {
+    animation: refresh-dim 200ms ease-out 150ms both;
+  }
+
+  .refresh-note {
+    animation: refresh-note 200ms ease-out 150ms both;
+  }
+
+  @keyframes refresh-dim {
+    from {
+      opacity: 1;
+    }
+
+    to {
+      opacity: 0.4;
+    }
+  }
+
+  @keyframes refresh-note {
+    from {
+      opacity: 0;
+    }
+
+    to {
+      opacity: 1;
+    }
+  }
 }

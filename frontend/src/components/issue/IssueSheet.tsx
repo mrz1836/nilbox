@@ -20,6 +20,7 @@ import { formatAgo } from '../../lib/time'
 import { toneFill, toneText } from '../../lib/tone'
 import { useIssue } from '../../lib/useIssue'
 import { useMutation } from '../../lib/useMutation'
+import { useNowAs } from '../../lib/useNow'
 import {
   actOnIssue,
   editIssue,
@@ -39,6 +40,7 @@ import { Description } from '../conversation/Description'
 import { Timeline } from '../conversation/Timeline'
 import { buttonClass } from '../controls'
 import { ErrorBanner } from '../ErrorBanner'
+import { RefreshVeil } from '../RefreshVeil'
 import { ChecklistIcon, CommentIcon } from '../icons'
 import { RelativeTime } from '../RelativeTime'
 import { ActionProgress } from '../review/ActionProgress'
@@ -187,6 +189,9 @@ export function IssueSheet({
   const tabsId = useId()
   const loaded = useIssue(id)
   const issue = loaded.issue
+  // readAt is how long ago the copy the sheet shows was read from GitHub, as "14m ago", or ''
+  // for none: one built from the card alone was never read.
+  const readAt = useNowAs((now) => (issue === null || issue.fetchedAt === '' ? '' : formatAgo(now, issue.fetchedAt)))
   const pictures = usePictures(issue === null ? [] : pictureLogins(issue))
   const draft = drafts.get(id)
   const act = useMutation(actOnIssue)
@@ -375,160 +380,166 @@ export function IssueSheet({
           }}
           onClose={close}
         />
-        <div className="space-y-2 px-5 empty:hidden">
-          {loaded.error !== '' && <ErrorBanner>{loaded.error}</ErrorBanner>}
-          {(noticeHere !== '' || changed) && (
-            <div className="mt-2 flex items-center gap-3 rounded-md border border-warning/60 px-3 py-2 text-sm text-warning">
-              <span className="flex-1">{noticeHere === '' ? 'This issue changed since it was read.' : noticeHere}</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setNotice(null)
-                  loaded.reload()
-                }}
-                className={buttonClass}
-              >
-                Reload
-              </button>
-            </div>
-          )}
-        </div>
-        {/* One grid in every state, so the reading banner stays as the inbox's copy of the
+        {/* While a read replaces the copy read before it, the body under the header dims,
+            saying so: the placeholders before any copy speak for themselves. */}
+        <RefreshVeil refreshing={loaded.refreshing && readAt !== ''} readAt={readAt}>
+          <div className="space-y-2 px-5 empty:hidden">
+            {loaded.error !== '' && <ErrorBanner>{loaded.error}</ErrorBanner>}
+            {(noticeHere !== '' || changed) && (
+              <div className="mt-2 flex items-center gap-3 rounded-md border border-warning/60 px-3 py-2 text-sm text-warning">
+                <span className="flex-1">
+                  {noticeHere === '' ? 'This issue changed since it was read.' : noticeHere}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotice(null)
+                    loaded.reload()
+                  }}
+                  className={buttonClass}
+                >
+                  Reload
+                </button>
+              </div>
+            )}
+          </div>
+          {/* One grid in every state, so the reading banner stays as the inbox's copy of the
             issue arrives. Before any copy, each column shows placeholders; with nothing read
             and nothing reading, only the error shows. */}
-        {(issue !== null || loaded.checking || loaded.error === '') && (
-          <PicturesContext value={pictures}>
-            <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_22rem]">
-              {/* The larger column holds the tabs, each kept mounted while the other shows, so
+          {(issue !== null || loaded.checking || loaded.error === '') && (
+            <PicturesContext value={pictures}>
+              <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_22rem]">
+                {/* The larger column holds the tabs, each kept mounted while the other shows, so
                   each keeps its place. */}
-              <section aria-label="Issue" className="flex min-h-0 flex-col">
-                <Tabs
-                  baseId={tabsId}
-                  label="Issue"
-                  value={tab}
-                  onChange={chooseTab}
-                  tabs={issueTabs(issue, counts)}
-                  className="flex shrink-0 gap-1 border-b border-border px-4 pt-3"
-                />
-                {reading && (
-                  <div className="shrink-0 px-4 pt-4">
-                    <ReadingBanner key={`reading-${String(id)}`} target={target} kind="issue" />
-                  </div>
-                )}
-                <TabPanel baseId={tabsId} value={tab} className="flex min-h-0 flex-1 flex-col">
-                  <Activity mode={tab === 'conversation' ? 'visible' : 'hidden'}>
-                    <main ref={scroller('conversation')} className="min-h-0 flex-1 overflow-y-auto p-4">
-                      {issue === null ? (
-                        <div className="mx-auto max-w-3xl rounded-md border border-border p-3">
-                          <DescriptionSkeleton />
-                        </div>
-                      ) : (
-                        <Timeline
-                          key={`conversation-${String(id)}`}
-                          lead={
-                            <Description
-                              author={issue.author}
-                              openedAt={issue.openedAt}
-                              editedAt={issue.editedAt}
-                              body={issue.body}
-                              bodyTrimmed={issue.bodyTrimmed}
-                              reactions={issue.reactions}
-                              url={issue.url}
-                              reading={reading}
-                              read={issue.fetchedAt !== ''}
-                            />
-                          }
-                          page={issue.timeline}
-                          repo={issue.repo}
-                          author={issue.author}
-                          lastSeenAt={loaded.lastSeenAt}
-                          onEarlier={() => {
-                            void loaded.loadEarlier()
-                          }}
-                          loadingEarlier={loaded.loadingEarlier}
-                          earlierError={loaded.earlierError}
-                          onQuote={quote}
-                          order={order}
-                          onOrder={onOrder}
-                        />
-                      )}
-                    </main>
-                  </Activity>
-                  {counts !== null && (
-                    <Activity mode={tab === 'subissues' ? 'visible' : 'hidden'}>
-                      <div ref={scroller('subissues')} className="min-h-0 flex-1 overflow-y-auto p-4">
-                        {issue === null || reading ? <SubIssuesSkeleton /> : <SubIssues issue={issue} />}
-                      </div>
-                    </Activity>
+                <section aria-label="Issue" className="flex min-h-0 flex-col">
+                  <Tabs
+                    baseId={tabsId}
+                    label="Issue"
+                    value={tab}
+                    onChange={chooseTab}
+                    tabs={issueTabs(issue, counts)}
+                    className="flex shrink-0 gap-1 border-b border-border px-4 pt-3"
+                  />
+                  {reading && (
+                    <div className="shrink-0 px-4 pt-4">
+                      <ReadingBanner key={`reading-${String(id)}`} target={target} kind="issue" />
+                    </div>
                   )}
-                </TabPanel>
-              </section>
-              {issue === null ? (
-                <aside className="min-h-0 border-l border-border p-4">
-                  <span aria-hidden="true" className="skeleton mb-4 block h-3.5 w-36" />
-                  <SummarySkeleton />
-                </aside>
-              ) : (
-                /* The composer sits below the scrolling details, in no scrolling box of its
+                  <TabPanel baseId={tabsId} value={tab} className="flex min-h-0 flex-1 flex-col">
+                    <Activity mode={tab === 'conversation' ? 'visible' : 'hidden'}>
+                      <main ref={scroller('conversation')} className="min-h-0 flex-1 overflow-y-auto p-4">
+                        {issue === null ? (
+                          <div className="mx-auto max-w-3xl rounded-md border border-border p-3">
+                            <DescriptionSkeleton />
+                          </div>
+                        ) : (
+                          <Timeline
+                            key={`conversation-${String(id)}`}
+                            lead={
+                              <Description
+                                author={issue.author}
+                                openedAt={issue.openedAt}
+                                editedAt={issue.editedAt}
+                                body={issue.body}
+                                bodyTrimmed={issue.bodyTrimmed}
+                                reactions={issue.reactions}
+                                url={issue.url}
+                                reading={reading}
+                                read={issue.fetchedAt !== ''}
+                              />
+                            }
+                            page={issue.timeline}
+                            repo={issue.repo}
+                            author={issue.author}
+                            lastSeenAt={loaded.lastSeenAt}
+                            onEarlier={() => {
+                              void loaded.loadEarlier()
+                            }}
+                            loadingEarlier={loaded.loadingEarlier}
+                            earlierError={loaded.earlierError}
+                            onQuote={quote}
+                            order={order}
+                            onOrder={onOrder}
+                          />
+                        )}
+                      </main>
+                    </Activity>
+                    {counts !== null && (
+                      <Activity mode={tab === 'subissues' ? 'visible' : 'hidden'}>
+                        <div ref={scroller('subissues')} className="min-h-0 flex-1 overflow-y-auto p-4">
+                          {issue === null || reading ? <SubIssuesSkeleton /> : <SubIssues issue={issue} />}
+                        </div>
+                      </Activity>
+                    )}
+                  </TabPanel>
+                </section>
+                {issue === null ? (
+                  <aside className="min-h-0 border-l border-border p-4">
+                    <span aria-hidden="true" className="skeleton mb-4 block h-3.5 w-36" />
+                    <SummarySkeleton />
+                  </aside>
+                ) : (
+                  /* The composer sits below the scrolling details, in no scrolling box of its
                  own, so its menus open over the conversation rather than being cut off at
                  the column's edge, and its button never scrolls out of view. The work line
                  sits in the strip above, outside the scroller, so its panel isn't cut off
                  either. */
-                <aside className="flex min-h-0 flex-col border-l border-border">
-                  <div className="shrink-0 space-y-1.5 border-b border-border px-4 py-3">
-                    <StandingLine standing={issue.standing} />
-                    <WorkLine worktree={worktree} sessions={sessions} agents={launch?.agents ?? []} itemId={id} />
-                  </div>
-                  <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-                    {reading ? (
-                      <SummarySkeleton />
-                    ) : (
-                      <IssueSummary
-                        issue={issue}
-                        onShowSubIssues={() => {
-                          chooseTab('subissues')
-                        }}
-                        onUnassignMe={unassign}
-                        onEdit={edit}
-                        assignees={{
-                          reads: assigneeReads,
-                          ownLock: ownAssignment,
-                          onEdit: (add, remove) => edit({ addAssignees: add, removeAssignees: remove }),
+                  <aside className="flex min-h-0 flex-col border-l border-border">
+                    <div className="shrink-0 space-y-1.5 border-b border-border px-4 py-3">
+                      <StandingLine standing={issue.standing} />
+                      <WorkLine worktree={worktree} sessions={sessions} agents={launch?.agents ?? []} itemId={id} />
+                    </div>
+                    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+                      {reading ? (
+                        <SummarySkeleton />
+                      ) : (
+                        <IssueSummary
+                          issue={issue}
+                          onShowSubIssues={() => {
+                            chooseTab('subissues')
+                          }}
+                          onUnassignMe={unassign}
+                          onEdit={edit}
+                          assignees={{
+                            reads: assigneeReads,
+                            ownLock: ownAssignment,
+                            onEdit: (add, remove) => edit({ addAssignees: add, removeAssignees: remove }),
+                          }}
+                        />
+                      )}
+                      <AgentVerdict
+                        sessions={sessions}
+                        agents={launch?.agents ?? []}
+                        useLabel="Use as comment"
+                        onUse={(text) => {
+                          onDraft((d) => ({ ...d, body: text }))
                         }}
                       />
-                    )}
-                    <AgentVerdict
-                      sessions={sessions}
-                      agents={launch?.agents ?? []}
-                      useLabel="Use as comment"
-                      onUse={(text) => {
-                        onDraft((d) => ({ ...d, body: text }))
-                      }}
-                    />
-                  </div>
-                  <div className="shrink-0 border-t border-border p-4">
-                    <IssueComposer
-                      issue={issue}
-                      item={item}
-                      draft={draft}
-                      onDraft={onDraft}
-                      selected={selected}
-                      onRun={run}
-                      busy={act.pending || working}
-                      error={actedOn === id ? act.error : ''}
-                      launch={launch}
-                      resolution={resolution}
-                      sessions={sessions}
-                      onUnassign={unassign}
-                      textRef={textRef}
-                      onManageReplies={onManageReplies}
-                    />
-                  </div>
-                </aside>
-              )}
-            </div>
-          </PicturesContext>
-        )}
+                    </div>
+                    <div className="shrink-0 border-t border-border p-4">
+                      <IssueComposer
+                        issue={issue}
+                        item={item}
+                        draft={draft}
+                        onDraft={onDraft}
+                        selected={selected}
+                        onRun={run}
+                        busy={act.pending || working}
+                        error={actedOn === id ? act.error : ''}
+                        launch={launch}
+                        resolution={resolution}
+                        sessions={sessions}
+                        onUnassign={unassign}
+                        textRef={textRef}
+                        onManageReplies={onManageReplies}
+                      />
+                    </div>
+                  </aside>
+                )}
+              </div>
+            </PicturesContext>
+          )}
+        </RefreshVeil>
       </div>
       {progress !== null && <ActionProgress title={progress.title} target={progress.target} steps={progress.steps} />}
       {confirming !== null && issue !== null && (
