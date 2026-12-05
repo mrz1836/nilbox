@@ -71,7 +71,9 @@ refilled, a free 304 counting nothing), only once they spent something.
 
 A fix pass (see [`internal/fixes`](fixes.md)) tells its author with the comment `AddComment` posts
 and its own section of the pull request's description: `FetchPullBody` reads the description, its
-state, and `viewerCanUpdate` (one GraphQL point) right before `EditPullBody` writes it (one REST
+state, `viewerCanUpdate`, and `updatedAt`, which tells the inbox whether anything the user hasn't
+seen happened before the write (one GraphQL point), before the comment and right before
+`EditPullBody` writes it (one REST
 `PATCH /repos/{owner}/{repo}/pulls/{number}` through `edit`, its refusals worded as an edit of the
 description, `describeError`, and its answer's `updated_at` returned for the inbox's seen stamp).
 GitHub takes no version to pin the edit to, so the read right before keeps the window in which an

@@ -14,15 +14,16 @@ func TestFetchPullBodyReadsTheDescriptionInOnePoint(t *testing.T) {
 	t.Parallel()
 
 	client, calls := graphQLServer(t, http.StatusOK, `{"data":{"node":{"__typename":"PullRequest",
-		"body":"Adds a cache.\r\n","state":"OPEN","viewerCanUpdate":true},
+		"body":"Adds a cache.\r\n","state":"OPEN","viewerCanUpdate":true,"updatedAt":"2026-11-09T17:42:03Z"},
 		"rateLimit":{"cost":1,"remaining":4990,"resetAt":"2026-11-09T18:00:00Z","limit":5000,"used":10}}}`, nil)
 	rates := &recordRates{}
 	client.Rates = rates
 
 	body, err := client.FetchPullBody(t.Context(), NewToken(fakeToken), "PR_kw1")
 	require.NoError(t, err)
-	assert.Equal(t, &PullBody{Body: "Adds a cache.\r\n", Open: true, CanUpdate: true}, body,
-		"the author's line ends as they are")
+	assert.Equal(t, &PullBody{
+		Body: "Adds a cache.\r\n", Open: true, CanUpdate: true, UpdatedAt: time.Date(2026, 11, 9, 17, 42, 3, 0, time.UTC),
+	}, body, "the author's line ends as they are, with the pull request's last activity")
 	assert.Equal(t, 1, *calls)
 
 	observed := rates.all()

@@ -501,10 +501,11 @@ why in the banner, with **Try again**, and is tried again a minute later on its 
 often while it keeps failing, at most every half hour, unless GitHub refused it for what it is
 (you can't edit the description, or the pull request closed), which only **Try again** tries
 again.
-Telling costs the comment, and one GraphQL point to read the description right before each of its
-edits, so about five points and requests a pass; the budget gauge counts them as **Fixes**. The
-card stays read through Nilbox's own writes, and a snoozed pull request doesn't wake for its
-comment.
+Telling costs the comment, one GraphQL point to read the pull request before it, and one to read
+the description right before each of its edits, so about six points and requests a pass; the
+budget gauge counts them as **Fixes**. The card stays read through Nilbox's own writes, unless
+GitHub had something you hadn't seen yet, as the author's comment, which leaves it unread, and a
+snoozed pull request doesn't wake for its comment.
 
 ## Safe by construction
 

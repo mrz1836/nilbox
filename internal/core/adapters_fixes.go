@@ -109,10 +109,12 @@ type fixGitHub struct {
 }
 
 // Tell posts the comment, when telling asks for one and the user chose a fix-started reply
-// (fixes.Told.NoReply when they chose none), then writes the section, when telling holds
-// one, into the description as GitHub holds it right before (writeSection), each under the
-// inbox's Actor. A telling with nothing to write asks GitHub nothing. A refusal that trying
-// again won't change is fixes.ErrRefused (fixRefused).
+// (fixes.Told.NoReply when they chose none), after one read of the pull request
+// (readBefore), then writes the section, when telling holds one, into the description as
+// GitHub holds it right before (writeSection), each under the inbox's Actor, which keeps
+// the item read through them only when that first read found nothing the user hadn't seen.
+// A telling with nothing to write asks GitHub nothing. A refusal that trying again won't
+// change is fixes.ErrRefused (fixRefused).
 func (g fixGitHub) Tell(ctx context.Context, itemID int64, telling fixes.Telling) (fixes.Told, error) {
 	ctx = github.WithPurpose(ctx, github.PurposeFixes)
 
@@ -146,16 +148,28 @@ type fixTelling struct {
 	// comment is the comment to post, "" for none.
 	comment string
 
+	// before is the pull request's last activity as GitHub read it before the comment,
+	// zero until read: read once across the tries.
+	before time.Time
+
 	// told is what GitHub made of it so far.
 	told fixes.Told
 }
 
 // run makes the steps of the telling no try made yet, with tok, on pr, and reports what
-// GitHub made of them for the inbox to record.
+// GitHub made of them for the inbox to record, with the pull request's last activity right
+// before the first of them (inbox.Told.Before): read before the comment (readBefore), else
+// by the read right before the section's edit.
 func (t *fixTelling) run(ctx context.Context, tok github.Token, pr inbox.PullTarget) (inbox.Told, error) {
 	var did inbox.Told
 
 	if t.comment != "" && t.told.CommentID == 0 {
+		if err := t.readBefore(ctx, tok, pr); err != nil {
+			return did, err
+		}
+
+		did.Before = t.before
+
 		posted, err := t.post(ctx, tok, pr)
 		if err != nil {
 			return did, err
@@ -171,7 +185,36 @@ func (t *fixTelling) run(ctx context.Context, tok github.Token, pr inbox.PullTar
 	written, err := t.g.writeSection(ctx, tok, pr, t.telling)
 	t.told.Section, did.Edited, did.EditedAt = written.section, written.edited, written.at
 
+	if did.Before.IsZero() {
+		did.Before = written.before
+	}
+
 	return did, err
+}
+
+// readBefore reads pr before the comment, once across the telling's tries: its last
+// activity, which tells the inbox whether anything the user hasn't seen happened since it
+// last read the pull request, and whether it is still open, so no comment goes on one
+// merged, closed, or gone since (fixes.ErrRefused). It costs one GraphQL point a pass.
+func (t *fixTelling) readBefore(ctx context.Context, tok github.Token, pr inbox.PullTarget) error {
+	if !t.before.IsZero() {
+		return nil
+	}
+
+	body, err := t.g.client.FetchPullBody(ctx, tok, pr.NodeID)
+
+	switch {
+	case err != nil:
+		return err
+	case body.Gone:
+		return uierr.New(fmt.Sprintf("GitHub could not find %s, or your account cannot see it.", pr.Ref), fixes.ErrRefused)
+	case !body.Open:
+		return uierr.New(fmt.Sprintf("%s is no longer open.", pr.Ref), fixes.ErrRefused)
+	}
+
+	t.before = body.UpdatedAt
+
+	return nil
 }
 
 // post posts the comment on pr, and keeps what GitHub answered.
@@ -190,12 +233,14 @@ func (t *fixTelling) post(ctx context.Context, tok github.Token, pr inbox.PullTa
 	return posted, nil
 }
 
-// sectionWrite is what writeSection made of a section: what became of it, and whether
-// GitHub changed the description, at at (zero when it didn't say).
+// sectionWrite is what writeSection made of a section: what became of it, whether GitHub
+// changed the description, at at (zero when it didn't say), and the pull request's last
+// activity as the read before the edit found it, before.
 type sectionWrite struct {
 	section fixes.Section
 	edited  bool
 	at      time.Time
+	before  time.Time
 }
 
 // writeSection writes telling's section into the description of pr as GitHub holds it
@@ -218,7 +263,7 @@ func (g fixGitHub) writeSection(
 	}
 
 	if left, ok := sectionLeft(body.Body, telling.Append); ok {
-		return sectionWrite{section: left}, nil
+		return sectionWrite{section: left, before: body.UpdatedAt}, nil
 	}
 
 	updated, err := fixlist.ReplaceSection(body.Body, telling.Section)
@@ -230,7 +275,7 @@ func (g fixGitHub) writeSection(
 	}
 
 	if updated == body.Body {
-		return sectionWrite{section: fixes.SectionWritten}, nil
+		return sectionWrite{section: fixes.SectionWritten, before: body.UpdatedAt}, nil
 	}
 
 	at, err := g.client.EditPullBody(ctx, tok, pr.Ref, updated)
@@ -238,7 +283,7 @@ func (g fixGitHub) writeSection(
 		return sectionWrite{}, err
 	}
 
-	return sectionWrite{section: fixes.SectionWritten, edited: true, at: at}, nil
+	return sectionWrite{section: fixes.SectionWritten, edited: true, at: at, before: body.UpdatedAt}, nil
 }
 
 // editRefusal says why the description body of the pull request ref can't be edited, as

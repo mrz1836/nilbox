@@ -25,14 +25,19 @@ type PullBody struct {
 
 	// Gone reports a pull request GitHub could not find, or the viewer cannot see.
 	Gone bool
+
+	// UpdatedAt is the pull request's last activity, as GitHub stamps it (updatedAt), zero
+	// when it didn't say: a caller about to write tells from it whether anything happened
+	// since it last read the pull request.
+	UpdatedAt time.Time
 }
 
-// pullBodyQuery reads a pull request's description, its state, and whether the viewer may
-// edit it: one point.
+// pullBodyQuery reads a pull request's description, its state, whether the viewer may edit
+// it, and its last activity: one point.
 const pullBodyQuery = `query PullBody($id: ID!) {
   node(id: $id) {
     __typename
-    ... on PullRequest { body state viewerCanUpdate }
+    ... on PullRequest { body state viewerCanUpdate updatedAt }
   }
   rateLimit { cost remaining resetAt limit used }
 }`
@@ -88,10 +93,11 @@ func (c *Client) fetchPullBody(ctx context.Context, tok Token, id string) (*Pull
 	}
 
 	var node struct {
-		TypeName        string `json:"__typename"`
-		Body            string `json:"body"`
-		State           string `json:"state"`
-		ViewerCanUpdate bool   `json:"viewerCanUpdate"`
+		TypeName        string    `json:"__typename"`
+		Body            string    `json:"body"`
+		State           string    `json:"state"`
+		ViewerCanUpdate bool      `json:"viewerCanUpdate"`
+		UpdatedAt       time.Time `json:"updatedAt"`
 	}
 
 	if err = json.Unmarshal(resp.Data.Node, &node); err != nil {
@@ -102,7 +108,9 @@ func (c *Client) fetchPullBody(ctx context.Context, tok Token, id string) (*Pull
 		return nil, fmt.Errorf("%w: node %s is a %q, not a pull request", ErrMalformedResponse, id, node.TypeName)
 	}
 
-	return &PullBody{Body: node.Body, Open: node.State == StateOpen, CanUpdate: node.ViewerCanUpdate}, nil
+	return &PullBody{
+		Body: node.Body, Open: node.State == StateOpen, CanUpdate: node.ViewerCanUpdate, UpdatedAt: node.UpdatedAt.UTC(),
+	}, nil
 }
 
 // editPullBody checks the description, sends it, and reads when GitHub stamped the edit.

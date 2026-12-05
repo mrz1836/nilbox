@@ -143,8 +143,10 @@ section (`fixlist.RenderSection`, its fixed issues ticked only while `Pushed`, `
 appended after the author's text on the pass's first write (`Append`) and only replaced after.
 A telling with nothing to write asks GitHub nothing. `fixGitHub.Tell` runs under the inbox's `Actor.Tell`, the inbox's footing for a
 write: the item's lock, a token of the shown account (`checkViewer`), and an open pull request,
-listed or not, since an approval takes it out of Review requested. It posts the comment, then
-reads the description right before writing it (`FetchPullBody`, one GraphQL point), finds the
+listed or not, since an approval takes it out of Review requested. It reads the pull request
+before the comment (`readBefore`, one GraphQL point a pass, once across a telling's tries), which
+refuses a comment on one merged, closed, or gone since, posts the comment, then reads the
+description right before writing it (`FetchPullBody`, one GraphQL point), finds the
 section (`fixlist.Find`), and edits it (`EditPullBody`) only when it would change: a later write
 that finds none reports the section `removed`, and damaged markers `damaged`, and either stops the
 pass's writes for good (`NoticeStopped`). A token GitHub refuses is borrowed again, and the try
@@ -152,7 +154,11 @@ that follows repeats no step the first made, so the comment is never posted twic
 carries `github.PurposeFixes`, the budget gauge's Fixes share. The inbox records the writes as
 the user's own (`recordTold`, one transaction): the comment counts among the item's comments
 (`CountOwnComment`) and in a running snooze's baseline, every other key kept, so it wakes nothing,
-and an item the user had seen stays read past the later of now and GitHub's stamps (`KeepSeen`).
+and an item the user had seen stays read past the later of now and GitHub's stamps (`KeepSeen`)
+only when the pull request's last activity as the telling's first read found it
+(`inbox.Told.Before`, that read's `updatedAt`) is no later than what the user saw: the author's
+comment since the inbox last read the item, or anything else the user hasn't seen, leaves the
+item to read unread, and a telling that read nothing keeps nothing read.
 
 `record.dueTell` decides a telling on its own: the comment as the pass starts, for a `TellAuto`
 pass while its session runs (`commentDue`), so the author hears as the review starts and never

@@ -67,7 +67,10 @@ func TestTellRecordsTheAppsOwnWritesAsTheUsers(t *testing.T) {
 
 		assert.False(t, tok.IsZero())
 
-		return Told{Commented: true, CommentedAt: posted, Edited: true, EditedAt: posted.Add(time.Second)}, nil
+		// GitHub held nothing past what the inbox last read before the writes.
+		return Told{
+			Commented: true, CommentedAt: posted, Edited: true, EditedAt: posted.Add(time.Second), Before: pr.UpdatedAt,
+		}, nil
 	})
 	require.NoError(t, err)
 
@@ -81,6 +84,35 @@ func TestTellRecordsTheAppsOwnWritesAsTheUsers(t *testing.T) {
 	// GitHub's next answer stamps the pull request with the edit: it stays read.
 	h.client.inbox.ReviewRequested.Items[0].UpdatedAt = posted.Add(time.Second)
 	assert.Empty(t, unreadNumbers(h.refresh(t)), "the app's own writes are no news to the user")
+}
+
+func TestTellLeavesWhatTheUserHasntSeenUnread(t *testing.T) {
+	t.Parallel()
+
+	h, ids := editHarness(t)
+	require.NoError(t, h.svc.MarkSeen(t.Context(), []int64{ids[1]}))
+
+	seen := h.storedSeen(t, 1)
+	require.NotNil(t, seen)
+
+	authored := seen.Add(time.Minute) // the author's comment, after the user saw the item, before the app's
+	runs := 0
+
+	told := Told{Commented: true, CommentedAt: authored.Add(time.Minute), Before: authored}
+	require.NoError(t, NewActor(h.svc).Tell(t.Context(), ids[1], telling(told, nil, &runs)))
+	h.requireSeenAt(t, 1, *seen)
+
+	// GitHub's next answer stamps the pull request with the app's comment, after the author's.
+	h.client.inbox.ReviewRequested.Items[0].UpdatedAt = authored.Add(time.Minute)
+	assert.Equal(t, []int{1}, unreadNumbers(h.refresh(t)), "the author's comment is news, the app's own or not")
+
+	// A telling that read nothing before it writes keeps nothing read either.
+	require.NoError(t, h.svc.MarkSeen(t.Context(), []int64{ids[1]}))
+	seen = h.storedSeen(t, 1)
+	require.NotNil(t, seen)
+	require.NoError(t, NewActor(h.svc).Tell(t.Context(), ids[1], telling(Told{Edited: true, EditedAt: seen.Add(time.Hour)}, nil, &runs)))
+	h.requireSeenAt(t, 1, *seen)
+	assert.Equal(t, 2, runs)
 }
 
 func TestTellKeepsAnUnreadItemUnread(t *testing.T) {

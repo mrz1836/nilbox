@@ -42,7 +42,8 @@ type fixHub struct {
 	closed bool
 	locked bool
 
-	// readErrs fail the description's reads in turn, and editErr its edits.
+	// readErrs fail the description's reads in turn, nil one that succeeds, and editErr its
+	// edits.
 	readErrs []error
 	editErr  error
 }
@@ -63,10 +64,12 @@ func (h *fixHub) FetchPullBody(ctx context.Context, _ github.Token, id string) (
 		err := h.readErrs[0]
 		h.readErrs = h.readErrs[1:]
 
-		return nil, err
+		if err != nil {
+			return nil, err
+		}
 	}
 
-	return &github.PullBody{Body: h.body, Open: !h.closed, CanUpdate: !h.locked}, nil
+	return &github.PullBody{Body: h.body, Open: !h.closed, CanUpdate: !h.locked, UpdatedAt: ghNow()}, nil
 }
 
 func (h *fixHub) EditPullBody(ctx context.Context, _ github.Token, ref item.Ref, body string) (time.Time, error) {
@@ -153,10 +156,11 @@ func TestAFixPassTellsTheAuthorWithACommentThenTheSection(t *testing.T) {
 	}, told)
 
 	assert.Equal(t, []string{
+		"read " + ghNode(ghPullNumber),
 		fixStartedComment,
 		"read " + ghNode(ghPullNumber),
 		"edit acme-org/example-repo#7",
-	}, r.hub.asked(), "the user's fix-started reply, filled in, then one read right before the one edit")
+	}, r.hub.asked(), "a read, the user's fix-started reply, filled in, then one read right before the one edit")
 	assert.Equal(t, "Adds a cache.\r\n\n"+fixSection(false), r.hub.description(), "the author's text kept as it was")
 
 	for _, p := range r.hub.purposes {
@@ -184,8 +188,21 @@ func TestAFixPassSaysItsReviewIsUnderWayWithoutTouchingTheDescription(t *testing
 	told, err := r.gh.Tell(t.Context(), r.pull, fixes.Telling{Comment: true})
 	require.NoError(t, err)
 	assert.Equal(t, fixes.Told{CommentID: 9, CommentURL: fixCommentURL, CommentedAt: ghNow()}, told)
-	assert.Equal(t, []string{fixStartedComment}, r.hub.asked(), "the comment alone: no read of the description")
+	assert.Equal(t, []string{"read " + ghNode(ghPullNumber), fixStartedComment}, r.hub.asked(),
+		"one read, of what GitHub holds before the comment, then the comment, and no edit")
 	assert.Equal(t, "Adds a cache.", r.hub.description())
+}
+
+func TestAFixPassCommentsNothingOnAPullRequestClosedSince(t *testing.T) {
+	t.Parallel()
+
+	r := newFixRig(t, "Adds a cache.")
+	r.hub.closed = true
+
+	_, err := r.gh.Tell(t.Context(), r.pull, fixes.Telling{Comment: true})
+	require.ErrorIs(t, err, fixes.ErrRefused, "trying again won't change it")
+	assert.Equal(t, "acme-org/example-repo#7 is no longer open.", uierr.Message(err))
+	assert.Empty(t, r.hub.writes(), "the read before the comment found it closed since the inbox's last read")
 }
 
 func TestAFixPassLeavesADescriptionItNoLongerOwnsAlone(t *testing.T) {
@@ -227,7 +244,7 @@ func TestAFixPassNeverPostsItsCommentTwice(t *testing.T) {
 	t.Parallel()
 
 	r := newFixRig(t, "Adds a cache.")
-	r.hub.readErrs = []error{githubtest.BadCredentials()}
+	r.hub.readErrs = []error{nil, githubtest.BadCredentials()} // the read before the edit, after the comment
 
 	told, err := r.gh.Tell(t.Context(), r.pull, fixes.Telling{Comment: true, Section: fixSection(false), Append: true})
 	require.NoError(t, err, "the refused token is borrowed again")

@@ -23,7 +23,9 @@ import (
 // lock, and a token of the account whose inbox is shown. The inbox records them as the
 // user's own, so they never read as news to the user: the comment counts among the item's
 // comments at once (CountOwnComment) and in the baseline of a running snooze, which doesn't
-// wake for it, and an item the user had seen stays read past the writes (KeepSeen).
+// wake for it, and an item the user had seen stays read past the writes (KeepSeen), unless
+// GitHub had activity on it right before them that the user hadn't seen (Told.Before), as
+// the author's comment since the inbox last read it, which leaves it to read unread.
 
 // ErrNotOpen is returned for a telling of a pull request that is merged or closed.
 var ErrNotOpen = errors.New("the pull request is no longer open")
@@ -39,13 +41,32 @@ type Told struct {
 	// not say).
 	Edited   bool
 	EditedAt time.Time
+
+	// Before is the pull request's last activity as GitHub read it right before the
+	// telling's first write, zero when it wasn't read: an item the user had seen stays read
+	// past the writes only when Before is no later than what they saw (KeepSeen).
+	Before time.Time
 }
 
-// with returns what t and u made happen together, as two tries of one telling do.
+// with returns what t and u made happen together, as two tries of one telling do: the
+// earlier read before them, the first try's, which saw GitHub before either wrote.
 func (t Told) with(u Told) Told {
 	return Told{
 		Commented: t.Commented || u.Commented, CommentedAt: later(t.CommentedAt, u.CommentedAt),
 		Edited: t.Edited || u.Edited, EditedAt: later(t.EditedAt, u.EditedAt),
+		Before: earlierSet(t.Before, u.Before),
+	}
+}
+
+// earlierSet returns the earlier of a and b, either one when the other is zero.
+func earlierSet(a, b time.Time) time.Time {
+	switch {
+	case a.IsZero():
+		return b
+	case b.IsZero() || a.Before(b):
+		return a
+	default:
+		return b
 	}
 }
 
@@ -108,12 +129,15 @@ func (a *Actor) Tell(ctx context.Context, id int64, tell func(context.Context, g
 
 // recordTold records what a telling of the pull request with id made happen, in one
 // transaction: a comment counts among the item's own and in the baseline of its running
-// snooze (countOwnComment), and an item the user had seen is kept read as of
-// the later of now and GitHub's stamps for the writes (KeepSeen), which a local clock
-// behind GitHub's would otherwise put before them.
+// snooze (countOwnComment), and an item the user had seen is kept read as of the later of
+// now and GitHub's stamps for the writes, which a local clock behind GitHub's would
+// otherwise put before them, when GitHub's last activity right before them (told.Before) is
+// no later than what the user saw (KeepSeen). A telling that read nothing before its writes
+// leaves the item to the next read: whatever GitHub holds then may be news.
 func (s *Service) recordTold(ctx context.Context, id int64, told Told) error {
 	now := s.now()
 	seen := later(now, later(told.CommentedAt.UTC(), told.EditedAt.UTC()))
+	before := told.Before.UTC()
 
 	err := store.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		q := s.q.WithTx(tx)
@@ -124,7 +148,11 @@ func (s *Service) recordTold(ctx context.Context, id int64, told Told) error {
 			}
 		}
 
-		if _, err := q.KeepSeen(ctx, queries.KeepSeenParams{SeenAt: &seen, ID: id}); err != nil {
+		if told.Before.IsZero() {
+			return nil
+		}
+
+		if _, err := q.KeepSeen(ctx, queries.KeepSeenParams{Before: &before, SeenAt: &seen, ID: id}); err != nil {
 			return fmt.Errorf("keep the item read: %w", err)
 		}
 
