@@ -55,13 +55,18 @@ sweep.
 **The reads:**
 
 - **Dependabot:** one GraphQL query for every 50 repositories, about a point each: the open
-  alerts, with each one's advisory, package, vulnerable range, first patched version, manifest,
-  the version it requires, and whether the dependency is for runtime or development; whether
-  the alerts are on there; and Dependabot's own pull request for each, or why it couldn't open
-  one, which GitHub gives in the same answer, for nothing more.
+  alerts, a hundred to a page, with each one's advisory, package, vulnerable range, first patched
+  version, manifest, the version it requires, and whether the dependency is for runtime or
+  development; whether the alerts are on there; and Dependabot's own pull request for each, or
+  why it couldn't open one, which GitHub gives in the same answer, for nothing more. A repository
+  with more than a hundred open has the rest read in one more query per page, shared by up to 50
+  such repositories, up to a thousand alerts. If one query fails, the others' repositories are
+  still read, and the failed ones are read again on the next sweep.
 - **Code scanning and secret scanning:** one REST request each per repository where the list is
   on, conditional on GitHub's last answer, so while nothing changed GitHub answers only that
-  nothing did (a 304), which costs nothing.
+  nothing did (a 304), which costs nothing. A list of more than a hundred open alerts is read a
+  page at a time, up to a thousand, a request a page, every time, since its first page alone
+  can't say nothing changed.
 - **Never a secret:** every secret scanning read asks GitHub to leave the secret's value out of
   its answer, and the app has no place to keep one. A leaked secret's card says what kind of
   secret it is and where; never the secret itself.
@@ -394,6 +399,11 @@ start, and asks first:
 A row still waiting a day after its merge says **Still waiting after a day**. With **Fixes that
 closed an alert** on, a banner tells you when an alert you launched a fix for closes.
 
+An alert someone dismissed or closed on GitHub leaves the tab on the next sweep, or at once with
+**Check now** or the card's **Refresh**, on a repository with hundreds of alerts too: the tab
+reads every page of them, up to a thousand of a kind. It closes an alert only once it has read
+the whole list, so one it couldn't read in full keeps its alerts until a read that can.
+
 ## Sorting
 
 The toggle at the right of the header orders every list, Snoozed and Dismissed included, and
@@ -407,7 +417,8 @@ Leaked secrets stay first in every order.
 - **Repo:** one card per repository instead of per advisory or rule, under a quiet heading for
   each repository (*acme-org/example-repo · pinned · 2 cards*), A to Z, by level within each.
   **Fix…** on one still opens the whole advisory's dialog, that repository first, and its menu
-  sets aside that repository's alerts alone.
+  sets aside that repository's alerts alone. Each heading also sets the whole repository aside
+  ([below](#snooze-and-dismiss)).
 - **Org:** as Repo, under a heading per owner, A to Z, its pinned repositories first.
 
 ## Filtering
@@ -444,6 +455,18 @@ snooze ends at the same time of day, on its own. All of this stays on your Mac: 
 hears, and a dismissal leaves the alert open there, so only GitHub closing it takes it out of
 the tab.
 
+**A whole repository.** For a repository you work in whose alerts aren't yours to fix, set the
+whole repository aside: in the **Repo** order, its heading's **Snooze** and **Dismiss** (*Dismiss
+every alert on acme-org/example-repo*), or, in any order, **Snooze all** and **Dismiss all on
+acme-org/example-repo** in the footer of one of its rows' drawers. Every alert on it goes to
+**Snoozed** or **Dismissed**, on every card, and so does every alert GitHub raises there later,
+with no banner for them; the toast says how many (*Dismissed · 52 alerts on
+acme-org/example-repo*), with **Undo**, and a card of it alone there says *Dismissed with
+acme-org/example-repo*. Other repositories' rows on the same cards stay where they are, and an
+alert or a card you set aside on its own keeps its own snooze or dismissal. To bring it back, use
+**Restore** (or **Unsnooze**) on its heading in the Repo order, in a row's drawer, or on one of
+its cards. Like the rest, it stays on this Mac, and GitHub never hears.
+
 ## The chip on pull requests
 
 A pull request in your inbox that relates to an open alert, or one fixed in the last day,
@@ -467,7 +490,8 @@ secrets** and **New critical alerts**, on to start with, and **New high alerts**
 that closed an alert**, off: everything else waits in the tab and the menu bar. A leaked secret
 is told as a secret alone, never as a critical alert too. A *new* medium or low alert, or one on
 a development dependency, never shows a banner, and a fix that closes a low alert, or one on a
-development dependency, tells nothing either. Each card that new alerts joined is told once.
+development dependency, tells nothing either, and neither does a new alert on a repository you
+set aside whole. Each card that new alerts joined is told once.
 What a first read finds already open, as when you turn the tab on, pin a repository, or Generic
 secrets come on, is summed up in one banner of each kind (*3 critical alerts already open*),
 and more than three banners at once in one, as the inbox does. Clicking one opens its card in
