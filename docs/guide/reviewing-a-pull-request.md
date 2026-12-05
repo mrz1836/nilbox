@@ -499,8 +499,9 @@ tells them. While **Confirm before posting to GitHub** is on, the click asks fir
 checklist or what the description should add or correct, if anything. A write that failed shows
 why in the banner, with **Try again**, and is tried again a minute later on its own, then less
 often while it keeps failing, at most every half hour, unless GitHub refused it for what it is
-(you can't edit the description, or the pull request closed), which only **Try again** tries
-again.
+(you can't edit the description), which only **Try again** tries again. Once the pull request is
+merged or closed, nothing more is written, and the pass ends without a word: there is no one
+left to tell.
 Telling costs the comment, one GraphQL point to read the pull request before it, and one to read
 the description right before each of its edits, so about six points and requests a pass; the
 budget gauge counts them as **Fixes**. The card stays read through Nilbox's own writes, unless

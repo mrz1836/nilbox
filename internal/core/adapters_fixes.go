@@ -202,14 +202,12 @@ func (t *fixTelling) readBefore(ctx context.Context, tok github.Token, pr inbox.
 	}
 
 	body, err := t.g.client.FetchPullBody(ctx, tok, pr.NodeID)
+	if err == nil {
+		err = closedRefusal(pr.Ref, body)
+	}
 
-	switch {
-	case err != nil:
+	if err != nil {
 		return err
-	case body.Gone:
-		return uierr.New(fmt.Sprintf("GitHub could not find %s, or your account cannot see it.", pr.Ref), fixes.ErrRefused)
-	case !body.Open:
-		return uierr.New(fmt.Sprintf("%s is no longer open.", pr.Ref), fixes.ErrRefused)
 	}
 
 	t.before = body.UpdatedAt
@@ -286,19 +284,36 @@ func (g fixGitHub) writeSection(
 	return sectionWrite{section: fixes.SectionWritten, edited: true, at: at, before: body.UpdatedAt}, nil
 }
 
-// editRefusal says why the description body of the pull request ref can't be edited, as
-// GitHub read it right before (fixes.ErrRefused), or nil when it can.
-func editRefusal(ref item.Ref, body *github.PullBody) error {
+// errClosedSince is a telling refused because its pull request is merged, closed, or gone
+// since the inbox last read it: trying again won't change it (fixes.ErrRefused), and the
+// pass is over (fixes.ErrClosed).
+var errClosedSince = fmt.Errorf("%w: %w", fixes.ErrRefused, fixes.ErrClosed)
+
+// closedRefusal says why nothing goes to the pull request ref, as GitHub read it, body:
+// merged, closed, or gone (errClosedSince); nil while it is open.
+func closedRefusal(ref item.Ref, body *github.PullBody) error {
 	switch {
 	case body.Gone:
-		return uierr.New(fmt.Sprintf("GitHub could not find %s, or your account cannot see it.", ref), fixes.ErrRefused)
+		return uierr.New(fmt.Sprintf("GitHub could not find %s, or your account cannot see it.", ref), errClosedSince)
 	case !body.Open:
-		return uierr.New(fmt.Sprintf("%s is no longer open.", ref), fixes.ErrRefused)
-	case !body.CanUpdate:
-		return uierr.New(fmt.Sprintf("Your account can't edit the description of %s.", ref), fixes.ErrRefused)
+		return uierr.New(fmt.Sprintf("%s is no longer open.", ref), errClosedSince)
 	default:
 		return nil
 	}
+}
+
+// editRefusal says why the description body of the pull request ref can't be edited, as
+// GitHub read it right before (fixes.ErrRefused, closedRefusal), or nil when it can.
+func editRefusal(ref item.Ref, body *github.PullBody) error {
+	if err := closedRefusal(ref, body); err != nil {
+		return err
+	}
+
+	if !body.CanUpdate {
+		return uierr.New(fmt.Sprintf("Your account can't edit the description of %s.", ref), fixes.ErrRefused)
+	}
+
+	return nil
 }
 
 // sectionLeft reports a description, body, whose section the app leaves alone, and what
@@ -318,14 +333,16 @@ func sectionLeft(body string, appending bool) (fixes.Section, bool) {
 }
 
 // fixRefused marks err as a telling that trying again won't change (fixes.ErrRefused): a
-// pull request the inbox no longer holds, holds merged or closed, or that isn't one, or a
-// write GitHub refused for what it is (github.IsRefused).
+// pull request the inbox no longer holds, or holds merged or closed, which ends the pass too
+// (errClosedSince), one that isn't a pull request, or a write GitHub refused for what it is
+// (github.IsRefused).
 func fixRefused(err error) error {
 	switch {
 	case err == nil || errors.Is(err, fixes.ErrRefused):
 		return err
-	case errors.Is(err, inbox.ErrNotOpen), errors.Is(err, item.ErrNotFound), errors.Is(err, inbox.ErrNotPull),
-		github.IsRefused(err):
+	case errors.Is(err, inbox.ErrNotOpen), errors.Is(err, item.ErrNotFound):
+		return fmt.Errorf("%w: %w", errClosedSince, err)
+	case errors.Is(err, inbox.ErrNotPull), github.IsRefused(err):
 		return fmt.Errorf("%w: %w", fixes.ErrRefused, err)
 	default:
 		return err

@@ -178,9 +178,11 @@ neither), which the window's question before the click words. A failed telling s
 problem: tried again `RetryAfter` (a minute) later on its own, whatever the session does, twice
 as long after each failure in a row, at most `RetryAtMost` (half an hour), a count kept in
 memory (`failures`) and cleared by a write that succeeds or is refused, unless
-it wraps `ErrRefused` (a pull request closed or gone, a description the user can't edit or that
-would be too long, a write GitHub refused for what it is, `github.IsRefused`), which only a click
-tries again (`retry_at` NULL). One telling runs at a time (`tellMu`), each reading its pass fresh
+it wraps `ErrRefused` (a description the user can't edit or that would be too long, a write
+GitHub refused for what it is, `github.IsRefused`), which only a click tries again (`retry_at`
+NULL). A pull request merged, closed, or gone since, as the inbox holds it or a read before a
+write finds it, is `ErrClosed` too: no one is left to tell, so the pass closes, with no problem
+to show and no Try again. One telling runs at a time (`tellMu`), each reading its pass fresh
 (`Store.get`), so the follower and a click never both post a comment.
 
 ## What the window reads (`Service.Recent`)

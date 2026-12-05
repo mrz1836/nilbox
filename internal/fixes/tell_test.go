@@ -572,6 +572,30 @@ func TestATellingThatKeepsFailingBacksOff(t *testing.T) {
 	})
 }
 
+func TestATellingThatFindsThePullRequestClosedEndsThePass(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		r, gh := tellRig(t)
+		gh.answerWith(func(Telling) (Told, error) {
+			return Told{}, uierr.New("acme-org/example-repo#7 is no longer open.", fmt.Errorf("%w: %w", ErrRefused, ErrClosed))
+		})
+		r.sessions.set(testSession, Session{Working: true}, "")
+		r.run(t)
+		r.record(t, toldAtLaunch())
+		require.Len(t, gh.all(), 1, "the comment, as the pass starts")
+
+		p := r.pass(t, testSession)
+		assert.False(t, p.Open, "merged or closed since: no one is left to tell, so the pass is over")
+		assert.Empty(t, p.Notice.Problem, "with no problem to show")
+		assert.False(t, p.CanTell, "nor a Try again that can't succeed")
+
+		time.Sleep(RetryAtMost)
+		synctest.Wait()
+		assert.Len(t, gh.all(), 1, "never tried again")
+	})
+}
+
 func TestARefusedTellingWaitsForAClick(t *testing.T) {
 	t.Parallel()
 

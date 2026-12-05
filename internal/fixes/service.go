@@ -195,7 +195,10 @@ func (s *Service) followTell(ctx context.Context, id string, working bool) (time
 		return wait, false
 	}
 
-	if err = s.tell(ctx, &p, telling, now); err != nil {
+	switch err = s.tell(ctx, &p, telling, now); {
+	case errors.Is(err, ErrClosed):
+		s.logger.DebugContext(ctx, "a fix pass's pull request is no longer open, so the pass closed", "pass", id)
+	case err != nil:
 		s.logger.InfoContext(ctx, "could not tell a fix pass's author", "pass", id, "error", err)
 	}
 
@@ -210,8 +213,9 @@ func (s *Service) followTell(ctx context.Context, id string, working bool) (time
 // tell makes telling of p's author through GitHub at now, and records what it left on p
 // and in the store, even with an error (see record.applied): a failure is p's problem,
 // tried again RetryAfter later, and longer after each failure in a row (retryWait), unless
-// trying again won't change it (ErrRefused). An empty telling writes nothing, and clears
-// the problem. s.tellMu is held.
+// trying again won't change it (ErrRefused). A telling that found the pull request merged,
+// closed, or gone (ErrClosed) leaves no problem: the pass is over, and closes. An empty
+// telling writes nothing, and clears the problem. s.tellMu is held.
 func (s *Service) tell(ctx context.Context, p *record, telling Telling, now time.Time) error {
 	var (
 		told Told
@@ -227,6 +231,8 @@ func (s *Service) tell(ctx context.Context, p *record, telling Telling, now time
 		o.written = telling.Section
 	}
 
+	closed := errors.Is(err, ErrClosed)
+
 	switch {
 	case err == nil, errors.Is(err, ErrRefused):
 		delete(s.failures, p.SessionID)
@@ -234,7 +240,7 @@ func (s *Service) tell(ctx context.Context, p *record, telling Telling, now time
 		o.retryAt = now.Add(s.retryWait(p.SessionID))
 	}
 
-	if err != nil {
+	if err != nil && !closed {
 		o.problem = uierr.Message(err)
 	}
 
@@ -243,6 +249,14 @@ func (s *Service) tell(ctx context.Context, p *record, telling Telling, now time
 	}
 
 	*p = p.applied(o)
+
+	if closed {
+		if closeErr := s.store.close(ctx, p.SessionID, now); closeErr != nil {
+			return errors.Join(err, closeErr)
+		}
+
+		p.ClosedAt = now
+	}
 
 	return err
 }

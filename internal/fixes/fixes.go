@@ -79,6 +79,11 @@ var (
 	// closed or gone, the user may not edit its description, or the description would be
 	// too long. The app tries it again only on the user's click.
 	ErrRefused = errors.New("the telling was refused")
+
+	// ErrClosed marks a refused telling (ErrRefused) that found its pull request merged,
+	// closed, or gone: no one is left to tell, so the pass is over and closes, with no
+	// problem to show.
+	ErrClosed = errors.New("the pull request is no longer open")
 )
 
 // Tell is how a pass may tell its pull request's author on GitHub.

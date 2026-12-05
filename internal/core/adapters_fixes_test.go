@@ -201,6 +201,7 @@ func TestAFixPassCommentsNothingOnAPullRequestClosedSince(t *testing.T) {
 
 	_, err := r.gh.Tell(t.Context(), r.pull, fixes.Telling{Comment: true})
 	require.ErrorIs(t, err, fixes.ErrRefused, "trying again won't change it")
+	require.ErrorIs(t, err, fixes.ErrClosed, "and the pass is over")
 	assert.Equal(t, "acme-org/example-repo#7 is no longer open.", uierr.Message(err))
 	assert.Empty(t, r.hub.writes(), "the read before the comment found it closed since the inbox's last read")
 }
@@ -298,6 +299,8 @@ func TestAFixPassSaysWhenTryingAgainWontHelp(t *testing.T) {
 			_, err := r.gh.Tell(t.Context(), r.pull, fixes.Telling{Section: fixSection(false), Append: true})
 			require.Error(t, err)
 			assert.Equal(t, tt.refused, errors.Is(err, fixes.ErrRefused))
+			assert.Equal(t, tt.name == "a pull request GitHub closed since", errors.Is(err, fixes.ErrClosed),
+				"only a pull request no longer open ends the pass")
 
 			if tt.words != "" {
 				assert.Equal(t, tt.words, uierr.Message(err))
@@ -315,5 +318,6 @@ func TestAFixPassOfAClosedPullRequestIsRefusedBeforeAnyRequest(t *testing.T) {
 	_, err := r.gh.Tell(t.Context(), r.pull, fixes.Telling{Comment: true, Section: fixSection(false), Append: true})
 	require.ErrorIs(t, err, fixes.ErrRefused)
 	require.ErrorIs(t, err, inbox.ErrNotOpen)
+	require.ErrorIs(t, err, fixes.ErrClosed, "the pass is over")
 	assert.Empty(t, r.hub.asked())
 }
