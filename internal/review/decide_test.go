@@ -525,6 +525,11 @@ func FuzzDecide(f *testing.F) {
 	f.Add(uint32(0), uint8(0), uint8(0), uint8(0))
 	f.Add(uint32(0xffff), uint8(1), uint8(2), uint8(3))
 	f.Add(uint32(0x7ffff), uint8(4), uint8(1), uint8(2))
+	// A pending review holds back everything but a change of the draft, which is never the
+	// button there: turning someone's pull request back into a draft (CanWrite), and
+	// marking someone else's draft ready (Draft, CanWrite), each read as blocked.
+	f.Add(uint32(4|16|1024), uint8(3), uint8(0), uint8(0))
+	f.Add(uint32(2|4|16|1024), uint8(3), uint8(0), uint8(0))
 
 	states := []string{
 		github.MergeStateClean, github.MergeStateHasHooks, github.MergeStateUnstable, github.MergeStateBlocked,
@@ -585,6 +590,42 @@ func checkPlan(t *testing.T, fa Facts, prefs Prefs, p Plan) {
 	checkKeepingUp(t, fa, p, on)
 	checkClose(t, fa, p)
 	checkRerequest(t, fa, p)
+	checkDraftChange(t, fa, p)
+}
+
+// checkDraftChange checks that a change of the draft is offered on an open pull request to
+// its author or a user with write access alone, as GitHub lets no one else: marking a draft
+// ready, or turning one that isn't a draft back into one, never the other. It is held back
+// until the sheet read it, posts the user's text as a comment first, and reviews nothing.
+// Marking the user's own draft ready is the button whenever it runs, and anyone else's
+// never is; turning a pull request back into a draft is never the button.
+func checkDraftChange(t *testing.T, fa Facts, p Plan) {
+	t.Helper()
+
+	change, other := ActionConvertToDraft, ActionMarkReady
+	if fa.Draft {
+		change, other = ActionMarkReady, ActionConvertToDraft
+	}
+
+	_, wrong := p.offer(other)
+	assert.False(t, wrong, "a draft is only marked ready, and anything else only turned back into one")
+
+	o, ok := p.offer(change)
+	assert.Equal(t, !fa.Closed && (fa.Mine || fa.CanWrite), ok,
+		"offered on an open pull request to its author or a user with write access")
+	assert.NotEqual(t, ActionConvertToDraft, p.Primary, "turning a pull request back into a draft is never the button")
+	assert.Equal(t, fa.Draft && fa.Mine && o.Enabled, p.Primary == ActionMarkReady,
+		"marking a draft ready is the button of the user's own draft alone, once it runs")
+
+	if !ok {
+		return
+	}
+
+	assert.Equal(t, fa.MergeState != "", o.Enabled, "it runs once read")
+	assert.Equal(t, o.Enabled, o.Reason == "", "a reason exactly when it can't run")
+	assert.True(t, o.CommentsFirst && !o.Reviews && !o.Confirm, "it comments first, and asks only under the setting")
+	assert.Empty(t, o.Warnings)
+	assert.Equal(t, fa.PendingReview, o.CommentBlocked != "", "a pending review holds back only its comment")
 }
 
 // checkRerequest checks that asking for the user's review again is offered only on someone
@@ -651,11 +692,20 @@ func checkPrimary(t *testing.T, fa Facts, prefs Prefs, p Plan, on []Action) {
 		return
 	}
 
-	// The writes the button never runs unless the user picks them: a merge past the rules
-	// and a close, which only ever run on purpose, and the two that write to the branch,
-	// which are the button only while the pull request is behind (or, for the rebase, has
-	// conflicts).
-	neverDefault := []Action{ActionMergeBypass, ActionClose, ActionRebaseBot, ActionUpdateBranch, ActionRerequestReview}
+	// The writes the button never runs unless the user picks them: a merge past the rules,
+	// a close, turning a pull request back into a draft, and asking for the user's review
+	// again, which only ever run on purpose; the two that write to the branch, which are the
+	// button only while the pull request is behind (or, for the rebase, has conflicts); and
+	// marking someone else's draft ready, since only the user's own is theirs to finish
+	// (checkDraftChange).
+	neverDefault := []Action{
+		ActionMergeBypass, ActionClose, ActionConvertToDraft, ActionRerequestReview, ActionRebaseBot,
+		ActionUpdateBranch,
+	}
+
+	if !fa.Mine {
+		neverDefault = append(neverDefault, ActionMarkReady)
+	}
 
 	for _, a := range on {
 		assert.Contains(t, neverDefault, a, "with no primary, %s is enabled", a)
