@@ -936,6 +936,18 @@ export function InboxView({
         busy={refreshing}
         onRefresh={refresh}
         guide={onShowCardGuide === undefined ? undefined : { label: 'How to read a card', onOpen: onShowCardGuide }}
+        end={
+          waiting > 0 ? (
+            <button
+              type="button"
+              onClick={openWaiting}
+              title="Pull requests you asked for changes on, by who they wait on. Nudge each person in one message."
+              className={quietButtonClass}
+            >
+              {`Waiting on ${String(waiting)} ${waiting === 1 ? 'person' : 'people'}`}
+            </button>
+          ) : undefined
+        }
         barTestId="inbox-loading-bar"
       >
         {refreshing ? (
@@ -953,16 +965,6 @@ export function InboxView({
             </span>
             {retry !== null && <RetryStatus at={retry.at} failures={retry.failures} error={lastError} />}
           </>
-        )}
-        {waiting > 0 && (
-          <button
-            type="button"
-            onClick={openWaiting}
-            title="Pull requests you asked for changes on, by who they wait on. Nudge each person in one message."
-            className={`${quietButtonClass} ml-auto`}
-          >
-            {`Waiting on ${String(waiting)} ${waiting === 1 ? 'person' : 'people'}`}
-          </button>
         )}
       </RefreshBar>
       {refreshFailure !== '' ? (

@@ -66,7 +66,8 @@ the inbox has Refresh, its mark turning and a bar running under the row while a 
 (`useSecurity`'s `sweeping`, or the click's own call), then when the sweep last read
 (`SweepStatus`: "Read 4m ago", and what held or stopped it), or, while a sweep runs, how far it
 has got (`SweepProgress`, below), where the inbox shows its `ProgressStatus`, and the guide's
-**?**, How to read the Security tab, with no page heading; then what the sweep couldn't read, as the inbox's banners (`Notices`, below); then one list
+**?**, How to read the Security tab, at the row's right end, where it stays however the status
+grows, with no page heading; then what the sweep couldn't read, as the inbox's banners (`Notices`, below); then one list
 framed as an inbox list (`ListSection`'s `listFrameClass` and `ListHeader`): its tabs, Open (its
 count strong, written as an inbox list's own count, "1000", or "3 of 8" while the filter narrows
 it), then Snoozed and Dismissed as an inbox list's set-aside tabs (`setAsideTab`: the clock and
