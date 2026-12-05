@@ -277,6 +277,10 @@ describe('fixNext', () => {
       reviews: [],
     })
     expect(fixNext(fixPass(), true, 'Claude').words).toBe('Claude is fixing what it found: fixed 1 of 3 so far.')
+    expect(
+      fixNext(fixPass({ items: [], fixed: 0, total: 0, forAuthor: 0, nothing: true }), true, 'Claude').words,
+      'never fixing what it found when it found nothing',
+    ).toBe('Claude found nothing to fix, and is finishing up.')
     expect(fixNext(fixPass({ notice: told }), true, 'Claude').action).toBe('')
     expect(fixNext(fixPass({ canTell: false }), true, 'Claude').action).toBe('')
   })

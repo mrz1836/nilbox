@@ -301,9 +301,11 @@ export function fixNext(
 
   if (working) {
     return step({
-      words: pass.listed
-        ? `${agent} is fixing what it found: ${fixWords(pass).toLowerCase()} so far.`
-        : `${agent} is reviewing this pull request, to fix what it finds.`,
+      words: !pass.listed
+        ? `${agent} is reviewing this pull request, to fix what it finds.`
+        : pass.nothing
+          ? `${agent} found nothing to fix, and is finishing up.`
+          : `${agent} is fixing what it found: ${fixWords(pass).toLowerCase()} so far.`,
       tone: 'accent',
       action: pass.canTell && pass.notice.state !== 'told' ? 'tell' : '',
     })
