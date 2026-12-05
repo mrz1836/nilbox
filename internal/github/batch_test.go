@@ -112,6 +112,15 @@ func TestBatchedQueriesText(t *testing.T) {
 				})
 			},
 		},
+		{
+			name: "security alert pages query",
+			query: func() (string, error) {
+				return alertPagesQuery([]alertPageAsk{
+					{repo: plain, cursor: "Y3Vyc29yOnYyOpHOAAAAZA=="},
+					{repo: hostile, cursor: hostileValue},
+				})
+			},
+		},
 	}
 
 	for _, tt := range tests {

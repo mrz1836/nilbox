@@ -2,6 +2,7 @@ package githubtest
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/mrz1836/nilbox/internal/repo"
@@ -29,10 +30,11 @@ const (
 // SecurityRepos are the repositories SecurityAlertsAnswer answers, in the order a
 // SecurityAlerts read of them asks (r0 to r7, each with its setting under e0 to e7): one
 // with three open alerts and fix branches; one archived with Dependabot alerts off; one
-// GitHub can't resolve; one whose alerts GitHub refuses; one with more open alerts than the
-// read lists, whose setting GitHub refuses; one behind an organization's SAML single
-// sign-on; one GitHub answered in part, an alert of it null with an error; and one whose
-// alerts GitHub refuses for want of a scope.
+// GitHub can't resolve; one whose alerts GitHub refuses; one with more open alerts than a
+// page holds, the rest on its next page (SecurityAlertPagesAnswer), whose setting GitHub
+// refuses; one behind an organization's SAML single sign-on; one GitHub answered in part,
+// an alert of it null with an error; and one whose alerts GitHub refuses for want of a
+// scope.
 func SecurityRepos() []repo.Name {
 	return []repo.Name{
 		{Owner: acmeOrg, Repo: "example-repo"},
@@ -72,7 +74,28 @@ func SecurityPullNumbers() map[string][]int {
 // pull requests are a merged one, its checks passing and approved, and an open one, its
 // checks running and its review required.
 func SecurityAlertsAnswer() []byte {
-	return []byte(strings.Replace(securityAlertsAnswer, busyAlertsMarker, busyAlerts(), 1))
+	answer := strings.Replace(securityAlertsAnswer, busyAlertsMarker, busyAlerts(101, BusyAlertsPerPage), 1)
+
+	return []byte(strings.Replace(answer, busyCursorMarker, BusyAlertsCursor, 1))
+}
+
+// The pages of octo-user/busy-repo's open alerts: BusyAlertsOpen of them, the first
+// BusyAlertsPerPage (numbered 101 on) in SecurityAlertsAnswer, which ends at
+// BusyAlertsCursor, and the rest in SecurityAlertPagesAnswer.
+const (
+	BusyAlertsOpen    = 130
+	BusyAlertsPerPage = 100
+	BusyAlertsCursor  = "Y3Vyc29yOnYyOpHOAAAAZA=="
+)
+
+// SecurityAlertPagesAnswer is GitHub's answer to the page query that reads the next page
+// of octo-user/busy-repo's open alerts (r0), from BusyAlertsCursor: its last
+// BusyAlertsOpen - BusyAlertsPerPage alerts, with no page after them.
+func SecurityAlertPagesAnswer() []byte {
+	return []byte(`{"data": {"r0": {"vulnerabilityAlerts": {"totalCount": ` + strconv.Itoa(BusyAlertsOpen) + `,
+		"pageInfo": {"hasNextPage": false, "endCursor": "Y3Vyc29yOnYyOpHOAAAAgg=="},
+		"nodes": [` + busyAlerts(101+BusyAlertsPerPage, BusyAlertsOpen-BusyAlertsPerPage) + `]}},
+		"rateLimit": {"cost": 1}}}`)
 }
 
 // CodeScanningAnswer is GitHub's answer to a CodeScanningAlerts read of
@@ -337,9 +360,10 @@ const securityAlertsAnswer = `{
                 }
             },
             "vulnerabilityAlerts": {
-                "totalCount": 42,
+                "totalCount": 130,
                 "pageInfo": {
-                    "hasNextPage": true
+                    "hasNextPage": true,
+                    "endCursor": "busy-cursor"
                 },
                 "nodes": [
                     busy-alerts
@@ -557,16 +581,20 @@ const securityAlertsAnswer = `{
 }
 `
 
-// busyAlertsMarker stands in securityAlertsAnswer for octo-user/busy-repo's alerts, which
-// busyAlerts writes.
-const busyAlertsMarker = "busy-alerts"
+// busyAlertsMarker stands in securityAlertsAnswer for octo-user/busy-repo's alerts on its
+// first page, which busyAlerts writes, and busyCursorMarker for where its next page starts
+// (BusyAlertsCursor).
+const (
+	busyAlertsMarker = "busy-alerts"
+	busyCursorMarker = "busy-cursor"
+)
 
-// busyAlerts is the first 30 of octo-user/busy-repo's 42 open alerts, the most a read
-// lists: one advisory, raised on each service's own go.mod of a repository that holds many.
-func busyAlerts() string {
-	nodes := make([]string, 0, 30)
-	for i := range 30 {
-		nodes = append(nodes, strings.TrimSpace(fmt.Sprintf(busyAlert, 101+i, i+1)))
+// busyAlerts is n of octo-user/busy-repo's open alerts, numbered first on: one advisory,
+// raised on each service's own go.mod of a repository that holds many.
+func busyAlerts(first, n int) string {
+	nodes := make([]string, 0, n)
+	for i := range n {
+		nodes = append(nodes, strings.TrimSpace(fmt.Sprintf(busyAlert, first+i, first-100+i)))
 	}
 
 	return strings.Join(nodes, ",\n                    ")

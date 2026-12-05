@@ -16,14 +16,16 @@ query SecurityAlerts {
 fragment SecurityRepoFields on Repository {
   isArchived viewerPermission
   defaultBranchRef { target { oid } }
-  vulnerabilityAlerts(states: OPEN, first: 30) {
+  vulnerabilityAlerts(states: OPEN, first: 100) {
     totalCount
-    pageInfo { hasNextPage }
-    nodes {
-      number createdAt vulnerableManifestPath vulnerableRequirements dependencyScope
-      securityAdvisory { ghsaId summary severity permalink identifiers { type value } }
-      securityVulnerability { vulnerableVersionRange package { name ecosystem } firstPatchedVersion { identifier } }
-      dependabotUpdate { pullRequest { number state mergedAt headRefName statusCheckRollup { state } } error { errorType title } }
-    }
+    pageInfo { hasNextPage endCursor }
+    nodes { ...SecurityAlertFields }
   }
+}
+
+fragment SecurityAlertFields on RepositoryVulnerabilityAlert {
+  number createdAt vulnerableManifestPath vulnerableRequirements dependencyScope
+  securityAdvisory { ghsaId summary severity permalink identifiers { type value } }
+  securityVulnerability { vulnerableVersionRange package { name ecosystem } firstPatchedVersion { identifier } }
+  dependabotUpdate { pullRequest { number state mergedAt headRefName statusCheckRollup { state } } error { errorType title } }
 }

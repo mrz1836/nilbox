@@ -17,12 +17,16 @@ import (
 )
 
 // The scanning reads list one repository's open code scanning or secret scanning alerts
-// with one REST GET each, as many as GitHub lists on a page (scanningPerPage). They never
-// ask for a second page: GitHub's Link naming one says the list was cut (AlertList's
-// Truncated). Each GET is sent with the ETag its last answer carried, so while nothing
-// changed GitHub answers 304 Not Modified, which costs nothing.
+// with one REST GET a page, as many as GitHub lists on a page (scanningPerPage), following
+// the Link GitHub names the next page with for up to scanningPagesMax pages; one still
+// naming a next page past them leaves the list cut (AlertList's Truncated). The first GET
+// is sent with the ETag its last answer carried, so while nothing changed GitHub answers
+// 304 Not Modified, which costs nothing; a list of more than one page carries no ETag, since
+// the first page unchanged says nothing of the others, so it is read whole every time, a
+// point a page.
 const (
-	scanningPerPage = 100
+	scanningPerPage  = 100
+	scanningPagesMax = 10
 
 	codeScanningKind   = "code-scanning"
 	secretScanningKind = "secret-scanning"
@@ -63,16 +67,18 @@ func featureOffWords() []string {
 
 // AlertList is one repository's open alerts of one kind, as a scanning read lists them.
 type AlertList[T any] struct {
-	// Alerts are the open alerts, at most 100, newest first, as GitHub lists them. Never
-	// nil.
+	// Alerts are the open alerts, every page of them up to scanningPagesMax pages of a
+	// hundred, in the order GitHub lists them, newest first. Never nil.
 	Alerts []T
 
 	// ETag is the answer's ETag, which the next read of the same list sends back, "" when
-	// GitHub sent none.
+	// GitHub sent none, and for a list of more than one page: its first page unchanged says
+	// nothing of the others.
 	ETag string
 
-	// Truncated reports GitHub listing more than Alerts holds (its Link names a next
-	// page), which the read never asks for: the rest are on GitHub alone.
+	// Truncated reports GitHub listing more than Alerts holds: its Link names a next page
+	// past scanningPagesMax pages, or one the read won't follow (off the API, another
+	// list's, or without the list's own query). The rest are on GitHub alone.
 	Truncated bool
 }
 
@@ -157,13 +163,13 @@ type SecretScanningAlert struct {
 }
 
 // CodeScanningAlerts reads repository r's open code scanning alerts on its default branch,
-// at most 100, with one REST GET (one point on a 200, counted for
-// PurposeSecurityCodeScanning), sent with etag, the ETag the last answer carried (""
-// for none). While nothing changed GitHub answers 304, which costs nothing and returns
-// ErrNotModified: the last answer still holds. A repository with code scanning off is
-// ErrAlertsDisabled, and one GitHub refuses or hides the alerts of, a 404 included,
-// ErrAlertsRefused, with a *ScopeError in its chain when the token lacks a scope GitHub
-// takes the read with.
+// a hundred a page, up to scanningPagesMax pages, with one REST GET a page (one point on a
+// 200, counted for PurposeSecurityCodeScanning), the first sent with etag, the ETag the last
+// answer carried ("" for none). While nothing changed GitHub answers 304, which costs
+// nothing and returns ErrNotModified: the last answer still holds. A repository with code
+// scanning off is ErrAlertsDisabled, and one GitHub refuses or hides the alerts of, a 404
+// included, ErrAlertsRefused, with a *ScopeError in its chain when the token lacks a scope
+// GitHub takes the read with. A page after the first that fails fails the read.
 func (c *Client) CodeScanningAlerts(
 	ctx context.Context, tok Token, r repo.Name, etag string,
 ) (*AlertList[CodeScanningAlert], error) {
@@ -173,10 +179,11 @@ func (c *Client) CodeScanningAlerts(
 	return list, Redact(err, tok)
 }
 
-// SecretScanningAlerts reads repository r's open secret scanning alerts, at most 100, as
-// CodeScanningAlerts reads code scanning's (counted for PurposeSecuritySecrets), always
-// asking GitHub to leave each secret out (hide_secret=true): without it, the answer holds
-// the secret itself. A secret GitHub sends anyway is never decoded.
+// SecretScanningAlerts reads repository r's open secret scanning alerts, a hundred a page,
+// up to scanningPagesMax pages, as CodeScanningAlerts reads code scanning's (counted for
+// PurposeSecuritySecrets), always asking GitHub to leave each secret out (hide_secret=true),
+// on every page: without it, the answer holds the secret itself. A secret GitHub sends
+// anyway is never decoded.
 //
 // With no types, it lists GitHub's default list, which leaves out the generic types
 // (GenericSecretTypes). With types, it lists those types alone, named in one read as
@@ -289,8 +296,10 @@ func scanningQuery(extra url.Values) string {
 	return query.Encode()
 }
 
-// listAlerts sends one scanning read of kind's alerts on r, with query and etag, and
-// converts each alert GitHub lists with convert, which drops one it returns false for.
+// listAlerts sends a scanning read of kind's alerts on r, with query, its first page with
+// etag, following GitHub's Link to each next page it can (alertsPageAfter) for up to
+// scanningPagesMax pages, and converts each alert GitHub lists with convert, which drops
+// one it returns false for. A page that fails fails the read.
 func listAlerts[W, T any](
 	ctx context.Context, c *Client, tok Token, r repo.Name, kind, query, etag string, convert func(W) (T, bool),
 ) (*AlertList[T], error) {
@@ -300,24 +309,51 @@ func listAlerts[W, T any](
 		return nil, fmt.Errorf("read the %s alerts: %w: %q", what, repo.ErrInvalid, r.String())
 	}
 
-	path := "/repos/" + url.PathEscape(r.Owner) + "/" + url.PathEscape(r.Repo) + "/" + kind + "/alerts?" + query
+	list := "/repos/" + url.PathEscape(r.Owner) + "/" + url.PathEscape(r.Repo) + "/" + kind + "/alerts"
+	out := &AlertList[T]{Alerts: []T{}}
+	page := list + "?" + query
+	opts := []requestOption{withETag(etag)}
 
-	raw, header, err := c.do(ctx, tok, http.MethodGet, path, nil, withETag(etag))
-	if err != nil {
-		return nil, fmt.Errorf("read the %s alerts of %s: %w", what, r, scanningError(err))
+	for read := 1; ; read++ {
+		raw, header, err := c.do(ctx, tok, http.MethodGet, page, nil, opts...)
+		if err != nil {
+			return nil, fmt.Errorf("read the %s alerts of %s: %w", what, r, scanningError(err))
+		}
+
+		if err = addAlerts(out, raw, convert); err != nil {
+			return nil, fmt.Errorf("%w: decode the %s alerts of %s: %w", ErrMalformedResponse, what, r, err)
+		}
+
+		next, more := c.alertsPageAfter(list, kind, query, header)
+
+		switch {
+		case read == 1 && !more:
+			out.ETag = header.Get("ETag")
+
+			return out, nil
+		case !more:
+			return out, nil
+		case next == "" || read == scanningPagesMax:
+			out.Truncated = true
+
+			return out, nil
+		}
+
+		page, opts = next, nil
 	}
+}
 
+// addAlerts converts each alert of raw, one page of a scanning read, with convert, and adds
+// those it keeps to out. A page that isn't a list of alerts is errNullList, or the error
+// decoding it.
+func addAlerts[W, T any](out *AlertList[T], raw []byte, convert func(W) (T, bool)) error {
 	var listed []W
-	if err = json.Unmarshal(raw, &listed); err != nil {
-		return nil, fmt.Errorf("%w: decode the %s alerts of %s: %w", ErrMalformedResponse, what, r, err)
+	if err := json.Unmarshal(raw, &listed); err != nil {
+		return err
 	}
 
 	if listed == nil {
-		return nil, fmt.Errorf("%w: decode the %s alerts of %s: %w", ErrMalformedResponse, what, r, errNullList)
-	}
-
-	out := &AlertList[T]{
-		Alerts: make([]T, 0, len(listed)), ETag: header.Get("ETag"), Truncated: nextPageLink.MatchString(header.Get("Link")),
+		return errNullList
 	}
 
 	for _, w := range listed {
@@ -326,7 +362,75 @@ func listAlerts[W, T any](
 		}
 	}
 
-	return out, nil
+	return nil
+}
+
+// alertsPageAfter reads, from an answer's Link header, the next page of the scanning list
+// at path (its REST path, without base's own) of kind, read with query: more reports GitHub
+// naming one, and next is the GET that reads it, path and the link's own query, as do takes
+// it. next is "" for a link the read won't follow: one off the API (sameAPI), at a path that
+// is neither path nor GitHub's name for the same list by the repository's ID
+// (/repositories/<id>/<kind>/alerts), or whose query drops or changes a parameter of query,
+// as the open state, the page's size, or hide_secret, which keeps every secret out.
+func (c *Client) alertsPageAfter(path, kind, query string, header http.Header) (next string, more bool) {
+	m := nextPageLink.FindStringSubmatch(header.Get("Link"))
+	if m == nil {
+		return "", false
+	}
+
+	base := c.apiBase()
+
+	link, err := url.Parse(m[1])
+	if err != nil || base == nil || !sameAPI(base, link) {
+		return "", true
+	}
+
+	at, ok := strings.CutPrefix(link.EscapedPath(), basePath(base))
+	if !ok || (at != path && !isListByID(at, kind)) || !keepsQuery(query, link.RawQuery) {
+		return "", true
+	}
+
+	return path + "?" + link.RawQuery, true
+}
+
+// isListByID reports whether path is GitHub's path of a repository's list of kind's alerts
+// by the repository's ID, as a Link may name it: /repositories/<id>/<kind>/alerts.
+func isListByID(path, kind string) bool {
+	id, ok := strings.CutPrefix(path, "/repositories/")
+	if !ok {
+		return false
+	}
+
+	id, ok = strings.CutSuffix(id, "/"+kind+"/alerts")
+	if !ok || id == "" {
+		return false
+	}
+
+	_, err := strconv.ParseUint(id, 10, 64)
+
+	return err == nil
+}
+
+// keepsQuery reports whether next, a next page's query, holds every parameter of query with
+// the same values.
+func keepsQuery(query, next string) bool {
+	want, err := url.ParseQuery(query)
+	if err != nil {
+		return false
+	}
+
+	got, err := url.ParseQuery(next)
+	if err != nil {
+		return false
+	}
+
+	for key, values := range want {
+		if !slices.Equal(got[key], values) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // scanningError names what a refused scanning read's err says: the feature off

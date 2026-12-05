@@ -3,8 +3,8 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/mrz1836/nilbox/internal/repo"
+	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
 // The Security tab's Dependabot read (SecurityAlerts) asks about each repository under
@@ -24,43 +25,61 @@ import (
 //
 // A repository is one connection of at most securityAlertsMax open alerts, and each fix
 // branch one more of a single pull request; a pull request read by its number is an object,
-// no connection. GitHub prices a query at a point per hundred connections. So a query holds at most securityBatch repositories and at most
-// securityConnections connections, and a repository whose fix branches alone pass that is
-// asked about in a query of its own, which costs more. Measured in November 2026, all 99 of
-// a fleet's repositories in one such query cost 1 point. At most securityParallel queries
-// are in flight, and one GitHub gives up on as too slow is halved (sendHalving), as the
-// release queries are.
+// no connection. GitHub prices a query at a point per hundred connections, whatever each
+// one's first asks for, so a page of a hundred alerts costs what a page of thirty did. So a
+// query holds at most securityBatch repositories and at most securityConnections
+// connections, and a repository whose fix branches alone pass that is asked about in a
+// query of its own, which costs more. Measured in November 2026, all 99 of a fleet's
+// repositories in one such query cost 1 point. At most securityParallel queries are in
+// flight, and one GitHub gives up on as too slow is halved (sendHalving), as the release
+// queries are.
+//
+// A repository with more open alerts than one page holds has the rest read in page queries
+// (securitypages.go), at most securityBatch repositories a query, a connection each, until
+// none has a next page or each has had securityPagesMax pages read, its first included.
 const (
 	securityBatch         = 50
 	securityConnections   = 100
 	securityParallel      = statesParallel
-	securityAlertsMax     = 30
+	securityAlertsMax     = 100
+	securityPagesMax      = 10
 	securityRepoPrefix    = "r"
 	securityEnabledPrefix = "e"
 	securityFixPrefix     = "f"
 	securityPullPrefix    = "p"
 )
 
+// securityAlertsSelection is what the Dependabot read asks of a page of a repository's open
+// alerts, the first page and every page after it alike: how many are open, whether more
+// follow and where the next page starts, and each alert on the page.
+const securityAlertsSelection = `totalCount
+    pageInfo { hasNextPage endCursor }
+    nodes { ...SecurityAlertFields }`
+
+// securityAlertFragment is what the Dependabot read asks of each open alert: its advisory,
+// the vulnerable package and versions, the manifest that requires it, and what Dependabot
+// did about it (its pull request, with its checks' overall state, an object that adds no
+// connection, or why it couldn't open one).
+const securityAlertFragment = `
+fragment SecurityAlertFields on RepositoryVulnerabilityAlert {
+  number createdAt vulnerableManifestPath vulnerableRequirements dependencyScope
+  securityAdvisory { ghsaId summary severity permalink identifiers { type value } }
+  securityVulnerability { vulnerableVersionRange package { name ecosystem } firstPatchedVersion { identifier } }
+  dependabotUpdate { pullRequest { number state mergedAt headRefName statusCheckRollup { state } } error { errorType title } }
+}
+`
+
 // securityRepoFragment is what the Dependabot read asks of each repository, with
-// securityAlertsMax in place of its verb: whether it is archived, the viewer's access to it
-// (viewerPermission, which can be null, so a refusal of it nulls nothing else, and which
-// adds no connection), its default branch's newest commit, and its open alerts, each with
-// its advisory, the vulnerable package and versions, the manifest that requires it, and
-// what Dependabot did about it (its pull request, with its checks' overall state, an object
-// that adds no connection, or why it couldn't open one).
+// securityAlertsMax and securityAlertsSelection in place of its verbs: whether it is
+// archived, the viewer's access to it (viewerPermission, which can be null, so a refusal of
+// it nulls nothing else, and which adds no connection), its default branch's newest commit,
+// and the first page of its open alerts.
 const securityRepoFragment = `
 fragment SecurityRepoFields on Repository {
   isArchived viewerPermission
   defaultBranchRef { target { oid } }
   vulnerabilityAlerts(states: OPEN, first: %d) {
-    totalCount
-    pageInfo { hasNextPage }
-    nodes {
-      number createdAt vulnerableManifestPath vulnerableRequirements dependencyScope
-      securityAdvisory { ghsaId summary severity permalink identifiers { type value } }
-      securityVulnerability { vulnerableVersionRange package { name ecosystem } firstPatchedVersion { identifier } }
-      dependabotUpdate { pullRequest { number state mergedAt headRefName statusCheckRollup { state } } error { errorType title } }
-    }
+    %s
   }
 }
 `
@@ -112,8 +131,15 @@ const (
 
 	// AlertsNeedScope is a repository whose alerts GitHub refused for want of a scope the
 	// token lacks (INSUFFICIENT_SCOPES), which RepoAlerts.Problem names in GitHub's words:
-	// refused, but for a reason `gh auth refresh -s <scope>` mends.
+	// refused, but for a reason `gh auth refresh -s <scope>` mends. A whole query refused so,
+	// beside others GitHub answered, reads as this for each repository it asked about.
 	AlertsNeedScope AlertsRead = "needs-scope"
+
+	// AlertsFailed is a repository whose query failed for a reason not about it alone, as
+	// GitHub erring on the whole query, its rate limit, or the network, while another
+	// query of the same read went through: nothing about its alerts is known, which is never
+	// the same as none. RepoAlerts.Problem says why, in words for the user.
+	AlertsFailed AlertsRead = "failed"
 )
 
 // AlertsSetting is whether Dependabot alerts are on for a repository, as far as GitHub
@@ -150,10 +176,11 @@ type RepoAlerts struct {
 
 	// Partial reports a listed repository GitHub left part of unanswered: an error under
 	// it, as on one of its alerts or a fix branch, an alert it left null or without an
-	// advisory, which is never kept, or fewer alerts than its own count. Alerts and
-	// FixPulls hold what did come back, so a caller shows them but never takes an alert
-	// missing from them for one closed, nor a fix branch missing for one without a pull
-	// request.
+	// advisory, which is never kept, or fewer alerts than its own count; a page after the
+	// first that failed or erred; or a count that changed between pages, which can shift a
+	// page's cursor past an alert still open. Alerts and FixPulls hold what did come back,
+	// so a caller shows them but never takes an alert missing from them for one closed, nor
+	// a fix branch missing for one without a pull request.
 	Partial bool
 
 	// Enabled is whether Dependabot alerts are on, read apart from the rest, so GitHub
@@ -174,13 +201,15 @@ type RepoAlerts struct {
 	// DefaultBranchOID is the default branch's newest commit, "" for an empty repository.
 	DefaultBranchOID string
 
-	// Alerts are the open alerts GitHub listed, at most 30, in GitHub's order, each with
-	// its advisory's GHSA ID. Never nil.
+	// Alerts are the open alerts GitHub listed, every page of them up to securityPagesMax
+	// pages of a hundred, in GitHub's order, each once, with its advisory's GHSA ID. Never
+	// nil.
 	Alerts []DependabotAlert
 
-	// Open is how many open alerts GitHub counts (totalCount), and Truncated reports more
-	// open than the read lists (pageInfo.hasNextPage): the read never asks for a second
-	// page, so the rest are on GitHub alone until some of the first close.
+	// Open is how many open alerts GitHub counts (totalCount) on the first page, and
+	// Truncated reports more open than the read lists (pageInfo.hasNextPage) once it has
+	// read securityPagesMax pages, or GitHub gave a next page no cursor, or a page after the
+	// first couldn't be read (which is Partial too): the rest are on GitHub alone.
 	Open      int
 	Truncated bool
 
@@ -275,38 +304,115 @@ func PullURL(r repo.Name, number int) string {
 	return githubWebURL + "/" + url.PathEscape(r.Owner) + "/" + url.PathEscape(r.Repo) + "/pull/" + strconv.Itoa(number)
 }
 
-// SecurityAlerts reads, for each repository, Dependabot's open alerts on it, at most 30,
-// with what Dependabot did about each, whether its alerts are on, whether it is archived,
-// and its default branch's newest commit; for each fix branch fixBranches names under the
-// repository's Key, the newest pull request from that branch; and each pull request pulls
-// names by number under the repository's Key, read whatever the alerts' updates name, which
-// adds no connection. The answers are keyed by each repository's Key, and every repository
-// asked about has one, which says how its read went (RepoAlerts.Read and Partial), so a
-// repository GitHub can't resolve, won't show the alerts of, or answered in part is never
-// taken for one with fewer open; a repository named twice is asked about once. Any error but one about a single repository fails the
-// whole call, and one GitHub refused for want of a scope matches ErrScopeRefused too. The
-// repositories are asked about at most 50 to a query, and at most a hundred connections,
-// so 99 without fix branches cost two queries of a point each, at most four queries at a
-// time; every request is counted for PurposeSecurityDependabot.
+// SecurityAlerts reads, for each repository, Dependabot's open alerts on it, a hundred a
+// page, up to securityPagesMax pages, with what Dependabot did about each, whether its
+// alerts are on, whether it is archived, and its default branch's newest commit; for each
+// fix branch fixBranches names under the repository's Key, the newest pull request from
+// that branch; and each pull request pulls names by number under the repository's Key,
+// read whatever the alerts' updates name, which adds no connection. The answers are keyed
+// by each repository's Key, and every repository asked about has one, which says how its
+// read went (RepoAlerts.Read and Partial), so a repository GitHub can't resolve, won't show
+// the alerts of, or answered in part is never taken for one with fewer open; a repository
+// named twice is asked about once.
+//
+// A query that fails for a reason not about one repository leaves its repositories
+// AlertsFailed, or AlertsNeedScope when GitHub refused it for want of a scope, while the
+// other queries' answers stand, so one bad query never keeps the rest of a fleet from being
+// read; a page after the first that fails leaves its repositories Partial. The call fails
+// as a whole only when ctx ends, or when every query failed, as for GitHub down or a token
+// it refused: then its error is the first query's, and one GitHub refused for want of a
+// scope matches ErrScopeRefused too. The repositories are asked about at most 50 to a
+// query, and at most a hundred connections, so 99 without fix branches cost two queries of
+// a point each, at most four queries at a time; every request is counted for
+// PurposeSecurityDependabot.
 func (c *Client) SecurityAlerts(
 	ctx context.Context, tok Token, repos []repo.Name, fixBranches map[string][]string, pulls map[string][]int,
 ) (map[string]RepoAlerts, error) {
 	ctx = WithPurpose(ctx, PurposeSecurityDependabot)
 	asks, out := securityAsks(repos, fixBranches, pulls)
 
-	answers, err := fanOut(ctx, securityChunks(asks), securityParallel,
-		func(ctx context.Context, batch []securityAsk) (map[string]RepoAlerts, error) {
-			return sendHalving(ctx, batch, func(ctx context.Context, asks []securityAsk) (map[string]RepoAlerts, error) {
-				return c.fetchSecurityAlerts(ctx, tok, asks)
-			})
-		})
+	answers, err := c.readSecurityBatches(ctx, tok, asks)
 	if err != nil {
 		return nil, Redact(err, tok)
 	}
 
-	maps.Copy(out, answers)
+	if err = c.readAlertPages(ctx, tok, answers); err != nil {
+		return nil, Redact(err, tok)
+	}
+
+	for key, answer := range answers {
+		out[key] = answer.alerts
+	}
 
 	return out, nil
+}
+
+// securityAnswer is one repository's answer as the Dependabot read builds it: what the
+// caller gets, and where its next page of alerts starts, "" when none is to be read.
+type securityAnswer struct {
+	alerts RepoAlerts
+	cursor string
+}
+
+// readSecurityBatches sends asks in queries (securityChunks), side by side, each halved
+// when GitHub gives up on it as too slow, and returns every answer by repository key. A
+// query that fails answers each of its repositories as failedAlerts says; the call fails
+// only when ctx ends, or when every query failed, with the first query's error.
+func (c *Client) readSecurityBatches(ctx context.Context, tok Token, asks []securityAsk) (map[string]securityAnswer, error) {
+	chunks := securityChunks(asks)
+	failures := make([]error, len(chunks))
+
+	answers, err := fanOut(ctx, indexes(len(chunks)), securityParallel,
+		func(ctx context.Context, i int) (map[string]securityAnswer, error) {
+			answer, err := sendHalving(ctx, chunks[i], func(ctx context.Context, asks []securityAsk) (map[string]securityAnswer, error) {
+				return c.fetchSecurityAlerts(ctx, tok, asks)
+			})
+			if err == nil || ctx.Err() != nil {
+				return answer, err
+			}
+
+			failures[i] = err
+
+			return failedAlerts(chunks[i], Redact(err, tok)), nil
+		})
+	if err != nil {
+		return nil, err
+	}
+
+	if len(chunks) > 0 && !slices.Contains(failures, nil) {
+		return nil, failures[0]
+	}
+
+	return answers, nil
+}
+
+// indexes are 0 to n-1, in order.
+func indexes(n int) []int {
+	out := make([]int, n)
+	for i := range out {
+		out[i] = i
+	}
+
+	return out
+}
+
+// failedAlerts answers each repository of asks, whose query failed with err: AlertsNeedScope
+// when GitHub refused it for want of a scope, AlertsFailed otherwise, each with err's words.
+func failedAlerts(asks []securityAsk, err error) map[string]securityAnswer {
+	read := AlertsFailed
+	if errors.Is(err, ErrScopeRefused) {
+		read = AlertsNeedScope
+	}
+
+	out := make(map[string]securityAnswer, len(asks))
+
+	for _, ask := range asks {
+		answer := emptyRepoAlerts(ask.repo, read)
+		answer.Problem = uierr.Message(err)
+		out[ask.repo.Key()] = securityAnswer{alerts: answer}
+	}
+
+	return out
 }
 
 // securityAsk is one repository a Dependabot query asks about, with its fix branches and
@@ -399,7 +505,7 @@ func emptyRepoAlerts(r repo.Name, read AlertsRead) RepoAlerts {
 
 // fetchSecurityAlerts sends one Dependabot query and returns its answers by repository
 // key.
-func (c *Client) fetchSecurityAlerts(ctx context.Context, tok Token, asks []securityAsk) (map[string]RepoAlerts, error) {
+func (c *Client) fetchSecurityAlerts(ctx context.Context, tok Token, asks []securityAsk) (map[string]securityAnswer, error) {
 	query, err := securityAlertsQuery(asks)
 	if err != nil {
 		return nil, err
@@ -411,7 +517,7 @@ func (c *Client) fetchSecurityAlerts(ctx context.Context, tok Token, asks []secu
 		return nil, err
 	}
 
-	out := make(map[string]RepoAlerts, len(asks))
+	out := make(map[string]securityAnswer, len(asks))
 
 	for i, ask := range asks {
 		alias := batchAlias(securityRepoPrefix, i)
@@ -421,7 +527,7 @@ func (c *Client) fetchSecurityAlerts(ctx context.Context, tok Token, asks []secu
 			return nil, fmt.Errorf("%w: decode the security alerts of %s: %w", ErrMalformedResponse, ask.repo, err)
 		}
 
-		answer.Enabled = alertsSetting((*resp.Data)[batchAlias(securityEnabledPrefix, i)])
+		answer.alerts.Enabled = alertsSetting((*resp.Data)[batchAlias(securityEnabledPrefix, i)])
 		out[ask.repo.Key()] = answer
 	}
 
@@ -490,18 +596,18 @@ func alertsSetting(raw json.RawMessage) AlertsSetting {
 // it. A null answer is a repository GitHub couldn't resolve, or refused (unreadRepo); one
 // whose alerts are null is one whose alerts it refused; and a listed one with an error
 // under it, or alerts it can't keep, is Partial.
-func repoAlerts(ask securityAsk, raw json.RawMessage, errs []graphQLError) (RepoAlerts, error) {
+func repoAlerts(ask securityAsk, raw json.RawMessage, errs []graphQLError) (securityAnswer, error) {
 	if isNull(raw) {
 		read, problem := unreadRepo(errs)
 		out := emptyRepoAlerts(ask.repo, read)
 		out.Problem = problem
 
-		return out, nil
+		return securityAnswer{alerts: out}, nil
 	}
 
 	var r securityRepo
 	if err := json.Unmarshal(raw, &r); err != nil {
-		return RepoAlerts{}, err
+		return securityAnswer{}, err
 	}
 
 	// An error on the viewer's access alone leaves it unknown, and one on a pull request
@@ -514,12 +620,12 @@ func repoAlerts(ask securityAsk, raw json.RawMessage, errs []graphQLError) (Repo
 		out := emptyRepoAlerts(ask.repo, refusedRead(errs))
 		out.Problem, out.ViewerPermission = firstProblem(errs), r.ViewerPermission
 
-		return out, nil
+		return securityAnswer{alerts: out}, nil
 	}
 
 	fixes, pulls, err := askedPulls(raw, ask)
 	if err != nil {
-		return RepoAlerts{}, err
+		return securityAnswer{}, err
 	}
 
 	return listedRepoAlerts(ask, r, errs, fixes, pulls), nil
@@ -527,10 +633,11 @@ func repoAlerts(ask securityAsk, raw json.RawMessage, errs []graphQLError) (Repo
 
 // listedRepoAlerts is the answer about ask's repository, r, whose alerts GitHub listed, given
 // errs, the errors about it that say something of them, and the pull requests read beside
-// them: Partial with an error under it, or alerts it can't keep.
+// them: Partial with an error under it, or alerts it can't keep, and with the cursor of its
+// next page when GitHub has one.
 func listedRepoAlerts(
 	ask securityAsk, r securityRepo, errs []graphQLError, fixes map[string]AlertPull, pulls map[int]AlertPull,
-) RepoAlerts {
+) securityAnswer {
 	listed := r.VulnerabilityAlerts
 	alerts, dropped := listed.alerts(ask.repo)
 
@@ -549,7 +656,7 @@ func listedRepoAlerts(
 		out.DefaultBranchOID = r.DefaultBranchRef.Target.OID
 	}
 
-	return out
+	return securityAnswer{alerts: out, cursor: listed.nextCursor()}
 }
 
 // askedPulls reads, from raw, the answer about ask's repository, the pull requests it asked
@@ -741,7 +848,8 @@ func securityAlertsQuery(asks []securityAsk) (string, error) {
 	// The query's own cost, so the API budget counts it; the key is not an alias, so no
 	// repository looks it up.
 	b.WriteString("  rateLimit { cost }\n}\n")
-	fmt.Fprintf(&b, securityRepoFragment, securityAlertsMax)
+	fmt.Fprintf(&b, securityRepoFragment, securityAlertsMax, securityAlertsSelection)
+	b.WriteString(securityAlertFragment)
 
 	return b.String(), nil
 }
@@ -794,14 +902,25 @@ type securityRepo struct {
 	VulnerabilityAlerts *graphQLVulnerabilityAlerts `json:"vulnerabilityAlerts"`
 }
 
-// graphQLVulnerabilityAlerts is a repository's open alerts, a page of them, and how many
-// there are.
+// graphQLVulnerabilityAlerts is a repository's open alerts, a page of them, how many there
+// are, and where the next page starts.
 type graphQLVulnerabilityAlerts struct {
 	TotalCount int `json:"totalCount"`
 	PageInfo   struct {
-		HasNextPage bool `json:"hasNextPage"`
+		HasNextPage bool   `json:"hasNextPage"`
+		EndCursor   string `json:"endCursor"`
 	} `json:"pageInfo"`
 	Nodes []*graphQLVulnerabilityAlert `json:"nodes"`
+}
+
+// nextCursor is where the page after this one starts, "" when GitHub has none, or gave no
+// cursor for it, or one that isn't valid UTF-8, which no query could send back as it is.
+func (a *graphQLVulnerabilityAlerts) nextCursor() string {
+	if !a.PageInfo.HasNextPage || !utf8.ValidString(a.PageInfo.EndCursor) {
+		return ""
+	}
+
+	return a.PageInfo.EndCursor
 }
 
 // alerts converts the page's alerts on repository r, and counts those it drops: a null

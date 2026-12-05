@@ -67,6 +67,7 @@ func TestASweepReadsEveryRepositoryAndGroupsItsAlertsByWhatFixesThem(t *testing.
 
 	queries, _ := r.gh.sent()
 	require.Len(t, queries, 1, "eight repositories are one Dependabot query")
+	assert.Equal(t, 1, r.gh.calls.Count(callPages), "and the one with more alerts than a page, one page query")
 	assert.NotContains(t, queries[0], "pullRequests(headRefName:", "no fix was launched, so no branch is asked about")
 	assert.Equal(t, 8, r.gh.calls.Count(callCode), "each repository's code scanning")
 	assert.Equal(t, 8, r.gh.calls.Count(callSecret), "each repository's secret scanning")
@@ -123,7 +124,7 @@ func TestASweepReadsEveryRepositoryAndGroupsItsAlertsByWhatFixesThem(t *testing.
 
 	crypto := cardOf(t, view.Open, "dependabot:GHSA-j9rf-3xq2-m7vh")
 	assert.Equal(t, SeverityMedium, crypto.Severity, "GraphQL's MODERATE is medium")
-	assert.Equal(t, 30, crypto.Alerts, "the 30 alerts of one advisory on one repository, a row")
+	assert.Equal(t, githubtest.BusyAlertsOpen, crypto.Alerts, "the 130 alerts of one advisory on one repository, both pages, a row")
 	assert.Equal(t, 1, crypto.Repos)
 
 	osv := cardOf(t, view.Open, "code-scanning:osv-scanner/GO-2026-4101")
@@ -147,8 +148,8 @@ func TestASweepReadsEveryRepositoryAndGroupsItsAlertsByWhatFixesThem(t *testing.
 	assert.True(t, password.Secret.Generic, "a generic secret's card is a secret's card")
 
 	assert.Equal(t, 8, st.Repos)
-	assert.Equal(t, 40, st.Open, "3, 30, and 1 Dependabot alerts, 2 code scanning, 2 secrets, and 2 generic ones")
-	assert.Equal(t, "Dependabot alerts on 3 of 8 repositories, code scanning on 8, secret scanning on 8. 40 alerts open.",
+	assert.Equal(t, 140, st.Open, "3, 130, and 1 Dependabot alerts, 2 code scanning, 2 secrets, and 2 generic ones")
+	assert.Equal(t, "Dependabot alerts on 3 of 8 repositories, code scanning on 8, secret scanning on 8. 140 alerts open.",
 		st.Summary)
 	assert.Equal(t, "Dependabot alerts on 3 of 8 repositories, code scanning on 8, secret scanning on 8.", st.Learned,
 		"what the sweeps can read, without the alerts open")
@@ -179,14 +180,14 @@ func TestASweepReadsEveryRepositoryAndGroupsItsAlertsByWhatFixesThem(t *testing.
 	}, unkeyedScope(st.Scopes[0]), "the scope GitHub's words name, and the command that grants it")
 
 	busy := r.capOf(t, name("octo-user", "busy-repo"), ListDependabot)
-	assert.True(t, busy.truncated)
-	assert.Equal(t, 42, busy.open, "GitHub's count, past the 30 listed")
+	assert.False(t, busy.truncated, "its next page read the rest")
+	assert.Equal(t, githubtest.BusyAlertsOpen, busy.open, "GitHub's count, every one listed")
 	assert.Equal(t, CapabilityEnabled, busy.capability, "alerts listed say they are on, whatever GitHub says of the setting")
 	assert.Equal(t, CapabilityDisabled, r.capOf(t, name(acmeOrg, "other-repo"), ListDependabot).capability)
 
 	events := r.events.All()
 	require.NotEmpty(t, events)
-	assert.Equal(t, event.SecurityUpdated{Open: 40, Cards: 10, Badge: 10, New: 40}, events[len(events)-1])
+	assert.Equal(t, event.SecurityUpdated{Open: 140, Cards: 10, Badge: 10, New: 140}, events[len(events)-1])
 }
 
 func TestASecondSweepAsksOnlyWhatChangedAndCountsNoAlertTwice(t *testing.T) {
@@ -211,7 +212,7 @@ func TestASecondSweepAsksOnlyWhatChangedAndCountsNoAlertTwice(t *testing.T) {
 	assert.Len(t, generic, 8, "the generic secrets are read once a day")
 
 	events := r.events.All()
-	assert.Equal(t, event.SecurityUpdated{Open: 40, Cards: 10, Badge: 10}, events[len(events)-1],
+	assert.Equal(t, event.SecurityUpdated{Open: 140, Cards: 10, Badge: 10}, events[len(events)-1],
 		"a 304 keeps every alert, none new and none closed")
 
 	r.clock.Advance(GenericEvery)
