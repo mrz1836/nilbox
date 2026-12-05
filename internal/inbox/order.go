@@ -118,10 +118,11 @@ type refreshInFlight struct {
 // supersedes reports whether a fetch that started after w already stored what w would:
 // the item's card for an item's own refresh, which a whole refresh, a watch pass, a
 // routine's test, or another service's read of its state supersedes (stated); its file
-// check for a file check. A merge's unlisting is never superseded. The caller holds mu.
+// check for a file check. A merge's unlisting, and the user's change of a draft, are never
+// superseded. The caller holds mu.
 func (o *writeOrder) supersedes(w itemWrite) bool {
 	switch {
-	case w.unlist:
+	case w.unlist, w.draft != nil:
 		return false
 	case w.update != nil:
 		return o.refreshed[w.id] > w.seq || o.stated[w.id] > w.seq
@@ -138,9 +139,9 @@ type stateWrite struct {
 	closedAt time.Time
 }
 
-// itemWrite is what one item's own refresh, a check of its files, a merge, or a state a
-// read stored outside an item write stores: exactly one of update, files, unlist, and
-// noted is set.
+// itemWrite is what one item's own refresh, a check of its files, a merge, a state a read
+// stored outside an item write, or the user's change of a draft stores: exactly one of
+// update, files, unlist, noted, and draft is set.
 type itemWrite struct {
 	// id is the item's id, and seq the number its fetch took.
 	id  int64
@@ -160,6 +161,10 @@ type itemWrite struct {
 	// noted is a state a read stored outside an item write, applied again by a whole
 	// refresh only.
 	noted *stateWrite
+
+	// draft is what the user's own change of the pull request's draft left it: a draft, or
+	// one marked ready for review.
+	draft *bool
 }
 
 // itemUpdate is what an item's own refresh read: the account the item is stored for, by
@@ -265,6 +270,11 @@ func (s *Service) storeItem(ctx context.Context, w itemWrite) (applied, error) {
 		r.replays = append(r.replays, w)
 	}
 
+	if w.draft != nil {
+		// An item's own refresh that started before the change would store the draft as it was.
+		s.order.noteStated([]int64{w.id}, w.seq)
+	}
+
 	did.stored = true
 
 	return did, nil
@@ -283,6 +293,8 @@ func (s *Service) applyItemWrite(ctx context.Context, tx *sql.Tx, w itemWrite, f
 		return applied{}, upsertFiles(ctx, s.q.WithTx(tx), *w.files)
 	case w.noted != nil:
 		return applied{}, setItemState(ctx, s.q.WithTx(tx), *w.noted)
+	case w.draft != nil:
+		return applied{}, s.q.WithTx(tx).SetDraft(ctx, queries.SetDraftParams{IsDraft: *w.draft, ID: w.id})
 	}
 
 	u, it := w.update, w.update.update.Item

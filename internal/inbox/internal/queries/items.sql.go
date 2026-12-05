@@ -2042,6 +2042,22 @@ func (q *Queries) RejoinReview(ctx context.Context, arg RejoinReviewParams) erro
 	return err
 }
 
+const setDraft = `-- name: SetDraft :exec
+UPDATE items SET is_draft = ?1 WHERE id = ?2
+`
+
+type SetDraftParams struct {
+	IsDraft bool
+	ID      int64
+}
+
+// SetDraft records the pull request with id a draft, or marked ready for review, as the
+// user's own change of it left it, so its card says so before the next read.
+func (q *Queries) SetDraft(ctx context.Context, arg SetDraftParams) error {
+	_, err := q.db.ExecContext(ctx, setDraft, arg.IsDraft, arg.ID)
+	return err
+}
+
 const unlistItem = `-- name: UnlistItem :exec
 UPDATE items SET
     reason_review_requested = 0, reason_authored = 0, reason_assigned = 0, reason_reviewed = 0, reason_pushed = 0,

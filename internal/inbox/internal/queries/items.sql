@@ -646,6 +646,11 @@ WHERE account_id = sqlc.arg(account_id)
 UPDATE items SET seen_activity_at = NULL
 WHERE account_id = ? AND id = ? AND seen_activity_at IS NOT NULL;
 
+-- name: SetDraft :exec
+-- SetDraft records the pull request with id a draft, or marked ready for review, as the
+-- user's own change of it left it, so its card says so before the next read.
+UPDATE items SET is_draft = sqlc.arg(is_draft) WHERE id = sqlc.arg(id);
+
 -- name: KeepSeen :execrows
 -- KeepSeen keeps the item with id read through a write of the app's own on GitHub, a fix
 -- pass's comment or its edit of the description, whose activity GitHub stamps no later than

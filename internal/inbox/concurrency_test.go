@@ -315,6 +315,28 @@ func TestARefreshDoesNotBringBackAnItemMergedWhileItFetched(t *testing.T) {
 	assert.Equal(t, "2026-01-10T12:10:00Z", got.snap.LastRefreshedAt, "the refresh stored the rest")
 }
 
+func TestARefreshDoesNotUndoADraftChangedWhileItFetched(t *testing.T) {
+	t.Parallel()
+
+	h, id := itemHarness(t)
+	c := h.gated()
+
+	// The refresh's inbox query was sent before the change, so it still reads #1 ready.
+	refresh := refreshUntilGate(t, h, c)
+
+	snap, err := NewActor(h.svc).Act(bounded(t), id, func(context.Context, github.Token, PullTarget) (Acted, error) {
+		return Acted{DraftChanged: true, Draft: true}, nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []int{1}, draftNumbers(snap))
+
+	c.inboxGate.release()
+
+	got := await(t, refresh)
+	require.NoError(t, got.err)
+	assert.Equal(t, []int{1}, draftNumbers(got.snap), "the change stands over the refresh that read before it")
+}
+
 func TestARefreshKeepsWhatAnItemRefreshStoredWhileItFetched(t *testing.T) {
 	t.Parallel()
 

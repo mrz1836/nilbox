@@ -49,7 +49,7 @@ export interface ActRequest {
 /**
  * Action is something the review sheet can do with a pull request.
  */
-export type Action = "" | "approve" | "approve_merge" | "approve_auto_merge" | "merge_now" | "auto_merge" | "merge_bypass" | "request_changes" | "comment" | "update_branch" | "rebase_bot" | "close" | "approve_runs" | "rerequest_review";
+export type Action = "" | "approve" | "approve_merge" | "approve_auto_merge" | "merge_now" | "auto_merge" | "merge_bypass" | "request_changes" | "comment" | "update_branch" | "rebase_bot" | "close" | "approve_runs" | "rerequest_review" | "mark_ready" | "convert_to_draft";
 
 /**
  * The values of Action, by the names of their Go constants.
@@ -133,6 +133,19 @@ export const Action = {
      * review replaces the standing one), sends no text, and is never the sheet's button.
      */
     ActionRerequestReview: "rerequest_review",
+
+    /**
+     * ActionMarkReady marks a draft ready for review, so it can merge once its checks and
+     * reviews allow, and GitHub asks the reviewers its rules name. It is the button of the
+     * user's own draft.
+     */
+    ActionMarkReady: "mark_ready",
+
+    /**
+     * ActionConvertToDraft turns a pull request back into a draft, which can't merge until
+     * it is marked ready again. It is never the sheet's button.
+     */
+    ActionConvertToDraft: "convert_to_draft",
 } as const;
 
 /**
@@ -488,7 +501,7 @@ export interface Offer {
 /**
  * Outcome is what an action came to.
  */
-export type Outcome = "reviewed" | "merged" | "auto_merge" | "approved_not_merged" | "commented_not_merged" | "closed" | "commented_not_closed" | "branch_updating" | "asked_bot" | "runs_approved" | "runs_on_github" | "pushed_since" | "review_rerequested";
+export type Outcome = "reviewed" | "merged" | "auto_merge" | "approved_not_merged" | "commented_not_merged" | "closed" | "commented_not_closed" | "branch_updating" | "asked_bot" | "runs_approved" | "runs_on_github" | "pushed_since" | "review_rerequested" | "marked_ready" | "converted_to_draft" | "commented_not_changed";
 
 /**
  * The values of Outcome, by the names of their Go constants.
@@ -570,6 +583,20 @@ export const Outcome = {
      * them by name, and is back in the Review requested list.
      */
     OutcomeReviewRerequested: "review_rerequested",
+
+    /**
+     * OutcomeMarkedReady is a draft marked ready for review, and OutcomeConvertedToDraft a
+     * pull request turned back into a draft, each with the user's comment posted first or
+     * not.
+     */
+    OutcomeMarkedReady: "marked_ready",
+    OutcomeConvertedToDraft: "converted_to_draft",
+
+    /**
+     * OutcomeCommentedNotChanged is the comment a change of the draft posted first, which
+     * GitHub took, and the change, which failed; Reason says why.
+     */
+    OutcomeCommentedNotChanged: "commented_not_changed",
 } as const;
 
 /**

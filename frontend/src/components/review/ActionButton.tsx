@@ -39,12 +39,15 @@ const noExtra: readonly MenuItem[] = []
 const anyFromButton = () => false
 
 // menuOnly reports an action that runs only when picked from the menu, on purpose: a pull
-// request's close, approving its held workflow runs, which the sheet's bar offers too, and
-// asking for the user's review again, which the strip of what came since offers too.
-// Picking it runs it (a close asks first), so it is never the button, never the action the
-// sheet keeps chosen, never run by ⌘↩, and never counts as something to do.
+// request's close, its conversion back to a draft, approving its held workflow runs, which
+// the sheet's bar offers too, and asking for the user's review again, which the strip of
+// what came since offers too. Picking it runs it (a close asks first), so it is never the
+// button, never the action the sheet keeps chosen, never run by ⌘↩, and never counts as
+// something to do.
 export function menuOnly(action: string): boolean {
-  return action === 'close' || action === 'approve_runs' || action === 'rerequest_review'
+  return (
+    action === 'close' || action === 'convert_to_draft' || action === 'approve_runs' || action === 'rerequest_review'
+  )
 }
 
 // ActionButton is a sheet's split button: the action it runs, labelled with exactly what

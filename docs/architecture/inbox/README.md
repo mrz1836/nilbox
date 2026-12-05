@@ -80,7 +80,8 @@ one transaction): who GitHub answered the pull request asks now (`setReviewReque
 edit, which asks others, is recorded at once too, but only its answer (`Acted.RequestsEdited`,
 `recordRequests`, one transaction): who GitHub answered the pull request asks after the edit's last
 step (`setReviewRequests`), and nothing else, so it stays in whatever list it was in; two tries of
-one edit keep the later answer (`Acted.with`). A pull request pushed to since that asks the user by
+one edit keep the later answer (`Acted.with`). A draft changed is an ordered item write
+(`Acted.DraftChanged`, `SetDraft`), never superseded, replayed over a refresh in flight. A pull request pushed to since that asks the user by
 name again, as the details last read it (`review_users`), whoever asked, is
 `Details.ReviewRequestedAgain`, and its card says **Review re-requested** in place of **Re-review**:
 at once after the user's own re-request, and through a refresh whose search trails it, which lists

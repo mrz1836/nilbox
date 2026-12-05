@@ -56,7 +56,7 @@ import {
   snapshot,
 } from '../test/fixtures'
 import { emit, listening, platform, send } from '../test/platform'
-import { InboxView, type Reveal } from './InboxView'
+import { InboxView, resultTone, type Reveal } from './InboxView'
 
 vi.mock('../platform', () => import('../test/platform').then((fake) => fake.platform))
 
@@ -4134,5 +4134,13 @@ describe('InboxView’s Pinned group', () => {
       const next = await screen.findByRole('dialog', { name: 'Crash on start' })
       expect(within(next).getByText('1 of 1 in Pinned'), 'the next pinned card, not the list’s').toBeInTheDocument()
     })
+  })
+})
+
+describe('resultTone', () => {
+  it('warns of a comment GitHub took and a change of the draft it didn’t make', () => {
+    expect(resultTone(reviewResult({ outcome: 'commented_not_changed' }))).toBe('warning')
+    expect(resultTone(reviewResult({ outcome: 'marked_ready' }))).toBe('success')
+    expect(resultTone(reviewResult({ outcome: 'converted_to_draft' }))).toBe('success')
   })
 })

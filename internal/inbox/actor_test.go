@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -77,6 +78,41 @@ func TestActRecordsAClose(t *testing.T) {
 	assert.Equal(t, []int{2}, numbers(snap.ReviewRequested), "a close takes it out of every list at once")
 	assert.Empty(t, snap.Yours.Items)
 	assert.Equal(t, [3]bool{false, false, false}, h.reasons(t, 1))
+}
+
+// draftNumbers are the numbers of the pull requests the snapshot's lists hold as drafts.
+func draftNumbers(s Snapshot) []int {
+	out := []int{}
+
+	for _, l := range s.Lists() {
+		for _, it := range l.Items {
+			if it.IsDraft && !slices.Contains(out, it.Number) {
+				out = append(out, it.Number)
+			}
+		}
+	}
+
+	return out
+}
+
+func TestActRecordsAChangeOfTheDraftAtOnce(t *testing.T) {
+	t.Parallel()
+
+	h, id := itemHarness(t)
+	draft := func(to bool) func(context.Context, github.Token, PullTarget) (Acted, error) {
+		return func(context.Context, github.Token, PullTarget) (Acted, error) {
+			return Acted{DraftChanged: true, Draft: to}, nil
+		}
+	}
+
+	snap, err := NewActor(h.svc).Act(t.Context(), id, draft(true))
+	require.NoError(t, err)
+	assert.Equal(t, []int{1}, draftNumbers(snap), "converted to a draft, its card says so at once")
+	assert.Equal(t, [3]bool{true, false, true}, h.reasons(t, 1), "in the lists it was in")
+
+	snap, err = NewActor(h.svc).Act(t.Context(), id, draft(false))
+	require.NoError(t, err)
+	assert.Empty(t, draftNumbers(snap), "marked ready, its card says so at once")
 }
 
 func TestActKeepsWhatGitHubDidWhenAStepFails(t *testing.T) {
