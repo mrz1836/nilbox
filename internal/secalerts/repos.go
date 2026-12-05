@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -83,12 +84,23 @@ func (s *Service) readSet(ctx context.Context) (set []member, rules reporules.Ru
 
 		listErr, clones = fmt.Errorf("list the clones: %w", err), Clones{}
 	} else {
-		s.mu.Lock()
-		s.dirs = clones.Dirs
-		s.mu.Unlock()
+		s.keepDirs(clones.Dirs)
 	}
 
 	return repoSet(clones.Repos, rules), rules, clones.Complete, listErr, nil
+}
+
+// keepDirs keeps dirs as where each clone is, which the next view is built from (s.gen)
+// when they changed.
+func (s *Service) keepDirs(dirs map[string]CloneDir) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if !maps.Equal(s.dirs, dirs) {
+		s.gen++
+	}
+
+	s.dirs = dirs
 }
 
 // resync follows a change of the pinned and muted repositories at once, asking GitHub

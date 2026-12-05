@@ -23,7 +23,7 @@ import (
 )
 
 // The engine's cycle time: one cycle of 20 routines over 500 watched pull requests, as
-// docs/performance.md records it. The cycle is the engine's own: the routines and the
+// docs/performance/autopilot.md records it. The cycle is the engine's own: the routines and the
 // ledger read from a real database, the items' facts handed over ready (the inbox's read of
 // them is its own, measured apart), every routine decided on every item, and what changed
 // written. The routines are the template gallery's, in Dry run, so the first cycle records
@@ -236,7 +236,7 @@ func benchRoutines(b testing.TB, n int) []spec.Spec {
 
 // BenchmarkEngineCycle runs the steady cycle of 20 routines over 500 pull requests, the
 // one each tick runs once every occurrence is recorded: the target is under 20 ms
-// (docs/performance.md, The engine's cycle).
+// (docs/performance/autopilot.md, The engine's cycle).
 func BenchmarkEngineCycle(b *testing.B) {
 	e := benchEngine(b, true)
 	ctx := b.Context()

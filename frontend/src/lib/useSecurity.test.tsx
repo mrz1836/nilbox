@@ -72,6 +72,91 @@ describe('useSecurity', () => {
     expect(platform.securityStatus, 'the sweep is as it was').toHaveBeenCalledTimes(statuses)
   })
 
+  it('asks for the cards again only if they changed since the view it holds, and keeps it when not', async () => {
+    const { result } = renderHook(() => useSecurity(true))
+
+    await waitFor(() => {
+      expect(result.current.view?.badge).toBe(1)
+    })
+
+    const held = result.current.view
+    const version = held?.version ?? ''
+
+    platform.securityCardsIfChanged.mockResolvedValue({ version, view: null })
+    send('inbox:updated')
+
+    await waitFor(() => {
+      expect(platform.securityCardsIfChanged).toHaveBeenCalledExactlyOnceWith(version)
+    })
+    expect(result.current.view, 'nothing changed, so the view is the one it held').toBe(held)
+
+    const changed = securityView({ badge: 5, version: 'fedcba9876543210' })
+    platform.securityCardsIfChanged.mockResolvedValue({ version: changed.version, view: changed })
+    send('sessions:updated')
+
+    await waitFor(() => {
+      expect(result.current.view?.badge).toBe(5)
+    })
+    expect(platform.securityCardsIfChanged).toHaveBeenLastCalledWith(version)
+  })
+
+  it('shows no answer a later read, or a view given since, replaced', async () => {
+    const { result } = renderHook(() => useSecurity(true))
+
+    await waitFor(() => {
+      expect(result.current.view?.badge).toBe(1)
+    })
+
+    const slow = deferred<{ version: string; view: ReturnType<typeof securityView> | null }>()
+    platform.securityCardsIfChanged.mockReturnValueOnce(slow.promise)
+    send('autopilot:updated')
+
+    act(() => {
+      result.current.setView(securityView({ badge: 7 }))
+    })
+
+    await act(async () => {
+      slow.resolve({ version: 'old', view: securityView({ badge: 3 }) })
+      await slow.promise
+    })
+
+    expect(result.current.view?.badge, 'the triage’s view stands').toBe(7)
+  })
+
+  it('reads the whole view again while the one it holds has no version', async () => {
+    platform.securityCards.mockResolvedValue(securityView({ version: '' }))
+    const { result } = renderHook(() => useSecurity(true))
+
+    await waitFor(() => {
+      expect(result.current.view).not.toBeNull()
+    })
+
+    const reads = platform.securityCards.mock.calls.length
+    send('inbox:updated')
+
+    await waitFor(() => {
+      expect(platform.securityCards).toHaveBeenCalledTimes(reads + 1)
+    })
+    expect(platform.securityCardsIfChanged).not.toHaveBeenCalled()
+  })
+
+  it('logs a read of the cards that failed, keeping the view it holds', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { result } = renderHook(() => useSecurity(true))
+
+    await waitFor(() => {
+      expect(result.current.view?.badge).toBe(1)
+    })
+
+    platform.securityCardsIfChanged.mockRejectedValue(new Error('the app quit'))
+    send('inbox:updated')
+
+    await waitFor(() => {
+      expect(logged).toHaveBeenCalledWith('could not read the Security tab', expect.any(Error))
+    })
+    expect(result.current.view?.badge).toBe(1)
+  })
+
   it('hears neither the inbox, the sessions, nor Autopilot while off', () => {
     renderHook(() => useSecurity(false))
 

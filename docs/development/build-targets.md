@@ -13,11 +13,11 @@
 | `magex app:bindingsCheck` | Regenerates the bindings into a temporary directory and fails on any drift, or on such a type |
 | `magex app:lint` | Lints the desktop-tagged Go code (the desktop shell and the frontend embed), as a release builds it and again with [the inspector](inspector.md) |
 | `magex app:test` | Runs the desktop-tagged tests, which run the desktop runtime itself (a bound method's error reaching the window worded), as a release builds it and again with [the inspector](inspector.md); `magex test` builds without the tag |
-| `magex app:dev` | Runs the app against the Vite dev server with hot reload; `magex app:dev fresh=true` runs it on a fresh [sandbox](#a-sandbox-on-fresh-data) data folder, so the [first-run setup](../guide/first-run-setup.md) shows |
+| `magex app:dev` | Runs the app against the Vite dev server with hot reload; `magex app:dev fresh=true` runs it on a fresh [sandbox](#a-sandbox-on-fresh-data) data folder, so the [first-run setup](../guide/first-run-setup.md) shows, or, with `inbox=`, `alerts=`, or `repos=` too, on sample data, offline |
 | `magex app:build` | Builds the production bundle from source, [Nilbox Dev](#nilbox-dev-a-build-from-source), as `bin/Nilbox Dev.app`, and signs it ad hoc for local use |
 | `magex app:open` | Opens `bin/Nilbox Dev.app` as it is, building it first when it is missing; a running copy is only brought to the front |
 | `magex app:run` | Builds `bin/Nilbox Dev.app`, quits the Nilbox Dev already running, and opens the fresh build: the one command after a change |
-| `magex app:fresh` | Opens `bin/Nilbox Dev.app` on a fresh [sandbox](#a-sandbox-on-fresh-data) data folder, your prompts and launch defaults copied in, leaving your own data as it is; `magex app:run` goes back to it |
+| `magex app:fresh [inbox=<n>] [alerts=<n>] [repos=<n>]` | Opens `bin/Nilbox Dev.app` on a fresh [sandbox](#a-sandbox-on-fresh-data) data folder, your prompts and launch defaults copied in, leaving your own data as it is; `magex app:run` goes back to it; with sizes, on sample data, offline |
 | `magex app:reset` | [Starts Nilbox Dev over](../guide/starting-over.md) on your own data, which the release shares: quits it, asks for the reset, and opens it again, which carries the reset out |
 | `magex app:check` | Runs `app:bindingsCheck`, `app:lint`, `app:test`, and `app:build` |
 | `magex inspect:<command>` | Looks inside a running build from source through [the inspector](inspector.md) it carries: its log, events, page console, your trail of clicks, the live database, the window's page, and a picture of the window |
@@ -33,6 +33,7 @@
 | `magex measure:refresh [searches=5]` | Five live, read-only inbox refreshes and the API budget they imply; with `searches`, each also reads that many routine searches over your account, and the report adds the watch passes |
 | `magex measure:launch [agent=codex]` | One real launch in iTerm2, timed until the agent runs in the clone; `agent` picks the coding agent, `claude` (the default) or `codex`, and any other name fails before anything launches |
 | `magex measure:size` | The size of the app binary and the bundle, `bin/Nilbox Dev.app` |
+| `magex measure:render [data=<folder>] [view=inbox\|security] [runs=<n>]` | Times what you feel in the window of a running build from source, through [the inspector](inspector.md): the inbox's and the Security tab's opens, list tabs, filter, scroll, and Refresh or Check now; prints each number's median over `runs` (5) runs ([Timing the window](#timing-the-window)) |
 | `magex measure:all` | Every measurement: size, startup, refresh, and launch, in that order |
 | `magex autopilot:evals [runs=<n>] [case=<glob>] [model=<model>] [budget=<dollars>]` | Runs the eval suite (`internal/describeit/evals`) of the plugin [Describe it](../guide/autopilot/your-own-claude-code.md) installs in your own Claude Code, against this build's plugin: Claude Code's `claude plugin eval` in a temporary folder, the plugin's tools answering from the suite's mocks, so nothing reaches your data, its spend capped at $5 unless `budget` says; run it by hand after the catalog or the skill's words change, since the gate never does |
 
@@ -51,6 +52,31 @@ magex format:fix && magex lint && magex test:race && go-pre-commit run --all-fil
 magex frontend:gate
 magex db:check
 magex app:check
+```
+
+## Timing the window
+
+`magex measure:render` times what you feel in the window of a running build from source,
+through [the inspector](inspector.md). Each run reloads the window's page, then times, on the
+Security tab, its first open (its code loaded on the way), its open again from the inbox, its
+list turned to Snoozed and back, its order changed and back, a filter typed and cleared, a
+scroll to the end, the card with the most rows unfolded, and Check now; and on the inbox, its
+open, its biggest list turned to Snoozed and back, a filter typed and cleared, a scroll to the
+end, and Refresh. Each step puts back what it changed. An action is timed from just before it
+to the frame that has painted what it does; a scroll, Check now, and Refresh also report the
+gaps between the frames drawn meanwhile (the median, the 95th percentile, the longest, and how
+many are over 50 ms). It prints `render.<view>.<number>=<value>` lines, each the median over
+the runs, and the doc comment of `Measure.Render` (`magefiles/render.go`) names every number.
+`view=` times one view alone; `measure:all` doesn't run it.
+
+Time the bundle (`app:run`, `app:fresh`), not `app:dev`, whose React is the development build,
+and keep its window in front and uncovered: a hidden window draws no frames to time. On a
+sandbox with sample data (`magex app:fresh inbox=300 alerts=500`, then `data=` its folder),
+nothing reads GitHub; on your own data, Refresh and Check now do.
+
+```bash
+magex measure:render data=<the sandbox's folder>
+magex measure:render view=security runs=3
 ```
 
 ## Signing
@@ -127,3 +153,14 @@ chip beside the logo marks the window, so the sandbox is never mistaken for your
 `magex app:run` goes back to your own data. `magex app:dev fresh=true` does the same with hot
 reload, for building the setup itself; banners show as unavailable there, as in any
 development run.
+
+Given `inbox=`, `alerts=`, or `repos=`, either opens the sandbox on sample data, offline, from
+every start on: an inbox of `inbox` made-up items (up to 300), and the Security tab's sample
+alerts, `alerts` open in all over `repos` more repositories, the setup finished and **Security
+alerts (beta)** on, nothing reaching GitHub ([sample mode](inspector.md)). It is how the app is
+tried, timed ([Timing the window](#timing-the-window)), and profiled at scale:
+
+```bash
+magex app:fresh inbox=300 alerts=500
+magex app:dev fresh=true inbox=300 alerts=2000
+```

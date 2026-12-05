@@ -6,6 +6,16 @@ SELECT repo_owner, repo_name, list, capability, checked_at, etag, read, read_at,
 FROM security_repo_caps
 ORDER BY repo_owner, repo_name, list;
 
+-- name: ListViewCaps :many
+-- ListViewCaps returns what the Security tab's view reads of every repository's lists: how
+-- each read went and what it learned of the list there, whether the repository is cloned,
+-- and, on its Dependabot row, the viewer's access, its default branch's newest commit, and
+-- whether it is archived; never when a list was read, which every sweep moves.
+SELECT repo_owner, repo_name, list, capability, read, problem, truncated, cloned, viewer_permission, default_oid,
+    archived
+FROM security_repo_caps
+ORDER BY repo_owner, repo_name, list;
+
 -- name: EnsureCap :exec
 -- EnsureCap gives a repository the sweep reads its row for a list, unread, or keeps the one
 -- it has, and records whether it is cloned.

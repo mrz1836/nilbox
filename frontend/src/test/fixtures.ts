@@ -1962,7 +1962,6 @@ export function securityAlert(overrides: Partial<SecurityAlert> = {}): SecurityA
     createdAt: '2026-11-20T09:00:00Z',
     updatedAt: '',
     firstSeenAt: '2026-11-20T09:05:00Z',
-    lastSeenAt: '2026-11-28T09:05:00Z',
     snoozedUntil: '',
     dismissedAt: '',
     manifestPath: 'go.mod',
@@ -2065,6 +2064,7 @@ export function securityView(overrides: Partial<SecurityView> = {}): SecurityVie
 // securityLists is securityView without its shown lists.
 function securityLists(overrides: Partial<SecurityView>): Omit<SecurityView, 'shown'> {
   return {
+    version: '0123456789abcdef',
     enabled: true,
     open: [securityCard()],
     snoozed: [
@@ -2303,6 +2303,462 @@ export function securityChip(overrides: Partial<SecurityChipInfo> = {}): Securit
 // with chips, the Security tab on.
 export function securityRelated(id = 1, chips = [securityChip()]): SecurityRelated {
   return { enabled: true, pulls: [{ itemId: id, repo: 'acme-org/example-repo', number: 12, chips }] }
+}
+
+// The bulk Security tab: hundreds of cards, as a sweep of an account spanning many
+// repositories finds them, for the tab's render profile (App.security.renders.test.tsx).
+
+// bulkNow is the tests' fixed time (test/clock's FIXED_NOW), which the bulk cards' times
+// count back from.
+const bulkNow = Date.parse('2026-06-15T12:00:00Z')
+
+// bulkAgo is the time minutes before bulkNow, as Go writes it.
+function bulkAgo(minutes: number): string {
+  return new Date(bulkNow - minutes * 60_000).toISOString().replace('.000Z', 'Z')
+}
+
+// bulkPick is list's item at i, starting over past its end.
+function bulkPick<T>(list: readonly T[], i: number): T {
+  const picked = list[i % list.length]
+
+  if (picked === undefined) {
+    throw new Error('bulkPick: an empty list')
+  }
+
+  return picked
+}
+
+// bulkOwners and bulkRepoNames make the 80 repositories the bulk cards' rows spread over:
+// each name under each owner.
+const bulkOwners = ['acme-org', 'octo-user']
+const bulkRepoNames = (
+  'api web billing auth search mobile docs infra payments gateway notifier scheduler ledger reports catalog ' +
+  'checkout inventory accounts analytics admin cli sdk worker queue cache proxy metrics exporter importer ' +
+  'uploader mailer pricing orders shipping profiles tokens webhooks dashboard console portal'
+).split(' ')
+
+// bulkRepo is the repository of card i's row j: card after card, the rows spread over every
+// repository, and each of a card's rows (at most four) is on a repository of its own.
+function bulkRepo(i: number, j: number): { owner: string; name: string } {
+  const k = (i * 7 + j * 13) % (bulkOwners.length * bulkRepoNames.length)
+
+  return { owner: bulkPick(bulkOwners, k), name: bulkPick(bulkRepoNames, Math.floor(k / bulkOwners.length)) }
+}
+
+// BulkPackage is a package a bulk Dependabot card's advisory covers: its ecosystem, the
+// manifest that requires it, the version required, and the one that fixes it.
+interface BulkPackage {
+  name: string
+  ecosystem: string
+  manifest: string
+  version: string
+  patched: string
+}
+
+const bulkPackages: readonly BulkPackage[] = [
+  { name: 'golang.org/x/net', ecosystem: 'GO', manifest: 'go.mod', version: '0.30.0', patched: '0.33.0' },
+  { name: 'golang.org/x/crypto', ecosystem: 'GO', manifest: 'go.mod', version: '0.28.0', patched: '0.31.0' },
+  { name: 'github.com/golang-jwt/jwt/v5', ecosystem: 'GO', manifest: 'go.mod', version: '5.2.1', patched: '5.2.2' },
+  { name: 'google.golang.org/grpc', ecosystem: 'GO', manifest: 'go.mod', version: '1.64.0', patched: '1.64.1' },
+  { name: 'lodash', ecosystem: 'NPM', manifest: 'package-lock.json', version: '4.17.20', patched: '4.17.21' },
+  { name: 'axios', ecosystem: 'NPM', manifest: 'package-lock.json', version: '1.7.2', patched: '1.7.4' },
+  { name: 'express', ecosystem: 'NPM', manifest: 'package-lock.json', version: '4.19.1', patched: '4.20.0' },
+  { name: 'cross-spawn', ecosystem: 'NPM', manifest: 'package-lock.json', version: '7.0.3', patched: '7.0.5' },
+  { name: 'semver', ecosystem: 'NPM', manifest: 'package-lock.json', version: '7.5.1', patched: '7.5.2' },
+  { name: 'ws', ecosystem: 'NPM', manifest: 'package-lock.json', version: '8.17.0', patched: '8.17.1' },
+  { name: 'undici', ecosystem: 'NPM', manifest: 'package-lock.json', version: '6.11.0', patched: '6.11.1' },
+  { name: 'vite', ecosystem: 'NPM', manifest: 'web/package-lock.json', version: '5.4.5', patched: '5.4.6' },
+  { name: 'requests', ecosystem: 'PIP', manifest: 'requirements.txt', version: '2.31.0', patched: '2.32.0' },
+  { name: 'urllib3', ecosystem: 'PIP', manifest: 'requirements.txt', version: '2.2.1', patched: '2.2.2' },
+  { name: 'jinja2', ecosystem: 'PIP', manifest: 'requirements.txt', version: '3.1.3', patched: '3.1.4' },
+  { name: 'rack', ecosystem: 'RUBYGEMS', manifest: 'Gemfile.lock', version: '3.0.9', patched: '3.0.11' },
+  { name: 'nokogiri', ecosystem: 'RUBYGEMS', manifest: 'Gemfile.lock', version: '1.16.2', patched: '1.16.5' },
+]
+
+// bulkProblems are what the bulk advisories say of their packages.
+const bulkProblems = [
+  'excessive memory use in an HTTP/2 server',
+  'denial of service through crafted input',
+  'improper input validation',
+  'regular expression denial of service',
+  'server-side request forgery',
+  'path traversal when serving files',
+  'authorization bypass through a misused callback',
+  'open redirect from a malformed URL',
+  'credentials leaked on a cross-origin redirect',
+  'prototype pollution',
+  'uncontrolled resource consumption',
+]
+
+// bulkRules are the code scanning rules of the bulk cards, each run by each of bulkTools,
+// with the file each is found in.
+const bulkRules = [
+  { id: 'go/clear-text-logging', name: 'Clear-text logging of sensitive information', file: 'server/log.go' },
+  { id: 'go/sql-injection', name: 'Database query built from user-controlled sources', file: 'store/query.go' },
+  { id: 'go/path-injection', name: 'Uncontrolled data used in path expression', file: 'files/open.go' },
+  { id: 'go/request-forgery', name: 'Uncontrolled data used in network request', file: 'client/fetch.go' },
+  { id: 'go/incorrect-integer-conversion', name: 'Incorrect conversion between integer types', file: 'size.go' },
+  { id: 'js/xss', name: 'Client-side cross-site scripting', file: 'web/src/components/Preview.tsx' },
+  { id: 'js/prototype-pollution-utility', name: 'Prototype-polluting function', file: 'web/src/lib/merge.ts' },
+  { id: 'js/insecure-randomness', name: 'Insecure randomness', file: 'web/src/lib/token.ts' },
+  { id: 'js/missing-rate-limiting', name: 'Missing rate limiting', file: 'server/routes.js' },
+  { id: 'py/path-injection', name: 'Uncontrolled data used in path expression', file: 'app/storage.py' },
+  { id: 'actions/untrusted-checkout', name: 'Checkout of untrusted code in trusted context', file: 'ci.yml' },
+  { id: 'actions/missing-workflow-permissions', name: 'Workflow does not contain permissions', file: 'ci.yml' },
+]
+const bulkTools = ['CodeQL', 'Semgrep', 'gosec', 'ESLint', 'Trivy']
+
+// bulkSecrets are the secrets the bulk cards leak, and the file each leaked in.
+const bulkSecrets = [
+  { type: 'github_personal_access_token', typeName: 'GitHub Personal Access Token', provider: 'GitHub', file: '.env' },
+  { type: 'aws_access_key_id', typeName: 'AWS Access Key ID', provider: 'Amazon AWS', file: 'deploy/config.yml' },
+  { type: 'slack_incoming_webhook_url', typeName: 'Slack Incoming Webhook URL', provider: 'Slack', file: 'ops.env' },
+  { type: 'stripe_api_key', typeName: 'Stripe API Key', provider: 'Stripe', file: 'config/payments.json' },
+  { type: 'google_api_key', typeName: 'Google API Key', provider: 'Google', file: 'web/src/maps.ts' },
+]
+
+// ghsaLetters are the letters GitHub writes an advisory's ID in.
+const ghsaLetters = '23456789cfghjmpqrvwx'
+
+// ghsaPart is n written as four of ghsaLetters.
+function ghsaPart(n: number): string {
+  let out = ''
+
+  for (let rest = n, d = 0; d < 4; d++, rest = Math.floor(rest / ghsaLetters.length)) {
+    out += ghsaLetters.charAt(rest % ghsaLetters.length)
+  }
+
+  return out
+}
+
+// bulkGHSA is bulk card i's advisory ID, another for each card.
+function bulkGHSA(i: number): string {
+  return `GHSA-${ghsaPart(i * 37 + 101)}-${ghsaPart(i * 91 + 7)}-${ghsaPart(i * 53 + 11)}`
+}
+
+// bulkStates are the row states in the order Go counts a card's (RowState's).
+const bulkStates: readonly SecurityRow['state'][] = [
+  'fixing',
+  'session',
+  'routine',
+  'fix-open',
+  'dependabot-open',
+  'bumped',
+  'waiting',
+  'resolve',
+  'behind',
+  'maybe-fixed',
+  'dependabot-failed',
+  'snoozed',
+  'dismissed',
+  'todo',
+]
+
+// bulkContext is a row's context in state, with what it is about.
+function bulkContext(state: SecurityRow['state'], about: Partial<SecurityRow['context']> = {}): SecurityRow['context'] {
+  return { state, pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '', ...about }
+}
+
+// bulkRow is a row on owner/name holding alerts, its state and the rest as change says.
+function bulkRow(
+  repo: { owner: string; name: string },
+  severity: SecurityCard['severity'],
+  alerts: SecurityAlert[],
+  change: Partial<SecurityRow> = {},
+): SecurityRow {
+  return securityRow(
+    { ...repo, severity, newestAt: alerts.map((a) => a.createdAt).sort()[alerts.length - 1] ?? '', ...change },
+    alerts,
+  )
+}
+
+// bulkAlert is alert number of kind (its page's part of the URL) on owner/name, raised
+// minutes ago, the rest as change says.
+function bulkAlert(
+  kind: SecurityCard['kind'],
+  repo: { owner: string; name: string },
+  number: number,
+  severity: SecurityCard['severity'],
+  minutes: number,
+  change: Partial<SecurityAlert> = {},
+): SecurityAlert {
+  const name = `${repo.owner}/${repo.name}`
+
+  return securityAlert({
+    key: `${kind}:${name}#${String(number)}`,
+    number,
+    url: `https://github.com/${name}/security/${kind}/${String(number)}`,
+    severity,
+    createdAt: bulkAgo(minutes),
+    firstSeenAt: bulkAgo(minutes - 5),
+    ...change,
+  })
+}
+
+// bulkCardOf is a card of rows, what fixes it as card says, its counts, times, sessions, and
+// pull requests summed from its rows as Go sums them.
+function bulkCardOf(
+  card: Pick<SecurityCard, 'key' | 'kind' | 'group' | 'severity' | 'title' | 'developmentOnly'> &
+    Partial<Pick<SecurityCard, 'advisory' | 'rule' | 'secret'>>,
+  rows: SecurityRow[],
+): SecurityCard {
+  const toDo = rows.filter((r) => r.state === 'todo' || r.state === 'dependabot-failed' || r.state === 'resolve')
+  const newestAt = rows.map((r) => r.newestAt).sort()[rows.length - 1] ?? ''
+  const firstSeen = rows.flatMap((r) => r.alerts.map((a) => a.firstSeenAt)).sort()[0] ?? newestAt
+
+  return securityCard(
+    {
+      ...card,
+      repos: rows.length,
+      alerts: rows.reduce((n, r) => n + r.alerts.length, 0),
+      states: bulkStates
+        .map((state) => ({ state, count: rows.filter((r) => r.state === state).length }))
+        .filter(({ count }) => count > 0),
+      toDo: toDo.length,
+      asks: toDo.length > 0 && card.severity !== 'low' && !card.developmentOnly,
+      newestAt,
+      firstSeenAt: firstSeen,
+      rows,
+      sessions: rows.flatMap((r) => r.sessions),
+      pulls: rows.flatMap((r) => r.pulls),
+    },
+    [],
+  )
+}
+
+// bulkAdvisoryRow is row j of bulk Dependabot card i, on pkg: to do, unless it is the first
+// row of every 40th card from the 6th, where a fix's session is at work, from the 16th, where
+// the fix's pull request is open, from the 26th, where it merged and waits for GitHub, and
+// from the 36th, where Dependabot couldn't open one; or about one row in seven, where
+// Dependabot's pull request is open, its checks in each state in turn.
+function bulkAdvisoryRow(i: number, j: number, pkg: BulkPackage, severity: SecurityCard['severity']): SecurityRow {
+  const repo = bulkRepo(i, j)
+  const name = `${repo.owner}/${repo.name}`
+  const number = i * 4 + j + 1
+  const minutes = 30 + ((i * 7919) % (90 * 24 * 60)) + j * 600
+  const scope = i % 9 === 4 ? 'development' : 'runtime'
+  const requires = { manifestPath: pkg.manifest, requirements: `= ${pkg.version}`, scope } as const
+  const alerts = [bulkAlert('dependabot', repo, number, severity, minutes, requires)]
+
+  if ((i + j) % 5 === 0) {
+    alerts.push(
+      bulkAlert('dependabot', repo, number + 5000, severity, minutes + 60, {
+        ...requires,
+        manifestPath: 'tools/go.mod',
+      }),
+    )
+  }
+
+  const pull = (pr: number, change: Partial<SecurityPull>) =>
+    securityPull({ repo: name, number: pr, url: `https://github.com/${name}/pull/${String(pr)}`, ...change })
+  const row = (state: SecurityRow['state'], change: Partial<SecurityRow> = {}) =>
+    bulkRow(repo, severity, alerts, {
+      state,
+      context: bulkContext(state),
+      developmentOnly: scope === 'development',
+      pinned: i % 11 === 0 && j === 0,
+      ...change,
+    })
+
+  if (j === 0 && i % 40 === 6) {
+    const session = securitySession({
+      id: `fix-${String(i)}`,
+      since: bulkAgo(20 + (i % 30)),
+      launchedAt: bulkAgo(25 + (i % 30)),
+    })
+
+    return row('fixing', { context: bulkContext('fixing', { session }), sessions: [session] })
+  }
+
+  if (j === 0 && (i % 40 === 16 || i % 40 === 26)) {
+    const merged = i % 40 === 26
+    const fix = pull(2000 + i, {
+      by: 'fix',
+      state: merged ? 'merged' : 'open',
+      mergedAt: merged ? bulkAgo(90) : '',
+      checksState: merged ? 'passing' : 'running',
+      title: `Fix ${pkg.name} on ${repo.name}`,
+    })
+    const state = merged ? 'waiting' : 'fix-open'
+
+    return row(state, { context: bulkContext(state, { pull: fix }), pulls: [fix] })
+  }
+
+  if (j === 0 && i % 40 === 36) {
+    const dependabotError = { type: 'dependency_file_not_resolvable', title: 'Dependabot can’t resolve your files' }
+
+    return row('dependabot-failed', { context: bulkContext('dependabot-failed', { dependabotError }) })
+  }
+
+  if ((i + j) % 7 === 2) {
+    const checks = bulkPick(['passing', 'failing', 'running', 'none'] as const, i)
+    const bump = pull(3000 + number, {
+      by: 'dependabot',
+      title: `Bump ${pkg.name} from ${pkg.version} to ${pkg.patched}`,
+      checks: { passing: 'SUCCESS', failing: 'FAILURE', running: 'PENDING', none: '' }[checks],
+      checksState: checks,
+      checksFailing: checks === 'failing',
+      bumpsTo: pkg.patched,
+    })
+
+    return row('dependabot-open', { context: bulkContext('dependabot-open', { pull: bump }), pulls: [bump] })
+  }
+
+  return row('todo')
+}
+
+// bulkSeverities are the bulk Dependabot cards' severities, in turn, and bulkRowCounts how
+// many repositories each is on.
+const bulkSeverities = [
+  'high',
+  'medium',
+  'low',
+  'medium',
+  'high',
+  'critical',
+  'medium',
+  'high',
+  'low',
+  'medium',
+] as const
+const bulkRowCounts = [1, 1, 2, 1, 1, 3, 1, 2, 1, 4]
+
+// bulkCard is bulk card i: a leaked secret every 25th, on one repository; a code scanning
+// rule of one of bulkTools about every 8th, on one or two; and a Dependabot advisory
+// otherwise, on one to four (most on one), every 9th on development dependencies alone.
+function bulkCard(i: number): SecurityCard {
+  if (i % 25 === 0) {
+    const secret = bulkPick(bulkSecrets, i / 25)
+    const repo = bulkRepo(i, 0)
+    const alert = bulkAlert('secret-scanning', repo, i * 4 + 1, 'critical', 45 + i, {
+      manifestPath: '',
+      requirements: '',
+      scope: '',
+      validity: bulkPick(['active', 'inactive', 'unknown'] as const, i),
+      publiclyLeaked: i % 50 === 0,
+      location: { path: secret.file, startLine: 3, endLine: 3, commit: '' },
+    })
+    const { type, typeName, provider } = secret
+
+    return bulkCardOf(
+      {
+        key: alert.key,
+        kind: 'secret-scanning',
+        group: type,
+        severity: 'critical',
+        title: typeName,
+        developmentOnly: false,
+        secret: { type, typeName, generic: false, provider },
+      },
+      [bulkRow(repo, 'critical', [alert])],
+    )
+  }
+
+  if (i % 8 === 3) {
+    const k = Math.floor(i / 8)
+    const tool = bulkPick(bulkTools, k)
+    const rule = bulkPick(bulkRules, Math.floor(k / bulkTools.length))
+    // Past every pairing of tool and rule, a rule takes the card's number, so each card is
+    // its own.
+    const id = k < bulkTools.length * bulkRules.length ? rule.id : `${rule.id}-${String(i)}`
+    const severity = bulkPick(['high', 'medium', 'low'] as const, i)
+    const rows = Array.from({ length: i % 3 === 0 ? 2 : 1 }, (_, j) => {
+      const repo = bulkRepo(i, j)
+      const line = 10 + ((i * 7 + j) % 300)
+      const alert = bulkAlert('code-scanning', repo, i * 4 + j + 1, severity, 60 + i * 13 + j * 600, {
+        manifestPath: '',
+        requirements: '',
+        scope: '',
+        ref: 'refs/heads/main',
+        message: `${rule.name} here.`,
+        location: { path: rule.file, startLine: line, endLine: line, commit: '' },
+      })
+
+      return bulkRow(repo, severity, [alert])
+    })
+
+    return bulkCardOf(
+      {
+        key: `code-scanning:${tool}/${id}`,
+        kind: 'code-scanning',
+        group: `${tool}/${id}`,
+        severity,
+        title: rule.name,
+        developmentOnly: false,
+        rule: { tool, id, name: rule.name, description: '' },
+      },
+      rows,
+    )
+  }
+
+  const pkg = bulkPick(bulkPackages, i)
+  const severity = bulkPick(bulkSeverities, i)
+  const ghsa = bulkGHSA(i)
+  const summary = `${pkg.name}: ${bulkPick(bulkProblems, i * 3)}`
+
+  return bulkCardOf(
+    {
+      key: `dependabot:${ghsa}`,
+      kind: 'dependabot',
+      group: ghsa,
+      severity,
+      title: summary,
+      developmentOnly: i % 9 === 4,
+      advisory: {
+        ghsa,
+        cves: [`CVE-2026-${String(10_000 + i * 13)}`],
+        summary,
+        url: `https://github.com/advisories/${ghsa}`,
+        package: pkg.name,
+        ecosystem: pkg.ecosystem,
+        vulnerableRange: `< ${pkg.patched}`,
+        patchedVersion: pkg.patched,
+      },
+    },
+    Array.from({ length: bulkPick(bulkRowCounts, i) }, (_, j) => bulkAdvisoryRow(i, j, pkg, severity)),
+  )
+}
+
+// bulkSeverityRank orders severities worst first.
+const bulkSeverityRank: Readonly<Record<SecurityCard['severity'], number>> = { critical: 0, high: 1, medium: 2, low: 3 }
+
+// levelOrder orders cards as Go's Level order does: leaked secrets first, then by severity, a
+// card only on development dependencies after the others of its level, then those with more
+// to do, then the newest.
+function levelOrder(a: SecurityCard, b: SecurityCard): number {
+  return (
+    Number(b.kind === 'secret-scanning') - Number(a.kind === 'secret-scanning') ||
+    bulkSeverityRank[a.severity] - bulkSeverityRank[b.severity] ||
+    Number(a.developmentOnly) - Number(b.developmentOnly) ||
+    b.toDo - a.toDo ||
+    b.newestAt.localeCompare(a.newestAt)
+  )
+}
+
+// bulkSecurityCards are n open cards, as a sweep of an account spanning 80 repositories
+// finds them, in the Level order Go sends them: a leaked secret every 25th, a code scanning
+// rule on one or two repositories about every 8th, and the rest Dependabot advisories, each
+// on one to four repositories, most on one, some on development dependencies alone. Most
+// rows are to do, about one in seven has Dependabot's pull request open, and a few have a
+// fix's session at work, a fix's pull request open or merged, or Dependabot unable to open
+// one. Every card's key is its own, and so is each of its rows' repositories.
+export function bulkSecurityCards(n: number): SecurityCard[] {
+  return Array.from({ length: n }, (_, i) => bulkCard(i)).sort(levelOrder)
+}
+
+// securityViewOf is the Security tab holding n open cards (bulkSecurityCards), nothing set
+// aside, in the Level order, unless overrides says otherwise.
+export function securityViewOf(n: number, overrides: Partial<SecurityView> = {}): SecurityView {
+  const open = bulkSecurityCards(n)
+
+  return securityView({
+    open,
+    snoozed: [],
+    dismissed: [],
+    badge: open.length,
+    asking: open.filter((c) => c.asks).length,
+    ...overrides,
+  })
 }
 
 // prompts is a small library: two pull request prompts, an issue prompt, and one for both.

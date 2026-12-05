@@ -200,13 +200,8 @@ func addMerges(ctx context.Context, q *queries.Queries, merges []mergeRecord, no
 	return fresh, nil
 }
 
-// readMerges reads the related merges recorded, by pull request.
-func (s *Service) readMerges(ctx context.Context) (map[pullKey]mergedPull, error) {
-	rows, err := s.q.ListMerges(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("read the merges seen: %w", err)
-	}
-
+// mergesOf decodes rows, the related merges recorded, by pull request.
+func mergesOf(rows []queries.SecurityMerge) (map[pullKey]mergedPull, error) {
 	out := make(map[pullKey]mergedPull, len(rows))
 
 	for _, r := range rows {
@@ -309,7 +304,7 @@ func (s *Service) cardsOfPulls(ctx context.Context) (map[pullKey]map[string]bool
 		return nil, fmt.Errorf("read the security alerts: %w", err)
 	}
 
-	alerts, err := store.ConvertRows(rows, decodeShown)
+	alerts, err := s.decodeOpen(rows, rowsKey(rows))
 	if err != nil {
 		return nil, err
 	}
@@ -323,7 +318,7 @@ func (s *Service) cardsOfPulls(ctx context.Context) (map[pullKey]map[string]bool
 	followed := out.addDependabot(alerts)
 
 	for _, f := range fixes {
-		if fix := decodeFix(f); fix.prNumber > 0 && followed[fix.repo.Key()] {
+		if fix := decodeFix(f); fix.prNumber > 0 && followed[fix.key()] {
 			out.add(keyOfPull(fix.repo, fix.prNumber), cardKey(fix.kind, fix.group, fix.repo, fix.alertNumber))
 		}
 	}
@@ -349,10 +344,10 @@ func (p pullCards) addDependabot(alerts []shownAlert) map[string]bool {
 	followed := map[string]bool{}
 
 	for _, a := range alerts {
-		followed[a.repo.Key()] = true
+		followed[a.repoKey()] = true
 
 		if a.row.pull != nil && a.row.pull.Number > 0 {
-			p.add(keyOfPull(a.repo, a.row.pull.Number), a.cardKey())
+			p.add(pullKey{repo: a.repoKey(), number: a.row.pull.Number}, a.cardKey())
 		}
 	}
 

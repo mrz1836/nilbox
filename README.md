@@ -1433,7 +1433,7 @@ View the full documentation for Nilbox:
 | **[User guide](docs/README.md#user-guide)**                | How every feature behaves, and what the app does on your Mac                        |
 | **[Development](docs/README.md#development)**              | Prerequisites, build targets, the inspector, and packaging and publishing a release |
 | **[Architecture](docs/README.md#architecture)**            | The design notes of every package, one file each, which CLAUDE.md indexes           |
-| **[Performance](docs/performance.md)**                     | Measured startup, refresh, launch, size, and API budget, and how to reproduce them  |
+| **[Performance](docs/performance/README.md)**              | Measured startup, refresh, launch, size, and API budget, and how to reproduce them  |
 | **[Prompt files](docs/prompt-files.md)** and **[Backup files](docs/backup-files.md)** | The formats of an exported prompt file and of a backup  |
 | **[CLAUDE.md](CLAUDE.md)**                                 | Nilbox's own rules, the gate every change passes, and the package index             |
 | **[AGENTS.md](.github/AGENTS.md)**                         | The shared engineering rulebook for contributors and AI agents                      |
@@ -1501,14 +1501,15 @@ No CI check runs on macOS, so `magex app:check` runs only on your Mac.
 <summary><strong>Run and build the app</strong>: Nilbox Dev, a build from source (macOS)</summary>
 <br/>
 
-| Command           | What it does                                                                                                                          |
-|-------------------|---------------------------------------------------------------------------------------------------------------------------------------|
-| `magex app:run`   | Build `bin/Nilbox Dev.app`, quit the Nilbox Dev already running, and open the new build                                               |
-| `magex app:dev`   | Run the app against the Vite dev server, with hot reload; `fresh=true` runs it on a sandbox data folder, so the first-run setup shows |
-| `magex app:build` | Build `bin/Nilbox Dev.app` from source, signed ad hoc for this Mac                                                                    |
-| `magex app:open`  | Open the last build as it is, building it first when it's missing                                                                     |
-| `magex app:fresh` | Open the build on a fresh sandbox data folder, your prompts and launch defaults copied in; `app:run` goes back to your own data       |
-| `magex app:reset` | Start Nilbox Dev over on your own data, as Settings → About → Reset does                                                              |
+| Command                                | What it does                                                                                                                          |
+|----------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------|
+| `magex app:run`                        | Build `bin/Nilbox Dev.app`, quit the Nilbox Dev already running, and open the new build                                               |
+| `magex app:dev`                        | Run the app against the Vite dev server, with hot reload; `fresh=true` runs it on a sandbox data folder, so the first-run setup shows |
+| `magex app:build`                      | Build `bin/Nilbox Dev.app` from source, signed ad hoc for this Mac                                                                    |
+| `magex app:open`                       | Open the last build as it is, building it first when it's missing                                                                     |
+| `magex app:fresh`                      | Open the build on a fresh sandbox data folder, your prompts and launch defaults copied in; `app:run` goes back to your own data       |
+| `magex app:fresh inbox=300 alerts=500` | The same sandbox on sample data, offline: a 300-item inbox and 500 security alerts, for trying and timing the app at scale            |
+| `magex app:reset`                      | Start Nilbox Dev over on your own data, as Settings → About → Reset does                                                              |
 
 </details>
 
@@ -1623,9 +1624,10 @@ The Vite dev server runs with the app, under `magex app:dev`.
 | `magex measure:startup` | Time to the first frame on screen, over six launches                                                   |
 | `magex measure:refresh` | Five live, read-only inbox refreshes and the API budget they imply; `searches=N` adds routine searches |
 | `magex measure:launch`  | One real launch in iTerm2, timed until the agent runs in the clone; `agent=codex` times Codex          |
+| `magex measure:render`  | The window, timed: the inbox's and Security tab's opens, filter, scroll, Refresh, and Check now        |
 | `magex measure:all`     | Every measurement: size, startup, refresh, and launch                                                  |
 
-The method and every run are in [docs/performance.md](docs/performance.md).
+The method and every run are in [docs/performance/](docs/performance/README.md).
 
 </details>
 
@@ -1833,7 +1835,7 @@ Measured on an Apple Silicon Mac (M1 Max) running macOS 15, against the producti
 Cold start and the refresh come from the build of 2026-11-11, once the integrations were done;
 the launch and the size were measured again on 2026-11-14, after the issue sheet and the GitHub
 notifications. The launch's time is for one whose files check out; [how it splits between its
-steps, and what a held-back launch adds](docs/performance.md#launch-to-prompt-loaded), is in the
+steps, and what a held-back launch adds](docs/performance/launches.md#launch-to-prompt-loaded), is in the
 performance notes.
 
 Re-measure everything (size, startup, live read-only refreshes, and a real launch in iTerm2):
@@ -1844,7 +1846,7 @@ magex measure:all
 
 > Numbers are local-machine baselines, not SLOs. Use them to spot regressions on the same
 > hardware after a change. The method, every run, and how to reproduce them are in
-> [docs/performance.md](docs/performance.md).
+> [docs/performance/](docs/performance/README.md).
 
 <br/>
 

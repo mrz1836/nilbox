@@ -38,9 +38,19 @@ import {
   securityStatus,
   securityUnreadable,
   securityView,
+  securityViewOf,
 } from '../../test/fixtures'
 import { platform } from '../../test/platform'
 import SecurityView, { type SecurityRequest } from './SecurityView'
+
+// must is value, failing the test when there is none.
+function must<T>(value: T | undefined): T {
+  if (value === undefined) {
+    throw new Error('the sample lost what the test reads')
+  }
+
+  return value
+}
 
 vi.mock('../../platform', () => import('../../test/platform').then((fake) => fake.platform))
 
@@ -629,6 +639,33 @@ describe('SecurityView', () => {
     expect(platform.setRepoRule).toHaveBeenLastCalledWith('acme-org/example-repo', '')
   })
 
+  it('opens every pinned and muted repository in Settings from a card’s menu', async () => {
+    const onRepoRuleSettings = vi.fn()
+    renderAt(
+      <Host initial={securityView()} repoRules={{ pinned: [], muted: [] }} onRepoRuleSettings={onRepoRuleSettings} />,
+    )
+
+    const menu = await openAlertActions(cardNamed(/golang/))
+    await userEvent.click(menu.getByRole('menuitem', { name: 'Pin or mute repository' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Pinned and muted…' }))
+
+    expect(onRepoRuleSettings).toHaveBeenCalledOnce()
+  })
+
+  it('opens a related pull request the inbox holds in its sheet, from a card’s next move', async () => {
+    const onShowItem = vi.fn()
+    renderAt(
+      <Host
+        initial={securityView({ open: [securityCard({ rows: [dependabotOpen(false)] })] })}
+        onShowItem={onShowItem}
+      />,
+    )
+
+    await userEvent.click(within(cardNamed(/golang/)).getByRole('button', { name: /#12/ }))
+
+    expect(onShowItem).toHaveBeenCalledExactlyOnceWith(44, 'https://github.com/acme-org/example-repo/pull/12')
+  })
+
   it('unfolds each notice’s list on its own, with Show and Hide', async () => {
     renderAt(
       <Host
@@ -738,6 +775,80 @@ describe('SecurityView', () => {
 
     rerender(<Plain view={securityView()} request={request} />)
     expect(scroll).toHaveBeenCalledOnce()
+  })
+
+  it('draws a long list’s first cards, and more as its end comes near or its button asks', async () => {
+    renderAt(<Host initial={securityViewOf(100)} />)
+
+    expect(document.querySelectorAll('[data-card]')).toHaveLength(40)
+    expect(screen.getByRole('tab', { name: /Open/ })).toHaveTextContent('100')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show 40 more of 60' }))
+    expect(document.querySelectorAll('[data-card]')).toHaveLength(80)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show 20 more of 20' }))
+    expect(document.querySelectorAll('[data-card]')).toHaveLength(100)
+    expect(screen.queryByRole('button', { name: /^Show \d+ more of/ })).not.toBeInTheDocument()
+  })
+
+  it('never leaves the cards last of their parent, as Show more and the filter’s note come and go', async () => {
+    // The app's WebKit restyles every element inside one whose :last-child changes: every
+    // card drawn, were the cards' <div> left last as Show more remounts or leaves.
+    const { rerender } = renderAt(<Host initial={securityViewOf(50)} />)
+    const cards = () => must(document.querySelector('[data-card]')?.closest('section')?.parentElement ?? undefined)
+    const last = () => cards().parentElement?.lastElementChild
+
+    expect(last()).not.toBe(cards())
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show 10 more of 10' }))
+    expect(screen.queryByRole('button', { name: /^Show \d+ more of/ })).not.toBeInTheDocument()
+    expect(last(), 'once every card is drawn').not.toBe(cards())
+
+    rerender(<Host initial={securityViewOf(50)} query="kind:dependabot" />)
+    expect(last(), 'while the filter’s note shows').not.toBe(cards())
+  })
+
+  it('draws a long list from its first cards again for another list, order, or filter', async () => {
+    const { rerender } = renderAt(<Host initial={securityViewOf(100)} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show 40 more of 60' }))
+    expect(document.querySelectorAll('[data-card]')).toHaveLength(80)
+
+    rerender(<Host initial={securityViewOf(100)} query="kind:dependabot" />)
+    expect(document.querySelectorAll('[data-card]')).toHaveLength(40)
+  })
+
+  it('counts and sets aside a whole section under its heading, whatever of it is drawn', () => {
+    const cards = securityViewOf(60).open.map((c) => ({
+      ...c,
+      rows: c.rows.map((r) => ({ ...r, owner: 'acme-org', name: 'api' })),
+    }))
+    const view = securityView({
+      order: 'repo',
+      open: cards,
+      shown: {
+        open: [securitySection({ heading: 'acme-org/api', repo: 'acme-org/api', cards })],
+        snoozed: [],
+        dismissed: [],
+      },
+    })
+
+    renderAt(<Host initial={view} />)
+
+    expect(document.querySelectorAll('[data-card]')).toHaveLength(40)
+    expect(screen.getByRole('heading', { name: /acme-org\/api/ })).toHaveTextContent('60 cards')
+  })
+
+  it('draws the card asked for past the first cards, and scrolls to it', () => {
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+    const view = securityViewOf(100)
+    const far = must(view.open[90]).key
+
+    renderAt(<Plain view={view} request={{ key: far, seq: 1 }} />)
+
+    expect(document.querySelectorAll('[data-card]')).toHaveLength(91)
+    expect(scroll).toHaveBeenCalledOnce()
+    expect(document.querySelector(`[data-card="${CSS.escape(far)}"]`)).toHaveAttribute('data-highlighted')
   })
 
   it('clones a pinned repository with no clone, on a click', async () => {

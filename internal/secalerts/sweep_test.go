@@ -531,7 +531,12 @@ func TestARepositoryThatLeavesTheSetStopsShowingWithoutClosing(t *testing.T) {
 	require.Len(t, view.Open, 1, "back, as a clone")
 	assert.True(t, view.Open[0].Rows[0].Cloned)
 	assert.Equal(t, "2026-11-28T09:00:00Z", view.Open[0].Rows[0].Alerts[0].FirstSeenAt, "first seen when it first was")
-	assert.Equal(t, "2026-11-28T10:00:00Z", view.Open[0].Rows[0].Alerts[0].LastSeenAt)
+
+	var seen time.Time
+
+	require.NoError(t, r.svc.db.QueryRowContext(t.Context(),
+		`SELECT last_seen_at FROM security_alerts WHERE repo_name = 'pinned-repo' AND number = 4`).Scan(&seen))
+	assert.Equal(t, start.Add(time.Hour), seen.UTC(), "seen again by the read that brought it back")
 }
 
 func TestAMutedRepositoryIsNeverRead(t *testing.T) {
@@ -620,7 +625,13 @@ func TestTheSwitchOffReadsNothingAndShowsNothing(t *testing.T) {
 	st := r.checkNow(t)
 	assert.Equal(t, emptyStatus(), st)
 	assert.Equal(t, calls, r.gh.calls.Len(), "no request")
-	assert.Equal(t, View{Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Order: SortLevel, Shown: emptyShown()}, r.cards(t))
+
+	empty := View{Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Order: SortLevel, Shown: emptyShown()}
+	version, err := versionOf(empty)
+	require.NoError(t, err)
+
+	empty.Version = version
+	assert.Equal(t, empty, r.cards(t))
 	assert.Zero(t, r.svc.every(t.Context()))
 }
 

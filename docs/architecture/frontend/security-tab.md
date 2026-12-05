@@ -476,6 +476,43 @@ reads App's `useSecurity` state, which `SettingsView` hands it, and holds, in or
 The API budget's menu (`RateGauge`) says the tab's share of GraphQL and REST in one line once it
 spent something (`securityShareOf`).
 
+## At scale
+
+A tab of hundreds of cards renders only what changed, and draws only what is near
+([measured](../../performance/security-tab.md#rendering-at-scale)):
+
+- **Each read keeps what didn't change.** An event's read asks Go for the view only if it
+  changed since the one the tab holds (`CardsIfChanged`, by the view's `version`), so an
+  unchanged tab is neither sent nor drawn again; a changed one is shared with the view before
+  (`lib/securityShare.ts`, as `lib/share.ts` shares the inbox's snapshot): every card, row, list,
+  and section that holds the same data keeps its object.
+- **Cards and rows are `memo`'s**, as an inbox row is (`ItemRow`): the compiler keeps a component's
+  own output, not the element a list hands each card. Their props stay the same while their data
+  does. `SecurityView` makes its actions' functions once (`act`, which reads the tab as last drawn,
+  `latest`, when it runs), so `SecurityActions` changes only with what rarely does (the agents,
+  the snooze length, the clone root, samples, the pinned and muted repositories, and each kind's
+  Fix… name, `fixNames`); what changes often reaches the cards apart: each card's sessions, those
+  its rows name, as its own prop, kept while they hold the same data (`cardSessionsById`), and Fix
+  checks through `FixChecksContext`, which only a row whose checks fail reads. A row takes its
+  card's toggle and its repository rather than a closure of its own, and a whole repository's
+  alerts are counted at the click (`repoAlerts`). App makes `openSecurityChip` once, and works out
+  the toolbar's count and suggestions apart from `searchFor`, so neither runs on every render.
+- **The list draws its first 40 cards** (`pageSize`), and 40 more each time its end comes within a
+  screen of sight (`LoadMore`, an `IntersectionObserver` on the page's scroller, keyed by the cards
+  drawn, so a list whose end stays near keeps growing; its "Show 40 more of 460" button serves a
+  screen reader). A section's heading counts and sets aside the whole section, drawn or not. The
+  card asked for is drawn first, however far down it is, and then scrolled to. Another list, order,
+  or filter draws from the first page again; a read or a hidden tab keeps what is drawn. ↑ and ↓
+  reach the rows drawn, the list growing ahead of them. `content-visibility` stays off the cards
+  (`index.css`). Show more, remounted with each page, and the filter's note sit in a tail `<div>`
+  that is always there, so the cards' `<div>` never turns last of its parent: the app's WebKit
+  restyles all inside an element whose `:last-child` changes, 250 ms at 200 cards (the inbox's
+  lists keep such a tail too, `ListSection`).
+
+No web worker: the tab's own work at 2,000 cards (sharing, the filter, the suggestions) takes a few
+milliseconds each, against a copy of the whole view to and from a worker, and decoding the
+answer is the runtime's own.
+
 ## Tests
 
 `lib/security.test.ts` and `lib/securityFilter.test.ts` test the words (each fact said once),
@@ -518,6 +555,13 @@ only while on and its links, and `RefreshingSection.test.tsx` for the row it no 
 `SecurityView.test.tsx` and `SecuritySection.test.tsx` the progress drawn mid-sweep;
 `useSecurity.test.tsx` the reads, the cards' again on the inbox's, the sessions', and
 Autopilot's updates, and the progress followed from the status, from its events, and never past
-the sweep's end; `securitySessions.test.ts` the sessions found by ID or made from Go's words; and
-`App.security.test.tsx` the tab, its badge, the menu bar's and a banner's card, the chip's, and Fix
-checks found by its item.
+the sweep's end; `securitySessions.test.ts` the sessions found by ID or made from Go's words, and
+a card's own kept while they hold the same data; `securityShare.test.ts` a view shared with the one
+before; `LoadMore.test.tsx` the end watched ahead of its scroller; `SecurityView.test.tsx` the list
+drawn a page at a time, from its first page again, with whole sections under the headings and the
+card asked for drawn past them; `App.security.test.tsx` the tab, its badge, the menu bar's and a
+banner's card, the chip's, and Fix checks found by its item; and `App.security.renders.test.tsx`,
+the tab's render profile (run through the React Compiler by `pnpm test:renders`): 500 cards, the
+first page alone mounted on opening, and each read, sessions update, toast, filter keystroke,
+change of order, and sweep's progress rendering only the cards it changes or brings, with the
+tab's own work timed at 2,000 cards.

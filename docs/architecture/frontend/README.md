@@ -12,8 +12,8 @@
 `frontend/` is the React + TypeScript + Vite + Tailwind app. It reaches Go only through the
 generated bindings in `frontend/bindings/`, funneled through `frontend/src/platform/`. The React
 Compiler memoizes the build, so components hold no hand-written `useMemo` or `useCallback`, and the
-gate's render check (`pnpm test:renders`) profiles the compiled inbox. Tests stand in for Go only
-with the shared fake in `frontend/src/test/platform.tsx`.
+gate's render check (`pnpm test:renders`) profiles the compiled inbox and Security tab. Tests stand
+in for Go only with the shared fake in `frontend/src/test/platform.tsx`.
 
 Both sheets show a conversation with the same parts, never a copy of them:
 `components/conversation/` (`Description`, `Timeline`, and `TimelineEntry`, which shows a review

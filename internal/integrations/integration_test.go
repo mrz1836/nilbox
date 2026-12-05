@@ -14,7 +14,7 @@ import (
 
 // TestIntegrationDetectsTheInstalledTools reads this machine's login shell and looks for
 // the real tools, running only their --version, and logs what it found and how long it
-// took: the number docs/performance.md gives for detection. It changes nothing.
+// took: the number docs/performance/startup.md gives for detection. It changes nothing.
 func TestIntegrationDetectsTheInstalledTools(t *testing.T) { //nolint:paralleltest // times the machine's own shell and tools
 	home, err := os.UserHomeDir()
 	require.NoError(t, err)

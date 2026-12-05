@@ -89,7 +89,7 @@ func (q *Queries) ListAlertKeys(ctx context.Context) ([]ListAlertKeysRow, error)
 
 const listClosedAlertsSince = `-- name: ListClosedAlertsSince :many
 SELECT a.repo_owner, a.repo_name, a.kind, a.number, a.severity, a.group_key, a.fields, a.dependabot_pr,
-    a.dependabot_error, a.html_url, a.created_at, a.updated_at, a.first_seen_at, a.last_seen_at
+    a.dependabot_error, a.html_url, a.created_at, a.updated_at, a.first_seen_at
 FROM security_alerts a
 WHERE a.state = 'closed' AND a.closed_at >= ?1 AND EXISTS (
     SELECT 1 FROM security_repo_caps c WHERE c.repo_owner = a.repo_owner AND c.repo_name = a.repo_name
@@ -111,11 +111,11 @@ type ListClosedAlertsSinceRow struct {
 	CreatedAt       *time.Time
 	UpdatedAt       *time.Time
 	FirstSeenAt     time.Time
-	LastSeenAt      time.Time
 }
 
 // ListClosedAlertsSince returns the alerts GitHub closed at or after a time on the
-// repositories the sweep reads: a pull request still relates to an alert just fixed.
+// repositories the sweep reads, as ListShownAlerts returns the open ones: a pull request
+// still relates to an alert just fixed.
 func (q *Queries) ListClosedAlertsSince(ctx context.Context, since *time.Time) ([]ListClosedAlertsSinceRow, error) {
 	rows, err := q.db.QueryContext(ctx, listClosedAlertsSince, since)
 	if err != nil {
@@ -139,7 +139,6 @@ func (q *Queries) ListClosedAlertsSince(ctx context.Context, since *time.Time) (
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.FirstSeenAt,
-			&i.LastSeenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -258,7 +257,7 @@ func (q *Queries) ListRepoAlerts(ctx context.Context, arg ListRepoAlertsParams) 
 
 const listShownAlerts = `-- name: ListShownAlerts :many
 SELECT a.repo_owner, a.repo_name, a.kind, a.number, a.severity, a.group_key, a.fields, a.dependabot_pr,
-    a.dependabot_error, a.html_url, a.created_at, a.updated_at, a.first_seen_at, a.last_seen_at
+    a.dependabot_error, a.html_url, a.created_at, a.updated_at, a.first_seen_at
 FROM security_alerts a
 WHERE a.state = 'open' AND EXISTS (
     SELECT 1 FROM security_repo_caps c WHERE c.repo_owner = a.repo_owner AND c.repo_name = a.repo_name
@@ -280,11 +279,11 @@ type ListShownAlertsRow struct {
 	CreatedAt       *time.Time
 	UpdatedAt       *time.Time
 	FirstSeenAt     time.Time
-	LastSeenAt      time.Time
 }
 
 // ListShownAlerts returns every open alert of the repositories the sweep reads, those with
-// rows in security_repo_caps.
+// rows in security_repo_caps, but when each was last seen, which every sweep moves and the
+// tab never shows.
 func (q *Queries) ListShownAlerts(ctx context.Context) ([]ListShownAlertsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listShownAlerts)
 	if err != nil {
@@ -308,7 +307,6 @@ func (q *Queries) ListShownAlerts(ctx context.Context) ([]ListShownAlertsRow, er
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.FirstSeenAt,
-			&i.LastSeenAt,
 		); err != nil {
 			return nil, err
 		}

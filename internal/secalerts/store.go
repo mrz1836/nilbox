@@ -57,6 +57,11 @@ func listCaps(ctx context.Context, q *queries.Queries) (map[capKey]capRow, error
 		return nil, fmt.Errorf("read what the sweep knows of the repositories: %w", err)
 	}
 
+	return capsOf(rows)
+}
+
+// capsOf decodes rows, every row of security_repo_caps, by repository and list.
+func capsOf(rows []queries.SecurityRepoCap) (map[capKey]capRow, error) {
 	caps, err := store.ConvertRows(rows, func(r queries.SecurityRepoCap) (capRow, error) {
 		scopes, decodeErr := store.DecodeJSON[[]string](r.Scopes)
 		if decodeErr != nil {
@@ -81,6 +86,23 @@ func listCaps(ctx context.Context, q *queries.Queries) (map[capKey]capRow, error
 	}
 
 	return out, nil
+}
+
+// viewCapsOf is rows, what the view reads of every repository's lists, by repository and
+// list: the rest of each capRow, which no view reads, left empty.
+func viewCapsOf(rows []queries.ListViewCapsRow) map[capKey]capRow {
+	out := make(map[capKey]capRow, len(rows))
+
+	for _, r := range rows {
+		c := capRow{
+			repo: repoOf(r.RepoOwner, r.RepoName), list: List(r.List), capability: Capability(r.Capability),
+			read: Read(r.Read), problem: r.Problem, scopes: []string{}, truncated: r.Truncated, cloned: r.Cloned,
+			permission: Permission(r.ViewerPermission), defaultOID: r.DefaultOID, archived: r.Archived,
+		}
+		out[capKey{repo: c.repo.Key(), list: c.list}] = c
+	}
+
+	return out
 }
 
 // setCap stores c, through q: a capability or a read never set is unknown, or unread, and

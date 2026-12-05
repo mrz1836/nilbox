@@ -7,8 +7,8 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/mrz1836/nilbox/internal/core"
 	"github.com/mrz1836/nilbox/internal/event"
-	"github.com/mrz1836/nilbox/internal/secalerts"
 )
 
 // devKit is the inspector's place in a build without it: a release, or a rehearsal of
@@ -34,8 +34,11 @@ func (*devKit) sink(next event.Sink) event.Sink {
 // configure leaves the app's options as they are.
 func (*devKit) configure(*application.Options) {}
 
+// sampleMode leaves the core's options as they are: a release never runs on sample data.
+func (*devKit) sampleMode(launch, *core.Options) {}
+
 // start does nothing: a release has no sample security alerts.
-func (*devKit) start(*application.App, launch, *secalerts.Service) {}
+func (*devKit) start(*application.App, launch, *core.Core) {}
 
 // menu adds nothing to the menu bar's menu.
 func (*devKit) menu(*application.Menu, func()) {}

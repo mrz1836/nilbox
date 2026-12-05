@@ -20,7 +20,17 @@ import (
 // View is what the Security tab shows: the cards, each in the place the user's triage puts
 // it. A card part of whose alerts are set aside is in each place, with the alerts set aside
 // there. Every list is never nil; each is empty while the switch is off.
+//
+// A view is built once per change and shared by every read until what it was built from
+// changes (cache.go): the View a read returns shares its lists, cards, and rows with every
+// other read of the same build, so no caller ever changes one; each makes its own copy of
+// what it would change.
 type View struct {
+	// Version names what the view holds: a hash of its JSON, the same for every build that
+	// holds the same and another once anything in it changes, which a window holding it
+	// sends back (CardsIfChanged) to be sent the view only when it changed.
+	Version string `json:"version"`
+
 	// Enabled is the switch: off, the view holds nothing.
 	Enabled bool `json:"enabled"`
 
@@ -245,13 +255,13 @@ type Alert struct {
 	URL      string   `json:"url"`
 	Severity Severity `json:"severity"`
 
-	// CreatedAt and UpdatedAt are GitHub's times, "" when it gave none; FirstSeenAt and
-	// LastSeenAt when a read first and last listed it open; SnoozedUntil and DismissedAt
-	// the alert's own triage, "" for none. All are RFC 3339.
+	// CreatedAt and UpdatedAt are GitHub's times, "" when it gave none; FirstSeenAt when a
+	// read first listed it open; SnoozedUntil and DismissedAt the alert's own triage, "" for
+	// none. All are RFC 3339. When a read last listed it is never sent: every sweep moves it,
+	// and the window shows nothing of it.
 	CreatedAt    string `json:"createdAt"`
 	UpdatedAt    string `json:"updatedAt"`
 	FirstSeenAt  string `json:"firstSeenAt"`
-	LastSeenAt   string `json:"lastSeenAt"`
 	SnoozedUntil string `json:"snoozedUntil"`
 	DismissedAt  string `json:"dismissedAt"`
 
@@ -318,9 +328,38 @@ func (s *Service) Cards(ctx context.Context) (View, error) {
 	s.swap.RLock()
 	defer s.swap.RUnlock()
 
-	view, _, err := s.view(ctx)
+	b, err := s.built(ctx)
 
-	return view, err
+	return b.view, err
+}
+
+// CardsRead is a read of the cards that sends them only when they changed: the version of
+// the view as it is now, and the view, nil while it is the version the window holds.
+type CardsRead struct {
+	Version string `json:"version"`
+	View    *View  `json:"view"`
+}
+
+// CardsIfChanged returns the version of the view as Cards would return it now, and the view
+// itself only when its version isn't version, the one the window holds (View.Version): a
+// window that reads the cards on every change it hears decodes them only when they changed.
+// "" holds no view, so it is always sent the view. It asks GitHub nothing.
+func (s *Service) CardsIfChanged(ctx context.Context, version string) (CardsRead, error) {
+	s.swap.RLock()
+	defer s.swap.RUnlock()
+
+	b, err := s.built(ctx)
+	if err != nil {
+		return CardsRead{}, err
+	}
+
+	if version != "" && version == b.view.Version {
+		return CardsRead{Version: version}, nil
+	}
+
+	view := b.view
+
+	return CardsRead{Version: view.Version, View: &view}, nil
 }
 
 // shownAlert is an open alert of a repository the sweep reads, decoded.
@@ -329,17 +368,52 @@ type shownAlert struct {
 	kind        Kind
 	row         alertRow
 	firstSeenAt time.Time
-	lastSeenAt  time.Time
+
+	// keys are its keys as its decode worked them out once (decodeShown), "" for an alert
+	// made up otherwise, whose keys are worked out when asked.
+	keys alertKeys
+}
+
+// alertKeys are an alert's keys: its repository's, its own, and its card's.
+type alertKeys struct {
+	repo, alert, card string
+}
+
+// keyed is a with its keys worked out, as a decode keeps them.
+func (a shownAlert) keyed() shownAlert {
+	a.keys = alertKeys{
+		repo: a.repo.Key(), alert: alertKey(a.kind, a.repo, a.row.number),
+		card: cardKey(a.kind, a.row.group, a.repo, a.row.number),
+	}
+
+	return a
 }
 
 // key is the alert's key.
 func (a shownAlert) key() string {
+	if a.keys.alert != "" {
+		return a.keys.alert
+	}
+
 	return alertKey(a.kind, a.repo, a.row.number)
 }
 
 // cardKey is the key of the alert's card.
 func (a shownAlert) cardKey() string {
+	if a.keys.card != "" {
+		return a.keys.card
+	}
+
 	return cardKey(a.kind, a.row.group, a.repo, a.row.number)
+}
+
+// repoKey is the key of the alert's repository (repo.Name.Key).
+func (a shownAlert) repoKey() string {
+	if a.keys.repo != "" {
+		return a.keys.repo
+	}
+
+	return a.repo.Key()
 }
 
 // list is the list the alert is on: a generic secret's is the generic secrets' read.
@@ -376,77 +450,6 @@ func cardKey(kind Kind, group string, r repo.Name, number int) string {
 	return string(kind) + ":" + group
 }
 
-// view builds the Security tab's view as stored now, each row's state read from what the
-// app holds (readFacts), and counts its open alerts, its cards, set aside or not, and its
-// badge. It keeps what its rows related, for a merge of one the inbox no longer holds.
-func (s *Service) view(ctx context.Context) (View, counts, error) {
-	empty := View{
-		Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Order: SortLevel, Shown: emptyShown(), Samples: s.sample,
-	}
-
-	cfg, err := s.settings.Security(ctx)
-	if err != nil {
-		return empty, counts{}, fmt.Errorf("read the Security tab's settings: %w", err)
-	}
-
-	if !cfg.Enabled {
-		return empty, counts{}, nil
-	}
-
-	empty.Enabled = true
-
-	alerts, err := s.shownAlerts(ctx, cfg)
-	if err != nil {
-		return empty, counts{}, err
-	}
-
-	caps, err := s.listCaps(ctx)
-	if err != nil {
-		return empty, counts{}, err
-	}
-
-	triage, err := s.listTriage(ctx)
-	if err != nil {
-		return empty, counts{}, err
-	}
-
-	rules, err := s.repos.RepoRules(ctx)
-	if err != nil {
-		return empty, counts{}, fmt.Errorf("read the pinned and muted repositories: %w", err)
-	}
-
-	now := s.now()
-
-	radii, err := s.radiusOf(ctx, s.keptRadius(), alerts)
-	if err != nil {
-		return empty, counts{}, err
-	}
-
-	facts, err := s.readFacts(ctx, append(slices.Clone(alerts), radiusAlerts(radii)...), now)
-	if err != nil {
-		return empty, counts{}, err
-	}
-
-	order, err := s.sortOrder(ctx)
-	if err != nil {
-		return empty, counts{}, err
-	}
-
-	s.mu.Lock()
-	dirs := s.dirs
-	s.mu.Unlock()
-
-	view, n := placeCards(alerts, placing{
-		caps: caps, triage: triage, rules: rules, now: now, facts: facts, radii: radii, generic: cfg.GenericSecrets,
-		dirs: dirs,
-	})
-	view.Enabled, view.Order, view.Shown, view.Samples = true, order, showView(view, order), s.sample
-
-	s.rememberRelated(facts.related)
-
-	return view, n, nil
-}
-
 // counts is how many open alerts the repositories the sweep reads have, how many cards
 // they make, set aside or not, and the tab's badge.
 type counts struct {
@@ -454,24 +457,41 @@ type counts struct {
 }
 
 // shownAlerts reads every open alert of the repositories the sweep reads, but the generic
-// secrets' while their switch is off.
+// secrets' while their switch is off. The list is shared with every read of the same rows
+// (decodeOpen), so no caller changes it.
 func (s *Service) shownAlerts(ctx context.Context, cfg securityprefs.Config) ([]shownAlert, error) {
 	rows, err := s.q.ListShownAlerts(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read the security alerts: %w", err)
 	}
 
-	alerts, err := store.ConvertRows(rows, decodeShown)
+	alerts, err := s.decodeOpen(rows, rowsKey(rows))
 	if err != nil {
 		return nil, err
 	}
 
-	return slices.DeleteFunc(alerts, func(a shownAlert) bool {
-		return !cfg.GenericSecrets && a.list() == ListGenericSecrets
-	}), nil
+	return withoutGeneric(alerts, cfg.GenericSecrets), nil
 }
 
-// decodeShown decodes one stored open alert.
+// withoutGeneric is alerts but the generic secrets' while their switch (generic) is off: alerts
+// itself while it is on, and a list of its own otherwise, so alerts stays as it was.
+func withoutGeneric(alerts []shownAlert, generic bool) []shownAlert {
+	if generic {
+		return alerts
+	}
+
+	out := make([]shownAlert, 0, len(alerts))
+
+	for _, a := range alerts {
+		if a.list() != ListGenericSecrets {
+			out = append(out, a)
+		}
+	}
+
+	return out
+}
+
+// decodeShown decodes one stored open alert, its keys worked out once.
 func decodeShown(r queries.ListShownAlertsRow) (shownAlert, error) {
 	f, err := store.DecodeJSON[fields](r.Fields)
 	if err != nil {
@@ -484,7 +504,7 @@ func decodeShown(r queries.ListShownAlertsRow) (shownAlert, error) {
 			number: int(r.Number), severity: Severity(r.Severity), group: r.GroupKey, fields: f, url: r.HtmlURL,
 			createdAt: r.CreatedAt, updatedAt: r.UpdatedAt,
 		},
-		firstSeenAt: r.FirstSeenAt, lastSeenAt: r.LastSeenAt,
+		firstSeenAt: r.FirstSeenAt,
 	}
 
 	if r.DependabotPR != nil {
@@ -505,7 +525,7 @@ func decodeShown(r queries.ListShownAlertsRow) (shownAlert, error) {
 		out.row.depError = &e
 	}
 
-	return out, nil
+	return out.keyed(), nil
 }
 
 // place is where the user's triage puts an alert.
@@ -540,11 +560,38 @@ type placing struct {
 
 	// dirs are where each clone is, by its repository's key, which a cloned row names.
 	dirs map[string]CloneDir
+
+	// repos is what each repository's rows share, by its key, worked out once for the
+	// first of them (placeCards sets it; nil works it out for each row).
+	repos map[string]repoFacts
 }
 
-// adminOnlyOf are r's secret scanning lists GitHub refused where the viewer isn't an admin
-// (adminOnly), by p's caps, the generic secrets' only while their switch is on; never nil.
-func (p placing) adminOnlyOf(r repo.Name) []List {
+// repoFacts is what every row of one repository says alike: whether it is pinned, and the
+// secret scanning lists only its admins see.
+type repoFacts struct {
+	pinned    bool
+	adminOnly []List
+}
+
+// repoOf is what the rows of r, keyed key, share, worked out once while p keeps them.
+func (p placing) repoOf(r repo.Name, key string) repoFacts {
+	if got, ok := p.repos[key]; ok {
+		return got
+	}
+
+	out := repoFacts{pinned: p.rules.IsPinned(r), adminOnly: p.adminOnlyOf(key)}
+
+	if p.repos != nil {
+		p.repos[key] = out
+	}
+
+	return out
+}
+
+// adminOnlyOf are the secret scanning lists GitHub refused where the viewer isn't an admin
+// (adminOnly) on the repository keyed key, by p's caps, the generic secrets' only while
+// their switch is on; never nil.
+func (p placing) adminOnlyOf(key string) []List {
 	out := []List{}
 
 	for _, l := range []List{ListSecretScanning, ListGenericSecrets} {
@@ -552,7 +599,7 @@ func (p placing) adminOnlyOf(r repo.Name) []List {
 			continue
 		}
 
-		if c, ok := p.caps[capKey{repo: r.Key(), list: l}]; ok && adminOnly(c, p.caps) {
+		if c, ok := p.caps[capKey{repo: key, list: l}]; ok && adminOnly(c, p.caps) {
 			out = append(out, l)
 		}
 	}
@@ -571,18 +618,19 @@ func (p placing) triageOf(a shownAlert) (triageRow, bool) {
 		return t, true
 	}
 
-	return p.repoTriage(a.repo)
+	return p.repoTriage(a.repoKey())
 }
 
-// repoTriage returns how repository r is set aside whole at now, by its own triage.
-func (p placing) repoTriage(r repo.Name) (triageRow, bool) {
-	return activeTriage(p.triage, TargetRepo, r.Key(), p.now)
+// repoTriage returns how the repository keyed key is set aside whole at now, by its own
+// triage.
+func (p placing) repoTriage(key string) (triageRow, bool) {
+	return activeTriage(p.triage, TargetRepo, key, p.now)
 }
 
 // setAsideByRepo reports whether a's repository's triage is what sets a aside: neither
 // its card's nor its own does.
 func (p placing) setAsideByRepo(a shownAlert) bool {
-	if _, ok := p.repoTriage(a.repo); !ok {
+	if _, ok := p.repoTriage(a.repoKey()); !ok {
 		return false
 	}
 
@@ -608,8 +656,8 @@ func (p placing) placeOf(a shownAlert) place {
 // placeCards groups alerts into cards in the place each alert's triage puts it (placeOf),
 // a card part of whose alerts are set aside in each place, the rows of a Go advisory's
 // blast radius joining its card in one of them (radiusPlace), but those of a repository set
-// aside whole, which raise nothing.
-func placeCards(alerts []shownAlert, p placing) (View, counts) {
+// aside whole, which raise nothing. It stops with ctx's error once ctx ends.
+func placeCards(ctx context.Context, alerts []shownAlert, p placing) (View, counts, error) {
 	byPlace := [3]map[string][]shownAlert{{}, {}, {}}
 	cards := map[string]bool{}
 
@@ -620,19 +668,19 @@ func placeCards(alerts []shownAlert, p placing) (View, counts) {
 		byPlace[at][card] = append(byPlace[at][card], a)
 	}
 
+	p.repos = map[string]repoFacts{}
 	p.radii = p.withoutReposSetAside(p.radii)
 	p.radiusAt = radiusPlaces(byPlace, p)
 	out := View{}
 	lists := [3]*[]Card{&out.Open, &out.Snoozed, &out.Dismissed}
 
 	for i, groups := range byPlace {
-		*lists[i] = make([]Card, 0, len(groups))
-
-		for key, in := range groups {
-			*lists[i] = append(*lists[i], placedCard(key, in, place(i), p))
+		placed, err := placedCards(ctx, groups, place(i), p)
+		if err != nil {
+			return View{}, counts{}, err
 		}
 
-		sortCards(*lists[i])
+		*lists[i] = placed
 	}
 
 	out.Badge = len(out.Open)
@@ -643,7 +691,25 @@ func placeCards(alerts []shownAlert, p placing) (View, counts) {
 		}
 	}
 
-	return out, counts{open: len(alerts), cards: len(cards), badge: out.Badge}
+	return out, counts{open: len(alerts), cards: len(cards), badge: out.Badge}, nil
+}
+
+// placedCards builds the cards of groups, each card's alerts by its key, in the place at,
+// in the Level order, stopping with ctx's error once ctx ends.
+func placedCards(ctx context.Context, groups map[string][]shownAlert, at place, p placing) ([]Card, error) {
+	out := make([]Card, 0, len(groups))
+
+	for key, in := range groups {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
+		out = append(out, placedCard(key, in, at, p))
+	}
+
+	sortCards(out)
+
+	return out, nil
 }
 
 // buildCard builds the card key from its alerts in the place at, one row per repository:
@@ -651,7 +717,7 @@ func placeCards(alerts []shownAlert, p placing) (View, counts) {
 func buildCard(key string, alerts []shownAlert, at place, p placing) Card {
 	byRepo := map[string][]shownAlert{}
 	for _, a := range alerts {
-		byRepo[a.repo.Key()] = append(byRepo[a.repo.Key()], a)
+		byRepo[a.repoKey()] = append(byRepo[a.repoKey()], a)
 	}
 
 	newest := alerts[0]
@@ -680,7 +746,7 @@ func buildCard(key string, alerts []shownAlert, at place, p placing) Card {
 	card.Severity = card.Rows[0].Severity
 	card.Repos, card.Alerts = len(card.Rows), len(alerts)
 	card.States = stateCounts(card.Rows)
-	card.ToDo = len(slices.DeleteFunc(slices.Clone(card.Rows), func(r Row) bool { return !r.State.Asks() }))
+	card.ToDo = asking(card.Rows)
 	card.Asks = slices.ContainsFunc(card.Rows, Row.Counts)
 	card.NewestAt, card.FirstSeenAt = clock.Format(newest.newestAt()), clock.Format(first)
 	card.DevelopmentOnly = devOnly
@@ -724,9 +790,22 @@ func withRadius(card *Card, c cardRadius, at place, p placing) {
 	card.Severity = card.Rows[0].Severity
 	card.Repos = len(card.Rows)
 	card.States = stateCounts(card.Rows)
-	card.ToDo = len(slices.DeleteFunc(slices.Clone(card.Rows), func(r Row) bool { return !r.State.Asks() }))
+	card.ToDo = asking(card.Rows)
 	card.Asks = slices.ContainsFunc(card.Rows, Row.Counts)
 	sumWork(card)
+}
+
+// asking is how many of rows still ask something of the user (RowState.Asks).
+func asking(rows []Row) int {
+	n := 0
+
+	for _, r := range rows {
+		if r.State.Asks() {
+			n++
+		}
+	}
+
+	return n
 }
 
 // describeCard sets the card's title and its kind's part, from f, its newest alert's
@@ -755,22 +834,24 @@ func describeCard(card *Card, f fields) {
 // happening about them there sets its state.
 func buildRow(alerts []shownAlert, at place, p placing) Row {
 	first := alerts[0]
+	key := first.repoKey()
+	shared := p.repoOf(first.repo, key)
 	row := Row{
-		Owner: first.repo.Owner, Name: first.repo.Repo, RepoKey: first.repo.Key(), Alerts: make([]Alert, 0, len(alerts)),
-		Read: ReadUnread, Pinned: p.rules.IsPinned(first.repo), AdminOnly: p.adminOnlyOf(first.repo),
+		Owner: first.repo.Owner, Name: first.repo.Repo, RepoKey: key, Alerts: make([]Alert, 0, len(alerts)),
+		Read: ReadUnread, Pinned: shared.pinned, AdminOnly: shared.adminOnly,
 		Sessions: []SessionContext{}, Pulls: []PullContext{},
 	}
 
-	if t, ok := p.repoTriage(first.repo); ok && slices.ContainsFunc(alerts, p.setAsideByRepo) {
+	if t, ok := p.repoTriage(key); ok && slices.ContainsFunc(alerts, p.setAsideByRepo) {
 		row.SnoozedUntil, row.DismissedAt = t.times()
 	}
 
-	if c, ok := p.caps[capKey{repo: first.repo.Key(), list: first.list()}]; ok {
+	if c, ok := p.caps[capKey{repo: key, list: first.list()}]; ok {
 		row.Cloned, row.Read, row.Problem, row.Truncated = c.cloned, c.read, c.problem, c.truncated
 	}
 
 	if row.Cloned {
-		dir := p.dirs[first.repo.Key()]
+		dir := p.dirs[key]
 		row.Dir, row.DisplayDir = dir.Path, dir.Display
 	}
 
@@ -821,7 +902,7 @@ func buildAlert(a shownAlert, p placing) Alert {
 	out := Alert{
 		Key: a.key(), Number: a.row.number, URL: a.row.url, Severity: a.row.severity,
 		CreatedAt: formatTime(a.row.createdAt), UpdatedAt: formatTime(a.row.updatedAt),
-		FirstSeenAt: clock.Format(a.firstSeenAt), LastSeenAt: clock.Format(a.lastSeenAt),
+		FirstSeenAt:  clock.Format(a.firstSeenAt),
 		ManifestPath: f.ManifestPath, Requirements: f.Requirements, Scope: f.Scope,
 		DependabotPull: a.row.pull, DependabotError: a.row.depError,
 		Ref: f.Ref, Message: f.Message, Location: f.Location,
@@ -858,8 +939,18 @@ func compareRows(a, b Row) int {
 	return cmp.Or(
 		cmp.Compare(a.Severity.rank(), b.Severity.rank()),
 		strings.Compare(b.NewestAt, a.NewestAt),
-		strings.Compare(strings.ToLower(a.Owner+"/"+a.Name), strings.ToLower(b.Owner+"/"+b.Name)),
+		strings.Compare(rowName(a), rowName(b)),
 	)
+}
+
+// rowName is r's repository as owner/name in lower case: its RepoKey, or, for a row made
+// without one, its owner and name folded.
+func rowName(r Row) string {
+	if r.RepoKey != "" {
+		return r.RepoKey
+	}
+
+	return strings.ToLower(r.Owner + "/" + r.Name)
 }
 
 // compareTrue orders what is true before what is false.

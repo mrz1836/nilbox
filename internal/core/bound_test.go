@@ -141,6 +141,9 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		"secalerts.Service.Cards": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Security.Cards(ctx)
 		},
+		"secalerts.Service.CardsIfChanged": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Security.CardsIfChanged(ctx, "") // a window holding no view is sent it
+		},
 		"secalerts.Service.Related": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Security.Related(ctx)
 		},

@@ -284,7 +284,8 @@ whole repository aside, on this Mac alone: [cards, their order, and triage](card
 ## What each row says
 
 Each repository's row says what is already happening about its alerts there, from what the app
-already holds, asking GitHub nothing (`rows.go`). A view reads, once (`readFacts`): the fixes not
+already holds, asking GitHub nothing (`rows.go`). A view reads, once a change ([built once per
+change](cards.md#the-view-built-once-per-change), `factsFrom`): the fixes not
 resolved (`security_fixes`), the merges recorded (`security_merges`), the inbox's pull requests
 (`Items`, core's `secalertsItems` over the inbox's snapshot: every list's, each with its head
 branch, whether it comes from a fork, title, checks, review decision, and auto-merge bot), the
@@ -296,7 +297,7 @@ while the app doesn't follow sessions), and what Autopilot does on the related p
 requests (`Routines`, core's `secalertsRoutines`: a match open on the item, at its step, else
 the routine due to run next there, with its first step and when; none while Autopilot is off,
 as its own settings say). A source that can't be read is logged and says nothing, so the tab
-still shows every alert; the chips read the first three alone (`baseFacts`).
+still shows every alert; the chips read the first and the third alone.
 
 A row's related pull requests are, each once by number, by the first rule that relates it (the
 three of the chip, below): the fix's (the one the sweep found from its branch, else the inbox's
@@ -433,7 +434,9 @@ with a `Chip` per card, related by the strongest of the three rules any alert of
 meets, and worked out from every alert of the card on the repository: its `CardKey` (`""` once
 every one of them closed, with `Fixed`), `Kind`, `By`, `Severity`, the advisory's `GHSA`, the rule's `Tool` and `RuleID`, or the
 secret's `SecretType`, the alert's `Summary` for the hover, and its `URL`. Nothing while the switch
-is off. What a view relates is remembered for `RereadFor` (`rememberRelated`), for the merges.
+is off. What a view relates is remembered for `RereadFor` (`rememberRelated`) on every read of
+it, a view as last built included, for the merges. The chips are built once per change too
+([the view, built once per change](cards.md#the-view-built-once-per-change)).
 
 ## Notices
 
@@ -474,8 +477,11 @@ whose alerts closed are told as ever, and once it is brought back its new alerts
 
 Bound through `boundOptions`, each result's lists never nil (`internal/core/bound_test.go`):
 
-- `Cards(ctx) (View, error)`: `Enabled`, and the cards in `Open`, `Snoozed`, and `Dismissed`, and
-  `Samples`, true while a source stands in (below).
+- `Cards(ctx) (View, error)`: `Version`, `Enabled`, and the cards in `Open`, `Snoozed`, and
+  `Dismissed`, and `Samples`, true while a source stands in (below).
+- `CardsIfChanged(ctx, version) (CardsRead, error)`: the view's `Version` now, and its `View`
+  only when that isn't `version`, null otherwise ([the view, built once per
+  change](cards.md#the-view-built-once-per-change)).
 - `Status(ctx) (Status, error)`: `Enabled`, `Sweeping` (a sweep whose `Progress` runs, or the one
   the switch or the user's own alerts coming back asked for, `pending`, about to; [what follows a
   sweep](follow-through.md#how-far-a-sweep-has-got)), `SweptAt`, `Error`,
@@ -601,4 +607,7 @@ the view, `OpenAlert`, `Related`, and `RecordFix` asking nothing; `radius_cases_
 row of the commit and alerts table, the reads that aren't whole, archived repositories, every
 range of a three-range advisory and its cost, a closed alert kept, and the folders Go ignores; core's
 `adapters_radius_test.go` launches a row's fix through core's wiring to its `security_fixes` row
-and checks its bound shapes.
+and checks its bound shapes. `cache_test.go` takes the view as last built until each thing it is
+built from changes, builds it again as a snooze ends and as a merge has waited a day, holds a build
+in a `testing/synctest` bubble to show a triage, an order, and a source standing in never take a
+view begun before them, and fails on any column a key leaves out.

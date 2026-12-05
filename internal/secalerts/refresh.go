@@ -22,23 +22,23 @@ func (s *Service) Refresh(ctx context.Context, key string) (View, error) {
 	s.swap.RLock()
 	defer s.swap.RUnlock()
 
-	view, _, err := s.view(ctx)
+	b, err := s.built(ctx)
 	if err != nil {
 		return View{}, err
 	}
 
-	only := cardRepos(view, key)
+	only := cardRepos(b.view, key)
 	if len(only) == 0 {
-		return view, nil
+		return b.view, nil
 	}
 
 	if err = s.sweepWith(ctx, sweepOpts{only: only, full: true}); err != nil {
 		return View{}, err
 	}
 
-	view, _, err = s.view(ctx)
+	b, err = s.built(ctx)
 
-	return view, err
+	return b.view, err
 }
 
 // cardRepos returns the repositories of the card with key in view, by their keys, each for

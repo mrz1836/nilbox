@@ -35,14 +35,14 @@ export interface Alert {
     "severity": Severity;
 
     /**
-     * CreatedAt and UpdatedAt are GitHub's times, "" when it gave none; FirstSeenAt and
-     * LastSeenAt when a read first and last listed it open; SnoozedUntil and DismissedAt
-     * the alert's own triage, "" for none. All are RFC 3339.
+     * CreatedAt and UpdatedAt are GitHub's times, "" when it gave none; FirstSeenAt when a
+     * read first listed it open; SnoozedUntil and DismissedAt the alert's own triage, "" for
+     * none. All are RFC 3339. When a read last listed it is never sent: every sweep moves it,
+     * and the window shows nothing of it.
      */
     "createdAt": string;
     "updatedAt": string;
     "firstSeenAt": string;
-    "lastSeenAt": string;
     "snoozedUntil": string;
     "dismissedAt": string;
 
@@ -250,6 +250,15 @@ export interface CardBlast {
     "unread": string[] | null;
     "rangeProblem": string;
     "rangesPartial": boolean;
+}
+
+/**
+ * CardsRead is a read of the cards that sends them only when they changed: the version of
+ * the view as it is now, and the view, nil while it is the version the window holds.
+ */
+export interface CardsRead {
+    "version": string;
+    "view": View | null;
 }
 
 /**
@@ -1267,8 +1276,20 @@ export const Validity = {
  * View is what the Security tab shows: the cards, each in the place the user's triage puts
  * it. A card part of whose alerts are set aside is in each place, with the alerts set aside
  * there. Every list is never nil; each is empty while the switch is off.
+ *
+ * A view is built once per change and shared by every read until what it was built from
+ * changes (cache.go): the View a read returns shares its lists, cards, and rows with every
+ * other read of the same build, so no caller ever changes one; each makes its own copy of
+ * what it would change.
  */
 export interface View {
+    /**
+     * Version names what the view holds: a hash of its JSON, the same for every build that
+     * holds the same and another once anything in it changes, which a window holding it
+     * sends back (CardsIfChanged) to be sent the view only when it changed.
+     */
+    "version": string;
+
     /**
      * Enabled is the switch: off, the view holds nothing.
      */

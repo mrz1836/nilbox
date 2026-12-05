@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -228,7 +229,7 @@ func TestTheSampleAlertsShowEveryKindAndStateAskingGitHubNothing(t *testing.T) {
 
 	r := newSamplesRig(t)
 
-	st, err := r.samples.Set(t.Context(), true)
+	st, err := r.samples.Set(t.Context(), true, devtools.SampleSize{})
 	require.NoError(t, err)
 	assert.Equal(t, devtools.SamplesState{On: true, Enabled: true, Repos: 7, Open: 16}, st)
 	assert.Equal(t, st, r.samples.State())
@@ -307,7 +308,7 @@ func TestTakingTheSamplesOutLeavesNothingOfThemBehind(t *testing.T) {
 	r := newSamplesRig(t)
 	empty := r.rows(t)
 
-	_, err := r.samples.Set(t.Context(), true)
+	_, err := r.samples.Set(t.Context(), true, devtools.SampleSize{})
 	require.NoError(t, err)
 
 	view, err := r.svc.Cards(t.Context())
@@ -320,16 +321,16 @@ func TestTakingTheSamplesOutLeavesNothingOfThemBehind(t *testing.T) {
 	_, err = r.svc.Dismiss(t.Context(), []secalerts.Target{{Of: secalerts.TargetCard, Key: view.Open[2].Key}})
 	require.NoError(t, err)
 
-	_, err = r.samples.Set(t.Context(), true)
+	_, err = r.samples.Set(t.Context(), true, devtools.SampleSize{})
 	require.NoError(t, err, "put in again, afresh")
 	assert.Equal(t, empty, r.rows(t), "the user's tables are never written while they are in")
 
-	st, err := r.samples.Set(t.Context(), false)
+	st, err := r.samples.Set(t.Context(), false, devtools.SampleSize{})
 	require.NoError(t, err)
 	assert.Equal(t, devtools.SamplesState{}, st)
 	assert.Equal(t, empty, r.rows(t), "no sample alert, cap, fix, merge, or triage row")
 
-	matches, err := filepath.Glob(filepath.Join(r.dir, "security-samples.db*"))
+	matches, err := filepath.Glob(filepath.Join(r.dir, "security-samples*"))
 	require.NoError(t, err)
 	assert.Empty(t, matches, "their database is gone")
 
@@ -355,7 +356,7 @@ func TestTheSamplesSayTheyAreSamplesAndRefuseAClone(t *testing.T) {
 
 	r := newSamplesRig(t)
 
-	_, err := r.samples.Set(t.Context(), true)
+	_, err := r.samples.Set(t.Context(), true, devtools.SampleSize{})
 	require.NoError(t, err)
 
 	view, err := r.svc.Cards(t.Context())
@@ -363,7 +364,7 @@ func TestTheSamplesSayTheyAreSamplesAndRefuseAClone(t *testing.T) {
 	assert.True(t, view.Samples, "the window hides Clone it, and Fix…, on them")
 	require.ErrorIs(t, secalerts.MayClone(r.svc), secalerts.ErrSampleRepository)
 
-	_, err = r.samples.Set(t.Context(), false)
+	_, err = r.samples.Set(t.Context(), false, devtools.SampleSize{})
 	require.NoError(t, err)
 	require.NoError(t, secalerts.MayClone(r.svc))
 }
@@ -373,7 +374,7 @@ func TestClosingTheSamplesPutsTheUsersOwnBackFirst(t *testing.T) {
 
 	r := newSamplesRig(t)
 
-	_, err := r.samples.Set(t.Context(), true)
+	_, err := r.samples.Set(t.Context(), true, devtools.SampleSize{})
 	require.NoError(t, err)
 
 	told := len(r.events.All())
@@ -382,7 +383,7 @@ func TestClosingTheSamplesPutsTheUsersOwnBackFirst(t *testing.T) {
 	assert.Equal(t, devtools.SamplesState{}, r.samples.State())
 	assert.Len(t, r.events.All(), told, "nothing told as the app quits")
 
-	matches, err := filepath.Glob(filepath.Join(r.dir, "security-samples.db*"))
+	matches, err := filepath.Glob(filepath.Join(r.dir, "security-samples*"))
 	require.NoError(t, err)
 	assert.Empty(t, matches, "their database is gone")
 
@@ -434,6 +435,50 @@ func TestASampleCommandInspects(t *testing.T) {
 	require.ErrorContains(t, err, devtools.ErrNoSamples.Error(), "an app with no samples says so")
 }
 
+func TestASampleCommandSizesTheSamples(t *testing.T) {
+	t.Parallel()
+
+	samples := &fakeSamples{}
+	a := newApp()
+	a.cfg.Samples = samples
+	socket := serve(t, a.cfg)
+
+	_, err := ask(t, socket, "security", securityArgs("on", "alerts=2000", "repos=300"))
+	require.NoError(t, err)
+	assert.Equal(t, []devtools.SampleSize{{Alerts: 2000, Repos: 300}}, samples.askedSizes(), "at the size asked")
+
+	for _, bad := range []map[string]string{
+		securityArgs("on", "alerts=lots"), securityArgs("on", "alerts=-1"), securityArgs("on", "repos=2.5"),
+		securityArgs("on", "alerts=10001"), securityArgs("on", "repos=2001"),
+	} {
+		_, err = ask(t, socket, "security", bad)
+		require.ErrorContains(t, err, devtools.ErrBadSampleSize.Error(), "%v", bad)
+	}
+
+	for _, unused := range []map[string]string{securityArgs("", "alerts=500"), securityArgs("off", "repos=5")} {
+		_, err = ask(t, socket, "security", unused)
+		require.ErrorContains(t, err, devtools.ErrSizeWithoutSamples.Error(), "%v", unused)
+	}
+
+	assert.Len(t, samples.asked(), 1, "a size out of range, or unused, puts nothing in")
+}
+
+// securityArgs are the security command's arguments: samples= as given, none for "", and
+// each of kv, key=value.
+func securityArgs(samples string, kv ...string) map[string]string {
+	args := map[string]string{}
+	if samples != "" {
+		args["samples"] = samples
+	}
+
+	for _, pair := range kv {
+		key, value, _ := strings.Cut(pair, "=")
+		args[key] = value
+	}
+
+	return args
+}
+
 func TestSamplesLeftByARunThatStoppedShortAreRemoved(t *testing.T) {
 	t.Parallel()
 
@@ -445,7 +490,7 @@ func TestSamplesLeftByARunThatStoppedShortAreRemoved(t *testing.T) {
 
 	assert.NoFileExists(t, left)
 
-	_, err := samples.Set(t.Context(), true)
+	_, err := samples.Set(t.Context(), true, devtools.SampleSize{})
 	require.ErrorIs(t, err, devtools.ErrNoSamples)
 	require.NoError(t, samples.Close())
 }
@@ -453,19 +498,22 @@ func TestSamplesLeftByARunThatStoppedShortAreRemoved(t *testing.T) {
 // errSamples is the fake samples' failure.
 var errSamples = errors.New("the samples broke")
 
-// fakeSamples answers the security command as a test sets it, recording each Set.
+// fakeSamples answers the security command as a test sets it, recording each Set and the
+// size it asked for.
 type fakeSamples struct {
 	mu     sync.Mutex
 	answer devtools.SamplesState
 	err    error
 	sets   []bool
+	sizes  []devtools.SampleSize
 }
 
-func (f *fakeSamples) Set(_ context.Context, on bool) (devtools.SamplesState, error) {
+func (f *fakeSamples) Set(_ context.Context, on bool, size devtools.SampleSize) (devtools.SamplesState, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.sets = append(f.sets, on)
+	f.sizes = append(f.sizes, size)
 
 	return f.answer, f.err
 }
@@ -482,6 +530,14 @@ func (f *fakeSamples) asked() []bool {
 	defer f.mu.Unlock()
 
 	return append([]bool{}, f.sets...)
+}
+
+// askedSizes are the sizes each Set asked for, in order.
+func (f *fakeSamples) askedSizes() []devtools.SampleSize {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return append([]devtools.SampleSize{}, f.sizes...)
 }
 
 // rowOn returns the row of the repository named repoName on the open card key.

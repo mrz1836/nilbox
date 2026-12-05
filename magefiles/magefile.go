@@ -12,7 +12,8 @@
 //   - frontend: install, build, and gate the desktop frontend
 //   - app: generate bindings, lint, run, and bundle the desktop app
 //   - db: generate and check the typed queries sqlc builds from the SQL
-//   - measure: record startup, refresh, launch, and size numbers
+//   - measure: record startup, refresh, launch, and size numbers, and time the
+//     window's inbox and Security tab
 //   - inspect: look inside a running build from source, through the inspector it
 //     carries (internal/devtools)
 //   - autopilot: run the eval suite of the plugin Describe it installs in the user's

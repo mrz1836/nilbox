@@ -109,3 +109,60 @@ GitHub raises later, and forgotten once the sweep no longer follows it and no al
 stored (`pruneTriage`). No banner tells of an alert opened on it
 ([notices](README.md#notices)).
 
+
+## The view, built once per change
+
+The view is built once per change, and every read shares it until something it was built from
+changes (`cache.go`): the window's `Cards`, `CardsIfChanged`, and `Status`, the menu bar's
+cards, the sweep's tally (`tell`), a triage's or an order's answer, and a card's `Refresh` take
+the view as last built while it holds, so the reads one `security:updated` sets off build it
+once.
+
+**The key.** A read first reads what the view is built from, as stored and held now, decoding
+none of it (`readViewSource`): the settings, the open alerts (`ListShownAlerts`, never when each
+was last seen), what the view reads of each list (`ListViewCaps`, never when a list was read:
+every sweep moves both, and nothing shown reads either), the triage, the pinned and muted
+repositories, the order, the fixes not resolved, the merges, the inbox's pull requests on a
+repository the sweep reads or a fix is on, and, while the blast radius has a read of the clones,
+the closed alerts and the advisories' ranges; and, for what the Service holds in memory rather
+than stores (where each clone is, the clones' Go requirements, the source standing in), how
+often it changed (`gen`). The key is a SHA-256 of all of it, each row written column by column
+(`hash.go`, where a test fails on any column it leaves out), and a build decodes the very rows
+it hashed, so a key always names the view built from them. The alerts' decode is kept by the
+key of their rows (`decodes`), so a triage, a merge's cards, the sweep's blast radius, and the
+chips take the view's decode of the same rows.
+
+**What a read checks again.** The agent sessions and Autopilot change far more often than the
+alerts, and few of their changes touch a row, so a build keeps what it watches (`viewWatch`):
+the sessions on a repository a fix is on, where its task worktree is, and on the items its rows
+relate to, and what Autopilot does on those items, with their key as it read them. A read takes
+the view as last built when the key is the same, what it watches reads the same, and its moment
+holds, so a session at work anywhere else changes nothing.
+
+**When it ends on its own.** A view shows the same from the moment it was built until a snooze
+ends (`activeTriage`) or a row waiting for GitHub has waited a day (`WaitingFor`); the build works
+out the first of those (`expiresAt`), and a read past it builds the view again, though nothing
+it was built from changed.
+
+**Builds shared, never stale.** A read that builds shares its build with every read with the
+same key while it runs (`internal/flight`), keyed by the source's key, every session as read,
+and what the last build watched, never by a constant: a triage and an order are written before
+the read that answers them, and are in the key, so a read after them never takes the view a
+read before them was building. Of the builds that end, the one begun last is kept, whichever
+ends last, and a source swapped in (`StandIn`) keeps none begun before it. Each read keeps what
+the view's rows related again (`rememberRelated`), so a merge of one is known for an hour.
+Every read of one build returns the same lists, cards, and rows, so no caller ever changes a
+`View`: one that would makes its own copy.
+
+**The version.** `View.Version` is the first eight bytes, in hex, of a SHA-256 of the view's JSON,
+written a card at a time, `Shown` aside (the lists in the order, which those decide), worked out
+once a build: two builds that hold the same have the same version, and any change shows in it.
+`CardsIfChanged(version)` returns the version now and the view only when it isn't the window's
+(`CardsRead.View` null otherwise; `""` always gets the view), so a window that reads the cards
+on every change it hears decodes them only when they changed.
+
+**The chips.** `Related` is kept the same way (`chipsCache`), by a key of what it is built from:
+the alerts, what the view reads of each list, the fixes, the inbox's pull requests, the blast
+radius's read, and the alerts closed and the fixes resolved in the last `JustFixed`, read as of
+the moment. An alert or a fix past its day leaves that read, and so changes the key, so the
+chips need no moment of their own.

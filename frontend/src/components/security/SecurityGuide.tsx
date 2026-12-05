@@ -1,7 +1,6 @@
 import { useState } from 'react'
 
 import { severityLabels } from '../../lib/security'
-import { noSessionsById } from '../../lib/securitySessions'
 import { useClock } from '../../lib/useNow'
 import type { AgentInfo, SecurityCard, SecurityRow } from '../../platform'
 import {
@@ -101,7 +100,6 @@ function guideRow(now: Date, name: string, state: SecurityRow['state'], pinned =
         createdAt: guideTime(now, 5),
         updatedAt: '',
         firstSeenAt: guideTime(now, 5),
-        lastSeenAt: guideTime(now, 0.5),
         snoozedUntil: '',
         dismissedAt: '',
         manifestPath: 'go.mod',
@@ -205,12 +203,12 @@ export function guideCard(now: Date): SecurityCard {
 }
 
 // inertActions are the sample's actions, which do nothing: its wrapper is inert besides.
-// Its session is its own, never one of the window's, with the agents named as they are, and
-// its ✦ Fix… named for the prompt a fix starts with, as the tab's cards are (fixName).
+// Its session is its own, never one of the window's (the card is handed none), with the
+// agents named as they are, and its ✦ Fix… named for the prompt a fix starts with, as the
+// tab's cards are (fixName).
 export function inertActions(agents: readonly AgentInfo[], fixName?: SecurityActions['fixName']): SecurityActions {
   return {
     agents,
-    sessions: noSessionsById,
     snoozeDays: 3,
     onSnoozeSettings: () => undefined,
     onCopyLink: () => undefined,

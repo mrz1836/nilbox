@@ -251,19 +251,24 @@ func firstSeen(alerts []Alert) string {
 	return first
 }
 
-// sortOrder reads the tab's order as kept: Level when none is kept, or one this build
-// doesn't know.
-func (s *Service) sortOrder(ctx context.Context) (SortOrder, error) {
+// keptOrder reads the tab's order as kept, the value as stored: "" when none is.
+func (s *Service) keptOrder(ctx context.Context) (string, error) {
 	value, _, err := s.prefs.Get(ctx, KeySortOrder)
 	if err != nil {
-		return SortLevel, fmt.Errorf("read the Security tab's order: %w", err)
+		return "", fmt.Errorf("read the Security tab's order: %w", err)
 	}
 
+	return value, nil
+}
+
+// orderOf is the tab's order kept as value: Level when none is kept, or one this build
+// doesn't know.
+func orderOf(value string) SortOrder {
 	if order := SortOrder(value); order.Valid() {
-		return order, nil
+		return order
 	}
 
-	return SortLevel, nil
+	return SortLevel
 }
 
 // SetSortOrder keeps order as the Security tab's order for every list, writing it and
@@ -296,7 +301,8 @@ func (s *Service) SetSortOrder(ctx context.Context, order SortOrder) (View, erro
 		return View{}, fmt.Errorf("keep the Security tab's order: %w", err)
 	}
 
-	view, _, err := s.view(ctx)
+	// The order written is in the view's key, so this is a view built in it.
+	b, err := s.built(ctx)
 
-	return view, err
+	return b.view, err
 }

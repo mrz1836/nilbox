@@ -110,8 +110,9 @@ func (s *sampleSet) ago(d time.Duration) time.Time {
 	return s.now.Add(-d).UTC().Truncate(time.Second)
 }
 
-// newSampleSet builds the samples as of now, the fixes' worktrees under dir.
-func newSampleSet(now time.Time, dir string) *sampleSet {
+// newSampleSet builds the samples as of now, at size, the fixes' worktrees under dir: the
+// curated set, and the fleet beyond it the size asks for (addFleet).
+func newSampleSet(now time.Time, dir string, size SampleSize) *sampleSet {
 	web, api, infra, tools, notes := sampleRepoNames()
 	s := &sampleSet{
 		now: now, dependabot: map[string]github.RepoAlerts{}, code: map[string]sampleList[github.CodeScanningAlert]{},
@@ -126,6 +127,7 @@ func newSampleSet(now time.Time, dir string) *sampleSet {
 	s.addSecrets(web, api, tools, notes)
 	s.addFixes(dir, web, api, tools)
 	s.addInbox(tools, notes)
+	s.addFleet(size, dir)
 
 	return s
 }

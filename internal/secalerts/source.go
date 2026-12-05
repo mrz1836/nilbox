@@ -44,12 +44,20 @@ type source struct {
 	sample bool
 }
 
-// use has s read and keep the alerts in src from now on. The caller holds s.swap to write,
-// or is NewService.
+// use has s read and keep the alerts in src from now on, every view and chip built from
+// another source forgotten, and none a build begun before kept (cache.go). The caller holds
+// s.swap to write, or is NewService.
 func (s *Service) use(src source) {
 	s.db, s.q, s.gh, s.repos, s.budget = src.db, src.q, src.gh, src.repos, src.budget
 	s.items, s.sessions, s.routines, s.notices, s.sample = src.items, src.sessions, src.routines, src.notices, src.sample
 	s.manifests = src.manifests
+
+	s.mu.Lock()
+	s.gen++
+	s.mu.Unlock()
+
+	s.views.reset()
+	s.chips.reset()
 }
 
 // Source is a source of alerts to stand in for a Service's own (StandIn): a database of
@@ -162,6 +170,7 @@ func (s *Service) forget(back bool) func() {
 
 	s.swept, s.sweepErr, s.heldUntil = time.Time{}, nil, time.Time{}
 	s.related, s.radius, s.atWork = map[pullKey]relatedPull{}, nil, map[int64]bool{}
+	s.gen++
 
 	if !back {
 		return func() {}

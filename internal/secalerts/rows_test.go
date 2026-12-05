@@ -27,7 +27,7 @@ func netAlert(number int) shownAlert {
 			number: number, severity: SeverityHigh, group: "GHSA-aaaa-aaaa-aaaa", url: "https://example.test/a",
 			fields: fields{Summary: "A flaw in golang.org/x/net", Package: "golang.org/x/net", PatchedVersion: "0.31.0"},
 		},
-		firstSeenAt: rowNow.Add(-time.Hour), lastSeenAt: rowNow,
+		firstSeenAt: rowNow.Add(-time.Hour),
 	}
 }
 
@@ -39,7 +39,7 @@ func codeAlertOn(number int) shownAlert {
 			number: number, severity: SeverityCritical, group: "CodeQL/go/clear-text-logging",
 			fields: fields{Tool: "CodeQL", RuleID: "go/clear-text-logging"},
 		},
-		firstSeenAt: rowNow, lastSeenAt: rowNow,
+		firstSeenAt: rowNow,
 	}
 }
 
@@ -48,7 +48,7 @@ func secretOn(number int) shownAlert {
 	return shownAlert{
 		repo: exampleRepo(), kind: KindSecretScanning,
 		row:         alertRow{number: number, severity: SeverityCritical, group: "github_personal_access_token"},
-		firstSeenAt: rowNow, lastSeenAt: rowNow,
+		firstSeenAt: rowNow,
 	}
 }
 
@@ -631,9 +631,10 @@ func TestACardCountsItsRowsByStateAndTheBadgeEveryOpenCardMarkedForThoseThatAsk(
 		low, dev, handled,
 	}
 
-	view, n := placeCards(alerts, placing{
+	view, n, err := placeCards(t.Context(), alerts, placing{
 		caps: map[capKey]capRow{}, triage: map[triageKey]triageRow{}, now: rowNow, facts: noFacts(rowNow),
 	})
+	require.NoError(t, err)
 
 	var net Card
 
@@ -679,9 +680,10 @@ func TestTheBadgesMarkCountsRowsNotDevelopmentOnlyAndCardsSortByRepositoriesToDo
 	// A card on two repositories, both to do.
 	narrow := []shownAlert{on(netAlert(6), exampleRepo(), "GHSA-nnnn"), on(netAlert(7), other, "GHSA-nnnn")}
 
-	view, _ := placeCards(append(append(devAsks, wide...), narrow...), placing{
+	view, _, err := placeCards(t.Context(), append(append(devAsks, wide...), narrow...), placing{
 		caps: map[capKey]capRow{}, triage: map[triageKey]triageRow{}, now: rowNow, facts: noFacts(rowNow),
 	})
+	require.NoError(t, err)
 
 	keys := make([]string, 0, len(view.Open))
 	for _, c := range view.Open {

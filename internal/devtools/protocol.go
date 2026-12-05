@@ -51,6 +51,10 @@ var ErrBadNoteList = errors.New("done= takes note numbers, as 2,3, or all")
 // ErrBadSamples is returned for samples= other than on or off.
 var ErrBadSamples = errors.New("samples= takes on or off")
 
+// ErrSizeWithoutSamples is returned for alerts= or repos= asked without samples=on, the
+// only time a size is used.
+var ErrSizeWithoutSamples = errors.New("alerts= and repos= size the samples samples=on puts in")
+
 // Request is what a client asks the inspector: the first line a connection carries.
 type Request struct {
 	Command string            `json:"cmd"`

@@ -166,17 +166,21 @@ func (Inspect) Click() error {
 // them out: samples=on stands alerts of every kind and state in for yours, kept in a
 // database of their own in the inspector's folder, read with no request to GitHub, which
 // the tab shows once Security alerts (beta) is on in Settings → Labs; samples=off puts
-// yours back as they were and removes the samples, telling nothing.
+// yours back as they were and removes the samples, telling nothing. alerts= has samples=on
+// put that many alerts in, open in all, the curated set's 16 among them, over repos= more
+// repositories (one for every five alerts when not given), swapped straight for the
+// samples in now.
 //
 //	magex inspect:security samples=on
+//	magex inspect:security samples=on alerts=2000
 func (Inspect) Security() error {
 	return hostRunner().inspectSecurity(appdata.Resolve)
 }
 
 // inspectSecurity asks the inspector of the app resolve finds (or data= names) for the
-// Security tab's sample alerts, as samples= says.
+// Security tab's sample alerts, as samples=, alerts=, and repos= say.
 func (r runner) inspectSecurity(resolve func() (appdata.Paths, error)) error {
-	return r.inspect("security", resolve, "samples")
+	return r.inspect("security", resolve, "samples", "alerts", "repos")
 }
 
 // Shot saves a picture of the window as its web view draws it, as PNG: to out=, or to

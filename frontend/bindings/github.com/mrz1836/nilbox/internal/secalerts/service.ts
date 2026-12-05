@@ -25,6 +25,16 @@ export function Cards(): $CancellablePromise<$models.View> {
 }
 
 /**
+ * CardsIfChanged returns the version of the view as Cards would return it now, and the view
+ * itself only when its version isn't version, the one the window holds (View.Version): a
+ * window that reads the cards on every change it hears decodes them only when they changed.
+ * "" holds no view, so it is always sent the view. It asks GitHub nothing.
+ */
+export function CardsIfChanged(version: string): $CancellablePromise<$models.CardsRead> {
+    return $Call.ByID(2397132176, version);
+}
+
+/**
  * CheckNow sweeps at once, every list again, those GitHub said are off and those refused
  * for want of a scope included, and returns the status it leaves. One already running is
  * waited for first. While the switch is off it reads nothing. One that takes the slot
@@ -75,7 +85,8 @@ export function Refresh(key: string): $CancellablePromise<$models.View> {
 /**
  * Related returns the inbox's pull requests that relate to an open or just fixed alert,
  * each with a chip for each card, by item. It asks GitHub nothing. While the switch is off,
- * it holds none.
+ * it holds none. The chips are built once per change of what they are built from, which
+ * every read shares (cache.go), so no caller changes what it returns.
  */
 export function Related(): $CancellablePromise<$models.Related> {
     return $Call.ByID(1923786027);

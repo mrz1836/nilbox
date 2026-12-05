@@ -116,6 +116,66 @@ func (q *Queries) ListCaps(ctx context.Context) ([]SecurityRepoCap, error) {
 	return items, nil
 }
 
+const listViewCaps = `-- name: ListViewCaps :many
+SELECT repo_owner, repo_name, list, capability, read, problem, truncated, cloned, viewer_permission, default_oid,
+    archived
+FROM security_repo_caps
+ORDER BY repo_owner, repo_name, list
+`
+
+type ListViewCapsRow struct {
+	RepoOwner        string
+	RepoName         string
+	List             string
+	Capability       string
+	Read             string
+	Problem          string
+	Truncated        bool
+	Cloned           bool
+	ViewerPermission string
+	DefaultOID       string
+	Archived         bool
+}
+
+// ListViewCaps returns what the Security tab's view reads of every repository's lists: how
+// each read went and what it learned of the list there, whether the repository is cloned,
+// and, on its Dependabot row, the viewer's access, its default branch's newest commit, and
+// whether it is archived; never when a list was read, which every sweep moves.
+func (q *Queries) ListViewCaps(ctx context.Context) ([]ListViewCapsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listViewCaps)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListViewCapsRow{}
+	for rows.Next() {
+		var i ListViewCapsRow
+		if err := rows.Scan(
+			&i.RepoOwner,
+			&i.RepoName,
+			&i.List,
+			&i.Capability,
+			&i.Read,
+			&i.Problem,
+			&i.Truncated,
+			&i.Cloned,
+			&i.ViewerPermission,
+			&i.DefaultOID,
+			&i.Archived,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setCapRead = `-- name: SetCapRead :exec
 UPDATE security_repo_caps
 SET capability = ?1,

@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
+	"github.com/mrz1836/nilbox/internal/bump"
 	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
 )
 
@@ -71,7 +71,8 @@ type relatedAlert struct {
 
 // Related returns the inbox's pull requests that relate to an open or just fixed alert,
 // each with a chip for each card, by item. It asks GitHub nothing. While the switch is off,
-// it holds none.
+// it holds none. The chips are built once per change of what they are built from, which
+// every read shares (cache.go), so no caller changes what it returns.
 func (s *Service) Related(ctx context.Context) (Related, error) {
 	s.swap.RLock()
 	defer s.swap.RUnlock()
@@ -89,47 +90,104 @@ func (s *Service) Related(ctx context.Context) (Related, error) {
 
 	out.Enabled = true
 
-	open, err := s.shownAlerts(ctx, cfg)
+	src, err := s.readRelatedSource(ctx, cfg, s.now())
 	if err != nil {
 		return out, err
 	}
 
-	now := s.now()
-
-	closed, err := s.closedSince(ctx, now.Add(-JustFixed), cfg.GenericSecrets)
+	b, err := s.chipsBuilt(ctx, src)
 	if err != nil {
 		return out, err
 	}
 
-	resolved, err := s.listFixesResolvedSince(ctx, now.Add(-JustFixed))
-	if err != nil {
-		return out, err
+	s.rememberRelated(b.pulls)
+
+	return b.related, nil
+}
+
+// chipsBuilt are the chips of src: as last built, while they have its key, else a build of
+// their own, which every read with the same key shares while it runs.
+func (s *Service) chipsBuilt(ctx context.Context, src *relatedSource) (*chipsBuild, error) {
+	if last := s.chips.get(); last != nil && last.key == src.key {
+		return last, nil
 	}
 
-	facts, err := s.baseFacts(ctx, now)
+	at := s.chips.start()
+
+	return s.chips.flight.Do(ctx, src.key, func(context.Context) (*chipsBuild, error) {
+		b, err := s.buildChips(src)
+		if err == nil {
+			s.chips.keep(at, b)
+		}
+
+		return b, err
+	})
+}
+
+// buildChips builds the chips of src: every pull request of the inbox that relates to an
+// alert, open or just fixed, or a row the clones alone raise, with a chip for each card,
+// by item. It reads nothing the swap guards.
+func (s *Service) buildChips(src *relatedSource) (*chipsBuild, error) {
+	s.chips.builds.Add(1)
+
+	alerts, facts, err := s.decodeChips(src)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
 
-	radii, err := s.radiusOf(ctx, s.keptRadius(), open)
-	if err != nil {
-		return out, err
-	}
-
-	alerts := relatedAlerts(open, radii, closed)
-
-	fixes := append(slices.Clone(facts.fixes), resolved...)
+	fixes := append(slices.Clone(facts.fixes), decodeFixes(src.resolved)...)
+	onRepo := byRepoKey(alerts)
+	out := Related{Enabled: true, Pulls: []RelatedItem{}}
 
 	for _, p := range facts.byNumber {
-		if chips := chipsOf(p, alerts, fixes, facts); len(chips) > 0 {
+		if chips := chipsOf(p, onRepo[p.Repo.Key()], fixes, facts); len(chips) > 0 {
 			out.Pulls = append(out.Pulls, RelatedItem{ItemID: p.ItemID, Repo: p.Repo.String(), Number: p.Number, Chips: chips})
 		}
 	}
 
 	slices.SortFunc(out.Pulls, func(a, b RelatedItem) int { return cmp.Compare(a.ItemID, b.ItemID) })
-	s.rememberRelated(facts.related)
 
-	return out, nil
+	return &chipsBuild{related: out, pulls: facts.related, key: src.key}, nil
+}
+
+// decodeChips decodes src: the alerts a pull request may relate to (relatedAlerts), and the
+// facts the chips read, the merges aside.
+func (s *Service) decodeChips(src *relatedSource) ([]relatedAlert, *rowFacts, error) {
+	open, err := s.decodeOpen(src.alerts, src.alertsKey)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	open = withoutGeneric(open, src.cfg.GenericSecrets)
+
+	closed, err := closedOf(src.justClosed, src.cfg.GenericSecrets)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	radii, err := s.radiusFrom(&src.baseSource, open, viewCapsOf(src.caps))
+	if err != nil {
+		return nil, nil, err
+	}
+
+	facts, err := factsFrom(src.now, s.home, src.fixes, nil, src.pulls)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return relatedAlerts(open, radii, closed), facts, nil
+}
+
+// byRepoKey is alerts by the key of their repository, each repository's in the order of
+// alerts.
+func byRepoKey(alerts []relatedAlert) map[string][]relatedAlert {
+	out := map[string][]relatedAlert{}
+
+	for _, a := range alerts {
+		out[a.repoKey()] = append(out[a.repoKey()], a)
+	}
+
+	return out
 }
 
 // relatedAlerts are the alerts a pull request may relate to: the open ones (open), the
@@ -145,17 +203,18 @@ func relatedAlerts(open []shownAlert, radii map[string]cardRadius, closed []rela
 }
 
 // chipsOf returns the chips of p, one of the inbox's pull requests, a card each, in the
-// order of RelatedBy, then by card: the cards of its repository's alerts among alerts it
-// relates to, by the first rule, in the order of RelatedBy, that relates it to any alert of
-// each, each worked out from every alert
+// order of RelatedBy, then by card: the cards of its repository's alerts among alerts (on
+// its repository alone, as byRepoKey gathers them) it relates to, by the first rule, in the
+// order of RelatedBy, that relates it to any alert of each, each worked out from every alert
 // of the card there, so it is fixed only once none is open. Each pull request related is
 // noted in facts, for a merge of it.
 func chipsOf(p InboxPull, alerts []relatedAlert, fixes []fixRow, facts *rowFacts) []Chip {
 	order := []RelatedBy{RelatedFix, RelatedDependabot, RelatedBump}
 	how := map[string]RelatedBy{}
+	to := pullTo(p, fixes, facts)
 
 	for _, a := range alerts {
-		by, ok := relatedBy(p, a, fixes, facts)
+		by, ok := to.relatedBy(a)
 		if was, seen := how[a.cardKey()]; ok && (!seen || slices.Index(order, by) < slices.Index(order, was)) {
 			how[a.cardKey()] = by
 		}
@@ -178,32 +237,56 @@ func chipsOf(p InboxPull, alerts []relatedAlert, fixes []fixRow, facts *rowFacts
 	return chips
 }
 
-// relatedBy is the first rule that relates p, one of the inbox's pull requests, to alert
-// a, false for none: from a fix of a's card, Dependabot's own for a, or, for a open, a
-// bump of its package past the first patched version.
-func relatedBy(p InboxPull, a relatedAlert, fixes []fixRow, facts *rowFacts) (RelatedBy, bool) {
-	if a.repo.Key() != p.Repo.Key() {
+// relating is one of the inbox's pull requests as the chips relate it: its repository's
+// key, the fixes it is the pull request of, and the dependency update its title says, if
+// any, each worked out once for every alert it is checked against.
+type relating struct {
+	pull   InboxPull
+	repo   string
+	fixes  []fixRow
+	update bump.Update
+	bumps  bool
+}
+
+// pullTo is p as the chips relate it, among fixes, by facts.
+func pullTo(p InboxPull, fixes []fixRow, facts *rowFacts) relating {
+	r := relating{pull: p, repo: p.Repo.Key()}
+	r.update, r.bumps = facts.updates[pullKey{repo: r.repo, number: p.Number}]
+
+	for _, f := range fixes {
+		if fromFix(p, r.repo, f) {
+			r.fixes = append(r.fixes, f)
+		}
+	}
+
+	return r
+}
+
+// relatedBy is the first rule that relates r's pull request to alert a, false for none:
+// from a fix of a's card, Dependabot's own for a, or, for a open, a bump of its package
+// past the first patched version.
+func (r relating) relatedBy(a relatedAlert) (RelatedBy, bool) {
+	if a.repoKey() != r.repo {
 		return "", false
 	}
 
-	update, bumps := facts.updates[keyOfPull(p.Repo, p.Number)]
-
 	switch {
-	case slices.ContainsFunc(fixes, func(f fixRow) bool { return fromFix(p, f) && f.fixes(a.shownAlert) }):
+	case slices.ContainsFunc(r.fixes, func(f fixRow) bool { return f.fixes(a.shownAlert) }):
 		return RelatedFix, true
-	case a.row.pull != nil && a.row.pull.Number == p.Number:
+	case a.row.pull != nil && a.row.pull.Number == r.pull.Number:
 		return RelatedDependabot, true
-	case bumps && !a.closed && bumpsPast(update, a.shownAlert):
+	case r.bumps && !a.closed && bumpsPast(r.update, a.shownAlert):
 		return RelatedBump, true
 	default:
 		return "", false
 	}
 }
 
-// fromFix reports whether p is the pull request fix f opened: from its task branch, or the
-// one the sweep found from it, in its repository, never one from a fork.
-func fromFix(p InboxPull, f fixRow) bool {
-	return !p.IsCrossRepository && f.repo.Key() == p.Repo.Key() &&
+// fromFix reports whether p, on the repository keyed repo, is the pull request fix f
+// opened: from its task branch, or the one the sweep found from it, in its repository,
+// never one from a fork.
+func fromFix(p InboxPull, repo string, f fixRow) bool {
+	return !p.IsCrossRepository && f.key() == repo &&
 		(p.Branch != "" && p.Branch == f.branch || f.prNumber == p.Number)
 }
 
@@ -212,8 +295,10 @@ func fromFix(p InboxPull, f fixRow) bool {
 func cardOn(alerts []relatedAlert, key string, p InboxPull) []relatedAlert {
 	var out []relatedAlert
 
+	repo := p.Repo.Key()
+
 	for _, a := range alerts {
-		if a.repo.Key() == p.Repo.Key() && a.cardKey() == key {
+		if a.repoKey() == repo && a.cardKey() == key {
 			out = append(out, a)
 		}
 	}
@@ -249,20 +334,15 @@ func chipOf(key string, by RelatedBy, alerts []relatedAlert) Chip {
 	return chip
 }
 
-// closedSince reads the alerts GitHub closed at or after since on the repositories the
-// sweep reads, but the generic secrets' while their switch is off (generic).
-func (s *Service) closedSince(ctx context.Context, since time.Time, generic bool) ([]relatedAlert, error) {
-	rows, err := s.q.ListClosedAlertsSince(ctx, &since)
-	if err != nil {
-		return nil, fmt.Errorf("read the security alerts just closed: %w", err)
-	}
-
+// closedOf decodes rows, alerts GitHub closed on the repositories the sweep reads, but the
+// generic secrets' while their switch is off (generic).
+func closedOf(rows []queries.ListClosedAlertsSinceRow, generic bool) ([]relatedAlert, error) {
 	out := make([]relatedAlert, 0, len(rows))
 
 	for _, r := range rows {
-		a, decodeErr := decodeShown(queries.ListShownAlertsRow(r))
-		if decodeErr != nil {
-			return nil, decodeErr
+		a, err := decodeShown(queries.ListShownAlertsRow(r))
+		if err != nil {
+			return nil, err
 		}
 
 		if generic || a.list() != ListGenericSecrets {
