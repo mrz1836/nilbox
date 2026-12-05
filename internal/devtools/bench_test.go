@@ -198,3 +198,23 @@ func securityUpdate(ctx context.Context, svc *secalerts.Service) error {
 
 	return err
 }
+
+// BenchmarkSecurityRebuild changes the tab's order every round, the Recent and the Level
+// order in turn, so each SetSortOrder writes it and builds the view afresh: what a change
+// costs, where BenchmarkSecurityCards reads a view nothing changed.
+func BenchmarkSecurityRebuild(b *testing.B) {
+	eachSize(b, func(b *testing.B, svc *secalerts.Service) {
+		orders := []secalerts.SortOrder{secalerts.SortRecent, secalerts.SortLevel}
+		round := 0
+
+		b.ReportAllocs()
+
+		for b.Loop() {
+			if _, err := svc.SetSortOrder(b.Context(), orders[round%len(orders)]); err != nil {
+				b.Fatal(err)
+			}
+
+			round++
+		}
+	})
+}
