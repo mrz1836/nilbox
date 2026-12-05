@@ -169,6 +169,16 @@ that fails after the comment is `commented_not_changed`. The inbox records the c
 over a whole refresh that read before it), so the card shows it before the next read, and while
 Confirm before posting to GitHub is on, the window asks first, saying what the change does.
 
+Every action the button or the menu runs reports when it last changed the pull request on GitHub
+(`Acted.UpdatedAt`, kept by `wrote`), as GitHub stamped it: the review's `submitted_at` (the
+comment a merge, a close, or a change of the draft posts first included), the re-request's and the
+draft mutation's `updatedAt` (the mutation reads it in its answer, at no cost), and the Dependabot
+comment's `created_at`. **Update branch** answers before GitHub pushes the merge, with no time, so
+it reports the clock's now. The inbox moves the card's activity on to it (`recordActivity`), so the
+card sorts at once where the next read would put it, as the sheet closes. Approving held runs moves
+none, as on GitHub, and the side panel's edits (assignees, reviewers, labels) report none, so the
+card stays put under the open sheet, and stepping from it reaches the cards beside it.
+
 A merge or a close takes the pull request out of every list (`Acted.Merged`, `Acted.Closed`) and
 drops its cache. So does a read that finds one merged or closed, as a card still listed can be until
 the next refresh: the inbox's `ReadPull` stores its state from the answer, which takes it out of the

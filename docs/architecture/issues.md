@@ -34,7 +34,9 @@ posted once, and the issue closed with one REST `PATCH` (`(*github.Client).Close
 that names another account as the closer, or another reason than the one asked, means someone closed
 it first). Once GitHub answered a step, nothing after it is an error: `failedAfterStep` makes a
 close whose comment was posted `commented_not_closed`, and keeps any other outcome, logging the
-inbox's own failure. After any action, under the item's lock, the cache is dropped (a close) or
+inbox's own failure. A posted comment reports GitHub's time of it (`Acted.UpdatedAt`, its
+`created_at`), which the inbox makes the issue's last activity, so its card sorts at once where the
+next read would put it. After any action, under the item's lock, the cache is dropped (a close) or
 marked out of date. It owns `issue_views`, a bounded cache (1 MiB per issue, whose long texts are
 cut to 16 KiB, then 4 KiB, then emptied, each cut marked, by `timeline.Cut`; 200 issues, 32 MiB, and
 14 days unused in all), pruned in the same transaction that writes.

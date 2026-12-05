@@ -36,7 +36,7 @@ func TestACommentIsPostedOnce(t *testing.T) {
 	assert.Equal(t, []string{"Fixed in #14."}, h.github.comments)
 	assert.Equal(t, []string{callComment}, h.github.requests(), "a comment reads nothing first")
 	assert.Equal(t, []string{"Checking your account", "Commenting"}, h.steps(t))
-	assert.Equal(t, []Acted{{}}, h.inbox.acted)
+	assert.Equal(t, []Acted{{UpdatedAt: commentedAt}}, h.inbox.acted, "its activity at GitHub's time of the comment")
 	assert.True(t, h.opened(t).Stale, "the sheet reads the issue again, with the comment")
 }
 
@@ -83,7 +83,7 @@ func TestACloseWithTextPostsItFirst(t *testing.T) {
 		"Checking your account", "Checking for new comments since you opened it", "Posting your comment",
 		"Closing as not planned",
 	}, h.steps(t))
-	assert.Equal(t, []Acted{{Closed: true, Own: true}}, h.inbox.acted, "the inbox takes it out of the lists")
+	assert.Equal(t, []Acted{{Closed: true, Own: true, UpdatedAt: commentedAt}}, h.inbox.acted, "the inbox takes it out of the lists")
 	assert.Nil(t, h.cached(t), "the sheet forgets a closed issue")
 }
 

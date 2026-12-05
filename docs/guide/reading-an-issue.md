@@ -107,8 +107,9 @@ stop it. Once your comment is posted, anything that keeps the close from going s
 posted, so you never post it twice.
 
 While an action runs, the sheet ticks off each step GitHub finishes and takes no input; then it
-closes, and a toast says what came of it. **Unassign me** closes the sheet with its toast once
-GitHub takes you off, or says in the sheet why it couldn't.
+closes, and a toast says what came of it. Your comment is the issue's newest activity, so its card
+is already where the next refresh would put it in its list. **Unassign me** closes the sheet with
+its toast once GitHub takes you off, or says in the sheet why it couldn't.
 
 ## Closed since the last refresh
 

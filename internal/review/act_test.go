@@ -73,7 +73,7 @@ func TestApproveSendsOnePinnedReview(t *testing.T) {
 	}, h.github.sent[0])
 
 	require.Len(t, h.inbox.acted, 1)
-	assert.Equal(t, Acted{Reviewed: true, ReviewedAt: testNow, ReviewEvent: github.ReviewApprove}, h.inbox.acted[0])
+	assert.Equal(t, Acted{Reviewed: true, ReviewedAt: testNow, ReviewEvent: github.ReviewApprove, UpdatedAt: testNow}, h.inbox.acted[0])
 }
 
 func TestTheOtherReviewsAndTheirWords(t *testing.T) {
@@ -184,7 +184,9 @@ func TestApproveAndMerge(t *testing.T) {
 	assert.True(t, res.LeftInbox)
 	assert.Equal(t, MethodSquash, res.Method)
 	assert.Equal(t, []github.MergeInput{{SHA: headA, Method: "SQUASH"}}, h.github.merges)
-	assert.Equal(t, Acted{Reviewed: true, ReviewedAt: testNow, ReviewEvent: github.ReviewApprove, Merged: true}, h.inbox.acted[0])
+	assert.Equal(t, Acted{
+		Reviewed: true, ReviewedAt: testNow, ReviewEvent: github.ReviewApprove, Merged: true, UpdatedAt: testNow,
+	}, h.inbox.acted[0])
 
 	c, err := h.svc.cache.load(t.Context(), pullID, 0)
 	require.NoError(t, err)
@@ -653,10 +655,13 @@ func TestUpdateTheBranch(t *testing.T) {
 	res := h.act(t, ActRequest{Action: ActionUpdateBranch})
 	assert.Equal(t, OutcomeBranchUpdating, res.Outcome)
 	assert.Equal(t, "Updating the branch of acme-org/example-repo#7", res.Message)
+	assert.Equal(t, []Acted{{UpdatedAt: testNow}}, h.inbox.acted,
+		"GitHub answers with no time before it pushes the merge, so its activity counts from now")
 
 	h.github.updateErr = github.ErrPushedSince
 	res = h.act(t, ActRequest{Action: ActionUpdateBranch})
 	assert.Equal(t, OutcomePushedSince, res.Outcome)
+	assert.Equal(t, Acted{}, h.inbox.acted[1], "a branch pushed to since is left alone, with no activity")
 
 	h.github.updateErr = errGateShut
 	_, err := h.svc.Act(t.Context(), ActRequest{ItemID: pullID, Action: ActionUpdateBranch, Head: headA})
@@ -674,6 +679,7 @@ func TestAskDependabotToRebase(t *testing.T) {
 	res := h.act(t, ActRequest{Action: ActionRebaseBot})
 	assert.Equal(t, OutcomeAskedBot, res.Outcome)
 	assert.Equal(t, []string{"@dependabot rebase"}, h.github.comments)
+	assert.Equal(t, []Acted{{UpdatedAt: commentedAt}}, h.inbox.acted, "its activity at GitHub's time of the comment")
 
 	h.github.commentErr = errGateShut
 	_, err := h.svc.Act(t.Context(), ActRequest{ItemID: pullID, Action: ActionRebaseBot, Head: headA})

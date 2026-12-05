@@ -48,6 +48,9 @@ var (
 	openedAt     = testNow.Add(-72 * time.Hour)                  //nolint:gochecknoglobals // a fixed test value
 	mineAt       = testNow.Add(-2 * time.Hour)                   //nolint:gochecknoglobals // a fixed test value
 	latestAt     = testNow.Add(-time.Hour)                       //nolint:gochecknoglobals // a fixed test value
+
+	// commentedAt is GitHub's time of a comment the fake posts.
+	commentedAt = testNow.Add(2 * time.Second) //nolint:gochecknoglobals // a fixed test value
 )
 
 // storeIssues stores, as a refresh of the inbox would, count issues of
@@ -466,7 +469,7 @@ func (g *fakeGitHub) AddComment(_ context.Context, _ github.Token, _ item.Ref, b
 
 	g.comments = append(g.comments, body)
 
-	return &github.Comment{ID: 3}, nil
+	return &github.Comment{ID: 3, CreatedAt: commentedAt}, nil
 }
 
 func (g *fakeGitHub) CloseIssue(_ context.Context, _ github.Token, _ item.Ref, reason string) (*github.IssueClosed, error) {

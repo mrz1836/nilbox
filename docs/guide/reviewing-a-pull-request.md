@@ -568,7 +568,8 @@ acme-org/api#212 · auto-merge is on**. A review takes the
 pull request out of **Review requested** (into **Yours**, when you opened it or are assigned to
 it), and a merge or a close out of the inbox, at once, with no extra request. That includes a
 pull request there only because its author pushed since you requested changes: approving it,
-or requesting changes again, ends its **Re-review** too.
+or requesting changes again, ends its **Re-review** too. A card that stays is already where the
+next refresh would put it: what you did, as GitHub stamped it, is its newest activity.
 
 ## Re-request my review
 

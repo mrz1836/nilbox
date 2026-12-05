@@ -112,7 +112,8 @@ func TestMarkingADraftReadyChangesItAndTellsTheInbox(t *testing.T) {
 	assert.Empty(t, h.github.sent, "no comment")
 	assert.Equal(t, []string{"Checking nothing was pushed since you opened it", "Marking it ready for review"},
 		h.steps(t)[1:], "after the account's check")
-	assert.Equal(t, Acted{DraftChanged: true}, h.inbox.acted[0], "the inbox records it ready")
+	assert.Equal(t, Acted{DraftChanged: true, UpdatedAt: draftAt}, h.inbox.acted[0],
+		"the inbox records it ready, and its activity at GitHub's time of the change")
 }
 
 func TestMarkingADraftReadyPostsYourWordsFirst(t *testing.T) {
@@ -127,8 +128,9 @@ func TestMarkingADraftReadyPostsYourWordsFirst(t *testing.T) {
 	assert.Equal(t, OutcomeMarkedReady, res.Outcome)
 	assert.Equal(t, "Marked acme-org/example-repo#7 ready for review with your comment", res.Message)
 	assert.True(t, res.Commented)
-	assert.Equal(t, Acted{Reviewed: true, ReviewedAt: testNow, ReviewEvent: github.ReviewComment, DraftChanged: true},
-		h.inbox.acted[0])
+	assert.Equal(t, Acted{
+		Reviewed: true, ReviewedAt: testNow, ReviewEvent: github.ReviewComment, DraftChanged: true, UpdatedAt: draftAt,
+	}, h.inbox.acted[0], "its activity is the later of the comment and the change")
 }
 
 func TestConvertingToADraftChangesItBack(t *testing.T) {
@@ -144,7 +146,8 @@ func TestConvertingToADraftChangesItBack(t *testing.T) {
 	assert.Equal(t, OutcomeConvertedToDraft, res.Outcome)
 	assert.Equal(t, "Converted acme-org/example-repo#7 to a draft", res.Message)
 	assert.Equal(t, []string{callState, callDraft}, h.github.requests())
-	assert.Equal(t, Acted{DraftChanged: true, Draft: true}, h.inbox.acted[0], "the inbox records it a draft")
+	assert.Equal(t, Acted{DraftChanged: true, Draft: true, UpdatedAt: draftAt}, h.inbox.acted[0],
+		"the inbox records it a draft")
 }
 
 func TestAChangeOfTheDraftThatFailsAfterTheCommentSaysBoth(t *testing.T) {
@@ -159,8 +162,8 @@ func TestAChangeOfTheDraftThatFailsAfterTheCommentSaysBoth(t *testing.T) {
 	assert.Equal(t, "Commented on acme-org/example-repo#7, but it wasn't marked ready: "+
 		"GitHub didn't mark acme-org/example-repo#7 ready for review: Pull request is closed", res.Message)
 	assert.True(t, res.Commented)
-	assert.Equal(t, Acted{Reviewed: true, ReviewedAt: testNow, ReviewEvent: github.ReviewComment}, h.inbox.acted[0],
-		"the draft as it was")
+	assert.Equal(t, Acted{Reviewed: true, ReviewedAt: testNow, ReviewEvent: github.ReviewComment, UpdatedAt: testNow},
+		h.inbox.acted[0], "the draft as it was, its activity the comment's")
 
 	// Without words, the failure is the action's error, with nothing to record.
 	h = ownDraft(t)

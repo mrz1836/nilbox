@@ -1930,6 +1930,25 @@ func (q *Queries) MarkUnseen(ctx context.Context, arg MarkUnseenParams) (int64, 
 	return result.RowsAffected()
 }
 
+const noteActivity = `-- name: NoteActivity :exec
+UPDATE items SET item_updated_at = ?1
+WHERE id = ?2 AND item_updated_at < ?1
+`
+
+type NoteActivityParams struct {
+	ItemUpdatedAt time.Time
+	ID            int64
+}
+
+// NoteActivity moves the last activity on GitHub of the item with id on to item_updated_at,
+// the time GitHub stamped an action's change there with, so its card sorts where the next
+// read would put it before that read: never back, so newer activity a read stored stays.
+// The activity the user last saw stays as it is, as a read leaves it.
+func (q *Queries) NoteActivity(ctx context.Context, arg NoteActivityParams) error {
+	_, err := q.db.ExecContext(ctx, noteActivity, arg.ItemUpdatedAt, arg.ID)
+	return err
+}
+
 const noteNudge = `-- name: NoteNudge :exec
 UPDATE items SET nudged_at = ?, nudged_via = ? WHERE id = ?
 `

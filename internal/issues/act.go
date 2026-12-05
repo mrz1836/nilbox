@@ -200,8 +200,13 @@ func (a *action) comment(ctx context.Context, s *Service, tok github.Token, doin
 
 	a.step(s, doing)
 
-	if _, err := s.github.AddComment(ctx, tok, a.ref, a.body); err != nil {
+	comment, err := s.github.AddComment(ctx, tok, a.ref, a.body)
+	if err != nil {
 		return err
+	}
+
+	if comment != nil {
+		a.acted.wrote(comment.CreatedAt)
 	}
 
 	a.commented, a.outcome = true, OutcomeCommented

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -48,6 +49,22 @@ func TestActIssueRecordsAClose(t *testing.T) {
 
 	assert.Equal(t, []int{1}, assignedNumbers(snap), "a close takes it out of every list at once")
 	assert.Equal(t, [3]bool{false, false, false}, h.reasons(t, 3))
+}
+
+func TestActIssueMovesTheCardToTheCommentsActivity(t *testing.T) {
+	t.Parallel()
+
+	h, ids := editHarness(t)
+	at := h.clock.Now().Add(-time.Second)
+
+	snap, err := NewActor(h.svc).ActIssue(t.Context(), ids[3], func(context.Context, github.Token, IssueTarget) (IssueActed, error) {
+		return IssueActed{UpdatedAt: at}, nil
+	})
+	require.NoError(t, err)
+
+	it := itemByNumber(t, snap.Yours, 3)
+	assert.Equal(t, at.Format(time.RFC3339), it.UpdatedAt, "the comment is its newest activity, at once")
+	assert.Equal(t, [3]bool{false, false, true}, h.reasons(t, 3), "still assigned")
 }
 
 func TestActIssueThatClosesNothingStoresNothing(t *testing.T) {

@@ -111,6 +111,20 @@ type Acted struct {
 	// at once.
 	SelfAssigned   bool
 	SelfAssignedAt time.Time
+
+	// UpdatedAt is the issue's last activity on GitHub after the action, as GitHub stamped
+	// the newest change it made there (see wrote): the card moves to where that puts it at
+	// once.
+	UpdatedAt time.Time
+}
+
+// wrote records that a change the action made on GitHub moved the issue's last activity to
+// at, GitHub's time of it: UpdatedAt keeps the latest. A zero at, from an answer that
+// didn't say, moves nothing.
+func (a *Acted) wrote(at time.Time) {
+	if at.After(a.UpdatedAt) {
+		a.UpdatedAt = at.UTC()
+	}
 }
 
 // Inbox is what the sheet needs of the inbox: a stored issue, and reads and actions run with

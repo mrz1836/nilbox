@@ -27,7 +27,8 @@ the edits, with counts of its own (50 a minute, 300 an hour, a second apart), th
 the same hold, so a wait GitHub asks of either lane stops both;
 `internal/repoguard/githubwrites_test.go` keeps it so. The mutations are auto-merge
 (`EnableAutoMerge`) and a draft's change (`MarkPullReady`, `ConvertPullToDraft`), which GitHub's
-REST API can't make, `draftError` wording a refusal with GitHub's own message.
+REST API can't make, `draftError` wording a refusal with GitHub's own message; its answer brings the
+pull request's `updatedAt`, which the inbox makes the card's last activity.
 
 The edits' own lane (`AllowWrite`) sends at most `budget.WritesPerMinute` (60) a minute and
 `WritesPerHour` (400) an hour, Autopilot's included: under GitHub's own limits on requests that
