@@ -279,7 +279,7 @@ func TestFixPRAsksForWhatTheDescriptionNeedsUnderItsMarker(t *testing.T) {
 	}
 
 	list := fixlist.Parse(fixlist.Marker + "\nNothing to fix.\n\n" + fixlist.AmendMarker + "\n" + shown + "\n")
-	assert.Equal(t, []string{strings.TrimPrefix(shown, "- ")}, list.Amendments)
+	assert.Equal(t, []fixlist.Amendment{{Text: strings.TrimPrefix(shown, "- ")}}, list.Amendments)
 }
 
 // TestFixPRResolvesConflictsByMergingTheBase checks the Review & fix starter, filled in for

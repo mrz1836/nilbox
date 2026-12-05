@@ -17,9 +17,21 @@ const (
 	// write them (see clip). A line to add to the description is capped the same.
 	MaxTextRunes = 500
 
-	// MaxAmendments caps the lines a list adds to the description; Parse keeps the first.
-	MaxAmendments = 10
+	// MaxAmendments caps the lines a list adds to the description, the nested ones among
+	// them; Parse keeps the first.
+	MaxAmendments = 20
 )
+
+// Amendment is one line a list adds to the pull request's description: what it gets wrong
+// or misses, and what is true now.
+type Amendment struct {
+	// Text is the line, one line of plain text.
+	Text string `json:"text"`
+
+	// Nested reports a line under the one before it, one level in, as an agent lists the
+	// points of a line that introduces them.
+	Nested bool `json:"nested"`
+}
 
 // Item is one issue of a fix list, as its agent last showed it.
 type Item struct {
@@ -51,8 +63,8 @@ type List struct {
 
 	// Amendments are the lines the agent wrote under AmendMarker, below the list, to add to
 	// the pull request's description: what it gets wrong or misses, at most MaxAmendments,
-	// each one line; nil for none.
-	Amendments []string
+	// each one line, some under the one before; nil for none.
+	Amendments []Amendment
 }
 
 // Nothing reports a list the agent found nothing to fix for: the marker with no issue
@@ -165,9 +177,14 @@ func lastMarker(lines []string, marker string) int {
 
 // readAmendments reads the lines of the plain list lines open with, through blank lines and
 // a code fence before the first, until the first line that is neither, each one line of
-// plain text, clipped as an issue's is, keeping the first MaxAmendments; nil for none.
-func readAmendments(lines []string) []string {
-	var out []string
+// plain text, clipped as an issue's is, keeping the first MaxAmendments; nil for none. A
+// line indented at least two columns past the first is Nested under the line before it,
+// one level in however deep it goes.
+func readAmendments(lines []string) []Amendment {
+	var (
+		out     []Amendment
+		indents []int
+	)
 
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
@@ -182,11 +199,41 @@ func readAmendments(lines []string) []string {
 		}
 
 		if text := clip(textutil.OneLine(m[1])); text != "" && len(out) < MaxAmendments {
-			out = append(out, text)
+			out = append(out, Amendment{Text: text})
+			indents = append(indents, indentOf(line))
 		}
 	}
 
+	nest(out, indents)
+
 	return out
+}
+
+// nest marks Nested each of amendments after the first whose line starts, at indents, two
+// columns or more past the first's.
+func nest(amendments []Amendment, indents []int) {
+	for i := 1; i < len(amendments); i++ {
+		amendments[i].Nested = indents[i] >= indents[0]+2
+	}
+}
+
+// indentOf returns the column line's text starts at, a tab taking it on to the next
+// multiple of four.
+func indentOf(line string) int {
+	col := 0
+
+	for _, r := range line {
+		switch r {
+		case ' ':
+			col++
+		case '\t':
+			col += 4 - col%4
+		default:
+			return col
+		}
+	}
+
+	return col
 }
 
 // readItems reads the issues of the task list lines open with, through blank lines and a

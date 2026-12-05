@@ -253,7 +253,7 @@ describe('FixBanner', () => {
       forAuthor: 0,
       nothing: true,
       text: 'Nothing to fix.\n',
-      amendments: ['The bugs it lists are fixed by later commits.'],
+      amendments: [{ text: 'The bugs it lists are fixed by later commits.', nested: false }],
     })
     const { region } = banner(amending, { working: true, confirm: true })
 
@@ -386,19 +386,52 @@ describe('FixTab', () => {
   it('lists what the agent added to the description, and whether it is there yet', () => {
     const line = 'The bugs it lists are fixed by later commits.'
     const tab = (pass: FixPass) => <FixTab pass={pass} session={undefined} agent="Claude" onUse={vi.fn()} />
-    const { rerender } = render(tab(fixPass({ amendments: [line] })))
+    const { rerender } = render(tab(fixPass({ amendments: [{ text: line, nested: false }] })))
 
     let amended = within(screen.getByRole('region', { name: 'Amended in the description' }))
 
     expect(amended.getByText(line)).toBeInTheDocument()
     expect(amended.getByText(/once the author is told/)).toBeInTheDocument()
 
-    rerender(tab(fixPass({ amendments: [line], notice: toldNotice })))
+    rerender(tab(fixPass({ amendments: [{ text: line, nested: false }], notice: toldNotice })))
     amended = within(screen.getByRole('region', { name: 'Amended in the description' }))
     expect(amended.getByText(/^Added at the end of the description/)).toBeInTheDocument()
 
     rerender(tab(fixPass()))
     expect(screen.queryByRole('region', { name: 'Amended in the description' })).not.toBeInTheDocument()
+  })
+
+  it('shows the lines nested under a line the agent added below it, in its card', () => {
+    render(
+      <FixTab
+        pass={fixPass({
+          amendments: [
+            { text: 'The Change section is out of date.', nested: false },
+            { text: 'Impact / Risk should say three things:', nested: false },
+            { text: 'The change is additive.', nested: true },
+            { text: 'A typed-nil gater panics on first use.', nested: true },
+          ],
+        })}
+        session={undefined}
+        agent="Claude"
+        onUse={vi.fn()}
+      />,
+    )
+
+    const amended = within(screen.getByRole('region', { name: 'Amended in the description' }))
+
+    expect(amended.getByRole('heading', { name: 'Amended in the description · 2' })).toBeInTheDocument()
+
+    const cards = amended.getAllByRole('listitem').filter((li) => li.parentElement?.closest('li') === null)
+
+    expect(cards).toHaveLength(2)
+    expect(within(cards[1] as HTMLElement).getByText('Impact / Risk should say three things:')).toBeInTheDocument()
+    expect(
+      within(cards[1] as HTMLElement)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+      'the nested lines, as a list in the card of the line above them',
+    ).toEqual(['The change is additive.', 'A typed-nil gater panics on first use.'])
   })
 
   it('says a pass that found nothing has nothing to list', () => {

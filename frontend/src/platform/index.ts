@@ -863,10 +863,12 @@ export type SensitiveScope = sensitive.Scope
 // kinds alone, leaves out), its number and item ID 0.
 export type AgentSession = Omit<NonNullLists<sessions.Session>, 'kind'> & { kind: item.Kind | '' }
 // FixPass is a fix pass, a launch of a fix prompt on a pull request, with the list its
-// agent last showed; FixItem is one issue of that list, FixSeverity how its agent rated one
-// it left for the author, and FixVerdict the review the list recommends.
+// agent last showed; FixItem is one issue of that list, FixAmendment one line it adds to the
+// description, FixSeverity how its agent rated one it left for the author, and FixVerdict
+// the review the list recommends.
 export type FixPass = NonNullLists<fixes.Pass>
 export type FixItem = fixlist.Item
+export type FixAmendment = fixlist.Amendment
 export type FixSeverity = fixlist.Severity
 export type FixVerdict = fixlist.Verdict
 export type FixNoticeState = fixes.NoticeState

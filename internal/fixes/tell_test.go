@@ -630,7 +630,7 @@ func TestAPassThatOnlyAmendsTheDescriptionWritesWhatItAdds(t *testing.T) {
 
 		p := r.pass(t, testSession)
 		assert.True(t, p.Nothing, "nothing to fix in the code")
-		assert.Equal(t, []string{"The description lists bugs later commits fixed."}, p.Amendments)
+		assert.Equal(t, []fixlist.Amendment{{Text: "The description lists bugs later commits fixed."}}, p.Amendments)
 		require.Len(t, gh.all(), 2, "what it adds needs no push to be written")
 		assert.Equal(t, Telling{Section: section(amends, false), Append: true}, gh.all()[1])
 		assert.Contains(t, gh.all()[1].Section, "**Amended in review**")

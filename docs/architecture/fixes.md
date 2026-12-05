@@ -44,7 +44,11 @@ the GitHub writes share one spelling of each marker, each an HTML comment GitHub
   Below the list, the lines of a plain list under the last `AmendMarker` after the list marker
   are its `Amendments`: what the description should add or correct, which the prompt asks for
   rather than an issue about the description, read as the issues are (through a fence, one line
-  each, clipped the same), the first `MaxAmendments` (10) kept; `Amended` reports some, and
+  each, clipped the same), the first `MaxAmendments` (20) kept, each an `Amendment` whose
+  `Nested` says it is indented at least two columns past the first line (a tab to the next
+  multiple of four), one level in however deep, as an agent lists the points of a line that
+  introduces them. A pass stored before lines could nest holds plain strings, which read as
+  lines of their own (`decodeAmendments`); `Amended` reports some, and
   `Writes` a list the app writes a section for, one with an issue to fix (`ToFix`) or a line to
   add. `List.Text` writes the list as markdown without its marker, for a person to paste.
 - `Clean` makes an issue's text safe for a description: cut first, so no cut opens a code span; no
@@ -55,9 +59,12 @@ the GitHub writes share one spelling of each marker, each an HTML comment GitHub
   and an image's markdown made a link's.
 - `RenderSection` writes a list's section: its start marker, a blank line, `---`, a blank line,
   **Fixes from review**, each issue cleaned, ticked with its commit only when `ticks` says the
-  fixes are pushed, then **Amended in review** and each line to add, cleaned, and its end marker.
-  A list with only lines to add leaves the issues' heading out, and one without them writes the
-  section byte for byte as before they existed, so no section written earlier reads as changed.
+  fixes are pushed, then **Amended in review** and each line to add, cleaned, a nested one
+  indented two spaces under the line before it (`cleanAmendments`: one under a line cleaned to
+  nothing goes on as a line of its own), and its end marker. A list with only lines to add
+  leaves the issues' heading out, and one without them writes the section byte for byte as
+  before they existed, so no section written earlier reads as changed; a pass whose agent nested
+  lines reads them nested on its next look, and its section is written again once.
   `Find` reads a description as `Absent`, `Present` (exactly
   one start, then one end), or `Damaged`; `ReplaceSection` puts a section in place of the one
   there, keeping every byte of the author's text around it, or after the text past a blank line,

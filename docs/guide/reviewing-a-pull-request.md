@@ -485,7 +485,8 @@ its markers by hand, Nilbox writes it no more.
 The description itself is no issue for the list. When it is out of date, or misses what the
 repository's guides ask of a pull request, the agent doesn't leave that to the author: it writes
 what the description should add or correct, and Nilbox adds those lines to its section, under
-**Amended in review**, below the author's own text, which stays as it is. A review whose only
+**Amended in review**, below the author's own text, which stays as it is; points the agent lists
+under a line stay under it. A review whose only
 change is to the description writes its section without waiting on a push, since there is none,
 and the **Fix** tab lists the lines under **Amended in the description**, saying whether they are
 there yet.

@@ -217,9 +217,9 @@ type Pass struct {
 	// the author (fixlist.List.Verdict).
 	Verdict fixlist.Verdict `json:"verdict"`
 
-	// Amendments are the lines the agent added to the description, which the app writes in
-	// its section under the author's text, never nil.
-	Amendments []string `json:"amendments"`
+	// Amendments are the lines the agent added to the description, some nested under the
+	// line before, which the app writes in its section under the author's text, never nil.
+	Amendments []fixlist.Amendment `json:"amendments"`
 
 	// Pushed reports that every commit the agent made is on the pull request's branch on
 	// GitHub, as the app last worked it out.

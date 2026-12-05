@@ -7,5 +7,6 @@ export {
 } from "./models.js";
 
 export type {
+    Amendment,
     Item
 } from "./models.js";

@@ -3,7 +3,14 @@ import type { ReactNode } from 'react'
 import { agentSummary, fixGroups, fixWords, itemParts, noticeWords } from '../../lib/fixes'
 import { stateLabel } from '../../lib/sessions'
 import { useQuery } from '../../lib/useQuery'
-import { openExternal, sessionLastWords, type AgentSession, type FixItem, type FixPass } from '../../platform'
+import {
+  openExternal,
+  sessionLastWords,
+  type AgentSession,
+  type FixAmendment,
+  type FixItem,
+  type FixPass,
+} from '../../platform'
 import { buttonClass, captionClass, linkClass } from '../controls'
 import { CheckIcon, DotIcon, HandIcon, PencilIcon } from '../icons'
 import { Markdown } from '../Markdown'
@@ -116,13 +123,37 @@ export function FixTab({ pass, session, agent, onUse }: FixTabProps) {
   )
 }
 
+// amendmentTexts are the lines the agent added to the description as markdown, one for each
+// line with the lines nested under it as a list below it, as the description shows them; a
+// nested line with none above it stands alone.
+function amendmentTexts(lines: readonly FixAmendment[]): string[] {
+  const groups: { line: string; under: string[] }[] = []
+
+  for (const added of lines) {
+    const last = groups.at(-1)
+
+    if (added.nested && last !== undefined) {
+      last.under.push(added.text)
+    } else {
+      groups.push({ line: added.text, under: [] })
+    }
+  }
+
+  return groups.map(({ line, under }) =>
+    under.length === 0 ? line : [line, '', ...under.map((text) => `- ${text}`)].join('\n'),
+  )
+}
+
 // Amendments are the lines the agent added to the description, the Fix tab's last group,
 // saying where they go, and whether they are there yet, written being whether the app's
-// section is in the description; nothing when there are none.
-function Amendments({ lines, written }: { lines: readonly string[]; written: boolean }) {
-  if (lines.length === 0) {
+// section is in the description; nothing when there are none. A line with lines nested
+// under it shows them below it.
+function Amendments({ lines: added, written }: { lines: readonly FixAmendment[]; written: boolean }) {
+  if (added.length === 0) {
     return null
   }
+
+  const lines = amendmentTexts(added)
 
   return (
     <section aria-label="Amended in the description" className="space-y-2">

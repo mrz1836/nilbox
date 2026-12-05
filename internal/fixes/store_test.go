@@ -29,7 +29,7 @@ func TestRecordStartsAPassAndClosesTheOlderOnItsPullRequest(t *testing.T) {
 	p := r.pass(t, testSession)
 	assert.Equal(t, Pass{
 		SessionID: testSession, FollowID: testSession, ItemID: testItem, Repo: "acme-org/example-repo", Number: 7,
-		Items: p.Items, Amendments: []string{}, Tell: TellAsk, CanTell: true, Click: Click{Comment: true}, Open: true,
+		Items: p.Items, Amendments: []fixlist.Amendment{}, Tell: TellAsk, CanTell: true, Click: Click{Comment: true}, Open: true,
 		LaunchedAt: "2026-12-01T09:00:00Z",
 	}, p, "a click may say the review is under way at once")
 
@@ -137,7 +137,7 @@ func TestAClickSaysWhatItWrites(t *testing.T) {
 		},
 		{
 			name: "what the description should add, with nothing to fix",
-			r:    record{Listed: listedNothing, Items: []fixlist.Item{}, Amendments: []string{"It adds a flag"}, CommentID: 9},
+			r:    record{Listed: listedNothing, Items: []fixlist.Item{}, Amendments: []fixlist.Amendment{{Text: "It adds a flag"}}, CommentID: 9},
 			want: Click{Section: SectionWriteAdd},
 		},
 		{
@@ -164,6 +164,24 @@ func TestAClickSaysWhatItWrites(t *testing.T) {
 			assert.Equal(t, tt.want, tt.r.click())
 		})
 	}
+}
+
+// TestAmendmentsStoredAsPlainLinesReadAsLinesOfTheirOwn checks a pass's lines to add to the
+// description read back both as this build stores them, each with whether it is nested, and
+// as plain strings, as a build from before a line could be nested stored them.
+func TestAmendmentsStoredAsPlainLinesReadAsLinesOfTheirOwn(t *testing.T) {
+	t.Parallel()
+
+	got, err := decodeAmendments(`["One","Two"]`)
+	require.NoError(t, err)
+	assert.Equal(t, []fixlist.Amendment{{Text: "One"}, {Text: "Two"}}, got)
+
+	got, err = decodeAmendments(`[{"text":"One","nested":false},{"text":"Under it","nested":true}]`)
+	require.NoError(t, err)
+	assert.Equal(t, []fixlist.Amendment{{Text: "One"}, {Text: "Under it", Nested: true}}, got)
+
+	_, err = decodeAmendments(`{"neither":"a list"}`)
+	require.Error(t, err)
 }
 
 func TestPruneForgetsPassesLongClosed(t *testing.T) {

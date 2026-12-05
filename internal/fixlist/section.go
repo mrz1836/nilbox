@@ -48,16 +48,17 @@ const (
 // description for list: its start marker, a divider that sets it apart from the author's
 // text, a heading, each issue as a line of a GitHub task list, which GitHub counts as tasks,
 // then, under a heading of their own, the lines the agent added to the description, each
-// cleaned for GitHub (Clean), and its end marker. A list with nothing but lines to add
-// leaves the issues' heading out; one without them writes the section as it always has.
-// ticks says whether a fixed issue shows ticked with its commit: only once the fixes are
-// pushed, so the description never says an issue is fixed before the fix is on GitHub.
+// cleaned for GitHub (Clean), a nested one indented under the line before it, and its end
+// marker. A list with nothing but lines to add leaves the issues' heading out; one without
+// them writes the section as it always has. ticks says whether a fixed issue shows ticked
+// with its commit: only once the fixes are pushed, so the description never says an issue
+// is fixed before the fix is on GitHub.
 func RenderSection(list List, ticks bool) string {
 	var b strings.Builder
 
 	b.WriteString(SectionStart + "\n\n---\n\n")
 
-	amendments := cleanAll(list.Amendments)
+	amendments := cleanAmendments(list.Amendments)
 
 	if len(list.Items) > 0 || len(amendments) == 0 {
 		b.WriteString(sectionHeading + "\n\n")
@@ -76,13 +77,7 @@ func RenderSection(list List, ticks bool) string {
 	}
 
 	if len(amendments) > 0 {
-		b.WriteString(amendHeading + "\n\n")
-
-		for _, line := range amendments {
-			b.WriteString("- " + line + "\n")
-		}
-
-		b.WriteByte('\n')
+		writeAmendments(&b, amendments)
 	}
 
 	b.WriteString(SectionEnd)
@@ -90,13 +85,38 @@ func RenderSection(list List, ticks bool) string {
 	return b.String()
 }
 
-// cleanAll returns lines each cleaned for GitHub (Clean), without those it leaves empty.
-func cleanAll(lines []string) []string {
-	out := make([]string, 0, len(lines))
+// writeAmendments writes to b the section's lines to add to the description, cleaned, under
+// their heading, a nested one indented under the line before it.
+func writeAmendments(b *strings.Builder, amendments []Amendment) {
+	b.WriteString(amendHeading + "\n\n")
 
-	for _, line := range lines {
-		if cleaned := Clean(line); cleaned != "" {
-			out = append(out, cleaned)
+	for _, a := range amendments {
+		if a.Nested {
+			b.WriteString("  ")
+		}
+
+		b.WriteString("- " + a.Text + "\n")
+	}
+
+	b.WriteByte('\n')
+}
+
+// cleanAmendments returns amendments each cleaned for GitHub (Clean), without those it
+// leaves empty. A nested line stays nested only under a line kept: one under a line left
+// out, or with none above it, goes on as a line of its own.
+func cleanAmendments(amendments []Amendment) []Amendment {
+	out := make([]Amendment, 0, len(amendments))
+	parent := false // the last line that isn't nested was kept
+
+	for _, a := range amendments {
+		text := Clean(a.Text)
+
+		if !a.Nested {
+			parent = text != ""
+		}
+
+		if text != "" {
+			out = append(out, Amendment{Text: text, Nested: a.Nested && parent})
 		}
 	}
 

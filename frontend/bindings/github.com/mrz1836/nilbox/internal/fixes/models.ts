@@ -112,10 +112,10 @@ export interface Pass {
     "verdict": fixlist$0.Verdict;
 
     /**
-     * Amendments are the lines the agent added to the description, which the app writes in
-     * its section under the author's text, never nil.
+     * Amendments are the lines the agent added to the description, some nested under the
+     * line before, which the app writes in its section under the author's text, never nil.
      */
-    "amendments": string[] | null;
+    "amendments": fixlist$0.Amendment[] | null;
 
     /**
      * Pushed reports that every commit the agent made is on the pull request's branch on

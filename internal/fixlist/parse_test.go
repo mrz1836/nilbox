@@ -293,16 +293,16 @@ func TestParseReadsWhatToAddToTheDescription(t *testing.T) {
 	))
 
 	assert.Len(t, list.Items, 2, "the list stops at the marker over the amendments")
-	assert.Equal(t, []string{
-		"The bugs listed above are fixed by later commits: retry scheduling and the stale tier.",
-		"**Testing:** go test ./... and the Docker suite.",
+	assert.Equal(t, []Amendment{
+		{Text: "The bugs listed above are fixed by later commits: retry scheduling and the stale tier."},
+		{Text: "**Testing:** go test ./... and the Docker suite."},
 	}, list.Amendments)
 	assert.True(t, list.Amended())
 	assert.True(t, list.Writes())
 
 	only := Parse(message("Nothing to fix.", "", AmendMarker, "```", "- The description is out of date.", "```"))
 	assert.True(t, only.Nothing(), "nothing to fix in the code")
-	assert.Equal(t, []string{"The description is out of date."}, only.Amendments, "read through a fence")
+	assert.Equal(t, []Amendment{{Text: "The description is out of date."}}, only.Amendments, "read through a fence")
 	assert.True(t, only.Writes(), "the description still has something to add")
 	assert.False(t, only.ToFix())
 
@@ -318,5 +318,36 @@ func TestParseReadsWhatToAddToTheDescription(t *testing.T) {
 
 	capped := Parse(message(append([]string{"Nothing to fix.", AmendMarker}, lines...)...))
 	assert.Len(t, capped.Amendments, MaxAmendments)
-	assert.Equal(t, strings.Repeat("é", MaxTextRunes-1)+"…", capped.Amendments[0], "clipped as an issue is")
+	assert.Equal(t, strings.Repeat("é", MaxTextRunes-1)+"…", capped.Amendments[0].Text, "clipped as an issue is")
+}
+
+func TestParseNestsALineUnderTheOneBeforeIt(t *testing.T) {
+	t.Parallel()
+
+	list := Parse(message(
+		"Nothing to fix.",
+		"",
+		AmendMarker,
+		"- The Change section is out of date.",
+		"- Impact / Risk should say three things:",
+		"  - The change is additive.",
+		"  - With no caller gater, behavior is unchanged.",
+		"      - Deeper still is one level in.",
+		"\t- So is a tab.",
+		"- Back out again.",
+	))
+	assert.Equal(t, []Amendment{
+		{Text: "The Change section is out of date."},
+		{Text: "Impact / Risk should say three things:"},
+		{Text: "The change is additive.", Nested: true},
+		{Text: "With no caller gater, behavior is unchanged.", Nested: true},
+		{Text: "Deeper still is one level in.", Nested: true},
+		{Text: "So is a tab.", Nested: true},
+		{Text: "Back out again."},
+	}, list.Amendments)
+
+	indented := Parse(message("Nothing to fix.", AmendMarker, "  - Indented as a whole.", "  - Its own line.", "    - Under it."))
+	assert.Equal(t, []Amendment{
+		{Text: "Indented as a whole."}, {Text: "Its own line."}, {Text: "Under it.", Nested: true},
+	}, indented.Amendments, "nested past the first line's indent, wherever the list starts")
 }

@@ -35,7 +35,7 @@ type record struct {
 	Worktree   string
 
 	Items      []fixlist.Item
-	Amendments []string
+	Amendments []fixlist.Amendment
 	Listed     string
 	ListedAt   time.Time
 
@@ -504,6 +504,28 @@ func fromRows(rows []queries.FixPass) ([]record, error) {
 	return store.ConvertRows(rows, fromRow)
 }
 
+// decodeAmendments reads a pass's stored lines to add to the description: each a
+// fixlist.Amendment, or, as a build from before a line could be nested stored them, a
+// plain string, which reads as a line of its own.
+func decodeAmendments(raw string) ([]fixlist.Amendment, error) {
+	amendments, err := store.DecodeJSON[[]fixlist.Amendment](raw)
+	if err == nil {
+		return amendments, nil
+	}
+
+	lines, plainErr := store.DecodeJSON[[]string](raw)
+	if plainErr != nil {
+		return nil, err
+	}
+
+	amendments = make([]fixlist.Amendment, 0, len(lines))
+	for _, line := range lines {
+		amendments = append(amendments, fixlist.Amendment{Text: line})
+	}
+
+	return amendments, nil
+}
+
 // fromRow converts one stored pass.
 func fromRow(row queries.FixPass) (record, error) {
 	items, err := store.DecodeJSON[[]fixlist.Item](row.ListItems)
@@ -511,7 +533,7 @@ func fromRow(row queries.FixPass) (record, error) {
 		return record{}, fmt.Errorf("fix pass %s: its list: %w", row.SessionID, err)
 	}
 
-	amendments, err := store.DecodeJSON[[]string](row.Amendments)
+	amendments, err := decodeAmendments(row.Amendments)
 	if err != nil {
 		return record{}, fmt.Errorf("fix pass %s: what it adds to the description: %w", row.SessionID, err)
 	}

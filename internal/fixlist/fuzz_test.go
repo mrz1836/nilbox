@@ -41,7 +41,8 @@ func FuzzParse(f *testing.F) {
 }
 
 // checkAmendments fails t for lines to add to the description Parse could never read: past
-// the cap, with no marker over them, or not one line of text within an issue's cap.
+// the cap, with no marker over them, not one line of text within an issue's cap, or the
+// first nested, with no line above it.
 func checkAmendments(t *testing.T, list List, message string) {
 	t.Helper()
 
@@ -50,11 +51,13 @@ func checkAmendments(t *testing.T, list List, message string) {
 		t.Fatalf("%d lines to add, over the cap", len(list.Amendments))
 	case list.Amended() && !strings.Contains(message, AmendMarker):
 		t.Fatalf("lines to add with no marker in %q", message)
+	case list.Amended() && list.Amendments[0].Nested:
+		t.Fatalf("the first line to add is nested, under none: %q", list.Amendments[0].Text)
 	}
 
-	for _, line := range list.Amendments {
-		if line == "" || strings.ContainsAny(line, "\n\r\t") || utf8.RuneCountInString(line) > MaxTextRunes {
-			t.Fatalf("line to add %q is not one line within the cap", line)
+	for _, a := range list.Amendments {
+		if a.Text == "" || strings.ContainsAny(a.Text, "\n\r\t") || utf8.RuneCountInString(a.Text) > MaxTextRunes {
+			t.Fatalf("line to add %q is not one line within the cap", a.Text)
 		}
 	}
 }

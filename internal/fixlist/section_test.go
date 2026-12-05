@@ -51,7 +51,7 @@ func TestRenderSectionAddsToTheDescription(t *testing.T) {
 
 	amended := RenderSection(List{
 		Found: true, Items: sampleItems()[:1],
-		Amendments: []string{"The bugs it lists are fixed: see the commits.", "<!-- x --> @octo closes #3"},
+		Amendments: []Amendment{{Text: "The bugs it lists are fixed: see the commits."}, {Text: "<!-- x --> @octo closes #3"}},
 	}, true)
 	assert.Equal(t, SectionStart+"\n\n---\n\n**Fixes from review**\n\n"+
 		"- [x] Nil map write in `cache.Put` (1a2b3c4)\n\n"+
@@ -62,13 +62,31 @@ func TestRenderSectionAddsToTheDescription(t *testing.T) {
 	assert.NotContains(t, amended, "@octo", "an amendment is cleaned as an issue is")
 	assert.Equal(t, Present, Find(amended))
 
-	only := RenderSection(List{Found: true, Items: []Item{}, Amendments: []string{"The description is out of date."}}, false)
+	only := RenderSection(List{Found: true, Items: []Item{}, Amendments: []Amendment{{Text: "The description is out of date."}}}, false)
 	assert.Equal(t, SectionStart+"\n\n---\n\n**Amended in review**\n\n- The description is out of date.\n\n"+SectionEnd,
 		only, "nothing fixed: no list's heading over nothing")
 
 	empty := RenderSection(List{Found: true, Items: sampleItems()}, true)
-	assert.Equal(t, empty, RenderSection(List{Found: true, Items: sampleItems(), Amendments: []string{"<!-- -->"}}, true),
+	assert.Equal(t, empty, RenderSection(List{Found: true, Items: sampleItems(), Amendments: []Amendment{{Text: "<!-- -->"}}}, true),
 		"a line cleaned to nothing adds nothing, and the section reads as it did")
+}
+
+func TestRenderSectionNestsALineUnderTheOneBeforeIt(t *testing.T) {
+	t.Parallel()
+
+	nested := RenderSection(List{Found: true, Items: []Item{}, Amendments: []Amendment{
+		{Text: "Impact / Risk should say three things:"},
+		{Text: "The change is additive.", Nested: true},
+		{Text: "With no caller gater, behavior is unchanged.", Nested: true},
+		{Text: "<!-- -->"},
+		{Text: "Under a line cleaned to nothing.", Nested: true},
+	}}, false)
+	assert.Equal(t, SectionStart+"\n\n---\n\n**Amended in review**\n\n"+
+		"- Impact / Risk should say three things:\n"+
+		"  - The change is additive.\n"+
+		"  - With no caller gater, behavior is unchanged.\n"+
+		"- Under a line cleaned to nothing.\n"+
+		"\n"+SectionEnd, nested, "a line under one left out goes on as its own")
 }
 
 func TestFind(t *testing.T) {
