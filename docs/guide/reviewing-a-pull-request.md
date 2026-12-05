@@ -85,12 +85,15 @@ GitHub in the background (**Checking GitHub…**): one GraphQL request, and its 
 pushed to since. Opening one you read in the last 20 seconds asks nothing, unless its card's checks
 or held runs changed since. The refresh button in the header reads it again whenever you click it,
 however recent the last read (a check re-run on GitHub shows up), and a light glides along the
-header while it reads. While that first read, one you ask for, or one as you come back to the
-window replaces the copy the sheet shows, everything under the header dims under **Updating from
-GitHub… showing what was read 14m ago**, so nothing read before passes for current; a read the
-card asks for while you're reading leaves the sheet as it is. When the inbox has seen a push the sheet hasn't, it says so and offers
-**Reload**. Right after a push, GitHub can still be working out whether the pull request can merge
-(**Checking whether it can merge**); the sheet then asks again, up to twice, two seconds apart.
+header while it reads. Whenever the sheet loads from GitHub, everything under the header dims under
+a note, so nothing read before passes for current: **Updating from GitHub… showing what was read
+14m ago**, or, before the sheet has read the pull request at all and shows only its card,
+**Reading acme-org/api#212 from GitHub…**; a slow read counts its seconds. That is every read: the
+one as it opens, one you ask for, one as you come back to the window, one the card's moved checks
+ask for, and the reads after you approve held runs, until their checks start. When the inbox has
+seen a push the sheet hasn't, it says so and offers **Reload**. Right after a push, GitHub can still
+be working out whether the pull request can merge (**Checking whether it can merge**); the sheet
+then asks again, up to twice, two seconds apart, dimmed until the last answer.
 
 ## It keeps up with its card
 

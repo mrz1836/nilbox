@@ -107,6 +107,12 @@ function sheet() {
   return screen.getByRole('dialog', { name: 'Parser drops the trailing newline' })
 }
 
+// loadingNote is the note the sheet shows over its dimmed body while it loads from GitHub,
+// "Reading … from GitHub…" before any read and "Updating from GitHub…" after, or null.
+function loadingNote() {
+  return screen.queryByText(/from GitHub…/)?.closest('[role="status"]') ?? null
+}
+
 // actionButton is the sheet's main action button, labelled label.
 async function actionButton(label: string) {
   return screen.findByRole('button', { name: new RegExp(`^${label}…?$`) })
@@ -167,15 +173,14 @@ describe('IssueSheet', () => {
     expect(container.querySelectorAll('img[src^="https:"]'), 'nothing remote loads').toHaveLength(0)
   })
 
-  it('shows placeholders until it has a copy, and the reading banner while it first reads', async () => {
+  it('shows placeholders until it has a copy, dimmed under a note naming the issue while it first reads', async () => {
     const answer = deferred<ReturnType<typeof issue>>()
     platform.openIssue.mockReturnValue(new Promise(() => undefined))
     platform.refreshIssue.mockReturnValue(answer.promise)
     renderAt(<Harness />)
 
-    expect(await screen.findByRole('region', { name: 'Reading from GitHub' })).toHaveTextContent(
-      'Reading acme-org/example-repo#12 from GitHub…',
-    )
+    expect(loadingNote()).toHaveTextContent('Reading acme-org/example-repo#12 from GitHub…')
+    expect(document.querySelector('.skeleton')?.closest('.refresh-dim'), 'the placeholders dim').not.toBeNull()
     expect(screen.queryByRole('region', { name: 'Conversation' })).not.toBeInTheDocument()
 
     act(() => {
@@ -183,19 +188,29 @@ describe('IssueSheet', () => {
     })
 
     expect(await screen.findByRole('region', { name: 'Conversation' })).toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'Reading from GitHub' })).not.toBeInTheDocument()
+    expect(loadingNote()).toBeNull()
   })
 
-  it('holds the description’s place while it first reads a card', async () => {
+  it('dims what the card shows of an issue never read, holding the description’s place, until the first read answers', async () => {
     platform.openIssue.mockResolvedValue(
       issue({ fetchedAt: '', body: '', stale: true, timeline: issueTimeline({ items: [], before: '' }) }),
     )
-    platform.refreshIssue.mockReturnValue(new Promise(() => undefined))
+    const answer = deferred<ReturnType<typeof issue>>()
+    platform.refreshIssue.mockReturnValueOnce(answer.promise)
     renderAt(<Harness />)
 
-    expect(await screen.findByRole('region', { name: 'Reading from GitHub' })).toBeInTheDocument()
-    expect(screen.getByRole('article', { name: 'Description' })).not.toHaveTextContent('No description.')
+    const description = await screen.findByRole('article', { name: 'Description' })
+    expect(loadingNote()).toHaveTextContent('Reading acme-org/example-repo#12 from GitHub…')
+    expect(description.closest('.refresh-dim'), 'what the card shows dims').not.toBeNull()
+    expect(description).not.toHaveTextContent('No description.')
     expect(screen.queryByText('Not read from GitHub yet.')).not.toBeInTheDocument()
+
+    act(() => {
+      answer.resolve(issue({ body: 'It drops the **newline**.' }))
+    })
+
+    expect(await screen.findByText('newline')).toBeInTheDocument()
+    expect(loadingNote(), 'the read answered').toBeNull()
   })
 
   it('reads the issue again from the header, and opens a description cut short on GitHub', async () => {
@@ -897,7 +912,9 @@ describe('IssueSheet', () => {
       platform.refreshIssue.mockReturnValue(answer.promise)
       renderAt(<Harness item={item({ ...card(1), details: details({ subIssues: { total: 4, completed: 1 } }) })} />)
 
-      await screen.findByRole('region', { name: 'Reading from GitHub' })
+      await waitFor(() => {
+        expect(loadingNote()).toHaveTextContent('Reading acme-org/example-repo#12 from GitHub…')
+      })
       expect(tabOf('Conversation')).toHaveAccessibleName('Conversation')
       expect(tabOf('Sub-issues')).toHaveAccessibleName('Sub-issues 1/4')
       expect(tabOf('Conversation')).toHaveAttribute('aria-selected', 'true')

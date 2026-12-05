@@ -159,13 +159,16 @@ time its details were read, never its triage), and a change builds the sheet aga
 once no read is under way, once however often it changed meanwhile, so the inbox's newer checks,
 readiness, labels, and review requests reach an open sheet with no request (see internal/review).
 
-`useReview`'s and `useIssue`'s `refreshing` is a read under way that replaces the copy the sheet
-shows: every issue read, and a pull request's opening read, one the user asked for, and one as the
-window comes back (`Round.dims`), never one the card or a follow asked for. Under it, `RefreshVeil`
-dims the sheet's body below its header, a beat after the read starts (`refresh-dim` and
-`refresh-note` in `index.css`, opacity alone, so nothing fixed inside it moves), under a status
-note with the copy's age, and marks it `aria-busy`; before any copy read, the placeholders show
-instead.
+`useReview`'s and `useIssue`'s `refreshing` is the sheet loading from GitHub: every read under way,
+the first included, whoever asked for it, and, for a pull request, the waits between the reads it
+makes again of its own accord, while it follows held runs it approved (`following`) or GitHub works
+out whether it can merge (`retrying`); a rebuild asks GitHub nothing, so it never is. Under it,
+`RefreshVeil` dims the sheet's body below its header, a beat after the read starts (`refresh-dim`
+and `refresh-note` in `index.css`, opacity alone, so nothing fixed inside it moves), under a status
+note: the copy's age once the sheet read it, else the item it reads (**Reading acme-org/api#212 from
+GitHub…**) over the card's copy or the placeholders, with `ReadSeconds` (`GitHubReading.tsx`)
+counting a slow read. It marks the body `aria-busy`. It is the sheets' one loading look; the inbox's
+first fill keeps its own banner (`GitHubReading`).
 
 `listMark` (`lib/useReview.ts`) marks what the sheet read of the checks, the held runs, and the
 conversation once it is older than what the sheet shows (the card read the pull request since,
