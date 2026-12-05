@@ -2480,6 +2480,38 @@ describe('InboxView filtering', () => {
     expect(review.queryByText(/match “widget”/)).not.toBeInTheDocument()
   })
 
+  it('never leaves a list’s rows last of their parent, as the filter’s note comes and goes', async () => {
+    // The app's WebKit restyles every element inside one whose :last-child changes: every
+    // row, were the rows' <ul> left last as the filter's note leaves.
+    const view = render(<Harness launch={launchOptions} clock={fixedNow} />)
+    const rows = async () => {
+      const list = (await screen.findByRole('region', { name: 'Review requested' })).querySelector(
+        'ul[class~="@container"]',
+      )
+
+      if (list === null) {
+        throw new Error('the list shows no rows')
+      }
+
+      return list
+    }
+
+    let list = await rows()
+    expect(list.parentElement?.lastElementChild).not.toBe(list)
+
+    view.rerender(<Harness launch={launchOptions} clock={fixedNow} query=" widget " />)
+    expect(await screen.findByText('1 more item doesn’t match “widget”')).toBeInTheDocument()
+    list = await rows()
+    expect(list.parentElement?.lastElementChild, 'while the note shows').not.toBe(list)
+
+    view.rerender(<Harness launch={launchOptions} clock={fixedNow} />)
+    await waitFor(() => {
+      expect(screen.queryByText(/match “widget”/)).not.toBeInTheDocument()
+    })
+    list = await rows()
+    expect(list.parentElement?.lastElementChild, 'once it leaves').not.toBe(list)
+  })
+
   it('hides a list with no match, which comes back as it was left', async () => {
     const view = render(<Harness launch={launchOptions} clock={fixedNow} />)
     const yours = await section('Yours')

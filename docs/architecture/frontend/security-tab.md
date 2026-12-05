@@ -504,7 +504,10 @@ A tab of hundreds of cards renders only what changed, and draws only what is nea
   card asked for is drawn first, however far down it is, and then scrolled to. Another list, order,
   or filter draws from the first page again; a read or a hidden tab keeps what is drawn. ↑ and ↓
   reach the rows drawn, the list growing ahead of them. `content-visibility` stays off the cards
-  (`index.css`).
+  (`index.css`). Show more, remounted with each page, and the filter's note sit in a tail `<div>`
+  that is always there, so the cards' `<div>` never turns last of its parent: the app's WebKit
+  restyles all inside an element whose `:last-child` changes, 250 ms at 200 cards (the inbox's
+  lists keep such a tail too, `ListSection`).
 
 No web worker: the tab's own work at 2,000 cards (sharing, the filter, the suggestions) takes a few
 milliseconds each, against a copy of the whole view to and from a worker, and decoding the

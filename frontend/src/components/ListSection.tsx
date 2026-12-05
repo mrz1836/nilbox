@@ -587,14 +587,20 @@ export function ListSection({
                 />
               ))}
             </ul>
-            {filtering && (
-              <FilterHides
-                hidden={triaged[tab].length - matched[tab].length}
-                noun={['item', 'items']}
-                query={query}
-                onClear={onClearFilter}
-              />
-            )}
+            {/* The list's tail is always there, holding the filter's note as it comes and
+                goes, so the rows' <ul> never turns last of its parent: the app's WebKit
+                restyles every element inside one whose :last-child changes, every row
+                (docs/performance/security-tab.md). */}
+            <div>
+              {filtering && (
+                <FilterHides
+                  hidden={triaged[tab].length - matched[tab].length}
+                  noun={['item', 'items']}
+                  query={query}
+                  onClear={onClearFilter}
+                />
+              )}
+            </div>
           </>
         )}
       </TabPanel>

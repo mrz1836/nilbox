@@ -791,6 +791,23 @@ describe('SecurityView', () => {
     expect(screen.queryByRole('button', { name: /^Show \d+ more of/ })).not.toBeInTheDocument()
   })
 
+  it('never leaves the cards last of their parent, as Show more and the filter’s note come and go', async () => {
+    // The app's WebKit restyles every element inside one whose :last-child changes: every
+    // card drawn, were the cards' <div> left last as Show more remounts or leaves.
+    const { rerender } = renderAt(<Host initial={securityViewOf(50)} />)
+    const cards = () => must(document.querySelector('[data-card]')?.closest('section')?.parentElement ?? undefined)
+    const last = () => cards().parentElement?.lastElementChild
+
+    expect(last()).not.toBe(cards())
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show 10 more of 10' }))
+    expect(screen.queryByRole('button', { name: /^Show \d+ more of/ })).not.toBeInTheDocument()
+    expect(last(), 'once every card is drawn').not.toBe(cards())
+
+    rerender(<Host initial={securityViewOf(50)} query="kind:dependabot" />)
+    expect(last(), 'while the filter’s note shows').not.toBe(cards())
+  })
+
   it('draws a long list from its first cards again for another list, order, or filter', async () => {
     const { rerender } = renderAt(<Host initial={securityViewOf(100)} />)
 

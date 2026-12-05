@@ -1020,23 +1020,30 @@ export default function SecurityView({
                       </section>
                     ))}
                   </div>
-                  {drawing < total && (
-                    <LoadMore
-                      key={drawing}
-                      more
-                      onMore={more}
-                      label={`Show ${formatCount(Math.min(pageSize, total - drawing))} more of ${formatCount(total - drawing)}`}
-                      ahead="100% 0px"
-                    />
-                  )}
-                  {shown?.filtered != null && (
-                    <FilterHides
-                      hidden={shown.n - shown.filtered.matches}
-                      noun={['card', 'cards']}
-                      query={query}
-                      onClear={onClearQuery}
-                    />
-                  )}
+                  {/* The list's tail is always there, holding what comes and goes after the
+                      cards (Show more, remounted with each page, and the filter's note), so
+                      the cards' <div> never turns last of its parent: the app's WebKit
+                      restyles every element inside one whose :last-child changes, every
+                      card drawn, 250 ms at 200 cards (docs/performance/security-tab.md). */}
+                  <div>
+                    {drawing < total && (
+                      <LoadMore
+                        key={drawing}
+                        more
+                        onMore={more}
+                        label={`Show ${formatCount(Math.min(pageSize, total - drawing))} more of ${formatCount(total - drawing)}`}
+                        ahead="100% 0px"
+                      />
+                    )}
+                    {shown?.filtered != null && (
+                      <FilterHides
+                        hidden={shown.n - shown.filtered.matches}
+                        noun={['card', 'cards']}
+                        query={query}
+                        onClear={onClearQuery}
+                      />
+                    )}
+                  </div>
                 </>
               )}
             </div>
