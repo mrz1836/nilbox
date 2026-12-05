@@ -127,8 +127,33 @@ are new) and React's time rendering, through the compiler, 2026-12-05:
 | A change of order | 499, 143 ms | 20 mounted, 41 ms |
 | A sweep's progress | 499, 82 ms | 0, 1 ms |
 
-The window's own numbers, `measure:render` on a sandbox of 500 and of 2,000 alerts against the
-build before, are still to be taken (the screen was locked while this was measured).
+**What you feel.** `measure:render` on sandboxes of 500 alerts (192 cards) and of 2,000 (716),
+against a build from before the window's changes, medians of 5 runs at 500 and of 3 at 2,000, in
+milliseconds, on the M1 Max, 2026-12-05. The build before never reached the end of its scroll at
+2,000 within the probe's 2 minutes, so its other numbers there come from the probe's steps run
+one by one, without the scroll:
+
+| Step | 500 before | 500 now | 2,000 before | 2,000 now |
+|---|---|---|---|---|
+| First open, its code loaded on the way | 739 | 389 | 2,638 | 396 |
+| Open again, from the inbox | 499 | 148 | 2,191 | 154 |
+| Back to the Open list, from Snoozed | 527 | 116 | 2,633 | 114 |
+| A change of order, and back | 588, 584 | 85, 98 | 3,404, 3,363 | 265, 247 |
+| A filter typed, and cleared | 194, 494 | 57, 67 | 1,004, 2,494 | 71, 66 |
+| Check now | 379 | 269 | 1,988 | 917 |
+| A scroll to the end | 6,874 | 5,535 | over 120,000 | 109,102 |
+| Its longest frame | 59 | 139 | | 2,122 |
+| Unfolding the biggest card | 348 | 343 | 2,446 | 2,443 |
+
+Drawing a page at a time first made a scroll's longest frame 402 ms at 500 alerts. Show more is
+remounted with each page, and for that moment the cards' `<div>` was last of its parent: the
+app's WebKit restyles everything inside an element whose `:last-child` changes, so every page
+restyled every card drawn, 250 ms at 200 cards (9 ms with the same swap inside a tail `<div>`).
+The list now keeps that tail always, and a page costs its own 40 cards: React commits them in
+about 20 ms, their style takes about 50 and their layout 12. What is left at 2,000 is the size of
+a list scrolled to its end: once all 716 cards are drawn, 197,000 elements, each frame takes 72 ms
+at the median, and unfolding the biggest card 2.4 s, as before. Leaving cards far off screen
+undrawn, or drawing each card with fewer elements, is what would cut that.
 
 **No web worker.** At 2,000 cards (10.9 MB of JSON), decoding a view takes 29 ms, sharing it
 with the one before 28 ms, the filter 5 ms, and the suggestions for a key 2 ms (jsdom, through
@@ -139,9 +164,11 @@ thread. A version for each card from Go would let the window share by version ra
 comparing the data, if a larger account needs it.
 
 **The inbox.** Its rows were already memo's and its snapshot shared (`lib/share.ts`), so an
-update renders the rows that changed (`App.renders.test.tsx`), and it draws every row once, at
-the start. It draws no page at a time until `measure:render` on a 300-item sandbox shows it
-needs to.
+update renders the rows that changed (`App.renders.test.tsx`). Its 300 sample items cost the
+same in both builds: opening it takes 500 ms and turning its biggest list back from Snoozed
+415 ms, each showing or mounting every row. Its filter's note came and went after the rows'
+`<ul>` too; the same tail takes a filter from 189 to 128 ms and its clearing from 558 to 504.
+Drawing its lists a page at a time would cut the rest, which this work leaves for later.
 
 **Profiling.** Go: run a benchmark with `-cpuprofile cpu.out -memprofile mem.out` and read it
 with `go tool pprof -top cpu.out` (`-sample_index=alloc_space` for the allocations); that is how
