@@ -812,6 +812,53 @@ describe('SecurityCardView’s rows', () => {
     expect(screen.getAllByRole('button', { name: 'Open #123' })).toHaveLength(1)
   })
 
+  it('sets a row’s whole repository aside from its drawer, naming how many alerts it holds', async () => {
+    const handlers = actions({ repoAlerts: vi.fn(() => 52) })
+    showCard(securityCard(), handlers)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/example-repo' }))
+    const drawer = document.querySelector('[data-drawer]') as HTMLElement
+    const target = [{ of: 'repo', key: 'acme-org/example-repo' }]
+
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Dismiss all on acme-org/example-repo' }))
+    expect(handlers.repoAlerts).toHaveBeenCalledWith('acme-org/example-repo')
+    expect(handlers.onDismiss).toHaveBeenCalledExactlyOnceWith(target, '52 alerts on acme-org/example-repo')
+
+    await userEvent.click(
+      within(drawer).getByRole('button', { name: 'Snooze every alert on acme-org/example-repo for…' }),
+    )
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^1 week/ }))
+    expect(handlers.onSnooze).toHaveBeenCalledExactlyOnceWith(target, '52 alerts on acme-org/example-repo', 7)
+  })
+
+  it('offers no whole repository from a row the clones alone raise, which has no alert of its own', async () => {
+    showCard(securityCard({ rows: [blastRow()] }))
+
+    await userEvent.click(screen.getByRole('button', { name: /^Unfold / }))
+    expect(screen.queryByRole('button', { name: /^Dismiss all on / })).not.toBeInTheDocument()
+  })
+
+  it('brings back a repository whose own triage put the card there, from its tag, drawer, menu, and primary', async () => {
+    const handlers = actions()
+    const card = securityCard({ rows: [securityRow({ dismissedAt: isoAgo({ h: 48 }) })] })
+    showCard(card, handlers, 'dismissed')
+
+    expect(screen.getByText(/^Dismissed with acme-org\/example-repo/)).toBeInTheDocument()
+
+    const target = [{ of: 'repo', key: 'acme-org/example-repo' }]
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/example-repo' }))
+    const drawer = document.querySelector('[data-drawer]') as HTMLElement
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Restore acme-org/example-repo' }))
+    expect(handlers.onRestore).toHaveBeenCalledExactlyOnceWith(target, 'acme-org/example-repo', false)
+
+    await userEvent.click((await openAlertActions()).getByRole('menuitem', { name: 'Restore' }))
+    expect(handlers.onRestore).toHaveBeenLastCalledWith(target, 'every alert on acme-org/example-repo', false)
+
+    await userEvent.click(document.querySelector('[data-verb="restore"]') as HTMLElement)
+    expect(handlers.onRestore).toHaveBeenCalledTimes(3)
+  })
+
   it('brings a card set aside whole back whole, its alerts offering no Bring back of their own', async () => {
     const handlers = actions()
     showCard(securityCard({ snoozedUntil: '2026-12-01T09:00:00Z' }), handlers, 'snoozed')

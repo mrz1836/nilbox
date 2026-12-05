@@ -200,7 +200,13 @@ func nov(day, hour, minute, second int) time.Time {
 func TestSecurityAlertsReadsEachRepository(t *testing.T) {
 	t.Parallel()
 
-	client, fake, rates := securityClient(t, func(w http.ResponseWriter, _ *http.Request, _ string) {
+	client, fake, rates := securityClient(t, func(w http.ResponseWriter, _ *http.Request, query string) {
+		if strings.HasPrefix(query, "query SecurityAlertPages ") {
+			answerWith(w, http.StatusOK, string(githubtest.SecurityAlertPagesAnswer()), nil)
+
+			return
+		}
+
 		answerWith(w, http.StatusOK, string(githubtest.SecurityAlertsAnswer()), nil)
 	})
 
@@ -213,7 +219,10 @@ func TestSecurityAlertsReadsEachRepository(t *testing.T) {
 	require.NoError(t, err)
 
 	queries, _ := fake.sent()
-	require.Len(t, queries, 1, "eight repositories are one query")
+	require.Len(t, queries, 2, "eight repositories are one query, and the one with a next page a page query")
+	assert.Contains(t, queries[1], `r0: repository(owner: "octo-user", name: "busy-repo") { vulnerabilityAlerts(states: OPEN, first: 100, after: "`+
+		githubtest.BusyAlertsCursor+`") {`, "the next page is read from where the first ended, and no other repository's")
+	assert.Len(t, repositoryAliases.FindAllString(queries[1], -1), 1)
 	assert.Contains(t, queries[0], `r0: repository(owner: "acme-org", name: "example-repo") {`)
 	assert.Contains(t, queries[0], `f2: pullRequests(headRefName: "worktree-sec-lib-2026-11-28", first: 1,`)
 	assert.Contains(t, queries[0], `r4: repository(owner: "octo-user", name: "busy-repo") {
@@ -225,7 +234,7 @@ func TestSecurityAlertsReadsEachRepository(t *testing.T) {
   e5: repository(owner: "octo-org", name: "example-repo") { hasVulnerabilityAlertsEnabled }`,
 		"whether its alerts are on is asked apart, under the repository's other alias")
 
-	assert.Equal(t, 1, spentOn(rates, github.PurposeSecurityDependabot), "the query costs what it reports, for the Dependabot read")
+	assert.Equal(t, 2, spentOn(rates, github.PurposeSecurityDependabot), "each query costs what it reports, for the Dependabot read")
 
 	require.Len(t, got, len(repos), "every repository asked about has an answer")
 
@@ -308,13 +317,14 @@ func TestSecurityAlertsReadsEachRepository(t *testing.T) {
 	busy := got[repos[4].Key()]
 	assert.Equal(t, github.AlertsListed, busy.Read, "a refused setting leaves the alerts readable")
 	assert.Equal(t, github.AlertsSettingUnknown, busy.Enabled)
-	assert.False(t, busy.Partial, "a refused setting is no part of the alerts")
-	assert.True(t, busy.Truncated, "more open than the read lists")
-	assert.Equal(t, 42, busy.Open)
-	require.Len(t, busy.Alerts, 30, "the most the read lists")
+	assert.False(t, busy.Partial, "a refused setting is no part of the alerts, and every page was read whole")
+	assert.False(t, busy.Truncated, "the next page holds the rest")
+	assert.Equal(t, githubtest.BusyAlertsOpen, busy.Open)
+	require.Len(t, busy.Alerts, githubtest.BusyAlertsOpen, "both pages, in GitHub's order")
 	assert.Equal(t, 101, busy.Alerts[0].Number)
 	assert.Equal(t, "services/svc-01/go.mod", busy.Alerts[0].ManifestPath)
-	assert.Equal(t, "services/svc-30/go.mod", busy.Alerts[29].ManifestPath)
+	assert.Equal(t, 201, busy.Alerts[githubtest.BusyAlertsPerPage].Number, "the second page after the first")
+	assert.Equal(t, "services/svc-130/go.mod", busy.Alerts[githubtest.BusyAlertsOpen-1].ManifestPath)
 	assert.Equal(t, "MODERATE", busy.Alerts[0].Severity)
 	assert.Nil(t, busy.Alerts[0].DependabotPull)
 	assert.Empty(t, busy.FixPulls, "a fork's pull request is never taken for the fix's")
@@ -806,27 +816,6 @@ func TestScanningReadsListTheOpenAlertsAndCostNothingWhileNothingChanged(t *test
 				{resource: "core", spent: 1, purpose: kind.purpose},
 				{resource: "core", spent: 0, purpose: kind.purpose},
 			}, rates.all(), "a 200 costs a point, and a 304 nothing")
-		})
-	}
-}
-
-func TestScanningReadsSayWhenGitHubCutTheList(t *testing.T) {
-	t.Parallel()
-
-	for _, kind := range scanningReads() {
-		t.Run(kind.name, func(t *testing.T) {
-			t.Parallel()
-
-			client, fake, _ := securityClient(t, func(w http.ResponseWriter, r *http.Request, _ string) {
-				next := "<http://" + r.Host + kind.path + "?page=2>; rel=\"next\", <http://" + r.Host + kind.path + "?page=4>; rel=\"last\""
-				answerWith(w, http.StatusOK, string(kind.answer), map[string]string{"Link": next})
-			})
-
-			_, etag, truncated, err := kind.read(t.Context(), client, exampleRepo(), "")
-			require.NoError(t, err)
-			assert.True(t, truncated, "GitHub lists more than a page")
-			assert.Empty(t, etag, "an answer without an ETag has none to send back")
-			assert.Equal(t, 1, fake.calls.Len(), "the next page is never asked for")
 		})
 	}
 }

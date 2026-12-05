@@ -201,7 +201,7 @@ live session its dot, then the track goes too, with the repository's org.
 
 ## How to read a card
 
-The **?** beside **Last refreshed**, at the top of the inbox, opens **How to read a card**: a sample
+The **?** at the right end of the inbox's top row, with **Last refreshed**, opens **How to read a card**: a sample
 card, the real one, with its parts numbered 1 to 8 and a legend of what each says (whose move it is,
 who opened it and what it is, the title and labels, the story, the byline, the risk, where it
 stands, and your move and the agent's), then a key to the edge's colors, the track's symbols, a

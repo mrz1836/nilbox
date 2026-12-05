@@ -190,6 +190,7 @@ before changing it.
 | [`internal/svcstatus`](architecture/svcstatus.md)    | Follows GitHub's, Claude's, and OpenAI's status pages                                         |
 | [`internal/milestones`](architecture/milestones.md)  | The log of the inbox at nil: the streak, the achievements, and confetti at most once a day    |
 | [`internal/secalerts`](architecture/secalerts/README.md)    | The Security tab's alerts (Labs): the sweep, the capability cache, the cards, triage, and fixes |
+| [Cards, their order, and triage](architecture/secalerts/cards.md) | The cards, the Level, Recent, Repo, and Org orders, and the user's triage of a card, an alert, or a whole repository |
 | [The blast radius](architecture/secalerts/blast-radius.md) | A Go advisory's other clones that require a version it covers, from the clones alone   |
 | [What can't be read, and hiding it](architecture/secalerts/warnings.md) | Secret scanning only admins see, and the page's warnings hidden on this Mac |
 | [What follows a sweep](architecture/secalerts/follow-through.md) | A sweep's progress, Dependabot's pull request kept, the re-reads after a merge, a fix's session stopping, and the inbox's read |

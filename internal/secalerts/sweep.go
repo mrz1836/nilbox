@@ -398,9 +398,11 @@ func (r *sweepRun) since(at *time.Time, d time.Duration) bool {
 // readDependabot reads Dependabot's alerts of the repositories of set in one call, with the
 // branches of the fixes not yet resolved, and records each repository's answer. A
 // repository GitHub last refused for want of a scope is left out until a full sweep, which
-// asks every one again. A call that fails as a whole for want of a scope records that on
-// the rows of every repository it asked about; any other failure is returned, and leaves
-// the rows as they were.
+// asks every one again. One query of the call that failed while others went through
+// answers its repositories failed (or refused for want of a scope), which their rows
+// record while the rest are applied; a call that fails as a whole for want of a scope
+// records that on the rows of every repository it asked about; any other failure is
+// returned, and leaves the rows as they were.
 func (r *sweepRun) readDependabot(ctx context.Context, set []member, caps map[capKey]capRow) error {
 	asked := r.dependabotAsked(set, caps)
 	if len(asked) == 0 {
@@ -560,9 +562,19 @@ func (r *sweepRun) storeDependabot(
 // or GitHub saying they are on, turn the list on; GitHub saying they are off, with
 // none listed, turns it off, a read that says so (ReadDisabled), the alerts stored before
 // kept showing; a setting GitHub wouldn't say, with none listed, and a repository it
-// couldn't read leave the capability as it was.
+// couldn't read leave the capability as it was. A query that failed for a reason not about
+// the repository (github.AlertsFailed) says nothing of it: the row keeps what the last read
+// said, as a REST read that failed does (listCap), and is ReadFailed, which the next timed
+// sweep reads again.
 func dependabotCap(c capRow, name repo.Name, a github.RepoAlerts, listed bool, now time.Time) capRow {
 	c.repo, c.list, c.readAt, c.etag, c.scopes = name, ListDependabot, &now, "", []string{}
+
+	if a.Read == github.AlertsFailed {
+		c.read, c.problem = ReadFailed, a.Problem
+
+		return c
+	}
+
 	c.problem, c.truncated, c.open = a.Problem, false, 0
 
 	if a.ViewerPermission != "" || a.Read == github.AlertsListed {
@@ -578,6 +590,7 @@ func dependabotCap(c capRow, name repo.Name, a github.RepoAlerts, listed bool, n
 		c.read, c.scopes = ReadNeedsScope, scopesIn(a.Problem)
 	case github.AlertsRefused:
 		c.read = ReadRefused
+	case github.AlertsFailed: // kept as the last read left it, above
 	default: // a read this build doesn't know tells nothing it can use
 		c.read = ReadRefused
 	}
@@ -874,7 +887,8 @@ func (s *Service) writeCap(ctx context.Context, c capRow) error {
 
 // prune forgets, at now, the alerts GitHub closed more than ClosedKept ago (but a
 // Dependabot alert whose advisory is still open on some repository, which the blast radius
-// reads), the snoozes that ended, the triage of what is gone, the merges whose alerts all
+// reads), the snoozes that ended, the triage of what is gone (a repository's once the
+// sweep no longer follows it and no alert of it is stored), the merges whose alerts all
 // closed, and the advisories' ranges no alert names.
 func (s *Service) prune(ctx context.Context, now time.Time) error {
 	return store.InTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -890,7 +904,12 @@ func (s *Service) prune(ctx context.Context, now time.Time) error {
 			return fmt.Errorf("read the alerts' keys: %w", err)
 		}
 
-		if err = pruneTriage(ctx, q, keys, now); err != nil {
+		followed, err := followedRepos(ctx, q)
+		if err != nil {
+			return err
+		}
+
+		if err = pruneTriage(ctx, q, keys, followed, now); err != nil {
 			return err
 		}
 
@@ -900,6 +919,22 @@ func (s *Service) prune(ctx context.Context, now time.Time) error {
 
 		return pruneMerges(ctx, q, openCards(keys))
 	})
+}
+
+// followedRepos are the repositories the sweep reads, by key, as their rows of
+// security_repo_caps through q say.
+func followedRepos(ctx context.Context, q *queries.Queries) (map[string]bool, error) {
+	caps, err := listCaps(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make(map[string]bool, len(caps))
+	for k := range caps {
+		out[k.repo] = true
+	}
+
+	return out, nil
 }
 
 // openCards are the keys of the cards of the open alerts among keys, by repository key.

@@ -167,7 +167,7 @@ func TestTriageRefusesWhatItCannotDo(t *testing.T) {
 		assert.Equal(t, "Snooze for 1 to 365 days.", uierr.Message(err))
 	}
 
-	for _, targets := range [][]Target{nil, {{Of: "repo", Key: advisoryCard}}, {{Of: TargetAlert}}} {
+	for _, targets := range [][]Target{nil, {{Of: "org", Key: acmeOrg}}, {{Of: TargetRepo, Key: advisoryCard}}, {{Of: TargetAlert}}} {
 		_, err := r.svc.Dismiss(t.Context(), targets)
 		require.ErrorIs(t, err, ErrBadTarget)
 	}

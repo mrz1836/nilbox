@@ -4,6 +4,7 @@
 
 **In this folder:**
 
+- [Cards, their order, and triage](cards.md)
 - [The blast radius](blast-radius.md)
 - [What can't be read, and hiding it](warnings.md)
 - [What follows a sweep: progress, re-reads, a fix's session, and the inbox](follow-through.md)
@@ -101,14 +102,23 @@ A sweep reads, in order:
 1. **The set** (above).
 2. **Dependabot**, in one call of `GitHub.SecurityAlerts` for the repositories in the set (core's
    `secalertsGitHub`, over the client's batched GraphQL read: 50 repositories a query, about a
-   point each), with the branches of the fixes not yet resolved (`security_fixes` rows whose
-   `closed_at` is NULL), whose pull requests the answer carries, with their checks and review,
-   and the sweep records on each fix (`SetFixPull`); and with the Dependabot pull requests the
-   open alerts last named that were open then (`dependabotPullNumbers`, `ListDependabotPulls`),
-   read by their numbers in the same query (no connection, so no point more), so one an alert's
-   update stops naming is still known (below). Every repository is asked about every sweep,
-   which keeps whether its alerts are on current for nothing, but one GitHub last refused for
-   want of a scope, which only a full sweep asks about again; the query is never skipped for it.
+   point each, a hundred alerts a page, and the rest of a repository with more read in page
+   queries, up to ten pages, a thousand alerts; [the security
+   reads](../budget-and-github.md#security-alerts)), with the branches of the fixes not yet
+   resolved (`security_fixes` rows whose `closed_at` is NULL), whose pull requests the answer
+   carries, with their checks and review, and the sweep records on each fix (`SetFixPull`); and
+   with the Dependabot pull requests the open alerts last named that were open then
+   (`dependabotPullNumbers`, `ListDependabotPulls`), read by their numbers in the same query (no
+   connection, so no point more), so one an alert's update stops naming is still known (below).
+   Every repository is asked about every sweep, which keeps whether its alerts are on current for
+   nothing, but one GitHub last refused for want of a scope, which only a full sweep asks about
+   again; the query is never skipped for it. One query of the call that fails for a reason not
+   about one repository (GitHub erring on it, its rate limit, the network) while another goes
+   through answers each of its repositories `github.AlertsFailed` (or `AlertsNeedScope`, refused
+   for want of a scope), which their rows record (below) while every other answer is applied as
+   ever, so one bad query never keeps the rest of the set from closing what GitHub closed. Only a
+   call that fails as a whole, every query of it failed, leaves the rows as they were and is
+   returned, or, refused for want of a scope, marks every row it asked about (`refusedDependabot`).
 3. **Code scanning, secret scanning, and the generic secrets**, one REST read each
    (`CodeScanningAlerts`, `SecretScanningAlerts`), sent with the ETag the list's last answer
    carried, so GitHub answers a free 304 while nothing changed, at most `RestParallel` (4) at once,
@@ -125,8 +135,9 @@ A sweep reads, in order:
    when (`HeldUntil`). A rate limit stops the reads left for that sweep.
 4. **The clean-up** (`prune`): the alerts GitHub closed more than `ClosedKept` (30 days) ago (but
    a Dependabot alert whose advisory is open on some repository), the snoozes that ended, the
-   triage of every card and alert no stored alert keys any more, and the advisories' ranges no
-   alert names.
+   triage of every card and alert no stored alert keys any more, and of every repository that the
+   sweep no longer follows (no `security_repo_caps` row, `followedRepos`) and that has no alert
+   stored, and the advisories' ranges no alert names.
 5. **The open Go advisories' ranges and the clones' Go requirements**, while a Go advisory is
    open (`readRadius`, [the blast radius](blast-radius.md)): none read, and none kept, while none
    is.
@@ -159,7 +170,10 @@ for want of one names, whether the list was cut (`truncated`), and how many GitH
   one saying they are off, with none listed, is `disabled`, and its read `disabled` too, so the
   row says Dependabot alerts are off there while the alerts it last listed keep showing, never
   closed; one whose setting GitHub refused, with none listed, leaves the capability as it was. Not found, refused, and refused for want of a scope
-  (`AlertsNeedScope`) leave it too, and set `read`.
+  (`AlertsNeedScope`) leave it too, and set `read`. A query that failed beside others that went
+  through (`AlertsFailed`) is `failed`, in its words, and keeps everything else the row said (the
+  capability, the count, whether the list was cut), as a REST read that failed does, so the
+  next timed sweep reads it again and its row shows the alerts it last listed.
 - **Code and secret scanning:** a 200 or a 304 is `enabled`; `ErrAlertsDisabled` is `disabled`
   (and forgets the ETag); a `*github.ScopeError` is `needs-scope`, its `Accepted` scopes kept;
   `ErrAlertsRefused` (a 404 included) is `refused`; anything else is `failed`, in words.
@@ -185,6 +199,15 @@ list is off, was refused, or failed. A Dependabot answer whose setting GitHub wo
 repository's last alert still closes once fixed. A 304 records the open alerts of its list as
 seen again (`TouchAlerts`). An alert listed open again is open again, its first-seen time kept,
 and counts as new.
+
+A list longer than a page is complete only once every page of it is read. A Dependabot answer
+past ten pages stays `Truncated`, and one a page after the first failed for, or answered with
+another count than the first page's, or left short of that count once the last page came, is
+`Partial`, so an alert a cursor shifted past, as others closed or opened between pages, is never
+taken for one closed. A REST list is read the same way, up to ten pages, and is `Truncated` only
+past them, or on a next page the read won't follow; so a repository with more than a page of
+alerts of a kind closes what GitHub closed on any sweep, Check now's, a timed one's, or a card's
+Refresh.
 
 An alert's Dependabot pull request is kept once its update stops naming it, as once it merged
 ([Dependabot's pull request, kept](follow-through.md#dependabots-pull-request-kept)).
@@ -242,73 +265,21 @@ showing, never closed.
   merged until its alert closes, across a restart, and a bump that left the inbox with its merge
   is known only here. The full sweep's clean-up forgets one once no card it relates to has an
   alert open on its repository, and a read forgets a reopened alert's at once.
-- `security_triage`: a card or an alert snoozed until a time or dismissed (exactly one), and, for
-  a card, the keys of the alerts it held then (`alerts`, a JSON array).
+- `security_triage`: a card, an alert, or a repository (`target`: `card`, `alert`, or `repo`, the
+  last since `0129_security_repo_triage.sql`, which made the table again with the wider check,
+  every row copied as it was) snoozed until a time or dismissed (exactly one), and, for a card,
+  the keys of the alerts it held then (`alerts`, a JSON array, `[]` for an alert or a
+  repository). A repository's `key` is its `repo.Name.Key`, owner/name in lower case.
 
 Every time is stamped from the injected clock, in UTC.
 
-## Cards
+## Cards, the order, and triage
 
-`placeCards` groups the open alerts of the repositories in the set into cards, by `cardKey`:
-
-- **Dependabot**, by advisory: `dependabot:<GHSA ID>`, severity GraphQL's (`MODERATE` is medium;
-  a word this build doesn't know is medium, so no alert is ever hidden for it).
-- **Code scanning**, by tool and rule: `code-scanning:<tool>/<rule ID>` (the rule's name when it
-  has no ID, `#<number>` when it has neither), severity its `security_severity_level`, or, when
-  it gives none, the rule's own (`error` high, `warning` medium, `note` and `none` low).
-- **Secret scanning**, one card per alert, whatever its type: the card's key is the alert's own
-  (`secret-scanning:<owner/name>#<number>`), while its `group_key` stays the secret's type, which
-  the card names. GitHub gives a secret no severity; a leaked one is critical.
-
-An alert's key is `<kind>:<owner/name>#<number>`, the name in lower case. A card has a row per
-repository (its alerts, worst first, then by number), its severity the worst, its title the
-advisory's summary, the rule's name, or the secret type's, and its kind's part (`Advisory`,
-`Rule`, or `Secret`) from its newest alert. A secret's part names who issued it, where it is
-revoked, when its type says so (`Secret.Provider`, `secretProvider`: GitHub for
-`github_personal_access_token`, by the longest provider whose key starts the type; none for a
-generic type or one this build doesn't know). A Dependabot card each of whose alerts is on a
-development dependency is `DevelopmentOnly`. The default order is Level: leaked secrets first,
-then by severity, a development-only card after the others of its level, then those on more
-repositories, then the newest; rows worst first, then the newest, then by name. A row says how
-the last read of its list went (`Read`, `Problem`), so one that can't be read now shows the
-alerts last listed and says so, never none; whether GitHub counts more open there than it listed
-(`Truncated`); and whether the repository is pinned, by its own rule or its org's (`Pinned`),
-read from the rules as the view is built. Each row has its state (below), and is
-`DevelopmentOnly` when each of its alerts is on a development dependency; each card counts its
-rows by state (`States`, in the order of `RowState`, for its one line: *"3 fixing, 1 PR open, 4
-to do"*), how many still ask something of the user (`ToDo`), and whether one of those counts
-toward the badge's mark (`Asks`: `Row.Counts`, a row that asks and is neither low nor
-development-only). The view's `Badge` is the tab's badge: every card not set aside, the count the
-Open list shows, so a tab that holds a card always says so (a badge of the cards that ask alone
-read 0 beside an Open list of development-only cards). Its `Asking` is how many of those ask,
-which marks the badge with a dot, so a card whose every repository is being handled, or whose
-only row asking is low or on a development dependency, stops asking; both count the same
-whatever the order shown. Within one level, the Level order puts the cards with more
-repositories to do (`ToDo`) first, then the newest. The view's lists keep that order whatever
-the user chose; the tab shows them in the order below.
-
-## The order
-
-Every order the tab shows lives in `order.go` (the Level order's `sortCards` included), and the
-window only shows and filters what it gets, never reorders it. `SortOrder` is `level` (the
-default), `recent`, `repo`, or `org`, one choice for every list, kept across launches under
-`security.view.sort` (`KeySortOrder`), which secalerts alone writes: the bound
-`SetSortOrder` writes it and reads it back in one transaction on the Config's own pool, refuses
-an order this build doesn't know in words (`ErrUnknownOrder`), and returns the view in it; a
-value it doesn't know reads as Level. The view carries the order (`Order`) and each list in it
-(`Shown`), in `Section`s, each a `Heading` and its `Cards`, leaked secrets first in every order
-under no heading:
-
-- **Level**: one section, the lists as they are.
-- **Recent**: one section, the newest alert first (`NewestAt`: GitHub's time, else the first
-  seen), then by key.
-- **Repo**: a section per repository, A to Z by owner/name ignoring case (`Pinned` on its
-  heading), each card one row of it (`narrowCard`: the card's key, title, and part, its counts,
-  severity, and times that row's), in the Level order within.
-- **Org**: as Repo, a section per owner, A to Z, its pinned repositories first, then A to Z.
-
-The badge, its mark, and the lists' own cards stay the same whatever the order, and the menu
-bar reads the lists, never `Shown`.
+`placeCards` groups the open alerts of the repositories in the set into cards by what fixes
+them (an advisory, a tool's rule, or one leaked secret), a row per repository, each in the
+place the user's triage puts it; `order.go` shows each list in the order the user chose
+(`SetSortOrder`), in sections; and `Snooze`, `Dismiss`, and `Restore` set a card, an alert, or a
+whole repository aside, on this Mac alone: [cards, their order, and triage](cards.md).
 
 ## What each row says
 
@@ -409,8 +380,9 @@ A Go advisory's card also has a row for each clone in the set with no alert of i
 `go.mod`, at origin's default branch, requires its module at a version any of its ranges
 covers, from the clones alone, asking GitHub only for the advisory's ranges; what it says turns
 on whether Dependabot alerts are on there and whether the clone is GitHub's commit, and a
-repository whose alert of it GitHub closed while its clone is behind reads `behind`. How the clones are read and what it costs, the rows,
-and a fix of one are in [the blast radius](blast-radius.md).
+repository whose alert of it GitHub closed while its clone is behind reads `behind`. A repository
+set aside whole raises no such row ([triage](cards.md#triage)). How the clones are read and what
+it costs, the rows, and a fix of one are in [the blast radius](blast-radius.md).
 
 ## Fixes, and when each kind clears
 
@@ -493,23 +465,10 @@ then clears `pending`, so no second full sweep follows: `takePending`), takes ev
 finds for one found on a first read, so turning the tab on, or on again, sums up what is open. A sweep
 the switch stopped tells nothing, and none runs while it is off.
 
-## Triage
-
-`Snooze` (the inbox's lengths: `snooze.MinDays` to `MaxDays`, ending at the same time of day),
-`Dismiss`, and `Restore`, the undo of either, each take a list of `Target`s, a card (`TargetCard`,
-its key) or an alert (`TargetAlert`), in one transaction, and return the view; GitHub never hears.
-A card set aside takes the alerts it holds then, whose keys `security_triage.alerts` records;
-an alert that joins it later is open, and brings the card back with it, the alerts set aside
-staying where they were. An alert set aside alone leaves the rest of its card; a card part of
-whose alerts are set aside shows in each place, with the alerts set aside there, and its own
-times (`SnoozedUntil`, `DismissedAt`) only where its own triage puts it. A snooze ends at its
-time on its own, and the next sweep forgets it. `Snooze` and `Dismiss` take only a card or an
-alert open now (`checkHeld`, in words: "That card or alert isn't open on the Security tab any
-more."), so no triage is kept of one the tab no longer shows. `Restore` brings back what is set
-aside by its own triage: a card set aside whole comes back with its card, never by one of its
-alerts, which has no triage of its own. A restore none of whose targets is set aside now is
-refused (`checkSetAside`, `ErrNotSetAside`, in words: "That isn't set aside any more, so there is
-nothing to bring back."), so the window never says it brought back what it didn't.
+**A repository set aside whole tells nothing.** The alerts a sweep found open, new or on a first
+read, on a repository the user snoozed or dismissed whole as the sweep ends (`notSetAside`, by
+`security_triage`) raise no notice: they join it in Snoozed or Dismissed as they open. Its fixes
+whose alerts closed are told as ever, and once it is brought back its new alerts are told again.
 
 ## The bound service and the event
 
@@ -531,8 +490,11 @@ Bound through `boundOptions`, each result's lists never nil (`internal/core/boun
 - `SetWarningsHidden(ctx, keys, hidden) (Status, error)`: hides the page's warnings on this Mac,
   or shows them again ([what can't be read](warnings.md)).
 - `CheckNow(ctx) (Status, error)`: a full sweep, then the status; nothing while the switch is off.
-- `Snooze(ctx, targets, days)`, `Dismiss(ctx, targets)`, `Restore(ctx, targets) (View, error)`.
-- `SetSortOrder(ctx, order) (View, error)`: keeps the tab's order (above), returning the view in it.
+- `Snooze(ctx, targets, days)`, `Dismiss(ctx, targets)`, `Restore(ctx, targets) (View, error)`:
+  each `Target` a card's `Key`, an alert's `Key`, or a repository's (`of: 'repo'`, a row's
+  `RepoKey` or a Repo-order section's `Repo`).
+- `SetSortOrder(ctx, order) (View, error)`: keeps the tab's order ([the
+  order](cards.md#the-order)), returning the view in it.
 - `Related(ctx) (Related, error)`: the inbox's pull requests that relate to an alert (above).
 - `OpenAlert(ctx, key) (OpenAlert, error)`: the open alert with that key, or the row with that key
   the clones alone raise ([the blast radius](blast-radius.md)) (`open.go`), whatever
@@ -547,7 +509,10 @@ The view's `Badge` and `Asking`, each card's `States` and `Asks`, and each row's
 `Context`, `Lines`, and `StillWaiting` are the rows' context (above); a row's `Lines` and a
 card's `States` are never nil, and a context's parts are null when they don't apply. A card's
 `Blast` and a row's `Blast` are the blast radius's, null for the rest, their lists never nil; a
-row's `AdminOnly` is never nil.
+row's `AdminOnly` is never nil. A row's `RepoKey` names its repository for the repository's
+triage, and its `SnoozedUntil` and `DismissedAt` are that repository's own triage where it puts
+the row, `""` otherwise; a `Section`'s `Repo`, `SnoozedUntil`, and `DismissedAt` are the same on
+a Repo-order heading, `""` on every other ([cards, their order, and triage](cards.md)).
 
 The closed sets are named string types, all their constants in `enums.go`: `Kind`, `Severity`,
 `List`, `Capability`, `Read`, `Permission`, `Scope`, `Validity`, `PullState`, `ChecksState`,
@@ -613,7 +578,12 @@ record, and refuses what is no fix and a sample's). A table test walks every row
 (`fixes_test.go`), the notices (`notices_test.go`), the three rules of the chip
 (`related_test.go`), the re-reads (`rereads_test.go`), and a card's Refresh, counting each read it
 sends, its ETags, a list GitHub refused asked again, and nothing read for a card not shown or
-while off (`refresh_test.go`). The
+while off (`refresh_test.go`). `checknow_test.go` closes an alert GitHub closed on a repository's
+second page, keeps one a page that couldn't be read left out, and applies the query that went
+through while another failed, the failed rows `failed` and shown, then read again;
+`repotriage_test.go` sets a whole repository aside and back, a later alert joining it untold, the
+most specific triage winning, the refusals, and its triage kept while the repository is followed.
+The
 `Sweeper` (its re-read schedule included) and the real Service's `every`, `timed`, and `changed`
 run in a `testing/synctest` bubble, the database opened inside it and GitHub an in-process
 stand-in (`memGitHub`), which also shows four REST reads in flight at most, Check now waiting for

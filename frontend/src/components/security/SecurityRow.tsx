@@ -11,6 +11,7 @@ import {
   pullLine,
   pullsOf,
   repoName,
+  repoTriageName,
   rowAdminOnlyLine,
   rowBand,
   samePull,
@@ -45,12 +46,23 @@ import {
   smallButtonClass,
   smallIconButtonClass,
 } from '../controls'
-import { AlertIcon, ChevronRightIcon, ExternalIcon, EyeIcon, PinIcon, SparkIcon } from '../icons'
+import {
+  AlertIcon,
+  ArchiveIcon,
+  ChevronRightIcon,
+  ClockIcon,
+  ExternalIcon,
+  EyeIcon,
+  PinIcon,
+  ResetIcon,
+  SparkIcon,
+} from '../icons'
 import { rowVerbClass } from '../LaunchControls'
+import { MenuButton } from '../Menu'
 import { RelativeTime } from '../RelativeTime'
 import { SessionTag } from '../SessionTag'
 import { Spinner } from '../Spinner'
-import { BringBackButton, DismissButton, SnoozeSplit, type SnoozeChoice } from '../TriageControls'
+import { BringBackButton, DismissButton, SnoozeSplit, snoozeMenu, type SnoozeChoice } from '../TriageControls'
 import {
   columnHeadingClass,
   columnNoneClass,
@@ -64,12 +76,12 @@ import { SafetyBand } from '../worktrees/SafetyBand'
 import { SeverityChip, StateTag, ValidityChip } from './parts'
 
 // SecurityActions are what a card and its rows do: the user's triage (snooze, dismiss,
-// bring back), of a card or of alerts, each confirmed by the tab's toast with an Undo;
-// opening a related pull request; cloning a pinned repository with no clone; the Fix
-// dialog, whose button doesn't show while onFix is undefined; and Fix checks on a
-// Dependabot pull request whose checks fail. While samples stand in for the user's alerts,
-// nothing acts on their repositories: no Clone it and no Fix checks, and the Fix dialog
-// shows what a fix offers and launches nothing.
+// bring back), of a card, of alerts, or of a whole repository, each confirmed by the tab's
+// toast with an Undo; opening a related pull request; cloning a pinned repository with no
+// clone; the Fix dialog, whose button doesn't show while onFix is undefined; and Fix checks
+// on a Dependabot pull request whose checks fail. While samples stand in for the user's
+// alerts, nothing acts on their repositories: no Clone it and no Fix checks, and the Fix
+// dialog shows what a fix offers and launches nothing.
 export interface SecurityActions {
   agents: readonly AgentInfo[]
   // sessions are the window's agent sessions by ID, the list the inbox's cards follow,
@@ -93,6 +105,10 @@ export interface SecurityActions {
   // onRestore brings back what is set aside; snoozed says it was snoozed, which its toast
   // says it unsnoozed.
   onRestore: (targets: SecurityTarget[], name: string, snoozed?: boolean) => void
+  // repoAlerts counts the alerts the Open list holds on a repository, by its key (a row's
+  // repoKey), which a whole repository's Snooze and Dismiss name in their toast; without
+  // it they name the repository alone.
+  repoAlerts?: ((key: string) => number) | undefined
   // onRefresh reads one card's alerts from GitHub again, on its repositories alone, and
   // settles once the tab shows what it read, saying why it couldn't itself, so it never
   // rejects. Without it, a card offers no refresh, as How to read's sample doesn't.
@@ -241,6 +257,96 @@ export function snoozeOf(targets: SecurityTarget[], name: string, actions: Secur
 // dismissTitle is Dismiss's tooltip on the Security tab, whose dismissal stays on this Mac
 // as an inbox card's does, with what that means for an alert.
 export const dismissTitle = 'Dismiss: hide it until you restore it. GitHub never hears, so the alert stays open there'
+
+// RepoAside is where a repository's own triage put what shows: when its snooze ends, or
+// when it was dismissed whole, '' for neither (a row's or a Repo-order section's).
+export interface RepoAside {
+  snoozedUntil: string
+  dismissedAt: string
+}
+
+export interface RepoTriageProps {
+  // repoKey names the repository for its triage (a row's repoKey, a section's repo), and
+  // repo is its owner/name as the tab shows it.
+  repoKey: string
+  repo: string
+  tab: SecurityTab
+  // aside is the repository's own triage where it put what shows, which a set-aside list
+  // brings back.
+  aside: RepoAside
+  actions: SecurityActions
+  // labelled draws the controls with their words, as a row's drawer does; without it,
+  // the icon buttons a Repo-order section's heading shows.
+  labelled?: boolean
+}
+
+// RepoTriage sets a whole repository aside, every alert on it, those GitHub raises there
+// later too, or brings it back: in the Open list, Snooze (the inbox's lengths) and Dismiss;
+// in the Snoozed and Dismissed lists, Unsnooze or Restore where the repository's own triage
+// put it there, and nothing elsewhere. Like the rest of the tab's triage it stays on this
+// Mac, and its toast offers Undo.
+export function RepoTriage({ repoKey, repo, tab, aside, actions, labelled = false }: RepoTriageProps) {
+  const targets: SecurityTarget[] = [{ of: 'repo', key: repoKey }]
+  const every = `every alert on ${repo}`
+
+  if (tab !== 'open') {
+    const snoozed = aside.snoozedUntil !== ''
+
+    if (!snoozed && aside.dismissedAt === '') {
+      return null
+    }
+
+    const label = snoozed ? 'Unsnooze' : 'Restore'
+    const title = snoozed ? `End the snooze of ${every} and put them back in Open now` : `Put ${every} back in Open`
+    const restore = () => {
+      actions.onRestore(targets, repo, snoozed)
+    }
+
+    return labelled ? (
+      <button type="button" title={title} onClick={restore} className={quietButtonClass}>
+        <ResetIcon className="size-3.5" />
+        {label} {repo}
+      </button>
+    ) : (
+      <BringBackButton label={label} name={`${label} ${every}`} title={title} onClick={restore} />
+    )
+  }
+
+  const name = repoTriageName(repo, actions.repoAlerts?.(repoKey) ?? 0)
+  const snooze = snoozeOf(targets, name, actions)
+  const dismissAll = `Dismiss ${every}, now and later. GitHub never hears, so they stay open there`
+  const dismiss = () => {
+    actions.onDismiss(targets, name)
+  }
+
+  if (labelled) {
+    return (
+      <>
+        <MenuButton
+          label={`Snooze ${every} for…`}
+          title={`Snooze ${every}, now and later`}
+          heading="Snooze until"
+          items={() => snoozeMenu(snooze)}
+          className={quietButtonClass}
+        >
+          <ClockIcon className="size-3.5" />
+          Snooze all
+        </MenuButton>
+        <button type="button" title={dismissAll} onClick={dismiss} className={quietButtonClass}>
+          <ArchiveIcon className="size-3.5" />
+          Dismiss all on {repo}
+        </button>
+      </>
+    )
+  }
+
+  return (
+    <div className="flex items-center gap-0.5">
+      <SnoozeSplit snooze={snooze} what={every} />
+      <DismissButton what={every} title={dismissAll} onDismiss={dismiss} />
+    </div>
+  )
+}
 
 // AlertItem is one alert on a row, in its drawer: its number, severity, where it is, what
 // the tool said, and for a secret whether it still works, where it leaked, and the steps;
@@ -405,6 +511,11 @@ function Drawer({
   const resolve = [row.context, ...row.lines].some((c) => c.state === 'resolve') && !cardMove.resolve
   const advisory = row.blast !== null ? (card.advisory?.url ?? '') : ''
   const clone = !row.cloned && !actions.samples
+  // wholeRepo offers the row's whole repository to set aside, in the Open list while the row
+  // has an alert of its own (one the clones alone raise has none to set aside), or to bring
+  // back where the repository's own triage put the row.
+  const wholeRepo =
+    row.repoKey !== '' && (tab === 'open' ? row.alerts.length > 0 : row.snoozedUntil !== '' || row.dismissedAt !== '')
   // Each pull request is linked once a drawer, and never the one its card's next move opens:
   // the one the row's state names in its footer, then each other a line names, by its line.
   const linkedPulls: SecurityPull[] = cardMove.pull === null ? [] : [cardMove.pull]
@@ -536,7 +647,7 @@ function Drawer({
           GitHub didn’t list this repository’s alerts on the last read: {row.problem}. It shows those it last listed.
         </p>
       )}
-      {(pull !== null || resolve || clone || advisory !== '') && (
+      {(pull !== null || resolve || clone || advisory !== '' || wholeRepo) && (
         <div className={drawerFooterClass}>
           {pull !== null && (
             <button
@@ -577,6 +688,9 @@ function Drawer({
             </button>
           )}
           <span className="flex-1" />
+          {wholeRepo && (
+            <RepoTriage repoKey={row.repoKey} repo={repo} tab={tab} aside={row} actions={actions} labelled />
+          )}
           {clone && <CloneIt repo={repo} actions={actions} />}
         </div>
       )}

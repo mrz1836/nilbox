@@ -732,3 +732,30 @@ func TestASampleBlastRowIsASampleThatNoFixRecords(t *testing.T) {
 	require.NoError(t, StandIn(ctx, r.svc, nil))
 	assert.Nil(t, r.svc.keptRadius(), "putting the user's own back forgets the samples' clones")
 }
+
+func TestARepositorySetAsideWholeRaisesNoBlastRow(t *testing.T) {
+	t.Parallel()
+
+	r, rr := newRadiusRig(t)
+	r.gh.setGQL(rr.quiet, listedWith(true, 1, false, depAlert(9, "GHSA-qqqq-qqqq-qqqq", "LOW", "example-lib")))
+	r.sweep(t)
+
+	require.NotNil(t, rowNamed(openCard(t, r.cards(t), radiusCard), rr.quiet), "its clone alone raises a row")
+
+	view, err := r.svc.Dismiss(t.Context(), []Target{{Of: TargetRepo, Key: rr.quiet.Key()}})
+	require.NoError(t, err)
+
+	assert.Nil(t, rowNamed(openCard(t, view, radiusCard), rr.quiet), "a repository dismissed whole raises nothing in Open")
+
+	for _, c := range append(view.Snoozed, view.Dismissed...) {
+		if c.Key == radiusCard {
+			assert.Nil(t, rowNamed(c, rr.quiet), "nor anywhere else")
+		}
+	}
+
+	assert.Equal(t, []string{"dependabot:GHSA-qqqq-qqqq-qqqq"}, keysOf(view.Dismissed), "its own alert is dismissed")
+
+	view, err = r.svc.Restore(t.Context(), []Target{{Of: TargetRepo, Key: rr.quiet.Key()}})
+	require.NoError(t, err)
+	assert.NotNil(t, rowNamed(openCard(t, view, radiusCard), rr.quiet), "brought back, its clone raises the row again")
+}

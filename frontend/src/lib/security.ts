@@ -251,19 +251,33 @@ export function cardStory(card: SecurityCard, tab: SecurityTab): Story {
 }
 
 // setAsideOf is what a card in the Snoozed or Dismissed list says of its triage (TriageTag):
-// its own, or, for a card whose alerts were set aside one by one, the soonest an alert comes
-// back (an alert's, or a row's snooze) and the latest one was dismissed; '' where none says.
-// No routine sets an alert aside.
-export function setAsideOf(card: SecurityCard): { snoozedUntil: string; dismissedAt: string; setAsideBy: number } {
+// its own, or, for a card whose alerts were set aside one by one or with their repository,
+// the soonest an alert comes back (an alert's, a row's, or a repository's snooze) and the
+// latest one was dismissed; '' where none says. repo names the repository a card of one
+// row is set aside with, when that repository's own triage alone put it there (the tag
+// says "with" it); '' otherwise. No routine sets an alert aside.
+export function setAsideOf(card: SecurityCard): {
+  snoozedUntil: string
+  dismissedAt: string
+  setAsideBy: number
+  repo: string
+} {
   const alerts = card.rows.flatMap((r) => r.alerts)
   const contexts = card.rows.flatMap((r) => [r.context, ...r.lines])
-  const until = [...alerts, ...contexts].map((a) => a.snoozedUntil).filter((t) => t !== '')
-  const dismissed = alerts.map((a) => a.dismissedAt).filter((t) => t !== '')
+  const until = [...alerts, ...contexts, ...card.rows].map((a) => a.snoozedUntil).filter((t) => t !== '')
+  const dismissed = [...alerts, ...card.rows].map((a) => a.dismissedAt).filter((t) => t !== '')
+  const own =
+    card.snoozedUntil !== '' ||
+    card.dismissedAt !== '' ||
+    alerts.some((a) => a.snoozedUntil !== '' || a.dismissedAt !== '')
+  const only = card.rows.length === 1 ? card.rows[0] : undefined
+  const withRepo = !own && only !== undefined && (only.snoozedUntil !== '' || only.dismissedAt !== '')
 
   return {
     snoozedUntil: card.snoozedUntil || ([...until].sort()[0] ?? ''),
     dismissedAt: card.dismissedAt || ([...dismissed].sort().at(-1) ?? ''),
     setAsideBy: 0,
+    repo: withRepo ? repoName(only) : '',
   }
 }
 
@@ -278,6 +292,31 @@ export function countStates(rows: readonly SecurityRow[]): SecurityCard['states'
 // repoName is a row's repository as owner/name.
 export function repoName(row: Pick<SecurityRow, 'owner' | 'name'>): string {
   return `${row.owner}/${row.name}`
+}
+
+// alertsOnRepo counts the alerts cards hold on the repository keyed key (SecurityRow's
+// repoKey), each once, whichever cards they are on.
+export function alertsOnRepo(cards: readonly SecurityCard[], key: string): number {
+  const alerts = new Set<string>()
+
+  for (const card of cards) {
+    for (const row of card.rows) {
+      if (row.repoKey === key) {
+        for (const alert of row.alerts) {
+          alerts.add(alert.key)
+        }
+      }
+    }
+  }
+
+  return alerts.size
+}
+
+// repoTriageName names a repository set aside whole in its toast: how many of its alerts
+// that sets aside, open counting them, on it, as "52 alerts on acme-org/example-repo", or
+// the repository alone when none is counted.
+export function repoTriageName(repo: string, open: number): string {
+  return open > 0 ? `${counted(open, 'alert', 'alerts')} on ${repo}` : repo
 }
 
 // whatFixes says, in a few words, what fixes a card: the advisory's package, the tool and

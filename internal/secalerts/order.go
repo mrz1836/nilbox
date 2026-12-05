@@ -40,6 +40,16 @@ type Section struct {
 	// org's, which the Org order lists first within its owner.
 	Pinned bool `json:"pinned"`
 
+	// Repo names a Repo-order heading's repository for its triage, as a Target of
+	// TargetRepo (owner/name in lower case), "" for every other section.
+	Repo string `json:"repo"`
+
+	// SnoozedUntil is when a Repo-order heading's repository's own snooze ends, and
+	// DismissedAt when the user dismissed it whole, as RFC 3339, "" for none, and for a
+	// section that triage doesn't put where it is (Row.SnoozedUntil and DismissedAt).
+	SnoozedUntil string `json:"snoozedUntil"`
+	DismissedAt  string `json:"dismissedAt"`
+
 	// Cards are its cards. In the Repo and Org orders each is a card's row for one
 	// repository alone (Rows holds that one row), with the card's key, title, and part, and
 	// its counts, severity, and times that row's; a leaked secret's card has one row anyway.
@@ -110,11 +120,13 @@ func compareRecent(a, b Card) int {
 	return cmp.Or(strings.Compare(b.NewestAt, a.NewestAt), strings.Compare(a.Key, b.Key))
 }
 
-// repoCards are the cards one repository's rows make, one card a row.
+// repoCards are the cards one repository's rows make, one card a row, and the
+// repository's own triage where it puts any of them.
 type repoCards struct {
-	owner, name string
-	pinned      bool
-	cards       []Card
+	owner, name               string
+	pinned                    bool
+	cards                     []Card
+	snoozedUntil, dismissedAt string
 }
 
 // key is the repository's owner/name in lower case, which orders it.
@@ -138,6 +150,7 @@ func perRepo(cards []Card) []repoCards {
 			}
 
 			r.pinned = r.pinned || row.Pinned
+			r.snoozedUntil, r.dismissedAt = cmp.Or(r.snoozedUntil, row.SnoozedUntil), cmp.Or(r.dismissedAt, row.DismissedAt)
 			r.cards = append(r.cards, narrowCard(c, row))
 		}
 	}
@@ -154,13 +167,17 @@ func perRepo(cards []Card) []repoCards {
 }
 
 // byRepo is the Repo order of cards: a section for each repository, A to Z, its cards one
-// row each, in the Level order.
+// row each, in the Level order, each naming its repository and that repository's own
+// triage where it puts the section.
 func byRepo(cards []Card) []Section {
 	repos := perRepo(cards)
 	out := make([]Section, 0, len(repos))
 
 	for _, r := range repos {
-		out = append(out, Section{Heading: r.owner + "/" + r.name, Pinned: r.pinned, Cards: r.cards})
+		out = append(out, Section{
+			Heading: r.owner + "/" + r.name, Pinned: r.pinned, Repo: r.key(), Cards: r.cards,
+			SnoozedUntil: r.snoozedUntil, DismissedAt: r.dismissedAt,
+		})
 	}
 
 	return out

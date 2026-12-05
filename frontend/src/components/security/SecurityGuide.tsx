@@ -35,6 +35,9 @@ function guideRow(now: Date, name: string, state: SecurityRow['state'], pinned =
   return {
     owner: 'acme-org',
     name,
+    repoKey: `acme-org/${name}`,
+    snoozedUntil: '',
+    dismissedAt: '',
     cloned: !pinned,
     pinned,
     dir: '',

@@ -20,7 +20,8 @@ type DeleteTriageParams struct {
 	Key    string
 }
 
-// DeleteTriage brings a card or an alert back: its snooze or dismissal is forgotten.
+// DeleteTriage brings a card, an alert, or a repository back: its snooze or dismissal is
+// forgotten.
 func (q *Queries) DeleteTriage(ctx context.Context, arg DeleteTriageParams) error {
 	_, err := q.db.ExecContext(ctx, deleteTriage, arg.Target, arg.Key)
 	return err
@@ -32,7 +33,8 @@ FROM security_triage
 ORDER BY target, key
 `
 
-// ListTriage returns the user's triage of the Security tab, every card and alert set aside.
+// ListTriage returns the user's triage of the Security tab, every card, alert, and repository
+// set aside.
 func (q *Queries) ListTriage(ctx context.Context) ([]SecurityTriage, error) {
 	rows, err := q.db.QueryContext(ctx, listTriage)
 	if err != nil {
@@ -95,8 +97,8 @@ type SetDismissParams struct {
 	UpdatedAt   time.Time
 }
 
-// SetDismiss sets a card or an alert aside until the user restores it, in place of a
-// snooze, a card with the alerts it holds now.
+// SetDismiss sets a card, an alert, or a repository aside until the user restores it, in
+// place of a snooze, a card with the alerts it holds now.
 func (q *Queries) SetDismiss(ctx context.Context, arg SetDismissParams) error {
 	_, err := q.db.ExecContext(ctx, setDismiss,
 		arg.Target,
@@ -126,8 +128,8 @@ type SetSnoozeParams struct {
 	UpdatedAt    time.Time
 }
 
-// SetSnooze sets a card or an alert aside until a time, in place of a dismissal or an
-// earlier snooze, a card with the alerts it holds now.
+// SetSnooze sets a card, an alert, or a repository aside until a time, in place of a
+// dismissal or an earlier snooze, a card with the alerts it holds now.
 func (q *Queries) SetSnooze(ctx context.Context, arg SetSnoozeParams) error {
 	_, err := q.db.ExecContext(ctx, setSnooze,
 		arg.Target,

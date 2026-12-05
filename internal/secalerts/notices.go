@@ -20,21 +20,49 @@ import (
 // it turns on), which were there already, summed up in one notice of each kind rather than
 // one each; and each fix whose alerts GitHub closed. A low-severity alert and one on a
 // development dependency never raise one, and neither does a medium one, which no switch
-// covers. Each banner's switch is the notifications' to obey, and a burst of them is summed
-// up in one banner there, as the inbox's are.
+// covers, and neither does an alert on a repository the user set aside whole, which joins it
+// out of Open. Each banner's switch is the notifications' to obey, and a burst of them is
+// summed up in one banner there, as the inbox's are.
 
 // maxNamed is how many repositories a notice names before it counts the rest.
 const maxNamed = 3
 
-// announce tells the user what the sweep's reads changed, t, that their banners cover.
+// announce tells the user what the sweep's reads changed, t, that their banners cover, but
+// the alerts opened on a repository set aside whole as the sweep ends (notSetAside).
 func (s *Service) announce(ctx context.Context, t tally) {
 	if s.notices == nil {
 		return
 	}
 
+	t.opened = s.notSetAside(ctx, t.opened)
+
 	for _, n := range notices(t) {
 		s.notices.Notice(ctx, n)
 	}
+}
+
+// notSetAside is opened, the alerts a sweep found open first or again, without those on a
+// repository the user set aside whole: they join it in Snoozed or Dismissed as they open, so
+// no banner tells of them. Triage that can't be read sets nothing aside.
+func (s *Service) notSetAside(ctx context.Context, opened []changedAlert) []changedAlert {
+	if len(opened) == 0 {
+		return opened
+	}
+
+	triage, err := s.listTriage(ctx)
+	if err != nil {
+		s.logger.WarnContext(ctx, "could not read the security alerts' triage", "error", err)
+
+		return opened
+	}
+
+	now := s.now()
+
+	return slices.DeleteFunc(slices.Clone(opened), func(a changedAlert) bool {
+		_, aside := activeTriage(triage, TargetRepo, a.repo.Key(), now)
+
+		return aside
+	})
 }
 
 // notices are what t, a sweep's tally, tells: the cards new alerts joined, in the order of

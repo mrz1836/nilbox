@@ -782,10 +782,10 @@ func radiusAlerts(radii map[string]cardRadius) []shownAlert {
 // where that puts it, to do otherwise.
 func buildRadiusRow(key string, c cardRadius, r radiusRow, at place, p placing) Row {
 	row := Row{
-		Owner: r.repo.Owner, Name: r.repo.Repo, Cloned: true, Pinned: p.rules.IsPinned(r.repo), Read: ReadUnread,
-		Severity: c.severity, Alerts: []Alert{}, AdminOnly: p.adminOnlyOf(r.repo), Sessions: []SessionContext{},
-		Pulls: []PullContext{},
-		Dir:   p.dirs[r.repo.Key()].Path, DisplayDir: p.dirs[r.repo.Key()].Display,
+		Owner: r.repo.Owner, Name: r.repo.Repo, RepoKey: r.repo.Key(), Cloned: true, Pinned: p.rules.IsPinned(r.repo),
+		Read: ReadUnread, Severity: c.severity, Alerts: []Alert{}, AdminOnly: p.adminOnlyOf(r.repo),
+		Sessions: []SessionContext{}, Pulls: []PullContext{},
+		Dir: p.dirs[r.repo.Key()].Path, DisplayDir: p.dirs[r.repo.Key()].Display,
 		Blast: &Blast{
 			Key: blastKey(r.repo, c.group), Tip: r.tip, Current: r.current, Alerts: r.alerts,
 			Requires: slices.Clone(r.hits),
@@ -910,6 +910,24 @@ func cardBlastOf(c cardRadius) *CardBlast {
 	out.Uncloned, out.Archived, out.Unread = nonNil(out.Uncloned), nonNil(out.Archived), nonNil(out.Unread)
 
 	return &out
+}
+
+// withoutReposSetAside is radii without the rows of the repositories set aside whole, by
+// p's triage: a repository the user dismissed or snoozed raises nothing its clones alone
+// say, in Open or anywhere else, while its own alerts are where its triage puts them.
+func (p placing) withoutReposSetAside(radii map[string]cardRadius) map[string]cardRadius {
+	out := make(map[string]cardRadius, len(radii))
+
+	for key, c := range radii {
+		c.rows = slices.DeleteFunc(slices.Clone(c.rows), func(r radiusRow) bool {
+			_, aside := p.repoTriage(r.repo)
+
+			return aside
+		})
+		out[key] = c
+	}
+
+	return out
 }
 
 // resolveRadiusFixes resolves, at now, the fixes launched for rows the clones alone raised

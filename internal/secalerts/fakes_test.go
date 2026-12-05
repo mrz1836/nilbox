@@ -34,6 +34,7 @@ import (
 // The names the fake GitHub counts its requests by.
 const (
 	callGraphQL    = "graphql"
+	callPages      = "graphql-pages"
 	callAdvisories = "advisories"
 	callCode       = "code-scanning"
 	callSecret     = "secret-scanning"
@@ -91,9 +92,19 @@ type fakeGitHub struct {
 	mu      sync.Mutex
 	gql     map[string]gqlRepo
 	gqlFail *restAnswer
+
+	// gqlFailAbout is what the fake answers a Dependabot query asking about a repository
+	// with, by the repository's key, in place of its answer.
+	gqlFailAbout map[string]*restAnswer
+
 	rest    map[string]restAnswer
 	queries []string
 	reads   []restRead
+
+	// pages are what the fake answers in a page query about each repository's page of open
+	// alerts after the first, by the repository's key and the page's cursor: the alerts'
+	// connection. A page it doesn't hold is answered null.
+	pages map[string]map[string]json.RawMessage
 
 	// advisories are what the fake answers about each advisory in an advisories query, by
 	// GHSA ID (an advisory it doesn't hold is known, with no range of its own), asked the
@@ -123,12 +134,65 @@ func (f *fakeGitHub) setGQL(r repo.Name, answer gqlRepo) {
 	f.gql[r.Key()] = answer
 }
 
+// setPage sets what the fake answers about r's page of open alerts from cursor in a page
+// query: conn, the alerts' connection.
+func (f *fakeGitHub) setPage(r repo.Name, cursor string, conn json.RawMessage) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.pages[r.Key()] == nil {
+		f.pages[r.Key()] = map[string]json.RawMessage{}
+	}
+
+	f.pages[r.Key()][cursor] = conn
+}
+
 // failGQL has every Dependabot query answered with answer, nil to answer again.
 func (f *fakeGitHub) failGQL(answer *restAnswer) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.gqlFail = answer
+}
+
+// failing records query, a Dependabot query, and returns what the fake answers it with in
+// place of its answer (failGQL, failGQLAbout), nil for none.
+func (f *fakeGitHub) failing(query string) *restAnswer {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.queries = append(f.queries, query)
+	if f.gqlFail != nil {
+		return f.gqlFail
+	}
+
+	for _, m := range repoAlias.FindAllStringSubmatch(query, -1) {
+		var owner, repoName string
+
+		assert.NoError(f.t, json.Unmarshal([]byte(m[3]), &owner))
+		assert.NoError(f.t, json.Unmarshal([]byte(m[4]), &repoName))
+
+		if about := f.gqlFailAbout[name(owner, repoName).Key()]; about != nil {
+			return about
+		}
+	}
+
+	return nil
+}
+
+// failGQLAbout has every Dependabot query that asks about r answered with answer, nil to
+// answer it again.
+func (f *fakeGitHub) failGQLAbout(r repo.Name, answer *restAnswer) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if answer == nil {
+		delete(f.gqlFailAbout, r.Key())
+
+		return
+	}
+
+	f.gqlFailAbout[r.Key()] = answer
 }
 
 // setREST sets what the fake answers to call on r.
@@ -256,14 +320,15 @@ func (f *fakeGitHub) serveGraphQL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if strings.HasPrefix(body.Query, "query SecurityAlertPages ") {
+		f.servePages(w, body.Query)
+
+		return
+	}
+
 	f.calls.Add(callGraphQL)
 
-	f.mu.Lock()
-	f.queries = append(f.queries, body.Query)
-	fail := f.gqlFail
-	f.mu.Unlock()
-
-	if fail != nil {
+	if fail := f.failing(body.Query); fail != nil {
 		answer(w, *fail)
 
 		return
@@ -300,6 +365,45 @@ func (f *fakeGitHub) serveGraphQL(w http.ResponseWriter, r *http.Request) {
 
 	encoded, err := json.Marshal(out)
 	assert.NoError(f.t, err)
+
+	answer(w, restAnswer{body: string(encoded)})
+}
+
+// pageAlias matches each repository a page query asks about under its alias, with the
+// cursor its page starts from.
+var pageAlias = regexp.MustCompile(`\b(r\d+): repository\(owner: ("(?:[^"\\]|\\.)*"), name: ("(?:[^"\\]|\\.)*")\) ` +
+	`\{ vulnerabilityAlerts\(states: OPEN, first: \d+, after: ("(?:[^"\\]|\\.)*")\)`)
+
+// servePages answers a page query, each repository's page as the test set it (setPage), or
+// null.
+func (f *fakeGitHub) servePages(w http.ResponseWriter, query string) {
+	f.calls.Add(callPages)
+
+	data := map[string]any{"rateLimit": map[string]int{"cost": 1}}
+
+	for _, m := range pageAlias.FindAllStringSubmatch(query, -1) {
+		var owner, repoName, cursor string
+
+		assert.NoError(f.t, json.Unmarshal([]byte(m[2]), &owner))
+		assert.NoError(f.t, json.Unmarshal([]byte(m[3]), &repoName))
+		assert.NoError(f.t, json.Unmarshal([]byte(m[4]), &cursor))
+
+		f.mu.Lock()
+		conn, ok := f.pages[name(owner, repoName).Key()][cursor]
+		f.mu.Unlock()
+
+		data[m[1]] = nil
+		if ok {
+			data[m[1]] = map[string]json.RawMessage{"vulnerabilityAlerts": conn}
+		}
+	}
+
+	encoded, err := json.Marshal(map[string]any{"data": data})
+	if err != nil {
+		f.t.Errorf("encode the pages' answer: %v", err)
+
+		return
+	}
 
 	answer(w, restAnswer{body: string(encoded)})
 }
@@ -761,7 +865,10 @@ type rig struct {
 func newRig(t *testing.T, clones ...repo.Name) *rig {
 	t.Helper()
 
-	gh := &fakeGitHub{t: t, gql: map[string]gqlRepo{}, rest: map[string]restAnswer{}}
+	gh := &fakeGitHub{
+		t: t, gql: map[string]gqlRepo{}, rest: map[string]restAnswer{}, pages: map[string]map[string]json.RawMessage{},
+		gqlFailAbout: map[string]*restAnswer{},
+	}
 	srv := httptest.NewServer(http.HandlerFunc(gh.serve))
 	t.Cleanup(srv.Close)
 
@@ -1066,7 +1173,8 @@ func rowOf(t *testing.T, v View, key string, r repo.Name) Row {
 }
 
 // fixtureGQL loads githubtest.SecurityAlertsAnswer into the fake, each of its repositories
-// answered as the fixture answers it.
+// answered as the fixture answers it, and octo-user/busy-repo's next page as
+// githubtest.SecurityAlertPagesAnswer answers it.
 func (f *fakeGitHub) fixtureGQL(t *testing.T) {
 	t.Helper()
 
@@ -1090,6 +1198,17 @@ func (f *fakeGitHub) fixtureGQL(t *testing.T) {
 
 		f.setGQL(r, a)
 	}
+
+	var pages struct {
+		Data struct {
+			R0 struct {
+				VulnerabilityAlerts json.RawMessage `json:"vulnerabilityAlerts"`
+			} `json:"r0"`
+		} `json:"data"`
+	}
+
+	require.NoError(t, json.Unmarshal(githubtest.SecurityAlertPagesAnswer(), &pages))
+	f.setPage(name("octo-user", "busy-repo"), githubtest.BusyAlertsCursor, pages.Data.R0.VulnerabilityAlerts)
 }
 
 // codeAlert is one code scanning alert, as GitHub's REST list holds it: number, of CodeQL's

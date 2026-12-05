@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { SecurityCard, SecuritySection } from '../platform'
-import { blastRow, securityAlert, securityCard, securityRow } from '../test/fixtures'
+import { blastRow, securityAlert, securityCard, securityRow, securitySection } from '../test/fixtures'
 import { filterSecurity, securitySuggestions } from './securityFilter'
 
 // cards are a list's cards: a critical advisory on two repositories, one to do and one with
@@ -72,7 +72,7 @@ function cards(): SecurityCard[] {
 
 // sections are cards in one section, as the Level order shows them.
 function sections(): SecuritySection[] {
-  return [{ heading: '', pinned: false, cards: cards() }]
+  return [securitySection({ heading: '', pinned: false, cards: cards() })]
 }
 
 // keys are the cards a filter keeps, each with the repositories of its rows it keeps.
@@ -123,11 +123,9 @@ describe('filterSecurity', () => {
 
   it('counts a card the Repo and Org orders show once per repository once, as the list counts it', () => {
     const net = cards()[1] as SecurityCard
-    const byRepo: SecuritySection[] = net.rows.map((row) => ({
-      heading: `acme-org/${row.name}`,
-      pinned: false,
-      cards: [{ ...net, rows: [row] }],
-    }))
+    const byRepo: SecuritySection[] = net.rows.map((row) =>
+      securitySection({ heading: `acme-org/${row.name}`, repo: row.repoKey, cards: [{ ...net, rows: [row] }] }),
+    )
 
     const got = filterSecurity(byRepo, 'kind:dependabot')
 
@@ -137,8 +135,8 @@ describe('filterSecurity', () => {
 
   it('drops a section none of whose cards match, and keeps its heading otherwise', () => {
     const headed: SecuritySection[] = [
-      { heading: 'acme-org/api', pinned: true, cards: [cards()[3] as SecurityCard] },
-      { heading: 'octo-user/tools', pinned: false, cards: [cards()[2] as SecurityCard] },
+      securitySection({ heading: 'acme-org/api', pinned: true, cards: [cards()[3] as SecurityCard] }),
+      securitySection({ heading: 'octo-user/tools', pinned: false, cards: [cards()[2] as SecurityCard] }),
     ]
 
     expect(filterSecurity(headed, 'kind:code')?.sections.map((s) => [s.heading, s.pinned])).toEqual([
@@ -151,7 +149,7 @@ describe('filterSecurity', () => {
       rows: [securityRow({ name: 'web' }), blastRow({ name: 'billing' })],
       repos: 2,
     })
-    const sections: SecuritySection[] = [{ heading: '', pinned: false, cards: [card] }]
+    const sections: SecuritySection[] = [securitySection({ heading: '', pinned: false, cards: [card] })]
     const rowsOf = (src: string) => filterSecurity(sections, src)?.sections[0]?.cards[0]?.rows.map((r) => r.name)
 
     expect(rowsOf('repo:billing')).toEqual(['billing'])

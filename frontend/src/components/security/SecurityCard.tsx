@@ -389,8 +389,9 @@ function setAsideOf(card: SecurityCard, perRepo: boolean): Triage | null {
 
 // broughtBackOf is what a card's Bring back brings back: the card, when its own triage put
 // it where it shows; otherwise each of its alerts set aside by its own, the one snoozed or
-// dismissed alone; null when none is, so the menu offers no Bring back that would change
-// nothing.
+// dismissed alone, and each repository whose own triage put its row there, which brings
+// back every alert on that repository; null when none is, so the menu offers no Bring back
+// that would change nothing.
 function broughtBackOf(card: SecurityCard): Triage | null {
   if (card.snoozedUntil !== '' || card.dismissedAt !== '') {
     return { targets: [{ of: 'card', key: card.key }], name: whatFixes(card) }
@@ -399,15 +400,26 @@ function broughtBackOf(card: SecurityCard): Triage | null {
   const alerts = card.rows.flatMap((row) =>
     row.alerts.filter(ownTriage).map((a) => ({ alert: a, repo: repoName(row) })),
   )
-  const only = alerts.length === 1 ? alerts[0] : undefined
+  const repos = card.rows.filter((row) => row.repoKey !== '' && (row.snoozedUntil !== '' || row.dismissedAt !== ''))
+  const targets: SecurityTarget[] = [
+    ...alerts.map(({ alert }): SecurityTarget => ({ of: 'alert', key: alert.key })),
+    ...repos.map((row): SecurityTarget => ({ of: 'repo', key: row.repoKey })),
+  ]
+  const onlyAlert = alerts.length === 1 && repos.length === 0 ? alerts[0] : undefined
+  const onlyRepo = repos.length === 1 && alerts.length === 0 ? repos[0] : undefined
 
-  if (alerts.length === 0) {
+  if (targets.length === 0) {
     return null
   }
 
   return {
-    targets: alerts.map(({ alert }) => ({ of: 'alert', key: alert.key })),
-    name: only === undefined ? whatFixes(card) : `#${String(only.alert.number)} on ${only.repo}`,
+    targets,
+    name:
+      onlyAlert !== undefined
+        ? `#${String(onlyAlert.alert.number)} on ${onlyAlert.repo}`
+        : onlyRepo !== undefined
+          ? `every alert on ${repoName(onlyRepo)}`
+          : whatFixes(card),
   }
 }
 
@@ -836,7 +848,7 @@ export function SecurityCardView({
         <div className="mt-1 flex min-w-0 items-center gap-2 overflow-hidden text-xs whitespace-nowrap text-muted has-[:focus-visible]:overflow-visible has-[[aria-expanded=true]]:overflow-visible">
           {story.triage && asideKnown ? (
             <CardStory story={story} edge={edge}>
-              <TriageTag item={aside} tab={tab === 'snoozed' ? 'snoozed' : 'dismissed'} />
+              <TriageTag item={aside} tab={tab === 'snoozed' ? 'snoozed' : 'dismissed'} withName={aside.repo} />
             </CardStory>
           ) : story.triage ? (
             <CardStory

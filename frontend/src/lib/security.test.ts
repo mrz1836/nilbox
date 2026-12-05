@@ -12,6 +12,7 @@ import {
 } from '../test/fixtures'
 import {
   adminOnlyRepos,
+  alertsOnRepo,
   alertWhere,
   asks,
   badgeTitle,
@@ -32,6 +33,7 @@ import {
   findCardByURL,
   pullLine,
   pullWords,
+  repoTriageName,
   requirementWords,
   rowAdminOnlyLine,
   secretFlags,
@@ -144,7 +146,23 @@ describe('the Security tab’s words', () => {
           securityAlert({ key: 'b', snoozedUntil: '2026-12-01T09:00:00Z' }),
         ]),
       ),
-    ).toEqual({ snoozedUntil: '2026-12-01T09:00:00Z', dismissedAt: '', setAsideBy: 0 })
+    ).toEqual({ snoozedUntil: '2026-12-01T09:00:00Z', dismissedAt: '', setAsideBy: 0, repo: '' })
+    // A card of one row its repository's own triage put there says it is set aside with it.
+    expect(
+      setAsideOf(securityCard({ rows: [securityRow({ owner: 'Acme-Org', dismissedAt: '2026-11-28T09:00:00Z' })] })),
+    ).toEqual({ snoozedUntil: '', dismissedAt: '2026-11-28T09:00:00Z', setAsideBy: 0, repo: 'Acme-Org/example-repo' })
+    expect(
+      setAsideOf(
+        securityCard({
+          rows: [
+            securityRow({ snoozedUntil: '2026-12-01T09:00:00Z' }, [
+              securityAlert({ snoozedUntil: '2026-12-03T09:00:00Z' }),
+            ]),
+          ],
+        }),
+      ).repo,
+      'an alert snoozed by its own triage says nothing of its repository',
+    ).toBe('')
     expect(cardLead(securityCard({ rows: [], states: [] }))).toBeNull()
   })
 
@@ -602,5 +620,27 @@ describe('the Security tab’s words', () => {
     expect(badgeTitle(4, 0)).toBe('4 open cards')
     expect(badgeTitle(1, 1)).toBe('1 open card · 1 needs you')
     expect(badgeTitle(3, 2)).toBe('3 open cards · 2 need you')
+  })
+})
+
+describe('a whole repository’s triage', () => {
+  it('counts the alerts the cards hold on a repository, each once, and names them in its toast', () => {
+    const shared = securityAlert({ key: 'dependabot:acme-org/example-repo#1' })
+    const cards = [
+      securityCard({}, [shared, securityAlert({ key: 'dependabot:acme-org/example-repo#2', number: 2 })]),
+      securityCard({ key: 'code-scanning:CodeQL/go/a', kind: 'code-scanning' }, [
+        securityAlert({ key: 'code-scanning:acme-org/example-repo#3', number: 3 }),
+      ]),
+      securityCard({ key: 'other', rows: [securityRow({ name: 'other-repo' })] }),
+      // The Repo order shows a card's row once per repository: its alerts count once.
+      securityCard({}, [shared]),
+    ]
+
+    expect(alertsOnRepo(cards, 'acme-org/example-repo')).toBe(3)
+    expect(alertsOnRepo(cards, 'acme-org/other-repo')).toBe(1)
+    expect(alertsOnRepo(cards, 'acme-org/unknown-repo')).toBe(0)
+    expect(repoTriageName('acme-org/example-repo', 52)).toBe('52 alerts on acme-org/example-repo')
+    expect(repoTriageName('acme-org/example-repo', 1)).toBe('1 alert on acme-org/example-repo')
+    expect(repoTriageName('acme-org/example-repo', 0)).toBe('acme-org/example-repo')
   })
 })

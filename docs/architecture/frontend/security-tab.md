@@ -66,7 +66,8 @@ the inbox has Refresh, its mark turning and a bar running under the row while a 
 (`useSecurity`'s `sweeping`, or the click's own call), then when the sweep last read
 (`SweepStatus`: "Read 4m ago", and what held or stopped it), or, while a sweep runs, how far it
 has got (`SweepProgress`, below), where the inbox shows its `ProgressStatus`, and the guide's
-**?**, How to read the Security tab, with no page heading; then what the sweep couldn't read, as the inbox's banners (`Notices`, below); then one list
+**?**, How to read the Security tab, at the row's right end, where it stays however the status
+grows, with no page heading; then what the sweep couldn't read, as the inbox's banners (`Notices`, below); then one list
 framed as an inbox list (`ListSection`'s `listFrameClass` and `ListHeader`): its tabs, Open (its
 count strong, written as an inbox list's own count, "1000", or "3 of 8" while the filter narrows
 it), then Snoozed and Dismissed as an inbox list's set-aside tabs (`setAsideTab`: the clock and
@@ -75,7 +76,15 @@ their words hidden where the header is narrow), and at the header's right the or
 sort (`ListSortControl`'s `SortControl`, "Sort alerts by", `sortChoices`: Level, Recent, Repo, and
 Org), whose change calls `SetSortOrder` and shows the view it answers; then the list's sections
 (`view.shown`), each under a quiet heading in the Repo and Org orders, which sticks as the page
-scrolls. Every list is counted as the filter leaves it, as an inbox list's tabs are while it
+scrolls (`SectionHeading`: the repository or the owner, pinned, and how many cards). A Repo-order
+heading (`section.repo`) also sets its whole repository aside, every alert on it, those GitHub
+raises there later too (`SecurityRow`'s `RepoTriage`, below): in Open the inbox's Snooze split
+button and Dismiss ("Snooze every alert on acme-org/example-repo for 3 days", "Dismiss every
+alert on acme-org/example-repo"), and in Snoozed and Dismissed **Unsnooze** or **Restore** where
+the repository's own triage put the section there (`section.snoozedUntil`, `section.dismissedAt`),
+nothing where it didn't; an owner's heading in the Org order offers none. **Check now** reads the
+cards again once its sweep is done (`security.reload()`), whether it answered or failed, besides
+the `security:updated` the sweep sends. Every list is counted as the filter leaves it, as an inbox list's tabs are while it
 filters. An empty list says so as an inbox list's tab does (`ListNote`, `emptyWords`): on Open,
 "Nothing open." with what the sweeps can read (the status's `learned`, never the alerts open)
 and what the user set aside ("1 snoozed, 10 dismissed on this Mac.", `setAsideLine`), or
@@ -144,8 +153,11 @@ then the inbox's second line:
 `card/CardStory` with the story `cardStory` makes, where the card stands by the state its rows
 lead with (`cardLead`: what asks first, then an agent's, then the rest; "To do", or on a card of
 many rows "2 to do"; in the Snoozed and Dismissed lists, the inbox's triage story, its
-`TriageTag`, "Back Wed, 9:00 AM" or "Dismissed 2d ago", from `setAsideOf`, or "Snoozed" or
-"Dismissed" while no time is known, then where it stands, muted), the byline (`cardLine`, said once:
+`TriageTag`, "Back Wed, 9:00 AM" or "Dismissed 2d ago", from `setAsideOf` (the card's own times,
+else its alerts', its rows' contexts', or its rows' repository's), "Dismissed with
+acme-org/example-repo · 2d ago" or "With acme-org/example-repo · back Wed, 9:00 AM" for a card of one
+row its repository's own triage alone put there (`setAsideOf`'s `repo`, the tag's `withName`),
+or "Snoozed" or "Dismissed" while no time is known, then where it stands, muted), the byline (`cardLine`, said once:
 what fixes it, an advisory's package and the version that fixes it, for a rule on a card of one
 repository the file and line it is at (its chip says the tool and the rule), or where a secret
 is, then, only on a card of more than one row, the other states counted, never
@@ -217,8 +229,10 @@ Repo and Org orders show them (`perRepo`), sets that repository's alerts aside a
 toast says where (`setAsideOf`), and one of a row the clones alone raise, which has no alert of
 its own, offers no snooze or dismiss there (the whole card's stay in the Level and Recent
 orders). Its Unsnooze or Restore brings back what put it there (`broughtBackOf`): the card, set
-aside whole, or each of its alerts set aside alone; with neither, it offers none, its primary
-Open. Leaked secrets come first in every order, as Go orders them.
+aside whole, or each of its alerts set aside alone and each repository whose own triage put its
+row there (`row.snoozedUntil`, `row.dismissedAt`, by its `row.repoKey`), which brings back every
+alert on that repository ("every alert on acme-org/example-repo" in its toast); with none, it
+offers none, its primary Open. Leaked secrets come first in every order, as Go orders them.
 
 **The blast radius.** A Go advisory's card also lists the rows the clones alone raise
 ([internal/secalerts](../secalerts/blast-radius.md)), each with `row.blast`, which says whether
@@ -293,7 +307,12 @@ drawer shows a worktree's: Go's `Row.Dir` from the last listing of the clones; N
 admins alone, `row.adminOnly`, `rowAdminOnlyLine`, and that GitHub counts more open than it
 listed); then what GitHub didn't list; and its footer of actions in words: its state's pull
 request (Review #12, or Open #12 on GitHub, unless its card's next move opens it), Resolve on
-GitHub, the advisory's page for a row with no alert, and Clone it. Each alert: its number, severity, where it is
+GitHub, the advisory's page for a row with no alert, its whole repository (`RepoTriage`,
+`labelled`, so it is a click away in the Level and Recent orders too: in Open, **Snooze all**,
+the snooze lengths, and **Dismiss all on acme-org/example-repo**, while the row has an alert of its
+own, never on a row the clones alone raise; in Snoozed and Dismissed, **Unsnooze
+acme-org/example-repo** or **Restore acme-org/example-repo** where the repository's own triage
+put the row there), and Clone it. Each alert: its number, severity, where it is
 (`alertWhere`, what its manifest requires worded by `requirementWords`: an exact version without
 GitHub's `=`, a range as GitHub writes it), when it was raised, what the tool said, and for a
 secret its validity, where it
@@ -311,10 +330,13 @@ opens as on any card but launches nothing (`samples`), saying so; Go refuses the
 of a sample alert, too.
 
 Every triage goes through the view's `useTriage`, as the inbox's cards' go through
-`useItemActions`: `Snooze`, `Dismiss`, or `Restore` with its targets, a card or alerts, the view it
-answers shown at once, and the inbox's toast saying it, its words the inbox's ("Snoozed until Wed,
-9:00 AM", from the time Go answered, `snoozedUntil`; "Dismissed"; "Unsnoozed" or "Restored"), what
-it set aside as its detail, with Undo after a snooze or a dismissal; a refusal says why ("Could
+`useItemActions`: `Snooze`, `Dismiss`, or `Restore` with its targets, a card, alerts, or a
+repository (`{ of: 'repo', key }`), the view it answers shown at once, and the inbox's toast
+saying it, its words the inbox's ("Snoozed until Wed, 9:00 AM", from the time Go answered,
+`snoozedUntil`, a repository's from its rows'; "Dismissed"; "Unsnoozed" or "Restored"), what it
+set aside as its detail (for a whole repository how many alerts the Open list holds on it,
+`actions.repoAlerts` over `alertsOnRepo`, each counted once: "Dismissed · 52 alerts on
+acme-org/example-repo", `repoTriageName`), with Undo after a snooze or a dismissal; a refusal says why ("Could
 not dismiss “…”"), as Go's of a restore that would change nothing does, so no toast says it
 brought back what it didn't. GitHub never hears. Copy link's toast says it copied, and Clone
 it's where the clone went, or that the repository was already cloned (`CloneTarget.found`).
@@ -458,7 +480,8 @@ spent something (`securityShareOf`).
 
 `lib/security.test.ts` and `lib/securityFilter.test.ts` test the words (each fact said once),
 the edge, the track, the lookups, every filter key, a row the clones alone raise, the triage
-story in the set-aside lists, and the lines of what can't be read, and `lib/securityFix.test.ts` the Fix
+story in the set-aside lists (a repository's included), a whole repository's alerts counted and
+named, and the lines of what can't be read, and `lib/securityFix.test.ts` the Fix
 dialog's rules, such a row's key, its clone behind held, and one that may already be fixed left
 unticked;
 `SecurityView.test.tsx` the inbox's header, tabs, and sort, triage from the card's quiet controls
@@ -467,7 +490,9 @@ primary, the empty lists, the notices' one line, their disclosure, and their clo
 change, and while samples stand in), the admins-only note, the filter (its No items match, a list
 pointing to the others, and a row's repository), a card asked for, Clone it, How to read with a
 marker on each part its paragraph says, the Fix dialog opening (from the Repo order too), Fix
-checks, a row as its fix moves from its session to gone, and Check now;
+checks, a row as its fix moves from its session to gone, Check now and the cards it reads again,
+and a whole repository set aside from its Repo-order heading with Undo, restored from its heading
+in Dismissed, and none from an owner's heading;
 `FixDialog.test.tsx` the ticks and their reasons, the prompt filter, the profiles summed up, the
 count on the button, the launches in turn with their alerts (the second waiting for the first), a
 hold, a busy clone, and a failed clone on their rows, the batch stopped by closing and its toast,
@@ -478,7 +503,9 @@ card's anatomy (the inbox's story, chips, track with its titled steps, and actio
 inbox's session tag and panel from the window's own list and from what Go said, a fix's pull
 request as the next move while its session works, Dependabot's opening on GitHub with its checks
 and why, its merge waiting, a row's own Fix… only on a row to do on a card of many rows, a
-card's ✦ Fix… off while no row is to do, each alert's Snooze, Dismiss, and Unsnooze, the card's
+card's ✦ Fix… off while no row is to do, each alert's Snooze, Dismiss, and Unsnooze, a row's
+whole repository from its drawer (none from a row the clones alone raise) and its Restore from
+the tag, drawer, menu, and primary of a card its repository's triage put there, the card's
 menu, its accessible name and
 description (its severity and kind), every row's
 context in its drawer, the rows the clones alone raise in each of their wordings, their drawer,
