@@ -46,6 +46,12 @@ var (
 
 	// updatedAt is GitHub's time of #7's newest activity, as every read says it.
 	updatedAt = testNow.Add(-time.Hour) //nolint:gochecknoglobals // a fixed test value
+
+	// commentedAt is GitHub's time of a comment the fake posts, and draftAt its time of a
+	// change of the draft: a little after the review the fake submits (testNow), so a test
+	// tells which write an action's activity came from.
+	commentedAt = testNow.Add(2 * time.Second) //nolint:gochecknoglobals // a fixed test value
+	draftAt     = testNow.Add(5 * time.Second) //nolint:gochecknoglobals // a fixed test value
 )
 
 // storePulls stores, as a refresh of the inbox would, count pull requests of
@@ -549,7 +555,7 @@ func (g *fakeGitHub) AddComment(_ context.Context, _ github.Token, _ item.Ref, b
 
 	g.comments = append(g.comments, body)
 
-	return &github.Comment{ID: 1}, nil
+	return &github.Comment{ID: 1, CreatedAt: commentedAt}, nil
 }
 
 func (g *fakeGitHub) ClosePull(context.Context, github.Token, item.Ref) error {
@@ -568,22 +574,32 @@ func (g *fakeGitHub) ClosePull(context.Context, github.Token, item.Ref) error {
 	return g.closeErr
 }
 
-func (g *fakeGitHub) MarkPullReady(context.Context, github.Token, item.Ref, string) error {
+func (g *fakeGitHub) MarkPullReady(context.Context, github.Token, item.Ref, string) (time.Time, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
 	g.count(callReady)
 
-	return g.draftErr
+	return draftAnswer(g.draftErr)
 }
 
-func (g *fakeGitHub) ConvertPullToDraft(context.Context, github.Token, item.Ref, string) error {
+func (g *fakeGitHub) ConvertPullToDraft(context.Context, github.Token, item.Ref, string) (time.Time, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
 	g.count(callDraft)
 
-	return g.draftErr
+	return draftAnswer(g.draftErr)
+}
+
+// draftAnswer is the fake's answer to a change of the draft: GitHub's time of it, or err
+// with none.
+func draftAnswer(err error) (time.Time, error) {
+	if err != nil {
+		return time.Time{}, err
+	}
+
+	return draftAt, nil
 }
 
 func (g *fakeGitHub) ApproveWorkflowRun(_ context.Context, _ github.Token, name repo.Name, runID int64) error {

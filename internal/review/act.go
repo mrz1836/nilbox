@@ -545,6 +545,7 @@ func (a *action) review(ctx context.Context, s *Service, tok github.Token) error
 
 	a.reviewed = submitted
 	a.acted.Reviewed, a.acted.ReviewedAt, a.acted.ReviewEvent = true, submitted.SubmittedAt, in.Event
+	a.acted.wrote(submitted.SubmittedAt)
 	a.outcome = OutcomeReviewed
 	a.steps = append(a.steps, reviewStep(a.reviewAs))
 
@@ -614,7 +615,9 @@ func reviewStep(kind Action) string {
 	return "Approved"
 }
 
-// updateBranch merges the base branch into the pull request's branch.
+// updateBranch merges the base branch into the pull request's branch. GitHub answers before
+// it pushes the merge, with no time, so the push counts as the pull request's activity from
+// now.
 func (a *action) updateBranch(ctx context.Context, s *Service, tok github.Token) error {
 	a.step(s, "Updating the branch")
 
@@ -628,6 +631,7 @@ func (a *action) updateBranch(ctx context.Context, s *Service, tok github.Token)
 		return err
 	}
 
+	a.acted.wrote(s.now())
 	a.outcome = OutcomeBranchUpdating
 	a.steps = append(a.steps, "Updating the branch")
 
@@ -698,6 +702,7 @@ func (a *action) rerequest(ctx context.Context, s *Service, tok github.Token) er
 	}
 
 	a.acted.Rerequested, a.acted.ReviewRequests, a.acted.RerequestedAt = true, edited.ReviewRequests, edited.UpdatedAt
+	a.acted.wrote(edited.UpdatedAt)
 	a.outcome = OutcomeReviewRerequested
 	a.steps = append(a.steps, "Asked for your review again")
 
@@ -708,8 +713,13 @@ func (a *action) rerequest(ctx context.Context, s *Service, tok github.Token) er
 func (a *action) askBot(ctx context.Context, s *Service, tok github.Token) error {
 	a.step(s, "Asking Dependabot to rebase")
 
-	if _, err := s.github.AddComment(ctx, tok, a.ref, DependabotRebase); err != nil {
+	comment, err := s.github.AddComment(ctx, tok, a.ref, DependabotRebase)
+	if err != nil {
 		return err
+	}
+
+	if comment != nil {
+		a.acted.wrote(comment.CreatedAt)
 	}
 
 	a.outcome = OutcomeAskedBot
@@ -771,22 +781,22 @@ func (a *action) closePull(ctx context.Context, s *Service, tok github.Token) er
 // draft, once changeState read the head and posted the comment first, if any.
 func (a *action) changeDraft(ctx context.Context, s *Service, tok github.Token) error {
 	draft := a.kind == ActionConvertToDraft
-
-	var err error
+	change := s.github.MarkPullReady
 
 	if draft {
 		a.step(s, "Converting it to a draft")
-		err = s.github.ConvertPullToDraft(ctx, tok, a.ref, a.nodeID)
+		change = s.github.ConvertPullToDraft
 	} else {
 		a.step(s, "Marking it ready for review")
-		err = s.github.MarkPullReady(ctx, tok, a.ref, a.nodeID)
 	}
 
+	at, err := change(ctx, tok, a.ref, a.nodeID)
 	if err != nil {
 		return err
 	}
 
 	a.acted.DraftChanged, a.acted.Draft = true, draft
+	a.acted.wrote(at)
 
 	if draft {
 		a.outcome = OutcomeConvertedToDraft

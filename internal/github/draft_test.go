@@ -3,6 +3,7 @@ package github
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -14,16 +15,19 @@ func TestMarkPullReadySendsOneGatedMutation(t *testing.T) {
 	t.Parallel()
 
 	client, rec := writeServer(t, ResourceGraphQL, http.StatusOK,
-		`{"data":{"markPullRequestReadyForReview":{"pullRequest":{"isDraft":false}}}}`, nil)
+		`{"data":{"markPullRequestReadyForReview":{"pullRequest":{"isDraft":false,"updatedAt":"2026-06-15T12:00:05Z"}}}}`, nil)
 	gate := &fakeGate{}
 	client.Writes = gate
 
-	require.NoError(t, client.MarkPullReady(t.Context(), NewToken(fakeToken), editRef(), "PR_x"))
+	at, err := client.MarkPullReady(t.Context(), NewToken(fakeToken), editRef(), "PR_x")
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2026, 6, 15, 12, 0, 5, 0, time.UTC), at, "its last activity, the change included")
 
 	sent := rec.all()
 	require.Len(t, sent, 1)
 	assert.Equal(t, graphQLPath, sent[0].path)
 	assert.Contains(t, sent[0].body["query"], "markPullRequestReadyForReview")
+	assert.Contains(t, sent[0].body["query"], "updatedAt", "read in the same answer, at no cost")
 	assert.Equal(t, map[string]any{"id": "PR_x"}, sent[0].body["variables"])
 	assert.Equal(t, []string{ResourceGraphQL}, gate.allowed)
 }
@@ -32,16 +36,30 @@ func TestConvertPullToDraftSendsOneGatedMutation(t *testing.T) {
 	t.Parallel()
 
 	client, rec := writeServer(t, ResourceGraphQL, http.StatusOK,
-		`{"data":{"convertPullRequestToDraft":{"pullRequest":{"isDraft":true}}}}`, nil)
+		`{"data":{"convertPullRequestToDraft":{"pullRequest":{"isDraft":true,"updatedAt":"2026-06-15T12:00:05Z"}}}}`, nil)
 	gate := &fakeGate{}
 	client.Writes = gate
 
-	require.NoError(t, client.ConvertPullToDraft(t.Context(), NewToken(fakeToken), editRef(), "PR_x"))
+	at, err := client.ConvertPullToDraft(t.Context(), NewToken(fakeToken), editRef(), "PR_x")
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2026, 6, 15, 12, 0, 5, 0, time.UTC), at)
 
 	sent := rec.all()
 	require.Len(t, sent, 1)
 	assert.Contains(t, sent[0].body["query"], "convertPullRequestToDraft")
+	assert.Contains(t, sent[0].body["query"], "updatedAt")
 	assert.Equal(t, []string{ResourceGraphQL}, gate.allowed)
+}
+
+func TestDraftChangeWithoutATimeReturnsZero(t *testing.T) {
+	t.Parallel()
+
+	client, _ := writeServer(t, ResourceGraphQL, http.StatusOK,
+		`{"data":{"markPullRequestReadyForReview":{"pullRequest":{"isDraft":false}}}}`, nil)
+
+	at, err := client.MarkPullReady(t.Context(), NewToken(fakeToken), editRef(), "PR_x")
+	require.NoError(t, err, "the change went through all the same")
+	assert.True(t, at.IsZero(), "no time when GitHub didn't say one")
 }
 
 func TestDraftChangeRefusals(t *testing.T) {
@@ -92,8 +110,9 @@ func TestDraftChangeRefusals(t *testing.T) {
 				change = client.ConvertPullToDraft
 			}
 
-			err := change(t.Context(), NewToken(fakeToken), editRef(), "PR_x")
+			at, err := change(t.Context(), NewToken(fakeToken), editRef(), "PR_x")
 			require.Error(t, err)
+			assert.True(t, at.IsZero(), "no time for a change that didn't go")
 
 			if tt.want != nil {
 				require.ErrorIs(t, err, tt.want)
@@ -111,6 +130,7 @@ func TestDraftChangeNeedsANodeID(t *testing.T) {
 
 	client, rec := writeServer(t, ResourceGraphQL, http.StatusOK, `{}`, nil)
 
-	require.ErrorIs(t, client.MarkPullReady(t.Context(), NewToken(fakeToken), editRef(), ""), ErrInvalidItemRef)
+	_, err := client.MarkPullReady(t.Context(), NewToken(fakeToken), editRef(), "")
+	require.ErrorIs(t, err, ErrInvalidItemRef)
 	assert.Empty(t, rec.all(), "nothing is sent")
 }

@@ -651,6 +651,14 @@ WHERE account_id = ? AND id = ? AND seen_activity_at IS NOT NULL;
 -- user's own change of it left it, so its card says so before the next read.
 UPDATE items SET is_draft = sqlc.arg(is_draft) WHERE id = sqlc.arg(id);
 
+-- name: NoteActivity :exec
+-- NoteActivity moves the last activity on GitHub of the item with id on to item_updated_at,
+-- the time GitHub stamped an action's change there with, so its card sorts where the next
+-- read would put it before that read: never back, so newer activity a read stored stays.
+-- The activity the user last saw stays as it is, as a read leaves it.
+UPDATE items SET item_updated_at = sqlc.arg(item_updated_at)
+WHERE id = sqlc.arg(id) AND item_updated_at < sqlc.arg(item_updated_at);
+
 -- name: KeepSeen :execrows
 -- KeepSeen keeps the item with id read through a write of the app's own on GitHub, a fix
 -- pass's comment or its edit of the description, whose activity GitHub stamps no later than

@@ -104,6 +104,12 @@ type Acted struct {
 	// the card shows at once.
 	DraftChanged bool
 	Draft        bool
+
+	// UpdatedAt is the item's last activity on GitHub after the action, as GitHub stamped
+	// the newest change it made there: a review, a comment, a review requested again, a
+	// change of the draft, or a branch update (zero when it made none, or none said). The
+	// card moves to where it puts it at once (recordActivity), as the next read would.
+	UpdatedAt time.Time
 }
 
 // with returns what a and b made happen together, as two tries of one action do.
@@ -126,6 +132,7 @@ func (a Acted) with(b Acted) Acted {
 
 	a.RunsApproved = a.RunsApproved || b.RunsApproved
 	a.RunsHead = cmp.Or(b.RunsHead, a.RunsHead) // only a try that approved one names it
+	a.UpdatedAt = later(a.UpdatedAt, b.UpdatedAt)
 
 	return a.withDraft(b)
 }
@@ -152,7 +159,7 @@ func strongerEvent(a, b string) string {
 // any reports whether the action changed anything the inbox records.
 func (a Acted) any() bool {
 	return a.Reviewed || a.Merged || a.Closed || a.Rerequested || a.RequestsEdited || a.SelfAssigned || a.RunsApproved ||
-		a.DraftChanged
+		a.DraftChanged || !a.UpdatedAt.IsZero()
 }
 
 // PullRead is what a caller's read of a pull request found: the item as GitHub answered,
@@ -206,6 +213,11 @@ type IssueActed struct {
 	// Acted.SelfAssigned does for a pull request.
 	SelfAssigned   bool
 	SelfAssignedAt time.Time
+
+	// UpdatedAt is the issue's last activity on GitHub after the action, as GitHub stamped
+	// the newest change it made there, the comment it posted (zero when it made none, or
+	// none said), as Acted.UpdatedAt is for a pull request.
+	UpdatedAt time.Time
 }
 
 // Actor reads and acts on pull requests for the review sheet, and on issues for the issue
@@ -225,7 +237,8 @@ func NewActor(s *Service) *Actor {
 // GitHub refuses is borrowed again once, and act runs again with it, so act must not
 // repeat a step it made. What act reports is recorded even when it also returns an error,
 // since a step GitHub made stands: a review takes the pull request out of the Review
-// requested list, and a merge or a close out of every list, at once and with no request.
+// requested list, and a merge or a close out of every list, at once and with no request,
+// and the activity it reports (Acted.UpdatedAt) moves the card where that puts it.
 //
 // Once it has let go of the item, it tells the outcome sink what the action finished, even
 // when the inbox could not record it: a merge, a close, or else an approval or a request
@@ -253,7 +266,8 @@ func (a *Actor) Act(
 // is shown, which a token GitHub refuses is borrowed again for, once, so act must not
 // repeat a step it made. A close act reports is recorded even when act also returns an
 // error, and takes the issue out of every list at once, with no request; the user's own
-// assignment likewise puts it in the assigned list (see recordSelfAssigned). Once it has let
+// assignment likewise puts it in the assigned list (see recordSelfAssigned), and a comment
+// moves its card to where its new activity puts it (see recordActivity). Once it has let
 // go of the item, it tells the outcome sink of the close: as the user's own when act says
 // so (IssueActed.Own), and otherwise as one it found made.
 func (a *Actor) ActIssue(
@@ -266,7 +280,9 @@ func (a *Actor) ActIssue(
 		got, err := act(ctx, tok, issueTargetOfRow(row, false))
 		own = own || (got.Closed && got.Own)
 
-		return Acted{Closed: got.Closed, SelfAssigned: got.SelfAssigned, SelfAssignedAt: got.SelfAssignedAt}, err
+		return Acted{
+			Closed: got.Closed, SelfAssigned: got.SelfAssigned, SelfAssignedAt: got.SelfAssignedAt, UpdatedAt: got.UpdatedAt,
+		}, err
 	})
 
 	s.settle(ctx, issueOutcomes(done.row, done.acted.Closed, own, s.now()))
@@ -665,8 +681,10 @@ func pullTargetOfRow(row editRow) PullTarget {
 // assignment puts it in the assigned list (see recordSelfAssigned); an approval of its
 // held workflow runs is noted at the head the action names, else the stored one, so its
 // checks show and are followed as running until a read finds them (see approvals.go); a
-// merge or a close takes it out of every list, as an item write numbered now, after
-// GitHub's answer, so a refresh that was fetching applies it again. A merge has the
+// change of its draft shows at once (see recordDraft); the activity GitHub stamped the
+// action with moves its card to where that puts it (see recordActivity); a merge or a
+// close takes it out of every list. The last three are item writes numbered now, after
+// GitHub's answer, so a refresh that was fetching applies them again. A merge has the
 // repository's other open pull requests on its base read again (see noteMerged).
 func (s *Service) recordActed(ctx context.Context, row editRow, acted Acted) error {
 	target := pullTargetOfRow(row)
@@ -696,7 +714,7 @@ func (s *Service) recordActed(ctx context.Context, row editRow, acted Acted) err
 		return fmt.Errorf("record the assignment: %w", err)
 	}
 
-	return errors.Join(s.recordDraft(ctx, row, acted), s.recordEnded(ctx, row, acted))
+	return errors.Join(s.recordDraft(ctx, row, acted), s.recordActivity(ctx, row, acted), s.recordEnded(ctx, row, acted))
 }
 
 // recordDraft records the user's change of the draft of the pull request row is, when
@@ -712,6 +730,26 @@ func (s *Service) recordDraft(ctx context.Context, row editRow, acted Acted) err
 
 	if _, err := s.storeItemWrite(ctx, itemWrite{id: row.ID, seq: s.startFetch(), draft: &draft}); err != nil {
 		return fmt.Errorf("record the change of the draft: %w", err)
+	}
+
+	return nil
+}
+
+// recordActivity moves the last activity of the item row is on to the time GitHub stamped
+// the action's newest change there with (Acted.UpdatedAt), as an item write numbered now,
+// after GitHub's answer, so its card sorts at once where the next read would put it, with
+// no request: never back, and applied again by a whole refresh that was fetching, so no
+// read from before the action moves it back. A merge or a close took the item out of the
+// lists, and an action that said no time moves nothing.
+func (s *Service) recordActivity(ctx context.Context, row editRow, acted Acted) error {
+	if acted.UpdatedAt.IsZero() || acted.Merged || acted.Closed {
+		return nil
+	}
+
+	at := acted.UpdatedAt.UTC()
+
+	if _, err := s.storeItemWrite(ctx, itemWrite{id: row.ID, seq: s.startFetch(), active: &at}); err != nil {
+		return fmt.Errorf("record the item's new activity: %w", err)
 	}
 
 	return nil

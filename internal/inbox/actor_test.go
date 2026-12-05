@@ -115,6 +115,75 @@ func TestActRecordsAChangeOfTheDraftAtOnce(t *testing.T) {
 	assert.Empty(t, draftNumbers(snap), "marked ready, its card says so at once")
 }
 
+// wroteAt is an action that changed the pull request on GitHub, which stamped the change at.
+func wroteAt(at time.Time) func(context.Context, github.Token, PullTarget) (Acted, error) {
+	return func(context.Context, github.Token, PullTarget) (Acted, error) {
+		return Acted{UpdatedAt: at}, nil
+	}
+}
+
+func TestActMovesTheCardToItsNewActivityAtOnce(t *testing.T) {
+	t.Parallel()
+
+	h, id := itemHarness(t)
+
+	before, err := h.svc.Snapshot(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []int{2, 1}, numbers(before.ReviewRequested), "#2's activity is the newer")
+	require.False(t, itemByNumber(t, before.ReviewRequested, 1).Unread)
+
+	// GitHub stamped the user's change a moment ago: after #2's activity, and after the
+	// user last saw #1.
+	at := h.clock.Now().Add(-time.Second)
+
+	snap, err := NewActor(h.svc).Act(t.Context(), id, wroteAt(at))
+	require.NoError(t, err)
+	assert.Equal(t, []int{1, 2}, numbers(snap.ReviewRequested), "the card moves first at once, as the next read would put it")
+	assert.Equal(t, at.Format(time.RFC3339), itemByNumber(t, snap.ReviewRequested, 1).UpdatedAt)
+	assert.Equal(t, [3]bool{true, false, true}, h.reasons(t, 1), "in the lists it was in")
+	assert.True(t, itemByNumber(t, snap.ReviewRequested, 1).Unread,
+		"newer than what the user saw, until the sheet's mark as it closes")
+
+	// The sheet closing marks it seen, and it stays read, and first.
+	require.NoError(t, h.svc.MarkSeen(t.Context(), []int64{id}))
+
+	snap, err = h.svc.Snapshot(t.Context())
+	require.NoError(t, err)
+	assert.False(t, itemByNumber(t, snap.ReviewRequested, 1).Unread)
+	assert.Equal(t, []int{1, 2}, numbers(snap.ReviewRequested))
+
+	// An earlier activity moves nothing back.
+	snap, err = NewActor(h.svc).Act(t.Context(), id, wroteAt(at.Add(-time.Hour)))
+	require.NoError(t, err)
+	assert.Equal(t, at.Format(time.RFC3339), itemByNumber(t, snap.ReviewRequested, 1).UpdatedAt, "never back")
+
+	// The next read finds GitHub's own time of that activity: the card stays where it is, read.
+	a, b := pr(1, "OWNER", false), pr(2, "OWNER", false)
+	a.UpdatedAt = at
+	h.setInbox(fetched([]github.Item{a, b}, nil, []github.Item{a}))
+
+	snap = h.refresh(t)
+	assert.Equal(t, []int{1, 2}, numbers(snap.ReviewRequested))
+	assert.False(t, itemByNumber(t, snap.ReviewRequested, 1).Unread, "the user's own activity stays read")
+}
+
+func TestActThatMergesOrClosesMovesNoActivity(t *testing.T) {
+	t.Parallel()
+
+	h, id := itemHarness(t)
+	at := h.clock.Now().Add(-time.Second)
+
+	snap, err := NewActor(h.svc).Act(t.Context(), id, func(context.Context, github.Token, PullTarget) (Acted, error) {
+		return Acted{Closed: true, UpdatedAt: at}, nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []int{2}, numbers(snap.ReviewRequested), "the close takes it out of the lists")
+
+	row, err := h.svc.q.GetEditItem(t.Context(), id)
+	require.NoError(t, err)
+	assert.True(t, row.ItemUpdatedAt.Before(at), "its activity stays as GitHub last said it")
+}
+
 func TestActKeepsWhatGitHubDidWhenAStepFails(t *testing.T) {
 	t.Parallel()
 

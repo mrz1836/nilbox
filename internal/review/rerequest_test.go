@@ -57,7 +57,8 @@ func TestReRequestYourReview(t *testing.T) {
 	assert.Equal(t, Acted{
 		Rerequested: true, RerequestedAt: testNow,
 		ReviewRequests: github.ReviewRequests{Users: []string{"octo-reviewer", octoUser}, Teams: []string{}},
-	}, h.inbox.acted[0], "the inbox hears who GitHub asks now, to record at once")
+		UpdatedAt:      testNow,
+	}, h.inbox.acted[0], "the inbox hears who GitHub asks now, to record at once, and when")
 }
 
 func TestAReRequestNeverGoesTwice(t *testing.T) {

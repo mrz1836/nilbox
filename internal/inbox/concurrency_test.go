@@ -337,6 +337,29 @@ func TestARefreshDoesNotUndoADraftChangedWhileItFetched(t *testing.T) {
 	assert.Equal(t, []int{1}, draftNumbers(got.snap), "the change stands over the refresh that read before it")
 }
 
+func TestARefreshDoesNotMoveBackACardActedOnWhileItFetched(t *testing.T) {
+	t.Parallel()
+
+	h, id := itemHarness(t)
+	c := h.gated()
+
+	// The refresh's inbox query was sent before the action, so it still reads #1's older
+	// activity, before #2's.
+	refresh := refreshUntilGate(t, h, c)
+
+	at := h.clock.Now().Add(-time.Second)
+	snap, err := NewActor(h.svc).Act(bounded(t), id, wroteAt(at))
+	require.NoError(t, err)
+	assert.Equal(t, []int{1, 2}, numbers(snap.ReviewRequested))
+
+	c.inboxGate.release()
+
+	got := await(t, refresh)
+	require.NoError(t, got.err)
+	assert.Equal(t, []int{1, 2}, numbers(got.snap.ReviewRequested), "the activity stands over the refresh that read before it")
+	assert.Equal(t, at.Format(time.RFC3339), itemByNumber(t, got.snap.ReviewRequested, 1).UpdatedAt)
+}
+
 func TestARefreshKeepsWhatAnItemRefreshStoredWhileItFetched(t *testing.T) {
 	t.Parallel()
 

@@ -34,6 +34,10 @@ import (
 //     own, numbered after GitHub answered the merge. It costs no request, a whole refresh
 //     still fetching applies it again, and one that started later sees the pull request
 //     merged and drops it (see dropClosed), so nothing ever supersedes it.
+//   - So does the user's change of a draft (draft), and the activity GitHub stamped an
+//     action with (active), which moves the item's last activity on, never back: neither is
+//     superseded, a whole refresh still fetching applies it again, and an item's own
+//     refresh that started before it stores nothing, as if it had been superseded (stated).
 //   - Two pieces of work on one item never overlap at all: itemLocks runs them one at a
 //     time.
 //   - A watch pass, a routine's test, and another service's read of items' states
@@ -118,11 +122,11 @@ type refreshInFlight struct {
 // supersedes reports whether a fetch that started after w already stored what w would:
 // the item's card for an item's own refresh, which a whole refresh, a watch pass, a
 // routine's test, or another service's read of its state supersedes (stated); its file
-// check for a file check. A merge's unlisting, and the user's change of a draft, are never
-// superseded. The caller holds mu.
+// check for a file check. A merge's unlisting, the user's change of a draft, and an
+// action's activity are never superseded. The caller holds mu.
 func (o *writeOrder) supersedes(w itemWrite) bool {
 	switch {
-	case w.unlist, w.draft != nil:
+	case w.unlist, w.draft != nil, w.active != nil:
 		return false
 	case w.update != nil:
 		return o.refreshed[w.id] > w.seq || o.stated[w.id] > w.seq
@@ -140,8 +144,8 @@ type stateWrite struct {
 }
 
 // itemWrite is what one item's own refresh, a check of its files, a merge, a state a read
-// stored outside an item write, or the user's change of a draft stores: exactly one of
-// update, files, unlist, noted, and draft is set.
+// stored outside an item write, the user's change of a draft, or an action's activity
+// stores: exactly one of update, files, unlist, noted, draft, and active is set.
 type itemWrite struct {
 	// id is the item's id, and seq the number its fetch took.
 	id  int64
@@ -165,6 +169,11 @@ type itemWrite struct {
 	// draft is what the user's own change of the pull request's draft left it: a draft, or
 	// one marked ready for review.
 	draft *bool
+
+	// active is the item's last activity on GitHub after an action, as GitHub stamped the
+	// newest change the action made there, which the item's activity moves on to, never
+	// back (NoteActivity).
+	active *time.Time
 }
 
 // itemUpdate is what an item's own refresh read: the account the item is stored for, by
@@ -270,8 +279,9 @@ func (s *Service) storeItem(ctx context.Context, w itemWrite) (applied, error) {
 		r.replays = append(r.replays, w)
 	}
 
-	if w.draft != nil {
-		// An item's own refresh that started before the change would store the draft as it was.
+	if w.draft != nil || w.active != nil {
+		// An item's own refresh that started before the change would store the draft, or the
+		// item's activity, as it was.
 		s.order.noteStated([]int64{w.id}, w.seq)
 	}
 
@@ -286,15 +296,8 @@ func (s *Service) storeItem(ctx context.Context, w itemWrite) (applied, error) {
 // verdict to tell; a replay does neither again, though it stores the verdict again over
 // what the refresh it follows stored.
 func (s *Service) applyItemWrite(ctx context.Context, tx *sql.Tx, w itemWrite, first bool) (applied, error) {
-	switch {
-	case w.unlist:
-		return applied{unlisted: true}, s.newWriter(tx).unlistActed(ctx, w.id, w.state)
-	case w.files != nil:
-		return applied{}, upsertFiles(ctx, s.q.WithTx(tx), *w.files)
-	case w.noted != nil:
-		return applied{}, setItemState(ctx, s.q.WithTx(tx), *w.noted)
-	case w.draft != nil:
-		return applied{}, s.q.WithTx(tx).SetDraft(ctx, queries.SetDraftParams{IsDraft: *w.draft, ID: w.id})
+	if w.update == nil {
+		return s.applyChange(ctx, tx, w)
 	}
 
 	u, it := w.update, w.update.update.Item
@@ -318,6 +321,26 @@ func (s *Service) applyItemWrite(ctx context.Context, tx *sql.Tx, w itemWrite, f
 	err := wr.rewrite(ctx, w.id, it)
 
 	return applied{reviewed: wr.reviewed}, err
+}
+
+// applyChange writes in tx an item write that carries no read of the item, which is
+// exactly one of: a merge's or a close's unlisting, a file check, a state a read stored
+// outside an item write, the user's change of a draft, and an action's activity.
+func (s *Service) applyChange(ctx context.Context, tx *sql.Tx, w itemWrite) (applied, error) {
+	q := s.q.WithTx(tx)
+
+	switch {
+	case w.unlist:
+		return applied{unlisted: true}, s.newWriter(tx).unlistActed(ctx, w.id, w.state)
+	case w.files != nil:
+		return applied{}, upsertFiles(ctx, q, *w.files)
+	case w.noted != nil:
+		return applied{}, setItemState(ctx, q, *w.noted)
+	case w.draft != nil:
+		return applied{}, q.SetDraft(ctx, queries.SetDraftParams{IsDraft: *w.draft, ID: w.id})
+	default:
+		return applied{}, q.NoteActivity(ctx, queries.NoteActivityParams{ItemUpdatedAt: *w.active, ID: w.id})
+	}
 }
 
 // replay applies again, in tx, the item writes stored while a refresh was fetching, and

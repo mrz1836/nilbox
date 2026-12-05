@@ -413,7 +413,9 @@ first; on **Dismissed**, most recently dismissed first; and on **Muted**, the li
 and **Author** group the items by repository (`owner/name`) or by author, A–Z and ignoring case,
 with a set-aside tab's pinned items first; items in one group keep the tab's own order. There are no group headers: the cards are only reordered, and the sheets step
 through them in the same order. Each list keeps one choice for all its tabs, so Review requested
-can sort by repository, its Muted tab included, while Yours sorts by status.
+can sort by repository, its Muted tab included, while Yours sorts by status. What you do from a
+sheet's button or menu (a review, a comment, a change of the draft) is a card's newest activity at
+once: when the sheet closes, the card is already where the next refresh would put it.
 
 **Status** lists the issues by their project status (a set-aside tab's pinned items first), an issue in
 several projects by its best one; issues of one status stay newest first, and issues without a
