@@ -101,7 +101,6 @@ function guideRow(now: Date, name: string, state: SecurityRow['state'], pinned =
         createdAt: guideTime(now, 5),
         updatedAt: '',
         firstSeenAt: guideTime(now, 5),
-        lastSeenAt: guideTime(now, 0.5),
         snoozedUntil: '',
         dismissedAt: '',
         manifestPath: 'go.mod',

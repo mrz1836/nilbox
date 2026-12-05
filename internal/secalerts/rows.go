@@ -3,7 +3,6 @@ package secalerts
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,7 +16,6 @@ import (
 	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
 	"github.com/mrz1836/nilbox/internal/semver"
-	"github.com/mrz1836/nilbox/internal/store"
 )
 
 // What each repository's row says is already happening about its alerts there, from what
@@ -171,22 +169,47 @@ type fixRow struct {
 	prReview    string
 	mergedAt    *time.Time
 	prClosedAt  *time.Time
+
+	// repoKey is its repository's key as its decode worked it out, "" for a fix made up
+	// otherwise, whose key is worked out when asked (key).
+	repoKey string
 }
 
 // decodeFix converts one stored fix.
 func decodeFix(f queries.SecurityFix) fixRow {
+	r := repoOf(f.RepoOwner, f.RepoName)
+
 	return fixRow{
-		id: f.ID, kind: Kind(f.Kind), group: f.GroupKey, repo: repoOf(f.RepoOwner, f.RepoName),
+		id: f.ID, kind: Kind(f.Kind), group: f.GroupKey, repo: r, repoKey: r.Key(),
 		alertNumber: int(f.AlertNumber), branch: f.TaskBranch, worktree: f.Worktree, prNumber: int(f.PRNumber),
 		prState: PullState(f.PRState), prChecks: f.PRChecks, prReview: f.PRReview, mergedAt: f.MergedAt,
 		prClosedAt: f.PRClosedAt,
 	}
 }
 
+// decodeFixes converts stored fixes, in order.
+func decodeFixes(rows []queries.SecurityFix) []fixRow {
+	out := make([]fixRow, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, decodeFix(row))
+	}
+
+	return out
+}
+
+// key is the key of the fix's repository.
+func (f fixRow) key() string {
+	if f.repoKey != "" {
+		return f.repoKey
+	}
+
+	return f.repo.Key()
+}
+
 // fixes reports whether the fix is for alert a's card on a's repository: a secret's fix
 // is for its one alert, any other for its group.
 func (f fixRow) fixes(a shownAlert) bool {
-	if f.kind != a.kind || f.repo.Key() != a.repo.Key() {
+	if f.kind != a.kind || f.key() != a.repoKey() {
 		return false
 	}
 
@@ -218,6 +241,14 @@ type rowFacts struct {
 
 	// home is the user's home folder, which a folder written with ~ is read under.
 	home string
+
+	// listed is each session's place in sessions, by its ID, inWorktree the sessions in
+	// each fix's task worktree (sessionsIn), by the fix's repository and folder, and byRepo
+	// the fixes by their repository's key: each worked out once for a view, when first
+	// asked, so fixes and sessions are never changed after.
+	listed     map[string]int
+	inWorktree map[string][]AgentSession
+	byRepo     map[string][]fixRow
 }
 
 // noFacts are the facts of a view that reads none: every row to do, snoozed, or dismissed.
@@ -241,43 +272,26 @@ func (f *rowFacts) relate(r repo.Name, p PullContext, key string) {
 	f.related[k] = got
 }
 
-// readFacts reads the facts the rows of alerts read, at now: those both the rows and the
-// chips read (baseFacts), then the sessions running and what Autopilot does on the pull
-// requests related to any of alerts. A source that can't be read is logged and read as
-// saying nothing, so the view still shows every alert; only what the app keeps itself, the
-// fixes and the merges, fails it.
-func (s *Service) readFacts(ctx context.Context, alerts []shownAlert, now time.Time) (*rowFacts, error) {
-	f, err := s.baseFacts(ctx, now)
-	if err != nil {
-		return nil, err
-	}
-
-	f.sessions = s.readSessions(ctx)
-	f.routines = s.readRoutines(ctx, f.relatedItems(alerts))
-
-	return f, nil
-}
-
-// baseFacts reads, at now, what both the rows and the chips read: the fixes not resolved,
-// the merges recorded, and the inbox's pull requests.
-func (s *Service) baseFacts(ctx context.Context, now time.Time) (*rowFacts, error) {
+// factsFrom are, at now, what both the rows and the chips read, from what was read of it:
+// the fixes not resolved, the merges recorded (none for the chips, which read none), and
+// the inbox's pull requests, a folder written with ~ read under home. The sessions and
+// what Autopilot does on the related pull requests are the view's own (buildView). A
+// source that couldn't be read was read as saying nothing, so the view still shows every
+// alert; only what the app keeps itself, the fixes and the merges, fails it.
+func factsFrom(
+	now time.Time, home string, fixes []queries.SecurityFix, merges []queries.SecurityMerge, pulls []InboxPull,
+) (*rowFacts, error) {
 	f := noFacts(now)
-	f.home = s.home
+	f.home = home
+	f.fixes = decodeFixes(fixes)
 
-	fixes, err := s.q.ListUnresolvedFixes(ctx)
+	merged, err := mergesOf(merges)
 	if err != nil {
-		return nil, fmt.Errorf("read the fixes launched: %w", err)
-	}
-
-	for _, row := range fixes {
-		f.fixes = append(f.fixes, decodeFix(row))
-	}
-
-	if f.merged, err = s.readMerges(ctx); err != nil {
 		return nil, err
 	}
 
-	f.addPulls(s.readPulls(ctx))
+	f.merged = merged
+	f.addPulls(pulls)
 
 	return f, nil
 }
@@ -338,14 +352,16 @@ func (s *Service) readSessions(ctx context.Context) []AgentSession {
 	return listed
 }
 
-// readRoutines reads what Autopilot does on the items with ids, none without Routines, for
-// no item, or when it can't be read.
-func (s *Service) readRoutines(ctx context.Context, ids []int64) map[int64]RoutineOn {
-	if s.routines == nil || len(ids) == 0 {
+// readRoutines reads, through routines, what Autopilot does on the items with ids, none
+// without Routines, for no item, or when it can't be read. The caller passes the source's
+// Routines it read under s.swap, so a build that outlives its caller reads no field the
+// swap guards.
+func (s *Service) readRoutines(ctx context.Context, routines Routines, ids []int64) map[int64]RoutineOn {
+	if routines == nil || len(ids) == 0 {
 		return map[int64]RoutineOn{}
 	}
 
-	on, err := s.routines.OnItems(ctx, ids)
+	on, err := routines.OnItems(ctx, ids)
 	if err != nil {
 		if ctx.Err() == nil {
 			s.logger.WarnContext(ctx, "could not read Autopilot for the Security tab", "error", err)
@@ -421,7 +437,7 @@ func (f *rowFacts) dependabotPulls(alerts []shownAlert) []PullContext {
 // mergedOf are the merges the app saw of pull requests related to alerts' card on their
 // repository, as a view last related them.
 func (f *rowFacts) mergedOf(alerts []shownAlert) []PullContext {
-	r, card := alerts[0].repo.Key(), alerts[0].cardKey()
+	r, card := alerts[0].repoKey(), alerts[0].cardKey()
 
 	var out []PullContext
 
@@ -465,17 +481,41 @@ func mergeContexts(a, b PullContext) PullContext {
 	return a
 }
 
-// fixesOf returns the fixes for alerts' card on their repository.
+// fixesOf returns the fixes for alerts' card on their repository, in the order of the
+// fixes: only those on that repository are looked at, when alerts are all on one.
 func (f *rowFacts) fixesOf(alerts []shownAlert) []fixRow {
+	if len(alerts) == 0 {
+		return nil
+	}
+
+	fixes := f.fixes
+	if r := alerts[0].repoKey(); !slices.ContainsFunc(alerts, func(a shownAlert) bool { return a.repoKey() != r }) {
+		fixes = f.fixesOn(r)
+	}
+
 	var out []fixRow
 
-	for _, fix := range f.fixes {
+	for _, fix := range fixes {
 		if slices.ContainsFunc(alerts, fix.fixes) {
 			out = append(out, fix)
 		}
 	}
 
 	return out
+}
+
+// fixesOn returns the fixes on the repository keyed key, in their order, gathered by
+// repository once.
+func (f *rowFacts) fixesOn(key string) []fixRow {
+	if f.byRepo == nil {
+		f.byRepo = map[string][]fixRow{}
+
+		for _, fix := range f.fixes {
+			f.byRepo[fix.key()] = append(f.byRepo[fix.key()], fix)
+		}
+	}
+
+	return f.byRepo[key]
 }
 
 // fixPull is the pull request a fix opened: the one the sweep found from its branch, or
@@ -487,7 +527,7 @@ func (f *rowFacts) fixPull(fix fixRow) (PullContext, bool) {
 		}), true
 	}
 
-	for _, p := range f.pulls[fix.repo.Key()] {
+	for _, p := range f.pulls[fix.key()] {
 		if p.Branch == fix.branch && !p.IsCrossRepository {
 			return f.pullContext(fix.repo, p.Number, RelatedFix, pullRead{state: PullOpen}), true
 		}
@@ -535,10 +575,10 @@ func (f *rowFacts) pullContext(r repo.Name, number int, by RelatedBy, read pullR
 func (f *rowFacts) bumps(alerts []shownAlert) []PullContext {
 	var out []PullContext
 
-	r := alerts[0].repo
+	r, key := alerts[0].repo, alerts[0].repoKey()
 
-	for _, p := range f.pulls[r.Key()] {
-		u, ok := f.updates[keyOfPull(r, p.Number)]
+	for _, p := range f.pulls[key] {
+		u, ok := f.updates[pullKey{repo: key, number: p.Number}]
 		if !ok {
 			continue
 		}
@@ -650,8 +690,10 @@ func (f *rowFacts) fixSessions(alerts []shownAlert, pulls []PullContext) []Conte
 			continue
 		}
 
-		for _, s := range slices.DeleteFunc(f.sessionsIn(fix), func(s AgentSession) bool { return !s.Active }) {
-			out = append(out, fixingContext(s, pull, hasPull))
+		for _, s := range f.sessionsIn(fix) {
+			if s.Active {
+				out = append(out, fixingContext(s, pull, hasPull))
+			}
 		}
 	}
 
@@ -670,17 +712,29 @@ func fixingContext(s AgentSession, pull PullContext, hasPull bool) Context {
 }
 
 // sessionsIn are the sessions in fix's task worktree, on its repository, newest first, ended
-// ones included, the two folders compared absolute, each written with ~ or not.
+// ones included, the two folders compared absolute, each written with ~ or not: worked out
+// once for each fix's repository and folder, and shared, so no caller changes the list.
 func (f *rowFacts) sessionsIn(fix fixRow) []AgentSession {
+	key := fix.key() + "\x00" + fix.worktree
+	if got, ok := f.inWorktree[key]; ok {
+		return got
+	}
+
 	var out []AgentSession
 
 	worktree := f.absolute(fix.worktree)
 
 	for _, s := range f.sessions {
-		if s.Repo.Key() == fix.repo.Key() && paths.Same(f.absolute(s.Dir), worktree) {
+		if s.Repo.Key() == fix.key() && paths.Same(f.absolute(s.Dir), worktree) {
 			out = append(out, s)
 		}
 	}
+
+	if f.inWorktree == nil {
+		f.inWorktree = map[string][]AgentSession{}
+	}
+
+	f.inWorktree[key] = out
 
 	return out
 }
@@ -706,14 +760,24 @@ func (f *rowFacts) rowSessions(alerts []shownAlert) []SessionContext {
 	}
 
 	// The fixes' sessions come in the list's order, newest first, whichever fix each is of.
-	order := make(map[string]int, len(f.sessions))
-	for i, s := range f.sessions {
-		order[s.ID] = i
-	}
+	order := f.sessionOrder()
 
 	slices.SortStableFunc(out, func(a, b SessionContext) int { return cmp.Compare(order[a.ID], order[b.ID]) })
 
 	return out
+}
+
+// sessionOrder is each session's place in the list, by its ID, worked out once.
+func (f *rowFacts) sessionOrder() map[string]int {
+	if f.listed == nil {
+		f.listed = make(map[string]int, len(f.sessions))
+
+		for i, s := range f.sessions {
+			f.listed[s.ID] = i
+		}
+	}
+
+	return f.listed
 }
 
 // setWork sets on row what is under way about alerts there: the sessions of their fixes
@@ -870,33 +934,43 @@ func stateRow(row *Row, contexts []Context, now time.Time) {
 
 	row.State = row.Context.State
 
-	if row.State == RowWaiting && row.Context.Pull != nil {
-		if merged, err := time.Parse(time.RFC3339, row.Context.Pull.MergedAt); err == nil {
-			row.StillWaiting = now.Sub(merged) >= WaitingFor
-		}
+	if merged, ok := waitingSince(*row); ok {
+		row.StillWaiting = now.Sub(merged) >= WaitingFor
 	}
 }
 
+// waitingSince is when the pull request row waits for GitHub after merged, for a row that
+// waits (RowWaiting) on one whose merge is known: WaitingFor after it, the row says it is
+// still waiting.
+func waitingSince(row Row) (time.Time, bool) {
+	if row.State != RowWaiting || row.Context.Pull == nil {
+		return time.Time{}, false
+	}
+
+	merged, err := time.Parse(time.RFC3339, row.Context.Pull.MergedAt)
+
+	return merged, err == nil
+}
+
 // stateCounts counts rows by state, in the order of RowState, the states none is in left
-// out.
+// out, in one pass over rows.
 func stateCounts(rows []Row) []StateCount {
+	states := RowStates()
+	n := make([]int, len(states))
+
+	for _, r := range rows {
+		if i := slices.Index(states, r.State); i >= 0 {
+			n[i]++
+		}
+	}
+
 	out := []StateCount{}
 
-	for _, state := range RowStates() {
-		if n := len(slices.DeleteFunc(slices.Clone(rows), func(r Row) bool { return r.State != state })); n > 0 {
-			out = append(out, StateCount{State: state, Count: n})
+	for i, state := range states {
+		if n[i] > 0 {
+			out = append(out, StateCount{State: state, Count: n[i]})
 		}
 	}
 
 	return out
-}
-
-// listFixesResolvedSince reads the fixes resolved at or after since.
-func (s *Service) listFixesResolvedSince(ctx context.Context, since time.Time) ([]fixRow, error) {
-	rows, err := s.q.ListFixesResolvedSince(ctx, &since)
-	if err != nil {
-		return nil, fmt.Errorf("read the fixes resolved: %w", err)
-	}
-
-	return store.ConvertRows(rows, func(f queries.SecurityFix) (fixRow, error) { return decodeFix(f), nil })
 }

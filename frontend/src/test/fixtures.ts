@@ -1962,7 +1962,6 @@ export function securityAlert(overrides: Partial<SecurityAlert> = {}): SecurityA
     createdAt: '2026-11-20T09:00:00Z',
     updatedAt: '',
     firstSeenAt: '2026-11-20T09:05:00Z',
-    lastSeenAt: '2026-11-28T09:05:00Z',
     snoozedUntil: '',
     dismissedAt: '',
     manifestPath: 'go.mod',
@@ -2065,6 +2064,7 @@ export function securityView(overrides: Partial<SecurityView> = {}): SecurityVie
 // securityLists is securityView without its shown lists.
 function securityLists(overrides: Partial<SecurityView>): Omit<SecurityView, 'shown'> {
   return {
+    version: '0123456789abcdef',
     enabled: true,
     open: [securityCard()],
     snoozed: [
@@ -2491,7 +2491,6 @@ function bulkAlert(
     severity,
     createdAt: bulkAgo(minutes),
     firstSeenAt: bulkAgo(minutes - 5),
-    lastSeenAt: bulkAgo(10),
     ...change,
   })
 }

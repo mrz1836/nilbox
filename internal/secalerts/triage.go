@@ -125,14 +125,16 @@ func (s *Service) triage(ctx context.Context, what string, targets []Target, sto
 		return View{}, fmt.Errorf("%s the security alerts: %w", what, err)
 	}
 
-	view, n, err := s.view(ctx)
+	// The triage written is in the view's key, so this is a view built after the write,
+	// never one a read started before it was building.
+	b, err := s.built(ctx)
 	if err != nil {
 		return View{}, err
 	}
 
-	s.events.Emit(event.SecurityUpdated{Open: n.open, Cards: n.cards, Badge: n.badge})
+	s.events.Emit(event.SecurityUpdated{Open: b.counts.open, Cards: b.counts.cards, Badge: b.counts.badge})
 
-	return view, nil
+	return b.view, nil
 }
 
 // writeTriage applies set to each of targets through q at now, each card with the alerts
@@ -193,7 +195,7 @@ func (s *Service) heldAlerts(ctx context.Context) (openNow, error) {
 	out := openNow{cards: map[string][]string{}, alerts: map[string]bool{}, repos: map[string]bool{}}
 	for _, a := range alerts {
 		out.cards[a.cardKey()] = append(out.cards[a.cardKey()], a.key())
-		out.alerts[a.key()], out.repos[a.repo.Key()] = true, true
+		out.alerts[a.key()], out.repos[a.repoKey()] = true, true
 	}
 
 	return out, nil
@@ -316,6 +318,11 @@ func (s *Service) listTriage(ctx context.Context) (map[triageKey]triageRow, erro
 		return nil, fmt.Errorf("read the triage of the security alerts: %w", err)
 	}
 
+	return decodeTriage(rows)
+}
+
+// decodeTriage decodes rows, every card, alert, and repository set aside.
+func decodeTriage(rows []queries.SecurityTriage) (map[triageKey]triageRow, error) {
 	out := make(map[triageKey]triageRow, len(rows))
 
 	for _, r := range rows {

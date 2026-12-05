@@ -173,12 +173,15 @@ func (s *Service) finish(ctx context.Context, run *sweepRun, err error) {
 }
 
 // tell tells the window what the tab shows changed: the alerts and cards as stored now,
-// the badge, and changed, what a sweep found.
+// counted from the view built for what changed, which the reads that follow it share, the
+// badge, and changed, what a sweep found.
 func (s *Service) tell(ctx context.Context, changed tally) {
-	_, n, err := s.view(ctx)
+	b, err := s.built(ctx)
 	if err != nil {
 		s.logger.WarnContext(ctx, "could not count the security alerts", "error", err)
 	}
+
+	n := b.counts
 
 	s.events.Emit(event.SecurityUpdated{
 		Open: n.open, Cards: n.cards, Badge: n.badge, New: len(changed.opened), Closed: len(changed.closed),

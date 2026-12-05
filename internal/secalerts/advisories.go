@@ -44,6 +44,11 @@ func (s *Service) listAdvisories(ctx context.Context) (map[string]advisory, erro
 		return nil, fmt.Errorf("read the advisories' ranges: %w", err)
 	}
 
+	return advisoriesOf(rows)
+}
+
+// advisoriesOf decodes rows, every advisory kept, by GHSA ID.
+func advisoriesOf(rows []queries.SecurityAdvisory) (map[string]advisory, error) {
 	out := make(map[string]advisory, len(rows))
 
 	for _, r := range rows {

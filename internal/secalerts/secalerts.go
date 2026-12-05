@@ -395,6 +395,17 @@ type Service struct {
 	atWork  map[int64]bool
 	asked   map[pullKey]bool
 	onPulls func([]PullRef)
+
+	// gen counts the changes of what a view reads from memory rather than the database (the
+	// clones' folders, dirs; the clones' read, radius; and the source standing in, use),
+	// which every view's key holds (cache.go).
+	gen uint64
+
+	// views is the view as last built and the builds in flight, chips the same of Related,
+	// and decoded the alerts as last decoded: each guarded by its own lock (cache.go).
+	views   viewCache
+	chips   chipsCache
+	decoded decodes
 }
 
 // NewService returns a Service.

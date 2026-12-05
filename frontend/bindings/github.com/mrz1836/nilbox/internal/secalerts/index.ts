@@ -29,6 +29,7 @@ export type {
     BlastRequirement,
     Card,
     CardBlast,
+    CardsRead,
     Chip,
     Context,
     DependabotError,

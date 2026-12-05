@@ -144,10 +144,14 @@ func (s *Service) status(ctx context.Context) (Status, error) {
 		return out, err
 	}
 
-	_, n, err := s.view(ctx)
+	// The alerts open are the view's count, from the view as last built while nothing it
+	// was built from changed.
+	b, err := s.built(ctx)
 	if err != nil {
 		return out, err
 	}
+
+	n := b.counts
 
 	s.mu.Lock()
 	swept, sweepErr, heldUntil, pending := s.swept, s.sweepErr, s.heldUntil, s.pending

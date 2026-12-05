@@ -1,0 +1,788 @@
+package secalerts
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/mrz1836/nilbox/internal/flight"
+	"github.com/mrz1836/nilbox/internal/reporules"
+	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
+	"github.com/mrz1836/nilbox/internal/securityprefs"
+	"github.com/mrz1836/nilbox/internal/store"
+)
+
+// The Security tab's view is built once per change and shared by every read until one of
+// what it was built from changes: the window's Cards, CardsIfChanged, and Status, the menu
+// bar's cards, the sweep's tally, a triage's answer, and a card's Refresh all take the view
+// as last built while it holds.
+//
+// A read reads what the view is built from as it is stored and held now, before decoding
+// any of it (readViewSource): the settings, the open alerts, what the view reads of each
+// list (never when an alert was last seen nor when a list was read, which every sweep moves
+// and nothing shown reads), the triage, the pinned and muted repositories, the order, the
+// fixes, the merges, the inbox's
+// pull requests on the repositories the sweep reads or a fix is on, and, while the blast
+// radius has a read of the clones, the closed alerts and the advisories' ranges; and what
+// the Service holds in memory (the clones' folders, the clones' read, the source standing
+// in), by how often it changed (gen). Its key is a hash of all of it (hash.go), and a
+// build decodes the very rows it hashed, so a key always names the view built from it. The
+// view as last built is taken when it has the same key, the agent sessions and the
+// Autopilot routines it watches (viewWatch) read the same, and its moment holds: a view
+// built at one moment shows the same until a snooze ends or a merge waits a day for GitHub
+// (expiresAt), after which it is built again. Otherwise the read builds it, and every read
+// with the same key while it builds shares that build (flight), so a read after a triage or
+// an order written, whose key differs, never takes a view a read before it was building.
+// Either way, what the view's rows relate is kept again (rememberRelated), for the merges.
+//
+// Related, the chips, is kept the same way (chipsCache), by a key of what it is built from,
+// which holds its day of just fixed alerts and fixes as read at the moment: an alert or a
+// fix past its day leaves the read, and so the key.
+
+// latest is the newest of the builds of one thing by the order they started, which a
+// source swapped in since (reset) keeps none of: a build that started before another
+// never replaces it. from is the start of the build held, or of the last reset, and seq
+// the starts taken.
+type latest[T any] struct {
+	mu   sync.Mutex
+	held T
+	from uint64
+	seq  uint64
+}
+
+// start takes the next start, which a build keeps its result with (keep).
+func (l *latest[T]) start() uint64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.seq++
+
+	return l.seq
+}
+
+// keep holds v, what the build that took start at built, unless a build started since
+// holds its own, or a source was swapped in since it started.
+func (l *latest[T]) keep(at uint64, v T) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if at > l.from {
+		l.held, l.from = v, at
+	}
+}
+
+// get returns what l holds, the zero T for none.
+func (l *latest[T]) get() T {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.held
+}
+
+// reset forgets what l holds, and has every build started before it keep nothing.
+func (l *latest[T]) reset() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	var zero T
+
+	l.held, l.from = zero, l.seq
+}
+
+// viewCache is the view as last built, and the builds in flight, by key; builds counts the
+// builds, and finished, when set before any read, hears each one that built its view, before
+// the view is kept: both for tests.
+type viewCache struct {
+	latest[*viewBuild]
+
+	flight   flight.Group[*viewBuild]
+	builds   atomic.Int64
+	finished func()
+}
+
+// viewBuild is one build of the view: the view and its counts, what its rows related, the
+// key of its source (viewSource.key), what it watches beyond it and their key as it read
+// them (watched), and the moment it was built at and the one it holds until.
+type viewBuild struct {
+	view    View
+	counts  counts
+	related map[pullKey]relatedPull
+
+	key     string
+	watch   viewWatch
+	watched string
+
+	// builtAt is the moment it was built at, and expires the next at which what it shows
+	// changes on its own, zero for none: it holds from the first until the second.
+	builtAt time.Time
+	expires time.Time
+}
+
+// holds reports whether b is the view at now: built at or before it, and before what it
+// shows changes on its own.
+func (b *viewBuild) holds(now time.Time) bool {
+	return !now.Before(b.builtAt) && b.current(now)
+}
+
+// current reports whether nothing b shows has changed on its own by now.
+func (b *viewBuild) current(now time.Time) bool {
+	return b.expires.IsZero() || now.Before(b.expires)
+}
+
+// viewWatch is what a build read beyond its source, which a read checks again before it
+// takes the build: the agent sessions on the repositories of the fixes (those in a fix's
+// task worktree among them) and on the items its rows relate to, and what Autopilot does on
+// those items, so a change of a session on anything else still takes it.
+type viewWatch struct {
+	repos map[string]bool
+	items []int64
+	on    map[int64]bool
+}
+
+// watchOf is the watch of a build whose fixes are fixes and whose rows relate to items.
+func watchOf(fixes []fixRow, items []int64) viewWatch {
+	w := viewWatch{repos: map[string]bool{}, items: items, on: make(map[int64]bool, len(items))}
+
+	for _, f := range fixes {
+		if f.worktree != "" {
+			w.repos[f.key()] = true
+		}
+	}
+
+	for _, id := range items {
+		w.on[id] = true
+	}
+
+	return w
+}
+
+// sessions are the sessions among list that w watches, in the list's order.
+func (w viewWatch) sessions(list []AgentSession) []AgentSession {
+	var out []AgentSession
+
+	for _, s := range list {
+		if s.ItemID > 0 && w.on[s.ItemID] || w.repos[s.Repo.Key()] {
+			out = append(out, s)
+		}
+	}
+
+	return out
+}
+
+// key is the key of what w watches, the sessions among list and on, what Autopilot does on
+// its items.
+func (w viewWatch) key(list []AgentSession, on map[int64]RoutineOn) string {
+	k := newKeyHash()
+	k.sessions(w.sessions(list))
+	k.routines(on)
+
+	return k.sum()
+}
+
+// baseSource is what both the view and the chips are built from, as read: the settings,
+// the open alerts and the key of their rows, what the view reads of each list, the fixes
+// not resolved, the inbox's pull requests on the repositories the sweep reads or a fix is
+// on, and, while the blast radius has a read of the clones, that read, the closed alerts
+// and the key of their rows, and the advisories' ranges; where each clone is (dirs) and how
+// often what the Service holds in memory changed (gen), read together, and whether a source
+// stands in (sample).
+type baseSource struct {
+	cfg        securityprefs.Config
+	alerts     []queries.ListShownAlertsRow
+	alertsKey  string
+	caps       []queries.ListViewCapsRow
+	fixes      []queries.SecurityFix
+	pulls      []InboxPull
+	radius     *GoClones
+	closed     []queries.ListClosedAlertsSinceRow
+	closedKey  string
+	advisories []queries.SecurityAdvisory
+	dirs       map[string]CloneDir
+	gen        uint64
+	sample     bool
+}
+
+// viewSource is what one view is built from, as read, before any of it is decoded:
+// baseSource, the triage, the pinned and muted repositories, the order as kept, and the
+// merges; the Routines the build reads Autopilot through, read under s.swap; and the key of
+// all of it, but the Routines.
+type viewSource struct {
+	baseSource
+
+	triage   []queries.SecurityTriage
+	rules    reporules.Rules
+	order    string
+	merges   []queries.SecurityMerge
+	routines Routines
+	key      string
+}
+
+// hash is the key of v.
+func (v *viewSource) hash() string {
+	k := newKeyHash()
+	v.write(k)
+	k.triageRows(v.triage)
+	k.rules(v.rules)
+	k.str(v.order)
+	k.mergeRows(v.merges)
+
+	return k.sum()
+}
+
+// write writes b into k.
+func (b *baseSource) write(k *keyHash) {
+	k.settings(b.cfg)
+	k.str(b.alertsKey)
+	k.capRows(b.caps)
+	k.fixRows("fixes", b.fixes)
+	k.pulls(b.pulls)
+	k.count(b.gen)
+	k.flag(b.sample)
+	k.flag(b.radius != nil)
+
+	if b.radius != nil {
+		k.str(b.closedKey)
+		k.advisoryRows(b.advisories)
+	}
+}
+
+// readBase reads, with cfg the settings as read, what both the view and the chips are
+// built from. The caller holds s.swap to read.
+func (s *Service) readBase(ctx context.Context, cfg securityprefs.Config) (baseSource, error) {
+	b := baseSource{cfg: cfg, sample: s.sample}
+
+	s.mu.Lock()
+	b.radius, b.dirs, b.gen = s.radius, s.dirs, s.gen
+	s.mu.Unlock()
+
+	var err error
+
+	if b.alerts, err = s.q.ListShownAlerts(ctx); err != nil {
+		return baseSource{}, fmt.Errorf("read the security alerts: %w", err)
+	}
+
+	b.alertsKey = rowsKey(b.alerts)
+
+	if b.caps, err = s.q.ListViewCaps(ctx); err != nil {
+		return baseSource{}, fmt.Errorf("read what the sweep knows of the repositories: %w", err)
+	}
+
+	if err = b.readRadius(ctx, s.q); err != nil {
+		return baseSource{}, err
+	}
+
+	if b.fixes, err = s.q.ListUnresolvedFixes(ctx); err != nil {
+		return baseSource{}, fmt.Errorf("read the fixes launched: %w", err)
+	}
+
+	b.pulls = followedPulls(s.readPulls(ctx), b.caps, b.fixes)
+
+	return b, nil
+}
+
+// readRadius reads, through q, while the blast radius has a read of the clones, the closed
+// alerts it reads and the advisories' ranges kept.
+func (b *baseSource) readRadius(ctx context.Context, q *queries.Queries) error {
+	if b.radius == nil {
+		return nil
+	}
+
+	var err error
+
+	if b.closed, err = q.ListClosedAlertsSince(ctx, new(time.Time{})); err != nil {
+		return fmt.Errorf("read the security alerts just closed: %w", err)
+	}
+
+	b.closedKey = closedRowsKey(b.closed)
+
+	if b.advisories, err = q.ListAdvisories(ctx); err != nil {
+		return fmt.Errorf("read the advisories' ranges: %w", err)
+	}
+
+	return nil
+}
+
+// followedPulls are the inbox's pull requests among pulls on a repository the sweep reads
+// (caps) or a fix is on (fixes), in the inbox's order: no other relates to an alert, so
+// one elsewhere changing never changes the view or the chips.
+func followedPulls(pulls []InboxPull, caps []queries.ListViewCapsRow, fixes []queries.SecurityFix) []InboxPull {
+	on := make(map[string]bool, len(caps)+len(fixes))
+
+	for _, c := range caps {
+		on[repoOf(c.RepoOwner, c.RepoName).Key()] = true
+	}
+
+	for _, f := range fixes {
+		on[repoOf(f.RepoOwner, f.RepoName).Key()] = true
+	}
+
+	out := make([]InboxPull, 0, len(pulls))
+
+	for _, p := range pulls {
+		if on[p.Repo.Key()] {
+			out = append(out, p)
+		}
+	}
+
+	return out
+}
+
+// readViewSource reads, with cfg the settings as read, what the view is built from, and
+// its key. The caller holds s.swap to read.
+func (s *Service) readViewSource(ctx context.Context, cfg securityprefs.Config) (*viewSource, error) {
+	base, err := s.readBase(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	v := &viewSource{baseSource: base, routines: s.routines}
+
+	if v.triage, err = s.q.ListTriage(ctx); err != nil {
+		return nil, fmt.Errorf("read the triage of the security alerts: %w", err)
+	}
+
+	if v.rules, err = s.repos.RepoRules(ctx); err != nil {
+		return nil, fmt.Errorf("read the pinned and muted repositories: %w", err)
+	}
+
+	if v.merges, err = s.q.ListMerges(ctx); err != nil {
+		return nil, fmt.Errorf("read the merges seen: %w", err)
+	}
+
+	if v.order, err = s.keptOrder(ctx); err != nil {
+		return nil, err
+	}
+
+	v.key = v.hash()
+
+	return v, nil
+}
+
+// built returns the Security tab's view as stored and held now, with its counts: the view
+// as last built, while it has the same key as what a read reads now, the sessions and the
+// routines it watches read the same, and it holds at now; else a build of its own, which
+// every read with the same key shares while it runs. It keeps what the view's rows related
+// (rememberRelated) either way, and is never nil: an empty view while the switch is off,
+// and with an error. The caller holds s.swap.
+func (s *Service) built(ctx context.Context) (*viewBuild, error) {
+	cfg, err := s.settings.Security(ctx)
+	if err != nil {
+		return s.emptyBuild(false), fmt.Errorf("read the Security tab's settings: %w", err)
+	}
+
+	if !cfg.Enabled {
+		return s.emptyBuild(false), nil
+	}
+
+	src, err := s.readViewSource(ctx, cfg)
+	if err != nil {
+		return s.emptyBuild(true), err
+	}
+
+	b, err := s.viewOf(ctx, src, s.readSessions(ctx), s.now())
+	if err != nil {
+		return s.emptyBuild(true), err
+	}
+
+	s.rememberRelated(b.related)
+
+	return b, nil
+}
+
+// viewOf is the view of src, with sessions the agent sessions as read, at now: the view as
+// last built while it holds, else a build shared by every read with the same key. One that
+// joined a build begun before what it showed changed on its own builds again.
+func (s *Service) viewOf(ctx context.Context, src *viewSource, sessions []AgentSession, now time.Time) (*viewBuild, error) {
+	last := s.views.get()
+
+	var watched string
+
+	if last != nil && last.key == src.key {
+		watched = last.watch.key(sessions, s.readRoutines(ctx, src.routines, last.watch.items))
+
+		if watched == last.watched && last.holds(now) {
+			return last, nil
+		}
+	}
+
+	// The key every read that shares a build has: the source's, every session as read, and
+	// the watched sessions and routines of the view as last built, when it was of the same
+	// source.
+	key := src.key + "\x00" + sessionsKey(sessions) + "\x00" + watched
+
+	b, err := s.shareBuild(ctx, key, src, sessions, now)
+	if err != nil || b.current(now) {
+		return b, err
+	}
+
+	return s.shareBuild(ctx, key+"\x00"+now.String(), src, sessions, now)
+}
+
+// shareBuild builds the view of src with sessions at now, under key, or waits for the
+// build under key already running, and keeps the view built as the latest unless a build
+// started since keeps its own.
+func (s *Service) shareBuild(
+	ctx context.Context, key string, src *viewSource, sessions []AgentSession, now time.Time,
+) (*viewBuild, error) {
+	at := s.views.start()
+
+	b, err := s.views.flight.Do(ctx, key, func(ctx context.Context) (*viewBuild, error) {
+		b, err := s.buildView(ctx, src, sessions, now)
+		if err == nil {
+			s.views.keep(at, b)
+		}
+
+		return b, err
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return b, nil
+}
+
+// sessionsKey is the key of every session of list, in its order.
+func sessionsKey(list []AgentSession) string {
+	k := newKeyHash()
+	k.sessions(list)
+
+	return k.sum()
+}
+
+// viewParts are a view's source decoded: the open alerts it shows, the caps, the triage,
+// the blast radius of each Go advisory's card, and the facts its rows read.
+type viewParts struct {
+	alerts []shownAlert
+	caps   map[capKey]capRow
+	triage map[triageKey]triageRow
+	radii  map[string]cardRadius
+	facts  *rowFacts
+}
+
+// decodeView decodes src, with sessions the agent sessions as read, at now. It reads
+// nothing the swap guards.
+func (s *Service) decodeView(src *viewSource, sessions []AgentSession, now time.Time) (viewParts, error) {
+	var (
+		p   viewParts
+		err error
+	)
+
+	if p.alerts, err = s.decodeOpen(src.alerts, src.alertsKey); err != nil {
+		return viewParts{}, err
+	}
+
+	p.alerts = withoutGeneric(p.alerts, src.cfg.GenericSecrets)
+
+	p.caps = viewCapsOf(src.caps)
+
+	if p.triage, err = decodeTriage(src.triage); err != nil {
+		return viewParts{}, err
+	}
+
+	if p.radii, err = s.radiusFrom(&src.baseSource, p.alerts, p.caps); err != nil {
+		return viewParts{}, err
+	}
+
+	if p.facts, err = factsFrom(now, s.home, src.fixes, src.merges, src.pulls); err != nil {
+		return viewParts{}, err
+	}
+
+	p.facts.sessions = sessions
+
+	return p, nil
+}
+
+// radiusFrom works out, from src's read of the clones, the blast radius of each Go
+// advisory card among open, by card key (radius): none without a read, or with no Go
+// advisory open.
+func (s *Service) radiusFrom(src *baseSource, open []shownAlert, caps map[capKey]capRow) (map[string]cardRadius, error) {
+	if src.radius == nil || !slices.ContainsFunc(open, isGoAdvisory) {
+		return map[string]cardRadius{}, nil
+	}
+
+	shut, err := s.decodeClosed(src.closed, src.closedKey)
+	if err != nil {
+		return nil, err
+	}
+
+	kept, err := advisoriesOf(src.advisories)
+	if err != nil {
+		return nil, err
+	}
+
+	return radius(src.radius, open, shut, caps, kept, false), nil
+}
+
+// buildView builds the view of src, with sessions the agent sessions as read, at now
+// (newView), counting each build and telling a test's finished of each that built its view.
+func (s *Service) buildView(ctx context.Context, src *viewSource, sessions []AgentSession, now time.Time) (*viewBuild, error) {
+	s.views.builds.Add(1)
+
+	b, err := s.newView(ctx, src, sessions, now)
+	if err == nil && s.views.finished != nil {
+		s.views.finished()
+	}
+
+	return b, err
+}
+
+// newView is the view of src, with sessions the agent sessions as read, at now: each row's
+// state read from what the app holds, what Autopilot does on the pull requests its rows
+// relate to read through src's Routines, and the view's version, what it watches, and until
+// when it holds worked out once. It stops with ctx's error once ctx ends.
+func (s *Service) newView(ctx context.Context, src *viewSource, sessions []AgentSession, now time.Time) (*viewBuild, error) {
+	p, err := s.decodeView(src, sessions, now)
+	if err != nil {
+		return nil, err
+	}
+
+	items := p.facts.relatedItems(append(slices.Clone(p.alerts), radiusAlerts(p.radii)...))
+	p.facts.routines = s.readRoutines(ctx, src.routines, items)
+	order := orderOf(src.order)
+
+	view, n, err := placeCards(ctx, p.alerts, placing{
+		caps: p.caps, triage: p.triage, rules: src.rules, now: now, facts: p.facts, radii: p.radii,
+		generic: src.cfg.GenericSecrets, dirs: src.dirs,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	view.Enabled, view.Order, view.Shown, view.Samples = true, order, showView(view, order), src.sample
+
+	if view.Version, err = versionOf(view); err != nil {
+		return nil, err
+	}
+
+	watch := watchOf(p.facts.fixes, items)
+
+	return &viewBuild{
+		view: view, counts: n, related: p.facts.related, key: src.key, watch: watch,
+		watched: watch.key(sessions, p.facts.routines), builtAt: now, expires: expiresAt(view, p.triage, now),
+	}, nil
+}
+
+// emptyBuild is the build of an empty view, enabled or not, as a read while the switch is
+// off, or one that couldn't read, returns it. The caller holds s.swap.
+func (s *Service) emptyBuild(enabled bool) *viewBuild {
+	view := View{
+		Enabled: enabled, Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Order: SortLevel, Shown: emptyShown(),
+		Samples: s.sample,
+	}
+	view.Version, _ = versionOf(view) // an empty view always encodes
+
+	return &viewBuild{view: view, related: map[pullKey]relatedPull{}}
+}
+
+// versionOf is v's version (View.Version): the first eight bytes, in hex, of a SHA-256 of
+// its JSON, written a part at a time so no part's JSON is held longer than it is hashed:
+// the view without its lists, how many cards each list holds, then each card's. Shown and
+// Version are left out, Shown being the lists in the view's order (showView), which
+// changes only with them.
+func versionOf(v View) (string, error) {
+	head := v
+	head.Version, head.Shown, head.Open, head.Snoozed, head.Dismissed = "", Shown{}, nil, nil, nil
+
+	h := sha256.New()
+	enc := json.NewEncoder(h)
+
+	if err := enc.Encode(&head); err != nil {
+		return "", fmt.Errorf("version the Security tab's view: %w", err)
+	}
+
+	lists := [][]Card{v.Open, v.Snoozed, v.Dismissed}
+	if err := enc.Encode([]int{len(v.Open), len(v.Snoozed), len(v.Dismissed)}); err != nil {
+		return "", fmt.Errorf("version the Security tab's view: %w", err)
+	}
+
+	for _, cards := range lists {
+		for i := range cards {
+			if err := enc.Encode(&cards[i]); err != nil {
+				return "", fmt.Errorf("version the Security tab's view: %w", err)
+			}
+		}
+	}
+
+	return hex.EncodeToString(h.Sum(nil)[:8]), nil
+}
+
+// expiresAt is the next moment after now at which v, built at now from triage, would show
+// something else on its own: the first snooze to end, and the first row waiting for GitHub
+// to say it is still waiting (WaitingFor after its merge); zero when neither comes.
+func expiresAt(v View, triage map[triageKey]triageRow, now time.Time) time.Time {
+	out := time.Time{}
+
+	for _, t := range triage {
+		if t.dismissedAt == nil && t.snoozedUntil != nil {
+			out = sooner(out, *t.snoozedUntil, now)
+		}
+	}
+
+	for _, cards := range [][]Card{v.Open, v.Snoozed, v.Dismissed} {
+		for _, c := range cards {
+			out = sooner(out, stillWaitingAt(c.Rows, now), now)
+		}
+	}
+
+	return out
+}
+
+// stillWaitingAt is the first moment after now at which one of rows, waiting for GitHub,
+// says it is still waiting (WaitingFor after its merge), zero for none.
+func stillWaitingAt(rows []Row, now time.Time) time.Time {
+	out := time.Time{}
+
+	for _, r := range rows {
+		if merged, ok := waitingSince(r); ok {
+			out = sooner(out, merged.Add(WaitingFor), now)
+		}
+	}
+
+	return out
+}
+
+// sooner is the earlier of a and b after now, the zero time standing for none.
+func sooner(a, b, now time.Time) time.Time {
+	if !b.After(now) || !a.IsZero() && !b.Before(a) {
+		return a
+	}
+
+	return b
+}
+
+// decodes are the open alerts, and the closed ones the blast radius reads, as last decoded,
+// by the key of the rows they were decoded from: the rows read the same between changes,
+// so the view, the chips, the triage, a merge's cards, and the sweep's blast radius decode
+// them once. Each list is shared by every read of the same rows, so no caller changes one.
+type decodes struct {
+	mu     sync.Mutex
+	open   decodedRows
+	closed decodedRows
+}
+
+// decodedRows are alerts decoded from the rows keyed key.
+type decodedRows struct {
+	key    string
+	alerts []shownAlert
+}
+
+// of is the alerts held decoded from the rows keyed key, else decode's, held from now on.
+func (d *decodes) of(held *decodedRows, key string, decode func() ([]shownAlert, error)) ([]shownAlert, error) {
+	d.mu.Lock()
+	if held.key == key {
+		alerts := held.alerts
+		d.mu.Unlock()
+
+		return alerts, nil
+	}
+	d.mu.Unlock()
+
+	alerts, err := decode()
+	if err != nil {
+		return nil, err
+	}
+
+	d.mu.Lock()
+	*held = decodedRows{key: key, alerts: alerts}
+	d.mu.Unlock()
+
+	return alerts, nil
+}
+
+// decodeOpen decodes rows, the open alerts as ListShownAlerts lists them, whose key is key
+// (rowsKey), or returns them as decoded last.
+func (s *Service) decodeOpen(rows []queries.ListShownAlertsRow, key string) ([]shownAlert, error) {
+	return s.decoded.of(&s.decoded.open, key, func() ([]shownAlert, error) {
+		return store.ConvertRows(rows, decodeShown)
+	})
+}
+
+// decodeClosed decodes rows, the closed alerts as ListClosedAlertsSince lists them, whose
+// key is key (closedRowsKey), or returns them as decoded last.
+func (s *Service) decodeClosed(rows []queries.ListClosedAlertsSinceRow, key string) ([]shownAlert, error) {
+	return s.decoded.of(&s.decoded.closed, key, func() ([]shownAlert, error) {
+		return store.ConvertRows(rows, func(r queries.ListClosedAlertsSinceRow) (shownAlert, error) {
+			return decodeShown(queries.ListShownAlertsRow(r))
+		})
+	})
+}
+
+// rowsKey is the key of rows, the open alerts as ListShownAlerts lists them.
+func rowsKey(rows []queries.ListShownAlertsRow) string {
+	k := newKeyHash()
+	k.shownRows(rows)
+
+	return k.sum()
+}
+
+// closedRowsKey is the key of rows, the closed alerts as ListClosedAlertsSince lists them.
+func closedRowsKey(rows []queries.ListClosedAlertsSinceRow) string {
+	k := newKeyHash()
+	k.closedRows(rows)
+
+	return k.sum()
+}
+
+// chipsCache is the chips (Related) as last built, and the builds in flight, by key;
+// builds counts the builds, for tests.
+type chipsCache struct {
+	latest[*chipsBuild]
+
+	flight flight.Group[*chipsBuild]
+	builds atomic.Int64
+}
+
+// chipsBuild is one build of the chips: what Related returns, what its pull requests
+// related, and the key of what it was built from (relatedSource.key).
+type chipsBuild struct {
+	related Related
+	pulls   map[pullKey]relatedPull
+	key     string
+}
+
+// relatedSource is what the chips are built from, as read, before any of it is decoded:
+// baseSource, the alerts closed and the fixes resolved within JustFixed of now, the moment
+// they were read at, and the key of all of it but the moment, which the two reads of it
+// hold.
+type relatedSource struct {
+	baseSource
+
+	justClosed []queries.ListClosedAlertsSinceRow
+	resolved   []queries.SecurityFix
+	now        time.Time
+	key        string
+}
+
+// readRelatedSource reads, with cfg the settings as read, at now, what the chips are
+// built from, and its key. The caller holds s.swap to read.
+func (s *Service) readRelatedSource(ctx context.Context, cfg securityprefs.Config, now time.Time) (*relatedSource, error) {
+	base, err := s.readBase(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	r := &relatedSource{baseSource: base, now: now}
+	since := now.Add(-JustFixed)
+
+	if r.justClosed, err = s.q.ListClosedAlertsSince(ctx, &since); err != nil {
+		return nil, fmt.Errorf("read the security alerts just closed: %w", err)
+	}
+
+	if r.resolved, err = s.q.ListFixesResolvedSince(ctx, &since); err != nil {
+		return nil, fmt.Errorf("read the fixes resolved: %w", err)
+	}
+
+	k := newKeyHash()
+	r.write(k)
+	k.closedRows(r.justClosed)
+	k.fixRows("resolved", r.resolved)
+	r.key = k.sum()
+
+	return r, nil
+}
