@@ -74,6 +74,7 @@ import {
 import { ConfirmDialog } from '../ConfirmDialog'
 import { buttonClass, captionClass, fieldClass, primaryButtonClass, quietButtonClass, Select } from '../controls'
 import { ErrorBanner } from '../ErrorBanner'
+import { LoadMore } from '../LoadMore'
 import {
   AlertIcon,
   AutopilotIcon,
@@ -278,47 +279,6 @@ function NotReadyBanner({ count, onSettings }: { count: number; onSettings: () =
       <button type="button" onClick={onSettings} className={buttonClass}>
         See what’s missing
       </button>
-    </div>
-  )
-}
-
-// LoadMore reads Activity's earlier days as the list's end scrolls into view, and offers
-// a button for it, which works wherever the list's end can't be seen coming.
-function LoadMore({ more, loading, onMore }: { more: boolean; loading: boolean; onMore: () => void }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const onSeen = useEffectEvent(() => {
-    if (more && !loading) {
-      onMore()
-    }
-  })
-
-  useEffect(() => {
-    const el = ref.current
-
-    if (el === null || typeof IntersectionObserver === 'undefined') {
-      return
-    }
-
-    const seen = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) {
-        onSeen()
-      }
-    })
-
-    seen.observe(el)
-
-    return () => {
-      seen.disconnect()
-    }
-  }, [])
-
-  return (
-    <div ref={ref} className="flex justify-center py-3">
-      {more && (
-        <button type="button" disabled={loading} onClick={onMore} className={quietButtonClass}>
-          {loading ? 'Reading earlier days…' : 'Show earlier days'}
-        </button>
-      )}
     </div>
   )
 }
@@ -1202,6 +1162,8 @@ export default function AutopilotView({
     activity.loaded &&
     activity.days.length === 0 &&
     activity.leftAlone.length === 0
+  // loadMore reads Activity's earlier days as the list's end scrolls into view, or as its
+  // button asks.
   const loadMore = (
     <LoadMore
       more={activity.more}
@@ -1209,6 +1171,8 @@ export default function AutopilotView({
       onMore={() => {
         void activity.loadMore()
       }}
+      label="Show earlier days"
+      busyLabel="Reading earlier days…"
     />
   )
   const toastText = (text: string, tone?: 'error') => {

@@ -1,4 +1,14 @@
-import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  lazy,
+  startTransition,
+  Suspense,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 
 import { attempt } from '../../lib/call'
 import { counted, formatCount } from '../../lib/format'
@@ -62,6 +72,7 @@ import {
   setAsideTab,
   type Elsewhere,
 } from '../ListSection'
+import { LoadMore } from '../LoadMore'
 import { SortControl } from '../ListSortControl'
 import { RefreshBar } from '../RefreshBar'
 import { RelativeTime } from '../RelativeTime'
@@ -83,6 +94,55 @@ export interface SecurityRequest {
 
 // highlightMs is how long a card asked for stays marked once it has scrolled into view.
 const highlightMs = 4000
+
+// pageSize is how many cards a list draws at first, and how many more each time its end
+// comes near: enough to fill a tall window twice, few enough to draw at once.
+const pageSize = 40
+
+// indexOfCard is where in sections, counted across them in order, the first card of key
+// is, or -1 when none is.
+function indexOfCard(sections: readonly SecuritySection[], key: string): number {
+  let at = 0
+
+  for (const section of sections) {
+    const i = section.cards.findIndex((c) => c.key === key)
+
+    if (i >= 0) {
+      return at + i
+    }
+
+    at += section.cards.length
+  }
+
+  return -1
+}
+
+// Drawn is a section as the list draws it: the section, whose heading counts and sets
+// aside all of it, and the cards of it drawn.
+interface Drawn {
+  section: SecuritySection
+  cards: readonly SecurityCard[]
+}
+
+// upTo are sections as the list draws the first count of their cards: each whole, but the
+// last, which is cut at count, and none after it.
+function upTo(sections: readonly SecuritySection[], count: number): Drawn[] {
+  const out: Drawn[] = []
+  let left = count
+
+  for (const section of sections) {
+    if (left <= 0) {
+      break
+    }
+
+    const cards = section.cards.length <= left ? section.cards : section.cards.slice(0, left)
+
+    out.push({ section, cards })
+    left -= cards.length
+  }
+
+  return out
+}
 
 // FixDialog loads on the first Fix…, so the tab's own code stays small.
 const FixDialog = lazy(() => import('./FixDialog'))
@@ -739,9 +799,18 @@ export default function SecurityView({
   // highlighted is the card a click elsewhere asked for, which App opened the list of,
   // marked until its mark fades.
   const highlighted = request !== null && request.seq !== faded ? request.key : ''
+  // shownList names the list as the tab shows it, by its tab, its order, and the filter, a
+  // change of which draws it from its first cards again.
+  const shownList = `${tab}\n${security.view?.order ?? ''}\n${query}`
+  // limit is how many of the list's cards the tab draws (count), for the list it was set
+  // for (shownList), and the last card asked for that it drew (seq): a list of hundreds draws
+  // its first cards at once and more as its end comes near (LoadMore), rather than every
+  // card before any shows. It holds across reads and while the tab is hidden.
+  const [limit, setLimit] = useState({ list: shownList, count: pageSize, seq: 0 })
 
   // The card asked for scrolls into view once, as soon as its list shows it, and its mark
-  // fades a little later; a refresh of the list never pulls it back.
+  // fades a little later; a refresh of the list never pulls it back. A card past the cards
+  // drawn is drawn first (limit), which runs this again.
   useEffect(() => {
     if (request === null || request.key === '' || scrolled.current === request.seq) {
       return
@@ -762,7 +831,7 @@ export default function SecurityView({
     fade.current = setTimeout(() => {
       setFaded(seq)
     }, highlightMs)
-  }, [request, tab, view])
+  }, [request, tab, view, limit])
 
   useEffect(
     () => () => {
@@ -842,6 +911,24 @@ export default function SecurityView({
   const shown = lists.find((l) => l.tab.id === tab) ?? lists[0]
   const filtering = shown?.filtered != null
   const sections = shown?.sections ?? []
+  // total is how many cards the list holds, of which drawn are the first drawing, the card
+  // asked for among them: the list drawn for another tab, order, or filter starts again from
+  // its first pageSize.
+  const total = sections.reduce((n, s) => n + s.cards.length, 0)
+  const at = request === null || request.seq === limit.seq ? -1 : indexOfCard(sections, request.key)
+  let drawing = limit.list === shownList ? limit.count : pageSize
+
+  if (limit.list !== shownList || at >= 0) {
+    drawing = Math.max(drawing, at + 1)
+    setLimit({ list: shownList, count: drawing, seq: at >= 0 && request !== null ? request.seq : limit.seq })
+  }
+
+  const drawn = upTo(sections, drawing)
+  const more = () => {
+    startTransition(() => {
+      setLimit((was) => ({ ...was, count: was.count + pageSize }))
+    })
+  }
   const matches = lists.reduce((n, l) => n + (l.filtered?.matches ?? l.n), 0)
   const elsewhere: Elsewhere<SecurityTab>[] = lists
     .filter((l) => l.tab.id !== tab && (l.filtered?.matches ?? 0) > 0)
@@ -908,15 +995,16 @@ export default function SecurityView({
               ) : (
                 <>
                   <div>
-                    {sections.map((section, i) => (
+                    {drawn.map(({ section, cards }, i) => (
                       <section
                         key={`${section.heading}-${String(i)}`}
                         aria-label={section.heading === '' ? (i === 0 ? 'Alerts' : 'More alerts') : section.heading}
                         className="border-b border-border last:border-b-0"
                       >
+                        {/* A heading counts and sets aside its whole section, drawn or not. */}
                         {section.heading !== '' && <SectionHeading section={section} tab={tab} actions={actions} />}
                         <ul className="@container">
-                          {section.cards.map((card) => (
+                          {cards.map((card) => (
                             <SecurityCardView
                               key={`${card.key}@${card.rows[0]?.owner ?? ''}/${card.rows[0]?.name ?? ''}`}
                               card={card}
@@ -932,6 +1020,15 @@ export default function SecurityView({
                       </section>
                     ))}
                   </div>
+                  {drawing < total && (
+                    <LoadMore
+                      key={drawing}
+                      more
+                      onMore={more}
+                      label={`Show ${formatCount(Math.min(pageSize, total - drawing))} more of ${formatCount(total - drawing)}`}
+                      ahead="100% 0px"
+                    />
+                  )}
                   {shown?.filtered != null && (
                     <FilterHides
                       hidden={shown.n - shown.filtered.matches}

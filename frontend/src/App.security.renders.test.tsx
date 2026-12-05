@@ -39,7 +39,7 @@ import { platform, renderApp, send } from './test/platform'
 // Compiler, as the build ships, and prints what it measured.
 //
 // Through the compiler its bounds are tight: each step renders only the cards it changes or
-// brings (most, below).
+// brings, and opening the tab draws its first page of cards alone (most, below).
 
 // compiled reports a run through the React Compiler.
 const compiled = import.meta.env.REACT_COMPILER === '1'
@@ -139,9 +139,23 @@ vi.mock('./platform', () => import('./test/platform').then((fake) => fake.platfo
 // cards is how many open cards the tab holds: a large account's alerts.
 const cards = 500
 
+// firstPage is how many cards the tab draws of a list at first, and how many more each
+// time its end comes near (SecurityView's pageSize).
+const firstPage = 40
+
 // Step is a step of the profile.
 type Step =
-  'open' | 'changed' | 'unchanged' | 'sessions' | 'snooze' | 'toastClosed' | 'filter' | 'cleared' | 'sort' | 'progress'
+  | 'open'
+  | 'more'
+  | 'changed'
+  | 'unchanged'
+  | 'sessions'
+  | 'snooze'
+  | 'toastClosed'
+  | 'filter'
+  | 'cleared'
+  | 'sort'
+  | 'progress'
 
 // Bound is the most cards a step may render, through the compiler and as written.
 interface Bound {
@@ -152,21 +166,23 @@ interface Bound {
 // most are the most cards each step may render. Through the React Compiler, as the build
 // ships, a step renders only the cards it changes or brings: the cards are memo's, their
 // actions stay the same while what they show does, and each read keeps the objects of every
-// card it didn't change (securityShare.ts). As written, without the compiler, nothing keeps
-// the cards' props, so every card renders again for each render of the tab; those bounds
-// only keep the profile honest. Before the tab learned this, every step rendered every
-// card, each read twice: 1,000 cards for a read that changed one, or none.
+// card it didn't change (securityShare.ts); the list draws its first page of cards, and more
+// as its end comes near. As written, without the compiler, nothing keeps the cards' props,
+// so every card drawn renders again for each render of the tab; those bounds only keep the
+// profile honest. Before the tab learned this, every step rendered every card, each read
+// twice: 1,000 cards for a read that changed one, or none.
 const most: Readonly<Record<Step, Bound>> = {
-  open: { compiled: cards, plain: cards }, // each card once
+  open: { compiled: firstPage, plain: firstPage }, // the first page, each once
+  more: { compiled: firstPage, plain: 2 * firstPage }, // the next page, each once
   changed: { compiled: 1, plain: 2 * cards }, // the one that changed
   unchanged: { compiled: 0, plain: 2 * cards }, // none
   sessions: { compiled: 1, plain: 2 * cards }, // the one whose session changed
   snooze: { compiled: 0, plain: 2 * cards }, // none, as the one snoozed leaves
   toastClosed: { compiled: 0, plain: 2 * cards }, // none
-  filter: { compiled: 0, plain: 2 * cards }, // none: those that match stay
-  cleared: { compiled: cards, plain: 2 * cards }, // those it brings back
-  sort: { compiled: 0, plain: 2 * cards }, // none, as each only moves
-  progress: { compiled: 0, plain: 2 * cards }, // none
+  filter: { compiled: 0, plain: 2 * cards }, // none: the first page of those that match stays
+  cleared: { compiled: firstPage, plain: 2 * firstPage }, // the first page again, those it brings back
+  sort: { compiled: firstPage, plain: 2 * firstPage }, // the first page of the new order, those not drawn
+  progress: { compiled: 0, plain: 2 * firstPage }, // none
 }
 
 // keystroke is the key the filter's step types into the empty field: the first letter of a
@@ -263,6 +279,16 @@ function cardText(key: string): string {
 
 function slotText(key: string): string {
   return found(`[data-card="${key}"] [data-agent-slot]`).textContent
+}
+
+// moreButton is the list's button that draws more of it, "Show 40 more of 460".
+function moreButton(): HTMLElement {
+  const buttons = Array.from(document.querySelectorAll<HTMLElement>('button'))
+
+  return must(
+    buttons.find((b) => /^Show \d+ more of \d+$/.test(b.textContent)),
+    'Show more',
+  )
 }
 
 // toastText is what the toast showing says, '' for none.
@@ -464,16 +490,39 @@ describe('App rendering, the Security tab', () => {
       expect(screen.getByTestId('security-count')).toHaveTextContent(String(cards))
     }, wait)
 
-    // Opening the tab mounts every card and row, once its chunk has loaded.
+    // Opening the tab mounts its first page of cards and their rows, once its chunk has
+    // loaded, and offers the rest.
     const open = await measure(async () => {
       await userEvent.click(tab)
       await waitFor(() => {
-        expect(shownKeys()).toHaveLength(cards)
+        expect(shownKeys()).toHaveLength(firstPage)
       }, wait)
     })
 
-    expect(open.cardMounts).toBe(cards)
-    expect(open.rowMounts).toBe(rows)
+    expect(open.cardMounts).toBe(firstPage)
+    expect(open.rowMounts).toBe(rowsOf(state.view.open.slice(0, firstPage)))
+
+    // Its next page, as its end comes near or its button asks, mounts that page alone.
+    const more = await measure(async () => {
+      await userEvent.click(moreButton())
+      await waitFor(() => {
+        expect(shownKeys()).toHaveLength(2 * firstPage)
+      }, wait)
+    })
+
+    expect(more.cardMounts).toBe(firstPage)
+
+    // The rest of the list, drawn so the steps that follow measure every card.
+    while (shownKeys().length < cards) {
+      const drawn = shownKeys().length
+
+      await userEvent.click(moreButton())
+      await waitFor(() => {
+        expect(shownKeys().length).toBeGreaterThan(drawn)
+      }, wait)
+    }
+
+    expect(rowsOf(state.view.open)).toBe(rows)
 
     // A sweep that changed one card, by Dependabot opening its pull request on the card's
     // one repository: Go says the tab changed, and the window reads the cards again.
@@ -553,33 +602,41 @@ describe('App rendering, the Security tab', () => {
     expect(toastClosed.cardMounts).toBe(0)
 
     // A keystroke in the toolbar's filter, typed into the empty field: the filter's deferred
-    // query catches up, and the cards that don't match leave the list.
+    // query catches up, the list it leaves drawn from its first page again, and the cards
+    // that don't match leave it.
     await userEvent.click(found('input[aria-label="Filter alerts"]'))
-    const matches = must(filterSecurity(sectionsOf(state.view, 'open'), keystroke), 'a filter').matches
+    const matched = must(filterSecurity(sectionsOf(state.view, 'open'), keystroke), 'a filter')
+    const matches = matched.matches
     const filter = await measure(async () => {
       await userEvent.keyboard(keystroke)
       await waitFor(() => {
-        expect(shownKeys()).toHaveLength(matches)
+        expect(shownKeys()).toHaveLength(Math.min(matches, firstPage))
       }, wait)
     })
 
-    expect(matches).toBeGreaterThan(0)
+    expect(matches).toBeGreaterThan(firstPage)
     expect(matches).toBeLessThan(listed)
     expect(filter.cardMounts).toBe(0)
 
-    // Clearing the filter brings back the cards it hid.
+    // Clearing the filter brings back the list's first page, mounting those of it the
+    // filter hid.
+    const firstKeys = state.view.shown.open.flatMap((s) => s.cards.map((c) => c.key)).slice(0, firstPage)
+    const kept = new Set(matched.sections.flatMap((s) => s.cards.map((c) => c.key)).slice(0, firstPage))
     const cleared = await measure(async () => {
       await userEvent.click(found('button[aria-label="Clear the search"]'))
       await waitFor(() => {
-        expect(shownKeys()).toHaveLength(listed)
+        expect(shownKeys()).toEqual(firstKeys)
       }, wait)
     })
 
-    expect(cleared.cardMounts).toBe(listed - matches)
+    expect(cleared.cardMounts).toBe(firstKeys.filter((k) => !kept.has(k)).length)
 
     // A change of order, Level to Recent, which Go answers with the view in its new order:
-    // every card moves, and none changes.
-    const recent = recentIn(state.view).shown.open.flatMap((s) => s.cards.map((c) => c.key))
+    // the list is drawn from its new first page, mounting those of it not drawn before, and
+    // no card changes.
+    const recent = recentIn(state.view)
+      .shown.open.flatMap((s) => s.cards.map((c) => c.key))
+      .slice(0, firstPage)
     const sort = await measure(async () => {
       await userEvent.click(within(found('[role="radiogroup"][aria-label="Sort alerts by"]')).getByLabelText('Recent'))
       await waitFor(() => {
@@ -588,7 +645,7 @@ describe('App rendering, the Security tab', () => {
     })
 
     expect(platform.setSecuritySortOrder).toHaveBeenCalledExactlyOnceWith('recent')
-    expect(sort.cardMounts).toBe(0)
+    expect(sort.cardMounts).toBe(recent.filter((k) => !firstKeys.includes(k)).length)
 
     // A sweep's progress as it reads on, measured last: from the first progress heard, the
     // sweep's line counts its time every second, which would add its renders to every step
@@ -608,6 +665,7 @@ describe('App rendering, the Security tab', () => {
 
     const steps: Record<Step, Measure> = {
       open,
+      more,
       changed,
       unchanged,
       sessions,
