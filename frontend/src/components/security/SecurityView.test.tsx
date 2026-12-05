@@ -22,6 +22,7 @@ import { renderAt } from '../../test/clock'
 import {
   agentSession,
   agents as bothAgents,
+  blastRow,
   alertDefaults,
   defaultPrompts,
   cloneTarget,
@@ -32,6 +33,7 @@ import {
   securityProgress,
   securityRow,
   securityScope,
+  securitySection,
   securitySession,
   securityStatus,
   securityUnreadable,
@@ -107,6 +109,8 @@ interface HostProps {
   onClearQuery?: () => void
   onFilterBy?: (key: string, value: string) => void
   onSnoozeSettings?: () => void
+  // reload is what the tab asks to read its cards again with, as useSecurity's reload.
+  reload?: () => void
 }
 
 // Host holds the tab's view and list as App does, taking each view a change answered with.
@@ -126,6 +130,7 @@ function Host({
   onClearQuery = vi.fn(),
   onFilterBy,
   onSnoozeSettings,
+  reload = vi.fn(),
 }: HostProps) {
   const [view, setView] = useState(initial)
   const [shownStatus, setStatus] = useState(status)
@@ -138,7 +143,7 @@ function Host({
     error: '',
     setView,
     setStatus,
-    reload: vi.fn(),
+    reload,
   }
 
   return (
@@ -230,7 +235,10 @@ describe('SecurityView', () => {
     const byRepo = securityView({ order: 'repo' })
     platform.setSecuritySortOrder.mockResolvedValue({
       ...byRepo,
-      shown: { ...byRepo.shown, open: [{ heading: 'acme-org/example-repo', pinned: true, cards: byRepo.open }] },
+      shown: {
+        ...byRepo.shown,
+        open: [securitySection({ heading: 'acme-org/example-repo', pinned: true, cards: byRepo.open })],
+      },
     })
     renderAt(<Host initial={securityView()} />)
 
@@ -352,7 +360,7 @@ describe('SecurityView', () => {
     const view = securityView({ order: 'repo' })
     const shown = {
       ...view.shown,
-      open: [{ heading: 'acme-org/example-repo', pinned: false, cards: view.open }],
+      open: [securitySection({ heading: 'acme-org/example-repo', pinned: false, cards: view.open })],
     }
     platform.snoozeSecurity.mockResolvedValue(view)
     renderAt(<Host initial={{ ...view, shown }} />)
@@ -550,9 +558,13 @@ describe('SecurityView', () => {
     const shown = {
       ...view.shown,
       open: [
-        { heading: '', pinned: false, cards: [secretCard()] },
-        { heading: 'acme-org/api', pinned: false, cards: [narrowed('api')] },
-        { heading: 'acme-org/web', pinned: false, cards: [narrowed('web'), { ...secretCard(), key: 'x' }] },
+        securitySection({ heading: '', pinned: false, cards: [secretCard()] }),
+        securitySection({ heading: 'acme-org/api', pinned: false, cards: [narrowed('api')] }),
+        securitySection({
+          heading: 'acme-org/web',
+          pinned: false,
+          cards: [narrowed('web'), { ...secretCard(), key: 'x' }],
+        }),
       ],
     }
     renderAt(<Host initial={{ ...view, shown }} query="kind:dependabot" />)
@@ -640,7 +652,10 @@ describe('SecurityView', () => {
 
   it('names under a repository’s heading no repository again on its cards’ rows', () => {
     const view = securityView({ order: 'repo' })
-    const shown = { ...view.shown, open: [{ heading: 'acme-org/example-repo', pinned: false, cards: view.open }] }
+    const shown = {
+      ...view.shown,
+      open: [securitySection({ heading: 'acme-org/example-repo', pinned: false, cards: view.open })],
+    }
     renderAt(<Host initial={{ ...view, shown }} />)
 
     const row = document.querySelector('[data-row="acme-org/example-repo"] [data-row-line]') as HTMLElement
@@ -846,12 +861,11 @@ describe('SecurityView', () => {
       order: 'repo',
       shown: {
         open: [
-          {
+          securitySection({
             heading: 'acme-org/api',
-            pinned: false,
             cards: [{ ...card, repos: 1, rows: [securityRow({ name: 'api' })] }],
-          },
-          { heading: 'acme-org/web', pinned: false, cards: [narrowed] },
+          }),
+          securitySection({ heading: 'acme-org/web', pinned: false, cards: [narrowed] }),
         ],
         snoozed: [],
         dismissed: [],
@@ -1088,6 +1102,114 @@ describe('SecurityView', () => {
 
     expect(screen.queryByRole('button', { name: 'Fix checks on #12' })).not.toBeInTheDocument()
     expect(fixChecks).not.toHaveBeenCalled()
+  })
+
+  it('reads the cards again once Check now is done, whatever it answered', async () => {
+    const reload = vi.fn()
+    platform.checkSecurityNow.mockResolvedValue(securityStatus())
+    renderAt(<Host initial={securityView()} reload={reload} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Check now' }))
+    await waitFor(() => {
+      expect(reload).toHaveBeenCalledOnce()
+    })
+
+    platform.checkSecurityNow.mockRejectedValue(new Error('A sweep is under way.'))
+    await userEvent.click(screen.getByRole('button', { name: 'Check now' }))
+    await waitFor(() => {
+      expect(reload).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  it('sets a whole repository aside from its Repo-order heading, and Undo brings it back', async () => {
+    const view = securityView({ order: 'repo' })
+    const byRepo = {
+      ...view,
+      shown: {
+        ...view.shown,
+        open: [securitySection({ heading: 'acme-org/example-repo', repo: 'acme-org/example-repo', cards: view.open })],
+      },
+    }
+    const target = [{ of: 'repo', key: 'acme-org/example-repo' }]
+    platform.dismissSecurity.mockResolvedValue(securityView({ order: 'repo', open: [] }))
+    platform.restoreSecurity.mockResolvedValue(byRepo)
+    renderAt(<Host initial={byRepo} />)
+
+    const heading = screen.getByRole('heading', { name: /acme-org\/example-repo/ }).parentElement as HTMLElement
+    await userEvent.click(within(heading).getByRole('button', { name: 'Dismiss every alert on acme-org/example-repo' }))
+
+    expect(platform.dismissSecurity).toHaveBeenCalledExactlyOnceWith(target)
+    expect(await screen.findByText('· 1 alert on acme-org/example-repo')).toBeInTheDocument()
+    expect(screen.getByText('· 1 alert on acme-org/example-repo').parentElement).toHaveTextContent(/^Dismissed/)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(platform.restoreSecurity).toHaveBeenCalledExactlyOnceWith(target)
+    expect(await screen.findByRole('heading', { name: /acme-org\/example-repo/ })).toBeInTheDocument()
+
+    await userEvent.click(
+      within(screen.getByRole('heading', { name: /acme-org\/example-repo/ }).parentElement as HTMLElement).getByRole(
+        'button',
+        { name: 'Snooze every alert on acme-org/example-repo for 3 days' },
+      ),
+    )
+    expect(platform.snoozeSecurity).toHaveBeenCalledExactlyOnceWith(target, 3)
+  })
+
+  it('restores a repository set aside whole from its heading, and offers nothing an owner’s heading can’t do', async () => {
+    const dismissedAt = '2026-11-27T09:00:00Z'
+    const card = securityCard({ rows: [securityRow({ dismissedAt })] })
+    const view = securityView({ order: 'repo', open: [], snoozed: [], dismissed: [card] })
+    const shown = {
+      open: [],
+      snoozed: [],
+      dismissed: [
+        securitySection({
+          heading: 'acme-org/example-repo',
+          repo: 'acme-org/example-repo',
+          dismissedAt,
+          cards: [card],
+        }),
+        securitySection({ heading: 'acme-org/other-repo', repo: 'acme-org/other-repo', cards: [card] }),
+      ],
+    }
+    platform.restoreSecurity.mockResolvedValue(securityView())
+    renderAt(<Host initial={{ ...view, shown }} />)
+
+    await userEvent.click(screen.getByRole('tab', { name: /Dismissed/ }))
+
+    const other = screen.getByRole('heading', { name: /acme-org\/other-repo/ }).parentElement as HTMLElement
+    expect(within(other).queryByRole('button')).not.toBeInTheDocument()
+
+    const heading = screen.getByRole('heading', { name: /acme-org\/example-repo/ }).parentElement as HTMLElement
+    await userEvent.click(within(heading).getByRole('button', { name: 'Restore every alert on acme-org/example-repo' }))
+
+    expect(platform.restoreSecurity).toHaveBeenCalledExactlyOnceWith([{ of: 'repo', key: 'acme-org/example-repo' }])
+    expect(await screen.findByText('Restored')).toBeInTheDocument()
+  })
+
+  it('sets no repository aside from an owner’s heading in the Org order', () => {
+    const view = securityView({ order: 'org' })
+    renderAt(
+      <Host
+        initial={{
+          ...view,
+          shown: { ...view.shown, open: [securitySection({ heading: 'acme-org', cards: view.open })] },
+        }}
+      />,
+    )
+
+    const heading = screen.getByRole('heading', { name: /acme-org/ }).parentElement as HTMLElement
+    expect(within(heading).queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('sets no repository aside whose heading holds only rows the clones raise', () => {
+    const blast = securityCard({ alerts: 0, rows: [blastRow({ name: 'quiet-repo' })] })
+    const view = securityView({ order: 'repo', open: [blast] })
+    const section = securitySection({ heading: 'acme-org/quiet-repo', repo: 'acme-org/quiet-repo', cards: [blast] })
+    renderAt(<Host initial={{ ...view, shown: { ...view.shown, open: [section] } }} />)
+
+    const heading = screen.getByRole('heading', { name: /acme-org\/quiet-repo/ }).parentElement as HTMLElement
+    expect(within(heading).queryByRole('button')).not.toBeInTheDocument()
   })
 
   it('says why Check now failed', async () => {

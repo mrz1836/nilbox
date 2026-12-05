@@ -161,6 +161,16 @@ type Row struct {
 	Owner string `json:"owner"`
 	Name  string `json:"name"`
 
+	// RepoKey names the repository for its triage, as a Target of TargetRepo: owner/name in
+	// lower case.
+	RepoKey string `json:"repoKey"`
+
+	// SnoozedUntil is when the repository's own snooze ends, and DismissedAt when the user
+	// dismissed it whole, as RFC 3339, "" for none, and for a row that triage doesn't put
+	// where it is: one each of whose alerts is where its card's or its own triage puts it.
+	SnoozedUntil string `json:"snoozedUntil"`
+	DismissedAt  string `json:"dismissedAt"`
+
 	// Cloned reports a repository among the user's clones; one that isn't is pinned alone.
 	// Pinned reports one pinned, by its own rule or its org's. Dir is where its clone is, as
 	// the last listing of the clones found it, and DisplayDir that folder as the window shows
@@ -550,18 +560,43 @@ func (p placing) adminOnlyOf(r repo.Name) []List {
 	return out
 }
 
-// triageOf returns the triage that sets a aside: its card's, when the card was set aside
-// while it held a, else its own.
+// triageOf returns the triage that sets a aside, the most specific first: its card's, when
+// the card was set aside while it held a, else its own, else its repository's.
 func (p placing) triageOf(a shownAlert) (triageRow, bool) {
 	if t, ok := activeTriage(p.triage, TargetCard, a.cardKey(), p.now); ok && t.covers(a.key()) {
 		return t, true
 	}
 
-	return activeTriage(p.triage, TargetAlert, a.key(), p.now)
+	if t, ok := activeTriage(p.triage, TargetAlert, a.key(), p.now); ok {
+		return t, true
+	}
+
+	return p.repoTriage(a.repo)
+}
+
+// repoTriage returns how repository r is set aside whole at now, by its own triage.
+func (p placing) repoTriage(r repo.Name) (triageRow, bool) {
+	return activeTriage(p.triage, TargetRepo, r.Key(), p.now)
+}
+
+// setAsideByRepo reports whether a's repository's triage is what sets a aside: neither
+// its card's nor its own does.
+func (p placing) setAsideByRepo(a shownAlert) bool {
+	if _, ok := p.repoTriage(a.repo); !ok {
+		return false
+	}
+
+	if t, ok := activeTriage(p.triage, TargetCard, a.cardKey(), p.now); ok && t.covers(a.key()) {
+		return false
+	}
+
+	_, own := activeTriage(p.triage, TargetAlert, a.key(), p.now)
+
+	return !own
 }
 
 // placeOf is where the user's triage puts a: its card's, when the card was set aside while
-// it held a, else its own, else open.
+// it held a, else its own, else its repository's, else open.
 func (p placing) placeOf(a shownAlert) place {
 	if t, ok := p.triageOf(a); ok {
 		return t.place()
@@ -572,7 +607,8 @@ func (p placing) placeOf(a shownAlert) place {
 
 // placeCards groups alerts into cards in the place each alert's triage puts it (placeOf),
 // a card part of whose alerts are set aside in each place, the rows of a Go advisory's
-// blast radius joining its card in one of them (radiusPlace).
+// blast radius joining its card in one of them (radiusPlace), but those of a repository set
+// aside whole, which raise nothing.
 func placeCards(alerts []shownAlert, p placing) (View, counts) {
 	byPlace := [3]map[string][]shownAlert{{}, {}, {}}
 	cards := map[string]bool{}
@@ -584,6 +620,7 @@ func placeCards(alerts []shownAlert, p placing) (View, counts) {
 		byPlace[at][card] = append(byPlace[at][card], a)
 	}
 
+	p.radii = p.withoutReposSetAside(p.radii)
 	p.radiusAt = radiusPlaces(byPlace, p)
 	out := View{}
 	lists := [3]*[]Card{&out.Open, &out.Snoozed, &out.Dismissed}
@@ -719,9 +756,13 @@ func describeCard(card *Card, f fields) {
 func buildRow(alerts []shownAlert, at place, p placing) Row {
 	first := alerts[0]
 	row := Row{
-		Owner: first.repo.Owner, Name: first.repo.Repo, Alerts: make([]Alert, 0, len(alerts)), Read: ReadUnread,
-		Pinned: p.rules.IsPinned(first.repo), AdminOnly: p.adminOnlyOf(first.repo), Sessions: []SessionContext{},
-		Pulls: []PullContext{},
+		Owner: first.repo.Owner, Name: first.repo.Repo, RepoKey: first.repo.Key(), Alerts: make([]Alert, 0, len(alerts)),
+		Read: ReadUnread, Pinned: p.rules.IsPinned(first.repo), AdminOnly: p.adminOnlyOf(first.repo),
+		Sessions: []SessionContext{}, Pulls: []PullContext{},
+	}
+
+	if t, ok := p.repoTriage(first.repo); ok && slices.ContainsFunc(alerts, p.setAsideByRepo) {
+		row.SnoozedUntil, row.DismissedAt = t.times()
 	}
 
 	if c, ok := p.caps[capKey{repo: first.repo.Key(), list: first.list()}]; ok {

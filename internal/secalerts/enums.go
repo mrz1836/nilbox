@@ -241,21 +241,28 @@ func checksState(word string) ChecksState {
 	}
 }
 
-// TargetOf is what a triage target sets aside: a whole card, or one alert.
+// TargetOf is what a triage target sets aside: a whole card, one alert, or a whole
+// repository.
 type TargetOf string
 
 // What a triage target sets aside.
 const (
-	// TargetCard is a card, every alert on it, and those that join it later.
+	// TargetCard is a card: the alerts it held when it was set aside, which alone it sets
+	// aside. An alert that joins it later brings it back with it.
 	TargetCard TargetOf = "card"
 
 	// TargetAlert is one alert on one repository.
 	TargetAlert TargetOf = "alert"
+
+	// TargetRepo is a repository, keyed by repo.Name's Key: every alert on it, those open
+	// now and those GitHub raises later, on every card. A card's or an alert's own triage
+	// comes first.
+	TargetRepo TargetOf = "repo"
 )
 
 // Valid reports whether t is one of the targets.
 func (t TargetOf) Valid() bool {
-	return t == TargetCard || t == TargetAlert
+	return t == TargetCard || t == TargetAlert || t == TargetRepo
 }
 
 // RowState is where one repository's row on a card stands: what is already happening about

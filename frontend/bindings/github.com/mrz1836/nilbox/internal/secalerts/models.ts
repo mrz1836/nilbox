@@ -698,6 +698,20 @@ export interface Row {
     "name": string;
 
     /**
+     * RepoKey names the repository for its triage, as a Target of TargetRepo: owner/name in
+     * lower case.
+     */
+    "repoKey": string;
+
+    /**
+     * SnoozedUntil is when the repository's own snooze ends, and DismissedAt when the user
+     * dismissed it whole, as RFC 3339, "" for none, and for a row that triage doesn't put
+     * where it is: one each of whose alerts is where its card's or its own triage puts it.
+     */
+    "snoozedUntil": string;
+    "dismissedAt": string;
+
+    /**
      * Cloned reports a repository among the user's clones; one that isn't is pinned alone.
      * Pinned reports one pinned, by its own rule or its org's. Dir is where its clone is, as
      * the last listing of the clones found it, and DisplayDir that folder as the window shows
@@ -960,6 +974,20 @@ export interface Section {
     "pinned": boolean;
 
     /**
+     * Repo names a Repo-order heading's repository for its triage, as a Target of
+     * TargetRepo (owner/name in lower case), "" for every other section.
+     */
+    "repo": string;
+
+    /**
+     * SnoozedUntil is when a Repo-order heading's repository's own snooze ends, and
+     * DismissedAt when the user dismissed it whole, as RFC 3339, "" for none, and for a
+     * section that triage doesn't put where it is (Row.SnoozedUntil and DismissedAt).
+     */
+    "snoozedUntil": string;
+    "dismissedAt": string;
+
+    /**
      * Cards are its cards. In the Repo and Org orders each is a card's row for one
      * repository alone (Rows holds that one row), with the card's key, title, and part, and
      * its counts, severity, and times that row's; a leaked secret's card has one row anyway.
@@ -1164,7 +1192,8 @@ export interface Status {
 }
 
 /**
- * Target is a card or an alert to set aside or bring back, by its key as the view gives it.
+ * Target is a card, an alert, or a repository to set aside or bring back, by its key as the
+ * view gives it (Card.Key, Alert.Key, Row.RepoKey, or Section.Repo).
  */
 export interface Target {
     "of": TargetOf;
@@ -1172,9 +1201,10 @@ export interface Target {
 }
 
 /**
- * TargetOf is what a triage target sets aside: a whole card, or one alert.
+ * TargetOf is what a triage target sets aside: a whole card, one alert, or a whole
+ * repository.
  */
-export type TargetOf = "card" | "alert";
+export type TargetOf = "card" | "alert" | "repo";
 
 /**
  * The values of TargetOf, by the names of their Go constants.
@@ -1183,7 +1213,8 @@ export const TargetOf = {
     /**
      * What a triage target sets aside.
      *
-     * TargetCard is a card, every alert on it, and those that join it later.
+     * TargetCard is a card: the alerts it held when it was set aside, which alone it sets
+     * aside. An alert that joins it later brings it back with it.
      */
     TargetCard: "card",
 
@@ -1191,6 +1222,13 @@ export const TargetOf = {
      * TargetAlert is one alert on one repository.
      */
     TargetAlert: "alert",
+
+    /**
+     * TargetRepo is a repository, keyed by repo.Name's Key: every alert on it, those open
+     * now and those GitHub raises later, on every card. A card's or an alert's own triage
+     * comes first.
+     */
+    TargetRepo: "repo",
 } as const;
 
 /**

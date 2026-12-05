@@ -206,6 +206,7 @@ import type {
   SecurityPull,
   SecuritySession,
   SecurityRow,
+  SecuritySection,
   SecurityUnreadable,
   SecurityProgress,
   SecurityStatus,
@@ -2007,6 +2008,9 @@ export function securityCard(overrides: Partial<SecurityCard> = {}, alerts = [se
       {
         owner: 'acme-org',
         name: 'example-repo',
+        repoKey: 'acme-org/example-repo',
+        snoozedUntil: '',
+        dismissedAt: '',
         cloned: true,
         pinned: false,
         dir: '',
@@ -2035,10 +2039,16 @@ export function securityCard(overrides: Partial<SecurityCard> = {}, alerts = [se
   }
 }
 
+// securitySection is a section of cards as Go shows a list, under no heading unless
+// overrides gives one, naming no repository and its triage.
+export function securitySection(overrides: Partial<SecuritySection> = {}): SecuritySection {
+  return { heading: '', pinned: false, repo: '', snoozedUntil: '', dismissedAt: '', cards: [], ...overrides }
+}
+
 // levelShown is each of a view's lists as the Level order shows them: one section, under no
 // heading, of its cards as they come, none for an empty list, as Go sends them.
 export function levelShown(view: Pick<SecurityView, 'open' | 'snoozed' | 'dismissed'>): SecurityView['shown'] {
-  const one = (cards: SecurityCard[]) => (cards.length === 0 ? [] : [{ heading: '', pinned: false, cards }])
+  const one = (cards: SecurityCard[]) => (cards.length === 0 ? [] : [securitySection({ cards })])
 
   return { open: one(view.open), snoozed: one(view.snoozed), dismissed: one(view.dismissed) }
 }
@@ -2085,11 +2095,18 @@ function securityLists(overrides: Partial<SecurityView>): Omit<SecurityView, 'sh
   }
 }
 
-// securityRow is a card's row on owner/name, to do, holding alerts.
+// securityRow is a card's row on owner/name, to do, holding alerts, its repository set
+// aside by no triage of its own.
 export function securityRow(overrides: Partial<SecurityRow> = {}, alerts = [securityAlert()]): SecurityRow {
+  const owner = overrides.owner ?? 'acme-org'
+  const name = overrides.name ?? 'example-repo'
+
   return {
-    owner: 'acme-org',
-    name: 'example-repo',
+    owner,
+    name,
+    repoKey: `${owner}/${name}`.toLowerCase(),
+    snoozedUntil: '',
+    dismissedAt: '',
     cloned: true,
     dir: '',
     displayDir: '',

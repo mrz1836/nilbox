@@ -248,3 +248,35 @@ func TestTheSwitchOffShowsNoSection(t *testing.T) {
 	r.settings.change(func(c *securityprefs.Config) { c.Enabled = true })
 	assert.Equal(t, SortRepo, r.cards(t).Order)
 }
+
+func TestARepoHeadingNamesItsRepositoryAndItsTriage(t *testing.T) {
+	t.Parallel()
+
+	r := triageRig(t)
+
+	_, err := r.svc.Dismiss(t.Context(), exampleTarget())
+	require.NoError(t, err)
+
+	view, err := r.svc.SetSortOrder(t.Context(), SortRepo)
+	require.NoError(t, err)
+
+	require.Len(t, view.Shown.Open, 1)
+	assert.Equal(t, "acme-org/other-repo", view.Shown.Open[0].Heading)
+	assert.Equal(t, "acme-org/other-repo", view.Shown.Open[0].Repo, "the key its triage takes")
+	assert.Empty(t, view.Shown.Open[0].DismissedAt)
+
+	require.Len(t, view.Shown.Dismissed, 1)
+	dismissed := view.Shown.Dismissed[0]
+	assert.Equal(t, "acme-org/example-repo", dismissed.Repo)
+	assert.NotEmpty(t, dismissed.DismissedAt, "its own dismissal, which the heading restores")
+	assert.Empty(t, dismissed.SnoozedUntil)
+	assert.Len(t, dismissed.Cards, 2)
+
+	view, err = r.svc.SetSortOrder(t.Context(), SortOrg)
+	require.NoError(t, err)
+
+	for _, s := range append(view.Shown.Open, view.Shown.Dismissed...) {
+		assert.Empty(t, s.Repo, "an owner's heading names no repository")
+		assert.Empty(t, s.DismissedAt)
+	}
+}

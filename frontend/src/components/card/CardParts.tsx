@@ -110,12 +110,24 @@ export const cardRowClass =
 // item's, or a Security card's.
 export type SetAside = Pick<InboxItem, 'snoozedUntil' | 'dismissedAt' | 'setAsideBy'>
 
-// SnoozedTag says when a snoozed item comes back, and which routine snoozed it, when one did.
-function SnoozedTag({ item, className }: { item: SetAside; className: string }) {
+// SnoozedTag says when a snoozed item comes back, and which routine snoozed it, when one did,
+// or what it was snoozed with (withName, as a repository snoozed whole).
+function SnoozedTag({ item, withName, className }: { item: SetAside; withName: string; className: string }) {
   const back = useNowAs((now) => formatWhen(now, new Date(item.snoozedUntil)))
   const by = useMarkedBy(item.setAsideBy)
   const name = useRoutineName(by)
   const until = formatFull(item.snoozedUntil)
+
+  if (withName !== '') {
+    return (
+      <span title={`Snoozed with ${withName} until ${until}`} className={className}>
+        <ClockIcon className="size-3 shrink-0" />
+        <span className="truncate">
+          With {withName} · back {back}
+        </span>
+      </span>
+    )
+  }
 
   if (by > 0) {
     return (
@@ -138,12 +150,23 @@ function SnoozedTag({ item, className }: { item: SetAside; className: string }) 
 }
 
 // DismissedTag says how long ago an item was dismissed, and by which routine, when one
-// did.
-function DismissedTag({ item, className }: { item: SetAside; className: string }) {
+// did, or what it was dismissed with (withName, as a repository dismissed whole).
+function DismissedTag({ item, withName, className }: { item: SetAside; withName: string; className: string }) {
   const ago = useNowAs((now) => formatAgo(now, item.dismissedAt))
   const by = useMarkedBy(item.setAsideBy)
   const name = useRoutineName(by)
   const when = formatFull(item.dismissedAt)
+
+  if (withName !== '') {
+    return (
+      <span title={`Dismissed with ${withName}, ${when}`} className={className}>
+        <ArchiveIcon className="size-3 shrink-0" />
+        <span className="truncate">
+          Dismissed with {withName} · {ago}
+        </span>
+      </span>
+    )
+  }
 
   if (by > 0) {
     return (
@@ -169,13 +192,15 @@ function DismissedTag({ item, className }: { item: SetAside; className: string }
 // back, or how long ago it was dismissed, and which routine did it, when one did, until
 // the user changes it. Each tag reads the clock itself, so a tick renders a tag only when
 // its words change. While Autopilot (beta) is off, no tag names a routine (useMarkedBy).
-export function TriageTag({ item, tab }: { item: SetAside; tab: TriageTab }) {
+// withName names what the item was set aside with, as the Security tab's repository set
+// aside whole, which the tag says in place of a routine; '' for none.
+export function TriageTag({ item, tab, withName = '' }: { item: SetAside; tab: TriageTab; withName?: string }) {
   const quiet = `${tagClass} relative z-10 inline-flex min-w-0 items-center gap-1 text-muted`
 
   return tab === 'snoozed' ? (
-    <SnoozedTag item={item} className={quiet} />
+    <SnoozedTag item={item} withName={withName} className={quiet} />
   ) : (
-    <DismissedTag item={item} className={quiet} />
+    <DismissedTag item={item} withName={withName} className={quiet} />
   )
 }
 

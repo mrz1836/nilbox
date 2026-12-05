@@ -887,7 +887,8 @@ func (s *Service) writeCap(ctx context.Context, c capRow) error {
 
 // prune forgets, at now, the alerts GitHub closed more than ClosedKept ago (but a
 // Dependabot alert whose advisory is still open on some repository, which the blast radius
-// reads), the snoozes that ended, the triage of what is gone, the merges whose alerts all
+// reads), the snoozes that ended, the triage of what is gone (a repository's once the
+// sweep no longer follows it and no alert of it is stored), the merges whose alerts all
 // closed, and the advisories' ranges no alert names.
 func (s *Service) prune(ctx context.Context, now time.Time) error {
 	return store.InTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -903,7 +904,12 @@ func (s *Service) prune(ctx context.Context, now time.Time) error {
 			return fmt.Errorf("read the alerts' keys: %w", err)
 		}
 
-		if err = pruneTriage(ctx, q, keys, now); err != nil {
+		followed, err := followedRepos(ctx, q)
+		if err != nil {
+			return err
+		}
+
+		if err = pruneTriage(ctx, q, keys, followed, now); err != nil {
 			return err
 		}
 
@@ -913,6 +919,22 @@ func (s *Service) prune(ctx context.Context, now time.Time) error {
 
 		return pruneMerges(ctx, q, openCards(keys))
 	})
+}
+
+// followedRepos are the repositories the sweep reads, by key, as their rows of
+// security_repo_caps through q say.
+func followedRepos(ctx context.Context, q *queries.Queries) (map[string]bool, error) {
+	caps, err := listCaps(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make(map[string]bool, len(caps))
+	for k := range caps {
+		out[k.repo] = true
+	}
+
+	return out, nil
 }
 
 // openCards are the keys of the cards of the open alerts among keys, by repository key.

@@ -4,6 +4,7 @@ import { attempt } from '../../lib/call'
 import { counted, formatCount } from '../../lib/format'
 import {
   adminOnlyRepos,
+  alertsOnRepo,
   capabilityLine,
   findCard,
   listLabels,
@@ -39,6 +40,7 @@ import {
   type RepoRules,
   type Settings,
   type SecurityPull,
+  type SecuritySection,
   type SecuritySortOrder,
   type SecurityTarget,
   type SecurityView as View,
@@ -64,7 +66,7 @@ import { Toast, type ToastMessage } from '../Toast'
 import { ruleChange } from '../useItemActions'
 import { openPullWith, SecurityCardView } from './SecurityCard'
 import { SecurityGuideDialog } from './SecurityGuide'
-import type { SecurityActions } from './SecurityRow'
+import { RepoTriage, type SecurityActions } from './SecurityRow'
 import { SweepProgress } from './SweepProgress'
 
 // SecurityRequest asks the tab to show a card, by its key, which App found from what asked
@@ -359,7 +361,7 @@ function setAsideLine(view: View): string {
 }
 
 // snoozedUntil is when what a snooze set aside comes back, as Go answered it: its card's
-// time, or its first alert's; '' when the view doesn't say.
+// time, its first alert's, or its repository's; '' when the view doesn't say.
 function snoozedUntil(view: View, targets: readonly SecurityTarget[]): string {
   const first = targets[0]
 
@@ -378,10 +380,45 @@ function snoozedUntil(view: View, targets: readonly SecurityTarget[]): string {
       if (first.of === 'alert' && alert !== undefined && alert.snoozedUntil !== '') {
         return alert.snoozedUntil
       }
+
+      if (first.of === 'repo' && row.repoKey === first.key && row.snoozedUntil !== '') {
+        return row.snoozedUntil
+      }
     }
   }
 
   return ''
+}
+
+// SectionHeading is a section's quiet heading in the Repo and Org orders, kept in sight as
+// its cards scroll: the repository or the owner, whether it is pinned, and how many cards it
+// holds. A repository's heading also sets the whole repository aside or brings it back
+// (RepoTriage): every alert on it, those GitHub raises there later too; not one whose cards
+// in Open are rows the clones alone raise, with no alert of the repository's own to set
+// aside.
+function SectionHeading({
+  section,
+  tab,
+  actions,
+}: {
+  section: SecuritySection
+  tab: SecurityTab
+  actions: SecurityActions
+}) {
+  const whole = section.repo !== '' && (tab !== 'open' || section.cards.some((c) => c.alerts > 0))
+
+  return (
+    <div className="sticky top-0 z-30 flex min-h-8 items-center gap-2 border-b border-border bg-surface px-4 text-xs text-muted">
+      <h3 className="min-w-0 flex-1 truncate py-1.5">
+        <span className="font-semibold text-text">{section.heading}</span>
+        {section.pinned && <span className="ml-1.5">· pinned</span>}
+        <span className="ml-1.5">· {counted(section.cards.length, 'card', 'cards')}</span>
+      </h3>
+      {whole && (
+        <RepoTriage repoKey={section.repo} repo={section.heading} tab={tab} aside={section} actions={actions} />
+      )}
+    </div>
+  )
 }
 
 // useTriage runs the tab's triage as the inbox's cards do theirs (useItemActions): each
@@ -603,6 +640,7 @@ export default function SecurityView({
     onSnooze: triage.snooze,
     onDismiss: triage.dismiss,
     onRestore: triage.restore,
+    repoAlerts: (key) => alertsOnRepo(view.open, key),
     // onRefresh reads the card's alerts again on its repositories alone and shows the view
     // it answers with, saying so when the card closed on GitHub, as an inbox card's
     // Refresh says an item no longer open is gone.
@@ -746,13 +784,7 @@ export default function SecurityView({
                       aria-label={section.heading === '' ? (i === 0 ? 'Alerts' : 'More alerts') : section.heading}
                       className="border-b border-border last:border-b-0"
                     >
-                      {section.heading !== '' && (
-                        <h3 className="sticky top-0 z-30 border-b border-border bg-surface px-4 py-1.5 text-xs text-muted">
-                          <span className="font-semibold text-text">{section.heading}</span>
-                          {section.pinned && <span className="ml-1.5">· pinned</span>}
-                          <span className="ml-1.5">· {counted(section.cards.length, 'card', 'cards')}</span>
-                        </h3>
-                      )}
+                      {section.heading !== '' && <SectionHeading section={section} tab={tab} actions={actions} />}
                       <ul className="@container">
                         {section.cards.map((card) => (
                           <SecurityCardView

@@ -255,3 +255,35 @@ func TestACheckNowBeforeTheSwitchOnSweepIsThatSweep(t *testing.T) {
 	assert.Equal(t, queries, r.gh.calls.Count(callGraphQL),
 		"the timed sweep that waited for that one reads nothing: no second full sweep follows")
 }
+
+func TestNoBannerTellsOfARepositorySetAside(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+	r.gh.setGQL(exampleRepo(), listedWith(true, 1, false, depAlert(1, "GHSA-aaaa-aaaa-aaaa", "LOW", "golang.org/x/net")))
+	r.sweep(t)
+	r.notices.take()
+
+	_, err := r.svc.Snooze(t.Context(), []Target{{Of: TargetRepo, Key: exampleRepo().Key()}}, 7)
+	require.NoError(t, err)
+
+	r.gh.setGQL(exampleRepo(), listedWith(true, 2, false, depAlert(1, "GHSA-aaaa-aaaa-aaaa", "LOW", "golang.org/x/net"),
+		depAlert(2, "GHSA-bbbb-bbbb-bbbb", "CRITICAL", "example.com/lib")))
+	r.gh.setREST(callSecret, exampleRepo(), list(`W/"1"`, secretAlert(7, "github_personal_access_token")))
+	r.clock.Advance(time.Minute)
+	r.sweep(t)
+
+	assert.Empty(t, r.notices.take(), "a new critical alert and a leaked secret join the repository in Snoozed, untold")
+	assert.Empty(t, r.cards(t).Open)
+
+	_, err = r.svc.Restore(t.Context(), []Target{{Of: TargetRepo, Key: exampleRepo().Key()}})
+	require.NoError(t, err)
+
+	r.gh.setGQL(exampleRepo(), listedWith(true, 3, false, depAlert(1, "GHSA-aaaa-aaaa-aaaa", "LOW", "golang.org/x/net"),
+		depAlert(2, "GHSA-bbbb-bbbb-bbbb", "CRITICAL", "example.com/lib"),
+		depAlert(3, "GHSA-cccc-cccc-cccc", "CRITICAL", "example.com/other")))
+	r.clock.Advance(time.Minute)
+	r.sweep(t)
+
+	assert.Equal(t, []NoticeKind{NoticeCritical}, kinds(r.notices.take()), "brought back, it is told of again")
+}
