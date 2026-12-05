@@ -192,6 +192,8 @@ const (
 	callUpdate  = "update"
 	callComment = "comment"
 	callClose   = "close"
+	callReady   = "ready"
+	callDraft   = "draft"
 	callApprove = "approve"
 	callEarlier = "earlier"
 	callLabel   = "label"
@@ -235,6 +237,9 @@ type fakeGitHub struct {
 	commentOnce error
 	closeErr    error
 	closeOnce   error
+
+	// draftErr fails each change of the draft, marking it ready or converting it back.
+	draftErr error
 
 	// approveErrs fails the approval of a run, by its ID, every time, and approveOnce the
 	// next approval of a run once.
@@ -561,6 +566,24 @@ func (g *fakeGitHub) ClosePull(context.Context, github.Token, item.Ref) error {
 	}
 
 	return g.closeErr
+}
+
+func (g *fakeGitHub) MarkPullReady(context.Context, github.Token, item.Ref, string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	g.count(callReady)
+
+	return g.draftErr
+}
+
+func (g *fakeGitHub) ConvertPullToDraft(context.Context, github.Token, item.Ref, string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	g.count(callDraft)
+
+	return g.draftErr
 }
 
 func (g *fakeGitHub) ApproveWorkflowRun(_ context.Context, _ github.Token, name repo.Name, runID int64) error {

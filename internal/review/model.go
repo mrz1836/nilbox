@@ -61,7 +61,28 @@ const (
 	// author pushed since the user requested changes. It dismisses nothing (the user's next
 	// review replaces the standing one), sends no text, and is never the sheet's button.
 	ActionRerequestReview Action = "rerequest_review"
+
+	// ActionMarkReady marks a draft ready for review, so it can merge once its checks and
+	// reviews allow, and GitHub asks the reviewers its rules name. It is the button of the
+	// user's own draft.
+	ActionMarkReady Action = "mark_ready"
+
+	// ActionConvertToDraft turns a pull request back into a draft, which can't merge until
+	// it is marked ready again. It is never the sheet's button.
+	ActionConvertToDraft Action = "convert_to_draft"
 )
+
+// changesDraft reports an action that marks the pull request ready for review or turns it
+// back into a draft.
+func (a Action) changesDraft() bool {
+	return a == ActionMarkReady || a == ActionConvertToDraft
+}
+
+// changesState reports an action that changes the pull request's state with no review of
+// its own: a close, or a change of the draft, each going as changeState says.
+func (a Action) changesState() bool {
+	return a == ActionClose || a.changesDraft()
+}
 
 // merges reports an action that merges the pull request, now or once it can: every one
 // of them asks the user to confirm first.
@@ -81,10 +102,11 @@ func (a Action) reviews() bool {
 // commentsFirst reports an action with no review of its own that posts the user's text and
 // line comments, when there are any, as a comment first: a merge with no review, after
 // which the user's own pull request, where GitHub refuses an approval, shows it was
-// reviewed, and a close, which says why. Decide marks each offer with it
+// reviewed, a close, which says why, and a change of the draft, which tells the reviewers
+// what to look at, or why it went back. Decide marks each offer with it
 // (Offer.CommentsFirst), which is what Act and the window go by.
 func (a Action) commentsFirst() bool {
-	return slices.Contains([]Action{ActionMerge, ActionMergeBypass, ActionAutoMerge, ActionClose}, a)
+	return slices.Contains([]Action{ActionMerge, ActionMergeBypass, ActionAutoMerge, ActionClose}, a) || a.changesDraft()
 }
 
 // MergeMethod is how GitHub merges a pull request, as its GraphQL API names it.
@@ -189,6 +211,16 @@ const (
 	// OutcomeReviewRerequested is the user's review requested again: the pull request asks
 	// them by name, and is back in the Review requested list.
 	OutcomeReviewRerequested Outcome = "review_rerequested"
+
+	// OutcomeMarkedReady is a draft marked ready for review, and OutcomeConvertedToDraft a
+	// pull request turned back into a draft, each with the user's comment posted first or
+	// not.
+	OutcomeMarkedReady      Outcome = "marked_ready"
+	OutcomeConvertedToDraft Outcome = "converted_to_draft"
+
+	// OutcomeCommentedNotChanged is the comment a change of the draft posted first, which
+	// GitHub took, and the change, which failed; Reason says why.
+	OutcomeCommentedNotChanged Outcome = "commented_not_changed"
 )
 
 // PatchState says whether a file's diff came with it, and why not.

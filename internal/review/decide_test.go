@@ -47,7 +47,7 @@ func TestDecide(t *testing.T) {
 	}{
 		{
 			name: "clean", facts: func() Facts { return facts(github.MergeStateClean) }, primary: ActionApproveMerge,
-			enabled: []Action{ActionApproveMerge, ActionMerge, ActionApprove, ActionRequestChanges, ActionComment},
+			enabled: []Action{ActionApproveMerge, ActionMerge, ActionApprove, ActionRequestChanges, ActionComment, ActionConvertToDraft},
 			ready:   ReadyMerge,
 		},
 		{
@@ -58,7 +58,7 @@ func TestDecide(t *testing.T) {
 
 				return f
 			},
-			enabled: []Action{ActionApproveMerge, ActionApproveAutoMerge, ActionApprove, ActionRequestChanges, ActionComment},
+			enabled: []Action{ActionApproveMerge, ActionApproveAutoMerge, ActionApprove, ActionRequestChanges, ActionComment, ActionConvertToDraft},
 		},
 		{
 			name: "required checks running", primary: ActionApproveAutoMerge, ready: ReadyBlocked,
@@ -68,7 +68,7 @@ func TestDecide(t *testing.T) {
 
 				return f
 			},
-			enabled: []Action{ActionApproveAutoMerge, ActionApprove, ActionRequestChanges, ActionComment},
+			enabled: []Action{ActionApproveAutoMerge, ActionApprove, ActionRequestChanges, ActionComment, ActionConvertToDraft},
 		},
 		{
 			name: "an optional check failing", primary: ActionApproveMerge, ready: ReadyUnstable,
@@ -78,7 +78,7 @@ func TestDecide(t *testing.T) {
 
 				return f
 			},
-			enabled: []Action{ActionApproveMerge, ActionMerge, ActionApprove, ActionRequestChanges, ActionComment},
+			enabled: []Action{ActionApproveMerge, ActionMerge, ActionApprove, ActionRequestChanges, ActionComment, ActionConvertToDraft},
 		},
 		{
 			name: "failing checks", primary: ActionComment, ready: ReadyBlocked,
@@ -88,12 +88,12 @@ func TestDecide(t *testing.T) {
 
 				return f
 			},
-			enabled: []Action{ActionApproveAutoMerge, ActionAutoMerge, ActionApprove, ActionRequestChanges, ActionComment},
+			enabled: []Action{ActionApproveAutoMerge, ActionAutoMerge, ActionApprove, ActionRequestChanges, ActionComment, ActionConvertToDraft},
 		},
 		{
 			name: "behind", primary: ActionUpdateBranch, ready: ReadyBehind,
 			facts:   func() Facts { return facts(github.MergeStateBehind) },
-			enabled: []Action{ActionApprove, ActionRequestChanges, ActionComment, ActionUpdateBranch},
+			enabled: []Action{ActionApprove, ActionRequestChanges, ActionComment, ActionUpdateBranch, ActionConvertToDraft},
 		},
 		{
 			name: "dependabot behind", primary: ActionRebaseBot, ready: ReadyBehind,
@@ -103,7 +103,7 @@ func TestDecide(t *testing.T) {
 
 				return f
 			},
-			enabled: []Action{ActionApprove, ActionRequestChanges, ActionComment, ActionRebaseBot, ActionUpdateBranch},
+			enabled: []Action{ActionApprove, ActionRequestChanges, ActionComment, ActionRebaseBot, ActionUpdateBranch, ActionConvertToDraft},
 		},
 		{
 			name: "dependabot with conflicts", primary: ActionRebaseBot, ready: ReadyConflicts,
@@ -113,7 +113,7 @@ func TestDecide(t *testing.T) {
 
 				return f
 			},
-			enabled: []Action{ActionApprove, ActionRequestChanges, ActionComment, ActionRebaseBot},
+			enabled: []Action{ActionApprove, ActionRequestChanges, ActionComment, ActionRebaseBot, ActionConvertToDraft},
 		},
 		{
 			name: "already approved", primary: ActionMerge, ready: ReadyMerge,
@@ -123,7 +123,7 @@ func TestDecide(t *testing.T) {
 
 				return f
 			},
-			enabled: []Action{ActionMerge, ActionRequestChanges, ActionComment},
+			enabled: []Action{ActionMerge, ActionRequestChanges, ActionComment, ActionConvertToDraft},
 		},
 		{
 			name: "approved and waiting", primary: ActionAutoMerge, ready: ReadyBlocked,
@@ -133,7 +133,7 @@ func TestDecide(t *testing.T) {
 
 				return f
 			},
-			enabled: []Action{ActionAutoMerge, ActionRequestChanges, ActionComment},
+			enabled: []Action{ActionAutoMerge, ActionRequestChanges, ActionComment, ActionConvertToDraft},
 		},
 		{
 			name: "my own", primary: ActionMerge, ready: ReadyMerge,
@@ -143,7 +143,7 @@ func TestDecide(t *testing.T) {
 
 				return f
 			},
-			enabled: []Action{ActionMerge, ActionComment},
+			enabled: []Action{ActionMerge, ActionComment, ActionConvertToDraft},
 		},
 		{
 			name: "a pending review", primary: ActionMerge, ready: ReadyMerge,
@@ -153,9 +153,11 @@ func TestDecide(t *testing.T) {
 
 				return f
 			},
-			enabled: []Action{ActionMerge},
+			enabled: []Action{ActionMerge, ActionConvertToDraft},
 		},
 		{
+			// Someone else's draft: Ready for review is in the menu, never the button, and no
+			// merge is offered at all.
 			name: "a draft", primary: ActionApprove, ready: ReadyDraft,
 			facts: func() Facts {
 				f := facts(github.MergeStateClean)
@@ -163,7 +165,7 @@ func TestDecide(t *testing.T) {
 
 				return f
 			},
-			enabled: []Action{ActionApprove, ActionRequestChanges, ActionComment},
+			enabled: []Action{ActionMarkReady, ActionApprove, ActionRequestChanges, ActionComment},
 		},
 		{
 			name: "a merge queue", primary: ActionApprove, ready: ReadyQueue,
@@ -173,7 +175,7 @@ func TestDecide(t *testing.T) {
 
 				return f
 			},
-			enabled: []Action{ActionApprove, ActionRequestChanges, ActionComment},
+			enabled: []Action{ActionApprove, ActionRequestChanges, ActionComment, ActionConvertToDraft},
 		},
 		{
 			name: "read-only access", primary: ActionApprove, ready: ReadyMerge,
@@ -188,7 +190,7 @@ func TestDecide(t *testing.T) {
 		{
 			name: "still working it out", primary: ActionApprove, ready: ReadyUnknown,
 			facts:   func() Facts { return facts(github.MergeStateUnknown) },
-			enabled: []Action{ActionApprove, ActionRequestChanges, ActionComment},
+			enabled: []Action{ActionApprove, ActionRequestChanges, ActionComment, ActionConvertToDraft},
 		},
 		{
 			name: "auto-merge already on", primary: ActionApprove, ready: ReadyAutoMerge,
@@ -198,7 +200,7 @@ func TestDecide(t *testing.T) {
 
 				return f
 			},
-			enabled: []Action{ActionApprove, ActionRequestChanges, ActionComment},
+			enabled: []Action{ActionApprove, ActionRequestChanges, ActionComment, ActionConvertToDraft},
 		},
 		{
 			name: "closed", primary: ActionNone, ready: ReadyClosed,
@@ -523,6 +525,11 @@ func FuzzDecide(f *testing.F) {
 	f.Add(uint32(0), uint8(0), uint8(0), uint8(0))
 	f.Add(uint32(0xffff), uint8(1), uint8(2), uint8(3))
 	f.Add(uint32(0x7ffff), uint8(4), uint8(1), uint8(2))
+	// A pending review holds back everything but a change of the draft, which is never the
+	// button there: turning someone's pull request back into a draft (CanWrite), and
+	// marking someone else's draft ready (Draft, CanWrite), each read as blocked.
+	f.Add(uint32(4|16|1024), uint8(3), uint8(0), uint8(0))
+	f.Add(uint32(2|4|16|1024), uint8(3), uint8(0), uint8(0))
 
 	states := []string{
 		github.MergeStateClean, github.MergeStateHasHooks, github.MergeStateUnstable, github.MergeStateBlocked,
@@ -583,6 +590,42 @@ func checkPlan(t *testing.T, fa Facts, prefs Prefs, p Plan) {
 	checkKeepingUp(t, fa, p, on)
 	checkClose(t, fa, p)
 	checkRerequest(t, fa, p)
+	checkDraftChange(t, fa, p)
+}
+
+// checkDraftChange checks that a change of the draft is offered on an open pull request to
+// its author or a user with write access alone, as GitHub lets no one else: marking a draft
+// ready, or turning one that isn't a draft back into one, never the other. It is held back
+// until the sheet read it, posts the user's text as a comment first, and reviews nothing.
+// Marking the user's own draft ready is the button whenever it runs, and anyone else's
+// never is; turning a pull request back into a draft is never the button.
+func checkDraftChange(t *testing.T, fa Facts, p Plan) {
+	t.Helper()
+
+	change, other := ActionConvertToDraft, ActionMarkReady
+	if fa.Draft {
+		change, other = ActionMarkReady, ActionConvertToDraft
+	}
+
+	_, wrong := p.offer(other)
+	assert.False(t, wrong, "a draft is only marked ready, and anything else only turned back into one")
+
+	o, ok := p.offer(change)
+	assert.Equal(t, !fa.Closed && (fa.Mine || fa.CanWrite), ok,
+		"offered on an open pull request to its author or a user with write access")
+	assert.NotEqual(t, ActionConvertToDraft, p.Primary, "turning a pull request back into a draft is never the button")
+	assert.Equal(t, fa.Draft && fa.Mine && o.Enabled, p.Primary == ActionMarkReady,
+		"marking a draft ready is the button of the user's own draft alone, once it runs")
+
+	if !ok {
+		return
+	}
+
+	assert.Equal(t, fa.MergeState != "", o.Enabled, "it runs once read")
+	assert.Equal(t, o.Enabled, o.Reason == "", "a reason exactly when it can't run")
+	assert.True(t, o.CommentsFirst && !o.Reviews && !o.Confirm, "it comments first, and asks only under the setting")
+	assert.Empty(t, o.Warnings)
+	assert.Equal(t, fa.PendingReview, o.CommentBlocked != "", "a pending review holds back only its comment")
 }
 
 // checkRerequest checks that asking for the user's review again is offered only on someone
@@ -649,11 +692,20 @@ func checkPrimary(t *testing.T, fa Facts, prefs Prefs, p Plan, on []Action) {
 		return
 	}
 
-	// The writes the button never runs unless the user picks them: a merge past the rules
-	// and a close, which only ever run on purpose, and the two that write to the branch,
-	// which are the button only while the pull request is behind (or, for the rebase, has
-	// conflicts).
-	neverDefault := []Action{ActionMergeBypass, ActionClose, ActionRebaseBot, ActionUpdateBranch, ActionRerequestReview}
+	// The writes the button never runs unless the user picks them: a merge past the rules,
+	// a close, turning a pull request back into a draft, and asking for the user's review
+	// again, which only ever run on purpose; the two that write to the branch, which are the
+	// button only while the pull request is behind (or, for the rebase, has conflicts); and
+	// marking someone else's draft ready, since only the user's own is theirs to finish
+	// (checkDraftChange).
+	neverDefault := []Action{
+		ActionMergeBypass, ActionClose, ActionConvertToDraft, ActionRerequestReview, ActionRebaseBot,
+		ActionUpdateBranch,
+	}
+
+	if !fa.Mine {
+		neverDefault = append(neverDefault, ActionMarkReady)
+	}
 
 	for _, a := range on {
 		assert.Contains(t, neverDefault, a, "with no primary, %s is enabled", a)
@@ -798,11 +850,14 @@ func TestDecideOffersAMergePastTheRules(t *testing.T) {
 		assert.False(t, ok, status)
 	}
 
-	// A draft is held back however the rules stand.
+	// A draft offers no merge however the rules stand: it offers to be marked ready.
 	f.CanBypass, f.Draft = true, true
-	past, _ = Decide(f, Prefs{Method: PrefRepo}).offer(ActionMergeBypass)
-	assert.False(t, past.Enabled)
-	assert.Equal(t, "It's a draft.", past.Reason)
+	_, ok = Decide(f, Prefs{Method: PrefRepo}).offer(ActionMergeBypass)
+	assert.False(t, ok)
+
+	ready, ok := Decide(f, Prefs{Method: PrefRepo}).offer(ActionMarkReady)
+	require.True(t, ok)
+	assert.True(t, ready.Enabled)
 }
 
 func TestDecideMergesYourOwnPastTheRulesWhenTurnedOn(t *testing.T) {
@@ -827,7 +882,7 @@ func TestDecideMergesYourOwnPastTheRulesWhenTurnedOn(t *testing.T) {
 			"behind", func(f *Facts) { f.MergeState, f.CanUpdateBranch = github.MergeStateBehind, true }, on,
 			ActionUpdateBranch,
 		},
-		{"a draft", func(f *Facts) { f.Draft = true }, on, ActionComment},
+		{"a draft", func(f *Facts) { f.Draft = true }, on, ActionMarkReady},
 		{"GitHub doesn't let you", func(f *Facts) { f.CanBypass = false }, on, ActionAutoMerge},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -906,7 +961,7 @@ func TestEachOfferSaysWhatItsTextGoesWith(t *testing.T) {
 	f := facts(github.MergeStateBlocked)
 	f.Mine, f.CanBypass, f.ReviewRequired, f.CanClose = true, true, true, true
 
-	commentsFirst := []Action{ActionMerge, ActionMergeBypass, ActionAutoMerge, ActionClose}
+	commentsFirst := []Action{ActionMerge, ActionMergeBypass, ActionAutoMerge, ActionClose, ActionConvertToDraft}
 	reviews := []Action{ActionApproveMerge, ActionApproveAutoMerge, ActionApprove, ActionRequestChanges, ActionComment}
 	plan := Decide(f, Prefs{Method: PrefRepo})
 
@@ -931,8 +986,13 @@ func TestEachOfferSaysWhatItsTextGoesWith(t *testing.T) {
 		}
 
 		without := "merge"
+
 		if o.Action == ActionClose {
 			without = "close it"
+		}
+
+		if o.Action == ActionConvertToDraft {
+			without = "convert it to a draft"
 		}
 
 		assert.Equal(t, "You have a review of this pull request started on GitHub. Submit or discard it there first. "+
@@ -1179,7 +1239,7 @@ func TestAskingForYourReviewAgainIsNeverTheButton(t *testing.T) {
 	f.RequiredFailing, f.Failing, f.CanAutoMerge = 1, 1, false
 
 	p := Decide(f, Prefs{Method: PrefRepo})
-	assert.Equal(t, []Action{ActionRerequestReview}, enabled(p))
+	assert.Equal(t, []Action{ActionRerequestReview, ActionConvertToDraft}, enabled(p))
 	assert.Equal(t, ActionNone, p.Primary)
 }
 
@@ -1238,19 +1298,20 @@ func TestNeitherIsTheButtonWhenNothingElseCanRun(t *testing.T) {
 	t.Parallel()
 
 	// A review of the user's started on GitHub holds back every review, and a required
-	// check failing every merge: only the two that write to the branch can run, and the
-	// sheet's button only opens the menu that holds them.
+	// check failing every merge: only the two that write to the branch can run, with the
+	// conversion back to a draft, which never is the button, and the sheet's button only
+	// opens the menu that holds them.
 	f := dependabot(github.MergeStateBlocked)
 	f.PendingReview, f.RequiredFailing, f.Failing, f.CanAutoMerge, f.CanUpdateBranch = true, 1, 1, false, true
 
 	p := Decide(f, Prefs{Method: PrefRepo})
-	assert.ElementsMatch(t, []Action{ActionRebaseBot, ActionUpdateBranch}, enabled(p))
+	assert.ElementsMatch(t, []Action{ActionRebaseBot, ActionUpdateBranch, ActionConvertToDraft}, enabled(p))
 	assert.Equal(t, ActionNone, p.Primary)
 
 	f.Dependabot = false
 
 	p = Decide(f, Prefs{Method: PrefRepo})
-	assert.Equal(t, []Action{ActionUpdateBranch}, enabled(p))
+	assert.Equal(t, []Action{ActionUpdateBranch, ActionConvertToDraft}, enabled(p))
 	assert.Equal(t, ActionNone, p.Primary)
 
 	// Behind, which the rules mind: the rebase is the button again.
@@ -1370,13 +1431,14 @@ func TestApprovingHeldRunsIsNeverTheButton(t *testing.T) {
 	t.Parallel()
 
 	// A review of the user's started on GitHub holds back every review, and a required
-	// check failing every merge: the approval is the only offer left, and the button only
-	// opens the menu that holds it.
+	// check failing every merge: the approval is the only offer left but the conversion
+	// back to a draft, which never is the button either, and the button only opens the
+	// menu that holds them.
 	f := holding(github.MergeStateBlocked, 2)
 	f.PendingReview, f.RequiredFailing, f.Failing, f.CanAutoMerge = true, 1, 1, false
 
 	p := Decide(f, Prefs{Method: PrefRepo})
-	assert.Equal(t, []Action{ActionApproveRuns}, enabled(p))
+	assert.Equal(t, []Action{ActionApproveRuns, ActionConvertToDraft}, enabled(p))
 	assert.Equal(t, ActionNone, p.Primary)
 
 	f.Closed = true

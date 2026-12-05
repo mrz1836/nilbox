@@ -122,6 +122,36 @@ export function selectedAction(review: Review, chosen: ReviewAction): ReviewActi
   return menuOnly(review.primary) ? '' : review.primary
 }
 
+// changesDraft reports an action that marks the pull request ready for review or turns it
+// back into a draft.
+export function changesDraft(action: ReviewAction): boolean {
+  return action === 'mark_ready' || action === 'convert_to_draft'
+}
+
+// postQuestion is what Confirm before posting asks before action, named label, runs on
+// pull request number: a change of the draft says what it changes, anything else what it
+// posts.
+export function postQuestion(action: ReviewAction, label: string, number: number): string {
+  switch (action) {
+    case 'mark_ready':
+      return `Mark #${String(number)} ready for review?`
+    case 'convert_to_draft':
+      return `Convert #${String(number)} to a draft?`
+    default:
+      return `${label} on #${String(number)}?`
+  }
+}
+
+// draftDoes says what a change of the draft does on GitHub to the pull request where, and
+// that the comment below goes first when there is one (commented).
+export function draftDoes(action: ReviewAction, where: string, commented: boolean): string {
+  const first = commented ? ' Your comment below goes first.' : ''
+
+  return action === 'convert_to_draft'
+    ? `This turns ${where} back into a draft on GitHub: it can’t merge until it’s marked ready again.${first}`
+    : `This marks ${where} ready for review on GitHub: it’s no longer a draft, and GitHub asks for the reviews its rules ask for.${first}`
+}
+
 // keepsDraft reports an outcome that leaves the draft for another try: an action refused
 // for a push, or one that changed nothing the draft was for, as a branch brought up to date
 // or the user's review asked for again, which the draft is still to answer.
@@ -489,10 +519,12 @@ export function ReviewSheet({
   const actionLabel = (o: ReviewOffer) =>
     o.action === 'approve' && approveNotes !== '' ? 'Approve with notes' : o.label
 
-  // posts reports an offer that posts to GitHub in the user's name: a review, or an action
-  // that posts the text and line comments first, when there are any.
+  // posts reports an offer that posts to GitHub in the user's name: a review, a change of
+  // the draft, which everyone following the pull request sees, or an action that posts the
+  // text and line comments first, when there are any.
   const posts = (offer: ReviewOffer) =>
     offer.reviews ||
+    changesDraft(offer.action) ||
     (offer.commentsFirst && (sentText(offer.action, draft, reply.body).trim() !== '' || draft.comments.length > 0))
 
   // run runs action, once the sheet offers it: after its own question when it asks first, a
@@ -1001,13 +1033,21 @@ export function ReviewSheet({
         ))}
       {posting !== null && review !== null && (
         <PostConfirmDialog
-          title={`${actionLabel(posting)} on #${String(review.number)}?`}
+          title={postQuestion(posting.action, actionLabel(posting), review.number)}
           confirmLabel={actionLabel(posting)}
           does={
-            <>
-              This sends your {posting.reviews ? 'review' : 'comment'} to {review.repo}#{review.number} on GitHub, at
-              commit <span className="font-mono text-text">{review.head.slice(0, 7)}</span>, as you see it below.
-            </>
+            changesDraft(posting.action) ? (
+              draftDoes(
+                posting.action,
+                `${review.repo}#${String(review.number)}`,
+                sentText(posting.action, draft, reply.body).trim() !== '' || draft.comments.length > 0,
+              )
+            ) : (
+              <>
+                This sends your {posting.reviews ? 'review' : 'comment'} to {review.repo}#{review.number} on GitHub, at
+                commit <span className="font-mono text-text">{review.head.slice(0, 7)}</span>, as you see it below.
+              </>
+            )
           }
           text={sentText(posting.action, draft, reply.body)}
           comments={draft.comments.length}

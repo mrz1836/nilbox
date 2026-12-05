@@ -18,6 +18,7 @@ import {
   blockedOnGitHub,
   closeOffer,
   details,
+  draftOffer,
   heldOnGitHub,
   heldRun,
   issueComment,
@@ -29,6 +30,7 @@ import {
   profile,
   prompts,
   ratedFixPass,
+  readyOffer,
   replyList,
   review,
   reviewCommit,
@@ -2089,6 +2091,108 @@ describe('selectedAction', () => {
   it('never keeps approving held runs, which runs only from the menu or the bar', () => {
     expect(selectedAction(held(), 'approve_runs')).toBe('approve_merge')
     expect(selectedAction(review({ offers: [approveRunsOffer()], primary: '' }), 'approve_runs')).toBe('')
+  })
+})
+
+describe('ReviewSheet changing a draft', () => {
+  // ownDraft is the user's own draft, whose button marks it ready for review.
+  const ownDraft = () =>
+    review({
+      mine: true,
+      draft: true,
+      readiness: { state: 'draft', sentence: 'Draft', needs: [] },
+      offers: [readyOffer(), offer({ action: 'comment', label: 'Comment' }), closeOffer()],
+      primary: 'mark_ready',
+    })
+
+  it('makes Ready for review the button of your own draft, its text empty, asking first what it does', async () => {
+    platform.refreshReview.mockResolvedValue(ownDraft())
+    renderAt(<Harness confirmPosts />)
+
+    const button = await actionButton('Ready for review')
+
+    expect(screen.getByRole('textbox', { name: 'Your review' }), 'no default reply goes with it').toHaveValue('')
+    await userEvent.click(button)
+
+    const asked = within(await screen.findByRole('dialog', { name: 'Mark #7 ready for review?' }))
+
+    expect(
+      asked.getByText(
+        'This marks acme-org/example-repo#7 ready for review on GitHub: it’s no longer a draft, and GitHub asks for the reviews its rules ask for.',
+      ),
+    ).toBeInTheDocument()
+    expect(asked.queryByRole('group', { name: 'What is posted' }), 'no comment goes with it').toBeNull()
+
+    await userEvent.click(asked.getByRole('button', { name: 'Ready for review' }))
+    await waitFor(() => {
+      expect(platform.actOnReview).toHaveBeenCalledWith(expect.objectContaining({ action: 'mark_ready', body: '' }))
+    })
+  })
+
+  it('posts what you write as a comment first, and says so', async () => {
+    platform.refreshReview.mockResolvedValue(ownDraft())
+    renderAt(<Harness confirmPosts />)
+
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Your review' }), 'Ready for a look.')
+    await userEvent.click(await actionButton('Ready for review'))
+
+    const asked = within(await screen.findByRole('dialog', { name: 'Mark #7 ready for review?' }))
+
+    expect(asked.getByText(/Your comment below goes first\.$/)).toBeInTheDocument()
+    expect(asked.getByRole('group', { name: 'What is posted' })).toHaveTextContent('Ready for a look.')
+
+    await userEvent.click(asked.getByRole('button', { name: 'Ready for review' }))
+    await waitFor(() => {
+      expect(platform.actOnReview).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'mark_ready', body: 'Ready for a look.' }),
+      )
+    })
+  })
+
+  it('converts one back to a draft from the menu alone, never sending the default reply', async () => {
+    const base = review()
+
+    platform.refreshReview.mockResolvedValue(
+      review({ offers: [...base.offers.slice(0, -1), draftOffer(), closeOffer()] }),
+    )
+    renderAt(<Harness confirmPosts />)
+
+    const box = await screen.findByRole('textbox', { name: 'Your review' })
+
+    await waitFor(() => {
+      expect(box).toHaveValue('Reviewed and approved. Thanks, @octo-other!')
+    })
+    expect(await actionButton('Approve & squash-merge'), 'never the button').toBeInTheDocument()
+
+    await choose('Convert to draft')
+
+    const asked = within(await screen.findByRole('dialog', { name: 'Convert #7 to a draft?' }))
+
+    expect(
+      asked.getByText(
+        'This turns acme-org/example-repo#7 back into a draft on GitHub: it can’t merge until it’s marked ready again.',
+      ),
+    ).toBeInTheDocument()
+    expect(asked.queryByRole('group', { name: 'What is posted' }), 'the approval’s reply isn’t its words').toBeNull()
+
+    await userEvent.click(asked.getByRole('button', { name: 'Convert to draft' }))
+    await waitFor(() => {
+      expect(platform.actOnReview).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'convert_to_draft', body: '' }),
+      )
+    })
+  })
+
+  it('changes it at once without the setting', async () => {
+    platform.refreshReview.mockResolvedValue(ownDraft())
+    renderAt(<Harness />)
+
+    await userEvent.click(await actionButton('Ready for review'))
+
+    await waitFor(() => {
+      expect(platform.actOnReview).toHaveBeenCalledWith(expect.objectContaining({ action: 'mark_ready' }))
+    })
+    expect(screen.queryByRole('dialog', { name: /ready for review\?$/ })).toBeNull()
   })
 })
 

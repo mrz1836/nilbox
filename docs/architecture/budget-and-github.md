@@ -25,7 +25,9 @@ done or read, sent only by a rule the user turned on or by the user's click, goe
 and the client's own `ChoreGate` (nil refuses every chore), whose `AllowChore` paces it apart from
 the edits, with counts of its own (50 a minute, 300 an hour, a second apart), the same reserve, and
 the same hold, so a wait GitHub asks of either lane stops both;
-`internal/repoguard/githubwrites_test.go` keeps it so.
+`internal/repoguard/githubwrites_test.go` keeps it so. The mutations are auto-merge
+(`EnableAutoMerge`) and a draft's change (`MarkPullReady`, `ConvertPullToDraft`), which GitHub's
+REST API can't make, `draftError` wording a refusal with GitHub's own message.
 
 The edits' own lane (`AllowWrite`) sends at most `budget.WritesPerMinute` (60) a minute and
 `WritesPerHour` (400) an hour, Autopilot's included: under GitHub's own limits on requests that

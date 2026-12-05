@@ -155,6 +155,20 @@ the text and line comments as a COMMENT review the same way, and closes with one
 push). A comment that fails closes nothing, and anything that fails after it is
 `commented_not_closed`, decided in one place (`failedAfterComment`).
 
+A draft offers no merge at all (`offers`): in the merges' place it offers to be marked ready for
+review (`mark_ready`, **Ready for review**), the button of the user's own draft (`primaryOrder`), and a
+pull request that isn't one offers to be turned back into a draft (`convert_to_draft`, **Convert to
+draft**), never the button (`menuOnly`); each only to its author or a user with write access, as
+GitHub lets no one else, held back ("Wait for it to load") until the sheet read it (`draftChange`).
+Each goes as a close does (`changeState`): the head read first, the user's own words or picked
+reply, never a default one (`startsEmpty`, `sentText`), posted as a comment first, then one GraphQL
+mutation through the write gate (`(*github.Client).MarkPullReady` and `ConvertPullToDraft`, GitHub's
+REST API changing neither, whose refusals `draftError` words with GitHub's own message); anything
+that fails after the comment is `commented_not_changed`. The inbox records the change at once
+(`Acted.DraftChanged`, an ordered item write that sets `is_draft`, never superseded and replayed
+over a whole refresh that read before it), so the card shows it before the next read, and while
+Confirm before posting to GitHub is on, the window asks first, saying what the change does.
+
 A merge or a close takes the pull request out of every list (`Acted.Merged`, `Acted.Closed`) and
 drops its cache. So does a read that finds one merged or closed, as a card still listed can be until
 the next refresh: the inbox's `ReadPull` stores its state from the answer, which takes it out of the

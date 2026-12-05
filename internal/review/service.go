@@ -179,6 +179,7 @@ type Target struct {
 // assignee edit that assigned the user, as of GitHub's time of the edit (SelfAssignedAt).
 // RunsApproved reports held workflow runs GitHub approved, on the head commit RunsHead
 // names, which the inbox then treats as checks running until a read finds them.
+// DraftChanged reports a change of the draft GitHub made, and Draft what it left.
 type Acted struct {
 	Reviewed       bool
 	ReviewedAt     time.Time
@@ -193,6 +194,8 @@ type Acted struct {
 	SelfAssignedAt time.Time
 	RunsApproved   bool
 	RunsHead       string
+	DraftChanged   bool
+	Draft          bool
 }
 
 // PullRead is what a read found. Its fields match inbox.PullRead's.
@@ -227,6 +230,8 @@ type GitHub interface {
 	UpdateBranch(ctx context.Context, tok github.Token, ref item.Ref, expectedHead string) (*github.BranchUpdate, error)
 	AddComment(ctx context.Context, tok github.Token, ref item.Ref, body string) (*github.Comment, error)
 	ClosePull(ctx context.Context, tok github.Token, ref item.Ref) error
+	MarkPullReady(ctx context.Context, tok github.Token, ref item.Ref, nodeID string) error
+	ConvertPullToDraft(ctx context.Context, tok github.Token, ref item.Ref, nodeID string) error
 	ApproveWorkflowRun(ctx context.Context, tok github.Token, name repo.Name, runID int64) error
 	AddLabels(ctx context.Context, tok github.Token, ref item.Ref, names []string) ([]github.Label, error)
 	RemoveLabel(ctx context.Context, tok github.Token, ref item.Ref, name string) ([]github.Label, error)

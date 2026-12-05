@@ -58,6 +58,8 @@ export function replyActionOf(action: ReviewAction): ReplyAction {
     case 'request_changes':
       return 'request_changes'
     case 'comment':
+    case 'mark_ready':
+    case 'convert_to_draft':
       return 'comment'
     case '':
     case 'approve':
@@ -75,11 +77,20 @@ export function replyActionOf(action: ReviewAction): ReplyAction {
   }
 }
 
+// startsEmpty reports an action whose text starts empty rather than with the default reply:
+// a change of the draft, whose comment, posted first, is only ever the user's own words or
+// a reply they pick.
+export function startsEmpty(action: ReviewAction): boolean {
+  return action === 'mark_ready' || action === 'convert_to_draft'
+}
+
 // sentText is the text an action sends, from the composer's body: all of it, but for a
-// close, which is never the button, and so never the action the composer's default reply
-// was filled in for: it sends only what the user wrote or picked, never that default.
+// close and a change of the draft, which send only what the user wrote or picked, never a
+// default reply: a close and a conversion back to a draft are never the button, and so
+// never the action the composer's default reply was filled in for, and marking a draft
+// ready starts empty (startsEmpty).
 export function sentText(action: ReviewAction, draft: ReviewDraft, body: string): string {
-  return action !== 'close' || draft.edited ? body : ''
+  return draft.edited || (action !== 'close' && !startsEmpty(action)) ? body : ''
 }
 
 // needsText says why an action is held back for want of text: a request for changes or a
@@ -191,8 +202,11 @@ export function useReplyBody(
   const replies = useQuery(() => reviewReplies(replyAction), [replyAction])
   const list = replies.data
   const fallback = fallbackOf(list, isBot, fixed)
-  const filled = useQuery(() => fillReply(id, fallback), [id, fallback], { enabled: !draft.edited && fallback !== 0 })
-  const start = list === undefined ? undefined : fallback === 0 ? '' : filled.data
+  const empty = startsEmpty(action)
+  const filled = useQuery(() => fillReply(id, fallback), [id, fallback], {
+    enabled: !draft.edited && fallback !== 0 && !empty,
+  })
+  const start = empty ? '' : list === undefined ? undefined : fallback === 0 ? '' : filled.data
   const body = draft.edited ? draft.body : start === undefined ? '' : withNotes(start, notes)
 
   return { list, fallback, body }

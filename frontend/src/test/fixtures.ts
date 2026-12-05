@@ -3626,6 +3626,23 @@ export function closeOffer(overrides: Partial<ReviewOffer> = {}): ReviewOffer {
   })
 }
 
+// readyOffer marks a draft ready for review, and draftOffer turns a pull request back into a
+// draft, each posting the user's words, when there are any, as a comment first, as the
+// backend marks them.
+export function readyOffer(overrides: Partial<ReviewOffer> = {}): ReviewOffer {
+  return offer({ action: 'mark_ready', label: 'Ready for review', reviews: false, commentsFirst: true, ...overrides })
+}
+
+export function draftOffer(overrides: Partial<ReviewOffer> = {}): ReviewOffer {
+  return offer({
+    action: 'convert_to_draft',
+    label: 'Convert to draft',
+    reviews: false,
+    commentsFirst: true,
+    ...overrides,
+  })
+}
+
 // rerequestOffer asks GitHub for the user's review again, which sends no text and runs on
 // the click, as the backend marks it.
 export function rerequestOffer(overrides: Partial<ReviewOffer> = {}): ReviewOffer {

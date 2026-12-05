@@ -147,10 +147,18 @@ The action button runs the action that fits the pull request, and says exactly w
 | is behind its base, and the rules want it up to date | **Update branch**; on a Dependabot pull request, **Ask Dependabot to rebase**, since Dependabot stops maintaining a branch someone else pushed to |
 | has conflicts, from Dependabot | **Ask Dependabot to rebase** |
 | is your own | Merge or auto-merge, never Approve or Request changes. When the rules want an approval, the sheet says it needs one **from someone else**, since GitHub never lets you approve your own, and **Merge when ready** warns that it waits for one |
+| is your own draft | **Ready for review** |
 
-The menu beside it lists every action, with why one can't run now (a draft, a merge queue, no
-write access, a pending review of yours on GitHub, and so on). **⌘↩** runs the button. **Request
-changes** and **Comment** need text or a line comment.
+The menu beside it lists every action, with why one can't run now (a merge queue, no write access,
+a pending review of yours on GitHub, and so on). **⌘↩** runs the button. **Request changes** and
+**Comment** need text or a line comment.
+
+A draft can't merge, so its menu offers **Ready for review** in place of the merges, and one that
+isn't a draft offers **Convert to draft** near the end, never as the button; you get either only
+on your own pull request or with write access, as GitHub allows. Your review's text starts empty
+for them: what you write, or a reply you pick, goes first as a comment, as it does with a close,
+and while **Confirm before posting to GitHub** is on, each asks first, saying what it does. The
+card shows the change at once.
 
 ## Bringing a branch up to date
 

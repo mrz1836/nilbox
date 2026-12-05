@@ -98,6 +98,12 @@ type Acted struct {
 	// whose checks are running until a read finds them (see approvals.go).
 	RunsApproved bool
 	RunsHead     string
+
+	// DraftChanged reports a change of the pull request's draft GitHub made, at the user's
+	// click, and Draft what it left: a draft again, or one marked ready for review, which
+	// the card shows at once.
+	DraftChanged bool
+	Draft        bool
 }
 
 // with returns what a and b made happen together, as two tries of one action do.
@@ -121,6 +127,15 @@ func (a Acted) with(b Acted) Acted {
 	a.RunsApproved = a.RunsApproved || b.RunsApproved
 	a.RunsHead = cmp.Or(b.RunsHead, a.RunsHead) // only a try that approved one names it
 
+	return a.withDraft(b)
+}
+
+// withDraft returns a with b's change of the draft, when b made one.
+func (a Acted) withDraft(b Acted) Acted {
+	if b.DraftChanged {
+		a.DraftChanged, a.Draft = true, b.Draft
+	}
+
 	return a
 }
 
@@ -136,7 +151,8 @@ func strongerEvent(a, b string) string {
 
 // any reports whether the action changed anything the inbox records.
 func (a Acted) any() bool {
-	return a.Reviewed || a.Merged || a.Closed || a.Rerequested || a.RequestsEdited || a.SelfAssigned || a.RunsApproved
+	return a.Reviewed || a.Merged || a.Closed || a.Rerequested || a.RequestsEdited || a.SelfAssigned || a.RunsApproved ||
+		a.DraftChanged
 }
 
 // PullRead is what a caller's read of a pull request found: the item as GitHub answered,
@@ -680,7 +696,25 @@ func (s *Service) recordActed(ctx context.Context, row editRow, acted Acted) err
 		return fmt.Errorf("record the assignment: %w", err)
 	}
 
-	return s.recordEnded(ctx, row, acted)
+	return errors.Join(s.recordDraft(ctx, row, acted), s.recordEnded(ctx, row, acted))
+}
+
+// recordDraft records the user's change of the draft of the pull request row is, when
+// acted says they made one, as an item write numbered now, after GitHub's answer: never
+// superseded, and applied again by a whole refresh that was fetching, so the card shows the
+// change at once and no read from before it undoes it.
+func (s *Service) recordDraft(ctx context.Context, row editRow, acted Acted) error {
+	if !acted.DraftChanged {
+		return nil
+	}
+
+	draft := acted.Draft
+
+	if _, err := s.storeItemWrite(ctx, itemWrite{id: row.ID, seq: s.startFetch(), draft: &draft}); err != nil {
+		return fmt.Errorf("record the change of the draft: %w", err)
+	}
+
+	return nil
 }
 
 // recordSelfAssigned records the user's assignment of themselves to the item row is, made

@@ -117,6 +117,8 @@ func ownRefusal(f Facts) string {
 	switch {
 	case !f.Mine:
 		return "It isn't your own pull request."
+	case f.Draft:
+		return "It's a draft."
 	case !f.CanBypass:
 		return "GitHub doesn't let you merge it past the rules."
 	case f.ChangesRequested:

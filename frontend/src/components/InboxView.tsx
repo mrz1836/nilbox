@@ -272,12 +272,13 @@ function focusedArrow(): Viewing['arrow'] {
 }
 
 // resultTone is how a review's outcome reads in the toast: a review GitHub took, an
-// approval or the comment a merge or a close posted first, and a merge or a close it
-// didn't make is a warning.
+// approval or the comment a merge, a close, or a change of the draft posted first, and a
+// merge, a close, or a change it didn't make is a warning.
 export function resultTone(result: ReviewResult): 'warning' | 'success' {
   return result.outcome === 'approved_not_merged' ||
     result.outcome === 'commented_not_merged' ||
-    result.outcome === 'commented_not_closed'
+    result.outcome === 'commented_not_closed' ||
+    result.outcome === 'commented_not_changed'
     ? 'warning'
     : 'success'
 }

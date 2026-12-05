@@ -21,7 +21,11 @@ import (
 //     does a repository admin), with every rule it skips to accept first, and never as the
 //     sheet's button unless the user turned that on (Prefs.BypassOwn) and it is their own
 //     pull request, waiting only on an approval from someone else.
-//   - Nothing merges a draft, a pull request on a merge queue, or without write access.
+//   - Nothing merges a draft, a pull request on a merge queue, or without write access. A
+//     draft offers no merge at all: it offers to be marked ready for review in their place,
+//     the button of the user's own draft, and a pull request that isn't one offers to be
+//     turned back into a draft, never the button; each only to its author or a user with
+//     write access, as GitHub lets no one else.
 //   - Nobody approves or requests changes on their own pull request.
 //   - A pending review on GitHub blocks every review.
 //   - Nothing closes a pull request but the user's confirmed choice: a close is never the
@@ -177,10 +181,16 @@ type decider struct {
 }
 
 // offers lists every action that applies, enabled or with the reason it isn't, in the
-// order the sheet's menu lists them.
+// order the sheet's menu lists them: a draft's first, marking it ready for review, where a
+// pull request that isn't one lists its merges, none of which a draft can make.
 func (d decider) offers() []Offer {
 	f := d.f
-	out := []Offer{d.approveMerge(), d.approveAutoMerge(), d.merge(), d.autoMerge(), d.bypass()}
+	out := []Offer{d.draftChange()}
+
+	if !f.Draft {
+		out = []Offer{d.approveMerge(), d.approveAutoMerge(), d.merge(), d.autoMerge(), d.bypass()}
+	}
+
 	out = append(out, d.review(ActionApprove), d.review(ActionRequestChanges), d.review(ActionComment))
 
 	if f.Dependabot {
@@ -197,7 +207,13 @@ func (d decider) offers() []Offer {
 		out = append(out, d.approveRuns())
 	}
 
-	out = append(out, d.rerequest(), d.closePull())
+	out = append(out, d.rerequest())
+
+	if !f.Draft {
+		out = append(out, d.draftChange())
+	}
+
+	out = append(out, d.closePull())
 	out = slices.DeleteFunc(out, func(o Offer) bool { return o.Action == ActionNone })
 
 	for i := range out {
@@ -308,7 +324,40 @@ func withoutComment(action Action) string {
 		return "close it without a comment."
 	}
 
+	if action == ActionMarkReady {
+		return "mark it ready without a comment."
+	}
+
+	if action == ActionConvertToDraft {
+		return "convert it to a draft without a comment."
+	}
+
 	return "merge without a comment."
+}
+
+// draftChange offers to mark a draft ready for review, or to turn a pull request that isn't
+// one back into a draft, to its author or a user with write access, as GitHub lets no one
+// else: held back until the sheet read it from GitHub. Marking the user's own draft ready
+// is its button (primaryOrder); turning one back into a draft never is.
+func (d decider) draftChange() Offer {
+	f := d.f
+
+	if !f.Mine && !f.CanWrite {
+		return Offer{}
+	}
+
+	o := Offer{Action: ActionConvertToDraft, Label: "Convert to draft", Warnings: []string{}}
+	if f.Draft {
+		o.Action, o.Label = ActionMarkReady, "Ready for review"
+	}
+
+	if f.MergeState == "" {
+		o.Reason = "Wait for it to load from GitHub."
+	} else {
+		o.Enabled = true
+	}
+
+	return o
 }
 
 // closePull offers to close the pull request without merging it: held back until the
@@ -697,6 +746,11 @@ func primary(f Facts, offers []Offer, bypassOwn bool) Action {
 func primaryOrder(f Facts) []Action {
 	behind := f.MergeState == github.MergeStateBehind
 	order := []Action{}
+
+	// The user's own draft is theirs to mark ready for review, its next step.
+	if f.Draft && f.Mine {
+		order = append(order, ActionMarkReady)
+	}
 
 	if behind || f.MergeState == github.MergeStateDirty {
 		order = append(order, ActionRebaseBot)
