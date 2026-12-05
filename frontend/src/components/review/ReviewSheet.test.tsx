@@ -2094,6 +2094,67 @@ describe('selectedAction', () => {
   })
 })
 
+describe('ReviewSheet reading again what it shows', () => {
+  // updating is the note that the body is being read again, or null.
+  const updating = () => screen.queryByText('Updating from GitHub…')?.closest('[role="status"]') ?? null
+
+  it('dims the copy it read before while the opening read runs, saying when it was read', async () => {
+    platform.openReview.mockResolvedValue(review({ body: 'Adds a **cache**.', fetchedAt: '2026-06-15T11:46:00Z' }))
+    const answer = deferred<Review>()
+    platform.refreshReview.mockReturnValueOnce(answer.promise)
+    renderAt(<Harness />)
+
+    const shown = await screen.findByText('cache')
+
+    expect(updating()).toHaveTextContent('Updating from GitHub…showing what was read 14m ago')
+    expect(shown.closest('[aria-busy]')).toHaveAttribute('aria-busy', 'true')
+    expect(shown.closest('.refresh-dim'), 'what it shows dims').not.toBeNull()
+    const title = screen.getByRole('heading', { name: 'Add the widget cache' })
+
+    expect(title.closest('.refresh-dim'), 'the header never').toBeNull()
+
+    act(() => {
+      answer.resolve(review({ body: 'Adds a **faster cache**.' }))
+    })
+
+    const fresh = await screen.findByText('faster cache')
+
+    expect(updating(), 'the read answered').toBeNull()
+    expect(fresh.closest('[aria-busy]')).toHaveAttribute('aria-busy', 'false')
+    expect(fresh.closest('.refresh-dim')).toBeNull()
+  })
+
+  it('dims it again for a read you ask for', async () => {
+    platform.refreshReview.mockResolvedValueOnce(review({ body: 'Adds a **cache**.' }))
+    renderAt(<Harness />)
+
+    expect(await screen.findByText('cache')).toBeInTheDocument()
+    expect(updating(), 'nothing is read now').toBeNull()
+
+    const answer = deferred<Review>()
+    platform.readReviewAgain.mockReturnValueOnce(answer.promise)
+    await userEvent.click(screen.getByRole('button', { name: 'Read it from GitHub again' }))
+
+    expect(updating()).toHaveTextContent('showing what was read 1m ago')
+
+    act(() => {
+      answer.resolve(review({ body: 'Adds a **faster cache**.' }))
+    })
+
+    expect(await screen.findByText('faster cache')).toBeInTheDocument()
+    expect(updating()).toBeNull()
+  })
+
+  it('shows placeholders, never the note, before it has any copy read', () => {
+    platform.openReview.mockReturnValue(new Promise(() => undefined))
+    platform.refreshReview.mockReturnValue(new Promise(() => undefined))
+    renderAt(<Harness />)
+
+    expect(screen.getByRole('region', { name: 'Reading from GitHub' })).toBeInTheDocument()
+    expect(updating()).toBeNull()
+  })
+})
+
 describe('ReviewSheet changing a draft', () => {
   // ownDraft is the user's own draft, whose button marks it ready for review.
   const ownDraft = () =>

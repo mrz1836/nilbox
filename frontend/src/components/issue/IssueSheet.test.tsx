@@ -992,3 +992,32 @@ describe('IssueSheet', () => {
     })
   })
 })
+
+describe('IssueSheet reading again what it shows', () => {
+  // updating is the note that the body is being read again, or null.
+  const updating = () => screen.queryByText('Updating from GitHub…')?.closest('[role="status"]') ?? null
+
+  it('dims the copy it read before while it reads the issue again, saying when it was read', async () => {
+    platform.openIssue.mockResolvedValue(
+      issue({ body: 'It drops the **newline**.', fetchedAt: '2026-06-15T11:46:00Z' }),
+    )
+    const answer = deferred<ReturnType<typeof issue>>()
+    platform.refreshIssue.mockReturnValueOnce(answer.promise)
+    renderAt(<Harness />)
+
+    const shown = await screen.findByText('newline')
+
+    expect(updating()).toHaveTextContent('Updating from GitHub…showing what was read 14m ago')
+    expect(shown.closest('[aria-busy]')).toHaveAttribute('aria-busy', 'true')
+    expect(shown.closest('.refresh-dim'), 'what it shows dims').not.toBeNull()
+
+    act(() => {
+      answer.resolve(issue({ body: 'It drops the **trailing newline**.' }))
+    })
+
+    const fresh = await screen.findByText('trailing newline')
+
+    expect(updating(), 'the read answered').toBeNull()
+    expect(fresh.closest('.refresh-dim')).toBeNull()
+  })
+})

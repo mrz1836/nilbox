@@ -17,6 +17,7 @@ import {
   useTabPlaces,
   type SheetCommonProps,
 } from '../../lib/sheet'
+import { formatAgo } from '../../lib/time'
 import { commentCount, entryAnchor, quoteInto } from '../../lib/timeline'
 import { attempt } from '../../lib/call'
 import { useMutation } from '../../lib/useMutation'
@@ -46,6 +47,7 @@ import { Timeline } from '../conversation/Timeline'
 import { FixesContext } from '../card/FixChip'
 import { buttonClass } from '../controls'
 import { ErrorBanner } from '../ErrorBanner'
+import { RefreshVeil } from '../RefreshVeil'
 import { ChecklistIcon, CommentIcon, CommitIcon, DocumentIcon } from '../icons'
 import { Sheet } from '../Sheet'
 import { TabPanel, Tabs } from '../Tabs'
@@ -259,6 +261,9 @@ export function ReviewSheet({
   const mark = useNowAs((now) =>
     review === null ? 'current' : listMark(review, now, loaded.checking, loaded.error !== ''),
   )
+  // readAt is how long ago the copy the sheet shows was read from GitHub, as "14m ago", or ''
+  // for none: one built from the card alone was never read.
+  const readAt = useNowAs((now) => (review === null || review.fetchedAt === '' ? '' : formatAgo(now, review.fetchedAt)))
   const pictures = usePictures(review === null ? [] : reviewPictureLogins(review))
   // reviewers is who the reviewer picker offers, read from what the app learned, asking
   // GitHub nothing, while the user may change who the pull request asks.
@@ -667,328 +672,332 @@ export function ReviewSheet({
             loaded.reload()
           }}
         />
-        <div className="space-y-2 px-5 empty:hidden">
-          {loaded.error !== '' && <ErrorBanner>{loaded.error}</ErrorBanner>}
-          {unrequestFailedHere !== '' && (
-            <ErrorBanner
-              onClose={() => {
-                setUnrequestFailed(null)
-              }}
-            >
-              Couldn’t remove you as a reviewer: {unrequestFailedHere}
-            </ErrorBanner>
-          )}
-          {unassignFailedHere !== '' && (
-            <ErrorBanner
-              onClose={() => {
-                setUnassignFailed(null)
-              }}
-            >
-              Couldn’t unassign you: {unassignFailedHere}
-            </ErrorBanner>
-          )}
-          {(pushedHere !== '' || (review?.stale === true && !loaded.checking && review.fetchedAt !== '')) && (
-            <div className="mt-2 flex items-center gap-3 rounded-md border border-warning/60 px-3 py-2 text-sm text-warning">
-              <span className="flex-1">
-                {pushedHere === '' ? 'This pull request changed since it was read.' : pushedHere}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setPushed(null)
-                  loaded.reload()
+        {/* While a read replaces the copy read before it, the body under the header dims,
+            saying so: the placeholders before any copy speak for themselves. */}
+        <RefreshVeil refreshing={loaded.refreshing && readAt !== ''} readAt={readAt}>
+          <div className="space-y-2 px-5 empty:hidden">
+            {loaded.error !== '' && <ErrorBanner>{loaded.error}</ErrorBanner>}
+            {unrequestFailedHere !== '' && (
+              <ErrorBanner
+                onClose={() => {
+                  setUnrequestFailed(null)
                 }}
-                className={buttonClass}
               >
-                Reload
-              </button>
-            </div>
-          )}
-          {fixPass !== undefined && (
-            <FixBanner
-              pass={fixPass}
-              working={fixWorking}
-              agent={fixAgent}
-              reviewed={fixReviewed}
-              prepared={fixAction !== '' && selected === fixAction}
-              confirm={confirmPosts}
-              onShow={() => {
-                chooseTab('fix')
-              }}
-              showing={shownTab === 'fix'}
-            />
-          )}
-          {review !== null && (
-            <SinceYourReview
-              review={review}
-              onShow={() => {
-                jumpTo('commits', commitsSinceAnchor)
-              }}
-              busy={act.pending}
-              onRerequest={() => {
-                run('rerequest_review')
-              }}
-            />
-          )}
-          {review !== null && <BehindBase review={review} busy={act.pending} onRun={run} />}
-          {review !== null && (
-            <HeldRuns
-              review={review}
-              notice={approvedHere}
-              following={loaded.following}
-              error={approving ? actError : ''}
-              busy={act.pending}
-              onApprove={() => {
-                run('approve_runs')
-              }}
-              ignored={ignoring?.names}
-              onIgnore={ignoreWorkflow}
-              mark={mark}
-            />
-          )}
-          {loaded.patchError !== '' && <ErrorBanner>{loaded.patchError}</ErrorBanner>}
-        </div>
-        {/* One grid in every state, so the reading banner stays as the inbox's copy of the
+                Couldn’t remove you as a reviewer: {unrequestFailedHere}
+              </ErrorBanner>
+            )}
+            {unassignFailedHere !== '' && (
+              <ErrorBanner
+                onClose={() => {
+                  setUnassignFailed(null)
+                }}
+              >
+                Couldn’t unassign you: {unassignFailedHere}
+              </ErrorBanner>
+            )}
+            {(pushedHere !== '' || (review?.stale === true && !loaded.checking && review.fetchedAt !== '')) && (
+              <div className="mt-2 flex items-center gap-3 rounded-md border border-warning/60 px-3 py-2 text-sm text-warning">
+                <span className="flex-1">
+                  {pushedHere === '' ? 'This pull request changed since it was read.' : pushedHere}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPushed(null)
+                    loaded.reload()
+                  }}
+                  className={buttonClass}
+                >
+                  Reload
+                </button>
+              </div>
+            )}
+            {fixPass !== undefined && (
+              <FixBanner
+                pass={fixPass}
+                working={fixWorking}
+                agent={fixAgent}
+                reviewed={fixReviewed}
+                prepared={fixAction !== '' && selected === fixAction}
+                confirm={confirmPosts}
+                onShow={() => {
+                  chooseTab('fix')
+                }}
+                showing={shownTab === 'fix'}
+              />
+            )}
+            {review !== null && (
+              <SinceYourReview
+                review={review}
+                onShow={() => {
+                  jumpTo('commits', commitsSinceAnchor)
+                }}
+                busy={act.pending}
+                onRerequest={() => {
+                  run('rerequest_review')
+                }}
+              />
+            )}
+            {review !== null && <BehindBase review={review} busy={act.pending} onRun={run} />}
+            {review !== null && (
+              <HeldRuns
+                review={review}
+                notice={approvedHere}
+                following={loaded.following}
+                error={approving ? actError : ''}
+                busy={act.pending}
+                onApprove={() => {
+                  run('approve_runs')
+                }}
+                ignored={ignoring?.names}
+                onIgnore={ignoreWorkflow}
+                mark={mark}
+              />
+            )}
+            {loaded.patchError !== '' && <ErrorBanner>{loaded.patchError}</ErrorBanner>}
+          </div>
+          {/* One grid in every state, so the reading banner stays as the inbox's copy of the
             pull request arrives and its seconds run on. Before any copy, each column shows
             placeholders; with nothing read and nothing reading, only the error shows. */}
-        {(review !== null || loaded.checking || loaded.error === '') && (
-          <PicturesContext value={pictures}>
-            <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_22rem]">
-              {/* The larger column holds two tabs, each kept mounted while the other shows, so
+          {(review !== null || loaded.checking || loaded.error === '') && (
+            <PicturesContext value={pictures}>
+              <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_22rem]">
+                {/* The larger column holds two tabs, each kept mounted while the other shows, so
                   a line comment being written, the files folded, and each tab's place stay. */}
-              <section aria-label="Pull request" className="flex min-h-0 flex-col">
-                <Tabs
-                  baseId={tabsId}
-                  label="Pull request"
-                  value={shownTab}
-                  onChange={chooseTab}
-                  tabs={[
-                    {
-                      value: 'files',
-                      label: 'Files',
-                      icon: <DocumentIcon className="size-3.5" />,
-                      count: review === null ? '' : String(review.totalFiles),
-                    },
-                    {
-                      value: 'comments',
-                      label: 'Comments',
-                      icon: <CommentIcon className="size-3.5" />,
-                      count:
-                        review === null || review.fetchedAt === ''
-                          ? ''
-                          : commentCount(review.timeline.items, review.timeline.before),
-                    },
-                    {
-                      value: 'commits',
-                      label: 'Commits',
-                      icon: <CommitIcon className="size-3.5" />,
-                      count: review === null ? '' : String(review.commits),
-                    },
-                    ...(fixPass === undefined
-                      ? []
-                      : [
-                          {
-                            value: 'fix' as const,
-                            label: 'Fix',
-                            icon: <ChecklistIcon className="size-3.5" />,
-                            count:
-                              fixPass.listed && !fixPass.nothing
-                                ? `${String(fixPass.fixed)}/${String(fixPass.total)}`
-                                : '',
-                          },
-                        ]),
-                  ]}
-                  className="flex shrink-0 gap-1 border-b border-border px-4 pt-3"
-                />
-                {reading && (
-                  <div className="shrink-0 px-4 pt-4">
-                    <ReadingBanner key={id} target={target} />
-                  </div>
-                )}
-                <TabPanel baseId={tabsId} value={shownTab} className="flex min-h-0 flex-1 flex-col">
-                  <Activity mode={shownTab === 'files' ? 'visible' : 'hidden'}>
-                    <div className="grid min-h-0 flex-1 grid-cols-[14rem_minmax(0,1fr)]">
-                      <aside className="min-h-0 overflow-y-auto border-r border-border p-3">
-                        {review === null || (reading && review.files.length === 0) ? (
-                          <FileListSkeleton />
-                        ) : (
-                          <FileList review={review} viewed={draft.viewed} />
-                        )}
-                      </aside>
-                      <main ref={scroller('files')} className="min-h-0 space-y-4 overflow-y-auto p-4">
-                        {review === null ? (
-                          <>
-                            <div className="rounded-md border border-border p-3">
-                              <DescriptionSkeleton />
-                            </div>
-                            <DiffSkeleton />
-                          </>
-                        ) : (
-                          <>
-                            <Description
-                              author={review.author}
-                              openedAt={review.openedAt}
-                              editedAt={review.editedAt}
-                              body={review.body}
-                              bodyTrimmed={review.bodyTrimmed}
-                              reactions={review.reactions}
-                              url={review.url}
-                              reading={reading}
-                              read={review.fetchedAt !== ''}
-                            />
-                            {reading && review.files.length === 0 ? (
+                <section aria-label="Pull request" className="flex min-h-0 flex-col">
+                  <Tabs
+                    baseId={tabsId}
+                    label="Pull request"
+                    value={shownTab}
+                    onChange={chooseTab}
+                    tabs={[
+                      {
+                        value: 'files',
+                        label: 'Files',
+                        icon: <DocumentIcon className="size-3.5" />,
+                        count: review === null ? '' : String(review.totalFiles),
+                      },
+                      {
+                        value: 'comments',
+                        label: 'Comments',
+                        icon: <CommentIcon className="size-3.5" />,
+                        count:
+                          review === null || review.fetchedAt === ''
+                            ? ''
+                            : commentCount(review.timeline.items, review.timeline.before),
+                      },
+                      {
+                        value: 'commits',
+                        label: 'Commits',
+                        icon: <CommitIcon className="size-3.5" />,
+                        count: review === null ? '' : String(review.commits),
+                      },
+                      ...(fixPass === undefined
+                        ? []
+                        : [
+                            {
+                              value: 'fix' as const,
+                              label: 'Fix',
+                              icon: <ChecklistIcon className="size-3.5" />,
+                              count:
+                                fixPass.listed && !fixPass.nothing
+                                  ? `${String(fixPass.fixed)}/${String(fixPass.total)}`
+                                  : '',
+                            },
+                          ]),
+                    ]}
+                    className="flex shrink-0 gap-1 border-b border-border px-4 pt-3"
+                  />
+                  {reading && (
+                    <div className="shrink-0 px-4 pt-4">
+                      <ReadingBanner key={id} target={target} />
+                    </div>
+                  )}
+                  <TabPanel baseId={tabsId} value={shownTab} className="flex min-h-0 flex-1 flex-col">
+                    <Activity mode={shownTab === 'files' ? 'visible' : 'hidden'}>
+                      <div className="grid min-h-0 flex-1 grid-cols-[14rem_minmax(0,1fr)]">
+                        <aside className="min-h-0 overflow-y-auto border-r border-border p-3">
+                          {review === null || (reading && review.files.length === 0) ? (
+                            <FileListSkeleton />
+                          ) : (
+                            <FileList review={review} viewed={draft.viewed} />
+                          )}
+                        </aside>
+                        <main ref={scroller('files')} className="min-h-0 space-y-4 overflow-y-auto p-4">
+                          {review === null ? (
+                            <>
+                              <div className="rounded-md border border-border p-3">
+                                <DescriptionSkeleton />
+                              </div>
                               <DiffSkeleton />
-                            ) : (
-                              <DiffView
-                                review={review}
-                                draft={draft}
-                                onDraft={onDraft}
-                                loading={loaded.loading}
-                                onLoad={(paths) => {
-                                  void loaded.loadPatches(paths)
-                                }}
-                                reveal={reveal}
+                            </>
+                          ) : (
+                            <>
+                              <Description
+                                author={review.author}
+                                openedAt={review.openedAt}
+                                editedAt={review.editedAt}
+                                body={review.body}
+                                bodyTrimmed={review.bodyTrimmed}
+                                reactions={review.reactions}
+                                url={review.url}
+                                reading={reading}
+                                read={review.fetchedAt !== ''}
                               />
-                            )}
-                          </>
-                        )}
-                      </main>
-                    </div>
-                  </Activity>
-                  <Activity mode={shownTab === 'comments' ? 'visible' : 'hidden'}>
-                    <div ref={scroller('comments')} className="min-h-0 flex-1 overflow-y-auto p-4">
-                      {review === null || reading ? (
-                        <ConversationSkeleton />
-                      ) : (
-                        <>
-                          <div className="mx-auto mb-2 max-w-3xl empty:hidden">
-                            <ReadAge mark={mark} fetchedAt={review.fetchedAt} what="the conversation" />
-                          </div>
-                          <Timeline
-                            key={`conversation-${String(id)}`}
-                            page={review.timeline}
-                            repo={review.repo}
-                            author={review.author}
-                            lastSeenAt={loaded.lastSeenAt}
-                            onEarlier={() => {
-                              void loaded.loadEarlier()
-                            }}
-                            loadingEarlier={loaded.loadingEarlier}
-                            earlierError={loaded.earlierError}
-                            onQuote={quote}
-                            onJump={jump}
-                            order={order}
-                            onOrder={onOrder}
-                            empty={
-                              <p className="text-sm text-muted">
-                                {review.fetchedAt === '' ? 'Not read from GitHub yet.' : 'No comments yet.'}
-                              </p>
-                            }
-                          />
-                        </>
-                      )}
-                    </div>
-                  </Activity>
-                  <Activity mode={shownTab === 'commits' ? 'visible' : 'hidden'}>
-                    <div ref={scroller('commits')} className="min-h-0 flex-1 overflow-y-auto p-4">
-                      {review === null || reading ? (
-                        <ConversationSkeleton />
-                      ) : (
-                        <CommitList
-                          key={`commits-${String(id)}`}
-                          review={review}
-                          onShowPush={(entryId) => {
-                            jumpTo('comments', entryAnchor(entryId))
-                          }}
-                        />
-                      )}
-                    </div>
-                  </Activity>
-                  {fixPass !== undefined && (
-                    <Activity mode={shownTab === 'fix' ? 'visible' : 'hidden'}>
-                      <div ref={scroller('fix')} className="min-h-0 flex-1 overflow-y-auto p-4">
-                        <FixTab pass={fixPass} session={fixSession} agent={fixAgent} onUse={useAsReview} />
+                              {reading && review.files.length === 0 ? (
+                                <DiffSkeleton />
+                              ) : (
+                                <DiffView
+                                  review={review}
+                                  draft={draft}
+                                  onDraft={onDraft}
+                                  loading={loaded.loading}
+                                  onLoad={(paths) => {
+                                    void loaded.loadPatches(paths)
+                                  }}
+                                  reveal={reveal}
+                                />
+                              )}
+                            </>
+                          )}
+                        </main>
                       </div>
                     </Activity>
-                  )}
-                </TabPanel>
-              </section>
-              {review === null ? (
-                <aside className="min-h-0 border-l border-border p-4">
-                  <span aria-hidden="true" className="skeleton mb-4 block h-3.5 w-36" />
-                  <SummarySkeleton />
-                </aside>
-              ) : (
-                /* The review form sits below the scrolling summary, in no scrolling box of its
+                    <Activity mode={shownTab === 'comments' ? 'visible' : 'hidden'}>
+                      <div ref={scroller('comments')} className="min-h-0 flex-1 overflow-y-auto p-4">
+                        {review === null || reading ? (
+                          <ConversationSkeleton />
+                        ) : (
+                          <>
+                            <div className="mx-auto mb-2 max-w-3xl empty:hidden">
+                              <ReadAge mark={mark} fetchedAt={review.fetchedAt} what="the conversation" />
+                            </div>
+                            <Timeline
+                              key={`conversation-${String(id)}`}
+                              page={review.timeline}
+                              repo={review.repo}
+                              author={review.author}
+                              lastSeenAt={loaded.lastSeenAt}
+                              onEarlier={() => {
+                                void loaded.loadEarlier()
+                              }}
+                              loadingEarlier={loaded.loadingEarlier}
+                              earlierError={loaded.earlierError}
+                              onQuote={quote}
+                              onJump={jump}
+                              order={order}
+                              onOrder={onOrder}
+                              empty={
+                                <p className="text-sm text-muted">
+                                  {review.fetchedAt === '' ? 'Not read from GitHub yet.' : 'No comments yet.'}
+                                </p>
+                              }
+                            />
+                          </>
+                        )}
+                      </div>
+                    </Activity>
+                    <Activity mode={shownTab === 'commits' ? 'visible' : 'hidden'}>
+                      <div ref={scroller('commits')} className="min-h-0 flex-1 overflow-y-auto p-4">
+                        {review === null || reading ? (
+                          <ConversationSkeleton />
+                        ) : (
+                          <CommitList
+                            key={`commits-${String(id)}`}
+                            review={review}
+                            onShowPush={(entryId) => {
+                              jumpTo('comments', entryAnchor(entryId))
+                            }}
+                          />
+                        )}
+                      </div>
+                    </Activity>
+                    {fixPass !== undefined && (
+                      <Activity mode={shownTab === 'fix' ? 'visible' : 'hidden'}>
+                        <div ref={scroller('fix')} className="min-h-0 flex-1 overflow-y-auto p-4">
+                          <FixTab pass={fixPass} session={fixSession} agent={fixAgent} onUse={useAsReview} />
+                        </div>
+                      </Activity>
+                    )}
+                  </TabPanel>
+                </section>
+                {review === null ? (
+                  <aside className="min-h-0 border-l border-border p-4">
+                    <span aria-hidden="true" className="skeleton mb-4 block h-3.5 w-36" />
+                    <SummarySkeleton />
+                  </aside>
+                ) : (
+                  /* The review form sits below the scrolling summary, in no scrolling box of its
                  own, so its menus open over the diff rather than being cut off at the column's
                  edge, and its button never scrolls out of view. The work line sits in the strip
                  above, outside the scroller, so its panel isn't cut off either. */
-                <aside className="flex min-h-0 flex-col border-l border-border">
-                  {/* How close it is to merging, and the work on it, stay in view while the
+                  <aside className="flex min-h-0 flex-col border-l border-border">
+                    {/* How close it is to merging, and the work on it, stay in view while the
                     summary scrolls. */}
-                  <div className="shrink-0 space-y-1.5 border-b border-border px-4 py-3">
-                    <Readiness review={review} />
-                    <WorkLine worktree={worktree} sessions={sessions} agents={launch?.agents ?? []} itemId={id} />
-                  </div>
-                  <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-                    {reading ? (
-                      <SummarySkeleton />
-                    ) : (
-                      <ReviewSummary
+                    <div className="shrink-0 space-y-1.5 border-b border-border px-4 py-3">
+                      <Readiness review={review} />
+                      <WorkLine worktree={worktree} sessions={sessions} agents={launch?.agents ?? []} itemId={id} />
+                    </div>
+                    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+                      {reading ? (
+                        <SummarySkeleton />
+                      ) : (
+                        <ReviewSummary
+                          review={review}
+                          item={item}
+                          onFilesSettings={onFilesSettings}
+                          onShowReview={showReview}
+                          ignored={ignoring?.names}
+                          onIgnore={ignoreWorkflow}
+                          mark={mark}
+                          onRemoveMe={removeMe}
+                          onUnassignMe={unassignMe}
+                          reviewers={
+                            canEditReviewers
+                              ? {
+                                  candidates: reviewers.data,
+                                  onLearned: (learned) => {
+                                    reviewers.set(() => learned)
+                                  },
+                                  onEdit: changeReviewers,
+                                }
+                              : undefined
+                          }
+                          assignees={
+                            review.canEditAssignees
+                              ? { reads: assigneeReads, ownLock: ownAssignment, onEdit: changeAssignees }
+                              : undefined
+                          }
+                        />
+                      )}
+                      <AgentVerdict sessions={sessions} agents={launch?.agents ?? []} onUse={useAsReview} />
+                    </div>
+                    <div className="shrink-0 border-t border-border p-4">
+                      <ReviewComposer
                         review={review}
                         item={item}
-                        onFilesSettings={onFilesSettings}
-                        onShowReview={showReview}
-                        ignored={ignoring?.names}
-                        onIgnore={ignoreWorkflow}
-                        mark={mark}
-                        onRemoveMe={removeMe}
-                        onUnassignMe={unassignMe}
-                        reviewers={
-                          canEditReviewers
-                            ? {
-                                candidates: reviewers.data,
-                                onLearned: (learned) => {
-                                  reviewers.set(() => learned)
-                                },
-                                onEdit: changeReviewers,
-                              }
-                            : undefined
-                        }
-                        assignees={
-                          review.canEditAssignees
-                            ? { reads: assigneeReads, ownLock: ownAssignment, onEdit: changeAssignees }
-                            : undefined
-                        }
+                        draft={draft}
+                        onDraft={onDraft}
+                        reply={reply}
+                        selected={selected}
+                        onRun={run}
+                        busy={act.pending}
+                        error={approving ? '' : actError}
+                        launch={launch}
+                        resolution={resolution}
+                        sessions={sessions}
+                        onManageReplies={onManageReplies}
+                        onRemoveReview={removeMe}
+                        textRef={textRef}
+                        actionLabel={actionLabel}
                       />
-                    )}
-                    <AgentVerdict sessions={sessions} agents={launch?.agents ?? []} onUse={useAsReview} />
-                  </div>
-                  <div className="shrink-0 border-t border-border p-4">
-                    <ReviewComposer
-                      review={review}
-                      item={item}
-                      draft={draft}
-                      onDraft={onDraft}
-                      reply={reply}
-                      selected={selected}
-                      onRun={run}
-                      busy={act.pending}
-                      error={approving ? '' : actError}
-                      launch={launch}
-                      resolution={resolution}
-                      sessions={sessions}
-                      onManageReplies={onManageReplies}
-                      onRemoveReview={removeMe}
-                      textRef={textRef}
-                      actionLabel={actionLabel}
-                    />
-                  </div>
-                </aside>
-              )}
-            </div>
-          </PicturesContext>
-        )}
+                    </div>
+                  </aside>
+                )}
+              </div>
+            </PicturesContext>
+          )}
+        </RefreshVeil>
       </div>
       {progress !== null && (
         <ActionProgress

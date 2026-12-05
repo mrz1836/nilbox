@@ -130,7 +130,9 @@ brings at no cost, the sheet says so and offers **Reload**.
 
 Opening costs nothing: it shows what the sheet read last time, or the card. Its refresh costs 1
 GraphQL point, and none within 20 seconds of the last unless the card shows newer activity or you
-click refresh. Each write costs what the [edits table](item-menu.md) says.
+click refresh. While a read replaces the copy the sheet shows, everything under the header dims
+under **Updating from GitHub… showing what was read 14m ago**, so nothing read before passes for
+current. Each write costs what the [edits table](item-menu.md) says.
 
 ## What it keeps
 
