@@ -68,14 +68,7 @@ import { PostConfirmDialog } from '../PostConfirmDialog'
 import { MergeConfirmDialog, merges } from './MergeConfirmDialog'
 import { commentFirst, heldBack, ReviewComposer, sendsText, sentText, useReplyBody } from './ReviewComposer'
 import { ReviewHeader } from './ReviewHeader'
-import {
-  DescriptionSkeleton,
-  DiffSkeleton,
-  FileListSkeleton,
-  ReadAge,
-  ReadingBanner,
-  SummarySkeleton,
-} from './ReviewLoading'
+import { DescriptionSkeleton, DiffSkeleton, FileListSkeleton, ReadAge, SummarySkeleton } from './ReviewLoading'
 import { Readiness, ReviewSummary } from './ReviewSummary'
 import { SinceYourReview } from './SinceYourReview'
 
@@ -304,9 +297,9 @@ export function ReviewSheet({
   const actError = actedOn.id === id ? act.error : ''
   const approving = actedOn.action === 'approve_runs'
 
-  // target names the pull request while it loads, and reading reports its first read from
-  // GitHub under way: nothing the sheet would show has come from GitHub yet, so each
-  // column shows placeholders shaped like what comes.
+  // target names the pull request while it loads, in the loading note, and reading reports
+  // its first read from GitHub under way: nothing the sheet would show has come from GitHub
+  // yet, so each column shows placeholders shaped like what comes.
   const shown = review ?? item
   const target = shown === undefined ? '' : refText(shown)
   const reading = loaded.checking && (review === null || review.fetchedAt === '')
@@ -672,9 +665,9 @@ export function ReviewSheet({
             loaded.reload()
           }}
         />
-        {/* While a read replaces the copy read before it, the body under the header dims,
-            saying so: the placeholders before any copy speak for themselves. */}
-        <RefreshVeil refreshing={loaded.refreshing && readAt !== ''} readAt={readAt}>
+        {/* Whenever the sheet loads from GitHub, its first read included, the body under the
+            header dims under a note saying so, over the placeholders before any copy. */}
+        <RefreshVeil refreshing={loaded.refreshing} readAt={readAt} target={target} noun="the pull request">
           <div className="space-y-2 px-5 empty:hidden">
             {loaded.error !== '' && <ErrorBanner>{loaded.error}</ErrorBanner>}
             {unrequestFailedHere !== '' && (
@@ -756,9 +749,9 @@ export function ReviewSheet({
             )}
             {loaded.patchError !== '' && <ErrorBanner>{loaded.patchError}</ErrorBanner>}
           </div>
-          {/* One grid in every state, so the reading banner stays as the inbox's copy of the
-            pull request arrives and its seconds run on. Before any copy, each column shows
-            placeholders; with nothing read and nothing reading, only the error shows. */}
+          {/* One grid in every state, so each column's placeholders give way in place as the
+            inbox's copy of the pull request, then GitHub's, arrives. With nothing read and
+            nothing reading, only the error shows. */}
           {(review !== null || loaded.checking || loaded.error === '') && (
             <PicturesContext value={pictures}>
               <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_22rem]">
@@ -808,11 +801,6 @@ export function ReviewSheet({
                     ]}
                     className="flex shrink-0 gap-1 border-b border-border px-4 pt-3"
                   />
-                  {reading && (
-                    <div className="shrink-0 px-4 pt-4">
-                      <ReadingBanner key={id} target={target} />
-                    </div>
-                  )}
                   <TabPanel baseId={tabsId} value={shownTab} className="flex min-h-0 flex-1 flex-col">
                     <Activity mode={shownTab === 'files' ? 'visible' : 'hidden'}>
                       <div className="grid min-h-0 flex-1 grid-cols-[14rem_minmax(0,1fr)]">

@@ -1,10 +1,5 @@
-import type { ReactNode } from 'react'
-
 import { capitalize, formatAgo } from '../../lib/time'
 import type { ListMark } from '../../lib/useReview'
-import type { ItemKind } from '../../platform'
-import { GitHubReading } from '../GitHubReading'
-import { IssueIcon, PullRequestIcon } from '../icons'
 import { RelativeTime } from '../RelativeTime'
 
 export interface ReadAgeProps {
@@ -43,48 +38,6 @@ export function ReadAge({ mark, fetchedAt, what }: ReadAgeProps) {
 // sweep staggers a placeholder's highlight by its place, so the sweep travels down them.
 function sweep(i: number): { animationDelay: string } {
   return { animationDelay: `${String(i * 90)}ms` }
-}
-
-// Reading is how the banner speaks of an item of one kind: its icon, what it calls it
-// while nothing names it, and the parts its first read from GitHub brings.
-interface Reading {
-  icon: ReactNode
-  noun: string
-  coming: readonly string[]
-}
-
-const readings: Readonly<Record<ItemKind, Reading>> = {
-  pr: {
-    icon: <PullRequestIcon className="size-4 text-accent" />,
-    noun: 'the pull request',
-    coming: ['Description', 'Changed files', 'Checks', 'Comments'],
-  },
-  issue: {
-    icon: <IssueIcon className="size-4 text-accent" />,
-    noun: 'the issue',
-    coming: ['Description', 'Comments', 'Linked pull requests', 'Projects'],
-  },
-}
-
-export interface ReadingBannerProps {
-  // target names the item, as in "acme-org/api#212", or is '' when nothing names it yet.
-  target: string
-  // kind is what the item is: a pull request, by default, or an issue.
-  kind?: ItemKind
-}
-
-// ReadingBanner says the sheet is reading an item from GitHub for the first time, and what
-// that read brings (see GitHubReading).
-export function ReadingBanner({ target, kind = 'pr' }: ReadingBannerProps) {
-  const { icon, noun, coming } = readings[kind]
-
-  return (
-    <GitHubReading
-      icon={icon}
-      heading={<>Reading {target === '' ? noun : <span className="font-mono">{target}</span>} from GitHub…</>}
-      coming={coming}
-    />
-  )
 }
 
 // fileRows are the widths of the placeholder file names, varied so they read as a list.

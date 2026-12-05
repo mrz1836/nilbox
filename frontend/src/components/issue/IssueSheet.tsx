@@ -45,7 +45,7 @@ import { ChecklistIcon, CommentIcon } from '../icons'
 import { RelativeTime } from '../RelativeTime'
 import { ActionProgress } from '../review/ActionProgress'
 import { AgentVerdict } from '../review/AgentVerdict'
-import { DescriptionSkeleton, ReadingBanner, SubIssuesSkeleton, SummarySkeleton } from '../review/ReviewLoading'
+import { DescriptionSkeleton, SubIssuesSkeleton, SummarySkeleton } from '../review/ReviewLoading'
 import { Sheet } from '../Sheet'
 import { TabPanel, Tabs, type TabItem } from '../Tabs'
 import { WorkLine } from '../WorkLine'
@@ -380,9 +380,9 @@ export function IssueSheet({
           }}
           onClose={close}
         />
-        {/* While a read replaces the copy read before it, the body under the header dims,
-            saying so: the placeholders before any copy speak for themselves. */}
-        <RefreshVeil refreshing={loaded.refreshing && readAt !== ''} readAt={readAt}>
+        {/* Whenever the sheet loads from GitHub, its first read included, the body under the
+            header dims under a note saying so, over the placeholders before any copy. */}
+        <RefreshVeil refreshing={loaded.refreshing} readAt={readAt} target={target} noun="the issue">
           <div className="space-y-2 px-5 empty:hidden">
             {loaded.error !== '' && <ErrorBanner>{loaded.error}</ErrorBanner>}
             {(noticeHere !== '' || changed) && (
@@ -403,9 +403,9 @@ export function IssueSheet({
               </div>
             )}
           </div>
-          {/* One grid in every state, so the reading banner stays as the inbox's copy of the
-            issue arrives. Before any copy, each column shows placeholders; with nothing read
-            and nothing reading, only the error shows. */}
+          {/* One grid in every state, so each column's placeholders give way in place as the
+            inbox's copy of the issue, then GitHub's, arrives. With nothing read and nothing
+            reading, only the error shows. */}
           {(issue !== null || loaded.checking || loaded.error === '') && (
             <PicturesContext value={pictures}>
               <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_22rem]">
@@ -420,11 +420,6 @@ export function IssueSheet({
                     tabs={issueTabs(issue, counts)}
                     className="flex shrink-0 gap-1 border-b border-border px-4 pt-3"
                   />
-                  {reading && (
-                    <div className="shrink-0 px-4 pt-4">
-                      <ReadingBanner key={`reading-${String(id)}`} target={target} kind="issue" />
-                    </div>
-                  )}
                   <TabPanel baseId={tabsId} value={tab} className="flex min-h-0 flex-1 flex-col">
                     <Activity mode={tab === 'conversation' ? 'visible' : 'hidden'}>
                       <main ref={scroller('conversation')} className="min-h-0 flex-1 overflow-y-auto p-4">

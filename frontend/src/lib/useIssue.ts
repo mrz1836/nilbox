@@ -12,9 +12,9 @@ export interface IssueState {
   // issue is the issue as last read, its conversation joined to the earlier pages read
   // since, or null until the first read answers.
   issue: Issue | null
-  // checking reports a read from GitHub under way, and refreshing one that replaces a copy
-  // read before it, which the sheet dims meanwhile: every read of the issue's, its opening
-  // read or one the user asked for.
+  // checking reports a read from GitHub under way, and refreshing the sheet loading from
+  // GitHub, which it dims meanwhile (RefreshVeil): every read of the issue's, its first,
+  // its opening read, or one the user asked for.
   checking: boolean
   refreshing: boolean
   // error is why the last read failed, or ''.

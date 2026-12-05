@@ -30,9 +30,11 @@ export interface ReviewState extends Omit<TimelineState, 'timeline'> {
   // review is the pull request as last read, its conversation joined to the earlier pages
   // read since, or null until the first read answers.
   review: Review | null
-  // checking reports a read from GitHub under way, and refreshing one that replaces a copy
-  // read before it, which the sheet dims meanwhile: the opening read, one the user asked
-  // for, and one as the window comes back after a while (Round.dims).
+  // checking reports a read from GitHub under way, and refreshing the sheet loading from
+  // GitHub, which it dims meanwhile (RefreshVeil): any read under way, its first included,
+  // and the waits between the reads it makes again of its own accord, while it follows held
+  // runs it approved, or GitHub works out whether the pull request can merge. A rebuild asks
+  // GitHub nothing, so it is neither.
   checking: boolean
   refreshing: boolean
   // error is why the last read failed, or ''.
@@ -185,11 +187,6 @@ interface Round {
   n: number
   force: boolean
   rebuild: boolean
-  // dims marks a read that replaces a copy the sheet shows as no longer to be trusted, which
-  // the sheet dims until it answers (ReviewState.refreshing): its opening read, one the user
-  // asked for, and one as the window comes back after a while. A read the card or a follow
-  // asked for, while the user reads the sheet, leaves it as it is.
-  dims: boolean
 }
 
 // cardKey is what of the pull request's inbox card, as one value, changes whenever the inbox
@@ -212,13 +209,13 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
   // round counts the reads asked for after the first, for one pull request. Stepping to
   // another pull request starts its rounds afresh, so a reload asked for on one never forces
   // the reads of the next.
-  const [round, setRound] = useState<Round>({ id, n: 0, force: false, rebuild: false, dims: true })
+  const [round, setRound] = useState<Round>({ id, n: 0, force: false, rebuild: false })
   // built is the settings and the card the sheet of the pull request was last asked for with.
   const key = JSON.stringify([settingsKey, card])
   const [built, setBuilt] = useState({ id, key })
 
   if (round.id !== id) {
-    setRound({ id, n: 0, force: false, rebuild: false, dims: true })
+    setRound({ id, n: 0, force: false, rebuild: false })
   }
 
   if (built.id !== id) {
@@ -237,7 +234,7 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
   // However often the card changed while it ran, the sheet is built again once.
   if (built.id === id && built.key !== key && !refreshed.pending) {
     setBuilt({ id, key })
-    setRound((r) => ({ id, n: r.id === id ? r.n + 1 : 0, force: false, rebuild: true, dims: false }))
+    setRound((r) => ({ id, n: r.id === id ? r.n + 1 : 0, force: false, rebuild: true }))
   }
   const [patches, setPatches] = useState(noPatches)
   const [loading, setLoading] = useState<ReadonlySet<string>>(new Set())
@@ -258,6 +255,8 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
   const tries = retries.id === id ? retries.count : 0
   const unsure =
     !refreshed.pending && fresh !== undefined && fresh.state === 'OPEN' && fresh.readiness.state === 'unknown'
+  // retrying reports a read again GitHub's unsure answer has the sheet wait for.
+  const retrying = unsure && tries < unknownRetries
 
   // follows is how many reads after an approval of this pull request's runs have run, or -1
   // without one. It ends once a read answers that the runs started, or the last read
@@ -276,7 +275,7 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
 
     const timer = setTimeout(() => {
       setFollow({ id, count: follows + 1, held })
-      setRound((r) => ({ id, n: r.n + 1, force: true, rebuild: false, dims: false }))
+      setRound((r) => ({ id, n: r.n + 1, force: true, rebuild: false }))
     }, approvalWait)
 
     return () => {
@@ -285,19 +284,19 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
   }, [waitsAgain, follows, held, id])
 
   useEffect(() => {
-    if (!unsure || tries >= unknownRetries) {
+    if (!retrying) {
       return
     }
 
     const timer = setTimeout(() => {
       setRetries({ id, count: tries + 1 })
-      setRound((r) => ({ id, n: r.n + 1, force: false, rebuild: false, dims: false }))
+      setRound((r) => ({ id, n: r.n + 1, force: false, rebuild: false }))
     }, unknownWait)
 
     return () => {
       clearTimeout(timer)
     }
-  }, [unsure, tries, id])
+  }, [retrying, tries, id])
 
   // A rebuild that finds the card's checks, held runs, or head moved since the sheet's last
   // read asks GitHub once (Refresh), readFloor after that read at the soonest, and not while
@@ -316,7 +315,7 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
     const last = Date.parse(lastRead)
     const wait = Number.isNaN(last) ? 0 : Math.max(0, last + readFloor - clock.read().getTime())
     const timer = setTimeout(() => {
-      setRound((r) => ({ id, n: r.n + 1, force: false, rebuild: false, dims: false }))
+      setRound((r) => ({ id, n: r.n + 1, force: false, rebuild: false }))
     }, wait)
 
     return () => {
@@ -335,7 +334,7 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
       return
     }
 
-    setRound((r) => ({ id, n: r.id === id ? r.n + 1 : 0, force: false, rebuild: false, dims: true }))
+    setRound((r) => ({ id, n: r.id === id ? r.n + 1 : 0, force: false, rebuild: false }))
   })
 
   useEffect(() => {
@@ -358,19 +357,19 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
     earlierError: conversation.earlierError,
     // A rebuild asks GitHub nothing, so the sheet says nothing of reading.
     checking: refreshed.pending && !rebuild,
-    refreshing: refreshed.pending && !rebuild && (fresh === undefined || (round.id === id && round.dims)),
+    refreshing: (refreshed.pending && !rebuild) || following || retrying,
     error: refreshed.error === '' ? opened.error : refreshed.error,
     reload: () => {
       // A read the user asked for ends a follow of approved runs: they read it themselves.
       setFollow(null)
-      setRound((r) => ({ id, n: r.n + 1, force: true, rebuild: false, dims: true }))
+      setRound((r) => ({ id, n: r.n + 1, force: true, rebuild: false }))
     },
     rebuild: () => {
-      setRound((r) => ({ id, n: r.id === id ? r.n + 1 : 0, force: false, rebuild: true, dims: false }))
+      setRound((r) => ({ id, n: r.id === id ? r.n + 1 : 0, force: false, rebuild: true }))
     },
     followRuns: (heldNow) => {
       setFollow({ id, count: 0, held: heldNow })
-      setRound((r) => ({ id, n: r.n + 1, force: true, rebuild: false, dims: false }))
+      setRound((r) => ({ id, n: r.n + 1, force: true, rebuild: false }))
     },
     following,
     loading,

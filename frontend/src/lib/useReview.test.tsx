@@ -72,6 +72,8 @@ describe('useReview', () => {
 
     await settle()
     expect(platform.refreshReview).toHaveBeenCalledTimes(1)
+    expect(result.current.checking, 'no read under way').toBe(false)
+    expect(result.current.refreshing, 'the sheet waits to read again, so it stays loading').toBe(true)
 
     for (let n = 2; n <= 1 + unknownRetries; n++) {
       await wait(unknownWait)
@@ -81,6 +83,7 @@ describe('useReview', () => {
     await wait(10 * unknownWait)
     expect(platform.refreshReview).toHaveBeenCalledTimes(1 + unknownRetries)
     expect(result.current.review?.readiness.state).toBe('unknown')
+    expect(result.current.refreshing, 'the last read answered, and none follows').toBe(false)
   })
 
   it('stops reading again once GitHub knows', async () => {
@@ -116,6 +119,7 @@ describe('useReview', () => {
 
     await settle()
     expect(result.current.following).toBe(false)
+    expect(result.current.refreshing).toBe(false)
 
     act(() => {
       result.current.followRuns(1)
@@ -124,12 +128,15 @@ describe('useReview', () => {
     await settle()
     expect(platform.readReviewAgain).toHaveBeenCalledTimes(1)
     expect(result.current.following).toBe(true)
+    expect(result.current.checking, 'between two reads').toBe(false)
+    expect(result.current.refreshing, 'the follow keeps the sheet loading between its reads').toBe(true)
 
     await wait(approvalWait)
     expect(platform.readReviewAgain).toHaveBeenCalledTimes(2)
     await wait(approvalWait)
     expect(platform.readReviewAgain).toHaveBeenCalledTimes(3)
     expect(result.current.following).toBe(false)
+    expect(result.current.refreshing, 'the checks came, so the follow ended').toBe(false)
     expect(result.current.review?.checks[0]?.state).toBe('QUEUED')
 
     await wait(10 * approvalWait)
@@ -344,9 +351,10 @@ describe('useReview', () => {
       expect(result.current.review?.moved).toBe(false)
     })
 
-    it('reads what the card moved quietly, never dimming what the sheet shows', async () => {
+    it('dims the sheet for a read the card asks for too, never for the rebuild alone', async () => {
       const answer = deferred<ReturnType<typeof review>>()
-      platform.rebuildReview.mockResolvedValueOnce(moved).mockResolvedValue(still)
+      const rebuilt = deferred<ReturnType<typeof review>>()
+      platform.rebuildReview.mockReturnValueOnce(rebuilt.promise).mockResolvedValue(still)
       const { result, rerender } = await open()
 
       expect(result.current.refreshing, 'the opening read answered').toBe(false)
@@ -354,15 +362,24 @@ describe('useReview', () => {
       platform.refreshReview.mockReturnValueOnce(answer.promise)
       rerender({ card: 'b' })
       await settle()
+      expect(platform.rebuildReview).toHaveBeenCalledOnce()
+      expect(result.current.refreshing, 'a rebuild asks GitHub nothing').toBe(false)
+
+      await act(async () => {
+        rebuilt.resolve(moved)
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      await settle()
       expect(platform.refreshReview).toHaveBeenCalledTimes(2)
       expect(result.current.checking, 'a read under way').toBe(true)
-      expect(result.current.refreshing, 'the card asked for it while the user reads the sheet').toBe(false)
+      expect(result.current.refreshing, 'the sheet loads from GitHub, whoever asked').toBe(true)
 
       await act(async () => {
         answer.resolve(review())
         await vi.advanceTimersByTimeAsync(0)
       })
       expect(result.current.checking).toBe(false)
+      expect(result.current.refreshing).toBe(false)
     })
 
     it('reads once more at most for however many card changes came during a read', async () => {

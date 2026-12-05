@@ -111,6 +111,12 @@ function scrollLog(): string[] {
   return log
 }
 
+// loadingNote is the note the sheet shows over its dimmed body while it loads from GitHub,
+// "Reading … from GitHub…" before any read and "Updating from GitHub…" after, or null.
+function loadingNote() {
+  return screen.queryByText(/from GitHub…/)?.closest('[role="status"]') ?? null
+}
+
 // sheet is the review sheet's dialog.
 function sheet() {
   return screen.getByRole('dialog', { name: 'Add the widget cache' })
@@ -178,25 +184,19 @@ describe('ReviewSheet', () => {
     platform.refreshReview.mockReturnValue(new Promise(() => undefined))
     const { unmount } = renderAt(<Harness />)
 
-    // Nothing to show yet: the banner names the pull request and what its read brings.
-    const reading = screen.getByRole('region', { name: 'Reading from GitHub' })
-    expect(reading).toHaveTextContent('Reading acme-org/example-repo#7 from GitHub…')
-    expect(
-      within(within(reading).getByRole('list', { name: 'Coming from GitHub' }))
-        .getAllByRole('listitem')
-        .map((part) => part.textContent),
-    ).toEqual(['Description', 'Changed files', 'Checks', 'Comments'])
+    // Nothing to show yet: placeholders, dimmed under a note that names the pull request.
+    expect(loadingNote()).toHaveTextContent('Reading acme-org/example-repo#7 from GitHub…')
+    expect(document.querySelector('.skeleton')?.closest('.refresh-dim'), 'the placeholders dim').not.toBeNull()
     expect(screen.getByText('Checking GitHub…')).toBeInTheDocument()
     unmount()
 
-    // The inbox's copy shows while the first read runs, with the banner, and placeholders
+    // The inbox's copy shows while the first read runs, under the note, and placeholders
     // where the files, the description, and the summary come.
     platform.openReview.mockResolvedValue(review({ body: '', fetchedAt: '', files: [] }))
     platform.refreshReview.mockReturnValue(new Promise(() => undefined))
     const { unmount: unmountStub } = renderAt(<Harness />)
-    expect(await screen.findByRole('region', { name: 'Reading from GitHub' })).toHaveTextContent(
-      'Reading acme-org/example-repo#7 from GitHub…',
-    )
+    expect(await screen.findByRole('article', { name: 'Description' })).toBeInTheDocument()
+    expect(loadingNote()).toHaveTextContent('Reading acme-org/example-repo#7 from GitHub…')
     // Its header names who opened it; its text is a placeholder until the read answers.
     expect(screen.getByRole('article', { name: 'Description' })).not.toHaveTextContent(/description|GitHub/)
     expect(screen.queryByRole('navigation', { name: 'Files' })).not.toBeInTheDocument()
@@ -212,20 +212,41 @@ describe('ReviewSheet', () => {
     expect(screen.getByRole('navigation', { name: 'Files' })).toBeInTheDocument()
   })
 
-  it('keeps one reading banner, counting on, as the inbox’s copy arrives mid-read', async () => {
+  it('keeps one loading note, counting on, as the inbox’s copy arrives mid-read', async () => {
     const opened = deferred<ReturnType<typeof review>>()
     platform.openReview.mockReturnValue(opened.promise)
     platform.refreshReview.mockReturnValue(new Promise(() => undefined))
     renderAt(<Harness />)
 
-    const banner = screen.getByRole('region', { name: 'Reading from GitHub' })
+    const note = loadingNote()
+    expect(note).not.toBeNull()
 
     act(() => {
       opened.resolve(review({ body: '', fetchedAt: '', files: [] }))
     })
 
     expect(await screen.findByRole('article', { name: 'Description' })).toBeInTheDocument()
-    expect(banner).toBeInTheDocument()
+    expect(loadingNote(), 'the same note, never shown afresh').toBe(note)
+  })
+
+  it('dims what the card shows of a pull request never read, naming it, until the first read answers', async () => {
+    platform.openReview.mockResolvedValue(review({ body: '', fetchedAt: '', files: [] }))
+    const answer = deferred<Review>()
+    platform.refreshReview.mockReturnValueOnce(answer.promise)
+    renderAt(<Harness />)
+
+    const description = await screen.findByRole('article', { name: 'Description' })
+    expect(loadingNote()).toHaveTextContent('Reading acme-org/example-repo#7 from GitHub…')
+    expect(description.closest('.refresh-dim'), 'what the card shows dims').not.toBeNull()
+    expect(description.closest('[aria-busy]')).toHaveAttribute('aria-busy', 'true')
+
+    act(() => {
+      answer.resolve(review({ body: 'Adds a **cache**.' }))
+    })
+
+    const read = await screen.findByText('cache')
+    expect(loadingNote(), 'the read answered').toBeNull()
+    expect(read.closest('.refresh-dim')).toBeNull()
   })
 
   it('shows placeholders while a read runs, even with the last pull request’s error showing', async () => {
@@ -234,7 +255,7 @@ describe('ReviewSheet', () => {
     renderAt(<Harness />)
 
     expect(await screen.findByRole('alert')).toHaveTextContent('the database is busy')
-    expect(screen.getByRole('region', { name: 'Reading from GitHub' })).toBeInTheDocument()
+    expect(loadingNote()).toHaveTextContent('Reading acme-org/example-repo#7 from GitHub…')
   })
 
   it('says a pull request GitHub never answered for has not been read', async () => {
@@ -1649,6 +1670,8 @@ describe('ReviewSheet with workflow runs held for approval', () => {
     await waitFor(() => {
       expect(platform.readReviewAgain).toHaveBeenCalledOnce()
     })
+    // Between its reads, while it follows the runs, the sheet stays dimmed under the note.
+    expect(loadingNote()).toHaveTextContent('Updating from GitHub…')
 
     act(() => {
       vi.advanceTimersByTime(approvalWait)
@@ -1660,6 +1683,7 @@ describe('ReviewSheet with workflow runs held for approval', () => {
       )
     })
     expect(platform.readReviewAgain).toHaveBeenCalledTimes(2)
+    expect(loadingNote(), 'their checks started, so the follow ended').toBeNull()
     expect(within(bar).queryByRole('button', { name: 'Approve workflows to run' })).not.toBeInTheDocument()
 
     act(() => {
@@ -2145,13 +2169,15 @@ describe('ReviewSheet reading again what it shows', () => {
     expect(updating()).toBeNull()
   })
 
-  it('shows placeholders, never the note, before it has any copy read', () => {
+  it('dims its placeholders too, before it has any copy, under a note that names the pull request', () => {
     platform.openReview.mockReturnValue(new Promise(() => undefined))
     platform.refreshReview.mockReturnValue(new Promise(() => undefined))
     renderAt(<Harness />)
 
-    expect(screen.getByRole('region', { name: 'Reading from GitHub' })).toBeInTheDocument()
-    expect(updating()).toBeNull()
+    expect(loadingNote()).toHaveTextContent('Reading acme-org/example-repo#7 from GitHub…')
+    expect(updating(), 'nothing was read to be updated').toBeNull()
+    expect(document.querySelector('.skeleton')?.closest('.refresh-dim')).not.toBeNull()
+    expect(screen.queryByRole('region', { name: 'Reading from GitHub' }), 'one loading look, never two').toBeNull()
   })
 })
 
