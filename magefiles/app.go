@@ -199,9 +199,12 @@ func desktopTagSets() []string {
 // Dev runs the desktop app against the frontend dev server, with hot reload, and stops
 // the dev server when the app exits. With fresh=true it runs on a fresh sandbox data
 // folder, as app:fresh opens, so the first-run setup shows: for building the setup itself.
+// With inbox=, alerts=, or repos= too, the sandbox runs on sample data, offline, as
+// app:fresh's does.
 //
 //	magex app:dev
 //	magex app:dev fresh=true
+//	magex app:dev fresh=true inbox=300 alerts=500
 func (App) Dev() error {
 	r := hostRunner()
 
@@ -272,9 +275,19 @@ func (r runner) runDev(ctx context.Context, appArgs []string) error {
 
 // devAppArgs are the arguments app:dev passes the app: none, or, with fresh, --data-dir
 // naming a fresh sandbox data folder, made as app:fresh makes one from the user's data,
-// which resolve finds.
+// which resolve finds, on the sample sizes the target was given, if any. Sizes without
+// fresh are refused: the user's own data never runs on samples.
 func (r runner) devAppArgs(fresh bool, resolve func() (appdata.Paths, error)) ([]string, error) {
+	samples, err := r.sampleSizes()
+	if err != nil {
+		return nil, err
+	}
+
 	if !fresh {
+		if samples != nil {
+			return nil, errSamplesNeedFresh
+		}
+
 		return nil, nil
 	}
 
@@ -288,7 +301,12 @@ func (r runner) devAppArgs(fresh bool, resolve func() (appdata.Paths, error)) ([
 		return nil, err
 	}
 
+	if err = writeSamples(dir, samples); err != nil {
+		return nil, err
+	}
+
 	r.say("Running on fresh data in " + dir + "; your own data is untouched.")
+	r.sayOnSamples(samples)
 
 	return []string{appdata.DataDirFlag + "=" + dir}, nil
 }

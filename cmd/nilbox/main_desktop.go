@@ -248,7 +248,7 @@ func assemble(l launch) (*application.App, *desktop.Shell, error) {
 	banners := newBanners(l.logger, relay)
 	logger := l.logger
 
-	c, err := core.Bootstrap(context.Background(), core.Options{
+	coreOpts := core.Options{
 		Paths:   l.paths,
 		Home:    l.home,
 		Version: version,
@@ -264,7 +264,13 @@ func assemble(l launch) (*application.App, *desktop.Shell, error) {
 		UpdateFeed: updateFeed,
 		UpdateKey:  updateKey,
 		Bundle:     update.BundleOf(executable()),
-	})
+	}
+
+	// A build from source on a sandbox made with sample sizes runs on sample data, offline;
+	// any other build's devKit leaves the options as they are.
+	l.dev.sampleMode(l, &coreOpts)
+
+	c, err := core.Bootstrap(context.Background(), coreOpts)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -352,7 +358,7 @@ func assemble(l launch) (*application.App, *desktop.Shell, error) {
 
 	app := application.New(opts)
 	ui.attach(app, shell)
-	l.dev.start(app, l, c.Security)
+	l.dev.start(app, l, c)
 	attachInstaller(app, c.UpdateEngine, logger)
 	attachMover(c.UpdateEngine, shell)
 

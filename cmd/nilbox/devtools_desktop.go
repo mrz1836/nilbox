@@ -14,9 +14,9 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"github.com/mrz1836/nilbox/internal/core"
 	"github.com/mrz1836/nilbox/internal/devtools"
 	"github.com/mrz1836/nilbox/internal/event"
-	"github.com/mrz1836/nilbox/internal/secalerts"
 	"github.com/mrz1836/nilbox/internal/store"
 )
 
@@ -52,6 +52,10 @@ type devKit struct {
 	// samples are the Security tab's sample alerts, which magex inspect:security puts in
 	// and takes out, nil until the inspector starts.
 	samples *devtools.SecuritySamples
+
+	// sizes are the sample data's sizes a sandbox runs on (devtools.ReadSampleSizes), which
+	// start puts the Security tab's sample alerts in at; nil on any other data.
+	sizes *devtools.SampleSizes
 
 	// cancel stops the server, and done closes once it has stopped; both nil until it
 	// starts.
@@ -97,13 +101,51 @@ func (k *devKit) configure(opts *application.Options) {
 	}
 }
 
+// sampleMode has a build from source on a sandbox that magex app:fresh, or app:dev fresh=true,
+// opened with sample sizes run on sample data, offline (opts.Samples): the inbox reads
+// devtools.InboxSamples with a token of their own, the pictures are made up, and every other
+// request to GitHub is refused; start then stands the Security tab's sample alerts in. Every
+// start reads the sizes again, so the app stays on the samples when it opens again on the
+// sandbox. The user's own data, and a sandbox without sizes, run as they would; sizes that
+// can't be read are logged, and leave the sandbox so.
+func (k *devKit) sampleMode(l launch, opts *core.Options) {
+	if l.sandbox == "" {
+		return
+	}
+
+	sizes, ok, err := devtools.ReadSampleSizes(l.paths.Root)
+	if err != nil {
+		l.logger.Warn("the sandbox's sample sizes can't be read, so it runs on GitHub", "error", err)
+
+		return
+	}
+
+	if !ok {
+		return
+	}
+
+	box, err := devtools.NewInboxSamples(sizes.Inbox, time.Now)
+	if err != nil {
+		l.logger.Warn("the sample inbox can't be made, so the sandbox runs on GitHub", "error", err)
+
+		return
+	}
+
+	opts.Samples = &core.Samples{Inbox: box, Tokens: devtools.SampleTokens{}, Pictures: devtools.SamplePictures{}}
+	k.sizes = &sizes
+
+	l.logger.Info("the app runs on sample data, sending nothing to GitHub",
+		"inbox", sizes.Inbox, "alerts", sizes.Alerts, "repos", sizes.Repos)
+}
+
 // start reads back the notes the user left and their choice of whether pointing may
 // start, kept in the inspector's folder in the data directory, runs the agent in the main
 // window's page on every load, and answers the inspector's clients on the socket in the
-// data directory until stop, standing the Security tab's sample alerts in for security's
-// own when asked. A socket it can't listen on, such as one another running copy answers
-// on, leaves the inspector off, which it logs.
-func (k *devKit) start(app *application.App, l launch, security *secalerts.Service) {
+// data directory until stop, standing the Security tab's sample alerts in for the core's
+// own when asked, and at once on sample data (putSamplesIn). A socket it can't listen on,
+// such as one another running copy answers on, leaves the inspector off, which it logs, and
+// the Security tab without its samples.
+func (k *devKit) start(app *application.App, l launch, c *core.Core) {
 	if err := k.page.Open(devtools.InspectorDir(l.paths.Root), l.logger); err != nil {
 		l.logger.Warn("the inspector couldn't read back all it keeps", "error", err)
 	}
@@ -131,7 +173,7 @@ func (k *devKit) start(app *application.App, l launch, security *secalerts.Servi
 		return
 	}
 
-	k.samples = devtools.NewSecuritySamples(security, devtools.InspectorDir(l.paths.Root), time.Now)
+	k.samples = devtools.NewSecuritySamples(c.Security, devtools.InspectorDir(l.paths.Root), time.Now)
 	server := devtools.NewServer(devtools.Config{
 		Logs:     k.logs,
 		Events:   k.events,
@@ -153,6 +195,57 @@ func (k *devKit) start(app *application.App, l launch, security *secalerts.Servi
 	}()
 
 	l.logger.Info("the inspector listens; magex inspect:status talks to it", "socket", socket)
+
+	if k.sizes != nil {
+		k.putSamplesIn(context.Background(), l, c)
+	}
+}
+
+// putSamplesIn stands the Security tab's sample alerts in at the sandbox's sizes, then turns
+// Security alerts (beta) on, reads them with it on, and finishes the first-run setup, so the
+// window opens on the samples, the inbox and the Security tab both. It runs before the app
+// does, before any sweep can: the samples go in first and the switch only once they are, so
+// no sweep ever reads the sandbox's own repositories, and the setup is finished before the
+// window reads it, which it does once, as it opens.
+func (k *devKit) putSamplesIn(ctx context.Context, l launch, c *core.Core) {
+	state, err := k.samples.Set(ctx, true, k.sizes.Security())
+	if err != nil {
+		l.logger.Warn("the Security tab's sample alerts couldn't go in", "error", err)
+
+		return
+	}
+
+	// The samples went in with two reads, which read nothing while the switch was off.
+	if !state.Enabled && !switchSamplesOn(ctx, l, c) {
+		return
+	}
+
+	setup, err := c.Setup.State(ctx)
+	if err == nil && !setup.Done {
+		_, err = c.Setup.Finish(ctx)
+	}
+
+	if err != nil {
+		l.logger.Warn("the first-run setup couldn't be finished for the samples", "error", err)
+	}
+}
+
+// switchSamplesOn turns Security alerts (beta) on, once the samples are in, and reads them
+// twice, as they went in, now that a read reads them. It reports whether the switch is on.
+func switchSamplesOn(ctx context.Context, l launch, c *core.Core) bool {
+	if _, err := c.Settings.SetSecurityEnabled(ctx, true); err != nil {
+		l.logger.Warn("Security alerts (beta) couldn't be turned on for the samples", "error", err)
+
+		return false
+	}
+
+	for range 2 {
+		if _, err := c.Security.CheckNow(ctx); err != nil {
+			l.logger.Warn("the Security tab's sample alerts couldn't be read", "error", err)
+		}
+	}
+
+	return true
 }
 
 // menu adds the inspector's item to the menu bar's menu, while the user lets pointing

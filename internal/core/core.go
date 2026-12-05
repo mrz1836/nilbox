@@ -150,6 +150,13 @@ type Options struct {
 	// Bundle is the running app's bundle, as the desktop bootstrap finds it, or "" outside
 	// one: an update is staged beside it, and the start cleans up what one leaves there.
 	Bundle string
+
+	// Samples, when set, has the app run on sample data, offline: the inbox reads their
+	// made-up GitHub with a token of their own, the pictures come from them, and the GitHub
+	// client every other service shares refuses every request before it leaves the machine
+	// (githubSources). Only a build from source's inspector sets it (internal/repoguard
+	// checks that no release can); nil in every other run.
+	Samples *Samples
 }
 
 // Core is the assembled app: the database and every service.
@@ -582,6 +589,9 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// in a lane of its own, the notification writes of its chore lane.
 	client.Writes = tracker
 	client.Chores = tracker
+	// On sample data the inbox and the pictures read the samples, and the client refuses
+	// every request.
+	inboxGitHub, inboxTokens, pictureSource := githubSources(opts, client, tokens)
 	workLog := worklog.New(pool, opts.Clock)
 
 	notices := notify.Config{
@@ -630,8 +640,8 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 
 	inboxSvc := inbox.NewService(inbox.Config{
 		Pool:     pool,
-		Tokens:   tokens,
-		Client:   client,
+		Tokens:   inboxTokens,
+		Client:   inboxGitHub,
 		Clock:    opts.Clock,
 		Events:   pushesOnInbox{sink: engineOnInbox{sink: opts.Events, engine: engine}, pushes: pushes},
 		Arrivals: dispatcher,
@@ -897,7 +907,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// One avatars service keeps the pictures the sheets show (through the issue sheet's
 	// Avatars) and the inbox's cards show (bound itself), so a picture is downloaded, kept,
 	// and backed off once for both.
-	pictures := avatars.NewService(avatars.Config{Pool: pool, Fetcher: client, Clock: opts.Clock, Logger: logger})
+	pictures := avatars.NewService(avatars.Config{Pool: pool, Fetcher: pictureSource, Clock: opts.Clock, Logger: logger})
 	// The review sheet learns who works on each repository into the people directory, and
 	// its reviewer picker suggests from it. Both sheets' assignee pickers offer people from
 	// it through one Finder, so a repository's assignable users are read at most once at a

@@ -16,11 +16,16 @@ import (
 
 	"github.com/mrz1836/nilbox/internal/appdata"
 	"github.com/mrz1836/nilbox/internal/brand"
+	"github.com/mrz1836/nilbox/internal/devtools"
 )
 
 // freshPrefix starts the name of each sandbox data folder app:fresh and app:dev fresh=true
 // make in the temporary folder.
 const freshPrefix = brand.Slug + "-fresh-"
+
+// errSamplesNeedFresh is returned for sample sizes given app:dev without fresh=true: only a
+// sandbox runs on samples.
+var errSamplesNeedFresh = errors.New("inbox=, alerts=, and repos= run the app on a sandbox: add fresh=true")
 
 // Reset starts the build from source over on fresh data, as Settings → About → Reset does:
 // it quits the running build, writes the request to start over beside the app's data, which
@@ -61,7 +66,15 @@ func (r runner) reset(paths appdata.Paths) error {
 // and opens the app on it (--data-dir). The window shows a Test data chip while it runs on
 // the sandbox; `magex app:run` goes back to your own data.
 //
+// With inbox=, alerts=, or repos=, the sandbox runs on sample data, offline, from every
+// start on: an inbox of inbox= made-up items (0 to 300), and the Security tab's sample
+// alerts, alerts= open in all over repos= more repositories (one for every five alerts when
+// not given), Security alerts (beta) on and the setup finished, so the app opens on them.
+// Nothing reaches GitHub, your token included. It is how the app is tried, measured
+// (magex measure:render), and profiled with a large inbox and Security tab.
+//
 //	magex app:fresh
+//	magex app:fresh inbox=300 alerts=500
 func (App) Fresh() error {
 	if runtime.GOOS != goosMacOS {
 		return errNeedsMacOS
@@ -75,14 +88,78 @@ func (App) Fresh() error {
 	return hostRunner().fresh(paths)
 }
 
-// fresh does App.Fresh's work from the data at paths once it knows it is on macOS.
+// fresh does App.Fresh's work from the data at paths once it knows it is on macOS, checking
+// the sample sizes it was given before it builds or quits anything.
 func (r runner) fresh(paths appdata.Paths) error {
+	samples, err := r.sampleSizes()
+	if err != nil {
+		return err
+	}
+
 	bundle, exe, err := r.builtBundle()
 	if err != nil {
 		return err
 	}
 
-	return r.openFresh(paths, r.tempDir(), bundle, exe, appQuitTimeout)
+	return r.openFresh(paths, r.tempDir(), bundle, exe, appQuitTimeout, samples)
+}
+
+// sampleSizes are the sample sizes the target was given, inbox=, alerts=, and repos=, each
+// a whole number in its range, or nil when it was given none.
+func (r runner) sampleSizes() (*devtools.SampleSizes, error) {
+	var sizes devtools.SampleSizes
+
+	given := false
+
+	for _, arg := range []struct {
+		key  string
+		into *int
+	}{{"inbox", &sizes.Inbox}, {"alerts", &sizes.Alerts}, {"repos", &sizes.Repos}} {
+		value := r.mageArg(arg.key)
+		if value == "" {
+			continue
+		}
+
+		n, err := devtools.ParseSampleCount(arg.key, value)
+		if err != nil {
+			return nil, err
+		}
+
+		*arg.into, given = n, true
+	}
+
+	if !given {
+		return nil, nil //nolint:nilnil // no sizes given is no samples, which is no error
+	}
+
+	if err := sizes.Check(); err != nil {
+		return nil, err
+	}
+
+	return &sizes, nil
+}
+
+// sayOnSamples says what sample data the sandbox runs on, when it runs on some.
+func (r runner) sayOnSamples(samples *devtools.SampleSizes) {
+	if samples == nil {
+		return
+	}
+
+	r.say(fmt.Sprintf("It runs on sample data, offline: an inbox of %d items, and %d open security alerts with "+
+		"Security alerts (beta) on. Nothing reaches GitHub.", samples.Inbox, max(samples.Alerts, devtools.CuratedSampleAlerts)))
+}
+
+// writeSamples has the sandbox in dir run on samples, when there are some.
+func writeSamples(dir string, samples *devtools.SampleSizes) error {
+	if samples == nil {
+		return nil
+	}
+
+	if err := devtools.WriteSampleSizes(dir, *samples); err != nil {
+		return fmt.Errorf("put the sample sizes in the sandbox: %w", err)
+	}
+
+	return nil
 }
 
 // builtBundle returns the macOS app bundle built from source and its executable, building
@@ -127,9 +204,11 @@ func (r runner) resetApp(paths appdata.Paths, bundle, exe string, quitTimeout ti
 }
 
 // openFresh does App.Fresh's work: it quits the running copies of the app bundle, whose
-// executable is exe, makes a sandbox data folder in tmp from the data at paths, and opens
-// the bundle on it.
-func (r runner) openFresh(paths appdata.Paths, tmp, bundle, exe string, quitTimeout time.Duration) error {
+// executable is exe, makes a sandbox data folder in tmp from the data at paths, on samples
+// when there are some, and opens the bundle on it.
+func (r runner) openFresh(
+	paths appdata.Paths, tmp, bundle, exe string, quitTimeout time.Duration, samples *devtools.SampleSizes,
+) error {
 	quit, err := r.quitRunningApp(exe, quitTimeout)
 	if err != nil {
 		return err
@@ -140,11 +219,16 @@ func (r runner) openFresh(paths appdata.Paths, tmp, bundle, exe string, quitTime
 		return err
 	}
 
+	if err = writeSamples(dir, samples); err != nil {
+		return err
+	}
+
 	if err = r.openBundle(quit, "-n", bundle, "--args", appdata.DataDirFlag+"="+dir); err != nil {
 		return err
 	}
 
 	r.say(brand.DevName + " is open on fresh data in " + dir + ".")
+	r.sayOnSamples(samples)
 	r.say("Your own data is untouched; `magex app:run` goes back to it.")
 
 	return nil

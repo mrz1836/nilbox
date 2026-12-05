@@ -74,9 +74,9 @@ func (s *Server) table() map[string]command {
 		},
 		"cards": {about: "the inbox's cards: where each is, and whether the web view draws it", run: s.cards},
 		"security": {
-			args: "samples",
+			args: "samples alerts repos",
 			about: "the Security tab's sample alerts: samples=on puts them in, in a database of their own, " +
-				"and samples=off puts yours back as they were",
+				"alerts= open in all and over repos= more repositories, and samples=off puts yours back as they were",
 			run: s.security,
 		},
 		"click":  {args: "target", about: "clicks a control, by selector or by the name it shows", run: s.click},
@@ -301,19 +301,31 @@ func (s *Server) point(ctx context.Context, out *writer, a args) error {
 }
 
 // security says where the Security tab's sample alerts stand, or, with samples=on or
-// samples=off, puts them in or takes them out first.
+// samples=off, puts them in or takes them out first: on, at the size alerts= and repos= say,
+// the curated set alone without them.
 func (s *Server) security(ctx context.Context, out *writer, a args) error {
 	if s.cfg.Samples == nil {
 		return ErrNoSamples
+	}
+
+	size, err := sampleSizeOf(a)
+	if err != nil {
+		return err
 	}
 
 	state := s.cfg.Samples.State()
 
 	switch samples := a.text("samples"); samples {
 	case "":
+		if size != (SampleSize{}) {
+			return ErrSizeWithoutSamples
+		}
 	case "on", "off":
-		var err error
-		if state, err = s.cfg.Samples.Set(ctx, samples == "on"); err != nil {
+		if samples == "off" && size != (SampleSize{}) {
+			return ErrSizeWithoutSamples
+		}
+
+		if state, err = s.cfg.Samples.Set(ctx, samples == "on", size); err != nil {
 			return err
 		}
 	default:
@@ -321,6 +333,24 @@ func (s *Server) security(ctx context.Context, out *writer, a args) error {
 	}
 
 	return out.send(LineText, samplesText(state))
+}
+
+// sampleSizeOf is the size of the sample alerts a asks for: alerts= and repos=, each a whole
+// number in its range (SampleSize.Check), 0 when not given.
+func sampleSizeOf(a args) (SampleSize, error) {
+	alerts, err := ParseSampleCount("alerts", a.text("alerts"))
+	if err != nil {
+		return SampleSize{}, err
+	}
+
+	repos, err := ParseSampleCount("repos", a.text("repos"))
+	if err != nil {
+		return SampleSize{}, err
+	}
+
+	size := SampleSize{Alerts: alerts, Repos: repos}
+
+	return size, size.Check()
 }
 
 // samplesText says where the sample alerts stand, in words.

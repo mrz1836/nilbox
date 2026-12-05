@@ -18,6 +18,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/appdata"
 	"github.com/mrz1836/nilbox/internal/brand"
 	"github.com/mrz1836/nilbox/internal/brandgen"
+	"github.com/mrz1836/nilbox/internal/devtools"
 	"github.com/mrz1836/nilbox/internal/testutil"
 )
 
@@ -85,7 +86,7 @@ func TestOpenFreshOpensTheAppOnASandbox(t *testing.T) {
 	earlier := filepath.Join(tmp, freshPrefix+"earlier")
 	testutil.WriteFile(t, filepath.Join(earlier, brand.Slug+".db"), "an earlier sandbox's data")
 
-	require.NoError(t, g.runner().openFresh(paths, tmp, "bin/Example.app", exampleExe, time.Second))
+	require.NoError(t, g.runner().openFresh(paths, tmp, "bin/Example.app", exampleExe, time.Second, nil))
 
 	assert.NoDirExists(t, earlier, "earlier sandboxes are removed")
 
@@ -101,6 +102,67 @@ func TestOpenFreshOpensTheAppOnASandbox(t *testing.T) {
 	assert.Equal(t, []string{"-n bin/Example.app --args --data-dir=" + made[0]}, g.linesOf("open"))
 	assert.Contains(t, g.out.String(), made[0])
 	assert.Contains(t, g.out.String(), "magex app:run")
+}
+
+func TestOpenFreshOnSamplesWritesTheirSizesFirst(t *testing.T) {
+	t.Parallel()
+
+	g := openRig(t)
+	tmp := t.TempDir()
+	sizes := &devtools.SampleSizes{Inbox: 300, Alerts: 500}
+
+	require.NoError(t, g.runner().openFresh(appdata.NewPaths(t.TempDir()), tmp, "bin/Example.app", exampleExe, time.Second,
+		sizes))
+
+	made, err := filepath.Glob(filepath.Join(tmp, freshPrefix+"*"))
+	require.NoError(t, err)
+	require.Len(t, made, 1)
+
+	got, ok, err := devtools.ReadSampleSizes(made[0])
+	require.NoError(t, err)
+	assert.True(t, ok, "the sandbox runs on samples from its first start")
+	assert.Equal(t, *sizes, got)
+	assert.Contains(t, g.out.String(), "an inbox of 300 items, and 500 open security alerts")
+	assert.Contains(t, g.out.String(), "Nothing reaches GitHub")
+}
+
+func TestSampleSizes(t *testing.T) {
+	t.Parallel()
+
+	none := newRig(t)
+	sizes, err := none.runner().sampleSizes()
+	require.NoError(t, err)
+	assert.Nil(t, sizes, "none given, none used")
+
+	some := newRig(t)
+	withArgs(t, some, "alerts=2000")
+	sizes, err = some.runner().sampleSizes()
+	require.NoError(t, err)
+	assert.Equal(t, &devtools.SampleSizes{Alerts: 2000}, sizes, "the others are none")
+
+	all := newRig(t)
+	withArgs(t, all, "inbox=300", "alerts=500", "repos=40", "fresh=true")
+	sizes, err = all.runner().sampleSizes()
+	require.NoError(t, err)
+	assert.Equal(t, &devtools.SampleSizes{Inbox: 300, Alerts: 500, Repos: 40}, sizes)
+
+	for _, bad := range []string{"inbox=301", "inbox=lots", "alerts=-1", "repos=20000"} {
+		g := newRig(t)
+		withArgs(t, g, bad)
+
+		_, err = g.runner().sampleSizes()
+		require.ErrorIs(t, err, devtools.ErrBadSampleSize, bad)
+	}
+}
+
+func TestFreshRefusesBadSizesBeforeItBuilds(t *testing.T) {
+	t.Parallel()
+
+	g := newRig(t)
+	withArgs(t, g, "inbox=1000")
+
+	require.ErrorIs(t, g.runner().fresh(appdata.NewPaths(t.TempDir())), devtools.ErrBadSampleSize)
+	assert.Empty(t, g.lines(), "nothing built, quit, or opened")
 }
 
 func TestFreshDataDirCopiesTheKeptFilesPrivately(t *testing.T) {
@@ -150,8 +212,51 @@ func TestDevAppArgs(t *testing.T) {
 	assert.Contains(t, g.out.String(), "Running on fresh data in "+dir)
 }
 
+func TestDevAppArgsOnSamples(t *testing.T) {
+	t.Parallel()
+
+	g := newRig(t)
+	withArgs(t, g, "fresh=true", "inbox=50", "alerts=100")
+
+	args, err := g.runner().devAppArgs(true, func() (appdata.Paths, error) { return appdata.NewPaths(t.TempDir()), nil })
+	require.NoError(t, err)
+	require.Len(t, args, 1)
+
+	dir, _ := strings.CutPrefix(args[0], appdata.DataDirFlag+"=")
+
+	got, ok, err := devtools.ReadSampleSizes(dir)
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, devtools.SampleSizes{Inbox: 50, Alerts: 100}, got)
+	assert.Contains(t, g.out.String(), "It runs on sample data, offline")
+}
+
 func TestDevAppArgsFailures(t *testing.T) {
 	t.Parallel()
+
+	t.Run("samples on the user's own data", func(t *testing.T) {
+		t.Parallel()
+
+		g := newRig(t)
+		withArgs(t, g, "inbox=300")
+
+		_, err := g.runner().devAppArgs(false, func() (appdata.Paths, error) {
+			t.Error("no sandbox is made")
+
+			return appdata.Paths{}, nil
+		})
+		require.ErrorIs(t, err, errSamplesNeedFresh)
+	})
+
+	t.Run("a size out of range", func(t *testing.T) {
+		t.Parallel()
+
+		g := newRig(t)
+		withArgs(t, g, "fresh=true", "alerts=99999")
+
+		_, err := g.runner().devAppArgs(true, func() (appdata.Paths, error) { return appdata.NewPaths(t.TempDir()), nil })
+		require.ErrorIs(t, err, devtools.ErrBadSampleSize)
+	})
 
 	t.Run("the user's data can't be found", func(t *testing.T) {
 		t.Parallel()
@@ -360,8 +465,8 @@ func TestOpenFreshFailures(t *testing.T) {
 
 		tmp := t.TempDir()
 
-		require.ErrorContains(t, g.runner().openFresh(appdata.NewPaths(t.TempDir()), tmp, "bin/Example.app", exampleExe, time.Second),
-			"find the running app")
+		err := g.runner().openFresh(appdata.NewPaths(t.TempDir()), tmp, "bin/Example.app", exampleExe, time.Second, nil)
+		require.ErrorContains(t, err, "find the running app")
 
 		entries, err := os.ReadDir(tmp)
 		require.NoError(t, err)
@@ -374,7 +479,7 @@ func TestOpenFreshFailures(t *testing.T) {
 		g := openRig(t)
 
 		err := g.runner().openFresh(appdata.NewPaths(t.TempDir()), filepath.Join(t.TempDir(), "missing"), "bin/Example.app",
-			exampleExe, time.Second)
+			exampleExe, time.Second, nil)
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "make the sandbox")
@@ -387,7 +492,7 @@ func TestOpenFreshFailures(t *testing.T) {
 		g := openRig(t)
 		g.tool("open", exits(1))
 
-		err := g.runner().openFresh(appdata.NewPaths(t.TempDir()), t.TempDir(), "bin/Example.app", exampleExe, time.Second)
+		err := g.runner().openFresh(appdata.NewPaths(t.TempDir()), t.TempDir(), "bin/Example.app", exampleExe, time.Second, nil)
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "open -n bin/Example.app --args --data-dir=")

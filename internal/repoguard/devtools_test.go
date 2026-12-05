@@ -191,3 +191,112 @@ func TestCallsStandInFindsAReference(t *testing.T) {
 	assert.NotEmpty(t, callsStandIn(t, module, inspectorPackage+"/security.go"), "the inspector's own calls are found")
 	assert.Empty(t, callsStandIn(t, module, "internal/core/adapters_secalerts.go"))
 }
+
+// Sample mode is the inspector's too: core.Options.Samples has the app run on made-up data
+// with its GitHub client refusing every request, which only a build from source on a
+// sandbox may do. So only a file no release builds may name core.Samples or set a Samples
+// field where it names core: the devtools bootstrap in cmd/nilbox.
+
+// samplesName is core's type, and core.Options' field, that run the app on sample data.
+const samplesName = "Samples"
+
+// setsSamples returns "file:line" for each place the Go file rel, as it names core's
+// import, names core.Samples, gives a core.Options literal a Samples field, or assigns a
+// Samples field.
+func setsSamples(t *testing.T, module, rel string) []string {
+	t.Helper()
+
+	fset, file, ok := goSyntax(t, rel)
+	if !ok {
+		return nil
+	}
+
+	imports := importNames(file)
+	core := module + "/internal/core"
+
+	var found []string
+
+	ast.Inspect(file, func(n ast.Node) bool {
+		if namesSamples(n, imports, core) {
+			found = append(found, fset.Position(n.Pos()).String())
+		}
+
+		return true
+	})
+
+	return found
+}
+
+// namesSamples reports whether n names core.Samples, gives a core.Options literal a Samples
+// field, or assigns a Samples field, core imported at the path core.
+func namesSamples(n ast.Node, imports map[string]string, core string) bool {
+	switch n := n.(type) {
+	case *ast.SelectorExpr:
+		name, ok := refIn(n, imports, core)
+
+		return ok && name == samplesName
+	case *ast.CompositeLit:
+		if name, ok := refIn(n.Type, imports, core); !ok || name != "Options" {
+			return false
+		}
+
+		return slices.ContainsFunc(n.Elts, keyedSamples)
+	case *ast.AssignStmt:
+		return slices.ContainsFunc(n.Lhs, func(lhs ast.Expr) bool {
+			sel, ok := lhs.(*ast.SelectorExpr)
+
+			return ok && sel.Sel.Name == samplesName
+		})
+	default:
+		return false
+	}
+}
+
+// keyedSamples reports whether elt, an element of a composite literal, is its Samples
+// field.
+func keyedSamples(elt ast.Expr) bool {
+	kv, ok := elt.(*ast.KeyValueExpr)
+	if !ok {
+		return false
+	}
+
+	key, ok := kv.Key.(*ast.Ident)
+
+	return ok && key.Name == samplesName
+}
+
+func TestOnlyTheInspectorRunsTheAppOnSamples(t *testing.T) {
+	t.Parallel()
+
+	module := modulePath(t, moduleRoot(t))
+
+	var found []string
+
+	for _, rel := range goFiles(t) {
+		if !inspectorScope(rel) || strings.HasPrefix(rel, "internal/core/") ||
+			!slices.Contains(fileImports(t, rel), module+"/internal/core") {
+			continue
+		}
+
+		src, _ := readText(t, rel)
+
+		release, err := inRelease(src)
+		require.NoError(t, err, rel)
+
+		if release {
+			found = append(found, setsSamples(t, module, rel)...)
+		}
+	}
+
+	assert.Empty(t, found, "only a file no release builds may run the app on samples (core.Options.Samples)")
+}
+
+func TestSetsSamplesFindsTheInspectorsBootstrap(t *testing.T) {
+	t.Parallel()
+
+	module := modulePath(t, moduleRoot(t))
+
+	assert.NotEmpty(t, setsSamples(t, module, "cmd/nilbox/devtools_desktop.go"), "the inspector's own is found")
+	assert.Empty(t, setsSamples(t, module, "cmd/nilbox/main_desktop.go"))
+	assert.Empty(t, setsSamples(t, module, "cmd/nilbox/nodevtools_desktop.go"))
+}

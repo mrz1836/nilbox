@@ -103,15 +103,17 @@ func inspected(t *testing.T) string {
 }
 
 // samples are the sample security alerts of the inspected app: in or out, as last set,
-// read with the Labs switch on, five repositories and three alerts.
+// read with the Labs switch on, five repositories and three alerts, or the alerts the last
+// Set asked for.
 type samples struct {
-	mu sync.Mutex
-	on bool
+	mu   sync.Mutex
+	on   bool
+	size devtools.SampleSize
 }
 
-func (s *samples) Set(_ context.Context, on bool) (devtools.SamplesState, error) {
+func (s *samples) Set(_ context.Context, on bool, size devtools.SampleSize) (devtools.SamplesState, error) {
 	s.mu.Lock()
-	s.on = on
+	s.on, s.size = on, size
 	s.mu.Unlock()
 
 	return s.State(), nil
@@ -123,6 +125,10 @@ func (s *samples) State() devtools.SamplesState {
 
 	if !s.on {
 		return devtools.SamplesState{}
+	}
+
+	if s.size.Alerts > 0 {
+		return devtools.SamplesState{On: true, Enabled: true, Repos: 5 + s.size.Repos, Open: s.size.Alerts}
 	}
 
 	return devtools.SamplesState{On: true, Enabled: true, Repos: 5, Open: 3}
@@ -259,6 +265,11 @@ func TestInspect(t *testing.T) {
 		withArgs(t, state, "data="+dir)
 		require.NoError(t, state.runner().inspectSecurity(noResolve))
 		assert.Contains(t, state.out.String(), "shows sample alerts", "with no samples= it says where they stand")
+
+		sized := newRig(t)
+		withArgs(t, sized, "data="+dir, "samples=on", "alerts=2000", "repos=300")
+		require.NoError(t, sized.runner().inspectSecurity(noResolve))
+		assert.Contains(t, sized.out.String(), "2000 alerts on 305 repositories", "alerts= and repos= reach the inspector")
 
 		off := newRig(t)
 		withArgs(t, off, "data="+dir, "samples=off")

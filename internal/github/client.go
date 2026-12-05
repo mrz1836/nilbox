@@ -533,9 +533,10 @@ func retryAfter(h http.Header) time.Duration {
 }
 
 // unreachable gives err, a request that got no answer, a message for the user, unless
-// ctx ended: a caller that gave up is not told GitHub is down.
+// ctx ended: a caller that gave up is not told GitHub is down, nor is one whose request an
+// offline client refused (Offline), which says so itself.
 func unreachable(ctx context.Context, err error) error {
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || errors.Is(err, ErrOffline) {
 		return err
 	}
 
