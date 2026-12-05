@@ -13,11 +13,11 @@
 | `magex app:bindingsCheck` | Regenerates the bindings into a temporary directory and fails on any drift, or on such a type |
 | `magex app:lint` | Lints the desktop-tagged Go code (the desktop shell and the frontend embed), as a release builds it and again with [the inspector](inspector.md) |
 | `magex app:test` | Runs the desktop-tagged tests, which run the desktop runtime itself (a bound method's error reaching the window worded), as a release builds it and again with [the inspector](inspector.md); `magex test` builds without the tag |
-| `magex app:dev` | Runs the app against the Vite dev server with hot reload; `magex app:dev fresh=true` runs it on a fresh [sandbox](#a-sandbox-on-fresh-data) data folder, so the [first-run setup](../guide/first-run-setup.md) shows |
+| `magex app:dev` | Runs the app against the Vite dev server with hot reload; `magex app:dev fresh=true` runs it on a fresh [sandbox](#a-sandbox-on-fresh-data) data folder, so the [first-run setup](../guide/first-run-setup.md) shows, or, with `inbox=`, `alerts=`, or `repos=` too, on sample data, offline |
 | `magex app:build` | Builds the production bundle from source, [Nilbox Dev](#nilbox-dev-a-build-from-source), as `bin/Nilbox Dev.app`, and signs it ad hoc for local use |
 | `magex app:open` | Opens `bin/Nilbox Dev.app` as it is, building it first when it is missing; a running copy is only brought to the front |
 | `magex app:run` | Builds `bin/Nilbox Dev.app`, quits the Nilbox Dev already running, and opens the fresh build: the one command after a change |
-| `magex app:fresh` | Opens `bin/Nilbox Dev.app` on a fresh [sandbox](#a-sandbox-on-fresh-data) data folder, your prompts and launch defaults copied in, leaving your own data as it is; `magex app:run` goes back to it |
+| `magex app:fresh [inbox=<n>] [alerts=<n>] [repos=<n>]` | Opens `bin/Nilbox Dev.app` on a fresh [sandbox](#a-sandbox-on-fresh-data) data folder, your prompts and launch defaults copied in, leaving your own data as it is; `magex app:run` goes back to it; with sizes, on sample data, offline |
 | `magex app:reset` | [Starts Nilbox Dev over](../guide/starting-over.md) on your own data, which the release shares: quits it, asks for the reset, and opens it again, which carries the reset out |
 | `magex app:check` | Runs `app:bindingsCheck`, `app:lint`, `app:test`, and `app:build` |
 | `magex inspect:<command>` | Looks inside a running build from source through [the inspector](inspector.md) it carries: its log, events, page console, your trail of clicks, the live database, the window's page, and a picture of the window |
@@ -153,3 +153,14 @@ chip beside the logo marks the window, so the sandbox is never mistaken for your
 `magex app:run` goes back to your own data. `magex app:dev fresh=true` does the same with hot
 reload, for building the setup itself; banners show as unavailable there, as in any
 development run.
+
+Given `inbox=`, `alerts=`, or `repos=`, either opens the sandbox on sample data, offline, from
+every start on: an inbox of `inbox` made-up items (up to 300), and the Security tab's sample
+alerts, `alerts` open in all over `repos` more repositories, the setup finished and **Security
+alerts (beta)** on, nothing reaching GitHub ([sample mode](inspector.md)). It is how the app is
+tried, timed ([Timing the window](#timing-the-window)), and profiled at scale:
+
+```bash
+magex app:fresh inbox=300 alerts=500
+magex app:dev fresh=true inbox=300 alerts=2000
+```

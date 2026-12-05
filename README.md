@@ -1501,14 +1501,15 @@ No CI check runs on macOS, so `magex app:check` runs only on your Mac.
 <summary><strong>Run and build the app</strong>: Nilbox Dev, a build from source (macOS)</summary>
 <br/>
 
-| Command           | What it does                                                                                                                          |
-|-------------------|---------------------------------------------------------------------------------------------------------------------------------------|
-| `magex app:run`   | Build `bin/Nilbox Dev.app`, quit the Nilbox Dev already running, and open the new build                                               |
-| `magex app:dev`   | Run the app against the Vite dev server, with hot reload; `fresh=true` runs it on a sandbox data folder, so the first-run setup shows |
-| `magex app:build` | Build `bin/Nilbox Dev.app` from source, signed ad hoc for this Mac                                                                    |
-| `magex app:open`  | Open the last build as it is, building it first when it's missing                                                                     |
-| `magex app:fresh` | Open the build on a fresh sandbox data folder, your prompts and launch defaults copied in; `app:run` goes back to your own data       |
-| `magex app:reset` | Start Nilbox Dev over on your own data, as Settings → About → Reset does                                                              |
+| Command                                | What it does                                                                                                                          |
+|----------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------|
+| `magex app:run`                        | Build `bin/Nilbox Dev.app`, quit the Nilbox Dev already running, and open the new build                                               |
+| `magex app:dev`                        | Run the app against the Vite dev server, with hot reload; `fresh=true` runs it on a sandbox data folder, so the first-run setup shows |
+| `magex app:build`                      | Build `bin/Nilbox Dev.app` from source, signed ad hoc for this Mac                                                                    |
+| `magex app:open`                       | Open the last build as it is, building it first when it's missing                                                                     |
+| `magex app:fresh`                      | Open the build on a fresh sandbox data folder, your prompts and launch defaults copied in; `app:run` goes back to your own data       |
+| `magex app:fresh inbox=300 alerts=500` | The same sandbox on sample data, offline: a 300-item inbox and 500 security alerts, for trying and timing the app at scale            |
+| `magex app:reset`                      | Start Nilbox Dev over on your own data, as Settings → About → Reset does                                                              |
 
 </details>
 
@@ -1623,6 +1624,7 @@ The Vite dev server runs with the app, under `magex app:dev`.
 | `magex measure:startup` | Time to the first frame on screen, over six launches                                                   |
 | `magex measure:refresh` | Five live, read-only inbox refreshes and the API budget they imply; `searches=N` adds routine searches |
 | `magex measure:launch`  | One real launch in iTerm2, timed until the agent runs in the clone; `agent=codex` times Codex          |
+| `magex measure:render`  | The window, timed: the inbox's and Security tab's opens, filter, scroll, Refresh, and Check now        |
 | `magex measure:all`     | Every measurement: size, startup, refresh, and launch                                                  |
 
 The method and every run are in [docs/performance/](docs/performance/README.md).

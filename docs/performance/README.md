@@ -51,6 +51,7 @@ What each number measures, how it was taken, and every recorded run, one topic a
 - [Launch to prompt loaded](launches.md#launch-to-prompt-loaded)
 - [Scripts tab, first open](launches.md#scripts-tab-first-open)
 - [The Security tab's sweep](security-tab.md#the-security-tabs-sweep)
+- [Rendering at scale](security-tab.md#rendering-at-scale)
 - [The engine's cycle](autopilot.md#the-engines-cycle)
 
 <br>

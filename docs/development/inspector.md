@@ -56,7 +56,7 @@ refused, and the connection can't write besides.
 | `magex inspect:cards` | The inbox's cards: each one's list, rule, and place, and whether the web view draws it and what is inside it |
 | `magex inspect:click target="…"` | Clicks a control, by selector or by the name it shows |
 | `magex inspect:shot [out=]` | Saves a picture of the window as its web view draws it, to `out` or `bin/inspect/shot-<time>.png` |
-| `magex inspect:security [samples=on\|off]` | Where the Security tab's sample alerts stand; `samples=on` puts them in, `samples=off` puts yours back (below) |
+| `magex inspect:security [samples=on\|off] [alerts=<n>] [repos=<n>]` | Where the Security tab's sample alerts stand; `samples=on` puts them in, `alerts` open in all over `repos` more repositories, `samples=off` puts yours back (below) |
 | `magex inspect:stacks [debug=2]` | Every goroutine's stack |
 | `magex inspect:reload` | Reloads the page |
 | `magex inspect:help` | Lists what the inspector does |
@@ -84,6 +84,21 @@ puts yours back, then removes them too. The tab offers neither **Clone it** nor 
 a sample repository, and its **Fix…** opens the Fix dialog as on your own, which launches nothing
 and says so; the launcher refuses a clone of one, and a fix of a sample alert, anyway. Try it on a sandbox's data
 (`magex app:fresh`, then `data=` its folder), so turning the switch on reads nothing of yours.
+With `alerts=2000`, a fleet joins the curated set, to that many open in all (the curated 16
+among them), over `repos=` more repositories (one for every five alerts without it): Dependabot
+advisories on one to six repositories each, code scanning rules gathering many rows, secrets,
+Go advisories whose blast radius reaches more clones, fixes, sessions, and bumps; samples in
+already are swapped straight for the new ones, never through your own.
+
+**Sample mode.** `magex app:fresh inbox=300 alerts=500` (or `app:dev fresh=true` with the same)
+opens a sandbox that runs on sample data from every start, offline: an inbox of up to 300
+made-up items (`devtools.InboxSamples`, 100 a list, each list's total past what it shows), with
+made-up pictures, and the Security tab's samples at `alerts=` and `repos=`, put in before the
+app runs, with **Security alerts (beta)** on and the setup finished. The sandbox keeps the sizes
+(`devtools/samples.json`), so it opens on them again; the GitHub client every other service
+shares refuses every request (`github.Offline`), so the sheets, the notifications, and the
+status pages say they send nothing, and nothing reaches GitHub, your token included. Time it with
+`magex measure:render data=` its folder ([build targets](build-targets.md#timing-the-window)).
 
 Each target finds the app by your own data folder; `data=<folder>` names a sandbox's instead,
 as `app:fresh` and `app:dev fresh=true` make. `json=true` prints the answer's lines as JSON.

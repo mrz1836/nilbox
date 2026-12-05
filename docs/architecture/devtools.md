@@ -137,6 +137,40 @@ side (`devKit.start`) builds it over core's `Security` service, and `devKit.stop
 the app quits (`Close`): it puts the Service's own source back first, telling nothing, then
 removes the database, so nothing still under way meets it closed.
 
+`Set` takes a size (`SampleSize`, the command's `alerts=` and `repos=`, each a whole number in its
+range or `ErrBadSampleSize`): beyond the curated set's 16 open alerts, `addFleet` (`fleet.go`)
+adds a fleet to `alerts` open in all over `repos` repositories of its own (one for every five
+alerts when 0), every alert, repository, pull request, fix, and session worked out from its
+index, so one size always gives the same fleet: seven in ten Dependabot's, on advisories each
+raised on one to six repositories (some with Dependabot's pull request running, failing, passing,
+or merged, some it couldn't update, some on development dependencies, and the Go ones' clones,
+with no alert of theirs, raising blast-radius rows, some behind GitHub), two in ten code scanning
+alerts of a dozen rules, one in ten a leaked secret, a few fixes with their sessions, and bumps in
+the inbox. Its repositories are named apart from the curated ones, and its numbers, branches, and
+session IDs never repeat. Samples in already are swapped straight for new ones, never through the
+user's own source, which would wake a sweep of it: the new go into the database file the last
+aren't in (`security-samples.db`, `security-samples-next.db`), and the last close once the new
+stand in.
+
+## Sample mode
+
+A sandbox runs on sample data, offline, when its inspector's folder names sizes (`samples.json`,
+`SampleSizes`: `inbox`, `alerts`, `repos`), which `magex app:fresh` and `app:dev fresh=true`
+write when given them, and every start reads (`ReadSampleSizes`), so the app stays on them as it
+opens again. `devKit.sampleMode`, before the core is built, sets `core.Options.Samples`: the
+inbox reads `InboxSamples` (`inboxsamples*.go`), a made-up GitHub of up to `MaxInboxSamples`
+items, 100 a list with each list's total past what it shows, its IDs, numbers, and times fixed as
+it is made (so no later refresh raises an arrival), its details agreeing with its searches (the
+viewer still assigned and asked, so none leaves its list), a few pull requests' checks running
+until they settle on a schedule, some outside pull requests touching sensitive files, and every
+edit refused (`ErrSampleEdit`); `SampleTokens` lends it a token of its own, and `SamplePictures`
+draws the pictures. Core then has the shared GitHub client refuse every request
+([internal/core](core.md)). `devKit.start` puts the Security samples in at the sizes before the app
+runs (`putSamplesIn`), then turns **Security alerts (beta)** on and reads them with it on, and
+finishes the setup, which the window reads once as it opens: the samples go in before the switch,
+so no sweep ever reads the sandbox's own repositories. A socket it can't listen on leaves the
+Security samples out, the inbox's in.
+
 ## Trust
 
 The socket is the user's alone, and anything the user runs could already read the data folder. But a

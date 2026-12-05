@@ -334,7 +334,7 @@ before changing it.
 | [Cold start and size](performance/startup.md)        | Cold start to first paint and where its time goes, the app binary's size, and a release's footprint |
 | [Inbox refresh and the API budget](performance/inbox.md) | The inbox's refresh, what each read of GitHub costs the API budget, and the routine searches |
 | [Launches and the Scripts tab](performance/launches.md) | Launch to prompt loaded and its steps, and the Scripts tab's first open                    |
-| [The Security tab](performance/security-tab.md)      | What the Security tab's sweep spends of GitHub's budgets and runs on the Mac                  |
+| [The Security tab](performance/security-tab.md)      | What the Security tab's sweep spends of GitHub's budgets and runs on the Mac, and rendering at scale |
 | [Autopilot's engine](performance/autopilot.md)       | One cycle of the engine, 20 routines over 500 items: the evaluation, the ledger's keys in memory, and the first cycle |
 | [Prompt files](prompt-files.md)                      | The format of a prompt file, the app's portable form of your prompts                         |
 | [Backup files](backup-files.md)                      | The format of a backup file, your whole setup in one portable file                           |

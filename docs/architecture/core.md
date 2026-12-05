@@ -34,3 +34,12 @@ builds the `terminal.Tab` for the sessions' `Focuser`, focuses in the terminal t
 `TERM_PROGRAM` names (read with its `env`, `procs.EnvOf`, at the click), the session's recorded
 one when it names none, and words its errors: no such tab, no Warp focus link (naming Warp
 v0.2026.05.27), and a terminal that can't show a tab. See [internal/launcher](launcher.md).
+
+`Options.Samples` (`samples.go`) has the app run on sample data, offline, as a build from
+source's inspector sets it for a sandbox made with sample sizes ([internal/devtools](devtools.md#sample-mode)),
+and no release can (`internal/repoguard`): `githubSources` hands the inbox the samples' made-up
+GitHub and token, and the profile pictures the samples' own, and gives the one GitHub client every
+other service shares an HTTP client that refuses every request before it leaves the machine
+(`github.Offline`, whose `ErrOffline` the window words as a run on sample data, not as GitHub
+down), so the sheets, the notifications, the status pages, and the budget fail on this Mac rather
+than ask GitHub about made-up items, or send it the user's token.
