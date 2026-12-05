@@ -33,6 +33,7 @@
 | `magex measure:refresh [searches=5]` | Five live, read-only inbox refreshes and the API budget they imply; with `searches`, each also reads that many routine searches over your account, and the report adds the watch passes |
 | `magex measure:launch [agent=codex]` | One real launch in iTerm2, timed until the agent runs in the clone; `agent` picks the coding agent, `claude` (the default) or `codex`, and any other name fails before anything launches |
 | `magex measure:size` | The size of the app binary and the bundle, `bin/Nilbox Dev.app` |
+| `magex measure:render [data=<folder>] [view=inbox\|security] [runs=<n>]` | Times what you feel in the window of a running build from source, through [the inspector](inspector.md): the inbox's and the Security tab's opens, list tabs, filter, scroll, and Refresh or Check now; prints each number's median over `runs` (5) runs ([Timing the window](#timing-the-window)) |
 | `magex measure:all` | Every measurement: size, startup, refresh, and launch, in that order |
 | `magex autopilot:evals [runs=<n>] [case=<glob>] [model=<model>] [budget=<dollars>]` | Runs the eval suite (`internal/describeit/evals`) of the plugin [Describe it](../guide/autopilot/your-own-claude-code.md) installs in your own Claude Code, against this build's plugin: Claude Code's `claude plugin eval` in a temporary folder, the plugin's tools answering from the suite's mocks, so nothing reaches your data, its spend capped at $5 unless `budget` says; run it by hand after the catalog or the skill's words change, since the gate never does |
 
@@ -51,6 +52,31 @@ magex format:fix && magex lint && magex test:race && go-pre-commit run --all-fil
 magex frontend:gate
 magex db:check
 magex app:check
+```
+
+## Timing the window
+
+`magex measure:render` times what you feel in the window of a running build from source,
+through [the inspector](inspector.md). Each run reloads the window's page, then times, on the
+Security tab, its first open (its code loaded on the way), its open again from the inbox, its
+list turned to Snoozed and back, its order changed and back, a filter typed and cleared, a
+scroll to the end, the card with the most rows unfolded, and Check now; and on the inbox, its
+open, its biggest list turned to Snoozed and back, a filter typed and cleared, a scroll to the
+end, and Refresh. Each step puts back what it changed. An action is timed from just before it
+to the frame that has painted what it does; a scroll, Check now, and Refresh also report the
+gaps between the frames drawn meanwhile (the median, the 95th percentile, the longest, and how
+many are over 50 ms). It prints `render.<view>.<number>=<value>` lines, each the median over
+the runs, and the doc comment of `Measure.Render` (`magefiles/render.go`) names every number.
+`view=` times one view alone; `measure:all` doesn't run it.
+
+Time the bundle (`app:run`, `app:fresh`), not `app:dev`, whose React is the development build,
+and keep its window in front and uncovered: a hidden window draws no frames to time. On a
+sandbox with sample data (`magex app:fresh inbox=300 alerts=500`, then `data=` its folder),
+nothing reads GitHub; on your own data, Refresh and Check now do.
+
+```bash
+magex measure:render data=<the sandbox's folder>
+magex measure:render view=security runs=3
 ```
 
 ## Signing
