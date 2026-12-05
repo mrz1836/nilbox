@@ -1,6 +1,6 @@
 # Security alerts
 
-[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/secalerts`](../architecture/secalerts/README.md), [The blast radius](../architecture/secalerts/blast-radius.md), [What can't be read, and hiding it](../architecture/secalerts/warnings.md), [The Security tab (frontend)](../architecture/frontend/security-tab.md), [`internal/launcher`](../architecture/launcher.md) · See also: [Prompts](prompts.md), [Performance](../performance.md#the-security-tabs-sweep)
+[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/secalerts`](../architecture/secalerts/README.md), [The blast radius](../architecture/secalerts/blast-radius.md), [What can't be read, and hiding it](../architecture/secalerts/warnings.md), [The Security tab (frontend)](../architecture/frontend/security-tab.md), [`internal/launcher`](../architecture/launcher.md) · See also: [Prompts](prompts.md), [Performance](../performance/security-tab.md#the-security-tabs-sweep)
 
 The **Security** tab, marked **Beta**, reads every open Dependabot, code scanning, and secret
 scanning alert on the repositories you clone and pin, groups them by what fixes them (one
@@ -94,7 +94,7 @@ whose alerts all closed leaves, and the toast says **No longer open on GitHub**.
 The [API budget gauge](window.md#api-budget-gauge)'s panel says what the tab spent once it spent
 something, such as **Security alerts: 2 GraphQL points and 3 REST requests since each budget
 last refilled**. What each read costs, measured, is in
-[Performance](../performance.md#the-security-tabs-sweep).
+[Performance](../performance/security-tab.md#the-security-tabs-sweep).
 
 ## What can't be read
 

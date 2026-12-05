@@ -8,7 +8,7 @@
 // decides is in internal/desktop, both of which build and are tested on any OS; the
 // files here only connect them to the desktop runtime.
 //
-// Two flags measure the app for docs/performance.md: --measure-startup quits right after
+// Two flags measure the app for docs/performance/: --measure-startup quits right after
 // the first paint and prints the startup timing line, and --measure-refresh opens no
 // window, times live inbox refreshes against a scratch database, and prints the report.
 // Those lines are the only output on stdout. Everything else the app has to say goes to

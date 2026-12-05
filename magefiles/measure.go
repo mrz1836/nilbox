@@ -31,7 +31,7 @@ const startupRuns = 6
 // errNoBundle is returned when the app bundle has not been built.
 var errNoBundle = errors.New("the app bundle is missing; run magex app:build first")
 
-// Measure groups the targets that record the numbers in docs/performance.md. Each runs
+// Measure groups the targets that record the numbers in docs/performance/. Each runs
 // against the bundle magex app:build produced and prints key=value lines.
 type Measure mg.Namespace
 

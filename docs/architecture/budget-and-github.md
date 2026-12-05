@@ -1,6 +1,6 @@
 # internal/budget and internal/github
 
-[Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/budget`](../../internal/budget), [`internal/github`](../../internal/github) · Guide: [The item menu and edits on GitHub](../guide/item-menu.md), [The window](../guide/window.md) · See also: [Performance](../performance.md)
+[Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/budget`](../../internal/budget), [`internal/github`](../../internal/github) · Guide: [The item menu and edits on GitHub](../guide/item-menu.md), [The window](../guide/window.md) · See also: [Performance](../performance/README.md)
 
 `internal/budget/` keeps the GitHub API budget current. The one shared `github.Client` hands every
 response's rate-limit reading, and what the request spent, to its `Tracker` (`github.RateObserver`),

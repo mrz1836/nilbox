@@ -371,7 +371,7 @@ that before changing the package, and put new design detail there, never here
 
 - [`frontend/`](docs/architecture/frontend/README.md): the React + TypeScript + Vite + Tailwind window.
 - `magefiles/`: the custom `magex` targets (above); `internal/measure` and
-  `magefiles/measure.go` take the numbers in [`docs/performance.md`](docs/performance.md).
+  `magefiles/measure.go` take the numbers in [`docs/performance/`](docs/performance/).
 
 Every doc, and what's in it: [`docs/README.md`](docs/README.md).
 

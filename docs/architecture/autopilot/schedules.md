@@ -97,7 +97,7 @@ ledger's keys the engine keeps in memory, reads the items each leaves alone and 
 tries in two reads (`readLedger`, which Run on the matches now shares), indexes each routine's last
 closed match by item once (`lastClosed`, which the evaluator's history reads), and keeps its own
 state only when it changed beyond the last cycle (`keepCycle`). `BenchmarkEngineCycle` measures it
-([performance.md](../../performance.md#the-engines-cycle)).
+([Performance](../../performance/autopilot.md#the-engines-cycle)).
 
 **The ledger's keys in memory** (`ledgerindex.go`, `ledgerIndex`, the engine's ledger's `index`,
 which only the loop reads or changes) hold every match with an item, by routine and occurrence

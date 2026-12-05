@@ -57,7 +57,7 @@ cost 20 points and take that refresh's searches about 20 seconds, which your lis
 | A routine's test | When you test a draft | Its searches as above, the details of items new to the inbox or over half an hour old, and 1 point a batch of 25 check names |
 
 The API budget's panel says what Autopilot spent in one line, once it spent something (see
-[the window](../window.md)), and [performance.md](../../performance.md#routine-searches) records the
+[the window](../window.md)), and [Performance](../../performance/inbox.md#routine-searches) records the
 measured numbers.
 
 ## Old items

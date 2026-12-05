@@ -316,7 +316,7 @@ before changing it.
 | `internal/launcher/terminal`, `internal/workspacetrust` | [`internal/launcher`](architecture/launcher.md)                                            |
 | `internal/sessions/observe/...`                      | [`internal/sessions`](architecture/sessions.md)                                               |
 | `internal/store/migrate`                             | [`internal/store`](architecture/store.md)                                                     |
-| `internal/measure`                                   | [Performance](performance.md)                                                                 |
+| `internal/measure`                                   | [Performance](performance/README.md)                                                          |
 | `internal/prefs`, `internal/prefs/prefval`, `internal/settings` | `CLAUDE.md`'s [Data layer](../CLAUDE.md#data-layer), and the package docs          |
 | `internal/uierr`                                     | `CLAUDE.md`'s [Logging and errors](../CLAUDE.md#logging-and-errors), and the package doc      |
 | `internal/repoguard`                                 | `CLAUDE.md`'s [Rules every change keeps](../CLAUDE.md#rules-every-change-keeps), and the package doc |
@@ -330,6 +330,11 @@ before changing it.
 
 | Page                                                 | What's in it                                                                                  |
 |------------------------------------------------------|-----------------------------------------------------------------------------------------------|
-| [Performance](performance.md)                        | Measured startup, refresh, launch, size, and API-budget numbers, and how to take them again  |
+| [Performance](performance/README.md)                 | Measured startup, refresh, launch, size, and API-budget numbers, and how to take them again  |
+| [Cold start and size](performance/startup.md)        | Cold start to first paint and where its time goes, the app binary's size, and a release's footprint |
+| [Inbox refresh and the API budget](performance/inbox.md) | The inbox's refresh, what each read of GitHub costs the API budget, and the routine searches |
+| [Launches and the Scripts tab](performance/launches.md) | Launch to prompt loaded and its steps, and the Scripts tab's first open                    |
+| [The Security tab](performance/security-tab.md)      | What the Security tab's sweep spends of GitHub's budgets and runs on the Mac                  |
+| [Autopilot's engine](performance/autopilot.md)       | One cycle of the engine, 20 routines over 500 items: the evaluation, the ledger's keys in memory, and the first cycle |
 | [Prompt files](prompt-files.md)                      | The format of a prompt file, the app's portable form of your prompts                         |
 | [Backup files](backup-files.md)                      | The format of a backup file, your whole setup in one portable file                           |
