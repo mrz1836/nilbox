@@ -18,15 +18,19 @@ import {
   blockedOnGitHub,
   closeOffer,
   details,
+  draftOffer,
   heldOnGitHub,
   heldRun,
   issueComment,
+  fixPass,
   item,
   itemResolution,
   mergeOffer,
   offer,
   profile,
   prompts,
+  ratedFixPass,
+  readyOffer,
   replyList,
   review,
   reviewCommit,
@@ -40,6 +44,8 @@ import {
   yourReview,
 } from '../../test/fixtures'
 import { emit, platform } from '../../test/platform'
+import { itemFixes } from '../../lib/fixes'
+import { FixesContext } from '../card/FixChip'
 import { ReviewSheet, selectedAction, type ReviewSheetProps } from './ReviewSheet'
 
 vi.mock('../../platform', () => import('../../test/platform').then((fake) => fake.platform))
@@ -2085,6 +2091,378 @@ describe('selectedAction', () => {
   it('never keeps approving held runs, which runs only from the menu or the bar', () => {
     expect(selectedAction(held(), 'approve_runs')).toBe('approve_merge')
     expect(selectedAction(review({ offers: [approveRunsOffer()], primary: '' }), 'approve_runs')).toBe('')
+  })
+})
+
+describe('ReviewSheet changing a draft', () => {
+  // ownDraft is the user's own draft, whose button marks it ready for review.
+  const ownDraft = () =>
+    review({
+      mine: true,
+      draft: true,
+      readiness: { state: 'draft', sentence: 'Draft', needs: [] },
+      offers: [readyOffer(), offer({ action: 'comment', label: 'Comment' }), closeOffer()],
+      primary: 'mark_ready',
+    })
+
+  it('makes Ready for review the button of your own draft, its text empty, asking first what it does', async () => {
+    platform.refreshReview.mockResolvedValue(ownDraft())
+    renderAt(<Harness confirmPosts />)
+
+    const button = await actionButton('Ready for review')
+
+    expect(screen.getByRole('textbox', { name: 'Your review' }), 'no default reply goes with it').toHaveValue('')
+    await userEvent.click(button)
+
+    const asked = within(await screen.findByRole('dialog', { name: 'Mark #7 ready for review?' }))
+
+    expect(
+      asked.getByText(
+        'This marks acme-org/example-repo#7 ready for review on GitHub: it’s no longer a draft, and GitHub asks for the reviews its rules ask for.',
+      ),
+    ).toBeInTheDocument()
+    expect(asked.queryByRole('group', { name: 'What is posted' }), 'no comment goes with it').toBeNull()
+
+    await userEvent.click(asked.getByRole('button', { name: 'Ready for review' }))
+    await waitFor(() => {
+      expect(platform.actOnReview).toHaveBeenCalledWith(expect.objectContaining({ action: 'mark_ready', body: '' }))
+    })
+  })
+
+  it('posts what you write as a comment first, and says so', async () => {
+    platform.refreshReview.mockResolvedValue(ownDraft())
+    renderAt(<Harness confirmPosts />)
+
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Your review' }), 'Ready for a look.')
+    await userEvent.click(await actionButton('Ready for review'))
+
+    const asked = within(await screen.findByRole('dialog', { name: 'Mark #7 ready for review?' }))
+
+    expect(asked.getByText(/Your comment below goes first\.$/)).toBeInTheDocument()
+    expect(asked.getByRole('group', { name: 'What is posted' })).toHaveTextContent('Ready for a look.')
+
+    await userEvent.click(asked.getByRole('button', { name: 'Ready for review' }))
+    await waitFor(() => {
+      expect(platform.actOnReview).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'mark_ready', body: 'Ready for a look.' }),
+      )
+    })
+  })
+
+  it('converts one back to a draft from the menu alone, never sending the default reply', async () => {
+    const base = review()
+
+    platform.refreshReview.mockResolvedValue(
+      review({ offers: [...base.offers.slice(0, -1), draftOffer(), closeOffer()] }),
+    )
+    renderAt(<Harness confirmPosts />)
+
+    const box = await screen.findByRole('textbox', { name: 'Your review' })
+
+    await waitFor(() => {
+      expect(box).toHaveValue('Reviewed and approved. Thanks, @octo-other!')
+    })
+    expect(await actionButton('Approve & squash-merge'), 'never the button').toBeInTheDocument()
+
+    await choose('Convert to draft')
+
+    const asked = within(await screen.findByRole('dialog', { name: 'Convert #7 to a draft?' }))
+
+    expect(
+      asked.getByText(
+        'This turns acme-org/example-repo#7 back into a draft on GitHub: it can’t merge until it’s marked ready again.',
+      ),
+    ).toBeInTheDocument()
+    expect(asked.queryByRole('group', { name: 'What is posted' }), 'the approval’s reply isn’t its words').toBeNull()
+
+    await userEvent.click(asked.getByRole('button', { name: 'Convert to draft' }))
+    await waitFor(() => {
+      expect(platform.actOnReview).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'convert_to_draft', body: '' }),
+      )
+    })
+  })
+
+  it('changes it at once without the setting', async () => {
+    platform.refreshReview.mockResolvedValue(ownDraft())
+    renderAt(<Harness />)
+
+    await userEvent.click(await actionButton('Ready for review'))
+
+    await waitFor(() => {
+      expect(platform.actOnReview).toHaveBeenCalledWith(expect.objectContaining({ action: 'mark_ready' }))
+    })
+    expect(screen.queryByRole('dialog', { name: /ready for review\?$/ })).toBeNull()
+  })
+})
+
+describe('ReviewSheet asking before posting', () => {
+  it('asks before a review posts, showing the text it sends, and sends it only once confirmed', async () => {
+    platform.refreshReview.mockResolvedValue(review())
+    renderAt(<Harness confirmPosts />)
+
+    const box = await screen.findByRole('textbox', { name: 'Your review' })
+
+    await waitFor(() => {
+      expect(box).toHaveValue('Reviewed and approved. Thanks, @octo-other!')
+    })
+    await choose('Approve')
+    await userEvent.click(await actionButton('Approve'))
+
+    let asked = within(await screen.findByRole('dialog', { name: 'Approve on #7?' }))
+
+    expect(asked.getByText(/This sends your review to acme-org\/example-repo#7 on GitHub/)).toBeInTheDocument()
+    expect(asked.getByRole('group', { name: 'What is posted' })).toHaveTextContent(
+      'Reviewed and approved. Thanks, @octo-other!',
+    )
+
+    await userEvent.click(asked.getByRole('button', { name: 'Cancel' }))
+    expect(platform.actOnReview, 'Cancel posts nothing').not.toHaveBeenCalled()
+
+    await userEvent.click(await actionButton('Approve'))
+    asked = within(await screen.findByRole('dialog', { name: 'Approve on #7?' }))
+    await userEvent.click(asked.getByRole('button', { name: 'Approve' }))
+
+    await waitFor(() => {
+      expect(platform.actOnReview).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'approve', body: 'Reviewed and approved. Thanks, @octo-other!' }),
+      )
+    })
+  })
+
+  it('shows the text a merge posts in its own question', async () => {
+    platform.refreshReview.mockResolvedValue(review())
+    renderAt(<Harness confirmPosts />)
+
+    const box = await screen.findByRole('textbox', { name: 'Your review' })
+
+    await waitFor(() => {
+      expect(box).toHaveValue('Reviewed and approved. Thanks, @octo-other!')
+    })
+    await userEvent.click(await actionButton('Approve & squash-merge'))
+
+    const merging = within(await screen.findByRole('dialog', { name: 'Approve and merge #7 into main?' }))
+
+    expect(merging.getByRole('group', { name: 'What is posted' })).toHaveTextContent(
+      'Reviewed and approved. Thanks, @octo-other!',
+    )
+    expect(screen.queryByRole('dialog', { name: /^Approve & squash-merge on/ }), 'one question, not two').toBeNull()
+  })
+
+  it('asks nothing more without the setting', async () => {
+    platform.refreshReview.mockResolvedValue(review())
+    renderAt(<Harness />)
+
+    await choose('Approve')
+    await userEvent.click(await actionButton('Approve'))
+
+    await waitFor(() => {
+      expect(platform.actOnReview).toHaveBeenCalledWith(expect.objectContaining({ action: 'approve' }))
+    })
+  })
+})
+
+describe('ReviewSheet with a fix pass', () => {
+  // told is what the author of pull request 7 was told: the comment, and the checklist in the
+  // description.
+  const told = {
+    state: 'told' as const,
+    commentUrl: 'https://github.com/acme-org/example-repo/pull/7#issuecomment-9',
+    inBody: true,
+    problem: '',
+  }
+
+  it('recommends the review above the tabs, and the Fix tab lists the pass, never remembered as the tab', async () => {
+    platform.refreshReview.mockResolvedValue(review())
+    const onTab = vi.fn()
+
+    renderAt(
+      <FixesContext value={itemFixes([ratedFixPass('approve_with_notes', { notice: told, canTell: false })])}>
+        <Harness onTab={onTab} />
+      </FixesContext>,
+    )
+
+    const banner = within(await screen.findByRole('region', { name: 'Fix' }))
+    expect(banner.getByText('Recommended: Approve with notes.')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Fix 2/3' })).toHaveAttribute('aria-selected', 'false')
+
+    await userEvent.click(banner.getByRole('button', { name: 'Show the fix' }))
+
+    expect(screen.getByRole('tab', { name: 'Fix 2/3' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('heading', { name: 'Fixed 2 of 3' })).toBeInTheDocument()
+    expect(banner.queryByRole('button', { name: 'Show the fix' })).not.toBeInTheDocument()
+    expect(onTab).not.toHaveBeenCalled()
+
+    await userEvent.click(screen.getByRole('tab', { name: /^Files/ }))
+    expect(onTab).toHaveBeenCalledExactlyOnceWith('files')
+  })
+
+  it('starts Your review on the approval with notes a pass recommends, the one button that sends it', async () => {
+    platform.refreshReview.mockResolvedValue(review())
+    const pass = ratedFixPass('approve_with_notes', { notice: told, canTell: false })
+
+    renderAt(
+      <FixesContext value={itemFixes([pass])}>
+        <Harness />
+      </FixesContext>,
+    )
+
+    const banner = within(await screen.findByRole('region', { name: 'Fix' }))
+    const box = screen.getByRole('textbox', { name: 'Your review' })
+    const text =
+      'Reviewed and approved. Thanks, @octo-other!\n\nOne small thing for later, not blocking:\n\n- Split the cache file: a follow-up'
+
+    await waitFor(() => {
+      expect(box, 'the reply, with what the pass left as a note').toHaveValue(text)
+    })
+    expect(banner.getByText(/Your review approves, noting it\./)).toBeInTheDocument()
+    expect(banner.queryByRole('button', { name: /Approve/ }), 'no second place to send it').not.toBeInTheDocument()
+
+    await userEvent.click(await actionButton('Approve with notes'))
+
+    await waitFor(() => {
+      expect(platform.actOnReview).toHaveBeenCalledWith({
+        itemId: 1,
+        action: 'approve',
+        head: review().head,
+        body: text,
+        comments: [],
+        method: 'SQUASH',
+        accept: false,
+      })
+    })
+  })
+
+  it('lets the user choose another review, whose notes follow it, and keeps their own words', async () => {
+    platform.refreshReview.mockResolvedValue(review())
+
+    renderAt(
+      <FixesContext value={itemFixes([ratedFixPass('approve_with_notes', { notice: told, canTell: false })])}>
+        <Harness />
+      </FixesContext>,
+    )
+
+    const box = await screen.findByRole('textbox', { name: 'Your review' })
+
+    await waitFor(() => {
+      expect(box).toHaveDisplayValue(/One small thing for later, not blocking:/)
+    })
+
+    await choose('Comment')
+    await waitFor(() => {
+      expect(box, 'a comment carries no notes').toHaveValue('Reviewed and approved. Thanks, @octo-other!')
+    })
+    expect(
+      within(screen.getByRole('region', { name: 'Fix' })).queryByText(/Your review approves/),
+    ).not.toBeInTheDocument()
+
+    await choose('Request changes')
+    await waitFor(() => {
+      expect(box).toHaveDisplayValue(/Not blocking:\n\n- Split the cache file: a follow-up/)
+    })
+
+    await userEvent.clear(box)
+    await userEvent.type(box, 'My own words.')
+    await choose('Approve with notes')
+    expect(box, 'the user’s own words stay as they wrote them').toHaveValue('My own words.')
+  })
+
+  it('makes the checklist the review from the Fix tab', async () => {
+    platform.refreshReview.mockResolvedValue(review())
+    const pass = ratedFixPass('approve_with_notes', { notice: told, canTell: false })
+
+    renderAt(
+      <FixesContext value={itemFixes([pass])}>
+        <Harness />
+      </FixesContext>,
+    )
+
+    const banner = within(await screen.findByRole('region', { name: 'Fix' }))
+
+    await userEvent.click(banner.getByRole('button', { name: 'Show the fix' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Use the checklist as your review' }))
+
+    expect(screen.getByRole('textbox', { name: 'Your review' })).toHaveValue(pass.text)
+  })
+
+  it('starts Your review on a request for changes from its own reply, with what blocks the merge', async () => {
+    platform.refreshReview.mockResolvedValue(review())
+    platform.reviewReplies.mockImplementation((action) =>
+      Promise.resolve(
+        action === 'request_changes'
+          ? replyList({
+              replies: [{ id: 31, name: 'Ask for changes', nickname: 'Needs changes', action }],
+              default: 31,
+            })
+          : replyList(),
+      ),
+    )
+    platform.fillReply.mockImplementation((_id, replyId) =>
+      Promise.resolve(replyId === 31 ? 'Thanks, @octo-other. A few things need to change.' : 'Reviewed and approved.'),
+    )
+
+    renderAt(
+      <FixesContext value={itemFixes([ratedFixPass('request_changes', { notice: told, canTell: false })])}>
+        <Harness />
+      </FixesContext>,
+    )
+
+    const text = [
+      'Thanks, @octo-other. A few things need to change.',
+      '',
+      'I fixed 2 things here on the branch myself, ticked at the end of the description.',
+      '',
+      'Blocking:',
+      '',
+      '- Rename the API: it breaks callers',
+      '',
+      'Not blocking:',
+      '',
+      '- Split the cache file: a follow-up',
+    ].join('\n')
+
+    await waitFor(() => {
+      expect(screen.getByRole('textbox', { name: 'Your review' })).toHaveValue(text)
+    })
+
+    await userEvent.click(await actionButton('Request changes'))
+
+    await waitFor(() => {
+      expect(platform.actOnReview).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'request_changes', body: text, head: review().head }),
+      )
+    })
+  })
+
+  it('says the user is done once they reviewed after the fix', async () => {
+    platform.refreshReview.mockResolvedValue(
+      review({ yourReview: yourReview({ state: 'APPROVED', at: '2026-06-15T10:00:00Z', since: '', count: 0 }) }),
+    )
+
+    renderAt(
+      <FixesContext value={itemFixes([ratedFixPass('approve', { notice: told, canTell: false })])}>
+        <Harness />
+      </FixesContext>,
+    )
+
+    const banner = within(await screen.findByRole('region', { name: 'Fix' }))
+
+    expect(await banner.findByText('You approved it after the fix: nothing more to do here.')).toBeInTheDocument()
+    expect(banner.queryByRole('button', { name: 'Approve…' })).not.toBeInTheDocument()
+  })
+
+  it('shows no Fix tab for a pull request with no pass', async () => {
+    platform.refreshReview.mockResolvedValue(review())
+
+    renderAt(
+      <FixesContext value={itemFixes([fixPass({ number: 99 })])}>
+        <Harness />
+      </FixesContext>,
+    )
+
+    expect(await screen.findByRole('tab', { name: /^Files/ })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: /^Fix/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Fix' })).not.toBeInTheDocument()
   })
 })
 

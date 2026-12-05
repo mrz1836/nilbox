@@ -1,6 +1,6 @@
 # Shared building blocks
 
-[Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/agent`](../../internal/agent), [`internal/procs`](../../internal/procs), [`internal/execpath`](../../internal/execpath), [`internal/shellenv`](../../internal/shellenv), [`internal/clock`](../../internal/clock), [`internal/periodic`](../../internal/periodic), [`internal/flight`](../../internal/flight), [`internal/paths`](../../internal/paths), [`internal/progress`](../../internal/progress), [`internal/textutil`](../../internal/textutil), [`internal/toolsigns`](../../internal/toolsigns), [`internal/testutil`](../../internal/testutil) · Guide: [Your shell's environment](../guide/shell-environment.md), [Coding agents and profiles](../guide/agents-and-profiles.md)
+[Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/agent`](../../internal/agent), [`internal/procs`](../../internal/procs), [`internal/execpath`](../../internal/execpath), [`internal/shellenv`](../../internal/shellenv), [`internal/clock`](../../internal/clock), [`internal/periodic`](../../internal/periodic), [`internal/flight`](../../internal/flight), [`internal/paths`](../../internal/paths), [`internal/progress`](../../internal/progress), [`internal/textutil`](../../internal/textutil), [`internal/toolsigns`](../../internal/toolsigns), [`internal/fixlist`](../../internal/fixlist), [`internal/testutil`](../../internal/testutil) · Guide: [Your shell's environment](../guide/shell-environment.md), [Coding agents and profiles](../guide/agents-and-profiles.md)
 
 Services share their building blocks rather than keep copies:
 
@@ -75,6 +75,14 @@ clone's top with slashes, a folder counting whatever it holds: `MageX`, mage-x's
 nothing of the app's, so the setup's Tools step, which counts the clones that hold them, and Deps,
 which finds them in the tree of the commit it reads, share the list without either importing the
 other.
+
+`internal/fixlist` is a fix pass's checklist: the markers a fix prompt's agent writes above its
+list and the app writes around its section in a pull request's description, and how the list is
+read (`Parse`, `StartsList`), with what to add to the description (`AmendMarker`), rated
+(`Severity`) and judged (`List.Verdict`, the review it recommends), cleaned for GitHub (`Clean`),
+and written there (`RenderSection`, `ReplaceSection`). It is a leaf that imports only the brand and `textutil`, so the prompts, the
+launcher, and the fix passes share one spelling of each marker; see
+[`internal/fixes`](fixes.md#the-checklist-internalfixlist).
 
 A file a repository or an agent controls (a clone's `go.mod`, `t3.json`, `tasks.json`, magefiles,
 go-pre-commit config and hooks, the signing files, the `.git` file and `commondir` the sweep's count

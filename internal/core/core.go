@@ -32,6 +32,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/describeit"
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/execpath"
+	"github.com/mrz1836/nilbox/internal/fixes"
 	"github.com/mrz1836/nilbox/internal/ghthreads"
 	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/gitread"
@@ -205,6 +206,14 @@ type Core struct {
 	// SecuritySweeper sweeps the Security tab's alerts as often as its settings say, while
 	// its switch is on; the desktop shell runs it as deferred work. It is not bound.
 	SecuritySweeper *secalerts.Sweeper
+
+	// Fixes is the fix passes: each launch of a fix prompt on a pull request, with the list
+	// its agent last showed, for the cards' counts and the review sheet's checklist.
+	Fixes *fixes.Service
+
+	// FixFollower follows the fix passes' sessions and lists, and whether their fixes are
+	// pushed; the desktop shell runs it as deferred work. It is not bound.
+	FixFollower *fixes.Follower
 
 	// DescribeItWorker keeps Describe it's folder, snapshot, and plugin current, and follows
 	// the proposals from the user's own Claude Code; the desktop shell runs it as deferred
@@ -446,7 +455,7 @@ func (c *Core) Services() []any {
 		c.Settings, c.Profiles, c.Prompts, c.LaunchDefaults, c.Inbox, c.Launcher, c.Worktrees, c.Notifications,
 		c.AppInfo, c.Budget, c.Sessions, c.Review, c.Issues, c.Avatars, c.Integrations, c.ScriptRuns, c.Release,
 		c.Hooks, c.Scripts, c.GHThreads, c.Backup, c.ServiceStatus, c.Setup, c.Updates, c.Autopilot, c.Milestones,
-		c.DescribeIt, c.Manifests, c.Security, c.Contacts,
+		c.DescribeIt, c.Manifests, c.Security, c.Contacts, c.Fixes,
 	}
 }
 
@@ -614,6 +623,10 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// The push watch hears every change to the inbox, so it watches a pull request newly
 	// listed at once; it is built once the inbox is, below.
 	pushes := &pushWaker{}
+	// The fix passes' follower hears the pull requests the inbox reads again, whose push may
+	// now be on GitHub, and every change of the sessions; it is built once the launcher is,
+	// below.
+	fixesWake := &fixWaker{}
 
 	inboxSvc := inbox.NewService(inbox.Config{
 		Pool:     pool,
@@ -631,6 +644,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Changed: func(ids []int64) {
 			events.Emit(event.InboxItemsChanged{IDs: ids})
 			engine.ItemsChanged(ids)
+			fixesWake.ItemsChanged(ids)
 		},
 		Keep:   itemKeepers(pool, engine),
 		Marks:  engine,
@@ -647,8 +661,8 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// The terminal drivers run open and osascript without any agent session's variables,
 	// so a terminal app they start never hands them to its tabs (terminalRunner).
 	registry := terminal.DefaultRegistry(terminalRunner(opts, search, os.Environ()))
-	follow := followSessions(pool, prefs, opts, logger, runner, registry, agentRunners, rereads,
-		backgroundTokens{engine: engine})
+	follow := followSessions(pool, prefs, opts, sessionsHeard{sink: opts.Events, fixes: fixesWake, followed: followed},
+		logger, runner, registry, agentRunners, rereads, backgroundTokens{engine: engine})
 	followed.watcher = follow.watcher
 	sessionNotes.ledger = follow.ledger
 
@@ -721,6 +735,9 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// A clone the user makes reaches the Security tab's rows at once; the tab is built
 	// further down too.
 	securityCloned := &securityClones{}
+	// A launch of a fix prompt on a pull request records its pass with the fix passes'
+	// service, built once the launcher is.
+	passRecorder := &launchPasses{}
 	launch := launcher.NewService(withSecurity(launcher.Config{
 		Items:      launchItems{Store: inboxStore},
 		Settings:   settingsView[launcher.LaunchSettings]{settings: prefs, part: launchSettings},
@@ -743,11 +760,28 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		RunFolders: background,
 		TakeOvers:  background,
 		RepoFacts:  repoFacts{store: inboxStore},
+		Passes:     passRecorder,
 		Logger:     logger,
 	}, alertReader, securityCloned))
+
 	background.launch, background.maker = launcher.NewBackgrounds(launch), worktreeMaker{maker: worktrees.NewMaker(sweeps)}
 
 	previews := launcher.NewPromptSource(launch)
+	// The review sheet and the issue sheet read and act through the inbox's one Actor, and
+	// so do Autopilot's GitHub steps, through them, and a fix pass telling its author.
+	actor := inbox.NewActor(inboxSvc)
+	// A fix pass is followed through the sessions the app follows, its list read from the
+	// agent's own files, and whether its fixes are pushed worked out from the clone with
+	// gitread's reads and the head the inbox last read. It tells the author through the
+	// Actor, with the user's fix-started reply filled in as the review sheet fills a reply.
+	fixPasses := fixes.NewService(fixes.Config{
+		Store: fixes.NewStore(pool), Sessions: fixSessions{ledger: follow.ledger, service: follow.service},
+		Pulls: fixPulls{store: inboxStore}, Git: fixGit{git: shellGit},
+		GitHub: fixGitHub{actor: actor, client: client, replies: replyFiller{store: promptStore, source: previews}},
+		Events: opts.Events, Clock: opts.Clock, Logger: logger,
+	})
+	fixFollower := fixes.NewFollower(fixPasses)
+	fixesWake.follower, passRecorder.fixes = fixFollower, fixPasses
 	// One terminal opens the runs in the user's terminal, and the terminal in a run's folder
 	// or a clone, for the runs and for Release alike.
 	terminals := terminalRuns{
@@ -860,11 +894,9 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// A status page turned on or off, or a part ticked, reaches the check at once.
 	followed.statusRules = serviceStatusChecker
 
-	// The review sheet and the issue sheet read and act through the inbox's one Actor, and
-	// so do Autopilot's GitHub steps, through them. One avatars service keeps the pictures
-	// the sheets show (through the issue sheet's Avatars) and the inbox's cards show (bound
-	// itself), so a picture is downloaded, kept, and backed off once for both.
-	actor := inbox.NewActor(inboxSvc)
+	// One avatars service keeps the pictures the sheets show (through the issue sheet's
+	// Avatars) and the inbox's cards show (bound itself), so a picture is downloaded, kept,
+	// and backed off once for both.
 	pictures := avatars.NewService(avatars.Config{Pool: pool, Fetcher: client, Clock: opts.Clock, Logger: logger})
 	// The review sheet learns who works on each repository into the people directory, and
 	// its reviewer picker suggests from it. Both sheets' assignee pickers offer people from
@@ -1071,6 +1103,8 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		dispatcher:            dispatcher,
 		Security:              security,
 		SecuritySweeper:       securitySweeper,
+		Fixes:                 fixPasses,
+		FixFollower:           fixFollower,
 	}
 
 	// Turning the Security tab on adds the starter prompts for security alerts, which wait
@@ -1250,11 +1284,12 @@ type following struct {
 // per agent, each through the agent's own supported interface, the user's master switch,
 // the session banners, rereader, which reads a session's item again once it stops
 // working, the terminal drivers that bring a session's tab forward, and tokens, which
-// reads a background run's tokens from its run's record.
+// reads a background run's tokens from its run's record. Its sessions tell events of each
+// change (sessionsHeard, which wakes what follows them).
 func followSessions(
-	pool *sql.DB, prefs *settings.Service, opts Options, logger *slog.Logger, runner execpath.Runner,
-	registry terminal.Registry, agentRunners func([]string) execpath.Runner, rereader sessions.Rereader,
-	tokens sessions.RunTokens,
+	pool *sql.DB, prefs *settings.Service, opts Options, events event.Sink, logger *slog.Logger,
+	runner execpath.Runner, registry terminal.Registry, agentRunners func([]string) execpath.Runner,
+	rereader sessions.Rereader, tokens sessions.RunTokens,
 ) following {
 	search := execpath.Search{Home: opts.Home}
 	store := sessions.NewStore(pool)
@@ -1276,7 +1311,7 @@ func followSessions(
 		Switch:    prefs,
 		Attention: notify.NewSessionBanners(notify.Config{Pool: pool, Poster: opts.Banners, Clock: opts.Clock, Logger: logger}),
 		Rereader:  rereader,
-		Events:    opts.Events,
+		Events:    events,
 		Clock:     opts.Clock,
 		Home:      opts.Home,
 		Logger:    logger,
@@ -1284,7 +1319,7 @@ func followSessions(
 
 	cfg := sessions.Config{
 		Store: store, Watcher: watcher, Switch: prefs, Focuser: terminalFocuser{registry: registry, env: procs.EnvOf},
-		PS: runner, Reveal: revealer(runner), Home: opts.Home, Events: opts.Events, Clock: opts.Clock, Logger: logger,
+		PS: runner, Reveal: revealer(runner), Home: opts.Home, Events: events, Clock: opts.Clock, Logger: logger,
 		Rereader: rereader,
 		Words: map[agent.ID]sessions.WordsReader{
 			agent.Claude: claude.Words{Home: opts.Home}, agent.Codex: codex.Words{Home: opts.Home},

@@ -358,6 +358,43 @@ func TestFetchPullHead(t *testing.T) {
 	assert.Equal(t, &PullHead{Head: "abc123", ChangedFiles: 12, State: "open"}, got)
 }
 
+func TestFetchPullHeadReadsWhereItsBranchIs(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name   string
+		answer string
+		want   PullHead
+	}{
+		{
+			name: "a fork that takes a maintainer's push",
+			answer: `{"state":"open","changed_files":2,"maintainer_can_modify":true,` +
+				`"head":{"sha":"abc123","repo":{"full_name":"octo-other/example-repo"}}}`,
+			want: PullHead{
+				Head: "abc123", ChangedFiles: 2, State: "open", HeadRepo: "octo-other/example-repo",
+				MaintainerCanModify: true,
+			},
+		},
+		{
+			name:   "a deleted fork",
+			answer: `{"state":"open","changed_files":2,"maintainer_can_modify":false,"head":{"sha":"abc123","repo":null}}`,
+			want:   PullHead{Head: "abc123", ChangedFiles: 2, State: "open"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(tt.answer))
+			})
+
+			got, err := c.FetchPullHead(t.Context(), NewToken(fakeToken), pullRef())
+			require.NoError(t, err)
+			assert.Equal(t, &tt.want, got)
+		})
+	}
+}
+
 func TestFetchPullHeadRefusesAnswersWithoutAHead(t *testing.T) {
 	t.Parallel()
 

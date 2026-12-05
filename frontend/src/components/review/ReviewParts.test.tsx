@@ -16,6 +16,7 @@ import {
   offer,
   profile,
   prompts,
+  replyList,
   rerequestOffer,
   review,
 } from '../../test/fixtures'
@@ -25,7 +26,16 @@ import { AgentVerdict } from './AgentVerdict'
 import { DiffView } from './DiffView'
 import { LineComment } from './LineComment'
 import { MergeConfirmDialog, merges, mergeVerb } from './MergeConfirmDialog'
-import { commentFirst, heldBack, needsText, ReviewComposer, replyActionOf, sendsText, sentText } from './ReviewComposer'
+import {
+  commentFirst,
+  fallbackOf,
+  heldBack,
+  needsText,
+  ReviewComposer,
+  replyActionOf,
+  sendsText,
+  sentText,
+} from './ReviewComposer'
 import { ReviewHeader } from './ReviewHeader'
 import { areasText, checksSummary, Readiness, ReviewSummary } from './ReviewSummary'
 
@@ -1051,6 +1061,17 @@ describe('ReviewComposer', () => {
 })
 
 describe('ReviewComposer helpers', () => {
+  it('starts a review from a bot’s default, then the fixed default once a fix pass pushed, then the default', () => {
+    const approvals = replyList({ default: 21, defaultBots: 22, defaultFixed: 23 })
+
+    expect(fallbackOf(approvals, false, false)).toBe(21)
+    expect(fallbackOf(approvals, false, true)).toBe(23)
+    // A bot's pull request keeps its own, and only approvals have a fixed default.
+    expect(fallbackOf(approvals, true, true)).toBe(22)
+    expect(fallbackOf(replyList({ default: 31, defaultFixed: 0 }), false, true)).toBe(31)
+    expect(fallbackOf(undefined, false, true)).toBe(0)
+  })
+
   it('knows which reply goes with an action, and when one needs text', () => {
     expect(replyActionOf('request_changes')).toBe('request_changes')
     expect(replyActionOf('comment')).toBe('comment')

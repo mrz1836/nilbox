@@ -141,11 +141,8 @@ lost, so keep project rules in this file and project CI and tooling settings in
 Files the shared source doesn't have, such as `.github/workflows/frontend.yml`,
 `.github/workflows/sqlc.yml`, and `.github/workflows/desktop-release.yml`, are left alone.
 
-The `internal/appinfo` tests read the synced `.github/ISSUE_TEMPLATE/bug_report.yml` (its
-`environment` field, which **Report a bug** fills in) and the `magefiles` tests the synced
-`10-mage-x.env` (its golangci-lint pin), so a sync that changes either fails them; a synced
-`config.yml` with `blank_issues_enabled: false` would break **Send feedback**. See
-[`internal/appinfo`](docs/architecture/appinfo.md).
+A sync that changes the synced `bug_report.yml`, `config.yml`, or `10-mage-x.env` can fail the
+tests that read them ([`internal/appinfo`](docs/architecture/appinfo.md) says how).
 
 <br>
 
@@ -311,6 +308,8 @@ that before changing the package, and put new design detail there, never here
   launch in the user's terminal; holds, trust, and `workspacetrust`.
 - [`internal/sessions`](docs/architecture/sessions.md): follows the agent sessions
   launches start.
+- [`internal/fixes`](docs/architecture/fixes.md): follows the fix passes and their checklist
+  (`internal/fixlist`), and tells the author when asked.
 
 **Clones and worktrees**
 

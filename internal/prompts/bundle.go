@@ -115,12 +115,13 @@ type BundleDefaults struct {
 	PR    string `json:"pr"`
 	Issue string `json:"issue"`
 
-	// ChecksFailing, Conflicts, ChangesRequested, and Rereview name the default prompt for
-	// each situation a pull request can be in, left out where none of the file's prompts is
-	// that default, and in a file an older build wrote.
+	// ChecksFailing, Conflicts, ChangesRequested, ReviewRequested, and Rereview name the
+	// default prompt for each situation a pull request can be in, left out where none of the
+	// file's prompts is that default, and in a file an older build wrote.
 	ChecksFailing    string `json:"checksFailing,omitempty"`
 	Conflicts        string `json:"conflicts,omitempty"`
 	ChangesRequested string `json:"changesRequested,omitempty"`
+	ReviewRequested  string `json:"reviewRequested,omitempty"`
 	Rereview         string `json:"rereview,omitempty"`
 
 	// Replies names the default reply for each slot by nickname, leaving out a slot whose

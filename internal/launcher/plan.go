@@ -206,8 +206,9 @@ type Plan struct {
 	// Permission is a short summary of the session's permissions, for the UI.
 	Permission string
 
-	// access is the access a background run's plan was built with, which its fence is
-	// worked out from as it starts (Backgrounds.Fenced); zero for a click's launch.
+	// access is the access the plan was built with: a background run's fence is worked out
+	// from it as it starts (Backgrounds.Fenced), and a click's launch tells from it whether
+	// its session may change files (agent.Access.Plans).
 	access agent.Access
 }
 
@@ -290,6 +291,7 @@ func BuildPlan(req Request) (Plan, error) {
 		Unset:      unset,
 		PromptFile: req.PromptFile,
 		Permission: perm.summary,
+		access:     perm.access,
 	}
 
 	if err = checkNUL(plan); err != nil {

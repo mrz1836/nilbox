@@ -67,7 +67,7 @@ describe('RateGauge', () => {
       used: 120,
       remaining: 4880,
       spent: 30,
-      purposes: { inbox: 18, watches: 8, follower: 2, autopilot: 2, security: 0, other: 0 },
+      purposes: { inbox: 18, watches: 8, follower: 2, autopilot: 2, security: 0, fixes: 0, other: 0 },
     })
 
     const { unmount } = renderGauge(budgetGauge({ graphql: spent, refresh: refreshed }))
@@ -82,7 +82,15 @@ describe('RateGauge', () => {
   })
 
   it("says the Security tab's share in one line, once its reads spent something", () => {
-    const purposes = (security: number) => ({ inbox: 0, watches: 0, follower: 0, autopilot: 0, security, other: 0 })
+    const purposes = (security: number) => ({
+      inbox: 0,
+      watches: 0,
+      follower: 0,
+      autopilot: 0,
+      security,
+      fixes: 0,
+      other: 0,
+    })
 
     const { unmount } = renderGauge(
       budgetGauge({
@@ -102,6 +110,33 @@ describe('RateGauge', () => {
 
     renderGauge(budgetGauge({ graphql: reading({ used: 20, spent: 18 }) }))
     expect(screen.queryByText(/Security alerts/)).not.toBeInTheDocument()
+  })
+
+  it("says the fix passes' share in one line, once telling the authors spent something", () => {
+    const purposes = (fixes: number) => ({
+      inbox: 0,
+      watches: 0,
+      follower: 0,
+      autopilot: 0,
+      security: 0,
+      fixes,
+      other: 0,
+    })
+
+    const { unmount } = renderGauge(
+      budgetGauge({
+        graphql: reading({ used: 20, spent: 2, purposes: purposes(2) }),
+        core: reading({ used: 30, spent: 3, purposes: purposes(3) }),
+      }),
+    )
+
+    expect(
+      screen.getByText('Fixes: 2 GraphQL points and 3 REST requests since each budget last refilled'),
+    ).toBeInTheDocument()
+    unmount()
+
+    renderGauge(budgetGauge({ graphql: reading({ used: 20, spent: 18 }) }))
+    expect(screen.queryByText(/^Fixes:/)).not.toBeInTheDocument()
   })
 
   it('says it is live while the newest reading is fresh', () => {

@@ -25,7 +25,9 @@ done or read, sent only by a rule the user turned on or by the user's click, goe
 and the client's own `ChoreGate` (nil refuses every chore), whose `AllowChore` paces it apart from
 the edits, with counts of its own (50 a minute, 300 an hour, a second apart), the same reserve, and
 the same hold, so a wait GitHub asks of either lane stops both;
-`internal/repoguard/githubwrites_test.go` keeps it so.
+`internal/repoguard/githubwrites_test.go` keeps it so. The mutations are auto-merge
+(`EnableAutoMerge`) and a draft's change (`MarkPullReady`, `ConvertPullToDraft`), which GitHub's
+REST API can't make, `draftError` wording a refusal with GitHub's own message.
 
 The edits' own lane (`AllowWrite`) sends at most `budget.WritesPerMinute` (60) a minute and
 `WritesPerHour` (400) an hour, Autopilot's included: under GitHub's own limits on requests that
@@ -60,13 +62,26 @@ by `chore`. GitHub has no call that marks many done, and the client sends neithe
 many read (`PUT /notifications`, `PUT /repos/{owner}/{name}/notifications`).
 
 Every request carries what it was sent for (`github.WithPurpose`: the inbox's refresh, the routines'
-searches, the checks follower, Autopilot's own reads, or one of the Security tab's three reads, which
-name their own, [below](#security-alerts)), and the `Tracker` splits each budget's spend by it
-(`Reading.Purposes`, which add up to `Spent`: the Security tab's three reads count as one share,
-`Security`, and a purpose the gauge has no share for counts in `Other`; a restart keeps each
-apart); the budget menu says Autopilot's share in one line, only once it spent something, and the
-Security tab's in another (its GraphQL points and REST requests since each budget refilled, a
-free 304 counting nothing), only once it spent something.
+searches, the checks follower, Autopilot's own reads, one of the Security tab's three reads, which
+name their own, [below](#security-alerts), or a fix pass telling its pull request's author,
+`PurposeFixes`), and the `Tracker` splits each budget's spend by it (`Reading.Purposes`, which add
+up to `Spent`: the Security tab's three reads count as one share, `Security`, the fix passes' as
+`Fixes`, and a purpose the gauge has no share for counts in `Other`; a restart keeps each apart);
+the budget menu says Autopilot's share in one line, only once it spent something, and the Security
+tab's and the fix passes' in one each (their GraphQL points and REST requests since each budget
+refilled, a free 304 counting nothing), only once they spent something.
+
+A fix pass (see [`internal/fixes`](fixes.md)) tells its author with the comment `AddComment` posts
+and its own section of the pull request's description: `FetchPullBody` reads the description, its
+state, `viewerCanUpdate`, and `updatedAt`, which tells the inbox whether anything the user hasn't
+seen happened before the write (one GraphQL point), before the comment and right before
+`EditPullBody` writes it (one REST
+`PATCH /repos/{owner}/{repo}/pulls/{number}` through `edit`, its refusals worded as an edit of the
+description, `describeError`, and its answer's `updated_at` returned for the inbox's seen stamp).
+GitHub takes no version to pin the edit to, so the read right before keeps the window in which an
+edit of the author's could be lost to milliseconds. `IsRefused` tells a write GitHub refused for
+what it is (404, 410, 422, a 403 that isn't a rate limit, or one the client refused before sending)
+from one a later try may get through, which the fix passes try again on their own.
 
 ## The token and the account it belongs to
 

@@ -24,6 +24,9 @@ Prompts Nilbox ships, which the user's library holds a copy of unless they delet
 - `re-review`: "Re-review" (Re-review a pull request), `agent`, applies to `pr`.
 - `reply-nudge`: "Nudge" (Nudge the author), `reply` for `comment`, applies to `pr`.
 - `audit-major-update`: "Audit major update" (Audit a major dependency update), `agent`, applies to `pr`.
+- `fix-pr`: "Review & fix" (Review a pull request and fix what it needs), `agent`, applies to `pr`.
+- `reply-fix-started`: "Fix started" (Tell the author you're reviewing), `reply` for `comment`, applies to `pr`.
+- `reply-approve-fixed`: "Fixed, LGTM" (Approve what you fixed), `reply` for `approve`, applies to `pr`.
 - `heal-dependabot-pr`: "Heal Dependabot PR" (Heal a dependency update), `agent`, applies to `pr`.
 - `address-review`: "Address review" (Address a review's requested changes), `agent`, applies to `pr`.
 - `resolve-conflicts`: "Resolve conflicts" (Resolve a pull request's merge conflicts), `agent`, applies to `pr`.
@@ -62,6 +65,9 @@ A prompt's text names the item's facts as `{{.Name}}`, filled in for each item; 
 - `{{.RemoteIsPlain}}` (Repository, yes/no): The remote's name is plain (ASCII letters, digits, and -_./:,+@%=, not starting with - or =), so a command can name it.
 - `{{.Branch}}` (Pull request, text, pull requests only): The head branch.
 - `{{.BranchIsPlain}}` (Pull request, yes/no, pull requests only): The head branch, as GitHub reported it, is plain (ASCII letters, digits, and -_./:,+@%=, not starting with - or =), so a command can name it.
+- `{{.IsFork}}` (Pull request, yes/no, pull requests only): The head branch is in a fork, another repository than this one.
+- `{{.HeadRepo}}` (Pull request, text, pull requests only): The repository the head branch is in, as owner/name: this one, the fork, or empty when it isn't known.
+- `{{.MaintainerCanModify}}` (Pull request, yes/no, pull requests only): A fork's author lets this repository's maintainers push to its branch.
 - `{{.HeadCommit}}` (Pull request, text, pull requests only): The head commit, or empty before a refresh read it.
 - `{{.ReviewedCommit}}` (Pull request, text, pull requests only): The commit your last review was on, when your verdict requested changes or approved; empty otherwise.
 - `{{.Checks}}` (Pull request, text, pull requests only): "passing", "failing", "pending", or empty.
@@ -83,6 +89,7 @@ A prompt's text names the item's facts as `{{.Name}}`, filled in for each item; 
 - `{{.Profile}}` (Session, text): The profile the session runs with.
 - `{{.Me}}` (Session, text): Your GitHub login.
 - `{{.OutsideContributor}}` (Session, yes/no): It comes from outside the repository's members and collaborators.
+- `{{.FullAccessOverride}}` (Session, yes/no): You lifted the outside contributor restriction for this launch.
 - `{{.Routine}}` (Autopilot, text): The Autopilot routine that started it, or empty for your own launch.
 - `{{.Trigger}}` (Autopilot, text): What made the routine run, such as "Checks fail", or empty for your own launch.
 - `{{.Attempt}}` (Autopilot, number): Which of the routine's tries on the item this is, 1 for the first, or 0 for your own launch.

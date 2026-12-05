@@ -122,6 +122,59 @@ func TestReviewedCommitIsOnlyEverACommit(t *testing.T) {
 	assert.Equal(t, groupPR, reviewed.Group)
 }
 
+// sampleRepoName is the sample data's repository, as owner/name.
+const sampleRepoName = "acme-org/example-repo"
+
+// TestHeadRepoIsOnlyEverARepository checks the repository a pull request's head branch is
+// in reaches a prompt only as a name GitHub allows, exactly as it was given: anything a
+// fork's author could choose beyond that, or that sanitizing would change, is dropped.
+func TestHeadRepoIsOnlyEverARepository(t *testing.T) {
+	t.Parallel()
+
+	for given, want := range map[string]string{
+		sampleRepoName:            sampleRepoName,
+		"Octo_User/my.fork-2":     "Octo_User/my.fork-2",
+		"acme-org":                "",
+		"acme-org/":               "",
+		"/example-repo":           "",
+		"acme-org/example/repo":   "",
+		"acme-org/..":             "",
+		"acme-org/-repo":          "",
+		"-acme/example-repo":      "",
+		"acme-org/example-repo ":  "",
+		" acme-org/example-repo":  "",
+		"acme-org/ex\u200eample":  "",
+		"acme-org/x;$(id)":        "",
+		"acme-org/example`id`":    "",
+		"acme org/example-repo":   "",
+		"":                        "",
+		"acme-org/example\nrepo":  "",
+		"acme-org/example-repo\n": "",
+	} {
+		assert.Equal(t, want, RepoID(given), "%q", given)
+
+		d := Sample(item.KindPR)
+		d.HeadRepo = given
+		assert.Equal(t, want, d.sanitized().HeadRepo, "sanitized %q", given)
+	}
+
+	pr := Sample(item.KindPR)
+	assert.Equal(t, pr.Repo, pr.HeadRepo, "the sample pull request's branch is in the repository itself")
+	assert.False(t, pr.IsFork)
+	assert.Empty(t, Sample(item.KindIssue).HeadRepo, "an issue has none")
+
+	for _, name := range []string{"IsFork", "HeadRepo", "MaintainerCanModify"} {
+		v := Variables()[slices.IndexFunc(Variables(), func(v Variable) bool { return v.Name == name })]
+		assert.True(t, v.PROnly, name)
+		assert.Equal(t, groupPR, v.Group, name)
+	}
+
+	override := Variables()[slices.IndexFunc(Variables(), func(v Variable) bool { return v.Name == "FullAccessOverride" })]
+	assert.Equal(t, groupSession, override.Group)
+	assert.Equal(t, typeYesNo, override.Type)
+	assert.True(t, override.ItemOnly, "a repository's launch lifts no restriction")
+}
+
 func TestAppliesToCovers(t *testing.T) {
 	t.Parallel()
 

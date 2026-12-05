@@ -50,7 +50,8 @@ type RateReading struct {
 
 // Purpose names what the app sent a request for, among the parts that spend a budget on
 // their own: the inbox's refresh, the routines' searches, the checks follower, Autopilot's
-// own reads, and the Security tab's reads of each kind of alert.
+// own reads, the Security tab's reads of each kind of alert, and the fix passes' telling of
+// the author.
 type Purpose string
 
 // The purposes a request can be sent for.
@@ -80,6 +81,10 @@ const (
 	PurposeSecurityDependabot   Purpose = "security-dependabot"
 	PurposeSecurityCodeScanning Purpose = "security-code-scanning"
 	PurposeSecuritySecrets      Purpose = "security-secrets"
+
+	// PurposeFixes is a fix pass telling its pull request's author: the one comment, and
+	// the reads and edits of the description's section.
+	PurposeFixes Purpose = "fixes"
 )
 
 // purposeKey is the context key WithPurpose stores a Purpose under.

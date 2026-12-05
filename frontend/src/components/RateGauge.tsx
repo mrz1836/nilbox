@@ -11,14 +11,15 @@ import {
   newestRead,
   paceOf,
   readBudget,
+  fixesShareOf,
   securityShareOf,
   shareOf,
   summarize,
   writesHeld,
   type AutopilotShare,
-  type SecurityShare,
   type Budget,
   type Pace,
+  type PurposeShare,
 } from '../lib/budget'
 import { counted, formatCount } from '../lib/format'
 import { formatAge, formatUntil } from '../lib/time'
@@ -44,7 +45,7 @@ const unread: BudgetReading = {
   spent: 0,
   requests: 0,
   complete: false,
-  purposes: { inbox: 0, watches: 0, follower: 0, autopilot: 0, security: 0, other: 0 },
+  purposes: { inbox: 0, watches: 0, follower: 0, autopilot: 0, security: 0, fixes: 0, other: 0 },
   drain: { draining: false, others: 0, mine: 0, minutes: 0, runsOutAt: '' },
 }
 
@@ -188,9 +189,9 @@ function BudgetRow({ label, rate, now }: BudgetRowProps) {
   )
 }
 
-// securityText says what the Security tab's reads spent: "4 GraphQL points and 12 REST
-// requests", leaving out a budget it spent nothing of.
-function securityText(share: SecurityShare): string {
+// purposeText says what a part of the app spent of both budgets: "4 GraphQL points and 12
+// REST requests", leaving out a budget it spent nothing of.
+function purposeText(share: PurposeShare): string {
   return [
     share.points > 0 ? counted(share.points, 'GraphQL point', 'GraphQL points') : '',
     share.requests > 0 ? counted(share.requests, 'REST request', 'REST requests') : '',
@@ -202,17 +203,20 @@ function securityText(share: SecurityShare): string {
 // PaceRow says what the inbox's own refreshes spend: what the last cost for the items it
 // tracks, and what that comes to in an hour of refreshes. Once Autopilot spent something
 // since the GraphQL budget refilled, one line says how much, and once the Security tab's
-// reads spent something of GraphQL or REST, another.
+// reads, or the fix passes telling the authors, spent something of GraphQL or REST, another
+// for each.
 function PaceRow({
   pace,
   perHour,
   autopilot,
   security,
+  fixes,
 }: {
   pace: Pace | null
   perHour: number
   autopilot: AutopilotShare | null
-  security: SecurityShare | null
+  security: PurposeShare | null
+  fixes: PurposeShare | null
 }) {
   return (
     <div className="border-t border-border px-4 py-3">
@@ -244,7 +248,15 @@ function PaceRow({
           className="mt-1 text-xs text-muted tabular-nums"
           title="Its Dependabot, code scanning, and secret scanning reads; one GitHub answers 304 Not Modified costs nothing"
         >
-          Security alerts: {securityText(security)} since each budget last refilled
+          Security alerts: {purposeText(security)} since each budget last refilled
+        </p>
+      )}
+      {fixes !== null && (
+        <p
+          className="mt-1 text-xs text-muted tabular-nums"
+          title="Telling the authors of the pull requests you fix: a read of each description before it is changed, the comments, and the changes"
+        >
+          Fixes: {purposeText(fixes)} since each budget last refilled
         </p>
       )}
     </div>
@@ -364,6 +376,7 @@ export function RateGauge({ gauge, now, titleId }: RateGaugeProps) {
           perHour={gauge.refreshesPerHour}
           autopilot={autopilotShareOf(gauge, now)}
           security={securityShareOf(gauge, now)}
+          fixes={fixesShareOf(gauge, now)}
         />
       )}
       {gauge !== null && <WritesRow writes={gauge.writes} now={now} />}

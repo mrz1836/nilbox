@@ -1797,6 +1797,7 @@ describe('PromptsView review replies', () => {
 
     expect(await menuOf('LGTM')).toEqual([
       'Make the default for approvals on bot pull requests',
+      'Make the default for approvals of pull requests you fixed',
       'Duplicate',
       'Export…',
       'Delete…',

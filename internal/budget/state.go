@@ -256,6 +256,7 @@ func knownPurposes() []github.Purpose {
 	return []github.Purpose{
 		github.PurposeInbox, github.PurposeWatches, github.PurposeFollower, github.PurposeAutopilot,
 		github.PurposeSecurityDependabot, github.PurposeSecurityCodeScanning, github.PurposeSecuritySecrets,
+		github.PurposeFixes,
 	}
 }
 

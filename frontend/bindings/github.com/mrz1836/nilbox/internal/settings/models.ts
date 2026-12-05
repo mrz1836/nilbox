@@ -688,6 +688,18 @@ export interface Settings {
     "nudgeSnooze": boolean;
 
     /**
+     * FixTellAuthor is whether a fix pass tells its pull request's author on GitHub unless
+     * its launch says otherwise (see KeyFixTellAuthor).
+     */
+    "fixTellAuthor": boolean;
+
+    /**
+     * ConfirmPosts is whether the window asks before a button posts to GitHub in the user's
+     * name, showing what it posts (see KeyConfirmPosts).
+     */
+    "confirmPosts": boolean;
+
+    /**
      * Integrations is each integration's switch, and the copy of each tool the user chose.
      */
     "integrations": integrationprefs$0.Config;

@@ -247,9 +247,9 @@ func TestABugReportStatesTheSettingsAndIntegrationsWithNothingPersonal(t *testin
 			"lists not newest first 2 (status 1, repo 0, author 1) · status order the user's own (1) · " +
 			"lists showing one kind 1 · collapsed lists 2 · pinned sort priority, priority by labels · pinned collapsed on",
 		"Reviewing: merge method squash · merge own past the rules on · nudge after 48 h · snooze after a nudge on · " +
-			"ignored workflows 1 · auto-merge bots on (2) · conversation newest first",
+			"tell the author of a fix off · confirm before posting off · ignored workflows 1 · auto-merge bots on (2) · conversation newest first",
 		"Reviewing replies: approve a starter · approve bots none · request changes the user's own · comment none · " +
-			"nudge a missing prompt",
+			"nudge a missing prompt · fix started none · approve fixed none",
 		"Repositories: clone root the user's own · other locations 2 · 1 pinned, 2 muted · " +
 			"launch defaults 1 orgs, 2 repositories",
 		"Profiles: claude 2, 1 signed in, 1 missing folders · codex 1, 1 signed in, 0 missing folders",
@@ -257,8 +257,8 @@ func TestABugReportStatesTheSettingsAndIntegrationsWithNothingPersonal(t *testin
 			"start in a worktree on · follow sessions on · Codex effort off, fast off · " +
 			"API key for Claude Code on, Codex off",
 		"Launching prompts: pull requests the user's own · issues a starter · checks fail a starter · " +
-			"conflicts a missing prompt · changes requested none · review again none · Dependabot alerts none · " +
-			"code scanning alerts none · leaked secrets none",
+			"conflicts a missing prompt · changes requested none · review requested none · review again none · " +
+			"Dependabot alerts none · code scanning alerts none · leaked secrets none",
 		"Trust: trusted bots the user's own (2)",
 		"Sensitive files: scope collaborators · categories off: docs · own patterns 1",
 		"Worktrees: automatic cleanup on · after reviewing on · delete own branch on, pull request's on, tick merged off · " +

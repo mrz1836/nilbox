@@ -74,6 +74,10 @@ type fakeClient struct {
 	fileReads []string
 	headReads []string
 
+	// forks holds, by "owner/name#number", the fork each pull request's branch is in, as
+	// FetchPullHead reports it, with whether it takes a maintainer's push.
+	forks map[string]github.PullHead
+
 	// inboxGate, when set, holds the inbox query until a details request has started,
 	// which only happens when the two run side by side.
 	inboxGate  chan struct{}
@@ -342,7 +346,12 @@ func (c *fakeClient) FetchPullHead(_ context.Context, tok github.Token, ref item
 		return nil, &github.StatusError{StatusCode: 404, Message: "Not Found"}
 	}
 
-	return &github.PullHead{Head: files.Head, ChangedFiles: files.Total, State: "open"}, nil
+	fork := c.forks[ref.String()]
+
+	return &github.PullHead{
+		Head: files.Head, ChangedFiles: files.Total, State: "open", HeadRepo: fork.HeadRepo,
+		MaintainerCanModify: fork.MaintainerCanModify,
+	}, nil
 }
 
 // FetchChangedFiles answers with the canned files, whatever head was asked for.

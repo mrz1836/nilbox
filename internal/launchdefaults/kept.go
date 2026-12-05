@@ -59,19 +59,21 @@ type Kept struct {
 	PRPrompt    string `json:"prPrompt"`
 	IssuePrompt string `json:"issuePrompt"`
 
-	// ChecksPrompt, ConflictsPrompt, ChangesPrompt, and RereviewPrompt are the nicknames of
-	// the default prompt for a pull request whose checks fail, that conflicts with its base,
-	// that a reviewer asked to change, and that the user is asked to review again; "" (left
-	// out) inherits. A copy without them, as an older build's, inherits.
+	// ChecksPrompt, ConflictsPrompt, ChangesPrompt, ReviewPrompt, and RereviewPrompt are
+	// the nicknames of the default prompt for a pull request whose checks fail, that
+	// conflicts with its base, that a reviewer asked to change, that the user is asked to
+	// review, and that the user is asked to review again; "" (left out) inherits. A copy
+	// without them, as an older build's, inherits.
 	ChecksPrompt    string `json:"checksPrompt,omitempty"`
 	ConflictsPrompt string `json:"conflictsPrompt,omitempty"`
 	ChangesPrompt   string `json:"changesPrompt,omitempty"`
+	ReviewPrompt    string `json:"reviewPrompt,omitempty"`
 	RereviewPrompt  string `json:"rereviewPrompt,omitempty"`
 
 	// PromptUUIDs names each default prompt by its UUID too, by its slot ("pr", "issue",
-	// "checks", "conflicts", "changes", "rereview"), so a restore or an import finds it
-	// whatever its nickname became; left out when it names none, and in an older build's
-	// copy.
+	// "checks", "conflicts", "changes", "review", "rereview"), so a restore or an import
+	// finds it whatever its nickname became; left out when it names none, and in an older
+	// build's copy.
 	PromptUUIDs map[string]string `json:"promptUUIDs,omitempty"`
 
 	Models    map[agent.ID]string   `json:"models"`
@@ -309,7 +311,7 @@ func keep(ctx context.Context, d Defaults, library PromptLookup) (Kept, error) {
 
 	ids := promptIDs{
 		pr: d.PRPromptID, issue: d.IssuePromptID, checks: d.ChecksPromptID, conflicts: d.ConflictsPromptID,
-		changes: d.ChangesPromptID, rereview: d.RereviewPromptID,
+		changes: d.ChangesPromptID, review: d.ReviewPromptID, rereview: d.RereviewPromptID,
 	}
 
 	for _, p := range promptsOf(&k, &ids) {
@@ -363,8 +365,8 @@ func setUUID(k *Kept, key, u string) {
 func defaultsColumns() []string {
 	return []string{
 		"owner", "name", "agent", "profile", "profiles", "pr_prompt_id", "issue_prompt_id", "checks_prompt_id",
-		"conflicts_prompt_id", "changes_prompt_id", "rereview_prompt_id", "model", "models", "effort", "plan_mode",
-		"worktree", "extra_args", "agent_args", "autopilot_outside", "base_branch",
+		"conflicts_prompt_id", "changes_prompt_id", "review_prompt_id", "rereview_prompt_id", "model", "models",
+		"effort", "plan_mode", "worktree", "extra_args", "agent_args", "autopilot_outside", "base_branch",
 	}
 }
 
@@ -472,7 +474,7 @@ type restoring struct {
 // promptIDs are the default prompts a row names, each nil to inherit: each kind's and each
 // situation's.
 type promptIDs struct {
-	pr, issue, checks, conflicts, changes, rereview *int64
+	pr, issue, checks, conflicts, changes, review, rereview *int64
 }
 
 // PromptMatcher finds the prompt a kept default names now, by its UUID first, else its
@@ -502,6 +504,7 @@ func promptsOf(k *Kept, ids *promptIDs) []keptPrompt {
 		{"checks", &k.ChecksPrompt, &ids.checks, item.KindPR, situation(prompts.DefaultSlotChecksFailing)},
 		{"conflicts", &k.ConflictsPrompt, &ids.conflicts, item.KindPR, situation(prompts.DefaultSlotConflicts)},
 		{"changes", &k.ChangesPrompt, &ids.changes, item.KindPR, situation(prompts.DefaultSlotChangesRequested)},
+		{"review", &k.ReviewPrompt, &ids.review, item.KindPR, situation(prompts.DefaultSlotReviewRequested)},
 		{"rereview", &k.RereviewPrompt, &ids.rereview, item.KindPR, situation(prompts.DefaultSlotRereview)},
 	}
 }
@@ -548,8 +551,8 @@ func restorableWith(k Kept, ids promptIDs) (restoring, bool) {
 	in.Profiles, checked = restorableAgents(k)
 	in.Models, in.ExtraFlags = checked.Models, agent.JoinArgs(checked.Args)
 	in.PRPromptID, in.IssuePromptID = ids.pr, ids.issue
-	in.ChecksPromptID, in.ConflictsPromptID, in.ChangesPromptID, in.RereviewPromptID = ids.checks, ids.conflicts,
-		ids.changes, ids.rereview
+	in.ChecksPromptID, in.ConflictsPromptID, in.ChangesPromptID = ids.checks, ids.conflicts, ids.changes
+	in.ReviewPromptID, in.RereviewPromptID = ids.review, ids.rereview
 
 	return restoring{input: in, checked: checked}, !in.Empty()
 }

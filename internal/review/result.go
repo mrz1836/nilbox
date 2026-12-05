@@ -34,8 +34,8 @@ func (a *action) message() string {
 	switch {
 	case a.outcome == OutcomeReviewed:
 		return reviewStep(a.reviewAs) + " " + ref
-	case a.kind == ActionClose:
-		return a.closedMessage(ref)
+	case a.kind.changesState():
+		return a.stateMessage(ref)
 	case a.outcome == OutcomeMerged || a.outcome == OutcomeAutoMerge:
 		return a.mergedMessage(ref)
 	case a.outcome == OutcomeApprovedNotMerged || a.outcome == OutcomeCommentedNotMerged:
@@ -90,6 +90,35 @@ func onGitHubNote(runs []Unrun) string {
 	}
 
 	return textutil.Counted(len(runs), "workflow run", "workflow runs") + " can only be approved on GitHub"
+}
+
+// stateMessage says what a close, or a change of the draft, came to.
+func (a *action) stateMessage(ref string) string {
+	if a.kind == ActionClose {
+		return a.closedMessage(ref)
+	}
+
+	return a.draftMessage(ref)
+}
+
+// draftMessage says what a change of the draft came to, with the comment it posted first,
+// if any.
+func (a *action) draftMessage(ref string) string {
+	done := "Marked " + ref + " ready for review"
+	missed := "it wasn't marked ready"
+
+	if a.kind == ActionConvertToDraft {
+		done, missed = "Converted "+ref+" to a draft", "it wasn't converted to a draft"
+	}
+
+	switch {
+	case a.outcome == OutcomeCommentedNotChanged:
+		return "Commented on " + ref + ", but " + missed + ": " + a.reason
+	case a.commentedFirst():
+		return done + " with your comment"
+	default:
+		return done
+	}
 }
 
 // closedMessage says what a close came to, with the comment it posted first, if any.

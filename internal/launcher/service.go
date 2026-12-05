@@ -83,6 +83,10 @@ type LaunchSettings struct {
 	// APIKeys says, per agent, whether an API key in the environment may sign it in; an
 	// agent with no entry, or false, runs on the profile's own sign-in (see AgentEnv).
 	APIKeys map[agent.ID]bool
+
+	// FixTellAuthor has a fix pass tell its pull request's author on GitHub when its launch
+	// names no choice (LaunchRequest.TellAuthor).
+	FixTellAuthor bool
 }
 
 // SettingsReader reads the launch settings as they are now, so every launch sees the
@@ -215,6 +219,10 @@ type Config struct {
 	// Optional: without it, none is recorded.
 	Fixes FixRecorder
 
+	// Passes records each fix pass that starts, a launch on a pull request whose prompt asks
+	// for a fix list, so the app follows it. Optional: without it, none is recorded.
+	Passes PassRecorder
+
 	// Location is where the user is, whose date names a repository's launch's worktree,
 	// deps-<YYYYMMDD>. It defaults to the machine's time zone.
 	Location *time.Location
@@ -266,6 +274,13 @@ type LaunchRequest struct {
 	// FullAccessOverride lifts the outside-contributor restriction for this launch only.
 	// The profile's own plan and permission settings still apply.
 	FullAccessOverride bool `json:"fullAccessOverride"`
+
+	// TellAuthor has a fix pass tell its pull request's author on GitHub, or not: the
+	// comment as its review starts, and the checklist in the description once the agent
+	// starts fixing. nil
+	// follows the settings (LaunchSettings.FixTellAuthor) on a teammate's pull request, and
+	// tells an outside contributor nothing. A launch of any other prompt ignores it.
+	TellAuthor *bool `json:"tellAuthor"`
 
 	// Confirmed is the Key of a Hold the user confirmed: the launch goes ahead if it
 	// would be held back for exactly that reason again, and is held back otherwise.
@@ -419,6 +434,7 @@ type Service struct {
 	repoFacts RepoFacts
 	alerts    AlertReader
 	fixes     FixRecorder
+	passes    PassRecorder
 	cloned    func(r repo.Name)
 	mayClone  func(ctx context.Context, r repo.Name) error
 	zone      *time.Location
@@ -463,6 +479,7 @@ func NewService(cfg Config) *Service {
 		repoFacts: cfg.RepoFacts,
 		alerts:    cfg.Alerts,
 		fixes:     cfg.Fixes,
+		passes:    cfg.Passes,
 		cloned:    cfg.Cloned,
 		mayClone:  cfg.MayClone,
 		zone:      cfg.Location,
@@ -568,7 +585,8 @@ func (s *Service) Preview(ctx context.Context, req LaunchRequest) (Preview, erro
 //  8. write the prompt file and launch script;
 //  9. open the script in the terminal chosen in settings;
 //  10. record the session in the worktree, with its agent, and in the ledger, under the
-//     ID minted for it, so the item's card follows it.
+//     ID minted for it, so the item's card follows it, and, for a fix pass, the pass, so the
+//     app follows its list (recordPass).
 //
 // The launcher itself runs only the read-only `git -C <clone> config --get-regexp` remote
 // lookup. The script only changes into the directory and runs the agent; it never checks
@@ -589,7 +607,12 @@ func (s *Service) Launch(ctx context.Context, req LaunchRequest) (LaunchResult, 
 		return LaunchResult{}, err
 	}
 
-	return s.start(ctx, p, ref, "")
+	res, err := s.start(ctx, p, ref, "")
+	if err == nil {
+		s.recordPass(ctx, p, ref, s.clock.Now())
+	}
+
+	return res, err
 }
 
 // heldBack returns what holds a planned launch or resume back: the sessions running where
@@ -663,6 +686,10 @@ type planned struct {
 	// which the fix is recorded under; nil and "" for any other launch.
 	alert    *prompts.Alert
 	alertKey string
+
+	// tell reports a launch that asks a fix pass to tell the pull request's author on
+	// GitHub (tellAuthor).
+	tell bool
 }
 
 // worktreeName is the item's worktree name, or a repository's launch's, as planned or as
@@ -809,9 +836,25 @@ func (s *Service) plan(ctx context.Context, req LaunchRequest, mode planMode, re
 	}
 
 	data := withRoutine(row.promptData(w.policy, p.startBranch(), profile.Name, "", p.check), req.Routine)
-	p.prompt, err = s.fillIn(ctx, data, prompt.Nickname, tmpl, p)
+	p.prompt, err = s.fillIn(ctx, withOverride(data, override), prompt.Nickname, tmpl, p)
+	p.tell = tellAuthor(req, w.settings.FixTellAuthor, data.OutsideContributor)
 
 	return p, err
+}
+
+// tellAuthor reports whether the launch req asks a fix pass to tell the pull request's
+// author on GitHub: the user's own choice, else setting on a teammate's pull request. An
+// outside contributor's is told only when the user ticked the box, and a routine's launch
+// never tells: nobody asked.
+func tellAuthor(req LaunchRequest, setting, outside bool) bool {
+	switch {
+	case req.Routine != nil:
+		return false
+	case req.TellAuthor != nil:
+		return *req.TellAuthor
+	default:
+		return setting && !outside
+	}
 }
 
 // place works out where and how a launch runs: the terminal driver, the clone, the

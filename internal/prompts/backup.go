@@ -27,29 +27,34 @@ func NewBackupPart(s *Service) *BackupPart {
 
 // Label names the default in the window's words, as in "Default approval reply".
 func (s DefaultSlot) Label() string {
-	switch s {
-	case DefaultSlotPR:
-		return "Default prompt for pull requests"
-	case DefaultSlotIssue:
-		return "Default prompt for issues"
-	case DefaultSlotApprove:
-		return "Default approval reply"
-	case DefaultSlotApproveBots:
-		return "Default approval reply for bots"
-	case DefaultSlotRequestChanges:
-		return "Default reply for requested changes"
-	case DefaultSlotComment:
-		return "Default comment reply"
-	case DefaultSlotNudge:
-		return "Default nudge reply"
-	case DefaultSlotChecksFailing, DefaultSlotConflicts, DefaultSlotChangesRequested, DefaultSlotRereview:
-		return "Default prompt " + s.When()
-	case DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning, DefaultSlotAlertSecretScanning:
-		kind, _ := s.alertKind()
+	if label, ok := slotLabels()[s]; ok {
+		return label
+	}
 
+	if kind, ok := s.alertKind(); ok {
 		return "Default prompt for " + kind.Plural()
-	default:
-		return "Default"
+	}
+
+	if when := s.When(); when != "" {
+		return "Default prompt " + when
+	}
+
+	return "Default"
+}
+
+// slotLabels names the defaults whose words are their own: the kinds' and the replies'. A
+// situation's and a kind of alert's are worded from it (Label).
+func slotLabels() map[DefaultSlot]string {
+	return map[DefaultSlot]string{
+		DefaultSlotPR:             "Default prompt for pull requests",
+		DefaultSlotIssue:          "Default prompt for issues",
+		DefaultSlotApprove:        "Default approval reply",
+		DefaultSlotApproveBots:    "Default approval reply for bots",
+		DefaultSlotRequestChanges: "Default reply for requested changes",
+		DefaultSlotComment:        "Default comment reply",
+		DefaultSlotNudge:          "Default nudge reply",
+		DefaultSlotFixStarted:     "Default comment when a fix starts",
+		DefaultSlotApproveFixed:   "Default approval reply for fixed pull requests",
 	}
 }
 

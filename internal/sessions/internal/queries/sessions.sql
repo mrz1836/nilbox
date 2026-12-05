@@ -123,3 +123,10 @@ FROM agent_sessions
 WHERE run_id = sqlc.arg(run_id) AND run_id <> 0
 ORDER BY launched_at DESC, id DESC
 LIMIT 1;
+
+-- name: GetResumedBy :one
+-- GetResumedBy returns the ID of the newest session that resumed the session with id.
+SELECT id FROM agent_sessions
+WHERE resumed_from = sqlc.arg(id) AND resumed_from <> ''
+ORDER BY launched_at DESC, id DESC
+LIMIT 1;

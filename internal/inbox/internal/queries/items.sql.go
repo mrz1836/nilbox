@@ -505,6 +505,34 @@ func (q *Queries) JoinAssigned(ctx context.Context, arg JoinAssignedParams) erro
 	return err
 }
 
+const keepSeen = `-- name: KeepSeen :execrows
+UPDATE items SET seen_activity_at = ?1
+WHERE id = ?2 AND seen_activity_at IS NOT NULL AND seen_activity_at >= item_updated_at
+  AND seen_activity_at >= ?3 AND seen_activity_at < ?1
+`
+
+type KeepSeenParams struct {
+	SeenAt *time.Time
+	ID     int64
+	Before *time.Time
+}
+
+// KeepSeen keeps the item with id read through a write of the app's own on GitHub, a fix
+// pass's comment or its edit of the description, whose activity GitHub stamps no later than
+// seen_at: when the user had seen all of the item's activity the inbox holds, and all GitHub
+// held right before the write (its last activity then, before, no later than what they
+// saw), its seen stamp moves on to seen_at, so the read that finds only that write leaves it
+// read. Activity the user never saw, as the author's comment since the inbox last read the
+// item, leaves it to read unread. It returns how many it moved: an unread item stays
+// unread, and a later stamp is kept.
+func (q *Queries) KeepSeen(ctx context.Context, arg KeepSeenParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, keepSeen, arg.SeenAt, arg.ID, arg.Before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const leaveAnsweredReview = `-- name: LeaveAnsweredReview :exec
 UPDATE items SET reason_review_requested = 0, review_left_at = ?, review_requested_at = NULL
 WHERE id = ? AND reason_review_requested = 1
@@ -2011,6 +2039,22 @@ type RejoinReviewParams struct {
 // as it is: a request made after a push still reads as pushed since the user's review.
 func (q *Queries) RejoinReview(ctx context.Context, arg RejoinReviewParams) error {
 	_, err := q.db.ExecContext(ctx, rejoinReview, arg.ReviewRequestedAt, arg.ID)
+	return err
+}
+
+const setDraft = `-- name: SetDraft :exec
+UPDATE items SET is_draft = ?1 WHERE id = ?2
+`
+
+type SetDraftParams struct {
+	IsDraft bool
+	ID      int64
+}
+
+// SetDraft records the pull request with id a draft, or marked ready for review, as the
+// user's own change of it left it, so its card says so before the next read.
+func (q *Queries) SetDraft(ctx context.Context, arg SetDraftParams) error {
+	_, err := q.db.ExecContext(ctx, setDraft, arg.IsDraft, arg.ID)
 	return err
 }
 

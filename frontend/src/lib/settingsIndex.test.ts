@@ -156,6 +156,7 @@ describe('matchSettings', () => {
       'Prompt when checks fail',
       'Prompt when it has conflicts',
       'Prompt when changes are requested',
+      'Prompt when you’re asked to review',
       'Prompt when you’re asked to review again',
     ]
 
@@ -163,13 +164,16 @@ describe('matchSettings', () => {
 
     const match = matchSettings('situation prompt')
 
-    expect(found('situation prompt')).toEqual([['launching', 4]])
+    expect(found('situation prompt')).toEqual([['launching', 5]])
 
     for (const label of labels) {
       expect(match?.isMatch('launching', label)).toBe(true)
     }
 
     expect(matchSettings('Re-review')?.isMatch('launching', 'Prompt when you’re asked to review again')).toBe(true)
+    expect(matchSettings('fix instead of review')?.isMatch('launching', 'Prompt when you’re asked to review')).toBe(
+      true,
+    )
   })
 
   it('finds the product by name in About', () => {

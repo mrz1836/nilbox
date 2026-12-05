@@ -97,8 +97,9 @@ const (
 	ReplyComment        ReplyAction = "comment"
 )
 
-// ReplySlot is a default a reply can be: the reply for each review, and a second one for
-// approving a bot's pull request, such as a dependency update.
+// ReplySlot is a default a reply can be: the reply for each review, a second one for
+// approving a bot's pull request, such as a dependency update, and the replies a nudge and a
+// fix pass start from.
 type ReplySlot string
 
 // The default replies.
@@ -111,21 +112,30 @@ const (
 	// SlotNudge is the comment a nudge posts to the author of a pull request the user
 	// requested changes on, who has been quiet since.
 	SlotNudge ReplySlot = "nudge"
+
+	// SlotFixStarted is the comment a fix pass posts to tell its pull request's author that
+	// the user is fixing what the review found, rather than asking them to; none posts no
+	// comment. SlotApproveFixed is the reply an approval starts from once a fix pass fixed
+	// something and pushed it.
+	SlotFixStarted   ReplySlot = "fix_started"
+	SlotApproveFixed ReplySlot = "approve_fixed"
 )
 
 // ReplySlots returns every default reply, in the order the editor lists them.
 func ReplySlots() []ReplySlot {
-	return []ReplySlot{SlotApprove, SlotApproveBots, SlotRequestChanges, SlotComment, SlotNudge}
+	return []ReplySlot{
+		SlotApprove, SlotApproveBots, SlotRequestChanges, SlotComment, SlotNudge, SlotFixStarted, SlotApproveFixed,
+	}
 }
 
 // Action is the review a slot's reply must be written for.
 func (s ReplySlot) Action() ReplyAction {
 	switch s {
-	case SlotApprove, SlotApproveBots:
+	case SlotApprove, SlotApproveBots, SlotApproveFixed:
 		return ReplyApprove
 	case SlotRequestChanges:
 		return ReplyRequestChanges
-	case SlotComment, SlotNudge:
+	case SlotComment, SlotNudge, SlotFixStarted:
 		return ReplyComment
 	default:
 		return ""
@@ -168,6 +178,10 @@ func (s ReplySlot) describe() string {
 		return "the default for comments"
 	case SlotNudge:
 		return "the default for nudges"
+	case SlotFixStarted:
+		return "the default comment when a fix starts"
+	case SlotApproveFixed:
+		return "the default for approvals of pull requests you fixed"
 	default:
 		return "the default for approvals"
 	}
@@ -231,6 +245,11 @@ type Prompt struct {
 
 	// StarterKey names the starter the prompt came from, or "".
 	StarterKey string `json:"starterKey"`
+
+	// FixPass reports an agent prompt for pull requests that asks its agent for a list of
+	// the issues it fixes (fixlist.InPrompt), as the Fix starter does, so a launch with it is
+	// a fix pass, which the app follows and can tell the pull request's author of.
+	FixPass bool `json:"fixPass"`
 
 	// Modified reports whether a starter's text or settings were changed since it was
 	// added, so Reset would change it.
@@ -370,13 +389,15 @@ type DefaultPrompts struct {
 	PR    int64 `json:"pr"`
 	Issue int64 `json:"issue"`
 
-	// ChecksFailing, Conflicts, ChangesRequested, and Rereview are the default prompt for a
-	// pull request whose checks fail, that conflicts with its base, that a reviewer asked to
-	// change, and that the user is asked to review again; 0 where none is chosen, which
-	// leaves such a pull request the prompt it would have anyway.
+	// ChecksFailing, Conflicts, ChangesRequested, ReviewRequested, and Rereview are the
+	// default prompt for a pull request whose checks fail, that conflicts with its base, that
+	// a reviewer asked to change, that the user is asked to review, and that the user is
+	// asked to review again; 0 where none is chosen, which leaves such a pull request the
+	// prompt it would have anyway.
 	ChecksFailing    int64 `json:"checksFailing"`
 	Conflicts        int64 `json:"conflicts"`
 	ChangesRequested int64 `json:"changesRequested"`
+	ReviewRequested  int64 `json:"reviewRequested"`
 	Rereview         int64 `json:"rereview"`
 
 	// Replies are the default replies.
@@ -436,6 +457,11 @@ type ReplyDefaults struct {
 
 	// Nudge is the comment a nudge of a pull request's author starts with.
 	Nudge int64 `json:"nudge"`
+
+	// FixStarted is the comment a fix pass tells its pull request's author with, and
+	// ApproveFixed the approval of a pull request a fix pass fixed and pushed.
+	FixStarted   int64 `json:"fixStarted"`
+	ApproveFixed int64 `json:"approveFixed"`
 }
 
 // For returns the default reply for slot.
@@ -451,6 +477,10 @@ func (r ReplyDefaults) For(slot ReplySlot) int64 {
 		return r.Comment
 	case SlotNudge:
 		return r.Nudge
+	case SlotFixStarted:
+		return r.FixStarted
+	case SlotApproveFixed:
+		return r.ApproveFixed
 	default:
 		return 0
 	}

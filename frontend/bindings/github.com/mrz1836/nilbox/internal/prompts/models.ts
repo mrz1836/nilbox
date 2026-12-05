@@ -160,13 +160,14 @@ export interface BundleDefaults {
     "issue": string;
 
     /**
-     * ChecksFailing, Conflicts, ChangesRequested, and Rereview name the default prompt for
-     * each situation a pull request can be in, left out where none of the file's prompts is
-     * that default, and in a file an older build wrote.
+     * ChecksFailing, Conflicts, ChangesRequested, ReviewRequested, and Rereview name the
+     * default prompt for each situation a pull request can be in, left out where none of the
+     * file's prompts is that default, and in a file an older build wrote.
      */
     "checksFailing"?: string;
     "conflicts"?: string;
     "changesRequested"?: string;
+    "reviewRequested"?: string;
     "rereview"?: string;
 
     /**
@@ -387,14 +388,16 @@ export interface DefaultPrompts {
     "issue": number;
 
     /**
-     * ChecksFailing, Conflicts, ChangesRequested, and Rereview are the default prompt for a
-     * pull request whose checks fail, that conflicts with its base, that a reviewer asked to
-     * change, and that the user is asked to review again; 0 where none is chosen, which
-     * leaves such a pull request the prompt it would have anyway.
+     * ChecksFailing, Conflicts, ChangesRequested, ReviewRequested, and Rereview are the
+     * default prompt for a pull request whose checks fail, that conflicts with its base, that
+     * a reviewer asked to change, that the user is asked to review, and that the user is
+     * asked to review again; 0 where none is chosen, which leaves such a pull request the
+     * prompt it would have anyway.
      */
     "checksFailing": number;
     "conflicts": number;
     "changesRequested": number;
+    "reviewRequested": number;
     "rereview": number;
 
     /**
@@ -414,7 +417,7 @@ export interface DefaultPrompts {
  * default replies, under its ReplySlot's name, or the default prompt for each kind of
  * security alert.
  */
-export type DefaultSlot = "pr" | "issue" | "checks_failing" | "conflicts" | "changes_requested" | "rereview" | "approve" | "approve_bots" | "request_changes" | "comment" | "nudge" | "alert_dependabot" | "alert_code_scanning" | "alert_secret_scanning";
+export type DefaultSlot = "pr" | "issue" | "checks_failing" | "conflicts" | "changes_requested" | "review_requested" | "rereview" | "approve" | "approve_bots" | "request_changes" | "comment" | "nudge" | "fix_started" | "approve_fixed" | "alert_dependabot" | "alert_code_scanning" | "alert_secret_scanning";
 
 /**
  * The values of DefaultSlot, by the names of their Go constants.
@@ -429,17 +432,21 @@ export const DefaultSlot = {
 
     /**
      * The default prompt for a pull request whose checks fail, that conflicts with its
-     * base, that a reviewer asked to change, and that the user is asked to review again.
+     * base, that a reviewer asked to change, that the user is asked to review, and that the
+     * user is asked to review again.
      */
     DefaultSlotChecksFailing: "checks_failing",
     DefaultSlotConflicts: "conflicts",
     DefaultSlotChangesRequested: "changes_requested",
+    DefaultSlotReviewRequested: "review_requested",
     DefaultSlotRereview: "rereview",
     DefaultSlotApprove: "approve",
     DefaultSlotApproveBots: "approve_bots",
     DefaultSlotRequestChanges: "request_changes",
     DefaultSlotComment: "comment",
     DefaultSlotNudge: "nudge",
+    DefaultSlotFixStarted: "fix_started",
+    DefaultSlotApproveFixed: "approve_fixed",
 
     /**
      * The default prompt for a fix of each kind of security alert: a Dependabot alert, a
@@ -721,6 +728,13 @@ export interface Prompt {
     "starterKey": string;
 
     /**
+     * FixPass reports an agent prompt for pull requests that asks its agent for a list of
+     * the issues it fixes (fixlist.InPrompt), as the Fix starter does, so a launch with it is
+     * a fix pass, which the app follows and can tell the pull request's author of.
+     */
+    "fixPass": boolean;
+
+    /**
      * Modified reports whether a starter's text or settings were changed since it was
      * added, so Reset would change it.
      */
@@ -802,13 +816,21 @@ export interface ReplyDefaults {
      * Nudge is the comment a nudge of a pull request's author starts with.
      */
     "nudge": number;
+
+    /**
+     * FixStarted is the comment a fix pass tells its pull request's author with, and
+     * ApproveFixed the approval of a pull request a fix pass fixed and pushed.
+     */
+    "fixStarted": number;
+    "approveFixed": number;
 }
 
 /**
- * ReplySlot is a default a reply can be: the reply for each review, and a second one for
- * approving a bot's pull request, such as a dependency update.
+ * ReplySlot is a default a reply can be: the reply for each review, a second one for
+ * approving a bot's pull request, such as a dependency update, and the replies a nudge and a
+ * fix pass start from.
  */
-export type ReplySlot = "approve" | "approve_bots" | "request_changes" | "comment" | "nudge";
+export type ReplySlot = "approve" | "approve_bots" | "request_changes" | "comment" | "nudge" | "fix_started" | "approve_fixed";
 
 /**
  * The values of ReplySlot, by the names of their Go constants.
@@ -827,6 +849,15 @@ export const ReplySlot = {
      * requested changes on, who has been quiet since.
      */
     SlotNudge: "nudge",
+
+    /**
+     * SlotFixStarted is the comment a fix pass posts to tell its pull request's author that
+     * the user is fixing what the review found, rather than asking them to; none posts no
+     * comment. SlotApproveFixed is the reply an approval starts from once a fix pass fixed
+     * something and pushed it.
+     */
+    SlotFixStarted: "fix_started",
+    SlotApproveFixed: "approve_fixed",
 } as const;
 
 /**

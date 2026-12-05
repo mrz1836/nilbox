@@ -50,12 +50,13 @@ cut to 20 runes.
 
 The app's defaults are preferences holding a prompt's ID: `prompts.default.pr` and
 `prompts.default.issue`, the kinds'; `prompts.default.checks_failing`, `.conflicts`,
-`.changes_requested`, and `.rereview`, the situations'; `prompts.default.reply.approve`,
-`.approve.bots`, `.request_changes`, `.comment`, and `.nudge`, the default replies; and
+`.changes_requested`, `.review_requested`, and `.rereview`, the situations'; `prompts.default.reply.approve`,
+`.approve.bots`, `.request_changes`, `.comment`, `.nudge`, `.fix_started`, and `.approve.fixed`, the
+default replies; and
 `prompts.default.alert.dependabot`, `.code-scanning`, and `.secret-scanning`, the default prompt for
 each kind of security alert.
 `prompts.seeded` and `prompts.seededSlots` (JSON lists) record the starters the library was given
-and the situations it filled once. `DefaultSlot` names the fourteen defaults (`DefaultSlots`: the
+and the situations it filled once. `DefaultSlot` names the seventeen defaults (`DefaultSlots`: the
 kinds', the situations', the replies' under their `ReplySlot` names, then the kinds of alert's,
 `alert_dependabot`, `alert_code_scanning`, and `alert_secret_scanning`), a situation's under its
 launcher `Situation`'s name, and `DefaultSlot.fits` says what each takes.
@@ -149,6 +150,11 @@ and previews, and `RepoData` a repository's launch's, with no item. `.DefaultBra
 work starts from and pull requests open against: the repository's base branch when its launch
 defaults set one, else its default branch, as the launcher fills it in
 ([internal/launcher](launcher.md#a-repositorys-base-branch)).
+A pull request's `.IsFork` says its branch is in a fork, `.HeadRepo` names the repository the branch
+is in (the repository itself, or the fork once the launch knows it), and `.MaintainerCanModify`
+whether the fork's author lets maintainers push there; `.FullAccessOverride` is a click's launch on
+an outside contributor's item with the restriction lifted (the launcher's `plan`), never a
+routine's or a preview's in the editor.
 `WithSession(inWorktree, atPRHead)` sets an item's session (`.Worktree` as `item.WorktreeName`
 names it, such as `pr-7`), `WithWorktree(name)` a repository's launch's own, and `WithUpdate` a
 bot's pull request's dependency fields (`bump.Parse`).
@@ -157,7 +163,8 @@ Every fill sanitizes first (`Data.sanitized`): each text becomes one plain line
 (`textutil.OneLine`); `.Title`, `.Dependency`, `.FromVersion`, and `.ToVersion` are cut to 200
 runes, `.Labels` and `.FailedChecks` to 300, `.SensitiveFiles` to 1,000, `.Remote` and
 `.HeadCommit` to 100, and `.Routine` and `.Trigger` to 80; `.Attempt` is held between 0 and 100;
-and `.ReviewedCommit` survives only as a commit's ID (`CommitID`: 7 to 64 lower-case hex digits);
+`.ReviewedCommit` survives only as a commit's ID (`CommitID`: 7 to 64 lower-case hex digits), and
+`.HeadRepo` only as a repository's name GitHub allows, exactly as given (`RepoID`, `repo.Parse`);
 every alert's text is cut to 200 runes, and `.Message` to 300 (`sanitizeAlert`).
 `.BranchIsPlain` and `.RemoteIsPlain` are worked out from the values as given, and hold only for a
 `plainName` (`textutil.ShellSafe`, not starting with `-`) that sanitizing left unchanged, so a name
@@ -232,7 +239,7 @@ and whether the data was a sample.
 
 ## The starters (`starters.go`, `starters_major.go`, `starters_routines.go`, `starters_repo.go`, `starters_alert.go`)
 
-`Starters()` lists the 22 a build ships, in the order `Seed` adds them, each a `Starter` with its
+`Starters()` lists the 25 a build ships, in the order `Seed` adds them, each a `Starter` with its
 key (its copy's `starter_key`), title, nickname, applies-to, text, and settings:
 
 - `builtStarters`, the launcher's and the sheets': `review-pr`, `work-on-issue`, `quick-look` (set
@@ -242,7 +249,12 @@ key (its copy's `starter_key`), title, nickname, applies-to, text, and settings:
   (`starters_major.go`: at `high` effort, out of plan mode, in a worktree), which audits a
   dependency update beyond its checks and ends in one of three verdicts: safe, adapted and pushed
   with `pushOnce`, or, for a bot's update only (`IsBot`), a note and the bot's own ignore command,
-  which closes it;
+  which closes it; and `fix-pr`, Fix (`starters_fix.go`: out of plan mode, in a worktree), the review
+  requested situation's starter, which reviews a pull request and fixes what it finds at its head,
+  one commit per issue, showing its list as a GitHub task list under `fixlist.Marker` after each
+  fix, and pushes once with `fixPush` (below), and its two replies, `reply-fix-started`, the comment
+  a fix pass tells the author with, and `reply-approve-fixed`, the approval once its fixes are
+  pushed;
 - `routineStarters`, the ones Autopilot's templates run: `heal-dependabot-pr`, `address-review`,
   `resolve-conflicts`, `rerun-failed-jobs` (`haiku` at `low` effort), and `reply-needs-repro`, a
   comment reply for issues;
@@ -250,28 +262,48 @@ key (its copy's `starter_key`), title, nickname, applies-to, text, and settings:
 - `alertStarters`: `fix-security-alert`, `fix-code-scanning-alert`, and `remove-leaked-secret`, out
   of plan mode in a worktree (below).
 
-That is sixteen agent prompts and six replies. A starter reply's `Slot` is the default it becomes
-while that slot has none: LGTM `approve`, Update OK `approve_bots`, Needs changes
-`request_changes`, Question `comment`, and Nudge `nudge`; Needs repro fills none.
+That is seventeen agent prompts and eight replies. A starter reply's `Slot` is the default it
+becomes while that slot has none: LGTM `approve`, Update OK `approve_bots`, Needs changes
+`request_changes`, Question `comment`, Nudge `nudge`, Fix started `fix_started`, and Fixed, LGTM
+`approve_fixed`; Needs repro fills none.
 
 The agent starters for items pass an item's address and title, never its body, start with a word,
 and tell the agent to treat the item's words as information; the two for repositories name no item's
 value. Shared pieces keep the commands alike, `worktreeAtHead` and `pushOnce` among them (one push
 to the pull request's own branch by its full ref, never forced, and none for an outside
-contributor's pull request or a branch or remote not plain). `TestStarterCommandsAreInert` fills
+contributor's pull request or a branch or remote not plain). Fix has its own, `fixPush`, since
+`pushOnce`'s users are pinned as shipped: `pushOnce`'s rule, but an outside contributor's pull
+request the user lifted the restriction on (`.FullAccessOverride`) is pushed to, a fork's only by its
+name (`https://github.com/<.HeadRepo>.git`, or over SSH) and only with `.MaintainerCanModify`.
+`TestStarterCommandsAreInert` fills
 each agent starter with hostile values in every session and trust it can launch in, and requires
 every command in its backticks to read as plain shell words, so a value someone else chose reaches a
 command only through `shellquote`, and only when plain. `TestEveryStarterIsClean` requires each to
 parse with no diagnostic and fill in for every sample. Golden files under `testdata/` pin Review and
 Work on it (the launcher's original prompts, byte for byte, but for the pull request Work on it
 opens against `.DefaultBranch` when that is known, `issuePRBase`), Fix dep security, Audit major
-update, the two for repositories, and the three for alerts; `-update` rewrites them.
+update, Fix (a teammate's pull request in a worktree and in the clone, a fork's with the
+restriction lifted, and one without), the two for repositories, and the three for alerts; `-update`
+rewrites them. `TestFixPRPushesOnlyWhereItMay` reads the Review & fix starter's one push for every
+kind of pull request.
+
+`fixlist.InPrompt` reports a prompt whose text holds `fixlist.Marker` alone on a line, as the
+Review & fix starter's does; `fromRow` sets `Prompt.FixPass` for such an agent prompt for pull
+requests, so the window knows a fix prompt without the marker reaching TypeScript, and a launch
+with one is a fix pass.
 
 A change to a starter's text keeps the text it replaces in `Earlier`, byte for byte, each pinned by
 its SHA-256 in `TestEarlierStarterTextsAreAsShipped`: `fix-dependency-security` has two, and Work on
 it, the two for repositories, and the three for alerts one each, their texts from before a
 repository could set a base branch (`workOnIssueBodyV1`, and `beforeBaseBranch`, which swaps the
-fragments that now name `.DefaultBranch` back to the words they replaced).
+fragments that now name `.DefaultBranch` back to the words they replaced). The Fix started reply
+has one (`replyFixStartedBodyV1`), from when its comment went out once the agent started fixing
+and said the fixes were listed in the description; it goes out as the review starts now. Review &
+fix has three: `fixPRBodyV1` left an issue for the author unrated and recommended no review,
+`fixPRBodyV2` left a description that needed changes to the author, and `fixPRBodyV3` never looked
+for conflicts with the base branch, which the text now lists first and resolves by merging the base
+in, never by a rebase, so its one push stays a plain one (`fixPRIntroV1` and `fixPRStepsV1` are the
+earlier texts' steps without them). Its first names are in `EarlierNames`.
 `upToDate` gives a copy still holding one this build's text, leaving its title, nickname, and
 settings as the user made them; `Seed` does it to the stored copies, and an import to a file's.
 
@@ -292,7 +324,7 @@ transaction, or none of it when a write fails:
 3. brings every copy still on an `Earlier` text up to date (`refreshStarters`);
 4. fills each situation's slot not in `prompts.seededSlots` once (`seedSlots`), with the library's
    copy of the slot's starter (`DefaultSlot.starter`: Fix checks, Resolve conflicts, Address
-   review, Re-review) when it holds one that fits and the slot has none, recording the slot either
+   review, Fix, Re-review) when it holds one that fits and the slot has none, recording the slot either
    way, so one the user cleared, or whose starter they deleted, stays as they left it.
 
 `SeedSecurity(ctx, svc)` runs it again when the user turns the Security tab on (core's

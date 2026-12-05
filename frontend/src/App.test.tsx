@@ -2271,6 +2271,10 @@ describe('the Scripts tab', () => {
     await userEvent.click(await within(sheet).findByRole('button', { name: 'More review actions' }))
     await userEvent.click(screen.getByRole('menuitem', { name: 'Approve' }))
     await userEvent.click(within(sheet).getByRole('button', { name: 'Approve' }))
+    // The window asks before posting, as Settings → Reviewing's Confirm before posting does by default.
+    await userEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Approve on #7?' })).getByRole('button', { name: 'Approve' }),
+    )
     await userEvent.click(await screen.findByRole('button', { name: 'Release acme-org/sdk…' }))
 
     expect(await screen.findByRole('dialog', { name: 'Release acme-org/sdk' })).toBeInTheDocument()

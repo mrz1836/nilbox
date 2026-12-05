@@ -52,6 +52,7 @@ const (
 	FieldChecksPromptID    = "checksPromptId"
 	FieldConflictsPromptID = "conflictsPromptId"
 	FieldChangesPromptID   = "changesPromptId"
+	FieldReviewPromptID    = "reviewPromptId"
 	FieldRereviewPromptID  = "rereviewPromptId"
 )
 
@@ -116,13 +117,14 @@ type Defaults struct {
 	PRPromptID    *int64 `json:"prPromptId"`
 	IssuePromptID *int64 `json:"issuePromptId"`
 
-	// ChecksPromptID, ConflictsPromptID, ChangesPromptID, and RereviewPromptID are the
-	// default prompt for a pull request whose checks fail, that conflicts with its base,
-	// that a reviewer asked to change, and that the user is asked to review again; nil
-	// inherits.
+	// ChecksPromptID, ConflictsPromptID, ChangesPromptID, ReviewPromptID, and
+	// RereviewPromptID are the default prompt for a pull request whose checks fail, that
+	// conflicts with its base, that a reviewer asked to change, that the user is asked to
+	// review, and that the user is asked to review again; nil inherits.
 	ChecksPromptID    *int64 `json:"checksPromptId"`
 	ConflictsPromptID *int64 `json:"conflictsPromptId"`
 	ChangesPromptID   *int64 `json:"changesPromptId"`
+	ReviewPromptID    *int64 `json:"reviewPromptId"`
 	RereviewPromptID  *int64 `json:"rereviewPromptId"`
 
 	// Models is each agent's model; an agent with no entry inherits.
@@ -170,11 +172,13 @@ type Input struct {
 	PRPromptID    *int64              `json:"prPromptId"`
 	IssuePromptID *int64              `json:"issuePromptId"`
 
-	// ChecksPromptID, ConflictsPromptID, ChangesPromptID, and RereviewPromptID are the
-	// default prompt for each situation a pull request can be in; nil inherits.
+	// ChecksPromptID, ConflictsPromptID, ChangesPromptID, ReviewPromptID, and
+	// RereviewPromptID are the default prompt for each situation a pull request can be in;
+	// nil inherits.
 	ChecksPromptID    *int64 `json:"checksPromptId"`
 	ConflictsPromptID *int64 `json:"conflictsPromptId"`
 	ChangesPromptID   *int64 `json:"changesPromptId"`
+	ReviewPromptID    *int64 `json:"reviewPromptId"`
 	RereviewPromptID  *int64 `json:"rereviewPromptId"`
 
 	Models   map[agent.ID]string `json:"models"`
@@ -204,7 +208,8 @@ func (in Input) Empty() bool {
 // namesAPrompt reports whether any default prompt is set, a kind's or a situation's.
 func (in Input) namesAPrompt() bool {
 	return slices.ContainsFunc([]*int64{
-		in.PRPromptID, in.IssuePromptID, in.ChecksPromptID, in.ConflictsPromptID, in.ChangesPromptID, in.RereviewPromptID,
+		in.PRPromptID, in.IssuePromptID, in.ChecksPromptID, in.ConflictsPromptID, in.ChangesPromptID, in.ReviewPromptID,
+		in.RereviewPromptID,
 	}, func(id *int64) bool { return id != nil })
 }
 
@@ -619,6 +624,7 @@ func validate(ctx context.Context, known ProfileLookup, library PromptLookup, in
 		{FieldChecksPromptID, item.KindPR, in.ChecksPromptID},
 		{FieldConflictsPromptID, item.KindPR, in.ConflictsPromptID},
 		{FieldChangesPromptID, item.KindPR, in.ChangesPromptID},
+		{FieldReviewPromptID, item.KindPR, in.ReviewPromptID},
 		{FieldRereviewPromptID, item.KindPR, in.RereviewPromptID},
 	} {
 		msg, promptErr := checkPrompt(ctx, library, p.id, p.kind)

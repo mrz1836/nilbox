@@ -26,6 +26,8 @@ describe('choices', () => {
     expect(hasChoices({ ...noChoices, override: true })).toBe(true)
     expect(savableChoices({ ...noChoices, override: true })).toBe(false)
     expect(savableChoices({ ...noChoices, worktree: false })).toBe(true)
+    expect(hasChoices({ ...noChoices, tellAuthor: false })).toBe(true)
+    expect(savableChoices({ ...noChoices, tellAuthor: true })).toBe(false)
   })
 
   it('turns the choices into a launch request, the override only for untrusted items', () => {
@@ -43,10 +45,12 @@ describe('choices', () => {
       worktree: null,
       fast: null,
       fullAccessOverride: true,
+      tellAuthor: null,
       confirmed: '',
       alongside: '',
     })
     expect(launchRequest(7, c, false).fullAccessOverride).toBe(false)
+    expect(launchRequest(7, { ...c, tellAuthor: false }, false).tellAuthor).toBe(false)
   })
 
   it('turns the choices into a launch request for a repository, which always names its prompt', () => {
@@ -60,9 +64,11 @@ describe('choices', () => {
       worktree: false,
       fast: true,
       override: true,
+      tellAuthor: true,
     }
 
-    // A repository's launch always makes a worktree and is trusted, so neither choice goes in.
+    // A repository's launch always makes a worktree and is trusted, so neither choice goes in,
+    // and it is no fix pass, which telling an author is for.
     expect(repoLaunchRequest('acme-org/api-server', '~/projects/api-server', 21, c)).toEqual({
       repo: 'acme-org/api-server',
       dir: '~/projects/api-server',
@@ -176,6 +182,7 @@ describe('launch defaults', () => {
       checksPromptId: null,
       conflictsPromptId: null,
       changesPromptId: null,
+      reviewPromptId: null,
       rereviewPromptId: null,
       models: {},
       effort: '',

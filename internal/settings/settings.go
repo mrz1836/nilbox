@@ -323,6 +323,14 @@ type Settings struct {
 	NudgeAfterHours int  `json:"nudgeAfterHours"`
 	NudgeSnooze     bool `json:"nudgeSnooze"`
 
+	// FixTellAuthor is whether a fix pass tells its pull request's author on GitHub unless
+	// its launch says otherwise (see KeyFixTellAuthor).
+	FixTellAuthor bool `json:"fixTellAuthor"`
+
+	// ConfirmPosts is whether the window asks before a button posts to GitHub in the user's
+	// name, showing what it posts (see KeyConfirmPosts).
+	ConfirmPosts bool `json:"confirmPosts"`
+
 	// Integrations is each integration's switch, and the copy of each tool the user chose.
 	Integrations integrationprefs.Config `json:"integrations"`
 
@@ -885,6 +893,8 @@ func fromStored(stored map[string]string) Settings {
 		BypassOwn:            prefval.Bool(stored[KeyBypassOwn], DefaultBypassOwn),
 		NudgeAfterHours:      decodeNudgeAfterHours(stored[KeyNudgeAfterHours]),
 		NudgeSnooze:          prefval.Bool(stored[KeyNudgeSnooze], DefaultNudgeSnooze),
+		FixTellAuthor:        prefval.Bool(stored[KeyFixTellAuthor], DefaultFixTellAuthor),
+		ConfirmPosts:         prefval.Bool(stored[KeyConfirmPosts], DefaultConfirmPosts),
 		Integrations:         integrationprefs.Decode(stored),
 		GitHubNotifications:  threadrules.Decode(stored),
 		Refresh:              decodeRefreshIntervals(stored),
@@ -1021,7 +1031,7 @@ func settingKeys() []string {
 		KeySnoozeDays, KeyWindowSize,
 		snooze.PrefWakeCommits, snooze.PrefWakeReviews, snooze.PrefWakeComments, snooze.PrefWakeReady,
 		sensitive.PrefScope, sensitive.PrefOff, sensitive.PrefPatterns, KeyMenuBar, notifyprefs.KeyBannersOff, notifyprefs.KeyBannersOn, KeyTheme,
-		KeyTextSize, KeyCelebrations, KeyToastSeconds, KeyProjectsTipDismissed, KeyReviewTab, KeyNotificationsTab, KeyConversationOrder, KeyMergeMethod, KeyBypassOwn, KeyNudgeAfterHours, KeyNudgeSnooze, KeyRefreshInbox, KeyRefreshChecks, KeyRefreshWorktrees,
+		KeyTextSize, KeyCelebrations, KeyToastSeconds, KeyProjectsTipDismissed, KeyReviewTab, KeyNotificationsTab, KeyConversationOrder, KeyMergeMethod, KeyBypassOwn, KeyNudgeAfterHours, KeyNudgeSnooze, KeyFixTellAuthor, KeyConfirmPosts, KeyRefreshInbox, KeyRefreshChecks, KeyRefreshWorktrees,
 		KeyRefreshNotifications, KeyRefreshReleaseChecks, KeyRefreshServiceStatus, KeyWatchPushes, updateprefs.KeyMode,
 		KeyHiddenLabels, KeyCardAvatars, KeyCardDensity, KeyCardUnread, KeyIgnoredWorkflows, KeyMergeBotsOn, KeyMergeBots,
 		KeyPinnedCollapsed,

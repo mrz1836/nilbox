@@ -15,7 +15,7 @@ settings**.
 
 ## Starter prompts
 
-The app adds thirteen starter prompts, each once, besides six [starter replies](#starter-replies):
+The app adds fourteen starter prompts, each once, besides eight [starter replies](#starter-replies):
 **Review** (review a pull request), **Work on it** (work on an issue), **Quick look** (a fast read
 of a pull request's diff for blockers only, set to Sonnet at low effort without a worktree), **Fix
 checks** (find and fix a pull request's failing checks, then push the fix), and **Fix dep security**
@@ -32,7 +32,18 @@ its checks never ran, run every check and build itself, then either say it's saf
 the code and push as Fix dep security does, or, for a dependency the repository can't take, post a
 note saying why and tell Dependabot `@dependabot ignore this major version`, which closes the pull
 request; it never approves or merges, only reports on a person's pull request, and starts in a
-worktree at high effort, out of plan mode). Four more are the starters Autopilot's
+worktree at high effort, out of plan mode), and **Review & fix** (review a pull request and fix
+what it needs on its own branch, rather than ask its author to: it lists the issues as a GitHub
+task list under a hidden marker line, conflicts with the base branch among them, which it
+resolves first by merging the base in, never rebasing, fixes each in a commit of its own, ticking
+it in the list, leaves one only the author can decide unticked, rated blocking or minor against
+the threshold its third step sets out (see
+[What blocks the merge](reviewing-a-pull-request.md#what-blocks-the-merge)), runs the repository's
+checks, pushes once as Fix dep security does, writes what an out-of-date description should add
+or correct, for Nilbox to add under the author's text, and ends by recommending your review; for a
+fork's pull request it pushes only when you lift the outside contributor restriction for the
+launch and the author lets maintainers push to the fork, and it posts nothing on GitHub itself; it
+starts in a worktree, out of plan mode). Four more are the starters Autopilot's
 [templates](autopilot/templates-and-quick-setup.md) run: **Heal Dependabot PR** (adapt the code to
 what a dependency update broke, never pinning it back or silencing a check, and push as Fix dep
 security does), **Address review** (work through the changes a review asked for, acting only on
@@ -61,9 +72,10 @@ None dismisses or resolves the alert on GitHub. A
 starter new in a later version is added to your library once, as these were, and a starter whose
 text you never changed takes the new text when a later version changes it, keeping the title and
 settings you gave it. Review and Work on it are the app's first defaults for pull requests and
-issues, and Fix checks, Resolve conflicts, Address review, and Re-review its first prompts for a
-pull request whose checks fail, that conflicts with its base, that a reviewer asked to change, and
-that you're asked to review again (see [Launch defaults](launch-defaults.md)); each of those is
+issues, and Fix checks, Resolve conflicts, Address review, Fix, and Re-review its first prompts for a
+pull request whose checks fail, that conflicts with its base, that a reviewer asked to change, that
+a teammate asks you to review, and that you're asked to review again (see [Launch
+defaults](launch-defaults.md)); each of those is
 filled once, so one you clear, or whose starter you delete, stays as you left it. From then on every
 prompt is yours to change, duplicate, or delete; a deleted starter is not added back. **Reset to
 original** restores a changed starter's title, text, and settings.
@@ -111,10 +123,10 @@ inserts it at the caret.
 |---|---|
 | `.Kind`, `.IsPR`, `.Number`, `.Title`, `.URL`, `.Author`, `.IsBot`, `.Labels`, `.IsDraft` | The item: its kind ("pull request" or "issue"), number, title (cut to 200 characters), address, author, whether a bot opened it, label names, and whether a pull request is a draft |
 | `.Repo`, `.Owner`, `.RepoName`, `.DefaultBranch`, `.Remote`, `.RemoteIsPlain` | The repository; the branch work starts from and pull requests open against (`.DefaultBranch`: its [base branch](launch-defaults.md#a-repositorys-base-branch) when its launch defaults set one, else its default branch); the clone's remote for it (such as `origin`, or `upstream` in a fork's clone; empty without a clone), and whether that remote's name is plain (see Values in commands) |
-| `.Branch`, `.BranchIsPlain`, `.HeadCommit`, `.ReviewedCommit`, `.Checks`, `.FailedChecks`, `.Review`, `.HasConflicts`, `.Additions`, `.Deletions`, `.ChangedFiles`, `.Commits` | A pull request's head branch, whether its name is plain exactly as GitHub reported it (see Values in commands), its head commit (the one whose files the launch checked), the commit your last review was on when your verdict requested changes or approved (empty otherwise), its checks ("passing", "failing", "pending", or empty), its failed checks' names, separated by commas (empty when they aren't known), its review decision, whether it conflicts with its base, and its size; empty or zero for issues |
+| `.Branch`, `.BranchIsPlain`, `.IsFork`, `.HeadRepo`, `.MaintainerCanModify`, `.HeadCommit`, `.ReviewedCommit`, `.Checks`, `.FailedChecks`, `.Review`, `.HasConflicts`, `.Additions`, `.Deletions`, `.ChangedFiles`, `.Commits` | A pull request's head branch, whether its name is plain exactly as GitHub reported it (see Values in commands), whether that branch is in a fork, the repository it is in as `owner/name` (this one, the fork, or empty when the launch doesn't know the fork), whether the fork's author lets this repository's maintainers push to it, its head commit (the one whose files the launch checked), the commit your last review was on when your verdict requested changes or approved (empty otherwise), its checks ("passing", "failing", "pending", or empty), its failed checks' names, separated by commas (empty when they aren't known), its review decision, whether it conflicts with its base, and its size; empty or zero for issues |
 | `.SensitiveFiles` | A checked pull request's [sensitive files](sensitive-files.md), each with its category, as in ".github/workflows/ci.yml (Workflows)", separated by commas; empty when there are none, and for issues |
 | `.Dependency`, `.FromVersion`, `.ToVersion`, `.UpdateType` | For a bot's dependency update, what its title says: the dependency (as in `golang.org/x/net`), the versions it moves between, and how big the jump is (`patch`, `minor`, `major`); empty when the title doesn't say, for a person's pull request, and for issues |
-| `.InWorktree`, `.WorktreeOnPRHead`, `.Worktree`, `.Profile`, `.Me`, `.OutsideContributor` | The session: whether it starts in a worktree, whether that worktree is at the pull request's head, its name, the profile, your login, and whether the item comes from an outside contributor |
+| `.InWorktree`, `.WorktreeOnPRHead`, `.Worktree`, `.Profile`, `.Me`, `.OutsideContributor`, `.FullAccessOverride` | The session: whether it starts in a worktree, whether that worktree is at the pull request's head, its name, the profile, your login, whether the item comes from an outside contributor, and whether you lifted that restriction for this launch (never for a routine's) |
 | `.Routine`, `.Trigger`, `.Attempt`, `.Unattended` | For a routine's launch: the routine that started it, what made it run (as in *Checks fail*), which of its tries on the item this is (1 for the first), and whether nobody is there to answer (a run in the background); empty, or 0, for your own launch |
 
 An item's description and comments are deliberately not variables: the agent reads them with
@@ -158,7 +170,8 @@ loses on its way into a prompt, shows as `main`. So name a branch or a remote in
 under `{{if .BranchIsPlain}}` or `{{if .RemoteIsPlain}}`, which hold when the name, exactly as
 given, is ASCII letters, digits, and `-_./:,+@%=` alone and starts with neither `-` nor `=`, as
 every Dependabot and Renovate branch does. A number needs no quoting, nor do `.Repo`, `.Owner`, and
-`.RepoName`, which GitHub keeps to letters, digits, and `-_.`, nor `.HeadCommit` and
+`.RepoName`, which GitHub keeps to letters, digits, and `-_.`, nor `.HeadRepo`, which holds a fork's
+name only when it keeps to the same rule and is empty otherwise, nor `.HeadCommit` and
 `.ReviewedCommit`, which are hex.
 
 ## Checking
@@ -220,7 +233,13 @@ requests.
 automated update." when the title says nothing it can read, and "All checks pass." only when they
 do. **Needs changes** (request changes) and **Question** (comment). **Nudge** (comment, the default
 for nudges): "Hi @{{.Author}}, just checking in on the changes requested here. Is anything unclear,
-or anything blocking you? Happy to help." **Needs repro** (comment, for issues: it asks the person
+or anything blocking you? Happy to help." **Fix started** (comment, the default when a fix starts:
+the comment a [fix pass](reviewing-a-pull-request.md#telling-the-author) tells the author with as
+the review starts, so it holds whatever the review ends in): "Hi @{{.Author}}, I'm reviewing this
+now. If I find something I can fix, I may fix it here on the branch myself, so please hold off on
+pushing to it until I'm done." **Fixed, LGTM** (approve, the default for pull requests you
+fixed): "Fixed the things listed at the end of the description, and approved. Thanks for the work
+on this, @{{.Author}}!" **Needs repro** (comment, for issues: it asks the person
 who opened the issue how to reproduce it, and fills no default, since a review's default is for pull
 requests; the Ask for a repro on quiet bugs template comments it). Like the starter prompts, each is
 added once, and **Reset to original** restores one you changed.
@@ -228,15 +247,19 @@ added once, and **Reset to original** restores one you changed.
 ### Defaults
 
 The **⋯** menu makes a reply the default for approvals, for approvals of bots' pull requests, for
-requests for changes, for comments, or for nudges. The sheet fills the default in for the review
-you're about to send, a bot's default on a bot's pull request, until you write your own text; with
-no default, the text starts empty. The default for nudges is a comment reply too: it fills in the
+approvals of pull requests you fixed, for requests for changes, for comments, for nudges, or for
+the comment when a fix starts. The sheet fills the default in for the review you're about to send,
+a bot's default on a bot's pull request, and the fixed default once a fix pass fixed the pull
+request and pushed its fixes, until you write your own text; with no default, the text starts
+empty. With no default for when a fix starts, a fix pass posts no comment, and only keeps its list
+in the description. The default for nudges is a comment reply too: it fills in the
 comment a **Waiting on the author** card's **Nudge** posts to the author of a pull request you
 requested changes on, and with none the comment starts empty. Deleting a reply that is a default
 clears that default. A default is for pull requests, so a reply for issues alone is never one, and
 the defaults for comments and nudges can't be changed to one; the issue sheet has no default. A
 library from before nudges gets the **Nudge** starter as the default for nudges once, unless you
-already chose one.
+already chose one, and one from before fix passes gets **Fix started** and **Fixed, LGTM** the same
+way.
 
 ### Writing one
 

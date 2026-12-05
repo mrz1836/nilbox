@@ -289,6 +289,21 @@ func (s *Store) Get(ctx context.Context, id string) (Record, error) {
 	return fromRow(row), nil
 }
 
+// ResumedBy returns the ID of the newest session that resumed the session with id, and
+// false when none did.
+func (s *Store) ResumedBy(ctx context.Context, id string) (string, bool, error) {
+	next, err := s.q.GetResumedBy(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+
+	if err != nil {
+		return "", false, fmt.Errorf("read the session that resumed one: %w", err)
+	}
+
+	return next, true, nil
+}
+
 // Live returns every session that has not ended, oldest first.
 func (s *Store) Live(ctx context.Context) ([]Record, error) {
 	rows, err := s.q.LiveSessions(ctx)

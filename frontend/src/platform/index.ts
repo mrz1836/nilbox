@@ -25,6 +25,8 @@ import * as branchrules from '../../bindings/github.com/mrz1836/nilbox/internal/
 import * as budget from '../../bindings/github.com/mrz1836/nilbox/internal/budget'
 import * as describeit from '../../bindings/github.com/mrz1836/nilbox/internal/describeit'
 import type * as event from '../../bindings/github.com/mrz1836/nilbox/internal/event'
+import * as fixes from '../../bindings/github.com/mrz1836/nilbox/internal/fixes'
+import type * as fixlist from '../../bindings/github.com/mrz1836/nilbox/internal/fixlist'
 import * as ghthreads from '../../bindings/github.com/mrz1836/nilbox/internal/ghthreads'
 import type * as gitread from '../../bindings/github.com/mrz1836/nilbox/internal/gitread'
 import * as hooks from '../../bindings/github.com/mrz1836/nilbox/internal/hooks'
@@ -860,6 +862,17 @@ export type SensitiveScope = sensitive.Scope
 // Upgrade does, has no item: its kind is '' (which the generated type, a union of the item
 // kinds alone, leaves out), its number and item ID 0.
 export type AgentSession = Omit<NonNullLists<sessions.Session>, 'kind'> & { kind: item.Kind | '' }
+// FixPass is a fix pass, a launch of a fix prompt on a pull request, with the list its
+// agent last showed; FixItem is one issue of that list, FixAmendment one line it adds to the
+// description, FixSeverity how its agent rated one it left for the author, and FixVerdict
+// the review the list recommends.
+export type FixPass = NonNullLists<fixes.Pass>
+export type FixItem = fixlist.Item
+export type FixAmendment = fixlist.Amendment
+export type FixSeverity = fixlist.Severity
+export type FixVerdict = fixlist.Verdict
+export type FixNoticeState = fixes.NoticeState
+export type FixTell = fixes.Tell
 export type SessionWords = NonNullLists<sessions.Words>
 export type SessionUsage = NonNullLists<sessions.Usage>
 export type SessionsSnapshot = Omit<NonNullLists<sessions.Snapshot>, 'sessions'> & { sessions: AgentSession[] }
@@ -1055,6 +1068,12 @@ export const resolveRepoLaunches: (req: RepoTargetsRequest) => CancellablePromis
 // resume its conversation in the terminal, under its fence unless profile widens it.
 export type TakeOverRequest = launcher.TakeOverRequest
 
+// listFixes reads the fix passes the app follows, and those launched in the last week,
+// newest first: each one's list as its agent last showed it, read on this Mac. tellFixAuthor
+// tells the author of a pass's pull request on GitHub now, at the user's click: its comment,
+// then its checklist in the description; it is Retry too, after a write that failed.
+export const { Recent: listFixes, TellAuthor: tellFixAuthor } = narrow(fixes.Service)
+
 const sessionsService = narrow(sessions.Service)
 
 // listSessions reads the sessions the app follows, a repository's own (kind '') among them.
@@ -1235,6 +1254,8 @@ export const {
   SetBypassOwn: setBypassOwn,
   SetNudgeAfterHours: setNudgeAfterHours,
   SetNudgeSnooze: setNudgeSnooze,
+  SetFixTellAuthor: setFixTellAuthor,
+  SetConfirmPosts: setConfirmPosts,
   SetIntegrationEnabled: setIntegrationEnabled,
   SetIntegrationPath: setIntegrationPath,
   SetRunsIn: setRunsIn,

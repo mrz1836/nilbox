@@ -151,9 +151,10 @@ func slotStarterCopy(all []Prompt, slot DefaultSlot) (Prompt, bool) {
 }
 
 // refreshStarters gives every stored copy of a starter whose text is still one of the
-// starter's earlier texts the text this build ships. Only the text changes: the copy's
-// title, nickname, and settings, which the user may have changed without touching the
-// text, stay.
+// starter's earlier texts the text this build ships, and every one whose title and
+// nickname are still a pair the starter shipped its names now (upToDate), unless another
+// prompt has the nickname, which leaves the copy's names as they are. The copy's settings,
+// and a title or nickname the user changed, stay.
 func refreshStarters(ctx context.Context, st *Store) error {
 	all, err := st.All(ctx)
 	if err != nil {
@@ -161,8 +162,12 @@ func refreshStarters(ctx context.Context, st *Store) error {
 	}
 
 	for _, p := range all {
-		current, ok := upToDate(p)
-		if !ok {
+		current, changed, refreshErr := refreshed(ctx, st, p)
+		if refreshErr != nil {
+			return refreshErr
+		}
+
+		if !changed {
 			continue
 		}
 
@@ -172,6 +177,29 @@ func refreshStarters(ctx context.Context, st *Store) error {
 	}
 
 	return nil
+}
+
+// refreshed returns the stored copy p brought up to date (upToDate), keeping its own title
+// and nickname when another prompt has the nickname it would take, and reports whether
+// anything changed.
+func refreshed(ctx context.Context, st *Store, p Prompt) (Prompt, bool, error) {
+	current, ok := upToDate(p)
+	if !ok {
+		return p, false, nil
+	}
+
+	if current.Nickname != p.Nickname {
+		taken, err := st.nicknameTaken(ctx, p.ID, current.Nickname)
+		if err != nil {
+			return p, false, err
+		}
+
+		if taken {
+			current.Name, current.Nickname = p.Name, p.Nickname
+		}
+	}
+
+	return current, current.Body != p.Body || current.Name != p.Name || current.Nickname != p.Nickname, nil
 }
 
 // seedMissing adds every starter not in seeded and returns seeded with their keys: the

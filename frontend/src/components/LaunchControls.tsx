@@ -2,6 +2,7 @@ import { Suspense, use, useEffect, useId, useState, type MouseEvent, type ReactN
 
 import { launchHold } from '../lib/autopilot'
 import { attempt } from '../lib/call'
+import { CardPrefsContext } from '../lib/cardPrefs'
 import { agentName as agentLabel, type LaunchOptions } from '../lib/launch'
 import { stateLabel } from '../lib/sessions'
 import {
@@ -227,6 +228,9 @@ export function LaunchControls({
   // merge it ('' for none): every button that starts one waits with it, saying so, while
   // Watch and Take over of a routine's own run stay as they are.
   const hold = launchHold(use(AutopilotRowsContext)?.chips.get(item.id))
+  // fixTellAuthor is Settings → Reviewing's Tell the author when a fix starts, which a fix
+  // prompt's Tell the author box starts from on a teammate's pull request.
+  const { fixTellAuthor } = use(CardPrefsContext)
   const held = hold !== ''
   const chosen = choices.agent !== '' || choices.promptId !== 0 || choices.profile !== ''
   // situationPrompt is the prompt for the card's situation, as the item's resolution names
@@ -571,6 +575,10 @@ export function LaunchControls({
                   }
             }
             resolveError={resolveError}
+            tell={{
+              allowed: item.kind === 'pr' && item.trust !== 'bot' && !item.authored,
+              byDefault: fixTellAuthor && item.trusted,
+            }}
             onManagePrompts={() => {
               close()
               onManagePrompts()

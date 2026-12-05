@@ -124,10 +124,26 @@ it (`HoldDirty`), `FullAccessOverride` is ignored, and its prompt names the rout
 pull request's situation (`LaunchRequest.Situation`, a `Situation` from `situation.go`, refused when
 unknown and ignored on an issue) resolves its prompt from the repository's launch defaults' column
 for it, the org's, then the app's (`prompts.DefaultPrompts`), and with none set, from the pull
-request's own chain, so an org's prompt for pull requests never beats the app's for a situation;
-`Resolution.Situations` names the four for a pull request, only to label the card's agent button.
-`promptData` fills `.ReviewedCommit` from the inbox's `viewer_review_commit` only when it is a
-commit's hex ID (`prompts.CommitID`).
+request's own chain, so an org's prompt for pull requests never beats the app's for a situation.
+The review requested situation (`SituationReviewRequested`, a teammate's pull request the card
+launches Fix on) is the one exception, `Situation.kindFirst`: after the repository's and the org's
+prompts for it come their prompts for pull requests, then the app's for the situation, so a review
+prompt chosen for an org before keeps running there (`inheritedPrompt`, with `situationPrompt`,
+`kindPrompt`, and `appSituationPrompt`). Only one of their own comes first (`ownForKind`): a
+prompt for pull requests that is the app's default anyway, as Review saved in an org's defaults
+beside its profile and model, makes no choice the app's Fix should yield to. `Resolution.Situations` names the five for a pull request,
+only to label the card's agent button. `promptData` fills `.ReviewedCommit` from the inbox's
+`viewer_review_commit` only when it is a commit's hex ID (`prompts.CommitID`), `.IsFork` from
+`IsCrossRepository`, and `.HeadRepo` with the repository itself for a branch there (a fork's name
+isn't stored); `plan` sets `.FullAccessOverride` for a click's launch on an outside contributor's
+item with the restriction lifted (`personsChoices`, so never a routine's), which the Review & fix
+starter's push reads. Once a launch on a pull request whose filled-in prompt holds `fixlist.Marker`
+started, `Launch`
+hands its fix pass to `Config.Passes` (a `PassRecorder`, `pass.go`, core's `launchPasses`; the
+name keeps it apart from a security alert's `FixRecorder`): the session's ID, the pull request,
+the head it started at, its folder, whether its access lets it change files (`agent.Access.Plans`
+on the access `BuildPlan` now keeps on every plan), and whether the author is a bot or the user,
+on a context the call's own cancel never reaches, tried twice, then logged ([internal/fixes](fixes.md)).
 
 `internal/workspacetrust` marks the launch folder trusted in each agent's own config (Claude's
 `.claude.json`, Codex's `config.toml`, appended to and never rewritten).

@@ -20,10 +20,12 @@ const (
 	DefaultSlotIssue DefaultSlot = "issue"
 
 	// The default prompt for a pull request whose checks fail, that conflicts with its
-	// base, that a reviewer asked to change, and that the user is asked to review again.
+	// base, that a reviewer asked to change, that the user is asked to review, and that the
+	// user is asked to review again.
 	DefaultSlotChecksFailing    DefaultSlot = "checks_failing"
 	DefaultSlotConflicts        DefaultSlot = "conflicts"
 	DefaultSlotChangesRequested DefaultSlot = "changes_requested"
+	DefaultSlotReviewRequested  DefaultSlot = "review_requested"
 	DefaultSlotRereview         DefaultSlot = "rereview"
 
 	DefaultSlotApprove        DefaultSlot = "approve"
@@ -31,6 +33,8 @@ const (
 	DefaultSlotRequestChanges DefaultSlot = "request_changes"
 	DefaultSlotComment        DefaultSlot = "comment"
 	DefaultSlotNudge          DefaultSlot = "nudge"
+	DefaultSlotFixStarted     DefaultSlot = "fix_started"
+	DefaultSlotApproveFixed   DefaultSlot = "approve_fixed"
 
 	// The default prompt for a fix of each kind of security alert: a Dependabot alert, a
 	// code scanning alert, and a leaked secret.
@@ -62,7 +66,8 @@ func DefaultSlots() []DefaultSlot {
 // the order the settings list them.
 func situationSlots() []DefaultSlot {
 	return []DefaultSlot{
-		DefaultSlotChecksFailing, DefaultSlotConflicts, DefaultSlotChangesRequested, DefaultSlotRereview,
+		DefaultSlotChecksFailing, DefaultSlotConflicts, DefaultSlotChangesRequested, DefaultSlotReviewRequested,
+		DefaultSlotRereview,
 	}
 }
 
@@ -76,10 +81,13 @@ func (s DefaultSlot) When() string {
 		return "when it has conflicts"
 	case DefaultSlotChangesRequested:
 		return "when changes are requested"
+	case DefaultSlotReviewRequested:
+		return "when you're asked to review"
 	case DefaultSlotRereview:
 		return "when you're asked to review again"
 	case DefaultSlotPR, DefaultSlotIssue, DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges,
-		DefaultSlotComment, DefaultSlotNudge, DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning,
+		DefaultSlotComment, DefaultSlotNudge, DefaultSlotFixStarted, DefaultSlotApproveFixed,
+		DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning,
 		DefaultSlotAlertSecretScanning:
 		return ""
 	default:
@@ -98,8 +106,8 @@ func (s DefaultSlot) alertKind() (AlertKind, bool) {
 	case DefaultSlotAlertSecretScanning:
 		return AlertSecretScanning, true
 	case DefaultSlotPR, DefaultSlotIssue, DefaultSlotChecksFailing, DefaultSlotConflicts, DefaultSlotChangesRequested,
-		DefaultSlotRereview, DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges, DefaultSlotComment,
-		DefaultSlotNudge:
+		DefaultSlotReviewRequested, DefaultSlotRereview, DefaultSlotApprove, DefaultSlotApproveBots,
+		DefaultSlotRequestChanges, DefaultSlotComment, DefaultSlotNudge, DefaultSlotFixStarted, DefaultSlotApproveFixed:
 		return "", false
 	default:
 		return "", false
@@ -114,9 +122,10 @@ func (s DefaultSlot) kind() (item.Kind, bool) {
 		return item.KindPR, true
 	case DefaultSlotIssue:
 		return item.KindIssue, true
-	case DefaultSlotChecksFailing, DefaultSlotConflicts, DefaultSlotChangesRequested, DefaultSlotRereview,
-		DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges, DefaultSlotComment,
-		DefaultSlotNudge, DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning, DefaultSlotAlertSecretScanning:
+	case DefaultSlotChecksFailing, DefaultSlotConflicts, DefaultSlotChangesRequested, DefaultSlotReviewRequested,
+		DefaultSlotRereview, DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges, DefaultSlotComment,
+		DefaultSlotNudge, DefaultSlotFixStarted, DefaultSlotApproveFixed, DefaultSlotAlertDependabot,
+		DefaultSlotAlertCodeScanning, DefaultSlotAlertSecretScanning:
 		return "", false
 	default:
 		return "", false
@@ -144,10 +153,13 @@ func (s DefaultSlot) starter() string {
 		return StarterResolveConflicts
 	case DefaultSlotChangesRequested:
 		return StarterAddressReview
+	case DefaultSlotReviewRequested:
+		return StarterFixPR
 	case DefaultSlotRereview:
 		return StarterRereview
 	case DefaultSlotPR, DefaultSlotIssue, DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges,
-		DefaultSlotComment, DefaultSlotNudge, DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning,
+		DefaultSlotComment, DefaultSlotNudge, DefaultSlotFixStarted, DefaultSlotApproveFixed,
+		DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning,
 		DefaultSlotAlertSecretScanning:
 		return ""
 	default:
@@ -187,10 +199,12 @@ func (d DefaultPrompts) Slot(slot DefaultSlot) int64 {
 		return d.Conflicts
 	case DefaultSlotChangesRequested:
 		return d.ChangesRequested
+	case DefaultSlotReviewRequested:
+		return d.ReviewRequested
 	case DefaultSlotRereview:
 		return d.Rereview
 	case DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges, DefaultSlotComment,
-		DefaultSlotNudge:
+		DefaultSlotNudge, DefaultSlotFixStarted, DefaultSlotApproveFixed:
 		return d.Replies.For(ReplySlot(slot))
 	case DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning, DefaultSlotAlertSecretScanning:
 		kind, _ := slot.alertKind()
@@ -214,10 +228,12 @@ func (d *BundleDefaults) For(slot DefaultSlot) string {
 		return d.Conflicts
 	case DefaultSlotChangesRequested:
 		return d.ChangesRequested
+	case DefaultSlotReviewRequested:
+		return d.ReviewRequested
 	case DefaultSlotRereview:
 		return d.Rereview
 	case DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges, DefaultSlotComment,
-		DefaultSlotNudge:
+		DefaultSlotNudge, DefaultSlotFixStarted, DefaultSlotApproveFixed:
 		return d.Replies[ReplySlot(slot)]
 	case DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning, DefaultSlotAlertSecretScanning:
 		kind, _ := slot.alertKind()
@@ -241,10 +257,12 @@ func (d *BundleDefaults) Set(slot DefaultSlot, nickname string) {
 		d.Conflicts = nickname
 	case DefaultSlotChangesRequested:
 		d.ChangesRequested = nickname
+	case DefaultSlotReviewRequested:
+		d.ReviewRequested = nickname
 	case DefaultSlotRereview:
 		d.Rereview = nickname
 	case DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges, DefaultSlotComment,
-		DefaultSlotNudge:
+		DefaultSlotNudge, DefaultSlotFixStarted, DefaultSlotApproveFixed:
 		d.setReply(ReplySlot(slot), nickname)
 	case DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning, DefaultSlotAlertSecretScanning:
 		kind, _ := slot.alertKind()

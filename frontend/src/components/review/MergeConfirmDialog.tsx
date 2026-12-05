@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 
 import type { MergeMethod, Review, ReviewAction, ReviewOffer } from '../../platform'
 import { ConfirmDialog } from '../ConfirmDialog'
+import { PostedText } from '../PostConfirmDialog'
 import { WarningsToAccept } from './WarningsToAccept'
 
 export interface MergeConfirmDialogProps {
@@ -12,6 +13,8 @@ export interface MergeConfirmDialogProps {
   // comment says what is posted as a comment before the merge, as the composer says it, or
   // '' when nothing is.
   comment?: string
+  // posted is the text it posts, shown as it goes while Confirm before posting is on, or ''.
+  posted?: string
 }
 
 // mergeActions are the actions that merge, now or once the pull request can: every one asks
@@ -78,7 +81,14 @@ function confirmText(review: Review, offer: ReviewOffer, method: MergeMethod): {
 // accept first, such as optional checks failing or sensitive files. A merge past the
 // repository's rules lists each rule it skips instead, says plainly what it does, and
 // confirms in the danger tone. Cancel is the safe choice it starts on.
-export function MergeConfirmDialog({ review, offer, onConfirm, onCancel, comment = '' }: MergeConfirmDialogProps) {
+export function MergeConfirmDialog({
+  review,
+  offer,
+  onConfirm,
+  onCancel,
+  comment = '',
+  posted = '',
+}: MergeConfirmDialogProps) {
   const id = useId()
   const [method, setMethod] = useState<MergeMethod>(review.defaultMethod)
   const [accepted, setAccepted] = useState(false)
@@ -122,6 +132,7 @@ export function MergeConfirmDialog({ review, offer, onConfirm, onCancel, comment
         is pushed first.
       </p>
       {comment !== '' && <p className="mt-2">{comment}</p>}
+      {posted.trim() !== '' && <PostedText text={posted} />}
       <WarningsToAccept
         warnings={offer.warnings}
         heading={past ? 'GitHub would hold this merge back:' : ''}

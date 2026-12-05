@@ -164,6 +164,10 @@ type Purposes struct {
 	// scanning and secret scanning lists (REST), which a free 304 never counts in.
 	Security int `json:"security"`
 
+	// Fixes is the fix passes telling their pull requests' authors: the reads of a
+	// description (GraphQL), and the comments and the edits of a description (REST).
+	Fixes int `json:"fixes"`
+
 	// Other is everything else the app sent: an item's own read, a sheet's, an edit.
 	Other int `json:"other"`
 }
@@ -175,7 +179,7 @@ func purposesOf(by map[github.Purpose]int) Purposes {
 	security := securityPurposes()
 	out := Purposes{
 		Inbox: by[github.PurposeInbox], Watches: by[github.PurposeWatches], Follower: by[github.PurposeFollower],
-		Autopilot: by[github.PurposeAutopilot],
+		Autopilot: by[github.PurposeAutopilot], Fixes: by[github.PurposeFixes],
 	}
 
 	for _, p := range security {
@@ -183,7 +187,7 @@ func purposesOf(by map[github.Purpose]int) Purposes {
 	}
 
 	named := append([]github.Purpose{
-		github.PurposeInbox, github.PurposeWatches, github.PurposeFollower, github.PurposeAutopilot,
+		github.PurposeInbox, github.PurposeWatches, github.PurposeFollower, github.PurposeAutopilot, github.PurposeFixes,
 	}, security...)
 
 	for p, n := range by {

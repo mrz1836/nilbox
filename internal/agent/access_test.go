@@ -224,3 +224,26 @@ func TestArgsFastMode(t *testing.T) {
 	assert.False(t, claude.FastMode)
 	assert.False(t, claude.ConfigOverrides)
 }
+
+// TestAccessPlans checks which accesses can change nothing: planning, and the modes that
+// only plan, never planning that may switch to full access once the plan is accepted.
+func TestAccessPlans(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		access agent.Access
+		want   bool
+	}{
+		{access: agent.Access{Kind: agent.AccessPlan}, want: true},
+		{access: agent.Access{Kind: agent.AccessMode, Mode: "plan"}, want: true},
+		{access: agent.Access{Kind: agent.AccessMode, Mode: "read-only"}, want: true},
+		{access: agent.Access{Kind: agent.AccessMode, Mode: "acceptEdits"}},
+		{access: agent.Access{Kind: agent.AccessMode, Mode: "workspace-write"}},
+		{access: agent.Access{Kind: agent.AccessPlanAllowFull}},
+		{access: agent.Access{Kind: agent.AccessFull}},
+		{access: agent.Access{}},
+		{access: agent.Access{Kind: agent.AccessFence, Fence: &agent.Fence{}}},
+	} {
+		assert.Equal(t, tt.want, tt.access.Plans(), "%+v", tt.access)
+	}
+}

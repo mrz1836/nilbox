@@ -289,7 +289,7 @@ describe('CardGuide', () => {
       '5The bylineRepository, number, author, why it’s here, and when it last moved. Click the repository or the author to filter by it.',
       '6RiskShown only when there is some: an outside contributor, or sensitive files.',
       '7Where it standsChecks, review, merge: a tick when fine, a symbol when not, with the size below. Hover the card for Snooze, Dismiss, Pin, and more.',
-      '8Your move, and the agent’sYour move is the filled button; the agent’s sits beside it, or its live status while it works.',
+      '8Your move, and the agent’sYour move is the filled button; the agent’s sits beside it, or its live status while it works. On a teammate’s pull request you’re asked to review, the agent’s is Fix: it fixes what it finds, and a chip counts what it fixed.',
     ])
   })
 

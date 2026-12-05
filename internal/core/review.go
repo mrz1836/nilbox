@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/mrz1836/nilbox/internal/github"
@@ -106,8 +107,9 @@ type reviewReplies struct {
 }
 
 // Offered returns the replies for action, with the defaults for a person's and a bot's
-// pull request, and, among the comment replies, the default for a nudge. A bot's falls
-// back to the person's default when none is chosen.
+// pull request, among the approval replies the default once a fix pass fixed the pull
+// request, and among the comment replies the default for a nudge. A bot's and a fixed
+// pull request's fall back to the person's default when none is chosen.
 func (r reviewReplies) Offered(ctx context.Context, action review.ReplyAction) (review.ReplyList, error) {
 	lib, err := r.store.Library(ctx)
 	if err != nil {
@@ -128,14 +130,12 @@ func (r reviewReplies) Offered(ctx context.Context, action review.ReplyAction) (
 
 	switch action {
 	case review.ReplyApprove:
-		out.Default, out.DefaultBots = d.Approve, d.ApproveBots
-		if out.DefaultBots == 0 {
-			out.DefaultBots = d.Approve
-		}
+		out.Default, out.DefaultBots, out.DefaultFixed = d.Approve, cmp.Or(d.ApproveBots, d.Approve),
+			cmp.Or(d.ApproveFixed, d.Approve)
 	case review.ReplyRequestChanges:
 		out.Default, out.DefaultBots = d.RequestChanges, d.RequestChanges
 	case review.ReplyComment:
-		out.Default, out.DefaultBots, out.Nudge = d.Comment, d.Comment, d.Nudge
+		out.Default, out.DefaultBots, out.Nudge, out.FixStarted = d.Comment, d.Comment, d.Nudge, d.FixStarted
 	}
 
 	return out, nil

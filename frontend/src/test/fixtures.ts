@@ -42,6 +42,9 @@ import type {
   Agent,
   AgentID,
   AgentSession,
+  FixItem,
+  FixPass,
+  FixVerdict,
   AgentInfo,
   AgentVersion,
   ToolVersion,
@@ -1391,6 +1394,8 @@ export function settings(overrides: Partial<Settings> = {}): Settings {
     bypassOwn: false,
     nudgeAfterHours: 24,
     nudgeSnooze: false,
+    fixTellAuthor: true,
+    confirmPosts: true,
     integrations: integrationsConfig(),
     githubNotifications: {
       read: true,
@@ -1792,6 +1797,7 @@ export function prompt(overrides: Partial<Prompt> = {}): Prompt {
     extraArgs: {},
     extraFlags: {},
     starterKey: 'review-pr',
+    fixPass: false,
     modified: false,
     usage: {
       defaults: ['pr'],
@@ -1930,8 +1936,9 @@ export function defaultPrompts(overrides: Partial<DefaultPrompts> = {}): Default
     checksFailing: 0,
     conflicts: 0,
     changesRequested: 0,
+    reviewRequested: 0,
     rereview: 0,
-    replies: { approve: 0, approveBots: 0, requestChanges: 0, comment: 0, nudge: 0 },
+    replies: { approve: 0, approveBots: 0, requestChanges: 0, comment: 0, nudge: 0, fixStarted: 0, approveFixed: 0 },
     alerts: alertDefaults(),
     ...overrides,
   }
@@ -2483,10 +2490,12 @@ export function resolution(overrides: Partial<Resolution> = {}): Resolution {
 export function situationChoices(
   prompts: Partial<Record<SituationChoice['situation'], Partial<Resolution['prompt']>>> = {},
 ): SituationChoice[] {
-  return (['checks_failing', 'conflicts', 'changes_requested', 'rereview'] as const).map((situation) => ({
-    situation,
-    prompt: { ...resolution().prompt, ...prompts[situation] },
-  }))
+  return (['checks_failing', 'conflicts', 'changes_requested', 'review_requested', 'rereview'] as const).map(
+    (situation) => ({
+      situation,
+      prompt: { ...resolution().prompt, ...prompts[situation] },
+    }),
+  )
 }
 
 // repoResolution is a repository's launch settings as the Deps page's Upgrade resolves
@@ -2578,6 +2587,7 @@ export function launchDefaults(overrides: Partial<LaunchDefaults> = {}): LaunchD
     checksPromptId: null,
     conflictsPromptId: null,
     changesPromptId: null,
+    reviewPromptId: null,
     rereviewPromptId: null,
     models: {},
     effort: '',
@@ -2695,7 +2705,7 @@ export function rate(overrides: Partial<Rate> = {}): Rate {
 
 // noPurposes is a budget's spend split by what each request was for, with nothing spent.
 function noPurposes(): BudgetReading['purposes'] {
-  return { inbox: 0, watches: 0, follower: 0, autopilot: 0, security: 0, other: 0 }
+  return { inbox: 0, watches: 0, follower: 0, autopilot: 0, security: 0, fixes: 0, other: 0 }
 }
 
 // noDrain is a budget that is not draining.
@@ -3481,6 +3491,78 @@ export function agentSession(overrides: Partial<AgentSession> = {}): AgentSessio
 }
 
 // sessionsSnapshot is what the sessions service lists: followed, with sessions.
+// fixPass is a fix pass on pull request 7 in acme-org/example-repo, started by the
+// agentSession fixture's session: three issues, one fixed and pushed, one left for the
+// author.
+export function fixPass(overrides: Partial<FixPass> = {}): FixPass {
+  return {
+    sessionId: '0f8c1e2a-5b4d-4c3e-9a1f-2b3c4d5e6f70',
+    followId: '0f8c1e2a-5b4d-4c3e-9a1f-2b3c4d5e6f70',
+    itemId: 1,
+    repo: 'acme-org/example-repo',
+    number: 7,
+    items: [
+      { text: 'Nil map write in `cache.Put`', done: true, commit: '1a2b3c4', forAuthor: false, severity: '' },
+      { text: 'No test for the empty key', done: false, commit: '', forAuthor: false, severity: '' },
+      {
+        text: 'Rename the API — for the author: it breaks callers',
+        done: false,
+        commit: '',
+        forAuthor: true,
+        severity: '',
+      },
+    ],
+    fixed: 1,
+    total: 3,
+    forAuthor: 1,
+    listed: true,
+    nothing: false,
+    verdict: '',
+    amendments: [],
+    pushed: true,
+    text:
+      '- [x] Nil map write in `cache.Put` (1a2b3c4)\n- [ ] No test for the empty key\n' +
+      '- [ ] Rename the API — for the author: it breaks callers\n',
+    tell: 'ask',
+    notice: { state: '', commentUrl: '', inBody: false, problem: '' },
+    canTell: true,
+    click: { comment: true, section: 'add' },
+    open: true,
+    launchedAt: '2026-06-15T09:00:00Z',
+    endedAt: '',
+    ...overrides,
+  }
+}
+
+// ratedFixPass is fixPass once its agent is done and rated what it left, as the Fix prompt
+// asks: both fixes pushed, and, for verdict, an issue that blocks the merge and a minor one
+// for a request for changes, a minor one for an approval with notes, and none for an
+// approval.
+export function ratedFixPass(verdict: FixVerdict, overrides: Partial<FixPass> = {}): FixPass {
+  const blocking: FixItem = {
+    text: 'Rename the API — for the author: it breaks callers',
+    done: false,
+    commit: '',
+    forAuthor: true,
+    severity: 'blocking',
+  }
+  const minor: FixItem = {
+    text: 'Split the cache file — for the author: a follow-up',
+    done: false,
+    commit: '',
+    forAuthor: true,
+    severity: 'minor',
+  }
+  const left = verdict === 'request_changes' ? [blocking, minor] : verdict === 'approve_with_notes' ? [minor] : []
+  const items: FixItem[] = [
+    { text: 'Nil map write in `cache.Put`', done: true, commit: '1a2b3c4', forAuthor: false, severity: '' },
+    { text: 'No test for the empty key', done: true, commit: '5e6f7a8', forAuthor: false, severity: '' },
+    ...left,
+  ]
+
+  return fixPass({ items, fixed: 2, total: items.length, forAuthor: left.length, verdict, ...overrides })
+}
+
 export function sessionsSnapshot(sessions: AgentSession[] = [], following = true): SessionsSnapshot {
   return { following, sessions }
 }
@@ -3538,6 +3620,23 @@ export function closeOffer(overrides: Partial<ReviewOffer> = {}): ReviewOffer {
     action: 'close',
     label: 'Close pull request',
     confirm: true,
+    reviews: false,
+    commentsFirst: true,
+    ...overrides,
+  })
+}
+
+// readyOffer marks a draft ready for review, and draftOffer turns a pull request back into a
+// draft, each posting the user's words, when there are any, as a comment first, as the
+// backend marks them.
+export function readyOffer(overrides: Partial<ReviewOffer> = {}): ReviewOffer {
+  return offer({ action: 'mark_ready', label: 'Ready for review', reviews: false, commentsFirst: true, ...overrides })
+}
+
+export function draftOffer(overrides: Partial<ReviewOffer> = {}): ReviewOffer {
+  return offer({
+    action: 'convert_to_draft',
+    label: 'Convert to draft',
     reviews: false,
     commentsFirst: true,
     ...overrides,
@@ -4104,6 +4203,8 @@ export function replyList(overrides: Partial<ReviewReplyList> = {}): ReviewReply
     default: 21,
     defaultBots: 22,
     nudge: 0,
+    defaultFixed: 0,
+    fixStarted: 0,
     ...overrides,
   }
 }

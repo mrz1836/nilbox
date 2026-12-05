@@ -48,20 +48,24 @@ func TestSeedRecordsWhatItAddedAndTheDefaults(t *testing.T) {
 	assert.Equal(t, map[string]string{
 		"prompts.seeded": `["review-pr","work-on-issue","quick-look","fix-checks","reply-lgtm","reply-update-ok",` +
 			`"reply-needs-changes","reply-question","fix-dependency-security","re-review","reply-nudge",` +
-			`"audit-major-update","heal-dependabot-pr","address-review","resolve-conflicts","rerun-failed-jobs","reply-needs-repro",` +
-			`"deps-minor","deps-major"]`,
-		"prompts.seededSlots":                   `["checks_failing","conflicts","changes_requested","rereview"]`,
+			`"audit-major-update","fix-pr","reply-fix-started","reply-approve-fixed","heal-dependabot-pr",` +
+			`"address-review","resolve-conflicts","rerun-failed-jobs","reply-needs-repro","deps-minor","deps-major"]`,
+		"prompts.seededSlots": `["checks_failing","conflicts","changes_requested","review_requested",` +
+			`"rereview"]`,
 		"prompts.default.pr":                    strconv.FormatInt(review.ID, 10),
 		"prompts.default.issue":                 strconv.FormatInt(work.ID, 10),
 		"prompts.default.checks_failing":        id("Fix checks"),
 		"prompts.default.conflicts":             id("Resolve conflicts"),
 		"prompts.default.changes_requested":     id("Address review"),
+		"prompts.default.review_requested":      id("Review & fix"),
 		"prompts.default.rereview":              id("Re-review"),
 		"prompts.default.reply.approve":         id("LGTM"),
 		"prompts.default.reply.approve.bots":    id("Update OK"),
 		"prompts.default.reply.request_changes": id("Needs changes"),
 		"prompts.default.reply.comment":         id("Question"),
 		"prompts.default.reply.nudge":           id("Nudge"),
+		"prompts.default.reply.fix_started":     id("Fix started"),
+		"prompts.default.reply.approve.fixed":   id("Fixed, LGTM"),
 	}, promptPrefs(t, db))
 }
 
@@ -605,9 +609,10 @@ func TestLibraryHoldsEveryPromptAndTheDefaults(t *testing.T) {
 	assert.Equal(t, DefaultPrompts{
 		PR: idOf(t, s, "Review"), Issue: idOf(t, s, "Work on it"), ChecksFailing: idOf(t, s, "Fix checks"),
 		Conflicts: idOf(t, s, "Resolve conflicts"), ChangesRequested: idOf(t, s, "Address review"),
-		Rereview: idOf(t, s, "Re-review"), Replies: ReplyDefaults{
+		ReviewRequested: idOf(t, s, "Review & fix"), Rereview: idOf(t, s, "Re-review"), Replies: ReplyDefaults{
 			Approve: idOf(t, s, "LGTM"), ApproveBots: idOf(t, s, "Update OK"), RequestChanges: idOf(t, s, "Needs changes"),
-			Comment: idOf(t, s, "Question"), Nudge: idOf(t, s, "Nudge"),
+			Comment: idOf(t, s, "Question"), Nudge: idOf(t, s, "Nudge"), FixStarted: idOf(t, s, "Fix started"),
+			ApproveFixed: idOf(t, s, "Fixed, LGTM"),
 		},
 	}, lib.Defaults)
 }

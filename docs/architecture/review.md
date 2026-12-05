@@ -6,7 +6,11 @@
 works out every action's offer and the one primary, and `Act` runs it again before any write. An
 offer with warnings asks first (`offers` sets `Offer.Confirm` for it), since `Act` refuses it unless
 the request accepts them; the window confirms a merge with its methods and any other action with
-none.
+none. While `settings.KeyConfirmPosts` (Settings → Reviewing → Confirm before posting to GitHub,
+on by default) is on, the window also asks before any offer that posts in the user's name, a
+review or one that posts the text first (`PostConfirmDialog`, which shows the text exactly as it
+goes), and a merge's or a close's own confirmation shows that text too; the sheets take it as
+their `confirmPosts`, from the host that opens them.
 
 Asking Dependabot to rebase is offered on every open Dependabot pull request, enabled once the sheet
 read it, for a user with push access, while the branch is behind or has conflicts; Update branch
@@ -150,6 +154,20 @@ the text and line comments as a COMMENT review the same way, and closes with one
 (`(*github.Client).ClosePull`, whose refusals `closeError` words as a close, never as a merge or a
 push). A comment that fails closes nothing, and anything that fails after it is
 `commented_not_closed`, decided in one place (`failedAfterComment`).
+
+A draft offers no merge at all (`offers`): in the merges' place it offers to be marked ready for
+review (`mark_ready`, **Ready for review**), the button of the user's own draft (`primaryOrder`), and a
+pull request that isn't one offers to be turned back into a draft (`convert_to_draft`, **Convert to
+draft**), never the button (`menuOnly`); each only to its author or a user with write access, as
+GitHub lets no one else, held back ("Wait for it to load") until the sheet read it (`draftChange`).
+Each goes as a close does (`changeState`): the head read first, the user's own words or picked
+reply, never a default one (`startsEmpty`, `sentText`), posted as a comment first, then one GraphQL
+mutation through the write gate (`(*github.Client).MarkPullReady` and `ConvertPullToDraft`, GitHub's
+REST API changing neither, whose refusals `draftError` words with GitHub's own message); anything
+that fails after the comment is `commented_not_changed`. The inbox records the change at once
+(`Acted.DraftChanged`, an ordered item write that sets `is_draft`, never superseded and replayed
+over a whole refresh that read before it), so the card shows it before the next read, and while
+Confirm before posting to GitHub is on, the window asks first, saying what the change does.
 
 A merge or a close takes the pull request out of every list (`Acted.Merged`, `Acted.Closed`) and
 drops its cache. So does a read that finds one merged or closed, as a card still listed can be until

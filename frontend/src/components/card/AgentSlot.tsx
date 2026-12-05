@@ -6,6 +6,7 @@ import { formatAge } from '../../lib/time'
 import type { AgentInfo, AgentSession } from '../../platform'
 import { useWatch } from '../autopilot/AutopilotChip'
 import { AutopilotIcon, LockIcon, SparkIcon, TerminalIcon } from '../icons'
+import { FixWords } from './FixChip'
 import { RelativeTime } from '../RelativeTime'
 import { SessionDot } from '../SessionDot'
 import { SessionsButton } from '../SessionTag'
@@ -149,7 +150,7 @@ export function AgentSlot({
   // when dotted, as one line that truncates at its end, so the age is cut before the words
   // are; a list narrower than 48rem leaves the age out (and CardActions the words,
   // data-pill-label, but for screen readers).
-  const words = (text: string, dotted: boolean) => (
+  const words = (text: ReactNode, dotted: boolean) => (
     <span data-pill-label className="min-w-0 truncate">
       {text}
       {since !== '' && (
@@ -250,6 +251,9 @@ export function AgentSlot({
       )
     case 'ended': {
       const background = session.runId !== 0 && watch !== undefined
+      // A fix pass's session says what it fixed (FixWords), as "Fixed 2 of 3", rather than
+      // Findings.
+      const found = <FixWords repo={session.repo} number={session.number} sessionId={session.id} fallback="Findings" />
 
       return split(
         background || onFindings !== undefined ? (
@@ -266,7 +270,7 @@ export function AgentSlot({
             className={done}
           >
             <SparkIcon className="size-3.5 shrink-0" />
-            {words('Findings', true)}
+            {words(found, true)}
           </button>
         ) : (
           <SessionsButton
@@ -279,7 +283,7 @@ export function AgentSlot({
             className={done}
           >
             <SparkIcon className="size-3.5 shrink-0" />
-            {words('Findings', true)}
+            {words(found, true)}
           </SessionsButton>
         ),
       )

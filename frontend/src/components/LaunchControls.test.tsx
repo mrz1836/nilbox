@@ -61,6 +61,7 @@ const defaultRequest = {
   worktree: null,
   fast: null,
   fullAccessOverride: false,
+  tellAuthor: null,
   confirmed: '',
   alongside: '',
 }
@@ -820,6 +821,7 @@ describe('LaunchControls', () => {
       checksPromptId: null,
       conflictsPromptId: null,
       changesPromptId: null,
+      reviewPromptId: null,
       rereviewPromptId: null,
       models: {},
       effort: '',

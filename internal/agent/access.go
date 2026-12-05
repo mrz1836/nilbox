@@ -40,6 +40,23 @@ type Access struct {
 	Fence *Fence
 }
 
+// Plans reports an access under which a session can change nothing, so it can't commit or
+// push: planning only, or a permission mode that only plans (Claude Code's plan mode, or
+// Codex's read-only sandbox). Planning that may switch to full access once the plan is
+// accepted can change files then, so it is not one.
+func (a Access) Plans() bool {
+	switch a.Kind {
+	case AccessPlan:
+		return true
+	case AccessMode:
+		return a.Mode == claudePlanMode || a.Mode == codexReadOnly
+	case AccessDefault, AccessFull, AccessPlanAllowFull, AccessFence:
+		return false
+	default:
+		return false
+	}
+}
+
 // ErrInvalidPermissionMode is returned for a permission mode the agent does not accept.
 var ErrInvalidPermissionMode = errors.New("unknown permission mode")
 

@@ -71,7 +71,8 @@ Every card gets it, in any list.
   hold still.
 - **The latest agent session** on the pull request, with what it last said. **Show all** reads
   the whole message from the agent's own files on this Mac, and **Use as review comment** puts it
-  into your review's text, to edit before you send it.
+  into your review's text, to edit before you send it. A [fix pass](#fixing-instead-of-asking-for-changes)'s
+  session shows its checklist instead, with how many are fixed and whether the fixes are pushed.
 - **Your review**, at the foot of the right column and always in view: the text, a **Replies**
   menu of your [review replies](prompts.md#review-replies), the line comments waiting to go, the action
   button, and **Open in Claude** (or **Open in Codex**: the item's launch button, with its
@@ -146,10 +147,18 @@ The action button runs the action that fits the pull request, and says exactly w
 | is behind its base, and the rules want it up to date | **Update branch**; on a Dependabot pull request, **Ask Dependabot to rebase**, since Dependabot stops maintaining a branch someone else pushed to |
 | has conflicts, from Dependabot | **Ask Dependabot to rebase** |
 | is your own | Merge or auto-merge, never Approve or Request changes. When the rules want an approval, the sheet says it needs one **from someone else**, since GitHub never lets you approve your own, and **Merge when ready** warns that it waits for one |
+| is your own draft | **Ready for review** |
 
-The menu beside it lists every action, with why one can't run now (a draft, a merge queue, no
-write access, a pending review of yours on GitHub, and so on). **⌘↩** runs the button. **Request
-changes** and **Comment** need text or a line comment.
+The menu beside it lists every action, with why one can't run now (a merge queue, no write access,
+a pending review of yours on GitHub, and so on). **⌘↩** runs the button. **Request changes** and
+**Comment** need text or a line comment.
+
+A draft can't merge, so its menu offers **Ready for review** in place of the merges, and one that
+isn't a draft offers **Convert to draft** near the end, never as the button; you get either only
+on your own pull request or with write access, as GitHub allows. Your review's text starts empty
+for them: what you write, or a reply you pick, goes first as a comment, as it does with a close,
+and while **Confirm before posting to GitHub** is on, each asks first, saying what it does. The
+card shows the change at once.
 
 ## Bringing a branch up to date
 
@@ -183,9 +192,14 @@ as on a Dependabot branch, opens its confirmation.
 Merge, Merge when ready (auto-merge), Approve & merge, and Approve & auto-merge open a confirmation
 with the merge methods the repository allows, the commit it merges, and any warnings to accept
 first: optional checks failing, or sensitive files of the danger level. **Cancel** is where the
-focus starts. Approve, Comment, Request changes, Update branch, Ask Dependabot to rebase, and
-Re-request my review are one click, but any action with a warning asks first, in a confirmation of
-its own with no merge methods. **Update branch** on a Dependabot pull request does: its confirmation
+focus starts. Approve, Comment, and Request changes ask too while **Settings → Reviewing → Posting
+→ Confirm before posting to GitHub** is on, as it is to start with: the question names the review
+(**Approve with notes on #7?**), says it goes to the pull request on GitHub at the commit you see,
+and shows its text exactly as it posts, with the line comments that go with it, and a merge's or
+a close's own question shows the text it posts first too. Turn it off and they are one click.
+Update branch, Ask Dependabot to rebase, and Re-request my review post nothing of yours and are one
+click, but any action with a warning asks first, in a confirmation of its own with no merge
+methods. **Update branch** on a Dependabot pull request does: its confirmation
 warns that Dependabot stops rebasing a pull request once someone else changes its branch, and that
 asking Dependabot to rebase keeps it managed, and it updates only once you tick **I've looked,
 update anyway**.
@@ -383,6 +397,124 @@ message greets them by, their **Slack** name, and their **Email**. Change one in
 **Save**, **Delete** one, or fill in the last row and **Add**; leaving every field but the
 username empty deletes it. The Nudge dialog saves what you type into it here too. Contacts stay
 on this Mac, and are never sent anywhere.
+
+## Fixing instead of asking for changes
+
+When a teammate asks for your review, writing up each problem for them to fix often takes about
+as long as fixing it. The card's agent button on a teammate's pull request you're asked to review
+launches **Review & fix** (the review requested situation's prompt, see [Launch
+defaults](launch-defaults.md#a-situations-prompt)): its agent reviews the pull request in a
+worktree at its head, shows what it found as a GitHub task list, resolves any conflicts with the
+base branch first by merging the base in (never a rebase, so the push needs no force), fixes each
+issue it can in a commit of its own, ticking it, runs the repository's checks, and pushes once to
+the pull request's own branch, never forced. What only the author can decide it leaves unticked
+with why, rated **blocking** or **minor** ([What blocks the merge](#what-blocks-the-merge)), and
+it ends by recommending your review. A bot's or an outside contributor's pull request keeps
+launching **Review**; pick **Review & fix** from the launch menu there when you mean to.
+
+Nilbox follows the pass from the agent's own files on this Mac, never from GitHub, so it costs no
+request. The card counts it (**Fixed 2 of 3**, or **3 issues** before the first fix, or **Nothing
+to fix**), its tooltip lists the issues, and once the session ends its pill says the same in place
+of **Findings**.
+
+Here, a banner above the tabs says where the pass stands and what to do next. While the agent
+works, it says so, with **Tell the author** while the author hasn't heard from you. Once the agent
+is done and its fixes are pushed, it leads with the review the agent's ratings recommend, and
+says what **Your review** sends for it: Your review starts on that review, its button named for it
+and its text ready to send, so there is one place to send the review.
+
+- **Approve** when the agent left nothing for the author.
+- **Approve with notes** when all it left is minor: the issues go under your approval as small
+  things for later.
+- **Request changes** when something it left blocks the merge: what blocks it is listed, then the
+  rest as not blocking.
+
+The text is your reply for that review, with the issues added under it, with why, and a line on
+what you fixed on the branch unless your reply says it. Your **Fixed, LGTM** reply does: it's the
+approval's default once a pass fixed something, pushed it, and has its checklist in the
+description (a bot's pull request keeps its own default). The text box shows exactly what is sent,
+and the button says exactly what it does, so nothing goes to GitHub until you click it. Edit the
+text as you like: once you type, the words are yours. Or pick another action from the button's
+menu: the notes follow it, an approval's under any approval, what blocks the merge under
+**Request changes**, and none under a comment. A list the agent didn't rate, as one from before
+the ratings, starts on **Approve with notes**: choose **Request changes** if an issue blocks the
+merge. Once you've approved or asked for changes since the pass started, the banner says so. If the
+agent stopped with issues still to fix, or its fixes aren't on GitHub yet, the banner says that
+instead. Whether the fixes are pushed Nilbox works out from the worktree and the head its last read
+of the pull request found.
+
+**Show the fix** opens the **Fix** tab, beside Files, Comments, and Commits: what the agent left for
+the author, by its rating, each with why, then what it hasn't fixed yet, what it fixed, each with
+its commit, and what it said around its list, its recommendation included, read from its own
+files. **Use the checklist as your review** puts the whole list into your review without the hidden
+line the agent wrote above it. The side panel keeps to the review: a fix pass's session takes no
+room there. The card's chip takes the warning's color once something the agent left blocks the
+merge. Under a branch rule that requires approval of the most recent push, your approval doesn't
+count for your own push, so ask another reviewer there.
+
+### What blocks the merge
+
+The Review & fix prompt sets the threshold, and Nilbox reads each rating from the agent's list. An
+issue left for the author is **blocking** only when the agent can say what goes wrong if the pull
+request merges as it is: a bug, a crash, lost or corrupted data, a security hole, a build, test,
+or required check that fails, a breaking change the pull request doesn't mean to make, or a change
+that doesn't do what the pull request says. Anything else is **minor**: a follow-up, a
+nice-to-have, a missing test for code that works, a gap in test coverage or documentation, or a
+question. A check that fails for a reason the agent can't fix there goes on the list as blocking,
+as do conflicts with the base branch that only the author can settle, which the agent leaves
+unmerged; the fixes are pushed all the same. The agent fixes every issue it can, so what it leaves
+is what needs the author. To move the line, edit the Review & fix prompt in **Prompts**: its third
+step holds the threshold.
+
+### Telling the author
+
+The agent posts nothing on GitHub: telling the author is Nilbox's, and only when you ask. A fix
+launch on a teammate's pull request asks to, unless you untick **Tell the author on GitHub** in its
+launch options or turn off **Settings → Reviewing → Fixes → Tell the author when a fix starts**
+(on to start with). An outside contributor's pull request is told only when you tick the box,
+which waits for **Use profile permissions for this item**, since without it the agent pushes
+nothing. A bot's pull request, and your own, are never told.
+
+As the review starts, before anything is found, Nilbox posts one comment, your **Fix started**
+reply, which says you're reviewing the pull request and asks the author to hold off on pushing
+meanwhile, worded to hold whatever the review ends in (none, if you chose no default for it). Once
+the agent shows a list with something to fix and starts fixing, or once its fixes are pushed,
+Nilbox adds a section at the end of the description, under a divider, between hidden markers:
+**Fixes from review**, a task list GitHub counts ("0 of 3 tasks" in its lists). A list the agent
+stops at without pushing anything waits for **Tell the author**. It never touches the author's own
+text. When the session stops working with its fixes pushed, it writes the section again with the fixed issues
+ticked, at most once a minute; nothing is ticked on GitHub before the push. A review that finds
+nothing to fix, or only what the author has to decide, writes no section: your own review says the
+rest, as the banner sets it up. The section never says how an issue was rated: that is your
+review's to say. A description edit notifies no one, so the author hears from you twice: the
+comment as you start, and your review at the end. If the author takes the section out, or edits
+its markers by hand, Nilbox writes it no more.
+
+The description itself is no issue for the list. When it is out of date, or misses what the
+repository's guides ask of a pull request, the agent doesn't leave that to the author: it writes
+what the description should add or correct, and Nilbox adds those lines to its section, under
+**Amended in review**, below the author's own text, which stays as it is; points the agent lists
+under a line stay under it. A review whose only
+change is to the description writes its section without waiting on a push, since there is none,
+and the **Fix** tab lists the lines under **Amended in the description**, saying whether they are
+there yet.
+
+The banner and the Fix tab say what Nilbox told the author, with **View your comment**. A launch
+that didn't ask offers **Tell the author** in the banner until the agent is done, which tells them
+now, and keeps the checklist from then on as one that asked; once the agent is done, your review
+tells them. While **Confirm before posting to GitHub** is on, the click asks first, showing your
+**Fix started** comment exactly as it posts and saying what it adds to the description, the
+checklist or what the description should add or correct, if anything. A write that failed shows
+why in the banner, with **Try again**, and is tried again a minute later on its own, then less
+often while it keeps failing, at most every half hour, unless GitHub refused it for what it is
+(you can't edit the description), which only **Try again** tries again. Once the pull request is
+merged or closed, nothing more is written, and the pass ends without a word: there is no one
+left to tell.
+Telling costs the comment, one GraphQL point to read the pull request before it, and one to read
+the description right before each of its edits, so about six points and requests a pass; the
+budget gauge counts them as **Fixes**. The card stays read through Nilbox's own writes, unless
+GitHub had something you hadn't seen yet, as the author's comment, which leaves it unread, and a
+snoozed pull request doesn't wake for its comment.
 
 ## Safe by construction
 

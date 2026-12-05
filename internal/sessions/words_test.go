@@ -63,6 +63,20 @@ func TestLastWordsCutsAVeryLongMessage(t *testing.T) {
 	assert.LessOrEqual(t, len([]rune(got.Text)), sessions.MaxWordsRunes+1)
 }
 
+func TestWholeWordsNeverCutsTheMessage(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("word ", sessions.MaxWordsRunes)
+
+	got, err := sessions.WholeWords(t.Context(), wordsService(t, fakeWords{text: long}), "s1")
+	require.NoError(t, err)
+	assert.Equal(t, sessions.Words{Text: strings.TrimSpace(long)}, got, "whole, and not partial")
+
+	got, err = sessions.WholeWords(t.Context(), wordsService(t, fakeWords{err: errWordsUnreadable}), "s1")
+	require.NoError(t, err)
+	assert.Equal(t, sessions.Words{Text: "The start of it", Partial: true}, got, "partial only for the ledger's start")
+}
+
 func TestLastWordsFallsBackToWhatTheLedgerKeeps(t *testing.T) {
 	t.Parallel()
 

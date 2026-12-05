@@ -466,13 +466,16 @@ func (a *action) failedAfterApproval(ctx context.Context, s *Service, err error)
 }
 
 // notDone is the outcome of an action whose comment GitHub took and whose own step it
-// didn't make: a close's, or a merge's.
+// didn't make: a close's, a change of the draft's, or a merge's.
 func (a *action) notDone() Outcome {
-	if a.kind == ActionClose {
+	switch {
+	case a.kind == ActionClose:
 		return OutcomeCommentedNotClosed
+	case a.kind.changesDraft():
+		return OutcomeCommentedNotChanged
+	default:
+		return OutcomeCommentedNotMerged
 	}
-
-	return OutcomeCommentedNotMerged
 }
 
 // follow makes the steps of the action that come after its review, if any.
@@ -488,8 +491,8 @@ func (a *action) follow(ctx context.Context, s *Service, tok github.Token) error
 		return a.updateBranch(ctx, s, tok)
 	case ActionRebaseBot:
 		return a.askBot(ctx, s, tok)
-	case ActionClose:
-		return a.closePull(ctx, s, tok)
+	case ActionClose, ActionMarkReady, ActionConvertToDraft:
+		return a.changeState(ctx, s, tok)
 	case ActionApproveRuns:
 		return a.approveRuns(ctx, s, tok)
 	case ActionRerequestReview:
@@ -715,14 +718,15 @@ func (a *action) askBot(ctx context.Context, s *Service, tok github.Token) error
 	return nil
 }
 
-// closePull closes the pull request without merging it. GitHub takes no head to pin a
-// close to, so every try, a retry with a fresh token included, first reads the pull
+// changeState closes the pull request without merging it, marks the draft ready for
+// review, or turns the pull request back into a draft (a.kind). GitHub takes no head to pin
+// any of them to, so every try, a retry with a fresh token included, first reads the pull
 // request: one no longer open is refused, and a head other than the one the user saw stops
 // it, as a pushed-since outcome while nothing was posted, so neither the comment nor the
-// close goes. The comment it posts first, if any, goes next, once, and the close last. Any
-// failure is returned as it is: the inbox's Actor tries a refused token again, and once the
-// comment is posted, failedAfterComment makes whatever failed after it the result.
-func (a *action) closePull(ctx context.Context, s *Service, tok github.Token) error {
+// change goes. The comment it posts first, if any, goes next, once, and the change last.
+// Any failure is returned as it is: the inbox's Actor tries a refused token again, and once
+// the comment is posted, failedAfterComment makes whatever failed after it the result.
+func (a *action) changeState(ctx context.Context, s *Service, tok github.Token) error {
 	a.step(s, "Checking nothing was pushed since you opened it")
 
 	moved, err := a.headMoved(ctx, s, tok)
@@ -731,24 +735,66 @@ func (a *action) closePull(ctx context.Context, s *Service, tok github.Token) er
 	case err != nil || (moved && a.reviewed == nil):
 		return err
 	case moved:
-		// The comment went on an earlier try and stands; the close doesn't go.
+		// The comment went on an earlier try and stands; the change doesn't go.
 		return uierr.New("It was pushed to since you opened it.",
-			fmt.Errorf("close %s after the comment: %w", a.ref, github.ErrPushedSince))
+			fmt.Errorf("%s %s after the comment: %w", a.kind, a.ref, github.ErrPushedSince))
 	}
 
 	if err = a.postFirst(ctx, s, tok); err != nil {
 		return err
 	}
 
+	if a.kind == ActionClose {
+		return a.closePull(ctx, s, tok)
+	}
+
+	return a.changeDraft(ctx, s, tok)
+}
+
+// closePull closes the pull request without merging it, once changeState read the head
+// and posted the comment first, if any.
+func (a *action) closePull(ctx context.Context, s *Service, tok github.Token) error {
 	a.step(s, "Closing")
 
-	if err = s.github.ClosePull(ctx, tok, a.ref); err != nil {
+	if err := s.github.ClosePull(ctx, tok, a.ref); err != nil {
 		return err
 	}
 
 	a.acted.Closed = true
 	a.outcome = OutcomeClosed
 	a.steps = append(a.steps, "Closed")
+
+	return nil
+}
+
+// changeDraft marks the draft ready for review, or turns the pull request back into a
+// draft, once changeState read the head and posted the comment first, if any.
+func (a *action) changeDraft(ctx context.Context, s *Service, tok github.Token) error {
+	draft := a.kind == ActionConvertToDraft
+
+	var err error
+
+	if draft {
+		a.step(s, "Converting it to a draft")
+		err = s.github.ConvertPullToDraft(ctx, tok, a.ref, a.nodeID)
+	} else {
+		a.step(s, "Marking it ready for review")
+		err = s.github.MarkPullReady(ctx, tok, a.ref, a.nodeID)
+	}
+
+	if err != nil {
+		return err
+	}
+
+	a.acted.DraftChanged, a.acted.Draft = true, draft
+
+	if draft {
+		a.outcome = OutcomeConvertedToDraft
+		a.steps = append(a.steps, "Converted to a draft")
+	} else {
+		a.outcome = OutcomeMarkedReady
+		a.steps = append(a.steps, "Marked ready for review")
+	}
 
 	return nil
 }

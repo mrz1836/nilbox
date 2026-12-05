@@ -12,6 +12,7 @@ import (
 
 	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/clock"
+	"github.com/mrz1836/nilbox/internal/fixlist"
 	"github.com/mrz1836/nilbox/internal/item"
 	"github.com/mrz1836/nilbox/internal/prefs"
 	"github.com/mrz1836/nilbox/internal/prompts/internal/queries"
@@ -37,6 +38,7 @@ const (
 	prefDefaultChecksFailing    = "prompts.default.checks_failing"
 	prefDefaultConflicts        = "prompts.default.conflicts"
 	prefDefaultChangesRequested = "prompts.default.changes_requested"
+	prefDefaultReviewRequested  = "prompts.default.review_requested"
 	prefDefaultRereview         = "prompts.default.rereview"
 
 	// The default replies' IDs, one per ReplySlot.
@@ -45,6 +47,8 @@ const (
 	prefReplyRequestChanges = "prompts.default.reply.request_changes"
 	prefReplyComment        = "prompts.default.reply.comment"
 	prefReplyNudge          = "prompts.default.reply.nudge"
+	prefReplyFixStarted     = "prompts.default.reply.fix_started"
+	prefReplyApproveFixed   = "prompts.default.reply.approve.fixed"
 
 	// The default prompt IDs for security alerts, one per AlertKind.
 	prefAlertDependabot     = "prompts.default.alert.dependabot"
@@ -79,6 +83,10 @@ func replyPrefKey(slot ReplySlot) string {
 		return prefReplyComment
 	case SlotNudge:
 		return prefReplyNudge
+	case SlotFixStarted:
+		return prefReplyFixStarted
+	case SlotApproveFixed:
+		return prefReplyApproveFixed
 	default:
 		return prefReplyApprove
 	}
@@ -94,10 +102,13 @@ func situationPrefKey(slot DefaultSlot) string {
 		return prefDefaultConflicts
 	case DefaultSlotChangesRequested:
 		return prefDefaultChangesRequested
+	case DefaultSlotReviewRequested:
+		return prefDefaultReviewRequested
 	case DefaultSlotRereview:
 		return prefDefaultRereview
 	case DefaultSlotPR, DefaultSlotIssue, DefaultSlotApprove, DefaultSlotApproveBots, DefaultSlotRequestChanges,
-		DefaultSlotComment, DefaultSlotNudge, DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning,
+		DefaultSlotComment, DefaultSlotNudge, DefaultSlotFixStarted, DefaultSlotApproveFixed,
+		DefaultSlotAlertDependabot, DefaultSlotAlertCodeScanning,
 		DefaultSlotAlertSecretScanning:
 		return prefDefaultChecksFailing
 	default:
@@ -189,6 +200,7 @@ func (s *Store) Library(ctx context.Context) (Library, error) {
 			ChecksFailing:    pickSituation(all, stored.ChecksFailing),
 			Conflicts:        pickSituation(all, stored.Conflicts),
 			ChangesRequested: pickSituation(all, stored.ChangesRequested),
+			ReviewRequested:  pickSituation(all, stored.ReviewRequested),
 			Rereview:         pickSituation(all, stored.Rereview),
 			Replies:          pickReplies(all, stored.Replies),
 			Alerts:           pickAlerts(all, stored.Alerts),
@@ -494,7 +506,8 @@ func (s *Store) storedDefaults(ctx context.Context) (DefaultPrompts, error) {
 	return DefaultPrompts{
 		PR: prID, Issue: issueID, ChecksFailing: situations[DefaultSlotChecksFailing],
 		Conflicts: situations[DefaultSlotConflicts], ChangesRequested: situations[DefaultSlotChangesRequested],
-		Rereview: situations[DefaultSlotRereview], Replies: replies, Alerts: alerts,
+		ReviewRequested: situations[DefaultSlotReviewRequested], Rereview: situations[DefaultSlotRereview],
+		Replies: replies, Alerts: alerts,
 	}, nil
 }
 
@@ -566,7 +579,8 @@ func (s *Store) storedReplies(ctx context.Context) (ReplyDefaults, error) {
 
 	return ReplyDefaults{
 		Approve: ids[SlotApprove], ApproveBots: ids[SlotApproveBots], RequestChanges: ids[SlotRequestChanges],
-		Comment: ids[SlotComment], Nudge: ids[SlotNudge],
+		Comment: ids[SlotComment], Nudge: ids[SlotNudge], FixStarted: ids[SlotFixStarted],
+		ApproveFixed: ids[SlotApproveFixed],
 	}, nil
 }
 
@@ -736,7 +750,8 @@ func pickReplies(all []Prompt, stored ReplyDefaults) ReplyDefaults {
 
 	return ReplyDefaults{
 		Approve: keep(SlotApprove), ApproveBots: keep(SlotApproveBots), RequestChanges: keep(SlotRequestChanges),
-		Comment: keep(SlotComment), Nudge: keep(SlotNudge),
+		Comment: keep(SlotComment), Nudge: keep(SlotNudge), FixStarted: keep(SlotFixStarted),
+		ApproveFixed: keep(SlotApproveFixed),
 	}
 }
 
@@ -802,6 +817,8 @@ func fromRow(row queries.Prompt) (Prompt, error) {
 		CreatedAt: clock.Format(row.CreatedAt),
 		UpdatedAt: clock.Format(row.UpdatedAt),
 	}
+
+	p.FixPass = p.Purpose == PurposeAgent && p.AppliesTo.Covers(item.KindPR) && fixlist.InPrompt(p.Body)
 
 	if st, ok := starterFor(row.StarterKey); ok {
 		p.Modified = !matchesStarter(p, st)

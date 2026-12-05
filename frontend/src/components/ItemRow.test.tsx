@@ -216,12 +216,21 @@ describe('ItemRow', () => {
       'Re-review',
       'Re-review',
     ],
-    ['any other review request', asked(), 'review', 'Review', 'Claude'],
+    ['a teammate’s review request', asked(), 'review', 'Review', 'Review & fix'],
+    ['an outside contributor’s review request', asked({ trust: 'outside' }), 'review', 'Review', 'Claude'],
+    [
+      'a trusted bot’s review request',
+      asked({ trust: 'bot', author: 'dependabot[bot]', authorIsBot: true }),
+      'review',
+      'Review',
+      'Claude',
+    ],
   ])('names the agent’s button for %s', (_, card, rule, primary, label) => {
     mountCard(card, {
       resolution: itemResolution({
         situations: situationChoices({
           checks_failing: { id: 3, nickname: 'Fix checks', inheritedId: 3 },
+          review_requested: { id: 7, nickname: 'Review & fix', inheritedId: 7 },
           rereview: { id: 6, nickname: 'Re-review', inheritedId: 6 },
         }),
       }),

@@ -93,6 +93,10 @@ bots](budget-and-github.md#auto-merge-bots).
   `LaunchRequest.FullAccessOverride` planning only, and a fenced run on one Read only; a routine's
   launch never carries the override (`personsChoices`). `promptData` sets
   `prompts.Data.OutsideContributor` for an `outside` item and `IsBot` from the author's type, and
+  `Service.plan` sets `.FullAccessOverride` only for an `outside` item whose click carried the
+  override, which the Review & fix starter's push reads, with the fork and its maintainer edits the
+  launch's own file check read (`.HeadRepo`, `.MaintainerCanModify`; see
+  [`internal/sensitive`](sensitive.md)); and
   `internal/prompts`' `Notice` ends the prompt with `trustNotice`'s line (the outside-contributor
   line, or, for a bot's item that isn't outside, the line about text quoted from other projects),
   followed by `sensitiveNotice`'s line when the pull request changes sensitive files. See

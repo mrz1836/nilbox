@@ -74,7 +74,8 @@ export function CloneTarget(itemID: number): $CancellablePromise<$models.CloneTa
  *  8. write the prompt file and launch script;
  *  9. open the script in the terminal chosen in settings;
  *  10. record the session in the worktree, with its agent, and in the ledger, under the
- *     ID minted for it, so the item's card follows it.
+ *     ID minted for it, so the item's card follows it, and, for a fix pass, the pass, so the
+ *     app follows its list (recordPass).
  *
  * The launcher itself runs only the read-only `git -C <clone> config --get-regexp` remote
  * lookup. The script only changes into the directory and runs the agent; it never checks

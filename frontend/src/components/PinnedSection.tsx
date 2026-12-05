@@ -9,6 +9,7 @@ import { sessionsOf } from '../lib/sessions'
 import type { TriageTab } from '../lib/triage'
 import type { AgentSession, InboxItem, ItemResolution, PinnedSort, PriorityBasis, Worktree } from '../platform'
 import { AutopilotRowsContext } from './autopilot/AutopilotChip'
+import { FixesContext, rowFix } from './card/FixChip'
 import { iconButtonClass } from './controls'
 import { ChevronDownIcon } from './icons'
 import type { EditActions } from './ItemMenu'
@@ -90,6 +91,7 @@ export function PinnedSection({
 }: PinnedSectionProps) {
   const id = useId()
   const rows = use(AutopilotRowsContext)
+  const fixes = use(FixesContext)
   const { panelRef, highlight } = useRevealHighlight(reveal, collapsed)
   const count = filtering ? `${formatCount(items.length)} of ${formatCount(total)}` : formatCount(total)
 
@@ -158,6 +160,7 @@ export function PinnedSection({
                   onFilterBy={onFilterBy}
                   onOpen={onOpen}
                   autopilot={rowAutopilot(rows?.chips.get(item.id))}
+                  fix={item.kind === 'pr' ? rowFix(fixes, item.repo, item.number) : ''}
                 />
               ))}
             </ul>

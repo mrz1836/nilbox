@@ -147,3 +147,9 @@ sql:
       go:
         !!merge <<: *go
         out: internal/secalerts/internal/queries
+  - !!merge <<: *owner
+    queries: internal/fixes/internal/queries
+    gen:
+      go:
+        !!merge <<: *go
+        out: internal/fixes/internal/queries

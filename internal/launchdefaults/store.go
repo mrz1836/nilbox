@@ -83,6 +83,7 @@ func (s *Store) PromptUses(ctx context.Context) ([]prompts.Use, error) {
 			{row.ChecksPromptID, item.KindPR, prompts.DefaultSlotChecksFailing},
 			{row.ConflictsPromptID, item.KindPR, prompts.DefaultSlotConflicts},
 			{row.ChangesPromptID, item.KindPR, prompts.DefaultSlotChangesRequested},
+			{row.ReviewPromptID, item.KindPR, prompts.DefaultSlotReviewRequested},
 			{row.RereviewPromptID, item.KindPR, prompts.DefaultSlotRereview},
 		} {
 			if named.id != nil {
@@ -114,8 +115,8 @@ func (s *Store) save(ctx context.Context, in Input, checked agent.Checked) (Defa
 	params := queries.SaveLaunchDefaultsParams{
 		Owner: in.Owner, Name: in.Name, Agent: string(in.Agent), PRPromptID: in.PRPromptID,
 		IssuePromptID: in.IssuePromptID, ChecksPromptID: in.ChecksPromptID, ConflictsPromptID: in.ConflictsPromptID,
-		ChangesPromptID: in.ChangesPromptID, RereviewPromptID: in.RereviewPromptID, Effort: in.Effort,
-		PlanMode: in.PlanMode, Worktree: in.Worktree, AutopilotOutside: in.AutopilotOutside.stored(),
+		ChangesPromptID: in.ChangesPromptID, ReviewPromptID: in.ReviewPromptID, RereviewPromptID: in.RereviewPromptID,
+		Effort: in.Effort, PlanMode: in.PlanMode, Worktree: in.Worktree, AutopilotOutside: in.AutopilotOutside.stored(),
 		BaseBranch: in.BaseBranch,
 	}
 
@@ -189,7 +190,7 @@ func fromRow(row queries.LaunchDefault) (Defaults, error) {
 	return Defaults{
 		Owner: row.Owner, Name: row.Name, Agent: agent.ID(row.Agent), Profiles: textutil.NonNilMap(names),
 		PRPromptID: row.PRPromptID, IssuePromptID: row.IssuePromptID, ChecksPromptID: row.ChecksPromptID,
-		ConflictsPromptID: row.ConflictsPromptID, ChangesPromptID: row.ChangesPromptID,
+		ConflictsPromptID: row.ConflictsPromptID, ChangesPromptID: row.ChangesPromptID, ReviewPromptID: row.ReviewPromptID,
 		RereviewPromptID: row.RereviewPromptID, Models: textutil.NonNilMap(models), Effort: row.Effort,
 		PlanMode: row.PlanMode, Worktree: row.Worktree, ExtraArgs: agent.CloneArgs(args),
 		ExtraFlags: agent.JoinArgs(args), AutopilotOutside: outsideOf(row.AutopilotOutside),

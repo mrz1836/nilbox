@@ -418,6 +418,14 @@ export function SetCodexFast(on: boolean): $CancellablePromise<$models.Settings>
 }
 
 /**
+ * SetConfirmPosts stores whether the window asks before a button posts to GitHub, and
+ * returns the settings with it.
+ */
+export function SetConfirmPosts(on: boolean): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(3196581962, on);
+}
+
+/**
  * SetConversationOrder stores the order the sheets list a conversation in,
  * ConversationOldest or ConversationNewest, and returns the settings with it.
  */
@@ -447,6 +455,14 @@ export function SetDefaultProfile(id: agent$0.ID, name: string): $CancellablePro
  */
 export function SetDepsSort(sort: integrationprefs$0.DepsSort): $CancellablePromise<$models.Settings> {
     return $Call.ByID(1699413131, sort);
+}
+
+/**
+ * SetFixTellAuthor stores whether a fix pass tells its pull request's author on GitHub
+ * unless its launch says otherwise, and returns the settings with it.
+ */
+export function SetFixTellAuthor(on: boolean): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(3775710216, on);
 }
 
 /**

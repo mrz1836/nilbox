@@ -68,6 +68,14 @@ export interface DescribeItUpdated {
 }
 
 /**
+ * FixesUpdated says a fix pass started, or what the app knows of one changed: the list its
+ * agent last showed, whether the fixes are pushed, or what the pull request's author was
+ * told. The window reads the passes again.
+ */
+export interface FixesUpdated {
+}
+
+/**
  * GHThreadsBulk says how far the bulk mark of the user's GitHub notifications (Mark all
  * done) has got, after each notification it marked done or gave up on: how many it
  * marked, how many it couldn't, and how many in its scope the mirror still lists, with

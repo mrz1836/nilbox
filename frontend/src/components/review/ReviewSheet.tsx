@@ -1,6 +1,8 @@
-import { Activity, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Activity, use, useId, useLayoutEffect, useRef, useState } from 'react'
 
 import { commitsSinceAnchor } from '../../lib/commits'
+import { fixedInDescription, fixNext, fixNotes, fixOf, reviewedSince, verdictAction } from '../../lib/fixes'
+import { agentName } from '../../lib/launch'
 import { refText } from '../../lib/format'
 import { ignoreKey, type IgnoredWorkflows } from '../../lib/ignoredWorkflows'
 import { PicturesContext, reviewPictureLogins, usePictures } from '../../lib/pictures'
@@ -41,9 +43,10 @@ import {
 import type { AssigneeReads } from '../AssigneePicker'
 import { Description } from '../conversation/Description'
 import { Timeline } from '../conversation/Timeline'
+import { FixesContext } from '../card/FixChip'
 import { buttonClass } from '../controls'
 import { ErrorBanner } from '../ErrorBanner'
-import { CommentIcon, CommitIcon, DocumentIcon } from '../icons'
+import { ChecklistIcon, CommentIcon, CommitIcon, DocumentIcon } from '../icons'
 import { Sheet } from '../Sheet'
 import { TabPanel, Tabs } from '../Tabs'
 import type { ToastMessage } from '../Toast'
@@ -54,9 +57,12 @@ import { BehindBase } from './BehindBase'
 import { CommitList } from './CommitList'
 import { DiffView, fileAnchor, type Reveal } from './DiffView'
 import { FileList } from './FileList'
+import { FixBanner } from './FixBanner'
+import { FixTab } from './FixTab'
 import { HeldRuns } from './HeldRuns'
 import { menuOnly } from './ActionButton'
 import { ActionConfirmDialog } from './ActionConfirmDialog'
+import { PostConfirmDialog } from '../PostConfirmDialog'
 import { MergeConfirmDialog, merges } from './MergeConfirmDialog'
 import { commentFirst, heldBack, ReviewComposer, sendsText, sentText, useReplyBody } from './ReviewComposer'
 import { ReviewHeader } from './ReviewHeader'
@@ -88,6 +94,11 @@ export interface ReviewSheetProps extends SheetCommonProps {
   // ignoring is Settings → Reviewing's Ignored workflows, which the held runs' lines name and
   // add to; without it, they offer to ignore none.
   ignoring?: IgnoredWorkflows | null | undefined
+  // confirmPosts is Settings → Reviewing's Confirm before posting to GitHub: an action that
+  // posts in the user's name asks first, showing what it posts (PostConfirmDialog), and a
+  // merge's or a close's own question shows the text it posts first. The window passes the
+  // user's setting; without it, nothing asks that wouldn't anyway.
+  confirmPosts?: boolean
   // onRemoveReview takes the user off the pull request's requested reviewers on GitHub, and
   // resolves with why it couldn't, or '' once it did, when the inbox closes the sheet;
   // without it the sheet doesn't offer it.
@@ -109,6 +120,36 @@ export function selectedAction(review: Review, chosen: ReviewAction): ReviewActi
   }
 
   return menuOnly(review.primary) ? '' : review.primary
+}
+
+// changesDraft reports an action that marks the pull request ready for review or turns it
+// back into a draft.
+export function changesDraft(action: ReviewAction): boolean {
+  return action === 'mark_ready' || action === 'convert_to_draft'
+}
+
+// postQuestion is what Confirm before posting asks before action, named label, runs on
+// pull request number: a change of the draft says what it changes, anything else what it
+// posts.
+export function postQuestion(action: ReviewAction, label: string, number: number): string {
+  switch (action) {
+    case 'mark_ready':
+      return `Mark #${String(number)} ready for review?`
+    case 'convert_to_draft':
+      return `Convert #${String(number)} to a draft?`
+    default:
+      return `${label} on #${String(number)}?`
+  }
+}
+
+// draftDoes says what a change of the draft does on GitHub to the pull request where, and
+// that the comment below goes first when there is one (commented).
+export function draftDoes(action: ReviewAction, where: string, commented: boolean): string {
+  const first = commented ? ' Your comment below goes first.' : ''
+
+  return action === 'convert_to_draft'
+    ? `This turns ${where} back into a draft on GitHub: it can’t merge until it’s marked ready again.${first}`
+    : `This marks ${where} ready for review on GitHub: it’s no longer a draft, and GitHub asks for the reviews its rules ask for.${first}`
 }
 
 // keepsDraft reports an outcome that leaves the draft for another try: an action refused
@@ -141,6 +182,10 @@ const assigneeReads: AssigneeReads = {
 // ownAssignment says where the user takes themselves off a pull request: never in the
 // picker, which keeps their own row checked.
 const ownAssignment = 'Take yourself off with Unassign me, in the card’s menu.'
+
+// SheetTab is a tab of the sheet's larger column: one of the tabs the window remembers, or
+// the Fix tab of a pull request with a fix pass, which it never does.
+type SheetTab = ReviewTab | 'fix'
 
 // ConversationSkeleton is the conversation's placeholder while the first read comes.
 function ConversationSkeleton() {
@@ -195,11 +240,18 @@ export function ReviewSheet({
   toast,
   onToast,
   ignoring = null,
+  confirmPosts = false,
   onRemoveReview,
   onUnassign,
 }: ReviewSheetProps) {
   const titleId = useId()
   const tabsId = useId()
+  const fixes = use(FixesContext)
+  // fixPass is the newest fix pass on the pull request, followed through fixSession when the
+  // sheet has it: the banner says where it stands, and the Fix tab lists what it found.
+  const fixPass = item === undefined ? undefined : fixOf(fixes, item.repo, item.number)
+  const fixSession = fixPass === undefined ? undefined : sessions?.find((s) => s.id === fixPass.followId)
+  const fixAgent = fixSession === undefined ? 'The agent' : agentName(launch?.agents ?? [], fixSession.agent)
   const loaded = useReview(id, ignoreKey(ignoring?.names), cardKey(item))
   const review = loaded.review
   // mark is how what the sheet read of the checks, the held runs, and the conversation stands
@@ -218,11 +270,20 @@ export function ReviewSheet({
   const draft = drafts.get(id)
   // tab shows at once on a click, and the window remembers it (onTab) behind it; each tab
   // keeps its place while another shows.
-  const { tab, chooseTab, jumpTo, scroller } = useTabPlaces<ReviewTab>(id, openOn, onTab)
+  const { tab, chooseTab, jumpTo, scroller } = useTabPlaces<SheetTab>(id, openOn, (chosen) => {
+    // The Fix tab is the pull request's own while it has a fix pass, so it is never the tab
+    // the window remembers for the next sheet.
+    if (chosen !== 'fix') {
+      onTab(chosen)
+    }
+  })
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const textRef = useRef<HTMLTextAreaElement>(null)
   const act = useMutation(actOnReview)
   const [confirming, setConfirming] = useState<ReviewOffer | null>(null)
+  // posting is an action that posts in the user's name while Confirm before posting asks
+  // the user about it (PostConfirmDialog).
+  const [posting, setPosting] = useState<ReviewOffer | null>(null)
   const [pushed, setPushed] = useState<Notice | null>(null)
   const [approved, setApproved] = useState<Notice | null>(null)
   const [unrequestFailed, setUnrequestFailed] = useState<Notice | null>(null)
@@ -431,6 +492,44 @@ export function ReviewSheet({
           })
         }
 
+  // shownTab is the tab the larger column shows: the one chosen, but the Files tab for the
+  // Fix tab of a pull request with no fix pass, as after moving on to another.
+  const shownTab: SheetTab = tab === 'fix' && fixPass === undefined ? 'files' : tab
+  // fixWorking reports the fix pass's agent at work, and fixReviewed the user's review since
+  // the pass started, if any.
+  const fixWorking = fixSession?.state === 'working'
+  const fixReviewed = fixPass === undefined ? '' : reviewedSince(review?.yourReview, fixPass)
+  // fixAction is the action that sends the review the fix pass recommends now, which Your
+  // review starts on until the user chooses another: an approval with notes when what it
+  // left is unrated, the user's call either way; '' with none, or none the sheet offers.
+  const fixVerdict = fixPass === undefined ? '' : (fixNext(fixPass, fixWorking, fixAgent, fixReviewed).reviews[0] ?? '')
+  const fixAction = fixVerdict === '' || review === null ? '' : verdictAction(fixVerdict, review.offers)
+  const selected = review === null ? '' : selectedAction(review, draft.action === '' ? fixAction : draft.action)
+  // fixed: the newest fix pass on the pull request fixed something, pushed it, and has its
+  // checklist in the description, so its approval starts from the default for pull requests
+  // you fixed, which points the author there.
+  const fixed = fixedInDescription(fixPass)
+  const isBot = review?.isBot ?? item?.authorIsBot ?? false
+  // notes is what the fix pass adds under the reply the selected action starts from, while it
+  // recommends a review (fixNotes), and approveNotes what it adds to an approval, which names
+  // the approval "Approve with notes".
+  const notes = fixPass === undefined || fixAction === '' ? '' : fixNotes(fixPass, selected)
+  const approveNotes = fixPass === undefined || fixAction === '' ? '' : fixNotes(fixPass, 'approve')
+  const reply = useReplyBody(id, isBot, fixed, draft, selected, notes)
+  const actionLabel = (o: ReviewOffer) =>
+    o.action === 'approve' && approveNotes !== '' ? 'Approve with notes' : o.label
+
+  // posts reports an offer that posts to GitHub in the user's name: a review, a change of
+  // the draft, which everyone following the pull request sees, or an action that posts the
+  // text and line comments first, when there are any.
+  const posts = (offer: ReviewOffer) =>
+    offer.reviews ||
+    changesDraft(offer.action) ||
+    (offer.commentsFirst && (sentText(offer.action, draft, reply.body).trim() !== '' || draft.comments.length > 0))
+
+  // run runs action, once the sheet offers it: after its own question when it asks first, a
+  // merge's or a close's, after Confirm before posting's when it posts and that is on, and
+  // at once otherwise.
   const run = (action: ReviewAction) => {
     if (review === null) {
       return
@@ -448,11 +547,20 @@ export function ReviewSheet({
       return
     }
 
+    if (confirmPosts && posts(offer)) {
+      setPosting(offer)
+
+      return
+    }
+
     void send(review, action, review.defaultMethod, false)
   }
 
-  const selected = review === null ? '' : selectedAction(review, draft.action)
-  const reply = useReplyBody(id, review?.isBot ?? item?.authorIsBot ?? false, draft, selected)
+  // useAsReview makes text, an agent's verdict or a fix pass's checklist, the review's text,
+  // a comment unless another action is chosen.
+  const useAsReview = (text: string) => {
+    onDraft((d) => ({ ...d, body: text, edited: true, action: d.action === '' ? 'comment' : d.action }))
+  }
 
   // quoting is what a quote writes to: the pull request shown, its drafts, and the review's
   // text, as the sheet last rendered. quote, made once, reads it, so the conversation's
@@ -596,6 +704,20 @@ export function ReviewSheet({
               </button>
             </div>
           )}
+          {fixPass !== undefined && (
+            <FixBanner
+              pass={fixPass}
+              working={fixWorking}
+              agent={fixAgent}
+              reviewed={fixReviewed}
+              prepared={fixAction !== '' && selected === fixAction}
+              confirm={confirmPosts}
+              onShow={() => {
+                chooseTab('fix')
+              }}
+              showing={shownTab === 'fix'}
+            />
+          )}
           {review !== null && (
             <SinceYourReview
               review={review}
@@ -638,7 +760,7 @@ export function ReviewSheet({
                 <Tabs
                   baseId={tabsId}
                   label="Pull request"
-                  value={tab}
+                  value={shownTab}
                   onChange={chooseTab}
                   tabs={[
                     {
@@ -662,6 +784,19 @@ export function ReviewSheet({
                       icon: <CommitIcon className="size-3.5" />,
                       count: review === null ? '' : String(review.commits),
                     },
+                    ...(fixPass === undefined
+                      ? []
+                      : [
+                          {
+                            value: 'fix' as const,
+                            label: 'Fix',
+                            icon: <ChecklistIcon className="size-3.5" />,
+                            count:
+                              fixPass.listed && !fixPass.nothing
+                                ? `${String(fixPass.fixed)}/${String(fixPass.total)}`
+                                : '',
+                          },
+                        ]),
                   ]}
                   className="flex shrink-0 gap-1 border-b border-border px-4 pt-3"
                 />
@@ -670,8 +805,8 @@ export function ReviewSheet({
                     <ReadingBanner key={id} target={target} />
                   </div>
                 )}
-                <TabPanel baseId={tabsId} value={tab} className="flex min-h-0 flex-1 flex-col">
-                  <Activity mode={tab === 'files' ? 'visible' : 'hidden'}>
+                <TabPanel baseId={tabsId} value={shownTab} className="flex min-h-0 flex-1 flex-col">
+                  <Activity mode={shownTab === 'files' ? 'visible' : 'hidden'}>
                     <div className="grid min-h-0 flex-1 grid-cols-[14rem_minmax(0,1fr)]">
                       <aside className="min-h-0 overflow-y-auto border-r border-border p-3">
                         {review === null || (reading && review.files.length === 0) ? (
@@ -720,7 +855,7 @@ export function ReviewSheet({
                       </main>
                     </div>
                   </Activity>
-                  <Activity mode={tab === 'comments' ? 'visible' : 'hidden'}>
+                  <Activity mode={shownTab === 'comments' ? 'visible' : 'hidden'}>
                     <div ref={scroller('comments')} className="min-h-0 flex-1 overflow-y-auto p-4">
                       {review === null || reading ? (
                         <ConversationSkeleton />
@@ -754,7 +889,7 @@ export function ReviewSheet({
                       )}
                     </div>
                   </Activity>
-                  <Activity mode={tab === 'commits' ? 'visible' : 'hidden'}>
+                  <Activity mode={shownTab === 'commits' ? 'visible' : 'hidden'}>
                     <div ref={scroller('commits')} className="min-h-0 flex-1 overflow-y-auto p-4">
                       {review === null || reading ? (
                         <ConversationSkeleton />
@@ -769,6 +904,13 @@ export function ReviewSheet({
                       )}
                     </div>
                   </Activity>
+                  {fixPass !== undefined && (
+                    <Activity mode={shownTab === 'fix' ? 'visible' : 'hidden'}>
+                      <div ref={scroller('fix')} className="min-h-0 flex-1 overflow-y-auto p-4">
+                        <FixTab pass={fixPass} session={fixSession} agent={fixAgent} onUse={useAsReview} />
+                      </div>
+                    </Activity>
+                  )}
                 </TabPanel>
               </section>
               {review === null ? (
@@ -820,18 +962,7 @@ export function ReviewSheet({
                         }
                       />
                     )}
-                    <AgentVerdict
-                      sessions={sessions}
-                      agents={launch?.agents ?? []}
-                      onUse={(text) => {
-                        onDraft((d) => ({
-                          ...d,
-                          body: text,
-                          edited: true,
-                          action: d.action === '' ? 'comment' : d.action,
-                        }))
-                      }}
-                    />
+                    <AgentVerdict sessions={sessions} agents={launch?.agents ?? []} onUse={useAsReview} />
                   </div>
                   <div className="shrink-0 border-t border-border p-4">
                     <ReviewComposer
@@ -850,6 +981,7 @@ export function ReviewSheet({
                       onManageReplies={onManageReplies}
                       onRemoveReview={removeMe}
                       textRef={textRef}
+                      actionLabel={actionLabel}
                     />
                   </div>
                 </aside>
@@ -866,7 +998,8 @@ export function ReviewSheet({
           staysOpen={progress.staysOpen}
         />
       )}
-      {/* A merge asks with its methods; any other action that asks first, with none. */}
+      {/* A merge asks with its methods; any other action that asks first, with none. Each
+          shows the text it posts first while Confirm before posting is on. */}
       {confirming !== null &&
         review !== null &&
         (merges(confirming.action) ? (
@@ -874,6 +1007,7 @@ export function ReviewSheet({
             review={review}
             offer={confirming}
             comment={commentFirst(confirming, reply.body, draft.comments.length)}
+            posted={confirmPosts && posts(confirming) ? sentText(confirming.action, draft, reply.body) : ''}
             onCancel={() => {
               setConfirming(null)
             }}
@@ -887,6 +1021,7 @@ export function ReviewSheet({
             review={review}
             offer={confirming}
             comment={commentFirst(confirming, sentText(confirming.action, draft, reply.body), draft.comments.length)}
+            posted={confirmPosts && posts(confirming) ? sentText(confirming.action, draft, reply.body) : ''}
             onCancel={() => {
               setConfirming(null)
             }}
@@ -896,6 +1031,36 @@ export function ReviewSheet({
             }}
           />
         ))}
+      {posting !== null && review !== null && (
+        <PostConfirmDialog
+          title={postQuestion(posting.action, actionLabel(posting), review.number)}
+          confirmLabel={actionLabel(posting)}
+          does={
+            changesDraft(posting.action) ? (
+              draftDoes(
+                posting.action,
+                `${review.repo}#${String(review.number)}`,
+                sentText(posting.action, draft, reply.body).trim() !== '' || draft.comments.length > 0,
+              )
+            ) : (
+              <>
+                This sends your {posting.reviews ? 'review' : 'comment'} to {review.repo}#{review.number} on GitHub, at
+                commit <span className="font-mono text-text">{review.head.slice(0, 7)}</span>, as you see it below.
+              </>
+            )
+          }
+          text={sentText(posting.action, draft, reply.body)}
+          comments={draft.comments.length}
+          warnings={posting.warnings}
+          onCancel={() => {
+            setPosting(null)
+          }}
+          onConfirm={() => {
+            setPosting(null)
+            void send(review, posting.action, review.defaultMethod, posting.warnings.length > 0)
+          }}
+        />
+      )}
     </Sheet>
   )
 }

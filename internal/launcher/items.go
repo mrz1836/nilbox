@@ -163,8 +163,9 @@ func (r launchItemRow) repoRef() repoRef {
 // promptData is what a prompt is filled in from for the item, judged by policy and
 // launched with profile by viewer, with the sensitive files its file check found (nil
 // when its files are not checked). Its .DefaultBranch is base, the repository's base
-// branch, when that is set, else GitHub's default branch. The session facts are left for
-// WithSession.
+// branch, when that is set, else GitHub's default branch. A pull request's .HeadRepo is the
+// repository itself when its branch is there, and unknown for a fork's. The session facts
+// are left for WithSession, and lifting the outside-contributor restriction for the plan.
 func (r launchItemRow) promptData(policy trust.Policy, base, profile, viewer string, check *sensitive.Check) prompts.Data {
 	isPR := r.Kind == item.KindPR
 
@@ -177,6 +178,12 @@ func (r launchItemRow) promptData(policy trust.Policy, base, profile, viewer str
 
 	if isPR {
 		d.IsDraft, d.Branch, d.HasConflicts = r.IsDraft, r.HeadRef, r.Mergeable == "CONFLICTING"
+		d.IsFork = r.IsCrossRepository
+
+		if !r.IsCrossRepository {
+			d.HeadRepo = r.repo().String()
+		}
+
 		d.HeadCommit = strings.ToLower(r.HeadOID)
 		d.ReviewedCommit = prompts.CommitID(r.ViewerReviewCommit)
 		d.Checks, d.Review = checksWord(r.ChecksState), reviewWord(r.ReviewDecision)
@@ -185,6 +192,12 @@ func (r launchItemRow) promptData(policy trust.Policy, base, profile, viewer str
 
 		if check != nil {
 			d.SensitiveFiles = check.Summary()
+		}
+
+		if check != nil && r.IsCrossRepository {
+			// The fork as the launch's own read of the pull request found it, a name GitHub
+			// allows or nothing, so a fix pushes there only when its author lets maintainers.
+			d.HeadRepo, d.MaintainerCanModify = prompts.RepoID(check.HeadRepo), check.MaintainerCanModify
 		}
 	}
 
@@ -263,6 +276,15 @@ func (p promptSource) PreviewData(ctx context.Context, itemID int64) (prompts.Da
 	}
 
 	return row.promptData(w.policy, w.rules.BaseBranch(row.repo()), profile, viewer, check), nil
+}
+
+// withOverride fills in whether the launch lifted the outside-contributor restriction:
+// only on an outside contributor's item, and only when override, a person's choice
+// (personsChoices), says so.
+func withOverride(d prompts.Data, override bool) prompts.Data {
+	d.FullAccessOverride = override && d.OutsideContributor
+
+	return d
 }
 
 // withRoutine fills in what a routine's launch tells its prompt: the routine, what made

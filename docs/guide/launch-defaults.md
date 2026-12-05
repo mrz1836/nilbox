@@ -101,17 +101,27 @@ which has none, leaves it empty.
 ## A situation's prompt
 
 A launch for the situation an inbox card names, a pull request whose checks fail, that conflicts
-with its base, that a reviewer asked to change, or that you're asked to review again, takes the
-repository's prompt for that situation, else its org's, else the app's, and with none of those set,
-the pull request's prompt as above; the settings that prompt brings follow it. So an org's prompt
-for pull requests doesn't beat the app's prompt for a situation: a review prompt is the wrong one to
-fix checks with, and an org that wants its own sets its own for the situation. The app's prompt for
-each starts on its starter (Fix checks, Resolve conflicts, Address review, Re-review). **Settings →
-Launching** sets it in **Prompt when checks fail**, **Prompt when it has conflicts**, **Prompt when
-changes are requested**, and **Prompt when you're asked to review again**, where **Same as pull
-requests** leaves that situation the pull request's prompt. The form above has the same four, each
-**Inherit** naming what it inherits: the org's prompt for the situation, else the app's, else *same
-as pull requests*.
+with its base, that a reviewer asked to change, that a teammate asks you to review, or that you're
+asked to review again, takes the repository's prompt for that situation, else its org's, else the
+app's, and with none of those set, the pull request's prompt as above; the settings that prompt
+brings follow it. So an org's prompt for pull requests doesn't beat the app's prompt for a
+situation: a review prompt is the wrong one to fix checks with, and an org that wants its own sets
+its own for the situation. A review you're asked for is the one exception: there, a repository's
+or an org's own prompt for pull requests beats the app's prompt for the situation (though not their
+own prompt for it), so a review prompt you chose for an org keeps running there. Only a prompt of
+their own does: one that is the app's prompt for pull requests anyway, as **Review** saved beside an
+org's profile and model, makes no such choice, and the app's **Review & fix** runs. To keep a
+teammate's review requests on a review in an org, choose it for the org's **Prompt when you're
+asked to review**. The app's prompt for each starts on its starter (Fix checks, Resolve conflicts,
+Address review, Review & fix, Re-review).
+Only a teammate's pull request, a member's or a collaborator's branch in the repository itself,
+takes the situation of a review you're asked for: a bot's or an outside contributor's keeps the
+pull request's own prompt, Review, since Fix pushes to the branch it fixes. **Settings →
+Launching** sets each in **Prompt when checks fail**, **Prompt when it has conflicts**, **Prompt
+when changes are requested**, **Prompt when you're asked to review**, and **Prompt when you're asked
+to review again**, where **Same as pull requests** leaves that situation the pull request's prompt.
+The form above has the same five, each **Inherit** naming what it inherits: the org's prompt for
+the situation, else the app's, else *same as pull requests*.
 
 A default that no longer makes sense, such as a profile that was removed or an agent this
 version doesn't know, is skipped with a warning in the launch menu. The outside-contributor rule

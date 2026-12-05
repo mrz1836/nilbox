@@ -3,6 +3,7 @@ package prompts
 import (
 	"database/sql"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -28,7 +29,7 @@ func situationPrefs(t *testing.T, db *sql.DB) map[string]string {
 	for key, value := range promptPrefs(t, db) {
 		switch key {
 		case prefSeededSlots, prefDefaultChecksFailing, prefDefaultConflicts, prefDefaultChangesRequested,
-			prefDefaultRereview:
+			prefDefaultReviewRequested, prefDefaultRereview:
 			out[key] = value
 		}
 	}
@@ -37,15 +38,45 @@ func situationPrefs(t *testing.T, db *sql.DB) map[string]string {
 }
 
 // earlierLibrary returns a Service over a library an earlier build seeded, before the
-// situations and the Re-review starter: the starters are there, but no situation has a
-// default, nothing records the slots filled, and the Re-review starter was never added.
+// situations and the Re-review and Fix starters: the other starters are there, but no
+// situation has a default, nothing records the slots filled, and the Re-review and Fix
+// starters were never added.
 func earlierLibrary(t *testing.T) (*Service, *sql.DB) {
 	t.Helper()
 
 	s, db := seeded(t, nil)
 	testutil.Exec(t, db, `DELETE FROM prefs WHERE key IN ('prompts.seededSlots', 'prompts.default.checks_failing',
-		'prompts.default.conflicts', 'prompts.default.changes_requested', 'prompts.default.rereview')`)
-	testutil.Exec(t, db, `DELETE FROM prompts WHERE starter_key = 're-review'`)
+		'prompts.default.conflicts', 'prompts.default.changes_requested', 'prompts.default.review_requested',
+		'prompts.default.rereview')`)
+	forgetStarters(t, s, db, StarterRereview, StarterFixPR)
+
+	return s, db
+}
+
+// lastBuildsLibrary returns a Service over a library the build before the review
+// requested situation seeded: the other four situations are filled and recorded, but the
+// Fix starter was never added, and the new situation has no default and isn't recorded.
+func lastBuildsLibrary(t *testing.T) (*Service, *sql.DB) {
+	t.Helper()
+
+	s, db := seeded(t, nil)
+	testutil.Exec(t, db, `DELETE FROM prefs WHERE key = 'prompts.default.review_requested'`)
+	testutil.Exec(t, db, `UPDATE prefs SET value = '["checks_failing","conflicts","changes_requested","rereview"]'
+		WHERE key = 'prompts.seededSlots'`)
+	forgetStarters(t, s, db, StarterFixPR)
+
+	return s, db
+}
+
+// forgetStarters deletes the library's copies of the starters with keys, and its record of
+// having added them, as a library an earlier build seeded, before the starters, has
+// neither.
+func forgetStarters(t *testing.T, s *Service, db *sql.DB, keys ...string) {
+	t.Helper()
+
+	for _, key := range keys {
+		testutil.Exec(t, db, `DELETE FROM prompts WHERE starter_key = ?`, key)
+	}
 
 	seededKeys, err := s.store.seeded(t.Context())
 	require.NoError(t, err)
@@ -53,14 +84,12 @@ func earlierLibrary(t *testing.T) (*Service, *sql.DB) {
 	var earlier []string
 
 	for _, key := range seededKeys {
-		if key != StarterRereview {
+		if !slices.Contains(keys, key) {
 			earlier = append(earlier, key)
 		}
 	}
 
 	require.NoError(t, s.store.setSeeded(t.Context(), earlier))
-
-	return s, db
 }
 
 // situationDefaults returns the app's default prompt for each situation, by nickname, ""
@@ -88,7 +117,7 @@ func situationDefaults(t *testing.T, s *Service) map[DefaultSlot]string {
 func startersOfSituations() map[DefaultSlot]string {
 	return map[DefaultSlot]string{
 		DefaultSlotChecksFailing: "Fix checks", DefaultSlotConflicts: "Resolve conflicts",
-		DefaultSlotChangesRequested: "Address review", DefaultSlotRereview: "Re-review",
+		DefaultSlotChangesRequested: "Address review", DefaultSlotReviewRequested: "Review & fix", DefaultSlotRereview: "Re-review",
 	}
 }
 
@@ -98,7 +127,7 @@ func TestSeedFillsEachSituationOnItsStarter(t *testing.T) {
 	s, db := seeded(t, nil)
 
 	assert.Equal(t, startersOfSituations(), situationDefaults(t, s))
-	assert.Equal(t, `["checks_failing","conflicts","changes_requested","rereview"]`,
+	assert.Equal(t, `["checks_failing","conflicts","changes_requested","review_requested","rereview"]`,
 		situationPrefs(t, db)[prefSeededSlots])
 
 	fix := byNickname(t, s, "Fix checks")
@@ -116,9 +145,40 @@ func TestSeedFillsTheSituationsOfAnEarlierLibrary(t *testing.T) {
 
 	require.NoError(t, Seed(t.Context(), s.store))
 	assert.Equal(t, startersOfSituations(), situationDefaults(t, s),
-		"each slot on its starter, the Re-review starter added first")
-	assert.Equal(t, `["checks_failing","conflicts","changes_requested","rereview"]`,
+		"each slot on its starter, the Re-review and Fix starters added first")
+	assert.Equal(t, `["checks_failing","conflicts","changes_requested","review_requested","rereview"]`,
 		situationPrefs(t, db)[prefSeededSlots])
+}
+
+// TestSeedFillsTheReviewRequestedSlotOfTheLastBuildsLibrary checks the upgrade every
+// library takes: the Fix starter is added, and the review requested situation, the one
+// slot never filled, starts on it, once, leaving the other four as the user left them.
+func TestSeedFillsTheReviewRequestedSlotOfTheLastBuildsLibrary(t *testing.T) {
+	t.Parallel()
+
+	s, db := lastBuildsLibrary(t)
+	ctx := t.Context()
+	require.NoError(t, s.SetSlotDefault(ctx, DefaultSlotChecksFailing, 0))
+	require.NotContains(t, nicknames(t, s), "Review & fix")
+
+	require.NoError(t, Seed(ctx, s.store))
+
+	want := startersOfSituations()
+	want[DefaultSlotChecksFailing] = ""
+	assert.Equal(t, want, situationDefaults(t, s), "the new slot on Review & fix, a slot the user cleared left cleared")
+	assert.Equal(t, `["checks_failing","conflicts","changes_requested","rereview","review_requested"]`,
+		situationPrefs(t, db)[prefSeededSlots])
+
+	fix := byNickname(t, s, "Review & fix")
+	assert.Equal(t, StarterFixPR, fix.StarterKey)
+	assert.Equal(t, []DefaultSlot{DefaultSlotReviewRequested}, fix.Usage.Slots)
+	assert.True(t, fix.FixPass, "Review & fix asks its agent for a fix list")
+	assert.False(t, byNickname(t, s, "Review").FixPass, "Review doesn't")
+
+	// The user clearing it later is theirs: the next start fills nothing.
+	require.NoError(t, s.SetSlotDefault(ctx, DefaultSlotReviewRequested, 0))
+	require.NoError(t, Seed(ctx, s.store))
+	assert.Empty(t, situationDefaults(t, s)[DefaultSlotReviewRequested])
 }
 
 func TestSeedLeavesASituationWhoseStarterWasDeletedUnset(t *testing.T) {
@@ -132,7 +192,7 @@ func TestSeedLeavesASituationWhoseStarterWasDeletedUnset(t *testing.T) {
 	want := startersOfSituations()
 	want[DefaultSlotChangesRequested] = ""
 	assert.Equal(t, want, situationDefaults(t, s), "with no copy of its starter, the pull request's own prompt stays")
-	assert.Equal(t, `["checks_failing","conflicts","changes_requested","rereview"]`,
+	assert.Equal(t, `["checks_failing","conflicts","changes_requested","review_requested","rereview"]`,
 		situationPrefs(t, db)[prefSeededSlots], "the slot is filled once all the same")
 
 	// The starter added back later fills nothing: the slot was filled once.
@@ -431,7 +491,7 @@ func TestRestoreFromTheLibraryFileKeepsASituationTheUserCleared(t *testing.T) {
 	want := startersOfSituations()
 	want[DefaultSlotChecksFailing], want[DefaultSlotConflicts] = "", "Quick look"
 	assert.Equal(t, want, situationDefaults(t, restored), "the cleared slot isn't filled again")
-	assert.Equal(t, `["checks_failing","conflicts","changes_requested","rereview"]`,
+	assert.Equal(t, `["checks_failing","conflicts","changes_requested","review_requested","rereview"]`,
 		situationPrefs(t, db)[prefSeededSlots])
 }
 
@@ -451,7 +511,8 @@ func TestRestoreFromTheDatabaseSetAsideKeepsTheSituations(t *testing.T) {
 
 	b, err := readSnapshotBundle(ctx, old)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"checks_failing", "conflicts", "changes_requested", "rereview"}, b.SlotsSeeded)
+	assert.Equal(t, []string{"checks_failing", "conflicts", "changes_requested", "review_requested", "rereview"},
+		b.SlotsSeeded)
 
 	s, _ := empty(t, nil)
 	_, err = Restore(ctx, s.store, old, nil)
@@ -489,7 +550,7 @@ func TestRestoreFromAnOlderFileFillsEachSituationOnce(t *testing.T) {
 
 	require.NoError(t, Seed(t.Context(), s.store))
 	assert.Equal(t, startersOfSituations(), situationDefaults(t, s), "each slot is filled once, on its starter")
-	assert.Equal(t, `["checks_failing","conflicts","changes_requested","rereview"]`,
+	assert.Equal(t, `["checks_failing","conflicts","changes_requested","review_requested","rereview"]`,
 		situationPrefs(t, db)[prefSeededSlots])
 }
 

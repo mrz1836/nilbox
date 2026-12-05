@@ -645,3 +645,21 @@ WHERE account_id = sqlc.arg(account_id)
 -- the account's.
 UPDATE items SET seen_activity_at = NULL
 WHERE account_id = ? AND id = ? AND seen_activity_at IS NOT NULL;
+
+-- name: SetDraft :exec
+-- SetDraft records the pull request with id a draft, or marked ready for review, as the
+-- user's own change of it left it, so its card says so before the next read.
+UPDATE items SET is_draft = sqlc.arg(is_draft) WHERE id = sqlc.arg(id);
+
+-- name: KeepSeen :execrows
+-- KeepSeen keeps the item with id read through a write of the app's own on GitHub, a fix
+-- pass's comment or its edit of the description, whose activity GitHub stamps no later than
+-- seen_at: when the user had seen all of the item's activity the inbox holds, and all GitHub
+-- held right before the write (its last activity then, before, no later than what they
+-- saw), its seen stamp moves on to seen_at, so the read that finds only that write leaves it
+-- read. Activity the user never saw, as the author's comment since the inbox last read the
+-- item, leaves it to read unread. It returns how many it moved: an unread item stays
+-- unread, and a later stamp is kept.
+UPDATE items SET seen_activity_at = sqlc.arg(seen_at)
+WHERE id = sqlc.arg(id) AND seen_activity_at IS NOT NULL AND seen_activity_at >= item_updated_at
+  AND seen_activity_at >= sqlc.arg(before) AND seen_activity_at < sqlc.arg(seen_at);

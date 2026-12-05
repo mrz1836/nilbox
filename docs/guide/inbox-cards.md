@@ -41,7 +41,9 @@ Cards** can make every card one line instead (**Compact cards**, below).
   files), the 🛡 chip of a pull request that relates to a security alert, while the
   [Security tab](security-alerts.md#the-chip-on-pull-requests) is on (**GHSA-xxxx-xxxx-xxxx ·
   high**, which opens its card), a link to the item GitHub ties it to (see **An issue and its
-  fix**, below), the routine's ⚡ chip, and a worktree chip when the item's worktree, as the
+  fix**, below), the count of a [fix pass](reviewing-a-pull-request.md#fixing-instead-of-asking-for-changes)
+  on the pull request (**Fixed 2 of 3**, **3 issues**, or **Nothing to fix**; hover it for the
+  issues), the routine's ⚡ chip, and a worktree chip when the item's worktree, as the
   [Worktrees view](worktrees-view.md) last listed it, has uncommitted changes or a session
   running in it (hover it for the worktree's path). The card says nothing of your
   [notifications on GitHub](github-notifications.md): the toolbar's GitHub button lists them.
@@ -62,7 +64,9 @@ Cards** can make every card one line instead (**Compact cards**, below).
   Beside it, the agent's: **✦ Claude** to [open a session](launch-defaults.md), named for its
   prompt where the card names one: **✦ Fix checks**, **✦ Resolve conflicts**, or **✦ Address
   review** on your pull request whose checks fail, that conflicts with its base, or that a
-  reviewer asked to change, **✦ Re-review** on a pull request pushed to since your review
+  reviewer asked to change, **✦ Fix** on a teammate's pull request you're asked to review (it
+  fixes what it finds rather than asking the author to; a bot's or an outside contributor's keeps
+  **✦ Claude**, launching Review), **✦ Re-review** on a pull request pushed to since your review
   (each the prompt your [launch defaults](launch-defaults.md) choose for that situation), and
   **✦ Work on it** on an issue. It carries its lock when the item
   [launches read-only](outside-contributors.md), and the arrow for the launch options; or, once
@@ -214,8 +218,8 @@ routine's Watching list: **Comfortable** (to start with) is the two-line card ab
 fits about three times as many, one line each, a column per question so you can read down each one.
 From the left: the edge; the pull request or issue mark (grey for a draft); the repository, its org
 dimmed; the title and number, the labels as up to six dots in their colors (hover them for their
-names; hidden labels stay hidden), the link to an issue's fix or a pull request's issue, the pin,
-and the unread dot; the story as a chip tinted with the edge's color (in the Snoozed and Dismissed
+names; hidden labels stay hidden), the link to an issue's fix or a pull request's issue, a fix
+pass's count as **2/3** beside its checklist mark, the pin, and the unread dot; the story as a chip tinted with the edge's color (in the Snoozed and Dismissed
 tabs, when it comes back or was dismissed, then where it stands); the risk as its shield alone
 (hover it for who opened it and the sensitive files), and beside it a security alert's shield
 while one relates; the track as three dots, filled for a tick, a cross, or ↻, half-filled for runs held, pinging while checks run, dashed while a step waits and

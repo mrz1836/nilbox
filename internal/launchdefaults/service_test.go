@@ -86,7 +86,8 @@ func TestSaveRoundTripsEverySetting(t *testing.T) {
 	saved, err := h.svc.Save(t.Context(), launchdefaults.Input{
 		Owner: acme, Name: " example-repo ", Agent: " claude ", Profiles: claude(" work "), PRPromptID: &h.review,
 		IssuePromptID: &h.work, ChecksPromptID: &defaults.ChecksFailing, ConflictsPromptID: &defaults.Conflicts,
-		ChangesPromptID: &defaults.ChangesRequested, RereviewPromptID: &defaults.Rereview, Models: claude(" opus "),
+		ChangesPromptID: &defaults.ChangesRequested, ReviewPromptID: &defaults.ReviewRequested,
+		RereviewPromptID: &defaults.Rereview, Models: claude(" opus "),
 		Effort: "high", PlanMode: new(true), Worktree: new(false),
 		ExtraFlags: claude(`--append-system-prompt "be brief" --verbose`),
 	})
@@ -101,6 +102,7 @@ func TestSaveRoundTripsEverySetting(t *testing.T) {
 	assert.Equal(t, &defaults.ChecksFailing, saved.ChecksPromptID)
 	assert.Equal(t, &defaults.Conflicts, saved.ConflictsPromptID)
 	assert.Equal(t, &defaults.ChangesRequested, saved.ChangesPromptID)
+	assert.Equal(t, &defaults.ReviewRequested, saved.ReviewPromptID)
 	assert.Equal(t, &defaults.Rereview, saved.RereviewPromptID)
 	assert.Equal(t, claude("opus"), saved.Models)
 	assert.Equal(t, "high", saved.Effort)

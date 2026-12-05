@@ -107,6 +107,7 @@ func tableOwners() map[string]string {
 		"security_merges":         "secalerts",
 		"security_triage":         "secalerts",
 		"security_advisories":     "secalerts",
+		"fix_passes":              "fixes",
 	}
 }
 

@@ -5,6 +5,7 @@ import { budgetGauge, reading, unreadBudget, writes } from '../test/fixtures'
 import {
   autopilotShareOf,
   securityShareOf,
+  fixesShareOf,
   drainingLabels,
   drainingText,
   drainOf,
@@ -160,7 +161,15 @@ describe('paceOf', () => {
 })
 
 describe('securityShareOf', () => {
-  const purposes = (security: number) => ({ inbox: 2, watches: 0, follower: 0, autopilot: 0, security, other: 0 })
+  const purposes = (security: number) => ({
+    inbox: 2,
+    watches: 0,
+    follower: 0,
+    autopilot: 0,
+    security,
+    fixes: 0,
+    other: 0,
+  })
 
   it('is what the Security tab spent of GraphQL and REST since each refilled', () => {
     const gauge = budgetGauge({
@@ -183,9 +192,30 @@ describe('securityShareOf', () => {
   })
 })
 
+describe('fixesShareOf', () => {
+  it('is what telling the authors of fixed pull requests spent of GraphQL and REST since each refilled', () => {
+    const purposes = (fixes: number) => ({
+      inbox: 2,
+      watches: 0,
+      follower: 0,
+      autopilot: 0,
+      security: 1,
+      fixes,
+      other: 0,
+    })
+    const gauge = budgetGauge({
+      graphql: reading({ spent: 5, purposes: purposes(2) }),
+      core: reading({ spent: 9, purposes: purposes(3) }),
+    })
+
+    expect(fixesShareOf(gauge, FIXED_NOW)).toEqual({ points: 2, requests: 3 })
+    expect(fixesShareOf(budgetGauge({ graphql: reading(), core: reading() }), FIXED_NOW)).toBeNull()
+  })
+})
+
 describe('autopilotShareOf', () => {
   it('is what the routines and Autopilot spent of GraphQL since it refilled', () => {
-    const purposes = { inbox: 10, watches: 4, follower: 1, autopilot: 1, security: 0, other: 4 }
+    const purposes = { inbox: 10, watches: 4, follower: 1, autopilot: 1, security: 0, fixes: 0, other: 4 }
 
     expect(autopilotShareOf(budgetGauge({ graphql: reading({ spent: 20, purposes }) }), FIXED_NOW)).toEqual({
       points: 5,
@@ -194,7 +224,7 @@ describe('autopilotShareOf', () => {
   })
 
   it('is nothing when Autopilot spent nothing, the budget is unread, or it refilled since', () => {
-    const purposes = { inbox: 10, watches: 4, follower: 0, autopilot: 0, security: 0, other: 0 }
+    const purposes = { inbox: 10, watches: 4, follower: 0, autopilot: 0, security: 0, fixes: 0, other: 0 }
 
     expect(autopilotShareOf(budgetGauge({ graphql: reading() }), FIXED_NOW)).toBeNull()
     expect(autopilotShareOf(budgetGauge(), FIXED_NOW)).toBeNull()

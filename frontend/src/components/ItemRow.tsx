@@ -17,6 +17,7 @@ import { AutopilotChip } from './autopilot/AutopilotChip'
 import { CardActions, cardOutcomeClass } from './card/CardActions'
 import { CardAvatar } from './card/CardAvatar'
 import { LinkChip } from './card/CardLinks'
+import { FixChip } from './card/FixChip'
 import { MergeBotChip, mergeBotOf } from './card/MergeBotChip'
 import { CompactRow } from './card/CompactRow'
 import { cardRowClass, edgeBar, FilterText, PinGlyph, tagClass, TriageTag, UnreadDot } from './card/CardParts'
@@ -75,6 +76,10 @@ export interface ItemRowProps {
   // string, so an Autopilot update renders only the rows it changes; the row never reads
   // the rows' Autopilot itself.
   autopilot?: string
+  // fix is what a fix pass on the pull request says, as its list reads it from the passes
+  // (rowFix): "Fixed 2 of 3", "3 issues", "Nothing to fix", or '' for none. A plain string,
+  // as autopilot is: the row shows the chip (FixChip), which reads the pass itself.
+  fix?: string
 }
 
 // TrustTag marks an item by who opened it: a trusted bot quietly, and an untrusted bot or
@@ -348,6 +353,7 @@ export const ItemRow = memo(function ItemRow({
   onFilterBy,
   onOpen,
   autopilot = '',
+  fix = '',
 }: ItemRowProps) {
   const opens = onOpen !== undefined
   const [work, start] = useRowWork()
@@ -389,6 +395,11 @@ export const ItemRow = memo(function ItemRow({
   // A listed auto-merge bot's approval comes first: it says the pull request merges itself.
   if (mergeBot !== '') {
     chips.push({ key: 'mergebot', words: 'Auto-merge', node: <MergeBotChip bot={mergeBot} /> })
+  }
+
+  // A fix pass's count follows: what the agent found and fixed on the pull request.
+  if (fix !== '') {
+    chips.push({ key: 'fix', words: fix, node: <FixChip repo={item.repo} number={item.number} /> })
   }
 
   if (!routineStory) {

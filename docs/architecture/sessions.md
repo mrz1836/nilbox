@@ -39,7 +39,10 @@ verdict with it at no extra point, so an approval or a request for changes the a
 reaches the card at once and is told once as the user's review (see [internal/inbox](inbox/README.md)).
 
 `LastWords` reads a session's whole last message from the agent's own files, on demand, for the
-review sheet, and `Usage` its token counts, for the sessions panel (a `UsageReader` per agent:
+review sheet, cut to `MaxWordsRunes` (marked `Partial`, as the ledger's start is when the files
+can't be read); `WholeWords`, a function rather than a method, so the window never binds it,
+reads it never cut, for the fix passes' follower, which parses the list in it. `Usage` reads its
+token counts, for the sessions panel (a `UsageReader` per agent:
 Claude Code's transcript, each assistant message's usage once, read incrementally to 64 MB; Codex's
 last rollout token count; a background run's session its run's own, through `RunTokens`, which core
 adapts over Autopilot's ledger), never the network.
@@ -85,7 +88,13 @@ The `Watcher` follows a session the user resumed themselves (`claude --resume <i
 under a new ID, with no prompt, no PID, and `RunID` 0, since the user resumed it in a terminal
 even when the ended one was a background run's, so the Watcher follows it from then on and
 `CanFocus` holds once its PID is known. Its `Terminal` is the ended one's, which Show in terminal
-checks against `TERM_PROGRAM` as above.
+checks against `TERM_PROGRAM` as above. `Ledger.ResumedBy` (the `GetResumedBy` query) names the
+newest session that resumed one, by the app's Resume or the Watcher's revival alike, so a [fix
+pass](fixes.md) is followed through it.
+
+Every `event.SessionsUpdated` the Watcher, the Ledger, and the Service emit goes through core's
+`sessionsHeard` sink, which also wakes the fix passes' follower and tells the Security tab's sweeper
+that the sessions changed.
 
 `ShowFolder` shows a session's folder in Finder through core's `open -R` Revealer. The bound
 `Forget` deletes an ended session's record on the user's click (the panel's ×), refusing one still

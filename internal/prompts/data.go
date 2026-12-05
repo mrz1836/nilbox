@@ -62,6 +62,18 @@ func CommitID(s string) string {
 	return ""
 }
 
+// RepoID returns s when it is a repository's "owner/name" as GitHub allows it (repo.Parse:
+// ASCII letters, digits, and -_. alone, never starting with "-"), and "" otherwise, so a
+// value someone else could choose, such as the name of a fork, never fills a variable that
+// names a repository in a command.
+func RepoID(s string) string {
+	if name, err := repo.Parse(s); err == nil {
+		return name.String()
+	}
+
+	return ""
+}
+
 // AppliesTo is which kinds of item a prompt can launch, or, for AppliesToRepo and
 // AppliesToAlert, that it launches for a repository rather than for an item.
 type AppliesTo string
@@ -167,6 +179,22 @@ type Data struct {
 	// set apart from it.
 	BranchIsPlain bool
 
+	// IsFork reports that a pull request's head branch is in a fork, another repository than
+	// the one it merges into. Every such pull request is an outside contributor's (see the
+	// trust package).
+	IsFork bool
+
+	// HeadRepo is the repository a pull request's head branch is in, as "owner/name": the
+	// repository itself for a branch there, the fork for a fork's, and "" when that isn't
+	// known. It is only ever a repository's name as GitHub allows it (see RepoID), so a
+	// command may name it.
+	HeadRepo string
+
+	// MaintainerCanModify reports that the author of a fork's pull request lets the
+	// repository's maintainers push to its branch; false when they don't, when that isn't
+	// known, and for a branch in the repository itself.
+	MaintainerCanModify bool
+
 	// HeadCommit is a pull request's head commit, the one whose files the launch checked
 	// or else the one the last refresh read; "" for an issue, or before a refresh read it.
 	HeadCommit string
@@ -240,6 +268,12 @@ type Data struct {
 	// OutsideContributor reports whether the item comes from outside the repository's
 	// members and collaborators.
 	OutsideContributor bool
+
+	// FullAccessOverride reports an outside contributor's item the user launched with the
+	// outside-contributor restriction lifted, for this launch alone, so the session runs with
+	// the profile's own permissions. It is false for every other launch, a routine's among
+	// them, since only a person lifts the restriction.
+	FullAccessOverride bool
 
 	// Routine is the name of the Autopilot routine that started the session, cut to 80
 	// characters; "" for a launch of the user's own.
@@ -434,6 +468,19 @@ func cheatSheet() []Variable {
 				"not starting with - or =), so a command can name it",
 		},
 		{
+			Name: "IsFork", Group: groupPR, Type: typeYesNo, PROnly: true,
+			Description: "The head branch is in a fork, another repository than this one",
+		},
+		{
+			Name: "HeadRepo", Group: groupPR, Type: typeText, PROnly: true,
+			Description: "The repository the head branch is in, as owner/name: this one, the fork, or empty when " +
+				"it isn't known",
+		},
+		{
+			Name: "MaintainerCanModify", Group: groupPR, Type: typeYesNo, PROnly: true,
+			Description: "A fork's author lets this repository's maintainers push to its branch",
+		},
+		{
 			Name: "HeadCommit", Group: groupPR, Type: typeText, PROnly: true,
 			Description: "The head commit, or empty before a refresh read it",
 		},
@@ -483,6 +530,10 @@ func cheatSheet() []Variable {
 			Description: "It comes from outside the repository's members and collaborators",
 		},
 		{
+			Name: "FullAccessOverride", Group: groupSession, Type: typeYesNo,
+			Description: "You lifted the outside contributor restriction for this launch",
+		},
+		{
 			Name: "Routine", Group: groupAutopilot, Type: typeText,
 			Description: "The Autopilot routine that started it, or empty for your own launch",
 		},
@@ -517,6 +568,7 @@ func Sample(kind item.Kind) Data {
 
 	d.Kind, d.IsPR, d.Number, d.Title = item.KindPR.Noun(), true, 7, "Add the widget cache"
 	d.URL, d.Labels, d.Branch = "https://github.com/acme-org/example-repo/pull/7", "enhancement", "widget-cache"
+	d.HeadRepo = d.Repo
 	d.Remote, d.HeadCommit, d.ReviewedCommit = "origin", sampleHeadCommit, sampleReviewedCommit
 	d.Checks, d.Review = "passing", "review required"
 	d.Additions, d.Deletions, d.ChangedFiles, d.Commits = 120, 30, 6, 3
@@ -611,8 +663,9 @@ func (d Data) kind() item.Kind {
 
 // sanitized returns d with every text field made a single line of plain text: control
 // characters become spaces, bidirectional controls are removed, and runs of whitespace
-// collapse. The title and labels are cut to their limits, and ReviewedCommit is kept only
-// when it is a commit's ID (CommitID). BranchIsPlain and RemoteIsPlain are worked out from
+// collapse. The title and labels are cut to their limits, ReviewedCommit is kept only when
+// it is a commit's ID (CommitID), and HeadRepo only when it is a repository's name exactly
+// as GitHub allows it (RepoID). BranchIsPlain and RemoteIsPlain are worked out from
 // the values d was given, before any of that, and hold only when it changed nothing.
 func (d Data) sanitized() Data {
 	branch, remote := d.Branch, d.Remote
@@ -639,6 +692,7 @@ func (d Data) sanitized() Data {
 	}
 
 	d.ReviewedCommit = CommitID(sanitizeLine(d.ReviewedCommit))
+	d.HeadRepo = RepoID(d.HeadRepo)
 
 	d.Routine = textutil.Clip(sanitizeLine(d.Routine), maxRoutineRunes)
 	d.Trigger = textutil.Clip(sanitizeLine(d.Trigger), maxRoutineRunes)

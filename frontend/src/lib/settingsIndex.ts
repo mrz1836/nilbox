@@ -406,6 +406,30 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
       keywords: ['nudge', 'snooze', 'then snooze', 'until the author responds', 'set aside'],
     },
     {
+      label: 'Posting',
+      keywords: ['confirm', 'confirmation', 'ask first', 'post', 'approve', 'comment', 'request changes', 'send'],
+    },
+    {
+      label: 'Confirm before posting to GitHub',
+      keywords: ['confirm', 'confirmation', 'ask first', 'are you sure', 'post', 'approve', 'comment', 'preview'],
+    },
+    {
+      label: 'Fixes',
+      keywords: [
+        'fix',
+        'review & fix',
+        'fix pass',
+        'fix instead of review',
+        'review requested',
+        'checklist',
+        'task list',
+      ],
+    },
+    {
+      label: 'Tell the author when a fix starts',
+      keywords: ['fix', 'tell the author', 'comment', 'description', 'checklist', 'task list', 'fixed', 'notify'],
+    },
+    {
       label: 'Ignored workflows',
       keywords: [
         'held runs',
@@ -604,6 +628,10 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
     {
       label: 'Prompt when changes are requested',
       keywords: ['situation prompt', 'review feedback', 'Address review', 'default prompt'],
+    },
+    {
+      label: 'Prompt when you’re asked to review',
+      keywords: ['situation prompt', 'Fix', 'review requested', 'fix instead of review', 'default prompt'],
     },
     {
       label: 'Prompt when you’re asked to review again',

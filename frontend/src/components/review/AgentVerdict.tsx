@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { use, useState } from 'react'
 
 import { attempt } from '../../lib/call'
+import { sessionFix } from '../../lib/fixes'
 import { agentName } from '../../lib/launch'
 import { sinceWhen, stateLabel } from '../../lib/sessions'
 import { formatAgo } from '../../lib/time'
 import { sessionLastWords, type AgentInfo, type AgentSession } from '../../platform'
+import { FixesContext } from '../card/FixChip'
 import { quietButtonClass } from '../controls'
 import { Markdown } from '../Markdown'
 import { RelativeTime } from '../RelativeTime'
@@ -22,13 +24,15 @@ export interface AgentVerdictProps {
 // is doing, and its last message. Show all reads the whole message from the agent's own
 // files on this Mac, and Use as review comment (or as useLabel says) puts it into the
 // sheet's text, for the user to edit and send. An agent never reviews or comments on its
-// own.
+// own. A fix pass's session shows nothing here: the review sheet's banner says where it
+// stands and what to do next (FixBanner), and its Fix tab lists what it found (FixTab).
 export function AgentVerdict({ sessions, agents, onUse, useLabel = 'Use as review comment' }: AgentVerdictProps) {
   const latest = sessions?.[0]
+  const fixes = use(FixesContext)
   const [full, setFull] = useState<{ id: string; text: string; partial: boolean } | null>(null)
   const [error, setError] = useState('')
 
-  if (latest === undefined) {
+  if (latest === undefined || sessionFix(fixes, latest) !== undefined) {
     return null
   }
 

@@ -43,7 +43,13 @@ export interface ReviewComposerProps {
   onRemoveReview?: (() => void) | undefined
   // textRef is the text box, which a quoted reply focuses.
   textRef?: RefObject<HTMLTextAreaElement | null>
+  // actionLabel names an offer on the button and in its menu, as an approval that carries
+  // a fix pass's notes reads "Approve with notes"; by default its own label.
+  actionLabel?: (offer: ReviewOffer) => string
 }
+
+// ownLabel names an offer by its own label.
+const ownLabel = (offer: ReviewOffer) => offer.label
 
 // replyActionOf is the review an action's text goes with, which decides the replies the
 // composer offers.
@@ -52,6 +58,8 @@ export function replyActionOf(action: ReviewAction): ReplyAction {
     case 'request_changes':
       return 'request_changes'
     case 'comment':
+    case 'mark_ready':
+    case 'convert_to_draft':
       return 'comment'
     case '':
     case 'approve':
@@ -69,11 +77,20 @@ export function replyActionOf(action: ReviewAction): ReplyAction {
   }
 }
 
+// startsEmpty reports an action whose text starts empty rather than with the default reply:
+// a change of the draft, whose comment, posted first, is only ever the user's own words or
+// a reply they pick.
+export function startsEmpty(action: ReviewAction): boolean {
+  return action === 'mark_ready' || action === 'convert_to_draft'
+}
+
 // sentText is the text an action sends, from the composer's body: all of it, but for a
-// close, which is never the button, and so never the action the composer's default reply
-// was filled in for: it sends only what the user wrote or picked, never that default.
+// close and a change of the draft, which send only what the user wrote or picked, never a
+// default reply: a close and a conversion back to a draft are never the button, and so
+// never the action the composer's default reply was filled in for, and marking a draft
+// ready starts empty (startsEmpty).
 export function sentText(action: ReviewAction, draft: ReviewDraft, body: string): string {
-  return action !== 'close' || draft.edited ? body : ''
+  return draft.edited || (action !== 'close' && !startsEmpty(action)) ? body : ''
 }
 
 // needsText says why an action is held back for want of text: a request for changes or a
@@ -133,22 +150,64 @@ export interface ReplyBody {
   // list is the replies for the review the selected action sends, with the defaults, or
   // undefined while they load.
   list: ReviewReplyList | undefined
-  // fallback is the default reply for the pull request, a bot's or a person's, or 0.
+  // fallback is the default reply for the pull request (fallbackOf), or 0.
   fallback: number
   // body is the text: the draft's once the user wrote any, else the default reply filled
   // in for the pull request.
   body: string
 }
 
+// fallbackOf is the reply a review of a pull request starts from, among list's: a bot's
+// default on a bot's pull request, then, once a fix pass fixed the pull request and pushed
+// its fixes (fixed), the default for pull requests you fixed, which only approvals have,
+// then the default; 0 while the replies load.
+export function fallbackOf(list: ReviewReplyList | undefined, isBot: boolean, fixed: boolean): number {
+  if (list === undefined) {
+    return 0
+  }
+
+  if (isBot) {
+    return list.defaultBots
+  }
+
+  return fixed && list.defaultFixed !== 0 ? list.defaultFixed : list.default
+}
+
+// withNotes is text with notes added under it, a blank line between: the text as it is with
+// no notes, and the notes alone with no text.
+export function withNotes(text: string, notes: string): string {
+  if (notes === '') {
+    return text
+  }
+
+  const head = text.trim()
+
+  return head === '' ? notes : `${head}\n\n${notes}`
+}
+
 // useReplyBody works out the review's text for the pull request with id, opened by a bot
-// or not, with the draft, for the action selected.
-export function useReplyBody(id: number, isBot: boolean, draft: ReviewDraft, action: ReviewAction): ReplyBody {
+// or not, and fixed by a fix pass or not, with the draft, for the action selected: the
+// user's own once they wrote any, else the reply the action starts from, filled in, with
+// notes under it, what a fix pass adds to the review that action sends (fixNotes). It is
+// empty while the replies load.
+export function useReplyBody(
+  id: number,
+  isBot: boolean,
+  fixed: boolean,
+  draft: ReviewDraft,
+  action: ReviewAction,
+  notes = '',
+): ReplyBody {
   const replyAction = replyActionOf(action)
   const replies = useQuery(() => reviewReplies(replyAction), [replyAction])
   const list = replies.data
-  const fallback = list === undefined ? 0 : isBot ? list.defaultBots : list.default
-  const filled = useQuery(() => fillReply(id, fallback), [id, fallback], { enabled: !draft.edited && fallback !== 0 })
-  const body = draft.edited ? draft.body : fallback === 0 ? '' : (filled.data ?? '')
+  const fallback = fallbackOf(list, isBot, fixed)
+  const empty = startsEmpty(action)
+  const filled = useQuery(() => fillReply(id, fallback), [id, fallback], {
+    enabled: !draft.edited && fallback !== 0 && !empty,
+  })
+  const start = empty ? '' : list === undefined ? undefined : fallback === 0 ? '' : filled.data
+  const body = draft.edited ? draft.body : start === undefined ? '' : withNotes(start, notes)
 
   return { list, fallback, body }
 }
@@ -174,8 +233,10 @@ export function ReviewComposer({
   onManageReplies,
   onRemoveReview,
   textRef,
+  actionLabel = ownLabel,
 }: ReviewComposerProps) {
   const { list, fallback, body } = reply
+  const offers = review.offers.map((o) => ({ ...o, label: actionLabel(o) }))
   const offerOf = (action: ReviewAction) => review.offers.find((o) => o.action === action)
   const offer = offerOf(selected)
   const firstNote = commentFirst(offer, body, draft.comments.length)
@@ -237,7 +298,7 @@ export function ReviewComposer({
       error={error}
       actions={
         <ActionButton
-          offers={review.offers}
+          offers={offers}
           selected={selected}
           busy={busy}
           onSelect={(action) => {

@@ -156,7 +156,11 @@ refusal keeping the draft it was made with. The toolbar's popover buttons are
 `SheetCommonProps` (`lib/sheet.ts`), which a host builds once; a host (`InboxView`, and Autopilot's
 `useSheetHost`) hears its sheet move from one item to another through `useSheetVisits`, which marks
 the item left and the one opened read once per opening; `ReviewComposer` and `IssueComposer` both
-render `components/conversation/Composer.tsx`. The shared classes are written out once, so Tailwind
+render `components/conversation/Composer.tsx`. A host hands its sheet Confirm before posting to
+GitHub (`CardPrefs.confirmPosts`) as `confirmPosts`, so an action that posts in the user's name
+asks first in `components/PostConfirmDialog.tsx`, whose `PostedText` shows the text exactly as it
+goes in the merge and close confirmations too; a sheet rendered alone, as in its tests, asks only
+what it would anyway. The shared classes are written out once, so Tailwind
 finds each whole: `components/controls.tsx` holds the buttons (`buttonClass`, `primaryButtonClass`,
 `quietButtonClass`, `smallButtonClass`, `ghostButtonClass`, and the rest), the icon buttons
 (`iconButtonClass`, `smallIconButtonClass`, `dangerIconButtonClass`, and the toolbar's

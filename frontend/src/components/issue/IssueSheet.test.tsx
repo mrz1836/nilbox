@@ -245,6 +245,45 @@ describe('IssueSheet', () => {
     })
   })
 
+  it('asks before a comment posts, showing its text, while asking is on', async () => {
+    renderAt(<Harness confirmPosts />)
+
+    await write('Fixed in #14.')
+    await userEvent.click(await actionButton('Comment'))
+
+    let asked = within(await screen.findByRole('dialog', { name: 'Comment on #12?' }))
+
+    expect(
+      asked.getByText('This posts your comment on acme-org/example-repo#12 on GitHub, as you see it below.'),
+    ).toBeInTheDocument()
+    expect(asked.getByRole('group', { name: 'What is posted' })).toHaveTextContent('Fixed in #14.')
+
+    await userEvent.click(asked.getByRole('button', { name: 'Cancel' }))
+    expect(platform.actOnIssue, 'Cancel posts nothing').not.toHaveBeenCalled()
+
+    await userEvent.click(await actionButton('Comment'))
+    asked = within(await screen.findByRole('dialog', { name: 'Comment on #12?' }))
+    await userEvent.click(asked.getByRole('button', { name: 'Comment' }))
+
+    await waitFor(() => {
+      expect(platform.actOnIssue).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'comment', body: 'Fixed in #14.' }),
+      )
+    })
+  })
+
+  it('shows the text a close posts first in its own question, while asking is on', async () => {
+    renderAt(<Harness confirmPosts />)
+
+    await write('Works as intended.')
+    await choose('Close as completed')
+    await userEvent.click(await actionButton('Close as completed'))
+
+    const closing = within(await screen.findByRole('dialog', { name: 'Close #12 as completed?' }))
+
+    expect(closing.getByRole('group', { name: 'What is posted' })).toHaveTextContent('Works as intended.')
+  })
+
   it('starts with no reply, and fills the comment from the one the user picks', async () => {
     const onManageReplies = vi.fn()
     platform.fillIssueReply.mockImplementation((_, replyId) =>

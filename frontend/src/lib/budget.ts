@@ -222,23 +222,37 @@ export function autopilotShareOf(gauge: BudgetGauge, now: Date): AutopilotShare 
   return { points, percent: graphql.limit > 0 ? (points / graphql.limit) * 100 : 0 }
 }
 
-// SecurityShare is what the Security tab's reads spent since each budget last refilled:
-// Dependabot's alerts of GraphQL, and the code and secret scanning lists of REST, a free 304
-// counting nothing.
-export interface SecurityShare {
+// PurposeShare is what one part of the app that spends both budgets spent of each since it
+// last refilled: GraphQL points, and REST requests.
+export interface PurposeShare {
   points: number
   requests: number
 }
 
-// securityShareOf returns the Security tab's share of the GraphQL and REST budgets, each
-// since it last refilled, or null when it spent nothing of either, so a user who never
-// turned it on never sees a line for it.
-export function securityShareOf(gauge: BudgetGauge, now: Date): SecurityShare | null {
-  const spent = (rate: BudgetReading) => (!rate.known || hasReset(rate, now) ? 0 : rate.purposes.security)
+// purposeShareOf returns what purpose spent of the GraphQL and REST budgets, each since it
+// last refilled, or null when it spent nothing of either, so a part the user never used
+// never shows a line.
+function purposeShareOf(gauge: BudgetGauge, now: Date, purpose: 'security' | 'fixes'): PurposeShare | null {
+  const spent = (rate: BudgetReading) => (!rate.known || hasReset(rate, now) ? 0 : rate.purposes[purpose])
   const points = spent(gauge.graphql)
   const requests = spent(gauge.core)
 
   return points <= 0 && requests <= 0 ? null : { points, requests }
+}
+
+// securityShareOf returns the Security tab's share of the GraphQL and REST budgets, its
+// reads of Dependabot's alerts of GraphQL and of the code and secret scanning lists of REST,
+// a free 304 counting nothing, or null when it spent nothing of either, as for a user who
+// never turned it on.
+export function securityShareOf(gauge: BudgetGauge, now: Date): PurposeShare | null {
+  return purposeShareOf(gauge, now, 'security')
+}
+
+// fixesShareOf returns the fix passes' share of the GraphQL and REST budgets, telling the
+// authors of the pull requests they fix: a description's read of GraphQL, and the comments
+// and the description's edits of REST. It is null when they spent nothing of either.
+export function fixesShareOf(gauge: BudgetGauge, now: Date): PurposeShare | null {
+  return purposeShareOf(gauge, now, 'fixes')
 }
 
 // drainOf returns a budget's drain while something else spends it fast enough to run it

@@ -320,6 +320,15 @@ export interface LaunchRequest {
     "fullAccessOverride": boolean;
 
     /**
+     * TellAuthor has a fix pass tell its pull request's author on GitHub, or not: the
+     * comment as its review starts, and the checklist in the description once the agent
+     * starts fixing. nil
+     * follows the settings (LaunchSettings.FixTellAuthor) on a teammate's pull request, and
+     * tells an outside contributor nothing. A launch of any other prompt ignores it.
+     */
+    "tellAuthor": boolean | null;
+
+    /**
      * Confirmed is the Key of a Hold the user confirmed: the launch goes ahead if it
      * would be held back for exactly that reason again, and is held back otherwise.
      */
@@ -865,7 +874,7 @@ export interface Setting {
  * the repository's, else its org's, else the app's, and with none of them the pull
  * request's own. Each has the name of its prompts.DefaultSlot.
  */
-export type Situation = "" | "checks_failing" | "conflicts" | "changes_requested" | "rereview";
+export type Situation = "" | "checks_failing" | "conflicts" | "changes_requested" | "review_requested" | "rereview";
 
 /**
  * The values of Situation, by the names of their Go constants.
@@ -892,6 +901,14 @@ export const Situation = {
      * SituationChangesRequested is a pull request a reviewer asked to change.
      */
     SituationChangesRequested: "changes_requested",
+
+    /**
+     * SituationReviewRequested is a teammate's pull request the user is asked to review. Its
+     * prompt is the launch defaults' for it, the repository's, else its org's; else their own
+     * prompt for pull requests, which beats the app's for this situation alone (see
+     * kindFirst); else the app's.
+     */
+    SituationReviewRequested: "review_requested",
 
     /**
      * SituationRereview is a pull request the user is asked to review again.

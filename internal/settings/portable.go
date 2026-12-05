@@ -75,6 +75,8 @@ type Portable struct {
 	BypassOwn           *bool                `json:"bypassOwn,omitempty"`
 	NudgeAfterHours     *int                 `json:"nudgeAfterHours,omitempty"`
 	NudgeSnooze         *bool                `json:"nudgeSnooze,omitempty"`
+	FixTellAuthor       *bool                `json:"fixTellAuthor,omitempty"`
+	ConfirmPosts        *bool                `json:"confirmPosts,omitempty"`
 	Theme               *Theme               `json:"theme,omitempty"`
 	TextSize            *TextSize            `json:"textSize,omitempty"`
 	Celebrations        *Celebrations        `json:"celebrations,omitempty"`
@@ -221,8 +223,8 @@ func portableOf(set Settings) Portable {
 		WatchPushes:   &set.WatchPushes,
 		ServiceStatus: &PortableStatus{Off: &off, Parts: &picked},
 		MergeMethod:   &set.MergeMethod, BypassOwn: &set.BypassOwn, NudgeAfterHours: &set.NudgeAfterHours,
-		NudgeSnooze: &set.NudgeSnooze,
-		Theme:       &set.Theme, TextSize: &set.TextSize, Celebrations: &set.Celebrations, ToastSeconds: &set.ToastSeconds,
+		NudgeSnooze: &set.NudgeSnooze, FixTellAuthor: &set.FixTellAuthor, ConfirmPosts: &set.ConfirmPosts,
+		Theme: &set.Theme, TextSize: &set.TextSize, Celebrations: &set.Celebrations, ToastSeconds: &set.ToastSeconds,
 		InboxOrder: &PortableInboxOrder{InboxOrder: set.InboxOrder}, HiddenLabels: &set.HiddenLabels,
 		CardAvatars: &set.CardAvatars,
 		CardDensity: &set.CardDensity, CardUnread: &set.CardUnread, IgnoredWorkflows: &set.IgnoredWorkflows,
@@ -512,6 +514,10 @@ func (s *Service) portableFields() []portableField {
 		pointerField("Offer a nudge after", tellsNothing, func(p Portable) *int { return p.NudgeAfterHours },
 			func(_ context.Context, n int) (map[string]string, error) { return checkNudgeAfterHours(n) }, nudgeHours),
 		boolField("Snooze after a nudge", tellsNothing, KeyNudgeSnooze, func(p Portable) *bool { return p.NudgeSnooze }),
+		boolField("Tell the author when a fix starts", tellsNothing, KeyFixTellAuthor,
+			func(p Portable) *bool { return p.FixTellAuthor }),
+		boolField("Confirm before posting to GitHub", tellsNothing, KeyConfirmPosts,
+			func(p Portable) *bool { return p.ConfirmPosts }),
 		pointerField("Theme", tellsTheme, func(p Portable) *Theme { return p.Theme },
 			func(_ context.Context, theme Theme) (map[string]string, error) { return checkTheme(theme) },
 			func(theme Theme) string { return string(theme) }),

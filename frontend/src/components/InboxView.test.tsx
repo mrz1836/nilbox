@@ -56,7 +56,7 @@ import {
   snapshot,
 } from '../test/fixtures'
 import { emit, listening, platform, send } from '../test/platform'
-import { InboxView, type Reveal } from './InboxView'
+import { InboxView, resultTone, type Reveal } from './InboxView'
 
 vi.mock('../platform', () => import('../test/platform').then((fake) => fake.platform))
 
@@ -2594,6 +2594,10 @@ describe('InboxView review sheet', () => {
     await userEvent.click(await within(sheet).findByRole('button', { name: 'More review actions' }))
     await userEvent.click(screen.getByRole('menuitem', { name: 'Approve' }))
     await userEvent.click(within(sheet).getByRole('button', { name: 'Approve' }))
+    // The window asks before posting, as Settings → Reviewing's Confirm before posting does by default.
+    await userEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Approve on #7?' })).getByRole('button', { name: 'Approve' }),
+    )
 
     expect(await screen.findByText('Approved, but GitHub won’t merge yet')).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'Add the widget cache' })).not.toBeInTheDocument()
@@ -2733,6 +2737,10 @@ describe('InboxView review sheet', () => {
       await userEvent.click(await within(sheet).findByRole('button', { name: 'More review actions' }))
       await userEvent.click(screen.getByRole('menuitem', { name: 'Approve' }))
       await userEvent.click(within(sheet).getByRole('button', { name: 'Approve' }))
+      // The window asks before posting, as Settings → Reviewing's Confirm before posting does by default.
+      await userEvent.click(
+        within(await screen.findByRole('dialog', { name: 'Approve on #7?' })).getByRole('button', { name: 'Approve' }),
+      )
 
       return screen.findByRole('group', { name: 'Notification' })
     }
@@ -2995,6 +3003,12 @@ describe('InboxView issue sheet', () => {
     const sheet = await screen.findByRole('dialog', { name: 'Parser drops the trailing newline' })
     await userEvent.type(await within(sheet).findByRole('textbox', { name: 'Your comment' }), 'Done.')
     await userEvent.click(within(sheet).getByRole('button', { name: 'Comment' }))
+    // The window asks before posting, as Settings → Reviewing's Confirm before posting does by default.
+    await userEvent.click(
+      within(await screen.findByRole('dialog', { name: /^Comment on #\d+\?$/ })).getByRole('button', {
+        name: 'Comment',
+      }),
+    )
 
     const toast = await screen.findByRole('group', { name: 'Notification' })
     expect(
@@ -4120,5 +4134,13 @@ describe('InboxView’s Pinned group', () => {
       const next = await screen.findByRole('dialog', { name: 'Crash on start' })
       expect(within(next).getByText('1 of 1 in Pinned'), 'the next pinned card, not the list’s').toBeInTheDocument()
     })
+  })
+})
+
+describe('resultTone', () => {
+  it('warns of a comment GitHub took and a change of the draft it didn’t make', () => {
+    expect(resultTone(reviewResult({ outcome: 'commented_not_changed' }))).toBe('warning')
+    expect(resultTone(reviewResult({ outcome: 'marked_ready' }))).toBe('success')
+    expect(resultTone(reviewResult({ outcome: 'converted_to_draft' }))).toBe('success')
   })
 })

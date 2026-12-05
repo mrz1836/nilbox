@@ -32,14 +32,15 @@ export interface Defaults {
     "issuePromptId": number | null;
 
     /**
-     * ChecksPromptID, ConflictsPromptID, ChangesPromptID, and RereviewPromptID are the
-     * default prompt for a pull request whose checks fail, that conflicts with its base,
-     * that a reviewer asked to change, and that the user is asked to review again; nil
-     * inherits.
+     * ChecksPromptID, ConflictsPromptID, ChangesPromptID, ReviewPromptID, and
+     * RereviewPromptID are the default prompt for a pull request whose checks fail, that
+     * conflicts with its base, that a reviewer asked to change, that the user is asked to
+     * review, and that the user is asked to review again; nil inherits.
      */
     "checksPromptId": number | null;
     "conflictsPromptId": number | null;
     "changesPromptId": number | null;
+    "reviewPromptId": number | null;
     "rereviewPromptId": number | null;
 
     /**
@@ -98,12 +99,14 @@ export interface Input {
     "issuePromptId": number | null;
 
     /**
-     * ChecksPromptID, ConflictsPromptID, ChangesPromptID, and RereviewPromptID are the
-     * default prompt for each situation a pull request can be in; nil inherits.
+     * ChecksPromptID, ConflictsPromptID, ChangesPromptID, ReviewPromptID, and
+     * RereviewPromptID are the default prompt for each situation a pull request can be in;
+     * nil inherits.
      */
     "checksPromptId": number | null;
     "conflictsPromptId": number | null;
     "changesPromptId": number | null;
+    "reviewPromptId": number | null;
     "rereviewPromptId": number | null;
     "models": { [_ in agent$0.ID]?: string } | null;
     "effort": string;

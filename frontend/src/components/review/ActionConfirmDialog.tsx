@@ -4,6 +4,7 @@ import { counted } from '../../lib/format'
 import { approvableRuns } from '../../lib/useReview'
 import type { Review, ReviewOffer } from '../../platform'
 import { ConfirmDialog } from '../ConfirmDialog'
+import { PostedText } from '../PostConfirmDialog'
 import { WarningsToAccept } from './WarningsToAccept'
 
 export interface ActionConfirmDialogProps {
@@ -14,6 +15,8 @@ export interface ActionConfirmDialogProps {
   // comment says what is posted as a comment before the action, as the composer says it,
   // or '' when nothing is.
   comment?: string
+  // posted is the text it posts, shown as it goes while Confirm before posting is on, or ''.
+  posted?: string
 }
 
 // actionText is the confirmation's title, what the action does, the box that accepts its
@@ -83,7 +86,14 @@ function actionText(
 // names the action by its offer's label, says what it does at which commit, what it posts
 // as a comment first, if anything, and lists the warnings to accept; it never offers merge
 // methods. A close confirms in the danger tone. Cancel is the safe choice it starts on.
-export function ActionConfirmDialog({ review, offer, onConfirm, onCancel, comment = '' }: ActionConfirmDialogProps) {
+export function ActionConfirmDialog({
+  review,
+  offer,
+  onConfirm,
+  onCancel,
+  comment = '',
+  posted = '',
+}: ActionConfirmDialogProps) {
   const [accepted, setAccepted] = useState(false)
   const text = actionText(review, offer)
 
@@ -99,6 +109,7 @@ export function ActionConfirmDialog({ review, offer, onConfirm, onCancel, commen
     >
       <p>{text.does}</p>
       {comment !== '' && <p className="mt-2">{comment}</p>}
+      {posted.trim() !== '' && <PostedText text={posted} />}
       <WarningsToAccept warnings={offer.warnings} accept={text.accept} accepted={accepted} onAccept={setAccepted} />
     </ConfirmDialog>
   )

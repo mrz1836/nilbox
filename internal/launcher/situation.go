@@ -29,6 +29,12 @@ const (
 	// SituationChangesRequested is a pull request a reviewer asked to change.
 	SituationChangesRequested Situation = "changes_requested"
 
+	// SituationReviewRequested is a teammate's pull request the user is asked to review. Its
+	// prompt is the launch defaults' for it, the repository's, else its org's; else their own
+	// prompt for pull requests, which beats the app's for this situation alone (see
+	// kindFirst); else the app's.
+	SituationReviewRequested Situation = "review_requested"
+
 	// SituationRereview is a pull request the user is asked to review again.
 	SituationRereview Situation = "rereview"
 )
@@ -39,13 +45,17 @@ var ErrUnknownSituation = errors.New("unknown situation")
 
 // situations returns every situation but none, in the order the settings list them.
 func situations() []Situation {
-	return []Situation{SituationChecksFailing, SituationConflicts, SituationChangesRequested, SituationRereview}
+	return []Situation{
+		SituationChecksFailing, SituationConflicts, SituationChangesRequested, SituationReviewRequested,
+		SituationRereview,
+	}
 }
 
 // check refuses a situation this build doesn't know, with a sentence for the window.
 func (s Situation) check() error {
 	switch s {
-	case SituationNone, SituationChecksFailing, SituationConflicts, SituationChangesRequested, SituationRereview:
+	case SituationNone, SituationChecksFailing, SituationConflicts, SituationChangesRequested,
+		SituationReviewRequested, SituationRereview:
 		return nil
 	default:
 		return uierr.New("This version doesn't know that situation, so it can't choose its prompt.",
@@ -58,6 +68,17 @@ func (s Situation) slot() prompts.DefaultSlot {
 	return prompts.DefaultSlot(s)
 }
 
+// kindFirst reports a situation whose prompt an org's or a repository's own prompt for pull
+// requests picks before the app's prompt for it: a review requested of the user, for which
+// such a review prompt was chosen before the situation had a prompt of its own, so it keeps
+// running there. Only a prompt of their own does: one that is the app's default for pull
+// requests restated makes no such choice (resolver.ownForKind). Every other situation's
+// prompt is the wrong one for what the situation asks, as a review prompt is to fix checks
+// with, so only its own prompt beats the app's.
+func (s Situation) kindFirst() bool {
+	return s == SituationReviewRequested
+}
+
 // promptID returns the prompt d names for the situation, nil when it inherits.
 func (s Situation) promptID(d *launchdefaults.Defaults) *int64 {
 	switch s {
@@ -67,6 +88,8 @@ func (s Situation) promptID(d *launchdefaults.Defaults) *int64 {
 		return d.ConflictsPromptID
 	case SituationChangesRequested:
 		return d.ChangesPromptID
+	case SituationReviewRequested:
+		return d.ReviewPromptID
 	case SituationRereview:
 		return d.RereviewPromptID
 	case SituationNone:
@@ -85,6 +108,8 @@ func (s Situation) when() string {
 		return "when it has conflicts"
 	case SituationChangesRequested:
 		return "when changes are requested"
+	case SituationReviewRequested:
+		return "when you're asked to review"
 	case SituationRereview:
 		return "when you're asked to review again"
 	case SituationNone:

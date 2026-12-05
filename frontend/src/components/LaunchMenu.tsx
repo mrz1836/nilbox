@@ -45,6 +45,11 @@ export interface LaunchMenuProps {
   onManagePrompts: () => void
   // onCancel closes the options without launching.
   onCancel: () => void
+  // tell says whether a fix pass launched here may tell the pull request's author on
+  // GitHub, a person's pull request the user didn't open (allowed), and whether it does with
+  // no choice made (byDefault): as Settings → Reviewing says on a teammate's, never on an
+  // outside contributor's. Without it, as for a repository, the options offer no choice.
+  tell?: { allowed: boolean; byDefault: boolean }
 }
 
 export interface PromptChoiceProps {
@@ -160,6 +165,9 @@ export interface LaunchFieldsProps {
   // one with none chosen, the model, effort, and Fast mode, each agent's own, are off.
   // Without it, the agent is resolved's alone.
   inheritedAgents?: readonly AgentID[]
+  // after is a choice of the launch's own, under the outside-contributor override, which it
+  // may wait on, as the launch menu's Tell the author for a fix prompt.
+  after?: ReactNode
 }
 
 // landsOnOne is the one agent every repository of inheritedAgents lands on with none
@@ -193,6 +201,7 @@ export function LaunchFields({
   worktree: worktreeNote,
   profile: profileNote,
   inheritedAgents,
+  after,
 }: LaunchFieldsProps) {
   const id = useId()
   const untrusted = !subject.trusted
@@ -476,6 +485,7 @@ export function LaunchFields({
             </p>
           </div>
         )}
+        {after}
         {[
           ...resolved.warnings,
           ...(resolveError === '' ? [] : [`Couldn’t work out the settings for this choice: ${resolveError}`]),
@@ -487,6 +497,50 @@ export function LaunchFields({
         ))}
       </div>
     </>
+  )
+}
+
+// TellAuthorChoice is the launch options' Tell the author on GitHub, for a fix prompt: a
+// comment as the review starts, saying the user is reviewing, and, once the agent starts
+// fixing, its checklist at the end of the pull request's description, ticked once the fixes
+// are pushed. locked keeps it off until the
+// outside-contributor override lifts the restriction, and source says where its state
+// comes from ('' for nowhere to name).
+function TellAuthorChoice({
+  checked,
+  locked,
+  source,
+  onChange,
+}: {
+  checked: boolean
+  locked: boolean
+  source: string
+  onChange: (on: boolean) => void
+}) {
+  const id = useId()
+
+  return (
+    <div>
+      <label className={`flex items-center gap-2 ${locked ? 'text-muted' : 'cursor-pointer'}`}>
+        <input
+          type="checkbox"
+          checked={checked}
+          disabled={locked}
+          aria-describedby={`${id}-tell-help`}
+          onChange={(e) => {
+            onChange(e.target.checked)
+          }}
+          className="checkbox"
+        />
+        Tell the author on GitHub
+        {source !== '' && <span className="ml-auto text-caption text-muted">{source}</span>}
+      </label>
+      <p id={`${id}-tell-help`} className="pt-0.5 pl-6 text-xs text-muted">
+        {locked
+          ? 'Use profile permissions for this item first: without them, the agent pushes nothing.'
+          : 'Comments that you’re reviewing as the review starts, then, once the agent starts fixing, keeps its checklist at the end of the description, ticked once the fixes are pushed.'}
+      </p>
+    </div>
   )
 }
 
@@ -520,6 +574,7 @@ export function LaunchMenu({
   resolveError,
   onManagePrompts,
   onCancel,
+  tell,
 }: LaunchMenuProps) {
   const id = useId()
   const applicable = prompts.filter((p) => promptApplies(p, subject.kind))
@@ -531,6 +586,12 @@ export function LaunchMenu({
   const [owner, name] = [resolved.owner, resolved.repo.split('/').at(-1) ?? '']
   // savable reports a choice a save would store; until then the save buttons wait.
   const savable = savableChoices(choices)
+  // tellOffered: the chosen prompt is a fix prompt, on a pull request whose author it may
+  // tell. Its box waits on the override for an outside contributor's, whose agent pushes
+  // nothing without it.
+  const tellOffered = tell?.allowed === true && chosenPrompt?.fixPass === true
+  const tellLocked = !subject.trusted && !choices.override
+  const tellByDefault = tell?.byDefault ?? false
 
   return (
     <div className="flex min-h-0 flex-col text-sm">
@@ -560,6 +621,18 @@ export function LaunchMenu({
               }}
               onManage={onManagePrompts}
             />
+          }
+          after={
+            tellOffered && (
+              <TellAuthorChoice
+                checked={!tellLocked && (choices.tellAuthor ?? tellByDefault)}
+                locked={tellLocked}
+                source={choices.tellAuthor !== null ? 'this launch' : tellByDefault ? 'Settings' : ''}
+                onChange={(on) => {
+                  onChoices({ ...choices, tellAuthor: on === tellByDefault ? null : on })
+                }}
+              />
+            )
           }
         />
 

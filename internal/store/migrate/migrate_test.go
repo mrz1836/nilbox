@@ -147,7 +147,7 @@ func TestMigrateFreshDatabase(t *testing.T) {
 	assert.Equal(t, []string{
 		"accounts", "agent_profiles", "agent_sessions", "autopilot_baselines", "autopilot_effects", "autopilot_hands_off",
 		"autopilot_matches", "autopilot_routines", "autopilot_runs", "autopilot_tries", "avatars", "deps_checks",
-		"gh_thread_clears", "gh_thread_moments", "gh_threads",
+		"fix_passes", "gh_thread_clears", "gh_thread_moments", "gh_threads",
 		"issue_views", "item_agent_changes", "item_checks", "item_details", "item_files", "item_local_state",
 		"item_watches", "items",
 		"launch_defaults", "notifications", "people", "people_assignable", "people_assignable_reads", "people_contacts",

@@ -32,6 +32,10 @@ export interface Choices {
   fast: boolean | null
   // override lifts the outside-contributor restriction; it is never saved as a default.
   override: boolean
+  // tellAuthor has a fix pass tell the pull request's author on GitHub, or not; null
+  // follows Settings → Reviewing (a teammate's pull request) or tells no one (an outside
+  // contributor's). It is this launch's alone and never saved as a default.
+  tellAuthor: boolean | null
 }
 
 export const noChoices: Choices = {
@@ -44,6 +48,7 @@ export const noChoices: Choices = {
   worktree: null,
   fast: null,
   override: false,
+  tellAuthor: null,
 }
 
 // hasChoices reports whether any choice differs from the resolved settings.
@@ -57,14 +62,15 @@ export function hasChoices(c: Choices): boolean {
     c.planMode !== null ||
     c.worktree !== null ||
     c.fast !== null ||
-    c.override
+    c.override ||
+    c.tellAuthor !== null
   )
 }
 
 // savableChoices reports whether any choice can be saved as a default: all of them but
-// the outside-contributor override and Fast mode.
+// the outside-contributor override, Fast mode, and telling a fix's author.
 export function savableChoices(c: Choices): boolean {
-  return hasChoices({ ...c, override: false, fast: null })
+  return hasChoices({ ...c, override: false, fast: null, tellAuthor: null })
 }
 
 // launchRequest turns the choices into a launch request for an item, for the pull
@@ -88,6 +94,7 @@ export function launchRequest(
     worktree: c.worktree,
     fast: c.fast,
     fullAccessOverride: untrusted && c.override,
+    tellAuthor: c.tellAuthor,
     confirmed: '',
     alongside: '',
   }
@@ -139,6 +146,7 @@ export function defaultsInput(d: LaunchDefaults): LaunchDefaultsInput {
     checksPromptId: d.checksPromptId,
     conflictsPromptId: d.conflictsPromptId,
     changesPromptId: d.changesPromptId,
+    reviewPromptId: d.reviewPromptId,
     rereviewPromptId: d.rereviewPromptId,
     models: { ...d.models },
     effort: d.effort,
@@ -163,6 +171,7 @@ export function emptyDefaults(owner: string, name: string): LaunchDefaultsInput 
     checksPromptId: null,
     conflictsPromptId: null,
     changesPromptId: null,
+    reviewPromptId: null,
     rereviewPromptId: null,
     models: {},
     effort: '',

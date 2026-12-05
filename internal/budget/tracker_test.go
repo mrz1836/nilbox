@@ -125,6 +125,23 @@ func TestTheSecurityTabsReadsAreAShareOfTheirOwn(t *testing.T) {
 	}
 }
 
+// TestTheFixPassesAreAShareOfTheirOwn checks the fix passes' telling of the authors is
+// counted apart from everything else, and outlives the app.
+func TestTheFixPassesAreAShareOfTheirOwn(t *testing.T) {
+	t.Parallel()
+
+	tr, _, _ := newTestTracker()
+
+	fixes := graphql(100, reset)
+	fixes.Purpose = github.PurposeFixes
+	tr.ObserveRate(fixes, 2)
+	tr.ObserveRate(graphql(101, reset), 1)
+
+	got := tr.gauge(12).GraphQL
+	assert.Equal(t, Purposes{Fixes: 2, Other: 1}, got.Purposes)
+	assert.Contains(t, knownPurposes(), github.PurposeFixes, "a restart keeps it apart")
+}
+
 func TestAKeptPurposeThisBuildDoesntKnowCountsAsOther(t *testing.T) {
 	t.Parallel()
 

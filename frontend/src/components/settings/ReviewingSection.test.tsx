@@ -126,12 +126,13 @@ describe('ReviewingSection', () => {
   it('points at the Nudge reply, and opens the replies from there', async () => {
     const onManageReplies = vi.fn()
     renderSection(settings(), onManageReplies)
+    const nudges = within(screen.getByRole('region', { name: 'Nudges' }))
 
-    expect(screen.getByText(/The comment starts from your/)).toHaveTextContent(
+    expect(nudges.getByText(/The comment starts from your/)).toHaveTextContent(
       'The comment starts from your Nudge reply in Prompts › Review replies.',
     )
 
-    await userEvent.click(screen.getByRole('button', { name: 'Prompts › Review replies' }))
+    await userEvent.click(nudges.getByRole('button', { name: 'Prompts › Review replies' }))
 
     expect(onManageReplies).toHaveBeenCalledOnce()
   })
@@ -143,6 +144,51 @@ describe('ReviewingSection', () => {
     expect(screen.getByText(/The comment starts from your/)).toHaveTextContent(
       'The comment starts from your Nudge reply in Prompts › Review replies.',
     )
+  })
+
+  it('saves whether a fix tells the author, on until turned off', async () => {
+    const { onSaved } = renderSection()
+    const tell = screen.getByRole('switch', { name: 'Tell the author when a fix starts' })
+
+    expect(tell).toBeChecked()
+
+    await userEvent.click(tell)
+
+    expect(platform.setFixTellAuthor).toHaveBeenCalledWith(false)
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledWith(settings({ fixTellAuthor: false }))
+    })
+  })
+
+  it('saves whether the window asks before posting, on until turned off', async () => {
+    const { onSaved } = renderSection()
+    const confirm = within(screen.getByRole('region', { name: 'Posting' })).getByRole('switch', {
+      name: 'Confirm before posting to GitHub',
+    })
+
+    expect(confirm).toBeChecked()
+
+    await userEvent.click(confirm)
+
+    expect(platform.setConfirmPosts).toHaveBeenCalledWith(false)
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledWith(settings({ confirmPosts: false }))
+    })
+  })
+
+  it('points at the fix replies, and opens the replies from there', async () => {
+    const onManageReplies = vi.fn()
+    renderSection(settings(), onManageReplies)
+    const fixes = within(screen.getByRole('region', { name: 'Fixes' }))
+
+    expect(fixes.getByText(/starts from your/)).toHaveTextContent(
+      'A fix’s comment starts from your Fix started reply, and your approval of a pull request you fixed from your ' +
+        'Fixed, LGTM reply, in Prompts › Review replies.',
+    )
+
+    await userEvent.click(fixes.getByRole('button', { name: 'Prompts › Review replies' }))
+
+    expect(onManageReplies).toHaveBeenCalledOnce()
   })
 
   it('saves a merge method as soon as it is chosen', async () => {
