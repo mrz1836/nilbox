@@ -192,8 +192,12 @@ function fromInput(input: Parameters<Platform['createPrompt']>[0]): Partial<real
 }
 
 // answers are the fake's defaults: every read answers with the shared fixtures, every
-// write succeeds, and on() subscribes through subscribe.
-function answers(subscribe: Loose<Platform['on']>): { [K in keyof Platform]: Loose<Platform[K]> } {
+// write succeeds, and on() subscribes through subscribe. self is the fake they become, for
+// an answer that answers as another call does.
+function answers(
+  subscribe: Loose<Platform['on']>,
+  self: () => FakePlatform,
+): { [K in keyof Platform]: Loose<Platform[K]> } {
   const done = () => Promise.resolve()
   const inbox = () => Promise.resolve(snapshot())
 
@@ -510,6 +514,13 @@ function answers(subscribe: Loose<Platform['on']>): { [K in keyof Platform]: Loo
       Promise.resolve({ added: chosen?.length ?? 0, replaced: 0, skipped: 0, defaults: 0, first: 9 }),
 
     securityCards: () => Promise.resolve(securityView()),
+    // A read only if the view changed answers with the view securityCards answers, whatever a
+    // test made that answer, and so always with it, as a whole read would; a test of a read
+    // that finds nothing changed answers for this call itself.
+    securityCardsIfChanged: () =>
+      self()
+        .securityCards()
+        .then((view) => ({ version: view.version, view })),
     securityStatus: () => Promise.resolve(securityStatus()),
     checkSecurityNow: () => Promise.resolve(securityStatus()),
     refreshSecurityCard: () => Promise.resolve(securityView()),
@@ -800,7 +811,7 @@ function createPlatform() {
   // through unknown: comparing its union of every answer's type with FakePlatform is past
   // what TypeScript compares.
   const platform = Object.fromEntries(
-    Object.entries(answers(subscribe)).map(([name, answer]) => [
+    Object.entries(answers(subscribe, () => platform)).map(([name, answer]) => [
       name,
       typeof answer === 'function' ? vi.fn(answer as (...args: unknown[]) => unknown) : answer,
     ]),

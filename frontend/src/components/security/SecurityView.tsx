@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { attempt } from '../../lib/call'
 import { counted, formatCount } from '../../lib/format'
@@ -18,7 +18,8 @@ import {
 } from '../../lib/security'
 import { filterSecurity } from '../../lib/securityFilter'
 import { fixCard, fixName } from '../../lib/securityFix'
-import { sessionsById } from '../../lib/securitySessions'
+import { cardSessionsById, sessionsById } from '../../lib/securitySessions'
+import { shareView } from '../../lib/securityShare'
 import { formatAgo, formatUntil, formatWhen } from '../../lib/time'
 import { snoozeEnd } from '../../lib/triage'
 import type { SecurityState } from '../../lib/useSecurity'
@@ -39,6 +40,8 @@ import {
   type Prompt,
   type RepoRules,
   type Settings,
+  type SecurityAlertKind,
+  type SecurityCard,
   type SecurityPull,
   type SecuritySection,
   type SecuritySortOrder,
@@ -48,6 +51,7 @@ import {
 import { CommandLine } from '../CommandLine'
 import { ErrorText } from '../controls'
 import { ErrorBanner } from '../ErrorBanner'
+import type { RepoRuleActions } from '../ItemMenu'
 import {
   FilterHides,
   ListHeader,
@@ -66,7 +70,7 @@ import { Toast, type ToastMessage } from '../Toast'
 import { ruleChange } from '../useItemActions'
 import { openPullWith, SecurityCardView } from './SecurityCard'
 import { SecurityGuideDialog } from './SecurityGuide'
-import { RepoTriage, type SecurityActions } from './SecurityRow'
+import { FixChecksContext, RepoTriage, type SecurityActions } from './SecurityRow'
 import { SweepProgress } from './SweepProgress'
 
 // SecurityRequest asks the tab to show a card, by its key, which App found from what asked
@@ -506,6 +510,112 @@ function useTriage(security: SecurityState) {
   }
 }
 
+// Triage is the tab's triage and toast (useTriage).
+type Triage = ReturnType<typeof useTriage>
+
+// Latest is what the cards' actions act on when they run (SecurityView's act): the tab as last
+// drawn.
+interface Latest {
+  security: SecurityState
+  view: View | null
+  triage: Triage
+  onShowItem: (itemId: number, url: string) => void
+  onFilterBy: ((key: string, value: string) => void) | undefined
+  onSnoozeSettings: (() => void) | undefined
+  onRepoRuleSettings: (() => void) | undefined
+  onSettingsSaved: ((settings: Settings) => void) | undefined
+  repoRules: RepoRules | undefined
+}
+
+// TabActions are the functions of the cards' actions (SecurityActions), and what a card's
+// menu pins and mutes its repositories with (RepoRuleActions).
+type TabActions = Omit<
+  SecurityActions,
+  'agents' | 'snoozeDays' | 'cloneWhere' | 'samples' | 'fixName' | 'rules' | 'onFilterBy'
+> &
+  Pick<RepoRuleActions, 'onRepoRule' | 'onRepoRuleSettings'> & {
+    onFilterBy: (key: string, value: string) => void
+  }
+
+// copyLink puts url on the clipboard, and says so in the toast of the tab as the click
+// found it (l).
+function copyLink(l: Latest, url: string): void {
+  void attempt(copyText(url)).then((result) => {
+    l.triage.say(
+      result.ok
+        ? { text: 'Link copied', detail: url }
+        : { text: 'Could not copy the link', detail: result.error, tone: 'error' },
+    )
+  })
+}
+
+// refreshCard reads card's alerts again on its repositories alone and shows the view it
+// answers with, saying so when the card closed on GitHub, as an inbox card's Refresh says
+// an item no longer open is gone; l is the tab as the click found it.
+async function refreshCard(l: Latest, card: SecurityCard): Promise<void> {
+  const result = await attempt(refreshSecurityCard(card.key))
+
+  if (!result.ok) {
+    l.triage.say({ text: `Could not refresh “${card.title}”`, detail: result.error, tone: 'error' })
+
+    return
+  }
+
+  l.security.setView(result.data)
+
+  if (findCard(result.data, card.key) === null) {
+    l.triage.say({ text: 'No longer open on GitHub', detail: card.title })
+  }
+}
+
+// cloneRepo clones repo into the clone root, says so in the toast, and resolves to why it
+// couldn't, '' once it did; l is the tab as the click found it.
+async function cloneRepo(l: Latest, repo: string): Promise<string> {
+  const result = await attempt(cloneRepository(repo))
+
+  if (!result.ok) {
+    return result.error
+  }
+
+  l.triage.say({
+    text: result.data.found
+      ? `${repo} is already cloned, in ${result.data.dir}`
+      : `Cloned ${repo} into ${result.data.dir}`,
+    tone: 'success',
+  })
+
+  return ''
+}
+
+// changeRepoRule pins or mutes a repository or its org, as a card's menu asks, the inbox's
+// way (ruleChange), with the rules as the click found them in l.
+function changeRepoRule(l: Latest, ...[target, rule]: Parameters<RepoRuleActions['onRepoRule']>): void {
+  const { repoRules, onSettingsSaved, triage } = l
+
+  if (repoRules !== undefined) {
+    void ruleChange({ repoRules, onSettingsSaved, showToast: triage.say, closeToast: triage.close }).changeRule(
+      target,
+      rule,
+    )
+  }
+}
+
+// fixNames are the nickname of the prompt each kind of card's ✦ Fix… opens the dialog on
+// (fixName), which depends on the card's kind alone, worked out once for every card; ''
+// each while the prompts load.
+function fixNames(
+  prompts: readonly Prompt[],
+  defaults: DefaultPrompts | null,
+): Readonly<Record<SecurityAlertKind, string>> {
+  const of = (kind: SecurityAlertKind) => (defaults === null ? '' : fixName(prompts, { kind }, defaults.alerts))
+
+  return {
+    dependabot: of('dependabot'),
+    'code-scanning': of('code-scanning'),
+    'secret-scanning': of('secret-scanning'),
+  }
+}
+
 // SecurityView is the Security tab (Labs), drawn as the inbox is: the inbox's refresh row
 // (RefreshBar), with Check now, when the sweep last read, and How to read; what the sweep
 // couldn't read, as the inbox's banners (Notices); then one list as an inbox list is
@@ -538,10 +648,86 @@ export default function SecurityView({
   fixChecks,
 }: SecurityViewProps) {
   const id = useId()
-  const view = security.view
+  // shared is the view as the tab last drew it, what didn't change since kept from the view
+  // before (shareView), and the view it was shared from, so a read that changed one card
+  // hands every other card the object it had.
+  const [shared, setShared] = useState<{ from: View | null; view: View | null }>({ from: null, view: null })
+  let view = shared.view
+
+  if (security.view !== shared.from) {
+    view = security.view === null ? null : shareView(shared.view, security.view)
+    setShared({ from: security.view, view })
+  }
+
   const triage = useTriage(security)
   const [guide, setGuide] = useState(false)
   const [fixing, setFixing] = useState<Fixing | null>(null)
+  // latest is what the cards' actions act on when they run: the tab as last drawn.
+  const latest = useRef<Latest>({
+    security,
+    view,
+    triage,
+    onShowItem,
+    onFilterBy,
+    onSnoozeSettings,
+    onRepoRuleSettings,
+    onSettingsSaved,
+    repoRules,
+  })
+
+  useLayoutEffect(() => {
+    latest.current = {
+      security,
+      view,
+      triage,
+      onShowItem,
+      onFilterBy,
+      onSnoozeSettings,
+      onRepoRuleSettings,
+      onSettingsSaved,
+      repoRules,
+    }
+  })
+
+  // act are the functions of the cards' actions, made once: each acts on the tab as last
+  // drawn (latest) when it runs, so they stay the same whatever changes, and a card that
+  // takes them renders again for its own changes alone. Fix… opens on sample alerts too,
+  // its dialog launching nothing.
+  const [act] = useState((): TabActions => ({
+    onSnoozeSettings: () => {
+      latest.current.onSnoozeSettings?.()
+    },
+    onCopyLink: (url) => {
+      copyLink(latest.current, url)
+    },
+    onFilterBy: (key, value) => {
+      latest.current.onFilterBy?.(key, value)
+    },
+    onSnooze: (targets, name, days) => {
+      latest.current.triage.snooze(targets, name, days)
+    },
+    onDismiss: (targets, name) => {
+      latest.current.triage.dismiss(targets, name)
+    },
+    onRestore: (targets, name, snoozed) => {
+      latest.current.triage.restore(targets, name, snoozed)
+    },
+    repoAlerts: (key) => alertsOnRepo(latest.current.view?.open ?? [], key),
+    onRefresh: (card) => refreshCard(latest.current, card),
+    onOpenPull: (pull) => {
+      openPullWith(latest.current.onShowItem)(pull)
+    },
+    onClone: (repo) => cloneRepo(latest.current, repo),
+    onFix: (card, repo, promptId = 0) => {
+      setFixing({ key: card.key, first: repo, promptId })
+    },
+    onRepoRule: (target, rule) => {
+      changeRepoRule(latest.current, target, rule)
+    },
+    onRepoRuleSettings: () => {
+      latest.current.onRepoRuleSettings?.()
+    },
+  }))
   const [orderError, setOrderError] = useState('')
   const [checking, setChecking] = useState(false)
   const [checkError, setCheckError] = useState('')
@@ -620,85 +806,27 @@ export default function SecurityView({
     })
   }
 
+  // The cards' actions: the functions made once (tabActions), and what rarely changes,
+  // so the actions, and so each card's props, change only with it. The React Compiler keeps
+  // this object while those stay the same.
+  const named = fixNames(prompts, defaultPrompts)
+  const filters = onFilterBy !== undefined
   const actions: SecurityActions = {
+    ...act,
     agents,
-    sessions: sessionsById(sessions),
     snoozeDays,
-    onSnoozeSettings: onSnoozeSettings ?? (() => undefined),
-    onCopyLink: (url) => {
-      void attempt(copyText(url)).then((result) => {
-        triage.say(
-          result.ok
-            ? { text: 'Link copied', detail: url }
-            : { text: 'Could not copy the link', detail: result.error, tone: 'error' },
-        )
-      })
-    },
-    onFilterBy,
     cloneWhere,
     samples: view.samples,
-    onSnooze: triage.snooze,
-    onDismiss: triage.dismiss,
-    onRestore: triage.restore,
-    repoAlerts: (key) => alertsOnRepo(view.open, key),
-    // onRefresh reads the card's alerts again on its repositories alone and shows the view
-    // it answers with, saying so when the card closed on GitHub, as an inbox card's
-    // Refresh says an item no longer open is gone.
-    onRefresh: async (card) => {
-      const result = await attempt(refreshSecurityCard(card.key))
-
-      if (!result.ok) {
-        triage.say({ text: `Could not refresh “${card.title}”`, detail: result.error, tone: 'error' })
-
-        return
-      }
-
-      security.setView(result.data)
-
-      if (findCard(result.data, card.key) === null) {
-        triage.say({ text: 'No longer open on GitHub', detail: card.title })
-      }
-    },
-    onOpenPull: openPullWith(onShowItem),
-    onClone: async (repo) => {
-      const result = await attempt(cloneRepository(repo))
-
-      if (!result.ok) {
-        return result.error
-      }
-
-      triage.say({
-        text: result.data.found
-          ? `${repo} is already cloned, in ${result.data.dir}`
-          : `Cloned ${repo} into ${result.data.dir}`,
-        tone: 'success',
-      })
-
-      return ''
-    },
-    // Fix… opens on sample alerts too, its dialog launching nothing; Fix checks stays off
-    // them, since their repositories are samples.
-    onFix: (card, repo, promptId = 0) => {
-      setFixing({ key: card.key, first: repo, promptId })
-    },
-    fixName: (card) => (defaultPrompts === null ? '' : fixName(prompts, card, defaultPrompts.alerts)),
+    onFilterBy: filters ? act.onFilterBy : undefined,
+    fixName: (card) => named[card.kind],
     rules:
       repoRules === undefined
         ? undefined
-        : {
-            repoRules,
-            onRepoRule: (target, rule) => {
-              void ruleChange({
-                repoRules,
-                onSettingsSaved,
-                showToast: triage.say,
-                closeToast: triage.close,
-              }).changeRule(target, rule)
-            },
-            onRepoRuleSettings: onRepoRuleSettings ?? (() => undefined),
-          },
-    fixChecks: view.samples ? undefined : fixChecks,
+        : { repoRules, onRepoRule: act.onRepoRule, onRepoRuleSettings: act.onRepoRuleSettings },
   }
+  // known are the window's sessions by ID, where each card finds the ones it names
+  // (cardSessionsById).
+  const known = sessionsById(sessions)
   // fixed is the card the Fix dialog fixes, its repositories from every list, while it is
   // open and the view still holds the card.
   const fixed = fixing === null ? null : fixCard(view, fixing.key)
@@ -768,50 +896,54 @@ export default function SecurityView({
         </ListHeader>
         {orderError !== '' && <ErrorText error={orderError} className="px-4 pt-2" />}
         <TabPanel baseId={id} value={tab}>
-          <div ref={listRef}>
-            {sections.length === 0 ? (
-              filtering ? (
-                <NoMatchesHere elsewhere={elsewhere} onSelect={onTab} />
+          {/* Fix checks stays off sample alerts, since their repositories are samples. */}
+          <FixChecksContext value={view.samples ? undefined : fixChecks}>
+            <div ref={listRef}>
+              {sections.length === 0 ? (
+                filtering ? (
+                  <NoMatchesHere elsewhere={elsewhere} onSelect={onTab} />
+                ) : (
+                  <ListNote>{emptyWords(tab, security, view)}</ListNote>
+                )
               ) : (
-                <ListNote>{emptyWords(tab, security, view)}</ListNote>
-              )
-            ) : (
-              <>
-                <div>
-                  {sections.map((section, i) => (
-                    <section
-                      key={`${section.heading}-${String(i)}`}
-                      aria-label={section.heading === '' ? (i === 0 ? 'Alerts' : 'More alerts') : section.heading}
-                      className="border-b border-border last:border-b-0"
-                    >
-                      {section.heading !== '' && <SectionHeading section={section} tab={tab} actions={actions} />}
-                      <ul className="@container">
-                        {section.cards.map((card) => (
-                          <SecurityCardView
-                            key={`${card.key}@${card.rows[0]?.owner ?? ''}/${card.rows[0]?.name ?? ''}`}
-                            card={card}
-                            tab={tab}
-                            actions={actions}
-                            perRepo={perRepo && card.kind !== 'secret-scanning'}
-                            highlighted={card.key === highlighted}
-                            heading={section.heading}
-                          />
-                        ))}
-                      </ul>
-                    </section>
-                  ))}
-                </div>
-                {shown?.filtered != null && (
-                  <FilterHides
-                    hidden={shown.n - shown.filtered.matches}
-                    noun={['card', 'cards']}
-                    query={query}
-                    onClear={onClearQuery}
-                  />
-                )}
-              </>
-            )}
-          </div>
+                <>
+                  <div>
+                    {sections.map((section, i) => (
+                      <section
+                        key={`${section.heading}-${String(i)}`}
+                        aria-label={section.heading === '' ? (i === 0 ? 'Alerts' : 'More alerts') : section.heading}
+                        className="border-b border-border last:border-b-0"
+                      >
+                        {section.heading !== '' && <SectionHeading section={section} tab={tab} actions={actions} />}
+                        <ul className="@container">
+                          {section.cards.map((card) => (
+                            <SecurityCardView
+                              key={`${card.key}@${card.rows[0]?.owner ?? ''}/${card.rows[0]?.name ?? ''}`}
+                              card={card}
+                              tab={tab}
+                              actions={actions}
+                              perRepo={perRepo && card.kind !== 'secret-scanning'}
+                              highlighted={card.key === highlighted}
+                              heading={section.heading}
+                              sessions={cardSessionsById(card, known)}
+                            />
+                          ))}
+                        </ul>
+                      </section>
+                    ))}
+                  </div>
+                  {shown?.filtered != null && (
+                    <FilterHides
+                      hidden={shown.n - shown.filtered.matches}
+                      noun={['card', 'cards']}
+                      query={query}
+                      onClear={onClearQuery}
+                    />
+                  )}
+                </>
+              )}
+            </div>
+          </FixChecksContext>
         </TabPanel>
       </section>
       {fixing !== null && fixed !== null && (

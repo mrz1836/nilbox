@@ -629,6 +629,33 @@ describe('SecurityView', () => {
     expect(platform.setRepoRule).toHaveBeenLastCalledWith('acme-org/example-repo', '')
   })
 
+  it('opens every pinned and muted repository in Settings from a card’s menu', async () => {
+    const onRepoRuleSettings = vi.fn()
+    renderAt(
+      <Host initial={securityView()} repoRules={{ pinned: [], muted: [] }} onRepoRuleSettings={onRepoRuleSettings} />,
+    )
+
+    const menu = await openAlertActions(cardNamed(/golang/))
+    await userEvent.click(menu.getByRole('menuitem', { name: 'Pin or mute repository' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Pinned and muted…' }))
+
+    expect(onRepoRuleSettings).toHaveBeenCalledOnce()
+  })
+
+  it('opens a related pull request the inbox holds in its sheet, from a card’s next move', async () => {
+    const onShowItem = vi.fn()
+    renderAt(
+      <Host
+        initial={securityView({ open: [securityCard({ rows: [dependabotOpen(false)] })] })}
+        onShowItem={onShowItem}
+      />,
+    )
+
+    await userEvent.click(within(cardNamed(/golang/)).getByRole('button', { name: /#12/ }))
+
+    expect(onShowItem).toHaveBeenCalledExactlyOnceWith(44, 'https://github.com/acme-org/example-repo/pull/12')
+  })
+
   it('unfolds each notice’s list on its own, with Show and Hide', async () => {
     renderAt(
       <Host

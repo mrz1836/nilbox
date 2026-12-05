@@ -6,7 +6,8 @@ import { describe, expect, it, vi } from 'vitest'
 import type { SecurityCardViewProps } from './components/security/SecurityCard'
 import type { SecurityRowLineProps } from './components/security/SecurityRow'
 import { repoName, sectionsOf } from './lib/security'
-import { filterSecurity } from './lib/securityFilter'
+import { filterSecurity, securitySuggestions } from './lib/securityFilter'
+import { shareView } from './lib/securityShare'
 import type { AgentSession, SecurityCard, SecuritySection, SecuritySession, SecurityView } from './platform'
 import { nextTask } from './test/async'
 import {
@@ -37,9 +38,8 @@ import { platform, renderApp, send } from './test/platform'
 // written; `pnpm test:renders` (vitest.renders.config.ts) runs it through the React
 // Compiler, as the build ships, and prints what it measured.
 //
-// Its bounds are today's, and loose: the tab renders every card again for nearly any
-// change. Each step's is one line of most, below, to tighten as the tab learns to render
-// only what changed.
+// Through the compiler its bounds are tight: each step renders only the cards it changes or
+// brings (most, below).
 
 // compiled reports a run through the React Compiler.
 const compiled = import.meta.env.REACT_COMPILER === '1'
@@ -149,24 +149,24 @@ interface Bound {
   plain: number
 }
 
-// most are the most cards each step may render. They are today's, loose: the tab renders
-// every card again for nearly any change, once for each render of the tab, compiled or not.
-// Its cards aren't memo's, the actions it hands them are made again whenever its view, its
-// sweep, its toast, the sessions, or the inbox change, and each read answers every card
-// afresh. So each step allows one more pass over every card than it takes today. Each line
-// says what the step takes today, then what it should come to; tighten the line as the tab
-// learns to.
+// most are the most cards each step may render. Through the React Compiler, as the build
+// ships, a step renders only the cards it changes or brings: the cards are memo's, their
+// actions stay the same while what they show does, and each read keeps the objects of every
+// card it didn't change (securityShare.ts). As written, without the compiler, nothing keeps
+// the cards' props, so every card renders again for each render of the tab; those bounds
+// only keep the profile honest. Before the tab learned this, every step rendered every
+// card, each read twice: 1,000 cards for a read that changed one, or none.
 const most: Readonly<Record<Step, Bound>> = {
-  open: { compiled: 2 * cards, plain: 2 * cards }, // each card once, as it should
-  changed: { compiled: 3 * cards, plain: 3 * cards }, // every card twice; the one that changed
-  unchanged: { compiled: 3 * cards, plain: 3 * cards }, // every card twice; none
-  sessions: { compiled: 3 * cards, plain: 3 * cards }, // every card twice; the one whose session changed
-  snooze: { compiled: 2 * cards, plain: 2 * cards }, // every card; none, as the one snoozed leaves
-  toastClosed: { compiled: 2 * cards, plain: 2 * cards }, // every card; none
-  filter: { compiled: 2 * cards, plain: 3 * cards }, // those that match (as written, every card first); none
-  cleared: { compiled: 2 * cards, plain: 3 * cards }, // every card (as written, twice); those it brings back
-  sort: { compiled: 2 * cards, plain: 2 * cards }, // every card; none, as each only moves
-  progress: { compiled: 2 * cards, plain: 2 * cards }, // every card; none
+  open: { compiled: cards, plain: cards }, // each card once
+  changed: { compiled: 1, plain: 2 * cards }, // the one that changed
+  unchanged: { compiled: 0, plain: 2 * cards }, // none
+  sessions: { compiled: 1, plain: 2 * cards }, // the one whose session changed
+  snooze: { compiled: 0, plain: 2 * cards }, // none, as the one snoozed leaves
+  toastClosed: { compiled: 0, plain: 2 * cards }, // none
+  filter: { compiled: 0, plain: 2 * cards }, // none: those that match stay
+  cleared: { compiled: cards, plain: 2 * cards }, // those it brings back
+  sort: { compiled: 0, plain: 2 * cards }, // none, as each only moves
+  progress: { compiled: 0, plain: 2 * cards }, // none
 }
 
 // keystroke is the key the filter's step types into the empty field: the first letter of a
@@ -420,19 +420,34 @@ function setUp() {
   platform.getInboxSnapshot.mockImplementation(() =>
     Promise.resolve(snapshot({ reviewRequested: list([item({ id: 1, kind: 'pr', details: details() })]) })),
   )
-  platform.securityCards.mockImplementation(() => Promise.resolve(decoded(state.view)))
+  // answer is the view as a call answers it, which the window then holds; held is that
+  // view's JSON, so a read only if the view changed answers as Go does: with no view while
+  // the window holds the view as it is.
+  let held = ''
+  const answer = () => {
+    held = JSON.stringify(state.view)
+
+    return Promise.resolve(decoded(state.view))
+  }
+
+  platform.securityCards.mockImplementation(answer)
+  platform.securityCardsIfChanged.mockImplementation((version) =>
+    JSON.stringify(state.view) === held
+      ? Promise.resolve({ version, view: null })
+      : answer().then((view) => ({ version: view.version, view })),
+  )
   platform.listSessions.mockImplementation(() => Promise.resolve(decoded(sessionsSnapshot(state.sessions))))
   platform.snoozeSecurity.mockImplementation((targets) => {
     for (const target of targets ?? []) {
       state.view = snoozedIn(state.view, target.key, '2026-06-18T09:00:00Z')
     }
 
-    return Promise.resolve(decoded(state.view))
+    return answer()
   })
   platform.setSecuritySortOrder.mockImplementation(() => {
     state.view = recentIn(state.view)
 
-    return Promise.resolve(decoded(state.view))
+    return answer()
   })
 
   return state
@@ -479,13 +494,13 @@ describe('App rendering, the Security tab', () => {
 
     expect(changed.cardMounts).toBe(0)
 
-    // A re-read that changed nothing: the inbox's update reads the cards again, and Go
-    // answers the same.
-    const reads = platform.securityCards.mock.calls.length
+    // A re-read that changed nothing: the inbox's update reads the cards again, only if they
+    // changed, and Go answers that they didn't.
+    const reads = platform.securityCardsIfChanged.mock.calls.length
     const unchanged = await measure(async () => {
       send('inbox:updated')
       await waitFor(() => {
-        expect(platform.securityCards.mock.calls.length).toBeGreaterThan(reads)
+        expect(platform.securityCardsIfChanged.mock.calls.length).toBeGreaterThan(reads)
       }, wait)
     })
 
@@ -623,5 +638,42 @@ describe('App rendering, the Security tab', () => {
       .map((step) => `${step}: ${String(steps[step].cards)} cards, at most ${String(most[step][column])}`)
 
     expect(over).toEqual([])
+  })
+
+  // The tab's own work on its data, apart from rendering, at four times the cards a large
+  // account has: decoding the view a read answers (the runtime's JSON.parse of the bound
+  // call's answer), keeping what didn't change of the view before (shareView), the
+  // toolbar's filter over the list, and its suggestions for a key. Each is what a web worker
+  // could take off the main thread, and each takes a few milliseconds, against a copy of the
+  // whole view to and from a worker each time (docs/performance/security-tab.md records the
+  // numbers and the decision). The bounds only catch a step grown out of all proportion.
+  it('times the tab’s own work on 2,000 cards', () => {
+    const large = securityViewOf(2000)
+    const text = JSON.stringify(large)
+    const time = (run: () => unknown) => {
+      const start = performance.now()
+
+      run()
+
+      return performance.now() - start
+    }
+
+    const parse = time(() => JSON.parse(text))
+    const before = JSON.parse(text) as SecurityView
+    const after = JSON.parse(text) as SecurityView
+    const share = time(() => shareView(before, after))
+    const filter = time(() => filterSecurity(sectionsOf(large, 'open'), 'severity:critical'))
+    const suggest = time(() => securitySuggestions(large.open, 'repo:', 5))
+
+    if (compiled) {
+      console.warn(
+        `Security tab's own work, 2,000 cards, ${(text.length / 1e6).toFixed(1)} MB of JSON (ms): parse ${parse.toFixed(1)}, ` +
+          `share ${share.toFixed(1)}, filter ${filter.toFixed(1)}, suggest ${suggest.toFixed(1)}`,
+      )
+    }
+
+    for (const ms of [parse, share, filter, suggest]) {
+      expect(ms).toBeLessThan(2000)
+    }
   })
 })

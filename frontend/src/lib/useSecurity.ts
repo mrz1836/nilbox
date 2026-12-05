@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
+import { logFailure } from './call'
 import { useOn } from './useOn'
 import { useQuery } from './useQuery'
 import {
   securityCards,
+  securityCardsIfChanged,
   securityRelated,
   securityStatus,
   type SecurityChipInfo,
@@ -37,14 +39,15 @@ export interface SecurityState {
 // after a sweep, a triage, or the switch. Its cards are read again too as the inbox, the
 // agent sessions, and Autopilot change, which decide what is happening about each alert
 // (a fix's session at work or done, its pull request in the inbox, a routine on it), as
-// the menu bar's Security group reads them again; that read asks GitHub nothing. While a
+// the menu bar's Security group reads them again; that read asks GitHub nothing, and Go
+// sends the cards again only when they changed (readCards). While a
 // sweep runs, it follows how far it has got (security:progress), from the status's progress
 // for a window opened meanwhile, as the Deps page follows a read of the clones. A
 // security:updated during a sweep (a triage, a change of the pinned repositories) keeps
 // where it stands; the status read after the one that follows the sweep says it ended.
 // Off, it reads nothing and holds nothing.
 export function useSecurity(on: boolean): SecurityState {
-  const cards = useQuery(() => securityCards(), [], { enabled: on, log: 'could not read the Security tab' })
+  const cards = useQuery(() => securityCards(), [], { enabled: on, log: cardsLog })
   const status = useQuery(() => securityStatus(), [], { enabled: on, log: 'could not read the Security tab’s sweep' })
   // heard is the last progress heard, numbered in the order heard, null before any.
   const [heard, setHeard] = useState<Heard | null>(null)
@@ -54,8 +57,30 @@ export function useSecurity(on: boolean): SecurityState {
     data: undefined,
     after: 0,
   })
+  // asked numbers the reads an event started, so the last one's answer alone is shown, and
+  // none a view taken since (setView) would undo.
+  const asked = useRef(0)
+  // readCards reads the cards again as an event asks: only if they changed since the view
+  // the tab holds, by its version, so an unchanged tab is neither sent nor drawn again, and
+  // nothing renders while the read is under way; a whole read while it holds none.
   const readCards = () => {
-    void cards.refetch()
+    const version = cards.data?.version ?? ''
+
+    if (version === '') {
+      void cards.refetch()
+
+      return
+    }
+
+    asked.current += 1
+
+    const n = asked.current
+
+    logFailure(securityCardsIfChanged(version), cardsLog, ({ view }) => {
+      if (view !== null && n === asked.current) {
+        cards.set(() => view)
+      }
+    })
   }
 
   if (status.data !== read.data) {
@@ -65,7 +90,7 @@ export function useSecurity(on: boolean): SecurityState {
   useOn(
     'security:updated',
     () => {
-      void cards.refetch()
+      readCards()
       void status.refetch()
     },
     on,
@@ -91,6 +116,7 @@ export function useSecurity(on: boolean): SecurityState {
     progress: live,
     error: cards.error,
     setView: (view) => {
+      asked.current += 1
       cards.set(() => view)
     },
     setStatus: (next) => {
@@ -102,6 +128,9 @@ export function useSecurity(on: boolean): SecurityState {
     },
   }
 }
+
+// cardsLog is what a read of the cards that failed is logged under.
+const cardsLog = 'could not read the Security tab'
 
 // Heard is a progress heard, and its number in the order heard.
 interface Heard {

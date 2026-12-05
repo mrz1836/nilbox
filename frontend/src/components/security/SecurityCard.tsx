@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { memo, useId, useState } from 'react'
 
 import { attempt } from '../../lib/call'
 
@@ -22,7 +22,7 @@ import {
 } from '../../lib/security'
 import { useRowWork } from '../../lib/rowWork'
 import { fixable } from '../../lib/securityFix'
-import { cardSessions } from '../../lib/securitySessions'
+import { cardSessions, noSessionsById, type SessionsById } from '../../lib/securitySessions'
 import { cardSession, endedShownMs, sinceWhen } from '../../lib/sessions'
 import { formatAge } from '../../lib/time'
 import { useNowAs } from '../../lib/useNow'
@@ -682,6 +682,10 @@ export interface SecurityCardViewProps {
   // heading is the section's heading the card shows under in the Repo and Org orders, its
   // repository or its owner, which its rows don't say again.
   heading?: string
+  // sessions are the window's agent sessions the card and its rows name, by ID
+  // (cardSessionsById), where they find theirs for the inbox's session tag and panel: none
+  // without it.
+  sessions?: SessionsById
 }
 
 // guideOf is the data-guide mark of a card's row at index i: rows on its first, blast on
@@ -711,7 +715,14 @@ function guideOf(card: SecurityCard, i: number): string | undefined {
 // unfolding into its drawer, and, on a Go
 // advisory's card, what its clones without an alert said (its blast radius). Never the
 // secret itself.
-export function SecurityCardView({
+//
+// It is memo's, as an inbox row is (ItemRow): the React Compiler keeps a component's own
+// output for unchanged props, but not the element a list hands each card, so without memo
+// every card of the tab renders again whenever the tab does, as each read, each sweep's
+// progress, and each toast make it. Its props stay the same while its data does: its card
+// (shared across reads, securityShare.ts), the tab's actions (SecurityActions), and its
+// sessions (cardSessionsById).
+export const SecurityCardView = memo(function SecurityCardView({
   card,
   tab,
   actions,
@@ -719,6 +730,7 @@ export function SecurityCardView({
   highlighted = false,
   guided = false,
   heading = '',
+  sessions: known = noSessionsById,
 }: SecurityCardViewProps) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
   const edge = cardEdge(card, tab)
@@ -743,7 +755,7 @@ export function SecurityCardView({
   const aside = setAsideTag(card)
   const asideKnown = tab === 'snoozed' ? aside.snoozedUntil !== '' : aside.dismissedAt !== ''
   const line = cardLine(card, tab === 'open' && card.rows.length > 1 ? cardLead(card)?.state : undefined)
-  const sessions = cardSessions(card, actions.sessions)
+  const sessions = cardSessions(card, known)
   // pillSession is the session the card's agent slot shows as its pill, which no row's tag
   // shows again; cardMove what the card's next move opens, which no drawer offers again.
   const pillSession = useNowAs((now) => cardSession(sessions, now)?.id ?? '')
@@ -942,10 +954,9 @@ export function SecurityCardView({
                 pillSession={pillSession}
                 heading={heading}
                 open={open.has(repo)}
-                onToggle={() => {
-                  toggle(repo)
-                }}
+                onToggle={toggle}
                 actions={actions}
+                sessions={known}
               />
             )
           })}
@@ -960,7 +971,7 @@ export function SecurityCardView({
       </div>
     </li>
   )
-}
+})
 
 // openPullWith opens a related pull request: the review sheet through onShowItem while the
 // inbox holds it, else its page on GitHub.

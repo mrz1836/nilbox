@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import { dependabotInboxWords, type SecurityTab } from '../../lib/security'
-import { noSessionsById, sessionsById } from '../../lib/securitySessions'
+import { noSessionsById, sessionsById, type SessionsById } from '../../lib/securitySessions'
 import type { SecurityCard, SecurityContext, SecurityPull, SecurityRow } from '../../platform'
 import { isoAgo, renderAt } from '../../test/clock'
 import {
@@ -57,7 +57,6 @@ function rowIn(name: string, context: SecurityContext, overrides: Partial<Securi
 function actions(overrides: Partial<SecurityActions> = {}): SecurityActions {
   return {
     agents: agents(),
-    sessions: noSessionsById,
     snoozeDays: 3,
     onSnoozeSettings: vi.fn(),
     onCopyLink: vi.fn(),
@@ -72,10 +71,17 @@ function actions(overrides: Partial<SecurityActions> = {}): SecurityActions {
   }
 }
 
-function showCard(card: SecurityCard, act = actions(), tab: SecurityTab = 'open', perRepo = false) {
+// showCard draws card in tab with act, and with the window's sessions it names.
+function showCard(
+  card: SecurityCard,
+  act = actions(),
+  tab: SecurityTab = 'open',
+  perRepo = false,
+  sessions: SessionsById = noSessionsById,
+) {
   renderAt(
     <ul>
-      <SecurityCardView card={card} tab={tab} actions={act} perRepo={perRepo} />
+      <SecurityCardView card={card} tab={tab} actions={act} perRepo={perRepo} sessions={sessions} />
     </ul>,
   )
 
@@ -210,7 +216,7 @@ describe('SecurityCardView', () => {
     })
     const { unmount } = renderAt(
       <ul>
-        <SecurityCardView card={card} tab="open" actions={actions({ sessions: sessionsById([idle]) })} />
+        <SecurityCardView card={card} tab="open" actions={actions()} sessions={sessionsById([idle])} />
       </ul>,
     )
 
@@ -227,7 +233,7 @@ describe('SecurityCardView', () => {
     const ended = { ...idle, state: 'ended' as const, endedAt: isoAgo({ m: 1 }), canFocus: false }
     renderAt(
       <ul>
-        <SecurityCardView card={card} tab="open" actions={actions({ sessions: sessionsById([ended]) })} />
+        <SecurityCardView card={card} tab="open" actions={actions()} sessions={sessionsById([ended])} />
       </ul>,
     )
 
@@ -248,7 +254,10 @@ describe('SecurityCardView', () => {
         states: [{ state: 'fix-open', count: 1 }],
         toDo: 0,
       }),
-      actions({ sessions: sessionsById([idle]) }),
+      actions(),
+      'open',
+      false,
+      sessionsById([idle]),
     )
 
     await userEvent.click(screen.getByRole('button', { name: /Claude’s done/ }))
@@ -270,7 +279,10 @@ describe('SecurityCardView', () => {
         states: [{ state: 'fixing', count: 1 }],
         toDo: 0,
       }),
-      actions({ sessions: sessionsById([asks]) }),
+      actions(),
+      'open',
+      false,
+      sessionsById([asks]),
     )
 
     const pill = screen.getByRole('button', { name: /^Claude session: needs approval/ })

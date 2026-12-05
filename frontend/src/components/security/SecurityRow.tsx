@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { createContext, memo, use, useId, useState, type ReactNode } from 'react'
 
 import { counted } from '../../lib/format'
 import {
@@ -78,15 +78,19 @@ import { SeverityChip, StateTag, ValidityChip } from './parts'
 // SecurityActions are what a card and its rows do: the user's triage (snooze, dismiss,
 // bring back), of a card, of alerts, or of a whole repository, each confirmed by the tab's
 // toast with an Undo; opening a related pull request; cloning a pinned repository with no
-// clone; the Fix dialog, whose button doesn't show while onFix is undefined; and Fix checks
-// on a Dependabot pull request whose checks fail. While samples stand in for the user's
-// alerts, nothing acts on their repositories: no Clone it and no Fix checks, and the Fix
-// dialog shows what a fix offers and launches nothing.
+// clone; and the Fix dialog, whose button doesn't show while onFix is undefined. While
+// samples stand in for the user's alerts, nothing acts on their repositories: no Clone it
+// and no Fix checks (FixChecksContext), and the Fix dialog shows what a fix offers and
+// launches nothing.
+//
+// The tab hands every card one SecurityActions, made again only when what rarely changes
+// does (the agents, the snooze length, the clone root, samples, the prompts a Fix… is
+// named for, and the pinned and muted repositories), so a card renders again for its own
+// changes alone; its functions are made once and act on what the tab holds when they run.
+// What changes often reaches the cards apart: each card's sessions as its own prop
+// (cardSessionsById), and Fix checks through FixChecksContext.
 export interface SecurityActions {
   agents: readonly AgentInfo[]
-  // sessions are the window's agent sessions by ID, the list the inbox's cards follow,
-  // where a card and its rows find their sessions for the inbox's session tag and panel.
-  sessions: SessionsById
   snoozeDays: number
   // onSnoozeSettings opens the snooze settings, from a snooze's menu, as an inbox card's
   // does.
@@ -129,10 +133,16 @@ export interface SecurityActions {
   // rules are what a card's menu pins and mutes its repositories with (Pin or mute
   // repository, the inbox's); without them it offers none.
   rules?: RepoRuleActions | undefined
-  // fixChecks is the inbox's Fix checks launch for a Dependabot pull request whose checks
-  // fail, null when the inbox doesn't hold it; undefined offers none, as for samples.
-  fixChecks?: ((pull: SecurityPull) => ReactNode) | undefined
 }
+
+// FixChecks is the inbox's Fix checks launch for a Dependabot pull request whose checks
+// fail, null when the inbox doesn't hold it.
+export type FixChecks = (pull: SecurityPull) => ReactNode
+
+// FixChecksContext is Fix checks as the tab offers it on rows whose Dependabot pull request
+// fails its checks (RowMoves), or undefined for none, as for samples: a context, since it
+// changes with every change of the inbox and the sessions, which only those rows read.
+export const FixChecksContext = createContext<FixChecks | undefined>(undefined)
 
 // failingPull is the row's Dependabot pull request whose checks fail, which the inbox
 // holds, for Fix checks on it; null for none.
@@ -312,11 +322,19 @@ export function RepoTriage({ repoKey, repo, tab, aside, actions, labelled = fals
     )
   }
 
-  const name = repoTriageName(repo, actions.repoAlerts?.(repoKey) ?? 0)
-  const snooze = snoozeOf(targets, name, actions)
+  // named is what the toast names: the repository, and its alerts counted as the click finds
+  // them in Open, which a heading or a drawer drawn before the last read may not show.
+  const named = () => repoTriageName(repo, actions.repoAlerts?.(repoKey) ?? 0)
+  const snooze: SnoozeChoice = {
+    snoozeDays: actions.snoozeDays,
+    onSnooze: (days) => {
+      actions.onSnooze(targets, named(), days)
+    },
+    onChangeDefault: actions.onSnoozeSettings,
+  }
   const dismissAll = `Dismiss ${every}, now and later. GitHub never hears, so they stay open there`
   const dismiss = () => {
-    actions.onDismiss(targets, name)
+    actions.onDismiss(targets, named())
   }
 
   if (labelled) {
@@ -717,8 +735,13 @@ export interface SecurityRowLineProps {
   // cardMove is what its card's next move does for it already, on a card of one row.
   cardMove: CardMove
   open: boolean
-  onToggle: () => void
+  // onToggle unfolds or folds the row's drawer, by its repository: its card's, which every
+  // row shares, so a row whose card renders keeps its props.
+  onToggle: (repo: string) => void
   actions: SecurityActions
+  // sessions are the window's sessions its card's rows name (cardSessionsById), where the
+  // row finds its own.
+  sessions: SessionsById
   // guide marks the row for How to read's marker (data-guide), on its sample card alone.
   guide?: string | undefined
   // pillSession is the session its card's agent slot shows as its pill, by its ID, which
@@ -790,18 +813,21 @@ function RowMoves({
   actions: SecurityActions
 }) {
   const repo = repoName(row)
-  const failing = tab === 'open' && actions.fixChecks !== undefined ? failingPull(row) : null
+  const failing = tab === 'open' ? failingPull(row) : null
+  // Fix checks is read only by a row whose checks fail, so a change of it, as each change of
+  // the inbox and the sessions makes, renders those rows alone.
+  const fixChecks = failing === null ? undefined : use(FixChecksContext)
   const clone = !row.cloned && !open && !actions.samples
 
-  if (failing === null && !clone) {
+  if ((failing === null || fixChecks === undefined) && !clone) {
     return null
   }
 
   return (
     <span data-row-controls className="inline-flex min-w-0 items-center gap-1.5">
-      {failing !== null && (
+      {failing !== null && fixChecks !== undefined && (
         <span data-fix-checks className="inline-flex shrink-0 flex-col items-start">
-          {actions.fixChecks?.(failing)}
+          {fixChecks(failing)}
         </span>
       )}
       {clone && <CloneIt repo={repo} actions={actions} />}
@@ -861,7 +887,14 @@ function RowFix({ card, row, actions }: { card: SecurityCard; row: SecurityRow; 
 // → and ← unfold and fold it and ↑ ↓ move between rows. A click anywhere on the row unfolds
 // or folds it, as the Worktrees view's rows do, but on a control in it, after a drag across
 // its text, or as it closes a menu; the keyboard reaches the same through the chevron.
-export function SecurityRowLine({
+//
+// It is memo's, as an inbox row is (ItemRow): the React Compiler keeps a component's own
+// output for unchanged props, but not the element a list hands each row, so without memo
+// every row of every card renders again whenever its card does. Its props stay the same
+// while the row's data does: its card and row (shared across reads, securityShare.ts), the
+// tab's actions, which change only with what rarely does, its card's toggle, and its card's
+// sessions.
+export const SecurityRowLine = memo(function SecurityRowLine({
   card,
   row,
   tab,
@@ -869,6 +902,7 @@ export function SecurityRowLine({
   open,
   onToggle,
   actions,
+  sessions: known,
   guide,
   pillSession = '',
   heading = '',
@@ -880,11 +914,14 @@ export function SecurityRowLine({
   // noAlert reports a row the clones alone raise where GitHub shows no alert at all, whose
   // state says something else: one to do, or that may already be fixed, says so itself.
   const noAlert = row.blast !== null && !['behind', 'maybe-fixed', 'todo'].includes(row.state)
-  const toggle = useRowToggle(open, onToggle, 'data-security-toggle')
+  const onToggleRow = () => {
+    onToggle(repo)
+  }
+  const toggle = useRowToggle(open, onToggleRow, 'data-security-toggle')
   // many reports a card of more than one row, whose rows each say what its card can't say
   // for all of them: their own state, session, and age.
   const many = card.rows.length > 1
-  const sessions = many ? rowSessions(row, actions.sessions).filter((s) => s.id !== pillSession) : []
+  const sessions = many ? rowSessions(row, known).filter((s) => s.id !== pillSession) : []
   // named says how much of its repository the row names: none under its own heading, its
   // name alone under its owner's.
   const named =
@@ -974,7 +1011,7 @@ export function SecurityRowLine({
                 aria-expanded={open}
                 aria-controls={open ? drawerId : undefined}
                 aria-label={`${open ? 'Fold' : 'Unfold'} ${repo}`}
-                onClick={onToggle}
+                onClick={onToggleRow}
                 onKeyDown={toggle.onChevronKeyDown}
                 className={smallIconButtonClass}
               >
@@ -987,4 +1024,4 @@ export function SecurityRowLine({
       {open && <Drawer id={drawerId} card={card} row={row} tab={tab} cardMove={cardMove} actions={actions} />}
     </li>
   )
-}
+})

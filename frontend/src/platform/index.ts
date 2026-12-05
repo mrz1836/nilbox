@@ -1162,7 +1162,8 @@ export const {
 } = narrow(prompts.Service)
 
 // The Security tab's alerts as it shows them, read from what its sweeps stored and empty
-// while it is off, which the prompt editor previews a prompt for security alerts with too;
+// while it is off, which the prompt editor previews a prompt for security alerts with too,
+// and read again only if they changed since a version the window holds (CardsIfChanged);
 // the sweep's status, and Check now, which sweeps at once; Refresh, which reads one card's
 // alerts again on its repositories alone, returning the view; the user's own triage, on this
 // Mac alone, each returning the view; the order kept across launches, returning the view in
@@ -1170,6 +1171,7 @@ export const {
 // requests that relate to an alert, for their chip. None writes to GitHub.
 export const {
   Cards: securityCards,
+  CardsIfChanged: securityCardsIfChanged,
   Status: securityStatus,
   CheckNow: checkSecurityNow,
   Refresh: refreshSecurityCard,

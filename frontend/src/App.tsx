@@ -5,6 +5,7 @@ import {
   useDeferredValue,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useReducer,
   useRef,
   useState,
@@ -124,6 +125,7 @@ import {
   type AppNotification,
   type AutopilotTarget,
   type GitHubBulkDone,
+  type SecurityCard,
   type SecurityChipInfo,
   type SecurityPull,
   type SecurityView,
@@ -154,6 +156,10 @@ const SecurityView = lazy(() => import('./components/security/SecurityView'))
 // noAgentSessions is the Security tab's sessions before the list loads, shared so it stays
 // the same array.
 const noAgentSessions: readonly AgentSession[] = []
+
+// noSecurityCards is the Security tab's list before it is read, shared so it stays the
+// same array.
+const noSecurityCards: readonly SecurityCard[] = []
 // The first-run setup loads only when it shows, so a window opening on the inbox never
 // pays for it.
 const SetupView = lazy(() => import('./components/setup/SetupView'))
@@ -912,17 +918,25 @@ export function App() {
     go({ type: 'show', view: 'security' })
   }
 
+  // opening is openSecurity as the window last drew it, which a chip's click calls.
+  const opening = useRef(openSecurity)
+
+  useLayoutEffect(() => {
+    opening.current = openSecurity
+  })
+
   // openSecurityChip opens a pull request's security chip: its card in the Security tab,
-  // or, once every alert of it closed, the alert's page on GitHub.
-  const openSecurityChip = (chip: SecurityChipInfo) => {
+  // or, once every alert of it closed, the alert's page on GitHub. It is made once, so the
+  // inbox's chips, which take it, keep their props while the tab reads and sweeps.
+  const [openSecurityChip] = useState(() => (chip: SecurityChipInfo) => {
     if (chip.cardKey === '') {
       openExternal(chip.url)
 
       return
     }
 
-    openSecurity(chip.cardKey, chip.url)
-  }
+    opening.current(chip.cardKey, chip.url)
+  })
 
   // openRun opens Scripts → Runs with a run in its panel, as a failed run's notification
   // asks, once the run with that id says it started when the notification says: the history
@@ -1448,6 +1462,18 @@ export function App() {
   const wtRepos = sweeps.snapshot?.repos ?? []
   const wtOptions = { agentName: (id: AgentID) => agentName(config.agents, id) }
 
+  // securityMatches is how many cards of the Security tab's list the toolbar's filter
+  // keeps, and securitySuggest what it suggests, worked out here, where they are kept until
+  // the view, its list, or the query changes: a filter of hundreds of cards, not one for
+  // every render of the window.
+  const securityShown = security.view
+  const securityMatches =
+    securityShown === null
+      ? null
+      : (filterSecurity(sectionsOf(securityShown, securityTab), securityQuery)?.matches ?? null)
+  const securityList = securityShown === null ? noSecurityCards : listOf(securityShown, securityTab)
+  const securitySuggest = (src: string, caret: number) => securitySuggestions(securityList, src, caret)
+
   // searchFor is the toolbar's field on a page that has one: its query, what it counts,
   // and what it suggests.
   const searchFor = (page: SearchView): SearchFieldProps => {
@@ -1504,17 +1530,8 @@ export function App() {
           suggest: (src, caret) => githubNotificationSuggestions(threads, src, caret),
         }
       }
-      case 'security': {
-        const shown = security.view
-
-        return {
-          ...base,
-          spec: securitySpec,
-          matches:
-            shown === null ? null : (filterSecurity(sectionsOf(shown, securityTab), securityQuery)?.matches ?? null),
-          suggest: (src, caret) => securitySuggestions(shown === null ? [] : listOf(shown, securityTab), src, caret),
-        }
-      }
+      case 'security':
+        return { ...base, spec: securitySpec, matches: securityMatches, suggest: securitySuggest }
       case 'settings':
         return {
           ...base,

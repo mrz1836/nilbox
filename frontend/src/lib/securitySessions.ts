@@ -12,6 +12,7 @@ import type {
   SecuritySession,
   SessionState,
 } from '../platform'
+import { same } from './share'
 
 // sessionsById are the window's sessions by their IDs.
 export type SessionsById = ReadonlyMap<string, AgentSession>
@@ -124,4 +125,45 @@ export function rowSessions(row: SecurityRow, known: SessionsById): AgentSession
 // cardSessions are a card's sessions, newest first: every row's.
 export function cardSessions(card: SecurityCard, known: SessionsById): AgentSession[] {
   return sessionsFor([...card.sessions, ...card.rows.flatMap(contextsOf)], known)
+}
+
+// keptSessions holds, by card, the sessions cardSessionsById last gave it, which it gives
+// again while they hold the same data.
+const keptSessions = new WeakMap<SecurityCard, SessionsById>()
+
+// cardSessionsById are the sessions of known that a card or its rows name, by ID: what the
+// card and its rows find theirs in (cardSessions, rowSessions), as they would in known. The
+// same map comes back while those sessions hold the same data, however often the window's
+// list is read again, so a card whose sessions didn't change keeps its props and renders
+// nothing again; noSessionsById for a card that names none known.
+export function cardSessionsById(card: SecurityCard, known: SessionsById): SessionsById {
+  const named = new Map<string, AgentSession>()
+
+  for (const ctx of [...card.sessions, ...card.rows.flatMap(contextsOf)]) {
+    const session = known.get(ctx.id)
+
+    if (session !== undefined) {
+      named.set(ctx.id, session)
+    }
+  }
+
+  if (named.size === 0) {
+    return noSessionsById
+  }
+
+  const was = keptSessions.get(card)
+
+  if (was !== undefined && sameSessions(was, named)) {
+    return was
+  }
+
+  keptSessions.set(card, named)
+
+  return named
+}
+
+// sameSessions reports whether two maps of sessions hold the same IDs, each with the same
+// data.
+function sameSessions(a: SessionsById, b: SessionsById): boolean {
+  return a.size === b.size && [...a].every(([id, s]) => same(s, b.get(id)))
 }

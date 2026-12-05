@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { agentSession, securityCard, securityRow, securitySession } from '../test/fixtures'
 import {
   cardSessions,
+  cardSessionsById,
   contextSession,
   noSessionsById,
   rowSessions,
@@ -70,5 +71,31 @@ describe('the Security tab’s sessions', () => {
     expect(
       cardSessions(securityCard({ rows: [row, other], sessions: [older, newer] }), noSessionsById).map((s) => s.id),
     ).toEqual(['new', 'pr', 'old'])
+  })
+
+  it('hands a card the sessions it names, the same map while they hold the same data', () => {
+    const fix = securitySession({ id: 'fix' })
+    const onPull = securitySession({ id: 'pull' })
+    const card = securityCard({
+      sessions: [fix],
+      rows: [securityRow({ name: 'api', context: { ...securityRow().context, session: onPull } })],
+    })
+    const known = (state: 'idle' | 'working') =>
+      sessionsById([
+        agentSession({ id: 'fix', state }),
+        agentSession({ id: 'pull', state: 'idle' }),
+        agentSession({ id: 'elsewhere' }),
+      ])
+
+    const first = cardSessionsById(card, known('idle'))
+    expect([...first.keys()]).toEqual(['fix', 'pull'])
+    expect(cardSessionsById(card, known('idle')), 'the list read again, its sessions the same').toBe(first)
+
+    const changed = cardSessionsById(card, known('working'))
+    expect(changed).not.toBe(first)
+    expect(changed.get('fix')?.state).toBe('working')
+
+    expect(cardSessionsById(securityCard(), known('idle')), 'a card that names none').toBe(noSessionsById)
+    expect(cardSessionsById(card, noSessionsById), 'nor any the window knows').toBe(noSessionsById)
   })
 })
