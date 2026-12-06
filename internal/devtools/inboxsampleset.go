@@ -192,7 +192,7 @@ func (it *inboxItem) mergeState(checks string) string {
 		return "DRAFT"
 	case it.behind:
 		return "BEHIND"
-	case decision == "REVIEW_REQUIRED" || decision == "CHANGES_REQUESTED" || checks == "PENDING":
+	case decision == reviewRequired || decision == "CHANGES_REQUESTED" || checks == "PENDING":
 		return "BLOCKED"
 	case checks == "FAILURE":
 		return "UNSTABLE"

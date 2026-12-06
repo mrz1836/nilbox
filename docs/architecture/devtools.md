@@ -146,7 +146,24 @@ raised on one to six repositories (some with Dependabot's pull request running, 
 or merged, some it couldn't update, some on development dependencies, and the Go ones' clones,
 with no alert of theirs, raising blast-radius rows, some behind GitHub), two in ten code scanning
 alerts of a dozen rules, one in ten a leaked secret, a few fixes with their sessions, and bumps in
-the inbox. Its repositories are named apart from the curated ones, and its numbers, branches, and
+the inbox; every alert raised within the last 60 days, and a manifest of a folder's beside the
+root's for npm, Python, and Maven. From 100 alerts on, one block of fix units for every 500
+(`fleetunits.go`, at least one) takes the place of some of those, on two repositories of the
+fleet: lodash with six advisories in `web/package.json` (Dependabot's one pull request for them
+failing) and three of them again in `tools/package.json` as a development dependency; a Python
+package in two requirements files, patched in `1.0.post1`, which SemVer can't read; a Go module
+with three advisories in the root `go.mod` and one in `tools/go.mod`, both required by its clone;
+a Maven package in two `pom.xml` files; an npm package no version fixes; and two rules found at
+eight and five places across files. Its history (`fleethistory.go`) is one alert closed for
+every ten open, 300 at most, on the fleet's first eight repositories: npm, Python, and Maven
+advisories' (never a Go one's, which the blast radius reads), code scanning alerts, and revoked
+secrets, each raised within 60 days and closed on one of the last 29 days, none in the last. The
+app stamps a close when a read no longer lists the alert, so the history is played back, not
+written: as the samples go in, before they stand in, a `secalerts.Service` of the samples' own
+over their database, on a clock set to each read's time, reads those repositories 30 and a half
+days back and then once on each closing day, each read listing what is still open, so each alert
+is stored closed on its day (`replayHistory`, under a second and a half at any size). Its
+repositories are named apart from the curated ones, and its numbers, branches, and
 session IDs never repeat. Samples in already are swapped straight for new ones, never through the
 user's own source, which would wake a sweep of it: the new go into the database file the last
 aren't in (`security-samples.db`, `security-samples-next.db`), and the last close once the new

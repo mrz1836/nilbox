@@ -87,7 +87,10 @@ and says so; the launcher refuses a clone of one, and a fix of a sample alert, a
 With `alerts=2000`, a fleet joins the curated set, to that many open in all (the curated 16
 among them), over `repos=` more repositories (one for every five alerts without it): Dependabot
 advisories on one to six repositories each, code scanning rules gathering many rows, secrets,
-Go advisories whose blast radius reaches more clones, fixes, sessions, and bumps; samples in
+Go advisories whose blast radius reaches more clones, fixes, sessions, and bumps, from 100 alerts
+on blocks of a repository's fixes (lodash with six advisories in `web/package.json` and again in
+`tools/package.json`, among others), every alert raised within the last 60 days, and one in ten
+more closed over the last 30, for a trend; samples in
 already are swapped straight for the new ones, never through your own.
 
 **Sample mode.** `magex app:fresh inbox=300 alerts=500` (or `app:dev fresh=true` with the same)

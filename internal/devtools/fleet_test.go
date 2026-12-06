@@ -3,12 +3,14 @@ package devtools_test
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/mrz1836/nilbox/internal/devtools"
 	"github.com/mrz1836/nilbox/internal/secalerts"
+	"github.com/mrz1836/nilbox/internal/testutil"
 )
 
 func TestTheSampleFleetHoldsTheAlertsAskedFor(t *testing.T) {
@@ -46,6 +48,36 @@ func TestTheSampleFleetHoldsTheAlertsAskedFor(t *testing.T) {
 	}
 
 	assert.Empty(t, r.notices.all(), "the samples raise no banner")
+}
+
+func TestTheSampleFleetStoresAMonthOfClosings(t *testing.T) {
+	t.Parallel()
+
+	r := newSamplesRig(t)
+
+	st, err := r.samples.Set(t.Context(), true, devtools.SampleSize{Alerts: 500})
+	require.NoError(t, err)
+	assert.Equal(t, 500, st.Open, "the closed ones count for nothing open")
+	assert.Zero(t, r.gh.calls.Load(), "no request to GitHub")
+
+	db := testutil.DBAt(t, filepath.Join(r.dir, "security-samples.db"))
+	now, day := samplesNow(), 24*time.Hour
+	count := func(query string, args ...any) int {
+		return testutil.Column[int](t, db, query, args...)[0]
+	}
+
+	assert.Equal(t, 48, count(`SELECT COUNT(*) FROM security_alerts
+		WHERE state = 'closed' AND closed_at > ? AND closed_at < ?`, now.Add(-30*day), now.Add(-day)),
+		"the history's, one for every ten open, closed over the last 30 days")
+	assert.Equal(t, 29, count(`SELECT COUNT(DISTINCT substr(closed_at, 1, 10)) FROM security_alerts
+		WHERE state = 'closed' AND closed_at < ?`, now.Add(-day)), "on every day but the last")
+	assert.Equal(t, 1, count(`SELECT COUNT(*) FROM security_alerts WHERE state = 'closed' AND closed_at >= ?`, now.Add(-day)),
+		"and the curated alert only the first read lists, closed as they go in")
+
+	assert.Zero(t, count(`SELECT COUNT(*) FROM security_alerts WHERE created_at < ?`, now.Add(-60*day)))
+	assert.GreaterOrEqual(t, count(`SELECT COUNT(DISTINCT substr(created_at, 1, 10)) FROM security_alerts`), 55,
+		"raised over the last 60 days")
+	assert.Empty(t, r.notices.all(), "the history raises no banner")
 }
 
 func TestSamplesPutInAgainSwapStraightForTheNewOnes(t *testing.T) {

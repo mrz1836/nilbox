@@ -3,6 +3,7 @@ package devtools
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -22,9 +23,14 @@ import (
 // secret, each a card of its own. The Go advisories reach clones with no alert of theirs,
 // so their blast radius raises rows too, some on clones behind GitHub; a few advisories
 // have a fix launched, with its session at work; and some of Dependabot's pull requests are
-// in the inbox, so the related chips have pull requests to read. Every repository, alert,
-// pull request, fix, and session is worked out from its index, so one size always gives the
-// same fleet, and every time is counted back from when the samples go in.
+// in the inbox, so the related chips have pull requests to read. Beside them, blocks of fix
+// units (fleetunits.go): a package with several advisories in one manifest, one package in
+// two manifests of a repository, and rules found at many places across files. Every alert
+// was raised within the last 60 days, and a history of alerts closed over the last 30
+// (fleethistory.go) is played back as the samples go in, so a trend has its openings and its
+// closings. Every repository, alert, pull request, fix, and session is worked out from its
+// index, so one size always gives the same fleet, and every time is counted back from when
+// the samples go in.
 
 // curatedOpen is how many alerts the curated set holds open once swept twice.
 const curatedOpen = CuratedSampleAlerts
@@ -38,6 +44,15 @@ const (
 	fleetPullBase       = 500
 	fleetFixPullBase    = 900
 )
+
+// fleetRaisedHours is how many hours back the fleet's alerts were raised at most: 60 days.
+const fleetRaisedHours = 60 * 24
+
+// raisedAgo is how long before the samples go in the fleet's alert n of a kind was raised:
+// an hour to 60 days, spread by n.
+func raisedAgo(n int) time.Duration {
+	return time.Duration(1+n%(fleetRaisedHours-1)) * time.Hour
+}
 
 // fleetSize is the size of the fleet a SampleSize asks for: its alerts, and the repositories
 // they spread over.
@@ -122,12 +137,14 @@ func fleetBehind(i int) bool {
 	return i%6 == 3
 }
 
-// fleet is what addFleet builds up: each repository's Dependabot alerts and Go
-// requirements, and the next number of each kind of alert and pull request on it.
+// fleet is what addFleet builds up: each repository's Dependabot alerts, its root go.mod's
+// requirements and its other go.mod files, and the next number of each kind of alert and
+// pull request on it.
 type fleet struct {
 	size       fleetSize
 	dependabot map[int][]github.DependabotAlert
 	requires   map[int][]secalerts.GoRequirement
+	modules    map[int][]secalerts.GoModule
 	numbers    map[string]int
 }
 
@@ -150,8 +167,30 @@ func (f *fleet) require(i int, module, version string) {
 	f.requires[i] = append(f.requires[i], req(module, version))
 }
 
+// requireIn has the fleet's repository i's clone require module at version, once, in the
+// go.mod at path: its root one, or another of its own.
+func (f *fleet) requireIn(i int, path, module, version string) {
+	if path == "go.mod" {
+		f.require(i, module, version)
+
+		return
+	}
+
+	at := slices.IndexFunc(f.modules[i], func(m secalerts.GoModule) bool { return m.Path == path })
+	if at < 0 {
+		f.modules[i] = append(f.modules[i], secalerts.GoModule{Path: path, Read: true})
+		at = len(f.modules[i]) - 1
+	}
+
+	mod := &f.modules[i][at]
+	if !slices.ContainsFunc(mod.Requires, func(r secalerts.GoRequirement) bool { return r.Module == module }) {
+		mod.Requires = append(mod.Requires, req(module, version))
+	}
+}
+
 // addFleet adds the fleet size asks for beyond the curated set, the fixes' worktrees under
-// dir.
+// dir: its blocks of fix units first, taken from its Dependabot and code scanning alerts,
+// then the rest, and its history.
 func (s *sampleSet) addFleet(size SampleSize, dir string) {
 	fs := fleetOf(size)
 	if fs.alerts == 0 {
@@ -160,18 +199,26 @@ func (s *sampleSet) addFleet(size SampleSize, dir string) {
 
 	f := &fleet{
 		size: fs, dependabot: map[int][]github.DependabotAlert{}, requires: map[int][]secalerts.GoRequirement{},
-		numbers: map[string]int{},
+		modules: map[int][]secalerts.GoModule{}, numbers: map[string]int{},
 	}
 	dependabot, code, secrets := fs.kinds()
+
+	for block := range fleetUnitBlocks(fs) {
+		s.addFleetUnits(f, block)
+
+		dependabot, code = dependabot-unitDependabot, code-unitCode
+	}
 
 	s.addFleetAdvisories(f, dependabot, dir)
 	s.addFleetCode(f, code)
 	s.addFleetSecrets(f, secrets)
+	s.addFleetHistory(f)
 	s.addFleetRepos(f)
 }
 
-// addFleetRepos lists each of the fleet's repositories: cloned, with its Go requirements, or
-// pinned without a clone, and with its Dependabot alerts, none for a repository without.
+// addFleetRepos lists each of the fleet's repositories: cloned, with its go.mod files'
+// requirements, or pinned without a clone, and with its Dependabot alerts, none for a
+// repository without.
 func (s *sampleSet) addFleetRepos(f *fleet) {
 	for i := range f.size.repos {
 		r := fleetRepo(i)
@@ -191,11 +238,13 @@ func (s *sampleSet) addFleetRepos(f *fleet) {
 
 		s.clones = append(s.clones, r)
 
-		if len(f.requires[i]) == 0 {
+		if len(f.requires[i]) == 0 && len(f.modules[i]) == 0 {
 			continue
 		}
 
 		clone := sampleGoClone(r, f.requires[i]...)
+		clone.Modules = append(clone.Modules, f.modules[i]...)
+
 		if fleetBehind(i) {
 			clone = behind(clone)
 		}
@@ -279,9 +328,9 @@ func hasAdvisory(alerts []github.DependabotAlert, ghsa string) bool {
 // requests are in the inbox.
 func (s *sampleSet) fleetAlert(f *fleet, i, a, j int, adv fleetAdvisory) github.DependabotAlert {
 	r := fleetRepo(i)
-	alert := s.advisory(r, f.next("dependabot", i, fleetDependabotBase), time.Duration(1+(a*37+j*11)%2000)*time.Hour,
+	alert := s.advisory(r, f.next("dependabot", i, fleetDependabotBase), raisedAgo(a*37+j*11),
 		adv.ghsa, adv.severity, adv.pkg, adv.ecosystem, adv.summary, adv.vulnerable, adv.patched, adv.requires)
-	alert.ManifestPath = adv.manifest
+	alert.ManifestPath = adv.manifestOn(i)
 
 	if (a+j)%7 == 3 {
 		alert.Scope = "DEVELOPMENT"
@@ -307,7 +356,7 @@ func (s *sampleSet) fleetAlert(f *fleet, i, a, j int, adv fleetAdvisory) github.
 			s.pulls = append(s.pulls, secalerts.InboxPull{
 				Repo: r, Number: pull.Number, Title: "Bump " + adv.pkg + " from " + adv.from + " to " + adv.patched,
 				URL: "https://github.com/" + r.String() + "/pull/" + strconv.Itoa(pull.Number), Branch: pull.HeadRef,
-				Checks: pull.Checks, Review: "REVIEW_REQUIRED",
+				Checks: pull.Checks, Review: reviewRequired,
 			})
 		}
 	case 1:
@@ -335,7 +384,7 @@ func (s *sampleSet) addFleetBump(f *fleet, i, n int, adv fleetAdvisory) {
 	s.pulls = append(s.pulls, secalerts.InboxPull{
 		Repo: r, Number: number, Title: "Bump " + adv.pkg + " from " + adv.from + " to " + adv.patched,
 		URL: "https://github.com/" + r.String() + "/pull/" + strconv.Itoa(number), Branch: "deps-" + strconv.Itoa(number),
-		Checks: fleetChecks(n), Review: "REVIEW_REQUIRED",
+		Checks: fleetChecks(n), Review: reviewRequired,
 	})
 }
 
@@ -370,17 +419,40 @@ func (s *sampleSet) addFleetFix(dir string, r repo.Name, a int, adv fleetAdvisor
 	}
 
 	s.fixPulls[r.Key()][branch] = github.AlertPull{
-		Number: fleetFixPullBase + a, State: github.StateOpen, HeadRef: branch, Checks: fleetChecks(a), Review: "REVIEW_REQUIRED",
+		Number: fleetFixPullBase + a, State: github.StateOpen, HeadRef: branch, Checks: fleetChecks(a), Review: reviewRequired,
 	}
 }
 
 // fleetAdvisory is one of the fleet's advisories: its GHSA ID, severity, package and
 // ecosystem, summary, range, first patched version, what a manifest requires (from, and in
-// a go.mod goVersion), and the manifest it is read from.
+// a go.mod goVersion), and the manifests it is read from (fleetManifests).
 type fleetAdvisory struct {
 	ghsa, severity, pkg, ecosystem, summary        string
 	vulnerable, patched, requires, from, goVersion string
-	manifest                                       string
+}
+
+// fleetManifests are the manifests an ecosystem's alerts are read from, the root's most
+// often: Go's root go.mod alone, which the clones' requirements are read from, and for the
+// others a folder's too, so an ecosystem has several manifests across the fleet.
+func fleetManifests(ecosystem string) []string {
+	switch ecosystem {
+	case "GO":
+		return []string{"go.mod"}
+	case "NPM":
+		return []string{"package-lock.json", "package-lock.json", "web/package-lock.json", "packages/ui/package-lock.json"}
+	case "PIP":
+		return []string{"requirements.txt", "requirements.txt", "services/worker/requirements.txt"}
+	default:
+		return []string{"pom.xml", "pom.xml", "server/pom.xml"}
+	}
+}
+
+// manifestOn is the manifest the advisory's alert on the fleet's repository i is read
+// from.
+func (a fleetAdvisory) manifestOn(i int) string {
+	manifests := fleetManifests(a.ecosystem)
+
+	return manifests[i%len(manifests)]
 }
 
 // branchPart is the part of Dependabot's branch that names the advisory's ecosystem and
@@ -432,14 +504,14 @@ func fleetAdvisoryOf(a int) fleetAdvisory {
 
 	switch a % 10 {
 	case 0, 1, 2, 3:
-		adv.ecosystem, adv.pkg, adv.manifest = "GO", "github.com/example/"+stem, "go.mod"
+		adv.ecosystem, adv.pkg = "GO", "github.com/example/"+stem
 	case 4, 5, 6:
-		adv.ecosystem, adv.pkg, adv.manifest = "NPM", "example-"+stem, "package-lock.json"
+		adv.ecosystem, adv.pkg = "NPM", "example-"+stem
 		adv.requires = "^" + from
 	case 7, 8:
-		adv.ecosystem, adv.pkg, adv.manifest = "PIP", stem+"-py", "requirements.txt"
+		adv.ecosystem, adv.pkg = "PIP", stem+"-py"
 	default:
-		adv.ecosystem, adv.pkg, adv.manifest = "MAVEN", "com.example:"+stem, "pom.xml"
+		adv.ecosystem, adv.pkg = "MAVEN", "com.example:"+stem
 	}
 
 	problems := fleetProblems()
@@ -528,13 +600,17 @@ func (s *sampleSet) addFleetCode(f *fleet, count int) {
 		rule := rules[c%len(rules)]
 		i := (c*5 + c/len(rules)) % f.size.repos
 		r := fleetRepo(i)
-		raised := time.Duration(2+(c*29)%1500) * time.Hour
 
-		list := s.code[r.Key()]
-		list.alerts = append(list.alerts, s.rule(r, f.next("code", i, fleetCodeBase), raised, rule.id, rule.name,
+		s.addCodeAlert(r, s.rule(r, f.next("code", i, fleetCodeBase), raisedAgo(c*29+1), rule.id, rule.name,
 			rule.severity, rule.path, 10+(c*7)%400, rule.message))
-		s.code[r.Key()] = list
 	}
+}
+
+// addCodeAlert adds alert to r's code scanning list.
+func (s *sampleSet) addCodeAlert(r repo.Name, alert github.CodeScanningAlert) {
+	list := s.code[r.Key()]
+	list.alerts = append(list.alerts, alert)
+	s.code[r.Key()] = list
 }
 
 // fleetSecretTypes are the fleet's secrets' types and their names.
@@ -560,7 +636,7 @@ func (s *sampleSet) addFleetSecrets(f *fleet, count int) {
 		r := fleetRepo(i)
 		typ := types[k%len(types)]
 
-		alert := s.secret(r, f.next("secret", i, fleetSecretBase), time.Duration(1+(k*17)%900)*time.Hour, typ[0], typ[1],
+		alert := s.secret(r, f.next("secret", i, fleetSecretBase), raisedAgo(k*17), typ[0], typ[1],
 			"config/settings-"+strconv.Itoa(k%9)+".env", 1+k%40, validities[k%len(validities)])
 		alert.PubliclyLeaked = k%4 == 0
 

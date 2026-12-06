@@ -74,6 +74,9 @@ const (
 	branchKey  = "worktree-sec-slack-token-sample"
 )
 
+// reviewRequired is GitHub's review decision on a pull request that waits for a review.
+const reviewRequired = "REVIEW_REQUIRED"
+
 // sampleSet is the samples as of now: what GitHub answers for each repository, and what
 // the app already knows of them (the fixes launched, the session running, and the inbox's
 // pull requests), the fixes' worktrees under dir.
@@ -97,6 +100,10 @@ type sampleSet struct {
 	goClones  []secalerts.GoClone
 	firstOnly map[string]bool
 	reads     *atomic.Int32
+
+	// history is the fleet's alerts closed over the last 30 days, played back into the
+	// samples' database as they go in (replayHistory); nil without a fleet.
+	history *sampleHistory
 }
 
 // sampleList is one repository's REST list: its alerts, or the error GitHub answers with.
@@ -361,7 +368,7 @@ func (s *sampleSet) addFixes(dir string, web, api, tools repo.Name) {
 	}
 
 	s.fixPulls[web.Key()] = map[string]github.AlertPull{branchXSS: {
-		Number: 123, State: github.StateOpen, HeadRef: branchXSS, Checks: "SUCCESS", Review: "REVIEW_REQUIRED",
+		Number: 123, State: github.StateOpen, HeadRef: branchXSS, Checks: "SUCCESS", Review: reviewRequired,
 	}}
 	s.fixPulls[tools.Key()] = map[string]github.AlertPull{branchPath: {
 		Number: 31, State: github.StateMerged, MergedAt: s.ago(40 * time.Minute), HeadRef: branchPath,
@@ -370,7 +377,7 @@ func (s *sampleSet) addFixes(dir string, web, api, tools repo.Name) {
 		branchKey: {Number: 58, State: github.StateMerged, MergedAt: s.ago(2 * time.Hour), HeadRef: branchKey},
 
 		// The running fix opened its pull request already, its session still at work.
-		branchNet: {Number: 77, State: github.StateOpen, HeadRef: branchNet, Checks: "PENDING", Review: "REVIEW_REQUIRED"},
+		branchNet: {Number: 77, State: github.StateOpen, HeadRef: branchNet, Checks: "PENDING", Review: reviewRequired},
 	}
 
 	// The net fix's session is at work, so its row is Fixing with #77 beside it; the XSS fix's
@@ -399,7 +406,7 @@ func (s *sampleSet) addInbox(tools, notes repo.Name) {
 		{
 			Repo: tools, Number: 12, Title: "Bump golang.org/x/net from 0.30.0 to 0.33.0",
 			URL: "https://github.com/" + tools.String() + "/pull/12", Branch: "dependabot/go_modules/golang.org/x/net-0.33.0",
-			Checks: "FAILURE", Review: "REVIEW_REQUIRED",
+			Checks: "FAILURE", Review: reviewRequired,
 		},
 		{
 			Repo: notes, Number: 45, Title: "Bump golang.org/x/net from 0.30.0 to 0.31.0",

@@ -580,7 +580,7 @@ func reviewAsks(k int) github.ReviewRequests {
 // the team approved it now and then, or asked for changes, the rest still to come; a
 // repository of the user's own requires no review.
 func reviewsOf(k int, asks github.ReviewRequests, r *inboxRepo) github.Reviews {
-	out := github.Reviews{Decision: "REVIEW_REQUIRED", Reviewers: len(asks.Users) + len(asks.Teams)}
+	out := github.Reviews{Decision: reviewRequired, Reviewers: len(asks.Users) + len(asks.Teams)}
 
 	switch {
 	case k%4 == 1:
@@ -622,7 +622,7 @@ func ownAsks(k int, draft bool) github.ReviewRequests {
 // by one or two, a third of the time, changes asked for now and then, and the rest still
 // waiting; a draft waits, and a repository of the user's own requires no review.
 func ownReviews(k int, draft bool, asks github.ReviewRequests, r *inboxRepo) github.Reviews {
-	out := github.Reviews{Decision: "REVIEW_REQUIRED", Reviewers: len(asks.Users) + len(asks.Teams)}
+	out := github.Reviews{Decision: reviewRequired, Reviewers: len(asks.Users) + len(asks.Teams)}
 
 	switch {
 	case !draft && k%3 == 0:
