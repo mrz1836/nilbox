@@ -3,6 +3,7 @@ package devtools
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -260,11 +261,20 @@ func (s *sampleSet) advisory(
 ) github.DependabotAlert {
 	return github.DependabotAlert{
 		Number: number, CreatedAt: s.ago(raised), URL: github.DependabotAlertURL(r, number),
-		GHSA: ghsa, CVEs: []string{"CVE-2026-" + strconv.Itoa(40000+number*7)}, Summary: summary, Severity: severity,
+		GHSA: ghsa, CVEs: []string{cveOf(ghsa)}, Summary: summary, Severity: severity,
 		AdvisoryURL: "https://github.com/advisories/" + ghsa, Package: pkg, Ecosystem: ecosystem,
 		VulnerableRange: vulnerable, PatchedVersion: patched, ManifestPath: "go.mod", Requirements: requires,
 		Scope: "RUNTIME",
 	}
+}
+
+// cveOf is the CVE ID of the advisory ghsa, worked out from its GHSA ID alone, so every
+// alert of one advisory names the same CVE: a seven-digit number from a hash of the ID.
+func cveOf(ghsa string) string {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(ghsa))
+
+	return "CVE-2026-" + strconv.FormatUint(1_000_000+h.Sum64()%9_000_000, 10)
 }
 
 // listDependabot has r's Dependabot read list alerts.

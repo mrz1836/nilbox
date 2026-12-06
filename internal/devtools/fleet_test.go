@@ -68,9 +68,9 @@ func TestTheSampleFleetStoresAMonthOfClosings(t *testing.T) {
 
 	assert.Equal(t, 48, count(`SELECT COUNT(*) FROM security_alerts
 		WHERE state = 'closed' AND closed_at > ? AND closed_at < ?`, now.Add(-30*day), now.Add(-day)),
-		"the history's, one for every ten open, closed over the last 30 days")
-	assert.Equal(t, 29, count(`SELECT COUNT(DISTINCT substr(closed_at, 1, 10)) FROM security_alerts
-		WHERE state = 'closed' AND closed_at < ?`, now.Add(-day)), "on every day but the last")
+		"the history's, one for every ten of the fleet's 484, closed over the last 30 days")
+	assert.Equal(t, 28, count(`SELECT COUNT(DISTINCT substr(closed_at, 1, 10)) FROM security_alerts
+		WHERE state = 'closed' AND closed_at < ?`, now.Add(-day)), "on each date from 29 days back to 2")
 	assert.Equal(t, 1, count(`SELECT COUNT(*) FROM security_alerts WHERE state = 'closed' AND closed_at >= ?`, now.Add(-day)),
 		"and the curated alert only the first read lists, closed as they go in")
 

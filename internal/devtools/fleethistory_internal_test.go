@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mrz1836/nilbox/internal/github"
+	"github.com/mrz1836/nilbox/internal/secalerts"
+	"github.com/mrz1836/nilbox/internal/testutil"
 )
 
 // day is a day's length.
@@ -110,41 +112,89 @@ func TestTheFleetsHistoryClosesAlertsOverTheLastThirtyDays(t *testing.T) {
 	}{
 		{SampleSize{Alerts: curatedOpen + 9}, 0, 0},
 		{SampleSize{Alerts: curatedOpen + 50}, 5, 5},
-		{SampleSize{Alerts: 500}, 48, 29},
-		{SampleSize{Alerts: 2000}, 198, 29},
-		{SampleSize{Alerts: MaxSampleAlerts}, 300, 29},
+		{SampleSize{Alerts: 500}, 48, 28},
+		{SampleSize{Alerts: 2000}, 198, 28},
+		{SampleSize{Alerts: MaxSampleAlerts}, 300, 28},
+		{SampleSize{Alerts: 5000, Repos: 1}, 300, 28},
+		{SampleSize{Alerts: 5000, Repos: 2}, 300, 28},
+		{SampleSize{Alerts: 5000, Repos: 4}, 300, 28},
 	} {
-		s := newSampleSet(fleetNow(), "/samples", tc.size)
-		closings := historyClosings(s.history)
-
-		require.Len(t, closings, tc.closed, "at %v", tc.size)
-
-		if tc.closed == 0 {
-			assert.Nil(t, s.history, "no history at %v", tc.size)
-
-			continue
+		for _, now := range []time.Time{fleetNow(), fleetNow().Add(-11*time.Hour - 30*time.Minute), fleetNow().Add(11*time.Hour + 30*time.Minute)} {
+			assertHistory(t, newSampleSet(now, "/samples", tc.size), now, tc.closed, tc.onDays)
 		}
+	}
+}
 
-		times := s.history.times
-		assert.Len(t, times, tc.onDays+1, "a read before the first close, then one a day that closes some")
-		assert.True(t, slices.IsSortedFunc(times, func(a, b time.Time) int { return a.Compare(b) }), "in order")
-		assert.Equal(t, fleetNow().Add(-30*day-12*time.Hour), times[0])
+// assertHistory checks s's history, as of now: closed alerts in all, closed on onDays dates
+// of their own in UTC, each at a read, within the last 30 days but not the last one, raised
+// within the last 60, and listed open by a read before it closes.
+func assertHistory(t *testing.T, s *sampleSet, now time.Time, closed, onDays int) {
+	t.Helper()
 
-		days := map[int]bool{}
+	closings := historyClosings(s.history)
+	require.Len(t, closings, closed, "closed alerts at %s", now)
 
-		for _, c := range closings {
-			assert.Contains(t, times[1:], c.closed, "closed at a read")
-			assert.Greater(t, c.closed, fleetNow().Add(-30*day), "within the last 30 days")
-			assert.Less(t, c.closed, fleetNow().Add(-day), "and before the last day")
-			assert.False(t, c.opened.Before(fleetNow().Add(-60*day)), "raised within the last 60 days")
-			assert.True(t, slices.ContainsFunc(times, func(at time.Time) bool { return !at.Before(c.opened) && at.Before(c.closed) }),
-				"a read lists %s %s#%d open before it closes", c.repo, c.kind, c.number)
+	if closed == 0 {
+		assert.Nil(t, s.history, "no history")
 
-			days[int(fleetNow().Sub(c.closed)/day)] = true
-		}
+		return
+	}
 
-		assert.Len(t, days, tc.onDays, "closed on that many days, at %v", tc.size)
-		assertHistoryKeepsTheTabsRules(t, s)
+	times := s.history.times
+	assert.Len(t, times, onDays+1, "a read before the first close, then one on each day that closes some")
+	assert.True(t, slices.IsSortedFunc(times, func(a, b time.Time) int { return a.Compare(b) }), "in order")
+	assert.Equal(t, now.Truncate(day).Add(-30*day+12*time.Hour), times[0], "noon 30 days back")
+
+	dates := map[string]bool{}
+
+	for _, c := range closings {
+		assert.Contains(t, times[1:], c.closed, "closed at a read")
+		assert.Greater(t, c.closed, now.Add(-30*day), "within the last 30 days")
+		assert.Less(t, c.closed, now.Add(-day), "and before the last day")
+		assert.False(t, c.opened.Before(now.Add(-60*day)), "raised within the last 60 days")
+		assert.True(t, slices.ContainsFunc(times, func(at time.Time) bool { return !at.Before(c.opened) && at.Before(c.closed) }),
+			"a read lists %s %s#%d open before it closes", c.repo, c.kind, c.number)
+
+		dates[c.closed.UTC().Format(time.DateOnly)] = true
+	}
+
+	for _, at := range times[1:] {
+		assert.Equal(t, at.UTC().Format(time.DateOnly), at.UTC().Add(-time.Hour).Format(time.DateOnly), "%s is well inside its date", at)
+	}
+
+	assert.Len(t, dates, onDays, "closed on that many dates at %s", now)
+	assertHistoryKeepsTheTabsRules(t, s)
+}
+
+func TestAReplayThatFailsFailsPuttingTheSamplesIn(t *testing.T) {
+	t.Parallel()
+
+	s := newSampleSet(fleetNow(), "/samples", SampleSize{Alerts: 500})
+	db := testutil.DB(t)
+
+	_, err := db.ExecContext(t.Context(), `CREATE TRIGGER refuse_alerts BEFORE INSERT ON security_alerts
+		BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`)
+	require.NoError(t, err)
+
+	err = s.replayHistory(t.Context(), db)
+	require.ErrorIs(t, err, errHistoryRead, "a read whose alerts couldn't be stored")
+
+	require.NoError(t, s.replayHistory(t.Context(), testutil.DB(t)), "one that could plays back")
+}
+
+func TestAReadFailureSaysWhatTheReadMissed(t *testing.T) {
+	t.Parallel()
+
+	read := secalerts.Status{Enabled: true}
+	require.NoError(t, readFailure(read))
+
+	for _, st := range []secalerts.Status{
+		{},
+		{Enabled: true, Error: "No token"},
+		{Enabled: true, Unreadable: []secalerts.Unreadable{{Owner: "acme-org", Name: "example-repo", Problem: "Not Found"}}},
+		{Enabled: true, Scopes: []secalerts.ScopeProblem{{Kind: secalerts.KindCodeScanning}}},
+	} {
+		assert.ErrorIs(t, readFailure(st), errHistoryRead, "%+v", st)
 	}
 }
 
@@ -212,6 +262,7 @@ func assertClosedAdvisories(t *testing.T, s *sampleSet, key string, list []closi
 	assertOwnNumbers(t, key, alerts, func(a github.DependabotAlert) int { return a.Number })
 
 	for _, a := range alerts {
+		assert.Regexp(t, validGHSA, a.GHSA)
 		assert.NotEqual(t, "GO", a.Ecosystem)
 		assert.False(t, hasAdvisory(s.dependabot[key].Alerts, a.GHSA), "%s holds %s open too", key, a.GHSA)
 		assert.Len(t, slices.DeleteFunc(slices.Clone(alerts), func(b github.DependabotAlert) bool { return b.GHSA != a.GHSA }), 1)

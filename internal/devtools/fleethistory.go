@@ -3,6 +3,7 @@ package devtools
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
 	"sync/atomic"
@@ -19,14 +20,15 @@ import (
 // its closings as well as its openings. The app stamps an alert's close when a read of
 // GitHub no longer lists it, so the history is played back rather than written: before the
 // samples stand in, a Service of its own over their database reads the history's
-// repositories once 30 and a half days back, listing every alert of it open then, and once
-// on each day from 29 days ago to yesterday, on a clock set to that read's time, each read
-// listing what is still open, so each alert is stored closed on its day, as the app would
-// have found it. Its alerts are the fleet's Dependabot alerts on npm, Python, and Maven
-// packages (no Go advisory's, which the blast radius would read), code scanning alerts, and
-// revoked secrets, on the fleet's first repositories, numbered after their open ones, each
-// raised within the last 60 days and listed by a read before its close. Nothing closes in
-// the last day, so no related pull request reads one as just fixed.
+// repositories at noon 30 days before today's date (in UTC), listing every alert of it open
+// then, and once on each of the dates from 29 days back to 2, on a clock set to that read's
+// time, each read listing what is still open, so each alert is stored closed on its date, as
+// the app would have found it; a read that fails fails putting the samples in. Its alerts
+// are the fleet's Dependabot alerts on npm, Python, and Maven packages (no Go advisory's,
+// which the blast radius would read), code scanning alerts, and revoked secrets, on the
+// fleet's first repositories, numbered after their open ones, each raised within the last
+// 60 days and listed by a read before its close. Nothing closes in the last day, so no
+// related pull request reads one as just fixed.
 
 const (
 	// fleetClosedShare is how many of the fleet's alerts there are for each one its history
@@ -40,10 +42,21 @@ const (
 	// seconds for its 30 reads on an M1 Max, whatever the size.
 	fleetHistoryRepos = 8
 
-	// fleetClosingDays is how many days of the last 30 the history closes alerts on, at
-	// most: each from 29 days ago to yesterday.
-	fleetClosingDays = 29
+	// fleetFirstClosingDay and fleetLastClosingDay are the first and the last day, counted
+	// back from today's date, the history closes alerts on, and fleetClosingDays how many
+	// days it closes them on at most: each from 29 days back to 2, so every close is within
+	// the last 30 days and none within the last one, whatever the time now.
+	fleetFirstClosingDay = 29
+	fleetLastClosingDay  = 2
+	fleetClosingDays     = fleetFirstClosingDay - fleetLastClosingDay + 1
+
+	// fleetAdvisoryLimit is past the last of the fleet's advisories whose ID fleetAdvisoryOf
+	// writes in GitHub's form, four digits.
+	fleetAdvisoryLimit = 10000
 )
+
+// errHistoryRead is returned for a read of the history that didn't read all it meant to.
+var errHistoryRead = errors.New("a read of the sample alerts' history failed")
 
 // sampleHistory is the fleet's history: the times of its reads, in order, the
 // repositories they read, and each repository's alerts of each kind, with when each was
@@ -81,19 +94,24 @@ func fleetClosedOf(f fleetSize) int {
 	return min(f.alerts/fleetClosedShare, fleetMaxClosed)
 }
 
-// closingTimes are the history's reads when it closes alerts on n days: the first 30 days
-// and a half ago, then one on each of n days spread from 29 days ago to yesterday, each at
-// an hour of its own, an hour to eight before that day's time of now.
+// closingTimes are the history's reads when it closes alerts on n days, counted in whole
+// days back from today's date in UTC, so each lands on a date of its own whatever the time
+// now: the first at noon 30 days back, then one on each of n days spread from
+// fleetFirstClosingDay back to fleetLastClosingDay, each at an hour of its own, 01:00 to
+// 22:00, all within the last 30 days and none within the last one.
 func (s *sampleSet) closingTimes(n int) []time.Time {
-	out := []time.Time{s.ago(30*24*time.Hour + 12*time.Hour)}
+	const day = 24 * time.Hour
+
+	today := s.now.UTC().Truncate(day)
+	out := []time.Time{today.Add(-30*day + 12*time.Hour)}
 
 	for k := 1; k <= n; k++ {
-		days := fleetClosingDays
+		days := fleetFirstClosingDay
 		if n > 1 {
-			days -= (k - 1) * (fleetClosingDays - 1) / (n - 1)
+			days -= (k - 1) * (fleetFirstClosingDay - fleetLastClosingDay) / (n - 1)
 		}
 
-		out = append(out, s.ago(time.Duration(days)*24*time.Hour+time.Duration(1+(k*5)%8)*time.Hour))
+		out = append(out, today.Add(-time.Duration(days)*day+time.Duration(1+(k*5)%22)*time.Hour))
 	}
 
 	return out
@@ -121,7 +139,7 @@ func (s *sampleSet) addFleetHistory(f *fleet) {
 
 	oldest := s.ago(fleetRaisedHours * time.Hour)
 	rules, types := fleetRules(), fleetSecretTypes()
-	advisories := 0
+	advisories, taken := 0, heldAdvisories(f, repos)
 
 	for x := range count {
 		k := 1 + x%n
@@ -144,7 +162,7 @@ func (s *sampleSet) addFleetHistory(f *fleet) {
 				"config/settings-"+strconv.Itoa(x%9)+".env", 1+x%40, "inactive")
 			h.secrets[r.Key()] = append(h.secrets[r.Key()], closingOf(at, alert))
 		default:
-			s.closeAdvisory(f, h, i, repos, advisories, at)
+			s.closeAdvisory(f, h, taken, i, advisories, at)
 			advisories++
 		}
 	}
@@ -164,40 +182,54 @@ func closingOf[T any](c closingAt, alert T) closing[T] {
 	return closing[T]{alert: alert, opened: c.opened, closed: c.closed}
 }
 
-// closeAdvisory adds the history's n-th Dependabot alert, raised and closed at c, of one of
-// the fleet's advisories on an npm, Python, or Maven package in turn, on the first of the
-// history's repositories from i on, of the repos it reads, that holds no alert of it open or
-// closed. An advisory no repository is free of is skipped.
-func (s *sampleSet) closeAdvisory(f *fleet, h *sampleHistory, i, repos, n int, c closingAt) {
-	adv := fleetAdvisoryOf(10*(n/6) + 4 + n%6)
+// heldAdvisories are the advisories the history's first repos repositories of the fleet f
+// hold an open alert of, each as heldKey writes it.
+func heldAdvisories(f *fleet, repos int) map[string]bool {
+	out := map[string]bool{}
 
-	for step := range repos {
-		at := (i + step) % repos
-		r := fleetRepo(at)
-
-		if hasAdvisory(f.dependabot[at], adv.ghsa) || closedHere(h.dependabot[r.Key()], adv.ghsa) {
-			continue
+	for i := range repos {
+		for _, a := range f.dependabot[i] {
+			out[heldKey(i, a.GHSA)] = true
 		}
-
-		alert := s.advisory(r, f.next("dependabot", at, fleetDependabotBase), c.raised, adv.ghsa, adv.severity, adv.pkg,
-			adv.ecosystem, adv.summary, adv.vulnerable, adv.patched, adv.requires)
-		alert.ManifestPath = adv.manifestOn(at)
-		h.dependabot[r.Key()] = append(h.dependabot[r.Key()], closingOf(c, alert))
-
-		return
 	}
+
+	return out
 }
 
-// closedHere reports whether the history already holds an alert of the advisory ghsa
-// among list.
-func closedHere(list []closing[github.DependabotAlert], ghsa string) bool {
-	for _, c := range list {
-		if c.alert.GHSA == ghsa {
-			return true
+// heldKey is the key of the advisory ghsa on the fleet's repository i.
+func heldKey(i int, ghsa string) string {
+	return strconv.Itoa(i) + "@" + ghsa
+}
+
+// closeAdvisory adds the history's n-th Dependabot alert, raised and closed at c, of one of
+// the fleet's advisories on an npm, Python, or Maven package, on one of the history's
+// repositories that holds no alert of it, open or closed (taken, which it adds to): the
+// first from i on, of the n-th of those advisories, or, where every one of those
+// repositories holds one of it, of the next on a package of the same ecosystem that one
+// doesn't, so a closing is never dropped, however few the repositories.
+func (s *sampleSet) closeAdvisory(f *fleet, h *sampleHistory, taken map[string]bool, i, n int, c closingAt) {
+	repos := len(h.repos)
+
+	for a := 10*(n/6) + 4 + n%6; a < fleetAdvisoryLimit; a += 10 {
+		adv := fleetAdvisoryOf(a)
+
+		for step := range repos {
+			at := (i + step) % repos
+			if taken[heldKey(at, adv.ghsa)] {
+				continue
+			}
+
+			taken[heldKey(at, adv.ghsa)] = true
+
+			r := fleetRepo(at)
+			alert := s.advisory(r, f.next("dependabot", at, fleetDependabotBase), c.raised, adv.ghsa, adv.severity, adv.pkg,
+				adv.ecosystem, adv.summary, adv.vulnerable, adv.patched, adv.requires)
+			alert.ManifestPath = adv.manifestOn(at)
+			h.dependabot[r.Key()] = append(h.dependabot[r.Key()], closingOf(c, alert))
+
+			return
 		}
 	}
-
-	return false
 }
 
 // replayHistory plays the fleet's history back into db, the samples' database, before
@@ -220,12 +252,38 @@ func (s *sampleSet) replayHistory(ctx context.Context, db *sql.DB) error {
 	for _, t := range h.times {
 		at.set(t)
 
-		if _, err := svc.CheckNow(ctx); err != nil {
+		st, err := svc.CheckNow(ctx)
+		if err == nil {
+			err = readFailure(st)
+		}
+
+		if err != nil {
 			return fmt.Errorf("play the sample alerts' history back: %w", err)
 		}
 	}
 
 	return nil
+}
+
+// readFailure is what kept a read of the history, as st, the status after it, says, from
+// reading all it meant to, nil when nothing did: the switch read as off, so it read nothing;
+// what stopped the sweep; or a list it couldn't read, which a sweep records on its row
+// rather than returns.
+func readFailure(st secalerts.Status) error {
+	switch {
+	case !st.Enabled:
+		return fmt.Errorf("%w: it read nothing", errHistoryRead)
+	case st.Error != "":
+		return fmt.Errorf("%w: %s", errHistoryRead, st.Error)
+	case len(st.Unreadable) > 0:
+		u := st.Unreadable[0]
+
+		return fmt.Errorf("%w: %s/%s's %s list: %s", errHistoryRead, u.Owner, u.Name, u.List, u.Problem)
+	case len(st.AdminOnly) > 0 || len(st.Scopes) > 0:
+		return fmt.Errorf("%w: a list was refused", errHistoryRead)
+	default:
+		return nil
+	}
 }
 
 // replayClock is the history's clock, at the read under way.

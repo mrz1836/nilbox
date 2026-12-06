@@ -202,11 +202,12 @@ func (s *sampleSet) addFleet(size SampleSize, dir string) {
 		modules: map[int][]secalerts.GoModule{}, numbers: map[string]int{},
 	}
 	dependabot, code, secrets := fs.kinds()
+	units, finds := fleetUnits(), fleetFinds()
 
 	for block := range fleetUnitBlocks(fs) {
-		s.addFleetUnits(f, block)
+		s.addFleetUnits(f, block, units, finds)
 
-		dependabot, code = dependabot-unitDependabot, code-unitCode
+		dependabot, code = dependabot-len(units), code-len(finds)
 	}
 
 	s.addFleetAdvisories(f, dependabot, dir)

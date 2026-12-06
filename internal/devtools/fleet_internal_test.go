@@ -41,6 +41,31 @@ func TestTheFleetIsTheSameForOneSize(t *testing.T) {
 // validGHSA is GitHub's form of an advisory's ID, as secalerts checks it.
 var validGHSA = regexp.MustCompile(`^GHSA(-[a-z0-9]{4}){3}$`)
 
+func TestEachAdvisoryNamesOneCVE(t *testing.T) {
+	t.Parallel()
+
+	s := newSampleSet(fleetNow(), "/samples", SampleSize{Alerts: MaxSampleAlerts})
+	cves := map[string]map[string]bool{}
+
+	for _, list := range s.dependabot {
+		for _, a := range list.Alerts {
+			addTo(cves, a.GHSA, strings.Join(a.CVEs, ", "))
+		}
+	}
+
+	for _, list := range s.history.dependabot {
+		for _, c := range list {
+			addTo(cves, c.alert.GHSA, strings.Join(c.alert.CVEs, ", "))
+		}
+	}
+
+	for ghsa, named := range cves {
+		assert.Len(t, named, 1, "%s names one CVE on every alert of it", ghsa)
+	}
+
+	assert.Len(t, cves[unitGHSA(1, "lods")], 1, "lodash's advisory, raised in every block")
+}
+
 func TestTheFleetKeepsTheTabsRules(t *testing.T) {
 	t.Parallel()
 
