@@ -22,9 +22,10 @@ import (
 //	go test -run '^$' -bench 'BenchmarkSecurity' -benchmem -count 10 ./internal/devtools/
 
 // benchSizes are the sizes the benchmarks run at: a large account's alerts, the one users
-// reported the tab slow at, and four times it.
+// reported the tab slow at, four times it, and the most the samples hold
+// (devtools.MaxSampleAlerts).
 func benchSizes() []int {
-	return []int{500, 2000}
+	return []int{500, 2000, devtools.MaxSampleAlerts}
 }
 
 // benchSecurity returns the Security tab of a fresh database with alerts sample alerts in,
