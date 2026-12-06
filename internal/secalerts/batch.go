@@ -177,16 +177,19 @@ func checkLeft(r repo.Name, b Batch, handled, gone bool) error {
 	case n == 0 && gone:
 		return uierr.New(
 			fmt.Sprintf("Each fix ticked on %s is already being handled or no longer open, so there is nothing left to start.", r),
-			fmt.Errorf("%w: every unit on %s is handled or gone", ErrBadBatch, r))
+			fmt.Errorf("%w: every unit on %s is handled or gone", ErrBadBatch, r),
+		)
 	case n == 0:
 		return uierr.New(
 			fmt.Sprintf("Each fix ticked on %s is already being handled, so there is nothing left to start.", r),
-			fmt.Errorf("%w: every unit on %s is handled", ErrBadBatch, r))
+			fmt.Errorf("%w: every unit on %s is handled", ErrBadBatch, r),
+		)
 	case n > BatchMost:
 		return uierr.New(
 			fmt.Sprintf("One session takes %d fixes at most, and %d of those ticked are still to do: take the worst %d, or split them.",
 				BatchMost, n, BatchMost),
-			fmt.Errorf("%w: %d units", ErrBadBatch, n))
+			fmt.Errorf("%w: %d units", ErrBadBatch, n),
+		)
 	default:
 		return nil
 	}
