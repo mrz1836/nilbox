@@ -141,10 +141,21 @@ func keyOfPull(r repo.Name, number int) pullKey {
 }
 
 // mergedPull is a related pull request the app saw merge (security_merges): what it was,
-// merged, at GitHub's time for the merge, and the keys of the cards it related to.
+// merged, at GitHub's time for the merge, the keys of the cards it related to, and the
+// folder its title names as a dependency update's ("/web"), "" for none.
 type mergedPull struct {
 	pull  PullContext
 	cards map[string]bool
+	dir   string
+}
+
+// relatesTo reports whether the merge m relates to alerts, one repository's: it related to
+// the card of one of them, in the folder of that one's manifest when its title names one
+// (bumpsIn), so a bump that merged in /web leaves tools/package.json's alerts as they were.
+func (m mergedPull) relatesTo(alerts []shownAlert) bool {
+	return slices.ContainsFunc(alerts, func(a shownAlert) bool {
+		return m.cards[a.cardKey()] && (a.kind != KindDependabot || bumpsIn(m.dir, a.row.fields.ManifestPath))
+	})
 }
 
 // relatedPull is a pull request a view related to alerts: what it was, the keys of the
@@ -435,15 +446,16 @@ func (f *rowFacts) dependabotPulls(alerts []shownAlert) []PullContext {
 	return out
 }
 
-// mergedOf are the merges the app saw of pull requests related to alerts' card on their
-// repository, as a view last related them.
+// mergedOf are the merges the app saw of pull requests related to alerts' cards on their
+// repository, as a view last related them, each in the folder of one of alerts' manifests
+// when its title names one (mergedPull.relatesTo).
 func (f *rowFacts) mergedOf(alerts []shownAlert) []PullContext {
-	r, card := alerts[0].repoKey(), alerts[0].cardKey()
+	r := alerts[0].repoKey()
 
 	var out []PullContext
 
 	for k, m := range f.merged {
-		if k.repo == r && m.cards[card] {
+		if k.repo == r && m.relatesTo(alerts) {
 			out = append(out, m.pull)
 		}
 	}

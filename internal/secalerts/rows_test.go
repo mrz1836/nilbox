@@ -11,6 +11,8 @@ import (
 	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/reporules"
+	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
+	"github.com/mrz1836/nilbox/internal/store"
 )
 
 // The rows' states, worked out from the facts a view reads, one table case per context of
@@ -571,6 +573,26 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 			},
 		},
 		{
+			name:   "a bump that merged in another manifest's folder isn't this manifest's",
+			alerts: []shownAlert{withManifest(netAlert(1), "tools/go.mod")},
+			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
+				pull:  PullContext{Number: 45, State: PullMerged, MergedAt: "2026-11-28T11:59:00Z", By: RelatedBump},
+				cards: map[string]bool{netAlert(1).cardKey(): true}, dir: "/web",
+			}}},
+			state: RowToDo, lines: []RowState{},
+		},
+		{
+			name: "a bump that merged in one manifest's folder waits for that manifest's alerts alone",
+			alerts: []shownAlert{
+				withManifest(netAlert(1), "tools/go.mod"), withManifest(netAlert(2), "web/go.mod"),
+			},
+			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
+				pull:  PullContext{Number: 45, State: PullMerged, MergedAt: "2026-11-28T11:59:00Z", By: RelatedBump},
+				cards: map[string]bool{netAlert(1).cardKey(): true}, dir: "/web",
+			}}},
+			state: RowWaiting, lines: []RowState{},
+		},
+		{
 			name:   "a merge waiting comes before Dependabot couldn't, which no longer asks for a fix",
 			alerts: []shownAlert{withError(netAlert(1))},
 			facts:  factsIn{fixes: []fixRow{fixOf(netAlert(1)).merged(7, rowNow.Add(-time.Minute))}},
@@ -655,6 +677,30 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 				tt.check(t, row)
 			}
 		})
+	}
+}
+
+func TestARecordedMergeKnowsTheFolderItsTitleNames(t *testing.T) {
+	t.Parallel()
+
+	for title, want := range map[string]string{
+		"Bump golang.org/x/net from 0.30.0 to 0.31.0 in /web":          "/web",
+		"Bump golang.org/x/net from 0.30.0 to 0.31.0 in /tools/go":     "/tools/go",
+		"Bump golang.org/x/net from 0.30.0 to 0.31.0":                  "",
+		"fix(deps): update module golang.org/x/net to v0.31.0":         "",
+		"Bump the go-deps group in /web with 3 updates":                "/web",
+		"Fix the flaw in the session handler, which a scan pointed at": "",
+		"": "",
+	} {
+		pull, err := store.EncodeJSON(PullContext{Number: 45, Title: title})
+		require.NoError(t, err)
+
+		m, err := decodeMerge(queries.SecurityMerge{
+			RepoOwner: exampleRepo().Owner, RepoName: exampleRepo().Repo, Number: 45, Pull: pull,
+			Cards: `["` + netAlert(1).cardKey() + `"]`,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, want, m.dir, "%q", title)
 	}
 }
 

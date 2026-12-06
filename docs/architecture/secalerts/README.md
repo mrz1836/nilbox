@@ -430,7 +430,9 @@ rules, all free:
    when it is the patched one as written), in a repository with that advisory open, and in the
    folder of the alert's manifest when the title names one (`bumpsIn`: Dependabot's *in /web*
    is `web/package.json`'s, never `tools/package.json`'s; a title that names none, the root's
-   or a tool's that never says, relates to every manifest, as it can't tell).
+   or a tool's that never says, relates to every manifest, as it can't tell). A merge the app
+   recorded reads its folder again from the title it keeps (`titleDir`), so a row waits on a
+   bump merged in `/web` only for the alerts of a manifest there (`mergedPull.relatesTo`).
 
 `Related` holds `Enabled` and `Pulls`, one `RelatedItem` per item (`ItemID`, `Repo`, `Number`)
 with a `Chip` per card, related by the strongest of the three rules any alert of the card there

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mrz1836/nilbox/internal/bump"
 	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
@@ -238,7 +239,17 @@ func decodeMerge(r queries.SecurityMerge) (mergedPull, error) {
 	pull.Repo = cmp.Or(pull.Repo, repoOf(r.RepoOwner, r.RepoName).String())
 	pull.ChecksState = cmp.Or(pull.ChecksState, checksState(pull.Checks))
 
-	return mergedPull{pull: pull, cards: cards}, nil
+	return mergedPull{pull: pull, cards: cards, dir: titleDir(pull.Title)}, nil
+}
+
+// titleDir is the folder a dependency update's title names ("/web", as Dependabot writes
+// " in /web"), "" for a title that names none or isn't one.
+func titleDir(title string) string {
+	if u, ok := bump.Parse(title); ok {
+		return u.Dir
+	}
+
+	return ""
 }
 
 // pruneMerges forgets, through q, each merge no card it relates to has an alert open for on
