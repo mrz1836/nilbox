@@ -2,6 +2,7 @@ package secalerts
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -107,7 +108,7 @@ func scopesOf(units []Unit) FixScopes {
 func RepoFixPlan(ctx context.Context, s *Service, name string) (FixPlan, error) {
 	r, err := repo.Parse(name)
 	if err != nil {
-		return FixPlan{}, uierr.New("That repository isn't on the Security tab.", fmt.Errorf("%w: %w", ErrBadBatch, err))
+		return FixPlan{}, uierr.New("That repository isn't on the Security tab.", fmt.Errorf("%w: %w", ErrBadRepository, err))
 	}
 
 	s.swap.RLock()
@@ -135,11 +136,16 @@ func RepoFixPlan(ctx context.Context, s *Service, name string) (FixPlan, error) 
 	return plan, nil
 }
 
+// ErrBadRepository is returned for a fix plan of a name that is no repository's
+// (owner/name).
+var ErrBadRepository = errors.New("not a repository's name")
+
 // PlanBatch checks a batch of the fix units keys (Unit.Key), asked for on the repository
 // name (owner/name) on s, against its units as they are now (RepoFixPlan), and returns it
-// worst first, or a worded error (planBatch): 1 to BatchMost units, each open there, never a
-// leaked secret, never a bump with no fix released, at least one still to do; a unit
-// something already handles is left out, and the batch says so. It asks GitHub nothing.
+// worst first, or a worded error (planBatch): never a leaked secret, never a bump with no
+// fix released, never a sample repository's (as RecordFix refuses one), and 1 to BatchMost
+// still to do; a unit something already handles, or no longer open there, is left out, and
+// the batch says why. It asks GitHub nothing.
 //
 // It is a function, not a bound method, so the window never reaches it, as RecordFix: a
 // launch of many fixes in one session checks its batch with it, from Go.
@@ -153,9 +159,13 @@ func PlanBatch(ctx context.Context, s *Service, name string, keys []string) (Bat
 		return Batch{}, err
 	}
 
-	if !plan.Enabled {
+	switch {
+	case !plan.Enabled:
 		return Batch{}, uierr.New("Security alerts are off, so there is nothing to fix.",
 			fmt.Errorf("%w: the switch is off", ErrBadBatch))
+	case plan.Samples:
+		return Batch{}, uierr.New("Fix is off on sample alerts: their repositories are samples, not yours.",
+			fmt.Errorf("%w: a batch on %s", ErrSampleRepository, plan.RepoKey))
 	}
 
 	return planBatch(repo.Name{Owner: plan.Owner, Repo: plan.Name}, plan.Units, keys)

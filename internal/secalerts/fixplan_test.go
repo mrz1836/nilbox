@@ -480,8 +480,16 @@ func TestAFixPlanReadsTheOpenListOfOneRepository(t *testing.T) {
 
 		_, err := PlanBatch(t.Context(), r.svc, other.String(), []string{"dependabot:npm:axios:web/package.json"})
 		require.ErrorIs(t, err, ErrBadBatch, "a unit of another repository is none of this one's")
-		assert.Equal(t, "A fix ticked isn't open on acme-org/example-web any more: look at the repository again.",
+		assert.Equal(t, "None of the fixes ticked is open on acme-org/example-web any more: look at it again.",
 			uierr.Message(err))
+
+		b, err := PlanBatch(t.Context(), r.svc, other.String(), []string{
+			"dependabot:npm:axios:web/package.json", "dependabot:npm:lodash:package.json",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"dependabot:npm:lodash:package.json"}, unitKeys(b.Units))
+		assert.Equal(t, []string{"dependabot:npm:axios:web/package.json"}, leftOutKeys(b))
+		assert.True(t, b.LeftOut[0].Gone)
 	})
 
 	t.Run("a repository the sweep doesn't read has none", func(t *testing.T) {
@@ -497,8 +505,12 @@ func TestAFixPlanReadsTheOpenListOfOneRepository(t *testing.T) {
 		t.Parallel()
 
 		_, err := RepoFixPlan(t.Context(), r.svc, "example-api")
-		require.ErrorIs(t, err, ErrBadBatch)
+		require.ErrorIs(t, err, ErrBadRepository)
+		require.NotErrorIs(t, err, ErrBadBatch, "a plan read is no batch")
 		assert.Equal(t, "That repository isn't on the Security tab.", uierr.Message(err))
+
+		_, err = PlanBatch(t.Context(), r.svc, "example-api", []string{"dependabot:npm:lodash:package.json"})
+		require.ErrorIs(t, err, ErrBadRepository)
 	})
 }
 
@@ -551,7 +563,8 @@ func TestAFixPlanLeavesAFixAtWorkOutOfABatch(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"dependabot:npm:ws:web/package.json"}, unitKeys(b.Units))
-	assert.Equal(t, []string{"dependabot:npm:braces:web/package.json"}, unitKeys(b.LeftOut), "left out, and said so")
+	assert.Equal(t, []string{"dependabot:npm:braces:web/package.json"}, leftOutKeys(b), "left out, and said so")
+	assert.Equal(t, "A fix's session is at work on it.", b.LeftOut[0].Reason)
 
 	_, err = PlanBatch(t.Context(), r.svc, "acme-org/example-api", []string{"dependabot:npm:braces:web/package.json"})
 	require.ErrorIs(t, err, ErrBadBatch)
@@ -576,6 +589,25 @@ func TestAFixOfOneOfAUnitsAdvisoriesLeavesItToDo(t *testing.T) {
 	b, err := PlanBatch(t.Context(), r.svc, "acme-org/example-api", []string{"dependabot:npm:axios:web/package.json"})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"dependabot:npm:axios:web/package.json"}, unitKeys(b.Units))
+}
+
+func TestABatchOnSampleAlertsIsRefused(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	src, _ := sampleSource(t)
+	require.NoError(t, StandIn(t.Context(), r.svc, src))
+	r.sweep(t)
+
+	plan := planOf(t, r, sampleRepo())
+	assert.True(t, plan.Samples, "the dialog may show a sample repository's units")
+	require.NotEmpty(t, plan.Units)
+
+	_, err := PlanBatch(t.Context(), r.svc, sampleRepo().String(), []string{plan.Units[0].Key})
+	require.ErrorIs(t, err, ErrSampleRepository)
+	assert.Equal(t, "Fix is off on sample alerts: their repositories are samples, not yours.", uierr.Message(err))
 }
 
 func TestAFixPlanTakesTheRowsTheClonesRaise(t *testing.T) {

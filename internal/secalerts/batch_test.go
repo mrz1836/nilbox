@@ -30,9 +30,17 @@ func batchUnit(key string, sev Severity, n int, state RowState) Unit {
 		u.Alerts = append(u.Alerts, UnitAlert{Key: key + "#" + strconv.Itoa(i+1), Number: i + 1, Severity: sev})
 	}
 
-	u.Batchable = batchable(u)
+	return withState(u, Context{State: state, Pull: &PullContext{Number: 12}}, []Context{})
+}
 
-	return u
+// leftOutKeys are the keys of what b leaves out, in order.
+func leftOutKeys(b Batch) []string {
+	out := make([]string, 0, len(b.LeftOut))
+	for _, l := range b.LeftOut {
+		out = append(out, l.Key)
+	}
+
+	return out
 }
 
 // manyUnits are n units to do, medium, each clearing one alert, keyed u01, u02, ...
@@ -62,6 +70,8 @@ func TestABatchHoldsToItsRules(t *testing.T) {
 	noFix := batchUnit("left-pad", SeverityLow, 1, RowToDo)
 	noFix.NoFix, noFix.To, noFix.Batchable = true, "", false
 
+	const gone = "dependabot:npm:gone:package.json"
+
 	units := []Unit{
 		batchUnit(lodashPkg, SeverityHigh, 6, RowToDo),
 		batchUnit("axios", SeverityMedium, 4, RowToDo),
@@ -70,7 +80,7 @@ func TestABatchHoldsToItsRules(t *testing.T) {
 		batchUnit("undici", SeverityMedium, 5, RowDependabotOpen),
 		batchUnit("ws", SeverityMedium, 2, RowWaiting),
 		batchUnit("braces", SeverityMedium, 1, RowDependabotFailed),
-		batchUnit("clones:GHSA-gggg-gggg-gggg", SeverityHigh, 0, RowMaybeFixed),
+		batchUnit("dependabot:go:golang.org/x/net:go.mod", SeverityHigh, 0, RowMaybeFixed),
 		batchUnit("golang.org/x/crypto", SeverityCritical, 4, RowToDo),
 		secret, noFix,
 	}
@@ -89,20 +99,24 @@ func TestABatchHoldsToItsRules(t *testing.T) {
 			alerts: 14,
 		},
 		{
-			name: "Dependabot couldn't, and a row the clones raise that may be fixed, are to do",
-			keys: []string{"braces", "clones:GHSA-gggg-gggg-gggg"}, want: []string{"clones:GHSA-gggg-gggg-gggg", "braces"},
-			alerts: 1,
+			name: "Dependabot couldn't, and clone rows that may be fixed, are to do",
+			keys: []string{"braces", "dependabot:go:golang.org/x/net:go.mod"},
+			want: []string{"dependabot:go:golang.org/x/net:go.mod", "braces"}, alerts: 1,
 		},
 		{
 			name: "a unit something handles is left out, and the batch says which",
 			keys: []string{"vite", lodashPkg, "express", "undici", "ws"}, want: []string{lodashPkg},
 			leftOut: []string{"vite", "undici", "express", "ws"}, alerts: 6,
 		},
+		{
+			name: "a unit no longer open is left out too, after those handled",
+			keys: []string{gone, lodashPkg, "vite"}, want: []string{lodashPkg}, leftOut: []string{"vite", gone}, alerts: 6,
+		},
 		{name: "each key counts once", keys: []string{lodashPkg, lodashPkg}, want: []string{lodashPkg}, alerts: 6},
 		{name: "none ticked", keys: nil, refused: "Tick at least one fix."},
 		{
-			name: "a key not open on the repository", keys: []string{lodashPkg, "dependabot:npm:gone:package.json"},
-			refused: "A fix ticked isn't open on acme-org/example-repo any more: look at the repository again.",
+			name: "none still open", keys: []string{gone, "dependabot:npm:closed:package.json"},
+			refused: "None of the fixes ticked is open on acme-org/example-repo any more: look at it again.",
 		},
 		{
 			name: "never a leaked secret", keys: []string{lodashPkg, "secret:7"},
@@ -115,6 +129,11 @@ func TestABatchHoldsToItsRules(t *testing.T) {
 		{
 			name: "none still to do", keys: []string{"vite", "express"},
 			refused: "Each fix ticked on acme-org/example-repo is already being handled, so there is nothing left to start.",
+		},
+		{
+			name: "none handled or open", keys: []string{"vite", gone},
+			refused: "Each fix ticked on acme-org/example-repo is already being handled or no longer open, " +
+				"so there is nothing left to start.",
 		},
 	}
 
@@ -133,16 +152,45 @@ func TestABatchHoldsToItsRules(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, batchKeysOf(b))
-			assert.Equal(t, append([]string{}, tt.leftOut...), unitKeys(b.LeftOut), "never nil")
+			assert.Equal(t, append([]string{}, tt.leftOut...), leftOutKeys(b), "never nil")
 			assert.Equal(t, tt.alerts, b.Alerts)
 			assert.Equal(t, "acme-org/example-repo", b.RepoKey)
 			assert.False(t, b.Large)
 
-			for _, u := range b.LeftOut {
-				assert.Equal(t, u.State, u.Context.State, "what handles it")
+			for _, l := range b.LeftOut {
+				assert.NotEmpty(t, l.Reason, "said why in words")
+				assert.Equal(t, l.State, l.Context.State, "what handles it")
+				assert.Equal(t, l.Key == gone, l.Gone)
 			}
 		})
 	}
+}
+
+func TestABatchSaysWhyItLeavesEachUnitOut(t *testing.T) {
+	t.Parallel()
+
+	units := []Unit{
+		batchUnit(lodashPkg, SeverityHigh, 1, RowToDo), batchUnit("vite", SeverityMedium, 1, RowFixing),
+		batchUnit("express", SeverityMedium, 1, RowFixOpen), batchUnit("undici", SeverityMedium, 1, RowDependabotOpen),
+		batchUnit("ws", SeverityMedium, 1, RowBumped), batchUnit("axios", SeverityMedium, 1, RowWaiting),
+	}
+
+	b, err := planBatch(exampleRepo(), units, []string{lodashPkg, "vite", "express", "undici", "ws", "axios", "gone"})
+	require.NoError(t, err)
+
+	reasons := map[string]string{}
+	for _, l := range b.LeftOut {
+		reasons[l.Key] = l.Reason
+	}
+
+	assert.Equal(t, map[string]string{
+		"vite":    "A fix's session is at work on it.",
+		"express": "Its fix's pull request #12 is open.",
+		"undici":  "Dependabot's pull request #12 is open.",
+		"ws":      "Pull request #12 bumps it.",
+		"axios":   "Pull request #12 merged; GitHub hasn't closed its alerts yet.",
+		"gone":    "It isn't open here any more: closed, snoozed, or dismissed since.",
+	}, reasons)
 }
 
 func TestABatchTakesOneToFiftyUnitsAndWarnsAboveTen(t *testing.T) {
@@ -167,8 +215,16 @@ func TestABatchTakesOneToFiftyUnitsAndWarnsAboveTen(t *testing.T) {
 
 	_, err = planBatch(exampleRepo(), units, keys)
 	require.ErrorIs(t, err, ErrBadBatch)
-	assert.Equal(t, "One session takes 50 fixes at most, and 51 are ticked: take the worst 50, or split them.",
-		uierr.Message(err))
+	assert.Equal(t, "One session takes 50 fixes at most, and 51 of those ticked are still to do: take the worst 50, "+
+		"or split them.", uierr.Message(err))
+
+	// The cap is on what is left: 52 ticked, one handled and one gone, is 50 to do.
+	units[0] = batchUnit(units[0].Key, SeverityMedium, 1, RowFixing)
+
+	b, err = planBatch(exampleRepo(), units, append(slices.Clone(keys), "gone"))
+	require.NoError(t, err)
+	assert.Len(t, b.Units, BatchMost)
+	assert.Equal(t, []string{"u01", "gone"}, leftOutKeys(b))
 }
 
 func TestTheTenWorstAreABatchsFirstPass(t *testing.T) {
