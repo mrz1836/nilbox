@@ -83,8 +83,13 @@ func TestParseDependabot(t *testing.T) {
 			},
 		},
 		{
-			name:  "the root directory",
+			name:  "the root directory, named",
 			title: "Bump node from 18 to 20 in /",
+			want:  bump.Update{Name: "node", From: "18", To: "20", Dir: "/", Count: 1, Level: bump.LevelMajor},
+		},
+		{
+			name:  "no directory named",
+			title: "Bump node from 18 to 20",
 			want:  bump.Update{Name: "node", From: "18", To: "20", Count: 1, Level: bump.LevelMajor},
 		},
 		{

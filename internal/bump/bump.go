@@ -49,8 +49,8 @@ type Update struct {
 	// Group is a Dependabot group's name, or "" for an update outside a group.
 	Group string `json:"group"`
 
-	// Dir is the directory the update is in, such as "/frontend", or "" for the root and
-	// when the title doesn't say.
+	// Dir is the directory the update is in, such as "/frontend", "/" for the root when the
+	// title names it (" in /"), and "" when the title doesn't say.
 	Dir string `json:"dir"`
 
 	// Count is how many dependencies the pull request updates: 1 for a single one, N for
@@ -378,14 +378,10 @@ func unquote(s string) string {
 	return s
 }
 
-// dir returns a directory as written, trimmed, or "" for the root.
+// dir returns a directory as written, trimmed: "/" for the root, which Dependabot names
+// (" in /"), and "" for none.
 func dir(raw string) string {
-	d := strings.TrimSpace(raw)
-	if d == "/" {
-		return ""
-	}
-
-	return d
+	return strings.TrimSpace(raw)
 }
 
 // atoi reads a count the patterns already limited to nine digits, so it always fits.
