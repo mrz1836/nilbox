@@ -22,8 +22,8 @@ const (
 )
 
 // depUnitAlert is Dependabot's alert number on example-repo: the advisory ghsa on the npm
-// package pkg in manifest, of sev, on a runtime dependency, with no patched version, raised
-// an hour before rowNow.
+// package pkg in manifest, of sev, on a runtime dependency, patched in 4.17.21, raised an
+// hour before rowNow.
 func depUnitAlert(number int, ghsa, pkg, manifest string, sev Severity) shownAlert {
 	created := rowNow.Add(-time.Hour)
 
@@ -34,7 +34,7 @@ func depUnitAlert(number int, ghsa, pkg, manifest string, sev Severity) shownAle
 			createdAt: &created,
 			fields: fields{
 				Summary: "A flaw in " + pkg, Package: pkg, Ecosystem: "NPM", ManifestPath: manifest, Scope: ScopeRuntime,
-				Requirements: "= 4.17.15", VulnerableRange: "< 4.17.21",
+				Requirements: "= 4.17.15", VulnerableRange: "< 4.17.21", PatchedVersion: "4.17.21",
 			},
 		},
 		firstSeenAt: rowNow,

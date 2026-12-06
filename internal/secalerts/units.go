@@ -95,6 +95,14 @@ type Unit struct {
 	// OldestAt is when its oldest alert was raised (GitHub's time, else when the app first
 	// saw it), as RFC 3339, "" for a row the clones alone raise.
 	OldestAt string `json:"oldestAt"`
+
+	// State is what is already happening about it, worked out as a card's row is (rows.go)
+	// from its alerts alone, or from the row the clones raised, and Context what sets it:
+	// RowToDo when nothing is (a Context of that state alone). Batchable reports a unit a
+	// batch may take (batchable): to do, no secret, and with a fix released.
+	State     RowState `json:"state"`
+	Context   Context  `json:"context"`
+	Batchable bool     `json:"batchable"`
 }
 
 // UnitAlert is one alert a unit clears, as its line and its fix name it. The fields of the
@@ -269,16 +277,62 @@ func groupUnits(alerts []shownAlert, radii []unitRadius) []groupedUnit {
 }
 
 // unitsOf is the units of one repository's open alerts and the rows the clones alone raise
-// there, worst first, as groupUnits groups them.
+// there, worst first, as groupUnits groups them, each to do: what is happening about each
+// is statedUnits'.
 func unitsOf(alerts []shownAlert, radii []unitRadius) []Unit {
 	grouped := groupUnits(alerts, radii)
 	out := make([]Unit, 0, len(grouped))
 
 	for _, g := range grouped {
-		out = append(out, g.unit)
+		u := g.unit
+		u.State, u.Context = RowToDo, Context{State: RowToDo}
+		u.Batchable = batchable(u)
+		out = append(out, u)
 	}
 
 	return out
+}
+
+// statedUnits is the units of grouped, in their order, each with what is already happening
+// about it, by p, in the open list: its alerts' row as a card would have it if they were
+// its only alerts there (buildRow), or the row the clones raised (buildRadiusRow). So a
+// unit reads Fixing while a fix's session works on one of its alerts' cards, PR open while
+// a related pull request is open, waiting once one merged, and to do otherwise, a bump in
+// another manifest's folder never its (bumpsIn).
+func statedUnits(grouped []groupedUnit, p placing) []Unit {
+	out := make([]Unit, 0, len(grouped))
+
+	for _, g := range grouped {
+		var row Row
+
+		if r := g.radius; r != nil {
+			row = buildRadiusRow(r.card, r.c, r.row, placeOpen, p)
+		} else {
+			row = buildRow(slices.Clone(g.alerts), placeOpen, p)
+		}
+
+		u := g.unit
+		u.State, u.Context = row.State, row.Context
+		u.Batchable = batchable(u)
+		out = append(out, u)
+	}
+
+	return out
+}
+
+// batchable reports whether a batch may take u: it is to do (toDo), it is no leaked
+// secret, which is revoked and fixed alone, and a fix is released for it.
+func batchable(u Unit) bool {
+	return u.Kind != KindSecretScanning && !u.NoFix && toDo(u.State)
+}
+
+// toDo reports a unit nothing is happening about yet, which a batch may take: one the Fix
+// dialog ticks (RowState.Ticked: to do, or Dependabot couldn't), or a row the clones raise
+// that GitHub's newer commits may already have fixed, which it may tick. Every other state
+// is something already under way (a fix's session, a related pull request open or merged,
+// a routine), so a batch leaves the unit out.
+func toDo(s RowState) bool {
+	return s.Ticked() || s == RowMaybeFixed
 }
 
 // alertsUnit is the unit key of alerts, one repository's, sorted by number: what it changes
