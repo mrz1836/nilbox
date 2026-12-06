@@ -35,15 +35,17 @@ type FixPlan struct {
 	// there that join their card in it. Never nil.
 	Units []Unit `json:"units"`
 
-	// Scopes counts, for each scope the dialog offers, the units a batch may take
-	// (Unit.Batchable) and the alerts they clear.
+	// Scopes counts, for each scope the dialog offers, the units it ticks for it to start
+	// (Unit.Ticked) and the alerts they clear.
 	Scopes FixScopes `json:"scopes"`
 }
 
-// FixScopes counts the units a batch may take (Unit.Batchable) in each scope the Fix dialog
-// offers, and the alerts they clear: every one; those whose worst alert is critical or high;
-// those not only on development dependencies (code scanning's included); Dependabot's (the
-// rows the clones raise included); and code scanning's.
+// FixScopes counts, in each scope the Fix dialog offers, the units it ticks for it to start
+// (Unit.Ticked: a batch may take them, and they are to do or Dependabot couldn't, never a
+// unit of clone rows that may already be fixed, which the user may tick), and the alerts
+// they clear, so "Fix N in one session" is what is ticked: every one; those whose worst is
+// critical or high; those not only on development dependencies (code scanning's included);
+// Dependabot's (the clone rows' included); and code scanning's.
 type FixScopes struct {
 	All          ScopeCount `json:"all"`
 	CriticalHigh ScopeCount `json:"criticalHigh"`
@@ -63,12 +65,13 @@ func (c ScopeCount) plus(u Unit) ScopeCount {
 	return ScopeCount{Units: c.Units + 1, Alerts: c.Alerts + u.Counts.Total()}
 }
 
-// scopesOf counts units, a repository's, in each scope (FixScopes): the batchable alone.
+// scopesOf counts units, a repository's, in each scope (FixScopes): those the Fix dialog
+// ticks alone.
 func scopesOf(units []Unit) FixScopes {
 	var out FixScopes
 
 	for _, u := range units {
-		if !u.Batchable {
+		if !u.Ticked {
 			continue
 		}
 
@@ -273,6 +276,7 @@ type UnitSummary struct {
 	Ecosystem string   `json:"ecosystem"`
 	Package   string   `json:"package"`
 	Manifest  string   `json:"manifest"`
+	Manifests []string `json:"manifests"`
 	Requires  string   `json:"requires"`
 	Scope     Scope    `json:"scope"`
 	To        string   `json:"to"`
@@ -292,31 +296,35 @@ type UnitSummary struct {
 	SecretTypeName string    `json:"secretTypeName"`
 	Where          *Location `json:"where"`
 
-	// RaisedByClones reports a row the clones alone raise (Unit.Blast), which counts as a
-	// fix, never as an alert.
-	RaisedByClones bool `json:"raisedByClones"`
-
-	// AlertCount is how many alerts it clears (Unit.Alerts), Counts those by severity.
+	// AlertCount is how many alerts it clears (Unit.Alerts), Counts those by severity, and
+	// CloneCount how many advisories the clones alone raise on it (Unit.Clones), which are
+	// never counted as alerts.
 	AlertCount int            `json:"alertCount"`
+	CloneCount int            `json:"cloneCount"`
 	Counts     SeverityCounts `json:"counts"`
 	Severity   Severity       `json:"severity"`
 	OldestAt   string         `json:"oldestAt"`
 
-	State     RowState `json:"state"`
-	Context   Context  `json:"context"`
-	Batchable bool     `json:"batchable"`
+	State     RowState  `json:"state"`
+	Context   Context   `json:"context"`
+	Partly    []Context `json:"partly"`
+	Batchable bool      `json:"batchable"`
+	Ticked    bool      `json:"ticked"`
 }
 
-// Summary is u as a repository's card lists it, its lists counted.
+// Summary is u as a repository's card lists it, its lists of alerts, places, and clone
+// rows counted.
 func (u Unit) Summary() UnitSummary {
 	return UnitSummary{
 		Key: u.Key, Kind: u.Kind, Label: u.Label,
-		Ecosystem: u.Ecosystem, Package: u.Package, Manifest: u.Manifest, Requires: u.Requires, Scope: u.Scope,
+		Ecosystem: u.Ecosystem, Package: u.Package, Manifest: u.Manifest, Manifests: slices.Clone(nonNil(u.Manifests)),
+		Requires: u.Requires, Scope: u.Scope,
 		To: u.To, AtLeast: slices.Clone(nonNil(u.AtLeast)), NoFix: u.NoFix, Unpatched: u.Unpatched,
 		Tool: u.Tool, Rule: u.Rule, RuleName: u.RuleName, Places: u.Places, FileCount: len(u.Files),
 		SecretType: u.SecretType, SecretTypeName: u.SecretTypeName, Where: u.Where,
-		RaisedByClones: u.Blast != nil, AlertCount: len(u.Alerts), Counts: u.Counts, Severity: u.Severity,
-		OldestAt: u.OldestAt, State: u.State, Context: u.Context, Batchable: u.Batchable,
+		AlertCount: len(u.Alerts), CloneCount: len(u.Clones), Counts: u.Counts, Severity: u.Severity,
+		OldestAt: u.OldestAt, State: u.State, Context: u.Context, Partly: append([]Context{}, u.Partly...),
+		Batchable: u.Batchable, Ticked: u.Ticked,
 	}
 }
 

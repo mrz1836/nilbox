@@ -115,11 +115,28 @@ func goRadius(behind bool) unitRadius {
 		row: radiusRow{
 			repo: exampleRepo(), behind: behind, tip: "origin/main", current: true, alerts: CapabilityEnabled,
 			hits: []BlastRequirement{
-				{ManifestPath: goMod, Module: "golang.org/x/net", Version: "v0.30.0", VulnerableRange: "< 0.31.0", PatchedVersion: netPatchedAt},
-				{ManifestPath: "tools/go.mod", Module: "golang.org/x/net", Version: "v0.30.0", VulnerableRange: "< 0.31.0", PatchedVersion: netPatchedAt},
+				{ManifestPath: goMod, Module: netPackage, Version: "v0.30.0", VulnerableRange: "< 0.31.0", PatchedVersion: netPatchedAt},
+				{ManifestPath: "tools/go.mod", Module: netPackage, Version: "v0.30.0", VulnerableRange: "< 0.31.0", PatchedVersion: netPatchedAt},
 			},
 		},
 	}
+}
+
+// goNetAlert is Dependabot's alert number on example-repo for golang.org/x/net in go.mod,
+// in Go's ecosystem, first patched in patched.
+func goNetAlert(number int, patched string) shownAlert {
+	a := withManifest(netAlert(number), goMod)
+	a.row.fields.Ecosystem, a.row.fields.PatchedVersion = ecosystemGo, patched
+
+	return a.keyed()
+}
+
+// depIn is Dependabot's alert number on example-repo for pkg of ecosystem in manifest.
+func depIn(number int, ecosystem, pkg, manifest string) shownAlert {
+	a := depUnitAlert(number, "GHSA-"+strconv.Itoa(number), pkg, manifest, SeverityMedium)
+	a.row.fields.Ecosystem = ecosystem
+
+	return a.keyed()
 }
 
 // unitKeys are the keys of units, in order.
@@ -184,7 +201,9 @@ func TestUnitsGroupARepositorysAlertsByWhatClearsThem(t *testing.T) {
 				assert.Equal(t, "acme-org", u.Owner)
 				assert.Equal(t, "example-repo", u.Name)
 				assert.Equal(t, "acme-org/example-repo", u.RepoKey)
-				assert.Nil(t, u.Blast)
+				assert.Empty(t, u.Clones)
+				assert.NotNil(t, u.Clones)
+				assert.Equal(t, []string{web}, u.Manifests)
 				assert.Empty(t, u.Files)
 				assert.NotNil(t, u.Files, "never nil")
 			},
@@ -280,26 +299,62 @@ func TestUnitsGroupARepositorysAlertsByWhatClearsThem(t *testing.T) {
 			},
 		},
 		{
-			name:   "a row the clones alone raise is a bump of its own, and clears no alert",
-			alerts: []shownAlert{withManifest(netAlert(1), goMod)},
+			name: "a rule with neither ID nor name is a unit per alert, keyed by its number, as its card is",
+			alerts: []shownAlert{func() shownAlert {
+				a := codeUnitAlert(22, "Trivy", "", "Dockerfile", 1, SeverityLow)
+				a.row.group = "Trivy/#22"
+
+				return a.keyed()
+			}()},
+			keys: []string{"code-scanning:Trivy:#22"},
+		},
+		{
+			name:   "a row the clones raise joins the bump of its package in its go.mod",
+			alerts: []shownAlert{goNetAlert(1, "0.31.0")},
 			radii:  []unitRadius{goRadius(false)},
-			keys:   []string{"dependabot::golang.org/x/net:go.mod", "clones:" + ghsaGo},
+			keys:   []string{"dependabot:go:golang.org/x/net:go.mod"},
 			check: func(t *testing.T, units []Unit) {
 				t.Helper()
 
-				u := units[1]
+				u := units[0]
+				assert.Equal(t, []int{1}, unitAlertNumbers(u), "GitHub's alert")
+				require.Len(t, u.Clones, 1, "and the advisory the clones raise, labeled apart")
+				assert.Equal(t, ghsaGo, u.Clones[0].GHSA)
+				assert.Equal(t, "dependabot:acme-org/example-repo@"+ghsaGo, u.Clones[0].Blast.Key, "the key a fix names it by")
+				assert.Len(t, u.Clones[0].Blast.Requires, 2, "each go.mod that requires it")
+				assert.Equal(t, SeverityCounts{High: 1}, u.Counts, "never counted as an alert")
+				assert.Equal(t, []string{goMod}, u.Manifests)
+			},
+		},
+		{
+			name:   "a row the clones raise raises the version its unit bumps to",
+			alerts: []shownAlert{goNetAlert(1, "0.29.0")},
+			radii:  []unitRadius{goRadius(false)},
+			keys:   []string{"dependabot:go:golang.org/x/net:go.mod"},
+			check: func(t *testing.T, units []Unit) {
+				t.Helper()
+				assert.Equal(t, netPatchedAt, units[0].To, "0.31.0, the clone row's, past GitHub's 0.29.0")
+			},
+		},
+		{
+			name:  "a row the clones raise with no unit of its package there is one of its own, keyed alike",
+			radii: []unitRadius{goRadius(false)},
+			keys:  []string{"dependabot:go:golang.org/x/net:go.mod"},
+			check: func(t *testing.T, units []Unit) {
+				t.Helper()
+
+				u := units[0]
 				assert.Equal(t, KindDependabot, u.Kind)
-				require.NotNil(t, u.Blast)
-				assert.Equal(t, "dependabot:acme-org/example-repo@"+ghsaGo, u.Blast.Key, "the key a fix names it by")
-				assert.Len(t, u.Blast.Requires, 2, "each go.mod that requires it")
-				assert.Equal(t, "golang.org/x/net", u.Package)
+				assert.Len(t, u.Clones, 1)
+				assert.Equal(t, netPackage, u.Package)
 				assert.Equal(t, goMod, u.Manifest, "the shallowest go.mod")
 				assert.Equal(t, ecosystemGo, u.Ecosystem)
 				assert.Equal(t, "0.30.0", u.Requires)
+				assert.Equal(t, netPatchedAt, u.To)
 				assert.Empty(t, u.Alerts, "no alert of GitHub's")
 				assert.NotNil(t, u.Alerts)
 				assert.Equal(t, SeverityCounts{}, u.Counts, "counted as a fix, never as an alert")
-				assert.Equal(t, SeverityHigh, u.Severity, "its card's")
+				assert.Equal(t, SeverityHigh, u.Severity, "its advisory's")
 				assert.Empty(t, u.OldestAt)
 			},
 		},
@@ -320,6 +375,165 @@ func TestUnitsGroupARepositorysAlertsByWhatClearsThem(t *testing.T) {
 
 			if tt.check != nil {
 				tt.check(t, units)
+			}
+		})
+	}
+}
+
+func TestALockfileFoldsIntoItsManifestsUnit(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		alerts    []shownAlert
+		keys      []string
+		manifests [][]string
+	}{
+		{
+			name: "npm's lockfile and its package.json are one bump",
+			alerts: []shownAlert{
+				depIn(1, npmEcosystem, lodashPkg, "web/package-lock.json"), depIn(2, npmEcosystem, lodashPkg, webManifest),
+			},
+			keys:      []string{"dependabot:npm:lodash:web/package.json"},
+			manifests: [][]string{{"web/package-lock.json", webManifest}},
+		},
+		{
+			name:      "a lockfile alone is keyed by its manifest all the same, so the key stays as alerts come and go",
+			alerts:    []shownAlert{depIn(1, npmEcosystem, lodashPkg, "yarn.lock")},
+			keys:      []string{"dependabot:npm:lodash:package.json"},
+			manifests: [][]string{{"yarn.lock"}},
+		},
+		{
+			name: "each ecosystem's lockfile, its manifest",
+			alerts: []shownAlert{
+				depIn(1, "NPM", "a", "pnpm-lock.yaml"), depIn(2, "NPM", "b", "npm-shrinkwrap.json"),
+				depIn(3, "PIP", "c", "poetry.lock"), depIn(4, "PIP", "d", "app/uv.lock"), depIn(5, "PIP", "e", "pdm.lock"),
+				depIn(6, "PIP", "f", "Pipfile.lock"), depIn(7, "GO", "g", "go.sum"), depIn(8, "RUST", "h", "Cargo.lock"),
+				depIn(9, "COMPOSER", "i", "composer.lock"), depIn(10, "RUBYGEMS", "j", "Gemfile.lock"),
+			},
+			keys: []string{
+				"dependabot:composer:i:composer.json", "dependabot:go:g:go.mod", "dependabot:npm:a:package.json",
+				"dependabot:npm:b:package.json", "dependabot:pip:c:pyproject.toml", "dependabot:pip:d:app/pyproject.toml",
+				"dependabot:pip:e:pyproject.toml", "dependabot:pip:f:Pipfile", "dependabot:rubygems:j:Gemfile",
+				"dependabot:rust:h:Cargo.toml",
+			},
+		},
+		{
+			name: "two manifests of one folder stay two",
+			alerts: []shownAlert{
+				depIn(1, "PIP", "requests", "requirements.txt"), depIn(2, "PIP", "requests", "requirements-dev.txt"),
+			},
+			keys: []string{"dependabot:pip:requests:requirements-dev.txt", "dependabot:pip:requests:requirements.txt"},
+		},
+		{
+			name: "NuGet's lockfile is its folder's one project's",
+			alerts: []shownAlert{
+				depIn(1, "NUGET", "Newtonsoft.Json", "src/App/packages.lock.json"),
+				depIn(2, "NUGET", "Newtonsoft.Json", "src/App/App.csproj"),
+			},
+			keys:      []string{"dependabot:nuget:newtonsoft.json:src/App/App.csproj"},
+			manifests: [][]string{{"src/App/App.csproj", "src/App/packages.lock.json"}},
+		},
+		{
+			name: "NuGet's lockfile stays apart where its folder's project isn't one",
+			alerts: []shownAlert{
+				depIn(1, "NUGET", "Newtonsoft.Json", "src/packages.lock.json"),
+				depIn(2, "NUGET", "Newtonsoft.Json", "src/App.csproj"), depIn(3, "NUGET", "Newtonsoft.Json", "src/Tools.csproj"),
+				depIn(4, "NUGET", "Newtonsoft.Json", "lib/packages.lock.json"),
+			},
+			keys: []string{
+				"dependabot:nuget:newtonsoft.json:lib/packages.lock.json", "dependabot:nuget:newtonsoft.json:src/App.csproj",
+				"dependabot:nuget:newtonsoft.json:src/Tools.csproj", "dependabot:nuget:newtonsoft.json:src/packages.lock.json",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			units := unitsOf(tt.alerts, nil)
+			keys := unitKeys(units)
+			slices.Sort(keys)
+
+			assert.Equal(t, tt.keys, keys)
+
+			for i, want := range tt.manifests {
+				assert.Equal(t, want, units[i].Manifests, "every file it covers")
+			}
+		})
+	}
+}
+
+func TestAPackageIsKeyedAsItsEcosystemComparesNames(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		alerts []shownAlert
+		keys   []string
+		label  string
+	}{
+		{
+			name:   "pip's names, as PEP 503 normalizes them",
+			alerts: []shownAlert{depIn(1, "PIP", "PyYAML", "requirements.txt"), depIn(2, "PIP", "pyyaml", "requirements.txt")},
+			keys:   []string{"dependabot:pip:pyyaml:requirements.txt"}, label: "PyYAML",
+		},
+		{
+			name: "pip's runs of -, _, and .",
+			alerts: []shownAlert{
+				depIn(1, "PIP", "zope.interface", "requirements.txt"), depIn(2, "PIP", "Zope_Interface", "requirements.txt"),
+				depIn(3, "PIP", "zope--interface", "requirements.txt"),
+			},
+			keys: []string{"dependabot:pip:zope-interface:requirements.txt"}, label: "zope.interface",
+		},
+		{
+			name:   "NuGet's in lower case",
+			alerts: []shownAlert{depIn(1, "NUGET", "Newtonsoft.Json", "App.csproj"), depIn(2, "NUGET", "newtonsoft.json", "App.csproj")},
+			keys:   []string{"dependabot:nuget:newtonsoft.json:App.csproj"}, label: "Newtonsoft.Json",
+		},
+		{
+			name:   "crates.io's in lower case, _ as -",
+			alerts: []shownAlert{depIn(1, "RUST", "Serde_JSON", "Cargo.toml"), depIn(2, "RUST", "serde-json", "Cargo.toml")},
+			keys:   []string{"dependabot:rust:serde-json:Cargo.toml"}, label: "Serde_JSON",
+		},
+		{
+			name:   "the ecosystem in lower case, however GitHub writes it",
+			alerts: []shownAlert{depIn(1, "NPM", lodashPkg, webManifest), depIn(2, "npm", lodashPkg, webManifest)},
+			keys:   []string{"dependabot:npm:lodash:web/package.json"}, label: lodashPkg,
+		},
+		{
+			name: "npm's as written, since it tells case apart",
+			alerts: []shownAlert{
+				depIn(1, npmEcosystem, "JSONStream", "package.json"), depIn(2, npmEcosystem, "jsonstream", "package.json"),
+			},
+			keys: []string{"dependabot:npm:JSONStream:package.json", "dependabot:npm:jsonstream:package.json"},
+		},
+		{
+			name: "Maven's group:artifact, the manifest last",
+			alerts: []shownAlert{
+				depIn(1, "MAVEN", "org.apache.logging.log4j:log4j-core", "pom.xml"),
+				depIn(2, "MAVEN", "org.apache.logging.log4j:log4j-core", "modules/api/pom.xml"),
+			},
+			keys: []string{
+				"dependabot:maven:org.apache.logging.log4j:log4j-core:modules/api/pom.xml",
+				"dependabot:maven:org.apache.logging.log4j:log4j-core:pom.xml",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			units := unitsOf(tt.alerts, nil)
+			keys := unitKeys(units)
+			slices.Sort(keys)
+
+			assert.Equal(t, tt.keys, keys)
+
+			if tt.label != "" {
+				assert.Equal(t, tt.label, units[0].Label, "the newest advisory's spelling, as GitHub writes it")
 			}
 		})
 	}
@@ -441,11 +655,20 @@ func TestABumpMovesToTheHighestPatchedVersion(t *testing.T) {
 		},
 		{name: "a version semver can't read is at least itself", patched: []string{"1.0.post1"}, atLeast: []string{"1.0.post1"}},
 		{
-			name:    "any that can't be read lists each, those that read first, lowest first",
+			name:    "any that can't be read: the highest that reads, which covers the rest that do, then each that doesn't",
 			patched: []string{"1.0.post1", "1.2.0", "0.9.0", "1.2.0", "2024.01.15"},
-			atLeast: []string{"0.9.0", "1.2.0", "1.0.post1", "2024.01.15"},
+			atLeast: []string{"1.2.0", "1.0.post1", "2024.01.15"},
 		},
 		{name: "a short version can't be read", patched: []string{"1.2", "1.3.0"}, atLeast: []string{"1.3.0", "1.2"}},
+		{
+			name:    "one version spelled with and without v is one",
+			patched: []string{"v1.2.3", "1.2.3", "1.0.post1", "v1.0.post1"}, atLeast: []string{"1.2.3", "1.0.post1"},
+		},
+		{
+			name:    "those that can't be read in natural order",
+			patched: []string{"1.10", "1.9", "1.9.post2", "1.9.post10", "2.0rc1"},
+			atLeast: []string{"1.9", "1.9.post2", "1.9.post10", "1.10", "2.0rc1"},
+		},
 		{name: "an advisory with no fix is left out", patched: []string{"", "4.17.21", " "}, to: "4.17.21"},
 		{name: "none patched is no fix", patched: []string{"", ""}, noFix: true},
 		{name: "nothing at all is no fix", patched: nil, noFix: true},
@@ -513,8 +736,8 @@ func TestADependabotUnitSaysWhatItsBumpMovesTo(t *testing.T) {
 	assert.Empty(t, pad.To)
 	assert.Equal(t, 1, pad.Unpatched)
 
-	clones := byKey["clones:"+ghsaGo]
-	assert.Equal(t, netPatchedAt, clones.To, "a row the clones raise bumps to its go.mods' patched version")
+	clones := byKey["dependabot:go:golang.org/x/net:go.mod"]
+	assert.Equal(t, netPatchedAt, clones.To, "a row the clones raise bumps to its go.mod's patched version")
 	assert.Zero(t, clones.Unpatched, "it clears no alert, so it leaves none open")
 
 	code := unitsOf([]shownAlert{codeUnitAlert(9, "CodeQL", "go/one", "main.go", 1, SeverityLow)}, nil)[0]

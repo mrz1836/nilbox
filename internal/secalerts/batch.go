@@ -52,21 +52,19 @@ type Batch struct {
 	Large  bool `json:"large"`
 }
 
-// AlertKeys are the keys of the alerts b's units clear, in its units' order, and, for a
-// unit the clones alone raise, which clears none, its row's key (Blast.Key): what a launch
+// AlertKeys are the keys of the alerts b's units clear, in its units' order, each unit's
+// alerts then its clone rows' (Blast.Key, which clear no alert of GitHub's): what a launch
 // of the batch records as its fix's.
 func (b Batch) AlertKeys() []string {
 	out := []string{}
 
 	for _, u := range b.Units {
-		if u.Blast != nil {
-			out = append(out, u.Blast.Key)
-
-			continue
-		}
-
 		for _, a := range u.Alerts {
 			out = append(out, a.Key)
+		}
+
+		for _, c := range u.Clones {
+			out = append(out, c.Blast.Key)
 		}
 	}
 

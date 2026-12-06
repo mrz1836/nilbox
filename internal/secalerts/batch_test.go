@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mrz1836/nilbox/internal/fixlist"
-	"github.com/mrz1836/nilbox/internal/reporules"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
@@ -220,67 +219,4 @@ func TestABatchNamesTheAlertsItClearsAndTheRowsTheClonesRaise(t *testing.T) {
 		"dependabot:acme-org/example-repo@" + ghsaGo, "code-scanning:acme-org/example-repo#5",
 	}, b.AlertKeys())
 	assert.Equal(t, 3, b.Alerts, "a row the clones raise counts as a fix, never an alert")
-}
-
-func TestAUnitsStateIsItsAlertsRowsAlone(t *testing.T) {
-	t.Parallel()
-
-	const (
-		web   = "web/package.json"
-		tools = "tools/package.json"
-	)
-
-	webLodash := depUnitAlert(1, ghsaOne, lodashPkg, web, SeverityHigh)
-	toolsLodash := depUnitAlert(3, ghsaTwo, lodashPkg, tools, SeverityHigh)
-	axios := withPull(depUnitAlert(4, ghsaThree, "axios", web, SeverityMedium), 30, PullOpen, "")
-	lib := depUnitAlert(5, "GHSA-5555-5555-5555", "example-lib", tools, SeverityMedium)
-	lib.row.fields.PatchedVersion = "2.0.0"
-
-	maybe := goRadius(false)
-	maybe.row.current = false
-
-	grouped := groupUnits([]shownAlert{
-		webLodash, depUnitAlert(2, ghsaTwo, lodashPkg, web, SeverityMedium), toolsLodash, axios, lib.keyed(),
-		secretUnitAlert(7),
-	}, []unitRadius{maybe})
-
-	facts := factsIn{
-		fixes:    []fixRow{fixOf(webLodash)},
-		sessions: []AgentSession{liveIn("s-fix", fixWorktree, 0)},
-		pulls:    []InboxPull{inboxPull(50, 51, "Bump example-lib from 1.0.0 to 2.0.0 in /web", "dependabot/web")},
-	}.build()
-
-	units := statedUnits(grouped, placing{
-		caps: map[capKey]capRow{}, triage: map[triageKey]triageRow{}, rules: reporules.Rules{}, now: rowNow, facts: facts,
-	})
-
-	byKey := map[string]Unit{}
-	for _, u := range units {
-		byKey[u.Key] = u
-	}
-
-	web1 := byKey["dependabot:npm:lodash:web/package.json"]
-	assert.Equal(t, RowFixing, web1.State, "a fix's session at work on one of its advisories")
-	require.NotNil(t, web1.Context.Session)
-	assert.Equal(t, "s-fix", web1.Context.Session.ID)
-	assert.False(t, web1.Batchable)
-
-	tools1 := byKey["dependabot:npm:lodash:tools/package.json"]
-	assert.Equal(t, RowToDo, tools1.State, "the fix is of another advisory, so not this unit's")
-	assert.True(t, tools1.Batchable)
-
-	assert.Equal(t, RowDependabotOpen, byKey["dependabot:npm:axios:web/package.json"].State)
-	assert.False(t, byKey["dependabot:npm:axios:web/package.json"].Batchable)
-
-	libUnit := byKey["dependabot:npm:example-lib:tools/package.json"]
-	assert.Equal(t, RowToDo, libUnit.State, "a bump in /web is no bump of tools/package.json")
-	assert.True(t, libUnit.Batchable)
-
-	clones := byKey["clones:"+ghsaGo]
-	assert.Equal(t, RowMaybeFixed, clones.State, "its clone behind GitHub's")
-	assert.True(t, clones.Batchable, "it may be ticked")
-
-	secret := byKey["secret:7"]
-	assert.Equal(t, RowToDo, secret.State)
-	assert.False(t, secret.Batchable, "a secret is never batched")
 }

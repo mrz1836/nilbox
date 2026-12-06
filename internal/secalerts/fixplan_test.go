@@ -146,7 +146,7 @@ func exampleAPIDeps() []depSpec {
 		{eco: npmEcosystem, pkg: lodashPkg, manifest: "tools/package.json", from: "4.17.19", to: "4.17.21", sevs: "hhmmmm", dev: true, age: 32},
 		{eco: npmEcosystem, pkg: "@babel/traverse", manifest: "tools/package.json", from: "7.22.5", to: "7.23.2", sevs: "c", dev: true, age: 30},
 		{eco: npmEcosystem, pkg: "webpack-dev-server", manifest: "tools/package.json", from: "4.15.1", to: "5.2.1", sevs: "mm", dev: true, age: 7},
-		{eco: "GO", pkg: "golang.org/x/net", manifest: goMod, from: "v0.25.0", to: "0.33.0", sevs: "hmmmml", age: 19},
+		{eco: "GO", pkg: netPackage, manifest: goMod, from: "v0.25.0", to: "0.33.0", sevs: "hmmmml", age: 19},
 		{eco: "GO", pkg: "golang.org/x/crypto", manifest: goMod, from: "v0.22.0", to: "0.31.0", sevs: "chhm", age: 14},
 		{eco: "GO", pkg: "github.com/docker/docker", manifest: goMod, from: "v24.0.7", to: "26.1.5", sevs: "mmmmmmlll", age: 27},
 		{eco: "GO", pkg: "github.com/golang-jwt/jwt/v4", manifest: goMod, from: "v4.5.0", to: "4.5.2", sevs: "mmm", age: 11},
@@ -532,29 +532,85 @@ func TestAFixPlanLeavesAFixAtWorkOutOfABatch(t *testing.T) {
 	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
 	r.sweep(t)
 
-	// axios's first advisory is alert 7: lodash's six come first.
-	require.NoError(t, RecordFix(t.Context(), r.svc, r.launched("dependabot:acme-org/example-api#7")))
+	// braces' one advisory is alert 33 (lodash's six, axios's four, vite's seven, express's
+	// four, path-to-regexp's three, undici's five, and follow-redirects' three come first).
+	require.NoError(t, RecordFix(t.Context(), r.svc, r.launched("dependabot:acme-org/example-api#33")))
 	r.live.set(r.fixSession(exampleAPI()))
 
 	plan := planOf(t, r, exampleAPI())
 
-	axios := unitOf(t, plan, "dependabot:npm:axios:web/package.json")
-	assert.Equal(t, RowFixing, axios.State)
-	require.NotNil(t, axios.Context.Session)
-	assert.Equal(t, "s-fix", axios.Context.Session.ID)
-	assert.False(t, axios.Batchable)
-	assert.Equal(t, ScopeCount{Units: 22, Alerts: 107}, plan.Scopes.All, "the fix at work is in no scope")
+	braces := unitOf(t, plan, "dependabot:npm:braces:web/package.json")
+	assert.Equal(t, RowFixing, braces.State)
+	require.NotNil(t, braces.Context.Session)
+	assert.Equal(t, "s-fix", braces.Context.Session.ID)
+	assert.False(t, braces.Batchable)
+	assert.Equal(t, ScopeCount{Units: 22, Alerts: 110}, plan.Scopes.All, "the fix at work is in no scope")
 
 	b, err := PlanBatch(t.Context(), r.svc, "acme-org/example-api", []string{
-		"dependabot:npm:axios:web/package.json", "dependabot:npm:ws:web/package.json",
+		"dependabot:npm:braces:web/package.json", "dependabot:npm:ws:web/package.json",
 	})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"dependabot:npm:ws:web/package.json"}, unitKeys(b.Units))
-	assert.Equal(t, []string{"dependabot:npm:axios:web/package.json"}, unitKeys(b.LeftOut), "left out, and said so")
+	assert.Equal(t, []string{"dependabot:npm:braces:web/package.json"}, unitKeys(b.LeftOut), "left out, and said so")
 
-	_, err = PlanBatch(t.Context(), r.svc, "acme-org/example-api", []string{"dependabot:npm:axios:web/package.json"})
+	_, err = PlanBatch(t.Context(), r.svc, "acme-org/example-api", []string{"dependabot:npm:braces:web/package.json"})
 	require.ErrorIs(t, err, ErrBadBatch)
 	assert.True(t, strings.HasPrefix(uierr.Message(err), "Each fix ticked on acme-org/example-api is already being handled"))
+}
+
+func TestAFixOfOneOfAUnitsAdvisoriesLeavesItToDo(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	// axios's first advisory is alert 7, of its four; a fix is recorded per advisory.
+	require.NoError(t, RecordFix(t.Context(), r.svc, r.launched("dependabot:acme-org/example-api#7")))
+	r.live.set(r.fixSession(exampleAPI()))
+
+	axios := unitOf(t, planOf(t, r, exampleAPI()), "dependabot:npm:axios:web/package.json")
+	assert.Equal(t, RowToDo, axios.State, "the fix covers one of its four advisories")
+	assert.Equal(t, []RowState{RowFixing}, states(axios.Partly), "its session beside it")
+	assert.True(t, axios.Ticked)
+
+	b, err := PlanBatch(t.Context(), r.svc, "acme-org/example-api", []string{"dependabot:npm:axios:web/package.json"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"dependabot:npm:axios:web/package.json"}, unitKeys(b.Units))
+}
+
+func TestAFixPlanTakesTheRowsTheClonesRaise(t *testing.T) {
+	t.Parallel()
+
+	r, rr := newRadiusRig(t)
+
+	quiet := planOf(t, r, rr.quiet)
+	require.Len(t, quiet.Units, 1, "no alert of GitHub's there, its clone requires a version the advisory covers")
+
+	u := quiet.Units[0]
+	assert.Equal(t, "dependabot:go:"+netModule+":go.mod", u.Key, "keyed as GitHub's alert there would be")
+	assert.Empty(t, u.Alerts)
+	require.Len(t, u.Clones, 1)
+	assert.Equal(t, "dependabot:acme-org/quiet@"+ghsaRadius, u.Clones[0].Blast.Key)
+	assert.Equal(t, "0.31.0", u.To)
+	assert.True(t, u.Ticked)
+	assert.Equal(t, ScopeCount{Units: 1}, quiet.Scopes.All, "a fix, never an alert")
+
+	b, err := PlanBatch(t.Context(), r.svc, rr.quiet.String(), []string{u.Key})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"dependabot:acme-org/quiet@" + ghsaRadius}, b.AlertKeys())
+
+	indirect := planOf(t, r, rr.indirect)
+	assert.Equal(t, []string{"dependabot:go:" + netModule + ":tools/go.mod"}, unitKeys(indirect.Units),
+		"by the go.mod that requires it")
+
+	assert.Empty(t, planOf(t, r, rr.fixed).Units, "fixed on GitHub, its clone behind: fetching it clears it")
+	assert.Empty(t, planOf(t, r, rr.current).Units, "a clone past the range")
+
+	_, err = r.svc.Snooze(t.Context(), []Target{{Of: TargetCard, Key: radiusCard}}, 3)
+	require.NoError(t, err)
+
+	assert.Empty(t, planOf(t, r, rr.quiet).Units, "the card snoozed takes its clone rows with it")
+	assert.Empty(t, planOf(t, r, rr.alerted).Units)
 }
 
 func TestAFixPlanHoldsNothingWhileTheSwitchIsOff(t *testing.T) {
