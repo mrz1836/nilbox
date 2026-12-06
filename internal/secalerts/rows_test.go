@@ -496,7 +496,7 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 		},
 		{
 			name:   "a bump at the root is a root manifest's",
-			alerts: []shownAlert{withManifest(netAlert(1), "go.mod")},
+			alerts: []shownAlert{withManifest(netAlert(1), goMod)},
 			facts: factsIn{pulls: []InboxPull{
 				inboxPull(42, 45, "Bump golang.org/x/net from 0.30.0 to 0.31.0 in /", "dependabot/root"),
 				inboxPull(43, 46, "Bump golang.org/x/net from 0.30.0 to 0.31.0 in /tools", "dependabot/tools"),

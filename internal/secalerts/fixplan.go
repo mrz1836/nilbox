@@ -1,0 +1,331 @@
+package secalerts
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/mrz1836/nilbox/internal/repo"
+	"github.com/mrz1836/nilbox/internal/securityprefs"
+	"github.com/mrz1836/nilbox/internal/uierr"
+)
+
+// What the Fix dialog of one repository reads as it opens (RepoFixPlan): the repository's
+// fix units, each with its alerts and what is already happening about it, and how many a
+// batch may take in each scope the dialog offers; and what a launch of many units in one
+// session checks first (PlanBatch). A repository's card lists its units summed up
+// (UnitSummary), never their alerts one by one. Both read what the view is built from,
+// and ask GitHub nothing.
+
+// FixPlan is one repository's fix units, as the Fix dialog shows them.
+type FixPlan struct {
+	// Enabled is the switch: off, the plan holds no unit. Samples reports sample alerts
+	// standing in for the user's own (View.Samples).
+	Enabled bool `json:"enabled"`
+	Samples bool `json:"samples"`
+
+	// Owner and Name are its repository, as asked for, and RepoKey the repository's key.
+	Owner   string `json:"owner"`
+	Name    string `json:"name"`
+	RepoKey string `json:"repoKey"`
+
+	// Units are the repository's fix units, worst first (compareUnits): those of its open
+	// alerts the user's triage leaves in the open list, and the rows the clones alone raise
+	// there that join their card in it. Never nil.
+	Units []Unit `json:"units"`
+
+	// Scopes counts, for each scope the dialog offers, the units a batch may take
+	// (Unit.Batchable) and the alerts they clear.
+	Scopes FixScopes `json:"scopes"`
+}
+
+// FixScopes counts the units a batch may take (Unit.Batchable) in each scope the Fix dialog
+// offers, and the alerts they clear: every one; those whose worst alert is critical or high;
+// those not only on development dependencies (code scanning's included); Dependabot's (the
+// rows the clones raise included); and code scanning's.
+type FixScopes struct {
+	All          ScopeCount `json:"all"`
+	CriticalHigh ScopeCount `json:"criticalHigh"`
+	Runtime      ScopeCount `json:"runtime"`
+	Dependabot   ScopeCount `json:"dependabot"`
+	CodeScanning ScopeCount `json:"codeScanning"`
+}
+
+// ScopeCount is how many units a scope holds, and how many alerts they clear.
+type ScopeCount struct {
+	Units  int `json:"units"`
+	Alerts int `json:"alerts"`
+}
+
+// plus is c with u, a unit, more.
+func (c ScopeCount) plus(u Unit) ScopeCount {
+	return ScopeCount{Units: c.Units + 1, Alerts: c.Alerts + u.Counts.Total()}
+}
+
+// scopesOf counts units, a repository's, in each scope (FixScopes): the batchable alone.
+func scopesOf(units []Unit) FixScopes {
+	var out FixScopes
+
+	for _, u := range units {
+		if !u.Batchable {
+			continue
+		}
+
+		out.All = out.All.plus(u)
+
+		if u.Severity == SeverityCritical || u.Severity == SeverityHigh {
+			out.CriticalHigh = out.CriticalHigh.plus(u)
+		}
+
+		if u.Scope != ScopeDevelopment {
+			out.Runtime = out.Runtime.plus(u)
+		}
+
+		switch u.Kind {
+		case KindDependabot:
+			out.Dependabot = out.Dependabot.plus(u)
+		case KindCodeScanning:
+			out.CodeScanning = out.CodeScanning.plus(u)
+		case KindSecretScanning:
+		}
+	}
+
+	return out
+}
+
+// RepoFixPlan returns the fix units of the repository name (owner/name) on s, each with its
+// alerts and what is already happening about it, worst first, and how many a batch may
+// take in each scope: what the Fix dialog shows as it opens. A repository the sweep doesn't
+// read has none. It asks GitHub nothing. While the switch is off, the plan holds nothing.
+//
+// It is a function, not a method, since the runtime binds every method of the Service to
+// the window: it stays unbound until the window's Fix dialog of a repository reads it.
+func RepoFixPlan(ctx context.Context, s *Service, name string) (FixPlan, error) {
+	r, err := repo.Parse(name)
+	if err != nil {
+		return FixPlan{}, uierr.New("That repository isn't on the Security tab.", fmt.Errorf("%w: %w", ErrBadBatch, err))
+	}
+
+	s.swap.RLock()
+	defer s.swap.RUnlock()
+
+	plan := FixPlan{Samples: s.sample, Owner: r.Owner, Name: r.Repo, RepoKey: r.Key(), Units: []Unit{}}
+
+	cfg, err := s.settings.Security(ctx)
+	if err != nil {
+		return plan, fmt.Errorf("read the Security tab's settings: %w", err)
+	}
+
+	if !cfg.Enabled {
+		return plan, nil
+	}
+
+	grouped, p, err := s.repoUnits(ctx, cfg, r)
+	if err != nil {
+		return plan, err
+	}
+
+	plan.Enabled, plan.Units = true, statedUnits(grouped, p)
+	plan.Scopes = scopesOf(plan.Units)
+
+	return plan, nil
+}
+
+// PlanBatch checks a batch of the fix units keys (Unit.Key), asked for on the repository
+// name (owner/name) on s, against its units as they are now (RepoFixPlan), and returns it
+// worst first, or a worded error (planBatch): 1 to BatchMost units, each open there, never a
+// leaked secret, never a bump with no fix released, at least one still to do; a unit
+// something already handles is left out, and the batch says so. It asks GitHub nothing.
+//
+// It is a function, not a bound method, so the window never reaches it, as RecordFix: a
+// launch of many fixes in one session checks its batch with it, from Go.
+func PlanBatch(ctx context.Context, s *Service, name string, keys []string) (Batch, error) {
+	if _, err := batchKeys(keys); err != nil {
+		return Batch{}, err
+	}
+
+	plan, err := RepoFixPlan(ctx, s, name)
+	if err != nil {
+		return Batch{}, err
+	}
+
+	if !plan.Enabled {
+		return Batch{}, uierr.New("Security alerts are off, so there is nothing to fix.",
+			fmt.Errorf("%w: the switch is off", ErrBadBatch))
+	}
+
+	return planBatch(repo.Name{Owner: plan.Owner, Repo: plan.Name}, plan.Units, keys)
+}
+
+// repoUnits reads, with cfg the settings as read, what the view is built from, and groups
+// r's open alerts that the user's triage leaves in the open list, and the rows the clones
+// alone raise there that join their card in it, into units (groupUnits), with what places
+// them (placing), Autopilot read for the pull requests they relate to alone. The caller
+// holds s.swap to read.
+func (s *Service) repoUnits(ctx context.Context, cfg securityprefs.Config, r repo.Name) ([]groupedUnit, placing, error) {
+	src, err := s.readViewSource(ctx, cfg)
+	if err != nil {
+		return nil, placing{}, err
+	}
+
+	now := s.now()
+
+	parts, err := s.decodeView(src, s.readSessions(ctx), now)
+	if err != nil {
+		return nil, placing{}, err
+	}
+
+	p := placing{
+		caps: parts.caps, triage: parts.triage, rules: src.rules, now: now, facts: parts.facts,
+		generic: src.cfg.GenericSecrets, dirs: src.dirs, repos: map[string]repoFacts{},
+	}
+	p.radii = p.withoutReposSetAside(parts.radii)
+
+	key := r.Key()
+
+	var alerts []shownAlert
+
+	for _, a := range parts.alerts {
+		if a.repoKey() == key && p.placeOf(a) == placeOpen {
+			alerts = append(alerts, a)
+		}
+	}
+
+	radii := openRadii(parts.alerts, key, p)
+
+	related := slices.Clone(alerts)
+	for _, rr := range radii {
+		related = append(related, rr.row.alert(rr.c))
+	}
+
+	p.facts.routines = s.readRoutines(ctx, src.routines, p.facts.relatedItems(related))
+
+	return groupUnits(alerts, radii), p, nil
+}
+
+// openRadii are the rows the clones alone raise on the repository keyed key, among p's
+// blast radii, that join their card in the open list (radiusPlace), by their card's key,
+// alerts being every open alert, which say where each card is; but a row whose alert GitHub
+// closed, its clone behind, which is no unit (groupUnits).
+func openRadii(alerts []shownAlert, key string, p placing) []unitRadius {
+	if len(p.radii) == 0 {
+		return nil
+	}
+
+	in := radiusCardPlaces(alerts, p)
+
+	var out []unitRadius
+
+	for _, card := range slices.Sorted(maps.Keys(p.radii)) {
+		if at, ok := radiusPlace(card, in[card], p); !ok || at != placeOpen {
+			continue
+		}
+
+		out = append(out, radiusRowsOn(card, p.radii[card], key)...)
+	}
+
+	return out
+}
+
+// radiusRowsOn are the rows of c, the blast radius of the card keyed card, on the
+// repository keyed key, but one whose alert GitHub closed, its clone behind.
+func radiusRowsOn(card string, c cardRadius, key string) []unitRadius {
+	var out []unitRadius
+
+	for _, row := range c.rows {
+		if row.repo.Key() == key && !row.behind && len(row.hits) > 0 {
+			out = append(out, unitRadius{card: card, c: c, row: row})
+		}
+	}
+
+	return out
+}
+
+// radiusCardPlaces are the places the user's triage puts the alerts of each card with a
+// blast radius in p, by the card's key, among alerts, every open alert.
+func radiusCardPlaces(alerts []shownAlert, p placing) map[string][3]bool {
+	out := map[string][3]bool{}
+
+	for _, a := range alerts {
+		card := a.cardKey()
+		if _, ok := p.radii[card]; !ok {
+			continue
+		}
+
+		at := out[card]
+		at[p.placeOf(a)] = true
+		out[card] = at
+	}
+
+	return out
+}
+
+// UnitSummary is a fix unit as a repository's card lists it: what it changes, how many
+// alerts it clears and how bad they are, and what is already happening about it, never its
+// alerts one by one, which the Fix dialog reads as it opens (RepoFixPlan). Each field is the
+// unit's (Unit), but for the counts that stand in for its lists.
+type UnitSummary struct {
+	Key   string `json:"key"`
+	Kind  Kind   `json:"kind"`
+	Label string `json:"label"`
+
+	Ecosystem string   `json:"ecosystem"`
+	Package   string   `json:"package"`
+	Manifest  string   `json:"manifest"`
+	Requires  string   `json:"requires"`
+	Scope     Scope    `json:"scope"`
+	To        string   `json:"to"`
+	AtLeast   []string `json:"atLeast"`
+	NoFix     bool     `json:"noFix"`
+	Unpatched int      `json:"unpatched"`
+
+	// Places is how many places a code scanning unit's alerts point at, and FileCount in
+	// how many files (Unit.Files).
+	Tool      string `json:"tool"`
+	Rule      string `json:"rule"`
+	RuleName  string `json:"ruleName"`
+	Places    int    `json:"places"`
+	FileCount int    `json:"fileCount"`
+
+	SecretType     string    `json:"secretType"`
+	SecretTypeName string    `json:"secretTypeName"`
+	Where          *Location `json:"where"`
+
+	// RaisedByClones reports a row the clones alone raise (Unit.Blast), which counts as a
+	// fix, never as an alert.
+	RaisedByClones bool `json:"raisedByClones"`
+
+	// AlertCount is how many alerts it clears (Unit.Alerts), Counts those by severity.
+	AlertCount int            `json:"alertCount"`
+	Counts     SeverityCounts `json:"counts"`
+	Severity   Severity       `json:"severity"`
+	OldestAt   string         `json:"oldestAt"`
+
+	State     RowState `json:"state"`
+	Context   Context  `json:"context"`
+	Batchable bool     `json:"batchable"`
+}
+
+// Summary is u as a repository's card lists it, its lists counted.
+func (u Unit) Summary() UnitSummary {
+	return UnitSummary{
+		Key: u.Key, Kind: u.Kind, Label: u.Label,
+		Ecosystem: u.Ecosystem, Package: u.Package, Manifest: u.Manifest, Requires: u.Requires, Scope: u.Scope,
+		To: u.To, AtLeast: slices.Clone(nonNil(u.AtLeast)), NoFix: u.NoFix, Unpatched: u.Unpatched,
+		Tool: u.Tool, Rule: u.Rule, RuleName: u.RuleName, Places: u.Places, FileCount: len(u.Files),
+		SecretType: u.SecretType, SecretTypeName: u.SecretTypeName, Where: u.Where,
+		RaisedByClones: u.Blast != nil, AlertCount: len(u.Alerts), Counts: u.Counts, Severity: u.Severity,
+		OldestAt: u.OldestAt, State: u.State, Context: u.Context, Batchable: u.Batchable,
+	}
+}
+
+// summaries are units as a repository's card lists them, in their order, never nil.
+func summaries(units []Unit) []UnitSummary {
+	out := make([]UnitSummary, 0, len(units))
+	for _, u := range units {
+		out = append(out, u.Summary())
+	}
+
+	return out
+}

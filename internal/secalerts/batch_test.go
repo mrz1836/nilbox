@@ -64,7 +64,7 @@ func TestABatchHoldsToItsRules(t *testing.T) {
 	noFix.NoFix, noFix.To, noFix.Batchable = true, "", false
 
 	units := []Unit{
-		batchUnit("lodash", SeverityHigh, 6, RowToDo),
+		batchUnit(lodashPkg, SeverityHigh, 6, RowToDo),
 		batchUnit("axios", SeverityMedium, 4, RowToDo),
 		batchUnit("vite", SeverityMedium, 7, RowFixing),
 		batchUnit("express", SeverityMedium, 4, RowFixOpen),
@@ -86,7 +86,7 @@ func TestABatchHoldsToItsRules(t *testing.T) {
 	}{
 		{
 			name: "the units to do, worst first whatever order they're ticked in",
-			keys: []string{"axios", "lodash", "golang.org/x/crypto"}, want: []string{"golang.org/x/crypto", "lodash", "axios"},
+			keys: []string{"axios", lodashPkg, "golang.org/x/crypto"}, want: []string{"golang.org/x/crypto", lodashPkg, "axios"},
 			alerts: 14,
 		},
 		{
@@ -96,17 +96,17 @@ func TestABatchHoldsToItsRules(t *testing.T) {
 		},
 		{
 			name: "a unit something handles is left out, and the batch says which",
-			keys: []string{"vite", "lodash", "express", "undici", "ws"}, want: []string{"lodash"},
+			keys: []string{"vite", lodashPkg, "express", "undici", "ws"}, want: []string{lodashPkg},
 			leftOut: []string{"vite", "undici", "express", "ws"}, alerts: 6,
 		},
-		{name: "each key counts once", keys: []string{"lodash", "lodash"}, want: []string{"lodash"}, alerts: 6},
+		{name: "each key counts once", keys: []string{lodashPkg, lodashPkg}, want: []string{lodashPkg}, alerts: 6},
 		{name: "none ticked", keys: nil, refused: "Tick at least one fix."},
 		{
-			name: "a key not open on the repository", keys: []string{"lodash", "dependabot:npm:gone:package.json"},
+			name: "a key not open on the repository", keys: []string{lodashPkg, "dependabot:npm:gone:package.json"},
 			refused: "A fix ticked isn't open on acme-org/example-repo any more: look at the repository again.",
 		},
 		{
-			name: "never a leaked secret", keys: []string{"lodash", "secret:7"},
+			name: "never a leaked secret", keys: []string{lodashPkg, "secret:7"},
 			refused: "A leaked secret is never fixed with others: revoke it first, then fix it alone.",
 		},
 		{
@@ -207,8 +207,8 @@ func TestABatchNamesTheAlertsItClearsAndTheRowsTheClonesRaise(t *testing.T) {
 	t.Parallel()
 
 	units := unitsOf([]shownAlert{
-		depUnitAlert(2, ghsaTwo, "lodash", "package.json", SeverityHigh),
-		depUnitAlert(1, ghsaOne, "lodash", "package.json", SeverityHigh),
+		depUnitAlert(2, ghsaTwo, lodashPkg, "package.json", SeverityHigh),
+		depUnitAlert(1, ghsaOne, lodashPkg, "package.json", SeverityHigh),
 		codeUnitAlert(5, "CodeQL", "go/one", "main.go", 3, SeverityMedium),
 	}, []unitRadius{goRadius(false)})
 
@@ -230,8 +230,8 @@ func TestAUnitsStateIsItsAlertsRowsAlone(t *testing.T) {
 		tools = "tools/package.json"
 	)
 
-	webLodash := depUnitAlert(1, ghsaOne, "lodash", web, SeverityHigh)
-	toolsLodash := depUnitAlert(3, ghsaTwo, "lodash", tools, SeverityHigh)
+	webLodash := depUnitAlert(1, ghsaOne, lodashPkg, web, SeverityHigh)
+	toolsLodash := depUnitAlert(3, ghsaTwo, lodashPkg, tools, SeverityHigh)
 	axios := withPull(depUnitAlert(4, ghsaThree, "axios", web, SeverityMedium), 30, PullOpen, "")
 	lib := depUnitAlert(5, "GHSA-5555-5555-5555", "example-lib", tools, SeverityMedium)
 	lib.row.fields.PatchedVersion = "2.0.0"
@@ -240,7 +240,7 @@ func TestAUnitsStateIsItsAlertsRowsAlone(t *testing.T) {
 	maybe.row.current = false
 
 	grouped := groupUnits([]shownAlert{
-		webLodash, depUnitAlert(2, ghsaTwo, "lodash", web, SeverityMedium), toolsLodash, axios, lib.keyed(),
+		webLodash, depUnitAlert(2, ghsaTwo, lodashPkg, web, SeverityMedium), toolsLodash, axios, lib.keyed(),
 		secretUnitAlert(7),
 	}, []unitRadius{maybe})
 

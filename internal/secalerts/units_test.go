@@ -21,6 +21,15 @@ const (
 	ghsaGo    = "GHSA-gggg-gggg-gggg"
 )
 
+// The packages, ecosystems, manifests, and versions the units' cases name most.
+const (
+	lodashPkg    = "lodash"
+	npmEcosystem = "NPM"
+	webManifest  = "web/package.json"
+	goMod        = "go.mod"
+	netPatchedAt = "0.31.0"
+)
+
 // depUnitAlert is Dependabot's alert number on example-repo: the advisory ghsa on the npm
 // package pkg in manifest, of sev, on a runtime dependency, patched in 4.17.21, raised an
 // hour before rowNow.
@@ -33,7 +42,7 @@ func depUnitAlert(number int, ghsa, pkg, manifest string, sev Severity) shownAle
 			number: number, severity: sev, group: ghsa, url: "https://example.test/dependabot/" + strconv.Itoa(number),
 			createdAt: &created,
 			fields: fields{
-				Summary: "A flaw in " + pkg, Package: pkg, Ecosystem: "NPM", ManifestPath: manifest, Scope: ScopeRuntime,
+				Summary: "A flaw in " + pkg, Package: pkg, Ecosystem: npmEcosystem, ManifestPath: manifest, Scope: ScopeRuntime,
 				Requirements: "= 4.17.15", VulnerableRange: "< 4.17.21", PatchedVersion: "4.17.21",
 			},
 		},
@@ -106,8 +115,8 @@ func goRadius(behind bool) unitRadius {
 		row: radiusRow{
 			repo: exampleRepo(), behind: behind, tip: "origin/main", current: true, alerts: CapabilityEnabled,
 			hits: []BlastRequirement{
-				{ManifestPath: "go.mod", Module: "golang.org/x/net", Version: "v0.30.0", VulnerableRange: "< 0.31.0", PatchedVersion: "0.31.0"},
-				{ManifestPath: "tools/go.mod", Module: "golang.org/x/net", Version: "v0.30.0", VulnerableRange: "< 0.31.0", PatchedVersion: "0.31.0"},
+				{ManifestPath: goMod, Module: "golang.org/x/net", Version: "v0.30.0", VulnerableRange: "< 0.31.0", PatchedVersion: netPatchedAt},
+				{ManifestPath: "tools/go.mod", Module: "golang.org/x/net", Version: "v0.30.0", VulnerableRange: "< 0.31.0", PatchedVersion: netPatchedAt},
 			},
 		},
 	}
@@ -151,8 +160,8 @@ func TestUnitsGroupARepositorysAlertsByWhatClearsThem(t *testing.T) {
 		{
 			name: "one package's advisories in one manifest are one bump",
 			alerts: []shownAlert{
-				depUnitAlert(1, ghsaOne, "lodash", web, SeverityHigh), depUnitAlert(2, ghsaTwo, "lodash", web, SeverityMedium),
-				depUnitAlert(3, ghsaThree, "lodash", web, SeverityHigh),
+				depUnitAlert(1, ghsaOne, lodashPkg, web, SeverityHigh), depUnitAlert(2, ghsaTwo, lodashPkg, web, SeverityMedium),
+				depUnitAlert(3, ghsaThree, lodashPkg, web, SeverityHigh),
 			},
 			keys: []string{"dependabot:npm:lodash:web/package.json"},
 			check: func(t *testing.T, units []Unit) {
@@ -160,9 +169,9 @@ func TestUnitsGroupARepositorysAlertsByWhatClearsThem(t *testing.T) {
 
 				u := units[0]
 				assert.Equal(t, KindDependabot, u.Kind)
-				assert.Equal(t, "lodash", u.Label)
+				assert.Equal(t, lodashPkg, u.Label)
 				assert.Equal(t, "NPM", u.Ecosystem, "as GitHub writes it; the key folds it")
-				assert.Equal(t, "lodash", u.Package)
+				assert.Equal(t, lodashPkg, u.Package)
 				assert.Equal(t, web, u.Manifest)
 				assert.Equal(t, "4.17.15", u.Requires, "as people read it")
 				assert.Equal(t, ScopeRuntime, u.Scope)
@@ -183,8 +192,8 @@ func TestUnitsGroupARepositorysAlertsByWhatClearsThem(t *testing.T) {
 		{
 			name: "the same package in two manifests is two bumps",
 			alerts: []shownAlert{
-				depUnitAlert(1, ghsaOne, "lodash", web, SeverityHigh), depUnitAlert(2, ghsaTwo, "lodash", web, SeverityHigh),
-				depUnitAlert(3, ghsaOne, "lodash", tools, SeverityHigh),
+				depUnitAlert(1, ghsaOne, lodashPkg, web, SeverityHigh), depUnitAlert(2, ghsaTwo, lodashPkg, web, SeverityHigh),
+				depUnitAlert(3, ghsaOne, lodashPkg, tools, SeverityHigh),
 			},
 			keys: []string{"dependabot:npm:lodash:web/package.json", "dependabot:npm:lodash:tools/package.json"},
 			check: func(t *testing.T, units []Unit) {
@@ -198,8 +207,8 @@ func TestUnitsGroupARepositorysAlertsByWhatClearsThem(t *testing.T) {
 			alerts: []shownAlert{
 				withScope(depUnitAlert(1, ghsaOne, "vite", web, SeverityMedium), ScopeDevelopment),
 				withScope(depUnitAlert(2, ghsaTwo, "vite", web, SeverityMedium), ScopeDevelopment),
-				withScope(depUnitAlert(3, ghsaOne, "lodash", tools, SeverityLow), ScopeDevelopment),
-				withScope(depUnitAlert(4, ghsaTwo, "lodash", tools, SeverityLow), ScopeRuntime),
+				withScope(depUnitAlert(3, ghsaOne, lodashPkg, tools, SeverityLow), ScopeDevelopment),
+				withScope(depUnitAlert(4, ghsaTwo, lodashPkg, tools, SeverityLow), ScopeRuntime),
 				withScope(depUnitAlert(5, ghsaThree, "braces", web, SeverityLow), ScopeUnknown),
 				withScope(depUnitAlert(6, ghsaOne, "braces", web, SeverityLow), ScopeDevelopment),
 			},
@@ -272,7 +281,7 @@ func TestUnitsGroupARepositorysAlertsByWhatClearsThem(t *testing.T) {
 		},
 		{
 			name:   "a row the clones alone raise is a bump of its own, and clears no alert",
-			alerts: []shownAlert{withManifest(netAlert(1), "go.mod")},
+			alerts: []shownAlert{withManifest(netAlert(1), goMod)},
 			radii:  []unitRadius{goRadius(false)},
 			keys:   []string{"dependabot::golang.org/x/net:go.mod", "clones:" + ghsaGo},
 			check: func(t *testing.T, units []Unit) {
@@ -284,7 +293,7 @@ func TestUnitsGroupARepositorysAlertsByWhatClearsThem(t *testing.T) {
 				assert.Equal(t, "dependabot:acme-org/example-repo@"+ghsaGo, u.Blast.Key, "the key a fix names it by")
 				assert.Len(t, u.Blast.Requires, 2, "each go.mod that requires it")
 				assert.Equal(t, "golang.org/x/net", u.Package)
-				assert.Equal(t, "go.mod", u.Manifest, "the shallowest go.mod")
+				assert.Equal(t, goMod, u.Manifest, "the shallowest go.mod")
 				assert.Equal(t, ecosystemGo, u.Ecosystem)
 				assert.Equal(t, "0.30.0", u.Requires)
 				assert.Empty(t, u.Alerts, "no alert of GitHub's")
@@ -357,8 +366,8 @@ func TestAUnitKeepsItsKeyWhileItsAlertsComeAndGo(t *testing.T) {
 
 	// A sweep finds lodash's three advisories, a rule at two places, and a secret.
 	first := []shownAlert{
-		depUnitAlert(1, ghsaOne, "lodash", web, SeverityHigh), depUnitAlert(2, ghsaTwo, "lodash", web, SeverityMedium),
-		depUnitAlert(3, ghsaThree, "lodash", web, SeverityMedium),
+		depUnitAlert(1, ghsaOne, lodashPkg, web, SeverityHigh), depUnitAlert(2, ghsaTwo, lodashPkg, web, SeverityMedium),
+		depUnitAlert(3, ghsaThree, lodashPkg, web, SeverityMedium),
 		codeUnitAlert(11, "CodeQL", "go/sql-injection", "a.go", 1, SeverityHigh),
 		codeUnitAlert(12, "CodeQL", "go/sql-injection", "b.go", 2, SeverityHigh),
 		secretUnitAlert(7),
@@ -370,8 +379,8 @@ func TestAUnitKeepsItsKeyWhileItsAlertsComeAndGo(t *testing.T) {
 	second := []shownAlert{
 		secretUnitAlert(7),
 		codeUnitAlert(14, "CodeQL", "go/sql-injection", "c.go", 3, SeverityHigh),
-		raisedAt(depUnitAlert(40, "GHSA-4444-4444-4444", "lodash", web, SeverityLow), later),
-		depUnitAlert(3, ghsaThree, "lodash", web, SeverityMedium), depUnitAlert(2, ghsaTwo, "lodash", web, SeverityMedium),
+		raisedAt(depUnitAlert(40, "GHSA-4444-4444-4444", lodashPkg, web, SeverityLow), later),
+		depUnitAlert(3, ghsaThree, lodashPkg, web, SeverityMedium), depUnitAlert(2, ghsaTwo, lodashPkg, web, SeverityMedium),
 		codeUnitAlert(12, "CodeQL", "go/sql-injection", "b.go", 2, SeverityHigh),
 	}
 
@@ -392,8 +401,8 @@ func TestAUnitsOldestAlertIsGitHubsTimeElseWhenTheAppFirstSawIt(t *testing.T) {
 
 	old := rowNow.Add(-30 * 24 * time.Hour)
 	units := unitsOf([]shownAlert{
-		raisedAt(depUnitAlert(1, ghsaOne, "lodash", "package.json", SeverityHigh), old),
-		raisedAt(depUnitAlert(2, ghsaTwo, "lodash", "package.json", SeverityHigh), time.Time{}),
+		raisedAt(depUnitAlert(1, ghsaOne, lodashPkg, "package.json", SeverityHigh), old),
+		raisedAt(depUnitAlert(2, ghsaTwo, lodashPkg, "package.json", SeverityHigh), time.Time{}),
 		raisedAt(depUnitAlert(3, ghsaOne, "axios", "package.json", SeverityHigh), time.Time{}),
 	}, nil)
 
@@ -470,9 +479,9 @@ func TestADependabotUnitSaysWhatItsBumpMovesTo(t *testing.T) {
 	}
 
 	units := unitsOf([]shownAlert{
-		patchedAt(depUnitAlert(1, ghsaOne, "lodash", web, SeverityHigh), "4.17.19"),
-		patchedAt(depUnitAlert(2, ghsaTwo, "lodash", web, SeverityHigh), "4.17.21"),
-		patchedAt(depUnitAlert(3, ghsaThree, "lodash", web, SeverityMedium), "4.17.12"),
+		patchedAt(depUnitAlert(1, ghsaOne, lodashPkg, web, SeverityHigh), "4.17.19"),
+		patchedAt(depUnitAlert(2, ghsaTwo, lodashPkg, web, SeverityHigh), "4.17.21"),
+		patchedAt(depUnitAlert(3, ghsaThree, lodashPkg, web, SeverityMedium), "4.17.12"),
 		patchedAt(depUnitAlert(4, ghsaOne, "axios", web, SeverityMedium), "1.7.4"),
 		patchedAt(depUnitAlert(5, ghsaTwo, "axios", web, SeverityLow), ""),
 		patchedAt(depUnitAlert(6, ghsaOne, "example-lib", reqs, SeverityMedium), "1.0.post1"),
@@ -505,7 +514,7 @@ func TestADependabotUnitSaysWhatItsBumpMovesTo(t *testing.T) {
 	assert.Equal(t, 1, pad.Unpatched)
 
 	clones := byKey["clones:"+ghsaGo]
-	assert.Equal(t, "0.31.0", clones.To, "a row the clones raise bumps to its go.mods' patched version")
+	assert.Equal(t, netPatchedAt, clones.To, "a row the clones raise bumps to its go.mods' patched version")
 	assert.Zero(t, clones.Unpatched, "it clears no alert, so it leaves none open")
 
 	code := unitsOf([]shownAlert{codeUnitAlert(9, "CodeQL", "go/one", "main.go", 1, SeverityLow)}, nil)[0]
