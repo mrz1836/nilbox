@@ -3,7 +3,6 @@ package secalerts
 import (
 	"cmp"
 	"context"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -149,12 +148,16 @@ type mergedPull struct {
 	dir   string
 }
 
-// relatesTo reports whether the merge m relates to alerts, one repository's: it related to
-// the card of one of them, in the folder of that one's manifest when its title names one
-// (bumpsIn), so a bump that merged in /web leaves tools/package.json's alerts as they were.
+// relatesTo reports whether the merge m relates to any of alerts, one repository's: it
+// related to the card of one of them, in the folder of that one's manifest when its title
+// names one (bumpsIn). So a fix unit, one manifest's, waits on a bump merged in /web only
+// when its manifest is there, while a card's row, which holds every manifest of its
+// repository, waits on it while any of its alerts' manifests is.
 func (m mergedPull) relatesTo(alerts []shownAlert) bool {
 	return slices.ContainsFunc(alerts, func(a shownAlert) bool {
-		return m.cards[a.cardKey()] && (a.kind != KindDependabot || bumpsIn(m.dir, a.row.fields.ManifestPath))
+		f := a.row.fields
+
+		return m.cards[a.cardKey()] && (a.kind != KindDependabot || bumpsIn(m.dir, f.ManifestPath, f.Ecosystem))
 	})
 }
 
@@ -282,6 +285,36 @@ func (f *rowFacts) relate(r repo.Name, p PullContext, key string) {
 
 	got.cards[key] = true
 	f.related[k] = got
+}
+
+// relateByCard records that each of pulls, the related pull requests of alerts (one
+// repository's), relates to the card of each of alerts it relates to (relatedPulls of that
+// alert alone): to the one card of a card's row, and, for alerts of several cards, as a fix
+// unit's are, to each card only for the advisories it covers, so a merge is never kept
+// under an advisory it didn't touch.
+func (f *rowFacts) relateByCard(alerts []shownAlert, pulls []PullContext) {
+	if len(alerts) == 0 {
+		return
+	}
+
+	first := alerts[0]
+	card := first.cardKey()
+
+	if !slices.ContainsFunc(alerts, func(a shownAlert) bool { return a.cardKey() != card }) {
+		for _, pull := range pulls {
+			f.relate(first.repo, pull, card)
+		}
+
+		return
+	}
+
+	for _, a := range alerts {
+		for _, own := range f.relatedPulls([]shownAlert{a}) {
+			if i := slices.IndexFunc(pulls, func(p PullContext) bool { return p.Number == own.Number }); i >= 0 {
+				f.relate(a.repo, pulls[i], a.cardKey())
+			}
+		}
+	}
 }
 
 // factsFrom are, at now, what both the rows and the chips read, from what was read of it:
@@ -610,8 +643,8 @@ func (f *rowFacts) bumps(alerts []shownAlert) []PullContext {
 // written.
 func bumpsPast(u bump.Update, a shownAlert) bool {
 	f := a.row.fields
-	if a.kind != KindDependabot || f.Package == "" || f.PatchedVersion == "" || !strings.EqualFold(u.Name, f.Package) ||
-		!bumpsIn(u.Dir, f.ManifestPath) {
+	if a.kind != KindDependabot || f.Package == "" || f.PatchedVersion == "" || !samePackage(f.Ecosystem, u.Name, f.Package) ||
+		!bumpsIn(u.Dir, f.ManifestPath, f.Ecosystem) {
 		return false
 	}
 
@@ -621,29 +654,6 @@ func bumpsPast(u bump.Update, a shownAlert) bool {
 	}
 
 	return to == patched
-}
-
-// bumpsIn reports whether an update in dir, the folder its title names ("/web", as Dependabot
-// writes " in /web"), changes the manifest at path ("web/package.json"): only one in that
-// folder. A title that names no folder ("" for the root, and for a tool that never names one)
-// and an alert that names no manifest can't tell, so they relate as ever.
-func bumpsIn(dir, manifest string) bool {
-	if dir == "" || manifest == "" {
-		return true
-	}
-
-	return manifestDir(manifest) == strings.Trim(dir, "/")
-}
-
-// manifestDir is the folder of a manifest's path, as GitHub writes it from the repository's
-// root ("web/package.json" is in "web"), "" for one at the root.
-func manifestDir(manifest string) string {
-	dir := path.Dir(strings.TrimPrefix(manifest, "/"))
-	if dir == "." {
-		return ""
-	}
-
-	return dir
 }
 
 // rowContexts works out every context that applies to alerts, one repository's on a card,

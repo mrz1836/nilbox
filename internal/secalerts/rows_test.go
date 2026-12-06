@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mrz1836/nilbox/internal/agent"
+	"github.com/mrz1836/nilbox/internal/bump"
 	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/reporules"
 	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
@@ -508,6 +509,14 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 			},
 		},
 		{
+			name:   "a bump at the root is no manifest's below it",
+			alerts: []shownAlert{withManifest(netAlert(1), "tools/go.mod")},
+			facts: factsIn{pulls: []InboxPull{
+				inboxPull(42, 45, "Bump golang.org/x/net from 0.30.0 to 0.31.0 in /", "dependabot/root"),
+			}},
+			state: RowToDo, lines: []RowState{},
+		},
+		{
 			name:   "a bump to a version semantic versioning can't read counts when it is the patched one, as written",
 			alerts: []shownAlert{withPatched(netAlert(1), "0.31")},
 			facts: factsIn{pulls: []InboxPull{
@@ -582,13 +591,27 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 			state: RowToDo, lines: []RowState{},
 		},
 		{
-			name: "a bump that merged in one manifest's folder waits for that manifest's alerts alone",
+			name: "a card's row, of every manifest there, waits on a bump merged in the folder of any of them",
 			alerts: []shownAlert{
 				withManifest(netAlert(1), "tools/go.mod"), withManifest(netAlert(2), "web/go.mod"),
 			},
 			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
 				pull:  PullContext{Number: 45, State: PullMerged, MergedAt: "2026-11-28T11:59:00Z", By: RelatedBump},
 				cards: map[string]bool{netAlert(1).cardKey(): true}, dir: "/web",
+			}}},
+			state: RowWaiting, lines: []RowState{},
+		},
+		{
+			name: "a merge recorded on the card of an alert that isn't the row's first",
+			alerts: []shownAlert{netAlert(1), func() shownAlert {
+				a := netAlert(2)
+				a.row.group = "GHSA-bbbb-bbbb-bbbb"
+
+				return a
+			}()},
+			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
+				pull:  PullContext{Number: 45, State: PullMerged, MergedAt: "2026-11-28T11:59:00Z", By: RelatedBump},
+				cards: map[string]bool{"dependabot:GHSA-bbbb-bbbb-bbbb": true},
 			}}},
 			state: RowWaiting, lines: []RowState{},
 		},
@@ -680,12 +703,58 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 	}
 }
 
+func TestABumpReachesTheManifestsOfItsFolder(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		ecosystem, pkg, manifest, folder string
+		bumps                            bool
+	}{
+		{ecosystem: "NPM", pkg: "lodash", manifest: "web/package.json", folder: " in /web", bumps: true},
+		{ecosystem: "NPM", pkg: "lodash", manifest: "web/package-lock.json", folder: " in /web", bumps: true},
+		{ecosystem: "NPM", pkg: "lodash", manifest: "tools/package.json", folder: " in /web"},
+		{ecosystem: "NPM", pkg: "lodash", manifest: "web/sub/package.json", folder: " in /web"},
+		{ecosystem: "NPM", pkg: "lodash", manifest: "tools/package.json", folder: "", bumps: true},
+		{ecosystem: "GO", pkg: netPackage, manifest: "go.mod", folder: " in /", bumps: true},
+		{ecosystem: "GO", pkg: netPackage, manifest: "tools/go.mod", folder: " in /"},
+		{ecosystem: "GO", pkg: netPackage, manifest: "tools/go.mod", folder: "", bumps: true},
+		{ecosystem: "MAVEN", pkg: "com.example:lib", manifest: "android/gradle/libs.versions.toml", folder: " in /android", bumps: true},
+		{ecosystem: "MAVEN", pkg: "com.example:lib", manifest: "android/app/build.gradle", folder: " in /android", bumps: true},
+		{ecosystem: "MAVEN", pkg: "com.example:lib", manifest: "server/pom.xml", folder: " in /android"},
+		{ecosystem: "NUGET", pkg: "Example.Lib", manifest: "src/App/App.csproj", folder: " in /src", bumps: true},
+		{ecosystem: "PIP", pkg: "example-lib", manifest: "backend/requirements/prod.txt", folder: " in /backend", bumps: true},
+		{ecosystem: "PIP", pkg: "example-lib", manifest: "backend2/requirements.txt", folder: " in /backend"},
+		{ecosystem: "PIP", pkg: "example-lib", manifest: "requirements/prod.txt", folder: " in /", bumps: true},
+		{ecosystem: "RUST", pkg: "example-lib", manifest: "crates/core/Cargo.toml", folder: " in /", bumps: true},
+		{ecosystem: "ACTIONS", pkg: "actions/checkout", manifest: ".github/workflows/ci.yml", folder: " in /", bumps: true},
+		{ecosystem: "RUBYGEMS", pkg: "example-lib", manifest: "app/Gemfile", folder: " in /"},
+		{ecosystem: "PIP", pkg: "Example_Lib", manifest: "requirements.txt", folder: " in /", bumps: true},
+	}
+
+	for _, tt := range tests {
+		title := "Bump " + tt.pkg + " from 1.0.0 to 2.0.0" + tt.folder
+		if tt.ecosystem == "PIP" {
+			title = "Bump example.lib from 1.0.0 to 2.0.0" + tt.folder
+		}
+
+		u, ok := bump.Parse(title)
+		require.True(t, ok, title)
+
+		a := shownAlert{repo: exampleRepo(), kind: KindDependabot, row: alertRow{number: 1, group: "GHSA-aaaa-aaaa-aaaa", fields: fields{
+			Package: tt.pkg, Ecosystem: tt.ecosystem, ManifestPath: tt.manifest, PatchedVersion: "2.0.0",
+		}}}
+
+		assert.Equal(t, tt.bumps, bumpsPast(u, a), "%s %q for %s", tt.ecosystem, title, tt.manifest)
+	}
+}
+
 func TestARecordedMergeKnowsTheFolderItsTitleNames(t *testing.T) {
 	t.Parallel()
 
 	for title, want := range map[string]string{
 		"Bump golang.org/x/net from 0.30.0 to 0.31.0 in /web":          "/web",
 		"Bump golang.org/x/net from 0.30.0 to 0.31.0 in /tools/go":     "/tools/go",
+		"Bump golang.org/x/net from 0.30.0 to 0.31.0 in /":             "/",
 		"Bump golang.org/x/net from 0.30.0 to 0.31.0":                  "",
 		"fix(deps): update module golang.org/x/net to v0.31.0":         "",
 		"Bump the go-deps group in /web with 3 updates":                "/web",

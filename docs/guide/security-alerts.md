@@ -482,7 +482,8 @@ request relates when, exactly, and for no request:
 2. **It is Dependabot's own:** the alert names it as its update.
 3. **It bumps the package:** its title says it moves the advisory's package to the first
    patched version or past it, in a repository with that advisory open, and, when the title
-   names a folder (*in /web*), in the folder of the alert's manifest.
+   names a folder (*in /web*, or *in /* for the root), on a manifest in it: for Maven, NuGet,
+   pip, Rust, and GitHub Actions, whose manifests sit below that folder, in one under it too.
 
 ## Banners and the menu bar
 

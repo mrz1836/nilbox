@@ -882,9 +882,7 @@ func buildRow(alerts []shownAlert, at place, p placing) Row {
 	stateRow(&row, facts.rowContexts(alerts, pulls, at, p), p.now)
 	facts.setWork(&row, alerts, pulls)
 
-	for _, pull := range pulls {
-		facts.relate(first.repo, pull, first.cardKey())
-	}
+	facts.relateByCard(alerts, pulls)
 
 	return row
 }

@@ -426,14 +426,17 @@ rules, all free:
 2. **Dependabot's own** (`RelatedDependabot`): the alert's `dependabotUpdate.pullRequest` names
    it.
 3. **It bumps the package** (`RelatedBump`): `internal/bump` reads one package and a target
-   version from its title, the advisory's package (ignoring case) at its first patched version
-   or past it (`internal/semver`, a leading `v` aside; a version semver can't compare counts only
-   when it is the patched one as written), in a repository with that advisory open, and in the
-   folder of the alert's manifest when the title names one (`bumpsIn`: Dependabot's *in /web*
-   is `web/package.json`'s, never `tools/package.json`'s; a title that names none, the root's
-   or a tool's that never says, relates to every manifest, as it can't tell). A merge the app
-   recorded reads its folder again from the title it keeps (`titleDir`), so a row waits on a
-   bump merged in `/web` only for the alerts of a manifest there (`mergedPull.relatesTo`).
+   version from its title, the advisory's package (ignoring case, or as its ecosystem compares
+   names) at its first patched version or past it (`internal/semver`, a leading `v` aside; a
+   version semver can't compare counts only when it is the patched one as written), in a
+   repository with that advisory open, and, when the title names a folder, a manifest in it
+   (`bumpsIn`, [by ecosystem](units.md#the-folder-a-bump-names)): *in /web* is
+   `web/package.json`'s, never `tools/package.json`'s, and *in /* the root's alone; a title
+   that names none relates to every manifest, as it can't tell. A merge the app recorded reads
+   its folder again from the title it keeps (`titleDir`, `mergedPull.relatesTo`): a card's row,
+   which holds every manifest of its repository, waits on a bump merged in `/web` while any of
+   its alerts is in a manifest there, and a [fix unit](units.md), one manifest's, only when its
+   manifest is.
 
 `Related` holds `Enabled` and `Pulls`, one `RelatedItem` per item (`ItemID`, `Repo`, `Number`)
 with a `Chip` per card, related by the strongest of the three rules any alert of the card there
