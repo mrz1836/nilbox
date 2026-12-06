@@ -402,3 +402,113 @@ func TestAUnitsOldestAlertIsGitHubsTimeElseWhenTheAppFirstSawIt(t *testing.T) {
 	assert.Equal(t, "2026-11-28T12:00:00Z", units[1].OldestAt, "axios's, when the app first saw it")
 	assert.Equal(t, "2026-11-28T12:00:00Z", units[0].Alerts[1].CreatedAt, "an alert GitHub gave no time")
 }
+
+func TestABumpMovesToTheHighestPatchedVersion(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		patched []string
+		to      string
+		atLeast []string
+		noFix   bool
+	}{
+		{name: "the highest by semantic versioning", patched: []string{"4.17.19", "4.17.21", "4.17.12"}, to: "4.17.21"},
+		{name: "never by the text", patched: []string{"4.17.9", "4.17.10"}, to: "4.17.10"},
+		{name: "a leading v aside, as written", patched: []string{"v0.31.0", "0.33.0", "v0.17.0"}, to: "0.33.0"},
+		{name: "one version spelled two ways is the first A to Z", patched: []string{"v1.2.3", "1.2.3"}, to: "1.2.3"},
+		{name: "build metadata changes nothing", patched: []string{"1.2.3+build.1", "1.2.3"}, to: "1.2.3"},
+		{name: "a pre-release past a release", patched: []string{"2.0.0-rc.1", "1.9.9"}, to: "2.0.0-rc.1"},
+		{name: "a release past its pre-release", patched: []string{"2.0.0-rc.1", "2.0.0"}, to: "2.0.0"},
+		{name: "pre-releases by their words", patched: []string{"2.0.0-beta", "2.0.0-rc1"}, to: "2.0.0-rc1"},
+		{
+			name:    "Go's pseudo-versions by their times",
+			patched: []string{"v0.0.0-20240101000000-abcdef123456", "v0.0.0-20231201000000-123456abcdef"},
+			to:      "v0.0.0-20240101000000-abcdef123456",
+		},
+		{
+			name:    "a release past a pseudo-version of its base",
+			patched: []string{"v0.0.0-20240101000000-abcdef123456", "v0.1.0"}, to: "v0.1.0",
+		},
+		{name: "a version semver can't read is at least itself", patched: []string{"1.0.post1"}, atLeast: []string{"1.0.post1"}},
+		{
+			name:    "any that can't be read lists each, those that read first, lowest first",
+			patched: []string{"1.0.post1", "1.2.0", "0.9.0", "1.2.0", "2024.01.15"},
+			atLeast: []string{"0.9.0", "1.2.0", "1.0.post1", "2024.01.15"},
+		},
+		{name: "a short version can't be read", patched: []string{"1.2", "1.3.0"}, atLeast: []string{"1.3.0", "1.2"}},
+		{name: "an advisory with no fix is left out", patched: []string{"", "4.17.21", " "}, to: "4.17.21"},
+		{name: "none patched is no fix", patched: []string{"", ""}, noFix: true},
+		{name: "nothing at all is no fix", patched: nil, noFix: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			to, atLeast, noFix := patchTo(tt.patched)
+
+			assert.Equal(t, tt.to, to)
+			assert.Equal(t, append([]string{}, tt.atLeast...), atLeast, "never nil")
+			assert.Equal(t, tt.noFix, noFix)
+		})
+	}
+}
+
+func TestADependabotUnitSaysWhatItsBumpMovesTo(t *testing.T) {
+	t.Parallel()
+
+	const (
+		web  = "web/package.json"
+		reqs = "requirements.txt"
+	)
+
+	patchedAt := func(a shownAlert, v string) shownAlert {
+		a.row.fields.PatchedVersion = v
+
+		return a.keyed()
+	}
+
+	units := unitsOf([]shownAlert{
+		patchedAt(depUnitAlert(1, ghsaOne, "lodash", web, SeverityHigh), "4.17.19"),
+		patchedAt(depUnitAlert(2, ghsaTwo, "lodash", web, SeverityHigh), "4.17.21"),
+		patchedAt(depUnitAlert(3, ghsaThree, "lodash", web, SeverityMedium), "4.17.12"),
+		patchedAt(depUnitAlert(4, ghsaOne, "axios", web, SeverityMedium), "1.7.4"),
+		patchedAt(depUnitAlert(5, ghsaTwo, "axios", web, SeverityLow), ""),
+		patchedAt(depUnitAlert(6, ghsaOne, "example-lib", reqs, SeverityMedium), "1.0.post1"),
+		patchedAt(depUnitAlert(7, ghsaOne, "left-pad", web, SeverityLow), ""),
+	}, []unitRadius{goRadius(false)})
+
+	byKey := map[string]Unit{}
+	for _, u := range units {
+		byKey[u.Key] = u
+	}
+
+	lodash := byKey["dependabot:npm:lodash:web/package.json"]
+	assert.Equal(t, "4.17.21", lodash.To)
+	assert.Empty(t, lodash.AtLeast)
+	assert.False(t, lodash.NoFix)
+	assert.Zero(t, lodash.Unpatched)
+
+	axios := byKey["dependabot:npm:axios:web/package.json"]
+	assert.Equal(t, "1.7.4", axios.To)
+	assert.Equal(t, 1, axios.Unpatched, "one advisory a bump leaves open")
+
+	lib := byKey["dependabot:npm:example-lib:requirements.txt"]
+	assert.Empty(t, lib.To)
+	assert.Equal(t, []string{"1.0.post1"}, lib.AtLeast)
+	assert.False(t, lib.NoFix)
+
+	pad := byKey["dependabot:npm:left-pad:web/package.json"]
+	assert.True(t, pad.NoFix, "no fix released yet")
+	assert.Empty(t, pad.To)
+	assert.Equal(t, 1, pad.Unpatched)
+
+	clones := byKey["clones:"+ghsaGo]
+	assert.Equal(t, "0.31.0", clones.To, "a row the clones raise bumps to its go.mods' patched version")
+	assert.Zero(t, clones.Unpatched, "it clears no alert, so it leaves none open")
+
+	code := unitsOf([]shownAlert{codeUnitAlert(9, "CodeQL", "go/one", "main.go", 1, SeverityLow)}, nil)[0]
+	assert.False(t, code.NoFix, "only a bump has a version")
+	assert.NotNil(t, code.AtLeast)
+}

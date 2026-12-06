@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mrz1836/nilbox/internal/clock"
+	"github.com/mrz1836/nilbox/internal/semver"
 )
 
 // Fix units are the changes that clear a repository's alerts, each change once: every
@@ -48,6 +49,18 @@ type Unit struct {
 	Manifest  string `json:"manifest"`
 	Requires  string `json:"requires"`
 	Scope     Scope  `json:"scope"`
+
+	// What the bump moves the package to (patchTo), from each advisory's first patched
+	// version: To, the highest of them, when each reads as a semantic version
+	// (internal/semver, a leading v aside); else AtLeast, each of them once, as written,
+	// those that read first, lowest first, which the bump must reach, To then ""; NoFix
+	// when none of its advisories has a patched version, so no bump clears it yet. Unpatched
+	// is how many of its alerts' advisories have no patched version yet: a bump to To
+	// leaves those open. AtLeast is never nil.
+	To        string   `json:"to"`
+	AtLeast   []string `json:"atLeast"`
+	NoFix     bool     `json:"noFix"`
+	Unpatched int      `json:"unpatched"`
 
 	// A code scanning unit's tool and rule (its ID, else its name), the rule's own name,
 	// how many places its alerts point at (each alert's newest instance), and the files
@@ -274,7 +287,7 @@ func alertsUnit(key string, alerts []shownAlert) Unit {
 	first := alerts[0]
 	u := Unit{
 		Key: key, Kind: first.kind, Owner: first.repo.Owner, Name: first.repo.Repo, RepoKey: first.repoKey(),
-		Files: []string{}, Alerts: make([]UnitAlert, 0, len(alerts)),
+		AtLeast: []string{}, Files: []string{}, Alerts: make([]UnitAlert, 0, len(alerts)),
 	}
 
 	newest, oldest := first, first.newestAt()
@@ -306,6 +319,14 @@ func describeUnit(u *Unit, newest shownAlert, alerts []shownAlert) {
 	case KindDependabot:
 		u.Ecosystem, u.Package, u.Manifest = f.Ecosystem, cmp.Or(f.Package, newest.row.group), f.ManifestPath
 		u.Label, u.Requires, u.Scope = u.Package, RequirementWords(f.Requirements), unitScope(alerts)
+
+		patched := make([]string, 0, len(alerts))
+		for _, a := range alerts {
+			patched = append(patched, a.row.fields.PatchedVersion)
+		}
+
+		u.To, u.AtLeast, u.NoFix = patchTo(patched)
+		u.Unpatched = len(alerts) - len(slices.DeleteFunc(patched, func(v string) bool { return strings.TrimSpace(v) == "" }))
 	case KindCodeScanning:
 		u.Tool, u.Rule, u.RuleName = f.Tool, ruleOf(newest), cmp.Or(f.RuleName, f.RuleDescription)
 		u.Label = u.Rule
@@ -368,8 +389,7 @@ func unitAlert(a shownAlert) UnitAlert {
 // first go.mod (the shallowest), its card's severity, and no alert.
 func radiusUnit(r unitRadius) Unit {
 	first := r.row.hits[0]
-
-	return Unit{
+	u := Unit{
 		Key: clonesUnitKey(r.c.group), Kind: KindDependabot, Owner: r.row.repo.Owner, Name: r.row.repo.Repo,
 		RepoKey: r.row.repo.Key(), Label: first.Module, Ecosystem: r.c.newest.row.fields.Ecosystem,
 		Package: first.Module, Manifest: first.ManifestPath, Requires: strings.TrimPrefix(first.Version, "v"),
@@ -379,6 +399,75 @@ func radiusUnit(r unitRadius) Unit {
 			Requires: slices.Clone(r.row.hits),
 		},
 	}
+
+	patched := make([]string, 0, len(r.row.hits))
+	for _, hit := range r.row.hits {
+		patched = append(patched, hit.PatchedVersion)
+	}
+
+	u.To, u.AtLeast, u.NoFix = patchTo(patched)
+
+	return u
+}
+
+// patchTo is what a bump moves a package to, to clear every advisory of a unit whose
+// first patched versions are patched ("" for one with none): to, the highest of them, when
+// each reads as a semantic version (semver.Parse, a leading v aside), as written, the
+// first as written when two spell one version; else atLeast, each once, as written, those
+// that read first, lowest first, then the rest A to Z; and noFix when none has one. The
+// advisories with none are left out, since no bump clears them. atLeast is never nil.
+func patchTo(patched []string) (to string, atLeast []string, noFix bool) {
+	versions := make([]string, 0, len(patched))
+
+	for _, v := range patched {
+		if v = strings.TrimSpace(v); v != "" {
+			versions = append(versions, v)
+		}
+	}
+
+	if len(versions) == 0 {
+		return "", []string{}, true
+	}
+
+	slices.SortFunc(versions, compareVersions)
+	versions = slices.Compact(versions)
+
+	if slices.ContainsFunc(versions, func(v string) bool { _, ok := semver.Parse(v); return !ok }) {
+		return "", versions, false
+	}
+
+	return highest(versions), []string{}, false
+}
+
+// highest is the highest of versions, each a semantic version, in compareVersions' order:
+// the first of those that spell the highest version.
+func highest(versions []string) string {
+	top := versions[len(versions)-1]
+
+	for _, v := range versions {
+		if c, _ := semver.Compare(v, top); c == 0 {
+			return v
+		}
+	}
+
+	return top
+}
+
+// compareVersions orders versions: those semantic versioning reads first, by precedence,
+// two that spell one version A to Z; then the rest, A to Z.
+func compareVersions(a, b string) int {
+	_, okA := semver.Parse(a)
+	_, okB := semver.Parse(b)
+
+	if okA != okB {
+		return compareTrue(okA, okB)
+	}
+
+	if c, _ := semver.Compare(a, b); okA && c != 0 {
+		return c
+	}
+
+	return strings.Compare(a, b)
 }
 
 // compareUnits orders units worst first: by their worst severity, then those that clear
