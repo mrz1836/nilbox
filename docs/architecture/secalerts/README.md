@@ -427,7 +427,10 @@ rules, all free:
 3. **It bumps the package** (`RelatedBump`): `internal/bump` reads one package and a target
    version from its title, the advisory's package (ignoring case) at its first patched version
    or past it (`internal/semver`, a leading `v` aside; a version semver can't compare counts only
-   when it is the patched one as written), in a repository with that advisory open.
+   when it is the patched one as written), in a repository with that advisory open, and in the
+   folder of the alert's manifest when the title names one (`bumpsIn`: Dependabot's *in /web*
+   is `web/package.json`'s, never `tools/package.json`'s; a title that names none, the root's
+   or a tool's that never says, relates to every manifest, as it can't tell).
 
 `Related` holds `Enabled` and `Pulls`, one `RelatedItem` per item (`ItemID`, `Repo`, `Number`)
 with a `Chip` per card, related by the strongest of the three rules any alert of the card there

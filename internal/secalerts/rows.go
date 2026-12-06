@@ -3,6 +3,7 @@ package secalerts
 import (
 	"cmp"
 	"context"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -592,11 +593,13 @@ func (f *rowFacts) bumps(alerts []shownAlert) []PullContext {
 }
 
 // bumpsPast reports whether u moves alert a's package, a Dependabot alert's, to its first
-// patched version or past it: a version semantic versioning can't compare counts only when
-// it is the patched one, as written.
+// patched version or past it, in the folder of a's manifest when u's title names one (bumpsIn):
+// a version semantic versioning can't compare counts only when it is the patched one, as
+// written.
 func bumpsPast(u bump.Update, a shownAlert) bool {
 	f := a.row.fields
-	if a.kind != KindDependabot || f.Package == "" || f.PatchedVersion == "" || !strings.EqualFold(u.Name, f.Package) {
+	if a.kind != KindDependabot || f.Package == "" || f.PatchedVersion == "" || !strings.EqualFold(u.Name, f.Package) ||
+		!bumpsIn(u.Dir, f.ManifestPath) {
 		return false
 	}
 
@@ -606,6 +609,29 @@ func bumpsPast(u bump.Update, a shownAlert) bool {
 	}
 
 	return to == patched
+}
+
+// bumpsIn reports whether an update in dir, the folder its title names ("/web", as Dependabot
+// writes " in /web"), changes the manifest at path ("web/package.json"): only one in that
+// folder. A title that names no folder ("" for the root, and for a tool that never names one)
+// and an alert that names no manifest can't tell, so they relate as ever.
+func bumpsIn(dir, manifest string) bool {
+	if dir == "" || manifest == "" {
+		return true
+	}
+
+	return manifestDir(manifest) == strings.Trim(dir, "/")
+}
+
+// manifestDir is the folder of a manifest's path, as GitHub writes it from the repository's
+// root ("web/package.json" is in "web"), "" for one at the root.
+func manifestDir(manifest string) string {
+	dir := path.Dir(strings.TrimPrefix(manifest, "/"))
+	if dir == "." {
+		return ""
+	}
+
+	return dir
 }
 
 // rowContexts works out every context that applies to alerts, one repository's on a card,

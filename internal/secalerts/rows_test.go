@@ -117,6 +117,13 @@ func withPatched(a shownAlert, version string) shownAlert {
 	return a
 }
 
+// withManifest is a, raised on the manifest at path.
+func withManifest(a shownAlert, path string) shownAlert {
+	a.row.fields.ManifestPath = path
+
+	return a
+}
+
 // liveIn is a session running in dir, on item (0 for a repository's launch).
 func liveIn(id, dir string, item int64) AgentSession {
 	return AgentSession{
@@ -454,6 +461,48 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 				t.Helper()
 				assert.Equal(t, 45, row.Context.Pull.Number, "#45 bumps it to 0.32.0; not one short of it, nor another package")
 				assert.Equal(t, "0.32.0", row.Context.Pull.BumpsTo)
+			},
+		},
+		{
+			name:   "a bump in another manifest's folder isn't this manifest's",
+			alerts: []shownAlert{withManifest(netAlert(1), "tools/go.mod")},
+			facts: factsIn{pulls: []InboxPull{
+				inboxPull(42, 45, "Bump golang.org/x/net from 0.30.0 to 0.31.0 in /web", "dependabot/web"),
+				inboxPull(43, 46, "Bump golang.org/x/net from 0.30.0 to 0.31.0 in /tools/go", "dependabot/deeper"),
+			}},
+			state: RowToDo, lines: []RowState{},
+			check: func(t *testing.T, row Row) {
+				t.Helper()
+				assert.Empty(t, row.Pulls, "neither /web's nor a folder below tools relates to tools/go.mod")
+			},
+		},
+		{
+			name:   "a bump in the manifest's own folder is its, and one that names no folder may be",
+			alerts: []shownAlert{withManifest(netAlert(1), "tools/go.mod")},
+			facts: factsIn{pulls: []InboxPull{
+				inboxPull(42, 45, "Bump golang.org/x/net from 0.30.0 to 0.31.0 in /tools", "dependabot/tools"),
+				inboxPull(43, 46, "Bump golang.org/x/net from 0.30.0 to 0.31.0 in /web", "dependabot/web"),
+				inboxPull(44, 47, "fix(deps): update module golang.org/x/net to v0.31.0", "renovate/net"),
+			}},
+			state: RowBumped, lines: []RowState{RowBumped},
+			check: func(t *testing.T, row Row) {
+				t.Helper()
+				assert.Equal(t, 45, row.Context.Pull.Number)
+				assert.Equal(t, 47, row.Lines[0].Pull.Number, "a title naming no folder can't tell, so it relates as ever")
+				assert.Len(t, row.Pulls, 2)
+			},
+		},
+		{
+			name:   "a bump at the root is a root manifest's",
+			alerts: []shownAlert{withManifest(netAlert(1), "go.mod")},
+			facts: factsIn{pulls: []InboxPull{
+				inboxPull(42, 45, "Bump golang.org/x/net from 0.30.0 to 0.31.0 in /", "dependabot/root"),
+				inboxPull(43, 46, "Bump golang.org/x/net from 0.30.0 to 0.31.0 in /tools", "dependabot/tools"),
+			}},
+			state: RowBumped, lines: []RowState{},
+			check: func(t *testing.T, row Row) {
+				t.Helper()
+				assert.Equal(t, 45, row.Context.Pull.Number, "/ is the root; /tools isn't")
 			},
 		},
 		{

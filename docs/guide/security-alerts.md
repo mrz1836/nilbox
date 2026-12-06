@@ -481,7 +481,8 @@ request relates when, exactly, and for no request:
    repository (never one from a fork, whatever its branch's name).
 2. **It is Dependabot's own:** the alert names it as its update.
 3. **It bumps the package:** its title says it moves the advisory's package to the first
-   patched version or past it, in a repository with that advisory open.
+   patched version or past it, in a repository with that advisory open, and, when the title
+   names a folder (*in /web*), in the folder of the alert's manifest.
 
 ## Banners and the menu bar
 
