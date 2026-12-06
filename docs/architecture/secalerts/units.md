@@ -1,6 +1,6 @@
 # Fix units
 
-[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`internal/secalerts`](README.md) · Code: [`units.go`](../../../internal/secalerts/units.go), [`batch.go`](../../../internal/secalerts/batch.go), [`fixplan.go`](../../../internal/secalerts/fixplan.go) · See also: [cards](cards.md), [the blast radius](blast-radius.md), [semantic versions](../semver.md)
+[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`internal/secalerts`](README.md) · Code: [`units.go`](../../../internal/secalerts/units.go), [`unitstate.go`](../../../internal/secalerts/unitstate.go), [`ecosystems.go`](../../../internal/secalerts/ecosystems.go), [`lockfiles.go`](../../../internal/secalerts/lockfiles.go), [`batch.go`](../../../internal/secalerts/batch.go), [`fixplan.go`](../../../internal/secalerts/fixplan.go) · See also: [cards](cards.md), [the blast radius](blast-radius.md), [semantic versions](../semver.md)
 
 A card is the alerts one fix clears on every repository; a fix unit is the alerts one change
 clears on one repository, each change once. A repository with 112 alerts may hold 79 cards but
@@ -13,110 +13,159 @@ out from the alerts the sweep stored, asking GitHub nothing.
 
 | Alerts | One unit | Key |
 |---|---|---|
-| Dependabot | the same ecosystem, package, and manifest: one bump | `dependabot:<ecosystem>:<package>:<manifest>` |
+| Dependabot | the same ecosystem, package, and manifest (its lockfile folded in): one bump | `dependabot:<ecosystem>:<package>:<manifest>` |
 | Code scanning | the same tool and rule, every place it points at | `code-scanning:<tool>:<rule>` |
 | Secret scanning | each secret alone | `secret:<number>` |
-| A row the clones alone raise | its own bump, which clears no alert of GitHub's | `clones:<GHSA ID>` |
+| A row the clones alone raise | joins the Dependabot unit of its package in its go.mod, or makes one, keyed alike | `dependabot:go:<module>:<go.mod>` |
 
 So lodash in `web/package.json` and in `tools/package.json` are two units, whatever advisories
 they share, and a code scanning rule at 14 places in 6 files is one. A key names what the unit
-changes, never an alert's number (but a secret's, which is the secret), so it is the same from
-one sweep to the next while the unit's alerts close and open; keys are scoped by repository.
-The ecosystem is in lower case, the package and the manifest as GitHub writes them, the
-manifest last, so Maven's `group:artifact` still keys one unit; the rule is the one its card's
-group names (its ID, else its name). A row the clones raise where GitHub closed the advisory's
-alert, its clone behind, is no unit: fetching the clone clears it, and no change does.
+changes, so it is the same from one sweep to the next while the unit's alerts close and open;
+keys are scoped by repository. Two keys hold an alert's number: a secret's, which is the
+secret, and a code scanning rule's with neither an ID nor a name, keyed `#<number>` as its card
+is (`code-scanning:<tool>:#<number>`), so each such alert is a unit of its own.
+
+**The parts of a Dependabot key.** The ecosystem is in lower case ("" when GitHub names none).
+The package is compared as its ecosystem compares names (`packageKey`): pip's normalized as PEP
+503 does (`PyYAML`, `pyyaml`, and `py_yaml` are one), NuGet's, Composer's, Actions', pub's, and
+Hex's in lower case, crates.io's in lower case with `_` as `-`, and npm's, Maven's, Go's,
+RubyGems', and Swift's as written, since theirs tell case apart; the unit shows the newest
+advisory's spelling. The manifest comes last, so Maven's `group:artifact` still keys one unit.
+
+**A lockfile and its manifest are one unit** (`foldManifest`), keyed by the manifest's path
+whether or not the manifest itself has an alert, so the key doesn't change as alerts come and
+go: `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, and
+`bun.lockb` are `package.json`'s; `poetry.lock`, `uv.lock`, and `pdm.lock` `pyproject.toml`'s;
+`Pipfile.lock` `Pipfile`'s; `go.sum` `go.mod`'s; `Cargo.lock` `Cargo.toml`'s; `composer.lock`
+`composer.json`'s; `Gemfile.lock` `Gemfile`'s and `gems.locked` `gems.rb`'s; `mix.lock`
+`mix.exs`'s; `pubspec.lock` `pubspec.yaml`'s; `Package.resolved` `Package.swift`'s, each in its
+own folder. NuGet's `packages.lock.json` names no project, so it is its folder's project file
+(`.csproj`, `.fsproj`, `.vbproj`) when the repository's alerts name exactly one there, and
+stays apart otherwise. Two manifests of one folder (`requirements.txt` and
+`requirements-dev.txt`) stay two units. A unit lists every file it covers (`Manifests`).
+
+**A row the clones raise** ([the blast radius](blast-radius.md)) joins the unit of its module
+in its shallowest go.mod, as an advisory of its own (`Clones`, each with its `Blast` and the key
+a fix names it by), never counted as an alert, and raises the unit's version when its patched
+one is higher. With no such unit there, its rows make one, keyed as GitHub's alert there would
+be. A row where GitHub closed the advisory's alert, its clone behind, is no unit: fetching the
+clone clears it, and no change does.
 
 A `Unit` holds what it changes (`Label`: the package, the rule's ID, or the secret's type), its
-alerts (`UnitAlert`: key, number, page, severity, when raised, and the advisory, its range and
-patched version, or the place), their `Counts` by severity, the worst (`Severity`; a row the
-clones raise has none, and takes its card's), the oldest (`OldestAt`, GitHub's time, else when
+alerts (`UnitAlert`: key, number, page, severity, when raised, and the advisory, its range,
+patched version, and manifest, or the place) and clone rows, their `Counts` by severity (alerts
+alone), the worst of both (`Severity`), the oldest alert (`OldestAt`, GitHub's time, else when
 the app first saw it), and, per kind, the ecosystem, package, manifest, what it requires
 (`RequirementWords`), and the scope (development when each alert is, runtime when any is); the
-tool, rule, rule name, places, and files; or the secret's type and where it was found. A row the
-clones raise carries its `Blast` (its key and each go.mod), and counts as a fix, never as an
-alert.
+tool, rule, rule name, places, and files; or the secret's type and where it was found.
 
 Units come worst first (`compareUnits`): by their worst severity, then those that clear more
 alerts, then by their counts, the worst severity's first, then by key, whatever order the alerts
-are read in. "The 10 worst" are the first ten, and so is a batch's first pass.
+are read in. "The 10 worst" are the first ten of those a batch may take (`Batchable`), and so
+is a batch's first pass.
 
 ## What the bump moves to
 
-`patchTo` reads each advisory's first patched version through `internal/semver`, a leading `v`
-aside:
+`patchTo` reads each advisory's first patched version, the alerts' and the clone rows',
+through `internal/semver`, a leading `v` aside:
 
 - **Each reads:** `To` is the highest by precedence (pre-releases, build metadata, and Go's
-  pseudo-versions as semver orders them), as written; of two spellings of one version, the
-  first A to Z.
-- **Any doesn't** (`1.0.post1`, `1.2`, `2024.01.15`): `AtLeast` lists each once, those that read
-  first, lowest first, then the rest A to Z, and the line reads "at least each of".
+  pseudo-versions as semver orders them), as written; of two spellings of one version
+  (`1.2.3`, `v1.2.3`), the first A to Z.
+- **Any doesn't** (`1.0.post1`, `1.2`, `2024.01.15`): `AtLeast` is the highest of those that
+  read (it covers the rest of them), then each that doesn't once, a leading `v` aside, in
+  natural order (`1.9` before `1.10`), and the line reads "at least each of".
 - **None has one:** `NoFix`, no fix released yet, so no batch takes it.
 
 An advisory with no patched version beside others is left out of the version and counted in
 `Unpatched`: a bump to `To` leaves it open.
 
+## The folder a bump names
+
+A related pull request's title may name the folder its update is in (Dependabot's *in /web*;
+`internal/bump` reads *in /* as the root, `/`, and a title that names none as `""`). A bump
+relates to an alert (`bumpsIn`) when the alert's manifest is in that folder: *in /* is the
+root's alone, so it never bumps `tools/go.mod`. For the ecosystems whose manifests sit below the
+folder Dependabot is set to (`updatesBelow`), a manifest in a folder under it is the bump's too:
+Maven's (Gradle's `gradle/libs.versions.toml` and subprojects, a Maven build's modules), NuGet's
+(`src/App/App.csproj` under *in /src*), pip's (`backend/requirements/prod.txt` under *in
+/backend*), Rust's (a Cargo workspace's members), and Actions' (`.github/workflows/` under the
+root). npm's, Go's, RubyGems', Composer's, Hex's, pub's, and Swift's are the manifest in that
+folder alone. A title that names no folder can't tell, so it relates to every manifest. The
+inbox's chips read the same rule.
+
 ## What is already happening about a unit
 
-`statedUnits` works a unit's `State` and `Context` out as a card's row is ([what each row
-says](README.md#what-each-row-says)), from its own alerts alone (`buildRow`), or from the row the
-clones raised (`buildRadiusRow`): Fixing while a fix's session works on one of its alerts' cards,
-PR open, Dependabot's pull request open, bumped, waiting, and to do when nothing applies. A
-related pull request relates to a unit only in its manifest's folder: a title that bumps a
-package `in /web` is never `tools/package.json`'s, open (`bumpsIn`) or merged (a recorded
-merge reads its folder from its title, `mergedPull.relatesTo`); a title that names no folder
-can't tell, so it relates to every manifest.
+`unitState` works out what a card's row would say of a unit's alerts and clone rows together
+([what each row says](README.md#what-each-row-says)), and each thing handles the unit only when
+it covers every alert the change clears (`covers`): a related pull request related to each of
+them, a fix's session at work on each one's fix, a pull request every alert's Dependabot update
+names. A bump of lodash to 4.17.12 covers the advisory patched there but not the one patched in
+4.17.21, so the unit stays to do, the bump beside it in `Partly`; one to 4.17.21 (the unit's
+`To`) covers both, and the unit reads bumped. An advisory with no fix released isn't waited
+for, as no bump clears it. A unit of one advisory reads as its card's row does. Each related
+pull request is recorded under the card of each advisory it covers (`relateByCard`), so a merge
+is never kept under an advisory it didn't touch; a card's row, of one advisory, files it under
+its card as ever.
 
 A unit is to do (`toDo`) when the Fix dialog would tick its row (`RowState.Ticked`: to do, or
-Dependabot couldn't) or it is a row the clones raise that may already be fixed
-(`RowMaybeFixed`), which the dialog may tick. `Batchable` is to do, no secret, and a fix
-released.
+Dependabot couldn't) or it is a unit of clone rows that may already be fixed (`RowMaybeFixed`),
+which the dialog may tick. `Batchable` is to do, no secret, and a fix released; `Ticked` is
+batchable and ticked by default, never a clone row's that may be fixed.
 
 A fix is still recorded per card on a repository ([fixes launched](README.md#fixes-launched)),
-so a fix of an advisory reads as Fixing on every unit of that repository that holds the
-advisory, lodash's in both manifests included, until a fix records the units it took.
+so it covers its advisory's alerts in every manifest there: a unit whose every advisory a fix
+covers reads Fixing, even a fix launched for the same advisory in another manifest's unit,
+until a fix records the units it took.
 
 ## A batch
 
 `planBatch` checks the units a session is asked to take on one repository (`PlanBatch`, from
 Go):
 
-- each key once, 1 to `BatchMost` (50, the checklist's `fixlist.MaxItems`) of them;
-- each open on that repository (one of another repository's is none of its);
-- never a leaked secret, which is revoked and fixed alone, nor a bump with `NoFix`;
-- a unit something already handles is left out, and the batch says which, each with its state
-  and context (`LeftOut`); at least one must be left to do.
+- each key once, at least one;
+- never a leaked secret, which is revoked and fixed alone, nor a bump with `NoFix`, nor a
+  sample repository's (as `RecordFix` refuses one);
+- a unit something already handles, and one no longer open there (closed, snoozed, or dismissed
+  since the dialog opened, `Gone`), is left out, and the batch says which and why (`LeftOut`,
+  each with its `Reason` in words, and its state and context);
+- of what is left, 1 to `BatchMost` (50, the checklist's `fixlist.MaxItems`).
 
-Each refusal is worded for the window (`uierr.New`, `ErrBadBatch`). The batch holds its units
-worst first, the alerts they clear (`Alerts`; `AlertKeys` names each, and a row the clones
-raise by its `Blast.Key`), and `Large` above `BatchWarnAbove` (10), which the dialog warns of.
+Each refusal is worded for the window (`uierr.New`, `ErrBadBatch`; `ErrSampleRepository`). The
+batch holds its units worst first, the alerts they clear (`Alerts`; `AlertKeys` names each, and
+each clone row by its `Blast.Key`), and `Large` above `BatchWarnAbove` (10), which the dialog
+warns of.
 
 ## A repository's plan, and its units summed up
 
 `RepoFixPlan` reads what the view is built from and returns one repository's units, each with
 its alerts and state, worst first: those of its open alerts the user's triage leaves in the open
-list, and the rows the clones raise there that join their card in it, Autopilot read for their
-pull requests alone. `Scopes` counts the batchable units, and their alerts, in each scope the
-Fix dialog offers: every one, critical and high, runtime (all but development-only), Dependabot,
-and code scanning. While the switch is off the plan is empty; a repository the sweep doesn't
-read has no unit.
+list, and the clone rows there that join their card in it, Autopilot read for their pull
+requests alone. `Scopes` counts the units the dialog ticks by default (`Ticked`), and their
+alerts, in each scope it offers, so "Fix N in one session" is what is ticked: every one,
+critical and high, runtime (all but development-only), Dependabot, and code scanning. While the
+switch is off the plan is empty; a repository the sweep doesn't read has no unit; a name that is
+no repository's is refused (`ErrBadRepository`).
 
 `RepoFixPlan` and `PlanBatch` are functions taking the `Service`, as `RecordFix` is: the runtime
 binds every method of the Service to the window, so a method would be bound at once.
 
 `Unit.Summary` is a unit as a repository's card lists it (`UnitSummary`): what it changes, its
-counts (`AlertCount`, `FileCount`, `Places`, `Counts`), whether the clones raised it, and its
-state, never its alerts one by one.
+counts (`AlertCount`, `CloneCount`, `FileCount`, `Places`, `Counts`), and its state, never its
+alerts one by one.
 
 ## Tests
 
 `units_test.go` groups each kind (two manifests, the scope, a rule across files and tools, a rule
-with no ID, secrets, a row the clones raise and one behind), orders units, keeps keys while
-alerts come and go, and reads every case of the version (the highest, `v`, build metadata,
-pre-releases, pseudo-versions, `1.0.post1`, short versions, none). `batch_test.go` holds a batch
-to each rule, the cap and the warning, "the 10 worst" as pass 1, the keys it names, and a unit's
-state from its alerts' row alone. `fixplan_test.go` sweeps the redesign's example-api through an
-in-process GitHub: 112 alerts (78 Dependabot, 33 code scanning, a leaked secret) make 79 cards and
-24 units, 23 batchable, with each scope's counts; a unit keeps its key across two sweeps; the
-plan leaves out what triage sets aside, and a batch a fix at work; and nothing while the switch
-is off.
+with no ID or neither, secrets, clone rows joining a unit, raising its version, or alone, and one
+behind), folds lockfiles, keys names by ecosystem, orders units, keeps keys while alerts come and
+go, and reads every case of the version. `unitstate_test.go` holds a unit to what covers every
+alert (a bump, a fix, Dependabot's pull request, a merge), weighs clone rows, and relates a pull
+request only to the advisories it covers. `rows_test.go` reads the folder a bump names, by
+ecosystem. `batch_test.go` holds a batch to each rule, says why it leaves each unit out, caps
+what is left, and takes "the 10 worst" as pass 1. `fixplan_test.go` sweeps the redesign's
+example-api through an in-process GitHub: 112 alerts (78 Dependabot, 33 code scanning, a leaked
+secret) make 79 cards and 24 units, 23 ticked, with each scope's counts; a unit keeps its key
+across two sweeps; the plan leaves out what triage sets aside, a batch a fix at work, and a
+sample repository's batch; it takes the clone rows of the blast radius; and nothing while the
+switch is off.
