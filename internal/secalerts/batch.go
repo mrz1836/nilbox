@@ -91,7 +91,8 @@ func batchKeys(keys []string) ([]string, error) {
 		return nil, uierr.New(
 			fmt.Sprintf("One session takes %d fixes at most, and %d are ticked: take the worst %d, or split them.",
 				BatchMost, len(out), BatchMost),
-			fmt.Errorf("%w: %d units", ErrBadBatch, len(out)))
+			fmt.Errorf("%w: %d units", ErrBadBatch, len(out)),
+		)
 	default:
 		return out, nil
 	}
@@ -115,7 +116,8 @@ func planBatch(r repo.Name, units []Unit, keys []string) (Batch, error) {
 		if i < 0 {
 			return Batch{}, uierr.New(
 				fmt.Sprintf("A fix ticked isn't open on %s any more: look at the repository again.", r),
-				fmt.Errorf("%w: no unit %q on %s", ErrBadBatch, key, r))
+				fmt.Errorf("%w: no unit %q on %s", ErrBadBatch, key, r),
+			)
 		}
 
 		u := units[i]
@@ -137,7 +139,8 @@ func planBatch(r repo.Name, units []Unit, keys []string) (Batch, error) {
 	if len(b.Units) == 0 {
 		return Batch{}, uierr.New(
 			fmt.Sprintf("Each fix ticked on %s is already being handled, so there is nothing left to start.", r),
-			fmt.Errorf("%w: every unit on %s is handled", ErrBadBatch, r))
+			fmt.Errorf("%w: every unit on %s is handled", ErrBadBatch, r),
+		)
 	}
 
 	slices.SortFunc(b.Units, compareUnits)
