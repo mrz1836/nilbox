@@ -5,6 +5,7 @@
 **In this folder:**
 
 - [Cards, their order, and triage](cards.md)
+- [Fix units: what one change clears on one repository, and a batch of them](units.md)
 - [The blast radius](blast-radius.md)
 - [What can't be read, and hiding it](warnings.md)
 - [What follows a sweep: progress, re-reads, a fix's session, and the inbox](follow-through.md)
