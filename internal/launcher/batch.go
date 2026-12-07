@@ -33,7 +33,24 @@ var (
 	// ErrSecretInBatch is returned for a batch naming a leaked secret, which is revoked and
 	// fixed alone.
 	ErrSecretInBatch = errors.New("a leaked secret is never fixed with others")
+
+	// ErrBatchWorktree is returned for a batch planned with no worktree of its own, which
+	// every batch runs in, whatever its prompt says.
+	ErrBatchWorktree = errors.New("a batch runs in a worktree of its own")
 )
+
+// batchWorktree refuses, in words the window shows, a batch whose launch settings res
+// start it outside a worktree of its own: a batch is followed by its worktree's branch, so
+// one in the clone's own checkout could be neither recorded nor followed. A repository's
+// launch always makes one, so this guards what that rule promises.
+func batchWorktree(res Resolution) error {
+	if res.Worktree.Value {
+		return nil
+	}
+
+	return uierr.New("A batch of fixes always runs in a worktree of its own: turn the worktree on to launch it.",
+		ErrBatchWorktree)
+}
 
 // BatchReader reads what a batch, a repository's launch that fixes many of its security
 // alerts in one session, takes on. The app adapts the Security tab's service to it, so the

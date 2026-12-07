@@ -305,11 +305,21 @@ a leaked secret whatever the prompt covers (`ErrSecretInBatch`: revoked and fixe
 `PlanBatch`, core's over `secalerts.BatchOfAlerts`, the fix units those alerts make, each whole,
 worst first, as the Security tab checks a batch (1 to 50 still to do; its refusals come back in
 its own words), each with its key, the keys of what it clears, and its line on the checklist
-(`prompts.FixUnit`, from core's `promptUnit`). What it leaves out (a unit already handled, an
-alert gone since) is named in `RepoResolution.Notice` and the launch's `Notice`. The plan keeps
-the batch (`planned.batch`), `fillRepo` fills the prompt in with its checklist
+(`prompts.FixUnit`, from core's `promptUnit`). An alert that isn't open is refused before the plan
+(`ErrAlertGone`, above), so what the plan leaves out is a unit something already handles or
+another batch claims in force, and an alert still open but set aside since the dialog opened
+(snoozed or dismissed), which no unit holds; `RepoResolution.Notice` and the launch's `Notice` say
+so. The plan keeps the batch (`planned.batch`), `fillRepo` fills the prompt in with its checklist
 (`Data.WithFixUnits`) and no one alert's values, and its task is `sec-<repository>-<YYYYMMDD>`
 (`prompts.BatchTask`, the repository's name as a fix's slug is cut), which `taskPattern` takes as
-a fix's. Once its session started, the launch records it as a fix is recorded, with each unit and
-what it clears (`StartedFix.Units`, the alert ""), so the Security tab claims each alert for the
-batch ([batches and their claims](secalerts/claims.md)).
+a fix's; it always runs in that worktree, whatever its prompt's `worktree:` says (a repository's
+launch always makes one, and `batchWorktree` refuses a batch without, `ErrBatchWorktree`). A fix's
+worktree, a batch's or one alert's, takes no task a fix of the repository was
+recorded under (`Config.FixTasks`, core's `launchAlerts` over `secalerts.FixTasks`, handed the
+maker as `WorktreeRequest.Taken`), so two fixes never share a branch. Once its session started,
+the launch records it as a fix is recorded, with each unit and what it clears
+(`StartedFix.Units`, the alert ""), so the Security tab claims each alert for the batch
+([batches and their claims](secalerts/claims.md)); a record the Security tab refuses in words,
+as when another batch that raced it recorded the same units first, isn't tried again, and the
+launch's notice says why its rows won't follow its session. A fix of one alert a batch claims
+in force is refused before it starts (`OpenAlert.ClaimedBy`, `ErrAlertClaimed`).

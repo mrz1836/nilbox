@@ -1,6 +1,6 @@
 # Batches and their claims
 
-[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`internal/secalerts`](README.md) · Code: [`claims.go`](../../../internal/secalerts/claims.go), [`batchrecord.go`](../../../internal/secalerts/batchrecord.go), [`fixplan.go`](../../../internal/secalerts/fixplan.go), [`open.go`](../../../internal/secalerts/open.go) · See also: [fix units](units.md), [the launcher](../launcher.md#a-batch-of-security-alerts)
+[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`internal/secalerts`](README.md) · Code: [`claims.go`](../../../internal/secalerts/claims.go), [`batchrecord.go`](../../../internal/secalerts/batchrecord.go), [`fixtasks.go`](../../../internal/secalerts/fixtasks.go), [`fixplan.go`](../../../internal/secalerts/fixplan.go), [`open.go`](../../../internal/secalerts/open.go) · See also: [fix units](units.md), [the launcher](../launcher.md#a-batch-of-security-alerts)
 
 A batch is one agent session that fixes many [fix units](units.md) of one repository, in one
 worktree, for one pull request. Where the fix of one alert is for every alert of its card on
@@ -41,27 +41,44 @@ raise, no leaked secret, and one repository's alone (`ErrBadFix` otherwise, no b
 worktree that isn't absolute too). A batch while [a source stands in](source.md) is refused
 (`ErrSampleRepository`), and each alert it claims must be stored on the repository, open or
 not, each row's advisory on some repository (`ErrUnknownAlert`), as a fix of one is read.
-Then, in one transaction, `AddBatchFix` writes the fix: a launch recorded again (an
-unresolved batch on the branch, launched at the same moment in the same worktree, as when the
-launcher tries a failed record once more) is kept as it was, claims and all; any other row on
-the branch is its past, which the batch replaces, its pull request forgotten and its claims
-replaced by the new ones (each alert and each advisory once). A fix of
-one card recorded on a branch a batch held forgets the batch's claims
-(`ForgetCardFixClaims`), since it claims nothing of its own.
+Then, in one IMMEDIATE transaction (`addBatch`), so no other launch records between its reads
+and its writes: this very launch recorded already (as when the launcher tries a failed record
+once more: a batch on the branch launched at the same moment in the same worktree) is kept as
+it was; a fix not resolved on the branch is never replaced (`ErrBranchTaken`); and what any
+other fix not resolved claims in force (`ListClaimsInForceOn`) is never claimed again
+(`ErrClaimed`, naming that batch), each refused in words and recording nothing. So of two
+launches that both planned the same units, one records them; the other's session has started,
+and its launch's notice says why its rows won't follow it (the launcher doesn't try a record
+refused in words again). Only then does `AddBatchFix` write the fix, replacing a resolved one
+on the branch, its pull request forgotten and its claims replaced by the new ones (each alert
+and each advisory once). A fix of one card recorded on a branch a batch held forgets the
+batch's claims (`ForgetCardFixClaims`), since it claims nothing of its own.
+
+No two fixes share a branch to begin with: a fix's launch reads the tasks the repository's
+fixes were recorded under, resolved or not (`FixTasks`), and its worktree takes none of them
+(`WorktreeRequest.Taken`, which the worktree maker passes over as it does a name the clone has),
+so pass 2 of a batch the same day takes `<task>-2` though pass 1's branch was deleted on merge.
+
+## Claims in force
+
+A claim is in force while it is neither released nor done and its fix isn't resolved, whatever
+its session is doing: idle between turns, ended, or not followed at all. While it is, no other
+launch takes on what it claims. A unit any of whose alerts or clone rows a batch claims in force
+names that batch (`Unit.ClaimedBy`, its task, and `UnitSummary.ClaimedBy`), is no longer
+batchable or ticked, and is left out of another batch (`PlanBatch`, `BatchOfAlerts`: "The batch
+… already took it on."); a fix of one alert a batch claims is refused before it starts (core's
+`OpenAlert` adapter asks `ClaimedAlerts`, and the launcher refuses with `ErrAlertClaimed`).
 
 ## Reading the rows by claims
 
-`fixRow.fixes` is claim-aware: a batch is for an alert when one of its claims in force (not
-released) names it, by kind and number, or, for the stand-in alert of a row the clones alone
-raise (numbered 0), by its advisory. Everything that asks which fixes
-are for an alert asks it: a row's and a unit's Fixing (a session at work in the batch's
-worktree), its pull request (`fixPull`, a merge's `took`), the row's sessions, the chips, and
-which closed alerts a resolved fix told of (`closedFor`). So every claimed alert reads Fixing
-in the cards and in the units while the batch's session works, its pull request after, and
-meanwhile a second batch leaves its units out (`PlanBatch`, `BatchOfAlerts`: "Each fix ticked …
-is already being handled"); a claim with neither a session at work nor a pull request handles
-nothing, as a fix of one alert doesn't. A batch never reaches another advisory's alerts
-(`reaching` takes a fix of one alone).
+`fixRow.fixes` is claim-aware: a batch is for an alert when one of its claims not released
+names it, by kind and number, or, for the stand-in alert of a row the clones alone raise
+(numbered 0), by its advisory. Everything that asks which fixes are for an alert asks it: a
+row's and a unit's Fixing (a session at work in the batch's worktree), its pull request
+(`fixPull`, a merge's `took`), the row's sessions, the chips, and which closed alerts a resolved
+fix told of (`closedFor`). So every claimed alert reads Fixing in the cards and in the units
+while the batch's session works, and follows its pull request after. A batch never reaches
+another advisory's alerts (`reaching` takes a fix of one alone).
 
 The view's key and the chips' key hold every column of the claims of the fixes they read
 (`claimRows`; `TestEveryColumnReadIsInTheKey`), so a claim released builds the view again.

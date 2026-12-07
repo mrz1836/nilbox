@@ -338,11 +338,8 @@ func (s *Service) planRepo(ctx context.Context, req RepoLaunchRequest, mode plan
 		task: s.taskNow(), tmpl: tmpl,
 	}
 
-	switch {
-	case l.fix.alert != nil:
-		p.alert, p.alertKey, p.task = l.fix.alert, l.fix.key, s.fixTaskNow(*l.fix.alert)
-	case l.fix.batch != nil:
-		p.batch, p.task = l.fix.batch, prompts.BatchTask(l.target.name, s.today())
+	if err = s.planFix(ctx, &p, l); err != nil {
+		return planned{}, err
 	}
 
 	if p, err = s.placeIn(ctx, p, l.request(w, p, ref)); err != nil {
@@ -356,6 +353,32 @@ func (s *Service) planRepo(ctx context.Context, req RepoLaunchRequest, mode plan
 	p.prompt, err = s.fillRepo(ctx, p)
 
 	return p, err
+}
+
+// planFix sets on p what l, a repository's launch resolved, fixes, for a prompt for security
+// alerts: the one alert and its task, or the batch and its own (a batch always runs in a
+// worktree of its own, refused in words otherwise: batchWorktree), and the tasks the
+// repository's fixes were recorded under, which its worktree never takes; nothing for a
+// prompt for repositories.
+func (s *Service) planFix(ctx context.Context, p *planned, l repoLaunch) error {
+	switch {
+	case l.fix.alert != nil:
+		p.alert, p.alertKey, p.task = l.fix.alert, l.fix.key, s.fixTaskNow(*l.fix.alert)
+	case l.fix.batch != nil:
+		if err := batchWorktree(p.res); err != nil {
+			return err
+		}
+
+		p.batch, p.task = l.fix.batch, prompts.BatchTask(l.target.name, s.today())
+	default:
+		return nil
+	}
+
+	var err error
+
+	p.taken, err = s.takenTasks(ctx, l.target.name)
+
+	return err
 }
 
 // repoLaunch is a repository's launch resolved: what it is for, checked, and its settings;

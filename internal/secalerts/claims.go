@@ -46,6 +46,42 @@ type fixClaim struct {
 	done     bool
 }
 
+// inForce reports a claim neither released nor done, which, while its fix isn't resolved, no
+// other launch takes on.
+func (c fixClaim) inForce() bool {
+	return !c.released && !c.done
+}
+
+// takes reports whether c, in force, takes on any of g's alerts, by kind and number, or of
+// its rows the clones alone raise, by advisory.
+func (c fixClaim) takes(g groupedUnit) bool {
+	if !c.inForce() {
+		return false
+	}
+
+	if c.number > 0 {
+		return slices.ContainsFunc(g.alerts, func(a shownAlert) bool { return a.kind == c.kind && a.row.number == c.number })
+	}
+
+	return slices.ContainsFunc(g.radii, func(r unitRadius) bool { return r.c.group == c.advisory })
+}
+
+// claimedBy is the task of the batch on g's repository, not resolved, whose claims in force
+// take on any of what g clears (fixClaim.takes), "" for none.
+func (p placing) claimedBy(g groupedUnit) string {
+	if p.facts == nil {
+		return ""
+	}
+
+	for _, fix := range p.facts.fixesOn(g.unit.RepoKey) {
+		if fix.batch && slices.ContainsFunc(fix.claims.list, func(c fixClaim) bool { return c.takes(g) }) {
+			return taskOf(fix.branch)
+		}
+	}
+
+	return ""
+}
+
 // fixClaims are a batch's claims, in the order recorded, and those not released indexed:
 // its alerts by kind and number, and the rows the clones alone raise by their advisories. A
 // batch's claims are worked out once, when its fix is decoded, and never changed after.

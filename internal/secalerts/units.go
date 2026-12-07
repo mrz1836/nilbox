@@ -105,9 +105,15 @@ type Unit struct {
 	Context Context   `json:"context"`
 	Partly  []Context `json:"partly"`
 
-	// Batchable reports a unit a batch may take (batchable): to do, no secret, and with a
-	// fix released. Ticked reports one the Fix dialog ticks to start: batchable, and to do
-	// or Dependabot couldn't (RowState.Ticked), never a clone row's that may be fixed.
+	// ClaimedBy is the task of the batch, not resolved, that claims some of what the unit
+	// clears in force (claimed, neither released nor done), whatever its session is doing:
+	// no other launch takes the unit on meanwhile. "" for none.
+	ClaimedBy string `json:"claimedBy"`
+
+	// Batchable reports a unit a batch may take (batchable): to do, claimed by no batch, no
+	// secret, and with a fix released. Ticked reports one the Fix dialog ticks to start:
+	// batchable, and to do or Dependabot couldn't (RowState.Ticked), never a clone row's
+	// that may be fixed.
 	Batchable bool `json:"batchable"`
 	Ticked    bool `json:"ticked"`
 }
@@ -452,10 +458,11 @@ func withState(u Unit, context Context, partly []Context) Unit {
 	return u
 }
 
-// batchable reports whether a batch may take u: it is to do (toDo), it is no leaked
-// secret, which is revoked and fixed alone, and a fix is released for it.
+// batchable reports whether a batch may take u: it is to do (toDo), no batch claims it
+// (ClaimedBy), it is no leaked secret, which is revoked and fixed alone, and a fix is released
+// for it.
 func batchable(u Unit) bool {
-	return u.Kind != KindSecretScanning && !u.NoFix && toDo(u.State)
+	return u.Kind != KindSecretScanning && !u.NoFix && u.ClaimedBy == "" && toDo(u.State)
 }
 
 // toDo reports a unit nothing is happening about yet, which a batch may take: one the Fix

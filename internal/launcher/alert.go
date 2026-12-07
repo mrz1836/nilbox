@@ -50,6 +50,10 @@ var (
 	// ErrSampleAlert is returned for a launch naming a sample security alert, which stands
 	// in for the user's own in a build from source.
 	ErrSampleAlert = errors.New("a sample security alert, on a sample repository")
+
+	// ErrAlertClaimed is returned for a fix of one alert that a batch, not resolved, claims in
+	// force: the batch is at it, whatever its session is doing.
+	ErrAlertClaimed = errors.New("a batch already took the security alert on")
 )
 
 // AlertReader reads an open security alert, which a repository's launch with a prompt for
@@ -63,12 +67,14 @@ type AlertReader interface {
 
 // OpenAlert is an open security alert as a repository's launch reads it: the repository
 // it is on, and what a prompt for alerts is filled in with; Sample reports one of the
-// sample alerts a build from source stands in for the user's own, which no launch fixes.
-// It never holds a secret. Every field is a plain value.
+// sample alerts a build from source stands in for the user's own, which no launch fixes;
+// ClaimedBy is the task of the batch that claims it in force, which a fix of it alone
+// waits for, "" for none. It never holds a secret. Every field is a plain value.
 type OpenAlert struct {
-	Repo   repo.Name
-	Alert  prompts.Alert
-	Sample bool
+	Repo      repo.Name
+	Alert     prompts.Alert
+	Sample    bool
+	ClaimedBy string
 }
 
 // FixRecorder records each fix of a security alert a repository's launch starts, so the
@@ -76,6 +82,29 @@ type OpenAlert struct {
 // the Security tab's service to it, so the launcher never imports it.
 type FixRecorder interface {
 	RecordFix(ctx context.Context, fix StartedFix) error
+}
+
+// FixTasks reads the tasks a repository's fixes of security alerts were recorded under,
+// resolved or not, as the Security tab follows each by its branch (worktree-<task>), so no
+// fix's worktree takes one again on a day its branch is gone from the clone. The app adapts
+// the Security tab's service to it.
+type FixTasks interface {
+	FixTasks(ctx context.Context, name repo.Name) ([]string, error)
+}
+
+// takenTasks are the tasks the fixes on the repository name were recorded under, none
+// without a FixTasks.
+func (s *Service) takenTasks(ctx context.Context, name repo.Name) ([]string, error) {
+	if s.fixTasks == nil {
+		return nil, nil
+	}
+
+	tasks, err := s.fixTasks.FixTasks(ctx, name)
+	if err != nil {
+		return nil, fmt.Errorf("read the tasks of %s's fixes: %w", name, err)
+	}
+
+	return tasks, nil
 }
 
 // StartedFix is a fix of a security alert whose session started: the alert's key, as the
@@ -143,7 +172,7 @@ func (s *Service) launchFix(ctx context.Context, req RepoLaunchRequest, name rep
 
 // launchAlert returns the open alert key, for a launch on the repository name with prompt,
 // a prompt for security alerts that fixes one. It refuses, in words the window shows, an
-// alert not open (or that can't be read), and one checkAlert refuses.
+// alert not open (or that can't be read), one checkAlert refuses, and one a batch claims.
 func (s *Service) launchAlert(ctx context.Context, key string, name repo.Name, prompt prompts.Prompt,
 ) (prompts.Alert, error) {
 	open, err := s.openAlert(ctx, key)
@@ -153,6 +182,11 @@ func (s *Service) launchAlert(ctx context.Context, key string, name repo.Name, p
 
 	if err = checkAlert(key, open, name, prompt); err != nil {
 		return prompts.Alert{}, err
+	}
+
+	if open.ClaimedBy != "" {
+		return prompts.Alert{}, uierr.New(fmt.Sprintf("The batch %s already took this alert on. Fix it alone once that "+
+			"batch is done with it.", open.ClaimedBy), fmt.Errorf("%w: %s by %s", ErrAlertClaimed, key, open.ClaimedBy))
 	}
 
 	return open.Alert, nil
@@ -227,17 +261,24 @@ func (s *Service) recordFix(ctx context.Context, p planned, at time.Time) string
 	record := context.WithoutCancel(ctx)
 
 	err := s.fixes.RecordFix(record, fix)
-	if err != nil {
+	if _, refused := errors.AsType[*uierr.Error](err); err != nil && !refused {
 		err = s.fixes.RecordFix(record, fix)
 	}
 
-	if err != nil {
-		s.logger.WarnContext(ctx, "could not record the fix of the security alert", "alert", what, "error", err)
-
-		return unrecordedFix
+	if err == nil {
+		return ""
 	}
 
-	return ""
+	s.logger.WarnContext(ctx, "could not record the fix of the security alert", "alert", what, "error", err)
+
+	if _, refused := errors.AsType[*uierr.Error](err); refused {
+		// The Security tab refused it in words, as a batch whose fixes another took on meanwhile:
+		// tried again it refuses again, and the words say why.
+		return "The session started, but the Security tab didn't record its fix: " + uierr.Message(err) +
+			" Its rows won't follow this session."
+	}
+
+	return unrecordedFix
 }
 
 // NewAlertPromptSource returns the prompts.AlertPreviewSource the prompt editor previews a

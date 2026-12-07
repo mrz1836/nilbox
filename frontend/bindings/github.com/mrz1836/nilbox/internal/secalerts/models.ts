@@ -1716,9 +1716,17 @@ export interface Unit {
     "partly": Context[] | null;
 
     /**
-     * Batchable reports a unit a batch may take (batchable): to do, no secret, and with a
-     * fix released. Ticked reports one the Fix dialog ticks to start: batchable, and to do
-     * or Dependabot couldn't (RowState.Ticked), never a clone row's that may be fixed.
+     * ClaimedBy is the task of the batch, not resolved, that claims some of what the unit
+     * clears in force (claimed, neither released nor done), whatever its session is doing:
+     * no other launch takes the unit on meanwhile. "" for none.
+     */
+    "claimedBy": string;
+
+    /**
+     * Batchable reports a unit a batch may take (batchable): to do, claimed by no batch, no
+     * secret, and with a fix released. Ticked reports one the Fix dialog ticks to start:
+     * batchable, and to do or Dependabot couldn't (RowState.Ticked), never a clone row's
+     * that may be fixed.
      */
     "batchable": boolean;
     "ticked": boolean;
@@ -1838,6 +1846,7 @@ export interface UnitSummary {
     "state": RowState;
     "context": Context;
     "partly": Context[] | null;
+    "claimedBy": string;
 
     /**
      * StillWaiting reports a unit waiting for GitHub WaitingFor (a day) after its related

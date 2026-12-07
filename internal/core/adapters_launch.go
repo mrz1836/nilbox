@@ -125,7 +125,7 @@ func (m worktreeMaker) DiscardWorktree(ctx context.Context, req launcher.Worktre
 func ensureRequest(req launcher.WorktreeRequest) worktrees.EnsureRequest {
 	return worktrees.EnsureRequest{
 		Clone: req.Clone, Remote: req.Remote, Owner: req.Owner, Name: req.Name, Kind: req.Kind, Number: req.Number,
-		DefaultBranch: req.DefaultBranch, Base: req.Base, Head: req.Head, Task: req.Task,
+		DefaultBranch: req.DefaultBranch, Base: req.Base, Head: req.Head, Task: req.Task, Taken: slices.Clone(req.Taken),
 	}
 }
 
@@ -156,7 +156,7 @@ func (r repoFacts) RepoFacts(ctx context.Context, name repo.Name) (launcher.Stor
 // and records each fix that starts through alerts, and tells clones of each clone it makes
 // and asks it before CloneRepo, each handed the tab's service once it is built.
 func withSecurity(cfg launcher.Config, alerts *launchAlerts, clones *securityClones) launcher.Config {
-	cfg.Alerts, cfg.Batches, cfg.Fixes = alerts, alerts, alerts
+	cfg.Alerts, cfg.Batches, cfg.Fixes, cfg.FixTasks = alerts, alerts, alerts, alerts
 	cfg.Cloned, cfg.MayClone = clones.Cloned, clones.MayClone
 
 	return cfg
@@ -172,7 +172,8 @@ type launchAlerts struct {
 }
 
 // OpenAlert returns the open alert with key, and whether it is open, a sample alert marked
-// so the launcher refuses its fix.
+// so the launcher refuses its fix, and one a batch claims in force so marked too
+// (secalerts.ClaimedAlerts).
 func (a *launchAlerts) OpenAlert(ctx context.Context, key string) (launcher.OpenAlert, bool, error) {
 	if a.security == nil {
 		return launcher.OpenAlert{}, false, nil
@@ -183,7 +184,15 @@ func (a *launchAlerts) OpenAlert(ctx context.Context, key string) (launcher.Open
 		return launcher.OpenAlert{}, false, err
 	}
 
-	return launcherAlert(open), true, nil
+	claimed, err := secalerts.ClaimedAlerts(ctx, a.security, []string{key})
+	if err != nil {
+		return launcher.OpenAlert{}, false, err
+	}
+
+	out := launcherAlert(open)
+	out.ClaimedBy = claimed[key]
+
+	return out, true, nil
 }
 
 // launcherAlert is o, an open alert of the Security tab, as the launcher reads it: its
@@ -212,6 +221,16 @@ func (a *launchAlerts) RecordFix(ctx context.Context, fix launcher.StartedFix) e
 	return secalerts.RecordFix(ctx, a.security, secalerts.LaunchedFix{
 		Alert: fix.Alert, Units: units, Branch: fix.Branch, Worktree: fix.Worktree, At: fix.At,
 	})
+}
+
+// FixTasks returns the tasks the Security tab recorded a fix of the repository name under,
+// resolved or not; none with no Security tab to read.
+func (a *launchAlerts) FixTasks(ctx context.Context, name repo.Name) ([]string, error) {
+	if a.security == nil {
+		return []string{}, nil
+	}
+
+	return secalerts.FixTasks(ctx, a.security, name)
 }
 
 // OpenAlerts returns the alerts with keys a batch names, in the order asked, each with

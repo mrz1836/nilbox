@@ -347,7 +347,7 @@ func TestRecordFixRefusesABatchItCantRecord(t *testing.T) {
 	assert.Equal(t, 0, countRows(t, r, `SELECT COUNT(*) FROM security_fixes`), "nothing recorded")
 }
 
-func TestABatchRecordedAgainIsKeptAndAnotherOnItsBranchReplacesIt(t *testing.T) {
+func TestABatchRecordedAgainIsKeptAndABranchStillFollowedIsNeverTaken(t *testing.T) {
 	t.Parallel()
 
 	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
@@ -360,21 +360,114 @@ func TestABatchRecordedAgainIsKeptAndAnotherOnItsBranchReplacesIt(t *testing.T) 
 	claims := func() []string {
 		return testutil.Column[string](t, r.svc.db, `SELECT unit_key || ' #' || alert_number FROM security_fix_claims ORDER BY id`)
 	}
-	assert.Equal(t, []string{"dependabot:npm:ws:web/package.json #34", "dependabot:npm:ws:web/package.json #35"}, claims(),
-		"the same launch, kept as it was")
+	wsClaims := []string{"dependabot:npm:ws:web/package.json #34", "dependabot:npm:ws:web/package.json #35"}
+	assert.Equal(t, wsClaims, claims(), "the same launch, kept as it was")
 
 	r.clock.Advance(time.Hour)
 
 	later := r.launchedBatch(batchOfUnits(t, r, "dependabot:npm:braces:web/package.json"))
+	err := RecordFix(t.Context(), r.svc, later)
+	require.ErrorIs(t, err, ErrBranchTaken, "the branch's fix is still followed")
+	assert.Equal(t, "Another fix still followed holds the branch "+batchBranch+", so this batch isn't recorded.",
+		uierr.Message(err))
+	assert.Equal(t, wsClaims, claims(), "never replaced while it isn't resolved")
+
+	resolveAll := func() {
+		_, execErr := r.svc.db.ExecContext(t.Context(), `UPDATE security_fixes SET closed_at = ?`, r.clock.Now().UTC())
+		require.NoError(t, execErr)
+	}
+
+	resolveAll()
 	require.NoError(t, RecordFix(t.Context(), r.svc, later))
 	assert.Equal(t, []string{"dependabot:npm:braces:web/package.json #33"}, claims(),
-		"another launch on the branch is its past's place: its claims replace the old ones")
+		"a resolved fix on the branch is its past's place: its claims replace the old ones")
+
+	resolveAll()
 
 	single := r.launched("dependabot:acme-org/example-api#1")
 	single.Branch = batchBranch
 	require.NoError(t, RecordFix(t.Context(), r.svc, single))
 	assert.Empty(t, claims(), "a fix of a card on the branch claims nothing")
 	assert.Equal(t, []string{"dependabot"}, testutil.Column[string](t, r.svc.db, `SELECT kind FROM security_fixes`))
+}
+
+func TestAClaimInForceLeavesItsUnitOutWhateverItsSessionDoes(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	web := dependabotUnitKey(npmEcosystem, lodashPkg, webManifest)
+	tools := dependabotUnitKey(npmEcosystem, lodashPkg, "tools/package.json")
+
+	require.NoError(t, RecordFix(t.Context(), r.svc, r.launchedBatch(batchOfUnits(t, r, web))))
+
+	const task = "sec-example-api-20261128"
+
+	// No session follows the batch: it is idle, or the app was restarted. Its claims hold.
+	unit := unitOf(t, planOf(t, r, exampleAPI()), web)
+	assert.Equal(t, task, unit.ClaimedBy)
+	assert.False(t, unit.Batchable)
+	assert.False(t, unit.Ticked)
+	assert.Equal(t, task, unit.Summary().ClaimedBy)
+	assert.Empty(t, unitOf(t, planOf(t, r, exampleAPI()), tools).ClaimedBy, "the other manifest's unit is free")
+
+	_, err := PlanBatch(t.Context(), r.svc, exampleAPI().String(), []string{web})
+	require.ErrorIs(t, err, ErrBadBatch, "a second batch can't take it")
+
+	b, err := PlanBatch(t.Context(), r.svc, exampleAPI().String(), []string{web, tools})
+	require.NoError(t, err)
+	assert.Equal(t, []string{tools}, unitKeys(b.Units))
+	require.Len(t, b.LeftOut, 1)
+	assert.Equal(t, "The batch "+task+" already took it on.", b.LeftOut[0].Reason)
+
+	claimed, err := ClaimedAlerts(t.Context(), r.svc, []string{
+		"dependabot:acme-org/example-api#1", "dependabot:acme-org/example-api#7",
+		"secret-scanning:acme-org/example-api#201", "not a key",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"dependabot:acme-org/example-api#1": task}, claimed,
+		"a fix of one of its alerts alone checks it too")
+
+	for end, set := range map[string][2]string{
+		"done":     {`UPDATE security_fix_claims SET done_at = ?`, `UPDATE security_fix_claims SET done_at = NULL`},
+		"released": {`UPDATE security_fix_claims SET released_at = ?`, `UPDATE security_fix_claims SET released_at = NULL`},
+	} {
+		_, err = r.svc.db.ExecContext(t.Context(), set[0], r.clock.Now().UTC())
+		require.NoError(t, err)
+
+		assert.Empty(t, unitOf(t, planOf(t, r, exampleAPI()), web).ClaimedBy, "a claim %s holds nothing", end)
+
+		_, err = r.svc.db.ExecContext(t.Context(), set[1])
+		require.NoError(t, err)
+	}
+
+	_, err = r.svc.db.ExecContext(t.Context(), `UPDATE security_fixes SET closed_at = ?`, r.clock.Now().UTC())
+	require.NoError(t, err)
+	assert.Empty(t, unitOf(t, planOf(t, r, exampleAPI()), web).ClaimedBy, "nor does a resolved batch's")
+}
+
+func TestOfTwoBatchesThatPlannedTheSameUnitsOneRecordsThem(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	web := dependabotUnitKey(npmEcosystem, lodashPkg, webManifest)
+	first, second := batchOfUnits(t, r, web, "dependabot:npm:ws:web/package.json"), batchOfUnits(t, r, web)
+
+	require.NoError(t, RecordFix(t.Context(), r.svc, r.launchedBatch(first)))
+
+	late := r.launchedBatch(second)
+	late.Branch, late.Worktree = batchBranch+"-2", batchWorktree+"-2"
+
+	err := RecordFix(t.Context(), r.svc, late)
+	require.ErrorIs(t, err, ErrClaimed, "checked again in the record's own transaction")
+	assert.Equal(t, "The batch sec-example-api-20261128 already took on some of these fixes, so this one isn't recorded.",
+		uierr.Message(err))
+	assert.Equal(t, []string{batchBranch}, testutil.Column[string](t, r.svc.db, `SELECT task_branch FROM security_fixes`),
+		"the second records nothing")
+	assert.Equal(t, 8, countRows(t, r, `SELECT COUNT(*) FROM security_fix_claims`), "lodash's six and ws's two, the first's")
 }
 
 func TestOpenAlertsReadsEachInTheOrderAsked(t *testing.T) {

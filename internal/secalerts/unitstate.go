@@ -28,13 +28,15 @@ type unitPart struct {
 }
 
 // statedUnits is the units of grouped, in their order, each with what is already happening
-// about it, by p, in the open list (unitState).
+// about it, by p, in the open list (unitState), and the batch that claims it (claimedBy).
 func statedUnits(grouped []groupedUnit, p placing) []Unit {
 	out := make([]Unit, 0, len(grouped))
 
 	for _, g := range grouped {
 		context, partly := p.unitState(g)
-		out = append(out, withState(g.unit, context, partly))
+		u := g.unit
+		u.ClaimedBy = p.claimedBy(g)
+		out = append(out, withState(u, context, partly))
 	}
 
 	return out

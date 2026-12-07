@@ -136,7 +136,7 @@ func planBatch(r repo.Name, units []Unit, keys []string) (Batch, error) {
 			return Batch{}, err
 		}
 
-		if !toDo(u.State) {
+		if u.handled() {
 			handled = append(handled, u)
 
 			continue
@@ -152,7 +152,7 @@ func planBatch(r repo.Name, units []Unit, keys []string) (Batch, error) {
 
 	for _, u := range handled {
 		b.LeftOut = append(b.LeftOut, LeftOut{
-			Key: u.Key, Label: u.Label, State: u.State, Context: u.Context, Reason: handledReason(u.Context),
+			Key: u.Key, Label: u.Label, State: u.State, Context: u.Context, Reason: handledReason(u),
 		})
 	}
 
@@ -196,8 +196,24 @@ func checkLeft(r repo.Name, b Batch, handled, gone bool) error {
 	}
 }
 
-// handledReason is why a unit whose state c sets is left out of a batch, in words.
-func handledReason(c Context) string {
+// handled reports whether something already handles u, which a batch leaves out: it isn't
+// to do, or a batch claims it in force.
+func (u Unit) handled() bool {
+	return !toDo(u.State) || u.ClaimedBy != ""
+}
+
+// handledReason is why u, a unit something handles, is left out of a batch, in words: the
+// batch that claims it, or what its state says (contextReason).
+func handledReason(u Unit) string {
+	if u.ClaimedBy != "" && toDo(u.State) {
+		return "The batch " + u.ClaimedBy + " already took it on."
+	}
+
+	return contextReason(u.Context)
+}
+
+// contextReason is why a unit whose state c sets is left out of a batch, in words.
+func contextReason(c Context) string {
 	pull := ""
 	if c.Pull != nil {
 		pull = " #" + strconv.Itoa(c.Pull.Number)

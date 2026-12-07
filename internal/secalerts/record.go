@@ -26,6 +26,14 @@ var (
 
 	// ErrUnknownAlert is returned for a fix of an alert the Security tab never stored.
 	ErrUnknownAlert = errors.New("no such alert stored")
+
+	// ErrBranchTaken is returned for a batch to record on a task branch that holds a fix not
+	// resolved, which is never replaced.
+	ErrBranchTaken = errors.New("the branch holds a fix still followed")
+
+	// ErrClaimed is returned for a batch to record, or a fix to launch, that would take on
+	// what another batch, not resolved, claims in force.
+	ErrClaimed = errors.New("another batch claims it")
 )
 
 // LaunchedFix is a fix launched for an alert, or a batch of fix units: the alert's key, as

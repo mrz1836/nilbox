@@ -117,8 +117,9 @@ patched in 4.17.21.
 
 A unit is to do (`toDo`) when the Fix dialog would tick its row (`RowState.Ticked`: to do, or
 Dependabot couldn't) or it is a unit of clone rows that may already be fixed (`RowMaybeFixed`),
-which the dialog may tick. `Batchable` is to do, no secret, and a fix released; `Ticked` is
-batchable and ticked by default, never a clone row's that may be fixed.
+which the dialog may tick. `Batchable` is to do, claimed in force by no batch (`ClaimedBy`, [claims
+in force](claims.md#claims-in-force)), no secret, and a fix released; `Ticked` is batchable and
+ticked by default, never a clone row's that may be fixed.
 
 A fix of one alert is still recorded per advisory on a repository ([fixes
 launched](rows.md#fixes-launched)), so it covers its advisory's alerts in every manifest there:

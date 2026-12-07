@@ -315,3 +315,84 @@ func TestAlertKeysTakeEachOnceTheListFirst(t *testing.T) {
 	assert.Equal(t, []string{secretAlert}, RepoLaunchRequest{Alert: secretAlert}.alertKeys())
 	assert.True(t, strings.HasPrefix(prompts.BatchTask(repo.Name{Owner: acmeOrg, Repo: exampleRepo}, "20260314"), "sec-"))
 }
+
+// fakeFixTasks answers the tasks a repository's fixes were recorded under.
+type fakeFixTasks []string
+
+func (f fakeFixTasks) FixTasks(context.Context, repo.Name) ([]string, error) {
+	return f, nil
+}
+
+func TestAFixNeverTakesATaskAFixWasRecordedUnder(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	h.withBatches(t)
+	h.cfg.FixTasks = fakeFixTasks{"sec-example-repo-20260314", "sec-net-20260314"}
+
+	h.launchRepo(t, h.batchRequest(t, batchStarter, dependabotAlert))
+	h.launchRepo(t, h.alertRequest(t, "Fix security alert", dependabotAlert))
+	h.launchRepo(t, h.repoRequest(t))
+
+	made := h.maker.ensures()
+	require.Len(t, made, 3)
+	assert.Equal(t, []string{"sec-example-repo-20260314", "sec-net-20260314"}, made[0].Taken, "a batch's")
+	assert.Equal(t, []string{"sec-example-repo-20260314", "sec-net-20260314"}, made[1].Taken, "a fix of one alert's")
+	assert.Empty(t, made[2].Taken, "an upgrade of the dependencies takes any free name")
+}
+
+func TestAFixOfOneAlertABatchClaimsIsRefused(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	h.withAlerts(t)
+
+	claimed := exampleAlerts()
+	a := claimed[dependabotAlert]
+	a.ClaimedBy = "sec-example-repo-20260314"
+	claimed[dependabotAlert] = a
+	h.cfg.Alerts = fakeAlerts{open: claimed}
+
+	requireBatchRefused(t, h, h.alertRequest(t, "Fix security alert", dependabotAlert), ErrAlertClaimed,
+		"The batch sec-example-repo-20260314 already took this alert on. Fix it alone once that batch is done with it.")
+}
+
+func TestARecordTheSecurityTabRefusesInWordsIsSaidAndNotTriedAgain(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	h.withBatches(t)
+	fixes := h.withFixes()
+	fixes.err = uierr.New("The batch sec-example-repo-20260314 already took on some of these fixes, so this one isn't "+
+		"recorded.", errNoFixLeft)
+
+	res, _, _ := h.launchRepo(t, h.batchRequest(t, batchStarter, dependabotAlert))
+	assert.Equal(t, "The session started, but the Security tab didn't record its fix: The batch "+
+		"sec-example-repo-20260314 already took on some of these fixes, so this one isn't recorded. Its rows won't "+
+		"follow this session.", res.Notice)
+	assert.Len(t, fixes.all(), 1, "refused in words, it isn't tried again")
+}
+
+func TestABatchAlwaysRunsInAWorktreeOfItsOwn(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	h.withBatches(t)
+	fixes := h.withFixes()
+
+	inClone := alertInput("Fix in the clone", prompts.AlertDependabot, prompts.AlertCodeScanning)
+	inClone.Body, inClone.Worktree = "Fix these in {{.Repo}}:\n{{.FixUnits}}\n", new(false)
+	_, err := prompts.NewService(prompts.Config{Store: h.prompts}).Create(t.Context(), inClone)
+	require.NoError(t, err)
+
+	res, _, _ := h.launchRepo(t, h.batchRequest(t, "Fix in the clone", dependabotAlert))
+	assert.Equal(t, "sec-example-repo-20260314", res.Worktree, "whatever the prompt's worktree says")
+	require.Len(t, fixes.all(), 1, "so it is recorded")
+	assert.NotEmpty(t, fixes.all()[0].Units)
+
+	err = batchWorktree(Resolution{Worktree: Toggle{Value: false}})
+	require.ErrorIs(t, err, ErrBatchWorktree)
+	assert.Equal(t, "A batch of fixes always runs in a worktree of its own: turn the worktree on to launch it.",
+		uierr.Message(err))
+	assert.NoError(t, batchWorktree(Resolution{Worktree: Toggle{Value: true}}))
+}

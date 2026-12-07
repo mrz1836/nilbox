@@ -205,8 +205,11 @@ first free one of the base, then `<base>-2` up to `<base>-99` (`freeTaskName`; p
 the path can't be looked at; while git has a worktree at that path or on its branch, its folder
 there or gone; while the clone has that local branch; and while it has a remote-tracking branch of
 that name on any remote, so one left from an earlier task, pushed and since merged, never relates
-the new worktree to the old pull request. `Plan` says the name it would take now, asking no remote,
-and `Ensure` takes the first free one as it makes the worktree. Calls for a task never share a run
+the new worktree to the old pull request; and while the caller names it taken
+(`EnsureRequest.Taken`: the launcher's fixes pass the tasks the Security tab recorded a fix
+under, which it follows by their branches whether or not the clone still has them). `Plan`
+says the name it would take now, asking no remote, and `Ensure` takes the first free one as it
+makes the worktree. Calls for a task never share a run
 (no `calls` grouping, which would hand two quick launches one worktree): the clone's lock runs them
 one after the other, so a second the same day takes the next name. It is made only from the clone's
 own folder, the main worktree git lists first (`ErrNotMainWorktree`), so it sits beside the clone's

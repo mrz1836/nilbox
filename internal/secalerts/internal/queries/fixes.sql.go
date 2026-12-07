@@ -27,8 +27,7 @@ ON CONFLICT (repo_owner, repo_name, task_branch) DO UPDATE SET
     pr_checks = '',
     pr_review = '',
     closed_at = NULL
-WHERE security_fixes.closed_at IS NOT NULL OR security_fixes.kind <> excluded.kind
-    OR security_fixes.worktree <> excluded.worktree OR security_fixes.launched_at <> excluded.launched_at
+WHERE security_fixes.closed_at IS NOT NULL
 RETURNING id
 `
 
@@ -43,10 +42,9 @@ type AddBatchFixParams struct {
 
 // AddBatchFix records a batch launched on a repository: a fix of many units in one session,
 // on its task branch, group_key batch:<task_branch>, with its worktree and when it launched.
-// It returns the fix's id when it recorded it now, new or replacing the branch's past (a
-// fix resolved, of a card, or of another launch), its pull request unknown; and none when the
-// branch holds this very launch unresolved already (the same worktree and moment), as when
-// a record is tried again, which keeps it and its claims as they are.
+// It returns the fix's id when it recorded it now, new or replacing the branch's past, a fix
+// resolved, its pull request unknown; and none when the branch holds a fix not resolved,
+// which it never replaces (the batch's record checks that first: ListFixesOnBranch).
 func (q *Queries) AddBatchFix(ctx context.Context, arg AddBatchFixParams) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, addBatchFix,
 		arg.GroupKey,
@@ -299,6 +297,57 @@ func (q *Queries) ListClaimsResolvedSince(ctx context.Context, since *time.Time)
 	return items, nil
 }
 
+const listFixesOnBranch = `-- name: ListFixesOnBranch :many
+SELECT id, kind, worktree, launched_at, closed_at
+FROM security_fixes
+WHERE repo_owner = ?1 AND repo_name = ?2 AND task_branch = ?3
+`
+
+type ListFixesOnBranchParams struct {
+	RepoOwner  string
+	RepoName   string
+	TaskBranch string
+}
+
+type ListFixesOnBranchRow struct {
+	ID         int64
+	Kind       string
+	Worktree   string
+	LaunchedAt time.Time
+	ClosedAt   *time.Time
+}
+
+// ListFixesOnBranch returns the fix recorded on a repository's task branch, if any: what a
+// batch's record checks before it writes its own there.
+func (q *Queries) ListFixesOnBranch(ctx context.Context, arg ListFixesOnBranchParams) ([]ListFixesOnBranchRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFixesOnBranch, arg.RepoOwner, arg.RepoName, arg.TaskBranch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFixesOnBranchRow{}
+	for rows.Next() {
+		var i ListFixesOnBranchRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Worktree,
+			&i.LaunchedAt,
+			&i.ClosedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFixesResolvedSince = `-- name: ListFixesResolvedSince :many
 SELECT id, kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at, pr_number,
     pr_state, merged_at, pr_closed_at, closed_at, pr_checks, pr_review
@@ -339,6 +388,43 @@ func (q *Queries) ListFixesResolvedSince(ctx context.Context, since *time.Time) 
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRepoFixBranches = `-- name: ListRepoFixBranches :many
+SELECT task_branch
+FROM security_fixes
+WHERE repo_owner = ?1 AND repo_name = ?2
+ORDER BY task_branch
+`
+
+type ListRepoFixBranchesParams struct {
+	RepoOwner string
+	RepoName  string
+}
+
+// ListRepoFixBranches returns the task branches of every fix recorded on a repository,
+// resolved or not, A to Z: names no new fix's worktree takes again.
+func (q *Queries) ListRepoFixBranches(ctx context.Context, arg ListRepoFixBranchesParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listRepoFixBranches, arg.RepoOwner, arg.RepoName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var task_branch string
+		if err := rows.Scan(&task_branch); err != nil {
+			return nil, err
+		}
+		items = append(items, task_branch)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

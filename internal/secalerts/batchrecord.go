@@ -123,8 +123,10 @@ func claimOf(key, unit string) (batchClaim, repo.Name, string, error) {
 // the tab changed. Each alert it claims must be stored on the repository, open or not, and
 // each advisory of the rows the clones alone raise stored on some repository, as RecordFix
 // reads a fix's alert; a batch while a source stands in is refused, as a fix is. The same
-// launch recorded again, as when a record is tried again, keeps it as it was; any other
-// batch on the branch is its past, which the new one replaces, claims and all.
+// launch recorded again, as when a record is tried again, keeps it as it was; a fix not
+// resolved on the branch, and anything another batch claims in force, refuse it in words,
+// checked in the record's own transaction, so of two launches that both planned the same
+// units, one records them (addBatch).
 func recordBatch(ctx context.Context, s *Service, f LaunchedFix) error {
 	b, err := batchOf(f)
 
@@ -217,10 +219,22 @@ func (s *Service) advisoriesStored(ctx context.Context, b batchRecord) error {
 	return nil
 }
 
-// addBatch records, through q, the batch b, launched as f, with its claims, claimed at: its
-// fix, then, unless the branch holds this very launch already, its claims in place of any
-// its branch held.
+// addBatch records, through q, inside the transaction of q (IMMEDIATE, so no other launch
+// records between its reads and its writes), the batch b, launched as f, with its claims,
+// claimed at. This very launch recorded already is kept as it is. A fix not resolved on the
+// branch is never replaced (ErrBranchTaken), nor is anything claimed in force by another
+// fix claimed again (ErrClaimed): each refused in words, recording nothing. A fix resolved on
+// the branch is its past, which the batch replaces, claims and all.
 func addBatch(ctx context.Context, q *queries.Queries, b batchRecord, f LaunchedFix, at time.Time) error {
+	recorded, err := branchFree(ctx, q, b, f, at)
+	if err != nil || recorded {
+		return err
+	}
+
+	if err = claimsFree(ctx, q, b); err != nil {
+		return err
+	}
+
 	ids, err := q.AddBatchFix(ctx, queries.AddBatchFixParams{
 		GroupKey: batchGroupPrefix + f.Branch, RepoOwner: b.repo.Owner, RepoName: b.repo.Repo, TaskBranch: f.Branch,
 		Worktree: f.Worktree, LaunchedAt: at,
@@ -244,4 +258,62 @@ func addBatch(ctx context.Context, q *queries.Queries, b batchRecord, f Launched
 	}
 
 	return nil
+}
+
+// branchFree checks, through q, f's task branch for the batch b, launched at: true when it
+// holds this very launch already (a record tried again), and ErrBranchTaken in words when it
+// holds any other fix not resolved; free when it holds none, or a resolved one.
+func branchFree(ctx context.Context, q *queries.Queries, b batchRecord, f LaunchedFix, at time.Time) (bool, error) {
+	held, err := q.ListFixesOnBranch(ctx, queries.ListFixesOnBranchParams{
+		RepoOwner: b.repo.Owner, RepoName: b.repo.Repo, TaskBranch: f.Branch,
+	})
+	if err != nil {
+		return false, err
+	}
+
+	for _, h := range held {
+		switch {
+		case h.ClosedAt != nil:
+		case h.Kind == fixKindBatch && h.Worktree == f.Worktree && h.LaunchedAt.Equal(at):
+			return true, nil
+		default:
+			return false, uierr.New(fmt.Sprintf("Another fix still followed holds the branch %s, so this batch isn't "+
+				"recorded.", f.Branch), fmt.Errorf("%w: %s on %s", ErrBranchTaken, f.Branch, b.repo))
+		}
+	}
+
+	return false, nil
+}
+
+// claimsFree refuses, through q, in words naming the other batch (ErrClaimed), b when one of
+// its claims is in force already on b's repository (ListClaimsInForceOn): another batch, not
+// resolved, took the same alert or the same row of the clones on, and hasn't released it or
+// ticked it done.
+func claimsFree(ctx context.Context, q *queries.Queries, b batchRecord) error {
+	rows, err := q.ListClaimsInForceOn(ctx, queries.ListClaimsInForceOnParams{RepoOwner: b.repo.Owner, RepoName: b.repo.Repo})
+	if err != nil {
+		return err
+	}
+
+	for _, r := range rows {
+		held := batchClaim{kind: Kind(r.Kind), number: int(r.AlertNumber), advisory: r.Advisory}
+		if slices.ContainsFunc(b.claims, held.same) {
+			return claimedError(r.TaskBranch, b.repo)
+		}
+	}
+
+	return nil
+}
+
+// same reports whether c and other claim the same thing: one alert, or one advisory's row
+// of the clones, whatever unit each names it in.
+func (c batchClaim) same(other batchClaim) bool {
+	return c.kind == other.kind && c.number == other.number && c.advisory == other.advisory
+}
+
+// claimedError is the error, in words naming the batch on branch, for a batch on r that
+// would take on what that one claims in force.
+func claimedError(branch string, r repo.Name) error {
+	return uierr.New(fmt.Sprintf("The batch %s already took on some of these fixes, so this one isn't recorded.",
+		taskOf(branch)), fmt.Errorf("%w: by %s on %s", ErrClaimed, branch, r))
 }

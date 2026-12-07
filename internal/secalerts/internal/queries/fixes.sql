@@ -71,10 +71,9 @@ WHERE fix_id IN (
 -- name: AddBatchFix :many
 -- AddBatchFix records a batch launched on a repository: a fix of many units in one session,
 -- on its task branch, group_key batch:<task_branch>, with its worktree and when it launched.
--- It returns the fix's id when it recorded it now, new or replacing the branch's past (a
--- fix resolved, of a card, or of another launch), its pull request unknown; and none when the
--- branch holds this very launch unresolved already (the same worktree and moment), as when
--- a record is tried again, which keeps it and its claims as they are.
+-- It returns the fix's id when it recorded it now, new or replacing the branch's past, a fix
+-- resolved, its pull request unknown; and none when the branch holds a fix not resolved,
+-- which it never replaces (the batch's record checks that first: ListFixesOnBranch).
 INSERT INTO security_fixes (kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at)
 VALUES ('batch', sqlc.arg(group_key), sqlc.arg(repo_owner), sqlc.arg(repo_name), 0, sqlc.arg(task_branch),
     sqlc.arg(worktree), sqlc.arg(launched_at))
@@ -91,8 +90,7 @@ ON CONFLICT (repo_owner, repo_name, task_branch) DO UPDATE SET
     pr_checks = '',
     pr_review = '',
     closed_at = NULL
-WHERE security_fixes.closed_at IS NOT NULL OR security_fixes.kind <> excluded.kind
-    OR security_fixes.worktree <> excluded.worktree OR security_fixes.launched_at <> excluded.launched_at
+WHERE security_fixes.closed_at IS NOT NULL
 RETURNING id;
 
 -- name: DeleteFixClaims :exec
@@ -137,3 +135,18 @@ JOIN security_fixes AS f ON f.id = c.fix_id
 WHERE c.repo_owner = sqlc.arg(repo_owner) AND c.repo_name = sqlc.arg(repo_name)
     AND c.released_at IS NULL AND c.done_at IS NULL AND f.closed_at IS NULL
 ORDER BY c.id;
+
+-- name: ListRepoFixBranches :many
+-- ListRepoFixBranches returns the task branches of every fix recorded on a repository,
+-- resolved or not, A to Z: names no new fix's worktree takes again.
+SELECT task_branch
+FROM security_fixes
+WHERE repo_owner = sqlc.arg(repo_owner) AND repo_name = sqlc.arg(repo_name)
+ORDER BY task_branch;
+
+-- name: ListFixesOnBranch :many
+-- ListFixesOnBranch returns the fix recorded on a repository's task branch, if any: what a
+-- batch's record checks before it writes its own there.
+SELECT id, kind, worktree, launched_at, closed_at
+FROM security_fixes
+WHERE repo_owner = sqlc.arg(repo_owner) AND repo_name = sqlc.arg(repo_name) AND task_branch = sqlc.arg(task_branch);
