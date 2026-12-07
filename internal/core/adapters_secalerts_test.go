@@ -448,6 +448,9 @@ func TestTheSecurityTabReadsABatchsLastWordsWholeFromTheAgentsFiles(t *testing.T
 
 	_, _, err = live.LastWords(t.Context(), "gone")
 	require.ErrorIs(t, err, sessions.ErrNotFound)
+
+	assert.Equal(t, sessions.RecentWindow, secalerts.SessionsListedFor,
+		"a batch none of whose sessions is listed after this long has none open")
 }
 
 func TestTheSecurityTabReadsWhatAutopilotDoesNext(t *testing.T) {

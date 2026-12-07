@@ -140,28 +140,39 @@ the agent's own files (`Sessions.LastWords`, core's `secalertsSessions` over
 (`TickFixUnit`, `done_at`), and a reason on a line left is noted on its unit's claims
 (`NoteFixUnitReason`); a line is its unit by its tag (`Item.Unit`), and one with no tag, or
 another, is no unit's. A batch's sessions are those in its task worktree, newest first, a
-resumed one included. While one works (`Active`), the newest such one's last words are read
-at most once every `ProgressEvery` (a minute; `looked`, in memory, spares the reads and
-decides nothing): the Sweeper's own loop reads them as it starts, on every change of the
-sessions, and every minute while one works (`lookAgain`), and every sweep reads them before
-it reads GitHub (`followHeld`). A change tells the window. Nothing is read while the switch
-is off, while a source stands in, or for a batch no session of which is listed.
+resumed one included. While one is open, the newest at work, else the newest open, has its
+last words read at most once every `ProgressEvery` (a minute), and at once as it stops working
+(`due`; `looked`, in memory, spares the reads and decides nothing): the Sweeper's own loop
+reads them as it starts, on every change of the sessions, and every minute while one works
+(`lookAgain`), and every sweep reads them before it reads GitHub (`followHeld`). A change
+tells the window. Nothing is read while the switch is off, while a source stands in, or while
+the sessions can't be listed.
 
-Once no session of a batch works (idle, failed, or ended) and a claim of it is still in
-force, the newest session's last words are read once more, and every claim neither done nor
-released is then released (`ReleaseFixClaims`, `released_at`), its reason as last noted,
-`""` for none; a last message with no list releases every one. Never silently: its alerts
-read to do again, with no batch's session or pull request beside them, and the batch says
-what it gave back. A last message read only in part (the sessions' start of it, as when the
-agent's files can't be read) waits for a whole read while the agent hasn't quit, and is all
-there will be once it has; a read that fails releases nothing. A session resumed in the
-worktree before that read carries the batch on: it is the newest, at work, so nothing is
-released until it stops. One that goes on after the release takes back each unit it then
-ticks, done, unless another fix not resolved claims it unreleased since (`TickFixUnit`).
-Since everything is read from what is stored, a session that ended while the app was closed
-is released by the first look once it starts again: the Sweeper's, or the first sweep's,
-which looks before it reads GitHub, so a batch whose kept claims all closed is resolved in
-that same sweep.
+A session still open holds the batch's claims, whatever it does: at work, idle between turns,
+or waiting for the user's approval or answer (a claim is in force until it is released or
+done, or its fix resolves). Once every session of a batch ended (its agent quit) and a claim
+of it is still in force, the newest one's last words are read once more, and every claim
+neither done nor released is then released (`ReleaseFixClaims`, `released_at`), its reason as
+last noted, `""` for none; a last message with no list releases every one. Never silently: its
+alerts read to do again, with no batch's session or pull request beside them, and the batch
+says what it gave back. A last message read only in part (the sessions' start of it, as when
+the agent's files can't be read) ticks what it shows while the session is open and releases
+nothing; once the agent quit, it is all there will be. A read that fails releases nothing. A
+session resumed in the worktree carries the batch on: it is the newest, open, so nothing is
+released until it ends. One resumed after the release takes back each unit it then ticks,
+done, unless another fix not resolved claims it unreleased since (`TickFixUnit`). Since
+everything is read from what is stored, a session that ended while the app was closed is
+released by the first look once it starts again: the Sweeper's, or the first sweep's, which
+looks before it reads GitHub, so a batch whose kept claims all closed is resolved in that same
+sweep.
+
+A batch none of whose sessions is listed any more is released too (`gone`), its claims not
+done given back with `SessionGone` ("Its session is no longer found.") as their reason when the
+agent gave none: once it launched `SessionsListedFor` ago or more (a week, the sessions'
+`RecentWindow`, which a core test holds it to: an ended session is listed that long, an open
+one always), and only with no pull request open or merged, which it follows instead. Within the
+week, a session not listed may still be open while the app doesn't follow sessions, so the batch
+is kept.
 
 ## How far a batch has got
 
@@ -229,16 +240,20 @@ and 50 bumps at their longest within 64 KB.
 
 `batchfollow_test.go` follows a batch of three units: a list with a line ticked, one left, and
 one left with a reason sets `done_at` and notes the reason, read at most once a minute while
-the session works; the session stopping releases what it left with its reason, its alerts to do
-again and batchable; one that ended while the app was closed is released by the first sweep of
-a Service started again over the same database; a session resumed before the release carries it
-on; one that goes on after it takes back what it ticks, but not what another batch took since;
-a read in part waits until the agent quits, and a read that fails changes nothing; a batch with
-no session listed keeps its claims; and a batch whose pull request merged with a unit given back
-is resolved once what it kept closes, the unit given back to do and never waiting on the merge.
-In a `testing/synctest` bubble, the real Sweeper reads a session at work every minute with no
-change of the sessions, and releases at once as they say it stopped; and the Sweeper's loop
-looks as it starts, on each change, and every minute only while a session works.
+the session works; idle or waiting for approval, it releases nothing, and once its agent quits
+what it left goes back with its reason, its alerts to do again and batchable; one that ended
+while the app was closed is released by the first sweep of a Service started again over the
+same database; a session resumed before the release carries it on; one resumed after it takes
+back what it ticks, but not what another batch took since; a read in part ticks what it shows
+and releases nothing until the agent quits, and a read that fails changes nothing; a batch with
+no session listed keeps its claims within a week, or while the sessions can't be listed, and,
+on a Service started again a week on, is given back with `SessionGone` unless its pull request
+is open or merged; and a batch whose pull request merged with a unit given back is resolved
+once what it kept closes, the unit given back to do and never waiting on the merge. In a
+`testing/synctest` bubble, the real Sweeper reads a session at work every minute with no change
+of the sessions, holds what is left while it goes idle, and releases at once as its agent
+quits; and the Sweeper's loop looks as it starts, on each change, and every minute only while a
+session works.
 `batchprogress_test.go` reads each moment of a batch (launched, working, needing approval, ended
 with its pull request open, every unit ticked or some given back with why, merged) from a
 Service started again over the same database, with its rows' and units' parts, and leaves a

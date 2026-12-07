@@ -102,7 +102,7 @@ it is at work and stops again, and the first look after a start, which can't tel
 reads nothing. A source standing in, or the Config's own coming back, forgets it.
 
 The same change of the sessions has the Sweeper read each batch's checklist first, which
-ticks its units done and gives back what a session that stopped left undone, from what is
+ticks its units done and gives back what a session whose agent quit left undone, from what is
 stored alone ([following a batch](claims.md#following-a-batch)).
 
 ## Pull requests the inbox doesn't hold

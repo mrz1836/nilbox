@@ -7,8 +7,8 @@ import "github.com/mrz1836/nilbox/internal/fixlist"
 // checklist ({{.FixUnits}}), so the agent shows it as a fix pass shows its issues and ticks
 // each line as it goes, and leaves a line it can't do unticked with "— for the author:"
 // and why, which the app reads back; its last message shows the list once more, as the
-// fix pass's does, since the app gives back each line left unticked there once the session
-// stops (the Security tab's follower). It covers Dependabot and code scanning alerts, never a
+// fix pass's does, since the app gives back each line left unticked there once its session
+// ends (the Security tab's follower). It covers Dependabot and code scanning alerts, never a
 // leaked secret, which is revoked and fixed alone, and it is never seeded as a kind's
 // default (seedStarter): a fix of one alert keeps its own.
 

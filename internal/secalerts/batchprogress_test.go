@@ -162,11 +162,11 @@ func TestAUnitDoneInASessionWithNoPullRequestYetIsLeftOutOfAnotherBatch(t *testi
 	r := followRig(t)
 	task := "sec-example-api-20261128"
 
-	r.live.set(r.sessionNow(false, false))
+	r.live.set(r.sessionNow(false, true))
 	r.live.say("s-batch", checklist(lodashTicked, loggingLeft, axiosLeft), false)
 	r.follow(t)
 
-	assert.Equal(t, BatchStopped, followedBatch(t, r.freshView(t)).Stage, "no session at work, no pull request known")
+	assert.Equal(t, BatchStopped, followedBatch(t, r.freshView(t)).Stage, "its session ended, no pull request known")
 
 	lodash := unitOf(t, planOf(t, r, exampleAPI()), lodashWeb())
 	assert.Equal(t, RowToDo, lodash.State, "its session idle and no pull request known, as any fix's")

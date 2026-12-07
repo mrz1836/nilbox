@@ -1,6 +1,7 @@
 package secalerts
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -245,8 +246,16 @@ func TestTheSweeperReadsABatchsChecklistEveryMinuteWhileItsSessionWorks(t *testi
 		synctest.Wait()
 		assert.Equal(t, map[string]string{net: stateDone, crypto: stateInForce}, states(), "read every minute while it works")
 
-		// It stops: the change of the sessions has it read at once, and what it left given back.
+		// It goes idle: it still holds what it left.
 		session.Active = false
+		r.live.set(session)
+		w.SessionsChanged()
+		synctest.Wait()
+		assert.Equal(t, map[string]string{net: stateDone, crypto: stateInForce}, states(), "open between turns")
+
+		// Its agent quits: the change of the sessions has it read at once, and what it left
+		// given back.
+		session.Ended = true
 		r.live.set(session)
 		w.SessionsChanged()
 		synctest.Wait()
@@ -330,10 +339,28 @@ func TestABatchsSessionThatStopsGivesBackWhatItLeftWithItsReason(t *testing.T) {
 	}, claimStates(t, r.svc.db), "nothing released while it works")
 	assert.Equal(t, []string{"s-batch"}, r.live.wordsAsked())
 
-	// It stops, idle, its list unchanged: what it left goes back, each with the reason on its
-	// line, if any.
-	told := r.events.Count()
+	// It goes idle between turns, then waits for the user's approval: open either way, it
+	// holds every claim, and its list is read as it stops working.
 	r.live.set(r.sessionNow(false, false))
+	r.follow(t)
+	assert.Equal(t, []string{"s-batch"}, r.live.wordsAsked(), "read at once as it stops working")
+
+	waiting := r.sessionNow(true, false)
+	waiting.NeedsYou = true
+	r.live.set(waiting)
+	r.clock.Advance(ProgressEvery)
+	r.follow(t)
+
+	assert.Equal(t, map[string]string{
+		lodashWeb(): stateDone, loggingRule: stateInForce, axios: "in force: " + reason,
+	}, claimStates(t, r.svc.db), "nothing released while it is open")
+
+	// Its agent quits, its list unchanged: what it left goes back, each with the reason on
+	// its line, if any.
+	r.live.wordsAsked()
+
+	told := r.events.Count()
+	r.live.set(r.sessionNow(false, true))
 	r.follow(t)
 
 	assert.Equal(t, map[string]string{
@@ -352,7 +379,7 @@ func TestABatchsSessionThatStopsGivesBackWhatItLeftWithItsReason(t *testing.T) {
 	// Nothing is left in force: no later look reads it again.
 	r.follow(t)
 	r.sweep(t)
-	assert.Equal(t, []string{"s-batch"}, r.live.wordsAsked(), "read once as it stopped")
+	assert.Equal(t, []string{"s-batch"}, r.live.wordsAsked(), "read once as it ended")
 }
 
 func TestABatchsSessionThatEndedWhileTheAppWasClosedIsReleasedOnTheNextSweep(t *testing.T) {
@@ -386,8 +413,8 @@ func TestABatchsSessionResumedBeforeTheReleaseCarriesItOn(t *testing.T) {
 
 	r := followRig(t)
 
-	// The session went idle and was resumed in its worktree before anything looked: the
-	// resumed one, newest first, is at work, so nothing is released.
+	// The session ended and was resumed in its worktree before anything looked: the resumed
+	// one, newest first, is at work, so nothing is released.
 	resumed := r.sessionNow(true, false)
 	resumed.ID, resumed.LaunchedAt = "s-resumed", r.clock.Now().Add(time.Minute)
 	r.live.set(resumed, r.sessionNow(false, true))
@@ -399,7 +426,7 @@ func TestABatchsSessionResumedBeforeTheReleaseCarriesItOn(t *testing.T) {
 		"the resumed session's list, nothing given back while it works")
 	assert.Equal(t, []string{"s-resumed"}, r.live.wordsAsked())
 
-	// The resumed one stops: its last words decide.
+	// The resumed one goes idle having ticked axios: read as it stops working.
 	resumed.Active = false
 	r.live.set(resumed, r.sessionNow(false, true))
 	r.live.say("s-resumed", checklist(lodashTicked, loggingDone, axiosTicked), false)
@@ -413,12 +440,12 @@ func TestABatchsSessionGoingOnAfterItsReleaseTakesBackWhatItTicks(t *testing.T) 
 
 	r := followRig(t)
 
-	// It stops after asking whether to go on: nothing ticked, everything given back.
-	r.live.set(r.sessionNow(false, false))
+	// It asks whether to go on, and its agent quits: nothing ticked, everything given back.
+	r.live.set(r.sessionNow(false, true))
 	r.live.say("s-batch", "Lodash next. Shall I go on?", false)
 	r.follow(t)
 	require.Equal(t, map[string]string{lodashWeb(): stateReleased, loggingRule: stateReleased, axios: stateReleased},
-		claimStates(t, r.svc.db), "a session that stopped with no list leaves everything undone")
+		claimStates(t, r.svc.db), "a session that ended with no list leaves everything undone")
 
 	// Another batch takes axios meanwhile.
 	other := batchOfUnits(t, r, axios)
@@ -426,9 +453,11 @@ func TestABatchsSessionGoingOnAfterItsReleaseTakesBackWhatItTicks(t *testing.T) 
 	launched.Branch, launched.Worktree = batchBranch+"-2", batchWorktree+"-2"
 	require.NoError(t, RecordFix(t.Context(), r.svc, launched))
 
-	// The user answers: the first session goes on, and ticks all three.
-	r.live.set(r.sessionNow(true, false))
-	r.live.say("s-batch", checklist(lodashTicked, loggingDone, axiosTicked), false)
+	// The user resumes it in its worktree, and it ticks all three.
+	resumed := r.sessionNow(true, false)
+	resumed.ID = "s-resumed"
+	r.live.set(resumed, r.sessionNow(false, true))
+	r.live.say("s-resumed", checklist(lodashTicked, loggingDone, axiosTicked), false)
 	r.follow(t)
 
 	got := testutil.Column[string](t, r.svc.db, `SELECT f.task_branch || ' ' || c.unit_key || ' ' ||
@@ -448,15 +477,16 @@ func TestABatchsLastWordsReadInPartWaitUntilItsAgentQuits(t *testing.T) {
 	r := followRig(t)
 
 	// Idle, its agent's files unread: only the sessions' start of its message, which may
-	// cut the list short, so nothing is given back yet.
+	// cut the list short. What it shows ticked is ticked; nothing is given back.
 	r.live.set(r.sessionNow(false, false))
 	r.live.say("s-batch", checklist(lodashTicked), true)
 	r.follow(t)
-	assert.Equal(t, map[string]string{lodashWeb(): stateInForce, loggingRule: stateInForce, axios: stateInForce},
+	assert.Equal(t, map[string]string{lodashWeb(): stateDone, loggingRule: stateInForce, axios: stateInForce},
 		claimStates(t, r.svc.db))
 
 	// A read that fails gives nothing back either.
 	r.live.failWords(errNoFiles)
+	r.live.set(r.sessionNow(false, true))
 	r.follow(t)
 	assert.Equal(t, stateInForce, claimStates(t, r.svc.db)[loggingRule])
 	assert.Contains(t, r.logs.String(), "could not read what a batch's session last said")
@@ -474,18 +504,78 @@ func TestABatchWithNoSessionListedIsLeftAsItIs(t *testing.T) {
 	r := followRig(t)
 
 	r.live.set()
+	r.clock.Advance(SessionsListedFor - time.Minute)
 	r.follow(t)
 	r.sweep(t)
 
-	assert.Equal(t, map[string]string{lodashWeb(): stateInForce, loggingRule: stateInForce, axios: stateInForce},
-		claimStates(t, r.svc.db), "no session to tell what it did: the claims stay until the batch resolves")
+	inForce := map[string]string{lodashWeb(): stateInForce, loggingRule: stateInForce, axios: stateInForce}
+	assert.Equal(t, inForce, claimStates(t, r.svc.db),
+		"within a week of its launch, a session not listed may still be open while the app doesn't follow sessions")
 	assert.Empty(t, r.live.wordsAsked())
 
-	// Nor while the switch is off.
-	r.live.set(r.sessionNow(false, true))
+	// Nor while the sessions can't be listed, nor while the switch is off.
+	r.clock.Advance(time.Hour)
+	r.live.mu.Lock()
+	r.live.err = errNoFiles
+	r.live.mu.Unlock()
+
+	_, err := r.svc.followBatches(t.Context())
+	require.ErrorIs(t, err, errNoFiles)
+	assert.Equal(t, inForce, claimStates(t, r.svc.db))
+
+	r.live.mu.Lock()
+	r.live.err = nil
+	r.live.mu.Unlock()
 	r.settings.change(func(c *securityprefs.Config) { c.Enabled = false })
 	r.follow(t)
-	assert.Empty(t, r.live.wordsAsked())
+	assert.Equal(t, inForce, claimStates(t, r.svc.db))
+}
+
+func TestABatchWhoseSessionIsNoLongerFoundIsGivenBackUnlessItFollowsAPullRequest(t *testing.T) {
+	t.Parallel()
+
+	for _, pull := range []PullState{"", PullOpen, PullMerged} {
+		t.Run("pull request "+cmp.Or(string(pull), "none"), func(t *testing.T) {
+			t.Parallel()
+
+			r := followRig(t)
+
+			// Its session ticked lodash and left axios with why, then ended; a week on, the
+			// sessions list it no more, and the app starts again.
+			r.live.set(r.sessionNow(true, false))
+			r.live.say("s-batch", checklist(lodashTicked, loggingLeft, axiosWhy), false)
+			r.follow(t)
+
+			if pull != "" {
+				r.setPull(t, pull)
+			}
+
+			r.live.set()
+			r.clock.Advance(SessionsListedFor)
+			r.restart()
+			r.sweep(t)
+
+			if pull != "" {
+				assert.Equal(t, map[string]string{
+					lodashWeb(): stateDone, loggingRule: stateInForce,
+					axios: "in force: 1.7.4 drops the adapter web/src/api.ts uses",
+				}, claimStates(t, r.svc.db), "it follows its pull request")
+
+				return
+			}
+
+			assert.Equal(t, map[string]string{
+				lodashWeb(): stateDone, loggingRule: "released: " + SessionGone,
+				axios: "released: 1.7.4 drops the adapter web/src/api.ts uses",
+			}, claimStates(t, r.svc.db), "given back, the agent's reason kept, else said why")
+
+			row := rowOf(t, r.cards(t), "code-scanning:CodeQL/go/clear-text-logging", exampleAPI())
+			assert.Equal(t, RowToDo, row.State)
+			require.NotNil(t, row.Batch)
+			assert.Equal(t, []ReleasedUnit{{Key: loggingRule, Tag: 2, Reason: SessionGone}}, row.Batch.Released,
+				"its row says so")
+		})
+	}
 }
 
 func TestABatchWhosePullRequestMergesWithUnitsGivenBackIsDoneOnceWhatItDidCloses(t *testing.T) {
