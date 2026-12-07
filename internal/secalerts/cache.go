@@ -189,17 +189,18 @@ func (w viewWatch) key(list []AgentSession, on map[int64]RoutineOn) string {
 
 // baseSource is what both the view and the chips are built from, as read: the settings,
 // the open alerts and the key of their rows, what the view reads of each list, the fixes
-// not resolved, the inbox's pull requests on the repositories the sweep reads or a fix is
-// on, and, while the blast radius has a read of the clones, that read, the closed alerts
-// and the key of their rows, and the advisories' ranges; where each clone is (dirs) and how
-// often what the Service holds in memory changed (gen), read together, and whether a source
-// stands in (sample).
+// not resolved and the claims of the batches among them, the inbox's pull requests on the
+// repositories the sweep reads or a fix is on, and, while the blast radius has a read of
+// the clones, that read, the closed alerts and the key of their rows, and the advisories'
+// ranges; where each clone is (dirs) and how often what the Service holds in memory changed
+// (gen), read together, and whether a source stands in (sample).
 type baseSource struct {
 	cfg        securityprefs.Config
 	alerts     []queries.ListShownAlertsRow
 	alertsKey  string
 	caps       []queries.ListViewCapsRow
 	fixes      []queries.SecurityFix
+	claims     []queries.SecurityFixClaim
 	pulls      []InboxPull
 	radius     *GoClones
 	closed     []queries.ListClosedAlertsSinceRow
@@ -243,6 +244,7 @@ func (b *baseSource) write(k *keyHash) {
 	k.str(b.alertsKey)
 	k.capRows(b.caps)
 	k.fixRows("fixes", b.fixes)
+	k.claimRows("claims", b.claims)
 	k.pulls(b.pulls)
 	k.count(b.gen)
 	k.flag(b.sample)
@@ -281,6 +283,12 @@ func (s *Service) readBase(ctx context.Context, cfg securityprefs.Config) (baseS
 
 	if b.fixes, err = s.q.ListUnresolvedFixes(ctx); err != nil {
 		return baseSource{}, fmt.Errorf("read the fixes launched: %w", err)
+	}
+
+	if anyBatch(b.fixes) {
+		if b.claims, err = s.q.ListUnresolvedClaims(ctx); err != nil {
+			return baseSource{}, fmt.Errorf("read the alerts the fixes launched claim: %w", err)
+		}
 	}
 
 	b.pulls = followedPulls(s.readPulls(ctx), b.caps, b.fixes)
@@ -511,7 +519,7 @@ func (s *Service) decodeView(src *viewSource, sessions []AgentSession, now time.
 		return viewParts{}, err
 	}
 
-	if p.facts, err = factsFrom(now, s.home, src.fixes, src.merges, src.pulls); err != nil {
+	if p.facts, err = factsFrom(now, s.home, src.fixes, src.claims, src.merges, src.pulls); err != nil {
 		return viewParts{}, err
 	}
 
@@ -864,16 +872,17 @@ type chipsBuild struct {
 }
 
 // relatedSource is what the chips are built from, as read, before any of it is decoded:
-// baseSource, the alerts closed and the fixes resolved within JustFixed of now, the moment
-// they were read at, and the key of all of it but the moment, which the two reads of it
-// hold.
+// baseSource, the alerts closed and the fixes resolved within JustFixed of now, with the
+// claims of the batches among them, the moment they were read at, and the key of all of it
+// but the moment, which the two reads of it hold.
 type relatedSource struct {
 	baseSource
 
-	justClosed []queries.ListClosedAlertsSinceRow
-	resolved   []queries.SecurityFix
-	now        time.Time
-	key        string
+	justClosed     []queries.ListClosedAlertsSinceRow
+	resolved       []queries.SecurityFix
+	resolvedClaims []queries.SecurityFixClaim
+	now            time.Time
+	key            string
 }
 
 // readRelatedSource reads, with cfg the settings as read, at now, what the chips are
@@ -895,10 +904,17 @@ func (s *Service) readRelatedSource(ctx context.Context, cfg securityprefs.Confi
 		return nil, fmt.Errorf("read the fixes resolved: %w", err)
 	}
 
+	if anyBatch(r.resolved) {
+		if r.resolvedClaims, err = s.q.ListClaimsResolvedSince(ctx, &since); err != nil {
+			return nil, fmt.Errorf("read the alerts the fixes resolved claimed: %w", err)
+		}
+	}
+
 	k := newKeyHash()
 	r.write(k)
 	k.closedRows(r.justClosed)
 	k.fixRows("resolved", r.resolved)
+	k.claimRows("resolved claims", r.resolvedClaims)
 	r.key = k.sum()
 
 	return r, nil

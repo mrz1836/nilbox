@@ -271,7 +271,7 @@ func exampleAPICodeScanning() []github.CodeScanningAlert {
 func planOf(t *testing.T, rg *rig, r repo.Name) FixPlan {
 	t.Helper()
 
-	plan, err := RepoFixPlan(t.Context(), rg.svc, r.String())
+	plan, err := rg.svc.RepoFixPlan(t.Context(), r.String())
 	require.NoError(t, err)
 
 	return plan
@@ -522,7 +522,7 @@ func TestAFixPlanReadsTheOpenListOfOneRepository(t *testing.T) {
 	t.Run("a name that is no repository", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := RepoFixPlan(t.Context(), r.svc, "example-api")
+		_, err := r.svc.RepoFixPlan(t.Context(), "example-api")
 		require.ErrorIs(t, err, ErrBadRepository)
 		require.NotErrorIs(t, err, ErrBadBatch, "a plan read is no batch")
 		assert.Equal(t, "That repository isn't on the Security tab.", uierr.Message(err))

@@ -1,0 +1,279 @@
+package secalerts
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/mrz1836/nilbox/internal/repo"
+	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
+	"github.com/mrz1836/nilbox/internal/store"
+)
+
+// A batch is one session that fixes many fix units of one repository, in one worktree, for
+// one pull request (security_fixes' kind 'batch'). Where the fix of a card is for every
+// alert of that card on its repository, a batch is for what it claims alone
+// (security_fix_claims): each alert its units clear, by kind and number, and each unit of
+// rows the clones alone raise, by its key. A claim released, as when the session left its
+// unit undone, claims nothing, so its alerts read to do again; a batch is done once a
+// complete read leaves each alert it still claims closed.
+
+const (
+	// fixKindBatch is the kind security_fixes keeps a batch under, beside the kinds of
+	// alert a card's fix is of.
+	fixKindBatch = "batch"
+
+	// batchGroupPrefix starts a batch's group: batch:<task branch>, one per branch.
+	batchGroupPrefix = "batch:"
+)
+
+// claimKey names a claimed alert on its batch's repository: its kind and number.
+type claimKey struct {
+	kind   Kind
+	number int
+}
+
+// fixClaim is one alert a batch took on, as security_fix_claims keeps it: its kind, its
+// number (0 for a row the clones alone raise, which has no alert of GitHub's), the key of its
+// fix unit, and whether the session released it (left it undone) or ticked it done.
+type fixClaim struct {
+	kind     Kind
+	number   int
+	unitKey  string
+	released bool
+	done     bool
+}
+
+// fixClaims are a batch's claims, in the order recorded, and those in force (not released)
+// indexed: its alerts by kind and number, and its units of rows the clones alone raise by
+// their keys. A batch's claims are worked out once, when its fix is decoded, and never
+// changed after.
+type fixClaims struct {
+	list   []fixClaim
+	alerts map[claimKey]bool
+	clones map[string]bool
+}
+
+// claimsByFix decodes rows, claims as ListUnresolvedClaims or ListClaimsResolvedSince lists
+// them, by the id of their fix.
+func claimsByFix(rows []queries.SecurityFixClaim) map[int64]fixClaims {
+	out := map[int64]fixClaims{}
+
+	for _, r := range rows {
+		c := out[r.FixID]
+		if c.alerts == nil {
+			c.alerts, c.clones = map[claimKey]bool{}, map[string]bool{}
+		}
+
+		claim := fixClaim{
+			kind: Kind(r.Kind), number: int(store.Deref(r.AlertNumber)), unitKey: r.UnitKey, released: r.ReleasedAt != nil,
+			done: r.DoneAt != nil,
+		}
+		c.list = append(c.list, claim)
+
+		switch {
+		case claim.released:
+		case claim.number > 0:
+			c.alerts[claimKey{kind: claim.kind, number: claim.number}] = true
+		default:
+			c.clones[claim.unitKey] = true
+		}
+
+		out[r.FixID] = c
+	}
+
+	return out
+}
+
+// covers reports whether c claims a, an alert on its batch's repository, in force: by its
+// kind and number, or, for a row the clones alone raise (no number), by its unit's key.
+func (c fixClaims) covers(a shownAlert) bool {
+	if a.row.number > 0 {
+		return c.alerts[claimKey{kind: a.kind, number: a.row.number}]
+	}
+
+	return a.kind == KindDependabot && c.clones[cloneUnitKey(a)]
+}
+
+// has reports whether c claims an alert of kind, released or not.
+func (c fixClaims) has(kind Kind) bool {
+	return slices.ContainsFunc(c.list, func(claim fixClaim) bool { return claim.kind == kind })
+}
+
+// kinds are the kinds of alert c claims, released or not, each once.
+func (c fixClaims) kinds() []Kind {
+	var out []Kind
+
+	for _, claim := range c.list {
+		if !slices.Contains(out, claim.kind) {
+			out = append(out, claim.kind)
+		}
+	}
+
+	return out
+}
+
+// cloneUnitKey is the key of the unit a, the stand-in alert of a row the clones alone raise
+// (radiusRow.alert), joins, as radiusKeyOf keys it: its ecosystem's (Go's when the advisory
+// names none), its module, and its go.mod.
+func cloneUnitKey(a shownAlert) string {
+	f := a.row.fields
+
+	return dependabotUnitKey(cmp.Or(f.Ecosystem, ecosystemGo), f.Package, foldManifest(f.ManifestPath, nil))
+}
+
+// unitCard is the key of the package card of the Dependabot unit keyed key
+// (dependabot:<ecosystem>:<package>:<manifest>, dependabotUnitKey): dependabot:<ecosystem>/
+// <package>, "" for a key that isn't a Dependabot unit's. The manifest is a path, the last
+// part, so a Maven package's group:artifact stays whole.
+func unitCard(key string) string {
+	rest, ok := strings.CutPrefix(key, string(KindDependabot)+":")
+	if !ok {
+		return ""
+	}
+
+	ecosystem, rest, ok := strings.Cut(rest, ":")
+	if !ok {
+		return ""
+	}
+
+	i := strings.LastIndexByte(rest, ':')
+	if i < 0 {
+		return ""
+	}
+
+	return string(KindDependabot) + ":" + ecosystem + "/" + rest[:i]
+}
+
+// batchDone reports whether fix, a batch on stored's repository, is done with, by its stored
+// alerts of each kind: each alert it still claims stored and none of them open, at least one
+// of them stored; or nothing claimed in force at all, every claim released. A unit of rows
+// the clones alone raise has no alert to close, so a batch claiming nothing else waits for
+// its pull request.
+func batchDone(ctx context.Context, fix fixRow, stored *storedKinds) (bool, error) {
+	var found, waiting bool
+
+	for _, claim := range fix.claims.list {
+		if claim.released {
+			continue
+		}
+
+		if claim.number == 0 {
+			waiting = true
+
+			continue
+		}
+
+		state, err := stored.state(ctx, claim.kind, claim.number)
+		if err != nil || state == stateOpen {
+			return false, err
+		}
+
+		found = found || state != ""
+	}
+
+	return found || !waiting, nil
+}
+
+// storedKinds reads the stored alerts of one repository through q, once per kind.
+type storedKinds struct {
+	q    *queries.Queries
+	r    repo.Name
+	read map[Kind][]queries.ListRepoAlertsRow
+}
+
+// done reports whether fix is done with as a complete read of kind's list on the
+// repository, one owns says holds a group, leaves the stored alerts: a fix there of a card
+// of kind, one of those owns, when fixDone says so; a batch there claiming an alert of kind
+// when batchDone says so; any other is no read's of kind to resolve.
+func (s *storedKinds) done(ctx context.Context, fix fixRow, kind Kind, owns func(group string) bool) (bool, error) {
+	switch {
+	case fix.key() != s.r.Key():
+		return false, nil
+	case fix.batch && fix.claims.has(kind):
+		return batchDone(ctx, fix, s)
+	case fix.batch || fix.kind != kind || !owns(fix.group):
+		return false, nil
+	}
+
+	stored, err := s.of(ctx, kind)
+	if err != nil {
+		return false, err
+	}
+
+	return fixDone(fix, stored), nil
+}
+
+// state is the stored state of alert number of kind on the repository, "" for one not
+// stored.
+func (s *storedKinds) state(ctx context.Context, kind Kind, number int) (string, error) {
+	rows, err := s.of(ctx, kind)
+	if err != nil {
+		return "", err
+	}
+
+	i := slices.IndexFunc(rows, func(a queries.ListRepoAlertsRow) bool { return int(a.Number) == number })
+	if i < 0 {
+		return "", nil
+	}
+
+	return rows[i].State, nil
+}
+
+// of returns the stored alerts of kind on the repository, read once.
+func (s *storedKinds) of(ctx context.Context, kind Kind) ([]queries.ListRepoAlertsRow, error) {
+	if rows, ok := s.read[kind]; ok {
+		return rows, nil
+	}
+
+	rows, err := s.q.ListRepoAlerts(ctx, queries.ListRepoAlertsParams{RepoOwner: s.r.Owner, RepoName: s.r.Repo, Kind: string(kind)})
+	if err != nil {
+		return nil, fmt.Errorf("read the stored %s alerts of %s: %w", kind, s.r, err)
+	}
+
+	s.read[kind] = rows
+
+	return rows, nil
+}
+
+// withClaims are fixes, each batch given its claims among claims, by its id.
+func withClaims(fixes []fixRow, claims []queries.SecurityFixClaim) []fixRow {
+	if !slices.ContainsFunc(fixes, func(f fixRow) bool { return f.batch }) {
+		return fixes
+	}
+
+	by := claimsByFix(claims)
+
+	for i := range fixes {
+		if fixes[i].batch {
+			fixes[i].claims = by[fixes[i].id]
+		}
+	}
+
+	return fixes
+}
+
+// anyBatch reports whether rows, stored fixes, hold a batch, whose claims must be read too.
+func anyBatch(rows []queries.SecurityFix) bool {
+	return slices.ContainsFunc(rows, func(f queries.SecurityFix) bool { return f.Kind == fixKindBatch })
+}
+
+// unresolvedFixes reads the fixes not resolved through q, each batch with its claims.
+func unresolvedFixes(ctx context.Context, q *queries.Queries) ([]fixRow, error) {
+	rows, err := q.ListUnresolvedFixes(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read the fixes launched: %w", err)
+	}
+
+	var claims []queries.SecurityFixClaim
+
+	if anyBatch(rows) {
+		if claims, err = q.ListUnresolvedClaims(ctx); err != nil {
+			return nil, fmt.Errorf("read the alerts the fixes launched claim: %w", err)
+		}
+	}
+
+	return decodeFixes(rows, claims), nil
+}

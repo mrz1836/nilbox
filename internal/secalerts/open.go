@@ -3,6 +3,7 @@ package secalerts
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/mrz1836/nilbox/internal/repo"
@@ -47,58 +48,101 @@ type OpenAlert struct {
 // version it requires for the alert's, and the advisory's range it is in. It asks GitHub
 // nothing, runs nothing, and finds nothing while the switch is off.
 func (s *Service) OpenAlert(ctx context.Context, key string) (OpenAlert, error) {
+	open, err := OpenAlerts(ctx, s, []string{key})
+	if err != nil || len(open) == 0 {
+		return OpenAlert{}, err
+	}
+
+	return open[0], nil
+}
+
+// OpenAlerts returns the open alerts with keys, each as OpenAlert gives it (Found false for
+// one not open), in the order of keys, from one read: what a launch of many alerts of one
+// repository in one session checks each of. While the switch is off it finds none. It
+// asks GitHub nothing.
+//
+// It is a function, not a bound method, so the window never reaches it: the launcher reads
+// the alerts of a batch with it, from Go.
+func OpenAlerts(ctx context.Context, s *Service, keys []string) ([]OpenAlert, error) {
 	s.swap.RLock()
 	defer s.swap.RUnlock()
 
+	out := make([]OpenAlert, len(keys))
+
 	cfg, err := s.settings.Security(ctx)
 	if err != nil {
-		return OpenAlert{}, fmt.Errorf("read the Security tab's settings: %w", err)
+		return nil, fmt.Errorf("read the Security tab's settings: %w", err)
 	}
 
-	if !cfg.Enabled {
-		return OpenAlert{}, nil
+	if !cfg.Enabled || len(keys) == 0 {
+		return out, nil
 	}
 
 	alerts, err := s.shownAlerts(ctx, cfg)
 	if err != nil {
-		return OpenAlert{}, err
+		return nil, err
 	}
 
-	if r, ghsa, ok := parseBlastKey(key); ok {
-		return s.openBlast(ctx, alerts, r, ghsa)
-	}
+	return s.openEach(ctx, alerts, keys)
+}
 
-	for _, a := range alerts {
-		if a.key() == key {
-			open := openAlertOf(a)
-			open.Sample = s.sample
+// openEach finds each of keys among alerts, the open alerts, as OpenAlerts gives it, the
+// rows the clones alone raise in their blast radius, in the order of keys. The caller holds
+// s.swap to read.
+func (s *Service) openEach(ctx context.Context, alerts []shownAlert, keys []string) ([]OpenAlert, error) {
+	out := make([]OpenAlert, len(keys))
 
-			return open, nil
+	// The blast radius is worked out only for a row the clones alone raise.
+	var (
+		radii map[string]cardRadius
+		err   error
+	)
+
+	if slices.ContainsFunc(keys, isBlastKey) {
+		if radii, err = s.radiusOf(ctx, s.keptRadius(), alerts); err != nil {
+			return nil, err
 		}
 	}
 
-	return OpenAlert{}, nil
-}
-
-// openBlast is the row of the advisory ghsa's blast radius on r, among the open alerts, as
-// OpenAlert gives it: its stand-in alert, keyed by the row's own key, with the clone's
-// manifest and requirement, the advisory's page for the alert's, and the advisory as the
-// row's range has it; Found false for none, or one behind, which no fix launches on.
-func (s *Service) openBlast(ctx context.Context, alerts []shownAlert, r repo.Name, ghsa string) (OpenAlert, error) {
-	radii, err := s.radiusOf(ctx, s.keptRadius(), alerts)
-	if err != nil {
-		return OpenAlert{}, err
+	byKey := make(map[string]shownAlert, len(alerts))
+	for _, a := range alerts {
+		byKey[a.key()] = a
 	}
 
+	for i, key := range keys {
+		if r, ghsa, ok := parseBlastKey(key); ok {
+			out[i] = s.openBlast(radii, r, ghsa)
+		} else if a, found := byKey[key]; found {
+			out[i] = openAlertOf(a)
+			out[i].Sample = s.sample
+		}
+	}
+
+	return out, nil
+}
+
+// isBlastKey reports the key of a row the clones alone raise (Blast.Key).
+func isBlastKey(key string) bool {
+	_, _, ok := parseBlastKey(key)
+
+	return ok
+}
+
+// openBlast is the row of the advisory ghsa's blast radius on r, among radii, the blast
+// radius of the open alerts, as OpenAlert gives it: its stand-in alert, keyed by the row's
+// own key, with the clone's manifest and requirement, the advisory's page for the alert's,
+// and the advisory as the row's range has it; Found false for none, or one behind, which
+// no fix launches on.
+func (s *Service) openBlast(radii map[string]cardRadius, r repo.Name, ghsa string) OpenAlert {
 	c, row, ok := radiusRowOf(radii, ghsa, r)
 	if !ok || row.behind {
-		return OpenAlert{}, nil
+		return OpenAlert{}
 	}
 
 	open := openAlertOf(row.alert(&c))
 	open.Alert.Key, open.Sample, open.NoAlert = blastKey(r, ghsa), s.sample, true
 
-	return open, nil
+	return open
 }
 
 // openAlertOf is the shown alert a as OpenAlert gives it: its own part, from its own fields

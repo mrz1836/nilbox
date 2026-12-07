@@ -801,6 +801,21 @@ func TestEveryColumnReadIsInTheKey(t *testing.T) {
 		check(t, "ListMerges", key(queries.SecurityMerge{}), keysEach(changeEachField(t, queries.SecurityMerge{}), key))
 	})
 
+	t.Run("claims", func(t *testing.T) {
+		t.Parallel()
+
+		key := func(r queries.SecurityFixClaim) string {
+			return keyOf(func(k *keyHash) { k.claimRows("claims", []queries.SecurityFixClaim{r}) })
+		}
+
+		check(t, "ListUnresolvedClaims", key(queries.SecurityFixClaim{}),
+			keysEach(changeEachField(t, queries.SecurityFixClaim{}), key))
+
+		number := int64(0)
+		assert.NotEqual(t, key(queries.SecurityFixClaim{}), key(queries.SecurityFixClaim{AlertNumber: &number}),
+			"a row the clones raise (no number) is apart from any alert's")
+	})
+
 	t.Run("advisories", func(t *testing.T) {
 		t.Parallel()
 

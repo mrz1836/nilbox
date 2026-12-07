@@ -381,6 +381,54 @@ export interface DependabotError {
 }
 
 /**
+ * FixPlan is one repository's fix units, as the Fix dialog shows them.
+ */
+export interface FixPlan {
+    /**
+     * Enabled is the switch: off, the plan holds no unit. Samples reports sample alerts
+     * standing in for the user's own (View.Samples).
+     */
+    "enabled": boolean;
+    "samples": boolean;
+
+    /**
+     * Owner and Name are its repository, as asked for, and RepoKey the repository's key.
+     */
+    "owner": string;
+    "name": string;
+    "repoKey": string;
+
+    /**
+     * Units are the repository's fix units, worst first (compareUnits): those of its open
+     * alerts the user's triage leaves in the open list, and the rows the clones alone raise
+     * there that join their card in it. Never nil.
+     */
+    "units": Unit[] | null;
+
+    /**
+     * Scopes counts, for each scope the dialog offers, the units it ticks for it to start
+     * (Unit.Ticked) and the alerts they clear.
+     */
+    "scopes": FixScopes;
+}
+
+/**
+ * FixScopes counts, in each scope the Fix dialog offers, the units it ticks for it to start
+ * (Unit.Ticked: a batch may take them, and they are to do or Dependabot couldn't, never a
+ * unit of clone rows that may already be fixed, which the user may tick), and the alerts
+ * they clear, so "Fix N in one session" is what is ticked: every one; those whose worst is
+ * critical or high; those not only on development dependencies (code scanning's included);
+ * Dependabot's (the clone rows' included); and code scanning's.
+ */
+export interface FixScopes {
+    "all": ScopeCount;
+    "criticalHigh": ScopeCount;
+    "runtime": ScopeCount;
+    "dependabot": ScopeCount;
+    "codeScanning": ScopeCount;
+}
+
+/**
  * Kind is a kind of alert GitHub raises.
  */
 export type Kind = "dependabot" | "code-scanning" | "secret-scanning";
@@ -1215,6 +1263,14 @@ export const Scope = {
 } as const;
 
 /**
+ * ScopeCount is how many units a scope holds, and how many alerts they clear.
+ */
+export interface ScopeCount {
+    "units": number;
+    "alerts": number;
+}
+
+/**
  * ScopeProblem is a kind turned off because GitHub refused a read of it for want of a
  * scope: the scopes it takes the read with, any one of them, the command that grants the
  * one to ask for, and GitHub's words. Check now asks again once it is granted. Key and
@@ -1548,6 +1604,176 @@ export interface TrendDay {
     "day": string;
     "opened": number;
     "closed": number;
+}
+
+/**
+ * Unit is one change that clears alerts on one repository: a Dependabot bump of a package
+ * in a manifest, a code scanning rule at every place it points, or one leaked secret. The
+ * fields of the other kinds are empty.
+ */
+export interface Unit {
+    /**
+     * Key names the unit within its repository, the same from one sweep to the next:
+     * dependabot:<ecosystem>:<package>:<manifest>, code-scanning:<tool>:<rule>, or
+     * secret:<number> (unitKeyOf).
+     */
+    "key": string;
+    "kind": Kind;
+
+    /**
+     * Owner and Name are its repository, and RepoKey the repository's key (repo.Name.Key).
+     */
+    "owner": string;
+    "name": string;
+    "repoKey": string;
+
+    /**
+     * Label is what it changes, as its line names it: the package, the rule's ID (its name
+     * when it has none), or the secret's type as GitHub names it.
+     */
+    "label": string;
+
+    /**
+     * A Dependabot unit's: the package's ecosystem and name as its newest advisory writes
+     * them (GO, golang.org/x/net); the manifest its bump changes (web/package.json, a
+     * lockfile's own manifest, foldManifest); every file its alerts name, and the go.mod each
+     * row the clones raise joins by, A to Z, never nil (Manifests); what the manifest
+     * requires, as people read it (RequirementWords); and whether the package is needed only
+     * to develop (ScopeDevelopment, each of its alerts on a development dependency), to run
+     * (ScopeRuntime, any of them), or neither is known.
+     */
+    "ecosystem": string;
+    "package": string;
+    "manifest": string;
+    "manifests": string[] | null;
+    "requires": string;
+    "scope": Scope;
+
+    /**
+     * What the bump moves the package to (patchTo), from each advisory's first patched
+     * version, its alerts' and its clone rows': To, the highest of them, when each reads as
+     * a semantic version (internal/semver, a leading v aside); else AtLeast, the highest that
+     * reads and each that doesn't, which the bump must reach, To then ""; NoFix when none
+     * has a patched version, so no bump clears it yet. Unpatched is how many of its alerts'
+     * advisories have no patched version yet: a bump to To leaves those open. AtLeast is
+     * never nil.
+     */
+    "to": string;
+    "atLeast": string[] | null;
+    "noFix": boolean;
+    "unpatched": number;
+
+    /**
+     * A code scanning unit's tool and rule (its ID, else its name, else its alert's number,
+     * #7), the rule's own name, how many places its alerts point at (each alert's newest
+     * instance), and the files those are in, A to Z, never nil.
+     */
+    "tool": string;
+    "rule": string;
+    "ruleName": string;
+    "places": number;
+    "files": string[] | null;
+
+    /**
+     * A secret's type, as GitHub names it, and where GitHub first found it, nil for
+     * nowhere in a file.
+     */
+    "secretType": string;
+    "secretTypeName": string;
+    "where": Location | null;
+
+    /**
+     * Alerts are the alerts it clears, worst first, then by number, never nil. Clones are
+     * the advisories the clones alone raise on its package there (the blast radius), worst
+     * first, then by advisory, never nil: raised by the clones, never counted as alerts. A
+     * unit of clone rows alone has no alert.
+     */
+    "alerts": UnitAlert[] | null;
+    "clones": UnitClone[] | null;
+
+    /**
+     * Counts are its alerts by severity, and Severity the worst of its alerts' and its
+     * clone rows', which order it.
+     */
+    "counts": SeverityCounts;
+    "severity": Severity;
+
+    /**
+     * OldestAt is when its oldest alert was raised (GitHub's time, else when the app first
+     * saw it), as RFC 3339, "" for a unit of clone rows alone.
+     */
+    "oldestAt": string;
+
+    /**
+     * State is what is already happening about it, and Context what sets it (unitState):
+     * what a card's row would say, but only what covers every alert the change clears, so a
+     * bump of one of lodash's two advisories leaves the unit to do. Partly are the contexts
+     * that cover some of them, which a line shows beside it; never nil. A unit nothing
+     * covers is RowToDo, its Context of that state alone.
+     */
+    "state": RowState;
+    "context": Context;
+    "partly": Context[] | null;
+
+    /**
+     * Batchable reports a unit a batch may take (batchable): to do, no secret, and with a
+     * fix released. Ticked reports one the Fix dialog ticks to start: batchable, and to do
+     * or Dependabot couldn't (RowState.Ticked), never a clone row's that may be fixed.
+     */
+    "batchable": boolean;
+    "ticked": boolean;
+}
+
+/**
+ * UnitAlert is one alert a unit clears, as its line and its fix name it. The fields of the
+ * other kinds are empty.
+ */
+export interface UnitAlert {
+    /**
+     * Key names the alert (Alert.Key), Number is GitHub's, and URL its page on GitHub.
+     */
+    "key": string;
+    "number": number;
+    "url": string;
+    "severity": Severity;
+
+    /**
+     * CreatedAt is when GitHub raised it, else when the app first saw it, as RFC 3339.
+     */
+    "createdAt": string;
+
+    /**
+     * A Dependabot alert's advisory, its one line, the versions it covers, the first that
+     * is fixed ("" when none is), what the manifest requires, as GitHub writes it, and the
+     * manifest (a lockfile, when GitHub names one).
+     */
+    "ghsa": string;
+    "summary": string;
+    "vulnerableRange": string;
+    "patchedVersion": string;
+    "requirements": string;
+    "manifestPath": string;
+
+    /**
+     * A code scanning alert's message, and where its newest instance is; where GitHub first
+     * found a secret. Location is nil for nowhere in a file.
+     */
+    "message": string;
+    "location": Location | null;
+}
+
+/**
+ * UnitClone is an advisory the clones alone raise on a unit's package (a row of its card's
+ * blast radius): its GHSA ID, one line, severity, the range its go.mod is in and the first
+ * version that fixes it, and its Blast, whose key a fix names it by. It is never an alert.
+ */
+export interface UnitClone {
+    "ghsa": string;
+    "summary": string;
+    "severity": Severity;
+    "vulnerableRange": string;
+    "patchedVersion": string;
+    "blast": Blast;
 }
 
 /**

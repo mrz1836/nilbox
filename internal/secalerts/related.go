@@ -135,7 +135,7 @@ func (s *Service) buildChips(src *relatedSource) (*chipsBuild, error) {
 		return nil, err
 	}
 
-	fixes := append(slices.Clone(facts.fixes), decodeFixes(src.resolved)...)
+	fixes := append(slices.Clone(facts.fixes), decodeFixes(src.resolved, src.resolvedClaims)...)
 	onRepo := byRepoKey(alerts)
 	out := Related{Enabled: true, Pulls: []RelatedItem{}}
 
@@ -170,7 +170,7 @@ func (s *Service) decodeChips(src *relatedSource) ([]relatedAlert, *rowFacts, er
 		return nil, nil, err
 	}
 
-	facts, err := factsFrom(src.now, s.home, src.fixes, nil, src.pulls)
+	facts, err := factsFrom(src.now, s.home, src.fixes, src.claims, nil, src.pulls)
 	if err != nil {
 		return nil, nil, err
 	}

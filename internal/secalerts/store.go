@@ -467,29 +467,32 @@ func closeUnlisted(
 
 // resolveFixes resolves, through q at now, each fix of kind on r not yet resolved whose
 // card, one owns says the read's list holds, has an alert stored there and none left open,
-// as a complete read of that list leaves it, and returns those whose alerts closed, among
-// closed, the alerts that read closed. A fix whose alerts closed before is resolved too,
-// with nothing to tell; one whose alert no read has stored yet, as a generic secret's
-// before the generic secrets' read, waits for one.
+// as a complete read of that list leaves it, and each batch there claiming an alert of kind
+// that is done with (batchDone, the stored alerts of its other kinds as their own reads
+// left them), and returns those whose alerts closed, among closed, the alerts that read
+// closed. A fix whose alerts closed before is resolved too, with nothing to tell; one whose
+// alert no read has stored yet, as a generic secret's before the generic secrets' read,
+// waits for one.
 func resolveFixes(
 	ctx context.Context, q *queries.Queries, r repo.Name, kind Kind, owns func(group string) bool,
 	closed []changedAlert, now time.Time,
 ) ([]fixedAlerts, error) {
-	fixes, err := q.ListUnresolvedFixes(ctx)
+	fixes, err := unresolvedFixes(ctx, q)
 	if err != nil {
-		return nil, fmt.Errorf("read the fixes launched: %w", err)
+		return nil, err
 	}
 
-	stored, err := q.ListRepoAlerts(ctx, queries.ListRepoAlertsParams{RepoOwner: r.Owner, RepoName: r.Repo, Kind: string(kind)})
-	if err != nil {
-		return nil, fmt.Errorf("read the stored %s alerts of %s: %w", kind, r, err)
-	}
+	kinds := &storedKinds{q: q, r: r, read: map[Kind][]queries.ListRepoAlertsRow{}}
 
 	var out []fixedAlerts
 
-	for _, f := range fixes {
-		fix := decodeFix(f)
-		if fix.kind != kind || fix.repo.Key() != r.Key() || !owns(fix.group) || !fixDone(fix, stored) {
+	for _, fix := range fixes {
+		done, doneErr := kinds.done(ctx, fix, kind, owns)
+
+		switch {
+		case doneErr != nil:
+			return nil, doneErr
+		case !done:
 			continue
 		}
 

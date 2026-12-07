@@ -240,6 +240,30 @@ func (k *keyHash) fixRows(name string, rows []queries.SecurityFix) {
 	}
 }
 
+// claimRows writes the claims of the batches launched, named.
+func (k *keyHash) claimRows(name string, rows []queries.SecurityFixClaim) {
+	k.part(name, len(rows))
+
+	for _, r := range rows {
+		k.num(r.ID)
+		k.num(r.FixID)
+		k.str(r.RepoOwner)
+		k.str(r.RepoName)
+		k.str(r.Kind)
+		k.flag(r.AlertNumber == nil)
+
+		if r.AlertNumber != nil {
+			k.num(*r.AlertNumber)
+		}
+
+		k.str(r.UnitKey)
+		k.at(r.ClaimedAt)
+		k.maybeAt(r.DoneAt)
+		k.maybeAt(r.ReleasedAt)
+		k.str(r.Reason)
+	}
+}
+
 // mergeRows writes the related merges recorded.
 func (k *keyHash) mergeRows(rows []queries.SecurityMerge) {
 	k.part("merges", len(rows))

@@ -1,0 +1,403 @@
+package secalerts
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/mrz1836/nilbox/internal/github"
+	"github.com/mrz1836/nilbox/internal/repo"
+	"github.com/mrz1836/nilbox/internal/testutil"
+	"github.com/mrz1836/nilbox/internal/uierr"
+)
+
+// A batch's launch records one fix and a claim for each alert its units clear (RecordFix
+// with units), and every row of those alerts follows the batch's session from then on, in
+// the cards and in the units; no other batch takes them on meanwhile, and the batch is done
+// once each alert it still claims is closed.
+
+// The task branch and worktree a batch's launch on example-api made.
+const (
+	batchBranch   = "worktree-sec-example-api-20261128"
+	batchWorktree = "/work/example-api/.worktrees/sec-example-api-20261128"
+)
+
+// launchedBatch is the record of a launch of b on its task branch, now.
+func (r *rig) launchedBatch(b Batch) LaunchedFix {
+	units := make([]LaunchedUnit, 0, len(b.Units))
+
+	for _, u := range b.Units {
+		keys := make([]string, 0, len(u.Alerts)+len(u.Clones))
+
+		for _, a := range u.Alerts {
+			keys = append(keys, a.Key)
+		}
+
+		for _, c := range u.Clones {
+			keys = append(keys, c.Blast.Key)
+		}
+
+		units = append(units, LaunchedUnit{Key: u.Key, Alerts: keys})
+	}
+
+	return LaunchedFix{Units: units, Branch: batchBranch, Worktree: batchWorktree, At: r.clock.Now()}
+}
+
+// batchSession is the agent session a batch's launch started in its task worktree, on on.
+func (r *rig) batchSession(on repo.Name) AgentSession {
+	return AgentSession{
+		ID: "s-batch", Agent: "claude", Repo: on, Dir: batchWorktree, Since: r.clock.Now(), CanFocus: true, Active: true,
+	}
+}
+
+// batchOfUnits is the batch of the units keys on example-api, which must plan.
+func batchOfUnits(t *testing.T, r *rig, keys ...string) Batch {
+	t.Helper()
+
+	b, err := PlanBatch(t.Context(), r.svc, exampleAPI().String(), keys)
+	require.NoError(t, err)
+
+	return b
+}
+
+// countRows counts the rows query returns.
+func countRows(t *testing.T, r *rig, query string) int {
+	t.Helper()
+
+	return testutil.Column[int](t, r.svc.db, query)[0]
+}
+
+func TestABatchOfTheExampleAPIClaimsEachAlertItsUnitsClear(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	plan := planOf(t, r, exampleAPI())
+	b := batchOfUnits(t, r, batchableKeys(plan)...)
+	require.Len(t, b.Units, 23)
+
+	require.NoError(t, RecordFix(t.Context(), r.svc, r.launchedBatch(b)))
+	assert.Equal(t, 1, countRows(t, r, `SELECT COUNT(*) FROM security_fixes`), "one fix")
+	assert.Equal(t, 111, countRows(t, r, `SELECT COUNT(*) FROM security_fix_claims`), "a claim for each alert")
+	assert.Equal(t, []string{"batch batch:" + batchBranch + " 0"}, testutil.Column[string](t, r.svc.db,
+		`SELECT kind || ' ' || group_key || ' ' || alert_number FROM security_fixes`))
+
+	r.live.set(r.batchSession(exampleAPI()))
+
+	for _, card := range r.cards(t).Open {
+		row := rowOf(t, r.cards(t), card.Key, exampleAPI())
+
+		if card.Kind == KindSecretScanning {
+			assert.Equal(t, RowToDo, row.State, "the leaked secret is never batched")
+
+			continue
+		}
+
+		assert.Equal(t, RowFixing, row.State, "%s: the batch's session is at work on it", card.Key)
+		require.NotNil(t, row.Context.Session, card.Key)
+		assert.Equal(t, "s-batch", row.Context.Session.ID)
+	}
+
+	for _, u := range planOf(t, r, exampleAPI()).Units {
+		if u.Kind == KindSecretScanning {
+			assert.Equal(t, RowToDo, u.State, "the secret is fixed alone, still to do")
+
+			continue
+		}
+
+		assert.Equal(t, RowFixing, u.State, u.Key)
+		assert.False(t, u.Batchable, "%s: claimed, so no other batch takes it", u.Key)
+	}
+
+	_, err := PlanBatch(t.Context(), r.svc, exampleAPI().String(), batchableKeys(plan))
+	require.ErrorIs(t, err, ErrBadBatch, "a second batch can't claim them")
+	assert.Equal(t, "Each fix ticked on acme-org/example-api is already being handled, so there is nothing left to start.",
+		uierr.Message(err))
+
+	_, err = BatchOfAlerts(t.Context(), r.svc, exampleAPI().String(), b.AlertKeys())
+	require.ErrorIs(t, err, ErrBadBatch, "nor a launch of their alerts")
+}
+
+func TestABatchClaimsItsUnitsAlertsAlone(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	web, tools := dependabotUnitKey(npmEcosystem, lodashPkg, webManifest), dependabotUnitKey(npmEcosystem, lodashPkg, "tools/package.json")
+	require.NoError(t, RecordFix(t.Context(), r.svc, r.launchedBatch(batchOfUnits(t, r, web))))
+	r.live.set(r.batchSession(exampleAPI()))
+
+	plan := planOf(t, r, exampleAPI())
+	assert.Equal(t, RowFixing, unitOf(t, plan, web).State)
+	assert.Equal(t, RowToDo, unitOf(t, plan, tools).State,
+		"the same advisories in another manifest are another unit, which the batch didn't claim")
+	assert.True(t, unitOf(t, plan, tools).Batchable)
+
+	row := rowOf(t, r.cards(t), "dependabot:npm/lodash", exampleAPI())
+	assert.Equal(t, RowToDo, row.State, "the package's row, of both manifests, is handled only in part")
+	assert.Contains(t, states(row.Lines), RowFixing, "the batch's session is in its drawer")
+
+	b, err := PlanBatch(t.Context(), r.svc, exampleAPI().String(), []string{web, tools})
+	require.NoError(t, err, "a second batch takes the unit the first left")
+	assert.Equal(t, []string{tools}, unitKeys(b.Units))
+	require.Len(t, b.LeftOut, 1)
+	assert.Equal(t, LeftOut{
+		Key: web, Label: lodashPkg, State: RowFixing, Context: unitOf(t, plan, web).Context,
+		Reason: "A fix's session is at work on it.",
+	}, b.LeftOut[0])
+}
+
+func TestABatchIsDoneOnceEachAlertItStillClaimsCloses(t *testing.T) {
+	t.Parallel()
+
+	gh := exampleAPIGitHub()
+	r := unitsRig(t, gh, exampleAPI())
+	r.sweep(t)
+
+	web, logging := dependabotUnitKey(npmEcosystem, lodashPkg, webManifest), "code-scanning:CodeQL:go/clear-text-logging"
+	b := batchOfUnits(t, r, web, logging)
+	require.NoError(t, RecordFix(t.Context(), r.svc, r.launchedBatch(b)))
+
+	id := testutil.Column[int64](t, r.svc.db, `SELECT id FROM security_fixes`)[0]
+	resolved := func() bool {
+		return testutil.Column[int](t, r.svc.db, `SELECT closed_at IS NOT NULL FROM security_fixes WHERE id = ?`, id)[0] == 1
+	}
+
+	// lodash's six alerts in web/package.json close: the rule's places stay open.
+	gh.change(func(g *unitsGitHub) {
+		key := exampleAPI().Key()
+		g.dependabot[key] = slices.DeleteFunc(g.dependabot[key], func(a github.DependabotAlert) bool {
+			return a.Package == lodashPkg && a.ManifestPath == webManifest
+		})
+	})
+	r.sweep(t)
+	assert.False(t, resolved(), "the code scanning alerts it claims are still open")
+
+	// The session leaves the rule undone, and says why: the batch claims lodash's alone.
+	_, err := r.svc.db.ExecContext(t.Context(), `UPDATE security_fix_claims SET released_at = ?,
+		reason = 'a false positive' WHERE kind = 'code-scanning'`, r.clock.Now().UTC())
+	require.NoError(t, err)
+
+	r.live.set(r.batchSession(exampleAPI()))
+	assert.Equal(t, RowToDo, unitOf(t, planOf(t, r, exampleAPI()), logging).State,
+		"a unit the batch released is to do again, its session at work or not")
+
+	r.sweep(t)
+	assert.True(t, resolved(), "every alert it still claims closed")
+}
+
+func TestABatchWithEveryClaimInForceWaitsForEachKind(t *testing.T) {
+	t.Parallel()
+
+	gh := exampleAPIGitHub()
+	r := unitsRig(t, gh, exampleAPI())
+	r.sweep(t)
+
+	b := batchOfUnits(t, r, "dependabot:npm:ws:web/package.json", "code-scanning:CodeQL:js/incomplete-sanitization")
+	require.NoError(t, RecordFix(t.Context(), r.svc, r.launchedBatch(b)))
+
+	resolved := func() bool {
+		return testutil.Column[int](t, r.svc.db, `SELECT closed_at IS NOT NULL FROM security_fixes`)[0] == 1
+	}
+
+	gh.change(func(g *unitsGitHub) {
+		key := exampleAPI().Key()
+		g.dependabot[key] = slices.DeleteFunc(g.dependabot[key], func(a github.DependabotAlert) bool { return a.Package == "ws" })
+	})
+	r.sweep(t)
+	assert.False(t, resolved(), "the code scanning alerts it claims are open")
+
+	gh.change(func(g *unitsGitHub) {
+		key := exampleAPI().Key()
+		g.code[key] = slices.DeleteFunc(g.code[key], func(a github.CodeScanningAlert) bool {
+			return a.RuleID == "js/incomplete-sanitization"
+		})
+	})
+	r.sweep(t)
+	assert.True(t, resolved(), "both kinds' alerts closed")
+}
+
+func TestABatchOfTheRowsTheClonesRaiseClaimsTheirUnit(t *testing.T) {
+	t.Parallel()
+
+	r, rr := newRadiusRig(t)
+
+	u := planOf(t, r, rr.quiet).Units[0]
+	b, err := PlanBatch(t.Context(), r.svc, rr.quiet.String(), []string{u.Key})
+	require.NoError(t, err)
+
+	launched := r.launchedBatch(b)
+	launched.Worktree = launchedWorktree
+	require.NoError(t, RecordFix(t.Context(), r.svc, launched))
+	assert.Equal(t, []string{"dependabot NULL dependabot:go:" + netModule + ":go.mod"}, testutil.Column[string](t, r.svc.db,
+		`SELECT kind || ' ' || COALESCE(alert_number, 'NULL') || ' ' || unit_key FROM security_fix_claims`),
+		"the unit, with no alert of GitHub's")
+
+	r.live.set(r.fixSession(rr.quiet))
+
+	assert.Equal(t, RowFixing, planOf(t, r, rr.quiet).Units[0].State)
+
+	row := rowNamed(openCard(t, r.cards(t), radiusCard), rr.quiet)
+	require.NotNil(t, row)
+	assert.Equal(t, RowFixing, row.State, "its row on the package's card follows the batch")
+
+	indirect := planOf(t, r, rr.indirect)
+	require.Len(t, indirect.Units, 1)
+	assert.NotEqual(t, RowFixing, indirect.Units[0].State, "another repository's rows are its own")
+}
+
+func TestRecordFixRefusesABatchItCantRecord(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	lodash := LaunchedUnit{Key: dependabotUnitKey(npmEcosystem, lodashPkg, webManifest), Alerts: []string{"dependabot:acme-org/example-api#1"}}
+	batch := func(units ...LaunchedUnit) LaunchedFix {
+		return LaunchedFix{Units: units, Branch: batchBranch, Worktree: batchWorktree, At: r.clock.Now()}
+	}
+
+	tests := map[string]struct {
+		fix  LaunchedFix
+		want error
+	}{
+		"no unit":         {fix: batch(), want: ErrBadFix},
+		"a unit of none":  {fix: batch(LaunchedUnit{Key: "dependabot:npm:ws:web/package.json"}), want: ErrBadFix},
+		"a unit unkeyed":  {fix: batch(LaunchedUnit{Alerts: lodash.Alerts}), want: ErrBadFix},
+		"no alert's key":  {fix: batch(LaunchedUnit{Key: "x", Alerts: []string{"dependabot:acme-org/example-api"}}), want: ErrBadFix},
+		"a leaked secret": {fix: batch(LaunchedUnit{Key: "secret:201", Alerts: []string{"secret-scanning:acme-org/example-api#201"}}), want: ErrBadFix},
+		"two repositories": {
+			fix:  batch(lodash, LaunchedUnit{Key: "y", Alerts: []string{"dependabot:acme-org/other-repo#1"}}),
+			want: ErrBadFix,
+		},
+		"an alert never stored": {
+			fix: batch(LaunchedUnit{Key: lodash.Key, Alerts: []string{"dependabot:acme-org/example-api#999"}}), want: ErrUnknownAlert,
+		},
+		"no branch": {fix: LaunchedFix{Units: []LaunchedUnit{lodash}, Worktree: batchWorktree}, want: ErrBadFix},
+		"a relative worktree": {
+			fix: LaunchedFix{Units: []LaunchedUnit{lodash}, Branch: batchBranch, Worktree: "sec-x"}, want: ErrBadFix,
+		},
+		"an alert beside its units": {
+			fix:  LaunchedFix{Alert: lodash.Alerts[0], Units: []LaunchedUnit{lodash}, Branch: batchBranch, Worktree: batchWorktree},
+			want: ErrBadFix,
+		},
+	}
+
+	for name, tt := range tests {
+		require.ErrorIs(t, RecordFix(t.Context(), r.svc, tt.fix), tt.want, name)
+	}
+
+	assert.Equal(t, 0, countRows(t, r, `SELECT COUNT(*) FROM security_fixes`), "nothing recorded")
+}
+
+func TestABatchRecordedAgainIsKeptAndAnotherOnItsBranchReplacesIt(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	first := r.launchedBatch(batchOfUnits(t, r, "dependabot:npm:ws:web/package.json"))
+	require.NoError(t, RecordFix(t.Context(), r.svc, first))
+	require.NoError(t, RecordFix(t.Context(), r.svc, first), "a record tried again")
+
+	claims := func() []string {
+		return testutil.Column[string](t, r.svc.db, `SELECT unit_key || ' #' || alert_number FROM security_fix_claims ORDER BY id`)
+	}
+	assert.Equal(t, []string{"dependabot:npm:ws:web/package.json #34", "dependabot:npm:ws:web/package.json #35"}, claims(),
+		"the same launch, kept as it was")
+
+	r.clock.Advance(time.Hour)
+
+	later := r.launchedBatch(batchOfUnits(t, r, "dependabot:npm:braces:web/package.json"))
+	require.NoError(t, RecordFix(t.Context(), r.svc, later))
+	assert.Equal(t, []string{"dependabot:npm:braces:web/package.json #33"}, claims(),
+		"another launch on the branch is its past's place: its claims replace the old ones")
+
+	single := r.launched("dependabot:acme-org/example-api#1")
+	single.Branch = batchBranch
+	require.NoError(t, RecordFix(t.Context(), r.svc, single))
+	assert.Empty(t, claims(), "a fix of a card on the branch claims nothing")
+	assert.Equal(t, []string{"dependabot"}, testutil.Column[string](t, r.svc.db, `SELECT kind FROM security_fixes`))
+}
+
+func TestOpenAlertsReadsEachInTheOrderAsked(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	open, err := OpenAlerts(t.Context(), r.svc, []string{
+		"code-scanning:acme-org/example-api#101", "dependabot:acme-org/example-api#999", "dependabot:acme-org/example-api#1",
+	})
+	require.NoError(t, err)
+	require.Len(t, open, 3)
+	assert.True(t, open[0].Found)
+	assert.Equal(t, KindCodeScanning, open[0].Kind)
+	assert.False(t, open[1].Found, "an alert not open")
+	assert.True(t, open[2].Found)
+	assert.Equal(t, "dependabot:acme-org/example-api#1", open[2].Alert.Key)
+}
+
+func TestBatchOfAlertsTakesEachUnitThatHoldsOneWhole(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	b, err := BatchOfAlerts(t.Context(), r.svc, exampleAPI().String(), []string{
+		"code-scanning:acme-org/example-api#101", "dependabot:acme-org/example-api#1", "dependabot:acme-org/example-api#2",
+		"dependabot:acme-org/example-api#999",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"code-scanning:CodeQL:go/sql-injection", dependabotUnitKey(npmEcosystem, lodashPkg, webManifest)},
+		unitKeys(b.Units), "each unit whole, worst first")
+	assert.Equal(t, 20, b.Alerts, "the rule's 14 places and lodash's 6 advisories")
+	require.Len(t, b.LeftOut, 1)
+	assert.True(t, b.LeftOut[0].Gone)
+	assert.Equal(t, "dependabot:acme-org/example-api#999", b.LeftOut[0].Key, "an alert no unit holds")
+
+	_, err = BatchOfAlerts(t.Context(), r.svc, exampleAPI().String(), []string{"dependabot:acme-org/example-api#999"})
+	require.ErrorIs(t, err, ErrBadBatch)
+	assert.Equal(t, "None of the alerts asked for is open on acme-org/example-api any more: look at it again.",
+		uierr.Message(err))
+
+	_, err = BatchOfAlerts(t.Context(), r.svc, exampleAPI().String(), []string{"secret-scanning:acme-org/example-api#201"})
+	require.ErrorIs(t, err, ErrBadBatch, "a leaked secret is never batched")
+}
+
+func TestABatchsPullRequestRelatesToTheCardsOfWhatItClaims(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	b := batchOfUnits(t, r, "dependabot:npm:ws:web/package.json", "code-scanning:CodeQL:go/clear-text-logging")
+	require.NoError(t, RecordFix(t.Context(), r.svc, r.launchedBatch(b)))
+
+	_, err := r.svc.db.ExecContext(t.Context(), `UPDATE security_fixes SET pr_number = 41, pr_state = 'open'`)
+	require.NoError(t, err)
+
+	cards, err := r.svc.cardsOfPulls(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, map[string]bool{"dependabot:npm/ws": true, "code-scanning:CodeQL/go/clear-text-logging": true},
+		cards[keyOfPull(exampleAPI(), 41)])
+}
+
+func TestUnitCardIsTheCardOfAUnitsPackage(t *testing.T) {
+	t.Parallel()
+
+	for key, want := range map[string]string{
+		"dependabot:go:golang.org/x/net:tools/go.mod":                  "dependabot:go/golang.org/x/net",
+		"dependabot:maven:org.apache.logging.log4j:log4j-core:pom.xml": "dependabot:maven/org.apache.logging.log4j:log4j-core",
+		"code-scanning:CodeQL:go/sql-injection":                        "",
+		"dependabot:npm":                                               "",
+		"dependabot:npm:lodash":                                        "",
+	} {
+		assert.Equal(t, want, unitCard(key), key)
+	}
+}

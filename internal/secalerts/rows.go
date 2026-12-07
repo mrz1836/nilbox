@@ -269,7 +269,8 @@ type relatedPull struct {
 	seen  time.Time
 }
 
-// fixRow is a fix launched for a card on a repository, as security_fixes keeps it.
+// fixRow is a fix launched for a card on a repository, or a batch of fix units there, as
+// security_fixes keeps it.
 type fixRow struct {
 	id          int64
 	kind        Kind
@@ -285,12 +286,17 @@ type fixRow struct {
 	mergedAt    *time.Time
 	prClosedAt  *time.Time
 
+	// batch reports a fix of many fix units in one session (kind fixKindBatch), which is
+	// for what it claims alone (claims), never for a card.
+	batch  bool
+	claims fixClaims
+
 	// repoKey is its repository's key as its decode worked it out, "" for a fix made up
 	// otherwise, whose key is worked out when asked (key).
 	repoKey string
 }
 
-// decodeFix converts one stored fix.
+// decodeFix converts one stored fix, a batch without its claims (withClaims).
 func decodeFix(f queries.SecurityFix) fixRow {
 	r := repoOf(f.RepoOwner, f.RepoName)
 
@@ -298,18 +304,18 @@ func decodeFix(f queries.SecurityFix) fixRow {
 		id: f.ID, kind: Kind(f.Kind), group: f.GroupKey, repo: r, repoKey: r.Key(),
 		alertNumber: int(f.AlertNumber), branch: f.TaskBranch, worktree: f.Worktree, prNumber: int(f.PRNumber),
 		prState: PullState(f.PRState), prChecks: f.PRChecks, prReview: f.PRReview, mergedAt: f.MergedAt,
-		prClosedAt: f.PRClosedAt,
+		prClosedAt: f.PRClosedAt, batch: f.Kind == fixKindBatch,
 	}
 }
 
-// decodeFixes converts stored fixes, in order.
-func decodeFixes(rows []queries.SecurityFix) []fixRow {
+// decodeFixes converts stored fixes, in order, each batch with its claims among claims.
+func decodeFixes(rows []queries.SecurityFix, claims []queries.SecurityFixClaim) []fixRow {
 	out := make([]fixRow, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, decodeFix(row))
 	}
 
-	return out
+	return withClaims(out, claims)
 }
 
 // key is the key of the fix's repository.
@@ -321,10 +327,19 @@ func (f fixRow) key() string {
 	return f.repo.Key()
 }
 
-// fixes reports whether the fix is for alert a's card on a's repository: a secret's fix
-// is for its one alert, any other for its group.
+// fixes reports whether the fix is for alert a on a's repository: a batch for each alert it
+// claims in force (fixClaims.covers), a secret's fix for its one alert, and any other for its
+// group, a's card's.
 func (f fixRow) fixes(a shownAlert) bool {
-	if f.kind != a.kind || f.key() != a.repoKey() {
+	if f.key() != a.repoKey() {
+		return false
+	}
+
+	if f.batch {
+		return f.claims.covers(a)
+	}
+
+	if f.kind != a.kind {
 		return false
 	}
 
@@ -419,17 +434,19 @@ func (f *rowFacts) relateByCard(alerts []shownAlert, pulls []PullContext) {
 }
 
 // factsFrom are, at now, what both the rows and the chips read, from what was read of it:
-// the fixes not resolved, the merges recorded (none for the chips, which read none), and
-// the inbox's pull requests, a folder written with ~ read under home. The sessions and
-// what Autopilot does on the related pull requests are the view's own (buildView). A
-// source that couldn't be read was read as saying nothing, so the view still shows every
-// alert; only what the app keeps itself, the fixes and the merges, fails it.
+// the fixes not resolved, with the claims of the batches among them, the merges recorded
+// (none for the chips, which read none), and the inbox's pull requests, a folder written
+// with ~ read under home. The sessions and what Autopilot does on the related pull requests
+// are the view's own (buildView). A source that couldn't be read was read as saying
+// nothing, so the view still shows every alert; only what the app keeps itself, the fixes
+// and the merges, fails it.
 func factsFrom(
-	now time.Time, home string, fixes []queries.SecurityFix, merges []queries.SecurityMerge, pulls []InboxPull,
+	now time.Time, home string, fixes []queries.SecurityFix, claims []queries.SecurityFixClaim,
+	merges []queries.SecurityMerge, pulls []InboxPull,
 ) (*rowFacts, error) {
 	f := noFacts(now)
 	f.home = home
-	f.fixes = decodeFixes(fixes)
+	f.fixes = decodeFixes(fixes, claims)
 
 	merged, err := mergesOf(merges)
 	if err != nil {

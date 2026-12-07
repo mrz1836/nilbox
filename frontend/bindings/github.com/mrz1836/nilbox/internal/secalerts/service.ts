@@ -97,6 +97,17 @@ export function Related(): $CancellablePromise<$models.Related> {
 }
 
 /**
+ * RepoFixPlan returns the fix units of the repository name (owner/name), each with its
+ * alerts and what is already happening about it, worst first, and how many a batch may
+ * take in each scope: what the Fix dialog of a repository shows as it opens, which the
+ * window reads through the bindings. A repository the sweep doesn't read has none. It asks
+ * GitHub nothing. While the switch is off, the plan holds nothing.
+ */
+export function RepoFixPlan(name: string): $CancellablePromise<$models.FixPlan> {
+    return $Call.ByID(1876087184, name);
+}
+
+/**
  * Restore brings each of targets back, its snooze or dismissal forgotten, and returns the
  * view: the undo of Snooze and Dismiss. Restoring one not set aside does nothing, and a
  * restore none of whose targets is set aside, by its own triage, is refused, so the window

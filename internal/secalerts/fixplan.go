@@ -98,14 +98,12 @@ func scopesOf(units []Unit) FixScopes {
 	return out
 }
 
-// RepoFixPlan returns the fix units of the repository name (owner/name) on s, each with its
+// RepoFixPlan returns the fix units of the repository name (owner/name), each with its
 // alerts and what is already happening about it, worst first, and how many a batch may
-// take in each scope: what the Fix dialog shows as it opens. A repository the sweep doesn't
-// read has none. It asks GitHub nothing. While the switch is off, the plan holds nothing.
-//
-// It is a function, not a method, since the runtime binds every method of the Service to
-// the window: it stays unbound until the window's Fix dialog of a repository reads it.
-func RepoFixPlan(ctx context.Context, s *Service, name string) (FixPlan, error) {
+// take in each scope: what the Fix dialog of a repository shows as it opens, which the
+// window reads through the bindings. A repository the sweep doesn't read has none. It asks
+// GitHub nothing. While the switch is off, the plan holds nothing.
+func (s *Service) RepoFixPlan(ctx context.Context, name string) (FixPlan, error) {
 	r, err := repo.Parse(name)
 	if err != nil {
 		return FixPlan{}, uierr.New("That repository isn't on the Security tab.", fmt.Errorf("%w: %w", ErrBadRepository, err))
@@ -154,21 +152,107 @@ func PlanBatch(ctx context.Context, s *Service, name string, keys []string) (Bat
 		return Batch{}, err
 	}
 
-	plan, err := RepoFixPlan(ctx, s, name)
+	plan, err := batchPlan(ctx, s, name)
 	if err != nil {
 		return Batch{}, err
 	}
 
+	return planBatch(repo.Name{Owner: plan.Owner, Repo: plan.Name}, plan.Units, keys)
+}
+
+// BatchOfAlerts checks a batch of the fix units that clear the alerts keys (Alert.Key, or
+// Blast.Key for a row the clones alone raise), asked for on the repository name
+// (owner/name) on s, as PlanBatch checks one of units: each unit that holds one of them,
+// whole, so a launch of the alerts of the units ticked takes the units as they are now. An
+// alert no unit holds any more (closed, snoozed, or dismissed since, or another
+// repository's) is left out and said so (LeftOut, keyed by the alert), and none at all is
+// refused, in words. It asks GitHub nothing.
+//
+// It is a function, not a bound method, so the window never reaches it: a launch of many
+// alerts of one repository in one session reads its units with it, from Go.
+func BatchOfAlerts(ctx context.Context, s *Service, name string, keys []string) (Batch, error) {
+	plan, err := batchPlan(ctx, s, name)
+	if err != nil {
+		return Batch{}, err
+	}
+
+	r := repo.Name{Owner: plan.Owner, Repo: plan.Name}
+
+	units, gone := unitsHolding(plan.Units, keys)
+	if len(units) == 0 && len(keys) == 0 {
+		return Batch{}, uierr.New("Tick at least one fix.", fmt.Errorf("%w: no alert", ErrBadBatch))
+	}
+
+	if len(units) == 0 {
+		return Batch{}, uierr.New(fmt.Sprintf("None of the alerts asked for is open on %s any more: look at it again.", r),
+			fmt.Errorf("%w: no alert asked for is open on %s", ErrBadBatch, r))
+	}
+
+	b, err := planBatch(r, plan.Units, units)
+	if err != nil {
+		return Batch{}, err
+	}
+
+	b.LeftOut = append(b.LeftOut, gone...)
+
+	return b, nil
+}
+
+// unitsHolding are the keys of the units among units that hold one of the alerts keys,
+// each once, in the order the alerts were asked; and an alert no unit holds, left out, each
+// once.
+func unitsHolding(units []Unit, keys []string) ([]string, []LeftOut) {
+	holder := map[string]string{}
+
+	for _, u := range units {
+		for _, a := range u.Alerts {
+			holder[a.Key] = u.Key
+		}
+
+		for _, c := range u.Clones {
+			holder[c.Blast.Key] = u.Key
+		}
+	}
+
+	var (
+		out  []string
+		gone []LeftOut
+	)
+
+	for _, key := range keys {
+		unit, ok := holder[key]
+
+		switch {
+		case !ok && !slices.ContainsFunc(gone, func(l LeftOut) bool { return l.Key == key }):
+			gone = append(gone, LeftOut{
+				Key: key, Gone: true, Reason: "It isn't open here any more: closed, snoozed, or dismissed since.",
+			})
+		case ok && !slices.Contains(out, unit):
+			out = append(out, unit)
+		}
+	}
+
+	return out, gone
+}
+
+// batchPlan is the fix plan of the repository name on s a batch is checked against, or a
+// worded error while the switch is off or a source stands in, whose alerts are samples.
+func batchPlan(ctx context.Context, s *Service, name string) (FixPlan, error) {
+	plan, err := s.RepoFixPlan(ctx, name)
+	if err != nil {
+		return FixPlan{}, err
+	}
+
 	switch {
 	case !plan.Enabled:
-		return Batch{}, uierr.New("Security alerts are off, so there is nothing to fix.",
+		return FixPlan{}, uierr.New("Security alerts are off, so there is nothing to fix.",
 			fmt.Errorf("%w: the switch is off", ErrBadBatch))
 	case plan.Samples:
-		return Batch{}, uierr.New("Fix is off on sample alerts: their repositories are samples, not yours.",
+		return FixPlan{}, uierr.New("Fix is off on sample alerts: their repositories are samples, not yours.",
 			fmt.Errorf("%w: a batch on %s", ErrSampleRepository, plan.RepoKey))
 	}
 
-	return planBatch(repo.Name{Owner: plan.Owner, Repo: plan.Name}, plan.Units, keys)
+	return plan, nil
 }
 
 // repoUnits reads, with cfg the settings as read, what the view is built from, and groups
