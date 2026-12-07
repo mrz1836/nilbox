@@ -78,7 +78,7 @@ func (u FixUnits) String() string {
 	lines := make([]string, 0, len(u))
 
 	for i, unit := range u {
-		lines = append(lines, "- [ ] [U"+strconv.Itoa(i+1)+"] "+unit.line())
+		lines = append(lines, "- [ ] "+fixlist.UnitTag(i+1)+" "+unit.line())
 	}
 
 	return strings.Join(lines, "\n")
