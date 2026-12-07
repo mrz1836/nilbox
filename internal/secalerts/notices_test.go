@@ -175,6 +175,12 @@ func TestNoticesOfATally(t *testing.T) {
 	assert.Equal(t, NoticeCritical, one[0].Kind, "as its worst alert")
 	assert.Equal(t, "dependabot:npm/lodash", one[0].Card)
 
+	lodash.row.fields.PatchedVersion, other.row.fields.PatchedVersion = "4.17.21", "4.17.12"
+	bumped := notices(tally{opened: []changedAlert{lodash, other}})
+	require.Len(t, bumped, 1)
+	assert.Equal(t, "Fixed in lodash 4.17.21", bumped[0].Body,
+		"the bump that clears the card, never the worst advisory's own fix, which clears it alone")
+
 	firsts := make([]changedAlert, 0, 2)
 
 	for i, group := range []string{"GHSA-hhhh", "GHSA-iiii"} {

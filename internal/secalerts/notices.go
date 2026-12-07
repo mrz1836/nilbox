@@ -154,7 +154,7 @@ func newCardNotice(alerts []changedAlert) Notice {
 	switch worst.kind {
 	case KindDependabot:
 		n.Title = cmp.Or(f.Summary, worst.row.group)
-		n.Body = patchedIn(f.Package, f.PatchedVersion)
+		n.Body = patchedIn(f.Package, bumpOf(alerts))
 
 		if len(repos) > 1 {
 			n.URL = cmp.Or(f.AdvisoryURL, n.URL)
@@ -294,8 +294,25 @@ func reposOf(alerts []changedAlert) []repo.Name {
 	return out
 }
 
-// patchedIn says the package and the first patched version of it: "Fixed in
-// golang.org/x/net 0.31.0", or the package alone when none is patched.
+// bumpOf is the version a bump of the package of alerts, new alerts of one package card, must
+// reach to clear each of them (patchTo): the highest first patched version, or, where versions
+// don't compare, at least each of them; "" when none has one.
+func bumpOf(alerts []changedAlert) string {
+	patched := make([]string, 0, len(alerts))
+	for _, a := range alerts {
+		patched = append(patched, a.row.fields.PatchedVersion)
+	}
+
+	to, atLeast, _ := patchTo(patched)
+	if to != "" || len(atLeast) == 0 {
+		return to
+	}
+
+	return "at least " + strings.Join(atLeast, " and ")
+}
+
+// patchedIn says the package and the version that fixes it: "Fixed in golang.org/x/net
+// 0.31.0", or the package alone when none is patched.
 func patchedIn(pkg, version string) string {
 	if version == "" {
 		return pkg
