@@ -220,10 +220,14 @@ type AgentSession struct {
 }
 
 // Sessions reads the agent sessions the sessions follow, newest first, those that ended
-// lately included, none while the app doesn't follow sessions, asking nothing. Core adapts
-// the sessions.
+// lately included, none while the app doesn't follow sessions, asking nothing; and what the
+// session with id last said, whole, however long, from the agent's own files on this Mac,
+// which a batch's follower reads its checklist from (batchfollow.go): partial reports only
+// the start the sessions keep of it, as when the agent's files can't be read. Core adapts
+// the sessions, the last words through sessions.WholeWords.
 type Sessions interface {
 	List(ctx context.Context) ([]AgentSession, error)
+	LastWords(ctx context.Context, id string) (text string, partial bool, err error)
 }
 
 // RoutineOn is an Autopilot routine on an item: running there, or due to run next, with

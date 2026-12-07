@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -396,6 +397,57 @@ func TestTheSecurityTabReadsTheInboxsPullRequestsAndTheSessionsRunning(t *testin
 		want := state != sessions.StateIdle && state != sessions.StateFailed && state != sessions.StateEnded
 		assert.Equal(t, want, activeSession(state), "%s", state)
 	}
+}
+
+// wordsReader is an agent's files a test gives the sessions: what each session said last,
+// by the agent's session ID.
+type wordsReader map[string]string
+
+func (w wordsReader) LastWords(_ context.Context, r sessions.Record) (string, error) {
+	text, ok := w[r.AgentSessionID]
+	if !ok {
+		return "", sessions.ErrNoWords
+	}
+
+	return text, nil
+}
+
+func TestTheSecurityTabReadsABatchsLastWordsWholeFromTheAgentsFiles(t *testing.T) {
+	t.Parallel()
+
+	store := sessions.NewStore(testutil.DB(t))
+	ledger := sessions.NewLedger(sessions.Config{Store: store})
+	long := "<!-- checklist -->\n" + strings.Repeat("- [x] [U1] Bump lodash (npm) in web/package.json (abc1234)\n", 500)
+
+	for _, r := range []sessions.Record{{ID: "s1", AgentSessionID: "a1"}, {ID: "s2", AgentSessionID: "a2"}} {
+		r.Agent, r.Owner, r.Name, r.Worktree, r.Dir, r.State, r.LaunchedAt = agent.Claude, boundOwner, "example-api", "sec",
+			"/work/example-api/.worktrees/sec", sessions.StateWorking, securityNow
+		require.NoError(t, ledger.Start(t.Context(), r))
+	}
+
+	_, err := store.Apply(t.Context(), securityNow.Add(time.Minute), []sessions.Observation{
+		{ID: "s1", State: sessions.StateIdle, LastMessage: "the start"},
+		{ID: "s2", State: sessions.StateIdle, LastMessage: "the start the sessions keep"},
+	})
+	require.NoError(t, err)
+
+	live := secalertsSessions{sessions: sessions.NewService(sessions.Config{
+		Store: store, Words: map[agent.ID]sessions.WordsReader{agent.Claude: wordsReader{"a1": long}},
+	})}
+
+	text, partial, err := live.LastWords(t.Context(), "s1")
+	require.NoError(t, err)
+	assert.Equal(t, strings.TrimSpace(long), text, "whole, never cut to the window's length")
+	assert.Greater(t, len([]rune(text)), sessions.MaxWordsRunes)
+	assert.False(t, partial)
+
+	text, partial, err = live.LastWords(t.Context(), "s2")
+	require.NoError(t, err)
+	assert.Equal(t, "the start the sessions keep", text, "the agent's files unread: the sessions' start of it")
+	assert.True(t, partial)
+
+	_, _, err = live.LastWords(t.Context(), "gone")
+	require.ErrorIs(t, err, sessions.ErrNotFound)
 }
 
 func TestTheSecurityTabReadsWhatAutopilotDoesNext(t *testing.T) {

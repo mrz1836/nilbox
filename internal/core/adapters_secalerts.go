@@ -332,6 +332,15 @@ func (s secalertsSessions) List(ctx context.Context) ([]secalerts.AgentSession, 
 	return agentSessions(snap, s.home), nil
 }
 
+// LastWords returns what the session with id last said, whole, however long, so a batch's
+// checklist at the start of a long message is read all the same; partial reports the
+// sessions' start of it, when the agent's files can't be read.
+func (s secalertsSessions) LastWords(ctx context.Context, id string) (string, bool, error) {
+	words, err := sessions.WholeWords(ctx, s.sessions, id)
+
+	return words.Text, words.Partial, err
+}
+
 // agentSessions are snap's sessions, newest first, their folders with ~ expanded from
 // home; none while the app doesn't follow sessions.
 func agentSessions(snap sessions.Snapshot, home string) []secalerts.AgentSession {

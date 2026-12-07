@@ -602,6 +602,12 @@ func (s sampleSessions) List(context.Context) ([]secalerts.AgentSession, error) 
 	return slices.Clone(s.set.sessions), nil
 }
 
+// LastWords returns nothing: a sample's session said nothing, and no batch's follower reads
+// one while samples stand in.
+func (s sampleSessions) LastWords(context.Context, string) (string, bool, error) {
+	return "", false, nil
+}
+
 // sampleItems is the samples' pull requests in the inbox (secalerts.Items).
 type sampleItems struct {
 	set *sampleSet
