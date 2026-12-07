@@ -61,7 +61,8 @@ through [the inspector](inspector.md). Each run reloads the window's page, then 
 Security tab, its first open (its code loaded on the way), its open again from the inbox, its
 list turned to Snoozed and back, its order changed and back, a filter typed and cleared, a
 scroll to the end, the repository with the most fixes unfolded (then Show all), its lens changed
-and back, the card by fix with the most rows unfolded, and Check now; and on the inbox, its
+and back, select mode turned on, a repository ticked, and select mode turned off, the card by fix
+with the most rows unfolded, and Check now; and on the inbox, its
 open, its biggest list turned to Snoozed and back, a filter typed and cleared, a scroll to the
 end, and Refresh. Each step puts back what it changed. An action is timed from just before it
 to the frame that has painted what it does; a scroll, Check now, and Refresh also report the

@@ -95,9 +95,10 @@ var renderProbe string
 // inspector, on the inbox and the Security tab: opening each, turning a list to another
 // tab and back, typing in the toolbar's filter and clearing it, scrolling to the end, and
 // the inbox's Refresh; on the Security tab also its first open after a reload, a change of
-// order and back, unfolding its biggest repository, a change of lens and back, unfolding a
-// card by fix, and Check now. Each of the Security tab's steps runs in the lens it shows,
-// but for the two that unfold, which show their own lens first. It leaves the window as it
+// order and back, unfolding its biggest repository, a change of lens and back, select mode
+// on, a repository ticked, and off, unfolding a card by fix, and Check now. Each of the
+// Security tab's steps runs in the lens it shows, but for select mode's and the two that
+// unfold, which show their own lens first. It leaves the window as it
 // found it: each step puts back the list, the order, the lens, the filter, and the card it
 // changed. Each run
 // reloads the page first, and the report prints each number's median over the runs, in
@@ -143,6 +144,9 @@ var renderProbe string
 //	security.lens_ms              the alerts turning to the other lens, to its first cards painted
 //	security.lens_cards           the cards then drawn
 //	security.lens_back_ms         and back
+//	security.select_ms            Select turning select mode on, by repository, to the list marked
+//	security.select_tick_ms       the first repository's box ticked, to the bulk bar painted
+//	security.select_off_ms        Select turning it off again, every tick gone
 //	security.unfold_ms            unfolding every row of the card by fix that has the most rows
 //	security.unfold_rows          that card's rows
 //	security.check_ms             Check now, to the sweep's end
@@ -280,6 +284,10 @@ func renderSteps(view string) []renderStep {
 				metrics: []string{"unfold_repo_ms", "unfold_repo_fixes", "unfold_all_ms", "unfold_all_fixes"},
 			},
 			{name: "security.lens", what: "the Security tab's lens", metrics: []string{"lens_ms", "lens_cards", "lens_back_ms"}},
+			{
+				name: "security.select", what: "the Security tab's select mode",
+				metrics: []string{"select_ms", "select_tick_ms", "select_off_ms"},
+			},
 			{name: "security.unfold", what: "the Security tab's biggest card", metrics: []string{"unfold_ms", "unfold_rows"}},
 			{
 				name: "security.check", what: "the Security tab's Check now",

@@ -802,6 +802,54 @@ async (params) => {
       }
     },
 
+    // security.select times select mode in the repository lens, at the top of the page area:
+    // Select turning it on, to the paint of the list marked (data-selecting), the first box
+    // a repository may tick ticked, to the paint of the bulk bar, and Select turning it off
+    // again, every tick gone. It puts back select mode and the lens it found.
+    'security.select': async () => {
+      await begin('Security', securityShown)
+
+      const was = lens()
+      const selectButton = () => $('button[data-select]', alerts())
+      const selecting = () => alerts()?.hasAttribute('data-selecting') === true
+      const bar = () => $('[data-bulk-bar]', alerts())
+
+      try {
+        await inLens('repo')
+
+        const ms = await timed(() => press(selectButton(), 'Select'), selecting, 'select mode did not turn on')
+
+        await settle()
+
+        const box =
+          $('li[data-card^="repo:"] input[data-select-card]:not(:disabled)', alerts()) ??
+          fail('the Security tab shows no repository with a fix to tick')
+        const tickMs = await timed(
+          () => press(box, 'A repository’s box'),
+          () => bar() !== null,
+          'the bulk bar did not show',
+        )
+
+        await settle()
+
+        const offMs = await timed(
+          () => press(selectButton(), 'Select'),
+          () => !selecting() && bar() === null,
+          'select mode did not turn off',
+        )
+
+        return { metrics: { select_ms: ms, select_tick_ms: tickMs, select_off_ms: offMs } }
+      } finally {
+        if (selecting()) {
+          selectButton()?.click()
+          await waitUntil(() => !selecting(), waitMs)
+        }
+
+        await inLens(was)
+        toTop()
+      }
+    },
+
     // security.unfold times the card by fix with the most rows unfolding them all (its
     // title's click), at the top of the page area, then folds it again. It shows the fix
     // lens first, its first page drawn, and the lens it found after.
