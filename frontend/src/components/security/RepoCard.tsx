@@ -14,6 +14,7 @@ import {
   repoStory,
   scopeUnits,
   severityOrder,
+  unitFixing,
   unitStateLabel,
   unitWords,
   type RepoFixScope,
@@ -293,7 +294,8 @@ const groupIcons: Readonly<Record<SecurityUnit['kind'], ReactNode>> = {
 // its card by fix), and how old its oldest alert is. A fix someone is on reads quieter.
 function UnitLine({ unit, onAlsoIn }: { unit: ShownUnit; onAlsoIn: ((key: string) => void) | undefined }) {
   const words = unitWords(unit)
-  const said = [words.name, words.to, words.detail].filter((p) => p !== '').join(' ')
+  const fixing = unitFixing(unit)
+  const said = [words.name, words.to, words.detail, fixing].filter((p) => p !== '').join(' ')
   const also = unit.alsoIn
   const alsoWords = `Also in ${counted(also, 'repository', 'repositories')}`
   // A narrow list says the count alone, the whole still read out.
@@ -315,6 +317,12 @@ function UnitLine({ unit, onAlsoIn }: { unit: ShownUnit; onAlsoIn: ((key: string
         </span>
         {words.to !== '' && <span className="text-muted"> {words.to}</span>}
         {words.detail !== '' && <span className="text-muted"> · {words.detail}</span>}
+        {fixing !== '' && (
+          <span data-fixing className="text-muted">
+            {' '}
+            · {fixing}
+          </span>
+        )}
         {unit.scope === 'development' && (
           <span
             title="Needed only to develop"

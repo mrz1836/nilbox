@@ -185,7 +185,8 @@ the border color, a step brighter than the lines' details) that counts its fixes
 group's first three, "and 6 more fixes here", then Show all. A fix's line (`unitWords`): a
 package's bump and what it clears ("lodash → 4.17.21 · clears 6 advisories (2 high, 4
 medium)", "No fix released yet", a dev tag), a rule's places, a secret's place; its state
-(`unitStateLabel`); **Also in N** where other repositories need the same fix, which shows its
+(`unitStateLabel`), a Fixing one saying whose (`unitFixing`: "In its batch’s session · batch
+<task>", `claimedBy`); **Also in N** where other repositories need the same fix, which shows its
 card by fix (`UnitSummary.card`) as a card asked for elsewhere is, the fix lens kept first and
 the card marked; and its oldest alert's age.
 

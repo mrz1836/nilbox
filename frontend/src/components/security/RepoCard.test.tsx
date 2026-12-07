@@ -321,7 +321,12 @@ describe('RepoCardView, unfolded', () => {
       npm('minimist', { alsoIn: 0 }),
       npm('qs'),
       npm('semver', { state: 'fix-open', context: pullOpen(securityPull({ number: 88 })), batchable: false }),
-      npm('ws', { state: 'fixing', batchable: false }),
+      npm('ws', {
+        state: 'fixing',
+        context: { ...securityUnit().context, state: 'fixing' },
+        claimedBy: 'fix-security-example-api',
+        batchable: false,
+      }),
       npm('left-pad', {
         key: 'dependabot:npm:left-pad:tools/package.json',
         group: 'dependabot:npm:tools/package.json',
@@ -394,7 +399,10 @@ describe('RepoCardView, unfolded', () => {
       'lodash → 4.17.21 · clears 6 advisories (2 high, 4 medium)To do',
     )
     expect(line('dependabot:npm:semver:web/package.json')).toHaveTextContent('PR #88 open')
-    expect(line('dependabot:npm:ws:web/package.json')).toHaveTextContent('Fixing')
+    // A batch's claim reads Fixing, named by its batch, with no session at work there.
+    expect(line('dependabot:npm:ws:web/package.json')).toHaveTextContent(
+      'ws → 4.17.21 · clears 2 advisories (2 high) · In its batch’s session · batch fix-security-example-apiFixing',
+    )
     expect(line('dependabot:npm:left-pad:tools/package.json')).toHaveTextContent(
       'left-pad No fix released yet · clears 2 advisories (2 high)dev',
     )

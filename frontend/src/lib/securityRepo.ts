@@ -16,7 +16,7 @@ import type {
 } from '../platform'
 import { counted, formatCount, joinList } from './format'
 import type { Story } from './nextStep'
-import { sortChoices, stateLabels, type SecurityTab } from './security'
+import { contextLine, sortChoices, stateLabels, type SecurityTab } from './security'
 import { ecosystemName } from './securityCard'
 
 // severityOrder are the severities, worst first.
@@ -280,6 +280,19 @@ export function unitStateLabel(unit: SecurityUnit): string {
   }
 
   return stateLabels[unit.state]
+}
+
+// unitFixing says who is at work on a unit that reads Fixing, '' for any other: its session
+// at work, else its batch's (contextLine's words), and the batch that claims it by its task
+// (UnitSummary.claimedBy), as the Fix dialog names it.
+export function unitFixing(unit: SecurityUnit): string {
+  if (unit.state !== 'fixing') {
+    return ''
+  }
+
+  const at = contextLine(unit.context, unit.kind).text
+
+  return unit.claimedBy === '' ? at : `${at} · batch ${unit.claimedBy}`
 }
 
 // kindTitle says a card's alerts of a kind, in its count's tooltip.
