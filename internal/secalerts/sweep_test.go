@@ -632,7 +632,7 @@ func TestTheSwitchOffReadsNothingAndShowsNothing(t *testing.T) {
 
 	empty := View{
 		Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Lens: LensFix, Order: SortLevel, Shown: emptyShown(),
-		Batches: []BatchProgress{},
+		Batches: []BatchProgress{}, Passes: []NextPass{},
 	}
 	version, err := versionOf(empty)
 	require.NoError(t, err)

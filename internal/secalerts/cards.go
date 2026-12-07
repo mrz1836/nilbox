@@ -75,8 +75,11 @@ type View struct {
 	Samples bool `json:"samples"`
 
 	// Batches is how far each batch not resolved on a repository the sweep reads has got
-	// (batchprogress.go), by repository, then as they started; never nil.
+	// (batchprogress.go), by repository, then as they started; and Passes the next pass
+	// each repository whose last batch's pull request merged offers (passes.go), by
+	// repository. Both never nil.
 	Batches []BatchProgress `json:"batches"`
+	Passes  []NextPass      `json:"passes"`
 }
 
 // Card is the alerts one fix clears: a Dependabot package's bump (every advisory of it), or

@@ -1,6 +1,6 @@
 # Batches and their claims
 
-[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`internal/secalerts`](README.md) · Code: [`claims.go`](../../../internal/secalerts/claims.go), [`batchrecord.go`](../../../internal/secalerts/batchrecord.go), [`batchfollow.go`](../../../internal/secalerts/batchfollow.go), [`fixtasks.go`](../../../internal/secalerts/fixtasks.go), [`fixplan.go`](../../../internal/secalerts/fixplan.go), [`open.go`](../../../internal/secalerts/open.go) · See also: [fix units](units.md), [the launcher](../launcher.md#a-batch-of-security-alerts)
+[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`internal/secalerts`](README.md) · Code: [`claims.go`](../../../internal/secalerts/claims.go), [`batchrecord.go`](../../../internal/secalerts/batchrecord.go), [`batchfollow.go`](../../../internal/secalerts/batchfollow.go), [`batchprogress.go`](../../../internal/secalerts/batchprogress.go), [`passes.go`](../../../internal/secalerts/passes.go), [`fixtasks.go`](../../../internal/secalerts/fixtasks.go), [`fixplan.go`](../../../internal/secalerts/fixplan.go), [`open.go`](../../../internal/secalerts/open.go) · See also: [fix units](units.md), [the launcher](../launcher.md#a-batch-of-security-alerts)
 
 A batch is one agent session that fixes many [fix units](units.md) of one repository, in one
 worktree, for one pull request. Where the fix of one alert is for every alert of its card on
@@ -186,6 +186,23 @@ ticked it, which no other batch takes on while that one is followed: "The batch 
 it."; or `ReleasedBy` and `Reason`, the batch that gave it back and why, the unit to do again);
 `UnitSummary` carries the same three.
 
+## Passes
+
+A batch of more than `BatchWarnAbove` (10) units may be split into passes of ten, worst first,
+each started on a click (`passes.go`). No pass plan is stored: what a pass leaves is simply to
+do. Once the newest batch recorded on a repository (`ListLastBatches`, resolved or not, so the
+offer outlives GitHub closing what it fixed) has its pull request merged, as the sweep read it
+or the app saw it merge, and no batch not resolved there is still without a merged pull
+request, the repository offers the next pass (`NextPass`): the batch it follows (`After`, its
+task, and `Pull`), the keys of the next ten units the Fix dialog ticks (`Units`, worst first,
+the order `PlanBatch` takes them, never nil), and how many are still to do (`Left`). It is in
+the view's `Passes` (by repository, never nil), worked out from the dialog's own units for
+those repositories alone, and in the dialog's `FixPlan.Next` (null for none). Never while a
+pass's pull request is open or its session works, so two pull requests never fight over one
+lockfile; never after a pull request closed unmerged; and each pass's worktree is made from the
+default branch, as every batch's is ([the launcher](../launcher.md#a-batch-of-security-alerts)).
+The newest batches are in the view's key.
+
 ## Limits
 
 A fix of one alert is still recorded for its card's group on the repository, so it covers
@@ -225,4 +242,8 @@ looks as it starts, on each change, and every minute only while a session works.
 `batchprogress_test.go` reads each moment of a batch (launched, working, needing approval, ended
 with its pull request open, every unit ticked or some given back with why, merged) from a
 Service started again over the same database, with its rows' and units' parts, and leaves a
-unit done in a session with no pull request yet out of another batch.
+unit done in a session with no pull request yet out of another batch. `passes_test.go` splits
+the example-api's 23 batchable units into passes: none offered while pass 1 works or its pull
+request is open, the next ten (the unit it gave back first among them) once it merged, in
+`PlanBatch`'s order, still once GitHub closed what it did and resolved it, and none while pass 2
+is under way, nor after a pull request closed unmerged.

@@ -39,6 +39,11 @@ type FixPlan struct {
 	// Scopes counts, for each scope the dialog offers, the units it ticks for it to start
 	// (Unit.Ticked) and the alerts they clear.
 	Scopes FixScopes `json:"scopes"`
+
+	// Next is the next pass the repository offers, its last batch's pull request merged
+	// with units still to do and no batch under way there (passes.go), which "Fix the next
+	// 10…" opens the dialog on; null for none.
+	Next *NextPass `json:"next"`
 }
 
 // FixScopes counts, in each scope the Fix dialog offers, the units it ticks for it to start
@@ -129,7 +134,7 @@ func (s *Service) RepoFixPlan(ctx context.Context, name string) (FixPlan, error)
 	}
 
 	plan.Enabled, plan.Units = true, statedUnits(grouped, p)
-	plan.Scopes = scopesOf(plan.Units)
+	plan.Scopes, plan.Next = scopesOf(plan.Units), p.facts.nextPass(r.Key(), plan.Units)
 
 	return plan, nil
 }

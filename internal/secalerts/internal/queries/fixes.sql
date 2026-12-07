@@ -190,3 +190,19 @@ UPDATE security_fix_claims
 SET released_at = sqlc.arg(released_at)
 WHERE fix_id = sqlc.arg(fix_id) AND done_at IS NULL AND released_at IS NULL
     AND fix_id IN (SELECT id FROM security_fixes WHERE closed_at IS NULL);
+
+-- name: ListLastBatches :many
+-- ListLastBatches returns the newest batch recorded on each repository, resolved or not, by
+-- when it launched: once its pull request merged, and no batch on the repository is still
+-- under way, the repository's card offers the next pass. By repository.
+SELECT id, kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at, pr_number,
+    pr_state, merged_at, pr_closed_at, closed_at, pr_checks, pr_review
+FROM security_fixes
+WHERE kind = 'batch' AND NOT EXISTS (
+    SELECT 1 FROM security_fixes AS newer
+    WHERE newer.kind = 'batch' AND newer.repo_owner = security_fixes.repo_owner
+        AND newer.repo_name = security_fixes.repo_name
+        AND (newer.launched_at > security_fixes.launched_at
+            OR (newer.launched_at = security_fixes.launched_at AND newer.id > security_fixes.id))
+)
+ORDER BY repo_owner, repo_name;

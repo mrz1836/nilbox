@@ -486,6 +486,13 @@ export interface FixPlan {
      * (Unit.Ticked) and the alerts they clear.
      */
     "scopes": FixScopes;
+
+    /**
+     * Next is the next pass the repository offers, its last batch's pull request merged
+     * with units still to do and no batch under way there (passes.go), which "Fix the next
+     * 10…" opens the dialog on; null for none.
+     */
+    "next": NextPass | null;
 }
 
 /**
@@ -612,6 +619,22 @@ export interface Location {
     "startLine": number;
     "endLine": number;
     "commit": string;
+}
+
+/**
+ * NextPass is the next pass a repository offers: its repository, the last batch's task and
+ * its merged pull request's number, the keys of the units the next pass takes (at most
+ * BatchWarnAbove of those the Fix dialog ticks, worst first, as PlanBatch orders them; never
+ * nil), and how many units are still to do there in all.
+ */
+export interface NextPass {
+    "owner": string;
+    "name": string;
+    "repoKey": string;
+    "after": string;
+    "pull": number;
+    "units": string[] | null;
+    "left": number;
 }
 
 /**
@@ -2110,7 +2133,10 @@ export interface View {
 
     /**
      * Batches is how far each batch not resolved on a repository the sweep reads has got
-     * (batchprogress.go), by repository, then as they started; never nil.
+     * (batchprogress.go), by repository, then as they started; and Passes the next pass
+     * each repository whose last batch's pull request merged offers (passes.go), by
+     * repository. Both never nil.
      */
     "batches": BatchProgress[] | null;
+    "passes": NextPass[] | null;
 }

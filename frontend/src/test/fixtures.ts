@@ -2131,6 +2131,7 @@ function securityLists(overrides: Partial<SecurityView>): Omit<SecurityView, 'sh
     order: 'level',
     samples: false,
     batches: [],
+    passes: [],
     ...overrides,
   }
 }

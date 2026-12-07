@@ -242,6 +242,7 @@ type viewSource struct {
 	rules    reporules.Rules
 	prefs    viewPrefs
 	merges   []queries.SecurityMerge
+	last     []queries.SecurityFix
 	routines Routines
 	key      string
 }
@@ -254,6 +255,7 @@ func (v *viewSource) hash() string {
 	k.rules(v.rules)
 	k.viewPrefs(v.prefs)
 	k.mergeRows(v.merges)
+	k.fixRows("last batches", v.last)
 
 	return k.sum()
 }
@@ -403,6 +405,10 @@ func (s *Service) readViewSource(ctx context.Context, cfg securityprefs.Config, 
 
 	if v.merges, err = s.q.ListMerges(ctx); err != nil {
 		return nil, fmt.Errorf("read the merges seen: %w", err)
+	}
+
+	if v.last, err = s.q.ListLastBatches(ctx); err != nil {
+		return nil, fmt.Errorf("read the last batch on each repository: %w", err)
 	}
 
 	if v.prefs, err = s.keptView(ctx); err != nil {
@@ -557,6 +563,7 @@ func (s *Service) decodeView(src *viewSource, sessions []AgentSession, now time.
 	}
 
 	p.facts.sessions = sessions
+	p.facts.lastBatches(src.last)
 
 	return p, nil
 }
@@ -624,7 +631,7 @@ func (s *Service) newView(ctx context.Context, src *viewSource, sessions []Agent
 	byFix := [3][]Card{view.Open, view.Snoozed, view.Dismissed}
 	view.Enabled, view.Lens, view.Order, view.Samples = true, lens, order, src.sample
 	view.Posture = pl.posture
-	view.Batches = p.facts.batchesFollowed(followedOf(p.caps))
+	view.Batches, view.Passes = p.facts.batchesFollowed(followedOf(p.caps)), pl.p.passes(p.alerts)
 
 	if lens == LensRepo {
 		repos := pl.repoLists()
@@ -655,6 +662,7 @@ func (s *Service) emptyBuild(enabled bool, prefs viewPrefs) *viewBuild {
 	view := View{
 		Enabled: enabled, Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Lens: lensOf(prefs.Lens),
 		Order: orderOf(prefs.Order), Shown: emptyShown(), Samples: s.sample, Batches: []BatchProgress{},
+		Passes: []NextPass{},
 	}
 	view.Version, _ = versionOf(view) // an empty view always encodes
 

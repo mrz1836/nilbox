@@ -42,6 +42,7 @@ export type {
     KindCounts,
     ListStatus,
     Location,
+    NextPass,
     OldestAlert,
     OpenAlert,
     Package,

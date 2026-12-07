@@ -398,6 +398,63 @@ func (q *Queries) ListFixesResolvedSince(ctx context.Context, since *time.Time) 
 	return items, nil
 }
 
+const listLastBatches = `-- name: ListLastBatches :many
+SELECT id, kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at, pr_number,
+    pr_state, merged_at, pr_closed_at, closed_at, pr_checks, pr_review
+FROM security_fixes
+WHERE kind = 'batch' AND NOT EXISTS (
+    SELECT 1 FROM security_fixes AS newer
+    WHERE newer.kind = 'batch' AND newer.repo_owner = security_fixes.repo_owner
+        AND newer.repo_name = security_fixes.repo_name
+        AND (newer.launched_at > security_fixes.launched_at
+            OR (newer.launched_at = security_fixes.launched_at AND newer.id > security_fixes.id))
+)
+ORDER BY repo_owner, repo_name
+`
+
+// ListLastBatches returns the newest batch recorded on each repository, resolved or not, by
+// when it launched: once its pull request merged, and no batch on the repository is still
+// under way, the repository's card offers the next pass. By repository.
+func (q *Queries) ListLastBatches(ctx context.Context) ([]SecurityFix, error) {
+	rows, err := q.db.QueryContext(ctx, listLastBatches)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SecurityFix{}
+	for rows.Next() {
+		var i SecurityFix
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.GroupKey,
+			&i.RepoOwner,
+			&i.RepoName,
+			&i.AlertNumber,
+			&i.TaskBranch,
+			&i.Worktree,
+			&i.LaunchedAt,
+			&i.PRNumber,
+			&i.PRState,
+			&i.MergedAt,
+			&i.PRClosedAt,
+			&i.ClosedAt,
+			&i.PRChecks,
+			&i.PRReview,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRepoFixBranches = `-- name: ListRepoFixBranches :many
 SELECT task_branch
 FROM security_fixes
