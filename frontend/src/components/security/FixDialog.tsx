@@ -281,7 +281,7 @@ export default function FixDialog({
   const [running, setRunning] = useState(false)
   const [confirming, setConfirming] = useState<string | null>(null)
   const [error, setError] = useState('')
-  const rows = fixRows(card.rows, first).slice(0, secret ? 1 : undefined)
+  const rows = fixRows(card.rows, first, card.package).slice(0, secret ? 1 : undefined)
   const firstAlert = rows[0]?.alert ?? undefined
   const [revoked, setRevoked] = useState(() => revokedFor(firstAlert?.validity ?? 'unknown'))
   // stopped says the dialog closed, by Cancel, Escape, or its page hiding: the launches

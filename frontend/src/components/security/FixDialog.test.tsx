@@ -20,6 +20,7 @@ import {
   repoTarget,
   securityAlert,
   securityCard,
+  securityPackage,
   securityRow,
 } from '../../test/fixtures'
 import { platform } from '../../test/platform'
@@ -418,6 +419,38 @@ describe('FixDialog', () => {
       expect.objectContaining({ repo: 'acme-org/api', alert: 'dependabot:acme-org/api#7', profile: '' }),
     )
     expect(platform.cloneRepository).not.toHaveBeenCalled()
+  })
+
+  it('launches a package’s row of several advisories naming the alert whose fix is the highest version', async () => {
+    platform.launchRepo.mockResolvedValue(started())
+    const later = {
+      ghsa: 'GHSA-7xq3-vh2m-r4wc',
+      cves: [],
+      severity: 'medium' as const,
+      summary: 'A panic in the HTML tokenizer',
+      url: 'https://github.com/advisories/GHSA-7xq3-vh2m-r4wc',
+      patchedVersion: '0.33.0',
+      alerts: 1,
+    }
+    const card = securityCard({
+      package: securityPackage({ to: '0.33.0', advisories: [...securityPackage().advisories, later] }),
+      rows: [
+        securityRow({ name: 'example-repo', state: 'todo' }, [
+          securityAlert({ key: 'dependabot:acme-org/example-repo#7' }),
+          securityAlert({ key: 'dependabot:acme-org/example-repo#8', number: 8, severity: 'medium', ghsa: later.ghsa }),
+        ]),
+      ],
+    })
+    const { dialog, onClose } = open(card)
+
+    await userEvent.click(await openButton(dialog, 'Open 1 in Claude'))
+
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledOnce()
+    })
+    expect(platform.launchRepo).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ repo: 'acme-org/example-repo', alert: 'dependabot:acme-org/example-repo#8' }),
+    )
   })
 
   it('ticks a row the clones alone raise, launches it by its own key, and holds a clone behind', async () => {

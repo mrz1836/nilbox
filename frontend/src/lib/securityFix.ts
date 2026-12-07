@@ -21,9 +21,9 @@ import { agentName } from './launch'
 import { pullWords, repoName } from './security'
 
 // FixRow is one repository in the Fix dialog: its row on the card, the key its launch names
-// (its first alert's, the worst, or, for a row the clones alone raise, the row's own), that
-// alert (null for such a row), whether the user may tick it, whether it starts ticked, and,
-// for one that doesn't, why.
+// (its alert's, fixAlert, or, for a row the clones alone raise, the row's own), that alert
+// (null for such a row), whether the user may tick it, whether it starts ticked, and, for
+// one that doesn't, why.
 export interface FixRow {
   row: SecurityRow
   repo: string
@@ -100,10 +100,35 @@ export function fixable(row: SecurityRow): boolean {
   return heldReason(row) === ''
 }
 
-// fixRow is row as the Fix dialog lists it, its launch naming its first alert, or, for a
-// row the clones alone raise, the row itself; null for a row with neither.
-function fixRow(row: SecurityRow): FixRow | null {
-  const alert = row.alerts[0] ?? null
+// fixAlert is the alert a row's launch names: on a package's row, of several advisories, the
+// one whose advisory's fixed version is the highest, so the bump its prompt asks for clears
+// every advisory there that a version fixes (a session that takes every alert of the row is
+// to come), the worst first of those alike; on any other row, its first, the worst; null
+// for a row with none.
+function fixAlert(row: SecurityRow, pkg: SecurityCard['package']): SecurityAlert | null {
+  const first = row.alerts[0] ?? null
+
+  if (pkg === null || first === null) {
+    return first
+  }
+
+  const fixedIn = (a: SecurityAlert) => pkg.advisories.find((adv) => adv.ghsa === a.ghsa)?.patchedVersion ?? ''
+  let best = first
+
+  for (const a of row.alerts) {
+    if (fixedIn(a).localeCompare(fixedIn(best), undefined, { numeric: true }) > 0) {
+      best = a
+    }
+  }
+
+  return best
+}
+
+// fixRow is row as the Fix dialog lists it, its launch naming its alert (fixAlert, by pkg,
+// its card's package), or, for a row the clones alone raise, the row itself; null for a row
+// with neither.
+function fixRow(row: SecurityRow, pkg: SecurityCard['package']): FixRow | null {
+  const alert = fixAlert(row, pkg)
   const key = alert?.key ?? row.blast?.key ?? ''
 
   if (key === '') {
@@ -128,8 +153,8 @@ function fixRow(row: SecurityRow): FixRow | null {
 // order, each ticked to start when it is to do or Dependabot couldn't, held with its reason
 // while an agent or a routine is on it, and left unticked with its reason, which the user
 // may change, when they set it aside or a fix of it is under way.
-export function fixRows(rows: readonly SecurityRow[], first: string): FixRow[] {
-  const out = rows.map(fixRow).filter((r): r is FixRow => r !== null)
+export function fixRows(rows: readonly SecurityRow[], first: string, pkg: SecurityCard['package'] = null): FixRow[] {
+  const out = rows.map((row) => fixRow(row, pkg)).filter((r): r is FixRow => r !== null)
   const lead = out.findIndex((r) => r.repo.toLowerCase() === first.toLowerCase())
   const led = out[lead]
 

@@ -1,9 +1,12 @@
 import { memo, useId, useState } from 'react'
 
 import { attempt } from '../../lib/call'
+import { counted } from '../../lib/format'
 
 import type { Edge } from '../../lib/nextStep'
 import {
+  advisoryLine,
+  bumpWords,
   cardBlastLines,
   cardEdge,
   cardLead,
@@ -68,11 +71,58 @@ import {
   type CardMove,
   type SecurityActions,
 } from './SecurityRow'
+import { SeverityChip } from './parts'
 
 // cardURL is a card's page on GitHub: its package's worst advisory's, or its one alert's,
 // or its first's.
 export function cardURL(card: SecurityCard): string {
   return card.package?.advisories[0]?.url || card.rows[0]?.alerts[0]?.url || ''
+}
+
+// cardName is a card's title as it reads in full: a package's with its bump ("lodash →
+// 4.17.21"), any other's as it is.
+function cardName(card: SecurityCard): string {
+  return card.package === null ? card.title : `${card.title} ${bumpWords(card.package)}`
+}
+
+// PackageAdvisories are a package card's advisories, as its details list them: each its
+// GHSA ID, which opens its page on GitHub, its severity, its one line and the version that
+// fixes it, and how many of the card's alerts it raised, or that the clones alone raise it.
+function PackageAdvisories({ card }: { card: SecurityCard }) {
+  const advisories = card.package?.advisories ?? []
+
+  if (advisories.length === 0) {
+    return null
+  }
+
+  return (
+    <ul
+      data-advisories
+      aria-label={`Advisories of ${card.title}`}
+      className="col-span-full mt-1.5 flex flex-col gap-1 pl-1.5 text-xs text-muted"
+    >
+      {advisories.map((a) => (
+        <li key={a.ghsa} data-advisory={a.ghsa} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <button
+            type="button"
+            title={`Open ${a.ghsa} on GitHub`}
+            disabled={a.url === ''}
+            onClick={() => {
+              openExternal(a.url)
+            }}
+            className={`${inkLinkClass} font-mono text-caption`}
+          >
+            {a.ghsa}
+          </button>
+          <SeverityChip severity={a.severity} />
+          <span className="min-w-0">{advisoryLine(a)}</span>
+          <span className="tabular-nums">
+            {a.alerts === 0 ? 'raised by the clones' : counted(a.alerts, 'alert', 'alerts')}
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 // NextMove is a card's next move, its primary button: its words, as short as the inbox's
@@ -820,7 +870,7 @@ export const SecurityCardView = memo(function SecurityCardView({
               data-card-title
               data-guide="title"
               aria-expanded={allOpen}
-              title={`${card.title}\n${allOpen ? 'Fold every repository’s details' : 'Unfold every repository’s details'}; ⌘-click opens GitHub`}
+              title={`${cardName(card)}\n${allOpen ? 'Fold every repository’s details' : 'Unfold every repository’s details'}; ⌘-click opens GitHub`}
               onClick={(e) => {
                 if (e.metaKey) {
                   openExternal(cardURL(card))
@@ -831,6 +881,14 @@ export const SecurityCardView = memo(function SecurityCardView({
               className={`${inkLinkClass} relative z-10 max-w-full min-w-[8ch] cursor-pointer truncate rounded-sm text-left text-sm font-semibold focus-visible:outline-2 focus-visible:outline-accent`}
             >
               {card.title}
+              {card.package !== null && (
+                <>
+                  {' '}
+                  <span data-bump className="font-normal text-muted">
+                    {bumpWords(card.package)}
+                  </span>
+                </>
+              )}
             </button>
           </h3>
           {/* The stretched toggle, as an inbox card's: a click on the card's empty space
@@ -963,6 +1021,7 @@ export const SecurityCardView = memo(function SecurityCardView({
             )
           })}
         </ul>
+        {allOpen && <PackageAdvisories card={card} />}
         {blast.length > 0 && (
           <div data-blast-card className="col-span-full mt-1.5 flex flex-col gap-0.5 pl-1.5 text-xs text-muted">
             {blast.map((l) => (

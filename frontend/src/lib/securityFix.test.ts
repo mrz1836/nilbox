@@ -8,7 +8,9 @@ import {
   codexAgent,
   prompt,
   repoTarget,
+  securityAlert,
   securityCard,
+  securityPackage,
   securityPull,
   securityRow,
   securityView,
@@ -28,6 +30,19 @@ import {
   revokeWhy,
   stoppedReport,
 } from './securityFix'
+
+// advisoryAt is an advisory of a package's card, ghsa, first fixed in patched.
+function advisoryAt(ghsa: string, patched: string) {
+  return {
+    ghsa,
+    cves: [],
+    severity: 'high' as const,
+    summary: `A flaw ${ghsa} fixes`,
+    url: `https://github.com/advisories/${ghsa}`,
+    patchedVersion: patched,
+    alerts: 1,
+  }
+}
 
 // on is repo's target, its launch landing on profile from source, in agent.
 function on(repo: string, profile: string, source: 'app' | 'org' | 'repo' | 'prompt', agent = 'claude'): RepoTarget {
@@ -60,6 +75,43 @@ describe('fixRows', () => {
 
     expect(fixRows(rows, '').map((r) => r.key)).toEqual(['dependabot:acme-org/example-repo#7'])
     expect(fixRows(rows, '')[0]?.alert?.number).toBe(7)
+  })
+
+  it('names, on a package’s row of several advisories, the alert whose fix is the highest version', () => {
+    const pkg = securityPackage({
+      name: 'lodash',
+      to: '4.17.21',
+      advisories: [
+        { ...advisoryAt('GHSA-aaaa-aaaa-aaaa', '4.17.12'), severity: 'critical' },
+        advisoryAt('GHSA-bbbb-bbbb-bbbb', '4.17.21'),
+        advisoryAt('GHSA-cccc-cccc-cccc', '4.17.9'),
+      ],
+    })
+    const rows = [
+      securityRow({ name: 'web' }, [
+        securityAlert({
+          key: 'dependabot:acme-org/web#1',
+          number: 1,
+          severity: 'critical',
+          ghsa: 'GHSA-aaaa-aaaa-aaaa',
+        }),
+        securityAlert({ key: 'dependabot:acme-org/web#3', number: 3, ghsa: 'GHSA-cccc-cccc-cccc' }),
+        securityAlert({ key: 'dependabot:acme-org/web#2', number: 2, ghsa: 'GHSA-bbbb-bbbb-bbbb' }),
+      ]),
+      securityRow({ name: 'tools' }, [
+        securityAlert({ key: 'dependabot:acme-org/tools#5', number: 5, ghsa: 'GHSA-cccc-cccc-cccc' }),
+        securityAlert({ key: 'dependabot:acme-org/tools#4', number: 4, ghsa: 'GHSA-aaaa-aaaa-aaaa' }),
+      ]),
+    ]
+
+    expect(fixRows(rows, '', pkg).map((r) => r.key)).toEqual([
+      'dependabot:acme-org/web#2',
+      'dependabot:acme-org/tools#4',
+    ])
+    expect(
+      fixRows(rows, '').map((r) => r.key),
+      'without its package, the worst, as any other card’s row',
+    ).toEqual(['dependabot:acme-org/web#1', 'dependabot:acme-org/tools#5'])
   })
 
   it('names a row the clones alone raise by its own key, ticked to do, and holds one behind', () => {

@@ -113,6 +113,7 @@ describe('SecurityCardView', () => {
     expect(within(card).getByRole('img', { name: 'The fix: not started yet' })).toBeInTheDocument()
     expect(within(card).getByRole('img', { name: 'Its pull request: none yet' })).toBeInTheDocument()
     expect(within(card).getByRole('img', { name: 'Merged: not yet' })).toBeInTheDocument()
+    expect(card.querySelector('[data-card-title]')).toHaveTextContent('golang.org/x/net → 0.31.0')
     expect(card.querySelector('[data-line]')).toHaveTextContent('Go · 1 advisory · 1 alert')
     expect(card.querySelector('[data-line]')).not.toHaveTextContent('acme-org/example-repo')
     expect(card.querySelector('[data-line]')).not.toHaveTextContent(/high|Development|Dependabot|To do/i)
@@ -1131,6 +1132,85 @@ describe('SecurityCardView’s rows', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Dependabot alert GHSA-2c6m-9xrv-q8fj, high' }))
     expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith('https://github.com/advisories/GHSA-2c6m-9xrv-q8fj')
+  })
+
+  it('says a package’s bump, counts its advisories, alerts, and repositories, and lists each advisory in its details', async () => {
+    const advisory = (
+      ghsa: string,
+      severity: 'critical' | 'medium',
+      summary: string,
+      patched: string,
+      alerts: number,
+    ) => ({
+      ghsa,
+      cves: [],
+      severity,
+      summary,
+      url: `https://github.com/advisories/${ghsa}`,
+      patchedVersion: patched,
+      alerts,
+    })
+    const alert = (name: string, number: number, ghsa: string, severity: 'critical' | 'medium') =>
+      securityAlert({ key: `dependabot:acme-org/${name}#${String(number)}`, number, ghsa, severity })
+
+    showCard(
+      securityCard({
+        key: 'dependabot:npm/lodash',
+        group: 'npm/lodash',
+        title: 'lodash',
+        severity: 'critical',
+        repos: 2,
+        alerts: 3,
+        states: [{ state: 'todo', count: 2 }],
+        toDo: 2,
+        package: securityPackage({
+          ecosystem: 'NPM',
+          name: 'lodash',
+          to: '4.17.21',
+          advisories: [
+            advisory('GHSA-aaaa-bbbb-cccc', 'critical', 'Prototype pollution', '4.17.21', 1),
+            advisory('GHSA-dddd-eeee-ffff', 'medium', 'Regular expression denial of service', '4.17.12', 2),
+          ],
+        }),
+        rows: [
+          securityRow({ name: 'web', severity: 'critical' }, [
+            alert('web', 1, 'GHSA-aaaa-bbbb-cccc', 'critical'),
+            alert('web', 2, 'GHSA-dddd-eeee-ffff', 'medium'),
+          ]),
+          securityRow({ name: 'api', severity: 'medium' }, [alert('api', 3, 'GHSA-dddd-eeee-ffff', 'medium')]),
+        ],
+      }),
+    )
+
+    const card = screen.getByRole('listitem', { name: 'lodash' })
+    expect(card.querySelector('[data-card-title]')).toHaveTextContent('lodash → 4.17.21')
+    expect(card.querySelector('[data-line]')).toHaveTextContent('npm · 2 advisories · 3 alerts · 2 repositories')
+    expect(card.querySelector('[data-advisories]')).toBeNull()
+
+    await userEvent.click(card.querySelector('[data-card-title]') as HTMLElement)
+
+    const list = within(screen.getByRole('list', { name: 'Advisories of lodash' }))
+    const items = list.getAllByRole('listitem')
+    expect(items).toHaveLength(2)
+    expect(items[0]).toHaveTextContent('GHSA-aaaa-bbbb-cccc')
+    expect(items[0]).toHaveTextContent('Critical')
+    expect(items[0]).toHaveTextContent('Prototype pollution · fixed in 4.17.21')
+    expect(items[0]).toHaveTextContent('1 alert')
+    expect(items[1]).toHaveTextContent('Regular expression denial of service · fixed in 4.17.12')
+    expect(items[1]).toHaveTextContent('2 alerts')
+
+    await userEvent.click(list.getByRole('button', { name: 'GHSA-dddd-eeee-ffff' }))
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith('https://github.com/advisories/GHSA-dddd-eeee-ffff')
+
+    // Each alert in a drawer names its own advisory.
+    const web = document.querySelector('[data-row="acme-org/web"]') as HTMLElement
+    expect(web.querySelector('[data-alert="dependabot:acme-org/web#2"] [data-alert-ghsa]')).toHaveTextContent(
+      'GHSA-dddd-eeee-ffff',
+    )
+    expect(web.querySelector('[data-alert="dependabot:acme-org/web#2"] [data-alert-ghsa]')).toHaveAttribute(
+      'title',
+      'Regular expression denial of service',
+    )
   })
 
   it('counts a package’s advisories on its chip, which opens the worst', async () => {
