@@ -124,7 +124,13 @@ ticking it done, and reading the agent's reasons are the batch's follower's (a l
 
 `batchrecord_test.go` records the example-api's 23 batchable units (one fix, 111 claims, every
 claimed row Fixing in the cards and the units, a second batch refused), a batch of one manifest
-leaving the other's unit to do, a batch done once what it still claims closes (some claims
-released, and each kind's alerts in turn), a batch of clone rows, every refusal, a record tried
-again and a branch taken again, `OpenAlerts`, `BatchOfAlerts`, and the cards a batch's pull
-request relates to. `0131`'s own test keeps every fix through the rebuild.
+leaving the other's unit to do, claims in force whatever the session does (released, done, or
+resolved, none), the race of two batches that planned the same units, a batch done once what it
+still claims closes (some claims released, each kind's alerts in turn, and its notice), a batch
+of clone rows resolved as its clones come clean or its advisory goes, every refusal, a record
+tried again and a branch still followed never taken, `OpenAlerts`, `BatchOfAlerts`, the names
+of what a batch leaves out, and the cards a batch's pull request relates to. `0131`'s own test
+keeps every fix through the rebuild, with its keys and checks, and refuses each claim the checks
+refuse. Core's tests launch batches through its wiring (a second launch, as a batch or alone,
+refused; the race; pass 2 the same day) and fill the starter from `secalertstest`'s example-api
+and 50 bumps at their longest within 64 KB.
