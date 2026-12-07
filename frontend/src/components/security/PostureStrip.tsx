@@ -31,9 +31,11 @@ const kindChips: Readonly<
 const partClass = 'min-w-0 px-3.5 py-3'
 
 // tileClass is a severity tile, pressedClass its look while the filter has its severity; one
-// the filter leaves out while it has another fades.
+// the filter leaves out while it has another fades, at once: its colors and ring ease, never
+// its opacity, whose transition the app's WebKit runs as an animation of a layer of its own,
+// holding back the frame that shows the filtered list by two or three frames.
 const tileClass =
-  'relative flex min-w-0 flex-col items-start gap-px rounded-lg border px-2.5 pt-2 pb-1.75 text-left transition'
+  'relative flex min-w-0 flex-col items-start gap-px rounded-lg border px-2.5 pt-2 pb-1.75 text-left transition-[color,background-color,border-color,box-shadow]'
 const pressedClass = 'border-accent/60 bg-accent/10 ring-1 ring-accent/45 ring-inset hover:bg-accent/14'
 const restClass = 'border-border hover:bg-raised/40'
 

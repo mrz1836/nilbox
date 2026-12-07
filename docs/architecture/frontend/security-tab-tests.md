@@ -89,8 +89,8 @@ every filter but severity and the kinds under every filter but kind, the oldest 
 lenses' numbers equal for every set of severities under each other filter (a batch's view
 among them: a unit done in its session counted Fixing, one given back to do), and what the
 strip reads as on; `PostureStrip.test.tsx` the tiles and their ramp, the chips, the switch, and the
-facts, the same in either lens, pressed from the filter, toggling their values, and the trend
-beside them; `TrendLine.test.tsx` the running totals, the legend, the readout, and a read again
+facts, the same in either lens, pressed from the filter, those it leaves out fading without a
+transition of their opacity, toggling their values, and the trend beside them; `TrendLine.test.tsx` the running totals, the legend, the readout, and a read again
 or failed; `SecurityView.test.tsx` the strip over the list, kept while the filter matches
 nothing, and none with nothing open; `App.security.test.tsx` `severity:critical,high` typed
 pressing two tiles and pressing them writing it, and Runtime only and a kind among words; and

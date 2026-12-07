@@ -66,7 +66,10 @@ value). Each reads whether it is on from the filter as typed (`stripFilters` ove
 `SecurityFilterText`, which App provides; the counts follow the deferred query), so a click
 shows at once: a tile is pressed while a positive `severity:` names its severity whole, and
 the others fade; a value being typed, such as `severity:crit`, presses none. So typing
-`severity:critical,high` presses two tiles, and pressing them writes the same.
+`severity:critical,high` presses two tiles, and pressing them writes the same. A tile's colors
+and ring ease as it turns, never its opacity: the app's WebKit runs an opacity transition as an
+animation of a layer of its own, whose start held back the frame that shows the filtered list
+by two or three frames (a filter typed at 2,000 alerts took 93 ms, 57 without).
 
 ## The trend
 

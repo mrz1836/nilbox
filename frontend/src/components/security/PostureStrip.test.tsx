@@ -120,6 +120,26 @@ describe('PostureStrip', () => {
     expect(facts()).toContain('2 alerts · 1 fix clears it')
   })
 
+  it('fades the tiles a filter leaves out at once, never through a transition of their opacity', () => {
+    // The app's WebKit runs an opacity transition as an animation of a layer of its own,
+    // which holds back the frame that shows the filtered list (docs/performance/security-tab.md).
+    showStrip(mixedSecurityView(), 'severity:critical')
+
+    const faded = tiles().filter((t) => t.classList.contains('opacity-60'))
+    // A transition of every property (Tailwind's bare transition) eases opacity too.
+    const eases = (t: HTMLElement) =>
+      [...t.classList].some(
+        (c) =>
+          c === 'transition' ||
+          c === 'transition-all' ||
+          c === 'transition-opacity' ||
+          (c.startsWith('transition-[') && c.includes('opacity')),
+      )
+
+    expect(faded).toHaveLength(3)
+    expect(tiles().filter(eases)).toEqual([])
+  })
+
   it('toggles a tile’s severity, Runtime only’s -is:dev, and a chip’s kind', async () => {
     const onSetFilter = showStrip()
 
