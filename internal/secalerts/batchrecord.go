@@ -16,16 +16,17 @@ import (
 
 // A batch's launch records it, as a fix of one alert is recorded: one row of
 // security_fixes on its task branch, and a claim for each alert its units clear and each
-// unit of rows the clones alone raise, so each of those rows follows the batch's session
-// and pull request, and no other batch takes them on while it does.
+// row the clones alone raise there, so each of those rows follows the batch's session and
+// pull request, and no other launch takes them on while it does.
 
-// batchClaim is one claim a batch's record makes: the alert's kind and number on the
-// batch's repository (0 for a unit of rows the clones alone raise, claimed once), and the
-// key of its unit.
+// batchClaim is one claim a batch's record makes: an alert's kind and number on the
+// batch's repository, or a row's the clones alone raise there, by its advisory (number 0);
+// and the key of its unit.
 type batchClaim struct {
-	kind    Kind
-	number  int
-	unitKey string
+	kind     Kind
+	number   int
+	advisory string
+	unitKey  string
 }
 
 // batchRecord is a batch's record read (batchOf): its repository, the claims it makes, in
@@ -102,7 +103,7 @@ func (b *batchRecord) addAlert(key, unit string) error {
 // advisory, "" for an alert's.
 func claimOf(key, unit string) (batchClaim, repo.Name, string, error) {
 	if r, ghsa, ok := parseBlastKey(key); ok {
-		return batchClaim{kind: KindDependabot, unitKey: unit}, r, ghsa, nil
+		return batchClaim{kind: KindDependabot, advisory: ghsa, unitKey: unit}, r, ghsa, nil
 	}
 
 	kind, r, number, ok := parseAlertKey(key)
@@ -233,14 +234,9 @@ func addBatch(ctx context.Context, q *queries.Queries, b batchRecord, f Launched
 	}
 
 	for _, c := range b.claims {
-		var number *int64
-		if c.number > 0 {
-			number = new(int64(c.number))
-		}
-
 		err = q.AddFixClaim(ctx, queries.AddFixClaimParams{
-			FixID: ids[0], RepoOwner: b.repo.Owner, RepoName: b.repo.Repo, Kind: string(c.kind), AlertNumber: number,
-			UnitKey: c.unitKey, ClaimedAt: at,
+			FixID: ids[0], RepoOwner: b.repo.Owner, RepoName: b.repo.Repo, Kind: string(c.kind),
+			AlertNumber: int64(c.number), Advisory: c.advisory, UnitKey: c.unitKey, ClaimedAt: at,
 		})
 		if err != nil {
 			return err

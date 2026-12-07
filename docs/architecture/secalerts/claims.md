@@ -5,23 +5,31 @@
 A batch is one agent session that fixes many [fix units](units.md) of one repository, in one
 worktree, for one pull request. Where the fix of one alert is for every alert of its card on
 its repository, a batch is for what it claims alone: each alert its units clear, by kind and
-number, and each unit of rows the clones alone raise, by its key. So a batch that bumps lodash
-in `web/package.json` leaves the same advisories in `tools/package.json` to do, which a fix of
-one advisory never could.
+number, and each row the clones alone raise there, by its advisory. So a batch that bumps
+lodash in `web/package.json` leaves the same advisories in `tools/package.json` to do, which a
+fix of one advisory never could.
 
 ## The tables
 
 `0131_security_fix_claims.sql` made `security_fixes` again, every row copied as it was, so its
 `kind` may be `batch` too: one row on its task branch (the `UNIQUE (repo_owner, repo_name,
-task_branch)` key holds), `group_key` `batch:<task_branch>`, and `alert_number` 0. Beside it,
-`security_fix_claims` holds each claim: its fix (`fix_id`, gone with it, `ON DELETE CASCADE`),
-the alert's repository, `kind` (`dependabot` or `code-scanning`: a leaked secret is never
-batched), `alert_number` (NULL for a unit of rows the clones raise, which has no alert of
-GitHub's), `unit_key`, `claimed_at` (the launch's time), and `done_at`, `released_at`, and
-`reason`, the agent's words for a unit it left undone. A claim is unique on its fix, kind,
-alert, and unit, and the claims on an alert are indexed by its repository, kind, and number.
-A fix's claims are kept in the order of its units, worst first, so the checklist's `[U1]` is
-its first unit's.
+task_branch)` key and the closed pull request's check hold as before), `group_key`
+`batch:<task_branch>`, and `alert_number` 0. Beside it, `security_fix_claims` holds each claim:
+its fix (`fix_id`, gone with it, `ON DELETE CASCADE`), the repository, `kind` (`dependabot` or
+`code-scanning`: a leaked secret is never batched), and either an alert's `alert_number` or, for
+a row the clones raise, which has no alert of GitHub's, its `advisory` (the GHSA ID, the number
+0; exactly one of the two, never NULL); `unit_key`, `claimed_at` (the launch's time), and
+`done_at`, `released_at`, and `reason`, the agent's words for a unit it left undone. A fix
+claims each alert and each advisory once (`UNIQUE (fix_id, kind, alert_number, advisory)`,
+whose columns are never NULL, so it holds for a row the clones raise as for an alert), and the
+claims on a repository are indexed by repository, kind, and number
+(`security_fix_claims_on`), which a launch reads the claims in force by. A fix's claims are
+kept in the order of its units, worst first, so the checklist's `[U1]` is its first unit's.
+
+A later migration that makes `security_fixes` again must keep the claims: with foreign keys on,
+its `DROP TABLE` deletes every claim of every fix. It copies them into a scratch table first,
+and back once the new table holds every fix under its own id
+([rebuilding a table](../store.md#rebuilding-a-table)).
 
 ## Recording a batch
 
@@ -37,15 +45,15 @@ Then, in one transaction, `AddBatchFix` writes the fix: a launch recorded again 
 unresolved batch on the branch, launched at the same moment in the same worktree, as when the
 launcher tries a failed record once more) is kept as it was, claims and all; any other row on
 the branch is its past, which the batch replaces, its pull request forgotten and its claims
-replaced by the new ones (each alert once; a unit's rows the clones raise one claim). A fix of
+replaced by the new ones (each alert and each advisory once). A fix of
 one card recorded on a branch a batch held forgets the batch's claims
 (`ForgetCardFixClaims`), since it claims nothing of its own.
 
 ## Reading the rows by claims
 
 `fixRow.fixes` is claim-aware: a batch is for an alert when one of its claims in force (not
-released) names it, by kind and number, or, for a row the clones alone raise, by the key of
-the unit it joins (`cloneUnitKey`, as `radiusKeyOf` keys it). Everything that asks which fixes
+released) names it, by kind and number, or, for the stand-in alert of a row the clones alone
+raise (numbered 0), by its advisory. Everything that asks which fixes
 are for an alert asks it: a row's and a unit's Fixing (a session at work in the batch's
 worktree), its pull request (`fixPull`, a merge's `took`), the row's sessions, the chips, and
 which closed alerts a resolved fix told of (`closedFor`). So every claimed alert reads Fixing

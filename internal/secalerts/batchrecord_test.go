@@ -234,8 +234,9 @@ func TestABatchOfTheRowsTheClonesRaiseClaimsTheirUnit(t *testing.T) {
 	launched := r.launchedBatch(b)
 	launched.Worktree = launchedWorktree
 	require.NoError(t, RecordFix(t.Context(), r.svc, launched))
-	assert.Equal(t, []string{"dependabot NULL dependabot:go:" + netModule + ":go.mod"}, testutil.Column[string](t, r.svc.db,
-		`SELECT kind || ' ' || COALESCE(alert_number, 'NULL') || ' ' || unit_key FROM security_fix_claims`),
+	assert.Equal(t, []string{"dependabot 0 " + ghsaRadius + " dependabot:go:" + netModule + ":go.mod"},
+		testutil.Column[string](t, r.svc.db,
+			`SELECT kind || ' ' || alert_number || ' ' || advisory || ' ' || unit_key FROM security_fix_claims`),
 		"the unit, with no alert of GitHub's")
 
 	r.live.set(r.fixSession(rr.quiet))

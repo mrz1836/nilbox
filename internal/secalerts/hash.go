@@ -250,12 +250,8 @@ func (k *keyHash) claimRows(name string, rows []queries.SecurityFixClaim) {
 		k.str(r.RepoOwner)
 		k.str(r.RepoName)
 		k.str(r.Kind)
-		k.flag(r.AlertNumber == nil)
-
-		if r.AlertNumber != nil {
-			k.num(*r.AlertNumber)
-		}
-
+		k.num(r.AlertNumber)
+		k.str(r.Advisory)
 		k.str(r.UnitKey)
 		k.at(r.ClaimedAt)
 		k.maybeAt(r.DoneAt)

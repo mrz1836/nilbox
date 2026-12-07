@@ -811,9 +811,8 @@ func TestEveryColumnReadIsInTheKey(t *testing.T) {
 		check(t, "ListUnresolvedClaims", key(queries.SecurityFixClaim{}),
 			keysEach(changeEachField(t, queries.SecurityFixClaim{}), key))
 
-		number := int64(0)
-		assert.NotEqual(t, key(queries.SecurityFixClaim{}), key(queries.SecurityFixClaim{AlertNumber: &number}),
-			"a row the clones raise (no number) is apart from any alert's")
+		assert.NotEqual(t, key(queries.SecurityFixClaim{AlertNumber: 1}), key(queries.SecurityFixClaim{Advisory: "GHSA-1"}),
+			"a row the clones raise is apart from an alert's")
 	})
 
 	t.Run("advisories", func(t *testing.T) {

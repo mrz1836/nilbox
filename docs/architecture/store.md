@@ -62,6 +62,15 @@ and `0119`, every one of the six references) and checks that every row and colum
 it was, that the new checks hold, and, for `0111` and `0119`, that `pragma_foreign_key_check` finds
 nothing and a prompt a launch default names still can't be deleted.
 
+A table whose referencing rows go with it (`ON DELETE CASCADE`) needs the same care, for the
+opposite reason: its drop doesn't fail, it deletes them. `0131_security_fix_claims` made
+`security_fixes` again while nothing referenced it yet, then made `security_fix_claims`, whose
+`fix_id` cascades; a later migration that makes `security_fixes` again must copy every claim into a
+scratch table first (`foreign_keys` can't be turned off inside the migration's transaction), make
+the new table and copy every fix under its own id, drop the old one and rename the new one (the
+claims then name it), put the claims back under their own ids, and drop the scratch table; its test
+checks that every claim comes through ([batches and their claims](secalerts/claims.md)).
+
 ## Records named for good: UUIDs
 
 A prompt, one of the user's scripts, and a routine each carry a `uuid` (`prompts.uuid`,

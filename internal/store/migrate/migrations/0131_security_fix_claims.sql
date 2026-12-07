@@ -49,30 +49,41 @@ DROP TABLE security_fixes;
 
 ALTER TABLE security_fixes_next RENAME TO security_fixes;
 
--- One alert a batch fix took on: the fix (fix_id, gone with it), the alert's repository and
--- kind ('dependabot' or 'code-scanning': a leaked secret is never batched), its number in
--- its repository, NULL for an advisory the clones alone raise there (the blast radius),
--- which has no alert of GitHub's, and the key of the fix unit it is in on that repository
+-- One thing a batch fix took on: the fix (fix_id, gone with it), the repository and kind
+-- ('dependabot' or 'code-scanning': a leaked secret is never batched), and either an alert,
+-- by its number in its repository (alert_number, advisory ''), or an advisory the clones
+-- alone raise there (the blast radius), which has no alert of GitHub's, by its GHSA ID
+-- (advisory, alert_number 0); and the key of the fix unit it is in on that repository
 -- (unit_key, as the Security tab keys a unit). Its claimed_at is when the batch launched,
 -- done_at when the session ticked its unit, and released_at when the session left its
--- unit undone, the agent's words for why in reason ('' for none). A claim released claims
--- nothing: its alert is to do again. The claims of one fix are kept in the order of its
--- units, worst first, so the checklist's [U1] is the first unit's.
+-- unit undone, the agent's words for why in reason ('' for none). A claim neither released
+-- nor done, of a fix not resolved, is in force: no other launch takes on what it claims. A
+-- fix claims each thing once (the UNIQUE key, whose columns are never NULL, so it holds for
+-- a row the clones raise too). The claims of one fix are kept in the order of its units,
+-- worst first, so the checklist's [U1] is the first unit's.
+--
+-- With foreign keys on, as the app opens the database, a later migration that makes
+-- security_fixes again must keep the claims: its DROP TABLE deletes every claim of every
+-- fix (ON DELETE CASCADE). Copy them into a scratch table first, and back once the new
+-- table holds every fix under its id (docs/architecture/store.md).
 CREATE TABLE security_fix_claims (
     id           INTEGER  PRIMARY KEY,
     fix_id       INTEGER  NOT NULL REFERENCES security_fixes (id) ON DELETE CASCADE,
     repo_owner   TEXT     NOT NULL COLLATE NOCASE CHECK (repo_owner <> ''),
     repo_name    TEXT     NOT NULL COLLATE NOCASE CHECK (repo_name <> ''),
     kind         TEXT     NOT NULL CHECK (kind IN ('dependabot', 'code-scanning')),
-    alert_number INTEGER  CHECK (alert_number > 0),
+    alert_number INTEGER  NOT NULL DEFAULT 0 CHECK (alert_number >= 0),
+    advisory     TEXT     NOT NULL DEFAULT '',
     unit_key     TEXT     NOT NULL CHECK (unit_key <> ''),
     claimed_at   DATETIME NOT NULL,
     done_at      DATETIME,
     released_at  DATETIME,
     reason       TEXT     NOT NULL DEFAULT '',
-    UNIQUE (fix_id, kind, alert_number, unit_key),
-    CHECK (alert_number IS NOT NULL OR kind = 'dependabot')
+    UNIQUE (fix_id, kind, alert_number, advisory),
+    CHECK ((alert_number > 0) <> (advisory <> '')),
+    CHECK (advisory = '' OR kind = 'dependabot')
 );
 
--- The claims on an alert, which a row reads by its repository, kind, and number.
-CREATE INDEX security_fix_claims_alert ON security_fix_claims (repo_owner, repo_name, kind, alert_number);
+-- The claims on a repository's alerts, by kind and number, which a launch reads to leave
+-- out what a batch in force already took on (ListClaimsInForceOn).
+CREATE INDEX security_fix_claims_on ON security_fix_claims (repo_owner, repo_name, kind, alert_number);

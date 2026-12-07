@@ -101,17 +101,18 @@ RETURNING id;
 DELETE FROM security_fix_claims WHERE fix_id = sqlc.arg(fix_id);
 
 -- name: AddFixClaim :exec
--- AddFixClaim records that the batch fix_id took on an alert: its repository, kind, and
--- number (NULL for an advisory the clones alone raise, which has no alert), the key of its
--- fix unit there, and when it was claimed.
-INSERT INTO security_fix_claims (fix_id, repo_owner, repo_name, kind, alert_number, unit_key, claimed_at)
-VALUES (sqlc.arg(fix_id), sqlc.arg(repo_owner), sqlc.arg(repo_name), sqlc.arg(kind), sqlc.narg(alert_number),
-    sqlc.arg(unit_key), sqlc.arg(claimed_at));
+-- AddFixClaim records that the batch fix_id took on an alert, by its repository, kind, and
+-- number (advisory ''), or an advisory the clones alone raise there, by its GHSA ID
+-- (alert_number 0); the key of its fix unit there, and when it was claimed.
+INSERT INTO security_fix_claims (fix_id, repo_owner, repo_name, kind, alert_number, advisory, unit_key, claimed_at)
+VALUES (sqlc.arg(fix_id), sqlc.arg(repo_owner), sqlc.arg(repo_name), sqlc.arg(kind), sqlc.arg(alert_number),
+    sqlc.arg(advisory), sqlc.arg(unit_key), sqlc.arg(claimed_at));
 
 -- name: ListUnresolvedClaims :many
 -- ListUnresolvedClaims returns the claims of the fixes not resolved, released ones
 -- included, by fix and in the order each fix's were recorded: its units', worst first.
-SELECT id, fix_id, repo_owner, repo_name, kind, alert_number, unit_key, claimed_at, done_at, released_at, reason
+SELECT id, fix_id, repo_owner, repo_name, kind, alert_number, advisory, unit_key, claimed_at, done_at, released_at,
+    reason
 FROM security_fix_claims
 WHERE fix_id IN (SELECT id FROM security_fixes WHERE closed_at IS NULL)
 ORDER BY fix_id, id;
@@ -119,7 +120,20 @@ ORDER BY fix_id, id;
 -- name: ListClaimsResolvedSince :many
 -- ListClaimsResolvedSince returns the claims of the fixes resolved at or after a time, as
 -- ListFixesResolvedSince returns those fixes, by fix and in the order recorded.
-SELECT id, fix_id, repo_owner, repo_name, kind, alert_number, unit_key, claimed_at, done_at, released_at, reason
+SELECT id, fix_id, repo_owner, repo_name, kind, alert_number, advisory, unit_key, claimed_at, done_at, released_at,
+    reason
 FROM security_fix_claims
 WHERE fix_id IN (SELECT id FROM security_fixes WHERE closed_at IS NOT NULL AND closed_at >= sqlc.arg(since))
 ORDER BY fix_id, id;
+
+-- name: ListClaimsInForceOn :many
+-- ListClaimsInForceOn returns the claims in force on a repository, those neither released
+-- nor done of the fixes not resolved, each with its fix's task branch, which names the batch
+-- that took it on: what no other launch may take on. By kind and alert, in the order
+-- recorded.
+SELECT c.fix_id, c.kind, c.alert_number, c.advisory, c.unit_key, f.task_branch
+FROM security_fix_claims AS c
+JOIN security_fixes AS f ON f.id = c.fix_id
+WHERE c.repo_owner = sqlc.arg(repo_owner) AND c.repo_name = sqlc.arg(repo_name)
+    AND c.released_at IS NULL AND c.done_at IS NULL AND f.closed_at IS NULL
+ORDER BY c.id;

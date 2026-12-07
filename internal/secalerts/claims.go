@@ -1,7 +1,6 @@
 package secalerts
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -9,14 +8,13 @@ import (
 
 	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
-	"github.com/mrz1836/nilbox/internal/store"
 )
 
 // A batch is one session that fixes many fix units of one repository, in one worktree, for
 // one pull request (security_fixes' kind 'batch'). Where the fix of a card is for every
 // alert of that card on its repository, a batch is for what it claims alone
-// (security_fix_claims): each alert its units clear, by kind and number, and each unit of
-// rows the clones alone raise, by its key. A claim released, as when the session left its
+// (security_fix_claims): each alert its units clear, by kind and number, and each row the
+// clones alone raise there, by its advisory. A claim released, as when the session left its
 // unit undone, claims nothing, so its alerts read to do again; a batch is done once a
 // complete read leaves each alert it still claims closed.
 
@@ -35,21 +33,22 @@ type claimKey struct {
 	number int
 }
 
-// fixClaim is one alert a batch took on, as security_fix_claims keeps it: its kind, its
-// number (0 for a row the clones alone raise, which has no alert of GitHub's), the key of its
-// fix unit, and whether the session released it (left it undone) or ticked it done.
+// fixClaim is one thing a batch took on, as security_fix_claims keeps it: its kind and an
+// alert's number, or, for a row the clones alone raise, which has no alert of GitHub's, its
+// advisory (number 0); the key of its fix unit, and whether the session released it (left
+// it undone) or ticked it done.
 type fixClaim struct {
 	kind     Kind
 	number   int
+	advisory string
 	unitKey  string
 	released bool
 	done     bool
 }
 
-// fixClaims are a batch's claims, in the order recorded, and those in force (not released)
-// indexed: its alerts by kind and number, and its units of rows the clones alone raise by
-// their keys. A batch's claims are worked out once, when its fix is decoded, and never
-// changed after.
+// fixClaims are a batch's claims, in the order recorded, and those not released indexed:
+// its alerts by kind and number, and the rows the clones alone raise by their advisories. A
+// batch's claims are worked out once, when its fix is decoded, and never changed after.
 type fixClaims struct {
 	list   []fixClaim
 	alerts map[claimKey]bool
@@ -68,8 +67,8 @@ func claimsByFix(rows []queries.SecurityFixClaim) map[int64]fixClaims {
 		}
 
 		claim := fixClaim{
-			kind: Kind(r.Kind), number: int(store.Deref(r.AlertNumber)), unitKey: r.UnitKey, released: r.ReleasedAt != nil,
-			done: r.DoneAt != nil,
+			kind: Kind(r.Kind), number: int(r.AlertNumber), advisory: r.Advisory, unitKey: r.UnitKey,
+			released: r.ReleasedAt != nil, done: r.DoneAt != nil,
 		}
 		c.list = append(c.list, claim)
 
@@ -78,7 +77,7 @@ func claimsByFix(rows []queries.SecurityFixClaim) map[int64]fixClaims {
 		case claim.number > 0:
 			c.alerts[claimKey{kind: claim.kind, number: claim.number}] = true
 		default:
-			c.clones[claim.unitKey] = true
+			c.clones[claim.advisory] = true
 		}
 
 		out[r.FixID] = c
@@ -87,14 +86,15 @@ func claimsByFix(rows []queries.SecurityFixClaim) map[int64]fixClaims {
 	return out
 }
 
-// covers reports whether c claims a, an alert on its batch's repository, in force: by its
-// kind and number, or, for a row the clones alone raise (no number), by its unit's key.
+// covers reports whether c claims a, an alert on its batch's repository, unreleased: by its
+// kind and number, or, for the stand-in alert of a row the clones alone raise (numbered 0),
+// by its advisory.
 func (c fixClaims) covers(a shownAlert) bool {
 	if a.row.number > 0 {
 		return c.alerts[claimKey{kind: a.kind, number: a.row.number}]
 	}
 
-	return a.kind == KindDependabot && c.clones[cloneUnitKey(a)]
+	return a.kind == KindDependabot && c.clones[a.row.group]
 }
 
 // has reports whether c claims an alert of kind, released or not.
@@ -113,15 +113,6 @@ func (c fixClaims) kinds() []Kind {
 	}
 
 	return out
-}
-
-// cloneUnitKey is the key of the unit a, the stand-in alert of a row the clones alone raise
-// (radiusRow.alert), joins, as radiusKeyOf keys it: its ecosystem's (Go's when the advisory
-// names none), its module, and its go.mod.
-func cloneUnitKey(a shownAlert) string {
-	f := a.row.fields
-
-	return dependabotUnitKey(cmp.Or(f.Ecosystem, ecosystemGo), f.Package, foldManifest(f.ManifestPath, nil))
 }
 
 // unitCard is the key of the package card of the Dependabot unit keyed key

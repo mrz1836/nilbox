@@ -129,9 +129,9 @@ func (q *Queries) AddFix(ctx context.Context, arg AddFixParams) error {
 }
 
 const addFixClaim = `-- name: AddFixClaim :exec
-INSERT INTO security_fix_claims (fix_id, repo_owner, repo_name, kind, alert_number, unit_key, claimed_at)
+INSERT INTO security_fix_claims (fix_id, repo_owner, repo_name, kind, alert_number, advisory, unit_key, claimed_at)
 VALUES (?1, ?2, ?3, ?4, ?5,
-    ?6, ?7)
+    ?6, ?7, ?8)
 `
 
 type AddFixClaimParams struct {
@@ -139,14 +139,15 @@ type AddFixClaimParams struct {
 	RepoOwner   string
 	RepoName    string
 	Kind        string
-	AlertNumber *int64
+	AlertNumber int64
+	Advisory    string
 	UnitKey     string
 	ClaimedAt   time.Time
 }
 
-// AddFixClaim records that the batch fix_id took on an alert: its repository, kind, and
-// number (NULL for an advisory the clones alone raise, which has no alert), the key of its
-// fix unit there, and when it was claimed.
+// AddFixClaim records that the batch fix_id took on an alert, by its repository, kind, and
+// number (advisory ”), or an advisory the clones alone raise there, by its GHSA ID
+// (alert_number 0); the key of its fix unit there, and when it was claimed.
 func (q *Queries) AddFixClaim(ctx context.Context, arg AddFixClaimParams) error {
 	_, err := q.db.ExecContext(ctx, addFixClaim,
 		arg.FixID,
@@ -154,6 +155,7 @@ func (q *Queries) AddFixClaim(ctx context.Context, arg AddFixClaimParams) error 
 		arg.RepoName,
 		arg.Kind,
 		arg.AlertNumber,
+		arg.Advisory,
 		arg.UnitKey,
 		arg.ClaimedAt,
 	)
@@ -194,8 +196,66 @@ func (q *Queries) ForgetCardFixClaims(ctx context.Context, arg ForgetCardFixClai
 	return err
 }
 
+const listClaimsInForceOn = `-- name: ListClaimsInForceOn :many
+SELECT c.fix_id, c.kind, c.alert_number, c.advisory, c.unit_key, f.task_branch
+FROM security_fix_claims AS c
+JOIN security_fixes AS f ON f.id = c.fix_id
+WHERE c.repo_owner = ?1 AND c.repo_name = ?2
+    AND c.released_at IS NULL AND c.done_at IS NULL AND f.closed_at IS NULL
+ORDER BY c.id
+`
+
+type ListClaimsInForceOnParams struct {
+	RepoOwner string
+	RepoName  string
+}
+
+type ListClaimsInForceOnRow struct {
+	FixID       int64
+	Kind        string
+	AlertNumber int64
+	Advisory    string
+	UnitKey     string
+	TaskBranch  string
+}
+
+// ListClaimsInForceOn returns the claims in force on a repository, those neither released
+// nor done of the fixes not resolved, each with its fix's task branch, which names the batch
+// that took it on: what no other launch may take on. By kind and alert, in the order
+// recorded.
+func (q *Queries) ListClaimsInForceOn(ctx context.Context, arg ListClaimsInForceOnParams) ([]ListClaimsInForceOnRow, error) {
+	rows, err := q.db.QueryContext(ctx, listClaimsInForceOn, arg.RepoOwner, arg.RepoName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListClaimsInForceOnRow{}
+	for rows.Next() {
+		var i ListClaimsInForceOnRow
+		if err := rows.Scan(
+			&i.FixID,
+			&i.Kind,
+			&i.AlertNumber,
+			&i.Advisory,
+			&i.UnitKey,
+			&i.TaskBranch,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listClaimsResolvedSince = `-- name: ListClaimsResolvedSince :many
-SELECT id, fix_id, repo_owner, repo_name, kind, alert_number, unit_key, claimed_at, done_at, released_at, reason
+SELECT id, fix_id, repo_owner, repo_name, kind, alert_number, advisory, unit_key, claimed_at, done_at, released_at,
+    reason
 FROM security_fix_claims
 WHERE fix_id IN (SELECT id FROM security_fixes WHERE closed_at IS NOT NULL AND closed_at >= ?1)
 ORDER BY fix_id, id
@@ -219,6 +279,7 @@ func (q *Queries) ListClaimsResolvedSince(ctx context.Context, since *time.Time)
 			&i.RepoName,
 			&i.Kind,
 			&i.AlertNumber,
+			&i.Advisory,
 			&i.UnitKey,
 			&i.ClaimedAt,
 			&i.DoneAt,
@@ -289,7 +350,8 @@ func (q *Queries) ListFixesResolvedSince(ctx context.Context, since *time.Time) 
 }
 
 const listUnresolvedClaims = `-- name: ListUnresolvedClaims :many
-SELECT id, fix_id, repo_owner, repo_name, kind, alert_number, unit_key, claimed_at, done_at, released_at, reason
+SELECT id, fix_id, repo_owner, repo_name, kind, alert_number, advisory, unit_key, claimed_at, done_at, released_at,
+    reason
 FROM security_fix_claims
 WHERE fix_id IN (SELECT id FROM security_fixes WHERE closed_at IS NULL)
 ORDER BY fix_id, id
@@ -313,6 +375,7 @@ func (q *Queries) ListUnresolvedClaims(ctx context.Context) ([]SecurityFixClaim,
 			&i.RepoName,
 			&i.Kind,
 			&i.AlertNumber,
+			&i.Advisory,
 			&i.UnitKey,
 			&i.ClaimedAt,
 			&i.DoneAt,

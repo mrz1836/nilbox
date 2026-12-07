@@ -41,7 +41,8 @@ type SecurityFixClaim struct {
 	RepoOwner   string
 	RepoName    string
 	Kind        string
-	AlertNumber *int64
+	AlertNumber int64
+	Advisory    string
 	UnitKey     string
 	ClaimedAt   time.Time
 	DoneAt      *time.Time
