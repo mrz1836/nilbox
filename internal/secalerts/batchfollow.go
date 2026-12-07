@@ -23,8 +23,9 @@ import (
 // session still open holds the batch's claims, at work, between turns, or waiting for the
 // user: a claim is in force until it is released or done, or its fix resolves. Once every
 // session of the batch ended, the newest one's list is read once more, and is authoritative:
-// what it leaves unticked is released (released_at), with the reason on its line, or, with no
-// list at all, NoChecklist, so what the batch left undone reads to do again, never silently:
+// what it leaves unticked is released (released_at), with the reason on its line, else
+// Unticked, a unit it has no line of with NotListed, and, with no list at all, NoChecklist,
+// so what the batch left undone reads to do again, never silently:
 // a skipped unit whose alerts stay open would otherwise follow the batch's pull request, and
 // wait for GitHub forever after its merge. A session resumed after that takes back what it
 // then ticks, unless another fix took it since. A batch none of whose sessions is listed any
@@ -60,6 +61,13 @@ const (
 
 	// NoPullRequest is a unit's done in a batch's session that never opened a pull request.
 	NoPullRequest = "Done in the session, but no pull request was opened."
+
+	// Unticked is a unit's whose line the last checklist of a batch's ended session left
+	// unticked, with no reason on it.
+	Unticked = "Left unticked, with no reason given."
+
+	// NotListed is a unit's that the last checklist of a batch's ended session has no line of.
+	NotListed = "Not in the session's checklist."
 )
 
 // batchLook is a look at one batch: the session whose checklist it reads (read), whether the
@@ -361,9 +369,8 @@ func (s *Service) readBatch(ctx context.Context, fix fixRow, look batchLook, now
 
 // applyWords records, in one transaction, what list, the checklist fix's session showed
 // last, says when look read it (noteLines). When look is final, every claim of fix in force
-// is then released, with the reason last noted, else, for a batch whose session is gone,
-// SessionGone, and, with no list read, NoChecklist; and when look is unpulled, every claim
-// of fix done is released too, with NoPullRequest. It reports whether a claim changed.
+// is then released, each with a worded reason (releaseLeft); and when look is unpulled, every
+// claim of fix done is released too, with NoPullRequest. It reports whether a claim changed.
 func (s *Service) applyWords(ctx context.Context, fix fixRow, list fixlist.List, look batchLook, now time.Time) (bool, error) {
 	at := now.UTC()
 
@@ -389,15 +396,13 @@ func (s *Service) applyWords(ctx context.Context, fix fixRow, list fixlist.List,
 }
 
 // release gives back, through q, at, what look releases of fix: when final, every claim in
-// force, with releaseReason where the agent gave none; when unpulled, every claim done, with
-// NoPullRequest. It returns how many claims changed.
+// force (releaseLeft); when unpulled, every claim done, with NoPullRequest. It returns how
+// many claims changed.
 func release(ctx context.Context, q *queries.Queries, fix fixRow, list fixlist.List, look batchLook, at time.Time) (int64, error) {
 	var changed int64
 
 	if look.final {
-		rows, err := q.ReleaseFixClaims(ctx, queries.ReleaseFixClaimsParams{
-			ReleasedAt: &at, Fallback: releaseReason(look, list), FixID: fix.id,
-		})
+		rows, err := releaseLeft(ctx, q, fix, list, look, at)
 		if changed += rows; err != nil {
 			return changed, err
 		}
@@ -414,18 +419,43 @@ func release(ctx context.Context, q *queries.Queries, fix fixRow, list fixlist.L
 	return changed + rows, err
 }
 
-// releaseReason is the reason the claims a final look releases get when the agent gave
-// none: SessionGone for a batch whose session is gone, NoChecklist for one whose last
-// message showed no list, and "" for a line it left unticked without one.
-func releaseReason(look batchLook, list fixlist.List) string {
-	switch {
-	case look.gone:
-		return SessionGone
-	case look.read && !list.Found:
-		return NoChecklist
-	default:
-		return ""
+// releaseLeft gives back, through q, at, every claim of fix a final look leaves in force,
+// never silently: with the reason the agent gave on its unit's line, else, when look read
+// list, its checklist, Unticked for a unit whose line it left unticked and NotListed for one
+// it has no line of; and every claim of a batch whose session is gone with SessionGone, of
+// one whose last message showed no list with NoChecklist. It returns how many claims changed.
+func releaseLeft(ctx context.Context, q *queries.Queries, fix fixRow, list fixlist.List, look batchLook, at time.Time) (int64, error) {
+	if look.gone || !look.read || !list.Found {
+		fallback := NoChecklist
+		if look.gone {
+			fallback = SessionGone
+		}
+
+		return q.ReleaseFixClaims(ctx, queries.ReleaseFixClaimsParams{ReleasedAt: &at, Fallback: fallback, FixID: fix.id})
 	}
+
+	lined := map[int]bool{}
+	for _, it := range list.Items {
+		lined[it.Unit()] = true
+	}
+
+	var changed int64
+
+	for i, unit := range fix.claims.units() {
+		fallback := NotListed
+		if lined[i+1] {
+			fallback = Unticked
+		}
+
+		rows, err := q.ReleaseFixUnitClaims(ctx, queries.ReleaseFixUnitClaimsParams{
+			ReleasedAt: &at, Fallback: fallback, FixID: fix.id, UnitKey: unit,
+		})
+		if changed += rows; err != nil {
+			return changed, err
+		}
+	}
+
+	return changed, nil
 }
 
 // noteLines records, through q, what each line of list, a checklist fix's session showed,

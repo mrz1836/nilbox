@@ -100,7 +100,7 @@ func TestWhatABatchDidWithNoPullRequestIsGivenBackOnceItsRepositoryWasReadSince(
 	assert.Equal(t, BatchStopped, b.Stage)
 	assert.Equal(t, []ReleasedUnit{
 		{Key: lodashWeb(), Tag: 1, Reason: NoPullRequest},
-		{Key: loggingRule, Tag: 2},
+		{Key: loggingRule, Tag: 2, Reason: Unticked},
 		{Key: axios, Tag: 3, Reason: "1.7.4 drops the adapter web/src/api.ts uses"},
 	}, b.Released)
 

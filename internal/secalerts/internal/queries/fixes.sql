@@ -192,14 +192,25 @@ WHERE fix_id = sqlc.arg(fix_id) AND unit_key = sqlc.arg(unit_key) AND done_at IS
 
 -- name: ReleaseFixClaims :execrows
 -- ReleaseFixClaims gives back, at released_at, every claim of the batch fix_id neither done
--- nor released, its reason as last noted, else fallback ('' for none): once every session of
--- the batch ended and its last words were read, or once its session is no longer found.
+-- nor released, its reason as last noted, else fallback: once every session of the batch
+-- ended and its last words showed no checklist, or once its session is no longer found.
 -- What it left undone is to do again, and no longer claimed. A fix resolved since releases
 -- nothing.
 UPDATE security_fix_claims
 SET released_at = sqlc.arg(released_at),
     reason = CASE WHEN reason <> '' THEN reason ELSE sqlc.arg(fallback) END
 WHERE fix_id = sqlc.arg(fix_id) AND done_at IS NULL AND released_at IS NULL
+    AND fix_id IN (SELECT id FROM security_fixes WHERE closed_at IS NULL);
+
+-- name: ReleaseFixUnitClaims :execrows
+-- ReleaseFixUnitClaims gives back, at released_at, each claim of the unit unit_key of the
+-- batch fix_id neither done nor released, its reason as last noted, else fallback: once the
+-- last list of the batch's ended sessions was read, which leaves the unit unticked or has no
+-- line of it. A fix resolved since releases nothing.
+UPDATE security_fix_claims
+SET released_at = sqlc.arg(released_at),
+    reason = CASE WHEN reason <> '' THEN reason ELSE sqlc.arg(fallback) END
+WHERE fix_id = sqlc.arg(fix_id) AND unit_key = sqlc.arg(unit_key) AND done_at IS NULL AND released_at IS NULL
     AND fix_id IN (SELECT id FROM security_fixes WHERE closed_at IS NULL);
 
 -- name: ReleaseDoneFixClaims :execrows

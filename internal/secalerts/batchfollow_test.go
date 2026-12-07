@@ -259,7 +259,7 @@ func TestTheSweeperReadsABatchsChecklistEveryMinuteWhileItsSessionWorks(t *testi
 		r.live.set(session)
 		w.SessionsChanged()
 		synctest.Wait()
-		assert.Equal(t, map[string]string{net: stateDone, crypto: stateReleased}, states())
+		assert.Equal(t, map[string]string{net: stateDone, crypto: stateReleased + ": " + Unticked}, states())
 
 		// Nothing works any more: no read follows.
 		r.live.wordsAsked()
@@ -364,7 +364,7 @@ func TestABatchsSessionThatStopsGivesBackWhatItLeftWithItsReason(t *testing.T) {
 	r.follow(t)
 
 	assert.Equal(t, map[string]string{
-		lodashWeb(): stateDone, loggingRule: stateReleased, axios: "released: " + reason,
+		lodashWeb(): stateDone, loggingRule: stateReleased + ": " + Unticked, axios: "released: " + reason,
 	}, claimStates(t, r.svc.db))
 	assert.Equal(t, told+1, r.events.Count(), "the window hears it")
 
@@ -435,6 +435,64 @@ func TestABatchsSessionResumedBeforeTheReleaseCarriesItOn(t *testing.T) {
 	assert.Equal(t, map[string]string{lodashWeb(): stateDone, loggingRule: stateDone, axios: stateDone}, claimStates(t, r.svc.db))
 }
 
+func TestWhatAnEndedBatchGivesBackAlwaysSaysWhy(t *testing.T) {
+	t.Parallel()
+
+	reason := "1.7.4 drops the adapter web/src/api.ts uses"
+
+	for _, tc := range []struct {
+		name  string
+		words string
+		want  map[string]string
+	}{
+		{
+			name: "a line left unticked with no reason", words: checklist(lodashTicked, loggingLeft, axiosWhy),
+			want: map[string]string{lodashWeb(): "", loggingRule: Unticked, axios: reason},
+		},
+		{
+			name: "a unit the list has no line of", words: checklist(lodashTicked, axiosLeft),
+			want: map[string]string{lodashWeb(): "", loggingRule: NotListed, axios: Unticked},
+		},
+		{
+			name: "no list at all", words: "All three are done; the pull request is next.",
+			want: map[string]string{lodashWeb(): NoChecklist, loggingRule: NoChecklist, axios: NoChecklist},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := followRig(t)
+			r.live.set(r.sessionNow(false, true))
+			r.live.say("s-batch", tc.words, false)
+			r.follow(t)
+
+			plan := planOf(t, r, exampleAPI())
+			for key, why := range tc.want {
+				assertGaveBack(t, unitOf(t, plan, key), why)
+			}
+
+			for _, left := range followedBatch(t, r.cards(t)).Released {
+				assert.NotEmpty(t, left.Reason, "%s never given back silently", left.Key)
+			}
+		})
+	}
+}
+
+// assertGaveBack checks that u, a unit of the follow rig's batch, was given back with why,
+// or, for "", done in its session.
+func assertGaveBack(t *testing.T, u Unit, why string) {
+	t.Helper()
+
+	if why == "" {
+		assert.Equal(t, "sec-example-api-20261128", u.DoneIn, "%s done", u.Key)
+
+		return
+	}
+
+	assert.Equal(t, RowToDo, u.State, "%s to do again", u.Key)
+	assert.Equal(t, why, u.Reason, "%s given back with why", u.Key)
+}
+
 func TestABatchsSessionGoingOnAfterItsReleaseTakesBackWhatItTicks(t *testing.T) {
 	t.Parallel()
 
@@ -493,11 +551,14 @@ func TestABatchsLastWordsReadInPartWaitUntilItsAgentQuits(t *testing.T) {
 	assert.Equal(t, stateInForce, claimStates(t, r.svc.db)[loggingRule])
 	assert.Contains(t, r.logs.String(), "could not read what a batch's session last said")
 
-	// Its agent quits: what the start shows is all there will be.
+	// Its agent quits: what the start shows is all there will be, and the lines it cut off
+	// are not in the session's checklist.
 	r.live.failWords(nil)
 	r.live.set(r.sessionNow(false, true))
 	r.follow(t)
-	assert.Equal(t, map[string]string{lodashWeb(): stateDone, loggingRule: stateReleased, axios: stateReleased}, claimStates(t, r.svc.db))
+
+	notListed := stateReleased + ": " + NotListed
+	assert.Equal(t, map[string]string{lodashWeb(): stateDone, loggingRule: notListed, axios: notListed}, claimStates(t, r.svc.db))
 }
 
 func TestABatchWithNoSessionListedIsLeftAsItIs(t *testing.T) {

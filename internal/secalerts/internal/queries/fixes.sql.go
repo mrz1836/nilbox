@@ -655,12 +655,44 @@ type ReleaseFixClaimsParams struct {
 }
 
 // ReleaseFixClaims gives back, at released_at, every claim of the batch fix_id neither done
-// nor released, its reason as last noted, else fallback (” for none): once every session of
-// the batch ended and its last words were read, or once its session is no longer found.
+// nor released, its reason as last noted, else fallback: once every session of the batch
+// ended and its last words showed no checklist, or once its session is no longer found.
 // What it left undone is to do again, and no longer claimed. A fix resolved since releases
 // nothing.
 func (q *Queries) ReleaseFixClaims(ctx context.Context, arg ReleaseFixClaimsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, releaseFixClaims, arg.ReleasedAt, arg.Fallback, arg.FixID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const releaseFixUnitClaims = `-- name: ReleaseFixUnitClaims :execrows
+UPDATE security_fix_claims
+SET released_at = ?1,
+    reason = CASE WHEN reason <> '' THEN reason ELSE ?2 END
+WHERE fix_id = ?3 AND unit_key = ?4 AND done_at IS NULL AND released_at IS NULL
+    AND fix_id IN (SELECT id FROM security_fixes WHERE closed_at IS NULL)
+`
+
+type ReleaseFixUnitClaimsParams struct {
+	ReleasedAt *time.Time
+	Fallback   string
+	FixID      int64
+	UnitKey    string
+}
+
+// ReleaseFixUnitClaims gives back, at released_at, each claim of the unit unit_key of the
+// batch fix_id neither done nor released, its reason as last noted, else fallback: once the
+// last list of the batch's ended sessions was read, which leaves the unit unticked or has no
+// line of it. A fix resolved since releases nothing.
+func (q *Queries) ReleaseFixUnitClaims(ctx context.Context, arg ReleaseFixUnitClaimsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, releaseFixUnitClaims,
+		arg.ReleasedAt,
+		arg.Fallback,
+		arg.FixID,
+		arg.UnitKey,
+	)
 	if err != nil {
 		return 0, err
 	}

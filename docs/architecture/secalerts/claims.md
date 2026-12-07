@@ -157,9 +157,11 @@ the switch is off, while a source stands in, or while the sessions can't be list
 A session still open holds the batch's claims, whatever it does: at work, idle between turns,
 or waiting for the user's approval or answer. Once every session of a batch ended (its agent
 quit), the newest one's list is read once more, and is authoritative: a unit it leaves
-unticked, done earlier or not, is released (`released_at`), with the reason on its line, `""`
-when it gave none; with no list at all, every unit not ticked earlier is, with `NoChecklist`
-("The session ended without its checklist."). Never silently: its alerts read to do again,
+unticked, done earlier or not, is released (`released_at`, `ReleaseFixUnitClaims`), with the
+reason on its line, else `Unticked` ("Left unticked, with no reason given."), and a unit the
+list has no line of with `NotListed` ("Not in the session's checklist."); with no list at all,
+every unit not ticked earlier is, with `NoChecklist` ("The session ended without its
+checklist."). Never silently: every unit given back has a reason, its alerts read to do again,
 and the batch says what it gave back. A last message read only in part (the sessions' start of
 it, as when the agent's files can't be read) ticks what it shows while the session is open and
 releases nothing; once the agent quit, it is all there will be. A read that fails releases
@@ -257,7 +259,8 @@ and 50 bumps at their longest within 64 KB.
 `batchfollow_test.go` follows a batch of three units: a list with a line ticked, one left, and
 one left with a reason sets `done_at` and notes the reason, read at most once a minute while
 the session works; idle or waiting for approval, it releases nothing, and once its agent quits
-what it left goes back with its reason, its alerts to do again and batchable; one that ended
+what it left goes back with its reason, its alerts to do again and batchable, and every unit
+given back says why (the agent's words, `Unticked`, `NotListed`, or `NoChecklist`); one that ended
 while the app was closed is released by the first sweep of a Service started again over the
 same database; a session resumed before the release carries it on; one resumed after it takes
 back what it ticks, but not what another batch took since; a read in part ticks what it shows
