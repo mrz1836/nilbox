@@ -66,21 +66,85 @@ func (c fixClaim) takes(m unitMembers) bool {
 	return slices.ContainsFunc(m.radii, func(r unitRadius) bool { return r.c.group == c.advisory })
 }
 
-// claimedBy is the task of the batch on the repository keyed repo, not resolved, whose claims
-// in force take on any of what m, a fix unit there, clears (fixClaim.takes), "" for none: the
-// same in the Fix dialog's plan (statedUnits) and on a repository's card (placeUnit).
-func (p placing) claimedBy(repo string, m unitMembers) string {
+// heldClaim is a batch's claim in force on a fix unit or a card's row: the batch's task, which
+// names it (Unit.ClaimedBy), and the Fixing it sets (claimContext).
+type heldClaim struct {
+	task    string
+	context Context
+}
+
+// over is what is happening about a unit a claim in force holds, state being what its alerts
+// say: the claim's Fixing while state leaves it to do (toDo), since no launch takes it on;
+// state when it says more, a pull request's or a session at work.
+func (c *heldClaim) over(state Context) Context {
+	if c == nil || !toDo(state.State) {
+		return state
+	}
+
+	return c.context
+}
+
+// claimOn is the claim of the batch on the repository keyed repo, not resolved, whose claims
+// in force take on any of what m, a fix unit there or a card's row, clears (fixClaim.takes),
+// nil for none: the same in the Fix dialog's plan (statedUnits), on a repository's card
+// (placeUnit), and on a card's row (claimedLead). Its Fixing has the batch's newest session
+// beside it, whatever that session is doing, none while no session is followed there.
+func (p placing) claimOn(repo string, m unitMembers) *heldClaim {
 	if p.facts == nil {
-		return ""
+		return nil
 	}
 
 	for _, fix := range p.facts.fixesOn(repo) {
-		if fix.batch && slices.ContainsFunc(fix.claims.list, func(c fixClaim) bool { return c.takes(m) }) {
-			return taskOf(fix.branch)
+		if !fix.batch || !slices.ContainsFunc(fix.claims.list, func(c fixClaim) bool { return c.takes(m) }) {
+			continue
+		}
+
+		claim := &heldClaim{task: taskOf(fix.branch), context: Context{State: RowFixing}}
+		if sessions := p.facts.sessionsIn(fix); fix.worktree != "" && len(sessions) > 0 {
+			claim.context.Session = sessionContext(sessions[0])
+		}
+
+		return claim
+	}
+
+	return nil
+}
+
+// claimedLead is contexts, what a card's row's alerts and clone rows (m) on the repository
+// keyed repo say as lead orders them, with the Fixing of the batch whose claim in force takes
+// on any of m put first when what leads leaves the row for the user (unhandled), one of its
+// units, units, reads Fixing, and none is still for the user: so the row is to do only while
+// a launch may still take one of its units on, as each unit is.
+func (p placing) claimedLead(contexts []Context, repo string, m unitMembers, units []RowUnit) []Context {
+	unhandledUnit := func(u RowUnit) bool { return unhandled(u.State) }
+	fixing := func(u RowUnit) bool { return u.State == RowFixing }
+
+	if len(contexts) > 0 && !unhandled(contexts[0].State) || slices.ContainsFunc(units, unhandledUnit) ||
+		!slices.ContainsFunc(units, fixing) {
+		return contexts
+	}
+
+	claim := p.claimOn(repo, m)
+	if claim == nil {
+		return contexts
+	}
+
+	out := make([]Context, 0, len(contexts)+1)
+	out = append(out, claim.context)
+
+	for _, c := range contexts {
+		if c != (Context{State: RowToDo}) {
+			out = append(out, c)
 		}
 	}
 
-	return ""
+	return out
+}
+
+// unhandled reports a state that leaves a row or a fix unit for the user to launch: to do
+// (toDo), or its triage alone in the list that sets it aside.
+func unhandled(s RowState) bool {
+	return toDo(s) || s == RowSnoozed || s == RowDismissed
 }
 
 // fixClaims are a batch's claims, in the order recorded, and those not released indexed:

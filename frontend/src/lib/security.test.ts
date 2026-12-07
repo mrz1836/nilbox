@@ -336,6 +336,27 @@ describe('the Security tab’s words', () => {
     expect(stateLabelOf(securityRow({ state: 'todo' }))).toBe('To do')
   })
 
+  it('words a fix’s session at work apart from a batch’s claim with none at work', () => {
+    const session = {
+      id: 's1',
+      agent: 'claude' as const,
+      active: true,
+      needsYou: false,
+      ended: false,
+      since: '',
+      canFocus: true,
+      dir: '',
+      prompt: '',
+      launchedAt: '',
+    }
+
+    expect(contextLine(context('fixing', { session }), 'dependabot').text).toBe('An agent session is running')
+    expect(
+      contextLine(context('fixing', { session: { ...session, active: false, ended: true } }), 'dependabot').text,
+    ).toBe('In its batch’s session')
+    expect(contextLine(context('fixing'), 'dependabot')).toEqual({ text: 'In its batch’s session', detail: '' })
+  })
+
   it('words what is happening about an alert there, never its state’s tag again', () => {
     expect(pullWords(context('dependabot-open', { pull: pull(12, 'dependabot') }))).toBe('Dependabot #12')
     expect(

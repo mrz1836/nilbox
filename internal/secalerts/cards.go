@@ -990,8 +990,9 @@ func buildRow(alerts []shownAlert, clones []unitRadius, at place, p placing) Row
 	slices.SortFunc(alerts, func(a, b shownAlert) int { return cmp.Compare(a.row.number, b.row.number) })
 
 	w := p.weigh(first.kind, alerts, clones)
-	stateRow(&row, w.lead(triageContexts(alerts, at, p)), p.now)
 	row.Units = p.rowUnits(at, key, alerts, clones, w)
+	lead := p.claimedLead(w.lead(triageContexts(alerts, at, p)), key, unitMembers{alerts: alerts, radii: clones}, row.Units)
+	stateRow(&row, lead, p.now)
 
 	if !p.repoLens {
 		facts.setWork(&row, w.all, w.pulls)

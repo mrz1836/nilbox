@@ -649,7 +649,12 @@ export function contextLine(
 
   switch (ctx.state) {
     case 'fixing':
-      return { text: 'An agent session is running', detail: number === '' ? '' : `${number} open` }
+      // A batch's claim reads Fixing whatever its session is doing: idle, ended, or none
+      // followed, it is the batch's still.
+      return {
+        text: ctx.session?.active === true ? 'An agent session is running' : 'In its batch’s session',
+        detail: number === '' ? '' : `${number} open`,
+      }
     case 'session':
       return { text: number, detail: '' }
     case 'routine':

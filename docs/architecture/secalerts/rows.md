@@ -34,7 +34,7 @@ applies is listed, in the order of `RowState`; the first sets the row's `State` 
 
 | State | What applies | Context |
 |---|---|---|
-| `fixing` | a session at work (`Active`) in a fix's task worktree (`paths.Same` with `security_fixes.worktree`), on its repository, its pull request not merged; once it is idle or ended the row falls through to its pull request | `Session` (ID, agent, `Active`, `NeedsYou`, `Ended`, `Since`, `CanFocus`), the fix's `Pull` once known, which the drawer lists too |
+| `fixing` | a session at work (`Active`) in a fix's task worktree (`paths.Same` with `security_fixes.worktree`), on its repository, its pull request not merged; once it is idle or ended the row falls through to its pull request. A batch's claim in force sets it too, after the pull requests' states, whatever its session does ([claims in force](claims.md#claims-in-force)) | `Session` (ID, agent, `Active`, `NeedsYou`, `Ended`, `Since`, `CanFocus`), the fix's `Pull` once known, which the drawer lists too |
 | `session` | a session at work on an open related pull request the inbox holds | `Session`, `Pull` ("on #12") |
 | `routine` | an Autopilot routine on such a pull request | `Routine` (ID, name, what it does next), `Pull` |
 | `fix-open` | the fix's pull request open | `Pull`: its repository, number, page, checks (`Checks`, and `ChecksState`: passing, failing, running, or none) and review, from the inbox's card while it holds it (with its item, which opens the review sheet, and title), else from the sweep's read of the fix's branch |

@@ -122,42 +122,41 @@ func TestABatchOfTheExampleAPIClaimsEachAlertItsUnitsClear(t *testing.T) {
 	require.ErrorIs(t, err, ErrBadBatch, "nor a launch of their alerts")
 }
 
-// assertBatchFixingOnTheCard checks that each unit of card, example-api's in the repository
-// lens, but its leaked secret reads Fixing in the session of the batch on batchBranch, which it
-// names, and is no longer batchable; the secret is still to do, claimed by none.
-func assertBatchFixingOnTheCard(t *testing.T, card RepoCard) {
+// assertBatchOnTheCard checks that each unit of card, example-api's in the repository lens,
+// reads state and names the batch on batchBranch, no longer batchable, but the leaked secret's
+// and those keyed free (their claims released), each still to do and named by no batch.
+func assertBatchOnTheCard(t *testing.T, card RepoCard, state RowState, free ...string) {
 	t.Helper()
 
 	for _, u := range card.Units {
-		if u.Kind == KindSecretScanning {
-			assert.Equal(t, RowToDo, u.State)
-			assert.Empty(t, u.ClaimedBy)
+		if u.Kind == KindSecretScanning || slices.Contains(free, u.Key) {
+			assert.Equal(t, RowToDo, u.State, "lens A: %s", u.Key)
+			assert.Empty(t, u.ClaimedBy, u.Key)
+			assert.Equal(t, u.Kind != KindSecretScanning, u.Batchable, u.Key)
 
 			continue
 		}
 
-		assert.Equal(t, RowFixing, u.State, "lens A: %s", u.Key)
+		assert.Equal(t, state, u.State, "lens A: %s", u.Key)
 		assert.Equal(t, taskOf(batchBranch), u.ClaimedBy, "lens A: %s names its batch", u.Key)
 		assert.False(t, u.Batchable, "lens A: %s is claimed", u.Key)
-
-		if assert.NotNil(t, u.Context.Session, u.Key) {
-			assert.Equal(t, "s-batch", u.Context.Session.ID)
-		}
 	}
 }
 
-// assertBatchFixingInTheRows checks that each unit of each row of cards, the fix lens's, reads
-// Fixing but the leaked secret's, still to do.
-func assertBatchFixingInTheRows(t *testing.T, cards []Card) {
+// assertBatchInTheRows checks that each row of cards, the fix lens's, on example-api, and
+// each unit of it, reads state, but the leaked secret's, still to do.
+func assertBatchInTheRows(t *testing.T, cards []Card, state RowState) {
 	t.Helper()
 
 	for _, c := range cards {
-		want := RowFixing
+		want := state
 		if c.Kind == KindSecretScanning {
 			want = RowToDo
 		}
 
 		for _, row := range c.Rows {
+			assert.Equal(t, want, row.State, "lens B: the row of %s", c.Key)
+
 			for _, u := range row.Units {
 				assert.Equal(t, want, u.State, "lens B: a unit of %s", c.Key)
 			}
@@ -165,11 +164,33 @@ func assertBatchFixingInTheRows(t *testing.T, cards []Card) {
 	}
 }
 
-// TestABatchOfTheExampleAPIReadsTheSameInEitherLens records the 23-unit batch of example-api,
-// its session at work, and reads every unit it claims Fixing in the repository lens (its card's
-// units, which name the batch, and its Fixing count), in each row's units in the fix lens, and
-// in the posture of each, the leaked secret alone still to do; a claim released then reads to
-// do again in either lens, though no fix changed.
+// inFixLens has r's Service keep the fix lens, and returns the view in it.
+func inFixLens(t *testing.T, r *rig) View {
+	t.Helper()
+
+	view, err := r.svc.SetLens(t.Context(), LensFix)
+	require.NoError(t, err)
+
+	return view
+}
+
+// unitStates are the states of units, in their order.
+func unitStates(units []RowUnit) []RowState {
+	out := make([]RowState, 0, len(units))
+	for _, u := range units {
+		out = append(out, u.State)
+	}
+
+	return out
+}
+
+// TestABatchOfTheExampleAPIReadsTheSameInEitherLens records the 23-unit batch of example-api
+// and reads what it claims the same in either lens: on the repository's card (its units, which
+// name the batch, and its counts), in each row and its units in the fix lens, in the Fix
+// dialog's plan, and in the posture of each, the leaked secret alone still to do. A claim in
+// force reads Fixing whatever its session does, at work, ended, or not followed; a claim
+// released reads to do again, though no fix changed; and the batch's pull request open says
+// more than its claims.
 func TestABatchOfTheExampleAPIReadsTheSameInEitherLens(t *testing.T) {
 	t.Parallel()
 
@@ -181,54 +202,65 @@ func TestABatchOfTheExampleAPIReadsTheSameInEitherLens(t *testing.T) {
 	require.NoError(t, RecordFix(t.Context(), r.svc, r.launchedBatch(b)))
 	require.Equal(t, 1, countRows(t, r, `SELECT COUNT(*) FROM security_fixes`), "one fix")
 	require.Equal(t, 111, countRows(t, r, `SELECT COUNT(*) FROM security_fix_claims`), "a claim for each alert")
-	r.live.set(r.batchSession(exampleAPI()))
 
-	card := repoCardOf(t, repoCardsIn(inRepoLens(t, r).Shown.Open), exampleAPI())
-	require.Len(t, card.Units, 24)
-	assert.Equal(t, 23, card.Fixing, "the batch's session works on every unit it claims")
-	assert.Equal(t, 1, card.ToDo, "the leaked secret, never batched")
-	assertBatchFixingOnTheCard(t, card)
+	web := dependabotUnitKey(npmEcosystem, lodashPkg, webManifest)
+	ended := r.batchSession(exampleAPI())
+	ended.Active, ended.Ended = false, true
 
-	byFix, err := r.svc.SetLens(t.Context(), LensFix)
-	require.NoError(t, err)
-	assertBatchFixingInTheRows(t, byFix.Open)
+	for name, sessions := range map[string][]AgentSession{
+		"its session at work": {r.batchSession(exampleAPI())},
+		"its session ended":   {ended},
+		"no session followed": nil,
+	} {
+		r.live.set(sessions...)
 
-	posture := postureOfBoth(t, r)
-	assert.Equal(t, 23, posture.Fixing, "both lenses count the batch's units Fixing")
-	assert.Equal(t, 1, posture.ToDo)
+		card := repoCardOf(t, repoCardsIn(inRepoLens(t, r).Shown.Open), exampleAPI())
+		require.Len(t, card.Units, 24)
+		assert.Equal(t, 23, card.Fixing, "%s: the batch claims every unit but the secret", name)
+		assert.Equal(t, 1, card.ToDo, "%s: the leaked secret, never batched", name)
+		assertBatchOnTheCard(t, card, RowFixing)
+		assertBatchInTheRows(t, inFixLens(t, r).Open, RowFixing)
+		assert.Equal(t, RowFixing, unitOf(t, planOf(t, r, exampleAPI()), web).State, "%s: the plan agrees", name)
 
-	// Its session gone, a unit reads as a fix's row does with none at work, the same in the
-	// repository lens as in the Fix dialog's plan, its claims still the batch's.
-	r.live.set()
+		if session := summaryOf(t, card, web).Context.Session; len(sessions) > 0 && assert.NotNil(t, session, name) {
+			assert.Equal(t, "s-batch", session.ID, "%s: the batch's session beside it", name)
+		} else {
+			assert.Nil(t, session, name)
+		}
 
-	plan := planOf(t, r, exampleAPI())
-	card = repoCardOf(t, repoCardsIn(inRepoLens(t, r).Shown.Open), exampleAPI())
-
-	for _, u := range card.Units {
-		planned := unitOf(t, plan, u.Key)
-		assert.Equal(t, planned.State, u.State, "%s reads the same on the card and in the plan", u.Key)
-		assert.Equal(t, planned.ClaimedBy, u.ClaimedBy, u.Key)
-		assert.Equal(t, planned.Batchable, u.Batchable, u.Key)
+		posture := postureOfBoth(t, r)
+		assert.Equal(t, 23, posture.Fixing, "%s: both lenses count the batch's units Fixing", name)
+		assert.Equal(t, 1, posture.ToDo, name)
 	}
 
-	assert.Zero(t, postureOfBoth(t, r).Fixing, "no session at work")
-	r.live.set(r.batchSession(exampleAPI()))
-
 	// A claim released claims nothing: its unit reads to do again in either lens, the view
-	// built again from the claims alone, since no fix changed.
-	lodash := dependabotUnitKey(npmEcosystem, lodashPkg, webManifest)
-	_, err = r.svc.db.ExecContext(t.Context(), `UPDATE security_fix_claims SET released_at = ? WHERE unit_key = ?`,
-		r.clock.Now(), lodash)
+	// built again from the claims alone, since no fix changed; the row of its package, whose
+	// other manifest the batch still claims, is to do with it.
+	_, err := r.svc.db.ExecContext(t.Context(), `UPDATE security_fix_claims SET released_at = ? WHERE unit_key = ?`,
+		r.clock.Now(), web)
 	require.NoError(t, err)
 
-	released := summaryOf(t, repoCardOf(t, repoCardsIn(inRepoLens(t, r).Shown.Open), exampleAPI()), lodash)
-	assert.Equal(t, RowToDo, released.State, "lens A: released, to do again")
-	assert.Empty(t, released.ClaimedBy)
-	assert.True(t, released.Batchable, "another batch may take it on")
+	assertBatchOnTheCard(t, repoCardOf(t, repoCardsIn(inRepoLens(t, r).Shown.Open), exampleAPI()), RowFixing, web)
 
-	posture = postureOfBoth(t, r)
+	row := rowOf(t, inFixLens(t, r), "dependabot:npm/lodash", exampleAPI())
+	assert.Equal(t, RowToDo, row.State, "lens B: one of its units is to do again")
+	assert.ElementsMatch(t, []RowState{RowToDo, RowFixing}, unitStates(row.Units))
+
+	posture := postureOfBoth(t, r)
 	assert.Equal(t, 22, posture.Fixing)
 	assert.Equal(t, 2, posture.ToDo)
+
+	// Its pull request open, no session at work, every unit it still claims reads it open in
+	// either lens, the released one still to do.
+	_, err = r.svc.db.ExecContext(t.Context(), `UPDATE security_fixes SET pr_number = 41, pr_state = 'open'`)
+	require.NoError(t, err)
+
+	assertBatchOnTheCard(t, repoCardOf(t, repoCardsIn(inRepoLens(t, r).Shown.Open), exampleAPI()), RowFixOpen, web)
+
+	posture = postureOfBoth(t, r)
+	assert.Zero(t, posture.Fixing, "a pull request open says more than the claims")
+	assert.Equal(t, 2, posture.ToDo)
+	assert.Equal(t, 1, posture.Pulls, "the batch's one pull request")
 }
 
 func TestABatchClaimsItsUnitsAlertsAlone(t *testing.T) {
@@ -257,8 +289,8 @@ func TestABatchClaimsItsUnitsAlertsAlone(t *testing.T) {
 	require.Len(t, b.LeftOut, 1)
 	assert.Equal(t, LeftOut{
 		Key: web, Label: lodashPkg, Manifest: webManifest, State: RowFixing, Context: unitOf(t, plan, web).Context,
-		Reason: "A fix's session is at work on it.",
-	}, b.LeftOut[0])
+		Reason: "The batch sec-example-api-20261128 already took it on.",
+	}, b.LeftOut[0], "a unit its batch's session is at work on is named by its batch")
 }
 
 func TestABatchIsDoneOnceEachAlertItStillClaimsCloses(t *testing.T) {
@@ -371,6 +403,15 @@ func TestABatchOfTheRowsTheClonesRaiseClaimsTheirUnit(t *testing.T) {
 	indirect := planOf(t, r, rr.indirect)
 	require.Len(t, indirect.Units, 1)
 	assert.NotEqual(t, RowFixing, indirect.Units[0].State, "another repository's rows are its own")
+
+	// Its session gone, its claim still holds the rows: Fixing on the card and in the plan.
+	r.live.set()
+
+	assert.Equal(t, RowFixing, planOf(t, r, rr.quiet).Units[0].State)
+
+	row = rowNamed(openCard(t, r.cards(t), radiusCard), rr.quiet)
+	require.NotNil(t, row)
+	assert.Equal(t, RowFixing, row.State, "the claim, with no session at work")
 }
 
 func TestABatchOfTheRowsTheClonesRaiseIsResolvedOnceItsClonesAreClean(t *testing.T) {
@@ -525,8 +566,11 @@ func TestAClaimInForceLeavesItsUnitOutWhateverItsSessionDoes(t *testing.T) {
 
 	const task = "sec-example-api-20261128"
 
-	// No session follows the batch: it is idle, or the app was restarted. Its claims hold.
+	// No session follows the batch: it is idle, or the app was restarted. Its claims hold, and
+	// its unit reads its Fixing, never to do while no launch may take it on.
 	unit := unitOf(t, planOf(t, r, exampleAPI()), web)
+	assert.Equal(t, RowFixing, unit.State)
+	assert.Nil(t, unit.Context.Session, "no session to name")
 	assert.Equal(t, task, unit.ClaimedBy)
 	assert.False(t, unit.Batchable)
 	assert.False(t, unit.Ticked)
@@ -540,6 +584,7 @@ func TestAClaimInForceLeavesItsUnitOutWhateverItsSessionDoes(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{tools}, unitKeys(b.Units))
 	require.Len(t, b.LeftOut, 1)
+	assert.Equal(t, RowFixing, b.LeftOut[0].State)
 	assert.Equal(t, "The batch "+task+" already took it on.", b.LeftOut[0].Reason)
 
 	claimed, err := ClaimedAlerts(t.Context(), r.svc, []string{

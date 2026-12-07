@@ -1085,9 +1085,9 @@ func buildRadiusRow(key string, parts []unitRadius, at place, p placing) Row {
 	}
 
 	w := p.weigh(KindDependabot, nil, parts)
-	stateRow(&row, w.lead(cardTriageContexts(key, at, p)), p.now)
-	facts.setWork(&row, w.all, w.pulls)
 	row.Units = p.rowUnits(at, repoKey, nil, parts, w)
+	stateRow(&row, p.claimedLead(w.lead(cardTriageContexts(key, at, p)), repoKey, unitMembers{radii: parts}, row.Units), p.now)
+	facts.setWork(&row, w.all, w.pulls)
 
 	return row
 }

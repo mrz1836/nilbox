@@ -318,16 +318,14 @@ func plainMembers(alerts []shownAlert, radii []unitRadius) unitMembers {
 }
 
 // rowUnit places m, a unit of the repository keyed repo in the place at (placeUnit), weighed as
-// its row was (w) when own says that is the unit's own weighing, else on its own, with the
-// batch that claims it there (claimedBy), takes it into p's sink, and returns it as its row
-// lists it.
+// its row was (w) when own says that is the unit's own weighing, else on its own, takes it
+// into p's sink, and returns it as its row lists it.
 func (p placing) rowUnit(at place, repo string, m unitMembers, projects map[string][]string, w weighed, own bool) RowUnit {
 	if !own {
 		w = p.weigh(membersKind(m), m.alerts, m.radii)
 	}
 
-	u := p.placeUnit(m, projects, at, w)
-	u.claimedBy = p.claimedBy(repo, m)
+	u := p.placeUnit(m, p.claimOn(repo, m), projects, at, w)
 	p.take(at, repo, u)
 
 	return u.rowUnit()
@@ -370,9 +368,10 @@ func (p placing) behindUnits(at place, repo string, parts []unitRadius) []RowUni
 }
 
 // placeUnit is the unit of m, projects folding NuGet's lockfile, in the place at, weighed as
-// w: its kind and card, its alerts counted, its worst severity, whether it is only on
-// development dependencies, its state there, and the pull requests open about it.
-func (p placing) placeUnit(m unitMembers, projects map[string][]string, at place, w weighed) placedUnit {
+// w, claim the batch's claim in force on it (nil for none): its kind and card, its alerts
+// counted, its worst severity, whether it is only on development dependencies, its state
+// there, the pull requests open about it, and the batch that claims it.
+func (p placing) placeUnit(m unitMembers, claim *heldClaim, projects map[string][]string, at place, w weighed) placedUnit {
 	u := placedUnit{unitMembers: m, projects: projects, kind: membersKind(m), severity: SeverityLow}
 	dev := u.kind == KindDependabot && len(m.alerts) > 0
 
@@ -393,8 +392,12 @@ func (p placing) placeUnit(m unitMembers, projects map[string][]string, at place
 	}
 
 	u.severity, u.dev = radiiSeverity(m.radii, u.severity), dev
-	u.context, u.partly = p.unitAt(m, at, w)
+	u.context, u.partly = p.unitAt(m, claim, at, w)
 	u.pulls = openPullNumbers(w.pulls)
+
+	if claim != nil {
+		u.claimedBy = claim.task
+	}
 
 	return u
 }
@@ -440,11 +443,15 @@ func noUnit(r unitRadius) bool {
 	return r.row.behind || len(r.row.hits) == 0
 }
 
-// unitAt is what is already happening about m, weighed as w, in the place at: in the open
-// list, unitState's; set aside, the first context that covers it all the same, else its
-// triage there, as a card's row there says it (weighed.lead).
-func (p placing) unitAt(m unitMembers, at place, w weighed) (Context, []Context) {
+// unitAt is what is already happening about m, weighed as w, claim the batch's claim in force
+// on it (nil for none), in the place at: in the open list, unitState's, the claim's Fixing
+// while that leaves it to do (heldClaim.over), as the Fix dialog's plan says it; set aside,
+// the first context that covers it all the same, the claim's included, else its triage
+// there, as a card's row there says it (weighed.lead).
+func (p placing) unitAt(m unitMembers, claim *heldClaim, at place, w weighed) (Context, []Context) {
 	state, partly := stateOf(w)
+	state = claim.over(state)
+
 	if state.State != RowToDo || at == placeOpen {
 		return state, partly
 	}

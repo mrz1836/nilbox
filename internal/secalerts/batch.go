@@ -252,9 +252,10 @@ func (u Unit) handled() bool {
 }
 
 // handledReason is why u, a unit something handles, is left out of a batch, in words: the
-// batch that claims it, or what its state says (contextReason).
+// batch that claims it while it reads that batch's Fixing, or what its state says
+// (contextReason), a pull request's saying more.
 func handledReason(u Unit) string {
-	if u.ClaimedBy != "" && toDo(u.State) {
+	if u.ClaimedBy != "" && (toDo(u.State) || u.State == RowFixing) {
 		return "The batch " + u.ClaimedBy + " already took it on."
 	}
 

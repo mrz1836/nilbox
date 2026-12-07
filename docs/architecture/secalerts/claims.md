@@ -69,6 +69,18 @@ batchable or ticked, and is left out of another batch (`PlanBatch`, `BatchOfAler
 … already took it on."); a fix of one alert a batch claims is refused before it starts (core's
 `OpenAlert` adapter asks `ClaimedAlerts`, and the launcher refuses with `ErrAlertClaimed`).
 
+So such a unit reads **Fixing**, the batch's, whatever its session is doing, unless a pull
+request's state says more: open (`fix-open`, `dependabot-open`, `bumped`), merged and waiting,
+or to resolve, each before the claim as it is before to do; and a session at work before them
+all, as for any fix. `heldClaim.over` puts the claim's Fixing (`claimOn`: its context carries
+the batch's newest session, idle or ended, none while no session is followed there) in place of
+what would leave the unit to do (`toDo`: to do, Dependabot couldn't, or maybe fixed), in the Fix
+dialog's plan (`statedUnits`) and in the view's units (`unitAt`, in any list, before its
+triage). A card's row reads it (`claimedLead`) when what leads it would leave it for the user
+and none of its units still is, one of them the claim's Fixing. So **To do** only ever means a
+unit a launch may take on, and the To do and Fixing counts agree with what the Fix dialog
+offers. A claim released claims nothing, and its unit reads to do again.
+
 ## Reading the rows by claims
 
 `fixRow.fixes` is claim-aware: a batch is for an alert when one of its claims not released
@@ -76,12 +88,13 @@ names it, by kind and number, or, for the stand-in alert of a row the clones alo
 (numbered 0), by its advisory. Everything that asks which fixes are for an alert asks it: a
 row's and a unit's Fixing (a session at work in the batch's worktree), its pull request
 (`fixPull`, a merge's `took`), the row's sessions, the chips, and which closed alerts a resolved
-fix told of (`closedFor`). So every claimed alert reads Fixing while the batch's session works,
-and follows its pull request after, the same in either lens: in the fix lens's rows and their
-units (`RowUnit.State`), and in the repository lens's units (`UnitSummary.State`, its
-`ClaimedBy` named as the Fix dialog's plan names it, `placedUnit.claimedBy`), its card's
-`Fixing`, and the posture's `Fixing`. A batch never reaches another advisory's alerts
-(`reaching` takes a fix of one alone).
+fix told of (`closedFor`). So every claimed alert reads Fixing while the claim is in force
+(above), and follows its pull request once one is open, the same in either lens: in the fix
+lens's rows and their units (`Row.State`, `RowUnit.State`), and in the repository lens's units
+(`UnitSummary.State`, its `ClaimedBy` named as the Fix dialog's plan names it,
+`placedUnit.claimedBy`), its card's `Fixing` and `ToDo`, and the posture's. A batch never
+reaches another advisory's alerts (`reaching` takes a fix of one alone). The window words a
+Fixing with no session at work as the batch's ("In its batch's session").
 
 The view's key and the chips' key hold every column of the claims of the fixes they read
 (`claimRows`; `TestEveryColumnReadIsInTheKey`), whatever the lens, so a claim released builds
@@ -128,9 +141,10 @@ ticking it done, and reading the agent's reasons are the batch's follower's (a l
 
 `batchrecord_test.go` records the example-api's 23 batchable units (one fix, 111 claims, every
 claimed row Fixing in the cards and the units, a second batch refused) and reads it the same
-in either lens (every claimed unit Fixing on the repository's card and in each row's units, 23
-in each card's and the posture's `Fixing`, the plan's state, `ClaimedBy`, and `Batchable` with
-no session at work, a claim released to do again in both), a batch of one manifest
+in either lens (every claimed unit Fixing on the repository's card, in each row and its units,
+and in the plan, 23 in the card's and the posture's `Fixing`, its session at work, ended, or not
+followed; a claim released to do again in both; the batch's pull request open read open in
+both), a batch of one manifest
 leaving the other's unit to do, claims in force whatever the session does (released, done, or
 resolved, none), the race of two batches that planned the same units, a batch done once what it
 still claims closes (some claims released, each kind's alerts in turn, and its notice), a batch

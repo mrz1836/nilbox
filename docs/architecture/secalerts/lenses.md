@@ -64,7 +64,9 @@ repositories that card holds a unit in the same list: where the same fix is need
 names; a unit a batch claims names it (`ClaimedBy`, [batches and their claims](claims.md#claims-in-force))
 and is no more batchable here than in the Fix dialog's plan. A unit's state is a card's row's rule (`unitAt`): in the Open list, what covers
 every alert it clears (`unitState`); set aside, what covers it all the same, else its triage
-there.
+there. A claim in force reads the batch's Fixing in place of what would leave the unit to do,
+in any list and whatever the batch's session is doing, a pull request's state still saying
+more, so the card's `ToDo` and `Fixing` and the posture's count what the Fix dialog offers.
 
 The orders, the same `SortOrder` values: **Level**, the worst first, then more alerts, then
 more units to do, then the newest, then by key; **Recent**, the newest alert first; **A to Z**
