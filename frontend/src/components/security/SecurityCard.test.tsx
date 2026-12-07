@@ -1623,6 +1623,14 @@ describe('SecurityCardView, following a batch by fix', () => {
     expect(rowLine('example-api')).toHaveTextContent('#215 merged')
   })
 
+  it('cleared: once GitHub closed its alerts the row is gone, the card’s other rows as they were', () => {
+    showCard(securityCard({ rows: [rowIn('example-web', ctx('todo')), rowIn('example-docs', ctx('todo'))] }))
+
+    expect(document.querySelector('[data-row="acme-org/example-api"]')).toBeNull()
+    expect(tagOf('example-web')).toBe('To do')
+    expect(rowLine('example-web')).not.toHaveTextContent('session')
+  })
+
   it('says nothing of a batch on a row a fix of its own is on', () => {
     showCard(cardOf(rowIn('example-api', ctx('fixing', { session }), { sessions: [session] })))
 

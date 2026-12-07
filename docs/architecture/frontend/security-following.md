@@ -83,9 +83,10 @@ needs approval and needs an answer, ended with its pull request open, some given
 their reasons, merged with which service closes what, the next pass offered through the tab's
 fix or said alone, and cleared), and none outside the Open list; `SecurityCard.test.tsx` each
 moment on a row by fix (launched, ticking, Done in session on a row and on a card of one row,
-needs approval, its pull request open, given back with the reason, merged), and nothing of a
-batch on a row a fix of its own is on; `lib/securityFollow.test.ts` the batch a card follows,
-the ticks, a batch stopped or given back whole, and a row's words; `SecurityView.test.tsx` a
+needs approval, its pull request open, given back with the reason, merged, and cleared), and
+nothing of a batch on a row a fix of its own is on; `lib/securityFollow.test.ts` the batch a
+card follows, the ticks, a batch stopped or given back whole, a pull request closed unmerged,
+and a row's words; `SecurityView.test.tsx` a
 card following the batch of the view, its session from the window's list;
 `lib/securityShare.test.ts` and `lib/securitySessions.test.ts` a batch and a card's sessions
 kept while unchanged; and the render profile a tick rendering one card.
