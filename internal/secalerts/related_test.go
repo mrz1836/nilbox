@@ -1,6 +1,7 @@
 package secalerts
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -139,6 +140,28 @@ func TestAChipIsFixedOnlyOnceEveryAlertOfItsCardThereClosed(t *testing.T) {
 	assert.False(t, chips[0].Fixed, "the alert its update names closed, but the card has another open there")
 	assert.Equal(t, netCard, chips[0].CardKey, "so the card is there to open")
 	assert.Equal(t, RelatedDependabot, chips[0].By)
+}
+
+func TestAChipNamesTheAdvisoriesItsPullRequestCovers(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, exampleRepo())
+
+	// golang.org/x/net's two advisories there: a low one fixed in 0.31.0, a critical one in
+	// 0.33.0. A bump to 0.31.0 covers the low one alone.
+	low := strings.ReplaceAll(goAlert(1, "LOW", netModule, "GO", "< 0.31.0", "0.31.0"), ghsaRadius, "GHSA-aaaa-aaaa-aaaa")
+	critical := strings.ReplaceAll(goAlert(2, "CRITICAL", netModule, "GO", "< 0.33.0", "0.33.0"), ghsaRadius,
+		"GHSA-bbbb-bbbb-bbbb")
+	r.gh.setGQL(exampleRepo(), listedWith(true, 2, false, low, critical))
+	r.sweep(t)
+
+	r.items.set(inboxPull(40, 12, "Bump golang.org/x/net from 0.30.0 to 0.31.0", "renovate/net"))
+
+	chips := chipsOn(r.related(t), 40)
+	require.Len(t, chips, 1, "one chip for the package's card")
+	assert.Equal(t, radiusCard, chips[0].CardKey)
+	assert.Equal(t, "GHSA-aaaa-aaaa-aaaa", chips[0].GHSA, "the advisory it covers, never the package's worst")
+	assert.Equal(t, SeverityLow, chips[0].Severity)
 }
 
 func TestAForksPullRequestIsNoFixsWhateverItsBranch(t *testing.T) {
