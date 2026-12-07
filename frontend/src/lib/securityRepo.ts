@@ -278,9 +278,57 @@ export function unitStateLabel(unit: SecurityUnit): string {
   return stateLabels[unit.state]
 }
 
-// kindTitles say a card's alerts of each kind it counts, in its tooltip.
+// kindTitle says a card's alerts of a kind, in its count's tooltip.
 export function kindTitle(n: number, kind: 'dependabot' | 'code-scanning'): string {
   return kind === 'dependabot'
     ? counted(n, 'Dependabot alert', 'Dependabot alerts')
     : counted(n, 'code scanning alert', 'code scanning alerts')
+}
+
+// RepoFixScope is what a repository's ✦ Fix… takes into its one session: every fix it may
+// batch, or those of its ▾: the critical and high ones, Dependabot's, code scanning's, or
+// the ones the user ticks (choose).
+export type RepoFixScope = 'all' | 'critical-high' | 'dependabot' | 'code-scanning' | 'choose'
+
+// repoFixScopes are the ▾'s scopes, in its order, each with its name.
+export const repoFixScopes: readonly { scope: Exclude<RepoFixScope, 'all'>; label: string }[] = [
+  { scope: 'critical-high', label: 'Critical & high' },
+  { scope: 'dependabot', label: 'Dependabot only' },
+  { scope: 'code-scanning', label: 'Code scanning only' },
+  { scope: 'choose', label: 'Choose…' },
+]
+
+// scopeUnits are a card's units scope takes, of those it may batch (UnitSummary.batchable:
+// to do, a fix released, never a secret), as Go plans a batch; 'choose' starts from them
+// all.
+export function scopeUnits(units: readonly SecurityUnit[], scope: RepoFixScope): SecurityUnit[] {
+  return units.filter((u) => {
+    if (!u.batchable) {
+      return false
+    }
+
+    switch (scope) {
+      case 'critical-high':
+        return u.severity === 'critical' || u.severity === 'high'
+      case 'dependabot':
+      case 'code-scanning':
+        return u.kind === scope
+      default:
+        return true
+    }
+  })
+}
+
+// pullOf is the pull request numbered n a card's units name (their context, or a partial
+// one), with where it stands, null when none does.
+export function pullOf(units: readonly SecurityUnit[], n: number): SecurityUnit['context']['pull'] {
+  for (const u of units) {
+    for (const c of [u.context, ...u.partly]) {
+      if (c.pull?.number === n) {
+        return c.pull
+      }
+    }
+  }
+
+  return null
 }

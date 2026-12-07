@@ -1,17 +1,31 @@
 import { memo, useState } from 'react'
 
-import { formatCount } from '../../lib/format'
+import { counted, formatCount } from '../../lib/format'
 import type { SecurityTab } from '../../lib/security'
-import { initials, repoLine, repoStory, severityOrder, type ShownUnit } from '../../lib/securityRepo'
+import {
+  initials,
+  kindTitle,
+  pullOf,
+  repoFixScopes,
+  repoLine,
+  repoStory,
+  scopeUnits,
+  severityOrder,
+  type RepoFixScope,
+  type ShownUnit,
+} from '../../lib/securityRepo'
 import { formatAge } from '../../lib/time'
-import type { SecurityRepoCard, SecuritySeverity, SecuritySeverityCounts } from '../../platform'
+import { openExternal, type SecurityRepoCard, type SecuritySeverity, type SecuritySeverityCounts } from '../../platform'
+import { optionsClass, partRing } from '../card/AgentSlot'
 import { ActionColumn, cardVerbClass } from '../card/CardActions'
-import { cardRowClass, edgeBar, TriageTag } from '../card/CardParts'
+import { cardRowClass, edgeBar, ToneChip, TriageTag } from '../card/CardParts'
 import { CardStory } from '../card/CardStory'
 import { inkLinkClass } from '../controls'
-import { PinIcon } from '../icons'
+import { BoxIcon, BugIcon, ChevronDownIcon, FolderIcon, LockIcon, PinIcon, SparkIcon } from '../icons'
+import { MenuButton } from '../Menu'
 import { RelativeTime } from '../RelativeTime'
-import type { SecurityActions } from './SecurityRow'
+import { hoverClass } from '../TriageControls'
+import { RepoTriage, type SecurityActions } from './SecurityRow'
 
 // ShownRepoCard is a repository's card as the filter shows it: its units those the filter
 // keeps, each narrowed to the alerts it keeps (ShownUnit), and its counts summed over them.
@@ -57,6 +71,202 @@ function SeverityBar({ counts }: { counts: SecuritySeverityCounts }) {
   )
 }
 
+// KindCounts are a card's alerts by kind, after its byline: two quiet counts, a package's
+// mark and Dependabot's, a bug's and code scanning's, each said whole in its tooltip.
+function KindCounts({ card }: { card: ShownRepoCard }) {
+  const { dependabot, codeScanning } = card.kinds
+
+  if (dependabot === 0 && codeScanning === 0) {
+    return null
+  }
+
+  return (
+    <span data-kinds className="relative z-10 inline-flex shrink-0 items-center gap-2.25 tabular-nums @max-3xl:hidden">
+      {dependabot > 0 && (
+        <span title={kindTitle(dependabot, 'dependabot')} className="inline-flex items-center gap-0.75">
+          <BoxIcon className="size-3 shrink-0" />
+          <span className="sr-only">Dependabot</span>
+          {formatCount(dependabot)}
+        </span>
+      )}
+      {codeScanning > 0 && (
+        <span title={kindTitle(codeScanning, 'code-scanning')} className="inline-flex items-center gap-0.75">
+          <BugIcon className="size-3 shrink-0" />
+          <span className="sr-only">Code scanning</span>
+          {formatCount(codeScanning)}
+        </span>
+      )}
+    </span>
+  )
+}
+
+// RepoChips are a card's chips, only when something is unusual: a leaked secret, which is
+// revoked first and fixed alone, and a repository not cloned, which a fix clones first.
+function RepoChips({ card, cloneWhere }: { card: ShownRepoCard; cloneWhere: string }) {
+  const secrets = card.kinds.secretScanning
+
+  if (secrets === 0 && card.cloned) {
+    return null
+  }
+
+  return (
+    <span data-chips className="relative z-10 inline-flex shrink-0 items-center gap-1.5">
+      {secrets > 0 && (
+        <ToneChip tone="danger" title="A leaked secret: revoke it, then fix it alone">
+          <LockIcon className="size-3 shrink-0" />
+          {counted(secrets, 'leaked secret', 'leaked secrets')}
+        </ToneChip>
+      )}
+      {!card.cloned && (
+        <ToneChip tone="warning" title={`Not cloned: a fix clones it into ${cloneWhere} first`}>
+          <FolderIcon className="size-3 shrink-0" />
+          Not cloned
+        </ToneChip>
+      )}
+    </span>
+  )
+}
+
+// PrimaryMove is a card's primary, the human's move: in the Snoozed and Dismissed lists,
+// Unsnooze or Restore where the repository's own triage put it there; Open #88 once a pull
+// request about its fixes is open and it waits on it, in the review sheet while the inbox
+// holds it; else Show, which unfolds its fixes (Hide once it has), loud while a fix is the
+// user's to do.
+function PrimaryMove({
+  card,
+  tab,
+  open,
+  onToggle,
+  actions,
+}: {
+  card: ShownRepoCard
+  tab: SecurityTab
+  open: boolean
+  onToggle: () => void
+  actions: SecurityActions
+}) {
+  const name = `${card.owner}/${card.name}`
+  const snoozed = tab === 'snoozed' && card.snoozedUntil !== ''
+
+  if (snoozed || (tab === 'dismissed' && card.dismissedAt !== '')) {
+    return (
+      <button
+        type="button"
+        data-verb={snoozed ? 'unsnooze' : 'restore'}
+        title={snoozed ? `End the snooze of every alert on ${name}` : `Put every alert on ${name} back in Open`}
+        onClick={() => {
+          actions.onRestore([{ of: 'repo', key: card.repoKey }], name, snoozed)
+        }}
+        className={cardVerbClass(card.edge, true)}
+      >
+        {snoozed ? 'Unsnooze' : 'Restore'}
+      </button>
+    )
+  }
+
+  const number = tab === 'open' && card.edge === 'waiting' ? card.pulls[0] : undefined
+
+  if (number !== undefined) {
+    const pull = pullOf(card.units, number)
+    const inSheet = pull !== null && pull.itemId > 0
+
+    return (
+      <button
+        type="button"
+        data-verb="open-pull"
+        aria-label={inSheet ? undefined : `Open #${String(number)} on GitHub`}
+        title={inSheet ? `Open #${String(number)} in the review sheet` : `Open #${String(number)} on GitHub`}
+        onClick={() => {
+          if (pull === null) {
+            openExternal(`https://github.com/${name}/pull/${String(number)}`)
+          } else {
+            actions.onOpenPull(pull)
+          }
+        }}
+        className={cardVerbClass(card.edge, true)}
+      >
+        Open #{number}
+      </button>
+    )
+  }
+
+  return (
+    <button
+      type="button"
+      data-verb="show"
+      aria-expanded={open}
+      title={open ? `Fold ${name}’s fixes` : `Show ${name}’s fixes`}
+      onClick={onToggle}
+      className={cardVerbClass(card.edge, card.edge !== 'yours')}
+    >
+      {open ? 'Hide' : 'Show'}
+    </button>
+  )
+}
+
+// FixSplit is a card's agent slot while nothing runs on it: ✦ Fix 23 in one session…, every
+// fix it may batch in one session, one worktree, and one pull request (the leaked secrets
+// stay out, fixed alone), and its ▾, which takes Critical & high, Dependabot only, Code
+// scanning only, or Choose…, each counted. Nothing while no fix may be batched, nor while
+// the tab hands no fix (onFix).
+function FixSplit({
+  card,
+  onFix,
+}: {
+  card: ShownRepoCard
+  onFix: ((card: SecurityRepoCard, scope: RepoFixScope) => void) | undefined
+}) {
+  const n = scopeUnits(card.units, 'all').length
+
+  if (onFix === undefined || n === 0) {
+    return null
+  }
+
+  const name = `${card.owner}/${card.name}`
+  const clones = card.cloned ? '' : ', cloning it first'
+
+  return (
+    <div data-fix-split className="inline-flex h-7.5 max-w-full min-w-0 items-stretch text-body">
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-label={`Fix ${String(n)} in one session…`}
+        title={`Fix ${counted(n, 'fix', 'fixes')} on ${name} in one session${clones}: one worktree, one pull request`}
+        onClick={() => {
+          onFix(card, 'all')
+        }}
+        className={`inline-flex min-w-0 items-center gap-1.5 rounded-l-lg border border-border pr-1.75 pl-2.25 font-semibold text-text transition-colors hover:bg-raised ${partRing}`}
+      >
+        <SparkIcon className="size-3.5 shrink-0 text-accent" />
+        <span className="min-w-0 truncate @max-5xl:hidden">Fix {formatCount(n)} in one session…</span>
+        <span className="hidden min-w-0 truncate @max-5xl:inline @max-3xl:sr-only">Fix {formatCount(n)}…</span>
+      </button>
+      <MenuButton
+        label="Fix options"
+        title="Choose the fixes the session takes"
+        boxClassName="flex"
+        items={() =>
+          repoFixScopes.map(({ scope, label }) => {
+            const taken = scopeUnits(card.units, scope).length
+
+            return {
+              label,
+              hint: scope === 'choose' ? undefined : counted(taken, 'fix', 'fixes'),
+              disabled: taken === 0,
+              onSelect: () => {
+                onFix(card, scope)
+              },
+            }
+          })
+        }
+        className={optionsClass(true)}
+      >
+        <ChevronDownIcon className="size-3 shrink-0" />
+      </MenuButton>
+    </div>
+  )
+}
+
 export interface RepoCardViewProps {
   card: ShownRepoCard
   tab: SecurityTab
@@ -74,15 +284,18 @@ export interface RepoCardViewProps {
 // request or GitHub); the repository's initials where an inbox card shows its author; its
 // name, a button that unfolds its fixes, and the pin of a pinned one; its second line, the
 // story (repoStory: "24 fixes to do") and the byline (repoLine: "112 alerts · worst
-// critical", and its oldest alert's age); its state column, the severity bar with its
-// counts; and its action column, Show (Hide while unfolded), loud while the move is the
-// user's.
+// critical", and its oldest alert's age), its alerts by kind (KindCounts), and chips only
+// when something is unusual (RepoChips); its state column, the severity bar with its
+// counts, under the quiet controls that set the whole repository aside while it is lit
+// (RepoTriage); and its action column, the human's move (PrimaryMove: Show, Open #88, or
+// Unsnooze and Restore) and the agent's (FixSplit: ✦ Fix 23 in one session… and its ▾).
 //
 // It is memo's, as a card by fix is (SecurityCardView), its props the same while its data
 // is: its card (shared across reads, securityShare.ts) and the tab's actions.
 export const RepoCardView = memo(function RepoCardView({
   card,
   tab,
+  actions,
   highlighted = false,
   heading = '',
 }: RepoCardViewProps) {
@@ -173,6 +386,8 @@ export const RepoCardView = memo(function RepoCardView({
               </>
             )}
           </span>
+          <KindCounts card={card} />
+          <RepoChips card={card} cloneWhere={actions.cloneWhere} />
         </div>
       </div>
       <div
@@ -181,21 +396,20 @@ export const RepoCardView = memo(function RepoCardView({
       >
         <SeverityBar counts={card.counts} />
       </div>
+      {/* The whole repository's triage, the inbox card's quiet controls over the state
+          column while the card is lit: every alert on it, those GitHub raises later too. */}
+      {tab === 'open' && (
+        <div
+          data-triage
+          className={`${hoverClass(null)} absolute inset-y-0 right-0 z-20 col-[4/5] row-[1/2] w-max rounded-lg wash-raised p-0.5 @max-xl:col-[3/4]`}
+        >
+          <RepoTriage repoKey={card.repoKey} repo={name} tab={tab} aside={card} actions={actions} />
+        </div>
+      )}
       <ActionColumn
         className="col-[-2/-1] row-start-1"
-        primary={
-          <button
-            type="button"
-            data-verb="show"
-            aria-expanded={open}
-            title={open ? `Fold ${name}’s fixes` : `Show ${name}’s fixes`}
-            onClick={toggle}
-            className={cardVerbClass(edge, edge !== 'yours')}
-          >
-            {open ? 'Hide' : 'Show'}
-          </button>
-        }
-        agent={null}
+        primary={<PrimaryMove card={card} tab={tab} open={open} onToggle={toggle} actions={actions} />}
+        agent={tab === 'open' ? <FixSplit card={card} onFix={actions.onFixRepo} /> : null}
       />
     </li>
   )

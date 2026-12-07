@@ -23,6 +23,7 @@ import {
   type SecurityTab,
 } from '../../lib/security'
 import { useRowToggle } from '../../lib/rowToggle'
+import type { RepoFixScope } from '../../lib/securityRepo'
 import { rowSessions, type SessionsById } from '../../lib/securitySessions'
 import { formatAge, formatAgo, formatFull } from '../../lib/time'
 import {
@@ -33,6 +34,7 @@ import {
   type SecurityCard,
   type SecurityContext,
   type SecurityPull,
+  type SecurityRepoCard,
   type SecurityRow,
   type SecurityTarget,
 } from '../../platform'
@@ -127,6 +129,13 @@ export interface SecurityActions {
   // onFix opens the Fix dialog for a card, the repository named ticked first, on the
   // prompt chosen from the card's ▾ (its kind's default when none is).
   onFix?: ((card: SecurityCard, repo: string, promptId?: number) => void) | undefined
+  // onFixRepo opens the Fix dialog of a repository's card, one session for its fixes in
+  // scope, the one its ▾ chose ('all' from the button). The card offers no fix without it,
+  // as the tab hands none until the repository's own dialog is there.
+  onFixRepo?: ((card: SecurityRepoCard, scope: RepoFixScope) => void) | undefined
+  // onAlsoIn shows the card by fix a repository's fix is on (UnitSummary.card), in the fix
+  // lens, as a card asked for elsewhere shows; without it, Also in is text.
+  onAlsoIn?: ((key: string) => void) | undefined
   // fixName is the nickname of the prompt a card's Fix… opens the dialog on (fixName), which
   // the card's ✦ launch says; without it, or while it is '' (the library still loading, or a
   // kind no prompt covers), the launch says Fix….
