@@ -103,7 +103,11 @@ them, a fix's session at work on each one's fix, a pull request every alert's De
 names. A bump of lodash to 4.17.12 covers the advisory patched there but not the one patched in
 4.17.21, so the unit stays to do, the bump beside it in `Partly`; one to 4.17.21 (the unit's
 `To`) covers both, and the unit reads bumped. An advisory with no fix released isn't waited
-for, as no bump clears it. A unit of one advisory reads as its card's row does. Each related
+for, as no bump clears it. A package card's row is weighed by the same rule (`weigh`, `lead`),
+so a unit and its row agree. A fix launched for another advisory of the package whose first
+patched version reaches an alert's counts for that alert too (`reaching`), its session and its
+pull request, since the bump it makes clears it, as Fix… launches a row for its furthest fix;
+a fix that reaches only some leaves the unit to do. Each related
 pull request is recorded under the card of the alerts it covers (`relateByCard`), a unit's
 alerts all on its package's card; a merge recorded there takes each advisory on its own, by its
 version, Dependabot's own pull request, or a fix of that advisory (`rowFacts.took`, [the

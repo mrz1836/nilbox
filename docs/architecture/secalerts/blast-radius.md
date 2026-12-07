@@ -86,15 +86,17 @@ that can't be read, `RangeProblem`):
   whole), since no alert there says nothing (`Unread`).
 
 The radius is worked out per advisory (`radius`, keyed by GHSA ID), and its rows join the card
-of its package, the card of the advisory's newest open alert (`cardRadius.key`): one row per
-repository with no row of alerts on that card, for every advisory its clone is raised by,
-named by its worst advisory and listing each (`Blast.Advisories`), each go.mod each needs once,
+of the package each clone requires below the fix (`byCard`; with one package, the card of the
+advisory's newest open alert, `cardRadius.key`): one row per repository with no row of alerts
+on that card, for every advisory its clone is raised by, keyed by the one whose fix is the
+furthest and listing each (`Blast.Advisories`), each go.mod once with the furthest fix it needs,
 and what the card says of the clones checked joined across its advisories, each repository
 counted once (`mergedBlast`, [package cards](cards.md#cards)). A repository with an alert of
-the package keeps that row alone; what its clone alone raises of the package's other advisories
-is in its [fix unit](units.md) (`Unit.Clones`). The rows join their card in the place its own
-triage puts it while that place holds it, else the open list, else the first that holds it
-(`radiusPlace`), so snoozing a card snoozes them too and none brings a card back alone; in the
+the package keeps its alerts' row, what its clone alone raises of the package's other
+advisories named on it (`Row.Raised`) and in its [fix unit](units.md) (`Unit.Clones`). An
+advisory's rows join their card in the place its own triage puts that advisory's alerts while
+that place holds them, else the open list, else the first that holds them (`radiusPlace`, per
+card and advisory), so snoozing a card snoozes them too and none brings a card back alone; in the
 Repo and Org orders each is a card of its own, with no `Card.Blast`. They relate as an open
 alert does (`radiusAlerts`): a fix of one, by its branch,
 and an inbox pull request that bumps the package past the range, both on the rows and in the

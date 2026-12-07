@@ -43,22 +43,35 @@ still recorded per advisory on a repository ([fixes launched](README.md#fixes-la
 `OpenAlert` gives each alert its own advisory, so a fix's prompt names the alert's own. A merge
 recorded on a package's card (`security_merges.cards`) takes each advisory on its own
 (`rowFacts.took`): one whose version (its title's) reaches the advisory's first patched
-version, Dependabot's own pull request for the alert, or a fix's of that advisory not resolved,
-so a bump of lodash to 4.17.12 never waits for the advisory patched in 4.17.21; a reopened
+version, Dependabot's own pull request for the alert or another of its advisory in its folder
+(`sameUpdate`), or a fix's of that advisory, or of one whose fix reaches it, not resolved, so a
+bump of lodash to 4.17.12 never waits for the advisory patched in 4.17.21; a reopened
 alert forgets its card's merges unless an alert of its advisory there is stored open still. The
 menu bar names a package's card by its package, its tooltip its one advisory's summary, or how
-many it holds and its worst's.
+many it holds and its worst's. A related pull request's chip names the alerts it covers, never
+the card's worst (`chipOf`), and a new card's banner says the card's bump (`bumpOf`).
 
-**A Go package's clone rows** ([the blast radius](blast-radius.md)) are worked out per advisory
-and join the package card of the advisory's newest open alert (`cardRadius.key`), in the place
-`radiusPlace` says for that card. A repository with a row of alerts on the card keeps that row
-alone; any other gets one row (`radiusRows`, `buildRadiusRow`) for every advisory its clone is
-raised by: named by its worst advisory (`Blast.Key`, then by GHSA ID), listing each
-(`Blast.Advisories`) and each go.mod each needs, once, its state read from all of them, a row
+**A package's row** is weighed as a fix unit is ([units](units.md#what-is-already-happening-about-a-unit)),
+each alert and each advisory its clone raises a part (`weigh`): a pull request, a merge, or a
+fix's session sets the row's state only when it covers every part a version clears (`covers`,
+a fix of another advisory whose fix reaches a part's counting for it, since Fix… bumps a row
+to its furthest fix); one that covers some is among its lines (`lead`), the row to do and
+counted.
+
+**A Go package's clone rows** ([the blast radius](blast-radius.md)) are worked out per advisory,
+each split by the module its go.mod requires below the fix (`byCard`, `cardOf`), so each joins
+the card of the package it requires, in the place that advisory's alerts on that card are in
+(`radiusPlaces`, by card and advisory): a held advisory's rows stay held while another's show.
+A repository with a row of alerts on the card keeps them there, what its clone alone raises of
+the others named apart (`Row.Raised`, never an alert); any other gets one row
+(`buildRadiusRow`) for every advisory its clone is raised by. Either (`blastOf`) is keyed by the
+advisory whose fix is the furthest (`Blast.Key`, which Fix… bumps to), lists each
+(`Blast.Advisories`, the worst first) and each go.mod once with the furthest fix it needs, a row
 whose alert GitHub closed, its clone behind, left out while another stands. What the card says
-of the clones checked joins its advisories' (`mergedBlast`): every repository checked counted
-once, each left out named once, in the order of their keys. Those rows' advisories join the
-card's list (with no alert), and its bump reaches what each row's go.mod needs.
+of the clones checked joins its advisories' (`mergedBlast`): a repository counts as checked only
+when no advisory's check left it unread, each left out named once, in the order of their keys.
+Those rows' advisories join the card's list (with no alert), and its bump reaches what each
+row's go.mod needs of the card's module.
 
 A card has a row per repository (its alerts, worst first, then by number), its severity the
 worst, its title the package's name, the rule's name, or the secret type's, and its kind's part
