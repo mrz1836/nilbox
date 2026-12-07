@@ -1,6 +1,6 @@
 # The Security tab
 
-[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`frontend`](README.md) · Code: [`frontend/src/components/security`](../../../frontend/src/components/security) · Guide: [Security alerts](../../guide/security-alerts.md) · See also: [`internal/secalerts`](../secalerts/README.md)
+[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`frontend`](README.md) · Code: [`frontend/src/components/security`](../../../frontend/src/components/security) · Guide: [Security alerts](../../guide/security-alerts.md), [by repository](../../guide/security-by-repository.md), [by fix](../../guide/security-by-fix.md) · See also: [`internal/secalerts`](../secalerts/README.md)
 
 The Security tab (Labs) shows what [`internal/secalerts`](../secalerts/README.md) read and decided: Go
 groups the alerts into cards, sets each repository's row's state and context, counts the badge,
@@ -78,10 +78,12 @@ count strong, written as an inbox list's own count, "1000", or "3 of 8" while th
 it), then Snoozed and Dismissed as an inbox list's set-aside tabs (`setAsideTab`: the clock and
 the archive, their counts while they hold something, written the same way,
 their words hidden where the header is narrow), and at the header's right the order, the inbox's
-sort (`ListSortControl`'s `SortControl`, "Sort alerts by", `sortChoices`: Level, Recent, Repo, and
-Org), whose change calls `SetSortOrder` and shows the view it answers; then the list's sections
-(`view.shown`), each under a quiet heading in the Repo and Org orders, which sticks as the page
-scrolls (`SectionHeading`: the repository or the owner, pinned, and how many cards). A Repo-order
+sort (`ListSortControl`'s `SortControl`, "Sort alerts by", `sortChoicesOf` the lens: by fix
+`sortChoices`' Level, Recent, Repo, and Org), whose change calls `SetSortOrder` and shows the
+view it answers, after **Select** in Open by repository ([select mode](#select-mode)); then the list's sections
+(`view.shown`), each under a quiet heading in the Org order, and by fix in the Repo order too
+(by repository, A–Z is one section under none), which sticks as the page scrolls
+(`SectionHeading`: the repository or the owner, pinned, and how many cards). A Repo-order
 heading (`section.repo`) also sets its whole repository aside, every alert on it, those GitHub
 raises there later too (`SecurityRow`'s `RepoTriage`, below): in Open the inbox's Snooze split
 button and Dismiss ("Snooze every alert on acme-org/example-repo for 3 days", "Dismiss every
@@ -144,9 +146,9 @@ query, `securitySpec`).
 
 A card asked for elsewhere (a row of the menu bar's Security group, by its key in
 `event.RevealItem.Security`; a notification or banner of one of its kinds, `opensSecurity`, by the
-card it names, `securityCard`, or, for one recorded before cards were named, the alert's or an
-advisory's page, `findCardByURL`; a pull request's chip) opens through App's `openSecurity`
-(`findCard` reads an advisory's key from before package cards, `dependabot:GHSA-...`, as its
+card it names, `securityCard`, or, for one that names none, the alert's or an advisory's page,
+`findCardByURL`; a pull request's chip) opens through App's `openSecurity` (`findCard` reads an
+advisory's own key, `dependabot:GHSA-...`, which an older notification or link may carry, as its
 package's card; a card of the other lens, a repository's `repo:...` or one by fix, shows in its
 own lens for this visit alone, never kept, `security.visit`, until the window leaves the tab;
 Also in's is a choice Go keeps, looked for in its own list first), which finds the list
@@ -174,11 +176,11 @@ story (`repoStory`: "24 fixes to do", "3 fixing", "PR #88 open", "Waiting for Gi
 tag when set aside) and the byline (`repoLine`: "112 alerts · worst critical", the oldest
 alert's age), its alerts by kind as two quiet counts, and chips only when unusual (a leaked
 secret, Not cloned); the severity bar, its counts worst first in the brand's severity ramp,
-the counts under it; the whole repository's triage over it while lit
+the counts under it; in Open, the whole repository's triage over it while lit
 (`RepoTriage`); and its moves: Show (Hide), loud while a fix is the user's, Open #88 while it
 waits on a pull request, or Unsnooze and Restore where its own triage set it aside; then ✦ Fix N
-in one session… and its ▾ (Critical & high, Dependabot only, Code scanning only, Choose…, each
-counted as the repository's Fix dialog ticks, `scopeUnits`), which open that dialog
+in one session… and its ▾ (Critical & high, Dependabot only, and Code scanning only, each
+counted as the repository's Fix dialog ticks, `scopeUnits`, and Choose…), which open that dialog
 (`onFixRepo`, [`RepoFixDialog`](security-tab-fix.md#a-repositorys-fix-dialog)).
 
 Show, or the name, unfolds its fixes (`RepoUnits`) in the groups Go made and ordered
@@ -254,7 +256,8 @@ inbox doesn't hold it; else **Open** (on GitHub); in the Snoozed and Dismissed l
 agent's slot, the inbox card's own (`card/AgentSlot`, which `LaunchControls`' card variant draws
 too, `FixSlot`): with no session, **✦ Fix…**, the agent's move, named for the prompt the dialog
 opens on (`fixName` in `lib/securityFix.ts`, `fixPrompts`' first, from App's prompt library and
-its alert defaults, "✦ Fix security alert") as an inbox card's launch is named for its prompt,
+its alert defaults: "✦ Fix repo alerts" while a batch prompt covers the kind, else "✦ Fix
+security alert") as an inbox card's launch is named for its prompt,
 and saying Fix… while none is known, and its ▾ (Launch options), which
 both open the Fix dialog, as an inbox card's launch and its ▾ both open its launch options: the
 dialog is the inbox's launch options for a fix of many repositories (`LaunchFrame`,
@@ -427,7 +430,9 @@ dialogs](security-tab-fix.md).
 
 `SecurityGuide.tsx` is How to read the Security tab, the inbox's card guide for a Security
 card, in the guide's own dialog (`card/CardGuideDialog`'s `GuideDialog`, which How to read a card
-is shown in too): the real card, drawn from a fixed sample (`guideCard`) in an inert frame with
+is shown in too): first the tab's own parts, a sentence each (`TabGuide`, `tabGuide`: the two
+lenses, what a fix is, the strip, a repository's Fix dialog and its passes, following a batch,
+and select mode); then the real card by fix, drawn from a fixed sample (`guideCard`) in an inert frame with
 actions that do nothing, its parts numbered by the guide's markers (`card/CardGuide`'s
 `GuideSample`, placed as `CardGuide` places its own, measured from each part's `data-guide`:
 `edge`, `avatar`, `title`, `story`, `byline`, `chips`, `track`, `actions`, and, marked on the sample
@@ -498,8 +503,8 @@ A tab of hundreds of cards renders only what changed, and draws only what is nea
   (`lib/securityShare.ts`, as `lib/share.ts` shares the inbox's snapshot): every card (a
   repository's too), row, list, and section that holds the same data keeps its object.
 - **A repository's card draws its fixes only while unfolded**, three a group until Show all, so
-  the biggest repository at 2,000 alerts unfolds in 149 ms, where the card by fix with the most
-  rows took 2.2 s, and the lens switch mounts the new lens's first page alone.
+  the biggest repository at 2,000 alerts unfolds in about 150 ms, where the card by fix with the
+  most rows takes over 2 s, and the lens switch mounts the new lens's first page alone.
 - **Cards and rows are `memo`'s**, as an inbox row is (`ItemRow`): the compiler keeps a component's
   own output, not the element a list hands each card. Their props stay the same while their data
   does. `SecurityView` makes its actions' functions once (`act`, which reads the tab as last drawn,

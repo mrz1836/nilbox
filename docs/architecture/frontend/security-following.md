@@ -1,6 +1,6 @@
 # Following a batch on the Security tab
 
-[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`frontend`](README.md) · Code: [`RepoCard.tsx`](../../../frontend/src/components/security/RepoCard.tsx), [`lib/securityFollow.ts`](../../../frontend/src/lib/securityFollow.ts) · See also: [The Security tab](security-tab.md), [how far a batch has got](../secalerts/claims.md#how-far-a-batch-has-got), [passes](../secalerts/claims.md#passes)
+[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`frontend`](README.md) · Code: [`RepoCard.tsx`](../../../frontend/src/components/security/RepoCard.tsx), [`lib/securityFollow.ts`](../../../frontend/src/lib/securityFollow.ts) · Guide: [Following a batch](../../guide/security-by-repository.md#following-a-batch) · See also: [The Security tab](security-tab.md), [how far a batch has got](../secalerts/claims.md#how-far-a-batch-has-got), [passes](../secalerts/claims.md#passes)
 
 A batch is one agent session that fixes many fixes of one repository, for one pull request
 ([batches and their claims](../secalerts/claims.md)). From its launch until GitHub closes what

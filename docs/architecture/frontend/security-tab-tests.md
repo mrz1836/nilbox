@@ -41,7 +41,7 @@ advisories counted, a card of one such row with no triage of its own, the
 title unfolding every drawer (by keyboard too), the GHSA and rule IDs opening GitHub, a row
 unfolding from a click on it but never from a control or a drag, and a row's admins-only line; `SecurityChip.test.tsx`, `card/CompactRow.test.tsx`, and `review/ReviewHeader.test.tsx` the chip; `LabsSection.test.tsx`
 and `SecuritySection.test.tsx` the settings (with `SettingsView.test.tsx` for the section shown
-only while on and its links, and `RefreshingSection.test.tsx` for the row it no longer has);
+only while on and its links, and `RefreshingSection.test.tsx` for the row it doesn't have);
 `lib/securityProgress.test.ts` the progress's words, the slow threshold, and the failures, and
 `SecurityView.test.tsx` and `SecuritySection.test.tsx` the progress drawn mid-sweep;
 `useSecurity.test.tsx` the reads, the cards' again on the inbox's, the sessions', and
@@ -116,7 +116,7 @@ sent, its unpatched tools/ one left out and said, a row of none held), a row a b
 held, the preview's alerts, and never for a secret; `RepoCard.test.tsx` the count of what the
 dialog ticks, the next pass offered, and a secret's Fix alone… in Open alone;
 `SecurityView.test.tsx` the dialog opened from ✦ Fix… and from Choose…, on In view for a card the
-filter narrows and as before for one it doesn't, and a secret's own dialog opened from its
+filter narrows and on its own scope for one it doesn't, and a secret's own dialog opened from its
 repository's card, its card read by fix;
 and `LaunchPreviewSection.test.tsx` the preview as one of a group of sections.
 

@@ -1,6 +1,6 @@
 # The Security tab's Fix dialogs
 
-[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`frontend`](README.md) · Code: [`frontend/src/components/security`](../../../frontend/src/components/security) · See also: [The Security tab](security-tab.md), [batches and their claims](../secalerts/claims.md), [fix units](../secalerts/units.md)
+[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`frontend`](README.md) · Code: [`frontend/src/components/security`](../../../frontend/src/components/security) · Guide: [Fixing a repository](../../guide/security-by-repository.md#fixing-a-repository), [Fix the alert](../../guide/security-by-fix.md#fix-the-alert) · See also: [The Security tab](security-tab.md), [batches and their claims](../secalerts/claims.md), [fix units](../secalerts/units.md)
 
 Each Fix… of [the Security tab](security-tab.md) opens a dialog of its own, each loaded on its
 first opening (`React.lazy` in `SecurityView`, so neither the first paint nor the tab's own chunk

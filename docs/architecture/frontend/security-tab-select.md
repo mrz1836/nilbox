@@ -1,6 +1,6 @@
 # The Security tab's select mode
 
-[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`frontend`](README.md) · Code: [`frontend/src/components/security`](../../../frontend/src/components/security) · See also: [The Security tab](security-tab.md), [its Fix dialogs](security-tab-fix.md), [fix units](../secalerts/units.md)
+[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`frontend`](README.md) · Code: [`frontend/src/components/security`](../../../frontend/src/components/security) · Guide: [Select mode](../../guide/security-by-repository.md#select-mode) · See also: [The Security tab](security-tab.md), [its Fix dialogs](security-tab-fix.md), [fix units](../secalerts/units.md)
 
 Select mode lets the user tick repositories and their fixes in [the Security tab](security-tab.md)'s
 Open list, by repository, then act on them together from a bar at the list's foot: fix them, one

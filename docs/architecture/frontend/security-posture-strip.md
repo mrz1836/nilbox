@@ -1,6 +1,6 @@
 # The Security tab's posture strip
 
-[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`frontend`](README.md) · Code: [`PostureStrip.tsx`](../../../frontend/src/components/security/PostureStrip.tsx), [`lib/securityPosture.ts`](../../../frontend/src/lib/securityPosture.ts) · Guide: [Filtering](../../guide/filtering.md#the-security-tabs-tiles-and-switches) · See also: [The Security tab](security-tab.md), [the posture and the trend](../secalerts/lenses.md#the-posture)
+[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`frontend`](README.md) · Code: [`PostureStrip.tsx`](../../../frontend/src/components/security/PostureStrip.tsx), [`lib/securityPosture.ts`](../../../frontend/src/lib/securityPosture.ts) · Guide: [Where you stand](../../guide/security-alerts.md#where-you-stand), [Filtering](../../guide/filtering.md#the-security-tabs-tiles-and-switches) · See also: [The Security tab](security-tab.md), [the posture and the trend](../secalerts/lenses.md#the-posture)
 
 The strip over [the Security tab](security-tab.md)'s list says where its open alerts stand,
 and its tiles and switches filter them by writing the toolbar's filter, as typing does. It
