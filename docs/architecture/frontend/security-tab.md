@@ -55,7 +55,8 @@ an admins-only secret scanning list's too (`noted` in `internal/secalerts`), whi
 notices word quietly. Only the
 step is a status a screen reader reads; the time and the lists aren't, so nothing is heard every
 second. The words live apart from `lib/security`, which the first paint loads, since only the
-tab and the settings page, each loaded on its first visit, show them.
+tab and the settings page, each loaded on its first visit, show them; so do a card's own
+(`lib/securityCard`: its byline, chip, and bump).
 
 ## The page
 

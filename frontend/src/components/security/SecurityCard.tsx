@@ -5,12 +5,9 @@ import { counted } from '../../lib/format'
 
 import type { Edge } from '../../lib/nextStep'
 import {
-  advisoryLine,
-  bumpWords,
   cardBlastLines,
   cardEdge,
   cardLead,
-  cardLine,
   cardPull,
   cardStory,
   cardTrack,
@@ -18,12 +15,12 @@ import {
   repoName,
   secretFlags,
   setAsideOf as setAsideTag,
-  shieldWords,
   validityWords,
   whatFixes,
   type SecurityTab,
 } from '../../lib/security'
 import { useRowWork } from '../../lib/rowWork'
+import { advisoryLine, bumpWords, cardLine, shieldWords } from '../../lib/securityCard'
 import { fixable } from '../../lib/securityFix'
 import { cardSessions, noSessionsById, type SessionsById } from '../../lib/securitySessions'
 import { cardSession, endedShownMs, sinceWhen } from '../../lib/sessions'

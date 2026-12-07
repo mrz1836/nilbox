@@ -24,7 +24,6 @@ import {
   cardBlastLines,
   cardEdge,
   cardLead,
-  cardLine,
   cardStory,
   cardTrack,
   checksWordsOf,
@@ -40,7 +39,6 @@ import {
   secretFlags,
   secretSteps,
   setAsideOf,
-  shieldWords,
   stateLabelOf,
   stateLabels,
   statesLine,
@@ -48,6 +46,7 @@ import {
   warningsLine,
   whatFixes,
 } from './security'
+import { cardLine, shieldWords } from './securityCard'
 
 // context is a row's context in state, with overrides.
 function context(state: SecurityContext['state'], overrides: Partial<SecurityContext> = {}): SecurityContext {
