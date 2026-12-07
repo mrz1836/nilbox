@@ -17,9 +17,11 @@ import {
 } from '../test/fixtures'
 import {
   agentsLine,
+  batchable,
   fixable,
   fixCard,
   fixName,
+  fixPrompts,
   fixRows,
   openLabel,
   profilesLine,
@@ -28,6 +30,7 @@ import {
   revokedFor,
   revokeLabel,
   revokeWhy,
+  rowAlerts,
   stoppedReport,
 } from './securityFix'
 
@@ -395,10 +398,60 @@ describe('fixName', () => {
     expect(fixName([], { kind: 'dependabot' }, alertDefaults())).toBe('')
   })
 
-  it('never offers a prompt that fixes many alerts at once, its default or not', () => {
+  it('names a prompt that fixes every alert of a row at once first, the batch path, but for a leaked secret', () => {
     const batch = { ...alertPrompt(10, 'Fix repo alerts', ['dependabot', 'code-scanning']), batch: true }
+    const secrets = { ...alertPrompt(11, 'Remove them all', ['secret-scanning']), batch: true }
 
-    expect(fixName([batch, ...library], { kind: 'dependabot' }, alertDefaults({ dependabot: 10 }))).toBe('Bump it')
-    expect(fixName([batch], { kind: 'code-scanning' }, alertDefaults())).toBe('')
+    expect(fixName([...library, batch], { kind: 'dependabot' }, alertDefaults({ dependabot: 8 }))).toBe(
+      'Fix repo alerts',
+    )
+    expect(fixName([batch], { kind: 'code-scanning' }, alertDefaults())).toBe('Fix repo alerts')
+    expect(fixName([secrets], { kind: 'secret-scanning' }, alertDefaults())).toBe('')
+  })
+})
+
+describe('fixPrompts', () => {
+  it('offers the batch prompts first, then those for one alert, the kind’s default first', () => {
+    const one = prompt({ id: 7, appliesTo: 'alert', alertKinds: ['dependabot'] })
+    const preferred = prompt({ id: 8, appliesTo: 'alert', alertKinds: ['dependabot'] })
+    const batch = prompt({ id: 10, appliesTo: 'alert', alertKinds: ['dependabot'], batch: true })
+
+    expect(
+      fixPrompts([one, preferred, batch], { kind: 'dependabot' }, alertDefaults({ dependabot: 8 })).map((p) => p.id),
+    ).toEqual([10, 8, 7])
+  })
+})
+
+describe('the batch path', () => {
+  it('takes the rows to do, Dependabot couldn’t, or a clone that may be fixed, never one under way', () => {
+    expect(['todo', 'dependabot-failed', 'maybe-fixed'].map((state) => batchable({ state } as never))).toEqual([
+      true,
+      true,
+      true,
+    ])
+    expect(['fixing', 'fix-open', 'snoozed', 'waiting'].map((state) => batchable({ state } as never))).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ])
+  })
+
+  it('names every alert of a row, what its clone raises beside them, or the row the clones alone raise', () => {
+    const raised = blastRow().blast
+    const row = securityRow(
+      { raised: raised === null ? null : { ...raised, key: 'dependabot:acme-org/example-repo@GHSA-r' } },
+      [
+        securityAlert({ key: 'dependabot:acme-org/example-repo#7' }),
+        securityAlert({ key: 'dependabot:acme-org/example-repo#8', number: 8 }),
+      ],
+    )
+
+    expect(rowAlerts(row)).toEqual([
+      'dependabot:acme-org/example-repo#7',
+      'dependabot:acme-org/example-repo#8',
+      'dependabot:acme-org/example-repo@GHSA-r',
+    ])
+    expect(rowAlerts(blastRow())).toEqual(['dependabot:acme-org/billing@GHSA-2c6m-9xrv-q8fj'])
   })
 })

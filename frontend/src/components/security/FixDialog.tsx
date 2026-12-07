@@ -8,6 +8,8 @@ import { alertWhere, blastWhere, contextLine, stateLabelOf } from '../../lib/sec
 import {
   agentsLine,
   agentsOf,
+  batchable,
+  batchHeld,
   fixPrompts,
   fixRows,
   heldCount,
@@ -18,6 +20,7 @@ import {
   revokedFor,
   revokeLabel,
   revokeWhy,
+  rowAlerts,
   type FixRow,
 } from '../../lib/securityFix'
 import { useQuery } from '../../lib/useQuery'
@@ -28,6 +31,7 @@ import {
   previewRepoLaunch,
   resolveRepoLaunches,
   type AgentInfo,
+  type RepoLaunchRequest,
   type RepoTarget,
   type SecurityCard,
 } from '../../platform'
@@ -77,6 +81,9 @@ interface FixRowItemProps {
   locked: boolean
   cloneWhere: string
   launch: RowLaunch | undefined
+  // batchOnly holds a row a batch prompt's launch can't take (batchable), while one is
+  // chosen, saying why.
+  batchOnly: boolean
   onChange: (on: boolean) => void
   onConfirm: () => void
 }
@@ -85,14 +92,25 @@ interface FixRowItemProps {
 // box, its name, its state and what is happening there, its version, and, when it can't be
 // ticked or starts unticked, why; Not cloned says where it clones first; once launched, how
 // its launch went, a hold with the way to start beside it.
-function FixRowItem({ fix, card, target, checked, locked, cloneWhere, launch, onChange, onConfirm }: FixRowItemProps) {
+function FixRowItem({
+  fix,
+  card,
+  target,
+  checked,
+  locked,
+  cloneWhere,
+  launch,
+  batchOnly,
+  onChange,
+  onConfirm,
+}: FixRowItemProps) {
   const problem = targetProblem(target)
-  const tickable = fix.tickable && problem === ''
+  const tickable = fix.tickable && problem === '' && !batchOnly
   const held = !tickable
   const line = contextLine(fix.row.context, card.kind, fix.row.stillWaiting, fix.row.blast !== null)
   const where = fix.alert !== null ? alertWhere(fix.alert) : fix.row.blast !== null ? blastWhere(fix.row.blast) : ''
   // Once launched, its launch's outcome says what happened, whatever its row says since.
-  const why = launch !== undefined ? '' : problem !== '' ? problem : fix.reason
+  const why = launch !== undefined ? '' : problem !== '' ? problem : fix.tickable && batchOnly ? batchHeld : fix.reason
   const notCloned = launch === undefined && target !== undefined && !target.clone.cloned && problem === ''
 
   return (
@@ -157,7 +175,10 @@ function FixRowItem({ fix, card, target, checked, locked, cloneWhere, launch, on
 // merge is closing the alert; unticked with why, the user's to tick, when set aside or when a
 // fix under way may never close the alert. One not cloned can be ticked, and clones into the
 // clone root first. Then the launch options the Deps page's Upgrade shows: a prompt for
-// security alerts that covers the card's kind, the kind's default first, and the agent,
+// security alerts that covers the card's kind, a batch prompt first, which takes every
+// alert of each repository's row in its one session (the batch path, and the rows a batch
+// can't take held while it is chosen), then the prompts for one alert, the kind's default
+// first; and the agent,
 // model, effort, plan mode, and Fast mode as the launch menu's layer over each repository's
 // own launch defaults, which resolve on their own (ResolveRepos): the profile is never chosen
 // here, and the dialog sums up which each lands on; while the repositories land on different
@@ -167,7 +188,8 @@ function FixRowItem({ fix, card, target, checked, locked, cloneWhere, launch, on
 //
 // Open launches each ticked repository one after another (LaunchRepo), through the launch
 // queue a repository's own dialog shares (useLaunchQueue), each once the one before it
-// ended, cloning one not cloned first (CloneRepo), each naming its alert, in a
+// ended, cloning one not cloned first (CloneRepo), each naming its alert (every alert of
+// its row with a batch prompt, so one session clears its whole bump there), in a
 // worktree of its own, recorded by Go as it starts so its row follows it whatever the dialog
 // does. A refusal (a busy clone, a failed clone, an archived repository) or a hold shows on
 // its row, and the others still start; a hold's Start beside it asks first, as the launch
@@ -239,6 +261,17 @@ export default function FixDialog({
   const profiles = config.data?.[1] ?? []
   const offered = config.data === undefined ? [] : fixPrompts(config.data[0], card, config.data[2].alerts)
   const promptId = choices.promptId !== 0 ? choices.promptId : (offered[0]?.id ?? 0)
+  // batch is a batch prompt chosen (never for a secret): each repository's launch takes
+  // every alert of its row in one session (rowAlerts), and a row a batch can't take, as one
+  // already under way or set aside, is held while it is chosen.
+  const batch = !secret && offered.find((p) => p.id === promptId)?.batch === true
+  // request is a repository's launch request with the choices sending, in its clone dir:
+  // naming every alert of its row with a batch prompt, else its one alert.
+  const request = (fix: FixRow, dir: string, prompt: number, sending: Choices): RepoLaunchRequest =>
+    batch
+      ? { ...repoLaunchRequest(fix.repo, dir, prompt, sending), alerts: rowAlerts(fix.row) }
+      : repoLaunchRequest(fix.repo, dir, prompt, sending, fix.key)
+  const batchOnly = (r: FixRow) => batch && !batchable(r.row)
   const repos = rows.map((r) => r.repo)
   const reposKey = repos.join('\u0000')
   // targets are each repository's launch, resolved on its own launch defaults with the
@@ -249,7 +282,7 @@ export default function FixDialog({
     { enabled: promptId !== 0 },
   )
   const targetOf = (repo: string) => targets.data?.find((t) => t.repo === repo)
-  const tickable = (r: FixRow) => r.tickable && targetProblem(targetOf(r.repo)) === ''
+  const tickable = (r: FixRow) => r.tickable && !batchOnly(r) && targetProblem(targetOf(r.repo)) === ''
   // open reports a row the user may tick now: one its launch is done with is locked.
   const open = (r: FixRow) => tickable(r) && retryable(launches.get(r.repo))
   const chosen = rows.filter((r) => open(r) && (secret || ticks.on(r.repo, r.ticked)))
@@ -291,7 +324,8 @@ export default function FixDialog({
 
   // openAll launches every ticked repository through the queue, one after another, each
   // once the one before it ended: cloned first when it has no clone, then its fix, naming
-  // its alert, with the choices to send as the click found them.
+  // its alert, or every alert of its row with a batch prompt, with the choices to send as
+  // the click found them.
   const openAll = () => {
     const sending = sent
 
@@ -307,7 +341,7 @@ export default function FixDialog({
                 repo: fix.repo,
                 cloned: target.clone.cloned,
                 dir: target.clone.dir,
-                request: (dir: string) => repoLaunchRequest(fix.repo, dir, promptId, sending, fix.key),
+                request: (dir: string) => request(fix, dir, promptId, sending),
               },
             ]
       }),
@@ -315,18 +349,15 @@ export default function FixDialog({
   }
 
   // subject is the lead repository's launch, as the launch options plan it: trusted, in a
-  // worktree of its own, naming its alert.
+  // worktree of its own, naming its alert, or every alert of its row with a batch prompt.
   const subject: LaunchSubject | null =
     lead === undefined || leadTarget === undefined
       ? null
       : {
           kind: '',
           trusted: true,
-          key: JSON.stringify([lead.repo, leadTarget.clone.dir, lead.key]),
-          preview: (c) =>
-            previewRepoLaunch(
-              repoLaunchRequest(lead.repo, leadTarget.clone.dir, c.promptId, { ...c, profile: '' }, lead.key),
-            ),
+          key: JSON.stringify([lead.repo, leadTarget.clone.dir, lead.key, batch]),
+          preview: (c) => previewRepoLaunch(request(lead, leadTarget.clone.dir, c.promptId, { ...c, profile: '' })),
         }
 
   const held = heldCount(rows)
@@ -360,6 +391,7 @@ export default function FixDialog({
             locked={secret || running || !retryable(launches.get(fix.repo))}
             cloneWhere={cloneWhere}
             launch={launches.get(fix.repo)}
+            batchOnly={batchOnly(fix)}
             onChange={(on) => {
               ticks.set([fix.repo], on)
             }}

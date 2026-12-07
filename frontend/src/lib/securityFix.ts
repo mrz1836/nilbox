@@ -201,20 +201,55 @@ export function fixCard(view: SecurityView, key: string): SecurityCard | null {
   return { ...base, rows }
 }
 
-// fixPrompts are the prompts the Fix dialog offers a card of kind: the prompts for security
-// alerts that cover it and fix one alert, never a batch prompt, which fixes many at once
-// (Prompt.batch), a reply, or a prompt for items or repositories (which promptApplies alone
-// would offer), the kind's default first, then the library's order.
+// fixPrompts are the prompts the Fix dialog offers a card of kind, never a reply, or a
+// prompt for items or repositories (which promptApplies alone would offer): first the batch
+// prompts that cover it (Prompt.batch), in the library's order, so each repository's launch
+// takes every alert of its row, its whole bump there, in one session (the batch path); then
+// the prompts that fix one alert at a time, the kind's default first. A leaked secret is
+// never batched: its card is offered the prompts for one alert alone.
 export function fixPrompts(
   library: readonly Prompt[],
   card: Pick<SecurityCard, 'kind'>,
   defaults: AlertDefaults,
 ): Prompt[] {
-  const covering = library.filter((p) => !p.batch && coversAlert(p, card.kind))
+  const covering = library.filter((p) => coversAlert(p, card.kind))
+  const batches = card.kind === 'secret-scanning' ? [] : covering.filter((p) => p.batch)
+  const single = covering.filter((p) => !p.batch)
   const id = defaults[alertKindInfo[card.kind].field]
-  const preferred = covering.find((p) => p.id === id)
+  const preferred = single.find((p) => p.id === id)
 
-  return preferred === undefined ? covering : [preferred, ...covering.filter((p) => p !== preferred)]
+  return [...batches, ...(preferred === undefined ? single : [preferred, ...single.filter((p) => p !== preferred)])]
+}
+
+// batchable reports a row a batch prompt's launch may take, as Go's batch takes a unit
+// (toDo): to do, Dependabot couldn't, or a clone that may already be fixed. Anything else is
+// already under way, or set aside, which a batch leaves out; a prompt for one alert fixes
+// it again.
+export function batchable(row: Pick<SecurityRow, 'state'>): boolean {
+  return row.state === 'todo' || row.state === 'dependabot-failed' || row.state === 'maybe-fixed'
+}
+
+// batchHeld is why a row a batch can't take is held while the prompt chosen is a batch
+// prompt.
+export const batchHeld =
+  'A prompt for many alerts fixes only what’s still to do: choose one for a single alert to fix it again'
+
+// rowAlerts are the keys a batch of row names (RepoLaunchRequest.alerts): its alerts', and
+// what its clone raises beside them (its raised), or, for a row the clones alone raise, its
+// own; Go takes the fix units that hold them, each whole, so the session clears every
+// advisory of the row's bump there.
+export function rowAlerts(row: Pick<SecurityRow, 'alerts' | 'raised' | 'blast'>): string[] {
+  const keys = row.alerts.map((a) => a.key)
+
+  if (row.raised !== null) {
+    keys.push(row.raised.key)
+  }
+
+  if (keys.length === 0 && row.blast !== null) {
+    keys.push(row.blast.key)
+  }
+
+  return keys
 }
 
 // fixName is the nickname of the prompt the Fix dialog opens a card of kind on, fixPrompts'

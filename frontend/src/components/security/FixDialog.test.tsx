@@ -45,6 +45,15 @@ const removeSecret = prompt({
   appliesTo: 'alert',
   alertKinds: ['secret-scanning'],
 })
+// fixMany is a prompt that fixes many alerts at once, as the Fix repository alerts starter
+// does: a library holding it takes the batch path.
+const fixMany = prompt({
+  id: 50,
+  nickname: 'Fix repo alerts',
+  appliesTo: 'alert',
+  alertKinds: ['dependabot', 'code-scanning'],
+  batch: true,
+})
 const library: Prompt[] = [
   prompt({ id: 21, nickname: 'Upgrade deps', appliesTo: 'repo' }),
   prompt({ id: 1, nickname: 'Review', appliesTo: 'pr' }),
@@ -127,10 +136,10 @@ function secretCard(validity: 'active' | 'inactive' | 'unknown', provider = 'Git
   )
 }
 
-// open renders the dialog on card, its Fix… on first, the library holding the prompts. Its
-// host unmounts it once it closes, as the Security tab does.
-function open(card: SecurityCard, first = 'acme-org/example-repo') {
-  platform.listPrompts.mockResolvedValue(library)
+// open renders the dialog on card, its Fix… on first, the library holding prompts (those
+// above unless given). Its host unmounts it once it closes, as the Security tab does.
+function open(card: SecurityCard, first = 'acme-org/example-repo', prompts: Prompt[] = library) {
+  platform.listPrompts.mockResolvedValue(prompts)
   platform.getDefaultPrompts.mockResolvedValue({ ...defaultPrompts(), alerts: alertDefaults({ dependabot: 32 }) })
   const onReport = vi.fn()
   let unmount: () => void = () => undefined
@@ -979,6 +988,114 @@ describe('FixDialog', () => {
       expect(platform.launchRepo).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ repo: 'acme-org/web', alert: 'secret-scanning:acme-org/web#2', promptId: 34 }),
       )
+    })
+
+    it('never offers a prompt that fixes many alerts at once', async () => {
+      const { dialog } = open(secretCard('active'), 'acme-org/web', [...library, fixMany])
+
+      const select = await within(dialog).findByRole('combobox', { name: 'Prompt' })
+      expect(
+        within(select)
+          .getAllByRole('option')
+          .map((o) => o.textContent),
+      ).toEqual(['Remove leaked secret'])
+    })
+  })
+
+  describe('with a prompt for many alerts, the batch path', () => {
+    // openBatch renders the dialog on card with the batch prompt in the library.
+    function openBatch(card: SecurityCard, first = 'acme-org/example-repo') {
+      return open(card, first, [...library, fixMany])
+    }
+
+    it('offers it first, and launches each repository with every alert of its row in one session', async () => {
+      platform.launchRepo.mockResolvedValue(started())
+      const raised = blastRow({ name: 'example-repo' }).blast
+      const card = securityCard({
+        repos: 2,
+        rows: [
+          securityRow(
+            {
+              name: 'example-repo',
+              raised: raised === null ? null : { ...raised, key: 'dependabot:acme-org/example-repo@GHSA-r' },
+            },
+            [
+              securityAlert({ key: 'dependabot:acme-org/example-repo#7' }),
+              securityAlert({ key: 'dependabot:acme-org/example-repo#8', number: 8 }),
+            ],
+          ),
+          blastRow(),
+        ],
+      })
+      const { dialog, onClose } = openBatch(card)
+
+      const select = await within(dialog).findByRole('combobox', { name: 'Prompt' })
+      expect(
+        within(select)
+          .getAllByRole('option')
+          .map((o) => o.textContent),
+      ).toEqual(['Fix repo alerts', 'Fix carefully', 'Fix security alert'])
+      expect(select).toHaveValue('50')
+
+      await userEvent.click(await openButton(dialog, 'Open 2 in Claude'))
+
+      await waitFor(() => {
+        expect(onClose).toHaveBeenCalledOnce()
+      })
+      expect(platform.launchRepo.mock.calls.map(([req]) => [req.repo, req.alert, req.alerts, req.promptId])).toEqual([
+        [
+          'acme-org/example-repo',
+          '',
+          [
+            'dependabot:acme-org/example-repo#7',
+            'dependabot:acme-org/example-repo#8',
+            'dependabot:acme-org/example-repo@GHSA-r',
+          ],
+          50,
+        ],
+        ['acme-org/billing', '', ['dependabot:acme-org/billing@GHSA-2c6m-9xrv-q8fj'], 50],
+      ])
+    })
+
+    it('holds a row already under way or set aside, until a prompt for one alert is chosen', async () => {
+      const { dialog } = openBatch(
+        advisory([
+          row('example-repo', 'todo'),
+          pulled('fix-repo', 'fix-open', 123, 'fix'),
+          row('quiet-repo', 'snoozed'),
+        ]),
+      )
+
+      expect(await within(dialog).findByRole('combobox', { name: 'Prompt' })).toHaveValue('50')
+      await waitFor(() => {
+        expect(box(dialog, 'fix-repo')).toBeDisabled()
+      })
+      expect(box(dialog, 'quiet-repo')).toBeDisabled()
+      expect(
+        within(dialog).getAllByText(
+          'Not ticked: A prompt for many alerts fixes only what’s still to do: choose one for a single alert to fix it again.',
+        ),
+      ).toHaveLength(2)
+      expect(await openButton(dialog, 'Open 1 in Claude')).toBeEnabled()
+
+      await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Prompt' }), 'Fix carefully')
+
+      await waitFor(() => {
+        expect(box(dialog, 'fix-repo')).toBeEnabled()
+      })
+      expect(box(dialog, 'quiet-repo')).toBeEnabled()
+    })
+
+    it('previews the lead repository’s launch with every alert of its row', async () => {
+      const { dialog } = openBatch(advisory([row('example-repo', 'todo')]))
+
+      await userEvent.click(await within(dialog).findByRole('button', { name: /Preview acme-org\/example-repo/ }))
+
+      await waitFor(() => {
+        expect(platform.previewRepoLaunch).toHaveBeenLastCalledWith(
+          expect.objectContaining({ promptId: 50, alert: '', alerts: ['dependabot:acme-org/example-repo#7'] }),
+        )
+      })
     })
   })
 })
