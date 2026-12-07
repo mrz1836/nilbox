@@ -139,8 +139,8 @@ export const BatchStage = {
 
     /**
      * BatchStopped is no session of it at work (idle, failed, or ended) and no pull request
-     * of it open or merged known: what it left undone is given back once its last words are
-     * read.
+     * of it open or merged known: what it left undone is given back once every session of it
+     * ended and its last words were read, or once its session is no longer found.
      */
     BatchStopped: "stopped",
 
