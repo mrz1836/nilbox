@@ -54,8 +54,9 @@ session works on (`Fixing`), the numbers of the pull requests open about them (`
 once, every one open about a unit), whether one counts toward the badge's mark (`Asks`: it
 asks, and is neither low nor only on development dependencies, `marks`, the rule a row and the
 menu bar keep), its oldest and newest alerts' times, the sessions of
-the fixes launched for its alerts (as a row's), `Batch`, what the newest batch that took any of
-its units on did of them, as a row's (`RowBatch`: done of total, and each unit given back with
+the fixes launched for its alerts (as a row's), `Batch`, what the batch it follows, the one
+still under way of those that took any of its units on, did of them, as a row's (`RowBatch`:
+done of total, and each unit given back with
 why, [how far a batch has got](claims.md#how-far-a-batch-has-got)), `Next`, the next pass the
 repository offers on its Open card (`View.Passes`' own, [passes](claims.md#passes)), and its
 own triage's times where that puts it.
@@ -98,7 +99,7 @@ with the clone rows of that module there, or one tool's rule) is that unit witho
 alerts or weighing them again. Each row lists its units (`Row.Units`, `RowUnit`: each one's
 alerts by severity, its worst, its state, whether it is development-only, the pull requests
 open about it, which of the row's alerts and clone advisories it holds, by number and by
-GHSA ID, and `DoneIn`, `ReleasedBy`, and `Reason`, as on its `UnitSummary`), so the window
+GHSA ID, and `ClaimedBy`, `DoneIn`, `ReleasedBy`, and `Reason`, as on its `UnitSummary`), so the window
 counts every posture number again under its filter in the fix lens too, narrows a row to the
 units a filter keeps, as this lens keeps them, and both lenses say the same of what a batch
 did. A unit is held light (`placedUnit`): the posture counts the Open list's as they come

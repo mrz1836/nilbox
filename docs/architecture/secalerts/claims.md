@@ -207,13 +207,17 @@ So launched is
 pull request open is `pull-open` with every unit done, and ended with some unticked has them in
 `Released`.
 
-A card's row carries what the newest batch, by when it launched, that took on any of its alerts
-did of the units among them (`Row.Batch`, `RowBatch`: `Task`, `Units`, `Done`, `Released`; null
-for none), and a unit what the newest such batch did of it once none claims it in force
-(`DoneIn`, the batch whose session
-ticked it, which no other batch takes on while that one is followed: "The batch … already did
-it."; or `ReleasedBy` and `Reason`, the batch that gave it back and why, the unit to do again);
-`UnitSummary` carries the same three.
+A card's row, and a repository's card, carry what the batch they follow did of the units among
+their alerts (`Row.Batch`, `RepoCard.Batch`, `RowBatch`: `Task`, `Units`, `Done`, `Released`;
+null for none): of the batches that took any of them on, the one still under way there, by its
+stage (needing the user, then working, then its pull request open or stopped, then merged), the
+newest within each; one that gave back all it took on there, or resolved, after
+(`followRank`). So a batch at work is followed though a newer one took what it gave back. A
+unit carries the batch that claims it in force (`ClaimedBy`), else what the newest batch that
+took it on did of it (`DoneIn`, the batch whose session ticked it, which no other batch takes
+on while that one is followed: "The batch … already did it."; or `ReleasedBy` and `Reason`, the
+batch that gave it back and why, the unit to do again); `UnitSummary` and `RowUnit` carry the
+same four, so a row of units two batches hold says which holds which.
 
 ## Passes
 
@@ -290,5 +294,7 @@ works; a merge seen only through the inbox named by its number; and the offer ba
 that never opened a pull request gave back what it held. `batchrules_test.go` unticks a line in
 a later list and gives back a unit done earlier that the last list leaves, reads a list through
 headings and notes, gives back what a batch with no pull request did once its repository was
-read since (said for a day), refuses a unit done in a session to another launch, and takes the
-batch launched last as the newest whatever its branch's name.
+read since (said for a day), refuses a unit done in a session to another launch, takes the
+batch launched last as the newest whatever its branch's name, and has a repository's card and
+its rows follow the batch still under way though a newer one took what it gave back, each unit
+naming the batch that claims it.

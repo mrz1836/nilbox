@@ -14,11 +14,15 @@ it gave back and why, its session, and its pull request), what it did on a card 
 
 ## A repository's card
 
-`SecurityView` hands each repository's card the batch it follows (`batchOf`: the one its
-newest batch, `RepoCard.batch.task`, names among the view's batches, by repository and task)
-and the window's sessions the card names (`repoSessionsById`). `followOf` words it while the
-batch still holds some of the card's fixes (claimed, or done in its session), or gave some back
-and hasn't merged; in the Open list alone. Each moment of the plan's Following it:
+`SecurityView` hands each repository's card the batch it follows (`batchOf`: the one
+`RepoCard.batch.task` names among the view's batches, by repository and task, which Go picks
+as the batch still under way there, by its stage, then the newest, so a batch at work is
+followed though a newer one took what it gave back), the window's sessions the card names
+(`repoSessionsById`), and the card as Go sent it (`whole`): following is about the session,
+not the filter, so a filter that hides the batch's fixes leaves the card following it, and
+narrows only the fix lines shown. `followOf` words it while the batch still holds some of the
+card's fixes (claimed, or done in its session), or gave some back and hasn't merged; in the
+Open list alone. Each moment of the plan's Following it:
 
 | Moment | The card |
 |---|---|
@@ -31,7 +35,9 @@ and hasn't merged; in the Open list alone. Each moment of the plan's Following i
 | Cleared | Once the merged fixes left the card, it reads as any other again |
 
 A batch stopped with nothing given back yet (its session idle, or ended before its last words
-were read) reads "3 of 7 done", and "Claude’s session holds the rest until it ends". The edge
+were read) reads "3 of 7 done", and "Claude’s session holds the rest until it ends". One whose
+pull request closed without merging reads "PR #9 closed without merging" and "7 of 7 done"
+(and what came back), on the user's edge, whatever it gave back. The edge
 follows the batch (an agent's, amber, the accent, or grey) where Go's edge would say what the
 card's other fixes want, since the card is the session's until GitHub closes what it fixed.
 
@@ -41,9 +47,10 @@ in the unfolded card says the batch that claims it or did it ("batch sec-example
 in quotes (`unitReason`). While the card is folded, the fixes given back show under it
 (`GivenBack`), so none goes back silently.
 
-**The live pill.** The agent's slot is the batch's session as the inbox's own pill
-(`card/AgentSlot`, the session found by its ID in the window's list, else made from what Go said
-of it, `sessionsFor`), which opens its sessions and shows its terminal, with the batch's ticks
+**The live pill.** The agent's slot is the batch's own session, never another fix's on the
+repository, as the inbox's own pill (`card/AgentSlot`, the session found by its ID in the
+window's list, else made from what Go said of it, `sessionsFor`), which opens its sessions and
+shows its terminal, with the batch's ticks
 as the split's last part (`BatchTicks`: "3 of 7" and a tick per fix, done in the batch's tone,
 given back in amber, still to do faint; a bar of runs past ten). While the session waits on the
 user, the slot holds the ticks alone, as an inbox card's holds its ▾ then. With no session to
@@ -60,10 +67,13 @@ N in one session….
 
 ## A row by fix
 
-A row of the fix lens a batch holds (`rowFollow`: Fixing, with `Row.batch` holding something
-it kept) reads **Fixing** and "in example-api’s session", with how many of what the batch took
-on there its session ticked ("1 of 2 done"), and **Done in session** once it did them all, on
-the row's tag, or in the story of a card of one row. Its pull request open reads as any fix's
+A row of the fix lens is worded fix by fix (`rowFollow`, from each `RowUnit`'s `claimedBy` and
+`doneIn`): while it is Fixing and a batch holds some of its fixes, it reads "in example-api’s
+session", "in 2 of example-api’s sessions" when two batches hold them, or "1 of 2 fixes in
+example-api’s session" beside a fix no batch holds (a fix of its own), with how many of those
+held their sessions ticked ("1 of 2 done"); and **Done in session** only once every fix of the
+row is done in a batch's session, on the row's tag, or in the story of a card of one row. Its
+pull request open reads as any fix's
 ("PR open", "#215 · checks running"), and merged, as any merge GitHub closes the alert after.
 A row whose fix the batch gave back reads To do again, the agent's reason after where its
 alert is (`givenBackReason`). The fix lens's Fix… leaves a row a batch holds out, as Go plans
@@ -81,12 +91,15 @@ to that (`tick`).
 `RepoCard.test.tsx` draws each moment of the table on example-api's card (launched, working,
 needs approval and needs an answer, ended with its pull request open, some given back with
 their reasons, merged with which service closes what, the next pass offered through the tab's
-fix or said alone, and cleared), and none outside the Open list; `SecurityCard.test.tsx` each
-moment on a row by fix (launched, ticking, Done in session on a row and on a card of one row,
-needs approval, its pull request open, given back with the reason, merged, and cleared), and
-nothing of a batch on a row a fix of its own is on; `lib/securityFollow.test.ts` the batch a
-card follows, the ticks, a batch stopped or given back whole, a pull request closed unmerged,
-and a row's words; `SecurityView.test.tsx` a
-card following the batch of the view, its session from the window's list;
+fix or said alone, and cleared), a pull request closed without merging, the batch's own
+session as the pill beside another's, and none outside the Open list; `SecurityCard.test.tsx`
+each moment on a row by fix (launched, ticking, Done in session on a row and on a card of one
+row, needs approval, its pull request open, given back with the reason, merged, and cleared),
+a row two batches hold and one beside a fix of its own, and nothing of a batch on a row a fix
+of its own is on; `lib/securityFollow.test.ts` the batch a card follows, the ticks, a batch
+stopped or given back whole, a pull request closed without merging, and a row's words fix by
+fix; `SecurityView.test.tsx` a card following the batch of the view, its session from the
+window's list, and one waiting for approval under `is:todo`; Go's `batchrules_test.go` the
+batch still under way followed though a newer one took what it gave back;
 `lib/securityShare.test.ts` and `lib/securitySessions.test.ts` a batch and a card's sessions
 kept while unchanged; and the render profile a tick rendering one card.
