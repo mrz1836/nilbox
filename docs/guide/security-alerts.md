@@ -158,7 +158,10 @@ Alerts are grouped by what fixes them:
   in npm and a pip package of the same name are two cards) on every repository, one bump. Its
   title is the package and the version that clears every advisory of it (*lodash → 4.17.21*, *→
   at least 1.2.0 and 1.0.post1* where versions don't compare, or *no fixed version yet*); its
-  line its ecosystem and what it holds (*npm · 6 advisories · 24 alerts*); its 🛡 chip its one
+  line its ecosystem and what it holds (*npm · 6 advisories · 1 with no fix yet · 24 alerts*);
+  a filter that keeps some of its rows bumps to what those need. A pull request or a fix covers
+  a repository's row only once it clears every alert there; one that clears some is listed in
+  its drawer while the row stays to do. Its 🛡 chip its one
   advisory's GHSA ID, or how many it holds (*6 advisories · critical*), which opens the worst
   advisory on GitHub. Each repository's row holds every manifest there, and **Show details**
   lists each advisory: its GHSA ID (which opens it on GitHub), its severity, its summary and the
@@ -292,9 +295,11 @@ other clones for each of its advisories, from their own git alone, asking GitHub
 advisory's full list of affected versions, once (and again on **Check now**): a clone whose
 `go.mod`, at origin's default branch as the clone last fetched it, requires the module at a
 version an advisory covers gets a row of its own though GitHub shows no alert there, one row
-for every advisory it is below (a repository with an alert of the package has its alerts' row
-alone). Whether that row asks anything turns on whether the clone is at the commit GitHub has
-for the default branch:
+for every advisory it is below, on the card of the module it requires, and **Fix…** bumps it to
+the furthest fix it needs. A repository with an alert of the package keeps its alerts' row,
+whose drawer says what the clone raises beside them (never counted as an alert), and whose bump
+reaches that too. Whether a row of its own asks anything turns on whether the clone is at the
+commit GitHub has for the default branch:
 
 | The clone requires a covered version, and… | The row says | Asks |
 |---|---|---|
