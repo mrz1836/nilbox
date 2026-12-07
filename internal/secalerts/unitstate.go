@@ -87,16 +87,10 @@ func (p placing) weigh(kind Kind, alerts []shownAlert, radii []unitRadius) weigh
 		facts = noFacts(p.now)
 	}
 
-	return facts.weighNew(kind, alerts, radii)
-}
-
-// weighNew is weigh's weighing, by f, of alerts of kind and radii, the clone rows that join
-// them.
-func (f *rowFacts) weighNew(kind Kind, alerts []shownAlert, radii []unitRadius) weighed {
 	all, maybe := weighedAlerts(alerts, radii)
 	w := weighed{all: all}
-	w.pulls = f.relatedPulls(w.all)
-	w.contexts = f.workContexts(w.all, w.pulls)
+	w.pulls = facts.relatedPulls(w.all)
+	w.contexts = facts.workContexts(w.all, w.pulls)
 
 	if maybe {
 		w.contexts = append(w.contexts, Context{State: RowMaybeFixed})
@@ -106,7 +100,7 @@ func (f *rowFacts) weighNew(kind Kind, alerts []shownAlert, radii []unitRadius) 
 		return slices.Index(RowStates(), a.State) - slices.Index(RowStates(), b.State)
 	})
 
-	f.relateByCard(w.all, w.pulls)
+	facts.relateByCard(w.all, w.pulls)
 
 	// Each context of a part alone relates to it, so it covers it: the parts, and what
 	// relates to each, are read only for a row of several with something to weigh, which
@@ -118,7 +112,7 @@ func (f *rowFacts) weighNew(kind Kind, alerts []shownAlert, radii []unitRadius) 
 		parts = partsOf(kind, w.all, radii)
 
 		for i := range parts {
-			parts[i].read(f, w.all)
+			parts[i].read(facts, w.all)
 		}
 	}
 
