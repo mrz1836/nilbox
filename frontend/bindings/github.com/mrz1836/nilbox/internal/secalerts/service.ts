@@ -77,6 +77,10 @@ export function OpenAlert(key: string): $CancellablePromise<$models.OpenAlert> {
  * prunes, leaves the status as the last whole sweep left it, and tells the window and the
  * notices what it found. It returns the view as the read left it, where a card whose
  * alerts all closed is gone; a card no longer shown, or the switch off, reads nothing.
+ *
+ * A repository's card (RepoCard.Key, repo:<owner>/<name>) is read again the same way, on
+ * its repository alone and for every kind: its Dependabot query, and its code scanning and
+ * secret scanning lists, each as a card of that kind reads them.
  */
 export function Refresh(key: string): $CancellablePromise<$models.View> {
     return $Call.ByID(197993403, key);
