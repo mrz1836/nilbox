@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 
 import { alertKindInfo } from '../../lib/alertPrompts'
-import { all, attempt } from '../../lib/call'
+import { all } from '../../lib/call'
 import { agentName as agentLabel } from '../../lib/launch'
 import { noChoices, repoLaunchRequest, type Choices } from '../../lib/launchChoices'
 import { alertWhere, blastWhere, contextLine, stateLabelOf } from '../../lib/security'
@@ -18,24 +18,16 @@ import {
   revokedFor,
   revokeLabel,
   revokeWhy,
-  stoppedReport,
-  type BatchOutcome,
   type FixRow,
 } from '../../lib/securityFix'
 import { useQuery } from '../../lib/useQuery'
 import {
-  cloneRepository,
-  focusSession,
   getDefaultPrompts,
-  launchRepo,
   listPrompts,
   listProfiles,
   previewRepoLaunch,
   resolveRepoLaunches,
   type AgentInfo,
-  type LaunchHold,
-  type LaunchResult,
-  type RepoLaunchRequest,
   type RepoTarget,
   type SecurityCard,
 } from '../../platform'
@@ -43,13 +35,12 @@ import { buttonClass, ErrorText, primaryButtonClass, quietButtonClass } from '..
 import { ErrorBanner } from '../ErrorBanner'
 import { AlertIcon, ShieldAlertIcon, TerminalIcon } from '../icons'
 import { LaunchFrame } from '../LaunchDialog'
-import { LaunchHoldDialog } from '../LaunchHoldDialog'
 import { LaunchFields, launchSectionTitle, PromptChoice } from '../LaunchMenu'
 import { LaunchPreviewSection, type LaunchSubject } from '../LaunchPreviewSection'
 import { Spinner } from '../Spinner'
 import type { ToastMessage } from '../Toast'
-import { useTicks } from '../worktrees/BranchChoices'
 import { StateTag } from './parts'
+import { launchWords, retryable, useLaunchQueue, type RowLaunch } from './useLaunchQueue'
 
 export interface FixDialogProps {
   // card is the card to fix, its repositories from every list (fixCard).
@@ -71,44 +62,6 @@ export interface FixDialogProps {
   onReport: (message: Omit<ToastMessage, 'id'>) => void
 }
 
-// RowLaunch is where one ticked repository's launch stands: waiting its turn, cloning,
-// starting, started, held back for a session running where it would start (with the
-// request to send again once the user confirms), or refused, in words.
-type RowLaunch =
-  | { kind: 'waiting' }
-  | { kind: 'cloning' }
-  | { kind: 'starting' }
-  | { kind: 'started'; result: LaunchResult }
-  | { kind: 'held'; hold: LaunchHold; request: RepoLaunchRequest }
-  | { kind: 'failed'; message: string }
-
-// retryable reports a repository the user may tick and open again after its launch: one
-// never launched, refused, held and not confirmed, or started with something to say, as a
-// fix the Security tab couldn't record. One started with nothing to say, or still on its
-// way, is done with here.
-function retryable(launch: RowLaunch | undefined): boolean {
-  return (
-    launch === undefined ||
-    launch.kind === 'failed' ||
-    launch.kind === 'held' ||
-    (launch.kind === 'started' && launch.result.notice !== '')
-  )
-}
-
-// outcomeOf is a settled launch of repo as the dialog's report sums it up.
-function outcomeOf(repo: string, launch: RowLaunch): BatchOutcome {
-  switch (launch.kind) {
-    case 'started':
-      return { repo, kind: 'started', message: launch.result.notice }
-    case 'held':
-      return { repo, kind: 'held', message: 'a session is already running where it would start' }
-    case 'failed':
-      return { repo, kind: 'failed', message: launch.message }
-    default:
-      return { repo, kind: 'failed', message: '' }
-  }
-}
-
 // targetProblem is why a repository's launch can't go ahead, as its target says, '' for
 // none: its launch can't resolve, or its clone can't be made where Clone it would make it.
 function targetProblem(target: RepoTarget | undefined): string {
@@ -128,27 +81,6 @@ function targetProblem(target: RepoTarget | undefined): string {
 // sentence ends words with a full stop, unless they end a sentence already, as Go's do.
 function sentence(words: string): string {
   return /[.!?]$/.test(words) ? words : `${words}.`
-}
-
-// launchWords say where a repository's launch stands, for its row.
-function launchWords(launch: RowLaunch, repo: string): { text: string; tone: string } {
-  switch (launch.kind) {
-    case 'waiting':
-      return { text: 'Waiting its turn…', tone: 'text-muted' }
-    case 'cloning':
-      return { text: `Cloning ${repo}…`, tone: 'text-muted' }
-    case 'starting':
-      return { text: 'Starting…', tone: 'text-muted' }
-    case 'started':
-      return {
-        text: `Started in ${launch.result.worktree}${launch.result.notice === '' ? '' : `. ${launch.result.notice}`}`,
-        tone: launch.result.notice === '' ? 'text-success' : 'text-warning',
-      }
-    case 'held':
-      return { text: 'Held: a session is already running where it would start.', tone: 'text-warning' }
-    case 'failed':
-      return { text: launch.message, tone: 'text-danger' }
-  }
 }
 
 interface FixRowItemProps {
@@ -249,8 +181,9 @@ function FixRowItem({ fix, card, target, checked, locked, cloneWhere, launch, on
 // first ticked repository's launch, and the button names the count and the agent: Open 3 in
 // Claude.
 //
-// Open launches each ticked repository one after another (LaunchRepo), each once the one
-// before it ended, cloning one not cloned first (CloneRepo), each naming its alert, in a
+// Open launches each ticked repository one after another (LaunchRepo), through the launch
+// queue a repository's own dialog shares (useLaunchQueue), each once the one before it
+// ended, cloning one not cloned first (CloneRepo), each naming its alert, in a
 // worktree of its own, recorded by Go as it starts so its row follows it whatever the dialog
 // does. A refusal (a busy clone, a failed clone, an archived repository) or a hold shows on
 // its row, and the others still start; a hold's Start beside it asks first, as the launch
@@ -276,31 +209,13 @@ export default function FixDialog({
   const id = useId()
   const secret = card.kind === 'secret-scanning'
   const [choices, setChoices] = useState<Choices>(() => ({ ...noChoices, promptId: chosenPrompt }))
-  const ticks = useTicks()
-  const [launches, setLaunches] = useState<ReadonlyMap<string, RowLaunch>>(() => new Map())
-  const [running, setRunning] = useState(false)
-  const [confirming, setConfirming] = useState<string | null>(null)
-  const [error, setError] = useState('')
+  // queue runs the launches (useLaunchQueue): its boxes, each repository's launch, a hold's
+  // confirmation, and the close that stops them after the one in flight.
+  const queue = useLaunchQueue({ agents, onClose, onReport })
+  const { ticks, launches, running, close } = queue
   const rows = fixRows(card.rows, first, card.package).slice(0, secret ? 1 : undefined)
   const firstAlert = rows[0]?.alert ?? undefined
   const [revoked, setRevoked] = useState(() => revokedFor(firstAlert?.validity ?? 'unknown'))
-  // stopped says the dialog closed, by Cancel, Escape, or its page hiding: the launches
-  // under way stop after the one in flight, and say what they did in the tab's toast.
-  const stopped = useRef(false)
-
-  useEffect(() => {
-    stopped.current = false
-
-    return () => {
-      stopped.current = true
-    }
-  }, [])
-
-  // close closes the dialog, stopping the launches under way after the one in flight.
-  const close = () => {
-    stopped.current = true
-    onClose()
-  }
   // promptFocus is where the prompt's focus stands: it takes the focus once it first shows,
   // and keeps it while it moves between the view that waits for each repository's launch
   // settings and the launch options, its new select taking the focus the old one had, until
@@ -373,7 +288,7 @@ export default function FixDialog({
   const agentIds = agentsOf(chosenTargets)
   const names = agentIds.map((a) => agentLabel(agents, a))
   const provider = providerOf(agents, agentIds[0] ?? resolved?.agent.id ?? '')
-  const launched = launches.size > 0 && !running
+  const launched = queue.launched
   const canOpen =
     !samples &&
     !running &&
@@ -387,137 +302,32 @@ export default function FixDialog({
   // on its own.
   const choose = (next: Choices) => {
     setChoices({ ...next, profile: '' })
-    setError('')
+    queue.setError('')
   }
 
-  const set = (repo: string, launch: RowLaunch) => {
-    setLaunches((was) => new Map(was).set(repo, launch))
-  }
-
-  // start sends one repository's launch request, and its row says how it went, which it
-  // returns. A fix that started with something to say, as one the Security tab couldn't
-  // record, is left unticked for the user to open again if they choose.
-  const start = async (repo: string, request: RepoLaunchRequest): Promise<RowLaunch> => {
-    set(repo, { kind: 'starting' })
-
-    const result = await attempt(launchRepo(request))
-    const outcome: RowLaunch = !result.ok
-      ? { kind: 'failed', message: result.error }
-      : result.data.hold === null
-        ? { kind: 'started', result: result.data }
-        : { kind: 'held', hold: result.data.hold, request }
-
-    if (outcome.kind === 'started' && outcome.result.notice !== '') {
-      ticks.set([repo], false)
-    }
-
-    set(repo, outcome)
-
-    return outcome
-  }
-
-  // launchOne launches one ticked repository: clones it first when it has no clone, then
-  // starts its fix, naming its alert, with the choices to send. Its row says how it went,
-  // which it returns; nothing stops the others.
-  const launchOne = async (fix: FixRow, target: RepoTarget, sending: Choices): Promise<RowLaunch> => {
-    let dir = target.clone.dir
-
-    if (!target.clone.cloned) {
-      set(fix.repo, { kind: 'cloning' })
-
-      const made = await attempt(cloneRepository(fix.repo))
-
-      if (!made.ok) {
-        const failed: RowLaunch = { kind: 'failed', message: made.error }
-
-        set(fix.repo, failed)
-
-        return failed
-      }
-
-      dir = made.data.dir
-    }
-
-    return start(fix.repo, repoLaunchRequest(fix.repo, dir, promptId, sending, fix.key))
-  }
-
-  // openAll launches every ticked repository, one after another, each once the one before
-  // it ended. Closing the dialog stops them after the one in flight, the rest left to do,
-  // and the tab's toast says what started and what didn't. With all of them run, the
-  // dialog closes when each started with nothing to say, and otherwise stays to say how
-  // each went, its refused and held ones ready to open again.
-  const openAll = async () => {
-    const queue = chosen.flatMap((fix) => {
-      const target = targetOf(fix.repo)
-
-      return target === undefined ? [] : [{ fix, target }]
-    })
+  // openAll launches every ticked repository through the queue, one after another, each
+  // once the one before it ended: cloned first when it has no clone, then its fix, naming
+  // its alert, with the choices to send as the click found them.
+  const openAll = () => {
     const sending = sent
 
-    setRunning(true)
-    setError('')
-    setLaunches((was) => {
-      const next = new Map(was)
+    return queue.openAll(
+      chosen.flatMap((fix) => {
+        const target = targetOf(fix.repo)
 
-      for (const { fix } of queue) {
-        next.set(fix.repo, { kind: 'waiting' })
-      }
-
-      return next
-    })
-
-    const outcomes: BatchOutcome[] = []
-
-    for (const { fix, target } of queue) {
-      if (stopped.current) {
-        break
-      }
-
-      outcomes.push(outcomeOf(fix.repo, await launchOne(fix, target, sending)))
-    }
-
-    if (stopped.current) {
-      onReport(
-        stoppedReport(
-          outcomes,
-          queue.slice(outcomes.length).map(({ fix }) => fix.repo),
-        ),
-      )
-
-      return
-    }
-
-    setRunning(false)
-
-    if (outcomes.every((o) => o.kind === 'started' && o.message === '')) {
-      onClose()
-    }
-  }
-
-  // confirm sends a held repository's request again, beside the session the user
-  // confirmed, as the launch menu confirms a hold.
-  const confirm = async (repo: string) => {
-    const launch = launches.get(repo)
-
-    setConfirming(null)
-
-    if (launch?.kind !== 'held') {
-      return
-    }
-
-    setRunning(true)
-    await start(repo, { ...launch.request, alongside: launch.hold.key })
-    setRunning(false)
-  }
-
-  const show = async (sessionId: string) => {
-    setConfirming(null)
-
-    const shown = await attempt(focusSession(sessionId))
-
-    if (!shown.ok) {
-      setError(shown.error)
-    }
+        return target === undefined
+          ? []
+          : [
+              {
+                key: fix.repo,
+                repo: fix.repo,
+                cloned: target.clone.cloned,
+                dir: target.clone.dir,
+                request: (dir: string) => repoLaunchRequest(fix.repo, dir, promptId, sending, fix.key),
+              },
+            ]
+      }),
+    )
   }
 
   // subject is the lead repository's launch, as the launch options plan it: trusted, in a
@@ -570,7 +380,7 @@ export default function FixDialog({
               ticks.set([fix.repo], on)
             }}
             onConfirm={() => {
-              setConfirming(fix.repo)
+              queue.confirmHold(fix.repo)
             }}
           />
         ))}
@@ -678,8 +488,6 @@ export default function FixDialog({
     )
   }
 
-  const confirmingLaunch = confirming === null ? undefined : launches.get(confirming)
-
   return (
     <LaunchFrame
       id={id}
@@ -734,7 +542,7 @@ export default function FixDialog({
               Sample alerts, on sample repositories: this shows what a fix offers, and launches nothing.
             </p>
           )}
-          <ErrorText error={error} />
+          <ErrorText error={queue.error} />
           {running && (
             <p className="text-xs text-muted">
               Closing stops the launches after the one under way; the rest stay to do.
@@ -761,23 +569,7 @@ export default function FixDialog({
           </div>
         </div>
       </div>
-      {confirming !== null && confirmingLaunch?.kind === 'held' && (
-        <LaunchHoldDialog
-          hold={confirmingLaunch.hold}
-          agentName={names[0] ?? ''}
-          agents={agents}
-          item={{ repo: confirming, number: 0 }}
-          onCancel={() => {
-            setConfirming(null)
-          }}
-          onConfirm={() => {
-            void confirm(confirming)
-          }}
-          onShow={(sessionId) => {
-            void show(sessionId)
-          }}
-        />
-      )}
+      {queue.hold(names[0] ?? '')}
     </LaunchFrame>
   )
 }
