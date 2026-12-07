@@ -201,6 +201,8 @@ type Step =
   | 'tick'
   | 'select'
   | 'selectTick'
+  | 'selectOff'
+  | 'filterRepos'
   | 'progress'
 
 // Bound is the most cards a step may render, through the compiler and as written.
@@ -236,6 +238,8 @@ const most: Readonly<Record<Step, Bound>> = {
   tick: { compiled: 0, plain: 0 }, // none
   select: { compiled: 0, plain: 0 }, // none
   selectTick: { compiled: 0, plain: 0 }, // none
+  selectOff: { compiled: 0, plain: 0 }, // none
+  filterRepos: { compiled: 0, plain: 0 }, // none
   progress: { compiled: 0, plain: 2 * firstPage }, // none
 }
 
@@ -243,7 +247,9 @@ const most: Readonly<Record<Step, Bound>> = {
 // shows them; the switch, the repositories' first page, each once, and none by fix (most);
 // unfolding the biggest repository, that card alone, its other cards keeping their props;
 // a batch's tick, the card that follows it alone; entering select mode, none (the list's
-// data-selecting shows the boxes); and ticking a card's box, that card alone.
+// data-selecting shows the boxes); ticking a card's box, that card alone, and leaving select
+// mode, the card ticked alone; and a keystroke in the filter by repository, the first page of
+// those that match, each once.
 const mostRepos: Readonly<Record<Step, Bound>> = {
   open: { compiled: 0, plain: 0 },
   more: { compiled: 0, plain: 0 },
@@ -261,6 +267,8 @@ const mostRepos: Readonly<Record<Step, Bound>> = {
   tick: { compiled: 1, plain: 2 * firstPage }, // the one whose batch ticked
   select: { compiled: 0, plain: 2 * firstPage }, // none
   selectTick: { compiled: 1, plain: 2 * firstPage }, // the one ticked
+  selectOff: { compiled: 1, plain: 2 * firstPage }, // the one ticked, unticked
+  filterRepos: { compiled: firstPage, plain: 2 * firstPage }, // the first page of those that match
   progress: { compiled: 0, plain: 2 * firstPage },
 }
 
@@ -883,6 +891,36 @@ describe('App rendering, the Security tab', () => {
 
     expect(selectTick.repoMounts).toBe(0)
 
+    // Leaving select mode: the list's root loses its mark, the bulk bar goes, and the card
+    // ticked, unticked, renders alone.
+    const selectOff = await measure(async () => {
+      await userEvent.click(found('button[data-select]'))
+      await waitFor(() => {
+        expect(found('section[aria-label="Security alerts"]')).not.toHaveAttribute('data-selecting')
+        expect(document.querySelector('[data-bulk-bar]')).toBeNull()
+      }, wait)
+    })
+
+    expect(selectOff.repoMounts).toBe(0)
+
+    // A keystroke in the toolbar's filter, by repository: the list it leaves drawn from its
+    // first page again, each repository that matches narrowed to its fixes that do.
+    const byRepo = must(filterRepos(sectionsOf(state.view, 'open'), keystroke), 'a filter by repository').matches
+    const filterRepoStep = await measure(async () => {
+      await userEvent.click(found('input[aria-label="Filter alerts"]'))
+      await userEvent.keyboard(keystroke)
+      await waitFor(() => {
+        expect(shownKeys()).toHaveLength(Math.min(byRepo, firstPage))
+      }, wait)
+    })
+
+    expect(byRepo).toBeGreaterThan(0)
+    expect(byRepo).toBeLessThan(repos.length)
+    await userEvent.click(found('button[aria-label="Clear the search"]'))
+    await waitFor(() => {
+      expect(shownKeys()).toHaveLength(Math.min(repos.length, firstPage))
+    }, wait)
+
     // A sweep's progress as it reads on, measured last: from the first progress heard, the
     // sweep's line counts its time every second, which would add its renders to every step
     // after it. The first starts the line, and the next is measured.
@@ -916,6 +954,8 @@ describe('App rendering, the Security tab', () => {
       tick,
       select,
       selectTick,
+      selectOff,
+      filterRepos: filterRepoStep,
       progress,
     }
 

@@ -81,8 +81,10 @@ the toolbar's count and suggestions in it, a card by fix from the menu bar shown
 alone (the lens kept unchanged, the tab opening in it again once left), a triage's answer during
 a visit, a repository's card by its key, and Also in keeping the fix lens, in Snoozed's own card
 there; `PromptsView.test.tsx` the preview's alerts in either lens; and the render profile the
-lens switch, mounting the repositories' first page and rendering no card by fix, the biggest
-repository unfolding, and a read that changed one repository, each that card alone.
+lens switch, mounting a screenful of the repositories first, then the rest of their first page,
+and rendering no card by fix, the biggest repository unfolding, and a read that changed one
+repository, each that card alone, and a keystroke in the filter by repository, the first page
+of those that match.
 
 [The posture strip](security-posture-strip.md): `lib/query.test.ts` a key's values read, and
 one added and taken out (`severity:a,b`, `-is:dev`, among words); `lib/securityPosture.test.ts`
