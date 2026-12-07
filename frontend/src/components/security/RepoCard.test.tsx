@@ -627,6 +627,37 @@ describe('RepoCardView, following a batch', () => {
     expect(ws).toHaveTextContent('Fixing')
   })
 
+  it('draws the ticks of a batch past ten as one bar of runs, each as long as its count', () => {
+    showFollowing(
+      following(units(3)),
+      securityBatch({
+        units: 23,
+        done: 12,
+        released: [
+          { key: 'a', tag: 22, reason: 'why' },
+          { key: 'b', tag: 23, reason: 'why' },
+        ],
+      }),
+    )
+
+    expect(ticks()).toHaveTextContent('12 of 23')
+    expect(tickMarks()).toEqual(['on', '', 'no'])
+    expect(
+      [...ticks().querySelectorAll<HTMLElement>('[data-tick]')].map((t) => t.style.flexGrow),
+      'each run as long as its count',
+    ).toEqual(['12', '9', '2'])
+  })
+
+  it('shows the session’s terminal from its pill, and says why it couldn’t under the card', async () => {
+    platform.focusSession.mockRejectedValueOnce(new Error('The terminal tab is gone'))
+    showFollowing(following(units(3)), securityBatch({ session }))
+
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show in terminal' }))
+
+    expect(platform.focusSession).toHaveBeenCalledExactlyOnceWith('batch-1')
+    expect(await within(cardOf()).findByText(/The terminal tab is gone/)).toBeInTheDocument()
+  })
+
   it('needs approval: amber and breathing, its primary showing the waiting session’s terminal', async () => {
     const asking = { ...session, needsYou: true }
     showFollowing(
