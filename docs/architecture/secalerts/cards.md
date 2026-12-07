@@ -134,13 +134,17 @@ nothing to bring back."), so the window never says it brought back what it didn'
 
 **From advisory cards to package cards.** `0130_security_package_cards` moved what was keyed by
 an advisory's card (`dependabot:<GHSA ID>`) to the card of each package its alerts, open or
-closed, are of, an advisory of two packages to both, keyed in SQL as `packageGroup` keys them:
-a package card whose advisory showing in Open (an alert open, no card triage of its own) had none
-has none; otherwise, where any was snoozed, it is snoozed until the earliest of their snoozes
-ends, a dismissal among them included; where each was dismissed, it is dismissed, since the
-earliest; and it holds every alert any of them held. So nothing showing is hidden, and nothing
-set aside comes back unless a source of it was showing. A key no stored alert is of any more is
-dropped, as the clean-up would drop it. A merge's cards moved the same way, each its package's
+closed, are of, an advisory of two packages to both, keyed in SQL as `packageGroup` keys them.
+Only a source still in force counts: a dismissal, or a snooze that hasn't ended (`julianday`
+reads the stored stamps, at any precision, against `julianday('now')`, the wall clock the app
+reads triage by). An ended snooze, or an advisory card with no triage, adds nothing and wipes
+nothing. A package card with a source in force holds every alert of the package any of them
+held; where any is snoozed, it is snoozed until the earliest of those snoozes ends, a dismissal
+among them included; where each is dismissed, it is dismissed, since the earliest. So nothing
+set aside comes back, and nothing showing is hidden: an alert none held shows, as a card's new
+alert does, and the clone rows of its advisory show with it (`radiusPlaces`) while a held
+advisory's stay held. A key no stored alert is of any more is dropped, as the clean-up would
+drop it. A merge's cards moved the same way, each its package's
 on the merge's repository (on any, for a row the clones alone raised), each once. An alert's own
 and a repository's triage are keyed as they were.
 

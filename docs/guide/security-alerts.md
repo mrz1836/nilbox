@@ -164,8 +164,8 @@ Alerts are grouped by what fixes them:
   lists each advisory: its GHSA ID (which opens it on GitHub), its severity, its summary and the
   version that fixes it, and how many alerts it raised. Each alert in a row's drawer names its
   advisory. Snoozes, dismissals, and links from before a card was a package moved to its
-  package's card: nothing you set aside comes back unless an advisory of the package was still
-  showing, and a notification from then still opens it.
+  package's card: nothing you set aside comes back, what was showing still shows, and a
+  notification from then still opens it.
 - **Code scanning, one card per tool and rule:** the rule's name, its tool and ID (on its 🛡
   chip, which opens its alert on GitHub, with the rule's help), and, on a card of one
   repository, the file and line the alert is at (*internal/auth/session.go:88*).
