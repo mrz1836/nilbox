@@ -375,21 +375,21 @@ func (s *Service) readViewSource(ctx context.Context, cfg securityprefs.Config) 
 func (s *Service) built(ctx context.Context) (*viewBuild, error) {
 	cfg, err := s.settings.Security(ctx)
 	if err != nil {
-		return s.emptyBuild(false), fmt.Errorf("read the Security tab's settings: %w", err)
+		return s.emptyBuild(false, viewPrefs{}), fmt.Errorf("read the Security tab's settings: %w", err)
 	}
 
 	if !cfg.Enabled {
-		return s.emptyBuild(false), nil
+		return s.emptyBuild(false, s.keptViewOrNone(ctx)), nil
 	}
 
 	src, err := s.readViewSource(ctx, cfg)
 	if err != nil {
-		return s.emptyBuild(true), err
+		return s.emptyBuild(true, viewPrefs{}), err
 	}
 
 	b, err := s.viewOf(ctx, src, s.readSessions(ctx), s.now())
 	if err != nil {
-		return s.emptyBuild(true), err
+		return s.emptyBuild(true, src.prefs), err
 	}
 
 	s.rememberRelated(b.related)
@@ -586,12 +586,13 @@ func (s *Service) newView(ctx context.Context, src *viewSource, sessions []Agent
 	}, nil
 }
 
-// emptyBuild is the build of an empty view, enabled or not, as a read while the switch is
-// off, or one that couldn't read, returns it. The caller holds s.swap.
-func (s *Service) emptyBuild(enabled bool) *viewBuild {
+// emptyBuild is the build of an empty view, enabled or not, in the order and the lens prefs
+// keeps, as a read while the switch is off, or one that couldn't read, returns it. The caller
+// holds s.swap.
+func (s *Service) emptyBuild(enabled bool, prefs viewPrefs) *viewBuild {
 	view := View{
-		Enabled: enabled, Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Lens: LensRepo, Order: SortLevel,
-		Shown: emptyShown(), Samples: s.sample,
+		Enabled: enabled, Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Lens: lensOf(prefs.Lens),
+		Order: orderOf(prefs.Order), Shown: emptyShown(), Samples: s.sample,
 	}
 	view.Version, _ = versionOf(view) // an empty view always encodes
 

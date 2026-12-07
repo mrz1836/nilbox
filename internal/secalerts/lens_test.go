@@ -97,7 +97,17 @@ func TestTheLensIsKeptWhileTheTabIsOff(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, view.Enabled)
 	assert.Equal(t, emptyShown(), view.Shown)
+	assert.Equal(t, LensRepo, view.Lens, "the empty view says the lens kept")
+
+	view, err = r.svc.SetLens(t.Context(), LensFix)
+	require.NoError(t, err)
+	assert.Equal(t, LensFix, view.Lens)
+
+	view, err = r.svc.SetSortOrder(t.Context(), SortOrg)
+	require.NoError(t, err)
+	assert.Equal(t, SortOrg, view.Order, "and the order kept")
+	assert.Equal(t, LensFix, r.cards(t).Lens)
 
 	r.settings.change(func(c *securityprefs.Config) { c.Enabled = true })
-	assert.Equal(t, LensRepo, r.cards(t).Lens)
+	assert.Equal(t, LensFix, r.cards(t).Lens)
 }

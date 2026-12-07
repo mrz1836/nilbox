@@ -279,6 +279,18 @@ func (s *Service) keptView(ctx context.Context) (viewPrefs, error) {
 	return viewPrefs{Order: order, Lens: lens}, nil
 }
 
+// keptViewOrNone is the tab's order and lens as kept, for a view with nothing to show (the
+// switch off): none, so the defaults, when they can't be read, which is logged, since the
+// empty view still reads.
+func (s *Service) keptViewOrNone(ctx context.Context) viewPrefs {
+	prefs, err := s.keptView(ctx)
+	if err != nil {
+		s.logger.WarnContext(ctx, "could not read the Security tab's order and lens", "error", err)
+	}
+
+	return prefs
+}
+
 // orderOf is the tab's order kept as value: Level when none is kept, or one this build
 // doesn't know.
 func orderOf(value string) SortOrder {
