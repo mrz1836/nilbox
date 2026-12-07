@@ -159,20 +159,29 @@ func unhandled(s RowState) bool {
 	return toDo(s) || s == RowSnoozed || s == RowDismissed
 }
 
-// batchDid is what the newest batch on g's repository, not resolved, that took on any of
-// what g clears did of it: the batch's task as done in (every one of those claims done), or
-// as gave back, with the first reason a claim of it holds; all "" for none, and for one that
-// still claims any in force (claimedBy).
+// batchDid is what the newest batch on g's repository, by when it launched, not resolved,
+// that took on any of what g clears did of it: the batch's task as done in (every one of
+// those claims done), or as gave back, with the first reason a claim of it holds; all "" for
+// none, and for one that still claims any in force (claimedBy).
 func (p placing) batchDid(g groupedUnit) (doneIn, releasedBy, reason string) {
 	if p.facts == nil {
 		return "", "", ""
 	}
 
-	for _, fix := range p.facts.fixesOn(g.unit.RepoKey) {
+	var (
+		newest fixRow
+		found  bool
+	)
+
+	for _, fix := range p.facts.batchesOn(g.unit.RepoKey) {
 		took := claimsOf(fix, g)
+		if len(took) == 0 || (found && !newer(fix, newest)) {
+			continue
+		}
+
+		newest, found = fix, true
 
 		switch {
-		case len(took) == 0:
 		case slices.ContainsFunc(took, fixClaim.inForce):
 			doneIn, releasedBy, reason = "", "", ""
 		case !slices.ContainsFunc(took, func(c fixClaim) bool { return c.released }):
@@ -273,6 +282,16 @@ func (c fixClaims) units() []string {
 // anyInForce reports whether any of c's claims is neither done nor released.
 func (c fixClaims) anyInForce() bool {
 	return slices.ContainsFunc(c.list, fixClaim.inForce)
+}
+
+// anyDone reports whether any of c's claims is done and not released, and anyHeld whether
+// any is not released, in force or done: what the batch still holds.
+func (c fixClaims) anyDone() bool {
+	return slices.ContainsFunc(c.list, func(claim fixClaim) bool { return claim.done && !claim.released })
+}
+
+func (c fixClaims) anyHeld() bool {
+	return slices.ContainsFunc(c.list, func(claim fixClaim) bool { return !claim.released })
 }
 
 // has reports whether c claims an alert of kind, released or not.

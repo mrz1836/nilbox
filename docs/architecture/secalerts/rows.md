@@ -59,9 +59,9 @@ components: `Sessions`, the sessions of its fixes, each in its fix's task worktr
 ended ones included (`rowSessions`), which the window finds by ID in its own list of the sessions
 (the one the inbox's cards follow) for its session tag and panel (a session that list lacks, as a
 sample's, is drawn from its `Dir`, `Prompt`, and `LaunchedAt`), so the tag rides along once the
-row falls through to its pull request, and `Pulls`, its related pull requests, each once with
-where it stands. Each card sums its rows' (`sumWork`: `Card.Sessions`, `Card.Pulls`), for its
-next move.
+row falls through to its pull request, `Pulls`, its related pull requests, each once with where
+it stands, and `Batch`, a batch's progress on it ([claims](claims.md)). Each card sums its rows'
+(`sumWork`: `Card.Sessions`, `Card.Pulls`), for its next move.
 
 ## Fixes launched
 
@@ -83,7 +83,8 @@ the same day once the morning's fix merged and its branch was deleted), so the n
 it, its pull request forgotten. It then tells the window the tab changed, so the row shows the
 fix's session at once. A record that fails is tried once more by the launcher, which then says
 in the launch's notice that the fix started unrecorded. A batch, many units in one session, is
-recorded with the alerts it claims, and is for those alone ([batches and their claims](claims.md)).
+recorded with the alerts it claims, and is for those alone; its checklist ticks its units, and
+what it left goes back with why once it ended ([batches and their claims](claims.md)).
 
 While [a source stands in](source.md), every open alert reads as a sample (`OpenAlert.Sample`), which
 the launcher refuses to fix ("Fix is off on sample alerts: their repositories are samples, not

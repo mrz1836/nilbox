@@ -151,7 +151,8 @@ Bound through `boundOptions`, each result's lists never nil (`internal/core/boun
 - `Cards(ctx) (View, error)`: `Version`, `Enabled`, its `Lens`, the cards by fix in `Open`,
   `Snoozed`, and `Dismissed` or, in the repository lens, the repositories' cards in `Shown`
   alone, its `Posture`, `Samples`, true while a source stands in (below) ([the lens,
-  repository cards, the posture, and the trend](lenses.md)), and `Batches` ([claims](claims.md)).
+  repository cards, the posture, and the trend](lenses.md)), `Batches`, and `Passes`
+  ([claims](claims.md)).
 - `CardsIfChanged(ctx, version) (CardsRead, error)`: the view's `Version` now, and its `View`
   only when that isn't `version`, null otherwise ([the view, built once per
   change](cards.md#the-view-built-once-per-change)).
@@ -187,6 +188,8 @@ Bound through `boundOptions`, each result's lists never nil (`internal/core/boun
   GitHub nothing. A fix of an alert is filled in from it: core's `launchAlerts` hands it to the
   launcher as a `prompts.Alert` (`promptAlert`), for a repository's launch with a prompt for
   security alerts and for the prompt editor's preview, so secalerts never imports the launcher.
+- `RepoFixPlan(ctx, name) (FixPlan, error)`: the Fix dialog's units ([units](units.md)), what a
+  batch did of each (`DoneIn`, `ReleasedBy`, `Reason`, as on `UnitSummary`), and its `Next` pass.
 
 The view's `Badge` and `Asking`, each card's `States` and `Asks`, and each row's `State`,
 `Context`, `Lines`, and `StillWaiting` are the rows' context ([what each row says](rows.md#what-each-row-says)); a row's `Lines` and a

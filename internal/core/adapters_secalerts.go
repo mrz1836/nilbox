@@ -14,6 +14,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/budget"
 	"github.com/mrz1836/nilbox/internal/clock"
 	"github.com/mrz1836/nilbox/internal/execpath"
+	"github.com/mrz1836/nilbox/internal/fixlist"
 	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/inbox"
 	"github.com/mrz1836/nilbox/internal/item"
@@ -332,11 +333,12 @@ func (s secalertsSessions) List(ctx context.Context) ([]secalerts.AgentSession, 
 	return agentSessions(snap, s.home), nil
 }
 
-// LastWords returns what the session with id last said, whole, however long, so a batch's
-// checklist at the start of a long message is read all the same; partial reports the
-// sessions' start of it, when the agent's files can't be read.
-func (s secalertsSessions) LastWords(ctx context.Context, id string) (string, bool, error) {
-	words, err := sessions.WholeWords(ctx, s.sessions, id)
+// Checklist returns the newest message the session with id wrote that shows a checklist
+// (fixlist.Marker alone on a line), whole, however long, so a batch's list is read though
+// the agent said more after it; else its last message, partial when only the sessions'
+// start of it could be read, as when the agent's files can't be.
+func (s secalertsSessions) Checklist(ctx context.Context, id string) (string, bool, error) {
+	words, err := sessions.WholeWordsHolding(ctx, s.sessions, id, fixlist.Marker)
 
 	return words.Text, words.Partial, err
 }

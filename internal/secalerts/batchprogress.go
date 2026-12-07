@@ -86,14 +86,23 @@ func tallyUnits(claims []fixClaim, all []string) unitTally {
 }
 
 // unitStands reports how the unit keyed key stands among claims: done when every claim of it
-// is done and none released, given back when one is released and not done.
+// is done and none released, given back when one is released, done or not.
 func unitStands(claims []fixClaim, key string) (done, released bool) {
 	of := func(c fixClaim) bool { return c.unitKey == key }
 
 	done = !slices.ContainsFunc(claims, func(c fixClaim) bool { return of(c) && (!c.done || c.released) })
-	released = slices.ContainsFunc(claims, func(c fixClaim) bool { return of(c) && c.released && !c.done })
+	released = slices.ContainsFunc(claims, func(c fixClaim) bool { return of(c) && c.released })
 
 	return done, released
+}
+
+// newer reports whether a, a fix, was launched after b, or with it and recorded after it.
+func newer(a, b fixRow) bool {
+	if !a.launchedAt.Equal(b.launchedAt) {
+		return a.launchedAt.After(b.launchedAt)
+	}
+
+	return a.id > b.id
 }
 
 // firstReason is the first reason any of claims of the unit keyed key (any, for "") holds,
@@ -132,19 +141,19 @@ func (f *rowFacts) batchProgress(fix fixRow) BatchProgress {
 }
 
 // batchStage is where a batch stands whose newest session is session (nil for none) and
-// whose pull request is pull (nil for none known): merged, its pull request merged; else
-// needing the user or working while that session works; else its pull request open; else
-// stopped.
+// whose pull request is pull (nil for none known): needing the user or working while that
+// session works, its pull request merged or not; else merged, its pull request merged; else
+// its pull request open; else stopped.
 func batchStage(session *AgentSession, pull *PullContext) BatchStage {
 	working := session != nil && session.Active
 
 	switch {
-	case pull != nil && pull.State == PullMerged:
-		return BatchMerged
 	case working && session.NeedsYou:
 		return BatchNeedsYou
 	case working:
 		return BatchWorking
+	case pull != nil && pull.State == PullMerged:
+		return BatchMerged
 	case pull != nil && pull.State == PullOpen:
 		return BatchPullOpen
 	default:
@@ -180,12 +189,27 @@ func (f *rowFacts) batchPull(fix fixRow) (PullContext, bool) {
 	return pull, true
 }
 
-// batchesFollowed is how far each batch among f's fixes has got, those on a repository in
-// on alone, by repository, then as they started; never nil.
+// batchesOn are the batches on the repository keyed key: those not resolved, then those
+// resolved within JustFixed that gave back something they took on (gaveBack).
+func (f *rowFacts) batchesOn(key string) []fixRow {
+	var out []fixRow
+
+	for _, fix := range append(slices.Clone(f.fixesOn(key)), f.gaveBack...) {
+		if fix.batch && fix.key() == key {
+			out = append(out, fix)
+		}
+	}
+
+	return out
+}
+
+// batchesFollowed is how far each batch among f's fixes has got, and each resolved within
+// JustFixed that gave back something it took on, so the reasons it gave stay said for that
+// day, those on a repository in on alone, by repository, then as they started; never nil.
 func (f *rowFacts) batchesFollowed(on map[string]bool) []BatchProgress {
 	out := []BatchProgress{}
 
-	for _, fix := range f.fixes {
+	for _, fix := range append(slices.Clone(f.fixes), f.gaveBack...) {
 		if fix.batch && on[fix.key()] {
 			out = append(out, f.batchProgress(fix))
 		}
@@ -217,10 +241,13 @@ func (f *rowFacts) rowBatch(alerts []shownAlert) *RowBatch {
 		return nil
 	}
 
-	var out *RowBatch
+	var (
+		out    *RowBatch
+		newest fixRow
+	)
 
-	for _, fix := range f.fixesOn(alerts[0].repoKey()) {
-		if !fix.batch {
+	for _, fix := range f.batchesOn(alerts[0].repoKey()) {
+		if !fix.batch || (out != nil && !newer(fix, newest)) {
 			continue
 		}
 
@@ -232,7 +259,7 @@ func (f *rowFacts) rowBatch(alerts []shownAlert) *RowBatch {
 		}
 
 		t := tallyUnits(claims, fix.claims.units())
-		out = &RowBatch{Task: taskOf(fix.branch), Units: t.units, Done: t.done, Released: t.released}
+		out, newest = &RowBatch{Task: taskOf(fix.branch), Units: t.units, Done: t.done, Released: t.released}, fix
 	}
 
 	return out

@@ -116,6 +116,89 @@ func TestTheNextPassIsOfferedOnceTheLastPassMergedWithUnitsStillToDo(t *testing.
 	assert.Nil(t, planOf(t, r, exampleAPI()).Next)
 }
 
+func TestNoPassIsOfferedWhileTheMergedBatchsSessionStillWorks(t *testing.T) {
+	t.Parallel()
+
+	r := followRig(t)
+
+	r.live.say("s-batch", checklist(lodashTicked, loggingDone, axiosTicked), false)
+	r.follow(t)
+	r.setPull(t, PullMerged)
+
+	v := r.freshView(t)
+	assert.Equal(t, BatchWorking, followedBatch(t, v).Stage, "its session at work comes before its merge")
+	assert.Empty(t, v.Passes, "no pass while it works, merged or not")
+
+	r.live.set(r.sessionNow(false, true))
+	v = r.freshView(t)
+	assert.Equal(t, BatchMerged, followedBatch(t, v).Stage)
+	assert.Len(t, v.Passes, 1, "once it ended")
+}
+
+func TestANextPassNamesAMergeTheAppSawOnlyThroughTheInbox(t *testing.T) {
+	t.Parallel()
+
+	r := followRig(t)
+
+	r.live.set(r.sessionNow(false, true))
+	r.live.say("s-batch", checklist(lodashTicked, loggingDone, axiosTicked), false)
+	r.follow(t)
+
+	// The sweep never read its pull request: the inbox holds it from its branch, and saw it
+	// merge.
+	r.items.set(InboxPull{ItemID: 7, Repo: exampleAPI(), Number: 216, Title: "Fix security alerts", Branch: batchBranch})
+	assert.Equal(t, BatchPullOpen, followedBatch(t, r.cards(t)).Stage, "the view relates it, from its branch")
+
+	_, err := r.svc.relatedMerges(t.Context(), []MergedPull{{Repo: exampleAPI(), Number: 216, At: r.clock.Now()}})
+	require.NoError(t, err)
+	require.Equal(t, []int{1}, testutil.Column[int](t, r.svc.db, `SELECT COUNT(*) FROM security_merges`))
+	require.Equal(t, []int{0}, testutil.Column[int](t, r.svc.db, `SELECT pr_number FROM security_fixes`))
+
+	v := r.freshView(t)
+	require.Len(t, v.Passes, 1)
+	assert.Equal(t, 216, v.Passes[0].Pull, "the number the inbox and the merge name")
+	assert.Equal(t, BatchMerged, followedBatch(t, v).Stage)
+}
+
+func TestPassesResumeOnceABatchThatNeverOpenedAPullRequestGaveBackWhatItHeld(t *testing.T) {
+	t.Parallel()
+
+	r := followRig(t)
+
+	// Pass 1 merged.
+	r.live.set(r.sessionNow(false, true))
+	r.live.say("s-batch", checklist(lodashTicked, loggingDone, axiosTicked), false)
+	r.follow(t)
+	r.setPull(t, PullMerged)
+	require.Len(t, r.freshView(t).Passes, 1)
+
+	// Pass 2 starts, does one unit, and ends with no pull request: under way, no offer.
+	r.clock.Advance(time.Hour)
+
+	next := r.freshView(t).Passes[0]
+	second := r.launchedBatch(batchOfUnits(t, r, next.Units...))
+	second.Branch, second.Worktree = batchBranch+"-2", batchWorktree+"-2"
+	require.NoError(t, RecordFix(t.Context(), r.svc, second))
+
+	ended := r.sessionNow(false, true)
+	ended.ID, ended.Dir, ended.Since = "s-pass-2", second.Worktree, r.clock.Now()
+	r.live.set(ended, r.sessionNow(false, true))
+	r.live.say("s-pass-2", checklist("- [x] [U1] did the first (abc1234)"), false)
+	r.follow(t)
+	assert.Empty(t, r.freshView(t).Passes, "pass 2 still holds what it did")
+
+	// A read since finds no pull request from its branch: it gives all back, and the offer
+	// after pass 1 is back.
+	r.clock.Advance(time.Minute)
+	r.sweep(t)
+	r.follow(t)
+
+	passes := r.freshView(t).Passes
+	require.Len(t, passes, 1)
+	assert.Equal(t, "sec-example-api-20261128", passes[0].After)
+	assert.Equal(t, next.Units, passes[0].Units, "pass 2's units to do again, worst first")
+}
+
 func TestANextPassFollowsAMergedBatchNeverOneClosedUnmerged(t *testing.T) {
 	t.Parallel()
 

@@ -122,7 +122,7 @@ func claimStates(t *testing.T, db *sql.DB) map[string]string {
 	rows := testutil.Column[string](t, db, `SELECT DISTINCT unit_key || '|' || CASE
 		WHEN done_at IS NOT NULL AND released_at IS NULL THEN 'done'
 		WHEN released_at IS NOT NULL AND done_at IS NULL THEN 'released'
-		WHEN released_at IS NULL THEN 'in force' ELSE 'both' END
+		WHEN released_at IS NULL THEN 'in force' ELSE 'done, released' END
 		|| CASE WHEN reason <> '' THEN ': ' || reason ELSE '' END FROM security_fix_claims`)
 
 	out := map[string]string{}
@@ -444,8 +444,10 @@ func TestABatchsSessionGoingOnAfterItsReleaseTakesBackWhatItTicks(t *testing.T) 
 	r.live.set(r.sessionNow(false, true))
 	r.live.say("s-batch", "Lodash next. Shall I go on?", false)
 	r.follow(t)
-	require.Equal(t, map[string]string{lodashWeb(): stateReleased, loggingRule: stateReleased, axios: stateReleased},
-		claimStates(t, r.svc.db), "a session that ended with no list leaves everything undone")
+
+	gaveUp := stateReleased + ": " + NoChecklist
+	require.Equal(t, map[string]string{lodashWeb(): gaveUp, loggingRule: gaveUp, axios: gaveUp},
+		claimStates(t, r.svc.db), "a session that ended with no list leaves everything undone, and says so")
 
 	// Another batch takes axios meanwhile.
 	other := batchOfUnits(t, r, axios)
@@ -565,7 +567,7 @@ func TestABatchWhoseSessionIsNoLongerFoundIsGivenBackUnlessItFollowsAPullRequest
 			}
 
 			assert.Equal(t, map[string]string{
-				lodashWeb(): stateDone, loggingRule: "released: " + SessionGone,
+				lodashWeb(): "done, released: " + NoPullRequest, loggingRule: "released: " + SessionGone,
 				axios: "released: 1.7.4 drops the adapter web/src/api.ts uses",
 			}, claimStates(t, r.svc.db), "given back, the agent's reason kept, else said why")
 

@@ -40,9 +40,10 @@ func FixTasks(ctx context.Context, s *Service, name repo.Name) ([]string, error)
 }
 
 // ClaimedAlerts returns, for each of keys (an alert's, Alert.Key, or a row's the clones alone
-// raise, Blast.Key) that a batch not resolved claims in force (neither released nor done,
-// whatever its session is doing), that batch's task, by key; none for the others, which no
-// batch holds. A fix of one alert checks it before it launches. It asks GitHub nothing.
+// raise, Blast.Key) that a batch not resolved holds (claims unreleased, in force or done in
+// its session, whatever its session is doing), that batch's task, by key; none for the
+// others, which no batch holds. A fix of one alert checks it before it launches. It asks
+// GitHub nothing.
 //
 // It is a function, not a bound method, so the window never reaches it.
 func ClaimedAlerts(ctx context.Context, s *Service, keys []string) (map[string]string, error) {

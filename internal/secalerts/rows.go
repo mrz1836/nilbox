@@ -374,9 +374,12 @@ type rowFacts struct {
 	// home is the user's home folder, which a folder written with ~ is read under.
 	home string
 
-	// last is the newest batch recorded on each repository, resolved or not, by its key
-	// (lastBatches): what the next pass is offered after (passes.go).
-	last map[string]fixRow
+	// last is the newest batch merged on each repository, resolved or not, by its key
+	// (lastBatches): what the next pass may be offered after (passes.go); and gaveBack the
+	// batches resolved within JustFixed that gave back something they took on, whose reasons
+	// the rows and units still say (batchprogress.go), never among fixes.
+	last     map[string]fixRow
+	gaveBack []fixRow
 
 	// listed is each session's place in sessions, by its ID, inWorktree the sessions in
 	// each fix's task worktree (sessionsIn), by the fix's repository and folder, and byRepo

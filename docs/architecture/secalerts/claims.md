@@ -68,6 +68,11 @@ names that batch (`Unit.ClaimedBy`, its task, and `UnitSummary.ClaimedBy`), is n
 batchable or ticked, and is left out of another batch (`PlanBatch`, `BatchOfAlerts`: "The batch
 … already took it on."); a fix of one alert a batch claims is refused before it starts (core's
 `OpenAlert` adapter asks `ClaimedAlerts`, and the launcher refuses with `ErrAlertClaimed`).
+A claim done in the batch's session holds its alert as well until the batch is resolved or
+gives it back: `ClaimedAlerts` and a batch's record (`ListClaimsInForceOn`, which reads every
+claim not released) refuse it too, a session that took a unit back between a plan and its
+record included, and its unit (`DoneIn`) is left out of another batch ("The batch … already
+did it.").
 
 So such a unit reads **Fixing**, the batch's, whatever its session is doing, unless a pull
 request's state says more: open (`fix-open`, `dependabot-open`, `bumped`), merged and waiting,
@@ -134,65 +139,73 @@ reads as it opens.
 
 A batch's session shows its checklist, one line per unit tagged `[U1]`, `[U2]`, and on in
 the order of its claims (`fixlist.UnitTag`), and ticks each line as it goes, leaving one it
-can't do unticked with "— for the author:" and why. `batchfollow.go` reads that list back from
-the agent's own files (`Sessions.LastWords`, core's `secalertsSessions` over
-`sessions.WholeWords`, never GitHub): each line ticked sets its unit's claims done
-(`TickFixUnit`, `done_at`), and a reason on a line left is noted on its unit's claims
-(`NoteFixUnitReason`); a line is its unit by its tag (`Item.Unit`), and one with no tag, or
-another, is no unit's. A batch's sessions are those in its task worktree, newest first, a
-resumed one included. While one is open, the newest at work, else the newest open, has its
-last words read at most once every `ProgressEvery` (a minute), and at once as it stops working
-(`due`; `looked`, in memory, spares the reads and decides nothing): the Sweeper's own loop
-reads them as it starts, on every change of the sessions, and every minute while one works
-(`lookAgain`), and every sweep reads them before it reads GitHub (`followHeld`). A change
-tells the window. Nothing is read while the switch is off, while a source stands in, or while
-the sessions can't be listed.
+can't do unticked with "— for the author:" and why, and ends with the list as it stands, then
+its pull request's URL. `batchfollow.go` reads the list from the agent's own files, never
+GitHub: the newest message that shows it (`Sessions.Checklist`, core's `secalertsSessions` over
+`sessions.WholeWordsHolding`), so narration after it is passed over, its lines told apart by
+their tags (`fixlist.ParseBatch`, through headings and notes between them, a tag's last line
+winning). The latest list wins: each line ticked sets its unit's claims done (`TickFixUnit`),
+one unticked again sets them back in force (`UntickFixUnit`), and a reason on a line left is
+noted on them (`NoteFixUnitReason`). A batch's sessions are those in its task worktree, newest
+first, a resumed one included. While one is open, the newest at work, else the newest open, is
+read at most once every `ProgressEvery` (a minute), and at once as it stops working (`due`;
+`looked`, in memory, spares reads and decides nothing): the Sweeper's loop reads as it starts,
+on every change of the sessions, and every minute while one works (`lookAgain`), and every
+sweep before it reads GitHub (`followHeld`). A change tells the window. Nothing is read while
+the switch is off, while a source stands in, or while the sessions can't be listed.
 
 A session still open holds the batch's claims, whatever it does: at work, idle between turns,
-or waiting for the user's approval or answer (a claim is in force until it is released or
-done, or its fix resolves). Once every session of a batch ended (its agent quit) and a claim
-of it is still in force, the newest one's last words are read once more, and every claim
-neither done nor released is then released (`ReleaseFixClaims`, `released_at`), its reason as
-last noted, `""` for none; a last message with no list releases every one. Never silently: its
-alerts read to do again, with no batch's session or pull request beside them, and the batch
-says what it gave back. A last message read only in part (the sessions' start of it, as when
-the agent's files can't be read) ticks what it shows while the session is open and releases
-nothing; once the agent quit, it is all there will be. A read that fails releases nothing. A
-session resumed in the worktree carries the batch on: it is the newest, open, so nothing is
-released until it ends. One resumed after the release takes back each unit it then ticks,
-done, unless another fix not resolved claims it unreleased since (`TickFixUnit`). Since
+or waiting for the user's approval or answer. Once every session of a batch ended (its agent
+quit), the newest one's list is read once more, and is authoritative: a unit it leaves
+unticked, done earlier or not, is released (`released_at`), with the reason on its line, `""`
+when it gave none; with no list at all, every unit not ticked earlier is, with `NoChecklist`
+("The session ended without its checklist."). Never silently: its alerts read to do again,
+and the batch says what it gave back. A last message read only in part (the sessions' start of
+it, as when the agent's files can't be read) ticks what it shows while the session is open and
+releases nothing; once the agent quit, it is all there will be. A read that fails releases
+nothing, and is tried again. A session resumed in the worktree carries the batch on: it is the
+newest, open, so nothing is released until it ends. One resumed after the release takes back
+each unit it then ticks, done, unless another fix not resolved holds it since. Since
 everything is read from what is stored, a session that ended while the app was closed is
 released by the first look once it starts again: the Sweeper's, or the first sweep's, which
-looks before it reads GitHub, so a batch whose kept claims all closed is resolved in that same
-sweep.
+looks before it reads GitHub.
 
-A batch none of whose sessions is listed any more is released too (`gone`), its claims not
-done given back with `SessionGone` ("Its session is no longer found.") as their reason when the
-agent gave none: once it launched `SessionsListedFor` ago or more (a week, the sessions'
-`RecentWindow`, which a core test holds it to: an ended session is listed that long, an open
-one always), and only with no pull request open or merged, which it follows instead. Within the
-week, a session not listed may still be open while the app doesn't follow sessions, so the batch
-is kept.
+What a batch did is given back too (`ReleaseDoneFixClaims`, with `NoPullRequest`: "Done in the
+session, but no pull request was opened.") once its sessions ended and it never opened a pull
+request: none known from its branch, and a listed Dependabot read of its repository, which asks
+GitHub for its branch's pull request, came after its newest session ended (`unpulled`). And a
+batch none of whose sessions is listed any more is released (`gone`), with `SessionGone` ("Its
+session is no longer found.") where the agent gave no reason, and what it did with
+`NoPullRequest` when it never opened one: once it launched `SessionsListedFor` ago or more (a
+week, the sessions' `RecentWindow`, which a core test holds it to: an ended session is listed
+that long, an open one always), and only with no pull request open or merged, which it follows
+instead. Within the week, a session not listed may still be open while the app doesn't follow
+sessions, so the batch is kept. A batch that gave back all it held is resolved by the next
+complete read, and still says why for `JustFixed` (a day): the view reads the batches resolved
+within it that gave back something, with their claims (`gaveBack`, in the view's key).
 
 ## How far a batch has got
 
 `batchprogress.go` says where each batch stands from what is stored and what the sessions say
 alone, so each moment of it reads the same after a restart. The view's `Batches` (never nil)
-holds a `BatchProgress` for each batch not resolved on a repository the sweep reads, by
-repository, then as they started: its repository, `Task`, `LaunchedAt`, `Units` (its units,
+holds a `BatchProgress` for each batch not resolved on a repository the sweep reads, and each
+resolved within a day that gave back something, by repository, then as they started: its
+repository, `Task`, `LaunchedAt`, `Units` (its units,
 each once), `Done` (those every claim of which is done), `Released` (each unit given back,
 `ReleasedUnit`: its `Key`, its checklist `Tag`, and the agent's `Reason`, in the checklist's
 order, never nil), its `Session` (its newest at work, else its newest, null for none), its
 `Pull` (null until the sweep or the inbox knows it, merged once the app saw it merge), and its
-`Stage` (`BatchStage`): `working` and `needs-you` while a session works, else `merged` once its
-pull request merged, `pull-open` while it is open, and `stopped` with neither. So launched is
+`Stage` (`BatchStage`): `working` and `needs-you` while a session works, merged or not, else
+`merged` once its pull request merged, `pull-open` while it is open, and `stopped` with neither.
+So launched is
 `working` with 0 done, working ticks `Done` up, needing approval is `needs-you`, ended with its
 pull request open is `pull-open` with every unit done, and ended with some unticked has them in
 `Released`.
 
-A card's row carries what the newest batch that took on any of its alerts did of the units
-among them (`Row.Batch`, `RowBatch`: `Task`, `Units`, `Done`, `Released`; null for none), and a
-unit what a batch did of it once no batch claims it in force (`DoneIn`, the batch whose session
+A card's row carries what the newest batch, by when it launched, that took on any of its alerts
+did of the units among them (`Row.Batch`, `RowBatch`: `Task`, `Units`, `Done`, `Released`; null
+for none), and a unit what the newest such batch did of it once none claims it in force
+(`DoneIn`, the batch whose session
 ticked it, which no other batch takes on while that one is followed: "The batch … already did
 it."; or `ReleasedBy` and `Reason`, the batch that gave it back and why, the unit to do again);
 `UnitSummary` carries the same three.
@@ -201,18 +214,21 @@ it."; or `ReleasedBy` and `Reason`, the batch that gave it back and why, the uni
 
 A batch of more than `BatchWarnAbove` (10) units may be split into passes of ten, worst first,
 each started on a click (`passes.go`). No pass plan is stored: what a pass leaves is simply to
-do. Once the newest batch recorded on a repository (`ListLastBatches`, resolved or not, so the
-offer outlives GitHub closing what it fixed) has its pull request merged, as the sweep read it
-or the app saw it merge, and no batch not resolved there is still without a merged pull
-request, the repository offers the next pass (`NextPass`): the batch it follows (`After`, its
-task, and `Pull`), the keys of the next ten units the Fix dialog ticks (`Units`, worst first,
+do. Once a batch on a repository has its pull request merged, as the sweep read it
+(`ListLastMergedBatches`, the newest such, resolved or not, so the offer outlives GitHub
+closing what it fixed) or the app saw it merge (a batch not resolved, through the inbox or
+`security_merges`), and no batch there is still under way (a session of it at work, or
+something it holds whose pull request hasn't merged; one that gave back all it held is not),
+the repository offers the next pass (`NextPass`): the newest such batch it follows (`After`,
+its task, and `Pull`, its pull request's number, as `batchPull` knows it), the keys of the
+next ten units the Fix dialog ticks (`Units`, worst first,
 the order `PlanBatch` takes them, never nil), and how many are still to do (`Left`). It is in
 the view's `Passes` (by repository, never nil), worked out from the dialog's own units for
 those repositories alone, and in the dialog's `FixPlan.Next` (null for none). Never while a
 pass's pull request is open or its session works, so two pull requests never fight over one
 lockfile; never after a pull request closed unmerged; and each pass's worktree is made from the
 default branch, as every batch's is ([the launcher](../launcher.md#a-batch-of-security-alerts)).
-The newest batches are in the view's key.
+The newest merged batches are in the view's key.
 
 ## Limits
 
@@ -261,4 +277,10 @@ unit done in a session with no pull request yet out of another batch. `passes_te
 the example-api's 23 batchable units into passes: none offered while pass 1 works or its pull
 request is open, the next ten (the unit it gave back first among them) once it merged, in
 `PlanBatch`'s order, still once GitHub closed what it did and resolved it, and none while pass 2
-is under way, nor after a pull request closed unmerged.
+is under way, nor after a pull request closed unmerged; none while a merged batch's session
+works; a merge seen only through the inbox named by its number; and the offer back once a pass
+that never opened a pull request gave back what it held. `batchrules_test.go` unticks a line in
+a later list and gives back a unit done earlier that the last list leaves, reads a list through
+headings and notes, gives back what a batch with no pull request did once its repository was
+read since (said for a day), refuses a unit done in a session to another launch, and takes the
+batch launched last as the newest whatever its branch's name.

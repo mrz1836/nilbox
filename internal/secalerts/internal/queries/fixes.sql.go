@@ -199,7 +199,7 @@ SELECT c.fix_id, c.kind, c.alert_number, c.advisory, c.unit_key, f.task_branch
 FROM security_fix_claims AS c
 JOIN security_fixes AS f ON f.id = c.fix_id
 WHERE c.repo_owner = ?1 AND c.repo_name = ?2
-    AND c.released_at IS NULL AND c.done_at IS NULL AND f.closed_at IS NULL
+    AND c.released_at IS NULL AND f.closed_at IS NULL
 ORDER BY c.id
 `
 
@@ -217,10 +217,10 @@ type ListClaimsInForceOnRow struct {
 	TaskBranch  string
 }
 
-// ListClaimsInForceOn returns the claims in force on a repository, those neither released
-// nor done of the fixes not resolved, each with its fix's task branch, which names the batch
-// that took it on: what no other launch may take on. By kind and alert, in the order
-// recorded.
+// ListClaimsInForceOn returns the claims a launch may not take on, on a repository: those
+// not released of the fixes not resolved, in force or done (a unit done in a batch's
+// session is that batch's until it is resolved or gives it back), each with its fix's task
+// branch, which names the batch that took it on. By kind and alert, in the order recorded.
 func (q *Queries) ListClaimsInForceOn(ctx context.Context, arg ListClaimsInForceOnParams) ([]ListClaimsInForceOnRow, error) {
 	rows, err := q.db.QueryContext(ctx, listClaimsInForceOn, arg.RepoOwner, arg.RepoName)
 	if err != nil {
@@ -398,13 +398,13 @@ func (q *Queries) ListFixesResolvedSince(ctx context.Context, since *time.Time) 
 	return items, nil
 }
 
-const listLastBatches = `-- name: ListLastBatches :many
+const listLastMergedBatches = `-- name: ListLastMergedBatches :many
 SELECT id, kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at, pr_number,
     pr_state, merged_at, pr_closed_at, closed_at, pr_checks, pr_review
 FROM security_fixes
-WHERE kind = 'batch' AND NOT EXISTS (
+WHERE kind = 'batch' AND pr_state = 'merged' AND NOT EXISTS (
     SELECT 1 FROM security_fixes AS newer
-    WHERE newer.kind = 'batch' AND newer.repo_owner = security_fixes.repo_owner
+    WHERE newer.kind = 'batch' AND newer.pr_state = 'merged' AND newer.repo_owner = security_fixes.repo_owner
         AND newer.repo_name = security_fixes.repo_name
         AND (newer.launched_at > security_fixes.launched_at
             OR (newer.launched_at = security_fixes.launched_at AND newer.id > security_fixes.id))
@@ -412,11 +412,11 @@ WHERE kind = 'batch' AND NOT EXISTS (
 ORDER BY repo_owner, repo_name
 `
 
-// ListLastBatches returns the newest batch recorded on each repository, resolved or not, by
-// when it launched: once its pull request merged, and no batch on the repository is still
-// under way, the repository's card offers the next pass. By repository.
-func (q *Queries) ListLastBatches(ctx context.Context) ([]SecurityFix, error) {
-	rows, err := q.db.QueryContext(ctx, listLastBatches)
+// ListLastMergedBatches returns, on each repository, the newest batch recorded whose pull
+// request merged, as the sweep read it, resolved or not, by when it launched: the pass the
+// repository's next pass follows, once no batch there is still under way. By repository.
+func (q *Queries) ListLastMergedBatches(ctx context.Context) ([]SecurityFix, error) {
+	rows, err := q.db.QueryContext(ctx, listLastMergedBatches)
 	if err != nil {
 		return nil, err
 	}
@@ -614,6 +614,32 @@ func (q *Queries) NoteFixUnitReason(ctx context.Context, arg NoteFixUnitReasonPa
 	return result.RowsAffected()
 }
 
+const releaseDoneFixClaims = `-- name: ReleaseDoneFixClaims :execrows
+UPDATE security_fix_claims
+SET released_at = ?1,
+    reason = CASE WHEN reason <> '' THEN reason ELSE ?2 END
+WHERE fix_id = ?3 AND done_at IS NOT NULL AND released_at IS NULL
+    AND fix_id IN (SELECT id FROM security_fixes WHERE closed_at IS NULL)
+`
+
+type ReleaseDoneFixClaimsParams struct {
+	ReleasedAt *time.Time
+	Fallback   string
+	FixID      int64
+}
+
+// ReleaseDoneFixClaims gives back, at released_at, every claim of the batch fix_id done and
+// not released, its reason as last noted, else fallback: once no session of the batch is
+// open and it never opened a pull request, what it did is nowhere to merge, so its units are
+// to do again. A fix resolved since releases nothing.
+func (q *Queries) ReleaseDoneFixClaims(ctx context.Context, arg ReleaseDoneFixClaimsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, releaseDoneFixClaims, arg.ReleasedAt, arg.Fallback, arg.FixID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const releaseFixClaims = `-- name: ReleaseFixClaims :execrows
 UPDATE security_fix_claims
 SET released_at = ?1,
@@ -702,7 +728,7 @@ const tickFixUnit = `-- name: TickFixUnit :execrows
 UPDATE security_fix_claims
 SET done_at = ?1, released_at = NULL, reason = ''
 WHERE security_fix_claims.fix_id = ?2 AND security_fix_claims.unit_key = ?3
-    AND security_fix_claims.done_at IS NULL
+    AND (security_fix_claims.done_at IS NULL OR security_fix_claims.released_at IS NOT NULL)
     AND security_fix_claims.fix_id IN (SELECT f.id FROM security_fixes AS f WHERE f.closed_at IS NULL)
     AND (security_fix_claims.released_at IS NULL OR NOT EXISTS (
         SELECT 1 FROM security_fix_claims AS o
@@ -721,12 +747,35 @@ type TickFixUnitParams struct {
 }
 
 // TickFixUnit records that the session of the batch fix_id ticked its unit unit_key done:
-// each of its claims not done yet is done at done_at. One the batch gave back (released) is
-// taken on again, done, its release and reason forgotten, while no other fix not resolved
-// claims the same alert or advisory unreleased: the session went on after the release and
-// did it after all. A fix resolved since ticks nothing.
+// each of its claims not done yet is done at done_at. One the batch gave back (released),
+// done or not, is taken on again, done, its release and reason forgotten, while no other fix
+// not resolved claims the same alert or advisory unreleased: the session went on after the
+// release and did it after all. A fix resolved since ticks nothing.
 func (q *Queries) TickFixUnit(ctx context.Context, arg TickFixUnitParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, tickFixUnit, arg.DoneAt, arg.FixID, arg.UnitKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const untickFixUnit = `-- name: UntickFixUnit :execrows
+UPDATE security_fix_claims
+SET done_at = NULL
+WHERE fix_id = ?1 AND unit_key = ?2 AND done_at IS NOT NULL AND released_at IS NULL
+    AND fix_id IN (SELECT id FROM security_fixes WHERE closed_at IS NULL)
+`
+
+type UntickFixUnitParams struct {
+	FixID   int64
+	UnitKey string
+}
+
+// UntickFixUnit records that the session of the batch fix_id shows its unit unit_key
+// unticked after all, as its latest list does: each of its claims done and not released is
+// in force again. A fix resolved since unticks nothing.
+func (q *Queries) UntickFixUnit(ctx context.Context, arg UntickFixUnitParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, untickFixUnit, arg.FixID, arg.UnitKey)
 	if err != nil {
 		return 0, err
 	}

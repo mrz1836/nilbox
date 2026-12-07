@@ -602,9 +602,9 @@ func (s sampleSessions) List(context.Context) ([]secalerts.AgentSession, error) 
 	return slices.Clone(s.set.sessions), nil
 }
 
-// LastWords returns nothing: a sample's session said nothing, and no batch's follower reads
+// Checklist returns nothing: a sample's session said nothing, and no batch's follower reads
 // one while samples stand in.
-func (s sampleSessions) LastWords(context.Context, string) (string, bool, error) {
+func (s sampleSessions) Checklist(context.Context, string) (string, bool, error) {
 	return "", false, nil
 }
 

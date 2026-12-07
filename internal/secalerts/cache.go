@@ -245,6 +245,11 @@ type viewSource struct {
 	last     []queries.SecurityFix
 	routines Routines
 	key      string
+
+	// gaveBack are the batches resolved within JustFixed of the read that gave back
+	// something they took on, with their claims, whose reasons the rows and units still say.
+	gaveBack       []queries.SecurityFix
+	gaveBackClaims []queries.SecurityFixClaim
 }
 
 // hash is the key of v.
@@ -256,6 +261,8 @@ func (v *viewSource) hash() string {
 	k.viewPrefs(v.prefs)
 	k.mergeRows(v.merges)
 	k.fixRows("last batches", v.last)
+	k.fixRows("batches resolved", v.gaveBack)
+	k.claimRows("their claims", v.gaveBackClaims)
 
 	return k.sum()
 }
@@ -385,6 +392,36 @@ func followedPulls(pulls []InboxPull, caps []queries.ListViewCapsRow, fixes []qu
 	return out
 }
 
+// readGaveBack reads, through q, the batches resolved within JustFixed of now that gave back
+// something they took on, and their claims, which the view's rows and units still say why
+// of for that day.
+func (v *viewSource) readGaveBack(ctx context.Context, q *queries.Queries, now time.Time) error {
+	since := now.Add(-JustFixed)
+
+	resolved, err := q.ListFixesResolvedSince(ctx, &since)
+	if err != nil || !anyBatch(resolved) {
+		return err
+	}
+
+	claims, err := q.ListClaimsResolvedSince(ctx, &since)
+	if err != nil {
+		return fmt.Errorf("read what the batches resolved took on: %w", err)
+	}
+
+	released := map[int64]bool{}
+
+	for _, c := range claims {
+		released[c.FixID] = released[c.FixID] || c.ReleasedAt != nil
+	}
+
+	v.gaveBack = slices.DeleteFunc(resolved, func(f queries.SecurityFix) bool {
+		return f.Kind != fixKindBatch || !released[f.ID]
+	})
+	v.gaveBackClaims = slices.DeleteFunc(claims, func(c queries.SecurityFixClaim) bool { return !released[c.FixID] })
+
+	return nil
+}
+
 // readViewSource reads, with cfg the settings as read, what the view is built from, and
 // its key, in lens, or in the lens kept when lens is "". The caller holds s.swap to read.
 func (s *Service) readViewSource(ctx context.Context, cfg securityprefs.Config, lens Lens) (*viewSource, error) {
@@ -407,8 +444,12 @@ func (s *Service) readViewSource(ctx context.Context, cfg securityprefs.Config, 
 		return nil, fmt.Errorf("read the merges seen: %w", err)
 	}
 
-	if v.last, err = s.q.ListLastBatches(ctx); err != nil {
-		return nil, fmt.Errorf("read the last batch on each repository: %w", err)
+	if v.last, err = s.q.ListLastMergedBatches(ctx); err != nil {
+		return nil, fmt.Errorf("read the last batch merged on each repository: %w", err)
+	}
+
+	if err = v.readGaveBack(ctx, s.q, s.now()); err != nil {
+		return nil, err
 	}
 
 	if v.prefs, err = s.keptView(ctx); err != nil {
@@ -564,6 +605,7 @@ func (s *Service) decodeView(src *viewSource, sessions []AgentSession, now time.
 
 	p.facts.sessions = sessions
 	p.facts.lastBatches(src.last)
+	p.facts.gaveBack = decodeFixes(src.gaveBack, src.gaveBackClaims)
 
 	return p, nil
 }

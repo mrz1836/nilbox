@@ -286,9 +286,9 @@ func branchFree(ctx context.Context, q *queries.Queries, b batchRecord, f Launch
 }
 
 // claimsFree refuses, through q, in words naming the other batch (ErrClaimed), b when one of
-// its claims is in force already on b's repository (ListClaimsInForceOn): another batch, not
-// resolved, took the same alert or the same row of the clones on, and hasn't released it or
-// ticked it done.
+// its claims is held already on b's repository (ListClaimsInForceOn): another batch, not
+// resolved, took the same alert or the same row of the clones on and hasn't released it, in
+// force or done in its session, as one whose session took it back since the plan.
 func claimsFree(ctx context.Context, q *queries.Queries, b batchRecord) error {
 	rows, err := q.ListClaimsInForceOn(ctx, queries.ListClaimsInForceOnParams{RepoOwner: b.repo.Owner, RepoName: b.repo.Repo})
 	if err != nil {

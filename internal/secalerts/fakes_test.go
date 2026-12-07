@@ -735,7 +735,7 @@ func (f *fakeSessions) List(context.Context) ([]AgentSession, error) {
 	return slices.Clone(f.live), f.err
 }
 
-func (f *fakeSessions) LastWords(_ context.Context, id string) (string, bool, error) {
+func (f *fakeSessions) Checklist(_ context.Context, id string) (string, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
