@@ -193,6 +193,8 @@ medium)", "No fix released yet", a dev tag), a rule's places, a secret's place a
 card by fix (`UnitSummary.card`) as a card asked for elsewhere is, the fix lens kept first and
 the card marked; and its oldest alert's age.
 
+[Following a batch](security-following.md): a card and a row while a batch fixes them.
+
 ## Cards, rows, and drawers
 
 `SecurityCard.tsx`'s `SecurityCardView` is an inbox card, built of the inbox card's own parts on

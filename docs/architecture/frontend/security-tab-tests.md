@@ -115,3 +115,6 @@ dialog ticks, the next pass offered, and a secret's Fix alone… in Open alone;
 filter narrows and as before for one it doesn't, and a secret's own dialog opened from its
 repository's card, its card read by fix;
 and `LaunchPreviewSection.test.tsx` the preview as one of a group of sections.
+
+[Following a batch](security-following.md#tests): each moment of a batch on a repository's
+card and on a row by fix, and a tick rendering one card.
