@@ -90,6 +90,7 @@ import {
   repoScripts,
   repoTarget,
   resolution,
+  securityRepoView,
   securityStatus,
   securityView,
   review,
@@ -528,7 +529,9 @@ function answers(
     dismissSecurity: () => Promise.resolve(securityView()),
     restoreSecurity: () => Promise.resolve(securityView()),
     setSecuritySortOrder: (order) => Promise.resolve(securityView({ order })),
-    setSecurityLens: (lens) => Promise.resolve(securityView({ lens })),
+    // A change of lens answers with the view in that lens, as Go does: example-api's card by
+    // repository, or the default cards by fix.
+    setSecurityLens: (lens) => Promise.resolve(lens === 'repo' ? securityRepoView() : securityView()),
     setSecurityWarningsHidden: () => Promise.resolve(securityStatus()),
     securityRelated: () => Promise.resolve({ enabled: false, pulls: [] }),
 

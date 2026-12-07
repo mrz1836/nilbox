@@ -204,9 +204,11 @@ import type {
   SecurityChipInfo,
   SecurityRelated,
   SecurityPull,
+  SecurityRepoCard,
   SecuritySession,
   SecurityRow,
   SecuritySection,
+  SecurityUnit,
   SecurityUnreadable,
   SecurityProgress,
   SecurityStatus,
@@ -2149,6 +2151,126 @@ export function securityPosture(overrides: Partial<SecurityView['posture']> = {}
   }
 }
 
+// securityUnit is a fix unit as a repository's card lists it: lodash in web/package.json on
+// acme-org/example-api, bumped to 4.17.21 to clear two high advisories, to do, its card by
+// fix the lodash package's, needed on one other repository too.
+export function securityUnit(overrides: Partial<SecurityUnit> = {}): SecurityUnit {
+  return {
+    key: 'dependabot:npm:lodash:web/package.json',
+    kind: 'dependabot',
+    label: 'lodash',
+    group: 'dependabot:npm:web/package.json',
+    card: 'dependabot:npm/lodash',
+    alsoIn: 1,
+    ecosystem: 'npm',
+    package: 'lodash',
+    manifest: 'web/package.json',
+    manifests: ['web/package.json'],
+    requires: '4.17.15',
+    scope: 'runtime',
+    to: '4.17.21',
+    atLeast: [],
+    noFix: false,
+    unpatched: 0,
+    tool: '',
+    rule: '',
+    ruleName: '',
+    places: 0,
+    fileCount: 0,
+    secretType: '',
+    secretTypeName: '',
+    where: null,
+    alertCount: 2,
+    cloneCount: 0,
+    counts: { critical: 0, high: 2, medium: 0, low: 0 },
+    severity: 'high',
+    oldestAt: '2026-05-14T09:00:00Z',
+    state: 'todo',
+    context: { state: 'todo', pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
+    partly: [],
+    stillWaiting: false,
+    batchable: true,
+    ticked: false,
+    ...overrides,
+  }
+}
+
+// unitCounts sums units' alerts by severity and by kind, as Go sums a repository's card.
+function unitCounts(units: readonly SecurityUnit[]): {
+  counts: SecurityRepoCard['counts']
+  kinds: SecurityRepoCard['kinds']
+} {
+  const counts = { critical: 0, high: 0, medium: 0, low: 0 }
+  const kinds = { dependabot: 0, codeScanning: 0, secretScanning: 0 }
+
+  for (const u of units) {
+    for (const s of ['critical', 'high', 'medium', 'low'] as const) {
+      counts[s] += u.counts[s]
+    }
+
+    kinds[u.kind === 'dependabot' ? 'dependabot' : u.kind === 'code-scanning' ? 'codeScanning' : 'secretScanning'] +=
+      u.alertCount
+  }
+
+  return { counts, kinds }
+}
+
+// securityRepoCard is acme-org/example-api's card in the repository lens, holding units (one
+// lodash bump unless given), its counts summed from them, to do, cloned, not pinned.
+export function securityRepoCard(
+  overrides: Partial<SecurityRepoCard> = {},
+  units: SecurityUnit[] = [securityUnit()],
+): SecurityRepoCard {
+  const owner = overrides.owner ?? 'acme-org'
+  const name = overrides.name ?? 'example-api'
+  const { counts, kinds } = unitCounts(units)
+  const severity = (['critical', 'high', 'medium', 'low'] as const).find((s) => counts[s] > 0) ?? 'low'
+
+  return {
+    key: `repo:${owner}/${name}`.toLowerCase(),
+    owner,
+    name,
+    repoKey: `${owner}/${name}`.toLowerCase(),
+    pinned: false,
+    cloned: true,
+    edge: 'yours',
+    severity,
+    alerts: units.reduce((n, u) => n + u.alertCount, 0),
+    counts,
+    kinds,
+    units,
+    toDo: units.filter((u) => u.state === 'todo' || u.state === 'dependabot-failed' || u.state === 'resolve').length,
+    fixing: units.filter((u) => u.state === 'fixing').length,
+    pulls: [],
+    asks: true,
+    oldestAt: units.map((u) => u.oldestAt).sort()[0] ?? '',
+    newestAt: '2026-06-10T09:00:00Z',
+    sessions: [],
+    snoozedUntil: '',
+    dismissedAt: '',
+    ...overrides,
+  }
+}
+
+// securityRepoView is the Security tab in the repository lens: cards (example-api's alone
+// unless given) open in one section under no heading, in the Level order, nothing set
+// aside, the lists by fix empty as Go sends them in this lens.
+export function securityRepoView(
+  repos: SecurityRepoCard[] = [securityRepoCard()],
+  overrides: Partial<SecurityView> = {},
+): SecurityView {
+  return securityView({
+    lens: 'repo',
+    open: [],
+    snoozed: [],
+    dismissed: [],
+    badge: repos.length,
+    asking: repos.filter((r) => r.asks).length,
+    shown: { open: repos.length === 0 ? [] : [securitySection({ repos })], snoozed: [], dismissed: [] },
+    ...overrides,
+  })
+}
+
 // rowUnitsOf is a row's one fix unit of alerts, to do: its alerts by severity, as Go counts
 // them, and the worst of them.
 export function rowUnitsOf(alerts: SecurityAlert[]): SecurityRow['units'] {
@@ -2852,6 +2974,133 @@ export function securityViewOf(n: number, overrides: Partial<SecurityView> = {})
     asking: open.filter((c) => c.asks).length,
     ...overrides,
   })
+}
+
+// unitKindOrder orders a repository's unit groups as Go does: Dependabot's, then code
+// scanning's, then the leaked secrets.
+const unitKindOrder: Readonly<Record<SecurityCard['kind'], number>> = {
+  dependabot: 0,
+  'code-scanning': 1,
+  'secret-scanning': 2,
+}
+
+// unitOfRow is a card's row on one repository as that repository's card lists it in the
+// repository lens: one unit, clearing the row's alerts, in the row's state, needed on the
+// card's other repositories too.
+function unitOfRow(card: SecurityCard, row: SecurityRow): SecurityUnit {
+  const first = row.alerts[0]
+  const manifest = first?.manifestPath ?? ''
+  const ecosystem = card.package?.ecosystem.toLowerCase() ?? ''
+  const tool = card.rule?.tool ?? ''
+  const group =
+    card.kind === 'dependabot'
+      ? `dependabot:${ecosystem}:${manifest}`
+      : card.kind === 'code-scanning'
+        ? `code-scanning:${tool}`
+        : 'secret-scanning'
+
+  return securityUnit({
+    key: `${card.key}@${row.repoKey}`,
+    kind: card.kind,
+    label: card.title,
+    group,
+    card: card.key,
+    alsoIn: card.rows.length - 1,
+    ecosystem,
+    package: card.package?.name ?? '',
+    manifest,
+    manifests: manifest === '' ? [] : [manifest],
+    requires: '',
+    scope: first?.scope ?? '',
+    to: card.package?.to ?? '',
+    tool,
+    rule: card.rule?.id ?? '',
+    ruleName: card.rule?.name ?? '',
+    places: card.kind === 'code-scanning' ? row.alerts.length : 0,
+    fileCount: card.kind === 'code-scanning' ? 1 : 0,
+    secretType: card.secret?.type ?? '',
+    secretTypeName: card.secret?.typeName ?? '',
+    where: first?.location ?? null,
+    alertCount: row.alerts.length,
+    counts: row.severities,
+    severity: row.severity,
+    oldestAt: row.alerts.map((a) => a.createdAt).sort()[0] ?? '',
+    state: row.state,
+    context: row.context,
+    stillWaiting: row.stillWaiting,
+    batchable: card.kind !== 'secret-scanning' && row.state === 'todo',
+  })
+}
+
+// repoCardsOf are a list's cards by fix as the repository lens shows them: a card per
+// repository, worst first, then the most alerts, then by name, each unit one of its rows,
+// grouped as Go groups them; edge none when set aside.
+function repoCardsOf(cards: readonly SecurityCard[], setAside: boolean): SecurityRepoCard[] {
+  const byRepo = new Map<string, { row: SecurityRow; units: SecurityUnit[] }>()
+
+  for (const card of cards) {
+    for (const row of card.rows) {
+      const got = byRepo.get(row.repoKey) ?? { row, units: [] }
+
+      got.units.push(unitOfRow(card, row))
+      byRepo.set(row.repoKey, got)
+    }
+  }
+
+  const out = [...byRepo.values()].map(({ row, units }) => {
+    units.sort(
+      (a, b) =>
+        unitKindOrder[a.kind] - unitKindOrder[b.kind] ||
+        a.group.localeCompare(b.group) ||
+        bulkSeverityRank[a.severity] - bulkSeverityRank[b.severity],
+    )
+
+    const asks = units.some((u) => u.state === 'todo' || u.state === 'dependabot-failed' || u.state === 'resolve')
+    const agent = units.some((u) => u.state === 'fixing' || u.state === 'session' || u.state === 'routine')
+
+    return securityRepoCard(
+      {
+        owner: row.owner,
+        name: row.name,
+        pinned: row.pinned,
+        cloned: row.cloned,
+        edge: setAside ? 'none' : agent ? 'agent' : asks ? 'yours' : 'waiting',
+        asks,
+        newestAt:
+          units
+            .map((u) => u.oldestAt)
+            .sort()
+            .at(-1) ?? '',
+      },
+      units,
+    )
+  })
+
+  return out.sort(
+    (a, b) =>
+      bulkSeverityRank[a.severity] - bulkSeverityRank[b.severity] || b.alerts - a.alerts || a.key.localeCompare(b.key),
+  )
+}
+
+// repoLensOf is view as the repository lens shows the same alerts: each list's cards by
+// fix made a card per repository (repoCardsOf), in one section under no heading, the lists
+// by fix empty, as Go sends a view in that lens.
+export function repoLensOf(view: SecurityView): SecurityView {
+  const open = repoCardsOf(view.open, false)
+  const snoozed = repoCardsOf(view.snoozed, true)
+  const dismissed = repoCardsOf(view.dismissed, true)
+  const one = (repos: SecurityRepoCard[]) => (repos.length === 0 ? [] : [securitySection({ repos })])
+
+  return {
+    ...view,
+    lens: 'repo',
+    open: [],
+    snoozed: [],
+    dismissed: [],
+    badge: open.length,
+    asking: open.filter((r) => r.asks).length,
+    shown: { open: one(open), snoozed: one(snoozed), dismissed: one(dismissed) },
+  }
 }
 
 // prompts is a small library: two pull request prompts, an issue prompt, and one for both.

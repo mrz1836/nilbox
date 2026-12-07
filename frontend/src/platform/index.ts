@@ -726,7 +726,17 @@ export type SecuritySession = secalerts.SessionContext
 export type SecurityRowState = secalerts.RowState
 export type SecuritySeverity = secalerts.Severity
 export type SecuritySortOrder = secalerts.SortOrder
+// The repository lens (Lens repo): a card per repository (RepoCard), whose edge says whose
+// move it is, its alerts counted by severity and by kind, and its fix units summed up
+// (UnitSummary: what each changes, what it clears, and what is happening about it); and
+// where the open alerts stand under no filter, the same in either lens (Posture).
 export type SecurityLens = secalerts.Lens
+export type SecurityRepoCard = NonNullLists<secalerts.RepoCard>
+export type SecurityRepoEdge = secalerts.RepoEdge
+export type SecurityUnit = NonNullLists<secalerts.UnitSummary>
+export type SecuritySeverityCounts = secalerts.SeverityCounts
+export type SecurityKindCounts = secalerts.KindCounts
+export type SecurityPosture = NonNullLists<secalerts.Posture>
 export type SecurityValidity = secalerts.Validity
 export type SecurityList = secalerts.List
 export type SecurityRead = secalerts.Read
