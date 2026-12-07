@@ -194,7 +194,13 @@ describe('postureIn', () => {
 
     for (const view of [mixedView(), repoLensOf(mixedView())]) {
       // lodash on example-api, being fixed, and the CodeQL rule, its pull request open.
-      expect(postureIn(view, src), view.lens).toMatchObject({ alerts: 6, units: 2, toDo: 0, fixing: 1, pulls: 2 })
+      expect(postureIn(view, src), `in the ${view.lens} lens`).toMatchObject({
+        alerts: 6,
+        units: 2,
+        toDo: 0,
+        fixing: 1,
+        pulls: 2,
+      })
     }
   })
 
