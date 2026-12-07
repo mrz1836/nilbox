@@ -87,12 +87,14 @@ last listed and says so, never none; whether GitHub counts more open there than 
 (`Truncated`); and whether the repository is pinned, by its own rule or its org's (`Pinned`), read
 from the rules as the view is built. Each row has its state ([what each row
 says](rows.md#what-each-row-says)), and is `DevelopmentOnly` when each of its alerts is on a
-development dependency, and counts its alerts by severity (`Severities`) and the fix units they
-make there (`Units`, [repository cards](lenses.md#repository-cards)); each card counts its rows
-by state (`States`, in the order of `RowState`,
+development dependency, and lists the fix units its alerts and clone rows make there (`Units`,
+`RowUnit`: each one's alerts by severity, its worst, its state, whether it is development-only,
+and the pull requests open about it, [repository cards](lenses.md#repository-cards)); each card
+counts its rows by state (`States`, in the order of `RowState`,
 for its one line: *"3 fixing, 1 PR open, 4 to do"*), how many still ask something of the user
 (`ToDo`), and whether one of those counts toward the badge's mark (`Asks`: `Row.Counts`, a row
-that asks and is neither low nor development-only). The view's `Badge` is the tab's badge: every
+with a unit that asks and is neither low nor development-only, `marks`, the rule a repository's
+card and the menu bar keep too: a unit being fixed never marks a row for another that is low). The view's `Badge` is the tab's badge: every
 card not set aside, the count the Open list shows, so a tab that holds a card always says so (a
 badge of the cards that ask alone read 0 beside an Open list of development-only cards). Its
 `Asking` is how many of those ask, which marks the badge with a dot, so a card whose every

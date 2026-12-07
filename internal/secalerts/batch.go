@@ -146,8 +146,9 @@ func planBatch(r repo.Name, units []Unit, keys []string) (Batch, error) {
 		b.Alerts += u.Counts.Total()
 	}
 
-	slices.SortFunc(b.Units, compareUnits)
-	slices.SortFunc(handled, compareUnits)
+	byWorst := func(a, b Unit) int { return compareUnits(&a, &b) }
+	slices.SortFunc(b.Units, byWorst)
+	slices.SortFunc(handled, byWorst)
 
 	for _, u := range handled {
 		b.LeftOut = append(b.LeftOut, LeftOut{

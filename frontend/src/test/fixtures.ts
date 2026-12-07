@@ -2049,8 +2049,7 @@ export function securityCard(overrides: Partial<SecurityCard> = {}, alerts = [se
         truncated: false,
         severity: 'high',
         newestAt: '2026-11-20T09:00:00Z',
-        severities: severitiesOf(alerts),
-        units: 1,
+        units: rowUnitsOf(alerts),
         state: 'todo',
         context: { state: 'todo', pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
         lines: [],
@@ -2149,15 +2148,18 @@ export function securityPosture(overrides: Partial<SecurityView['posture']> = {}
   }
 }
 
-// severitiesOf counts alerts by severity, as Go counts a row's.
-export function severitiesOf(alerts: SecurityAlert[]): SecurityRow['severities'] {
-  const out = { critical: 0, high: 0, medium: 0, low: 0 }
+// rowUnitsOf is a row's one fix unit of alerts, to do: its alerts by severity, as Go counts
+// them, and the worst of them.
+export function rowUnitsOf(alerts: SecurityAlert[]): SecurityRow['units'] {
+  const counts = { critical: 0, high: 0, medium: 0, low: 0 }
 
   for (const a of alerts) {
-    out[a.severity] += 1
+    counts[a.severity] += 1
   }
 
-  return out
+  const severity = (['critical', 'high', 'medium', 'low'] as const).find((s) => counts[s] > 0) ?? 'low'
+
+  return [{ counts, severity, state: 'todo', dev: false, pulls: [] }]
 }
 
 // securityRow is a card's row on owner/name, to do, holding alerts, its repository set
@@ -2181,8 +2183,7 @@ export function securityRow(overrides: Partial<SecurityRow> = {}, alerts = [secu
     truncated: false,
     severity: 'high',
     newestAt: '2026-11-20T09:00:00Z',
-    severities: severitiesOf(alerts),
-    units: 1,
+    units: rowUnitsOf(alerts),
     state: 'todo',
     context: { state: 'todo', pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
     lines: [],

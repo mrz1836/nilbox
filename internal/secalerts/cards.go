@@ -215,11 +215,11 @@ type Row struct {
 	Severity Severity `json:"severity"`
 	NewestAt string   `json:"newestAt"`
 
-	// Severities counts its alerts by severity (none on a row the clones alone raise), and
-	// Units is how many fix units they make there, a row the clones raise being one (Unit),
-	// so the window counts alerts and fixes under a filter as the posture does.
-	Severities SeverityCounts `json:"severities"`
-	Units      int            `json:"units"`
+	// Units are the fix units its alerts and its clone rows make there, each as the posture
+	// counts it (RowUnit), never nil: a row of one change has one, a package's row one per
+	// manifest, and a row the clones alone raise one, behind when GitHub closed its alert
+	// there. The window counts the posture again from them under a filter.
+	Units []RowUnit `json:"units"`
 
 	// State is what is already happening about its alerts there, set by Context, the first
 	// of what applies, in the order of RowState; Lines are the rest of what applies, which
@@ -608,9 +608,14 @@ type placing struct {
 	// first of them (placeCards sets it; nil works it out for each row).
 	repos map[string]repoFacts
 
-	// units gathers the fix units each card's row makes as it is built (addUnits), shared by
-	// every copy of the placing; nil gathers none (placeAll sets it).
+	// units takes the fix units each card's row makes as it is built (rowUnits), shared by every
+	// copy of the placing; nil takes none (placeAll sets it).
 	units *unitSink
+
+	// repoLens builds the view of the repository lens: its units kept for the repositories'
+	// cards, and the cards by fix lean, as the menu bar and a card's Refresh read them alone:
+	// their rows hold no alert one by one, no session, and no pull request.
+	repoLens bool
 }
 
 // repoFacts is what every row of one repository says alike: whether it is pinned, and the
@@ -711,13 +716,14 @@ func placeCards(ctx context.Context, alerts []shownAlert, p placing) (View, coun
 }
 
 // placed is what placeAll places: the view by fix (its lists, its badge, and its mark), its
-// counts, each place's fix units by repository, each repository's worst first (addUnits), and
-// the placing that placed them.
+// counts, where the open alerts stand (Posture), each place's fix units by repository in the
+// repository lens (rowUnits), and the placing that placed them.
 type placed struct {
-	view  View
-	n     counts
-	units [3]map[string][]*placedUnit
-	p     placing
+	view    View
+	n       counts
+	posture Posture
+	units   [3]map[string][]*placedUnit
+	p       placing
 }
 
 // placeAll is placeCards' view and counts, with each place's alerts grouped into fix units
@@ -738,7 +744,7 @@ func placeAll(ctx context.Context, alerts []shownAlert, p placing) (placed, erro
 	p.radii = p.withoutReposSetAside(p.radii)
 	p.radiusCards = radiiByCard(p.radii)
 	p.radiusAt = radiusPlaces(byPlace, p)
-	p.units = newUnitSink(byPlace)
+	p.units = newUnitSink(byPlace, p.repoLens)
 	out := placed{p: p}
 	lists := [3]*[]Card{&out.view.Open, &out.view.Snoozed, &out.view.Dismissed}
 
@@ -751,9 +757,9 @@ func placeAll(ctx context.Context, alerts []shownAlert, p placing) (placed, erro
 		*lists[i] = cardsAt
 	}
 
-	out.units = p.units.sorted()
-
+	out.units = p.units.units
 	out.view.Badge = len(out.view.Open)
+	out.posture = postureOf(p.units.tally, len(out.view.Open))
 
 	for _, c := range out.view.Open {
 		if c.Asks {
@@ -948,7 +954,7 @@ func buildRow(alerts []shownAlert, clones []unitRadius, at place, p placing) Row
 	key := first.repoKey()
 	shared := p.repoOf(first.repo, key)
 	row := Row{
-		Owner: first.repo.Owner, Name: first.repo.Repo, RepoKey: key, Alerts: make([]Alert, 0, len(alerts)),
+		Owner: first.repo.Owner, Name: first.repo.Repo, RepoKey: key, Alerts: []Alert{},
 		Read: ReadUnread, Pinned: shared.pinned, AdminOnly: shared.adminOnly,
 		Sessions: []SessionContext{}, Pulls: []PullContext{},
 	}
@@ -966,22 +972,7 @@ func buildRow(alerts []shownAlert, clones []unitRadius, at place, p placing) Row
 		row.Dir, row.DisplayDir = dir.Path, dir.Display
 	}
 
-	newest := first.newestAt()
-
-	for _, a := range alerts {
-		row.Alerts = append(row.Alerts, buildAlert(a, p))
-		newest = later(newest, a.newestAt())
-	}
-
-	slices.SortFunc(row.Alerts, func(a, b Alert) int {
-		return cmp.Or(cmp.Compare(a.Severity.rank(), b.Severity.rank()), cmp.Compare(a.Number, b.Number))
-	})
-
-	for _, a := range row.Alerts {
-		row.Severities = row.Severities.plus(a.Severity)
-	}
-
-	row.Severity, row.NewestAt = row.Alerts[0].Severity, clock.Format(newest)
+	p.rowAlerts(&row, alerts)
 	row.DevelopmentOnly = first.kind == KindDependabot && !slices.ContainsFunc(alerts, func(a shownAlert) bool {
 		return a.row.fields.Scope != ScopeDevelopment
 	})
@@ -997,10 +988,43 @@ func buildRow(alerts []shownAlert, clones []unitRadius, at place, p placing) Row
 
 	w := p.weigh(first.kind, alerts, clones)
 	stateRow(&row, w.lead(triageContexts(alerts, at, p)), p.now)
-	facts.setWork(&row, w.all, w.pulls)
-	row.Units = p.addUnits(at, key, alerts, clones, w)
+	row.Units = p.rowUnits(at, key, alerts, clones, w)
+
+	if !p.repoLens {
+		facts.setWork(&row, w.all, w.pulls)
+	}
 
 	return row
+}
+
+// rowAlerts sets on row its alerts (worst first, then by number), its worst severity, and when
+// the newest was raised; in the repository lens (repoLens), its severity and time alone, its
+// alerts listed by no card the window reads.
+func (p placing) rowAlerts(row *Row, alerts []shownAlert) {
+	newest, worst := alerts[0].newestAt(), alerts[0].row.severity
+
+	if !p.repoLens {
+		row.Alerts = make([]Alert, 0, len(alerts))
+	}
+
+	for i := range alerts {
+		a := &alerts[i]
+		newest = later(newest, a.newestAt())
+
+		if a.row.severity.rank() < worst.rank() {
+			worst = a.row.severity
+		}
+
+		if !p.repoLens {
+			row.Alerts = append(row.Alerts, buildAlert(*a, p))
+		}
+	}
+
+	slices.SortFunc(row.Alerts, func(a, b Alert) int {
+		return cmp.Or(cmp.Compare(a.Severity.rank(), b.Severity.rank()), cmp.Compare(a.Number, b.Number))
+	})
+
+	row.Severity, row.NewestAt = worst, clock.Format(newest)
 }
 
 // raise names on row what clones, the clone rows of its repository, raise beside its alerts
@@ -1027,11 +1051,29 @@ func raise(row *Row, clones []unitRadius) []unitRadius {
 	return clones
 }
 
-// Counts reports whether r counts toward the badge's mark (View.Asking) and the menu bar:
-// it still asks something of the user (RowState.Asks), and its alerts are neither low nor
-// only on development dependencies.
+// Counts reports whether r counts toward the badge's mark (View.Asking) and the menu bar: one
+// of its fix units does (marks), so a unit being fixed never marks it for another one that is
+// low or only on development dependencies.
 func (r Row) Counts() bool {
-	return r.State.Asks() && r.Severity != SeverityLow && !r.DevelopmentOnly
+	return slices.ContainsFunc(r.Units, RowUnit.marks)
+}
+
+// RowUnit is one fix unit of a card's row (Unit), as the posture counts it: its alerts by
+// severity, the worst of them and of its clone rows, what is already happening about it
+// (its state), whether each of its alerts is on a development dependency alone, and the
+// numbers of the pull requests open about it (never nil). No alert one by one: the row lists
+// them.
+type RowUnit struct {
+	Counts   SeverityCounts `json:"counts"`
+	Severity Severity       `json:"severity"`
+	State    RowState       `json:"state"`
+	Dev      bool           `json:"dev"`
+	Pulls    []int          `json:"pulls"`
+}
+
+// marks reports whether u counts toward the badge's mark (marks).
+func (u RowUnit) marks() bool {
+	return marks(u.State, u.Severity, u.Dev)
 }
 
 // buildAlert converts one alert for the window.

@@ -430,10 +430,22 @@ const menuPackage = "golang.org/x/net"
 func TestTheMenuBarsSecurityGroupIsTheCardsThatAsk(t *testing.T) {
 	t.Parallel()
 
-	asks := secalerts.Row{Owner: boundOwner, Name: boundRepo, State: secalerts.RowToDo, Severity: secalerts.SeverityHigh}
-	handled := secalerts.Row{Owner: boundOwner, Name: "other-repo", State: secalerts.RowDependabotOpen}
+	// unit is one fix unit of a row, in state, of severity, only on development dependencies when dev.
+	unit := func(state secalerts.RowState, severity secalerts.Severity, dev bool) []secalerts.RowUnit {
+		return []secalerts.RowUnit{{Severity: severity, State: state, Dev: dev, Pulls: []int{}}}
+	}
+
+	asks := secalerts.Row{
+		Owner: boundOwner, Name: boundRepo, State: secalerts.RowToDo, Severity: secalerts.SeverityHigh,
+		Units: unit(secalerts.RowToDo, secalerts.SeverityHigh, false),
+	}
+	handled := secalerts.Row{
+		Owner: boundOwner, Name: "other-repo", State: secalerts.RowDependabotOpen,
+		Units: unit(secalerts.RowDependabotOpen, secalerts.SeverityHigh, false),
+	}
 	devAsks := secalerts.Row{
 		Owner: boundOwner, Name: "dev-repo", State: secalerts.RowToDo, Severity: secalerts.SeverityHigh, DevelopmentOnly: true,
+		Units: unit(secalerts.RowToDo, secalerts.SeverityHigh, true),
 	}
 
 	got := securityMenu(true, []secalerts.Card{

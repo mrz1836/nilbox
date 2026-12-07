@@ -329,19 +329,30 @@ type UnitSummary struct {
 	Severity   Severity       `json:"severity"`
 	OldestAt   string         `json:"oldestAt"`
 
+	State   RowState  `json:"state"`
+	Context Context   `json:"context"`
+	Partly  []Context `json:"partly"`
+
 	// StillWaiting reports a unit waiting for GitHub WaitingFor (a day) after its related
-	// pull request merged, as a row says it (Row.StillWaiting); the view's alone.
-	State        RowState  `json:"state"`
-	Context      Context   `json:"context"`
-	Partly       []Context `json:"partly"`
-	StillWaiting bool      `json:"stillWaiting"`
-	Batchable    bool      `json:"batchable"`
-	Ticked       bool      `json:"ticked"`
+	// pull request merged, as a row says it (Row.StillWaiting), and Pulls the numbers of the
+	// pull requests open about it, each once, never nil, not only the one its state names:
+	// both the view's, false and none on a unit the Fix dialog reads.
+	StillWaiting bool  `json:"stillWaiting"`
+	Pulls        []int `json:"pulls"`
+
+	Batchable bool `json:"batchable"`
+	Ticked    bool `json:"ticked"`
 }
 
 // Summary is u as a repository's card lists it, its lists of alerts, places, and clone
 // rows counted.
 func (u Unit) Summary() UnitSummary {
+	return unitSummaryOf(&u, len(u.Alerts), len(u.Clones))
+}
+
+// unitSummaryOf is u summed up, alerts and clones being how many alerts it clears and how many rows
+// the clones raise on it, which a unit built to be summed up lists none of (buildUnitOf).
+func unitSummaryOf(u *Unit, alerts, clones int) UnitSummary {
 	return UnitSummary{
 		Key: u.Key, Kind: u.Kind, Label: u.Label, Group: unitGroup(u),
 		Ecosystem: u.Ecosystem, Package: u.Package, Manifest: u.Manifest, Manifests: slices.Clone(nonNil(u.Manifests)),
@@ -349,9 +360,9 @@ func (u Unit) Summary() UnitSummary {
 		To: u.To, AtLeast: slices.Clone(nonNil(u.AtLeast)), NoFix: u.NoFix, Unpatched: u.Unpatched,
 		Tool: u.Tool, Rule: u.Rule, RuleName: u.RuleName, Places: u.Places, FileCount: len(u.Files),
 		SecretType: u.SecretType, SecretTypeName: u.SecretTypeName, Where: u.Where,
-		AlertCount: len(u.Alerts), CloneCount: len(u.Clones), Counts: u.Counts, Severity: u.Severity,
+		AlertCount: alerts, CloneCount: clones, Counts: u.Counts, Severity: u.Severity,
 		OldestAt: u.OldestAt, State: u.State, Context: u.Context, Partly: append([]Context{}, u.Partly...),
-		Batchable: u.Batchable, Ticked: u.Ticked,
+		Pulls: []int{}, Batchable: u.Batchable, Ticked: u.Ticked,
 	}
 }
 

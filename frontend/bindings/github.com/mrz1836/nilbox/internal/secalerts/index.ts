@@ -50,6 +50,7 @@ export type {
     RepoCard,
     RoutineContext,
     Row,
+    RowUnit,
     Rule,
     ScopeProblem,
     Secret,

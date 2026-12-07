@@ -31,7 +31,9 @@ Every `Section` holds both lists, the other lens's empty, never nil. The view's 
 shows. Whatever the lens, a build keeps the cards by fix of each list (`viewBuild.byFix`): the
 menu bar lists them (`OpenCards`, a function, since the runtime binds every method of the
 Service), a card's `Refresh` finds its repositories in them, and they say when the view next
-changes on its own (`expiresAt`, with the fix units waiting for GitHub).
+changes on its own (`expiresAt`, with the fix units waiting for GitHub). In the repository lens
+they are built lean (`placing.repoLens`), as those read them alone: their rows list no alert one
+by one, no session, and no pull request.
 
 ## Repository cards
 
@@ -41,8 +43,9 @@ pinned and cloned, its `Edge`, its worst severity, how many alerts it holds and 
 severity (`Counts`, a leaked secret critical) and by kind (`Kinds`), its fix units summed up
 (`Units`), how many of those still ask something of the user (`ToDo`) and how many a fix's
 session works on (`Fixing`), the numbers of the pull requests open about them (`Pulls`, each
-once), whether one counts toward the badge's mark (`Asks`: it asks, and is neither low nor only
-on development dependencies, as a row's), its oldest and newest alerts' times, the sessions of
+once, every one open about a unit), whether one counts toward the badge's mark (`Asks`: it
+asks, and is neither low nor only on development dependencies, `marks`, the rule a row and the
+menu bar keep), its oldest and newest alerts' times, the sessions of
 the fixes launched for its alerts (as a row's), and its own triage's times where that puts it.
 
 `RepoEdge` says whose move it is: `agent` while an agent works on a unit (a fix's session, one
@@ -56,8 +59,9 @@ first (`compareUnits`), and each group's units worst first. A leaked secret stay
 repository's card, never in a section of its own. Each is a `UnitSummary` ([fix
 units](units.md#a-repositorys-plan-and-its-units-summed-up)) with its `Group`, its `Card` (the
 key of its card by fix, which Also in opens in the fix lens), `AlsoIn` (on how many other
-repositories that card holds a unit in the same list: where the same fix is needed too), and
-`StillWaiting`. A unit's state is a card's row's rule (`unitAt`): in the Open list, what covers
+repositories that card holds a unit in the same list: where the same fix is needed too),
+`StillWaiting`, and `Pulls`, every pull request open about it, not only the one its state
+names. A unit's state is a card's row's rule (`unitAt`): in the Open list, what covers
 every alert it clears (`unitState`); set aside, what covers it all the same, else its triage
 there.
 
@@ -67,15 +71,21 @@ more units to do, then the newest, then by key; **Recent**, the newest alert fir
 Z, its pinned repositories first, then A to Z (`repoSections`).
 
 **Units, built with the rows.** A unit's alerts are always one card's on one repository, so
-each card's row groups its own alerts and clone rows into units as it is built (`addUnits`,
-`groupUnitsWith`, with the .NET projects its repository's alerts in that list name,
+each card's row groups its own alerts and clone rows into units as it is built (`rowUnits`,
+`groupMembers`, with the .NET projects its repository's alerts in that list name,
 `projectsByRepo`), every list's, in either lens: the row is weighed once, and a row that is
-plainly one unit (`oneUnit`: one alert, or one package of one ecosystem in one manifest, or
-one tool's rule) is that unit without copying its alerts or weighing them again. Each row
-counts its alerts by severity (`Row.Severities`) and its units (`Row.Units`), so the window can
-count alerts and fixes under its filter in the fix lens too. The units of each repository are
-then put worst first (`unitSink.sorted`), and are the same as the Fix dialog's
-([`RepoFixPlan`](units.md#a-repositorys-plan-and-its-units-summed-up)).
+plainly one unit (`oneUnitWith`: one alert, or one package of one ecosystem in one manifest
+with the clone rows of that module there, or one tool's rule) is that unit without copying its
+alerts or weighing them again. Each row lists its units (`Row.Units`, `RowUnit`: each one's
+alerts by severity, its worst, its state, whether it is development-only, and the pull requests
+open about it), so the window counts every posture number again under its filter in the fix
+lens too. A unit is held light (`placedUnit`): the posture counts the Open list's as they come
+(`postureTally`), and only the repository lens keeps them, works out their keys, and sums each
+up (`buildUnitOf` with no alert listed one by one), worst first, the same as the Fix dialog's
+([`RepoFixPlan`](units.md#a-repositorys-plan-and-its-units-summed-up)). A clone row whose alert
+GitHub closed there, its clone behind, is a unit of its own that reads behind (`behindUnits`):
+fetching the clone clears it, so it asks nothing and no batch takes it, but its repository has a
+card in either lens, and the posture counts it.
 
 ## The posture
 
@@ -84,11 +94,13 @@ the Open list's units: how many alerts, by severity (a leaked secret critical) a
 many units clear them, each repository's apart, a unit the clones alone raise included
 (`Units`), and how many of those hold an alert of each severity (`Fixes`, a severity's "in N
 fixes"); those to do, those a fix's session works on (`Fixing`), and the pull requests open
-about them, each once on its repository (`Pulls`): being handled, their alerts still counted;
+about them, every one, not only what leads a unit's state, each once on its repository
+(`Pulls`): being handled, their alerts still counted;
 the oldest critical alert, by when GitHub raised it, as a time with its key, its unit's label,
 and its repository (`OldestCritical`, null for none); and how many repositories and cards by
-fix are open. It is the sum of each lens's Open cards: the repositories' cards' counts and
-units, and the rows' severities and units.
+fix are open, a repository with only a unit behind its clone among them. Every number of it but
+the oldest critical alert is the sum of each lens's Open cards: the repositories' cards' counts
+and units, and the rows' units (`RowUnit`).
 
 ## The trend
 
@@ -114,12 +126,15 @@ default; `cache_test.go` builds the view again as the lens changes, versions it,
 takes a view a read before a lens was kept was building, and its column check covers the
 order and the lens. `repocards_test.go` makes the redesign's example-api one card of 24 fixes
 (112 alerts by severity and kind, the groups in their order, each unit as the Fix dialog reads
-it, and the menu bar's cards by fix still read), counts each row's severities and units, says
+it, and the menu bar's cards by fix still read), lists each row's units, keeps the badge's mark
+one rule in either lens and the menu bar (a fix at work on a high unit, a low one to do), says
 on how many other repositories a fix is needed, walks the edge from waiting to an agent's,
 puts a repository set aside whole in Dismissed, orders the cards each way, keeps a leaked
 secret on its repository's card, versions the repository lens by its cards, and names a pinned
-repository with no clone. `posture_test.go` holds the posture to the sum of each lens's cards
-and counts what is being handled. `trend_test.go` counts the user's days across a day
+repository with no clone. `posture_test.go` holds every posture number to the sum of each lens's cards,
+alerts snoozed alone and a card snoozed whole, a repository dismissed whole, the clones' rows (a
+clone behind GitHub's closed alert among them), what is being handled, and every pull request
+open about a unit. `trend_test.go` counts the user's days across a day
 boundary in UTC and across daylight saving time, forgets the close of an alert opened again,
 counts the generic secrets by their switch, and keeps alerts closed 31 to 35 days ago out of
 the trend while the clean-up keeps them.

@@ -12,11 +12,13 @@ import (
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
-// orderRow is a row of owner/name, its state and severity, raised at newest.
+// orderRow is a row of owner/name, its state and severity, raised at newest: one alert, one
+// unit.
 func orderRow(owner, name string, state RowState, severity Severity, newest string) Row {
 	return Row{
 		Owner: owner, Name: name, State: state, Severity: severity, NewestAt: newest, Lines: []Context{},
 		Alerts: []Alert{{Key: string(KindDependabot) + ":" + owner + "/" + name + "#1", Severity: severity, FirstSeenAt: newest}},
+		Units:  []RowUnit{{Counts: SeverityCounts{}.plus(severity), Severity: severity, State: state, Pulls: []int{}}},
 	}
 }
 

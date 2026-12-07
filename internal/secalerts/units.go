@@ -184,11 +184,6 @@ func (c SeverityCounts) plus(s Severity) SeverityCounts {
 	return c
 }
 
-// worstFirst are c's counts, the worst severity's first.
-func (c SeverityCounts) worstFirst() []int {
-	return []int{c.Critical, c.High, c.Medium, c.Low}
-}
-
 // secretUnitPrefix is the first word of a secret's unit key, which its number alone names
 // on its repository. Dependabot's and code scanning's start with their kind.
 const secretUnitPrefix = "secret"
@@ -259,7 +254,7 @@ func radiusKeyOf(r unitRadius, projects map[string][]string) (key, manifest stri
 	first := r.row.hits[0]
 	manifest = foldManifest(first.ManifestPath, projects)
 
-	return dependabotUnitKey(cmp.Or(r.c.newest.row.fields.Ecosystem, ecosystemGo), first.Module, manifest), manifest
+	return dependabotUnitKey(radiusEcosystem(r), first.Module, manifest), manifest
 }
 
 // groupedUnit is a unit with what it was made of: its alerts, by number, and the rows the
@@ -280,13 +275,40 @@ func groupUnits(alerts []shownAlert, radii []unitRadius) []groupedUnit {
 }
 
 // groupUnitsWith is groupUnits with projects, the .NET project files of the repository's
-// alerts by folder (projectsByFolder), which fold NuGet's lockfile: a card's row groups its
-// alerts so, each a fix unit's or several, and its repository's alerts name the projects.
-// Alerts that are plainly one unit, as most rows' are, are that unit as they come, by number,
-// and not copied.
+// alerts by folder (projectsByFolder), which fold NuGet's lockfile.
 func groupUnitsWith(alerts []shownAlert, radii []unitRadius, projects map[string][]string) []groupedUnit {
+	members := groupMembers(alerts, radii, projects)
+	out := make([]groupedUnit, 0, len(members))
+
+	for _, m := range members {
+		out = append(out, groupedUnit{unit: buildUnit(m.key, m.manifest, m.alerts, m.radii), alerts: m.alerts, radii: m.radii})
+	}
+
+	slices.SortFunc(out, func(a, b groupedUnit) int { return compareUnits(&a.unit, &b.unit) })
+
+	return out
+}
+
+// unitMembers are what one fix unit is made of: its key, the manifest its key names (a
+// Dependabot unit's), its alerts, by number, and the rows the clones raise that join it, by
+// advisory.
+type unitMembers struct {
+	key, manifest string
+	alerts        []shownAlert
+	radii         []unitRadius
+}
+
+// groupMembers groups alerts and radii, one repository's, into the members of each fix unit,
+// by key, as groupUnits groups them, projects folding NuGet's lockfile: a card's row groups
+// its own so, each a unit's or several, its repository's alerts naming the projects. Alerts
+// plainly of one unit (oneUnit), as most rows' are, are that unit as they come, by number,
+// and not copied.
+func groupMembers(alerts []shownAlert, radii []unitRadius, projects map[string][]string) []unitMembers {
 	if len(radii) == 0 && oneUnit(alerts, projects) {
-		return []groupedUnit{oneGroup(alerts, projects)}
+		key, manifest := unitKeyOf(alerts[0], projects)
+		slices.SortFunc(alerts, func(a, b shownAlert) int { return cmp.Compare(a.row.number, b.row.number) })
+
+		return []unitMembers{{key: key, manifest: manifest, alerts: alerts}}
 	}
 
 	alertsBy, radiiBy, manifests := map[string][]shownAlert{}, map[string][]unitRadius{}, map[string]string{}
@@ -305,27 +327,17 @@ func groupUnitsWith(alerts []shownAlert, radii []unitRadius, projects map[string
 		radiiBy[key], manifests[key] = append(radiiBy[key], r), manifest
 	}
 
-	out := make([]groupedUnit, 0, len(manifests))
+	out := make([]unitMembers, 0, len(manifests))
 
 	for _, key := range slices.Sorted(maps.Keys(manifests)) {
 		in, joined := alertsBy[key], radiiBy[key]
 		slices.SortFunc(in, func(a, b shownAlert) int { return cmp.Compare(a.row.number, b.row.number) })
 		slices.SortFunc(joined, func(a, b unitRadius) int { return strings.Compare(a.c.group, b.c.group) })
 
-		out = append(out, groupedUnit{unit: buildUnit(key, manifests[key], in, joined), alerts: in, radii: joined})
+		out = append(out, unitMembers{key: key, manifest: manifests[key], alerts: in, radii: joined})
 	}
 
-	slices.SortFunc(out, func(a, b groupedUnit) int { return compareUnits(a.unit, b.unit) })
-
 	return out
-}
-
-// oneGroup is alerts, plainly one unit's (oneUnit), as that unit, by number, not copied.
-func oneGroup(alerts []shownAlert, projects map[string][]string) groupedUnit {
-	key, manifest := unitKeyOf(alerts[0], projects)
-	slices.SortFunc(alerts, func(a, b shownAlert) int { return cmp.Compare(a.row.number, b.row.number) })
-
-	return groupedUnit{unit: buildUnit(key, manifest, alerts, nil), alerts: alerts}
 }
 
 // oneUnit reports alerts plainly of one fix unit, by what keys it as written, without
@@ -365,6 +377,42 @@ func plainlyWith(first, a shownAlert, manifest string, projects map[string][]str
 	default:
 		return false
 	}
+}
+
+// oneUnitWith reports alerts and radii, the rows the clones raise beside them, plainly of one
+// fix unit (oneUnit): each clone row of the alerts' package, ecosystem, and manifest, or, with
+// no alert, of the first clone row's; any other may still be one, which groupMembers works
+// out.
+func oneUnitWith(alerts []shownAlert, radii []unitRadius, projects map[string][]string) bool {
+	if len(radii) == 0 {
+		return oneUnit(alerts, projects)
+	}
+
+	var eco, module, manifest string
+
+	if len(alerts) > 0 {
+		f := alerts[0].row.fields
+		if alerts[0].kind != KindDependabot || f.Package == "" || !oneUnit(alerts, projects) {
+			return false
+		}
+
+		eco, module, manifest = f.Ecosystem, f.Package, foldManifest(f.ManifestPath, projects)
+	} else {
+		hit := radii[0].row.hits[0]
+		eco, module, manifest = radiusEcosystem(radii[0]), hit.Module, foldManifest(hit.ManifestPath, projects)
+	}
+
+	return !slices.ContainsFunc(radii, func(r unitRadius) bool {
+		hit := r.row.hits[0]
+
+		return !strings.EqualFold(radiusEcosystem(r), eco) || hit.Module != module ||
+			foldManifest(hit.ManifestPath, projects) != manifest
+	})
+}
+
+// radiusEcosystem is the ecosystem r, a row the clones raise, keys its unit by (radiusKeyOf).
+func radiusEcosystem(r unitRadius) string {
+	return cmp.Or(r.c.newest.row.fields.Ecosystem, ecosystemGo)
 }
 
 // alertManifests are the manifests the Dependabot alerts among alerts name.
@@ -424,30 +472,35 @@ func toDo(s RowState) bool {
 // changes, from its newest alert's fields (its first clone row's, with none), its alerts and
 // clone rows, their counts, and the oldest alert.
 func buildUnit(key, manifest string, alerts []shownAlert, radii []unitRadius) Unit {
+	return buildUnitOf(key, manifest, alerts, radii, true)
+}
+
+// buildUnitOf is buildUnit's unit, its alerts and clone rows listed one by one only when
+// detail says so: a repository's card sums them up (UnitSummary), its lists left empty.
+func buildUnitOf(key, manifest string, alerts []shownAlert, radii []unitRadius, detail bool) Unit {
 	u := Unit{
-		Key: key, Manifests: []string{}, AtLeast: []string{}, Files: []string{},
-		Alerts: make([]UnitAlert, 0, len(alerts)), Clones: make([]UnitClone, 0, len(radii)),
+		Key: key, Manifests: []string{}, AtLeast: []string{}, Files: []string{}, Alerts: []UnitAlert{},
+		Clones: []UnitClone{}, Severity: radiiSeverity(radii, SeverityLow),
+	}
+
+	if detail {
+		listUnit(&u, alerts, radii)
 	}
 
 	var oldest time.Time
 
-	for _, a := range alerts {
+	for i := range alerts {
+		a := &alerts[i]
 		if oldest.IsZero() || a.newestAt().Before(oldest) {
 			oldest = a.newestAt()
 		}
 
 		u.Counts = u.Counts.plus(a.row.severity)
-		u.Alerts = append(u.Alerts, unitAlert(a))
+
+		if a.row.severity.rank() < u.Severity.rank() {
+			u.Severity = a.row.severity
+		}
 	}
-
-	for _, r := range radii {
-		u.Clones = append(u.Clones, unitClone(r))
-	}
-
-	slices.SortStableFunc(u.Alerts, func(a, b UnitAlert) int { return cmp.Compare(a.Severity.rank(), b.Severity.rank()) })
-	slices.SortStableFunc(u.Clones, func(a, b UnitClone) int { return cmp.Compare(a.Severity.rank(), b.Severity.rank()) })
-
-	u.Severity = worstOf(u.Alerts, u.Clones)
 
 	if !oldest.IsZero() {
 		u.OldestAt = clock.Format(oldest)
@@ -464,23 +517,20 @@ func buildUnit(key, manifest string, alerts []shownAlert, radii []unitRadius) Un
 	return u
 }
 
-// worstOf is the worst severity of alerts and clones, low for none.
-func worstOf(alerts []UnitAlert, clones []UnitClone) Severity {
-	worst := SeverityLow
+// listUnit lists on u its alerts and the rows the clones raise on it, one by one, worst first.
+func listUnit(u *Unit, alerts []shownAlert, radii []unitRadius) {
+	u.Alerts, u.Clones = make([]UnitAlert, 0, len(alerts)), make([]UnitClone, 0, len(radii))
 
-	for _, a := range alerts {
-		if a.Severity.rank() < worst.rank() {
-			worst = a.Severity
-		}
+	for i := range alerts {
+		u.Alerts = append(u.Alerts, unitAlert(alerts[i]))
 	}
 
-	for _, c := range clones {
-		if c.Severity.rank() < worst.rank() {
-			worst = c.Severity
-		}
+	for _, r := range radii {
+		u.Clones = append(u.Clones, unitClone(r))
 	}
 
-	return worst
+	slices.SortStableFunc(u.Alerts, func(a, b UnitAlert) int { return cmp.Compare(a.Severity.rank(), b.Severity.rank()) })
+	slices.SortStableFunc(u.Clones, func(a, b UnitClone) int { return cmp.Compare(a.Severity.rank(), b.Severity.rank()) })
 }
 
 // newestOf is the newest of alerts, by when each was raised, the lowest number of those
@@ -742,11 +792,18 @@ func allDigitsRun(s string) bool {
 // more alerts, then by their counts, the worst severity's first, then by key. "The 10
 // worst" of a repository's units are the first ten of those a batch may take
 // (Unit.Batchable) in this order, and so is a batch's first pass.
-func compareUnits(a, b Unit) int {
+func compareUnits(a, b *Unit) int {
+	return compareWorst(a.Severity, a.Counts, a.Key, b.Severity, b.Counts, b.Key)
+}
+
+// compareWorst is compareUnits' order of two units by their worst severities, their counts,
+// and their keys, which a unit summed up (UnitSummary) is ordered by too.
+func compareWorst(as Severity, ac SeverityCounts, ak string, bs Severity, bc SeverityCounts, bk string) int {
 	return cmp.Or(
-		cmp.Compare(a.Severity.rank(), b.Severity.rank()),
-		cmp.Compare(b.Counts.Total(), a.Counts.Total()),
-		slices.Compare(b.Counts.worstFirst(), a.Counts.worstFirst()),
-		strings.Compare(a.Key, b.Key),
+		cmp.Compare(as.rank(), bs.rank()),
+		cmp.Compare(bc.Total(), ac.Total()),
+		cmp.Compare(bc.Critical, ac.Critical), cmp.Compare(bc.High, ac.High), cmp.Compare(bc.Medium, ac.Medium),
+		cmp.Compare(bc.Low, ac.Low),
+		strings.Compare(ak, bk),
 	)
 }

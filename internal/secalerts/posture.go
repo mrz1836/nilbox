@@ -55,67 +55,73 @@ type OldestAlert struct {
 	Name  string `json:"name"`
 }
 
-// postureOf is the posture of open, the Open list's fix units by repository, cards being how
-// many cards by fix are open.
-func postureOf(open map[string][]*placedUnit, cards int) Posture {
-	out := Posture{Repos: len(open), Cards: cards}
-
-	var oldest oldestCritical
-
-	for _, list := range open {
-		for _, u := range list {
-			out.add(u)
-			oldest.add(u)
-		}
-
-		out.Pulls += len(openPulls(list))
-	}
-
-	out.Alerts = out.Counts.Total()
-	out.OldestCritical = oldest.alert()
-
-	return out
+// postureTally counts the Open list's fix units into the posture as a view's rows are built
+// (unitSink.take): the posture's counts, the numbers of the pull requests open about each
+// repository's units, by its key (every repository with a unit there, none open on most),
+// and the oldest critical alert.
+type postureTally struct {
+	posture Posture
+	pulls   map[string][]int
+	oldest  oldestCritical
 }
 
-// openPulls are the numbers of the pull requests open about units, one repository's, each
-// once, in their order.
-func openPulls(units []*placedUnit) []int {
-	var out []int
+// add counts u, an Open unit of the repository keyed repo, in t.
+func (t *postureTally) add(repo string, u placedUnit) {
+	t.posture.add(&u)
+	t.oldest.add(&u)
 
-	for _, u := range units {
-		if c := u.unit.Context; c.Pull != nil && c.Pull.State == PullOpen && !slices.Contains(out, c.Pull.Number) {
-			out = append(out, c.Pull.Number)
+	numbers := t.pulls[repo]
+	for _, n := range u.pulls {
+		if !slices.Contains(numbers, n) {
+			numbers = append(numbers, n)
 		}
 	}
+
+	t.pulls[repo] = numbers
+}
+
+// postureOf is the posture t counted, cards being how many cards by fix are open: every pull
+// request open about a unit, each once on its repository, not only what leads a unit's state.
+func postureOf(t postureTally, cards int) Posture {
+	out := t.posture
+	out.Repos, out.Cards, out.Alerts = len(t.pulls), cards, out.Counts.Total()
+
+	for _, numbers := range t.pulls {
+		out.Pulls += len(numbers)
+	}
+
+	out.OldestCritical = t.oldest.alert()
 
 	return out
 }
 
 // oldestCritical is the oldest critical alert of the units it was shown (add), of, and its
-// unit.
+// unit, whose label names it.
 type oldestCritical struct {
-	unit *placedUnit
-	of   shownAlert
+	found bool
+	unit  placedUnit
+	of    shownAlert
 }
 
 // add takes the critical alerts of u.
 func (o *oldestCritical) add(u *placedUnit) {
-	for _, a := range u.alerts {
-		if a.row.severity == SeverityCritical && (o.unit == nil || olderThan(a, o.of)) {
-			o.unit, o.of = u, a
+	for i := range u.alerts {
+		if a := &u.alerts[i]; a.row.severity == SeverityCritical && (!o.found || olderThan(*a, o.of)) {
+			o.found, o.unit, o.of = true, *u, *a
 		}
 	}
 }
 
 // alert is the oldest critical alert o was shown, as the posture names it, nil for none.
 func (o *oldestCritical) alert() *OldestAlert {
-	if o.unit == nil {
+	if !o.found {
 		return nil
 	}
 
+	unit := o.unit.whole()
+
 	return &OldestAlert{
-		At: clock.Format(o.of.newestAt()), Key: o.of.key(), Label: o.unit.unit.Label, Owner: o.unit.unit.Owner,
-		Name: o.unit.unit.Name,
+		At: clock.Format(o.of.newestAt()), Key: o.of.key(), Label: unit.Label, Owner: unit.Owner, Name: unit.Name,
 	}
 }
 
@@ -123,15 +129,15 @@ func (o *oldestCritical) alert() *OldestAlert {
 // severities it holds and by its state.
 func (p *Posture) add(u *placedUnit) {
 	p.Units++
-	p.Counts = p.Counts.add(u.unit.Counts)
-	p.Kinds = p.Kinds.plus(u.unit.Kind, len(u.alerts))
-	p.Fixes = p.Fixes.add(u.unit.Counts.held())
+	p.Counts = p.Counts.add(u.counts)
+	p.Kinds = p.Kinds.plus(u.kind, len(u.alerts))
+	p.Fixes = p.Fixes.add(u.counts.held())
 
-	if u.unit.State.Asks() {
+	if u.context.State.Asks() {
 		p.ToDo++
 	}
 
-	if u.unit.State == RowFixing {
+	if u.context.State == RowFixing {
 		p.Fixing++
 	}
 }

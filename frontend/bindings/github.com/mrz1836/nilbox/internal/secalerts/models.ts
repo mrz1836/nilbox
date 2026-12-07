@@ -998,12 +998,12 @@ export interface Row {
     "newestAt": string;
 
     /**
-     * Severities counts its alerts by severity (none on a row the clones alone raise), and
-     * Units is how many fix units they make there, a row the clones raise being one (Unit),
-     * so the window counts alerts and fixes under a filter as the posture does.
+     * Units are the fix units its alerts and its clone rows make there, each as the posture
+     * counts it (RowUnit), never nil: a row of one change has one, a package's row one per
+     * manifest, and a row the clones alone raise one, behind when GitHub closed its alert
+     * there. The window counts the posture again from them under a filter.
      */
-    "severities": SeverityCounts;
-    "units": number;
+    "units": RowUnit[] | null;
 
     /**
      * State is what is already happening about its alerts there, set by Context, the first
@@ -1166,6 +1166,21 @@ export const RowState = {
      */
     RowToDo: "todo",
 } as const;
+
+/**
+ * RowUnit is one fix unit of a card's row (Unit), as the posture counts it: its alerts by
+ * severity, the worst of them and of its clone rows, what is already happening about it
+ * (its state), whether each of its alerts is on a development dependency alone, and the
+ * numbers of the pull requests open about it (never nil). No alert one by one: the row lists
+ * them.
+ */
+export interface RowUnit {
+    "counts": SeverityCounts;
+    "severity": Severity;
+    "state": RowState;
+    "dev": boolean;
+    "pulls": number[] | null;
+}
 
 /**
  * Rule is a code scanning card's tool and rule.
@@ -1594,15 +1609,18 @@ export interface UnitSummary {
     "counts": SeverityCounts;
     "severity": Severity;
     "oldestAt": string;
-
-    /**
-     * StillWaiting reports a unit waiting for GitHub WaitingFor (a day) after its related
-     * pull request merged, as a row says it (Row.StillWaiting); the view's alone.
-     */
     "state": RowState;
     "context": Context;
     "partly": Context[] | null;
+
+    /**
+     * StillWaiting reports a unit waiting for GitHub WaitingFor (a day) after its related
+     * pull request merged, as a row says it (Row.StillWaiting), and Pulls the numbers of the
+     * pull requests open about it, each once, never nil, not only the one its state names:
+     * both the view's, false and none on a unit the Fix dialog reads.
+     */
     "stillWaiting": boolean;
+    "pulls": number[] | null;
     "batchable": boolean;
     "ticked": boolean;
 }

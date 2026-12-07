@@ -148,12 +148,13 @@ func TestEachRowCountsItsAlertsBySeverityAndItsUnits(t *testing.T) {
 
 	open := r.cards(t).Open
 	lodash := cardOf(t, open, "dependabot:npm/lodash").Rows[0]
-	assert.Equal(t, SeverityCounts{High: 4, Medium: 8}, lodash.Severities)
-	assert.Equal(t, 2, lodash.Units, "one bump in each manifest")
+	assert.Equal(t, []RowUnit{
+		{Counts: SeverityCounts{High: 2, Medium: 4}, Severity: SeverityHigh, State: RowToDo, Dev: true, Pulls: []int{}},
+		{Counts: SeverityCounts{High: 2, Medium: 4}, Severity: SeverityHigh, State: RowToDo, Pulls: []int{}},
+	}, lodash.Units, "one bump in each manifest, tools/package.json's on development dependencies alone")
 
 	sql := cardOf(t, open, "code-scanning:CodeQL/go/sql-injection").Rows[0]
-	assert.Equal(t, SeverityCounts{High: 14}, sql.Severities)
-	assert.Equal(t, 1, sql.Units)
+	assert.Equal(t, []RowUnit{{Counts: SeverityCounts{High: 14}, Severity: SeverityHigh, State: RowToDo, Pulls: []int{}}}, sql.Units)
 }
 
 // alsoInGitHub lists lodash's two advisories in web/package.json on example-api and on
@@ -351,4 +352,66 @@ func TestThePinnedAndUnclonedRepositoryHasACard(t *testing.T) {
 	card := repoCardOf(t, repoCardsIn(inRepoLens(t, r).Shown.Open), exampleRepo())
 	assert.True(t, card.Pinned)
 	assert.False(t, card.Cloned, "pinned alone, not cloned")
+}
+
+// markGitHub lists lodash on example-api: one advisory, high, in web/package.json, patched in
+// 4.17.16, and one, of toolsSeverity, in tools/package.json, patched in 4.17.21, which a fix
+// of the first never reaches.
+func markGitHub(toolsSeverity string) *unitsGitHub {
+	lodash := func(number int, ghsa, sev, manifest, patched string) github.DependabotAlert {
+		return github.DependabotAlert{
+			Number: number, GHSA: ghsa, Summary: "A flaw in lodash", Severity: sev, Package: lodashPkg,
+			Ecosystem: npmEcosystem, VulnerableRange: "< " + patched, PatchedVersion: patched, ManifestPath: manifest,
+			Requirements: "= 4.17.15", Scope: "RUNTIME", CreatedAt: start.Add(-48 * time.Hour),
+			URL: "https://github.com/acme-org/example-api/security/dependabot/1",
+		}
+	}
+
+	return &unitsGitHub{dependabot: map[string][]github.DependabotAlert{exampleAPI().Key(): {
+		lodash(1, "GHSA-w001-xxxx-xxxx", "HIGH", webManifest, "4.17.16"),
+		lodash(2, "GHSA-t001-xxxx-xxxx", toolsSeverity, "tools/package.json", lodashFixed),
+	}}}
+}
+
+func TestTheBadgesMarkIsOneRuleInEitherLensAndTheMenuBar(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		tools string
+		marks bool
+	}{
+		{tools: "LOW", marks: false},
+		{tools: "MODERATE", marks: true},
+	} {
+		t.Run(tc.tools, func(t *testing.T) {
+			t.Parallel()
+
+			r := unitsRig(t, markGitHub(tc.tools), exampleAPI())
+			r.sweep(t)
+
+			// web/package.json's high advisory is being fixed; tools/package.json's is to do.
+			worktree := "/work/example-api/.worktrees/sec-lodash"
+			r.seedFix(t, fixSeed{
+				kind: KindDependabot, group: "GHSA-w001-xxxx-xxxx", repo: exampleAPI(), branch: fixBranch, worktree: worktree,
+			})
+			r.live.set(AgentSession{ID: "fix", Agent: agent.Claude, Repo: exampleAPI(), Dir: worktree, Active: true})
+
+			byFix := r.cards(t)
+			row := cardOf(t, byFix.Open, "dependabot:npm/lodash").Rows[0]
+			assert.Equal(t, RowToDo, row.State, "the fix covers one advisory of two, so the row is to do")
+			assert.Equal(t, SeverityHigh, row.Severity)
+			assert.Equal(t, tc.marks, row.Counts(), "the row marks the badge only for what is to do")
+			assert.Equal(t, tc.marks, byFix.Asking == 1)
+
+			on, open, err := OpenCards(t.Context(), r.svc)
+			require.NoError(t, err)
+			require.True(t, on)
+			assert.Equal(t, tc.marks, cardOf(t, open, "dependabot:npm/lodash").Asks, "the menu bar lists it by the same rule")
+
+			byRepo := inRepoLens(t, r)
+			card := repoCardOf(t, repoCardsIn(byRepo.Shown.Open), exampleAPI())
+			assert.Equal(t, tc.marks, card.Asks, "and so does the repository's card")
+			assert.Equal(t, byFix.Asking, byRepo.Asking, "the same mark in either lens")
+		})
+	}
 }

@@ -1,6 +1,7 @@
 package secalerts
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,9 +12,11 @@ import (
 )
 
 // The posture (posture.go): where the open alerts stand under no filter, the same in either
-// lens, and the sum of the cards of each.
+// lens, and every number of it the sum of the cards of each, as the window counts it again
+// under a filter.
 
-// repoSums are the posture's counts summed over cards, the repository lens's Open cards.
+// repoSums are the posture's numbers summed over cards, the repository lens's Open cards, but
+// how many cards by fix are open, which the lens doesn't hold.
 func repoSums(cards []RepoCard) Posture {
 	out := Posture{Repos: len(cards)}
 
@@ -26,32 +29,105 @@ func repoSums(cards []RepoCard) Posture {
 		out.Units += len(c.Units)
 		out.ToDo += c.ToDo
 		out.Fixing += c.Fixing
-		out.Pulls += len(c.Pulls)
+
+		var pulls []int
 
 		for _, u := range c.Units {
 			out.Fixes = out.Fixes.add(u.Counts.held())
+
+			for _, n := range u.Pulls {
+				if !slices.Contains(pulls, n) {
+					pulls = append(pulls, n)
+				}
+			}
 		}
+
+		out.Pulls += len(pulls)
 	}
 
 	return out
 }
 
-// fixSums are the posture's counts summed over cards, the fix lens's Open cards, from their
-// rows.
+// fixSums are the posture's numbers summed over cards, the fix lens's Open cards, from their
+// rows' units: a pull request each once on its repository, whichever card's rows name it.
 func fixSums(cards []Card) Posture {
 	out := Posture{Cards: len(cards)}
+	pulls := map[string][]int{}
 
 	for _, c := range cards {
 		for _, r := range c.Rows {
-			out.Counts = out.Counts.add(r.Severities)
-			out.Kinds = out.Kinds.plus(c.Kind, r.Severities.Total())
-			out.Units += r.Units
+			for _, u := range r.Units {
+				addRowUnit(&out, c.Kind, u)
+				pulls[r.RepoKey] = union(pulls[r.RepoKey], u.Pulls)
+			}
 		}
 	}
 
-	out.Alerts = out.Counts.Total()
+	for _, numbers := range pulls {
+		out.Pulls += len(numbers)
+	}
+
+	out.Repos, out.Alerts = len(pulls), out.Counts.Total()
 
 	return out
+}
+
+// addRowUnit counts u, a unit of a card of kind, in p, as the posture counts a unit.
+func addRowUnit(p *Posture, kind Kind, u RowUnit) {
+	p.Units++
+	p.Counts = p.Counts.add(u.Counts)
+	p.Kinds = p.Kinds.plus(kind, u.Counts.Total())
+	p.Fixes = p.Fixes.add(u.Counts.held())
+
+	if u.State.Asks() {
+		p.ToDo++
+	}
+
+	if u.State == RowFixing {
+		p.Fixing++
+	}
+}
+
+// union is numbers with each of more it lacks, never nil.
+func union(numbers, more []int) []int {
+	if numbers == nil {
+		numbers = []int{}
+	}
+
+	for _, n := range more {
+		if !slices.Contains(numbers, n) {
+			numbers = append(numbers, n)
+		}
+	}
+
+	return numbers
+}
+
+// postureOfBoth is r's posture in the fix lens, which must be the same in the repository lens,
+// and the sum of the Open cards of each, every number; the rig is left in the fix lens.
+func postureOfBoth(t *testing.T, r *rig) Posture {
+	t.Helper()
+
+	byFix, err := r.svc.SetLens(t.Context(), LensFix)
+	require.NoError(t, err)
+
+	posture := byFix.Posture
+
+	fix := fixSums(byFix.Open)
+	fix.OldestCritical = posture.OldestCritical
+	assert.Equal(t, posture, fix, "the fix lens's rows sum to it")
+
+	byRepo := inRepoLens(t, r)
+	assert.Equal(t, posture, byRepo.Posture, "the same in either lens")
+
+	repoSum := repoSums(repoCardsIn(byRepo.Shown.Open))
+	repoSum.Cards, repoSum.OldestCritical = posture.Cards, posture.OldestCritical
+	assert.Equal(t, posture, repoSum, "the repository lens's cards sum to it")
+
+	_, err = r.svc.SetLens(t.Context(), LensFix)
+	require.NoError(t, err)
+
+	return posture
 }
 
 func TestThePostureIsTheSumOfTheCardsInEitherLens(t *testing.T) {
@@ -60,8 +136,7 @@ func TestThePostureIsTheSumOfTheCardsInEitherLens(t *testing.T) {
 	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
 	r.sweep(t)
 
-	byFix := r.cards(t)
-	posture := byFix.Posture
+	posture := postureOfBoth(t, r)
 
 	assert.Equal(t, Posture{
 		Alerts: 112, Counts: SeverityCounts{Critical: 4, High: 24, Medium: 74, Low: 10},
@@ -73,24 +148,73 @@ func TestThePostureIsTheSumOfTheCardsInEitherLens(t *testing.T) {
 		},
 	}, posture, "112 alerts, 24 fixes clear them; a secret is critical; the oldest critical 30 days old")
 	assert.Equal(t, 4, posture.Fixes.Critical, "the critical alerts are in four fixes")
+}
 
-	fixSum := fixSums(byFix.Open)
-	assert.Equal(t, posture.Counts, fixSum.Counts, "the rows' severities sum to the tiles")
-	assert.Equal(t, posture.Kinds, fixSum.Kinds)
-	assert.Equal(t, posture.Units, fixSum.Units, "the rows' units sum to the fixes")
-	assert.Equal(t, posture.Cards, fixSum.Cards)
+func TestThePostureFollowsWhatTriageSetsAside(t *testing.T) {
+	t.Parallel()
 
-	byRepo := inRepoLens(t, r)
-	assert.Equal(t, posture, byRepo.Posture, "the same in either lens")
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
 
-	repoSum := repoSums(repoCardsIn(byRepo.Shown.Open))
-	assert.Equal(t, posture.Alerts, repoSum.Alerts)
-	assert.Equal(t, posture.Counts, repoSum.Counts)
-	assert.Equal(t, posture.Kinds, repoSum.Kinds)
-	assert.Equal(t, posture.Units, repoSum.Units)
-	assert.Equal(t, posture.Fixes, repoSum.Fixes)
-	assert.Equal(t, posture.ToDo, repoSum.ToDo)
-	assert.Equal(t, posture.Repos, repoSum.Repos)
+	// One of lodash's alerts in web/package.json snoozed alone splits its unit: the rest
+	// stays open, one unit still.
+	_, err := r.svc.Snooze(t.Context(), []Target{{Of: TargetAlert, Key: "dependabot:acme-org/example-api#1"}}, 3)
+	require.NoError(t, err)
+
+	posture := postureOfBoth(t, r)
+	assert.Equal(t, 111, posture.Alerts)
+	assert.Equal(t, 24, posture.Units, "the unit stays open, one alert fewer")
+
+	// A card snoozed whole takes its unit with it.
+	_, err = r.svc.Snooze(t.Context(), []Target{{Of: TargetCard, Key: "code-scanning:CodeQL/go/sql-injection"}}, 3)
+	require.NoError(t, err)
+
+	posture = postureOfBoth(t, r)
+	assert.Equal(t, 97, posture.Alerts)
+	assert.Equal(t, 23, posture.Units)
+	assert.Equal(t, 22, posture.Cards)
+}
+
+func TestThePostureLeavesOutARepositoryDismissedWhole(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, alsoInGitHub(), exampleAPI(), otherRepo())
+	r.sweep(t)
+
+	assert.Equal(t, 2, postureOfBoth(t, r).Repos)
+
+	_, err := r.svc.Dismiss(t.Context(), []Target{{Of: TargetRepo, Key: otherRepo().Key()}})
+	require.NoError(t, err)
+
+	posture := postureOfBoth(t, r)
+	assert.Equal(t, 1, posture.Repos)
+	assert.Equal(t, 3, posture.Alerts, "example-api's two lodash advisories and its rule")
+}
+
+func TestThePostureCountsTheRowsTheClonesRaise(t *testing.T) {
+	t.Parallel()
+
+	r, rr := newRadiusRig(t)
+
+	posture := postureOfBoth(t, r)
+	assert.Equal(t, 1, posture.Alerts, "the clones raise no alert")
+	assert.Equal(t, 4, posture.Units, "alerted's alert, quiet's and indirect's rows, and fixed's, behind")
+	assert.Equal(t, 4, posture.Repos, "a repository its clone alone is behind on still has its card")
+	assert.Equal(t, 3, posture.ToDo, "the one behind asks nothing")
+
+	cards := repoCardsIn(inRepoLens(t, r).Shown.Open)
+	card := repoCardOf(t, cards, rr.fixed)
+	require.Len(t, card.Units, 1)
+	assert.Equal(t, RowBehind, card.Units[0].State, "fixed on GitHub, the clone behind")
+	assert.Equal(t, "dependabot:go:"+netModule+":go.mod", card.Units[0].Key)
+	assert.Equal(t, 1, card.Units[0].CloneCount)
+
+	quiet := repoCardOf(t, cards, rr.quiet)
+	require.Len(t, quiet.Units, 1)
+	assert.Equal(t, "dependabot:go:"+netModule+":go.mod", quiet.Units[0].Key, "the clone row's unit, keyed as GitHub's alert would be")
+	assert.Equal(t, RowToDo, quiet.Units[0].State)
+	assert.Equal(t, EdgeWaiting, card.Edge)
+	assert.False(t, card.Units[0].Batchable)
 }
 
 func TestThePostureCountsWhatIsBeingHandled(t *testing.T) {
@@ -99,10 +223,10 @@ func TestThePostureCountsWhatIsBeingHandled(t *testing.T) {
 	r := unitsRig(t, alsoInGitHub(), exampleAPI(), otherRepo())
 	r.sweep(t)
 
-	view := r.cards(t)
-	assert.Zero(t, view.Posture.Fixing)
-	assert.Zero(t, view.Posture.Pulls)
-	assert.Nil(t, view.Posture.OldestCritical, "no critical alert open")
+	posture := postureOfBoth(t, r)
+	assert.Zero(t, posture.Fixing)
+	assert.Zero(t, posture.Pulls)
+	assert.Nil(t, posture.OldestCritical, "no critical alert open")
 
 	worktree := "/work/example-api/.worktrees/sec-lodash"
 	r.seedFix(t, fixSeed{
@@ -115,16 +239,39 @@ func TestThePostureCountsWhatIsBeingHandled(t *testing.T) {
 		Branch: "dependabot/npm_and_yarn/web/lodash",
 	})
 
-	view = r.cards(t)
-	assert.Equal(t, 1, view.Posture.Fixing, "example-api's lodash, its session at work")
-	assert.Equal(t, 1, view.Posture.Pulls, "other-repo's bump")
-	assert.Equal(t, 1, view.Posture.ToDo, "example-api's rule, and nothing else")
+	posture = postureOfBoth(t, r)
+	assert.Equal(t, 1, posture.Fixing, "example-api's lodash, its session at work")
+	assert.Equal(t, 1, posture.Pulls, "other-repo's bump")
+	assert.Equal(t, 1, posture.ToDo, "example-api's rule, and nothing else")
+}
 
-	sum := repoSums(repoCardsIn(inRepoLens(t, r).Shown.Open))
-	assert.Equal(t, view.Posture.Fixing, sum.Fixing)
-	assert.Equal(t, view.Posture.Pulls, sum.Pulls)
-	assert.Equal(t, view.Posture.ToDo, sum.ToDo)
-	require.Equal(t, view.Posture.Units, sum.Units)
+func TestThePostureCountsEveryPullRequestOpenAboutAUnit(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, alsoInGitHub(), exampleAPI(), otherRepo())
+	r.sweep(t)
+
+	// The fix's pull request leads the unit's state; a bump in the inbox is open about it too.
+	for i, ghsa := range []string{"GHSA-l001-xxxx-xxxx", "GHSA-l002-xxxx-xxxx"} {
+		r.seedFix(t, fixSeed{
+			kind: KindDependabot, group: ghsa, repo: exampleAPI(), branch: fixBranch + string(rune('a'+i)),
+			prNumber: 40, prState: PullOpen,
+		})
+	}
+
+	r.items.set(InboxPull{
+		ItemID: 9, Repo: exampleAPI(), Number: 31, Title: "Bump lodash from 4.17.15 to 4.17.21 in /web",
+		Branch: "dependabot/npm_and_yarn/web/lodash",
+	})
+
+	posture := postureOfBoth(t, r)
+	assert.Equal(t, 2, posture.Pulls, "the fix's and the bump, each once")
+
+	card := repoCardOf(t, repoCardsIn(inRepoLens(t, r).Shown.Open), exampleAPI())
+	lodash := summaryOf(t, card, "dependabot:npm:lodash:web/package.json")
+	assert.Equal(t, RowFixOpen, lodash.State)
+	assert.ElementsMatch(t, []int{40, 31}, lodash.Pulls)
+	assert.ElementsMatch(t, []int{40, 31}, card.Pulls)
 }
 
 func TestThePostureIsEmptyWhileTheTabIsOff(t *testing.T) {

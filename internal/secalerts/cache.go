@@ -553,7 +553,7 @@ func (s *Service) newView(ctx context.Context, src *viewSource, sessions []Agent
 
 	pl, err := placeAll(ctx, p.alerts, placing{
 		caps: p.caps, triage: p.triage, rules: src.rules, now: now, facts: p.facts, radii: p.radii,
-		generic: src.cfg.GenericSecrets, dirs: src.dirs,
+		generic: src.cfg.GenericSecrets, dirs: src.dirs, repoLens: lens == LensRepo,
 	})
 	if err != nil {
 		return nil, err
@@ -562,7 +562,7 @@ func (s *Service) newView(ctx context.Context, src *viewSource, sessions []Agent
 	view, n := pl.view, pl.n
 	byFix := [3][]Card{view.Open, view.Snoozed, view.Dismissed}
 	view.Enabled, view.Lens, view.Order, view.Samples = true, lens, order, src.sample
-	view.Posture = postureOf(pl.units[placeOpen], len(view.Open))
+	view.Posture = pl.posture
 
 	if lens == LensRepo {
 		repos := pl.repoLists()
@@ -720,7 +720,7 @@ func unitsWaitingAt(units map[string][]*placedUnit, now time.Time) time.Time {
 
 	for _, list := range units {
 		for _, u := range list {
-			if merged, ok := contextWaiting(u.unit.Context); ok {
+			if merged, ok := contextWaiting(u.context); ok {
 				out = sooner(out, merged.Add(WaitingFor), now)
 			}
 		}

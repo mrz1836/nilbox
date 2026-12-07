@@ -160,11 +160,13 @@ binds every method of the Service to the window, so a method would be bound at o
 `Unit.Summary` is a unit as a repository's card lists it (`UnitSummary`): what it changes, the
 group the card lists it under (`Group`), its counts (`AlertCount`, `CloneCount`, `FileCount`,
 `Places`, `Counts`), and its state, never its alerts one by one; the view adds its card by fix
-(`Card`), on how many other repositories that card holds a unit (`AlsoIn`), and whether it has
-waited a day for GitHub (`StillWaiting`) ([repository cards](lenses.md#repository-cards)). The
-view groups each card's row into units as it builds it (`groupUnitsWith`, with its
-repository's .NET projects), the same units as a repository's plan; alerts plainly of one unit
-(`oneUnit`) are that unit as they come, by number, never copied.
+(`Card`), on how many other repositories that card holds a unit (`AlsoIn`), whether it has
+waited a day for GitHub (`StillWaiting`), and every pull request open about it (`Pulls`)
+([repository cards](lenses.md#repository-cards)). The view groups each card's row into units as
+it builds it (`groupMembers`, with its repository's .NET projects), the same units as a
+repository's plan; alerts and clone rows plainly of one unit (`oneUnitWith`) are that unit as
+they come, by number, never copied, and a unit a repository's card sums up is built with no
+alert listed one by one (`buildUnitOf`).
 
 ## Tests
 
