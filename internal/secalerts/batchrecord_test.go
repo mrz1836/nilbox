@@ -211,6 +211,12 @@ func TestABatchWithEveryClaimInForceWaitsForEachKind(t *testing.T) {
 	})
 	r.sweep(t)
 	assert.False(t, resolved(), "the code scanning alerts it claims are open")
+	r.notices.take()
+
+	// Its pull request merged; the next read closes the rule's alerts too.
+	_, err := r.svc.db.ExecContext(t.Context(), `UPDATE security_fixes SET pr_number = 215, pr_state = 'merged',
+		merged_at = ?`, r.clock.Now().UTC())
+	require.NoError(t, err)
 
 	gh.change(func(g *unitsGitHub) {
 		key := exampleAPI().Key()
@@ -220,6 +226,12 @@ func TestABatchWithEveryClaimInForceWaitsForEachKind(t *testing.T) {
 	})
 	r.sweep(t)
 	assert.True(t, resolved(), "both kinds' alerts closed")
+
+	assert.Equal(t, []Notice{{
+		Kind: NoticeFixed, Title: "4 alerts fixed on acme-org/example-api",
+		Body: "GitHub closed the alerts of the batch's 2 fixes after #215 merged.",
+		URL:  "https://github.com/acme-org/example-api/pull/215", Repo: exampleAPI(),
+	}}, r.notices.take(), "the batch's notice names the batch, and counts the alerts an earlier read closed too")
 }
 
 func TestABatchOfTheRowsTheClonesRaiseClaimsTheirUnit(t *testing.T) {

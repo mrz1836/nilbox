@@ -94,7 +94,11 @@ so a batch that claims such rows and no alert is resolved as a fix of one such r
 the clones' read (`cloneBatchDone`, `radiusDone`): once, for each advisory it claims, the
 advisory's alerts are open on no repository the sweep reads, or the batch's repository's
 clones, read whole, are clean of it. A batch claiming an alert as well is the reads' to
-resolve, its rows of the clones caught up by the same change.
+resolve, its rows of the clones caught up by the same change. A batch a read resolves as it closes some of
+its alerts is told in one notice (`batchFixedNotice`), which names its repository, counts the
+alerts it claimed (those earlier reads closed included) and its fixes, and opens on its pull
+request, never one alert's card; one whose clone rows alone the clones' read resolves is told
+nothing, as a fix of one such row isn't.
 
 The sweep reads a batch's kinds from its claims (`loadFixes`), asks about its branch once
 (`fixBranches` keeps each branch once), and relates its pull request to the cards of what it
