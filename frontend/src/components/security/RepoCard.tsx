@@ -455,6 +455,8 @@ export const RepoCardView = memo(function RepoCardView({
   const toggle = () => {
     setOpen(!open)
   }
+  // alsoIn shows a fix's card by fix, looked for first in the list this card is in.
+  const alsoIn = actions.onAlsoIn
 
   return (
     <li
@@ -565,7 +567,13 @@ export const RepoCardView = memo(function RepoCardView({
           onShowAll={() => {
             setAll(true)
           }}
-          onAlsoIn={actions.onAlsoIn}
+          onAlsoIn={
+            alsoIn === undefined
+              ? undefined
+              : (key) => {
+                  alsoIn(key, tab)
+                }
+          }
         />
       )}
     </li>

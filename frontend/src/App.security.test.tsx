@@ -15,6 +15,7 @@ import {
   securityRepoCard,
   securityRepoView,
   securityRow,
+  securitySection,
   securityUnit,
   securityView,
   settings,
@@ -475,5 +476,35 @@ describe('App’s Security tab, by repository', () => {
     expect(await screen.findByRole('listitem', { name: 'golang.org/x/net' })).toHaveAttribute('data-highlighted')
     expect(platform.setSecurityLens).toHaveBeenCalledExactlyOnceWith('fix')
     expect(screen.queryByRole('listitem', { name: 'acme-org/example-api' })).toBeNull()
+  })
+
+  it('shows a fix of a repository snoozed by fix in Snoozed, from Also in there, not Open’s card', async () => {
+    const net = securityCard()
+    const snoozedRepo = securityRepoCard({ edge: 'none', snoozedUntil: '2026-06-18T12:00:00Z' }, [
+      securityUnit({ card: net.key, alsoIn: 1 }),
+    ])
+    platform.getSettings.mockResolvedValue(on())
+    platform.securityCards.mockResolvedValue(
+      securityRepoView([securityRepoCard()], {
+        shown: {
+          open: [securitySection({ repos: [securityRepoCard()] })],
+          snoozed: [securitySection({ repos: [snoozedRepo] })],
+          dismissed: [],
+        },
+      }),
+    )
+    platform.setSecurityLens.mockResolvedValue(
+      securityView({ open: [net], snoozed: [{ ...net, snoozedUntil: '2026-06-18T12:00:00Z' }] }),
+    )
+    await renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Security' }))
+    await userEvent.click(await screen.findByRole('tab', { name: /Snoozed/ }))
+    const repo = await screen.findByRole('listitem', { name: 'acme-org/example-api' })
+
+    await userEvent.click(within(repo).getByRole('button', { name: 'acme-org/example-api' }))
+    await userEvent.click(within(repo).getByRole('button', { name: 'Also in 1 repository' }))
+
+    expect(await screen.findByRole('listitem', { name: 'golang.org/x/net' })).toHaveAttribute('data-highlighted')
+    expect(screen.getByRole('tab', { name: /Snoozed/ })).toHaveAttribute('aria-selected', 'true')
   })
 })

@@ -192,9 +192,10 @@ export interface SecurityViewProps {
   // repository, as an inbox card's does.
   onFilterBy?: ((key: string, value: string) => void) | undefined
   request: SecurityRequest | null
-  // onOpenCard shows a card by its key as a card asked for elsewhere is shown, in its lens:
-  // a repository's fix's card by fix (Also in), which has Go keep the fix lens first.
-  onOpenCard?: ((key: string) => void) | undefined
+  // onOpenCard shows a card by its key as a card asked for elsewhere is shown, in its lens,
+  // looked for first in the list tab: a repository's fix's card by fix (Also in), which has
+  // Go keep the fix lens first, as the user's choice.
+  onOpenCard?: ((key: string, tab: SecurityTab) => void) | undefined
   agents: readonly AgentInfo[]
   // sessions are the window's agent sessions, the list the inbox's cards follow
   // (useSessions), where the cards and rows find theirs by ID.
@@ -617,7 +618,7 @@ interface Latest {
   triage: Triage
   onShowItem: (itemId: number, url: string) => void
   onFilterBy: ((key: string, value: string) => void) | undefined
-  onOpenCard: ((key: string) => void) | undefined
+  onOpenCard: ((key: string, tab: SecurityTab) => void) | undefined
   onSnoozeSettings: (() => void) | undefined
   onRepoRuleSettings: (() => void) | undefined
   onSettingsSaved: ((settings: Settings) => void) | undefined
@@ -632,7 +633,7 @@ type TabActions = Omit<
 > &
   Pick<RepoRuleActions, 'onRepoRule' | 'onRepoRuleSettings'> & {
     onFilterBy: (key: string, value: string) => void
-    onAlsoIn: (key: string) => void
+    onAlsoIn: (key: string, tab: SecurityTab) => void
   }
 
 // copyLink puts url on the clipboard, and says so in the toast of the tab as the click
@@ -804,8 +805,8 @@ export default function SecurityView({
     onFilterBy: (key, value) => {
       latest.current.onFilterBy?.(key, value)
     },
-    onAlsoIn: (key) => {
-      latest.current.onOpenCard?.(key)
+    onAlsoIn: (key, tab) => {
+      latest.current.onOpenCard?.(key, tab)
     },
     onSnooze: (targets, name, days) => {
       latest.current.triage.snooze(targets, name, days)

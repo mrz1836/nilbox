@@ -412,10 +412,21 @@ describe('RepoCardView, unfolded', () => {
     const lodash = must(cardOf().querySelector<HTMLElement>('[data-unit="dependabot:npm:lodash:web/package.json"]'))
     await userEvent.click(within(lodash).getByRole('button', { name: 'Also in 3 repositories' }))
 
-    expect(onAlsoIn).toHaveBeenCalledExactlyOnceWith('dependabot:npm/lodash')
+    expect(onAlsoIn).toHaveBeenCalledExactlyOnceWith('dependabot:npm/lodash', 'open')
     // A fix needed nowhere else says nothing of it.
     const minimist = must(cardOf().querySelector<HTMLElement>('[data-unit="dependabot:npm:minimist:web/package.json"]'))
     expect(minimist).not.toHaveTextContent('Also in')
+  })
+
+  it('asks for the fix’s card in the list its card is in, as Go counts Also in within it', async () => {
+    const onAlsoIn = vi.fn()
+    showCard(big(), actions({ onAlsoIn }), 'snoozed')
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show' }))
+
+    const lodash = must(cardOf().querySelector<HTMLElement>('[data-unit="dependabot:npm:lodash:web/package.json"]'))
+    await userEvent.click(within(lodash).getByRole('button', { name: 'Also in 3 repositories' }))
+
+    expect(onAlsoIn).toHaveBeenCalledExactlyOnceWith('dependabot:npm/lodash', 'snoozed')
   })
 
   it('says where else a fix is needed as text while the tab can’t show it', async () => {

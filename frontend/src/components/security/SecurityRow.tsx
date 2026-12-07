@@ -135,7 +135,9 @@ export interface SecurityActions {
   onFixRepo?: ((card: SecurityRepoCard, scope: RepoFixScope) => void) | undefined
   // onAlsoIn shows the card by fix a repository's fix is on (UnitSummary.card), in the fix
   // lens, as a card asked for elsewhere shows; without it, Also in is text.
-  onAlsoIn?: ((key: string) => void) | undefined
+  // The list it is asked from (tab) is where the card is looked for first, as Go counts Also
+  // in within the same list.
+  onAlsoIn?: ((key: string, tab: SecurityTab) => void) | undefined
   // fixName is the nickname of the prompt a card's Fix… opens the dialog on (fixName), which
   // the card's ✦ launch says; without it, or while it is '' (the library still loading, or a
   // kind no prompt covers), the launch says Fix….

@@ -6,6 +6,7 @@ import {
   securityAlert,
   securityCard,
   securityPackage,
+  securityRepoView,
   securityRow,
   securityStatus,
   securityUnreadable,
@@ -583,6 +584,22 @@ describe('the Security tab’s words', () => {
     expect(findCardByURL(view, 'https://github.com/advisories/GHSA-2c6m-9xrv-q8fj')).toEqual(net)
     expect(findCardByURL(view, '')).toBeNull()
     expect(findCardByURL(view, 'https://github.com/elsewhere')).toBeNull()
+  })
+
+  it('finds a card in the list asked first, as a card in Snoozed asks for its card by fix there', () => {
+    const net = securityCard()
+    const view = securityView({ open: [net], snoozed: [{ ...net, snoozedUntil: '2026-06-18T12:00:00Z' }] })
+
+    expect(findCard(view, net.key)?.tab, 'the open list first').toBe('open')
+    expect(findCard(view, net.key, 'snoozed')?.tab).toBe('snoozed')
+    expect(findCard(view, net.key, 'dismissed')?.tab, 'none there: the open list first').toBe('open')
+  })
+
+  it('finds a repository’s card by its key', () => {
+    expect(findCard(securityRepoView(), 'repo:acme-org/example-api')).toEqual({
+      tab: 'open',
+      key: 'repo:acme-org/example-api',
+    })
   })
 
   it('finds the package card an advisory’s card from before is in now, as a banner delivered then names it', () => {

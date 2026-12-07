@@ -845,24 +845,25 @@ export function App() {
   // before the tab was turned off, and otherwise a toast says where to turn it on. Asked
   // before the settings or the tab's cards have loaded, as a banner clicked as the app
   // opens is, it reads them first, so it never says the tab is off before it knows, and
-  // finds the card in the cards as they are.
-  const openSecurity = (key: string, url: string) => {
+  // finds the card in the cards as they are. One asked for from the tab's own list (from,
+  // Also in) is looked for in that list first.
+  const openSecurity = (key: string, url: string, from?: SecurityTab) => {
     if (config.settings === null) {
       void attempt(getSettings()).then((read) => {
         if (read.ok) {
-          openSecurityIn(read.data.security.enabled, key, url)
+          openSecurityIn(read.data.security.enabled, key, url, from)
         }
       })
 
       return
     }
 
-    openSecurityIn(securityOn, key, url)
+    openSecurityIn(securityOn, key, url, from)
   }
 
   // openSecurityIn is openSecurity once whether the tab is on is known: on, it reads the
   // tab's cards first while none have loaded.
-  const openSecurityIn = (on: boolean, key: string, url: string) => {
+  const openSecurityIn = (on: boolean, key: string, url: string, from?: SecurityTab) => {
     if (!on) {
       if (url !== '') {
         openExternal(url)
@@ -874,7 +875,7 @@ export function App() {
     }
 
     if (security.view !== null) {
-      showSecurityCard(security.view, key, url)
+      showSecurityCard(security.view, key, url, from)
 
       return
     }
@@ -882,9 +883,9 @@ export function App() {
     void attempt(securityCards()).then((read) => {
       if (read.ok && read.data.enabled) {
         security.setView(read.data)
-        showSecurityCard(read.data, key, url)
+        showSecurityCard(read.data, key, url, from)
       } else {
-        showSecurityCard(null, key, url)
+        showSecurityCard(null, key, url, from)
       }
     })
   }
@@ -892,8 +893,15 @@ export function App() {
   // showSecurityCard opens the Security tab at the card key or url names in shown, its
   // cards, or at the tab alone when neither names one, or shown couldn't be read. A card of
   // the other lens (a repository's, repo:..., or one by fix, as every link elsewhere names)
-  // has Go keep that lens first (switched), and is found in the view it answers.
-  const showSecurityCard = (shown: SecurityView | null, key: string, url: string, switched = false) => {
+  // has Go keep that lens first (switched), and is found in the view it answers, in the list
+  // from first.
+  const showSecurityCard = (
+    shown: SecurityView | null,
+    key: string,
+    url: string,
+    from?: SecurityTab,
+    switched = false,
+  ) => {
     const named = key !== '' || url !== ''
     const lens = key.startsWith('repo:') ? 'repo' : 'fix'
 
@@ -903,14 +911,14 @@ export function App() {
           security.setView(read.data)
         }
 
-        showSecurityCard(read.ok ? read.data : null, key, url, true)
+        showSecurityCard(read.ok ? read.data : null, key, url, from, true)
       })
 
       return
     }
 
     const at =
-      shown === null || !named ? null : ((key === '' ? null : findCard(shown, key)) ?? findCardByURL(shown, url))
+      shown === null || !named ? null : ((key === '' ? null : findCard(shown, key, from)) ?? findCardByURL(shown, url))
 
     if (shown !== null && named && at === null) {
       if (url !== '') {
@@ -1759,8 +1767,8 @@ export function App() {
                                     onFilterBy={onSecurityFilterBy}
                                     onSnoozeSettings={openSnoozeSettings}
                                     request={securityRequest}
-                                    onOpenCard={(key) => {
-                                      opening.current(key, '')
+                                    onOpenCard={(key, tab) => {
+                                      opening.current(key, '', tab)
                                     }}
                                     agents={config.agents}
                                     sessions={agentSessions.snapshot?.sessions ?? noAgentSessions}

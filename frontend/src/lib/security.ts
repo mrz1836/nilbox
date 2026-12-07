@@ -956,12 +956,15 @@ export interface CardAt {
 // (dependabot:GHSA-...), as a banner recorded then still names one.
 const advisoryKey = 'dependabot:GHSA-'
 
-// findCard finds the card with key in view, the open list first, a card by fix or a
-// repository's (repo:...); for a Dependabot card's key from before a card was a package, one
-// advisory's (dependabot:GHSA-...), the card of the package that holds that advisory now, so
-// a banner delivered then still opens it.
-export function findCard(view: SecurityView, key: string): CardAt | null {
-  for (const { id } of securityTabs) {
+// findCard finds the card with key in view, the list first names first (a repository's fix's
+// Also in looks in its own list), else the open list first, a card by fix or a repository's
+// (repo:...); for a Dependabot card's key from before a card was a package, one advisory's
+// (dependabot:GHSA-...), the card of the package that holds that advisory now, so a banner
+// delivered then still opens it.
+export function findCard(view: SecurityView, key: string, first?: SecurityTab): CardAt | null {
+  const tabs = [...securityTabs].sort((a, b) => Number(b.id === first) - Number(a.id === first))
+
+  for (const { id } of tabs) {
     if (view[id].some((c) => c.key === key) || view.shown[id].some((s) => s.repos.some((r) => r.key === key))) {
       return { tab: id, key }
     }
@@ -973,7 +976,7 @@ export function findCard(view: SecurityView, key: string): CardAt | null {
 
   const ghsa = key.slice('dependabot:'.length)
 
-  for (const { id } of securityTabs) {
+  for (const { id } of tabs) {
     const card = view[id].find((c) => advisoryOf(c, ghsa) !== undefined)
 
     if (card !== undefined) {
