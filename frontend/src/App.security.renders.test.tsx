@@ -864,6 +864,7 @@ describe('App rendering, the Security tab', () => {
       await userEvent.click(found(`[data-card="${chosen.key}"] input[data-select-card]`))
       await waitFor(() => {
         expect(found(`[data-card="${chosen.key}"] input[data-select-card]`)).toBeChecked()
+        expect(found('[data-bulk-bar]')).toBeInTheDocument()
       }, wait)
     })
 

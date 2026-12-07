@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
 import type { SecurityUnit } from '../platform'
-import { securityRepoCard, securityUnit } from '../test/fixtures'
+import { fixAlert, fixClone, fixPlan, fixUnit, securityRepoCard, securityUnit } from '../test/fixtures'
 import {
+  alertTargetsOf,
   boxUnits,
   cardBox,
   noSelection,
@@ -126,5 +127,23 @@ describe('select mode', () => {
     expect(picksName(picked)).toBe('4 fixes on 2 repositories')
     expect(picksName(picked.slice(1))).toBe('1 fix on acme-org/example-web')
     expect(pickedIn([claimed, web], noSelection)).toEqual([])
+  })
+
+  it('sets aside every alert of the fixes ticked, by each repository’s plan, never a clone’s row', () => {
+    const api = securityRepoCard({}, [dep('lodash'), dep('qs')])
+    const picked = pickedIn([api], withUnit(noSelection, api.key, 'dependabot:npm:lodash:web/package.json', true))
+    const plan = fixPlan([
+      fixUnit({
+        key: 'dependabot:npm:lodash:web/package.json',
+        alerts: [fixAlert(1), fixAlert(2)],
+        clones: [fixClone('GHSA-clone-0001-0001')],
+      }),
+      fixUnit({ key: 'dependabot:npm:qs:web/package.json', alerts: [fixAlert(3)] }),
+    ])
+
+    expect(alertTargetsOf(picked, [plan])).toEqual([
+      { of: 'alert', key: 'dependabot:acme-org/example-api#1' },
+      { of: 'alert', key: 'dependabot:acme-org/example-api#2' },
+    ])
   })
 })

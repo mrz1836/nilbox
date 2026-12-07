@@ -3,7 +3,7 @@
 // counts. Go decides every unit, its state, and what a batch may take (UnitSummary.ticked and
 // batchable); these only read them, and never reorder what Go ordered. Only the tab loads it.
 
-import type { SecurityRepoCard, SecurityUnit } from '../platform'
+import type { SecurityFixPlan, SecurityRepoCard, SecurityTarget, SecurityUnit } from '../platform'
 import { counted } from './format'
 
 // Selection is what the user ticked: the keys of the fix units ticked on each repository,
@@ -205,4 +205,24 @@ export function picksName(picked: readonly Picked[]): string {
     only === undefined ? counted(repos, 'repository', 'repositories') : `${only.card.owner}/${only.card.name}`
 
   return `${counted(fixes, 'fix', 'fixes')} on ${where}`
+}
+
+// alertTargetsOf are the alerts of the fixes picked, as a snooze's or a dismissal's targets,
+// by each repository's plan (plans, in picked's order: RepoFixPlan lists each unit's alerts,
+// where its card only counts them): every alert of each fix ticked, never a row the clones
+// alone raise, which has no alert of its own to set aside.
+export function alertTargetsOf(picked: readonly Picked[], plans: readonly SecurityFixPlan[]): SecurityTarget[] {
+  const out: SecurityTarget[] = []
+
+  picked.forEach((p, i) => {
+    const keys = new Set(p.units.map((u) => u.key))
+
+    for (const unit of plans[i]?.units ?? []) {
+      if (keys.has(unit.key)) {
+        out.push(...unit.alerts.map((a): SecurityTarget => ({ of: 'alert', key: a.key })))
+      }
+    }
+  })
+
+  return out
 }

@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react'
 
-import { attempt } from '../../lib/call'
+import { all, attempt } from '../../lib/call'
 import { counted, formatCount } from '../../lib/format'
 import {
   adminOnlyRepos,
@@ -37,8 +37,19 @@ import {
   type RepoFixScope,
   type ShownRepoCard,
 } from '../../lib/securityRepo'
+import type { BulkPick } from '../../lib/securityBulkFix'
 import type { FixPreset } from '../../lib/securityRepoFix'
-import { noSelection, noUnits, rangeOf, withCard, withUnit, type Selection } from '../../lib/securitySelect'
+import {
+  alertTargetsOf,
+  noSelection,
+  noUnits,
+  pickedIn,
+  picksName,
+  rangeOf,
+  withCard,
+  withUnit,
+  type Selection,
+} from '../../lib/securitySelect'
 import { cardSessionsById, repoSessionsById, sessionsById } from '../../lib/securitySessions'
 import { shareView } from '../../lib/securityShare'
 import { formatAgo, formatUntil, formatWhen } from '../../lib/time'
@@ -56,6 +67,7 @@ import {
   setSecurityLens,
   setSecuritySortOrder,
   setSecurityWarningsHidden,
+  repoFixPlan,
   snoozeSecurity,
   type AgentInfo,
   type AgentSession,
@@ -95,6 +107,7 @@ import { RelativeTime } from '../RelativeTime'
 import { TabPanel } from '../Tabs'
 import { Toast, type ToastMessage } from '../Toast'
 import { ruleChange } from '../useItemActions'
+import { BulkBar } from './BulkBar'
 import type { default as StripComponent, PostureStripProps, SetFilter } from './PostureStrip'
 import { RepoCardView } from './RepoCard'
 import { openPullWith, SecurityCardView } from './SecurityCard'
@@ -179,6 +192,8 @@ function upTo(sections: readonly SecuritySection[], count: number, lens: Securit
 // so neither the first paint nor the tab's own code carries them.
 const FixDialog = lazy(() => import('./FixDialog'))
 const RepoFixDialog = lazy(() => import('./RepoFixDialog'))
+// BulkFixDialog, select mode's Fix, one session each, loads on its first opening too.
+const BulkFixDialog = lazy(() => import('./BulkFixDialog'))
 
 // The posture strip is a chunk of its own, which starts loading with the tab's own code, so
 // the inbox's first paint never pays for it. loadedStrip is its component once its code is
@@ -891,6 +906,10 @@ export default function SecurityView({
   const [selecting, setSelecting] = useState(false)
   const [selection, setSelection] = useState<Selection>(noSelection)
   const lastBox = useRef('')
+  // bulkFixing are the repositories select mode's Fix, one session each, is open on, and
+  // bulkBusy holds the bulk bar while its snooze or dismissal reads what it sets aside.
+  const [bulkFixing, setBulkFixing] = useState<readonly BulkPick[] | null>(null)
+  const [bulkBusy, setBulkBusy] = useState(false)
   // latest is what the cards' actions act on when they run: the tab as last drawn.
   const latest = useRef<Latest>({
     security,
@@ -1103,10 +1122,70 @@ export default function SecurityView({
   // every fix.
   const selectable = lens === 'repo' && tab === 'open'
   const selectMode = selecting && selectable
-  const toggleSelect = () => {
-    setSelecting(!selecting)
+  const clearSelection = () => {
     setSelection(noSelection)
     lastBox.current = ''
+  }
+  const toggleSelect = () => {
+    setSelecting(!selecting)
+    clearSelection()
+  }
+  // picked are the repositories with fixes ticked that a batch may still take, in Go's
+  // order, which the bulk bar counts and acts on.
+  const picked = selectMode ? pickedIn(repoCardsOf(view.shown.open), selection) : []
+  // setAsideTicked snoozes for days, or with null dismisses, every alert of the fixes
+  // ticked: it reads each repository's plan (RepoFixPlan, a local read) for the alerts its
+  // card only counts, then sets them aside as a card's triage does, its toast offering Undo,
+  // and unticks them.
+  const setAsideTicked = (days: number | null) => {
+    if (bulkBusy || picked.length === 0) {
+      return
+    }
+
+    const chosen = picked
+    const name = picksName(chosen)
+    const what = days === null ? 'dismiss' : 'snooze'
+
+    setBulkBusy(true)
+    void attempt(all(chosen.map((p) => repoFixPlan(`${p.card.owner}/${p.card.name}`)))).then((result) => {
+      setBulkBusy(false)
+
+      if (!result.ok) {
+        triage.say({ text: `Could not ${what} “${name}”`, detail: result.error, tone: 'error' })
+
+        return
+      }
+
+      const targets = alertTargetsOf(chosen, result.data)
+
+      if (targets.length === 0) {
+        triage.say({
+          text: `Nothing to ${what}`,
+          detail: `${name}: the clones alone raise them, with no alert of GitHub’s`,
+        })
+
+        return
+      }
+
+      if (days === null) {
+        triage.dismiss(targets, name)
+      } else {
+        triage.snooze(targets, name, days)
+      }
+
+      clearSelection()
+    })
+  }
+  // fixTicked opens Fix, one session each, on the repositories ticked and their fixes.
+  const fixTicked = () => {
+    setBulkFixing(
+      picked.map((p) => ({
+        owner: p.card.owner,
+        name: p.card.name,
+        cloned: p.card.cloned,
+        units: p.units.map((u) => u.key),
+      })),
+    )
   }
 
   // The cards' actions: the functions made once (tabActions), and what rarely changes,
@@ -1371,6 +1450,22 @@ export default function SecurityView({
             </div>
           </FixChecksContext>
         </TabPanel>
+        {/* Select mode's bar, held at the list's foot as it scrolls, while anything is
+            ticked. */}
+        {picked.length > 0 && (
+          <BulkBar
+            picked={picked}
+            snoozeDays={snoozeDays}
+            busy={bulkBusy}
+            onFix={fixTicked}
+            onSnooze={setAsideTicked}
+            onDismiss={() => {
+              setAsideTicked(null)
+            }}
+            onSnoozeSettings={act.onSnoozeSettings}
+            onClear={clearSelection}
+          />
+        )}
       </section>
       {fixing !== null && fixed !== null && (
         <Suspense fallback={null}>
@@ -1383,6 +1478,20 @@ export default function SecurityView({
             cloneWhere={cloneWhere}
             onClose={() => {
               setFixing(null)
+            }}
+            onReport={triage.say}
+          />
+        </Suspense>
+      )}
+      {bulkFixing !== null && (
+        <Suspense fallback={null}>
+          <BulkFixDialog
+            picks={bulkFixing}
+            samples={view.samples}
+            agents={agents}
+            cloneWhere={cloneWhere}
+            onClose={() => {
+              setBulkFixing(null)
             }}
             onReport={triage.say}
           />

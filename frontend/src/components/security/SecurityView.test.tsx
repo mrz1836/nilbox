@@ -2080,4 +2080,110 @@ describe('SecurityView, select mode', () => {
 
     expect(boxOf('example-web')).not.toBeChecked()
   })
+
+  const bar = () => screen.getByRole('region', { name: 'Selection' })
+
+  it('counts what is ticked in the bulk bar, and unticks it all with ✕', async () => {
+    const user = userEvent.setup()
+    renderAt(<Host initial={securityRepoView(repos())} />)
+    await user.click(selectButton())
+
+    expect(screen.queryByRole('region', { name: 'Selection' })).toBeNull()
+
+    await user.click(boxOf('example-api'))
+    await user.click(boxOf('example-web'))
+
+    // example-api's lodash (2 alerts) and qs (3), and example-web's lodash (5).
+    expect(bar()).toHaveTextContent('2 repositories · 3 fixes selected · 10 alerts')
+
+    await user.click(within(bar()).getByRole('button', { name: 'Clear the selection' }))
+
+    expect(screen.queryByRole('region', { name: 'Selection' })).toBeNull()
+    expect(boxOf('example-api')).not.toBeChecked()
+    expect(selectButton()).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('snoozes and dismisses every alert of the fixes ticked, read from each repository’s plan, with Undo', async () => {
+    const user = userEvent.setup()
+    const alertOn = (repo: string, n: number) =>
+      fixAlert(n, 'high', { key: `dependabot:acme-org/${repo}#${String(n)}` })
+    platform.repoFixPlan.mockImplementation((repo) =>
+      Promise.resolve(
+        repo === 'acme-org/example-api'
+          ? fixPlan([
+              fixUnit({ key: 'dependabot:npm:lodash:web/package.json', alerts: [alertOn('example-api', 1)] }),
+              fixUnit({ key: 'dependabot:npm:qs:web/package.json', alerts: [alertOn('example-api', 2)] }),
+              fixUnit({ key: 'secret:1', kind: 'secret-scanning', alerts: [alertOn('example-api', 3)] }),
+            ])
+          : fixPlan([fixUnit({ key: 'dependabot:npm:lodash:web/package.json', alerts: [alertOn('example-web', 4)] })]),
+      ),
+    )
+    platform.snoozeSecurity.mockResolvedValue(securityRepoView(repos()))
+    platform.dismissSecurity.mockResolvedValue(securityRepoView(repos()))
+    platform.restoreSecurity.mockResolvedValue(securityRepoView(repos()))
+    renderAt(<Host initial={securityRepoView(repos())} />)
+    await user.click(selectButton())
+    await user.click(boxOf('example-api'))
+    await user.click(boxOf('example-web'))
+    await user.click(within(bar()).getByRole('button', { name: /^Snooze 3 fixes on 2 repositories for 3/ }))
+
+    const snoozed = [
+      { of: 'alert', key: 'dependabot:acme-org/example-api#1' },
+      { of: 'alert', key: 'dependabot:acme-org/example-api#2' },
+      { of: 'alert', key: 'dependabot:acme-org/example-web#4' },
+    ]
+    await waitFor(() => {
+      expect(platform.snoozeSecurity).toHaveBeenCalledExactlyOnceWith(snoozed, 3)
+    })
+    expect(platform.repoFixPlan).toHaveBeenCalledWith('acme-org/example-api')
+    expect(platform.repoFixPlan).toHaveBeenCalledWith('acme-org/example-web')
+    expect(await screen.findByRole('group', { name: 'Notification' })).toHaveTextContent(
+      /^Snoozed until .*3 fixes on 2 repositories/,
+    )
+    // What was ticked is unticked.
+    expect(screen.queryByRole('region', { name: 'Selection' })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+
+    expect(platform.restoreSecurity).toHaveBeenCalledExactlyOnceWith(snoozed)
+
+    await user.click(boxOf('example-web'))
+    await user.click(within(bar()).getByRole('button', { name: 'Dismiss 1 fix on acme-org/example-web' }))
+
+    await waitFor(() => {
+      expect(platform.dismissSecurity).toHaveBeenCalledExactlyOnceWith([
+        { of: 'alert', key: 'dependabot:acme-org/example-web#4' },
+      ])
+    })
+  })
+
+  it('says why the fixes ticked couldn’t be snoozed', async () => {
+    const user = userEvent.setup()
+    platform.repoFixPlan.mockRejectedValue(new Error('That repository isn’t on the Security tab.'))
+    renderAt(<Host initial={securityRepoView(repos())} />)
+    await user.click(selectButton())
+    await user.click(boxOf('example-docs'))
+    await user.click(within(bar()).getByRole('button', { name: 'Dismiss 1 fix on acme-org/example-docs' }))
+
+    expect(await screen.findByText('Could not dismiss “1 fix on acme-org/example-docs”')).toBeInTheDocument()
+    expect(platform.dismissSecurity).not.toHaveBeenCalled()
+    expect(bar()).toHaveTextContent('1 repository · 1 fix selected')
+  })
+
+  it('opens Fix, one session each, on the repositories ticked and their fixes', async () => {
+    const user = userEvent.setup()
+    renderAt(<Host initial={securityRepoView(repos())} />)
+    await user.click(selectButton())
+    await user.click(boxOf('example-api'))
+    await user.click(boxOf('example-web'))
+    await user.click(within(bar()).getByRole('button', { name: 'Fix, one session each…' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Fix 2 repositories' })
+    expect(platform.repoFixPlan).toHaveBeenCalledWith('acme-org/example-api')
+    expect(platform.repoFixPlan).toHaveBeenCalledWith('acme-org/example-web')
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
 })

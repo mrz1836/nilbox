@@ -914,7 +914,7 @@ describe('RepoCardView, select mode', () => {
 
   // selecting draws card in select mode, as the list's data-selecting turns it on, with
   // selected ticked.
-  function selecting(card: SecurityRepoCard, act: SecurityActions, selected?: ReadonlySet<string>) {
+  function selecting(card: SecurityRepoCard, act: SecurityActions, selected: ReadonlySet<string> = new Set()) {
     renderAt(
       <div data-selecting>
         <ul>
