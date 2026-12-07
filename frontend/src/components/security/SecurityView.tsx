@@ -27,7 +27,15 @@ import {
 import { filterView } from '../../lib/securityFilter'
 import { fixCard, fixName } from '../../lib/securityFix'
 import { narrowPackage } from '../../lib/securityPackage'
-import { lensChoices, listCount, repoCardsOf, sortChoicesOf, type RepoFixScope } from '../../lib/securityRepo'
+import {
+  lensChoices,
+  listCount,
+  repoCardsOf,
+  scopeUnits,
+  sortChoicesOf,
+  type RepoFixScope,
+} from '../../lib/securityRepo'
+import type { FixPreset } from '../../lib/securityRepoFix'
 import { cardSessionsById, sessionsById } from '../../lib/securitySessions'
 import { shareView } from '../../lib/securityShare'
 import { formatAgo, formatUntil, formatWhen } from '../../lib/time'
@@ -228,6 +236,26 @@ interface RepoFixing {
   name: string
   cloned: boolean
   scope: RepoFixScope
+  preset: FixPreset | null
+}
+
+// fixPreset is the scope a repository's Fix dialog opens on in Custom's place for card, as
+// its ✦ Fix… or ▾ chose scope: the next pass it offers (RepoCard.next), or, while the list's
+// filter narrows the card, the fixes it shows in scope (the card as full, its card in the
+// view the tab holds), so the dialog sends what the card counted; null for neither, when
+// the card shows every fix of the scope.
+function fixPreset(card: SecurityRepoCard, full: SecurityRepoCard | undefined, scope: RepoFixScope): FixPreset | null {
+  if (scope === 'next') {
+    return { label: 'Next pass', keys: card.next?.units ?? [] }
+  }
+
+  const taken = scope === 'choose' ? 'all' : scope
+  const inView = scopeUnits(card.units, taken).map((u) => u.key)
+  const all = full === undefined ? inView : scopeUnits(full.units, taken).map((u) => u.key)
+
+  return inView.length === all.length && inView.every((k) => all.includes(k))
+    ? null
+    : { label: 'In view', keys: inView }
 }
 
 // secretCard is the leaked secret's card by fix with key, its repositories from every
@@ -909,7 +937,15 @@ export default function SecurityView({
       setFixing({ key: card.key, first: repo, promptId })
     },
     onFixRepo: (card, scope) => {
-      setRepoFixing({ owner: card.owner, name: card.name, cloned: card.cloned, scope })
+      const full = repoCardsOf(latest.current.view?.shown.open ?? []).find((r) => r.key === card.key)
+
+      setRepoFixing({
+        owner: card.owner,
+        name: card.name,
+        cloned: card.cloned,
+        scope,
+        preset: fixPreset(card, full, scope),
+      })
     },
     onFixSecret: (key, repo) => {
       const l = latest.current
@@ -1286,6 +1322,7 @@ export default function SecurityView({
             name={repoFixing.name}
             cloned={repoFixing.cloned}
             scope={repoFixing.scope}
+            preset={repoFixing.preset}
             samples={view.samples}
             agents={agents}
             cloneWhere={cloneWhere}

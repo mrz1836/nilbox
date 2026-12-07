@@ -304,11 +304,12 @@ export function kindTitle(n: number, kind: 'dependabot' | 'code-scanning'): stri
 
 // RepoFixScope is what a repository's ✦ Fix… takes into its one session: every fix it may
 // batch, or those of its ▾: the critical and high ones, Dependabot's, code scanning's, or
-// the ones the user ticks (choose).
-export type RepoFixScope = 'all' | 'critical-high' | 'dependabot' | 'code-scanning' | 'choose'
+// the ones the user ticks (choose); or the next pass the repository offers once a pass's
+// pull request merged (RepoCard.next).
+export type RepoFixScope = 'all' | 'critical-high' | 'dependabot' | 'code-scanning' | 'choose' | 'next'
 
 // repoFixScopes are the ▾'s scopes, in its order, each with its name.
-export const repoFixScopes: readonly { scope: Exclude<RepoFixScope, 'all'>; label: string }[] = [
+export const repoFixScopes: readonly { scope: Exclude<RepoFixScope, 'all' | 'next'>; label: string }[] = [
   { scope: 'critical-high', label: 'Critical & high' },
   { scope: 'dependabot', label: 'Dependabot only' },
   { scope: 'code-scanning', label: 'Code scanning only' },

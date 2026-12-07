@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { brand } from '../../generated/brand'
 import type { RepoFixScope } from '../../lib/securityRepo'
-import type { LaunchHold, Prompt, SecurityFixUnit, SecuritySeverity } from '../../platform'
+import type { FixPreset } from '../../lib/securityRepoFix'
+import type { LaunchHold, Prompt, SecurityFixPlan, SecurityFixUnit, SecuritySeverity } from '../../platform'
 import { renderAt } from '../../test/clock'
 import {
   agents,
@@ -125,9 +126,15 @@ function many(n: number): SecurityFixUnit[] {
 function open(
   units: SecurityFixUnit[],
   scope: RepoFixScope = 'all',
-  over: { cloned?: boolean; samples?: boolean; prompts?: Prompt[] } = {},
+  over: {
+    cloned?: boolean
+    samples?: boolean
+    prompts?: Prompt[]
+    preset?: FixPreset | null
+    plan?: Partial<SecurityFixPlan>
+  } = {},
 ) {
-  platform.repoFixPlan.mockResolvedValue(fixPlan(units))
+  platform.repoFixPlan.mockResolvedValue(fixPlan(units, over.plan))
   platform.listPrompts.mockResolvedValue(over.prompts ?? library)
   platform.previewRepoLaunch.mockResolvedValue(
     repoLaunchPreview({
@@ -155,6 +162,7 @@ function open(
       name="example-api"
       cloned={over.cloned ?? true}
       scope={scope}
+      preset={over.preset ?? null}
       agents={agents()}
       cloneWhere="~/projects"
       samples={over.samples ?? false}
@@ -596,6 +604,114 @@ describe('RepoFixDialog', () => {
       ),
     ).toBeInTheDocument()
     expect(await openButton(dialog, 'Open in Claude · 1 fix')).toBeDisabled()
+  })
+
+  it('opens on the fixes its card showed under the filter, in Custom’s place, and sends those alone', async () => {
+    platform.launchRepo.mockResolvedValue(launchResult({ notice: '' }))
+    const units = mixed()
+    const shown = units.filter((u) => u.kind === 'code-scanning').map((u) => u.key)
+    const { dialog, onClose } = open(units, 'all', { preset: { label: 'In view', keys: shown } })
+
+    expect(await scopeButton(dialog, 'In view')).toHaveAccessibleName('In view: 1 fix')
+    expect(within(dialog).getByRole('button', { name: 'In view: 1 fix' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(dialog).queryByRole('button', { name: /^Custom/ })).toBeNull()
+    expect(await openButton(dialog, 'Open in Claude · 1 fix')).toBeEnabled()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Everything: 5 fixes' }))
+    expect(await openButton(dialog, 'Open in Claude · 5 fixes')).toBeEnabled()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'In view: 1 fix' }))
+    await userEvent.click(await openButton(dialog, 'Open in Claude · 1 fix'))
+
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledOnce()
+    })
+    expect(platform.launchRepo).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ alerts: units.find((u) => u.kind === 'code-scanning')?.alerts.map((a) => a.key) }),
+    )
+  })
+
+  it('opens the next pass with its fixes ticked, as the plan reads them', async () => {
+    const units = many(14)
+    const next = units.slice(10, 14).map((u) => u.key)
+    const { dialog } = open(units, 'next', {
+      preset: { label: 'Next pass', keys: [] },
+      plan: {
+        next: {
+          owner: 'acme-org',
+          name: 'example-api',
+          repoKey: 'acme-org/example-api',
+          after: 'sec-example-api-20261201',
+          pull: 215,
+          units: next,
+          left: 4,
+        },
+      },
+    })
+
+    expect(await scopeButton(dialog, 'Next pass')).toHaveAccessibleName('Next pass: 4 fixes')
+    expect(within(dialog).getByRole('button', { name: 'Next pass: 4 fixes' })).toHaveAttribute('aria-pressed', 'true')
+    expect(await openButton(dialog, 'Open in Claude · 4 fixes')).toBeEnabled()
+
+    await userEvent.click(section(dialog, 'Fixes'))
+
+    expect(within(dialog).getByRole('checkbox', { name: 'pkg-11 in web/package.json' })).toBeChecked()
+    expect(within(dialog).getByRole('checkbox', { name: 'pkg-10 in web/package.json' })).not.toBeChecked()
+  })
+
+  it('never launches the same ticks twice: a start with something to say unticks them and reads the plan again', async () => {
+    platform.launchRepo.mockResolvedValue(
+      launchResult({ notice: 'Left out of this session, as something already handles them: qs.' }),
+    )
+    const units = [bump('lodash', ['high']), bump('minimist', ['medium'])]
+    const { dialog, onClose } = open(units)
+
+    await userEvent.click(await openButton(dialog, 'Open in Claude · 2 fixes'))
+
+    expect(await within(dialog).findByText(/Left out of this session/)).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+    await waitFor(() => {
+      expect(platform.repoFixPlan).toHaveBeenCalledTimes(2)
+    })
+    expect(sizeOf(dialog)).toContain('0 of 50')
+    expect(await openButton(dialog, 'Open in Claude · 0 fixes')).toBeDisabled()
+    expect(platform.launchRepo).toHaveBeenCalledOnce()
+  })
+
+  it('says why in the Preview line when Go can’t plan the launch, never that it plans on', async () => {
+    const { dialog } = open([bump('lodash', ['high'])])
+
+    // The plan is asked for once the launch resolves, after open set its default answer.
+    platform.previewRepoLaunch.mockRejectedValue(new Error('A batch of fixes always runs in a worktree of its own.'))
+
+    await waitFor(() => {
+      expect(section(dialog, 'Preview')).toHaveTextContent(
+        'Can’t plan it · A batch of fixes always runs in a worktree of its own.',
+      )
+    })
+  })
+
+  it('says why in the Launch line when the repository can’t launch', async () => {
+    platform.resolveRepoLaunches.mockImplementation((req) =>
+      Promise.resolve(
+        req.repos.map((repo) =>
+          repoTarget(repo, {
+            resolution: null,
+            problem: 'acme-org/example-api is archived, so nothing launches on it.',
+          }),
+        ),
+      ),
+    )
+    const { dialog } = open([bump('lodash', ['high'])])
+
+    await waitFor(() => {
+      expect(section(dialog, 'Launch')).toHaveTextContent(
+        'Can’t launch · acme-org/example-api is archived, so nothing launches on it.',
+      )
+    })
+    expect(section(dialog, 'Preview')).toHaveTextContent(
+      'Can’t plan it · acme-org/example-api is archived, so nothing launches on it.',
+    )
   })
 
   describe('its layout', () => {

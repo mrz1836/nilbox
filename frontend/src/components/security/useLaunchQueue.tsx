@@ -99,13 +99,17 @@ function outcomeOf(repo: string, launch: RowLaunch): BatchOutcome {
 
 // QueuedLaunch is one launch the queue runs: the key its row and its box go by, its
 // repository (owner/name), where its clone is or would go and whether it is there, and the
-// request it sends once a clone is there, by the clone's folder.
+// request it sends once a clone is there, by the clone's folder. boxes are the boxes its
+// start unticks whatever it said, as the units a repository's one session took, so the same
+// ticks never launch twice; without them, its own box is unticked when the start had
+// something to say, for the user to tick again if they choose.
 export interface QueuedLaunch {
   key: string
   repo: string
   cloned: boolean
   dir: string
   request: (dir: string) => RepoLaunchRequest
+  boxes?: readonly string[]
 }
 
 export interface LaunchQueueOptions {
@@ -116,6 +120,9 @@ export interface LaunchQueueOptions {
   // onReport says, in the tab's toast, what started and what didn't once the dialog closed
   // while its launches ran.
   onReport: (message: Omit<ToastMessage, 'id'>) => void
+  // onStarted hears of each launch that started, a held one's too once started beside its
+  // session, as a dialog that reads again what its launch took on.
+  onStarted?: (() => void) | undefined
 }
 
 // LaunchQueue is a dialog's launches as useLaunchQueue runs them.
@@ -132,8 +139,10 @@ export interface LaunchQueue {
   setError: (error: string) => void
   // close closes the dialog, stopping the launches under way after the one in flight.
   close: () => void
-  // openAll runs queue, one launch after another.
-  openAll: (queue: readonly QueuedLaunch[]) => Promise<void>
+  // openAll runs queue, one launch after another, and resolves to how each went while the
+  // dialog stays open, null once it closed (each started with nothing to say, or the user
+  // closed it).
+  openAll: (queue: readonly QueuedLaunch[]) => Promise<readonly BatchOutcome[] | null>
   // confirmHold asks the user to start the held launch keyed key beside its session.
   confirmHold: (key: string) => void
   // hold is the hold's dialog while the user is asked, naming the session's agent as
@@ -151,7 +160,7 @@ export interface LaunchQueue {
 // stays, its refused and held ones ready to open again. Closing it while they run (close,
 // or the dialog unmounting as its page hides) stops them after the one in flight, the rest
 // left to do, and the tab's toast says what started and what didn't (onReport).
-export function useLaunchQueue({ agents, onClose, onReport }: LaunchQueueOptions): LaunchQueue {
+export function useLaunchQueue({ agents, onClose, onReport, onStarted }: LaunchQueueOptions): LaunchQueue {
   const ticks = useTicks()
   const [launches, setLaunches] = useState<ReadonlyMap<string, RowLaunch>>(() => new Map())
   const [running, setRunning] = useState(false)
@@ -160,6 +169,9 @@ export function useLaunchQueue({ agents, onClose, onReport }: LaunchQueueOptions
   // stopped says the dialog closed, by Cancel, Escape, or its page hiding: the launches
   // under way stop after the one in flight, and say what they did in the tab's toast.
   const stopped = useRef(false)
+  // took are the boxes each launch takes, by its key, which its start unticks, a held one's
+  // once the user starts it beside the session it waits on.
+  const took = useRef(new Map<string, readonly string[]>())
 
   useEffect(() => {
     stopped.current = false
@@ -178,7 +190,9 @@ export function useLaunchQueue({ agents, onClose, onReport }: LaunchQueueOptions
     setLaunches((was) => new Map(was).set(key, launch))
   }
 
-  // start sends one launch's request, and its row says how it went, which it returns.
+  // start sends one launch's request, and its row says how it went, which it returns. Once
+  // it started, the boxes its launch took are unticked (QueuedLaunch.boxes), or, without
+  // them, its own box when it had something to say.
   const start = async (key: string, request: RepoLaunchRequest): Promise<RowLaunch> => {
     set(key, { kind: 'starting' })
 
@@ -189,8 +203,16 @@ export function useLaunchQueue({ agents, onClose, onReport }: LaunchQueueOptions
         ? { kind: 'started', result: result.data }
         : { kind: 'held', hold: result.data.hold, request }
 
-    if (outcome.kind === 'started' && outcome.result.notice !== '') {
-      ticks.set([key], false)
+    if (outcome.kind === 'started') {
+      const boxes = took.current.get(key)
+
+      if (boxes !== undefined) {
+        ticks.set(boxes, false)
+      } else if (outcome.result.notice !== '') {
+        ticks.set([key], false)
+      }
+
+      onStarted?.()
     }
 
     set(key, outcome)
@@ -222,7 +244,7 @@ export function useLaunchQueue({ agents, onClose, onReport }: LaunchQueueOptions
     return start(entry.key, entry.request(dir))
   }
 
-  const openAll = async (queue: readonly QueuedLaunch[]) => {
+  const openAll = async (queue: readonly QueuedLaunch[]): Promise<readonly BatchOutcome[] | null> => {
     setRunning(true)
     setError('')
     setLaunches((was) => {
@@ -234,6 +256,14 @@ export function useLaunchQueue({ agents, onClose, onReport }: LaunchQueueOptions
 
       return next
     })
+
+    for (const entry of queue) {
+      if (entry.boxes === undefined) {
+        took.current.delete(entry.key)
+      } else {
+        took.current.set(entry.key, entry.boxes)
+      }
+    }
 
     const outcomes: BatchOutcome[] = []
 
@@ -253,14 +283,18 @@ export function useLaunchQueue({ agents, onClose, onReport }: LaunchQueueOptions
         ),
       )
 
-      return
+      return null
     }
 
     setRunning(false)
 
     if (outcomes.every((o) => o.kind === 'started' && o.message === '')) {
       onClose()
+
+      return null
     }
+
+    return outcomes
   }
 
   // confirm sends a held launch's request again, beside the session the user confirmed, as

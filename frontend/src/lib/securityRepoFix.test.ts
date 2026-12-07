@@ -45,11 +45,22 @@ const secret = fixUnit({
 
 describe('openingOf', () => {
   it('opens Fix… on Everything, Critical & high on its button, a kind on Custom, and Choose… on Fixes', () => {
-    expect(openingOf('all')).toEqual({ pressed: 'all', ticks: 'all', fixes: false })
-    expect(openingOf('critical-high')).toEqual({ pressed: 'critical-high', ticks: 'critical-high', fixes: false })
-    expect(openingOf('dependabot')).toEqual({ pressed: 'custom', ticks: 'dependabot', fixes: false })
-    expect(openingOf('code-scanning')).toEqual({ pressed: 'custom', ticks: 'code-scanning', fixes: false })
-    expect(openingOf('choose')).toEqual({ pressed: 'custom', ticks: null, fixes: true })
+    expect(openingOf('all', false)).toEqual({ pressed: 'all', ticks: 'all', fixes: false })
+    expect(openingOf('critical-high', false)).toEqual({
+      pressed: 'critical-high',
+      ticks: 'critical-high',
+      fixes: false,
+    })
+    expect(openingOf('dependabot', false)).toEqual({ pressed: 'custom', ticks: 'dependabot', fixes: false })
+    expect(openingOf('code-scanning', false)).toEqual({ pressed: 'custom', ticks: 'code-scanning', fixes: false })
+    expect(openingOf('choose', false)).toEqual({ pressed: 'custom', ticks: null, fixes: true })
+  })
+
+  it('opens on its preset, the fixes in view or the next pass, but for Choose…', () => {
+    expect(openingOf('all', true)).toEqual({ pressed: 'preset', ticks: 'preset', fixes: false })
+    expect(openingOf('code-scanning', true)).toEqual({ pressed: 'preset', ticks: 'preset', fixes: false })
+    expect(openingOf('next', true)).toEqual({ pressed: 'preset', ticks: 'preset', fixes: false })
+    expect(openingOf('choose', true)).toEqual({ pressed: 'custom', ticks: null, fixes: true })
   })
 })
 
@@ -89,6 +100,10 @@ describe('placeOf', () => {
       'In batch sec-x-1, left out',
     )
     expect(leftOutWords(dep('a', 'web/package.json', { state: 'dependabot-open' }))).toBe('Dependabot PR, left out')
+    // A unit its batch's session ticked done waits for the batch, never batched again.
+    const done = dep('a', 'web/package.json', { state: 'fixing', doneIn: 'sec-x-1' })
+    expect(placeOf(done)).toBe('handled')
+    expect(leftOutWords(done)).toBe('Done in batch sec-x-1, left out')
   })
 })
 
@@ -144,6 +159,11 @@ describe('the sections’ lines', () => {
       rest: ' · one pull request for 2 alerts',
     })
     expect(previewLine('none', 0)).toEqual({ strong: 'Nothing to preview', rest: ' · tick a fix' })
+    // A plan Go refused says why, never that it plans on.
+    expect(previewLine({ failed: 'A batch runs in a worktree of its own.' }, 3)).toEqual({
+      strong: 'Can’t plan it',
+      rest: ' · A batch runs in a worktree of its own.',
+    })
   })
 })
 

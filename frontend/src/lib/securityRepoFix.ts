@@ -24,9 +24,18 @@ export const sizeWarnAbove = 10
 // (secalerts.BatchMost).
 export const sizeMost = 50
 
-// DialogScope is the scope button pressed: one of the three that tick a scope's fixes, or
-// Custom, the user's own ticks.
-export type DialogScope = 'critical-high' | 'runtime' | 'all' | 'custom'
+// DialogScope is the scope button pressed: one of the three that tick a scope's fixes,
+// Custom, the user's own ticks, or the preset the dialog opened on (FixPreset).
+export type DialogScope = 'critical-high' | 'runtime' | 'all' | 'custom' | 'preset'
+
+// FixPreset is a scope the dialog opens on beside its own, which takes Custom's place among
+// the scope buttons: the next pass the repository offers ("Next pass"), or, under the
+// list's filter, the fixes its card showed ("In view"), by their keys, so the dialog sends
+// what the card counted.
+export interface FixPreset {
+  label: string
+  keys: readonly string[]
+}
 
 // scopeButtons are the scope buttons that tick a scope's fixes, in the dialog's order, each
 // with the count Go keeps for it (FixScopes). Custom follows them.
@@ -66,32 +75,41 @@ export function scopeKeys(units: readonly SecurityFixUnit[], scope: TickScope): 
 }
 
 // Opening is how the dialog opens for the scope a card's ✦ Fix… or its ▾ chose: the scope
-// button pressed, the scope whose fixes it ticks (none for Choose…), and whether Fixes opens.
+// button pressed, the scope whose fixes it ticks (the preset's, or none for Choose…), and
+// whether Fixes opens.
 export interface Opening {
   pressed: DialogScope
-  ticks: TickScope | null
+  ticks: TickScope | 'preset' | null
   fixes: boolean
 }
 
 // openingOf is how the dialog opens for scope: ✦ Fix… on Everything, Critical & high on its
 // button, Dependabot only and Code scanning only on Custom with that kind's fixes ticked,
-// and Choose… on Custom with nothing ticked and Fixes open, for the user to tick their own.
-export function openingOf(scope: RepoFixScope): Opening {
+// and Choose… on Custom with nothing ticked and Fixes open, for the user to tick their own;
+// with a preset (the next pass, or the fixes in view under the list's filter), on it, its
+// fixes ticked, but for Choose….
+export function openingOf(scope: RepoFixScope, preset: boolean): Opening {
+  if (scope === 'choose') {
+    return { pressed: 'custom', ticks: null, fixes: true }
+  }
+
+  if (preset || scope === 'next') {
+    return { pressed: 'preset', ticks: 'preset', fixes: false }
+  }
+
   switch (scope) {
     case 'critical-high':
       return { pressed: 'critical-high', ticks: 'critical-high', fixes: false }
     case 'dependabot':
     case 'code-scanning':
       return { pressed: 'custom', ticks: scope, fixes: false }
-    case 'choose':
-      return { pressed: 'custom', ticks: null, fixes: true }
     default:
       return { pressed: 'all', ticks: 'all', fixes: false }
   }
 }
 
 // toDo reports a state nothing is happening about yet, which a batch may take (Go's toDo).
-function toDo(state: SecurityRowState): boolean {
+export function toDo(state: SecurityRowState): boolean {
   return state === 'todo' || state === 'dependabot-failed' || state === 'maybe-fixed'
 }
 
@@ -106,7 +124,7 @@ export function placeOf(u: SecurityFixUnit): UnitPlace {
     return 'secret'
   }
 
-  if (u.claimedBy !== '' || !toDo(u.state)) {
+  if (u.claimedBy !== '' || u.doneIn !== '' || !toDo(u.state)) {
     return 'handled'
   }
 
@@ -133,7 +151,11 @@ export function summaryOf(u: SecurityFixUnit): SecurityUnit {
 // leftOutWords say why a unit something handles is left out: the batch that claims it, or
 // its state ("PR #88 open, left out").
 export function leftOutWords(u: SecurityFixUnit): string {
-  return u.claimedBy !== '' ? `In batch ${u.claimedBy}, left out` : `${unitStateLabel(summaryOf(u))}, left out`
+  if (u.claimedBy !== '') {
+    return `In batch ${u.claimedBy}, left out`
+  }
+
+  return u.doneIn !== '' ? `Done in batch ${u.doneIn}, left out` : `${unitStateLabel(summaryOf(u))}, left out`
 }
 
 // groupOf is the group a unit is listed under, as Go groups a repository's card's
@@ -246,11 +268,21 @@ export function fixesLine(ticked: readonly SecurityFixUnit[], handled: number): 
   }
 }
 
+// PreviewStands is where the preview stands, as its closed line says it: the filled
+// prompt's lines, planning, a repository to clone first, nothing ticked, or why Go
+// couldn't plan it, in its words.
+export type PreviewStands = number | 'planning' | 'not-cloned' | 'none' | { failed: string }
+
 // previewLine says what the Preview section holds: the filled prompt's lines and the one
 // pull request, for alerts alerts: "15 lines · one pull request for 49 alerts"; before it is
-// planned, why (planning, or a repository to clone first).
-export function previewLine(lines: number | 'planning' | 'not-cloned' | 'none', alerts: number): SectionLine {
+// planned, why (planning, or a repository to clone first); and, when Go couldn't plan it,
+// its reason, never a pending state.
+export function previewLine(lines: PreviewStands, alerts: number): SectionLine {
   const pull = `one pull request for ${counted(alerts, 'alert', 'alerts')}`
+
+  if (typeof lines === 'object') {
+    return { strong: 'Can’t plan it', rest: ` · ${lines.failed}` }
+  }
 
   switch (lines) {
     case 'none':

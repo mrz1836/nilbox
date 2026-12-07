@@ -26,6 +26,9 @@ import {
   alertDefaults,
   defaultPrompts,
   cloneTarget,
+  fixAlert,
+  fixPlan,
+  fixUnit,
   levelShown,
   mixedSecurityView,
   prompt,
@@ -1692,6 +1695,61 @@ describe('SecurityView, by repository or by fix', () => {
 
     const chosen = await screen.findByRole('dialog', { name: 'Fix acme-org/example-web' })
     expect(within(chosen).getByRole('button', { name: /^Fixes/ })).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('opens a card the filter narrows on the fixes it shows, so the dialog sends what the card counts', async () => {
+    const rule = {
+      key: 'code-scanning:CodeQL:go/sql-injection',
+      kind: 'code-scanning' as const,
+      label: 'go/sql-injection',
+      ecosystem: '',
+      package: '',
+      manifest: '',
+      manifests: [],
+      scope: '' as const,
+      to: '',
+      tool: 'CodeQL',
+      rule: 'go/sql-injection',
+    }
+    const card = securityRepoCard({}, [
+      securityUnit(),
+      securityUnit({ ...rule, group: 'code-scanning:CodeQL', card: 'code-scanning:CodeQL/go/sql-injection', ids: [] }),
+    ])
+    platform.repoFixPlan.mockResolvedValue(
+      fixPlan([
+        fixUnit(),
+        fixUnit({ ...rule, alerts: [fixAlert(9, 'medium', { key: 'code-scanning:acme-org/example-api#9' })] }),
+      ]),
+    )
+    renderAt(<Host initial={securityRepoView([card])} query="kind:code-scanning" />)
+
+    await userEvent.click(
+      within(cardNamed('acme-org/example-api')).getByRole('button', { name: 'Fix 1 in one session…' }),
+    )
+
+    const dialog = await screen.findByRole('dialog', { name: 'Fix acme-org/example-api' })
+    expect(await within(dialog).findByRole('button', { name: 'In view: 1 fix' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(within(dialog).getByRole('button', { name: 'Everything: 2 fixes' })).toHaveAttribute('aria-pressed', 'false')
+    // The launch names the card's one fix, whatever the library's prompts.
+    expect(within(dialog).getByRole('button', { name: /^Open.* · 1 fix$/ })).toBeInTheDocument()
+  })
+
+  it('opens a card’s dialog as before while the filter shows every fix it has', async () => {
+    renderAt(<Host initial={securityRepoView([securityRepoCard()])} query="kind:dependabot" />)
+
+    await userEvent.click(
+      within(cardNamed('acme-org/example-api')).getByRole('button', { name: 'Fix 1 in one session…' }),
+    )
+
+    const dialog = await screen.findByRole('dialog', { name: 'Fix acme-org/example-api' })
+    expect(await within(dialog).findByRole('button', { name: 'Everything: 1 fix' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(within(dialog).getByRole('button', { name: /^Custom/ })).toBeInTheDocument()
   })
 
   it('opens a leaked secret’s own Fix dialog from its repository’s card, its card read by fix', async () => {

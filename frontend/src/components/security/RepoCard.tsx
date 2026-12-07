@@ -202,7 +202,9 @@ function PrimaryMove({
 // fix the repository's Fix dialog ticks to start, in one session, one worktree, and one
 // pull request (the leaked secrets stay out, fixed alone), and its ▾, which takes Critical
 // & high, Dependabot only, Code scanning only, or Choose…, each counted, as the dialog
-// counts them. Nothing while no fix is to do, nor while the tab hands no fix (onFix).
+// counts them. Once a pass's pull request merged and the repository offers the next
+// (RepoCard.next), the button is that pass: ✦ Fix the next 10…, which opens the dialog with
+// its fixes ticked. Nothing while no fix is to do, nor while the tab hands no fix (onFix).
 function FixSplit({
   card,
   onFix,
@@ -210,7 +212,8 @@ function FixSplit({
   card: ShownRepoCard
   onFix: ((card: SecurityRepoCard, scope: RepoFixScope) => void) | undefined
 }) {
-  const n = scopeUnits(card.units, 'all').length
+  const next = card.next !== null && card.next.units.length > 0 ? card.next : null
+  const n = next === null ? scopeUnits(card.units, 'all').length : next.units.length
 
   if (onFix === undefined || n === 0) {
     return null
@@ -218,22 +221,27 @@ function FixSplit({
 
   const name = `${card.owner}/${card.name}`
   const clones = card.cloned ? '' : ', cloning it first'
+  const words = next === null ? `Fix ${formatCount(n)}` : `Fix the next ${formatCount(n)}`
 
   return (
     <div data-fix-split className="inline-flex h-7.5 max-w-full min-w-0 items-stretch text-body">
       <button
         type="button"
         aria-haspopup="dialog"
-        aria-label={`Fix ${String(n)} in one session…`}
-        title={`Fix ${counted(n, 'fix', 'fixes')} on ${name} in one session${clones}: one worktree, one pull request`}
+        aria-label={`${words} in one session…`}
+        title={
+          next === null
+            ? `Fix ${counted(n, 'fix', 'fixes')} on ${name} in one session${clones}: one worktree, one pull request`
+            : `The pass after #${String(next.pull)} merged: the next ${counted(n, 'fix', 'fixes')} of ${formatCount(next.left)} still to do on ${name}, the worst first, in one session${clones}`
+        }
         onClick={() => {
-          onFix(card, 'all')
+          onFix(card, next === null ? 'all' : 'next')
         }}
         className={`inline-flex min-w-0 items-center gap-1.5 rounded-l-lg border border-border pr-1.75 pl-2.25 font-semibold text-text transition-colors hover:bg-raised ${partRing}`}
       >
         <SparkIcon className="size-3.5 shrink-0 text-accent" />
-        <span className="min-w-0 truncate @max-5xl:hidden">Fix {formatCount(n)} in one session…</span>
-        <span className="hidden min-w-0 truncate @max-5xl:inline @max-3xl:sr-only">Fix {formatCount(n)}…</span>
+        <span className="min-w-0 truncate @max-5xl:hidden">{words} in one session…</span>
+        <span className="hidden min-w-0 truncate @max-5xl:inline @max-3xl:sr-only">{words}…</span>
       </button>
       <MenuButton
         label="Fix options"

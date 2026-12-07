@@ -313,6 +313,35 @@ describe('RepoCardView', () => {
     expect(screen.getByRole('menuitem', { name: 'Choose…' })).toBeEnabled()
   })
 
+  it('offers the next pass once a pass’s pull request merged, opening the dialog on it', async () => {
+    const onFixRepo = vi.fn()
+    const card = securityRepoCard(
+      {
+        next: {
+          owner: 'acme-org',
+          name: 'example-api',
+          repoKey: 'acme-org/example-api',
+          after: 'sec-example-api-20261201',
+          pull: 215,
+          units: ['dependabot:npm:lodash:web/package.json', 'dependabot:npm:qs:web/package.json'],
+          left: 13,
+        },
+      },
+      [securityUnit(), securityUnit({ key: 'dependabot:npm:qs:web/package.json', label: 'qs', package: 'qs' })],
+    )
+    showCard(card, actions({ onFixRepo }))
+
+    const button = within(cardOf()).getByRole('button', { name: 'Fix the next 2 in one session…' })
+    expect(button).toHaveAttribute(
+      'title',
+      'The pass after #215 merged: the next 2 fixes of 13 still to do on acme-org/example-api, the worst first, in one session',
+    )
+
+    await userEvent.click(button)
+
+    expect(onFixRepo).toHaveBeenCalledExactlyOnceWith(card, 'next')
+  })
+
   it('offers a leaked secret’s Fix alone… in the Open list, opening its own dialog', async () => {
     const onFixSecret = vi.fn()
     showCard(securityRepoCard({}, [securityUnit(), secret()]), actions({ onFixSecret }))

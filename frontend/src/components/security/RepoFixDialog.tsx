@@ -26,6 +26,8 @@ import {
   summaryOf,
   uncoveredKinds,
   type DialogScope,
+  type FixPreset,
+  type PreviewStands,
   type SectionLine,
   type SizeGuard,
 } from '../../lib/securityRepoFix'
@@ -38,6 +40,7 @@ import {
   repoFixPlan,
   resolveRepoLaunches,
   type AgentInfo,
+  type SecurityFixScopes,
   type SecurityFixUnit,
   type SecuritySeverityCounts,
 } from '../../platform'
@@ -75,8 +78,12 @@ export interface RepoFixDialogProps {
   // settings say where it is.
   cloned: boolean
   // scope is what its card's ✦ Fix… or ▾ chose: every fix, the critical and high ones, one
-  // kind's, or the user's own (Choose…).
+  // kind's, the user's own (Choose…), or the next pass the repository offers.
   scope: RepoFixScope
+  // preset is the scope the dialog opens on in Custom's place: the next pass (its keys the
+  // card's, the plan's own once read, FixPlan.next), or, under the list's filter, the fixes
+  // its card showed, so the dialog sends what the card counted; null for neither.
+  preset?: FixPreset | null
   // agents are the coding agents, with the company whose models each runs.
   agents: readonly AgentInfo[]
   // cloneWhere is where a new clone goes, the clone root, as in "~/projects".
@@ -324,6 +331,7 @@ export default function RepoFixDialog({
   name,
   cloned,
   scope,
+  preset = null,
   agents,
   cloneWhere,
   samples = false,
@@ -333,22 +341,42 @@ export default function RepoFixDialog({
 }: RepoFixDialogProps) {
   const id = useId()
   const repo = `${owner}/${name}`
-  const [opening] = useState(() => openingOf(scope))
+  const [opening] = useState(() => openingOf(scope, preset !== null))
   const [pressed, setPressed] = useState<DialogScope>(opening.pressed)
   // split runs the fixes ticked past 10 in passes of 10, the first now.
   const [split, setSplit] = useState(false)
   const [open, setOpen] = useState<Section | null>(opening.fixes ? 'fixes' : null)
   const [choices, setChoices] = useState<Choices>(noChoices)
-  const queue = useLaunchQueue({ agents, onClose, onReport })
+  const plan = useQuery(() => repoFixPlan(repo), [repo])
+  // queue runs the one launch: once it starts, the fixes it took are unticked and the plan
+  // read again, so they read as the batch's, and the same ticks never launch twice.
+  const queue = useLaunchQueue({
+    agents,
+    onClose,
+    onReport,
+    onStarted: () => {
+      void plan.refetch()
+    },
+  })
   const { ticks, running } = queue
 
-  const plan = useQuery(() => repoFixPlan(repo), [repo])
   const config = useQuery(() => all([listPrompts(), listProfiles()]), [])
   const units = plan.data?.units ?? []
   const sample = samples || plan.data?.samples === true
+  // presetKeys are the preset's fixes: the next pass's as the plan reads it (FixPlan.next),
+  // else as the card had it, or those the card showed in view.
+  const nextPass = plan.data?.next ?? null
+  const presetKeys =
+    preset === null
+      ? []
+      : scope === 'next' && nextPass !== null && nextPass.units.length > 0
+        ? nextPass.units
+        : preset.keys
   // A fix the user never ticked or unticked is ticked as the scope the dialog opened on
   // ticks it; a scope chosen since sets each one.
-  const byDefault = new Set(opening.ticks === null ? [] : scopeKeys(units, opening.ticks))
+  const byDefault = new Set(
+    opening.ticks === 'preset' ? presetKeys : opening.ticks === null ? [] : scopeKeys(units, opening.ticks),
+  )
   const tickable = units.filter((u) => placeOf(u) === 'open')
   const ticked = tickable.filter((u) => ticks.on(u.key, byDefault.has(u.key)))
   const n = ticked.length
@@ -381,7 +409,7 @@ export default function RepoFixDialog({
   // subject is the launch as the preview plans it, with every alert of the fixes launched,
   // once the repository has a clone and something is ticked; samples plan nothing.
   const subject =
-    target === undefined || !target.clone.cloned || keys.length === 0 || sample
+    target === undefined || !target.clone.cloned || resolved === null || problem !== '' || keys.length === 0 || sample
       ? null
       : {
           kind: '' as const,
@@ -443,7 +471,7 @@ export default function RepoFixDialog({
       tickable.map((u) => u.key),
       false,
     )
-    ticks.set(scopeKeys(units, s), true)
+    ticks.set(s === 'preset' ? presetKeys : scopeKeys(units, s), true)
   }
 
   // takeWorst ticks the 10 worst of those ticked alone, which is what pass 1 would take.
@@ -488,6 +516,7 @@ export default function RepoFixDialog({
         cloned: target.clone.cloned,
         dir: target.clone.dir,
         request: (dir) => ({ ...repoLaunchRequest(repo, dir, promptId, sending), alerts }),
+        boxes: launching.map((u) => u.key),
       },
     ])
   }
@@ -498,12 +527,26 @@ export default function RepoFixDialog({
     planned.kind === 'ready' && planned.preview.worktree !== null
       ? (planned.preview.worktree.path.split('/').at(-1) ?? '')
       : 'a worktree of its own'
+  // launchProblem is why the launch has no settings, once that is settled: the library that
+  // couldn't load, no batch prompt in it, or Go's refusal, in its words; '' while it has
+  // them or they are still being worked out.
+  const launchProblem =
+    config.data === undefined
+      ? config.error
+      : prompt === undefined
+        ? 'No prompt in your library fixes many alerts at once.'
+        : targets.pending
+          ? ''
+          : targets.error !== ''
+            ? targets.error
+            : resolved === null
+              ? problem || 'Its launch settings couldn’t be worked out.'
+              : ''
   const launchLine: SectionLine =
     resolved === null
-      ? {
-          strong: prompt === undefined ? 'No batch prompt' : 'Working it out…',
-          rest: prompt === undefined ? '' : ` · ${prompt.nickname}`,
-        }
+      ? launchProblem !== ''
+        ? { strong: 'Can’t launch', rest: ` · ${launchProblem}` }
+        : { strong: config.data === undefined ? 'Loading…' : 'Working it out…', rest: '' }
       : {
           strong: agentName,
           rest: [
@@ -523,21 +566,51 @@ export default function RepoFixDialog({
             .filter((p, i) => i === 0 || p !== '')
             .join(' · '),
         }
-  const previewWords = previewLine(
-    launching.length === 0
-      ? 'none'
-      : !isCloned
-        ? 'not-cloned'
-        : planned.kind === 'ready'
-          ? planned.preview.prompt.split('\n').length
-          : 'planning',
-    alertsOf(launching),
-  )
+  // previewStands is where the preview stands: a launch that can't be planned says why, in
+  // Go's words, never planning on.
+  const previewStands = (): PreviewStands => {
+    if (launching.length === 0) {
+      return 'none'
+    }
 
+    if (!isCloned) {
+      return 'not-cloned'
+    }
+
+    if (sample) {
+      return { failed: 'Sample alerts plan no launch.' }
+    }
+
+    if (subject === null) {
+      return launchProblem === '' ? 'planning' : { failed: launchProblem }
+    }
+
+    switch (planned.kind) {
+      case 'ready':
+        return planned.preview.prompt.split('\n').length
+      case 'failed':
+        return { failed: planned.message }
+      default:
+        return 'planning'
+    }
+  }
+  const previewWords = previewLine(previewStands(), alertsOf(launching))
+
+  // last is the fourth scope button: Custom, or the preset the dialog opened on in its place,
+  // counting the fixes of it the dialog may tick.
+  const inPreset = tickable.filter((u) => presetKeys.includes(u.key))
+  const last: { scope: DialogScope; label: string; count: SecurityFixScopes['all'] | null } =
+    preset === null
+      ? { scope: 'custom', label: 'Custom', count: { units: n, alerts: alertsOf(ticked) } }
+      : { scope: 'preset', label: preset.label, count: { units: inPreset.length, alerts: alertsOf(inPreset) } }
+  const buttons = [
+    ...scopeButtons.map((b) => ({ scope: b.scope, label: b.label, count: plan.data?.scopes[b.field] ?? null })),
+    last,
+  ]
   const scopes = (
     <div role="group" aria-label="Scope" className="grid grid-cols-4 gap-1.5">
-      {[...scopeButtons, { scope: 'custom' as const, label: 'Custom', field: null }].map((b) => {
-        const count = b.field === null ? { units: n, alerts: alertsOf(ticked) } : (plan.data?.scopes[b.field] ?? null)
+      {buttons.map((b) => {
+        const count = b.count
         const own = b.scope === 'custom' && pressed !== 'custom'
         const fixWords = own || count === null ? 'tick your own' : counted(count.units, 'fix', 'fixes')
         const on = pressed === b.scope
