@@ -726,6 +726,7 @@ export type SecuritySession = secalerts.SessionContext
 export type SecurityRowState = secalerts.RowState
 export type SecuritySeverity = secalerts.Severity
 export type SecuritySortOrder = secalerts.SortOrder
+export type SecurityLens = secalerts.Lens
 export type SecurityValidity = secalerts.Validity
 export type SecurityList = secalerts.List
 export type SecurityRead = secalerts.Read
@@ -1166,9 +1167,10 @@ export const {
 // and read again only if they changed since a version the window holds (CardsIfChanged);
 // the sweep's status, and Check now, which sweeps at once; Refresh, which reads one card's
 // alerts again on its repositories alone, returning the view; the user's own triage, on this
-// Mac alone, each returning the view; the order kept across launches, returning the view in
-// it; the page's warnings hidden on this Mac, returning the status; and the inbox's pull
-// requests that relate to an alert, for their chip. None writes to GitHub.
+// Mac alone, each returning the view; the order and the lens kept across launches, each
+// returning the view in it; the page's warnings hidden on this Mac, returning the status;
+// and the inbox's pull requests that relate to an alert, for their chip. None writes to
+// GitHub.
 export const {
   Cards: securityCards,
   CardsIfChanged: securityCardsIfChanged,
@@ -1179,6 +1181,7 @@ export const {
   Dismiss: dismissSecurity,
   Restore: restoreSecurity,
   SetSortOrder: setSecuritySortOrder,
+  SetLens: setSecurityLens,
   SetWarningsHidden: setSecurityWarningsHidden,
   Related: securityRelated,
 } = narrow(secalerts.Service)

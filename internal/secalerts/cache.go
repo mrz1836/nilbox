@@ -106,11 +106,13 @@ type viewCache struct {
 	finished func()
 }
 
-// viewBuild is one build of the view: the view and its counts, what its rows related, the
-// key of its source (viewSource.key), what it watches beyond it and their key as it read
-// them (watched), and the moment it was built at and the one it holds until.
+// viewBuild is one build of the view: the view and its counts, the cards by fix of each
+// list (Open, Snoozed, and Dismissed) whichever lens the view shows (byFix), what its rows
+// related, the key of its source (viewSource.key), what it watches beyond it and their key
+// as it read them (watched), and the moment it was built at and the one it holds until.
 type viewBuild struct {
 	view    View
+	byFix   [3][]Card
 	counts  counts
 	related map[pullKey]relatedPull
 
@@ -535,7 +537,10 @@ func (s *Service) buildView(ctx context.Context, src *viewSource, sessions []Age
 // newView is the view of src, with sessions the agent sessions as read, at now: each row's
 // state read from what the app holds, what Autopilot does on the pull requests its rows
 // relate to read through src's Routines, and the view's version, what it watches, and until
-// when it holds worked out once. It stops with ctx's error once ctx ends.
+// when it holds worked out once. It holds the cards of its lens alone: the cards by fix in
+// the fix lens, and the repositories' cards, in Shown, in the repository lens, whose lists
+// by fix stay in the build (viewBuild.byFix) for the menu bar and a card's Refresh. It stops
+// with ctx's error once ctx ends.
 func (s *Service) newView(ctx context.Context, src *viewSource, sessions []AgentSession, now time.Time) (*viewBuild, error) {
 	p, err := s.decodeView(src, sessions, now)
 	if err != nil {
@@ -546,7 +551,7 @@ func (s *Service) newView(ctx context.Context, src *viewSource, sessions []Agent
 	p.facts.routines = s.readRoutines(ctx, src.routines, items)
 	order, lens := orderOf(src.prefs.Order), lensOf(src.prefs.Lens)
 
-	view, n, err := placeCards(ctx, p.alerts, placing{
+	pl, err := placeAll(ctx, p.alerts, placing{
 		caps: p.caps, triage: p.triage, rules: src.rules, now: now, facts: p.facts, radii: p.radii,
 		generic: src.cfg.GenericSecrets, dirs: src.dirs,
 	})
@@ -554,7 +559,19 @@ func (s *Service) newView(ctx context.Context, src *viewSource, sessions []Agent
 		return nil, err
 	}
 
-	view.Enabled, view.Lens, view.Order, view.Shown, view.Samples = true, lens, order, showView(view, order), src.sample
+	view, n := pl.view, pl.n
+	byFix := [3][]Card{view.Open, view.Snoozed, view.Dismissed}
+	view.Enabled, view.Lens, view.Order, view.Samples = true, lens, order, src.sample
+
+	if lens == LensRepo {
+		repos := pl.repoLists()
+		view.Open, view.Snoozed, view.Dismissed = []Card{}, []Card{}, []Card{}
+		view.Shown = showRepos(repos, order)
+		view.Badge, view.Asking = repoBadge(repos[placeOpen])
+		n.badge = view.Badge
+	} else {
+		view.Shown = showView(view, order)
+	}
 
 	if view.Version, err = versionOf(view); err != nil {
 		return nil, err
@@ -563,8 +580,8 @@ func (s *Service) newView(ctx context.Context, src *viewSource, sessions []Agent
 	watch := watchOf(p.facts.fixes, items)
 
 	return &viewBuild{
-		view: view, counts: n, related: p.facts.related, key: src.key, watch: watch,
-		watched: watch.key(sessions, p.facts.routines), builtAt: now, expires: expiresAt(view, p.triage, now),
+		view: view, byFix: byFix, counts: n, related: p.facts.related, key: src.key, watch: watch,
+		watched: watch.key(sessions, p.facts.routines), builtAt: now, expires: expiresAt(byFix, pl.units, p.triage, now),
 	}, nil
 }
 
@@ -577,14 +594,15 @@ func (s *Service) emptyBuild(enabled bool) *viewBuild {
 	}
 	view.Version, _ = versionOf(view) // an empty view always encodes
 
-	return &viewBuild{view: view, related: map[pullKey]relatedPull{}}
+	return &viewBuild{view: view, byFix: [3][]Card{{}, {}, {}}, related: map[pullKey]relatedPull{}}
 }
 
 // versionOf is v's version (View.Version): the first eight bytes, in hex, of a SHA-256 of
 // its JSON, written a part at a time so no part's JSON is held longer than it is hashed:
-// the view without its lists, how many cards each list holds, then each card's. Shown and
-// Version are left out, Shown being the lists in the view's order (showView), which
-// changes only with them.
+// the view without its lists, how many cards each list holds, then each card's; and, in the
+// repository lens, each section of Shown without its cards, then each repository's card in
+// it. Version is left out, and so is Shown in the fix lens, its lists in the view's order
+// (showView), which changes only with them.
 func versionOf(v View) (string, error) {
 	head := v
 	head.Version, head.Shown, head.Open, head.Snoozed, head.Dismissed = "", Shown{}, nil, nil, nil
@@ -592,30 +610,86 @@ func versionOf(v View) (string, error) {
 	h := sha256.New()
 	enc := json.NewEncoder(h)
 
-	if err := enc.Encode(&head); err != nil {
-		return "", fmt.Errorf("version the Security tab's view: %w", err)
+	err := enc.Encode(&head)
+	if err == nil {
+		err = versionCards(enc, [][]Card{v.Open, v.Snoozed, v.Dismissed})
 	}
 
-	lists := [][]Card{v.Open, v.Snoozed, v.Dismissed}
-	if err := enc.Encode([]int{len(v.Open), len(v.Snoozed), len(v.Dismissed)}); err != nil {
-		return "", fmt.Errorf("version the Security tab's view: %w", err)
+	if err == nil && v.Lens == LensRepo {
+		err = versionRepos(enc, v.Shown)
 	}
 
-	for _, cards := range lists {
-		for i := range cards {
-			if err := enc.Encode(&cards[i]); err != nil {
-				return "", fmt.Errorf("version the Security tab's view: %w", err)
-			}
-		}
+	if err != nil {
+		return "", fmt.Errorf("version the Security tab's view: %w", err)
 	}
 
 	return hex.EncodeToString(h.Sum(nil)[:8]), nil
 }
 
-// expiresAt is the next moment after now at which v, built at now from triage, would show
-// something else on its own: the first snooze to end, and the first row waiting for GitHub
-// to say it is still waiting (WaitingFor after its merge); zero when neither comes.
-func expiresAt(v View, triage map[triageKey]triageRow, now time.Time) time.Time {
+// versionCards writes into enc how many cards each of lists holds, then each card.
+func versionCards(enc *json.Encoder, lists [][]Card) error {
+	sizes := make([]int, 0, len(lists))
+	for _, cards := range lists {
+		sizes = append(sizes, len(cards))
+	}
+
+	if err := enc.Encode(sizes); err != nil {
+		return err
+	}
+
+	for _, cards := range lists {
+		for i := range cards {
+			if err := enc.Encode(&cards[i]); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// versionRepos writes into enc each list of shown, the repository lens's, a section at a
+// time (versionSections).
+func versionRepos(enc *json.Encoder, shown Shown) error {
+	for _, sections := range [][]Section{shown.Open, shown.Snoozed, shown.Dismissed} {
+		if err := versionSections(enc, sections); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// versionSections writes into enc how many sections there are, then each without its cards
+// and how many repositories' cards it holds, then each of those.
+func versionSections(enc *json.Encoder, sections []Section) error {
+	if err := enc.Encode(len(sections)); err != nil {
+		return err
+	}
+
+	for _, s := range sections {
+		repos := s.Repos
+		s.Cards, s.Repos = nil, nil
+
+		if err := enc.Encode([]any{&s, len(repos)}); err != nil {
+			return err
+		}
+
+		for i := range repos {
+			if err := enc.Encode(&repos[i]); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// expiresAt is the next moment after now at which a view built at now from triage would show
+// something else on its own: the first snooze to end, and the first row of the cards by fix
+// (byFix) or fix unit (units) waiting for GitHub to say it is still waiting (WaitingFor
+// after its merge); zero when neither comes.
+func expiresAt(byFix [3][]Card, units [3]map[string][]*placedUnit, triage map[triageKey]triageRow, now time.Time) time.Time {
 	out := time.Time{}
 
 	for _, t := range triage {
@@ -624,9 +698,30 @@ func expiresAt(v View, triage map[triageKey]triageRow, now time.Time) time.Time 
 		}
 	}
 
-	for _, cards := range [][]Card{v.Open, v.Snoozed, v.Dismissed} {
+	for _, cards := range byFix {
 		for _, c := range cards {
 			out = sooner(out, stillWaitingAt(c.Rows, now), now)
+		}
+	}
+
+	for _, byRepo := range units {
+		out = sooner(out, unitsWaitingAt(byRepo, now), now)
+	}
+
+	return out
+}
+
+// unitsWaitingAt is the first moment after now at which one of units, one place's by
+// repository, waiting for GitHub, says it is still waiting (WaitingFor after its merge),
+// zero for none.
+func unitsWaitingAt(units map[string][]*placedUnit, now time.Time) time.Time {
+	out := time.Time{}
+
+	for _, list := range units {
+		for _, u := range list {
+			if merged, ok := contextWaiting(u.unit.Context); ok {
+				out = sooner(out, merged.Add(WaitingFor), now)
+			}
 		}
 	}
 

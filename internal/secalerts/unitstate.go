@@ -46,8 +46,11 @@ func statedUnits(grouped []groupedUnit, p placing) []Unit {
 // records each related pull request under the card of each part it relates to
 // (relateByCard).
 func (p placing) unitState(g groupedUnit) (Context, []Context) {
-	w := p.weigh(g.unit.Kind, g.alerts, g.radii)
+	return stateOf(p.weigh(g.unit.Kind, g.alerts, g.radii))
+}
 
+// stateOf is unitState's state of a unit weighed as w.
+func stateOf(w weighed) (Context, []Context) {
 	state, partly := Context{State: RowToDo}, []Context{}
 	found := false
 
@@ -84,10 +87,16 @@ func (p placing) weigh(kind Kind, alerts []shownAlert, radii []unitRadius) weigh
 		facts = noFacts(p.now)
 	}
 
+	return facts.weighNew(kind, alerts, radii)
+}
+
+// weighNew is weigh's weighing, by f, of alerts of kind and radii, the clone rows that join
+// them.
+func (f *rowFacts) weighNew(kind Kind, alerts []shownAlert, radii []unitRadius) weighed {
 	all, maybe := weighedAlerts(alerts, radii)
 	w := weighed{all: all}
-	w.pulls = facts.relatedPulls(w.all)
-	w.contexts = facts.workContexts(w.all, w.pulls)
+	w.pulls = f.relatedPulls(w.all)
+	w.contexts = f.workContexts(w.all, w.pulls)
 
 	if maybe {
 		w.contexts = append(w.contexts, Context{State: RowMaybeFixed})
@@ -97,7 +106,7 @@ func (p placing) weigh(kind Kind, alerts []shownAlert, radii []unitRadius) weigh
 		return slices.Index(RowStates(), a.State) - slices.Index(RowStates(), b.State)
 	})
 
-	facts.relateByCard(w.all, w.pulls)
+	f.relateByCard(w.all, w.pulls)
 
 	// Each context of a part alone relates to it, so it covers it: the parts, and what
 	// relates to each, are read only for a row of several with something to weigh, which
@@ -109,7 +118,7 @@ func (p placing) weigh(kind Kind, alerts []shownAlert, radii []unitRadius) weigh
 		parts = partsOf(kind, w.all, radii)
 
 		for i := range parts {
-			parts[i].read(facts, w.all)
+			parts[i].read(f, w.all)
 		}
 	}
 

@@ -49,6 +49,37 @@ describe('useSecurity', () => {
     })
   })
 
+  it('shows the cards by fix, asking Go to keep that lens when a view comes in another', async () => {
+    platform.securityCards.mockResolvedValue(
+      securityView({ lens: 'repo', open: [], shown: { open: [], snoozed: [], dismissed: [] } }),
+    )
+
+    const { result } = renderHook(() => useSecurity(true))
+
+    await waitFor(() => {
+      expect(result.current.view?.lens).toBe('fix')
+    })
+    expect(platform.setSecurityLens).toHaveBeenCalledExactlyOnceWith('fix')
+    expect(result.current.view?.open, 'the view the lens answers with').toHaveLength(1)
+
+    platform.securityCards.mockResolvedValue(securityView({ lens: 'repo', badge: 5 }))
+    send('security:updated', { open: 4, cards: 4, badge: 4, new: 0, closed: 0 })
+
+    await waitFor(() => {
+      expect(platform.setSecurityLens).toHaveBeenCalledTimes(2)
+    })
+    expect(result.current.view?.lens, 'a change read in another lens asks again').toBe('fix')
+
+    platform.setSecurityLens.mockClear()
+    platform.securityCards.mockResolvedValue(securityView({ badge: 6 }))
+    send('security:updated', { open: 4, cards: 4, badge: 4, new: 0, closed: 0 })
+
+    await waitFor(() => {
+      expect(result.current.view?.badge).toBe(6)
+    })
+    expect(platform.setSecurityLens, 'a view by fix asks nothing').not.toHaveBeenCalled()
+  })
+
   it('reads the cards again as the inbox, the sessions, and Autopilot change, as the menu bar does', async () => {
     const { result } = renderHook(() => useSecurity(true))
 

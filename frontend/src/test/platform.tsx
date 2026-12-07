@@ -528,6 +528,7 @@ function answers(
     dismissSecurity: () => Promise.resolve(securityView()),
     restoreSecurity: () => Promise.resolve(securityView()),
     setSecuritySortOrder: (order) => Promise.resolve(securityView({ order })),
+    setSecurityLens: (lens) => Promise.resolve(securityView({ lens })),
     setSecurityWarningsHidden: () => Promise.resolve(securityStatus()),
     securityRelated: () => Promise.resolve({ enabled: false, pulls: [] }),
 

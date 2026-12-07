@@ -286,6 +286,17 @@ type UnitSummary struct {
 	Kind  Kind   `json:"kind"`
 	Label string `json:"label"`
 
+	// Group names the group a repository's card lists it under (unitGroup): Dependabot's by
+	// ecosystem and manifest, code scanning's by tool, and the leaked secrets together.
+	Group string `json:"group"`
+
+	// Card is the key of the card by fix its alerts are on (Card.Key), which Also in opens in
+	// the fix lens, and AlsoIn on how many other repositories that card holds a unit in the
+	// same list: where the same fix is needed too. Both are the view's, "" and 0 on a unit
+	// the Fix dialog reads.
+	Card   string `json:"card"`
+	AlsoIn int    `json:"alsoIn"`
+
 	Ecosystem string   `json:"ecosystem"`
 	Package   string   `json:"package"`
 	Manifest  string   `json:"manifest"`
@@ -318,18 +329,21 @@ type UnitSummary struct {
 	Severity   Severity       `json:"severity"`
 	OldestAt   string         `json:"oldestAt"`
 
-	State     RowState  `json:"state"`
-	Context   Context   `json:"context"`
-	Partly    []Context `json:"partly"`
-	Batchable bool      `json:"batchable"`
-	Ticked    bool      `json:"ticked"`
+	// StillWaiting reports a unit waiting for GitHub WaitingFor (a day) after its related
+	// pull request merged, as a row says it (Row.StillWaiting); the view's alone.
+	State        RowState  `json:"state"`
+	Context      Context   `json:"context"`
+	Partly       []Context `json:"partly"`
+	StillWaiting bool      `json:"stillWaiting"`
+	Batchable    bool      `json:"batchable"`
+	Ticked       bool      `json:"ticked"`
 }
 
 // Summary is u as a repository's card lists it, its lists of alerts, places, and clone
 // rows counted.
 func (u Unit) Summary() UnitSummary {
 	return UnitSummary{
-		Key: u.Key, Kind: u.Kind, Label: u.Label,
+		Key: u.Key, Kind: u.Kind, Label: u.Label, Group: unitGroup(u),
 		Ecosystem: u.Ecosystem, Package: u.Package, Manifest: u.Manifest, Manifests: slices.Clone(nonNil(u.Manifests)),
 		Requires: u.Requires, Scope: u.Scope,
 		To: u.To, AtLeast: slices.Clone(nonNil(u.AtLeast)), NoFix: u.NoFix, Unpatched: u.Unpatched,

@@ -2049,6 +2049,8 @@ export function securityCard(overrides: Partial<SecurityCard> = {}, alerts = [se
         truncated: false,
         severity: 'high',
         newestAt: '2026-11-20T09:00:00Z',
+        severities: severitiesOf(alerts),
+        units: 1,
         state: 'todo',
         context: { state: 'todo', pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
         lines: [],
@@ -2072,7 +2074,7 @@ export function securityCard(overrides: Partial<SecurityCard> = {}, alerts = [se
 // securitySection is a section of cards as Go shows a list, under no heading unless
 // overrides gives one, naming no repository and its triage.
 export function securitySection(overrides: Partial<SecuritySection> = {}): SecuritySection {
-  return { heading: '', pinned: false, repo: '', snoozedUntil: '', dismissedAt: '', cards: [], ...overrides }
+  return { heading: '', pinned: false, repo: '', snoozedUntil: '', dismissedAt: '', cards: [], repos: [], ...overrides }
 }
 
 // levelShown is each of a view's lists as the Level order shows them: one section, under no
@@ -2127,6 +2129,17 @@ function securityLists(overrides: Partial<SecurityView>): Omit<SecurityView, 'sh
   }
 }
 
+// severitiesOf counts alerts by severity, as Go counts a row's.
+export function severitiesOf(alerts: SecurityAlert[]): SecurityRow['severities'] {
+  const out = { critical: 0, high: 0, medium: 0, low: 0 }
+
+  for (const a of alerts) {
+    out[a.severity] += 1
+  }
+
+  return out
+}
+
 // securityRow is a card's row on owner/name, to do, holding alerts, its repository set
 // aside by no triage of its own.
 export function securityRow(overrides: Partial<SecurityRow> = {}, alerts = [securityAlert()]): SecurityRow {
@@ -2148,6 +2161,8 @@ export function securityRow(overrides: Partial<SecurityRow> = {}, alerts = [secu
     truncated: false,
     severity: 'high',
     newestAt: '2026-11-20T09:00:00Z',
+    severities: severitiesOf(alerts),
+    units: 1,
     state: 'todo',
     context: { state: 'todo', pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
     lines: [],

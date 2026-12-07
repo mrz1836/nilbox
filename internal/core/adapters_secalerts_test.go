@@ -436,7 +436,7 @@ func TestTheMenuBarsSecurityGroupIsTheCardsThatAsk(t *testing.T) {
 		Owner: boundOwner, Name: "dev-repo", State: secalerts.RowToDo, Severity: secalerts.SeverityHigh, DevelopmentOnly: true,
 	}
 
-	got := securityMenu(secalerts.View{Enabled: true, Open: []secalerts.Card{
+	got := securityMenu(true, []secalerts.Card{
 		{
 			Key: boundSecretAlert, Kind: secalerts.KindSecretScanning,
 			Severity: secalerts.SeverityCritical, Title: "GitHub Personal Access Token", Asks: true,
@@ -460,7 +460,7 @@ func TestTheMenuBarsSecurityGroupIsTheCardsThatAsk(t *testing.T) {
 		},
 		{Key: "dependabot:go/example-dev", Severity: secalerts.SeverityHigh, Rows: []secalerts.Row{devAsks, handled}},
 		{Key: "dependabot:go/example-done", Severity: secalerts.SeverityHigh, Rows: []secalerts.Row{handled}},
-	}})
+	})
 
 	assert.Equal(t, menubar.SecurityState{On: true, Cards: []menubar.SecurityCard{
 		{

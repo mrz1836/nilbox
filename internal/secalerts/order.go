@@ -29,11 +29,13 @@ type Shown struct {
 	Dismissed []Section `json:"dismissed"`
 }
 
-// Section is a run of cards under one heading, in order.
+// Section is a run of cards under one heading, in order: cards by fix (Cards) in the fix
+// lens, and repositories' cards (Repos) in the repository lens, the other list empty.
 type Section struct {
 	// Heading is the repository its cards are on ("owner/name") in the Repo order, or the
 	// owner they belong to in the Org order; "" for none: the leaked secrets, first in every
-	// order, and every card of the Level and Recent orders.
+	// order of the fix lens, and every card of the Level and Recent orders, and of the
+	// repository lens's A to Z order.
 	Heading string `json:"heading"`
 
 	// Pinned reports a repository heading's repository pinned, by its own rule or its
@@ -50,10 +52,12 @@ type Section struct {
 	SnoozedUntil string `json:"snoozedUntil"`
 	DismissedAt  string `json:"dismissedAt"`
 
-	// Cards are its cards. In the Repo and Org orders each is a card's row for one
+	// Cards are its cards by fix. In the Repo and Org orders each is a card's row for one
 	// repository alone (Rows holds that one row), with the card's key, title, and part, and
 	// its counts, severity, and times that row's; a leaked secret's card has one row anyway.
-	Cards []Card `json:"cards"`
+	// Repos are its repositories' cards (repocards.go). Neither is ever nil.
+	Cards []Card     `json:"cards"`
+	Repos []RepoCard `json:"repos"`
 }
 
 // emptyShown is Shown with every list empty.
@@ -80,7 +84,7 @@ func sections(cards []Card, order SortOrder) []Section {
 
 	secrets, rest := splitSecrets(cards)
 	if len(secrets) > 0 {
-		out = append(out, Section{Cards: secrets})
+		out = append(out, Section{Cards: secrets, Repos: []RepoCard{}})
 	}
 
 	switch order {
@@ -92,7 +96,7 @@ func sections(cards []Card, order SortOrder) []Section {
 	}
 
 	if len(rest) > 0 {
-		out = append(out, Section{Cards: rest})
+		out = append(out, Section{Cards: rest, Repos: []RepoCard{}})
 	}
 
 	return out
@@ -175,7 +179,7 @@ func byRepo(cards []Card) []Section {
 
 	for _, r := range repos {
 		out = append(out, Section{
-			Heading: r.owner + "/" + r.name, Pinned: r.pinned, Repo: r.key(), Cards: r.cards,
+			Heading: r.owner + "/" + r.name, Pinned: r.pinned, Repo: r.key(), Cards: r.cards, Repos: []RepoCard{},
 			SnoozedUntil: r.snoozedUntil, DismissedAt: r.dismissedAt,
 		})
 	}
@@ -206,7 +210,7 @@ func byOrg(cards []Card) []Section {
 			continue
 		}
 
-		out = append(out, Section{Heading: r.owner, Cards: slices.Clone(r.cards)})
+		out = append(out, Section{Heading: r.owner, Cards: slices.Clone(r.cards), Repos: []RepoCard{}})
 	}
 
 	return out

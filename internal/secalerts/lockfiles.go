@@ -15,16 +15,22 @@ import (
 // gems.rb); mix.exs; pubspec.yaml; Package.swift. A file that is no such lockfile is false.
 // NuGet's packages.lock.json names no project, so foldManifest reads its folder for one.
 func lockfileManifest(name string) (string, bool) {
-	manifest, ok := map[string]string{
-		"package-lock.json": "package.json", "npm-shrinkwrap.json": "package.json", "yarn.lock": "package.json",
-		"pnpm-lock.yaml": "package.json", "bun.lock": "package.json", "bun.lockb": "package.json",
-		"poetry.lock": "pyproject.toml", "uv.lock": "pyproject.toml", "pdm.lock": "pyproject.toml",
-		"Pipfile.lock": "Pipfile", "go.sum": "go.mod", "Cargo.lock": "Cargo.toml", "composer.lock": "composer.json",
-		"Gemfile.lock": "Gemfile", "gems.locked": "gems.rb", "mix.lock": "mix.exs", "pubspec.lock": "pubspec.yaml",
-		"Package.resolved": "Package.swift",
-	}[name]
+	manifest, ok := lockfileManifests[name]
 
 	return manifest, ok
+}
+
+// lockfileManifests are lockfileManifest's lockfiles and the manifest each locks. Every alert
+// a view groups asks it, so the table is made once, never on each call.
+//
+//nolint:gochecknoglobals // a fixed table
+var lockfileManifests = map[string]string{
+	"package-lock.json": "package.json", "npm-shrinkwrap.json": "package.json", "yarn.lock": "package.json",
+	"pnpm-lock.yaml": "package.json", "bun.lock": "package.json", "bun.lockb": "package.json",
+	"poetry.lock": "pyproject.toml", "uv.lock": "pyproject.toml", "pdm.lock": "pyproject.toml",
+	"Pipfile.lock": "Pipfile", "go.sum": "go.mod", "Cargo.lock": "Cargo.toml", "composer.lock": "composer.json",
+	"Gemfile.lock": "Gemfile", "gems.locked": "gems.rb", "mix.lock": "mix.exs", "pubspec.lock": "pubspec.yaml",
+	"Package.resolved": "Package.swift",
 }
 
 // nugetLockfile is NuGet's lockfile, whose project is the one project file in its folder.

@@ -1111,22 +1111,34 @@ func stateRow(row *Row, contexts []Context, now time.Time) {
 
 	row.State = row.Context.State
 
-	if merged, ok := waitingSince(*row); ok {
-		row.StillWaiting = now.Sub(merged) >= WaitingFor
-	}
+	row.StillWaiting = stillWaiting(row.Context, now)
 }
 
 // waitingSince is when the pull request row waits for GitHub after merged, for a row that
 // waits (RowWaiting) on one whose merge is known: WaitingFor after it, the row says it is
 // still waiting.
 func waitingSince(row Row) (time.Time, bool) {
-	if row.State != RowWaiting || row.Context.Pull == nil {
+	return contextWaiting(row.Context)
+}
+
+// contextWaiting is when the pull request c, a row's or a fix unit's context, waits for
+// GitHub after merged, for one that waits (RowWaiting) on one whose merge is known.
+func contextWaiting(c Context) (time.Time, bool) {
+	if c.State != RowWaiting || c.Pull == nil {
 		return time.Time{}, false
 	}
 
-	merged, err := time.Parse(time.RFC3339, row.Context.Pull.MergedAt)
+	merged, err := time.Parse(time.RFC3339, c.Pull.MergedAt)
 
 	return merged, err == nil
+}
+
+// stillWaiting reports c, a context waiting for GitHub, waiting WaitingFor by now, so it
+// says it is still waiting.
+func stillWaiting(c Context, now time.Time) bool {
+	merged, ok := contextWaiting(c)
+
+	return ok && now.Sub(merged) >= WaitingFor
 }
 
 // stateCounts counts rows by state, in the order of RowState, the states none is in left

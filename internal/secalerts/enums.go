@@ -440,6 +440,27 @@ const (
 	LensFix Lens = "fix"
 )
 
+// RepoEdge is whose move it is on a repository's card (RepoCard.Edge), the color down its
+// left side, as an inbox card's edge says it.
+type RepoEdge string
+
+// Whose move it is on a repository's card.
+const (
+	// EdgeAgent is an agent at work on one of its fix units: a fix's session, a session on
+	// its pull request, or an Autopilot routine.
+	EdgeAgent RepoEdge = "agent"
+
+	// EdgeYours is the user's move: a fix unit asks something of them (RowState.Asks), and
+	// no agent works on any.
+	EdgeYours RepoEdge = "yours"
+
+	// EdgeWaiting is someone else's: every unit waits on a pull request or on GitHub.
+	EdgeWaiting RepoEdge = "waiting"
+
+	// EdgeNone is a card set aside, in the Snoozed or Dismissed list.
+	EdgeNone RepoEdge = "none"
+)
+
 // Lenses returns every lens, in the order the tab's switch offers them.
 func Lenses() []Lens {
 	return []Lens{LensRepo, LensFix}

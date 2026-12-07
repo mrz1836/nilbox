@@ -276,7 +276,19 @@ type groupedUnit struct {
 // its own, keyed alike. A row whose alert GitHub closed, its clone behind (radiusRow.behind),
 // is no unit: fetching the clone clears it, and no change does.
 func groupUnits(alerts []shownAlert, radii []unitRadius) []groupedUnit {
-	projects := projectsByFolder(alertManifests(alerts))
+	return groupUnitsWith(alerts, radii, projectsByFolder(alertManifests(alerts)))
+}
+
+// groupUnitsWith is groupUnits with projects, the .NET project files of the repository's
+// alerts by folder (projectsByFolder), which fold NuGet's lockfile: a card's row groups its
+// alerts so, each a fix unit's or several, and its repository's alerts name the projects.
+// Alerts that are plainly one unit, as most rows' are, are that unit as they come, by number,
+// and not copied.
+func groupUnitsWith(alerts []shownAlert, radii []unitRadius, projects map[string][]string) []groupedUnit {
+	if len(radii) == 0 && oneUnit(alerts, projects) {
+		return []groupedUnit{oneGroup(alerts, projects)}
+	}
+
 	alertsBy, radiiBy, manifests := map[string][]shownAlert{}, map[string][]unitRadius{}, map[string]string{}
 
 	for _, a := range alerts {
@@ -306,6 +318,53 @@ func groupUnits(alerts []shownAlert, radii []unitRadius) []groupedUnit {
 	slices.SortFunc(out, func(a, b groupedUnit) int { return compareUnits(a.unit, b.unit) })
 
 	return out
+}
+
+// oneGroup is alerts, plainly one unit's (oneUnit), as that unit, by number, not copied.
+func oneGroup(alerts []shownAlert, projects map[string][]string) groupedUnit {
+	key, manifest := unitKeyOf(alerts[0], projects)
+	slices.SortFunc(alerts, func(a, b shownAlert) int { return cmp.Compare(a.row.number, b.row.number) })
+
+	return groupedUnit{unit: buildUnit(key, manifest, alerts, nil), alerts: alerts}
+}
+
+// oneUnit reports alerts plainly of one fix unit, by what keys it as written, without
+// working a key out for each: one alert; or alerts of one kind, of one package of one
+// ecosystem in one manifest (its lockfile folded in), Dependabot's, or of one tool's rule,
+// code scanning's. Any other may still be one unit (names its ecosystem compares alike), which
+// groupUnitsWith works out.
+func oneUnit(alerts []shownAlert, projects map[string][]string) bool {
+	if len(alerts) <= 1 {
+		return len(alerts) == 1
+	}
+
+	first := alerts[0]
+
+	var manifest string
+	if first.kind == KindDependabot {
+		manifest = foldManifest(first.row.fields.ManifestPath, projects)
+	}
+
+	return !slices.ContainsFunc(alerts[1:], func(a shownAlert) bool { return !plainlyWith(first, a, manifest, projects) })
+}
+
+// plainlyWith reports a plainly of first's fix unit, by what keys it as written: of first's
+// kind, and of its package, ecosystem, and manifest (its lockfile folded in, as manifest is
+// first's), Dependabot's; or of its tool's rule, code scanning's.
+func plainlyWith(first, a shownAlert, manifest string, projects map[string][]string) bool {
+	f, g := first.row.fields, a.row.fields
+
+	switch {
+	case a.kind != first.kind:
+		return false
+	case a.kind == KindDependabot:
+		return f.Package != "" && g.Package == f.Package && g.Ecosystem == f.Ecosystem &&
+			foldManifest(g.ManifestPath, projects) == manifest
+	case a.kind == KindCodeScanning:
+		return g.Tool == f.Tool && a.row.group == first.row.group
+	default:
+		return false
+	}
 }
 
 // alertManifests are the manifests the Dependabot alerts among alerts name.

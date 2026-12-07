@@ -8,6 +8,7 @@ import {
   securityCardsIfChanged,
   securityRelated,
   securityStatus,
+  setSecurityLens,
   type SecurityChipInfo,
   type SecurityProgress,
   type SecurityStatus,
@@ -47,7 +48,7 @@ export interface SecurityState {
 // where it stands; the status read after the one that follows the sweep says it ended.
 // Off, it reads nothing and holds nothing.
 export function useSecurity(on: boolean): SecurityState {
-  const cards = useQuery(() => securityCards(), [], { enabled: on, log: cardsLog })
+  const cards = useQuery(() => securityCardsByFix(), [], { enabled: on, log: cardsLog })
   const status = useQuery(() => securityStatus(), [], { enabled: on, log: 'could not read the Security tab’s sweep' })
   // heard is the last progress heard, numbered in the order heard, null before any.
   const [heard, setHeard] = useState<Heard | null>(null)
@@ -76,11 +77,15 @@ export function useSecurity(on: boolean): SecurityState {
 
     const n = asked.current
 
-    logFailure(securityCardsIfChanged(version), cardsLog, ({ view }) => {
-      if (view !== null && n === asked.current) {
-        cards.set(() => view)
-      }
-    })
+    logFailure(
+      securityCardsIfChanged(version).then(({ view }) => (view === null ? null : byFix(view))),
+      cardsLog,
+      (view) => {
+        if (view !== null && n === asked.current) {
+          cards.set(() => view)
+        }
+      },
+    )
   }
 
   if (status.data !== read.data) {
@@ -127,6 +132,18 @@ export function useSecurity(on: boolean): SecurityState {
       void status.refetch()
     },
   }
+}
+
+// byFix is view by fix: until the tab has its lens switch, the window shows the cards by fix
+// alone, so a view in another lens, as the repository lens Go keeps by default, has Go keep
+// the fix lens (setSecurityLens) and is the view it answers, in that lens.
+export function byFix(view: SecurityView): Promise<SecurityView> {
+  return view.enabled && view.lens !== 'fix' ? setSecurityLens('fix') : Promise.resolve(view)
+}
+
+// securityCardsByFix reads the Security tab's view by fix (byFix).
+export async function securityCardsByFix(): Promise<SecurityView> {
+  return byFix(await securityCards())
 }
 
 // cardsLog is what a read of the cards that failed is logged under.

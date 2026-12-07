@@ -59,7 +59,7 @@ import {
 import type { ReleaseRequest } from './lib/release'
 import { findCard, findCardByURL, listOf, sectionsOf, type SecurityTab } from './lib/security'
 import { filterSecurity, securitySpec, securitySuggestions } from './lib/securityFilter'
-import { useSecurity, useSecurityChips } from './lib/useSecurity'
+import { securityCardsByFix, useSecurity, useSecurityChips } from './lib/useSecurity'
 import { useFixes } from './lib/useFixes'
 import type { RunRequest } from './lib/scriptRuns'
 import { foundToolsText, scriptsBadge, showsScripts } from './lib/scriptsTab'
@@ -104,7 +104,6 @@ import {
   getAppInfo,
   getScriptRun,
   getSettings,
-  securityCards,
   lastWorktreeSweep,
   openExternal,
   setNotificationsTab,
@@ -881,7 +880,7 @@ export function App() {
       return
     }
 
-    void attempt(securityCards()).then((read) => {
+    void attempt(securityCardsByFix()).then((read) => {
       if (read.ok && read.data.enabled) {
         security.setView(read.data)
         showSecurityCard(read.data, key, url)

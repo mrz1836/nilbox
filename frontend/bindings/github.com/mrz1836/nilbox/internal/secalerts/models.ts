@@ -409,6 +409,15 @@ export const Kind = {
 } as const;
 
 /**
+ * KindCounts counts alerts by kind.
+ */
+export interface KindCounts {
+    "dependabot": number;
+    "codeScanning": number;
+    "secretScanning": number;
+}
+
+/**
  * Lens is what the Security tab's cards are of, one choice for every list (Open, Snoozed,
  * and Dismissed), kept across launches: a repository, its fixes under it, or a fix, its
  * repositories under it. Both read the same alerts, triage, and states.
@@ -757,6 +766,120 @@ export interface RelatedItem {
 }
 
 /**
+ * RepoCard is one repository's alerts in one list, as the repository lens shows them.
+ */
+export interface RepoCard {
+    /**
+     * Key names the card, repo:<owner>/<name>, the name in lower case; Owner and Name are the
+     * repository as GitHub spells them, and RepoKey names it for its triage, as a Target of
+     * TargetRepo (owner/name in lower case).
+     */
+    "key": string;
+    "owner": string;
+    "name": string;
+    "repoKey": string;
+
+    /**
+     * Pinned reports the repository pinned, by its own rule or its org's, and Cloned it among
+     * the user's clones; one that isn't is pinned alone.
+     */
+    "pinned": boolean;
+    "cloned": boolean;
+
+    /**
+     * Edge is whose move it is (repoEdge): an agent's while one is at work on a unit, the
+     * user's while a unit asks something of them, someone else's otherwise, none in the
+     * Snoozed and Dismissed lists.
+     */
+    "edge": RepoEdge;
+
+    /**
+     * Severity is the worst of its units' (a clone row's included), Alerts how many alerts it
+     * holds, Counts those by severity (a leaked secret is critical), and Kinds those by kind.
+     */
+    "severity": Severity;
+    "alerts": number;
+    "counts": SeverityCounts;
+    "kinds": KindCounts;
+
+    /**
+     * Units are its fix units, grouped: Dependabot's groups, then code scanning's, then the
+     * leaked secrets, each group where its worst unit comes worst first (compareUnits), its
+     * units worst first within it. Never nil.
+     */
+    "units": UnitSummary[] | null;
+
+    /**
+     * ToDo is how many of its units still ask something of the user (RowState.Asks), Fixing
+     * how many a fix's agent session works on (RowFixing), and Pulls the numbers of the pull
+     * requests open about its units, each once, in the order of its units (never nil). Asks
+     * reports a unit that counts toward the badge's mark: it asks, and is neither low nor
+     * only on development dependencies.
+     */
+    "toDo": number;
+    "fixing": number;
+    "pulls": number[] | null;
+    "asks": boolean;
+
+    /**
+     * OldestAt is when its oldest alert was raised, and NewestAt its newest (GitHub's time,
+     * else when the app first saw it), as RFC 3339, "" for a repository the clones alone
+     * raise rows on.
+     */
+    "oldestAt": string;
+    "newestAt": string;
+
+    /**
+     * Sessions are the agent sessions of the fixes launched for its alerts, each in its fix's
+     * task worktree, newest first, those that ended lately included (as a row's), never nil.
+     */
+    "sessions": SessionContext[] | null;
+
+    /**
+     * SnoozedUntil is when the repository's own snooze ends, and DismissedAt when the user
+     * dismissed it whole, as RFC 3339, "" for none and where its own triage doesn't put the
+     * card (as Row.SnoozedUntil).
+     */
+    "snoozedUntil": string;
+    "dismissedAt": string;
+}
+
+/**
+ * RepoEdge is whose move it is on a repository's card (RepoCard.Edge), the color down its
+ * left side, as an inbox card's edge says it.
+ */
+export type RepoEdge = "agent" | "yours" | "waiting" | "none";
+
+/**
+ * The values of RepoEdge, by the names of their Go constants.
+ */
+export const RepoEdge = {
+    /**
+     * Whose move it is on a repository's card.
+     *
+     * EdgeAgent is an agent at work on one of its fix units: a fix's session, a session on
+     * its pull request, or an Autopilot routine.
+     */
+    EdgeAgent: "agent",
+
+    /**
+     * EdgeYours is the user's move: a fix unit asks something of them (RowState.Asks), and
+     * no agent works on any.
+     */
+    EdgeYours: "yours",
+
+    /**
+     * EdgeWaiting is someone else's: every unit waits on a pull request or on GitHub.
+     */
+    EdgeWaiting: "waiting",
+
+    /**
+     * EdgeNone is a card set aside, in the Snoozed or Dismissed list.
+     */
+    EdgeNone: "none",
+} as const;
+
+/**
  * RoutineContext is an Autopilot routine on a related pull request: its name, and what it
  * does next.
  */
@@ -817,6 +940,14 @@ export interface Row {
      */
     "severity": Severity;
     "newestAt": string;
+
+    /**
+     * Severities counts its alerts by severity (none on a row the clones alone raise), and
+     * Units is how many fix units they make there, a row the clones raise being one (Unit),
+     * so the window counts alerts and fixes under a filter as the posture does.
+     */
+    "severities": SeverityCounts;
+    "units": number;
 
     /**
      * State is what is already happening about its alerts there, set by Context, the first
@@ -1041,13 +1172,15 @@ export interface Secret {
 }
 
 /**
- * Section is a run of cards under one heading, in order.
+ * Section is a run of cards under one heading, in order: cards by fix (Cards) in the fix
+ * lens, and repositories' cards (Repos) in the repository lens, the other list empty.
  */
 export interface Section {
     /**
      * Heading is the repository its cards are on ("owner/name") in the Repo order, or the
      * owner they belong to in the Org order; "" for none: the leaked secrets, first in every
-     * order, and every card of the Level and Recent orders.
+     * order of the fix lens, and every card of the Level and Recent orders, and of the
+     * repository lens's A to Z order.
      */
     "heading": string;
 
@@ -1072,11 +1205,13 @@ export interface Section {
     "dismissedAt": string;
 
     /**
-     * Cards are its cards. In the Repo and Org orders each is a card's row for one
+     * Cards are its cards by fix. In the Repo and Org orders each is a card's row for one
      * repository alone (Rows holds that one row), with the card's key, title, and part, and
      * its counts, severity, and times that row's; a leaked secret's card has one row anyway.
+     * Repos are its repositories' cards (repocards.go). Neither is ever nil.
      */
     "cards": Card[] | null;
+    "repos": RepoCard[] | null;
 }
 
 /**
@@ -1127,6 +1262,16 @@ export const Severity = {
     SeverityMedium: "medium",
     SeverityLow: "low",
 } as const;
+
+/**
+ * SeverityCounts counts alerts by severity.
+ */
+export interface SeverityCounts {
+    "critical": number;
+    "high": number;
+    "medium": number;
+    "low": number;
+}
 
 /**
  * Shown is each list's cards as the tab shows them in the view's Order, in sections. Every
@@ -1314,6 +1459,78 @@ export const TargetOf = {
      */
     TargetRepo: "repo",
 } as const;
+
+/**
+ * UnitSummary is a fix unit as a repository's card lists it: what it changes, how many
+ * alerts it clears and how bad they are, and what is already happening about it, never its
+ * alerts one by one, which the Fix dialog reads as it opens (RepoFixPlan). Each field is the
+ * unit's (Unit), but for the counts that stand in for its lists.
+ */
+export interface UnitSummary {
+    "key": string;
+    "kind": Kind;
+    "label": string;
+
+    /**
+     * Group names the group a repository's card lists it under (unitGroup): Dependabot's by
+     * ecosystem and manifest, code scanning's by tool, and the leaked secrets together.
+     */
+    "group": string;
+
+    /**
+     * Card is the key of the card by fix its alerts are on (Card.Key), which Also in opens in
+     * the fix lens, and AlsoIn on how many other repositories that card holds a unit in the
+     * same list: where the same fix is needed too. Both are the view's, "" and 0 on a unit
+     * the Fix dialog reads.
+     */
+    "card": string;
+    "alsoIn": number;
+    "ecosystem": string;
+    "package": string;
+    "manifest": string;
+    "manifests": string[] | null;
+    "requires": string;
+    "scope": Scope;
+    "to": string;
+    "atLeast": string[] | null;
+    "noFix": boolean;
+    "unpatched": number;
+
+    /**
+     * Places is how many places a code scanning unit's alerts point at, and FileCount in
+     * how many files (Unit.Files).
+     */
+    "tool": string;
+    "rule": string;
+    "ruleName": string;
+    "places": number;
+    "fileCount": number;
+    "secretType": string;
+    "secretTypeName": string;
+    "where": Location | null;
+
+    /**
+     * AlertCount is how many alerts it clears (Unit.Alerts), Counts those by severity, and
+     * CloneCount how many advisories the clones alone raise on it (Unit.Clones), which are
+     * never counted as alerts.
+     */
+    "alertCount": number;
+    "cloneCount": number;
+    "counts": SeverityCounts;
+    "severity": Severity;
+    "oldestAt": string;
+
+    /**
+     * StillWaiting reports a unit waiting for GitHub WaitingFor (a day) after its related
+     * pull request merged, as a row says it (Row.StillWaiting); the view's alone.
+     */
+    "state": RowState;
+    "context": Context;
+    "partly": Context[] | null;
+    "stillWaiting": boolean;
+    "batchable": boolean;
+    "ticked": boolean;
+}
 
 /**
  * Unreadable is one repository's list the last read couldn't list, how it went, and

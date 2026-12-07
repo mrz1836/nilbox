@@ -27,7 +27,7 @@ func (s *Service) Refresh(ctx context.Context, key string) (View, error) {
 		return View{}, err
 	}
 
-	only := cardRepos(b.view, key)
+	only := cardRepos(b.byFix, key)
 	if len(only) == 0 {
 		return b.view, nil
 	}
@@ -41,14 +41,14 @@ func (s *Service) Refresh(ctx context.Context, key string) (View, error) {
 	return b.view, err
 }
 
-// cardRepos returns the repositories of the card with key in view, by their keys, each for
-// the card's kind, from every list that holds it, since an alert set aside by its own
-// triage shows on the card in Snoozed or Dismissed while the rest show in Open; nil when
-// no list holds it.
-func cardRepos(view View, key string) map[string][]Kind {
+// cardRepos returns the repositories of the card with key among byFix, the cards by fix of
+// each list whichever lens the view shows, by their keys, each for the card's kind, from
+// every list that holds it, since an alert set aside by its own triage shows on the card in
+// Snoozed or Dismissed while the rest show in Open; nil when no list holds it.
+func cardRepos(byFix [3][]Card, key string) map[string][]Kind {
 	var only map[string][]Kind
 
-	for _, card := range slices.Concat(view.Open, view.Snoozed, view.Dismissed) {
+	for _, card := range slices.Concat(byFix[:]...) {
 		if card.Key != key {
 			continue
 		}

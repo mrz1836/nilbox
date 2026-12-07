@@ -211,6 +211,12 @@ type Row struct {
 	Severity Severity `json:"severity"`
 	NewestAt string   `json:"newestAt"`
 
+	// Severities counts its alerts by severity (none on a row the clones alone raise), and
+	// Units is how many fix units they make there, a row the clones raise being one (Unit),
+	// so the window counts alerts and fixes under a filter as the posture does.
+	Severities SeverityCounts `json:"severities"`
+	Units      int            `json:"units"`
+
 	// State is what is already happening about its alerts there, set by Context, the first
 	// of what applies, in the order of RowState; Lines are the rest of what applies, which
 	// its drawer lists. A row nothing applies to is to do, its Context saying only that.
@@ -597,6 +603,10 @@ type placing struct {
 	// repos is what each repository's rows share, by its key, worked out once for the
 	// first of them (placeCards sets it; nil works it out for each row).
 	repos map[string]repoFacts
+
+	// units gathers the fix units each card's row makes as it is built (addUnits), shared by
+	// every copy of the placing; nil gathers none (placeAll sets it).
+	units *unitSink
 }
 
 // repoFacts is what every row of one repository says alike: whether it is pinned, and the
@@ -691,6 +701,25 @@ func (p placing) placeOf(a shownAlert) place {
 // blast radius joining its card in one of them (radiusPlace), but those of a repository set
 // aside whole, which raise nothing. It stops with ctx's error once ctx ends.
 func placeCards(ctx context.Context, alerts []shownAlert, p placing) (View, counts, error) {
+	pl, err := placeAll(ctx, alerts, p)
+
+	return pl.view, pl.n, err
+}
+
+// placed is what placeAll places: the view by fix (its lists, its badge, and its mark), its
+// counts, each place's fix units by repository, each repository's worst first (addUnits), and
+// the placing that placed them.
+type placed struct {
+	view  View
+	n     counts
+	units [3]map[string][]*placedUnit
+	p     placing
+}
+
+// placeAll is placeCards' view and counts, with each place's alerts grouped into fix units
+// too, as each card's row is built, the row counting its own (Row.Units). It stops with ctx's
+// error once ctx ends.
+func placeAll(ctx context.Context, alerts []shownAlert, p placing) (placed, error) {
 	byPlace := [3]map[string][]shownAlert{{}, {}, {}}
 	cards := map[string]bool{}
 
@@ -705,27 +734,32 @@ func placeCards(ctx context.Context, alerts []shownAlert, p placing) (View, coun
 	p.radii = p.withoutReposSetAside(p.radii)
 	p.radiusCards = radiiByCard(p.radii)
 	p.radiusAt = radiusPlaces(byPlace, p)
-	out := View{}
-	lists := [3]*[]Card{&out.Open, &out.Snoozed, &out.Dismissed}
+	p.units = newUnitSink(byPlace)
+	out := placed{p: p}
+	lists := [3]*[]Card{&out.view.Open, &out.view.Snoozed, &out.view.Dismissed}
 
 	for i, groups := range byPlace {
-		placed, err := placedCards(ctx, groups, place(i), p)
+		cardsAt, err := placedCards(ctx, groups, place(i), p)
 		if err != nil {
-			return View{}, counts{}, err
+			return placed{}, err
 		}
 
-		*lists[i] = placed
+		*lists[i] = cardsAt
 	}
 
-	out.Badge = len(out.Open)
+	out.units = p.units.sorted()
 
-	for _, c := range out.Open {
+	out.view.Badge = len(out.view.Open)
+
+	for _, c := range out.view.Open {
 		if c.Asks {
-			out.Asking++
+			out.view.Asking++
 		}
 	}
 
-	return out, counts{open: len(alerts), cards: len(cards), badge: out.Badge}, nil
+	out.n = counts{open: len(alerts), cards: len(cards), badge: out.view.Badge}
+
+	return out, nil
 }
 
 // placedCards builds the cards of groups, each card's alerts by its key, in the place at,
@@ -939,6 +973,10 @@ func buildRow(alerts []shownAlert, clones []unitRadius, at place, p placing) Row
 		return cmp.Or(cmp.Compare(a.Severity.rank(), b.Severity.rank()), cmp.Compare(a.Number, b.Number))
 	})
 
+	for _, a := range row.Alerts {
+		row.Severities = row.Severities.plus(a.Severity)
+	}
+
 	row.Severity, row.NewestAt = row.Alerts[0].Severity, clock.Format(newest)
 	row.DevelopmentOnly = first.kind == KindDependabot && !slices.ContainsFunc(alerts, func(a shownAlert) bool {
 		return a.row.fields.Scope != ScopeDevelopment
@@ -956,6 +994,7 @@ func buildRow(alerts []shownAlert, clones []unitRadius, at place, p placing) Row
 	w := p.weigh(first.kind, alerts, clones)
 	stateRow(&row, w.lead(triageContexts(alerts, at, p)), p.now)
 	facts.setWork(&row, w.all, w.pulls)
+	row.Units = p.addUnits(at, key, alerts, clones, w)
 
 	return row
 }

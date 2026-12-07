@@ -563,27 +563,28 @@ type ShellSecurity struct {
 	security *secalerts.Service
 }
 
-// State reads the Security tab's cards for the menu bar's group, from the database alone.
+// State reads the Security tab's cards for the menu bar's group, from the database alone:
+// its open cards by fix, whichever lens the tab shows (secalerts.OpenCards).
 func (s ShellSecurity) State(ctx context.Context) (menubar.SecurityState, error) {
 	if s.security == nil {
 		return menubar.SecurityState{Cards: []menubar.SecurityCard{}}, nil
 	}
 
-	view, err := s.security.Cards(ctx)
+	on, cards, err := secalerts.OpenCards(ctx, s.security)
 	if err != nil {
 		return menubar.SecurityState{Cards: []menubar.SecurityCard{}}, err
 	}
 
-	return securityMenu(view), nil
+	return securityMenu(on, cards), nil
 }
 
-// securityMenu is the menu bar's group of view: its open cards that ask (Card.Asks), in the
-// tab's Level order, worst first, each with the repositories whose rows count, the switch
-// as the view says it.
-func securityMenu(view secalerts.View) menubar.SecurityState {
-	out := menubar.SecurityState{On: view.Enabled, Cards: []menubar.SecurityCard{}}
+// securityMenu is the menu bar's group of open, the open cards by fix: those that ask
+// (Card.Asks), in the tab's Level order, worst first, each with the repositories whose rows
+// count, the switch on as on says.
+func securityMenu(on bool, open []secalerts.Card) menubar.SecurityState {
+	out := menubar.SecurityState{On: on, Cards: []menubar.SecurityCard{}}
 
-	for _, c := range view.Open {
+	for _, c := range open {
 		if c.Asks {
 			out.Cards = append(out.Cards, menuCard(c))
 		}

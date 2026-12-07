@@ -1,0 +1,354 @@
+package secalerts
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/mrz1836/nilbox/internal/agent"
+	"github.com/mrz1836/nilbox/internal/github"
+	"github.com/mrz1836/nilbox/internal/repo"
+	"github.com/mrz1836/nilbox/internal/reporules"
+)
+
+// The repository lens (repocards.go): a card per repository, its fix units grouped under it,
+// what they count, and what is already happening about them; the view holding those alone.
+
+// inRepoLens has r's Service keep the repository lens, and returns the view in it.
+func inRepoLens(t *testing.T, r *rig) View {
+	t.Helper()
+
+	view, err := r.svc.SetLens(t.Context(), LensRepo)
+	require.NoError(t, err)
+
+	return view
+}
+
+// repoCardsIn are the repositories' cards of sections, in their order.
+func repoCardsIn(sections []Section) []RepoCard {
+	var out []RepoCard
+
+	for _, s := range sections {
+		out = append(out, s.Repos...)
+	}
+
+	return out
+}
+
+// repoCardOf is the card of r among cards, which must hold it.
+func repoCardOf(t *testing.T, cards []RepoCard, r repo.Name) RepoCard {
+	t.Helper()
+
+	i := slices.IndexFunc(cards, func(c RepoCard) bool { return c.RepoKey == r.Key() })
+	require.GreaterOrEqual(t, i, 0, "%s has a card", r)
+
+	return cards[i]
+}
+
+// summaryOf is the unit keyed key on card, which must hold it.
+func summaryOf(t *testing.T, card RepoCard, key string) UnitSummary {
+	t.Helper()
+
+	i := slices.IndexFunc(card.Units, func(u UnitSummary) bool { return u.Key == key })
+	require.GreaterOrEqual(t, i, 0, "%s lists %s", card.Key, key)
+
+	return card.Units[i]
+}
+
+// groupsOf are the groups card's units are listed under, each once, in their order.
+func groupsOf(card RepoCard) []string {
+	var out []string
+
+	for _, u := range card.Units {
+		if len(out) == 0 || out[len(out)-1] != u.Group {
+			out = append(out, u.Group)
+		}
+	}
+
+	return out
+}
+
+func TestTheExampleAPIIsOneCardOfTwentyFourFixes(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	view := inRepoLens(t, r)
+	assert.Equal(t, LensRepo, view.Lens)
+	assert.Empty(t, view.Open, "no card by fix in the repository lens")
+	assert.Empty(t, view.Snoozed)
+	assert.Empty(t, view.Dismissed)
+	require.Len(t, view.Shown.Open, 1, "one section, under no heading")
+	assert.Empty(t, view.Shown.Open[0].Heading)
+	assert.Empty(t, view.Shown.Open[0].Cards)
+	require.Len(t, view.Shown.Open[0].Repos, 1, "112 alerts, one card")
+	assert.Equal(t, 1, view.Badge, "the badge counts the cards the lens shows")
+	assert.Equal(t, 1, view.Asking)
+
+	card := view.Shown.Open[0].Repos[0]
+	assert.Equal(t, "repo:acme-org/example-api", card.Key)
+	assert.Equal(t, "acme-org/example-api", card.RepoKey)
+	assert.Equal(t, []string{"acme-org", "example-api"}, []string{card.Owner, card.Name})
+	assert.True(t, card.Cloned)
+	assert.False(t, card.Pinned)
+	assert.Equal(t, EdgeYours, card.Edge, "every fix to do")
+	assert.Equal(t, SeverityCritical, card.Severity)
+	assert.Equal(t, 112, card.Alerts)
+	assert.Equal(t, SeverityCounts{Critical: 4, High: 24, Medium: 74, Low: 10}, card.Counts, "a secret is critical")
+	assert.Equal(t, KindCounts{Dependabot: 78, CodeScanning: 33, SecretScanning: 1}, card.Kinds)
+	assert.Len(t, card.Units, 24, "24 fixes")
+	assert.Equal(t, 24, card.ToDo)
+	assert.Zero(t, card.Fixing)
+	assert.Equal(t, []int{}, card.Pulls)
+	assert.True(t, card.Asks)
+	assert.Equal(t, "2026-10-27T09:00:00Z", card.OldestAt, "32 days before the sweep")
+	assert.Equal(t, []SessionContext{}, card.Sessions)
+
+	assert.Equal(t, []string{
+		"dependabot:go:go.mod", "dependabot:npm:tools/package.json", "dependabot:npm:web/package.json",
+		"code-scanning:CodeQL", "secret-scanning",
+	}, groupsOf(card), "Dependabot by ecosystem and manifest, code scanning by tool, the leaked secret last")
+
+	web := summaryOf(t, card, "dependabot:npm:lodash:web/package.json")
+	assert.Equal(t, "dependabot:npm/lodash", web.Card, "Also in opens its package's card")
+	assert.Zero(t, web.AlsoIn, "on no other repository")
+	assert.Equal(t, 6, web.AlertCount)
+	assert.Equal(t, SeverityCounts{High: 2, Medium: 4}, web.Counts)
+	assert.Equal(t, "4.17.21", web.To)
+
+	secret := summaryOf(t, card, "secret:201")
+	assert.Equal(t, "secret-scanning:acme-org/example-api#201", secret.Card)
+	assert.False(t, secret.Batchable, "a leaked secret is fixed alone")
+
+	plan := planOf(t, r, exampleAPI())
+	require.Len(t, plan.Units, len(card.Units))
+
+	for _, u := range plan.Units {
+		got := summaryOf(t, card, u.Key)
+		assert.Equal(t, u.State, got.State, "%s reads as the Fix dialog reads it", u.Key)
+		assert.Equal(t, u.Ticked, got.Ticked, u.Key)
+		assert.Equal(t, u.Counts, got.Counts, u.Key)
+	}
+
+	on, open, err := OpenCards(t.Context(), r.svc)
+	require.NoError(t, err)
+	assert.True(t, on)
+	assert.Len(t, open, 23, "the menu bar reads the cards by fix whichever lens the tab shows")
+}
+
+func TestEachRowCountsItsAlertsBySeverityAndItsUnits(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	open := r.cards(t).Open
+	lodash := cardOf(t, open, "dependabot:npm/lodash").Rows[0]
+	assert.Equal(t, SeverityCounts{High: 4, Medium: 8}, lodash.Severities)
+	assert.Equal(t, 2, lodash.Units, "one bump in each manifest")
+
+	sql := cardOf(t, open, "code-scanning:CodeQL/go/sql-injection").Rows[0]
+	assert.Equal(t, SeverityCounts{High: 14}, sql.Severities)
+	assert.Equal(t, 1, sql.Units)
+}
+
+// alsoInGitHub lists lodash's two advisories in web/package.json on example-api and on
+// other-repo, and a code scanning rule on example-api alone.
+func alsoInGitHub() *unitsGitHub {
+	lodash := func(owner string, number int, ghsa, sev string) github.DependabotAlert {
+		return github.DependabotAlert{
+			Number: number, GHSA: ghsa, Summary: "A flaw in lodash", Severity: sev, Package: lodashPkg,
+			Ecosystem: npmEcosystem, VulnerableRange: "< 4.17.21", PatchedVersion: lodashFixed,
+			ManifestPath: webManifest, Requirements: "= 4.17.15", Scope: "RUNTIME", CreatedAt: start.Add(-48 * time.Hour),
+			URL: "https://github.com/" + owner + "/security/dependabot/1",
+		}
+	}
+
+	return &unitsGitHub{
+		dependabot: map[string][]github.DependabotAlert{
+			exampleAPI().Key(): {lodash("acme-org/example-api", 1, "GHSA-l001-xxxx-xxxx", "HIGH"), lodash("acme-org/example-api", 2, "GHSA-l002-xxxx-xxxx", "MODERATE")},
+			otherRepo().Key():  {lodash("acme-org/other-repo", 1, "GHSA-l001-xxxx-xxxx", "HIGH")},
+		},
+		code: map[string][]github.CodeScanningAlert{exampleAPI().Key(): {{
+			Number: 9, State: "open", RuleID: "go/sql-injection", RuleName: "Database query built from user-controlled sources",
+			SecuritySeverity: "high", Tool: "CodeQL", CreatedAt: start.Add(-24 * time.Hour),
+			Location: github.AlertLocation{Path: "internal/store/query.go", StartLine: 88, EndLine: 88},
+		}}},
+	}
+}
+
+func TestAUnitSaysOnHowManyOtherRepositoriesItsFixIsNeeded(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, alsoInGitHub(), exampleAPI(), otherRepo())
+	r.sweep(t)
+
+	cards := repoCardsIn(inRepoLens(t, r).Shown.Open)
+	require.Len(t, cards, 2)
+	assert.Equal(t, []string{"repo:acme-org/example-api", "repo:acme-org/other-repo"}, []string{cards[0].Key, cards[1].Key},
+		"the Level order: as bad, then more alerts first")
+
+	api, other := repoCardOf(t, cards, exampleAPI()), repoCardOf(t, cards, otherRepo())
+	assert.Equal(t, 1, summaryOf(t, api, "dependabot:npm:lodash:web/package.json").AlsoIn)
+	assert.Equal(t, 1, summaryOf(t, other, "dependabot:npm:lodash:web/package.json").AlsoIn)
+	assert.Zero(t, summaryOf(t, api, "code-scanning:CodeQL:go/sql-injection").AlsoIn)
+	assert.Equal(t, "code-scanning:CodeQL/go/sql-injection", summaryOf(t, api, "code-scanning:CodeQL:go/sql-injection").Card)
+}
+
+func TestARepositorysEdgeSaysWhoseMoveItIs(t *testing.T) {
+	t.Parallel()
+
+	r := cacheRig(t) // one alert, Dependabot's pull request #12 open
+	card := repoCardOf(t, repoCardsIn(inRepoLens(t, r).Shown.Open), exampleRepo())
+	assert.Equal(t, EdgeWaiting, card.Edge, "waiting on Dependabot's pull request")
+	assert.Equal(t, []int{12}, card.Pulls)
+	assert.Zero(t, card.ToDo)
+	assert.False(t, card.Asks)
+	require.Len(t, card.Units, 1)
+	assert.Equal(t, RowDependabotOpen, card.Units[0].State)
+
+	r.seedFix(t, fixSeed{kind: KindDependabot, group: netGHSA, repo: exampleRepo(), branch: fixBranch, worktree: cacheWorktree})
+	r.live.set(AgentSession{ID: "fix", Agent: agent.Claude, Repo: exampleRepo(), Dir: cacheWorktree, Active: true})
+
+	card = repoCardOf(t, repoCardsIn(r.cards(t).Shown.Open), exampleRepo())
+	assert.Equal(t, EdgeAgent, card.Edge, "an agent at work")
+	assert.Equal(t, 1, card.Fixing)
+	assert.Equal(t, RowFixing, card.Units[0].State)
+	require.Len(t, card.Sessions, 1)
+	assert.Equal(t, "fix", card.Sessions[0].ID)
+}
+
+func TestASetAsideRepositoryIsACardInItsList(t *testing.T) {
+	t.Parallel()
+
+	r := triageRig(t)
+
+	_, err := r.svc.Dismiss(t.Context(), exampleTarget())
+	require.NoError(t, err)
+
+	view := inRepoLens(t, r)
+
+	open := repoCardsIn(view.Shown.Open)
+	require.Len(t, open, 1)
+	assert.Equal(t, "acme-org/other-repo", open[0].RepoKey)
+	assert.Empty(t, open[0].DismissedAt)
+
+	dismissed := repoCardsIn(view.Shown.Dismissed)
+	require.Len(t, dismissed, 1)
+	assert.Equal(t, "acme-org/example-repo", dismissed[0].RepoKey)
+	assert.Equal(t, EdgeNone, dismissed[0].Edge)
+	assert.NotEmpty(t, dismissed[0].DismissedAt, "its own dismissal, which the card restores")
+	assert.Len(t, dismissed[0].Units, 2, "the advisory and the rule")
+
+	for _, u := range dismissed[0].Units {
+		assert.Equal(t, RowDismissed, u.State)
+	}
+
+	assert.Equal(t, 1, view.Badge)
+}
+
+func TestTheRepositoryLensOrdersItsCards(t *testing.T) {
+	t.Parallel()
+
+	card := func(owner, name string, sev Severity, alerts int, newest string, pinned bool) RepoCard {
+		r := repo.Name{Owner: owner, Repo: name}
+
+		return RepoCard{
+			Key: repoCardPrefix + r.Key(), Owner: owner, Name: name, RepoKey: r.Key(), Severity: sev, Alerts: alerts,
+			NewestAt: newest, Pinned: pinned,
+		}
+	}
+
+	level := []RepoCard{
+		card("acme-org", "web", SeverityCritical, 3, "2026-11-20T10:00:00Z", false),
+		card("Acme-Org", "api", SeverityHigh, 9, "2026-11-21T10:00:00Z", false),
+		card("octo-user", "tools", SeverityHigh, 2, "2026-11-27T10:00:00Z", false),
+		card("acme-org", "zeta", SeverityLow, 1, "2026-11-28T10:00:00Z", true),
+	}
+	sorted := slices.Clone(level)
+	slices.SortFunc(sorted, compareRepoLevel)
+	require.Equal(t, level, sorted, "the worst first, then more alerts")
+
+	keys := func(sections []Section) [][]string {
+		out := make([][]string, 0, len(sections))
+
+		for _, s := range sections {
+			row := []string{"# " + s.Heading}
+			for _, c := range s.Repos {
+				row = append(row, c.RepoKey)
+			}
+
+			out = append(out, row)
+		}
+
+		return out
+	}
+
+	assert.Equal(t, [][]string{{"# ", "acme-org/web", "acme-org/api", "octo-user/tools", "acme-org/zeta"}},
+		keys(repoSections(level, SortLevel)))
+	assert.Equal(t, [][]string{{"# ", "acme-org/zeta", "octo-user/tools", "acme-org/api", "acme-org/web"}},
+		keys(repoSections(level, SortRecent)))
+	assert.Equal(t, [][]string{{"# ", "acme-org/api", "acme-org/web", "acme-org/zeta", "octo-user/tools"}},
+		keys(repoSections(level, SortRepo)), "A to Z")
+	assert.Equal(t, [][]string{
+		{"# acme-org", "acme-org/zeta", "acme-org/api", "acme-org/web"},
+		{"# octo-user", "octo-user/tools"},
+	}, keys(repoSections(level, SortOrg)), "an owner's pinned repositories first")
+	assert.Equal(t, []Section{}, repoSections(nil, SortOrg), "no section for an empty list")
+}
+
+func TestALeakedSecretStaysOnItsRepositorysCard(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	for _, order := range SortOrders() {
+		_, err := r.svc.SetSortOrder(t.Context(), order)
+		require.NoError(t, err)
+
+		view := inRepoLens(t, r)
+		assert.Len(t, repoCardsIn(view.Shown.Open), 1, "%s: no section of secrets first", order)
+
+		for _, s := range view.Shown.Open {
+			assert.Empty(t, s.Cards, order)
+		}
+	}
+}
+
+func TestTheRepositoryLensVersionsItsCards(t *testing.T) {
+	t.Parallel()
+
+	view := func(alerts int, lens Lens) View {
+		return View{
+			Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Lens: lens,
+			Shown: Shown{Open: []Section{{Cards: []Card{}, Repos: []RepoCard{{Key: "repo:acme-org/web", Alerts: alerts}}}}},
+		}
+	}
+
+	version := func(v View) string {
+		got, err := versionOf(v)
+		require.NoError(t, err)
+
+		return got
+	}
+
+	assert.NotEqual(t, version(view(1, LensRepo)), version(view(2, LensRepo)), "a repository's card is the view")
+	assert.Equal(t, version(view(1, LensFix)), version(view(2, LensFix)), "the fix lens's sections are its lists, in order")
+}
+
+func TestThePinnedAndUnclonedRepositoryHasACard(t *testing.T) {
+	t.Parallel()
+
+	r := triageRig(t)
+	r.repos.set([]repo.Name{otherRepo()}, reporules.Rules{Pinned: []string{exampleRepo().String()}, Muted: []string{}})
+	r.checkNow(t)
+
+	card := repoCardOf(t, repoCardsIn(inRepoLens(t, r).Shown.Open), exampleRepo())
+	assert.True(t, card.Pinned)
+	assert.False(t, card.Cloned, "pinned alone, not cloned")
+}

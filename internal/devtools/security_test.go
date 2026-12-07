@@ -135,6 +135,11 @@ func newSamplesRig(t *testing.T) *samplesRig {
 	})
 	r.samples = devtools.NewSecuritySamples(r.svc, r.dir, samplesNow)
 
+	// The cards by fix, which the tests read; the lens is the user's, kept apart from the
+	// samples.
+	_, err := r.svc.SetLens(t.Context(), secalerts.LensFix)
+	require.NoError(t, err)
+
 	return r
 }
 
