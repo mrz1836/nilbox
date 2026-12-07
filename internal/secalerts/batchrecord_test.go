@@ -233,6 +233,9 @@ func TestABatchOfTheExampleAPIReadsTheSameInEitherLens(t *testing.T) {
 		assert.Equal(t, 1, posture.ToDo, name)
 	}
 
+	// From here no session is at work, whichever case ran last: the claims alone hold.
+	r.live.set(ended)
+
 	// A claim released claims nothing: its unit reads to do again in either lens, the view
 	// built again from the claims alone, since no fix changed; the row of its package, whose
 	// other manifest the batch still claims, is to do with it.
