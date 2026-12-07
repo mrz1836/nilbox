@@ -36,6 +36,7 @@ import {
   securityBatch,
   securityCard,
   securityPackage,
+  securityPull,
   securityPosture,
   securityProgress,
   securityRepoCard,
@@ -1882,6 +1883,8 @@ describe('SecurityView, by repository or by fix', () => {
     expect(card).toHaveTextContent('Claude needs your approval')
     expect(within(card).getByRole('button', { name: 'Show terminal' })).toHaveClass('motion-safe:animate-breathe')
     expect(card.querySelector('[data-ticks]')).toHaveAttribute('data-ticks', '3/7')
+    // While the session waits, the slot holds its ticks, never ✦ Fix… beside the terminal.
+    expect(card.querySelector('[data-fix-split]')).toBeNull()
 
     // The filter still narrows the fixes shown to the one to do.
     await userEvent.click(within(card).getByRole('button', { name: 'acme-org/example-api' }))
@@ -1889,6 +1892,55 @@ describe('SecurityView, by repository or by fix', () => {
     expect([...card.querySelectorAll('[data-unit]')].map((u) => u.getAttribute('data-unit'))).toEqual([
       'dependabot:npm:qs:web/package.json',
     ])
+  })
+
+  it('offers ✦ Fix… for what came back once the batch’s session no longer shows, its story the batch’s', async () => {
+    const task = 'sec-example-api-20260615'
+    const pull = securityPull({ repo: 'acme-org/example-api', number: 215 })
+    const done = securityUnit({
+      state: 'fix-open',
+      context: { ...securityUnit().context, state: 'fix-open', pull },
+      doneIn: task,
+      batchable: false,
+    })
+    const back = securityUnit({
+      key: 'dependabot:npm:qs:web/package.json',
+      label: 'qs',
+      package: 'qs',
+      releasedBy: task,
+      reason: 'needs go 1.23',
+      ticked: true,
+    })
+    const api = securityRepoCard(
+      { edge: 'yours', toDo: 1, pulls: [215], batch: { task, units: 2, done: 1, released: [] } },
+      [done, back],
+    )
+    renderAt(
+      <Host
+        initial={securityRepoView([api], {
+          batches: [
+            securityBatch({
+              stage: 'pull-open',
+              units: 2,
+              done: 1,
+              released: [{ key: back.key, tag: 2, reason: 'needs go 1.23' }],
+              session: null,
+              pull,
+            }),
+          ],
+        })}
+        agents={bothAgents()}
+      />,
+    )
+
+    const card = cardNamed('acme-org/example-api')
+    expect(card.querySelector('[data-edge]')).toHaveAttribute('data-edge', 'yours')
+    expect(card).toHaveTextContent('1 fixed · 1 couldn’t')
+    expect(within(card).getByRole('button', { name: 'Open #215 on GitHub' })).toHaveClass('text-accent')
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Fix 1 in one session…' }))
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
   })
 })
 

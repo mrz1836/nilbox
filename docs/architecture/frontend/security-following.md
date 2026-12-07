@@ -59,11 +59,13 @@ offers, else the ticks alone.
 
 **The next pass.** Once the last pass's pull request merged and Go offers the next
 (`RepoCard.next`, never while a pass is under way), the byline says it ("next pass: the 10
-worst of 17 to do"), and the agent's slot offers **✦ Fix the next 10…** (`NextPass`), which calls
-the tab's fix of a repository (`actions.onFixRepo`) with the scope `next`, which the
-repository's Fix dialog opens on its plan's `next`. The tab hands that fix only once that
-dialog is there; until then the card says the pass and offers no button, as it offers no ✦ Fix
-N in one session….
+worst of 17 to do"), and the card's own ✦ Fix… is that pass (`FixSplit`'s **✦ Fix the next 10
+in one session…**, the scope `next`, which [the repository's Fix
+dialog](security-tab-fix.md#a-repositorys-fix-dialog) opens on its plan's `next`): one path,
+whether a batch is followed or not. While a batch's session shows, the slot is its pill and
+ticks; once none shows, it offers ✦ Fix… for what is to do, those given back among them, else
+the ticks alone. While its session waits for the user, the primary is Show terminal and the
+slot holds the ticks, never ✦ Fix… beside it.
 
 ## A row by fix
 
@@ -99,7 +101,8 @@ a row two batches hold and one beside a fix of its own, and nothing of a batch o
 of its own is on; `lib/securityFollow.test.ts` the batch a card follows, the ticks, a batch
 stopped or given back whole, a pull request closed without merging, and a row's words fix by
 fix; `SecurityView.test.tsx` a card following the batch of the view, its session from the
-window's list, and one waiting for approval under `is:todo`; Go's `batchrules_test.go` the
+window's list, one waiting for approval under `is:todo` (its ticks, never ✦ Fix…), and ✦ Fix…
+opening the dialog for what came back once its session no longer shows; Go's `batchrules_test.go` the
 batch still under way followed though a newer one took what it gave back;
 `lib/securityShare.test.ts` and `lib/securitySessions.test.ts` a batch and a card's sessions
 kept while unchanged; and the render profile a tick rendering one card.
