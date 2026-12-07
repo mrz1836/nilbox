@@ -34,7 +34,10 @@ func TestSecurityRepoTriageKeepsEveryRowAndTakesARepository(t *testing.T) {
 		VALUES ('repo', 'acme-org/example-repo', `+at+`, `+at+`)`)
 	require.Error(t, err, "before 0129, a repository is no target")
 
-	_, err = migrate.Apply(t.Context(), db, path, migrate.Options{})
+	// Through 0129 alone: 0130 moves an advisory's card to its package's, and drops this one,
+	// which no alert is of.
+	through129, _ := embeddedThrough(t, 129)
+	_, err = migrate.Apply(t.Context(), db, path, migrate.Options{Source: through129})
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"alert dependabot:acme-org/example-repo#2 []", `card dependabot:GHSA-aaaa-aaaa-aaaa ["dependabot:acme-org/example-repo#1"]`},

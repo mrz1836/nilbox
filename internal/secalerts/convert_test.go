@@ -86,6 +86,16 @@ func TestAPackageCardIsKeyedByItsEcosystemAndHowItComparesNames(t *testing.T) {
 	assert.NotEqual(t, key("NPM", "Lodash"), key("NPM", "lodash"), "npm tells case apart")
 	assert.NotEqual(t, key("NPM", "requests"), key("PIP", "requests"), "one name in two ecosystems is two cards")
 	assert.Equal(t, "dependabot:go/golang.org/x/net", key("GO", "golang.org/x/net"))
+
+	// The names 0130_security_package_cards keys in SQL, keyed alike here
+	// (internal/store/migrate's TestSecurityPackageCardsKeepWhatIsSetAside).
+	assert.Equal(t, "dependabot:pip/zope-interface", key("PIP", "Zope_Interface"))
+	assert.Equal(t, "dependabot:pip/py-yaml-ext", key("PIP", "Py__YAML..Ext"))
+	assert.Equal(t, "dependabot:rust/serde-json", key("RUST", "Serde_Json"))
+	assert.Equal(t, "dependabot:nuget/newtonsoft.json", key("NUGET", "Newtonsoft.Json"))
+	assert.Equal(t, "dependabot:go/github.com/Acme-Org/Lib", key("GO", "github.com/Acme-Org/Lib"))
+	assert.Equal(t, "dependabot:go/example.com/one", key("GO", "example.com/one"))
+	assert.Equal(t, "dependabot:/GHSA-p004", cardKey(KindDependabot, "GHSA-p004", "", "", r, 1))
 }
 
 func TestTheRepositorySetIsTheClonesAndThePinnedLessTheMuted(t *testing.T) {
