@@ -115,7 +115,11 @@ secret scanning list and, while their switch is on, the generic secrets' (`lists
 list GitHub said is off, refused, or refused for want of a scope is asked again, on those
 repositories alone. It waits for a sweep running, leaves the status as the last whole sweep left
 it, tells the window and the notices what it found, and returns the view, where a card whose
-alerts all closed is gone; a card no longer shown, or the switch off, reads nothing.
+alerts all closed is gone; a card no longer shown, or the switch off, reads nothing. A
+repository's card (`repo:<owner>/<name>`, [the repository lens](lenses.md)) is re-read the same
+way, on its repository alone and for every kind (`repoCardRepo`): its Dependabot query and its
+code scanning, secret scanning, and generic secrets' lists, the same reads a card of each kind
+sends, no other.
 
 Each sweep tells the window how far it has got, and the status says so while it runs ([what
 follows a sweep](follow-through.md#how-far-a-sweep-has-got)).

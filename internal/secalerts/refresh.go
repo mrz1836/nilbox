@@ -3,6 +3,7 @@ package secalerts
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/mrz1836/nilbox/internal/repo"
 )
@@ -18,6 +19,10 @@ import (
 // prunes, leaves the status as the last whole sweep left it, and tells the window and the
 // notices what it found. It returns the view as the read left it, where a card whose
 // alerts all closed is gone; a card no longer shown, or the switch off, reads nothing.
+//
+// A repository's card (RepoCard.Key, repo:<owner>/<name>) is read again the same way, on
+// its repository alone and for every kind: its Dependabot query, and its code scanning and
+// secret scanning lists, each as a card of that kind reads them.
 func (s *Service) Refresh(ctx context.Context, key string) (View, error) {
 	s.swap.RLock()
 	defer s.swap.RUnlock()
@@ -28,6 +33,10 @@ func (s *Service) Refresh(ctx context.Context, key string) (View, error) {
 	}
 
 	only := cardRepos(b.byFix, key)
+	if strings.HasPrefix(key, repoCardPrefix) {
+		only = repoCardRepo(b.view.Shown, key)
+	}
+
 	if len(only) == 0 {
 		return b.view, nil
 	}
@@ -63,4 +72,18 @@ func cardRepos(byFix [3][]Card, key string) map[string][]Kind {
 	}
 
 	return only
+}
+
+// repoCardRepo returns the repository of the repository's card with key among shown's
+// lists, by its key, for every kind; nil when no list holds it, as in the fix lens.
+func repoCardRepo(shown Shown, key string) map[string][]Kind {
+	for _, section := range slices.Concat(shown.Open, shown.Snoozed, shown.Dismissed) {
+		for _, c := range section.Repos {
+			if c.Key == key {
+				return map[string][]Kind{repo.Name{Owner: c.Owner, Repo: c.Name}.Key(): Kinds()}
+			}
+		}
+	}
+
+	return nil
 }

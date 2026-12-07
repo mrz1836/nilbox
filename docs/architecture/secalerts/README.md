@@ -242,8 +242,8 @@ record, and refuses what is no fix and a sample's). A table test walks every row
 (`rows_test.go`), and sweeps walk each kind's clearing and each fix's resolution
 (`fixes_test.go`), the notices (`notices_test.go`), the three rules of the chip
 (`related_test.go`), the re-reads (`rereads_test.go`), and a card's Refresh, counting each read it
-sends, its ETags, a list GitHub refused asked again, and nothing read for a card not shown or
-while off (`refresh_test.go`). `checknow_test.go` closes an alert GitHub closed on a repository's
+sends, its ETags, a list GitHub refused asked again, a repository's card read on its repository
+alone for every kind, and nothing read for a card not shown or while off (`refresh_test.go`). `checknow_test.go` closes an alert GitHub closed on a repository's
 second page, keeps one a page that couldn't be read left out, and applies the query that went
 through while another failed, the failed rows `failed` and shown, then read again;
 `repotriage_test.go` sets a whole repository aside and back, a later alert joining it untold, the
