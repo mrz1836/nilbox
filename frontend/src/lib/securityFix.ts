@@ -18,7 +18,7 @@ import type {
 import { alertKindInfo, coversAlert } from './alertPrompts'
 import { counted, formatCount } from './format'
 import { agentName } from './launch'
-import { pullWords, repoName } from './security'
+import { pullWords, repoName, stateLabels } from './security'
 import { narrowPackage, sameVersion } from './securityPackage'
 
 // FixRow is one repository in the Fix dialog: its row on the card, the key its launch names
@@ -234,11 +234,10 @@ export function batchable(row: Pick<SecurityRow, 'state'>): boolean {
 export const batchHeld =
   'A prompt for many alerts fixes only what’s still to do: choose one for a single alert to fix it again'
 
-// rowAlerts are the keys a batch of row names (RepoLaunchRequest.alerts): its alerts', and
-// what its clone raises beside them (its raised), or, for a row the clones alone raise, its
-// own; Go takes the fix units that hold them, each whole, so the session clears every
-// advisory of the row's bump there.
-export function rowAlerts(row: Pick<SecurityRow, 'alerts' | 'raised' | 'blast'>): string[] {
+// rowAlerts are the keys a batch of row names (RepoLaunchRequest.alerts) when Go names none
+// of its fix units: its alerts', and what its clone raises beside them (its raised), or,
+// for a row the clones alone raise, its own.
+function rowAlerts(row: Pick<SecurityRow, 'alerts' | 'raised' | 'blast'>): string[] {
   const keys = row.alerts.map((a) => a.key)
 
   if (row.raised !== null) {
@@ -250,6 +249,51 @@ export function rowAlerts(row: Pick<SecurityRow, 'alerts' | 'raised' | 'blast'>)
   }
 
   return keys
+}
+
+// RowBatch is what a batch prompt's launch of a row takes on: the keys it names
+// (RepoLaunchRequest.alerts), those of the row's fix units a batch may take, from which Go
+// takes each unit whole; and why it leaves out each of the others, in words.
+export interface RowBatch {
+  keys: string[]
+  leftOut: string[]
+}
+
+// rowBatch is what a batch of row, on card, takes on (RowBatch): each of its fix units
+// (Row.units) still to do, as Go's batch takes one, by its alerts' keys, or, for a unit the
+// clones alone raise, the row's own key for it; never a unit with no fix released, whose
+// advisories have no patched version, which Go would refuse the whole batch for ("No fix
+// released yet for lodash in tools/package.json"), nor one something already handles. A row
+// whose units Go doesn't name is taken whole (rowAlerts).
+export function rowBatch(row: SecurityRow, card: Pick<SecurityCard, 'title' | 'package'>): RowBatch {
+  if (row.units.length === 0) {
+    return { keys: rowAlerts(row), leftOut: [] }
+  }
+
+  const pkg = card.package
+  const patched = (ghsa: string) => pkg?.advisories.find((a) => a.ghsa === ghsa)?.patchedVersion ?? '?'
+  const name = pkg?.name || card.title
+  const out: RowBatch = { keys: [], leftOut: [] }
+
+  for (const unit of row.units) {
+    const alerts = row.alerts.filter((a) => unit.alerts.includes(a.number))
+    const blast = alerts.length === 0 ? (row.blast ?? row.raised) : null
+    const where = alerts[0]?.manifestPath || blast?.requires[0]?.manifestPath || ''
+    const label = where === '' ? name : `${name} in ${where}`
+    const ghsas = [...alerts.map((a) => a.ghsa), ...unit.clones]
+
+    if (unit.doneIn !== '' || !batchable(unit)) {
+      out.leftOut.push(`${label} is already under way (${stateLabels[unit.state]})`)
+    } else if (pkg !== null && ghsas.length > 0 && ghsas.every((g) => patched(g) === '')) {
+      out.leftOut.push(`No fix released yet for ${label}`)
+    } else if (alerts.length > 0) {
+      out.keys.push(...alerts.map((a) => a.key))
+    } else if (blast !== null) {
+      out.keys.push(blast.key)
+    }
+  }
+
+  return out
 }
 
 // fixName is the nickname of the prompt the Fix dialog opens a card of kind on, fixPrompts'

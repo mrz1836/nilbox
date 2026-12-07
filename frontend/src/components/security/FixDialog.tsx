@@ -20,7 +20,7 @@ import {
   revokedFor,
   revokeLabel,
   revokeWhy,
-  rowAlerts,
+  rowBatch,
   type FixRow,
 } from '../../lib/securityFix'
 import { useQuery } from '../../lib/useQuery'
@@ -81,9 +81,10 @@ interface FixRowItemProps {
   locked: boolean
   cloneWhere: string
   launch: RowLaunch | undefined
-  // batchOnly holds a row a batch prompt's launch can't take (batchable), while one is
-  // chosen, saying why.
-  batchOnly: boolean
+  // batch is what a batch prompt's launch of the row takes on, while one is chosen, null
+  // otherwise: held, why the row can't go (already under way or set aside, or no unit a
+  // batch may take), '' when it can; and leftOut, the units it leaves out and why.
+  batch: { held: string; leftOut: readonly string[] } | null
   onChange: (on: boolean) => void
   onConfirm: () => void
 }
@@ -100,17 +101,26 @@ function FixRowItem({
   locked,
   cloneWhere,
   launch,
-  batchOnly,
+  batch,
   onChange,
   onConfirm,
 }: FixRowItemProps) {
   const problem = targetProblem(target)
-  const tickable = fix.tickable && problem === '' && !batchOnly
+  const batchHeldWhy = batch?.held ?? ''
+  const tickable = fix.tickable && problem === '' && batchHeldWhy === ''
   const held = !tickable
   const line = contextLine(fix.row.context, card.kind, fix.row.stillWaiting, fix.row.blast !== null)
   const where = fix.alert !== null ? alertWhere(fix.alert) : fix.row.blast !== null ? blastWhere(fix.row.blast) : ''
   // Once launched, its launch's outcome says what happened, whatever its row says since.
-  const why = launch !== undefined ? '' : problem !== '' ? problem : fix.tickable && batchOnly ? batchHeld : fix.reason
+  const why =
+    launch !== undefined
+      ? ''
+      : problem !== ''
+        ? problem
+        : fix.tickable && batchHeldWhy !== ''
+          ? batchHeldWhy
+          : fix.reason
+  const leftOut = launch === undefined && tickable ? (batch?.leftOut ?? []) : []
   const notCloned = launch === undefined && target !== undefined && !target.clone.cloned && problem === ''
 
   return (
@@ -145,6 +155,11 @@ function FixRowItem({
           {why !== '' && (
             <span className={`text-xs ${held ? 'text-warning' : 'text-muted'}`}>
               {held ? `Not ticked: ${sentence(why)}` : sentence(why)}
+            </span>
+          )}
+          {leftOut.length > 0 && (
+            <span data-left-out className="text-xs text-muted">
+              Left out: {sentence(leftOut.join('; '))}
             </span>
           )}
           {notCloned && <span className="text-xs text-muted">Not cloned: clones into {cloneWhere} first.</span>}
@@ -261,17 +276,32 @@ export default function FixDialog({
   const profiles = config.data?.[1] ?? []
   const offered = config.data === undefined ? [] : fixPrompts(config.data[0], card, config.data[2].alerts)
   const promptId = choices.promptId !== 0 ? choices.promptId : (offered[0]?.id ?? 0)
-  // batch is a batch prompt chosen (never for a secret): each repository's launch takes
-  // every alert of its row in one session (rowAlerts), and a row a batch can't take, as one
-  // already under way or set aside, is held while it is chosen.
+  // batch is a batch prompt chosen (never for a secret): each repository's launch takes the
+  // fix units of its row a batch may take in one session (rowBatch), leaving out, and
+  // saying why, one with no fix released or already under way; a row a batch can't take, as
+  // one already under way or set aside, or one with no such unit, is held while it is chosen.
   const batch = !secret && offered.find((p) => p.id === promptId)?.batch === true
+  const batchOf = (r: FixRow) => {
+    if (!batch) {
+      return null
+    }
+
+    if (!batchable(r.row)) {
+      return { held: batchHeld, leftOut: [], keys: [] }
+    }
+
+    const taken = rowBatch(r.row, card)
+
+    return { held: taken.keys.length === 0 ? (taken.leftOut[0] ?? batchHeld) : '', ...taken }
+  }
   // request is a repository's launch request with the choices sending, in its clone dir:
-  // naming every alert of its row with a batch prompt, else its one alert.
+  // naming the alerts of its row's units a batch may take with a batch prompt, else its one
+  // alert.
   const request = (fix: FixRow, dir: string, prompt: number, sending: Choices): RepoLaunchRequest =>
     batch
-      ? { ...repoLaunchRequest(fix.repo, dir, prompt, sending), alerts: rowAlerts(fix.row) }
+      ? { ...repoLaunchRequest(fix.repo, dir, prompt, sending), alerts: batchOf(fix)?.keys ?? [] }
       : repoLaunchRequest(fix.repo, dir, prompt, sending, fix.key)
-  const batchOnly = (r: FixRow) => batch && !batchable(r.row)
+  const batchOnly = (r: FixRow) => (batchOf(r)?.held ?? '') !== ''
   const repos = rows.map((r) => r.repo)
   const reposKey = repos.join('\u0000')
   // targets are each repository's launch, resolved on its own launch defaults with the
@@ -391,7 +421,7 @@ export default function FixDialog({
             locked={secret || running || !retryable(launches.get(fix.repo))}
             cloneWhere={cloneWhere}
             launch={launches.get(fix.repo)}
-            batchOnly={batchOnly(fix)}
+            batch={batchOf(fix)}
             onChange={(on) => {
               ticks.set([fix.repo], on)
             }}

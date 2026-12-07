@@ -10,6 +10,7 @@ import {
   repoTarget,
   securityAlert,
   securityCard,
+  rowUnitsOf,
   securityPackage,
   securityPull,
   securityRow,
@@ -30,7 +31,7 @@ import {
   revokedFor,
   revokeLabel,
   revokeWhy,
-  rowAlerts,
+  rowBatch,
   stoppedReport,
 } from './securityFix'
 
@@ -437,21 +438,78 @@ describe('the batch path', () => {
     ])
   })
 
-  it('names every alert of a row, what its clone raises beside them, or the row the clones alone raise', () => {
-    const raised = blastRow().blast
-    const row = securityRow(
-      { raised: raised === null ? null : { ...raised, key: 'dependabot:acme-org/example-repo@GHSA-r' } },
-      [
-        securityAlert({ key: 'dependabot:acme-org/example-repo#7' }),
-        securityAlert({ key: 'dependabot:acme-org/example-repo#8', number: 8 }),
-      ],
-    )
-
-    expect(rowAlerts(row)).toEqual([
-      'dependabot:acme-org/example-repo#7',
-      'dependabot:acme-org/example-repo#8',
-      'dependabot:acme-org/example-repo@GHSA-r',
+  it('names every alert of a row’s units to do, or the row the clones alone raise by its own key', () => {
+    const row = securityRow({}, [
+      securityAlert({ key: 'dependabot:acme-org/example-repo#7' }),
+      securityAlert({ key: 'dependabot:acme-org/example-repo#8', number: 8 }),
     ])
-    expect(rowAlerts(blastRow())).toEqual(['dependabot:acme-org/billing@GHSA-2c6m-9xrv-q8fj'])
+
+    expect(rowBatch(row, securityCard())).toEqual({
+      keys: ['dependabot:acme-org/example-repo#7', 'dependabot:acme-org/example-repo#8'],
+      leftOut: [],
+    })
+    expect(rowBatch(blastRow(), securityCard())).toEqual({
+      keys: ['dependabot:acme-org/billing@GHSA-2c6m-9xrv-q8fj'],
+      leftOut: [],
+    })
+  })
+
+  // lodash is a package card whose advisory GHSA-lodash-0001 is fixed in 4.17.21 and whose
+  // GHSA-lodash-0002 has no fix released yet, its web/ alert of the first, its tools/ alert of
+  // the second, each its own fix unit, as Go makes one per package and manifest.
+  const lodash = () => {
+    const web = securityAlert({
+      key: 'dependabot:acme-org/example-repo#1',
+      number: 1,
+      ghsa: 'GHSA-lodash-0001',
+      manifestPath: 'web/package.json',
+    })
+    const tools = securityAlert({
+      key: 'dependabot:acme-org/example-repo#2',
+      number: 2,
+      ghsa: 'GHSA-lodash-0002',
+      manifestPath: 'tools/package.json',
+    })
+    const advisory = (ghsa: string, patchedVersion: string) => ({
+      ghsa,
+      cves: [],
+      severity: 'high' as const,
+      summary: 'Prototype pollution',
+      url: `https://github.com/advisories/${ghsa}`,
+      patchedVersion,
+      alerts: 1,
+    })
+    const card = securityCard({
+      key: 'dependabot:npm/lodash',
+      title: 'lodash',
+      package: securityPackage({
+        ecosystem: 'npm',
+        name: 'lodash',
+        to: '4.17.21',
+        advisories: [advisory('GHSA-lodash-0001', '4.17.21'), advisory('GHSA-lodash-0002', '')],
+      }),
+    })
+
+    return { web, tools, card }
+  }
+
+  it('leaves out a unit with no fix released, and one already under way, saying why', () => {
+    const { web, tools, card } = lodash()
+    const row = securityRow({ units: [...rowUnitsOf([web]), ...rowUnitsOf([tools])] }, [web, tools])
+
+    expect(rowBatch(row, card)).toEqual({
+      keys: ['dependabot:acme-org/example-repo#1'],
+      leftOut: ['No fix released yet for lodash in tools/package.json'],
+    })
+
+    const going = securityRow({ units: [...rowUnitsOf([web], [], 'fix-open'), ...rowUnitsOf([tools])] }, [web, tools])
+
+    expect(rowBatch(going, card)).toEqual({
+      keys: [],
+      leftOut: [
+        'lodash in web/package.json is already under way (PR open)',
+        'No fix released yet for lodash in tools/package.json',
+      ],
+    })
   })
 })

@@ -18,6 +18,7 @@ import {
   prompt,
   repoLaunchPreview,
   repoTarget,
+  rowUnitsOf,
   securityAlert,
   securityCard,
   securityPackage,
@@ -1011,6 +1012,10 @@ describe('FixDialog', () => {
     it('offers it first, and launches each repository with every alert of its row in one session', async () => {
       platform.launchRepo.mockResolvedValue(started())
       const raised = blastRow({ name: 'example-repo' }).blast
+      const alerts = [
+        securityAlert({ key: 'dependabot:acme-org/example-repo#7' }),
+        securityAlert({ key: 'dependabot:acme-org/example-repo#8', number: 8 }),
+      ]
       const card = securityCard({
         repos: 2,
         rows: [
@@ -1018,11 +1023,10 @@ describe('FixDialog', () => {
             {
               name: 'example-repo',
               raised: raised === null ? null : { ...raised, key: 'dependabot:acme-org/example-repo@GHSA-r' },
+              // Its alerts' unit, and the unit of what its clone raises beside them.
+              units: [...rowUnitsOf(alerts), ...rowUnitsOf([], ['GHSA-r'])],
             },
-            [
-              securityAlert({ key: 'dependabot:acme-org/example-repo#7' }),
-              securityAlert({ key: 'dependabot:acme-org/example-repo#8', number: 8 }),
-            ],
+            alerts,
           ),
           blastRow(),
         ],
@@ -1055,6 +1059,61 @@ describe('FixDialog', () => {
         ],
         ['acme-org/billing', '', ['dependabot:acme-org/billing@GHSA-2c6m-9xrv-q8fj'], 50],
       ])
+    })
+
+    it('sends only the units a batch may take, saying why it leaves one with no fix out, and holds a row of none', async () => {
+      platform.launchRepo.mockResolvedValue(started())
+      // lodash is fixed in 4.17.21 for its web/ advisory, and has no fix yet for its tools/ one.
+      const advisory = (ghsa: string, patchedVersion: string) => ({
+        ghsa,
+        cves: [],
+        severity: 'high' as const,
+        summary: 'Prototype pollution',
+        url: `https://github.com/advisories/${ghsa}`,
+        patchedVersion,
+        alerts: 1,
+      })
+      const alertOf = (name: string, n: number, ghsa: string, manifestPath: string) =>
+        securityAlert({ key: `dependabot:acme-org/${name}#${String(n)}`, number: n, ghsa, manifestPath })
+      const web = alertOf('example-repo', 1, 'GHSA-lodash-0001', 'web/package.json')
+      const tools = alertOf('example-repo', 2, 'GHSA-lodash-0002', 'tools/package.json')
+      const toolsOnly = alertOf('api', 3, 'GHSA-lodash-0002', 'tools/package.json')
+      const card = securityCard({
+        key: 'dependabot:npm/lodash',
+        title: 'lodash',
+        repos: 2,
+        package: securityPackage({
+          ecosystem: 'npm',
+          name: 'lodash',
+          to: '4.17.21',
+          advisories: [advisory('GHSA-lodash-0001', '4.17.21'), advisory('GHSA-lodash-0002', '')],
+        }),
+        rows: [
+          securityRow({ name: 'example-repo', units: [...rowUnitsOf([web]), ...rowUnitsOf([tools])] }, [web, tools]),
+          securityRow({ name: 'api', units: rowUnitsOf([toolsOnly]) }, [toolsOnly]),
+        ],
+      })
+      const { dialog, onClose } = openBatch(card)
+
+      expect(await within(dialog).findByRole('combobox', { name: 'Prompt' })).toHaveValue('50')
+      await waitFor(() => {
+        expect(box(dialog, 'api')).toBeDisabled()
+      })
+      expect(
+        within(dialog).getByText('Not ticked: No fix released yet for lodash in tools/package.json.'),
+      ).toBeInTheDocument()
+      expect(dialog.querySelector('[data-fix-row="acme-org/example-repo"] [data-left-out]')).toHaveTextContent(
+        'Left out: No fix released yet for lodash in tools/package.json.',
+      )
+
+      await userEvent.click(await openButton(dialog, 'Open 1 in Claude'))
+
+      await waitFor(() => {
+        expect(onClose).toHaveBeenCalledOnce()
+      })
+      expect(platform.launchRepo).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ repo: 'acme-org/example-repo', alerts: ['dependabot:acme-org/example-repo#1'] }),
+      )
     })
 
     it('holds a row already under way or set aside, until a prompt for one alert is chosen', async () => {
