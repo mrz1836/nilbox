@@ -847,6 +847,14 @@ export interface Row {
      * RowBehind; otherwise its state is what is happening about it, to do when nothing is.
      */
     "blast": Blast | null;
+
+    /**
+     * Raised is, on a row of alerts of a Go package's card, what the repository's clone alone
+     * raises of the package's other advisories there (as Blast says it: its key, for a fix
+     * that bumps that far, the advisories, and each go.mod), never counted as alerts; nil for
+     * none.
+     */
+    "raised": Blast | null;
 }
 
 /**

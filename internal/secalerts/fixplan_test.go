@@ -588,24 +588,26 @@ func TestAFixPlanLeavesAFixAtWorkOutOfABatch(t *testing.T) {
 	assert.True(t, strings.HasPrefix(uierr.Message(err), "Each fix ticked on acme-org/example-api is already being handled"))
 }
 
-func TestAFixOfOneOfAUnitsAdvisoriesLeavesItToDo(t *testing.T) {
+func TestAFixOfOneOfAUnitsAdvisoriesHandlesThoseItsFixReaches(t *testing.T) {
 	t.Parallel()
 
 	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
 	r.sweep(t)
 
-	// axios's first advisory is alert 7, of its four; a fix is recorded per advisory.
+	// axios's first advisory is alert 7, of its four, each fixed in the same version; a fix
+	// is recorded per advisory, and the bump it makes clears each.
 	require.NoError(t, RecordFix(t.Context(), r.svc, r.launched("dependabot:acme-org/example-api#7")))
 	r.live.set(r.fixSession(exampleAPI()))
 
 	axios := unitOf(t, planOf(t, r, exampleAPI()), "dependabot:npm:axios:web/package.json")
-	assert.Equal(t, RowToDo, axios.State, "the fix covers one of its four advisories")
-	assert.Equal(t, []RowState{RowFixing}, states(axios.Partly), "its session beside it")
-	assert.True(t, axios.Ticked)
+	assert.Equal(t, RowFixing, axios.State, "the fix's version reaches each of its four advisories' fix")
+	assert.Empty(t, states(axios.Partly))
+	assert.False(t, axios.Ticked)
+	assert.Equal(t, RowFixing, rowOf(t, r.cards(t), "dependabot:npm/axios", exampleAPI()).State,
+		"and the package's row reads it so")
 
-	b, err := PlanBatch(t.Context(), r.svc, "acme-org/example-api", []string{"dependabot:npm:axios:web/package.json"})
-	require.NoError(t, err)
-	assert.Equal(t, []string{"dependabot:npm:axios:web/package.json"}, unitKeys(b.Units))
+	_, err := PlanBatch(t.Context(), r.svc, "acme-org/example-api", []string{"dependabot:npm:axios:web/package.json"})
+	require.ErrorIs(t, err, ErrBadBatch, "a batch leaves it out")
 }
 
 func TestABatchOnSampleAlertsIsRefused(t *testing.T) {

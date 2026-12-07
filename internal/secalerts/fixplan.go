@@ -218,25 +218,27 @@ func (s *Service) repoUnits(ctx context.Context, cfg securityprefs.Config, r rep
 }
 
 // openRadii are the rows the clones alone raise on the repository keyed key, among p's
-// blast radii, that join their card in the open list (radiusPlace), in the order of their
-// advisories, alerts being every open alert, which say where each card is; but a row whose
-// alert GitHub closed, its clone behind, which is no unit (groupUnits).
+// blast radii, that join their card in the open list (radiusPlace), each card's in the order
+// of its advisories, alerts being every open alert, which say where each advisory's alerts
+// on each card are; but a row whose alert GitHub closed, its clone behind, which is no unit
+// (groupUnits).
 func openRadii(alerts []shownAlert, key string, p placing) []unitRadius {
 	if len(p.radii) == 0 {
 		return nil
 	}
 
 	in := radiusCardPlaces(alerts, p)
+	byCard := radiiByCard(p.radii)
 
 	var out []unitRadius
 
-	for _, group := range slices.Sorted(maps.Keys(p.radii)) {
-		c := p.radii[group]
-		if at, ok := radiusPlace(c.key, in[c.key], p); !ok || at != placeOpen {
-			continue
+	for _, card := range slices.Sorted(maps.Keys(byCard)) {
+		for _, c := range byCard[card] {
+			at := radiusAt(card, c.group)
+			if got, ok := radiusPlace(card, in[at], p); ok && got == placeOpen {
+				out = append(out, radiusRowsOn(c, key)...)
+			}
 		}
-
-		out = append(out, radiusRowsOn(c, key)...)
 	}
 
 	return out
@@ -256,25 +258,20 @@ func radiusRowsOn(c cardRadius, key string) []unitRadius {
 	return out
 }
 
-// radiusCardPlaces are the places the user's triage puts the alerts of each card a blast
-// radius in p joins, by the card's key, among alerts, every open alert.
+// radiusCardPlaces are the places the user's triage puts the alerts of each advisory with a
+// blast radius in p on each card, by radiusAt, among alerts, every open alert.
 func radiusCardPlaces(alerts []shownAlert, p placing) map[string][3]bool {
-	cards := make(map[string]bool, len(p.radii))
-	for _, c := range p.radii {
-		cards[c.key] = true
-	}
-
 	out := map[string][3]bool{}
 
 	for _, a := range alerts {
-		card := a.cardKey()
-		if !cards[card] {
+		if _, ok := p.radii[a.row.group]; !ok || a.kind != KindDependabot {
 			continue
 		}
 
-		at := out[card]
+		k := radiusAt(a.cardKey(), a.row.group)
+		at := out[k]
 		at[p.placeOf(a)] = true
-		out[card] = at
+		out[k] = at
 	}
 
 	return out

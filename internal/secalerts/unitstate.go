@@ -45,37 +45,14 @@ func statedUnits(grouped []groupedUnit, p placing) []Unit {
 // records each related pull request under the card of each part it relates to
 // (relateByCard).
 func (p placing) unitState(g groupedUnit) (Context, []Context) {
-	facts := p.facts
-	if facts == nil {
-		facts = noFacts(p.now)
-	}
-
-	parts := unitParts(g, facts)
-	all := make([]shownAlert, 0, len(parts))
-
-	for _, part := range parts {
-		all = append(all, part.alert)
-	}
-
-	pulls := facts.relatedPulls(all)
-	contexts := facts.workContexts(all, pulls)
-
-	if slices.ContainsFunc(parts, func(part unitPart) bool { return part.maybe }) {
-		contexts = append(contexts, Context{State: RowMaybeFixed})
-	}
-
-	slices.SortStableFunc(contexts, func(a, b Context) int {
-		return slices.Index(RowStates(), a.State) - slices.Index(RowStates(), b.State)
-	})
-
-	facts.relateByCard(all, pulls)
+	w := p.weigh(g.unit.Kind, g.alerts, g.radii)
 
 	state, partly := Context{State: RowToDo}, []Context{}
 	found := false
 
-	for _, c := range contexts {
+	for i, c := range w.contexts {
 		switch {
-		case !covers(c, parts):
+		case !w.covering[i]:
 			partly = append(partly, c)
 		case !found:
 			state, found = c, true
@@ -85,16 +62,90 @@ func (p placing) unitState(g groupedUnit) (Context, []Context) {
 	return state, partly
 }
 
-// unitParts are g's parts: its alerts, then its clone rows' stand-in alerts, each with what
-// relates to it alone, by facts.
-func unitParts(g groupedUnit, facts *rowFacts) []unitPart {
-	parts := make([]unitPart, 0, len(g.alerts)+len(g.radii))
+// weighed is what is already happening about one repository's alerts and clone rows, each
+// part weighed on its own: every context, in the order of RowState, and whether each covers
+// every part the change must clear (covers); and their related pull requests, with the
+// stand-in alerts of the clone rows among all.
+type weighed struct {
+	contexts []Context
+	covering []bool
+	pulls    []PullContext
+	all      []shownAlert
+}
 
-	for _, a := range g.alerts {
+// weigh weighs alerts of kind and radii, the clone rows that join them, by p's facts, as a
+// fix unit's and a card's row are weighed alike: what applies to any part, and whether it
+// covers each part the change must clear. It records each related pull request under the
+// card of each part it relates to (relateByCard).
+func (p placing) weigh(kind Kind, alerts []shownAlert, radii []unitRadius) weighed {
+	facts := p.facts
+	if facts == nil {
+		facts = noFacts(p.now)
+	}
+
+	parts := partsOf(kind, alerts, radii, facts)
+	w := weighed{all: make([]shownAlert, 0, len(parts))}
+
+	for _, part := range parts {
+		w.all = append(w.all, part.alert)
+	}
+
+	w.pulls = facts.relatedPulls(w.all)
+	w.contexts = facts.workContexts(w.all, w.pulls)
+
+	if slices.ContainsFunc(parts, func(part unitPart) bool { return part.maybe }) {
+		w.contexts = append(w.contexts, Context{State: RowMaybeFixed})
+	}
+
+	slices.SortStableFunc(w.contexts, func(a, b Context) int {
+		return slices.Index(RowStates(), a.State) - slices.Index(RowStates(), b.State)
+	})
+
+	facts.relateByCard(w.all, w.pulls)
+
+	w.covering = make([]bool, len(w.contexts))
+	for i, c := range w.contexts {
+		w.covering[i] = covers(c, parts)
+	}
+
+	return w
+}
+
+// lead are w's contexts as a card's row says them, triage being the row's own in its place
+// (snoozed or dismissed there): the first that covers every part first, which sets its
+// state; with none, its triage, or, in the open list, to do; then every other, those that
+// cover only some included, which its drawer lists; then its triage.
+func (w weighed) lead(triage []Context) []Context {
+	out := make([]Context, 0, len(w.contexts)+len(triage)+1)
+
+	i := slices.Index(w.covering, true)
+	if i < 0 {
+		if len(triage) == 0 {
+			out = append(out, Context{State: RowToDo})
+		}
+
+		out = append(out, triage...)
+
+		return append(out, w.contexts...)
+	}
+
+	out = append(out, w.contexts[i])
+	out = append(out, w.contexts[:i]...)
+	out = append(out, w.contexts[i+1:]...)
+
+	return append(out, triage...)
+}
+
+// partsOf are the parts of alerts, of kind, and radii: the alerts, then the clone rows'
+// stand-in alerts, each with what relates to it alone, by facts.
+func partsOf(kind Kind, alerts []shownAlert, radii []unitRadius, facts *rowFacts) []unitPart {
+	parts := make([]unitPart, 0, len(alerts)+len(radii))
+
+	for _, a := range alerts {
 		parts = append(parts, unitPart{alert: a, needed: strings.TrimSpace(a.row.fields.PatchedVersion) != ""})
 	}
 
-	for _, r := range g.radii {
+	for _, r := range radii {
 		stand := r.row.alert(r.c)
 		parts = append(parts, unitPart{
 			alert: stand, needed: strings.TrimSpace(stand.row.fields.PatchedVersion) != "", maybe: r.row.maybeFixed(),
@@ -103,24 +154,41 @@ func unitParts(g groupedUnit, facts *rowFacts) []unitPart {
 
 	// A code scanning rule or a secret is cleared whole, and a bump no fix is released for
 	// clears nothing, so each of its parts counts.
-	if g.unit.Kind != KindDependabot || !slices.ContainsFunc(parts, func(part unitPart) bool { return part.needed }) {
+	if kind != KindDependabot || !slices.ContainsFunc(parts, func(part unitPart) bool { return part.needed }) {
 		for i := range parts {
 			parts[i].needed = true
 		}
 	}
 
+	all := make([]shownAlert, 0, len(parts))
+	for _, part := range parts {
+		all = append(all, part.alert)
+	}
+
 	for i := range parts {
-		parts[i].read(facts)
+		parts[i].read(facts, all)
 	}
 
 	return parts
 }
 
-// read reads, by facts, what relates to part alone: its related pull requests' numbers, and
-// the sessions at work on its fixes.
-func (part *unitPart) read(facts *rowFacts) {
+// read reads, by facts, what relates to part alone, all being every part weighed with it:
+// its related pull requests' numbers, Dependabot's own pull request of an alert of its
+// advisory in its folder included (sameUpdate), and each merge that took it (mergedIn); and
+// the sessions at work on its fixes. A fix of another advisory of its package whose fix
+// reaches its own (reaching) counts as its own, its pull request and its session, since the
+// bump it makes clears this one too, as a Fix… of a package's row launches for its furthest
+// fix.
+func (part *unitPart) read(facts *rowFacts, all []shownAlert) {
 	one := []shownAlert{part.alert}
-	own := facts.relatedPulls(one)
+	own := append(facts.relatedPulls(one), facts.mergedIn(part.alert, all)...)
+	reach := facts.reaching(part.alert, all)
+
+	for _, fix := range reach {
+		if p, ok := facts.fixPull(fix); ok {
+			own = append(own, p)
+		}
+	}
 
 	part.pulls, part.sessions = make(map[int]bool, len(own)), map[string]bool{}
 
@@ -128,7 +196,13 @@ func (part *unitPart) read(facts *rowFacts) {
 		part.pulls[pull.Number] = true
 	}
 
-	for _, c := range facts.fixSessions(one, own) {
+	for _, b := range all {
+		if sameUpdate(part.alert, b) && b.row.pull != nil && b.row.pull.Number > 0 {
+			part.pulls[b.row.pull.Number] = true
+		}
+	}
+
+	for _, c := range append(facts.fixSessions(one, own), facts.fixSessionsOf(reach, own)...) {
 		part.sessions[c.Session.ID] = true
 	}
 }

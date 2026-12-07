@@ -153,26 +153,40 @@ func (pkg *Package) withBump(patched []string) {
 	pkg.Unpatched = unpatched(pkg.Advisories)
 }
 
-// cloneRows are, of rows, a card's, what the rows its clones alone raise need: each version
-// their go.mod files need (patched), and every advisory they are raised by (joined).
-func cloneRows(rows []Row) (patched []string, joined map[string]bool) {
+// cloneRows are, of rows, a package card's (pkg), what its clones alone raise on them (a
+// row's Blast, or what its clone raises beside its alerts, Raised) need: each version their
+// go.mod files need of a module that provides the package (patched; none of another module,
+// which is another package's bump), and every advisory they are raised by (joined).
+func cloneRows(pkg *Package, rows []Row) (patched []string, joined map[string]bool) {
 	joined = map[string]bool{}
 
 	for _, row := range rows {
-		if row.Blast == nil {
-			continue
-		}
+		for _, b := range []*Blast{row.Blast, row.Raised} {
+			if b != nil {
+				patched = append(patched, needs(pkg, b)...)
 
-		for _, q := range row.Blast.Requires {
-			patched = append(patched, q.PatchedVersion)
-		}
-
-		for _, ghsa := range row.Blast.Advisories {
-			joined[ghsa] = true
+				for _, ghsa := range b.Advisories {
+					joined[ghsa] = true
+				}
+			}
 		}
 	}
 
 	return patched, joined
+}
+
+// needs are the versions b's go.mod files need of a module that provides pkg's package,
+// every one for nil.
+func needs(pkg *Package, b *Blast) []string {
+	var out []string
+
+	for _, q := range b.Requires {
+		if pkg == nil || provides(q.Module, pkg.Name) || samePackage(pkg.Ecosystem, q.Module, pkg.Name) {
+			out = append(out, q.PatchedVersion)
+		}
+	}
+
+	return out
 }
 
 // withRadiusAdvisories adds to pkg, a Go package card's, the advisories of radii, the blast
@@ -180,7 +194,7 @@ func cloneRows(rows []Row) (patched []string, joined map[string]bool) {
 // on the card), after the alerts' of their severity, in radii's order, and has the bump
 // reach the version each row's go.mod needs, as a fix unit's does.
 func withRadiusAdvisories(pkg *Package, radii []cardRadius, rows []Row) {
-	patched, joined := cloneRows(rows)
+	patched, joined := cloneRows(pkg, rows)
 	if pkg == nil || len(joined) == 0 {
 		return
 	}
@@ -202,22 +216,27 @@ func withRadiusAdvisories(pkg *Package, radii []cardRadius, rows []Row) {
 	pkg.withBump(patched)
 }
 
-// narrowPackage is pkg as one repository's row alone shows it (narrowCard): only the
-// advisories of the row's alerts and of what its clones alone raise, each with its alerts
-// on the row, and the bump that clears those; nil for nil.
-func narrowPackage(pkg *Package, row Row) *Package {
+// narrowPackage is pkg as rows alone show it (narrowCard: one repository's row; the window's
+// filter, lib/securityPackage.ts, keeps the same rule for the rows it keeps): only the
+// advisories of their alerts and of what their clones alone raise, each with its alerts on
+// them, and the bump that clears those, from each advisory's first patched version and each
+// version their go.mod files need; nil for nil.
+func narrowPackage(pkg *Package, rows ...Row) *Package {
 	if pkg == nil {
 		return nil
 	}
 
 	on := make(map[string]int, len(pkg.Advisories))
-	for _, a := range row.Alerts {
-		on[a.GHSA]++
+
+	for _, row := range rows {
+		for _, a := range row.Alerts {
+			on[a.GHSA]++
+		}
 	}
 
-	patched, joined := cloneRows([]Row{row})
+	patched, joined := cloneRows(pkg, rows)
 	for ghsa := range joined {
-		on[ghsa] += 0 // the row's, with no alert of it there
+		on[ghsa] += 0 // theirs, with no alert of it there
 	}
 
 	out := *pkg

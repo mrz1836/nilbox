@@ -591,9 +591,20 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 			state: RowToDo, lines: []RowState{},
 		},
 		{
-			name: "a card's row, of every manifest there, waits on a bump merged in the folder of any of them",
+			name: "a card's row, of every manifest there, is to do while a bump merged in one folder leaves another",
 			alerts: []shownAlert{
 				withManifest(netAlert(1), "tools/go.mod"), withManifest(netAlert(2), "web/go.mod"),
+			},
+			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
+				pull:  PullContext{Number: 45, State: PullMerged, MergedAt: mergeTime, By: RelatedBump},
+				cards: map[string]bool{netAlert(1).cardKey(): true}, dir: "/web",
+			}}},
+			state: RowToDo, lines: []RowState{RowWaiting},
+		},
+		{
+			name: "a card's row waits on a bump merged in the folder of each of its manifests",
+			alerts: []shownAlert{
+				withManifest(netAlert(1), "web/go.mod"), withManifest(netAlert(2), "web/go.mod"),
 			},
 			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
 				pull:  PullContext{Number: 45, State: PullMerged, MergedAt: mergeTime, By: RelatedBump},
@@ -602,7 +613,7 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 			state: RowWaiting, lines: []RowState{},
 		},
 		{
-			name: "a merge recorded on the card of an alert that isn't the row's first",
+			name: "a merge recorded on the card of an alert that isn't the row's first covers that one alone",
 			alerts: []shownAlert{netAlert(1), func() shownAlert {
 				a := netAlert(2)
 				a.row.group, a.row.fields.Package = "GHSA-bbbb-bbbb-bbbb", "example-lib"
@@ -613,13 +624,13 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 				pull:  PullContext{Number: 45, State: PullMerged, MergedAt: mergeTime, By: RelatedBump},
 				cards: map[string]bool{"dependabot:/example-lib": true},
 			}}},
-			state: RowWaiting, lines: []RowState{},
+			state: RowToDo, lines: []RowState{RowWaiting},
 		},
 		{
-			name: "a bump merged on the package's card waits for the advisory whose fix it reaches",
+			name: "a bump merged to one advisory's fix of a package's two: to do, the merge beside it",
 			alerts: []shownAlert{netAlert(1), func() shownAlert {
 				a := netAlert(2)
-				a.row.group, a.row.fields.PatchedVersion = "GHSA-bbbb-bbbb-bbbb", "0.33.0"
+				a.row.group, a.row.fields.PatchedVersion = "GHSA-bbbb-bbbb-bbbb", laterFixed
 
 				return a
 			}()},
@@ -629,13 +640,54 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 				},
 				cards: map[string]bool{netAlert(1).cardKey(): true},
 			}}},
+			state: RowToDo, lines: []RowState{RowWaiting},
+		},
+		{
+			name: "a bump merged to the furthest fix of a package's two waits for GitHub",
+			alerts: []shownAlert{netAlert(1), func() shownAlert {
+				a := netAlert(2)
+				a.row.group, a.row.fields.PatchedVersion = "GHSA-bbbb-bbbb-bbbb", laterFixed
+
+				return a
+			}()},
+			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
+				pull: PullContext{
+					Number: 45, State: PullMerged, MergedAt: mergeTime, By: RelatedBump, BumpsTo: laterFixed,
+				},
+				cards: map[string]bool{netAlert(1).cardKey(): true},
+			}}},
 			state: RowWaiting, lines: []RowState{},
+		},
+		{
+			name: "Dependabot's pull request of one advisory of a package's two: to do and counted, it beside it",
+			alerts: []shownAlert{withPull(netAlert(1), 30, PullOpen, ""), func() shownAlert {
+				a := netAlert(2)
+				a.row.group, a.row.fields.PatchedVersion = "GHSA-bbbb-bbbb-bbbb", laterFixed
+
+				return a
+			}()},
+			state: RowToDo, lines: []RowState{RowDependabotOpen},
+			check: func(t *testing.T, row Row) {
+				t.Helper()
+				assert.True(t, row.Counts(), "in the badge's mark and the menu bar")
+			},
+		},
+		{
+			name: "a bump open to one advisory's fix of a package's two: to do, it beside it",
+			alerts: []shownAlert{netAlert(1), func() shownAlert {
+				a := netAlert(2)
+				a.row.group, a.row.fields.PatchedVersion = "GHSA-bbbb-bbbb-bbbb", laterFixed
+
+				return a
+			}()},
+			facts: factsIn{pulls: []InboxPull{inboxPull(40, 45, "Bump golang.org/x/net from 0.30.0 to 0.31.0", "renovate/net")}},
+			state: RowToDo, lines: []RowState{RowBumped},
 		},
 		{
 			name: "a bump merged short of each advisory's fix waits for none",
 			alerts: []shownAlert{func() shownAlert {
 				a := netAlert(2)
-				a.row.group, a.row.fields.PatchedVersion = "GHSA-bbbb-bbbb-bbbb", "0.33.0"
+				a.row.group, a.row.fields.PatchedVersion = "GHSA-bbbb-bbbb-bbbb", laterFixed
 
 				return a
 			}()},
@@ -722,7 +774,7 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 				rules: reporules.Rules{},
 			}
 
-			row := buildRow(tt.alerts, tt.at, p)
+			row := buildRow(tt.alerts, nil, tt.at, p)
 
 			assert.Equal(t, tt.state, row.State)
 			assert.Equal(t, tt.state, row.Context.State, "the context that sets it")

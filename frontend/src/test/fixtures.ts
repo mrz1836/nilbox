@@ -2059,6 +2059,7 @@ export function securityCard(overrides: Partial<SecurityCard> = {}, alerts = [se
         sessions: [],
         pulls: [],
         blast: null,
+        raised: null,
       },
     ],
     sessions: [],
@@ -2156,6 +2157,7 @@ export function securityRow(overrides: Partial<SecurityRow> = {}, alerts = [secu
     sessions: [],
     pulls: [],
     blast: null,
+    raised: null,
     ...overrides,
   }
 }

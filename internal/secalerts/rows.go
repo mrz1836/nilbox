@@ -159,23 +159,30 @@ type mergedPull struct {
 // alerts' manifests is; and a bump of lodash to 4.17.12 waits for the advisory patched
 // there, never for the one patched in 4.17.21.
 func (f *rowFacts) relatesTo(m mergedPull, alerts []shownAlert) bool {
-	return slices.ContainsFunc(alerts, func(a shownAlert) bool {
-		fl := a.row.fields
+	return slices.ContainsFunc(alerts, func(a shownAlert) bool { return f.mergeTakes(m, a, alerts) })
+}
 
-		if !m.cards[a.cardKey()] {
-			return false
-		}
+// mergeTakes reports whether the merge m relates to alert a, all being the alerts weighed
+// with it: it related to a's card, in the folder of a's manifest when its title names one
+// (bumpsIn), and, for a Dependabot alert, it took a's own advisory (took).
+func (f *rowFacts) mergeTakes(m mergedPull, a shownAlert, all []shownAlert) bool {
+	fl := a.row.fields
 
-		return a.kind != KindDependabot || bumpsIn(m.dir, fl.ManifestPath, fl.Ecosystem) && f.took(m, a)
-	})
+	if !m.cards[a.cardKey()] {
+		return false
+	}
+
+	return a.kind != KindDependabot || bumpsIn(m.dir, fl.ManifestPath, fl.Ecosystem) && f.took(m, a, all)
 }
 
 // took reports whether m, a merge related to the package card of a, a Dependabot alert,
-// took a's own advisory, by what it is: one whose version (its title's) reaches a's first
-// patched version (reaches); Dependabot's own for a, which a's update names; the pull
-// request of a fix of a's advisory not resolved (a fix whose alerts all closed is, so it
-// takes none of those left); or any other whose version isn't known, which can't be told.
-func (f *rowFacts) took(m mergedPull, a shownAlert) bool {
+// took a's own advisory, by what it is, all being the alerts weighed with a: one whose
+// version (its title's) reaches a's first patched version (reaches); Dependabot's own for a,
+// which a's update, or that of an alert of the same advisory in its folder (sameUpdate),
+// names; the pull request of a fix of a's advisory, or of one whose fix reaches a's
+// (reaching), not resolved (a fix whose alerts all closed is, so it takes none of those
+// left); or any other whose version isn't known, which can't be told.
+func (f *rowFacts) took(m mergedPull, a shownAlert, all []shownAlert) bool {
 	to := cmp.Or(m.pull.BumpsTo, m.to)
 	if to != "" && reaches(to, a.row.fields.PatchedVersion) {
 		return true
@@ -183,16 +190,46 @@ func (f *rowFacts) took(m mergedPull, a shownAlert) bool {
 
 	switch m.pull.By {
 	case RelatedDependabot:
-		return a.row.pull != nil && a.row.pull.Number == m.pull.Number
+		names := func(b shownAlert) bool { return b.row.pull != nil && b.row.pull.Number == m.pull.Number }
+
+		return names(a) || slices.ContainsFunc(all, func(b shownAlert) bool { return sameUpdate(a, b) && names(b) })
 	case RelatedFix:
-		return slices.ContainsFunc(f.fixesOn(a.repoKey()), func(fix fixRow) bool {
-			return fix.fixes(a) && f.opened(fix, m.pull.Number)
-		})
+		return f.fixTook(m, a, all)
 	case RelatedBump:
 		return to == ""
 	default:
 		return to == ""
 	}
+}
+
+// fixTook reports whether m, the pull request of a fix, took a: it is that of a fix of a's
+// advisory, or of one whose fix reaches a's (reaching), all being the alerts weighed with a.
+func (f *rowFacts) fixTook(m mergedPull, a shownAlert, all []shownAlert) bool {
+	opened := func(fix fixRow) bool { return f.opened(fix, m.pull.Number) }
+
+	return slices.ContainsFunc(f.fixesOn(a.repoKey()), func(fix fixRow) bool { return fix.fixes(a) && opened(fix) }) ||
+		slices.ContainsFunc(f.reaching(a, all), opened)
+}
+
+// sameUpdate reports whether a and b, Dependabot alerts, are of one advisory in one folder
+// of one repository, which one of Dependabot's updates clears together.
+func sameUpdate(a, b shownAlert) bool {
+	return a.kind == KindDependabot && b.kind == KindDependabot && a.row.group == b.row.group &&
+		a.repoKey() == b.repoKey() && manifestDir(a.row.fields.ManifestPath) == manifestDir(b.row.fields.ManifestPath)
+}
+
+// mergedIn are the merges the app saw on a's repository that took a (mergeTakes), all being
+// the alerts weighed with it.
+func (f *rowFacts) mergedIn(a shownAlert, all []shownAlert) []PullContext {
+	var out []PullContext
+
+	for k, m := range f.merged {
+		if k.repo == a.repoKey() && f.mergeTakes(m, a, all) {
+			out = append(out, m.pull)
+		}
+	}
+
+	return out
 }
 
 // opened reports whether fix opened pull request number: the one the sweep found from its
@@ -352,9 +389,10 @@ func (f *rowFacts) relate(r repo.Name, p PullContext, key string) {
 
 // relateByCard records that each of pulls, the related pull requests of alerts (one
 // repository's), relates to the card of each of alerts it relates to (relatedPulls of that
-// alert alone): to the one card of a card's row, and, for alerts of several cards, as a fix
-// unit's are, to each card only for the advisories it covers, so a merge is never kept
-// under an advisory it didn't touch.
+// alert alone): to the one card of alerts all on one card, as a card's row's and a fix
+// unit's are, and, for alerts of several cards, to each card only for the alerts it relates
+// to. Which advisories of a package's card a merge took is told again from the merge itself
+// (rowFacts.took).
 func (f *rowFacts) relateByCard(alerts []shownAlert, pulls []PullContext) {
 	if len(alerts) == 0 {
 		return
@@ -719,13 +757,6 @@ func bumpsPast(u bump.Update, a shownAlert) bool {
 	return to == patched
 }
 
-// rowContexts works out every context that applies to alerts, one repository's on a card,
-// whose related pull requests are pulls, in the place at, in the order of RowState: the first sets the row's state, the rest are
-// its lines. A row nothing applies to is to do.
-func (f *rowFacts) rowContexts(alerts []shownAlert, pulls []PullContext, at place, p placing) []Context {
-	return append(f.workContexts(alerts, pulls), triageContexts(alerts, at, p)...)
-}
-
 // workContexts are the contexts of alerts, one repository's on a card, whose related pull
 // requests are pulls, but the user's triage: what is happening about them there, in the
 // order of RowState.
@@ -793,9 +824,44 @@ func openState(by RelatedBy) RowState {
 // merged: once one has, its session is done with the fix, and one idle or ended leaves the
 // row to its pull request, or to do.
 func (f *rowFacts) fixSessions(alerts []shownAlert, pulls []PullContext) []Context {
+	return f.fixSessionsOf(f.fixesOf(alerts), pulls)
+}
+
+// reaching are the fixes on a's repository, a Dependabot alert's, of another advisory of
+// its package, among all (the alerts weighed with it, on the same card), whose first patched
+// version reaches a's (reaches): the bump such a fix makes clears a too, as a Fix… of a
+// package's row launches for its furthest fix. None for an alert of another kind, or one
+// with no patched version.
+func (f *rowFacts) reaching(a shownAlert, all []shownAlert) []fixRow {
+	patched := a.row.fields.PatchedVersion
+	if a.kind != KindDependabot || strings.TrimSpace(patched) == "" {
+		return nil
+	}
+
+	var out []fixRow
+
+	for _, fix := range f.fixesOn(a.repoKey()) {
+		if fix.kind != KindDependabot || fix.group == a.row.group {
+			continue
+		}
+
+		if slices.ContainsFunc(all, func(b shownAlert) bool {
+			return b.row.group == fix.group && b.repoKey() == a.repoKey() && b.cardKey() == a.cardKey() &&
+				reaches(b.row.fields.PatchedVersion, patched)
+		}) {
+			out = append(out, fix)
+		}
+	}
+
+	return out
+}
+
+// fixSessionsOf are the sessions at work in the task worktrees of fixes whose pull
+// requests, among pulls, haven't merged (fixSessions).
+func (f *rowFacts) fixSessionsOf(fixes []fixRow, pulls []PullContext) []Context {
 	var out []Context
 
-	for _, fix := range f.fixesOf(alerts) {
+	for _, fix := range fixes {
 		pull, hasPull := f.fixPullIn(fix, pulls)
 		if fix.worktree == "" || hasPull && pull.State == PullMerged {
 			continue

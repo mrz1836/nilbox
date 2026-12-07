@@ -152,8 +152,10 @@ func TestAUnitsStateWeighsEachOfItsAlertsAndCloneRows(t *testing.T) {
 
 	const tools = "tools/package.json"
 
+	// lodash's first advisory is fixed in 4.17.21, its second in 4.17.12: a fix of the second
+	// reaches no further.
 	webLodash := depUnitAlert(1, ghsaOne, lodashPkg, webManifest, SeverityHigh)
-	toolsLodash := depUnitAlert(3, ghsaTwo, lodashPkg, tools, SeverityHigh)
+	toolsLodash := fixedIn(depUnitAlert(3, ghsaTwo, lodashPkg, tools, SeverityHigh), "4.17.12")
 	axios := withPull(depUnitAlert(4, ghsaThree, "axios", webManifest, SeverityMedium), 30, PullOpen, "")
 	lib := fixedIn(depUnitAlert(5, "GHSA-5555-5555-5555", "example-lib", tools, SeverityMedium), "2.0.0")
 	net := withManifest(netAlert(6), goMod)
@@ -163,8 +165,8 @@ func TestAUnitsStateWeighsEachOfItsAlertsAndCloneRows(t *testing.T) {
 	maybe.row.current = false
 
 	units := statedUnits(groupUnits([]shownAlert{
-		webLodash, depUnitAlert(2, ghsaTwo, lodashPkg, webManifest, SeverityMedium), toolsLodash, axios, lib, net,
-		secretUnitAlert(7),
+		webLodash, fixedIn(depUnitAlert(2, ghsaTwo, lodashPkg, webManifest, SeverityMedium), "4.17.12"), toolsLodash,
+		axios, lib, net, secretUnitAlert(7),
 	}, []unitRadius{maybe}), statePlacing(factsIn{
 		fixes:    []fixRow{fixOf(toolsLodash)},
 		sessions: []AgentSession{liveIn("s-fix", fixWorktree, 0)},
@@ -231,13 +233,15 @@ func TestAUnitRelatesEachPullRequestToTheAdvisoriesItCovers(t *testing.T) {
 		"filed under the advisory it bumps alone")
 
 	p = statePlacing(facts)
-	row := buildRow([]shownAlert{first, second}, placeOpen, p)
-	assert.Equal(t, RowBumped, row.State, "a row reads every pull request of its alerts")
+	row := buildRow([]shownAlert{first, second}, nil, placeOpen, p)
+	assert.Equal(t, RowToDo, row.State, "a row of both is handled only once every alert is covered")
+	assert.Equal(t, []RowState{RowBumped}, states(row.Lines), "the bump of one beside it")
+	assert.True(t, row.Counts(), "so it still asks, and counts")
 	assert.Equal(t, map[string]bool{second.cardKey(): true}, p.facts.related[keyOfPull(exampleRepo(), 45)].cards,
 		"never under the first alert's card for being first")
 
 	p = statePlacing(facts)
-	buildRow([]shownAlert{second}, placeOpen, p)
+	buildRow([]shownAlert{second}, nil, placeOpen, p)
 	assert.Equal(t, map[string]bool{second.cardKey(): true}, p.facts.related[keyOfPull(exampleRepo(), 45)].cards,
 		"a card's row files it under its card, as ever")
 }
