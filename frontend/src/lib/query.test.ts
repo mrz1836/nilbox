@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  addFilterValue,
+  filterValues,
   fold,
   foldMapped,
   haystack,
@@ -13,6 +15,7 @@ import {
   matchesTerms,
   parseQuery,
   quoteValue,
+  removeFilterValue,
   segments,
   suggest,
   toggleFilter,
@@ -343,6 +346,86 @@ describe('editing the query', () => {
       { text: 'is:', key: true },
       { text: 'pr', key: false },
     ])
+  })
+})
+
+describe('writing one value of a filter', () => {
+  // tabSpec is a page's whose severity takes one value an item has, and is several.
+  const tabSpec: QuerySpec = { keys: ['severity', 'kind', 'repo', 'is'], multi: ['is'] }
+
+  it('reads a key’s values, folded, its excluding filters’ apart', () => {
+    expect(filterValues('', 'severity', tabSpec)).toEqual([])
+    expect(filterValues('lodash Severity:CRITICAL,high -is:dev', 'severity', tabSpec)).toEqual(['critical', 'high'])
+    expect(filterValues('severity:low cache severity:high', 'severity', tabSpec)).toEqual(['low', 'high'])
+    expect(filterValues('-severity:low severity:high', 'severity', tabSpec, true)).toEqual(['low'])
+    expect(filterValues('is:secret -is:dev,todo', 'is', tabSpec, true)).toEqual(['dev', 'todo'])
+    expect(filterValues('severity: kind:"code-scanning"', 'kind', tabSpec)).toEqual(['code-scanning'])
+    // A word that only looks like one isn't a filter.
+    expect(filterValues('fix: severity', 'severity', tabSpec)).toEqual([])
+  })
+
+  it.each([
+    ['', 'severity', 'critical', 'severity:critical'],
+    ['severity:critical', 'severity', 'high', 'severity:critical,high'],
+    ['lodash severity:critical repo:web', 'severity', 'high', 'lodash severity:critical,high repo:web'],
+    ['severity:critical,', 'severity', 'high', 'severity:critical,high'],
+    ['severity:', 'severity', 'high', 'severity:high'],
+    ['severity:critical,high', 'severity', 'HIGH', 'severity:critical,high'],
+    ['-severity:low', 'severity', 'low', '-severity:low severity:low'],
+    ['lodash ', 'severity', 'low', 'lodash severity:low'],
+    ['kind:dependabot', 'kind', 'code-scanning', 'kind:dependabot,code-scanning'],
+    // Repeats of a key an item can have several of must all match, so each is its own.
+    ['is:secret', 'is', 'todo', 'is:secret is:todo'],
+  ])('adds a value to %j', (src, key, value, want) => {
+    expect(addFilterValue(src, key, value, tabSpec)).toBe(want)
+  })
+
+  it.each([
+    ['', 'dev', '-is:dev'],
+    ['lodash', 'dev', 'lodash -is:dev'],
+    ['is:dev', 'dev', 'is:dev -is:dev'],
+    ['-is:secret repo:web', 'dev', '-is:secret,dev repo:web'],
+    ['-is:dev', 'dev', '-is:dev'],
+  ])('adds an excluding value to %j', (src, value, want) => {
+    expect(addFilterValue(src, 'is', value, tabSpec, true)).toBe(want)
+  })
+
+  it.each([
+    ['severity:critical,high', 'severity', 'critical', 'severity:high'],
+    ['severity:critical,high', 'severity', 'high', 'severity:critical'],
+    ['lodash severity:high repo:web', 'severity', 'high', 'lodash repo:web'],
+    ['severity:high', 'severity', 'High', ''],
+    ['severity:low lodash severity:high,low', 'severity', 'low', 'lodash severity:high'],
+    ['-severity:high', 'severity', 'high', '-severity:high'],
+    ['severity:critical,high  ', 'severity', 'medium', 'severity:critical,high  '],
+    ['repo:"acme-org/a b",web', 'repo', 'web', 'repo:"acme-org/a b"'],
+    ['is:secret is:todo', 'is', 'todo', 'is:secret'],
+  ])('takes a value out of %j', (src, key, value, want) => {
+    expect(removeFilterValue(src, key, value, tabSpec)).toBe(want)
+  })
+
+  it.each([
+    ['-is:dev', ''],
+    ['lodash -is:dev severity:high', 'lodash severity:high'],
+    ['-is:secret,dev', '-is:secret'],
+    ['is:dev', 'is:dev'],
+  ])('takes an excluding value out of %j', (src, want) => {
+    expect(removeFilterValue(src, 'is', 'dev', tabSpec, true)).toBe(want)
+  })
+
+  it('writes back what was read, so a value added and taken out leaves the words', () => {
+    const src = 'lodash "a phrase" repo:web'
+    const added = addFilterValue(addFilterValue(src, 'severity', 'critical', tabSpec), 'severity', 'high', tabSpec)
+
+    expect(added).toBe('lodash "a phrase" repo:web severity:critical,high')
+    expect(parseQuery(added, tabSpec).filters).toContainEqual({
+      key: 'severity',
+      values: ['critical', 'high'],
+      negated: false,
+    })
+    expect(
+      removeFilterValue(removeFilterValue(added, 'severity', 'high', tabSpec), 'severity', 'critical', tabSpec),
+    ).toBe(src)
   })
 })
 

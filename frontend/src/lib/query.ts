@@ -417,10 +417,68 @@ export function toggleFilter(src: string, key: string, value: string, spec: Quer
     return `${src.slice(0, found.start).trimEnd()} ${src.slice(found.end).trimStart()}`.trim()
   }
 
+  return appended(src, `${key}:${quoteValue(value)}`)
+}
+
+// appended is src with token after it, a space between.
+function appended(src: string, token: string): string {
   const base = src.trimEnd()
-  const token = `${key}:${quoteValue(value)}`
 
   return base === '' ? token : `${base} ${token}`
+}
+
+// keyTokens are src's filters of key, its excluding ones (-key:) with negated, else the rest.
+function keyTokens(src: string, key: string, spec: QuerySpec, negated: boolean): Token[] {
+  return tokenize(src, new Set(spec.keys)).filter((t) => t.key === key && t.negated === negated)
+}
+
+// filterValues are the values src's filters of key give, folded, in order: its excluding
+// ones' (-key:a,b) with negated, else the rest's. A switch that writes a filter reads
+// whether it is on from them.
+export function filterValues(src: string, key: string, spec: QuerySpec, negated = false): string[] {
+  return keyTokens(src, key, spec, negated).flatMap((t) => splitValues(t.body).map(fold))
+}
+
+// addFilterValue adds value to src's filters of key, excluding ones with negated: to the
+// first, as one more value (key:a,b, either; -key:a,b, neither), or as a filter of its own
+// at the end, as each must be for a key whose repeats must all match (spec.multi). A query
+// that has it already stays as it is.
+export function addFilterValue(src: string, key: string, value: string, spec: QuerySpec, negated = false): string {
+  const tokens = keyTokens(src, key, spec, negated)
+  const into = negated || spec.multi?.includes(key) !== true ? tokens[0] : undefined
+
+  if (tokens.some((t) => splitValues(t.body).some((v) => fold(v) === fold(value)))) {
+    return src
+  }
+
+  if (into === undefined) {
+    return appended(src, `${negated ? '-' : ''}${key}:${quoteValue(value)}`)
+  }
+
+  const comma = into.body === '' || into.body.endsWith(',') ? '' : ','
+
+  return `${src.slice(0, into.end)}${comma}${quoteValue(value)}${src.slice(into.end)}`
+}
+
+// removeFilterValue takes value out of each of src's filters of key, excluding ones with
+// negated, and a filter it leaves with no value out whole.
+export function removeFilterValue(src: string, key: string, value: string, spec: QuerySpec, negated = false): string {
+  let out = src
+
+  // The last first, so the places of those before it hold.
+  for (const t of keyTokens(src, key, spec, negated).reverse()) {
+    const values = splitValues(t.body)
+    const kept = values.filter((v) => fold(v) !== fold(value))
+
+    if (kept.length < values.length) {
+      out =
+        kept.length === 0
+          ? `${out.slice(0, t.start).trimEnd()} ${out.slice(t.end).trimStart()}`
+          : `${out.slice(0, t.bodyStart)}${kept.map(quoteValue).join(',')}${out.slice(t.end)}`
+    }
+  }
+
+  return out === src ? src : out.trim()
 }
 
 // Segment is a run of a query as the field draws it: a key it understood, tinted, or

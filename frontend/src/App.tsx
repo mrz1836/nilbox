@@ -43,7 +43,7 @@ import {
   githubNotificationSuggestions,
   notificationSpec,
 } from './lib/notificationFilter'
-import { toggleFilter } from './lib/query'
+import { addFilterValue, filterValues, fold, removeFilterValue, toggleFilter, type QuerySpec } from './lib/query'
 import {
   bannerEntry,
   bannerOpens,
@@ -540,6 +540,7 @@ type NavAction =
   | { type: 'reveal' }
   | { type: 'search'; view: SearchView; query: string }
   | { type: 'filterBy'; view: 'inbox' | 'security'; key: string; value: string }
+  | { type: 'setFilter'; view: 'inbox' | 'security'; key: string; value: string; negated?: boolean }
   | { type: 'notifications'; tab: NotificationsTab }
   | { type: 'notificationLists'; lists: NotificationLists }
 
@@ -576,10 +577,15 @@ function search(nav: Nav, view: SearchView, query: string): Nav {
 // they are open already; closeSettings goes back; cleanups opens the Worktrees view at
 // its recently cleaned-up list; reveal opens the inbox unfiltered, so the item asked for
 // is surely in it; search sets a page's query; filterBy adds a filter to the inbox's or
-// the Security tab's query, or takes it away; notifications opens the Notifications page on a tab, as View
+// the Security tab's query, or takes it away; setFilter adds one value to a key's filters
+// there (excluding ones with negated), or takes it out where the query has it, as the
+// Security tab's tiles and switches do; notifications opens the Notifications page on a tab, as View
 // all does and as choosing a tab there does; and notificationLists sets its tabs' Show and
-// Type.
+// Type. filterBy and setFilter edit the query as typed, never the page's deferred one, so no
+// keystroke is lost.
 function navigate(nav: Nav, action: NavAction): Nav {
+  const specOf = (view: 'inbox' | 'security'): QuerySpec => (view === 'inbox' ? inboxSpec : securitySpec)
+
   switch (action.type) {
     case 'show':
       return visit(nav, action.view, { historyFocus: false })
@@ -603,13 +609,17 @@ function navigate(nav: Nav, action: NavAction): Nav {
       return search(
         nav,
         action.view,
-        toggleFilter(
-          nav.queries[action.view],
-          action.key,
-          action.value,
-          action.view === 'inbox' ? inboxSpec : securitySpec,
-        ),
+        toggleFilter(nav.queries[action.view], action.key, action.value, specOf(action.view)),
       )
+    case 'setFilter': {
+      const { view, key, value, negated } = action
+      const src = nav.queries[view]
+      const write = filterValues(src, key, specOf(view), negated).includes(fold(value))
+        ? removeFilterValue
+        : addFilterValue
+
+      return search(nav, view, write(src, key, value, specOf(view), negated))
+    }
     case 'notifications':
       return visit(nav, 'notifications', { notificationsTab: action.tab, historyFocus: false })
     case 'notificationLists':
