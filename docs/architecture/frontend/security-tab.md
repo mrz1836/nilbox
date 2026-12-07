@@ -527,7 +527,8 @@ A tab of hundreds of cards renders only what changed, and draws only what is nea
   (`index.css`). Show more, remounted with each page, and the filter's note sit in a tail `<div>`
   that is always there, so the cards' `<div>` never turns last of its parent: the app's WebKit
   restyles all inside an element whose `:last-child` changes, 250 ms at 200 cards (as the inbox's
-  `ListSection`).
+  `ListSection`). The list's frame ends likewise with select mode's foot, always there
+  ([select mode](security-tab-select.md#at-scale)).
 
 No web worker: at 2,000 cards the tab's own work (sharing, the filter, the suggestions) takes a few
 milliseconds each, less than copying the view to a worker and back.

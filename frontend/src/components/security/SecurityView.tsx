@@ -115,7 +115,7 @@ import { RelativeTime } from '../RelativeTime'
 import { TabPanel } from '../Tabs'
 import { Toast, type ToastMessage } from '../Toast'
 import { ruleChange } from '../useItemActions'
-import { BulkBar } from './BulkBar'
+import { BulkBar, BulkFoot } from './BulkBar'
 import type { default as StripComponent, PostureStripProps, SetFilter } from './PostureStrip'
 import { RepoCardView } from './RepoCard'
 import { openPullWith, SecurityCardView } from './SecurityCard'
@@ -1625,21 +1625,25 @@ export default function SecurityView({
           </FixChecksContext>
         </TabPanel>
         {/* Select mode's bar, held at the list's foot as it scrolls, while anything is
-            ticked. */}
-        {picked.length > 0 && (
-          <BulkBar
-            picked={picked}
-            snoozeDays={snoozeDays}
-            busy={bulkBusy}
-            onFix={fixTicked}
-            onSnooze={setAsideTicked}
-            onDismiss={() => {
-              setAsideTicked(null)
-            }}
-            onSnoozeSettings={act.onSnoozeSettings}
-            onClear={clearSelection}
-          />
-        )}
+            ticked, in a foot that is always there (BulkFoot), so neither a tick nor leaving
+            select mode changes the frame's children or moves the list while its end is off
+            screen (docs/performance/security-tab.md). */}
+        <BulkFoot>
+          {picked.length > 0 && (
+            <BulkBar
+              picked={picked}
+              snoozeDays={snoozeDays}
+              busy={bulkBusy}
+              onFix={fixTicked}
+              onSnooze={setAsideTicked}
+              onDismiss={() => {
+                setAsideTicked(null)
+              }}
+              onSnoozeSettings={act.onSnoozeSettings}
+              onClear={clearSelection}
+            />
+          )}
+        </BulkFoot>
       </section>
       {fixing !== null && fixed !== null && (
         <Suspense fallback={null}>

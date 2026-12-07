@@ -99,8 +99,8 @@ draws the one before it. `internal/brand`'s `TestSeverityRamp` holds the ramp to
 order, and 2:1 on either background layer.
 
 [Select mode](security-tab-select.md#tests) has its own list: the box and range rules, the bulk
-bar's counts and triage, Fix, one session each, and the render profile's `select` and
-`selectTick` steps.
+bar's counts and triage and its foot, Fix, one session each, and the render profile's `select`,
+`selectTick`, and `selectOff` steps.
 
 [The Fix dialogs](security-tab-fix.md): `RepoFixDialog.test.tsx` each scope's count and its
 alerts, the scope the card's ▾ chose, Custom and Choose… opening Fixes, one section open at a

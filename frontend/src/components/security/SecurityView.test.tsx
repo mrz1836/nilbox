@@ -2115,6 +2115,41 @@ describe('SecurityView, select mode', () => {
     expect(selectButton()).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it('keeps the list’s frame’s children as they are while the bulk bar comes and goes', async () => {
+    // The app's WebKit restyles every element inside one whose :last-child changes: every
+    // card drawn, were the bar to turn the list's panel from last of the frame and back as a
+    // tick shows it and leaving select mode hides it. And it holds a sticky element in a
+    // layer of its own, whose making holds back the frame after it: the bar shows laid over
+    // the sticky slot that was there before any tick, taking no room of the list's own but
+    // the room kept for it at the list's end.
+    const user = userEvent.setup()
+    renderAt(<Host initial={securityRepoView(repos())} />)
+    const children = () => Array.from(list().children)
+    const before = children()
+    const slot = list().lastElementChild
+    const room = slot?.previousElementSibling
+
+    expect(slot).toHaveAttribute('data-bulk-slot')
+    expect(slot).toHaveClass('sticky', 'h-0')
+    expect(room).toHaveAttribute('data-bulk-room')
+    expect(room?.className).toBe('')
+
+    await user.click(selectButton())
+    await user.click(boxOf('example-api'))
+
+    expect(bar().parentElement?.parentElement).toBe(slot)
+    expect(bar().parentElement).toHaveClass('absolute')
+    expect(bar()).not.toHaveClass('sticky')
+    // jsdom can't tell how near the list's end is: the room opens, a line of the bar tall.
+    expect(room).toHaveClass('h-15')
+    expect(children(), 'with the bar shown').toEqual(before)
+
+    await user.click(selectButton())
+
+    expect(screen.queryByRole('region', { name: 'Selection' })).toBeNull()
+    expect(children(), 'once select mode is left').toEqual(before)
+  })
+
   it('snoozes and dismisses a repository ticked whole as one, its own triage, with Undo', async () => {
     const user = userEvent.setup()
     platform.snoozeSecurity.mockResolvedValue(securityRepoView(repos()))

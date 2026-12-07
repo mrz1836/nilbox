@@ -64,8 +64,8 @@ draws no box.
 
 `BulkBar.tsx` shows while anything ticked a batch may still take is (`pickedIn`, over the Open
 list's repositories unfiltered, in Go's order, so a fix a launch claimed since, or one that left
-Open, stops counting on the next read). It is the last thing of the list's frame, held at the
-window's foot as the list scrolls (`sticky bottom-3`), and says "**2 repositories · 26 fixes**
+Open, stops counting on the next read). It shows in the list frame's foot (`BulkFoot`), held at
+the window's foot as the list scrolls, and says "**2 repositories · 26 fixes**
 selected · 117 alerts" (`picksWords`), then:
 
 - **✦ Fix, one session each…** opens [Fix, one session each](#fix-one-session-each).
@@ -124,12 +124,24 @@ released. On sample alerts it launches nothing, and says so.
 
 ## At scale
 
-Entering select mode renders no card, and ticking a card renders that card alone: the render
-profile (`App.security.renders.test.tsx`, its `select` and `selectTick` steps) holds the tab to it,
-and `magex measure:render` times both in the window (`security.select_ms`,
-`security.select_tick_ms`, and `security.select_off_ms`, [measured](../../performance/security-tab.md#select-mode)).
-The bar counts the ticks over the Open list's repositories, which returns at once while nothing is
+Entering select mode renders no card, ticking a card renders that card alone, and leaving it the
+cards ticked alone: the render profile (`App.security.renders.test.tsx`, its `select`,
+`selectTick`, and `selectOff` steps) holds the tab to it, and `magex measure:render` times all
+three in the window (`security.select_ms`, `security.select_tick_ms`, and
+`security.select_off_ms`, [measured](../../performance/security-tab.md#select-mode)). The bar
+counts the ticks over the Open list's repositories, which returns at once while nothing is
 ticked.
+
+The bar's foot (`BulkBar.tsx`' `BulkFoot`) is the frame's last two children, both always there,
+so the bar comes and goes without the app's WebKit doing work that would cost a tick or leaving
+select mode two or three frames: the room the bar takes at the list's end (`data-bulk-room`),
+and the slot that holds the bar at the window's foot (`data-bulk-slot`, `sticky`, of no height),
+the bar laid over it. So the list's panel never turns last of the frame, which has WebKit
+restyle every card drawn (40 ms at a page of repositories); a tick never makes the layer WebKit
+holds a sticky element in; and the list grows under the bar only while its end is within a
+screen of sight (an `IntersectionObserver` on the page's scroller, as `LoadMore`'s), since
+growing it holds back the frame after it too, so the bar never covers the last card. The room
+is as tall as the bar and the gap under it (a `ResizeObserver`), a line of it until measured.
 
 ## Tests
 
@@ -141,10 +153,13 @@ reads now, the 10 worst, the sizes, and the words; `RepoCard.test.tsx` the card'
 partly, off, a click on a partly ticked box unticking, a shift-click) and each line's, none in a
 set-aside list; `SecurityView.test.tsx` Select in Open by repository alone, the list marked, ticks
 across cards and lines and a range, a range of the cards drawn alone after a change of order, a
-partly ticked box going to none then all, the bar's counts and ✕, Snooze and Dismiss of whole
-repositories with Undo, five repositories of 112 alerts each in calls of at most 500 with one
-refused, a plan that can't be read, a tick a launch claimed dropped, the ticks of a session started
-cleared, and Fix, one session each opened; `BulkFixDialog.test.tsx` one session per repository with
-its fixes' alerts in turn, fixes left out, the 10 worst as pass 1 and the cap at 50, each started
-repository's fixes handed back to untick, a clone first, an uncovered kind, and samples; and the
-render profile the `select` and `selectTick` steps.
+partly ticked box going to none then all, the bar's counts and ✕, the frame's children the same
+while the bar comes and goes, the bar laid over the sticky slot that was there before any tick,
+Snooze and Dismiss of whole repositories with Undo, five repositories of 112 alerts each in calls
+of at most 500 with one refused, a plan that can't be read, a tick a launch claimed dropped, the
+ticks of a session started cleared, and Fix, one session each opened; `BulkBar.test.tsx` the foot:
+its room and slot always there, the slot last, and the room opening only while the bar shows and
+the list's end is near, as tall as the bar; `BulkFixDialog.test.tsx` one session per repository
+with its fixes' alerts in turn, fixes left out, the 10 worst as pass 1 and the cap at 50, each
+started repository's fixes handed back to untick, a clone first, an uncovered kind, and samples;
+and the render profile the `select`, `selectTick`, and `selectOff` steps.
