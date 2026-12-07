@@ -35,7 +35,7 @@ func statedUnits(grouped []groupedUnit, p placing) []Unit {
 	for _, g := range grouped {
 		context, partly := p.unitState(g)
 		u := g.unit
-		u.ClaimedBy = p.claimedBy(g)
+		u.ClaimedBy = p.claimedBy(u.RepoKey, unitMembers{alerts: g.alerts, radii: g.radii})
 		out = append(out, withState(u, context, partly))
 	}
 

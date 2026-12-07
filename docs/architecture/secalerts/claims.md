@@ -76,12 +76,16 @@ names it, by kind and number, or, for the stand-in alert of a row the clones alo
 (numbered 0), by its advisory. Everything that asks which fixes are for an alert asks it: a
 row's and a unit's Fixing (a session at work in the batch's worktree), its pull request
 (`fixPull`, a merge's `took`), the row's sessions, the chips, and which closed alerts a resolved
-fix told of (`closedFor`). So every claimed alert reads Fixing in the cards and in the units
-while the batch's session works, and follows its pull request after. A batch never reaches
-another advisory's alerts (`reaching` takes a fix of one alone).
+fix told of (`closedFor`). So every claimed alert reads Fixing while the batch's session works,
+and follows its pull request after, the same in either lens: in the fix lens's rows and their
+units (`RowUnit.State`), and in the repository lens's units (`UnitSummary.State`, its
+`ClaimedBy` named as the Fix dialog's plan names it, `placedUnit.claimedBy`), its card's
+`Fixing`, and the posture's `Fixing`. A batch never reaches another advisory's alerts
+(`reaching` takes a fix of one alone).
 
 The view's key and the chips' key hold every column of the claims of the fixes they read
-(`claimRows`; `TestEveryColumnReadIsInTheKey`), so a claim released builds the view again.
+(`claimRows`; `TestEveryColumnReadIsInTheKey`), whatever the lens, so a claim released builds
+the view again in either.
 
 ## When a batch is done
 
@@ -123,7 +127,10 @@ ticking it done, and reading the agent's reasons are the batch's follower's (a l
 ## Tests
 
 `batchrecord_test.go` records the example-api's 23 batchable units (one fix, 111 claims, every
-claimed row Fixing in the cards and the units, a second batch refused), a batch of one manifest
+claimed row Fixing in the cards and the units, a second batch refused) and reads it the same
+in either lens (every claimed unit Fixing on the repository's card and in each row's units, 23
+in each card's and the posture's `Fixing`, the plan's state, `ClaimedBy`, and `Batchable` with
+no session at work, a claim released to do again in both), a batch of one manifest
 leaving the other's unit to do, claims in force whatever the session does (released, done, or
 resolved, none), the race of two batches that planned the same units, a batch done once what it
 still claims closes (some claims released, each kind's alerts in turn, and its notice), a batch

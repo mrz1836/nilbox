@@ -52,29 +52,30 @@ func (c fixClaim) inForce() bool {
 	return !c.released && !c.done
 }
 
-// takes reports whether c, in force, takes on any of g's alerts, by kind and number, or of
-// its rows the clones alone raise, by advisory.
-func (c fixClaim) takes(g groupedUnit) bool {
+// takes reports whether c, in force, takes on any of m's alerts, a fix unit's, by kind and
+// number, or of its rows the clones alone raise, by advisory.
+func (c fixClaim) takes(m unitMembers) bool {
 	if !c.inForce() {
 		return false
 	}
 
 	if c.number > 0 {
-		return slices.ContainsFunc(g.alerts, func(a shownAlert) bool { return a.kind == c.kind && a.row.number == c.number })
+		return slices.ContainsFunc(m.alerts, func(a shownAlert) bool { return a.kind == c.kind && a.row.number == c.number })
 	}
 
-	return slices.ContainsFunc(g.radii, func(r unitRadius) bool { return r.c.group == c.advisory })
+	return slices.ContainsFunc(m.radii, func(r unitRadius) bool { return r.c.group == c.advisory })
 }
 
-// claimedBy is the task of the batch on g's repository, not resolved, whose claims in force
-// take on any of what g clears (fixClaim.takes), "" for none.
-func (p placing) claimedBy(g groupedUnit) string {
+// claimedBy is the task of the batch on the repository keyed repo, not resolved, whose claims
+// in force take on any of what m, a fix unit there, clears (fixClaim.takes), "" for none: the
+// same in the Fix dialog's plan (statedUnits) and on a repository's card (placeUnit).
+func (p placing) claimedBy(repo string, m unitMembers) string {
 	if p.facts == nil {
 		return ""
 	}
 
-	for _, fix := range p.facts.fixesOn(g.unit.RepoKey) {
-		if fix.batch && slices.ContainsFunc(fix.claims.list, func(c fixClaim) bool { return c.takes(g) }) {
+	for _, fix := range p.facts.fixesOn(repo) {
+		if fix.batch && slices.ContainsFunc(fix.claims.list, func(c fixClaim) bool { return c.takes(m) }) {
 			return taskOf(fix.branch)
 		}
 	}

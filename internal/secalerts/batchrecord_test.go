@@ -122,6 +122,115 @@ func TestABatchOfTheExampleAPIClaimsEachAlertItsUnitsClear(t *testing.T) {
 	require.ErrorIs(t, err, ErrBadBatch, "nor a launch of their alerts")
 }
 
+// assertBatchFixingOnTheCard checks that each unit of card, example-api's in the repository
+// lens, but its leaked secret reads Fixing in the session of the batch on batchBranch, which it
+// names, and is no longer batchable; the secret is still to do, claimed by none.
+func assertBatchFixingOnTheCard(t *testing.T, card RepoCard) {
+	t.Helper()
+
+	for _, u := range card.Units {
+		if u.Kind == KindSecretScanning {
+			assert.Equal(t, RowToDo, u.State)
+			assert.Empty(t, u.ClaimedBy)
+
+			continue
+		}
+
+		assert.Equal(t, RowFixing, u.State, "lens A: %s", u.Key)
+		assert.Equal(t, taskOf(batchBranch), u.ClaimedBy, "lens A: %s names its batch", u.Key)
+		assert.False(t, u.Batchable, "lens A: %s is claimed", u.Key)
+
+		if assert.NotNil(t, u.Context.Session, u.Key) {
+			assert.Equal(t, "s-batch", u.Context.Session.ID)
+		}
+	}
+}
+
+// assertBatchFixingInTheRows checks that each unit of each row of cards, the fix lens's, reads
+// Fixing but the leaked secret's, still to do.
+func assertBatchFixingInTheRows(t *testing.T, cards []Card) {
+	t.Helper()
+
+	for _, c := range cards {
+		want := RowFixing
+		if c.Kind == KindSecretScanning {
+			want = RowToDo
+		}
+
+		for _, row := range c.Rows {
+			for _, u := range row.Units {
+				assert.Equal(t, want, u.State, "lens B: a unit of %s", c.Key)
+			}
+		}
+	}
+}
+
+// TestABatchOfTheExampleAPIReadsTheSameInEitherLens records the 23-unit batch of example-api,
+// its session at work, and reads every unit it claims Fixing in the repository lens (its card's
+// units, which name the batch, and its Fixing count), in each row's units in the fix lens, and
+// in the posture of each, the leaked secret alone still to do; a claim released then reads to
+// do again in either lens, though no fix changed.
+func TestABatchOfTheExampleAPIReadsTheSameInEitherLens(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	b := batchOfUnits(t, r, batchableKeys(planOf(t, r, exampleAPI()))...)
+	require.Len(t, b.Units, 23)
+	require.NoError(t, RecordFix(t.Context(), r.svc, r.launchedBatch(b)))
+	require.Equal(t, 1, countRows(t, r, `SELECT COUNT(*) FROM security_fixes`), "one fix")
+	require.Equal(t, 111, countRows(t, r, `SELECT COUNT(*) FROM security_fix_claims`), "a claim for each alert")
+	r.live.set(r.batchSession(exampleAPI()))
+
+	card := repoCardOf(t, repoCardsIn(inRepoLens(t, r).Shown.Open), exampleAPI())
+	require.Len(t, card.Units, 24)
+	assert.Equal(t, 23, card.Fixing, "the batch's session works on every unit it claims")
+	assert.Equal(t, 1, card.ToDo, "the leaked secret, never batched")
+	assertBatchFixingOnTheCard(t, card)
+
+	byFix, err := r.svc.SetLens(t.Context(), LensFix)
+	require.NoError(t, err)
+	assertBatchFixingInTheRows(t, byFix.Open)
+
+	posture := postureOfBoth(t, r)
+	assert.Equal(t, 23, posture.Fixing, "both lenses count the batch's units Fixing")
+	assert.Equal(t, 1, posture.ToDo)
+
+	// Its session gone, a unit reads as a fix's row does with none at work, the same in the
+	// repository lens as in the Fix dialog's plan, its claims still the batch's.
+	r.live.set()
+
+	plan := planOf(t, r, exampleAPI())
+	card = repoCardOf(t, repoCardsIn(inRepoLens(t, r).Shown.Open), exampleAPI())
+
+	for _, u := range card.Units {
+		planned := unitOf(t, plan, u.Key)
+		assert.Equal(t, planned.State, u.State, "%s reads the same on the card and in the plan", u.Key)
+		assert.Equal(t, planned.ClaimedBy, u.ClaimedBy, u.Key)
+		assert.Equal(t, planned.Batchable, u.Batchable, u.Key)
+	}
+
+	assert.Zero(t, postureOfBoth(t, r).Fixing, "no session at work")
+	r.live.set(r.batchSession(exampleAPI()))
+
+	// A claim released claims nothing: its unit reads to do again in either lens, the view
+	// built again from the claims alone, since no fix changed.
+	lodash := dependabotUnitKey(npmEcosystem, lodashPkg, webManifest)
+	_, err = r.svc.db.ExecContext(t.Context(), `UPDATE security_fix_claims SET released_at = ? WHERE unit_key = ?`,
+		r.clock.Now(), lodash)
+	require.NoError(t, err)
+
+	released := summaryOf(t, repoCardOf(t, repoCardsIn(inRepoLens(t, r).Shown.Open), exampleAPI()), lodash)
+	assert.Equal(t, RowToDo, released.State, "lens A: released, to do again")
+	assert.Empty(t, released.ClaimedBy)
+	assert.True(t, released.Batchable, "another batch may take it on")
+
+	posture = postureOfBoth(t, r)
+	assert.Equal(t, 22, posture.Fixing)
+	assert.Equal(t, 2, posture.ToDo)
+}
+
 func TestABatchClaimsItsUnitsAlertsAlone(t *testing.T) {
 	t.Parallel()
 

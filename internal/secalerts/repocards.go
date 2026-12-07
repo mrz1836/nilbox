@@ -127,26 +127,29 @@ func unitGroup(u *Unit) string {
 // placedUnit is a fix unit of one repository's alerts in one place, as a view holds it:
 // what it is made of, the key of the card by fix its alerts are on, what it holds (its
 // alerts by severity, the worst of them and of its clone rows, and whether each alert is on
-// a development dependency alone), what is already happening about it there (unitAt), and
-// the numbers of the pull requests open about it. Its key, when a row plainly of one unit
+// a development dependency alone), what is already happening about it there (unitAt), the
+// numbers of the pull requests open about it, and the task of the batch that claims it
+// (claimedBy), as the Fix dialog's plan names it. Its key, when a row plainly of one unit
 // left it unworked (rowUnits), and its Unit, which a repository's card lists, are worked
 // out for the repository lens alone (whole), with projects, which fold NuGet's lockfile.
 type placedUnit struct {
 	unitMembers
 
-	projects map[string][]string
-	kind     Kind
-	card     string
-	counts   SeverityCounts
-	severity Severity
-	dev      bool
-	context  Context
-	partly   []Context
-	pulls    []int
+	projects  map[string][]string
+	kind      Kind
+	card      string
+	counts    SeverityCounts
+	severity  Severity
+	dev       bool
+	context   Context
+	partly    []Context
+	pulls     []int
+	claimedBy string
 }
 
 // whole is u's Unit, in its state, as a repository's card sums it up: its alerts and clone
-// rows counted (len(u.alerts), len(u.radii)), never listed one by one.
+// rows counted (len(u.alerts), len(u.radii)), never listed one by one, and the batch that
+// claims it named, so it is no more batchable there than in the Fix dialog's plan.
 func (u *placedUnit) whole() Unit {
 	key, manifest := u.key, u.manifest
 
@@ -158,7 +161,10 @@ func (u *placedUnit) whole() Unit {
 		key, manifest = radiusKeyOf(u.radii[0], u.projects)
 	}
 
-	return withState(buildUnitOf(key, manifest, u.alerts, u.radii, false), u.context, u.partly)
+	unit := buildUnitOf(key, manifest, u.alerts, u.radii, false)
+	unit.ClaimedBy = u.claimedBy
+
+	return withState(unit, u.context, u.partly)
 }
 
 // marks reports whether u counts toward the badge's mark (marks).
@@ -312,14 +318,16 @@ func plainMembers(alerts []shownAlert, radii []unitRadius) unitMembers {
 }
 
 // rowUnit places m, a unit of the repository keyed repo in the place at (placeUnit), weighed as
-// its row was (w) when own says that is the unit's own weighing, else on its own, takes it
-// into p's sink, and returns it as its row lists it.
+// its row was (w) when own says that is the unit's own weighing, else on its own, with the
+// batch that claims it there (claimedBy), takes it into p's sink, and returns it as its row
+// lists it.
 func (p placing) rowUnit(at place, repo string, m unitMembers, projects map[string][]string, w weighed, own bool) RowUnit {
 	if !own {
 		w = p.weigh(membersKind(m), m.alerts, m.radii)
 	}
 
 	u := p.placeUnit(m, projects, at, w)
+	u.claimedBy = p.claimedBy(repo, m)
 	p.take(at, repo, u)
 
 	return u.rowUnit()

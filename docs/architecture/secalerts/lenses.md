@@ -61,7 +61,8 @@ units](units.md#a-repositorys-plan-and-its-units-summed-up)) with its `Group`, i
 key of its card by fix, which Also in opens in the fix lens), `AlsoIn` (on how many other
 repositories that card holds a unit in the same list: where the same fix is needed too),
 `StillWaiting`, and `Pulls`, every pull request open about it, not only the one its state
-names. A unit's state is a card's row's rule (`unitAt`): in the Open list, what covers
+names; a unit a batch claims names it (`ClaimedBy`, [batches and their claims](claims.md#claims-in-force))
+and is no more batchable here than in the Fix dialog's plan. A unit's state is a card's row's rule (`unitAt`): in the Open list, what covers
 every alert it clears (`unitState`); set aside, what covers it all the same, else its triage
 there.
 
