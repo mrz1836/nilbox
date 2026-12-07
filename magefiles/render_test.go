@@ -390,6 +390,39 @@ func TestRenderProbe(t *testing.T) {
 	}
 }
 
+// probeStep is the body of the probe's step name: from its key to the next step's, at the
+// same indent, or to the end of the steps.
+func probeStep(t *testing.T, name string) string {
+	t.Helper()
+
+	start := strings.Index(renderProbe, "\n    '"+name+"': ")
+	require.GreaterOrEqual(t, start, 0, "the probe takes the step %s", name)
+
+	body := renderProbe[start+1:]
+
+	if end := strings.Index(body[1:], "\n    '"); end >= 0 {
+		body = body[:end+1]
+	}
+
+	return body
+}
+
+func TestRenderProbePutsTheLensBack(t *testing.T) {
+	t.Parallel()
+
+	// A step that shows the Security tab in a lens of its own puts back the lens it found,
+	// as each step puts back what it changed: measure:render must never leave the user's
+	// lens changed.
+	for _, step := range renderSteps(renderSecurity) {
+		body := probeStep(t, step.name)
+
+		if strings.Contains(body, "await inLens('") {
+			assert.Contains(t, body, "await inLens(was)", "the step %s puts back the lens it found", step.name)
+			assert.Contains(t, body, "const was = lens()", "the step %s reads the lens it found", step.name)
+		}
+	}
+}
+
 func TestRenderLines(t *testing.T) {
 	t.Parallel()
 

@@ -722,16 +722,21 @@ async (params) => {
     // then Show all, every one; then folds it again. It shows the repository lens first.
     'security.unfold_repo': async () => {
       await begin('Security', securityShown)
-      await inLens('repo')
 
-      const card = biggestRepo()
-      const title = $('button[data-card-title]', card) ?? fail('the biggest repository has no name to unfold it by')
-      const unfolded = () => $('[data-units]', card) !== null
-
-      card.scrollIntoView({ block: 'start' })
-      await settle()
+      const was = lens()
+      let card = null
+      const unfolded = () => card !== null && $('[data-units]', card) !== null
 
       try {
+        await inLens('repo')
+
+        card = biggestRepo()
+
+        const title = $('button[data-card-title]', card) ?? fail('the biggest repository has no name to unfold it by')
+
+        card.scrollIntoView({ block: 'start' })
+        await settle()
+
         const ms = await timed(
           () => press(title, 'The repository’s name'),
           unfolded,
@@ -756,10 +761,12 @@ async (params) => {
         return { metrics: { ...metrics, unfold_all_ms: allMs, unfold_all_fixes: count('li[data-unit]', card) } }
       } finally {
         if (unfolded()) {
-          title.click()
+          $('button[data-card-title]', card)?.click()
           await waitUntil(() => !unfolded(), waitMs)
         }
 
+        // The lens the step found, which it showed the repositories in place of.
+        await inLens(was)
         toTop()
       }
     },
