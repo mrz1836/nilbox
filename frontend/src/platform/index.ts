@@ -737,6 +737,10 @@ export type SecurityUnit = NonNullLists<secalerts.UnitSummary>
 export type SecuritySeverityCounts = secalerts.SeverityCounts
 export type SecurityKindCounts = secalerts.KindCounts
 export type SecurityPosture = NonNullLists<secalerts.Posture>
+// SecurityTrend is how many alerts opened and closed each of the last 30 of the user's days,
+// on every repository the sweep reads, the oldest first.
+export type SecurityTrend = NonNullLists<secalerts.Trend>
+export type SecurityTrendDay = secalerts.TrendDay
 export type SecurityValidity = secalerts.Validity
 export type SecurityList = secalerts.List
 export type SecurityRead = secalerts.Read
@@ -1181,8 +1185,9 @@ export const {
 // alerts again on its repositories alone, returning the view; the user's own triage, on this
 // Mac alone, each returning the view; the order and the lens kept across launches, each
 // returning the view in it; the page's warnings hidden on this Mac, returning the status;
-// and the inbox's pull requests that relate to an alert, for their chip. None writes to
-// GitHub.
+// the inbox's pull requests that relate to an alert, for their chip; and the trend, how many
+// alerts opened and closed each of the last 30 days, a read of its own, never the view's.
+// None writes to GitHub.
 export const {
   Cards: securityCards,
   CardsIfChanged: securityCardsIfChanged,
@@ -1197,6 +1202,7 @@ export const {
   SetLens: setSecurityLens,
   SetWarningsHidden: setSecurityWarningsHidden,
   Related: securityRelated,
+  Trend: securityTrend,
 } = narrow(secalerts.Service)
 
 export const { Export: exportBackup, Preview: previewBackup, Import: importBackup } = narrow(backup.Service)

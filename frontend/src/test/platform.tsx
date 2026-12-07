@@ -92,6 +92,7 @@ import {
   resolution,
   securityRepoView,
   securityStatus,
+  securityTrend,
   securityView,
   review,
   reviewerCandidates,
@@ -544,6 +545,7 @@ function answers(
     setSecurityLens: (lens) => Promise.resolve(lens === 'repo' ? securityRepoView() : securityView()),
     setSecurityWarningsHidden: () => Promise.resolve(securityStatus()),
     securityRelated: () => Promise.resolve({ enabled: false, pulls: [] }),
+    securityTrend: () => Promise.resolve(securityTrend()),
 
     BackupMode: { ModeMerge: 'combine', ModeReplace: 'replace' },
     exportBackup: (path, sections) =>

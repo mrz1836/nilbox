@@ -212,6 +212,7 @@ import type {
   SecurityUnreadable,
   SecurityProgress,
   SecurityStatus,
+  SecurityTrend,
   SecurityView,
 } from '../platform'
 
@@ -2526,6 +2527,21 @@ export function mixedSecurityView(): SecurityView {
     asking: 2,
     posture: mixedPosture(),
   })
+}
+
+// securityTrend is the 30 days up to the fixed clock's, May 17 to June 15, 2026: an alert
+// opened every third day from the first (10 in all), and two closed every fifth from the
+// fifth (12 in all), the switch on, unless overrides says otherwise.
+export function securityTrend(overrides: Partial<SecurityTrend> = {}): SecurityTrend {
+  return {
+    enabled: true,
+    days: Array.from({ length: 30 }, (_, i) => ({
+      day: new Date(Date.UTC(2026, 4, 17 + i)).toISOString().slice(0, 10),
+      opened: i % 3 === 0 ? 1 : 0,
+      closed: i % 5 === 4 ? 2 : 0,
+    })),
+    ...overrides,
+  }
 }
 
 // securityStatus is the Security tab's sweep, on, having read three repositories, nothing

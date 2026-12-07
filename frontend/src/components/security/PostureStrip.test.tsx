@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { SecurityView } from '../../platform'
 import { renderAt } from '../../test/clock'
 import { mixedSecurityView, repoLensOf } from '../../test/fixtures'
+import { platform } from '../../test/platform'
 import PostureStrip, { type SetFilter } from './PostureStrip'
 
 vi.mock('../../platform', () => import('../../test/platform').then((fake) => fake.platform))
@@ -119,6 +120,15 @@ describe('PostureStrip', () => {
     expect(onSetFilter).toHaveBeenNthCalledWith(1, 'severity', 'high')
     expect(onSetFilter).toHaveBeenNthCalledWith(2, 'is', 'dev', true)
     expect(onSetFilter).toHaveBeenNthCalledWith(3, 'kind', 'secret-scanning')
+  })
+
+  it('draws the last 30 days of every repository beside them, whatever the filter', async () => {
+    showStrip(mixedSecurityView(), 'repo:example-web')
+
+    const part = screen.getByRole('heading', { name: 'Last 30 days' }).parentElement as HTMLElement
+
+    expect(await within(part).findByRole('img', { name: /10 opened, 12 closed$/ })).toBeInTheDocument()
+    expect(platform.securityTrend).toHaveBeenCalledOnce()
   })
 
   it('says nothing is in view when the filter keeps none', () => {

@@ -10,6 +10,7 @@ import { captionClass, Switch } from '../controls'
 import { BoxIcon, BugIcon, CheckIcon, LockIcon } from '../icons'
 import { RelativeTime } from '../RelativeTime'
 import { severityFills } from './parts'
+import { TrendLine } from './TrendLine'
 
 // SetFilter toggles one value of a key in the toolbar's filter as typed, excluding filters
 // with negated (App's setFilter): the strip never writes the query it was drawn with, which
@@ -54,7 +55,7 @@ function Tiles({ posture, query, onSetFilter }: { posture: StripPosture; query: 
   const on = stripFilters(query)
 
   return (
-    <div className={partClass}>
+    <div className={`${partClass} @2xl:col-span-2 @5xl:col-span-1`}>
       <Heading>Open alerts by severity</Heading>
       <div role="group" aria-label="Filter by severity" className="grid grid-cols-2 gap-2 @xl:grid-cols-4">
         {severityOrder.map((s) => {
@@ -171,7 +172,7 @@ function Facts({ posture }: { posture: StripPosture }) {
   const handled = posture.fixing > 0 || posture.pulls > 0
 
   return (
-    <div data-facts className={`${partClass} border-t border-border @2xl:border-t-0 @2xl:border-l`}>
+    <div data-facts className={`${partClass} border-t border-border @5xl:border-t-0 @5xl:border-l`}>
       <Heading>Where you stand</Heading>
       <Headline posture={posture} />
       <ul className="mt-2 flex flex-col gap-1 text-xs text-muted [&_b]:font-semibold [&_b]:text-text [&_b]:tabular-nums">
@@ -218,10 +219,11 @@ export interface PostureStripProps {
   onSetFilter: SetFilter
 }
 
-// PostureStrip is the strip over the Security tab's list: where its open alerts stand, the
-// tiles and switches that filter them, which write the toolbar's filter as typing does and
-// read back from it. It counts the same in either lens. It loads as a chunk of its own with
-// the tab, never in the first paint.
+// PostureStrip is the strip over the Security tab's list, in three parts side by side, the
+// tiles over the other two in a narrower tab, and one under another in a narrow one: where its
+// open alerts stand, the tiles and switches that filter them, which write the toolbar's filter
+// as typing does and read back from it, and the last 30 days. It counts the same in either
+// lens. It loads as a chunk of its own with the tab, never in the first paint.
 export default function PostureStrip({ view, query, onSetFilter }: PostureStripProps) {
   const posture = postureIn(view, query)
 
@@ -231,9 +233,13 @@ export default function PostureStrip({ view, query, onSetFilter }: PostureStripP
       data-posture
       className="@container overflow-hidden rounded-xl border border-border bg-surface"
     >
-      <div className="grid grid-cols-1 @2xl:grid-cols-2 @5xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 @2xl:grid-cols-2 @5xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)_minmax(0,0.85fr)]">
         <Tiles posture={posture} query={query} onSetFilter={onSetFilter} />
         <Facts posture={posture} />
+        <div data-trend className={`${partClass} border-t border-border @2xl:border-l @5xl:border-t-0`}>
+          <Heading>Last 30 days</Heading>
+          <TrendLine version={view.version} />
+        </div>
       </div>
     </section>
   )
