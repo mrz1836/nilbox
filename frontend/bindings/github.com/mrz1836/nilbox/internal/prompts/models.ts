@@ -735,6 +735,15 @@ export interface Prompt {
     "fixPass": boolean;
 
     /**
+     * Batch reports a prompt for security alerts whose text uses {{.FixUnits}}
+     * (UsesFixUnits), as the Fix repository alerts starter does: a launch with it fixes many
+     * alerts of one repository in one session, so the Fix dialog of a repository offers it,
+     * and a fix of one alert offers the others. It is never the default for a kind of alert
+     * unless the user makes it one.
+     */
+    "batch": boolean;
+
+    /**
      * Modified reports whether a starter's text or settings were changed since it was
      * added, so Reset would change it.
      */

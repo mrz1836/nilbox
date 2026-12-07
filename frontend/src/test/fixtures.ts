@@ -1799,6 +1799,7 @@ export function prompt(overrides: Partial<Prompt> = {}): Prompt {
     extraFlags: {},
     starterKey: 'review-pr',
     fixPass: false,
+    batch: false,
     modified: false,
     usage: {
       defaults: ['pr'],

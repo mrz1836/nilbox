@@ -233,7 +233,8 @@ func seedMissing(ctx context.Context, st *Store, seeded []string) ([]string, err
 // seedStarter adds one starter, and makes it the default for its kind when it is the
 // review or work-on-issue starter and no default is set, the default reply for its slot
 // when that slot has none, or, for a starter for security alerts, the default for each kind
-// of alert it covers that has none.
+// of alert it covers that has none, but a batch's (UsesFixUnits), which fixes many alerts at
+// once and is never a fix of one alert's default.
 func seedStarter(ctx context.Context, st *Store, starter Starter, defaults DefaultPrompts) error {
 	nickname, err := st.freeNickname(ctx, starter.Nickname)
 	if err != nil {
@@ -259,16 +260,21 @@ func seedStarter(ctx context.Context, st *Store, starter Starter, defaults Defau
 	case starter.Slot != "" && defaults.Replies.For(starter.Slot) == 0:
 		return st.setReplyDefault(ctx, starter.Slot, id)
 	case starter.AppliesTo == AppliesToAlert:
-		return seedAlertDefaults(ctx, st, starter.AlertKinds, defaults.Alerts, id)
+		return seedAlertDefaults(ctx, st, starter, defaults.Alerts, id)
 	default:
 		return nil
 	}
 }
 
-// seedAlertDefaults makes the prompt with id the default for each of kinds whose stored
-// default in stored is none.
-func seedAlertDefaults(ctx context.Context, st *Store, kinds []AlertKind, stored AlertDefaults, id int64) error {
-	for _, kind := range kinds {
+// seedAlertDefaults makes the prompt with id, a copy of starter, the default for each kind
+// of alert starter covers whose stored default in stored is none, unless it is a batch's
+// (UsesFixUnits), which no kind takes as its default unasked.
+func seedAlertDefaults(ctx context.Context, st *Store, starter Starter, stored AlertDefaults, id int64) error {
+	if UsesFixUnits(starter.Body) {
+		return nil
+	}
+
+	for _, kind := range starter.AlertKinds {
 		if stored.For(kind) != 0 {
 			continue
 		}

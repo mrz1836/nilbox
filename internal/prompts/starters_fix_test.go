@@ -78,7 +78,8 @@ func TestFixPRGoldens(t *testing.T) {
 
 // TestFixPRAsksForItsListUnderTheMarker checks that the Fix starter, filled in for every
 // sample it launches on, holds the marker alone on a line, so a launch with it is a fix
-// pass, and that the prompt is one (Prompt.FixPass), where no other starter is.
+// pass, and that the prompt is one (Prompt.FixPass), where no other starter is: a batch's, for a
+// repository's alerts, shows its checklist under the marker too, never on a pull request.
 func TestFixPRAsksForItsListUnderTheMarker(t *testing.T) {
 	t.Parallel()
 
@@ -93,7 +94,7 @@ func TestFixPRAsksForItsListUnderTheMarker(t *testing.T) {
 	}
 
 	for _, st := range Starters() {
-		assert.Equal(t, st.Key == StarterFixPR, fixlist.InPrompt(st.Body), st.Key)
+		assert.Equal(t, st.Key == StarterFixPR || st.Key == StarterFixRepositoryAlerts, fixlist.InPrompt(st.Body), st.Key)
 	}
 
 	review, err := starterTemplate(t, StarterReviewPR).Render(teammateData().WithSession(true, true))

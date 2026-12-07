@@ -90,7 +90,7 @@ func TestAFileGoesBackToVersion4OnceEveryAlertPromptIsDeleted(t *testing.T) {
 	before, _ := exportTo(t, s)
 	require.Equal(t, BundleVersion, before.Version)
 
-	for _, key := range alertStarterKeys() {
+	for _, key := range append(alertStarterKeys(), StarterFixRepositoryAlerts) {
 		id, found, err := starterCopy(ctx, s.store, key)
 		require.NoError(t, err)
 		require.True(t, found, key)
@@ -154,7 +154,7 @@ func TestAVersion5FileImportsWithItsAlertDefaults(t *testing.T) {
 		}
 	}
 
-	require.Len(t, entries, 4)
+	require.Len(t, entries, 5, "the four starters for alerts, a batch's among them, and Fix any")
 
 	_, err = dst.Import(ctx, preview.prompts(entries...), chosen(preview, preview.Defaults...))
 	require.NoError(t, err)

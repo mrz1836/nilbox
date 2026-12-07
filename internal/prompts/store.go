@@ -756,7 +756,8 @@ func pickReplies(all []Prompt, stored ReplyDefaults) ReplyDefaults {
 }
 
 // pickAlerts returns, for each kind of security alert, its stored default when it exists
-// and is a prompt for alerts that covers the kind, else the first such prompt, else 0.
+// and is a prompt for alerts that covers the kind, else the first such prompt that fixes
+// one alert (a batch prompt is a kind's default only when the user makes it one), else 0.
 func pickAlerts(all []Prompt, stored AlertDefaults) AlertDefaults {
 	pick := func(kind AlertKind) int64 {
 		var first int64
@@ -766,7 +767,7 @@ func pickAlerts(all []Prompt, stored AlertDefaults) AlertDefaults {
 			case !p.CoversAlert(kind):
 			case p.ID == stored.For(kind):
 				return p.ID
-			case first == 0:
+			case first == 0 && !p.Batch:
 				first = p.ID
 			}
 		}
@@ -819,6 +820,7 @@ func fromRow(row queries.Prompt) (Prompt, error) {
 	}
 
 	p.FixPass = p.Purpose == PurposeAgent && p.AppliesTo.Covers(item.KindPR) && fixlist.InPrompt(p.Body)
+	p.Batch = p.IsAlert() && UsesFixUnits(p.Body)
 
 	if st, ok := starterFor(row.StarterKey); ok {
 		p.Modified = !matchesStarter(p, st)

@@ -146,7 +146,7 @@ func TestSeedAddsTheAlertStartersOnceTheSecurityTabIsOn(t *testing.T) {
 
 	require.NoError(t, Seed(ctx, s.store))
 
-	for _, key := range alertStarterKeys() {
+	for _, key := range append(alertStarterKeys(), StarterFixRepositoryAlerts) {
 		_, found, err := starterCopy(ctx, s.store, key)
 		require.NoError(t, err)
 		assert.False(t, found, "%s waits for the Security tab", key)
@@ -390,7 +390,7 @@ func TestEveryAlertVariableNamesTheKindsThatHaveIt(t *testing.T) {
 		assert.Equal(t, cleanAlertKinds(v.AlertKinds), v.AlertKinds, "%s names known kinds, in order", v.Name)
 	}
 
-	assert.Equal(t, 17, alertOnly, "the plan's sixteen variables for alerts, and NoAlert")
+	assert.Equal(t, 18, alertOnly, "the plan's sixteen variables for alerts, NoAlert, and a batch's FixUnits")
 }
 
 // fakeAlertSource answers an open alert's preview data by its key.

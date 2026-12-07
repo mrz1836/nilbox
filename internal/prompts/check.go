@@ -47,6 +47,10 @@ type checker struct {
 
 	// reply checks a review reply's text (see ParseReply).
 	reply bool
+
+	// batch reports a text that uses .FixUnits (UsesFixUnits), a batch prompt's, whose
+	// launch sets no one alert's values.
+	batch bool
 }
 
 // newChecker returns a checker for body, a prompt that applies to appliesTo, covering the
@@ -82,6 +86,7 @@ func (c *checker) check() *Template {
 		return nil
 	}
 
+	c.batch = c.appliesTo == AppliesToAlert && usesField(tmpl.Root, fixUnitsVar)
 	c.walkList(tmpl.Root, true)
 	c.checkDefinitions(tmpl)
 
