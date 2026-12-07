@@ -1,7 +1,7 @@
-import { useId, type ReactNode } from 'react'
+import { use, useId, type ReactNode } from 'react'
 
 import { counted, formatCount } from '../../lib/format'
-import { severityLabels } from '../../lib/security'
+import { SecurityFilterText, severityLabels } from '../../lib/security'
 import { kindOrder, postureIn, stripFilters, type StripPosture } from '../../lib/securityPosture'
 import { severityOrder } from '../../lib/securityRepo'
 import { formatAge } from '../../lib/time'
@@ -49,10 +49,11 @@ function Heading({ children }: { children: ReactNode }) {
 // Tiles are the open alerts by severity, each a toggle of its severity in the filter
 // (severity:critical,high), counted under every filter but severity, with the fixes that
 // hold them; under them, Runtime only (-is:dev) and the kind chips (kind:), each chip counted
-// under every filter but kind.
+// under every filter but kind. Each is on as the filter is typed (SecurityFilterText), so a
+// click shows at once, while the counts follow the query the tab draws with.
 function Tiles({ posture, query, onSetFilter }: { posture: StripPosture; query: string; onSetFilter: SetFilter }) {
   const id = useId()
-  const on = stripFilters(query)
+  const on = stripFilters(use(SecurityFilterText) ?? query)
 
   return (
     <div className={`${partClass} @2xl:col-span-2 @5xl:col-span-1`}>

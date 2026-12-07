@@ -2,6 +2,8 @@
 // read and decided about. Go decides everything here (each row's state and context, each
 // card's counts, the order and the sections); these only word it, and decide nothing.
 
+import { createContext } from 'react'
+
 import type {
   SecurityAlert,
   SecurityAlertKind,
@@ -40,6 +42,12 @@ export const securitySpec: QuerySpec = {
   keys: ['kind', 'severity', 'scope', 'repo', 'package', 'state', 'is'],
   multi: ['is'],
 }
+
+// SecurityFilterText is the tab's filter as typed, which App provides: the posture strip reads
+// which of its tiles and switches are on from it, so a click shows at once, while the list
+// and the counts follow the page's deferred query. null where nothing provides it, as in a
+// test of the tab alone, which then reads the query the tab draws with.
+export const SecurityFilterText = createContext<string | null>(null)
 
 // securityTabs are the lists, in the order the tab offers them, each with its label.
 export const securityTabs: readonly { id: SecurityTab; label: string }[] = [

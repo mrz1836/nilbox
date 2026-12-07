@@ -57,7 +57,7 @@ import {
   type NotificationLists,
 } from './lib/notifications'
 import type { ReleaseRequest } from './lib/release'
-import { findCard, findCardByURL, securitySpec, type SecurityTab } from './lib/security'
+import { findCard, findCardByURL, SecurityFilterText, securitySpec, type SecurityTab } from './lib/security'
 import { useSecurity, useSecurityChips } from './lib/useSecurity'
 import { useFixes } from './lib/useFixes'
 import type { RunRequest } from './lib/scriptRuns'
@@ -1790,36 +1790,40 @@ export function App() {
                           {nav.visited.has('security') && securityOn && (
                             <Activity mode={mode('security')}>
                               <Suspense fallback={<PageLoading />}>
-                                <div className="h-full">
-                                  <SecurityView
-                                    security={security}
-                                    tab={securityTab}
-                                    onTab={setSecurityTab}
-                                    query={securityQuery}
-                                    onClearQuery={() => {
-                                      go({ type: 'search', view: 'security', query: '' })
-                                    }}
-                                    onFilterBy={onSecurityFilterBy}
-                                    onSetFilter={onSecuritySetFilter}
-                                    onSnoozeSettings={openSnoozeSettings}
-                                    request={securityRequest}
-                                    onOpenCard={(key, tab) => {
-                                      opening.current(key, '', tab)
-                                    }}
-                                    agents={config.agents}
-                                    sessions={agentSessions.snapshot?.sessions ?? noAgentSessions}
-                                    prompts={config.prompts}
-                                    defaultPrompts={config.defaultPrompts}
-                                    repoRules={config.settings?.repoRules}
-                                    onSettingsSaved={setSettings}
-                                    onRepoRuleSettings={openRepoRuleSettings}
-                                    snoozeDays={config.settings?.snoozeDays ?? defaultSnoozeDays}
-                                    toastSeconds={toastSeconds}
-                                    cloneWhere={config.settings?.cloneRoot ?? ''}
-                                    onShowItem={showItem}
-                                    fixChecks={fixChecksFor}
-                                  />
-                                </div>
+                                {/* The filter as typed, which the posture strip shows its tiles on
+                                    by, while the tab draws the deferred query. */}
+                                <SecurityFilterText value={nav.queries.security}>
+                                  <div className="h-full">
+                                    <SecurityView
+                                      security={security}
+                                      tab={securityTab}
+                                      onTab={setSecurityTab}
+                                      query={securityQuery}
+                                      onClearQuery={() => {
+                                        go({ type: 'search', view: 'security', query: '' })
+                                      }}
+                                      onFilterBy={onSecurityFilterBy}
+                                      onSetFilter={onSecuritySetFilter}
+                                      onSnoozeSettings={openSnoozeSettings}
+                                      request={securityRequest}
+                                      onOpenCard={(key, tab) => {
+                                        opening.current(key, '', tab)
+                                      }}
+                                      agents={config.agents}
+                                      sessions={agentSessions.snapshot?.sessions ?? noAgentSessions}
+                                      prompts={config.prompts}
+                                      defaultPrompts={config.defaultPrompts}
+                                      repoRules={config.settings?.repoRules}
+                                      onSettingsSaved={setSettings}
+                                      onRepoRuleSettings={openRepoRuleSettings}
+                                      snoozeDays={config.settings?.snoozeDays ?? defaultSnoozeDays}
+                                      toastSeconds={toastSeconds}
+                                      cloneWhere={config.settings?.cloneRoot ?? ''}
+                                      onShowItem={showItem}
+                                      fixChecks={fixChecksFor}
+                                    />
+                                  </div>
+                                </SecurityFilterText>
                               </Suspense>
                             </Activity>
                           )}

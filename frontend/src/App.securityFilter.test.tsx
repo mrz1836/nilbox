@@ -45,4 +45,32 @@ describe('App’s Security tab while its page is behind the field', () => {
 
     expect(field).toHaveValue('repo:example-web severity:critical')
   })
+
+  it('shows a tile pressed at once, as typed, and a second click takes out what the first wrote', async () => {
+    const s = settings()
+    platform.getSettings.mockResolvedValue({ ...s, security: { ...s.security, enabled: true } })
+    platform.securityCards.mockResolvedValue(mixedSecurityView())
+    await renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Security' }))
+    const tiles = await screen.findByRole('group', { name: 'Filter by severity' })
+    const field = screen.getByRole('combobox', { name: 'Filter alerts' })
+    const high = () => within(tiles).getByRole('button', { name: /^High:/ })
+
+    await userEvent.click(high())
+
+    // The page still draws the query from before the click, yet the tile shows it.
+    expect(field).toHaveValue('severity:high')
+    expect(high()).toHaveAttribute('aria-pressed', 'true')
+    expect(within(tiles).getByRole('button', { name: /^Low:/ })).toHaveAttribute('aria-pressed', 'false')
+
+    await userEvent.click(high())
+
+    expect(field).toHaveValue('')
+    expect(high()).toHaveAttribute('aria-pressed', 'false')
+
+    // Typed, a severity shows pressed before the page catches up.
+    await userEvent.type(field, 'severity:low')
+
+    expect(within(tiles).getByRole('button', { name: /^Low:/ })).toHaveAttribute('aria-pressed', 'true')
+  })
 })
