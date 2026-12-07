@@ -202,14 +202,15 @@ export function fixCard(view: SecurityView, key: string): SecurityCard | null {
 }
 
 // fixPrompts are the prompts the Fix dialog offers a card of kind: the prompts for security
-// alerts that cover it, never a reply nor a prompt for items or repositories (which
-// promptApplies alone would offer), the kind's default first, then the library's order.
+// alerts that cover it and fix one alert, never a batch prompt, which fixes many at once
+// (Prompt.batch), a reply, or a prompt for items or repositories (which promptApplies alone
+// would offer), the kind's default first, then the library's order.
 export function fixPrompts(
   library: readonly Prompt[],
   card: Pick<SecurityCard, 'kind'>,
   defaults: AlertDefaults,
 ): Prompt[] {
-  const covering = library.filter((p) => coversAlert(p, card.kind))
+  const covering = library.filter((p) => !p.batch && coversAlert(p, card.kind))
   const id = defaults[alertKindInfo[card.kind].field]
   const preferred = covering.find((p) => p.id === id)
 

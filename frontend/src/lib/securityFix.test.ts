@@ -394,4 +394,11 @@ describe('fixName', () => {
     expect(fixName(library, { kind: 'secret-scanning' }, alertDefaults())).toBe('')
     expect(fixName([], { kind: 'dependabot' }, alertDefaults())).toBe('')
   })
+
+  it('never offers a prompt that fixes many alerts at once, its default or not', () => {
+    const batch = { ...alertPrompt(10, 'Fix repo alerts', ['dependabot', 'code-scanning']), batch: true }
+
+    expect(fixName([batch, ...library], { kind: 'dependabot' }, alertDefaults({ dependabot: 10 }))).toBe('Bump it')
+    expect(fixName([batch], { kind: 'code-scanning' }, alertDefaults())).toBe('')
+  })
 })
