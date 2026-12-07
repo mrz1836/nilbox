@@ -141,6 +141,13 @@ func (k *keyHash) rules(r reporules.Rules) {
 	}
 }
 
+// viewPrefs writes the tab's own choices the view is built in: its order and its lens.
+func (k *keyHash) viewPrefs(p viewPrefs) {
+	k.part("view", 2)
+	k.str(p.Order)
+	k.str(p.Lens)
+}
+
 // shownRows writes the open alerts as ListShownAlerts lists them.
 func (k *keyHash) shownRows(rows []queries.ListShownAlertsRow) {
 	k.part("alerts", len(rows))

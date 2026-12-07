@@ -51,6 +51,10 @@ type View struct {
 	Badge  int `json:"badge"`
 	Asking int `json:"asking"`
 
+	// Lens is what the tab's cards are of, as the user last chose it (SetLens), the same for
+	// every list: LensRepo until they choose.
+	Lens Lens `json:"lens"`
+
 	// Order is the order the tab shows its cards in, as the user last chose it
 	// (SetSortOrder), the same for every list: SortLevel until they choose. Shown is each
 	// list in it, in sections (order.go), which the tab shows as they come; Open,

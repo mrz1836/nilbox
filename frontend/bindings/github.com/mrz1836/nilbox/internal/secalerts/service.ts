@@ -104,6 +104,15 @@ export function Restore(targets: $models.Target[] | null): $CancellablePromise<$
 }
 
 /**
+ * SetLens keeps lens as the Security tab's lens for every list, writing it and reading it
+ * back in one transaction, and returns the view in it. A lens this build doesn't know is
+ * refused, and nothing is stored.
+ */
+export function SetLens(lens: $models.Lens): $CancellablePromise<$models.View> {
+    return $Call.ByID(3785607452, lens);
+}
+
+/**
  * SetSortOrder keeps order as the Security tab's order for every list, writing it and
  * reading it back in one transaction, and returns the view in it. An order this build
  * doesn't know is refused, and nothing is stored.

@@ -136,6 +136,12 @@ func TestEachChangeOfWhatTheViewIsBuiltFromBuildsItAgain(t *testing.T) {
 			},
 		},
 		{
+			name: "the lens", rebuilds: true,
+			change: func(t *testing.T, r *rig) {
+				require.NoError(t, r.svc.prefs.Set(t.Context(), KeyLens, string(LensRepo)))
+			},
+		},
+		{
 			name: "a fix launched", rebuilds: true,
 			change: func(t *testing.T, r *rig) {
 				r.seedFix(t, fixSeed{kind: KindDependabot, group: netGHSA, repo: exampleRepo(), branch: fixBranch})
@@ -362,6 +368,10 @@ func TestTheVersionNamesWhatTheViewHolds(t *testing.T) {
 	sorted, err := r.svc.SetSortOrder(t.Context(), SortRepo)
 	require.NoError(t, err)
 	assert.NotEqual(t, snoozed.Version, sorted.Version, "the order is part of it")
+
+	byRepo, err := r.svc.SetLens(t.Context(), LensRepo)
+	require.NoError(t, err)
+	assert.NotEqual(t, sorted.Version, byRepo.Version, "and so is the lens")
 }
 
 func TestCardsIfChangedSendsTheViewOnlyWhenItChanged(t *testing.T) {
@@ -592,6 +602,29 @@ func TestAnOrderKeptNeverTakesAViewAReadBeforeItWasBuilding(t *testing.T) {
 	})
 }
 
+func TestALensKeptNeverTakesAViewAReadBeforeItWasBuilding(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		r := sweptBubbleRig(t)
+		built, release := holdNextBuild(r.svc)
+		before := cardsLater(t.Context(), r.svc)
+
+		<-built
+
+		after, err := r.svc.SetLens(t.Context(), LensRepo)
+		require.NoError(t, err)
+		assert.Equal(t, LensRepo, after.Lens)
+
+		close(release)
+		assert.Equal(t, LensFix, arrived(t, before).Lens)
+
+		view, err := r.svc.Cards(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, after, view)
+	})
+}
+
 func TestASourceStandingInNeverKeepsAViewBuiltFromTheOneItReplaced(t *testing.T) {
 	t.Parallel()
 
@@ -811,6 +844,15 @@ func TestEveryColumnReadIsInTheKey(t *testing.T) {
 		key := func(c securityprefs.Config) string { return keyOf(func(k *keyHash) { k.settings(c) }) }
 
 		check(t, "securityprefs.Config", key(securityprefs.Config{}), keysEach(changeEachField(t, securityprefs.Config{}), key))
+	})
+
+	t.Run("the order and the lens", func(t *testing.T) {
+		t.Parallel()
+
+		key := func(p viewPrefs) string { return keyOf(func(k *keyHash) { k.viewPrefs(p) }) }
+
+		check(t, "viewPrefs", key(viewPrefs{}), keysEach(changeEachField(t, viewPrefs{}), key))
+		assert.NotEqual(t, key(viewPrefs{Order: "repo"}), key(viewPrefs{Lens: "repo"}), "an order is apart from a lens")
 	})
 
 	t.Run("rules", func(t *testing.T) {

@@ -2120,6 +2120,7 @@ function securityLists(overrides: Partial<SecurityView>): Omit<SecurityView, 'sh
     dismissed: [],
     badge: 1,
     asking: 1,
+    lens: 'fix',
     order: 'level',
     samples: false,
     ...overrides,

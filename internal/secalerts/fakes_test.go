@@ -885,8 +885,17 @@ func newRig(t *testing.T, clones ...repo.Name) *rig {
 
 	r.gitHub = gitHubClient{client: client, tokens: r.tokens}
 	r.svc = r.serviceOver(testutil.DB(t))
+	byFix(t, r.svc)
 
 	return r
+}
+
+// byFix keeps the fix lens on s, as the tests of the cards by fix read them: a test of the
+// repository lens asks for it (SetLens).
+func byFix(t testing.TB, s *Service) {
+	t.Helper()
+
+	require.NoError(t, s.prefs.Set(t.Context(), KeyLens, string(LensFix)))
 }
 
 // serviceOver is a Service over pool and the rig's fakes, the clones' Go requirements read

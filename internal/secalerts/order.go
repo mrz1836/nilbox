@@ -253,14 +253,26 @@ func firstSeen(alerts []Alert) string {
 	return first
 }
 
-// keptOrder reads the tab's order as kept, the value as stored: "" when none is.
-func (s *Service) keptOrder(ctx context.Context) (string, error) {
-	value, _, err := s.prefs.Get(ctx, KeySortOrder)
+// viewPrefs are the tab's own choices a view is built in, each the value as kept, "" when
+// none is: the order (KeySortOrder) and the lens (KeyLens). Both are part of the view's key.
+type viewPrefs struct {
+	Order string
+	Lens  string
+}
+
+// keptView reads the tab's order and lens as kept.
+func (s *Service) keptView(ctx context.Context) (viewPrefs, error) {
+	order, _, err := s.prefs.Get(ctx, KeySortOrder)
 	if err != nil {
-		return "", fmt.Errorf("read the Security tab's order: %w", err)
+		return viewPrefs{}, fmt.Errorf("read the Security tab's order: %w", err)
 	}
 
-	return value, nil
+	lens, _, err := s.prefs.Get(ctx, KeyLens)
+	if err != nil {
+		return viewPrefs{}, fmt.Errorf("read the Security tab's lens: %w", err)
+	}
+
+	return viewPrefs{Order: order, Lens: lens}, nil
 }
 
 // orderOf is the tab's order kept as value: Level when none is kept, or one this build
@@ -285,21 +297,7 @@ func (s *Service) SetSortOrder(ctx context.Context, order SortOrder) (View, erro
 			fmt.Errorf("%w: %q", ErrUnknownOrder, order))
 	}
 
-	err := store.InTx(ctx, s.prefsDB, func(tx *sql.Tx) error {
-		p := s.prefs.WithTx(tx)
-
-		if err := p.Set(ctx, KeySortOrder, string(order)); err != nil {
-			return err
-		}
-
-		stored, _, err := p.Get(ctx, KeySortOrder)
-		if err == nil && SortOrder(stored) != order {
-			err = fmt.Errorf("%w: kept %q", ErrUnknownOrder, stored)
-		}
-
-		return err
-	})
-	if err != nil {
+	if err := s.keepChoice(ctx, KeySortOrder, string(order), ErrUnknownOrder); err != nil {
 		return View{}, fmt.Errorf("keep the Security tab's order: %w", err)
 	}
 
@@ -307,4 +305,23 @@ func (s *Service) SetSortOrder(ctx context.Context, order SortOrder) (View, erro
 	b, err := s.built(ctx)
 
 	return b.view, err
+}
+
+// keepChoice writes value under key, one of the tab's own choices, and reads it back in one
+// transaction on the Config's own pool, failing with unknown when it reads back otherwise.
+func (s *Service) keepChoice(ctx context.Context, key, value string, unknown error) error {
+	return store.InTx(ctx, s.prefsDB, func(tx *sql.Tx) error {
+		p := s.prefs.WithTx(tx)
+
+		if err := p.Set(ctx, key, value); err != nil {
+			return err
+		}
+
+		stored, _, err := p.Get(ctx, key)
+		if err == nil && stored != value {
+			err = fmt.Errorf("%w: kept %q", unknown, stored)
+		}
+
+		return err
+	})
 }

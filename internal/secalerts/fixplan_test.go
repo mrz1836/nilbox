@@ -104,6 +104,7 @@ func unitsRig(t *testing.T, gh *unitsGitHub, clones ...repo.Name) *rig {
 	r := newRig(t, clones...)
 	r.gitHub = gh
 	r.svc = r.serviceOver(testutil.DB(t))
+	byFix(t, r.svc)
 
 	return r
 }

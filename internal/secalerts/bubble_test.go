@@ -220,6 +220,7 @@ func newBubbleRig(t *testing.T, clones ...repo.Name) *bubbleRig {
 		Pool: testutil.DB(t), GitHub: r.gh, Repos: r.repos, Settings: r.settings,
 		Events: progressApart{rest: r.events, progress: &testutil.Events{}}, Logger: r.logs.Logger(),
 	})
+	byFix(t, r.svc)
 
 	return r
 }

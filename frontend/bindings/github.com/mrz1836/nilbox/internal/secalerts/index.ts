@@ -10,6 +10,7 @@ export {
     Capability,
     ChecksState,
     Kind,
+    Lens,
     List,
     PullState,
     Read,

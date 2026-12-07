@@ -168,6 +168,17 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		"secalerts.Service.SetSortOrder": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Security.SetSortOrder(ctx, secalerts.SortOrg)
 		},
+		"secalerts.Service.SetLens": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			// The view in each lens, the default one, by repository, kept after.
+			byFix, err := c.Security.SetLens(ctx, secalerts.LensFix)
+			if err != nil {
+				return nil, err
+			}
+
+			byRepo, err := c.Security.SetLens(ctx, secalerts.LensRepo)
+
+			return []secalerts.View{byFix, byRepo}, err
+		},
 		"secalerts.Service.Restore": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Security.Restore(ctx, []secalerts.Target{{Of: secalerts.TargetCard, Key: "dependabot:GHSA-aaaa-aaaa-aaaa"}})
 		},

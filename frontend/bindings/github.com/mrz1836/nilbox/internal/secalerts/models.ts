@@ -409,6 +409,32 @@ export const Kind = {
 } as const;
 
 /**
+ * Lens is what the Security tab's cards are of, one choice for every list (Open, Snoozed,
+ * and Dismissed), kept across launches: a repository, its fixes under it, or a fix, its
+ * repositories under it. Both read the same alerts, triage, and states.
+ */
+export type Lens = "repo" | "fix";
+
+/**
+ * The values of Lens, by the names of their Go constants.
+ */
+export const Lens = {
+    /**
+     * The lenses, in the order the tab's switch offers them.
+     *
+     * LensRepo is a card per repository (RepoCard), the fix units that clear its alerts
+     * grouped under it, a leaked secret among them. The default.
+     */
+    LensRepo: "repo",
+
+    /**
+     * LensFix is a card per fix (Card), a row per repository: a package's bump, a code
+     * scanning rule, or a leaked secret.
+     */
+    LensFix: "fix",
+} as const;
+
+/**
  * List is one of the reads the sweep makes of a repository's alerts: one for each kind, and
  * the generic secrets' apart from the default secret scanning list.
  */
@@ -1364,6 +1390,12 @@ export interface View {
      */
     "badge": number;
     "asking": number;
+
+    /**
+     * Lens is what the tab's cards are of, as the user last chose it (SetLens), the same for
+     * every list: LensRepo until they choose.
+     */
+    "lens": Lens;
 
     /**
      * Order is the order the tab shows its cards in, as the user last chose it

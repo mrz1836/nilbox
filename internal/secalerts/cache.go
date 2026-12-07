@@ -209,15 +209,15 @@ type baseSource struct {
 }
 
 // viewSource is what one view is built from, as read, before any of it is decoded:
-// baseSource, the triage, the pinned and muted repositories, the order as kept, and the
-// merges; the Routines the build reads Autopilot through, read under s.swap; and the key of
+// baseSource, the triage, the pinned and muted repositories, the order and the lens as kept,
+// and the merges; the Routines the build reads Autopilot through, read under s.swap; and the key of
 // all of it, but the Routines.
 type viewSource struct {
 	baseSource
 
 	triage   []queries.SecurityTriage
 	rules    reporules.Rules
-	order    string
+	prefs    viewPrefs
 	merges   []queries.SecurityMerge
 	routines Routines
 	key      string
@@ -229,7 +229,7 @@ func (v *viewSource) hash() string {
 	v.write(k)
 	k.triageRows(v.triage)
 	k.rules(v.rules)
-	k.str(v.order)
+	k.viewPrefs(v.prefs)
 	k.mergeRows(v.merges)
 
 	return k.sum()
@@ -355,7 +355,7 @@ func (s *Service) readViewSource(ctx context.Context, cfg securityprefs.Config) 
 		return nil, fmt.Errorf("read the merges seen: %w", err)
 	}
 
-	if v.order, err = s.keptOrder(ctx); err != nil {
+	if v.prefs, err = s.keptView(ctx); err != nil {
 		return nil, err
 	}
 
@@ -544,7 +544,7 @@ func (s *Service) newView(ctx context.Context, src *viewSource, sessions []Agent
 
 	items := p.facts.relatedItems(append(slices.Clone(p.alerts), radiusAlerts(p.radii)...))
 	p.facts.routines = s.readRoutines(ctx, src.routines, items)
-	order := orderOf(src.order)
+	order, lens := orderOf(src.prefs.Order), lensOf(src.prefs.Lens)
 
 	view, n, err := placeCards(ctx, p.alerts, placing{
 		caps: p.caps, triage: p.triage, rules: src.rules, now: now, facts: p.facts, radii: p.radii,
@@ -554,7 +554,7 @@ func (s *Service) newView(ctx context.Context, src *viewSource, sessions []Agent
 		return nil, err
 	}
 
-	view.Enabled, view.Order, view.Shown, view.Samples = true, order, showView(view, order), src.sample
+	view.Enabled, view.Lens, view.Order, view.Shown, view.Samples = true, lens, order, showView(view, order), src.sample
 
 	if view.Version, err = versionOf(view); err != nil {
 		return nil, err
@@ -572,8 +572,8 @@ func (s *Service) newView(ctx context.Context, src *viewSource, sessions []Agent
 // off, or one that couldn't read, returns it. The caller holds s.swap.
 func (s *Service) emptyBuild(enabled bool) *viewBuild {
 	view := View{
-		Enabled: enabled, Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Order: SortLevel, Shown: emptyShown(),
-		Samples: s.sample,
+		Enabled: enabled, Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Lens: LensRepo, Order: SortLevel,
+		Shown: emptyShown(), Samples: s.sample,
 	}
 	view.Version, _ = versionOf(view) // an empty view always encodes
 
