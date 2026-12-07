@@ -7,6 +7,7 @@ import (
 	"text/template/parse"
 	"unicode/utf8"
 
+	"github.com/mrz1836/nilbox/internal/fixlist"
 	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/textutil"
 )
@@ -201,22 +202,13 @@ func (u FixUnits) sanitized() FixUnits {
 	return out
 }
 
-// unitText is s, one of a unit's texts, as one plain line (sanitizeLine) with no HTML
-// comment's delimiter, so no package or file name can write a checklist's marker, cut to
+// unitText is s, one of a unit's texts, a repository's own words (a package, a rule, a
+// file), as one plain line (sanitizeLine) with nothing the checklist's reader takes as the
+// list's own (fixlist.Inert: no marker, no "for the author" after a dash, no box nor unit
+// tag), so no name can tick a line, leave it for the author, or end the list, cut to
 // maxUnitTextRunes.
 func unitText(s string) string {
-	s = sanitizeLine(s)
-
-	for {
-		cleaned := strings.ReplaceAll(strings.ReplaceAll(s, "<!--", ""), "-->", "")
-		if cleaned == s {
-			break
-		}
-
-		s = cleaned
-	}
-
-	return textutil.Clip(s, maxUnitTextRunes)
+	return textutil.Clip(fixlist.Inert(sanitizeLine(s)), maxUnitTextRunes)
 }
 
 // unitTexts are texts, each unitText, in order; nil for none.

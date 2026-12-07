@@ -51,6 +51,10 @@ the GitHub writes share one spelling of each marker, each an HTML comment GitHub
   lines of their own (`decodeAmendments`); `Amended` reports some, and
   `Writes` a list the app writes a section for, one with an issue to fix (`ToFix`) or a line to
   add. `List.Text` writes the list as markdown without its marker, for a person to paste.
+- `Inert` makes text the app writes into a list it hands an agent (a batch's checklist names a
+  repository's packages, rules, and files) read as nothing of the list's own: no marker nor HTML
+  comment's delimiter, "for the author" quoted so no dash before it leaves an issue for the
+  author, and a box or a unit's tag (`[x]`, `[U3]`) written in parentheses.
 - `Clean` makes an issue's text safe for a description: cut first, so no cut opens a code span; no
   marker and no comment, even inside a code span, removed until nothing more goes, so no removal
   can join the text around it into one; outside code spans, tags removed the same way and every
