@@ -110,7 +110,9 @@ How the app behaves on your Mac, feature by feature, grouped as the README's Fea
 
 | Page                                                 | What's in it                                                                                  |
 |------------------------------------------------------|-----------------------------------------------------------------------------------------------|
-| [Security alerts](guide/security-alerts.md)          | The Security tab (Labs): what it reads and how often, the cards and rows, the blast radius, sorting, the filter, triage, the chip, banners, Fix…, a leaked secret, when an alert clears, and what it never does |
+| [Security alerts](guide/security-alerts.md)          | The Security tab (Labs): what it reads and how often, the two views, what a fix is, the posture strip, the blast radius, Fix…, a leaked secret, when an alert clears, sorting, the filter, triage, the chip, banners, what it never does, and what it doesn't do yet |
+| [Security alerts by repository](guide/security-by-repository.md) | A repository's card and its fixes, its Fix dialog and passes, following a session's checklist, and select mode's bulk bar |
+| [Security alerts by fix](guide/security-by-fix.md)   | A card per fix across repositories: its parts, its rows and their states, and the Fix dialog that launches one session per repository |
 
 ### Your clones
 
@@ -304,7 +306,7 @@ before changing it.
 | [`frontend`](architecture/frontend/README.md)        | The React + TypeScript + Vite + Tailwind window: the build and its checks, shared hooks, both sheets, and the pages |
 | [The inbox cards](architecture/frontend/inbox-cards.md) | `ItemRow` and the card's parts, its settings, and the party at inbox nil                   |
 | [The Scripts tab's pages](architecture/frontend/scripts-pages.md) | The Release page's rows and the Deps page                                         |
-| [The Security tab](architecture/frontend/security-tab.md) | The Security tab's cards, rows, order, filter, and settings, and the chip on related pull requests |
+| [The Security tab](architecture/frontend/security-tab.md) | The Security tab's two lenses, its cards by repository and by fix, rows, order, filter, notices, How to read, and settings, and the chip on related pull requests |
 | [The Security tab's posture strip](architecture/frontend/security-posture-strip.md) | Its severity tiles, switches, and facts, what they count in either lens, how they write the filter, and the 30-day trend |
 | [The Security tab's Fix dialogs](architecture/frontend/security-tab-fix.md) | The Fix dialog by fix and its batch path, a repository's Fix dialog that never scrolls as a whole, and the launch queue they share |
 | [Following a batch on the Security tab](architecture/frontend/security-following.md) | A repository's card and a row by fix from a batch's launch until GitHub closes what it fixed: the live pill and its ticks, what came back and why, and the next pass |

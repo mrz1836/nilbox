@@ -320,6 +320,51 @@ export const securityParts: readonly GuidePart[] = [
   },
 ]
 
+// tabGuide says the tab's own parts beside a card, a sentence each: its two views, what a
+// fix is, the strip, a repository's Fix dialog and its passes, following a session, and
+// select mode.
+const tabGuide: readonly { term: string; text: string }[] = [
+  {
+    term: 'Repositories or Fixes',
+    text: 'The switch over the list shows a card per repository, its fixes under it (to start with, and kept), or a card per fix across repositories, as the sample below. A link from elsewhere shows its card’s view for that visit alone.',
+  },
+  {
+    term: 'A fix',
+    text: 'What clears alerts together: a Dependabot bump of a package in one manifest, a code scanning rule wherever it points, a leaked secret alone, or a row your clones raise with no alert on GitHub.',
+  },
+  {
+    term: 'The strip',
+    text: 'Severity tiles, Runtime only, and each kind write the filter you could type (severity:critical,high, -is:dev, kind:). Beside them, where you stand, the oldest critical, and the last 30 days, opened and closed on every repository.',
+  },
+  {
+    term: '✦ Fix N in one session…',
+    text: 'A repository’s fixes in one session, one worktree, and one pull request: pick a scope; past 10, take the 10 worst or split into passes, the next offered once the last pass’s pull request merges. 50 at most.',
+  },
+  {
+    term: 'Following it',
+    text: 'The card follows the session: its ticks (“3 of 7”), an approval it waits for, its pull request, what it couldn’t fix back to do with the agent’s reason, then the merge until GitHub closes the alerts.',
+  },
+  {
+    term: 'Select',
+    text: 'By repository, tick repositories and fixes, then fix them in a session each, snooze them, or dismiss them together.',
+  },
+]
+
+// TabGuide is the tab's guide over the sample card (tabGuide), each part's name and its
+// sentence.
+function TabGuide() {
+  return (
+    <dl className="grid grid-cols-1 gap-x-4.5 gap-y-2.5 text-xs text-muted @3xl:grid-cols-3">
+      {tabGuide.map((g) => (
+        <div key={g.term}>
+          <dt className="font-semibold text-text">{g.term}</dt>
+          <dd>{g.text}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 // severityKey is each severity's shield, as a card shows it where an inbox card shows its
 // author, with its word.
 const severityKey: readonly SecurityCard['severity'][] = ['critical', 'high', 'medium', 'low']
@@ -352,18 +397,18 @@ function Key() {
         <li>
           Snooze and Dismiss stay on this Mac: GitHub never hears, and an alert leaves only once GitHub closes it.
         </li>
-        <li>Low alerts, and those only on development dependencies, show but never count in the badge.</li>
-        <li>Leaked secrets come first in every order.</li>
+        <li>Low alerts, and those only on development dependencies, count on the badge but never mark it.</li>
+        <li>By fix, leaked secrets come first in every order.</li>
       </KeyGroup>
     </div>
   )
 }
 
 // SecurityGuideDialog is How to read the Security tab, in the inbox's guide dialog
-// (GuideDialog), laid out as its How to read a card is: the real card, drawn from a fixed
-// sample (guideCard) in an inert frame, its parts numbered by the guide's markers
-// (GuideSample), then the legend of what each says (GuideLegend), then the key. Render it
-// only while it is open.
+// (GuideDialog): first the tab's own parts (TabGuide), then, laid out as its How to read a
+// card is, the real card by fix, drawn from a fixed sample (guideCard) in an inert frame, its
+// parts numbered by the guide's markers (GuideSample), then the legend of what each says
+// (GuideLegend), then the key. Render it only while it is open.
 export function SecurityGuideDialog({
   agents,
   fixName,
@@ -379,6 +424,7 @@ export function SecurityGuideDialog({
   return (
     <GuideDialog title="How to read the Security tab" onClose={onClose}>
       <div className="@container flex flex-col gap-4.5">
+        <TabGuide />
         <GuideSample parts={securityParts} markers>
           <div inert data-testid="security-guide-sample" className={guideFrameClass}>
             <ul className="@container">

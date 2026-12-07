@@ -1,16 +1,18 @@
 # Security alerts
 
-[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/secalerts`](../architecture/secalerts/README.md), [The blast radius](../architecture/secalerts/blast-radius.md), [What can't be read, and hiding it](../architecture/secalerts/warnings.md), [The Security tab (frontend)](../architecture/frontend/security-tab.md), [`internal/launcher`](../architecture/launcher.md) · See also: [Prompts](prompts.md), [Performance](../performance/security-tab.md#the-security-tabs-sweep)
+[Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/secalerts`](../architecture/secalerts/README.md), [The blast radius](../architecture/secalerts/blast-radius.md), [What can't be read, and hiding it](../architecture/secalerts/warnings.md), [The Security tab (frontend)](../architecture/frontend/security-tab.md), [Its posture strip](../architecture/frontend/security-posture-strip.md), [`internal/launcher`](../architecture/launcher.md) · See also: [Security alerts by repository](security-by-repository.md), [Security alerts by fix](security-by-fix.md), [Prompts](prompts.md), [Performance](../performance/security-tab.md#the-security-tabs-sweep)
 
 The **Security** tab, marked **Beta**, reads every open Dependabot, code scanning, and secret
-scanning alert on the repositories you clone and pin, groups them by what fixes them (a
-package's six advisories across ten repositories are one card, one bump, not sixty), shows on
-each repository what is
-already happening about it (Dependabot's pull request, an agent session, your fix's pull
-request, a merge waiting for GitHub), and launches Claude Code or Codex on the repositories you
-tick, each in a fresh worktree of its own, each opening its own pull request. An alert leaves
-the tab on its own once GitHub closes it. The tab only reads: it never writes to an alert on
-GitHub, never merges, and never holds a secret.
+scanning alert on the repositories you clone and pin, and turns them into the fixes that clear
+them: one bump of a package in a manifest clears all six of its advisories there. It shows them
+[by repository](security-by-repository.md), each repository's fixes under it, or [by
+fix](security-by-fix.md), a package's six advisories across ten repositories one card, one bump,
+not sixty. It shows what is already happening about each (Dependabot's pull request, an agent
+session, your fix's pull request, a merge waiting for GitHub), and launches Claude Code or Codex:
+one session for a repository's fixes, or one for each repository you tick, each in a fresh
+worktree of its own, each opening its own pull request. An alert leaves the tab on its own once
+GitHub closes it. The tab only reads: it never writes to an alert on GitHub, never merges, and
+never holds a secret.
 
 ## Turning it on
 
@@ -29,7 +31,7 @@ new scope: on the repositories it was measured on, the `repo` scope your token a
 every list. Should GitHub ever refuse a list for want of a scope, the tab says which, leaves that
 list unread on the repositories it was refused on, and shows the command that grants a scope
 GitHub takes it with (`gh auth refresh -s security_events`, say), as the inbox offers
-`read:project`. Turning it on also adds the three [prompts for security
+`read:project`. Turning it on also adds the four [prompts for security
 alerts](#prompts-for-security-alerts) to your library, and its rows to **Settings →
 Notifications** and **Settings → Launching**.
 
@@ -84,7 +86,7 @@ for want of a scope is asked again only on **Check now**, which asks about every
 No REST read goes out while the REST budget is down to its last hundredth: the header then says
 **REST reads wait for the budget**, and until when.
 
-**One card at a time:** a card's **Refresh** (the ↻ beside **Show details** while the pointer is
+**One card at a time:** a card by fix's **Refresh** (the ↻ beside **Show details** while the pointer is
 on it, or **Refresh from GitHub** under its ⋯ → **Alert actions**) reads that card's alerts again
 now, on its repositories alone, without waiting for the next sweep or checking every repository:
 one Dependabot query for a Dependabot card, a code scanning read per repository for a code
@@ -128,16 +130,23 @@ thin bar (*Reading code scanning and secret scanning · 41 of 120 repositories*)
 run, counted every second, then the repository read the longest, or, once a read takes more than
 10 seconds, which one is slow (*acme-org/api is slow*), and how many reads failed so far (*2
 reads failed*, each named with GitHub's words in its tooltip). A timed sweep shows the same, and
-a window opened mid-sweep picks it up where it stands. **?** opens a sample card with its parts
-numbered, as the inbox's How to read a card numbers its own, the legend of each, and the key to
-its colors and marks. The list is framed as an inbox list: its tabs, **Open**, **Snoozed** (a
-clock), and **Dismissed**, each counting its cards (*3 of 8* while the filter narrows them), and,
-at the right, the order: **Level**, **Recent**, **Repo**, or **Org**.
+a window opened mid-sweep picks it up where it stands. **?** opens a few lines on the views,
+fixes, the strip, the Fix dialog, following a fix, and select mode, then a sample card by fix
+with its parts numbered, as the inbox's How to read a card numbers its own, the legend of each,
+and the key to its colors and marks.
+
+Under the header, [the strip](#where-you-stand) says where the open alerts stand. The list under
+it is framed as an inbox list: at its left the view, **Repositories** or **Fixes**
+([below](#repositories-and-fixes)); its tabs, **Open**, **Snoozed** (a clock), and
+**Dismissed**, each counting its cards in the view shown (*3 of 8* while the filter narrows
+them); and, at the right, **Select** while it shows Open by repository ([select
+mode](security-by-repository.md#select-mode)), then the order: **Level**, **Recent**, **A–Z**
+(**Repo** by fix), or **Org** ([Sorting](#sorting)).
 
 The tab's **badge** counts its open cards, the number the **Open** list shows, so a tab with
 cards in it always says so: *4 open cards*. A snoozed or dismissed card isn't counted. An amber
 dot on the badge marks the cards that still ask something of you, its tooltip *4 open cards · 1
-needs you*: a card whose every repository is being handled stops asking, and a low-severity
+needs you*: a card stops asking once everything on it is being handled, and a low-severity
 alert or one on a development dependency never asks. The badge adds nothing to the menu bar
 icon's number, which stays the inbox's, and no alert keeps you from [inbox nil](inbox-nil.md):
 alerts matter, but many aren't for today.
@@ -147,151 +156,74 @@ can read and what you set aside (*1 snoozed, 10 dismissed on this Mac.*), or, wh
 repository can't be read or its secret scanning is its admins' alone, **Nothing open that the
 sweep could read.** The toolbar's filter works as the inbox's (⌘F, or **/**): when it matches
 nothing anywhere the inbox's **No items match** says so with **Clear filter**, and a list with
-no match points to the ones that hold some (*1 in Snoozed*). A click on a row's repository
-filters by it, as on an inbox card.
+no match points to the ones that hold some (*1 in Snoozed*). By fix, a click on a row's
+repository filters by it, as on an inbox card.
 
-## The cards
+## Repositories and Fixes
 
-Alerts are grouped by what fixes them:
+The switch at the list's left shows the alerts one of two ways, and keeps your choice across
+launches, on this Mac (a narrow window shows its icons alone):
 
-- **Dependabot, one card per package:** every advisory of one package (of one ecosystem: lodash
-  in npm and a pip package of the same name are two cards) on every repository, one bump. Its
-  title is the package and the version that clears every advisory of it (*lodash → 4.17.21*, *→
-  at least 1.2.0 and 1.0.post1* where versions don't compare, or *no fixed version yet*); its
-  line its ecosystem and what it holds (*npm · 6 advisories · 1 with no fix yet · 24 alerts*);
-  a filter that keeps some of its rows bumps to what those need. A pull request or a fix covers
-  a repository's row only once it clears every alert there; one that clears some is listed in
-  its drawer while the row stays to do. Its 🛡 chip its one
-  advisory's GHSA ID, or how many it holds (*6 advisories · critical*), which opens the worst
-  advisory on GitHub. Each repository's row holds every manifest there, and **Show details**
-  lists each advisory: its GHSA ID (which opens it on GitHub), its severity, its summary and the
-  version that fixes it, and how many alerts it raised. Each alert in a row's drawer names its
-  advisory. Snoozes, dismissals, and links from before a card was a package moved to its
-  package's card: nothing you set aside comes back, what was showing still shows, and a
-  notification from then still opens it.
-- **Code scanning, one card per tool and rule:** the rule's name, its tool and ID (on its 🛡
-  chip, which opens its alert on GitHub, with the rule's help), and, on a card of one
-  repository, the file and line the alert is at (*internal/auth/session.go:88*).
-- **Secret scanning, one card per alert, always first:** the secret's type, and where GitHub
-  first found it (*config/app.yml:12*, *and more places* when it found it elsewhere too). A
-  leaked secret counts as critical.
+- **Repositories**, to start with: a card per repository, the fixes that clear its alerts under
+  it, worst first, so you can clean a repository up in one session ([Security alerts by
+  repository](security-by-repository.md)).
+- **Fixes**: a card per fix across repositories, a package's bump, a code scanning rule, or a
+  leaked secret, with a row for each repository it is needed on ([Security alerts by
+  fix](security-by-fix.md)).
 
-A card is an inbox card, built of the same parts:
+Snoozed and Dismissed work in both, and the filter keeps the same alerts in both. A card asked
+for from elsewhere (the menu bar, a banner, a pull request's chip, which each name a card by
+fix) shows in its own view for that visit alone, never changing the one you chose; **Also in**
+on a repository's fix switches to Fixes as your choice.
 
-- **The edge,** for whose move it is: the accent while a repository is yours to do, blue while
-  an agent is on it, grey while it waits on GitHub or a review. A shield in the severity's color
-  stands where an inbox card shows its author.
-- **The title:** a click unfolds every repository's row, and a second folds them again; ⌘-click,
-  or the ↗ beside it while you point at the card, opens it on GitHub. A click on the card's empty
-  space shows its details too, every repository's drawer, as on an inbox card.
-- **The line under it,** as an inbox card's: where it stands first, in the edge's color (**To
-  do**, or on a card of many repositories *2 to do*), then what fixes it, said once, with, on a
-  card of more than one repository, the other states counted, and how long ago its newest alert
-  was raised: *2 to do · golang.org/x/net · fixed in 0.31.0 · 10 repositories: 3 fixing, 1 PR
-  open, 2 Dependabot PRs · 2h*. Then its chips: the 🛡 chip a related pull request carries in
-  your inbox (*GHSA-xxxx · high*, *CodeQL go/xss · medium*, *Leaked secret · critical*), which
-  opens it on GitHub; **Development only** when every alert of it is on a dependency needed only
-  to develop; and for a secret whether its provider says it still works (**Active**,
-  **Inactive**, or **Validity unknown**) and where it went (**Leaked publicly**, **In other
-  repositories**, **Push protection bypassed**), two at most, then *+2*.
-- **The track,** the inbox card's, where the fixes stand in three steps: the fix (an agent on
-  it), its pull request, and the merge GitHub closes the alert after. Each step means what the
-  inbox's key says: a tick is fine, a cross failing checks, a pulsing dot running (an agent at
-  work, or checks running), a clock waiting for your approval, a dashed ring waiting (a pull
-  request whose checks haven't said, a merge GitHub hasn't closed the alert after), and a dotted
-  ring nothing yet. Its pull request's step is the one your move opens, the others counted:
-  point at a step for what it says, *Its pull request: #77 · checks running, and 1 more: #12 ·
-  checks failing*.
-- **Your move,** in an inbox card's short words, in the edge's color while it is yours, filled as
-  you point at the card: **Resolve** (on GitHub) for a secret whose fix merged; the pull request
-  once one is open, your fix's first, as soon as it is known, even while its session still works:
-  **Open #215** opens it in the review sheet while your inbox holds it, and **Open #2** opens it
-  on GitHub otherwise (Dependabot's pull requests come to your inbox only when they ask for your
-  review); or **Open** (on GitHub). Its tooltip says where it opens. In **Snoozed** and
-  **Dismissed**, **Unsnooze** or **Restore**, as an inbox card's.
-- **The agent's move,** beside it, as an inbox card's **✦ Work on it** is: **✦ Fix…**, named for
-  the prompt the fix starts with (**✦ Fix security alert**, or the prompt you made the kind's
-  default in Prompts) as an inbox card's is named for its prompt, and its ▾,
-  which both open the Fix dialog ([below](#fix)), its launch options (the prompt, the agent, the
-  model, and the rest) as an inbox card's ▾ opens its own. It opens on the first repository to
-  do, else on one the dialog lets you tick, unticked, such as one still waiting after a day or a
-  clone that may already be fixed. It is off, and says why, while every repository has an agent
-  or a pull request on it, or waits on GitHub. Once a
-  fix's session starts, the same place shows it as an inbox card does, in the same colors:
-  **Claude working · 4m** (click it, or press Enter on it, for the session's panel, with **Show in
-  terminal**, **Show in Finder**, and the rest), **needs approval**, **Claude's done** once its
-  turn is done (which shows its terminal), and **Findings** once it ended (which opens the panel,
-  with what it last said).
-- **Snooze, Dismiss, and more,** as on an inbox card: point at the card (or move the keyboard's
-  focus into it) and its track gives way to the inbox's quiet controls: **Show details** (every
-  repository's drawer), the **Snooze** split button (**3d** in one click, its ▾ for the other
-  lengths and Snooze settings), **Dismiss**, and **⋯**: **Open on GitHub**, **Copy link**, and
-  **Alert actions**, as an inbox card's ⋯ gathers its Inbox actions: **Pin or mute repository**
-  (its repository's, or its org's; on a card of many, each repository's), **Snooze**, and
-  **Dismiss**, or **Unsnooze** or **Restore** once set aside. In the Level and Recent orders they
-  set the whole card aside, on every repository.
+## What a fix is
 
-Low-severity alerts and those on development dependencies show like the rest and count on the
-badge, but never mark it, join the menu bar, or raise a banner. In the Level order, low is the
-last level, and a card only on development dependencies comes after the rest of its level.
+Both views count fixes, the changes that clear alerts, not alerts alone:
 
-## The rows
+- **A Dependabot bump:** one package in one manifest, to the highest version its advisories'
+  fixes name: lodash in `web/package.json` → 4.17.21 clears its six advisories there, and lodash
+  in `tools/package.json` is another fix. Where the versions don't compare, it bumps to *at least*
+  each; where no advisory names a patched version, it says *No fix released yet*, and no session
+  of many fixes takes it.
+- **A code scanning rule:** one rule of one tool on one repository, wherever it points (*14
+  places in 6 files*).
+- **A leaked secret:** alone, always: revoked first, then fixed in a session of its own.
+- **Raised by the clones:** a row your clones raise with no alert on GitHub
+  ([below](#other-clones-that-require-it)) is a fix of its own, labelled so, counted as a fix but
+  never as an alert.
 
-Under each card, one row per repository, on the card's own columns, so its moves and session line
-up with the card's: its state (on a card of more than one repository; a card of one says it on
-its line), the repository (a pin when you pinned it; under a repository's heading in the Repo
-order it isn't named again, and under an owner's in the Org order, only by its name), **Not
-cloned** with **Clone it** for a pinned repository you haven't cloned, **No alert** on a row the
-clones alone raise ([below](#other-clones-that-require-it)) while its state says something else
-(a fix running there, say), what is happening there in a few words, **Can't be read** and **Still
-waiting after a day** when they apply, its severity when it isn't the card's, its newest alert's
-age (*3h*), **Fix checks on #12** where it applies, and, on a card of more than one repository,
-its session's tag, unless it is the session the card's pill shows already, and, on a row to do
-(**To do** or **Dependabot couldn't**) alone, its own **✦ Fix…** (this repository first): a row
-with something already happening about it, a bump or a pull request among them, invites no second
-fix. A card of one repository, as every card of the Repo and Org orders is, has its own **Fix…**
-and tag alone. A click anywhere on the row (but on a button in it, or after a drag across its
-text) unfolds its drawer; from the keyboard, the chevron does, with **→** and **←** to unfold and
-fold and **↑** and **↓** to move between rows.
+A package bumped on four repositories is four fixes, and one card by fix.
 
-The first thing that applies sets the row's state; the drawer lists every one that applies:
+## Where you stand
 
-| State | What it means | What the row says |
-|---|---|---|
-| **Fixing** | An agent session a Fix… started is at work in its own worktree, or waits for your approval or answer (once it is idle or ended, the row reads its pull request, the session's tag beside it) | Its pull request with its checks and review once it opened one, *#215 · checks running · review required*, its session's tag beside it |
-| **Agent on its PR** | A session you started runs on a related pull request in your inbox | *#12* |
-| **Autopilot** | An [Autopilot](autopilot/README.md) routine is on a related pull request | *⚡ Fix Dependabot security failures*, what it does next, and *on #12* |
-| **PR open** | Your fix's pull request is open | *#123 · checks passing · approved* |
-| **Dependabot PR** | Dependabot's own pull request is open | *#27 · checks passing*, *failing*, or *running*, and *auto-merge pending* when an auto-merge bot approved it; its drawer says it comes to your inbox only when it asks for your review |
-| **Bumped** | Another pull request in your inbox bumps the package to the fixed version or past it | *#45 to 0.31.0* |
-| **Waiting for GitHub** | A related pull request merged, Dependabot's included, and GitHub hasn't closed the alert yet | *#2 merged*, never **To do** with **Fix…**; its drawer says GitHub closes it on its own (code scanning: at its next analysis), and after a day, **Still waiting after a day** (a row the clones alone raise: **Waiting for your clone**, until it fetches the merge) |
-| **Resolve on GitHub** | A secret's fix merged: a secret never closes on a merge | *#123 merged*, with **Resolve on GitHub** in its drawer |
-| **Fixed on GitHub** | GitHub closed the alert here, but your clone still requires a version it covers | *Your clone is behind* ([below](#other-clones-that-require-it)) |
-| **Clone behind GitHub** | No alert here, and your clone, behind GitHub, may already be fixed | *GitHub shows no alert, so it may already be fixed* ([below](#other-clones-that-require-it)) |
-| **Dependabot couldn't** | Dependabot said why it couldn't open a pull request | Its own words, such as why the update isn't possible within the module's constraints |
-| **Snoozed**, **Dismissed** | You set it aside on this Mac | *On this Mac, until* when, or that GitHub still has it open |
-| **To do** | Nothing above | Where the alert is, *go.mod requires 0.30.0* (an exact version without GitHub's =, a range as GitHub writes it) or a file and line; nothing for a leaked secret, whose card's line says where; and for a row the clones alone raise, why GitHub shows no alert there, as **No alert yet, but the clone requires 0.30.0** |
+While something is open, a strip over the list says where your open alerts stand, the same in
+either view. Its tiles and switches filter the list by writing the toolbar's filter, as typing
+does, and show pressed while the filter has them ([Filtering](filtering.md#the-security-tabs-tiles-and-switches)):
 
-**The drawer** is the Worktrees view's: on top, a band says the row's state in its words, amber
-while it asks something of you; then, side by side, what else is happening there (a link to each
-pull request, once: **Review** in the review sheet while your inbox holds it, else **Open on
-GitHub**, never the one the card's own move opens), its **Alerts**, and **About** it (its clone's
-**Path**, with **Copy**, as the Worktrees view shows a path, **Not cloned** and where **Clone
-it** makes the clone: your clone root, `~/projects` to start with, with `gh repo clone`, on your
-click alone, as a sweep never clones; that its secret scanning is shown to admins alone; that
-GitHub counts more open than it listed); what GitHub didn't list on the last read; and its
-actions in words: the state's pull request (**Review #12**, or **Open #12 on GitHub**) unless
-something above links it already, **Resolve on GitHub** for a secret whose fix merged, and
-**Clone it**. Each alert gives its number, severity, where it is, when GitHub raised it, what the
-tool said, and for a secret its validity, where it leaked, and its steps (revoke it at its
-provider, remove it from the code without rewriting history, resolve the alert on GitHub), with
-the inbox's **Snooze** split button and **Dismiss**, or **Unsnooze** or **Restore**, for that
-alert alone, and **↗** to open it on GitHub.
+- **Open alerts by severity:** a tile each for **Critical**, **High**, **Medium**, and **Low**,
+  with its open alerts and how many fixes hold one (*in 3 fixes*). A leaked secret counts as
+  critical, as the critical tile's * says, since GitHub gives a secret no severity. Pressing
+  **Critical**, then **High**, writes `severity:critical,high`, pressing one again takes it out,
+  and typing it presses them. A tile counts under every part of the filter but `severity:`, so it
+  never reads 0 just for being off.
+- **Runtime only** writes `-is:dev`, leaving out what only development dependencies hold (code
+  scanning and secrets stay). The kind chips, **Dependabot**, **Code scanning**, and **Secrets**,
+  each with its alerts, write `kind:`.
+- **Where you stand:** *202 alerts · 53 fixes clear them*; what is being handled (*Being handled:
+  7 fixing in a session · 1 pull request open*, their alerts still counted, since handled isn't
+  closed); the oldest critical alert's age, its fix, and its repository (*Oldest critical: 58d
+  (handlebars in example-web)*); and *In 7 repositories · 35 cards by fix*.
+- **Last 30 days:** two running totals, opened and closed, with a day and the totals to then
+  under the pointer. It reads every repository the sweep reads, whatever the filter shows, as
+  its tooltip says. An alert counts as opened on the day GitHub raised it, and as closed on the
+  day the app saw it close, and the line says *closed*, never *fixed*: the app reads only open
+  alerts, so one fixed and one dismissed on GitHub look the same.
 
 ## Other clones that require it
 
-An advisory lands on the repositories GitHub raises it on. A Go package's card also checks your
-other clones for each of its advisories, from their own git alone, asking GitHub only for each
+An advisory lands on the repositories GitHub raises it on. A Go package's card by fix ([its
+rows](security-by-fix.md#the-rows)) also checks your other clones for each of its advisories,
+from their own git alone, asking GitHub only for each
 advisory's full list of affected versions, once (and again on **Check now**): a clone whose
 `go.mod`, at origin's default branch as the clone last fetched it, requires the module at a
 version an advisory covers gets a row of its own though GitHub shows no alert there, one row
@@ -317,82 +249,35 @@ rows, the card says how many clones without an alert it checked, and which it le
 repositories with no clone, archived ones, and those whose clone or Dependabot alerts couldn't
 be read whole, which are never taken for clean. A fix of such a row says plainly that GitHub
 shows no alert there and links the advisory; once its pull request merged, the row reads
-*#41 merged* and **It clears once your clone has fetched it**.
+*#41 merged* and **It clears once your clone has fetched it**. By repository, each such row is a
+fix of its own on its repository's card, *raised by the clones*.
 
 ## Fix…
 
-**✦ Fix…** (or a prompt from its ▾, or a row's own **Fix…**) opens one dialog, **Fix the alert**,
-in two parts.
+Each **✦ Fix…** opens a dialog of its own, and every fix launches as a repository's launch
+does: Claude Code or Codex in a new worktree off the repository's freshly fetched default branch
+(or its [base branch](launch-defaults.md#a-repositorys-base-branch)), opening its own pull
+request, your clones untouched, a repository not cloned cloned first.
 
-**The repositories**, a row each with its box, its state, what is happening there, and its
-version (*go.mod requires 0.30.0*), and a count, as *3 of 5 ticked · 2 repositories already
-being handled*. Ticked to start: the rows to do and those Dependabot couldn't fix, and the
-repository whose own **Fix…** opened the dialog (from the card's **✦ Fix…**, its first to do,
-else the first that can be fixed again; from its ▾, with the prompt chosen). Never ticked, each saying why: a row an agent or a routine is on now, one with
-Dependabot's pull request open, one whose merge GitHub is still closing the alert after, a
-secret to resolve on GitHub, and a clone behind an alert GitHub closed. Unticked, but yours to tick, each saying why: a row you snoozed or dismissed, one whose
-fix's pull request is open, one another pull request bumps, one still waiting a day after its
-merge, and one whose clone is behind GitHub and may already be fixed. A repository that can't
-launch (archived, or where you can only read) says so. One **Not cloned** is ticked like any
-other and *clones into ~/projects first*. Untick down to the ones you want now; the rest stay to
-do. With a prompt for many alerts, as **Fix repo alerts**, offered first, each repository's
-session takes every alert of its row, in every manifest, as one checklist, so one session clears
-the whole bump there; a row already under way or set aside then waits, until you choose a prompt
-for one alert. With one of those, each launch names one alert, which its prompt is filled in
-from: on a package's card of several advisories, the alert whose advisory's fix is the highest
-version, so the bump the prompt asks for clears every advisory of it a version fixes there.
+- **By repository,** a card's **✦ Fix 23 in one session…** opens **Fix acme-org/example-api**:
+  the fixes you tick there in one session, one worktree, and one pull request, or, when there
+  are many, in passes of 10, the card following the session's checklist ([Fixing a
+  repository](security-by-repository.md#fixing-a-repository)). In select mode, **✦ Fix, one
+  session each…** does the same for each repository ticked.
+- **By fix,** a card's **✦ Fix…** opens **Fix the alert**: one session for each repository you
+  tick, each taking its whole bump there with a prompt for many alerts ([Fix the
+  alert](security-by-fix.md#fix-the-alert)).
+- **A leaked secret** is fixed alone ([below](#a-leaked-secret)).
 
-**The launch options**, the Upgrade dialog's from [Deps](deps.md): the prompt, from your
-[prompts for security alerts](#prompts-for-security-alerts) that cover the card's kind, those for
-many alerts first, then its kind's default; and the agent, model, effort, plan mode, and Codex's Fast mode, which apply
-to every ticked repository on top of its own [launch defaults](launch-defaults.md), as the
-launch menu's choices do. **The profile is never chosen here:** each repository launches on its
-own, its org's profile above all, so a work account's repositories never launch on another's,
-and the dialog sums them up, as *2 on your default profile, 1 on acme-org's work profile*. When
-the ticked repositories launch different agents (*2 in Claude, 1 in Codex*), no agent shows
-chosen, and the model and effort stay off until you choose one, which then applies to them all.
-Each repository runs in a new worktree of its own, `sec-<what fixes it>-<date>` (such as
-`sec-net-20261128`), off its freshly fetched default branch, or its
-[base branch](launch-defaults.md#a-repositorys-base-branch) when its launch defaults set one, and
-opens its own pull request against that branch; your clones aren't touched. Whether a clone is
-current, and the blast radius, still go by GitHub's default branch, where the alerts are. **Preview** shows exactly what the first ticked repository with a
-clone would run. Settings for security fixes alone (a model, an effort, plan mode) go on the
-prompt's own [launch settings](prompts.md#launch-settings).
-
-**Open 3 in Claude** (or **Open 3**, across agents) launches the ticked repositories one after
-another, each through its own clone's lock once the one before it is done: one not cloned is
-cloned first, then each gets its own worktree, terminal tab, and session, and nothing is shared
-between them, so no session reaches into another repository's folder. Each row says how its
-launch went: **Waiting its turn…**, **Cloning acme-org/example-repo…**, **Starting…**, **Started
-in** its worktree, a refusal in words (a clone busy with a release says so, and the others still
-start), or **Held: a session is already running where it would start**, with **Start beside
-it…**. Every fix is recorded as its session
-starts, so its row follows it from then on, whatever the dialog does. When every one started
-with nothing to say, the dialog closes; otherwise **Done** closes it, and the rows that didn't
-start can be ticked and opened again.
-
-Closing it while launches run (**Cancel**, Escape) stops them after the one under way, as the
-dialog says; the rest stay to do, and a toast sums up what happened (*Fix stopped when its
-dialog closed: 1 started, 2 not started.*).
-
-From then on, the row follows the fix: **Fixing** while its session is at work or waits for you,
-with its pull request beside it once it opened one (and the card's next move opens it); **PR open** once the session is idle or
-ended (with the pull request's checks and review, the session's tag still beside it);
-**Waiting for GitHub** from the merge; and gone once GitHub closes the alert. When a session stops with no
-pull request known, the app reads that repository once at once (about a point) to find the one it
-just opened. A session that ended without a pull request, or a pull request closed unmerged,
-leaves the row to do again. The pull request comes back through your inbox's
-**Yours**, where you review and merge it as any other, and where it carries its chip.
-
-**Fix checks on #12** shows on a row whose Dependabot pull request's checks fail, while your
-inbox holds it: it is the inbox's own **Fix checks** on that pull request, the item's launch
-with its situation's prompt, never a repository's.
+Every fix is recorded as its session starts, so the card follows it from then on, whatever the
+dialog does. The pull request comes back through your inbox's **Yours**, where you review and
+merge it as any other, and where it carries its chip.
 
 ## A leaked secret
 
-A leaked secret is fixed one repository at a time, never in a batch. Its card's **Fix…** opens
-**Fix the leaked secret** on its one repository, with the **Remove leaked secret** prompt to
-start, and asks first:
+A leaked secret is fixed one repository at a time, never with other fixes. Its card's **Fix…**
+(by repository, its line's **Fix alone…**) opens **Fix the leaked secret** on its one
+repository, with the **Remove leaked secret** prompt to start, and asks first:
 
 - **It says plainly** that *The agent reads the file that holds the secret, so Anthropic will
   see it. Revoke it first.* (OpenAI for Codex).
@@ -428,35 +313,40 @@ the whole list, so one it couldn't read in full keeps its alerts until a read th
 
 ## Sorting
 
-The toggle at the right of the header orders every list, Snoozed and Dismissed included, and
-keeps your choice across launches (on this Mac: a [backup](backing-up.md) doesn't hold it).
-Leaked secrets stay first in every order.
+The toggle at the right of the header orders every list, Snoozed and Dismissed included, in
+either view, and keeps your choice across launches (on this Mac: a [backup](backing-up.md)
+doesn't hold it). By fix, leaked secrets stay first in every order; by repository, a leaked
+secret stays on its repository's card, which it makes critical.
 
-- **Level** (to start with): critical, high, medium, then low; within a level, the cards with
-  more repositories to do first, then the newest, and the cards only on development
-  dependencies after the rest.
+- **Level** (to start with): critical, high, medium, then low. By fix, within a level, the cards
+  with more repositories to do first, then the newest, and the cards only on development
+  dependencies after the rest; by repository, the worst first, then those with more alerts,
+  more fixes to do, and the newest alert.
 - **Recent:** strictly the newest alert first, by when GitHub raised it.
-- **Repo:** one card per repository instead of per package or rule, under a quiet heading for
-  each repository (*acme-org/example-repo · pinned · 2 cards*), A to Z, by level within each,
-  a package's naming that repository's advisories and bump alone.
+- **A–Z** by repository: the repositories' cards by name, A to Z.
+- **Repo** by fix: one card per repository instead of per package or rule, under a quiet
+  heading for each repository (*acme-org/example-repo · pinned · 2 cards*), A to Z, by level
+  within each, a package's naming that repository's advisories and bump alone.
   **Fix…** on one still opens the whole package's dialog, that repository first, and its menu
   sets aside that repository's alerts alone. Each heading also sets the whole repository aside
   ([below](#snooze-and-dismiss)).
-- **Org:** as Repo, under a heading per owner, A to Z, its pinned repositories first.
+- **Org:** under a heading per owner, A to Z, its pinned repositories first: the repositories'
+  own cards, or, by fix, a card per repository as in Repo.
 
 ## Filtering
 
 Press **⌘F** (**Filter alerts**) to narrow the list shown, as the inbox's [filter](filtering.md)
 does: it never reorders it, the tab counts its matches as **3 of 8**, the list ends by saying
-how many cards it hides, with **Clear filter**, and the badge stays the same. Clicking a row's
-repository filters by it too. Words match titles, packages, rules, GHSA and CVE IDs, repositories, and files. The keys:
+how many cards it hides, with **Clear filter**, and the badge stays the same. By fix, clicking a
+row's repository filters by it too. By fix, words match titles, packages, rules, GHSA and CVE
+IDs, repositories, and files; by repository, names and IDs alone (below). The keys:
 
 | Key | Keeps |
 |---|---|
-| `kind:` | `dependabot`, `code-scanning`, or `secret-scanning` cards |
+| `kind:` | `dependabot`, `code-scanning`, or `secret-scanning` fixes and cards |
 | `package:` | The package, the rule's ID, or the secret's type |
 | `is:secret` | Leaked secrets |
-| `repo:` | The rows of that repository, and the cards that have one |
+| `repo:` | That repository's card, or its rows on the cards by fix |
 | `state:` | The fixes in a state (`todo`, `fixing`, `dependabot-open`, `waiting`, …) |
 | `scope:` | The fixes on `runtime` or `development` dependencies |
 | `is:dev`, `is:todo` | The fixes only on development dependencies; those that ask something of you |
@@ -465,9 +355,14 @@ repository filters by it too. Words match titles, packages, rules, GHSA and CVE 
 A key keeps a card while anything of it matches, and its line then counts only that: by fix, a
 row of a repository keeps only its fixes that match (lodash's bump in `tools/package.json`
 under `is:dev`, not the one in `web/package.json`), each with only its alerts of a severity
-asked for. Every key, and every GHSA or CVE ID, keeps the same alerts by repository and by fix.
-Other words differ: by fix they also match an advisory's summary, an alert's message, and a code
-scanning file, while by repository they match only names and IDs.
+asked for; by repository, a card keeps its fixes that match, each with only its alerts the
+filter keeps (*4 more not in view*). `severity:` matches each alert's own severity, never a card's worst: a card
+of a critical and a low alert shows under `severity:low` with its low one alone. So every key,
+and every GHSA or CVE ID, keeps the same alerts by repository and by fix, and the counts agree:
+the strip's tiles, the cards by repository, and the cards by fix add up the same. Other words
+differ: by fix they also match an advisory's summary, an alert's message, and a code scanning
+file, while by repository they match only names and IDs. The strip's tiles and switches write
+these same keys into the field ([Where you stand](#where-you-stand)).
 
 ## Snooze and dismiss
 
@@ -483,7 +378,8 @@ hears, and a dismissal leaves the alert open there, so only GitHub closing it ta
 the tab.
 
 **A whole repository.** For a repository you work in whose alerts aren't yours to fix, set the
-whole repository aside: in the **Repo** order, its heading's **Snooze** and **Dismiss** (*Dismiss
+whole repository aside: by repository, its card's **Snooze** and **Dismiss**, while you point at
+it; by fix, in the **Repo** order, its heading's **Snooze** and **Dismiss** (*Dismiss
 every alert on acme-org/example-repo*), or, in any order, **Snooze all** and **Dismiss all on
 acme-org/example-repo** in the footer of one of its rows' drawers. Every alert on it goes to
 **Snoozed** or **Dismissed**, on every card, and so does every alert GitHub raises there later,
@@ -491,8 +387,10 @@ with no banner for them; the toast says how many (*Dismissed · 52 alerts on
 acme-org/example-repo*), with **Undo**, and a card of it alone there says *Dismissed with
 acme-org/example-repo*. Other repositories' rows on the same cards stay where they are, and an
 alert or a card you set aside on its own keeps its own snooze or dismissal. To bring it back, use
-**Restore** (or **Unsnooze**) on its heading in the Repo order, in a row's drawer, or on one of
-its cards. Like the rest, it stays on this Mac, and GitHub never hears.
+**Restore** (or **Unsnooze**) on its repository's card, on its heading in the Repo order, in a
+row's drawer, or on one of its cards. Like the rest, it stays on this Mac, and GitHub never
+hears. Select mode sets aside the fixes you tick, by repository ([select
+mode](security-by-repository.md#select-mode)).
 
 ## The chip on pull requests
 
@@ -528,9 +426,10 @@ the Security tab, or the tab itself for one that sums up many. Each is kept in t
 [Notifications page](notifications-page.md)'s history, under **Security**.
 
 **The menu bar** gets a **Security** group of its own while a card asks something of you: the
-cards that ask, those the badge's dot marks, worst first, five at most and **N more…**, such as
+cards by fix that ask, worst first, five at most and **N more…**, such as
 **Critical · golang.org/x/net · 3 repositories** or **Leaked secret · GitHub Personal Access
-Token · example-repo**. Click one to open its card in the tab. It adds nothing to the icon's number.
+Token · example-repo**. Click one to open its card in the tab, by fix for that visit. It adds
+nothing to the icon's number.
 
 ## Settings → Security
 
@@ -557,11 +456,15 @@ Settings → Service status sets.
 ## Prompts for security alerts
 
 A fix fills in a prompt for security alerts, the **Security alerts** kind on the
-[Prompts](prompts.md) tab, which names the kinds of alert it covers. Three starters come with
+[Prompts](prompts.md) tab, which names the kinds of alert it covers. Four starters come with
 it, added once you turn the tab on: **Fix security alert** for Dependabot, **Fix code scanning**,
-and **Remove leaked secret**. **Settings → Launching** has a default for each kind (**Prompt
-for Dependabot alerts**, **Prompt for code scanning alerts**, **Prompt for leaked secrets**),
-which the Fix dialog starts on. Their variables, such as `{{.Advisory}}`, `{{.PatchedVersion}}`,
+and **Remove leaked secret**, each for one alert, and **Fix repo alerts** for many fixes of one
+repository in one session (Dependabot and code scanning, never a leaked secret), whose
+checklist, `{{.FixUnits}}`, has a line per fix, which the session ticks as it goes. A Fix… by
+repository offers only prompts for many fixes, and a Fix… by fix offers them first. **Settings →
+Launching** has a default for each kind (**Prompt for Dependabot alerts**, **Prompt for code
+scanning alerts**, **Prompt for leaked secrets**), which a fix of one alert starts on; **Fix
+repo alerts** isn't made one. Their variables, such as `{{.Advisory}}`, `{{.PatchedVersion}}`,
 `{{.Rule}}`, and `{{.SecretType}}`, are in [Prompts](prompts.md), and the editor previews one
 filled in from an open alert, or a sample one when none is open.
 
@@ -575,8 +478,8 @@ filled in from an open alert, or a sample one when none is open.
 - **No secret held.** The app never reads, stores, logs, or shows a secret's value, nor puts it
   in a prompt; the agent a fix starts does read the file that holds it, which is why the dialog
   asks you to revoke it first.
-- **No batch for a leaked secret,** and no fix of one its provider says may still work until you
-  tick that you revoked it.
+- **No leaked secret fixed with others,** and no fix of one its provider says may still work
+  until you tick that you revoked it.
 - **No new scope, and no new host:** every read is a read of `api.github.com`, with the scopes
   your token has.
 - **No clone, and no git that changes one, on its own.** A sweep reads your clones' remotes and
@@ -586,9 +489,19 @@ filled in from an open alert, or a sample one when none is open.
   clone nor pin.
 
 Its settings (the switch, how often it sweeps, and Generic secrets) are in a
-[backup](backing-up.md); the order you chose and the warnings you hid aren't, and a
+[backup](backing-up.md); the view and the order you chose and the warnings you hid aren't, and a
 [reset](starting-over.md) clears them, with its alerts, fixes, and triage.
 
 In a build from source, `magex inspect:security samples=on` stands sample alerts of every kind and
 state in for yours, so the tab can be seen whole with nothing open
 ([The inspector](../development/inspector.md)).
+
+## What it doesn't do yet
+
+- **Lead and follow:** fixing a bump that several repositories need in one of them first, then
+  handing that change to the others. Each repository's fix is its own session.
+- **Export:** the alerts in view as CSV, as Markdown, or as a report to print.
+- **A severity floor,** such as hiding low alerts as a setting: the tiles write `severity:`
+  into the filter instead.
+- **Carrying on in the last pass's worktree:** each pass starts afresh from the default branch,
+  once the pass before it merged.

@@ -46,9 +46,12 @@ has, as a picked suggestion does. `#123` matches item 123, and a bare `123` matc
 | Settings | Words only |
 
 On the Security tab, every key and every GHSA or CVE ID keeps the same alerts whether it shows
-them by repository or by fix. Other words differ: by fix, they also match an advisory's summary,
-an alert's message, and a code scanning file; by repository, only names (a repository, package,
-rule, secret type, or manifest) and IDs. See [Filtering](security-alerts.md#filtering).
+them by repository or by fix, and the counts agree. `severity:` matches each alert's own
+severity, never a card's worst: a card shows, and counts, only the alerts the filter keeps, so
+the strip's tiles, the cards by repository, and the cards by fix add up the same. Other words
+differ: by fix, they also match an advisory's summary, an alert's message, and a code scanning
+file; by repository, only names (a repository, package, rule, secret type, or manifest) and IDs.
+See [Filtering](security-alerts.md#filtering).
 
 ## What the inbox searches
 
@@ -82,7 +85,7 @@ its severity to `severity:`, so pressing **Critical** and then **High** writes
 `severity:critical,high`, and pressing one again takes it out; **Runtime only** writes `-is:dev`;
 and a kind chip adds its kind to `kind:`. Each goes in among what you typed and leaves the rest
 as it is, and each shows pressed while the filter has it, so typing `severity:critical,high`
-presses two tiles. A tile counts its open alerts under every other part of the filter, so it
+presses two tiles, and typing `-is:dev` turns on Runtime only. A tile counts its open alerts under every other part of the filter, so it
 never reads 0 just because it's off; the kind chips count under every part but `kind:`. The
 last 30 days count every repository, whatever the filter shows.
 
