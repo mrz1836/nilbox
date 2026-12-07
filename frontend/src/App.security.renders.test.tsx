@@ -9,7 +9,14 @@ import type { SecurityRowLineProps } from './components/security/SecurityRow'
 import { repoName, sectionsOf } from './lib/security'
 import { filterRepos, filterSecurity, securitySuggestions } from './lib/securityFilter'
 import { shareView } from './lib/securityShare'
-import type { AgentSession, SecurityCard, SecuritySection, SecuritySession, SecurityView } from './platform'
+import type {
+  AgentSession,
+  SecurityCard,
+  SecurityRepoCard,
+  SecuritySection,
+  SecuritySession,
+  SecurityView,
+} from './platform'
 import { nextTask } from './test/async'
 import {
   agentSession,
@@ -183,6 +190,7 @@ type Step =
   | 'sort'
   | 'lens'
   | 'unfold'
+  | 'repoChanged'
   | 'progress'
 
 // Bound is the most cards a step may render, through the compiler and as written.
@@ -212,6 +220,7 @@ const most: Readonly<Record<Step, Bound>> = {
   sort: { compiled: firstPage, plain: 2 * firstPage }, // the first page of the new order, those not drawn
   lens: { compiled: 0, plain: 0 }, // none: the cards by fix leave
   unfold: { compiled: 0, plain: 0 }, // none
+  repoChanged: { compiled: 0, plain: 0 }, // none
   progress: { compiled: 0, plain: 2 * firstPage }, // none
 }
 
@@ -231,6 +240,7 @@ const mostRepos: Readonly<Record<Step, Bound>> = {
   sort: { compiled: 0, plain: 0 },
   lens: { compiled: firstPage, plain: 2 * firstPage },
   unfold: { compiled: 1, plain: 2 * firstPage },
+  repoChanged: { compiled: 1, plain: 2 * firstPage }, // the one that changed
   progress: { compiled: 0, plain: 2 * firstPage },
 }
 
@@ -375,6 +385,18 @@ function withCard(view: SecurityView, key: string, change: (card: SecurityCard) 
     ...view,
     open,
     asking: open.filter((c) => c.asks).length,
+    shown: { open: shown(view.shown.open), snoozed: shown(view.shown.snoozed), dismissed: shown(view.shown.dismissed) },
+  }
+}
+
+// withRepo is a view in the repository lens with change made to the repository's card keyed
+// key, in every list's sections.
+function withRepo(view: SecurityView, key: string, change: (card: SecurityRepoCard) => SecurityRepoCard): SecurityView {
+  const shown = (sections: SecuritySection[]) =>
+    sections.map((s) => ({ ...s, repos: s.repos.map((r) => (r.key === key ? change(r) : r)) }))
+
+  return {
+    ...view,
     shown: { open: shown(view.shown.open), snoozed: shown(view.shown.snoozed), dismissed: shown(view.shown.dismissed) },
   }
 }
@@ -739,6 +761,22 @@ describe('App rendering, the Security tab', () => {
 
     expect(unfold.repoMounts).toBe(0)
 
+    // A read after a sweep that changed one repository drawn, its edge now waiting: that
+    // card alone renders, every other keeping its object.
+    const other = must(
+      repos.find((r) => drawnRepos.has(r.key) && r.key !== biggest.key && r.edge !== 'waiting'),
+      'another repository drawn',
+    )
+    state.view = withRepo(state.view, other.key, (r) => ({ ...r, edge: 'waiting', toDo: 0, asks: false }))
+    const repoChanged = await measure(async () => {
+      send('security:updated', { open: cards, cards, badge: cards, new: 0, closed: 0 })
+      await waitFor(() => {
+        expect(found(`[data-card="${other.key}"] [data-edge]`)).toHaveAttribute('data-edge', 'waiting')
+      }, wait)
+    })
+
+    expect(repoChanged.repoMounts).toBe(0)
+
     // A sweep's progress as it reads on, measured last: from the first progress heard, the
     // sweep's line counts its time every second, which would add its renders to every step
     // after it. The first starts the line, and the next is measured.
@@ -768,6 +806,7 @@ describe('App rendering, the Security tab', () => {
       sort,
       lens,
       unfold,
+      repoChanged,
       progress,
     }
 

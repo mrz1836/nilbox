@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
 import type { SecurityView } from '../platform'
-import { securityCard, securityRow, securitySection, securityView } from '../test/fixtures'
+import {
+  securityCard,
+  securityRepoCard,
+  securityRepoView,
+  securityRow,
+  securitySection,
+  securityView,
+} from '../test/fixtures'
 import { shareView } from './securityShare'
 
 // decoded is view as Go's JSON decodes it: every object a new one.
@@ -157,5 +164,39 @@ describe('shareView', () => {
     expect(shared.badge).toBe(was.badge + 1)
     expect(shared.open).toBe(was.open)
     expect(shared.shown).toBe(was.shown)
+  })
+
+  it('keeps every repository’s card that didn’t change, by repository', () => {
+    const was = securityRepoView([
+      securityRepoCard({ name: 'example-api' }),
+      securityRepoCard({ name: 'example-web' }),
+      securityRepoCard({ name: 'example-docs' }),
+    ])
+
+    expect(shareView(was, decoded(was)), 'nothing changed: the view before').toBe(was)
+
+    const next = decoded(was)
+    const web = next.shown.open[0]?.repos[1]
+
+    if (web !== undefined) {
+      web.toDo = 0
+      web.edge = 'waiting'
+    }
+
+    const before = was.shown.open[0]?.repos ?? []
+    const after = shareView(was, next).shown.open[0]?.repos ?? []
+
+    expect(after[0]).toBe(before[0])
+    expect(after[1]).not.toBe(before[1])
+    expect(after[1]?.edge).toBe('waiting')
+    expect(after[2]).toBe(before[2])
+
+    // A repository gone, and the others moved up, keep their cards.
+    const fewer = decoded(was)
+    fewer.shown.open[0]?.repos.splice(0, 1)
+
+    const kept = shareView(was, fewer).shown.open[0]?.repos ?? []
+    expect(kept).toEqual([before[1], before[2]])
+    expect(kept[0]).toBe(before[1])
   })
 })

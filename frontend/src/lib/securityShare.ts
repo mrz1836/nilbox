@@ -1,4 +1,4 @@
-import type { SecurityCard, SecurityRow, SecuritySection, SecurityView } from '../platform'
+import type { SecurityCard, SecurityRepoCard, SecurityRow, SecuritySection, SecurityView } from '../platform'
 import { same } from './share'
 
 // The Security tab's view arrives whole from Go each time it changed: every card a new
@@ -80,12 +80,28 @@ function sectionIds(sections: readonly SecuritySection[]): string[] {
   })
 }
 
-// shareSection returns section, or was when it holds the same data, its cards shared with
-// was's by shownId.
+// repoId names a repository's card of a list (its key), which a list holds one of.
+function repoId(card: SecurityRepoCard): string {
+  return card.key
+}
+
+// shareRepos shares a section's repositories' cards with was's, each by its key, one that
+// holds the same data kept whole: its fixes are drawn by the card alone.
+function shareRepos(was: readonly SecurityRepoCard[], next: readonly SecurityRepoCard[]): SecurityRepoCard[] {
+  return shareAll(was, next, index(was, repoId), repoId, (old, card) => (same(old, card) ? old : card))
+}
+
+// shareSection returns section, or was when it holds the same data, its cards by fix shared
+// with was's by shownId, and its repositories' cards by their keys.
 function shareSection(was: SecuritySection, section: SecuritySection): SecuritySection {
   const cards = shareCards(was.cards, section.cards, shownId)
+  const repos = shareRepos(was.repos, section.repos)
 
-  return cards === was.cards && same({ ...was, cards: [] }, { ...section, cards: [] }) ? was : { ...section, cards }
+  return cards === was.cards &&
+    repos === was.repos &&
+    same({ ...was, cards: [], repos: [] }, { ...section, cards: [], repos: [] })
+    ? was
+    : { ...section, cards, repos }
 }
 
 // shareSections shares one list's sections with was's, each by sectionIds, or returns was
