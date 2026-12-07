@@ -125,7 +125,7 @@ released. On sample alerts it launches nothing, and says so.
 ## At scale
 
 Entering select mode renders no card, and ticking a card renders that card alone: the render
-profile (`App.security.renders.test.tsx`, its `select` and `tick` steps) holds the tab to it,
+profile (`App.security.renders.test.tsx`, its `select` and `selectTick` steps) holds the tab to it,
 and `magex measure:render` times both in the window (`security.select_ms`,
 `security.select_tick_ms`, and `security.select_off_ms`, [measured](../../performance/security-tab.md#select-mode)).
 The bar counts the ticks over the Open list's repositories, which returns at once while nothing is
@@ -147,4 +147,4 @@ refused, a plan that can't be read, a tick a launch claimed dropped, the ticks o
 cleared, and Fix, one session each opened; `BulkFixDialog.test.tsx` one session per repository with
 its fixes' alerts in turn, fixes left out, the 10 worst as pass 1 and the cap at 50, each started
 repository's fixes handed back to untick, a clone first, an uncovered kind, and samples; and the
-render profile the `select` and `tick` steps.
+render profile the `select` and `selectTick` steps.
