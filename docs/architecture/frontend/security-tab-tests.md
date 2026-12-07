@@ -95,3 +95,18 @@ pressing two tiles and pressing them writing it, and Runtime only and a kind amo
 `App.securityFilter.test.tsx` a tile's value written onto the query as typed while the page
 draws the one before it. `internal/brand`'s `TestSeverityRamp` holds the ramp to one hue, its
 order, and 2:1 on either background layer.
+
+[The Fix dialogs](security-tab-fix.md): `RepoFixDialog.test.tsx` each scope's count and its
+alerts, the scope the card's ▾ chose, Custom and Choose… opening Fixes, one section open at a
+time, each section's closed line, the warning past 10 with Take the 10 worst and Split, pass 1
+launched alone, the refusal past 50, units left out and counted, the secret's box off and its Fix
+alone…, Not cloned's Clone and open, the launch's alerts (the clones' rows too) on the batch
+prompt, the batch prompts alone and one that doesn't cover a kind ticked, no batch prompt, the
+preview with the real alerts, a hold, samples, and the layout: no column takes `flex-1`, and the
+open section is the only part that scrolls; `lib/securityRepoFix.test.ts` its rules and words;
+`FixDialog.test.tsx` the same assertions on the shared queue, and the batch path: the prompts for
+many alerts first, each repository's row's every alert, a row a batch can't take held, the
+preview's alerts, and never for a secret; `RepoCard.test.tsx` the count of what the dialog ticks,
+and a secret's Fix alone… in Open alone; `SecurityView.test.tsx` the dialog opened from ✦ Fix… and
+from Choose…, and a secret's own dialog opened from its repository's card, its card read by fix;
+and `LaunchPreviewSection.test.tsx` the preview as one of a group of sections.

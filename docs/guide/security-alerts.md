@@ -335,14 +335,16 @@ fix's pull request is open, one another pull request bumps, one still waiting a 
 merge, and one whose clone is behind GitHub and may already be fixed. A repository that can't
 launch (archived, or where you can only read) says so. One **Not cloned** is ticked like any
 other and *clones into ~/projects first*. Untick down to the ones you want now; the rest stay to
-do. Each repository's launch names one alert, which its prompt is filled in from: on a
-package's card of several advisories, the alert whose advisory's fix is the highest version, so
-the bump the prompt asks for clears every advisory of it a version fixes there (one session
-that takes every alert of a row is to come).
+do. With a prompt for many alerts, as **Fix repo alerts**, offered first, each repository's
+session takes every alert of its row, in every manifest, as one checklist, so one session clears
+the whole bump there; a row already under way or set aside then waits, until you choose a prompt
+for one alert. With one of those, each launch names one alert, which its prompt is filled in
+from: on a package's card of several advisories, the alert whose advisory's fix is the highest
+version, so the bump the prompt asks for clears every advisory of it a version fixes there.
 
 **The launch options**, the Upgrade dialog's from [Deps](deps.md): the prompt, from your
-[prompts for security alerts](#prompts-for-security-alerts) that cover the card's kind, its
-kind's default first; and the agent, model, effort, plan mode, and Codex's Fast mode, which apply
+[prompts for security alerts](#prompts-for-security-alerts) that cover the card's kind, those for
+many alerts first, then its kind's default; and the agent, model, effort, plan mode, and Codex's Fast mode, which apply
 to every ticked repository on top of its own [launch defaults](launch-defaults.md), as the
 launch menu's choices do. **The profile is never chosen here:** each repository launches on its
 own, its org's profile above all, so a work account's repositories never launch on another's,

@@ -178,15 +178,16 @@ the counts under it; the whole repository's triage over it while lit
 (`RepoTriage`); and its moves: Show (Hide), loud while a fix is the user's, Open #88 while it
 waits on a pull request, or Unsnooze and Restore where its own triage set it aside; then ✦ Fix N
 in one session… and its ▾ (Critical & high, Dependabot only, Code scanning only, Choose…, each
-counted from the batchable fixes, `scopeUnits`), shown only once the tab hands it a dialog
-(`onFixRepo`), which it doesn't yet.
+counted as the repository's Fix dialog ticks, `scopeUnits`), which open that dialog
+(`onFixRepo`, [`RepoFixDialog`](security-tab-fix.md#a-repositorys-fix-dialog)).
 
 Show, or the name, unfolds its fixes (`RepoUnits`) in the groups Go made and ordered
 (`groupsOf`), each under a heading in the prompt library's style (small capitals over a line in
 the border color, a step brighter than the lines' details) that counts its fixes and alerts; a
 group's first three, "and 6 more fixes here", then Show all. A fix's line (`unitWords`): a
 package's bump and what it clears ("lodash → 4.17.21 · clears 6 advisories (2 high, 4
-medium)", "No fix released yet", a dev tag), a rule's places, a secret's place; its state
+medium)", "No fix released yet", a dev tag), a rule's places, a secret's place and, in Open,
+**Fix alone…**, which opens its own Fix dialog (`onFixSecret`); its state
 (`unitStateLabel`), a Fixing one saying whose (`unitFixing`: "In its batch’s session · batch
 <task>", `claimedBy`); **Also in N** where other repositories need the same fix, which shows its
 card by fix (`UnitSummary.card`) as a card asked for elsewhere is, the fix lens kept first and
@@ -404,80 +405,16 @@ not dismiss “…”"), as Go's of a restore that would change nothing does, so
 brought back what it didn't. GitHub never hears. Copy link's toast says it copied, and Clone
 it's where the clone went, or that the repository was already cloned (`CloneTarget.found`).
 
-## The Fix dialog
+## The Fix dialogs
 
-`FixDialog.tsx` loads on the first Fix… (`React.lazy` in `SecurityView`, so neither the first paint
-nor the tab's own chunk carries it). A card's ✦ Fix… opens it on the card's first row to do, on
-the kind's default prompt, or on the prompt chosen from its ▾
-(`promptId`); a row's own Fix… (on a row to do, `asksFix`, on a card of more than one row) on
-its repository; and in the Repo and Org orders on the whole card (`fixCard`: the
-card's
-repositories from every list, the open ones first, each once), the repository clicked listed and
-ticked first. Its words and rules are `lib/securityFix.ts`; Go decides every row's state and every
-repository's launch settings. It is the launch options' own frame (`LaunchFrame`), in two parts:
+Each Fix… opens a dialog of its own, loaded on its first opening, so neither the first paint nor
+the tab's own chunk carries it: a card by fix's `FixDialog`, one session for each repository
+ticked, its rows through the batch path with a prompt for many alerts, and a repository's
+`RepoFixDialog`, one session for the fixes ticked there, which never scrolls as a whole; both
+launch through one queue (`useLaunchQueue`). Their design is in [the Fix
+dialogs](security-tab-fix.md).
 
-1. **The repositories**, in the merged-branches dialog's style (`useTicks`, a box per row ticked by
-   a rule, a count of the ticked): each row's box, its repository, its state (`StateTag`) and what
-   is happening there, and its version (`alertWhere`, or `blastWhere` for a row the clones alone
-   raise, "go.mod requires 0.30.0"). Each launch names its row's alert (`FixRow.key`,
-   `fixTarget`: the worst, or on a package's row the one whose advisory's fix is the row's
-   narrowed bump, compared as versions, or `row.raised.key` when its clone's need is the
-   furthest, until a session takes a whole row), or, for a row with none, the row's own key
-   (`row.blast.key`, its furthest fix's), which Go reads as that advisory on that
-   repository. Ticked to start: to do and Dependabot couldn't (`fixRows`), and the
-   repository whose own Fix… opened the dialog. Held, never ticked, each with why: an agent or a
-   routine on it now (a fix's session, one on the related pull request), Dependabot's pull
-   request open, a merge GitHub is still closing the alert after (for a row with no alert, a
-   merge its clone hasn't fetched), a secret to resolve, and a clone behind an alert GitHub
-   closed ("Fixed on GitHub: fetch your clone, and the row clears"). Unticked but tickable, each
-   with why: snoozed, dismissed, a fix under way that may never close the alert, the fix's pull
-   request open, a bump, or a merge GitHub hasn't closed it after in a day, and a row with no
-   alert whose clone is behind GitHub, which may already be fixed (`fixable`). A repository Go says can't launch
-   (`RepoTarget.problem`: archived, read access only, or what couldn't be read of it) or can't be
-   cloned where Clone it would put it (`clone.taken`) is held with that sentence; one **Not
-   cloned** is ticked and says it "clones into ~/projects first".
-2. **The launch options**, as Upgrade's (`LaunchFields`, `LaunchPreviewSection`): the prompt, in
-   the launch options' own Prompt (`LaunchMenu`'s `PromptChoice`, which an item's draw too, its
-   name said whole under it), focus moving to it once it shows and kept as it moves from the view
-   that waits for each repository's settings into the launch options (`promptFocus`), until the
-   user moves on, from the prompts for security alerts that cover the card's kind (`fixPrompts`,
-   its own filter, since `promptApplies(p, '')` offers prompts for repositories alone), the kind's
-   default first; the worktree row as an item's (a new one for each repository, checked and
-   fixed); the agent, model, effort, plan mode, and Fast mode as the launch menu's layer. Each
-   repository resolves its own launch defaults with the prompt and agent chosen (the launcher's
-   `ResolveRepos`, one call for them all, listing the clones once), so the profile is never chosen
-   here: `LaunchFields`' `profile` stands a sentence in place of its choice, the profiles summed
-   up (`profilesLine`: "2 on your default profile, 1 on acme-org's work profile"), and the agents
-   when they differ (`agentsLine`). `LaunchFields`' `inheritedAgents` are the agents the ticked
-   repositories land on: while they land on more than one and none is chosen, no agent shows
-   chosen, the model and effort are off with a line saying why, Fast mode hides, and no launch is
-   sent any of them; a click on an agent not every one lands on sends it to them all. The settings
-   shown and the preview are the first ticked repository's with a clone (`PreviewRepo`, its alert
-   named). The button names the count and the agent (`openLabel`): **Open 3 in Claude**, or **Open
-   3** across agents.
-
-**Open** launches the ticked repositories one after another, each once the one before it ended:
-one not cloned is cloned first (`CloneRepo`), then `LaunchRepo` with its first alert
-(`RepoLaunchRequest.alert`), the choices, and no profile. Go names its worktree for what fixes it
-(`sec-<slug>-<YYYYMMDD>`) and records the fix as the session starts, so the row follows it
-whatever the dialog does. Each row says how its launch went: started (with what it said, as that
-the Security tab couldn't record it), refused in Go's words (a busy clone's "A release is using
-acme-org/api right now.", a clone that failed), or held for a session running where it would
-start, whose **Start beside it…** asks first with the launch menu's `LaunchHoldDialog` and sends
-its request again with `alongside`; the others start all the same. When every one started with
-nothing to say, the dialog closes; otherwise it stays, **Done** closes it, and the rows that
-didn't start (and one that started unrecorded, unticked) can be ticked and opened again, the
-started ones locked. Closing it while they run (Cancel, Escape, or its page hiding) stops them
-after the one in flight, the rest left to do, and the tab's toast says what started and what
-didn't (`stoppedReport`, through `onReport`).
-
-A leaked secret is fixed one repository at a time: its card's dialog lists its one repository,
-its box fixed, offers the secret kind's prompts, and says plainly what the agent's provider sees
-(`readsSecret`, the agent registry's `provider`: "The agent reads the file that holds the secret,
-so Anthropic will see it. Revoke it first."). Open stays off until the user ticks "I revoked this
-GitHub Personal Access Token at GitHub" (`revokeLabel`; "at its provider" when the app can't tell)
-while the provider says it is active or can't say; it starts ticked, saying why, once the
-provider says it no longer works (`revokedFor`, `revokeWhy`).
+## How to read
 
 `SecurityGuide.tsx` is How to read the Security tab, the inbox's card guide for a Security
 card, in the guide's own dialog (`card/CardGuideDialog`'s `GuideDialog`, which How to read a card
