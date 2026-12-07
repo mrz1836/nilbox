@@ -65,7 +65,9 @@ sheet or onto GitHub, Waiting for GitHub, Unsnooze and Restore), the whole repos
 ✦ Fix N in one session… and its ▾'s scopes, counted, only once the tab hands a fix and never for
 a secret, and, unfolded, the groups under their headings, each group's first three and Show
 all, each fix's words and state, and Also in N from the list it is in; `SecurityView.test.tsx`
-the lens switch kept by Go, the lists and the Org order's headings counted by repository, why a
+the lens switch kept by Go, going back to the lens left at once while no view taken since changed
+and waiting for Go once one did, a screenful of the other lens drawn first and the rest of its
+first page a frame later, the lists and the Org order's headings counted by repository, why a
 lens wasn't kept, and the filter narrowing repositories to their fixes and alerts;
 `lib/securityFilter.test.ts` severity alert by alert, a row of two fixes narrowed to the one a
 key or a word keeps, a summary, a message, and a place found by fix but not by repository, every

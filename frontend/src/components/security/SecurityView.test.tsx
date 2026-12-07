@@ -34,6 +34,7 @@ import {
   levelShown,
   mixedSecurityView,
   prompt,
+  repoLensOf,
   securityAlert,
   securityBatch,
   securityCard,
@@ -1620,6 +1621,99 @@ describe('SecurityView, by repository or by fix', () => {
     expect(platform.setSecurityLens).toHaveBeenCalledExactlyOnceWith('repo')
     expect(await screen.findByRole('listitem', { name: 'acme-org/example-api' })).toBeInTheDocument()
     expect(screen.queryByRole('listitem', { name: 'golang.org/x/net' })).toBeNull()
+  })
+
+  it('goes back to the lens it left at once, while nothing has changed since, and takes Go’s answer', async () => {
+    // Go keeps each lens as the user chooses it, answering slowly here, as a view of
+    // megabytes is: the lens the tab left shows before Go answers, the lens it has never
+    // shown only once Go does.
+    const toFix = deferred<View>()
+    const back = deferred<View>()
+    platform.setSecurityLens.mockReturnValueOnce(toFix.promise).mockReturnValueOnce(back.promise)
+    const user = userEvent.setup()
+    renderAt(<Host initial={securityRepoView([web(), securityRepoCard()])} />)
+    const lens = screen.getByRole('radiogroup', { name: 'Show alerts by' })
+
+    await user.click(within(lens).getByRole('radio', { name: 'Fixes' }))
+
+    expect(cardNamed('acme-org/example-web')).toBeInTheDocument()
+
+    await act(async () => {
+      toFix.resolve(securityView())
+      await toFix.promise
+    })
+
+    expect(screen.getByRole('listitem', { name: 'golang.org/x/net' })).toBeInTheDocument()
+
+    await user.click(within(lens).getByRole('radio', { name: 'Repositories' }))
+
+    expect(platform.setSecurityLens).toHaveBeenLastCalledWith('repo')
+    expect(within(lens).getByRole('radio', { name: 'Repositories' })).toBeChecked()
+    expect(cardNamed('acme-org/example-web')).toBeInTheDocument()
+    expect(screen.queryByRole('listitem', { name: 'golang.org/x/net' })).toBeNull()
+
+    // Go's answer is taken as any read's: what changed since shows.
+    const api = () => cardNamed('acme-org/example-api').querySelector('[data-edge]')
+
+    expect(api()).toHaveAttribute('data-edge', 'yours')
+
+    await act(async () => {
+      back.resolve(securityRepoView([web(), securityRepoCard({ edge: 'waiting', asks: false })]))
+      await back.promise
+    })
+
+    expect(cardNamed('acme-org/example-web')).toBeInTheDocument()
+    expect(api()).toHaveAttribute('data-edge', 'waiting')
+    expect(platform.setSecurityLens).toHaveBeenCalledTimes(2)
+  })
+
+  it('draws a screenful of the other lens first, and the rest of its first page a frame later', async () => {
+    // Every card of the other lens is new to draw: a screenful shows first.
+    platform.setSecurityLens.mockResolvedValue(securityViewOf(60))
+    renderAt(<Host initial={repoLensOf(securityViewOf(200))} />)
+
+    expect(document.querySelectorAll('[data-card^="repo:"]')).toHaveLength(40)
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Fixes' }))
+    await waitFor(() => {
+      expect(document.querySelector('[data-card^="repo:"]')).toBeNull()
+    })
+
+    expect(document.querySelectorAll('[data-card]')).toHaveLength(16)
+
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-card]')).toHaveLength(40)
+    })
+    expect(screen.getByRole('button', { name: 'Show 20 more of 20' })).toBeInTheDocument()
+  })
+
+  it('waits for Go to go back to the lens it left once a view taken since has changed', async () => {
+    // Go answers the switch to fixes, then never the one back.
+    platform.setSecurityLens
+      .mockResolvedValueOnce(securityView())
+      .mockImplementation(() => new Promise(() => undefined))
+    // A snooze answers with the view by fix changed: its card in Snoozed.
+    platform.snoozeSecurity.mockResolvedValue(
+      securityView({ open: [], snoozed: [securityCard({ snoozedUntil: '2026-11-28T09:00:00Z' })] }),
+    )
+    const user = userEvent.setup()
+    renderAt(<Host initial={securityRepoView([web(), securityRepoCard()])} />)
+    const lens = screen.getByRole('radiogroup', { name: 'Show alerts by' })
+
+    await user.click(within(lens).getByRole('radio', { name: 'Fixes' }))
+    const triage = (await screen.findByRole('listitem', { name: 'golang.org/x/net' })).querySelector(
+      '[data-triage]',
+    ) as HTMLElement
+    await user.click(within(triage).getByRole('button', { name: 'Snooze for 3 days' }))
+    expect(await screen.findByText(/^Snoozed until /)).toBeInTheDocument()
+
+    await user.click(within(lens).getByRole('radio', { name: 'Repositories' }))
+
+    // What the repositories said before the snooze may have changed: the view by fix shows
+    // until Go answers.
+    expect(platform.setSecurityLens).toHaveBeenLastCalledWith('repo')
+    expect(within(lens).getByRole('radio', { name: 'Fixes' })).toBeChecked()
+    expect(screen.queryByRole('listitem', { name: 'acme-org/example-web' })).toBeNull()
   })
 
   it('says why a lens wasn’t kept, and keeps the one shown', async () => {

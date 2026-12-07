@@ -138,6 +138,12 @@ const highlightMs = 4000
 // comes near: enough to fill a tall window twice, few enough to draw at once.
 const pageSize = 40
 
+// lensFirst is how many cards a list draws at first after a change of lens, the rest of its
+// first page following a frame later: a tall window's screenful. Every card of the other
+// lens is new, each to render, style, and lay out (a card by fix about 1.5 ms in the app's
+// WebKit), so the other lens shows a screenful sooner than its whole first page would.
+const lensFirst = 16
+
 // cardsIn are a section's cards in lens: its cards by fix, or its repositories' cards.
 function cardsIn(section: SecuritySection, lens: SecurityLens): readonly { key: string }[] {
   return lens === 'repo' ? section.repos : section.cards
@@ -194,6 +200,25 @@ function upTo(sections: readonly SecuritySection[], count: number, lens: Securit
   }
 
   return out
+}
+
+// Left is the view of the lens the tab showed before its lens last changed, and the view the
+// change showed (to): while the tab still shows that very view, no read since has changed
+// it, so as far as the tab knows nothing the lens left was built from has changed either.
+interface Left {
+  view: View
+  to: View
+}
+
+// leftOf is what the tab keeps of the lens it left once it shows view, having shown was: was
+// itself when view is of another lens; left, as it was, while view is was (a read that
+// changed nothing); and nothing once a read changed the view.
+function leftOf(was: View | null, view: View | null, left: Left | null): Left | null {
+  if (view === was) {
+    return left
+  }
+
+  return was !== null && view !== null && was.lens !== view.lens ? { view: was, to: view } : null
 }
 
 // FixDialog loads on the first Fix…, and RepoFixDialog on the first repository's ✦ Fix…,
@@ -995,13 +1020,18 @@ export default function SecurityView({
   const id = useId()
   // shared is the view as the tab last drew it, what didn't change since kept from the view
   // before (shareView), and the view it was shared from, so a read that changed one card
-  // hands every other card the object it had.
-  const [shared, setShared] = useState<{ from: View | null; view: View | null }>({ from: null, view: null })
+  // hands every other card the object it had; and the view of the lens it showed before its
+  // lens last changed (leftOf), which going back to that lens shows at once.
+  const [shared, setShared] = useState<{ from: View | null; view: View | null; left: Left | null }>({
+    from: null,
+    view: null,
+    left: null,
+  })
   let view = shared.view
 
   if (security.view !== shared.from) {
     view = security.view === null ? null : shareView(shared.view, security.view)
-    setShared({ from: security.view, view })
+    setShared({ from: security.view, view, left: leftOf(shared.view, view, shared.left) })
   }
 
   const triage = useTriage(security)
@@ -1164,12 +1194,35 @@ export default function SecurityView({
   const highlighted = request !== null && request.seq !== faded ? request.key : ''
   // shownList names the list as the tab shows it, by its tab, its lens, its order, and the
   // filter, a change of which draws it from its first cards again.
-  const shownList = `${tab}\n${security.view?.lens ?? ''}\n${security.view?.order ?? ''}\n${query}`
+  const shownLens = security.view?.lens ?? ''
+  const shownList = `${tab}\n${shownLens}\n${security.view?.order ?? ''}\n${query}`
   // limit is how many of the list's cards the tab draws (count), for the list it was set
-  // for (shownList), and the last card asked for that it drew (seq): a list of hundreds draws
-  // its first cards at once and more as its end comes near (LoadMore), rather than every
-  // card before any shows. It holds across reads and while the tab is hidden.
-  const [limit, setLimit] = useState({ list: shownList, count: pageSize, seq: 0 })
+  // for (shownList) in its lens, and the last card asked for that it drew (seq): a list of
+  // hundreds draws its first cards at once and more as its end comes near (LoadMore), rather
+  // than every card before any shows. It holds across reads and while the tab is hidden.
+  const [limit, setLimit] = useState({ list: shownList, lens: shownLens, count: pageSize, seq: 0 })
+
+  // A list a change of lens drew a screenful of first (lensFirst) draws the rest of its first
+  // page once that has painted: at the frame after it, as a transition, as LoadMore's more.
+  useEffect(() => {
+    if (limit.count >= pageSize) {
+      return undefined
+    }
+
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => {
+        startTransition(() => {
+          setLimit((was) => (was.list === limit.list && was.count < pageSize ? { ...was, count: pageSize } : was))
+        })
+      })
+    })
+
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
+    }
+  }, [limit.list, limit.count])
 
   // The card asked for scrolls into view once, as soon as its list shows it, and its mark
   // fades a little later; a refresh of the list never pulls it back. A card past the cards
@@ -1246,8 +1299,31 @@ export default function SecurityView({
   const choose = (order: SecuritySortOrder) => {
     keep(setSecuritySortOrder(order))
   }
+  // chooseLens has Go keep a lens and shows the view it answers in it, as keep does; going
+  // back to the lens the tab showed before, while nothing it was built from has changed as
+  // far as the tab knows (the view the change showed still shows), it shows that lens's view
+  // at once, rather than after Go has built, sent, and the window parsed its megabytes again,
+  // and takes Go's answer as any read's (shareView keeps every card that didn't change). A
+  // refusal reads the view in the lens Go kept again.
   const chooseLens = (lens: SecurityLens) => {
-    keep(setSecurityLens(lens), true)
+    const back = shared.left
+
+    if (back === null || back.view.lens !== lens || back.to !== view) {
+      keep(setSecurityLens(lens), true)
+
+      return
+    }
+
+    setHeadError('')
+    security.setView(back.view, true)
+    void attempt(setSecurityLens(lens)).then((result) => {
+      if (result.ok) {
+        security.setView(result.data, true)
+      } else {
+        setHeadError(result.error)
+        security.reload()
+      }
+    })
   }
   const lens = view.lens
   // Select mode is the Open list's, by repository: a box on each card and each fix, by the
@@ -1408,14 +1484,21 @@ export default function SecurityView({
   const sections = shown?.sections ?? []
   // total is how many cards the list holds, of which drawn are the first drawing, the card
   // asked for among them: the list drawn for another tab, order, or filter starts again from
-  // its first pageSize.
+  // its first pageSize; for another lens, from a screenful of it (lensFirst), the rest of
+  // its first page a frame later, as every card of the other lens is new to draw.
   const total = sections.reduce((n, s) => n + cardsIn(s, lens).length, 0)
   const at = request === null || request.seq === limit.seq ? -1 : indexOfCard(sections, request.key, lens)
-  let drawing = limit.list === shownList ? limit.count : pageSize
+  const relensed = limit.lens !== '' && limit.lens !== shownLens
+  let drawing = limit.list === shownList ? limit.count : relensed ? lensFirst : pageSize
 
   if (limit.list !== shownList || at >= 0) {
     drawing = Math.max(drawing, at + 1)
-    setLimit({ list: shownList, count: drawing, seq: at >= 0 && request !== null ? request.seq : limit.seq })
+    setLimit({
+      list: shownList,
+      lens: shownLens,
+      count: drawing,
+      seq: at >= 0 && request !== null ? request.seq : limit.seq,
+    })
   }
 
   const drawn = upTo(sections, drawing, lens)

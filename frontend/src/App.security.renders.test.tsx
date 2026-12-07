@@ -179,6 +179,10 @@ const cards = 500
 // time its end comes near (SecurityView's pageSize).
 const firstPage = 40
 
+// lensFirst is how many cards the tab draws of a list at first after a change of lens, the
+// rest of its first page a frame later (SecurityView's lensFirst).
+const lensFirst = 16
+
 // Step is a step of the profile.
 type Step =
   | 'open'
@@ -776,8 +780,10 @@ describe('App rendering, the Security tab', () => {
     expect(platform.setSecuritySortOrder).toHaveBeenCalledExactlyOnceWith('recent')
     expect(sort.cardMounts).toBe(recent.filter((k) => !firstKeys.includes(k)).length)
 
-    // A change of lens, to the repositories, which Go answers with the view in it: the
-    // repositories' first page mounts, and no card by fix renders as they leave.
+    // A change of lens, to the repositories, which Go answers with the view in it: a
+    // screenful of the repositories mounts first, then the rest of their first page, and no
+    // card by fix renders as they leave.
+    let firstShown = 0
     const lens = await measure(async () => {
       await userEvent.click(
         within(found('[role="radiogroup"][aria-label="Show alerts by"]')).getByLabelText('Repositories'),
@@ -785,9 +791,14 @@ describe('App rendering, the Security tab', () => {
       await waitFor(() => {
         expect(shownKeys().every((k) => k?.startsWith('repo:') === true)).toBe(true)
       }, wait)
+      firstShown = shownKeys().length
+      await waitFor(() => {
+        expect(shownKeys()).toHaveLength(Math.min(state.view.shown.open.flatMap((s) => s.repos).length, firstPage))
+      }, wait)
     })
 
     const repos = state.view.shown.open.flatMap((s) => s.repos)
+    expect(firstShown, 'a screenful of the repositories shows first').toBe(lensFirst)
     expect(platform.setSecurityLens).toHaveBeenCalledExactlyOnceWith('repo')
     expect(lens.repoMounts).toBe(Math.min(repos.length, firstPage))
     expect(shownKeys()).toHaveLength(Math.min(repos.length, firstPage))

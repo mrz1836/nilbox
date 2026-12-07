@@ -168,7 +168,10 @@ Fixes, their icons alone in a narrow header), which calls `SetLens` and shows th
 answers, as the order does (`keep`); each list counts its cards in the lens shown
 (`listCount`), and the orders say what they do in it (`sortChoicesOf`: Level, Recent, A–Z, and
 Org, the stored `level`, `recent`, `repo`, and `org`). Another lens draws the list from its first
-page again. The words are `lib/securityRepo.ts`'s, which only the tab loads.
+page again, a screenful of it first ([at scale](#at-scale)). Going back to the lens the tab
+showed before, while the view the change showed still shows (no read since changed it), shows
+that lens's view at once (`leftOf`, `chooseLens`), Go's answer taken as any read's when it
+comes. The words are `lib/securityRepo.ts`'s, which only the tab loads.
 
 `RepoCard.tsx`'s `RepoCardView` (a `memo`, as a card by fix is) draws a `RepoCard` on the inbox
 card's grid: the edge Go set; the repository's initials where an inbox card shows its author;
@@ -505,7 +508,9 @@ A tab of hundreds of cards renders only what changed, and draws only what is nea
   repository's too), row, list, and section that holds the same data keeps its object.
 - **A repository's card draws its fixes only while unfolded**, three a group until Show all, so
   the biggest repository at 2,000 alerts unfolds in about 150 ms, where the card by fix with the
-  most rows takes over 2 s, and the lens switch mounts the new lens's first page alone.
+  most rows takes over 2 s, and the lens switch mounts the new lens's first page alone, a
+  screenful of it first (`lensFirst`, 16 cards), the rest a frame later: every card of the other
+  lens is new to render, style, and lay out, about 1.5 ms a card by fix in the app's WebKit.
 - **Cards and rows are `memo`'s**, as an inbox row is (`ItemRow`): the compiler keeps a component's
   own output, not the element a list hands each card. Their props stay the same while their data
   does. `SecurityView` makes its actions' functions once (`act`, which reads the tab as last drawn,
