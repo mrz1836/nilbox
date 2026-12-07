@@ -13,7 +13,7 @@ fix of one advisory never could.
 
 `0131_security_fix_claims.sql` made `security_fixes` again, every row copied as it was, so its
 `kind` may be `batch` too: one row on its task branch (the `UNIQUE (repo_owner, repo_name,
-task_branch)` key and the closed pull request's check hold as before), `group_key`
+task_branch)` key and the closed pull request's check hold for it as for any fix), `group_key`
 `batch:<task_branch>`, and `alert_number` 0. Beside it, `security_fix_claims` holds each claim:
 its fix (`fix_id`, gone with it, `ON DELETE CASCADE`), the repository, `kind` (`dependabot` or
 `code-scanning`: a leaked secret is never batched), and either an alert's `alert_number` or, for
@@ -241,8 +241,13 @@ The newest merged batches are in the view's key.
 
 ## Limits
 
-A fix of one alert is still recorded for its card's group on the repository, so it covers
-its advisory in every manifest there; only a batch claims what it took.
+A fix of one alert is recorded for its card's group on the repository, so it covers its
+advisory in every manifest there; only a batch claims what it took. A leaked secret is never
+batched: it is revoked and fixed alone. A pass starts from the default branch once the pass
+before it merged, never in the previous pass's worktree: the app's Resume refuses a
+repository's session (`ErrNoItem`, [the launcher](../launcher.md)). A bump several
+repositories need is a batch on each, each session on its own; nothing fixes it on one and
+hands that change to the others.
 
 ## Tests
 

@@ -17,8 +17,9 @@ alert, or a whole repository aside, on this Mac alone.
   written; an alert that names no package is keyed by its advisory in the package's place). So
   lodash's six advisories on four repositories are one card, `dependabot:npm/lodash`, and the
   same name in npm and in pip are two. A slash parts the two, as it parts a rule's tool and ID; no
-  GHSA ID holds one, so a key from before package cards (`dependabot:<GHSA ID>`) is never a
-  package card's. Each alert's severity is GraphQL's (`MODERATE` is medium; a word this build
+  GHSA ID holds one, so an advisory's key (`dependabot:<GHSA ID>`), which an older notification
+  may still name, is never a package card's: the window opens the package card that holds that
+  advisory for it (`findCard`, [notices](related.md#notices)). Each alert's severity is GraphQL's (`MODERATE` is medium; a word this build
   doesn't know is medium, so no alert is ever hidden for it).
 - **Code scanning**, by tool and rule: `code-scanning:<tool>/<rule ID>` (the rule's name when it
   has no ID, `#<number>` when it has neither), severity its `security_severity_level`, or, when
@@ -38,8 +39,8 @@ highest first patched version when each reads as a semantic version, else `AtLea
 when no advisory has one), and `Unpatched`, how many of its advisories have none; and its
 `Advisories` (`PackageAdvisory`: GHSA ID, CVE IDs, one line, page, first patched version, from
 its newest alert's fields, the worst severity of its alerts, and how many alerts it raised),
-worst first, then the newest, then by GHSA ID. Its severity is its worst advisory's. A fix is
-still recorded per advisory on a repository ([fixes launched](rows.md#fixes-launched)), and
+worst first, then the newest, then by GHSA ID. Its severity is its worst advisory's. A fix of
+one alert is recorded per advisory on a repository ([fixes launched](rows.md#fixes-launched)), and
 `OpenAlert` gives each alert its own advisory, so a fix's prompt names the alert's own. A merge
 recorded on a package's card (`security_merges.cards`) takes each advisory on its own
 (`rowFacts.took`): one whose version (its title's) reaches the advisory's first patched
@@ -199,7 +200,9 @@ once.
 none of it (`readViewSource`): the settings, the open alerts (`ListShownAlerts`, never when each
 was last seen), what the view reads of each list (`ListViewCaps`, never when a list was read:
 every sweep moves both, and nothing shown reads either), the triage, the pinned and muted
-repositories, the order and the lens, the fixes not resolved, the merges, the inbox's pull requests on a
+repositories, the order and the lens, the fixes not resolved and their claims, the batches
+resolved within a day that gave something back, the newest merged batch on each repository
+([passes](claims.md#passes)), the merges, the inbox's pull requests on a
 repository the sweep reads or a fix is on, and, while the blast radius has a read of the clones,
 the closed alerts and the advisories' ranges; and, for what the Service holds in memory rather
 than stores (where each clone is, the clones' Go requirements, the source standing in), how

@@ -105,7 +105,8 @@ chips. No notice ever names one, since none is an alert a sweep found.
 
 **A fix of one.** A row with no alert of its own is named by its own key, the advisory on the
 repository (`Blast.Key`, `blastKey`: `dependabot:<owner/name>@<GHSA>`), which the Fix dialog sends
-as `RepoLaunchRequest.Alert` in place of an alert's: `OpenAlert` reads it (`openBlast`) as the
+as `RepoLaunchRequest.Alert` in place of an alert's (a batch names it among its `Alerts`, and
+claims it by its advisory, [batches and their claims](claims.md#the-tables)): `OpenAlert` reads it (`openBlast`) as the
 row while it stands, a stand-in alert numbered 0 with the clone's `go.mod` for `ManifestPath`,
 its requirement for `Requirements` (`= 0.30.0`), and the advisory's page for `URL`, the advisory
 as the row's range has it, `NoAlert`, and `Sample` while a source stands in; `Found` is false

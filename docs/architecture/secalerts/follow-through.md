@@ -44,7 +44,7 @@ transaction committed.
 ## Dependabot's pull request, kept
 
 An alert's `dependabotUpdate.pullRequest` may stop naming its pull request once it merged, before
-GitHub closes the alert (seen live: the row fell back to to do and offered Fix…). So a listed
+GitHub closes the alert, which would leave the row to do and offering Fix…. So a listed
 read keeps, on each alert stored open whose update names none, the pull request it last named
 (`keepPulls`, `lastNamed`, `security_alerts.dependabot_pr`), as the same query's
 read of it by its number says it stands now: merged, the row reads **#2 merged · waiting for

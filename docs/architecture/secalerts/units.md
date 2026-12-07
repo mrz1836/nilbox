@@ -3,9 +3,10 @@
 [Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`internal/secalerts`](README.md) · Code: [`units.go`](../../../internal/secalerts/units.go), [`unitstate.go`](../../../internal/secalerts/unitstate.go), [`ecosystems.go`](../../../internal/secalerts/ecosystems.go), [`lockfiles.go`](../../../internal/secalerts/lockfiles.go), [`batch.go`](../../../internal/secalerts/batch.go), [`fixplan.go`](../../../internal/secalerts/fixplan.go) · See also: [cards](cards.md), [the blast radius](blast-radius.md), [semantic versions](../semver.md)
 
 A card is the alerts one fix clears on every repository; a fix unit is the alerts one change
-clears on one repository, each change once. A repository with 112 alerts may hold 79 cards but
-only 24 changes: lodash's six advisories in `web/package.json` are one bump. Units are worked
-out from the alerts the sweep stored, asking GitHub nothing.
+clears on one repository, each change once. A repository with 112 alerts may hold 24 changes:
+lodash's six advisories in `web/package.json` are one bump, and the same six in
+`tools/package.json` another, though one card, lodash's, holds both. Units are worked out from
+the alerts the sweep stored, asking GitHub nothing.
 
 ## How alerts become units
 
@@ -56,7 +57,8 @@ A `Unit` holds what it changes (`Label`: the package, the rule's ID, or the secr
 alerts (`UnitAlert`: key, number, page, severity, when raised, and the advisory, its range,
 patched version, and manifest, or the place) and clone rows, their `Counts` by severity (alerts
 alone), the worst of both (`Severity`), the oldest alert (`OldestAt`, GitHub's time, else when
-the app first saw it), and, per kind, the ecosystem, package, manifest, what it requires
+the app first saw it) and its oldest critical one (`OldestCriticalAt`, [the
+posture](lenses.md#the-posture)), and, per kind, the ecosystem, package, manifest, what it requires
 (`RequirementWords`), and the scope (development when each alert is, runtime when any is); the
 tool, rule, rule name, places, and files; or the secret's type and where it was found.
 
@@ -122,7 +124,7 @@ in force](claims.md#claims-in-force)) nor done in a batch's session (`DoneIn`, [
 has got](claims.md#how-far-a-batch-has-got)), no secret, and a fix released; `Ticked` is batchable
 and ticked by default, never a clone row's that may be fixed.
 
-A fix of one alert is still recorded per advisory on a repository ([fixes
+A fix of one alert is recorded per advisory on a repository ([fixes
 launched](rows.md#fixes-launched)), so it covers its advisory's alerts in every manifest there:
 a unit whose every advisory such a fix covers reads Fixing, even one launched for the same
 advisory in another manifest's unit. A batch claims the alerts of the units it took alone
@@ -153,8 +155,9 @@ its alerts and state, worst first: those of its open alerts the user's triage le
 list, and the clone rows there that join their card in it, Autopilot read for their pull
 requests alone. `Scopes` counts the units the dialog ticks by default (`Ticked`), and their
 alerts, in each scope it offers, so "Fix N in one session" is what is ticked: every one,
-critical and high, runtime (all but development-only), Dependabot, and code scanning. While the
-switch is off the plan is empty; a repository the sweep doesn't read has no unit; a name that is
+critical and high, runtime (all but development-only), Dependabot, and code scanning. `Next` is
+the next pass the repository offers ([passes](claims.md#passes)), and `Samples` says a source
+stands in ([a source standing in](source.md)). While the switch is off the plan is empty; a repository the sweep doesn't read has no unit; a name that is
 no repository's is refused (`ErrBadRepository`).
 
 `RepoFixPlan` is a bound method, which the Fix dialog of a repository reads as it opens. `PlanBatch`
@@ -184,9 +187,10 @@ go, and reads every case of the version. `unitstate_test.go` holds a unit to wha
 alert (a bump, a fix, Dependabot's pull request, a merge), weighs clone rows, and relates a pull
 request only to the advisories it covers. `rows_test.go` reads the folder a bump names, by
 ecosystem. `batch_test.go` holds a batch to each rule, says why it leaves each unit out, caps
-what is left, and takes "the 10 worst" as pass 1. `fixplan_test.go` sweeps the redesign's
-example-api through an in-process GitHub: 112 alerts (78 Dependabot, 33 code scanning, a leaked
-secret) make 79 cards and 24 units, 23 ticked, with each scope's counts; a unit keeps its key
+what is left, and takes "the 10 worst" as pass 1. `fixplan_test.go` sweeps `secalertstest`'s
+example-api (`ExampleAPIAlerts`) through an in-process GitHub: 112 alerts (78 Dependabot, 33 code
+scanning, a leaked secret) make 23 cards by fix (lodash's one in two manifests) and 24 units,
+23 ticked, with each scope's counts; a unit keeps its key
 across two sweeps; the plan leaves out what triage sets aside, a batch a fix at work, and a
 sample repository's batch; it takes the clone rows of the blast radius; and nothing while the
 switch is off.

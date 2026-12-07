@@ -34,7 +34,7 @@ applies is listed, in the order of `RowState`; the first sets the row's `State` 
 
 | State | What applies | Context |
 |---|---|---|
-| `fixing` | a session at work (`Active`) in a fix's task worktree (`paths.Same` with `security_fixes.worktree`), on its repository, its pull request not merged; once it is idle or ended the row falls through to its pull request. A batch's claim in force sets it too, after the pull requests' states, whatever its session does ([claims in force](claims.md#claims-in-force)) | `Session` (ID, agent, `Active`, `NeedsYou`, `Ended`, `Since`, `CanFocus`), the fix's `Pull` once known, which the drawer lists too |
+| `fixing` | a session at work (`Active`) in a fix's task worktree (`paths.Same` with `security_fixes.worktree`), on its repository, its pull request not merged; once it is idle or ended the row falls through to its pull request. A batch's claim, in force or done in its session, sets it too, after the pull requests' states, whatever its session does ([claims in force](claims.md#claims-in-force)) | `Session` (ID, agent, `Active`, `NeedsYou`, `Ended`, `Since`, `CanFocus`), the fix's `Pull` once known, which the drawer lists too |
 | `session` | a session at work on an open related pull request the inbox holds | `Session`, `Pull` ("on #12") |
 | `routine` | an Autopilot routine on such a pull request | `Routine` (ID, name, what it does next), `Pull` |
 | `fix-open` | the fix's pull request open | `Pull`: its repository, number, page, checks (`Checks`, and `ChecksState`: passing, failing, running, or none) and review, from the inbox's card while it holds it (with its item, which opens the review sheet, and title), else from the sweep's read of the fix's branch |
@@ -65,9 +65,12 @@ it stands, and `Batch`, a batch's progress on it ([claims](claims.md)). Each car
 
 ## Fixes launched
 
-The Fix dialog launches each repository it ticks through the launcher's `LaunchRepo`, naming the
-alert it fixes (`RepoLaunchRequest.Alert`); the launcher reads it through core's `launchAlerts`
-over `OpenAlert`, and, the moment its session starts, hands core the fix (`launcher.FixRecorder`,
+A card's Fix dialog launches each repository it ticks through the launcher's `LaunchRepo`,
+naming the alert it fixes (`RepoLaunchRequest.Alert`), or, with a prompt for a batch, every
+alert of the row's units a batch may take (`Alerts`), which is a batch (below); a leaked
+secret is always fixed alone. A repository's Fix dialog, and select mode's, launch batches
+alone. For a fix of one alert the launcher reads it through core's `launchAlerts` over
+`OpenAlert`, and, the moment its session starts, hands core the fix (`launcher.FixRecorder`,
 the same `launchAlerts`), which records it here with `RecordFix(ctx, s, LaunchedFix)`: the
 alert's key, the task branch its worktree was made on (`worktree-sec-<slug>-<YYYYMMDD>`), that
 worktree's absolute folder, and when it started. `RecordFix` is a function, not a bound method,
@@ -84,7 +87,8 @@ it, its pull request forgotten. It then tells the window the tab changed, so the
 fix's session at once. A record that fails is tried once more by the launcher, which then says
 in the launch's notice that the fix started unrecorded. A batch, many units in one session, is
 recorded with the alerts it claims, and is for those alone; its checklist ticks its units, and
-what it left goes back with why once it ended ([batches and their claims](claims.md)).
+what it left goes back with why once it ended ([batches and their claims](claims.md),
+[the launcher](../launcher.md#a-batch-of-security-alerts)).
 
 While [a source stands in](source.md), every open alert reads as a sample (`OpenAlert.Sample`), which
 the launcher refuses to fix ("Fix is off on sample alerts: their repositories are samples, not

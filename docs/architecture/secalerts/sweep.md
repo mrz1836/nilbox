@@ -99,7 +99,8 @@ A sweep reads, in order:
    a Dependabot alert whose advisory is open on some repository), the snoozes that ended, the
    triage of every card and alert no stored alert keys any more, and of every repository that the
    sweep no longer follows (no `security_repo_caps` row, `followedRepos`) and that has no alert
-   stored, and the advisories' ranges no alert names.
+   stored, the merges none of whose cards has an alert open on their repository
+   (`pruneMerges`), and the advisories' ranges no alert names.
 5. **The open Go advisories' ranges and the clones' Go requirements**, while a Go advisory is
    open (`readRadius`, [the blast radius](blast-radius.md)): none read, and none kept, while none
    is.

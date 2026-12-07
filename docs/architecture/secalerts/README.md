@@ -18,14 +18,18 @@
 
 `internal/secalerts/` is the Security tab's core, behind a Labs switch that is off on every
 install: it reads every open Dependabot, code scanning, and secret scanning alert on the
-repositories the user clones and pins, keeps them in four tables it owns, groups them into cards
-by what fixes them, says on each repository's row what is already happening about its alerts
-there, relates the inbox's pull requests to them, reads a repository again after a related
-merge, tells the user what is new or fixed through the notifications, and keeps the user's own
-triage, on this Mac alone. It writes nothing to GitHub, and never stores a secret. The window's
-tab and its Fix dialog are [the Security tab](../frontend/security-tab.md), which launches each fix
+repositories the user clones and pins, keeps them in tables it owns, groups them into cards by
+what fixes them or by repository (the lens), and into fix units, the changes that clear them on
+one repository, which one session may take on together (a batch), says on each repository's row
+what is already happening about its alerts there, sums up where the open alerts stand (the
+posture) and how many opened and closed each day (the trend), relates the inbox's pull requests
+to them, reads a repository again after a related merge, follows a batch's session by its
+checklist, tells the user what is new or fixed through the notifications, and keeps the user's
+own triage, on this Mac alone. It writes nothing to GitHub, and never stores a secret. The window's
+tab and its Fix dialogs are [the Security tab](../frontend/security-tab.md), which launches each fix
 through the launcher ([a fix of a security alert](../launcher.md)) and which records each one here
-as it starts ([fixes launched](rows.md#fixes-launched)). A Go package's card also has a row for each clone with no alert of it
+as it starts ([fixes launched](rows.md#fixes-launched), [recording a
+batch](claims.md#recording-a-batch)). A Go package's card also has a row for each clone with no alert of it
 whose `go.mod` requires a version it covers, from the clones alone ([the blast
 radius](blast-radius.md)). This note says what the core does, and which of its tables those
 read and write.
@@ -60,8 +64,8 @@ in what order, what each read learns, when an alert closes, and Refresh: [the sw
 
 ## The tables
 
-`0118_security_alerts.sql`; `tableOwners` names secalerts for all five, and the queries are in
-`internal/secalerts/internal/queries/`.
+`0118_security_alerts.sql` and the migrations after it; `tableOwners` names secalerts for all
+seven, and the queries are in `internal/secalerts/internal/queries/`.
 
 - `security_alerts`: one row per repository, kind, and number: `state` (`open` or `closed`, with
   `closed_at`), `severity`, `group_key`, `fields` (a JSON object, `store.EncodeJSON` of the
@@ -77,7 +81,8 @@ in what order, what each read learns, when an alert closes, and Refresh: [the sw
 - `security_advisories`: each open Go advisory's ranges, by GHSA ID ([the blast
   radius](blast-radius.md)).
 - `security_fixes`: a fix launched for a card on a repository (its kind, group, and, for a
-  secret's card, the alert's number), its task branch and worktree (the folder the launch made,
+  secret's card, the alert's number), or a batch (kind `batch`, `0131_security_fix_claims.sql`,
+  [batches and their claims](claims.md#the-tables)), its task branch and worktree (the folder the launch made,
   which the rows find its session by), when it launched, its pull request once the sweep found
   it (`pr_number`, `pr_state`, `merged_at`, and `pr_closed_at`, when the sweep first found it
   closed unmerged, and its checks' overall state and review decision, `pr_checks` and
@@ -86,8 +91,10 @@ in what order, what each read learns, when an alert closes, and Refresh: [the sw
   the unresolved fixes' branches, records their pull requests, and resolves a fix ([when each kind clears](rows.md#fixes-and-when-each-kind-clears)). The
   rows compare `worktree` with each session's folder after expanding `~` on both sides
   (`Config.Home`), so a `~` form, as an older record may hold, still matches.
-- `security_fix_claims`: each alert a batch, kind `batch` in `security_fixes` since
-  `0131_security_fix_claims.sql`, took on ([batches and their claims](claims.md)).
+- `security_fix_claims`: each alert a batch took on, or each row the clones alone raise, by its
+  advisory, with its fix unit's key, and whether the batch's session did it (`done_at`) or gave
+  it back and why (`released_at`, `reason`) (`0131_security_fix_claims.sql`, [batches and their
+  claims](claims.md#the-tables)).
 - `security_merges`: a related pull request the app saw merge, by repository and number, with
   GitHub's `merged_at`, when the app learned of it (`seen_at`), what a row says of it (`pull`, a
   JSON object), and the keys of the cards it relates to (`cards`, a JSON array; a package's card
@@ -121,6 +128,29 @@ Dependabot's error, the user's triage, else to do), from what the app already ho
 the Fix dialog launches is recorded as its session starts (`RecordFix`), and resolved once its
 alerts close: [what each row says, and the fixes](rows.md).
 
+## Fix units
+
+A fix unit is the alerts one change clears on one repository: a Dependabot bump of a package in
+a manifest, a code scanning rule at every place it points, or one leaked secret, keyed so the
+key holds from one sweep to the next (`units.go`). A repository's Fix dialog reads its units
+(`RepoFixPlan`), and `PlanBatch` checks the units one session may take: [fix units](units.md).
+
+## The lens, repository cards, the posture, and the trend
+
+The tab shows its cards by repository (`RepoCard`, its fix units grouped under it, the default)
+or by fix (`Card`), kept under `security.view.lens`; the view sums up where the open alerts
+stand in either lens (`Posture`), and the bound `Trend` counts the alerts opened and closed each
+of the last 30 days: [the lens, repository cards, the posture, and the trend](lenses.md).
+
+## Batches
+
+A batch is one session that fixes many units of one repository in one worktree and one pull
+request: it claims what its units clear (`security_fix_claims`), so no other launch takes them
+on while it holds them; its session's checklist says what it did, and what it left goes back
+to do with why once its sessions ended; and once its pull request merged, with units still to
+do and no batch under way there, the repository offers the next pass: [batches and their
+claims](claims.md).
+
 ## The blast radius
 
 A Go package's card also has a row for each clone in the set with no alert of it whose
@@ -134,8 +164,9 @@ it costs, the rows, and a fix of one are in [the blast radius](blast-radius.md).
 ## Re-reads, a fix's session, and the inbox
 
 A related merge has its repository read again for an hour, a fix whose session stops with no
-pull request known has its repository read once, and the inbox reads the related pull requests
-it doesn't hold: [what follows a sweep](follow-through.md).
+pull request known has its repository read once, each batch's checklist is read as its sessions
+change, and the inbox reads the related pull requests it doesn't hold: [what follows a
+sweep](follow-through.md).
 
 ## Related pull requests, notices, and the menu bar
 
@@ -149,13 +180,17 @@ the menu bar](related.md).
 Bound through `boundOptions`, each result's lists never nil (`internal/core/bound_test.go`):
 
 - `Cards(ctx) (View, error)`: `Version`, `Enabled`, its `Lens`, the cards by fix in `Open`,
-  `Snoozed`, and `Dismissed` or, in the repository lens, the repositories' cards in `Shown`
-  alone, its `Posture`, `Samples`, true while a source stands in (below) ([the lens,
-  repository cards, the posture, and the trend](lenses.md)), `Batches`, and `Passes`
-  ([claims](claims.md)).
+  `Snoozed`, and `Dismissed` (empty in the repository lens), its `Order` and each list in it
+  (`Shown`, the repositories' cards in the repository lens), `Badge` and `Asking`, its
+  `Posture`, `Samples`, true while a source stands in (below) ([the lens, repository cards,
+  the posture, and the trend](lenses.md)), `Batches`, and `Passes` ([claims](claims.md)).
 - `CardsIfChanged(ctx, version) (CardsRead, error)`: the view's `Version` now, and its `View`
   only when that isn't `version`, null otherwise ([the view, built once per
   change](cards.md#the-view-built-once-per-change)).
+- `CardsIn(ctx, lens, version) (CardsRead, error)`: the same, in the lens given, never kept
+  ([the lens](lenses.md#the-lens)).
+- `Refresh(ctx, key) (View, error)`: reads a card's repositories again at once, or a repository
+  card's repository ([the sweep](sweep.md#the-sweep)).
 - `Status(ctx) (Status, error)`: `Enabled`, `Sweeping` (a sweep whose `Progress` runs, or the one
   the switch or the user's own alerts coming back asked for, `pending`, about to; [what follows a
   sweep](follow-through.md#how-far-a-sweep-has-got)), `SweptAt`, `Error`,
@@ -171,8 +206,8 @@ Bound through `boundOptions`, each result's lists never nil (`internal/core/boun
   or shows them again ([what can't be read](warnings.md)).
 - `CheckNow(ctx) (Status, error)`: a full sweep, then the status; nothing while the switch is off.
 - `Snooze(ctx, targets, days)`, `Dismiss(ctx, targets)`, `Restore(ctx, targets) (View, error)`:
-  each `Target` a card's `Key`, an alert's `Key`, or a repository's (`of: 'repo'`, a row's
-  `RepoKey` or a Repo-order section's `Repo`).
+  each `Target` a card's `Key`, an alert's `Key`, or a repository's (`of: 'repo'`, a row's or a
+  repository card's `RepoKey`, or a Repo-order section's `Repo`).
 - `SetSortOrder(ctx, order) (View, error)`: keeps the tab's order ([the
   order](cards.md#the-order)), returning the view in it.
 - `SetLens(ctx, lens) (View, error)`: keeps the tab's lens ([the lens](lenses.md#the-lens)),
@@ -188,8 +223,10 @@ Bound through `boundOptions`, each result's lists never nil (`internal/core/boun
   GitHub nothing. A fix of an alert is filled in from it: core's `launchAlerts` hands it to the
   launcher as a `prompts.Alert` (`promptAlert`), for a repository's launch with a prompt for
   security alerts and for the prompt editor's preview, so secalerts never imports the launcher.
-- `RepoFixPlan(ctx, name) (FixPlan, error)`: the Fix dialog's units ([units](units.md)), what a
-  batch did of each (`DoneIn`, `ReleasedBy`, `Reason`, as on `UnitSummary`), and its `Next` pass.
+- `RepoFixPlan(ctx, name) (FixPlan, error)`: a repository's Fix dialog's units and the counts
+  of each scope it offers ([units](units.md#a-repositorys-plan-and-its-units-summed-up)), what
+  a batch did of each (`ClaimedBy`, `DoneIn`, `ReleasedBy`, `Reason`, as on `UnitSummary`), and
+  its `Next` pass ([passes](claims.md#passes)).
 
 The view's `Badge` and `Asking`, each card's `States` and `Asks`, and each row's `State`,
 `Context`, `Lines`, and `StillWaiting` are the rows' context ([what each row says](rows.md#what-each-row-says)); a row's `Lines` and a
@@ -208,8 +245,9 @@ The closed sets are named string types, all their constants in `enums.go`: `Kind
 `event.SecurityProgress` (`security:progress`) tells how far a sweep has got while it runs ([what follows a
 sweep](follow-through.md#how-far-a-sweep-has-got)).
 `event.SecurityUpdated` (`security:updated`, registered in `main_desktop.go`) tells the window
-and the menu bar after each sweep that read, each re-read, each triage, and each change of the
-switch (the Sweeper's loop, `switched`): the open alerts and the cards they make, set aside or
+and the menu bar after each sweep that read, each re-read, each triage, each change of the
+switch (the Sweeper's loop, `switched`), of the set (a pin, a mute, a clone), and of a batch's
+checklist, each fix or batch recorded, and a source standing in or put back: the open alerts and the cards they make, set aside or
 not, the badge, and the alerts the sweep found first and those GitHub closed (0 for any other
 change).
 
@@ -223,13 +261,15 @@ inspector's sample alerts: [A source standing in](source.md).
 secalerts declares its narrow interfaces, which `internal/core/adapters_secalerts.go` adapts:
 `GitHub` (`secalertsGitHub`, the shared client with the borrowed token; a build from source can
 stand fixtures in for it), `Repos` (`secalertsRepos`), `Settings` (`securitySettings`), `Budget`
-(`secalertsBudget`), `Items` (`secalertsItems`), `Sessions` (`secalertsSessions`), `Routines`
+(`secalertsBudget`), `Items` (`secalertsItems`), `Sessions` (`secalertsSessions`, its `List` and
+a batch's `Checklist`), `Routines`
 (`secalertsRoutines`), `Manifests` (`secalertsManifests`, the Deps page's read of the clones,
 `goClones` converting it), and `Notices` (`secalertsNotices`, its kinds mapped by
 `securityNoticeKinds`, which `TestEverySecurityNoticeIsAKindOfNotification` holds to
 `notifyprefs.SecurityKinds`); core also hands it the inbox's merges (`securityOutcomes`), the
-clones the user makes (`securityClones`), the fixes the launcher starts (`launchAlerts`, through
-`RecordFix`), the sessions' changes (`SessionsChanged`), the inbox's refresh for the related pull
+clones the user makes (`securityClones`), the alerts, batches, and fixes the launcher reads and
+starts (`launchAlerts`, through `OpenAlert`, `OpenAlerts`, `ClaimedAlerts`, `BatchOfAlerts`,
+`FixTasks`, and `RecordFix`), the sessions' changes (`SessionsChanged`), the inbox's refresh for the related pull
 requests it doesn't hold (`Inbox`, `secalertsInbox`), and the shell its cards by fix (`ShellSecurity`, through `OpenCards`, whichever lens the
 tab shows). It
 never imports the launcher, the inbox, settings, the
@@ -263,7 +303,8 @@ the sweep running, the switch's races, and a merge a sweep found read again 2 mi
 `githubtest.LeakedSecret`, checks that no part of it is in any column of the four tables, the
 view, the status, or the log. `order_test.go` walks each order on fixed cards, and the kept
 order across a restart, a refused one, and a write that failed; `source_test.go` stands a source
-in, sweeps and triages it, and puts the user's own back, every row of the five tables as it was,
+in, sweeps and triages it, and puts the user's own back, every row of its tables but the
+advisories' ranges as it was,
 no request to the user's GitHub, and no notice. `radius_test.go` walks the blast radius over a
 fake `Manifests`: the two kinds of row and their ticks, the badge, a clone with no clone, one at
 HEAD, one replaced, a range and a version that can't be read, only Go's advisories, a read only
