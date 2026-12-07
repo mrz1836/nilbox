@@ -1737,6 +1737,31 @@ describe('SecurityView, by repository or by fix', () => {
     expect(within(dialog).getByRole('button', { name: /^Open.* · 1 fix$/ })).toBeInTheDocument()
   })
 
+  it('opens the next pass a card offers on Next pass, its fixes ticked', async () => {
+    const card = securityRepoCard({
+      next: {
+        owner: 'acme-org',
+        name: 'example-api',
+        repoKey: 'acme-org/example-api',
+        after: 'sec-example-api-20261201',
+        pull: 215,
+        units: ['dependabot:npm:lodash:web/package.json'],
+        left: 1,
+      },
+    })
+    renderAt(<Host initial={securityRepoView([card])} />)
+
+    await userEvent.click(
+      within(cardNamed('acme-org/example-api')).getByRole('button', { name: 'Fix the next 1 in one session…' }),
+    )
+
+    const dialog = await screen.findByRole('dialog', { name: 'Fix acme-org/example-api' })
+    expect(await within(dialog).findByRole('button', { name: 'Next pass: 1 fix' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  })
+
   it('opens a card’s dialog as before while the filter shows every fix it has', async () => {
     renderAt(<Host initial={securityRepoView([securityRepoCard()])} query="kind:dependabot" />)
 

@@ -714,6 +714,104 @@ describe('RepoFixDialog', () => {
     )
   })
 
+  it('says why it couldn’t read the fixes, the library, or the launch, and a launch Go refused', async () => {
+    platform.repoFixPlan.mockRejectedValue(new Error('The Security tab can’t be read.'))
+    renderAt(
+      <RepoFixDialog
+        owner="acme-org"
+        name="example-api"
+        cloned
+        scope="all"
+        agents={agents()}
+        cloneWhere="~/projects"
+        onClose={vi.fn()}
+        onReport={vi.fn()}
+      />,
+    )
+
+    expect(
+      await screen.findByText(/Couldn’t read acme-org\/example-api’s fixes: The Security tab can’t be read\./),
+    ).toBeInTheDocument()
+  })
+
+  it('says why the library or the launch settings couldn’t be read, in the Launch line', async () => {
+    const { dialog } = open([bump('lodash', ['high'])])
+
+    await userEvent.click(await within(dialog).findByRole('button', { name: /^Launch/ }))
+    const prompt = await within(dialog).findByRole('combobox', { name: 'Prompt' })
+    // The launch settings of the next prompt chosen can't be read.
+    platform.resolveRepoLaunches.mockRejectedValue(new Error('The clone root can’t be read.'))
+    await userEvent.selectOptions(prompt, 'Bump them all')
+
+    await waitFor(() => {
+      expect(section(dialog, 'Launch')).toHaveTextContent('Can’t launch · The clone root can’t be read.')
+    })
+  })
+
+  it('says a library it couldn’t load in the Launch line and its section', async () => {
+    platform.repoFixPlan.mockResolvedValue(fixPlan([bump('lodash', ['high'])]))
+    platform.listPrompts.mockRejectedValue(new Error('The prompt library can’t be read.'))
+    renderAt(
+      <RepoFixDialog
+        owner="acme-org"
+        name="example-api"
+        cloned
+        scope="all"
+        agents={agents()}
+        cloneWhere="~/projects"
+        onClose={vi.fn()}
+        onReport={vi.fn()}
+      />,
+    )
+    const dialog = screen.getByRole('dialog')
+
+    await waitFor(() => {
+      expect(section(dialog, 'Launch')).toHaveTextContent('Can’t launch · The prompt library can’t be read.')
+    })
+    await userEvent.click(section(dialog, 'Launch'))
+    expect(within(dialog).getByText(/Couldn’t load the launch settings/)).toBeInTheDocument()
+    // With no way to fix a secret alone, its line offers none.
+    expect(within(dialog).queryByRole('button', { name: 'Fix alone…' })).toBeNull()
+  })
+
+  it('says a launch Go refused on its line, and lets it be opened again', async () => {
+    platform.launchRepo.mockRejectedValue(new Error('A release is using acme-org/example-api right now.'))
+    const { dialog, onClose } = open([bump('lodash', ['high'])])
+
+    await userEvent.click(await openButton(dialog, 'Open in Claude · 1 fix'))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'A release is using acme-org/example-api right now.',
+    )
+    expect(onClose).not.toHaveBeenCalled()
+    expect(await openButton(dialog, 'Open in Claude · 1 fix')).toBeEnabled()
+  })
+
+  it('words the Launch line for the model, the plan mode, and an agent that keeps its own effort', async () => {
+    platform.resolveRepoLaunches.mockImplementation((req) =>
+      Promise.resolve(
+        req.repos.map((repo) => {
+          const target = repoTarget(repo)
+
+          return target.resolution === null
+            ? target
+            : { ...target, resolution: { ...target.resolution, effortOff: true } }
+        }),
+      ),
+    )
+    const { dialog } = open([bump('lodash', ['high'])])
+
+    await userEvent.click(await within(dialog).findByRole('button', { name: /^Launch/ }))
+    await userEvent.selectOptions(await within(dialog).findByRole('combobox', { name: 'Model' }), 'Opus')
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: /Start in plan mode/ }))
+
+    await waitFor(() => {
+      expect(section(dialog, 'Launch')).toHaveTextContent(
+        'Claude · Opus · plan first · Fix repo alerts · sec-example-api-20261207',
+      )
+    })
+  })
+
   describe('its layout', () => {
     // Decision 11: the dialog fits LaunchFrame's bounds and never scrolls as a whole. Its
     // pinned parts keep their height, no column takes flex-1 (which the desktop's WebKit

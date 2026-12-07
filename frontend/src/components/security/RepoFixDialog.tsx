@@ -537,35 +537,31 @@ export default function RepoFixDialog({
         ? 'No prompt in your library fixes many alerts at once.'
         : targets.pending
           ? ''
-          : targets.error !== ''
-            ? targets.error
-            : resolved === null
-              ? problem || 'Its launch settings couldn’t be worked out.'
-              : ''
+          : targets.error || problem || (resolved === null ? 'Its launch settings couldn’t be worked out.' : '')
   const launchLine: SectionLine =
-    resolved === null
-      ? launchProblem !== ''
-        ? { strong: 'Can’t launch', rest: ` · ${launchProblem}` }
-        : { strong: config.data === undefined ? 'Loading…' : 'Working it out…', rest: '' }
-      : {
-          strong: agentName,
-          rest: [
-            '',
-            (choices.model ?? resolved.model.inherited) === ''
-              ? 'default model'
-              : modelLabel(choices.model ?? resolved.model.inherited, agent?.models),
-            resolved.effortOff
-              ? ''
-              : (choices.effort ?? resolved.effort.inherited) === ''
-                ? 'default effort'
-                : `${effortLabel(choices.effort ?? resolved.effort.inherited, agent?.effortLevels)} effort`,
-            (choices.planMode ?? resolved.planMode.inherited) ? 'plan first' : '',
-            prompt?.nickname ?? '',
-            worktree,
-          ]
-            .filter((p, i) => i === 0 || p !== '')
-            .join(' · '),
-        }
+    launchProblem !== ''
+      ? { strong: 'Can’t launch', rest: ` · ${launchProblem}` }
+      : resolved === null
+        ? { strong: config.data === undefined ? 'Loading…' : 'Working it out…', rest: '' }
+        : {
+            strong: agentName,
+            rest: [
+              '',
+              (choices.model ?? resolved.model.inherited) === ''
+                ? 'default model'
+                : modelLabel(choices.model ?? resolved.model.inherited, agent?.models),
+              resolved.effortOff
+                ? ''
+                : (choices.effort ?? resolved.effort.inherited) === ''
+                  ? 'default effort'
+                  : `${effortLabel(choices.effort ?? resolved.effort.inherited, agent?.effortLevels)} effort`,
+              (choices.planMode ?? resolved.planMode.inherited) ? 'plan first' : '',
+              prompt?.nickname ?? '',
+              worktree,
+            ]
+              .filter((p, i) => i === 0 || p !== '')
+              .join(' · '),
+          }
   // previewStands is where the preview stands: a launch that can't be planned says why, in
   // Go's words, never planning on.
   const previewStands = (): PreviewStands => {

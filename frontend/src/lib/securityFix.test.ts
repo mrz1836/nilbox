@@ -493,6 +493,30 @@ describe('the batch path', () => {
     return { web, tools, card }
   }
 
+  it('names a rule’s unit, which always has a fix, and a unit the clones alone raise beside the alerts by its key', () => {
+    const rule = securityCard({ kind: 'code-scanning', title: 'Clear-text logging', package: null })
+    const alert = securityAlert({ key: 'code-scanning:acme-org/example-repo#4', number: 4 })
+    const raised = blastRow().blast
+
+    expect(rowBatch(securityRow({}, [alert]), rule)).toEqual({
+      keys: ['code-scanning:acme-org/example-repo#4'],
+      leftOut: [],
+    })
+
+    const beside = securityRow(
+      {
+        raised: raised === null ? null : { ...raised, key: 'dependabot:acme-org/example-repo@GHSA-r' },
+        units: [...rowUnitsOf([securityAlert()]), ...rowUnitsOf([], ['GHSA-r'])],
+      },
+      [securityAlert()],
+    )
+
+    expect(rowBatch(beside, securityCard()).keys).toEqual([
+      'dependabot:acme-org/example-repo#7',
+      'dependabot:acme-org/example-repo@GHSA-r',
+    ])
+  })
+
   it('leaves out a unit with no fix released, and one already under way, saying why', () => {
     const { web, tools, card } = lodash()
     const row = securityRow({ units: [...rowUnitsOf([web]), ...rowUnitsOf([tools])] }, [web, tools])
