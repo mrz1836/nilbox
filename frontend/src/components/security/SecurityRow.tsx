@@ -475,23 +475,49 @@ function BlastItem({ blast, row }: { blast: SecurityBlast; row: SecurityRow }) {
   return (
     <div data-blast className="flex flex-col gap-1.5">
       <p className="text-text">{blastSentence(blast, row.state)}</p>
-      <ul aria-label={`What ${repoName(row)} requires`} className="flex flex-col gap-0.5">
-        {blast.requires.map((req) => (
-          <li key={`${req.manifestPath}\u0000${req.module}`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <code className="font-mono text-caption text-muted">{req.manifestPath}</code>
-            <span className="text-text">
-              requires <code className="font-mono text-caption">{req.module}</code> {bareVersion(req.version)}
-            </span>
-            {req.indirect && <span className={`${tagClass} text-muted`}>indirect</span>}
-            {req.vulnerableRange !== '' && <span className="text-muted">covered by {req.vulnerableRange}</span>}
-            {req.patchedVersion !== '' && <span className="text-muted">fixed in {req.patchedVersion}</span>}
-          </li>
-        ))}
-      </ul>
+      <RequiresList blast={blast} label={`What ${repoName(row)} requires`} />
       <p className="text-muted">
         Read from {blast.tip === '' ? 'your clone' : `${blast.tip} in your clone`}, asking GitHub nothing.
       </p>
     </div>
+  )
+}
+
+// RaisedItem is what a row's clone alone raises beside its alerts, under them in its
+// drawer: the package's advisories GitHub raised no alert of there, which its clone's
+// go.mod files require a version of, never counted as alerts, and what was read.
+function RaisedItem({ raised, row }: { raised: SecurityBlast; row: SecurityRow }) {
+  return (
+    <div data-raised className="mt-2.5 flex flex-col gap-1.5 border-t border-border/70 pt-2 text-xs">
+      <p className="text-text">
+        Raised by the clone, not an alert: GitHub shows none of {raised.advisories.join(' and ')} here, but your clone
+        requires a version {raised.advisories.length === 1 ? 'it covers' : 'they cover'}.
+      </p>
+      <RequiresList blast={raised} label={`What ${repoName(row)} requires`} />
+      <p className="text-muted">
+        Read from {raised.tip === '' ? 'your clone' : `${raised.tip} in your clone`}, asking GitHub nothing.
+      </p>
+    </div>
+  )
+}
+
+// RequiresList lists each go.mod of blast that requires the package at a version its
+// advisories cover: the version, the range that covers it, and the version that fixes it.
+function RequiresList({ blast, label }: { blast: SecurityBlast; label: string }) {
+  return (
+    <ul aria-label={label} className="flex flex-col gap-0.5">
+      {blast.requires.map((req) => (
+        <li key={`${req.manifestPath}\u0000${req.module}`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <code className="font-mono text-caption text-muted">{req.manifestPath}</code>
+          <span className="text-text">
+            requires <code className="font-mono text-caption">{req.module}</code> {bareVersion(req.version)}
+          </span>
+          {req.indirect && <span className={`${tagClass} text-muted`}>indirect</span>}
+          {req.vulnerableRange !== '' && <span className="text-muted">covered by {req.vulnerableRange}</span>}
+          {req.patchedVersion !== '' && <span className="text-muted">fixed in {req.patchedVersion}</span>}
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -654,6 +680,7 @@ function Drawer({
                 ))}
               </ul>
             )}
+            {row.raised !== null && <RaisedItem raised={row.raised} row={row} />}
           </DrawerColumn>
         )}
         <DrawerColumn heading="About">

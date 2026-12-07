@@ -860,8 +860,9 @@ export const SecurityCardView = memo(function SecurityCardView({
       <div className="col-start-3 row-start-1 min-w-0">
         <div className="flex min-w-0 items-center gap-2">
           {/* The heading doesn't clip: the title truncates inside its button, so the
-              button's focus ring is drawn whole. */}
-          <h3 className="flex max-w-full min-w-0">
+              button's focus ring is drawn whole, and a package's bump after it never does,
+              so a long name gives way before the version it moves to. */}
+          <h3 className="flex max-w-full min-w-0 items-baseline gap-1">
             <button
               type="button"
               data-card-title
@@ -878,15 +879,13 @@ export const SecurityCardView = memo(function SecurityCardView({
               className={`${inkLinkClass} relative z-10 max-w-full min-w-[8ch] cursor-pointer truncate rounded-sm text-left text-sm font-semibold focus-visible:outline-2 focus-visible:outline-accent`}
             >
               {card.title}
-              {card.package !== null && (
-                <>
-                  {' '}
-                  <span data-bump className="font-normal text-muted">
-                    {bumpWords(card.package)}
-                  </span>
-                </>
-              )}
             </button>
+            {card.package !== null && ' '}
+            {card.package !== null && (
+              <span data-bump className="shrink-0 text-sm whitespace-nowrap text-muted">
+                {bumpWords(card.package)}
+              </span>
+            )}
           </h3>
           {/* The stretched toggle, as an inbox card's: a click on the card's empty space
               shows its details, every repository's drawer, as Show details does. Every

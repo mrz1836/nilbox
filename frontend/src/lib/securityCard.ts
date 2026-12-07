@@ -4,7 +4,7 @@
 // which load with the tab, carry them. Go decides everything here; these only word it.
 
 import type { SecurityCard, SecurityRowState } from '../platform'
-import { counted, joinList } from './format'
+import { counted, formatCount, joinList } from './format'
 import { alertWhere, severityLabels, statesLine, type SecurityAdvisory, type SecurityPackage } from './security'
 
 // ecosystemNames are what people call the ecosystems GitHub's advisories name, by GitHub's
@@ -51,11 +51,11 @@ export function advisoryLine(advisory: SecurityAdvisory): string {
 
 // cardLine is a card's one line, which never says again what its title and its chips say
 // (the package and its bump, the kind, the severity, development only, the rule ID, a rule's
-// tool): for a package its ecosystem and how many advisories and alerts it holds ("npm · 6
-// advisories · 24 alerts"), for a rule, on a card of one repository, the file and line it is
-// at, and for a secret where it is; then, on a card of more than one repository, each state
-// counted ("4 repositories: 3 fixing, 1 to do"). A card of one repository never names it:
-// its row does.
+// tool): for a package its ecosystem, how many advisories it holds and how many of those no
+// version fixes yet, and how many alerts ("npm · 6 advisories · 1 with no fix yet · 24
+// alerts"); for a rule, on a card of one repository, the file and line it is at; and for a
+// secret where it is; then, on a card of more than one repository, each state counted ("4
+// repositories: 3 fixing, 1 to do"). A card of one repository never names it: its row does.
 export function cardLine(card: SecurityCard, except?: SecurityRowState): string {
   const states = statesLine(card, except)
   const repos = counted(card.repos, 'repository', 'repositories')
@@ -142,9 +142,14 @@ function cardWhat(card: SecurityCard): string[] {
         return [card.group]
       }
 
+      // Those no version fixes yet, which its bump never clears, unless none has a fix,
+      // which its title says.
+      const { unpatched, noFix } = card.package
+
       return [
         ecosystemName(card.package.ecosystem),
         counted(card.package.advisories.length, 'advisory', 'advisories'),
+        unpatched > 0 && !noFix ? `${formatCount(unpatched)} with no fix yet` : '',
         counted(card.alerts, 'alert', 'alerts'),
       ]
     }

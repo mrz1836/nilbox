@@ -113,7 +113,8 @@ describe('SecurityCardView', () => {
     expect(within(card).getByRole('img', { name: 'The fix: not started yet' })).toBeInTheDocument()
     expect(within(card).getByRole('img', { name: 'Its pull request: none yet' })).toBeInTheDocument()
     expect(within(card).getByRole('img', { name: 'Merged: not yet' })).toBeInTheDocument()
-    expect(card.querySelector('[data-card-title]')).toHaveTextContent('golang.org/x/net → 0.31.0')
+    expect(card.querySelector('[data-card-title]')).toHaveTextContent(/^golang\.org\/x\/net$/)
+    expect(card.querySelector('h3')).toHaveTextContent('golang.org/x/net → 0.31.0')
     expect(card.querySelector('[data-line]')).toHaveTextContent('Go · 1 advisory · 1 alert')
     expect(card.querySelector('[data-line]')).not.toHaveTextContent('acme-org/example-repo')
     expect(card.querySelector('[data-line]')).not.toHaveTextContent(/high|Development|Dependabot|To do/i)
@@ -168,6 +169,44 @@ describe('SecurityCardView', () => {
     expect(title).toHaveClass('truncate')
     expect(title?.closest('h3')).not.toHaveClass('truncate')
     expect(title?.closest('h3')).not.toHaveClass('overflow-hidden')
+  })
+
+  it('keeps a package’s bump whole after its title, which truncates first', () => {
+    showCard(securityCard({ title: 'example.com/a-very-long-module-path/that-goes-on/and-on' }))
+
+    const bump = document.querySelector('[data-bump]')
+    expect(bump).toHaveTextContent('→ 0.31.0')
+    expect(bump?.closest('[data-card-title]')).toBeNull()
+    expect(bump).toHaveClass('shrink-0', 'whitespace-nowrap')
+    expect(bump?.closest('h3')).toBe(document.querySelector('[data-card-title]')?.closest('h3'))
+  })
+
+  it('says how many of a package’s advisories no version fixes yet', () => {
+    const pkg = securityPackage({
+      unpatched: 1,
+      advisories: [
+        ...securityPackage().advisories,
+        {
+          ghsa: 'GHSA-zzzz-zzzz-zzzz',
+          cves: [],
+          severity: 'medium',
+          summary: 'Not fixed anywhere yet',
+          url: 'https://github.com/advisories/GHSA-zzzz-zzzz-zzzz',
+          patchedVersion: '',
+          alerts: 1,
+        },
+      ],
+    })
+    showCard(securityCard({ package: pkg }))
+
+    expect(document.querySelector('[data-line]')).toHaveTextContent('Go · 2 advisories · 1 with no fix yet · 1 alert')
+  })
+
+  it('leaves the count of advisories with no fix to its title when none has one', () => {
+    showCard(securityCard({ package: securityPackage({ to: '', noFix: true, unpatched: 1 }) }))
+
+    expect(document.querySelector('h3')).toHaveTextContent('no fixed version yet')
+    expect(document.querySelector('[data-line]')).not.toHaveTextContent('no fix yet')
   })
 
   it('is blue, an agent’s move, while a fix runs, its session the inbox’s pill in the agent’s slot, which opens its panel', async () => {
@@ -843,6 +882,28 @@ describe('SecurityCardView’s rows', () => {
     expect(handlers.onSnooze).toHaveBeenCalledExactlyOnceWith(target, '52 alerts on acme-org/example-repo', 7)
   })
 
+  it('says, under a row’s alerts, what its clone alone raises beside them, never as an alert', async () => {
+    const raised = blastRow({ name: 'example-repo' }).blast
+    showCard(
+      securityCard({
+        rows: [
+          securityRow({
+            raised: raised === null ? null : { ...raised, advisories: ['GHSA-r4d2-us00-xnet'], alerts: 'enabled' },
+          }),
+        ],
+      }),
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/example-repo' }))
+    const drawer = document.querySelector('[data-drawer]') as HTMLElement
+    const block = drawer.querySelector('[data-raised]') as HTMLElement
+    expect(block).toHaveTextContent('Raised by the clone, not an alert: GitHub shows none of GHSA-r4d2-us00-xnet here')
+    expect(within(block).getByRole('list', { name: 'What acme-org/example-repo requires' })).toHaveTextContent(
+      'requires golang.org/x/net 0.30.0',
+    )
+    expect(within(drawer).getByRole('list', { name: '1 alert on acme-org/example-repo' })).toBeInTheDocument()
+  })
+
   it('offers no whole repository from a row the clones alone raise, which has no alert of its own', async () => {
     showCard(securityCard({ rows: [blastRow()] }))
 
@@ -1183,7 +1244,7 @@ describe('SecurityCardView’s rows', () => {
     )
 
     const card = screen.getByRole('listitem', { name: 'lodash' })
-    expect(card.querySelector('[data-card-title]')).toHaveTextContent('lodash → 4.17.21')
+    expect(card.querySelector('h3')).toHaveTextContent('lodash → 4.17.21')
     expect(card.querySelector('[data-line]')).toHaveTextContent('npm · 2 advisories · 3 alerts · 2 repositories')
     expect(card.querySelector('[data-advisories]')).toBeNull()
 
