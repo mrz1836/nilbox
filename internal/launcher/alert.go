@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/mrz1836/nilbox/internal/prompts"
@@ -78,11 +79,12 @@ type FixRecorder interface {
 }
 
 // StartedFix is a fix of a security alert whose session started: the alert's key, as the
-// Security tab names it, which names its repository too, the task's branch its worktree was
-// made on (worktree-<task>), that worktree's absolute folder, and when it started. Every
-// field is a plain value.
+// Security tab names it, which names its repository too, or, for a batch, its fix units
+// (Units, the alert ""); the task's branch its worktree was made on (worktree-<task>), that
+// worktree's absolute folder, and when it started. Every field is a plain value.
 type StartedFix struct {
 	Alert    string
+	Units    []StartedUnit
 	Branch   string
 	Worktree string
 	At       time.Time
@@ -93,56 +95,104 @@ type StartedFix struct {
 const unrecordedFix = "The fix started, but the Security tab couldn't record it, so its row won't follow the " +
 	"session or its pull request. Check the Security tab once the pull request is open."
 
-// launchAlert returns the open alert req names for its launch on the repository name with
-// prompt, and whether it names one: none for a prompt for repositories. It refuses, in
-// words the window shows, a prompt for security alerts with no alert, an alert with a
-// prompt for repositories, an alert not open, one on another repository, and one of a kind
-// the prompt doesn't cover.
-func (s *Service) launchAlert(ctx context.Context, req RepoLaunchRequest, name repo.Name, prompt prompts.Prompt,
-) (prompts.Alert, bool, error) {
+// repoFix is what a repository's launch with a prompt for security alerts fixes: one alert,
+// by its key, or a batch's fix units; neither for a prompt for repositories.
+type repoFix struct {
+	alert *prompts.Alert
+	key   string
+	batch *PlannedBatch
+}
+
+// launchFix returns what req's launch on the repository name with prompt fixes: nothing
+// for a prompt for repositories; a batch for a batch prompt (launchBatch); else the one open
+// alert req names (launchAlert). It refuses, in words the window shows, a prompt for
+// security alerts with no alert, an alert with a prompt for repositories, and many alerts
+// with a prompt that fixes one at a time.
+func (s *Service) launchFix(ctx context.Context, req RepoLaunchRequest, name repo.Name, prompt prompts.Prompt,
+) (repoFix, error) {
+	keys := req.alertKeys()
+
 	switch {
-	case !prompt.IsAlert() && req.Alert == "":
-		return prompts.Alert{}, false, nil
+	case !prompt.IsAlert() && len(keys) == 0:
+		return repoFix{}, nil
 	case !prompt.IsAlert():
-		return prompts.Alert{}, false, uierr.New(fmt.Sprintf("“%s” isn't a prompt for security alerts. Pick one that "+
+		return repoFix{}, uierr.New(fmt.Sprintf("“%s” isn't a prompt for security alerts. Pick one that "+
 			"is to fix this alert.", prompt.Nickname), fmt.Errorf("%w: %q is for repositories", ErrNoAlert, prompt.Nickname))
-	case req.Alert == "":
-		return prompts.Alert{}, false, uierr.New(fmt.Sprintf("“%s” fixes a security alert: launch it from the alert on "+
+	case len(keys) == 0 && prompt.Batch:
+		return repoFix{}, uierr.New(fmt.Sprintf("“%s” fixes a repository's security alerts: launch it from the "+
+			"repository on the Security tab.", prompt.Nickname), fmt.Errorf("%w: %q", ErrNoAlert, prompt.Nickname))
+	case len(keys) == 0:
+		return repoFix{}, uierr.New(fmt.Sprintf("“%s” fixes a security alert: launch it from the alert on "+
 			"the Security tab.", prompt.Nickname), fmt.Errorf("%w: %q", ErrNoAlert, prompt.Nickname))
+	case prompt.Batch:
+		batch, err := s.launchBatch(ctx, keys, name, prompt)
+
+		return repoFix{batch: batch}, err
+	case len(keys) > 1:
+		return repoFix{}, uierr.New(fmt.Sprintf("“%s” fixes one alert at a time. Pick a prompt that fixes many "+
+			"alerts at once.", prompt.Nickname), fmt.Errorf("%w: %q, %d alerts", ErrOneAlert, prompt.Nickname, len(keys)))
 	}
 
-	open, err := s.openAlert(ctx, req.Alert)
+	alert, err := s.launchAlert(ctx, keys[0], name, prompt)
 	if err != nil {
-		return prompts.Alert{}, false, err
+		return repoFix{}, err
 	}
 
+	return repoFix{alert: &alert, key: keys[0]}, nil
+}
+
+// launchAlert returns the open alert key, for a launch on the repository name with prompt,
+// a prompt for security alerts that fixes one. It refuses, in words the window shows, an
+// alert not open (or that can't be read), and one checkAlert refuses.
+func (s *Service) launchAlert(ctx context.Context, key string, name repo.Name, prompt prompts.Prompt,
+) (prompts.Alert, error) {
+	open, err := s.openAlert(ctx, key)
+	if err != nil {
+		return prompts.Alert{}, err
+	}
+
+	if err = checkAlert(key, open, name, prompt); err != nil {
+		return prompts.Alert{}, err
+	}
+
+	return open.Alert, nil
+}
+
+// checkAlert refuses, in words the window shows, open, the alert key as read, for a launch
+// on the repository name with prompt: a sample alert, one on another repository, and one of
+// a kind the prompt doesn't cover.
+func checkAlert(key string, open OpenAlert, name repo.Name, prompt prompts.Prompt) error {
 	if open.Sample {
-		return prompts.Alert{}, false, uierr.New("Fix is off on sample alerts: their repositories are samples, not yours.",
-			fmt.Errorf("%w: %s", ErrSampleAlert, req.Alert))
+		return uierr.New("Fix is off on sample alerts: their repositories are samples, not yours.",
+			fmt.Errorf("%w: %s", ErrSampleAlert, key))
 	}
 
 	if open.Repo.Key() != name.Key() {
-		return prompts.Alert{}, false, uierr.New(fmt.Sprintf("That alert is on %s, not %s.", open.Repo, name),
-			fmt.Errorf("%w: %s is on %s", ErrAlertElsewhere, req.Alert, open.Repo))
+		return uierr.New(fmt.Sprintf("That alert is on %s, not %s.", open.Repo, name),
+			fmt.Errorf("%w: %s is on %s", ErrAlertElsewhere, key, open.Repo))
 	}
 
 	if kind := open.Alert.Kind; !prompt.CoversAlert(kind) {
-		return prompts.Alert{}, false, uierr.New(fmt.Sprintf("“%s” isn't for %s. Pick a prompt that covers them.",
+		return uierr.New(fmt.Sprintf("“%s” isn't for %s. Pick a prompt that covers them.",
 			prompt.Nickname, kind.Plural()), fmt.Errorf("%w: %q isn't for %s", prompts.ErrWrongKind, prompt.Nickname,
 			kind.Plural()))
 	}
 
-	return open.Alert, true, nil
+	return nil
+}
+
+// alertGone is the error, in words the window shows, for the alert key that isn't open or
+// can't be read, as while the Security tab is off.
+func alertGone(key string) error {
+	return uierr.New("That alert isn't open any more, or the Security tab is off. Check the Security tab.",
+		fmt.Errorf("%w: %s", ErrAlertGone, key))
 }
 
 // openAlert reads the open alert with key, refusing, in words the window shows, one that
 // isn't open or can't be read.
 func (s *Service) openAlert(ctx context.Context, key string) (OpenAlert, error) {
-	gone := uierr.New("That alert isn't open any more, or the Security tab is off. Check the Security tab.",
-		fmt.Errorf("%w: %s", ErrAlertGone, key))
-
 	if s.alerts == nil {
-		return OpenAlert{}, gone
+		return OpenAlert{}, alertGone(key)
 	}
 
 	open, found, err := s.alerts.OpenAlert(ctx, key)
@@ -151,23 +201,29 @@ func (s *Service) openAlert(ctx context.Context, key string) (OpenAlert, error) 
 	case err != nil:
 		return OpenAlert{}, fmt.Errorf("read the security alert %s: %w", key, err)
 	case !found:
-		return OpenAlert{}, gone
+		return OpenAlert{}, alertGone(key)
 	default:
 		return open, nil
 	}
 }
 
-// recordFix records the fix of a security alert the planned launch p started, through the
-// FixRecorder, at at, on a context the call's own cancel never reaches, so the window
-// closing meanwhile never stops it. The session has started by then, so a record that fails
-// is tried once more, then logged and said in the words it returns, for the launch's notice;
-// "" once recorded, and for a launch that fixes no alert.
+// recordFix records the fix of a security alert, or the batch, the planned launch p
+// started, through the FixRecorder, at at, on a context the call's own cancel never
+// reaches, so the window closing meanwhile never stops it. The session has started by then,
+// so a record that fails is tried once more, then logged and said in the words it returns,
+// for the launch's notice; "" once recorded, and for a launch that fixes no alert.
 func (s *Service) recordFix(ctx context.Context, p planned, at time.Time) string {
-	if s.fixes == nil || p.alert == nil || p.worktree == nil {
+	if s.fixes == nil || p.alert == nil && p.batch == nil || p.worktree == nil {
 		return ""
 	}
 
 	fix := StartedFix{Alert: p.alertKey, Branch: p.worktree.Branch, Worktree: p.plan.Dir, At: at}
+	what := p.alertKey
+
+	if p.batch != nil {
+		fix.Units, what = p.batch.started(), "a batch of "+strconv.Itoa(len(p.batch.Units))
+	}
+
 	record := context.WithoutCancel(ctx)
 
 	err := s.fixes.RecordFix(record, fix)
@@ -176,7 +232,7 @@ func (s *Service) recordFix(ctx context.Context, p planned, at time.Time) string
 	}
 
 	if err != nil {
-		s.logger.WarnContext(ctx, "could not record the fix of the security alert", "alert", p.alertKey, "error", err)
+		s.logger.WarnContext(ctx, "could not record the fix of the security alert", "alert", what, "error", err)
 
 		return unrecordedFix
 	}

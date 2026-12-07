@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/mrz1836/nilbox/internal/agent"
@@ -19,6 +20,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/sensitive"
 	"github.com/mrz1836/nilbox/internal/settings"
 	"github.com/mrz1836/nilbox/internal/shellenv"
+	"github.com/mrz1836/nilbox/internal/uierr"
 	"github.com/mrz1836/nilbox/internal/workspacetrust"
 	"github.com/mrz1836/nilbox/internal/worktrees"
 )
@@ -154,7 +156,7 @@ func (r repoFacts) RepoFacts(ctx context.Context, name repo.Name) (launcher.Stor
 // and records each fix that starts through alerts, and tells clones of each clone it makes
 // and asks it before CloneRepo, each handed the tab's service once it is built.
 func withSecurity(cfg launcher.Config, alerts *launchAlerts, clones *securityClones) launcher.Config {
-	cfg.Alerts, cfg.Fixes = alerts, alerts
+	cfg.Alerts, cfg.Batches, cfg.Fixes = alerts, alerts, alerts
 	cfg.Cloned, cfg.MayClone = clones.Cloned, clones.MayClone
 
 	return cfg
@@ -181,21 +183,121 @@ func (a *launchAlerts) OpenAlert(ctx context.Context, key string) (launcher.Open
 		return launcher.OpenAlert{}, false, err
 	}
 
-	return launcher.OpenAlert{
-		Repo: repo.Name{Owner: open.Owner, Repo: open.Name}, Alert: promptAlert(open), Sample: open.Sample,
-	}, true, nil
+	return launcherAlert(open), true, nil
 }
 
-// RecordFix records the fix of a security alert a launch started, on the Security tab, at
-// once, so its row follows the fix's session and pull request whatever the window does.
+// launcherAlert is o, an open alert of the Security tab, as the launcher reads it: its
+// repository, what a prompt is filled in with, and whether it is a sample.
+func launcherAlert(o secalerts.OpenAlert) launcher.OpenAlert {
+	return launcher.OpenAlert{Repo: repo.Name{Owner: o.Owner, Repo: o.Name}, Alert: promptAlert(o), Sample: o.Sample}
+}
+
+// RecordFix records the fix of a security alert, or the batch, a launch started, on the
+// Security tab, at once, so its rows follow the fix's session and pull request whatever the
+// window does.
 func (a *launchAlerts) RecordFix(ctx context.Context, fix launcher.StartedFix) error {
 	if a.security == nil {
 		return nil
 	}
 
+	var units []secalerts.LaunchedUnit
+
+	if fix.Units != nil {
+		units = make([]secalerts.LaunchedUnit, 0, len(fix.Units))
+		for _, u := range fix.Units {
+			units = append(units, secalerts.LaunchedUnit(u))
+		}
+	}
+
 	return secalerts.RecordFix(ctx, a.security, secalerts.LaunchedFix{
-		Alert: fix.Alert, Branch: fix.Branch, Worktree: fix.Worktree, At: fix.At,
+		Alert: fix.Alert, Units: units, Branch: fix.Branch, Worktree: fix.Worktree, At: fix.At,
 	})
+}
+
+// OpenAlerts returns the alerts with keys a batch names, in the order asked, each with
+// whether it is open, a sample alert marked so the launcher refuses the batch; none open
+// with no Security tab to read.
+func (a *launchAlerts) OpenAlerts(ctx context.Context, keys []string) ([]launcher.FoundAlert, error) {
+	out := make([]launcher.FoundAlert, len(keys))
+
+	if a.security == nil {
+		return out, nil
+	}
+
+	open, err := secalerts.OpenAlerts(ctx, a.security, keys)
+	if err != nil {
+		return nil, err
+	}
+
+	for i, o := range open {
+		if o.Found {
+			out[i] = launcher.FoundAlert{OpenAlert: launcherAlert(o), Found: true}
+		}
+	}
+
+	return out, nil
+}
+
+// PlanBatch returns the fix units of the Security tab that clear the alerts keys on the
+// repository name, each whole, worst first, with its line on the checklist, or why none
+// can start, in words (secalerts.BatchOfAlerts).
+func (a *launchAlerts) PlanBatch(ctx context.Context, name repo.Name, keys []string) (launcher.PlannedBatch, error) {
+	if a.security == nil {
+		return launcher.PlannedBatch{}, uierr.New("Security alerts are off, so there is nothing to fix.", secalerts.ErrBadBatch)
+	}
+
+	b, err := secalerts.BatchOfAlerts(ctx, a.security, name.String(), keys)
+	if err != nil {
+		return launcher.PlannedBatch{}, err
+	}
+
+	out := launcher.PlannedBatch{Units: make([]launcher.PlannedUnit, 0, len(b.Units)), LeftOut: []string{}}
+
+	for _, u := range b.Units {
+		out.Units = append(out.Units, launcher.PlannedUnit{Key: u.Key, Alerts: unitAlertKeys(u), Line: promptUnit(u)})
+	}
+
+	for _, l := range b.LeftOut {
+		out.LeftOut = append(out.LeftOut, cmp.Or(l.Label, l.Key))
+	}
+
+	return out, nil
+}
+
+// unitAlertKeys are the keys of what u clears: its alerts', then its clone rows' (Blast.Key).
+func unitAlertKeys(u secalerts.Unit) []string {
+	out := make([]string, 0, len(u.Alerts)+len(u.Clones))
+
+	for _, a := range u.Alerts {
+		out = append(out, a.Key)
+	}
+
+	for _, c := range u.Clones {
+		out = append(out, c.Blast.Key)
+	}
+
+	return out
+}
+
+// promptUnit is u, a fix unit of the Security tab, as a batch's checklist names it: its kind,
+// named alike in both packages, the worst of what it clears, how many alerts and rows the
+// clones alone raise, and a bump's package, ecosystem, manifest, and version, or a rule's
+// tool, places, and files.
+func promptUnit(u secalerts.Unit) prompts.FixUnit {
+	out := prompts.FixUnit{
+		Kind: prompts.AlertKind(u.Kind), Severity: string(u.Severity), Alerts: len(u.Alerts), Clones: len(u.Clones),
+	}
+
+	switch u.Kind {
+	case secalerts.KindDependabot:
+		out.Package, out.Ecosystem, out.Manifest, out.To = u.Package, u.Ecosystem, u.Manifest, u.To
+		out.AtLeast = slices.Clone(u.AtLeast)
+	case secalerts.KindCodeScanning:
+		out.Rule, out.Tool, out.Places, out.Files = u.Rule, u.Tool, u.Places, slices.Clone(u.Files)
+	case secalerts.KindSecretScanning:
+	}
+
+	return out
 }
 
 // promptAlert is the open alert o as a prompt for security alerts is filled in with: its

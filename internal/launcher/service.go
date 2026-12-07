@@ -215,6 +215,11 @@ type Config struct {
 	// fixes. Optional: without it, every such launch is refused, as for an alert not open.
 	Alerts AlertReader
 
+	// Batches reads the open alerts a repository's launch with a batch prompt fixes, and the
+	// fix units they make there (batch.go). Optional: without it, every such launch is
+	// refused, as for an alert not open.
+	Batches BatchReader
+
 	// Fixes records each fix of a security alert that starts, for the Security tab's rows.
 	// Optional: without it, none is recorded.
 	Fixes FixRecorder
@@ -433,6 +438,7 @@ type Service struct {
 	takeOvers TakeOvers
 	repoFacts RepoFacts
 	alerts    AlertReader
+	batches   BatchReader
 	fixes     FixRecorder
 	passes    PassRecorder
 	cloned    func(r repo.Name)
@@ -478,6 +484,7 @@ func NewService(cfg Config) *Service {
 		takeOvers: cfg.TakeOvers,
 		repoFacts: cfg.RepoFacts,
 		alerts:    cfg.Alerts,
+		batches:   cfg.Batches,
 		fixes:     cfg.Fixes,
 		passes:    cfg.Passes,
 		cloned:    cfg.Cloned,
@@ -686,6 +693,11 @@ type planned struct {
 	// which the fix is recorded under; nil and "" for any other launch.
 	alert    *prompts.Alert
 	alertKey string
+
+	// batch is the batch a repository's launch with a batch prompt takes on, the fix units
+	// whose checklist fills the prompt in, which the fix is recorded with; nil for any other
+	// launch.
+	batch *PlannedBatch
 
 	// tell reports a launch that asks a fix pass to tell the pull request's author on
 	// GitHub (tellAuthor).

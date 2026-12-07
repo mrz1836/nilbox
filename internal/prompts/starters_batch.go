@@ -34,7 +34,7 @@ then each line below as it is, its tag ([U1], [U2], ...) kept:
 5. ` + alertVerifyStep + ` Then check each advisory you bumped no longer applies: run ` + "`magex deps:audit`" + ` where magex is set up, which runs govulncheck, or ` +
 	"`govulncheck ./...`" + ` in each Go module otherwise, and the manager's audit (` + "`pnpm audit`" + `, ` + "`npm audit`" + `) for a JavaScript package.
 
-6. ` + alertPushStep + `Title it by what it fixes, in the style of the recent titles. Its description lists each line you ticked, with what moved from → to in each manifest and what changed for each rule; each line you left, and why; and what you ran to verify it, and the results.{{end}}
+6. ` + alertPushStep + `Its title says what it fixes, and its description lists each line you ticked, with what moved from → to in each manifest and what changed for each rule; each line you left, and why; and what you ran to verify it, and the results.{{end}}
 
 7. Never force-push, ` + neverPushTo + `, or merge anything, and never dismiss, resolve, or reopen an alert on GitHub: each closes on its own once the fix reaches the default branch, a code scanning alert once the next analysis of the default branch no longer finds it.` + alertNeverEnd + `
 
