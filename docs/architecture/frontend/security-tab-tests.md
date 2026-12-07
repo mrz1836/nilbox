@@ -45,7 +45,7 @@ only while on and its links, and `RefreshingSection.test.tsx` for the row it no 
 `lib/securityProgress.test.ts` the progress's words, the slow threshold, and the failures, and
 `SecurityView.test.tsx` and `SecuritySection.test.tsx` the progress drawn mid-sweep;
 `useSecurity.test.tsx` the reads, the cards' again on the inbox's, the sessions', and
-Autopilot's updates, a view in the repository lens asking Go for the fix lens, and the
+Autopilot's updates, a view kept in the lens Go keeps, and the
 progress followed from the status, from its events, and never past the sweep's end; `securitySessions.test.ts` the sessions found by ID or made from Go's words, and
 a card's own kept while they hold the same data; `securityShare.test.ts` a view shared with the one
 before; `LoadMore.test.tsx` the end watched ahead of its scroller; `SecurityView.test.tsx` the list
@@ -56,3 +56,19 @@ the tab's render profile (run through the React Compiler by `pnpm test:renders`)
 first page alone mounted on opening, and each read, sessions update, toast, filter keystroke,
 change of order, and sweep's progress rendering only the cards it changes or brings, with the
 tab's own work timed at 2,000 cards.
+
+By repository: `RepoCard.test.tsx` the card's anatomy (edge, initials, story, byline, kinds,
+severity bar), its chips only when unusual, each edge's story and move (Open #88 into the review
+sheet or onto GitHub, Waiting for GitHub, Unsnooze and Restore), the whole repository's triage,
+✦ Fix N in one session… and its ▾'s scopes, counted, only once the tab hands a fix and never for
+a secret, and, unfolded, the groups under their headings, each group's first three and Show
+all, each fix's words and state, and Also in N; `SecurityView.test.tsx` the lens switch kept by
+Go, the lists and the Org order's headings counted by repository, why a lens wasn't kept, and the
+filter narrowing repositories to their fixes and alerts; `lib/securityFilter.test.ts` severity
+alert by alert, every key and word by repository, and the alerts the cards show in either lens
+summing to the tiles' count for every set of severities under each other filter, on a mixed
+sample and at scale; `App.security.test.tsx` the repository lens by default, the toolbar's count
+and suggestions in it, a card by fix from the menu bar and Also in keeping the fix lens first,
+and a repository's card by its key; and the render profile the lens switch, mounting the
+repositories' first page and rendering no card by fix, and the biggest repository unfolding,
+that card alone.

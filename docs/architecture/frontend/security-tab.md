@@ -27,11 +27,9 @@ tab's list (`securityTab`: Open, Snoozed, or Dismissed), so the toolbar's field 
 shows, and its query (`Nav.queries.security`, "Filter alerts").
 
 Go keeps the tab's lens (`security.view.lens`: by repository, its default, or by fix), and a
-view holds only its lens's cards ([the lens](../secalerts/lenses.md)). Until the tab has its
-lens switch, the window shows the cards by fix alone: every view `useSecurity` reads goes
-through `byFix`, which, for a view in another lens, has Go keep the fix lens
-(`setSecurityLens`) and takes the view it answers; App's lookup of a card asked for and the
-prompt editor's preview read the cards the same way (`securityCardsByFix`).
+view holds only its lens's cards ([the lens](../secalerts/lenses.md)); the window reads the view
+in the lens Go keeps and never asks for another, so the prompt editor's preview, which needs an
+alert named, offers its sample alone while the tab shows repositories.
 
 While a sweep runs, `useSecurity` follows how far it has got, as the Deps page follows a read of
 the clones (`useManifests`): `progress` is the newer of the last `security:progress` heard and
@@ -118,17 +116,24 @@ isn't hidden, so one that changes, as a repository newly unread, shows whole aga
 alerts stand in, Go keeps no key (it refuses them), so a close hides the banner in the page alone
 until the window reloads.
 
-The toolbar's filter (`lib/securityFilter.ts`, `securitySpec`) narrows the sections as Go ordered
-them and never reorders them: `kind:`, `severity:`, `package:` (the package, the rule, or the
-secret's type), and `is:secret` and `is:dev` keep the cards they name; `repo:`, `state:`,
+The toolbar's filter (`lib/securityFilter.ts`, which App loads once the window has painted, as
+the settings' index, `useLoaded`; `securitySpec` stays in `lib/security`) narrows the sections as
+Go ordered them and never reorders them: `kind:`, `package:` (the package, the rule, or the
+secret's type), and `is:secret` and `is:dev` keep the cards they name; `severity:` each alert of
+a severity asked for, a row keeping those alone (`rowIn`), so the alerts the cards show sum, in
+either lens, to the rows' own severities, as the posture's tiles count them; `repo:`, `state:`,
 `scope:`, and `is:todo` keep only a card's rows that match, and the card while one does, its
-counts recounted over them (`countStates`) and its package narrowed to them by Go's rule
+counts and severity recounted over them (`countStates`) and its package narrowed to them by Go's rule
 (`lib/securityPackage.ts`' `narrowPackage`, which the tab hands it, kept out of the first
 paint) so its line and bump say what it shows; words
 match the card's title, its package and each of its advisories' GHSA and CVE IDs and summary,
 its rule, its secret's type, and its
 rows' repositories, files, and messages, and what a clone requires on a row the clones alone
-raise. A section left with no card drops. Its suggestions are
+raise. A section left with no card drops. By repository (`filterRepos`), a card keeps its
+fixes that match, each by its kind, scope, package, state, and `is:`, its words with its
+repository's name, and its severity alert by alert (`unitIn`, the rest said: "4 more not in
+view"), `repo:` its own; its counts follow. The toolbar counts and suggests in the lens shown
+(`filterView`, `suggestView`). Its suggestions are
 the query module's (`suggest`), over the list's cards. A row's repository filters by it, as an
 inbox card's does (`card/CardParts`' `FilterText`, through App's `filterBy` for the Security tab's
 query, `securitySpec`).
@@ -138,13 +143,48 @@ A card asked for elsewhere (a row of the menu bar's Security group, by its key i
 card it names, `securityCard`, or, for one recorded before cards were named, the alert's or an
 advisory's page, `findCardByURL`; a pull request's chip) opens through App's `openSecurity`
 (`findCard` reads an advisory's key from before package cards, `dependabot:GHSA-...`, as its
-package's card), which finds the list that holds it, clears the filter, and hands the tab a `SecurityRequest`; the
+package's card; a card of the other lens, a repository's `repo:...` or one by fix, has Go keep
+that lens first, `setSecurityLens`, and is found in the view it answers), which finds the list
+that holds it, clears the filter, and hands the tab a `SecurityRequest`; the
 card scrolls into view once (`seq`: a refresh of the list never pulls it back), marked
 (`data-highlighted`) for a few seconds. One that names neither, as a banner summing up many cards,
 opens the tab. Asked before the settings or the cards have loaded, as a banner clicked as the app
 opens is, it reads them first (`openSecurityIn`, `showSecurityCard`), so it finds the card's
 list and never says the tab is off before it knows. One the tab no longer holds opens its page on
 GitHub, or a toast says so; with the tab off, a toast says where to turn it on.
+
+## By repository
+
+The list's header holds the lens at its left (`Segmented`, "Show alerts by": Repositories |
+Fixes, their icons alone in a narrow header), which calls `SetLens` and shows the view it
+answers, as the order does (`keep`); each list counts its cards in the lens shown
+(`listCount`), and the orders say what they do in it (`sortChoicesOf`: Level, Recent, A–Z, and
+Org, the stored `level`, `recent`, `repo`, and `org`). Another lens draws the list from its first
+page again. The words are `lib/securityRepo.ts`'s, which only the tab loads.
+
+`RepoCard.tsx`'s `RepoCardView` (a `memo`, as a card by fix is) draws a `RepoCard` on the inbox
+card's grid: the edge Go set; the repository's initials where an inbox card shows its author;
+its name (no owner under its owner's heading in the Org order) and the pin of a pinned one; the
+story (`repoStory`: "24 fixes to do", "3 fixing", "PR #88 open", "Waiting for GitHub", the triage
+tag when set aside) and the byline (`repoLine`: "112 alerts · worst critical", the oldest
+alert's age), its alerts by kind as two quiet counts, and chips only when unusual (a leaked
+secret, Not cloned); the severity bar, its counts worst first in one hue (the danger token, a
+step fainter per severity), the counts under it; the whole repository's triage over it while lit
+(`RepoTriage`); and its moves: Show (Hide), loud while a fix is the user's, Open #88 while it
+waits on a pull request, or Unsnooze and Restore where its own triage set it aside; then ✦ Fix N
+in one session… and its ▾ (Critical & high, Dependabot only, Code scanning only, Choose…, each
+counted from the batchable fixes, `scopeUnits`), shown only once the tab hands it a dialog
+(`onFixRepo`), which it doesn't yet.
+
+Show, or the name, unfolds its fixes (`RepoUnits`) in the groups Go made and ordered
+(`groupsOf`), each under a heading in the prompt library's style (small capitals over a line in
+the border color, a step brighter than the lines' details) that counts its fixes and alerts; a
+group's first three, "and 6 more fixes here", then Show all. A fix's line (`unitWords`): a
+package's bump and what it clears ("lodash → 4.17.21 · clears 6 advisories (2 high, 4
+medium)", "No fix released yet", a dev tag), a rule's places, a secret's place; its state
+(`unitStateLabel`); **Also in N** where other repositories need the same fix, which shows its
+card by fix (`UnitSummary.card`) as a card asked for elsewhere is, the fix lens kept first and
+the card marked; and its oldest alert's age.
 
 ## Cards, rows, and drawers
 
@@ -505,6 +545,9 @@ A tab of hundreds of cards renders only what changed, and draws only what is nea
   unchanged tab is neither sent nor drawn again; a changed one is shared with the view before
   (`lib/securityShare.ts`, as `lib/share.ts` shares the inbox's snapshot): every card, row, list,
   and section that holds the same data keeps its object.
+- **A repository's card draws its fixes only while unfolded**, three a group until Show all, so
+  the biggest repository at 2,000 alerts unfolds in 149 ms, where the card by fix with the most
+  rows took 2.2 s, and the lens switch mounts the new lens's first page alone.
 - **Cards and rows are `memo`'s**, as an inbox row is (`ItemRow`): the compiler keeps a component's
   own output, not the element a list hands each card. Their props stay the same while their data
   does. `SecurityView` makes its actions' functions once (`act`, which reads the tab as last drawn,
