@@ -18,6 +18,10 @@
   --color-warning: light-dark(#9A6200, #E9B44C);
   --color-caution: light-dark(#B54C00, #F28C38);
   --color-danger: light-dark(#C42B2B, #F05D5E);
+  --color-severity-critical: light-dark(#B51F1F, #FD736D);
+  --color-severity-high: light-dark(#CD4C44, #D15C56);
+  --color-severity-medium: light-dark(#DA7369, #A64C47);
+  --color-severity-low: light-dark(#DF9991, #7C423E);
 }
 
 :root {

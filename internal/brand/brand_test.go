@@ -1,6 +1,7 @@
 package brand
 
 import (
+	"math"
 	"reflect"
 	"regexp"
 	"strings"
@@ -66,6 +67,91 @@ func TestPaletteTextContrast(t *testing.T) {
 			}
 		}
 	}
+}
+
+// minRampStep is the contrast between two neighboring steps of the severity ramp, so a
+// severity bar's parts stay apart side by side.
+const minRampStep = 1.3
+
+// maxRampHueDrift is how far, in degrees, a step of the severity ramp may turn from Danger's
+// hue while it stays one hue to the eye.
+const maxRampHueDrift = 8.0
+
+// TestSeverityRamp holds the severity ramp to what it is for, in both themes: one hue,
+// Danger's; the worst step the strongest on the theme's surface (the darkest in the light
+// theme, the brightest in the dark), each a step apart from the next; and every step at
+// least MinFillContrast against both background layers it can sit on.
+func TestSeverityRamp(t *testing.T) {
+	t.Parallel()
+
+	for name, p := range map[string]Palette{"Dark": Dark, "Light": Light} {
+		ramp := p.SeverityRamp()
+		danger := hue(t, p.Danger)
+
+		previous := ""
+
+		for i, step := range ramp {
+			for layer, bg := range map[string]string{"Background": p.Background, "Surface": p.Surface} {
+				ratio, err := ContrastRatio(step, bg)
+				require.NoError(t, err)
+				assert.GreaterOrEqualf(t, ratio, MinFillContrast,
+					"%s severity step %d %s on %s %s is %.2f:1", name, i, step, layer, bg, ratio)
+			}
+
+			assert.LessOrEqualf(t, hueDistance(hue(t, step), danger), maxRampHueDrift,
+				"%s severity step %d %s turns from Danger's hue", name, i, step)
+
+			if previous != "" {
+				stronger, err := ContrastRatio(previous, p.Surface)
+				require.NoError(t, err)
+
+				weaker, err := ContrastRatio(step, p.Surface)
+				require.NoError(t, err)
+				assert.Greaterf(t, stronger, weaker, "%s severity step %d must be weaker than the one before it", name, i)
+
+				apart, err := ContrastRatio(previous, step)
+				require.NoError(t, err)
+				assert.GreaterOrEqualf(t, apart, minRampStep, "%s severity step %d is %.2f:1 from the one before it",
+					name, i, apart)
+			}
+
+			previous = step
+		}
+	}
+}
+
+// hue is a #RRGGBB color's hue, in degrees.
+func hue(t *testing.T, hex string) float64 {
+	t.Helper()
+
+	red, green, blue, err := RGB(hex)
+	require.NoError(t, err)
+
+	r, g, b := float64(red)/255, float64(green)/255, float64(blue)/255
+	hi, lo := math.Max(r, math.Max(g, b)), math.Min(r, math.Min(g, b))
+	spread := hi - lo
+
+	var h float64
+
+	switch {
+	case spread == 0:
+		return 0
+	case hi == r:
+		h = math.Mod((g-b)/spread, 6)
+	case hi == g:
+		h = (b-r)/spread + 2
+	default:
+		h = (r-g)/spread + 4
+	}
+
+	return math.Mod(h*60+360, 360)
+}
+
+// hueDistance is how far apart two hues are, the short way round.
+func hueDistance(a, b float64) float64 {
+	d := math.Abs(a - b)
+
+	return math.Min(d, 360-d)
 }
 
 func TestContrastRatio(t *testing.T) {

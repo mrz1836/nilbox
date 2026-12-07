@@ -27,6 +27,10 @@ export const palettes = {
     warning: "#9A6200",
     caution: "#B54C00",
     danger: "#C42B2B",
+    severityCritical: "#B51F1F",
+    severityHigh: "#CD4C44",
+    severityMedium: "#DA7369",
+    severityLow: "#DF9991",
   },
   dark: {
     background: "#0F1218",
@@ -41,6 +45,10 @@ export const palettes = {
     warning: "#E9B44C",
     caution: "#F28C38",
     danger: "#F05D5E",
+    severityCritical: "#FD736D",
+    severityHigh: "#D15C56",
+    severityMedium: "#A64C47",
+    severityLow: "#7C423E",
   },
 } as const
 

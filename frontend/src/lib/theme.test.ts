@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { palettes } from '../generated/brand'
-import { darkTokens, defaultTheme, resolveDark, schemeSwitch, themes, type Theme } from './theme'
+import { colorProperty, darkTokens, defaultTheme, resolveDark, schemeSwitch, themes, type Theme } from './theme'
 
 // fakeAppearance is a window whose reduced-motion setting the test controls, over a
 // document of its own.
@@ -39,8 +39,15 @@ describe('darkTokens', () => {
   it('sets color-scheme, then every token of the dark palette, in the palette’s order', () => {
     const tokens = Object.keys(palettes.dark)
 
-    expect(Object.keys(darkTokens)).toEqual(['colorScheme', ...tokens.map((t) => `--color-${t}`)])
+    expect(Object.keys(darkTokens)).toEqual(['colorScheme', ...tokens.map(colorProperty)])
     expect(Object.values(darkTokens)).toEqual(['dark', ...Object.values(palettes.dark)])
+  })
+})
+
+describe('colorProperty', () => {
+  it('names a token’s custom property as theme.css does, in kebab case', () => {
+    expect(colorProperty('danger')).toBe('--color-danger')
+    expect(colorProperty('severityCritical')).toBe('--color-severity-critical')
   })
 })
 

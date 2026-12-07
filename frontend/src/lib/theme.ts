@@ -23,13 +23,19 @@ export const themes: readonly Theme[] = ['system', 'light', 'dark']
 // has loaded.
 export const defaultTheme: Theme = 'system'
 
+// colorProperty is a palette token's custom property, as theme.css names it from the
+// token's name in kebab case: --color-severity-high for severityHigh.
+export function colorProperty(token: string): string {
+  return `--color-${token.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`
+}
+
 // darkTokens set an element in the dark palette in either theme, as a terminal is, such as
 // the inbox-nil party's and the setup's Finish log. Every utility and style inside reads
 // the theme's --color-* tokens, so overriding them here is enough. color-scheme alone would
 // not do: the bundle's tokens resolve once, on the root, for the page's theme.
 export const darkTokens: CSSProperties = {
   colorScheme: 'dark',
-  ...Object.fromEntries(Object.entries(palettes.dark).map(([token, value]) => [`--color-${token}`, value])),
+  ...Object.fromEntries(Object.entries(palettes.dark).map(([token, value]) => [colorProperty(token), value])),
 }
 
 // darkQuery matches while the web view's appearance is dark: the system's, or the one the
