@@ -12,6 +12,7 @@ import {
   blastRow,
   securityAlert,
   securityCard,
+  securityPackage,
   securityRow,
   securitySession,
 } from '../../test/fixtures'
@@ -112,7 +113,7 @@ describe('SecurityCardView', () => {
     expect(within(card).getByRole('img', { name: 'The fix: not started yet' })).toBeInTheDocument()
     expect(within(card).getByRole('img', { name: 'Its pull request: none yet' })).toBeInTheDocument()
     expect(within(card).getByRole('img', { name: 'Merged: not yet' })).toBeInTheDocument()
-    expect(card.querySelector('[data-line]')).toHaveTextContent('GHSA-2c6m-9xrv-q8fj')
+    expect(card.querySelector('[data-line]')).toHaveTextContent('Go · 1 advisory · 1 alert')
     expect(card.querySelector('[data-line]')).not.toHaveTextContent('acme-org/example-repo')
     expect(card.querySelector('[data-line]')).not.toHaveTextContent(/high|Development|Dependabot|To do/i)
     // Its primary is the inbox's word, and says GitHub in its name, as no mark does.
@@ -626,7 +627,7 @@ describe('SecurityCardView’s rows', () => {
       .querySelector('[data-row="acme-org/web"]') as HTMLElement
     await userEvent.click(within(web).getByRole('button', { name: 'Fix acme-org/web…' }))
     expect(onFix).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }),
+      expect.objectContaining({ key: 'dependabot:go/golang.org/x/net' }),
       'acme-org/web',
     )
   })
@@ -651,7 +652,7 @@ describe('SecurityCardView’s rows', () => {
 
     await userEvent.click(within(card).getByRole('button', { name: /^Fix golang.*…$/ }))
     expect(onFix).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }),
+      expect.objectContaining({ key: 'dependabot:go/golang.org/x/net' }),
       'acme-org/api',
     )
 
@@ -781,9 +782,7 @@ describe('SecurityCardView’s rows', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
     await userEvent.click(screen.getByRole('menuitem', { name: 'Open on GitHub' }))
-    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(
-      'https://github.com/acme-org/example-repo/security/dependabot/7',
-    )
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith('https://github.com/advisories/GHSA-2c6m-9xrv-q8fj')
   })
 
   it('says in a secret’s drawer how to resolve it, leaving Resolve on GitHub to its card', async () => {
@@ -881,8 +880,8 @@ describe('SecurityCardView’s rows', () => {
 
     await userEvent.click((await openAlertActions()).getByRole('menuitem', { name: 'Unsnooze' }))
     expect(handlers.onRestore).toHaveBeenCalledExactlyOnceWith(
-      [{ of: 'card', key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }],
-      'golang.org/x/net: excessive memory use in an HTTP/2 server',
+      [{ of: 'card', key: 'dependabot:go/golang.org/x/net' }],
+      'golang.org/x/net',
       true,
     )
   })
@@ -959,7 +958,7 @@ describe('SecurityCardView’s rows', () => {
         { of: 'alert', key: 'dependabot:acme-org/example-repo#7' },
         { of: 'alert', key: 'dependabot:acme-org/web#8' },
       ],
-      'golang.org/x/net: excessive memory use in an HTTP/2 server on acme-org/web',
+      'golang.org/x/net on acme-org/web',
     )
   })
 
@@ -969,16 +968,6 @@ describe('SecurityCardView’s rows', () => {
       repos: 2,
       states: [{ state: 'todo', count: 2 }],
       toDo: 2,
-      advisory: {
-        ghsa: 'GHSA-2c6m-9xrv-q8fj',
-        cves: [],
-        summary: 'Excessive memory use',
-        url: 'https://github.com/advisories/GHSA-2c6m-9xrv-q8fj',
-        package: 'golang.org/x/net',
-        ecosystem: 'GO',
-        vulnerableRange: '< 0.31.0',
-        patchedVersion: '0.31.0',
-      },
       rows: [securityRow(), blastRow()],
       blast: {
         readAt: '2026-11-28T09:00:00Z',
@@ -1137,23 +1126,40 @@ describe('SecurityCardView’s rows', () => {
     expect(title).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('opens an advisory’s GHSA ID, and a rule’s ID, on GitHub', async () => {
-    showCard(
-      securityCard({
-        advisory: {
-          ghsa: 'GHSA-2c6m-9xrv-q8fj',
-          cves: [],
-          summary: '',
-          url: 'https://github.com/advisories/GHSA-2c6m-9xrv-q8fj',
-          package: 'golang.org/x/net',
-          ecosystem: 'GO',
-          vulnerableRange: '< 0.31.0',
-          patchedVersion: '0.31.0',
-        },
-      }),
-    )
+  it('opens a package’s one advisory’s GHSA ID, and a rule’s ID, on GitHub', async () => {
+    showCard(securityCard())
 
     await userEvent.click(screen.getByRole('button', { name: 'Dependabot alert GHSA-2c6m-9xrv-q8fj, high' }))
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith('https://github.com/advisories/GHSA-2c6m-9xrv-q8fj')
+  })
+
+  it('counts a package’s advisories on its chip, which opens the worst', async () => {
+    const pkg = securityPackage({
+      to: '0.33.0',
+      advisories: [
+        ...securityPackage().advisories.map((a) => ({ ...a, severity: 'critical' as const })),
+        {
+          ghsa: 'GHSA-7xq3-vh2m-r4wc',
+          cves: [],
+          severity: 'high',
+          summary: 'A panic in the HTML tokenizer',
+          url: 'https://github.com/advisories/GHSA-7xq3-vh2m-r4wc',
+          patchedVersion: '0.33.0',
+          alerts: 1,
+        },
+      ],
+    })
+
+    showCard(securityCard({ severity: 'critical', package: pkg }))
+
+    const chip = screen.getByRole('button', { name: 'Dependabot alerts of 2 advisories, critical' })
+    expect(chip).toHaveTextContent('2 advisories · critical')
+    expect(chip).toHaveAttribute(
+      'title',
+      expect.stringContaining('GHSA-7xq3-vh2m-r4wc · high: A panic in the HTML tokenizer'),
+    )
+
+    await userEvent.click(chip)
     expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith('https://github.com/advisories/GHSA-2c6m-9xrv-q8fj')
   })
 
@@ -1256,9 +1262,7 @@ describe('SecurityCardView’s rows', () => {
     showCard(securityCard(), actions({ onFix: vi.fn() }))
 
     await userEvent.click(document.querySelector('[data-verb="open"]') as HTMLElement)
-    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(
-      'https://github.com/acme-org/example-repo/security/dependabot/7',
-    )
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith('https://github.com/advisories/GHSA-2c6m-9xrv-q8fj')
 
     // The ↗ by its title opens it too, as an inbox card's does, and ⌘ on its title.
     const title = document.querySelector('[data-card-title]') as HTMLElement

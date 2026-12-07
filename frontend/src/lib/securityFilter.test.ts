@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { SecurityCard, SecuritySection } from '../platform'
-import { blastRow, securityAlert, securityCard, securityRow, securitySection } from '../test/fixtures'
+import { blastRow, securityAlert, securityCard, securityPackage, securityRow, securitySection } from '../test/fixtures'
 import { filterSecurity, securitySuggestions } from './securityFilter'
 
 // cards are a list's cards: a critical advisory on two repositories, one to do and one with
@@ -23,19 +23,31 @@ function cards(): SecurityCard[] {
       rows: [securityRow({ name: 'web', severity: 'critical' })],
     }),
     securityCard({
-      key: 'dependabot:GHSA-net',
+      key: 'dependabot:go/golang.org/x/net',
       severity: 'critical',
-      title: 'Excessive memory growth',
-      advisory: {
-        ghsa: 'GHSA-net',
-        cves: ['CVE-2026-40049'],
-        summary: 'Excessive memory growth',
-        url: '',
-        package: 'golang.org/x/net',
-        ecosystem: 'GO',
-        vulnerableRange: '< 0.31.0',
-        patchedVersion: '0.31.0',
-      },
+      title: 'golang.org/x/net',
+      package: securityPackage({
+        advisories: [
+          {
+            ghsa: 'GHSA-net',
+            cves: ['CVE-2026-40049'],
+            severity: 'critical',
+            summary: 'Excessive memory growth',
+            url: '',
+            patchedVersion: '0.31.0',
+            alerts: 1,
+          },
+          {
+            ghsa: 'GHSA-html',
+            cves: ['CVE-2026-40050'],
+            severity: 'medium',
+            summary: 'A panic in the tokenizer',
+            url: '',
+            patchedVersion: '0.33.0',
+            alerts: 1,
+          },
+        ],
+      }),
       rows: [
         securityRow({ name: 'web' }),
         securityRow({
@@ -53,10 +65,26 @@ function cards(): SecurityCard[] {
       ],
     }),
     securityCard({
-      key: 'dependabot:GHSA-dev',
+      key: 'dependabot:npm/example-dev',
       severity: 'low',
       developmentOnly: true,
-      title: 'A low one',
+      title: 'example-dev',
+      package: securityPackage({
+        ecosystem: 'NPM',
+        name: 'example-dev',
+        to: '1.0.1',
+        advisories: [
+          {
+            ghsa: 'GHSA-dev',
+            cves: [],
+            severity: 'low',
+            summary: 'A low one',
+            url: '',
+            patchedVersion: '1.0.1',
+            alerts: 1,
+          },
+        ],
+      }),
       rows: [securityRow({ owner: 'octo-user', name: 'tools' }, [securityAlert({ scope: 'development' })])],
     }),
     securityCard({
@@ -88,25 +116,43 @@ describe('filterSecurity', () => {
   })
 
   it('keeps the cards a key names, in the order they came', () => {
-    expect(keys('kind:dependabot')).toEqual(['dependabot:GHSA-net web,api', 'dependabot:GHSA-dev tools'])
+    expect(keys('kind:dependabot')).toEqual([
+      'dependabot:go/golang.org/x/net web,api',
+      'dependabot:npm/example-dev tools',
+    ])
     expect(keys('kind:code')).toEqual(['code-scanning:CodeQL/go/clear-text-logging api'])
-    expect(keys('severity:critical')).toEqual(['secret-scanning:acme-org/web#1 web', 'dependabot:GHSA-net web,api'])
-    expect(keys('package:golang.org/x/net')).toEqual(['dependabot:GHSA-net web,api'])
+    expect(keys('severity:critical')).toEqual([
+      'secret-scanning:acme-org/web#1 web',
+      'dependabot:go/golang.org/x/net web,api',
+    ])
+    expect(keys('package:golang.org/x/net')).toEqual(['dependabot:go/golang.org/x/net web,api'])
     expect(keys('package:go/clear-text-logging')).toEqual(['code-scanning:CodeQL/go/clear-text-logging api'])
     expect(keys('is:secret')).toEqual(['secret-scanning:acme-org/web#1 web'])
-    expect(keys('is:dev')).toEqual(['dependabot:GHSA-dev tools'])
-    expect(keys('-is:secret severity:critical')).toEqual(['dependabot:GHSA-net web,api'])
+    expect(keys('is:dev')).toEqual(['dependabot:npm/example-dev tools'])
+    expect(keys('-is:secret severity:critical')).toEqual(['dependabot:go/golang.org/x/net web,api'])
   })
 
   it('keeps only the rows a row’s key names', () => {
-    expect(keys('repo:api')).toEqual(['dependabot:GHSA-net api', 'code-scanning:CodeQL/go/clear-text-logging api'])
-    expect(keys('state:dependabot-open')).toEqual(['dependabot:GHSA-net api'])
-    expect(keys('is:todo kind:dependabot')).toEqual(['dependabot:GHSA-net web', 'dependabot:GHSA-dev tools'])
-    expect(keys('scope:development')).toEqual(['dependabot:GHSA-dev tools'])
+    expect(keys('repo:api')).toEqual([
+      'dependabot:go/golang.org/x/net api',
+      'code-scanning:CodeQL/go/clear-text-logging api',
+    ])
+    expect(keys('state:dependabot-open')).toEqual(['dependabot:go/golang.org/x/net api'])
+    expect(keys('is:todo kind:dependabot')).toEqual([
+      'dependabot:go/golang.org/x/net web',
+      'dependabot:npm/example-dev tools',
+    ])
+    expect(keys('scope:development')).toEqual(['dependabot:npm/example-dev tools'])
   })
 
   it('matches words in what a card says, and counts what it keeps', () => {
-    expect(keys('CVE-2026-40049')).toEqual(['dependabot:GHSA-net web,api'])
+    expect(keys('CVE-2026-40049')).toEqual(['dependabot:go/golang.org/x/net web,api'])
+    // Every advisory of a package's card: its GHSA and CVE IDs and its summary, not its first's alone.
+    expect(keys('GHSA-html')).toEqual(['dependabot:go/golang.org/x/net web,api'])
+    expect(keys('CVE-2026-40050')).toEqual(['dependabot:go/golang.org/x/net web,api'])
+    expect(keys('tokenizer')).toEqual(['dependabot:go/golang.org/x/net web,api'])
+    expect(keys('GHSA-dev')).toEqual(['dependabot:npm/example-dev tools'])
+    expect(keys('package:example-dev')).toEqual(['dependabot:npm/example-dev tools'])
     expect(keys('session token')).toEqual(['code-scanning:CodeQL/go/clear-text-logging api'])
     expect(keys('nothing-like-it')).toEqual([])
     expect(filterSecurity(sections(), 'repo:web')?.matches).toBe(2)

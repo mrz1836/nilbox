@@ -2,6 +2,7 @@ import { createContext, memo, use, useId, useState, type ReactNode } from 'react
 
 import { counted } from '../../lib/format'
 import {
+  advisoryOf,
   alertWhere,
   bareVersion,
   blastLine,
@@ -389,12 +390,19 @@ function AlertItem({
   const name = `#${String(alert.number)} on ${repoName(row)}`
   const raised = alert.createdAt === '' ? alert.firstSeenAt : alert.createdAt
   const setAside = ownTriage(alert)
+  // advisory is a Dependabot alert's own advisory, one of its package card's.
+  const advisory = alert.ghsa === '' ? undefined : advisoryOf(card, alert.ghsa)
 
   return (
     <li data-alert={alert.key} className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-medium text-text tabular-nums">#{alert.number}</span>
         <SeverityChip severity={alert.severity} />
+        {card.kind === 'dependabot' && alert.ghsa !== '' && (
+          <span data-alert-ghsa title={advisory?.summary} className="font-mono text-caption text-muted">
+            {alert.ghsa}
+          </span>
+        )}
         {card.kind === 'secret-scanning' && <ValidityChip validity={alert.validity} />}
         {where !== '' && <span className="font-mono text-caption text-muted">{where}</span>}
         <span className="text-muted" title={formatFull(raised)}>
@@ -527,7 +535,7 @@ function Drawer({
 }) {
   const repo = repoName(row)
   const resolve = [row.context, ...row.lines].some((c) => c.state === 'resolve') && !cardMove.resolve
-  const advisory = row.blast !== null ? (card.advisory?.url ?? '') : ''
+  const advisory = row.blast === null ? '' : (advisoryOf(card, row.blast.advisories[0] ?? '')?.url ?? '')
   const clone = !row.cloned && !actions.samples
   // wholeRepo offers the row's whole repository to set aside, in the Open list while the row
   // has an alert of its own (one the clones alone raise has none to set aside), or to bring

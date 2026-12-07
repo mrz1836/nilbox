@@ -1964,6 +1964,7 @@ export function securityAlert(overrides: Partial<SecurityAlert> = {}): SecurityA
     firstSeenAt: '2026-11-20T09:05:00Z',
     snoozedUntil: '',
     dismissedAt: '',
+    ghsa: 'GHSA-2c6m-9xrv-q8fj',
     manifestPath: 'go.mod',
     requirements: '= 0.30.0',
     scope: 'runtime',
@@ -1981,17 +1982,46 @@ export function securityAlert(overrides: Partial<SecurityAlert> = {}): SecurityA
   }
 }
 
-// securityCard is a Dependabot advisory's card with one row, on acme-org/example-repo,
-// holding alerts, to do.
+// securityPackage is golang.org/x/net as a Dependabot card holds it: bumped to 0.31.0 to
+// clear its one advisory, GHSA-2c6m-9xrv-q8fj, of alerts alerts.
+export function securityPackage(
+  overrides: Partial<NonNullable<SecurityCard['package']>> = {},
+  alerts = 1,
+): NonNullable<SecurityCard['package']> {
+  return {
+    ecosystem: 'GO',
+    name: 'golang.org/x/net',
+    to: '0.31.0',
+    atLeast: [],
+    noFix: false,
+    unpatched: 0,
+    advisories: [
+      {
+        ghsa: 'GHSA-2c6m-9xrv-q8fj',
+        cves: ['CVE-2026-41234'],
+        severity: 'high',
+        summary: 'Excessive memory use in an HTTP/2 server',
+        url: 'https://github.com/advisories/GHSA-2c6m-9xrv-q8fj',
+        patchedVersion: '0.31.0',
+        alerts,
+      },
+    ],
+    ...overrides,
+  }
+}
+
+// securityCard is a Dependabot package's card with one row, on acme-org/example-repo,
+// holding alerts, to do: golang.org/x/net, its one advisory GHSA-2c6m-9xrv-q8fj (no package
+// for a card of another kind, unless overrides gives one).
 export function securityCard(overrides: Partial<SecurityCard> = {}, alerts = [securityAlert()]): SecurityCard {
   return {
-    key: 'dependabot:GHSA-2c6m-9xrv-q8fj',
+    key: 'dependabot:go/golang.org/x/net',
     kind: 'dependabot',
-    group: 'GHSA-2c6m-9xrv-q8fj',
+    group: 'go/golang.org/x/net',
     severity: 'high',
-    title: 'golang.org/x/net: excessive memory use in an HTTP/2 server',
+    title: 'golang.org/x/net',
     developmentOnly: false,
-    advisory: null,
+    package: (overrides.kind ?? 'dependabot') === 'dependabot' ? securityPackage({}, alerts.length) : null,
     rule: null,
     secret: null,
     repos: 1,
@@ -2185,6 +2215,7 @@ export function blastRow(overrides: Partial<SecurityRow> = {}): SecurityRow {
       newestAt: '',
       blast: {
         key: `dependabot:acme-org/${name}@GHSA-2c6m-9xrv-q8fj`,
+        advisories: ['GHSA-2c6m-9xrv-q8fj'],
         tip: 'origin/main',
         current: true,
         alerts: 'disabled',
@@ -2491,6 +2522,7 @@ function bulkAlert(
     severity,
     createdAt: bulkAgo(minutes),
     firstSeenAt: bulkAgo(minutes - 5),
+    ghsa: '',
     ...change,
   })
 }
@@ -2499,7 +2531,7 @@ function bulkAlert(
 // pull requests summed from its rows as Go sums them.
 function bulkCardOf(
   card: Pick<SecurityCard, 'key' | 'kind' | 'group' | 'severity' | 'title' | 'developmentOnly'> &
-    Partial<Pick<SecurityCard, 'advisory' | 'rule' | 'secret'>>,
+    Partial<Pick<SecurityCard, 'package' | 'rule' | 'secret'>>,
   rows: SecurityRow[],
 ): SecurityCard {
   const toDo = rows.filter((r) => r.state === 'todo' || r.state === 'dependabot-failed' || r.state === 'resolve')
@@ -2526,18 +2558,25 @@ function bulkCardOf(
   )
 }
 
-// bulkAdvisoryRow is row j of bulk Dependabot card i, on pkg: to do, unless it is the first
-// row of every 40th card from the 6th, where a fix's session is at work, from the 16th, where
-// the fix's pull request is open, from the 26th, where it merged and waits for GitHub, and
-// from the 36th, where Dependabot couldn't open one; or about one row in seven, where
-// Dependabot's pull request is open, its checks in each state in turn.
-function bulkAdvisoryRow(i: number, j: number, pkg: BulkPackage, severity: SecurityCard['severity']): SecurityRow {
+// bulkAdvisoryRow is row j of bulk Dependabot card i, on pkg, its alerts of advisory ghsa:
+// to do, unless it is the first row of every 40th card from the 6th, where a fix's session is
+// at work, from the 16th, where the fix's pull request is open, from the 26th, where it
+// merged and waits for GitHub, and from the 36th, where Dependabot couldn't open one; or
+// about one row in seven, where Dependabot's pull request is open, its checks in each state
+// in turn.
+function bulkAdvisoryRow(
+  i: number,
+  j: number,
+  pkg: BulkPackage,
+  severity: SecurityCard['severity'],
+  ghsa: string,
+): SecurityRow {
   const repo = bulkRepo(i, j)
   const name = `${repo.owner}/${repo.name}`
   const number = i * 4 + j + 1
   const minutes = 30 + ((i * 7919) % (90 * 24 * 60)) + j * 600
   const scope = i % 9 === 4 ? 'development' : 'runtime'
-  const requires = { manifestPath: pkg.manifest, requirements: `= ${pkg.version}`, scope } as const
+  const requires = { ghsa, manifestPath: pkg.manifest, requirements: `= ${pkg.version}`, scope } as const
   const alerts = [bulkAlert('dependabot', repo, number, severity, minutes, requires)]
 
   if ((i + j) % 5 === 0) {
@@ -2624,8 +2663,9 @@ const bulkSeverities = [
 const bulkRowCounts = [1, 1, 2, 1, 1, 3, 1, 2, 1, 4]
 
 // bulkCard is bulk card i: a leaked secret every 25th, on one repository; a code scanning
-// rule of one of bulkTools about every 8th, on one or two; and a Dependabot advisory
-// otherwise, on one to four (most on one), every 9th on development dependencies alone.
+// rule of one of bulkTools about every 8th, on one or two; and a Dependabot package of one
+// advisory otherwise, on one to four (most on one), every 9th on development dependencies
+// alone.
 function bulkCard(i: number): SecurityCard {
   if (i % 25 === 0) {
     const secret = bulkPick(bulkSecrets, i / 25)
@@ -2695,27 +2735,40 @@ function bulkCard(i: number): SecurityCard {
   const severity = bulkPick(bulkSeverities, i)
   const ghsa = bulkGHSA(i)
   const summary = `${pkg.name}: ${bulkPick(bulkProblems, i * 3)}`
+  // Each card a package of its own, its one advisory another for each card, as an account of
+  // that many packages would hold them.
+  const group = `${pkg.ecosystem.toLowerCase()}/${pkg.name}${i < bulkPackages.length ? '' : `-${String(i)}`}`
+  const rows = Array.from({ length: bulkPick(bulkRowCounts, i) }, (_, j) => bulkAdvisoryRow(i, j, pkg, severity, ghsa))
 
   return bulkCardOf(
     {
-      key: `dependabot:${ghsa}`,
+      key: `dependabot:${group}`,
       kind: 'dependabot',
-      group: ghsa,
+      group,
       severity,
-      title: summary,
+      title: pkg.name,
       developmentOnly: i % 9 === 4,
-      advisory: {
-        ghsa,
-        cves: [`CVE-2026-${String(10_000 + i * 13)}`],
-        summary,
-        url: `https://github.com/advisories/${ghsa}`,
-        package: pkg.name,
+      package: {
         ecosystem: pkg.ecosystem,
-        vulnerableRange: `< ${pkg.patched}`,
-        patchedVersion: pkg.patched,
+        name: pkg.name,
+        to: pkg.patched,
+        atLeast: [],
+        noFix: false,
+        unpatched: 0,
+        advisories: [
+          {
+            ghsa,
+            cves: [`CVE-2026-${String(10_000 + i * 13)}`],
+            severity,
+            summary,
+            url: `https://github.com/advisories/${ghsa}`,
+            patchedVersion: pkg.patched,
+            alerts: rows.reduce((n, r) => n + r.alerts.length, 0),
+          },
+        ],
       },
     },
-    Array.from({ length: bulkPick(bulkRowCounts, i) }, (_, j) => bulkAdvisoryRow(i, j, pkg, severity)),
+    rows,
   )
 }
 
@@ -2737,7 +2790,7 @@ function levelOrder(a: SecurityCard, b: SecurityCard): number {
 
 // bulkSecurityCards are n open cards, as a sweep of an account spanning 80 repositories
 // finds them, in the Level order Go sends them: a leaked secret every 25th, a code scanning
-// rule on one or two repositories about every 8th, and the rest Dependabot advisories, each
+// rule on one or two repositories about every 8th, and the rest Dependabot packages, each
 // on one to four repositories, most on one, some on development dependencies alone. Most
 // rows are to do, about one in seven has Dependabot's pull request open, and a few have a
 // fix's session at work, a fix's pull request open or merged, or Dependabot unable to open

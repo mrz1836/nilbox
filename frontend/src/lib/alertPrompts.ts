@@ -75,9 +75,18 @@ function cardKind(card: SecurityCard): PromptAlertKind {
   return card.kind
 }
 
+// alertTitle names an alert by its card, card's title, and, on a package's card, its own
+// advisory's one line, ghsa's: "golang.org/x/net: Excessive memory use in an HTTP/2 server".
+function alertTitle(card: SecurityCard, ghsa: string): string {
+  const summary = card.package?.advisories.find((a) => a.ghsa === ghsa)?.summary ?? ''
+
+  return summary === '' ? card.title : `${card.title}: ${summary}`
+}
+
 // alertChoices are the open alerts of view, every card's whatever the user's triage put it
-// aside as, of the kinds of alert kinds names, each by its repository, number, and card:
-// the alerts a prompt for alerts covering kinds can be previewed with.
+// aside as, of the kinds of alert kinds names, each by its repository, number, and card (and
+// its own advisory, alertTitle): the alerts a prompt for alerts covering kinds can be
+// previewed with.
 export function alertChoices(view: SecurityView | null, kinds: readonly PromptAlertKind[]): AlertChoice[] {
   if (view === null || !view.enabled) {
     return []
@@ -90,7 +99,7 @@ export function alertChoices(view: SecurityView | null, kinds: readonly PromptAl
         row.alerts.map((a) => ({
           key: a.key,
           kind: cardKind(card),
-          label: `${row.name} #${String(a.number)} · ${card.title}`,
+          label: `${row.name} #${String(a.number)} · ${alertTitle(card, a.ghsa)}`,
         })),
       ),
     )

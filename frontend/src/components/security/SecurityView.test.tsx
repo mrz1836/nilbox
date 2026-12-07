@@ -237,7 +237,7 @@ describe('SecurityView', () => {
     expect(screen.getByRole('tab', { name: /Snoozed/ }).querySelector('svg')).not.toBeNull()
     expect(screen.getByRole('radiogroup', { name: 'Sort alerts by' })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'Level' })).toBeChecked()
-    expect(cardNamed('golang.org/x/net: excessive memory use in an HTTP/2 server')).toBeInTheDocument()
+    expect(cardNamed('golang.org/x/net')).toBeInTheDocument()
     expect(screen.getByText('10m ago').parentElement).toHaveTextContent('Read 10m ago')
   })
 
@@ -280,16 +280,16 @@ describe('SecurityView', () => {
     await userEvent.click(await screen.findByRole('menuitem', { name: /^3 days/ }))
 
     expect(platform.snoozeSecurity).toHaveBeenCalledExactlyOnceWith(
-      [{ of: 'card', key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }],
+      [{ of: 'card', key: 'dependabot:go/golang.org/x/net' }],
       3,
     )
     expect(await screen.findByText(/^Snoozed until /)).toBeInTheDocument()
-    expect(screen.getByText('· golang.org/x/net: excessive memory use in an HTTP/2 server')).toBeInTheDocument()
+    expect(screen.getByText('· golang.org/x/net')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
 
     expect(platform.restoreSecurity).toHaveBeenCalledExactlyOnceWith([
-      { of: 'card', key: 'dependabot:GHSA-2c6m-9xrv-q8fj' },
+      { of: 'card', key: 'dependabot:go/golang.org/x/net' },
     ])
     expect(await screen.findByRole('listitem', { name: /golang.org\/x\/net/ })).toBeInTheDocument()
   })
@@ -302,7 +302,7 @@ describe('SecurityView', () => {
     const triage = cardNamed(/golang/).querySelector('[data-triage]') as HTMLElement
     await userEvent.click(within(triage).getByRole('button', { name: 'Snooze for 3 days' }))
     expect(platform.snoozeSecurity).toHaveBeenCalledExactlyOnceWith(
-      [{ of: 'card', key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }],
+      [{ of: 'card', key: 'dependabot:go/golang.org/x/net' }],
       3,
     )
 
@@ -733,9 +733,9 @@ describe('SecurityView', () => {
   })
 
   it('marks the card asked for, on the list that holds it', () => {
-    renderAt(<Host initial={securityView()} request={{ key: 'dependabot:GHSA-2c6m-9xrv-q8fj', seq: 1 }} />)
+    renderAt(<Host initial={securityView()} request={{ key: 'dependabot:go/golang.org/x/net', seq: 1 }} />)
 
-    expect(cardNamed('golang.org/x/net: excessive memory use in an HTTP/2 server')).toHaveAttribute('data-highlighted')
+    expect(cardNamed('golang.org/x/net')).toHaveAttribute('data-highlighted')
   })
 
   it('scrolls to the card asked for once, never again as the list refreshes, and lets its mark fade', () => {
@@ -743,7 +743,7 @@ describe('SecurityView', () => {
 
     try {
       const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
-      const request = { key: 'dependabot:GHSA-2c6m-9xrv-q8fj', seq: 1 }
+      const request = { key: 'dependabot:go/golang.org/x/net', seq: 1 }
       const { rerender } = renderAt(<Plain view={securityView()} request={request} />)
 
       expect(scroll).toHaveBeenCalledOnce()
@@ -768,7 +768,7 @@ describe('SecurityView', () => {
 
   it('waits for the card asked for to show before scrolling to it', () => {
     const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
-    const request = { key: 'dependabot:GHSA-2c6m-9xrv-q8fj', seq: 1 }
+    const request = { key: 'dependabot:go/golang.org/x/net', seq: 1 }
     const { rerender } = renderAt(<Plain view={securityView({ open: [] })} request={request} />)
 
     expect(scroll).not.toHaveBeenCalled()
@@ -1372,9 +1372,7 @@ describe('SecurityView', () => {
     const card = cardNamed(/golang/)
     await userEvent.click(within(card).getByRole('button', { name: 'More actions' }))
     await userEvent.click(screen.getByRole('menuitem', { name: 'Copy link' }))
-    expect(platform.copyText).toHaveBeenCalledExactlyOnceWith(
-      'https://github.com/acme-org/example-repo/security/dependabot/7',
-    )
+    expect(platform.copyText).toHaveBeenCalledExactlyOnceWith('https://github.com/advisories/GHSA-2c6m-9xrv-q8fj')
     expect(await screen.findByText('Link copied')).toBeInTheDocument()
 
     await userEvent.click(within(card).getByRole('button', { name: 'More actions' }))

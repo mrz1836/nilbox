@@ -69,6 +69,59 @@ export const kindLabels: Readonly<Record<SecurityAlertKind, string>> = {
   'secret-scanning': 'Secret scanning',
 }
 
+// ecosystemNames are what people call the ecosystems GitHub's advisories name, by GitHub's
+// word for each.
+const ecosystemNames: Readonly<Record<string, string>> = {
+  ACTIONS: 'Actions',
+  COMPOSER: 'Composer',
+  ERLANG: 'Hex',
+  GO: 'Go',
+  MAVEN: 'Maven',
+  NPM: 'npm',
+  NUGET: 'NuGet',
+  PIP: 'pip',
+  PUB: 'pub',
+  RUBYGEMS: 'RubyGems',
+  RUST: 'Rust',
+  SWIFT: 'Swift',
+}
+
+// ecosystemName is an ecosystem as people call it ("npm", "Go"), GitHub's own word for one
+// this build doesn't know, and '' for none.
+export function ecosystemName(ecosystem: string): string {
+  return ecosystemNames[ecosystem.toUpperCase()] ?? ecosystem
+}
+
+// SecurityPackage is a Dependabot card's package: its bump and its advisories.
+export type SecurityPackage = NonNullable<SecurityCard['package']>
+
+// SecurityAdvisory is one advisory of a package card.
+export type SecurityAdvisory = SecurityPackage['advisories'][number]
+
+// bumpWords say what a package card's bump moves the package to, after its name: "→ 4.17.21",
+// "→ at least 1.2.0 and 1.0.post1" where the versions don't compare, or "no fixed version
+// yet".
+export function bumpWords(pkg: SecurityPackage): string {
+  if (pkg.noFix) {
+    return 'no fixed version yet'
+  }
+
+  return pkg.to !== '' ? `→ ${pkg.to}` : `→ at least ${joinList(pkg.atLeast)}`
+}
+
+// advisoryOf is the advisory ghsa of card's package, undefined for none.
+export function advisoryOf(card: SecurityCard, ghsa: string): SecurityAdvisory | undefined {
+  return card.package?.advisories.find((a) => a.ghsa === ghsa)
+}
+
+// advisoryLine is one advisory as a package card's detail lists it, after its ID and its
+// severity: its one line, and the version that fixes it.
+export function advisoryLine(advisory: SecurityAdvisory): string {
+  const fixed = advisory.patchedVersion === '' ? 'no fixed version yet' : `fixed in ${advisory.patchedVersion}`
+
+  return [advisory.summary, fixed].filter((p) => p !== '').join(' · ')
+}
+
 // listLabels name each of the sweep's lists, in a sentence.
 export const listLabels: Readonly<Record<SecurityList, string>> = {
   dependabot: 'Dependabot alerts',
@@ -319,11 +372,11 @@ export function repoTriageName(repo: string, open: number): string {
   return open > 0 ? `${counted(open, 'alert', 'alerts')} on ${repo}` : repo
 }
 
-// whatFixes says, in a few words, what fixes a card: the advisory's package, the tool and
-// rule, or the secret's type.
+// whatFixes says, in a few words, what fixes a card: the package, the tool and rule, or the
+// secret's type.
 export function whatFixes(card: SecurityCard): string {
-  if (card.advisory !== null) {
-    return card.advisory.package || card.group
+  if (card.package !== null) {
+    return card.package.name || card.group
   }
 
   if (card.rule !== null) {
@@ -333,13 +386,13 @@ export function whatFixes(card: SecurityCard): string {
   return card.secret?.typeName || card.secret?.type || card.title
 }
 
-// cardLine is a card's one line, which never says again what its chips say (the kind, the
-// severity, development only, the GHSA or rule ID, a rule's tool): what fixes it, for an
-// advisory its package and the version that fixes it ("golang.org/x/net · fixed in 0.31.0"),
-// for a rule, on a card of one repository, the file and line it is at, and for a secret
-// where it is; then, on a card of more than one repository, each state counted
-// ("6 repositories: 3 fixing, 1 PR open, 2 to do"). A card of one repository never names
-// it: its row does.
+// cardLine is a card's one line, which never says again what its title and its chips say
+// (the package and its bump, the kind, the severity, development only, the rule ID, a rule's
+// tool): for a package its ecosystem and how many advisories and alerts it holds ("npm · 6
+// advisories · 24 alerts"), for a rule, on a card of one repository, the file and line it is
+// at, and for a secret where it is; then, on a card of more than one repository, each state
+// counted ("4 repositories: 3 fixing, 1 to do"). A card of one repository never names it:
+// its row does.
 export function cardLine(card: SecurityCard, except?: SecurityRowState): string {
   const states = statesLine(card, except)
   const repos = counted(card.repos, 'repository', 'repositories')
@@ -359,9 +412,10 @@ export interface ShieldWords {
 
 // shieldWords are a card's 🛡 chip, as a related pull request's chip says its card
 // (card/SecurityChip's chipWords), with its severity always: "GHSA-2c6m-9xrv-q8fj · high"
-// for an advisory, whose click opens the advisory's page; "CodeQL go/clear-text-logging ·
-// medium" for a rule, its first alert's page, where GitHub shows the rule's help; and
-// "Leaked secret · critical", the alert's page.
+// for a package of one advisory, whose click opens the advisory's page, and "3 advisories ·
+// critical" for one of more, each listed in its tooltip, whose click opens the worst's;
+// "CodeQL go/clear-text-logging · medium" for a rule, its first alert's page, where GitHub
+// shows the rule's help; and "Leaked secret · critical", the alert's page.
 export function shieldWords(card: SecurityCard): ShieldWords {
   const first = card.rows[0]?.alerts[0]
   const severity = severityLabels[card.severity].toLowerCase()
@@ -369,13 +423,28 @@ export function shieldWords(card: SecurityCard): ShieldWords {
 
   switch (card.kind) {
     case 'dependabot': {
-      const ghsa = card.advisory?.ghsa || card.group
-      const url = card.advisory?.url || alertURL
+      const advisories = card.package?.advisories ?? []
+      const worst = advisories[0]
+      const url = worst?.url || alertURL
+
+      if (advisories.length > 1) {
+        const lines = advisories.map((a) => `${a.ghsa} · ${severityLabels[a.severity].toLowerCase()}: ${a.summary}`)
+        const many = counted(advisories.length, 'advisory', 'advisories')
+
+        return {
+          words: `${many} · ${severity}`,
+          label: `Dependabot alerts of ${many}, ${severity}`,
+          title: [...lines, 'Click to open the worst advisory on GitHub'].join('\n'),
+          url,
+        }
+      }
+
+      const ghsa = worst?.ghsa || first?.ghsa || card.group
 
       return {
         words: `${ghsa} · ${severity}`,
         label: `Dependabot alert ${ghsa}, ${severity}`,
-        title: `${card.advisory?.summary || card.title}\nClick to open the advisory on GitHub`,
+        title: `${worst?.summary || card.title}\nClick to open the advisory on GitHub`,
         url,
       }
     }
@@ -406,13 +475,15 @@ function cardWhat(card: SecurityCard): string[] {
 
   switch (card.kind) {
     case 'dependabot': {
-      if (card.advisory === null) {
+      if (card.package === null) {
         return [card.group]
       }
 
-      const patched = card.advisory.patchedVersion
-
-      return [card.advisory.package || card.group, patched === '' ? 'no fixed version yet' : `fixed in ${patched}`]
+      return [
+        ecosystemName(card.package.ecosystem),
+        counted(card.package.advisories.length, 'advisory', 'advisories'),
+        counted(card.alerts, 'alert', 'alerts'),
+      ]
     }
     case 'code-scanning':
       // Its chip says the tool and the rule: a card of one repository says where the
@@ -947,7 +1018,7 @@ export function noAlertTitle(blast: SecurityBlast): string {
   }
 }
 
-// cardBlastLines say what a Go advisory's card learned of the clones with no alert of it:
+// cardBlastLines say what a Go package's card learned of the clones with no alert of it:
 // how many were checked, and those left out, the repositories with no clone, the archived
 // ones, those whose clone or Dependabot read couldn't be read whole, a range that can't be
 // read, and an advisory whose list of ranges couldn't be, each a sentence; none when no
@@ -1016,7 +1087,13 @@ export interface CardAt {
   key: string
 }
 
-// findCard finds the card with key in view, the open list first.
+// advisoryKey is the prefix of a Dependabot card's key from before a card was a package
+// (dependabot:GHSA-...), as a banner recorded then still names one.
+const advisoryKey = 'dependabot:GHSA-'
+
+// findCard finds the card with key in view, the open list first; for a Dependabot card's key
+// from before a card was a package, one advisory's (dependabot:GHSA-...), the card of the
+// package that holds that advisory now, so a banner delivered then still opens it.
 export function findCard(view: SecurityView, key: string): CardAt | null {
   for (const { id } of securityTabs) {
     if (view[id].some((c) => c.key === key)) {
@@ -1024,11 +1101,25 @@ export function findCard(view: SecurityView, key: string): CardAt | null {
     }
   }
 
+  if (!key.startsWith(advisoryKey)) {
+    return null
+  }
+
+  const ghsa = key.slice('dependabot:'.length)
+
+  for (const { id } of securityTabs) {
+    const card = view[id].find((c) => advisoryOf(c, ghsa) !== undefined)
+
+    if (card !== undefined) {
+      return { tab: id, key: card.key }
+    }
+  }
+
   return null
 }
 
 // findCardByURL finds the card a page on GitHub belongs to, as a banner names one: an
-// alert's page, or an advisory's; the open list first.
+// alert's page, or one of its package's advisories'; the open list first.
 export function findCardByURL(view: SecurityView, url: string): CardAt | null {
   if (url === '') {
     return null
@@ -1036,7 +1127,9 @@ export function findCardByURL(view: SecurityView, url: string): CardAt | null {
 
   for (const { id } of securityTabs) {
     const card = view[id].find(
-      (c) => c.advisory?.url === url || c.rows.some((r) => r.alerts.some((a) => a.url === url)),
+      (c) =>
+        (c.package?.advisories.some((a) => a.url === url) ?? false) ||
+        c.rows.some((r) => r.alerts.some((a) => a.url === url)),
     )
 
     if (card !== undefined) {

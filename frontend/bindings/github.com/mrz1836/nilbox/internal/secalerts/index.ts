@@ -36,6 +36,8 @@ export type {
     ListStatus,
     Location,
     OpenAlert,
+    Package,
+    PackageAdvisory,
     Pull,
     PullContext,
     Related,

@@ -54,7 +54,7 @@ describe('alertPrompts', () => {
       {
         key: 'dependabot:acme-org/example-repo#7',
         kind: 'dependabot',
-        label: 'example-repo #7 · golang.org/x/net: excessive memory use in an HTTP/2 server',
+        label: 'example-repo #7 · golang.org/x/net: Excessive memory use in an HTTP/2 server',
       },
       { key: 'secret-scanning:acme-org/web#2', kind: 'secret-scanning', label: 'example-repo #2 · GitHub token' },
     ])

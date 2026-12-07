@@ -202,6 +202,30 @@ describe('App’s Security tab', () => {
     expect(platform.markNotificationsRead).toHaveBeenCalledExactlyOnceWith([24])
   })
 
+  it('opens the package card a banner from before names by its advisory’s old card', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    const entry = notification({
+      id: 25,
+      kind: 'security_high',
+      itemId: 0,
+      itemKind: '',
+      url: '',
+      securityCard: 'dependabot:GHSA-2c6m-9xrv-q8fj',
+    })
+    platform.listNotifications.mockResolvedValue({ items: [entry], unread: 1 })
+    await renderApp()
+    await screen.findByRole('button', { name: '1 unread notifications' })
+    await waitFor(() => {
+      expect(platform.securityCards).toHaveBeenCalled()
+    })
+
+    reveal({ url: entry.url, notificationId: 25 })
+
+    expect(await screen.findByRole('listitem', { name: 'golang.org/x/net' })).toHaveAttribute('data-highlighted')
+    expect(platform.markNotificationsRead).toHaveBeenCalledExactlyOnceWith([25])
+    expect(platform.openExternal).not.toHaveBeenCalled()
+  })
+
   it('opens the tab itself for a banner that sums up many cards, naming none', async () => {
     platform.getSettings.mockResolvedValue(on())
     const entry = notification({ id: 25, kind: 'security_critical', itemId: 0, itemKind: '', url: '' })

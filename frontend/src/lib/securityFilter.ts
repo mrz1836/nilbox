@@ -41,16 +41,15 @@ const rowKeys: ReadonlySet<string> = new Set(['repo', 'state', 'scope'])
 const isRowValue: ReadonlySet<string> = new Set(['todo'])
 
 // cardHay folds what a card says into the text its words match: its title and what fixes
-// it, the advisory's IDs and summary, the rule, the secret's type, and each row's
-// repository and alerts' places and messages, or what its clone requires. Each card is
-// folded once.
+// it, the package and each of its advisories' GHSA and CVE IDs and summary, the rule, the
+// secret's type, and each row's repository and alerts' places and messages, or what its
+// clone requires. Each card is folded once.
 const cardHay = weakCache((card: SecurityCard): string =>
   haystack([
     card.title,
     card.group,
-    card.advisory?.package ?? '',
-    card.advisory?.summary ?? '',
-    ...(card.advisory?.cves ?? []),
+    card.package?.name ?? '',
+    ...(card.package?.advisories ?? []).flatMap((a) => [a.ghsa, a.summary, ...a.cves]),
     card.rule?.tool ?? '',
     card.rule?.id ?? '',
     card.rule?.name ?? '',
@@ -88,7 +87,7 @@ function cardValues(card: SecurityCard, key: string): string[] {
     case 'severity':
       return [card.severity]
     case 'package':
-      return [card.advisory?.package ?? '', card.rule?.id ?? '', card.secret?.type ?? ''].filter((v) => v !== '')
+      return [card.package?.name ?? '', card.rule?.id ?? '', card.secret?.type ?? ''].filter((v) => v !== '')
     case 'is':
       return [card.kind === 'secret-scanning' ? 'secret' : '', card.developmentOnly ? 'dev' : ''].filter(
         (v) => v !== '',

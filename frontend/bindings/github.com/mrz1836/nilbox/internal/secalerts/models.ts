@@ -9,7 +9,8 @@ import * as agent$0 from "../agent/models.js";
 import * as event$0 from "../event/models.js";
 
 /**
- * Advisory is a Dependabot card's advisory and the package it covers.
+ * Advisory is a Dependabot alert's advisory and the package it covers, as OpenAlert gives
+ * it.
  */
 export interface Advisory {
     "ghsa": string;
@@ -47,10 +48,11 @@ export interface Alert {
     "dismissedAt": string;
 
     /**
-     * A Dependabot alert's manifest, what it requires, whether that is a runtime or a
-     * development dependency, and what Dependabot did about it: its pull request, or why it
-     * couldn't open one.
+     * A Dependabot alert's advisory (its GHSA ID, one of its package card's advisories),
+     * its manifest, what it requires, whether that is a runtime or a development dependency,
+     * and what Dependabot did about it: its pull request, or why it couldn't open one.
      */
+    "ghsa": string;
     "manifestPath": string;
     "requirements": string;
     "scope": Scope;
@@ -78,16 +80,18 @@ export interface Alert {
 }
 
 /**
- * Blast is what a row the clones alone raised says, on a Go advisory's card, of a
- * repository with no open alert of it: its key, which a fix's launch names it by in place
- * of an alert's (dependabot:owner/name@GHSA-...), what was read of its clone (as in
- * "origin/main"), whether that is the commit GitHub has on the default branch (Current;
- * behind otherwise, or when either isn't known), whether Dependabot alerts are on there
- * (Alerts), and each go.mod there that requires the package at a version the advisory
- * covers, the shallowest first.
+ * Blast is what a row the clones alone raised says, on a Go package's card, of a
+ * repository with no open alert of the package: its key, which a fix's launch names it by
+ * in place of an alert's (dependabot:owner/name@GHSA-..., the advisory its worst row is
+ * of), the advisories its clone is raised by, that one first (Advisories, never nil), what
+ * was read of its clone (as in "origin/main"), whether that is the commit GitHub has on the
+ * default branch (Current; behind otherwise, or when either isn't known), whether
+ * Dependabot alerts are on there (Alerts), and each go.mod there that requires the package
+ * at a version an advisory covers, the shallowest first, each once.
  */
 export interface Blast {
     "key": string;
+    "advisories": string[] | null;
     "tip": string;
     "current": boolean;
     "alerts": Capability;
@@ -132,8 +136,9 @@ export const Capability = {
 } as const;
 
 /**
- * Card is the alerts one fix clears: a Dependabot advisory, or a code scanning rule, on
- * every repository it is raised on, a row each; or one leaked secret on one repository.
+ * Card is the alerts one fix clears: a Dependabot package's bump (every advisory of it), or
+ * a code scanning rule, on every repository it is raised on, a row each; or one leaked
+ * secret on one repository.
  */
 export interface Card {
     /**
@@ -144,14 +149,14 @@ export interface Card {
     "kind": Kind;
 
     /**
-     * Group is what fixes it: the advisory's GHSA ID, the tool and the rule (tool/rule),
-     * or the secret's type.
+     * Group is what fixes it: the package's ecosystem and name (ecosystem/package, as
+     * packageGroup writes them), the tool and the rule (tool/rule), or the secret's type.
      */
     "group": string;
 
     /**
-     * Severity is the worst of its alerts', and Title its one line: the advisory's
-     * summary, the rule's name, or the secret's type, as GitHub names them.
+     * Severity is the worst of its alerts', and Title its one line: the package's name, the
+     * rule's name, or the secret's type, as GitHub names them.
      */
     "severity": Severity;
     "title": string;
@@ -163,10 +168,11 @@ export interface Card {
     "developmentOnly": boolean;
 
     /**
-     * Advisory is a Dependabot card's, Rule a code scanning card's, and Secret a secret
-     * scanning card's, nil for the other kinds; each from its newest alert.
+     * Package is a Dependabot card's (its package, the bump that clears it, and its
+     * advisories), Rule a code scanning card's, and Secret a secret scanning card's, nil for
+     * the other kinds; a rule and a secret from its newest alert.
      */
-    "advisory": Advisory | null;
+    "package": Package | null;
     "rule": Rule | null;
     "secret": Secret | null;
 
@@ -491,6 +497,41 @@ export interface OpenAlert {
      * an alert to close.
      */
     "noAlert": boolean;
+}
+
+/**
+ * Package is a Dependabot card's package: its ecosystem and its name, as its newest alert
+ * spells them; what the bump moves it to, to clear every advisory of it the card holds
+ * (patchTo: To, the highest patched version, when each reads as a semantic version, else
+ * AtLeast, the versions it must reach; NoFix when no advisory has a patched version yet);
+ * how many of its advisories have none (Unpatched), which a bump to To leaves open; and its
+ * advisories, worst first, then the newest, then by GHSA ID. AtLeast and Advisories are
+ * never nil.
+ */
+export interface Package {
+    "ecosystem": string;
+    "name": string;
+    "to": string;
+    "atLeast": string[] | null;
+    "noFix": boolean;
+    "unpatched": number;
+    "advisories": PackageAdvisory[] | null;
+}
+
+/**
+ * PackageAdvisory is one advisory of a package card, as its newest alert says it: its GHSA
+ * ID, CVE IDs, one line, page on GitHub, and first patched version ("" when none is); the
+ * worst severity of its alerts on the card; and how many alerts of it the card holds, 0
+ * for one the clones alone raise there (a row of its blast radius). CVEs is never nil.
+ */
+export interface PackageAdvisory {
+    "ghsa": string;
+    "cves": string[] | null;
+    "severity": Severity;
+    "summary": string;
+    "url": string;
+    "patchedVersion": string;
+    "alerts": number;
 }
 
 /**

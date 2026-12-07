@@ -69,9 +69,10 @@ import {
   type SecurityActions,
 } from './SecurityRow'
 
-// cardURL is a card's page on GitHub: an advisory's, or its one alert's, or its first's.
+// cardURL is a card's page on GitHub: its package's worst advisory's, or its one alert's,
+// or its first's.
 export function cardURL(card: SecurityCard): string {
-  return card.advisory?.url || card.rows[0]?.alerts[0]?.url || ''
+  return card.package?.advisories[0]?.url || card.rows[0]?.alerts[0]?.url || ''
 }
 
 // NextMove is a card's next move, its primary button: its words, as short as the inbox's
@@ -365,7 +366,7 @@ interface Triage {
   name: string
 }
 
-// setAsideOf is what a card's menu sets aside: the whole card, its advisory or rule on
+// setAsideOf is what a card's menu sets aside: the whole card, its package or rule on
 // every repository; or, for a card of one repository in the Repo and Org orders (perRepo),
 // that repository's alerts alone, which its toast says; null for such a card of a row the
 // clones alone raise, which has no alert of its own to set aside. The whole card stays a
@@ -702,19 +703,20 @@ function guideOf(card: SecurityCard, i: number): string | undefined {
 // parts (ItemRow): the edge down its left side in the color of whose move it is (the
 // user's, an agent's in blue, or someone else's); a shield in its severity's tone where an
 // inbox card shows its author; its title, a button that unfolds every row's drawer and
-// folds them again; its second line, the inbox card's story (CardStory: where it stands, by
-// the state its rows lead with), its byline (what fixes it, and with more than one row the
-// others counted, and how long ago its newest alert was raised), then its chips, the 🛡
-// chip a related pull request carries (ShieldChip: its advisory, rule, or secret and its
-// severity, which opens its page on GitHub) and the inbox's chips after it (CardChips); the
-// inbox's track (Track) of where its fix stands, each step titled; the inbox's action
-// column (ActionColumn), its next move (the inbox's primary) and the agent's slot, the
-// inbox's own (AgentSlot: ✦ Fix… and its ▾ of prompts, or the card's session as its pill,
-// which opens its panel); over its state column while it is lit, the inbox card's triage
-// (CardTriage: Show details, Refresh, Snooze, Dismiss, and ⋯); then a row per repository, each
-// unfolding into its drawer, and, on a Go
-// advisory's card, what its clones without an alert said (its blast radius). Never the
-// secret itself.
+// folds them again, a package's with its bump ("lodash → 4.17.21"); its second line, the
+// inbox card's story (CardStory: where it stands, by the state its rows lead with), its
+// byline (what fixes it, a package's ecosystem and how many advisories and alerts it holds,
+// and with more than one row the others counted, and how long ago its newest alert was
+// raised), then its chips, the 🛡 chip a related pull request carries (ShieldChip: its
+// advisory or how many, rule, or secret and its severity, which opens its page on GitHub)
+// and the inbox's chips after it (CardChips); the inbox's track (Track) of where its fix
+// stands, each step titled; the inbox's action column (ActionColumn), its next move (the
+// inbox's primary) and the agent's slot, the inbox's own (AgentSlot: ✦ Fix… and its ▾ of
+// prompts, or the card's session as its pill, which opens its panel); over its state column
+// while it is lit, the inbox card's triage (CardTriage: Show details, Refresh, Snooze,
+// Dismiss, and ⋯); then a row per repository, each unfolding into its drawer, with its
+// details shown a package's advisories (PackageAdvisories), and, on a Go package's card,
+// what its clones without an alert said (its blast radius). Never the secret itself.
 //
 // It is memo's, as an inbox row is (ItemRow): the React Compiler keeps a component's own
 // output for unchanged props, but not the element a list hands each card, so without memo

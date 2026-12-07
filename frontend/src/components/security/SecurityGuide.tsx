@@ -102,6 +102,7 @@ function guideRow(now: Date, name: string, state: SecurityRow['state'], pinned =
         firstSeenAt: guideTime(now, 5),
         snoozedUntil: '',
         dismissedAt: '',
+        ghsa: 'GHSA-guid-e000-0001',
         manifestPath: 'go.mod',
         requirements: '= 0.30.0',
         scope: 'runtime',
@@ -134,6 +135,7 @@ function guideBlastRow(now: Date, name: string): SecurityRow {
     alerts: [],
     blast: {
       key: `dependabot:acme-org/${name}@GHSA-guid-e000-0001`,
+      advisories: ['GHSA-guid-e000-0001'],
       tip: 'origin/main',
       current: true,
       alerts: 'disabled',
@@ -151,27 +153,36 @@ function guideBlastRow(now: Date, name: string): SecurityRow {
   }
 }
 
-// guideCard is the guide's sample: an advisory on two repositories, one an agent is fixing,
-// its pull request open with its checks running, and one pinned without a clone, to do; and
-// a third with no alert whose clone requires a version it covers, to do. Each line of it
-// reads whole at the guide's width, as each paragraph of its legend describes it.
+// guideCard is the guide's sample: a package's advisory on two repositories, one an agent
+// is fixing, its pull request open with its checks running, and one pinned without a clone,
+// to do; and a third with no alert whose clone requires a version it covers, to do. Each
+// line of it reads whole at the guide's width, as each paragraph of its legend describes it.
 export function guideCard(now: Date): SecurityCard {
   return {
-    key: 'dependabot:GHSA-guid-e000-0001',
+    key: 'dependabot:go/golang.org/x/net',
     kind: 'dependabot',
-    group: 'GHSA-guid-e000-0001',
+    group: 'go/golang.org/x/net',
     severity: 'high',
-    title: 'Excessive memory growth in an HTTP/2 server',
+    title: 'golang.org/x/net',
     developmentOnly: false,
-    advisory: {
-      ghsa: 'GHSA-guid-e000-0001',
-      cves: [],
-      summary: 'Excessive memory growth in an HTTP/2 server',
-      url: '',
-      package: 'golang.org/x/net',
+    package: {
       ecosystem: 'GO',
-      vulnerableRange: '< 0.31.0',
-      patchedVersion: '0.31.0',
+      name: 'golang.org/x/net',
+      to: '0.31.0',
+      atLeast: [],
+      noFix: false,
+      unpatched: 0,
+      advisories: [
+        {
+          ghsa: 'GHSA-guid-e000-0001',
+          cves: [],
+          severity: 'high',
+          summary: 'Excessive memory growth in an HTTP/2 server',
+          url: '',
+          patchedVersion: '0.31.0',
+          alerts: 2,
+        },
+      ],
     },
     rule: null,
     secret: null,
@@ -245,7 +256,7 @@ export const securityParts: readonly GuidePart[] = [
     part: 'title',
     side: 'above',
     title: 'What it is',
-    text: 'An advisory, a code scanning rule, or one leaked secret. Click it, or the card’s empty space, to unfold every repository; ⌘-click opens it on GitHub.',
+    text: 'A package and the version that clears every advisory of it, a code scanning rule, or one leaked secret. Click it, or the card’s empty space, to unfold every repository and a package’s advisories; ⌘-click opens it on GitHub.',
   },
   {
     part: 'story',
@@ -256,14 +267,14 @@ export const securityParts: readonly GuidePart[] = [
   {
     part: 'byline',
     side: 'below',
-    title: 'What fixes it',
-    text: 'The package and the version that fixes it, where a rule’s alert or a secret is; the other repositories counted; and when its newest alert was raised.',
+    title: 'What it holds',
+    text: 'A package’s ecosystem and how many advisories and alerts it holds, where a rule’s alert or a secret is; the other repositories counted; and when its newest alert was raised.',
   },
   {
     part: 'chips',
     side: 'below',
     title: 'Chips',
-    text: 'Its GHSA, rule, or secret and its severity, which opens its page on GitHub, as on a related pull request in your inbox; then development only, and for a secret whether it still works and where it leaked.',
+    text: 'Its advisory (or how many), rule, or secret and its severity, which opens its page on GitHub, as on a related pull request in your inbox; then development only, and for a secret whether it still works and where it leaked.',
   },
   {
     part: 'track',
@@ -287,7 +298,7 @@ export const securityParts: readonly GuidePart[] = [
     part: 'blast',
     side: 'left',
     title: 'No alert',
-    text: 'A Go advisory checks your other clones too, from their own git: one whose go.mod requires a version it covers gets a row, to do, though GitHub shows no alert there.',
+    text: 'A Go package checks your other clones too, from their own git: one whose go.mod requires a version an advisory of it covers gets a row, to do, though GitHub shows no alert there.',
   },
 ]
 

@@ -335,7 +335,7 @@ function pullOpened(card: SecurityCard): SecurityCard {
     url: `https://github.com/${repo}/pull/4242`,
     by: 'dependabot',
     checksState: 'running',
-    title: `Bump ${card.advisory?.package ?? ''}`,
+    title: `Bump ${card.package?.name ?? ''}`,
   })
 
   return {
