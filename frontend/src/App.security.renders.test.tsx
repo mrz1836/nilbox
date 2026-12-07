@@ -215,7 +215,9 @@ const most: Readonly<Record<Step, Bound>> = {
   sessions: { compiled: 1, plain: 2 * cards }, // the one whose session changed
   snooze: { compiled: 0, plain: 2 * cards }, // none, as the one snoozed leaves
   toastClosed: { compiled: 0, plain: 2 * cards }, // none
-  filter: { compiled: 0, plain: 2 * cards }, // none: the first page of those that match stays
+  // The first page of those that match stays: those of it the keystroke narrows to the rows
+  // it matches, alone (narrowedFirst, which the step holds it to exactly).
+  filter: { compiled: firstPage, plain: 2 * cards },
   cleared: { compiled: firstPage, plain: 2 * firstPage }, // the first page again, those it brings back
   sort: { compiled: firstPage, plain: 2 * firstPage }, // the first page of the new order, those not drawn
   lens: { compiled: 0, plain: 0 }, // none: the cards by fix leave
@@ -699,6 +701,16 @@ describe('App rendering, the Security tab', () => {
     expect(matches).toBeGreaterThan(firstPage)
     expect(matches).toBeLessThan(listed)
     expect(filter.cardMounts).toBe(0)
+
+    // Words match row by row, so a card of the first page the keystroke keeps but narrows to
+    // its rows that match renders, and no other.
+    const whole = new Set(state.view.open)
+    const narrowedFirst = matched.sections
+      .flatMap((s) => s.cards)
+      .slice(0, firstPage)
+      .filter((c) => !whole.has(c)).length
+
+    expect(filter.cards).toBeLessThanOrEqual(compiled ? narrowedFirst : most.filter.plain)
 
     // Clearing the filter brings back the list's first page, mounting those of it the
     // filter hid.

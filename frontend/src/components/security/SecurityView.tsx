@@ -1102,7 +1102,13 @@ export default function SecurityView({
                         <ul className="@container">
                           {cards.map((card) => (
                             <SecurityCardView
-                              key={`${card.key}@${card.rows[0]?.owner ?? ''}/${card.rows[0]?.name ?? ''}`}
+                              // The Repo and Org orders show a card once per repository; any
+                              // other, once, so a card the filter narrows keeps its place.
+                              key={
+                                perRepo
+                                  ? `${card.key}@${card.rows[0]?.owner ?? ''}/${card.rows[0]?.name ?? ''}`
+                                  : card.key
+                              }
                               card={card}
                               tab={tab}
                               actions={actions}
