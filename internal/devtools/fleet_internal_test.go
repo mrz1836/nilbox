@@ -70,11 +70,12 @@ func TestTheFleetKeepsTheTabsRules(t *testing.T) {
 	t.Parallel()
 
 	for _, size := range []SampleSize{
-		{Alerts: 17}, {Alerts: 500}, {Alerts: 3000, Repos: 25}, {Alerts: 5000, Repos: 1500}, {Alerts: MaxSampleAlerts},
+		{Alerts: curatedOpen + 1}, {Alerts: 500}, {Alerts: 3000, Repos: 25}, {Alerts: 5000, Repos: 1500}, {Alerts: MaxSampleAlerts},
 	} {
 		s := newSampleSet(fleetNow(), "/samples", size)
 
-		assert.Equal(t, max(size.Alerts, curatedOpen), openAlerts(t, s), "the alerts asked for, at %v", size)
+		assert.Positive(t, fleetOf(size).alerts, "a fleet beyond the curated set, the smallest first, at %v", size)
+		assert.Equal(t, size.Alerts, openAlerts(t, s), "the alerts asked for, at %v", size)
 		assertUnique(t, s.repoNames(), "repository named")
 		assertUnique(t, s.fixKeys(), "fix on")
 		assertUnique(t, s.sessionIDs(), "session")
