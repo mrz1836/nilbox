@@ -135,7 +135,7 @@ order and the lens. `repocards_test.go` makes the redesign's example-api one car
 it, and the menu bar's cards by fix still read), lists each row's units, keeps the badge's mark
 one rule in either lens and the menu bar (a fix at work on a high unit, a low one to do), says
 on how many other repositories a fix is needed, walks the edge from waiting to an agent's,
-puts a repository set aside whole in Dismissed, orders the cards each way, keeps a leaked
+puts a repository set aside whole in Dismissed, orders the cards each way and breaks the Level and Recent orders' ties (more to do, the newest alert, the key), keeps a leaked
 secret on its repository's card, versions the repository lens by its cards, and names a pinned
 repository with no clone. `posture_test.go` holds every posture number to the sum of each lens's cards,
 alerts snoozed alone and a card snoozed whole, a repository dismissed whole, the clones' rows (a

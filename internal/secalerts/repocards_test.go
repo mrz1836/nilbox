@@ -302,6 +302,34 @@ func TestTheRepositoryLensOrdersItsCards(t *testing.T) {
 	assert.Equal(t, []Section{}, repoSections(nil, SortOrg), "no section for an empty list")
 }
 
+func TestTheRepositoryLensBreaksItsOrdersTies(t *testing.T) {
+	t.Parallel()
+
+	card := func(name string, toDo int, newest string) RepoCard {
+		r := repo.Name{Owner: "acme-org", Repo: name}
+
+		return RepoCard{
+			Key: repoCardPrefix + r.Key(), Owner: r.Owner, Name: name, RepoKey: r.Key(), Severity: SeverityHigh, Alerts: 3,
+			ToDo: toDo, NewestAt: newest,
+		}
+	}
+
+	more := card("more", 2, "2026-11-01T10:00:00Z")
+	newer := card("newer", 1, "2026-11-28T10:00:00Z")
+	alpha := card("alpha", 1, "2026-11-20T10:00:00Z")
+	beta := card("beta", 1, "2026-11-20T10:00:00Z")
+
+	sorted := []RepoCard{beta, alpha, newer, more}
+	slices.SortFunc(sorted, compareRepoLevel)
+	assert.Equal(t, []RepoCard{more, newer, alpha, beta}, sorted,
+		"at the same severity and alerts, more to do first, then the newest alert, then by key")
+
+	recent := repoSections([]RepoCard{more, beta, alpha, newer}, SortRecent)
+	require.Len(t, recent, 1)
+	assert.Equal(t, []RepoCard{newer, alpha, beta, more}, recent[0].Repos,
+		"the newest alert first, then by key, whatever the Level order put first")
+}
+
 func TestALeakedSecretStaysOnItsRepositorysCard(t *testing.T) {
 	t.Parallel()
 
