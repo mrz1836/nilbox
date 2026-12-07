@@ -1667,6 +1667,24 @@ describe('SecurityView, by repository or by fix', () => {
     expect(platform.setSecurityLens).toHaveBeenCalledTimes(2)
   })
 
+  it('says why the lens it went back to wasn’t kept, and reads the view in the lens Go kept', async () => {
+    platform.setSecurityLens
+      .mockResolvedValueOnce(securityView())
+      .mockRejectedValueOnce(new Error('Show the Security tab by repository or by fix.'))
+    const reload = vi.fn()
+    const user = userEvent.setup()
+    renderAt(<Host initial={securityRepoView([web(), securityRepoCard()])} reload={reload} />)
+    const lens = screen.getByRole('radiogroup', { name: 'Show alerts by' })
+
+    await user.click(within(lens).getByRole('radio', { name: 'Fixes' }))
+    expect(await screen.findByRole('listitem', { name: 'golang.org/x/net' })).toBeInTheDocument()
+
+    await user.click(within(lens).getByRole('radio', { name: 'Repositories' }))
+
+    expect(await screen.findByText(/Show the Security tab by repository or by fix\./)).toBeInTheDocument()
+    expect(reload).toHaveBeenCalledOnce()
+  })
+
   it('draws a screenful of the other lens first, and the rest of its first page a frame later', async () => {
     // Every card of the other lens is new to draw: a screenful shows first.
     platform.setSecurityLens.mockResolvedValue(securityViewOf(60))
