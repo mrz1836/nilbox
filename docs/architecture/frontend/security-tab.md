@@ -116,10 +116,7 @@ isn't hidden, so one that changes, as a repository newly unread, shows whole aga
 alerts stand in, Go keeps no key (it refuses them), so a close hides the banner in the page alone
 until the window reloads.
 
-**The posture strip**, between the notices and the list while something is open, says where
-the open alerts stand, the same in either lens, and its tiles, Runtime only, and kind chips
-write the toolbar's filter through App's `setFilter`, on the query as typed: [the posture
-strip](security-posture-strip.md), a chunk of its own loaded with the tab.
+[The posture strip](security-posture-strip.md) sits over the list while something is open.
 
 The toolbar's filter (`lib/securityFilter.ts`, which App loads once the window has painted, as
 the settings' index, `useLoaded`; `securitySpec` stays in `lib/security`) narrows the sections as
