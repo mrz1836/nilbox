@@ -49,10 +49,11 @@ the unit it joins (`cloneUnitKey`, as `radiusKeyOf` keys it). Everything that as
 are for an alert asks it: a row's and a unit's Fixing (a session at work in the batch's
 worktree), its pull request (`fixPull`, a merge's `took`), the row's sessions, the chips, and
 which closed alerts a resolved fix told of (`closedFor`). So every claimed alert reads Fixing
-in the cards and in the units while the batch's session works, its pull request after, and a
-second batch leaves its units out (`PlanBatch`, `BatchOfAlerts`: "Each fix ticked … is already
-being handled"). A batch never reaches another advisory's alerts (`reaching` takes a fix of one
-alone).
+in the cards and in the units while the batch's session works, its pull request after, and
+meanwhile a second batch leaves its units out (`PlanBatch`, `BatchOfAlerts`: "Each fix ticked …
+is already being handled"); a claim with neither a session at work nor a pull request handles
+nothing, as a fix of one alert doesn't. A batch never reaches another advisory's alerts
+(`reaching` takes a fix of one alone).
 
 The view's key and the chips' key hold every column of the claims of the fixes they read
 (`claimRows`; `TestEveryColumnReadIsInTheKey`), so a claim released builds the view again.
