@@ -89,9 +89,10 @@ raises there later too (`SecurityRow`'s `RepoTriage`, below): in Open the inbox'
 button and Dismiss ("Snooze every alert on acme-org/example-repo for 3 days", "Dismiss every
 alert on acme-org/example-repo"), and in Snoozed and Dismissed **Unsnooze** or **Restore** where
 the repository's own triage put the section there (`section.snoozedUntil`, `section.dismissedAt`),
-nothing where it didn't; an owner's heading in the Org order offers none. **Check now** reads the
-cards again once its sweep is done (`security.reload()`), whether it answered or failed, besides
-the `security:updated` the sweep sends. Every list is counted as the filter leaves it, as an inbox list's tabs are while it
+nothing where it didn't; an owner's heading in the Org order offers none. **Check now** shows
+the status its call answers at once, then reads the status again and the cards only if they
+changed (`security.reload()`, by the view's version, a whole read only while the tab holds no
+view), whether it answered or failed, besides the `security:updated` the sweep sends. Every list is counted as the filter leaves it, as an inbox list's tabs are while it
 filters. An empty list says so as an inbox list's tab does (`ListNote`, `emptyWords`): on Open,
 "Nothing open." with what the sweeps can read (the status's `learned`, never the alerts open)
 and what the user set aside ("1 snoozed, 10 dismissed on this Mac.", `setAsideLine`), or

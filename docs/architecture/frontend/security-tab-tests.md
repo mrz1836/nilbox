@@ -17,7 +17,8 @@ primary, the empty lists, the notices' one line, their disclosure, and their clo
 change, and while samples stand in), the admins-only note, the filter (its No items match, a list
 pointing to the others, and a row's repository), a card asked for, Clone it, How to read with a
 marker on each part its paragraph says, the Fix dialog opening (from the Repo order too), Fix
-checks, a row as its fix moves from its session to gone, Check now and the cards it reads again,
+checks, a row as its fix moves from its session to gone, Check now, the status it answers shown at
+once and the cards it reads again,
 and a whole repository set aside from its Repo-order heading with Undo, restored from its heading
 in Dismissed, and none from an owner's heading;
 `FixDialog.test.tsx` the ticks and their reasons, the prompt filter, the profiles summed up, the
@@ -45,7 +46,8 @@ only while on and its links, and `RefreshingSection.test.tsx` for the row it doe
 `lib/securityProgress.test.ts` the progress's words, the slow threshold, and the failures, and
 `SecurityView.test.tsx` and `SecuritySection.test.tsx` the progress drawn mid-sweep;
 `useSecurity.test.tsx` the reads, the cards' again on the inbox's, the sessions', and
-Autopilot's updates, a view kept in the lens Go keeps, and the
+Autopilot's updates, a reload that reads the cards only if they changed, a view kept in the lens
+Go keeps, and the
 progress followed from the status, from its events, and never past the sweep's end; `securitySessions.test.ts` the sessions found by ID or made from Go's words, and
 a card's own kept while they hold the same data; `securityShare.test.ts` a view shared with the one
 before; `LoadMore.test.tsx` the end watched ahead of its scroller; `SecurityView.test.tsx` the list
