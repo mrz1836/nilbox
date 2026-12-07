@@ -698,6 +698,10 @@ export interface RepoCardViewProps {
   // sessions are the window's agent sessions the card names, by ID (repoSessionsById),
   // where its live pill finds the batch's: none without it.
   sessions?: SessionsById
+  // whole is the card as Go sent it, before the filter narrowed it (card), which the batch it
+  // follows is read from, since following is about the session, not the filter: card itself
+  // without it.
+  whole?: SecurityRepoCard
 }
 
 // RepoCardView is one repository's card in the repository lens, an inbox card in its
@@ -732,6 +736,7 @@ export const RepoCardView = memo(function RepoCardView({
   heading = '',
   batch = null,
   sessions: known = noSessionsById,
+  whole,
 }: RepoCardViewProps) {
   const [open, setOpen] = useState(false)
   // all is Show all: every fix of each group, not its first three.
@@ -741,10 +746,19 @@ export const RepoCardView = memo(function RepoCardView({
   // card's story: whose session, and whether it waits for an approval or an answer.
   const batchSession = batch?.session ?? null
   const listed = batchSession === null ? null : (known.get(batchSession.id) ?? null)
+  // Following is about the session, not the filter: it reads the whole card, whatever fixes
+  // the filter leaves shown.
   const follow =
     tab === 'open'
-      ? followOf(card, batch, batchSession === null ? '' : agentName(actions.agents, batchSession.agent), listed)
+      ? followOf(
+          whole ?? card,
+          batch,
+          batchSession === null ? '' : agentName(actions.agents, batchSession.agent),
+          listed,
+        )
       : null
+  // given are the fixes the batch gave back that the filter shows.
+  const given = follow === null ? [] : card.units.filter((u) => u.releasedBy === follow.batch.task)
   const edge: Edge = follow?.edge ?? card.edge
   const story = follow?.story ?? repoStory(card, tab)
   const next = tab === 'open' && card.next !== null ? card.next : null
@@ -933,7 +947,7 @@ export const RepoCardView = memo(function RepoCardView({
           }
         />
       ) : (
-        follow !== null && follow.given.length > 0 && <GivenBack units={follow.given} onAlsoIn={onAlsoIn} />
+        given.length > 0 && <GivenBack units={given} onAlsoIn={onAlsoIn} />
       )}
       <ErrorText error={slotError} className="relative z-10 col-[3/-1] mt-1.5" />
     </li>

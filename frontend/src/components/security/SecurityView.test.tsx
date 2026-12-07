@@ -1857,6 +1857,39 @@ describe('SecurityView, by repository or by fix', () => {
     expect(within(card).getByRole('button', { name: /Claude’s done/ })).toBeInTheDocument()
     expect(cardNamed('acme-org/example-web').querySelector('[data-ticks]')).toBeNull()
   })
+
+  it('follows a batch waiting for approval on a card the filter narrows to the fixes to do', async () => {
+    const task = 'sec-example-api-20260615'
+    const asking = securitySession({ id: 'batch-1', needsYou: true })
+    const api = securityRepoCard(
+      { edge: 'agent', fixing: 1, toDo: 1, sessions: [asking], batch: { task, units: 7, done: 3, released: [] } },
+      [
+        securityUnit({ state: 'fixing', claimedBy: task, batchable: false }),
+        securityUnit({ key: 'dependabot:npm:qs:web/package.json', label: 'qs', package: 'qs' }),
+      ],
+    )
+    renderAt(
+      <Host
+        initial={securityRepoView([api], { batches: [securityBatch({ stage: 'needs-you', session: asking })] })}
+        query="is:todo"
+        agents={bothAgents()}
+        sessions={[agentSession({ id: 'batch-1', state: 'needs_approval', canFocus: true })]}
+      />,
+    )
+
+    const card = cardNamed('acme-org/example-api')
+    expect(card.querySelector('[data-edge]')).toHaveAttribute('data-edge', 'urgent')
+    expect(card).toHaveTextContent('Claude needs your approval')
+    expect(within(card).getByRole('button', { name: 'Show terminal' })).toHaveClass('motion-safe:animate-breathe')
+    expect(card.querySelector('[data-ticks]')).toHaveAttribute('data-ticks', '3/7')
+
+    // The filter still narrows the fixes shown to the one to do.
+    await userEvent.click(within(card).getByRole('button', { name: 'acme-org/example-api' }))
+
+    expect([...card.querySelectorAll('[data-unit]')].map((u) => u.getAttribute('data-unit'))).toEqual([
+      'dependabot:npm:qs:web/package.json',
+    ])
+  })
 })
 
 describe('SecurityView’s posture strip', () => {

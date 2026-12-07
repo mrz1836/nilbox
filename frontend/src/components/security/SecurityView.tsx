@@ -1082,6 +1082,9 @@ export default function SecurityView({
   // batches are the batches Go follows, by repository and task, where each repository's
   // card finds the one it follows (batchOf), each kept across reads while it didn't tick.
   const batches = batchesByTask(view.batches)
+  // wholeRepos are the list's repositories' cards as Go sent them, by key, which a card the
+  // filter narrows follows its batch by: the same objects the list draws while no filter is on.
+  const wholeRepos = new Map(lens === 'repo' ? repoCardsOf(view.shown[tab]).map((c) => [c.key, c]) : [])
   // fixed is the card the Fix dialog fixes, its repositories from every list, while it is
   // open and the view still holds the card, or the card the fix lens read for a leaked
   // secret asked for from a repository's card.
@@ -1257,6 +1260,7 @@ export default function SecurityView({
                               heading={section.heading}
                               batch={batchOf(card, batches)}
                               sessions={repoSessionsById(card, known)}
+                              whole={wholeRepos.get(card.key) ?? card}
                             />
                           ))}
                         </ul>
