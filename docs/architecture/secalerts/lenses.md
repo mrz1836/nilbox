@@ -88,9 +88,10 @@ each card's row groups its own alerts and clone rows into units as it is built (
 plainly one unit (`oneUnitWith`: one alert, or one package of one ecosystem in one manifest
 with the clone rows of that module there, or one tool's rule) is that unit without copying its
 alerts or weighing them again. Each row lists its units (`Row.Units`, `RowUnit`: each one's
-alerts by severity, its worst, its state, whether it is development-only, and the pull requests
-open about it), so the window counts every posture number again under its filter in the fix
-lens too. A unit is held light (`placedUnit`): the posture counts the Open list's as they come
+alerts by severity, its worst, its state, whether it is development-only, the pull requests
+open about it, and which of the row's alerts and clone advisories it holds, by number and by
+GHSA ID), so the window counts every posture number again under its filter in the fix lens
+too, and narrows a row to the units a filter keeps, as this lens keeps them. A unit is held light (`placedUnit`): the posture counts the Open list's as they come
 (`postureTally`), and only the repository lens keeps them, works out their keys, and sums each
 up (`buildUnitOf` with no alert listed one by one), worst first, the same as the Fix dialog's
 ([`RepoFixPlan`](units.md#a-repositorys-plan-and-its-units-summed-up)). A clone row whose alert

@@ -149,12 +149,40 @@ func TestEachRowCountsItsAlertsBySeverityAndItsUnits(t *testing.T) {
 	open := r.cards(t).Open
 	lodash := cardOf(t, open, "dependabot:npm/lodash").Rows[0]
 	assert.Equal(t, []RowUnit{
-		{Counts: SeverityCounts{High: 2, Medium: 4}, Severity: SeverityHigh, State: RowToDo, Dev: true, Pulls: []int{}},
-		{Counts: SeverityCounts{High: 2, Medium: 4}, Severity: SeverityHigh, State: RowToDo, Pulls: []int{}},
-	}, lodash.Units, "one bump in each manifest, tools/package.json's on development dependencies alone")
+		{
+			Counts: SeverityCounts{High: 2, Medium: 4}, Severity: SeverityHigh, State: RowToDo, Dev: true, Pulls: []int{},
+			Alerts: []int{36, 37, 38, 39, 40, 41}, Clones: []string{},
+		},
+		{
+			Counts: SeverityCounts{High: 2, Medium: 4}, Severity: SeverityHigh, State: RowToDo, Pulls: []int{},
+			Alerts: []int{1, 2, 3, 4, 5, 6}, Clones: []string{},
+		},
+	}, lodash.Units, "one bump in each manifest, tools/package.json's on development dependencies alone, each naming its alerts")
 
 	sql := cardOf(t, open, "code-scanning:CodeQL/go/sql-injection").Rows[0]
-	assert.Equal(t, []RowUnit{{Counts: SeverityCounts{High: 14}, Severity: SeverityHigh, State: RowToDo, Pulls: []int{}}}, sql.Units)
+	assert.Equal(t, []RowUnit{{
+		Counts: SeverityCounts{High: 14}, Severity: SeverityHigh, State: RowToDo, Pulls: []int{},
+		Alerts: []int{101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114}, Clones: []string{},
+	}}, sql.Units)
+
+	for _, row := range lodash.Units {
+		for _, n := range row.Alerts {
+			assert.True(t, slices.ContainsFunc(cardOf(t, open, "dependabot:npm/lodash").Rows[0].Alerts,
+				func(a Alert) bool { return a.Number == n }), "alert #%d is the row's", n)
+		}
+	}
+}
+
+func TestARowTheClonesRaiseNamesTheAdvisoriesOfItsUnit(t *testing.T) {
+	t.Parallel()
+
+	r, rr := newRadiusRig(t)
+
+	row := rowNamed(openCard(t, r.cards(t), radiusCard), rr.quiet)
+	require.NotNil(t, row)
+	require.Len(t, row.Units, 1)
+	assert.Equal(t, []int{}, row.Units[0].Alerts, "no alert of GitHub's there")
+	assert.Equal(t, []string{ghsaRadius}, row.Units[0].Clones)
 }
 
 // alsoInGitHub lists lodash's two advisories in web/package.json on example-api and on

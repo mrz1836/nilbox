@@ -179,7 +179,22 @@ func (u *placedUnit) rowUnit() RowUnit {
 		pulls = []int{}
 	}
 
-	return RowUnit{Counts: u.counts, Severity: u.severity, State: u.context.State, Dev: u.dev, Pulls: pulls}
+	alerts, clones := make([]int, 0, len(u.alerts)), make([]string, 0, len(u.radii))
+
+	for i := range u.alerts {
+		alerts = append(alerts, u.alerts[i].row.number)
+	}
+
+	for _, r := range u.radii {
+		clones = append(clones, r.c.group)
+	}
+
+	slices.Sort(clones)
+
+	return RowUnit{
+		Counts: u.counts, Severity: u.severity, State: u.context.State, Dev: u.dev, Pulls: pulls,
+		Alerts: alerts, Clones: slices.Compact(clones),
+	}
 }
 
 // marks reports whether a fix unit in state, its worst severity, of its alerts and its clone

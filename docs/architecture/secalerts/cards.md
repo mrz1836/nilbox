@@ -89,7 +89,8 @@ from the rules as the view is built. Each row has its state ([what each row
 says](rows.md#what-each-row-says)), and is `DevelopmentOnly` when each of its alerts is on a
 development dependency, and lists the fix units its alerts and clone rows make there (`Units`,
 `RowUnit`: each one's alerts by severity, its worst, its state, whether it is development-only,
-and the pull requests open about it, [repository cards](lenses.md#repository-cards)); each card
+the pull requests open about it, and its alerts by number and clone advisories by GHSA ID,
+[repository cards](lenses.md#repository-cards)); each card
 counts its rows by state (`States`, in the order of `RowState`,
 for its one line: *"3 fixing, 1 PR open, 4 to do"*), how many still ask something of the user
 (`ToDo`), and whether one of those counts toward the badge's mark (`Asks`: `Row.Counts`, a row

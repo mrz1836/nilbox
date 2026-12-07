@@ -46,7 +46,17 @@ function guideRow(now: Date, name: string, state: SecurityRow['state'], pinned =
     truncated: false,
     severity: 'high',
     newestAt: guideTime(now, 5),
-    units: [{ counts: { critical: 0, high: 1, medium: 0, low: 0 }, severity: 'high', state, dev: false, pulls: [] }],
+    units: [
+      {
+        counts: { critical: 0, high: 1, medium: 0, low: 0 },
+        severity: 'high',
+        state,
+        dev: false,
+        pulls: [],
+        alerts: [3],
+        clones: [],
+      },
+    ],
     state,
     context: {
       state,

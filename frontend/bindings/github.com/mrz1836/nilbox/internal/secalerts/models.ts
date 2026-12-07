@@ -1219,8 +1219,10 @@ export const RowState = {
  * RowUnit is one fix unit of a card's row (Unit), as the posture counts it: its alerts by
  * severity, the worst of them and of its clone rows, what is already happening about it
  * (its state), whether each of its alerts is on a development dependency alone, and the
- * numbers of the pull requests open about it (never nil). No alert one by one: the row lists
- * them.
+ * numbers of the pull requests open about it (never nil). Alerts are which of the row's alerts
+ * it clears, by number, and Clones the advisories of the rows the clones raise that join it,
+ * A to Z, both never nil: the window narrows a row to the units a filter keeps by them, as the
+ * repository lens keeps those units, the row listing the alerts themselves.
  */
 export interface RowUnit {
     "counts": SeverityCounts;
@@ -1228,6 +1230,8 @@ export interface RowUnit {
     "state": RowState;
     "dev": boolean;
     "pulls": number[] | null;
+    "alerts": number[] | null;
+    "clones": string[] | null;
 }
 
 /**
