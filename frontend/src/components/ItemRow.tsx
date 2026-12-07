@@ -80,6 +80,9 @@ export interface ItemRowProps {
   // (rowFix): "Fixed 2 of 3", "3 issues", "Nothing to fix", or '' for none. A plain string,
   // as autopilot is: the row shows the chip (FixChip), which reads the pass itself.
   fix?: string
+  // fixApproves reports that pass done and recommending approval (rowFixApproves), so a
+  // card that asks for the user's review says Approve; a plain value, as fix is.
+  fixApproves?: boolean
 }
 
 // TrustTag marks an item by who opened it: a trusted bot quietly, and an untrusted bot or
@@ -354,6 +357,7 @@ export const ItemRow = memo(function ItemRow({
   onOpen,
   autopilot = '',
   fix = '',
+  fixApproves = false,
 }: ItemRowProps) {
   const opens = onOpen !== undefined
   const [work, start] = useRowWork()
@@ -384,6 +388,7 @@ export const ItemRow = memo(function ItemRow({
     autopilot: routine,
     agent: session === null ? (resolution?.agent.name ?? '') : agentName(agents, session.agent),
     mutedTarget: tab !== 'muted' ? '' : triage === undefined ? item.repo : mutedTarget(item, triage.repoRules),
+    fixApproves,
   })
   // The story is the routine's while it waits on the user, or works with no agent session
   // at work, so the ⚡ chip would only say it again.

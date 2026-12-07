@@ -1,6 +1,6 @@
 # internal/fixes
 
-[Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/fixes`](../../internal/fixes), [`internal/fixlist`](../../internal/fixlist) · Guide: [Reviewing a pull request](../guide/reviewing-a-pull-request.md#fixing-instead-of-asking-for-changes)
+[Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/fixes`](../../internal/fixes), [`internal/fixlist`](../../internal/fixlist) · Guide: [Fixing a pull request](../guide/fixing-a-pull-request.md)
 
 `internal/fixes` follows the fix passes the app launches. A fix pass is a launch of a fix prompt
 on a pull request (`prompts.Prompt.FixPass`, the Review & fix starter's among them), whose agent
@@ -209,8 +209,8 @@ each pull request's newest pass, by repository and number, in `FixesContext`: th
 chip's words (`rowFix`), a plain string, so a pass that changes renders only its row; an ended
 session's pill says what its pass fixed (`FixWords`) in place of Findings. The review sheet shows
 the pull request's newest pass above its tabs and in a tab of its own, never in the side panel,
-whose `AgentVerdict` leaves a fix pass's session out. The banner (`FixBanner`, beside the sheet's
-other banners) says where the pass stands and the next step (`lib/fixes.ts`'s `fixNext`): the agent
+whose `AgentVerdict` leaves a fix pass's session out. The banner (`FixBanner`, first among the
+sheet's notice strips, which `review/NoticeFold` folds into one line) says where the pass stands and the next step (`lib/fixes.ts`'s `fixNext`): the agent
 at work, with Tell the author while `CanTell`, a pass that may tell whose comment hasn't settled,
 whose last write failed, or whose checklist the description doesn't show yet; a failed write with
 Try again; what holds a finished pass up, fixes not on GitHub or issues still to fix, with Tell the
@@ -221,7 +221,14 @@ after the pass started (`reviewedSince`), that they're done. While Confirm befor
 GitHub is on (the banner's `confirm`), telling the author asks first (`PostConfirmDialog`), with
 the Fix started comment it posts filled in as the app fills it to post it (the comment replies'
 `review.ReplyList.FixStarted`, `fillReply`), or none, and whether it adds the checklist. The
-banner sends no review: Your review is the one place to send it. Until the user chooses another action, the sheet starts it on
+banner sends no review: Your review is the one place to send it. Its approval, once the pass
+recommends one (`fixApproves` in the sheet: `fixAction` is `approve`), asks every time, whatever
+Confirm before posting says (`FixApproveDialog`): the text it sends, Your review's or the pass's
+`Text`, and what follows, the plain approval it starts on, `approve_auto_merge`, or
+`approve_merge` at the pull request's default method, each only while offered and enabled
+(`approveThens`), a merge's warnings to accept first; `send` takes the chosen text in place of the
+composer's. A card that asks for the user's review says Approve meanwhile (see frontend's inbox
+cards). Until the user chooses another action, the sheet starts it on
 the review the pass recommends (`fixNext`'s first review, `verdictAction`: a plain approval or a
 request for changes, none the sheet doesn't offer), and the text it starts from, while the user
 hasn't written their own, is the reply the selected action starts from with `fixNotes` under it
@@ -235,8 +242,9 @@ window never remembers as the last tab, since another pull request may have no p
 left for the author by rating, blocking, minor, and unrated, each group's caption saying what puts
 an issue there, then still to fix and fixed (`fixGroups`, `itemParts`), and what the agent said
 around its list (`agentSummary` of its last words), and what it added to the description
-(`Amendments`, saying whether the section holds them yet), with Use the checklist as your review,
-which puts `Text` into the review, so the marker never reaches GitHub. The chip's and mark's tone
+(`Amendments`, saying whether the section holds them yet), with Use the checklist as your review
+at its top, which puts `Text` into the review, so the marker never reaches GitHub, keeping the review
+the pass recommends as the action (`useAsReview`), never a comment in its place. The chip's and mark's tone
 (`fixTone`) turns to the warning's once the pass recommends changes. A pass that fixed something,
 pushed it, and has its checklist in the description (`fixedInDescription`) has the sheet's
 approval start from the `approve_fixed` reply (`review.ReplyList.DefaultFixed`, `fallbackOf`),

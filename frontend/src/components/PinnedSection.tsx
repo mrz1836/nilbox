@@ -9,7 +9,7 @@ import { sessionsOf } from '../lib/sessions'
 import type { TriageTab } from '../lib/triage'
 import type { AgentSession, InboxItem, ItemResolution, PinnedSort, PriorityBasis, Worktree } from '../platform'
 import { AutopilotRowsContext } from './autopilot/AutopilotChip'
-import { FixesContext, rowFix } from './card/FixChip'
+import { FixesContext, rowFix, rowFixApproves } from './card/FixChip'
 import { iconButtonClass } from './controls'
 import { ChevronDownIcon } from './icons'
 import type { EditActions } from './ItemMenu'
@@ -161,6 +161,7 @@ export function PinnedSection({
                   onOpen={onOpen}
                   autopilot={rowAutopilot(rows?.chips.get(item.id))}
                   fix={item.kind === 'pr' ? rowFix(fixes, item.repo, item.number) : ''}
+                  fixApproves={item.kind === 'pr' && rowFixApproves(fixes, item.repo, item.number)}
                 />
               ))}
             </ul>

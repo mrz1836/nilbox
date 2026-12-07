@@ -12,7 +12,7 @@ import { worktreeOf } from '../lib/itemWorktrees'
 import { sessionsOf } from '../lib/sessions'
 import type { AgentSession, InboxItem, ItemResolution, ListKind, ListSort, Worktree } from '../platform'
 import { AutopilotRowsContext } from './autopilot/AutopilotChip'
-import { FixesContext, rowFix } from './card/FixChip'
+import { FixesContext, rowFix, rowFixApproves } from './card/FixChip'
 import { iconButtonClass, inkLinkClass, quietButtonClass, Segmented, smallButtonClass } from './controls'
 import { ArchiveIcon, ChevronDownIcon, ClockIcon, MuteIcon } from './icons'
 import type { EditActions } from './ItemMenu'
@@ -386,8 +386,8 @@ export interface ListSectionProps {
 //
 // The list is a container its cards narrow with (@container), and it reads where the
 // routines stand on each item for its card (rowAutopilot), and what a fix pass on it says
-// (rowFix), each as a plain string, so an Autopilot update, or a pass's, renders only the
-// cards it changes.
+// (rowFix) and whether it recommends approving (rowFixApproves), each as a plain value, so
+// an Autopilot update, or a pass's, renders only the cards it changes.
 export function ListSection({
   title,
   triaged,
@@ -588,6 +588,7 @@ export function ListSection({
                   onOpen={onOpen}
                   autopilot={rowAutopilot(rows?.chips.get(item.id))}
                   fix={item.kind === 'pr' ? rowFix(fixes, item.repo, item.number) : ''}
+                  fixApproves={item.kind === 'pr' && rowFixApproves(fixes, item.repo, item.number)}
                 />
               ))}
             </ul>

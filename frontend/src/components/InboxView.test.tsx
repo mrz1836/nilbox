@@ -56,7 +56,7 @@ import {
   snapshot,
 } from '../test/fixtures'
 import { emit, listening, platform, send } from '../test/platform'
-import { InboxView, resultTone, type Reveal } from './InboxView'
+import { InboxView, type Reveal } from './InboxView'
 
 vi.mock('../platform', () => import('../test/platform').then((fake) => fake.platform))
 
@@ -2613,9 +2613,7 @@ describe('InboxView review sheet', () => {
     platform.getInboxSnapshot.mockResolvedValue(
       snapshot({ yours: list([pr, item({ id: 2, number: 8, title: 'Second' })]) }),
     )
-    platform.actOnReview.mockResolvedValue(
-      reviewResult({ outcome: 'approved_not_merged', message: 'Approved, but GitHub won’t merge yet' }),
-    )
+    platform.actOnReview.mockResolvedValue(reviewResult())
     render(<Harness launch={launchOptions} clock={fixedNow} reviews />)
 
     await userEvent.click(await screen.findByRole('button', { name: 'Add the widget cache' }))
@@ -2631,13 +2629,14 @@ describe('InboxView review sheet', () => {
       within(await screen.findByRole('dialog', { name: 'Approve on #7?' })).getByRole('button', { name: 'Approve' }),
     )
 
-    expect(await screen.findByText('Approved, but GitHub won’t merge yet')).toBeInTheDocument()
+    // The review went, so the user is done with it: the sheet closes, and the inbox's toast says so.
+    expect(await screen.findByText('Approved acme-org/example-repo#7')).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'Add the widget cache' })).not.toBeInTheDocument()
     // Only a merge asks whether to offer a release.
     expect(platform.offerReleaseAfterMerge).not.toHaveBeenCalled()
   })
 
-  it('says a merge’s comment was posted when GitHub didn’t merge, as a warning', async () => {
+  it('says a merge’s comment was posted when GitHub didn’t merge, as a warning, in the sheet it leaves open', async () => {
     platform.getInboxSnapshot.mockResolvedValue(snapshot({ yours: list([item()]) }))
     platform.actOnReview.mockResolvedValue(
       reviewResult({
@@ -2661,11 +2660,12 @@ describe('InboxView review sheet', () => {
       within(screen.getByRole('dialog', { name: 'Merge #7 into main?' })).getByRole('button', { name: 'Squash-merge' }),
     )
 
-    const toast = await screen.findByRole('group', { name: 'Notification' })
+    const toast = await within(sheet).findByRole('group', { name: 'Notification' })
     expect(
       within(toast).getByText('Commented on acme-org/example-repo#7, but it wasn’t merged: It has conflicts'),
     ).toBeInTheDocument()
     expect(toast.querySelector('.text-warning')).not.toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Add the widget cache' })).toBe(sheet)
     expect(platform.offerReleaseAfterMerge).not.toHaveBeenCalled()
   })
 
@@ -2732,7 +2732,7 @@ describe('InboxView review sheet', () => {
       expect(platform.offerReleaseAfterMerge).not.toHaveBeenCalled()
     })
 
-    it('says its comment was posted when GitHub didn’t close it, as a warning', async () => {
+    it('says its comment was posted when GitHub didn’t close it, as a warning, and stays open', async () => {
       const toast = await close(
         reviewResult({
           outcome: 'commented_not_closed',
@@ -2749,6 +2749,7 @@ describe('InboxView review sheet', () => {
         ),
       ).toBeInTheDocument()
       expect(toast.querySelector('.text-warning')).not.toBeNull()
+      expect(screen.getByRole('dialog', { name: 'Add the widget cache' })).toContainElement(toast)
     })
   })
 
@@ -3022,12 +3023,7 @@ describe('InboxView issue sheet', () => {
 
   it('opens an issue from its title, and reports what the action came to', async () => {
     platform.getInboxSnapshot.mockResolvedValue(snapshot({ yours: list([crash]) }))
-    platform.actOnIssue.mockResolvedValue(
-      issueResult({
-        outcome: 'commented_not_closed',
-        message: 'Commented on acme-org/example-repo#12, but it wasn’t closed: GitHub refused it',
-      }),
-    )
+    platform.actOnIssue.mockResolvedValue(issueResult())
     render(<Harness launch={launchOptions} clock={fixedNow} reviews />)
 
     await userEvent.click(await screen.findByRole('button', { name: 'Parser drops the trailing newline' }))
@@ -3043,10 +3039,8 @@ describe('InboxView issue sheet', () => {
     )
 
     const toast = await screen.findByRole('group', { name: 'Notification' })
-    expect(
-      within(toast).getByText('Commented on acme-org/example-repo#12, but it wasn’t closed: GitHub refused it'),
-    ).toBeInTheDocument()
-    expect(toast.querySelector('.text-warning')).not.toBeNull()
+    expect(within(toast).getByText('Commented on acme-org/example-repo#12')).toBeInTheDocument()
+    expect(toast.querySelector('.text-warning')).toBeNull()
     expect(screen.queryByRole('dialog', { name: 'Parser drops the trailing newline' })).not.toBeInTheDocument()
   })
 
@@ -4166,13 +4160,5 @@ describe('InboxView’s Pinned group', () => {
       const next = await screen.findByRole('dialog', { name: 'Crash on start' })
       expect(within(next).getByText('1 of 1 in Pinned'), 'the next pinned card, not the list’s').toBeInTheDocument()
     })
-  })
-})
-
-describe('resultTone', () => {
-  it('warns of a comment GitHub took and a change of the draft it didn’t make', () => {
-    expect(resultTone(reviewResult({ outcome: 'commented_not_changed' }))).toBe('warning')
-    expect(resultTone(reviewResult({ outcome: 'marked_ready' }))).toBe('success')
-    expect(resultTone(reviewResult({ outcome: 'converted_to_draft' }))).toBe('success')
   })
 })

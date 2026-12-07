@@ -400,6 +400,20 @@ function settledNext(pass: FixPass, agent: string, prepared: boolean): FixNext {
   }
 }
 
+// fixApproves reports a pass that is done and recommends approving its pull request, with
+// notes or not, as the review sheet starts Your review on (fixNext's first review), for a
+// card that asks for the user's review to say Approve. While its agent works, the card says
+// so instead, so the pass is taken as stopped here.
+export function fixApproves(pass: FixPass | undefined): boolean {
+  if (pass === undefined) {
+    return false
+  }
+
+  const first = fixNext(pass, false, '').reviews[0]
+
+  return first === 'approve' || first === 'approve_with_notes'
+}
+
 // actionLabels name the fix banner's button for each write it asks for.
 export const actionLabels: Readonly<Record<Exclude<FixAction, ''>, string>> = {
   tell: 'Tell the author',

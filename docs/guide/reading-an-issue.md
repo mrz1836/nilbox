@@ -104,10 +104,12 @@ newest ten comments (1 GraphQL point): when someone else commented since you ope
 sent, the sheet keeps your draft, says who, and reads the issue again, so you can read it first;
 when someone closed it first, it leaves the inbox and the toast says so. Your own comments never
 stop it. Once your comment is posted, anything that keeps the close from going says the comment was
-posted, so you never post it twice.
+posted, so you never post it twice. When the close itself fails after your comment went, the sheet
+stays open, since you aren't done with the issue: it says so in its notice, lets your posted text
+go, and reads the issue again, so you can try the close once more.
 
 While an action runs, the sheet ticks off each step GitHub finishes and takes no input; then it
-closes, and a toast says what came of it. Your comment is the issue's newest activity, so its card
+closes, and a toast says what came of it, unless the close failed after your comment, as above. Your comment is the issue's newest activity, so its card
 is already where the next refresh would put it in its list. **Unassign me** closes the sheet with
 its toast once GitHub takes you off, or says in the sheet why it couldn't.
 
@@ -120,7 +122,8 @@ leaves the inbox. When someone closed it first while your close was on its way, 
 keeping your text, until you answer its notice.
 
 **Drafts** are kept per issue for the session, as the review sheet's are: your text and your
-chosen action, cleared once the action succeeds, but not when a new comment stopped a close.
+chosen action, cleared once the action succeeds or your comment was posted, but not when a new
+comment stopped a close.
 
 ## Changed since it was read
 

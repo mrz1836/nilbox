@@ -7,6 +7,7 @@ import { worktreeOf } from '../../lib/itemWorktrees'
 import type { LaunchOptions } from '../../lib/launch'
 import { sessionsOf } from '../../lib/sessions'
 import { cameBy, stepPast, useSheetVisits, type Came, type EndedItem, type SheetCommonProps } from '../../lib/sheet'
+import { resultTone } from '../../lib/reviewTone'
 import { isDismissed, isMuted, isSnoozed, type TriageTab } from '../../lib/triage'
 import type { InboxState } from '../../lib/useInbox'
 import { useNowAs } from '../../lib/useNow'
@@ -23,7 +24,7 @@ import {
   type Settings,
   type Worktree,
 } from '../../platform'
-import { resultTone, type SheetDrafts } from '../InboxView'
+import type { SheetDrafts } from '../InboxView'
 import type { EditActions } from '../ItemMenu'
 import { defaultToastSeconds, Toast, type ToastMessage } from '../Toast'
 import { SheetTriage, type TriageActions } from '../TriageControls'

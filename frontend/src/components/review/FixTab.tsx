@@ -11,7 +11,7 @@ import {
   type FixItem,
   type FixPass,
 } from '../../platform'
-import { buttonClass, captionClass, linkClass } from '../controls'
+import { captionClass, linkClass, smallButtonClass } from '../controls'
 import { CheckIcon, DotIcon, HandIcon, PencilIcon } from '../icons'
 import { Markdown } from '../Markdown'
 
@@ -45,7 +45,20 @@ export function FixTab({ pass, session, agent, onUse }: FixTabProps) {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <header className="space-y-1">
-        <h2 className="text-base font-semibold">{pass.listed ? fixWords(pass) : 'No list yet'}</h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-base font-semibold">{pass.listed ? fixWords(pass) : 'No list yet'}</h2>
+          {pass.listed && !pass.nothing && (
+            <button
+              type="button"
+              onClick={() => {
+                onUse(pass.text)
+              }}
+              className={smallButtonClass}
+            >
+              Use the checklist as your review
+            </button>
+          )}
+        </div>
         <p className="text-sm text-muted">
           {[
             session === undefined ? agent : `${agent} · ${stateLabel(session.state)}`,
@@ -105,20 +118,6 @@ export function FixTab({ pass, session, agent, onUse }: FixTabProps) {
           <Markdown text={summary} />
         )}
       </section>
-
-      {pass.listed && !pass.nothing && (
-        <div>
-          <button
-            type="button"
-            onClick={() => {
-              onUse(pass.text)
-            }}
-            className={buttonClass}
-          >
-            Use the checklist as your review
-          </button>
-        </div>
-      )}
     </div>
   )
 }

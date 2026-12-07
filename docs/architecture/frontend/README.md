@@ -27,8 +27,14 @@ with its line comments), `lib/timeline.ts` (its rows, what is new, a quote, and 
 its Comments tab, beside Files (the description and the diff) and Commits (`review/CommitList`, the
 commits since the user's review marked with the shared `Divider` the conversation's New uses, and
 `review/SinceYourReview` above the tabs, `lib/commits.ts`), each kept mounted in an `Activity` while
-another shows; the tab is the window's memory (`ui.reviewTab`, which a backup never holds), and so
-is the order both sheets list a conversation in (`ui.conversationOrder`, oldest or newest first,
+another shows. Above the tabs, the review sheet's notice strips (`FixBanner`, `HeldRuns`,
+`BehindBase`, `SinceYourReview`) fold into one line (`review/NoticeFold`): the one that matters most,
+an outcome of the user's own action first, with the rest behind a toggle. Each says, in one line,
+what it shows (`heldSays`, `behindSays`, `sinceSays`, and the pass's `fixNext`), which decides
+whether it shows and what closing them remembers (`noticesKey`, in the draft's `closedNotices`), so
+they stay closed for the pull request for the session until any says something else, and the row of
+tabs offers them back. The tab is the window's memory (`ui.reviewTab`, which a backup never holds),
+and so is the order both sheets list a conversation in (`ui.conversationOrder`, oldest or newest first,
 under the description), which the inbox shares between them. The issue sheet shows it in its
 Conversation tab, beside Sub-issues (`issue/SubIssues`, while the issue has any, counted from the
 card before the first read), whose tab only the sheet holds, which the inbox keeps mounted as it

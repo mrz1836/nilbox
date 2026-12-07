@@ -19,10 +19,12 @@ import {
   replyList,
   rerequestOffer,
   review,
+  updateBranchOffer,
 } from '../../test/fixtures'
 import { platform } from '../../test/platform'
 import { ActionButton, menuOnly } from './ActionButton'
 import { AgentVerdict } from './AgentVerdict'
+import { BehindBase } from './BehindBase'
 import { DiffView } from './DiffView'
 import { LineComment } from './LineComment'
 import { MergeConfirmDialog, merges, mergeVerb } from './MergeConfirmDialog'
@@ -470,6 +472,48 @@ describe('ReviewSummary', () => {
     expect(areasText(['.github'])).toBe('.github/')
     expect(areasText(['wallet', '.'])).toBe('wallet/ and the top level')
     expect(areasText(['cmd', 'internal', '.'])).toBe('cmd/, internal/, and the top level')
+  })
+})
+
+describe('BehindBase', () => {
+  // behind is #7, three commits behind main, which the sheet may bring up to date.
+  const behind = () => review({ behind: true, behindBy: 3, offers: [...review().offers, updateBranchOffer()] })
+
+  it('offers to bring the branch up to date, held while the sheet is busy', async () => {
+    const onRun = vi.fn()
+    const { rerender } = renderAt(<BehindBase review={behind()} busy={false} onRun={onRun} />)
+
+    const strip = screen.getByRole('region', { name: 'Behind its base' })
+    expect(strip).toHaveTextContent('3 commits behind main')
+    await userEvent.click(within(strip).getByRole('button', { name: 'Update branch' }))
+    expect(onRun).toHaveBeenCalledExactlyOnceWith('update_branch')
+
+    rerender(<BehindBase review={behind()} busy onRun={onRun} />)
+    expect(within(strip).getByRole('button', { name: 'Update branch' })).toBeDisabled()
+  })
+
+  it('says what the sheet started in place of the button, so it never offers it twice', () => {
+    renderAt(
+      <BehindBase
+        review={behind()}
+        busy={false}
+        notice="Updating the branch of acme-org/example-repo#7"
+        onRun={vi.fn()}
+      />,
+    )
+
+    const strip = screen.getByRole('region', { name: 'Behind its base' })
+    expect(strip).toHaveTextContent('3 commits behind main')
+    expect(within(strip).getByRole('status')).toHaveTextContent('Updating the branch of acme-org/example-repo#7')
+    expect(within(strip).queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('shows nothing once the branch is up to date, whatever the sheet started', () => {
+    const { container } = renderAt(
+      <BehindBase review={review()} busy={false} notice="Updating the branch" onRun={vi.fn()} />,
+    )
+
+    expect(container).toBeEmptyDOMElement()
   })
 })
 

@@ -1557,11 +1557,54 @@ const cases: readonly (readonly [string, StepInput, Want])[] = [
     input({ item: asked(), session: session('idle') }),
     { rule: 'review', edge: 'yours', text: 'Your review', primary: 'review', situation: 'review_requested' },
   ],
+
+  // A finished fix pass that recommends approving makes the review the card asks for Approve.
+  [
+    'a review a fix pass recommends approving',
+    input({ item: asked(), fixApproves: true }),
+    { rule: 'review', edge: 'yours', text: 'Your review', primary: 'approve', situation: 'review_requested' },
+  ],
+  [
+    'a re-review a fix pass recommends approving',
+    input({ item: theirs({}, { pushedSinceReview: true, reviewRequestedAgain: true }), fixApproves: true }),
+    { rule: 'rereview', edge: 'yours', text: 'Review re-requested', primary: 'approve', situation: 'rereview' },
+  ],
+  [
+    'a fix pass’s approval waits while an agent works on it',
+    input({
+      item: asked(),
+      fixApproves: true,
+      session: session('working', { worktree: '', worktreeAction: '' }),
+    }),
+    {
+      rule: 'agent_working',
+      edge: 'agent',
+      text: 'Claude is on it',
+      detail: 'in the clone',
+      icon: 'ping',
+      primary: 'review',
+      quiet: true,
+      situation: 'review_requested',
+    },
+  ],
+  [
+    'a fix pass’s approval leaves a card still reading its details alone',
+    input({ item: item({ reviewRequest: 'you' }), fixApproves: true }),
+    { rule: 'loading', edge: 'waiting', text: 'Reading details…', primary: 'review', quiet: true },
+  ],
 ]
 
 describe('nextStep', () => {
   it.each(cases)('%s', (_name, given, want) => {
     expect(nextStep(given)).toEqual(step(want))
+  })
+
+  it('leaves every move but a review alone when a fix pass recommends approving', () => {
+    const others = [mine({}, failing), mine({ isDraft: true }), issue({ assigned: true })]
+
+    for (const other of others) {
+      expect(nextStep(input({ item: other, fixApproves: true }))).toEqual(nextStep(input({ item: other })))
+    }
   })
 })
 

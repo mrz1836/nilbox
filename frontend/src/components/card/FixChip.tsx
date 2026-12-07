@@ -1,6 +1,6 @@
 import { createContext, use } from 'react'
 
-import { fixOf, fixTitle, fixTone, fixWords, noFixes, type ItemFixes } from '../../lib/fixes'
+import { fixApproves, fixOf, fixTitle, fixTone, fixWords, noFixes, type ItemFixes } from '../../lib/fixes'
 import { toneText } from '../../lib/tone'
 import { ChecklistIcon } from '../icons'
 import { ToneChip } from './CardParts'
@@ -17,6 +17,13 @@ export const FixesContext = createContext<ItemFixes>(noFixes)
 // no chip, so a pass that changes renders the row only when its words do.
 export function rowFix(fixes: ItemFixes, repo: string, number: number): string {
   return fixWords(fixOf(fixes, repo, number))
+}
+
+// rowFixApproves is what a row's list hands it of whether its pull request's pass is done
+// and recommends approving it (fixApproves), a plain value, so the card says Approve and
+// renders again only when that changes.
+export function rowFixApproves(fixes: ItemFixes, repo: string, number: number): boolean {
+  return fixApproves(fixOf(fixes, repo, number))
 }
 
 // FixChip is the chip of the pull request of repo and number, in its pass's tone (fixTone):

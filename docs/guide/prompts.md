@@ -38,7 +38,7 @@ task list under a hidden marker line, conflicts with the base branch among them,
 resolves first by merging the base in, never rebasing, fixes each in a commit of its own, ticking
 it in the list, leaves one only the author can decide unticked, rated blocking or minor against
 the threshold its third step sets out (see
-[What blocks the merge](reviewing-a-pull-request.md#what-blocks-the-merge)), runs the repository's
+[What blocks the merge](fixing-a-pull-request.md#what-blocks-the-merge)), runs the repository's
 checks, pushes once as Fix dep security does, writes what an out-of-date description should add
 or correct, for Nilbox to add under the author's text, and ends by recommending your review; for a
 fork's pull request it pushes only when you lift the outside contributor restriction for the
@@ -248,7 +248,7 @@ automated update." when the title says nothing it can read, and "All checks pass
 do. **Needs changes** (request changes) and **Question** (comment). **Nudge** (comment, the default
 for nudges): "Hi @{{.Author}}, just checking in on the changes requested here. Is anything unclear,
 or anything blocking you? Happy to help." **Fix started** (comment, the default when a fix starts:
-the comment a [fix pass](reviewing-a-pull-request.md#telling-the-author) tells the author with as
+the comment a [fix pass](fixing-a-pull-request.md#telling-the-author) tells the author with as
 the review starts, so it holds whatever the review ends in): "Hi @{{.Author}}, I'm reviewing this
 now. If I find something I can fix, I may fix it here on the branch myself, so please hold off on
 pushing to it until I'm done." **Fixed, LGTM** (approve, the default for pull requests you

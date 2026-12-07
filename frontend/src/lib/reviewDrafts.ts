@@ -32,6 +32,9 @@ export interface ReviewDraft {
   comments: PendingComment[]
   // viewed are the paths the user marked as viewed.
   viewed: string[]
+  // closedNotices is what the sheet's notice strips said when the user closed them
+  // (NoticeFold's noticesKey), or '': they stay closed until they say something else.
+  closedNotices: string
 }
 
 // emptyDraft is a pull request's draft before the user does anything.
@@ -42,6 +45,7 @@ export const emptyDraft: ReviewDraft = Object.freeze({
   action: '',
   comments: [],
   viewed: [],
+  closedNotices: '',
 })
 
 // ReviewDrafts is every pull request's draft, by inbox item ID.

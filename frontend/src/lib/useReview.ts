@@ -33,8 +33,8 @@ export interface ReviewState extends Omit<TimelineState, 'timeline'> {
   // checking reports a read from GitHub under way, and refreshing the sheet loading from
   // GitHub, which it dims meanwhile (RefreshVeil): any read under way, its first included,
   // and the waits between the reads it makes again of its own accord, while it follows held
-  // runs it approved, or GitHub works out whether the pull request can merge. A rebuild asks
-  // GitHub nothing, so it is neither.
+  // runs it approved or a branch update it started, or GitHub works out whether the pull
+  // request can merge. A rebuild asks GitHub nothing, so it is neither.
   checking: boolean
   refreshing: boolean
   // error is why the last read failed, or ''.
@@ -51,6 +51,13 @@ export interface ReviewState extends Omit<TimelineState, 'timeline'> {
   // reports those reads under way or waiting.
   followRuns: (held: number) => void
   following: boolean
+  // followBranch reads the pull request again after the sheet started an update of its
+  // branch, which head was the head of then, approvalWait later and then approvalWait apart,
+  // up to approvalRetries times, until a read finds another head: GitHub answers the update
+  // before it pushes the merge, so a read at once would find nothing new. updating reports
+  // those reads under way or waiting.
+  followBranch: (head: string) => void
+  updating: boolean
   // loadPatches reads the diffs of paths that Open left out; loading reports those under
   // way, and patchError why the last read of them failed.
   loadPatches: (paths: readonly string[]) => Promise<void>
@@ -92,10 +99,14 @@ interface Retries {
   count: number
 }
 
-// Follow counts the reads after an approval of a pull request's held runs, held of them
-// when the sheet approved them.
+// Follow counts the reads the sheet makes again of its own accord after an action of its
+// own: after an approval of a pull request's held runs (runs), held of them when the sheet
+// approved them, or after an update of its branch (branch), which head was the head of when
+// the sheet started it.
 interface Follow extends Retries {
+  kind: 'runs' | 'branch'
   held: number
+  head: string
 }
 
 // approvableRuns are a pull request's workflow runs waiting for an approval the sheet can
@@ -118,6 +129,19 @@ export function ignoredRuns(review: Review): ReviewUnrun[] {
 // heldRuns counts a pull request's workflow runs waiting for an approval the sheet can give.
 export function heldRuns(review: Review): number {
   return approvableRuns(review).length
+}
+
+// headMoved reports a pull request whose head is another than from, as after the push of a
+// branch update the sheet started at from. GitHub spells a commit's ID in lowercase, but a
+// head is compared ignoring case all the same.
+export function headMoved(review: Review, from: string): boolean {
+  return review.head.toLowerCase() !== from.toLowerCase()
+}
+
+// branchUpdated reports a pull request whose branch update, started at from, has landed: its
+// head moved. One no longer open has nothing left to wait for.
+export function branchUpdated(review: Review, from: string): boolean {
+  return review.state !== 'OPEN' || headMoved(review, from)
 }
 
 // runsStarted reports a pull request whose approved workflow runs have started: fewer wait
@@ -240,7 +264,8 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
   const [loading, setLoading] = useState<ReadonlySet<string>>(new Set())
   const [patchError, setPatchError] = useState('')
   const [retries, setRetries] = useState<Retries>({ id, count: 0 })
-  // follow counts the reads after an approval, for the pull request it was made on.
+  // follow counts the reads after an approval of held runs, or an update of the branch, for
+  // the pull request it was made on.
   const [follow, setFollow] = useState<Follow | null>(null)
 
   const mine = (r: Review | undefined) => (r?.id === id ? r : undefined)
@@ -258,30 +283,34 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
   // retrying reports a read again GitHub's unsure answer has the sheet wait for.
   const retrying = unsure && tries < unknownRetries
 
-  // follows is how many reads after an approval of this pull request's runs have run, or -1
-  // without one. It ends once a read answers that the runs started, or the last read
-  // answers; a read under way stops the wait for the next, and its answer starts it again.
+  // follows is how many reads of this pull request a follow has made, after an approval of
+  // its runs or an update of its branch, or -1 without one. It ends once a read answers that
+  // the runs started or the head moved, or the last read answers, or with no read of its own
+  // to go by; a read under way stops the wait for the next, and its answer starts it again.
+  // following is the follow of approved runs, and updating that of a branch update.
   const follows = follow?.id === id ? follow.count : -1
-  const held = follow?.held ?? 0
-  const followEnded =
-    !refreshed.pending && (fresh === undefined || runsStarted(fresh, held) || follows >= approvalRetries)
-  const following = follows >= 0 && !followEnded
-  const waitsAgain = following && !refreshed.pending
+  const landed = (r: Review) =>
+    follow?.kind === 'branch' ? branchUpdated(r, follow.head) : runsStarted(r, follow?.held ?? 0)
+  const followEnded = !refreshed.pending && (fresh === undefined || landed(fresh) || follows >= approvalRetries)
+  const followOn = follows >= 0 && !followEnded
+  const following = followOn && follow?.kind === 'runs'
+  const updating = followOn && follow?.kind === 'branch'
+  const waitsAgain = followOn && !refreshed.pending
 
   useEffect(() => {
-    if (!waitsAgain) {
+    if (!waitsAgain || follow === null) {
       return
     }
 
     const timer = setTimeout(() => {
-      setFollow({ id, count: follows + 1, held })
+      setFollow({ ...follow, count: follow.count + 1 })
       setRound((r) => ({ id, n: r.n + 1, force: true, rebuild: false }))
     }, approvalWait)
 
     return () => {
       clearTimeout(timer)
     }
-  }, [waitsAgain, follows, held, id])
+  }, [waitsAgain, follow, id])
 
   useEffect(() => {
     if (!retrying) {
@@ -300,12 +329,12 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
 
   // A rebuild that finds the card's checks, held runs, or head moved since the sheet's last
   // read asks GitHub once (Refresh), readFloor after that read at the soonest, and not while
-  // the reads after an approval run. Only a rebuild's answer asks, never a read's, so a read
+  // the reads after an approval or a branch update run. Only a rebuild's answer asks, never a read's, so a read
   // that fails is not made again until the card moves on, and however often the card changed
   // while a read ran, the one rebuild after it asks for one more read at most. Closing the
   // sheet, or stepping on, drops a read still waiting.
   const lastRead = fresh?.fetchedAt ?? ''
-  const movedOn = rebuild && !refreshed.pending && fresh?.moved === true && !following
+  const movedOn = rebuild && !refreshed.pending && fresh?.moved === true && !followOn
 
   useEffect(() => {
     if (!movedOn) {
@@ -326,11 +355,12 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
   // The window coming back to the front reads the pull request once (Refresh) when the sheet's
   // last read from GitHub is older than oldAfter, or it never read it, but not while a read
   // or a rebuild is under way, which brings the sheet up to date anyway, nor while the reads
-  // after an approval run. A focus within oldAfter of the last read asks nothing.
+  // after an approval or a branch update run. A focus within oldAfter of the last read asks
+  // nothing.
   const focused = useEffectEvent(() => {
     const last = Date.parse(review?.fetchedAt ?? '')
 
-    if (refreshed.pending || following || clock.read().getTime() - last < oldAfter) {
+    if (refreshed.pending || followOn || clock.read().getTime() - last < oldAfter) {
       return
     }
 
@@ -357,10 +387,11 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
     earlierError: conversation.earlierError,
     // A rebuild asks GitHub nothing, so the sheet says nothing of reading.
     checking: refreshed.pending && !rebuild,
-    refreshing: (refreshed.pending && !rebuild) || following || retrying,
+    refreshing: (refreshed.pending && !rebuild) || followOn || retrying,
     error: refreshed.error === '' ? opened.error : refreshed.error,
     reload: () => {
-      // A read the user asked for ends a follow of approved runs: they read it themselves.
+      // A read the user asked for ends a follow of approved runs or a branch update: they
+      // read it themselves.
       setFollow(null)
       setRound((r) => ({ id, n: r.n + 1, force: true, rebuild: false }))
     },
@@ -368,10 +399,15 @@ export function useReview(id: number, settingsKey = '', card = ''): ReviewState 
       setRound((r) => ({ id, n: r.id === id ? r.n + 1 : 0, force: false, rebuild: true }))
     },
     followRuns: (heldNow) => {
-      setFollow({ id, count: 0, held: heldNow })
+      setFollow({ id, kind: 'runs', count: 0, held: heldNow, head: '' })
       setRound((r) => ({ id, n: r.n + 1, force: true, rebuild: false }))
     },
     following,
+    // The follow starts with no read: its wait comes first (waitsAgain).
+    followBranch: (head) => {
+      setFollow({ id, kind: 'branch', count: 0, held: 0, head })
+    },
+    updating,
     loading,
     patchError,
     loadPatches: async (paths) => {

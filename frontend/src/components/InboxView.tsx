@@ -27,6 +27,7 @@ import {
 import { pinnedTitle, sheetSource, type InboxSection } from '../lib/pinnedGroup'
 import type { ReviewDrafts } from '../lib/reviewDrafts'
 import { ruleFor, withRepoRule } from '../lib/repoRules'
+import { resultTone } from '../lib/reviewTone'
 import { holdPlace } from '../lib/scroll'
 import { noSessions, sessionsOf } from '../lib/sessions'
 import {
@@ -66,7 +67,6 @@ import {
   type NilMoment,
   type RepoRules,
   type Review,
-  type ReviewResult,
   type ReviewTab,
   type Settings,
   type Worktree,
@@ -269,18 +269,6 @@ function focusedArrow(): Viewing['arrow'] {
   const step = document.activeElement?.closest('[data-step]')?.getAttribute('data-step')
 
   return step === 'prev' || step === 'next' ? step : ''
-}
-
-// resultTone is how a review's outcome reads in the toast: a review GitHub took, an
-// approval or the comment a merge, a close, or a change of the draft posted first, and a
-// merge, a close, or a change it didn't make is a warning.
-export function resultTone(result: ReviewResult): 'warning' | 'success' {
-  return result.outcome === 'approved_not_merged' ||
-    result.outcome === 'commented_not_merged' ||
-    result.outcome === 'commented_not_closed' ||
-    result.outcome === 'commented_not_changed'
-    ? 'warning'
-    : 'success'
 }
 
 // sections are the inbox's lists as its sections show them, in order.

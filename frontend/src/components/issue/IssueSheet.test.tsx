@@ -575,6 +575,37 @@ describe('IssueSheet', () => {
     expect(screen.queryByText(/octo-third commented/)).not.toBeInTheDocument()
   })
 
+  it('stays open when the comment went but the close didn’t, dropping the text so it never posts twice', async () => {
+    platform.actOnIssue.mockResolvedValue(
+      issueResult({
+        outcome: 'commented_not_closed',
+        message: 'Commented on acme-org/example-repo#12, but it wasn’t closed: GitHub refused it',
+        reason: 'GitHub refused it',
+      }),
+    )
+    const onDone = vi.fn()
+    renderAt(<Harness onDone={onDone} />)
+
+    await write('Fixed in #14.')
+    await choose('Close as completed')
+    await userEvent.click(await actionButton('Close as completed'))
+    await userEvent.click(
+      within(await screen.findByRole('dialog', { name: /Close #12/ })).getByRole('button', {
+        name: 'Close as completed',
+      }),
+    )
+
+    expect(
+      await screen.findByText('Commented on acme-org/example-repo#12, but it wasn’t closed: GitHub refused it'),
+    ).toBeInTheDocument()
+    expect(onDone).not.toHaveBeenCalled()
+    expect(sheet()).toHaveAttribute('open')
+    expect(screen.getByRole('textbox', { name: 'Your comment' })).toHaveValue('')
+    await waitFor(() => {
+      expect(platform.readIssueAgain).toHaveBeenCalledWith(1)
+    })
+  })
+
   it('keeps the text when someone closed the issue first, before it was posted', async () => {
     platform.actOnIssue.mockResolvedValue(
       issueResult({

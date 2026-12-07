@@ -74,6 +74,7 @@ const goTones: Readonly<Record<Edge, string>> = {
 const labels: Readonly<Record<Verb, string>> = {
   review: 'Review',
   rereview: 'Re-review',
+  approve: 'Approve',
   read: 'Read',
   open: 'Open',
   merge: 'Merge',

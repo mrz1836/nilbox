@@ -13,7 +13,12 @@ quiet, and the situation (the generated `launcher.Situation`) that picks the age
 A pull request someone else opened whose user's own verdict (`Details.viewerVerdict`) requests
 changes waits on its author (`awaiting_author`, quiet, no situation; `lib/nudge.ts`' `awaitsAuthor`)
 until the author pushes, and then asks for a re-review (`rereview`) before the rules for the user's
-own pull request can call it theirs to fix. While it waits, its primary is `nudge`, loud in the
+own pull request can call it theirs to fix. A review the card asks for (`review`, `rereview`,
+`assigned_pr`) says `approve` once a finished fix pass recommends approving it
+(`StepInput.fixApproves`, `withFixApproval`): the list hands each row a plain boolean
+(`rowFixApproves`, `lib/fixes.ts`' `fixApproves`, fixNext's first review), as it hands it the
+chip's words, so a pass that changes renders only the rows whose answer does; the verb opens the
+sheet, which starts on that approval. An agent at work keeps the plain review, quietly. While it waits, its primary is `nudge`, loud in the
 accent color on its grey edge, once a nudge is due (`StepInput.nudge`: `nudgeDue`, quiet for
 `CardPrefs.nudgeAfterHours`, measured from the later of `updatedAt` and `nudgedAt`, never for a
 bot), and its story says how long it has been quiet or when the user nudged them (`nudgeWords`). The
@@ -161,8 +166,9 @@ readiness, labels, and review requests reach an open sheet with no request (see 
 
 `useReview`'s and `useIssue`'s `refreshing` is the sheet loading from GitHub: every read under way,
 the first included, whoever asked for it, and, for a pull request, the waits between the reads it
-makes again of its own accord, while it follows held runs it approved (`following`) or GitHub works
-out whether it can merge (`retrying`); a rebuild asks GitHub nothing, so it never is. Under it,
+makes again of its own accord, while it follows held runs it approved (`following`) or a branch
+update it started (`updating`, whose first read waits three seconds), or GitHub works out whether
+it can merge (`retrying`); a rebuild asks GitHub nothing, so it never is. Under it,
 `RefreshVeil` dims the sheet's body below its header, a beat after the read starts (`refresh-dim`
 and `refresh-note` in `index.css`, opacity alone, so nothing fixed inside it moves), under a status
 note: the copy's age once the sheet read it, else the item it reads (**Reading acme-org/api#212 from
@@ -178,13 +184,15 @@ checks moved past the list (`moved`); `ReadAge` (`review/ReviewLoading.tsx`) say
 summary counts the card's checks (`countsSummary`) while they are newer than the list. A rebuild
 whose answer says `moved` asks GitHub once, as `Refresh`, in the round after it, `readFloor` (20
 seconds, the backend's `refreshAfter`) after the sheet's last read at the soonest, on a timer the
-effect clears when the sheet closes or steps on, and not while the reads after an approval run. Only
+effect clears when the sheet closes or steps on, and not while the reads after an approval or a
+branch update run. Only
 a rebuild's answer asks, never a read's: a read that fails is not made again until the card moves
 on, and the card's changes during a read (`useQuery` cancels a request whose inputs change, so none
 is made while one is under way) build the sheet once after it, which asks for one more read at most.
 The window's own `focus` event (the browser's, as the setup's GitHub step uses, so no Go event) asks
 once more, as `Refresh`, while the sheet's last read is older than `oldAfter` or it never read it,
-but never while a read or a rebuild is under way, nor while the reads after an approval run.
+but never while a read or a rebuild is under way, nor while the reads after an approval or a branch
+update run.
 
 Its `density` (Settings → Cards' Density, `cards.density`) picks the card: `ItemRow` reads it and,
 compact, renders `card/CompactRow` from the same step, session, and clock reads, so one set of rules

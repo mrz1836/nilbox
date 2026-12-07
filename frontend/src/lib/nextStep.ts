@@ -21,6 +21,7 @@ export type Edge = 'urgent' | 'blocked' | 'yours' | 'ready' | 'agent' | 'waiting
 export type Verb =
   | 'review'
   | 'rereview'
+  | 'approve'
   | 'read'
   | 'open'
   | 'merge'
@@ -136,6 +137,10 @@ export interface StepInput {
   autopilot: CardAutopilot
   agent: string
   mutedTarget: string
+  // fixApproves reports a fix pass on the pull request that is done and recommends approving
+  // it (rowFixApproves), so a card that asks for the user's review says Approve, which the
+  // review sheet starts on.
+  fixApproves?: boolean
 }
 
 // mergeMethodWords name auto-merge's method.
@@ -383,8 +388,21 @@ function itemStep({ item, backFromSnooze, nudge = noNudge }: StepInput): Step {
   return step('waiting', 'waiting', woken(text, '', 'dot'), 'open', true)
 }
 
+// reviewRules are the rules whose move is the user's review of someone else's pull
+// request: asked for, asked again after a push, or assigned to them.
+const reviewRules: ReadonlySet<Rule> = new Set<Rule>(['review', 'rereview', 'assigned_pr'])
+
+// withFixApproval is step once a finished fix pass recommends approving the pull request
+// (approves): a review the step asks for, a first look or a look again, becomes Approve,
+// the review the sheet starts on. Any other step stays as it is, one still reading the
+// details included.
+function withFixApproval(step: Step, approves: boolean): Step {
+  return approves && reviewRules.has(step.rule) ? { ...step, primary: 'approve' } : step
+}
+
 // liveStep is the step rules 1 to 19 give, wherever the item is: what waits on the user
-// now, then an agent or a routine at work, then what the item itself asks for.
+// now, then an agent or a routine at work, then what the item itself asks for, which says
+// Approve when a finished fix pass recommends it.
 function liveStep(input: StepInput): Step {
   const { session, sessionFresh, autopilot, agent } = input
 
@@ -444,7 +462,7 @@ function liveStep(input: StepInput): Step {
     }
   }
 
-  return itemStep(input)
+  return withFixApproval(itemStep(input), input.fixApproves === true)
 }
 
 // nextStep works out what a card puts first: the tabs an item is set aside in, then what

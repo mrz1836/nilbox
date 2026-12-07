@@ -169,13 +169,28 @@ that fails after the comment is `commented_not_changed`. The inbox records the c
 over a whole refresh that read before it), so the card shows it before the next read, and while
 Confirm before posting to GitHub is on, the window asks first, saying what the change does.
 
+The window closes the sheet only once the user is done with the pull request (`closesSheet` in
+`frontend/src/lib/reviewResult.ts`): `merged`, `closed`, `auto_merge`, and `reviewed`. Every other
+outcome leaves it open, with the toast shown in the sheet (`onToast`), the draft keeping what wasn't
+posted (`keptDraft`: only the viewed files once `Commented` says the text went, or after
+`approved_not_merged`, whose approval carried it), and the sheet catching up at the least cost: a
+change of the draft and an action that fell short (`approved_not_merged`, `commented_not_merged`,
+`commented_not_closed`, `commented_not_changed`) read again once (`ReadAgain`, one point); a
+`branch_updating` follows the update (`followBranch` in `useReview`), its first `ReadAgain` three
+seconds later, since GitHub answers `update-branch` before it pushes the merge, then three seconds
+apart, at most four reads, ending with the first that finds another head; and `asked_bot` and
+`review_rerequested` build the sheet again (`Rebuild`, no request), from the card that already holds
+GitHub's answer, Dependabot's push left to the inbox's own reads. `pushed_since`, `runs_approved`,
+and `runs_on_github` keep their own notices, as above. The issue sheet keeps the same rule: its
+`commented_not_closed` stays open with its notice and reads the issue again.
+
 Every action the button or the menu runs reports when it last changed the pull request on GitHub
 (`Acted.UpdatedAt`, kept by `wrote`), as GitHub stamped it: the review's `submitted_at` (the
 comment a merge, a close, or a change of the draft posts first included), the re-request's and the
 draft mutation's `updatedAt` (the mutation reads it in its answer, at no cost), and the Dependabot
 comment's `created_at`. **Update branch** answers before GitHub pushes the merge, with no time, so
 it reports the clock's now. The inbox moves the card's activity on to it (`recordActivity`), so the
-card sorts at once where the next read would put it, as the sheet closes. Approving held runs moves
+card sorts at once where the next read would put it, whether the sheet closes or stays open. Approving held runs moves
 none, as on GitHub, and the side panel's edits (assignees, reviewers, labels) report none, so the
 card stays put under the open sheet, and stepping from it reaches the cards beside it.
 

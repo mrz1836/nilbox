@@ -715,18 +715,18 @@ describe('ReviewSheet', () => {
     })
   })
 
-  it('drops the text a close posted when GitHub didn’t close it, so it never posts twice', async () => {
-    platform.actOnReview.mockResolvedValue(
-      reviewResult({
-        outcome: 'commented_not_closed',
-        message: 'Commented on acme-org/example-repo#7, but it wasn’t closed: GitHub refused the change',
-        reason: 'GitHub refused the change',
-        steps: ['Commented'],
-        commented: true,
-      }),
-    )
+  it('stays open when GitHub didn’t close it, dropping the text the close posted so it never posts twice', async () => {
+    const result = reviewResult({
+      outcome: 'commented_not_closed',
+      message: 'Commented on acme-org/example-repo#7, but it wasn’t closed: GitHub refused the change',
+      reason: 'GitHub refused the change',
+      steps: ['Commented'],
+      commented: true,
+    })
+    platform.actOnReview.mockResolvedValue(result)
     const onDone = vi.fn()
-    renderAt(<Harness onDone={onDone} />)
+    const onToast = vi.fn()
+    renderAt(<Harness onDone={onDone} onToast={onToast} />)
 
     const box = await screen.findByRole('textbox', { name: 'Your review' })
     await waitFor(() => {
@@ -742,13 +742,80 @@ describe('ReviewSheet', () => {
     )
 
     await waitFor(() => {
-      expect(onDone).toHaveBeenCalled()
+      expect(onToast).toHaveBeenCalledWith({ text: result.message, detail: 'Add the widget cache', tone: 'warning' })
     })
-    // The draft is cleared: the sheet, still shown here, is back on its own button and reply.
+    expect(onDone).not.toHaveBeenCalled()
+    expect(sheet()).toHaveAttribute('open')
+    // The text went: the draft is back on the sheet's own button and reply.
     expect(await actionButton('Approve & squash-merge')).toBeInTheDocument()
     await waitFor(() => {
       expect(box).toHaveValue('Reviewed and approved. Thanks, @octo-other!')
     })
+    // It reads the pull request again, to show where it stands now.
+    await waitFor(() => {
+      expect(platform.readReviewAgain).toHaveBeenCalledOnce()
+    })
+  })
+
+  it('stays open when GitHub took the approval but won’t merge yet, dropping the text the approval carried', async () => {
+    const result = reviewResult({
+      outcome: 'approved_not_merged',
+      message: 'Approved, but GitHub won’t merge yet: Checks are still running',
+      reason: 'Checks are still running',
+    })
+    platform.actOnReview.mockResolvedValue(result)
+    // With no default reply, the box is empty once the draft lets the text go.
+    platform.reviewReplies.mockResolvedValue(replyList({ replies: [], default: 0, defaultBots: 0 }))
+    const onDone = vi.fn()
+    const onToast = vi.fn()
+    renderAt(<Harness onDone={onDone} onToast={onToast} />)
+
+    const box = await screen.findByRole('textbox', { name: 'Your review' })
+    await userEvent.type(box, 'Nice work.')
+    await userEvent.click(await actionButton('Approve & squash-merge'))
+    await userEvent.click(
+      within(screen.getByRole('dialog', { name: 'Approve and merge #7 into main?' })).getByRole('button', {
+        name: 'Approve & squash-merge',
+      }),
+    )
+
+    await waitFor(() => {
+      expect(onToast).toHaveBeenCalledWith({ text: result.message, detail: 'Add the widget cache', tone: 'warning' })
+    })
+    expect(onDone).not.toHaveBeenCalled()
+    expect(platform.actOnReview).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'approve_merge', body: 'Nice work.' }),
+    )
+    expect(box, 'the approval carried it, so it never posts twice').toHaveValue('')
+    await waitFor(() => {
+      expect(platform.readReviewAgain).toHaveBeenCalledOnce()
+    })
+  })
+
+  it('closes once it merged, for the inbox’s toast to say so, reading nothing more', async () => {
+    const merged = reviewResult({
+      outcome: 'merged',
+      message: 'Approved and merged acme-org/example-repo#7 (squash)',
+      leftInbox: true,
+      method: 'SQUASH',
+    })
+    platform.actOnReview.mockResolvedValue(merged)
+    const onDone = vi.fn()
+    const onToast = vi.fn()
+    renderAt(<Harness onDone={onDone} onToast={onToast} />)
+
+    await userEvent.click(await actionButton('Approve & squash-merge'))
+    await userEvent.click(
+      within(screen.getByRole('dialog', { name: 'Approve and merge #7 into main?' })).getByRole('button', {
+        name: 'Approve & squash-merge',
+      }),
+    )
+
+    await waitFor(() => {
+      expect(onDone).toHaveBeenCalledWith(merged, expect.objectContaining({ id: 1 }))
+    })
+    expect(onToast).not.toHaveBeenCalled()
+    expect(platform.readReviewAgain).not.toHaveBeenCalled()
   })
 
   it('cancels a merge', async () => {
@@ -1370,42 +1437,63 @@ describe('ReviewSheet', () => {
     )
     platform.actOnReview.mockResolvedValue(reviewResult({ outcome: 'branch_updating', message: 'Updating' }))
     const onDone = vi.fn()
-    renderAt(<Harness onDone={onDone} />)
+    const onToast = vi.fn()
+    renderAt(<Harness onDone={onDone} onToast={onToast} />)
 
     await userEvent.click(await actionButton('Update branch'))
     await waitFor(() => {
-      expect(onDone).toHaveBeenCalled()
+      expect(onToast).toHaveBeenCalledWith(expect.objectContaining({ text: 'Updating', tone: 'success' }))
     })
     expect(platform.actOnReview).toHaveBeenCalledWith(expect.objectContaining({ body: '', comments: [] }))
+    expect(onDone, 'a step along the way leaves the sheet open').not.toHaveBeenCalled()
   })
 
   it('asks Dependabot to rebase, and asks before updating its branch', async () => {
     const warning =
       'Dependabot stops rebasing a pull request once someone else changes its branch. Ask Dependabot to rebase instead to keep it managed.'
-    platform.refreshReview.mockResolvedValue(
-      review({
-        author: 'dependabot',
-        isBot: true,
-        offers: [
-          offer({ action: 'comment', label: 'Comment' }),
-          offer({ action: 'rebase_bot', label: 'Ask Dependabot to rebase', reviews: false }),
-          offer({
-            action: 'update_branch',
-            label: 'Update branch',
-            reviews: false,
-            confirm: true,
-            warnings: [warning],
-          }),
-        ],
-        primary: 'comment',
-      }),
-    )
-    platform.actOnReview.mockResolvedValue(reviewResult({ outcome: 'branch_updating', message: 'Updating' }))
+    const bot = review({
+      author: 'dependabot',
+      isBot: true,
+      offers: [
+        offer({ action: 'comment', label: 'Comment' }),
+        offer({ action: 'rebase_bot', label: 'Ask Dependabot to rebase', reviews: false }),
+        offer({
+          action: 'update_branch',
+          label: 'Update branch',
+          reviews: false,
+          confirm: true,
+          warnings: [warning],
+        }),
+      ],
+      primary: 'comment',
+    })
+    platform.refreshReview.mockResolvedValue(bot)
+    // Asking Dependabot builds the sheet again from the card, asking GitHub nothing.
+    platform.rebuildReview.mockResolvedValue(bot)
+    platform.actOnReview
+      .mockResolvedValueOnce(reviewResult({ outcome: 'asked_bot', message: 'Asked Dependabot to rebase' }))
+      .mockResolvedValue(reviewResult({ outcome: 'branch_updating', message: 'Updating' }))
     const onDone = vi.fn()
     renderAt(<Harness onDone={onDone} />)
 
     // Both wait in the menu while the pull request is neither behind nor in conflict.
     expect(await actionButton('Comment')).toBeInTheDocument()
+
+    // Asking Dependabot is one click, after which the button is the sheet's own again.
+    await choose('Ask Dependabot to rebase')
+    await userEvent.click(await actionButton('Ask Dependabot to rebase'))
+    await waitFor(() => {
+      expect(platform.actOnReview).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'rebase_bot', accept: false }),
+      )
+    })
+    expect(await actionButton('Comment')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(platform.rebuildReview).toHaveBeenCalledOnce()
+    })
+    expect(platform.readReviewAgain).not.toHaveBeenCalled()
+    platform.actOnReview.mockClear()
+
     await choose('Update branch')
     await userEvent.click(await actionButton('Update branch'))
 
@@ -1430,21 +1518,11 @@ describe('ReviewSheet', () => {
     await userEvent.click(confirm)
 
     await waitFor(() => {
-      expect(onDone).toHaveBeenCalled()
-    })
-    expect(platform.actOnReview).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'update_branch', accept: true, body: '', comments: [] }),
-    )
-
-    // Asking Dependabot is one click.
-    platform.actOnReview.mockClear()
-    await choose('Ask Dependabot to rebase')
-    await userEvent.click(await actionButton('Ask Dependabot to rebase'))
-    await waitFor(() => {
       expect(platform.actOnReview).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'rebase_bot', accept: false }),
+        expect.objectContaining({ action: 'update_branch', accept: true, body: '', comments: [] }),
       )
     })
+    expect(onDone).not.toHaveBeenCalled()
   })
 
   it('only opens the menu when the actions that can run are never the button on their own', async () => {
@@ -2270,6 +2348,48 @@ describe('ReviewSheet changing a draft', () => {
     })
   })
 
+  it('stays open once marked ready, reads it again, and moves the button on to the merge', async () => {
+    platform.refreshReview.mockResolvedValue(ownDraft())
+    // Marked ready, it reads as ready to merge.
+    platform.readReviewAgain.mockResolvedValue(
+      review({
+        mine: true,
+        offers: [mergeOffer(), offer({ action: 'comment', label: 'Comment' }), draftOffer(), closeOffer()],
+        primary: 'merge_now',
+      }),
+    )
+    platform.actOnReview.mockResolvedValue(
+      reviewResult({
+        outcome: 'marked_ready',
+        message: 'Marked acme-org/example-repo#7 ready for review',
+        steps: ['Marked ready for review'],
+        leftReview: false,
+      }),
+    )
+    const onDone = vi.fn()
+    const onToast = vi.fn()
+    renderAt(<Harness onDone={onDone} onToast={onToast} />)
+
+    const file = await screen.findByRole('region', { name: 'cache/cache.go' })
+    await userEvent.click(within(file).getByRole('checkbox', { name: 'Viewed' }))
+    await userEvent.click(await actionButton('Ready for review'))
+
+    await waitFor(() => {
+      expect(onToast).toHaveBeenCalledWith({
+        text: 'Marked acme-org/example-repo#7 ready for review',
+        detail: 'Add the widget cache',
+        tone: 'success',
+      })
+    })
+    expect(onDone, 'a step along the way leaves the sheet open').not.toHaveBeenCalled()
+    expect(await actionButton('Squash-merge')).toBeInTheDocument()
+    expect(platform.readReviewAgain).toHaveBeenCalledOnce()
+    expect(
+      within(screen.getByRole('navigation', { name: 'Files' })).getByLabelText('viewed'),
+      'the files marked as viewed stay so',
+    ).toBeInTheDocument()
+  })
+
   it('changes it at once without the setting', async () => {
     platform.refreshReview.mockResolvedValue(ownDraft())
     renderAt(<Harness />)
@@ -2384,7 +2504,7 @@ describe('ReviewSheet with a fix pass', () => {
     expect(onTab).toHaveBeenCalledExactlyOnceWith('files')
   })
 
-  it('starts Your review on the approval with notes a pass recommends, the one button that sends it', async () => {
+  it('starts Your review on the approval with notes a pass recommends, the one button that sends it, asking first', async () => {
     platform.refreshReview.mockResolvedValue(review())
     const pass = ratedFixPass('approve_with_notes', { notice: told, canTell: false })
 
@@ -2407,6 +2527,15 @@ describe('ReviewSheet with a fix pass', () => {
 
     await userEvent.click(await actionButton('Approve with notes'))
 
+    // It asks every time, Confirm before posting or not, starting on Your review's text and
+    // the approval alone.
+    const asked = within(await screen.findByRole('dialog', { name: 'Approve #7?' }))
+    expect(asked.getByRole('radio', { name: /^Your review/ })).toBeChecked()
+    expect(asked.getByRole('radio', { name: /^Just approve/ })).toBeChecked()
+    expect(asked.getByRole('group', { name: 'What is posted' })).toHaveTextContent('Split the cache file')
+    expect(platform.actOnReview, 'nothing goes before the answer').not.toHaveBeenCalled()
+    await userEvent.click(asked.getByRole('button', { name: 'Approve with notes' }))
+
     await waitFor(() => {
       expect(platform.actOnReview).toHaveBeenCalledWith({
         itemId: 1,
@@ -2418,6 +2547,137 @@ describe('ReviewSheet with a fix pass', () => {
         accept: false,
       })
     })
+  })
+
+  it('sends the fix’s checklist with the approval, and merges after it, when chosen', async () => {
+    platform.refreshReview.mockResolvedValue(review())
+    const pass = ratedFixPass('approve', { notice: told, canTell: false })
+
+    renderAt(
+      <FixesContext value={itemFixes([pass])}>
+        <Harness />
+      </FixesContext>,
+    )
+
+    await userEvent.click(await actionButton('Approve'))
+    const asked = within(await screen.findByRole('dialog', { name: 'Approve #7?' }))
+
+    await userEvent.click(asked.getByRole('radio', { name: /^The fix’s checklist/ }))
+    expect(asked.getByRole('group', { name: 'What is posted' })).toHaveTextContent('Nil map write in `cache.Put`')
+    // The sheet offers a merge now (the fixture's default method, squash), never auto-merge,
+    // which it doesn't offer here.
+    expect(asked.queryByRole('radio', { name: /^Merge when ready/ })).not.toBeInTheDocument()
+    await userEvent.click(asked.getByRole('radio', { name: /^Squash-merge now/ }))
+    await userEvent.click(asked.getByRole('button', { name: 'Approve & squash-merge' }))
+
+    await waitFor(() => {
+      expect(platform.actOnReview).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'approve_merge', body: pass.text, method: 'SQUASH', accept: false }),
+      )
+    })
+  })
+
+  it('holds a merge after the approval until its warnings are accepted, and offers auto-merge', async () => {
+    platform.refreshReview.mockResolvedValue(
+      review({
+        offers: [
+          offer(),
+          offer({ action: 'approve_auto_merge', label: 'Approve & auto-merge', confirm: true }),
+          offer({
+            action: 'approve_merge',
+            label: 'Approve & squash-merge',
+            confirm: true,
+            warnings: ['It changes sensitive files: Workflows.'],
+          }),
+          offer({ action: 'comment', label: 'Comment' }),
+        ],
+        primary: 'approve_merge',
+      }),
+    )
+
+    renderAt(
+      <FixesContext value={itemFixes([ratedFixPass('approve', { notice: told, canTell: false })])}>
+        <Harness />
+      </FixesContext>,
+    )
+
+    await userEvent.click(await actionButton('Approve'))
+    const asked = within(await screen.findByRole('dialog', { name: 'Approve #7?' }))
+
+    await userEvent.click(asked.getByRole('radio', { name: /^Squash-merge now/ }))
+    expect(asked.getByRole('button', { name: 'Approve & squash-merge' })).toBeDisabled()
+    await userEvent.click(asked.getByRole('radio', { name: /^Merge when ready/ }))
+    await userEvent.click(asked.getByRole('button', { name: 'Approve & auto-merge' }))
+
+    await waitFor(() => {
+      expect(platform.actOnReview).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'approve_auto_merge', accept: false }),
+      )
+    })
+  })
+
+  it('keeps the approval a pass recommends when its checklist becomes the text', async () => {
+    platform.refreshReview.mockResolvedValue(review())
+    platform.reviewReplies.mockResolvedValue(replyList({ replies: [], default: 0, defaultBots: 0 }))
+    const pass = ratedFixPass('approve', { notice: told, canTell: false })
+
+    renderAt(
+      <FixesContext value={itemFixes([pass])}>
+        <Harness />
+      </FixesContext>,
+    )
+
+    await userEvent.click(await screen.findByRole('tab', { name: /^Fix/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Use the checklist as your review' }))
+
+    expect(screen.getByRole('textbox', { name: 'Your review' })).toHaveValue(pass.text)
+    expect(await actionButton('Approve'), 'never a comment in its place').toBeInTheDocument()
+  })
+
+  it('folds its notices into one line, and hides them for the pull request until they change', async () => {
+    // Held runs, a branch behind its base, and the pass: three notices.
+    const busy = (behindBy: number) =>
+      review({
+        behind: true,
+        behindBy,
+        unrun: [heldRun('GoFortress', 101)],
+        offers: [...review().offers, updateBranchOffer(), approveRunsOffer()],
+      })
+    platform.refreshReview.mockResolvedValue(busy(2))
+    platform.readReviewAgain.mockResolvedValue(busy(5))
+
+    renderAt(
+      <FixesContext value={itemFixes([ratedFixPass('approve', { notice: told, canTell: false })])}>
+        <Harness />
+      </FixesContext>,
+    )
+
+    // The pass first, the rest behind the toggle.
+    const fold = await screen.findByRole('group', { name: 'Notices' })
+    expect(within(fold).getByRole('region', { name: 'Fix' })).toBeInTheDocument()
+    expect(within(fold).queryByRole('region', { name: 'Behind its base' })).not.toBeInTheDocument()
+    await userEvent.click(within(fold).getByRole('button', { name: '2 more' }))
+    expect(within(fold).getByRole('region', { name: 'Workflow runs awaiting approval' })).toBeInTheDocument()
+    expect(within(fold).getByRole('region', { name: 'Behind its base' })).toBeInTheDocument()
+
+    // Closed, they stay closed for the pull request, stepping away and back included, and
+    // the row of tabs offers them again.
+    await userEvent.click(within(fold).getByRole('button', { name: 'Hide these notices' }))
+    expect(screen.queryByRole('group', { name: 'Notices' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^Next/ }))
+    await userEvent.click(screen.getByRole('button', { name: /^Previous/ }))
+    expect(await screen.findByRole('button', { name: 'Show 3 notices' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Notices' })).not.toBeInTheDocument()
+
+    // Once one says something else, they come back.
+    await userEvent.click(screen.getByRole('button', { name: 'Read it from GitHub again' }))
+    expect(await screen.findByRole('group', { name: 'Notices' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Show 3 notices' })).not.toBeInTheDocument()
+
+    // And the button brings closed ones back at once.
+    await userEvent.click(screen.getByRole('button', { name: 'Hide these notices' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Show 3 notices' }))
+    expect(screen.getByRole('group', { name: 'Notices' })).toBeInTheDocument()
   })
 
   it('lets the user choose another review, whose notes follow it, and keeps their own words', async () => {
@@ -2984,7 +3244,7 @@ describe('ReviewSheet commits', () => {
     expect(await screen.findByText('The branch was rewritten since you requested changes')).toBeInTheDocument()
   })
 
-  it('asks for your review again from the strip, keeping the draft, and is never the button', async () => {
+  it('asks for your review again from the strip, staying open with the draft, and is never the button', async () => {
     platform.refreshReview.mockResolvedValue(
       withCommits({
         reviewRequested: false,
@@ -2992,11 +3252,23 @@ describe('ReviewSheet commits', () => {
         primary: 'comment',
       }),
     )
+    // The inbox recorded GitHub's answer on the card, which the sheet builds itself again from.
+    platform.rebuildReview.mockResolvedValue(
+      withCommits({
+        reviewRequested: true,
+        offers: [
+          offer({ action: 'comment', label: 'Comment' }),
+          rerequestOffer({ enabled: false, reason: 'GitHub already asks you to review it again.' }),
+        ],
+        primary: 'comment',
+      }),
+    )
     platform.actOnReview.mockResolvedValue(
       reviewResult({ outcome: 'review_rerequested', message: 'Re-requested your review of acme-org/example-repo#7' }),
     )
     const onDone = vi.fn()
-    renderAt(<Harness onDone={onDone} />)
+    const onToast = vi.fn()
+    renderAt(<Harness onDone={onDone} onToast={onToast} />)
 
     expect(await screen.findByText('2 commits since you requested changes')).toBeInTheDocument()
     expect(await actionButton('Comment')).toBeInTheDocument()
@@ -3012,12 +3284,21 @@ describe('ReviewSheet commits', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Re-request my review' }))
 
     await waitFor(() => {
-      expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'review_rerequested' }), expect.anything())
+      expect(onToast).toHaveBeenCalledWith({
+        text: 'Re-requested your review of acme-org/example-repo#7',
+        detail: 'Add the widget cache',
+        tone: 'success',
+      })
     })
+    expect(onDone, 'a step along the way leaves the sheet open').not.toHaveBeenCalled()
     expect(platform.actOnReview).toHaveBeenCalledTimes(1)
     expect(platform.actOnReview).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'rerequest_review', body: '', comments: [], accept: false }),
     )
+    // It builds itself again from the card, asking GitHub nothing.
+    expect(await screen.findByText('GitHub already asks you to review it again.')).toBeInTheDocument()
+    expect(platform.rebuildReview).toHaveBeenCalledOnce()
+    expect(platform.readReviewAgain).not.toHaveBeenCalled()
     expect(screen.getByRole('textbox', { name: 'Your review' })).toHaveValue('Still to say.')
   })
 
@@ -3071,15 +3352,19 @@ describe('ReviewSheet behind its base', () => {
     return screen.findByRole('region', { name: 'Behind its base' })
   }
 
-  it('counts the commits behind, and updates the branch from the strip, keeping the draft', async () => {
-    platform.refreshReview.mockResolvedValue(
-      review({ behind: true, behindBy: 12, offers: [...review().offers, updateBranchOffer()] }),
-    )
+  it('counts the commits behind, and updates the branch from the strip, staying open until its push lands', async () => {
+    // Fake time runs along with real time, so the queries' own waits still pass.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    const behind = review({ behind: true, behindBy: 12, offers: [...review().offers, updateBranchOffer()] })
+    platform.refreshReview.mockResolvedValue(behind)
+    // The first read after the update finds GitHub still merging; the next finds its push.
+    platform.readReviewAgain.mockResolvedValueOnce(behind).mockResolvedValue(review({ head: 'b'.repeat(40) }))
     platform.actOnReview.mockResolvedValue(
       reviewResult({ outcome: 'branch_updating', message: 'Updating the branch of acme-org/example-repo#7' }),
     )
     const onDone = vi.fn()
-    renderAt(<Harness onDone={onDone} />)
+    const onToast = vi.fn()
+    renderAt(<Harness onDone={onDone} onToast={onToast} />)
 
     const bar = await strip()
     expect(within(bar).getByText('12 commits behind main')).toBeInTheDocument()
@@ -3088,12 +3373,75 @@ describe('ReviewSheet behind its base', () => {
 
     await userEvent.click(within(bar).getByRole('button', { name: 'Update branch' }))
 
-    await waitFor(() => {
-      expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'branch_updating' }), expect.anything())
-    })
+    // The strip says what the sheet started, in place of the button, and the composer holds
+    // its own while GitHub merges.
+    expect(await within(bar).findByRole('status')).toHaveTextContent('Updating the branch of acme-org/example-repo#7')
+    expect(within(bar).queryByRole('button', { name: 'Update branch' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Working…' })).toBeDisabled()
     expect(platform.actOnReview).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'update_branch', body: '', comments: [], accept: false }),
     )
+    expect(onToast).toHaveBeenCalledWith({
+      text: 'Updating the branch of acme-org/example-repo#7',
+      detail: 'Add the widget cache',
+      tone: 'success',
+    })
+    expect(onDone).not.toHaveBeenCalled()
+    // GitHub pushes the merge after it answers, so the sheet reads nothing yet, dimmed meanwhile.
+    expect(loadingNote()).toHaveTextContent('Updating from GitHub…')
+    expect(platform.readReviewAgain).not.toHaveBeenCalled()
+
+    act(() => {
+      vi.advanceTimersByTime(approvalWait)
+    })
+    await waitFor(() => {
+      expect(platform.readReviewAgain).toHaveBeenCalledOnce()
+    })
+    // The read answered, so the follow waits for the next.
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Read it from GitHub again' })).toHaveAttribute(
+        'aria-disabled',
+        'false',
+      )
+    })
+    expect(within(bar).getByRole('status')).toHaveTextContent('Updating the branch of acme-org/example-repo#7')
+
+    act(() => {
+      vi.advanceTimersByTime(approvalWait)
+    })
+    // The push landed: the branch is up to date, so the strip goes, and the follow ends.
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Behind its base' })).not.toBeInTheDocument()
+    })
+    expect(platform.readReviewAgain).toHaveBeenCalledTimes(2)
+    expect(loadingNote()).toBeNull()
+    expect(await actionButton('Approve & squash-merge')).toBeEnabled()
+
+    act(() => {
+      vi.advanceTimersByTime(10 * approvalWait)
+    })
+    expect(platform.readReviewAgain).toHaveBeenCalledTimes(2)
+  })
+
+  it('clears its note once a read finds the push, even with the branch still behind', async () => {
+    const behind = review({ behind: true, behindBy: 2, offers: [...review().offers, updateBranchOffer()] })
+    platform.refreshReview.mockResolvedValue(behind)
+    // Someone merged into the base again meanwhile: the push landed, and it is behind still.
+    platform.readReviewAgain.mockResolvedValue({ ...behind, head: 'b'.repeat(40) })
+    platform.actOnReview.mockResolvedValue(
+      reviewResult({ outcome: 'branch_updating', message: 'Updating the branch of acme-org/example-repo#7' }),
+    )
+    renderAt(<Harness />)
+
+    const bar = await strip()
+    await userEvent.click(within(bar).getByRole('button', { name: 'Update branch' }))
+    expect(await within(bar).findByRole('status')).toBeInTheDocument()
+
+    // The header's Refresh reads at once, and ends the follow.
+    await userEvent.click(screen.getByRole('button', { name: 'Read it from GitHub again' }))
+
+    expect(await within(bar).findByRole('button', { name: 'Update branch' })).toBeEnabled()
+    expect(within(bar).queryByRole('status')).not.toBeInTheDocument()
   })
 
   it('says it is behind without a count, in amber while the rules hold the merge back for it', async () => {

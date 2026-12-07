@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { attempt } from '../../lib/call'
 import { actionLabels, fixNext, type FixNext } from '../../lib/fixes'
 import { fillReply, openExternal, reviewReplies, tellFixAuthor, type FixPass, type YourReview } from '../../platform'
-import { buttonClass, linkClass, primaryButtonClass } from '../controls'
+import { linkClass, primaryButtonClass, smallButtonClass } from '../controls'
 import { ChecklistIcon } from '../icons'
 import { PostConfirmDialog } from '../PostConfirmDialog'
 
@@ -179,7 +179,7 @@ export function FixBanner({
       <div
         role="region"
         aria-label="Fix"
-        className={`mt-2 flex items-center gap-3 rounded-md border px-3 py-2 text-sm ${toneClasses[failed ? 'warning' : next.tone]}`}
+        className={`flex items-center gap-3 rounded-md border px-3 py-1.5 text-sm ${toneClasses[failed ? 'warning' : next.tone]}`}
       >
         <ChecklistIcon className="size-4 shrink-0" />
         <span className="flex-1">
@@ -206,7 +206,7 @@ export function FixBanner({
           </button>
         )}
         {!showing && (
-          <button type="button" onClick={onShow} className={buttonClass}>
+          <button type="button" onClick={onShow} className={smallButtonClass}>
             Show the fix
           </button>
         )}

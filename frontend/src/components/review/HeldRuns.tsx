@@ -1,7 +1,7 @@
 import { counted } from '../../lib/format'
 import { approvableRuns, onGitHubRuns, type ListMark } from '../../lib/useReview'
 import { openExternal, type Review, type ReviewUnrun } from '../../platform'
-import { buttonClass, quietButtonClass } from '../controls'
+import { quietButtonClass, smallButtonClass } from '../controls'
 import { ExternalIcon } from '../icons'
 import { ReadAge } from './ReviewLoading'
 import { IgnoreWorkflows, RunNames, type IgnoreProps } from './ReviewSummary'
@@ -20,6 +20,25 @@ export interface HeldRunsProps extends IgnoreProps {
   // mark is how the runs the sheet read stand against what it shows around them (listMark):
   // current, unless given.
   mark?: ListMark
+}
+
+// heldSays is what HeldRuns says of review, in one line, or '' when it shows nothing: the
+// approval's notice while following its runs, the runs held for the sheet to approve and on
+// GitHub, and why the last approval failed. The sheet folds the notice strips by it, and
+// remembers by it the ones the user closed, until it says something else.
+export function heldSays(review: Review, notice: string, following: boolean, error = ''): string {
+  const held = following ? [] : approvableRuns(review)
+  const elsewhere = following ? [] : onGitHubRuns(review)
+
+  if (review.state !== 'OPEN' || (held.length === 0 && elsewhere.length === 0 && notice === '')) {
+    return ''
+  }
+
+  const names = (runs: readonly ReviewUnrun[]) => runs.map((u) => u.name).join(', ')
+
+  return [notice, following ? 'following' : '', names(held), names(elsewhere), error]
+    .filter((part) => part !== '')
+    .join(' · ')
 }
 
 // HeldRuns is the bar under the sheet's header while GitHub holds an open pull request's
@@ -45,18 +64,18 @@ export function HeldRuns({
   onIgnore,
   mark = 'current',
 }: HeldRunsProps) {
+  if (heldSays(review, notice, following) === '') {
+    return null
+  }
+
   const held = following ? [] : approvableRuns(review)
   const elsewhere = following ? [] : onGitHubRuns(review)
   const offer = review.offers.find((o) => o.action === 'approve_runs')
 
-  if (review.state !== 'OPEN' || (held.length === 0 && elsewhere.length === 0 && notice === '')) {
-    return null
-  }
-
   return (
     <section
       aria-label="Workflow runs awaiting approval"
-      className={`mt-2 flex items-center gap-3 rounded-md border px-3 py-2 text-sm ${
+      className={`flex items-center gap-3 rounded-md border px-3 py-1.5 text-sm ${
         held.length + elsewhere.length > 0 ? 'border-warning/60 text-warning' : 'border-border text-text'
       }`}
     >
@@ -110,7 +129,7 @@ export function HeldRuns({
       {held.length > 0 &&
         offer !== undefined &&
         (offer.enabled ? (
-          <button type="button" disabled={busy} onClick={onApprove} className={buttonClass}>
+          <button type="button" disabled={busy} onClick={onApprove} className={smallButtonClass}>
             {offer.label}
           </button>
         ) : (

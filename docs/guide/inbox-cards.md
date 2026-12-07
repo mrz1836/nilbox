@@ -41,7 +41,7 @@ Cards** can make every card one line instead (**Compact cards**, below).
   files), the 🛡 chip of a pull request that relates to a security alert, while the
   [Security tab](security-alerts.md#the-chip-on-pull-requests) is on (**GHSA-xxxx-xxxx-xxxx ·
   high**, which opens its card), a link to the item GitHub ties it to (see **An issue and its
-  fix**, below), the count of a [fix pass](reviewing-a-pull-request.md#fixing-instead-of-asking-for-changes)
+  fix**, below), the count of a [fix pass](fixing-a-pull-request.md)
   on the pull request (**Fixed 2 of 3**, **3 issues**, or **Nothing to fix**; hover it for the
   issues), the routine's ⚡ chip, and a worktree chip when the item's worktree, as the
   [Worktrees view](worktrees-view.md) last listed it, has uncommitted changes or a session
@@ -57,8 +57,9 @@ Cards** can make every card one line instead (**Compact cards**, below).
   these. A screen reader reads each step's sentence.
 - **What to do.** One button for your next move, colored like the edge (and filled while the
   pointer is on the card) when it is yours to make, quiet when it isn't: **Review**,
-  **Re-review**, **Read**, **Open**, **Merge** (which opens the review sheet, whose own
-  button then merges), **Decide** (a routine's Needs you, in the Autopilot tab), **Show
+  **Re-review**, **Approve** (a review a finished [fix pass](fixing-a-pull-request.md)
+  recommends approving, which opens the review sheet on that approval), **Read**, **Open**,
+  **Merge** (which opens the review sheet, whose own button then merges), **Decide** (a routine's Needs you, in the Autopilot tab), **Show
   terminal** or **Watch** (an agent waiting on you), **What happened** (an agent that failed
   today), or **Unsnooze**, **Restore**, or **Unmute** in the tabs an item is set aside in.
   Beside it, the agent's: **✦ Claude** to [open a session](launch-defaults.md), named for its
@@ -415,7 +416,8 @@ with a set-aside tab's pinned items first; items in one group keep the tab's own
 through them in the same order. Each list keeps one choice for all its tabs, so Review requested
 can sort by repository, its Muted tab included, while Yours sorts by status. What you do from a
 sheet's button or menu (a review, a comment, a change of the draft) is a card's newest activity at
-once: when the sheet closes, the card is already where the next refresh would put it.
+once: whether the sheet closes or stays open for the next step, the card is already where the next
+refresh would put it.
 
 **Status** lists the issues by their project status (a set-aside tab's pinned items first), an issue in
 several projects by its best one; issues of one status stay newest first, and issues without a

@@ -5,6 +5,7 @@ import type { FixItem, FixPass, ReviewAction } from '../platform'
 import { agentSession, fixPass, offer, ratedFixPass, yourReview } from '../test/fixtures'
 import {
   agentSummary,
+  fixApproves,
   fixedInDescription,
   fixGroups,
   fixKey,
@@ -251,6 +252,18 @@ describe('verdictAction', () => {
     expect(verdictAction('approve', only), 'an approval that merges is no plain one').toBe('')
     expect(verdictAction('request_changes', [offer({ action: 'request_changes', enabled: false })])).toBe('')
     expect(verdictAction('approve', [offer({ enabled: false })])).toBe('')
+  })
+})
+
+describe('fixApproves', () => {
+  it('reports a finished pass that recommends approving, with notes or not', () => {
+    expect(fixApproves(ratedFixPass('approve'))).toBe(true)
+    expect(fixApproves(ratedFixPass('approve_with_notes'))).toBe(true)
+    expect(fixApproves(ratedFixPass('', { verdict: '' })), 'unrated: an approval with notes first').toBe(true)
+    expect(fixApproves(ratedFixPass('request_changes'))).toBe(false)
+    expect(fixApproves(fixPass({ listed: false })), 'no list yet').toBe(false)
+    expect(fixApproves(ratedFixPass('approve', { pushed: false })), 'its fixes aren’t on GitHub').toBe(false)
+    expect(fixApproves(undefined)).toBe(false)
   })
 })
 

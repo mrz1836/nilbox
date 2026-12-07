@@ -157,7 +157,8 @@ function StandingLine({ standing }: { standing: IssueStanding }) {
 // the other shows. ← and → step through its list while the user isn't typing, ⌘↩ runs the
 // button's action, and Escape closes it. It closes after an action, which the inbox's toast
 // reports, except when someone commented since the user opened it, when it stays open, with
-// the draft, and reads it again. An issue a read finds closed since the inbox read it goes
+// the draft, and reads it again, and when the comment a close posted first went but the close
+// failed, when it stays open, saying so, and reads it again. An issue a read finds closed since the inbox read it goes
 // to onEnded, which moves the sheet on, unless the sheet is showing what an action left, as
 // the text a close someone made first kept from being posted.
 export function IssueSheet({
@@ -261,6 +262,16 @@ export function IssueSheet({
     }
 
     drafts.clear(id)
+
+    if (result.data.outcome === 'commented_not_closed') {
+      // The comment went, and the close didn't: the user isn't done with the issue, so the
+      // sheet stays open, says why, and reads it again.
+      setNotice({ id, message: result.data.message })
+      loaded.reload()
+
+      return
+    }
+
     onDone(result.data, is)
   }
 

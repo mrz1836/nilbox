@@ -18,12 +18,13 @@ import {
   profile,
   prompt,
   prompts,
+  ratedFixPass,
 } from '../../test/fixtures'
 import { platform } from '../../test/platform'
 import { ItemRow } from '../ItemRow'
 import { LaunchControls } from '../LaunchControls'
 import { AgentVerdict } from '../review/AgentVerdict'
-import { FixesContext, rowFix } from './FixChip'
+import { FixesContext, rowFix, rowFixApproves } from './FixChip'
 
 vi.mock('../../platform', () => import('../../test/platform').then((fake) => fake.platform))
 
@@ -82,6 +83,37 @@ describe('FixChip', () => {
     )
 
     expect(within(screen.getByRole('listitem')).queryByText(/Fixed|issues/)).not.toBeInTheDocument()
+  })
+
+  it('says Approve on a card that asks for the user’s review once its pass recommends approving it', async () => {
+    const it = asked()
+    const onOpen = vi.fn()
+    const done = itemFixes([ratedFixPass('approve')])
+    const changes = itemFixes([ratedFixPass('request_changes')])
+
+    expect(rowFixApproves(done, it.repo, it.number)).toBe(true)
+    expect(rowFixApproves(changes, it.repo, it.number), 'a request for changes keeps Review').toBe(false)
+    expect(rowFixApproves(done, it.repo, 8), 'another pull request').toBe(false)
+
+    renderAt(
+      withFixes(
+        [ratedFixPass('approve')],
+        <ul>
+          <ItemRow
+            item={it}
+            launch={launch}
+            resolution={itemResolution()}
+            fix={rowFix(done, it.repo, it.number)}
+            fixApproves={rowFixApproves(done, it.repo, it.number)}
+            onOpen={onOpen}
+          />
+        </ul>,
+      ),
+    )
+
+    // It opens the review sheet, which starts on that approval.
+    await userEvent.click(within(screen.getByRole('listitem')).getByRole('button', { name: 'Approve' }))
+    expect(onOpen).toHaveBeenCalledWith(it, 'inbox')
   })
 
   it('marks a compact card with the count alone', () => {

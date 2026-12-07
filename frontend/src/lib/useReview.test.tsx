@@ -8,7 +8,9 @@ import { platform } from '../test/platform'
 import {
   approvalRetries,
   approvalWait,
+  branchUpdated,
   cardKey,
+  headMoved,
   listMark,
   oldAfter,
   readFloor,
@@ -190,6 +192,91 @@ describe('useReview', () => {
 
     await wait(10 * approvalWait)
     expect(platform.readReviewAgain).toHaveBeenCalledTimes(2)
+  })
+
+  it('follows a branch update, reading first a wait later, until a read finds the head moved', async () => {
+    vi.useFakeTimers()
+    const behind = review({ behind: true, behindBy: 2 })
+    platform.refreshReview.mockResolvedValue(behind)
+    // GitHub hasn't pushed the merge on the first read; the second finds it.
+    platform.readReviewAgain.mockResolvedValueOnce(behind).mockResolvedValue(review({ head: 'b'.repeat(40) }))
+
+    const { result } = renderHook(() => useReview(1))
+
+    await settle()
+    expect(result.current.updating).toBe(false)
+
+    act(() => {
+      result.current.followBranch(behind.head)
+    })
+    await settle()
+    expect(platform.readReviewAgain, 'GitHub answers before it pushes: nothing to read yet').not.toHaveBeenCalled()
+    expect(result.current.updating).toBe(true)
+    expect(result.current.following, 'no held runs are followed').toBe(false)
+    expect(result.current.checking).toBe(false)
+    expect(result.current.refreshing, 'the follow keeps the sheet loading before its first read').toBe(true)
+
+    await wait(approvalWait)
+    expect(platform.readReviewAgain).toHaveBeenCalledTimes(1)
+    expect(result.current.updating).toBe(true)
+
+    await wait(approvalWait)
+    expect(platform.readReviewAgain).toHaveBeenCalledTimes(2)
+    expect(result.current.updating, 'the head moved, so the follow ended').toBe(false)
+    expect(result.current.refreshing).toBe(false)
+    expect(result.current.review?.head).toBe('b'.repeat(40))
+
+    await wait(10 * approvalWait)
+    expect(platform.readReviewAgain).toHaveBeenCalledTimes(2)
+    expect(platform.refreshReview).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives up following a branch update a few reads later, and ends it when the user reads it again', async () => {
+    vi.useFakeTimers()
+    platform.refreshReview.mockResolvedValue(review())
+    platform.readReviewAgain.mockResolvedValue(review())
+
+    const { result } = renderHook(() => useReview(1))
+
+    await settle()
+    act(() => {
+      result.current.followBranch(review().head.toUpperCase())
+    })
+    await settle()
+    expect(result.current.updating, 'a head is the same in either case').toBe(true)
+
+    for (let n = 1; n <= approvalRetries; n++) {
+      await wait(approvalWait)
+      expect(platform.readReviewAgain).toHaveBeenCalledTimes(n)
+    }
+
+    await wait(10 * approvalWait)
+    expect(platform.readReviewAgain).toHaveBeenCalledTimes(approvalRetries)
+    expect(result.current.updating).toBe(false)
+
+    act(() => {
+      result.current.followBranch(review().head)
+    })
+    await settle()
+    act(() => {
+      result.current.reload()
+    })
+    await settle()
+    expect(result.current.updating).toBe(false)
+
+    await wait(10 * approvalWait)
+    expect(platform.readReviewAgain).toHaveBeenCalledTimes(approvalRetries + 1)
+  })
+
+  it('counts a branch update landed once the head moved, in any case, or it is no longer open', () => {
+    const from = review().head
+
+    expect(branchUpdated(review(), from)).toBe(false)
+    expect(branchUpdated(review(), from.toUpperCase())).toBe(false)
+    expect(branchUpdated(review({ head: 'b'.repeat(40) }), from)).toBe(true)
+    expect(branchUpdated(review({ state: 'MERGED' }), from)).toBe(true)
+    expect(headMoved(review(), from.toUpperCase())).toBe(false)
+    expect(headMoved(review({ head: 'b'.repeat(40) }), from)).toBe(true)
   })
 
   it('counts approved runs as started once fewer are held and a check runs, or it is no longer open', () => {

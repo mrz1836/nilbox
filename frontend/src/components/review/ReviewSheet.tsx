@@ -3,11 +3,13 @@ import { Activity, use, useId, useLayoutEffect, useRef, useState } from 'react'
 import { commitsSinceAnchor } from '../../lib/commits'
 import { fixedInDescription, fixNext, fixNotes, fixOf, reviewedSince, verdictAction } from '../../lib/fixes'
 import { agentName } from '../../lib/launch'
-import { refText } from '../../lib/format'
+import { counted, refText } from '../../lib/format'
 import { ignoreKey, type IgnoredWorkflows } from '../../lib/ignoredWorkflows'
 import { PicturesContext, reviewPictureLogins, usePictures } from '../../lib/pictures'
 import { reviewersRequest } from '../../lib/reviewers'
 import type { ReviewDrafts } from '../../lib/reviewDrafts'
+import { closesSheet, keptDraft } from '../../lib/reviewResult'
+import { resultTone } from '../../lib/reviewTone'
 import {
   placeIn,
   stepTo,
@@ -23,7 +25,7 @@ import { attempt } from '../../lib/call'
 import { useMutation } from '../../lib/useMutation'
 import { useNowAs } from '../../lib/useNow'
 import { useQuery } from '../../lib/useQuery'
-import { cardKey, heldRuns, listMark, useReview } from '../../lib/useReview'
+import { cardKey, headMoved, heldRuns, listMark, useReview } from '../../lib/useReview'
 import {
   actOnReview,
   editAssignees,
@@ -45,7 +47,7 @@ import type { AssigneeReads } from '../AssigneePicker'
 import { Description } from '../conversation/Description'
 import { Timeline } from '../conversation/Timeline'
 import { FixesContext } from '../card/FixChip'
-import { buttonClass } from '../controls'
+import { buttonClass, quietButtonClass } from '../controls'
 import { ErrorBanner } from '../ErrorBanner'
 import { RefreshVeil } from '../RefreshVeil'
 import { ChecklistIcon, CommentIcon, CommitIcon, DocumentIcon } from '../icons'
@@ -55,22 +57,24 @@ import type { ToastMessage } from '../Toast'
 import { WorkLine } from '../WorkLine'
 import { ActionProgress } from './ActionProgress'
 import { AgentVerdict } from './AgentVerdict'
-import { BehindBase } from './BehindBase'
+import { BehindBase, behindSays } from './BehindBase'
 import { CommitList } from './CommitList'
 import { DiffView, fileAnchor, type Reveal } from './DiffView'
 import { FileList } from './FileList'
 import { FixBanner } from './FixBanner'
 import { FixTab } from './FixTab'
-import { HeldRuns } from './HeldRuns'
+import { HeldRuns, heldSays } from './HeldRuns'
 import { menuOnly } from './ActionButton'
 import { ActionConfirmDialog } from './ActionConfirmDialog'
+import { FixApproveDialog } from './FixApproveDialog'
 import { PostConfirmDialog } from '../PostConfirmDialog'
 import { MergeConfirmDialog, merges } from './MergeConfirmDialog'
 import { commentFirst, heldBack, ReviewComposer, sendsText, sentText, useReplyBody } from './ReviewComposer'
 import { ReviewHeader } from './ReviewHeader'
 import { DescriptionSkeleton, DiffSkeleton, FileListSkeleton, ReadAge, SummarySkeleton } from './ReviewLoading'
 import { Readiness, ReviewSummary } from './ReviewSummary'
-import { SinceYourReview } from './SinceYourReview'
+import { NoticeFold, noticesKey, type FoldedNotice } from './NoticeFold'
+import { SinceYourReview, sinceSays } from './SinceYourReview'
 
 // ReviewSheetProps are what both sheets take (SheetCommonProps: a pull request, its card,
 // and the list it was opened from), and the review sheet's own.
@@ -80,11 +84,12 @@ export interface ReviewSheetProps extends SheetCommonProps {
   // and onTab hears each choice, which the window remembers.
   tab: ReviewTab
   onTab: (tab: ReviewTab) => void
-  // onDone hears an action's outcome, once the sheet closes for it.
+  // onDone hears an action's outcome, once the sheet closes for it: the user is done with the
+  // pull request (closesSheet).
   onDone: (result: ReviewResult, review: Review) => void
   onFilesSettings?: (() => void) | undefined
   // onToast raises the toast the sheet shows (toast), as Ignore this workflow does with its
-  // Undo.
+  // Undo, and an action that leaves the sheet open does with its outcome.
   onToast?: ((message: Omit<ToastMessage, 'id'>) => void) | undefined
   // ignoring is Settings → Reviewing's Ignored workflows, which the held runs' lines name and
   // add to; without it, they offer to ignore none.
@@ -147,24 +152,19 @@ export function draftDoes(action: ReviewAction, where: string, commented: boolea
     : `This marks ${where} ready for review on GitHub: it’s no longer a draft, and GitHub asks for the reviews its rules ask for.${first}`
 }
 
-// keepsDraft reports an outcome that leaves the draft for another try: an action refused
-// for a push, or one that changed nothing the draft was for, as a branch brought up to date
-// or the user's review asked for again, which the draft is still to answer.
-function keepsDraft(result: ReviewResult): boolean {
-  return (
-    result.outcome === 'pushed_since' ||
-    result.outcome === 'branch_updating' ||
-    result.outcome === 'asked_bot' ||
-    result.outcome === 'review_rerequested'
-  )
-}
-
 // Notice is what the sheet says of one pull request after an action on it: an action
 // refused for a push since, or why one failed, as Remove me as reviewer. It says it only
 // while that pull request shows, never of the next one the sheet steps to.
 interface Notice {
   id: number
   message: string
+}
+
+// KeptUp is what the sheet says of a pull request whose branch it set about bringing up to
+// date, as "Updating the branch of acme-org/api#212": while its head is still head, the one
+// the sheet acted on, so the notice clears itself once a read finds the push.
+interface KeptUp extends Notice {
+  head: string
 }
 
 // assigneeReads are the assignee picker's reads of a pull request.
@@ -201,13 +201,20 @@ function ConversationSkeleton() {
 // send. The tab it opens on is the one the user last chose, and each keeps its place, and
 // what was being written in it, while the other shows. ← and → step through its list while
 // the user isn't typing or moving between the tabs, ⌘↩ runs the button's action, and
-// Escape closes it. It closes after an action, which the inbox's toast reports, except when
-// the pull request was pushed to since, when it stays open, with the draft, to reload, and
-// after it approved the workflow runs GitHub held, when it stays open, with the draft, and
-// reads again until their checks start (HeldRuns says so), or GitHub took the approval of
-// none of them, approving them only on its site, when it stays open and reads again. A
-// pull request a read finds merged or closed since the inbox read it goes to onEnded,
-// which moves the sheet on, so it never shows one that is no longer open as if it were.
+// Escape closes it. It closes once the user is done with the pull request, which the inbox's
+// toast reports: it merged, it closed, auto-merge is on, or their review went (closesSheet).
+// Every step along the way stays open, its toast in the sheet, as does an action whose
+// merge, close, or change of the draft didn't happen, and the sheet catches up: it reads the
+// pull request again after a change of the draft or an action that fell short, follows a
+// branch update until its push lands (BehindBase says so meanwhile), and builds itself again
+// from the card after a re-request or Dependabot asked to rebase, asking GitHub nothing. The
+// draft keeps what wasn't posted (keptDraft). When the pull request was pushed to since, it
+// stays open, with the draft, to reload; after it approved the workflow runs GitHub held, it
+// stays open, with the draft, and reads again until their checks start (HeldRuns says so),
+// or, when GitHub took the approval of none of them, approving them only on its site, it
+// reads again. A pull request a read finds merged or closed since the inbox read it goes to
+// onEnded, which moves the sheet on, so it never shows one that is no longer open as if it
+// were.
 export function ReviewSheet({
   id,
   item,
@@ -282,10 +289,14 @@ export function ReviewSheet({
   // posting is an action that posts in the user's name while Confirm before posting asks
   // the user about it (PostConfirmDialog).
   const [posting, setPosting] = useState<ReviewOffer | null>(null)
+  // fixApproving reports the approval a fix pass recommends while its dialog asks the user
+  // what it sends and what comes next (FixApproveDialog).
+  const [fixApproving, setFixApproving] = useState(false)
   const [pushed, setPushed] = useState<Notice | null>(null)
   const [approved, setApproved] = useState<Notice | null>(null)
   const [unrequestFailed, setUnrequestFailed] = useState<Notice | null>(null)
   const [unassignFailed, setUnassignFailed] = useState<Notice | null>(null)
+  const [keptUp, setKeptUp] = useState<KeptUp | null>(null)
   // actedOn is the pull request the last action ran on, and the action, whose error the
   // composer shows, or, for an approval of held runs, their bar.
   const [actedOn, setActedOn] = useState<{ id: number; action: ReviewAction }>({ id: 0, action: '' })
@@ -294,6 +305,10 @@ export function ReviewSheet({
   const approvedHere = approved?.id === id ? approved.message : ''
   const unrequestFailedHere = unrequestFailed?.id === id ? unrequestFailed.message : ''
   const unassignFailedHere = unassignFailed?.id === id ? unassignFailed.message : ''
+  const keptUpHere = keptUp?.id === id && review !== null && !headMoved(review, keptUp.head) ? keptUp.message : ''
+  // holding reports the sheet busy with an action, or following the branch update it started,
+  // so nothing offers to update the branch again while GitHub merges.
+  const holding = act.pending || loaded.updating
   const actError = actedOn.id === id ? act.error : ''
   const approving = actedOn.action === 'approve_runs'
 
@@ -310,7 +325,9 @@ export function ReviewSheet({
     drafts.update(id, change)
   }
 
-  const send = async (r: Review, action: ReviewAction, method: MergeMethod, accept: boolean) => {
+  // send runs action on r, sending the text and line comments when the action does, the
+  // composer's text, or body when the approval of a fix pass chose another (FixApproveDialog).
+  const send = async (r: Review, action: ReviewAction, method: MergeMethod, accept: boolean, body?: string) => {
     const offer = r.offers.find((o) => o.action === action)
     // A review sends the text and line comments, and so do a merge with no review of its own
     // and a close, which post them as a comment first when there are any, as the offer says.
@@ -328,7 +345,7 @@ export function ReviewSheet({
       itemId: id,
       action,
       head: r.head,
-      body: text ? sentText(action, draft, reply.body) : '',
+      body: text ? (body ?? sentText(action, draft, reply.body)) : '',
       comments: text
         ? draft.comments.map((c) => ({
             path: c.path,
@@ -382,11 +399,39 @@ export function ReviewSheet({
       return
     }
 
-    if (!keepsDraft(result.data)) {
+    const done = result.data
+
+    if (closesSheet(done)) {
       drafts.clear(id)
+      onDone(done, r)
+
+      return
     }
 
-    onDone(result.data, r)
+    // The user isn't done with the pull request: the sheet stays open, keeping what of the
+    // draft wasn't posted, says what came of it in its toast, and catches up.
+    drafts.update(id, (d) => keptDraft(d, done, action))
+    onToast?.({ text: done.message, detail: r.title, tone: resultTone(done) })
+
+    switch (done.outcome) {
+      case 'branch_updating':
+        // GitHub pushes the merge a few seconds after it answers: the sheet reads again then.
+        setKeptUp({ id, head: r.head, message: done.message })
+        loaded.followBranch(r.head)
+        break
+      case 'asked_bot':
+        // Dependabot rebases when it gets to it: the inbox's own reads find the push.
+        setKeptUp({ id, head: r.head, message: done.message })
+        loaded.rebuild()
+        break
+      case 'review_rerequested':
+        // The inbox recorded GitHub's answer on the card, which the sheet builds from.
+        loaded.rebuild()
+        break
+      default:
+        // A change of the draft, or a merge, a close, or a change that didn't happen.
+        loaded.reload()
+    }
   }
 
   // changeAssignees assigns and unassigns people, by login, then builds the sheet again from
@@ -502,6 +547,9 @@ export function ReviewSheet({
   // left is unrated, the user's call either way; '' with none, or none the sheet offers.
   const fixVerdict = fixPass === undefined ? '' : (fixNext(fixPass, fixWorking, fixAgent, fixReviewed).reviews[0] ?? '')
   const fixAction = fixVerdict === '' || review === null ? '' : verdictAction(fixVerdict, review.offers)
+  // fixApproves reports a fix pass that recommends approving, which the sheet offers: its
+  // approval asks first, with the choice of text and of a merge after it (FixApproveDialog).
+  const fixApproves = fixPass !== undefined && fixAction === 'approve'
   const selected = review === null ? '' : selectedAction(review, draft.action === '' ? fixAction : draft.action)
   // fixed: the newest fix pass on the pull request fixed something, pushed it, and has its
   // checklist in the description, so its approval starts from the default for pull requests
@@ -539,6 +587,14 @@ export function ReviewSheet({
       return
     }
 
+    // The approval a fix pass recommends always asks, with its choices: the text it sends
+    // and whether a merge follows. Its question holds the warnings and what is posted.
+    if (fixApproves && action === 'approve') {
+      setFixApproving(true)
+
+      return
+    }
+
     if (offer.confirm) {
       setConfirming(offer)
 
@@ -555,9 +611,15 @@ export function ReviewSheet({
   }
 
   // useAsReview makes text, an agent's verdict or a fix pass's checklist, the review's text,
-  // a comment unless another action is chosen.
+  // with the review the fix pass recommends while it recommends one, else a comment, unless
+  // another action is chosen, so using the checklist never turns an approval into a comment.
   const useAsReview = (text: string) => {
-    onDraft((d) => ({ ...d, body: text, edited: true, action: d.action === '' ? 'comment' : d.action }))
+    onDraft((d) => ({
+      ...d,
+      body: text,
+      edited: true,
+      action: d.action !== '' ? d.action : fixAction !== '' ? fixAction : 'comment',
+    }))
   }
 
   // quoting is what a quote writes to: the pull request shown, its drafts, and the review's
@@ -608,6 +670,81 @@ export function ReviewSheet({
     }
   }
 
+  // notices are the sheet's notice strips that show, folded into one line (NoticeFold): an
+  // outcome of the user's own action first (held runs approved, a branch update started),
+  // then the fix pass, held runs, a branch behind its base, and what came since the user's
+  // review. Each says, in one line, what closing them remembers (noticesKey), so they stay
+  // closed for the pull request until any says something else.
+  const heldError = approving ? actError : ''
+  const fixNow = fixPass === undefined ? undefined : fixNext(fixPass, fixWorking, fixAgent, fixReviewed)
+  const notices: FoldedNotice[] = [
+    {
+      id: 'held',
+      rank: approvedHere !== '' || heldError !== '' ? 0 : 3,
+      says: review === null ? '' : heldSays(review, approvedHere, loaded.following, heldError),
+      node: review !== null && (
+        <HeldRuns
+          review={review}
+          notice={approvedHere}
+          following={loaded.following}
+          error={heldError}
+          busy={act.pending}
+          onApprove={() => {
+            run('approve_runs')
+          }}
+          ignored={ignoring?.names}
+          onIgnore={ignoreWorkflow}
+          mark={mark}
+        />
+      ),
+    },
+    {
+      id: 'behind',
+      rank: keptUpHere !== '' ? 1 : 4,
+      says: review === null ? '' : behindSays(review, keptUpHere),
+      node: review !== null && <BehindBase review={review} busy={holding} notice={keptUpHere} onRun={run} />,
+    },
+    {
+      id: 'fix',
+      rank: 2,
+      says: fixNow === undefined ? '' : `${fixNow.lead} ${fixNow.words}`.trim(),
+      node: fixPass !== undefined && (
+        <FixBanner
+          pass={fixPass}
+          working={fixWorking}
+          agent={fixAgent}
+          reviewed={fixReviewed}
+          prepared={fixAction !== '' && selected === fixAction}
+          confirm={confirmPosts}
+          onShow={() => {
+            chooseTab('fix')
+          }}
+          showing={shownTab === 'fix'}
+        />
+      ),
+    },
+    {
+      id: 'since',
+      rank: 5,
+      says: review === null ? '' : sinceSays(review),
+      node: review !== null && (
+        <SinceYourReview
+          review={review}
+          onShow={() => {
+            jumpTo('commits', commitsSinceAnchor)
+          }}
+          busy={act.pending}
+          onRerequest={() => {
+            run('rerequest_review')
+          }}
+        />
+      ),
+    },
+  ]
+    .filter((n) => n.says !== '')
+    .sort((a, b) => a.rank - b.rank)
+  const noticesClosed = notices.length > 0 && draft.closedNotices === noticesKey(notices)
+
   // While an action runs, the sheet waits for it: it neither closes nor moves on, so the
   // outcome is never lost.
   const working = progress !== null
@@ -633,6 +770,7 @@ export function ReviewSheet({
     working,
     run: () => {
       if (
+        !holding &&
         heldBack(
           review?.offers.find((o) => o.action === selected),
           reply.body,
@@ -705,46 +843,12 @@ export function ReviewSheet({
                 </button>
               </div>
             )}
-            {fixPass !== undefined && (
-              <FixBanner
-                pass={fixPass}
-                working={fixWorking}
-                agent={fixAgent}
-                reviewed={fixReviewed}
-                prepared={fixAction !== '' && selected === fixAction}
-                confirm={confirmPosts}
-                onShow={() => {
-                  chooseTab('fix')
+            {!noticesClosed && (
+              <NoticeFold
+                notices={notices}
+                onClose={(key) => {
+                  onDraft((d) => ({ ...d, closedNotices: key }))
                 }}
-                showing={shownTab === 'fix'}
-              />
-            )}
-            {review !== null && (
-              <SinceYourReview
-                review={review}
-                onShow={() => {
-                  jumpTo('commits', commitsSinceAnchor)
-                }}
-                busy={act.pending}
-                onRerequest={() => {
-                  run('rerequest_review')
-                }}
-              />
-            )}
-            {review !== null && <BehindBase review={review} busy={act.pending} onRun={run} />}
-            {review !== null && (
-              <HeldRuns
-                review={review}
-                notice={approvedHere}
-                following={loaded.following}
-                error={approving ? actError : ''}
-                busy={act.pending}
-                onApprove={() => {
-                  run('approve_runs')
-                }}
-                ignored={ignoring?.names}
-                onIgnore={ignoreWorkflow}
-                mark={mark}
               />
             )}
             {loaded.patchError !== '' && <ErrorBanner>{loaded.patchError}</ErrorBanner>}
@@ -758,49 +862,62 @@ export function ReviewSheet({
                 {/* The larger column holds two tabs, each kept mounted while the other shows, so
                   a line comment being written, the files folded, and each tab's place stay. */}
                 <section aria-label="Pull request" className="flex min-h-0 flex-col">
-                  <Tabs
-                    baseId={tabsId}
-                    label="Pull request"
-                    value={shownTab}
-                    onChange={chooseTab}
-                    tabs={[
-                      {
-                        value: 'files',
-                        label: 'Files',
-                        icon: <DocumentIcon className="size-3.5" />,
-                        count: review === null ? '' : String(review.totalFiles),
-                      },
-                      {
-                        value: 'comments',
-                        label: 'Comments',
-                        icon: <CommentIcon className="size-3.5" />,
-                        count:
-                          review === null || review.fetchedAt === ''
-                            ? ''
-                            : commentCount(review.timeline.items, review.timeline.before),
-                      },
-                      {
-                        value: 'commits',
-                        label: 'Commits',
-                        icon: <CommitIcon className="size-3.5" />,
-                        count: review === null ? '' : String(review.commits),
-                      },
-                      ...(fixPass === undefined
-                        ? []
-                        : [
-                            {
-                              value: 'fix' as const,
-                              label: 'Fix',
-                              icon: <ChecklistIcon className="size-3.5" />,
-                              count:
-                                fixPass.listed && !fixPass.nothing
-                                  ? `${String(fixPass.fixed)}/${String(fixPass.total)}`
-                                  : '',
-                            },
-                          ]),
-                    ]}
-                    className="flex shrink-0 gap-1 border-b border-border px-4 pt-3"
-                  />
+                  <div className="flex shrink-0 items-end border-b border-border">
+                    <Tabs
+                      baseId={tabsId}
+                      label="Pull request"
+                      value={shownTab}
+                      onChange={chooseTab}
+                      tabs={[
+                        {
+                          value: 'files',
+                          label: 'Files',
+                          icon: <DocumentIcon className="size-3.5" />,
+                          count: review === null ? '' : String(review.totalFiles),
+                        },
+                        {
+                          value: 'comments',
+                          label: 'Comments',
+                          icon: <CommentIcon className="size-3.5" />,
+                          count:
+                            review === null || review.fetchedAt === ''
+                              ? ''
+                              : commentCount(review.timeline.items, review.timeline.before),
+                        },
+                        {
+                          value: 'commits',
+                          label: 'Commits',
+                          icon: <CommitIcon className="size-3.5" />,
+                          count: review === null ? '' : String(review.commits),
+                        },
+                        ...(fixPass === undefined
+                          ? []
+                          : [
+                              {
+                                value: 'fix' as const,
+                                label: 'Fix',
+                                icon: <ChecklistIcon className="size-3.5" />,
+                                count:
+                                  fixPass.listed && !fixPass.nothing
+                                    ? `${String(fixPass.fixed)}/${String(fixPass.total)}`
+                                    : '',
+                              },
+                            ]),
+                      ]}
+                      className="flex min-w-0 flex-1 gap-1 px-4 pt-3"
+                    />
+                    {noticesClosed && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onDraft((d) => ({ ...d, closedNotices: '' }))
+                        }}
+                        className={`${quietButtonClass} mr-3 mb-2 shrink-0`}
+                      >
+                        Show {counted(notices.length, 'notice', 'notices')}
+                      </button>
+                    )}
+                  </div>
                   <TabPanel baseId={tabsId} value={shownTab} className="flex min-h-0 flex-1 flex-col">
                     <Activity mode={shownTab === 'files' ? 'visible' : 'hidden'}>
                       <div className="grid min-h-0 flex-1 grid-cols-[14rem_minmax(0,1fr)]">
@@ -969,7 +1086,7 @@ export function ReviewSheet({
                         reply={reply}
                         selected={selected}
                         onRun={run}
-                        busy={act.pending}
+                        busy={holding}
                         error={approving ? '' : actError}
                         launch={launch}
                         resolution={resolution}
@@ -1028,6 +1145,22 @@ export function ReviewSheet({
             }}
           />
         ))}
+      {fixApproving && review !== null && fixPass !== undefined && (
+        <FixApproveDialog
+          review={review}
+          label={approveNotes !== '' ? 'Approve with notes' : 'Approve'}
+          text={sentText('approve', draft, reply.body)}
+          checklist={fixPass.listed && !fixPass.nothing ? fixPass.text : ''}
+          comments={draft.comments.length}
+          onCancel={() => {
+            setFixApproving(false)
+          }}
+          onConfirm={(action, body, accept) => {
+            setFixApproving(false)
+            void send(review, action, review.defaultMethod, accept, body)
+          }}
+        />
+      )}
       {posting !== null && review !== null && (
         <PostConfirmDialog
           title={postQuestion(posting.action, actionLabel(posting), review.number)}
