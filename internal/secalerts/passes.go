@@ -164,6 +164,22 @@ func (p placing) passes(alerts []shownAlert) []NextPass {
 	return out
 }
 
+// withPasses gives each of cards, the Open list's repositories' cards, the next pass its
+// repository offers among passes (RepoCard.Next), so the repository lens offers it where
+// the Fix dialog does.
+func withPasses(cards []RepoCard, passes []NextPass) {
+	for i := range cards {
+		j := slices.IndexFunc(passes, func(n NextPass) bool { return n.RepoKey == cards[i].RepoKey })
+		if j < 0 {
+			continue
+		}
+
+		next := passes[j]
+		next.Units = slices.Clone(next.Units)
+		cards[i].Next = &next
+	}
+}
+
 // asDialog is p as the Fix dialog's units are placed by (repoUnits): the rows the clones
 // raise on a repository set aside whole left out, and what each repository's rows share
 // worked out afresh.

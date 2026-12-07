@@ -54,7 +54,11 @@ session works on (`Fixing`), the numbers of the pull requests open about them (`
 once, every one open about a unit), whether one counts toward the badge's mark (`Asks`: it
 asks, and is neither low nor only on development dependencies, `marks`, the rule a row and the
 menu bar keep), its oldest and newest alerts' times, the sessions of
-the fixes launched for its alerts (as a row's), and its own triage's times where that puts it.
+the fixes launched for its alerts (as a row's), `Batch`, what the newest batch that took any of
+its units on did of them, as a row's (`RowBatch`: done of total, and each unit given back with
+why, [how far a batch has got](claims.md#how-far-a-batch-has-got)), `Next`, the next pass the
+repository offers on its Open card (`View.Passes`' own, [passes](claims.md#passes)), and its
+own triage's times where that puts it.
 
 `RepoEdge` says whose move it is: `agent` while an agent works on a unit (a fix's session, one
 on its pull request, or a routine), else `yours` while a unit asks, else `waiting`; `none` in
@@ -69,12 +73,16 @@ units](units.md#a-repositorys-plan-and-its-units-summed-up)) with its `Group`, i
 key of its card by fix, which Also in opens in the fix lens), `AlsoIn` (on how many other
 repositories that card holds a unit in the same list: where the same fix is needed too),
 `StillWaiting`, and `Pulls`, every pull request open about it, not only the one its state
-names; a unit a batch claims names it (`ClaimedBy`, [batches and their claims](claims.md#claims-in-force))
-and is no more batchable here than in the Fix dialog's plan. A unit's state is a card's row's rule (`unitAt`): in the Open list, what covers
+names; what a batch did of it, as the Fix dialog's plan says it (`placeUnit`): the batch that
+claims it in force (`ClaimedBy`, [batches and their claims](claims.md#claims-in-force)), whose
+session did it (`DoneIn`), or that gave it back (`ReleasedBy`, with its `Reason`), and it is no
+more batchable here than there. A unit's state is a card's row's rule (`unitAt`): in the Open list, what covers
 every alert it clears (`unitState`); set aside, what covers it all the same, else its triage
-there. A claim in force reads the batch's Fixing in place of what would leave the unit to do,
-in any list and whatever the batch's session is doing, a pull request's state still saying
-more, so the card's `ToDo` and `Fixing` and the posture's count what the Fix dialog offers.
+there. What a batch holds, in force or done in its session, reads the batch's Fixing in place
+of what would leave the unit to do, in any list and whatever the batch's session is doing, a
+pull request's state still saying more, until the batch resolves or gives it back; one given
+back reads to do again. So the card's `ToDo` and `Fixing` and the posture's count what the Fix
+dialog offers: a unit given back is to do, one done in a session Fixing.
 
 The orders, the same `SortOrder` values: **Level**, the worst first, then more alerts, then
 more units to do, then the newest, then by key; **Recent**, the newest alert first; **A to Z**
@@ -89,9 +97,11 @@ plainly one unit (`oneUnitWith`: one alert, or one package of one ecosystem in o
 with the clone rows of that module there, or one tool's rule) is that unit without copying its
 alerts or weighing them again. Each row lists its units (`Row.Units`, `RowUnit`: each one's
 alerts by severity, its worst, its state, whether it is development-only, the pull requests
-open about it, and which of the row's alerts and clone advisories it holds, by number and by
-GHSA ID), so the window counts every posture number again under its filter in the fix lens
-too, and narrows a row to the units a filter keeps, as this lens keeps them. A unit is held light (`placedUnit`): the posture counts the Open list's as they come
+open about it, which of the row's alerts and clone advisories it holds, by number and by
+GHSA ID, and `DoneIn`, `ReleasedBy`, and `Reason`, as on its `UnitSummary`), so the window
+counts every posture number again under its filter in the fix lens too, narrows a row to the
+units a filter keeps, as this lens keeps them, and both lenses say the same of what a batch
+did. A unit is held light (`placedUnit`): the posture counts the Open list's as they come
 (`postureTally`), and only the repository lens keeps them, works out their keys, and sums each
 up (`buildUnitOf` with no alert listed one by one), worst first, the same as the Fix dialog's
 ([`RepoFixPlan`](units.md#a-repositorys-plan-and-its-units-summed-up)). A clone row whose alert
@@ -157,7 +167,10 @@ secret on its repository's card, versions the repository lens by its cards, and 
 repository with no clone. `posture_test.go` holds every posture number to the sum of each lens's cards,
 alerts snoozed alone and a card snoozed whole, a repository dismissed whole, the clones' rows (a
 clone behind GitHub's closed alert among them), what is being handled, and every pull request
-open about a unit. `trend_test.go` counts the user's days across a day
+open about a unit. `batchprogress_test.go` follows a batch on its repository's card through
+each moment (launched, working, needing approval, ended with its pull request open, merged with
+the next pass on the card) and one that gave a unit back, its card, units, and posture the same
+as the Fix dialog's and the fix lens's rows. `trend_test.go` counts the user's days across a day
 boundary in UTC and across daylight saving time, forgets the close of an alert opened again,
 counts the generic secrets by their switch, keeps alerts closed 31 to 35 days ago out of the
 trend while the clean-up keeps them, holds the view's read of closed alerts to `ClosedRead` to

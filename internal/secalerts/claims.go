@@ -67,10 +67,18 @@ func (c fixClaim) inForce() bool {
 // takes reports whether c, in force, takes on any of m's alerts, a fix unit's, by kind and
 // number, or of its rows the clones alone raise, by advisory.
 func (c fixClaim) takes(m unitMembers) bool {
-	if !c.inForce() {
-		return false
-	}
+	return c.inForce() && c.of(m)
+}
 
+// holds reports whether c, not released (in force, or done in its batch's session), holds
+// any of m's alerts or rows the clones alone raise: no launch takes those on.
+func (c fixClaim) holds(m unitMembers) bool {
+	return !c.released && c.of(m)
+}
+
+// of reports whether c, whatever its state, is of any of m's alerts, by kind and number, or
+// of its rows the clones alone raise, by advisory.
+func (c fixClaim) of(m unitMembers) bool {
 	if c.number > 0 {
 		return slices.ContainsFunc(m.alerts, func(a shownAlert) bool { return a.kind == c.kind && a.row.number == c.number })
 	}
@@ -78,11 +86,23 @@ func (c fixClaim) takes(m unitMembers) bool {
 	return slices.ContainsFunc(m.radii, func(r unitRadius) bool { return r.c.group == c.advisory })
 }
 
-// heldClaim is a batch's claim in force on a fix unit or a card's row: the batch's task, which
-// names it (Unit.ClaimedBy), and the Fixing it sets (claimContext).
+// heldClaim is a batch's hold on a fix unit or a card's row, its claims there not released:
+// the batch's task, which names it (Unit.ClaimedBy while any of them is in force, Unit.DoneIn
+// once its session did them all, done), and the Fixing it sets (claimContext).
 type heldClaim struct {
 	task    string
+	done    bool
 	context Context
+}
+
+// names is who a unit c holds is claimed by and done in: the batch's task as ClaimedBy while
+// a claim of it is in force, as DoneIn once its session did them all.
+func (c *heldClaim) names() (claimedBy, doneIn string) {
+	if c.done {
+		return "", c.task
+	}
+
+	return c.task, ""
 }
 
 // over is what is happening about a unit a claim in force holds, state being what its alerts
@@ -96,9 +116,11 @@ func (c *heldClaim) over(state Context) Context {
 	return c.context
 }
 
-// claimOn is the claim of the batch on the repository keyed repo, not resolved, whose claims
-// in force take on any of what m, a fix unit there or a card's row, clears (fixClaim.takes),
-// nil for none: the same in the Fix dialog's plan (statedUnits), on a repository's card
+// claimOn is the hold of the batch on the repository keyed repo, not resolved, whose claims
+// not released hold any of what m, a fix unit there or a card's row, clears (fixClaim.holds),
+// in force or done in its session (done, when none of them is in force), nil for none: what a
+// batch holds, no launch takes on, so it reads the batch's Fixing until the batch resolves or
+// gives it back, the same in the Fix dialog's plan (statedUnits), on a repository's card
 // (placeUnit), and on a card's row (claimedLead). Its Fixing has the batch's newest session
 // beside it, whatever that session is doing, none while no session is followed there.
 func (p placing) claimOn(repo string, m unitMembers) *heldClaim {
@@ -107,11 +129,14 @@ func (p placing) claimOn(repo string, m unitMembers) *heldClaim {
 	}
 
 	for _, fix := range p.facts.fixesOn(repo) {
-		if !fix.batch || !slices.ContainsFunc(fix.claims.list, func(c fixClaim) bool { return c.takes(m) }) {
+		if !fix.batch || !slices.ContainsFunc(fix.claims.list, func(c fixClaim) bool { return c.holds(m) }) {
 			continue
 		}
 
-		claim := &heldClaim{task: taskOf(fix.branch), context: Context{State: RowFixing}}
+		claim := &heldClaim{
+			task: taskOf(fix.branch), context: Context{State: RowFixing},
+			done: !slices.ContainsFunc(fix.claims.list, func(c fixClaim) bool { return c.takes(m) }),
+		}
 		if sessions := p.facts.sessionsIn(fix); fix.worktree != "" && len(sessions) > 0 {
 			claim.context.Session = sessionContext(sessions[0])
 		}
@@ -123,8 +148,8 @@ func (p placing) claimOn(repo string, m unitMembers) *heldClaim {
 }
 
 // claimedLead is contexts, what a card's row's alerts and clone rows (m) on the repository
-// keyed repo say as lead orders them, with the Fixing of the batch whose claim in force takes
-// on any of m put first when what leads leaves the row for the user (unhandled), one of its
+// keyed repo say as lead orders them, with the Fixing of the batch that holds any of m
+// (claimOn) put first when what leads leaves the row for the user (unhandled), one of its
 // units, units, reads Fixing, and none is still for the user: so the row is to do only while
 // a launch may still take one of its units on, as each unit is.
 func (p placing) claimedLead(contexts []Context, repo string, m unitMembers, units []RowUnit) []Context {
@@ -159,11 +184,13 @@ func unhandled(s RowState) bool {
 	return toDo(s) || s == RowSnoozed || s == RowDismissed
 }
 
-// batchDid is what the newest batch on g's repository, by when it launched, not resolved,
-// that took on any of what g clears did of it: the batch's task as done in (every one of
-// those claims done), or as gave back, with the first reason a claim of it holds; all "" for
-// none, and for one that still claims any in force (claimedBy).
-func (p placing) batchDid(g groupedUnit) (doneIn, releasedBy, reason string) {
+// batchDid is what the newest batch on the repository keyed repo, by when it launched, that
+// took on any of what m, a fix unit there, clears did of it, among those not resolved and
+// those resolved within JustFixed that gave something back (batchesOn): the batch's task as
+// done in (every one of those claims done), or as gave back, with the first reason a claim of
+// it holds; all "" for none, and for one that still claims any in force (claimOn). The same
+// in the Fix dialog's plan (statedUnits) and on a repository's card (placeUnit).
+func (p placing) batchDid(repo string, m unitMembers) (doneIn, releasedBy, reason string) {
 	if p.facts == nil {
 		return "", "", ""
 	}
@@ -173,8 +200,8 @@ func (p placing) batchDid(g groupedUnit) (doneIn, releasedBy, reason string) {
 		found  bool
 	)
 
-	for _, fix := range p.facts.batchesOn(g.unit.RepoKey) {
-		took := claimsOf(fix, g)
+	for _, fix := range p.facts.batchesOn(repo) {
+		took := claimsOf(fix, m)
 		if len(took) == 0 || (found && !newer(fix, newest)) {
 			continue
 		}
@@ -194,10 +221,10 @@ func (p placing) batchDid(g groupedUnit) (doneIn, releasedBy, reason string) {
 	return doneIn, releasedBy, reason
 }
 
-// claimsOf are the claims of fix, a batch, of what g clears, whatever their state: its
-// alerts, by kind and number, and its rows the clones alone raise, by advisory; none for a
-// fix of one card.
-func claimsOf(fix fixRow, g groupedUnit) []fixClaim {
+// claimsOf are the claims of fix, a batch, of what m clears, whatever their state: its
+// alerts, by kind and number, and its rows the clones alone raise, by advisory (fixClaim.of);
+// none for a fix of one card.
+func claimsOf(fix fixRow, m unitMembers) []fixClaim {
 	if !fix.batch {
 		return nil
 	}
@@ -205,8 +232,7 @@ func claimsOf(fix fixRow, g groupedUnit) []fixClaim {
 	var out []fixClaim
 
 	for _, c := range fix.claims.list {
-		clone := c.number == 0 && slices.ContainsFunc(g.radii, func(r unitRadius) bool { return r.c.group == c.advisory })
-		if clone || slices.ContainsFunc(g.alerts, c.on) {
+		if c.of(m) {
 			out = append(out, c)
 		}
 	}

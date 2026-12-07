@@ -2195,6 +2195,9 @@ export function securityUnit(overrides: Partial<SecurityUnit> = {}): SecurityUni
     context: { state: 'todo', pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
     partly: [],
     claimedBy: '',
+    doneIn: '',
+    releasedBy: '',
+    reason: '',
     stillWaiting: false,
     pulls: [],
     batchable: true,
@@ -2254,6 +2257,8 @@ export function securityRepoCard(
     oldestAt: units.map((u) => u.oldestAt).sort()[0] ?? '',
     newestAt: '2026-06-10T09:00:00Z',
     sessions: [],
+    batch: null,
+    next: null,
     snoozedUntil: '',
     dismissedAt: '',
     ...overrides,
@@ -2306,7 +2311,21 @@ export function rowUnitsOf(
       .map((a) => a.createdAt || a.firstSeenAt)
       .sort()[0] ?? ''
 
-  return [{ counts, severity, state, dev, pulls: [], alerts: alerts.map((a) => a.number), clones, oldestCriticalAt }]
+  return [
+    {
+      counts,
+      severity,
+      state,
+      dev,
+      pulls: [],
+      alerts: alerts.map((a) => a.number),
+      clones,
+      oldestCriticalAt,
+      doneIn: '',
+      releasedBy: '',
+      reason: '',
+    },
+  ]
 }
 
 // securityRow is a card's row on owner/name, to do, holding alerts, its repository set
@@ -3232,6 +3251,9 @@ function unitsOfRow(card: SecurityCard, row: SecurityRow): SecurityUnit[] {
       state: u.state,
       context: [row.context, ...row.lines].find((c) => c.state === u.state) ?? { ...row.context, state: u.state },
       pulls: u.pulls,
+      doneIn: u.doneIn,
+      releasedBy: u.releasedBy,
+      reason: u.reason,
       stillWaiting: row.stillWaiting,
       batchable: card.kind !== 'secret-scanning' && u.state === 'todo',
     })

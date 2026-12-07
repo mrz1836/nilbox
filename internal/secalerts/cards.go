@@ -1085,7 +1085,10 @@ func (r Row) Counts() bool {
 // it clears, by number, and Clones the advisories of the rows the clones raise that join it,
 // A to Z, both never nil: the window narrows a row to the units a filter keeps by them, as the
 // repository lens keeps those units, the row listing the alerts themselves. OldestCriticalAt
-// is when its oldest critical alert was raised, "" for none (Unit.OldestCriticalAt).
+// is when its oldest critical alert was raised, "" for none (Unit.OldestCriticalAt). DoneIn,
+// ReleasedBy, and Reason are what a batch did of it, as on its Unit: the task of the batch
+// whose session did it (the unit reads that batch's Fixing until it resolves), or of the one
+// that gave it back (to do again), and why; "" for none.
 type RowUnit struct {
 	Counts           SeverityCounts `json:"counts"`
 	Severity         Severity       `json:"severity"`
@@ -1095,6 +1098,9 @@ type RowUnit struct {
 	Alerts           []int          `json:"alerts"`
 	Clones           []string       `json:"clones"`
 	OldestCriticalAt string         `json:"oldestCriticalAt"`
+	DoneIn           string         `json:"doneIn"`
+	ReleasedBy       string         `json:"releasedBy"`
+	Reason           string         `json:"reason"`
 }
 
 // marks reports whether u counts toward the badge's mark (marks).

@@ -661,10 +661,12 @@ func (s *Service) newView(ctx context.Context, src *viewSource, sessions []Agent
 	p.facts.routines = s.readRoutines(ctx, src.routines, items)
 	order, lens := orderOf(src.prefs.Order), lensOf(src.prefs.Lens)
 
-	pl, err := placeAll(ctx, p.alerts, placing{
+	placed := placing{
 		caps: p.caps, triage: p.triage, rules: src.rules, now: now, facts: p.facts, radii: p.radii,
 		generic: src.cfg.GenericSecrets, dirs: src.dirs, repoLens: lens == LensRepo,
-	})
+	}
+
+	pl, err := placeAll(ctx, p.alerts, placed)
 	if err != nil {
 		return nil, err
 	}
@@ -673,10 +675,11 @@ func (s *Service) newView(ctx context.Context, src *viewSource, sessions []Agent
 	byFix := [3][]Card{view.Open, view.Snoozed, view.Dismissed}
 	view.Enabled, view.Lens, view.Order, view.Samples = true, lens, order, src.sample
 	view.Posture = pl.posture
-	view.Batches, view.Passes = p.facts.batchesFollowed(followedOf(p.caps)), pl.p.passes(p.alerts)
+	view.Batches, view.Passes = p.facts.batchesFollowed(followedOf(p.caps)), placed.passes(p.alerts)
 
 	if lens == LensRepo {
 		repos := pl.repoLists()
+		withPasses(repos[placeOpen], view.Passes)
 		view.Open, view.Snoozed, view.Dismissed = []Card{}, []Card{}, []Card{}
 		view.Shown = showRepos(repos, order)
 		view.Badge, view.Asking = repoBadge(repos[placeOpen])

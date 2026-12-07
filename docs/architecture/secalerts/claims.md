@@ -74,17 +74,20 @@ claim not released) refuse it too, a session that took a unit back between a pla
 record included, and its unit (`DoneIn`) is left out of another batch ("The batch … already
 did it.").
 
-So such a unit reads **Fixing**, the batch's, whatever its session is doing, unless a pull
+So such a unit, claimed in force or done in the session, reads **Fixing**, the batch's,
+whatever its session is doing, until the batch resolves or gives it back, unless a pull
 request's state says more: open (`fix-open`, `dependabot-open`, `bumped`), merged and waiting,
 or to resolve, each before the claim as it is before to do; and a session at work before them
-all, as for any fix. `heldClaim.over` puts the claim's Fixing (`claimOn`: its context carries
-the batch's newest session, idle or ended, none while no session is followed there) in place of
+all, as for any fix. `heldClaim.over` puts the batch's Fixing (`claimOn`, over every claim not
+released, `done` once none on the unit is in force, so it names `ClaimedBy` or `DoneIn`: its
+context carries the batch's newest session, idle or ended, none while no session is followed there) in place of
 what would leave the unit to do (`toDo`: to do, Dependabot couldn't, or maybe fixed), in the Fix
 dialog's plan (`statedUnits`) and in the view's units (`unitAt`, in any list, before its
-triage). A card's row reads it (`claimedLead`) when what leads it would leave it for the user
+triage; `placeUnit` names the batch on a repository's card and a row's `RowUnit` the same way,
+else what a batch did, `batchDid`). A card's row reads it (`claimedLead`) when what leads it would leave it for the user
 and none of its units still is, one of them the claim's Fixing. So **To do** only ever means a
 unit a launch may take on, and the To do and Fixing counts agree with what the Fix dialog
-offers. A claim released claims nothing, and its unit reads to do again.
+offers, in either lens. A claim released claims nothing, and its unit reads to do again.
 
 ## Reading the rows by claims
 
@@ -275,8 +278,10 @@ quits; and the Sweeper's loop looks as it starts, on each change, and every minu
 session works.
 `batchprogress_test.go` reads each moment of a batch (launched, working, needing approval, ended
 with its pull request open, every unit ticked or some given back with why, merged) from a
-Service started again over the same database, with its rows' and units' parts, and leaves a
-unit done in a session with no pull request yet out of another batch. `passes_test.go` splits
+Service started again over the same database, with its rows' and units' parts, the same on its
+repository's card in the repository lens (its `Batch`, its units, the posture, and the next pass
+as `Next`), and leaves a unit done in a session with no pull request yet, Fixing, out of
+another batch. `passes_test.go` splits
 the example-api's 23 batchable units into passes: none offered while pass 1 works or its pull
 request is open, the next ten (the unit it gave back first among them) once it merged, in
 `PlanBatch`'s order, still once GitHub closed what it did and resolved it, and none while pass 2

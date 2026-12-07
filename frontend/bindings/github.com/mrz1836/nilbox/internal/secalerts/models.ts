@@ -1052,6 +1052,15 @@ export interface RepoCard {
     "sessions": SessionContext[] | null;
 
     /**
+     * Batch is what the newest batch that took on any of its units did of them, as a card's
+     * row says it (Row.Batch): its task, how many of the units here it took on, how many its
+     * session ticked done, and those it gave back, with why; nil for none. Next is the next
+     * pass the repository offers (View.Passes), on its Open card alone, nil for none.
+     */
+    "batch": RowBatch | null;
+    "next": NextPass | null;
+
+    /**
      * SnoozedUntil is when the repository's own snooze ends, and DismissedAt when the user
      * dismissed it whole, as RFC 3339, "" for none and where its own triage doesn't put the
      * card (as Row.SnoozedUntil).
@@ -1354,7 +1363,10 @@ export const RowState = {
  * it clears, by number, and Clones the advisories of the rows the clones raise that join it,
  * A to Z, both never nil: the window narrows a row to the units a filter keeps by them, as the
  * repository lens keeps those units, the row listing the alerts themselves. OldestCriticalAt
- * is when its oldest critical alert was raised, "" for none (Unit.OldestCriticalAt).
+ * is when its oldest critical alert was raised, "" for none (Unit.OldestCriticalAt). DoneIn,
+ * ReleasedBy, and Reason are what a batch did of it, as on its Unit: the task of the batch
+ * whose session did it (the unit reads that batch's Fixing until it resolves), or of the one
+ * that gave it back (to do again), and why; "" for none.
  */
 export interface RowUnit {
     "counts": SeverityCounts;
@@ -1365,6 +1377,9 @@ export interface RowUnit {
     "alerts": number[] | null;
     "clones": string[] | null;
     "oldestCriticalAt": string;
+    "doneIn": string;
+    "releasedBy": string;
+    "reason": string;
 }
 
 /**

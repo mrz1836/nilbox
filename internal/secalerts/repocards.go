@@ -70,6 +70,13 @@ type RepoCard struct {
 	// task worktree, newest first, those that ended lately included (as a row's), never nil.
 	Sessions []SessionContext `json:"sessions"`
 
+	// Batch is what the newest batch that took on any of its units did of them, as a card's
+	// row says it (Row.Batch): its task, how many of the units here it took on, how many its
+	// session ticked done, and those it gave back, with why; nil for none. Next is the next
+	// pass the repository offers (View.Passes), on its Open card alone, nil for none.
+	Batch *RowBatch `json:"batch"`
+	Next  *NextPass `json:"next"`
+
 	// SnoozedUntil is when the repository's own snooze ends, and DismissedAt when the user
 	// dismissed it whole, as RFC 3339, "" for none and where its own triage doesn't put the
 	// card (as Row.SnoozedUntil).
@@ -128,28 +135,39 @@ func unitGroup(u *Unit) string {
 // what it is made of, the key of the card by fix its alerts are on, what it holds (its
 // alerts by severity, the worst of them and of its clone rows, and whether each alert is on
 // a development dependency alone), what is already happening about it there (unitAt), the
-// numbers of the pull requests open about it, and the task of the batch that claims it
-// (claimedBy), as the Fix dialog's plan names it. Its key, when a row plainly of one unit
-// left it unworked (rowUnits), and its Unit, which a repository's card lists, are worked
-// out for the repository lens alone (whole), with projects, which fold NuGet's lockfile.
+// numbers of the pull requests open about it, and what a batch did of it (did: claims it,
+// did it, or gave it back, and why), as the Fix dialog's plan names it. Its key, when a row
+// plainly of one unit left it unworked (rowUnits), and its Unit, which a repository's card
+// lists, are worked out for the repository lens alone (whole), with projects, which fold
+// NuGet's lockfile.
 type placedUnit struct {
 	unitMembers
 
-	projects  map[string][]string
-	kind      Kind
-	card      string
-	counts    SeverityCounts
-	severity  Severity
-	dev       bool
-	context   Context
-	partly    []Context
-	pulls     []int
-	claimedBy string
+	projects map[string][]string
+	kind     Kind
+	card     string
+	counts   SeverityCounts
+	severity Severity
+	dev      bool
+	context  Context
+	partly   []Context
+	pulls    []int
+	did      unitDid
+}
+
+// unitDid is what a batch did of a fix unit, as the Fix dialog's plan names it (Unit): the
+// task of the batch that claims it in force, that did it in its session, or that gave it
+// back, and why it did.
+type unitDid struct {
+	claimedBy  string
+	doneIn     string
+	releasedBy string
+	reason     string
 }
 
 // whole is u's Unit, in its state, as a repository's card sums it up: its alerts and clone
-// rows counted (len(u.alerts), len(u.radii)), never listed one by one, and the batch that
-// claims it named, so it is no more batchable there than in the Fix dialog's plan.
+// rows counted (len(u.alerts), len(u.radii)), never listed one by one, and what a batch did
+// of it named, so it is no more batchable there than in the Fix dialog's plan.
 func (u *placedUnit) whole() Unit {
 	key, manifest := u.key, u.manifest
 
@@ -162,7 +180,7 @@ func (u *placedUnit) whole() Unit {
 	}
 
 	unit := buildUnitOf(key, manifest, u.alerts, u.radii, false)
-	unit.ClaimedBy = u.claimedBy
+	unit.ClaimedBy, unit.DoneIn, unit.ReleasedBy, unit.Reason = u.did.claimedBy, u.did.doneIn, u.did.releasedBy, u.did.reason
 
 	return withState(unit, u.context, u.partly)
 }
@@ -196,6 +214,7 @@ func (u *placedUnit) rowUnit() RowUnit {
 	return RowUnit{
 		Counts: u.counts, Severity: u.severity, State: u.context.State, Dev: u.dev, Pulls: pulls,
 		Alerts: alerts, Clones: slices.Compact(clones), OldestCriticalAt: stamp(critical),
+		DoneIn: u.did.doneIn, ReleasedBy: u.did.releasedBy, Reason: u.did.reason,
 	}
 }
 
@@ -342,7 +361,7 @@ func (p placing) rowUnit(at place, repo string, m unitMembers, projects map[stri
 		w = p.weigh(membersKind(m), m.alerts, m.radii)
 	}
 
-	u := p.placeUnit(m, p.claimOn(repo, m), projects, at, w)
+	u := p.placeUnit(repo, m, projects, at, w)
 	p.take(at, repo, u)
 
 	return u.rowUnit()
@@ -384,11 +403,14 @@ func (p placing) behindUnits(at place, repo string, parts []unitRadius) []RowUni
 	return out
 }
 
-// placeUnit is the unit of m, projects folding NuGet's lockfile, in the place at, weighed as
-// w, claim the batch's claim in force on it (nil for none): its kind and card, its alerts
-// counted, its worst severity, whether it is only on development dependencies, its state
-// there, the pull requests open about it, and the batch that claims it.
-func (p placing) placeUnit(m unitMembers, claim *heldClaim, projects map[string][]string, at place, w weighed) placedUnit {
+// placeUnit is the unit of m on the repository keyed repo, projects folding NuGet's lockfile,
+// in the place at, weighed as w: its kind and card, its alerts counted, its worst severity,
+// whether it is only on development dependencies, its state there, the pull requests open
+// about it, and what a batch did of it, as the Fix dialog's plan says each (statedUnits): the
+// batch that holds it (claimOn), claimed by or done in, its Fixing read while nothing says
+// more, else what the newest batch that took it on did of it (batchDid).
+func (p placing) placeUnit(repo string, m unitMembers, projects map[string][]string, at place, w weighed) placedUnit {
+	claim := p.claimOn(repo, m)
 	u := placedUnit{unitMembers: m, projects: projects, kind: membersKind(m), severity: SeverityLow}
 	dev := u.kind == KindDependabot && len(m.alerts) > 0
 
@@ -413,7 +435,9 @@ func (p placing) placeUnit(m unitMembers, claim *heldClaim, projects map[string]
 	u.pulls = openPullNumbers(w.pulls)
 
 	if claim != nil {
-		u.claimedBy = claim.task
+		u.did.claimedBy, u.did.doneIn = claim.names()
+	} else {
+		u.did.doneIn, u.did.releasedBy, u.did.reason = p.batchDid(repo, m)
 	}
 
 	return u
@@ -460,8 +484,8 @@ func noUnit(r unitRadius) bool {
 	return r.row.behind || len(r.row.hits) == 0
 }
 
-// unitAt is what is already happening about m, weighed as w, claim the batch's claim in force
-// on it (nil for none), in the place at: in the open list, unitState's, the claim's Fixing
+// unitAt is what is already happening about m, weighed as w, claim the batch's hold on it
+// (claimOn, nil for none), in the place at: in the open list, unitState's, the claim's Fixing
 // while that leaves it to do (heldClaim.over), as the Fix dialog's plan says it; set aside,
 // the first context that covers it all the same, the claim's included, else its triage
 // there, as a card's row there says it (weighed.lead).
@@ -547,7 +571,7 @@ func buildRepoCard(key string, units []*placedUnit, at place, also map[string]in
 	card.Alerts = card.Counts.Total()
 	card.OldestAt, card.NewestAt = stamp(span.oldest), stamp(span.newest)
 	card.Edge = repoEdge(card.Units, at)
-	card.Sessions = repoSessions(key, units, p)
+	card.Sessions, card.Batch = repoWork(key, units, p)
 
 	if t, ok := p.repoTriage(key); ok && slices.ContainsFunc(units, func(u *placedUnit) bool {
 		return slices.ContainsFunc(u.alerts, p.setAsideByRepo)
@@ -618,13 +642,14 @@ func (s *alertSpan) add(alerts []shownAlert) {
 	}
 }
 
-// repoSessions are the sessions of the fixes launched for units' alerts and clone rows, the
-// repository keyed key's, as a row's (rowFacts.rowSessions), never nil: none, read at once,
-// on a repository no fix is on.
-func repoSessions(key string, units []*placedUnit, p placing) []SessionContext {
+// repoWork is what is under way about units, the repository keyed key's, as a row says it
+// (rowFacts.rowSessions, rowBatch): the sessions of the fixes launched for their alerts and
+// clone rows, never nil, and what the newest batch that took any of them on did of them, nil
+// for none; read at once on a repository no fix is on.
+func repoWork(key string, units []*placedUnit, p placing) ([]SessionContext, *RowBatch) {
 	facts := p.facts
-	if facts == nil || len(facts.fixesOn(key)) == 0 {
-		return []SessionContext{}
+	if facts == nil || len(facts.fixesOn(key)) == 0 && len(facts.batchesOn(key)) == 0 {
+		return []SessionContext{}, nil
 	}
 
 	var all []shownAlert
@@ -637,7 +662,7 @@ func repoSessions(key string, units []*placedUnit, p placing) []SessionContext {
 		}
 	}
 
-	return facts.rowSessions(all)
+	return facts.rowSessions(all), facts.rowBatch(all)
 }
 
 // tallyState counts on card a unit whose state context sets: to do, or fixed in a session.
