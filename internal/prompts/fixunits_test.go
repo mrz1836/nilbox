@@ -72,8 +72,12 @@ func TestFixUnitsPrintAChecklistOneLineEach(t *testing.T) {
 
 	out := renderBatchStarter(t, units)
 	assert.Contains(t, out, "\n"+fixlist.Marker+"\n", "the marker alone on its line")
-	assert.Contains(t, out, "\n8. End with one message: the checklist as it stands, starting with the same first line,",
-		"its last message shows the list, which the app gives back what is left unticked by")
+	assert.Contains(t, out, "\n8. Whether you opened the pull request or stopped, end with one message: the checklist as "+
+		"it stands, starting with the same first line,", "its last message shows the list, which the app gives back what is "+
+		"left unticked by")
+	assert.Contains(t, out, "then, below it, the pull request's URL, or, if you stopped without one, what a person needs to do.")
+	assert.NotContains(t, out, "Otherwise, finish by printing the pull request's URL.",
+		"one ending, the checklist's, never the single alert's")
 	assert.Contains(t, out, fixlist.Marker+"\nthen each line below as it is, its tag ([U1], [U2], ...) kept:\n"+units.String()+"\n")
 
 	list := fixlist.Parse(fixlist.Marker + "\n" + units.String())
