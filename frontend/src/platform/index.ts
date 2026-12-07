@@ -737,6 +737,15 @@ export type SecurityUnit = NonNullLists<secalerts.UnitSummary>
 export type SecuritySeverityCounts = secalerts.SeverityCounts
 export type SecurityKindCounts = secalerts.KindCounts
 export type SecurityPosture = NonNullLists<secalerts.Posture>
+// A batch as the repository lens follows it: how far it has got (BatchProgress: its stage,
+// its ticks, what it gave back and why, its session, and its pull request), what it did on a
+// card or a row (RowBatch), and the next pass a repository offers once its pull request
+// merged (NextPass).
+export type SecurityBatch = NonNullLists<secalerts.BatchProgress>
+export type SecurityBatchStage = secalerts.BatchStage
+export type SecurityRowBatch = NonNullLists<secalerts.RowBatch>
+export type SecurityReleasedUnit = secalerts.ReleasedUnit
+export type SecurityNextPass = NonNullLists<secalerts.NextPass>
 // SecurityTrend is how many alerts opened and closed each of the last 30 of the user's days,
 // on every repository the sweep reads, the oldest first.
 export type SecurityTrend = NonNullLists<secalerts.Trend>

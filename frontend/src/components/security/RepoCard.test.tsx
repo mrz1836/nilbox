@@ -3,9 +3,18 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { SecurityTab } from '../../lib/security'
-import type { SecurityPull, SecurityRepoCard, SecurityUnit } from '../../platform'
+import { sessionsById } from '../../lib/securitySessions'
+import type { AgentSession, SecurityBatch, SecurityPull, SecurityRepoCard, SecurityUnit } from '../../platform'
 import { renderAt } from '../../test/clock'
-import { agents, securityPull, securityRepoCard, securityUnit } from '../../test/fixtures'
+import {
+  agents,
+  agentSession,
+  securityBatch,
+  securityPull,
+  securityRepoCard,
+  securitySession,
+  securityUnit,
+} from '../../test/fixtures'
 import { platform } from '../../test/platform'
 import { RepoCardView } from './RepoCard'
 import type { SecurityActions } from './SecurityRow'
@@ -521,6 +530,311 @@ describe('RepoCardView, unfolded', () => {
     const lodash = must(cardOf().querySelector<HTMLElement>('[data-unit="dependabot:npm:lodash:web/package.json"]'))
     expect(lodash).toHaveTextContent('Also in 3 repositories')
     expect(within(lodash).queryByRole('button', { name: /Also in/ })).toBeNull()
+  })
+})
+
+// Following a batch, each moment of the plan's Following it on example-api's card: a batch
+// of seven fixes launched, ticking, waiting for approval, ended with its pull request open,
+// ended with some given back, merged and waiting for GitHub, the next pass, and cleared.
+describe('RepoCardView, following a batch', () => {
+  const task = 'sec-example-api-20260615'
+  const session = securitySession({ id: 'batch-1', prompt: 'Fix repository alerts' })
+  // fixing is the context of a unit the batch holds: its Fixing, its session beside it.
+  const fixing: SecurityUnit['context'] = { ...securityUnit().context, state: 'fixing', session }
+
+  // unit is a lodash-like bump of package in web/package.json, two high alerts, to do.
+  const unit = (name: string, overrides: Partial<SecurityUnit> = {}) =>
+    securityUnit({ key: `dependabot:npm:${name}:web/package.json`, label: name, package: name, ...overrides })
+  // held is a unit the batch claims, or did in its session (done).
+  const held = (name: string, done = false, overrides: Partial<SecurityUnit> = {}) =>
+    unit(name, {
+      state: 'fixing',
+      context: fixing,
+      batchable: false,
+      ...(done ? { doneIn: task } : { claimedBy: task }),
+      ...overrides,
+    })
+  // units are the batch's seven, the first done of them done in its session, and one more
+  // to do that it didn't take on.
+  const units = (done: number) => [
+    ...['lodash', 'minimist', 'qs', 'semver', 'ws', 'axios', 'tar'].map((name, i) => held(name, i < done)),
+    unit('left-pad'),
+  ]
+  // following is example-api's card while the batch holds units, its edge Go's for them.
+  const following = (cardUnits: SecurityUnit[], overrides: Partial<SecurityRepoCard> = {}) =>
+    securityRepoCard(
+      {
+        edge: 'agent',
+        sessions: [session],
+        batch: { task, units: 7, done: 0, released: [] },
+        ...overrides,
+      },
+      cardUnits,
+    )
+
+  // showFollowing draws card following batch, the window's sessions known.
+  function showFollowing(
+    card: SecurityRepoCard,
+    batch: SecurityBatch,
+    act = actions(),
+    known: readonly AgentSession[] = [],
+  ) {
+    renderAt(
+      <ul>
+        <RepoCardView card={card} tab="open" actions={act} batch={batch} sessions={sessionsById(known)} />
+      </ul>,
+    )
+
+    return act
+  }
+
+  // story is the card's story, the start of its second line.
+  const story = () => must(cardOf().querySelector<HTMLElement>('[data-guide="story"]'))
+  const line = () => must(cardOf().querySelector<HTMLElement>('[data-line]'))
+  const ticks = () => must(cardOf().querySelector<HTMLElement>('[data-ticks]'))
+  const tickMarks = () => [...ticks().querySelectorAll('[data-tick]')].map((t) => t.getAttribute('data-tick'))
+
+  it('launched: an agent’s edge, its session working with none of its seven ticked, its fixes Fixing', async () => {
+    showFollowing(following(units(0)), securityBatch({ done: 0, session }))
+
+    expect(cardOf().querySelector('[data-edge]')).toHaveAttribute('data-edge', 'agent')
+    expect(story()).toHaveTextContent('Claude working · 0 of 7')
+    expect(within(cardOf()).getByRole('button', { name: /^Claude session: Working/i })).toBeInTheDocument()
+    expect(ticks()).toHaveTextContent('0 of 7')
+    expect(tickMarks()).toEqual(['', '', '', '', '', '', ''])
+
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show' }))
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show all 8' }))
+
+    const tags = [...cardOf().querySelectorAll('[data-unit] [data-state]')].map((t) => t.textContent)
+    expect(tags).toEqual([...Array<string>(7).fill('Fixing'), 'To do'])
+  })
+
+  it('working: the ticks fill from the checklist, those done reading Done in session', async () => {
+    showFollowing(following(units(3), { toDo: 1 }), securityBatch({ session }))
+
+    expect(story()).toHaveTextContent('Claude working · 3 of 7')
+    expect(line()).toHaveTextContent('1 to do · 14 alerts claimed · started 15m ago')
+    expect(ticks()).toHaveAccessibleName('3 of 7 fixes done in its session')
+    expect(tickMarks()).toEqual(['on', 'on', 'on', '', '', '', ''])
+
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show' }))
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show all 8' }))
+
+    const lodash = must(cardOf().querySelector<HTMLElement>('[data-unit="dependabot:npm:lodash:web/package.json"]'))
+    expect(lodash).toHaveTextContent(`· batch ${task}Done in session`)
+    const ws = must(cardOf().querySelector<HTMLElement>('[data-unit="dependabot:npm:ws:web/package.json"]'))
+    expect(ws).toHaveTextContent('Fixing')
+  })
+
+  it('needs approval: amber and breathing, its primary showing the waiting session’s terminal', async () => {
+    const asking = { ...session, needsYou: true }
+    showFollowing(
+      following(units(3), { sessions: [asking] }),
+      securityBatch({ stage: 'needs-you', session: asking }),
+      actions(),
+      [agentSession({ id: 'batch-1', state: 'needs_approval', detail: 'to run go test ./...' })],
+    )
+
+    expect(cardOf().querySelector('[data-edge]')).toHaveAttribute('data-edge', 'urgent')
+    expect(story()).toHaveTextContent('Claude needs your approval')
+    expect(line()).toHaveTextContent('to run go test ./... · 3 of 7 done')
+    const terminal = within(cardOf()).getByRole('button', { name: 'Show terminal' })
+    expect(terminal).toHaveClass('motion-safe:animate-breathe')
+    // The slot holds the ticks alone, as an inbox card's holds its ▾ while its agent waits.
+    expect(within(cardOf()).queryByRole('button', { name: /Claude session/ })).toBeNull()
+    expect(ticks()).toHaveTextContent('3 of 7')
+
+    await userEvent.click(terminal)
+
+    expect(platform.focusSession).toHaveBeenCalledExactlyOnceWith('batch-1')
+  })
+
+  it('asks for an answer when the session waits for one', () => {
+    showFollowing(following(units(3)), securityBatch({ stage: 'needs-you' }), actions(), [
+      agentSession({ id: 'batch-1', state: 'needs_input' }),
+    ])
+
+    expect(story()).toHaveTextContent('Claude needs your answer')
+  })
+
+  it('ended with its pull request open: a grey edge, Open #215, and 7 of 7 ticked', async () => {
+    const pull = securityPull({
+      repo: 'acme-org/example-api',
+      number: 215,
+      checksState: 'running',
+      title: 'Fix 14 security alerts',
+    })
+    const ended = { ...session, active: false, ended: true, since: '2026-06-15T11:58:00Z' }
+    const open = (u: SecurityUnit): SecurityUnit => ({
+      ...u,
+      state: 'fix-open',
+      context: { ...u.context, state: 'fix-open', pull },
+      claimedBy: '',
+      doneIn: task,
+    })
+    const act = showFollowing(
+      following(units(7).slice(0, 7).map(open), { edge: 'waiting', pulls: [215], toDo: 0 }),
+      securityBatch({ stage: 'pull-open', done: 7, session: ended, pull }),
+    )
+
+    expect(cardOf().querySelector('[data-edge]')).toHaveAttribute('data-edge', 'waiting')
+    expect(story()).toHaveTextContent('PR #215 open · checks running')
+    expect(line()).toHaveTextContent('“Fix 14 security alerts” · 7 of 7 ticked')
+    expect(tickMarks()).toEqual(Array<string>(7).fill('on'))
+
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Open #215 on GitHub' }))
+
+    expect(act.onOpenPull).toHaveBeenCalledExactlyOnceWith(pull)
+  })
+
+  it('ended with some unticked: the accent again, 5 fixed · 2 couldn’t, the two back to do with the agent’s reasons', () => {
+    const pull = securityPull({ repo: 'acme-org/example-api', number: 215 })
+    const back = (name: string, reason: string) =>
+      unit(name, { releasedBy: task, reason, context: { ...securityUnit().context } })
+    const card = following(
+      [
+        ...['lodash', 'minimist', 'qs', 'semver', 'ws'].map((name) =>
+          held(name, true, { state: 'fix-open', context: { ...fixing, state: 'fix-open', pull } }),
+        ),
+        back('golang.org/x/crypto', 'needs go 1.23; the module is on 1.21'),
+        back('tar', 'generated code; fix the generator'),
+      ],
+      { edge: 'yours', toDo: 2, pulls: [215] },
+    )
+    showFollowing(
+      card,
+      securityBatch({
+        stage: 'pull-open',
+        done: 5,
+        released: [
+          { key: 'dependabot:npm:golang.org/x/crypto:web/package.json', tag: 6, reason: 'needs go 1.23' },
+          { key: 'dependabot:npm:tar:web/package.json', tag: 7, reason: 'generated code; fix the generator' },
+        ],
+        session: { ...session, active: false, ended: true },
+        pull,
+      }),
+    )
+
+    expect(cardOf().querySelector('[data-edge]')).toHaveAttribute('data-edge', 'yours')
+    expect(story()).toHaveTextContent('5 fixed · 2 couldn’t')
+    expect(line()).toHaveTextContent('PR #215 open · 2 back to do')
+    expect(tickMarks()).toEqual(['on', 'on', 'on', 'on', 'on', 'no', 'no'])
+    // The two given back show under the card, to do, each with the agent's reason.
+    const given = must(cardOf().querySelector<HTMLElement>('[data-given-back]'))
+    expect([...given.querySelectorAll('[data-unit]')].map((u) => u.textContent)).toEqual([
+      expect.stringContaining(
+        'golang.org/x/crypto → 4.17.21 · clears 2 advisories (2 high) · “needs go 1.23; the module is on 1.21”To do',
+      ),
+      expect.stringContaining(
+        'tar → 4.17.21 · clears 2 advisories (2 high) · “generated code; fix the generator”To do',
+      ),
+    ])
+    expect(within(cardOf()).getByRole('button', { name: 'Open #215 on GitHub' })).toHaveClass('text-accent')
+  })
+
+  it('merged: waiting for GitHub, saying which service closes what, and when', () => {
+    const pull = securityPull({ repo: 'acme-org/example-api', number: 215, state: 'merged' })
+    const waiting = (u: SecurityUnit): SecurityUnit => ({
+      ...u,
+      state: 'waiting',
+      context: { ...u.context, state: 'waiting', pull },
+      claimedBy: '',
+      doneIn: task,
+    })
+    const card = following(
+      [
+        waiting(held('lodash', true)),
+        waiting(held('qs', true)),
+        waiting(rule('go/sql-injection', { high: 3 }, { doneIn: task })),
+      ],
+      { edge: 'waiting', toDo: 0 },
+    )
+    showFollowing(
+      card,
+      securityBatch({ stage: 'merged', units: 3, done: 3, session: { ...session, active: false, ended: true }, pull }),
+    )
+
+    expect(cardOf().querySelector('[data-edge]')).toHaveAttribute('data-edge', 'waiting')
+    expect(story()).toHaveTextContent('Merged #215 · waiting for GitHub')
+    expect(line()).toHaveTextContent(
+      'Dependabot closes 4 alerts within a minute or so · code scanning closes 3 alerts at its next analysis',
+    )
+  })
+
+  it('offers the next pass once the last pass’s pull request merged, through the tab’s fix', async () => {
+    const pull = securityPull({ repo: 'acme-org/example-api', number: 215, state: 'merged' })
+    const next = {
+      owner: 'acme-org',
+      name: 'example-api',
+      repoKey: 'acme-org/example-api',
+      after: task,
+      pull: 215,
+      units: Array.from({ length: 10 }, (_, i) => `dependabot:npm:p${String(i)}:web/package.json`),
+      left: 17,
+    }
+    const card = following(
+      [{ ...held('lodash', true), state: 'waiting', context: { ...fixing, state: 'waiting', pull } }, unit('qs')],
+      { edge: 'yours', next, sessions: [] },
+    )
+    const batch = securityBatch({ stage: 'merged', units: 1, done: 1, session: null, pull })
+    const onFixRepo = vi.fn()
+    showFollowing(card, batch, actions({ onFixRepo }))
+
+    expect(line()).toHaveTextContent(
+      'Dependabot closes 2 alerts within a minute or so · next pass: the 10 worst of 17 to do',
+    )
+
+    // The card's own ✦ Fix… is the pass, one path for it while the batch is followed too.
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Fix the next 10 in one session…' }))
+
+    expect(onFixRepo).toHaveBeenCalledExactlyOnceWith(card, 'next')
+  })
+
+  it('says the next pass but offers no fix until the tab hands one', () => {
+    const next = {
+      owner: 'acme-org',
+      name: 'example-api',
+      repoKey: 'acme-org/example-api',
+      after: task,
+      pull: 215,
+      units: ['dependabot:npm:qs:web/package.json'],
+      left: 1,
+    }
+    showCard(securityRepoCard({ next }, [unit('qs')]))
+
+    expect(line()).toHaveTextContent('2 alerts · worst high · next pass: the 1 worst of 1 to do')
+    expect(cardOf().querySelector('[data-fix-split]')).toBeNull()
+  })
+
+  it('cleared: once GitHub closed what the batch fixed, the card reads as any other', () => {
+    const pull = securityPull({ repo: 'acme-org/example-api', number: 215, state: 'merged' })
+    showFollowing(
+      following([unit('left-pad')], { edge: 'yours', sessions: [], toDo: 1 }),
+      securityBatch({ stage: 'merged', units: 7, done: 7, session: null, pull }),
+    )
+
+    expect(cardOf().querySelector('[data-edge]')).toHaveAttribute('data-edge', 'yours')
+    expect(story()).toHaveTextContent('1 fix to do')
+    expect(cardOf().querySelector('[data-ticks]')).toBeNull()
+    expect(within(cardOf()).getByRole('button', { name: 'Show' })).toBeInTheDocument()
+  })
+
+  it('follows no batch outside the Open list', () => {
+    renderAt(
+      <ul>
+        <RepoCardView
+          card={following(units(3), { edge: 'none', snoozedUntil: '2026-06-18T09:00:00Z' })}
+          tab="snoozed"
+          actions={actions()}
+          batch={securityBatch()}
+        />
+      </ul>,
+    )
+
+    expect(cardOf()).toHaveTextContent('Back')
+    expect(cardOf()).not.toHaveTextContent('Claude working')
+    expect(cardOf().querySelector('[data-ticks]')).toBeNull()
   })
 })
 

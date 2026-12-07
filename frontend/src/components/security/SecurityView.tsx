@@ -26,6 +26,7 @@ import {
 } from '../../lib/security'
 import { filterView } from '../../lib/securityFilter'
 import { fixCard, fixName } from '../../lib/securityFix'
+import { batchesByTask, batchOf } from '../../lib/securityFollow'
 import { narrowPackage } from '../../lib/securityPackage'
 import {
   lensChoices,
@@ -36,7 +37,7 @@ import {
   type RepoFixScope,
 } from '../../lib/securityRepo'
 import type { FixPreset } from '../../lib/securityRepoFix'
-import { cardSessionsById, sessionsById } from '../../lib/securitySessions'
+import { cardSessionsById, repoSessionsById, sessionsById } from '../../lib/securitySessions'
 import { shareView } from '../../lib/securityShare'
 import { formatAgo, formatUntil, formatWhen } from '../../lib/time'
 import { snoozeEnd } from '../../lib/triage'
@@ -1076,8 +1077,11 @@ export default function SecurityView({
         : { repoRules, onRepoRule: act.onRepoRule, onRepoRuleSettings: act.onRepoRuleSettings },
   }
   // known are the window's sessions by ID, where each card finds the ones it names
-  // (cardSessionsById).
+  // (cardSessionsById, repoSessionsById).
   const known = sessionsById(sessions)
+  // batches are the batches Go follows, by repository and task, where each repository's
+  // card finds the one it follows (batchOf), each kept across reads while it didn't tick.
+  const batches = batchesByTask(view.batches)
   // fixed is the card the Fix dialog fixes, its repositories from every list, while it is
   // open and the view still holds the card, or the card the fix lens read for a leaked
   // secret asked for from a repository's card.
@@ -1251,6 +1255,8 @@ export default function SecurityView({
                               actions={actions}
                               highlighted={card.key === highlighted}
                               heading={section.heading}
+                              batch={batchOf(card, batches)}
+                              sessions={repoSessionsById(card, known)}
                             />
                           ))}
                         </ul>

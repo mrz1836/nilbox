@@ -25,6 +25,7 @@ import {
   levelShown,
   list,
   repoLensOf,
+  securityBatch,
   securityProgress,
   securityPull,
   securitySection,
@@ -191,6 +192,7 @@ type Step =
   | 'lens'
   | 'unfold'
   | 'repoChanged'
+  | 'tick'
   | 'progress'
 
 // Bound is the most cards a step may render, through the compiler and as written.
@@ -223,12 +225,14 @@ const most: Readonly<Record<Step, Bound>> = {
   lens: { compiled: 0, plain: 0 }, // none: the cards by fix leave
   unfold: { compiled: 0, plain: 0 }, // none
   repoChanged: { compiled: 0, plain: 0 }, // none
+  tick: { compiled: 0, plain: 0 }, // none
   progress: { compiled: 0, plain: 2 * firstPage }, // none
 }
 
 // mostRepos are the most repositories' cards each step may render: none before the lens
 // shows them; the switch, the repositories' first page, each once, and none by fix (most);
-// unfolding the biggest repository, that card alone, its other cards keeping their props.
+// unfolding the biggest repository, that card alone, its other cards keeping their props;
+// and a batch's tick, the card that follows it alone.
 const mostRepos: Readonly<Record<Step, Bound>> = {
   open: { compiled: 0, plain: 0 },
   more: { compiled: 0, plain: 0 },
@@ -243,6 +247,7 @@ const mostRepos: Readonly<Record<Step, Bound>> = {
   lens: { compiled: firstPage, plain: 2 * firstPage },
   unfold: { compiled: 1, plain: 2 * firstPage },
   repoChanged: { compiled: 1, plain: 2 * firstPage }, // the one that changed
+  tick: { compiled: 1, plain: 2 * firstPage }, // the one whose batch ticked
   progress: { compiled: 0, plain: 2 * firstPage },
 }
 
@@ -400,6 +405,27 @@ function withRepo(view: SecurityView, key: string, change: (card: SecurityRepoCa
   return {
     ...view,
     shown: { open: shown(view.shown.open), snoozed: shown(view.shown.snoozed), dismissed: shown(view.shown.dismissed) },
+  }
+}
+
+// ticked is a view in the repository lens once the repository's card keyed key follows a
+// batch of seven fixes whose session ticked done of them: its first fix claimed by the batch,
+// its card's batch, and the view's batches, as Go reads them after each tick.
+function ticked(view: SecurityView, key: string, done: number): SecurityView {
+  const card = must(
+    view.shown.open.flatMap((s) => s.repos).find((r) => r.key === key),
+    'the repository whose batch ticks',
+  )
+  const task = `sec-${card.name}-20260615`
+  const batch = securityBatch({ owner: card.owner, name: card.name, repoKey: card.repoKey, task, done })
+
+  return {
+    ...withRepo(view, key, (r) => ({
+      ...r,
+      units: r.units.map((u, i) => (i === 0 ? { ...u, state: 'fixing', claimedBy: task, batchable: false } : u)),
+      batch: { task, units: batch.units, done, released: [] },
+    })),
+    batches: [batch],
   }
 }
 
@@ -789,6 +815,28 @@ describe('App rendering, the Security tab', () => {
 
     expect(repoChanged.repoMounts).toBe(0)
 
+    // A batch's session ticking one more fix off its checklist, on a third repository drawn,
+    // which follows the batch from a read before (not measured): the read after the tick
+    // renders that card alone, every other card and batch keeping its object.
+    const ticking = must(
+      repos.find((r) => drawnRepos.has(r.key) && r.key !== biggest.key && r.key !== other.key),
+      'a third repository drawn',
+    ).key
+    state.view = ticked(state.view, ticking, 2)
+    send('security:updated', { open: cards, cards, badge: cards, new: 0, closed: 0 })
+    await waitFor(() => {
+      expect(found(`[data-card="${ticking}"] [data-ticks]`)).toHaveAttribute('data-ticks', '2/7')
+    }, wait)
+    state.view = ticked(state.view, ticking, 3)
+    const tick = await measure(async () => {
+      send('security:updated', { open: cards, cards, badge: cards, new: 0, closed: 0 })
+      await waitFor(() => {
+        expect(found(`[data-card="${ticking}"] [data-ticks]`)).toHaveAttribute('data-ticks', '3/7')
+      }, wait)
+    })
+
+    expect(tick.repoMounts).toBe(0)
+
     // A sweep's progress as it reads on, measured last: from the first progress heard, the
     // sweep's line counts its time every second, which would add its renders to every step
     // after it. The first starts the line, and the next is measured.
@@ -819,6 +867,7 @@ describe('App rendering, the Security tab', () => {
       lens,
       unfold,
       repoChanged,
+      tick,
       progress,
     }
 

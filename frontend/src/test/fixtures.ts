@@ -200,6 +200,7 @@ import type {
   UpdateLocationKind,
   UpdateStatus,
   SecurityAlert,
+  SecurityBatch,
   SecurityCard,
   SecurityChipInfo,
   SecurityFixPlan,
@@ -2537,6 +2538,26 @@ export function securityPull(overrides: Partial<SecurityPull> = {}): SecurityPul
     autoMergePending: false,
     mergeBot: '',
     bumpsTo: '',
+    ...overrides,
+  }
+}
+
+// securityBatch is a batch as Go follows it (BatchProgress): example-api's of seven fixes,
+// launched a quarter of an hour before the fixed clock's time, its session at work with
+// three ticked, nothing given back and no pull request yet, unless overrides says otherwise.
+export function securityBatch(overrides: Partial<SecurityBatch> = {}): SecurityBatch {
+  return {
+    owner: 'acme-org',
+    name: 'example-api',
+    repoKey: 'acme-org/example-api',
+    task: 'sec-example-api-20260615',
+    launchedAt: '2026-06-15T11:45:00Z',
+    stage: 'working',
+    units: 7,
+    done: 3,
+    released: [],
+    session: securitySession({ id: 'batch-1', prompt: 'Fix repository alerts' }),
+    pull: null,
     ...overrides,
   }
 }

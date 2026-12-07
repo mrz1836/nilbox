@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest'
+
+import type { SecurityUnit } from '../platform'
+import { agentSession, securityBatch, securityPull, securityRepoCard, securityUnit } from '../test/fixtures'
+import { batchesByTask, batchOf, followOf, nextWords, ticksOf, ticksWords } from './securityFollow'
+
+const task = 'sec-example-api-20260615'
+
+// held is a unit the batch claims, or did in its session (done).
+function held(name: string, done = false): SecurityUnit {
+  return securityUnit({
+    key: `dependabot:npm:${name}:web/package.json`,
+    label: name,
+    package: name,
+    state: 'fixing',
+    batchable: false,
+    ...(done ? { doneIn: task } : { claimedBy: task }),
+  })
+}
+
+describe('following a batch', () => {
+  it('finds the batch a repository’s card follows by its repository and task', () => {
+    const batch = securityBatch()
+    const batches = batchesByTask([batch, securityBatch({ repoKey: 'acme-org/example-web' })])
+
+    expect(batchOf(securityRepoCard({ batch: { task, units: 7, done: 3, released: [] } }), batches)).toBe(batch)
+    expect(batchOf(securityRepoCard(), batches), 'a card that follows none').toBeNull()
+    expect(
+      batchOf(
+        securityRepoCard({ batch: { task: 'sec-example-api-20260601', units: 1, done: 0, released: [] } }),
+        batches,
+      ),
+      'a batch Go no longer follows',
+    ).toBeNull()
+  })
+
+  it('ticks those done first, then those to do, then those given back', () => {
+    const batch = securityBatch({
+      units: 5,
+      done: 2,
+      released: [{ key: 'dependabot:npm:qs:web/package.json', tag: 5, reason: '' }],
+    })
+
+    expect(ticksOf(batch)).toEqual(['on', 'on', '', '', 'no'])
+    expect(ticksWords(batch)).toBe('2 of 5 fixes done in its session, 1 given back')
+    expect(ticksWords(securityBatch({ units: 1, done: 0 }))).toBe('0 of 1 fix done in its session')
+  })
+
+  it('says the batch holds what is left while its session is idle, before its last words are read', () => {
+    const card = securityRepoCard({ edge: 'agent' }, [held('lodash', true), held('qs')])
+    const follow = followOf(
+      card,
+      securityBatch({ stage: 'stopped', units: 2, done: 1 }),
+      'Claude',
+      agentSession({ state: 'idle' }),
+    )
+
+    expect(follow).toMatchObject({ edge: 'agent', story: { text: '1 of 2 done' } })
+    expect(follow?.line).toBe('Claude’s session holds the rest until it ends')
+    expect(follow?.held).toHaveLength(2)
+
+    const unlisted = followOf(card, securityBatch({ stage: 'stopped', units: 2, done: 1, session: null }), '', null)
+    expect(unlisted?.line).toBe('Its session holds the rest until it ends')
+  })
+
+  it('says a batch that kept none of what it did, its session gone with no pull request', () => {
+    const back = securityUnit({ releasedBy: task, reason: 'Done in the session, but no pull request was opened.' })
+    const follow = followOf(
+      securityRepoCard({ edge: 'yours' }, [back]),
+      securityBatch({
+        stage: 'stopped',
+        units: 1,
+        done: 0,
+        released: [{ key: back.key, tag: 1, reason: back.reason }],
+        session: null,
+      }),
+      '',
+      null,
+    )
+
+    expect(follow).toMatchObject({ edge: 'yours', story: { text: 'None fixed · 1 back to do' }, line: '1 back to do' })
+    expect(follow?.given).toEqual([back])
+  })
+
+  it('names the session’s agent as the agent while none is listed', () => {
+    const follow = followOf(securityRepoCard({}, [held('lodash')]), securityBatch({ session: null }), '', null)
+
+    expect(follow?.story.text).toBe('The agent working · 3 of 7')
+  })
+
+  it('reads as any other card once GitHub closed what a merged batch did', () => {
+    const pull = securityPull({ number: 215, state: 'merged' })
+    const back = securityUnit({ releasedBy: task, reason: 'needs go 1.23' })
+
+    expect(followOf(securityRepoCard({}, [back]), securityBatch({ stage: 'merged', pull }), 'Claude', null)).toBeNull()
+    expect(followOf(securityRepoCard(), null, 'Claude', null)).toBeNull()
+  })
+
+  it('says the next pass Go offers', () => {
+    expect(
+      nextWords({
+        owner: 'acme-org',
+        name: 'example-api',
+        repoKey: 'acme-org/example-api',
+        after: task,
+        pull: 215,
+        units: ['a', 'b'],
+        left: 12,
+      }),
+    ).toBe('next pass: the 2 worst of 12 to do')
+  })
+})

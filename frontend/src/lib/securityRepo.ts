@@ -263,7 +263,8 @@ export function unitWords(unit: ShownUnit): UnitWords {
 
 // unitStateLabel names a unit's state as its line's tag says it: its pull request's number
 // once one is open ("PR #88 open", "Dependabot #12"), "Still waiting" a day after its merge,
-// else its state's own name.
+// "Done in session" once its batch's session ticked it (UnitSummary.doneIn), which reads
+// Fixing until the batch resolves, else its state's own name.
 export function unitStateLabel(unit: SecurityUnit): string {
   const pull = unit.context.pull
 
@@ -279,20 +280,31 @@ export function unitStateLabel(unit: SecurityUnit): string {
     return 'Still waiting'
   }
 
+  if (unit.state === 'fixing' && unit.doneIn !== '') {
+    return 'Done in session'
+  }
+
   return stateLabels[unit.state]
 }
 
 // unitFixing says who is at work on a unit that reads Fixing, '' for any other: its session
-// at work, else its batch's (contextLine's words), and the batch that claims it by its task
-// (UnitSummary.claimedBy), as the Fix dialog names it.
+// at work, else its batch's (contextLine's words), and the batch that claims it, or whose
+// session did it, by its task (UnitSummary.claimedBy, doneIn), as the Fix dialog names it.
 export function unitFixing(unit: SecurityUnit): string {
   if (unit.state !== 'fixing') {
     return ''
   }
 
   const at = contextLine(unit.context, unit.kind).text
+  const batch = unit.claimedBy || unit.doneIn
 
-  return unit.claimedBy === '' ? at : `${at} · batch ${unit.claimedBy}`
+  return batch === '' ? at : `${at} · batch ${batch}`
+}
+
+// unitReason is the agent's reason for leaving a unit its batch gave back, to do again,
+// quoted ("“needs go 1.23; the module is on 1.21”"), which its line says; '' for any other.
+export function unitReason(unit: SecurityUnit): string {
+  return unit.releasedBy === '' || unit.reason === '' ? '' : `“${unit.reason}”`
 }
 
 // kindTitle says a card's alerts of a kind, in its count's tooltip.

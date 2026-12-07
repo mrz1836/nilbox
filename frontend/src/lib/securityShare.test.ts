@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { SecurityView } from '../platform'
 import {
+  securityBatch,
   securityCard,
   securityRepoCard,
   securityRepoView,
@@ -198,5 +199,30 @@ describe('shareView', () => {
     const kept = shareView(was, fewer).shown.open[0]?.repos ?? []
     expect(kept).toEqual([before[1], before[2]])
     expect(kept[0]).toBe(before[1])
+  })
+
+  it('keeps every batch followed that didn’t tick, by repository and task', () => {
+    const was = securityRepoView([securityRepoCard()], {
+      batches: [
+        securityBatch(),
+        securityBatch({ repoKey: 'acme-org/example-web', name: 'example-web', task: 'sec-example-web-20260615' }),
+      ],
+    })
+
+    expect(shareView(was, decoded(was)), 'nothing changed: the view before').toBe(was)
+
+    const next = decoded(was)
+    const web = next.batches[1]
+
+    if (web !== undefined) {
+      web.done += 1
+    }
+
+    const shared = shareView(was, next)
+
+    expect(shared.batches[0]).toBe(was.batches[0])
+    expect(shared.batches[1]).not.toBe(was.batches[1])
+    expect(shared.batches[1]?.done).toBe(4)
+    expect(shared.shown).toBe(was.shown)
   })
 })

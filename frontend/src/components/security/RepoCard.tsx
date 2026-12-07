@@ -1,7 +1,11 @@
 import { memo, useState, type ReactNode } from 'react'
 
+import { attempt } from '../../lib/call'
 import { counted, formatCount } from '../../lib/format'
+import { agentName } from '../../lib/launch'
+import type { Edge } from '../../lib/nextStep'
 import { asks, type SecurityTab } from '../../lib/security'
+import { followOf, nextWords, ticksOf, ticksWords, type Follow, type Tick } from '../../lib/securityFollow'
 import {
   groupCount,
   groupHeading,
@@ -15,20 +19,43 @@ import {
   scopeUnits,
   severityOrder,
   unitFixing,
+  unitReason,
   unitStateLabel,
   unitWords,
   type RepoFixScope,
   type ShownRepoCard,
   type ShownUnit,
 } from '../../lib/securityRepo'
-import { formatAge } from '../../lib/time'
-import { openExternal, type SecurityRepoCard, type SecuritySeverityCounts, type SecurityUnit } from '../../platform'
-import { optionsClass, partRing } from '../card/AgentSlot'
+import { noSessionsById, sessionsFor, type SessionsById } from '../../lib/securitySessions'
+import { cardSession, endedShownMs, sinceWhen } from '../../lib/sessions'
+import { formatAge, formatAgo } from '../../lib/time'
+import { toneFill, toneText, type Tone } from '../../lib/tone'
+import { useNowAs } from '../../lib/useNow'
+import {
+  focusSession,
+  openExternal,
+  type AgentSession,
+  type SecurityBatch,
+  type SecurityRepoCard,
+  type SecuritySeverityCounts,
+  type SecurityUnit,
+} from '../../platform'
+import { AgentSlot, optionsClass, partRing } from '../card/AgentSlot'
 import { ActionColumn, cardVerbClass } from '../card/CardActions'
 import { cardRowClass, edgeBar, ToneChip, TriageTag } from '../card/CardParts'
 import { CardStory } from '../card/CardStory'
-import { inkLinkClass } from '../controls'
-import { BoxIcon, BugIcon, ChevronDownIcon, ExternalIcon, FolderIcon, LockIcon, PinIcon, SparkIcon } from '../icons'
+import { ErrorText, inkLinkClass } from '../controls'
+import {
+  BoxIcon,
+  BugIcon,
+  ChevronDownIcon,
+  ExternalIcon,
+  FolderIcon,
+  LockIcon,
+  PinIcon,
+  SparkIcon,
+  TerminalIcon,
+} from '../icons'
 import { MenuButton } from '../Menu'
 import { RelativeTime } from '../RelativeTime'
 import { hoverClass } from '../TriageControls'
@@ -122,25 +149,77 @@ function RepoChips({ card, cloneWhere }: { card: ShownRepoCard; cloneWhere: stri
 }
 
 // PrimaryMove is a card's primary, the human's move: in the Snoozed and Dismissed lists,
-// Unsnooze or Restore where the repository's own triage put it there; Open #88 once a pull
-// request about its fixes is open and it waits on it, in the review sheet while the inbox
-// holds it; else Show, which unfolds its fixes (Hide once it has), loud while a fix is the
-// user's to do.
+// Unsnooze or Restore where the repository's own triage put it there; while it follows a
+// batch (follow), Show terminal, breathing, while the batch's session waits on the user, and
+// the batch's pull request once it has one, loud while some of it came back to do; Open #88
+// once a pull request about its fixes is open and it waits on it, in the review sheet while
+// the inbox holds it; else Show, which unfolds its fixes (Hide once it has), loud while a fix
+// is the user's to do.
 function PrimaryMove({
   card,
   tab,
+  edge,
+  follow,
+  canFocus,
   open,
   onToggle,
+  onError,
   actions,
 }: {
   card: ShownRepoCard
   tab: SecurityTab
+  edge: Edge
+  follow: Follow | null
+  // canFocus reports the batch's session's terminal tab there to show.
+  canFocus: boolean
   open: boolean
   onToggle: () => void
+  onError: (message: string) => void
   actions: SecurityActions
 }) {
   const name = `${card.owner}/${card.name}`
   const snoozed = tab === 'snoozed' && card.snoozedUntil !== ''
+  const session = follow?.batch.session ?? null
+  const batchPull = follow?.batch.pull ?? null
+
+  if (follow?.batch.stage === 'needs-you' && session !== null) {
+    return (
+      <button
+        type="button"
+        data-verb="terminal"
+        disabled={!canFocus}
+        title="The session waits on you: show its terminal tab"
+        onClick={() => {
+          void attempt(focusSession(session.id)).then((shown) => {
+            onError(shown.ok ? '' : shown.error)
+          })
+        }}
+        className={`${cardVerbClass('urgent', false)} motion-safe:animate-breathe`}
+      >
+        <TerminalIcon className="size-3.5" />
+        Show terminal
+      </button>
+    )
+  }
+
+  if (follow !== null && batchPull !== null && follow.batch.stage !== 'working') {
+    const number = String(batchPull.number)
+
+    return (
+      <button
+        type="button"
+        data-verb="open-pull"
+        aria-label={batchPull.itemId > 0 ? undefined : `Open #${number} on GitHub`}
+        title={batchPull.itemId > 0 ? `Open #${number} in the review sheet` : `Open #${number} on GitHub`}
+        onClick={() => {
+          actions.onOpenPull(batchPull)
+        }}
+        className={cardVerbClass(edge, edge !== 'yours')}
+      >
+        Open #{number}
+      </button>
+    )
+  }
 
   if (snoozed || (tab === 'dismissed' && card.dismissedAt !== '')) {
     return (
@@ -158,7 +237,7 @@ function PrimaryMove({
     )
   }
 
-  const number = tab === 'open' && card.edge === 'waiting' ? card.pulls[0] : undefined
+  const number = tab === 'open' && edge === 'waiting' ? card.pulls[0] : undefined
 
   if (number !== undefined) {
     const pull = pullOf(card.units, number)
@@ -177,7 +256,7 @@ function PrimaryMove({
             actions.onOpenPull(pull)
           }
         }}
-        className={cardVerbClass(card.edge, true)}
+        className={cardVerbClass(edge, true)}
       >
         Open #{number}
       </button>
@@ -191,7 +270,7 @@ function PrimaryMove({
       aria-expanded={open}
       title={open ? `Fold ${name}’s fixes` : `Show ${name}’s fixes`}
       onClick={onToggle}
-      className={cardVerbClass(card.edge, card.edge !== 'yours')}
+      className={cardVerbClass(edge, edge !== 'yours')}
     >
       {open ? 'Hide' : 'Show'}
     </button>
@@ -269,6 +348,137 @@ function FixSplit({
   )
 }
 
+// ticksTone is a batch's ticks' color, its words' and its done ticks', by where it stands:
+// an agent's while its session works, amber while it waits on the user, the accent once some
+// came back to do, done's otherwise.
+function ticksTone(batch: SecurityBatch): Tone {
+  if (batch.stage === 'working') {
+    return 'info'
+  }
+
+  if (batch.stage === 'needs-you') {
+    return 'warning'
+  }
+
+  return batch.released.length > 0 ? 'accent' : 'success'
+}
+
+// tickFill is a tick's fill, by what the batch's session did of its unit: done, in the
+// batch's tone; given back, amber; still to do, faint.
+function tickFill(tick: Tick, tone: Tone): string {
+  switch (tick) {
+    case 'on':
+      return toneFill[tone]
+    case 'no':
+      return 'bg-warning'
+    case '':
+      return 'bg-muted/30'
+  }
+}
+
+// BatchTicks are how far a batch has got, the last part of its card's live pill (joined) or
+// alone: "3 of 7", then a tick per unit it took on, filled as its session ticks them off its
+// checklist, those it gave back last, in amber. A batch of more than tickMost units draws its
+// ticks as one bar, each part as long as its count.
+function BatchTicks({ batch, joined }: { batch: SecurityBatch; joined: boolean }) {
+  const ticks = ticksOf(batch)
+  const runs = ticks.length > tickMost ? tickRuns(ticks) : ticks.map((t) => ({ tick: t, n: 1 }))
+  const tone = ticksTone(batch)
+
+  return (
+    <span
+      data-ticks={`${String(batch.done)}/${String(batch.units)}`}
+      role="img"
+      aria-label={ticksWords(batch)}
+      title={ticksWords(batch)}
+      className={`inline-flex shrink-0 items-center gap-1.5 px-2 font-semibold tabular-nums ${toneText[tone]} ${joined ? 'rounded-r-lg border border-l-0 border-border' : 'h-7.5 rounded-lg border border-border text-body'}`}
+    >
+      {formatCount(batch.done)} of {formatCount(batch.units)}
+      <span aria-hidden="true" className="flex h-1.75 w-10 gap-0.5 @max-3xl:hidden">
+        {runs.map((r, i) => (
+          <span
+            key={i}
+            data-tick={r.tick}
+            className={`min-w-0.75 rounded-full ${tickFill(r.tick, tone)}`}
+            style={{ flexGrow: r.n }}
+          />
+        ))}
+      </span>
+    </span>
+  )
+}
+
+// tickMost is the most ticks drawn one by one, the soft guard's ten: more draw as one bar.
+const tickMost = 10
+
+// tickRuns are ticks as runs of the same, each with how many it holds.
+function tickRuns(ticks: readonly Tick[]): { tick: Tick; n: number }[] {
+  const out: { tick: Tick; n: number }[] = []
+
+  for (const tick of ticks) {
+    const last = out.at(-1)
+
+    if (last?.tick === tick) {
+      last.n += 1
+    } else {
+      out.push({ tick, n: 1 })
+    }
+  }
+
+  return out
+}
+
+// BatchSlot is a card's agent slot while it follows a batch: the batch's session as the
+// inbox's live pill (AgentSlot), which opens its sessions, with its ticks (BatchTicks) as the
+// split's last part; while the session waits on the user the card's primary shows its
+// terminal, breathing, and the slot holds the ticks alone, as an inbox card's holds its ▾.
+// Once no session shows (one that ended a day ago, or none listed), fallback.
+function BatchSlot({
+  batch,
+  sessions,
+  actions,
+  fallback,
+  onError,
+}: {
+  batch: SecurityBatch
+  sessions: readonly AgentSession[]
+  actions: SecurityActions
+  fallback: ReactNode
+  onError: (message: string) => void
+}) {
+  // The pill's session reads the clock for plain values alone, as a card by fix's does.
+  const sessionId = useNowAs((now) => cardSession(sessions, now)?.id ?? null)
+  const fresh = useNowAs((now) => {
+    const s = cardSession(sessions, now)
+
+    return s?.state === 'failed' && now.getTime() - Date.parse(sinceWhen(s)) < endedShownMs
+  })
+  const found = sessions.find((s) => s.id === sessionId) ?? null
+  const session = found?.state === 'failed' && !fresh ? null : found
+
+  if (session === null) {
+    return fallback
+  }
+
+  return (
+    <AgentSlot
+      session={session}
+      sessions={sessions}
+      agents={actions.agents}
+      busy={false}
+      waits={batch.stage !== 'needs-you'}
+      // A session shows, so the slot offers no launch.
+      launch={{ words: '', label: '', title: '', disabled: true, onClick: () => undefined }}
+      options={(joined) => <BatchTicks batch={batch} joined={joined} />}
+      onShowTerminal={(id) => {
+        void attempt(focusSession(id)).then((shown) => {
+          onError(shown.ok ? '' : shown.error)
+        })
+      }}
+    />
+  )
+}
+
 // unitsShown is how many fixes of a group an unfolded card shows before Show all: enough to
 // say what the group holds, few enough that the biggest repository unfolds at once.
 const unitsShown = 3
@@ -281,8 +491,9 @@ const groupIcons: Readonly<Record<SecurityUnit['kind'], ReactNode>> = {
 }
 
 // UnitLine is one fix of an unfolded card, a line: what it changes and what it clears
-// (unitWords), a development dependency's dev tag, its state (StateTag: To do, Fixing, PR
-// #88 open), on how many other repositories the same fix is needed (Also in 3, which shows
+// (unitWords), who is fixing it, the agent's reason for one its batch gave back (unitReason),
+// a development dependency's dev tag, its state (StateTag: To do, Fixing, Done in session,
+// PR #88 open), on how many other repositories the same fix is needed (Also in 3, which shows
 // its card by fix), or, for a leaked secret, Fix alone…, which opens its own Fix dialog;
 // and how old its oldest alert is. A fix someone is on reads quieter.
 function UnitLine({
@@ -296,7 +507,8 @@ function UnitLine({
 }) {
   const words = unitWords(unit)
   const fixing = unitFixing(unit)
-  const said = [words.name, words.to, words.detail, fixing].filter((p) => p !== '').join(' ')
+  const reason = unitReason(unit)
+  const said = [words.name, words.to, words.detail, fixing, reason].filter((p) => p !== '').join(' ')
   const also = unit.alsoIn
   const alsoWords = `Also in ${counted(also, 'repository', 'repositories')}`
   // A narrow list says the count alone, the whole still read out.
@@ -322,6 +534,12 @@ function UnitLine({
           <span data-fixing className="text-muted">
             {' '}
             · {fixing}
+          </span>
+        )}
+        {reason !== '' && (
+          <span data-reason title={`Given back by batch ${unit.releasedBy}`} className="text-muted">
+            {' '}
+            · {reason}
           </span>
         )}
         {unit.scope === 'development' && (
@@ -444,6 +662,27 @@ function RepoUnits({
   )
 }
 
+// GivenBack are the fixes a batch the card follows gave back, to do again, each on its line
+// with the agent's reason, under the card while its fixes are folded, so none goes back
+// silently.
+function GivenBack({
+  units,
+  onAlsoIn,
+}: {
+  units: readonly ShownUnit[]
+  onAlsoIn: ((key: string) => void) | undefined
+}) {
+  return (
+    <div data-given-back className="relative z-10 col-[3/-1] row-start-2 mt-1.5">
+      <ul aria-label="Given back to do">
+        {units.map((u) => (
+          <UnitLine key={u.key} unit={u} onAlsoIn={onAlsoIn} onFixAlone={undefined} />
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 export interface RepoCardViewProps {
   card: ShownRepoCard
   tab: SecurityTab
@@ -453,6 +692,12 @@ export interface RepoCardViewProps {
   // heading is the section's heading the card shows under in the Org order, its owner,
   // which its title doesn't say again.
   heading?: string
+  // batch is the batch the card follows (batchOf: the newest that took any of its fixes
+  // on), as far as it has got, shared across reads; null for none.
+  batch?: SecurityBatch | null
+  // sessions are the window's agent sessions the card names, by ID (repoSessionsById),
+  // where its live pill finds the batch's: none without it.
+  sessions?: SessionsById
 }
 
 // RepoCardView is one repository's card in the repository lens, an inbox card in its
@@ -465,23 +710,50 @@ export interface RepoCardViewProps {
 // when something is unusual (RepoChips); its state column, the severity bar with its
 // counts, under the quiet controls that set the whole repository aside while it is lit
 // (RepoTriage); and its action column, the human's move (PrimaryMove: Show, Open #88, or
-// Unsnooze and Restore) and the agent's (FixSplit: ✦ Fix 23 in one session… and its ▾).
+// Unsnooze and Restore) and the agent's (FixSplit: ✦ Fix 23 in one session… and its ▾, or ✦
+// Fix the next 10 in one session… once the last pass merged).
+//
+// In the Open list it is the session's card while it follows a batch (followOf), until
+// GitHub closes what the batch fixed: its edge, story, and byline say where the batch stands
+// ("Claude working · 3 of 7", "Claude needs your approval", "PR #215 open" with "7 of 7
+// ticked", "5 fixed · 2 couldn’t", "Merged #215 · waiting for GitHub" and which service
+// closes what when); its agent slot is the batch's session as the inbox's live pill with its
+// ticks (BatchSlot); and the fixes it gave back show under it with the agent's reasons
+// (GivenBack).
 //
 // It is memo's, as a card by fix is (SecurityCardView), its props the same while its data
-// is: its card (shared across reads, securityShare.ts) and the tab's actions.
+// is: its card (shared across reads, securityShare.ts), the tab's actions, its batch (shared
+// too), and its sessions (repoSessionsById).
 export const RepoCardView = memo(function RepoCardView({
   card,
   tab,
   actions,
   highlighted = false,
   heading = '',
+  batch = null,
+  sessions: known = noSessionsById,
 }: RepoCardViewProps) {
   const [open, setOpen] = useState(false)
   // all is Show all: every fix of each group, not its first three.
   const [all, setAll] = useState(false)
-  const edge = card.edge
-  const story = repoStory(card, tab)
-  const line = repoLine(card, tab)
+  const [slotError, setSlotError] = useState('')
+  // The batch's session as the window's list has it, else as Go named it, which words the
+  // card's story: whose session, and whether it waits for an approval or an answer.
+  const batchSession = batch?.session ?? null
+  const listed = batchSession === null ? null : (known.get(batchSession.id) ?? null)
+  const follow =
+    tab === 'open'
+      ? followOf(card, batch, batchSession === null ? '' : agentName(actions.agents, batchSession.agent), listed)
+      : null
+  const edge: Edge = follow?.edge ?? card.edge
+  const story = follow?.story ?? repoStory(card, tab)
+  const next = tab === 'open' && card.next !== null ? card.next : null
+  const line = [follow?.line ?? repoLine(card, tab), next === null ? '' : nextWords(next)]
+    .filter((p) => p !== '')
+    .join(' · ')
+  // since is when the batch at work started, which its byline says in place of the oldest
+  // alert's age.
+  const since = follow !== null && ['working', 'needs-you'].includes(follow.batch.stage) ? follow.batch.launchedAt : ''
   const name = `${card.owner}/${card.name}`
   const aside = { snoozedUntil: card.snoozedUntil, dismissedAt: card.dismissedAt, setAsideBy: 0 }
   const asideKnown = tab === 'snoozed' ? card.snoozedUntil !== '' : card.dismissedAt !== ''
@@ -492,6 +764,37 @@ export const RepoCardView = memo(function RepoCardView({
   const alsoIn = actions.onAlsoIn
   // fixSecret opens a leaked secret's own Fix dialog, in the Open list.
   const fixSecret = actions.onFixSecret
+  const onAlsoIn =
+    alsoIn === undefined
+      ? undefined
+      : (key: string) => {
+          alsoIn(key, tab)
+        }
+  // offer is the agent slot while no session of a batch shows: ✦ Fix N in one session…, or
+  // the next pass once Go offers it (FixSplit); offers reports it shows, the tab handing a
+  // fix and something to fix.
+  const onFix = actions.onFixRepo
+  const offer = <FixSplit card={card} onFix={onFix} />
+  const offers =
+    onFix !== undefined && (next === null ? scopeUnits(card.units, 'all').length > 0 : next.units.length > 0)
+  let agent: ReactNode = null
+
+  if (follow !== null) {
+    const contexts = batchSession === null ? card.sessions : [batchSession, ...card.sessions]
+
+    agent = (
+      <BatchSlot
+        batch={follow.batch}
+        sessions={sessionsFor(contexts, known)}
+        actions={actions}
+        // With no session to show, the slot offers what the card offers, else its ticks.
+        fallback={offers ? offer : <BatchTicks batch={follow.batch} joined={false} />}
+        onError={setSlotError}
+      />
+    )
+  } else if (tab === 'open') {
+    agent = offer
+  }
 
   return (
     <li
@@ -563,11 +866,18 @@ export const RepoCardView = memo(function RepoCardView({
               ·
             </span>
             {line}
-            {card.oldestAt !== '' && (
+            {since !== '' ? (
               <>
-                {' · oldest '}
-                <RelativeTime iso={card.oldestAt} show={formatAge} />
+                {' · started '}
+                <RelativeTime iso={since} show={formatAgo} />
               </>
+            ) : (
+              card.oldestAt !== '' && (
+                <>
+                  {' · oldest '}
+                  <RelativeTime iso={card.oldestAt} show={formatAge} />
+                </>
+              )
             )}
           </span>
           <KindCounts card={card} />
@@ -592,23 +902,29 @@ export const RepoCardView = memo(function RepoCardView({
       )}
       <ActionColumn
         className="col-[-2/-1] row-start-1"
-        primary={<PrimaryMove card={card} tab={tab} open={open} onToggle={toggle} actions={actions} />}
-        agent={tab === 'open' ? <FixSplit card={card} onFix={actions.onFixRepo} /> : null}
+        primary={
+          <PrimaryMove
+            card={card}
+            tab={tab}
+            edge={edge}
+            follow={follow}
+            canFocus={listed?.canFocus ?? batchSession?.canFocus ?? false}
+            open={open}
+            onToggle={toggle}
+            onError={setSlotError}
+            actions={actions}
+          />
+        }
+        agent={agent}
       />
-      {open && (
+      {open ? (
         <RepoUnits
           card={card}
           all={all}
           onShowAll={() => {
             setAll(true)
           }}
-          onAlsoIn={
-            alsoIn === undefined
-              ? undefined
-              : (key) => {
-                  alsoIn(key, tab)
-                }
-          }
+          onAlsoIn={onAlsoIn}
           onFixSecret={
             fixSecret === undefined || tab !== 'open'
               ? undefined
@@ -617,7 +933,10 @@ export const RepoCardView = memo(function RepoCardView({
                 }
           }
         />
+      ) : (
+        follow !== null && follow.given.length > 0 && <GivenBack units={follow.given} onAlsoIn={onAlsoIn} />
       )}
+      <ErrorText error={slotError} className="relative z-10 col-[3/-1] mt-1.5" />
     </li>
   )
 })

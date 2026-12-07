@@ -33,6 +33,7 @@ import {
   mixedSecurityView,
   prompt,
   securityAlert,
+  securityBatch,
   securityCard,
   securityPackage,
   securityPosture,
@@ -1825,6 +1826,36 @@ describe('SecurityView, by repository or by fix', () => {
     expect(await screen.findByRole('dialog', { name: 'Fix the leaked secret' })).toBeInTheDocument()
     expect(platform.securityCardsIn).toHaveBeenCalledWith('fix', '')
     expect(platform.setSecurityLens).not.toHaveBeenCalled()
+  })
+
+  it('follows on a repository’s card the batch Go follows there, its session from the window’s own list', () => {
+    const task = 'sec-example-api-20260615'
+    const session = securitySession({ id: 'batch-1' })
+    const api = securityRepoCard(
+      { edge: 'agent', sessions: [session], batch: { task, units: 7, done: 3, released: [] } },
+      [securityUnit({ state: 'fixing', claimedBy: task, batchable: false })],
+    )
+    const view = securityRepoView([web(), api], {
+      batches: [
+        securityBatch({ session }),
+        // Another repository's batch, which no card here follows.
+        securityBatch({ repoKey: 'acme-org/example-docs', name: 'example-docs', task: 'sec-example-docs-20260615' }),
+      ],
+    })
+    renderAt(
+      <Host
+        initial={view}
+        agents={bothAgents()}
+        sessions={[agentSession({ id: 'batch-1', state: 'idle', canFocus: true })]}
+      />,
+    )
+
+    const card = cardNamed('acme-org/example-api')
+    expect(card).toHaveTextContent('Claude working · 3 of 7')
+    expect(card.querySelector('[data-ticks]')).toHaveAttribute('data-ticks', '3/7')
+    // The pill is the session as the window's list has it: its turn is done.
+    expect(within(card).getByRole('button', { name: /Claude’s done/ })).toBeInTheDocument()
+    expect(cardNamed('acme-org/example-web').querySelector('[data-ticks]')).toBeNull()
   })
 })
 
