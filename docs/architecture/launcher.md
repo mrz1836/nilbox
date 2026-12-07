@@ -287,3 +287,29 @@ returns one it has as it is (`CloneTarget.Found`, nothing run), refuses a name t
 GitHub's rules (`repo.ErrInvalid`), and runs one clone at a time with `Clone`. Either tells
 `Config.Cloned` of the clone it made, and `CloneRepo` of one it found, made outside the app,
 which core hands the Security tab's sweep, so its rows show it at once.
+
+## A batch of security alerts
+
+A batch (`batch.go`) is a repository's launch that fixes many of its security alerts in one
+session, one worktree, and one pull request: its prompt is a batch prompt (`prompts.Prompt.Batch`,
+a prompt for security alerts whose text uses `{{.FixUnits}}`, as the Fix repository alerts
+starter's does), and the request names the alerts of the fix units ticked
+(`RepoLaunchRequest.Alerts`; `Alert`, when set too, is one more, so the Fix dialog of one alert
+launching a batch prompt makes a batch of that alert's unit). A prompt that fixes one alert
+takes one, in `Alert` or a one-item list, and refuses more (`ErrOneAlert`). The launcher reads
+the alerts through its `BatchReader` (`Config.Batches`, core's `launchAlerts` again, so the
+launcher never imports secalerts): `OpenAlerts`, every alert in one read, each refused in words
+as a fix of one is (not open, `ErrAlertGone`; a sample's, `ErrSampleAlert`; on another
+repository, `ErrAlertElsewhere`; of a kind the prompt doesn't cover, `prompts.ErrWrongKind`), and
+a leaked secret whatever the prompt covers (`ErrSecretInBatch`: revoked and fixed alone); then
+`PlanBatch`, core's over `secalerts.BatchOfAlerts`, the fix units those alerts make, each whole,
+worst first, as the Security tab checks a batch (1 to 50 still to do; its refusals come back in
+its own words), each with its key, the keys of what it clears, and its line on the checklist
+(`prompts.FixUnit`, from core's `promptUnit`). What it leaves out (a unit already handled, an
+alert gone since) is named in `RepoResolution.Notice` and the launch's `Notice`. The plan keeps
+the batch (`planned.batch`), `fillRepo` fills the prompt in with its checklist
+(`Data.WithFixUnits`) and no one alert's values, and its task is `sec-<repository>-<YYYYMMDD>`
+(`prompts.BatchTask`, the repository's name as a fix's slug is cut), which `taskPattern` takes as
+a fix's. Once its session started, the launch records it as a fix is recorded, with each unit and
+what it clears (`StartedFix.Units`, the alert ""), so the Security tab claims each alert for the
+batch ([batches and their claims](secalerts/claims.md)).

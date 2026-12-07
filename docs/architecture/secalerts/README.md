@@ -9,6 +9,7 @@
 - [What each row says, and the fixes](rows.md)
 - [Fix units: what one change clears on one repository, and a batch of them](units.md)
 - [The lens, repository cards, the posture, and the trend](lenses.md)
+- [Batches and their claims](claims.md)
 - [The blast radius](blast-radius.md)
 - [What can't be read, and hiding it](warnings.md)
 - [What follows a sweep: progress, re-reads, a fix's session, and the inbox](follow-through.md)
@@ -85,6 +86,8 @@ in what order, what each read learns, when an alert closes, and Refresh: [the sw
   the unresolved fixes' branches, records their pull requests, and resolves a fix ([when each kind clears](rows.md#fixes-and-when-each-kind-clears)). The
   rows compare `worktree` with each session's folder after expanding `~` on both sides
   (`Config.Home`), so a `~` form, as an older record may hold, still matches.
+- `security_fix_claims`: each alert a batch, kind `batch` in `security_fixes` since
+  `0131_security_fix_claims.sql`, took on ([batches and their claims](claims.md)).
 - `security_merges`: a related pull request the app saw merge, by repository and number, with
   GitHub's `merged_at`, when the app learned of it (`seen_at`), what a row says of it (`pull`, a
   JSON object), and the keys of the cards it relates to (`cards`, a JSON array; a package's card

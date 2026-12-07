@@ -120,10 +120,11 @@ Dependabot couldn't) or it is a unit of clone rows that may already be fixed (`R
 which the dialog may tick. `Batchable` is to do, no secret, and a fix released; `Ticked` is
 batchable and ticked by default, never a clone row's that may be fixed.
 
-A fix is still recorded per advisory on a repository ([fixes launched](rows.md#fixes-launched)),
-so it covers its advisory's alerts in every manifest there: a unit whose every advisory a fix
-covers reads Fixing, even a fix launched for the same advisory in another manifest's unit,
-until a fix records the units it took.
+A fix of one alert is still recorded per advisory on a repository ([fixes
+launched](rows.md#fixes-launched)), so it covers its advisory's alerts in every manifest there:
+a unit whose every advisory such a fix covers reads Fixing, even one launched for the same
+advisory in another manifest's unit. A batch claims the alerts of the units it took alone
+([batches and their claims](claims.md)), so only those read Fixing.
 
 ## A batch
 
@@ -154,8 +155,10 @@ critical and high, runtime (all but development-only), Dependabot, and code scan
 switch is off the plan is empty; a repository the sweep doesn't read has no unit; a name that is
 no repository's is refused (`ErrBadRepository`).
 
-`RepoFixPlan` and `PlanBatch` are functions taking the `Service`, as `RecordFix` is: the runtime
-binds every method of the Service to the window, so a method would be bound at once.
+`RepoFixPlan` is a bound method, which the Fix dialog of a repository reads as it opens. `PlanBatch`
+and `BatchOfAlerts` (a batch of the units holding the alerts a launch names) are functions taking
+the `Service`, as `RecordFix` is: the runtime binds every method of the Service to the window, so
+they stay out of its reach.
 
 `Unit.Summary` is a unit as a repository's card lists it (`UnitSummary`): what it changes, the
 group the card lists it under (`Group`), its counts (`AlertCount`, `CloneCount`, `FileCount`,

@@ -195,6 +195,7 @@ before changing it.
 | [What each row says, and the fixes](architecture/secalerts/rows.md) | A repository's row on a card, its states and contexts, a fix recorded as it starts, and when each kind clears |
 | [Fix units](architecture/secalerts/units.md) | A repository's alerts as the changes that clear them, their keys and versions, a batch's rules, and a repository's plan |
 | [The lens, repository cards, the posture, and the trend](architecture/secalerts/lenses.md) | The tab by repository or by fix, a repository's card and its fix units, where the open alerts stand, and the last 30 days |
+| [Batches and their claims](architecture/secalerts/claims.md) | A session that fixes many units of one repository: the alerts it claims, how its rows read them, and when it is done |
 | [The blast radius](architecture/secalerts/blast-radius.md) | A Go advisory's other clones that require a version it covers, from the clones alone   |
 | [What can't be read, and hiding it](architecture/secalerts/warnings.md) | Secret scanning only admins see, and the page's warnings hidden on this Mac |
 | [What follows a sweep](architecture/secalerts/follow-through.md) | A sweep's progress, Dependabot's pull request kept, the re-reads after a merge, a fix's session stopping, and the inbox's read |

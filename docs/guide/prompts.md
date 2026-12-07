@@ -146,7 +146,10 @@ alert's, grouped as **Security alert** in the cheat sheet while the Security tab
 version it covers, `.AlertURL` then being the advisory's page) for a Dependabot alert; `.Rule`, `.Tool`, and `.Message` for a code scanning alert; `.Location` (as
 `path:line`) for a code scanning alert or a leaked secret; `.SecretType` and `.Provider` (who issued
 it, when the app can tell from its type) for a leaked secret, never the secret itself; and
-`.AlertURL` for every kind. A variable another kind's alert doesn't have is empty, so the cheat
+`.AlertURL` for every kind. A prompt that uses `.FixUnits` fixes many alerts of a repository in one
+session, as the **Fix repo alerts** starter does: it is the checklist of the fixes the session takes,
+worst first, one line each (`- [ ] [U1] Bump lodash (npm) in web/package.json to 4.17.21 — 6 alerts,
+worst high`), and no one alert's variable is set beside it. A variable another kind's alert doesn't have is empty, so the cheat
 sheet names the kinds that have each and dims one none of the ticked kinds has, and the editor warns
 where a prompt uses one a kind it covers lacks (".Rule is empty for Dependabot alerts: it's only set
 for code scanning alerts."). Every other prompt never sees them set, marked **Alerts only**.

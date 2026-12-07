@@ -82,7 +82,8 @@ the same card; one resolved, or of another card, is the branch's past (a task's 
 the same day once the morning's fix merged and its branch was deleted), so the new fix replaces
 it, its pull request forgotten. It then tells the window the tab changed, so the row shows the
 fix's session at once. A record that fails is tried once more by the launcher, which then says
-in the launch's notice that the fix started unrecorded.
+in the launch's notice that the fix started unrecorded. A batch, many units in one session, is
+recorded with the alerts it claims, and is for those alone ([batches and their claims](claims.md)).
 
 While [a source stands in](source.md), every open alert reads as a sample (`OpenAlert.Sample`), which
 the launcher refuses to fix ("Fix is off on sample alerts: their repositories are samples, not
