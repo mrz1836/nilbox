@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { SecurityCard, SecuritySection } from '../platform'
 import { blastRow, securityAlert, securityCard, securityPackage, securityRow, securitySection } from '../test/fixtures'
 import { filterSecurity, securitySuggestions } from './securityFilter'
+import { narrowPackage } from './securityPackage'
 
 // cards are a list's cards: a critical advisory on two repositories, one to do and one with
 // Dependabot's pull request; a low development-only advisory; a code scanning rule; and a
@@ -165,6 +166,47 @@ describe('filterSecurity', () => {
     expect(card?.repos).toBe(1)
     expect(card?.alerts).toBe(1)
     expect(card?.states).toEqual([{ state: 'dependabot-open', count: 1 }])
+  })
+
+  it('narrows a package card’s advisories and bump to the rows it keeps, as Go narrows the Repo order’s', () => {
+    const advisory = (ghsa: string, patchedVersion: string, alerts: number) => ({
+      ghsa,
+      cves: [],
+      severity: 'high' as const,
+      summary: `A flaw ${ghsa} fixes`,
+      url: '',
+      patchedVersion,
+      alerts,
+    })
+    const alert = (name: string, number: number, ghsa: string) =>
+      securityAlert({ key: `dependabot:acme-org/${name}#${String(number)}`, number, ghsa })
+    const lodash = securityCard({
+      key: 'dependabot:npm/lodash',
+      title: 'lodash',
+      repos: 2,
+      alerts: 3,
+      package: securityPackage({
+        ecosystem: 'NPM',
+        name: 'lodash',
+        to: '4.17.21',
+        advisories: [advisory('GHSA-bbbb', '4.17.21', 1), advisory('GHSA-aaaa', '4.17.12', 2)],
+      }),
+      rows: [
+        securityRow({ name: 'web' }, [alert('web', 1, 'GHSA-aaaa'), alert('web', 2, 'GHSA-bbbb')]),
+        securityRow({ name: 'api' }, [alert('api', 3, 'GHSA-aaaa')]),
+      ],
+    })
+    const first = (query: string, narrow?: typeof narrowPackage) =>
+      filterSecurity([securitySection({ cards: [lodash] })], query, narrow)?.sections[0]?.cards[0]
+
+    expect(first('repo:api', narrowPackage)?.package).toEqual({
+      ...lodash.package,
+      to: '4.17.12',
+      advisories: [advisory('GHSA-aaaa', '4.17.12', 1)],
+    })
+    expect(first('kind:dependabot', narrowPackage)?.package, 'every row kept: the card as it was').toBe(lodash.package)
+    expect(first('repo:api')?.package, 'a caller that only counts leaves it be').toBe(lodash.package)
+    expect(first('repo:api')?.repos).toBe(1)
   })
 
   it('counts a card the Repo and Org orders show once per repository once, as the list counts it', () => {

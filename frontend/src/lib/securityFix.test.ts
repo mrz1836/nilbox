@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { Prompt, RepoTarget, SecurityRow } from '../platform'
+import type { Prompt, RepoTarget, SecurityCard, SecurityRow } from '../platform'
 import {
   agents,
   alertDefaults,
@@ -112,6 +112,81 @@ describe('fixRows', () => {
       fixRows(rows, '').map((r) => r.key),
       'without its package, the worst, as any other card’s row',
     ).toEqual(['dependabot:acme-org/web#1', 'dependabot:acme-org/tools#5'])
+  })
+
+  it('compares the fixes as versions, never as text, and falls back where they don’t compare', () => {
+    const pkgOf = (...advisories: ReturnType<typeof advisoryAt>[]) =>
+      securityPackage({ ecosystem: 'NPM', name: 'example-lib', to: '', advisories })
+    const row = securityRow({ name: 'web' }, [
+      securityAlert({ key: 'dependabot:acme-org/web#1', number: 1, severity: 'critical', ghsa: 'GHSA-aaaa-aaaa-aaaa' }),
+      securityAlert({ key: 'dependabot:acme-org/web#2', number: 2, ghsa: 'GHSA-bbbb-bbbb-bbbb' }),
+    ])
+    const keyOf = (pkg: SecurityCard['package']) => fixRows([row], '', pkg)[0]?.key
+
+    // As text, 2.0.0-rc.1 sorts past 2.0.0; as versions, the release is the later.
+    expect(
+      keyOf(pkgOf(advisoryAt('GHSA-aaaa-aaaa-aaaa', '2.0.0-rc.1'), advisoryAt('GHSA-bbbb-bbbb-bbbb', '2.0.0'))),
+    ).toBe('dependabot:acme-org/web#2')
+    expect(
+      keyOf(pkgOf(advisoryAt('GHSA-aaaa-aaaa-aaaa', 'v2.0.0'), advisoryAt('GHSA-bbbb-bbbb-bbbb', '1.9.0'))),
+      'a leading v aside',
+    ).toBe('dependabot:acme-org/web#1')
+    expect(
+      keyOf(pkgOf(advisoryAt('GHSA-aaaa-aaaa-aaaa', '1.0.post1'), advisoryAt('GHSA-bbbb-bbbb-bbbb', '1.2.0'))),
+      'where one doesn’t read as a version, the highest that does',
+    ).toBe('dependabot:acme-org/web#2')
+    expect(
+      keyOf(pkgOf(advisoryAt('GHSA-aaaa-aaaa-aaaa', ''), advisoryAt('GHSA-bbbb-bbbb-bbbb', ''))),
+      'with no fix at all, the worst',
+    ).toBe('dependabot:acme-org/web#1')
+  })
+
+  it('names what a row’s clone raises beside its alerts when its fix is the furthest', () => {
+    const pkg = securityPackage({
+      to: '0.33.0',
+      advisories: [
+        advisoryAt('GHSA-2c6m-9xrv-q8fj', '0.31.0'),
+        { ...advisoryAt('GHSA-r4d2-us00-xnet', '0.33.0'), alerts: 0 },
+      ],
+    })
+    const raised = blastRow({ name: 'example-repo' }).blast
+    const row = securityRow({
+      raised:
+        raised === null
+          ? null
+          : {
+              ...raised,
+              key: 'dependabot:acme-org/example-repo@GHSA-r4d2-us00-xnet',
+              advisories: ['GHSA-r4d2-us00-xnet'],
+              requires: raised.requires.map((q) => ({ ...q, vulnerableRange: '< 0.33.0', patchedVersion: '0.33.0' })),
+            },
+    })
+
+    const [fix] = fixRows([row], '', pkg)
+    expect(fix?.key, 'its launch bumps as far as the clone needs').toBe(
+      'dependabot:acme-org/example-repo@GHSA-r4d2-us00-xnet',
+    )
+    expect(fix?.alert?.key, 'and the dialog still says it by its alert').toBe('dependabot:acme-org/example-repo#7')
+    expect(fixRows([{ ...row, raised: null }], '', pkg)[0]?.key, 'without it, its alert').toBe(
+      'dependabot:acme-org/example-repo#7',
+    )
+  })
+
+  it('names a row the clones alone raise of two advisories by its own key, its furthest fix’s', () => {
+    const two = blastRow({ name: 'quiet' })
+    const blast = two.blast === null ? null : { ...two.blast, key: 'dependabot:acme-org/quiet@GHSA-r4d2-us00-xnet' }
+    const row = {
+      ...two,
+      blast: blast === null ? null : { ...blast, advisories: ['GHSA-2c6m-9xrv-q8fj', 'GHSA-r4d2-us00-xnet'] },
+    }
+    const pkg = securityPackage({
+      to: '0.33.0',
+      advisories: [advisoryAt('GHSA-2c6m-9xrv-q8fj', '0.31.0'), advisoryAt('GHSA-r4d2-us00-xnet', '0.33.0')],
+    })
+
+    expect(fixRows([row], '', pkg).map((r) => [r.key, r.alert])).toEqual([
+      ['dependabot:acme-org/quiet@GHSA-r4d2-us00-xnet', null],
+    ])
   })
 
   it('names a row the clones alone raise by its own key, ticked to do, and holds one behind', () => {

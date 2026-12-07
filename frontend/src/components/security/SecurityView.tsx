@@ -28,6 +28,7 @@ import {
 } from '../../lib/security'
 import { filterSecurity } from '../../lib/securityFilter'
 import { fixCard, fixName } from '../../lib/securityFix'
+import { narrowPackage } from '../../lib/securityPackage'
 import { cardSessionsById, sessionsById } from '../../lib/securitySessions'
 import { shareView } from '../../lib/securityShare'
 import { formatAgo, formatUntil, formatWhen } from '../../lib/time'
@@ -904,7 +905,7 @@ export default function SecurityView({
   // while it filters.
   const lists = securityTabs.map((t) => {
     const all = sectionsOf(view, t.id)
-    const filtered = filterSecurity(all, query)
+    const filtered = filterSecurity(all, query, narrowPackage)
 
     return { tab: t, n: listOf(view, t.id).length, sections: filtered?.sections ?? all, filtered }
   })

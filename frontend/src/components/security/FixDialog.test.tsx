@@ -453,6 +453,62 @@ describe('FixDialog', () => {
     )
   })
 
+  it('launches a clone’s rows of two advisories by the one whose fix is the furthest, raised beside an alert or alone', async () => {
+    platform.launchRepo.mockResolvedValue(started())
+    const later = 'GHSA-r4d2-us00-xnet'
+    const base = blastRow({ name: 'quiet' }).blast
+
+    if (base === null) {
+      throw new Error('a row the clones raise has its blast')
+    }
+
+    const needs = base.requires.map((q) => ({ ...q, vulnerableRange: '< 0.33.0', patchedVersion: '0.33.0' }))
+    const card = securityCard({
+      repos: 2,
+      package: securityPackage({
+        to: '0.33.0',
+        advisories: [
+          ...securityPackage().advisories,
+          {
+            ghsa: later,
+            cves: [],
+            severity: 'medium',
+            summary: 'A panic in the HTML tokenizer',
+            url: `https://github.com/advisories/${later}`,
+            patchedVersion: '0.33.0',
+            alerts: 0,
+          },
+        ],
+      }),
+      rows: [
+        securityRow({
+          name: 'example-repo',
+          raised: { ...base, key: `dependabot:acme-org/example-repo@${later}`, advisories: [later], requires: needs },
+        }),
+        blastRow({
+          name: 'quiet',
+          blast: {
+            ...base,
+            key: `dependabot:acme-org/quiet@${later}`,
+            advisories: ['GHSA-2c6m-9xrv-q8fj', later],
+            requires: needs,
+          },
+        }),
+      ],
+    })
+    const { dialog, onClose } = open(card)
+
+    await userEvent.click(await openButton(dialog, 'Open 2 in Claude'))
+
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledOnce()
+    })
+    expect(platform.launchRepo.mock.calls.map(([req]) => [req.repo, req.alert])).toEqual([
+      ['acme-org/example-repo', `dependabot:acme-org/example-repo@${later}`],
+      ['acme-org/quiet', `dependabot:acme-org/quiet@${later}`],
+    ])
+  })
+
   it('ticks a row the clones alone raise, launches it by its own key, and holds a clone behind', async () => {
     platform.launchRepo.mockResolvedValue(started())
     const behind = blastRow({

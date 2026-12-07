@@ -649,6 +649,22 @@ func TestABumpMovesToTheHighestPatchedVersion(t *testing.T) {
 		{name: "a release past its pre-release", patched: []string{"2.0.0-rc.1", "2.0.0"}, to: "2.0.0"},
 		{name: "pre-releases by their words", patched: []string{"2.0.0-beta", "2.0.0-rc1"}, to: "2.0.0-rc1"},
 		{
+			name: "a numbered pre-release below a word", patched: []string{"1.0.0-alpha.beta", "1.0.0-alpha.1"},
+			to: "1.0.0-alpha.beta",
+		},
+		{
+			name: "pre-release numbers by their numbers", patched: []string{"1.0.0-rc.10", "1.0.0-rc.9"},
+			to: "1.0.0-rc.10",
+		},
+		{
+			name: "a longer pre-release past its start", patched: []string{"1.0.0-alpha.1", "1.0.0-alpha"},
+			to: "1.0.0-alpha.1",
+		},
+		{
+			name: "empty build metadata can't be read", patched: []string{"1.2.3+", "1.0.0"},
+			atLeast: []string{"1.0.0", "1.2.3+"},
+		},
+		{
 			name:    "Go's pseudo-versions by their times",
 			patched: []string{"v0.0.0-20240101000000-abcdef123456", "v0.0.0-20231201000000-123456abcdef"},
 			to:      "v0.0.0-20240101000000-abcdef123456",

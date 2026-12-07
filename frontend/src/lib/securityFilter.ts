@@ -127,9 +127,17 @@ export interface FilteredSecurity {
   matches: number
 }
 
-// matchCard is card as a query shows it, with only its rows the row filters keep, or null
-// when it doesn't match.
-function matchCard(card: SecurityCard, query: Query): SecurityCard | null {
+// PackageNarrower is a package as some of its card's rows show it: lib/securityPackage's
+// narrowPackage, which the tab hands filterSecurity, so the first paint, which counts the
+// cards a filter keeps for the toolbar, never loads it.
+export type PackageNarrower = (pkg: SecurityCard['package'], rows: readonly SecurityRow[]) => SecurityCard['package']
+
+// keepPackage leaves a narrowed card's package as it was, for a caller that only counts.
+const keepPackage: PackageNarrower = (pkg) => pkg
+
+// matchCard is card as a query shows it, with only its rows the row filters keep, its package
+// narrowed by narrow, or null when it doesn't match.
+function matchCard(card: SecurityCard, query: Query, narrow: PackageNarrower = keepPackage): SecurityCard | null {
   const { rowFilters, cardFilters } = splitFilters(query)
 
   if (!matchesTerms(query.terms, cardHay(card))) {
@@ -150,14 +158,16 @@ function matchCard(card: SecurityCard, query: Query): SecurityCard | null {
     return null
   }
 
-  return rows.length === card.rows.length ? card : narrowed(card, rows)
+  return rows.length === card.rows.length ? card : narrowed(card, rows, narrow)
 }
 
-// narrowed is card with only rows, its counts recounted over them, so its line sums what it
-// shows.
-function narrowed(card: SecurityCard, rows: SecurityRow[]): SecurityCard {
+// narrowed is card with only rows, its counts recounted over them and its package narrowed
+// to them by narrow (narrowPackage, as Go narrows the repository order's card), so its
+// title's bump and its line say what it shows.
+function narrowed(card: SecurityCard, rows: SecurityRow[], narrow: PackageNarrower): SecurityCard {
   return {
     ...card,
+    package: narrow(card.package, rows),
     rows,
     states: countStates(rows),
     repos: rows.length,
@@ -165,8 +175,14 @@ function narrowed(card: SecurityCard, rows: SecurityRow[]): SecurityCard {
   }
 }
 
-// filterSecurity narrows sections by src, or is null for a query that filters nothing.
-export function filterSecurity(sections: readonly SecuritySection[], src: string): FilteredSecurity | null {
+// filterSecurity narrows sections by src, each card's package by narrow (the tab's
+// narrowPackage; left as it was for a caller that only counts), or is null for a query that
+// filters nothing.
+export function filterSecurity(
+  sections: readonly SecuritySection[],
+  src: string,
+  narrow: PackageNarrower = keepPackage,
+): FilteredSecurity | null {
   const query = parseQuery(src, securitySpec)
 
   if (isEmpty(query)) {
@@ -177,7 +193,7 @@ export function filterSecurity(sections: readonly SecuritySection[], src: string
   const out: SecuritySection[] = []
 
   for (const section of sections) {
-    const cards = section.cards.map((c) => matchCard(c, query)).filter((c): c is SecurityCard => c !== null)
+    const cards = section.cards.map((c) => matchCard(c, query, narrow)).filter((c): c is SecurityCard => c !== null)
 
     for (const c of cards) {
       matched.add(c.key)

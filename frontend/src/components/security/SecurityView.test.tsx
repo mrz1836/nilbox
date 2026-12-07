@@ -30,6 +30,7 @@ import {
   prompt,
   securityAlert,
   securityCard,
+  securityPackage,
   securityProgress,
   securityRow,
   securityScope,
@@ -537,6 +538,32 @@ describe('SecurityView', () => {
     expect(cardNamed('GitHub Personal Access Token')).toBeInTheDocument()
     expect(screen.queryByRole('listitem', { name: /golang/ })).not.toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /Open/ })).toHaveTextContent('1 of 2')
+  })
+
+  it('bumps a package card the filter narrows to what the rows it keeps need', () => {
+    const later = {
+      ghsa: 'GHSA-r4d2-us00-xnet',
+      cves: [],
+      severity: 'medium' as const,
+      summary: 'A panic in the HTML tokenizer',
+      url: '',
+      patchedVersion: '0.33.0',
+      alerts: 1,
+    }
+    const card = securityCard({
+      repos: 2,
+      package: securityPackage({ to: '0.33.0', advisories: [...securityPackage().advisories, later] }),
+      rows: [
+        securityRow({ name: 'api' }),
+        securityRow({ name: 'web' }, [
+          securityAlert({ key: 'dependabot:acme-org/web#9', number: 9, ghsa: 'GHSA-r4d2-us00-xnet' }),
+        ]),
+      ],
+    })
+    const view = securityView({ open: [card] })
+    renderAt(<Host initial={{ ...view, shown: levelShown(view) }} query="repo:acme-org/api" />)
+
+    expect(cardNamed(/golang/).querySelector('h3')).toHaveTextContent('golang.org/x/net → 0.31.0')
   })
 
   it('ends a list the filter hides some of with how many, and clears the filter from there', async () => {

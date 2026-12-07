@@ -19,11 +19,12 @@ import { alertKindInfo, coversAlert } from './alertPrompts'
 import { counted, formatCount } from './format'
 import { agentName } from './launch'
 import { pullWords, repoName } from './security'
+import { narrowPackage, sameVersion } from './securityPackage'
 
 // FixRow is one repository in the Fix dialog: its row on the card, the key its launch names
-// (its alert's, fixAlert, or, for a row the clones alone raise, the row's own), that alert
-// (null for such a row), whether the user may tick it, whether it starts ticked, and, for
-// one that doesn't, why.
+// (fixTarget: an alert's, what its clone raises beside them, or, for a row the clones alone
+// raise, the row's own), the alert it is said by (null for such a row), whether the user may
+// tick it, whether it starts ticked, and, for one that doesn't, why.
 export interface FixRow {
   row: SecurityRow
   repo: string
@@ -100,36 +101,47 @@ export function fixable(row: SecurityRow): boolean {
   return heldReason(row) === ''
 }
 
-// fixAlert is the alert a row's launch names: on a package's row, of several advisories, the
-// one whose advisory's fixed version is the highest, so the bump its prompt asks for clears
-// every advisory there that a version fixes (a session that takes every alert of the row is
-// to come), the worst first of those alike; on any other row, its first, the worst; null
-// for a row with none.
-function fixAlert(row: SecurityRow, pkg: SecurityCard['package']): SecurityAlert | null {
+// fixTarget is what a row's launch names, and the alert the dialog says it by: on a
+// package's row, the alert whose advisory's fixed version is the bump the row needs
+// (narrowPackage, the furthest fix, as Go works it out), so the prompt asks for the bump that
+// clears every advisory there a version fixes (a session that takes every alert of the row
+// is to come), the worst of those alike; or, when that bump is what the row's clone alone
+// raises beside its alerts (its raised), the raised advisory's own key, which bumps that far.
+// Where versions don't compare, the alert fixed in the highest that does, else the worst. A
+// row the clones alone raise names itself (its blast's key, its furthest fix's), and any
+// other row its first alert, the worst; '' and null for a row with none.
+function fixTarget(row: SecurityRow, pkg: SecurityCard['package']): { key: string; alert: SecurityAlert | null } {
   const first = row.alerts[0] ?? null
 
-  if (pkg === null || first === null) {
-    return first
+  if (first === null) {
+    return { key: row.blast?.key ?? '', alert: null }
   }
 
+  const bump = narrowPackage(pkg, [row])
+
+  if (pkg === null || bump === null) {
+    return { key: first.key, alert: first }
+  }
+
+  const to = bump.to !== '' ? bump.to : (bump.atLeast[0] ?? '')
   const fixedIn = (a: SecurityAlert) => pkg.advisories.find((adv) => adv.ghsa === a.ghsa)?.patchedVersion ?? ''
-  let best = first
+  const reaching = row.alerts.find((a) => sameVersion(fixedIn(a), to))
 
-  for (const a of row.alerts) {
-    if (fixedIn(a).localeCompare(fixedIn(best), undefined, { numeric: true }) > 0) {
-      best = a
-    }
+  if (reaching !== undefined) {
+    return { key: reaching.key, alert: reaching }
   }
 
-  return best
+  if (row.raised !== null && row.raised.requires.some((q) => sameVersion(q.patchedVersion, to))) {
+    return { key: row.raised.key, alert: first }
+  }
+
+  return { key: first.key, alert: first }
 }
 
-// fixRow is row as the Fix dialog lists it, its launch naming its alert (fixAlert, by pkg,
-// its card's package), or, for a row the clones alone raise, the row itself; null for a row
-// with neither.
+// fixRow is row as the Fix dialog lists it, its launch naming what fixTarget says, by pkg,
+// its card's package; null for a row with nothing to name.
 function fixRow(row: SecurityRow, pkg: SecurityCard['package']): FixRow | null {
-  const alert = fixAlert(row, pkg)
-  const key = alert?.key ?? row.blast?.key ?? ''
+  const { key, alert } = fixTarget(row, pkg)
 
   if (key === '') {
     return null
