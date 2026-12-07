@@ -26,6 +26,7 @@ import {
   type ShownRepoCard,
   type ShownUnit,
 } from '../../lib/securityRepo'
+import { cardBox, noUnits, tickable, untickableWhy } from '../../lib/securitySelect'
 import { noSessionsById, sessionsFor, type SessionsById } from '../../lib/securitySessions'
 import { cardSession, endedShownMs, sinceWhen } from '../../lib/sessions'
 import { formatAge, formatAgo } from '../../lib/time'
@@ -495,15 +496,20 @@ const groupIcons: Readonly<Record<SecurityUnit['kind'], ReactNode>> = {
 // a development dependency's dev tag, its state (StateTag: To do, Fixing, Done in session,
 // PR #88 open), on how many other repositories the same fix is needed (Also in 3, which shows
 // its card by fix), or, for a leaked secret, Fix alone…, which opens its own Fix dialog;
-// and how old its oldest alert is. A fix someone is on reads quieter.
+// and how old its oldest alert is. A fix someone is on reads quieter. In select mode its
+// box leads it (onSelect), off for a fix a batch can't take, saying why.
 function UnitLine({
   unit,
   onAlsoIn,
   onFixAlone,
+  checked,
+  onSelect,
 }: {
   unit: ShownUnit
   onAlsoIn: ((key: string) => void) | undefined
   onFixAlone: (() => void) | undefined
+  checked: boolean
+  onSelect: ((on: boolean) => void) | undefined
 }) {
   const words = unitWords(unit)
   const fixing = unitFixing(unit)
@@ -522,8 +528,24 @@ function UnitLine({
   return (
     <li
       data-unit={unit.key}
-      className="-mx-2 grid grid-cols-[minmax(0,1fr)_auto_auto_2.25rem] items-center gap-x-2.5 rounded-md px-2 py-1 text-body hover:bg-raised/60"
+      className={`-mx-2 grid grid-cols-[minmax(0,1fr)_auto_auto_2.25rem] items-center gap-x-2.5 rounded-md px-2 py-1 text-body hover:bg-raised/60 ${onSelect === undefined ? '' : 'selecting:grid-cols-[1rem_minmax(0,1fr)_auto_auto_2.25rem]'}`}
     >
+      {onSelect !== undefined && (
+        // Its box shows in select mode alone (the list's data-selecting), so entering it
+        // draws no line again.
+        <input
+          type="checkbox"
+          data-select-unit
+          aria-label={`Select ${words.name}`}
+          title={tickable(unit) ? undefined : untickableWhy(unit)}
+          checked={tickable(unit) && checked}
+          disabled={!tickable(unit)}
+          onChange={(e) => {
+            onSelect(e.target.checked)
+          }}
+          className="checkbox hidden selecting:block"
+        />
+      )}
       <span title={said} className={`min-w-0 truncate ${asks(unit.state) ? '' : 'opacity-75'}`}>
         <span className={`font-semibold ${unit.kind === 'secret-scanning' ? 'text-danger' : 'text-text'}`}>
           {words.name}
@@ -592,19 +614,24 @@ function UnitLine({
 // over a line in the border color, a step brighter than the lines' details) that names it
 // and counts its fixes and alerts. Each group shows its first three fixes, then how many
 // more it holds, until Show all shows every one. A leaked secret's line offers Fix alone…
-// (onFixSecret, by its card's key).
+// (onFixSecret, by its card's key). In select mode each line leads with its box, ticked as
+// selected says (onSelect).
 function RepoUnits({
   card,
   all,
   onShowAll,
   onAlsoIn,
   onFixSecret,
+  selected,
+  onSelect,
 }: {
   card: ShownRepoCard
   all: boolean
   onShowAll: () => void
   onAlsoIn: ((key: string) => void) | undefined
   onFixSecret: ((key: string) => void) | undefined
+  selected: ReadonlySet<string>
+  onSelect: ((unit: string, on: boolean) => void) | undefined
 }) {
   const groups = groupsOf(card.units)
   const hidden = all ? 0 : groups.reduce((n, g) => n + Math.max(0, g.units.length - unitsShown), 0)
@@ -631,6 +658,14 @@ function RepoUnits({
                 <UnitLine
                   key={u.key}
                   unit={u}
+                  checked={selected.has(u.key)}
+                  onSelect={
+                    onSelect === undefined
+                      ? undefined
+                      : (on) => {
+                          onSelect(u.key, on)
+                        }
+                  }
                   onAlsoIn={onAlsoIn}
                   onFixAlone={
                     u.kind === 'secret-scanning' && onFixSecret !== undefined
@@ -676,7 +711,14 @@ function GivenBack({
     <div data-given-back className="relative z-10 col-[3/-1] row-start-2 mt-1.5">
       <ul aria-label="Given back to do">
         {units.map((u) => (
-          <UnitLine key={u.key} unit={u} onAlsoIn={onAlsoIn} onFixAlone={undefined} />
+          <UnitLine
+            key={u.key}
+            unit={u}
+            onAlsoIn={onAlsoIn}
+            onFixAlone={undefined}
+            checked={false}
+            onSelect={undefined}
+          />
         ))}
       </ul>
     </div>
@@ -702,6 +744,9 @@ export interface RepoCardViewProps {
   // follows is read from, since following is about the session, not the filter: card itself
   // without it.
   whole?: SecurityRepoCard
+  // selected are the keys of its fixes ticked in select mode, noUnits (one object) while
+  // none is, so a card keeps its props while others are ticked.
+  selected?: ReadonlySet<string>
 }
 
 // RepoCardView is one repository's card in the repository lens, an inbox card in its
@@ -725,9 +770,15 @@ export interface RepoCardViewProps {
 // ticks (BatchSlot); and the fixes it gave back show under it with the agent's reasons
 // (GivenBack).
 //
+// In the Open list, select mode (the list's data-selecting) shows a box in its mark's place,
+// which ticks every fix its ✦ Fix… would (cardBox; a shift-click every card drawn since the
+// last box clicked), partly ticked while some of them are, and a box on each fix's line
+// once unfolded; neither is drawn again by entering it, only by what is ticked on this card
+// (selected).
+//
 // It is memo's, as a card by fix is (SecurityCardView), its props the same while its data
 // is: its card (shared across reads, securityShare.ts), the tab's actions, its batch (shared
-// too), and its sessions (repoSessionsById).
+// too), its sessions (repoSessionsById), and its fixes ticked.
 export const RepoCardView = memo(function RepoCardView({
   card,
   tab,
@@ -737,6 +788,7 @@ export const RepoCardView = memo(function RepoCardView({
   batch = null,
   sessions: known = noSessionsById,
   whole,
+  selected = noUnits,
 }: RepoCardViewProps) {
   const [open, setOpen] = useState(false)
   // all is Show all: every fix of each group, not its first three.
@@ -809,6 +861,11 @@ export const RepoCardView = memo(function RepoCardView({
     agent = offer
   }
 
+  // selectCard and selectUnit tick the card and its fixes in select mode, in the Open list.
+  const selectCard = tab === 'open' ? actions.onSelectCard : undefined
+  const selectUnit = tab === 'open' ? actions.onSelectUnit : undefined
+  const box = cardBox(card.units, selected)
+
   return (
     <li
       data-card={card.key}
@@ -825,10 +882,32 @@ export const RepoCardView = memo(function RepoCardView({
       <span
         aria-hidden="true"
         data-mark
-        className="col-start-2 row-start-1 grid size-7 place-items-center rounded-lg bg-raised text-caption font-semibold text-text"
+        className={`col-start-2 row-start-1 grid size-7 place-items-center rounded-lg bg-raised text-caption font-semibold text-text ${selectCard === undefined ? '' : 'selecting:hidden'}`}
       >
         {initials(card.name)}
       </span>
+      {selectCard !== undefined && (
+        // The card's box, in its mark's place in select mode alone.
+        <span className="relative z-10 col-start-2 row-start-1 hidden size-7 place-items-center selecting:grid">
+          <input
+            type="checkbox"
+            data-select-card
+            aria-label={`Select ${name}`}
+            title={box.disabled ? 'Nothing here a batch can take' : `Tick every fix to do on ${name}`}
+            checked={box.checked}
+            disabled={box.disabled}
+            ref={(el) => {
+              if (el !== null) {
+                el.indeterminate = box.mixed
+              }
+            }}
+            onChange={(e) => {
+              selectCard(card, e.target.checked, e.nativeEvent instanceof MouseEvent && e.nativeEvent.shiftKey)
+            }}
+            className="checkbox"
+          />
+        </span>
+      )}
       <div className="col-start-3 row-start-1 min-w-0">
         <div className="flex min-w-0 items-center gap-1.5">
           <h3 className="flex max-w-full min-w-0 items-baseline">
@@ -943,6 +1022,14 @@ export const RepoCardView = memo(function RepoCardView({
               ? undefined
               : (key) => {
                   fixSecret(key, name)
+                }
+          }
+          selected={selected}
+          onSelect={
+            selectUnit === undefined
+              ? undefined
+              : (unit, on) => {
+                  selectUnit(card.key, unit, on)
                 }
           }
         />

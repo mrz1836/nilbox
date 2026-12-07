@@ -24,7 +24,7 @@ import {
 } from '../../lib/security'
 import { useRowToggle } from '../../lib/rowToggle'
 import { givenBackReason, rowFollow } from '../../lib/securityFollow'
-import type { RepoFixScope } from '../../lib/securityRepo'
+import type { RepoFixScope, ShownRepoCard } from '../../lib/securityRepo'
 import { rowSessions, type SessionsById } from '../../lib/securitySessions'
 import { formatAge, formatAgo, formatFull } from '../../lib/time'
 import {
@@ -150,6 +150,12 @@ export interface SecurityActions {
   // rules are what a card's menu pins and mutes its repositories with (Pin or mute
   // repository, the inbox's); without them it offers none.
   rules?: RepoRuleActions | undefined
+  // onSelectCard ticks a repository's card in select mode, or unticks it: every fix its box
+  // ticks (on), or every fix of it; with range, every card drawn from the last box clicked
+  // to this one. onSelectUnit ticks or unticks one fix, by its card's key and its own.
+  // Without them, a repository's card offers no box.
+  onSelectCard?: ((card: ShownRepoCard, on: boolean, range: boolean) => void) | undefined
+  onSelectUnit?: ((card: string, unit: string, on: boolean) => void) | undefined
 }
 
 // FixChecks is the inbox's Fix checks launch for a Dependabot pull request whose checks

@@ -16,6 +16,7 @@ import type {
   SecurityPull,
   SecurityRow,
   SecurityStatus,
+  SecurityUnit,
   SecurityView as View,
 } from '../../platform'
 import { renderAt } from '../../test/clock'
@@ -1987,5 +1988,96 @@ describe('SecurityView’s posture strip', () => {
     await act(() => import('./PostureStrip'))
 
     expect(screen.queryByRole('region', { name: 'Where the open alerts stand' })).toBeNull()
+  })
+})
+
+describe('SecurityView, select mode', () => {
+  // npm is a Dependabot unit bumping name in web/package.json, to do.
+  const npm = (name: string, overrides: Partial<SecurityUnit> = {}) =>
+    securityUnit({ key: `dependabot:npm:${name}:web/package.json`, label: name, package: name, ...overrides })
+
+  // leaked is a leaked secret's unit, which no batch takes.
+  const leaked = npm('token', { key: 'secret:1', kind: 'secret-scanning', batchable: false, alertCount: 1 })
+
+  // repos are three repositories: example-api with two fixes to do and a leaked secret,
+  // example-web with one, and example-docs with one.
+  const repos = () => [
+    securityRepoCard({}, [npm('lodash'), npm('qs', { alertCount: 3 }), leaked]),
+    securityRepoCard({ name: 'example-web' }, [npm('lodash', { alertCount: 5 })]),
+    securityRepoCard({ name: 'example-docs' }, [npm('marked')]),
+  ]
+
+  const list = () => screen.getByRole('region', { name: 'Security alerts' })
+  const selectButton = () => screen.getByRole('button', { name: 'Select' })
+  const boxOf = (name: string) =>
+    within(cardNamed(`acme-org/${name}`)).getByRole('checkbox', { name: `Select acme-org/${name}` })
+
+  it('offers Select in the Open list by repository alone, marking the list while it is on', async () => {
+    renderAt(<Host initial={securityRepoView(repos())} />)
+
+    expect(list()).not.toHaveAttribute('data-selecting')
+
+    await userEvent.click(selectButton())
+
+    expect(selectButton()).toHaveAttribute('aria-pressed', 'true')
+    expect(list()).toHaveAttribute('data-selecting')
+
+    await userEvent.click(screen.getByRole('tab', { name: /Snoozed/ }))
+
+    expect(screen.queryByRole('button', { name: 'Select' })).toBeNull()
+    expect(list()).not.toHaveAttribute('data-selecting')
+  })
+
+  it('offers no Select by fix', () => {
+    renderAt(<Host initial={securityView()} />)
+
+    expect(screen.queryByRole('button', { name: 'Select' })).toBeNull()
+  })
+
+  it('ticks every fix to do with a card’s box but the secret, a range with shift, and unticks all leaving it', async () => {
+    const user = userEvent.setup()
+    renderAt(<Host initial={securityRepoView(repos())} />)
+    await user.click(selectButton())
+    await user.click(boxOf('example-api'))
+
+    expect(boxOf('example-api')).toBeChecked()
+
+    await user.click(within(cardNamed('acme-org/example-api')).getByRole('button', { name: 'Show' }))
+    const api = cardNamed('acme-org/example-api')
+
+    expect(within(api).getByRole('checkbox', { name: 'Select lodash' })).toBeChecked()
+    expect(within(api).getByRole('checkbox', { name: 'Select qs' })).toBeChecked()
+    expect(within(api).getByRole('checkbox', { name: 'Select token' })).not.toBeChecked()
+    expect(within(api).getByRole('checkbox', { name: 'Select token' })).toBeDisabled()
+
+    // Unticking one of its fixes leaves the card partly ticked.
+    await user.click(within(api).getByRole('checkbox', { name: 'Select qs' }))
+
+    expect(boxOf('example-api')).toBePartiallyChecked()
+
+    // Shift ticks every card from the last box clicked, in the order drawn.
+    await user.click(boxOf('example-web'))
+    await user.keyboard('{Shift>}')
+    await user.click(boxOf('example-docs'))
+    await user.keyboard('{/Shift}')
+
+    expect(boxOf('example-web')).toBeChecked()
+    expect(boxOf('example-docs')).toBeChecked()
+    expect(boxOf('example-api')).toBePartiallyChecked()
+
+    await user.click(boxOf('example-api'))
+    await user.keyboard('{Shift>}')
+    await user.click(boxOf('example-docs'))
+    await user.keyboard('{/Shift}')
+
+    expect(boxOf('example-api')).not.toBeChecked()
+    expect(boxOf('example-web')).not.toBeChecked()
+    expect(boxOf('example-docs')).not.toBeChecked()
+
+    await user.click(boxOf('example-web'))
+    await user.click(selectButton())
+    await user.click(selectButton())
+
+    expect(boxOf('example-web')).not.toBeChecked()
   })
 })

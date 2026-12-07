@@ -23,6 +23,11 @@
    dialog, takes its compact layout there. */
 @custom-variant short (@media (max-height: 660px));
 
+/* selecting is the Security tab's select mode: the list's root carries data-selecting while
+   it is on, so a repository card's box shows in its mark's place and each fix's line its
+   box, by style alone, and entering or leaving it draws no card again. */
+@custom-variant selecting (&:where([data-selecting] *));
+
 /* The tokens the components share. Each is written out as a literal, so a utility carries
    its value itself rather than reading a variable. */
 @theme inline {

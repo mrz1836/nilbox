@@ -896,6 +896,143 @@ describe('RepoCardView, following a batch', () => {
   })
 })
 
+describe('RepoCardView, select mode', () => {
+  // npm is a Dependabot unit of package in web/package.json, to do.
+  const npm = (name: string, overrides: Partial<SecurityUnit> = {}) =>
+    securityUnit({ key: `dependabot:npm:${name}:web/package.json`, label: name, package: name, ...overrides })
+
+  // mixed is example-api's card of two fixes to do, one with a pull request open, one
+  // claimed by a batch, and a leaked secret.
+  const mixed = () =>
+    securityRepoCard({}, [
+      npm('lodash'),
+      rule('go/sql-injection', { high: 2 }),
+      npm('semver', { state: 'fix-open', context: pullOpen(securityPull({ number: 88 })), batchable: false }),
+      npm('ws', { state: 'fixing', claimedBy: 'sec-example-api-20261201', batchable: false }),
+      secret(),
+    ])
+
+  // selecting draws card in select mode, as the list's data-selecting turns it on, with
+  // selected ticked.
+  function selecting(card: SecurityRepoCard, act: SecurityActions, selected?: ReadonlySet<string>) {
+    renderAt(
+      <div data-selecting>
+        <ul>
+          <RepoCardView card={card} tab="open" actions={act} selected={selected} />
+        </ul>
+      </div>,
+    )
+  }
+
+  const box = () => within(cardOf()).getByRole('checkbox', { name: 'Select acme-org/example-api' })
+  const unitBox = (name: string) => within(cardOf()).getByRole('checkbox', { name: `Select ${name}` })
+
+  it('ticks with its box every fix to do a batch may take, a shift-click a range', async () => {
+    const onSelectCard = vi.fn()
+    const card = mixed()
+    selecting(card, actions({ onSelectCard, onSelectUnit: vi.fn() }))
+
+    expect(box()).not.toBeChecked()
+    expect(box()).not.toBePartiallyChecked()
+
+    await userEvent.click(box())
+
+    expect(onSelectCard).toHaveBeenLastCalledWith(card, true, false)
+
+    // Shift held, as one user's keys are.
+    const user = userEvent.setup()
+    await user.keyboard('{Shift>}')
+    await user.click(box())
+    await user.keyboard('{/Shift}')
+
+    expect(onSelectCard).toHaveBeenLastCalledWith(card, true, true)
+  })
+
+  it('is ticked once every fix its box ticks is, partly while some are, and unticks them', async () => {
+    const onSelectCard = vi.fn()
+    const card = mixed()
+    const all = new Set(['dependabot:npm:lodash:web/package.json', 'code-scanning:CodeQL:go/sql-injection'])
+    selecting(card, actions({ onSelectCard, onSelectUnit: vi.fn() }), all)
+
+    expect(box()).toBeChecked()
+
+    await userEvent.click(box())
+
+    expect(onSelectCard).toHaveBeenLastCalledWith(card, false, false)
+  })
+
+  it('is partly ticked while some of its fixes are, and ticks the rest', async () => {
+    const onSelectCard = vi.fn()
+    const card = mixed()
+    selecting(
+      card,
+      actions({ onSelectCard, onSelectUnit: vi.fn() }),
+      new Set(['dependabot:npm:lodash:web/package.json']),
+    )
+
+    expect(box()).toBePartiallyChecked()
+
+    await userEvent.click(box())
+
+    expect(onSelectCard).toHaveBeenLastCalledWith(card, true, false)
+  })
+
+  it('ticks a fix on its line, but never a secret or one already under way, saying why', async () => {
+    const onSelectUnit = vi.fn()
+    selecting(
+      mixed(),
+      actions({ onSelectCard: vi.fn(), onSelectUnit }),
+      new Set(['dependabot:npm:lodash:web/package.json']),
+    )
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show' }))
+
+    expect(unitBox('lodash')).toBeChecked()
+    expect(unitBox('go/sql-injection')).not.toBeChecked()
+    expect(unitBox('semver')).toBeDisabled()
+    expect(unitBox('semver')).toHaveAttribute('title', 'Already under way')
+    expect(unitBox('ws')).toHaveAttribute('title', 'In batch sec-example-api-20261201')
+    expect(unitBox('Generic API key')).toBeDisabled()
+    expect(unitBox('Generic API key')).toHaveAttribute('title', expect.stringMatching(/fixed alone/) as string)
+
+    await userEvent.click(unitBox('go/sql-injection'))
+
+    expect(onSelectUnit).toHaveBeenLastCalledWith(
+      'repo:acme-org/example-api',
+      'code-scanning:CodeQL:go/sql-injection',
+      true,
+    )
+
+    await userEvent.click(unitBox('lodash'))
+
+    expect(onSelectUnit).toHaveBeenLastCalledWith(
+      'repo:acme-org/example-api',
+      'dependabot:npm:lodash:web/package.json',
+      false,
+    )
+  })
+
+  it('offers no box on a card nothing of which a batch can take', () => {
+    selecting(securityRepoCard({}, [secret()]), actions({ onSelectCard: vi.fn(), onSelectUnit: vi.fn() }))
+
+    expect(box()).toBeDisabled()
+  })
+
+  it('draws no box in a set-aside list, nor while the tab offers no select mode', () => {
+    renderAt(
+      <ul>
+        <RepoCardView
+          card={mixed()}
+          tab="snoozed"
+          actions={actions({ onSelectCard: vi.fn(), onSelectUnit: vi.fn() })}
+        />
+        <RepoCardView card={mixed()} tab="open" actions={actions()} />
+      </ul>,
+    )
+
+    expect(screen.queryByRole('checkbox')).toBeNull()
+  })
+})
+
 // must is value, failing the test when there is none.
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {

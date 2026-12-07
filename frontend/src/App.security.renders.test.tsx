@@ -193,6 +193,8 @@ type Step =
   | 'unfold'
   | 'repoChanged'
   | 'tick'
+  | 'select'
+  | 'selectTick'
   | 'progress'
 
 // Bound is the most cards a step may render, through the compiler and as written.
@@ -226,13 +228,16 @@ const most: Readonly<Record<Step, Bound>> = {
   unfold: { compiled: 0, plain: 0 }, // none
   repoChanged: { compiled: 0, plain: 0 }, // none
   tick: { compiled: 0, plain: 0 }, // none
+  select: { compiled: 0, plain: 0 }, // none
+  selectTick: { compiled: 0, plain: 0 }, // none
   progress: { compiled: 0, plain: 2 * firstPage }, // none
 }
 
 // mostRepos are the most repositories' cards each step may render: none before the lens
 // shows them; the switch, the repositories' first page, each once, and none by fix (most);
 // unfolding the biggest repository, that card alone, its other cards keeping their props;
-// and a batch's tick, the card that follows it alone.
+// a batch's tick, the card that follows it alone; entering select mode, none (the list's
+// data-selecting shows the boxes); and ticking a card's box, that card alone.
 const mostRepos: Readonly<Record<Step, Bound>> = {
   open: { compiled: 0, plain: 0 },
   more: { compiled: 0, plain: 0 },
@@ -248,6 +253,8 @@ const mostRepos: Readonly<Record<Step, Bound>> = {
   unfold: { compiled: 1, plain: 2 * firstPage },
   repoChanged: { compiled: 1, plain: 2 * firstPage }, // the one that changed
   tick: { compiled: 1, plain: 2 * firstPage }, // the one whose batch ticked
+  select: { compiled: 0, plain: 2 * firstPage }, // none
+  selectTick: { compiled: 1, plain: 2 * firstPage }, // the one ticked
   progress: { compiled: 0, plain: 2 * firstPage },
 }
 
@@ -837,6 +844,31 @@ describe('App rendering, the Security tab', () => {
 
     expect(tick.repoMounts).toBe(0)
 
+    // Entering select mode: the list's root is marked, which shows each card's box by style
+    // alone, so no card renders.
+    const select = await measure(async () => {
+      await userEvent.click(found('button[data-select]'))
+      await waitFor(() => {
+        expect(found('section[aria-label="Security alerts"]')).toHaveAttribute('data-selecting')
+      }, wait)
+    })
+
+    expect(select.repoMounts).toBe(0)
+
+    // Ticking one card's box: that card alone renders, and the bulk bar shows.
+    const chosen = must(
+      repos.find((r) => drawnRepos.has(r.key) && r.key !== ticking && r.units.some((u) => u.ticked)),
+      'a repository drawn with a fix to tick',
+    )
+    const selectTick = await measure(async () => {
+      await userEvent.click(found(`[data-card="${chosen.key}"] input[data-select-card]`))
+      await waitFor(() => {
+        expect(found(`[data-card="${chosen.key}"] input[data-select-card]`)).toBeChecked()
+      }, wait)
+    })
+
+    expect(selectTick.repoMounts).toBe(0)
+
     // A sweep's progress as it reads on, measured last: from the first progress heard, the
     // sweep's line counts its time every second, which would add its renders to every step
     // after it. The first starts the line, and the next is measured.
@@ -868,6 +900,8 @@ describe('App rendering, the Security tab', () => {
       unfold,
       repoChanged,
       tick,
+      select,
+      selectTick,
       progress,
     }
 

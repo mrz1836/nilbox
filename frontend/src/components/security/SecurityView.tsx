@@ -35,8 +35,10 @@ import {
   scopeUnits,
   sortChoicesOf,
   type RepoFixScope,
+  type ShownRepoCard,
 } from '../../lib/securityRepo'
 import type { FixPreset } from '../../lib/securityRepoFix'
+import { noSelection, noUnits, rangeOf, withCard, withUnit, type Selection } from '../../lib/securitySelect'
 import { cardSessionsById, repoSessionsById, sessionsById } from '../../lib/securitySessions'
 import { shareView } from '../../lib/securityShare'
 import { formatAgo, formatUntil, formatWhen } from '../../lib/time'
@@ -72,9 +74,9 @@ import {
   type SecurityView as View,
 } from '../../platform'
 import { CommandLine } from '../CommandLine'
-import { ErrorText, Segmented } from '../controls'
+import { ErrorText, ghostButtonClass, Segmented } from '../controls'
 import { ErrorBanner } from '../ErrorBanner'
-import { BoxIcon, FolderIcon } from '../icons'
+import { BoxIcon, ChecklistIcon, FolderIcon } from '../icons'
 import type { RepoRuleActions } from '../ItemMenu'
 import {
   FilterHides,
@@ -713,6 +715,8 @@ type Triage = ReturnType<typeof useTriage>
 interface Latest {
   security: SecurityState
   view: View | null
+  // query is the toolbar's filter, which a shift-click's range of cards is drawn under.
+  query: string
   triage: Triage
   onShowItem: (itemId: number, url: string) => void
   onFilterBy: ((key: string, value: string) => void) | undefined
@@ -733,6 +737,24 @@ type TabActions = Omit<
     onFilterBy: (key: string, value: string) => void
     onAlsoIn: (key: string, tab: SecurityTab) => void
   }
+
+// rangeIn are the repositories' cards of the Open list from the one keyed from to card, as
+// the list draws them under query (the cards between two drawn are drawn too), each as
+// the filter shows it, card itself as clicked: a shift-click's range.
+function rangeIn(view: View, query: string, from: string, card: ShownRepoCard): ShownRepoCard[] {
+  const cards = repoCardsOf(filterView(view, 'open', query)?.sections ?? sectionsOf(view, 'open'))
+  const byKey = new Map(cards.map((c) => [c.key, c]))
+
+  return rangeOf(
+    cards.map((c) => c.key),
+    from,
+    card.key,
+  ).flatMap((key) => {
+    const c = key === card.key ? card : byKey.get(key)
+
+    return c === undefined ? [] : [c]
+  })
+}
 
 // copyLink puts url on the clipboard, and says so in the toast of the tab as the click
 // found it (l).
@@ -863,10 +885,17 @@ export default function SecurityView({
   const [guide, setGuide] = useState(false)
   const [fixing, setFixing] = useState<Fixing | null>(null)
   const [repoFixing, setRepoFixing] = useState<RepoFixing | null>(null)
+  // selecting is select mode, which the Open list by repository offers, and selection the
+  // fixes ticked in it; lastBox is the card whose box was clicked last, where a shift-click's
+  // range starts.
+  const [selecting, setSelecting] = useState(false)
+  const [selection, setSelection] = useState<Selection>(noSelection)
+  const lastBox = useRef('')
   // latest is what the cards' actions act on when they run: the tab as last drawn.
   const latest = useRef<Latest>({
     security,
     view,
+    query,
     triage,
     onShowItem,
     onFilterBy,
@@ -881,6 +910,7 @@ export default function SecurityView({
     latest.current = {
       security,
       view,
+      query,
       triage,
       onShowItem,
       onFilterBy,
@@ -958,6 +988,18 @@ export default function SecurityView({
     },
     onRepoRuleSettings: () => {
       latest.current.onRepoRuleSettings?.()
+    },
+    onSelectCard: (card, on, range) => {
+      const { view: shown, query: q } = latest.current
+      const cards =
+        range && lastBox.current !== '' && shown !== null ? rangeIn(shown, q, lastBox.current, card) : [card]
+
+      lastBox.current = card.key
+      setSelection((was) => cards.reduce((s, c) => withCard(s, c, on), was))
+    },
+    onSelectUnit: (card, unit, on) => {
+      lastBox.current = card
+      setSelection((was) => withUnit(was, card, unit, on))
     },
   }))
   // headError is why the last change of order or lens wasn't kept.
@@ -1056,6 +1098,16 @@ export default function SecurityView({
     keep(setSecurityLens(lens), true)
   }
   const lens = view.lens
+  // Select mode is the Open list's, by repository: a box on each card and each fix, by the
+  // list's data-selecting alone, so entering it draws no card again. Leaving it unticks
+  // every fix.
+  const selectable = lens === 'repo' && tab === 'open'
+  const selectMode = selecting && selectable
+  const toggleSelect = () => {
+    setSelecting(!selecting)
+    setSelection(noSelection)
+    lastBox.current = ''
+  }
 
   // The cards' actions: the functions made once (tabActions), and what rarely changes,
   // so the actions, and so each card's props, change only with it. The React Compiler keeps
@@ -1166,7 +1218,12 @@ export default function SecurityView({
           {filterWords}
         </NoMatches>
       )}
-      <section aria-label="Security alerts" hidden={filtering && matches === 0} className={listFrameClass}>
+      <section
+        aria-label="Security alerts"
+        hidden={filtering && matches === 0}
+        data-selecting={selectMode || undefined}
+        className={listFrameClass}
+      >
         <ListHeader<SecurityTab>
           baseId={id}
           title={listTitle}
@@ -1200,6 +1257,23 @@ export default function SecurityView({
             </span>
           }
         >
+          {selectable && (
+            <button
+              type="button"
+              data-select
+              aria-pressed={selecting}
+              title={
+                selecting
+                  ? 'Leave select mode, unticking every fix'
+                  : 'Tick repositories and fixes, then fix, snooze, or dismiss them together'
+              }
+              onClick={toggleSelect}
+              className={`${ghostButtonClass} mr-1 shrink-0 aria-pressed:bg-accent/14 aria-pressed:text-accent`}
+            >
+              <ChecklistIcon className="size-3.5 shrink-0" />
+              <span className="@max-2xl:sr-only">Select</span>
+            </button>
+          )}
           <SortControl<SecuritySortOrder>
             title={listTitle}
             sort={view.order}
@@ -1261,6 +1335,7 @@ export default function SecurityView({
                               batch={batchOf(card, batches)}
                               sessions={repoSessionsById(card, known)}
                               whole={wholeRepos.get(card.key) ?? card}
+                              selected={selection.get(card.key) ?? noUnits}
                             />
                           ))}
                         </ul>
