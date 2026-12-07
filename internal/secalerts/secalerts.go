@@ -76,10 +76,15 @@ const (
 	// GenericEvery is how often the generic secrets are read, Check now aside.
 	GenericEvery = 24 * time.Hour
 
-	// ClosedKept is how long an alert GitHub closed is kept, for what follows a fix to read, and
-	// for the trend: five days past its TrendDays, so a whole window of local days always has
-	// its closes.
-	ClosedKept = 35 * 24 * time.Hour
+	// ClosedRead is how long after GitHub closed an alert the view and the blast radius still
+	// read it, for what follows a fix (a clone behind GitHub), as long as the trend's window,
+	// TrendDays. A Dependabot alert whose advisory is open on some repository is read however
+	// long ago it closed.
+	ClosedRead = 30 * 24 * time.Hour
+
+	// ClosedKept is how long an alert GitHub closed is kept: ClosedRead, and five days more
+	// that the trend alone reads, so a whole window of local days always has its closes.
+	ClosedKept = ClosedRead + 5*24*time.Hour
 
 	// MaxTargets is the most cards and alerts one triage sets aside or brings back.
 	MaxTargets = 500

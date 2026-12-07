@@ -275,7 +275,7 @@ func (s *Service) readBase(ctx context.Context, cfg securityprefs.Config) (baseS
 		return baseSource{}, fmt.Errorf("read what the sweep knows of the repositories: %w", err)
 	}
 
-	if err = b.readRadius(ctx, s.q); err != nil {
+	if err = b.readRadius(ctx, s.q, s.now()); err != nil {
 		return baseSource{}, err
 	}
 
@@ -289,16 +289,16 @@ func (s *Service) readBase(ctx context.Context, cfg securityprefs.Config) (baseS
 }
 
 // readRadius reads, through q, while the blast radius has a read of the clones, the closed
-// alerts it reads and the advisories' ranges kept.
-func (b *baseSource) readRadius(ctx context.Context, q *queries.Queries) error {
+// alerts it reads at now (readClosed) and the advisories' ranges kept.
+func (b *baseSource) readRadius(ctx context.Context, q *queries.Queries, now time.Time) error {
 	if b.radius == nil {
 		return nil
 	}
 
 	var err error
 
-	if b.closed, err = q.ListClosedAlertsSince(ctx, new(time.Time{})); err != nil {
-		return fmt.Errorf("read the security alerts just closed: %w", err)
+	if b.closed, err = readClosed(ctx, q, now); err != nil {
+		return err
 	}
 
 	b.closedKey = closedRowsKey(b.closed)
@@ -308,6 +308,26 @@ func (b *baseSource) readRadius(ctx context.Context, q *queries.Queries) error {
 	}
 
 	return nil
+}
+
+// readClosed reads, through q, at now, the closed alerts the view and the blast radius read:
+// those GitHub closed within ClosedRead, and a Dependabot alert whose advisory is open on
+// some repository, however long ago it closed (ListClosedAlertsRead). The trend alone reads
+// the days ClosedKept keeps past them.
+func readClosed(ctx context.Context, q *queries.Queries, now time.Time) ([]queries.ListClosedAlertsSinceRow, error) {
+	cutoff := now.Add(-ClosedRead)
+
+	rows, err := q.ListClosedAlertsRead(ctx, &cutoff)
+	if err != nil {
+		return nil, fmt.Errorf("read the security alerts just closed: %w", err)
+	}
+
+	out := make([]queries.ListClosedAlertsSinceRow, len(rows))
+	for i, r := range rows {
+		out[i] = queries.ListClosedAlertsSinceRow(r)
+	}
+
+	return out, nil
 }
 
 // followedPulls are the inbox's pull requests among pulls on a repository the sweep reads

@@ -1,6 +1,7 @@
 package secalerts
 
 import (
+	"fmt"
 	"testing"
 	"time"
 	_ "time/tzdata" // the daylight saving case reads a zone's rules wherever the tests run
@@ -302,4 +303,53 @@ func TestAnAlertClosedOverThirtyDaysAgoIsKeptButOutOfTheTrend(t *testing.T) {
 	}
 
 	assert.Equal(t, 1, closed, "only the one closed 29 days ago is in the last 30")
+}
+
+func TestTheViewReadsAClosedAlertForClosedReadAloneTheTrendsDaysAside(t *testing.T) {
+	t.Parallel()
+
+	r := trendRig(t, time.UTC)
+	now := r.clock.Now()
+	code := `{"tool":"CodeQL"}`
+	dependabot := func(rp repo.Name, number int, advisory string) {
+		require.NoError(t, r.svc.q.UpsertAlert(t.Context(), queries.UpsertAlertParams{
+			RepoOwner: rp.Owner, RepoName: rp.Repo, Kind: string(KindDependabot), Number: int64(number),
+			Severity: string(SeverityHigh), GroupKey: advisory, Fields: `{}`, SeenAt: now.Add(-ClosedKept),
+		}))
+	}
+
+	for number, ago := range map[int]time.Duration{10: ClosedRead, 11: ClosedRead + time.Second} {
+		r.putAlert(t, exampleRepo(), KindCodeScanning, number, now.Add(-ClosedKept), code)
+		r.closeAlert(t, exampleRepo(), KindCodeScanning, number, now.Add(-ago))
+	}
+
+	dependabot(otherRepo(), 1, "GHSA-open")
+	dependabot(exampleRepo(), 20, "GHSA-open")
+	r.closeAlert(t, exampleRepo(), KindDependabot, 20, now.Add(-ClosedKept+time.Hour))
+	dependabot(exampleRepo(), 21, "GHSA-gone")
+	r.closeAlert(t, exampleRepo(), KindDependabot, 21, now.Add(-ClosedRead-time.Hour))
+
+	read := func() []string {
+		rows, err := readClosed(t.Context(), r.svc.q, r.svc.now())
+		require.NoError(t, err)
+
+		out := make([]string, 0, len(rows))
+		for _, row := range rows {
+			out = append(out, fmt.Sprintf("%s #%d", row.Kind, row.Number))
+		}
+
+		return out
+	}
+
+	assert.Equal(t, []string{"code-scanning #10", "dependabot #20"}, read(),
+		"closed ClosedRead ago is read, a second more is not, and a Dependabot alert of an advisory open elsewhere is "+
+			"read however long ago it closed")
+
+	require.NoError(t, r.svc.prune(t.Context(), r.svc.now()))
+	assert.Equal(t, map[int64]string{10: stateClosed, 11: stateClosed}, r.alertStates(t, exampleRepo(), KindCodeScanning),
+		"both are kept ClosedKept, for the trend")
+	assert.Equal(t, map[int64]string{20: stateClosed, 21: stateClosed}, r.alertStates(t, exampleRepo(), KindDependabot))
+
+	r.clock.Advance(time.Second)
+	assert.Equal(t, []string{"dependabot #20"}, read(), "a second on, the first one leaves the view's read too")
 }

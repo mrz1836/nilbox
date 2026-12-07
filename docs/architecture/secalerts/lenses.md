@@ -119,7 +119,10 @@ is still one whole day. It is its own read, never the view's, which holds until
 something it shows changes and would go stale at midnight. Only open alerts are read, so a fix
 and a dismissal on GitHub look the same: the trend says closed, never fixed; and an alert open
 again keeps no close, its last one forgotten. `ClosedKept` is 35 days, five past the window,
-so a whole window always has its closes. While the switch is off, it holds no day.
+so a whole window always has its closes; those five days are the trend's alone: the view and the
+blast radius read a closed alert for `ClosedRead`, 30 days (`readClosed`,
+`ListClosedAlertsRead`), a Dependabot alert whose advisory is open somewhere however old, as
+the clean-up keeps it. While the switch is off, it holds no day.
 
 ## Tests
 
@@ -140,6 +143,7 @@ clone behind GitHub's closed alert among them), what is being handled, and every
 open about a unit. `trend_test.go` counts the user's days across a day
 boundary in UTC and across daylight saving time, forgets the close of an alert opened again,
 counts the generic secrets by their switch, keeps alerts closed 31 to 35 days ago out of the
-trend while the clean-up keeps them, counts a zone ahead of UTC, keeps a day whose midnight
+trend while the clean-up keeps them, holds the view's read of closed alerts to `ClosedRead` to
+the second (a Dependabot alert of an advisory open elsewhere read whatever its age), counts a zone ahead of UTC, keeps a day whose midnight
 doesn't exist (today, and as the window's first day), and leaves out a repository the sweep
 doesn't read.

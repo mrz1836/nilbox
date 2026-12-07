@@ -444,9 +444,9 @@ func (s *Service) radiusOf(ctx context.Context, read *GoClones, open []shownAler
 		return nil, err
 	}
 
-	rows, err := s.q.ListClosedAlertsSince(ctx, new(time.Time{}))
+	rows, err := readClosed(ctx, s.q, s.now())
 	if err != nil {
-		return nil, fmt.Errorf("read the security alerts just closed: %w", err)
+		return nil, err
 	}
 
 	shut, err := s.decodeClosed(rows, closedRowsKey(rows))
