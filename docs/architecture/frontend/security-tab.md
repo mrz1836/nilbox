@@ -26,6 +26,13 @@ again on `security:updated` and `inbox:updated`, as a map of the chips by item. 
 tab's list (`securityTab`: Open, Snoozed, or Dismissed), so the toolbar's field counts what it
 shows, and its query (`Nav.queries.security`, "Filter alerts").
 
+Go keeps the tab's lens (`security.view.lens`: by repository, its default, or by fix), and a
+view holds only its lens's cards ([the lens](../secalerts/lenses.md)). Until the tab has its
+lens switch, the window shows the cards by fix alone: every view `useSecurity` reads goes
+through `byFix`, which, for a view in another lens, has Go keep the fix lens
+(`setSecurityLens`) and takes the view it answers; App's lookup of a card asked for and the
+prompt editor's preview read the cards the same way (`securityCardsByFix`).
+
 While a sweep runs, `useSecurity` follows how far it has got, as the Deps page follows a read of
 the clones (`useManifests`): `progress` is the newer of the last `security:progress` heard and
 the status's own `progress` (each progress heard is numbered, and each status answer marks the
@@ -526,54 +533,5 @@ milliseconds each, less than copying the view to a worker and back.
 
 ## Tests
 
-`lib/security.test.ts` and `lib/securityFilter.test.ts` test the words (each fact said once),
-the edge, the track, the lookups, every filter key, a package narrowed, a row the clones alone
-raise, the triage story (a repository's too), a whole repository's alerts, and what can't be
-read; `lib/securityPackage.test.ts` the bump and the narrowing on Go's cases; and
-`lib/securityFix.test.ts` the Fix dialog's rules, each row's key by version, a clone behind
-held, one that may be fixed unticked;
-`SecurityView.test.tsx` the inbox's header, tabs, and sort, triage from the card's quiet controls
-and its menu with the inbox's toast and Undo (the snooze settings too), Unsnooze from a card's
-primary, the empty lists, the notices' one line, their disclosure, and their close (until they
-change, and while samples stand in), the admins-only note, the filter (its No items match, a list
-pointing to the others, and a row's repository), a card asked for, Clone it, How to read with a
-marker on each part its paragraph says, the Fix dialog opening (from the Repo order too), Fix
-checks, a row as its fix moves from its session to gone, Check now and the cards it reads again,
-and a whole repository set aside from its Repo-order heading with Undo, restored from its heading
-in Dismissed, and none from an owner's heading;
-`FixDialog.test.tsx` the ticks and their reasons, the prompt filter, the profiles summed up, the
-count on the button, the launches in turn with their alerts (the second waiting for the first), a
-hold, a busy clone, and a failed clone on their rows, the batch stopped by closing and its toast,
-the rows that didn't start opened again, a fix left unrecorded, mixed agents with and without one
-chosen, a repository cloned first, the preview, the secret's revoke box in each validity, a row
-with no alert launched by its own key beside a clone behind held, and a clone's two advisories;
-`SecurityCard.test.tsx` the
-card's anatomy (the inbox's story, chips, track with its titled steps, and action column), the
-inbox's session tag and panel from the window's own list and from what Go said, a fix's pull
-request as the next move while its session works, Dependabot's opening on GitHub with its checks
-and why, its merge waiting, a row's own Fix… only on a row to do on a card of many rows, a
-card's ✦ Fix… off while no row is to do, each alert's Snooze, Dismiss, and Unsnooze, a row's
-whole repository from its drawer (none from a row the clones alone raise) and its Restore from
-the tag, drawer, menu, and primary of a card its repository's triage put there, the card's
-menu, accessible name, and description, each row's context in its drawer, the rows the clones
-alone raise in each wording, their drawer, what a row's clone raises beside its alerts, the
-card's word on the clones, the title's focus ring unclipped and its bump whole, unfixed
-advisories counted, a card of one such row with no triage of its own, the
-title unfolding every drawer (by keyboard too), the GHSA and rule IDs opening GitHub, a row
-unfolding from a click on it but never from a control or a drag, and a row's admins-only line; `SecurityChip.test.tsx`, `card/CompactRow.test.tsx`, and `review/ReviewHeader.test.tsx` the chip; `LabsSection.test.tsx`
-and `SecuritySection.test.tsx` the settings (with `SettingsView.test.tsx` for the section shown
-only while on and its links, and `RefreshingSection.test.tsx` for the row it no longer has);
-`lib/securityProgress.test.ts` the progress's words, the slow threshold, and the failures, and
-`SecurityView.test.tsx` and `SecuritySection.test.tsx` the progress drawn mid-sweep;
-`useSecurity.test.tsx` the reads, the cards' again on the inbox's, the sessions', and
-Autopilot's updates, and the progress followed from the status, from its events, and never past
-the sweep's end; `securitySessions.test.ts` the sessions found by ID or made from Go's words, and
-a card's own kept while they hold the same data; `securityShare.test.ts` a view shared with the one
-before; `LoadMore.test.tsx` the end watched ahead of its scroller; `SecurityView.test.tsx` the list
-drawn a page at a time, from its first page again, with whole sections under the headings and the
-card asked for drawn past them; `App.security.test.tsx` the tab, its badge, the menu bar's and a
-banner's card, the chip's, and Fix checks found by its item; and `App.security.renders.test.tsx`,
-the tab's render profile (run through the React Compiler by `pnpm test:renders`): 500 cards, the
-first page alone mounted on opening, and each read, sessions update, toast, filter keystroke,
-change of order, and sweep's progress rendering only the cards it changes or brings, with the
-tab's own work timed at 2,000 cards.
+What the tests hold the tab to, file by file, is in [the Security tab's
+tests](security-tab-tests.md).

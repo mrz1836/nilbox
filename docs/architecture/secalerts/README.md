@@ -8,6 +8,7 @@
 - [Cards, their order, and triage](cards.md)
 - [What each row says, and the fixes](rows.md)
 - [Fix units: what one change clears on one repository, and a batch of them](units.md)
+- [The lens, repository cards, the posture, and the trend](lenses.md)
 - [The blast radius](blast-radius.md)
 - [What can't be read, and hiding it](warnings.md)
 - [What follows a sweep: progress, re-reads, a fix's session, and the inbox](follow-through.md)
@@ -144,8 +145,10 @@ the menu bar](related.md).
 
 Bound through `boundOptions`, each result's lists never nil (`internal/core/bound_test.go`):
 
-- `Cards(ctx) (View, error)`: `Version`, `Enabled`, and the cards in `Open`, `Snoozed`, and
-  `Dismissed`, and `Samples`, true while a source stands in (below).
+- `Cards(ctx) (View, error)`: `Version`, `Enabled`, its `Lens`, the cards by fix in `Open`,
+  `Snoozed`, and `Dismissed` or, in the repository lens, the repositories' cards in `Shown`
+  alone, its `Posture`, and `Samples`, true while a source stands in (below) ([the lens,
+  repository cards, the posture, and the trend](lenses.md)).
 - `CardsIfChanged(ctx, version) (CardsRead, error)`: the view's `Version` now, and its `View`
   only when that isn't `version`, null otherwise ([the view, built once per
   change](cards.md#the-view-built-once-per-change)).
@@ -168,6 +171,10 @@ Bound through `boundOptions`, each result's lists never nil (`internal/core/boun
   `RepoKey` or a Repo-order section's `Repo`).
 - `SetSortOrder(ctx, order) (View, error)`: keeps the tab's order ([the
   order](cards.md#the-order)), returning the view in it.
+- `SetLens(ctx, lens) (View, error)`: keeps the tab's lens ([the lens](lenses.md#the-lens)),
+  returning the view in it.
+- `Trend(ctx) (Trend, error)`: the alerts opened and closed each of the last 30 of the user's
+  days ([the trend](lenses.md#the-trend)).
 - `Related(ctx) (Related, error)`: the inbox's pull requests that relate to an alert ([related pull requests](related.md#related-pull-requests)).
 - `OpenAlert(ctx, key) (OpenAlert, error)`: the open alert with that key, or the row with that key
   the clones alone raise ([the blast radius](blast-radius.md)) (`open.go`), whatever
@@ -189,7 +196,7 @@ a Repo-order heading, `""` on every other ([cards, their order, and triage](card
 
 The closed sets are named string types, all their constants in `enums.go`: `Kind`, `Severity`,
 `List`, `Capability`, `Read`, `Permission`, `Scope`, `Validity`, `PullState`, `ChecksState`,
-`TargetOf`, `RowState`, `RelatedBy`, `NoticeKind`, and `SortOrder`.
+`TargetOf`, `RowState`, `RelatedBy`, `NoticeKind`, `SortOrder`, `Lens`, and `RepoEdge`.
 
 `event.SecurityProgress` (`security:progress`) tells how far a sweep has got while it runs ([what follows a
 sweep](follow-through.md#how-far-a-sweep-has-got)).
@@ -216,7 +223,8 @@ stand fixtures in for it), `Repos` (`secalertsRepos`), `Settings` (`securitySett
 `notifyprefs.SecurityKinds`); core also hands it the inbox's merges (`securityOutcomes`), the
 clones the user makes (`securityClones`), the fixes the launcher starts (`launchAlerts`, through
 `RecordFix`), the sessions' changes (`SessionsChanged`), the inbox's refresh for the related pull
-requests it doesn't hold (`Inbox`, `secalertsInbox`), and the shell its cards (`ShellSecurity`). It
+requests it doesn't hold (`Inbox`, `secalertsInbox`), and the shell its cards by fix (`ShellSecurity`, through `OpenCards`, whichever lens the
+tab shows). It
 never imports the launcher, the inbox, settings, the
 sessions, the worktrees, core, the desktop shell, the notifications or their kinds, Autopilot,
 localrepos, the budget, the Deps page (manifests), or the menu bar

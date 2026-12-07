@@ -80,7 +80,8 @@ whose alerts closed are told as ever, and once it is brought back its new alerts
 
 The menu bar's Security group ([`internal/menubar`](../menubar.md#the-security-group-securitygo))
 lists the cards that ask (the badge's mark), worst first, in the tab's own order: core's
-`ShellSecurity` (the desktop shell's `Security`) reads them from `Cards` (`securityMenu`: each
+`ShellSecurity` (the desktop shell's `Security`) reads them from `OpenCards`, the cards by fix
+whichever lens the tab shows ([the lens](lenses.md#the-lens)) (`securityMenu`: each
 named by what fixes it, the package, the tool and rule, or the secret's type, with the
 repositories whose rows count, and whether the switch is on). It adds nothing to the icon's number, which stays the
 inbox's, and shows nothing while the switch is off. The shell reads it again on every

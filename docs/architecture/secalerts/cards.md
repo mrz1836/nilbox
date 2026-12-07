@@ -87,7 +87,9 @@ last listed and says so, never none; whether GitHub counts more open there than 
 (`Truncated`); and whether the repository is pinned, by its own rule or its org's (`Pinned`), read
 from the rules as the view is built. Each row has its state ([what each row
 says](rows.md#what-each-row-says)), and is `DevelopmentOnly` when each of its alerts is on a
-development dependency; each card counts its rows by state (`States`, in the order of `RowState`,
+development dependency, and counts its alerts by severity (`Severities`) and the fix units they
+make there (`Units`, [repository cards](lenses.md#repository-cards)); each card counts its rows
+by state (`States`, in the order of `RowState`,
 for its one line: *"3 fixing, 1 PR open, 4 to do"*), how many still ask something of the user
 (`ToDo`), and whether one of those counts toward the badge's mark (`Asks`: `Row.Counts`, a row
 that asks and is neither low nor development-only). The view's `Badge` is the tab's badge: every
@@ -109,7 +111,8 @@ default), `recent`, `repo`, or `org`, one choice for every list, kept across lau
 an order this build doesn't know in words (`ErrUnknownOrder`), and returns the view in it; a
 value it doesn't know reads as Level. The view carries the order (`Order`) and each list in it
 (`Shown`), in `Section`s, each a `Heading` and its `Cards`, leaked secrets first in every order
-under no heading:
+under no heading, as the fix lens shows them below; the repository lens orders its
+repositories' cards by the same choice ([repository cards](lenses.md#repository-cards)):
 
 - **Level**: one section, the lists as they are.
 - **Recent**: one section, the newest alert first (`NewestAt`: GitHub's time, else the first
@@ -124,7 +127,7 @@ under no heading:
   owner's heading names no repository and no triage.
 
 The badge, its mark, and the lists' own cards stay the same whatever the order, and the menu
-bar reads the lists, never `Shown`.
+bar reads the lists by fix, never `Shown`, whatever the lens (`OpenCards`).
 
 ## Triage
 
@@ -193,7 +196,7 @@ once.
 none of it (`readViewSource`): the settings, the open alerts (`ListShownAlerts`, never when each
 was last seen), what the view reads of each list (`ListViewCaps`, never when a list was read:
 every sweep moves both, and nothing shown reads either), the triage, the pinned and muted
-repositories, the order, the fixes not resolved, the merges, the inbox's pull requests on a
+repositories, the order and the lens, the fixes not resolved, the merges, the inbox's pull requests on a
 repository the sweep reads or a fix is on, and, while the blast radius has a read of the clones,
 the closed alerts and the advisories' ranges; and, for what the Service holds in memory rather
 than stores (where each clone is, the clones' Go requirements, the source standing in), how
@@ -226,7 +229,9 @@ Every read of one build returns the same lists, cards, and rows, so no caller ev
 `View`: one that would makes its own copy.
 
 **The version.** `View.Version` is the first eight bytes, in hex, of a SHA-256 of the view's JSON,
-written a card at a time, `Shown` aside (the lists in the order, which those decide), worked out
+written a card at a time, `Shown` aside in the fix lens (the lists in the order, which those
+decide), and in the repository lens with each section of `Shown` and its repositories' cards,
+which are the view there ([the lens](lenses.md#the-lens)), worked out
 once a build: two builds that hold the same have the same version, and any change shows in it.
 `CardsIfChanged(version)` returns the version now and the view only when it isn't the window's
 (`CardsRead.View` null otherwise; `""` always gets the view), so a window that reads the cards

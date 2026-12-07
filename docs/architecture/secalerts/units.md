@@ -9,7 +9,8 @@ out from the alerts the sweep stored, asking GitHub nothing.
 
 ## How alerts become units
 
-`groupUnits` groups one repository's open alerts, and the rows the clones alone raise there:
+`groupUnits` groups one repository's open alerts, and the rows the clones alone raise there
+(`groupUnitsWith`, given the .NET projects that fold NuGet's lockfile):
 
 | Alerts | One unit | Key |
 |---|---|---|
@@ -156,9 +157,14 @@ no repository's is refused (`ErrBadRepository`).
 `RepoFixPlan` and `PlanBatch` are functions taking the `Service`, as `RecordFix` is: the runtime
 binds every method of the Service to the window, so a method would be bound at once.
 
-`Unit.Summary` is a unit as a repository's card lists it (`UnitSummary`): what it changes, its
-counts (`AlertCount`, `CloneCount`, `FileCount`, `Places`, `Counts`), and its state, never its
-alerts one by one.
+`Unit.Summary` is a unit as a repository's card lists it (`UnitSummary`): what it changes, the
+group the card lists it under (`Group`), its counts (`AlertCount`, `CloneCount`, `FileCount`,
+`Places`, `Counts`), and its state, never its alerts one by one; the view adds its card by fix
+(`Card`), on how many other repositories that card holds a unit (`AlsoIn`), and whether it has
+waited a day for GitHub (`StillWaiting`) ([repository cards](lenses.md#repository-cards)). The
+view groups each card's row into units as it builds it (`groupUnitsWith`, with its
+repository's .NET projects), the same units as a repository's plan; alerts plainly of one unit
+(`oneUnit`) are that unit as they come, by number, never copied.
 
 ## Tests
 

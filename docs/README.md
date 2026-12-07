@@ -194,6 +194,7 @@ before changing it.
 | [Cards, their order, and triage](architecture/secalerts/cards.md) | The cards, the Level, Recent, Repo, and Org orders, and the user's triage of a card, an alert, or a whole repository |
 | [What each row says, and the fixes](architecture/secalerts/rows.md) | A repository's row on a card, its states and contexts, a fix recorded as it starts, and when each kind clears |
 | [Fix units](architecture/secalerts/units.md) | A repository's alerts as the changes that clear them, their keys and versions, a batch's rules, and a repository's plan |
+| [The lens, repository cards, the posture, and the trend](architecture/secalerts/lenses.md) | The tab by repository or by fix, a repository's card and its fix units, where the open alerts stand, and the last 30 days |
 | [The blast radius](architecture/secalerts/blast-radius.md) | A Go advisory's other clones that require a version it covers, from the clones alone   |
 | [What can't be read, and hiding it](architecture/secalerts/warnings.md) | Secret scanning only admins see, and the page's warnings hidden on this Mac |
 | [What follows a sweep](architecture/secalerts/follow-through.md) | A sweep's progress, Dependabot's pull request kept, the re-reads after a merge, a fix's session stopping, and the inbox's read |
@@ -303,6 +304,7 @@ before changing it.
 | [The inbox cards](architecture/frontend/inbox-cards.md) | `ItemRow` and the card's parts, its settings, and the party at inbox nil                   |
 | [The Scripts tab's pages](architecture/frontend/scripts-pages.md) | The Release page's rows and the Deps page                                         |
 | [The Security tab](architecture/frontend/security-tab.md) | The Security tab's cards, rows, order, filter, settings, and Fix dialog, and the chip on related pull requests |
+| [The Security tab's tests](architecture/frontend/security-tab-tests.md) | What the window's tests hold the Security tab to, file by file |
 | [The Worktrees page](architecture/frontend/worktrees-page.md) | `WorktreesView`, its grid, and its rows                                              |
 
 ### Packages covered elsewhere

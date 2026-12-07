@@ -7,6 +7,7 @@
 - [The inbox cards](inbox-cards.md)
 - [The Scripts tab's pages](scripts-pages.md)
 - [The Security tab](security-tab.md)
+- [The Security tab's tests](security-tab-tests.md)
 - [The Worktrees page](worktrees-page.md)
 
 `frontend/` is the React + TypeScript + Vite + Tailwind app. It reaches Go only through the

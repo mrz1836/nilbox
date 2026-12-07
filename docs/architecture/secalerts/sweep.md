@@ -95,7 +95,7 @@ A sweep reads, in order:
    hundredth (the `Budget`, core's `secalertsBudget`: the gauge's REST window at or under
    `budget.Reserve`), which the sweep reads once, as these reads begin; the status then says until
    when (`HeldUntil`). A rate limit stops the reads left for that sweep.
-4. **The clean-up** (`prune`): the alerts GitHub closed more than `ClosedKept` (30 days) ago (but
+4. **The clean-up** (`prune`): the alerts GitHub closed more than `ClosedKept` (35 days, so [the trend](lenses.md#the-trend) always has its closes) ago (but
    a Dependabot alert whose advisory is open on some repository), the snoozes that ended, the
    triage of every card and alert no stored alert keys any more, and of every repository that the
    sweep no longer follows (no `security_repo_caps` row, `followedRepos`) and that has no alert
