@@ -20,8 +20,9 @@ import (
 
 // The Security tab's sample alerts: a stand-in for everything the tab reads, so a build
 // from source shows every kind of card and every state a row can be in without a real
-// alert, and without a request to GitHub. Seven repositories, six of them cloned and one pinned
-// without a clone; Dependabot alerts from critical to low, on runtime and development
+// alert, and without a request to GitHub. Eight repositories, seven of them cloned and one pinned
+// without a clone, one of them acme-org/example-api, whose 112 alerts take more fixes than one
+// session should (exampleapi.go); Dependabot alerts from critical to low, on runtime and development
 // dependencies, Dependabot's pull requests open with their checks failing, passing, and
 // running, one that Dependabot couldn't update, one another pull request bumps, merges
 // waiting for GitHub, and a fix whose session is at work with its pull request open beside
@@ -133,6 +134,7 @@ func newSampleSet(now time.Time, dir string, size SampleSize) *sampleSet {
 	s.addRadius(web, api, tools, notes)
 	s.addCode(web, api, tools, notes)
 	s.addSecrets(web, api, tools, notes)
+	s.addExampleAPI()
 	s.addFixes(dir, web, api, tools)
 	s.addInbox(tools, notes)
 	s.addFleet(size, dir)

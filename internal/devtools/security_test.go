@@ -237,7 +237,7 @@ func TestTheSampleAlertsShowEveryKindAndStateAskingGitHubNothing(t *testing.T) {
 
 	st, err := r.samples.Set(t.Context(), true, devtools.SampleSize{})
 	require.NoError(t, err)
-	assert.Equal(t, devtools.SamplesState{On: true, Enabled: true, Repos: 7, Open: 16}, st)
+	assert.Equal(t, devtools.SamplesState{On: true, Enabled: true, Repos: 8, Open: devtools.CuratedSampleAlerts}, st)
 	assert.Equal(t, st, r.samples.State())
 	assert.Zero(t, r.gh.calls.Load(), "no request to GitHub")
 	assert.FileExists(t, filepath.Join(r.dir, "security-samples.db"), "kept in a database of their own")
@@ -306,6 +306,38 @@ func TestTheSampleAlertsShowEveryKindAndStateAskingGitHubNothing(t *testing.T) {
 	require.Len(t, status.Scopes, 1)
 	assert.Equal(t, "gh auth refresh -s security_events", status.Scopes[0].Command)
 	assert.Empty(t, r.notices.all(), "the samples raise no banner and write no entry in the history")
+}
+
+func TestTheSampleAlertsHoldARepositoryOfMoreFixesThanOneSessionShouldTake(t *testing.T) {
+	t.Parallel()
+
+	r := newSamplesRig(t)
+
+	_, err := r.samples.Set(t.Context(), true, devtools.SampleSize{})
+	require.NoError(t, err)
+
+	plan, err := r.svc.RepoFixPlan(t.Context(), "acme-org/example-api")
+	require.NoError(t, err)
+	assert.True(t, plan.Samples, "the samples' own")
+	require.Len(t, plan.Units, 24, "112 alerts, 24 fixes clear them")
+
+	kinds, alerts := map[secalerts.Kind]int{}, map[secalerts.Kind]int{}
+
+	for _, u := range plan.Units {
+		kinds[u.Kind]++
+		alerts[u.Kind] += u.Counts.Total()
+	}
+
+	assert.Equal(t, map[secalerts.Kind]int{
+		secalerts.KindDependabot: 17, secalerts.KindCodeScanning: 6, secalerts.KindSecretScanning: 1,
+	}, kinds, "17 bumps, 6 rules, and the leaked secret")
+	assert.Equal(t, map[secalerts.Kind]int{
+		secalerts.KindDependabot: 78, secalerts.KindCodeScanning: 33, secalerts.KindSecretScanning: 1,
+	}, alerts)
+	assert.Greater(t, plan.Scopes.All.Units, 10, "more than a session should take, so the dialog warns and offers passes")
+	assert.Equal(t, secalerts.ScopeCount{Units: 23, Alerts: 111}, plan.Scopes.All, "every fix but the secret's")
+	assert.Equal(t, secalerts.ScopeCount{Units: 7, Alerts: 49}, plan.Scopes.CriticalHigh)
+	assert.Equal(t, secalerts.ScopeCount{Units: 18, Alerts: 94}, plan.Scopes.Runtime)
 }
 
 func TestTakingTheSamplesOutLeavesNothingOfThemBehind(t *testing.T) {

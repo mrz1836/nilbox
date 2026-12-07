@@ -226,12 +226,13 @@ func TestCoversVersion(t *testing.T) {
 	}
 }
 
-// webLodash are the units of units that are lodash in a web app's package.json.
+// webLodash are the units of units that are lodash in a web app's package.json, the
+// fleet's blocks': the curated acme-org/example-api's holds it too, and is no block.
 func webLodash(units map[unit][]github.DependabotAlert) []unit {
 	out := []unit{}
 
 	for u := range units {
-		if u.pkg == "lodash" && u.manifest == "web/package.json" {
+		if u.pkg == "lodash" && u.manifest == "web/package.json" && u.repo != exampleAPIRepo().Key() {
 			out = append(out, u)
 		}
 	}

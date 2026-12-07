@@ -22,10 +22,10 @@ func TestFleetOf(t *testing.T) {
 	assert.Equal(t, fleetSize{}, fleetOf(SampleSize{}), "the curated set alone")
 	assert.Equal(t, fleetSize{}, fleetOf(SampleSize{Alerts: curatedOpen, Repos: 30}))
 	assert.Equal(t, fleetSize{alerts: 1, repos: 1}, fleetOf(SampleSize{Alerts: curatedOpen + 1}))
-	assert.Equal(t, fleetSize{alerts: 484, repos: 97}, fleetOf(SampleSize{Alerts: 500}))
-	assert.Equal(t, fleetSize{alerts: 1984, repos: 40}, fleetOf(SampleSize{Alerts: 2000, Repos: 40}))
+	assert.Equal(t, fleetSize{alerts: 372, repos: 75}, fleetOf(SampleSize{Alerts: 500}))
+	assert.Equal(t, fleetSize{alerts: 1872, repos: 40}, fleetOf(SampleSize{Alerts: 2000, Repos: 40}))
 
-	d, c, s := fleetOf(SampleSize{Alerts: 1016}).kinds()
+	d, c, s := fleetOf(SampleSize{Alerts: curatedOpen + 1000}).kinds()
 	assert.Equal(t, [3]int{700, 200, 100}, [3]int{d, c, s})
 }
 

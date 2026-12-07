@@ -20,8 +20,8 @@ func TestTheSampleFleetHoldsTheAlertsAskedFor(t *testing.T) {
 
 	st, err := r.samples.Set(t.Context(), true, devtools.SampleSize{Alerts: 500})
 	require.NoError(t, err)
-	assert.Equal(t, devtools.SamplesState{On: true, Enabled: true, Repos: 7 + 97, Open: 500}, st,
-		"the curated 16 and 484 more, over one repository for every five")
+	assert.Equal(t, devtools.SamplesState{On: true, Enabled: true, Repos: 8 + 75, Open: 500}, st,
+		"the curated 128 and 372 more, over one repository for every five")
 	assert.Zero(t, r.gh.calls.Load(), "no request to GitHub")
 
 	view, err := r.svc.Cards(t.Context())
@@ -71,9 +71,9 @@ func TestTheSampleFleetStoresAMonthOfClosings(t *testing.T) {
 		return testutil.Column[int](t, db, query, args...)[0]
 	}
 
-	assert.Equal(t, 48, count(`SELECT COUNT(*) FROM security_alerts
+	assert.Equal(t, 37, count(`SELECT COUNT(*) FROM security_alerts
 		WHERE state = 'closed' AND closed_at > ? AND closed_at < ?`, now.Add(-30*day), now.Add(-day)),
-		"the history's, one for every ten of the fleet's 484, closed over the last 30 days")
+		"the history's, one for every ten of the fleet's 372, closed over the last 30 days")
 	assert.Equal(t, 28, count(`SELECT COUNT(DISTINCT substr(closed_at, 1, 10)) FROM security_alerts
 		WHERE state = 'closed' AND closed_at < ?`, now.Add(-day)), "on each date from 29 days back to 2")
 	assert.Equal(t, 1, count(`SELECT COUNT(*) FROM security_alerts WHERE state = 'closed' AND closed_at >= ?`, now.Add(-day)),
@@ -95,16 +95,16 @@ func TestSamplesPutInAgainSwapStraightForTheNewOnes(t *testing.T) {
 	require.NoError(t, err)
 	assert.FileExists(t, filepath.Join(r.dir, "security-samples.db"))
 
-	st, err := r.samples.Set(t.Context(), true, devtools.SampleSize{Alerts: 100, Repos: 10})
+	st, err := r.samples.Set(t.Context(), true, devtools.SampleSize{Alerts: 228, Repos: 10})
 	require.NoError(t, err)
-	assert.Equal(t, devtools.SamplesState{On: true, Enabled: true, Repos: 17, Open: 100}, st)
+	assert.Equal(t, devtools.SamplesState{On: true, Enabled: true, Repos: 18, Open: 228}, st)
 	assert.Zero(t, r.gh.calls.Load(), "never through the user's own, which would sweep them")
 	assert.FileExists(t, filepath.Join(r.dir, "security-samples-next.db"), "in a database of their own")
 	assert.NoFileExists(t, filepath.Join(r.dir, "security-samples.db"), "the last ones' gone")
 
 	st, err = r.samples.Set(t.Context(), true, devtools.SampleSize{})
 	require.NoError(t, err)
-	assert.Equal(t, 16, st.Open, "and back to the curated set, in the first file again")
+	assert.Equal(t, devtools.CuratedSampleAlerts, st.Open, "and back to the curated set, in the first file again")
 	assert.FileExists(t, filepath.Join(r.dir, "security-samples.db"))
 	assert.NoFileExists(t, filepath.Join(r.dir, "security-samples-next.db"))
 

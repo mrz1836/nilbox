@@ -112,8 +112,8 @@ func TestTheFleetsHistoryClosesAlertsOverTheLastThirtyDays(t *testing.T) {
 	}{
 		{SampleSize{Alerts: curatedOpen + 9}, 0, 0},
 		{SampleSize{Alerts: curatedOpen + 50}, 5, 5},
-		{SampleSize{Alerts: 500}, 48, 28},
-		{SampleSize{Alerts: 2000}, 198, 28},
+		{SampleSize{Alerts: 500}, 37, 28},
+		{SampleSize{Alerts: 2000}, 187, 28},
 		{SampleSize{Alerts: MaxSampleAlerts}, 300, 28},
 		{SampleSize{Alerts: 5000, Repos: 1}, 300, 28},
 		{SampleSize{Alerts: 5000, Repos: 2}, 300, 28},
