@@ -60,18 +60,21 @@ and its severity, `-is:dev`, and `kind:` and its kind. They call App's `setFilte
 which edits the query as typed, never the page's deferred one, so a click right after a
 keystroke loses neither: it reads the key's values (`lib/query`'s `filterValues`, an
 excluding filter's apart) and adds the value to the first filter of the key
-(`addFilterValue`, `severity:critical,high`; one of its own for a key whose repeats must all
-match) or takes it out of each (`removeFilterValue`, the filter gone with its last value). Each
-reads whether it is on from the filter's text (`stripFilters`): a tile is pressed while a
-positive `severity:` names its severity whole, and the others fade; a value being typed, such
-as `severity:crit`, presses none. So typing `severity:critical,high` presses two tiles, and
-pressing them writes the same.
+(`addFilterValue`, `severity:critical,high`; always one of its own for `is:`, whose values the
+tab reads apart, a row's `todo` and a card's `dev`, so `-is:todo` and Runtime only make
+`-is:todo -is:dev`) or takes it out of each (`removeFilterValue`, the filter gone with its last
+value). Each reads whether it is on from the filter as typed (`stripFilters` over
+`SecurityFilterText`, which App provides; the counts follow the deferred query), so a click
+shows at once: a tile is pressed while a positive `severity:` names its severity whole, and
+the others fade; a value being typed, such as `severity:crit`, presses none. So typing
+`severity:critical,high` presses two tiles, and pressing them writes the same.
 
 ## The trend
 
 `TrendLine.tsx` reads the bound `Trend` (`securityTrend`) apart from the view, on every
 repository the sweep reads whatever the filter shows, as its tooltip says, and again each time
-the view's version changes; a failed read keeps the days it had. It draws two running totals
+the view's version changes or the user's day turns over while it shows (`useNowAs` on the
+local date, within the window's clock's minute); a failed read keeps the days it had. It draws two running totals
 in an SVG that stretches to the part's width, opened in the accent and closed in info, its
 lines and the readout's guide in theme tokens, with a legend of the totals and, under the
 pointer, the day and the totals to then. It says closed, never fixed: a fix and a dismissal
