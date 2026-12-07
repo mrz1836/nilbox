@@ -16,6 +16,8 @@ import {
   prompts,
   replyPrompt,
   replyPrompts,
+  securityRepoView,
+  securityView,
   variables,
 } from '../test/fixtures'
 import { platform } from '../test/platform'
@@ -1383,7 +1385,7 @@ describe('PromptsView prompts for security alerts', () => {
         expect.objectContaining({ id: 41, itemId: 0, alertKey: 'dependabot:acme-org/example-repo#7' }),
       )
     })
-    expect(platform.securityCards).toHaveBeenCalled()
+    expect(platform.securityCardsIn).toHaveBeenCalledWith('fix', '')
 
     const sheet = within(screen.getByRole('complementary', { name: 'Variables' }))
     expect(sheet.getByText(/Values are for example-repo #7/)).toBeInTheDocument()
@@ -1406,6 +1408,24 @@ describe('PromptsView prompts for security alerts', () => {
     })
   })
 
+  it('previews with an open alert while the tab shows repositories, never changing its lens', async () => {
+    platform.securityCards.mockResolvedValue(securityRepoView())
+    platform.securityCardsIn.mockImplementation((lens) =>
+      Promise.resolve(
+        lens === 'fix' ? { version: 'v1', view: securityView() } : { version: 'v2', view: securityRepoView() },
+      ),
+    )
+    render(<Harness initial={[...prompts(), ...alertPrompts()]} securityOn />)
+    await waitForCheck()
+    await userEvent.click(library().getByRole('button', { name: /Fix security alert/ }))
+
+    await waitFor(() => {
+      expect(lastCheck()).toEqual(expect.objectContaining({ id: 41, alertKey: 'dependabot:acme-org/example-repo#7' }))
+    })
+    expect(platform.securityCardsIn).toHaveBeenCalledWith('fix', '')
+    expect(platform.setSecurityLens).not.toHaveBeenCalled()
+  })
+
   it('previews with a sample alert while the Security tab is off', async () => {
     render(<Harness initial={[...prompts(), ...alertPrompts()]} />)
     await waitForCheck()
@@ -1414,7 +1434,7 @@ describe('PromptsView prompts for security alerts', () => {
     await waitFor(() => {
       expect(lastCheck()).toEqual(expect.objectContaining({ id: 42, alertKey: '' }))
     })
-    expect(platform.securityCards).not.toHaveBeenCalled()
+    expect(platform.securityCardsIn).not.toHaveBeenCalled()
     expect(screen.getByRole('complementary', { name: 'Variables' })).toHaveTextContent(
       'Values are for the sample alert.',
     )
