@@ -41,6 +41,114 @@ func (q *Queries) CloseAlert(ctx context.Context, arg CloseAlertParams) (int64, 
 	return result.RowsAffected()
 }
 
+const countClosedByDay = `-- name: CountClosedByDay :many
+SELECT CAST(date(a.closed_at, CAST(?1 AS TEXT)) AS TEXT) AS day,
+    CAST(CASE WHEN a.kind = 'secret-scanning' THEN COALESCE(json_extract(a.fields, '$.secretType'), '') ELSE '' END AS TEXT)
+        AS secret_type,
+    COUNT(*) AS alerts
+FROM security_alerts a
+WHERE a.state = 'closed' AND a.closed_at >= ?2 AND a.closed_at < ?3
+    AND EXISTS (
+        SELECT 1 FROM security_repo_caps c WHERE c.repo_owner = a.repo_owner AND c.repo_name = a.repo_name
+    )
+GROUP BY day, secret_type
+ORDER BY day, secret_type
+`
+
+type CountClosedByDayParams struct {
+	Shift string
+	Since *time.Time
+	Until *time.Time
+}
+
+type CountClosedByDayRow struct {
+	Day        string
+	SecretType string
+	Alerts     int64
+}
+
+// CountClosedByDay counts the alerts closed, as the app saw them close, at or after since and
+// before until, on the repositories the sweep reads, by the day each closed, read in the
+// local time shift says, and by a secret's type, as CountOpenedByDay counts them: what the
+// Security tab's trend draws as closed. An alert open again has no close to count, its last
+// one forgotten.
+func (q *Queries) CountClosedByDay(ctx context.Context, arg CountClosedByDayParams) ([]CountClosedByDayRow, error) {
+	rows, err := q.db.QueryContext(ctx, countClosedByDay, arg.Shift, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountClosedByDayRow{}
+	for rows.Next() {
+		var i CountClosedByDayRow
+		if err := rows.Scan(&i.Day, &i.SecretType, &i.Alerts); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countOpenedByDay = `-- name: CountOpenedByDay :many
+SELECT CAST(date(a.created_at, CAST(?1 AS TEXT)) AS TEXT) AS day,
+    CAST(CASE WHEN a.kind = 'secret-scanning' THEN COALESCE(json_extract(a.fields, '$.secretType'), '') ELSE '' END AS TEXT)
+        AS secret_type,
+    COUNT(*) AS alerts
+FROM security_alerts a
+WHERE a.created_at >= ?2 AND a.created_at < ?3
+    AND EXISTS (
+        SELECT 1 FROM security_repo_caps c WHERE c.repo_owner = a.repo_owner AND c.repo_name = a.repo_name
+    )
+GROUP BY day, secret_type
+ORDER BY day, secret_type
+`
+
+type CountOpenedByDayParams struct {
+	Shift string
+	Since *time.Time
+	Until *time.Time
+}
+
+type CountOpenedByDayRow struct {
+	Day        string
+	SecretType string
+	Alerts     int64
+}
+
+// CountOpenedByDay counts the alerts GitHub raised at or after since and before until, open
+// or closed since, on the repositories the sweep reads, by the day each was raised, read in
+// the local time shift says (an SQLite modifier: the offset of the local time from UTC then,
+// in seconds), and by a secret's type (” for every other kind), which tells the generic
+// secrets apart: what the Security tab's trend draws as opened.
+func (q *Queries) CountOpenedByDay(ctx context.Context, arg CountOpenedByDayParams) ([]CountOpenedByDayRow, error) {
+	rows, err := q.db.QueryContext(ctx, countOpenedByDay, arg.Shift, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountOpenedByDayRow{}
+	for rows.Next() {
+		var i CountOpenedByDayRow
+		if err := rows.Scan(&i.Day, &i.SecretType, &i.Alerts); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAlertKeys = `-- name: ListAlertKeys :many
 SELECT repo_owner, repo_name, kind, number, group_key, state,
     CAST(COALESCE(json_extract(fields, '$.ecosystem'), '') AS TEXT) AS ecosystem,

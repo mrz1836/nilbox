@@ -60,6 +60,8 @@ export type {
     StateCount,
     Status,
     Target,
+    Trend,
+    TrendDay,
     UnitSummary,
     Unreadable,
     View

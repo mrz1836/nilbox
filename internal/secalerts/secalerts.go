@@ -76,8 +76,10 @@ const (
 	// GenericEvery is how often the generic secrets are read, Check now aside.
 	GenericEvery = 24 * time.Hour
 
-	// ClosedKept is how long an alert GitHub closed is kept, for what follows a fix to read.
-	ClosedKept = 30 * 24 * time.Hour
+	// ClosedKept is how long an alert GitHub closed is kept, for what follows a fix to read, and
+	// for the trend: five days past its TrendDays, so a whole window of local days always has
+	// its closes.
+	ClosedKept = 35 * 24 * time.Hour
 
 	// MaxTargets is the most cards and alerts one triage sets aside or brings back.
 	MaxTargets = 500
@@ -298,6 +300,10 @@ type Config struct {
 	// Sweeper's waits run on the real clock.
 	Clock clock.Clock
 
+	// Location is where the user's days begin and end, which the trend counts by (Trend); nil
+	// is the system's own, time.Local.
+	Location *time.Location
+
 	// Events hears event.SecurityUpdated; nil drops it.
 	Events event.Sink
 
@@ -336,6 +342,7 @@ type Service struct {
 	inbox    Inbox
 	home     string
 	clock    clock.Clock
+	loc      *time.Location
 	events   event.Sink
 	logger   *slog.Logger
 
@@ -417,9 +424,13 @@ func NewService(cfg Config) *Service {
 			manifests: cfg.Manifests,
 		},
 		prefsDB: cfg.Pool, prefs: prefs.New(cfg.Pool, cfg.Clock), settings: cfg.Settings, inbox: cfg.Inbox,
-		home: cfg.Home, clock: clock.Or(cfg.Clock), events: event.Or(cfg.Events), logger: logging.Or(cfg.Logger),
-		running: make(chan struct{}, 1), related: map[pullKey]relatedPull{}, atWork: map[int64]bool{},
-		asked: map[pullKey]bool{},
+		home: cfg.Home, clock: clock.Or(cfg.Clock), loc: cfg.Location, events: event.Or(cfg.Events),
+		logger: logging.Or(cfg.Logger), running: make(chan struct{}, 1), related: map[pullKey]relatedPull{},
+		atWork: map[int64]bool{}, asked: map[pullKey]bool{},
+	}
+
+	if s.loc == nil {
+		s.loc = time.Local //nolint:gosmopolitan // the trend counts the user's own days
 	}
 
 	s.use(s.base)

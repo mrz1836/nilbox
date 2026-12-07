@@ -1517,6 +1517,25 @@ export const TargetOf = {
 } as const;
 
 /**
+ * Trend is the opened and closed alerts of each of the last TrendDays days, the oldest
+ * first, today the last; none while the switch is off. Days is never nil.
+ */
+export interface Trend {
+    "enabled": boolean;
+    "days": TrendDay[] | null;
+}
+
+/**
+ * TrendDay is one of the user's days, YYYY-MM-DD, and how many alerts GitHub raised and how
+ * many closed then.
+ */
+export interface TrendDay {
+    "day": string;
+    "opened": number;
+    "closed": number;
+}
+
+/**
  * UnitSummary is a fix unit as a repository's card lists it: what it changes, how many
  * alerts it clears and how bad they are, and what is already happening about it, never its
  * alerts one by one, which the Fix dialog reads as it opens (RepoFixPlan). Each field is the

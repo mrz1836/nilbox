@@ -149,3 +149,13 @@ export function Snooze(targets: $models.Target[] | null, days: number): $Cancell
 export function Status(): $CancellablePromise<$models.Status> {
     return $Call.ByID(2648373010);
 }
+
+/**
+ * Trend returns how many alerts opened and closed each of the last TrendDays days, in the
+ * user's days (Config.Location), on every repository the sweep reads, the generic secrets
+ * only while their switch is on. It reads what the sweeps stored, counted by the database,
+ * and asks GitHub nothing.
+ */
+export function Trend(): $CancellablePromise<$models.Trend> {
+    return $Call.ByID(1421728391);
+}

@@ -856,6 +856,7 @@ type rig struct {
 	inbox     *fakeInbox
 	tokens    *githubtest.Tokens
 	clock     *testutil.Clock
+	loc       *time.Location
 	events    *testutil.Events
 	progress  *testutil.Events
 	logs      *testutil.Logs
@@ -875,7 +876,7 @@ func newRig(t *testing.T, clones ...repo.Name) *rig {
 	r := &rig{
 		gh: gh, repos: &fakeRepos{}, settings: &fakeSettings{cfg: securityprefs.Defaults()}, budget: &fakeBudget{},
 		items: &fakeItems{}, live: &fakeSessions{}, routines: &fakeRoutines{on: map[int64]RoutineOn{}},
-		notices: &fakeNotices{}, inbox: &fakeInbox{}, tokens: githubtest.NewTokens(), clock: testutil.NewClock(start),
+		notices: &fakeNotices{}, inbox: &fakeInbox{}, tokens: githubtest.NewTokens(), clock: testutil.NewClock(start), loc: time.UTC,
 		events: &testutil.Events{}, progress: &testutil.Events{}, logs: &testutil.Logs{},
 	}
 	r.settings.cfg.Enabled = true
@@ -914,7 +915,7 @@ func (r *rig) serviceTelling(pool *sql.DB, events event.Sink) *Service {
 	return NewService(Config{
 		Pool: pool, GitHub: r.gitHub, Repos: r.repos, Settings: r.settings, Budget: r.budget, Items: r.items,
 		Sessions: r.live, Routines: r.routines, Notices: r.notices, Manifests: manifests, Inbox: r.inbox, Clock: r.clock,
-		Events: events, Logger: r.logs.Logger(),
+		Location: r.loc, Events: events, Logger: r.logs.Logger(),
 	})
 }
 

@@ -95,6 +95,32 @@ func whileSecurityOff(ctx context.Context, c *Core, call func() (any, error)) (a
 	return got, err
 }
 
+// securityLenses are the Security tab's view in each lens, through SetLens, the default
+// one, by repository, kept after.
+func securityLenses(ctx context.Context, c *Core) ([]secalerts.View, error) {
+	byFix, err := c.Security.SetLens(ctx, secalerts.LensFix)
+	if err != nil {
+		return nil, err
+	}
+
+	byRepo, err := c.Security.SetLens(ctx, secalerts.LensRepo)
+
+	return []secalerts.View{byFix, byRepo}, err
+}
+
+// securityTrends are the Security tab's trend with its switch off, its days none, never null,
+// and on.
+func securityTrends(ctx context.Context, c *Core) ([]any, error) {
+	off, err := whileSecurityOff(ctx, c, func() (any, error) { return c.Security.Trend(ctx) })
+	if err != nil {
+		return nil, err
+	}
+
+	on, err := c.Security.Trend(ctx)
+
+	return []any{off, on}, err
+}
+
 // boundCalls are the bound methods whose results hold a list or a map, each by its
 // service's type and its name. A list the window receives is [] and a map {}, never null,
 // so the frontend reads them without a fallback.
@@ -147,6 +173,9 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		"secalerts.Service.Related": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Security.Related(ctx)
 		},
+		"secalerts.Service.Trend": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return securityTrends(ctx, c)
+		},
 		"secalerts.Service.CheckNow": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return whileSecurityOff(ctx, c, func() (any, error) { return c.Security.CheckNow(ctx) })
 		},
@@ -169,15 +198,7 @@ func boundCalls(t *testing.T) map[string]boundCall {
 			return c.Security.SetSortOrder(ctx, secalerts.SortOrg)
 		},
 		"secalerts.Service.SetLens": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
-			// The view in each lens, the default one, by repository, kept after.
-			byFix, err := c.Security.SetLens(ctx, secalerts.LensFix)
-			if err != nil {
-				return nil, err
-			}
-
-			byRepo, err := c.Security.SetLens(ctx, secalerts.LensRepo)
-
-			return []secalerts.View{byFix, byRepo}, err
+			return securityLenses(ctx, c)
 		},
 		"secalerts.Service.Restore": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Security.Restore(ctx, []secalerts.Target{{Of: secalerts.TargetCard, Key: "dependabot:GHSA-aaaa-aaaa-aaaa"}})
