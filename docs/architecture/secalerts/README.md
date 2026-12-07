@@ -262,23 +262,18 @@ showing, never closed.
   (`Config.Home`), so a `~` form, as an older record may hold, still matches.
 - `security_merges`: a related pull request the app saw merge, by repository and number, with
   GitHub's `merged_at`, when the app learned of it (`seen_at`), what a row says of it (`pull`, a
-  JSON object), and the keys of the cards it relates to (`cards`, a JSON array, a Dependabot
-  alert's its package's card): a row reads it merged until its alert closes, across a restart,
-  and a bump that left the inbox with its merge is known only here. On a package's card a merge
-  takes each advisory on its own (`rowFacts.took`): one whose version (its title's) reaches the
-  advisory's first patched version, Dependabot's own pull request for the alert, or the pull
-  request of a fix of that advisory not resolved, so a bump of lodash to 4.17.12 never waits for
-  the advisory patched in 4.17.21. The full sweep's clean-up forgets one once no card it relates
-  to has an alert open on its repository, and a read forgets a reopened alert's at once, unless
-  an alert of its advisory there is stored open still.
+  JSON object), and the keys of the cards it relates to (`cards`, a JSON array; a package's card
+  takes each advisory on its own, [package cards](cards.md#cards)): a row reads it merged until
+  its alert closes, across a restart, and a bump that left the inbox with its merge is known
+  only here. The full sweep's clean-up forgets one once no card it relates to has an alert open
+  on its repository, and a read forgets a reopened alert's at once.
 - `security_triage`: a card, an alert, or a repository (`target`: `card`, `alert`, or `repo`, the
   last since `0129_security_repo_triage.sql`, which made the table again with the wider check,
   every row copied as it was) snoozed until a time or dismissed (exactly one), and, for a card,
   the keys of the alerts it held then (`alerts`, a JSON array, `[]` for an alert or a
   repository). A repository's `key` is its `repo.Name.Key`, owner/name in lower case.
-  `0130_security_package_cards.sql` moved the cards' triage and the merges' cards from
-  advisories' cards to packages' ([from advisory cards to package
-  cards](cards.md#triage)).
+  `0130_security_package_cards.sql` moved it, and the merges' cards, to package cards
+  ([triage](cards.md#triage)).
 
 Every time is stamped from the injected clock, in UTC.
 
@@ -441,11 +436,10 @@ rules, all free:
    (`bumpsIn`, [by ecosystem](units.md#the-folder-a-bump-names)): *in /web* is
    `web/package.json`'s, never `tools/package.json`'s, and *in /* the root's alone; a title
    that names none relates to every manifest, as it can't tell. A merge the app recorded reads
-   its folder and its version again from the title it keeps (`titleUpdate`,
-   `rowFacts.relatesTo`): a card's row, which holds every manifest of its repository, waits on a
-   bump merged in `/web` while any of its alerts is in a manifest there, and a [fix
-   unit](units.md), one manifest's, only when its manifest is; on a package's card, each alert
-   only for a merge that took its own advisory (the `security_merges` table, above).
+   its folder and version again from the title it keeps (`titleUpdate`, `rowFacts.relatesTo`):
+   a card's row, which holds every manifest of its repository, waits on a bump merged in `/web`
+   while any of its alerts is in a manifest there, and a [fix unit](units.md), one manifest's,
+   only when its manifest is.
 
 `Related` holds `Enabled` and `Pulls`, one `RelatedItem` per item (`ItemID`, `Repo`, `Number`)
 with a `Chip` per card, related by the strongest of the three rules any alert of the card there
@@ -468,15 +462,13 @@ closed (`security_fixed`, off). A secret is told as a leaked secret alone, never
 too, though it ranks critical; a low-severity alert, one on a development dependency, and a
 medium one raise none. Each card that new alerts joined is told once (`newCardNotice`: its worst
 alert's title, what fixes it, and where; its one repository, or the repositories named, opening
-the alert, or a many-repository advisory's page), a leaked secret first: two new advisories of
-one package are one notice. Each notice names the card it is about (`Notice.Card`, the card's
-key, a Dependabot alert's its package's card, which core records as the notification's
-`SecurityCard`, the `security_card` column `0120_notification_cards` adds), so a click opens
-that card in the tab whatever page it names; one that sums up alerts of many cards names none,
-and a click on it opens the tab itself. A notification recorded before package cards names an
-advisory's card (`dependabot:<GHSA ID>`), which the notifications keep as they were: the window
-opens the package card that holds that advisory now (`findCard`, [the Security
-tab](../frontend/security-tab.md)), so a banner delivered then still lands.
+the alert, or a many-repository advisory's page), a leaked secret first, so two new advisories
+of one package are one notice. Each notice names the card it is about (`Notice.Card`, the card's
+key, which core records as the notification's `SecurityCard`, the `security_card` column
+`0120_notification_cards` adds), so a click opens that card in the tab whatever page it names;
+one that sums up alerts of many cards names none, and a click on it opens the tab itself. One
+recorded before package cards names an advisory's (`dependabot:<GHSA ID>`), kept as it was: the
+window opens the package card that holds that advisory now (`findCard`).
 
 **A first read sums up.** An alert found on its list's first read (`firstRead`: no read of that
 list on that repository has ever listed it, `first_listed_at` NULL, as for a repository newly
@@ -559,19 +551,17 @@ change).
 The menu bar's Security group ([`internal/menubar`](../menubar.md#the-security-group-securitygo))
 lists the cards that ask (the badge's mark), worst first, in the tab's own order: core's
 `ShellSecurity` (the desktop shell's `Security`) reads them from `Cards` (`securityMenu`: each
-named by what fixes it, the package, the tool and rule, or the secret's type, a package's
-tooltip its one advisory's summary or how many it holds and its worst's, with the
+named by what fixes it, the package, the tool and rule, or the secret's type, with the
 repositories whose rows count, and whether the switch is on). It adds nothing to the icon's number, which stays the
 inbox's, and shows nothing while the switch is off. The shell reads it again on every
 `event.SecurityUpdated` and at its start, and, while the switch is on, on every
 `event.InboxUpdated`, `event.SessionsUpdated`, and `event.AutopilotUpdated`, whose changes the
 rows read. A click on a row opens its card in the Security tab: `SecurityOpen` brings the window
 forward with `event.RevealItem`'s `Security`, the card's key. A banner of the tab's kinds opens
-the card its notification names (`SecurityCard`; one recorded before package cards names an
-advisory's, `dependabot:<GHSA ID>`, and opens the package card that holds that advisory now),
-or, for one recorded before cards were named, the card of the alert's or one of its advisories'
-page (its notice's `URL`, `findCardByURL`), opening the page on GitHub once the tab no longer
-holds it; one that names neither, summing up many cards, opens the tab.
+the card its notification names (`SecurityCard`, an advisory's from before package cards
+opening its package's, above), or, for one recorded before cards were named, the card of the
+alert's or an advisory's page (its notice's `URL`, `findCardByURL`), opening the page on GitHub
+once the tab no longer holds it; one that names neither, summing up many cards, opens the tab.
 
 ## A source standing in
 

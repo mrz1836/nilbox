@@ -40,7 +40,14 @@ when no advisory has one), and `Unpatched`, how many of its advisories have none
 its newest alert's fields, the worst severity of its alerts, and how many alerts it raised),
 worst first, then the newest, then by GHSA ID. Its severity is its worst advisory's. A fix is
 still recorded per advisory on a repository ([fixes launched](README.md#fixes-launched)), and
-`OpenAlert` gives each alert its own advisory, so a fix's prompt names the alert's own.
+`OpenAlert` gives each alert its own advisory, so a fix's prompt names the alert's own. A merge
+recorded on a package's card (`security_merges.cards`) takes each advisory on its own
+(`rowFacts.took`): one whose version (its title's) reaches the advisory's first patched
+version, Dependabot's own pull request for the alert, or a fix's of that advisory not resolved,
+so a bump of lodash to 4.17.12 never waits for the advisory patched in 4.17.21; a reopened
+alert forgets its card's merges unless an alert of its advisory there is stored open still. The
+menu bar names a package's card by its package, its tooltip its one advisory's summary, or how
+many it holds and its worst's.
 
 **A Go package's clone rows** ([the blast radius](blast-radius.md)) are worked out per advisory
 and join the package card of the advisory's newest open alert (`cardRadius.key`), in the place

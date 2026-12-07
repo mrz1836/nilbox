@@ -126,12 +126,10 @@ query, `securitySpec`).
 
 A card asked for elsewhere (a row of the menu bar's Security group, by its key in
 `event.RevealItem.Security`; a notification or banner of one of its kinds, `opensSecurity`, by the
-card it names, `securityCard`, or, for one recorded before cards were named, the alert's or one
-of its package's advisories' page, `findCardByURL`; a pull request's chip) opens through App's
-`openSecurity`. `findCard` reads a key from before a card was a package, an advisory's
-(`dependabot:GHSA-...`, as a banner delivered then names it), as the package card that holds
-that advisory now; `openSecurity`
-which finds the list that holds it, clears the filter, and hands the tab a `SecurityRequest`; the
+card it names, `securityCard`, or, for one recorded before cards were named, the alert's or an
+advisory's page, `findCardByURL`; a pull request's chip) opens through App's `openSecurity`
+(`findCard` reads an advisory's key from before package cards, `dependabot:GHSA-...`, as its
+package's card), which finds the list that holds it, clears the filter, and hands the tab a `SecurityRequest`; the
 card scrolls into view once (`seq`: a refresh of the list never pulls it back), marked
 (`data-highlighted`) for a few seconds. One that names neither, as a banner summing up many cards,
 opens the tab. Asked before the settings or the cards have loaded, as a banner clicked as the app
@@ -151,13 +149,11 @@ row asks (to do, Dependabot couldn't, a secret to resolve), an agent's, blue, wh
 and none asks, someone else's otherwise; a shield in its severity's tint where an inbox card
 shows its author; the title, a button (`aria-expanded`, Enter and Space, a focus ring, the inbox
 title's look) that unfolds every row's drawer and folds them again, and opens the card on GitHub
-with ⌘ held, a package's followed by its bump, muted (`bumpWords`: "→ 4.17.21", "→ at least
-1.2.0 and 1.0.post1", or "no fixed version yet"), the inbox's ↗ after it on hover, and, as on an
-inbox card, the stretched toggle under them all, so a click on the card's empty space shows its
-details (every row's drawer, and under the rows a package's advisories, `PackageAdvisories`:
-each GHSA ID, which opens its page, its severity, its one line and the version that fixes it,
-and how many alerts it raised, `advisoryLine`); each alert in a drawer names its advisory
-(`alert.ghsa`, its summary its tooltip); then the inbox's second line:
+with ⌘ held, a package's followed by its bump, muted (`bumpWords`, "→ 4.17.21"), the inbox's ↗
+after it on hover, and, as on an inbox card, the stretched toggle under them all, so a click on
+the card's empty space shows its details (every row's drawer, and a package's advisories,
+`PackageAdvisories`: each GHSA ID, opening its page, its severity, `advisoryLine`, and its
+alerts; each alert in a drawer names its own, `alert.ghsa`); then the inbox's second line:
 `card/CardStory` with the story `cardStory` makes, where the card stands by the state its rows
 lead with (`cardLead`: what asks first, then an agent's, then the rest; "To do", or on a card of
 many rows "2 to do"; in the Snoozed and Dismissed lists, the inbox's triage story, its
@@ -244,9 +240,7 @@ row there (`row.snoozedUntil`, `row.dismissedAt`, by its `row.repoKey`), which b
 alert on that repository ("every alert on acme-org/example-repo" in its toast); with none, it
 offers none, its primary Open. Leaked secrets come first in every order, as Go orders them.
 
-**The blast radius.** A Go package's card also lists the rows the clones alone raise, one per
-repository for every advisory its clone is raised by (`row.blast.advisories`, the drawer's
-advisory link the first's)
+**The blast radius.** A Go package's card also lists the rows the clones alone raise
 ([internal/secalerts](../secalerts/blast-radius.md)), each with `row.blast`, which says whether
 Dependabot alerts are on there (`alerts`) and whether the clone is GitHub's commit (`current`).
 One to do reads why GitHub shows no alert and what the clone requires (`blastLine`, the version
@@ -369,10 +363,9 @@ repository's launch settings. It is the launch options' own frame (`LaunchFrame`
    a rule, a count of the ticked): each row's box, its repository, its state (`StateTag`) and what
    is happening there, and its version (`alertWhere`, or `blastWhere` for a row the clones alone
    raise, "go.mod requires 0.30.0"). Each launch names its row's alert (`FixRow.key`,
-   `fixAlert`): its first, the worst, or, on a package's row of several advisories, the one whose
-   advisory's fix is the highest version, so the bump its prompt asks for clears every advisory
-   a version fixes there (a session that takes every alert of a row is to come); or, for a row
-   with none, the row's own key (`row.blast.key`), which Go reads as that advisory on that
+   `fixAlert`: the worst, or on a package's row the one whose advisory's fix is the highest
+   version, until a session takes a whole row), or, for a row with none, the row's own key
+   (`row.blast.key`), which Go reads as that advisory on that
    repository. Ticked to start: to do and Dependabot couldn't (`fixRows`), and the
    repository whose own Fix… opened the dialog. Held, never ticked, each with why: an agent or a
    routine on it now (a fix's session, one on the related pull request), Dependabot's pull
