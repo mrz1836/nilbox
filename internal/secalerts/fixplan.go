@@ -261,7 +261,7 @@ func batchPlan(ctx context.Context, s *Service, name string) (FixPlan, error) {
 // them (placing), Autopilot read for the pull requests they relate to alone. The caller
 // holds s.swap to read.
 func (s *Service) repoUnits(ctx context.Context, cfg securityprefs.Config, r repo.Name) ([]groupedUnit, placing, error) {
-	src, err := s.readViewSource(ctx, cfg)
+	src, err := s.readViewSource(ctx, cfg, "")
 	if err != nil {
 		return nil, placing{}, err
 	}

@@ -35,6 +35,18 @@ export function CardsIfChanged(version: string): $CancellablePromise<$models.Car
 }
 
 /**
+ * CardsIn returns the version of the view in lens, and the view itself only when its version
+ * isn't version, as CardsIfChanged does, without keeping lens as the tab's: what a window
+ * reads to show a card asked for elsewhere in that card's own lens, for that visit alone, and
+ * the alerts by fix the prompt editor previews a prompt with, whichever lens the tab keeps.
+ * The view in each lens is kept apart (viewCache), so neither read drops the other's. A lens
+ * this build doesn't know is refused. It asks GitHub nothing.
+ */
+export function CardsIn(lens: $models.Lens, version: string): $CancellablePromise<$models.CardsRead> {
+    return $Call.ByID(2995180812, lens, version);
+}
+
+/**
  * CheckNow sweeps at once, every list again, those GitHub said are off and those refused
  * for want of a scope included, and returns the status it leaves. One already running is
  * waited for first. While the switch is off it reads nothing. One that takes the slot

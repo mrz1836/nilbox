@@ -95,15 +95,35 @@ func (l *latest[T]) reset() {
 	l.held, l.from = zero, l.seq
 }
 
-// viewCache is the view as last built, and the builds in flight, by key; builds counts the
-// builds, and finished, when set before any read, hears each one that built its view, before
-// the view is kept: both for tests.
+// viewCache is the view as last built in each lens, and the builds in flight, by key;
+// builds counts the builds, and finished, when set before any read, hears each one that
+// built its view, before the view is kept: both for tests. Each lens keeps its own view
+// (byLens), so a read in the lens the tab doesn't keep (CardsIn: the window showing a card
+// asked for elsewhere, the prompt editor's alerts) never drops the view every other read
+// takes, nor the other way round.
 type viewCache struct {
-	latest[*viewBuild]
+	byLens [2]latest[*viewBuild]
 
 	flight   flight.Group[*viewBuild]
 	builds   atomic.Int64
 	finished func()
+}
+
+// of is the view as last built in lens, the repository lens's for one this build doesn't
+// know, as such a lens reads.
+func (c *viewCache) of(lens Lens) *latest[*viewBuild] {
+	if lens == LensFix {
+		return &c.byLens[1]
+	}
+
+	return &c.byLens[0]
+}
+
+// reset forgets the view of every lens, and has every build started before it keep nothing.
+func (c *viewCache) reset() {
+	for i := range c.byLens {
+		c.byLens[i].reset()
+	}
 }
 
 // viewBuild is one build of the view: the view and its counts, the cards by fix of each
@@ -364,8 +384,8 @@ func followedPulls(pulls []InboxPull, caps []queries.ListViewCapsRow, fixes []qu
 }
 
 // readViewSource reads, with cfg the settings as read, what the view is built from, and
-// its key. The caller holds s.swap to read.
-func (s *Service) readViewSource(ctx context.Context, cfg securityprefs.Config) (*viewSource, error) {
+// its key, in lens, or in the lens kept when lens is "". The caller holds s.swap to read.
+func (s *Service) readViewSource(ctx context.Context, cfg securityprefs.Config, lens Lens) (*viewSource, error) {
 	base, err := s.readBase(ctx, cfg)
 	if err != nil {
 		return nil, err
@@ -389,6 +409,13 @@ func (s *Service) readViewSource(ctx context.Context, cfg securityprefs.Config) 
 		return nil, err
 	}
 
+	// The lens a read asks for in place of the kept one, and either as it reads, so a read
+	// of the kept lens and one asking for it share their view.
+	if lens == "" {
+		lens = lensOf(v.prefs.Lens)
+	}
+
+	v.prefs.Lens = string(lens)
 	v.key = v.hash()
 
 	return v, nil
@@ -399,8 +426,13 @@ func (s *Service) readViewSource(ctx context.Context, cfg securityprefs.Config) 
 // routines it watches read the same, and it holds at now; else a build of its own, which
 // every read with the same key shares while it runs. It keeps what the view's rows related
 // (rememberRelated) either way, and is never nil: an empty view while the switch is off,
-// and with an error. The caller holds s.swap.
+// and with an error. It is the view in the lens kept (builtIn). The caller holds s.swap.
 func (s *Service) built(ctx context.Context) (*viewBuild, error) {
+	return s.builtIn(ctx, "")
+}
+
+// builtIn is built, in lens, or in the lens kept when lens is "", never keeping it.
+func (s *Service) builtIn(ctx context.Context, lens Lens) (*viewBuild, error) {
 	cfg, err := s.settings.Security(ctx)
 	if err != nil {
 		return s.emptyBuild(false, viewPrefs{}), fmt.Errorf("read the Security tab's settings: %w", err)
@@ -410,7 +442,7 @@ func (s *Service) built(ctx context.Context) (*viewBuild, error) {
 		return s.emptyBuild(false, s.keptViewOrNone(ctx)), nil
 	}
 
-	src, err := s.readViewSource(ctx, cfg)
+	src, err := s.readViewSource(ctx, cfg, lens)
 	if err != nil {
 		return s.emptyBuild(true, viewPrefs{}), err
 	}
@@ -426,10 +458,10 @@ func (s *Service) built(ctx context.Context) (*viewBuild, error) {
 }
 
 // viewOf is the view of src, with sessions the agent sessions as read, at now: the view as
-// last built while it holds, else a build shared by every read with the same key. One that
-// joined a build begun before what it showed changed on its own builds again.
+// last built in its lens while it holds, else a build shared by every read with the same
+// key. One that joined a build begun before what it showed changed on its own builds again.
 func (s *Service) viewOf(ctx context.Context, src *viewSource, sessions []AgentSession, now time.Time) (*viewBuild, error) {
-	last := s.views.get()
+	last := s.views.of(lensOf(src.prefs.Lens)).get()
 
 	var watched string
 
@@ -455,17 +487,18 @@ func (s *Service) viewOf(ctx context.Context, src *viewSource, sessions []AgentS
 }
 
 // shareBuild builds the view of src with sessions at now, under key, or waits for the
-// build under key already running, and keeps the view built as the latest unless a build
-// started since keeps its own.
+// build under key already running, and keeps the view built as its lens's latest unless a
+// build started since keeps its own.
 func (s *Service) shareBuild(
 	ctx context.Context, key string, src *viewSource, sessions []AgentSession, now time.Time,
 ) (*viewBuild, error) {
-	at := s.views.start()
+	held := s.views.of(lensOf(src.prefs.Lens))
+	at := held.start()
 
 	b, err := s.views.flight.Do(ctx, key, func(ctx context.Context) (*viewBuild, error) {
 		b, err := s.buildView(ctx, src, sessions, now)
 		if err == nil {
-			s.views.keep(at, b)
+			held.keep(at, b)
 		}
 
 		return b, err

@@ -74,6 +74,64 @@ func TestAnUnknownLensIsRefused(t *testing.T) {
 	assert.Equal(t, LensRepo, r.cards(t).Lens, "a value this build doesn't know reads as the default")
 }
 
+func TestALensIsReadWithoutKeepingIt(t *testing.T) {
+	t.Parallel()
+
+	r := triageRig(t) // keeps the fix lens
+
+	read, err := r.svc.CardsIn(t.Context(), LensRepo, "")
+	require.NoError(t, err)
+	require.NotNil(t, read.View, "a window holding no view is sent it")
+	assert.Equal(t, LensRepo, read.View.Lens)
+	assert.NotEmpty(t, read.View.Shown.Open, "its repositories' cards")
+	assert.Empty(t, read.View.Open, "and no card by fix")
+
+	stored, _ := keptLens(t, r)
+	assert.Equal(t, string(LensFix), stored, "the lens kept stays")
+	assert.Equal(t, LensFix, r.cards(t).Lens, "and every other read reads in it")
+
+	again, err := r.svc.CardsIn(t.Context(), LensRepo, read.Version)
+	require.NoError(t, err)
+	assert.Equal(t, read.Version, again.Version)
+	assert.Nil(t, again.View, "unchanged since the version held: nothing sent")
+
+	_, err = r.svc.CardsIn(t.Context(), "by-team", "")
+	require.ErrorIs(t, err, ErrUnknownLens)
+	assert.Equal(t, "Show the Security tab by repository or by fix.", uierr.Message(err))
+}
+
+func TestEachLensKeepsItsOwnView(t *testing.T) {
+	t.Parallel()
+
+	r := triageRig(t) // keeps the fix lens
+
+	r.cards(t)
+
+	_, err := r.svc.CardsIn(t.Context(), LensRepo, "")
+	require.NoError(t, err)
+
+	n := builds(r.svc)
+
+	// Reads in either lens, in turn, as while the window shows a card asked for elsewhere
+	// in the lens not kept beside the menu bar's and the status's reads: each takes its own
+	// lens's view as built, and neither drops the other's.
+	for range 3 {
+		assert.Equal(t, LensFix, r.cards(t).Lens)
+
+		read, err := r.svc.CardsIn(t.Context(), LensRepo, "")
+		require.NoError(t, err)
+		require.NotNil(t, read.View)
+		assert.Equal(t, LensRepo, read.View.Lens)
+
+		fix, err := r.svc.CardsIn(t.Context(), LensFix, "")
+		require.NoError(t, err)
+		require.NotNil(t, fix.View)
+		assert.Equal(t, r.cards(t).Version, fix.View.Version, "the lens kept, asked for, is the view every read takes")
+	}
+
+	assert.Equal(t, n, builds(r.svc), "nothing it was built from changed")
+}
+
 func TestAFailedWriteKeepsTheLens(t *testing.T) {
 	t.Parallel()
 

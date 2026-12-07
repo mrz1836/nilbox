@@ -170,6 +170,16 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		"secalerts.Service.CardsIfChanged": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Security.CardsIfChanged(ctx, "") // a window holding no view is sent it
 		},
+		"secalerts.Service.CardsIn": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			byFix, err := c.Security.CardsIn(ctx, secalerts.LensFix, "")
+			if err != nil {
+				return nil, err
+			}
+
+			byRepo, err := c.Security.CardsIn(ctx, secalerts.LensRepo, "")
+
+			return []secalerts.CardsRead{byFix, byRepo}, err
+		},
 		"secalerts.Service.Related": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Security.Related(ctx)
 		},

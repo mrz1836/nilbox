@@ -380,13 +380,17 @@ func (s *Service) CardsIfChanged(ctx context.Context, version string) (CardsRead
 		return CardsRead{}, err
 	}
 
-	if version != "" && version == b.view.Version {
-		return CardsRead{Version: version}, nil
+	return readOf(b.view, version), nil
+}
+
+// readOf is a read of view for a window that holds version: its version alone while it is
+// version, else the view too.
+func readOf(view View, version string) CardsRead {
+	if version != "" && version == view.Version {
+		return CardsRead{Version: version}
 	}
 
-	view := b.view
-
-	return CardsRead{Version: view.Version, View: &view}, nil
+	return CardsRead{Version: view.Version, View: &view}
 }
 
 // shownAlert is an open alert of a repository the sweep reads, decoded.

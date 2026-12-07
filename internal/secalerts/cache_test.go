@@ -647,7 +647,8 @@ func TestASourceStandingInNeverKeepsAViewBuiltFromTheOneItReplaced(t *testing.T)
 
 		close(release) // the build ends once the source stood in
 		synctest.Wait()
-		assert.Nil(t, r.svc.views.get(), "a build begun before the source stood in keeps nothing")
+		assert.Nil(t, r.svc.views.of(LensRepo).get(), "a build begun before the source stood in keeps nothing")
+		assert.Nil(t, r.svc.views.of(LensFix).get(), "nor does any lens's")
 
 		view, err := r.svc.Cards(t.Context())
 		require.NoError(t, err)

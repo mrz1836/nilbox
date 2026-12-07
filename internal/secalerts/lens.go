@@ -52,6 +52,29 @@ func (s *Service) SetLens(ctx context.Context, lens Lens) (View, error) {
 	return b.view, err
 }
 
+// CardsIn returns the version of the view in lens, and the view itself only when its version
+// isn't version, as CardsIfChanged does, without keeping lens as the tab's: what a window
+// reads to show a card asked for elsewhere in that card's own lens, for that visit alone, and
+// the alerts by fix the prompt editor previews a prompt with, whichever lens the tab keeps.
+// The view in each lens is kept apart (viewCache), so neither read drops the other's. A lens
+// this build doesn't know is refused. It asks GitHub nothing.
+func (s *Service) CardsIn(ctx context.Context, lens Lens, version string) (CardsRead, error) {
+	s.swap.RLock()
+	defer s.swap.RUnlock()
+
+	if !lens.Valid() {
+		return CardsRead{}, uierr.New("Show the Security tab by repository or by fix.",
+			fmt.Errorf("%w: %q", ErrUnknownLens, lens))
+	}
+
+	b, err := s.builtIn(ctx, lens)
+	if err != nil {
+		return CardsRead{}, err
+	}
+
+	return readOf(b.view, version), nil
+}
+
 // OpenCards returns the Security tab's open cards by fix, in the Level order, whichever lens
 // the window shows, and whether the switch is on: what the menu bar's Security group lists.
 // It reads the view as last built while nothing it was built from changed, and asks GitHub
