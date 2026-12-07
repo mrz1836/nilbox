@@ -39,7 +39,7 @@ when no advisory has one), and `Unpatched`, how many of its advisories have none
 `Advisories` (`PackageAdvisory`: GHSA ID, CVE IDs, one line, page, first patched version, from
 its newest alert's fields, the worst severity of its alerts, and how many alerts it raised),
 worst first, then the newest, then by GHSA ID. Its severity is its worst advisory's. A fix is
-still recorded per advisory on a repository ([fixes launched](README.md#fixes-launched)), and
+still recorded per advisory on a repository ([fixes launched](rows.md#fixes-launched)), and
 `OpenAlert` gives each alert its own advisory, so a fix's prompt names the alert's own. A merge
 recorded on a package's card (`security_merges.cards`) takes each advisory on its own
 (`rowFacts.took`): one whose version (its title's) reaches the advisory's first patched
@@ -86,7 +86,7 @@ last read of its list went (`Read`, `Problem`), so one that can't be read now sh
 last listed and says so, never none; whether GitHub counts more open there than it listed
 (`Truncated`); and whether the repository is pinned, by its own rule or its org's (`Pinned`), read
 from the rules as the view is built. Each row has its state ([what each row
-says](README.md#what-each-row-says)), and is `DevelopmentOnly` when each of its alerts is on a
+says](rows.md#what-each-row-says)), and is `DevelopmentOnly` when each of its alerts is on a
 development dependency; each card counts its rows by state (`States`, in the order of `RowState`,
 for its one line: *"3 fixing, 1 PR open, 4 to do"*), how many still ask something of the user
 (`ToDo`), and whether one of those counts toward the badge's mark (`Asks`: `Row.Counts`, a row
@@ -178,7 +178,7 @@ clones alone raise on a repository set aside whole are left out of every list
 is kept while the sweep follows the repository, though none of its alerts is open, for those
 GitHub raises later, and forgotten once the sweep no longer follows it and no alert of it is
 stored (`pruneTriage`). No banner tells of an alert opened on it
-([notices](README.md#notices)).
+([notices](related.md#notices)).
 
 
 ## The view, built once per change

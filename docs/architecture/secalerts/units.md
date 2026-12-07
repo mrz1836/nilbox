@@ -97,7 +97,7 @@ inbox's chips read the same rule.
 ## What is already happening about a unit
 
 `unitState` works out what a card's row would say of a unit's alerts and clone rows together
-([what each row says](README.md#what-each-row-says)), and each thing handles the unit only when
+([what each row says](rows.md#what-each-row-says)), and each thing handles the unit only when
 it covers every alert the change clears (`covers`): a related pull request related to each of
 them, a fix's session at work on each one's fix, a pull request every alert's Dependabot update
 names. A bump of lodash to 4.17.12 covers the advisory patched there but not the one patched in
@@ -119,7 +119,7 @@ Dependabot couldn't) or it is a unit of clone rows that may already be fixed (`R
 which the dialog may tick. `Batchable` is to do, no secret, and a fix released; `Ticked` is
 batchable and ticked by default, never a clone row's that may be fixed.
 
-A fix is still recorded per advisory on a repository ([fixes launched](README.md#fixes-launched)),
+A fix is still recorded per advisory on a repository ([fixes launched](rows.md#fixes-launched)),
 so it covers its advisory's alerts in every manifest there: a unit whose every advisory a fix
 covers reads Fixing, even a fix launched for the same advisory in another manifest's unit,
 until a fix records the units it took.

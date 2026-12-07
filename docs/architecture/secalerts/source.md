@@ -25,7 +25,7 @@ While one stands in, the view says so (`View.Samples`), so the window offers not
 its repositories, neither Clone it nor a fix, and `MayClone(s)`, a function the window never
 reaches, which the launcher asks before `CloneRepo` (core's `securityClones`), refuses one anyway (`ErrSampleRepository`, in words:
 "Clone it is off on sample alerts: their repositories are samples, not yours."); a fix of one is
-refused as well (`OpenAlert.Sample`, [Fixes launched](README.md#fixes-launched)). The merges the
+refused as well (`OpenAlert.Sample`, [Fixes launched](rows.md#fixes-launched)). The merges the
 inbox reports meanwhile (`Sweeper.Merged`, through `outside`) belong to the user's own tables, so
 the Service keeps them (`held`) and hands them to the Sweeper as the Config's own comes back,
 while the merges the stand-in's own sweeps find are followed in it. Putting the Config's own back
