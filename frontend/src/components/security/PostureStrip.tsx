@@ -26,7 +26,7 @@ const kindChips: Readonly<
   'secret-scanning': { label: 'Secrets', icon: <LockIcon className="size-3 shrink-0" />, count: 'secretScanning' },
 }
 
-// partClass is one of the strip's parts, set apart from the one before it by a hairline: below
+// partClass is one of the strip's parts; each after the tiles is set apart by a hairline, over
 // it while the parts stack, beside it once they sit side by side.
 const partClass = 'min-w-0 px-3.5 py-3'
 
@@ -48,8 +48,8 @@ function Heading({ children }: { children: ReactNode }) {
 
 // Tiles are the open alerts by severity, each a toggle of its severity in the filter
 // (severity:critical,high), counted under every filter but severity, with the fixes that
-// hold them; under them, Runtime only (-is:dev) and the kind chips (kind:), each counted
-// under every filter but its own.
+// hold them; under them, Runtime only (-is:dev) and the kind chips (kind:), each chip counted
+// under every filter but kind.
 function Tiles({ posture, query, onSetFilter }: { posture: StripPosture; query: string; onSetFilter: SetFilter }) {
   const id = useId()
   const on = stripFilters(query)

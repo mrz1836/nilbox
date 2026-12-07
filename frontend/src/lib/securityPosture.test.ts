@@ -93,6 +93,51 @@ describe('countPosture', () => {
   })
 })
 
+describe('countPosture’s oldest critical alert', () => {
+  it('names it by its fix, the lower key first of two raised at once', () => {
+    const at = '2026-05-01T09:00:00Z'
+    const view = securityView({
+      open: [
+        card({
+          key: 'code-scanning:CodeQL/go/xss',
+          kind: 'code-scanning',
+          package: null,
+          rule: { tool: 'CodeQL', id: 'go/xss', name: 'Cross-site scripting', description: '' },
+          rows: [
+            securityRow({ name: 'example-b' }, [
+              securityAlert({ key: 'x:acme-org/example-b#2', severity: 'critical', createdAt: at }),
+            ]),
+          ],
+        }),
+        card({
+          key: 'secret-scanning:acme-org/example-a#1',
+          kind: 'secret-scanning',
+          package: null,
+          secret: { type: 'example_token', typeName: '', generic: false, provider: '' },
+          rows: [
+            // GitHub gave it no time, so it counts from when the app first saw it.
+            securityRow({ name: 'example-a' }, [
+              securityAlert({ key: 'x:acme-org/example-a#1', severity: 'critical', createdAt: '', firstSeenAt: at }),
+            ]),
+          ],
+        }),
+      ],
+    })
+
+    expect(countPosture(view, parseQuery('', securitySpec)).oldestCritical).toEqual({
+      at,
+      key: 'x:acme-org/example-a#1',
+      label: 'example_token',
+      owner: 'acme-org',
+      name: 'example-a',
+    })
+    expect(countPosture(view, parseQuery('kind:code-scanning', securitySpec)).oldestCritical).toMatchObject({
+      label: 'go/xss',
+      name: 'example-b',
+    })
+  })
+})
+
 describe('postureIn', () => {
   it('is Go’s posture with no filter', () => {
     const view = mixedView()

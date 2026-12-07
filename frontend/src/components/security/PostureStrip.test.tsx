@@ -4,11 +4,14 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { SecurityView } from '../../platform'
 import { renderAt } from '../../test/clock'
-import { mixedSecurityView, repoLensOf } from '../../test/fixtures'
+import { mixedSecurityView, repoLensOf, securityPosture, securityView } from '../../test/fixtures'
 import { platform } from '../../test/platform'
 import PostureStrip, { type SetFilter } from './PostureStrip'
 
 vi.mock('../../platform', () => import('../../test/platform').then((fake) => fake.platform))
+
+// noCounts counts no alert of any severity.
+const noCounts = { critical: 0, high: 0, medium: 0, low: 0 }
 
 // showStrip draws the strip over view, filtered by query, writing through onSetFilter.
 function showStrip(view: SecurityView = mixedSecurityView(), query = '', onSetFilter: SetFilter = vi.fn()) {
@@ -136,6 +139,12 @@ describe('PostureStrip', () => {
 
     expect(await within(part).findByRole('img', { name: /10 opened, 12 closed$/ })).toBeInTheDocument()
     expect(platform.securityTrend).toHaveBeenCalledOnce()
+  })
+
+  it('says the fixes the clones alone raise when no alert is open', () => {
+    showStrip(securityView({ posture: securityPosture({ alerts: 0, counts: noCounts, units: 1, fixes: noCounts }) }))
+
+    expect(facts()).toContain('1 fix the clones raise')
   })
 
   it('says nothing is in view when the filter keeps none', () => {
