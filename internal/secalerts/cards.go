@@ -51,6 +51,10 @@ type View struct {
 	Badge  int `json:"badge"`
 	Asking int `json:"asking"`
 
+	// Posture is where the open alerts stand under no filter (posture.go), the same in
+	// either lens.
+	Posture Posture `json:"posture"`
+
 	// Lens is what the tab's cards are of, as the user last chose it (SetLens), the same for
 	// every list: LensRepo until they choose.
 	Lens Lens `json:"lens"`

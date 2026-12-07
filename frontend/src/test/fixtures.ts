@@ -2122,9 +2122,29 @@ function securityLists(overrides: Partial<SecurityView>): Omit<SecurityView, 'sh
     dismissed: [],
     badge: 1,
     asking: 1,
+    posture: securityPosture(),
     lens: 'fix',
     order: 'level',
     samples: false,
+    ...overrides,
+  }
+}
+
+// securityPosture is where the default view's open alerts stand: one high alert, one fix to
+// do, on one repository, one card by fix.
+export function securityPosture(overrides: Partial<SecurityView['posture']> = {}): SecurityView['posture'] {
+  return {
+    alerts: 1,
+    counts: { critical: 0, high: 1, medium: 0, low: 0 },
+    kinds: { dependabot: 1, codeScanning: 0, secretScanning: 0 },
+    units: 1,
+    fixes: { critical: 0, high: 1, medium: 0, low: 0 },
+    toDo: 1,
+    fixing: 0,
+    pulls: 0,
+    oldestCritical: null,
+    repos: 1,
+    cards: 1,
     ...overrides,
   }
 }

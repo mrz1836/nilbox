@@ -491,6 +491,18 @@ export interface Location {
 }
 
 /**
+ * OldestAlert is the alert the posture names as its oldest critical: when it was raised, as
+ * RFC 3339, its key, what its fix unit changes (Unit.Label), and its repository.
+ */
+export interface OldestAlert {
+    "at": string;
+    "key": string;
+    "label": string;
+    "owner": string;
+    "name": string;
+}
+
+/**
  * OpenAlert is one open alert, by its key, with its card's part of it: what a fix's prompt
  * is filled in from, and what the prompt editor previews one with. Found is false, and the
  * rest empty, for an alert not open, one of a repository the sweep no longer reads, a
@@ -567,6 +579,50 @@ export interface PackageAdvisory {
     "url": string;
     "patchedVersion": string;
     "alerts": number;
+}
+
+/**
+ * Posture is where the open alerts stand, unfiltered.
+ */
+export interface Posture {
+    /**
+     * Alerts is how many alerts are open (the Open list's), Counts those by severity, a
+     * leaked secret critical, and Kinds those by kind.
+     */
+    "alerts": number;
+    "counts": SeverityCounts;
+    "kinds": KindCounts;
+
+    /**
+     * Units is how many fix units clear them, each repository's apart (a package bumped on
+     * four repositories is four), a unit the clones alone raise included; Fixes how many of
+     * those hold an alert of each severity (a severity's "in N fixes"); and ToDo how many
+     * still ask something of the user (RowState.Asks).
+     */
+    "units": number;
+    "fixes": SeverityCounts;
+    "toDo": number;
+
+    /**
+     * Fixing is how many units a fix's agent session works on (RowFixing), and Pulls how many
+     * pull requests are open about the units, each once: being handled, their alerts still
+     * counted above, since handled isn't closed.
+     */
+    "fixing": number;
+    "pulls": number;
+
+    /**
+     * OldestCritical is the oldest critical alert open, by when GitHub raised it (when the
+     * app first saw it, for one GitHub gave no time), nil while none is open.
+     */
+    "oldestCritical": OldestAlert | null;
+
+    /**
+     * Repos is how many repositories hold an open unit, the repository lens's Open cards, and
+     * Cards how many cards by fix are open, the fix lens's.
+     */
+    "repos": number;
+    "cards": number;
 }
 
 /**
@@ -1607,6 +1663,12 @@ export interface View {
      */
     "badge": number;
     "asking": number;
+
+    /**
+     * Posture is where the open alerts stand under no filter (posture.go), the same in
+     * either lens.
+     */
+    "posture": Posture;
 
     /**
      * Lens is what the tab's cards are of, as the user last chose it (SetLens), the same for

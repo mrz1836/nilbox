@@ -562,6 +562,7 @@ func (s *Service) newView(ctx context.Context, src *viewSource, sessions []Agent
 	view, n := pl.view, pl.n
 	byFix := [3][]Card{view.Open, view.Snoozed, view.Dismissed}
 	view.Enabled, view.Lens, view.Order, view.Samples = true, lens, order, src.sample
+	view.Posture = postureOf(pl.units[placeOpen], len(view.Open))
 
 	if lens == LensRepo {
 		repos := pl.repoLists()
