@@ -112,7 +112,10 @@ repository the sweep reads, whatever the window's filter shows, the generic secr
 their switch is on. The database counts them (`CountOpenedByDay`, `CountClosedByDay`), by day
 and by a secret's type, in each stretch of the window whose offset from UTC holds
 (`offsetSpans`, split where daylight saving time starts or ends), each read with that offset
-(`date(..., '<offset> seconds')`). It is its own read, never the view's, which holds until
+(`date(..., '<offset> seconds')`). The days are calendar dates (`trendDays`, worked out at noon
+in UTC), each alert's own local date deciding its day, and the read spans a day more on either
+side, so a day whose midnight doesn't exist, as where daylight saving time starts at midnight,
+is still one whole day. It is its own read, never the view's, which holds until
 something it shows changes and would go stale at midnight. Only open alerts are read, so a fix
 and a dismissal on GitHub look the same: the trend says closed, never fixed; and an alert open
 again keeps no close, its last one forgotten. `ClosedKept` is 35 days, five past the window,
@@ -136,5 +139,7 @@ alerts snoozed alone and a card snoozed whole, a repository dismissed whole, the
 clone behind GitHub's closed alert among them), what is being handled, and every pull request
 open about a unit. `trend_test.go` counts the user's days across a day
 boundary in UTC and across daylight saving time, forgets the close of an alert opened again,
-counts the generic secrets by their switch, and keeps alerts closed 31 to 35 days ago out of
-the trend while the clean-up keeps them.
+counts the generic secrets by their switch, keeps alerts closed 31 to 35 days ago out of the
+trend while the clean-up keeps them, counts a zone ahead of UTC, keeps a day whose midnight
+doesn't exist (today, and as the window's first day), and leaves out a repository the sweep
+doesn't read.

@@ -54,10 +54,13 @@ func (s *Service) Trend(ctx context.Context) (Trend, error) {
 		return out, nil
 	}
 
-	now := s.clock.Now().In(s.loc)
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, s.loc)
-	from, until := today.AddDate(0, 0, 1-TrendDays), today.AddDate(0, 0, 1)
-	days, at := trendDays(from)
+	// The days are calendar dates, today the user's; what falls on each is told by its own
+	// local date, never by the instant a day starts, which a day whose offset changes at
+	// midnight doesn't have. The read spans a day more on either side, and drops the rest.
+	year, month, day := s.clock.Now().In(s.loc).Date()
+	days, at := trendDays(year, month, day)
+	from := time.Date(year, month, day+1-TrendDays, 0, 0, 0, 0, s.loc).AddDate(0, 0, -1)
+	until := time.Date(year, month, day+1, 0, 0, 0, 0, s.loc).AddDate(0, 0, 1)
 
 	for _, span := range offsetSpans(from, until) {
 		if err := s.countSpan(ctx, span, cfg.GenericSecrets, days, at); err != nil {
@@ -70,14 +73,15 @@ func (s *Service) Trend(ctx context.Context) (Trend, error) {
 	return out, nil
 }
 
-// trendDays are the TrendDays days from from, the start of the first, each counting none, and
-// where each is among them, by its YYYY-MM-DD.
-func trendDays(from time.Time) ([]TrendDay, map[string]int) {
+// trendDays are the TrendDays calendar dates up to year, month, and day, today, the oldest
+// first, each counting none, and where each is among them, by its YYYY-MM-DD: worked out at
+// noon in UTC, which every date has, whatever a location's clocks do at midnight.
+func trendDays(year int, month time.Month, today int) ([]TrendDay, map[string]int) {
 	days := make([]TrendDay, 0, TrendDays)
 	at := make(map[string]int, TrendDays)
 
 	for i := range TrendDays {
-		day := from.AddDate(0, 0, i).Format(time.DateOnly)
+		day := time.Date(year, month, today+1-TrendDays+i, 12, 0, 0, 0, time.UTC).Format(time.DateOnly)
 		at[day] = i
 		days = append(days, TrendDay{Day: day})
 	}

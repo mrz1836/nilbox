@@ -165,6 +165,116 @@ func trendStart(now time.Time, loc *time.Location) time.Time {
 	return time.Date(now.Year(), now.Month(), now.Day()-(TrendDays-1), 0, 0, 0, 0, loc)
 }
 
+// trendLabels are the days of trend, in its order.
+func trendLabels(trend Trend) []string {
+	out := make([]string, 0, len(trend.Days))
+	for _, d := range trend.Days {
+		out = append(out, d.Day)
+	}
+
+	return out
+}
+
+// consecutiveDays are the n calendar dates from first (YYYY-MM-DD), in order.
+func consecutiveDays(t *testing.T, first string, n int) []string {
+	t.Helper()
+
+	day, err := time.Parse(time.DateOnly, first)
+	require.NoError(t, err)
+
+	out := make([]string, 0, n)
+	for i := range n {
+		out = append(out, day.AddDate(0, 0, i).Format(time.DateOnly))
+	}
+
+	return out
+}
+
+func TestTheTrendCountsTheDaysOfAZoneAheadOfUTC(t *testing.T) {
+	t.Parallel()
+
+	tokyo, err := time.LoadLocation("Asia/Tokyo")
+	require.NoError(t, err)
+
+	// Nine hours ahead: the sweep's start, 09:00 on November 28 in UTC, is 18:00 there.
+	r := trendRig(t, tokyo)
+	code := `{"tool":"CodeQL"}`
+
+	r.putAlert(t, exampleRepo(), KindCodeScanning, 1, utc(27, 16, 0), code)              // 01:00 on the 28th there
+	r.putAlert(t, exampleRepo(), KindCodeScanning, 2, utc(27, 14, 30), code)             // 23:30 on the 27th
+	r.putAlert(t, exampleRepo(), KindCodeScanning, 3, utc(30+29, 15, 30), code)          // 00:30 on October 30th
+	r.putAlert(t, exampleRepo(), KindCodeScanning, 4, utc(30+29, 14, 30), code)          // 23:30 on October 29th
+	r.putAlert(t, name(acmeOrg, "unfollowed"), KindCodeScanning, 5, utc(28, 1, 0), code) // a repository the sweep doesn't read
+
+	trend, byDay := trendOf(t, r)
+	assert.Equal(t, consecutiveDays(t, "2026-10-30", TrendDays), trendLabels(trend))
+	assert.Equal(t, 1, byDay["2026-11-28"].Opened, "raised on the 27th in UTC, the 28th there; the unfollowed repository's never")
+	assert.Equal(t, 1, byDay["2026-11-27"].Opened)
+	assert.Equal(t, 1, byDay["2026-10-30"].Opened, "the window's first day, from its own midnight")
+
+	total := 0
+	for _, d := range trend.Days {
+		total += d.Opened
+	}
+
+	assert.Equal(t, 3, total, "October 29th is out of the window")
+}
+
+func TestTheTrendKeepsADayWhoseMidnightDoesNotExist(t *testing.T) {
+	t.Parallel()
+
+	santiago, err := time.LoadLocation("America/Santiago")
+	require.NoError(t, err)
+
+	// Daylight saving time starts there at midnight on September 6, 2026: the clocks go from
+	// 23:59:59 on the 5th, four hours behind UTC, to 01:00 on the 6th, three hours behind.
+	sep6 := time.Date(2026, time.September, 6, 4, 30, 0, 0, time.UTC) // 01:30 on the 6th there
+	sep5 := time.Date(2026, time.September, 6, 3, 30, 0, 0, time.UTC) // 23:30 on the 5th there
+	late := time.Date(2026, time.September, 7, 2, 30, 0, 0, time.UTC) // 23:30 on the 6th there
+
+	t.Run("today", func(t *testing.T) {
+		t.Parallel()
+
+		r := trendRig(t, santiago)
+		r.clock.Set(time.Date(2026, time.September, 7, 2, 45, 0, 0, time.UTC)) // 23:45 on the 6th there
+
+		code := `{"tool":"CodeQL"}`
+
+		for i, at := range []time.Time{sep6, sep5, late} {
+			r.putAlert(t, exampleRepo(), KindCodeScanning, i+1, at, code)
+		}
+
+		trend, byDay := trendOf(t, r)
+		assert.Equal(t, consecutiveDays(t, "2026-08-08", TrendDays), trendLabels(trend), "every day once, today the 6th")
+		assert.Equal(t, 2, byDay["2026-09-06"].Opened, "after its missing midnight, and late in the day")
+		assert.Equal(t, 1, byDay["2026-09-05"].Opened)
+	})
+
+	t.Run("the window's first day", func(t *testing.T) {
+		t.Parallel()
+
+		r := trendRig(t, santiago)
+		r.clock.Set(time.Date(2026, time.October, 5, 15, 0, 0, 0, time.UTC))
+
+		code := `{"tool":"CodeQL"}`
+
+		for i, at := range []time.Time{sep6, sep5} {
+			r.putAlert(t, exampleRepo(), KindCodeScanning, i+1, at, code)
+		}
+
+		trend, byDay := trendOf(t, r)
+		assert.Equal(t, consecutiveDays(t, "2026-09-06", TrendDays), trendLabels(trend))
+		assert.Equal(t, 1, byDay["2026-09-06"].Opened, "the first day counts from its first moment")
+
+		total := 0
+		for _, d := range trend.Days {
+			total += d.Opened
+		}
+
+		assert.Equal(t, 1, total, "the 5th is out of the window")
+	})
+}
+
 func TestAnAlertClosedOverThirtyDaysAgoIsKeptButOutOfTheTrend(t *testing.T) {
 	t.Parallel()
 
