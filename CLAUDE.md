@@ -258,8 +258,8 @@ that before changing the package, and put new design detail there, never here
   clock, the interval runner, one call per key, paths, progress, text and shell quoting, and
   tools' marker files.
 - `internal/testutil`, `internal/scriptrun/scriptruntest`,
-  `internal/localrepos/localrepostest`, `internal/assignees/assigneestest`: the shared test
-  fakes and fixtures; only tests import them.
+  `internal/localrepos/localrepostest`, `internal/assignees/assigneestest`,
+  `internal/secalerts/secalertstest`: the shared test fakes and fixtures; only tests import them.
 - `internal/github/githubtest`: the shared fakes of `internal/github` (a token source, a fake
   GitHub's request counts, a refused token); only tests import it.
 
