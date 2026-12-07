@@ -28,8 +28,8 @@ shows, and its query (`Nav.queries.security`, "Filter alerts").
 
 Go keeps the tab's lens (`security.view.lens`: by repository, its default, or by fix), and a
 view holds only its lens's cards ([the lens](../secalerts/lenses.md)); the window reads the view
-in the lens Go keeps and never asks for another, so the prompt editor's preview, which needs an
-alert named, offers its sample alone while the tab shows repositories.
+in the lens Go keeps, but for a visit (below) and the prompt editor's alerts, which read the
+cards by fix whatever the lens, never keeping one (`CardsIn`).
 
 While a sweep runs, `useSecurity` follows how far it has got, as the Deps page follows a read of
 the clones (`useManifests`): `progress` is the newer of the last `security:progress` heard and
@@ -125,14 +125,14 @@ either lens, to the rows' own severities, as the posture's tiles count them; `re
 `scope:`, and `is:todo` keep only a card's rows that match, and the card while one does, its
 counts and severity recounted over them (`countStates`) and its package narrowed to them by Go's rule
 (`lib/securityPackage.ts`' `narrowPackage`, which the tab hands it, kept out of the first
-paint) so its line and bump say what it shows; words
-match the card's title, its package and each of its advisories' GHSA and CVE IDs and summary,
-its rule, its secret's type, and its
-rows' repositories, files, and messages, and what a clone requires on a row the clones alone
-raise. A section left with no card drops. By repository (`filterRepos`), a card keeps its
-fixes that match, each by its kind, scope, package, state, and `is:`, its words with its
-repository's name, and its severity alert by alert (`unitIn`, the rest said: "4 more not in
-view"), `repo:` its own; its counts follow. The toolbar counts and suggests in the lens shown
+paint) so its line and bump say what it shows; words keep a card's rows they match, over the
+card's title, package, rule, or secret's type and the row's repository, its alerts' advisories by
+GHSA and CVE ID and manifests, a secret's place, and what its clone requires (`rowHay`), never
+a summary or a message. A section left with no card drops. By repository (`filterRepos`), a card
+keeps its fixes that match, each by its kind, scope, package, state, and `is:`, its words with
+its repository's name and its advisories' IDs (`UnitSummary.ids`), and its severity alert by
+alert (`unitIn`, "4 more not in view"), `repo:` its own; its counts, edge, and pull requests
+follow. The toolbar counts and suggests in the lens shown
 (`filterView`, `suggestView`). Its suggestions are
 the query module's (`suggest`), over the list's cards. A row's repository filters by it, as an
 inbox card's does (`card/CardParts`' `FilterText`, through App's `filterBy` for the Security tab's
@@ -143,8 +143,9 @@ A card asked for elsewhere (a row of the menu bar's Security group, by its key i
 card it names, `securityCard`, or, for one recorded before cards were named, the alert's or an
 advisory's page, `findCardByURL`; a pull request's chip) opens through App's `openSecurity`
 (`findCard` reads an advisory's key from before package cards, `dependabot:GHSA-...`, as its
-package's card; a card of the other lens, a repository's `repo:...` or one by fix, has Go keep
-that lens first, `setSecurityLens`, and is found in the view it answers), which finds the list
+package's card; a card of the other lens, a repository's `repo:...` or one by fix, shows in its
+own lens for this visit alone, never kept, `security.visit`, until the window leaves the tab;
+Also in's is a choice Go keeps, looked for in its own list first), which finds the list
 that holds it, clears the filter, and hands the tab a `SecurityRequest`; the
 card scrolls into view once (`seq`: a refresh of the list never pulls it back), marked
 (`data-highlighted`) for a few seconds. One that names neither, as a banner summing up many cards,
@@ -543,8 +544,8 @@ A tab of hundreds of cards renders only what changed, and draws only what is nea
 - **Each read keeps what didn't change.** An event's read asks Go for the view only if it
   changed since the one the tab holds (`CardsIfChanged`, by the view's `version`), so an
   unchanged tab is neither sent nor drawn again; a changed one is shared with the view before
-  (`lib/securityShare.ts`, as `lib/share.ts` shares the inbox's snapshot): every card, row, list,
-  and section that holds the same data keeps its object.
+  (`lib/securityShare.ts`, as `lib/share.ts` shares the inbox's snapshot): every card (a
+  repository's too), row, list, and section that holds the same data keeps its object.
 - **A repository's card draws its fixes only while unfolded**, three a group until Show all, so
   the biggest repository at 2,000 alerts unfolds in 149 ms, where the card by fix with the most
   rows took 2.2 s, and the lens switch mounts the new lens's first page alone.

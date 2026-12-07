@@ -62,13 +62,18 @@ severity bar), its chips only when unusual, each edge's story and move (Open #88
 sheet or onto GitHub, Waiting for GitHub, Unsnooze and Restore), the whole repository's triage,
 ✦ Fix N in one session… and its ▾'s scopes, counted, only once the tab hands a fix and never for
 a secret, and, unfolded, the groups under their headings, each group's first three and Show
-all, each fix's words and state, and Also in N; `SecurityView.test.tsx` the lens switch kept by
-Go, the lists and the Org order's headings counted by repository, why a lens wasn't kept, and the
-filter narrowing repositories to their fixes and alerts; `lib/securityFilter.test.ts` severity
-alert by alert, every key and word by repository, and the alerts the cards show in either lens
-summing to the tiles' count for every set of severities under each other filter, on a mixed
-sample and at scale; `App.security.test.tsx` the repository lens by default, the toolbar's count
-and suggestions in it, a card by fix from the menu bar and Also in keeping the fix lens first,
-and a repository's card by its key; and the render profile the lens switch, mounting the
-repositories' first page and rendering no card by fix, and the biggest repository unfolding,
-that card alone.
+all, each fix's words and state, and Also in N from the list it is in; `SecurityView.test.tsx`
+the lens switch kept by Go, the lists and the Org order's headings counted by repository, why a
+lens wasn't kept, and the filter narrowing repositories to their fixes and alerts;
+`lib/securityFilter.test.ts` severity alert by alert, words row by row, every key and word by
+repository, a filtered repository's edge and pull requests, and the alerts the cards show in
+either lens summing to the tiles' count for every set of severities under each other filter and
+each word, on a mixed sample and at scale; `useSecurity.test.tsx` a visit to a lens, its reads,
+a triage's answer read again in it, its end, and a lens chosen ending it; `securityShare.test.ts`
+each unchanged repository's card kept; `App.security.test.tsx` the repository lens by default,
+the toolbar's count and suggestions in it, a card by fix from the menu bar shown for that visit
+alone (the lens kept unchanged, the tab opening in it again once left), a triage's answer during
+a visit, a repository's card by its key, and Also in keeping the fix lens, in Snoozed's own card
+there; `PromptsView.test.tsx` the preview's alerts in either lens; and the render profile the
+lens switch, mounting the repositories' first page and rendering no card by fix, the biggest
+repository unfolding, and a read that changed one repository, each that card alone.

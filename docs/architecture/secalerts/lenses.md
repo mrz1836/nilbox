@@ -19,6 +19,14 @@ it; a value it doesn't know reads as `repo`. The order and the lens are read tog
 change](cards.md#the-view-built-once-per-change)), so a change of either builds the view
 afresh, and a read after it never takes a view a read before it was building.
 
+The bound `CardsIn` reads the view in a lens it is given without keeping it (the lens read as
+the kept one is when none is asked, `readViewSource`), sent only when its version isn't the one
+the window holds, as `CardsIfChanged`: the window shows a card asked for from outside the tab in
+that card's own lens for that visit alone, and the prompt editor reads the alerts by fix
+whatever the lens. The view as last built is kept apart in each lens (`viewCache.byLens`), so a
+read in one never drops the other's, which every other read (the status, the menu bar, a
+triage) takes in the lens kept.
+
 A view holds its lens's cards alone, so its JSON never carries both (`View.Lens`):
 
 - **By fix:** `Open`, `Snoozed`, and `Dismissed` hold the cards, and `Shown` each list in the
@@ -130,8 +138,10 @@ the clean-up keeps it. While the switch is off, it holds no day.
 ## Tests
 
 `lens_test.go` keeps the lens across launches, writes and reads it back, refuses one this build
-doesn't know, keeps it while a write fails or the tab is off, and reads an unknown one as the
-default; `cache_test.go` builds the view again as the lens changes, versions it, and never
+doesn't know, keeps it while a write fails or the tab is off, reads an unknown one as the
+default, reads a lens without keeping it (`CardsIn`, sending nothing unchanged), and keeps each
+lens's view apart, reads in turn building neither again; `cache_test.go` builds the view again
+as the lens changes, versions it, and never
 takes a view a read before a lens was kept was building, and its column check covers the
 order and the lens. `repocards_test.go` makes the redesign's example-api one card of 24 fixes
 (112 alerts by severity and kind, the groups in their order, each unit as the Fix dialog reads
