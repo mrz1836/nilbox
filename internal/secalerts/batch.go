@@ -52,17 +52,66 @@ type Batch struct {
 	Large  bool `json:"large"`
 }
 
-// LeftOut is a unit a batch was asked for and leaves out: its key and label; Gone for one
-// no longer open on the repository (its alerts closed, or set aside since the dialog
-// opened), whose label is ""; else what already handles it (its State and Context); and
+// LeftOut is a unit a batch was asked for and leaves out: its key, label, and a Dependabot
+// unit's manifest; Gone for one no longer open on the repository (its alerts closed, or set
+// aside since the dialog opened), whose label is "", its key an alert's when a launch named
+// the alert (BatchOfAlerts); else what already handles it (its State and Context); and
 // Reason, why in words.
 type LeftOut struct {
-	Key     string   `json:"key"`
-	Label   string   `json:"label"`
-	Gone    bool     `json:"gone"`
-	State   RowState `json:"state"`
-	Context Context  `json:"context"`
-	Reason  string   `json:"reason"`
+	Key      string   `json:"key"`
+	Label    string   `json:"label"`
+	Manifest string   `json:"manifest"`
+	Gone     bool     `json:"gone"`
+	State    RowState `json:"state"`
+	Context  Context  `json:"context"`
+	Reason   string   `json:"reason"`
+}
+
+// LeftOutNames names what b leaves out, in its order, as a sentence lists them: a unit by
+// its label, a Dependabot unit's with its manifest when another left out has the same label
+// (lodash in web/package.json, lodash in tools/package.json); an alert no unit holds any
+// more by its kind and number (Dependabot alert #7), or a row the clones raise by its
+// advisory; and a unit no longer open, which names nothing more, as "a fix no longer open".
+func (b Batch) LeftOutNames() []string {
+	labels := map[string]int{}
+	for _, l := range b.LeftOut {
+		labels[l.Label]++
+	}
+
+	out := make([]string, 0, len(b.LeftOut))
+
+	for _, l := range b.LeftOut {
+		switch {
+		case l.Label != "" && labels[l.Label] > 1 && l.Manifest != "":
+			out = append(out, l.Label+" in "+l.Manifest)
+		case l.Label != "":
+			out = append(out, l.Label)
+		default:
+			out = append(out, goneName(l.Key))
+		}
+	}
+
+	return out
+}
+
+// goneName names key, of something a batch was asked for that is no longer open: an
+// alert's by its kind and number, a row's the clones raise by its advisory, and a unit's as
+// "a fix no longer open".
+func goneName(key string) string {
+	if _, ghsa, ok := parseBlastKey(key); ok {
+		return ghsa + ", which the clones raised"
+	}
+
+	kind, _, number, ok := parseAlertKey(key)
+	if !ok {
+		return "a fix no longer open"
+	}
+
+	noun := map[Kind]string{
+		KindDependabot: "Dependabot alert", KindCodeScanning: "code scanning alert", KindSecretScanning: "leaked secret",
+	}[kind]
+
+	return noun + " #" + strconv.Itoa(number)
 }
 
 // AlertKeys are the keys of the alerts b's units clear, in its units' order, each unit's
@@ -152,7 +201,7 @@ func planBatch(r repo.Name, units []Unit, keys []string) (Batch, error) {
 
 	for _, u := range handled {
 		b.LeftOut = append(b.LeftOut, LeftOut{
-			Key: u.Key, Label: u.Label, State: u.State, Context: u.Context, Reason: handledReason(u),
+			Key: u.Key, Label: u.Label, Manifest: u.Manifest, State: u.State, Context: u.Context, Reason: handledReason(u),
 		})
 	}
 

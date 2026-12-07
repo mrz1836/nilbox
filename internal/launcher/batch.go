@@ -125,7 +125,7 @@ func (b *PlannedBatch) notice() string {
 		return ""
 	}
 
-	return "Left out of this session, as something already handles them or they closed: " +
+	return "Left out of this session, as something already handles them or they're no longer open: " +
 		textutil.Series(b.LeftOut) + "."
 }
 

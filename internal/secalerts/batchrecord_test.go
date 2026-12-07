@@ -147,7 +147,7 @@ func TestABatchClaimsItsUnitsAlertsAlone(t *testing.T) {
 	assert.Equal(t, []string{tools}, unitKeys(b.Units))
 	require.Len(t, b.LeftOut, 1)
 	assert.Equal(t, LeftOut{
-		Key: web, Label: lodashPkg, State: RowFixing, Context: unitOf(t, plan, web).Context,
+		Key: web, Label: lodashPkg, Manifest: webManifest, State: RowFixing, Context: unitOf(t, plan, web).Context,
 		Reason: "A fix's session is at work on it.",
 	}, b.LeftOut[0])
 }
@@ -525,6 +525,34 @@ func TestBatchOfAlertsTakesEachUnitThatHoldsOneWhole(t *testing.T) {
 
 	_, err = BatchOfAlerts(t.Context(), r.svc, exampleAPI().String(), []string{"secret-scanning:acme-org/example-api#201"})
 	require.ErrorIs(t, err, ErrBadBatch, "a leaked secret is never batched")
+}
+
+func TestABatchNamesWhatItLeavesOutAsASentenceDoes(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	web := dependabotUnitKey(npmEcosystem, lodashPkg, webManifest)
+	tools := dependabotUnitKey(npmEcosystem, lodashPkg, "tools/package.json")
+
+	require.NoError(t, RecordFix(t.Context(), r.svc, r.launchedBatch(batchOfUnits(t, r, web, tools))))
+
+	b, err := BatchOfAlerts(t.Context(), r.svc, exampleAPI().String(), []string{
+		"dependabot:acme-org/example-api#1", "dependabot:acme-org/example-api#36", "dependabot:acme-org/example-api#7",
+		"code-scanning:acme-org/example-api#999", "dependabot:acme-org/quiet@GHSA-2c6m-9xrv-q8fj",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"dependabot:npm:axios:web/package.json"}, unitKeys(b.Units))
+	assert.Equal(t, []string{
+		"lodash in tools/package.json", "lodash in web/package.json", "code scanning alert #999",
+		"GHSA-2c6m-9xrv-q8fj, which the clones raised",
+	}, b.LeftOutNames(), "a package left out twice names its manifests, and no key is shown as it is")
+
+	alone := Batch{LeftOut: []LeftOut{
+		{Key: web, Label: lodashPkg, Manifest: webManifest}, {Key: "code-scanning:CodeQL:go/x", Gone: true},
+	}}
+	assert.Equal(t, []string{lodashPkg, "a fix no longer open"}, alone.LeftOutNames())
 }
 
 func TestABatchsPullRequestRelatesToTheCardsOfWhatItClaims(t *testing.T) {

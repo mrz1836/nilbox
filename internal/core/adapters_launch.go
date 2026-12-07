@@ -270,14 +270,10 @@ func (a *launchAlerts) PlanBatch(ctx context.Context, name repo.Name, keys []str
 		return launcher.PlannedBatch{}, err
 	}
 
-	out := launcher.PlannedBatch{Units: make([]launcher.PlannedUnit, 0, len(b.Units)), LeftOut: []string{}}
+	out := launcher.PlannedBatch{Units: make([]launcher.PlannedUnit, 0, len(b.Units)), LeftOut: b.LeftOutNames()}
 
 	for _, u := range b.Units {
 		out.Units = append(out.Units, launcher.PlannedUnit{Key: u.Key, Alerts: unitAlertKeys(u), Line: promptUnit(u)})
-	}
-
-	for _, l := range b.LeftOut {
-		out.LeftOut = append(out.LeftOut, cmp.Or(l.Label, l.Key))
 	}
 
 	return out, nil

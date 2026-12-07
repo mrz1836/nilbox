@@ -154,7 +154,7 @@ func TestABatchSaysWhatItLeftOut(t *testing.T) {
 	h.cfg.Batches = fakeBatches{open: exampleAlerts(), leftOut: []string{"axios", "go/sql-injection"}}
 
 	req := h.batchRequest(t, batchStarter, dependabotAlert)
-	want := "Left out of this session, as something already handles them or they closed: axios and go/sql-injection."
+	want := "Left out of this session, as something already handles them or they're no longer open: axios and go/sql-injection."
 
 	got, err := h.service().ResolveRepo(t.Context(), req)
 	require.NoError(t, err)
