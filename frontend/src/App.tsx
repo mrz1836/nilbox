@@ -1760,6 +1760,9 @@ export function App() {
                                     onFilterBy={onSecurityFilterBy}
                                     onSnoozeSettings={openSnoozeSettings}
                                     request={securityRequest}
+                                    onOpenCard={(key) => {
+                                      opening.current(key, '')
+                                    }}
                                     agents={config.agents}
                                     sessions={agentSessions.snapshot?.sessions ?? noAgentSessions}
                                     prompts={config.prompts}

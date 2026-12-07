@@ -302,3 +302,137 @@ describe('RepoCardView', () => {
     expect(within(cardOf()).getByRole('button', { name: 'example-api' })).toBeInTheDocument()
   })
 })
+
+describe('RepoCardView, unfolded', () => {
+  // npm is a Dependabot unit of package in web/package.json, its alerts high.
+  const npm = (name: string, overrides: Partial<SecurityUnit> = {}) =>
+    securityUnit({ key: `dependabot:npm:${name}:web/package.json`, label: name, package: name, ...overrides })
+
+  // big is example-api's card of three groups: five npm bumps in web/package.json, one in
+  // tools/package.json (development only, no fix yet), two CodeQL rules, and a leaked secret.
+  const big = () =>
+    securityRepoCard({}, [
+      npm('lodash', {
+        counts: { critical: 0, high: 2, medium: 4, low: 0 },
+        alertCount: 6,
+        alsoIn: 3,
+        card: 'dependabot:npm/lodash',
+      }),
+      npm('minimist', { alsoIn: 0 }),
+      npm('qs'),
+      npm('semver', { state: 'fix-open', context: pullOpen(securityPull({ number: 88 })), batchable: false }),
+      npm('ws', { state: 'fixing', batchable: false }),
+      npm('left-pad', {
+        key: 'dependabot:npm:left-pad:tools/package.json',
+        group: 'dependabot:npm:tools/package.json',
+        manifest: 'tools/package.json',
+        scope: 'development',
+        to: '',
+        noFix: true,
+        batchable: false,
+      }),
+      rule('go/sql-injection', { critical: 1, high: 13 }, { places: 14, fileCount: 6 }),
+      rule('go/path-injection', { medium: 2 }),
+      secret(),
+    ])
+
+  // groupNamed is the group of the unfolded card headed name.
+  const groupNamed = (name: string) => within(cardOf()).getByRole('region', { name })
+
+  it('unfolds its fixes from Show and its name, grouped under the prompt library’s headings, each counted', async () => {
+    showCard(big())
+
+    expect(cardOf().querySelector('[data-units]')).toBeNull()
+
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show' }))
+
+    expect(within(cardOf()).getByRole('button', { name: 'Hide' })).toHaveAttribute('aria-expanded', 'true')
+    expect(
+      within(cardOf())
+        .getAllByRole('heading', { level: 4 })
+        .map((h) => h.textContent),
+    ).toEqual([
+      'Dependabot · npm · web/package.json5 fixes · 14 alerts',
+      'Dependabot · npm · tools/package.json1 fix · 2 alerts',
+      'Code scanning · CodeQL2 fixes · 16 alerts',
+      'Leaked secret1 fix · 1 alert',
+    ])
+    expect(within(cardOf()).getAllByRole('heading', { level: 4 })[0]).toHaveClass(
+      'uppercase',
+      'border-b',
+      'border-border',
+    )
+
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'acme-org/example-api' }))
+
+    expect(cardOf().querySelector('[data-units]')).toBeNull()
+  })
+
+  it('shows each group’s first three fixes, how many more it holds, and every one after Show all', async () => {
+    showCard(big())
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show' }))
+
+    const web = groupNamed('Dependabot · npm · web/package.json')
+    expect(web.querySelectorAll('[data-unit]')).toHaveLength(3)
+    expect(web).toHaveTextContent('and 2 more fixes here')
+
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show all 9' }))
+
+    expect(groupNamed('Dependabot · npm · web/package.json').querySelectorAll('[data-unit]')).toHaveLength(5)
+    expect(cardOf()).not.toHaveTextContent('more fixes here')
+    expect(within(cardOf()).queryByRole('button', { name: /^Show all/ })).toBeNull()
+  })
+
+  it('says what each fix changes and clears, and where it stands', async () => {
+    showCard(big())
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show' }))
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show all 9' }))
+
+    const line = (key: string) => must(cardOf().querySelector<HTMLElement>(`[data-unit="${key}"]`))
+
+    expect(line('dependabot:npm:lodash:web/package.json')).toHaveTextContent(
+      'lodash → 4.17.21 · clears 6 advisories (2 high, 4 medium)To do',
+    )
+    expect(line('dependabot:npm:semver:web/package.json')).toHaveTextContent('PR #88 open')
+    expect(line('dependabot:npm:ws:web/package.json')).toHaveTextContent('Fixing')
+    expect(line('dependabot:npm:left-pad:tools/package.json')).toHaveTextContent(
+      'left-pad No fix released yet · clears 2 advisories (2 high)dev',
+    )
+    expect(line('code-scanning:CodeQL:go/sql-injection')).toHaveTextContent(
+      'go/sql-injection · 14 places in 6 files · Database query built from user-controlled sources',
+    )
+    expect(line('secret:9')).toHaveTextContent('Generic API key · deploy/staging.env:4 · revoke, then fix alone')
+  })
+
+  it('shows the same fix by fix from Also in, where other repositories need it too', async () => {
+    const onAlsoIn = vi.fn()
+    showCard(big(), actions({ onAlsoIn }))
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show' }))
+
+    const lodash = must(cardOf().querySelector<HTMLElement>('[data-unit="dependabot:npm:lodash:web/package.json"]'))
+    await userEvent.click(within(lodash).getByRole('button', { name: 'Also in 3 repositories' }))
+
+    expect(onAlsoIn).toHaveBeenCalledExactlyOnceWith('dependabot:npm/lodash')
+    // A fix needed nowhere else says nothing of it.
+    const minimist = must(cardOf().querySelector<HTMLElement>('[data-unit="dependabot:npm:minimist:web/package.json"]'))
+    expect(minimist).not.toHaveTextContent('Also in')
+  })
+
+  it('says where else a fix is needed as text while the tab can’t show it', async () => {
+    showCard(big())
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show' }))
+
+    const lodash = must(cardOf().querySelector<HTMLElement>('[data-unit="dependabot:npm:lodash:web/package.json"]'))
+    expect(lodash).toHaveTextContent('Also in 3 repositories')
+    expect(within(lodash).queryByRole('button', { name: /Also in/ })).toBeNull()
+  })
+})
+
+// must is value, failing the test when there is none.
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new Error('the card lost what the test reads')
+  }
+
+  return value
+}

@@ -1,8 +1,11 @@
-import { memo, useState } from 'react'
+import { memo, useState, type ReactNode } from 'react'
 
 import { counted, formatCount } from '../../lib/format'
-import type { SecurityTab } from '../../lib/security'
+import { asks, type SecurityTab } from '../../lib/security'
 import {
+  groupCount,
+  groupHeading,
+  groupsOf,
   initials,
   kindTitle,
   pullOf,
@@ -11,20 +14,29 @@ import {
   repoStory,
   scopeUnits,
   severityOrder,
+  unitStateLabel,
+  unitWords,
   type RepoFixScope,
   type ShownUnit,
 } from '../../lib/securityRepo'
 import { formatAge } from '../../lib/time'
-import { openExternal, type SecurityRepoCard, type SecuritySeverity, type SecuritySeverityCounts } from '../../platform'
+import {
+  openExternal,
+  type SecurityRepoCard,
+  type SecuritySeverity,
+  type SecuritySeverityCounts,
+  type SecurityUnit,
+} from '../../platform'
 import { optionsClass, partRing } from '../card/AgentSlot'
 import { ActionColumn, cardVerbClass } from '../card/CardActions'
 import { cardRowClass, edgeBar, ToneChip, TriageTag } from '../card/CardParts'
 import { CardStory } from '../card/CardStory'
 import { inkLinkClass } from '../controls'
-import { BoxIcon, BugIcon, ChevronDownIcon, FolderIcon, LockIcon, PinIcon, SparkIcon } from '../icons'
+import { BoxIcon, BugIcon, ChevronDownIcon, ExternalIcon, FolderIcon, LockIcon, PinIcon, SparkIcon } from '../icons'
 import { MenuButton } from '../Menu'
 import { RelativeTime } from '../RelativeTime'
 import { hoverClass } from '../TriageControls'
+import { StateTag } from './parts'
 import { RepoTriage, type SecurityActions } from './SecurityRow'
 
 // ShownRepoCard is a repository's card as the filter shows it: its units those the filter
@@ -267,6 +279,140 @@ function FixSplit({
   )
 }
 
+// unitsShown is how many fixes of a group an unfolded card shows before Show all: enough to
+// say what the group holds, few enough that the biggest repository unfolds at once.
+const unitsShown = 3
+
+// groupIcons are each kind's mark on its groups' headings.
+const groupIcons: Readonly<Record<SecurityUnit['kind'], ReactNode>> = {
+  dependabot: <BoxIcon className="size-3 shrink-0" />,
+  'code-scanning': <BugIcon className="size-3 shrink-0" />,
+  'secret-scanning': <LockIcon className="size-3 shrink-0" />,
+}
+
+// UnitLine is one fix of an unfolded card, a line: what it changes and what it clears
+// (unitWords), a development dependency's dev tag, its state (StateTag: To do, Fixing, PR
+// #88 open), on how many other repositories the same fix is needed (Also in 3, which shows
+// its card by fix), and how old its oldest alert is. A fix someone is on reads quieter.
+function UnitLine({ unit, onAlsoIn }: { unit: ShownUnit; onAlsoIn: ((key: string) => void) | undefined }) {
+  const words = unitWords(unit)
+  const said = [words.name, words.to, words.detail].filter((p) => p !== '').join(' ')
+  const also = unit.alsoIn
+  const alsoWords = `Also in ${counted(also, 'repository', 'repositories')}`
+  // A narrow list says the count alone, the whole still read out.
+  const where = (
+    <>
+      Also in {formatCount(also)}
+      <span className="@max-3xl:sr-only"> {also === 1 ? 'repository' : 'repositories'}</span>
+    </>
+  )
+
+  return (
+    <li
+      data-unit={unit.key}
+      className="-mx-2 grid grid-cols-[minmax(0,1fr)_auto_auto_2.25rem] items-center gap-x-2.5 rounded-md px-2 py-1 text-body hover:bg-raised/60"
+    >
+      <span title={said} className={`min-w-0 truncate ${asks(unit.state) ? '' : 'opacity-75'}`}>
+        <span className={`font-semibold ${unit.kind === 'secret-scanning' ? 'text-danger' : 'text-text'}`}>
+          {words.name}
+        </span>
+        {words.to !== '' && <span className="text-muted"> {words.to}</span>}
+        {words.detail !== '' && <span className="text-muted"> · {words.detail}</span>}
+        {unit.scope === 'development' && (
+          <span
+            title="Needed only to develop"
+            className="ml-1.5 rounded-sm border border-border px-1 text-badge font-semibold text-muted"
+          >
+            dev
+          </span>
+        )}
+      </span>
+      <StateTag state={unit.state} label={unitStateLabel(unit)} />
+      {also > 0 && onAlsoIn !== undefined ? (
+        <button
+          type="button"
+          data-also={unit.card}
+          aria-label={alsoWords}
+          title="Show this fix by fix, across repositories"
+          onClick={() => {
+            onAlsoIn(unit.card)
+          }}
+          className="inline-flex items-center gap-0.75 rounded-sm text-xs whitespace-nowrap text-info hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          {where}
+          <ExternalIcon className="size-2.75 shrink-0" />
+        </button>
+      ) : (
+        <span className="text-xs whitespace-nowrap text-muted">{also > 0 && where}</span>
+      )}
+      <span className="text-right text-xs text-muted tabular-nums">
+        {unit.oldestAt !== '' && <RelativeTime iso={unit.oldestAt} show={formatAge} />}
+      </span>
+    </li>
+  )
+}
+
+// RepoUnits are an unfolded card's fixes, grouped as Go grouped and ordered them
+// (groupsOf): Dependabot's by ecosystem and manifest, code scanning's by tool, the leaked
+// secrets last, each group under a heading in the prompt library's style (small capitals
+// over a line in the border color, a step brighter than the lines' details) that names it
+// and counts its fixes and alerts. Each group shows its first three fixes, then how many
+// more it holds, until Show all shows every one.
+function RepoUnits({
+  card,
+  all,
+  onShowAll,
+  onAlsoIn,
+}: {
+  card: ShownRepoCard
+  all: boolean
+  onShowAll: () => void
+  onAlsoIn: ((key: string) => void) | undefined
+}) {
+  const groups = groupsOf(card.units)
+  const hidden = all ? 0 : groups.reduce((n, g) => n + Math.max(0, g.units.length - unitsShown), 0)
+
+  return (
+    <div data-units className="relative z-10 col-[3/-1] row-start-2 mt-1.5 flex flex-col">
+      {groups.map((g) => {
+        const heading = groupHeading(g)
+        const shown = all ? g.units : g.units.slice(0, unitsShown)
+        const more = g.units.length - shown.length
+        const kind = g.units[0]?.kind ?? 'dependabot'
+
+        return (
+          <section key={g.key} data-group={g.key} aria-label={heading} className="mt-2.5 first:mt-1">
+            <h4 className="mb-1 flex items-center gap-1.5 border-b border-border pb-1.5 text-caption font-semibold tracking-wide whitespace-nowrap text-text/80 uppercase">
+              {groupIcons[kind]}
+              <span className="min-w-0 truncate">{heading}</span>
+              <span className="ml-auto shrink-0 font-medium tracking-normal text-muted normal-case tabular-nums @max-xl:hidden">
+                {groupCount(g)}
+              </span>
+            </h4>
+            <ul aria-label={heading}>
+              {shown.map((u) => (
+                <UnitLine key={u.key} unit={u} onAlsoIn={onAlsoIn} />
+              ))}
+            </ul>
+            {more > 0 && (
+              <p className="pt-0.5 text-xs text-muted">and {counted(more, 'more fix', 'more fixes')} here</p>
+            )}
+          </section>
+        )
+      })}
+      {hidden > 0 && (
+        <button
+          type="button"
+          onClick={onShowAll}
+          className={`${inkLinkClass} mt-2 self-start rounded-sm text-xs font-semibold focus-visible:outline-2 focus-visible:outline-accent`}
+        >
+          Show all {formatCount(card.units.length)}
+        </button>
+      )}
+    </div>
+  )
+}
+
 export interface RepoCardViewProps {
   card: ShownRepoCard
   tab: SecurityTab
@@ -300,6 +446,8 @@ export const RepoCardView = memo(function RepoCardView({
   heading = '',
 }: RepoCardViewProps) {
   const [open, setOpen] = useState(false)
+  // all is Show all: every fix of each group, not its first three.
+  const [all, setAll] = useState(false)
   const edge = card.edge
   const story = repoStory(card, tab)
   const line = repoLine(card, tab)
@@ -411,6 +559,16 @@ export const RepoCardView = memo(function RepoCardView({
         primary={<PrimaryMove card={card} tab={tab} open={open} onToggle={toggle} actions={actions} />}
         agent={tab === 'open' ? <FixSplit card={card} onFix={actions.onFixRepo} /> : null}
       />
+      {open && (
+        <RepoUnits
+          card={card}
+          all={all}
+          onShowAll={() => {
+            setAll(true)
+          }}
+          onAlsoIn={actions.onAlsoIn}
+        />
+      )}
     </li>
   )
 })

@@ -12,7 +12,10 @@ import {
   notification,
   securityCard,
   securityRelated,
+  securityRepoCard,
+  securityRepoView,
   securityRow,
+  securityUnit,
   securityView,
   settings,
   snapshot,
@@ -387,5 +390,67 @@ describe('App’s Security tab', () => {
       expect(screen.queryByRole('button', { name: 'Fix checks on #12' })).not.toBeInTheDocument()
     })
     expect(screen.getByRole('listitem', { name: /golang.org\/x\/net/ })).toBeInTheDocument()
+  })
+})
+
+describe('App’s Security tab, by repository', () => {
+  it('shows a card per repository by default, as Go keeps the lens, and asks for none', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    platform.securityCards.mockResolvedValue(securityRepoView())
+    await renderApp()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Security' }))
+
+    expect(await screen.findByRole('listitem', { name: 'acme-org/example-api' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Repositories' })).toBeChecked()
+    expect(platform.setSecurityLens).not.toHaveBeenCalled()
+  })
+
+  it('opens a card by fix from the menu bar, having Go keep the fix lens first', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    platform.securityCards.mockResolvedValue(securityRepoView())
+    await renderApp()
+    await screen.findByRole('button', { name: 'Security' })
+    await waitFor(() => {
+      expect(platform.securityCards).toHaveBeenCalled()
+    })
+
+    reveal({ security: 'code-scanning:CodeQL/go/clear-text-logging' })
+
+    const shown = await screen.findByRole('listitem', { name: 'Clear-text logging' })
+    expect(shown).toHaveAttribute('data-highlighted')
+    expect(platform.setSecurityLens).toHaveBeenCalledExactlyOnceWith('fix')
+    expect(screen.getByRole('radio', { name: 'Fixes' })).toBeChecked()
+  })
+
+  it('opens a repository’s card asked for by its key, in the repository lens', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    await renderApp()
+    await screen.findByRole('button', { name: 'Security' })
+    await waitFor(() => {
+      expect(platform.securityCards).toHaveBeenCalled()
+    })
+
+    reveal({ security: 'repo:acme-org/example-api' })
+
+    expect(await screen.findByRole('listitem', { name: 'acme-org/example-api' })).toHaveAttribute('data-highlighted')
+    expect(platform.setSecurityLens).toHaveBeenCalledExactlyOnceWith('repo')
+  })
+
+  it('shows a repository’s fix by fix from Also in, marked, in the fix lens', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    platform.securityCards.mockResolvedValue(
+      securityRepoView([securityRepoCard({}, [securityUnit({ card: 'dependabot:go/golang.org/x/net', alsoIn: 2 })])]),
+    )
+    await renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Security' }))
+    const repo = await screen.findByRole('listitem', { name: 'acme-org/example-api' })
+
+    await userEvent.click(within(repo).getByRole('button', { name: 'Show' }))
+    await userEvent.click(within(repo).getByRole('button', { name: 'Also in 2 repositories' }))
+
+    expect(await screen.findByRole('listitem', { name: 'golang.org/x/net' })).toHaveAttribute('data-highlighted')
+    expect(platform.setSecurityLens).toHaveBeenCalledExactlyOnceWith('fix')
+    expect(screen.queryByRole('listitem', { name: 'acme-org/example-api' })).toBeNull()
   })
 })

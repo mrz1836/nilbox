@@ -192,6 +192,9 @@ export interface SecurityViewProps {
   // repository, as an inbox card's does.
   onFilterBy?: ((key: string, value: string) => void) | undefined
   request: SecurityRequest | null
+  // onOpenCard shows a card by its key as a card asked for elsewhere is shown, in its lens:
+  // a repository's fix's card by fix (Also in), which has Go keep the fix lens first.
+  onOpenCard?: ((key: string) => void) | undefined
   agents: readonly AgentInfo[]
   // sessions are the window's agent sessions, the list the inbox's cards follow
   // (useSessions), where the cards and rows find theirs by ID.
@@ -614,6 +617,7 @@ interface Latest {
   triage: Triage
   onShowItem: (itemId: number, url: string) => void
   onFilterBy: ((key: string, value: string) => void) | undefined
+  onOpenCard: ((key: string) => void) | undefined
   onSnoozeSettings: (() => void) | undefined
   onRepoRuleSettings: (() => void) | undefined
   onSettingsSaved: ((settings: Settings) => void) | undefined
@@ -624,10 +628,11 @@ interface Latest {
 // menu pins and mutes its repositories with (RepoRuleActions).
 type TabActions = Omit<
   SecurityActions,
-  'agents' | 'snoozeDays' | 'cloneWhere' | 'samples' | 'fixName' | 'rules' | 'onFilterBy'
+  'agents' | 'snoozeDays' | 'cloneWhere' | 'samples' | 'fixName' | 'rules' | 'onFilterBy' | 'onAlsoIn'
 > &
   Pick<RepoRuleActions, 'onRepoRule' | 'onRepoRuleSettings'> & {
     onFilterBy: (key: string, value: string) => void
+    onAlsoIn: (key: string) => void
   }
 
 // copyLink puts url on the clipboard, and says so in the toast of the tab as the click
@@ -726,6 +731,7 @@ export default function SecurityView({
   onClearQuery,
   onFilterBy,
   request,
+  onOpenCard,
   agents,
   sessions,
   prompts = [],
@@ -762,6 +768,7 @@ export default function SecurityView({
     triage,
     onShowItem,
     onFilterBy,
+    onOpenCard,
     onSnoozeSettings,
     onRepoRuleSettings,
     onSettingsSaved,
@@ -775,6 +782,7 @@ export default function SecurityView({
       triage,
       onShowItem,
       onFilterBy,
+      onOpenCard,
       onSnoozeSettings,
       onRepoRuleSettings,
       onSettingsSaved,
@@ -795,6 +803,9 @@ export default function SecurityView({
     },
     onFilterBy: (key, value) => {
       latest.current.onFilterBy?.(key, value)
+    },
+    onAlsoIn: (key) => {
+      latest.current.onOpenCard?.(key)
     },
     onSnooze: (targets, name, days) => {
       latest.current.triage.snooze(targets, name, days)
@@ -936,6 +947,7 @@ export default function SecurityView({
     cloneWhere,
     samples: view.samples,
     onFilterBy: filters ? act.onFilterBy : undefined,
+    onAlsoIn: onOpenCard === undefined ? undefined : act.onAlsoIn,
     fixName: (card) => named[card.kind],
     rules:
       repoRules === undefined
