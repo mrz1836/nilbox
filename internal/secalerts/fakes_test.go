@@ -717,14 +717,14 @@ func (f *fakeItems) set(pulls ...InboxPull) {
 }
 
 // fakeSessions is the agent sessions running a test gives the service, and what each said
-// last, by its ID: whole, unless partial names it, and an error for one wordsErr names.
+// last, by its ID: whole, unless partial names it; or wordsErr, for every one.
 type fakeSessions struct {
 	mu       sync.Mutex
 	live     []AgentSession
 	err      error
 	words    map[string]string
 	partial  map[string]bool
-	wordsErr map[string]error
+	wordsErr error
 	asked    []string
 }
 
@@ -741,7 +741,7 @@ func (f *fakeSessions) LastWords(_ context.Context, id string) (string, bool, er
 
 	f.asked = append(f.asked, id)
 
-	return f.words[id], f.partial[id], f.wordsErr[id]
+	return f.words[id], f.partial[id], f.wordsErr
 }
 
 // set sets the sessions running.

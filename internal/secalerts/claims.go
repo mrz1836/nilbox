@@ -212,6 +212,11 @@ func (c fixClaims) units() []string {
 	return out
 }
 
+// anyInForce reports whether any of c's claims is neither done nor released.
+func (c fixClaims) anyInForce() bool {
+	return slices.ContainsFunc(c.list, fixClaim.inForce)
+}
+
 // has reports whether c claims an alert of kind, released or not.
 func (c fixClaims) has(kind Kind) bool {
 	return slices.ContainsFunc(c.list, func(claim fixClaim) bool { return claim.kind == kind })

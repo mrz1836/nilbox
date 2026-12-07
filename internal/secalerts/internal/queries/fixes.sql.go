@@ -557,6 +557,30 @@ func (q *Queries) NoteFixUnitReason(ctx context.Context, arg NoteFixUnitReasonPa
 	return result.RowsAffected()
 }
 
+const releaseFixClaims = `-- name: ReleaseFixClaims :execrows
+UPDATE security_fix_claims
+SET released_at = ?1
+WHERE fix_id = ?2 AND done_at IS NULL AND released_at IS NULL
+    AND fix_id IN (SELECT id FROM security_fixes WHERE closed_at IS NULL)
+`
+
+type ReleaseFixClaimsParams struct {
+	ReleasedAt *time.Time
+	FixID      int64
+}
+
+// ReleaseFixClaims gives back, at released_at, every claim of the batch fix_id neither done
+// nor released, its reason as last noted (” for none), once no session of the batch works
+// and its last words were read: what it left undone is to do again, and no longer claimed.
+// A fix resolved since releases nothing.
+func (q *Queries) ReleaseFixClaims(ctx context.Context, arg ReleaseFixClaimsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, releaseFixClaims, arg.ReleasedAt, arg.FixID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const resolveFix = `-- name: ResolveFix :execrows
 UPDATE security_fixes
 SET closed_at = ?1

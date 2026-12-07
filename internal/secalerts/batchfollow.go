@@ -18,19 +18,29 @@ import (
 // each line as it goes; a line it can't do it leaves unticked, and says why after "— for
 // the author:". The app reads that list back from the agent's own files (Sessions.LastWords,
 // never GitHub): each line ticked sets its unit's claims done (done_at), and a reason on a
-// line left is noted on its claims.
+// line left is noted on its claims. Once no session of the batch works any more and its
+// last words were read, every claim neither done nor released is released (released_at),
+// with the reason last noted, so what the batch left undone reads to do again, never
+// silently: a skipped unit whose alerts stay open would otherwise follow the batch's pull
+// request, and wait for GitHub forever after its merge. A session that goes on after that
+// takes back what it then ticks, unless another fix took it since.
 //
 // All of it is decided from what is stored and what the sessions say now: nothing is held
-// in memory but when a session at work was last read (looked), which only spares a read.
+// in memory but when a session at work was last read (looked), which only spares a read, so
+// a session that ends while the app is closed is released by the first look after it starts
+// again, the Sweeper's or a sweep's.
 
 // ProgressEvery is how often a batch's checklist is read while a session of it works: an
 // agent ticks a line well inside the start of its message the sessions keep, but may tick
 // several between two changes of what they keep.
 const ProgressEvery = time.Minute
 
-// batchLook is a look at one batch: the session whose last words it reads.
+// batchLook is a look at one batch: the session whose last words it reads, and whether the
+// read is the last one (final: no session of the batch works, so what it left undone is
+// released).
 type batchLook struct {
 	session AgentSession
+	final   bool
 }
 
 // followBatches looks at each batch not resolved, as followHeld does, tells the window when
@@ -50,10 +60,11 @@ func (s *Service) followBatches(ctx context.Context) (time.Duration, error) {
 
 // followHeld looks at each batch not resolved whose session can be found in its task
 // worktree: while one of its sessions works, it reads the newest such one's last words, at
-// most once every ProgressEvery, and ticks what they tick (applyWords). It reports when the
-// next look is due (ProgressEvery while a session of a batch works), and whether it changed
-// a claim. Nothing while the switch is off, while a source stands in, or without the
-// sessions. The caller holds s.swap to read.
+// most once every ProgressEvery, and ticks what they tick (applyWords); once none works, it
+// reads the newest one's, and releases what they leave, unless nothing is left in force. It
+// reports when the next look is due (ProgressEvery while a session of a batch works), and
+// whether it changed a claim. Nothing while the switch is off, while a source stands in, or
+// without the sessions. The caller holds s.swap to read.
 func (s *Service) followHeld(ctx context.Context) (time.Duration, bool, error) {
 	if s.sample || s.sessions == nil || !s.switchedOn(ctx) {
 		return 0, false, nil
@@ -121,9 +132,15 @@ func (s *Service) lookOnce(ctx context.Context, fix fixRow, f *rowFacts) (workin
 }
 
 // lookAt is the look fix, a batch whose sessions are sessions (newest first), takes at now,
-// whether a session of it works, and false for none: none at work, or one at work read less
-// than ProgressEvery ago.
+// whether a session of it works, and false for none: none listed, which tells nothing;
+// nothing left in force and no session at work, so nothing to tick or release; or one at
+// work read less than ProgressEvery ago. With none at work, the newest one's read is the
+// last.
 func (s *Service) lookAt(fix fixRow, sessions []AgentSession, now time.Time) (batchLook, bool, bool) {
+	if len(sessions) == 0 {
+		return batchLook{}, false, false
+	}
+
 	for _, a := range sessions {
 		if !a.Active {
 			continue
@@ -141,7 +158,11 @@ func (s *Service) lookAt(fix fixRow, sessions []AgentSession, now time.Time) (ba
 		return batchLook{session: a}, true, due
 	}
 
-	return batchLook{}, false, false
+	if !fix.claims.anyInForce() {
+		return batchLook{}, false, false
+	}
+
+	return batchLook{session: sessions[0], final: true}, false, true
 }
 
 // forgetLooks forgets when each batch not among seen, the batches not resolved, was last
@@ -157,10 +178,13 @@ func (s *Service) forgetLooks(seen map[int64]bool) {
 	}
 }
 
-// readBatch reads the last words of look's session, and ticks and notes fix's claims by
-// them, at now (applyWords). It reports whether a claim changed.
+// readBatch reads the last words of look's session, and ticks, notes, and, for a final
+// look, releases fix's claims by them, at now (applyWords). A final look whose read is only
+// the start the sessions keep, of a session whose agent hasn't quit, reads it whole later:
+// the list may go on past that start, and the agent may still answer. A read that fails
+// changes nothing. It reports whether a claim changed.
 func (s *Service) readBatch(ctx context.Context, fix fixRow, look batchLook, now time.Time) (bool, error) {
-	text, _, err := s.sessions.LastWords(ctx, look.session.ID)
+	text, partial, err := s.sessions.LastWords(ctx, look.session.ID)
 	if err != nil {
 		if ctx.Err() != nil {
 			return false, ctx.Err()
@@ -172,7 +196,11 @@ func (s *Service) readBatch(ctx context.Context, fix fixRow, look batchLook, now
 		return false, nil
 	}
 
-	changed, err := s.applyWords(ctx, fix, fixlist.Parse(text), now)
+	if look.final && partial && !look.session.Ended {
+		return false, nil
+	}
+
+	changed, err := s.applyWords(ctx, fix, fixlist.Parse(text), look.final, now)
 	if err != nil {
 		return false, fmt.Errorf("record how far the batch %s got: %w", taskOf(fix.branch), err)
 	}
@@ -181,12 +209,13 @@ func (s *Service) readBatch(ctx context.Context, fix fixRow, look batchLook, now
 }
 
 // applyWords records, in one transaction, what list, the checklist fix's session showed
-// last, says: each line ticked sets its unit's claims done, and each line left with a
-// reason notes it on its unit's claims; a line is its unit by its tag ([U3] is the third of
-// fix's units, in the order of its claims), and a line with none, or another, is no unit's.
-// It reports whether a claim changed.
-func (s *Service) applyWords(ctx context.Context, fix fixRow, list fixlist.List, now time.Time) (bool, error) {
-	units := fix.claims.units()
+// last, says: each line ticked sets its unit's claims done (taking one released back on,
+// unless another fix took it since), and each line left with a reason notes it on its
+// unit's claims; a line is its unit by its tag ([U3] is the third of fix's units, in the
+// order of its claims), and a line with none, or another, is no unit's. When final, every
+// claim of fix neither done nor released is then released, with the reason last noted:
+// with no list at all, every one. It reports whether a claim changed.
+func (s *Service) applyWords(ctx context.Context, fix fixRow, list fixlist.List, final bool, now time.Time) (bool, error) {
 	at := now.UTC()
 
 	var changed int64
@@ -194,24 +223,43 @@ func (s *Service) applyWords(ctx context.Context, fix fixRow, list fixlist.List,
 	err := store.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		q := s.q.WithTx(tx)
 
-		for _, it := range list.Items {
-			n := it.Unit()
-			if n < 1 || n > len(units) {
-				continue
-			}
-
-			rows, err := noteLine(ctx, q, fix.id, units[n-1], it, at)
-			if err != nil {
-				return err
-			}
-
-			changed += rows
+		rows, err := noteLines(ctx, q, fix, list, at)
+		if changed = rows; err != nil || !final {
+			return err
 		}
 
-		return nil
+		rows, err = q.ReleaseFixClaims(ctx, queries.ReleaseFixClaimsParams{ReleasedAt: &at, FixID: fix.id})
+		changed += rows
+
+		return err
 	})
 
 	return changed > 0, err
+}
+
+// noteLines records, through q, what each line of list, a checklist fix's session showed,
+// says of its unit (noteLine), at; a line with no unit's tag, or another, says nothing. It
+// returns how many claims changed.
+func noteLines(ctx context.Context, q *queries.Queries, fix fixRow, list fixlist.List, at time.Time) (int64, error) {
+	units := fix.claims.units()
+
+	var changed int64
+
+	for _, it := range list.Items {
+		n := it.Unit()
+		if n < 1 || n > len(units) {
+			continue
+		}
+
+		rows, err := noteLine(ctx, q, fix.id, units[n-1], it, at)
+		if err != nil {
+			return changed, err
+		}
+
+		changed += rows
+	}
+
+	return changed, nil
 }
 
 // noteLine records, through q, what it, a line of the checklist, says of the unit keyed

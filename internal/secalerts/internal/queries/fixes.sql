@@ -180,3 +180,13 @@ UPDATE security_fix_claims
 SET reason = sqlc.arg(reason)
 WHERE fix_id = sqlc.arg(fix_id) AND unit_key = sqlc.arg(unit_key) AND done_at IS NULL AND released_at IS NULL
     AND reason <> sqlc.arg(reason);
+
+-- name: ReleaseFixClaims :execrows
+-- ReleaseFixClaims gives back, at released_at, every claim of the batch fix_id neither done
+-- nor released, its reason as last noted ('' for none), once no session of the batch works
+-- and its last words were read: what it left undone is to do again, and no longer claimed.
+-- A fix resolved since releases nothing.
+UPDATE security_fix_claims
+SET released_at = sqlc.arg(released_at)
+WHERE fix_id = sqlc.arg(fix_id) AND done_at IS NULL AND released_at IS NULL
+    AND fix_id IN (SELECT id FROM security_fixes WHERE closed_at IS NULL);
