@@ -3,8 +3,9 @@
 [Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/secalerts`](../architecture/secalerts/README.md), [The blast radius](../architecture/secalerts/blast-radius.md), [What can't be read, and hiding it](../architecture/secalerts/warnings.md), [The Security tab (frontend)](../architecture/frontend/security-tab.md), [`internal/launcher`](../architecture/launcher.md) · See also: [Prompts](prompts.md), [Performance](../performance/security-tab.md#the-security-tabs-sweep)
 
 The **Security** tab, marked **Beta**, reads every open Dependabot, code scanning, and secret
-scanning alert on the repositories you clone and pin, groups them by what fixes them (one
-advisory across ten repositories is one card, not ten), shows on each repository what is
+scanning alert on the repositories you clone and pin, groups them by what fixes them (a
+package's six advisories across ten repositories are one card, one bump, not sixty), shows on
+each repository what is
 already happening about it (Dependabot's pull request, an agent session, your fix's pull
 request, a merge waiting for GitHub), and launches Claude Code or Codex on the repositories you
 tick, each in a fresh worktree of its own, each opening its own pull request. An alert leaves
@@ -153,9 +154,18 @@ filters by it, as on an inbox card.
 
 Alerts are grouped by what fixes them:
 
-- **Dependabot, one card per advisory:** its summary, its GHSA ID (on its 🛡 chip, which opens
-  the advisory on GitHub), its package and the version that fixes it (*golang.org/x/net · fixed
-  in 0.31.0*, or *no fixed version yet*).
+- **Dependabot, one card per package:** every advisory of one package (of one ecosystem: lodash
+  in npm and a pip package of the same name are two cards) on every repository, one bump. Its
+  title is the package and the version that clears every advisory of it (*lodash → 4.17.21*, *→
+  at least 1.2.0 and 1.0.post1* where versions don't compare, or *no fixed version yet*); its
+  line its ecosystem and what it holds (*npm · 6 advisories · 24 alerts*); its 🛡 chip its one
+  advisory's GHSA ID, or how many it holds (*6 advisories · critical*), which opens the worst
+  advisory on GitHub. Each repository's row holds every manifest there, and **Show details**
+  lists each advisory: its GHSA ID (which opens it on GitHub), its severity, its summary and the
+  version that fixes it, and how many alerts it raised. Each alert in a row's drawer names its
+  advisory. Snoozes, dismissals, and links from before a card was a package moved to its
+  package's card: nothing you set aside comes back unless an advisory of the package was still
+  showing, and a notification from then still opens it.
 - **Code scanning, one card per tool and rule:** the rule's name, its tool and ID (on its 🛡
   chip, which opens its alert on GitHub, with the rule's help), and, on a card of one
   repository, the file and line the alert is at (*internal/auth/session.go:88*).
@@ -277,12 +287,14 @@ alert alone, and **↗** to open it on GitHub.
 
 ## Other clones that require it
 
-An advisory lands on the repositories GitHub raises it on. A Go advisory's card also checks your
-other clones, from their own git alone, asking GitHub only for the advisory's full list of
-affected versions, once (and again on **Check now**): a clone whose `go.mod`, at origin's
-default branch as the clone last fetched it, requires the module at a version the advisory
-covers gets a row of its own though GitHub shows no alert there. Whether that row asks anything
-turns on whether the clone is at the commit GitHub has for the default branch:
+An advisory lands on the repositories GitHub raises it on. A Go package's card also checks your
+other clones for each of its advisories, from their own git alone, asking GitHub only for each
+advisory's full list of affected versions, once (and again on **Check now**): a clone whose
+`go.mod`, at origin's default branch as the clone last fetched it, requires the module at a
+version an advisory covers gets a row of its own though GitHub shows no alert there, one row
+for every advisory it is below (a repository with an alert of the package has its alerts' row
+alone). Whether that row asks anything turns on whether the clone is at the commit GitHub has
+for the default branch:
 
 | The clone requires a covered version, and… | The row says | Asks |
 |---|---|---|
@@ -318,7 +330,10 @@ fix's pull request is open, one another pull request bumps, one still waiting a 
 merge, and one whose clone is behind GitHub and may already be fixed. A repository that can't
 launch (archived, or where you can only read) says so. One **Not cloned** is ticked like any
 other and *clones into ~/projects first*. Untick down to the ones you want now; the rest stay to
-do.
+do. Each repository's launch names one alert, which its prompt is filled in from: on a
+package's card of several advisories, the alert whose advisory's fix is the highest version, so
+the bump the prompt asks for clears every advisory of it a version fixes there (one session
+that takes every alert of a row is to come).
 
 **The launch options**, the Upgrade dialog's from [Deps](deps.md): the prompt, from your
 [prompts for security alerts](#prompts-for-security-alerts) that cover the card's kind, its
@@ -414,9 +429,10 @@ Leaked secrets stay first in every order.
   more repositories to do first, then the newest, and the cards only on development
   dependencies after the rest.
 - **Recent:** strictly the newest alert first, by when GitHub raised it.
-- **Repo:** one card per repository instead of per advisory or rule, under a quiet heading for
-  each repository (*acme-org/example-repo · pinned · 2 cards*), A to Z, by level within each.
-  **Fix…** on one still opens the whole advisory's dialog, that repository first, and its menu
+- **Repo:** one card per repository instead of per package or rule, under a quiet heading for
+  each repository (*acme-org/example-repo · pinned · 2 cards*), A to Z, by level within each,
+  a package's naming that repository's advisories and bump alone.
+  **Fix…** on one still opens the whole package's dialog, that repository first, and its menu
   sets aside that repository's alerts alone. Each heading also sets the whole repository aside
   ([below](#snooze-and-dismiss)).
 - **Org:** as Repo, under a heading per owner, A to Z, its pinned repositories first.
@@ -432,7 +448,7 @@ repository filters by it too. Words match titles, packages, rules, GHSA and CVE 
 |---|---|
 | `kind:` | `dependabot`, `code-scanning`, or `secret-scanning` cards |
 | `severity:` | `critical`, `high`, `medium`, or `low` cards |
-| `package:` | The advisory's package, the rule's ID, or the secret's type |
+| `package:` | The package, the rule's ID, or the secret's type |
 | `is:secret`, `is:dev` | Leaked secrets; cards only on development dependencies |
 | `repo:` | The rows of that repository, and the cards that have one |
 | `state:` | The rows in a state (`todo`, `fixing`, `dependabot-open`, `waiting`, …) |

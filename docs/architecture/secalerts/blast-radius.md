@@ -85,10 +85,18 @@ that can't be read, `RangeProblem`):
   listed whole (refused, not found, cut short, or answered in part; one with the alerts off is
   whole), since no alert there says nothing (`Unread`).
 
-The rows join their card in the place its own triage puts it while that place holds it, else
-the open list, else the first that holds it (`radiusPlace`), so snoozing a card snoozes them too
-and none brings a card back alone; in the Repo and Org orders each is a card of its own, with no
-`Card.Blast`. They relate as an open alert does (`radiusAlerts`): a fix of one, by its branch,
+The radius is worked out per advisory (`radius`, keyed by GHSA ID), and its rows join the card
+of its package, the card of the advisory's newest open alert (`cardRadius.key`): one row per
+repository with no row of alerts on that card, for every advisory its clone is raised by,
+named by its worst advisory and listing each (`Blast.Advisories`), each go.mod each needs once,
+and what the card says of the clones checked joined across its advisories, each repository
+counted once (`mergedBlast`, [package cards](cards.md#cards)). A repository with an alert of
+the package keeps that row alone; what its clone alone raises of the package's other advisories
+is in its [fix unit](units.md) (`Unit.Clones`). The rows join their card in the place its own
+triage puts it while that place holds it, else the open list, else the first that holds it
+(`radiusPlace`), so snoozing a card snoozes them too and none brings a card back alone; in the
+Repo and Org orders each is a card of its own, with no `Card.Blast`. They relate as an open
+alert does (`radiusAlerts`): a fix of one, by its branch,
 and an inbox pull request that bumps the package past the range, both on the rows and in the
 chips. No notice ever names one, since none is an alert a sweep found.
 

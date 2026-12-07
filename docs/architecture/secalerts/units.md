@@ -104,16 +104,18 @@ names. A bump of lodash to 4.17.12 covers the advisory patched there but not the
 4.17.21, so the unit stays to do, the bump beside it in `Partly`; one to 4.17.21 (the unit's
 `To`) covers both, and the unit reads bumped. An advisory with no fix released isn't waited
 for, as no bump clears it. A unit of one advisory reads as its card's row does. Each related
-pull request is recorded under the card of each advisory it covers (`relateByCard`), so a merge
-is never kept under an advisory it didn't touch; a card's row, of one advisory, files it under
-its card as ever.
+pull request is recorded under the card of the alerts it covers (`relateByCard`), a unit's
+alerts all on its package's card; a merge recorded there takes each advisory on its own, by its
+version, Dependabot's own pull request, or a fix of that advisory (`rowFacts.took`, [the
+merges](README.md#the-tables)), so a merge of a bump to 4.17.12 never covers the advisory
+patched in 4.17.21.
 
 A unit is to do (`toDo`) when the Fix dialog would tick its row (`RowState.Ticked`: to do, or
 Dependabot couldn't) or it is a unit of clone rows that may already be fixed (`RowMaybeFixed`),
 which the dialog may tick. `Batchable` is to do, no secret, and a fix released; `Ticked` is
 batchable and ticked by default, never a clone row's that may be fixed.
 
-A fix is still recorded per card on a repository ([fixes launched](README.md#fixes-launched)),
+A fix is still recorded per advisory on a repository ([fixes launched](README.md#fixes-launched)),
 so it covers its advisory's alerts in every manifest there: a unit whose every advisory a fix
 covers reads Fixing, even a fix launched for the same advisory in another manifest's unit,
 until a fix records the units it took.

@@ -112,11 +112,12 @@ alerts stand in, Go keeps no key (it refuses them), so a close hides the banner 
 until the window reloads.
 
 The toolbar's filter (`lib/securityFilter.ts`, `securitySpec`) narrows the sections as Go ordered
-them and never reorders them: `kind:`, `severity:`, `package:` (the advisory's package, the rule,
-or the secret's type), and `is:secret` and `is:dev` keep the cards they name; `repo:`, `state:`,
+them and never reorders them: `kind:`, `severity:`, `package:` (the package, the rule, or the
+secret's type), and `is:secret` and `is:dev` keep the cards they name; `repo:`, `state:`,
 `scope:`, and `is:todo` keep only a card's rows that match, and the card while one does, its
 counts recounted over them (`countStates`) so its line sums what it shows; words
-match the card's title, its advisory's IDs and summary, its rule, its secret's type, and its
+match the card's title, its package and each of its advisories' GHSA and CVE IDs and summary,
+its rule, its secret's type, and its
 rows' repositories, files, and messages, and what a clone requires on a row the clones alone
 raise. A section left with no card drops. Its suggestions are
 the query module's (`suggest`), over the list's cards. A row's repository filters by it, as an
@@ -125,8 +126,11 @@ query, `securitySpec`).
 
 A card asked for elsewhere (a row of the menu bar's Security group, by its key in
 `event.RevealItem.Security`; a notification or banner of one of its kinds, `opensSecurity`, by the
-card it names, `securityCard`, or, for one recorded before cards were named, the alert's or the
-advisory's page, `findCardByURL`; a pull request's chip) opens through App's `openSecurity`,
+card it names, `securityCard`, or, for one recorded before cards were named, the alert's or one
+of its package's advisories' page, `findCardByURL`; a pull request's chip) opens through App's
+`openSecurity`. `findCard` reads a key from before a card was a package, an advisory's
+(`dependabot:GHSA-...`, as a banner delivered then names it), as the package card that holds
+that advisory now; `openSecurity`
 which finds the list that holds it, clears the filter, and hands the tab a `SecurityRequest`; the
 card scrolls into view once (`seq`: a refresh of the list never pulls it back), marked
 (`data-highlighted`) for a few seconds. One that names neither, as a banner summing up many cards,
@@ -147,9 +151,13 @@ row asks (to do, Dependabot couldn't, a secret to resolve), an agent's, blue, wh
 and none asks, someone else's otherwise; a shield in its severity's tint where an inbox card
 shows its author; the title, a button (`aria-expanded`, Enter and Space, a focus ring, the inbox
 title's look) that unfolds every row's drawer and folds them again, and opens the card on GitHub
-with ⌘ held, the inbox's ↗ after it on hover, and, as on an inbox card, the stretched toggle
-under them all, so a click on the card's empty space shows its details (every row's drawer);
-then the inbox's second line:
+with ⌘ held, a package's followed by its bump, muted (`bumpWords`: "→ 4.17.21", "→ at least
+1.2.0 and 1.0.post1", or "no fixed version yet"), the inbox's ↗ after it on hover, and, as on an
+inbox card, the stretched toggle under them all, so a click on the card's empty space shows its
+details (every row's drawer, and under the rows a package's advisories, `PackageAdvisories`:
+each GHSA ID, which opens its page, its severity, its one line and the version that fixes it,
+and how many alerts it raised, `advisoryLine`); each alert in a drawer names its advisory
+(`alert.ghsa`, its summary its tooltip); then the inbox's second line:
 `card/CardStory` with the story `cardStory` makes, where the card stands by the state its rows
 lead with (`cardLead`: what asks first, then an agent's, then the rest; "To do", or on a card of
 many rows "2 to do"; in the Snoozed and Dismissed lists, the inbox's triage story, its
@@ -158,13 +166,15 @@ else its alerts', its rows' contexts', or its rows' repository's), "Dismissed wi
 acme-org/example-repo · 2d ago" or "With acme-org/example-repo · back Wed, 9:00 AM" for a card of one
 row its repository's own triage alone put there (`setAsideOf`'s `repo`, the tag's `withName`),
 or "Snoozed" or "Dismissed" while no time is known, then where it stands, muted), the byline (`cardLine`, said once:
-what fixes it, an advisory's package and the version that fixes it, for a rule on a card of one
-repository the file and line it is at (its chip says the tool and the rule), or where a secret
-is, then, only on a card of more than one row, the other states counted, never
-the story's again, and the newest alert's age), and the chips: the 🛡 chip a related pull request
-carries (`card/SecurityChip`'s `ShieldChip`, `shieldWords`: "GHSA-xxxx · high", "CodeQL
-go/xss · medium", "Leaked secret · critical", which opens the advisory's page, or the alert's on
-GitHub), then the inbox's `CardChips` (a secret's validity and where it leaked, development only:
+what fixes it, a package's ecosystem and how many advisories and alerts it holds, "npm · 6
+advisories · 24 alerts", for a rule on a card of one repository the file and line it is at (its
+chip says the tool and the rule), or where a secret is, then, only on a card of more than one
+row, the other states counted, never the story's again, and the newest alert's age), and the
+chips: the 🛡 chip a related pull request carries (`card/SecurityChip`'s `ShieldChip`,
+`shieldWords`: "GHSA-xxxx · high" for a package of one advisory, "6 advisories · critical" for
+one of more, each listed in its tooltip, "CodeQL go/xss · medium", "Leaked secret · critical",
+which opens the advisory's page, the worst's, or the alert's on GitHub), then the inbox's
+`CardChips` (a secret's validity and where it leaked, development only:
 two, then "+N", each drawn with `card/CardParts`' `ToneChip`, as the merge bot's chip is), all
 said to a screen reader as the card's description. The state column is the inbox's track
 (`card/StateTrack`'s `Track`, titled) from `cardTrack`: the fix (an agent on it, running, or
@@ -224,7 +234,7 @@ and mute and its org's, or each repository's on a card of many; App's repository
 through `useItemActions`' `ruleChange`, the inbox's toast and Undo), then Snooze (the same
 `snoozeMenu`) and Dismiss, or, in the Snoozed and Dismissed lists, Unsnooze or Restore. In the
 Level and Recent orders they set the
-whole card aside, its advisory or rule on every repository; a card of one repository, as the
+whole card aside, its package or rule on every repository; a card of one repository, as the
 Repo and Org orders show them (`perRepo`), sets that repository's alerts aside alone, and its
 toast says where (`setAsideOf`), and one of a row the clones alone raise, which has no alert of
 its own, offers no snooze or dismiss there (the whole card's stay in the Level and Recent
@@ -234,7 +244,9 @@ row there (`row.snoozedUntil`, `row.dismissedAt`, by its `row.repoKey`), which b
 alert on that repository ("every alert on acme-org/example-repo" in its toast); with none, it
 offers none, its primary Open. Leaked secrets come first in every order, as Go orders them.
 
-**The blast radius.** A Go advisory's card also lists the rows the clones alone raise
+**The blast radius.** A Go package's card also lists the rows the clones alone raise, one per
+repository for every advisory its clone is raised by (`row.blast.advisories`, the drawer's
+advisory link the first's)
 ([internal/secalerts](../secalerts/blast-radius.md)), each with `row.blast`, which says whether
 Dependabot alerts are on there (`alerts`) and whether the clone is GitHub's commit (`current`).
 One to do reads why GitHub shows no alert and what the clone requires (`blastLine`, the version
@@ -356,9 +368,12 @@ repository's launch settings. It is the launch options' own frame (`LaunchFrame`
 1. **The repositories**, in the merged-branches dialog's style (`useTicks`, a box per row ticked by
    a rule, a count of the ticked): each row's box, its repository, its state (`StateTag`) and what
    is happening there, and its version (`alertWhere`, or `blastWhere` for a row the clones alone
-   raise, "go.mod requires 0.30.0"). Each launch names its row's first alert (`FixRow.key`), or,
-   for a row with none, the row's own key (`row.blast.key`), which Go reads as that advisory on
-   that repository. Ticked to start: to do and Dependabot couldn't (`fixRows`), and the
+   raise, "go.mod requires 0.30.0"). Each launch names its row's alert (`FixRow.key`,
+   `fixAlert`): its first, the worst, or, on a package's row of several advisories, the one whose
+   advisory's fix is the highest version, so the bump its prompt asks for clears every advisory
+   a version fixes there (a session that takes every alert of a row is to come); or, for a row
+   with none, the row's own key (`row.blast.key`), which Go reads as that advisory on that
+   repository. Ticked to start: to do and Dependabot couldn't (`fixRows`), and the
    repository whose own Fix… opened the dialog. Held, never ticked, each with why: an agent or a
    routine on it now (a fix's session, one on the related pull request), Dependabot's pull
    request open, a merge GitHub is still closing the alert after (for a row with no alert, a

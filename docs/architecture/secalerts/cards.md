@@ -9,8 +9,17 @@ alert, or a whole repository aside, on this Mac alone.
 
 `placeCards` groups the open alerts of the repositories in the set into cards, by `cardKey`:
 
-- **Dependabot**, by advisory: `dependabot:<GHSA ID>`, severity GraphQL's (`MODERATE` is medium;
-  a word this build doesn't know is medium, so no alert is ever hidden for it).
+- **Dependabot**, by package: every alert of one package of one ecosystem, whichever advisory
+  raised it, `dependabot:<ecosystem>/<package>` (`packageGroup`: the ecosystem in lower case,
+  `""` when GitHub names none, and the package as its ecosystem compares names, as a [fix
+  unit's](units.md) key holds it: pip's as PEP 503 normalizes it, NuGet's, Composer's, Actions',
+  pub's, and Hex's in lower case, crates.io's in lower case with `_` as `-`, every other's as
+  written; an alert that names no package is keyed by its advisory in the package's place). So
+  lodash's six advisories on four repositories are one card, `dependabot:npm/lodash`, and the
+  same name in npm and in pip are two. A slash parts the two, as it parts a rule's tool and ID; no
+  GHSA ID holds one, so a key from before package cards (`dependabot:<GHSA ID>`) is never a
+  package card's. Each alert's severity is GraphQL's (`MODERATE` is medium; a word this build
+  doesn't know is medium, so no alert is ever hidden for it).
 - **Code scanning**, by tool and rule: `code-scanning:<tool>/<rule ID>` (the rule's name when it
   has no ID, `#<number>` when it has neither), severity its `security_severity_level`, or, when
   it gives none, the rule's own (`error` high, `warning` medium, `note` and `none` low).
@@ -18,10 +27,35 @@ alert, or a whole repository aside, on this Mac alone.
   (`secret-scanning:<owner/name>#<number>`), while its `group_key` stays the secret's type, which
   the card names. GitHub gives a secret no severity; a leaked one is critical.
 
-An alert's key is `<kind>:<owner/name>#<number>`, the name in lower case. A card has a row per
-repository (its alerts, worst first, then by number), its severity the worst, its title the
-advisory's summary, the rule's name, or the secret type's, and its kind's part (`Advisory`,
-`Rule`, or `Secret`) from its newest alert. A secret's part names who issued it, where it is
+An alert's `group_key` stays what fixes it alone (a Dependabot alert's advisory, a rule, a
+secret's type), and its card's key is worked out from it and its fields as it is decoded, once.
+
+**A package card.** Its row on a repository holds every alert of the package there, in every
+manifest, each naming its advisory (`Alert.GHSA`). Its part is `Package` (`packages.go`,
+`packageOf`): the ecosystem and the name as its newest alert spells them, its title; what the
+bump moves it to, to clear every advisory it holds (`patchTo`, the fix units' own: `To` the
+highest first patched version when each reads as a semantic version, else `AtLeast`, `NoFix`
+when no advisory has one), and `Unpatched`, how many of its advisories have none; and its
+`Advisories` (`PackageAdvisory`: GHSA ID, CVE IDs, one line, page, first patched version, from
+its newest alert's fields, the worst severity of its alerts, and how many alerts it raised),
+worst first, then the newest, then by GHSA ID. Its severity is its worst advisory's. A fix is
+still recorded per advisory on a repository ([fixes launched](README.md#fixes-launched)), and
+`OpenAlert` gives each alert its own advisory, so a fix's prompt names the alert's own.
+
+**A Go package's clone rows** ([the blast radius](blast-radius.md)) are worked out per advisory
+and join the package card of the advisory's newest open alert (`cardRadius.key`), in the place
+`radiusPlace` says for that card. A repository with a row of alerts on the card keeps that row
+alone; any other gets one row (`radiusRows`, `buildRadiusRow`) for every advisory its clone is
+raised by: named by its worst advisory (`Blast.Key`, then by GHSA ID), listing each
+(`Blast.Advisories`) and each go.mod each needs, once, its state read from all of them, a row
+whose alert GitHub closed, its clone behind, left out while another stands. What the card says
+of the clones checked joins its advisories' (`mergedBlast`): every repository checked counted
+once, each left out named once, in the order of their keys. Those rows' advisories join the
+card's list (with no alert), and its bump reaches what each row's go.mod needs.
+
+A card has a row per repository (its alerts, worst first, then by number), its severity the
+worst, its title the package's name, the rule's name, or the secret type's, and its kind's part
+(`Package`, `Rule`, or `Secret`), a rule's and a secret's from its newest alert. A secret's part names who issued it, where it is
 revoked, when its type says so (`Secret.Provider`, `secretProvider`: GitHub for
 `github_personal_access_token`, by the longest provider whose key starts the type; none for a
 generic type or one this build doesn't know). A Dependabot card each of whose alerts is on a
@@ -62,7 +96,8 @@ under no heading:
   seen), then by key.
 - **Repo**: a section per repository, A to Z by owner/name ignoring case (`Pinned` on its
   heading), each card one row of it (`narrowCard`: the card's key, title, and part, its counts,
-  severity, and times that row's), in the Level order within. Each names its repository for the
+  severity, and times that row's, a package's advisories and bump only the row's,
+  `narrowPackage`), in the Level order within. Each names its repository for the
   repository's triage (`Repo`, its key) and, where the repository's own triage puts the section,
   its times (`SnoozedUntil`, `DismissedAt`, from its rows'), which the heading brings back.
 - **Org**: as Repo, a section per owner, A to Z, its pinned repositories first, then A to Z; an
@@ -89,6 +124,18 @@ aside by its own triage: a card set aside whole comes back with its card, never 
 alerts, which has no triage of its own. A restore none of whose targets is set aside now is
 refused (`checkSetAside`, `ErrNotSetAside`, in words: "That isn't set aside any more, so there is
 nothing to bring back."), so the window never says it brought back what it didn't.
+
+**From advisory cards to package cards.** `0130_security_package_cards` moved what was keyed by
+an advisory's card (`dependabot:<GHSA ID>`) to the card of each package its alerts, open or
+closed, are of, an advisory of two packages to both, keyed in SQL as `packageGroup` keys them:
+a package card whose advisory showing in Open (an alert open, no card triage of its own) had none
+has none; otherwise, where any was snoozed, it is snoozed until the earliest of their snoozes
+ends, a dismissal among them included; where each was dismissed, it is dismissed, since the
+earliest; and it holds every alert any of them held. So nothing showing is hidden, and nothing
+set aside comes back unless a source of it was showing. A key no stored alert is of any more is
+dropped, as the clean-up would drop it. A merge's cards moved the same way, each its package's
+on the merge's repository (on any, for a row the clones alone raised), each once. An alert's own
+and a repository's triage are keyed as they were.
 
 **A whole repository.** A repository the user works in but whose alerts aren't theirs to fix is
 set aside whole: a `TargetRepo` keyed by its `repo.Name.Key` (`checkTarget` parses the key with
