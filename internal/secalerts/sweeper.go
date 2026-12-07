@@ -53,6 +53,11 @@ type sweeps interface {
 	// no pull request known, to read once.
 	settledFixes(ctx context.Context) ([]rereadRepo, error)
 
+	// followBatches reads the checklists of the batches' sessions, ticking what they tick
+	// and releasing what a session that stopped left undone, and returns when to look
+	// again: zero while no session of a batch works.
+	followBatches(ctx context.Context) (time.Duration, error)
+
 	// readInbox hands the inbox the related pull requests it doesn't hold, to read now.
 	readInbox(ctx context.Context, pulls []PullRef)
 }
@@ -156,9 +161,10 @@ func (w *Sweeper) ClonesChanged() {
 }
 
 // SessionsChanged has the Sweeper look at the fixes' sessions again, as the sessions
-// changed: a fix whose session stopped working while neither the inbox nor the last read
-// holds its pull request has its repository read once, at once (settledFixes). It never
-// blocks.
+// changed: each batch's checklist is read, what its session ticked recorded and what one
+// that stopped left undone released (followBatches); and a fix whose session stopped
+// working while neither the inbox nor the last read holds its pull request has its
+// repository read once, at once (settledFixes). It never blocks.
 func (w *Sweeper) SessionsChanged() {
 	wake(w.sessions)
 }
@@ -261,10 +267,15 @@ func (w *Sweeper) follow(ctx context.Context) {
 }
 
 // followWork follows what the sweeps leave to do on their own: the fixes' sessions changing,
-// a fix whose session stopped with no pull request known read once (settle), and the related
-// pull requests the inbox doesn't hold handed to it to read, until ctx is canceled. It runs
-// beside follow, so the inbox's read never holds up a re-read after a merge.
+// each batch's checklist read (lookAgain) as the loop starts, as the sessions change, and
+// every ProgressEvery while a session of a batch works, a fix whose session stopped with no
+// pull request known read once (settle), and the related pull requests the inbox doesn't
+// hold handed to it to read, until ctx is canceled. It runs beside follow, so the inbox's
+// read never holds up a re-read after a merge. The waits run on the real clock.
 func (w *Sweeper) followWork(ctx context.Context) {
+	look := time.NewTimer(0)
+	defer look.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -274,8 +285,26 @@ func (w *Sweeper) followWork(ctx context.Context) {
 				w.s.readInbox(ctx, pulls)
 			}
 		case <-w.sessions:
+			w.lookAgain(ctx, look)
 			w.settle(ctx)
+		case <-look.C:
+			w.lookAgain(ctx, look)
 		}
+	}
+}
+
+// lookAgain reads the batches' checklists (followBatches), logging a failure, and has look
+// fire when the next read is due, or not at all while no session of a batch works.
+func (w *Sweeper) lookAgain(ctx context.Context, look *time.Timer) {
+	next, err := w.s.followBatches(ctx)
+	if err != nil && ctx.Err() == nil {
+		w.logger.WarnContext(ctx, "could not follow the batches' sessions", "error", err)
+	}
+
+	look.Stop()
+
+	if next > 0 {
+		look.Reset(next)
 	}
 }
 

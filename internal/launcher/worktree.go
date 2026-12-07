@@ -72,6 +72,11 @@ type WorktreeRequest struct {
 	// item's: its base name, as deps-20261121, which the maker takes, or the first free
 	// name past it, every time. Kind, Number, Base, and Head are zero then.
 	Task string
+
+	// Taken are names a task's worktree may not take though the clone shows them free: for
+	// a fix of security alerts, the tasks of the repository's fixes the Security tab
+	// recorded (FixTasks), whose branches it follows them by.
+	Taken []string
 }
 
 // Worktree is an item's worktree, as a WorktreeMaker found or made it, or would.

@@ -22,7 +22,9 @@ func TestVariablesMatchData(t *testing.T) {
 	vars := Variables()
 	require.Len(t, vars, typ.NumField())
 
-	wantType := map[reflect.Kind]string{reflect.String: typeText, reflect.Int: typeNumber, reflect.Bool: typeYesNo}
+	wantType := map[reflect.Kind]string{
+		reflect.String: typeText, reflect.Int: typeNumber, reflect.Bool: typeYesNo, reflect.Slice: typeList,
+	}
 	groups := map[string]bool{
 		groupItem: true, groupRepo: true, groupPR: true, groupSession: true, groupAutopilot: true, groupAlert: true,
 	}

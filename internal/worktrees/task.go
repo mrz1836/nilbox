@@ -22,7 +22,9 @@ import (
 // its folder there or gone, while the clone has that local branch, and while it has a
 // remote-tracking branch of that name on any remote: one left from an earlier task, pushed
 // and since merged, would relate the new worktree, not pushed yet, to the old pull request,
-// as branchAsk links a worktree through the remote-tracking branch of its branch's name.
+// as branchAsk links a worktree through the remote-tracking branch of its branch's name;
+// and while the caller names it taken (EnsureRequest.Taken), as the task of a fix the
+// Security tab still follows by its branch, gone from the clone or not.
 // So a second task the same day takes <base>-2, and one after a worktree removed with its
 // branch kept takes the next name too.
 
@@ -74,12 +76,13 @@ func (m *Maker) findTask(ctx context.Context, g git, req EnsureRequest, entries 
 
 // freeTaskName returns the first name of req's task no worktree, branch, or file has: its
 // base, then <base>-2 up to <base>-<maxTaskNames>, as entries, the clone's worktrees, and
-// refs, its branches, say, and as its managed folder holds. It reports false when every
-// one is taken.
+// refs, its branches, say, and as its managed folder holds, and none of req.Taken, the names
+// the caller knows are taken. It reports false when every one is taken.
 func freeTaskName(req EnsureRequest, entries []Entry, refs cloneRefs) (string, bool) {
 	for n := 1; n <= maxTaskNames; n++ {
 		name := taskName(req.Task, n)
-		if !taskNameTaken(ManagedPath(req.Clone, name), ownBranchPrefix+name, entries, refs) {
+		if !slices.Contains(req.Taken, name) &&
+			!taskNameTaken(ManagedPath(req.Clone, name), ownBranchPrefix+name, entries, refs) {
 			return name, true
 		}
 	}

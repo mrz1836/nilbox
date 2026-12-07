@@ -12,6 +12,7 @@ import {
   blastRow,
   securityAlert,
   securityCard,
+  securityPackage,
   securityRow,
   securitySession,
 } from '../../test/fixtures'
@@ -112,7 +113,9 @@ describe('SecurityCardView', () => {
     expect(within(card).getByRole('img', { name: 'The fix: not started yet' })).toBeInTheDocument()
     expect(within(card).getByRole('img', { name: 'Its pull request: none yet' })).toBeInTheDocument()
     expect(within(card).getByRole('img', { name: 'Merged: not yet' })).toBeInTheDocument()
-    expect(card.querySelector('[data-line]')).toHaveTextContent('GHSA-2c6m-9xrv-q8fj')
+    expect(card.querySelector('[data-card-title]')).toHaveTextContent(/^golang\.org\/x\/net$/)
+    expect(card.querySelector('h3')).toHaveTextContent('golang.org/x/net → 0.31.0')
+    expect(card.querySelector('[data-line]')).toHaveTextContent('Go · 1 advisory · 1 alert')
     expect(card.querySelector('[data-line]')).not.toHaveTextContent('acme-org/example-repo')
     expect(card.querySelector('[data-line]')).not.toHaveTextContent(/high|Development|Dependabot|To do/i)
     // Its primary is the inbox's word, and says GitHub in its name, as no mark does.
@@ -166,6 +169,44 @@ describe('SecurityCardView', () => {
     expect(title).toHaveClass('truncate')
     expect(title?.closest('h3')).not.toHaveClass('truncate')
     expect(title?.closest('h3')).not.toHaveClass('overflow-hidden')
+  })
+
+  it('keeps a package’s bump whole after its title, which truncates first', () => {
+    showCard(securityCard({ title: 'example.com/a-very-long-module-path/that-goes-on/and-on' }))
+
+    const bump = document.querySelector('[data-bump]')
+    expect(bump).toHaveTextContent('→ 0.31.0')
+    expect(bump?.closest('[data-card-title]')).toBeNull()
+    expect(bump).toHaveClass('shrink-0', 'whitespace-nowrap')
+    expect(bump?.closest('h3')).toBe(document.querySelector('[data-card-title]')?.closest('h3'))
+  })
+
+  it('says how many of a package’s advisories no version fixes yet', () => {
+    const pkg = securityPackage({
+      unpatched: 1,
+      advisories: [
+        ...securityPackage().advisories,
+        {
+          ghsa: 'GHSA-zzzz-zzzz-zzzz',
+          cves: [],
+          severity: 'medium',
+          summary: 'Not fixed anywhere yet',
+          url: 'https://github.com/advisories/GHSA-zzzz-zzzz-zzzz',
+          patchedVersion: '',
+          alerts: 1,
+        },
+      ],
+    })
+    showCard(securityCard({ package: pkg }))
+
+    expect(document.querySelector('[data-line]')).toHaveTextContent('Go · 2 advisories · 1 with no fix yet · 1 alert')
+  })
+
+  it('leaves the count of advisories with no fix to its title when none has one', () => {
+    showCard(securityCard({ package: securityPackage({ to: '', noFix: true, unpatched: 1 }) }))
+
+    expect(document.querySelector('h3')).toHaveTextContent('no fixed version yet')
+    expect(document.querySelector('[data-line]')).not.toHaveTextContent('no fix yet')
   })
 
   it('is blue, an agent’s move, while a fix runs, its session the inbox’s pill in the agent’s slot, which opens its panel', async () => {
@@ -626,7 +667,7 @@ describe('SecurityCardView’s rows', () => {
       .querySelector('[data-row="acme-org/web"]') as HTMLElement
     await userEvent.click(within(web).getByRole('button', { name: 'Fix acme-org/web…' }))
     expect(onFix).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }),
+      expect.objectContaining({ key: 'dependabot:go/golang.org/x/net' }),
       'acme-org/web',
     )
   })
@@ -651,7 +692,7 @@ describe('SecurityCardView’s rows', () => {
 
     await userEvent.click(within(card).getByRole('button', { name: /^Fix golang.*…$/ }))
     expect(onFix).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }),
+      expect.objectContaining({ key: 'dependabot:go/golang.org/x/net' }),
       'acme-org/api',
     )
 
@@ -781,9 +822,7 @@ describe('SecurityCardView’s rows', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
     await userEvent.click(screen.getByRole('menuitem', { name: 'Open on GitHub' }))
-    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(
-      'https://github.com/acme-org/example-repo/security/dependabot/7',
-    )
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith('https://github.com/advisories/GHSA-2c6m-9xrv-q8fj')
   })
 
   it('says in a secret’s drawer how to resolve it, leaving Resolve on GitHub to its card', async () => {
@@ -843,6 +882,28 @@ describe('SecurityCardView’s rows', () => {
     expect(handlers.onSnooze).toHaveBeenCalledExactlyOnceWith(target, '52 alerts on acme-org/example-repo', 7)
   })
 
+  it('says, under a row’s alerts, what its clone alone raises beside them, never as an alert', async () => {
+    const raised = blastRow({ name: 'example-repo' }).blast
+    showCard(
+      securityCard({
+        rows: [
+          securityRow({
+            raised: raised === null ? null : { ...raised, advisories: ['GHSA-r4d2-us00-xnet'], alerts: 'enabled' },
+          }),
+        ],
+      }),
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unfold acme-org/example-repo' }))
+    const drawer = document.querySelector('[data-drawer]') as HTMLElement
+    const block = drawer.querySelector('[data-raised]') as HTMLElement
+    expect(block).toHaveTextContent('Raised by the clone, not an alert: GitHub shows none of GHSA-r4d2-us00-xnet here')
+    expect(within(block).getByRole('list', { name: 'What acme-org/example-repo requires' })).toHaveTextContent(
+      'requires golang.org/x/net 0.30.0',
+    )
+    expect(within(drawer).getByRole('list', { name: '1 alert on acme-org/example-repo' })).toBeInTheDocument()
+  })
+
   it('offers no whole repository from a row the clones alone raise, which has no alert of its own', async () => {
     showCard(securityCard({ rows: [blastRow()] }))
 
@@ -881,8 +942,8 @@ describe('SecurityCardView’s rows', () => {
 
     await userEvent.click((await openAlertActions()).getByRole('menuitem', { name: 'Unsnooze' }))
     expect(handlers.onRestore).toHaveBeenCalledExactlyOnceWith(
-      [{ of: 'card', key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }],
-      'golang.org/x/net: excessive memory use in an HTTP/2 server',
+      [{ of: 'card', key: 'dependabot:go/golang.org/x/net' }],
+      'golang.org/x/net',
       true,
     )
   })
@@ -959,7 +1020,7 @@ describe('SecurityCardView’s rows', () => {
         { of: 'alert', key: 'dependabot:acme-org/example-repo#7' },
         { of: 'alert', key: 'dependabot:acme-org/web#8' },
       ],
-      'golang.org/x/net: excessive memory use in an HTTP/2 server on acme-org/web',
+      'golang.org/x/net on acme-org/web',
     )
   })
 
@@ -969,16 +1030,6 @@ describe('SecurityCardView’s rows', () => {
       repos: 2,
       states: [{ state: 'todo', count: 2 }],
       toDo: 2,
-      advisory: {
-        ghsa: 'GHSA-2c6m-9xrv-q8fj',
-        cves: [],
-        summary: 'Excessive memory use',
-        url: 'https://github.com/advisories/GHSA-2c6m-9xrv-q8fj',
-        package: 'golang.org/x/net',
-        ecosystem: 'GO',
-        vulnerableRange: '< 0.31.0',
-        patchedVersion: '0.31.0',
-      },
       rows: [securityRow(), blastRow()],
       blast: {
         readAt: '2026-11-28T09:00:00Z',
@@ -1137,23 +1188,119 @@ describe('SecurityCardView’s rows', () => {
     expect(title).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('opens an advisory’s GHSA ID, and a rule’s ID, on GitHub', async () => {
+  it('opens a package’s one advisory’s GHSA ID, and a rule’s ID, on GitHub', async () => {
+    showCard(securityCard())
+
+    await userEvent.click(screen.getByRole('button', { name: 'Dependabot alert GHSA-2c6m-9xrv-q8fj, high' }))
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith('https://github.com/advisories/GHSA-2c6m-9xrv-q8fj')
+  })
+
+  it('says a package’s bump, counts its advisories, alerts, and repositories, and lists each advisory in its details', async () => {
+    const advisory = (
+      ghsa: string,
+      severity: 'critical' | 'medium',
+      summary: string,
+      patched: string,
+      alerts: number,
+    ) => ({
+      ghsa,
+      cves: [],
+      severity,
+      summary,
+      url: `https://github.com/advisories/${ghsa}`,
+      patchedVersion: patched,
+      alerts,
+    })
+    const alert = (name: string, number: number, ghsa: string, severity: 'critical' | 'medium') =>
+      securityAlert({ key: `dependabot:acme-org/${name}#${String(number)}`, number, ghsa, severity })
+
     showCard(
       securityCard({
-        advisory: {
-          ghsa: 'GHSA-2c6m-9xrv-q8fj',
-          cves: [],
-          summary: '',
-          url: 'https://github.com/advisories/GHSA-2c6m-9xrv-q8fj',
-          package: 'golang.org/x/net',
-          ecosystem: 'GO',
-          vulnerableRange: '< 0.31.0',
-          patchedVersion: '0.31.0',
-        },
+        key: 'dependabot:npm/lodash',
+        group: 'npm/lodash',
+        title: 'lodash',
+        severity: 'critical',
+        repos: 2,
+        alerts: 3,
+        states: [{ state: 'todo', count: 2 }],
+        toDo: 2,
+        package: securityPackage({
+          ecosystem: 'NPM',
+          name: 'lodash',
+          to: '4.17.21',
+          advisories: [
+            advisory('GHSA-aaaa-bbbb-cccc', 'critical', 'Prototype pollution', '4.17.21', 1),
+            advisory('GHSA-dddd-eeee-ffff', 'medium', 'Regular expression denial of service', '4.17.12', 2),
+          ],
+        }),
+        rows: [
+          securityRow({ name: 'web', severity: 'critical' }, [
+            alert('web', 1, 'GHSA-aaaa-bbbb-cccc', 'critical'),
+            alert('web', 2, 'GHSA-dddd-eeee-ffff', 'medium'),
+          ]),
+          securityRow({ name: 'api', severity: 'medium' }, [alert('api', 3, 'GHSA-dddd-eeee-ffff', 'medium')]),
+        ],
       }),
     )
 
-    await userEvent.click(screen.getByRole('button', { name: 'Dependabot alert GHSA-2c6m-9xrv-q8fj, high' }))
+    const card = screen.getByRole('listitem', { name: 'lodash' })
+    expect(card.querySelector('h3')).toHaveTextContent('lodash → 4.17.21')
+    expect(card.querySelector('[data-line]')).toHaveTextContent('npm · 2 advisories · 3 alerts · 2 repositories')
+    expect(card.querySelector('[data-advisories]')).toBeNull()
+
+    await userEvent.click(card.querySelector('[data-card-title]') as HTMLElement)
+
+    const list = within(screen.getByRole('list', { name: 'Advisories of lodash' }))
+    const items = list.getAllByRole('listitem')
+    expect(items).toHaveLength(2)
+    expect(items[0]).toHaveTextContent('GHSA-aaaa-bbbb-cccc')
+    expect(items[0]).toHaveTextContent('Critical')
+    expect(items[0]).toHaveTextContent('Prototype pollution · fixed in 4.17.21')
+    expect(items[0]).toHaveTextContent('1 alert')
+    expect(items[1]).toHaveTextContent('Regular expression denial of service · fixed in 4.17.12')
+    expect(items[1]).toHaveTextContent('2 alerts')
+
+    await userEvent.click(list.getByRole('button', { name: 'GHSA-dddd-eeee-ffff' }))
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith('https://github.com/advisories/GHSA-dddd-eeee-ffff')
+
+    // Each alert in a drawer names its own advisory.
+    const web = document.querySelector('[data-row="acme-org/web"]') as HTMLElement
+    expect(web.querySelector('[data-alert="dependabot:acme-org/web#2"] [data-alert-ghsa]')).toHaveTextContent(
+      'GHSA-dddd-eeee-ffff',
+    )
+    expect(web.querySelector('[data-alert="dependabot:acme-org/web#2"] [data-alert-ghsa]')).toHaveAttribute(
+      'title',
+      'Regular expression denial of service',
+    )
+  })
+
+  it('counts a package’s advisories on its chip, which opens the worst', async () => {
+    const pkg = securityPackage({
+      to: '0.33.0',
+      advisories: [
+        ...securityPackage().advisories.map((a) => ({ ...a, severity: 'critical' as const })),
+        {
+          ghsa: 'GHSA-7xq3-vh2m-r4wc',
+          cves: [],
+          severity: 'high',
+          summary: 'A panic in the HTML tokenizer',
+          url: 'https://github.com/advisories/GHSA-7xq3-vh2m-r4wc',
+          patchedVersion: '0.33.0',
+          alerts: 1,
+        },
+      ],
+    })
+
+    showCard(securityCard({ severity: 'critical', package: pkg }))
+
+    const chip = screen.getByRole('button', { name: 'Dependabot alerts of 2 advisories, critical' })
+    expect(chip).toHaveTextContent('2 advisories · critical')
+    expect(chip).toHaveAttribute(
+      'title',
+      expect.stringContaining('GHSA-7xq3-vh2m-r4wc · high: A panic in the HTML tokenizer'),
+    )
+
+    await userEvent.click(chip)
     expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith('https://github.com/advisories/GHSA-2c6m-9xrv-q8fj')
   })
 
@@ -1256,9 +1403,7 @@ describe('SecurityCardView’s rows', () => {
     showCard(securityCard(), actions({ onFix: vi.fn() }))
 
     await userEvent.click(document.querySelector('[data-verb="open"]') as HTMLElement)
-    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(
-      'https://github.com/acme-org/example-repo/security/dependabot/7',
-    )
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith('https://github.com/advisories/GHSA-2c6m-9xrv-q8fj')
 
     // The ↗ by its title opens it too, as an inbox card's does, and ⌘ on its title.
     const title = document.querySelector('[data-card-title]') as HTMLElement
@@ -1387,5 +1532,140 @@ describe('SecurityCardView’s rows', () => {
     inertActions.onFix?.(securityCard(), 'acme-org/x', 31)
     await expect(inertActions.onClone('acme-org/x')).resolves.toBe('')
     expect(platform.openExternal).not.toHaveBeenCalled()
+  })
+})
+
+// Following a batch by fix, each moment of the plan's Following it on a row of a package's
+// card: example-api's row, which the repository's batch holds, beside example-web's, to do.
+describe('SecurityCardView, following a batch by fix', () => {
+  const task = 'sec-example-api-20260615'
+  const session = securitySession({ id: 'batch-1', prompt: 'Fix repository alerts' })
+  const [base] = securityRow().units
+
+  if (base === undefined) {
+    throw new Error('the sample lost its fix')
+  }
+
+  // fix is one of the row's fixes (web/ or tools/ of the package), claimed by a batch, done
+  // in one's session, or neither.
+  const fix = (claimedBy: string, doneIn = ''): SecurityRow['units'][number] => ({ ...base, claimedBy, doneIn })
+  // took is the row's two fixes the batch took on, done of them done in its session, and its
+  // batch.
+  const took = (done: number): Partial<SecurityRow> => ({
+    units: [done > 0 ? fix('', task) : fix(task), done > 1 ? fix('', task) : fix(task)],
+    batch: { task, units: 2, done, released: [] },
+  })
+  // cardOf is the package's card holding api, example-api's row, and example-web's to do.
+  const cardOf = (api: SecurityRow) => securityCard({ rows: [api, rowIn('example-web', ctx('todo'))] })
+  // rowLine is the line of the row on acme-org/name.
+  const rowLine = (name: string) => {
+    const line = document.querySelector<HTMLElement>(`[data-row="acme-org/${name}"] [data-row-line]`)
+
+    if (line === null) {
+      throw new Error(`no row on acme-org/${name}`)
+    }
+
+    return line
+  }
+  const tagOf = (name: string) => rowLine(name).querySelector('[data-state]')?.textContent
+
+  it('launched: the row reads Fixing, in its repository’s session', () => {
+    showCard(cardOf(rowIn('example-api', ctx('fixing', { session }), { ...took(0), sessions: [session] })))
+
+    expect(tagOf('example-api')).toBe('Fixing')
+    expect(rowLine('example-api')).toHaveTextContent('in example-api’s session')
+    expect(rowLine('example-api')).not.toHaveTextContent('of 2 done')
+  })
+
+  it('working: counts what its session ticked of what the batch took on there', () => {
+    showCard(cardOf(rowIn('example-api', ctx('fixing', { session }), { ...took(1), sessions: [session] })))
+
+    expect(tagOf('example-api')).toBe('Fixing')
+    expect(rowLine('example-api')).toHaveTextContent('in example-api’s session · 1 of 2 done')
+  })
+
+  it('reads Done in session once the session ticked every fix it took on there', () => {
+    showCard(cardOf(rowIn('example-api', ctx('fixing', { session }), { ...took(2), sessions: [session] })))
+
+    expect(tagOf('example-api')).toBe('Done in session')
+    expect(rowLine('example-api')).toHaveTextContent('in example-api’s session')
+  })
+
+  it('never reads Done in session while another batch works on one of its fixes, and says two hold them', () => {
+    // web/ claimed by the batch at work, tools/ done in a second batch's session.
+    const units = [fix(task), fix('', `${task}-2`)]
+    showCard(cardOf(rowIn('example-api', ctx('fixing', { session }), { units, sessions: [session] })))
+
+    expect(tagOf('example-api')).toBe('Fixing')
+    expect(rowLine('example-api')).toHaveTextContent('in 2 of example-api’s sessions · 1 of 2 done')
+  })
+
+  it('names the batch’s session for its fixes alone, beside one a fix of its own is on', () => {
+    // web/ claimed by the batch, tools/ fixed alone.
+    showCard(cardOf(rowIn('example-api', ctx('fixing', { session }), { units: [fix(task), fix('')] })))
+
+    expect(tagOf('example-api')).toBe('Fixing')
+    expect(rowLine('example-api')).toHaveTextContent('1 of 2 fixes in example-api’s session')
+  })
+
+  it('says Done in session in the story of a card of one row', () => {
+    showCard(securityCard({ rows: [rowIn('example-api', ctx('fixing', { session }), took(2))] }))
+
+    expect(document.querySelector('[data-guide="story"]')).toHaveTextContent('Done in session')
+  })
+
+  it('needs approval: the row’s state the same, its session waiting', () => {
+    const asking = { ...session, needsYou: true }
+    showCard(cardOf(rowIn('example-api', ctx('fixing', { session: asking }), { ...took(1), sessions: [asking] })))
+
+    expect(tagOf('example-api')).toBe('Fixing')
+    expect(rowLine('example-api')).toHaveTextContent('in example-api’s session · 1 of 2 done')
+  })
+
+  it('ended with its pull request open: the row reads PR #215 open', () => {
+    const fixPull = pull(215, 'fix', { checksState: 'running' })
+    showCard(cardOf(rowIn('example-api', ctx('fix-open', { pull: fixPull }), { ...took(2), pulls: [fixPull] })))
+
+    expect(tagOf('example-api')).toBe('PR open')
+    expect(rowLine('example-api')).toHaveTextContent('#215 · checks running')
+  })
+
+  it('ended with some unticked: the rows given back read To do again, with the agent’s reason', () => {
+    const units = securityRow().units.map((u) => ({ ...u, releasedBy: task, reason: 'needs go 1.23' }))
+    showCard(
+      cardOf(
+        rowIn('example-api', ctx('todo'), {
+          units,
+          batch: { task, units: 1, done: 0, released: [{ key: 'unit-0', tag: 1, reason: 'needs go 1.23' }] },
+        }),
+      ),
+    )
+
+    expect(tagOf('example-api')).toBe('To do')
+    expect(rowLine('example-api')).toHaveTextContent('· “needs go 1.23”')
+    expect(rowLine('example-web')).not.toHaveTextContent('“')
+  })
+
+  it('merged: the row waits for GitHub, as the repository’s card does', () => {
+    const merged = pull(215, 'fix', { state: 'merged', mergedAt: '2026-06-15T11:00:00Z' })
+    showCard(cardOf(rowIn('example-api', ctx('waiting', { pull: merged }), took(2))))
+
+    expect(tagOf('example-api')).toBe('Waiting for GitHub')
+    expect(rowLine('example-api')).toHaveTextContent('#215 merged')
+  })
+
+  it('cleared: once GitHub closed its alerts the row is gone, the card’s other rows as they were', () => {
+    showCard(securityCard({ rows: [rowIn('example-web', ctx('todo')), rowIn('example-docs', ctx('todo'))] }))
+
+    expect(document.querySelector('[data-row="acme-org/example-api"]')).toBeNull()
+    expect(tagOf('example-web')).toBe('To do')
+    expect(rowLine('example-web')).not.toHaveTextContent('session')
+  })
+
+  it('says nothing of a batch on a row a fix of its own is on', () => {
+    showCard(cardOf(rowIn('example-api', ctx('fixing', { session }), { sessions: [session] })))
+
+    expect(tagOf('example-api')).toBe('Fixing')
+    expect(rowLine('example-api')).not.toHaveTextContent('session')
   })
 })

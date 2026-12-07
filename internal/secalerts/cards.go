@@ -34,22 +34,33 @@ type View struct {
 	// Enabled is the switch: off, the view holds nothing.
 	Enabled bool `json:"enabled"`
 
-	// Open are the cards not set aside, Snoozed those snoozed, and Dismissed those
-	// dismissed, each in the Level order: leaked secrets first, then by severity, a card
-	// only on development dependencies after the others of its level, then those with more
-	// repositories to do (Card.ToDo), then the newest.
+	// Open are the cards by fix not set aside, Snoozed those snoozed, and Dismissed those
+	// dismissed, in the fix lens, each in the Level order: leaked secrets first, then by
+	// severity, a card only on development dependencies after the others of its level, then
+	// those with more repositories to do (Card.ToDo), then the newest. In the repository
+	// lens all three are empty: its cards are the repositories' (RepoCard), in Shown alone.
 	Open      []Card `json:"open"`
 	Snoozed   []Card `json:"snoozed"`
 	Dismissed []Card `json:"dismissed"`
 
-	// Badge is the tab's badge: how many cards are not set aside, the count the Open list
-	// shows, so a tab that holds a card always says so. Asking is how many of those ask
-	// (Card.Asks), each with a row that still asks something of the user and is neither low
-	// nor only on development dependencies, so a card whose every repository is being
-	// handled stops asking; the tab marks its badge while one does. Both count the same
-	// whatever the order shown.
+	// Badge is the tab's badge: how many cards its Open list shows in the lens shown, so a tab
+	// that holds a card always says so: the cards by fix not set aside in the fix lens, the
+	// repositories' cards Open holds in the repository lens. Asking is how many of those ask
+	// (Card.Asks, RepoCard.Asks): one with a row, or a fix unit, that still asks something of
+	// the user and is neither low nor only on development dependencies, the one rule of either
+	// lens and the menu bar (Row.Counts), so a card whose every row or fix is being handled
+	// stops asking; the tab marks its badge while one does. Both count the same whatever the
+	// order shown.
 	Badge  int `json:"badge"`
 	Asking int `json:"asking"`
+
+	// Posture is where the open alerts stand under no filter (posture.go), the same in
+	// either lens.
+	Posture Posture `json:"posture"`
+
+	// Lens is what the tab's cards are of, as the user last chose it (SetLens), the same for
+	// every list: LensRepo until they choose.
+	Lens Lens `json:"lens"`
 
 	// Order is the order the tab shows its cards in, as the user last chose it
 	// (SetSortOrder), the same for every list: SortLevel until they choose. Shown is each
@@ -62,22 +73,30 @@ type View struct {
 	// from source's inspector puts in: their repositories are samples, so the window offers
 	// nothing that acts on one, neither Clone it nor a fix.
 	Samples bool `json:"samples"`
+
+	// Batches is how far each batch not resolved on a repository the sweep reads has got
+	// (batchprogress.go), by repository, then as they started; and Passes the next pass
+	// each repository whose last batch's pull request merged offers (passes.go), by
+	// repository. Both never nil.
+	Batches []BatchProgress `json:"batches"`
+	Passes  []NextPass      `json:"passes"`
 }
 
-// Card is the alerts one fix clears: a Dependabot advisory, or a code scanning rule, on
-// every repository it is raised on, a row each; or one leaked secret on one repository.
+// Card is the alerts one fix clears: a Dependabot package's bump (every advisory of it), or
+// a code scanning rule, on every repository it is raised on, a row each; or one leaked
+// secret on one repository.
 type Card struct {
 	// Key names the card for its triage and the window: its kind and its group, or, for a
 	// secret, the alert's own key.
 	Key  string `json:"key"`
 	Kind Kind   `json:"kind"`
 
-	// Group is what fixes it: the advisory's GHSA ID, the tool and the rule (tool/rule),
-	// or the secret's type.
+	// Group is what fixes it: the package's ecosystem and name (ecosystem/package, as
+	// packageGroup writes them), the tool and the rule (tool/rule), or the secret's type.
 	Group string `json:"group"`
 
-	// Severity is the worst of its alerts', and Title its one line: the advisory's
-	// summary, the rule's name, or the secret's type, as GitHub names them.
+	// Severity is the worst of its alerts', and Title its one line: the package's name, the
+	// rule's name, or the secret's type, as GitHub names them.
 	Severity Severity `json:"severity"`
 	Title    string   `json:"title"`
 
@@ -85,11 +104,12 @@ type Card struct {
 	// dependency, which sorts below the others of its level.
 	DevelopmentOnly bool `json:"developmentOnly"`
 
-	// Advisory is a Dependabot card's, Rule a code scanning card's, and Secret a secret
-	// scanning card's, nil for the other kinds; each from its newest alert.
-	Advisory *Advisory `json:"advisory"`
-	Rule     *Rule     `json:"rule"`
-	Secret   *Secret   `json:"secret"`
+	// Package is a Dependabot card's (its package, the bump that clears it, and its
+	// advisories), Rule a code scanning card's, and Secret a secret scanning card's, nil for
+	// the other kinds; a rule and a secret from its newest alert.
+	Package *Package `json:"package"`
+	Rule    *Rule    `json:"rule"`
+	Secret  *Secret  `json:"secret"`
 
 	// Repos is how many repositories it has a row for, and Alerts how many alerts they hold.
 	Repos  int `json:"repos"`
@@ -135,7 +155,8 @@ type Card struct {
 	Blast *CardBlast `json:"blast"`
 }
 
-// Advisory is a Dependabot card's advisory and the package it covers.
+// Advisory is a Dependabot alert's advisory and the package it covers, as OpenAlert gives
+// it.
 type Advisory struct {
 	GHSA            string   `json:"ghsa"`
 	CVEs            []string `json:"cves"`
@@ -204,6 +225,12 @@ type Row struct {
 	Severity Severity `json:"severity"`
 	NewestAt string   `json:"newestAt"`
 
+	// Units are the fix units its alerts and its clone rows make there, each as the posture
+	// counts it (RowUnit), never nil: a row of one change has one, a package's row one per
+	// manifest, and a row the clones alone raise one, behind when GitHub closed its alert
+	// there. The window counts the posture again from them under a filter.
+	Units []RowUnit `json:"units"`
+
 	// State is what is already happening about its alerts there, set by Context, the first
 	// of what applies, in the order of RowState; Lines are the rest of what applies, which
 	// its drawer lists. A row nothing applies to is to do, its Context saying only that.
@@ -239,12 +266,23 @@ type Row struct {
 	Sessions []SessionContext `json:"sessions"`
 	Pulls    []PullContext    `json:"pulls"`
 
+	// Batch is what the batch the row follows, the one still under way of those that took on
+	// any of its alerts (RowBatch), did of the units among them: how many it ticked done, and
+	// those it gave back, to do again, with why; nil while no batch took any on.
+	Batch *RowBatch `json:"batch"`
+
 	// Blast is a row no alert of GitHub's is behind, which the clones alone raise on a Go
 	// advisory's card: a repository with no open alert of it whose clone requires its
 	// package at a version it covers, its key for a fix's launch and each go.mod that does;
 	// nil for a row of GitHub's alerts. With an alert of it GitHub closed there, the row is
 	// RowBehind; otherwise its state is what is happening about it, to do when nothing is.
 	Blast *Blast `json:"blast"`
+
+	// Raised is, on a row of alerts of a Go package's card, what the repository's clone alone
+	// raises of the package's other advisories there (as Blast says it: its key, for a fix
+	// that bumps that far, the advisories, and each go.mod), never counted as alerts; nil for
+	// none.
+	Raised *Blast `json:"raised"`
 }
 
 // Alert is one alert on one repository. The fields of the other kinds are empty.
@@ -265,9 +303,10 @@ type Alert struct {
 	SnoozedUntil string `json:"snoozedUntil"`
 	DismissedAt  string `json:"dismissedAt"`
 
-	// A Dependabot alert's manifest, what it requires, whether that is a runtime or a
-	// development dependency, and what Dependabot did about it: its pull request, or why it
-	// couldn't open one.
+	// A Dependabot alert's advisory (its GHSA ID, one of its package card's advisories),
+	// its manifest, what it requires, whether that is a runtime or a development dependency,
+	// and what Dependabot did about it: its pull request, or why it couldn't open one.
+	GHSA            string           `json:"ghsa"`
 	ManifestPath    string           `json:"manifestPath"`
 	Requirements    string           `json:"requirements"`
 	Scope           Scope            `json:"scope"`
@@ -353,13 +392,17 @@ func (s *Service) CardsIfChanged(ctx context.Context, version string) (CardsRead
 		return CardsRead{}, err
 	}
 
-	if version != "" && version == b.view.Version {
-		return CardsRead{Version: version}, nil
+	return readOf(b.view, version), nil
+}
+
+// readOf is a read of view for a window that holds version: its version alone while it is
+// version, else the view too.
+func readOf(view View, version string) CardsRead {
+	if version != "" && version == view.Version {
+		return CardsRead{Version: version}
 	}
 
-	view := b.view
-
-	return CardsRead{Version: view.Version, View: &view}, nil
+	return CardsRead{Version: view.Version, View: &view}
 }
 
 // shownAlert is an open alert of a repository the sweep reads, decoded.
@@ -382,8 +425,7 @@ type alertKeys struct {
 // keyed is a with its keys worked out, as a decode keeps them.
 func (a shownAlert) keyed() shownAlert {
 	a.keys = alertKeys{
-		repo: a.repo.Key(), alert: alertKey(a.kind, a.repo, a.row.number),
-		card: cardKey(a.kind, a.row.group, a.repo, a.row.number),
+		repo: a.repo.Key(), alert: alertKey(a.kind, a.repo, a.row.number), card: a.row.cardKey(a.kind, a.repo),
 	}
 
 	return a
@@ -404,7 +446,7 @@ func (a shownAlert) cardKey() string {
 		return a.keys.card
 	}
 
-	return cardKey(a.kind, a.row.group, a.repo, a.row.number)
+	return a.row.cardKey(a.kind, a.repo)
 }
 
 // repoKey is the key of the alert's repository (repo.Name.Key).
@@ -440,14 +482,31 @@ func alertKey(kind Kind, r repo.Name, number int) string {
 	return string(kind) + ":" + r.Key() + "#" + strconv.Itoa(number)
 }
 
-// cardKey is the key of the card an alert of kind in group is on: kind:group, or, for a
-// secret, whose card is the alert itself, the alert's key.
-func cardKey(kind Kind, group string, r repo.Name, number int) string {
+// cardKey is the key of the card an alert of kind in group is on, of package pkg of
+// ecosystem for a Dependabot alert: kind:<its card's group> (cardGroup), or, for a secret,
+// whose card is the alert itself, the alert's key.
+func cardKey(kind Kind, group, ecosystem, pkg string, r repo.Name, number int) string {
 	if kind == KindSecretScanning {
 		return alertKey(kind, r, number)
 	}
 
-	return string(kind) + ":" + group
+	return string(kind) + ":" + cardGroup(kind, group, ecosystem, pkg)
+}
+
+// cardGroup is the group of the card of an alert of kind in group, of package pkg of
+// ecosystem for a Dependabot alert: a Dependabot alert's package (packageGroup, its
+// advisory in the package's place when it names none), and any other's own group.
+func cardGroup(kind Kind, group, ecosystem, pkg string) string {
+	if kind == KindDependabot {
+		return packageGroup(ecosystem, cmp.Or(pkg, group))
+	}
+
+	return group
+}
+
+// cardKey is the key of the card the alert row, of kind on r, is on.
+func (r alertRow) cardKey(kind Kind, on repo.Name) string {
+	return cardKey(kind, r.group, r.fields.Ecosystem, r.fields.Package, on, r.number)
 }
 
 // counts is how many open alerts the repositories the sweep reads have, how many cards
@@ -549,10 +608,13 @@ type placing struct {
 	// facts are what the rows read of what is already happening about their alerts.
 	facts *rowFacts
 
-	// radii are the Go advisories' blast radius, by card key: the rows the clones alone
-	// raise, which join their card in the place radiusAt says (radiusPlaces).
-	radii    map[string]cardRadius
-	radiusAt map[string]place
+	// radii are the Go advisories' blast radius, by advisory: the rows the clones alone
+	// raise, which join their package's card (cardRadius.card) in the place radiusAt says,
+	// by the card's key (radiusPlaces). radiusCards are radii by the key of the card each
+	// joins, in the order of their advisories (radiiByCard), which placeCards works out.
+	radii       map[string]cardRadius
+	radiusAt    map[string]place
+	radiusCards map[string][]cardRadius
 
 	// generic is the Generic secrets switch, which decides whether the generic secrets'
 	// list is one a row says only admins see.
@@ -564,6 +626,15 @@ type placing struct {
 	// repos is what each repository's rows share, by its key, worked out once for the
 	// first of them (placeCards sets it; nil works it out for each row).
 	repos map[string]repoFacts
+
+	// units takes the fix units each card's row makes as it is built (rowUnits), shared by every
+	// copy of the placing; nil takes none (placeAll sets it).
+	units *unitSink
+
+	// repoLens builds the view of the repository lens: its units kept for the repositories'
+	// cards, and the cards by fix lean, as the menu bar and a card's Refresh read them alone:
+	// their rows hold no alert one by one, no session, and no pull request.
+	repoLens bool
 }
 
 // repoFacts is what every row of one repository says alike: whether it is pinned, and the
@@ -658,6 +729,26 @@ func (p placing) placeOf(a shownAlert) place {
 // blast radius joining its card in one of them (radiusPlace), but those of a repository set
 // aside whole, which raise nothing. It stops with ctx's error once ctx ends.
 func placeCards(ctx context.Context, alerts []shownAlert, p placing) (View, counts, error) {
+	pl, err := placeAll(ctx, alerts, p)
+
+	return pl.view, pl.n, err
+}
+
+// placed is what placeAll places: the view by fix (its lists, its badge, and its mark), its
+// counts, where the open alerts stand (Posture), each place's fix units by repository in the
+// repository lens (rowUnits), and the placing that placed them.
+type placed struct {
+	view    View
+	n       counts
+	posture Posture
+	units   [3]map[string][]*placedUnit
+	p       placing
+}
+
+// placeAll is placeCards' view and counts, with each place's alerts grouped into fix units
+// too, as each card's row is built, the row counting its own (Row.Units). It stops with ctx's
+// error once ctx ends.
+func placeAll(ctx context.Context, alerts []shownAlert, p placing) (placed, error) {
 	byPlace := [3]map[string][]shownAlert{{}, {}, {}}
 	cards := map[string]bool{}
 
@@ -670,28 +761,34 @@ func placeCards(ctx context.Context, alerts []shownAlert, p placing) (View, coun
 
 	p.repos = map[string]repoFacts{}
 	p.radii = p.withoutReposSetAside(p.radii)
+	p.radiusCards = radiiByCard(p.radii)
 	p.radiusAt = radiusPlaces(byPlace, p)
-	out := View{}
-	lists := [3]*[]Card{&out.Open, &out.Snoozed, &out.Dismissed}
+	p.units = newUnitSink(byPlace, p.repoLens)
+	out := placed{p: p}
+	lists := [3]*[]Card{&out.view.Open, &out.view.Snoozed, &out.view.Dismissed}
 
 	for i, groups := range byPlace {
-		placed, err := placedCards(ctx, groups, place(i), p)
+		cardsAt, err := placedCards(ctx, groups, place(i), p)
 		if err != nil {
-			return View{}, counts{}, err
+			return placed{}, err
 		}
 
-		*lists[i] = placed
+		*lists[i] = cardsAt
 	}
 
-	out.Badge = len(out.Open)
+	out.units = p.units.units
+	out.view.Badge = len(out.view.Open)
+	out.posture = postureOf(p.units.tally, len(out.view.Open))
 
-	for _, c := range out.Open {
+	for _, c := range out.view.Open {
 		if c.Asks {
-			out.Asking++
+			out.view.Asking++
 		}
 	}
 
-	return out, counts{open: len(alerts), cards: len(cards), badge: out.Badge}, nil
+	out.n = counts{open: len(alerts), cards: len(cards), badge: out.view.Badge}
+
+	return out, nil
 }
 
 // placedCards builds the cards of groups, each card's alerts by its key, in the place at,
@@ -712,18 +809,47 @@ func placedCards(ctx context.Context, groups map[string][]shownAlert, at place, 
 	return out, nil
 }
 
-// buildCard builds the card key from its alerts in the place at, one row per repository:
-// the card's own triage times only where that triage puts it.
-func buildCard(key string, alerts []shownAlert, at place, p placing) Card {
+// buildCard builds the card key from its alerts in the place at, one row per repository,
+// with the clone rows of joined (its advisories' blast radii that join it there): a
+// repository with alerts of it holds those its clone raises too (Row.Raised), and one with
+// none a row of its own (buildRadiusRow); the card's own triage times only where that
+// triage puts it.
+func buildCard(key string, alerts []shownAlert, joined []cardRadius, at place, p placing) Card {
 	byRepo := map[string][]shownAlert{}
 	for _, a := range alerts {
 		byRepo[a.repoKey()] = append(byRepo[a.repoKey()], a)
 	}
 
-	newest := alerts[0]
-	card := Card{Key: key, Kind: newest.kind, Group: newest.row.group, Rows: make([]Row, 0, len(byRepo))}
-	first := alerts[0].firstSeenAt
-	devOnly := newest.kind == KindDependabot
+	newest, first, devOnly := spanOf(alerts)
+	card := Card{Key: key, Kind: newest.kind, Rows: cardRows(key, byRepo, radiusPartsByRepo(joined), at, p)}
+
+	card.Severity = card.Rows[0].Severity
+	card.Repos, card.Alerts = len(card.Rows), len(alerts)
+	card.States = stateCounts(card.Rows)
+	card.ToDo = asking(card.Rows)
+	card.Asks = slices.ContainsFunc(card.Rows, Row.Counts)
+	card.NewestAt, card.FirstSeenAt = clock.Format(newest.newestAt()), clock.Format(first)
+	card.DevelopmentOnly = devOnly
+	describeCard(&card, alerts, newest)
+	withRadiusAdvisories(card.Package, joined, card.Rows)
+	sumWork(&card)
+
+	if len(joined) > 0 {
+		card.Blast = mergedBlast(joined)
+	}
+
+	if t, ok := activeTriage(p.triage, TargetCard, key, p.now); ok && t.place() == at {
+		card.SnoozedUntil, card.DismissedAt = t.times()
+	}
+
+	return card
+}
+
+// spanOf is, of a card's alerts, the newest, the first time any was seen, and whether every
+// one is on a development dependency alone (Dependabot's alone can be).
+func spanOf(alerts []shownAlert) (newest shownAlert, first time.Time, devOnly bool) {
+	newest, first = alerts[0], alerts[0].firstSeenAt
+	devOnly = newest.kind == KindDependabot
 
 	for _, a := range alerts {
 		if a.newestAt().After(newest.newestAt()) {
@@ -737,62 +863,48 @@ func buildCard(key string, alerts []shownAlert, at place, p placing) Card {
 		devOnly = devOnly && a.row.fields.Scope == ScopeDevelopment
 	}
 
-	for _, in := range byRepo {
-		card.Rows = append(card.Rows, buildRow(in, at, p))
-	}
-
-	slices.SortFunc(card.Rows, compareRows)
-
-	card.Severity = card.Rows[0].Severity
-	card.Repos, card.Alerts = len(card.Rows), len(alerts)
-	card.States = stateCounts(card.Rows)
-	card.ToDo = asking(card.Rows)
-	card.Asks = slices.ContainsFunc(card.Rows, Row.Counts)
-	card.NewestAt, card.FirstSeenAt = clock.Format(newest.newestAt()), clock.Format(first)
-	card.DevelopmentOnly = devOnly
-	describeCard(&card, newest.row.fields)
-	sumWork(&card)
-
-	if t, ok := activeTriage(p.triage, TargetCard, key, p.now); ok && t.place() == at {
-		card.SnoozedUntil, card.DismissedAt = t.times()
-	}
-
-	return card
+	return newest, first, devOnly
 }
 
-// placedCard is buildCard's card key in the place at, with its blast radius's rows when
-// they join it there (radiusAt).
+// cardRows are the rows of the card key in the place at, in their order: one per repository
+// of byRepo, its alerts, with what its clone raises of clones, the clone rows by repository;
+// and one of its own for each repository of clones with no alert of it there.
+func cardRows(key string, byRepo map[string][]shownAlert, clones map[string][]unitRadius, at place, p placing) []Row {
+	rows := make([]Row, 0, len(byRepo)+len(clones))
+
+	for repoKey, in := range byRepo {
+		rows = append(rows, buildRow(in, clones[repoKey], at, p))
+	}
+
+	for repoKey, parts := range clones {
+		if _, ok := byRepo[repoKey]; !ok {
+			rows = append(rows, buildRadiusRow(key, parts, at, p))
+		}
+	}
+
+	slices.SortFunc(rows, compareRows)
+
+	return rows
+}
+
+// placedCard is buildCard's card key in the place at, with the rows of its advisories'
+// blast radii that join it there (joining).
 func placedCard(key string, alerts []shownAlert, at place, p placing) Card {
-	card := buildCard(key, alerts, at, p)
-
-	if joins, ok := p.radiusAt[key]; ok && joins == at {
-		withRadius(&card, p.radii[key], at, p)
-	}
-
-	return card
+	return buildCard(key, alerts, p.joining(key, at), at, p)
 }
 
-// withRadius adds to card, in the place at, the rows of its blast radius c, and what c
-// says of the clones checked, recounting the card's rows.
-func withRadius(card *Card, c cardRadius, at place, p placing) {
-	for _, r := range c.rows {
-		card.Rows = append(card.Rows, buildRadiusRow(card.Key, c, r, at, p))
+// joining are the views of the blast radii of the card key's advisories (radiiByCard)
+// whose rows join it in the place at (radiusPlaces).
+func (p placing) joining(key string, at place) []cardRadius {
+	var out []cardRadius
+
+	for _, c := range p.radiusCards[key] {
+		if got, ok := p.radiusAt[radiusAt(key, c.group)]; ok && got == at {
+			out = append(out, c)
+		}
 	}
 
-	card.Blast = cardBlastOf(c)
-
-	if len(c.rows) == 0 {
-		return
-	}
-
-	slices.SortFunc(card.Rows, compareRows)
-
-	card.Severity = card.Rows[0].Severity
-	card.Repos = len(card.Rows)
-	card.States = stateCounts(card.Rows)
-	card.ToDo = asking(card.Rows)
-	card.Asks = slices.ContainsFunc(card.Rows, Row.Counts)
-	sumWork(card)
+	return out
 }
 
 // asking is how many of rows still ask something of the user (RowState.Asks).
@@ -808,36 +920,60 @@ func asking(rows []Row) int {
 	return n
 }
 
-// describeCard sets the card's title and its kind's part, from f, its newest alert's
-// fields.
-func describeCard(card *Card, f fields) {
+// describeCard sets the card's group, its title, and its kind's part, from alerts, its
+// alerts, and newest, the newest of them: a Dependabot card's package, every advisory of it,
+// and its bump (packageOf), titled by the package; a rule or a secret as newest says it.
+func describeCard(card *Card, alerts []shownAlert, newest shownAlert) {
+	f := newest.row.fields
+	card.Group = cardGroup(card.Kind, newest.row.group, f.Ecosystem, f.Package)
+
 	switch card.Kind {
 	case KindDependabot:
-		card.Title = f.Summary
-		card.Advisory = &Advisory{
-			GHSA: card.Group, CVEs: nonNil(f.CVEs), Summary: f.Summary, URL: f.AdvisoryURL, Package: f.Package,
-			Ecosystem: f.Ecosystem, VulnerableRange: f.VulnerableRange, PatchedVersion: f.PatchedVersion,
-		}
+		card.Package = packageOf(alerts, newest)
+		card.Title = card.Package.Name
 	case KindCodeScanning:
 		card.Title = cmp.Or(f.RuleName, f.RuleDescription, f.RuleID)
-		card.Rule = &Rule{Tool: f.Tool, ID: f.RuleID, Name: f.RuleName, Description: f.RuleDescription}
+		_, card.Rule, _ = describeAlert(card.Kind, newest.row.group, f)
 	case KindSecretScanning:
 		card.Title = cmp.Or(f.SecretTypeName, f.SecretType, "Secret")
-		card.Secret = &Secret{
-			Type: f.SecretType, TypeName: f.SecretTypeName, Generic: isGeneric(f.SecretType),
-			Provider: secretProvider(f.SecretType),
-		}
+		_, _, card.Secret = describeAlert(card.Kind, newest.row.group, f)
 	}
 }
 
-// buildRow builds one repository's row from its alerts on a card, in the place at: what is
-// happening about them there sets its state.
-func buildRow(alerts []shownAlert, at place, p placing) Row {
+// describeAlert is one alert's part, of kind in group, from f, its fields: a Dependabot
+// alert's advisory, a code scanning alert's rule, or a secret's type, the others nil.
+func describeAlert(kind Kind, group string, f fields) (*Advisory, *Rule, *Secret) {
+	switch kind {
+	case KindDependabot:
+		return &Advisory{
+			GHSA: group, CVEs: nonNil(f.CVEs), Summary: f.Summary, URL: f.AdvisoryURL, Package: f.Package,
+			Ecosystem: f.Ecosystem, VulnerableRange: f.VulnerableRange, PatchedVersion: f.PatchedVersion,
+		}, nil, nil
+	case KindCodeScanning:
+		return nil, &Rule{Tool: f.Tool, ID: f.RuleID, Name: f.RuleName, Description: f.RuleDescription}, nil
+	case KindSecretScanning:
+		return nil, nil, &Secret{
+			Type: f.SecretType, TypeName: f.SecretTypeName, Generic: isGeneric(f.SecretType),
+			Provider: secretProvider(f.SecretType),
+		}
+	default:
+		return nil, nil, nil
+	}
+}
+
+// buildRow builds one repository's row from its alerts on a card, and clones, the rows its
+// clone alone raises of the card's other advisories there (none behind GitHub's closed
+// alert, which fetching the clone clears), in the place at: what is happening about them
+// there sets its state, each weighed on its own, so a pull request or a fix that covers only
+// some of them leaves the row to do, beside it among its lines (weigh). Those its clone
+// raises are named apart (Raised), never counted as alerts, and its severity is the worst of
+// both.
+func buildRow(alerts []shownAlert, clones []unitRadius, at place, p placing) Row {
 	first := alerts[0]
 	key := first.repoKey()
 	shared := p.repoOf(first.repo, key)
 	row := Row{
-		Owner: first.repo.Owner, Name: first.repo.Repo, RepoKey: key, Alerts: make([]Alert, 0, len(alerts)),
+		Owner: first.repo.Owner, Name: first.repo.Repo, RepoKey: key, Alerts: []Alert{},
 		Read: ReadUnread, Pinned: shared.pinned, AdminOnly: shared.adminOnly,
 		Sessions: []SessionContext{}, Pulls: []PullContext{},
 	}
@@ -855,21 +991,12 @@ func buildRow(alerts []shownAlert, at place, p placing) Row {
 		row.Dir, row.DisplayDir = dir.Path, dir.Display
 	}
 
-	newest := first.newestAt()
-
-	for _, a := range alerts {
-		row.Alerts = append(row.Alerts, buildAlert(a, p))
-		newest = later(newest, a.newestAt())
-	}
-
-	slices.SortFunc(row.Alerts, func(a, b Alert) int {
-		return cmp.Or(cmp.Compare(a.Severity.rank(), b.Severity.rank()), cmp.Compare(a.Number, b.Number))
-	})
-
-	row.Severity, row.NewestAt = row.Alerts[0].Severity, clock.Format(newest)
+	p.rowAlerts(&row, alerts)
 	row.DevelopmentOnly = first.kind == KindDependabot && !slices.ContainsFunc(alerts, func(a shownAlert) bool {
 		return a.row.fields.Scope != ScopeDevelopment
 	})
+
+	clones = raise(&row, clones)
 
 	facts := p.facts
 	if facts == nil {
@@ -878,22 +1005,109 @@ func buildRow(alerts []shownAlert, at place, p placing) Row {
 
 	slices.SortFunc(alerts, func(a, b shownAlert) int { return cmp.Compare(a.row.number, b.row.number) })
 
-	pulls := facts.relatedPulls(alerts)
-	stateRow(&row, facts.rowContexts(alerts, pulls, at, p), p.now)
-	facts.setWork(&row, alerts, pulls)
+	w := p.weigh(first.kind, alerts, clones)
+	row.Units = p.rowUnits(at, key, alerts, clones, w)
+	lead := p.claimedLead(w.lead(triageContexts(alerts, at, p)), key, unitMembers{alerts: alerts, radii: clones}, row.Units)
+	stateRow(&row, lead, p.now)
 
-	for _, pull := range pulls {
-		facts.relate(first.repo, pull, first.cardKey())
+	if !p.repoLens {
+		facts.setWork(&row, w.all, w.pulls)
 	}
 
 	return row
 }
 
-// Counts reports whether r counts toward the badge's mark (View.Asking) and the menu bar:
-// it still asks something of the user (RowState.Asks), and its alerts are neither low nor
-// only on development dependencies.
+// rowAlerts sets on row its alerts (worst first, then by number), its worst severity, and when
+// the newest was raised; in the repository lens (repoLens), its severity and time alone, its
+// alerts listed by no card the window reads.
+func (p placing) rowAlerts(row *Row, alerts []shownAlert) {
+	newest, worst := alerts[0].newestAt(), alerts[0].row.severity
+
+	if !p.repoLens {
+		row.Alerts = make([]Alert, 0, len(alerts))
+	}
+
+	for i := range alerts {
+		a := &alerts[i]
+		newest = later(newest, a.newestAt())
+
+		if a.row.severity.rank() < worst.rank() {
+			worst = a.row.severity
+		}
+
+		if !p.repoLens {
+			row.Alerts = append(row.Alerts, buildAlert(*a, p))
+		}
+	}
+
+	slices.SortFunc(row.Alerts, func(a, b Alert) int {
+		return cmp.Or(cmp.Compare(a.Severity.rank(), b.Severity.rank()), cmp.Compare(a.Number, b.Number))
+	})
+
+	row.Severity, row.NewestAt = worst, clock.Format(newest)
+}
+
+// raise names on row what clones, the clone rows of its repository, raise beside its alerts
+// (Row.Raised), its severity the worst of both, and returns those it names: none behind
+// GitHub's closed alert, which fetching the clone clears.
+func raise(row *Row, clones []unitRadius) []unitRadius {
+	behind := func(r unitRadius) bool { return r.row.behind }
+	if slices.ContainsFunc(clones, behind) {
+		clones = slices.DeleteFunc(slices.Clone(clones), behind)
+	}
+
+	if len(clones) == 0 {
+		return clones
+	}
+
+	row.Raised = blastOf(clones)
+
+	for _, r := range clones {
+		if r.c.severity.rank() < row.Severity.rank() {
+			row.Severity = r.c.severity
+		}
+	}
+
+	return clones
+}
+
+// Counts reports whether r counts toward the badge's mark (View.Asking) and the menu bar: one
+// of its fix units does (marks), so a unit being fixed never marks it for another one that is
+// low or only on development dependencies.
 func (r Row) Counts() bool {
-	return r.State.Asks() && r.Severity != SeverityLow && !r.DevelopmentOnly
+	return slices.ContainsFunc(r.Units, RowUnit.marks)
+}
+
+// RowUnit is one fix unit of a card's row (Unit), as the posture counts it: its alerts by
+// severity, the worst of them and of its clone rows, what is already happening about it
+// (its state), whether each of its alerts is on a development dependency alone, and the
+// numbers of the pull requests open about it (never nil). Alerts are which of the row's alerts
+// it clears, by number, and Clones the advisories of the rows the clones raise that join it,
+// A to Z, both never nil: the window narrows a row to the units a filter keeps by them, as the
+// repository lens keeps those units, the row listing the alerts themselves. OldestCriticalAt
+// is when its oldest critical alert was raised, "" for none (Unit.OldestCriticalAt).
+// ClaimedBy, DoneIn, ReleasedBy, and Reason are what a batch did of it, as on its Unit: the
+// task of the batch that claims it in force, of the one whose session did it (the unit reads
+// that batch's Fixing until it resolves), or of the one that gave it back (to do again), and
+// why; "" for none. So a row of units two batches hold says which holds which.
+type RowUnit struct {
+	Counts           SeverityCounts `json:"counts"`
+	Severity         Severity       `json:"severity"`
+	State            RowState       `json:"state"`
+	Dev              bool           `json:"dev"`
+	Pulls            []int          `json:"pulls"`
+	Alerts           []int          `json:"alerts"`
+	Clones           []string       `json:"clones"`
+	OldestCriticalAt string         `json:"oldestCriticalAt"`
+	ClaimedBy        string         `json:"claimedBy"`
+	DoneIn           string         `json:"doneIn"`
+	ReleasedBy       string         `json:"releasedBy"`
+	Reason           string         `json:"reason"`
+}
+
+// marks reports whether u counts toward the badge's mark (marks).
+func (u RowUnit) marks() bool {
+	return marks(u.State, u.Severity, u.Dev)
 }
 
 // buildAlert converts one alert for the window.
@@ -908,6 +1122,10 @@ func buildAlert(a shownAlert, p placing) Alert {
 		Ref: f.Ref, Message: f.Message, Location: f.Location,
 		MoreLocations: f.MoreLocations, Validity: f.Validity, PubliclyLeaked: f.PubliclyLeaked, MultiRepo: f.MultiRepo,
 		PushProtectionBypassed: f.PushProtectionBypassed,
+	}
+
+	if a.kind == KindDependabot {
+		out.GHSA = a.row.group
 	}
 
 	if t, ok := activeTriage(p.triage, TargetAlert, out.Key, p.now); ok {

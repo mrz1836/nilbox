@@ -29,11 +29,13 @@ type Shown struct {
 	Dismissed []Section `json:"dismissed"`
 }
 
-// Section is a run of cards under one heading, in order.
+// Section is a run of cards under one heading, in order: cards by fix (Cards) in the fix
+// lens, and repositories' cards (Repos) in the repository lens, the other list empty.
 type Section struct {
 	// Heading is the repository its cards are on ("owner/name") in the Repo order, or the
 	// owner they belong to in the Org order; "" for none: the leaked secrets, first in every
-	// order, and every card of the Level and Recent orders.
+	// order of the fix lens, and every card of the Level and Recent orders, and of the
+	// repository lens's A to Z order.
 	Heading string `json:"heading"`
 
 	// Pinned reports a repository heading's repository pinned, by its own rule or its
@@ -50,10 +52,12 @@ type Section struct {
 	SnoozedUntil string `json:"snoozedUntil"`
 	DismissedAt  string `json:"dismissedAt"`
 
-	// Cards are its cards. In the Repo and Org orders each is a card's row for one
+	// Cards are its cards by fix. In the Repo and Org orders each is a card's row for one
 	// repository alone (Rows holds that one row), with the card's key, title, and part, and
 	// its counts, severity, and times that row's; a leaked secret's card has one row anyway.
-	Cards []Card `json:"cards"`
+	// Repos are its repositories' cards (repocards.go). Neither is ever nil.
+	Cards []Card     `json:"cards"`
+	Repos []RepoCard `json:"repos"`
 }
 
 // emptyShown is Shown with every list empty.
@@ -80,7 +84,7 @@ func sections(cards []Card, order SortOrder) []Section {
 
 	secrets, rest := splitSecrets(cards)
 	if len(secrets) > 0 {
-		out = append(out, Section{Cards: secrets})
+		out = append(out, Section{Cards: secrets, Repos: []RepoCard{}})
 	}
 
 	switch order {
@@ -92,7 +96,7 @@ func sections(cards []Card, order SortOrder) []Section {
 	}
 
 	if len(rest) > 0 {
-		out = append(out, Section{Cards: rest})
+		out = append(out, Section{Cards: rest, Repos: []RepoCard{}})
 	}
 
 	return out
@@ -175,7 +179,7 @@ func byRepo(cards []Card) []Section {
 
 	for _, r := range repos {
 		out = append(out, Section{
-			Heading: r.owner + "/" + r.name, Pinned: r.pinned, Repo: r.key(), Cards: r.cards,
+			Heading: r.owner + "/" + r.name, Pinned: r.pinned, Repo: r.key(), Cards: r.cards, Repos: []RepoCard{},
 			SnoozedUntil: r.snoozedUntil, DismissedAt: r.dismissedAt,
 		})
 	}
@@ -206,7 +210,7 @@ func byOrg(cards []Card) []Section {
 			continue
 		}
 
-		out = append(out, Section{Heading: r.owner, Cards: slices.Clone(r.cards)})
+		out = append(out, Section{Heading: r.owner, Cards: slices.Clone(r.cards), Repos: []RepoCard{}})
 	}
 
 	return out
@@ -214,11 +218,13 @@ func byOrg(cards []Card) []Section {
 
 // narrowCard is c as one repository's row alone shows it: the card's key, kind, group,
 // title, part, and triage, with row as its one row, and its severity, counts, and times
-// that row's; what the card says of the clones checked for its blast radius stays on the
-// card the Level and Recent orders show.
+// that row's, a package's advisories and bump only the row's (narrowPackage); what the
+// card says of the clones checked for its blast radius stays on the card the Level and
+// Recent orders show.
 func narrowCard(c Card, row Row) Card {
 	out := c
 	out.Rows, out.Blast = []Row{row}, nil
+	out.Package = narrowPackage(c.Package, row)
 	out.Repos, out.Alerts = 1, len(row.Alerts)
 	out.Severity, out.NewestAt = row.Severity, row.NewestAt
 	out.DevelopmentOnly = c.Kind == KindDependabot && row.DevelopmentOnly
@@ -251,14 +257,38 @@ func firstSeen(alerts []Alert) string {
 	return first
 }
 
-// keptOrder reads the tab's order as kept, the value as stored: "" when none is.
-func (s *Service) keptOrder(ctx context.Context) (string, error) {
-	value, _, err := s.prefs.Get(ctx, KeySortOrder)
+// viewPrefs are the tab's own choices a view is built in, each the value as kept, "" when
+// none is: the order (KeySortOrder) and the lens (KeyLens). Both are part of the view's key.
+type viewPrefs struct {
+	Order string
+	Lens  string
+}
+
+// keptView reads the tab's order and lens as kept.
+func (s *Service) keptView(ctx context.Context) (viewPrefs, error) {
+	order, _, err := s.prefs.Get(ctx, KeySortOrder)
 	if err != nil {
-		return "", fmt.Errorf("read the Security tab's order: %w", err)
+		return viewPrefs{}, fmt.Errorf("read the Security tab's order: %w", err)
 	}
 
-	return value, nil
+	lens, _, err := s.prefs.Get(ctx, KeyLens)
+	if err != nil {
+		return viewPrefs{}, fmt.Errorf("read the Security tab's lens: %w", err)
+	}
+
+	return viewPrefs{Order: order, Lens: lens}, nil
+}
+
+// keptViewOrNone is the tab's order and lens as kept, for a view with nothing to show (the
+// switch off): none, so the defaults, when they can't be read, which is logged, since the
+// empty view still reads.
+func (s *Service) keptViewOrNone(ctx context.Context) viewPrefs {
+	prefs, err := s.keptView(ctx)
+	if err != nil {
+		s.logger.WarnContext(ctx, "could not read the Security tab's order and lens", "error", err)
+	}
+
+	return prefs
 }
 
 // orderOf is the tab's order kept as value: Level when none is kept, or one this build
@@ -283,21 +313,7 @@ func (s *Service) SetSortOrder(ctx context.Context, order SortOrder) (View, erro
 			fmt.Errorf("%w: %q", ErrUnknownOrder, order))
 	}
 
-	err := store.InTx(ctx, s.prefsDB, func(tx *sql.Tx) error {
-		p := s.prefs.WithTx(tx)
-
-		if err := p.Set(ctx, KeySortOrder, string(order)); err != nil {
-			return err
-		}
-
-		stored, _, err := p.Get(ctx, KeySortOrder)
-		if err == nil && SortOrder(stored) != order {
-			err = fmt.Errorf("%w: kept %q", ErrUnknownOrder, stored)
-		}
-
-		return err
-	})
-	if err != nil {
+	if err := s.keepChoice(ctx, KeySortOrder, string(order), ErrUnknownOrder); err != nil {
 		return View{}, fmt.Errorf("keep the Security tab's order: %w", err)
 	}
 
@@ -305,4 +321,23 @@ func (s *Service) SetSortOrder(ctx context.Context, order SortOrder) (View, erro
 	b, err := s.built(ctx)
 
 	return b.view, err
+}
+
+// keepChoice writes value under key, one of the tab's own choices, and reads it back in one
+// transaction on the Config's own pool, failing with unknown when it reads back otherwise.
+func (s *Service) keepChoice(ctx context.Context, key, value string, unknown error) error {
+	return store.InTx(ctx, s.prefsDB, func(tx *sql.Tx) error {
+		p := s.prefs.WithTx(tx)
+
+		if err := p.Set(ctx, key, value); err != nil {
+			return err
+		}
+
+		stored, _, err := p.Get(ctx, key)
+		if err == nil && stored != value {
+			err = fmt.Errorf("%w: kept %q", unknown, stored)
+		}
+
+		return err
+	})
 }

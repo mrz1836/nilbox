@@ -51,6 +51,18 @@ the GitHub writes share one spelling of each marker, each an HTML comment GitHub
   lines of their own (`decodeAmendments`); `Amended` reports some, and
   `Writes` a list the app writes a section for, one with an issue to fix (`ToFix`) or a line to
   add. `List.Text` writes the list as markdown without its marker, for a person to paste.
+- `Inert` makes text the app writes into a list it hands an agent (a batch's checklist names a
+  repository's packages, rules, and files) read as nothing of the list's own: no marker nor HTML
+  comment's delimiter, "for the author" quoted so no dash before it leaves an issue for the
+  author, and a box or a unit's tag (`[x]`, `[U3]`) written in parentheses.
+- `UnitTag` writes a batch's checklist's tag for its line n (`[U3]`), and `Item.Unit` reads it
+  back from the start of an issue's text (either case, bold or in backticks too), 0 for none,
+  which `Inert` writes in parentheses in either case; `ParseBatch` reads a batch's list by those
+  tags, under the last marker, through headings and notes between its lines, a tag's last line
+  winning, so the Security tab's follower tells which unit each line is ([following a
+  batch](secalerts/claims.md#following-a-batch)); `Parse` still ends a fix pass's list at the
+  first other line, as its amendments and summary below need. `Item.Why` is what the agent
+  wrote after "— for the author:" on a line it left, `""` for one ticked or left without one.
 - `Clean` makes an issue's text safe for a description: cut first, so no cut opens a code span; no
   marker and no comment, even inside a code span, removed until nothing more goes, so no removal
   can join the text around it into one; outside code spans, tags removed the same way and every

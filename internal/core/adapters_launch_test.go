@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -152,11 +153,17 @@ func (m taskMaker) EnsureWorktree(_ context.Context, req launcher.WorktreeReques
 	return wt, os.MkdirAll(wt.Path, 0o700)
 }
 
-// task is the task worktree req asks for.
+// task is the task worktree req asks for: under its base, or, as the worktree maker names
+// one, the first of <base>-2, <base>-3, and on that req.Taken doesn't name.
 func (m taskMaker) task(req launcher.WorktreeRequest) launcher.Worktree {
+	name := req.Task
+	for n := 2; slices.Contains(req.Taken, name); n++ {
+		name = req.Task + "-" + strconv.Itoa(n)
+	}
+
 	return launcher.Worktree{
-		Path: filepath.Join(m.root, req.Task), Branch: "worktree-" + req.Task, Action: launcher.WorktreeCreate,
-		Base: "origin/main", Task: req.Task, DefaultBranch: "main",
+		Path: filepath.Join(m.root, name), Branch: "worktree-" + name, Action: launcher.WorktreeCreate,
+		Base: "origin/main", Task: name, DefaultBranch: "main",
 	}
 }
 

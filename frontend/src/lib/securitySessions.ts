@@ -8,6 +8,7 @@ import type {
   AgentSession,
   SecurityCard,
   SecurityContext,
+  SecurityRepoCard,
   SecurityRow,
   SecuritySession,
   SessionState,
@@ -127,9 +128,9 @@ export function cardSessions(card: SecurityCard, known: SessionsById): AgentSess
   return sessionsFor([...card.sessions, ...card.rows.flatMap(contextsOf)], known)
 }
 
-// keptSessions holds, by card, the sessions cardSessionsById last gave it, which it gives
-// again while they hold the same data.
-const keptSessions = new WeakMap<SecurityCard, SessionsById>()
+// keptSessions holds, by card, the sessions cardSessionsById or repoSessionsById last gave
+// it, which it gives again while they hold the same data.
+const keptSessions = new WeakMap<object, SessionsById>()
 
 // cardSessionsById are the sessions of known that a card or its rows name, by ID: what the
 // card and its rows find theirs in (cardSessions, rowSessions), as they would in known. The
@@ -137,9 +138,21 @@ const keptSessions = new WeakMap<SecurityCard, SessionsById>()
 // list is read again, so a card whose sessions didn't change keeps its props and renders
 // nothing again; noSessionsById for a card that names none known.
 export function cardSessionsById(card: SecurityCard, known: SessionsById): SessionsById {
+  return namedSessions(card, [...card.sessions, ...card.rows.flatMap(contextsOf)], known)
+}
+
+// repoSessionsById are the sessions of known that a repository's card names (its fixes'
+// sessions, the batch it follows among them), by ID, kept as cardSessionsById keeps a card's.
+export function repoSessionsById(card: SecurityRepoCard, known: SessionsById): SessionsById {
+  return namedSessions(card, card.sessions, known)
+}
+
+// namedSessions are the sessions of known that contexts, card's, name, by ID: the map
+// card was last given while they hold the same data, else a new one, kept for it.
+function namedSessions(card: object, contexts: readonly SecuritySession[], known: SessionsById): SessionsById {
   const named = new Map<string, AgentSession>()
 
-  for (const ctx of [...card.sessions, ...card.rows.flatMap(contextsOf)]) {
+  for (const ctx of contexts) {
     const session = known.get(ctx.id)
 
     if (session !== undefined) {

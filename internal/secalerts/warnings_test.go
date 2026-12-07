@@ -132,12 +132,12 @@ func TestARowSaysItsSecretScanningIsForAdminsAlone(t *testing.T) {
 	r.gh.setREST(callSecret, exampleRepo(), notFound())
 	r.checkNow(t)
 
-	row := rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo())
+	row := rowOf(t, r.cards(t), netCard, exampleRepo())
 	assert.Equal(t, []List{ListSecretScanning}, row.AdminOnly,
 		"the generic secrets aren't read where secret scanning can't be")
 
 	r.settings.change(func(c *securityprefs.Config) { c.GenericSecrets = false })
-	row = rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo())
+	row = rowOf(t, r.cards(t), netCard, exampleRepo())
 	assert.Equal(t, []List{ListSecretScanning}, row.AdminOnly)
 }
 
@@ -196,7 +196,7 @@ func TestARowNamesWhereItsCloneIs(t *testing.T) {
 	r.gh.setGQL(exampleRepo(), answer)
 	r.checkNow(t)
 
-	row := rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo())
+	row := rowOf(t, r.cards(t), netCard, exampleRepo())
 	assert.True(t, row.Cloned)
 	assert.Equal(t, "/Users/example/projects/example-repo", row.Dir)
 	assert.Equal(t, "~/projects/example-repo", row.DisplayDir, "as the window shows a folder")

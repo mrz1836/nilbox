@@ -203,7 +203,8 @@ func (c *checker) checkField(at span, ident []string, dotIsData bool) {
 // emptyHere says why the variable name is empty wherever the prompt launches, or is "" when
 // it may be set: a pull-request-only variable in an issue-only prompt, an item-only one in a
 // prompt for repositories or for security alerts, a security alert's in any other prompt,
-// and, in a prompt for alerts, one that a kind of alert it covers doesn't have.
+// one alert's in a batch prompt (which uses .FixUnits), and, in a prompt for alerts, one that
+// a kind of alert it covers doesn't have.
 func (c *checker) emptyHere(name string) string {
 	v := c.known[name]
 
@@ -218,12 +219,28 @@ func (c *checker) emptyHere(name string) string {
 			name, appliesToOrAny(PurposeAgent, c.appliesTo).noun())
 	}
 
+	if why := c.batchEmpty(name, v); why != "" {
+		return why
+	}
+
 	if missing := c.alertsWithout(v); len(missing) > 0 {
 		return fmt.Sprintf(".%s is empty for %s: it's only set for %s.", name, alertKindsWords(missing),
 			alertKindsWords(v.AlertKinds))
 	}
 
 	return ""
+}
+
+// batchEmpty says why v, the variable name, is always empty in a batch prompt (one that uses
+// .FixUnits), whose launch sets no one alert's values: one alert's variable; "" for any
+// other variable, and in any other prompt.
+func (c *checker) batchEmpty(name string, v Variable) string {
+	if !c.batch || !v.AlertOnly || name == fixUnitsVar {
+		return ""
+	}
+
+	return fmt.Sprintf(".%s is always empty here: this prompt uses .%s, so it fixes many alerts at once, and no "+
+		"one alert's values are set.", name, fixUnitsVar)
 }
 
 // alertsWithout returns the kinds of alert the prompt covers that don't have the alert's

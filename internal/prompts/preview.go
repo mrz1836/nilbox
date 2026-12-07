@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/item"
+	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/textutil"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
@@ -136,7 +138,12 @@ func (s *Service) previewData(ctx context.Context, req CheckRequest, appliesTo A
 	}
 
 	if appliesTo == AppliesToAlert {
-		return s.alertPreviewData(ctx, req, kinds)
+		data, note, sample := s.alertPreviewData(ctx, req, kinds)
+		if UsesFixUnits(req.Input.Body) {
+			data = batchPreview(req, data)
+		}
+
+		return data, note, sample
 	}
 
 	sample := Sample(item.KindPR)
@@ -206,6 +213,46 @@ func (s *Service) alertPreviewData(ctx context.Context, req CheckRequest, kinds 
 	}
 
 	return data.WithWorktree(previewWorktree(req, alertWorktree(kind, data))), "", false
+}
+
+// batchPreview is d, the data a prompt for alerts previews with, as a batch fills a batch
+// prompt in: its checklist (alertUnits) and no one alert's values, in the worktree a batch
+// on its repository names when the preview session starts in one.
+func batchPreview(req CheckRequest, d Data) Data {
+	units := alertUnits(d)
+	d = d.WithAlert(Alert{}).WithFixUnits(units)
+
+	return d.WithWorktree(previewWorktree(req, BatchTask(repo.Name{Owner: d.Owner, Repo: d.RepoName}, sampleTaskDay)))
+}
+
+// alertUnits is the checklist a batch prompt previews with for one open alert, d its fix's
+// data: the alert's own fix unit, a Dependabot alert's bump or a code scanning alert's rule
+// at its place, the one alert it clears (a row the clones alone raise counted as theirs);
+// none for a leaked secret, which no batch takes, or with the batch's units already set.
+func alertUnits(d Data) FixUnits {
+	switch {
+	case len(d.FixUnits) > 0:
+		return d.FixUnits
+	case d.Package != "":
+		u := FixUnit{
+			Kind: AlertDependabot, Severity: d.Severity, Alerts: 1, Package: d.Package, Ecosystem: d.Ecosystem,
+			Manifest: d.ManifestPath, To: d.PatchedVersion,
+		}
+		if d.NoAlert {
+			u.Alerts, u.Clones = 0, 1
+		}
+
+		return FixUnits{u}
+	case d.Rule != "":
+		u := FixUnit{Kind: AlertCodeScanning, Severity: d.Severity, Alerts: 1, Rule: d.Rule, Tool: d.Tool}
+		if path, _, _ := strings.Cut(d.Location, ":"); path != "" {
+			u.Places, u.Files = 1, []string{path}
+		}
+
+		return FixUnits{u}
+	default:
+		return nil
+	}
 }
 
 // previewWorktree is the worktree a preview of a repository's launch starts in: named when

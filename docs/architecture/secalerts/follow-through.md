@@ -44,7 +44,7 @@ transaction committed.
 ## Dependabot's pull request, kept
 
 An alert's `dependabotUpdate.pullRequest` may stop naming its pull request once it merged, before
-GitHub closes the alert (seen live: the row fell back to to do and offered Fix…). So a listed
+GitHub closes the alert, which would leave the row to do and offering Fix…. So a listed
 read keeps, on each alert stored open whose update names none, the pull request it last named
 (`keepPulls`, `lastNamed`, `security_alerts.dependabot_pr`), as the same query's
 read of it by its number says it stands now: merged, the row reads **#2 merged · waiting for
@@ -100,6 +100,10 @@ shows. What each fix's sessions were doing is kept in memory (`Service.atWork`),
 reads once, never in a loop: a fix whose read found nothing is read again only once a session of
 it is at work and stops again, and the first look after a start, which can't tell a change,
 reads nothing. A source standing in, or the Config's own coming back, forgets it.
+
+The same change of the sessions has the Sweeper read each batch's checklist first, which
+ticks its units done and gives back what a session whose agent quit left undone, from what is
+stored alone ([following a batch](claims.md#following-a-batch)).
 
 ## Pull requests the inbox doesn't hold
 

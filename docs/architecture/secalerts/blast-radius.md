@@ -69,7 +69,8 @@ worst, its `Read`, `Problem`, and `Truncated` its Dependabot row's, and its stat
 happening about the advisory there first (a fix of it, a related pull request), then
 `maybe-fixed` where it applies, then the card's triage, `todo` otherwise; `todo` counts toward
 the badge's mark and the menu bar unless low, like any other row. A closed alert stays stored past
-`ClosedKept` while its advisory is open on some repository (`PruneClosedAlerts`), so a row never
+`ClosedKept`, and is read past `ClosedRead` (`ListClosedAlertsRead`), while its advisory is open on
+some repository (`PruneClosedAlerts`), so a row never
 flips from fixed on GitHub to no alert a month on. Left out, never guessed, with the card saying
 so (`Card.Blast`, with how many were checked, `Checked`, when they were read, and the first range
 that can't be read, `RangeProblem`):
@@ -85,16 +86,27 @@ that can't be read, `RangeProblem`):
   listed whole (refused, not found, cut short, or answered in part; one with the alerts off is
   whole), since no alert there says nothing (`Unread`).
 
-The rows join their card in the place its own triage puts it while that place holds it, else
-the open list, else the first that holds it (`radiusPlace`), so snoozing a card snoozes them too
-and none brings a card back alone; in the Repo and Org orders each is a card of its own, with no
-`Card.Blast`. They relate as an open alert does (`radiusAlerts`): a fix of one, by its branch,
+The radius is worked out per advisory (`radius`, keyed by GHSA ID), and its rows join the card
+of the package each clone requires below the fix (`byCard`; with one package, the card of the
+advisory's newest open alert, `cardRadius.key`): one row per repository with no row of alerts
+on that card, for every advisory its clone is raised by, keyed by the one whose fix is the
+furthest and listing each (`Blast.Advisories`), each go.mod once with the furthest fix it needs,
+and what the card says of the clones checked joined across its advisories, each repository
+counted once (`mergedBlast`, [package cards](cards.md#cards)). A repository with an alert of
+the package keeps its alerts' row, what its clone alone raises of the package's other
+advisories named on it (`Row.Raised`) and in its [fix unit](units.md) (`Unit.Clones`). An
+advisory's rows join their card in the place its own triage puts that advisory's alerts while
+that place holds them, else the open list, else the first that holds them (`radiusPlace`, per
+card and advisory), so snoozing a card snoozes them too and none brings a card back alone; in the
+Repo and Org orders each is a card of its own, with no `Card.Blast`. They relate as an open
+alert does (`radiusAlerts`): a fix of one, by its branch,
 and an inbox pull request that bumps the package past the range, both on the rows and in the
 chips. No notice ever names one, since none is an alert a sweep found.
 
 **A fix of one.** A row with no alert of its own is named by its own key, the advisory on the
 repository (`Blast.Key`, `blastKey`: `dependabot:<owner/name>@<GHSA>`), which the Fix dialog sends
-as `RepoLaunchRequest.Alert` in place of an alert's: `OpenAlert` reads it (`openBlast`) as the
+as `RepoLaunchRequest.Alert` in place of an alert's (a batch names it among its `Alerts`, and
+claims it by its advisory, [batches and their claims](claims.md#the-tables)): `OpenAlert` reads it (`openBlast`) as the
 row while it stands, a stand-in alert numbered 0 with the clone's `go.mod` for `ManifestPath`,
 its requirement for `Requirements` (`= 0.30.0`), and the advisory's page for `URL`, the advisory
 as the row's range has it, `NoAlert`, and `Sample` while a source stands in; `Found` is false

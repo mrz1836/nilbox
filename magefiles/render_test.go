@@ -340,6 +340,9 @@ func TestRenderKeysNameTheDocumentedMetrics(t *testing.T) {
 		"security.filter_ms", "security.filter_cards", "security.filter_clear_ms",
 		"security.scroll_ms", "security.scroll_frames", "security.scroll_p50_ms", "security.scroll_p95_ms",
 		"security.scroll_max_ms", "security.scroll_long_frames", "security.cards_end", "security.nodes_end",
+		"security.unfold_repo_ms", "security.unfold_repo_fixes", "security.unfold_all_ms", "security.unfold_all_fixes",
+		"security.lens_ms", "security.lens_cards", "security.lens_back_ms",
+		"security.select_ms", "security.select_tick_ms", "security.select_off_ms",
 		"security.unfold_ms", "security.unfold_rows",
 		"security.check_ms", "security.check_p95_ms", "security.check_max_ms", "security.check_long_frames",
 		"inbox.open_ms", "inbox.rows_open", "inbox.nodes_open",
@@ -384,6 +387,39 @@ func TestRenderProbe(t *testing.T) {
 			for _, name := range step.metrics {
 				assert.Contains(t, renderProbe, name+": ", "the probe measures %s", name)
 			}
+		}
+	}
+}
+
+// probeStep is the body of the probe's step name: from its key to the next step's, at the
+// same indent, or to the end of the steps.
+func probeStep(t *testing.T, name string) string {
+	t.Helper()
+
+	start := strings.Index(renderProbe, "\n    '"+name+"': ")
+	require.GreaterOrEqual(t, start, 0, "the probe takes the step %s", name)
+
+	body := renderProbe[start+1:]
+
+	if end := strings.Index(body[1:], "\n    '"); end >= 0 {
+		body = body[:end+1]
+	}
+
+	return body
+}
+
+func TestRenderProbePutsTheLensBack(t *testing.T) {
+	t.Parallel()
+
+	// A step that shows the Security tab in a lens of its own puts back the lens it found,
+	// as each step puts back what it changed: measure:render must never leave the user's
+	// lens changed.
+	for _, step := range renderSteps(renderSecurity) {
+		body := probeStep(t, step.name)
+
+		if strings.Contains(body, "await inLens('") {
+			assert.Contains(t, body, "await inLens(was)", "the step %s puts back the lens it found", step.name)
+			assert.Contains(t, body, "const was = lens()", "the step %s reads the lens it found", step.name)
 		}
 	}
 }

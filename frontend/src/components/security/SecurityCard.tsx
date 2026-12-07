@@ -1,13 +1,13 @@
 import { memo, useId, useState } from 'react'
 
 import { attempt } from '../../lib/call'
+import { counted } from '../../lib/format'
 
 import type { Edge } from '../../lib/nextStep'
 import {
   cardBlastLines,
   cardEdge,
   cardLead,
-  cardLine,
   cardPull,
   cardStory,
   cardTrack,
@@ -15,13 +15,14 @@ import {
   repoName,
   secretFlags,
   setAsideOf as setAsideTag,
-  shieldWords,
   validityWords,
   whatFixes,
   type SecurityTab,
 } from '../../lib/security'
 import { useRowWork } from '../../lib/rowWork'
+import { advisoryLine, bumpWords, cardLine, shieldWords } from '../../lib/securityCard'
 import { fixable } from '../../lib/securityFix'
+import { rowFollow } from '../../lib/securityFollow'
 import { cardSessions, noSessionsById, type SessionsById } from '../../lib/securitySessions'
 import { cardSession, endedShownMs, sinceWhen } from '../../lib/sessions'
 import { formatAge } from '../../lib/time'
@@ -68,10 +69,58 @@ import {
   type CardMove,
   type SecurityActions,
 } from './SecurityRow'
+import { SeverityChip } from './parts'
 
-// cardURL is a card's page on GitHub: an advisory's, or its one alert's, or its first's.
+// cardURL is a card's page on GitHub: its package's worst advisory's, or its one alert's,
+// or its first's.
 export function cardURL(card: SecurityCard): string {
-  return card.advisory?.url || card.rows[0]?.alerts[0]?.url || ''
+  return card.package?.advisories[0]?.url || card.rows[0]?.alerts[0]?.url || ''
+}
+
+// cardName is a card's title as it reads in full: a package's with its bump ("lodash →
+// 4.17.21"), any other's as it is.
+function cardName(card: SecurityCard): string {
+  return card.package === null ? card.title : `${card.title} ${bumpWords(card.package)}`
+}
+
+// PackageAdvisories are a package card's advisories, as its details list them: each its
+// GHSA ID, which opens its page on GitHub, its severity, its one line and the version that
+// fixes it, and how many of the card's alerts it raised, or that the clones alone raise it.
+function PackageAdvisories({ card }: { card: SecurityCard }) {
+  const advisories = card.package?.advisories ?? []
+
+  if (advisories.length === 0) {
+    return null
+  }
+
+  return (
+    <ul
+      data-advisories
+      aria-label={`Advisories of ${card.title}`}
+      className="col-span-full mt-1.5 flex flex-col gap-1 pl-1.5 text-xs text-muted"
+    >
+      {advisories.map((a) => (
+        <li key={a.ghsa} data-advisory={a.ghsa} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <button
+            type="button"
+            title={`Open ${a.ghsa} on GitHub`}
+            disabled={a.url === ''}
+            onClick={() => {
+              openExternal(a.url)
+            }}
+            className={`${inkLinkClass} font-mono text-caption`}
+          >
+            {a.ghsa}
+          </button>
+          <SeverityChip severity={a.severity} />
+          <span className="min-w-0">{advisoryLine(a)}</span>
+          <span className="tabular-nums">
+            {a.alerts === 0 ? 'raised by the clones' : counted(a.alerts, 'alert', 'alerts')}
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 // NextMove is a card's next move, its primary button: its words, as short as the inbox's
@@ -365,7 +414,7 @@ interface Triage {
   name: string
 }
 
-// setAsideOf is what a card's menu sets aside: the whole card, its advisory or rule on
+// setAsideOf is what a card's menu sets aside: the whole card, its package or rule on
 // every repository; or, for a card of one repository in the Repo and Org orders (perRepo),
 // that repository's alerts alone, which its toast says; null for such a card of a row the
 // clones alone raise, which has no alert of its own to set aside. The whole card stays a
@@ -702,19 +751,20 @@ function guideOf(card: SecurityCard, i: number): string | undefined {
 // parts (ItemRow): the edge down its left side in the color of whose move it is (the
 // user's, an agent's in blue, or someone else's); a shield in its severity's tone where an
 // inbox card shows its author; its title, a button that unfolds every row's drawer and
-// folds them again; its second line, the inbox card's story (CardStory: where it stands, by
-// the state its rows lead with), its byline (what fixes it, and with more than one row the
-// others counted, and how long ago its newest alert was raised), then its chips, the 🛡
-// chip a related pull request carries (ShieldChip: its advisory, rule, or secret and its
-// severity, which opens its page on GitHub) and the inbox's chips after it (CardChips); the
-// inbox's track (Track) of where its fix stands, each step titled; the inbox's action
-// column (ActionColumn), its next move (the inbox's primary) and the agent's slot, the
-// inbox's own (AgentSlot: ✦ Fix… and its ▾ of prompts, or the card's session as its pill,
-// which opens its panel); over its state column while it is lit, the inbox card's triage
-// (CardTriage: Show details, Refresh, Snooze, Dismiss, and ⋯); then a row per repository, each
-// unfolding into its drawer, and, on a Go
-// advisory's card, what its clones without an alert said (its blast radius). Never the
-// secret itself.
+// folds them again, a package's with its bump ("lodash → 4.17.21"); its second line, the
+// inbox card's story (CardStory: where it stands, by the state its rows lead with), its
+// byline (what fixes it, a package's ecosystem and how many advisories and alerts it holds,
+// and with more than one row the others counted, and how long ago its newest alert was
+// raised), then its chips, the 🛡 chip a related pull request carries (ShieldChip: its
+// advisory or how many, rule, or secret and its severity, which opens its page on GitHub)
+// and the inbox's chips after it (CardChips); the inbox's track (Track) of where its fix
+// stands, each step titled; the inbox's action column (ActionColumn), its next move (the
+// inbox's primary) and the agent's slot, the inbox's own (AgentSlot: ✦ Fix… and its ▾ of
+// prompts, or the card's session as its pill, which opens its panel); over its state column
+// while it is lit, the inbox card's triage (CardTriage: Show details, Refresh, Snooze,
+// Dismiss, and ⋯); then a row per repository, each unfolding into its drawer, with its
+// details shown a package's advisories (PackageAdvisories), and, on a Go package's card,
+// what its clones without an alert said (its blast radius). Never the secret itself.
 //
 // It is memo's, as an inbox row is (ItemRow): the React Compiler keeps a component's own
 // output for unchanged props, but not the element a list hands each card, so without memo
@@ -749,7 +799,12 @@ export const SecurityCardView = memo(function SecurityCardView({
             start('refresh', () => onRefresh(card))
           },
         }
-  const story = cardStory(card, tab)
+  // A card of one row a batch holds says what its row's tag would (rowFollow): Done in
+  // session once the batch's session did what it took on there.
+  const only = card.rows.length === 1 ? card.rows[0] : undefined
+  const held = only === undefined || tab !== 'open' ? null : rowFollow(only)
+  const told = cardStory(card, tab)
+  const story = held === null ? told : { ...told, text: held.label }
   // aside is when a card in the Snoozed or Dismissed list comes back, or was dismissed, which
   // its triage story says while it is known.
   const aside = setAsideTag(card)
@@ -811,14 +866,15 @@ export const SecurityCardView = memo(function SecurityCardView({
       <div className="col-start-3 row-start-1 min-w-0">
         <div className="flex min-w-0 items-center gap-2">
           {/* The heading doesn't clip: the title truncates inside its button, so the
-              button's focus ring is drawn whole. */}
-          <h3 className="flex max-w-full min-w-0">
+              button's focus ring is drawn whole, and a package's bump after it never does,
+              so a long name gives way before the version it moves to. */}
+          <h3 className="flex max-w-full min-w-0 items-baseline gap-1">
             <button
               type="button"
               data-card-title
               data-guide="title"
               aria-expanded={allOpen}
-              title={`${card.title}\n${allOpen ? 'Fold every repository’s details' : 'Unfold every repository’s details'}; ⌘-click opens GitHub`}
+              title={`${cardName(card)}\n${allOpen ? 'Fold every repository’s details' : 'Unfold every repository’s details'}; ⌘-click opens GitHub`}
               onClick={(e) => {
                 if (e.metaKey) {
                   openExternal(cardURL(card))
@@ -830,6 +886,12 @@ export const SecurityCardView = memo(function SecurityCardView({
             >
               {card.title}
             </button>
+            {card.package !== null && ' '}
+            {card.package !== null && (
+              <span data-bump className="shrink-0 text-sm whitespace-nowrap text-muted">
+                {bumpWords(card.package)}
+              </span>
+            )}
           </h3>
           {/* The stretched toggle, as an inbox card's: a click on the card's empty space
               shows its details, every repository's drawer, as Show details does. Every
@@ -961,6 +1023,7 @@ export const SecurityCardView = memo(function SecurityCardView({
             )
           })}
         </ul>
+        {allOpen && <PackageAdvisories card={card} />}
         {blast.length > 0 && (
           <div data-blast-card className="col-span-full mt-1.5 flex flex-col gap-0.5 pl-1.5 text-xs text-muted">
             {blast.map((l) => (

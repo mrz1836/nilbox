@@ -110,7 +110,9 @@ How the app behaves on your Mac, feature by feature, grouped as the README's Fea
 
 | Page                                                 | What's in it                                                                                  |
 |------------------------------------------------------|-----------------------------------------------------------------------------------------------|
-| [Security alerts](guide/security-alerts.md)          | The Security tab (Labs): what it reads and how often, the cards and rows, the blast radius, sorting, the filter, triage, the chip, banners, Fix…, a leaked secret, when an alert clears, and what it never does |
+| [Security alerts](guide/security-alerts.md)          | The Security tab (Labs): what it reads and how often, the two views, what a fix is, the posture strip, the blast radius, Fix…, a leaked secret, when an alert clears, sorting, the filter, triage, the chip, banners, what it never does, and what it doesn't do yet |
+| [Security alerts by repository](guide/security-by-repository.md) | A repository's card and its fixes, its Fix dialog and passes, following a session's checklist, and select mode's bulk bar |
+| [Security alerts by fix](guide/security-by-fix.md)   | A card per fix across repositories: its parts, its rows and their states, and the Fix dialog that launches one session per repository |
 
 ### Your clones
 
@@ -190,10 +192,16 @@ before changing it.
 | [`internal/svcstatus`](architecture/svcstatus.md)    | Follows GitHub's, Claude's, and OpenAI's status pages                                         |
 | [`internal/milestones`](architecture/milestones.md)  | The log of the inbox at nil: the streak, the achievements, and confetti at most once a day    |
 | [`internal/secalerts`](architecture/secalerts/README.md)    | The Security tab's alerts (Labs): the sweep, the capability cache, the cards, triage, and fixes |
+| [The sweep](architecture/secalerts/sweep.md) | The repositories a sweep reads, its reads in order, what each learns, when an alert closes, and the generic secrets |
 | [Cards, their order, and triage](architecture/secalerts/cards.md) | The cards, the Level, Recent, Repo, and Org orders, and the user's triage of a card, an alert, or a whole repository |
+| [What each row says, and the fixes](architecture/secalerts/rows.md) | A repository's row on a card, its states and contexts, a fix recorded as it starts, and when each kind clears |
+| [Fix units](architecture/secalerts/units.md) | A repository's alerts as the changes that clear them, their keys and versions, a batch's rules, and a repository's plan |
+| [The lens, repository cards, the posture, and the trend](architecture/secalerts/lenses.md) | The tab by repository or by fix, a repository's card and its fix units, where the open alerts stand, and the last 30 days |
+| [Batches and their claims](architecture/secalerts/claims.md) | A session that fixes many units of one repository: the alerts it claims, how its rows read them, and when it is done |
 | [The blast radius](architecture/secalerts/blast-radius.md) | A Go advisory's other clones that require a version it covers, from the clones alone   |
 | [What can't be read, and hiding it](architecture/secalerts/warnings.md) | Secret scanning only admins see, and the page's warnings hidden on this Mac |
 | [What follows a sweep](architecture/secalerts/follow-through.md) | A sweep's progress, Dependabot's pull request kept, the re-reads after a merge, a fix's session stopping, and the inbox's read |
+| [Related pull requests, notices, and the menu bar](architecture/secalerts/related.md) | The chip on the inbox's related pull requests, the notifications a sweep raises, and the menu bar's Security group |
 | [A source standing in](architecture/secalerts/source.md) | The inspector's sample alerts standing in for the user's own, and what they refuse |
 | [`internal/notify`](architecture/notify.md)          | The app's own notifications: the history, gathering, and the native banners           |
 | [`internal/notifyprefs`](architecture/notifyprefs.md) | The notification kinds, and their banner switches                                        |
@@ -298,7 +306,12 @@ before changing it.
 | [`frontend`](architecture/frontend/README.md)        | The React + TypeScript + Vite + Tailwind window: the build and its checks, shared hooks, both sheets, and the pages |
 | [The inbox cards](architecture/frontend/inbox-cards.md) | `ItemRow` and the card's parts, its settings, and the party at inbox nil                   |
 | [The Scripts tab's pages](architecture/frontend/scripts-pages.md) | The Release page's rows and the Deps page                                         |
-| [The Security tab](architecture/frontend/security-tab.md) | The Security tab's cards, rows, order, filter, settings, and Fix dialog, and the chip on related pull requests |
+| [The Security tab](architecture/frontend/security-tab.md) | The Security tab's two lenses, its cards by repository and by fix, rows, order, filter, notices, How to read, and settings, and the chip on related pull requests |
+| [The Security tab's posture strip](architecture/frontend/security-posture-strip.md) | Its severity tiles, switches, and facts, what they count in either lens, how they write the filter, and the 30-day trend |
+| [The Security tab's Fix dialogs](architecture/frontend/security-tab-fix.md) | The Fix dialog by fix and its batch path, a repository's Fix dialog that never scrolls as a whole, and the launch queue they share |
+| [Following a batch on the Security tab](architecture/frontend/security-following.md) | A repository's card and a row by fix from a batch's launch until GitHub closes what it fixed: the live pill and its ticks, what came back and why, and the next pass |
+| [The Security tab's select mode](architecture/frontend/security-tab-select.md) | Ticking repositories and their fixes, the bulk bar's Snooze and Dismiss, and Fix, one session each |
+| [The Security tab's tests](architecture/frontend/security-tab-tests.md) | What the window's tests hold the Security tab to, file by file |
 | [The Worktrees page](architecture/frontend/worktrees-page.md) | `WorktreesView`, its grid, and its rows                                              |
 
 ### Packages covered elsewhere
@@ -334,7 +347,7 @@ before changing it.
 | [Cold start and size](performance/startup.md)        | Cold start to first paint and where its time goes, the app binary's size, and a release's footprint |
 | [Inbox refresh and the API budget](performance/inbox.md) | The inbox's refresh, what each read of GitHub costs the API budget, and the routine searches |
 | [Launches and the Scripts tab](performance/launches.md) | Launch to prompt loaded and its steps, and the Scripts tab's first open                    |
-| [The Security tab](performance/security-tab.md)      | What the Security tab's sweep spends of GitHub's budgets and runs on the Mac, and rendering at scale |
+| [The Security tab](performance/security-tab.md)      | What the Security tab's sweep spends of GitHub's budgets and runs on the Mac, rendering at scale in either view, Check now, and select mode |
 | [Autopilot's engine](performance/autopilot.md)       | One cycle of the engine, 20 routines over 500 items: the evaluation, the ledger's keys in memory, and the first cycle |
 | [Prompt files](prompt-files.md)                      | The format of a prompt file, the app's portable form of your prompts                         |
 | [Backup files](backup-files.md)                      | The format of a backup file, your whole setup in one portable file                           |

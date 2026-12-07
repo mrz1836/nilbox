@@ -22,7 +22,7 @@ func TestDependabotsPullRequestIsFollowedFromOpenToMergedToGone(t *testing.T) {
 
 	r.svc.onMerged = func(pulls []MergedPull) { merged = append(merged, pulls...) }
 
-	key := "dependabot:" + netGHSA
+	key := netCard
 	named := func(update string) gqlRepo {
 		return listedWith(true, 1, false, depAlertWith(1, netGHSA, "HIGH", netPackage, "RUNTIME", update))
 	}
@@ -114,7 +114,7 @@ func TestAPullRequestGitHubCantFindByNumberKeepsTheReadWhole(t *testing.T) {
 	assert.Equal(t, ReadListed, r.capOf(t, exampleRepo(), ListDependabot).read)
 	assert.Empty(t, r.capOf(t, exampleRepo(), ListDependabot).problem, "the read is whole")
 
-	row := rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo())
+	row := rowOf(t, r.cards(t), netCard, exampleRepo())
 	assert.Equal(t, RowDependabotOpen, row.State, "the pull request kept as it was last known")
 }
 
@@ -148,7 +148,7 @@ func TestAFixWhoseSessionStopsWithNoPullRequestKnownHasItsRepositoryReadOnce(t *
 
 	r.live.set(fixAtWork(true))
 	assert.Empty(t, settled(), "at work: Fixing, nothing to read")
-	assert.Equal(t, RowFixing, rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo()).State)
+	assert.Equal(t, RowFixing, rowOf(t, r.cards(t), netCard, exampleRepo()).State)
 
 	// It goes idle with no pull request known: its repository is read once, at once.
 	r.live.set(fixAtWork(false))
@@ -169,7 +169,7 @@ func TestAFixWhoseSessionStopsWithNoPullRequestKnownHasItsRepositoryReadOnce(t *
 	require.Len(t, queries, 2, "one subset read, about a point")
 	assert.Contains(t, queries[1], fixBranch)
 
-	row := rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo())
+	row := rowOf(t, r.cards(t), netCard, exampleRepo())
 	assert.Equal(t, RowFixOpen, row.State, "#215 is open, the session riding along")
 	assert.Equal(t, 215, row.Context.Pull.Number)
 	assert.Equal(t, ChecksRunning, row.Context.Pull.ChecksState, "its checks from the same read")
@@ -290,7 +290,7 @@ func TestAReopenedAlertKeepsNoneOfItsOldPullRequest(t *testing.T) {
 	t.Parallel()
 
 	r := newRig(t, exampleRepo())
-	key := "dependabot:" + netGHSA
+	key := netCard
 	unnamed := listedWith(true, 1, false, depAlertWith(1, netGHSA, "HIGH", netPackage, "RUNTIME", "null"))
 
 	r.gh.setGQL(exampleRepo(), listedWith(true, 1, false,
@@ -345,7 +345,7 @@ func TestAnAlertReopenedBeforeTheCleanUpIsToDoAtOnce(t *testing.T) {
 	t.Parallel()
 
 	r := newRig(t, exampleRepo())
-	key := "dependabot:" + netGHSA
+	key := netCard
 
 	r.mergedAndRecorded(t)
 
@@ -373,7 +373,7 @@ func TestAMergeStillWaitsForAnAlertOfItsCardThatNeverClosed(t *testing.T) {
 	t.Parallel()
 
 	r := newRig(t, exampleRepo())
-	key := "dependabot:" + netGHSA
+	key := netCard
 	second := depAlertWith(4, netGHSA, "HIGH", netPackage, "RUNTIME", "null")
 	r.mergedAndRecorded(t, second)
 

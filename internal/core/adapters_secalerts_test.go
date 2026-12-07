@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,6 +20,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/budget"
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/execpath"
+	"github.com/mrz1836/nilbox/internal/fixlist"
 	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/inbox"
 	"github.com/mrz1836/nilbox/internal/item"
@@ -398,6 +401,78 @@ func TestTheSecurityTabReadsTheInboxsPullRequestsAndTheSessionsRunning(t *testin
 	}
 }
 
+// wordsReader is an agent's files a test gives the sessions: what each session said, oldest
+// first, by the agent's session ID.
+type wordsReader map[string][]string
+
+func (w wordsReader) LastWords(_ context.Context, r sessions.Record) (string, error) {
+	said := w[r.AgentSessionID]
+	if len(said) == 0 {
+		return "", sessions.ErrNoWords
+	}
+
+	return said[len(said)-1], nil
+}
+
+func (w wordsReader) WordsHolding(_ context.Context, r sessions.Record, line string) (string, error) {
+	for _, text := range slices.Backward(w[r.AgentSessionID]) {
+		if sessions.Holds(text, line) {
+			return text, nil
+		}
+	}
+
+	return "", sessions.ErrNoWords
+}
+
+func TestTheSecurityTabReadsABatchsChecklistWholeFromTheAgentsFiles(t *testing.T) {
+	t.Parallel()
+
+	store := sessions.NewStore(testutil.DB(t))
+	ledger := sessions.NewLedger(sessions.Config{Store: store})
+	long := fixlist.Marker + "\n" + strings.Repeat("- [x] [U1] Bump lodash (npm) in web/package.json (abc1234)\n", 500)
+
+	for _, r := range []sessions.Record{
+		{ID: "s1", AgentSessionID: "a1"}, {ID: "s2", AgentSessionID: "a2"}, {ID: "s3", AgentSessionID: "a3"},
+	} {
+		r.Agent, r.Owner, r.Name, r.Worktree, r.Dir, r.State, r.LaunchedAt = agent.Claude, boundOwner, "example-api", "sec",
+			"/work/example-api/.worktrees/sec", sessions.StateWorking, securityNow
+		require.NoError(t, ledger.Start(t.Context(), r))
+	}
+
+	_, err := store.Apply(t.Context(), securityNow.Add(time.Minute), []sessions.Observation{
+		{ID: "s1", State: sessions.StateIdle, LastMessage: "the start"},
+		{ID: "s2", State: sessions.StateIdle, LastMessage: "the start the sessions keep"},
+	})
+	require.NoError(t, err)
+
+	live := secalertsSessions{sessions: sessions.NewService(sessions.Config{
+		Store: store, Words: map[agent.ID]sessions.WordsReader{agent.Claude: wordsReader{
+			"a1": {"Starting.", long, "Running the tests now."}, "a3": {"Starting.", "No list yet."},
+		}},
+	})}
+
+	text, partial, err := live.Checklist(t.Context(), "s1")
+	require.NoError(t, err)
+	assert.Equal(t, strings.TrimSpace(long), text, "the newest message showing the list, whole, though the agent said more")
+	assert.Greater(t, len([]rune(text)), sessions.MaxWordsRunes)
+	assert.False(t, partial)
+
+	text, _, err = live.Checklist(t.Context(), "s3")
+	require.NoError(t, err)
+	assert.Equal(t, "No list yet.", text, "none shows a list: its last message")
+
+	text, partial, err = live.Checklist(t.Context(), "s2")
+	require.NoError(t, err)
+	assert.Equal(t, "the start the sessions keep", text, "the agent's files unread: the sessions' start of it")
+	assert.True(t, partial)
+
+	_, _, err = live.Checklist(t.Context(), "gone")
+	require.ErrorIs(t, err, sessions.ErrNotFound)
+
+	assert.Equal(t, sessions.RecentWindow, secalerts.SessionsListedFor,
+		"a batch none of whose sessions is listed after this long has none open")
+}
+
 func TestTheSecurityTabReadsWhatAutopilotDoesNext(t *testing.T) {
 	t.Parallel()
 
@@ -424,29 +499,55 @@ func TestTheSecurityTabReadsWhatAutopilotDoesNext(t *testing.T) {
 	}, on, "a match open on the item, at its step, over a routine due next; one closed says nothing")
 }
 
+// menuPackage is the package of the menu bar's card of two advisories, radiusCard's.
+const menuPackage = "golang.org/x/net"
+
 func TestTheMenuBarsSecurityGroupIsTheCardsThatAsk(t *testing.T) {
 	t.Parallel()
 
-	asks := secalerts.Row{Owner: boundOwner, Name: boundRepo, State: secalerts.RowToDo, Severity: secalerts.SeverityHigh}
-	handled := secalerts.Row{Owner: boundOwner, Name: "other-repo", State: secalerts.RowDependabotOpen}
-	devAsks := secalerts.Row{
-		Owner: boundOwner, Name: "dev-repo", State: secalerts.RowToDo, Severity: secalerts.SeverityHigh, DevelopmentOnly: true,
+	// unit is one fix unit of a row, in state, of severity, only on development dependencies when dev.
+	unit := func(state secalerts.RowState, severity secalerts.Severity, dev bool) []secalerts.RowUnit {
+		return []secalerts.RowUnit{{Severity: severity, State: state, Dev: dev, Pulls: []int{}}}
 	}
 
-	got := securityMenu(secalerts.View{Enabled: true, Open: []secalerts.Card{
+	asks := secalerts.Row{
+		Owner: boundOwner, Name: boundRepo, State: secalerts.RowToDo, Severity: secalerts.SeverityHigh,
+		Units: unit(secalerts.RowToDo, secalerts.SeverityHigh, false),
+	}
+	handled := secalerts.Row{
+		Owner: boundOwner, Name: "other-repo", State: secalerts.RowDependabotOpen,
+		Units: unit(secalerts.RowDependabotOpen, secalerts.SeverityHigh, false),
+	}
+	devAsks := secalerts.Row{
+		Owner: boundOwner, Name: "dev-repo", State: secalerts.RowToDo, Severity: secalerts.SeverityHigh, DevelopmentOnly: true,
+		Units: unit(secalerts.RowToDo, secalerts.SeverityHigh, true),
+	}
+
+	got := securityMenu(true, []secalerts.Card{
 		{
 			Key: boundSecretAlert, Kind: secalerts.KindSecretScanning,
 			Severity: secalerts.SeverityCritical, Title: "GitHub Personal Access Token", Asks: true,
 			Rows: []secalerts.Row{asks},
 		},
 		{
-			Key: "dependabot:GHSA-aaaa", Kind: secalerts.KindDependabot, Severity: secalerts.SeverityHigh,
-			Title: "A flaw", Advisory: &secalerts.Advisory{Package: "golang.org/x/net"}, Asks: true,
+			Key: radiusCard, Kind: secalerts.KindDependabot, Severity: secalerts.SeverityHigh,
+			Title: menuPackage, Asks: true, Package: &secalerts.Package{
+				Name: menuPackage, Advisories: []secalerts.PackageAdvisory{
+					{GHSA: "GHSA-aaaa", Summary: "A flaw"}, {GHSA: "GHSA-bbbb", Summary: "Another"},
+				},
+			},
 			Rows: []secalerts.Row{asks, devAsks, handled},
 		},
-		{Key: "dependabot:GHSA-dev", Severity: secalerts.SeverityHigh, Rows: []secalerts.Row{devAsks, handled}},
-		{Key: "dependabot:GHSA-done", Severity: secalerts.SeverityHigh, Rows: []secalerts.Row{handled}},
-	}})
+		{
+			Key: "dependabot:npm/lodash", Kind: secalerts.KindDependabot, Severity: secalerts.SeverityHigh,
+			Title: "lodash", Asks: true, Package: &secalerts.Package{
+				Name: "lodash", Advisories: []secalerts.PackageAdvisory{{GHSA: "GHSA-llll", Summary: "Prototype pollution"}},
+			},
+			Rows: []secalerts.Row{asks},
+		},
+		{Key: "dependabot:go/example-dev", Severity: secalerts.SeverityHigh, Rows: []secalerts.Row{devAsks, handled}},
+		{Key: "dependabot:go/example-done", Severity: secalerts.SeverityHigh, Rows: []secalerts.Row{handled}},
+	})
 
 	assert.Equal(t, menubar.SecurityState{On: true, Cards: []menubar.SecurityCard{
 		{
@@ -454,11 +555,16 @@ func TestTheMenuBarsSecurityGroupIsTheCardsThatAsk(t *testing.T) {
 			Name: "GitHub Personal Access Token", Title: "GitHub Personal Access Token", Repos: []string{securityRepoName},
 		},
 		{
-			Key: "dependabot:GHSA-aaaa", Severity: "high", Name: "golang.org/x/net", Title: "A flaw",
+			Key: radiusCard, Severity: "high", Name: menuPackage,
+			Title: "2 advisories, the worst: A flaw", Repos: []string{securityRepoName},
+		},
+		{
+			Key: "dependabot:npm/lodash", Severity: "high", Name: "lodash", Title: "Prototype pollution",
 			Repos: []string{securityRepoName},
 		},
 	}}, got, "the cards the badge counts, in the tab's order, each with the repositories whose rows count: "+
-		"one asking only on a development dependency is left out")
+		"one asking only on a development dependency is left out; a package named by its package, its tooltip "+
+		"its advisory or how many")
 
 	off, err := ShellSecurity{}.State(t.Context())
 	require.NoError(t, err)

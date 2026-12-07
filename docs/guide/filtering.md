@@ -41,9 +41,17 @@ has, as a picked suggestion does. `#123` matches item 123, and a bare `123` matc
 |---|---|
 | Inbox | `is:pr`, `is:issue`, `is:draft`, `is:pinned` (pinned itself, or with its repository or org), `is:conflict`, `is:pushed` (pushed since you requested changes) (`is:open` matches everything); `repo:`, `org:`, `author:` (with `@me` for you), `label:`, `status:` (project status), `project:`; `checks:failing`, `checks:awaiting` (workflow runs held for a maintainer's approval), `checks:passing`, `checks:pending`; `review:approved`, `review:changes_requested`, `review:required` |
 | Notifications | `repo:` (`owner/name`), `type:` (on the Nilbox tab `review`, `assigned`, `snooze`, `release`, `run`, `status`, `budget`, `update`, `autopilot`, `security`; on the GitHub tab `pr`, `issue`, `release`, `actions`, `other`), `is:unread`, `is:read`; on the GitHub tab also `is:open`, `is:merged`, `is:closed` (the item's state), and `reason:` (GitHub's reason, such as `mention` or `review_requested`) |
-| Security | `kind:` (`dependabot`, `code-scanning`, `secret-scanning`), `severity:`, `package:` (the advisory's package, the rule, or the secret's type), `is:secret`, `is:dev` (only on development dependencies); and, keeping a card's matching rows, `repo:`, `state:` (a row's state, such as `todo` or `fixing`), `scope:` (`runtime`, `development`), and `is:todo` |
+| Security | `kind:` (`dependabot`, `code-scanning`, `secret-scanning`), `package:` (the advisory's package, the rule, or the secret's type), `is:secret`; `repo:`; and, keeping each matching fix, `state:` (such as `todo` or `fixing`), `scope:` (`runtime`, `development`), `is:dev` (only on development dependencies), and `is:todo`; `severity:` keeps each alert of that severity |
 | Worktrees | `repo:`, `branch:`, `agent:`; `is:dirty`, `is:missing` (only files missing from its folder), `is:unpushed` (commits not on GitHub), `is:locked`, `is:in-use`, `is:finished`, `is:review` (needs a look), `is:pr`, `is:issue`, `is:open`, `is:merged`, `is:closed` |
 | Settings | Words only |
+
+On the Security tab, every key and every GHSA or CVE ID keeps the same alerts whether it shows
+them by repository or by fix, and the counts agree. `severity:` matches each alert's own
+severity, never a card's worst: a card shows, and counts, only the alerts the filter keeps, so
+the strip's tiles, the cards by repository, and the cards by fix add up the same. Other words
+differ: by fix, they also match an advisory's summary, an alert's message, and a code scanning
+file; by repository, only names (a repository, package, rule, secret type, or manifest) and IDs.
+See [Filtering](security-alerts.md#filtering).
 
 ## What the inbox searches
 
@@ -69,6 +77,17 @@ The **Inbox** tab's count stays the whole inbox's.
 
 A card's repository, author, and labels are buttons: click one to add it to the filter, and click it
 again to take it out.
+
+## The Security tab's tiles and switches
+
+The strip over the Security tab's list writes the same filter you can type. A severity tile adds
+its severity to `severity:`, so pressing **Critical** and then **High** writes
+`severity:critical,high`, and pressing one again takes it out; **Runtime only** writes `-is:dev`;
+and a kind chip adds its kind to `kind:`. Each goes in among what you typed and leaves the rest
+as it is, and each shows pressed while the filter has it, so typing `severity:critical,high`
+presses two tiles, and typing `-is:dev` turns on Runtime only. A tile counts its open alerts under every other part of the filter, so it
+never reads 0 just because it's off; the kind chips count under every part but `kind:`. The
+last 30 days count every repository, whatever the filter shows.
 
 ## Showing an item
 

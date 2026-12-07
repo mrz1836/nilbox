@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mrz1836/nilbox/internal/bump"
 	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
@@ -238,7 +239,20 @@ func decodeMerge(r queries.SecurityMerge) (mergedPull, error) {
 	pull.Repo = cmp.Or(pull.Repo, repoOf(r.RepoOwner, r.RepoName).String())
 	pull.ChecksState = cmp.Or(pull.ChecksState, checksState(pull.Checks))
 
-	return mergedPull{pull: pull, cards: cards}, nil
+	dir, to := titleUpdate(pull.Title)
+
+	return mergedPull{pull: pull, cards: cards, dir: dir, to: to}, nil
+}
+
+// titleUpdate is the folder a dependency update's title names ("/web", as Dependabot writes
+// " in /web") and the version it moves to, "" for what a title names none of or for one
+// that isn't one.
+func titleUpdate(title string) (dir, to string) {
+	if u, ok := bump.Parse(title); ok {
+		return u.Dir, u.To
+	}
+
+	return "", ""
 }
 
 // pruneMerges forgets, through q, each merge no card it relates to has an alert open for on
@@ -297,7 +311,8 @@ func rereadsOf(byRepo map[string]*rereadRepo) []rereadRepo {
 
 // cardsOfPulls returns, for every pull request the tables relate to an alert, the keys of
 // the cards it relates to: Dependabot's own pull request for an open alert, by the alert's
-// card, and a fix's pull request, by the fix's card, on a repository with an alert open.
+// card, and a fix's pull request, by the fix's card (a batch's, by the cards of what it
+// claims), on a repository with an alert open.
 func (s *Service) cardsOfPulls(ctx context.Context) (map[pullKey]map[string]bool, error) {
 	rows, err := s.q.ListShownAlerts(ctx)
 	if err != nil {
@@ -309,21 +324,95 @@ func (s *Service) cardsOfPulls(ctx context.Context) (map[pullKey]map[string]bool
 		return nil, err
 	}
 
-	fixes, err := s.q.ListUnresolvedFixes(ctx)
+	fixes, err := unresolvedFixes(ctx, s.q)
 	if err != nil {
-		return nil, fmt.Errorf("read the fixes launched: %w", err)
+		return nil, err
 	}
 
 	out := pullCards{}
 	followed := out.addDependabot(alerts)
+	cards := groupCards(alerts)
 
-	for _, f := range fixes {
-		if fix := decodeFix(f); fix.prNumber > 0 && followed[fix.key()] {
-			out.add(keyOfPull(fix.repo, fix.prNumber), cardKey(fix.kind, fix.group, fix.repo, fix.alertNumber))
+	for _, fix := range fixes {
+		if fix.prNumber > 0 && followed[fix.key()] {
+			for _, key := range cards.of(fix) {
+				out.add(keyOfPull(fix.repo, fix.prNumber), key)
+			}
 		}
 	}
 
 	return out, nil
+}
+
+// cardsByGroup are the keys of the cards of open alerts by their group: on each repository
+// (by the repository's key and the group), and on any; and the card of each, by its key.
+type cardsByGroup struct {
+	on, any map[string][]string
+	byAlert map[string]string
+}
+
+// groupCards are the cards alerts are on, by their group.
+func groupCards(alerts []shownAlert) cardsByGroup {
+	out := cardsByGroup{on: map[string][]string{}, any: map[string][]string{}, byAlert: map[string]string{}}
+
+	for _, a := range alerts {
+		k := string(a.kind) + "\x00" + a.row.group
+		on := a.repoKey() + "\x00" + k
+		card := a.cardKey()
+		out.byAlert[a.key()] = card
+
+		if !slices.Contains(out.on[on], card) {
+			out.on[on] = append(out.on[on], card)
+		}
+
+		if !slices.Contains(out.any[k], card) {
+			out.any[k] = append(out.any[k], card)
+		}
+	}
+
+	return out
+}
+
+// ofBatch are the keys of the cards of what fix, a batch, claims in force, each once: an
+// open alert's card, and, for a unit of rows the clones alone raise, its package's card,
+// where those rows are.
+func (c cardsByGroup) ofBatch(fix fixRow) []string {
+	var out []string
+
+	for _, claim := range fix.claims.list {
+		card := unitCard(claim.unitKey)
+		if claim.number > 0 {
+			card = c.byAlert[alertKey(claim.kind, fix.repo, claim.number)]
+		}
+
+		if !claim.released && card != "" && !slices.Contains(out, card) {
+			out = append(out, card)
+		}
+	}
+
+	return out
+}
+
+// of are the keys of the cards fix, launched for its group on its repository, is for: a
+// Dependabot fix's, the package cards its advisory's open alerts are on there, or, for a
+// fix of a row the clones alone raise, which has no alert there, on any repository; a
+// batch's, the cards of what it claims (ofBatch); any other's, its group's card, or its
+// secret's own.
+func (c cardsByGroup) of(fix fixRow) []string {
+	if fix.batch {
+		return c.ofBatch(fix)
+	}
+
+	if fix.kind != KindDependabot {
+		return []string{cardKey(fix.kind, fix.group, "", "", fix.repo, fix.alertNumber)}
+	}
+
+	k := string(fix.kind) + "\x00" + fix.group
+	if on := c.on[fix.key()+"\x00"+k]; len(on) > 0 {
+		return on
+	}
+
+	return c.any[k]
 }
 
 // pullCards are the keys of the cards each pull request relates to.

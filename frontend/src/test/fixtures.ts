@@ -200,16 +200,22 @@ import type {
   UpdateLocationKind,
   UpdateStatus,
   SecurityAlert,
+  SecurityBatch,
   SecurityCard,
   SecurityChipInfo,
+  SecurityFixPlan,
+  SecurityFixUnit,
   SecurityRelated,
   SecurityPull,
+  SecurityRepoCard,
   SecuritySession,
   SecurityRow,
   SecuritySection,
+  SecurityUnit,
   SecurityUnreadable,
   SecurityProgress,
   SecurityStatus,
+  SecurityTrend,
   SecurityView,
 } from '../platform'
 
@@ -1799,6 +1805,7 @@ export function prompt(overrides: Partial<Prompt> = {}): Prompt {
     extraFlags: {},
     starterKey: 'review-pr',
     fixPass: false,
+    batch: false,
     modified: false,
     usage: {
       defaults: ['pr'],
@@ -1964,6 +1971,7 @@ export function securityAlert(overrides: Partial<SecurityAlert> = {}): SecurityA
     firstSeenAt: '2026-11-20T09:05:00Z',
     snoozedUntil: '',
     dismissedAt: '',
+    ghsa: 'GHSA-2c6m-9xrv-q8fj',
     manifestPath: 'go.mod',
     requirements: '= 0.30.0',
     scope: 'runtime',
@@ -1981,17 +1989,46 @@ export function securityAlert(overrides: Partial<SecurityAlert> = {}): SecurityA
   }
 }
 
-// securityCard is a Dependabot advisory's card with one row, on acme-org/example-repo,
-// holding alerts, to do.
+// securityPackage is golang.org/x/net as a Dependabot card holds it: bumped to 0.31.0 to
+// clear its one advisory, GHSA-2c6m-9xrv-q8fj, of alerts alerts.
+export function securityPackage(
+  overrides: Partial<NonNullable<SecurityCard['package']>> = {},
+  alerts = 1,
+): NonNullable<SecurityCard['package']> {
+  return {
+    ecosystem: 'GO',
+    name: 'golang.org/x/net',
+    to: '0.31.0',
+    atLeast: [],
+    noFix: false,
+    unpatched: 0,
+    advisories: [
+      {
+        ghsa: 'GHSA-2c6m-9xrv-q8fj',
+        cves: ['CVE-2026-41234'],
+        severity: 'high',
+        summary: 'Excessive memory use in an HTTP/2 server',
+        url: 'https://github.com/advisories/GHSA-2c6m-9xrv-q8fj',
+        patchedVersion: '0.31.0',
+        alerts,
+      },
+    ],
+    ...overrides,
+  }
+}
+
+// securityCard is a Dependabot package's card with one row, on acme-org/example-repo,
+// holding alerts, to do: golang.org/x/net, its one advisory GHSA-2c6m-9xrv-q8fj (no package
+// for a card of another kind, unless overrides gives one).
 export function securityCard(overrides: Partial<SecurityCard> = {}, alerts = [securityAlert()]): SecurityCard {
   return {
-    key: 'dependabot:GHSA-2c6m-9xrv-q8fj',
+    key: 'dependabot:go/golang.org/x/net',
     kind: 'dependabot',
-    group: 'GHSA-2c6m-9xrv-q8fj',
+    group: 'go/golang.org/x/net',
     severity: 'high',
-    title: 'golang.org/x/net: excessive memory use in an HTTP/2 server',
+    title: 'golang.org/x/net',
     developmentOnly: false,
-    advisory: null,
+    package: (overrides.kind ?? 'dependabot') === 'dependabot' ? securityPackage({}, alerts.length) : null,
     rule: null,
     secret: null,
     repos: 1,
@@ -2019,6 +2056,7 @@ export function securityCard(overrides: Partial<SecurityCard> = {}, alerts = [se
         truncated: false,
         severity: 'high',
         newestAt: '2026-11-20T09:00:00Z',
+        units: rowUnitsOf(alerts),
         state: 'todo',
         context: { state: 'todo', pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
         lines: [],
@@ -2028,7 +2066,9 @@ export function securityCard(overrides: Partial<SecurityCard> = {}, alerts = [se
         adminOnly: [],
         sessions: [],
         pulls: [],
+        batch: null,
         blast: null,
+        raised: null,
       },
     ],
     sessions: [],
@@ -2041,7 +2081,7 @@ export function securityCard(overrides: Partial<SecurityCard> = {}, alerts = [se
 // securitySection is a section of cards as Go shows a list, under no heading unless
 // overrides gives one, naming no repository and its triage.
 export function securitySection(overrides: Partial<SecuritySection> = {}): SecuritySection {
-  return { heading: '', pinned: false, repo: '', snoozedUntil: '', dismissedAt: '', cards: [], ...overrides }
+  return { heading: '', pinned: false, repo: '', snoozedUntil: '', dismissedAt: '', cards: [], repos: [], ...overrides }
 }
 
 // levelShown is each of a view's lists as the Level order shows them: one section, under no
@@ -2089,10 +2129,357 @@ function securityLists(overrides: Partial<SecurityView>): Omit<SecurityView, 'sh
     dismissed: [],
     badge: 1,
     asking: 1,
+    posture: securityPosture(),
+    lens: 'fix',
     order: 'level',
     samples: false,
+    batches: [],
+    passes: [],
     ...overrides,
   }
+}
+
+// securityPosture is where the default view's open alerts stand: one high alert, one fix to
+// do, on one repository, one card by fix.
+export function securityPosture(overrides: Partial<SecurityView['posture']> = {}): SecurityView['posture'] {
+  return {
+    alerts: 1,
+    counts: { critical: 0, high: 1, medium: 0, low: 0 },
+    kinds: { dependabot: 1, codeScanning: 0, secretScanning: 0 },
+    units: 1,
+    fixes: { critical: 0, high: 1, medium: 0, low: 0 },
+    toDo: 1,
+    fixing: 0,
+    pulls: 0,
+    oldestCritical: null,
+    repos: 1,
+    cards: 1,
+    ...overrides,
+  }
+}
+
+// securityUnit is a fix unit as a repository's card lists it: lodash in web/package.json on
+// acme-org/example-api, bumped to 4.17.21 to clear two high advisories, to do, its card by
+// fix the lodash package's, needed on one other repository too.
+export function securityUnit(overrides: Partial<SecurityUnit> = {}): SecurityUnit {
+  return {
+    key: 'dependabot:npm:lodash:web/package.json',
+    kind: 'dependabot',
+    label: 'lodash',
+    group: 'dependabot:npm:web/package.json',
+    card: 'dependabot:npm/lodash',
+    alsoIn: 1,
+    ecosystem: 'npm',
+    package: 'lodash',
+    manifest: 'web/package.json',
+    manifests: ['web/package.json'],
+    requires: '4.17.15',
+    scope: 'runtime',
+    to: '4.17.21',
+    atLeast: [],
+    noFix: false,
+    unpatched: 0,
+    tool: '',
+    rule: '',
+    ruleName: '',
+    places: 0,
+    fileCount: 0,
+    ids: ['CVE-2026-31000', 'GHSA-lodash-0001-0001', 'GHSA-lodash-0002-0002'],
+    secretType: '',
+    secretTypeName: '',
+    where: null,
+    alertCount: 2,
+    cloneCount: 0,
+    counts: { critical: 0, high: 2, medium: 0, low: 0 },
+    severity: 'high',
+    oldestAt: '2026-05-14T09:00:00Z',
+    oldestCriticalAt: '',
+    state: 'todo',
+    context: { state: 'todo', pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
+    partly: [],
+    claimedBy: '',
+    doneIn: '',
+    releasedBy: '',
+    reason: '',
+    stillWaiting: false,
+    pulls: [],
+    batchable: true,
+    ...overrides,
+    // A unit the dialog may batch starts ticked while it is to do or Dependabot couldn't,
+    // as Go ticks it (Unit.ticked), unless the test says otherwise.
+    ticked:
+      overrides.ticked ??
+      ((overrides.batchable ?? true) && ['todo', 'dependabot-failed'].includes(overrides.state ?? 'todo')),
+  }
+}
+
+// fixAlert is an alert a fix unit clears, as a repository's Fix dialog reads it: Dependabot
+// alert number on acme-org/example-api, of severity, on lodash's advisory.
+export function fixAlert(
+  number: number,
+  severity: SecurityFixUnit['severity'] = 'high',
+  overrides: Partial<SecurityFixUnit['alerts'][number]> = {},
+): SecurityFixUnit['alerts'][number] {
+  return {
+    key: `dependabot:acme-org/example-api#${String(number)}`,
+    number,
+    url: `https://github.com/acme-org/example-api/security/dependabot/${String(number)}`,
+    severity,
+    createdAt: '2026-05-14T09:00:00Z',
+    ghsa: `GHSA-fixa-${String(number).padStart(4, '0')}-0001`,
+    cves: [],
+    summary: 'Prototype pollution',
+    vulnerableRange: '< 4.17.21',
+    patchedVersion: '4.17.21',
+    requirements: '4.17.15',
+    manifestPath: 'web/package.json',
+    message: '',
+    location: null,
+    ...overrides,
+  }
+}
+
+// fixClone is an advisory, ghsa, the clones alone raise on a fix unit's package on
+// acme-org/example-api, with no alert of GitHub's: its row's key is what a fix names it by.
+export function fixClone(ghsa: string): SecurityFixUnit['clones'][number] {
+  return {
+    ghsa,
+    summary: 'Prototype pollution',
+    severity: 'high',
+    vulnerableRange: '< 4.17.21',
+    patchedVersion: '4.17.21',
+    blast: {
+      key: `dependabot:acme-org/example-api@${ghsa}`,
+      advisories: [ghsa],
+      tip: 'origin/main',
+      current: true,
+      alerts: 'enabled',
+      requires: [],
+    },
+  }
+}
+
+// fixUnit is a fix unit as a repository's Fix dialog reads it (RepoFixPlan), with its
+// alerts: lodash in web/package.json on acme-org/example-api, bumped to 4.17.21 to clear two
+// high advisories, to do and ticked; its counts and severity are its alerts', and whether a
+// batch may take it and the dialog ticks it are worked out as Go works them out, unless the
+// test says otherwise.
+export function fixUnit(overrides: Partial<SecurityFixUnit> = {}): SecurityFixUnit {
+  const alerts = overrides.alerts ?? [fixAlert(1), fixAlert(2)]
+  const counts = { critical: 0, high: 0, medium: 0, low: 0 }
+
+  for (const a of alerts) {
+    counts[a.severity] += 1
+  }
+
+  const severity = (['critical', 'high', 'medium', 'low'] as const).find((s) => counts[s] > 0) ?? 'low'
+  const kind = overrides.kind ?? 'dependabot'
+  const state = overrides.state ?? 'todo'
+  const claimedBy = overrides.claimedBy ?? ''
+  const batchable =
+    overrides.batchable ??
+    (kind !== 'secret-scanning' &&
+      overrides.noFix !== true &&
+      claimedBy === '' &&
+      ['todo', 'dependabot-failed', 'maybe-fixed'].includes(state))
+
+  return {
+    key: 'dependabot:npm:lodash:web/package.json',
+    kind,
+    owner: 'acme-org',
+    name: 'example-api',
+    repoKey: 'acme-org/example-api',
+    label: 'lodash',
+    ecosystem: 'npm',
+    package: 'lodash',
+    manifest: 'web/package.json',
+    manifests: ['web/package.json'],
+    requires: '4.17.15',
+    scope: 'runtime',
+    to: '4.17.21',
+    atLeast: [],
+    noFix: false,
+    unpatched: 0,
+    tool: '',
+    rule: '',
+    ruleName: '',
+    places: 0,
+    files: [],
+    secretType: '',
+    secretTypeName: '',
+    where: null,
+    alerts,
+    clones: [],
+    counts,
+    severity,
+    oldestAt: '2026-05-14T09:00:00Z',
+    oldestCriticalAt: alerts.some((a) => a.severity === 'critical') ? '2026-05-14T09:00:00Z' : '',
+    state,
+    context: { state, pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
+    partly: [],
+    claimedBy,
+    doneIn: '',
+    releasedBy: '',
+    reason: '',
+    batchable,
+    ticked: batchable && (state === 'todo' || state === 'dependabot-failed'),
+    ...overrides,
+  }
+}
+
+// fixPlan is acme-org/example-api's fix plan of units (one lodash bump unless given), worst
+// first as given, with each scope counted as Go counts it: the units the dialog ticks to
+// start, by their worst, their scope, and their kind.
+export function fixPlan(
+  units: SecurityFixUnit[] = [fixUnit()],
+  overrides: Partial<SecurityFixPlan> = {},
+): SecurityFixPlan {
+  const count = (keep: (u: SecurityFixUnit) => boolean) => {
+    const kept = units.filter((u) => u.ticked && keep(u))
+
+    return { units: kept.length, alerts: kept.reduce((n, u) => n + u.alerts.length, 0) }
+  }
+
+  return {
+    enabled: true,
+    samples: false,
+    owner: 'acme-org',
+    name: 'example-api',
+    repoKey: 'acme-org/example-api',
+    units,
+    scopes: {
+      all: count(() => true),
+      criticalHigh: count((u) => u.severity === 'critical' || u.severity === 'high'),
+      runtime: count((u) => u.scope !== 'development'),
+      dependabot: count((u) => u.kind === 'dependabot'),
+      codeScanning: count((u) => u.kind === 'code-scanning'),
+    },
+    next: null,
+    ...overrides,
+  }
+}
+
+// unitCounts sums units' alerts by severity and by kind, as Go sums a repository's card.
+function unitCounts(units: readonly SecurityUnit[]): {
+  counts: SecurityRepoCard['counts']
+  kinds: SecurityRepoCard['kinds']
+} {
+  const counts = { critical: 0, high: 0, medium: 0, low: 0 }
+  const kinds = { dependabot: 0, codeScanning: 0, secretScanning: 0 }
+
+  for (const u of units) {
+    for (const s of ['critical', 'high', 'medium', 'low'] as const) {
+      counts[s] += u.counts[s]
+    }
+
+    kinds[u.kind === 'dependabot' ? 'dependabot' : u.kind === 'code-scanning' ? 'codeScanning' : 'secretScanning'] +=
+      u.alertCount
+  }
+
+  return { counts, kinds }
+}
+
+// securityRepoCard is acme-org/example-api's card in the repository lens, holding units (one
+// lodash bump unless given), its counts summed from them, to do, cloned, not pinned.
+export function securityRepoCard(
+  overrides: Partial<SecurityRepoCard> = {},
+  units: SecurityUnit[] = [securityUnit()],
+): SecurityRepoCard {
+  const owner = overrides.owner ?? 'acme-org'
+  const name = overrides.name ?? 'example-api'
+  const { counts, kinds } = unitCounts(units)
+  const severity = (['critical', 'high', 'medium', 'low'] as const).find((s) => counts[s] > 0) ?? 'low'
+
+  return {
+    key: `repo:${owner}/${name}`.toLowerCase(),
+    owner,
+    name,
+    repoKey: `${owner}/${name}`.toLowerCase(),
+    pinned: false,
+    cloned: true,
+    edge: 'yours',
+    severity,
+    alerts: units.reduce((n, u) => n + u.alertCount, 0),
+    counts,
+    kinds,
+    units,
+    toDo: units.filter((u) => u.state === 'todo' || u.state === 'dependabot-failed' || u.state === 'resolve').length,
+    fixing: units.filter((u) => u.state === 'fixing').length,
+    pulls: [],
+    asks: true,
+    oldestAt: units.map((u) => u.oldestAt).sort()[0] ?? '',
+    newestAt: '2026-06-10T09:00:00Z',
+    sessions: [],
+    batch: null,
+    next: null,
+    snoozedUntil: '',
+    dismissedAt: '',
+    ...overrides,
+  }
+}
+
+// securityRepoView is the Security tab in the repository lens: cards (example-api's alone
+// unless given) open in one section under no heading, in the Level order, nothing set
+// aside, the lists by fix empty as Go sends them in this lens.
+export function securityRepoView(
+  repos: SecurityRepoCard[] = [securityRepoCard()],
+  overrides: Partial<SecurityView> = {},
+): SecurityView {
+  return securityView({
+    lens: 'repo',
+    open: [],
+    snoozed: [],
+    dismissed: [],
+    badge: repos.length,
+    asking: repos.filter((r) => r.asks).length,
+    shown: { open: repos.length === 0 ? [] : [securitySection({ repos })], snoozed: [], dismissed: [] },
+    ...overrides,
+  })
+}
+
+// rowUnitsOf is a row's one fix unit of alerts, in state (to do unless given): its alerts by
+// severity, as Go counts them, the worst of them, whether each is on a development
+// dependency, and their numbers; clones, the advisories the clones raise that join it, make
+// it high with no alert.
+export function rowUnitsOf(
+  alerts: SecurityAlert[],
+  clones: string[] = [],
+  state: SecurityRow['state'] = 'todo',
+): SecurityRow['units'] {
+  const counts = { critical: 0, high: 0, medium: 0, low: 0 }
+
+  for (const a of alerts) {
+    counts[a.severity] += 1
+  }
+
+  const severity =
+    (['critical', 'high', 'medium', 'low'] as const).find((s) => counts[s] > 0) ?? (clones.length > 0 ? 'high' : 'low')
+  const dev = alerts.length > 0 && alerts.every((a) => a.scope === 'development')
+
+  // oldestCriticalAt is when its oldest critical alert was raised, GitHub's time else when the
+  // app first saw it.
+  const oldestCriticalAt =
+    alerts
+      .filter((a) => a.severity === 'critical')
+      .map((a) => a.createdAt || a.firstSeenAt)
+      .sort()[0] ?? ''
+
+  return [
+    {
+      counts,
+      severity,
+      state,
+      dev,
+      pulls: [],
+      alerts: alerts.map((a) => a.number),
+      clones,
+      oldestCriticalAt,
+      claimedBy: '',
+      doneIn: '',
+      releasedBy: '',
+      reason: '',
+    },
+  ]
 }
 
 // securityRow is a card's row on owner/name, to do, holding alerts, its repository set
@@ -2116,6 +2503,7 @@ export function securityRow(overrides: Partial<SecurityRow> = {}, alerts = [secu
     truncated: false,
     severity: 'high',
     newestAt: '2026-11-20T09:00:00Z',
+    units: rowUnitsOf(alerts, [], overrides.state),
     state: 'todo',
     context: { state: 'todo', pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
     lines: [],
@@ -2125,7 +2513,9 @@ export function securityRow(overrides: Partial<SecurityRow> = {}, alerts = [secu
     adminOnly: [],
     sessions: [],
     pulls: [],
+    batch: null,
     blast: null,
+    raised: null,
     ...overrides,
   }
 }
@@ -2149,6 +2539,26 @@ export function securityPull(overrides: Partial<SecurityPull> = {}): SecurityPul
     autoMergePending: false,
     mergeBot: '',
     bumpsTo: '',
+    ...overrides,
+  }
+}
+
+// securityBatch is a batch as Go follows it (BatchProgress): example-api's of seven fixes,
+// launched a quarter of an hour before the fixed clock's time, its session at work with
+// three ticked, nothing given back and no pull request yet, unless overrides says otherwise.
+export function securityBatch(overrides: Partial<SecurityBatch> = {}): SecurityBatch {
+  return {
+    owner: 'acme-org',
+    name: 'example-api',
+    repoKey: 'acme-org/example-api',
+    task: 'sec-example-api-20260615',
+    launchedAt: '2026-06-15T11:45:00Z',
+    stage: 'working',
+    units: 7,
+    done: 3,
+    released: [],
+    session: securitySession({ id: 'batch-1', prompt: 'Fix repository alerts' }),
+    pull: null,
     ...overrides,
   }
 }
@@ -2185,6 +2595,7 @@ export function blastRow(overrides: Partial<SecurityRow> = {}): SecurityRow {
       newestAt: '',
       blast: {
         key: `dependabot:acme-org/${name}@GHSA-2c6m-9xrv-q8fj`,
+        advisories: ['GHSA-2c6m-9xrv-q8fj'],
         tip: 'origin/main',
         current: true,
         alerts: 'disabled',
@@ -2199,10 +2610,159 @@ export function blastRow(overrides: Partial<SecurityRow> = {}): SecurityRow {
           },
         ],
       },
+      units: rowUnitsOf([], ['GHSA-2c6m-9xrv-q8fj'], overrides.state),
       ...overrides,
     },
     [],
   )
+}
+
+// mixedPosture is where mixedSecurityView's open alerts stand, as Go counts them.
+export function mixedPosture(): SecurityView['posture'] {
+  return {
+    alerts: 9,
+    counts: { critical: 2, high: 3, medium: 2, low: 2 },
+    kinds: { dependabot: 5, codeScanning: 3, secretScanning: 1 },
+    units: 6,
+    fixes: { critical: 2, high: 2, medium: 2, low: 2 },
+    toDo: 3,
+    fixing: 1,
+    pulls: 3,
+    oldestCritical: {
+      at: '2026-05-01T09:00:00Z',
+      key: 'x:acme-org/example-api#1',
+      unit: 'dependabot:npm/lodash@acme-org/example-api',
+      label: 'lodash',
+      owner: 'acme-org',
+      name: 'example-api',
+    },
+    repos: 3,
+    cards: 4,
+  }
+}
+
+// mixedSecurityView is a view by fix whose rows hold alerts of mixed severities, each row
+// one fix unit, as most rows are, and mixedPosture its posture: lodash on example-api
+// (critical, its oldest alert and the view's oldest critical, high, and medium; being fixed,
+// the fix's #88 open), on example-web (medium), and raised by the clones on example-docs; a
+// CodeQL rule on example-api (high, high, low), the fix's #91 open; a leaked secret on
+// example-web (critical); and a development-only package on example-api (low), Dependabot's
+// #12 open. repoLensOf shows it by repository.
+export function mixedSecurityView(): SecurityView {
+  const alert = (repo: string, n: number, severity: SecurityAlert['severity'], day: string, more = {}) =>
+    securityAlert({
+      key: `x:acme-org/${repo}#${String(n)}`,
+      number: n,
+      severity,
+      createdAt: `2026-${day}T09:00:00Z`,
+      ...more,
+    })
+  const state = (s: SecurityRow['state'], pull: SecurityPull | null = null): Partial<SecurityRow> => ({
+    state: s,
+    context: { state: s, pull, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
+  })
+  // card is a card whose counts are its rows', as Go counts them.
+  const card = (overrides: Partial<SecurityCard> & Pick<SecurityCard, 'rows'>) =>
+    securityCard({
+      ...overrides,
+      repos: overrides.rows.length,
+      alerts: overrides.rows.reduce((n, r) => n + r.alerts.length, 0),
+    })
+  const pull = (number: number, by: SecurityPull['by'] = 'fix') =>
+    securityPull({ repo: 'acme-org/example-api', number, by })
+  // pulled is row with the pull request numbered n open about its one fix unit.
+  const pulled = (row: SecurityRow, n: number): SecurityRow => ({
+    ...row,
+    units: row.units.map((u) => ({ ...u, pulls: [n] })),
+  })
+  const lodash = card({
+    key: 'dependabot:npm/lodash',
+    title: 'lodash',
+    severity: 'critical',
+    package: securityPackage({ ecosystem: 'NPM', name: 'lodash', to: '4.17.21' }),
+    rows: [
+      pulled(
+        securityRow({ name: 'example-api', severity: 'critical', ...state('fixing', pull(88)) }, [
+          alert('example-api', 1, 'critical', '05-01'),
+          alert('example-api', 2, 'high', '05-05'),
+          alert('example-api', 3, 'medium', '05-06'),
+        ]),
+        88,
+      ),
+      securityRow({ name: 'example-web', severity: 'medium' }, [alert('example-web', 4, 'medium', '05-07')]),
+      blastRow({ name: 'example-docs' }),
+    ],
+  })
+  const sql = card({
+    key: 'code-scanning:CodeQL/go/sql-injection',
+    kind: 'code-scanning',
+    title: 'go/sql-injection',
+    severity: 'high',
+    package: null,
+    rule: { tool: 'CodeQL', id: 'go/sql-injection', name: 'SQL injection', description: '' },
+    rows: [
+      pulled(
+        securityRow({ name: 'example-api', severity: 'high', ...state('fix-open', pull(91)) }, [
+          alert('example-api', 5, 'high', '05-02', { manifestPath: '' }),
+          alert('example-api', 6, 'high', '05-03', { manifestPath: '' }),
+          alert('example-api', 7, 'low', '05-04', { manifestPath: '' }),
+        ]),
+        91,
+      ),
+    ],
+  })
+  const leak = card({
+    key: 'secret-scanning:acme-org/example-web#8',
+    kind: 'secret-scanning',
+    title: 'Generic API key',
+    severity: 'critical',
+    package: null,
+    secret: { type: 'generic_api_key', typeName: 'Generic API key', generic: true, provider: '' },
+    rows: [
+      securityRow({ name: 'example-web', severity: 'critical' }, [
+        alert('example-web', 8, 'critical', '06-01', { manifestPath: '' }),
+      ]),
+    ],
+  })
+  const dev = card({
+    key: 'dependabot:npm/left-pad',
+    title: 'left-pad',
+    severity: 'low',
+    developmentOnly: true,
+    package: securityPackage({ ecosystem: 'NPM', name: 'left-pad', to: '1.3.0' }),
+    rows: [
+      pulled(
+        securityRow({ name: 'example-api', severity: 'low', ...state('dependabot-open', pull(12, 'dependabot')) }, [
+          alert('example-api', 9, 'low', '05-09', { scope: 'development' }),
+        ]),
+        12,
+      ),
+    ],
+  })
+
+  return securityView({
+    open: [leak, lodash, sql, dev],
+    snoozed: [],
+    dismissed: [],
+    badge: 4,
+    asking: 2,
+    posture: mixedPosture(),
+  })
+}
+
+// securityTrend is the 30 days up to the fixed clock's, May 17 to June 15, 2026: an alert
+// opened every third day from the first (10 in all), and two closed every fifth from the
+// fifth (12 in all), the switch on, unless overrides says otherwise.
+export function securityTrend(overrides: Partial<SecurityTrend> = {}): SecurityTrend {
+  return {
+    enabled: true,
+    days: Array.from({ length: 30 }, (_, i) => ({
+      day: new Date(Date.UTC(2026, 4, 17 + i)).toISOString().slice(0, 10),
+      opened: i % 3 === 0 ? 1 : 0,
+      closed: i % 5 === 4 ? 2 : 0,
+    })),
+    ...overrides,
+  }
 }
 
 // securityStatus is the Security tab's sweep, on, having read three repositories, nothing
@@ -2491,6 +3051,7 @@ function bulkAlert(
     severity,
     createdAt: bulkAgo(minutes),
     firstSeenAt: bulkAgo(minutes - 5),
+    ghsa: '',
     ...change,
   })
 }
@@ -2499,7 +3060,7 @@ function bulkAlert(
 // pull requests summed from its rows as Go sums them.
 function bulkCardOf(
   card: Pick<SecurityCard, 'key' | 'kind' | 'group' | 'severity' | 'title' | 'developmentOnly'> &
-    Partial<Pick<SecurityCard, 'advisory' | 'rule' | 'secret'>>,
+    Partial<Pick<SecurityCard, 'package' | 'rule' | 'secret'>>,
   rows: SecurityRow[],
 ): SecurityCard {
   const toDo = rows.filter((r) => r.state === 'todo' || r.state === 'dependabot-failed' || r.state === 'resolve')
@@ -2526,18 +3087,25 @@ function bulkCardOf(
   )
 }
 
-// bulkAdvisoryRow is row j of bulk Dependabot card i, on pkg: to do, unless it is the first
-// row of every 40th card from the 6th, where a fix's session is at work, from the 16th, where
-// the fix's pull request is open, from the 26th, where it merged and waits for GitHub, and
-// from the 36th, where Dependabot couldn't open one; or about one row in seven, where
-// Dependabot's pull request is open, its checks in each state in turn.
-function bulkAdvisoryRow(i: number, j: number, pkg: BulkPackage, severity: SecurityCard['severity']): SecurityRow {
+// bulkAdvisoryRow is row j of bulk Dependabot card i, on pkg, its alerts of advisory ghsa:
+// to do, unless it is the first row of every 40th card from the 6th, where a fix's session is
+// at work, from the 16th, where the fix's pull request is open, from the 26th, where it
+// merged and waits for GitHub, and from the 36th, where Dependabot couldn't open one; or
+// about one row in seven, where Dependabot's pull request is open, its checks in each state
+// in turn.
+function bulkAdvisoryRow(
+  i: number,
+  j: number,
+  pkg: BulkPackage,
+  severity: SecurityCard['severity'],
+  ghsa: string,
+): SecurityRow {
   const repo = bulkRepo(i, j)
   const name = `${repo.owner}/${repo.name}`
   const number = i * 4 + j + 1
   const minutes = 30 + ((i * 7919) % (90 * 24 * 60)) + j * 600
   const scope = i % 9 === 4 ? 'development' : 'runtime'
-  const requires = { manifestPath: pkg.manifest, requirements: `= ${pkg.version}`, scope } as const
+  const requires = { ghsa, manifestPath: pkg.manifest, requirements: `= ${pkg.version}`, scope } as const
   const alerts = [bulkAlert('dependabot', repo, number, severity, minutes, requires)]
 
   if ((i + j) % 5 === 0) {
@@ -2624,8 +3192,9 @@ const bulkSeverities = [
 const bulkRowCounts = [1, 1, 2, 1, 1, 3, 1, 2, 1, 4]
 
 // bulkCard is bulk card i: a leaked secret every 25th, on one repository; a code scanning
-// rule of one of bulkTools about every 8th, on one or two; and a Dependabot advisory
-// otherwise, on one to four (most on one), every 9th on development dependencies alone.
+// rule of one of bulkTools about every 8th, on one or two; and a Dependabot package of one
+// advisory otherwise, on one to four (most on one), every 9th on development dependencies
+// alone.
 function bulkCard(i: number): SecurityCard {
   if (i % 25 === 0) {
     const secret = bulkPick(bulkSecrets, i / 25)
@@ -2695,27 +3264,40 @@ function bulkCard(i: number): SecurityCard {
   const severity = bulkPick(bulkSeverities, i)
   const ghsa = bulkGHSA(i)
   const summary = `${pkg.name}: ${bulkPick(bulkProblems, i * 3)}`
+  // Each card a package of its own, its one advisory another for each card, as an account of
+  // that many packages would hold them.
+  const group = `${pkg.ecosystem.toLowerCase()}/${pkg.name}${i < bulkPackages.length ? '' : `-${String(i)}`}`
+  const rows = Array.from({ length: bulkPick(bulkRowCounts, i) }, (_, j) => bulkAdvisoryRow(i, j, pkg, severity, ghsa))
 
   return bulkCardOf(
     {
-      key: `dependabot:${ghsa}`,
+      key: `dependabot:${group}`,
       kind: 'dependabot',
-      group: ghsa,
+      group,
       severity,
-      title: summary,
+      title: pkg.name,
       developmentOnly: i % 9 === 4,
-      advisory: {
-        ghsa,
-        cves: [`CVE-2026-${String(10_000 + i * 13)}`],
-        summary,
-        url: `https://github.com/advisories/${ghsa}`,
-        package: pkg.name,
+      package: {
         ecosystem: pkg.ecosystem,
-        vulnerableRange: `< ${pkg.patched}`,
-        patchedVersion: pkg.patched,
+        name: pkg.name,
+        to: pkg.patched,
+        atLeast: [],
+        noFix: false,
+        unpatched: 0,
+        advisories: [
+          {
+            ghsa,
+            cves: [`CVE-2026-${String(10_000 + i * 13)}`],
+            severity,
+            summary,
+            url: `https://github.com/advisories/${ghsa}`,
+            patchedVersion: pkg.patched,
+            alerts: rows.reduce((n, r) => n + r.alerts.length, 0),
+          },
+        ],
       },
     },
-    Array.from({ length: bulkPick(bulkRowCounts, i) }, (_, j) => bulkAdvisoryRow(i, j, pkg, severity)),
+    rows,
   )
 }
 
@@ -2737,7 +3319,7 @@ function levelOrder(a: SecurityCard, b: SecurityCard): number {
 
 // bulkSecurityCards are n open cards, as a sweep of an account spanning 80 repositories
 // finds them, in the Level order Go sends them: a leaked secret every 25th, a code scanning
-// rule on one or two repositories about every 8th, and the rest Dependabot advisories, each
+// rule on one or two repositories about every 8th, and the rest Dependabot packages, each
 // on one to four repositories, most on one, some on development dependencies alone. Most
 // rows are to do, about one in seven has Dependabot's pull request open, and a few have a
 // fix's session at work, a fix's pull request open or merged, or Dependabot unable to open
@@ -2759,6 +3341,169 @@ export function securityViewOf(n: number, overrides: Partial<SecurityView> = {})
     asking: open.filter((c) => c.asks).length,
     ...overrides,
   })
+}
+
+// unitKindOrder orders a repository's unit groups as Go does: Dependabot's, then code
+// scanning's, then the leaked secrets.
+const unitKindOrder: Readonly<Record<SecurityCard['kind'], number>> = {
+  dependabot: 0,
+  'code-scanning': 1,
+  'secret-scanning': 2,
+}
+
+// unitScopeOf is the scope of a unit of alerts, a card of kind's, as Go's unitScope says it:
+// runtime when any is on a runtime dependency, development when each is on a development one,
+// unknown otherwise, and for a unit of no Dependabot alert.
+function unitScopeOf(kind: SecurityCard['kind'], alerts: readonly SecurityAlert[]): SecurityUnit['scope'] {
+  if (kind !== 'dependabot' || alerts.length === 0) {
+    return ''
+  }
+
+  if (alerts.some((a) => a.scope === 'runtime')) {
+    return 'runtime'
+  }
+
+  return alerts.every((a) => a.scope === 'development') ? 'development' : ''
+}
+
+// unitsOfRow are a card's row on one repository as that repository's card lists it in the
+// repository lens: a unit for each of the row's (Row.units), clearing its alerts and naming
+// the advisories its clone rows raise, in its state, needed on the card's other repositories
+// too.
+function unitsOfRow(card: SecurityCard, row: SecurityRow): SecurityUnit[] {
+  const ecosystem = card.package?.ecosystem.toLowerCase() ?? ''
+  const tool = card.rule?.tool ?? ''
+  const cves = (ghsa: string) => card.package?.advisories.find((a) => a.ghsa === ghsa)?.cves ?? []
+  const cloneManifest = (row.blast ?? row.raised)?.requires[0]?.manifestPath ?? ''
+
+  return row.units.map((u, i) => {
+    const alerts = row.alerts.filter((a) => u.alerts.includes(a.number))
+    const first = alerts[0]
+    const manifest = first?.manifestPath ?? cloneManifest
+    const group =
+      card.kind === 'dependabot'
+        ? `dependabot:${ecosystem}:${manifest}`
+        : card.kind === 'code-scanning'
+          ? `code-scanning:${tool}`
+          : 'secret-scanning'
+    // ids are its advisories by ID, as Go names them: its alerts' GHSA and CVE IDs, and those
+    // its clone rows raise.
+    const ids = [
+      ...alerts.flatMap((a) => (card.kind === 'dependabot' ? [a.ghsa, ...cves(a.ghsa)] : [])),
+      ...u.clones,
+    ].filter((id) => id !== '')
+
+    return securityUnit({
+      key: i === 0 ? `${card.key}@${row.repoKey}` : `${card.key}@${row.repoKey}#${String(i)}`,
+      kind: card.kind,
+      label: card.title,
+      group,
+      card: card.key,
+      alsoIn: card.rows.length - 1,
+      ids: [...new Set(ids)].sort(),
+      ecosystem,
+      package: card.package?.name ?? '',
+      manifest,
+      manifests: manifest === '' ? [] : [manifest],
+      requires: '',
+      scope: unitScopeOf(card.kind, alerts),
+      to: card.package?.to ?? '',
+      tool,
+      rule: card.rule?.id ?? '',
+      ruleName: card.rule?.name ?? '',
+      places: card.kind === 'code-scanning' ? alerts.length : 0,
+      fileCount: card.kind === 'code-scanning' ? 1 : 0,
+      secretType: card.secret?.type ?? '',
+      secretTypeName: card.secret?.typeName ?? '',
+      where: first?.location ?? null,
+      alertCount: alerts.length,
+      cloneCount: u.clones.length,
+      counts: u.counts,
+      severity: u.severity,
+      oldestAt: alerts.map((a) => a.createdAt).sort()[0] ?? '',
+      oldestCriticalAt: u.oldestCriticalAt,
+      state: u.state,
+      context: [row.context, ...row.lines].find((c) => c.state === u.state) ?? { ...row.context, state: u.state },
+      pulls: u.pulls,
+      claimedBy: u.claimedBy,
+      doneIn: u.doneIn,
+      releasedBy: u.releasedBy,
+      reason: u.reason,
+      stillWaiting: row.stillWaiting,
+      batchable: card.kind !== 'secret-scanning' && u.state === 'todo',
+    })
+  })
+}
+
+// repoCardsOf are a list's cards by fix as the repository lens shows them: a card per
+// repository, worst first, then the most alerts, then by name, each unit one of its rows' units,
+// grouped as Go groups them; edge none when set aside.
+function repoCardsOf(cards: readonly SecurityCard[], setAside: boolean): SecurityRepoCard[] {
+  const byRepo = new Map<string, { row: SecurityRow; units: SecurityUnit[] }>()
+
+  for (const card of cards) {
+    for (const row of card.rows) {
+      const got = byRepo.get(row.repoKey) ?? { row, units: [] }
+
+      got.units.push(...unitsOfRow(card, row))
+      byRepo.set(row.repoKey, got)
+    }
+  }
+
+  const out = [...byRepo.values()].map(({ row, units }) => {
+    units.sort(
+      (a, b) =>
+        unitKindOrder[a.kind] - unitKindOrder[b.kind] ||
+        a.group.localeCompare(b.group) ||
+        bulkSeverityRank[a.severity] - bulkSeverityRank[b.severity],
+    )
+
+    const asks = units.some((u) => u.state === 'todo' || u.state === 'dependabot-failed' || u.state === 'resolve')
+    const agent = units.some((u) => u.state === 'fixing' || u.state === 'session' || u.state === 'routine')
+
+    return securityRepoCard(
+      {
+        owner: row.owner,
+        name: row.name,
+        pinned: row.pinned,
+        cloned: row.cloned,
+        edge: setAside ? 'none' : agent ? 'agent' : asks ? 'yours' : 'waiting',
+        asks,
+        newestAt:
+          units
+            .map((u) => u.oldestAt)
+            .sort()
+            .at(-1) ?? '',
+      },
+      units,
+    )
+  })
+
+  return out.sort(
+    (a, b) =>
+      bulkSeverityRank[a.severity] - bulkSeverityRank[b.severity] || b.alerts - a.alerts || a.key.localeCompare(b.key),
+  )
+}
+
+// repoLensOf is view as the repository lens shows the same alerts: each list's cards by
+// fix made a card per repository (repoCardsOf), in one section under no heading, the lists
+// by fix empty, as Go sends a view in that lens.
+export function repoLensOf(view: SecurityView): SecurityView {
+  const open = repoCardsOf(view.open, false)
+  const snoozed = repoCardsOf(view.snoozed, true)
+  const dismissed = repoCardsOf(view.dismissed, true)
+  const one = (repos: SecurityRepoCard[]) => (repos.length === 0 ? [] : [securitySection({ repos })])
+
+  return {
+    ...view,
+    lens: 'repo',
+    open: [],
+    snoozed: [],
+    dismissed: [],
+    badge: open.length,
+    asking: open.filter((r) => r.asks).length,
+    shown: { open: one(open), snoozed: one(snoozed), dismissed: one(dismissed) },
+  }
 }
 
 // prompts is a small library: two pull request prompts, an issue prompt, and one for both.

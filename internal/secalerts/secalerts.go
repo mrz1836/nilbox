@@ -76,8 +76,15 @@ const (
 	// GenericEvery is how often the generic secrets are read, Check now aside.
 	GenericEvery = 24 * time.Hour
 
-	// ClosedKept is how long an alert GitHub closed is kept, for what follows a fix to read.
-	ClosedKept = 30 * 24 * time.Hour
+	// ClosedRead is how long after GitHub closed an alert the view and the blast radius still
+	// read it, for what follows a fix (a clone behind GitHub), as long as the trend's window,
+	// TrendDays. A Dependabot alert whose advisory is open on some repository is read however
+	// long ago it closed.
+	ClosedRead = 30 * 24 * time.Hour
+
+	// ClosedKept is how long an alert GitHub closed is kept: ClosedRead, and five days more
+	// that the trend alone reads, so a whole window of local days always has its closes.
+	ClosedKept = ClosedRead + 5*24*time.Hour
 
 	// MaxTargets is the most cards and alerts one triage sets aside or brings back.
 	MaxTargets = 500
@@ -213,10 +220,16 @@ type AgentSession struct {
 }
 
 // Sessions reads the agent sessions the sessions follow, newest first, those that ended
-// lately included, none while the app doesn't follow sessions, asking nothing. Core adapts
-// the sessions.
+// lately included, none while the app doesn't follow sessions, asking nothing; and the
+// newest message the session with id wrote that shows a checklist (fixlist.Marker alone on
+// a line), else its last message, whole, however long, from the agent's own files on this
+// Mac, which a batch's follower reads its checklist from (batchfollow.go), so an agent that
+// says more after its list is read all the same: partial reports only the start the
+// sessions keep of its last message, as when the agent's files can't be read. Core adapts
+// the sessions, the checklist through sessions.WholeWordsHolding.
 type Sessions interface {
 	List(ctx context.Context) ([]AgentSession, error)
+	Checklist(ctx context.Context, id string) (text string, partial bool, err error)
 }
 
 // RoutineOn is an Autopilot routine on an item: running there, or due to run next, with
@@ -298,6 +311,10 @@ type Config struct {
 	// Sweeper's waits run on the real clock.
 	Clock clock.Clock
 
+	// Location is where the user's days begin and end, which the trend counts by (Trend); nil
+	// is the system's own, time.Local.
+	Location *time.Location
+
 	// Events hears event.SecurityUpdated; nil drops it.
 	Events event.Sink
 
@@ -336,6 +353,7 @@ type Service struct {
 	inbox    Inbox
 	home     string
 	clock    clock.Clock
+	loc      *time.Location
 	events   event.Sink
 	logger   *slog.Logger
 
@@ -396,6 +414,13 @@ type Service struct {
 	asked   map[pullKey]bool
 	onPulls func([]PullRef)
 
+	// looked is, by batch, when a session of it still open was last read, and whether one
+	// was at work then (followHeld), which spares reading it again within ProgressEvery and
+	// decides nothing else; looking holds one look at the batches at a time, the Sweeper's or
+	// a sweep's.
+	looked  map[int64]batchRead
+	looking sync.Mutex
+
 	// gen counts the changes of what a view reads from memory rather than the database (the
 	// clones' folders, dirs; the clones' read, radius; and the source standing in, use),
 	// which every view's key holds (cache.go).
@@ -417,9 +442,13 @@ func NewService(cfg Config) *Service {
 			manifests: cfg.Manifests,
 		},
 		prefsDB: cfg.Pool, prefs: prefs.New(cfg.Pool, cfg.Clock), settings: cfg.Settings, inbox: cfg.Inbox,
-		home: cfg.Home, clock: clock.Or(cfg.Clock), events: event.Or(cfg.Events), logger: logging.Or(cfg.Logger),
-		running: make(chan struct{}, 1), related: map[pullKey]relatedPull{}, atWork: map[int64]bool{},
-		asked: map[pullKey]bool{},
+		home: cfg.Home, clock: clock.Or(cfg.Clock), loc: cfg.Location, events: event.Or(cfg.Events),
+		logger: logging.Or(cfg.Logger), running: make(chan struct{}, 1), related: map[pullKey]relatedPull{},
+		atWork: map[int64]bool{}, asked: map[pullKey]bool{}, looked: map[int64]batchRead{},
+	}
+
+	if s.loc == nil {
+		s.loc = time.Local //nolint:gosmopolitan // the trend counts the user's own days
 	}
 
 	s.use(s.base)

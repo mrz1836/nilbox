@@ -498,11 +498,12 @@ export interface PromptChoice {
 
 /**
  * RepoLaunchRequest asks to start a session on a repository rather than on an inbox item.
- * Repo, Dir, and PromptID are required, and Alert with a prompt for security alerts; every
- * other choice is optional, and a zero or nil one keeps what the repository's launch
- * settings resolve to, as a LaunchRequest's does. The launch works out its worktree's name
- * itself, from the user's day and, for a fix, from what fixes its alert (prompts.AlertTask),
- * so no request names one.
+ * Repo, Dir, and PromptID are required, and Alert or Alerts with a prompt for security
+ * alerts; every other choice is optional, and a zero or nil one keeps what the
+ * repository's launch settings resolve to, as a LaunchRequest's does. The launch works out
+ * its worktree's name itself, from the user's day and, for a fix, from what fixes its alert
+ * (prompts.AlertTask), or, for a batch, from the repository (prompts.BatchTask), so no
+ * request names one.
  */
 export interface RepoLaunchRequest {
     /**
@@ -543,6 +544,14 @@ export interface RepoLaunchRequest {
      * a prompt for alerts, and "" with a prompt for repositories (see alert.go).
      */
     "alert": string;
+
+    /**
+     * Alerts are the keys of the open security alerts of the repository a batch prompt
+     * fixes in one session, those of the fix units ticked, as the Security tab names them
+     * (see batch.go); Alert, when set too, is one more of them. A prompt that fixes one alert
+     * at a time takes one alert, here or in Alert.
+     */
+    "alerts"?: string[] | null;
 }
 
 /**

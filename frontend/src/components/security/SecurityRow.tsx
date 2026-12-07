@@ -2,6 +2,7 @@ import { createContext, memo, use, useId, useState, type ReactNode } from 'react
 
 import { counted } from '../../lib/format'
 import {
+  advisoryOf,
   alertWhere,
   bareVersion,
   blastLine,
@@ -22,6 +23,8 @@ import {
   type SecurityTab,
 } from '../../lib/security'
 import { useRowToggle } from '../../lib/rowToggle'
+import { givenBackReason, rowFollow } from '../../lib/securityFollow'
+import type { RepoFixScope, ShownRepoCard } from '../../lib/securityRepo'
 import { rowSessions, type SessionsById } from '../../lib/securitySessions'
 import { formatAge, formatAgo, formatFull } from '../../lib/time'
 import {
@@ -32,6 +35,7 @@ import {
   type SecurityCard,
   type SecurityContext,
   type SecurityPull,
+  type SecurityRepoCard,
   type SecurityRow,
   type SecurityTarget,
 } from '../../platform'
@@ -126,6 +130,19 @@ export interface SecurityActions {
   // onFix opens the Fix dialog for a card, the repository named ticked first, on the
   // prompt chosen from the card's ▾ (its kind's default when none is).
   onFix?: ((card: SecurityCard, repo: string, promptId?: number) => void) | undefined
+  // onFixRepo opens the Fix dialog of a repository's card (RepoFixDialog), one session for
+  // its fixes in scope, the one its ▾ chose ('all' from the button). The card offers no fix
+  // without it.
+  onFixRepo?: ((card: SecurityRepoCard, scope: RepoFixScope) => void) | undefined
+  // onFixSecret opens a leaked secret's own Fix dialog, by its card's key, on its
+  // repository (owner/name): a secret is revoked first and fixed alone, never with others.
+  // Without it, a repository's secret offers no Fix alone….
+  onFixSecret?: ((key: string, repo: string) => void) | undefined
+  // onAlsoIn shows the card by fix a repository's fix is on (UnitSummary.card), in the fix
+  // lens, as a card asked for elsewhere shows; without it, Also in is text.
+  // The list it is asked from (tab) is where the card is looked for first, as Go counts Also
+  // in within the same list.
+  onAlsoIn?: ((key: string, tab: SecurityTab) => void) | undefined
   // fixName is the nickname of the prompt a card's Fix… opens the dialog on (fixName), which
   // the card's ✦ launch says; without it, or while it is '' (the library still loading, or a
   // kind no prompt covers), the launch says Fix….
@@ -133,6 +150,12 @@ export interface SecurityActions {
   // rules are what a card's menu pins and mutes its repositories with (Pin or mute
   // repository, the inbox's); without them it offers none.
   rules?: RepoRuleActions | undefined
+  // onSelectCard ticks a repository's card in select mode, or unticks it: every fix its box
+  // ticks (on), or every fix of it; with range, every card drawn from the last box clicked
+  // to this one. onSelectUnit ticks or unticks one fix, by its card's key and its own.
+  // Without them, a repository's card offers no box.
+  onSelectCard?: ((card: ShownRepoCard, on: boolean, range: boolean) => void) | undefined
+  onSelectUnit?: ((card: string, unit: string, on: boolean) => void) | undefined
 }
 
 // FixChecks is the inbox's Fix checks launch for a Dependabot pull request whose checks
@@ -389,12 +412,19 @@ function AlertItem({
   const name = `#${String(alert.number)} on ${repoName(row)}`
   const raised = alert.createdAt === '' ? alert.firstSeenAt : alert.createdAt
   const setAside = ownTriage(alert)
+  // advisory is a Dependabot alert's own advisory, one of its package card's.
+  const advisory = alert.ghsa === '' ? undefined : advisoryOf(card, alert.ghsa)
 
   return (
     <li data-alert={alert.key} className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-medium text-text tabular-nums">#{alert.number}</span>
         <SeverityChip severity={alert.severity} />
+        {card.kind === 'dependabot' && alert.ghsa !== '' && (
+          <span data-alert-ghsa title={advisory?.summary} className="font-mono text-caption text-muted">
+            {alert.ghsa}
+          </span>
+        )}
         {card.kind === 'secret-scanning' && <ValidityChip validity={alert.validity} />}
         {where !== '' && <span className="font-mono text-caption text-muted">{where}</span>}
         <span className="text-muted" title={formatFull(raised)}>
@@ -467,23 +497,49 @@ function BlastItem({ blast, row }: { blast: SecurityBlast; row: SecurityRow }) {
   return (
     <div data-blast className="flex flex-col gap-1.5">
       <p className="text-text">{blastSentence(blast, row.state)}</p>
-      <ul aria-label={`What ${repoName(row)} requires`} className="flex flex-col gap-0.5">
-        {blast.requires.map((req) => (
-          <li key={`${req.manifestPath}\u0000${req.module}`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <code className="font-mono text-caption text-muted">{req.manifestPath}</code>
-            <span className="text-text">
-              requires <code className="font-mono text-caption">{req.module}</code> {bareVersion(req.version)}
-            </span>
-            {req.indirect && <span className={`${tagClass} text-muted`}>indirect</span>}
-            {req.vulnerableRange !== '' && <span className="text-muted">covered by {req.vulnerableRange}</span>}
-            {req.patchedVersion !== '' && <span className="text-muted">fixed in {req.patchedVersion}</span>}
-          </li>
-        ))}
-      </ul>
+      <RequiresList blast={blast} label={`What ${repoName(row)} requires`} />
       <p className="text-muted">
         Read from {blast.tip === '' ? 'your clone' : `${blast.tip} in your clone`}, asking GitHub nothing.
       </p>
     </div>
+  )
+}
+
+// RaisedItem is what a row's clone alone raises beside its alerts, under them in its
+// drawer: the package's advisories GitHub raised no alert of there, which its clone's
+// go.mod files require a version of, never counted as alerts, and what was read.
+function RaisedItem({ raised, row }: { raised: SecurityBlast; row: SecurityRow }) {
+  return (
+    <div data-raised className="mt-2.5 flex flex-col gap-1.5 border-t border-border/70 pt-2 text-xs">
+      <p className="text-text">
+        Raised by the clone, not an alert: GitHub shows none of {raised.advisories.join(' and ')} here, but your clone
+        requires a version {raised.advisories.length === 1 ? 'it covers' : 'they cover'}.
+      </p>
+      <RequiresList blast={raised} label={`What ${repoName(row)} requires`} />
+      <p className="text-muted">
+        Read from {raised.tip === '' ? 'your clone' : `${raised.tip} in your clone`}, asking GitHub nothing.
+      </p>
+    </div>
+  )
+}
+
+// RequiresList lists each go.mod of blast that requires the package at a version its
+// advisories cover: the version, the range that covers it, and the version that fixes it.
+function RequiresList({ blast, label }: { blast: SecurityBlast; label: string }) {
+  return (
+    <ul aria-label={label} className="flex flex-col gap-0.5">
+      {blast.requires.map((req) => (
+        <li key={`${req.manifestPath}\u0000${req.module}`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <code className="font-mono text-caption text-muted">{req.manifestPath}</code>
+          <span className="text-text">
+            requires <code className="font-mono text-caption">{req.module}</code> {bareVersion(req.version)}
+          </span>
+          {req.indirect && <span className={`${tagClass} text-muted`}>indirect</span>}
+          {req.vulnerableRange !== '' && <span className="text-muted">covered by {req.vulnerableRange}</span>}
+          {req.patchedVersion !== '' && <span className="text-muted">fixed in {req.patchedVersion}</span>}
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -527,7 +583,7 @@ function Drawer({
 }) {
   const repo = repoName(row)
   const resolve = [row.context, ...row.lines].some((c) => c.state === 'resolve') && !cardMove.resolve
-  const advisory = row.blast !== null ? (card.advisory?.url ?? '') : ''
+  const advisory = row.blast === null ? '' : (advisoryOf(card, row.blast.advisories[0] ?? '')?.url ?? '')
   const clone = !row.cloned && !actions.samples
   // wholeRepo offers the row's whole repository to set aside, in the Open list while the row
   // has an alert of its own (one the clones alone raise has none to set aside), or to bring
@@ -646,6 +702,7 @@ function Drawer({
                 ))}
               </ul>
             )}
+            {row.raised !== null && <RaisedItem raised={row.raised} row={row} />}
           </DrawerColumn>
         )}
         <DrawerColumn heading="About">
@@ -761,10 +818,12 @@ function fixPull(row: SecurityRow): SecurityPull | null {
 // rowSaid is what a row says in a few words, never its state's name again: for one to do,
 // where its alert is (none for a leaked secret, whose card's line says where it is), or, for
 // a row the clones alone raise, why GitHub shows no alert and what its clone requires ("No
-// alert yet, but the clone requires 0.30.0"); for a fix at work, its pull request with its
-// checks and review once it is known, and nothing before (its session's tag says it is at
-// work); in the Snoozed and Dismissed lists, nothing of its triage, which its card's story
-// says; otherwise its context's words (said).
+// alert yet, but the clone requires 0.30.0"), and the agent's reason when a batch gave it
+// back (givenBackReason); for a fix at work, its pull request with its checks and review once
+// it is known, before it the repository's batch whose session holds it ("in example-api's
+// session", rowFollow), and nothing else (its session's tag says it is at work); in the
+// Snoozed and Dismissed lists, nothing of its triage, which its card's story says; otherwise
+// its context's words (said).
 function rowSaid(card: SecurityCard, row: SecurityRow, tab: SecurityTab, said: string): string {
   const first = row.alerts[0]
 
@@ -777,7 +836,7 @@ function rowSaid(card: SecurityCard, row: SecurityRow, tab: SecurityTab, said: s
   if (row.state === 'fixing') {
     const pull = fixPull(row)
 
-    return pull === null ? '' : pullLine(pull)
+    return pull === null ? (rowFollow(row)?.said ?? '') : pullLine(pull)
   }
 
   if (row.state !== 'todo') {
@@ -785,7 +844,7 @@ function rowSaid(card: SecurityCard, row: SecurityRow, tab: SecurityTab, said: s
   }
 
   if (row.blast !== null) {
-    return blastLine(row.blast)
+    return joinSaid(blastLine(row.blast), givenBackReason(row))
   }
 
   if (first === undefined) {
@@ -793,9 +852,17 @@ function rowSaid(card: SecurityCard, row: SecurityRow, tab: SecurityTab, said: s
   }
 
   // A leaked secret's card says where it is, and so does a code scanning card of one row.
-  return card.kind === 'secret-scanning' || (card.kind === 'code-scanning' && card.rows.length === 1)
-    ? ''
-    : alertWhere(first)
+  const where =
+    card.kind === 'secret-scanning' || (card.kind === 'code-scanning' && card.rows.length === 1)
+      ? ''
+      : alertWhere(first)
+
+  return joinSaid(where, givenBackReason(row))
+}
+
+// joinSaid joins what a row says, each part that says something, after a dot.
+function joinSaid(...parts: string[]): string {
+  return parts.filter((p) => p !== '').join(' · ')
 }
 
 // RowMoves are a row's own moves, in its action column's first slot: Fix checks on its
@@ -942,7 +1009,7 @@ export const SecurityRowLine = memo(function SecurityRowLine({
         className="col-span-full grid min-h-7.5 cursor-pointer grid-cols-subgrid items-center rounded-md py-0.5 pl-1.5 text-xs group-data-open/row:bg-raised/75 focus-within:bg-raised/60 hover:bg-raised/60"
       >
         <span className="flex min-w-0 items-center gap-2.5">
-          {many && <StateTag state={row.state} label={stateLabelOf(row)} />}
+          {many && <StateTag state={row.state} label={rowFollow(row)?.label ?? stateLabelOf(row)} />}
           <span className="inline-flex min-w-0 shrink items-center gap-1 text-control">
             {named !== 'none' && (
               <span className="truncate">

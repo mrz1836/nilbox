@@ -16,6 +16,7 @@ import type {
   SecurityPull,
   SecurityRow,
   SecurityStatus,
+  SecurityUnit,
   SecurityView as View,
 } from '../../platform'
 import { renderAt } from '../../test/clock'
@@ -26,20 +27,34 @@ import {
   alertDefaults,
   defaultPrompts,
   cloneTarget,
+  fixAlert,
+  fixPlan,
+  fixUnit,
+  launchResult,
   levelShown,
+  mixedSecurityView,
   prompt,
+  repoLensOf,
   securityAlert,
+  securityBatch,
   securityCard,
+  securityPackage,
+  securityPull,
+  securityPosture,
   securityProgress,
+  securityRepoCard,
+  securityRepoView,
   securityRow,
   securityScope,
   securitySection,
   securitySession,
   securityStatus,
+  securityUnit,
   securityUnreadable,
   securityView,
   securityViewOf,
 } from '../../test/fixtures'
+import { deferred } from '../../test/async'
 import { platform } from '../../test/platform'
 import SecurityView, { type SecurityRequest } from './SecurityView'
 
@@ -118,9 +133,12 @@ interface HostProps {
   onShowItem?: (itemId: number, url: string) => void
   onClearQuery?: () => void
   onFilterBy?: (key: string, value: string) => void
+  onSetFilter?: (key: string, value: string, negated?: boolean) => void
   onSnoozeSettings?: () => void
   // reload is what the tab asks to read its cards again with, as useSecurity's reload.
   reload?: () => void
+  // endVisit is what the tab ends a visit to a lens with, as useSecurity's endVisit.
+  endVisit?: () => void
 }
 
 // Host holds the tab's view and list as App does, taking each view a change answered with.
@@ -139,8 +157,10 @@ function Host({
   onShowItem = vi.fn(),
   onClearQuery = vi.fn(),
   onFilterBy,
+  onSetFilter,
   onSnoozeSettings,
   reload = vi.fn(),
+  endVisit = vi.fn(),
 }: HostProps) {
   const [view, setView] = useState(initial)
   const [shownStatus, setStatus] = useState(status)
@@ -151,7 +171,11 @@ function Host({
     sweeping: shownStatus?.sweeping === true || progress !== null,
     progress,
     error: '',
-    setView,
+    setView: (next) => {
+      setView(next)
+    },
+    visit: vi.fn(() => Promise.resolve(null)),
+    endVisit,
     setStatus,
     reload,
   }
@@ -164,6 +188,7 @@ function Host({
       query={query}
       onClearQuery={onClearQuery}
       onFilterBy={onFilterBy}
+      onSetFilter={onSetFilter}
       onSnoozeSettings={onSnoozeSettings}
       repoRules={repoRules}
       onSettingsSaved={onSettingsSaved}
@@ -190,6 +215,8 @@ function Plain({ view, request }: { view: View; request: SecurityRequest | null 
     progress: null,
     error: '',
     setView: vi.fn(),
+    visit: vi.fn(() => Promise.resolve(null)),
+    endVisit: vi.fn(),
     setStatus: vi.fn(),
     reload: vi.fn(),
   }
@@ -237,7 +264,7 @@ describe('SecurityView', () => {
     expect(screen.getByRole('tab', { name: /Snoozed/ }).querySelector('svg')).not.toBeNull()
     expect(screen.getByRole('radiogroup', { name: 'Sort alerts by' })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'Level' })).toBeChecked()
-    expect(cardNamed('golang.org/x/net: excessive memory use in an HTTP/2 server')).toBeInTheDocument()
+    expect(cardNamed('golang.org/x/net')).toBeInTheDocument()
     expect(screen.getByText('10m ago').parentElement).toHaveTextContent('Read 10m ago')
   })
 
@@ -280,16 +307,16 @@ describe('SecurityView', () => {
     await userEvent.click(await screen.findByRole('menuitem', { name: /^3 days/ }))
 
     expect(platform.snoozeSecurity).toHaveBeenCalledExactlyOnceWith(
-      [{ of: 'card', key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }],
+      [{ of: 'card', key: 'dependabot:go/golang.org/x/net' }],
       3,
     )
     expect(await screen.findByText(/^Snoozed until /)).toBeInTheDocument()
-    expect(screen.getByText('· golang.org/x/net: excessive memory use in an HTTP/2 server')).toBeInTheDocument()
+    expect(screen.getByText('· golang.org/x/net')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
 
     expect(platform.restoreSecurity).toHaveBeenCalledExactlyOnceWith([
-      { of: 'card', key: 'dependabot:GHSA-2c6m-9xrv-q8fj' },
+      { of: 'card', key: 'dependabot:go/golang.org/x/net' },
     ])
     expect(await screen.findByRole('listitem', { name: /golang.org\/x\/net/ })).toBeInTheDocument()
   })
@@ -302,7 +329,7 @@ describe('SecurityView', () => {
     const triage = cardNamed(/golang/).querySelector('[data-triage]') as HTMLElement
     await userEvent.click(within(triage).getByRole('button', { name: 'Snooze for 3 days' }))
     expect(platform.snoozeSecurity).toHaveBeenCalledExactlyOnceWith(
-      [{ of: 'card', key: 'dependabot:GHSA-2c6m-9xrv-q8fj' }],
+      [{ of: 'card', key: 'dependabot:go/golang.org/x/net' }],
       3,
     )
 
@@ -539,6 +566,32 @@ describe('SecurityView', () => {
     expect(screen.getByRole('tab', { name: /Open/ })).toHaveTextContent('1 of 2')
   })
 
+  it('bumps a package card the filter narrows to what the rows it keeps need', () => {
+    const later = {
+      ghsa: 'GHSA-r4d2-us00-xnet',
+      cves: [],
+      severity: 'medium' as const,
+      summary: 'A panic in the HTML tokenizer',
+      url: '',
+      patchedVersion: '0.33.0',
+      alerts: 1,
+    }
+    const card = securityCard({
+      repos: 2,
+      package: securityPackage({ to: '0.33.0', advisories: [...securityPackage().advisories, later] }),
+      rows: [
+        securityRow({ name: 'api' }),
+        securityRow({ name: 'web' }, [
+          securityAlert({ key: 'dependabot:acme-org/web#9', number: 9, ghsa: 'GHSA-r4d2-us00-xnet' }),
+        ]),
+      ],
+    })
+    const view = securityView({ open: [card] })
+    renderAt(<Host initial={{ ...view, shown: levelShown(view) }} query="repo:acme-org/api" />)
+
+    expect(cardNamed(/golang/).querySelector('h3')).toHaveTextContent('golang.org/x/net → 0.31.0')
+  })
+
   it('ends a list the filter hides some of with how many, and clears the filter from there', async () => {
     const onClearQuery = vi.fn()
     const view = securityView({ open: [securityCard(), secretCard(), { ...secretCard(), key: 'other' }] })
@@ -733,9 +786,9 @@ describe('SecurityView', () => {
   })
 
   it('marks the card asked for, on the list that holds it', () => {
-    renderAt(<Host initial={securityView()} request={{ key: 'dependabot:GHSA-2c6m-9xrv-q8fj', seq: 1 }} />)
+    renderAt(<Host initial={securityView()} request={{ key: 'dependabot:go/golang.org/x/net', seq: 1 }} />)
 
-    expect(cardNamed('golang.org/x/net: excessive memory use in an HTTP/2 server')).toHaveAttribute('data-highlighted')
+    expect(cardNamed('golang.org/x/net')).toHaveAttribute('data-highlighted')
   })
 
   it('scrolls to the card asked for once, never again as the list refreshes, and lets its mark fade', () => {
@@ -743,7 +796,7 @@ describe('SecurityView', () => {
 
     try {
       const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
-      const request = { key: 'dependabot:GHSA-2c6m-9xrv-q8fj', seq: 1 }
+      const request = { key: 'dependabot:go/golang.org/x/net', seq: 1 }
       const { rerender } = renderAt(<Plain view={securityView()} request={request} />)
 
       expect(scroll).toHaveBeenCalledOnce()
@@ -768,7 +821,7 @@ describe('SecurityView', () => {
 
   it('waits for the card asked for to show before scrolling to it', () => {
     const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
-    const request = { key: 'dependabot:GHSA-2c6m-9xrv-q8fj', seq: 1 }
+    const request = { key: 'dependabot:go/golang.org/x/net', seq: 1 }
     const { rerender } = renderAt(<Plain view={securityView({ open: [] })} request={request} />)
 
     expect(scroll).not.toHaveBeenCalled()
@@ -1232,6 +1285,16 @@ describe('SecurityView', () => {
     })
   })
 
+  it('shows the status Check now answered as soon as it answers', async () => {
+    platform.checkSecurityNow.mockResolvedValue(securityStatus({ error: 'Some lists couldn’t be read.' }))
+    renderAt(<Host initial={securityView()} status={securityStatus({ error: '' })} reload={vi.fn()} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Check now' }))
+
+    expect(await screen.findByText('Some lists couldn’t be read.'), 'before any read after it').toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Check now' })).toBeEnabled()
+  })
+
   it('sets a whole repository aside from its Repo-order heading, and Undo brings it back', async () => {
     const view = securityView({ order: 'repo' })
     const byRepo = {
@@ -1372,9 +1435,7 @@ describe('SecurityView', () => {
     const card = cardNamed(/golang/)
     await userEvent.click(within(card).getByRole('button', { name: 'More actions' }))
     await userEvent.click(screen.getByRole('menuitem', { name: 'Copy link' }))
-    expect(platform.copyText).toHaveBeenCalledExactlyOnceWith(
-      'https://github.com/acme-org/example-repo/security/dependabot/7',
-    )
+    expect(platform.copyText).toHaveBeenCalledExactlyOnceWith('https://github.com/advisories/GHSA-2c6m-9xrv-q8fj')
     expect(await screen.findByText('Link copied')).toBeInTheDocument()
 
     await userEvent.click(within(card).getByRole('button', { name: 'More actions' }))
@@ -1507,5 +1568,969 @@ describe('SecurityView', () => {
     expect(screen.getByText('Revoke it at GitHub')).toBeInTheDocument()
     expect(screen.getByText('Resolve the alert on GitHub')).toBeInTheDocument()
     expect(screen.getAllByText('deploy/release.sh:14').length).toBeGreaterThan(0)
+  })
+})
+
+describe('SecurityView, by repository or by fix', () => {
+  // web is acme-org/example-web's card, a code scanning rule to do.
+  const web = () =>
+    securityRepoCard({ owner: 'acme-org', name: 'example-web' }, [
+      securityUnit({
+        key: 'code-scanning:CodeQL:go/sql-injection',
+        kind: 'code-scanning',
+        label: 'go/sql-injection',
+        group: 'code-scanning:CodeQL',
+        card: 'code-scanning:CodeQL/go/sql-injection',
+        tool: 'CodeQL',
+        rule: 'go/sql-injection',
+        ruleName: 'Database query built from user-controlled sources',
+        places: 3,
+        fileCount: 2,
+        counts: { critical: 1, high: 0, medium: 0, low: 0 },
+        alertCount: 1,
+        severity: 'critical',
+      }),
+    ])
+
+  it('shows a card per repository in the lens Go keeps, and a card per fix on a click, which Go keeps', async () => {
+    renderAt(<Host initial={securityRepoView([web(), securityRepoCard()])} />)
+
+    const lens = screen.getByRole('radiogroup', { name: 'Show alerts by' })
+    expect(within(lens).getByRole('radio', { name: 'Repositories' })).toBeChecked()
+    expect(cardNamed('acme-org/example-web')).toBeInTheDocument()
+    expect(cardNamed('acme-org/example-api')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /Open/ })).toHaveTextContent('2')
+    // The orders say what they do to repositories' cards: the Repo order is theirs by name.
+    expect(screen.getByRole('radio', { name: 'A–Z' })).toBeInTheDocument()
+
+    await userEvent.click(within(lens).getByRole('radio', { name: 'Fixes' }))
+
+    expect(platform.setSecurityLens).toHaveBeenCalledExactlyOnceWith('fix')
+    expect(await screen.findByRole('listitem', { name: 'golang.org/x/net' })).toBeInTheDocument()
+    expect(within(lens).getByRole('radio', { name: 'Fixes' })).toBeChecked()
+    expect(screen.queryByRole('listitem', { name: 'acme-org/example-web' })).toBeNull()
+    expect(screen.getByRole('radio', { name: 'Repo' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /Open/ })).toHaveTextContent('1')
+  })
+
+  it('switches back to repositories, as Go answers', async () => {
+    renderAt(<Host initial={securityView()} />)
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Repositories' }))
+
+    expect(platform.setSecurityLens).toHaveBeenCalledExactlyOnceWith('repo')
+    expect(await screen.findByRole('listitem', { name: 'acme-org/example-api' })).toBeInTheDocument()
+    expect(screen.queryByRole('listitem', { name: 'golang.org/x/net' })).toBeNull()
+  })
+
+  it('goes back to the lens it left at once, while nothing has changed since, and takes Go’s answer', async () => {
+    // Go keeps each lens as the user chooses it, answering slowly here, as a view of
+    // megabytes is: the lens the tab left shows before Go answers, the lens it has never
+    // shown only once Go does.
+    const toFix = deferred<View>()
+    const back = deferred<View>()
+    platform.setSecurityLens.mockReturnValueOnce(toFix.promise).mockReturnValueOnce(back.promise)
+    const user = userEvent.setup()
+    renderAt(<Host initial={securityRepoView([web(), securityRepoCard()])} />)
+    const lens = screen.getByRole('radiogroup', { name: 'Show alerts by' })
+
+    await user.click(within(lens).getByRole('radio', { name: 'Fixes' }))
+
+    expect(cardNamed('acme-org/example-web')).toBeInTheDocument()
+
+    await act(async () => {
+      toFix.resolve(securityView())
+      await toFix.promise
+    })
+
+    expect(screen.getByRole('listitem', { name: 'golang.org/x/net' })).toBeInTheDocument()
+
+    await user.click(within(lens).getByRole('radio', { name: 'Repositories' }))
+
+    expect(platform.setSecurityLens).toHaveBeenLastCalledWith('repo')
+    expect(within(lens).getByRole('radio', { name: 'Repositories' })).toBeChecked()
+    expect(cardNamed('acme-org/example-web')).toBeInTheDocument()
+    expect(screen.queryByRole('listitem', { name: 'golang.org/x/net' })).toBeNull()
+
+    // Go's answer is taken as any read's: what changed since shows.
+    const api = () => cardNamed('acme-org/example-api').querySelector('[data-edge]')
+
+    expect(api()).toHaveAttribute('data-edge', 'yours')
+
+    await act(async () => {
+      back.resolve(securityRepoView([web(), securityRepoCard({ edge: 'waiting', asks: false })]))
+      await back.promise
+    })
+
+    expect(cardNamed('acme-org/example-web')).toBeInTheDocument()
+    expect(api()).toHaveAttribute('data-edge', 'waiting')
+    expect(platform.setSecurityLens).toHaveBeenCalledTimes(2)
+  })
+
+  it('says why the lens it went back to wasn’t kept, and reads the view in the lens Go kept', async () => {
+    platform.setSecurityLens
+      .mockResolvedValueOnce(securityView())
+      .mockRejectedValueOnce(new Error('Show the Security tab by repository or by fix.'))
+    const reload = vi.fn()
+    const user = userEvent.setup()
+    renderAt(<Host initial={securityRepoView([web(), securityRepoCard()])} reload={reload} />)
+    const lens = screen.getByRole('radiogroup', { name: 'Show alerts by' })
+
+    await user.click(within(lens).getByRole('radio', { name: 'Fixes' }))
+    expect(await screen.findByRole('listitem', { name: 'golang.org/x/net' })).toBeInTheDocument()
+
+    await user.click(within(lens).getByRole('radio', { name: 'Repositories' }))
+
+    expect(await screen.findByText(/Show the Security tab by repository or by fix\./)).toBeInTheDocument()
+    expect(reload).toHaveBeenCalledOnce()
+  })
+
+  it('draws a screenful of the other lens first, and the rest of its first page a frame later', async () => {
+    // Every card of the other lens is new to draw: a screenful shows first.
+    platform.setSecurityLens.mockResolvedValue(securityViewOf(60))
+    renderAt(<Host initial={repoLensOf(securityViewOf(200))} />)
+
+    expect(document.querySelectorAll('[data-card^="repo:"]')).toHaveLength(40)
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Fixes' }))
+    await waitFor(() => {
+      expect(document.querySelector('[data-card^="repo:"]')).toBeNull()
+    })
+
+    expect(document.querySelectorAll('[data-card]')).toHaveLength(16)
+
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-card]')).toHaveLength(40)
+    })
+    expect(screen.getByRole('button', { name: 'Show 20 more of 20' })).toBeInTheDocument()
+  })
+
+  it('waits for Go to go back to the lens it left once a view taken since has changed', async () => {
+    // Go answers the switch to fixes, then never the one back.
+    platform.setSecurityLens
+      .mockResolvedValueOnce(securityView())
+      .mockImplementation(() => new Promise(() => undefined))
+    // A snooze answers with the view by fix changed: its card in Snoozed.
+    platform.snoozeSecurity.mockResolvedValue(
+      securityView({ open: [], snoozed: [securityCard({ snoozedUntil: '2026-11-28T09:00:00Z' })] }),
+    )
+    const user = userEvent.setup()
+    renderAt(<Host initial={securityRepoView([web(), securityRepoCard()])} />)
+    const lens = screen.getByRole('radiogroup', { name: 'Show alerts by' })
+
+    await user.click(within(lens).getByRole('radio', { name: 'Fixes' }))
+    const triage = (await screen.findByRole('listitem', { name: 'golang.org/x/net' })).querySelector(
+      '[data-triage]',
+    ) as HTMLElement
+    await user.click(within(triage).getByRole('button', { name: 'Snooze for 3 days' }))
+    expect(await screen.findByText(/^Snoozed until /)).toBeInTheDocument()
+
+    await user.click(within(lens).getByRole('radio', { name: 'Repositories' }))
+
+    // What the repositories said before the snooze may have changed: the view by fix shows
+    // until Go answers.
+    expect(platform.setSecurityLens).toHaveBeenLastCalledWith('repo')
+    expect(within(lens).getByRole('radio', { name: 'Fixes' })).toBeChecked()
+    expect(screen.queryByRole('listitem', { name: 'acme-org/example-web' })).toBeNull()
+  })
+
+  it('says why a lens wasn’t kept, and keeps the one shown', async () => {
+    platform.setSecurityLens.mockRejectedValue(new Error('Show the Security tab by repository or by fix.'))
+    renderAt(<Host initial={securityRepoView()} />)
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Fixes' }))
+
+    expect(await screen.findByText(/Show the Security tab by repository or by fix\./)).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Repositories' })).toBeChecked()
+    expect(cardNamed('acme-org/example-api')).toBeInTheDocument()
+  })
+
+  it('counts each list’s repositories, and says what is set aside, in the repository lens', () => {
+    const snoozed = securityRepoCard({ name: 'example-docs', edge: 'none', snoozedUntil: '2026-06-18T12:00:00Z' })
+    const view = securityRepoView([web(), securityRepoCard()], {
+      shown: {
+        open: [securitySection({ repos: [web(), securityRepoCard()] })],
+        snoozed: [securitySection({ repos: [snoozed] })],
+        dismissed: [],
+      },
+    })
+    renderAt(<Host initial={view} />)
+
+    expect(screen.getByRole('tab', { name: /Open/ })).toHaveTextContent('2')
+    expect(screen.getByRole('tab', { name: /Snoozed/ })).toHaveTextContent('1')
+  })
+
+  it('narrows the repositories by the filter, each to the fixes and alerts it keeps, counting them', async () => {
+    const api = securityRepoCard({}, [
+      securityUnit({ counts: { critical: 0, high: 1, medium: 3, low: 0 }, alertCount: 4 }),
+      securityUnit({ key: 'dependabot:npm:qs:web/package.json', label: 'qs', package: 'qs' }),
+    ])
+    renderAt(<Host initial={securityRepoView([web(), api])} query="severity:medium" />)
+
+    expect(screen.getByRole('tab', { name: /Open/ })).toHaveTextContent('1 of 2')
+    expect(screen.queryByRole('listitem', { name: 'acme-org/example-web' })).toBeNull()
+
+    const card = cardNamed('acme-org/example-api')
+    expect(within(card).getByRole('img', { name: '3 medium' })).toBeInTheDocument()
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Show' }))
+
+    expect(card.querySelector('[data-unit="dependabot:npm:lodash:web/package.json"]')).toHaveTextContent(
+      'clears 3 advisories (3 medium) · 1 more not in view',
+    )
+    expect(card.querySelector('[data-unit="dependabot:npm:qs:web/package.json"]')).toBeNull()
+    expect(document.querySelector('[data-filter-hides]')).toHaveTextContent(
+      '1 more repository doesn’t match “severity:medium”',
+    )
+  })
+
+  it('heads the Org order’s repositories with their owner, counting them, never the owner again', () => {
+    const view = securityRepoView([], {
+      order: 'org',
+      shown: {
+        open: [securitySection({ heading: 'acme-org', repos: [web(), securityRepoCard()] })],
+        snoozed: [],
+        dismissed: [],
+      },
+    })
+    renderAt(<Host initial={view} />)
+
+    expect(screen.getByRole('heading', { name: /acme-org/ })).toHaveTextContent('acme-org· 2 repositories')
+    expect(within(cardNamed('acme-org/example-web')).getByRole('button', { name: 'example-web' })).toBeInTheDocument()
+  })
+
+  it('opens a repository’s own Fix dialog from its ✦ Fix… and from each scope of its ▾', async () => {
+    renderAt(<Host initial={securityRepoView([web(), securityRepoCard()])} />)
+
+    await userEvent.click(
+      within(cardNamed('acme-org/example-api')).getByRole('button', { name: 'Fix 1 in one session…' }),
+    )
+
+    const dialog = await screen.findByRole('dialog', { name: 'Fix acme-org/example-api' })
+    expect(platform.repoFixPlan).toHaveBeenCalledExactlyOnceWith('acme-org/example-api')
+    expect(await within(dialog).findByRole('button', { name: 'Everything: 1 fix' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    await userEvent.click(within(cardNamed('acme-org/example-web')).getByRole('button', { name: 'Fix options' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: /Choose…/ }))
+
+    const chosen = await screen.findByRole('dialog', { name: 'Fix acme-org/example-web' })
+    expect(within(chosen).getByRole('button', { name: /^Fixes/ })).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('opens a card the filter narrows on the fixes it shows, so the dialog sends what the card counts', async () => {
+    const rule = {
+      key: 'code-scanning:CodeQL:go/sql-injection',
+      kind: 'code-scanning' as const,
+      label: 'go/sql-injection',
+      ecosystem: '',
+      package: '',
+      manifest: '',
+      manifests: [],
+      scope: '' as const,
+      to: '',
+      tool: 'CodeQL',
+      rule: 'go/sql-injection',
+    }
+    const card = securityRepoCard({}, [
+      securityUnit(),
+      securityUnit({ ...rule, group: 'code-scanning:CodeQL', card: 'code-scanning:CodeQL/go/sql-injection', ids: [] }),
+    ])
+    platform.repoFixPlan.mockResolvedValue(
+      fixPlan([
+        fixUnit(),
+        fixUnit({ ...rule, alerts: [fixAlert(9, 'medium', { key: 'code-scanning:acme-org/example-api#9' })] }),
+      ]),
+    )
+    renderAt(<Host initial={securityRepoView([card])} query="kind:code-scanning" />)
+
+    await userEvent.click(
+      within(cardNamed('acme-org/example-api')).getByRole('button', { name: 'Fix 1 in one session…' }),
+    )
+
+    const dialog = await screen.findByRole('dialog', { name: 'Fix acme-org/example-api' })
+    expect(await within(dialog).findByRole('button', { name: 'In view: 1 fix' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(within(dialog).getByRole('button', { name: 'Everything: 2 fixes' })).toHaveAttribute('aria-pressed', 'false')
+    // The launch names the card's one fix, whatever the library's prompts.
+    expect(within(dialog).getByRole('button', { name: /^Open.* · 1 fix$/ })).toBeInTheDocument()
+  })
+
+  it('says so when a leaked secret asked for from its repository’s card is no longer open', async () => {
+    const leaked = securityUnit({
+      key: 'secret:1',
+      kind: 'secret-scanning',
+      label: 'GitHub Personal Access Token',
+      group: 'secret-scanning',
+      card: 'secret-scanning:acme-org/web#1',
+      alsoIn: 0,
+      secretTypeName: 'GitHub Personal Access Token',
+      batchable: false,
+    })
+    renderAt(<Host initial={securityRepoView([securityRepoCard({ name: 'web' }, [leaked])])} />)
+
+    const card = cardNamed('acme-org/web')
+    await userEvent.click(within(card).getByRole('button', { name: 'Show' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Fix alone…' }))
+
+    expect(await screen.findByText('That leaked secret is no longer open')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Fix the leaked secret' })).toBeNull()
+  })
+
+  it('opens the next pass a card offers on Next pass, its fixes ticked', async () => {
+    const card = securityRepoCard({
+      next: {
+        owner: 'acme-org',
+        name: 'example-api',
+        repoKey: 'acme-org/example-api',
+        after: 'sec-example-api-20261201',
+        pull: 215,
+        units: ['dependabot:npm:lodash:web/package.json'],
+        left: 1,
+      },
+    })
+    renderAt(<Host initial={securityRepoView([card])} />)
+
+    await userEvent.click(
+      within(cardNamed('acme-org/example-api')).getByRole('button', { name: 'Fix the next 1 in one session…' }),
+    )
+
+    const dialog = await screen.findByRole('dialog', { name: 'Fix acme-org/example-api' })
+    expect(await within(dialog).findByRole('button', { name: 'Next pass: 1 fix' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  })
+
+  it('opens a card’s dialog as before while the filter shows every fix it has', async () => {
+    renderAt(<Host initial={securityRepoView([securityRepoCard()])} query="kind:dependabot" />)
+
+    await userEvent.click(
+      within(cardNamed('acme-org/example-api')).getByRole('button', { name: 'Fix 1 in one session…' }),
+    )
+
+    const dialog = await screen.findByRole('dialog', { name: 'Fix acme-org/example-api' })
+    expect(await within(dialog).findByRole('button', { name: 'Everything: 1 fix' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(within(dialog).getByRole('button', { name: /^Custom/ })).toBeInTheDocument()
+  })
+
+  it('opens a leaked secret’s own Fix dialog from its repository’s card, its card read by fix', async () => {
+    const leaked = securityUnit({
+      key: 'secret:1',
+      kind: 'secret-scanning',
+      label: 'GitHub Personal Access Token',
+      group: 'secret-scanning',
+      card: 'secret-scanning:acme-org/web#1',
+      alsoIn: 0,
+      secretTypeName: 'GitHub Personal Access Token',
+      counts: { critical: 1, high: 0, medium: 0, low: 0 },
+      alertCount: 1,
+      severity: 'critical',
+      batchable: false,
+    })
+    const byFix = securityView({ open: [secretCard()] })
+    platform.securityCardsIn.mockImplementation((lens) =>
+      Promise.resolve({ version: byFix.version, view: lens === 'fix' ? byFix : securityRepoView() }),
+    )
+    renderAt(<Host initial={securityRepoView([securityRepoCard({ name: 'web' }, [leaked])])} />)
+
+    const card = cardNamed('acme-org/web')
+    await userEvent.click(within(card).getByRole('button', { name: 'Show' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Fix alone…' }))
+
+    expect(await screen.findByRole('dialog', { name: 'Fix the leaked secret' })).toBeInTheDocument()
+    expect(platform.securityCardsIn).toHaveBeenCalledWith('fix', '')
+    expect(platform.setSecurityLens).not.toHaveBeenCalled()
+  })
+
+  it('follows on a repository’s card the batch Go follows there, its session from the window’s own list', () => {
+    const task = 'sec-example-api-20260615'
+    const session = securitySession({ id: 'batch-1' })
+    const api = securityRepoCard(
+      { edge: 'agent', sessions: [session], batch: { task, units: 7, done: 3, released: [] } },
+      [securityUnit({ state: 'fixing', claimedBy: task, batchable: false })],
+    )
+    const view = securityRepoView([web(), api], {
+      batches: [
+        securityBatch({ session }),
+        // Another repository's batch, which no card here follows.
+        securityBatch({ repoKey: 'acme-org/example-docs', name: 'example-docs', task: 'sec-example-docs-20260615' }),
+      ],
+    })
+    renderAt(
+      <Host
+        initial={view}
+        agents={bothAgents()}
+        sessions={[agentSession({ id: 'batch-1', state: 'idle', canFocus: true })]}
+      />,
+    )
+
+    const card = cardNamed('acme-org/example-api')
+    expect(card).toHaveTextContent('Claude working · 3 of 7')
+    expect(card.querySelector('[data-ticks]')).toHaveAttribute('data-ticks', '3/7')
+    // The pill is the session as the window's list has it: its turn is done.
+    expect(within(card).getByRole('button', { name: /Claude’s done/ })).toBeInTheDocument()
+    expect(cardNamed('acme-org/example-web').querySelector('[data-ticks]')).toBeNull()
+  })
+
+  it('follows a batch waiting for approval on a card the filter narrows to the fixes to do', async () => {
+    const task = 'sec-example-api-20260615'
+    const asking = securitySession({ id: 'batch-1', needsYou: true })
+    const api = securityRepoCard(
+      { edge: 'agent', fixing: 1, toDo: 1, sessions: [asking], batch: { task, units: 7, done: 3, released: [] } },
+      [
+        securityUnit({ state: 'fixing', claimedBy: task, batchable: false }),
+        securityUnit({ key: 'dependabot:npm:qs:web/package.json', label: 'qs', package: 'qs' }),
+      ],
+    )
+    renderAt(
+      <Host
+        initial={securityRepoView([api], { batches: [securityBatch({ stage: 'needs-you', session: asking })] })}
+        query="is:todo"
+        agents={bothAgents()}
+        sessions={[agentSession({ id: 'batch-1', state: 'needs_approval', canFocus: true })]}
+      />,
+    )
+
+    const card = cardNamed('acme-org/example-api')
+    expect(card.querySelector('[data-edge]')).toHaveAttribute('data-edge', 'urgent')
+    expect(card).toHaveTextContent('Claude needs your approval')
+    expect(within(card).getByRole('button', { name: 'Show terminal' })).toHaveClass('motion-safe:animate-breathe')
+    expect(card.querySelector('[data-ticks]')).toHaveAttribute('data-ticks', '3/7')
+    // While the session waits, the slot holds its ticks, never ✦ Fix… beside the terminal.
+    expect(card.querySelector('[data-fix-split]')).toBeNull()
+
+    // The filter still narrows the fixes shown to the one to do.
+    await userEvent.click(within(card).getByRole('button', { name: 'acme-org/example-api' }))
+
+    expect([...card.querySelectorAll('[data-unit]')].map((u) => u.getAttribute('data-unit'))).toEqual([
+      'dependabot:npm:qs:web/package.json',
+    ])
+  })
+
+  it('offers ✦ Fix… for what came back once the batch’s session no longer shows, its story the batch’s', async () => {
+    const task = 'sec-example-api-20260615'
+    const pull = securityPull({ repo: 'acme-org/example-api', number: 215 })
+    const done = securityUnit({
+      state: 'fix-open',
+      context: { ...securityUnit().context, state: 'fix-open', pull },
+      doneIn: task,
+      batchable: false,
+    })
+    const back = securityUnit({
+      key: 'dependabot:npm:qs:web/package.json',
+      label: 'qs',
+      package: 'qs',
+      releasedBy: task,
+      reason: 'needs go 1.23',
+      ticked: true,
+    })
+    const api = securityRepoCard(
+      { edge: 'yours', toDo: 1, pulls: [215], batch: { task, units: 2, done: 1, released: [] } },
+      [done, back],
+    )
+    renderAt(
+      <Host
+        initial={securityRepoView([api], {
+          batches: [
+            securityBatch({
+              stage: 'pull-open',
+              units: 2,
+              done: 1,
+              released: [{ key: back.key, tag: 2, reason: 'needs go 1.23' }],
+              session: null,
+              pull,
+            }),
+          ],
+        })}
+        agents={bothAgents()}
+      />,
+    )
+
+    const card = cardNamed('acme-org/example-api')
+    expect(card.querySelector('[data-edge]')).toHaveAttribute('data-edge', 'yours')
+    expect(card).toHaveTextContent('1 fixed · 1 couldn’t')
+    expect(within(card).getByRole('button', { name: 'Open #215 on GitHub' })).toHaveClass('text-accent')
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Fix 1 in one session…' }))
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+  })
+})
+
+describe('SecurityView’s posture strip', () => {
+  // strip is the posture strip, once its code has loaded.
+  const strip = () => screen.findByRole('region', { name: 'Where the open alerts stand' })
+
+  it('shows over the list, once its code loads, and writes the filter through the tab', async () => {
+    const onSetFilter = vi.fn()
+    renderAt(<Host initial={mixedSecurityView()} onSetFilter={onSetFilter} />)
+
+    const shown = await strip()
+    const list = screen.getByRole('region', { name: 'Security alerts' })
+
+    expect(shown.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    await userEvent.click(within(shown).getByRole('button', { name: /^Medium:/ }))
+
+    expect(onSetFilter).toHaveBeenCalledExactlyOnceWith('severity', 'medium')
+  })
+
+  it('stays while the filter matches nothing, so a tile can be let go of', async () => {
+    renderAt(<Host initial={mixedSecurityView()} query="severity:high no-such-thing" onSetFilter={vi.fn()} />)
+
+    const shown = await strip()
+
+    expect(within(shown).getByRole('button', { name: /^High:/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(document.querySelector('section[aria-label="Security alerts"]')).not.toBeVisible()
+  })
+
+  it('shows neither while nothing is open nor without a way to write the filter', async () => {
+    const { unmount } = renderAt(<Host initial={mixedSecurityView()} />)
+    await act(() => import('./PostureStrip'))
+
+    expect(screen.queryByRole('region', { name: 'Where the open alerts stand' })).toBeNull()
+    unmount()
+
+    renderAt(
+      <Host
+        initial={securityView({ open: [], posture: securityPosture({ alerts: 0, units: 0 }) })}
+        onSetFilter={vi.fn()}
+      />,
+    )
+    await act(() => import('./PostureStrip'))
+
+    expect(screen.queryByRole('region', { name: 'Where the open alerts stand' })).toBeNull()
+  })
+})
+
+describe('SecurityView, select mode', () => {
+  // npm is a Dependabot unit bumping name in web/package.json, to do.
+  const npm = (name: string, overrides: Partial<SecurityUnit> = {}) =>
+    securityUnit({ key: `dependabot:npm:${name}:web/package.json`, label: name, package: name, ...overrides })
+
+  // leaked is a leaked secret's unit, which no batch takes.
+  const leaked = npm('token', { key: 'secret:1', kind: 'secret-scanning', batchable: false, alertCount: 1 })
+
+  // repos are three repositories: example-api with two fixes to do and a leaked secret,
+  // example-web with one, and example-docs with one.
+  const repos = () => [
+    securityRepoCard({}, [npm('lodash'), npm('qs', { alertCount: 3 }), leaked]),
+    securityRepoCard({ name: 'example-web' }, [npm('lodash', { alertCount: 5 })]),
+    securityRepoCard({ name: 'example-docs' }, [npm('marked')]),
+  ]
+
+  const list = () => screen.getByRole('region', { name: 'Security alerts' })
+  const selectButton = () => screen.getByRole('button', { name: 'Select' })
+  const boxOf = (name: string) =>
+    within(cardNamed(`acme-org/${name}`)).getByRole('checkbox', { name: `Select acme-org/${name}` })
+
+  it('offers Select in the Open list by repository alone, marking the list while it is on', async () => {
+    renderAt(<Host initial={securityRepoView(repos())} />)
+
+    expect(list()).not.toHaveAttribute('data-selecting')
+
+    await userEvent.click(selectButton())
+
+    expect(selectButton()).toHaveAttribute('aria-pressed', 'true')
+    expect(list()).toHaveAttribute('data-selecting')
+
+    await userEvent.click(screen.getByRole('tab', { name: /Snoozed/ }))
+
+    expect(screen.queryByRole('button', { name: 'Select' })).toBeNull()
+    expect(list()).not.toHaveAttribute('data-selecting')
+  })
+
+  it('offers no Select by fix', () => {
+    renderAt(<Host initial={securityView()} />)
+
+    expect(screen.queryByRole('button', { name: 'Select' })).toBeNull()
+  })
+
+  it('ticks every fix to do with a card’s box but the secret, a range with shift, and unticks all leaving it', async () => {
+    const user = userEvent.setup()
+    renderAt(<Host initial={securityRepoView(repos())} />)
+    await user.click(selectButton())
+    await user.click(boxOf('example-api'))
+
+    expect(boxOf('example-api')).toBeChecked()
+
+    await user.click(within(cardNamed('acme-org/example-api')).getByRole('button', { name: 'Show' }))
+    const api = cardNamed('acme-org/example-api')
+
+    expect(within(api).getByRole('checkbox', { name: 'Select lodash' })).toBeChecked()
+    expect(within(api).getByRole('checkbox', { name: 'Select qs' })).toBeChecked()
+    expect(within(api).getByRole('checkbox', { name: 'Select token' })).not.toBeChecked()
+    expect(within(api).getByRole('checkbox', { name: 'Select token' })).toBeDisabled()
+
+    // Unticking one of its fixes leaves the card partly ticked.
+    await user.click(within(api).getByRole('checkbox', { name: 'Select qs' }))
+
+    expect(boxOf('example-api')).toBePartiallyChecked()
+
+    // Shift ticks every card from the last box clicked, in the order drawn.
+    await user.click(boxOf('example-web'))
+    await user.keyboard('{Shift>}')
+    await user.click(boxOf('example-docs'))
+    await user.keyboard('{/Shift}')
+
+    expect(boxOf('example-web')).toBeChecked()
+    expect(boxOf('example-docs')).toBeChecked()
+    expect(boxOf('example-api')).toBePartiallyChecked()
+
+    await user.click(boxOf('example-api'))
+    await user.keyboard('{Shift>}')
+    await user.click(boxOf('example-docs'))
+    await user.keyboard('{/Shift}')
+
+    expect(boxOf('example-api')).not.toBeChecked()
+    expect(boxOf('example-web')).not.toBeChecked()
+    expect(boxOf('example-docs')).not.toBeChecked()
+
+    await user.click(boxOf('example-web'))
+    await user.click(selectButton())
+    await user.click(selectButton())
+
+    expect(boxOf('example-web')).not.toBeChecked()
+  })
+
+  const bar = () => screen.getByRole('region', { name: 'Selection' })
+
+  it('counts what is ticked in the bulk bar, and unticks it all with ✕', async () => {
+    const user = userEvent.setup()
+    renderAt(<Host initial={securityRepoView(repos())} />)
+    await user.click(selectButton())
+
+    expect(screen.queryByRole('region', { name: 'Selection' })).toBeNull()
+
+    await user.click(boxOf('example-api'))
+    await user.click(boxOf('example-web'))
+
+    // example-api's lodash (2 alerts) and qs (3), and example-web's lodash (5).
+    expect(bar()).toHaveTextContent('2 repositories · 3 fixes selected · 10 alerts')
+
+    await user.click(within(bar()).getByRole('button', { name: 'Clear the selection' }))
+
+    expect(screen.queryByRole('region', { name: 'Selection' })).toBeNull()
+    expect(boxOf('example-api')).not.toBeChecked()
+    expect(selectButton()).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('keeps the list’s frame’s children as they are while the bulk bar comes and goes', async () => {
+    // The app's WebKit restyles every element inside one whose :last-child changes: every
+    // card drawn, were the bar to turn the list's panel from last of the frame and back as a
+    // tick shows it and leaving select mode hides it. And it holds a sticky element in a
+    // layer of its own, whose making holds back the frame after it: the bar shows laid over
+    // the sticky slot that was there before any tick, taking no room of the list's own but
+    // the room kept for it at the list's end.
+    const user = userEvent.setup()
+    renderAt(<Host initial={securityRepoView(repos())} />)
+    const children = () => Array.from(list().children)
+    const before = children()
+    const slot = list().lastElementChild
+    const room = slot?.previousElementSibling
+
+    expect(slot).toHaveAttribute('data-bulk-slot')
+    expect(slot).toHaveClass('sticky', 'h-0')
+    expect(room).toHaveAttribute('data-bulk-room')
+    expect(room?.className).toBe('')
+
+    await user.click(selectButton())
+    await user.click(boxOf('example-api'))
+
+    expect(bar().parentElement?.parentElement).toBe(slot)
+    expect(bar().parentElement).toHaveClass('absolute')
+    expect(bar()).not.toHaveClass('sticky')
+    // jsdom can't tell how near the list's end is: the room opens, a line of the bar tall.
+    expect(room).toHaveClass('h-15')
+    expect(children(), 'with the bar shown').toEqual(before)
+
+    await user.click(selectButton())
+
+    expect(screen.queryByRole('region', { name: 'Selection' })).toBeNull()
+    expect(children(), 'once select mode is left').toEqual(before)
+  })
+
+  it('snoozes and dismisses a repository ticked whole as one, its own triage, with Undo', async () => {
+    const user = userEvent.setup()
+    platform.snoozeSecurity.mockResolvedValue(securityRepoView(repos()))
+    platform.dismissSecurity.mockResolvedValue(securityRepoView(repos()))
+    platform.restoreSecurity.mockResolvedValue(securityRepoView(repos()))
+    renderAt(<Host initial={securityRepoView(repos())} />)
+    await user.click(selectButton())
+    await user.click(boxOf('example-api'))
+    await user.click(boxOf('example-web'))
+    await user.click(within(bar()).getByRole('button', { name: /^Snooze 3 fixes on 2 repositories for 3/ }))
+
+    // Every fix a batch may take is ticked on each (example-api's secret can't be).
+    const snoozed = [
+      { of: 'repo', key: 'acme-org/example-api' },
+      { of: 'repo', key: 'acme-org/example-web' },
+    ]
+    await waitFor(() => {
+      expect(platform.snoozeSecurity).toHaveBeenCalledExactlyOnceWith(snoozed, 3)
+    })
+    expect(platform.repoFixPlan).not.toHaveBeenCalled()
+    expect(await screen.findByRole('group', { name: 'Notification' })).toHaveTextContent(
+      /^Snoozed until .*3 fixes on 2 repositories/,
+    )
+    // What was ticked is unticked.
+    expect(screen.queryByRole('region', { name: 'Selection' })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+
+    expect(platform.restoreSecurity).toHaveBeenCalledExactlyOnceWith(snoozed)
+
+    await user.click(boxOf('example-web'))
+    await user.click(within(bar()).getByRole('button', { name: 'Dismiss 1 fix on acme-org/example-web' }))
+
+    await waitFor(() => {
+      expect(platform.dismissSecurity).toHaveBeenCalledExactlyOnceWith([{ of: 'repo', key: 'acme-org/example-web' }])
+    })
+  })
+
+  // partly is repository i's card ticked partly by its box: lodash to do, clearing 112
+  // alerts, which the box ticks, and semver, whose clone may already be fixed, which it
+  // doesn't.
+  const partly = (i: number) =>
+    securityRepoCard({ name: `example-${String(i)}` }, [
+      npm('lodash', { alertCount: 112 }),
+      npm('semver', { state: 'maybe-fixed' }),
+    ])
+
+  // planOf is repository repo's plan: lodash's 112 alerts there, or none (the clones alone
+  // raise it).
+  const planOf = (repo: string, alerts = 112) =>
+    fixPlan([
+      fixUnit({
+        key: 'dependabot:npm:lodash:web/package.json',
+        alerts: Array.from({ length: alerts }, (_, n) =>
+          fixAlert(n + 1, 'high', { key: `dependabot:${repo}#${String(n + 1)}` }),
+        ),
+      }),
+      fixUnit({ key: 'dependabot:npm:semver:web/package.json', state: 'maybe-fixed' }),
+    ])
+
+  it('sets partly ticked repositories aside by their alerts, at most 500 a call, keeping what a refused call held', async () => {
+    const user = userEvent.setup()
+    const cards = [1, 2, 3, 4, 5].map(partly)
+    platform.repoFixPlan.mockImplementation((repo) => Promise.resolve(planOf(repo)))
+    platform.snoozeSecurity
+      .mockResolvedValueOnce(securityRepoView(cards))
+      .mockRejectedValueOnce(new Error('The database is busy.'))
+    platform.restoreSecurity.mockResolvedValue(securityRepoView(cards))
+    renderAt(<Host initial={securityRepoView(cards)} />)
+    await user.click(selectButton())
+
+    for (const i of [1, 2, 3, 4, 5]) {
+      await user.click(boxOf(`example-${String(i)}`))
+    }
+
+    expect(boxOf('example-1')).toBeChecked()
+
+    await user.click(within(bar()).getByRole('button', { name: /^Snooze 5 fixes on 5 repositories for 3/ }))
+
+    expect(await screen.findByRole('group', { name: 'Notification' })).toHaveTextContent(
+      'Could not snooze “1 fix on acme-org/example-5” · The database is busy. Snoozed 4 fixes on 4 repositories.Undo',
+    )
+    // 560 alerts: four repositories' in the first call, the fifth's in the second.
+    expect(platform.snoozeSecurity.mock.calls.map(([targets]) => targets?.length)).toEqual([448, 112])
+    expect(platform.snoozeSecurity.mock.calls[0]?.[0]?.[0]).toEqual({
+      of: 'alert',
+      key: 'dependabot:acme-org/example-1#1',
+    })
+    // What the refused call held stays ticked; the rest is unticked.
+    expect(bar()).toHaveTextContent('1 repository · 1 fix selected · 112 alerts')
+    expect(boxOf('example-5')).toBeChecked()
+    expect(boxOf('example-1')).not.toBeChecked()
+
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+
+    expect(platform.restoreSecurity).toHaveBeenCalledOnce()
+    expect(platform.restoreSecurity.mock.calls[0]?.[0]).toHaveLength(448)
+  })
+
+  it('says why the fixes ticked couldn’t be read, keeping them ticked', async () => {
+    const user = userEvent.setup()
+    platform.repoFixPlan.mockRejectedValue(new Error('That repository isn’t on the Security tab.'))
+    renderAt(<Host initial={securityRepoView([partly(1)])} />)
+    await user.click(selectButton())
+    await user.click(boxOf('example-1'))
+    await user.click(within(bar()).getByRole('button', { name: 'Dismiss 1 fix on acme-org/example-1' }))
+
+    expect(await screen.findByText('Could not dismiss “1 fix on acme-org/example-1”')).toBeInTheDocument()
+    expect(platform.dismissSecurity).not.toHaveBeenCalled()
+    expect(bar()).toHaveTextContent('1 repository · 1 fix selected')
+  })
+
+  it('sets nothing aside of fixes the clones alone raise, and reads once while a read is under way', async () => {
+    const user = userEvent.setup()
+    const read = deferred<ReturnType<typeof fixPlan>>()
+    platform.repoFixPlan.mockReturnValue(read.promise)
+    renderAt(<Host initial={securityRepoView([partly(1)])} />)
+    await user.click(selectButton())
+    await user.click(boxOf('example-1'))
+    await user.click(within(bar()).getByRole('button', { name: 'Dismiss 1 fix on acme-org/example-1' }))
+    await user.click(within(bar()).getByRole('button', { name: /^Snooze 1 fix on acme-org\/example-1 for 3/ }))
+
+    expect(platform.repoFixPlan).toHaveBeenCalledOnce()
+
+    await act(async () => {
+      read.resolve(planOf('acme-org/example-1', 0))
+      await read.promise
+    })
+
+    expect(await screen.findByRole('group', { name: 'Notification' })).toHaveTextContent(
+      'Nothing to dismiss · 1 fix on acme-org/example-1: the clones alone raise them, with no alert of GitHub’s',
+    )
+    expect(platform.dismissSecurity).not.toHaveBeenCalled()
+    expect(platform.snoozeSecurity).not.toHaveBeenCalled()
+  })
+
+  it('unticks a card partly ticked on a click, then ticks it all', async () => {
+    const user = userEvent.setup()
+    renderAt(<Host initial={securityRepoView([partly(1)])} />)
+    await user.click(selectButton())
+    await user.click(within(cardNamed('acme-org/example-1')).getByRole('button', { name: 'Show' }))
+    const card = cardNamed('acme-org/example-1')
+
+    // A fix whose clone may be fixed, ticked on its own line, which the box never ticks.
+    await user.click(within(card).getByRole('checkbox', { name: 'Select semver' }))
+
+    expect(boxOf('example-1')).toBePartiallyChecked()
+
+    await user.click(boxOf('example-1'))
+
+    expect(boxOf('example-1')).not.toBePartiallyChecked()
+    expect(boxOf('example-1')).not.toBeChecked()
+    expect(within(card).getByRole('checkbox', { name: 'Select semver' })).not.toBeChecked()
+    expect(screen.queryByRole('region', { name: 'Selection' })).toBeNull()
+
+    await user.click(boxOf('example-1'))
+
+    expect(boxOf('example-1')).toBeChecked()
+    expect(within(card).getByRole('checkbox', { name: 'Select lodash' })).toBeChecked()
+    expect(within(card).getByRole('checkbox', { name: 'Select semver' })).not.toBeChecked()
+  })
+
+  it('ticks a range of the cards drawn alone, and the card alone once the first isn’t drawn', async () => {
+    const user = userEvent.setup()
+    // Fifty repositories, A to Z; Recent draws them the other way round, the first page of 40.
+    const cards = Array.from({ length: 50 }, (_, i) => securityRepoCard({ name: `repo-${String(i).padStart(2, '0')}` }))
+    platform.setSecuritySortOrder.mockResolvedValue(securityRepoView([...cards].reverse(), { order: 'recent' }))
+    renderAt(<Host initial={securityRepoView(cards, { order: 'repo' })} />)
+    await user.click(selectButton())
+    await user.click(boxOf('repo-03'))
+    await user.click(screen.getByRole('radio', { name: 'Recent' }))
+
+    expect(await screen.findByRole('listitem', { name: 'acme-org/repo-49' })).toBeInTheDocument()
+    expect(screen.queryByRole('listitem', { name: 'acme-org/repo-03' })).toBeNull()
+
+    await user.keyboard('{Shift>}')
+    await user.click(boxOf('repo-49'))
+    await user.keyboard('{/Shift}')
+
+    // repo-03, ticked before, and repo-49 alone: none of the cards not drawn between them.
+    expect(bar()).toHaveTextContent('2 repositories · 2 fixes selected')
+
+    await user.keyboard('{Shift>}')
+    await user.click(boxOf('repo-47'))
+    await user.keyboard('{/Shift}')
+
+    // A range of the cards drawn: repo-49 to repo-47.
+    expect(bar()).toHaveTextContent('4 repositories · 4 fixes selected')
+  })
+
+  it('drops a tick a launch claimed, so it never comes back ticked', async () => {
+    const user = userEvent.setup()
+    const card = securityRepoCard({}, [npm('lodash'), npm('qs')])
+    const claimed = securityRepoCard({}, [
+      npm('lodash', { state: 'fixing', claimedBy: 'sec-example-api-20261207', batchable: false }),
+      npm('qs'),
+    ])
+    const view = renderAt(<Plain view={securityRepoView([card])} request={null} />)
+    await user.click(selectButton())
+    await user.click(boxOf('example-api'))
+
+    expect(bar()).toHaveTextContent('1 repository · 2 fixes selected')
+
+    view.rerender(<Plain view={securityRepoView([claimed])} request={null} />)
+
+    expect(bar()).toHaveTextContent('1 repository · 1 fix selected')
+
+    // The batch released lodash: it comes back to do, unticked.
+    view.rerender(<Plain view={securityRepoView([card])} request={null} />)
+
+    expect(bar()).toHaveTextContent('1 repository · 1 fix selected')
+    expect(boxOf('example-api')).toBePartiallyChecked()
+  })
+
+  it('unticks a repository’s fixes once its session starts', async () => {
+    const user = userEvent.setup()
+    platform.listPrompts.mockResolvedValue([
+      prompt({
+        id: 50,
+        nickname: 'Fix repo alerts',
+        appliesTo: 'alert',
+        alertKinds: ['dependabot', 'code-scanning'],
+        batch: true,
+      }),
+    ])
+    platform.repoFixPlan.mockImplementation((repo) =>
+      Promise.resolve(
+        fixPlan(
+          repo === 'acme-org/example-api'
+            ? [
+                fixUnit({ key: 'dependabot:npm:lodash:web/package.json' }),
+                fixUnit({ key: 'dependabot:npm:qs:web/package.json' }),
+              ]
+            : [fixUnit({ key: 'dependabot:npm:lodash:web/package.json' })],
+        ),
+      ),
+    )
+    platform.launchRepo.mockResolvedValue(launchResult({ notice: '' }))
+    renderAt(<Host initial={securityRepoView(repos())} />)
+    await user.click(selectButton())
+    await user.click(boxOf('example-api'))
+    await user.click(boxOf('example-web'))
+    await user.click(within(bar()).getByRole('button', { name: 'Fix, one session each…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Fix 2 repositories' })
+    await user.click(await within(dialog).findByRole('button', { name: /^Open 2 sessions/ }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+    expect(platform.launchRepo).toHaveBeenCalledTimes(2)
+    // The view hasn't changed yet, their fixes still to do: none is ticked any more.
+    expect(screen.queryByRole('region', { name: 'Selection' })).toBeNull()
+    expect(boxOf('example-api')).not.toBeChecked()
+  })
+
+  it('opens Fix, one session each, on the repositories ticked and their fixes', async () => {
+    const user = userEvent.setup()
+    renderAt(<Host initial={securityRepoView(repos())} />)
+    await user.click(selectButton())
+    await user.click(boxOf('example-api'))
+    await user.click(boxOf('example-web'))
+    await user.click(within(bar()).getByRole('button', { name: 'Fix, one session each…' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Fix 2 repositories' })
+    expect(platform.repoFixPlan).toHaveBeenCalledWith('acme-org/example-api')
+    expect(platform.repoFixPlan).toHaveBeenCalledWith('acme-org/example-web')
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

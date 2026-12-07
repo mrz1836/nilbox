@@ -115,7 +115,7 @@ entry with their names in its tooltip (a routine's `RunPreview` carries the same
 drivers' own `open` and `osascript` run without the session variables too: core hands
 `terminal.DefaultRegistry` its `terminalRunner`, an `execpath.Exec` whose `Env` is this process's
 environment, read once at startup, minus `agent.SessionEnv`, so a terminal app the app starts
-never takes them on; every other program runs as before.
+never takes them on; every other program runs with the app's environment as it is.
 
 An Autopilot routine's launch is a click's launch with `LaunchRequest.Routine` set (Go-only,
 `json:"-"`), which only holds it back more: its files are checked under the unattended scope, only
@@ -152,8 +152,9 @@ on a context the call's own cancel never reaches, tried twice, then logged ([int
 as the Deps page's Upgrade does. The bound `ResolveRepo`, `PreviewRepo`, and `LaunchRepo` take a
 `RepoLaunchRequest` (the repository, its clone's folder as the window names it, the ID of a prompt
 for repositories or for security alerts, the key of the open alert a prompt for alerts fixes
-(`Alert`), and the launch menu's choices, but never a worktree's name, which the launcher
-works out from the alert it fixes and the user's day, `Config.Location`, the machine's time zone
+(`Alert`), or the keys of the alerts a batch fixes (`Alerts`, [below](#a-batch-of-security-alerts)),
+and the launch menu's choices, but never a worktree's name, which the launcher works out from
+the alert it fixes, or the batch's repository, and the user's day, `Config.Location`, the machine's time zone
 unless set) and return the
 shapes an item's launch does, so the window's launch controls serve both: `RepoResolution` is a
 `Resolution` (item 0, no kind, trusted, the worktree always on, and the prompt the launch's own,
@@ -222,9 +223,9 @@ it, where its clone would go or what the inbox stored of it). It lists the clone
 all (`localrepos.Resolver.ResolveEach`), runs only their read-only remote lookups, and writes
 nothing; it fails only when what every launch reads (the settings, the prompts, the profiles, the
 launch defaults, the clones) can't be read, and for more than 500 repositories
-(`ErrTooManyRepos`). The Security tab's Fix dialog
-reads it before it clones or launches anything, to tick, sum up the profiles, and launch each
-repository on its own.
+(`ErrTooManyRepos`). The Security tab's Fix dialogs (a card's, a repository's, and select
+mode's for every repository ticked) read it before they clone or launch anything, to tick, sum
+up the profiles, and launch each repository on its own.
 
 It is planned as an item's launch is, the launch defaults keyed by the repository, and differs where
 a repository has no item: it is trusted, as the user's own repository is, so no outside
@@ -273,7 +274,7 @@ repository's own row alone), and the plan picks the branch once: `planned.startB
   `ensureWorktree` adds where the branch was set (`unfetchedBase`): *This repository's base branch is
   set to develop in Settings → Repositories → Launch defaults.*
 
-A repository with no base branch launches exactly as before (`TestARepositoryWithNoBaseBranchStartsFromItsDefaultBranch`),
+A repository with no base branch starts from its default branch (`TestARepositoryWithNoBaseBranchStartsFromItsDefaultBranch`),
 and a pull request's launch never changes (`TestABaseBranchLeavesAPullRequestsLaunch`).
 
 An item's launch never clones on its own: `CloneTarget` says where the missing clone would go,
@@ -287,3 +288,41 @@ returns one it has as it is (`CloneTarget.Found`, nothing run), refuses a name t
 GitHub's rules (`repo.ErrInvalid`), and runs one clone at a time with `Clone`. Either tells
 `Config.Cloned` of the clone it made, and `CloneRepo` of one it found, made outside the app,
 which core hands the Security tab's sweep, so its rows show it at once.
+
+## A batch of security alerts
+
+A batch (`batch.go`) is a repository's launch that fixes many of its security alerts in one
+session, one worktree, and one pull request: its prompt is a batch prompt (`prompts.Prompt.Batch`,
+a prompt for security alerts whose text uses `{{.FixUnits}}`, as the Fix repository alerts
+starter's does), and the request names the alerts of the fix units ticked
+(`RepoLaunchRequest.Alerts`; `Alert`, when set too, is one more): a repository's Fix dialog, and
+select mode's, name those of the units ticked there, and a card's Fix dialog, with a batch
+prompt chosen, names every alert of each ticked repository's row a batch may take, so one
+session clears the whole bump there. A prompt that fixes one alert takes one, in `Alert` or a one-item
+list, and refuses more (`ErrOneAlert`). The launcher reads
+the alerts through its `BatchReader` (`Config.Batches`, core's `launchAlerts` again, so the
+launcher never imports secalerts): `OpenAlerts`, every alert in one read, each refused in words
+as a fix of one is (not open, `ErrAlertGone`; a sample's, `ErrSampleAlert`; on another
+repository, `ErrAlertElsewhere`; of a kind the prompt doesn't cover, `prompts.ErrWrongKind`), and
+a leaked secret whatever the prompt covers (`ErrSecretInBatch`: revoked and fixed alone); then
+`PlanBatch`, core's over `secalerts.BatchOfAlerts`, the fix units those alerts make, each whole,
+worst first, as the Security tab checks a batch (1 to 50 still to do; its refusals come back in
+its own words), each with its key, the keys of what it clears, and its line on the checklist
+(`prompts.FixUnit`, from core's `promptUnit`). An alert that isn't open is refused before the plan
+(`ErrAlertGone`, above), so what the plan leaves out is a unit something already handles or
+another batch claims in force, and an alert still open but set aside since the dialog opened
+(snoozed or dismissed), which no unit holds; `RepoResolution.Notice` and the launch's `Notice` say
+so. The plan keeps the batch (`planned.batch`), `fillRepo` fills the prompt in with its checklist
+(`Data.WithFixUnits`) and no one alert's values, and its task is `sec-<repository>-<YYYYMMDD>`
+(`prompts.BatchTask`, the repository's name as a fix's slug is cut), which `taskPattern` takes as
+a fix's; it always runs in that worktree, whatever its prompt's `worktree:` says (a repository's
+launch always makes one, and `batchWorktree` refuses a batch without, `ErrBatchWorktree`). A fix's
+worktree, a batch's or one alert's, takes no task a fix of the repository was
+recorded under (`Config.FixTasks`, core's `launchAlerts` over `secalerts.FixTasks`, handed the
+maker as `WorktreeRequest.Taken`), so two fixes never share a branch. Once its session started,
+the launch records it as a fix is recorded, with each unit and what it clears
+(`StartedFix.Units`, the alert ""), so the Security tab claims each alert for the batch
+([batches and their claims](secalerts/claims.md)); a record the Security tab refuses in words,
+as when another batch that raced it recorded the same units first, isn't tried again, and the
+launch's notice says why its rows won't follow its session. A fix of one alert a batch claims
+in force is refused before it starts (`OpenAlert.ClaimedBy`, `ErrAlertClaimed`).

@@ -5,6 +5,8 @@ import {
   blastRow,
   securityAlert,
   securityCard,
+  securityPackage,
+  securityRepoView,
   securityRow,
   securityStatus,
   securityUnreadable,
@@ -23,7 +25,6 @@ import {
   cardBlastLines,
   cardEdge,
   cardLead,
-  cardLine,
   cardStory,
   cardTrack,
   checksWordsOf,
@@ -39,7 +40,6 @@ import {
   secretFlags,
   secretSteps,
   setAsideOf,
-  shieldWords,
   stateLabelOf,
   stateLabels,
   statesLine,
@@ -47,6 +47,7 @@ import {
   warningsLine,
   whatFixes,
 } from './security'
+import { cardLine, shieldWords } from './securityCard'
 
 // context is a row's context in state, with overrides.
 function context(state: SecurityContext['state'], overrides: Partial<SecurityContext> = {}): SecurityContext {
@@ -75,20 +76,12 @@ function pull(number: number, by: 'fix' | 'dependabot' | 'bump', overrides = {})
   }
 }
 
-// advisory is an advisory's card on repos repositories, its rows in states.
+// advisoryCard is a package's card of one advisory on repos repositories, its rows in states.
 function advisoryCard(...states: SecurityContext['state'][]) {
   return securityCard({
     repos: states.length,
-    advisory: {
-      ghsa: 'GHSA-2c6m-9xrv-q8fj',
-      cves: ['CVE-2026-1'],
-      summary: 'Excessive memory use',
-      url: 'https://github.com/advisories/GHSA-2c6m-9xrv-q8fj',
-      package: 'golang.org/x/net',
-      ecosystem: 'GO',
-      vulnerableRange: '< 0.31.0',
-      patchedVersion: '0.31.0',
-    },
+    alerts: states.length,
+    package: securityPackage({}, states.length),
     rows: states.map((state, i) => securityRow({ name: `repo-${String(i)}`, state, context: context(state) })),
     states: [...new Set(states)].map((state) => ({ state, count: states.filter((s) => s === state).length })),
   })
@@ -104,17 +97,17 @@ describe('the Security tab’s words', () => {
       '1 fixed on GitHub, 2 clones behind GitHub',
     )
     expect(cardLine(card)).toBe(
-      'golang.org/x/net · fixed in 0.31.0 · 7 repositories: 3 fixing, 1 PR open, 2 Dependabot PRs, 1 to do',
+      'Go · 1 advisory · 7 alerts · 7 repositories: 3 fixing, 1 PR open, 2 Dependabot PRs, 1 to do',
     )
     // One repository: no counts, and never the repository its row names; never what a chip
     // says, the severity and development only.
-    expect(cardLine(advisoryCard('todo'))).toBe('golang.org/x/net · fixed in 0.31.0')
-    expect(cardLine({ ...advisoryCard('todo'), developmentOnly: true })).toBe('golang.org/x/net · fixed in 0.31.0')
+    expect(cardLine(advisoryCard('todo'))).toBe('Go · 1 advisory · 1 alert')
+    expect(cardLine({ ...advisoryCard('todo'), developmentOnly: true })).toBe('Go · 1 advisory · 1 alert')
     // The state the story leads with says its own count, so the line leaves it out.
     expect(cardLine(card, 'todo')).toBe(
-      'golang.org/x/net · fixed in 0.31.0 · 7 repositories: 3 fixing, 1 PR open, 2 Dependabot PRs',
+      'Go · 1 advisory · 7 alerts · 7 repositories: 3 fixing, 1 PR open, 2 Dependabot PRs',
     )
-    expect(cardLine(advisoryCard('todo', 'todo'), 'todo')).toBe('golang.org/x/net · fixed in 0.31.0 · 2 repositories')
+    expect(cardLine(advisoryCard('todo', 'todo'), 'todo')).toBe('Go · 1 advisory · 2 alerts · 2 repositories')
   })
 
   it('tells the story of a card by the state its rows lead with, as an inbox card’s story', () => {
@@ -170,7 +163,7 @@ describe('the Security tab’s words', () => {
     expect(shieldWords(advisoryCard('todo'))).toEqual({
       words: 'GHSA-2c6m-9xrv-q8fj · high',
       label: 'Dependabot alert GHSA-2c6m-9xrv-q8fj, high',
-      title: 'Excessive memory use\nClick to open the advisory on GitHub',
+      title: 'Excessive memory use in an HTTP/2 server\nClick to open the advisory on GitHub',
       url: 'https://github.com/advisories/GHSA-2c6m-9xrv-q8fj',
     })
     expect(
@@ -342,6 +335,27 @@ describe('the Security tab’s words', () => {
     expect(stateLabelOf(securityRow({ state: 'waiting' }))).toBe('Waiting for GitHub')
     expect(stateLabelOf(blastRow({ state: 'waiting' }))).toBe('Waiting for your clone')
     expect(stateLabelOf(securityRow({ state: 'todo' }))).toBe('To do')
+  })
+
+  it('words a fix’s session at work apart from a batch’s claim with none at work', () => {
+    const session = {
+      id: 's1',
+      agent: 'claude' as const,
+      active: true,
+      needsYou: false,
+      ended: false,
+      since: '',
+      canFocus: true,
+      dir: '',
+      prompt: '',
+      launchedAt: '',
+    }
+
+    expect(contextLine(context('fixing', { session }), 'dependabot').text).toBe('An agent session is running')
+    expect(
+      contextLine(context('fixing', { session: { ...session, active: false, ended: true } }), 'dependabot').text,
+    ).toBe('In its batch’s session')
+    expect(contextLine(context('fixing'), 'dependabot')).toEqual({ text: 'In its batch’s session', detail: '' })
   })
 
   it('words what is happening about an alert there, never its state’s tag again', () => {
@@ -561,19 +575,63 @@ describe('the Security tab’s words', () => {
 
   it('finds a card by its key or a page of it, the open list first', () => {
     const view = securityView()
+    const net = { tab: 'open', key: 'dependabot:go/golang.org/x/net' }
 
-    expect(findCard(view, 'dependabot:GHSA-2c6m-9xrv-q8fj')).toEqual({
-      tab: 'open',
-      key: 'dependabot:GHSA-2c6m-9xrv-q8fj',
-    })
+    expect(findCard(view, 'dependabot:go/golang.org/x/net')).toEqual(net)
     expect(findCard(view, 'code-scanning:CodeQL/go/clear-text-logging')?.tab).toBe('snoozed')
     expect(findCard(view, 'nope')).toBeNull()
-    expect(findCardByURL(view, 'https://github.com/acme-org/example-repo/security/dependabot/7')).toEqual({
-      tab: 'open',
-      key: 'dependabot:GHSA-2c6m-9xrv-q8fj',
-    })
+    expect(findCardByURL(view, 'https://github.com/acme-org/example-repo/security/dependabot/7')).toEqual(net)
+    expect(findCardByURL(view, 'https://github.com/advisories/GHSA-2c6m-9xrv-q8fj')).toEqual(net)
     expect(findCardByURL(view, '')).toBeNull()
     expect(findCardByURL(view, 'https://github.com/elsewhere')).toBeNull()
+  })
+
+  it('finds a card in the list asked first, as a card in Snoozed asks for its card by fix there', () => {
+    const net = securityCard()
+    const view = securityView({ open: [net], snoozed: [{ ...net, snoozedUntil: '2026-06-18T12:00:00Z' }] })
+
+    expect(findCard(view, net.key)?.tab, 'the open list first').toBe('open')
+    expect(findCard(view, net.key, 'snoozed')?.tab).toBe('snoozed')
+    expect(findCard(view, net.key, 'dismissed')?.tab, 'none there: the open list first').toBe('open')
+  })
+
+  it('finds a repository’s card by its key', () => {
+    expect(findCard(securityRepoView(), 'repo:acme-org/example-api')).toEqual({
+      tab: 'open',
+      key: 'repo:acme-org/example-api',
+    })
+  })
+
+  it('finds the package card an advisory’s card from before is in now, as a banner delivered then names it', () => {
+    const advisory = (ghsa: string) => ({
+      ghsa,
+      cves: [],
+      severity: 'high' as const,
+      summary: 'Prototype pollution',
+      url: `https://github.com/advisories/${ghsa}`,
+      patchedVersion: '4.17.21',
+      alerts: 1,
+    })
+    const view = securityView({
+      open: [
+        securityCard({
+          key: 'dependabot:npm/lodash',
+          package: securityPackage({
+            name: 'lodash',
+            advisories: [advisory('GHSA-aaaa-bbbb-cccc'), advisory('GHSA-dddd-eeee-ffff')],
+          }),
+        }),
+      ],
+      snoozed: [],
+      dismissed: [securityCard()],
+    })
+
+    expect(findCard(view, 'dependabot:GHSA-dddd-eeee-ffff')).toEqual({ tab: 'open', key: 'dependabot:npm/lodash' })
+    expect(findCard(view, 'dependabot:GHSA-2c6m-9xrv-q8fj')).toEqual({
+      tab: 'dismissed',
+      key: 'dependabot:go/golang.org/x/net',
+    })
+    expect(findCard(view, 'dependabot:GHSA-gone-gone-gone')).toBeNull()
   })
 
   it('says what the sweep learned, and what it can’t read, never as clean', () => {

@@ -66,7 +66,8 @@ build from source on a 300-item inbox and a fleet of sample alerts (`magex app:f
 alerts=500`, or `alerts=2000`). Three measurements, each kept in the repository:
 
 - **What the app builds.** Benchmarks in `internal/devtools` (`bench_test.go`) over the sample
-  fleet at 500 and 2,000 alerts: a read of the cards (`BenchmarkSecurityCards`), of the status
+  fleet at 500, 2,000, and 10,000 alerts, in each view ([two views at
+  scale](#two-views-at-scale)): a read of the cards (`BenchmarkSecurityCards`), of the status
   (`Status`), and of the inbox's chips (`Related`); the whole burst one `security:updated`
   causes (`Update`: the sweep's tally, the window's cards and status, the menu bar's cards, and
   the chips); and a change that builds the view afresh (`Rebuild`, the order flipped each
@@ -185,3 +186,181 @@ magex measure:render data=<the sandbox's folder>
 go test ./internal/devtools/ -run '^$' -bench 'Benchmark(Security|SampleInbox)' -benchmem -count 10
 pnpm -C frontend test:renders
 ```
+
+## Two views at scale
+
+The tab shows its alerts by repository, its own view to start with, or by fix, a Dependabot
+card a package's bump ([Security alerts](../guide/security-alerts.md)). Go builds only the view
+shown, and keeps the last one of each.
+
+**What the app builds.** The benchmarks above run in each view now (`lens=repo`, `lens=fix`),
+and at 10,000 alerts too, the most the samples hold. Against the build before the two views
+(cards by fix alone, Dependabot's by advisory), each build's runs alternating with the other's,
+medians of 6, on the M1 Max, 2026-12-07, beside other work, so a few percent either way is noise.
+Both ran on the samples as they were before acme-org/example-api joined the curated set (16
+curated alerts and the fleet the rest; with it the curated set holds 128, and the fleet as many
+fewer). Each cell is before → by repository · by fix:
+
+| Benchmark | 500 alerts | 2,000 alerts | 10,000 alerts |
+|---|---|---|---|
+| A read of the cards | 2.83 → 2.98 · 2.97 ms | 10.6 → 11.4 · 11.1 ms | 58.7 → 63.5 · 63.2 ms |
+| The view as JSON | 2.07 → 0.60 · 2.09 MB | 12.3 → 2.45 · 8.33 MB | 163.6 → 13.0 · 44.7 MB |
+| A change that builds the view afresh | 9.8 → 10.8 · 10.9 ms | 51.7 → 51.0 · 50.8 ms | 649 → 587 · 581 ms |
+| Its allocations | 6.5 → 8.1 · 7.4 MB | 36.6 → 44.2 · 41.0 MB | 524 → 609 · 575 MB |
+| One `security:updated`, every read | 15.7 → 16.4 · 16.2 ms | 58.9 → 62.8 · 61.4 ms | 407 → 433 · 422 ms |
+| A read of the status | 4.2 → 4.4 · 6.2 ms | 15.5 → 18.2 · 16.2 ms | 84.7 → 96.9 · 87.4 ms |
+| A read of the inbox's chips, in neither view | 2.9 → 3.1 ms | 11.0 → 12.9 ms | 80.3 → 92.8 ms |
+
+A read and a whole update cost what they did, within the noise: a read takes the view built at
+the last change. A change builds it no slower, and a tenth faster at 10,000, where a package's
+card stands for what were many advisories' cards, though it now groups every repository's alerts
+into fixes and sums up where they stand (the posture), which the allocations pay for. The view
+the window decodes is smaller in both: by repository a card carries its fixes summed up, never
+their alerts (a fifth of the bytes at 2,000, a twelfth at 10,000), and by fix a package's card
+gathers its advisories (two thirds, and a quarter).
+
+**What the window renders.** The render profile (`App.security.renders.test.tsx`, through the
+compiler, in jsdom, 2026-12-07: 500 cards by fix on 781 rows, 80 repositories) holds the new
+steps as tightly as the others. Turning the list to the repositories mounts their first 40
+cards, a screenful of 16 first, and renders no card by fix as they leave (3 commits, 48 ms);
+unfolding the biggest repository drawn renders that card alone (1 commit, 4 ms), as do a read
+that changed one repository (5 ms) and a batch's session ticking a fix (5 ms); entering select
+mode renders no card (0 ms), ticking a card's box that card (1 ms), and leaving select mode that
+card again (0 ms); a keystroke in the filter by repository renders the first page of those that
+match (34 repositories, 18 ms). The steps by fix render what they did:
+opening the tab mounts its first 40 cards (125 ms), a read that changed one card renders it
+alone (16 ms), and one that changed nothing renders none (3 ms). The tab's own work on 2,000
+cards by fix (12.8 MB of JSON): parsing 38.5 ms, sharing with the view before 36.2, the filter
+3.4 in either view, ticking every repository 1.2, and counting them 0.3.
+
+**What you feel.** `measure:render` on a sandbox of 2,000 alerts (`magex app:fresh alerts=2000`,
+then `magex measure:render data=<the sandbox's folder> view=security runs=3`, the window in
+front), medians of 3, in milliseconds, on the M1 Max, 2026-12-07: before the two views (the tab
+by fix alone), the two views as first built, and now, with the fixes below. The tab opens by
+repository now, so each step times the repositories' cards but the change of view and the card by
+fix unfolding. The machine was shared with a screen-sharing session, so a step's few milliseconds
+either way are noise.
+
+| Step | Before the two views | As first built | Now |
+|---|---|---|---|
+| First open, its code loaded on the way | 387 | 376 | 376 |
+| Open again, from the inbox | 154 | 67 | 66 |
+| The list to Snoozed, and back to Open | 44, 117 | 48, 84 | 31, 83 |
+| A change of order, and back | 255, 246 | 214, 202 | 224, 205 |
+| A filter typed (`severity:critical`), and cleared | 59, 66 | 93, 82 | 54, 66 |
+| A scroll to the end | 102,415 | 3,532 | 3,767 |
+| Its frames' 95th percentile, and its longest | 138, 1,980 | 47, 90 | 53, 104 |
+| Unfolding the biggest card (by fix before, 42 rows; the biggest repository's after) | 2,235 | 115 | 104 |
+| Its Show all, every fix | | 65 | 50 |
+| Unfolding the card by fix with the most rows (one, a package's card now) | | 81 | 81 |
+| The change of view to fixes, and back | | 300, 118 | 336, 104 |
+| Select mode on, a box ticked, and off | | 49, 67, 83 | 49, 31, 49 |
+| Check now | 1,065 | 702 | 826 |
+
+As first built, the scroll to the end took a thirtieth of the time: a repository's card holds far
+fewer elements than the cards by fix it stands for. Three steps had grown, each for want of a
+frame the window couldn't paint on time, and each for a reason of the app's WebKit:
+
+- **A filter typed** took 93 ms, 59 before the two views. The posture strip's tiles that the
+  filter leaves out faded through Tailwind's bare `transition`, which eases opacity too, and
+  WebKit runs an opacity transition as an animation of a layer of its own, whose start held back
+  the frame that shows the filtered list by two or three frames; with the strip hidden the frame
+  came on time. The tiles now ease their colors and ring alone, and fade at once
+  ([the posture strip](../architecture/frontend/security-posture-strip.md#writing-the-filter)):
+  54 ms typed, 66 cleared. Counting again under the filter, the cards' narrowing, and the
+  toolbar's count take under a millisecond each at 2,000 alerts (node, through the compiler), so
+  they are left as they are.
+- **Ticking a box** took 67 to 83 ms and **leaving select mode** 83, against 49 for entering it.
+  The bulk bar was mounted as the list frame's last child, so a tick turned the list's panel from
+  last of its parent and leaving turned it back, and WebKit restyles everything inside an element
+  whose `:last-child` changes, every card drawn: 40 ms at a page of repositories (25 to take it
+  away), against 1 inside a child that is always there. Past that, the bar was sticky, and WebKit
+  makes a layer of its own for a sticky element, whose making held back the frame after the tick
+  by two; and the room the bar took at the list's end grew the list, which does likewise while
+  the end is off screen (a card growing doesn't). The bar now shows in a foot that is always
+  there ([select mode](../architecture/frontend/security-tab-select.md#at-scale)): 31 ms ticked,
+  49 off, entering it 49 still, a style alone.
+- **The change of view** to fixes took about 300 ms. On the way: Go building the view by fix
+  when nothing it holds is current (about 55 ms after a Check now), keeping the lens, and
+  encoding 8 MB (60 to 120 ms in all), the runtime reading and parsing them (25 and 14 ms), React
+  rendering the 40 new cards (24 ms), and WebKit styling and laying them out (23 and 13 ms) before
+  the frame that shows them. The view by fix carries every card twice, in its list (`View.Open`)
+  and in the sections that show it (`View.Shown`), so its JSON is twice what it holds; sending it
+  once would halve what Go encodes and the window parses, but changes the view's shape and code
+  the first paint loads, and is left for later. What the window does now: a change of view draws
+  a screenful of the list first (16 cards), the rest of its first page a frame later, so the
+  cards by fix show about 25 ms sooner and the frame after them 20 ms sooner; and going back to
+  the view the tab showed before, while nothing it was built from has changed as far as the tab
+  knows, shows it at once rather than after Go's megabytes: 104 ms back, 118 before, and once the
+  tab has shown both views, either way shows its cards 30 to 40 ms after the click (through the
+  inspector, the frame after them 80 to 105 ms, when Go's answer lands). The change to fixes the
+  first time still waits on Go's answer, its time following the disk's and the machine's load:
+  297 and 336 ms in two runs of the same code.
+
+The scroll to the end took 3,767 ms in the last run, 3,532 as first built: the select mode's foot
+the list now always ends with costs it little, as the same scroll through the inspector, the foot
+hidden and shown in turn, took 1 to 2% less without it (3,678 and 3,690 ms, three runs each), and
+the rest followed the machine's load, 3,749 to 3,787 in the runs of the fixes.
+
+## Check now
+
+At 2,000 sample alerts the window timed Check now at 2,066 ms while the views were being built,
+against 1,065 before. Where it goes, from the page through the inspector (`fetch` and the
+runtime's events wrapped to time each call and each event, with the window hidden, as the
+screen was locked), 2026-12-07:
+
+- **Go's own work didn't grow.** `CheckNow` over the same samples, in a benchmark run apart from
+  the suite, the two builds alternating: 535 ms before and 570 now with the clock held, 588 and
+  588 with it moving a minute between checks.
+- **In the app, the sweep takes the disk's time.** The sweep, from the click to its
+  `security:updated`, took 2.8 s of a 3.4 s Check now: listing the repositories 0.3 s,
+  Dependabot's answers 0.7, the scanning lists 1.3, and the rest 0.55. Five of six samples of the
+  app's goroutines during one sweep waited in SQLite's commit, syncing its write-ahead log: a
+  sweep writes each repository's Dependabot answer and each list it reads in a transaction of
+  its own, about 1,600 at 2,000 alerts, each synced. So its time follows the disk's load:
+  minutes apart, with another copy of the app on the same disk, the build before the two views
+  took 0.64 s and then 8.0 s for the same sweep, and this one 0.64 to 0.85 s on a quiet disk and
+  11 to 13 s on a busy one. The 2,066 was taken while other builds and test runs shared the
+  machine.
+- **The window's part was two reads it didn't need,** 350 to 400 ms from the call's answer to the
+  button's idle: a status read queued behind the four the sweep's end sets off (the view's
+  version, the status, the related pull requests, the menu bar's cards), about 200 ms; and a whole
+  read of the view, though the sweep's own update had just found it unchanged: 2.45 MB by
+  repository at 2,000 alerts (8.33 MB by fix; 13 and 45 MB at 10,000), parsed in 19 to 34 ms,
+  then shared with the view held. Check now now shows the status its call answers at once, and
+  reads the cards again only if their version changed (`useSecurity`'s `reload`), 42 bytes when
+  nothing did: on a quiet disk every read after the answer was done 25 ms after it, with no view
+  sent.
+
+What would cut the rest is the sweep's writes: fewer transactions (one for each Dependabot query
+of 50 repositories, say, rather than one for each repository), or SQLite syncing the log at its
+checkpoints alone (`synchronous=NORMAL`, which keeps a write-ahead log consistent and can lose
+only the last transactions to a power cut). Either changes how the app writes, beyond the tab,
+and is left for later. With the screen unlocked, `measure:render` timed Check now at 692 to 848
+ms across the runs of 2026-12-07 (826 in the last; [the table above](#two-views-at-scale)), its
+frames' 95th percentile 18 to 22 ms and none over 50: the window's own part paints within a
+frame, and the rest is the sweep's.
+
+## Select mode
+
+Select mode is a mark on the list's root (`data-selecting`), so entering it is a style alone,
+and each repository's card takes its own ticks as a prop, so a tick renders that card alone.
+Through the compiler, at 500 cards (80 repositories, the first 40 drawn), the render profile
+(`App.security.renders.test.tsx`) has entering it render no card, one commit, 1 ms, ticking a
+card's box render that card alone, with the bulk bar, one commit, 1 to 2 ms, and leaving it the
+card ticked alone, one commit. Its own work at 2,000 cards (80 repositories) is small too:
+ticking every repository's box takes 2.5 ms, and the bulk bar's count of them, which runs on each
+render of the tab while anything is ticked, 0.4 ms (jsdom, through the compiler, 2026-12-07).
+
+In the window, at 2,000 sample alerts (`measure:render`'s `security.select` step, medians of 3,
+2026-12-07), entering select mode takes 49 ms, as it did, a box ticked 31 (67 to 83 as first
+built), and leaving select mode 49 (83). What a tick cost was never React's: the bulk bar,
+mounted and taken away as the list frame's last child, had WebKit restyle every card drawn, and,
+sticky, made a layer of its own, which held back the frame after the tick by two; and the room it
+took at the list's end grew the list. Its foot is now always there, the bar laid over a sticky
+slot of no height, the room opening only while the list's end is near ([two views at
+scale](#two-views-at-scale), [select mode](../architecture/frontend/security-tab-select.md#at-scale)).
+Through the inspector, the frame after a tick came 41 to 54 ms after the one before as first
+built, and 8 to 15 with the tick's own change alone. Entering and leaving select mode repaint
+every card's mark, and the frame after a repaint that wide comes two frames late in this window
+whatever caused it, so 49 ms is this probe's floor for them.

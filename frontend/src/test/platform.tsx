@@ -48,6 +48,7 @@ import {
   explanation,
   fileCheck,
   fixPass,
+  fixPlan,
   galleryTemplate,
   githubSignIn,
   githubThreadList,
@@ -90,7 +91,9 @@ import {
   repoScripts,
   repoTarget,
   resolution,
+  securityRepoView,
   securityStatus,
+  securityTrend,
   securityView,
   review,
   reviewerCandidates,
@@ -521,6 +524,16 @@ function answers(
       self()
         .securityCards()
         .then((view) => ({ version: view.version, view })),
+    // A read in a lens answers with the view in it: the cards by fix securityCards answers
+    // while they are by fix (whatever a test made them), else the default ones; or
+    // example-api's card by repository.
+    securityCardsIn: (lens) =>
+      (lens === 'repo'
+        ? Promise.resolve(securityRepoView())
+        : self()
+            .securityCards()
+            .then((view) => (view.lens === 'fix' ? view : securityView()))
+      ).then((view) => ({ version: view.version, view })),
     securityStatus: () => Promise.resolve(securityStatus()),
     checkSecurityNow: () => Promise.resolve(securityStatus()),
     refreshSecurityCard: () => Promise.resolve(securityView()),
@@ -528,8 +541,14 @@ function answers(
     dismissSecurity: () => Promise.resolve(securityView()),
     restoreSecurity: () => Promise.resolve(securityView()),
     setSecuritySortOrder: (order) => Promise.resolve(securityView({ order })),
+    // A change of lens answers with the view in that lens, as Go does: example-api's card by
+    // repository, or the default cards by fix.
+    setSecurityLens: (lens) => Promise.resolve(lens === 'repo' ? securityRepoView() : securityView()),
     setSecurityWarningsHidden: () => Promise.resolve(securityStatus()),
     securityRelated: () => Promise.resolve({ enabled: false, pulls: [] }),
+    securityTrend: () => Promise.resolve(securityTrend()),
+    // A repository's fix plan is example-api's one lodash bump, to do, unless a test says.
+    repoFixPlan: () => Promise.resolve(fixPlan()),
 
     BackupMode: { ModeMerge: 'combine', ModeReplace: 'replace' },
     exportBackup: (path, sections) =>

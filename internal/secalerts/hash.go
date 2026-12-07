@@ -141,6 +141,13 @@ func (k *keyHash) rules(r reporules.Rules) {
 	}
 }
 
+// viewPrefs writes the tab's own choices the view is built in: its order and its lens.
+func (k *keyHash) viewPrefs(p viewPrefs) {
+	k.part("view", 2)
+	k.str(p.Order)
+	k.str(p.Lens)
+}
+
 // shownRows writes the open alerts as ListShownAlerts lists them.
 func (k *keyHash) shownRows(rows []queries.ListShownAlertsRow) {
 	k.part("alerts", len(rows))
@@ -230,6 +237,26 @@ func (k *keyHash) fixRows(name string, rows []queries.SecurityFix) {
 		k.maybeAt(r.ClosedAt)
 		k.str(r.PRChecks)
 		k.str(r.PRReview)
+	}
+}
+
+// claimRows writes the claims of the batches launched, named.
+func (k *keyHash) claimRows(name string, rows []queries.SecurityFixClaim) {
+	k.part(name, len(rows))
+
+	for _, r := range rows {
+		k.num(r.ID)
+		k.num(r.FixID)
+		k.str(r.RepoOwner)
+		k.str(r.RepoName)
+		k.str(r.Kind)
+		k.num(r.AlertNumber)
+		k.str(r.Advisory)
+		k.str(r.UnitKey)
+		k.at(r.ClaimedAt)
+		k.maybeAt(r.DoneAt)
+		k.maybeAt(r.ReleasedAt)
+		k.str(r.Reason)
 	}
 }
 

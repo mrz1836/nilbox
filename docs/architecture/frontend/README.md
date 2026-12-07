@@ -7,6 +7,11 @@
 - [The inbox cards](inbox-cards.md)
 - [The Scripts tab's pages](scripts-pages.md)
 - [The Security tab](security-tab.md)
+- [The Security tab's posture strip](security-posture-strip.md)
+- [The Security tab's Fix dialogs](security-tab-fix.md)
+- [Following a batch on the Security tab](security-following.md)
+- [The Security tab's select mode](security-tab-select.md)
+- [The Security tab's tests](security-tab-tests.md)
 - [The Worktrees page](worktrees-page.md)
 
 `frontend/` is the React + TypeScript + Vite + Tailwind app. It reaches Go only through the
@@ -71,12 +76,12 @@ the Notifications page's filters, and no `AutopilotRowsContext`, so no chip or m
 label and the section's heading carry a `BetaBadge`. Full design: [The Autopilot
 tab](../autopilot/autopilot-tab.md).
 
-`components/security/` is the Security tab (Labs), loaded on its first visit, its Fix dialog on
-the first Fix…, and
+`components/security/` is the Security tab (Labs), loaded on its first visit, each of its Fix
+dialogs on its first opening, and
 `card/SecurityChip` the chip of a security alert on a related pull request, both shown only while
 Security alerts (beta) is on, as its settings section is (`settings/SecuritySection`, Labs
-keeping the switch alone); Go orders the tab's lists and the window only shows and filters
-them. Full design: [The Security tab](security-tab.md).
+keeping the switch alone); Go builds the tab's lists, by repository or by fix, and orders them,
+and the window only shows and filters them. Full design: [The Security tab](security-tab.md).
 
 Theme colors come from the `--color-*` tokens `internal/brandgen` writes to
 `frontend/src/generated/theme.css`, whose `@theme` block first resets Tailwind's own palette

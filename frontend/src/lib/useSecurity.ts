@@ -1,14 +1,16 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 
-import { logFailure } from './call'
+import { attempt, logFailure } from './call'
 import { useOn } from './useOn'
 import { useQuery } from './useQuery'
 import {
   securityCards,
   securityCardsIfChanged,
+  securityCardsIn,
   securityRelated,
   securityStatus,
   type SecurityChipInfo,
+  type SecurityLens,
   type SecurityProgress,
   type SecurityStatus,
   type SecurityView,
@@ -28,9 +30,21 @@ export interface SecurityState {
   sweeping: boolean
   progress: SecurityProgress | null
   error: string
-  setView: (view: SecurityView) => void
+  // setView shows view, as a triage, an order, or a lens chosen (chosen, which ends a visit)
+  // answered it; while a visit shows another lens than the view's, the visit's view is read
+  // again instead.
+  setView: (view: SecurityView, chosen?: boolean) => void
+  // visit shows the view in lens for this visit to the tab alone, never kept as its lens
+  // (CardsIn), as a card asked for from outside the tab shows in its own lens, and resolves
+  // to that view, null when it couldn't be read; endVisit goes back to the lens kept, as
+  // leaving the tab does.
+  visit: (lens: SecurityLens) => Promise<SecurityView | null>
+  endVisit: () => void
   // setStatus shows status, as a call that changed it answered.
   setStatus: (status: SecurityStatus) => void
+  // reload reads the status again, and the cards only if they changed since the view the
+  // tab holds (a whole read while it holds none), as after Check now: the sweep's own
+  // security:updated has most often read them already, and a whole view runs to megabytes.
   reload: () => void
 }
 
@@ -47,7 +61,35 @@ export interface SecurityState {
 // where it stands; the status read after the one that follows the sweep says it ended.
 // Off, it reads nothing and holds nothing.
 export function useSecurity(on: boolean): SecurityState {
-  const cards = useQuery(() => securityCards(), [], { enabled: on, log: cardsLog })
+  // visiting is the lens a visit shows the tab in (visit), never kept, null while it shows
+  // the lens Go keeps: every read reads in it until the visit ends.
+  const visiting = useRef<SecurityLens | null>(null)
+  const cards = useQuery(() => readView(visiting.current), [], { enabled: on, log: cardsLog })
+  // refetch is the cards' whole read as last rendered, which endVisit, made once, calls;
+  // held is the version of the view the tab holds now, which every read of the cards asks
+  // Go about, so a read from a closure an earlier render made (Check now's, made in the
+  // render it was clicked in) asks about the view held now, never the one held then.
+  const refetch = useRef(cards.refetch)
+  const held = useRef(cards.data?.version ?? '')
+
+  useLayoutEffect(() => {
+    refetch.current = cards.refetch
+    held.current = cards.data?.version ?? ''
+  })
+
+  // take shows view, and holds its version at once, for a read before the render that
+  // shows it.
+  const take = (view: SecurityView) => {
+    held.current = view.version
+    cards.set(() => view)
+  }
+
+  const [endVisit] = useState(() => () => {
+    if (visiting.current !== null) {
+      visiting.current = null
+      void refetch.current()
+    }
+  })
   const status = useQuery(() => securityStatus(), [], { enabled: on, log: 'could not read the Security tab’s sweep' })
   // heard is the last progress heard, numbered in the order heard, null before any.
   const [heard, setHeard] = useState<Heard | null>(null)
@@ -64,10 +106,10 @@ export function useSecurity(on: boolean): SecurityState {
   // the tab holds, by its version, so an unchanged tab is neither sent nor drawn again, and
   // nothing renders while the read is under way; a whole read while it holds none.
   const readCards = () => {
-    const version = cards.data?.version ?? ''
+    const version = held.current
 
     if (version === '') {
-      void cards.refetch()
+      void refetch.current()
 
       return
     }
@@ -75,12 +117,17 @@ export function useSecurity(on: boolean): SecurityState {
     asked.current += 1
 
     const n = asked.current
+    const lens = visiting.current
 
-    logFailure(securityCardsIfChanged(version), cardsLog, ({ view }) => {
-      if (view !== null && n === asked.current) {
-        cards.set(() => view)
-      }
-    })
+    logFailure(
+      lens === null ? securityCardsIfChanged(version) : securityCardsIn(lens, version),
+      cardsLog,
+      ({ view }) => {
+        if (view !== null && n === asked.current) {
+          take(view)
+        }
+      },
+    )
   }
 
   if (status.data !== read.data) {
@@ -115,15 +162,44 @@ export function useSecurity(on: boolean): SecurityState {
     sweeping: shown?.sweeping === true || live !== null,
     progress: live,
     error: cards.error,
-    setView: (view) => {
+    setView: (view, chosen = false) => {
       asked.current += 1
-      cards.set(() => view)
+
+      if (chosen) {
+        visiting.current = null
+      }
+
+      // Go answers a triage or an order in the lens it keeps: a visit reads its own again.
+      if (visiting.current !== null && view.lens !== visiting.current) {
+        void refetch.current()
+
+        return
+      }
+
+      take(view)
     },
+    visit: (lens) => {
+      asked.current += 1
+
+      const n = asked.current
+
+      return attempt(securityCardsIn(lens, '')).then((read) => {
+        const view = read.ok ? read.data.view : null
+
+        if (view !== null && n === asked.current) {
+          visiting.current = lens
+          take(view)
+        }
+
+        return view
+      })
+    },
+    endVisit,
     setStatus: (next) => {
       status.set(() => next)
     },
     reload: () => {
-      void cards.refetch()
+      readCards()
       void status.refetch()
     },
   }
@@ -131,6 +207,13 @@ export function useSecurity(on: boolean): SecurityState {
 
 // cardsLog is what a read of the cards that failed is logged under.
 const cardsLog = 'could not read the Security tab'
+
+// readView reads the whole view, in the lens kept, or in lens, never keeping it.
+function readView(lens: SecurityLens | null): Promise<SecurityView> {
+  return lens === null
+    ? securityCards()
+    : securityCardsIn(lens, '').then(({ view }) => view ?? Promise.reject(new Error('no view in the lens')))
+}
 
 // Heard is a progress heard, and its number in the order heard.
 interface Heard {

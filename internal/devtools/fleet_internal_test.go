@@ -22,10 +22,10 @@ func TestFleetOf(t *testing.T) {
 	assert.Equal(t, fleetSize{}, fleetOf(SampleSize{}), "the curated set alone")
 	assert.Equal(t, fleetSize{}, fleetOf(SampleSize{Alerts: curatedOpen, Repos: 30}))
 	assert.Equal(t, fleetSize{alerts: 1, repos: 1}, fleetOf(SampleSize{Alerts: curatedOpen + 1}))
-	assert.Equal(t, fleetSize{alerts: 484, repos: 97}, fleetOf(SampleSize{Alerts: 500}))
-	assert.Equal(t, fleetSize{alerts: 1984, repos: 40}, fleetOf(SampleSize{Alerts: 2000, Repos: 40}))
+	assert.Equal(t, fleetSize{alerts: 372, repos: 75}, fleetOf(SampleSize{Alerts: 500}))
+	assert.Equal(t, fleetSize{alerts: 1872, repos: 40}, fleetOf(SampleSize{Alerts: 2000, Repos: 40}))
 
-	d, c, s := fleetOf(SampleSize{Alerts: 1016}).kinds()
+	d, c, s := fleetOf(SampleSize{Alerts: curatedOpen + 1000}).kinds()
 	assert.Equal(t, [3]int{700, 200, 100}, [3]int{d, c, s})
 }
 
@@ -41,13 +41,41 @@ func TestTheFleetIsTheSameForOneSize(t *testing.T) {
 // validGHSA is GitHub's form of an advisory's ID, as secalerts checks it.
 var validGHSA = regexp.MustCompile(`^GHSA(-[a-z0-9]{4}){3}$`)
 
+func TestEachAdvisoryNamesOneCVE(t *testing.T) {
+	t.Parallel()
+
+	s := newSampleSet(fleetNow(), "/samples", SampleSize{Alerts: MaxSampleAlerts})
+	cves := map[string]map[string]bool{}
+
+	for _, list := range s.dependabot {
+		for _, a := range list.Alerts {
+			addTo(cves, a.GHSA, strings.Join(a.CVEs, ", "))
+		}
+	}
+
+	for _, list := range s.history.dependabot {
+		for _, c := range list {
+			addTo(cves, c.alert.GHSA, strings.Join(c.alert.CVEs, ", "))
+		}
+	}
+
+	for ghsa, named := range cves {
+		assert.Len(t, named, 1, "%s names one CVE on every alert of it", ghsa)
+	}
+
+	assert.Len(t, cves[unitGHSA(1, "lods")], 1, "lodash's advisory, raised in every block")
+}
+
 func TestTheFleetKeepsTheTabsRules(t *testing.T) {
 	t.Parallel()
 
-	for _, size := range []SampleSize{{Alerts: 17}, {Alerts: 500}, {Alerts: 3000, Repos: 25}, {Alerts: 5000, Repos: 1500}} {
+	for _, size := range []SampleSize{
+		{Alerts: curatedOpen + 1}, {Alerts: 500}, {Alerts: 3000, Repos: 25}, {Alerts: 5000, Repos: 1500}, {Alerts: MaxSampleAlerts},
+	} {
 		s := newSampleSet(fleetNow(), "/samples", size)
 
-		assert.Equal(t, max(size.Alerts, curatedOpen), openAlerts(t, s), "the alerts asked for, at %v", size)
+		assert.Positive(t, fleetOf(size).alerts, "a fleet beyond the curated set, the smallest first, at %v", size)
+		assert.Equal(t, size.Alerts, openAlerts(t, s), "the alerts asked for, at %v", size)
 		assertUnique(t, s.repoNames(), "repository named")
 		assertUnique(t, s.fixKeys(), "fix on")
 		assertUnique(t, s.sessionIDs(), "session")

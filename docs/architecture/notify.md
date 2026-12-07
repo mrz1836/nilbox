@@ -248,5 +248,5 @@ svcstatus, update, scriptrun, and Autopilot, among others, off it):
   `Gather` with one of its four kinds, about no item, its sentence and body, the repository when
   it is about one, and the alert's or advisory's page on GitHub as its URL, so a burst of more
   than three, as a sweep that finds many, sums up in one banner
-  ([`internal/secalerts`](secalerts/README.md#notices)).
+  ([`internal/secalerts`](secalerts/related.md#notices)).
 - **The agent sessions** go to `SessionBanners` instead, never the Dispatcher.

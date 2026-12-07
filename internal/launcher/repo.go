@@ -40,7 +40,8 @@ import (
 //     launch made meanwhile may have taken the name planned;
 //   - its task, the base of its worktree's name, is deps-<YYYYMMDD>, the user's day, or,
 //     for a fix of a security alert, sec-<slug>-<YYYYMMDD>, the slug naming what fixes it
-//     (prompts.AlertTask);
+//     (prompts.AlertTask), or, for a batch of them (batch.go), naming the repository
+//     (prompts.BatchTask);
 //   - its files are named repo-<YYYYMMDD>, its session is recorded with no item, its title
 //     the prompt's name and its URL the repository's page, and its worktree has no record
 //     to touch.
@@ -92,11 +93,12 @@ var (
 )
 
 // RepoLaunchRequest asks to start a session on a repository rather than on an inbox item.
-// Repo, Dir, and PromptID are required, and Alert with a prompt for security alerts; every
-// other choice is optional, and a zero or nil one keeps what the repository's launch
-// settings resolve to, as a LaunchRequest's does. The launch works out its worktree's name
-// itself, from the user's day and, for a fix, from what fixes its alert (prompts.AlertTask),
-// so no request names one.
+// Repo, Dir, and PromptID are required, and Alert or Alerts with a prompt for security
+// alerts; every other choice is optional, and a zero or nil one keeps what the
+// repository's launch settings resolve to, as a LaunchRequest's does. The launch works out
+// its worktree's name itself, from the user's day and, for a fix, from what fixes its alert
+// (prompts.AlertTask), or, for a batch, from the repository (prompts.BatchTask), so no
+// request names one.
 type RepoLaunchRequest struct {
 	// Repo is the repository, "owner/name".
 	Repo string `json:"repo"`
@@ -124,6 +126,12 @@ type RepoLaunchRequest struct {
 	// the Security tab names it, which fills in the prompt's alert variables: required with
 	// a prompt for alerts, and "" with a prompt for repositories (see alert.go).
 	Alert string `json:"alert"`
+
+	// Alerts are the keys of the open security alerts of the repository a batch prompt
+	// fixes in one session, those of the fix units ticked, as the Security tab names them
+	// (see batch.go); Alert, when set too, is one more of them. A prompt that fixes one alert
+	// at a time takes one alert, here or in Alert.
+	Alerts []string `json:"alerts,omitempty"`
 }
 
 // RepoResolution is what a repository's launch resolves to: its settings, each with where
@@ -193,7 +201,20 @@ func (s *Service) ResolveRepo(ctx context.Context, req RepoLaunchRequest) (RepoR
 		return RepoResolution{}, err
 	}
 
-	return RepoResolution{Resolution: l.res, Notice: l.target.notice}, nil
+	return RepoResolution{Resolution: l.res, Notice: joinNotices(l.target.notice, l.fix.batch.notice())}, nil
+}
+
+// joinNotices are notices, those that say something, as one.
+func joinNotices(notices ...string) string {
+	var out []string
+
+	for _, n := range notices {
+		if n = strings.TrimSpace(n); n != "" {
+			out = append(out, n)
+		}
+	}
+
+	return strings.Join(out, " ")
 }
 
 // PreviewRepo plans a repository's launch without making its worktree, writing files, or
@@ -222,9 +243,9 @@ func (s *Service) PreviewRepo(ctx context.Context, req RepoLaunchRequest) (Previ
 //     and fill the prompt in for it, by the name it was made under;
 //  4. trust the folder, write the prompt file and the script, open it in the terminal
 //     chosen in settings, and record the session, with no item, under the ID minted for it;
-//  5. for a fix of a security alert, record the fix (FixRecorder): the alert, the task's
-//     branch, and the worktree's absolute folder, trying once more when that fails, then
-//     saying so in the result's Notice.
+//  5. for a fix of a security alert, record the fix (FixRecorder): the alert, or a batch's
+//     units, the task's branch, and the worktree's absolute folder, trying once more when
+//     that fails, then saying so in the result's Notice, beside what a batch left out.
 //
 // A launch that fails once its worktree is made removes that worktree again, with its own
 // branch, where the worktree maker can (WorktreeDiscarder): it is new and unused, and a
@@ -253,9 +274,7 @@ func (s *Service) LaunchRepo(ctx context.Context, req RepoLaunchRequest) (Launch
 		return res, err
 	}
 
-	if unrecorded := s.recordFix(ctx, p, s.clock.Now()); unrecorded != "" {
-		res.Notice = strings.TrimSpace(res.Notice + " " + unrecorded)
-	}
+	res.Notice = joinNotices(res.Notice, p.batch.notice(), s.recordFix(ctx, p, s.clock.Now()))
 
 	return res, nil
 }
@@ -319,8 +338,8 @@ func (s *Service) planRepo(ctx context.Context, req RepoLaunchRequest, mode plan
 		task: s.taskNow(), tmpl: tmpl,
 	}
 
-	if l.fixes {
-		p.alert, p.alertKey, p.task = &l.alert, req.Alert, s.fixTaskNow(l.alert)
+	if err = s.planFix(ctx, &p, l); err != nil {
+		return planned{}, err
 	}
 
 	if p, err = s.placeIn(ctx, p, l.request(w, p, ref)); err != nil {
@@ -336,21 +355,46 @@ func (s *Service) planRepo(ctx context.Context, req RepoLaunchRequest, mode plan
 	return p, err
 }
 
+// planFix sets on p what l, a repository's launch resolved, fixes, for a prompt for security
+// alerts: the one alert and its task, or the batch and its own (a batch always runs in a
+// worktree of its own, refused in words otherwise: batchWorktree), and the tasks the
+// repository's fixes were recorded under, which its worktree never takes; nothing for a
+// prompt for repositories.
+func (s *Service) planFix(ctx context.Context, p *planned, l repoLaunch) error {
+	switch {
+	case l.fix.alert != nil:
+		p.alert, p.alertKey, p.task = l.fix.alert, l.fix.key, s.fixTaskNow(*l.fix.alert)
+	case l.fix.batch != nil:
+		if err := batchWorktree(p.res); err != nil {
+			return err
+		}
+
+		p.batch, p.task = l.fix.batch, prompts.BatchTask(l.target.name, s.today())
+	default:
+		return nil
+	}
+
+	var err error
+
+	p.taken, err = s.takenTasks(ctx, l.target.name)
+
+	return err
+}
+
 // repoLaunch is a repository's launch resolved: what it is for, checked, and its settings;
-// and, for a fix of a security alert (fixes), the alert.
+// and, for a prompt for security alerts, the alert or the batch it fixes.
 type repoLaunch struct {
 	target  repoTarget
 	res     Resolution
 	profile profiles.Profile
 	prompt  prompts.Prompt
-	alert   prompts.Alert
-	fixes   bool
+	fix     repoFix
 }
 
 // resolveRepo reads req's repository, resolves the launch's settings against w, the prompt
-// for repositories or for security alerts it names among them, reads the alert a prompt for
-// alerts fixes (launchAlert), then checks the repository by what the inbox last stored of
-// it, and its clone (repoTargetOf).
+// for repositories or for security alerts it names among them, reads the alert or the batch
+// a prompt for alerts fixes (launchFix), then checks the repository by what the inbox last
+// stored of it, and its clone (repoTargetOf).
 func (s *Service) resolveRepo(ctx context.Context, w world, req RepoLaunchRequest) (repoLaunch, error) {
 	name, err := repo.Parse(req.Repo)
 	if err != nil {
@@ -362,7 +406,7 @@ func (s *Service) resolveRepo(ctx context.Context, w world, req RepoLaunchReques
 		return repoLaunch{}, err
 	}
 
-	alert, fixes, err := s.launchAlert(ctx, req, name, prompt)
+	fix, err := s.launchFix(ctx, req, name, prompt)
 	if err != nil {
 		return repoLaunch{}, err
 	}
@@ -372,7 +416,7 @@ func (s *Service) resolveRepo(ctx context.Context, w world, req RepoLaunchReques
 		return repoLaunch{}, err
 	}
 
-	return repoLaunch{target: t, res: res, profile: profile, prompt: prompt, alert: alert, fixes: fixes}, nil
+	return repoLaunch{target: t, res: res, profile: profile, prompt: prompt, fix: fix}, nil
 }
 
 // request is what BuildPlan plans the launch p from: the repository in place of an item,
@@ -601,8 +645,12 @@ func (s *Service) fillRepo(ctx context.Context, p planned) (string, error) {
 	}
 
 	data := prompts.RepoData(p.row.repo(), p.defaultBranch(), p.clone.Remote)
-	if p.alert != nil {
+
+	switch {
+	case p.alert != nil:
 		data = data.WithAlert(*p.alert)
+	case p.batch != nil:
+		data = data.WithFixUnits(p.batch.units())
 	}
 
 	data.Profile, data.Me = p.res.Profile.Value, viewer

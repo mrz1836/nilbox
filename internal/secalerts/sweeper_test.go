@@ -51,6 +51,11 @@ type fakeSweeps struct {
 	settled    []rereadRepo
 	settles    int
 	inboxReads [][]PullRef
+
+	// working is how long followBatches says to wait while a batch's session works, zero
+	// for none; looks are when, on the bubble's clock, it was asked.
+	working time.Duration
+	looks   []time.Time
 }
 
 // reread is one re-read the fake ran: when, on the bubble's clock, and of which
@@ -309,12 +314,12 @@ func TestANewCloneShowsAsClonedAtOnce(t *testing.T) {
 	r.checkNow(t)
 	calls := r.gh.calls.Len()
 
-	assert.False(t, rowOf(t, r.cards(t), "dependabot:GHSA-aaaa-aaaa-aaaa", pinned).Cloned, "pinned, not cloned")
+	assert.False(t, rowOf(t, r.cards(t), "dependabot:go/example-lib", pinned).Cloned, "pinned, not cloned")
 
 	r.repos.set([]repo.Name{pinned}, reporules.Rules{Pinned: []string{pinned.String()}, Muted: []string{}})
 	require.NoError(t, r.svc.relist(t.Context()))
 
-	assert.True(t, rowOf(t, r.cards(t), "dependabot:GHSA-aaaa-aaaa-aaaa", pinned).Cloned)
+	assert.True(t, rowOf(t, r.cards(t), "dependabot:go/example-lib", pinned).Cloned)
 	assert.Equal(t, calls, r.gh.calls.Len(), "nothing asked of GitHub")
 	assert.Equal(t, event.SecurityUpdated{Open: 1, Cards: 1, Badge: 1}, lastSecurityEvent(t, r))
 
@@ -542,6 +547,23 @@ func (f *fakeSweeps) settledFixes(context.Context) ([]rereadRepo, error) {
 	f.settled = nil
 
 	return out, nil
+}
+
+func (f *fakeSweeps) followBatches(context.Context) (time.Duration, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.looks = append(f.looks, time.Now())
+
+	return f.working, nil
+}
+
+// looked returns when followBatches was asked, on the bubble's clock.
+func (f *fakeSweeps) looked() []time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.looks)
 }
 
 func (f *fakeSweeps) readInbox(_ context.Context, pulls []PullRef) {

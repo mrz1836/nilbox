@@ -726,6 +726,35 @@ export type SecuritySession = secalerts.SessionContext
 export type SecurityRowState = secalerts.RowState
 export type SecuritySeverity = secalerts.Severity
 export type SecuritySortOrder = secalerts.SortOrder
+// The repository lens (Lens repo): a card per repository (RepoCard), whose edge says whose
+// move it is, its alerts counted by severity and by kind, and its fix units summed up
+// (UnitSummary: what each changes, what it clears, and what is happening about it); and
+// where the open alerts stand under no filter, the same in either lens (Posture).
+export type SecurityLens = secalerts.Lens
+export type SecurityRepoCard = NonNullLists<secalerts.RepoCard>
+export type SecurityRepoEdge = secalerts.RepoEdge
+export type SecurityUnit = NonNullLists<secalerts.UnitSummary>
+export type SecuritySeverityCounts = secalerts.SeverityCounts
+export type SecurityKindCounts = secalerts.KindCounts
+export type SecurityPosture = NonNullLists<secalerts.Posture>
+// A batch as the repository lens follows it: how far it has got (BatchProgress: its stage,
+// its ticks, what it gave back and why, its session, and its pull request), what it did on a
+// card or a row (RowBatch), and the next pass a repository offers once its pull request
+// merged (NextPass).
+export type SecurityBatch = NonNullLists<secalerts.BatchProgress>
+export type SecurityBatchStage = secalerts.BatchStage
+export type SecurityRowBatch = NonNullLists<secalerts.RowBatch>
+export type SecurityReleasedUnit = secalerts.ReleasedUnit
+export type SecurityNextPass = NonNullLists<secalerts.NextPass>
+// SecurityTrend is how many alerts opened and closed each of the last 30 of the user's days,
+// on every repository the sweep reads, the oldest first.
+export type SecurityTrend = NonNullLists<secalerts.Trend>
+export type SecurityTrendDay = secalerts.TrendDay
+// A repository's Fix dialog: its fix units, each with its alerts and what is already
+// happening about it, worst first, and how many each scope ticks (FixPlan).
+export type SecurityFixPlan = NonNullLists<secalerts.FixPlan>
+export type SecurityFixUnit = NonNullLists<secalerts.Unit>
+export type SecurityFixScopes = secalerts.FixScopes
 export type SecurityValidity = secalerts.Validity
 export type SecurityList = secalerts.List
 export type SecurityRead = secalerts.Read
@@ -1163,15 +1192,20 @@ export const {
 
 // The Security tab's alerts as it shows them, read from what its sweeps stored and empty
 // while it is off, which the prompt editor previews a prompt for security alerts with too,
-// and read again only if they changed since a version the window holds (CardsIfChanged);
+// and read again only if they changed since a version the window holds (CardsIfChanged), or
+// in a lens the tab doesn't keep, for a card asked for elsewhere and the prompt editor's
+// alerts, never keeping it (CardsIn);
 // the sweep's status, and Check now, which sweeps at once; Refresh, which reads one card's
 // alerts again on its repositories alone, returning the view; the user's own triage, on this
-// Mac alone, each returning the view; the order kept across launches, returning the view in
-// it; the page's warnings hidden on this Mac, returning the status; and the inbox's pull
-// requests that relate to an alert, for their chip. None writes to GitHub.
+// Mac alone, each returning the view; the order and the lens kept across launches, each
+// returning the view in it; the page's warnings hidden on this Mac, returning the status;
+// the inbox's pull requests that relate to an alert, for their chip; the trend, how many
+// alerts opened and closed each of the last 30 days, a read of its own, never the view's;
+// and a repository's fix units, for its Fix dialog (RepoFixPlan). None writes to GitHub.
 export const {
   Cards: securityCards,
   CardsIfChanged: securityCardsIfChanged,
+  CardsIn: securityCardsIn,
   Status: securityStatus,
   CheckNow: checkSecurityNow,
   Refresh: refreshSecurityCard,
@@ -1179,8 +1213,11 @@ export const {
   Dismiss: dismissSecurity,
   Restore: restoreSecurity,
   SetSortOrder: setSecuritySortOrder,
+  SetLens: setSecurityLens,
   SetWarningsHidden: setSecurityWarningsHidden,
   Related: securityRelated,
+  Trend: securityTrend,
+  RepoFixPlan: repoFixPlan,
 } = narrow(secalerts.Service)
 
 export const { Export: exportBackup, Preview: previewBackup, Import: importBackup } = narrow(backup.Service)

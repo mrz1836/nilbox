@@ -225,7 +225,8 @@ func (s *Service) outside(pulls []MergedPull) []MergedPull {
 	return nil
 }
 
-// addFixes records fixes through q, on db, in one transaction.
+// addFixes records fixes through q, on db, in one transaction. A batch's claims on a
+// branch a fix of a card replaces there go with it: such a fix claims nothing.
 func addFixes(ctx context.Context, q *queries.Queries, db *sql.DB, fixes []Fix) error {
 	if len(fixes) == 0 {
 		return nil
@@ -239,6 +240,13 @@ func addFixes(ctx context.Context, q *queries.Queries, db *sql.DB, fixes []Fix) 
 				Kind: string(f.Kind), GroupKey: f.Group, RepoOwner: f.Repo.Owner, RepoName: f.Repo.Repo,
 				AlertNumber: int64(f.Alert), TaskBranch: f.Branch, Worktree: f.Worktree,
 				LaunchedAt: f.LaunchedAt.UTC().Truncate(time.Microsecond),
+			})
+			if err != nil {
+				return fmt.Errorf("record the fix on %s: %w", f.Repo, err)
+			}
+
+			err = in.ForgetCardFixClaims(ctx, queries.ForgetCardFixClaimsParams{
+				RepoOwner: f.Repo.Owner, RepoName: f.Repo.Repo, TaskBranch: f.Branch,
 			})
 			if err != nil {
 				return fmt.Errorf("record the fix on %s: %w", f.Repo, err)

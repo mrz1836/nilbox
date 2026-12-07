@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/textutil"
 )
@@ -154,7 +155,7 @@ func newCardNotice(alerts []changedAlert) Notice {
 	switch worst.kind {
 	case KindDependabot:
 		n.Title = cmp.Or(f.Summary, worst.row.group)
-		n.Body = patchedIn(f.Package, f.PatchedVersion)
+		n.Body = patchedIn(f.Package, bumpOf(alerts))
 
 		if len(repos) > 1 {
 			n.URL = cmp.Or(f.AdvisoryURL, n.URL)
@@ -220,6 +221,10 @@ func fixedNotice(f fixedAlerts) (Notice, bool) {
 		return Notice{}, false
 	}
 
+	if f.fix.batch {
+		return batchFixedNotice(f.fix, shown[0]), true
+	}
+
 	a := shown[0]
 	said := a.row.fields
 	title := cmp.Or(said.Summary, said.RuleName, said.SecretTypeName, said.SecretType, a.row.group)
@@ -230,6 +235,43 @@ func fixedNotice(f fixedAlerts) (Notice, bool) {
 	}
 
 	return Notice{Kind: NoticeFixed, Title: title, Body: body, URL: a.row.url, Repo: f.fix.repo, Card: a.cardKey()}, true
+}
+
+// batchFixedNotice is the notice of fix, a batch whose alerts closed, first being one of
+// those the read that resolved it closed: it names the batch's repository, how many alerts
+// it claimed closed, on that read and before, and of how many fixes, and its pull request,
+// which it opens on, else first's page. It names no card: a batch spans many.
+func batchFixedNotice(fix fixRow, first changedAlert) Notice {
+	alerts, units := 0, map[string]bool{}
+
+	for _, c := range fix.claims.list {
+		if c.released {
+			continue
+		}
+
+		units[c.unitKey] = true
+
+		if c.number > 0 {
+			alerts++
+		}
+	}
+
+	n := Notice{
+		Kind: NoticeFixed, Title: textutil.Counted(alerts, "alert", "alerts") + " fixed on " + fix.repo.String(),
+		Body: "GitHub closed the alerts of the batch's " + textutil.Counted(len(units), "fix", "fixes") + ".",
+		URL:  first.row.url, Repo: fix.repo,
+	}
+
+	if fix.prNumber > 0 {
+		n.URL = github.PullURL(fix.repo, fix.prNumber)
+	}
+
+	if fix.prNumber > 0 && fix.prState == PullMerged {
+		n.Body = "GitHub closed the alerts of the batch's " + textutil.Counted(len(units), "fix", "fixes") + " after #" +
+			strconv.Itoa(fix.prNumber) + " merged."
+	}
+
+	return n
 }
 
 // oneCard is the key of the card every one of alerts is on, "" when they are on many.
@@ -294,8 +336,25 @@ func reposOf(alerts []changedAlert) []repo.Name {
 	return out
 }
 
-// patchedIn says the package and the first patched version of it: "Fixed in
-// golang.org/x/net 0.31.0", or the package alone when none is patched.
+// bumpOf is the version a bump of the package of alerts, new alerts of one package card, must
+// reach to clear each of them (patchTo): the highest first patched version, or, where versions
+// don't compare, at least each of them; "" when none has one.
+func bumpOf(alerts []changedAlert) string {
+	patched := make([]string, 0, len(alerts))
+	for _, a := range alerts {
+		patched = append(patched, a.row.fields.PatchedVersion)
+	}
+
+	to, atLeast, _ := patchTo(patched)
+	if to != "" || len(atLeast) == 0 {
+		return to
+	}
+
+	return "at least " + strings.Join(atLeast, " and ")
+}
+
+// patchedIn says the package and the version that fixes it: "Fixed in golang.org/x/net
+// 0.31.0", or the package alone when none is patched.
 func patchedIn(pkg, version string) string {
 	if version == "" {
 		return pkg

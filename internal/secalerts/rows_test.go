@@ -9,8 +9,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mrz1836/nilbox/internal/agent"
+	"github.com/mrz1836/nilbox/internal/bump"
 	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/reporules"
+	"github.com/mrz1836/nilbox/internal/secalerts/internal/queries"
+	"github.com/mrz1836/nilbox/internal/store"
 )
 
 // The rows' states, worked out from the facts a view reads, one table case per context of
@@ -113,6 +116,13 @@ func withWorktree(f fixRow, dir string) fixRow {
 // withPatched is a, its advisory's first patched version version.
 func withPatched(a shownAlert, version string) shownAlert {
 	a.row.fields.PatchedVersion = version
+
+	return a
+}
+
+// withManifest is a, raised on the manifest at path.
+func withManifest(a shownAlert, path string) shownAlert {
+	a.row.fields.ManifestPath = path
 
 	return a
 }
@@ -457,6 +467,56 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 			},
 		},
 		{
+			name:   "a bump in another manifest's folder isn't this manifest's",
+			alerts: []shownAlert{withManifest(netAlert(1), "tools/go.mod")},
+			facts: factsIn{pulls: []InboxPull{
+				inboxPull(42, 45, "Bump golang.org/x/net from 0.30.0 to 0.31.0 in /web", "dependabot/web"),
+				inboxPull(43, 46, "Bump golang.org/x/net from 0.30.0 to 0.31.0 in /tools/go", "dependabot/deeper"),
+			}},
+			state: RowToDo, lines: []RowState{},
+			check: func(t *testing.T, row Row) {
+				t.Helper()
+				assert.Empty(t, row.Pulls, "neither /web's nor a folder below tools relates to tools/go.mod")
+			},
+		},
+		{
+			name:   "a bump in the manifest's own folder is its, and one that names no folder may be",
+			alerts: []shownAlert{withManifest(netAlert(1), "tools/go.mod")},
+			facts: factsIn{pulls: []InboxPull{
+				inboxPull(42, 45, "Bump golang.org/x/net from 0.30.0 to 0.31.0 in /tools", "dependabot/tools"),
+				inboxPull(43, 46, "Bump golang.org/x/net from 0.30.0 to 0.31.0 in /web", "dependabot/web"),
+				inboxPull(44, 47, "fix(deps): update module golang.org/x/net to v0.31.0", "renovate/net"),
+			}},
+			state: RowBumped, lines: []RowState{RowBumped},
+			check: func(t *testing.T, row Row) {
+				t.Helper()
+				assert.Equal(t, 45, row.Context.Pull.Number)
+				assert.Equal(t, 47, row.Lines[0].Pull.Number, "a title naming no folder can't tell, so it relates as ever")
+				assert.Len(t, row.Pulls, 2)
+			},
+		},
+		{
+			name:   "a bump at the root is a root manifest's",
+			alerts: []shownAlert{withManifest(netAlert(1), goMod)},
+			facts: factsIn{pulls: []InboxPull{
+				inboxPull(42, 45, "Bump golang.org/x/net from 0.30.0 to 0.31.0 in /", "dependabot/root"),
+				inboxPull(43, 46, "Bump golang.org/x/net from 0.30.0 to 0.31.0 in /tools", "dependabot/tools"),
+			}},
+			state: RowBumped, lines: []RowState{},
+			check: func(t *testing.T, row Row) {
+				t.Helper()
+				assert.Equal(t, 45, row.Context.Pull.Number, "/ is the root; /tools isn't")
+			},
+		},
+		{
+			name:   "a bump at the root is no manifest's below it",
+			alerts: []shownAlert{withManifest(netAlert(1), "tools/go.mod")},
+			facts: factsIn{pulls: []InboxPull{
+				inboxPull(42, 45, "Bump golang.org/x/net from 0.30.0 to 0.31.0 in /", "dependabot/root"),
+			}},
+			state: RowToDo, lines: []RowState{},
+		},
+		{
 			name:   "a bump to a version semantic versioning can't read counts when it is the patched one, as written",
 			alerts: []shownAlert{withPatched(netAlert(1), "0.31")},
 			facts: factsIn{pulls: []InboxPull{
@@ -502,7 +562,7 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 			name:   "a merge the app saw, before a sweep reads it",
 			alerts: []shownAlert{withPull(netAlert(1), 12, PullOpen, "")},
 			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 12): {
-				pull:  PullContext{Number: 12, State: PullMerged, MergedAt: "2026-11-28T11:59:00Z", By: RelatedDependabot},
+				pull:  PullContext{Number: 12, State: PullMerged, MergedAt: mergeTime, By: RelatedDependabot},
 				cards: map[string]bool{netAlert(1).cardKey(): true},
 			}}},
 			state: RowWaiting, lines: []RowState{},
@@ -520,6 +580,124 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 				assert.Equal(t, RelatedBump, row.Context.Pull.By)
 				assert.True(t, row.StillWaiting)
 			},
+		},
+		{
+			name:   "a bump that merged in another manifest's folder isn't this manifest's",
+			alerts: []shownAlert{withManifest(netAlert(1), "tools/go.mod")},
+			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
+				pull:  PullContext{Number: 45, State: PullMerged, MergedAt: mergeTime, By: RelatedBump},
+				cards: map[string]bool{netAlert(1).cardKey(): true}, dir: "/web",
+			}}},
+			state: RowToDo, lines: []RowState{},
+		},
+		{
+			name: "a card's row, of every manifest there, is to do while a bump merged in one folder leaves another",
+			alerts: []shownAlert{
+				withManifest(netAlert(1), "tools/go.mod"), withManifest(netAlert(2), "web/go.mod"),
+			},
+			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
+				pull:  PullContext{Number: 45, State: PullMerged, MergedAt: mergeTime, By: RelatedBump},
+				cards: map[string]bool{netAlert(1).cardKey(): true}, dir: "/web",
+			}}},
+			state: RowToDo, lines: []RowState{RowWaiting},
+		},
+		{
+			name: "a card's row waits on a bump merged in the folder of each of its manifests",
+			alerts: []shownAlert{
+				withManifest(netAlert(1), "web/go.mod"), withManifest(netAlert(2), "web/go.mod"),
+			},
+			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
+				pull:  PullContext{Number: 45, State: PullMerged, MergedAt: mergeTime, By: RelatedBump},
+				cards: map[string]bool{netAlert(1).cardKey(): true}, dir: "/web",
+			}}},
+			state: RowWaiting, lines: []RowState{},
+		},
+		{
+			name: "a merge recorded on the card of an alert that isn't the row's first covers that one alone",
+			alerts: []shownAlert{netAlert(1), func() shownAlert {
+				a := netAlert(2)
+				a.row.group, a.row.fields.Package = "GHSA-bbbb-bbbb-bbbb", "example-lib"
+
+				return a
+			}()},
+			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
+				pull:  PullContext{Number: 45, State: PullMerged, MergedAt: mergeTime, By: RelatedBump},
+				cards: map[string]bool{"dependabot:/example-lib": true},
+			}}},
+			state: RowToDo, lines: []RowState{RowWaiting},
+		},
+		{
+			name: "a bump merged to one advisory's fix of a package's two: to do, the merge beside it",
+			alerts: []shownAlert{netAlert(1), func() shownAlert {
+				a := netAlert(2)
+				a.row.group, a.row.fields.PatchedVersion = "GHSA-bbbb-bbbb-bbbb", laterFixed
+
+				return a
+			}()},
+			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
+				pull: PullContext{
+					Number: 45, State: PullMerged, MergedAt: mergeTime, By: RelatedBump, BumpsTo: "0.31.0",
+				},
+				cards: map[string]bool{netAlert(1).cardKey(): true},
+			}}},
+			state: RowToDo, lines: []RowState{RowWaiting},
+		},
+		{
+			name: "a bump merged to the furthest fix of a package's two waits for GitHub",
+			alerts: []shownAlert{netAlert(1), func() shownAlert {
+				a := netAlert(2)
+				a.row.group, a.row.fields.PatchedVersion = "GHSA-bbbb-bbbb-bbbb", laterFixed
+
+				return a
+			}()},
+			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
+				pull: PullContext{
+					Number: 45, State: PullMerged, MergedAt: mergeTime, By: RelatedBump, BumpsTo: laterFixed,
+				},
+				cards: map[string]bool{netAlert(1).cardKey(): true},
+			}}},
+			state: RowWaiting, lines: []RowState{},
+		},
+		{
+			name: "Dependabot's pull request of one advisory of a package's two: to do and counted, it beside it",
+			alerts: []shownAlert{withPull(netAlert(1), 30, PullOpen, ""), func() shownAlert {
+				a := netAlert(2)
+				a.row.group, a.row.fields.PatchedVersion = "GHSA-bbbb-bbbb-bbbb", laterFixed
+
+				return a
+			}()},
+			state: RowToDo, lines: []RowState{RowDependabotOpen},
+			check: func(t *testing.T, row Row) {
+				t.Helper()
+				assert.True(t, row.Counts(), "in the badge's mark and the menu bar")
+			},
+		},
+		{
+			name: "a bump open to one advisory's fix of a package's two: to do, it beside it",
+			alerts: []shownAlert{netAlert(1), func() shownAlert {
+				a := netAlert(2)
+				a.row.group, a.row.fields.PatchedVersion = "GHSA-bbbb-bbbb-bbbb", laterFixed
+
+				return a
+			}()},
+			facts: factsIn{pulls: []InboxPull{inboxPull(40, 45, "Bump golang.org/x/net from 0.30.0 to 0.31.0", "renovate/net")}},
+			state: RowToDo, lines: []RowState{RowBumped},
+		},
+		{
+			name: "a bump merged short of each advisory's fix waits for none",
+			alerts: []shownAlert{func() shownAlert {
+				a := netAlert(2)
+				a.row.group, a.row.fields.PatchedVersion = "GHSA-bbbb-bbbb-bbbb", laterFixed
+
+				return a
+			}()},
+			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
+				pull: PullContext{
+					Number: 45, State: PullMerged, MergedAt: mergeTime, By: RelatedBump, BumpsTo: "0.31.0",
+				},
+				cards: map[string]bool{netAlert(1).cardKey(): true},
+			}}},
+			state: RowToDo, lines: []RowState{},
 		},
 		{
 			name:   "a merge waiting comes before Dependabot couldn't, which no longer asks for a fix",
@@ -596,7 +774,7 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 				rules: reporules.Rules{},
 			}
 
-			row := buildRow(tt.alerts, tt.at, p)
+			row := buildRow(tt.alerts, nil, tt.at, p)
 
 			assert.Equal(t, tt.state, row.State)
 			assert.Equal(t, tt.state, row.Context.State, "the context that sets it")
@@ -606,6 +784,76 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 				tt.check(t, row)
 			}
 		})
+	}
+}
+
+func TestABumpReachesTheManifestsOfItsFolder(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		ecosystem, pkg, manifest, folder string
+		bumps                            bool
+	}{
+		{ecosystem: "NPM", pkg: "lodash", manifest: "web/package.json", folder: " in /web", bumps: true},
+		{ecosystem: "NPM", pkg: "lodash", manifest: "web/package-lock.json", folder: " in /web", bumps: true},
+		{ecosystem: "NPM", pkg: "lodash", manifest: "tools/package.json", folder: " in /web"},
+		{ecosystem: "NPM", pkg: "lodash", manifest: "web/sub/package.json", folder: " in /web"},
+		{ecosystem: "NPM", pkg: "lodash", manifest: "tools/package.json", folder: "", bumps: true},
+		{ecosystem: "GO", pkg: netPackage, manifest: "go.mod", folder: " in /", bumps: true},
+		{ecosystem: "GO", pkg: netPackage, manifest: "tools/go.mod", folder: " in /"},
+		{ecosystem: "GO", pkg: netPackage, manifest: "tools/go.mod", folder: "", bumps: true},
+		{ecosystem: "MAVEN", pkg: "com.example:lib", manifest: "android/gradle/libs.versions.toml", folder: " in /android", bumps: true},
+		{ecosystem: "MAVEN", pkg: "com.example:lib", manifest: "android/app/build.gradle", folder: " in /android", bumps: true},
+		{ecosystem: "MAVEN", pkg: "com.example:lib", manifest: "server/pom.xml", folder: " in /android"},
+		{ecosystem: "NUGET", pkg: "Example.Lib", manifest: "src/App/App.csproj", folder: " in /src", bumps: true},
+		{ecosystem: "PIP", pkg: "example-lib", manifest: "backend/requirements/prod.txt", folder: " in /backend", bumps: true},
+		{ecosystem: "PIP", pkg: "example-lib", manifest: "backend2/requirements.txt", folder: " in /backend"},
+		{ecosystem: "PIP", pkg: "example-lib", manifest: "requirements/prod.txt", folder: " in /", bumps: true},
+		{ecosystem: "RUST", pkg: "example-lib", manifest: "crates/core/Cargo.toml", folder: " in /", bumps: true},
+		{ecosystem: "ACTIONS", pkg: "actions/checkout", manifest: ".github/workflows/ci.yml", folder: " in /", bumps: true},
+		{ecosystem: "RUBYGEMS", pkg: "example-lib", manifest: "app/Gemfile", folder: " in /"},
+		{ecosystem: "PIP", pkg: "Example_Lib", manifest: "requirements.txt", folder: " in /", bumps: true},
+	}
+
+	for _, tt := range tests {
+		title := "Bump " + tt.pkg + " from 1.0.0 to 2.0.0" + tt.folder
+		if tt.ecosystem == "PIP" {
+			title = "Bump example.lib from 1.0.0 to 2.0.0" + tt.folder
+		}
+
+		u, ok := bump.Parse(title)
+		require.True(t, ok, title)
+
+		a := shownAlert{repo: exampleRepo(), kind: KindDependabot, row: alertRow{number: 1, group: "GHSA-aaaa-aaaa-aaaa", fields: fields{
+			Package: tt.pkg, Ecosystem: tt.ecosystem, ManifestPath: tt.manifest, PatchedVersion: "2.0.0",
+		}}}
+
+		assert.Equal(t, tt.bumps, bumpsPast(u, a), "%s %q for %s", tt.ecosystem, title, tt.manifest)
+	}
+}
+
+func TestARecordedMergeKnowsTheFolderItsTitleNames(t *testing.T) {
+	t.Parallel()
+
+	for title, want := range map[string]string{
+		"Bump golang.org/x/net from 0.30.0 to 0.31.0 in /web":          "/web",
+		"Bump golang.org/x/net from 0.30.0 to 0.31.0 in /tools/go":     "/tools/go",
+		"Bump golang.org/x/net from 0.30.0 to 0.31.0 in /":             "/",
+		"Bump golang.org/x/net from 0.30.0 to 0.31.0":                  "",
+		"fix(deps): update module golang.org/x/net to v0.31.0":         "",
+		"Bump the go-deps group in /web with 3 updates":                "/web",
+		"Fix the flaw in the session handler, which a scan pointed at": "",
+		"": "",
+	} {
+		pull, err := store.EncodeJSON(PullContext{Number: 45, Title: title})
+		require.NoError(t, err)
+
+		m, err := decodeMerge(queries.SecurityMerge{
+			RepoOwner: exampleRepo().Owner, RepoName: exampleRepo().Repo, Number: 45, Pull: pull,
+			Cards: `["` + netAlert(1).cardKey() + `"]`,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, want, m.dir, "%q", title)
 	}
 }
 
@@ -620,10 +868,10 @@ func TestACardCountsItsRowsByStateAndTheBadgeEveryOpenCardMarkedForThoseThatAsk(
 	low.row.severity, low.row.group = SeverityLow, "CodeQL/go/low"
 
 	dev := netAlert(5)
-	dev.row.group, dev.row.fields.Scope = "GHSA-dddd-dddd-dddd", ScopeDevelopment
+	dev.row.group, dev.row.fields.Package, dev.row.fields.Scope = "GHSA-dddd-dddd-dddd", "example-dev", ScopeDevelopment
 
 	handled := netAlert(6)
-	handled.row.group = "GHSA-hhhh-hhhh-hhhh"
+	handled.row.group, handled.row.fields.Package = "GHSA-hhhh-hhhh-hhhh", "example-handled"
 	handled = withPull(handled, 30, PullOpen, "")
 
 	alerts := []shownAlert{
@@ -659,8 +907,8 @@ func TestTheBadgesMarkCountsRowsNotDevelopmentOnlyAndCardsSortByRepositoriesToDo
 	t.Parallel()
 
 	other, third := name(acmeOrg, "other-repo"), name(acmeOrg, "third-repo")
-	on := func(a shownAlert, r repo.Name, group string) shownAlert {
-		a.repo, a.row.group = r, group
+	on := func(a shownAlert, r repo.Name, pkg string) shownAlert {
+		a.repo, a.row.group, a.row.fields.Package = r, "GHSA-"+pkg, pkg
 		return a
 	}
 	dev := func(a shownAlert) shownAlert {
@@ -670,15 +918,15 @@ func TestTheBadgesMarkCountsRowsNotDevelopmentOnlyAndCardsSortByRepositoriesToDo
 
 	// A card whose one row asking is on a development dependency, the other handled.
 	devAsks := []shownAlert{
-		dev(on(netAlert(1), exampleRepo(), "GHSA-dddd")), withPull(on(netAlert(2), other, "GHSA-dddd"), 12, PullOpen, ""),
+		dev(on(netAlert(1), exampleRepo(), "example-dev")), withPull(on(netAlert(2), other, "example-dev"), 12, PullOpen, ""),
 	}
 	// A card on three repositories, one of them to do.
 	wide := []shownAlert{
-		on(netAlert(3), exampleRepo(), "GHSA-wwww"), withPull(on(netAlert(4), other, "GHSA-wwww"), 13, PullOpen, ""),
-		withPull(on(netAlert(5), third, "GHSA-wwww"), 14, PullOpen, ""),
+		on(netAlert(3), exampleRepo(), "example-wide"), withPull(on(netAlert(4), other, "example-wide"), 13, PullOpen, ""),
+		withPull(on(netAlert(5), third, "example-wide"), 14, PullOpen, ""),
 	}
 	// A card on two repositories, both to do.
-	narrow := []shownAlert{on(netAlert(6), exampleRepo(), "GHSA-nnnn"), on(netAlert(7), other, "GHSA-nnnn")}
+	narrow := []shownAlert{on(netAlert(6), exampleRepo(), "example-narrow"), on(netAlert(7), other, "example-narrow")}
 
 	view, _, err := placeCards(t.Context(), append(append(devAsks, wide...), narrow...), placing{
 		caps: map[capKey]capRow{}, triage: map[triageKey]triageRow{}, now: rowNow, facts: noFacts(rowNow),
@@ -690,13 +938,13 @@ func TestTheBadgesMarkCountsRowsNotDevelopmentOnlyAndCardsSortByRepositoriesToDo
 		keys = append(keys, c.Key)
 	}
 
-	assert.Equal(t, []string{"dependabot:GHSA-nnnn", "dependabot:GHSA-dddd", "dependabot:GHSA-wwww"}, keys,
+	assert.Equal(t, []string{"dependabot:/example-narrow", "dependabot:/example-dev", "dependabot:/example-wide"}, keys,
 		"within one level, the cards with more repositories to do first")
 	assert.Equal(t, 2, view.Asking, "the card whose one row asking is development-only stops asking")
 	assert.Equal(t, 3, view.Badge, "though the badge still counts it")
 
 	for _, c := range view.Open {
-		if c.Key == "dependabot:GHSA-dddd" {
+		if c.Key == "dependabot:/example-dev" {
 			assert.False(t, c.Asks)
 			assert.Equal(t, 1, c.ToDo, "though its row is still to do")
 			assert.False(t, c.DevelopmentOnly, "and the card isn't development-only as a whole")

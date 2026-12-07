@@ -170,4 +170,38 @@ describe('LaunchPreviewSection', () => {
     await planned()
     expect(preview).toHaveBeenCalledTimes(3)
   })
+
+  it('opens as its caller says, as one of a group of sections, showing the plan the caller asked for', async () => {
+    const preview = vi.fn(() => Promise.resolve(repoLaunchPreview()))
+    const onToggle = vi.fn()
+    const shown = { kind: 'ready' as const, preview: repoLaunchPreview({ prompt: 'A checklist of 7 fixes\n' }) }
+    const section = (open: boolean) => (
+      <LaunchPreviewSection
+        subject={{ key: 'example-api', preview }}
+        choices={noChoices}
+        open={open}
+        onToggle={onToggle}
+        summary="2 lines · one pull request"
+        planned={shown}
+      />
+    )
+    const { rerender } = render(section(false))
+
+    const button = screen.getByRole('button', { name: /^Preview/ })
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(button).toHaveTextContent('2 lines · one pull request')
+
+    await userEvent.click(button)
+
+    expect(onToggle).toHaveBeenCalledOnce()
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+
+    rerender(section(true))
+
+    expect(screen.getByRole('button', { name: /^Preview/ })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('A checklist of 7 fixes')).toBeInTheDocument()
+    // The prompt shows whole, its section the one that scrolls.
+    expect(screen.getByText('A checklist of 7 fixes').className).not.toMatch(/overflow-y-auto/)
+    expect(preview).not.toHaveBeenCalled()
+  })
 })

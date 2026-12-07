@@ -213,8 +213,14 @@ type sweepRun struct {
 }
 
 // do runs the sweep: a re-read of the repositories of r.only alone (doOnly), or the whole
-// sweep (doAll), once it knows which repositories have a fix unresolved.
+// sweep (doAll), once it has looked at the batches' sessions (followHeld), so what a batch
+// left undone is released before a read tells whether the batch is done, and once it knows
+// which repositories have a fix unresolved.
 func (r *sweepRun) do(ctx context.Context) error {
+	if _, _, err := r.s.followHeld(ctx); err != nil && ctx.Err() == nil {
+		r.s.logger.WarnContext(ctx, "could not follow the batches' sessions", "error", err)
+	}
+
 	if err := r.loadFixes(ctx); err != nil {
 		return err
 	}
@@ -288,23 +294,31 @@ func (r *sweepRun) forgetGeneric(ctx context.Context) error {
 	return nil
 }
 
-// loadFixes reads which repositories have a fix not yet resolved, of which kinds, so a read
-// of a repository without one resolves none.
+// loadFixes reads which repositories have a fix not yet resolved, of which kinds (each
+// kind a batch claims an alert of, for a batch), so a read of a repository without one
+// resolves none.
 func (r *sweepRun) loadFixes(ctx context.Context) error {
-	fixes, err := r.s.q.ListUnresolvedFixes(ctx)
+	fixes, err := unresolvedFixes(ctx, r.s.q)
 	if err != nil {
-		return fmt.Errorf("read the fixes launched: %w", err)
+		return err
 	}
 
 	r.fixes = map[string]map[Kind]bool{}
 
 	for _, f := range fixes {
-		key := repoOf(f.RepoOwner, f.RepoName).Key()
+		key := f.key()
 		if r.fixes[key] == nil {
 			r.fixes[key] = map[Kind]bool{}
 		}
 
-		r.fixes[key][Kind(f.Kind)] = true
+		kinds := []Kind{f.kind}
+		if f.batch {
+			kinds = f.claims.kinds()
+		}
+
+		for _, kind := range kinds {
+			r.fixes[key][kind] = true
+		}
 	}
 
 	return nil
@@ -744,8 +758,9 @@ func closedSince(fix fixRow, pull *Pull, now time.Time) *time.Time {
 }
 
 // fixBranches returns the branches of the fixes not yet resolved on the repositories of
-// set, by repository key, for Dependabot's query to read their pull requests. A resolved
-// fix's branch is asked about no more.
+// set, by repository key, each once, for Dependabot's query to read their pull requests: a
+// batch, many units in one session, is one branch however many alerts it claims. A
+// resolved fix's branch is asked about no more.
 func (s *Service) fixBranches(ctx context.Context, set []member) (map[string][]string, error) {
 	rows, err := s.q.ListUnresolvedFixes(ctx)
 	if err != nil {
@@ -760,7 +775,7 @@ func (s *Service) fixBranches(ctx context.Context, set []member) (map[string][]s
 	out := map[string][]string{}
 
 	for _, f := range rows {
-		if key := repoOf(f.RepoOwner, f.RepoName).Key(); in[key] {
+		if key := repoOf(f.RepoOwner, f.RepoName).Key(); in[key] && !slices.Contains(out[key], f.TaskBranch) {
 			out[key] = append(out[key], f.TaskBranch)
 		}
 	}
@@ -954,7 +969,7 @@ func openCards(keys []queries.ListAlertKeysRow) map[string]map[string]bool {
 			out[r.Key()] = map[string]bool{}
 		}
 
-		out[r.Key()][cardKey(Kind(k.Kind), k.GroupKey, r, int(k.Number))] = true
+		out[r.Key()][storedKeyCard(k, r)] = true
 	}
 
 	return out

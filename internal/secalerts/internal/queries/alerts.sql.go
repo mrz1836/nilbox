@@ -41,22 +41,136 @@ func (q *Queries) CloseAlert(ctx context.Context, arg CloseAlertParams) (int64, 
 	return result.RowsAffected()
 }
 
+const countClosedByDay = `-- name: CountClosedByDay :many
+SELECT CAST(date(a.closed_at, CAST(?1 AS TEXT)) AS TEXT) AS day,
+    CAST(CASE WHEN a.kind = 'secret-scanning' THEN COALESCE(json_extract(a.fields, '$.secretType'), '') ELSE '' END AS TEXT)
+        AS secret_type,
+    COUNT(*) AS alerts
+FROM security_alerts a
+WHERE a.state = 'closed' AND a.closed_at >= ?2 AND a.closed_at < ?3
+    AND EXISTS (
+        SELECT 1 FROM security_repo_caps c WHERE c.repo_owner = a.repo_owner AND c.repo_name = a.repo_name
+    )
+GROUP BY day, secret_type
+ORDER BY day, secret_type
+`
+
+type CountClosedByDayParams struct {
+	Shift string
+	Since *time.Time
+	Until *time.Time
+}
+
+type CountClosedByDayRow struct {
+	Day        string
+	SecretType string
+	Alerts     int64
+}
+
+// CountClosedByDay counts the alerts closed, as the app saw them close, at or after since and
+// before until, on the repositories the sweep reads, by the day each closed, read in the
+// local time shift says, and by a secret's type, as CountOpenedByDay counts them: what the
+// Security tab's trend draws as closed. An alert open again has no close to count, its last
+// one forgotten.
+func (q *Queries) CountClosedByDay(ctx context.Context, arg CountClosedByDayParams) ([]CountClosedByDayRow, error) {
+	rows, err := q.db.QueryContext(ctx, countClosedByDay, arg.Shift, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountClosedByDayRow{}
+	for rows.Next() {
+		var i CountClosedByDayRow
+		if err := rows.Scan(&i.Day, &i.SecretType, &i.Alerts); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countOpenedByDay = `-- name: CountOpenedByDay :many
+SELECT CAST(date(a.created_at, CAST(?1 AS TEXT)) AS TEXT) AS day,
+    CAST(CASE WHEN a.kind = 'secret-scanning' THEN COALESCE(json_extract(a.fields, '$.secretType'), '') ELSE '' END AS TEXT)
+        AS secret_type,
+    COUNT(*) AS alerts
+FROM security_alerts a
+WHERE a.created_at >= ?2 AND a.created_at < ?3
+    AND EXISTS (
+        SELECT 1 FROM security_repo_caps c WHERE c.repo_owner = a.repo_owner AND c.repo_name = a.repo_name
+    )
+GROUP BY day, secret_type
+ORDER BY day, secret_type
+`
+
+type CountOpenedByDayParams struct {
+	Shift string
+	Since *time.Time
+	Until *time.Time
+}
+
+type CountOpenedByDayRow struct {
+	Day        string
+	SecretType string
+	Alerts     int64
+}
+
+// CountOpenedByDay counts the alerts GitHub raised at or after since and before until, open
+// or closed since, on the repositories the sweep reads, by the day each was raised, read in
+// the local time shift says (an SQLite modifier: the offset of the local time from UTC then,
+// in seconds), and by a secret's type (an empty one for every other kind), which tells the
+// generic secrets apart: what the Security tab's trend draws as opened.
+func (q *Queries) CountOpenedByDay(ctx context.Context, arg CountOpenedByDayParams) ([]CountOpenedByDayRow, error) {
+	rows, err := q.db.QueryContext(ctx, countOpenedByDay, arg.Shift, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountOpenedByDayRow{}
+	for rows.Next() {
+		var i CountOpenedByDayRow
+		if err := rows.Scan(&i.Day, &i.SecretType, &i.Alerts); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAlertKeys = `-- name: ListAlertKeys :many
-SELECT repo_owner, repo_name, kind, number, group_key, state
+SELECT repo_owner, repo_name, kind, number, group_key, state,
+    CAST(COALESCE(json_extract(fields, '$.ecosystem'), '') AS TEXT) AS ecosystem,
+    CAST(COALESCE(json_extract(fields, '$.package'), '') AS TEXT) AS package_name
 FROM security_alerts
 `
 
 type ListAlertKeysRow struct {
-	RepoOwner string
-	RepoName  string
-	Kind      string
-	Number    int64
-	GroupKey  string
-	State     string
+	RepoOwner   string
+	RepoName    string
+	Kind        string
+	Number      int64
+	GroupKey    string
+	State       string
+	Ecosystem   string
+	PackageName string
 }
 
 // ListAlertKeys returns what keys every stored alert and its card, open or closed, and its
 // state: what the triage of one that is gone, and a merge whose alerts closed, are pruned by.
+// A Dependabot alert's card is its package's, so its ecosystem and package come too, empty
+// for none and for the other kinds.
 func (q *Queries) ListAlertKeys(ctx context.Context) ([]ListAlertKeysRow, error) {
 	rows, err := q.db.QueryContext(ctx, listAlertKeys)
 	if err != nil {
@@ -73,6 +187,81 @@ func (q *Queries) ListAlertKeys(ctx context.Context) ([]ListAlertKeysRow, error)
 			&i.Number,
 			&i.GroupKey,
 			&i.State,
+			&i.Ecosystem,
+			&i.PackageName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listClosedAlertsRead = `-- name: ListClosedAlertsRead :many
+SELECT a.repo_owner, a.repo_name, a.kind, a.number, a.severity, a.group_key, a.fields, a.dependabot_pr,
+    a.dependabot_error, a.html_url, a.created_at, a.updated_at, a.first_seen_at
+FROM security_alerts a
+WHERE a.state = 'closed'
+    AND (a.closed_at >= ?1 OR (a.kind = 'dependabot' AND a.group_key IN (
+        SELECT open_alert.group_key FROM security_alerts AS open_alert
+        WHERE open_alert.kind = 'dependabot' AND open_alert.state = 'open'
+    )))
+    AND EXISTS (
+        SELECT 1 FROM security_repo_caps c WHERE c.repo_owner = a.repo_owner AND c.repo_name = a.repo_name
+    )
+ORDER BY a.kind, a.group_key, a.repo_owner, a.repo_name, a.number
+`
+
+type ListClosedAlertsReadRow struct {
+	RepoOwner       string
+	RepoName        string
+	Kind            string
+	Number          int64
+	Severity        string
+	GroupKey        string
+	Fields          string
+	DependabotPR    *string
+	DependabotError *string
+	HtmlURL         string
+	CreatedAt       *time.Time
+	UpdatedAt       *time.Time
+	FirstSeenAt     time.Time
+}
+
+// ListClosedAlertsRead returns the closed alerts of the repositories the sweep reads that a
+// clean-up at cutoff would keep, as ListShownAlerts returns the open ones: those closed at or
+// after cutoff, and a Dependabot alert whose advisory is open on some repository, whenever it
+// closed. The view, the blast radius, and the rows behind GitHub read these; the trend alone
+// reads the days the clean-up keeps beyond them.
+func (q *Queries) ListClosedAlertsRead(ctx context.Context, cutoff *time.Time) ([]ListClosedAlertsReadRow, error) {
+	rows, err := q.db.QueryContext(ctx, listClosedAlertsRead, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListClosedAlertsReadRow{}
+	for rows.Next() {
+		var i ListClosedAlertsReadRow
+		if err := rows.Scan(
+			&i.RepoOwner,
+			&i.RepoName,
+			&i.Kind,
+			&i.Number,
+			&i.Severity,
+			&i.GroupKey,
+			&i.Fields,
+			&i.DependabotPR,
+			&i.DependabotError,
+			&i.HtmlURL,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.FirstSeenAt,
 		); err != nil {
 			return nil, err
 		}

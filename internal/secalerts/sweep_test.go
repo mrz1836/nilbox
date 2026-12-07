@@ -82,26 +82,30 @@ func TestASweepReadsEveryRepositoryAndGroupsItsAlertsByWhatFixesThem(t *testing.
 		// Every leaked secret first, one card each, the newest first.
 		"secret-scanning:acme-org/example-repo#5", "secret-scanning:acme-org/example-repo#3",
 		"secret-scanning:acme-org/example-repo#4", "secret-scanning:acme-org/example-repo#2",
-		// Then by severity: a critical advisory on a development dependency alone.
-		"dependabot:GHSA-8m4q-rv3w-p9jc",
-		// High: the advisory on two repositories before the rule on one.
-		"dependabot:GHSA-2c7w-hx9m-q4vf", "code-scanning:CodeQL/go/clear-text-logging",
+		// Then by severity: a critical package on a development dependency alone.
+		"dependabot:npm/example-yaml",
+		// High: the package on two repositories before the rule on one.
+		"dependabot:go/golang.org/x/net", "code-scanning:CodeQL/go/clear-text-logging",
 		// Medium: GraphQL's MODERATE, and a rule with no security severity of its own whose
 		// own severity is a warning, the newest first.
-		"code-scanning:osv-scanner/GO-2026-4101", "dependabot:GHSA-j9rf-3xq2-m7vh",
-		"dependabot:GHSA-w5xh-c3jq-7f2r",
+		"code-scanning:osv-scanner/GO-2026-4101", "dependabot:go/golang.org/x/crypto",
+		"dependabot:go/github.com/acme-org/example-lib",
 	}, keysOf(view.Open))
 	assert.Empty(t, view.Snoozed)
 	assert.Empty(t, view.Dismissed)
 
-	net := cardOf(t, view.Open, "dependabot:GHSA-2c7w-hx9m-q4vf")
+	net := cardOf(t, view.Open, "dependabot:go/golang.org/x/net")
 	assert.Equal(t, SeverityHigh, net.Severity)
-	assert.Equal(t, "Excessive memory use in an HTTP/2 server", net.Title)
-	assert.Equal(t, &Advisory{
-		GHSA: "GHSA-2c7w-hx9m-q4vf", CVEs: []string{"CVE-2026-41234"}, Summary: "Excessive memory use in an HTTP/2 server",
-		URL: "https://github.com/advisories/GHSA-2c7w-hx9m-q4vf", Package: "golang.org/x/net", Ecosystem: "GO",
-		VulnerableRange: "< 0.31.0", PatchedVersion: "0.31.0",
-	}, net.Advisory)
+	assert.Equal(t, "go/golang.org/x/net", net.Group)
+	assert.Equal(t, "golang.org/x/net", net.Title, "a package card is titled by its package")
+	assert.Equal(t, &Package{
+		Ecosystem: "GO", Name: "golang.org/x/net", To: netPatchedAt, AtLeast: []string{},
+		Advisories: []PackageAdvisory{{
+			GHSA: "GHSA-2c7w-hx9m-q4vf", CVEs: []string{"CVE-2026-41234"}, Severity: SeverityHigh,
+			Summary: "Excessive memory use in an HTTP/2 server", URL: "https://github.com/advisories/GHSA-2c7w-hx9m-q4vf",
+			PatchedVersion: netPatchedAt, Alerts: 2,
+		}},
+	}, net.Package)
 	assert.Equal(t, 2, net.Repos)
 	require.Len(t, net.Rows, 2)
 	assert.Equal(t, "partial-repo", net.Rows[0].Name, "the newest row first")
@@ -116,13 +120,13 @@ func TestASweepReadsEveryRepositoryAndGroupsItsAlertsByWhatFixesThem(t *testing.
 		Number: 12, State: PullOpen, HeadRef: "dependabot/go_modules/golang.org/x/net-0.31.0", Checks: "FAILURE",
 	}, alert.DependabotPull, "with its checks, read in the same query")
 
-	yaml := cardOf(t, view.Open, "dependabot:GHSA-8m4q-rv3w-p9jc")
+	yaml := cardOf(t, view.Open, "dependabot:npm/example-yaml")
 	assert.True(t, yaml.DevelopmentOnly)
 	assert.Equal(t, &DependabotError{
 		Type: "security_update_not_possible", Title: "Dependabot cannot update example-yaml to a non-vulnerable version",
 	}, yaml.Rows[0].Alerts[0].DependabotError)
 
-	crypto := cardOf(t, view.Open, "dependabot:GHSA-j9rf-3xq2-m7vh")
+	crypto := cardOf(t, view.Open, "dependabot:go/golang.org/x/crypto")
 	assert.Equal(t, SeverityMedium, crypto.Severity, "GraphQL's MODERATE is medium")
 	assert.Equal(t, githubtest.BusyAlertsOpen, crypto.Alerts, "the 130 alerts of one advisory on one repository, both pages, a row")
 	assert.Equal(t, 1, crypto.Repos)
@@ -626,7 +630,10 @@ func TestTheSwitchOffReadsNothingAndShowsNothing(t *testing.T) {
 	assert.Equal(t, emptyStatus(), st)
 	assert.Equal(t, calls, r.gh.calls.Len(), "no request")
 
-	empty := View{Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Order: SortLevel, Shown: emptyShown()}
+	empty := View{
+		Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Lens: LensFix, Order: SortLevel, Shown: emptyShown(),
+		Batches: []BatchProgress{}, Passes: []NextPass{},
+	}
 	version, err := versionOf(empty)
 	require.NoError(t, err)
 

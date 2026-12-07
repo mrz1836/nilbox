@@ -115,7 +115,7 @@ func TestARefreshReadsASecretsListsOnItsRepositoryAlone(t *testing.T) {
 
 	after := r.counts()
 	assert.Equal(t, before.secret+1, after.secret, "the secret's list, on its repository alone")
-	assert.Equal(t, []string{"acme-org/example-repo"}, r.gh.reposOf(callSecret)[before.secret:])
+	assert.Equal(t, []string{exampleRepo().Key()}, r.gh.reposOf(callSecret)[before.secret:])
 	assert.Equal(t, before.generic+1, after.generic, "and the generic secrets, their switch on")
 	assert.Equal(t, before.code, after.code)
 	assert.Equal(t, before.gql, after.gql)
@@ -196,4 +196,54 @@ func TestARefreshReadsNothingForACardNotShownNorWhileTheSwitchIsOff(t *testing.T
 	require.NoError(t, err)
 	assert.Equal(t, before, r.counts(), "off: nothing is read")
 	assert.Empty(t, view.Open, "and the view is empty, as the tab is while off")
+}
+
+func TestARefreshOfARepositorysCardReadsThatRepositoryAloneForEveryKind(t *testing.T) {
+	t.Parallel()
+
+	other := name(acmeOrg, "other-repo")
+	r := newRig(t, exampleRepo(), other)
+	r.gh.setGQL(exampleRepo(), listedWith(true, 1, false, depAlert(1, "GHSA-aaaa-aaaa-aaaa", "HIGH", "golang.org/x/net")))
+	r.gh.setGQL(other, listedWith(true, 1, false, depAlert(3, "GHSA-aaaa-aaaa-aaaa", "HIGH", "golang.org/x/net")))
+	r.gh.setREST(callCode, exampleRepo(), list(`"e1"`, codeAlert(1, "go/sql-injection", "high")))
+	r.gh.setREST(callCode, other, list(`"e2"`, codeAlert(4, "go/sql-injection", "high")))
+	r.gh.setREST(callSecret, exampleRepo(), list(`"s1"`, secretAlert(2, "github_personal_access_token")))
+	r.sweep(t)
+
+	byFixView := r.cards(t)
+	before := r.counts()
+
+	view, err := r.svc.Refresh(t.Context(), repoCardPrefix+exampleRepo().Key())
+	require.NoError(t, err)
+	assert.Equal(t, before, r.counts(), "the fix lens shows no repository's card, so nothing is read")
+	assert.Equal(t, byFixView, view)
+
+	card := repoCardOf(t, repoCardsIn(inRepoLens(t, r).Shown.Open), exampleRepo())
+	r.gh.setREST(callCode, exampleRepo(), list(`"e3"`))
+
+	view, err = r.svc.Refresh(t.Context(), card.Key)
+	require.NoError(t, err)
+
+	after := r.counts()
+	assert.Equal(t, before.gql+1, after.gql, "one Dependabot query")
+	assert.Equal(t, before.code+1, after.code, "its code scanning list")
+	assert.Equal(t, before.secret+1, after.secret, "its secret list")
+	assert.Equal(t, before.generic+1, after.generic, "and the generic secrets, their switch on")
+
+	queries, _ := r.gh.sent()
+	assert.Contains(t, queries[len(queries)-1], `"example-repo"`)
+	assert.NotContains(t, queries[len(queries)-1], `"other-repo"`, "its repository alone")
+	assert.Equal(t, []string{exampleRepo().Key()}, r.gh.reposOf(callCode)[before.code:])
+	assert.Equal(t, []string{exampleRepo().Key()}, r.gh.reposOf(callSecret)[before.secret:])
+	assert.Equal(t, map[int64]string{1: stateClosed}, r.alertStates(t, exampleRepo(), KindCodeScanning),
+		"what the read found is stored")
+	assert.Equal(t, KindCounts{Dependabot: 1, SecretScanning: 1},
+		repoCardOf(t, repoCardsIn(view.Shown.Open), exampleRepo()).Kinds, "and the view it returns shows it")
+
+	before = r.counts()
+
+	view, err = r.svc.Refresh(t.Context(), repoCardPrefix+"acme-org/gone-repo")
+	require.NoError(t, err)
+	assert.Equal(t, before, r.counts(), "no card, nothing to read")
+	assert.Equal(t, r.cards(t), view, "the view as it stands")
 }

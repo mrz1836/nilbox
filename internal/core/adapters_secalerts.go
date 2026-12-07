@@ -14,6 +14,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/budget"
 	"github.com/mrz1836/nilbox/internal/clock"
 	"github.com/mrz1836/nilbox/internal/execpath"
+	"github.com/mrz1836/nilbox/internal/fixlist"
 	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/inbox"
 	"github.com/mrz1836/nilbox/internal/item"
@@ -332,6 +333,16 @@ func (s secalertsSessions) List(ctx context.Context) ([]secalerts.AgentSession, 
 	return agentSessions(snap, s.home), nil
 }
 
+// Checklist returns the newest message the session with id wrote that shows a checklist
+// (fixlist.Marker alone on a line), whole, however long, so a batch's list is read though
+// the agent said more after it; else its last message, partial when only the sessions'
+// start of it could be read, as when the agent's files can't be.
+func (s secalertsSessions) Checklist(ctx context.Context, id string) (string, bool, error) {
+	words, err := sessions.WholeWordsHolding(ctx, s.sessions, id, fixlist.Marker)
+
+	return words.Text, words.Partial, err
+}
+
 // agentSessions are snap's sessions, newest first, their folders with ~ expanded from
 // home; none while the app doesn't follow sessions.
 func agentSessions(snap sessions.Snapshot, home string) []secalerts.AgentSession {
@@ -563,27 +574,28 @@ type ShellSecurity struct {
 	security *secalerts.Service
 }
 
-// State reads the Security tab's cards for the menu bar's group, from the database alone.
+// State reads the Security tab's cards for the menu bar's group, from the database alone:
+// its open cards by fix, whichever lens the tab shows (secalerts.OpenCards).
 func (s ShellSecurity) State(ctx context.Context) (menubar.SecurityState, error) {
 	if s.security == nil {
 		return menubar.SecurityState{Cards: []menubar.SecurityCard{}}, nil
 	}
 
-	view, err := s.security.Cards(ctx)
+	on, cards, err := secalerts.OpenCards(ctx, s.security)
 	if err != nil {
 		return menubar.SecurityState{Cards: []menubar.SecurityCard{}}, err
 	}
 
-	return securityMenu(view), nil
+	return securityMenu(on, cards), nil
 }
 
-// securityMenu is the menu bar's group of view: its open cards that ask (Card.Asks), in the
-// tab's Level order, worst first, each with the repositories whose rows count, the switch
-// as the view says it.
-func securityMenu(view secalerts.View) menubar.SecurityState {
-	out := menubar.SecurityState{On: view.Enabled, Cards: []menubar.SecurityCard{}}
+// securityMenu is the menu bar's group of open, the open cards by fix: those that ask
+// (Card.Asks), in the tab's Level order, worst first, each with the repositories whose rows
+// count, the switch on as on says.
+func securityMenu(on bool, open []secalerts.Card) menubar.SecurityState {
+	out := menubar.SecurityState{On: on, Cards: []menubar.SecurityCard{}}
 
-	for _, c := range view.Open {
+	for _, c := range open {
 		if c.Asks {
 			out.Cards = append(out.Cards, menuCard(c))
 		}
@@ -593,7 +605,8 @@ func securityMenu(view secalerts.View) menubar.SecurityState {
 }
 
 // menuCard is c as the menu bar's group shows it: named by what fixes it, with the
-// repositories whose rows still ask.
+// repositories whose rows still ask; a package's tooltip says its advisory, or how many
+// and its worst.
 func menuCard(c secalerts.Card) menubar.SecurityCard {
 	card := menubar.SecurityCard{
 		Key: c.Key, Secret: c.Kind == secalerts.KindSecretScanning, Severity: string(c.Severity), Name: c.Title,
@@ -601,8 +614,15 @@ func menuCard(c secalerts.Card) menubar.SecurityCard {
 	}
 
 	switch {
-	case c.Advisory != nil:
-		card.Name = cmp.Or(c.Advisory.Package, c.Title)
+	case c.Package != nil:
+		card.Name = cmp.Or(c.Package.Name, c.Title)
+
+		if n := len(c.Package.Advisories); n == 1 {
+			card.Title = cmp.Or(c.Package.Advisories[0].Summary, c.Title)
+		} else if n > 1 {
+			card.Title = fmt.Sprintf("%d advisories, the worst: %s", n, cmp.Or(c.Package.Advisories[0].Summary,
+				c.Package.Advisories[0].GHSA))
+		}
 	case c.Rule != nil:
 		card.Name = cmp.Or(strings.TrimSpace(c.Rule.Tool+" "+c.Rule.ID), c.Title)
 	}

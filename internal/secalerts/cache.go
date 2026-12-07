@@ -95,22 +95,44 @@ func (l *latest[T]) reset() {
 	l.held, l.from = zero, l.seq
 }
 
-// viewCache is the view as last built, and the builds in flight, by key; builds counts the
-// builds, and finished, when set before any read, hears each one that built its view, before
-// the view is kept: both for tests.
+// viewCache is the view as last built in each lens, and the builds in flight, by key;
+// builds counts the builds, and finished, when set before any read, hears each one that
+// built its view, before the view is kept: both for tests. Each lens keeps its own view
+// (byLens), so a read in the lens the tab doesn't keep (CardsIn: the window showing a card
+// asked for elsewhere, the prompt editor's alerts) never drops the view every other read
+// takes, nor the other way round.
 type viewCache struct {
-	latest[*viewBuild]
+	byLens [2]latest[*viewBuild]
 
 	flight   flight.Group[*viewBuild]
 	builds   atomic.Int64
 	finished func()
 }
 
-// viewBuild is one build of the view: the view and its counts, what its rows related, the
-// key of its source (viewSource.key), what it watches beyond it and their key as it read
-// them (watched), and the moment it was built at and the one it holds until.
+// of is the view as last built in lens, the repository lens's for one this build doesn't
+// know, as such a lens reads.
+func (c *viewCache) of(lens Lens) *latest[*viewBuild] {
+	if lens == LensFix {
+		return &c.byLens[1]
+	}
+
+	return &c.byLens[0]
+}
+
+// reset forgets the view of every lens, and has every build started before it keep nothing.
+func (c *viewCache) reset() {
+	for i := range c.byLens {
+		c.byLens[i].reset()
+	}
+}
+
+// viewBuild is one build of the view: the view and its counts, the cards by fix of each
+// list (Open, Snoozed, and Dismissed) whichever lens the view shows (byFix), what its rows
+// related, the key of its source (viewSource.key), what it watches beyond it and their key
+// as it read them (watched), and the moment it was built at and the one it holds until.
 type viewBuild struct {
 	view    View
+	byFix   [3][]Card
 	counts  counts
 	related map[pullKey]relatedPull
 
@@ -187,17 +209,18 @@ func (w viewWatch) key(list []AgentSession, on map[int64]RoutineOn) string {
 
 // baseSource is what both the view and the chips are built from, as read: the settings,
 // the open alerts and the key of their rows, what the view reads of each list, the fixes
-// not resolved, the inbox's pull requests on the repositories the sweep reads or a fix is
-// on, and, while the blast radius has a read of the clones, that read, the closed alerts
-// and the key of their rows, and the advisories' ranges; where each clone is (dirs) and how
-// often what the Service holds in memory changed (gen), read together, and whether a source
-// stands in (sample).
+// not resolved and the claims of the batches among them, the inbox's pull requests on the
+// repositories the sweep reads or a fix is on, and, while the blast radius has a read of
+// the clones, that read, the closed alerts and the key of their rows, and the advisories'
+// ranges; where each clone is (dirs) and how often what the Service holds in memory changed
+// (gen), read together, and whether a source stands in (sample).
 type baseSource struct {
 	cfg        securityprefs.Config
 	alerts     []queries.ListShownAlertsRow
 	alertsKey  string
 	caps       []queries.ListViewCapsRow
 	fixes      []queries.SecurityFix
+	claims     []queries.SecurityFixClaim
 	pulls      []InboxPull
 	radius     *GoClones
 	closed     []queries.ListClosedAlertsSinceRow
@@ -209,18 +232,24 @@ type baseSource struct {
 }
 
 // viewSource is what one view is built from, as read, before any of it is decoded:
-// baseSource, the triage, the pinned and muted repositories, the order as kept, and the
-// merges; the Routines the build reads Autopilot through, read under s.swap; and the key of
+// baseSource, the triage, the pinned and muted repositories, the order and the lens as kept,
+// and the merges; the Routines the build reads Autopilot through, read under s.swap; and the key of
 // all of it, but the Routines.
 type viewSource struct {
 	baseSource
 
 	triage   []queries.SecurityTriage
 	rules    reporules.Rules
-	order    string
+	prefs    viewPrefs
 	merges   []queries.SecurityMerge
+	last     []queries.SecurityFix
 	routines Routines
 	key      string
+
+	// gaveBack are the batches resolved within JustFixed of the read that gave back
+	// something they took on, with their claims, whose reasons the rows and units still say.
+	gaveBack       []queries.SecurityFix
+	gaveBackClaims []queries.SecurityFixClaim
 }
 
 // hash is the key of v.
@@ -229,8 +258,11 @@ func (v *viewSource) hash() string {
 	v.write(k)
 	k.triageRows(v.triage)
 	k.rules(v.rules)
-	k.str(v.order)
+	k.viewPrefs(v.prefs)
 	k.mergeRows(v.merges)
+	k.fixRows("last batches", v.last)
+	k.fixRows("batches resolved", v.gaveBack)
+	k.claimRows("their claims", v.gaveBackClaims)
 
 	return k.sum()
 }
@@ -241,6 +273,7 @@ func (b *baseSource) write(k *keyHash) {
 	k.str(b.alertsKey)
 	k.capRows(b.caps)
 	k.fixRows("fixes", b.fixes)
+	k.claimRows("claims", b.claims)
 	k.pulls(b.pulls)
 	k.count(b.gen)
 	k.flag(b.sample)
@@ -273,12 +306,18 @@ func (s *Service) readBase(ctx context.Context, cfg securityprefs.Config) (baseS
 		return baseSource{}, fmt.Errorf("read what the sweep knows of the repositories: %w", err)
 	}
 
-	if err = b.readRadius(ctx, s.q); err != nil {
+	if err = b.readRadius(ctx, s.q, s.now()); err != nil {
 		return baseSource{}, err
 	}
 
 	if b.fixes, err = s.q.ListUnresolvedFixes(ctx); err != nil {
 		return baseSource{}, fmt.Errorf("read the fixes launched: %w", err)
+	}
+
+	if anyBatch(b.fixes) {
+		if b.claims, err = s.q.ListUnresolvedClaims(ctx); err != nil {
+			return baseSource{}, fmt.Errorf("read the alerts the fixes launched claim: %w", err)
+		}
 	}
 
 	b.pulls = followedPulls(s.readPulls(ctx), b.caps, b.fixes)
@@ -287,16 +326,16 @@ func (s *Service) readBase(ctx context.Context, cfg securityprefs.Config) (baseS
 }
 
 // readRadius reads, through q, while the blast radius has a read of the clones, the closed
-// alerts it reads and the advisories' ranges kept.
-func (b *baseSource) readRadius(ctx context.Context, q *queries.Queries) error {
+// alerts it reads at now (readClosed) and the advisories' ranges kept.
+func (b *baseSource) readRadius(ctx context.Context, q *queries.Queries, now time.Time) error {
 	if b.radius == nil {
 		return nil
 	}
 
 	var err error
 
-	if b.closed, err = q.ListClosedAlertsSince(ctx, new(time.Time{})); err != nil {
-		return fmt.Errorf("read the security alerts just closed: %w", err)
+	if b.closed, err = readClosed(ctx, q, now); err != nil {
+		return err
 	}
 
 	b.closedKey = closedRowsKey(b.closed)
@@ -306,6 +345,26 @@ func (b *baseSource) readRadius(ctx context.Context, q *queries.Queries) error {
 	}
 
 	return nil
+}
+
+// readClosed reads, through q, at now, the closed alerts the view and the blast radius read:
+// those GitHub closed within ClosedRead, and a Dependabot alert whose advisory is open on
+// some repository, however long ago it closed (ListClosedAlertsRead). The trend alone reads
+// the days ClosedKept keeps past them.
+func readClosed(ctx context.Context, q *queries.Queries, now time.Time) ([]queries.ListClosedAlertsSinceRow, error) {
+	cutoff := now.Add(-ClosedRead)
+
+	rows, err := q.ListClosedAlertsRead(ctx, &cutoff)
+	if err != nil {
+		return nil, fmt.Errorf("read the security alerts just closed: %w", err)
+	}
+
+	out := make([]queries.ListClosedAlertsSinceRow, len(rows))
+	for i, r := range rows {
+		out[i] = queries.ListClosedAlertsSinceRow(r)
+	}
+
+	return out, nil
 }
 
 // followedPulls are the inbox's pull requests among pulls on a repository the sweep reads
@@ -333,9 +392,39 @@ func followedPulls(pulls []InboxPull, caps []queries.ListViewCapsRow, fixes []qu
 	return out
 }
 
+// readGaveBack reads, through q, the batches resolved within JustFixed of now that gave back
+// something they took on, and their claims, which the view's rows and units still say why
+// of for that day.
+func (v *viewSource) readGaveBack(ctx context.Context, q *queries.Queries, now time.Time) error {
+	since := now.Add(-JustFixed)
+
+	resolved, err := q.ListFixesResolvedSince(ctx, &since)
+	if err != nil || !anyBatch(resolved) {
+		return err
+	}
+
+	claims, err := q.ListClaimsResolvedSince(ctx, &since)
+	if err != nil {
+		return fmt.Errorf("read what the batches resolved took on: %w", err)
+	}
+
+	released := map[int64]bool{}
+
+	for _, c := range claims {
+		released[c.FixID] = released[c.FixID] || c.ReleasedAt != nil
+	}
+
+	v.gaveBack = slices.DeleteFunc(resolved, func(f queries.SecurityFix) bool {
+		return f.Kind != fixKindBatch || !released[f.ID]
+	})
+	v.gaveBackClaims = slices.DeleteFunc(claims, func(c queries.SecurityFixClaim) bool { return !released[c.FixID] })
+
+	return nil
+}
+
 // readViewSource reads, with cfg the settings as read, what the view is built from, and
-// its key. The caller holds s.swap to read.
-func (s *Service) readViewSource(ctx context.Context, cfg securityprefs.Config) (*viewSource, error) {
+// its key, in lens, or in the lens kept when lens is "". The caller holds s.swap to read.
+func (s *Service) readViewSource(ctx context.Context, cfg securityprefs.Config, lens Lens) (*viewSource, error) {
 	base, err := s.readBase(ctx, cfg)
 	if err != nil {
 		return nil, err
@@ -355,10 +444,25 @@ func (s *Service) readViewSource(ctx context.Context, cfg securityprefs.Config) 
 		return nil, fmt.Errorf("read the merges seen: %w", err)
 	}
 
-	if v.order, err = s.keptOrder(ctx); err != nil {
+	if v.last, err = s.q.ListLastMergedBatches(ctx); err != nil {
+		return nil, fmt.Errorf("read the last batch merged on each repository: %w", err)
+	}
+
+	if err = v.readGaveBack(ctx, s.q, s.now()); err != nil {
 		return nil, err
 	}
 
+	if v.prefs, err = s.keptView(ctx); err != nil {
+		return nil, err
+	}
+
+	// The lens a read asks for in place of the kept one, and either as it reads, so a read
+	// of the kept lens and one asking for it share their view.
+	if lens == "" {
+		lens = lensOf(v.prefs.Lens)
+	}
+
+	v.prefs.Lens = string(lens)
 	v.key = v.hash()
 
 	return v, nil
@@ -369,25 +473,30 @@ func (s *Service) readViewSource(ctx context.Context, cfg securityprefs.Config) 
 // routines it watches read the same, and it holds at now; else a build of its own, which
 // every read with the same key shares while it runs. It keeps what the view's rows related
 // (rememberRelated) either way, and is never nil: an empty view while the switch is off,
-// and with an error. The caller holds s.swap.
+// and with an error. It is the view in the lens kept (builtIn). The caller holds s.swap.
 func (s *Service) built(ctx context.Context) (*viewBuild, error) {
+	return s.builtIn(ctx, "")
+}
+
+// builtIn is built, in lens, or in the lens kept when lens is "", never keeping it.
+func (s *Service) builtIn(ctx context.Context, lens Lens) (*viewBuild, error) {
 	cfg, err := s.settings.Security(ctx)
 	if err != nil {
-		return s.emptyBuild(false), fmt.Errorf("read the Security tab's settings: %w", err)
+		return s.emptyBuild(false, viewPrefs{}), fmt.Errorf("read the Security tab's settings: %w", err)
 	}
 
 	if !cfg.Enabled {
-		return s.emptyBuild(false), nil
+		return s.emptyBuild(false, s.keptViewOrNone(ctx)), nil
 	}
 
-	src, err := s.readViewSource(ctx, cfg)
+	src, err := s.readViewSource(ctx, cfg, lens)
 	if err != nil {
-		return s.emptyBuild(true), err
+		return s.emptyBuild(true, viewPrefs{}), err
 	}
 
 	b, err := s.viewOf(ctx, src, s.readSessions(ctx), s.now())
 	if err != nil {
-		return s.emptyBuild(true), err
+		return s.emptyBuild(true, src.prefs), err
 	}
 
 	s.rememberRelated(b.related)
@@ -396,10 +505,10 @@ func (s *Service) built(ctx context.Context) (*viewBuild, error) {
 }
 
 // viewOf is the view of src, with sessions the agent sessions as read, at now: the view as
-// last built while it holds, else a build shared by every read with the same key. One that
-// joined a build begun before what it showed changed on its own builds again.
+// last built in its lens while it holds, else a build shared by every read with the same
+// key. One that joined a build begun before what it showed changed on its own builds again.
 func (s *Service) viewOf(ctx context.Context, src *viewSource, sessions []AgentSession, now time.Time) (*viewBuild, error) {
-	last := s.views.get()
+	last := s.views.of(lensOf(src.prefs.Lens)).get()
 
 	var watched string
 
@@ -425,17 +534,18 @@ func (s *Service) viewOf(ctx context.Context, src *viewSource, sessions []AgentS
 }
 
 // shareBuild builds the view of src with sessions at now, under key, or waits for the
-// build under key already running, and keeps the view built as the latest unless a build
-// started since keeps its own.
+// build under key already running, and keeps the view built as its lens's latest unless a
+// build started since keeps its own.
 func (s *Service) shareBuild(
 	ctx context.Context, key string, src *viewSource, sessions []AgentSession, now time.Time,
 ) (*viewBuild, error) {
-	at := s.views.start()
+	held := s.views.of(lensOf(src.prefs.Lens))
+	at := held.start()
 
 	b, err := s.views.flight.Do(ctx, key, func(ctx context.Context) (*viewBuild, error) {
 		b, err := s.buildView(ctx, src, sessions, now)
 		if err == nil {
-			s.views.keep(at, b)
+			held.keep(at, b)
 		}
 
 		return b, err
@@ -489,11 +599,13 @@ func (s *Service) decodeView(src *viewSource, sessions []AgentSession, now time.
 		return viewParts{}, err
 	}
 
-	if p.facts, err = factsFrom(now, s.home, src.fixes, src.merges, src.pulls); err != nil {
+	if p.facts, err = factsFrom(now, s.home, src.fixes, src.claims, src.merges, src.pulls); err != nil {
 		return viewParts{}, err
 	}
 
 	p.facts.sessions = sessions
+	p.facts.lastBatches(src.last)
+	p.facts.gaveBack = decodeFixes(src.gaveBack, src.gaveBackClaims)
 
 	return p, nil
 }
@@ -535,7 +647,10 @@ func (s *Service) buildView(ctx context.Context, src *viewSource, sessions []Age
 // newView is the view of src, with sessions the agent sessions as read, at now: each row's
 // state read from what the app holds, what Autopilot does on the pull requests its rows
 // relate to read through src's Routines, and the view's version, what it watches, and until
-// when it holds worked out once. It stops with ctx's error once ctx ends.
+// when it holds worked out once. It holds the cards of its lens alone: the cards by fix in
+// the fix lens, and the repositories' cards, in Shown, in the repository lens, whose lists
+// by fix stay in the build (viewBuild.byFix) for the menu bar and a card's Refresh. It stops
+// with ctx's error once ctx ends.
 func (s *Service) newView(ctx context.Context, src *viewSource, sessions []AgentSession, now time.Time) (*viewBuild, error) {
 	p, err := s.decodeView(src, sessions, now)
 	if err != nil {
@@ -544,17 +659,34 @@ func (s *Service) newView(ctx context.Context, src *viewSource, sessions []Agent
 
 	items := p.facts.relatedItems(append(slices.Clone(p.alerts), radiusAlerts(p.radii)...))
 	p.facts.routines = s.readRoutines(ctx, src.routines, items)
-	order := orderOf(src.order)
+	order, lens := orderOf(src.prefs.Order), lensOf(src.prefs.Lens)
 
-	view, n, err := placeCards(ctx, p.alerts, placing{
+	placed := placing{
 		caps: p.caps, triage: p.triage, rules: src.rules, now: now, facts: p.facts, radii: p.radii,
-		generic: src.cfg.GenericSecrets, dirs: src.dirs,
-	})
+		generic: src.cfg.GenericSecrets, dirs: src.dirs, repoLens: lens == LensRepo,
+	}
+
+	pl, err := placeAll(ctx, p.alerts, placed)
 	if err != nil {
 		return nil, err
 	}
 
-	view.Enabled, view.Order, view.Shown, view.Samples = true, order, showView(view, order), src.sample
+	view, n := pl.view, pl.n
+	byFix := [3][]Card{view.Open, view.Snoozed, view.Dismissed}
+	view.Enabled, view.Lens, view.Order, view.Samples = true, lens, order, src.sample
+	view.Posture = pl.posture
+	view.Batches, view.Passes = p.facts.batchesFollowed(followedOf(p.caps)), placed.passes(p.alerts)
+
+	if lens == LensRepo {
+		repos := pl.repoLists()
+		withPasses(repos[placeOpen], view.Passes)
+		view.Open, view.Snoozed, view.Dismissed = []Card{}, []Card{}, []Card{}
+		view.Shown = showRepos(repos, order)
+		view.Badge, view.Asking = repoBadge(repos[placeOpen])
+		n.badge = view.Badge
+	} else {
+		view.Shown = showView(view, order)
+	}
 
 	if view.Version, err = versionOf(view); err != nil {
 		return nil, err
@@ -563,28 +695,31 @@ func (s *Service) newView(ctx context.Context, src *viewSource, sessions []Agent
 	watch := watchOf(p.facts.fixes, items)
 
 	return &viewBuild{
-		view: view, counts: n, related: p.facts.related, key: src.key, watch: watch,
-		watched: watch.key(sessions, p.facts.routines), builtAt: now, expires: expiresAt(view, p.triage, now),
+		view: view, byFix: byFix, counts: n, related: p.facts.related, key: src.key, watch: watch,
+		watched: watch.key(sessions, p.facts.routines), builtAt: now, expires: expiresAt(byFix, pl.units, p.triage, now),
 	}, nil
 }
 
-// emptyBuild is the build of an empty view, enabled or not, as a read while the switch is
-// off, or one that couldn't read, returns it. The caller holds s.swap.
-func (s *Service) emptyBuild(enabled bool) *viewBuild {
+// emptyBuild is the build of an empty view, enabled or not, in the order and the lens prefs
+// keeps, as a read while the switch is off, or one that couldn't read, returns it. The caller
+// holds s.swap.
+func (s *Service) emptyBuild(enabled bool, prefs viewPrefs) *viewBuild {
 	view := View{
-		Enabled: enabled, Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Order: SortLevel, Shown: emptyShown(),
-		Samples: s.sample,
+		Enabled: enabled, Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Lens: lensOf(prefs.Lens),
+		Order: orderOf(prefs.Order), Shown: emptyShown(), Samples: s.sample, Batches: []BatchProgress{},
+		Passes: []NextPass{},
 	}
 	view.Version, _ = versionOf(view) // an empty view always encodes
 
-	return &viewBuild{view: view, related: map[pullKey]relatedPull{}}
+	return &viewBuild{view: view, byFix: [3][]Card{{}, {}, {}}, related: map[pullKey]relatedPull{}}
 }
 
 // versionOf is v's version (View.Version): the first eight bytes, in hex, of a SHA-256 of
 // its JSON, written a part at a time so no part's JSON is held longer than it is hashed:
-// the view without its lists, how many cards each list holds, then each card's. Shown and
-// Version are left out, Shown being the lists in the view's order (showView), which
-// changes only with them.
+// the view without its lists, how many cards each list holds, then each card's; and, in the
+// repository lens, each section of Shown without its cards, then each repository's card in
+// it. Version is left out, and so is Shown in the fix lens, its lists in the view's order
+// (showView), which changes only with them.
 func versionOf(v View) (string, error) {
 	head := v
 	head.Version, head.Shown, head.Open, head.Snoozed, head.Dismissed = "", Shown{}, nil, nil, nil
@@ -592,30 +727,86 @@ func versionOf(v View) (string, error) {
 	h := sha256.New()
 	enc := json.NewEncoder(h)
 
-	if err := enc.Encode(&head); err != nil {
-		return "", fmt.Errorf("version the Security tab's view: %w", err)
+	err := enc.Encode(&head)
+	if err == nil {
+		err = versionCards(enc, [][]Card{v.Open, v.Snoozed, v.Dismissed})
 	}
 
-	lists := [][]Card{v.Open, v.Snoozed, v.Dismissed}
-	if err := enc.Encode([]int{len(v.Open), len(v.Snoozed), len(v.Dismissed)}); err != nil {
-		return "", fmt.Errorf("version the Security tab's view: %w", err)
+	if err == nil && v.Lens == LensRepo {
+		err = versionRepos(enc, v.Shown)
 	}
 
-	for _, cards := range lists {
-		for i := range cards {
-			if err := enc.Encode(&cards[i]); err != nil {
-				return "", fmt.Errorf("version the Security tab's view: %w", err)
-			}
-		}
+	if err != nil {
+		return "", fmt.Errorf("version the Security tab's view: %w", err)
 	}
 
 	return hex.EncodeToString(h.Sum(nil)[:8]), nil
 }
 
-// expiresAt is the next moment after now at which v, built at now from triage, would show
-// something else on its own: the first snooze to end, and the first row waiting for GitHub
-// to say it is still waiting (WaitingFor after its merge); zero when neither comes.
-func expiresAt(v View, triage map[triageKey]triageRow, now time.Time) time.Time {
+// versionCards writes into enc how many cards each of lists holds, then each card.
+func versionCards(enc *json.Encoder, lists [][]Card) error {
+	sizes := make([]int, 0, len(lists))
+	for _, cards := range lists {
+		sizes = append(sizes, len(cards))
+	}
+
+	if err := enc.Encode(sizes); err != nil {
+		return err
+	}
+
+	for _, cards := range lists {
+		for i := range cards {
+			if err := enc.Encode(&cards[i]); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// versionRepos writes into enc each list of shown, the repository lens's, a section at a
+// time (versionSections).
+func versionRepos(enc *json.Encoder, shown Shown) error {
+	for _, sections := range [][]Section{shown.Open, shown.Snoozed, shown.Dismissed} {
+		if err := versionSections(enc, sections); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// versionSections writes into enc how many sections there are, then each without its cards
+// and how many repositories' cards it holds, then each of those.
+func versionSections(enc *json.Encoder, sections []Section) error {
+	if err := enc.Encode(len(sections)); err != nil {
+		return err
+	}
+
+	for _, s := range sections {
+		repos := s.Repos
+		s.Cards, s.Repos = nil, nil
+
+		if err := enc.Encode([]any{&s, len(repos)}); err != nil {
+			return err
+		}
+
+		for i := range repos {
+			if err := enc.Encode(&repos[i]); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// expiresAt is the next moment after now at which a view built at now from triage would show
+// something else on its own: the first snooze to end, and the first row of the cards by fix
+// (byFix) or fix unit (units) waiting for GitHub to say it is still waiting (WaitingFor
+// after its merge); zero when neither comes.
+func expiresAt(byFix [3][]Card, units [3]map[string][]*placedUnit, triage map[triageKey]triageRow, now time.Time) time.Time {
 	out := time.Time{}
 
 	for _, t := range triage {
@@ -624,9 +815,30 @@ func expiresAt(v View, triage map[triageKey]triageRow, now time.Time) time.Time 
 		}
 	}
 
-	for _, cards := range [][]Card{v.Open, v.Snoozed, v.Dismissed} {
+	for _, cards := range byFix {
 		for _, c := range cards {
 			out = sooner(out, stillWaitingAt(c.Rows, now), now)
+		}
+	}
+
+	for _, byRepo := range units {
+		out = sooner(out, unitsWaitingAt(byRepo, now), now)
+	}
+
+	return out
+}
+
+// unitsWaitingAt is the first moment after now at which one of units, one place's by
+// repository, waiting for GitHub, says it is still waiting (WaitingFor after its merge),
+// zero for none.
+func unitsWaitingAt(units map[string][]*placedUnit, now time.Time) time.Time {
+	out := time.Time{}
+
+	for _, list := range units {
+		for _, u := range list {
+			if merged, ok := contextWaiting(u.context); ok {
+				out = sooner(out, merged.Add(WaitingFor), now)
+			}
 		}
 	}
 
@@ -747,16 +959,17 @@ type chipsBuild struct {
 }
 
 // relatedSource is what the chips are built from, as read, before any of it is decoded:
-// baseSource, the alerts closed and the fixes resolved within JustFixed of now, the moment
-// they were read at, and the key of all of it but the moment, which the two reads of it
-// hold.
+// baseSource, the alerts closed and the fixes resolved within JustFixed of now, with the
+// claims of the batches among them, the moment they were read at, and the key of all of it
+// but the moment, which the two reads of it hold.
 type relatedSource struct {
 	baseSource
 
-	justClosed []queries.ListClosedAlertsSinceRow
-	resolved   []queries.SecurityFix
-	now        time.Time
-	key        string
+	justClosed     []queries.ListClosedAlertsSinceRow
+	resolved       []queries.SecurityFix
+	resolvedClaims []queries.SecurityFixClaim
+	now            time.Time
+	key            string
 }
 
 // readRelatedSource reads, with cfg the settings as read, at now, what the chips are
@@ -778,10 +991,17 @@ func (s *Service) readRelatedSource(ctx context.Context, cfg securityprefs.Confi
 		return nil, fmt.Errorf("read the fixes resolved: %w", err)
 	}
 
+	if anyBatch(r.resolved) {
+		if r.resolvedClaims, err = s.q.ListClaimsResolvedSince(ctx, &since); err != nil {
+			return nil, fmt.Errorf("read the alerts the fixes resolved claimed: %w", err)
+		}
+	}
+
 	k := newKeyHash()
 	r.write(k)
 	k.closedRows(r.justClosed)
 	k.fixRows("resolved", r.resolved)
+	k.claimRows("resolved claims", r.resolvedClaims)
 	r.key = k.sum()
 
 	return r, nil

@@ -2,6 +2,8 @@
 // read and decided about. Go decides everything here (each row's state and context, each
 // card's counts, the order and the sections); these only word it, and decide nothing.
 
+import { createContext } from 'react'
+
 import type {
   SecurityAlert,
   SecurityAlertKind,
@@ -24,12 +26,28 @@ import type {
 } from '../platform'
 import { counted, formatCount, joinList } from './format'
 import type { Edge, Story } from './nextStep'
+import type { QuerySpec } from './query'
 import { formatFull } from './time'
 import type { Tone } from './tone'
 import type { Safety } from './worktrees'
 
 // SecurityTab is one of the tab's lists.
 export type SecurityTab = 'open' | 'snoozed' | 'dismissed'
+
+// securitySpec is what the tab's filter understands (lib/securityFilter, which loads apart
+// from the first paint): the kind of alert, its severity, its dependency's scope, the
+// repository, the package (or the rule), the row's state, and is: secret, todo, or dev. A
+// card can be several of is:'s at once, so repeats must all match.
+export const securitySpec: QuerySpec = {
+  keys: ['kind', 'severity', 'scope', 'repo', 'package', 'state', 'is'],
+  multi: ['is'],
+}
+
+// SecurityFilterText is the tab's filter as typed, which App provides: the posture strip reads
+// which of its tiles and switches are on from it, so a click shows at once, while the list
+// and the counts follow the page's deferred query. null where nothing provides it, as in a
+// test of the tab alone, which then reads the query the tab draws with.
+export const SecurityFilterText = createContext<string | null>(null)
 
 // securityTabs are the lists, in the order the tab offers them, each with its label.
 export const securityTabs: readonly { id: SecurityTab; label: string }[] = [
@@ -67,6 +85,17 @@ export const kindLabels: Readonly<Record<SecurityAlertKind, string>> = {
   dependabot: 'Dependabot',
   'code-scanning': 'Code scanning',
   'secret-scanning': 'Secret scanning',
+}
+
+// SecurityPackage is a Dependabot card's package: its bump and its advisories.
+export type SecurityPackage = NonNullable<SecurityCard['package']>
+
+// SecurityAdvisory is one advisory of a package card.
+export type SecurityAdvisory = SecurityPackage['advisories'][number]
+
+// advisoryOf is the advisory ghsa of card's package, undefined for none.
+export function advisoryOf(card: SecurityCard, ghsa: string): SecurityAdvisory | undefined {
+  return card.package?.advisories.find((a) => a.ghsa === ghsa)
 }
 
 // listLabels name each of the sweep's lists, in a sentence.
@@ -319,11 +348,11 @@ export function repoTriageName(repo: string, open: number): string {
   return open > 0 ? `${counted(open, 'alert', 'alerts')} on ${repo}` : repo
 }
 
-// whatFixes says, in a few words, what fixes a card: the advisory's package, the tool and
-// rule, or the secret's type.
+// whatFixes says, in a few words, what fixes a card: the package, the tool and rule, or the
+// secret's type.
 export function whatFixes(card: SecurityCard): string {
-  if (card.advisory !== null) {
-    return card.advisory.package || card.group
+  if (card.package !== null) {
+    return card.package.name || card.group
   }
 
   if (card.rule !== null) {
@@ -331,96 +360,6 @@ export function whatFixes(card: SecurityCard): string {
   }
 
   return card.secret?.typeName || card.secret?.type || card.title
-}
-
-// cardLine is a card's one line, which never says again what its chips say (the kind, the
-// severity, development only, the GHSA or rule ID, a rule's tool): what fixes it, for an
-// advisory its package and the version that fixes it ("golang.org/x/net · fixed in 0.31.0"),
-// for a rule, on a card of one repository, the file and line it is at, and for a secret
-// where it is; then, on a card of more than one repository, each state counted
-// ("6 repositories: 3 fixing, 1 PR open, 2 to do"). A card of one repository never names
-// it: its row does.
-export function cardLine(card: SecurityCard, except?: SecurityRowState): string {
-  const states = statesLine(card, except)
-  const repos = counted(card.repos, 'repository', 'repositories')
-  const counts = card.rows.length > 1 ? (states === '' ? repos : `${repos}: ${states}`) : ''
-
-  return [...cardWhat(card), counts].filter((p) => p !== '').join(' · ')
-}
-
-// ShieldWords are what a card's 🛡 chip says, the inbox chip's words for its kind and its
-// severity: what it is, its accessible name, its tooltip, and the page a click opens.
-export interface ShieldWords {
-  words: string
-  label: string
-  title: string
-  url: string
-}
-
-// shieldWords are a card's 🛡 chip, as a related pull request's chip says its card
-// (card/SecurityChip's chipWords), with its severity always: "GHSA-2c6m-9xrv-q8fj · high"
-// for an advisory, whose click opens the advisory's page; "CodeQL go/clear-text-logging ·
-// medium" for a rule, its first alert's page, where GitHub shows the rule's help; and
-// "Leaked secret · critical", the alert's page.
-export function shieldWords(card: SecurityCard): ShieldWords {
-  const first = card.rows[0]?.alerts[0]
-  const severity = severityLabels[card.severity].toLowerCase()
-  const alertURL = first?.url ?? ''
-
-  switch (card.kind) {
-    case 'dependabot': {
-      const ghsa = card.advisory?.ghsa || card.group
-      const url = card.advisory?.url || alertURL
-
-      return {
-        words: `${ghsa} · ${severity}`,
-        label: `Dependabot alert ${ghsa}, ${severity}`,
-        title: `${card.advisory?.summary || card.title}\nClick to open the advisory on GitHub`,
-        url,
-      }
-    }
-    case 'code-scanning': {
-      const rule = card.rule === null ? card.group : [card.rule.tool, card.rule.id].filter((p) => p !== '').join(' ')
-
-      return {
-        words: `${rule} · ${severity}`,
-        label: `Code scanning alert ${rule}, ${severity}`,
-        title: `${card.rule?.name || card.title}\nClick to open the alert, with the rule’s help, on GitHub`,
-        url: alertURL,
-      }
-    }
-    case 'secret-scanning':
-      return {
-        words: `Leaked secret · ${severity}`,
-        label: `Secret scanning alert, ${severity}`,
-        title: `${card.title}\nClick to open the alert on GitHub`,
-        url: alertURL,
-      }
-  }
-}
-
-// cardWhat is what fixes a card, in a few words each, as its line says it: its group when
-// its kind's part is missing.
-function cardWhat(card: SecurityCard): string[] {
-  const first = card.rows[0]?.alerts[0]
-
-  switch (card.kind) {
-    case 'dependabot': {
-      if (card.advisory === null) {
-        return [card.group]
-      }
-
-      const patched = card.advisory.patchedVersion
-
-      return [card.advisory.package || card.group, patched === '' ? 'no fixed version yet' : `fixed in ${patched}`]
-    }
-    case 'code-scanning':
-      // Its chip says the tool and the rule: a card of one repository says where the
-      // alert is instead, and one of many counts them (cardLine).
-      return card.rows.length === 1 && first !== undefined ? [alertWhere(first)] : []
-    case 'secret-scanning':
-      return [first === undefined ? '' : alertWhere(first)]
-  }
 }
 
 // TrackLook is how a step of a card's track is drawn, each exactly as the inbox card's
@@ -728,7 +667,12 @@ export function contextLine(
 
   switch (ctx.state) {
     case 'fixing':
-      return { text: 'An agent session is running', detail: number === '' ? '' : `${number} open` }
+      // A batch's claim reads Fixing whatever its session is doing: idle, ended, or none
+      // followed, it is the batch's still.
+      return {
+        text: ctx.session?.active === true ? 'An agent session is running' : 'In its batch’s session',
+        detail: number === '' ? '' : `${number} open`,
+      }
     case 'session':
       return { text: number, detail: '' }
     case 'routine':
@@ -947,7 +891,7 @@ export function noAlertTitle(blast: SecurityBlast): string {
   }
 }
 
-// cardBlastLines say what a Go advisory's card learned of the clones with no alert of it:
+// cardBlastLines say what a Go package's card learned of the clones with no alert of it:
 // how many were checked, and those left out, the repositories with no clone, the archived
 // ones, those whose clone or Dependabot read couldn't be read whole, a range that can't be
 // read, and an advisory whose list of ranges couldn't be, each a sentence; none when no
@@ -1016,11 +960,35 @@ export interface CardAt {
   key: string
 }
 
-// findCard finds the card with key in view, the open list first.
-export function findCard(view: SecurityView, key: string): CardAt | null {
-  for (const { id } of securityTabs) {
-    if (view[id].some((c) => c.key === key)) {
+// advisoryKey is the prefix of a Dependabot card's key from before a card was a package
+// (dependabot:GHSA-...), as a banner recorded then still names one.
+const advisoryKey = 'dependabot:GHSA-'
+
+// findCard finds the card with key in view, the list first names first (a repository's fix's
+// Also in looks in its own list), else the open list first, a card by fix or a repository's
+// (repo:...); for a Dependabot card's key from before a card was a package, one advisory's
+// (dependabot:GHSA-...), the card of the package that holds that advisory now, so a banner
+// delivered then still opens it.
+export function findCard(view: SecurityView, key: string, first?: SecurityTab): CardAt | null {
+  const tabs = [...securityTabs].sort((a, b) => Number(b.id === first) - Number(a.id === first))
+
+  for (const { id } of tabs) {
+    if (view[id].some((c) => c.key === key) || view.shown[id].some((s) => s.repos.some((r) => r.key === key))) {
       return { tab: id, key }
+    }
+  }
+
+  if (!key.startsWith(advisoryKey)) {
+    return null
+  }
+
+  const ghsa = key.slice('dependabot:'.length)
+
+  for (const { id } of tabs) {
+    const card = view[id].find((c) => advisoryOf(c, ghsa) !== undefined)
+
+    if (card !== undefined) {
+      return { tab: id, key: card.key }
     }
   }
 
@@ -1028,7 +996,7 @@ export function findCard(view: SecurityView, key: string): CardAt | null {
 }
 
 // findCardByURL finds the card a page on GitHub belongs to, as a banner names one: an
-// alert's page, or an advisory's; the open list first.
+// alert's page, or one of its package's advisories'; the open list first.
 export function findCardByURL(view: SecurityView, url: string): CardAt | null {
   if (url === '') {
     return null
@@ -1036,7 +1004,9 @@ export function findCardByURL(view: SecurityView, url: string): CardAt | null {
 
   for (const { id } of securityTabs) {
     const card = view[id].find(
-      (c) => c.advisory?.url === url || c.rows.some((r) => r.alerts.some((a) => a.url === url)),
+      (c) =>
+        (c.package?.advisories.some((a) => a.url === url) ?? false) ||
+        c.rows.some((r) => r.alerts.some((a) => a.url === url)),
     )
 
     if (card !== undefined) {

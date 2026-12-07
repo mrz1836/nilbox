@@ -152,6 +152,11 @@ type EnsureRequest struct {
 	// request already took. Pushed under its own branch's name, it is related to its pull
 	// request by that branch (branchlink.go).
 	Task string
+
+	// Taken are names a task's worktree may not take beyond those the clone shows taken,
+	// as the caller knows them: the tasks the Security tab recorded a fix under, whose
+	// branches may be gone from the clone while their fixes are still followed by them.
+	Taken []string
 }
 
 // Ensured is an item's worktree, as Ensure found or made it, or Plan says it would.

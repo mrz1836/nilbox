@@ -576,7 +576,7 @@ and show `gh auth refresh -s <scope>`.
   newest first: a merge carries no ETag, so the next read of the types is never conditional, and
   fails as soon as one read does.
   The Security tab's sweep reads them once a day, and on Check now, where secret scanning is on
-  ([internal/secalerts](secalerts/README.md#generic-secrets)). `githubtest.GenericSecretScanningAnswer`
+  ([internal/secalerts](secalerts/sweep.md#generic-secrets)). `githubtest.GenericSecretScanningAnswer`
   holds the secret too, and a test checks that no part of it survives the read, merged or not.
 
 The fixtures of all three are in `internal/github/githubtest` (`security.go`, where one repository

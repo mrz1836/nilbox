@@ -134,7 +134,8 @@ func TestTheSamplesGoInBeforeTheSwitchAndTheSetupFinishes(t *testing.T) {
 	var logs testutil.Logs
 
 	l := sandboxLaunch(t, &logs)
-	require.NoError(t, devtools.WriteSampleSizes(l.paths.Root, devtools.SampleSizes{Inbox: 10, Alerts: 40}))
+	alerts := devtools.CuratedSampleAlerts + 24
+	require.NoError(t, devtools.WriteSampleSizes(l.paths.Root, devtools.SampleSizes{Inbox: 10, Alerts: alerts}))
 
 	for _, start := range []string{"first", "again"} {
 		k, c, stop := sampleCore(t, l)
@@ -146,7 +147,7 @@ func TestTheSamplesGoInBeforeTheSwitchAndTheSetupFinishes(t *testing.T) {
 
 		status, err := c.Security.Status(t.Context())
 		require.NoError(t, err)
-		assert.Equal(t, 40, status.Open, "%s start: the samples, read with the switch on", start)
+		assert.Equal(t, alerts, status.Open, "%s start: the samples, read with the switch on", start)
 
 		view, err := c.Security.Cards(t.Context())
 		require.NoError(t, err)

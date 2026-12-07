@@ -43,7 +43,7 @@ import {
   githubNotificationSuggestions,
   notificationSpec,
 } from './lib/notificationFilter'
-import { toggleFilter } from './lib/query'
+import { addFilterValue, filterValues, fold, removeFilterValue, toggleFilter, type QuerySpec } from './lib/query'
 import {
   bannerEntry,
   bannerOpens,
@@ -57,8 +57,7 @@ import {
   type NotificationLists,
 } from './lib/notifications'
 import type { ReleaseRequest } from './lib/release'
-import { findCard, findCardByURL, listOf, sectionsOf, type SecurityTab } from './lib/security'
-import { filterSecurity, securitySpec, securitySuggestions } from './lib/securityFilter'
+import { findCard, findCardByURL, SecurityFilterText, securitySpec, type SecurityTab } from './lib/security'
 import { useSecurity, useSecurityChips } from './lib/useSecurity'
 import { useFixes } from './lib/useFixes'
 import type { RunRequest } from './lib/scriptRuns'
@@ -104,10 +103,11 @@ import {
   getAppInfo,
   getScriptRun,
   getSettings,
-  securityCards,
   lastWorktreeSweep,
   openExternal,
+  securityCards,
   setNotificationsTab,
+  setSecurityLens,
   setIgnoredWorkflows,
   setProjectsTipDismissed,
   setReviewTab,
@@ -125,7 +125,6 @@ import {
   type AppNotification,
   type AutopilotTarget,
   type GitHubBulkDone,
-  type SecurityCard,
   type SecurityChipInfo,
   type SecurityPull,
   type SecurityView,
@@ -157,9 +156,6 @@ const SecurityView = lazy(() => import('./components/security/SecurityView'))
 // the same array.
 const noAgentSessions: readonly AgentSession[] = []
 
-// noSecurityCards is the Security tab's list before it is read, shared so it stays the
-// same array.
-const noSecurityCards: readonly SecurityCard[] = []
 // The first-run setup loads only when it shows, so a window opening on the inbox never
 // pays for it.
 const SetupView = lazy(() => import('./components/setup/SetupView'))
@@ -172,20 +168,21 @@ const CardGuideDialog = lazy(() =>
 // toolbar counts its matches only on the Settings page, which loads it with its own code
 // on its first visit, so the inbox's first paint never pays for it.
 const loadSettingsIndex = () => import('./lib/settingsIndex')
+// The Security tab's filter, which the toolbar counts and suggests with in either lens, loads
+// on its own the same way: the tab imports it with its own code.
+const loadSecurityFilter = () => import('./lib/securityFilter')
 
-type SettingsIndex = Awaited<ReturnType<typeof loadSettingsIndex>>
-
-// useSettingsIndex is the settings' index, null until it has loaded, which the window
-// starts once it has painted, long before the Settings page can show. A load that fails
-// leaves the toolbar without a count; the page imports the index itself.
-function useSettingsIndex(): SettingsIndex | null {
-  const [index, setIndex] = useState<SettingsIndex | null>(null)
+// useLoaded is what load loads, null until it has, which the window starts once it has
+// painted, long before the page that needs it can show. A load that fails leaves the
+// toolbar without a count or suggestions; the page imports the module itself.
+function useLoaded<T>(load: () => Promise<T>): T | null {
+  const [loaded, setLoaded] = useState<T | null>(null)
 
   useEffect(() => {
-    loadSettingsIndex().then(setIndex, () => undefined)
-  }, [])
+    load().then(setLoaded, () => undefined)
+  }, [load])
 
-  return index
+  return loaded
 }
 
 // SetupCover stands over the window while the setup's code loads, opaque, so the inbox
@@ -543,6 +540,7 @@ type NavAction =
   | { type: 'reveal' }
   | { type: 'search'; view: SearchView; query: string }
   | { type: 'filterBy'; view: 'inbox' | 'security'; key: string; value: string }
+  | { type: 'setFilter'; view: 'inbox' | 'security'; key: string; value: string; negated: boolean }
   | { type: 'notifications'; tab: NotificationsTab }
   | { type: 'notificationLists'; lists: NotificationLists }
 
@@ -579,10 +577,15 @@ function search(nav: Nav, view: SearchView, query: string): Nav {
 // they are open already; closeSettings goes back; cleanups opens the Worktrees view at
 // its recently cleaned-up list; reveal opens the inbox unfiltered, so the item asked for
 // is surely in it; search sets a page's query; filterBy adds a filter to the inbox's or
-// the Security tab's query, or takes it away; notifications opens the Notifications page on a tab, as View
+// the Security tab's query, or takes it away; setFilter adds one value to a key's filters
+// there (excluding ones with negated), or takes it out where the query has it, as the
+// Security tab's tiles and switches do; notifications opens the Notifications page on a tab, as View
 // all does and as choosing a tab there does; and notificationLists sets its tabs' Show and
-// Type.
+// Type. filterBy and setFilter edit the query as typed, never the page's deferred one, so no
+// keystroke is lost.
 function navigate(nav: Nav, action: NavAction): Nav {
+  const specOf = (view: 'inbox' | 'security'): QuerySpec => (view === 'inbox' ? inboxSpec : securitySpec)
+
   switch (action.type) {
     case 'show':
       return visit(nav, action.view, { historyFocus: false })
@@ -606,13 +609,17 @@ function navigate(nav: Nav, action: NavAction): Nav {
       return search(
         nav,
         action.view,
-        toggleFilter(
-          nav.queries[action.view],
-          action.key,
-          action.value,
-          action.view === 'inbox' ? inboxSpec : securitySpec,
-        ),
+        toggleFilter(nav.queries[action.view], action.key, action.value, specOf(action.view)),
       )
+    case 'setFilter': {
+      const { view, key, value, negated } = action
+      const src = nav.queries[view]
+      const write = filterValues(src, key, specOf(view), negated).includes(fold(value))
+        ? removeFilterValue
+        : addFilterValue
+
+      return search(nav, view, write(src, key, value, specOf(view), negated))
+    }
     case 'notifications':
       return visit(nav, 'notifications', { notificationsTab: action.tab, historyFocus: false })
     case 'notificationLists':
@@ -703,6 +710,16 @@ export function App() {
   const chips = useAutopilotChips(inboxIds)
   const upcoming = useAutopilotUpcoming(inboxIds)
   const [nav, go] = useReducer(navigate, startNav)
+  // A visit to a lens the Security tab doesn't keep, for a card asked for from outside it,
+  // lasts while the tab shows: leaving it goes back to the lens kept, which it opens in next.
+  const securityShows = nav.view === 'security'
+  const endSecurityVisit = security.endVisit
+
+  useEffect(() => {
+    if (!securityShows) {
+      endSecurityVisit()
+    }
+  }, [securityShows, endSecurityVisit])
   // notificationsTab is the Notifications page's tab: the one chosen this run, or else the
   // one the settings remember.
   const notificationsTab = nav.notificationsTab ?? config.settings?.notificationsTab ?? 'app'
@@ -751,7 +768,8 @@ export function App() {
   const worktreesQuery = useQueryOf(nav.queries.worktrees)
   const notificationsQuery = useQueryOf(nav.queries.notifications)
   const settingsQuery = useQueryOf(nav.queries.settings)
-  const settingsIndex = useSettingsIndex()
+  const settingsIndex = useLoaded(loadSettingsIndex)
+  const securityFilter = useLoaded(loadSecurityFilter)
   // onFilterBy is made once, so the inbox's cards, which take it, keep their identity.
   const [onFilterBy] = useState(() => (key: string, value: string) => {
     go({ type: 'filterBy', view: 'inbox', key, value })
@@ -759,6 +777,11 @@ export function App() {
   // onSecurityFilterBy is the Security tab's, which a row's repository adds to its query.
   const [onSecurityFilterBy] = useState(() => (key: string, value: string) => {
     go({ type: 'filterBy', view: 'security', key, value })
+  })
+  // onSecuritySetFilter is the Security tab's tiles' and switches', each toggling one value of
+  // its query as typed.
+  const [onSecuritySetFilter] = useState(() => (key: string, value: string, negated = false) => {
+    go({ type: 'setFilter', view: 'security', key, value, negated })
   })
   // searchRef is the toolbar's field, which ⌘F focuses.
   const searchRef = useRef<HTMLInputElement>(null)
@@ -847,24 +870,25 @@ export function App() {
   // before the tab was turned off, and otherwise a toast says where to turn it on. Asked
   // before the settings or the tab's cards have loaded, as a banner clicked as the app
   // opens is, it reads them first, so it never says the tab is off before it knows, and
-  // finds the card in the cards as they are.
-  const openSecurity = (key: string, url: string) => {
+  // finds the card in the cards as they are. One asked for from the tab's own list (from,
+  // Also in) is looked for in that list first.
+  const openSecurity = (key: string, url: string, from?: SecurityTab) => {
     if (config.settings === null) {
       void attempt(getSettings()).then((read) => {
         if (read.ok) {
-          openSecurityIn(read.data.security.enabled, key, url)
+          openSecurityIn(read.data.security.enabled, key, url, from)
         }
       })
 
       return
     }
 
-    openSecurityIn(securityOn, key, url)
+    openSecurityIn(securityOn, key, url, from)
   }
 
   // openSecurityIn is openSecurity once whether the tab is on is known: on, it reads the
   // tab's cards first while none have loaded.
-  const openSecurityIn = (on: boolean, key: string, url: string) => {
+  const openSecurityIn = (on: boolean, key: string, url: string, from?: SecurityTab) => {
     if (!on) {
       if (url !== '') {
         openExternal(url)
@@ -876,7 +900,7 @@ export function App() {
     }
 
     if (security.view !== null) {
-      showSecurityCard(security.view, key, url)
+      showSecurityCard(security.view, key, url, from)
 
       return
     }
@@ -884,19 +908,52 @@ export function App() {
     void attempt(securityCards()).then((read) => {
       if (read.ok && read.data.enabled) {
         security.setView(read.data)
-        showSecurityCard(read.data, key, url)
+        showSecurityCard(read.data, key, url, from)
       } else {
-        showSecurityCard(null, key, url)
+        showSecurityCard(null, key, url, from)
       }
     })
   }
 
   // showSecurityCard opens the Security tab at the card key or url names in shown, its
-  // cards, or at the tab alone when neither names one, or shown couldn't be read.
-  const showSecurityCard = (shown: SecurityView | null, key: string, url: string) => {
+  // cards, or at the tab alone when neither names one, or shown couldn't be read. A card of
+  // the other lens (a repository's, repo:..., or one by fix, as every link elsewhere names)
+  // shows in its own lens (switched), found in the view in it, in the list from first: one
+  // asked for from outside the tab for this visit alone (security.visit), never changing the
+  // lens kept; one asked for from the tab's own list (Also in) as the user's choice, which Go
+  // keeps.
+  const showSecurityCard = (
+    shown: SecurityView | null,
+    key: string,
+    url: string,
+    from?: SecurityTab,
+    switched = false,
+  ) => {
     const named = key !== '' || url !== ''
+    const lens = key.startsWith('repo:') ? 'repo' : 'fix'
+
+    if (!switched && shown !== null && named && shown.lens !== lens) {
+      const again = (view: SecurityView | null) => {
+        showSecurityCard(view, key, url, from, true)
+      }
+
+      if (from === undefined) {
+        void security.visit(lens).then(again)
+      } else {
+        void attempt(setSecurityLens(lens)).then((read) => {
+          if (read.ok) {
+            security.setView(read.data, true)
+          }
+
+          again(read.ok ? read.data : null)
+        })
+      }
+
+      return
+    }
+
     const at =
-      shown === null || !named ? null : ((key === '' ? null : findCard(shown, key)) ?? findCardByURL(shown, url))
+      shown === null || !named ? null : ((key === '' ? null : findCard(shown, key, from)) ?? findCardByURL(shown, url))
 
     if (shown !== null && named && at === null) {
       if (url !== '') {
@@ -1462,17 +1519,19 @@ export function App() {
   const wtRepos = sweeps.snapshot?.repos ?? []
   const wtOptions = { agentName: (id: AgentID) => agentName(config.agents, id) }
 
-  // securityMatches is how many cards of the Security tab's list the toolbar's filter
-  // keeps, and securitySuggest what it suggests, worked out here, where they are kept until
-  // the view, its list, or the query changes: a filter of hundreds of cards, not one for
-  // every render of the window.
+  // securityMatches is how many cards of the Security tab's list the toolbar's filter keeps
+  // in the lens it shows, and securitySuggest what it suggests, worked out here, where they
+  // are kept until the view, its list, or the query changes: a filter of hundreds of cards,
+  // not one for every render of the window.
   const securityShown = security.view
   const securityMatches =
-    securityShown === null
+    securityShown === null || securityFilter === null
       ? null
-      : (filterSecurity(sectionsOf(securityShown, securityTab), securityQuery)?.matches ?? null)
-  const securityList = securityShown === null ? noSecurityCards : listOf(securityShown, securityTab)
-  const securitySuggest = (src: string, caret: number) => securitySuggestions(securityList, src, caret)
+      : (securityFilter.filterView(securityShown, securityTab, securityQuery)?.matches ?? null)
+  const securitySuggest =
+    securityShown === null || securityFilter === null
+      ? undefined
+      : (src: string, caret: number) => securityFilter.suggestView(securityShown, securityTab, src, caret)
 
   // searchFor is the toolbar's field on a page that has one: its query, what it counts,
   // and what it suggests.
@@ -1731,32 +1790,40 @@ export function App() {
                           {nav.visited.has('security') && securityOn && (
                             <Activity mode={mode('security')}>
                               <Suspense fallback={<PageLoading />}>
-                                <div className="h-full">
-                                  <SecurityView
-                                    security={security}
-                                    tab={securityTab}
-                                    onTab={setSecurityTab}
-                                    query={securityQuery}
-                                    onClearQuery={() => {
-                                      go({ type: 'search', view: 'security', query: '' })
-                                    }}
-                                    onFilterBy={onSecurityFilterBy}
-                                    onSnoozeSettings={openSnoozeSettings}
-                                    request={securityRequest}
-                                    agents={config.agents}
-                                    sessions={agentSessions.snapshot?.sessions ?? noAgentSessions}
-                                    prompts={config.prompts}
-                                    defaultPrompts={config.defaultPrompts}
-                                    repoRules={config.settings?.repoRules}
-                                    onSettingsSaved={setSettings}
-                                    onRepoRuleSettings={openRepoRuleSettings}
-                                    snoozeDays={config.settings?.snoozeDays ?? defaultSnoozeDays}
-                                    toastSeconds={toastSeconds}
-                                    cloneWhere={config.settings?.cloneRoot ?? ''}
-                                    onShowItem={showItem}
-                                    fixChecks={fixChecksFor}
-                                  />
-                                </div>
+                                {/* The filter as typed, which the posture strip shows its tiles on
+                                    by, while the tab draws the deferred query. */}
+                                <SecurityFilterText value={nav.queries.security}>
+                                  <div className="h-full">
+                                    <SecurityView
+                                      security={security}
+                                      tab={securityTab}
+                                      onTab={setSecurityTab}
+                                      query={securityQuery}
+                                      onClearQuery={() => {
+                                        go({ type: 'search', view: 'security', query: '' })
+                                      }}
+                                      onFilterBy={onSecurityFilterBy}
+                                      onSetFilter={onSecuritySetFilter}
+                                      onSnoozeSettings={openSnoozeSettings}
+                                      request={securityRequest}
+                                      onOpenCard={(key, tab) => {
+                                        opening.current(key, '', tab)
+                                      }}
+                                      agents={config.agents}
+                                      sessions={agentSessions.snapshot?.sessions ?? noAgentSessions}
+                                      prompts={config.prompts}
+                                      defaultPrompts={config.defaultPrompts}
+                                      repoRules={config.settings?.repoRules}
+                                      onSettingsSaved={setSettings}
+                                      onRepoRuleSettings={openRepoRuleSettings}
+                                      snoozeDays={config.settings?.snoozeDays ?? defaultSnoozeDays}
+                                      toastSeconds={toastSeconds}
+                                      cloneWhere={config.settings?.cloneRoot ?? ''}
+                                      onShowItem={showItem}
+                                      fixChecks={fixChecksFor}
+                                    />
+                                  </div>
+                                </SecurityFilterText>
                               </Suspense>
                             </Activity>
                           )}

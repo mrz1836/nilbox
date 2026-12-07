@@ -217,6 +217,28 @@ func TestAFixsTaskTakesTheNextNameItsSlugLeavesFree(t *testing.T) {
 	assert.LessOrEqual(t, len(taskName(fixTask, maxTaskNames)), maxTaskBase+3)
 }
 
+func TestATaskPassesOverTheNamesItsCallerSaysAreTaken(t *testing.T) {
+	t.Parallel()
+
+	const batchTask = "sec-example-api-20261121"
+
+	e := newEnv(t)
+	f := newRemoteFixture(t, e)
+	m, _ := e.maker(&fakeLaunches{})
+
+	req := f.task()
+	req.Task, req.Taken = batchTask, []string{batchTask, batchTask + "-2", "sec-other-20261121"}
+
+	plan, err := m.Plan(t.Context(), req)
+	require.NoError(t, err)
+	assert.Equal(t, batchTask+"-3", plan.Task, "nothing in the clone has the first two, but a fix was recorded under each")
+
+	made, err := m.Ensure(t.Context(), req)
+	require.NoError(t, err)
+	assert.Equal(t, batchTask+"-3", made.Task)
+	assert.Equal(t, "worktree-"+batchTask+"-3", made.Branch)
+}
+
 func TestConcurrentTasksEachGetAWorktreeOfTheirOwn(t *testing.T) {
 	t.Parallel()
 

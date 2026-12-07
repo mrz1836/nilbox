@@ -77,6 +77,41 @@ func TestWholeWordsNeverCutsTheMessage(t *testing.T) {
 	assert.Equal(t, sessions.Words{Text: "The start of it", Partial: true}, got, "partial only for the ledger's start")
 }
 
+// holdingWords answers every session's newest message holding a line with held, or err,
+// and its last with the fakeWords it embeds.
+type holdingWords struct {
+	fakeWords
+
+	held    string
+	heldErr error
+}
+
+func (h holdingWords) WordsHolding(context.Context, sessions.Record, string) (string, error) {
+	return h.held, h.heldErr
+}
+
+func TestWholeWordsHoldingReadsTheNewestMessageWithTheLine(t *testing.T) {
+	t.Parallel()
+
+	reader := holdingWords{fakeWords{text: "Running the tests."}, " <!-- list -->\n- [x] [U1] it ", nil}
+
+	got, err := sessions.WholeWordsHolding(t.Context(), wordsService(t, reader), "s1", "<!-- list -->")
+	require.NoError(t, err)
+	assert.Equal(t, sessions.Words{Text: "<!-- list -->\n- [x] [U1] it"}, got)
+
+	reader.heldErr = sessions.ErrNoWords
+	got, err = sessions.WholeWordsHolding(t.Context(), wordsService(t, reader), "s1", "<!-- list -->")
+	require.NoError(t, err)
+	assert.Equal(t, sessions.Words{Text: "Running the tests."}, got, "none holds it: the last message")
+
+	got, err = sessions.WholeWordsHolding(t.Context(), wordsService(t, fakeWords{text: "Done."}), "s1", "<!-- list -->")
+	require.NoError(t, err)
+	assert.Equal(t, sessions.Words{Text: "Done."}, got, "a reader that can't search: the last message")
+
+	assert.True(t, sessions.Holds("a\n  <!-- list -->  \nb", "<!-- list -->"))
+	assert.False(t, sessions.Holds("a <!-- list --> b", "<!-- list -->"), "alone on its line")
+}
+
 func TestLastWordsFallsBackToWhatTheLedgerKeeps(t *testing.T) {
 	t.Parallel()
 

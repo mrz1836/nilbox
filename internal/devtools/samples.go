@@ -3,6 +3,7 @@ package devtools
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -19,8 +20,9 @@ import (
 
 // The Security tab's sample alerts: a stand-in for everything the tab reads, so a build
 // from source shows every kind of card and every state a row can be in without a real
-// alert, and without a request to GitHub. Seven repositories, six of them cloned and one pinned
-// without a clone; Dependabot alerts from critical to low, on runtime and development
+// alert, and without a request to GitHub. Eight repositories, seven of them cloned and one pinned
+// without a clone, one of them acme-org/example-api, whose 112 alerts take more fixes than one
+// session should (exampleapi.go); Dependabot alerts from critical to low, on runtime and development
 // dependencies, Dependabot's pull requests open with their checks failing, passing, and
 // running, one that Dependabot couldn't update, one another pull request bumps, merges
 // waiting for GitHub, and a fix whose session is at work with its pull request open beside
@@ -74,6 +76,9 @@ const (
 	branchKey  = "worktree-sec-slack-token-sample"
 )
 
+// reviewRequired is GitHub's review decision on a pull request that waits for a review.
+const reviewRequired = "REVIEW_REQUIRED"
+
 // sampleSet is the samples as of now: what GitHub answers for each repository, and what
 // the app already knows of them (the fixes launched, the session running, and the inbox's
 // pull requests), the fixes' worktrees under dir.
@@ -97,6 +102,10 @@ type sampleSet struct {
 	goClones  []secalerts.GoClone
 	firstOnly map[string]bool
 	reads     *atomic.Int32
+
+	// history is the fleet's alerts closed over the last 30 days, played back into the
+	// samples' database as they go in (replayHistory); nil without a fleet.
+	history *sampleHistory
 }
 
 // sampleList is one repository's REST list: its alerts, or the error GitHub answers with.
@@ -125,6 +134,7 @@ func newSampleSet(now time.Time, dir string, size SampleSize) *sampleSet {
 	s.addRadius(web, api, tools, notes)
 	s.addCode(web, api, tools, notes)
 	s.addSecrets(web, api, tools, notes)
+	s.addExampleAPI()
 	s.addFixes(dir, web, api, tools)
 	s.addInbox(tools, notes)
 	s.addFleet(size, dir)
@@ -253,11 +263,20 @@ func (s *sampleSet) advisory(
 ) github.DependabotAlert {
 	return github.DependabotAlert{
 		Number: number, CreatedAt: s.ago(raised), URL: github.DependabotAlertURL(r, number),
-		GHSA: ghsa, CVEs: []string{"CVE-2026-" + strconv.Itoa(40000+number*7)}, Summary: summary, Severity: severity,
+		GHSA: ghsa, CVEs: []string{cveOf(ghsa)}, Summary: summary, Severity: severity,
 		AdvisoryURL: "https://github.com/advisories/" + ghsa, Package: pkg, Ecosystem: ecosystem,
 		VulnerableRange: vulnerable, PatchedVersion: patched, ManifestPath: "go.mod", Requirements: requires,
 		Scope: "RUNTIME",
 	}
+}
+
+// cveOf is the CVE ID of the advisory ghsa, worked out from its GHSA ID alone, so every
+// alert of one advisory names the same CVE: a seven-digit number from a hash of the ID.
+func cveOf(ghsa string) string {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(ghsa))
+
+	return "CVE-2026-" + strconv.FormatUint(1_000_000+h.Sum64()%9_000_000, 10)
 }
 
 // listDependabot has r's Dependabot read list alerts.
@@ -361,7 +380,7 @@ func (s *sampleSet) addFixes(dir string, web, api, tools repo.Name) {
 	}
 
 	s.fixPulls[web.Key()] = map[string]github.AlertPull{branchXSS: {
-		Number: 123, State: github.StateOpen, HeadRef: branchXSS, Checks: "SUCCESS", Review: "REVIEW_REQUIRED",
+		Number: 123, State: github.StateOpen, HeadRef: branchXSS, Checks: "SUCCESS", Review: reviewRequired,
 	}}
 	s.fixPulls[tools.Key()] = map[string]github.AlertPull{branchPath: {
 		Number: 31, State: github.StateMerged, MergedAt: s.ago(40 * time.Minute), HeadRef: branchPath,
@@ -370,7 +389,7 @@ func (s *sampleSet) addFixes(dir string, web, api, tools repo.Name) {
 		branchKey: {Number: 58, State: github.StateMerged, MergedAt: s.ago(2 * time.Hour), HeadRef: branchKey},
 
 		// The running fix opened its pull request already, its session still at work.
-		branchNet: {Number: 77, State: github.StateOpen, HeadRef: branchNet, Checks: "PENDING", Review: "REVIEW_REQUIRED"},
+		branchNet: {Number: 77, State: github.StateOpen, HeadRef: branchNet, Checks: "PENDING", Review: reviewRequired},
 	}
 
 	// The net fix's session is at work, so its row is Fixing with #77 beside it; the XSS fix's
@@ -399,7 +418,7 @@ func (s *sampleSet) addInbox(tools, notes repo.Name) {
 		{
 			Repo: tools, Number: 12, Title: "Bump golang.org/x/net from 0.30.0 to 0.33.0",
 			URL: "https://github.com/" + tools.String() + "/pull/12", Branch: "dependabot/go_modules/golang.org/x/net-0.33.0",
-			Checks: "FAILURE", Review: "REVIEW_REQUIRED",
+			Checks: "FAILURE", Review: reviewRequired,
 		},
 		{
 			Repo: notes, Number: 45, Title: "Bump golang.org/x/net from 0.30.0 to 0.31.0",
@@ -583,6 +602,12 @@ type sampleSessions struct {
 // Live returns the session running in the fix's task worktree.
 func (s sampleSessions) List(context.Context) ([]secalerts.AgentSession, error) {
 	return slices.Clone(s.set.sessions), nil
+}
+
+// Checklist returns nothing: a sample's session said nothing, and no batch's follower reads
+// one while samples stand in.
+func (s sampleSessions) Checklist(context.Context, string) (string, bool, error) {
+	return "", false, nil
 }
 
 // sampleItems is the samples' pull requests in the inbox (secalerts.Items).

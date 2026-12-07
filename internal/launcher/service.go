@@ -215,9 +215,18 @@ type Config struct {
 	// fixes. Optional: without it, every such launch is refused, as for an alert not open.
 	Alerts AlertReader
 
+	// Batches reads the open alerts a repository's launch with a batch prompt fixes, and the
+	// fix units they make there (batch.go). Optional: without it, every such launch is
+	// refused, as for an alert not open.
+	Batches BatchReader
+
 	// Fixes records each fix of a security alert that starts, for the Security tab's rows.
 	// Optional: without it, none is recorded.
 	Fixes FixRecorder
+
+	// FixTasks reads the tasks a repository's fixes were recorded under, which a fix's
+	// worktree never takes again. Optional: without it, only the clone says which are taken.
+	FixTasks FixTasks
 
 	// Passes records each fix pass that starts, a launch on a pull request whose prompt asks
 	// for a fix list, so the app follows it. Optional: without it, none is recorded.
@@ -433,7 +442,9 @@ type Service struct {
 	takeOvers TakeOvers
 	repoFacts RepoFacts
 	alerts    AlertReader
+	batches   BatchReader
 	fixes     FixRecorder
+	fixTasks  FixTasks
 	passes    PassRecorder
 	cloned    func(r repo.Name)
 	mayClone  func(ctx context.Context, r repo.Name) error
@@ -478,7 +489,9 @@ func NewService(cfg Config) *Service {
 		takeOvers: cfg.TakeOvers,
 		repoFacts: cfg.RepoFacts,
 		alerts:    cfg.Alerts,
+		batches:   cfg.Batches,
 		fixes:     cfg.Fixes,
+		fixTasks:  cfg.FixTasks,
 		passes:    cfg.Passes,
 		cloned:    cfg.Cloned,
 		mayClone:  cfg.MayClone,
@@ -687,6 +700,15 @@ type planned struct {
 	alert    *prompts.Alert
 	alertKey string
 
+	// batch is the batch a repository's launch with a batch prompt takes on, the fix units
+	// whose checklist fills the prompt in, which the fix is recorded with; nil for any other
+	// launch.
+	batch *PlannedBatch
+
+	// taken are the tasks a fix's worktree may not take, the repository's fixes' recorded
+	// tasks (FixTasks); none for any other launch.
+	taken []string
+
 	// tell reports a launch that asks a fix pass to tell the pull request's author on
 	// GitHub (tellAuthor).
 	tell bool
@@ -753,6 +775,7 @@ func (p planned) worktreeRequest() WorktreeRequest {
 	return WorktreeRequest{
 		Clone: p.clone.Dir, Remote: p.clone.Remote, Owner: p.row.Owner, Name: p.row.Name, Kind: p.row.Kind,
 		Number: p.row.Number, DefaultBranch: from, Base: p.row.BaseRef, Head: p.checkedHead(), Task: p.task,
+		Taken: p.taken,
 	}
 }
 

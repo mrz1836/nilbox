@@ -17,7 +17,7 @@ import {
   duplicatePrompt,
   exportPrompts,
   resetPrompt,
-  securityCards,
+  securityCardsIn,
   setDefaultPrompt,
   setReplyDefault,
   updatePrompt,
@@ -309,10 +309,11 @@ export function PromptsView({
       : (applicableItems[0]?.id ?? 0)
 
   // A prompt for security alerts previews with an open alert it covers, read from the
-  // Security tab while it is on, or a sample one.
+  // Security tab's cards by fix while it is on, whichever lens the tab keeps, which the read
+  // never changes (CardsIn), or a sample one.
   const forAlerts = !replyMode && draft.appliesTo === 'alert'
-  const security = useQuery(() => securityCards(), [], { enabled: forAlerts && securityOn })
-  const applicableAlerts = forAlerts && securityOn ? alertChoices(security.data ?? null, draft.alertKinds) : []
+  const security = useQuery(() => securityCardsIn('fix', ''), [], { enabled: forAlerts && securityOn })
+  const applicableAlerts = forAlerts && securityOn ? alertChoices(security.data?.view ?? null, draft.alertKinds) : []
   const previewAlert =
     pickedAlert !== null && (pickedAlert === '' || applicableAlerts.some((a) => a.key === pickedAlert))
       ? pickedAlert

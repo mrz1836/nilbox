@@ -158,9 +158,10 @@ func (s *SecuritySamples) takeOut(ctx context.Context) error {
 	return s.closeDB()
 }
 
-// putIn puts fresh samples in at size, in place of any in now, and sweeps them. The caller
-// holds s.mu. The new ones go into the file the last aren't in, which stay open until the
-// new ones stand in, every call under way on them ended.
+// putIn puts fresh samples in at size, in place of any in now, their history played back
+// into their database first, and sweeps them. The caller holds s.mu. The new ones go into
+// the file the last aren't in, which stay open until the new ones stand in, every call
+// under way on them ended.
 func (s *SecuritySamples) putIn(ctx context.Context, size SampleSize) (SamplesState, error) {
 	file := samplesFile
 	if s.file == samplesFile {
@@ -173,6 +174,10 @@ func (s *SecuritySamples) putIn(ctx context.Context, size SampleSize) (SamplesSt
 	}
 
 	set := newSampleSet(s.now(), s.dir, size)
+	if err = set.replayHistory(ctx, db); err != nil {
+		return s.state, errors.Join(err, closePool(db), s.removeFile(file))
+	}
+
 	src := &secalerts.Source{
 		Pool: db, GitHub: sampleGitHub{set: set}, Repos: sampleRepos{set: set}, Items: sampleItems{set: set},
 		Sessions: sampleSessions{set: set}, Manifests: sampleManifests{set: set}, Fixes: set.fixes,

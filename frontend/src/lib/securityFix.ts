@@ -18,12 +18,13 @@ import type {
 import { alertKindInfo, coversAlert } from './alertPrompts'
 import { counted, formatCount } from './format'
 import { agentName } from './launch'
-import { pullWords, repoName } from './security'
+import { pullWords, repoName, stateLabels } from './security'
+import { narrowPackage, sameVersion } from './securityPackage'
 
 // FixRow is one repository in the Fix dialog: its row on the card, the key its launch names
-// (its first alert's, the worst, or, for a row the clones alone raise, the row's own), that
-// alert (null for such a row), whether the user may tick it, whether it starts ticked, and,
-// for one that doesn't, why.
+// (fixTarget: an alert's, what its clone raises beside them, or, for a row the clones alone
+// raise, the row's own), the alert it is said by (null for such a row), whether the user may
+// tick it, whether it starts ticked, and, for one that doesn't, why.
 export interface FixRow {
   row: SecurityRow
   repo: string
@@ -100,11 +101,47 @@ export function fixable(row: SecurityRow): boolean {
   return heldReason(row) === ''
 }
 
-// fixRow is row as the Fix dialog lists it, its launch naming its first alert, or, for a
-// row the clones alone raise, the row itself; null for a row with neither.
-function fixRow(row: SecurityRow): FixRow | null {
-  const alert = row.alerts[0] ?? null
-  const key = alert?.key ?? row.blast?.key ?? ''
+// fixTarget is what a row's launch names, and the alert the dialog says it by: on a
+// package's row, the alert whose advisory's fixed version is the bump the row needs
+// (narrowPackage, the furthest fix, as Go works it out), so the prompt asks for the bump that
+// clears every advisory there a version fixes (a session that takes every alert of the row
+// is to come), the worst of those alike; or, when that bump is what the row's clone alone
+// raises beside its alerts (its raised), the raised advisory's own key, which bumps that far.
+// Where versions don't compare, the alert fixed in the highest that does, else the worst. A
+// row the clones alone raise names itself (its blast's key, its furthest fix's), and any
+// other row its first alert, the worst; '' and null for a row with none.
+function fixTarget(row: SecurityRow, pkg: SecurityCard['package']): { key: string; alert: SecurityAlert | null } {
+  const first = row.alerts[0] ?? null
+
+  if (first === null) {
+    return { key: row.blast?.key ?? '', alert: null }
+  }
+
+  const bump = narrowPackage(pkg, [row])
+
+  if (pkg === null || bump === null) {
+    return { key: first.key, alert: first }
+  }
+
+  const to = bump.to !== '' ? bump.to : (bump.atLeast[0] ?? '')
+  const fixedIn = (a: SecurityAlert) => pkg.advisories.find((adv) => adv.ghsa === a.ghsa)?.patchedVersion ?? ''
+  const reaching = row.alerts.find((a) => sameVersion(fixedIn(a), to))
+
+  if (reaching !== undefined) {
+    return { key: reaching.key, alert: reaching }
+  }
+
+  if (row.raised !== null && row.raised.requires.some((q) => sameVersion(q.patchedVersion, to))) {
+    return { key: row.raised.key, alert: first }
+  }
+
+  return { key: first.key, alert: first }
+}
+
+// fixRow is row as the Fix dialog lists it, its launch naming what fixTarget says, by pkg,
+// its card's package; null for a row with nothing to name.
+function fixRow(row: SecurityRow, pkg: SecurityCard['package']): FixRow | null {
+  const { key, alert } = fixTarget(row, pkg)
 
   if (key === '') {
     return null
@@ -128,8 +165,8 @@ function fixRow(row: SecurityRow): FixRow | null {
 // order, each ticked to start when it is to do or Dependabot couldn't, held with its reason
 // while an agent or a routine is on it, and left unticked with its reason, which the user
 // may change, when they set it aside or a fix of it is under way.
-export function fixRows(rows: readonly SecurityRow[], first: string): FixRow[] {
-  const out = rows.map(fixRow).filter((r): r is FixRow => r !== null)
+export function fixRows(rows: readonly SecurityRow[], first: string, pkg: SecurityCard['package'] = null): FixRow[] {
+  const out = rows.map((row) => fixRow(row, pkg)).filter((r): r is FixRow => r !== null)
   const lead = out.findIndex((r) => r.repo.toLowerCase() === first.toLowerCase())
   const led = out[lead]
 
@@ -164,19 +201,99 @@ export function fixCard(view: SecurityView, key: string): SecurityCard | null {
   return { ...base, rows }
 }
 
-// fixPrompts are the prompts the Fix dialog offers a card of kind: the prompts for security
-// alerts that cover it, never a reply nor a prompt for items or repositories (which
-// promptApplies alone would offer), the kind's default first, then the library's order.
+// fixPrompts are the prompts the Fix dialog offers a card of kind, never a reply, or a
+// prompt for items or repositories (which promptApplies alone would offer): first the batch
+// prompts that cover it (Prompt.batch), in the library's order, so each repository's launch
+// takes every alert of its row, its whole bump there, in one session (the batch path); then
+// the prompts that fix one alert at a time, the kind's default first. A leaked secret is
+// never batched: its card is offered the prompts for one alert alone.
 export function fixPrompts(
   library: readonly Prompt[],
   card: Pick<SecurityCard, 'kind'>,
   defaults: AlertDefaults,
 ): Prompt[] {
   const covering = library.filter((p) => coversAlert(p, card.kind))
+  const batches = card.kind === 'secret-scanning' ? [] : covering.filter((p) => p.batch)
+  const single = covering.filter((p) => !p.batch)
   const id = defaults[alertKindInfo[card.kind].field]
-  const preferred = covering.find((p) => p.id === id)
+  const preferred = single.find((p) => p.id === id)
 
-  return preferred === undefined ? covering : [preferred, ...covering.filter((p) => p !== preferred)]
+  return [...batches, ...(preferred === undefined ? single : [preferred, ...single.filter((p) => p !== preferred)])]
+}
+
+// batchable reports a row a batch prompt's launch may take, as Go's batch takes a unit
+// (toDo): to do, Dependabot couldn't, or a clone that may already be fixed. Anything else is
+// already under way, or set aside, which a batch leaves out; a prompt for one alert fixes
+// it again.
+export function batchable(row: Pick<SecurityRow, 'state'>): boolean {
+  return row.state === 'todo' || row.state === 'dependabot-failed' || row.state === 'maybe-fixed'
+}
+
+// batchHeld is why a row a batch can't take is held while the prompt chosen is a batch
+// prompt.
+export const batchHeld =
+  'A prompt for many alerts fixes only what’s still to do: choose one for a single alert to fix it again'
+
+// rowAlerts are the keys a batch of row names (RepoLaunchRequest.alerts) when Go names none
+// of its fix units: its alerts', and what its clone raises beside them (its raised), or,
+// for a row the clones alone raise, its own.
+function rowAlerts(row: Pick<SecurityRow, 'alerts' | 'raised' | 'blast'>): string[] {
+  const keys = row.alerts.map((a) => a.key)
+
+  if (row.raised !== null) {
+    keys.push(row.raised.key)
+  }
+
+  if (keys.length === 0 && row.blast !== null) {
+    keys.push(row.blast.key)
+  }
+
+  return keys
+}
+
+// RowBatch is what a batch prompt's launch of a row takes on: the keys it names
+// (RepoLaunchRequest.alerts), those of the row's fix units a batch may take, from which Go
+// takes each unit whole; and why it leaves out each of the others, in words.
+export interface RowBatch {
+  keys: string[]
+  leftOut: string[]
+}
+
+// rowBatch is what a batch of row, on card, takes on (RowBatch): each of its fix units
+// (Row.units) still to do, as Go's batch takes one, by its alerts' keys, or, for a unit the
+// clones alone raise, the row's own key for it; never a unit with no fix released, whose
+// advisories have no patched version, which Go would refuse the whole batch for ("No fix
+// released yet for lodash in tools/package.json"), nor one something already handles. A row
+// whose units Go doesn't name is taken whole (rowAlerts).
+export function rowBatch(row: SecurityRow, card: Pick<SecurityCard, 'title' | 'package'>): RowBatch {
+  if (row.units.length === 0) {
+    return { keys: rowAlerts(row), leftOut: [] }
+  }
+
+  const pkg = card.package
+  const patched = (ghsa: string) => pkg?.advisories.find((a) => a.ghsa === ghsa)?.patchedVersion ?? '?'
+  const name = pkg?.name || card.title
+  const out: RowBatch = { keys: [], leftOut: [] }
+
+  for (const unit of row.units) {
+    const alerts = row.alerts.filter((a) => unit.alerts.includes(a.number))
+    const blast = alerts.length === 0 ? (row.blast ?? row.raised) : null
+    const where = alerts[0]?.manifestPath || blast?.requires[0]?.manifestPath || ''
+    const label = where === '' ? name : `${name} in ${where}`
+    const ghsas = [...alerts.map((a) => a.ghsa), ...unit.clones]
+
+    if (unit.doneIn !== '' || !batchable(unit)) {
+      out.leftOut.push(`${label} is already under way (${stateLabels[unit.state]})`)
+    } else if (pkg !== null && ghsas.length > 0 && ghsas.every((g) => patched(g) === '')) {
+      out.leftOut.push(`No fix released yet for ${label}`)
+    } else if (alerts.length > 0) {
+      out.keys.push(...alerts.map((a) => a.key))
+    } else if (blast !== null) {
+      out.keys.push(blast.key)
+    }
+  }
+
+  return out
 }
 
 // fixName is the nickname of the prompt the Fix dialog opens a card of kind on, fixPrompts'

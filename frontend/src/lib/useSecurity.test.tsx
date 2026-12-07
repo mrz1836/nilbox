@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { SecurityStatus } from '../platform'
 import { deferred } from '../test/async'
-import { securityProgress, securityRelated, securityStatus, securityView } from '../test/fixtures'
+import { securityProgress, securityRelated, securityRepoView, securityStatus, securityView } from '../test/fixtures'
 import { platform, send } from '../test/platform'
 import { useSecurity, useSecurityChips } from './useSecurity'
 
@@ -46,6 +46,99 @@ describe('useSecurity', () => {
     })
     await waitFor(() => {
       expect(result.current.view?.badge).toBe(2)
+    })
+  })
+
+  it('keeps the view in the lens Go keeps, the repository lens by default, never asking for another', async () => {
+    platform.securityCards.mockResolvedValue(securityRepoView())
+
+    const { result } = renderHook(() => useSecurity(true))
+
+    await waitFor(() => {
+      expect(result.current.view?.lens).toBe('repo')
+    })
+    expect(result.current.view?.shown.open[0]?.repos.map((r) => r.key)).toEqual(['repo:acme-org/example-api'])
+
+    platform.securityCards.mockResolvedValue(securityView({ badge: 5 }))
+    send('security:updated', { open: 4, cards: 4, badge: 4, new: 0, closed: 0 })
+
+    await waitFor(() => {
+      expect(result.current.view?.lens, 'a lens chosen since, as Go reads it').toBe('fix')
+    })
+    expect(platform.setSecurityLens).not.toHaveBeenCalled()
+  })
+
+  it('shows a lens for a visit alone, reading in it until the visit ends, never keeping it', async () => {
+    platform.securityCards.mockResolvedValue(securityRepoView())
+
+    const { result } = renderHook(() => useSecurity(true))
+
+    await waitFor(() => {
+      expect(result.current.view?.lens).toBe('repo')
+    })
+
+    let shown: Awaited<ReturnType<typeof result.current.visit>> = null
+
+    await act(async () => {
+      shown = await result.current.visit('fix')
+    })
+
+    expect(shown).not.toBeNull()
+    expect(result.current.view?.lens).toBe('fix')
+    expect(platform.securityCardsIn).toHaveBeenCalledExactlyOnceWith('fix', '')
+
+    // An update reads in the visit's lens, only if it changed.
+    send('inbox:updated')
+    await waitFor(() => {
+      expect(platform.securityCardsIn).toHaveBeenLastCalledWith('fix', result.current.view?.version)
+    })
+
+    // A triage's answer, in the lens kept, is read again in the visit's.
+    const calls = platform.securityCardsIn.mock.calls.length
+
+    act(() => {
+      result.current.setView(securityRepoView([], { badge: 9 }))
+    })
+    await waitFor(() => {
+      expect(platform.securityCardsIn.mock.calls.length).toBeGreaterThan(calls)
+    })
+    expect(platform.securityCardsIn).toHaveBeenLastCalledWith('fix', '')
+    expect(result.current.view?.lens).toBe('fix')
+
+    // Ending it reads the lens kept again.
+    act(() => {
+      result.current.endVisit()
+    })
+    await waitFor(() => {
+      expect(result.current.view?.lens).toBe('repo')
+    })
+    expect(platform.setSecurityLens).not.toHaveBeenCalled()
+  })
+
+  it('ends a visit as a lens is chosen, taking the view chosen as it is', async () => {
+    platform.securityCards.mockResolvedValue(securityRepoView())
+
+    const { result } = renderHook(() => useSecurity(true))
+
+    await waitFor(() => {
+      expect(result.current.view?.lens).toBe('repo')
+    })
+    await act(async () => {
+      await result.current.visit('fix')
+    })
+
+    act(() => {
+      result.current.setView(securityRepoView([], { badge: 3 }), true)
+    })
+
+    expect(result.current.view?.badge).toBe(3)
+    expect(result.current.view?.lens).toBe('repo')
+
+    const reads = platform.securityCardsIfChanged.mock.calls.length
+
+    send('inbox:updated')
+    await waitFor(() => {
+      expect(platform.securityCardsIfChanged.mock.calls.length, 'the lens kept, read again').toBeGreaterThan(reads)
     })
   })
 
@@ -98,6 +191,83 @@ describe('useSecurity', () => {
       expect(result.current.view?.badge).toBe(5)
     })
     expect(platform.securityCardsIfChanged).toHaveBeenLastCalledWith(version)
+  })
+
+  it('reloads the status, and the cards only if they changed, as after Check now', async () => {
+    const { result } = renderHook(() => useSecurity(true))
+
+    await waitFor(() => {
+      expect(result.current.view?.badge).toBe(1)
+    })
+
+    const held = result.current.view
+    const version = held?.version ?? ''
+    const wholeReads = platform.securityCards.mock.calls.length
+    const statusReads = platform.securityStatus.mock.calls.length
+
+    platform.securityCardsIfChanged.mockResolvedValue({ version, view: null })
+    act(() => {
+      result.current.reload()
+    })
+
+    await waitFor(() => {
+      expect(platform.securityStatus).toHaveBeenCalledTimes(statusReads + 1)
+    })
+    expect(platform.securityCardsIfChanged).toHaveBeenCalledExactlyOnceWith(version)
+    expect(platform.securityCards, 'never the whole view, which runs to megabytes').toHaveBeenCalledTimes(wholeReads)
+    expect(result.current.view, 'nothing changed, so the view is the one it held').toBe(held)
+
+    const changed = securityView({ badge: 6, version: 'fedcba9876543210' })
+    platform.securityCardsIfChanged.mockResolvedValue({ version: changed.version, view: changed })
+    act(() => {
+      result.current.reload()
+    })
+
+    await waitFor(() => {
+      expect(result.current.view?.badge).toBe(6)
+    })
+    expect(platform.securityCards).toHaveBeenCalledTimes(wholeReads)
+  })
+
+  it('reloads from a render before the view changed asking about the view held now', async () => {
+    const { result } = renderHook(() => useSecurity(true))
+
+    await waitFor(() => {
+      expect(result.current.view?.badge).toBe(1)
+    })
+
+    // Check now keeps the state of the render it was clicked in, and its sweep's own update
+    // brings a new view before the call answers.
+    const clicked = result.current
+    const swept = securityView({ badge: 5, version: 'fedcba9876543210' })
+    platform.securityCardsIfChanged.mockResolvedValue({ version: swept.version, view: swept })
+    send('security:updated', { open: 5, cards: 5, badge: 5, new: 0, closed: 0 })
+
+    await waitFor(() => {
+      expect(result.current.view?.badge).toBe(5)
+    })
+
+    const shown = result.current.view
+    platform.securityCardsIfChanged.mockClear()
+    platform.securityCardsIfChanged.mockImplementation((version) =>
+      Promise.resolve(
+        version === swept.version
+          ? { version: swept.version, view: null }
+          : { version: swept.version, view: securityView({ badge: 5, version: swept.version }) },
+      ),
+    )
+
+    act(() => {
+      clicked.reload()
+    })
+
+    await waitFor(() => {
+      expect(platform.securityCardsIfChanged).toHaveBeenCalledExactlyOnceWith(swept.version)
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(result.current.view, 'the view held now, never sent again').toBe(shown)
   })
 
   it('shows no answer a later read, or a view given since, replaced', async () => {

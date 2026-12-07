@@ -9,7 +9,8 @@ import * as agent$0 from "../agent/models.js";
 import * as event$0 from "../event/models.js";
 
 /**
- * Advisory is a Dependabot card's advisory and the package it covers.
+ * Advisory is a Dependabot alert's advisory and the package it covers, as OpenAlert gives
+ * it.
  */
 export interface Advisory {
     "ghsa": string;
@@ -47,10 +48,11 @@ export interface Alert {
     "dismissedAt": string;
 
     /**
-     * A Dependabot alert's manifest, what it requires, whether that is a runtime or a
-     * development dependency, and what Dependabot did about it: its pull request, or why it
-     * couldn't open one.
+     * A Dependabot alert's advisory (its GHSA ID, one of its package card's advisories),
+     * its manifest, what it requires, whether that is a runtime or a development dependency,
+     * and what Dependabot did about it: its pull request, or why it couldn't open one.
      */
+    "ghsa": string;
     "manifestPath": string;
     "requirements": string;
     "scope": Scope;
@@ -78,16 +80,94 @@ export interface Alert {
 }
 
 /**
- * Blast is what a row the clones alone raised says, on a Go advisory's card, of a
- * repository with no open alert of it: its key, which a fix's launch names it by in place
- * of an alert's (dependabot:owner/name@GHSA-...), what was read of its clone (as in
- * "origin/main"), whether that is the commit GitHub has on the default branch (Current;
- * behind otherwise, or when either isn't known), whether Dependabot alerts are on there
- * (Alerts), and each go.mod there that requires the package at a version the advisory
- * covers, the shallowest first.
+ * BatchProgress is how far a batch not resolved has got: its repository, its task, where it
+ * stands, how many of its units it took on and how many its session ticked done, those it
+ * gave back and why, its newest session (at work, else the newest of any), and its pull
+ * request once known.
+ */
+export interface BatchProgress {
+    "owner": string;
+    "name": string;
+    "repoKey": string;
+
+    /**
+     * Task names the batch, as its task worktree is named (sec-example-api-20261206), and
+     * LaunchedAt is when it started, as RFC 3339.
+     */
+    "task": string;
+    "launchedAt": string;
+
+    /**
+     * Stage is where it stands; Units is how many units it took on, Done how many of them
+     * its session ticked done, and Released those it gave back (one each), in the
+     * checklist's order, never nil: "3 of 7" while it works, "5 fixed · 2 couldn't" after.
+     */
+    "stage": BatchStage;
+    "units": number;
+    "done": number;
+    "released": ReleasedUnit[] | null;
+
+    /**
+     * Session is its newest session at work, else the newest of any, nil when none is
+     * listed; Pull its pull request, nil until the sweep or the inbox knows one.
+     */
+    "session": SessionContext | null;
+    "pull": PullContext | null;
+}
+
+/**
+ * BatchStage is where a batch stands, as its repository follows it, read from what is stored
+ * alone: its claims, its session as the sessions list it, and its pull request.
+ */
+export type BatchStage = "working" | "needs-you" | "stopped" | "pull-open" | "merged";
+
+/**
+ * The values of BatchStage, by the names of their Go constants.
+ */
+export const BatchStage = {
+    /**
+     * The stages of a batch, in the order it goes through them.
+     *
+     * BatchWorking is a session of it at work in its task worktree.
+     */
+    BatchWorking: "working",
+
+    /**
+     * BatchNeedsYou is that session waiting for the user's approval or answer.
+     */
+    BatchNeedsYou: "needs-you",
+
+    /**
+     * BatchStopped is no session of it at work (idle, failed, or ended) and no pull request
+     * of it open or merged known: what it left undone is given back once every session of it
+     * ended and its last words were read, or once its session is no longer found.
+     */
+    BatchStopped: "stopped",
+
+    /**
+     * BatchPullOpen is its pull request open, no session of it at work.
+     */
+    BatchPullOpen: "pull-open",
+
+    /**
+     * BatchMerged is its pull request merged: waiting for GitHub to close what it fixed.
+     */
+    BatchMerged: "merged",
+} as const;
+
+/**
+ * Blast is what a row the clones alone raised says, on a Go package's card, of a
+ * repository with no open alert of the package: its key, which a fix's launch names it by
+ * in place of an alert's (dependabot:owner/name@GHSA-..., the advisory its worst row is
+ * of), the advisories its clone is raised by, that one first (Advisories, never nil), what
+ * was read of its clone (as in "origin/main"), whether that is the commit GitHub has on the
+ * default branch (Current; behind otherwise, or when either isn't known), whether
+ * Dependabot alerts are on there (Alerts), and each go.mod there that requires the package
+ * at a version an advisory covers, the shallowest first, each once.
  */
 export interface Blast {
     "key": string;
+    "advisories": string[] | null;
     "tip": string;
     "current": boolean;
     "alerts": Capability;
@@ -132,8 +212,9 @@ export const Capability = {
 } as const;
 
 /**
- * Card is the alerts one fix clears: a Dependabot advisory, or a code scanning rule, on
- * every repository it is raised on, a row each; or one leaked secret on one repository.
+ * Card is the alerts one fix clears: a Dependabot package's bump (every advisory of it), or
+ * a code scanning rule, on every repository it is raised on, a row each; or one leaked
+ * secret on one repository.
  */
 export interface Card {
     /**
@@ -144,14 +225,14 @@ export interface Card {
     "kind": Kind;
 
     /**
-     * Group is what fixes it: the advisory's GHSA ID, the tool and the rule (tool/rule),
-     * or the secret's type.
+     * Group is what fixes it: the package's ecosystem and name (ecosystem/package, as
+     * packageGroup writes them), the tool and the rule (tool/rule), or the secret's type.
      */
     "group": string;
 
     /**
-     * Severity is the worst of its alerts', and Title its one line: the advisory's
-     * summary, the rule's name, or the secret's type, as GitHub names them.
+     * Severity is the worst of its alerts', and Title its one line: the package's name, the
+     * rule's name, or the secret's type, as GitHub names them.
      */
     "severity": Severity;
     "title": string;
@@ -163,10 +244,11 @@ export interface Card {
     "developmentOnly": boolean;
 
     /**
-     * Advisory is a Dependabot card's, Rule a code scanning card's, and Secret a secret
-     * scanning card's, nil for the other kinds; each from its newest alert.
+     * Package is a Dependabot card's (its package, the bump that clears it, and its
+     * advisories), Rule a code scanning card's, and Secret a secret scanning card's, nil for
+     * the other kinds; a rule and a secret from its newest alert.
      */
-    "advisory": Advisory | null;
+    "package": Package | null;
     "rule": Rule | null;
     "secret": Secret | null;
 
@@ -375,6 +457,61 @@ export interface DependabotError {
 }
 
 /**
+ * FixPlan is one repository's fix units, as the Fix dialog shows them.
+ */
+export interface FixPlan {
+    /**
+     * Enabled is the switch: off, the plan holds no unit. Samples reports sample alerts
+     * standing in for the user's own (View.Samples).
+     */
+    "enabled": boolean;
+    "samples": boolean;
+
+    /**
+     * Owner and Name are its repository, as asked for, and RepoKey the repository's key.
+     */
+    "owner": string;
+    "name": string;
+    "repoKey": string;
+
+    /**
+     * Units are the repository's fix units, worst first (compareUnits): those of its open
+     * alerts the user's triage leaves in the open list, and the rows the clones alone raise
+     * there that join their card in it. Never nil.
+     */
+    "units": Unit[] | null;
+
+    /**
+     * Scopes counts, for each scope the dialog offers, the units it ticks for it to start
+     * (Unit.Ticked) and the alerts they clear.
+     */
+    "scopes": FixScopes;
+
+    /**
+     * Next is the next pass the repository offers, its last batch's pull request merged
+     * with units still to do and no batch under way there (passes.go), which "Fix the next
+     * 10…" opens the dialog on; null for none.
+     */
+    "next": NextPass | null;
+}
+
+/**
+ * FixScopes counts, in each scope the Fix dialog offers, the units it ticks for it to start
+ * (Unit.Ticked: a batch may take them, and they are to do or Dependabot couldn't, never a
+ * unit of clone rows that may already be fixed, which the user may tick), and the alerts
+ * they clear, so "Fix N in one session" is what is ticked: every one; those whose worst is
+ * critical or high; those not only on development dependencies (code scanning's included);
+ * Dependabot's (the clone rows' included); and code scanning's.
+ */
+export interface FixScopes {
+    "all": ScopeCount;
+    "criticalHigh": ScopeCount;
+    "runtime": ScopeCount;
+    "dependabot": ScopeCount;
+    "codeScanning": ScopeCount;
+}
+
+/**
  * Kind is a kind of alert GitHub raises.
  */
 export type Kind = "dependabot" | "code-scanning" | "secret-scanning";
@@ -400,6 +537,41 @@ export const Kind = {
      * KindSecretScanning is a secret scanning alert: a secret committed to the repository.
      */
     KindSecretScanning: "secret-scanning",
+} as const;
+
+/**
+ * KindCounts counts alerts by kind.
+ */
+export interface KindCounts {
+    "dependabot": number;
+    "codeScanning": number;
+    "secretScanning": number;
+}
+
+/**
+ * Lens is what the Security tab's cards are of, one choice for every list (Open, Snoozed,
+ * and Dismissed), kept across launches: a repository, its fixes under it, or a fix, its
+ * repositories under it. Both read the same alerts, triage, and states.
+ */
+export type Lens = "repo" | "fix";
+
+/**
+ * The values of Lens, by the names of their Go constants.
+ */
+export const Lens = {
+    /**
+     * The lenses, in the order the tab's switch offers them.
+     *
+     * LensRepo is a card per repository (RepoCard), the fix units that clear its alerts
+     * grouped under it, a leaked secret among them. The default.
+     */
+    LensRepo: "repo",
+
+    /**
+     * LensFix is a card per fix (Card), a row per repository: a package's bump, a code
+     * scanning rule, or a leaked secret.
+     */
+    LensFix: "fix",
 } as const;
 
 /**
@@ -450,6 +622,37 @@ export interface Location {
 }
 
 /**
+ * NextPass is the next pass a repository offers: its repository, the last batch's task and
+ * its merged pull request's number, the keys of the units the next pass takes (at most
+ * BatchWarnAbove of those the Fix dialog ticks, worst first, as PlanBatch orders them; never
+ * nil), and how many units are still to do there in all.
+ */
+export interface NextPass {
+    "owner": string;
+    "name": string;
+    "repoKey": string;
+    "after": string;
+    "pull": number;
+    "units": string[] | null;
+    "left": number;
+}
+
+/**
+ * OldestAlert is the alert the posture names as its oldest critical: when it was raised, as
+ * RFC 3339, its key, its fix unit's key (Unit.Key, which the window finds it by under a
+ * filter, as two units can share a label on one repository) and what the unit changes
+ * (Unit.Label), and its repository.
+ */
+export interface OldestAlert {
+    "at": string;
+    "key": string;
+    "unit": string;
+    "label": string;
+    "owner": string;
+    "name": string;
+}
+
+/**
  * OpenAlert is one open alert, by its key, with its card's part of it: what a fix's prompt
  * is filled in from, and what the prompt editor previews one with. Found is false, and the
  * rest empty, for an alert not open, one of a repository the sweep no longer reads, a
@@ -491,6 +694,85 @@ export interface OpenAlert {
      * an alert to close.
      */
     "noAlert": boolean;
+}
+
+/**
+ * Package is a Dependabot card's package: its ecosystem and its name, as its newest alert
+ * spells them; what the bump moves it to, to clear every advisory of it the card holds
+ * (patchTo: To, the highest patched version, when each reads as a semantic version, else
+ * AtLeast, the versions it must reach; NoFix when no advisory has a patched version yet);
+ * how many of its advisories have none (Unpatched), which a bump to To leaves open; and its
+ * advisories, worst first, then the newest, then by GHSA ID. AtLeast and Advisories are
+ * never nil.
+ */
+export interface Package {
+    "ecosystem": string;
+    "name": string;
+    "to": string;
+    "atLeast": string[] | null;
+    "noFix": boolean;
+    "unpatched": number;
+    "advisories": PackageAdvisory[] | null;
+}
+
+/**
+ * PackageAdvisory is one advisory of a package card, as its newest alert says it: its GHSA
+ * ID, CVE IDs, one line, page on GitHub, and first patched version ("" when none is); the
+ * worst severity of its alerts on the card; and how many alerts of it the card holds, 0
+ * for one the clones alone raise there (a row of its blast radius). CVEs is never nil.
+ */
+export interface PackageAdvisory {
+    "ghsa": string;
+    "cves": string[] | null;
+    "severity": Severity;
+    "summary": string;
+    "url": string;
+    "patchedVersion": string;
+    "alerts": number;
+}
+
+/**
+ * Posture is where the open alerts stand, unfiltered.
+ */
+export interface Posture {
+    /**
+     * Alerts is how many alerts are open (the Open list's), Counts those by severity, a
+     * leaked secret critical, and Kinds those by kind.
+     */
+    "alerts": number;
+    "counts": SeverityCounts;
+    "kinds": KindCounts;
+
+    /**
+     * Units is how many fix units clear them, each repository's apart (a package bumped on
+     * four repositories is four), a unit the clones alone raise included; Fixes how many of
+     * those hold an alert of each severity (a severity's "in N fixes"); and ToDo how many
+     * still ask something of the user (RowState.Asks).
+     */
+    "units": number;
+    "fixes": SeverityCounts;
+    "toDo": number;
+
+    /**
+     * Fixing is how many units a fix's agent session works on (RowFixing), and Pulls how many
+     * pull requests are open about the units, each once: being handled, their alerts still
+     * counted above, since handled isn't closed.
+     */
+    "fixing": number;
+    "pulls": number;
+
+    /**
+     * OldestCritical is the oldest critical alert open, by when GitHub raised it (when the
+     * app first saw it, for one GitHub gave no time), nil while none is open.
+     */
+    "oldestCritical": OldestAlert | null;
+
+    /**
+     * Repos is how many repositories hold an open unit, the repository lens's Open cards, and
+     * Cards how many cards by fix are open, the fix lens's.
+     */
+    "repos": number;
+    "cards": number;
 }
 
 /**
@@ -690,6 +972,140 @@ export interface RelatedItem {
 }
 
 /**
+ * ReleasedUnit is a unit a batch gave back: its key, its line's tag on the checklist (3 for
+ * [U3]), and the agent's reason for leaving it, "" when it gave none.
+ */
+export interface ReleasedUnit {
+    "key": string;
+    "tag": number;
+    "reason": string;
+}
+
+/**
+ * RepoCard is one repository's alerts in one list, as the repository lens shows them.
+ */
+export interface RepoCard {
+    /**
+     * Key names the card, repo:<owner>/<name>, the name in lower case; Owner and Name are the
+     * repository as GitHub spells them, and RepoKey names it for its triage, as a Target of
+     * TargetRepo (owner/name in lower case).
+     */
+    "key": string;
+    "owner": string;
+    "name": string;
+    "repoKey": string;
+
+    /**
+     * Pinned reports the repository pinned, by its own rule or its org's, and Cloned it among
+     * the user's clones; one that isn't is pinned alone.
+     */
+    "pinned": boolean;
+    "cloned": boolean;
+
+    /**
+     * Edge is whose move it is (repoEdge): an agent's while one is at work on a unit, the
+     * user's while a unit asks something of them, someone else's otherwise, none in the
+     * Snoozed and Dismissed lists.
+     */
+    "edge": RepoEdge;
+
+    /**
+     * Severity is the worst of its units' (a clone row's included), Alerts how many alerts it
+     * holds, Counts those by severity (a leaked secret is critical), and Kinds those by kind.
+     */
+    "severity": Severity;
+    "alerts": number;
+    "counts": SeverityCounts;
+    "kinds": KindCounts;
+
+    /**
+     * Units are its fix units, grouped: Dependabot's groups, then code scanning's, then the
+     * leaked secrets, each group where its worst unit comes worst first (compareUnits), its
+     * units worst first within it. Never nil.
+     */
+    "units": UnitSummary[] | null;
+
+    /**
+     * ToDo is how many of its units still ask something of the user (RowState.Asks), Fixing
+     * how many a fix's agent session works on (RowFixing), and Pulls the numbers of the pull
+     * requests open about its units, each once, in the order of its units (never nil). Asks
+     * reports a unit that counts toward the badge's mark: it asks, and is neither low nor
+     * only on development dependencies.
+     */
+    "toDo": number;
+    "fixing": number;
+    "pulls": number[] | null;
+    "asks": boolean;
+
+    /**
+     * OldestAt is when its oldest alert was raised, and NewestAt its newest (GitHub's time,
+     * else when the app first saw it), as RFC 3339, "" for a repository the clones alone
+     * raise rows on.
+     */
+    "oldestAt": string;
+    "newestAt": string;
+
+    /**
+     * Sessions are the agent sessions of the fixes launched for its alerts, each in its fix's
+     * task worktree, newest first, those that ended lately included (as a row's), never nil.
+     */
+    "sessions": SessionContext[] | null;
+
+    /**
+     * Batch is what the batch the card follows, the one still under way of those that took on
+     * any of its units (RowBatch), did of them, as a card's row says it (Row.Batch): its task,
+     * how many of the units here it took on, how many its session ticked done, and those it
+     * gave back, with why; nil for none. Next is the next
+     * pass the repository offers (View.Passes), on its Open card alone, nil for none.
+     */
+    "batch": RowBatch | null;
+    "next": NextPass | null;
+
+    /**
+     * SnoozedUntil is when the repository's own snooze ends, and DismissedAt when the user
+     * dismissed it whole, as RFC 3339, "" for none and where its own triage doesn't put the
+     * card (as Row.SnoozedUntil).
+     */
+    "snoozedUntil": string;
+    "dismissedAt": string;
+}
+
+/**
+ * RepoEdge is whose move it is on a repository's card (RepoCard.Edge), the color down its
+ * left side, as an inbox card's edge says it.
+ */
+export type RepoEdge = "agent" | "yours" | "waiting" | "none";
+
+/**
+ * The values of RepoEdge, by the names of their Go constants.
+ */
+export const RepoEdge = {
+    /**
+     * Whose move it is on a repository's card.
+     *
+     * EdgeAgent is an agent at work on one of its fix units: a fix's session, a session on
+     * its pull request, or an Autopilot routine.
+     */
+    EdgeAgent: "agent",
+
+    /**
+     * EdgeYours is the user's move: a fix unit asks something of them (RowState.Asks), and
+     * no agent works on any.
+     */
+    EdgeYours: "yours",
+
+    /**
+     * EdgeWaiting is someone else's: every unit waits on a pull request or on GitHub.
+     */
+    EdgeWaiting: "waiting",
+
+    /**
+     * EdgeNone is a card set aside, in the Snoozed or Dismissed list.
+     */
+    EdgeNone: "none",
+} as const;
+
+/**
  * RoutineContext is an Autopilot routine on a related pull request: its name, and what it
  * does next.
  */
@@ -752,6 +1168,14 @@ export interface Row {
     "newestAt": string;
 
     /**
+     * Units are the fix units its alerts and its clone rows make there, each as the posture
+     * counts it (RowUnit), never nil: a row of one change has one, a package's row one per
+     * manifest, and a row the clones alone raise one, behind when GitHub closed its alert
+     * there. The window counts the posture again from them under a filter.
+     */
+    "units": RowUnit[] | null;
+
+    /**
      * State is what is already happening about its alerts there, set by Context, the first
      * of what applies, in the order of RowState; Lines are the rest of what applies, which
      * its drawer lists. A row nothing applies to is to do, its Context saying only that.
@@ -799,6 +1223,13 @@ export interface Row {
     "pulls": PullContext[] | null;
 
     /**
+     * Batch is what the batch the row follows, the one still under way of those that took on
+     * any of its alerts (RowBatch), did of the units among them: how many it ticked done, and
+     * those it gave back, to do again, with why; nil while no batch took any on.
+     */
+    "batch": RowBatch | null;
+
+    /**
      * Blast is a row no alert of GitHub's is behind, which the clones alone raise on a Go
      * advisory's card: a repository with no open alert of it whose clone requires its
      * package at a version it covers, its key for a fix's launch and each go.mod that does;
@@ -806,6 +1237,29 @@ export interface Row {
      * RowBehind; otherwise its state is what is happening about it, to do when nothing is.
      */
     "blast": Blast | null;
+
+    /**
+     * Raised is, on a row of alerts of a Go package's card, what the repository's clone alone
+     * raises of the package's other advisories there (as Blast says it: its key, for a fix
+     * that bumps that far, the advisories, and each go.mod), never counted as alerts; nil for
+     * none.
+     */
+    "raised": Blast | null;
+}
+
+/**
+ * RowBatch is what the batch a row or a repository's card follows did of the units among its
+ * alerts it took on: of the batches that took any on, the one still under way there, by where
+ * it stands (waiting for the user, then at work, then its pull request open or stopped, then
+ * merged), the newest within each; one that gave back all it took on there, or resolved, after
+ * (followRank). It holds its task, how many such units, how many its session ticked done, and
+ * those it gave back, which read to do again, with why.
+ */
+export interface RowBatch {
+    "task": string;
+    "units": number;
+    "done": number;
+    "released": ReleasedUnit[] | null;
 }
 
 /**
@@ -906,6 +1360,35 @@ export const RowState = {
 } as const;
 
 /**
+ * RowUnit is one fix unit of a card's row (Unit), as the posture counts it: its alerts by
+ * severity, the worst of them and of its clone rows, what is already happening about it
+ * (its state), whether each of its alerts is on a development dependency alone, and the
+ * numbers of the pull requests open about it (never nil). Alerts are which of the row's alerts
+ * it clears, by number, and Clones the advisories of the rows the clones raise that join it,
+ * A to Z, both never nil: the window narrows a row to the units a filter keeps by them, as the
+ * repository lens keeps those units, the row listing the alerts themselves. OldestCriticalAt
+ * is when its oldest critical alert was raised, "" for none (Unit.OldestCriticalAt).
+ * ClaimedBy, DoneIn, ReleasedBy, and Reason are what a batch did of it, as on its Unit: the
+ * task of the batch that claims it in force, of the one whose session did it (the unit reads
+ * that batch's Fixing until it resolves), or of the one that gave it back (to do again), and
+ * why; "" for none. So a row of units two batches hold says which holds which.
+ */
+export interface RowUnit {
+    "counts": SeverityCounts;
+    "severity": Severity;
+    "state": RowState;
+    "dev": boolean;
+    "pulls": number[] | null;
+    "alerts": number[] | null;
+    "clones": string[] | null;
+    "oldestCriticalAt": string;
+    "claimedBy": string;
+    "doneIn": string;
+    "releasedBy": string;
+    "reason": string;
+}
+
+/**
  * Rule is a code scanning card's tool and rule.
  */
 export interface Rule {
@@ -938,6 +1421,14 @@ export const Scope = {
 } as const;
 
 /**
+ * ScopeCount is how many units a scope holds, and how many alerts they clear.
+ */
+export interface ScopeCount {
+    "units": number;
+    "alerts": number;
+}
+
+/**
  * ScopeProblem is a kind turned off because GitHub refused a read of it for want of a
  * scope: the scopes it takes the read with, any one of them, the command that grants the
  * one to ask for, and GitHub's words. Check now asks again once it is granted. Key and
@@ -966,13 +1457,15 @@ export interface Secret {
 }
 
 /**
- * Section is a run of cards under one heading, in order.
+ * Section is a run of cards under one heading, in order: cards by fix (Cards) in the fix
+ * lens, and repositories' cards (Repos) in the repository lens, the other list empty.
  */
 export interface Section {
     /**
      * Heading is the repository its cards are on ("owner/name") in the Repo order, or the
      * owner they belong to in the Org order; "" for none: the leaked secrets, first in every
-     * order, and every card of the Level and Recent orders.
+     * order of the fix lens, and every card of the Level and Recent orders, and of the
+     * repository lens's A to Z order.
      */
     "heading": string;
 
@@ -997,11 +1490,13 @@ export interface Section {
     "dismissedAt": string;
 
     /**
-     * Cards are its cards. In the Repo and Org orders each is a card's row for one
+     * Cards are its cards by fix. In the Repo and Org orders each is a card's row for one
      * repository alone (Rows holds that one row), with the card's key, title, and part, and
      * its counts, severity, and times that row's; a leaked secret's card has one row anyway.
+     * Repos are its repositories' cards (repocards.go). Neither is ever nil.
      */
     "cards": Card[] | null;
+    "repos": RepoCard[] | null;
 }
 
 /**
@@ -1052,6 +1547,16 @@ export const Severity = {
     SeverityMedium: "medium",
     SeverityLow: "low",
 } as const;
+
+/**
+ * SeverityCounts counts alerts by severity.
+ */
+export interface SeverityCounts {
+    "critical": number;
+    "high": number;
+    "medium": number;
+    "low": number;
+}
 
 /**
  * Shown is each list's cards as the tab shows them in the view's Order, in sections. Every
@@ -1241,6 +1746,306 @@ export const TargetOf = {
 } as const;
 
 /**
+ * Trend is the opened and closed alerts of each of the last TrendDays days, the oldest
+ * first, today the last; none while the switch is off. Days is never nil.
+ */
+export interface Trend {
+    "enabled": boolean;
+    "days": TrendDay[] | null;
+}
+
+/**
+ * TrendDay is one of the user's days, YYYY-MM-DD, and how many alerts GitHub raised and how
+ * many closed then.
+ */
+export interface TrendDay {
+    "day": string;
+    "opened": number;
+    "closed": number;
+}
+
+/**
+ * Unit is one change that clears alerts on one repository: a Dependabot bump of a package
+ * in a manifest, a code scanning rule at every place it points, or one leaked secret. The
+ * fields of the other kinds are empty.
+ */
+export interface Unit {
+    /**
+     * Key names the unit within its repository, the same from one sweep to the next:
+     * dependabot:<ecosystem>:<package>:<manifest>, code-scanning:<tool>:<rule>, or
+     * secret:<number> (unitKeyOf).
+     */
+    "key": string;
+    "kind": Kind;
+
+    /**
+     * Owner and Name are its repository, and RepoKey the repository's key (repo.Name.Key).
+     */
+    "owner": string;
+    "name": string;
+    "repoKey": string;
+
+    /**
+     * Label is what it changes, as its line names it: the package, the rule's ID (its name
+     * when it has none), or the secret's type as GitHub names it.
+     */
+    "label": string;
+
+    /**
+     * A Dependabot unit's: the package's ecosystem and name as its newest advisory writes
+     * them (GO, golang.org/x/net); the manifest its bump changes (web/package.json, a
+     * lockfile's own manifest, foldManifest); every file its alerts name, and the go.mod each
+     * row the clones raise joins by, A to Z, never nil (Manifests); what the manifest
+     * requires, as people read it (RequirementWords); and whether the package is needed only
+     * to develop (ScopeDevelopment, each of its alerts on a development dependency), to run
+     * (ScopeRuntime, any of them), or neither is known.
+     */
+    "ecosystem": string;
+    "package": string;
+    "manifest": string;
+    "manifests": string[] | null;
+    "requires": string;
+    "scope": Scope;
+
+    /**
+     * What the bump moves the package to (patchTo), from each advisory's first patched
+     * version, its alerts' and its clone rows': To, the highest of them, when each reads as
+     * a semantic version (internal/semver, a leading v aside); else AtLeast, the highest that
+     * reads and each that doesn't, which the bump must reach, To then ""; NoFix when none
+     * has a patched version, so no bump clears it yet. Unpatched is how many of its alerts'
+     * advisories have no patched version yet: a bump to To leaves those open. AtLeast is
+     * never nil.
+     */
+    "to": string;
+    "atLeast": string[] | null;
+    "noFix": boolean;
+    "unpatched": number;
+
+    /**
+     * A code scanning unit's tool and rule (its ID, else its name, else its alert's number,
+     * #7), the rule's own name, how many places its alerts point at (each alert's newest
+     * instance), and the files those are in, A to Z, never nil.
+     */
+    "tool": string;
+    "rule": string;
+    "ruleName": string;
+    "places": number;
+    "files": string[] | null;
+
+    /**
+     * A secret's type, as GitHub names it, and where GitHub first found it, nil for
+     * nowhere in a file.
+     */
+    "secretType": string;
+    "secretTypeName": string;
+    "where": Location | null;
+
+    /**
+     * Alerts are the alerts it clears, worst first, then by number, never nil. Clones are
+     * the advisories the clones alone raise on its package there (the blast radius), worst
+     * first, then by advisory, never nil: raised by the clones, never counted as alerts. A
+     * unit of clone rows alone has no alert.
+     */
+    "alerts": UnitAlert[] | null;
+    "clones": UnitClone[] | null;
+
+    /**
+     * Counts are its alerts by severity, and Severity the worst of its alerts' and its
+     * clone rows', which order it.
+     */
+    "counts": SeverityCounts;
+    "severity": Severity;
+
+    /**
+     * OldestAt is when its oldest alert was raised (GitHub's time, else when the app first
+     * saw it), as RFC 3339, "" for a unit of clone rows alone, and OldestCriticalAt when its
+     * oldest critical one was, "" for none: the posture's oldest critical alert, as the window
+     * names it again under a filter.
+     */
+    "oldestAt": string;
+    "oldestCriticalAt": string;
+
+    /**
+     * State is what is already happening about it, and Context what sets it (unitState):
+     * what a card's row would say, but only what covers every alert the change clears, so a
+     * bump of one of lodash's two advisories leaves the unit to do. Partly are the contexts
+     * that cover some of them, which a line shows beside it; never nil. A unit nothing
+     * covers is RowToDo, its Context of that state alone.
+     */
+    "state": RowState;
+    "context": Context;
+    "partly": Context[] | null;
+
+    /**
+     * ClaimedBy is the task of the batch, not resolved, that claims some of what the unit
+     * clears in force (claimed, neither released nor done), whatever its session is doing:
+     * no other launch takes the unit on meanwhile. "" for none.
+     */
+    "claimedBy": string;
+
+    /**
+     * DoneIn is the task of the batch, not resolved, whose session ticked the unit done
+     * (every claim of it done): "Done in session", and no other launch takes it on while the
+     * batch is followed. ReleasedBy is the task of the newest such batch that gave it back
+     * instead, its session having left it undone, and Reason the agent's words for why, ""
+     * for none: the unit is to do again. Each "" otherwise, and both "" while a batch
+     * claims it in force.
+     */
+    "doneIn": string;
+    "releasedBy": string;
+    "reason": string;
+
+    /**
+     * Batchable reports a unit a batch may take (batchable): to do, claimed by no batch, no
+     * secret, and with a fix released. Ticked reports one the Fix dialog ticks to start:
+     * batchable, and to do or Dependabot couldn't (RowState.Ticked), never a clone row's
+     * that may be fixed.
+     */
+    "batchable": boolean;
+    "ticked": boolean;
+}
+
+/**
+ * UnitAlert is one alert a unit clears, as its line and its fix name it. The fields of the
+ * other kinds are empty.
+ */
+export interface UnitAlert {
+    /**
+     * Key names the alert (Alert.Key), Number is GitHub's, and URL its page on GitHub.
+     */
+    "key": string;
+    "number": number;
+    "url": string;
+    "severity": Severity;
+
+    /**
+     * CreatedAt is when GitHub raised it, else when the app first saw it, as RFC 3339.
+     */
+    "createdAt": string;
+
+    /**
+     * A Dependabot alert's advisory and its CVE IDs (never nil), its one line, the versions
+     * it covers, the first that is fixed ("" when none is), what the manifest requires, as
+     * GitHub writes it, and the manifest (a lockfile, when GitHub names one).
+     */
+    "ghsa": string;
+    "cves": string[] | null;
+    "summary": string;
+    "vulnerableRange": string;
+    "patchedVersion": string;
+    "requirements": string;
+    "manifestPath": string;
+
+    /**
+     * A code scanning alert's message, and where its newest instance is; where GitHub first
+     * found a secret. Location is nil for nowhere in a file.
+     */
+    "message": string;
+    "location": Location | null;
+}
+
+/**
+ * UnitClone is an advisory the clones alone raise on a unit's package (a row of its card's
+ * blast radius): its GHSA ID, one line, severity, the range its go.mod is in and the first
+ * version that fixes it, and its Blast, whose key a fix names it by. It is never an alert.
+ */
+export interface UnitClone {
+    "ghsa": string;
+    "summary": string;
+    "severity": Severity;
+    "vulnerableRange": string;
+    "patchedVersion": string;
+    "blast": Blast;
+}
+
+/**
+ * UnitSummary is a fix unit as a repository's card lists it: what it changes, how many
+ * alerts it clears and how bad they are, and what is already happening about it, never its
+ * alerts one by one, which the Fix dialog reads as it opens (RepoFixPlan). Each field is the
+ * unit's (Unit), but for the counts that stand in for its lists.
+ */
+export interface UnitSummary {
+    "key": string;
+    "kind": Kind;
+    "label": string;
+
+    /**
+     * Group names the group a repository's card lists it under (unitGroup): Dependabot's by
+     * ecosystem and manifest, code scanning's by tool, and the leaked secrets together.
+     */
+    "group": string;
+
+    /**
+     * Card is the key of the card by fix its alerts are on (Card.Key), which Also in opens in
+     * the fix lens, and AlsoIn on how many other repositories that card holds a unit in the
+     * same list: where the same fix is needed too. Both are the view's, "" and 0 on a unit
+     * the Fix dialog reads.
+     */
+    "card": string;
+    "alsoIn": number;
+    "ecosystem": string;
+    "package": string;
+    "manifest": string;
+    "manifests": string[] | null;
+    "requires": string;
+    "scope": Scope;
+    "to": string;
+    "atLeast": string[] | null;
+    "noFix": boolean;
+    "unpatched": number;
+
+    /**
+     * Places is how many places a code scanning unit's alerts point at, and FileCount in
+     * how many files (Unit.Files).
+     */
+    "tool": string;
+    "rule": string;
+    "ruleName": string;
+    "places": number;
+    "fileCount": number;
+
+    /**
+     * IDs are the GHSA IDs of the advisories it clears and those the clones alone raise on
+     * it, and its alerts' CVE IDs, A to Z, each once, never nil: the IDs the window's filter
+     * finds a fix by, as it finds a card by fix's rows by them (unitIDs).
+     */
+    "ids": string[] | null;
+    "secretType": string;
+    "secretTypeName": string;
+    "where": Location | null;
+
+    /**
+     * AlertCount is how many alerts it clears (Unit.Alerts), Counts those by severity, and
+     * CloneCount how many advisories the clones alone raise on it (Unit.Clones), which are
+     * never counted as alerts. OldestAt and OldestCriticalAt are the Unit's.
+     */
+    "alertCount": number;
+    "cloneCount": number;
+    "counts": SeverityCounts;
+    "severity": Severity;
+    "oldestAt": string;
+    "oldestCriticalAt": string;
+    "state": RowState;
+    "context": Context;
+    "partly": Context[] | null;
+    "claimedBy": string;
+    "doneIn": string;
+    "releasedBy": string;
+    "reason": string;
+
+    /**
+     * StillWaiting reports a unit waiting for GitHub WaitingFor (a day) after its related
+     * pull request merged, as a row says it (Row.StillWaiting), and Pulls the numbers of the
+     * pull requests open about it, each once, never nil, not only the one its state names:
+     * both the view's, false and none on a unit the Fix dialog reads.
+     */
+    "stillWaiting": boolean;
+    "pulls": number[] | null;
+    "batchable": boolean;
+    "ticked": boolean;
+}
+
+/**
  * Unreadable is one repository's list the last read couldn't list, how it went, and
  * GitHub's words; the key a warning of it is hidden by (Key, which changes with any of
  * them), and whether the user hid it.
@@ -1296,25 +2101,40 @@ export interface View {
     "enabled": boolean;
 
     /**
-     * Open are the cards not set aside, Snoozed those snoozed, and Dismissed those
-     * dismissed, each in the Level order: leaked secrets first, then by severity, a card
-     * only on development dependencies after the others of its level, then those with more
-     * repositories to do (Card.ToDo), then the newest.
+     * Open are the cards by fix not set aside, Snoozed those snoozed, and Dismissed those
+     * dismissed, in the fix lens, each in the Level order: leaked secrets first, then by
+     * severity, a card only on development dependencies after the others of its level, then
+     * those with more repositories to do (Card.ToDo), then the newest. In the repository
+     * lens all three are empty: its cards are the repositories' (RepoCard), in Shown alone.
      */
     "open": Card[] | null;
     "snoozed": Card[] | null;
     "dismissed": Card[] | null;
 
     /**
-     * Badge is the tab's badge: how many cards are not set aside, the count the Open list
-     * shows, so a tab that holds a card always says so. Asking is how many of those ask
-     * (Card.Asks), each with a row that still asks something of the user and is neither low
-     * nor only on development dependencies, so a card whose every repository is being
-     * handled stops asking; the tab marks its badge while one does. Both count the same
-     * whatever the order shown.
+     * Badge is the tab's badge: how many cards its Open list shows in the lens shown, so a tab
+     * that holds a card always says so: the cards by fix not set aside in the fix lens, the
+     * repositories' cards Open holds in the repository lens. Asking is how many of those ask
+     * (Card.Asks, RepoCard.Asks): one with a row, or a fix unit, that still asks something of
+     * the user and is neither low nor only on development dependencies, the one rule of either
+     * lens and the menu bar (Row.Counts), so a card whose every row or fix is being handled
+     * stops asking; the tab marks its badge while one does. Both count the same whatever the
+     * order shown.
      */
     "badge": number;
     "asking": number;
+
+    /**
+     * Posture is where the open alerts stand under no filter (posture.go), the same in
+     * either lens.
+     */
+    "posture": Posture;
+
+    /**
+     * Lens is what the tab's cards are of, as the user last chose it (SetLens), the same for
+     * every list: LensRepo until they choose.
+     */
+    "lens": Lens;
 
     /**
      * Order is the order the tab shows its cards in, as the user last chose it
@@ -1331,4 +2151,13 @@ export interface View {
      * nothing that acts on one, neither Clone it nor a fix.
      */
     "samples": boolean;
+
+    /**
+     * Batches is how far each batch not resolved on a repository the sweep reads has got
+     * (batchprogress.go), by repository, then as they started; and Passes the next pass
+     * each repository whose last batch's pull request merged offers (passes.go), by
+     * repository. Both never nil.
+     */
+    "batches": BatchProgress[] | null;
+    "passes": NextPass[] | null;
 }

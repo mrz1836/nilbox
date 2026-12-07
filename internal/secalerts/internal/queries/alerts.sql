@@ -63,10 +63,33 @@ WHERE a.state = 'closed' AND a.closed_at >= sqlc.arg(since) AND EXISTS (
 )
 ORDER BY a.kind, a.group_key, a.repo_owner, a.repo_name, a.number;
 
+-- name: ListClosedAlertsRead :many
+-- ListClosedAlertsRead returns the closed alerts of the repositories the sweep reads that a
+-- clean-up at cutoff would keep, as ListShownAlerts returns the open ones: those closed at or
+-- after cutoff, and a Dependabot alert whose advisory is open on some repository, whenever it
+-- closed. The view, the blast radius, and the rows behind GitHub read these; the trend alone
+-- reads the days the clean-up keeps beyond them.
+SELECT a.repo_owner, a.repo_name, a.kind, a.number, a.severity, a.group_key, a.fields, a.dependabot_pr,
+    a.dependabot_error, a.html_url, a.created_at, a.updated_at, a.first_seen_at
+FROM security_alerts a
+WHERE a.state = 'closed'
+    AND (a.closed_at >= sqlc.arg(cutoff) OR (a.kind = 'dependabot' AND a.group_key IN (
+        SELECT open_alert.group_key FROM security_alerts AS open_alert
+        WHERE open_alert.kind = 'dependabot' AND open_alert.state = 'open'
+    )))
+    AND EXISTS (
+        SELECT 1 FROM security_repo_caps c WHERE c.repo_owner = a.repo_owner AND c.repo_name = a.repo_name
+    )
+ORDER BY a.kind, a.group_key, a.repo_owner, a.repo_name, a.number;
+
 -- name: ListAlertKeys :many
 -- ListAlertKeys returns what keys every stored alert and its card, open or closed, and its
 -- state: what the triage of one that is gone, and a merge whose alerts closed, are pruned by.
-SELECT repo_owner, repo_name, kind, number, group_key, state
+-- A Dependabot alert's card is its package's, so its ecosystem and package come too, empty
+-- for none and for the other kinds.
+SELECT repo_owner, repo_name, kind, number, group_key, state,
+    CAST(COALESCE(json_extract(fields, '$.ecosystem'), '') AS TEXT) AS ecosystem,
+    CAST(COALESCE(json_extract(fields, '$.package'), '') AS TEXT) AS package_name
 FROM security_alerts;
 
 -- name: PruneClosedAlerts :execrows
@@ -96,3 +119,39 @@ SELECT repo_owner, repo_name, number, dependabot_pr
 FROM security_alerts
 WHERE kind = 'dependabot' AND state = 'open' AND dependabot_pr IS NOT NULL
 ORDER BY repo_owner, repo_name, number;
+
+-- name: CountOpenedByDay :many
+-- CountOpenedByDay counts the alerts GitHub raised at or after since and before until, open
+-- or closed since, on the repositories the sweep reads, by the day each was raised, read in
+-- the local time shift says (an SQLite modifier: the offset of the local time from UTC then,
+-- in seconds), and by a secret's type (an empty one for every other kind), which tells the
+-- generic secrets apart: what the Security tab's trend draws as opened.
+SELECT CAST(date(a.created_at, CAST(sqlc.arg(shift) AS TEXT)) AS TEXT) AS day,
+    CAST(CASE WHEN a.kind = 'secret-scanning' THEN COALESCE(json_extract(a.fields, '$.secretType'), '') ELSE '' END AS TEXT)
+        AS secret_type,
+    COUNT(*) AS alerts
+FROM security_alerts a
+WHERE a.created_at >= sqlc.arg(since) AND a.created_at < sqlc.arg(until)
+    AND EXISTS (
+        SELECT 1 FROM security_repo_caps c WHERE c.repo_owner = a.repo_owner AND c.repo_name = a.repo_name
+    )
+GROUP BY day, secret_type
+ORDER BY day, secret_type;
+
+-- name: CountClosedByDay :many
+-- CountClosedByDay counts the alerts closed, as the app saw them close, at or after since and
+-- before until, on the repositories the sweep reads, by the day each closed, read in the
+-- local time shift says, and by a secret's type, as CountOpenedByDay counts them: what the
+-- Security tab's trend draws as closed. An alert open again has no close to count, its last
+-- one forgotten.
+SELECT CAST(date(a.closed_at, CAST(sqlc.arg(shift) AS TEXT)) AS TEXT) AS day,
+    CAST(CASE WHEN a.kind = 'secret-scanning' THEN COALESCE(json_extract(a.fields, '$.secretType'), '') ELSE '' END AS TEXT)
+        AS secret_type,
+    COUNT(*) AS alerts
+FROM security_alerts a
+WHERE a.state = 'closed' AND a.closed_at >= sqlc.arg(since) AND a.closed_at < sqlc.arg(until)
+    AND EXISTS (
+        SELECT 1 FROM security_repo_caps c WHERE c.repo_owner = a.repo_owner AND c.repo_name = a.repo_name
+    )
+GROUP BY day, secret_type
+ORDER BY day, secret_type;

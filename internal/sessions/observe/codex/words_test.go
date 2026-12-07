@@ -43,6 +43,31 @@ func TestWordsReadsTheAgentsLastMessage(t *testing.T) {
 	assert.Equal(t, "The verdict: ship it.", got)
 }
 
+func TestWordsReadsTheNewestMessageHoldingALine(t *testing.T) {
+	t.Parallel()
+
+	home := t.TempDir()
+	writeRollout(t, home,
+		`{"type":"event_msg","payload":{"type":"agent_message","message":"<!-- list -->\n- [ ] [U1] Bump it"}}`,
+		`{"type":"event_msg","payload":{"type":"agent_message","message":"<!-- list -->\n- [x] [U1] Bump it (abc1234)"}}`,
+		`{"type":"event_msg","payload":{"type":"agent_message","message":"Running the tests; <!-- list --> is above."}}`,
+	)
+
+	words := Words{}
+	r := sessions.Record{AgentSessionID: wordsThread, ConfigDir: home}
+
+	got, err := words.WordsHolding(t.Context(), r, "<!-- list -->")
+	require.NoError(t, err)
+	assert.Equal(t, "<!-- list -->\n- [x] [U1] Bump it (abc1234)", got, "the newest holding it alone on a line")
+
+	last, err := words.LastWords(t.Context(), r)
+	require.NoError(t, err)
+	assert.Equal(t, "Running the tests; <!-- list --> is above.", last)
+
+	_, err = words.WordsHolding(t.Context(), r, "<!-- other -->")
+	require.ErrorIs(t, err, sessions.ErrNoWords)
+}
+
 func TestWordsReadsAResponseItem(t *testing.T) {
 	t.Parallel()
 

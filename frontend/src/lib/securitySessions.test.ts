@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { agentSession, securityCard, securityRow, securitySession } from '../test/fixtures'
+import { agentSession, securityCard, securityRepoCard, securityRow, securitySession } from '../test/fixtures'
 import {
   cardSessions,
   cardSessionsById,
   contextSession,
   noSessionsById,
+  repoSessionsById,
   rowSessions,
   sessionsById,
   sessionsFor,
@@ -97,5 +98,17 @@ describe('the Security tab’s sessions', () => {
 
     expect(cardSessionsById(securityCard(), known('idle')), 'a card that names none').toBe(noSessionsById)
     expect(cardSessionsById(card, noSessionsById), 'nor any the window knows').toBe(noSessionsById)
+  })
+
+  it('hands a repository’s card the sessions of its fixes, the same map while they hold the same data', () => {
+    const card = securityRepoCard({ sessions: [securitySession({ id: 'batch-1' })] })
+    const known = (state: 'idle' | 'working') =>
+      sessionsById([agentSession({ id: 'batch-1', state }), agentSession({ id: 'elsewhere' })])
+
+    const first = repoSessionsById(card, known('working'))
+    expect([...first.keys()]).toEqual(['batch-1'])
+    expect(repoSessionsById(card, known('working')), 'the list read again, its sessions the same').toBe(first)
+    expect(repoSessionsById(card, known('idle')).get('batch-1')?.state).toBe('idle')
+    expect(repoSessionsById(securityRepoCard(), known('working')), 'a card that names none').toBe(noSessionsById)
   })
 })

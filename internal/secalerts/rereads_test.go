@@ -79,7 +79,7 @@ func TestAMergeRelatesByTheFixOrDependabotAndShowsAtOnce(t *testing.T) {
 		"Dependabot's own pull request and the fix's, for their kinds; an unrelated one, or one long merged, for none")
 
 	view := r.cards(t)
-	assert.Equal(t, RowWaiting, rowOf(t, view, "dependabot:"+netGHSA, exampleRepo()).State,
+	assert.Equal(t, RowWaiting, rowOf(t, view, netCard, exampleRepo()).State,
 		"merged, waiting for GitHub, before a sweep reads it")
 	assert.Equal(t, RowWaiting, rowOf(t, view, "code-scanning:CodeQL/go/a", exampleRepo()).State)
 }
@@ -92,7 +92,7 @@ func TestAMergeOfABumpThatLeftTheInboxStillRelates(t *testing.T) {
 	r.sweep(t)
 
 	r.items.set(inboxPull(42, 45, "Bump golang.org/x/net from 0.30.0 to 0.31.0", "renovate/net"))
-	require.Equal(t, RowBumped, rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo()).State)
+	require.Equal(t, RowBumped, rowOf(t, r.cards(t), netCard, exampleRepo()).State)
 
 	r.items.set()
 
@@ -101,7 +101,7 @@ func TestAMergeOfABumpThatLeftTheInboxStillRelates(t *testing.T) {
 	assert.Equal(t, []rereadRepo{{repo: exampleRepo(), kinds: []Kind{KindDependabot}}}, got,
 		"the view that last related it says so")
 
-	row := rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo())
+	row := rowOf(t, r.cards(t), netCard, exampleRepo())
 	assert.Equal(t, RowWaiting, row.State)
 	assert.Equal(t, RelatedBump, row.Context.Pull.By)
 }
@@ -170,7 +170,7 @@ func TestAMergeOutlivesARestartAndIsForgottenOnceItsAlertCloses(t *testing.T) {
 	r.sweep(t)
 
 	r.items.set(inboxPull(42, 45, "Bump golang.org/x/net from 0.30.0 to 0.31.0", "renovate/net"))
-	require.Equal(t, RowBumped, rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo()).State)
+	require.Equal(t, RowBumped, rowOf(t, r.cards(t), netCard, exampleRepo()).State)
 	r.items.set()
 
 	_, err := r.svc.relatedMerges(t.Context(), []MergedPull{{Repo: exampleRepo(), Number: 45, At: r.clock.Now()}})
@@ -179,7 +179,7 @@ func TestAMergeOutlivesARestartAndIsForgottenOnceItsAlertCloses(t *testing.T) {
 	r.restart()
 	r.clock.Advance(WaitingFor)
 
-	row := rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo())
+	row := rowOf(t, r.cards(t), netCard, exampleRepo())
 	assert.Equal(t, RowWaiting, row.State, "the bump's merge is kept, past the hour and a restart")
 	assert.Equal(t, RelatedBump, row.Context.Pull.By)
 	assert.True(t, row.StillWaiting, "and a day on, says it is still waiting")

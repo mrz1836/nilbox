@@ -3,7 +3,13 @@
 [Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/brand`](../../internal/brand) · See also: [Build targets](../development/build-targets.md)
 
 `internal/brand/` holds product identity, design tokens, and the logo mark. The palette tests
-enforce WCAG AA contrast for every text color in both themes. `internal/brandgen/` generates
+enforce WCAG AA contrast for every text color in both themes. The severity ramp
+(`SeverityCritical` to `SeverityLow`, `--color-severity-*`) is fills alone, never text: the
+Security tab's severity bars and tiles' swatches, one hue, Danger's, the worst step the
+strongest (the darkest in the light theme, the brightest in the dark), which its test holds
+to at least 2:1 (`MinFillContrast`) on either background layer, each step apart from the
+next. The window names a token's custom property from its name in kebab case
+(`colorProperty`, `--color-severity-high` for `severityHigh`). `internal/brandgen/` generates
 the frontend theme tokens (`frontend/src/generated/theme.css`, whose `@theme` block resets
 Tailwind's own palette before it declares them), `build/darwin/Info.plist`, and the icon
 artwork (the app icon `build/appicon.svg` and the menu bar icon `build/trayicon.svg`) from it

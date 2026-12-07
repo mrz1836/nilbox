@@ -26,23 +26,42 @@ var (
 
 	// ErrUnknownAlert is returned for a fix of an alert the Security tab never stored.
 	ErrUnknownAlert = errors.New("no such alert stored")
+
+	// ErrBranchTaken is returned for a batch to record on a task branch that holds a fix not
+	// resolved, which is never replaced.
+	ErrBranchTaken = errors.New("the branch holds a fix still followed")
+
+	// ErrClaimed is returned for a batch to record, or a fix to launch, that would take on
+	// what another batch, not resolved, claims in force.
+	ErrClaimed = errors.New("another batch claims it")
 )
 
-// LaunchedFix is a fix launched for an alert: its key, as the Security tab names it (an
-// alert's, Alert.Key, or a row's the clones alone raise, Blast.Key), the task branch its
-// worktree was made on, the worktree's absolute folder, and when it started.
+// LaunchedFix is a fix launched for an alert, or a batch of fix units: the alert's key, as
+// the Security tab names it (an alert's, Alert.Key, or a row's the clones alone raise,
+// Blast.Key), or, for a batch, its units, the alert empty; the task branch its worktree was
+// made on, the worktree's absolute folder, and when it started.
 type LaunchedFix struct {
 	Alert    string
+	Units    []LaunchedUnit
 	Branch   string
 	Worktree string
 	At       time.Time
+}
+
+// LaunchedUnit is one fix unit a batch took on: its key (Unit.Key) and the keys of what it
+// clears, each alert's (Alert.Key) and each row's the clones alone raise (Blast.Key), as
+// Batch.AlertKeys names them.
+type LaunchedUnit struct {
+	Key    string
+	Alerts []string
 }
 
 // RecordFix records a fix launched for the alert f names, on its card and its repository:
 // a Dependabot or code scanning alert's fix is its card's group's on that repository, a
 // secret's its one alert's, and a row's the clones alone raise its advisory's there, an
 // alert of which must be stored on some repository, so the row follows it as an alert's
-// row follows its own. The fix is kept under its task branch, its worktree, and when
+// row follows its own. A batch, f naming its units, is recorded with what it claims
+// (recordBatch). The fix is kept under its task branch, its worktree, and when
 // it launched (security_fixes), so the alert's row finds its session and its pull request
 // from then on, and the window is told the tab changed. The alert is read as stored, open
 // or not, and whatever the switch says, since the launch read it open a moment before; one
@@ -51,6 +70,10 @@ type LaunchedFix struct {
 // is a function, not a bound method, so the window never reaches it: core records each fix
 // the launcher starts.
 func RecordFix(ctx context.Context, s *Service, f LaunchedFix) error {
+	if f.Units != nil {
+		return recordBatch(ctx, s, f)
+	}
+
 	kind, r, number, ok := parseAlertKey(f.Alert)
 
 	blastRepo, ghsa, blast := parseBlastKey(f.Alert)

@@ -182,9 +182,38 @@ func (d Data) WithAlert(a Alert) Data {
 
 // SampleAlert returns made-up data for a fix of an alert of kind, used to check a prompt for
 // security alerts and to preview it when no alert is open: the sample repository's fields,
-// as SampleRepo, and a made-up alert's of that kind. The session starts in the clone.
+// as SampleRepo, a made-up alert's of that kind, and, for a kind a batch takes, a made-up
+// batch's checklist (FixUnits), which only a batch prompt reads. The session starts in the
+// clone.
 func SampleAlert(kind AlertKind) Data {
-	return SampleRepo().WithAlert(sampleAlert(kind))
+	d := SampleRepo().WithAlert(sampleAlert(kind))
+	if kind != AlertSecretScanning {
+		d.FixUnits = sampleFixUnits()
+	}
+
+	return d
+}
+
+// sampleFixUnits are a made-up batch's units on the sample repository, worst first: a bump
+// of a package in a manifest, and a code scanning rule at places in several files.
+func sampleFixUnits() FixUnits {
+	return FixUnits{
+		{
+			Kind: AlertDependabot, Severity: "high", Alerts: 6, Package: "lodash", Ecosystem: "npm",
+			Manifest: "web/package.json", To: "4.17.21",
+		},
+		{
+			Kind: AlertCodeScanning, Severity: "high", Alerts: 14, Rule: "go/sql-injection", Tool: "CodeQL", Places: 14,
+			Files: []string{
+				"cmd/migrate/main.go", "internal/admin/users.go", "internal/api/export.go", "internal/api/search.go",
+				"internal/store/query.go", "internal/store/report.go",
+			},
+		},
+		{
+			Kind: AlertDependabot, Severity: "medium", Alerts: 3, Clones: 1, Package: "golang.org/x/net", Ecosystem: "Go",
+			Manifest: "go.mod", To: "0.33.0",
+		},
+	}
 }
 
 // sampleAlert returns a made-up alert of kind on the sample repository.
@@ -220,14 +249,15 @@ func sampleDependabot() Alert {
 }
 
 // sampleAlertVariants returns the sample alert of kind in the clone and in its own worktree,
-// both as is and with its optional text empty: no default branch known, no remote, and none
-// of the alert's values a kind's alert may lack, as in a preview.
+// both as is and with its optional text empty: no default branch known, no remote, none of
+// the alert's values a kind's alert may lack, and no batch's units, as in a preview.
 func sampleAlertVariants(kind AlertKind) []Data {
 	full := SampleAlert(kind)
 	bare := full
 	bare.DefaultBranch, bare.Remote = "", ""
 	bare.CVE, bare.PatchedVersion, bare.Requires, bare.ManifestPath = "", "", "", ""
 	bare.Location, bare.Message, bare.Provider, bare.Severity = "", "", "", ""
+	bare.FixUnits = nil
 
 	out := make([]Data, 0, 4)
 

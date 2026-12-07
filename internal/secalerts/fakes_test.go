@@ -716,11 +716,16 @@ func (f *fakeItems) set(pulls ...InboxPull) {
 	f.pulls = pulls
 }
 
-// fakeSessions is the agent sessions running a test gives the service.
+// fakeSessions is the agent sessions running a test gives the service, and what each said
+// last, by its ID: whole, unless partial names it; or wordsErr, for every one.
 type fakeSessions struct {
-	mu   sync.Mutex
-	live []AgentSession
-	err  error
+	mu       sync.Mutex
+	live     []AgentSession
+	err      error
+	words    map[string]string
+	partial  map[string]bool
+	wordsErr error
+	asked    []string
 }
 
 func (f *fakeSessions) List(context.Context) ([]AgentSession, error) {
@@ -728,6 +733,15 @@ func (f *fakeSessions) List(context.Context) ([]AgentSession, error) {
 	defer f.mu.Unlock()
 
 	return slices.Clone(f.live), f.err
+}
+
+func (f *fakeSessions) Checklist(_ context.Context, id string) (string, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.asked = append(f.asked, id)
+
+	return f.words[id], f.partial[id], f.wordsErr
 }
 
 // set sets the sessions running.
@@ -856,6 +870,7 @@ type rig struct {
 	inbox     *fakeInbox
 	tokens    *githubtest.Tokens
 	clock     *testutil.Clock
+	loc       *time.Location
 	events    *testutil.Events
 	progress  *testutil.Events
 	logs      *testutil.Logs
@@ -875,7 +890,7 @@ func newRig(t *testing.T, clones ...repo.Name) *rig {
 	r := &rig{
 		gh: gh, repos: &fakeRepos{}, settings: &fakeSettings{cfg: securityprefs.Defaults()}, budget: &fakeBudget{},
 		items: &fakeItems{}, live: &fakeSessions{}, routines: &fakeRoutines{on: map[int64]RoutineOn{}},
-		notices: &fakeNotices{}, inbox: &fakeInbox{}, tokens: githubtest.NewTokens(), clock: testutil.NewClock(start),
+		notices: &fakeNotices{}, inbox: &fakeInbox{}, tokens: githubtest.NewTokens(), clock: testutil.NewClock(start), loc: time.UTC,
 		events: &testutil.Events{}, progress: &testutil.Events{}, logs: &testutil.Logs{},
 	}
 	r.settings.cfg.Enabled = true
@@ -885,8 +900,17 @@ func newRig(t *testing.T, clones ...repo.Name) *rig {
 
 	r.gitHub = gitHubClient{client: client, tokens: r.tokens}
 	r.svc = r.serviceOver(testutil.DB(t))
+	byFix(t, r.svc)
 
 	return r
+}
+
+// byFix keeps the fix lens on s, as the tests of the cards by fix read them: a test of the
+// repository lens asks for it (SetLens).
+func byFix(t testing.TB, s *Service) {
+	t.Helper()
+
+	require.NoError(t, s.prefs.Set(t.Context(), KeyLens, string(LensFix)))
 }
 
 // serviceOver is a Service over pool and the rig's fakes, the clones' Go requirements read
@@ -905,7 +929,7 @@ func (r *rig) serviceTelling(pool *sql.DB, events event.Sink) *Service {
 	return NewService(Config{
 		Pool: pool, GitHub: r.gitHub, Repos: r.repos, Settings: r.settings, Budget: r.budget, Items: r.items,
 		Sessions: r.live, Routines: r.routines, Notices: r.notices, Manifests: manifests, Inbox: r.inbox, Clock: r.clock,
-		Events: events, Logger: r.logs.Logger(),
+		Location: r.loc, Events: events, Logger: r.logs.Logger(),
 	})
 }
 

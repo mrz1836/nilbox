@@ -52,6 +52,8 @@ What each number measures, how it was taken, and every recorded run, one topic a
 - [Scripts tab, first open](launches.md#scripts-tab-first-open)
 - [The Security tab's sweep](security-tab.md#the-security-tabs-sweep)
 - [Rendering at scale](security-tab.md#rendering-at-scale)
+- [The Security tab's two views at scale](security-tab.md#two-views-at-scale)
+- [Check now](security-tab.md#check-now)
 - [The engine's cycle](autopilot.md#the-engines-cycle)
 
 <br>

@@ -98,9 +98,9 @@ export function Launch(req: $models.LaunchRequest): $CancellablePromise<$models.
  *     and fill the prompt in for it, by the name it was made under;
  *  4. trust the folder, write the prompt file and the script, open it in the terminal
  *     chosen in settings, and record the session, with no item, under the ID minted for it;
- *  5. for a fix of a security alert, record the fix (FixRecorder): the alert, the task's
- *     branch, and the worktree's absolute folder, trying once more when that fails, then
- *     saying so in the result's Notice.
+ *  5. for a fix of a security alert, record the fix (FixRecorder): the alert, or a batch's
+ *     units, the task's branch, and the worktree's absolute folder, trying once more when
+ *     that fails, then saying so in the result's Notice, beside what a batch left out.
  *
  * A launch that fails once its worktree is made removes that worktree again, with its own
  * branch, where the worktree maker can (WorktreeDiscarder): it is new and unused, and a

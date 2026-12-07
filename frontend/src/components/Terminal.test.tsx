@@ -3,7 +3,7 @@ import type { CSSProperties, ReactElement, ReactNode } from 'react'
 import { describe, expect, it } from 'vitest'
 
 import { brand, palettes } from '../generated/brand'
-import { darkTokens } from '../lib/theme'
+import { colorProperty, darkTokens } from '../lib/theme'
 import { domShape } from '../test/dom'
 import { themeColors } from '../test/theme'
 import { lineStyle, Terminal } from './Terminal'
@@ -183,7 +183,7 @@ describe('Terminal', () => {
     expect(overrides).toEqual(themeColors())
 
     for (const [token, value] of Object.entries(palettes.dark)) {
-      expect(style.getPropertyValue(`--color-${token}`)).toBe(value)
+      expect(style.getPropertyValue(colorProperty(token))).toBe(value)
     }
   })
 })

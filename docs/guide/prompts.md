@@ -57,8 +57,8 @@ the newer majors it left alone) and **Upgrade majors too** (the same, major vers
 keeping only those whose checks pass after a reasonable fix). Both start in a worktree, out of plan
 mode; each names the clone's remote in its push only when that name is plain, and otherwise commits
 and stops, and names the default branch in `gh pr create --base` only when it is one plain word.
-Three are for security alerts, added once you turn the Security tab on, each the first default for
-its kind of alert in **Settings → Launching**: **Fix security alert** (move a Dependabot alert's
+Four are for security alerts, added once you turn the Security tab on. Three fix one alert, each
+the first default for its kind of alert in **Settings → Launching**: **Fix security alert** (move a Dependabot alert's
 package to the first patched version or later in every manifest that requires it, run the checks
 and the audit, and open a pull request that names the advisory; with no patched version, change
 nothing and say what a person could do), **Fix code scanning** (fix the code at the rule's location
@@ -67,8 +67,14 @@ the rule), and **Remove leaked secret** (move the value out of the code to an en
 or the repository's own pattern for secrets, never put the value anywhere new or rewrite history,
 find its copies by the name that holds it or by a pattern read from its file, never by typing it,
 and open a pull request that names what to rotate; the prompt never holds the secret, which the app
-never has).
-None dismisses or resolves the alert on GitHub. A
+never has). The fourth, **Fix repo alerts** (Fix repository alerts), fixes many of a repository's
+Dependabot and code scanning alerts in one session, one worktree, and one pull request: it shows
+the checklist of the fixes the session takes, works through them worst first, each a commit of its
+own, ticks each line as it goes, leaves one it can't do unticked with why, and ends with the list as
+it stands and the pull request's link. It is no kind's default unless you make it one. The
+Security tab's Fix dialog for a repository offers only prompts like it, and a card's Fix dialog
+offers them first, before the prompts for one alert. None dismisses or resolves an alert on
+GitHub. A
 starter new in a later version is added to your library once, as these were, and a starter whose
 text you never changed takes the new text when a later version changes it, keeping the title and
 settings you gave it. Review and Work on it are the app's first defaults for pull requests and
@@ -146,7 +152,12 @@ alert's, grouped as **Security alert** in the cheat sheet while the Security tab
 version it covers, `.AlertURL` then being the advisory's page) for a Dependabot alert; `.Rule`, `.Tool`, and `.Message` for a code scanning alert; `.Location` (as
 `path:line`) for a code scanning alert or a leaked secret; `.SecretType` and `.Provider` (who issued
 it, when the app can tell from its type) for a leaked secret, never the secret itself; and
-`.AlertURL` for every kind. A variable another kind's alert doesn't have is empty, so the cheat
+`.AlertURL` for every kind. A prompt that uses `.FixUnits` fixes many alerts of a repository in one
+session, as the **Fix repo alerts** starter does: it is the checklist of the fixes the session takes,
+worst first, one line each (`- [ ] [U1] Bump lodash (npm) in web/package.json to 4.17.21 — 6 alerts,
+worst high`), and no one alert's variable is set beside it. Keep each line's tag: the app reads
+the agent's ticks on the lines back to follow the session, and once it ends gives back to do each
+fix whose line is left unticked, with the reason written on it. A variable another kind's alert doesn't have is empty, so the cheat
 sheet names the kinds that have each and dims one none of the ticked kinds has, and the editor warns
 where a prompt uses one a kind it covers lacks (".Rule is empty for Dependabot alerts: it's only set
 for code scanning alerts."). Every other prompt never sees them set, marked **Alerts only**.
@@ -202,7 +213,10 @@ a worktree**, in `deps-20260115`, as an upgrade names its worktree, and the chea
 the sample repository's. A prompt for security alerts previews with an open alert of a kind it
 covers, from the Security tab while it is on, the first picked to start with, or **A sample alert**
 of the first kind it covers, its worktree named as a fix names its own, for what fixes the alert,
-as `sec-net-20260115`.
+as `sec-net-20260115`. A prompt that uses `.FixUnits` previews as a batch fills it in: an open
+alert's own fix as its one line, or, with the sample alert, a made-up batch of three (lodash in
+`web/package.json`, a code scanning rule in six files, and `golang.org/x/net`), no one alert's
+variable set, its worktree named for the repository, as `sec-example-repo-20260115`.
 
 ## Launch settings
 

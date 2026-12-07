@@ -59,8 +59,8 @@ export interface Update {
     "group": string;
 
     /**
-     * Dir is the directory the update is in, such as "/frontend", or "" for the root and
-     * when the title doesn't say.
+     * Dir is the directory the update is in, such as "/frontend", "/" for the root when the
+     * title names it (" in /"), and "" when the title doesn't say.
      */
     "dir": string;
 

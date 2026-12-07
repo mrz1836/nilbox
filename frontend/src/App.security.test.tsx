@@ -9,10 +9,16 @@ import {
   details,
   item,
   list,
+  mixedSecurityView,
   notification,
+  repoLensOf,
   securityCard,
   securityRelated,
+  securityRepoCard,
+  securityRepoView,
   securityRow,
+  securitySection,
+  securityUnit,
   securityView,
   settings,
   snapshot,
@@ -202,6 +208,30 @@ describe('App’s Security tab', () => {
     expect(platform.markNotificationsRead).toHaveBeenCalledExactlyOnceWith([24])
   })
 
+  it('opens the package card a banner from before names by its advisory’s old card', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    const entry = notification({
+      id: 25,
+      kind: 'security_high',
+      itemId: 0,
+      itemKind: '',
+      url: '',
+      securityCard: 'dependabot:GHSA-2c6m-9xrv-q8fj',
+    })
+    platform.listNotifications.mockResolvedValue({ items: [entry], unread: 1 })
+    await renderApp()
+    await screen.findByRole('button', { name: '1 unread notifications' })
+    await waitFor(() => {
+      expect(platform.securityCards).toHaveBeenCalled()
+    })
+
+    reveal({ url: entry.url, notificationId: 25 })
+
+    expect(await screen.findByRole('listitem', { name: 'golang.org/x/net' })).toHaveAttribute('data-highlighted')
+    expect(platform.markNotificationsRead).toHaveBeenCalledExactlyOnceWith([25])
+    expect(platform.openExternal).not.toHaveBeenCalled()
+  })
+
   it('opens the tab itself for a banner that sums up many cards, naming none', async () => {
     platform.getSettings.mockResolvedValue(on())
     const entry = notification({ id: 25, kind: 'security_critical', itemId: 0, itemKind: '', url: '' })
@@ -363,5 +393,238 @@ describe('App’s Security tab', () => {
       expect(screen.queryByRole('button', { name: 'Fix checks on #12' })).not.toBeInTheDocument()
     })
     expect(screen.getByRole('listitem', { name: /golang.org\/x\/net/ })).toBeInTheDocument()
+  })
+})
+
+describe('App’s Security tab, by repository', () => {
+  it('shows a card per repository by default, as Go keeps the lens, and asks for none', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    platform.securityCards.mockResolvedValue(securityRepoView())
+    await renderApp()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Security' }))
+
+    expect(await screen.findByRole('listitem', { name: 'acme-org/example-api' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Repositories' })).toBeChecked()
+    expect(platform.setSecurityLens).not.toHaveBeenCalled()
+  })
+
+  it('counts the repositories the toolbar’s filter keeps, and suggests their names', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    platform.securityCards.mockResolvedValue(
+      securityRepoView([securityRepoCard(), securityRepoCard({ name: 'example-web' })]),
+    )
+    await renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Security' }))
+    await screen.findByRole('listitem', { name: 'acme-org/example-web' })
+
+    const field = screen.getByRole('combobox', { name: 'Filter alerts' })
+    await userEvent.type(field, 'repo:')
+
+    expect(await screen.findByRole('option', { name: /acme-org\/example-web/ })).toBeInTheDocument()
+
+    await userEvent.type(field, 'web ')
+
+    const header = within(field.closest('header') as HTMLElement)
+    await waitFor(() => {
+      expect(header.getByRole('status')).toHaveTextContent('1 match')
+    })
+    expect(screen.queryByRole('listitem', { name: 'acme-org/example-api' })).toBeNull()
+  })
+
+  it('opens a card by fix from the menu bar in the fix lens for that visit alone, never keeping it', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    platform.securityCards.mockResolvedValue(securityRepoView())
+    await renderApp()
+    await screen.findByRole('button', { name: 'Security' })
+    await waitFor(() => {
+      expect(platform.securityCards).toHaveBeenCalled()
+    })
+
+    reveal({ security: 'dependabot:go/golang.org/x/net' })
+
+    const shown = await screen.findByRole('listitem', { name: 'golang.org/x/net' })
+    expect(shown).toHaveAttribute('data-highlighted')
+    expect(platform.securityCardsIn).toHaveBeenCalledWith('fix', '')
+    expect(platform.setSecurityLens, 'the lens kept stays').not.toHaveBeenCalled()
+    expect(screen.getByRole('radio', { name: 'Fixes' })).toBeChecked()
+
+    // An update while the visit lasts reads in its lens still.
+    send('inbox:updated')
+    await waitFor(() => {
+      expect(platform.securityCardsIn).toHaveBeenLastCalledWith('fix', expect.any(String))
+    })
+    expect(screen.getByRole('listitem', { name: 'golang.org/x/net' })).toBeInTheDocument()
+
+    // Left, the tab opens next in the lens kept.
+    const views = within(screen.getByRole('navigation', { name: 'Views' }))
+    const kept = platform.securityCards.mock.calls.length
+    await userEvent.click(views.getByRole('button', { name: 'Inbox' }))
+    await waitFor(() => {
+      expect(platform.securityCards.mock.calls.length, 'the view in the lens kept, read again').toBeGreaterThan(kept)
+    })
+    await userEvent.click(views.getByRole('button', { name: 'Security' }))
+
+    expect(await screen.findByRole('listitem', { name: 'acme-org/example-api' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Repositories' })).toBeChecked()
+    expect(platform.setSecurityLens).not.toHaveBeenCalled()
+  })
+
+  it('opens a repository’s card asked for by its key in the repository lens, for that visit alone', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    await renderApp()
+    await screen.findByRole('button', { name: 'Security' })
+    await waitFor(() => {
+      expect(platform.securityCards).toHaveBeenCalled()
+    })
+
+    reveal({ security: 'repo:acme-org/example-api' })
+
+    expect(await screen.findByRole('listitem', { name: 'acme-org/example-api' })).toHaveAttribute('data-highlighted')
+    expect(platform.securityCardsIn).toHaveBeenCalledWith('repo', '')
+    expect(platform.setSecurityLens).not.toHaveBeenCalled()
+  })
+
+  it('shows what a triage answers in the visit’s lens, though Go answers in the lens kept', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    platform.securityCards.mockResolvedValue(securityRepoView())
+    platform.snoozeSecurity.mockResolvedValue(securityRepoView())
+    await renderApp()
+    await screen.findByRole('button', { name: 'Security' })
+    await waitFor(() => {
+      expect(platform.securityCards).toHaveBeenCalled()
+    })
+
+    reveal({ security: 'dependabot:go/golang.org/x/net' })
+    const card = await screen.findByRole('listitem', { name: 'golang.org/x/net' })
+    const reads = platform.securityCardsIn.mock.calls.length
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Snooze for 3 days' }))
+
+    await waitFor(() => {
+      expect(platform.securityCardsIn.mock.calls.length).toBeGreaterThan(reads)
+    })
+    expect(platform.securityCardsIn).toHaveBeenLastCalledWith('fix', '')
+    expect(screen.getByRole('radio', { name: 'Fixes' })).toBeChecked()
+  })
+
+  it('shows a repository’s fix by fix from Also in, marked, in the fix lens', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    platform.securityCards.mockResolvedValue(
+      securityRepoView([securityRepoCard({}, [securityUnit({ card: 'dependabot:go/golang.org/x/net', alsoIn: 2 })])]),
+    )
+    await renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Security' }))
+    const repo = await screen.findByRole('listitem', { name: 'acme-org/example-api' })
+
+    await userEvent.click(within(repo).getByRole('button', { name: 'Show' }))
+    await userEvent.click(within(repo).getByRole('button', { name: 'Also in 2 repositories' }))
+
+    expect(await screen.findByRole('listitem', { name: 'golang.org/x/net' })).toHaveAttribute('data-highlighted')
+    expect(platform.setSecurityLens).toHaveBeenCalledExactlyOnceWith('fix')
+    expect(screen.queryByRole('listitem', { name: 'acme-org/example-api' })).toBeNull()
+  })
+
+  it('shows a fix of a repository snoozed by fix in Snoozed, from Also in there, not Open’s card', async () => {
+    const net = securityCard()
+    const snoozedRepo = securityRepoCard({ edge: 'none', snoozedUntil: '2026-06-18T12:00:00Z' }, [
+      securityUnit({ card: net.key, alsoIn: 1 }),
+    ])
+    platform.getSettings.mockResolvedValue(on())
+    platform.securityCards.mockResolvedValue(
+      securityRepoView([securityRepoCard()], {
+        shown: {
+          open: [securitySection({ repos: [securityRepoCard()] })],
+          snoozed: [securitySection({ repos: [snoozedRepo] })],
+          dismissed: [],
+        },
+      }),
+    )
+    platform.setSecurityLens.mockResolvedValue(
+      securityView({ open: [net], snoozed: [{ ...net, snoozedUntil: '2026-06-18T12:00:00Z' }] }),
+    )
+    await renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Security' }))
+    await userEvent.click(await screen.findByRole('tab', { name: /Snoozed/ }))
+    const repo = await screen.findByRole('listitem', { name: 'acme-org/example-api' })
+
+    await userEvent.click(within(repo).getByRole('button', { name: 'acme-org/example-api' }))
+    await userEvent.click(within(repo).getByRole('button', { name: 'Also in 1 repository' }))
+
+    expect(await screen.findByRole('listitem', { name: 'golang.org/x/net' })).toHaveAttribute('data-highlighted')
+    expect(screen.getByRole('tab', { name: /Snoozed/ })).toHaveAttribute('aria-selected', 'true')
+  })
+})
+
+describe('App’s Security tab, its posture strip', () => {
+  // showStrip opens the tab on the mixed sample, in lens, once its strip shows, and is the
+  // toolbar's field.
+  async function showStrip(lens: 'fix' | 'repo' = 'fix') {
+    platform.getSettings.mockResolvedValue(on())
+    platform.securityCards.mockResolvedValue(lens === 'fix' ? mixedSecurityView() : repoLensOf(mixedSecurityView()))
+    await renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Security' }))
+    await screen.findByRole('group', { name: 'Filter by severity' })
+
+    return screen.getByRole('combobox', { name: 'Filter alerts' })
+  }
+
+  // pressed are the severity tiles pressed, by their severity.
+  function pressed(): (string | undefined)[] {
+    return [...document.querySelectorAll<HTMLElement>('[data-tile][aria-pressed="true"]')].map((t) => t.dataset.tile)
+  }
+
+  // tile is the severity tile whose label starts with label.
+  function tile(label: string): HTMLElement {
+    return within(screen.getByRole('group', { name: 'Filter by severity' })).getByRole('button', {
+      name: new RegExp(`^${label}:`),
+    })
+  }
+
+  it('presses two tiles for severity:critical,high typed, and pressing them writes the same', async () => {
+    const field = await showStrip()
+
+    await userEvent.type(field, 'severity:critical,high')
+
+    await waitFor(() => {
+      expect(pressed()).toEqual(['critical', 'high'])
+    })
+
+    await userEvent.clear(field)
+    await waitFor(() => {
+      expect(pressed()).toEqual([])
+    })
+
+    await userEvent.click(tile('Critical'))
+    await userEvent.click(tile('High'))
+
+    expect(field).toHaveValue('severity:critical,high')
+    await waitFor(() => {
+      expect(pressed()).toEqual(['critical', 'high'])
+    })
+
+    // Pressed again, a tile takes its severity out, the other kept.
+    await userEvent.click(tile('Critical'))
+
+    expect(field).toHaveValue('severity:high')
+  })
+
+  it('writes Runtime only and a kind among the words typed, in either lens, and takes them out again', async () => {
+    const field = await showStrip('repo')
+
+    await userEvent.type(field, 'lodash')
+    await userEvent.click(screen.getByRole('switch', { name: 'Runtime only' }))
+    await userEvent.click(
+      within(screen.getByRole('group', { name: 'Filter by kind' })).getByRole('button', { name: /^Dependabot/ }),
+    )
+
+    expect(field).toHaveValue('lodash -is:dev kind:dependabot')
+    await waitFor(() => {
+      expect(screen.getByRole('switch', { name: 'Runtime only' })).toBeChecked()
+    })
+
+    await userEvent.click(screen.getByRole('switch', { name: 'Runtime only' }))
+
+    expect(field).toHaveValue('lodash kind:dependabot')
   })
 })

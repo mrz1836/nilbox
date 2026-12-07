@@ -3,6 +3,7 @@ package prompts
 import (
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -132,6 +133,13 @@ func TestEveryDataTextIsSanitized(t *testing.T) {
 	for path, s := range after {
 		assert.Equal(t, sanitizeLine(s), s, "Data.sanitized doesn't sanitize %s", path)
 	}
+
+	// The one text Data prints over several lines, a batch's checklist, is a line per unit,
+	// each made of the sanitized texts above.
+	units := d.sanitized().FixUnits
+	require.Len(t, units, 1, "the guard fills one fix unit")
+	assert.NotContains(t, units.String(), "\n", "one unit, one line")
+	assert.True(t, strings.HasPrefix(units.String(), "- [ ] [U1] "), units.String())
 }
 
 // TestFillTextReachesNestedText checks the guard's own walk: text in a nested struct, a

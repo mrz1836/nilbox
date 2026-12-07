@@ -17,14 +17,16 @@ import (
 // The Security tab at scale, on the inspector's sample alerts (the curated set and the fleet
 // beyond it, devtools.SampleSize): what building the view costs the app, as the window, the
 // menu bar, and the sweep's tally each ask for it, and how large the view the window decodes
-// is. docs/performance/security-tab.md records the numbers:
+// is, in each lens (lens=repo, by repository, and lens=fix, by fix).
+// docs/performance/security-tab.md records the numbers:
 //
 //	go test -run '^$' -bench 'BenchmarkSecurity' -benchmem -count 10 ./internal/devtools/
 
 // benchSizes are the sizes the benchmarks run at: a large account's alerts, the one users
-// reported the tab slow at, and four times it.
+// reported the tab slow at, four times it, and the most the samples hold
+// (devtools.MaxSampleAlerts).
 func benchSizes() []int {
-	return []int{500, 2000}
+	return []int{500, 2000, devtools.MaxSampleAlerts}
 }
 
 // benchSecurity returns the Security tab of a fresh database with alerts sample alerts in,
@@ -58,10 +60,27 @@ func eachSize(b *testing.B, bench func(b *testing.B, svc *secalerts.Service)) {
 	}
 }
 
+// eachLens runs bench once per lens and size, the tab shown through that lens, as a
+// sub-benchmark named lens=<lens>/alerts=<n>.
+func eachLens(b *testing.B, bench func(b *testing.B, svc *secalerts.Service)) {
+	b.Helper()
+
+	for _, lens := range secalerts.Lenses() {
+		b.Run("lens="+string(lens), func(b *testing.B) {
+			eachSize(b, func(b *testing.B, svc *secalerts.Service) {
+				_, err := svc.SetLens(b.Context(), lens)
+				require.NoError(b, err)
+
+				bench(b, svc)
+			})
+		})
+	}
+}
+
 // BenchmarkSecurityCards builds the view the window and the menu bar read, and reports the
 // size of its JSON, which the window decodes, as bytes/view.
 func BenchmarkSecurityCards(b *testing.B) {
-	eachSize(b, func(b *testing.B, svc *secalerts.Service) {
+	eachLens(b, func(b *testing.B, svc *secalerts.Service) {
 		view, err := svc.Cards(b.Context())
 		require.NoError(b, err)
 
@@ -82,7 +101,7 @@ func BenchmarkSecurityCards(b *testing.B) {
 
 // BenchmarkSecurityStatus reads the sweep's status, which counts the alerts open.
 func BenchmarkSecurityStatus(b *testing.B) {
-	eachSize(b, func(b *testing.B, svc *secalerts.Service) {
+	eachLens(b, func(b *testing.B, svc *secalerts.Service) {
 		b.ReportAllocs()
 
 		for b.Loop() {
@@ -109,9 +128,9 @@ func BenchmarkSecurityRelated(b *testing.B) {
 
 // BenchmarkSecurityUpdate is what one security:updated costs the app in all: the sweep's
 // tally builds the view to count it, then the window reads the cards and the status, the
-// menu bar the cards, and the inbox's cards their chips.
+// menu bar the open cards by fix, and the inbox's cards their chips.
 func BenchmarkSecurityUpdate(b *testing.B) {
-	eachSize(b, func(b *testing.B, svc *secalerts.Service) {
+	eachLens(b, func(b *testing.B, svc *secalerts.Service) {
 		b.ReportAllocs()
 
 		for b.Loop() {
@@ -182,12 +201,17 @@ func BenchmarkSampleInboxSnapshot(b *testing.B) {
 	b.ReportMetric(float64(len(data)), "bytes/snapshot")
 }
 
-// securityUpdate reads, through svc, what one security:updated has read.
+// securityUpdate reads, through svc, what one security:updated has read: the sweep's tally
+// and the window read the view, and the menu bar the open cards by fix.
 func securityUpdate(ctx context.Context, svc *secalerts.Service) error {
-	for range 3 {
+	for range 2 {
 		if _, err := svc.Cards(ctx); err != nil {
 			return err
 		}
+	}
+
+	if _, _, err := secalerts.OpenCards(ctx, svc); err != nil {
+		return err
 	}
 
 	if _, err := svc.Status(ctx); err != nil {
@@ -203,7 +227,7 @@ func securityUpdate(ctx context.Context, svc *secalerts.Service) error {
 // order in turn, so each SetSortOrder writes it and builds the view afresh: what a change
 // costs, where BenchmarkSecurityCards reads a view nothing changed.
 func BenchmarkSecurityRebuild(b *testing.B) {
-	eachSize(b, func(b *testing.B, svc *secalerts.Service) {
+	eachLens(b, func(b *testing.B, svc *secalerts.Service) {
 		orders := []secalerts.SortOrder{secalerts.SortRecent, secalerts.SortLevel}
 		round := 0
 

@@ -63,8 +63,9 @@ refused, and the connection can't write besides.
 
 **Sample security alerts.** `magex inspect:security samples=on` stands sample alerts in for the
 Security tab's own (Labs), so the tab shows every kind of card and every state a row can be in
-with no real alert and no request to GitHub: seven repositories, one pinned without a clone, so
-its rows say **Not cloned**; Dependabot alerts from critical to low, on runtime and development
+with no real alert and no request to GitHub: eight repositories, one pinned without a clone, so
+its rows say **Not cloned**, and one, acme-org/example-api, with 112 alerts that 24 fixes clear,
+more than one session should take, so its **Fix…** warns and offers passes; Dependabot alerts from critical to low, on runtime and development
 dependencies, one with Dependabot's pull request open (its checks failing), one Dependabot
 couldn't update, one another pull request bumps, merges waiting for GitHub (one still waiting
 after a day); code scanning alerts with a fix running in its worktree, a fix's pull request open,
@@ -84,10 +85,14 @@ puts yours back, then removes them too. The tab offers neither **Clone it** nor 
 a sample repository, and its **Fix…** opens the Fix dialog as on your own, which launches nothing
 and says so; the launcher refuses a clone of one, and a fix of a sample alert, anyway. Try it on a sandbox's data
 (`magex app:fresh`, then `data=` its folder), so turning the switch on reads nothing of yours.
-With `alerts=2000`, a fleet joins the curated set, to that many open in all (the curated 16
-among them), over `repos=` more repositories (one for every five alerts without it): Dependabot
-advisories on one to six repositories each, code scanning rules gathering many rows, secrets,
-Go advisories whose blast radius reaches more clones, fixes, sessions, and bumps; samples in
+With `alerts=2000`, a fleet joins the curated set, to that many open in all (the curated 128
+among them), over `repos=` more repositories (one for every five of the fleet's alerts without
+it): Dependabot advisories on one to six repositories each, code scanning rules gathering many
+rows, secrets, Go advisories whose blast radius reaches more clones, fixes, sessions, and bumps,
+from `alerts=228` (100 of the fleet's) on blocks of a repository's fixes (lodash with six
+advisories in `web/package.json` and, at a later version, three in `tools/package.json`, among
+others), every alert raised within the last 60 days, and one more closed over the last 30 for
+every ten of the fleet's alerts (300 at most), for a trend; samples in
 already are swapped straight for the new ones, never through your own.
 
 **Sample mode.** `magex app:fresh inbox=300 alerts=500` (or `app:dev fresh=true` with the same)

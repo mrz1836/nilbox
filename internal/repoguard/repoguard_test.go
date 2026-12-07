@@ -1008,11 +1008,11 @@ func TestWailsAllowed(t *testing.T) {
 // testSupportDirs hold the test-support packages, which must never reach the app: the
 // helpers and fakes the test suites share, the runner the suites of scriptrun's kinds
 // share, which builds on them, Autopilot's simulator, the fakes of internal/github, the
-// fake clone root, and the sheets' fake of who can be assigned.
+// fake clone root, the sheets' fake of who can be assigned, and the Security tab's fixtures.
 func testSupportDirs() []string {
 	return []string{
 		"internal/testutil", "internal/scriptrun/scriptruntest", "internal/autopilot/sim", "internal/github/githubtest",
-		"internal/localrepos/localrepostest", "internal/assignees/assigneestest",
+		"internal/localrepos/localrepostest", "internal/assignees/assigneestest", "internal/secalerts/secalertstest",
 	}
 }
 

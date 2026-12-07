@@ -49,7 +49,7 @@ func TestAFirstReadSumsUpWhatIsAlreadyOpen(t *testing.T) {
 	}, told[0], "never a critical alert too, though a secret ranks critical; two secrets, two cards: it names none")
 	assert.Equal(t, Notice{
 		Kind: NoticeCritical, Title: "2 critical alerts already open",
-		Body: "Found on a first read of example-repo and other-repo.", Card: "dependabot:GHSA-aaaa-aaaa-aaaa",
+		Body: "Found on a first read of example-repo and other-repo.", Card: netCard,
 	}, told[1], "both on one card, which it names")
 	assert.Equal(t, "1 high alert already open", told[2].Title)
 	assert.Equal(t, "https://github.com/acme-org/example-repo/security/dependabot/2", told[2].URL,
@@ -90,7 +90,7 @@ func TestANewAlertIsToldOncePerCard(t *testing.T) {
 	assert.Equal(t, Notice{
 		Kind: NoticeCritical, Title: "A flaw in golang.org/x/net",
 		Body: "Fixed in golang.org/x/net 0.31.0 · on example-repo and other-repo",
-		URL:  "https://github.com/advisories/GHSA-aaaa-aaaa-aaaa", Card: "dependabot:GHSA-aaaa-aaaa-aaaa",
+		URL:  "https://github.com/advisories/GHSA-aaaa-aaaa-aaaa", Card: netCard,
 	}, told[1], "a card on many repositories opens its advisory")
 	assert.Equal(t, Notice{
 		Kind: NoticeHigh, Title: "go/clear-text-logging", Body: "CodeQL go/clear-text-logging in main.go:3",
@@ -117,7 +117,7 @@ func TestTheSweepTheSwitchAsksForSumsUpEvenWhatWasReadBefore(t *testing.T) {
 	assert.Equal(t, []Notice{{
 		Kind: NoticeCritical, Title: "1 critical alert already open", Body: "Found on a first read of the repository's alerts.",
 		URL: "https://github.com/acme-org/example-repo/security/dependabot/1", Repo: exampleRepo(),
-		Card: "dependabot:GHSA-aaaa-aaaa-aaaa",
+		Card: netCard,
 	}}, r.notices.take(), "the first sweep after the switch turns on finds what is open already")
 }
 
@@ -163,7 +163,23 @@ func TestNoticesOfATally(t *testing.T) {
 	require.Len(t, told, 1, "one card, once")
 	assert.Equal(t, "on a-repo, b-repo, c-repo, and 2 more", told[0].Body, "naming the first three")
 	assert.Equal(t, NoticeHigh, told[0].Kind)
-	assert.Equal(t, "dependabot:GHSA-hhhh", told[0].Card, "a click opens its card")
+	assert.Equal(t, "dependabot:/GHSA-hhhh", told[0].Card, "a click opens its card, its advisory in the place of the package it names none of")
+
+	lodash := high
+	lodash.row.fields.Package, lodash.row.fields.Ecosystem = "lodash", "NPM"
+	other := lodash
+	other.row.number, other.row.group, other.row.severity = 4, "GHSA-jjjj", SeverityCritical
+
+	one := notices(tally{opened: []changedAlert{lodash, other}})
+	require.Len(t, one, 1, "two advisories of one package are one card, told once")
+	assert.Equal(t, NoticeCritical, one[0].Kind, "as its worst alert")
+	assert.Equal(t, "dependabot:npm/lodash", one[0].Card)
+
+	lodash.row.fields.PatchedVersion, other.row.fields.PatchedVersion = "4.17.21", "4.17.12"
+	bumped := notices(tally{opened: []changedAlert{lodash, other}})
+	require.Len(t, bumped, 1)
+	assert.Equal(t, "Fixed in lodash 4.17.21", bumped[0].Body,
+		"the bump that clears the card, never the worst advisory's own fix, which clears it alone")
 
 	firsts := make([]changedAlert, 0, 2)
 
@@ -184,7 +200,7 @@ func TestNoticesOfATally(t *testing.T) {
 	}}})
 	assert.Equal(t, []Notice{{
 		Kind: NoticeFixed, Title: "High", Body: "GitHub closed the alert.", URL: "https://example.test/3", Repo: exampleRepo(),
-		Card: "dependabot:GHSA-hhhh",
+		Card: "dependabot:/GHSA-hhhh",
 	}}, fixed, "a fix whose pull request didn't merge, its alert closed anyway")
 }
 

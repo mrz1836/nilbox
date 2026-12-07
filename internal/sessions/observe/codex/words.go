@@ -23,7 +23,8 @@ const wordsTailBytes = 4 << 20
 const rolloutDepth = 3
 
 // Words reads a Codex session's last message in full from its rollout file, for
-// sessions.Service.LastWords.
+// sessions.Service.LastWords, and its newest message holding a line, for
+// sessions.WholeWordsHolding.
 type Words struct {
 	// Home is the user's home directory, whose .codex is the default Codex home.
 	Home string
@@ -33,6 +34,20 @@ type Words struct {
 // the end of the thread's rollout file. It returns sessions.ErrNoWords when the file can't
 // be found or holds no message from the agent.
 func (w Words) LastWords(_ context.Context, r sessions.Record) (string, error) {
+	return w.newest(r, func(string) bool { return true })
+}
+
+// WordsHolding returns the newest message the agent wrote in the session r's thread that
+// holds line alone on a line of its own, read from the end of the thread's rollout file as
+// LastWords reads the last one. It returns sessions.ErrNoWords when the file can't be found
+// or its end holds no such message.
+func (w Words) WordsHolding(_ context.Context, r sessions.Record, line string) (string, error) {
+	return w.newest(r, func(text string) bool { return sessions.Holds(text, line) })
+}
+
+// newest returns the newest message the agent wrote in the session r's thread, in the end
+// of its rollout file, that keep keeps, or sessions.ErrNoWords for none.
+func (w Words) newest(r sessions.Record, keep func(string) bool) (string, error) {
 	home := r.ConfigDir
 	if home == "" {
 		home = filepath.Join(w.Home, codexInfo().ConfigDir)
@@ -43,7 +58,7 @@ func (w Words) LastWords(_ context.Context, r sessions.Record) (string, error) {
 		return "", sessions.ErrNoWords
 	}
 
-	text, err := lastAgentText(path, wordsTailBytes)
+	text, err := lastAgentTextWhere(path, wordsTailBytes, keep)
 	if err != nil {
 		return "", err
 	}
@@ -56,9 +71,15 @@ func (w Words) LastWords(_ context.Context, r sessions.Record) (string, error) {
 }
 
 // lastAgentText returns the last message the agent wrote in the rollout file at path, read
-// from its last n bytes, or "" when they hold none. Only a regular file, or a link to one,
-// is read (paths.ReadTail), so a pipe never blocks the read.
+// from its last n bytes, or "" when they hold none.
 func lastAgentText(path string, n int64) (string, error) {
+	return lastAgentTextWhere(path, n, func(string) bool { return true })
+}
+
+// lastAgentTextWhere returns the last message the agent wrote in the rollout file at path,
+// read from its last n bytes, that keep keeps, or "" when they hold none. Only a regular
+// file, or a link to one, is read (paths.ReadTail), so a pipe never blocks the read.
+func lastAgentTextWhere(path string, n int64, keep func(string) bool) (string, error) {
 	data, cut, err := paths.ReadTail(path, n)
 	if err != nil {
 		return "", fmt.Errorf("read the rollout file: %w", err)
@@ -70,7 +91,7 @@ func lastAgentText(path string, n int64) (string, error) {
 	}
 
 	for _, line := range slices.Backward(lines) {
-		if text := agentText(line); text != "" {
+		if text := agentText(line); text != "" && keep(text) {
 			return text, nil
 		}
 	}

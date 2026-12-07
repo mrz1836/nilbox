@@ -161,6 +161,8 @@ export interface ListHeaderProps<T extends string> {
   onChange: (tab: T) => void
   // collapsed leaves off the rule under the header, which the list then ends with.
   collapsed?: boolean
+  // lead is a control before the tabs, at the header's left: the Security tab's lens.
+  lead?: ReactNode
   // children are the header's controls at its right: the kind, the sort, the toggle.
   children?: ReactNode
 }
@@ -175,10 +177,12 @@ export function ListHeader<T extends string>({
   value,
   onChange,
   collapsed = false,
+  lead,
   children,
 }: ListHeaderProps<T>) {
   return (
     <div className={`@container flex items-center gap-1 px-1.5 ${collapsed ? '' : 'border-b border-border'}`}>
+      {lead}
       <Tabs
         baseId={baseId}
         label={title}

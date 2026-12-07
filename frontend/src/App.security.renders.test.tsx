@@ -3,12 +3,22 @@ import userEvent from '@testing-library/user-event'
 import { Profiler, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
+import type { RepoCardViewProps } from './components/security/RepoCard'
 import type { SecurityCardViewProps } from './components/security/SecurityCard'
 import type { SecurityRowLineProps } from './components/security/SecurityRow'
 import { repoName, sectionsOf } from './lib/security'
-import { filterSecurity, securitySuggestions } from './lib/securityFilter'
+import { filterRepos, filterSecurity, securitySuggestions } from './lib/securityFilter'
+import { repoCardsOf } from './lib/securityRepo'
+import { noSelection, pickedIn, picksOf, withCard as tickCard } from './lib/securitySelect'
 import { shareView } from './lib/securityShare'
-import type { AgentSession, SecurityCard, SecuritySection, SecuritySession, SecurityView } from './platform'
+import type {
+  AgentSession,
+  SecurityCard,
+  SecurityRepoCard,
+  SecuritySection,
+  SecuritySession,
+  SecurityView,
+} from './platform'
 import { nextTask } from './test/async'
 import {
   agentSession,
@@ -16,6 +26,8 @@ import {
   item,
   levelShown,
   list,
+  repoLensOf,
+  securityBatch,
   securityProgress,
   securityPull,
   securitySection,
@@ -44,11 +56,12 @@ import { platform, renderApp, send } from './test/platform'
 // compiled reports a run through the React Compiler.
 const compiled = import.meta.env.REACT_COMPILER === '1'
 
-// counts are what the profile records: the cards and their rows rendered and mounted, the
-// commits, and the time React spent rendering.
+// counts are what the profile records: the cards by fix and their rows rendered and
+// mounted, the repositories' cards, the commits, and the time React spent rendering.
 const counts = vi.hoisted(() => ({
   cards: { renders: 0, mounts: 0 },
   rows: { renders: 0, mounts: 0 },
+  repos: { renders: 0, mounts: 0 },
   commits: 0,
   ms: 0,
 }))
@@ -134,6 +147,29 @@ vi.mock('./components/security/SecurityRow', async (importOriginal) => {
   return { ...actual, SecurityRowLine: real.memoized ? memo(CountedRow, real.compare) : CountedRow }
 })
 
+vi.mock('./components/security/RepoCard', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./components/security/RepoCard')>()
+  const { memo, useState } = await import('react')
+  const real = realOf(actual.RepoCardView)
+
+  // counted records a render of a repository's card, as a card's by fix is.
+  const counted = () => {
+    counts.repos.renders += 1
+  }
+
+  function CountedRepo(props: RepoCardViewProps) {
+    'use no memo'
+    useState(() => {
+      counts.repos.mounts += 1
+    })
+    counted()
+
+    return real.body(props)
+  }
+
+  return { ...actual, RepoCardView: real.memoized ? memo(CountedRepo, real.compare) : CountedRepo }
+})
+
 vi.mock('./platform', () => import('./test/platform').then((fake) => fake.platform))
 
 // cards is how many open cards the tab holds: a large account's alerts.
@@ -142,6 +178,10 @@ const cards = 500
 // firstPage is how many cards the tab draws of a list at first, and how many more each
 // time its end comes near (SecurityView's pageSize).
 const firstPage = 40
+
+// lensFirst is how many cards the tab draws of a list at first after a change of lens, the
+// rest of its first page a frame later (SecurityView's lensFirst).
+const lensFirst = 16
 
 // Step is a step of the profile.
 type Step =
@@ -155,6 +195,14 @@ type Step =
   | 'filter'
   | 'cleared'
   | 'sort'
+  | 'lens'
+  | 'unfold'
+  | 'repoChanged'
+  | 'tick'
+  | 'select'
+  | 'selectTick'
+  | 'selectOff'
+  | 'filterRepos'
   | 'progress'
 
 // Bound is the most cards a step may render, through the compiler and as written.
@@ -179,10 +227,49 @@ const most: Readonly<Record<Step, Bound>> = {
   sessions: { compiled: 1, plain: 2 * cards }, // the one whose session changed
   snooze: { compiled: 0, plain: 2 * cards }, // none, as the one snoozed leaves
   toastClosed: { compiled: 0, plain: 2 * cards }, // none
-  filter: { compiled: 0, plain: 2 * cards }, // none: the first page of those that match stays
+  // The first page of those that match stays: those of it the keystroke narrows to the rows
+  // it matches, alone (narrowedFirst, which the step holds it to exactly).
+  filter: { compiled: firstPage, plain: 2 * cards },
   cleared: { compiled: firstPage, plain: 2 * firstPage }, // the first page again, those it brings back
   sort: { compiled: firstPage, plain: 2 * firstPage }, // the first page of the new order, those not drawn
+  lens: { compiled: 0, plain: 0 }, // none: the cards by fix leave
+  unfold: { compiled: 0, plain: 0 }, // none
+  repoChanged: { compiled: 0, plain: 0 }, // none
+  tick: { compiled: 0, plain: 0 }, // none
+  select: { compiled: 0, plain: 0 }, // none
+  selectTick: { compiled: 0, plain: 0 }, // none
+  selectOff: { compiled: 0, plain: 0 }, // none
+  filterRepos: { compiled: 0, plain: 0 }, // none
   progress: { compiled: 0, plain: 2 * firstPage }, // none
+}
+
+// mostRepos are the most repositories' cards each step may render: none before the lens
+// shows them; the switch, the repositories' first page, each once, and none by fix (most);
+// unfolding the biggest repository, that card alone, its other cards keeping their props;
+// a batch's tick, the card that follows it alone; entering select mode, none (the list's
+// data-selecting shows the boxes); ticking a card's box, that card alone, and leaving select
+// mode, the card ticked alone; and a keystroke in the filter by repository, the first page of
+// those that match, each once.
+const mostRepos: Readonly<Record<Step, Bound>> = {
+  open: { compiled: 0, plain: 0 },
+  more: { compiled: 0, plain: 0 },
+  changed: { compiled: 0, plain: 0 },
+  unchanged: { compiled: 0, plain: 0 },
+  sessions: { compiled: 0, plain: 0 },
+  snooze: { compiled: 0, plain: 0 },
+  toastClosed: { compiled: 0, plain: 0 },
+  filter: { compiled: 0, plain: 0 },
+  cleared: { compiled: 0, plain: 0 },
+  sort: { compiled: 0, plain: 0 },
+  lens: { compiled: firstPage, plain: 2 * firstPage },
+  unfold: { compiled: 1, plain: 2 * firstPage },
+  repoChanged: { compiled: 1, plain: 2 * firstPage }, // the one that changed
+  tick: { compiled: 1, plain: 2 * firstPage }, // the one whose batch ticked
+  select: { compiled: 0, plain: 2 * firstPage }, // none
+  selectTick: { compiled: 1, plain: 2 * firstPage }, // the one ticked
+  selectOff: { compiled: 1, plain: 2 * firstPage }, // the one ticked, unticked
+  filterRepos: { compiled: firstPage, plain: 2 * firstPage }, // the first page of those that match
+  progress: { compiled: 0, plain: 2 * firstPage },
 }
 
 // keystroke is the key the filter's step types into the empty field: the first letter of a
@@ -203,6 +290,8 @@ interface Measure {
   cardMounts: number
   rows: number
   rowMounts: number
+  repos: number
+  repoMounts: number
   commits: number
   ms: number
 }
@@ -220,6 +309,8 @@ async function measure(run: () => Promise<void> | void): Promise<Measure> {
   counts.cards.mounts = 0
   counts.rows.renders = 0
   counts.rows.mounts = 0
+  counts.repos.renders = 0
+  counts.repos.mounts = 0
   counts.commits = 0
   counts.ms = 0
   await run()
@@ -230,6 +321,8 @@ async function measure(run: () => Promise<void> | void): Promise<Measure> {
     cardMounts: counts.cards.mounts,
     rows: counts.rows.renders,
     rowMounts: counts.rows.mounts,
+    repos: counts.repos.renders,
+    repoMounts: counts.repos.mounts,
     commits: counts.commits,
     ms: Math.round(counts.ms),
   }
@@ -324,6 +417,39 @@ function withCard(view: SecurityView, key: string, change: (card: SecurityCard) 
   }
 }
 
+// withRepo is a view in the repository lens with change made to the repository's card keyed
+// key, in every list's sections.
+function withRepo(view: SecurityView, key: string, change: (card: SecurityRepoCard) => SecurityRepoCard): SecurityView {
+  const shown = (sections: SecuritySection[]) =>
+    sections.map((s) => ({ ...s, repos: s.repos.map((r) => (r.key === key ? change(r) : r)) }))
+
+  return {
+    ...view,
+    shown: { open: shown(view.shown.open), snoozed: shown(view.shown.snoozed), dismissed: shown(view.shown.dismissed) },
+  }
+}
+
+// ticked is a view in the repository lens once the repository's card keyed key follows a
+// batch of seven fixes whose session ticked done of them: its first fix claimed by the batch,
+// its card's batch, and the view's batches, as Go reads them after each tick.
+function ticked(view: SecurityView, key: string, done: number): SecurityView {
+  const card = must(
+    view.shown.open.flatMap((s) => s.repos).find((r) => r.key === key),
+    'the repository whose batch ticks',
+  )
+  const task = `sec-${card.name}-20260615`
+  const batch = securityBatch({ owner: card.owner, name: card.name, repoKey: card.repoKey, task, done })
+
+  return {
+    ...withRepo(view, key, (r) => ({
+      ...r,
+      units: r.units.map((u, i) => (i === 0 ? { ...u, state: 'fixing', claimedBy: task, batchable: false } : u)),
+      batch: { task, units: batch.units, done, released: [] },
+    })),
+    batches: [batch],
+  }
+}
+
 // pullOpened is a card of one repository once Dependabot opened its pull request there, as
 // the sweep after it reads it.
 function pullOpened(card: SecurityCard): SecurityCard {
@@ -335,7 +461,7 @@ function pullOpened(card: SecurityCard): SecurityCard {
     url: `https://github.com/${repo}/pull/4242`,
     by: 'dependabot',
     checksState: 'running',
-    title: `Bump ${card.advisory?.package ?? ''}`,
+    title: `Bump ${card.package?.name ?? ''}`,
   })
 
   return {
@@ -472,6 +598,11 @@ function setUp() {
   })
   platform.setSecuritySortOrder.mockImplementation(() => {
     state.view = recentIn(state.view)
+
+    return answer()
+  })
+  platform.setSecurityLens.mockImplementation(() => {
+    state.view = repoLensOf(state.view)
 
     return answer()
   })
@@ -618,6 +749,16 @@ describe('App rendering, the Security tab', () => {
     expect(matches).toBeLessThan(listed)
     expect(filter.cardMounts).toBe(0)
 
+    // Words match row by row, so a card of the first page the keystroke keeps but narrows to
+    // its rows that match renders, and no other.
+    const whole = new Set(state.view.open)
+    const narrowedFirst = matched.sections
+      .flatMap((s) => s.cards)
+      .slice(0, firstPage)
+      .filter((c) => !whole.has(c)).length
+
+    expect(filter.cards).toBeLessThanOrEqual(compiled ? narrowedFirst : most.filter.plain)
+
     // Clearing the filter brings back the list's first page, mounting those of it the
     // filter hid.
     const firstKeys = state.view.shown.open.flatMap((s) => s.cards.map((c) => c.key)).slice(0, firstPage)
@@ -647,6 +788,139 @@ describe('App rendering, the Security tab', () => {
     expect(platform.setSecuritySortOrder).toHaveBeenCalledExactlyOnceWith('recent')
     expect(sort.cardMounts).toBe(recent.filter((k) => !firstKeys.includes(k)).length)
 
+    // A change of lens, to the repositories, which Go answers with the view in it: a
+    // screenful of the repositories mounts first, then the rest of their first page, and no
+    // card by fix renders as they leave.
+    let firstShown = 0
+    const lens = await measure(async () => {
+      await userEvent.click(
+        within(found('[role="radiogroup"][aria-label="Show alerts by"]')).getByLabelText('Repositories'),
+      )
+      await waitFor(() => {
+        expect(shownKeys().every((k) => k?.startsWith('repo:') === true)).toBe(true)
+      }, wait)
+      firstShown = shownKeys().length
+      await waitFor(() => {
+        expect(shownKeys()).toHaveLength(Math.min(state.view.shown.open.flatMap((s) => s.repos).length, firstPage))
+      }, wait)
+    })
+
+    const repos = state.view.shown.open.flatMap((s) => s.repos)
+    expect(firstShown, 'a screenful of the repositories shows first').toBe(lensFirst)
+    expect(platform.setSecurityLens).toHaveBeenCalledExactlyOnceWith('repo')
+    expect(lens.repoMounts).toBe(Math.min(repos.length, firstPage))
+    expect(shownKeys()).toHaveLength(Math.min(repos.length, firstPage))
+
+    // Unfolding the biggest repository drawn, its groups' first fixes: that card alone
+    // renders.
+    const drawnRepos = new Set(shownKeys())
+    const biggest = must(
+      [...repos].filter((r) => drawnRepos.has(r.key)).sort((a, b) => b.units.length - a.units.length)[0],
+      'a repository drawn',
+    )
+    const unfold = await measure(async () => {
+      await userEvent.click(found(`[data-card="${biggest.key}"] button[data-card-title]`))
+      await waitFor(() => {
+        expect(found(`[data-card="${biggest.key}"] [data-units]`)).toBeInTheDocument()
+      }, wait)
+    })
+
+    expect(unfold.repoMounts).toBe(0)
+
+    // A read after a sweep that changed one repository drawn, its edge now waiting: that
+    // card alone renders, every other keeping its object.
+    const other = must(
+      repos.find((r) => drawnRepos.has(r.key) && r.key !== biggest.key && r.edge !== 'waiting'),
+      'another repository drawn',
+    )
+    state.view = withRepo(state.view, other.key, (r) => ({ ...r, edge: 'waiting', toDo: 0, asks: false }))
+    const repoChanged = await measure(async () => {
+      send('security:updated', { open: cards, cards, badge: cards, new: 0, closed: 0 })
+      await waitFor(() => {
+        expect(found(`[data-card="${other.key}"] [data-edge]`)).toHaveAttribute('data-edge', 'waiting')
+      }, wait)
+    })
+
+    expect(repoChanged.repoMounts).toBe(0)
+
+    // A batch's session ticking one more fix off its checklist, on a third repository drawn,
+    // which follows the batch from a read before (not measured): the read after the tick
+    // renders that card alone, every other card and batch keeping its object.
+    const ticking = must(
+      repos.find((r) => drawnRepos.has(r.key) && r.key !== biggest.key && r.key !== other.key),
+      'a third repository drawn',
+    ).key
+    state.view = ticked(state.view, ticking, 2)
+    send('security:updated', { open: cards, cards, badge: cards, new: 0, closed: 0 })
+    await waitFor(() => {
+      expect(found(`[data-card="${ticking}"] [data-ticks]`)).toHaveAttribute('data-ticks', '2/7')
+    }, wait)
+    state.view = ticked(state.view, ticking, 3)
+    const tick = await measure(async () => {
+      send('security:updated', { open: cards, cards, badge: cards, new: 0, closed: 0 })
+      await waitFor(() => {
+        expect(found(`[data-card="${ticking}"] [data-ticks]`)).toHaveAttribute('data-ticks', '3/7')
+      }, wait)
+    })
+
+    expect(tick.repoMounts).toBe(0)
+
+    // Entering select mode: the list's root is marked, which shows each card's box by style
+    // alone, so no card renders.
+    const select = await measure(async () => {
+      await userEvent.click(found('button[data-select]'))
+      await waitFor(() => {
+        expect(found('section[aria-label="Security alerts"]')).toHaveAttribute('data-selecting')
+      }, wait)
+    })
+
+    expect(select.repoMounts).toBe(0)
+
+    // Ticking one card's box: that card alone renders, and the bulk bar shows.
+    const chosen = must(
+      repos.find((r) => drawnRepos.has(r.key) && r.key !== ticking && r.units.some((u) => u.ticked)),
+      'a repository drawn with a fix to tick',
+    )
+    const selectTick = await measure(async () => {
+      await userEvent.click(found(`[data-card="${chosen.key}"] input[data-select-card]`))
+      await waitFor(() => {
+        expect(found(`[data-card="${chosen.key}"] input[data-select-card]`)).toBeChecked()
+        expect(found('[data-bulk-bar]')).toBeInTheDocument()
+      }, wait)
+    })
+
+    expect(selectTick.repoMounts).toBe(0)
+
+    // Leaving select mode: the list's root loses its mark, the bulk bar goes, and the card
+    // ticked, unticked, renders alone.
+    const selectOff = await measure(async () => {
+      await userEvent.click(found('button[data-select]'))
+      await waitFor(() => {
+        expect(found('section[aria-label="Security alerts"]')).not.toHaveAttribute('data-selecting')
+        expect(document.querySelector('[data-bulk-bar]')).toBeNull()
+      }, wait)
+    })
+
+    expect(selectOff.repoMounts).toBe(0)
+
+    // A keystroke in the toolbar's filter, by repository: the list it leaves drawn from its
+    // first page again, each repository that matches narrowed to its fixes that do.
+    const byRepo = must(filterRepos(sectionsOf(state.view, 'open'), keystroke), 'a filter by repository').matches
+    const filterRepoStep = await measure(async () => {
+      await userEvent.click(found('input[aria-label="Filter alerts"]'))
+      await userEvent.keyboard(keystroke)
+      await waitFor(() => {
+        expect(shownKeys()).toHaveLength(Math.min(byRepo, firstPage))
+      }, wait)
+    })
+
+    expect(byRepo).toBeGreaterThan(0)
+    expect(byRepo).toBeLessThan(repos.length)
+    await userEvent.click(found('button[aria-label="Clear the search"]'))
+    await waitFor(() => {
+      expect(shownKeys()).toHaveLength(Math.min(repos.length, firstPage))
+    }, wait)
+
     // A sweep's progress as it reads on, measured last: from the first progress heard, the
     // sweep's line counts its time every second, which would add its renders to every step
     // after it. The first starts the line, and the next is measured.
@@ -674,26 +948,40 @@ describe('App rendering, the Security tab', () => {
       filter,
       cleared,
       sort,
+      lens,
+      unfold,
+      repoChanged,
+      tick,
+      select,
+      selectTick,
+      selectOff,
+      filterRepos: filterRepoStep,
       progress,
     }
 
     if (compiled) {
       console.warn(
         [
-          `Security render profile, ${String(cards)} cards on ${String(rows)} rows (cards rendered / cards mounted / rows rendered / rows mounted / commits / ms rendering):`,
+          `Security render profile, ${String(cards)} cards on ${String(rows)} rows, ${String(repos.length)} repositories (cards rendered / cards mounted / rows rendered / rows mounted / repositories rendered / repositories mounted / commits / ms rendering):`,
           ...Object.entries(steps).map(
             ([step, m]) =>
-              `  ${step}: ${String(m.cards)} / ${String(m.cardMounts)} / ${String(m.rows)} / ${String(m.rowMounts)} / ${String(m.commits)} / ${String(m.ms)}`,
+              `  ${step}: ${String(m.cards)} / ${String(m.cardMounts)} / ${String(m.rows)} / ${String(m.rowMounts)} / ${String(m.repos)} / ${String(m.repoMounts)} / ${String(m.commits)} / ${String(m.ms)}`,
           ),
         ].join('\n'),
       )
     }
 
-    // No step renders more cards than its line of most allows; a failure names each that did.
+    // No step renders more cards of either lens than its lines of most and mostRepos allow;
+    // a failure names each that did.
     const column = compiled ? 'compiled' : 'plain'
-    const over = (Object.keys(steps) as Step[])
-      .filter((step) => steps[step].cards > most[step][column])
-      .map((step) => `${step}: ${String(steps[step].cards)} cards, at most ${String(most[step][column])}`)
+    const over = (Object.keys(steps) as Step[]).flatMap((step) => [
+      ...(steps[step].cards > most[step][column]
+        ? [`${step}: ${String(steps[step].cards)} cards, at most ${String(most[step][column])}`]
+        : []),
+      ...(steps[step].repos > mostRepos[step][column]
+        ? [`${step}: ${String(steps[step].repos)} repositories, at most ${String(mostRepos[step][column])}`]
+        : []),
+    ])
 
     expect(over).toEqual([])
   })
@@ -701,7 +989,8 @@ describe('App rendering, the Security tab', () => {
   // The tab's own work on its data, apart from rendering, at four times the cards a large
   // account has: decoding the view a read answers (the runtime's JSON.parse of the bound
   // call's answer), keeping what didn't change of the view before (shareView), the
-  // toolbar's filter over the list, and its suggestions for a key. Each is what a web worker
+  // toolbar's filter over the list, its suggestions for a key, and select mode ticking every
+  // repository and the bulk bar counting them. Each is what a web worker
   // could take off the main thread, and each takes a few milliseconds, against a copy of the
   // whole view to and from a worker each time (docs/performance/security-tab.md records the
   // numbers and the decision). The bounds only catch a step grown out of all proportion.
@@ -722,15 +1011,30 @@ describe('App rendering, the Security tab', () => {
     const share = time(() => shareView(before, after))
     const filter = time(() => filterSecurity(sectionsOf(large, 'open'), 'severity:critical'))
     const suggest = time(() => securitySuggestions(large.open, 'repo:', 5))
+    // The same alerts by repository: their filter, alert by alert.
+    const byRepo = repoLensOf(large)
+    const repoFilter = time(() => filterRepos(sectionsOf(byRepo, 'open'), 'severity:critical'))
+    // Select mode at its largest: every repository's box ticked, and the bulk bar counting
+    // them, which it does on each render of the tab while anything is ticked.
+    const repos = repoCardsOf(sectionsOf(byRepo, 'open'))
+    let selection = noSelection
+    const tickAll = time(() => {
+      selection = repos.reduce((s, card) => tickCard(s, card, true), noSelection)
+    })
+    const count = time(() => picksOf(pickedIn(repos, selection)))
 
     if (compiled) {
       console.warn(
         `Security tab's own work, 2,000 cards, ${(text.length / 1e6).toFixed(1)} MB of JSON (ms): parse ${parse.toFixed(1)}, ` +
-          `share ${share.toFixed(1)}, filter ${filter.toFixed(1)}, suggest ${suggest.toFixed(1)}`,
+          `share ${share.toFixed(1)}, filter ${filter.toFixed(1)}, suggest ${suggest.toFixed(1)}, ` +
+          `filter by repository ${repoFilter.toFixed(1)}, tick all ${String(repos.length)} repositories ` +
+          `${tickAll.toFixed(1)}, count them ${count.toFixed(1)}`,
       )
     }
 
-    for (const ms of [parse, share, filter, suggest]) {
+    expect(picksOf(pickedIn(repos, selection)).repos).toBe(repos.filter((r) => r.units.some((u) => u.ticked)).length)
+
+    for (const ms of [parse, share, filter, suggest, repoFilter, tickAll, count]) {
       expect(ms).toBeLessThan(2000)
     }
   })

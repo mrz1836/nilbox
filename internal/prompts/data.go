@@ -101,6 +101,7 @@ const (
 	typeText   = "text"
 	typeNumber = "number"
 	typeYesNo  = "yes/no"
+	typeList   = "list"
 )
 
 // Variable groups, in the order the cheat sheet shows them.
@@ -342,6 +343,11 @@ type Data struct {
 
 	// AlertURL is the security alert's page on GitHub.
 	AlertURL string
+
+	// FixUnits are the fix units a batch, a session that fixes many alerts of one
+	// repository, takes on, worst first, which print as its checklist (FixUnits.String);
+	// none for any other launch. A batch sets no other alert's value.
+	FixUnits FixUnits
 }
 
 // Variable describes one of Data's fields for the cheat sheet.
@@ -428,6 +434,12 @@ func alertSheet() []Variable {
 		text("SecretType", "A leaked secret's type, such as GitHub Personal Access Token (never the secret)", secret),
 		text("Provider", "Who issued the secret, where it's revoked, or empty when not known", secret),
 		text("AlertURL", "The alert's page on GitHub", AlertKinds()),
+		{
+			Name: fixUnitsVar, Group: groupAlert, Type: typeList, AlertKinds: []AlertKind{AlertDependabot, AlertCodeScanning},
+			Description: "A prompt that uses it fixes many alerts of the repository in one session: the fixes it takes, " +
+				"worst first, as a checklist, one line each, such as - [ ] [U1] Bump lodash (npm) in web/package.json " +
+				"to 4.17.21 — 6 alerts, worst high. No other alert's value is set then",
+		},
 	}
 }
 
@@ -699,6 +711,7 @@ func (d Data) sanitized() Data {
 	d.Attempt = min(max(d.Attempt, 0), maxAttempt)
 
 	sanitizeAlert(&d)
+	d.FixUnits = d.FixUnits.sanitized()
 
 	d.BranchIsPlain = plainName(branch) && d.Branch == branch
 	d.RemoteIsPlain = plainName(remote) && d.Remote == remote

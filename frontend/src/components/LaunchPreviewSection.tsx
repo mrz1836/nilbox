@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 
 import type { Choices } from '../lib/launchChoices'
 import { terminalLabel } from '../lib/terminals'
@@ -6,7 +6,7 @@ import { useDebouncedQuery } from '../lib/useQuery'
 import { counted } from '../lib/format'
 import type { ItemKind, WorktreePlan } from '../platform'
 import { ErrorText } from './controls'
-import { ChevronRightIcon } from './icons'
+import { ChevronDownIcon, ChevronRightIcon } from './icons'
 
 // LaunchSubject is what a launch is for, as the launch options and their preview need it:
 // an inbox item, by its kind, or a repository, whose launch has no item, as the Deps page's
@@ -29,11 +29,24 @@ export interface LaunchPreviewSectionProps {
   choices: Choices
   // label is the button's words: Preview, unless the launch names it otherwise.
   label?: string
+  // open and onToggle make the preview one of a dialog's one-line sections, of which one
+  // opens at a time (DisclosureSection), its caller's to open and close; summary then says
+  // what it holds while closed, and planned is the plan the caller asked for, which it
+  // shows rather than asking again. Without them, it opens and closes on its own, and asks
+  // for the plan while open, as the launch menu's Preview does.
+  open?: boolean
+  onToggle?: () => void
+  summary?: ReactNode
+  planned?: PreviewState
 }
 
-// PreviewState is what the preview shows: the plan still on its way, the plan, or why
-// there is none.
-type PreviewState = { kind: 'loading' } | { kind: 'ready'; preview: Plan } | { kind: 'failed'; message: string }
+// PreviewState is what the preview shows: the plan still on its way, the plan, why it
+// failed, or, for a caller's plan with nothing to plan yet, why not.
+export type PreviewState =
+  | { kind: 'loading' }
+  | { kind: 'ready'; preview: Plan }
+  | { kind: 'failed'; message: string }
+  | { kind: 'none'; why: string }
 
 // PlannedWorktree is what a plan does to the item's worktree, as the launch menu's Preview
 // and a routine's both have it; baseFromSettings, which a routine's never sets, says a new
@@ -88,11 +101,14 @@ export function worktreeLine(wt: PlannedWorktree): string {
 
 // PlannedLaunch shows a plan: the prompt as the session receives it, what it does to the
 // worktree, where it starts with its permissions and the terminal it opens in, the changes
-// to its environment, and the command.
-export function PlannedLaunch({ plan }: { plan: Plan }) {
+// to its environment, and the command. The prompt scrolls under a cap of its own, unless
+// whole, as in a section that scrolls itself.
+export function PlannedLaunch({ plan, whole = false }: { plan: Plan; whole?: boolean }) {
   return (
     <>
-      <pre className="max-h-44 overflow-y-auto rounded-md border border-border bg-background p-2.5 font-mono text-caption leading-[1.35rem] break-words whitespace-pre-wrap">
+      <pre
+        className={`${whole ? '' : 'max-h-44 overflow-y-auto'} rounded-md border border-border bg-background p-2.5 font-mono text-caption leading-[1.35rem] break-words whitespace-pre-wrap`}
+      >
         {plan.prompt}
       </pre>
       {plan.worktree !== null && <p className="text-xs text-text">{worktreeLine(plan.worktree)}</p>}
@@ -120,26 +136,125 @@ export function PlannedLaunch({ plan }: { plan: Plan }) {
   )
 }
 
+// usePlannedLaunch asks for subject's launch planned with choices, while enabled, again
+// once the choices rest after a change. While they rest, it holds how the last ask went;
+// once asked, it says it is planning. The choices count by what they hold, so choices made
+// again alike ask nothing.
+export function usePlannedLaunch(
+  subject: Pick<LaunchSubject, 'key' | 'preview'>,
+  choices: Choices,
+  enabled: boolean,
+): PreviewState {
+  const planned = useDebouncedQuery(() => subject.preview(choices), [subject.key, JSON.stringify(choices)], 120, {
+    enabled,
+  })
+
+  return planned.pending && !planned.waiting
+    ? { kind: 'loading' }
+    : planned.error !== ''
+      ? { kind: 'failed', message: planned.error }
+      : planned.data === undefined
+        ? { kind: 'loading' }
+        : { kind: 'ready', preview: planned.data }
+}
+
+// PreviewBody is a preview's plan as it stands: planning, why it failed, why there is
+// nothing to plan, or the plan.
+function PreviewBody({ state, whole }: { state: PreviewState; whole: boolean }) {
+  switch (state.kind) {
+    case 'loading':
+      return <p className="text-xs text-muted">Planning the launch…</p>
+    case 'failed':
+      return <ErrorText error={state.message} />
+    case 'none':
+      return <p className="text-xs text-muted">{state.why}</p>
+    case 'ready':
+      return <PlannedLaunch plan={state.preview} whole={whole} />
+  }
+}
+
+export interface DisclosureSectionProps {
+  // id names the section's parts.
+  id: string
+  // title is its name, in small capitals; summary, after it, says what it holds, closed or
+  // open.
+  title: string
+  summary: ReactNode
+  open: boolean
+  onToggle: () => void
+  children: ReactNode
+}
+
+// DisclosureSection is one of a dialog's one-line sections, of which one opens at a time,
+// as the caller's open and onToggle say: its heading, a button, its title in the prompt
+// library's small capitals beside a line that says what it holds even while closed, and,
+// open, what it holds under it, which scrolls inside the section, so a dialog of them never
+// scrolls as a whole. Open, the section may shrink (min-h-0) to what the dialog leaves it,
+// and never takes flex-1, which the desktop's WebKit would draw empty (see LaunchFrame).
+export function DisclosureSection({ id, title, summary, open, onToggle, children }: DisclosureSectionProps) {
+  return (
+    <section
+      data-section={title}
+      aria-labelledby={`${id}-head`}
+      className={`border-t border-border ${open ? 'flex min-h-0 flex-col' : ''}`}
+    >
+      <h3 className="shrink-0">
+        <button
+          id={`${id}-head`}
+          type="button"
+          aria-expanded={open}
+          aria-controls={`${id}-body`}
+          onClick={onToggle}
+          className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left transition-colors hover:bg-raised/60 short:py-1.5"
+        >
+          <span className="w-14 shrink-0 text-caption font-semibold tracking-wide text-text/80 uppercase">{title}</span>
+          <span className="min-w-0 grow truncate text-xs text-muted">{summary}</span>
+          <ChevronDownIcon
+            className={`size-3.5 shrink-0 text-muted transition-transform ${open ? '' : '-rotate-90'}`}
+          />
+        </button>
+      </h3>
+      {open && (
+        <div
+          id={`${id}-body`}
+          data-scroller
+          className="flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain px-3.5 pb-3"
+        >
+          {children}
+        </div>
+      )}
+    </section>
+  )
+}
+
 // LaunchPreviewSection is the launch menu's Preview: on request, it shows exactly what the
 // launch would run, which is the filled-in prompt, the worktree it makes or resumes, where
-// it starts, and the command. It reloads as the choices, or the subject, change.
-export function LaunchPreviewSection({ subject, choices, label = 'Preview' }: LaunchPreviewSectionProps) {
+// it starts, and the command. It reloads as the choices, or the subject, change. Given
+// open and onToggle, it is one of a dialog's one-line sections (DisclosureSection), which
+// says what it holds while closed (summary) and shows the prompt whole, its section
+// scrolling.
+export function LaunchPreviewSection({
+  subject,
+  choices,
+  label = 'Preview',
+  open: shown,
+  onToggle,
+  summary,
+  planned,
+}: LaunchPreviewSectionProps) {
   const id = useId()
-  const [open, setOpen] = useState(false)
-  // The plan is asked for again, once the choices rest, while the preview is open. While
-  // they rest, the preview shows how the last ask went; once asked, it says it is planning.
-  // The choices count by what they hold, so choices made again alike ask nothing.
-  const planned = useDebouncedQuery(() => subject.preview(choices), [subject.key, JSON.stringify(choices)], 120, {
-    enabled: open,
-  })
-  const state: PreviewState =
-    planned.pending && !planned.waiting
-      ? { kind: 'loading' }
-      : planned.error !== ''
-        ? { kind: 'failed', message: planned.error }
-        : planned.data === undefined
-          ? { kind: 'loading' }
-          : { kind: 'ready', preview: planned.data }
+  const [own, setOwn] = useState(false)
+  const open = shown ?? own
+  const asked = usePlannedLaunch(subject, choices, open && planned === undefined)
+  const state = planned ?? asked
+
+  if (shown !== undefined && onToggle !== undefined) {
+    return (
+      <DisclosureSection id={id} title={label} summary={summary} open={shown} onToggle={onToggle}>
+        <PreviewBody state={state} whole />
+      </DisclosureSection>
+    )
+  }
 
   return (
     <div className="border-t border-border">
@@ -148,7 +263,7 @@ export function LaunchPreviewSection({ subject, choices, label = 'Preview' }: La
         aria-expanded={open}
         aria-controls={`${id}-preview`}
         onClick={() => {
-          setOpen((was) => !was)
+          setOwn((was) => !was)
         }}
         className="flex w-full items-center gap-1.5 px-3.5 py-2 text-left text-body text-muted transition-colors hover:text-text"
       >
@@ -157,13 +272,7 @@ export function LaunchPreviewSection({ subject, choices, label = 'Preview' }: La
       </button>
       {open && (
         <div id={`${id}-preview`} className="flex flex-col gap-2 px-3.5 pb-3">
-          {state.kind === 'loading' ? (
-            <p className="text-xs text-muted">Planning the launch…</p>
-          ) : state.kind === 'failed' ? (
-            <ErrorText error={state.message} />
-          ) : (
-            <PlannedLaunch plan={state.preview} />
-          )}
+          <PreviewBody state={state} whole={false} />
         </div>
       )}
     </div>

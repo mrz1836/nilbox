@@ -27,8 +27,8 @@ import (
 // merge waiting a day builds it again on its own, and no read after a write ever takes a
 // view a read before it was building.
 
-// netCard is the card of netGHSA's alerts.
-const netCard = "dependabot:" + netGHSA
+// netCard is the card of netGHSA's alerts: golang.org/x/net's, a package of Go's.
+const netCard = "dependabot:go/" + netPackage
 
 // relatedItem is the inbox's item of Dependabot's pull request #12, which cacheRig's alert
 // names.
@@ -133,6 +133,12 @@ func TestEachChangeOfWhatTheViewIsBuiltFromBuildsItAgain(t *testing.T) {
 			name: "the order", rebuilds: true,
 			change: func(t *testing.T, r *rig) {
 				require.NoError(t, r.svc.prefs.Set(t.Context(), KeySortOrder, string(SortRecent)))
+			},
+		},
+		{
+			name: "the lens", rebuilds: true,
+			change: func(t *testing.T, r *rig) {
+				require.NoError(t, r.svc.prefs.Set(t.Context(), KeyLens, string(LensRepo)))
 			},
 		},
 		{
@@ -362,6 +368,10 @@ func TestTheVersionNamesWhatTheViewHolds(t *testing.T) {
 	sorted, err := r.svc.SetSortOrder(t.Context(), SortRepo)
 	require.NoError(t, err)
 	assert.NotEqual(t, snoozed.Version, sorted.Version, "the order is part of it")
+
+	byRepo, err := r.svc.SetLens(t.Context(), LensRepo)
+	require.NoError(t, err)
+	assert.NotEqual(t, sorted.Version, byRepo.Version, "and so is the lens")
 }
 
 func TestCardsIfChangedSendsTheViewOnlyWhenItChanged(t *testing.T) {
@@ -592,6 +602,29 @@ func TestAnOrderKeptNeverTakesAViewAReadBeforeItWasBuilding(t *testing.T) {
 	})
 }
 
+func TestALensKeptNeverTakesAViewAReadBeforeItWasBuilding(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		r := sweptBubbleRig(t)
+		built, release := holdNextBuild(r.svc)
+		before := cardsLater(t.Context(), r.svc)
+
+		<-built
+
+		after, err := r.svc.SetLens(t.Context(), LensRepo)
+		require.NoError(t, err)
+		assert.Equal(t, LensRepo, after.Lens)
+
+		close(release)
+		assert.Equal(t, LensFix, arrived(t, before).Lens)
+
+		view, err := r.svc.Cards(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, after, view)
+	})
+}
+
 func TestASourceStandingInNeverKeepsAViewBuiltFromTheOneItReplaced(t *testing.T) {
 	t.Parallel()
 
@@ -614,7 +647,8 @@ func TestASourceStandingInNeverKeepsAViewBuiltFromTheOneItReplaced(t *testing.T)
 
 		close(release) // the build ends once the source stood in
 		synctest.Wait()
-		assert.Nil(t, r.svc.views.get(), "a build begun before the source stood in keeps nothing")
+		assert.Nil(t, r.svc.views.of(LensRepo).get(), "a build begun before the source stood in keeps nothing")
+		assert.Nil(t, r.svc.views.of(LensFix).get(), "nor does any lens's")
 
 		view, err := r.svc.Cards(t.Context())
 		require.NoError(t, err)
@@ -768,6 +802,20 @@ func TestEveryColumnReadIsInTheKey(t *testing.T) {
 		check(t, "ListMerges", key(queries.SecurityMerge{}), keysEach(changeEachField(t, queries.SecurityMerge{}), key))
 	})
 
+	t.Run("claims", func(t *testing.T) {
+		t.Parallel()
+
+		key := func(r queries.SecurityFixClaim) string {
+			return keyOf(func(k *keyHash) { k.claimRows("claims", []queries.SecurityFixClaim{r}) })
+		}
+
+		check(t, "ListUnresolvedClaims", key(queries.SecurityFixClaim{}),
+			keysEach(changeEachField(t, queries.SecurityFixClaim{}), key))
+
+		assert.NotEqual(t, key(queries.SecurityFixClaim{AlertNumber: 1}), key(queries.SecurityFixClaim{Advisory: "GHSA-1"}),
+			"a row the clones raise is apart from an alert's")
+	})
+
 	t.Run("advisories", func(t *testing.T) {
 		t.Parallel()
 
@@ -811,6 +859,15 @@ func TestEveryColumnReadIsInTheKey(t *testing.T) {
 		key := func(c securityprefs.Config) string { return keyOf(func(k *keyHash) { k.settings(c) }) }
 
 		check(t, "securityprefs.Config", key(securityprefs.Config{}), keysEach(changeEachField(t, securityprefs.Config{}), key))
+	})
+
+	t.Run("the order and the lens", func(t *testing.T) {
+		t.Parallel()
+
+		key := func(p viewPrefs) string { return keyOf(func(k *keyHash) { k.viewPrefs(p) }) }
+
+		check(t, "viewPrefs", key(viewPrefs{}), keysEach(changeEachField(t, viewPrefs{}), key))
+		assert.NotEqual(t, key(viewPrefs{Order: "repo"}), key(viewPrefs{Lens: "repo"}), "an order is apart from a lens")
 	})
 
 	t.Run("rules", func(t *testing.T) {

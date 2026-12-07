@@ -35,6 +35,18 @@ export function CardsIfChanged(version: string): $CancellablePromise<$models.Car
 }
 
 /**
+ * CardsIn returns the version of the view in lens, and the view itself only when its version
+ * isn't version, as CardsIfChanged does, without keeping lens as the tab's: what a window
+ * reads to show a card asked for elsewhere in that card's own lens, for that visit alone, and
+ * the alerts by fix the prompt editor previews a prompt with, whichever lens the tab keeps.
+ * The view in each lens is kept apart (viewCache), so neither read drops the other's. A lens
+ * this build doesn't know is refused. It asks GitHub nothing.
+ */
+export function CardsIn(lens: $models.Lens, version: string): $CancellablePromise<$models.CardsRead> {
+    return $Call.ByID(2995180812, lens, version);
+}
+
+/**
  * CheckNow sweeps at once, every list again, those GitHub said are off and those refused
  * for want of a scope included, and returns the status it leaves. One already running is
  * waited for first. While the switch is off it reads nothing. One that takes the slot
@@ -77,6 +89,10 @@ export function OpenAlert(key: string): $CancellablePromise<$models.OpenAlert> {
  * prunes, leaves the status as the last whole sweep left it, and tells the window and the
  * notices what it found. It returns the view as the read left it, where a card whose
  * alerts all closed is gone; a card no longer shown, or the switch off, reads nothing.
+ *
+ * A repository's card (RepoCard.Key, repo:<owner>/<name>) is read again the same way, on
+ * its repository alone and for every kind: its Dependabot query, and its code scanning and
+ * secret scanning lists, each as a card of that kind reads them.
  */
 export function Refresh(key: string): $CancellablePromise<$models.View> {
     return $Call.ByID(197993403, key);
@@ -93,6 +109,17 @@ export function Related(): $CancellablePromise<$models.Related> {
 }
 
 /**
+ * RepoFixPlan returns the fix units of the repository name (owner/name), each with its
+ * alerts and what is already happening about it, worst first, and how many a batch may
+ * take in each scope: what the Fix dialog of a repository shows as it opens, which the
+ * window reads through the bindings. A repository the sweep doesn't read has none. It asks
+ * GitHub nothing. While the switch is off, the plan holds nothing.
+ */
+export function RepoFixPlan(name: string): $CancellablePromise<$models.FixPlan> {
+    return $Call.ByID(1876087184, name);
+}
+
+/**
  * Restore brings each of targets back, its snooze or dismissal forgotten, and returns the
  * view: the undo of Snooze and Dismiss. Restoring one not set aside does nothing, and a
  * restore none of whose targets is set aside, by its own triage, is refused, so the window
@@ -101,6 +128,15 @@ export function Related(): $CancellablePromise<$models.Related> {
  */
 export function Restore(targets: $models.Target[] | null): $CancellablePromise<$models.View> {
     return $Call.ByID(3724121298, targets);
+}
+
+/**
+ * SetLens keeps lens as the Security tab's lens for every list, writing it and reading it
+ * back in one transaction, and returns the view in it. A lens this build doesn't know is
+ * refused, and nothing is stored.
+ */
+export function SetLens(lens: $models.Lens): $CancellablePromise<$models.View> {
+    return $Call.ByID(3785607452, lens);
 }
 
 /**
@@ -139,4 +175,14 @@ export function Snooze(targets: $models.Target[] | null, days: number): $Cancell
  */
 export function Status(): $CancellablePromise<$models.Status> {
     return $Call.ByID(2648373010);
+}
+
+/**
+ * Trend returns how many alerts opened and closed each of the last TrendDays days, in the
+ * user's days (Config.Location), on every repository the sweep reads, the generic secrets
+ * only while their switch is on. It reads what the sweeps stored, counted by the database,
+ * and asks GitHub nothing.
+ */
+export function Trend(): $CancellablePromise<$models.Trend> {
+    return $Call.ByID(1421728391);
 }

@@ -1,8 +1,10 @@
 package claude_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -39,4 +41,45 @@ func TestWordsReadsTheLastMessageInFull(t *testing.T) {
 
 	_, err = words.LastWords(t.Context(), sessions.Record{AgentSessionID: wordsSession, ConfigDir: empty})
 	require.ErrorIs(t, err, sessions.ErrNoWords, "a transcript with no message of the session's own")
+}
+
+func TestWordsReadsTheNewestMessageHoldingALine(t *testing.T) {
+	t.Parallel()
+
+	home := t.TempDir()
+	project := filepath.Join(home, ".claude", "projects", "example-repo")
+	require.NoError(t, os.MkdirAll(project, 0o700))
+
+	message := func(text string, sidechain bool) string {
+		body, err := json.Marshal(map[string]any{
+			"type": "assistant", "isSidechain": sidechain,
+			"message": map[string]any{"role": "assistant", "content": []map[string]string{{"type": "text", "text": text}}},
+		})
+		require.NoError(t, err)
+
+		return string(body)
+	}
+
+	lines := []string{
+		message("<!-- list -->\n- [ ] [U1] Bump it", false),
+		message("<!-- list -->\n- [x] [U1] Bump it (abc1234)", false),
+		message("<!-- list -->\n- [ ] [U1] a subagent's", true),
+		message("Running the tests now.", false),
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(project, wordsSession+".jsonl"),
+		[]byte(strings.Join(lines, "\n")+"\n"), 0o600))
+
+	words := claude.Words{Home: home}
+	r := sessions.Record{AgentSessionID: wordsSession}
+
+	got, err := words.WordsHolding(t.Context(), r, "<!-- list -->")
+	require.NoError(t, err)
+	assert.Equal(t, "<!-- list -->\n- [x] [U1] Bump it (abc1234)", got, "the session's own newest holding it, not a subagent's")
+
+	last, err := words.LastWords(t.Context(), r)
+	require.NoError(t, err)
+	assert.Equal(t, "Running the tests now.", last)
+
+	_, err = words.WordsHolding(t.Context(), r, "<!-- other -->")
+	require.ErrorIs(t, err, sessions.ErrNoWords)
 }

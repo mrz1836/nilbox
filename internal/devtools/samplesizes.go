@@ -24,8 +24,9 @@ const sampleSizesFile = "samples.json"
 
 const (
 	// CuratedSampleAlerts is how many alerts the curated set holds open, the fewest the
-	// Security tab's samples hold.
-	CuratedSampleAlerts = 16
+	// Security tab's samples hold: 16 on its first seven repositories, and acme-org/example-api's
+	// 112.
+	CuratedSampleAlerts = 16 + exampleAPIOpen
 
 	// MaxSampleAlerts is the most open alerts the Security tab's samples hold, the curated
 	// set's included, and MaxSampleRepos the most repositories beyond the curated set's
@@ -51,7 +52,7 @@ type SampleSizes struct {
 }
 
 // SampleSize is how large the Security tab's sample alerts are: Alerts open in all, the
-// curated set's 16 included, so a size below that is the curated set alone; the fleet holds
+// curated set's 128 included, so a size below that is the curated set alone; the fleet holds
 // the rest, over Repos repositories of its own, or one for every five of its alerts when 0.
 type SampleSize struct {
 	Alerts int `json:"alerts"`

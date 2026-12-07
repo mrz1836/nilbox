@@ -1,4 +1,11 @@
-import type { SecurityCard, SecurityRow, SecuritySection, SecurityView } from '../platform'
+import type {
+  SecurityBatch,
+  SecurityCard,
+  SecurityRepoCard,
+  SecurityRow,
+  SecuritySection,
+  SecurityView,
+} from '../platform'
 import { same } from './share'
 
 // The Security tab's view arrives whole from Go each time it changed: every card a new
@@ -80,12 +87,40 @@ function sectionIds(sections: readonly SecuritySection[]): string[] {
   })
 }
 
-// shareSection returns section, or was when it holds the same data, its cards shared with
-// was's by shownId.
+// repoId names a repository's card of a list (its key), which a list holds one of.
+function repoId(card: SecurityRepoCard): string {
+  return card.key
+}
+
+// shareRepos shares a section's repositories' cards with was's, each by its key, one that
+// holds the same data kept whole: its fixes are drawn by the card alone.
+function shareRepos(was: readonly SecurityRepoCard[], next: readonly SecurityRepoCard[]): SecurityRepoCard[] {
+  return shareAll(was, next, index(was, repoId), repoId, (old, card) => (same(old, card) ? old : card))
+}
+
+// batchId names a batch the view follows, by its repository and its task.
+function batchId(batch: SecurityBatch): string {
+  return `${batch.repoKey}\n${batch.task}`
+}
+
+// shareBatches shares the view's batches with was's, each by its repository and task, one
+// that holds the same data kept whole: a repository's card is handed its own, so a batch that
+// ticked renders its card alone.
+function shareBatches(was: readonly SecurityBatch[], next: readonly SecurityBatch[]): SecurityBatch[] {
+  return shareAll(was, next, index(was, batchId), batchId, (old, batch) => (same(old, batch) ? old : batch))
+}
+
+// shareSection returns section, or was when it holds the same data, its cards by fix shared
+// with was's by shownId, and its repositories' cards by their keys.
 function shareSection(was: SecuritySection, section: SecuritySection): SecuritySection {
   const cards = shareCards(was.cards, section.cards, shownId)
+  const repos = shareRepos(was.repos, section.repos)
 
-  return cards === was.cards && same({ ...was, cards: [] }, { ...section, cards: [] }) ? was : { ...section, cards }
+  return cards === was.cards &&
+    repos === was.repos &&
+    same({ ...was, cards: [], repos: [] }, { ...section, cards: [], repos: [] })
+    ? was
+    : { ...section, cards, repos }
 }
 
 // shareSections shares one list's sections with was's, each by sectionIds, or returns was
@@ -104,11 +139,11 @@ function shareSections(was: readonly SecuritySection[], next: readonly SecurityS
 }
 
 // shareView returns next with every part that holds the same data as in was taken from
-// was: each unchanged card, each unchanged row of a changed card, and each list and
-// section whose cards are all unchanged; was itself when nothing changed at all. Each
-// list's cards are matched by key, and each list as the tab shows it (shown) by its
-// sections, apart, since a card the Repo and Org orders narrow to one repository is not
-// the card its list holds whole.
+// was: each unchanged card, each unchanged row of a changed card, each list and section
+// whose cards are all unchanged, and each batch followed that didn't change; was itself
+// when nothing changed at all. Each list's cards are matched by key, and each list as the
+// tab shows it (shown) by its sections, apart, since a card the Repo and Org orders narrow
+// to one repository is not the card its list holds whole.
 export function shareView(was: SecurityView | null, next: SecurityView): SecurityView {
   if (was === null) {
     return next
@@ -125,6 +160,7 @@ export function shareView(was: SecurityView | null, next: SecurityView): Securit
       snoozed: shareSections(was.shown.snoozed, next.shown.snoozed),
       dismissed: shareSections(was.shown.dismissed, next.shown.dismissed),
     },
+    batches: shareBatches(was.batches, next.batches),
   }
 
   const unchanged =

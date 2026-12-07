@@ -423,3 +423,79 @@ func SortOrders() []SortOrder {
 func (o SortOrder) Valid() bool {
 	return slices.Contains(SortOrders(), o)
 }
+
+// Lens is what the Security tab's cards are of, one choice for every list (Open, Snoozed,
+// and Dismissed), kept across launches: a repository, its fixes under it, or a fix, its
+// repositories under it. Both read the same alerts, triage, and states.
+type Lens string
+
+// The lenses, in the order the tab's switch offers them.
+const (
+	// LensRepo is a card per repository (RepoCard), the fix units that clear its alerts
+	// grouped under it, a leaked secret among them. The default.
+	LensRepo Lens = "repo"
+
+	// LensFix is a card per fix (Card), a row per repository: a package's bump, a code
+	// scanning rule, or a leaked secret.
+	LensFix Lens = "fix"
+)
+
+// RepoEdge is whose move it is on a repository's card (RepoCard.Edge), the color down its
+// left side, as an inbox card's edge says it.
+type RepoEdge string
+
+// Whose move it is on a repository's card.
+const (
+	// EdgeAgent is an agent at work on one of its fix units: a fix's session, a session on
+	// its pull request, or an Autopilot routine.
+	EdgeAgent RepoEdge = "agent"
+
+	// EdgeYours is the user's move: a fix unit asks something of them (RowState.Asks), and
+	// no agent works on any.
+	EdgeYours RepoEdge = "yours"
+
+	// EdgeWaiting is someone else's: every unit waits on a pull request or on GitHub.
+	EdgeWaiting RepoEdge = "waiting"
+
+	// EdgeNone is a card set aside, in the Snoozed or Dismissed list.
+	EdgeNone RepoEdge = "none"
+)
+
+// Lenses returns every lens, in the order the tab's switch offers them.
+func Lenses() []Lens {
+	return []Lens{LensRepo, LensFix}
+}
+
+// Valid reports whether l is one of the lenses.
+func (l Lens) Valid() bool {
+	return slices.Contains(Lenses(), l)
+}
+
+// BatchStage is where a batch stands, as its repository follows it, read from what is stored
+// alone: its claims, its session as the sessions list it, and its pull request.
+type BatchStage string
+
+// The stages of a batch, in the order it goes through them.
+const (
+	// BatchWorking is a session of it at work in its task worktree.
+	BatchWorking BatchStage = "working"
+
+	// BatchNeedsYou is that session waiting for the user's approval or answer.
+	BatchNeedsYou BatchStage = "needs-you"
+
+	// BatchStopped is no session of it at work (idle, failed, or ended) and no pull request
+	// of it open or merged known: what it left undone is given back once every session of it
+	// ended and its last words were read, or once its session is no longer found.
+	BatchStopped BatchStage = "stopped"
+
+	// BatchPullOpen is its pull request open, no session of it at work.
+	BatchPullOpen BatchStage = "pull-open"
+
+	// BatchMerged is its pull request merged: waiting for GitHub to close what it fixed.
+	BatchMerged BatchStage = "merged"
+)
+
+// BatchStages returns every stage, in order.
+func BatchStages() []BatchStage {
+	return []BatchStage{BatchWorking, BatchNeedsYou, BatchStopped, BatchPullOpen, BatchMerged}
+}

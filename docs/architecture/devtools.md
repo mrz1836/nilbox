@@ -113,8 +113,11 @@ build from source alone, and never to write.
 `SecuritySamples` (`security.go`, `samples.go`) stands the Security tab's sample alerts in for its
 own, for `magex inspect:security` (the `security` command, `samples=on` or `off`, through
 `Config.Samples`): `newSampleSet` builds, from the time they go in, what GitHub would answer for
-seven repositories in neutral names (Dependabot, code scanning, the default secret list, and the
-generic secrets), the fixes launched and the session running in one's worktree, the inbox's pull
+eight repositories in neutral names (Dependabot, code scanning, the default secret list, and the
+generic secrets), acme-org/example-api among them (`exampleapi.go`: 112 alerts that 24 fixes
+clear, 23 of which a batch may take, the shape of the tests' `secalertstest.ExampleAPIAlerts`,
+its Go modules ones no other clone requires, so their blast radius raises nothing elsewhere),
+the fixes launched and the session running in one's worktree, the inbox's pull
 requests that relate, and the clones' Go requirements (`addRadius`: a clone with Dependabot's
 alerts off, whose secret scanning only its admins see, that requires a version the sample
 `golang.org/x/net` advisory covers; one current with GitHub (`sampleCommit`) requiring one the
@@ -138,15 +141,44 @@ the app quits (`Close`): it puts the Service's own source back first, telling no
 removes the database, so nothing still under way meets it closed.
 
 `Set` takes a size (`SampleSize`, the command's `alerts=` and `repos=`, each a whole number in its
-range or `ErrBadSampleSize`): beyond the curated set's 16 open alerts, `addFleet` (`fleet.go`)
-adds a fleet to `alerts` open in all over `repos` repositories of its own (one for every five
-alerts when 0), every alert, repository, pull request, fix, and session worked out from its
+range or `ErrBadSampleSize`): beyond the curated set's 128 open alerts, `addFleet` (`fleet.go`)
+adds a fleet to `alerts` open in all over `repos` repositories of its own (one for every five of
+the fleet's alerts when 0), every alert, repository, pull request, fix, and session worked out from its
 index, so one size always gives the same fleet: seven in ten Dependabot's, on advisories each
 raised on one to six repositories (some with Dependabot's pull request running, failing, passing,
 or merged, some it couldn't update, some on development dependencies, and the Go ones' clones,
 with no alert of theirs, raising blast-radius rows, some behind GitHub), two in ten code scanning
 alerts of a dozen rules, one in ten a leaked secret, a few fixes with their sessions, and bumps in
-the inbox. Its repositories are named apart from the curated ones, and its numbers, branches, and
+the inbox; every alert raised within the last 60 days, and a manifest of a folder's beside the
+root's for npm, Python, and Maven. The counts that follow are of the fleet's alerts, `alerts`
+less the curated 128. From 100 of them on (`alerts=228`), blocks of fix units (`fleetunits.go`)
+take the place of some of those: one for every 500, at least one, and no more than the fleet's
+repositories hold two at a time, or one on a fleet of a single repository (`alerts=500` and
+`1000` hold 1, `2000` 3, `10000` 19). A block is on two repositories of the fleet, or its one:
+lodash at 4.17.10 in `web/package.json` with all six of its advisories (Dependabot's one pull
+request for them failing), and at 4.17.17 in `tools/package.json`, as a development dependency,
+with the three that still cover that; a Python package at 1.0 in two requirements files, patched
+in `1.0.post1`, which SemVer can't read; a Go module at v1.2.0 in the root `go.mod` with its three
+advisories and at v1.3.2 in `tools/go.mod` with the one that covers it, both required at those
+versions by the repository's clone where it has one (a block's second repository is pinned
+without a clone now and then); a Maven package in two `pom.xml` files; an npm package no version
+fixes; and two rules found at eight places in four files and at five in three. A manifest holds
+an alert of every advisory of its package whose range covers the version it requires
+(`coversVersion`), and of no other, and every advisory names the one CVE its GHSA ID works out
+to. Its history (`fleethistory.go`) is one alert closed for every ten of the fleet's, 300 at most
+(`alerts=500` closes 37, `2000` 187), on its first eight repositories, or all of them where it
+has fewer: npm, Python, and Maven advisories' (never a Go one's, which the blast radius reads;
+where a repository already holds an advisory, another of its ecosystem that it doesn't), code
+scanning alerts, and revoked secrets, each raised within 60 days and closed on a date of its own
+in UTC, from 29 days back to 2, so none closes within the last day whatever the time. The app
+stamps a close when a read no longer lists the alert, so the history is played back, not written:
+as the samples go in, before they stand in, a `secalerts.Service` of the samples' own over their
+database, on a clock set to each read's time, reads those repositories at noon 30 days back and
+then once on each closing date, each read listing what is still open, so each alert is stored
+closed on its date (`replayHistory`, under a second and a half at any size). A read whose status
+says it missed anything (an error, a list it couldn't read, or the switch off) fails `Set`, which
+removes the samples' database. Its
+repositories are named apart from the curated ones, and its numbers, branches, and
 session IDs never repeat. Samples in already are swapped straight for new ones, never through the
 user's own source, which would wake a sweep of it: the new go into the database file the last
 aren't in (`security-samples.db`, `security-samples-next.db`), and the last close once the new
