@@ -419,10 +419,13 @@ type UnitSummary struct {
 	OldestAt         string         `json:"oldestAt"`
 	OldestCriticalAt string         `json:"oldestCriticalAt"`
 
-	State     RowState  `json:"state"`
-	Context   Context   `json:"context"`
-	Partly    []Context `json:"partly"`
-	ClaimedBy string    `json:"claimedBy"`
+	State      RowState  `json:"state"`
+	Context    Context   `json:"context"`
+	Partly     []Context `json:"partly"`
+	ClaimedBy  string    `json:"claimedBy"`
+	DoneIn     string    `json:"doneIn"`
+	ReleasedBy string    `json:"releasedBy"`
+	Reason     string    `json:"reason"`
 
 	// StillWaiting reports a unit waiting for GitHub WaitingFor (a day) after its related
 	// pull request merged, as a row says it (Row.StillWaiting), and Pulls the numbers of the
@@ -459,7 +462,8 @@ func unitSummaryOf(u *Unit, alerts, clones int) UnitSummary {
 		AlertCount: alerts, CloneCount: clones, Counts: u.Counts, Severity: u.Severity,
 		OldestAt: u.OldestAt, OldestCriticalAt: u.OldestCriticalAt, State: u.State, Context: u.Context,
 		Partly: append([]Context{}, u.Partly...),
-		Pulls:  []int{}, ClaimedBy: u.ClaimedBy, Batchable: u.Batchable, Ticked: u.Ticked,
+		Pulls:  []int{}, ClaimedBy: u.ClaimedBy, DoneIn: u.DoneIn, ReleasedBy: u.ReleasedBy, Reason: u.Reason,
+		Batchable: u.Batchable, Ticked: u.Ticked,
 	}
 }
 

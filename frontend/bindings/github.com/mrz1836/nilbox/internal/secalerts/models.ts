@@ -80,6 +80,82 @@ export interface Alert {
 }
 
 /**
+ * BatchProgress is how far a batch not resolved has got: its repository, its task, where it
+ * stands, how many of its units it took on and how many its session ticked done, those it
+ * gave back and why, its newest session (at work, else the newest of any), and its pull
+ * request once known.
+ */
+export interface BatchProgress {
+    "owner": string;
+    "name": string;
+    "repoKey": string;
+
+    /**
+     * Task names the batch, as its task worktree is named (sec-example-api-20261206), and
+     * LaunchedAt is when it started, as RFC 3339.
+     */
+    "task": string;
+    "launchedAt": string;
+
+    /**
+     * Stage is where it stands; Units is how many units it took on, Done how many of them
+     * its session ticked done, and Released those it gave back (one each), in the
+     * checklist's order, never nil: "3 of 7" while it works, "5 fixed · 2 couldn't" after.
+     */
+    "stage": BatchStage;
+    "units": number;
+    "done": number;
+    "released": ReleasedUnit[] | null;
+
+    /**
+     * Session is its newest session at work, else the newest of any, nil when none is
+     * listed; Pull its pull request, nil until the sweep or the inbox knows one.
+     */
+    "session": SessionContext | null;
+    "pull": PullContext | null;
+}
+
+/**
+ * BatchStage is where a batch stands, as its repository follows it, read from what is stored
+ * alone: its claims, its session as the sessions list it, and its pull request.
+ */
+export type BatchStage = "working" | "needs-you" | "stopped" | "pull-open" | "merged";
+
+/**
+ * The values of BatchStage, by the names of their Go constants.
+ */
+export const BatchStage = {
+    /**
+     * The stages of a batch, in the order it goes through them.
+     *
+     * BatchWorking is a session of it at work in its task worktree.
+     */
+    BatchWorking: "working",
+
+    /**
+     * BatchNeedsYou is that session waiting for the user's approval or answer.
+     */
+    BatchNeedsYou: "needs-you",
+
+    /**
+     * BatchStopped is no session of it at work (idle, failed, or ended) and no pull request
+     * of it open or merged known: what it left undone is given back once its last words are
+     * read.
+     */
+    BatchStopped: "stopped",
+
+    /**
+     * BatchPullOpen is its pull request open, no session of it at work.
+     */
+    BatchPullOpen: "pull-open",
+
+    /**
+     * BatchMerged is its pull request merged: waiting for GitHub to close what it fixed.
+     */
+    BatchMerged: "merged",
+} as const;
+
+/**
  * Blast is what a row the clones alone raised says, on a Go package's card, of a
  * repository with no open alert of the package: its key, which a fix's launch names it by
  * in place of an alert's (dependabot:owner/name@GHSA-..., the advisory its worst row is
@@ -873,6 +949,16 @@ export interface RelatedItem {
 }
 
 /**
+ * ReleasedUnit is a unit a batch gave back: its key, its line's tag on the checklist (3 for
+ * [U3]), and the agent's reason for leaving it, "" when it gave none.
+ */
+export interface ReleasedUnit {
+    "key": string;
+    "tag": number;
+    "reason": string;
+}
+
+/**
  * RepoCard is one repository's alerts in one list, as the repository lens shows them.
  */
 export interface RepoCard {
@@ -1104,6 +1190,13 @@ export interface Row {
     "pulls": PullContext[] | null;
 
     /**
+     * Batch is what the newest batch not resolved that took on any of its alerts did of the
+     * units among them (RowBatch): how many it ticked done, and those it gave back, to do
+     * again, with why; nil while no batch took any on.
+     */
+    "batch": RowBatch | null;
+
+    /**
      * Blast is a row no alert of GitHub's is behind, which the clones alone raise on a Go
      * advisory's card: a repository with no open alert of it whose clone requires its
      * package at a version it covers, its key for a fix's launch and each go.mod that does;
@@ -1119,6 +1212,18 @@ export interface Row {
      * none.
      */
     "raised": Blast | null;
+}
+
+/**
+ * RowBatch is what the newest batch not resolved that took on any of a row's alerts did of
+ * the units among them it took on: its task, how many such units, how many its session
+ * ticked done, and those it gave back, which read to do again, with why.
+ */
+export interface RowBatch {
+    "task": string;
+    "units": number;
+    "done": number;
+    "released": ReleasedUnit[] | null;
 }
 
 /**
@@ -1735,6 +1840,18 @@ export interface Unit {
     "claimedBy": string;
 
     /**
+     * DoneIn is the task of the batch, not resolved, whose session ticked the unit done
+     * (every claim of it done): "Done in session", and no other launch takes it on while the
+     * batch is followed. ReleasedBy is the task of the newest such batch that gave it back
+     * instead, its session having left it undone, and Reason the agent's words for why, ""
+     * for none: the unit is to do again. Each "" otherwise, and both "" while a batch
+     * claims it in force.
+     */
+    "doneIn": string;
+    "releasedBy": string;
+    "reason": string;
+
+    /**
      * Batchable reports a unit a batch may take (batchable): to do, claimed by no batch, no
      * secret, and with a fix released. Ticked reports one the Fix dialog ticks to start:
      * batchable, and to do or Dependabot couldn't (RowState.Ticked), never a clone row's
@@ -1868,6 +1985,9 @@ export interface UnitSummary {
     "context": Context;
     "partly": Context[] | null;
     "claimedBy": string;
+    "doneIn": string;
+    "releasedBy": string;
+    "reason": string;
 
     /**
      * StillWaiting reports a unit waiting for GitHub WaitingFor (a day) after its related
@@ -1987,4 +2107,10 @@ export interface View {
      * nothing that acts on one, neither Clone it nor a fix.
      */
     "samples": boolean;
+
+    /**
+     * Batches is how far each batch not resolved on a repository the sweep reads has got
+     * (batchprogress.go), by repository, then as they started; never nil.
+     */
+    "batches": BatchProgress[] | null;
 }

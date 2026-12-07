@@ -279,6 +279,7 @@ type fixRow struct {
 	alertNumber int
 	branch      string
 	worktree    string
+	launchedAt  time.Time
 	prNumber    int
 	prState     PullState
 	prChecks    string
@@ -302,8 +303,9 @@ func decodeFix(f queries.SecurityFix) fixRow {
 
 	return fixRow{
 		id: f.ID, kind: Kind(f.Kind), group: f.GroupKey, repo: r, repoKey: r.Key(),
-		alertNumber: int(f.AlertNumber), branch: f.TaskBranch, worktree: f.Worktree, prNumber: int(f.PRNumber),
-		prState: PullState(f.PRState), prChecks: f.PRChecks, prReview: f.PRReview, mergedAt: f.MergedAt,
+		alertNumber: int(f.AlertNumber), branch: f.TaskBranch, worktree: f.Worktree, launchedAt: f.LaunchedAt,
+		prNumber: int(f.PRNumber),
+		prState:  PullState(f.PRState), prChecks: f.PRChecks, prReview: f.PRReview, mergedAt: f.MergedAt,
 		prClosedAt: f.PRClosedAt, batch: f.Kind == fixKindBatch,
 	}
 }
@@ -975,9 +977,10 @@ func (f *rowFacts) sessionOrder() map[string]int {
 }
 
 // setWork sets on row what is under way about alerts there: the sessions of their fixes
-// (rowSessions), and pulls, their related pull requests, never nil.
+// (rowSessions), pulls, their related pull requests, never nil, and what a batch that took
+// any of them on did (rowBatch).
 func (f *rowFacts) setWork(row *Row, alerts []shownAlert, pulls []PullContext) {
-	row.Sessions, row.Pulls = f.rowSessions(alerts), slices.Clone(pulls)
+	row.Sessions, row.Pulls, row.Batch = f.rowSessions(alerts), slices.Clone(pulls), f.rowBatch(alerts)
 
 	if row.Pulls == nil {
 		row.Pulls = []PullContext{}

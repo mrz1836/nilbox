@@ -7,6 +7,7 @@ export {
 };
 
 export {
+    BatchStage,
     Capability,
     ChecksState,
     Kind,
@@ -27,6 +28,7 @@ export {
 export type {
     Advisory,
     Alert,
+    BatchProgress,
     Blast,
     BlastRequirement,
     Card,
@@ -49,9 +51,11 @@ export type {
     PullContext,
     Related,
     RelatedItem,
+    ReleasedUnit,
     RepoCard,
     RoutineContext,
     Row,
+    RowBatch,
     RowUnit,
     Rule,
     ScopeCount,

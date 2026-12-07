@@ -630,7 +630,10 @@ func TestTheSwitchOffReadsNothingAndShowsNothing(t *testing.T) {
 	assert.Equal(t, emptyStatus(), st)
 	assert.Equal(t, calls, r.gh.calls.Len(), "no request")
 
-	empty := View{Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Lens: LensFix, Order: SortLevel, Shown: emptyShown()}
+	empty := View{
+		Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Lens: LensFix, Order: SortLevel, Shown: emptyShown(),
+		Batches: []BatchProgress{},
+	}
 	version, err := versionOf(empty)
 	require.NoError(t, err)
 

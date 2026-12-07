@@ -133,6 +133,7 @@ function guideRow(now: Date, name: string, state: SecurityRow['state'], pinned =
     adminOnly: [],
     sessions: [],
     pulls: [],
+    batch: null,
     blast: null,
     raised: null,
   }

@@ -113,6 +113,16 @@ type Unit struct {
 	// no other launch takes the unit on meanwhile. "" for none.
 	ClaimedBy string `json:"claimedBy"`
 
+	// DoneIn is the task of the batch, not resolved, whose session ticked the unit done
+	// (every claim of it done): "Done in session", and no other launch takes it on while the
+	// batch is followed. ReleasedBy is the task of the newest such batch that gave it back
+	// instead, its session having left it undone, and Reason the agent's words for why, ""
+	// for none: the unit is to do again. Each "" otherwise, and both "" while a batch
+	// claims it in force.
+	DoneIn     string `json:"doneIn"`
+	ReleasedBy string `json:"releasedBy"`
+	Reason     string `json:"reason"`
+
 	// Batchable reports a unit a batch may take (batchable): to do, claimed by no batch, no
 	// secret, and with a fix released. Ticked reports one the Fix dialog ticks to start:
 	// batchable, and to do or Dependabot couldn't (RowState.Ticked), never a clone row's
@@ -463,10 +473,10 @@ func withState(u Unit, context Context, partly []Context) Unit {
 }
 
 // batchable reports whether a batch may take u: it is to do (toDo), no batch claims it
-// (ClaimedBy), it is no leaked secret, which is revoked and fixed alone, and a fix is released
-// for it.
+// (ClaimedBy) nor did it (DoneIn), it is no leaked secret, which is revoked and fixed alone,
+// and a fix is released for it.
 func batchable(u Unit) bool {
-	return u.Kind != KindSecretScanning && !u.NoFix && u.ClaimedBy == "" && toDo(u.State)
+	return u.Kind != KindSecretScanning && !u.NoFix && u.ClaimedBy == "" && u.DoneIn == "" && toDo(u.State)
 }
 
 // toDo reports a unit nothing is happening about yet, which a batch may take: one the Fix

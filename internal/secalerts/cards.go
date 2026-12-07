@@ -73,6 +73,10 @@ type View struct {
 	// from source's inspector puts in: their repositories are samples, so the window offers
 	// nothing that acts on one, neither Clone it nor a fix.
 	Samples bool `json:"samples"`
+
+	// Batches is how far each batch not resolved on a repository the sweep reads has got
+	// (batchprogress.go), by repository, then as they started; never nil.
+	Batches []BatchProgress `json:"batches"`
 }
 
 // Card is the alerts one fix clears: a Dependabot package's bump (every advisory of it), or
@@ -258,6 +262,11 @@ type Row struct {
 	// a click opens in the review sheet; never nil.
 	Sessions []SessionContext `json:"sessions"`
 	Pulls    []PullContext    `json:"pulls"`
+
+	// Batch is what the newest batch not resolved that took on any of its alerts did of the
+	// units among them (RowBatch): how many it ticked done, and those it gave back, to do
+	// again, with why; nil while no batch took any on.
+	Batch *RowBatch `json:"batch"`
 
 	// Blast is a row no alert of GitHub's is behind, which the clones alone raise on a Go
 	// advisory's card: a repository with no open alert of it whose clone requires its

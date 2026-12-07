@@ -470,3 +470,32 @@ func Lenses() []Lens {
 func (l Lens) Valid() bool {
 	return slices.Contains(Lenses(), l)
 }
+
+// BatchStage is where a batch stands, as its repository follows it, read from what is stored
+// alone: its claims, its session as the sessions list it, and its pull request.
+type BatchStage string
+
+// The stages of a batch, in the order it goes through them.
+const (
+	// BatchWorking is a session of it at work in its task worktree.
+	BatchWorking BatchStage = "working"
+
+	// BatchNeedsYou is that session waiting for the user's approval or answer.
+	BatchNeedsYou BatchStage = "needs-you"
+
+	// BatchStopped is no session of it at work (idle, failed, or ended) and no pull request
+	// of it open or merged known: what it left undone is given back once its last words are
+	// read.
+	BatchStopped BatchStage = "stopped"
+
+	// BatchPullOpen is its pull request open, no session of it at work.
+	BatchPullOpen BatchStage = "pull-open"
+
+	// BatchMerged is its pull request merged: waiting for GitHub to close what it fixed.
+	BatchMerged BatchStage = "merged"
+)
+
+// BatchStages returns every stage, in order.
+func BatchStages() []BatchStage {
+	return []BatchStage{BatchWorking, BatchNeedsYou, BatchStopped, BatchPullOpen, BatchMerged}
+}

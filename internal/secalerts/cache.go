@@ -624,6 +624,7 @@ func (s *Service) newView(ctx context.Context, src *viewSource, sessions []Agent
 	byFix := [3][]Card{view.Open, view.Snoozed, view.Dismissed}
 	view.Enabled, view.Lens, view.Order, view.Samples = true, lens, order, src.sample
 	view.Posture = pl.posture
+	view.Batches = p.facts.batchesFollowed(followedOf(p.caps))
 
 	if lens == LensRepo {
 		repos := pl.repoLists()
@@ -653,7 +654,7 @@ func (s *Service) newView(ctx context.Context, src *viewSource, sessions []Agent
 func (s *Service) emptyBuild(enabled bool, prefs viewPrefs) *viewBuild {
 	view := View{
 		Enabled: enabled, Open: []Card{}, Snoozed: []Card{}, Dismissed: []Card{}, Lens: lensOf(prefs.Lens),
-		Order: orderOf(prefs.Order), Shown: emptyShown(), Samples: s.sample,
+		Order: orderOf(prefs.Order), Shown: emptyShown(), Samples: s.sample, Batches: []BatchProgress{},
 	}
 	view.Version, _ = versionOf(view) // an empty view always encodes
 

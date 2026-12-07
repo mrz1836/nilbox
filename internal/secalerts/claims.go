@@ -35,8 +35,8 @@ type claimKey struct {
 
 // fixClaim is one thing a batch took on, as security_fix_claims keeps it: its kind and an
 // alert's number, or, for a row the clones alone raise, which has no alert of GitHub's, its
-// advisory (number 0); the key of its fix unit, and whether the session released it (left
-// it undone) or ticked it done.
+// advisory (number 0); the key of its fix unit, whether the session released it (left it
+// undone) or ticked it done, and the agent's reason for leaving it, "" for none.
 type fixClaim struct {
 	kind     Kind
 	number   int
@@ -44,6 +44,18 @@ type fixClaim struct {
 	unitKey  string
 	released bool
 	done     bool
+	reason   string
+}
+
+// on reports whether c is a claim of a, an alert on its batch's repository, whatever its
+// state: by its kind and number, or, for the stand-in alert of a row the clones alone raise
+// (numbered 0), by its advisory.
+func (c fixClaim) on(a shownAlert) bool {
+	if c.number > 0 {
+		return a.kind == c.kind && a.row.number == c.number
+	}
+
+	return a.row.number == 0 && a.kind == KindDependabot && a.row.group == c.advisory
 }
 
 // inForce reports a claim neither released nor done, which, while its fix isn't resolved, no
@@ -147,6 +159,52 @@ func unhandled(s RowState) bool {
 	return toDo(s) || s == RowSnoozed || s == RowDismissed
 }
 
+// batchDid is what the newest batch on g's repository, not resolved, that took on any of
+// what g clears did of it: the batch's task as done in (every one of those claims done), or
+// as gave back, with the first reason a claim of it holds; all "" for none, and for one that
+// still claims any in force (claimedBy).
+func (p placing) batchDid(g groupedUnit) (doneIn, releasedBy, reason string) {
+	if p.facts == nil {
+		return "", "", ""
+	}
+
+	for _, fix := range p.facts.fixesOn(g.unit.RepoKey) {
+		took := claimsOf(fix, g)
+
+		switch {
+		case len(took) == 0:
+		case slices.ContainsFunc(took, fixClaim.inForce):
+			doneIn, releasedBy, reason = "", "", ""
+		case !slices.ContainsFunc(took, func(c fixClaim) bool { return c.released }):
+			doneIn, releasedBy, reason = taskOf(fix.branch), "", ""
+		default:
+			doneIn, releasedBy, reason = "", taskOf(fix.branch), firstReason(took, "")
+		}
+	}
+
+	return doneIn, releasedBy, reason
+}
+
+// claimsOf are the claims of fix, a batch, of what g clears, whatever their state: its
+// alerts, by kind and number, and its rows the clones alone raise, by advisory; none for a
+// fix of one card.
+func claimsOf(fix fixRow, g groupedUnit) []fixClaim {
+	if !fix.batch {
+		return nil
+	}
+
+	var out []fixClaim
+
+	for _, c := range fix.claims.list {
+		clone := c.number == 0 && slices.ContainsFunc(g.radii, func(r unitRadius) bool { return r.c.group == c.advisory })
+		if clone || slices.ContainsFunc(g.alerts, c.on) {
+			out = append(out, c)
+		}
+	}
+
+	return out
+}
+
 // fixClaims are a batch's claims, in the order recorded, and those not released indexed:
 // its alerts by kind and number, and the rows the clones alone raise by their advisories. A
 // batch's claims are worked out once, when its fix is decoded, and never changed after.
@@ -169,7 +227,7 @@ func claimsByFix(rows []queries.SecurityFixClaim) map[int64]fixClaims {
 
 		claim := fixClaim{
 			kind: Kind(r.Kind), number: int(r.AlertNumber), advisory: r.Advisory, unitKey: r.UnitKey,
-			released: r.ReleasedAt != nil, done: r.DoneAt != nil,
+			released: r.ReleasedAt != nil, done: r.DoneAt != nil, reason: r.Reason,
 		}
 		c.list = append(c.list, claim)
 

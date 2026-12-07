@@ -150,8 +150,8 @@ Bound through `boundOptions`, each result's lists never nil (`internal/core/boun
 
 - `Cards(ctx) (View, error)`: `Version`, `Enabled`, its `Lens`, the cards by fix in `Open`,
   `Snoozed`, and `Dismissed` or, in the repository lens, the repositories' cards in `Shown`
-  alone, its `Posture`, and `Samples`, true while a source stands in (below) ([the lens,
-  repository cards, the posture, and the trend](lenses.md)).
+  alone, its `Posture`, `Samples`, true while a source stands in (below) ([the lens,
+  repository cards, the posture, and the trend](lenses.md)), and `Batches` ([claims](claims.md)).
 - `CardsIfChanged(ctx, version) (CardsRead, error)`: the view's `Version` now, and its `View`
   only when that isn't `version`, null otherwise ([the view, built once per
   change](cards.md#the-view-built-once-per-change)).
@@ -199,7 +199,8 @@ a Repo-order heading, `""` on every other ([cards, their order, and triage](card
 
 The closed sets are named string types, all their constants in `enums.go`: `Kind`, `Severity`,
 `List`, `Capability`, `Read`, `Permission`, `Scope`, `Validity`, `PullState`, `ChecksState`,
-`TargetOf`, `RowState`, `RelatedBy`, `NoticeKind`, `SortOrder`, `Lens`, and `RepoEdge`.
+`TargetOf`, `RowState`, `RelatedBy`, `NoticeKind`, `SortOrder`, `Lens`, `RepoEdge`, and
+`BatchStage`.
 
 `event.SecurityProgress` (`security:progress`) tells how far a sweep has got while it runs ([what follows a
 sweep](follow-through.md#how-far-a-sweep-has-got)).

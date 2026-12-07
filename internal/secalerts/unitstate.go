@@ -28,8 +28,9 @@ type unitPart struct {
 }
 
 // statedUnits is the units of grouped, in their order, each with what is already happening
-// about it, by p, in the open list (unitState), and the batch that claims it (claimOn), whose
-// Fixing it reads while nothing says more (heldClaim.over).
+// about it, by p, in the open list (unitState), the batch that claims it (claimOn), whose
+// Fixing it reads while nothing says more (heldClaim.over), and what a batch did of it
+// (batchDid).
 func statedUnits(grouped []groupedUnit, p placing) []Unit {
 	out := make([]Unit, 0, len(grouped))
 
@@ -39,6 +40,8 @@ func statedUnits(grouped []groupedUnit, p placing) []Unit {
 
 		if claim := p.claimOn(u.RepoKey, unitMembers{alerts: g.alerts, radii: g.radii}); claim != nil {
 			u.ClaimedBy, context = claim.task, claim.over(context)
+		} else {
+			u.DoneIn, u.ReleasedBy, u.Reason = p.batchDid(g)
 		}
 
 		out = append(out, withState(u, context, partly))

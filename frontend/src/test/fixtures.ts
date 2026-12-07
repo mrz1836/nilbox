@@ -2063,6 +2063,7 @@ export function securityCard(overrides: Partial<SecurityCard> = {}, alerts = [se
         adminOnly: [],
         sessions: [],
         pulls: [],
+        batch: null,
         blast: null,
         raised: null,
       },
@@ -2129,6 +2130,7 @@ function securityLists(overrides: Partial<SecurityView>): Omit<SecurityView, 'sh
     lens: 'fix',
     order: 'level',
     samples: false,
+    batches: [],
     ...overrides,
   }
 }
@@ -2337,6 +2339,7 @@ export function securityRow(overrides: Partial<SecurityRow> = {}, alerts = [secu
     adminOnly: [],
     sessions: [],
     pulls: [],
+    batch: null,
     blast: null,
     raised: null,
     ...overrides,

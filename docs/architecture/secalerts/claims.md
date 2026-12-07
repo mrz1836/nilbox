@@ -163,6 +163,29 @@ is released by the first look once it starts again: the Sweeper's, or the first 
 which looks before it reads GitHub, so a batch whose kept claims all closed is resolved in
 that same sweep.
 
+## How far a batch has got
+
+`batchprogress.go` says where each batch stands from what is stored and what the sessions say
+alone, so each moment of it reads the same after a restart. The view's `Batches` (never nil)
+holds a `BatchProgress` for each batch not resolved on a repository the sweep reads, by
+repository, then as they started: its repository, `Task`, `LaunchedAt`, `Units` (its units,
+each once), `Done` (those every claim of which is done), `Released` (each unit given back,
+`ReleasedUnit`: its `Key`, its checklist `Tag`, and the agent's `Reason`, in the checklist's
+order, never nil), its `Session` (its newest at work, else its newest, null for none), its
+`Pull` (null until the sweep or the inbox knows it, merged once the app saw it merge), and its
+`Stage` (`BatchStage`): `working` and `needs-you` while a session works, else `merged` once its
+pull request merged, `pull-open` while it is open, and `stopped` with neither. So launched is
+`working` with 0 done, working ticks `Done` up, needing approval is `needs-you`, ended with its
+pull request open is `pull-open` with every unit done, and ended with some unticked has them in
+`Released`.
+
+A card's row carries what the newest batch that took on any of its alerts did of the units
+among them (`Row.Batch`, `RowBatch`: `Task`, `Units`, `Done`, `Released`; null for none), and a
+unit what a batch did of it once no batch claims it in force (`DoneIn`, the batch whose session
+ticked it, which no other batch takes on while that one is followed: "The batch … already did
+it."; or `ReleasedBy` and `Reason`, the batch that gave it back and why, the unit to do again);
+`UnitSummary` carries the same three.
+
 ## Limits
 
 A fix of one alert is still recorded for its card's group on the repository, so it covers
@@ -199,3 +222,7 @@ is resolved once what it kept closes, the unit given back to do and never waitin
 In a `testing/synctest` bubble, the real Sweeper reads a session at work every minute with no
 change of the sessions, and releases at once as they say it stopped; and the Sweeper's loop
 looks as it starts, on each change, and every minute only while a session works.
+`batchprogress_test.go` reads each moment of a batch (launched, working, needing approval, ended
+with its pull request open, every unit ticked or some given back with why, merged) from a
+Service started again over the same database, with its rows' and units' parts, and leaves a
+unit done in a session with no pull request yet out of another batch.

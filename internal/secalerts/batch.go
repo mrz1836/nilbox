@@ -246,20 +246,23 @@ func checkLeft(r repo.Name, b Batch, handled, gone bool) error {
 }
 
 // handled reports whether something already handles u, which a batch leaves out: it isn't
-// to do, or a batch claims it in force.
+// to do, a batch claims it in force, or a batch's session did it.
 func (u Unit) handled() bool {
-	return !toDo(u.State) || u.ClaimedBy != ""
+	return !toDo(u.State) || u.ClaimedBy != "" || u.DoneIn != ""
 }
 
 // handledReason is why u, a unit something handles, is left out of a batch, in words: the
-// batch that claims it while it reads that batch's Fixing, or what its state says
+// batch that claims it or did it while it reads that batch's Fixing, or what its state says
 // (contextReason), a pull request's saying more.
 func handledReason(u Unit) string {
-	if u.ClaimedBy != "" && (toDo(u.State) || u.State == RowFixing) {
+	switch {
+	case u.ClaimedBy != "" && (toDo(u.State) || u.State == RowFixing):
 		return "The batch " + u.ClaimedBy + " already took it on."
+	case u.DoneIn != "" && (toDo(u.State) || u.State == RowFixing):
+		return "The batch " + u.DoneIn + " already did it."
+	default:
+		return contextReason(u.Context)
 	}
-
-	return contextReason(u.Context)
 }
 
 // contextReason is why a unit whose state c sets is left out of a batch, in words.
