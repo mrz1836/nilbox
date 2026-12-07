@@ -115,7 +115,7 @@ export function nextWords(next: SecurityNextPass): string {
 }
 
 // pullWords name a batch's pull request in its story: "PR #215 open · checks running",
-// "Merged #215", or "PR #215 closed" for one closed unmerged.
+// "Merged #215", or "PR #215 closed without merging".
 function pullWords(pull: NonNullable<SecurityBatch['pull']>): string {
   const number = `#${String(pull.number)}`
 
@@ -123,7 +123,7 @@ function pullWords(pull: NonNullable<SecurityBatch['pull']>): string {
     case 'merged':
       return `Merged ${number}`
     case 'closed':
-      return `PR ${number} closed`
+      return `PR ${number} closed without merging`
     case 'open':
       return `PR ${number} open${pullLine(pull).slice(number.length)}`
   }
@@ -196,6 +196,12 @@ export function followOf(
     case 'pull-open':
     case 'stopped':
       break
+  }
+
+  // Its pull request closed without merging: nothing it did will merge from there, whatever
+  // it gave back, and what to do about it is the user's.
+  if (pull?.state === 'closed') {
+    return follow('yours', pullWords(pull), [`${ticks} done`, back > 0 ? `${formatCount(back)} back to do` : ''])
   }
 
   if (back > 0) {

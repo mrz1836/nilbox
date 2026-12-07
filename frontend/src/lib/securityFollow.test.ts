@@ -98,14 +98,14 @@ describe('following a batch', () => {
     expect(follow?.given).toEqual([back])
   })
 
-  it('says a pull request closed unmerged as closed, never open', () => {
+  it('says a pull request closed unmerged as closed without merging, the user’s move, whatever came back', () => {
     const closed = securityPull({ number: 9, state: 'closed' })
-    const card = securityRepoCard({ edge: 'agent' }, [held('lodash', true), held('qs')])
+    const card = securityRepoCard({ edge: 'agent' }, [held('lodash', true), held('qs', true)])
 
     expect(
-      followOf(card, securityBatch({ stage: 'stopped', units: 2, done: 1, pull: closed }), 'Claude', null)?.story.text,
-      'nothing given back yet',
-    ).toBe('1 of 2 done')
+      followOf(card, securityBatch({ stage: 'stopped', units: 2, done: 2, pull: closed }), 'Claude', null),
+      'nothing given back: never that its session holds the rest, nor an agent’s edge',
+    ).toMatchObject({ edge: 'yours', story: { text: 'PR #9 closed without merging' }, line: '2 of 2 done' })
 
     const back = securityUnit({ releasedBy: task, reason: 'Unticked' })
     const given = followOf(
@@ -121,7 +121,11 @@ describe('following a batch', () => {
       null,
     )
 
-    expect(given).toMatchObject({ story: { text: '1 fixed · 1 couldn’t' }, line: 'PR #9 closed · 1 back to do' })
+    expect(given).toMatchObject({
+      edge: 'yours',
+      story: { text: 'PR #9 closed without merging' },
+      line: '1 of 2 done · 1 back to do',
+    })
   })
 
   it('names the session’s agent as the agent while none is listed', () => {

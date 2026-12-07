@@ -777,6 +777,20 @@ describe('RepoCardView, following a batch', () => {
     expect(within(cardOf()).getByRole('button', { name: 'Open #215 on GitHub' })).toHaveClass('text-accent')
   })
 
+  it('says a pull request closed without merging as closed, the user’s move, never the session holding the rest', () => {
+    const closed = securityPull({ repo: 'acme-org/example-api', number: 9, state: 'closed' })
+    showFollowing(
+      following(units(7).slice(0, 7), { edge: 'agent', sessions: [] }),
+      securityBatch({ stage: 'stopped', done: 7, session: null, pull: closed }),
+    )
+
+    expect(cardOf().querySelector('[data-edge]')).toHaveAttribute('data-edge', 'yours')
+    expect(story()).toHaveTextContent('PR #9 closed without merging')
+    expect(line()).toHaveTextContent('7 of 7 done')
+    expect(line()).not.toHaveTextContent('holds the rest')
+    expect(within(cardOf()).getByRole('button', { name: 'Open #9 on GitHub' })).toHaveClass('text-accent')
+  })
+
   it('merged: waiting for GitHub, saying which service closes what, and when', () => {
     const pull = securityPull({ repo: 'acme-org/example-api', number: 215, state: 'merged' })
     const waiting = (u: SecurityUnit): SecurityUnit => ({
