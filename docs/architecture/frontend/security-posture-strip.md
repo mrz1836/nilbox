@@ -37,21 +37,20 @@ toolbar's filter as the tab draws it: the tiles under every filter but severity,
 never reads none for being off; the kind chips under every filter but kind; the rest under
 the whole filter. A part no filter narrows is Go's own posture
 ([`View.Posture`](../secalerts/lenses.md#the-posture)); any other is counted again
-(`countPosture`) from what the filter keeps (`securityFilter`'s `filterViewBy`), in the view's
-lens:
+(`countPosture`) from the fix units the filter keeps (`securityFilter`'s `filterViewBy`, which
+narrows both lenses alike), each as Go counted it (`fixesIn`): by repository, each card's fixes
+(`UnitSummary`); by fix, each row's units (`Row.units`, `unitsOf`), each narrowed to its alerts
+of the severities asked for. A fix's counts, state, and the pull requests open about it give
+the alerts, the fixes of each severity, what is to do and being fixed, and the pull requests,
+each once on its repository. The oldest critical alert is Go's while its fix is in view, found
+by the fix's key by repository (`OldestAlert.unit`) and by the alert's key by fix, as two fixes
+can share a label on one repository (one package in two manifests, two secrets of one type);
+else the oldest of the fixes' own (`oldestCriticalAt`), never a fix's oldest alert of another
+severity.
 
-- **By repository**, from each fix (`UnitSummary`): its counts, kind, state, and pull request,
-  exactly. Its oldest critical alert is Go's while the filter keeps that fix, else the oldest
-  fix holding a critical alert, by its oldest alert of any severity.
-- **By fix**, from each row: its alerts by severity (`Row.Severities`), the alerts themselves
-  for the oldest critical, and its fixes (`Row.Units`). A row says its own state alone, so
-  `rowFixes` counts one of more than one fix as that many, fewer as a severity filter leaves it
-  fewer alerts, its first in the row's state and pull request and the rest to do, the nth
-  holding a severity while the row holds n alerts of it; a row of one fix, as most are, is that
-  fix exactly.
-
-Its test holds both lenses to the same numbers for every set of severities under each other
-filter, and the recount with no filter to Go's posture.
+Its test holds both lenses to the same numbers, every one, for every set of severities under
+each other filter, on rows of one fix and of several, and the recount with no filter to Go's
+posture.
 
 ## Writing the filter
 
