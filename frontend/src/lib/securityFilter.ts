@@ -394,8 +394,36 @@ function matchRepo(card: SecurityRepoCard, query: Query): ShownRepoCard | null {
     : narrowedRepo(card, units)
 }
 
+// agentOn reports a unit's state an agent or a routine is working in (Go's RowFixing, an
+// agent on its pull request, and Autopilot).
+function agentOn(state: SecurityUnit['state']): boolean {
+  return state === 'fixing' || state === 'session' || state === 'routine'
+}
+
+// edgeIn is whose move a repository's card is over the units it shows, as Go sets its edge
+// over them all (repoEdge): none while set aside; an agent's while one works on a unit, else
+// the user's while one asks, else someone else's.
+function edgeIn(card: SecurityRepoCard, units: readonly SecurityUnit[]): SecurityRepoCard['edge'] {
+  if (card.edge === 'none') {
+    return 'none'
+  }
+
+  if (units.some((u) => agentOn(u.state))) {
+    return 'agent'
+  }
+
+  return units.some((u) => asks(u.state)) ? 'yours' : 'waiting'
+}
+
+// pullsIn are the pull requests of a repository's card open about the units it shows, in
+// Go's order: each of its own its units' contexts name.
+function pullsIn(card: SecurityRepoCard, units: readonly SecurityUnit[]): number[] {
+  return card.pulls.filter((n) => units.some((u) => [u.context, ...u.partly].some((c) => c.pull?.number === n)))
+}
+
 // narrowedRepo is card with only units, its alerts counted again over them, by severity and
-// by kind, and the fixes to do, at work, and their oldest alert's time with them.
+// by kind, the fixes to do and at work, their oldest alert's time, whose move it is, and the
+// pull requests open about them, so its story, its edge, and Open #88 say what it shows.
 function narrowedRepo(card: SecurityRepoCard, units: ShownUnit[]): ShownRepoCard {
   const counts = { critical: 0, high: 0, medium: 0, low: 0 }
   const kinds = { dependabot: 0, codeScanning: 0, secretScanning: 0 }
@@ -418,6 +446,8 @@ function narrowedRepo(card: SecurityRepoCard, units: ShownUnit[]): ShownRepoCard
     severity: worstOf(counts) ?? card.severity,
     toDo: units.filter((u) => asks(u.state)).length,
     fixing: units.filter((u) => u.state === 'fixing').length,
+    edge: edgeIn(card, units),
+    pulls: pullsIn(card, units),
     oldestAt:
       units
         .map((u) => u.oldestAt)

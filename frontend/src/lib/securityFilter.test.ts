@@ -7,6 +7,7 @@ import {
   securityAlert,
   securityCard,
   securityPackage,
+  securityPull,
   securityRepoCard,
   securityRow,
   securitySection,
@@ -438,6 +439,45 @@ describe('filterRepos', () => {
     const unfiltered = repoCards()[0]
     const kept = filterRepos([securitySection({ repos: [unfiltered as SecurityRepoCard] })], 'repo:api')
     expect(kept?.sections[0]?.repos[0], 'every fix kept: the card as it was').toBe(unfiltered)
+  })
+
+  it('says whose move it is, and the pull requests open, over the fixes it keeps', () => {
+    const pull = securityPull({ number: 88, repo: 'acme-org/example-api' })
+    const card = securityRepoCard({ edge: 'yours', pulls: [88] }, [
+      securityUnit({ counts: { critical: 0, high: 1, medium: 0, low: 0 }, alertCount: 1 }),
+      securityUnit({
+        key: 'dependabot:npm:qs:web/package.json',
+        label: 'qs',
+        package: 'qs',
+        state: 'fix-open',
+        context: { state: 'fix-open', pull, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
+        counts: { critical: 0, high: 0, medium: 2, low: 0 },
+        alertCount: 2,
+        severity: 'medium',
+      }),
+      securityUnit({
+        key: 'dependabot:npm:ws:web/package.json',
+        label: 'ws',
+        package: 'ws',
+        state: 'fixing',
+        counts: { critical: 0, high: 0, medium: 0, low: 1 },
+        alertCount: 1,
+        severity: 'low',
+      }),
+    ])
+    const shown = (src: string) => filterRepos([securitySection({ repos: [card] })], src)?.sections[0]?.repos[0]
+
+    // The pull request's fix alone: waiting on it, nothing to do.
+    expect(shown('severity:medium')).toMatchObject({ edge: 'waiting', toDo: 0, pulls: [88] })
+    // The fix to do alone: the user's move, and no pull request of a fix it hides.
+    expect(shown('severity:high')).toMatchObject({ edge: 'yours', toDo: 1, pulls: [] })
+    // An agent at work comes first.
+    expect(shown('-severity:high')).toMatchObject({ edge: 'agent', fixing: 1, pulls: [88] })
+    // Set aside, it stays so.
+    expect(
+      filterRepos([securitySection({ repos: [{ ...card, edge: 'none' }] })], 'severity:high')?.sections[0]?.repos[0]
+        ?.edge,
+    ).toBe('none')
   })
 
   it('recounts the fixes to do and at work, and the oldest alert, over what it keeps', () => {
