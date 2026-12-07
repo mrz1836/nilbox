@@ -114,12 +114,19 @@ export function nextWords(next: SecurityNextPass): string {
   return `next pass: the ${formatCount(next.units.length)} worst of ${formatCount(next.left)} to do`
 }
 
-// pullWords name a batch's pull request in its story: "PR #215 open · checks running", or
-// "Merged #215".
+// pullWords name a batch's pull request in its story: "PR #215 open · checks running",
+// "Merged #215", or "PR #215 closed" for one closed unmerged.
 function pullWords(pull: NonNullable<SecurityBatch['pull']>): string {
   const number = `#${String(pull.number)}`
 
-  return pull.state === 'merged' ? `Merged ${number}` : `PR ${number} open${pullLine(pull).slice(number.length)}`
+  switch (pull.state) {
+    case 'merged':
+      return `Merged ${number}`
+    case 'closed':
+      return `PR ${number} closed`
+    case 'open':
+      return `PR ${number} open${pullLine(pull).slice(number.length)}`
+  }
 }
 
 // followOf is what card says of batch, the batch it follows (batchOf), in the Open list, or
@@ -198,7 +205,7 @@ export function followOf(
     ])
   }
 
-  if (pull !== null) {
+  if (pull !== null && stage === 'pull-open') {
     return follow('waiting', pullWords(pull), [pull.title === '' ? '' : `“${pull.title}”`, `${ticks} ticked`])
   }
 
