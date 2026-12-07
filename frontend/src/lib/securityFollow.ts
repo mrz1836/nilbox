@@ -1,10 +1,18 @@
 // Following a batch (Labs): what a repository's card says of the batch Go follows on it, from
-// its launch until GitHub closes what it fixed. Go decides every part (BatchProgress: its
-// stage, how many of its units its session ticked, what it gave back and why, its session,
-// and its pull request; RowBatch on a card; each unit's ClaimedBy, DoneIn, ReleasedBy, and
-// Reason; the next pass); these only word it. Only the tab loads it, never the first paint.
+// its launch until GitHub closes what it fixed, and what a row of the fix lens says of the
+// batch that holds it. Go decides every part (BatchProgress: its stage, how many of its units
+// its session ticked, what it gave back and why, its session, and its pull request; RowBatch
+// on a card and a row; each unit's ClaimedBy, DoneIn, ReleasedBy, and Reason; the next pass);
+// these only word it. Only the tab loads it, never the first paint.
 
-import type { AgentSession, SecurityBatch, SecurityNextPass, SecurityRepoCard, SecurityUnit } from '../platform'
+import type {
+  AgentSession,
+  SecurityBatch,
+  SecurityNextPass,
+  SecurityRepoCard,
+  SecurityRow,
+  SecurityUnit,
+} from '../platform'
 import { counted, formatCount } from './format'
 import type { Edge, Story } from './nextStep'
 import { pullLine } from './security'
@@ -199,4 +207,50 @@ export function followOf(
   return follow(card.edge, `${ticks} done`, [
     `${agent === '' ? 'Its' : `${agent}’s`} session holds the rest until it ends`,
   ])
+}
+
+// RowFollow is what a row of the fix lens says of the batch that holds it: its state's tag
+// (Fixing, or Done in session once the batch did all it took on there) and its words.
+export interface RowFollow {
+  label: string
+  said: string
+}
+
+// rowFollow is what a row of the fix lens reads while a batch on its repository holds its
+// alerts, the repository's one session for many fixes: "Fixing · in example-api's session",
+// with how many of what it took on there it did, and "Done in session" once it did them
+// all; null for a row no batch holds, as one a fix of its own is on, or one whose batch gave
+// back all it took on there.
+export function rowFollow(row: Pick<SecurityRow, 'name' | 'state' | 'batch'>): RowFollow | null {
+  const batch = row.batch
+
+  if (row.state !== 'fixing' || batch === null) {
+    return null
+  }
+
+  const kept = batch.units - batch.released.length
+
+  if (kept <= 0) {
+    return null
+  }
+
+  const said = `in ${row.name}’s session`
+
+  if (batch.done >= kept) {
+    return { label: 'Done in session', said }
+  }
+
+  return {
+    label: 'Fixing',
+    said: batch.done > 0 && kept > 1 ? `${said} · ${formatCount(batch.done)} of ${formatCount(kept)} done` : said,
+  }
+}
+
+// givenBackReason is the agent's reason for leaving a fix of a row its batch gave back, to do
+// again, quoted ("“needs go 1.23”"), which the row says beside where its alert is; '' for a
+// row no batch gave anything back on.
+export function givenBackReason(row: Pick<SecurityRow, 'units'>): string {
+  const reason = row.units.find((u) => u.releasedBy !== '' && u.reason !== '')?.reason ?? ''
+
+  return reason === '' ? '' : `“${reason}”`
 }

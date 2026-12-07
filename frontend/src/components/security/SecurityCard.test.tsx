@@ -1534,3 +1534,99 @@ describe('SecurityCardView’s rows', () => {
     expect(platform.openExternal).not.toHaveBeenCalled()
   })
 })
+
+// Following a batch by fix, each moment of the plan's Following it on a row of a package's
+// card: example-api's row, which the repository's batch holds, beside example-web's, to do.
+describe('SecurityCardView, following a batch by fix', () => {
+  const task = 'sec-example-api-20260615'
+  const session = securitySession({ id: 'batch-1', prompt: 'Fix repository alerts' })
+  // took is what the batch took on of the row's fixes, two, done of them done in its
+  // session, and those it gave back.
+  const took = (done: number, released: SecurityRow['units'] = []) => ({
+    task,
+    units: 2,
+    done,
+    released: released.map((u, i) => ({ key: `unit-${String(i)}`, tag: 2, reason: u.reason })),
+  })
+  // cardOf is the package's card holding api, example-api's row, and example-web's to do.
+  const cardOf = (api: SecurityRow) => securityCard({ rows: [api, rowIn('example-web', ctx('todo'))] })
+  // rowLine is the line of the row on acme-org/name.
+  const rowLine = (name: string) => {
+    const line = document.querySelector<HTMLElement>(`[data-row="acme-org/${name}"] [data-row-line]`)
+
+    if (line === null) {
+      throw new Error(`no row on acme-org/${name}`)
+    }
+
+    return line
+  }
+  const tagOf = (name: string) => rowLine(name).querySelector('[data-state]')?.textContent
+
+  it('launched: the row reads Fixing, in its repository’s session', () => {
+    showCard(cardOf(rowIn('example-api', ctx('fixing', { session }), { batch: took(0), sessions: [session] })))
+
+    expect(tagOf('example-api')).toBe('Fixing')
+    expect(rowLine('example-api')).toHaveTextContent('in example-api’s session')
+    expect(rowLine('example-api')).not.toHaveTextContent('of 2 done')
+  })
+
+  it('working: counts what its session ticked of what the batch took on there', () => {
+    showCard(cardOf(rowIn('example-api', ctx('fixing', { session }), { batch: took(1), sessions: [session] })))
+
+    expect(tagOf('example-api')).toBe('Fixing')
+    expect(rowLine('example-api')).toHaveTextContent('in example-api’s session · 1 of 2 done')
+  })
+
+  it('reads Done in session once the session ticked every fix it took on there', () => {
+    showCard(cardOf(rowIn('example-api', ctx('fixing', { session }), { batch: took(2), sessions: [session] })))
+
+    expect(tagOf('example-api')).toBe('Done in session')
+    expect(rowLine('example-api')).toHaveTextContent('in example-api’s session')
+  })
+
+  it('says Done in session in the story of a card of one row', () => {
+    showCard(securityCard({ rows: [rowIn('example-api', ctx('fixing', { session }), { batch: took(2) })] }))
+
+    expect(document.querySelector('[data-guide="story"]')).toHaveTextContent('Done in session')
+  })
+
+  it('needs approval: the row’s state the same, its session waiting', () => {
+    const asking = { ...session, needsYou: true }
+    showCard(cardOf(rowIn('example-api', ctx('fixing', { session: asking }), { batch: took(1), sessions: [asking] })))
+
+    expect(tagOf('example-api')).toBe('Fixing')
+    expect(rowLine('example-api')).toHaveTextContent('in example-api’s session · 1 of 2 done')
+  })
+
+  it('ended with its pull request open: the row reads PR #215 open', () => {
+    const fixPull = pull(215, 'fix', { checksState: 'running' })
+    showCard(cardOf(rowIn('example-api', ctx('fix-open', { pull: fixPull }), { batch: took(2), pulls: [fixPull] })))
+
+    expect(tagOf('example-api')).toBe('PR open')
+    expect(rowLine('example-api')).toHaveTextContent('#215 · checks running')
+  })
+
+  it('ended with some unticked: the rows given back read To do again, with the agent’s reason', () => {
+    const units = securityRow().units.map((u) => ({ ...u, releasedBy: task, reason: 'needs go 1.23' }))
+    showCard(cardOf(rowIn('example-api', ctx('todo'), { batch: took(0, units), units })))
+
+    expect(tagOf('example-api')).toBe('To do')
+    expect(rowLine('example-api')).toHaveTextContent('· “needs go 1.23”')
+    expect(rowLine('example-web')).not.toHaveTextContent('“')
+  })
+
+  it('merged: the row waits for GitHub, as the repository’s card does', () => {
+    const merged = pull(215, 'fix', { state: 'merged', mergedAt: '2026-06-15T11:00:00Z' })
+    showCard(cardOf(rowIn('example-api', ctx('waiting', { pull: merged }), { batch: took(2) })))
+
+    expect(tagOf('example-api')).toBe('Waiting for GitHub')
+    expect(rowLine('example-api')).toHaveTextContent('#215 merged')
+  })
+
+  it('says nothing of a batch on a row a fix of its own is on', () => {
+    showCard(cardOf(rowIn('example-api', ctx('fixing', { session }), { sessions: [session] })))
+
+    expect(tagOf('example-api')).toBe('Fixing')
+    expect(rowLine('example-api')).not.toHaveTextContent('session')
+  })
+})

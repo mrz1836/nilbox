@@ -1,8 +1,24 @@
 import { describe, expect, it } from 'vitest'
 
 import type { SecurityUnit } from '../platform'
-import { agentSession, securityBatch, securityPull, securityRepoCard, securityUnit } from '../test/fixtures'
-import { batchesByTask, batchOf, followOf, nextWords, ticksOf, ticksWords } from './securityFollow'
+import {
+  agentSession,
+  securityBatch,
+  securityPull,
+  securityRepoCard,
+  securityRow,
+  securityUnit,
+} from '../test/fixtures'
+import {
+  batchesByTask,
+  batchOf,
+  followOf,
+  givenBackReason,
+  nextWords,
+  rowFollow,
+  ticksOf,
+  ticksWords,
+} from './securityFollow'
 
 const task = 'sec-example-api-20260615'
 
@@ -94,6 +110,39 @@ describe('following a batch', () => {
 
     expect(followOf(securityRepoCard({}, [back]), securityBatch({ stage: 'merged', pull }), 'Claude', null)).toBeNull()
     expect(followOf(securityRepoCard(), null, 'Claude', null)).toBeNull()
+  })
+
+  it('words a fix lens row a batch holds, and none it gave back all of', () => {
+    const row = (done: number, units: number, back = 0) =>
+      securityRow({
+        name: 'example-api',
+        state: 'fixing',
+        batch: {
+          task,
+          units,
+          done,
+          released: Array.from({ length: back }, (_, i) => ({ key: `u${String(i)}`, tag: i + 1, reason: 'why' })),
+        },
+      })
+
+    expect(rowFollow(row(0, 1))).toEqual({ label: 'Fixing', said: 'in example-api’s session' })
+    expect(rowFollow(row(1, 1))).toEqual({ label: 'Done in session', said: 'in example-api’s session' })
+    expect(rowFollow(row(1, 3))).toEqual({ label: 'Fixing', said: 'in example-api’s session · 1 of 3 done' })
+    expect(rowFollow(row(1, 2, 1)), 'what it kept, done').toEqual({
+      label: 'Done in session',
+      said: 'in example-api’s session',
+    })
+    expect(rowFollow(row(0, 1, 1)), 'all given back').toBeNull()
+    expect(rowFollow(securityRow({ state: 'fixing' })), 'a fix of its own').toBeNull()
+    expect(rowFollow({ ...row(1, 1), state: 'fix-open' }), 'its pull request says more').toBeNull()
+  })
+
+  it('quotes the agent’s reason for a fix of a row its batch gave back', () => {
+    const given = securityRow()
+    const units = given.units.map((u) => ({ ...u, releasedBy: task, reason: 'needs go 1.23' }))
+
+    expect(givenBackReason({ units })).toBe('“needs go 1.23”')
+    expect(givenBackReason(given)).toBe('')
   })
 
   it('says the next pass Go offers', () => {

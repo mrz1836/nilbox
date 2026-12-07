@@ -23,6 +23,7 @@ import {
   type SecurityTab,
 } from '../../lib/security'
 import { useRowToggle } from '../../lib/rowToggle'
+import { givenBackReason, rowFollow } from '../../lib/securityFollow'
 import type { RepoFixScope } from '../../lib/securityRepo'
 import { rowSessions, type SessionsById } from '../../lib/securitySessions'
 import { formatAge, formatAgo, formatFull } from '../../lib/time'
@@ -811,10 +812,12 @@ function fixPull(row: SecurityRow): SecurityPull | null {
 // rowSaid is what a row says in a few words, never its state's name again: for one to do,
 // where its alert is (none for a leaked secret, whose card's line says where it is), or, for
 // a row the clones alone raise, why GitHub shows no alert and what its clone requires ("No
-// alert yet, but the clone requires 0.30.0"); for a fix at work, its pull request with its
-// checks and review once it is known, and nothing before (its session's tag says it is at
-// work); in the Snoozed and Dismissed lists, nothing of its triage, which its card's story
-// says; otherwise its context's words (said).
+// alert yet, but the clone requires 0.30.0"), and the agent's reason when a batch gave it
+// back (givenBackReason); for a fix at work, its pull request with its checks and review once
+// it is known, before it the repository's batch whose session holds it ("in example-api's
+// session", rowFollow), and nothing else (its session's tag says it is at work); in the
+// Snoozed and Dismissed lists, nothing of its triage, which its card's story says; otherwise
+// its context's words (said).
 function rowSaid(card: SecurityCard, row: SecurityRow, tab: SecurityTab, said: string): string {
   const first = row.alerts[0]
 
@@ -827,7 +830,7 @@ function rowSaid(card: SecurityCard, row: SecurityRow, tab: SecurityTab, said: s
   if (row.state === 'fixing') {
     const pull = fixPull(row)
 
-    return pull === null ? '' : pullLine(pull)
+    return pull === null ? (rowFollow(row)?.said ?? '') : pullLine(pull)
   }
 
   if (row.state !== 'todo') {
@@ -835,7 +838,7 @@ function rowSaid(card: SecurityCard, row: SecurityRow, tab: SecurityTab, said: s
   }
 
   if (row.blast !== null) {
-    return blastLine(row.blast)
+    return joinSaid(blastLine(row.blast), givenBackReason(row))
   }
 
   if (first === undefined) {
@@ -843,9 +846,17 @@ function rowSaid(card: SecurityCard, row: SecurityRow, tab: SecurityTab, said: s
   }
 
   // A leaked secret's card says where it is, and so does a code scanning card of one row.
-  return card.kind === 'secret-scanning' || (card.kind === 'code-scanning' && card.rows.length === 1)
-    ? ''
-    : alertWhere(first)
+  const where =
+    card.kind === 'secret-scanning' || (card.kind === 'code-scanning' && card.rows.length === 1)
+      ? ''
+      : alertWhere(first)
+
+  return joinSaid(where, givenBackReason(row))
+}
+
+// joinSaid joins what a row says, each part that says something, after a dot.
+function joinSaid(...parts: string[]): string {
+  return parts.filter((p) => p !== '').join(' · ')
 }
 
 // RowMoves are a row's own moves, in its action column's first slot: Fix checks on its
@@ -992,7 +1003,7 @@ export const SecurityRowLine = memo(function SecurityRowLine({
         className="col-span-full grid min-h-7.5 cursor-pointer grid-cols-subgrid items-center rounded-md py-0.5 pl-1.5 text-xs group-data-open/row:bg-raised/75 focus-within:bg-raised/60 hover:bg-raised/60"
       >
         <span className="flex min-w-0 items-center gap-2.5">
-          {many && <StateTag state={row.state} label={stateLabelOf(row)} />}
+          {many && <StateTag state={row.state} label={rowFollow(row)?.label ?? stateLabelOf(row)} />}
           <span className="inline-flex min-w-0 shrink items-center gap-1 text-control">
             {named !== 'none' && (
               <span className="truncate">

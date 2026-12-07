@@ -22,6 +22,7 @@ import {
 import { useRowWork } from '../../lib/rowWork'
 import { advisoryLine, bumpWords, cardLine, shieldWords } from '../../lib/securityCard'
 import { fixable } from '../../lib/securityFix'
+import { rowFollow } from '../../lib/securityFollow'
 import { cardSessions, noSessionsById, type SessionsById } from '../../lib/securitySessions'
 import { cardSession, endedShownMs, sinceWhen } from '../../lib/sessions'
 import { formatAge } from '../../lib/time'
@@ -798,7 +799,12 @@ export const SecurityCardView = memo(function SecurityCardView({
             start('refresh', () => onRefresh(card))
           },
         }
-  const story = cardStory(card, tab)
+  // A card of one row a batch holds says what its row's tag would (rowFollow): Done in
+  // session once the batch's session did what it took on there.
+  const only = card.rows.length === 1 ? card.rows[0] : undefined
+  const held = only === undefined || tab !== 'open' ? null : rowFollow(only)
+  const told = cardStory(card, tab)
+  const story = held === null ? told : { ...told, text: held.label }
   // aside is when a card in the Snoozed or Dismissed list comes back, or was dismissed, which
   // its triage story says while it is known.
   const aside = setAsideTag(card)
