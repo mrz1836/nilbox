@@ -1219,7 +1219,11 @@ export default function SecurityView({
     void attempt(checkSecurityNow()).then((result) => {
       setChecking(false)
 
-      if (!result.ok) {
+      // The status Check now answers is the one its sweep left, shown at once rather than
+      // after a read behind the others its end set off; the reload brings the rest up to date.
+      if (result.ok) {
+        security.setStatus(result.data)
+      } else {
         setCheckError(result.error)
       }
 

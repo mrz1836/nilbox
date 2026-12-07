@@ -1284,6 +1284,16 @@ describe('SecurityView', () => {
     })
   })
 
+  it('shows the status Check now answered as soon as it answers', async () => {
+    platform.checkSecurityNow.mockResolvedValue(securityStatus({ error: 'Some lists couldn’t be read.' }))
+    renderAt(<Host initial={securityView()} status={securityStatus({ error: '' })} reload={vi.fn()} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Check now' }))
+
+    expect(await screen.findByText('Some lists couldn’t be read.'), 'before any read after it').toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Check now' })).toBeEnabled()
+  })
+
   it('sets a whole repository aside from its Repo-order heading, and Undo brings it back', async () => {
     const view = securityView({ order: 'repo' })
     const byRepo = {
