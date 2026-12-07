@@ -120,6 +120,7 @@ export const unitsOf = weakCache((row: SecurityRow): readonly RowUnit[] => {
           .filter((a) => a.severity === 'critical')
           .map((a) => a.createdAt || a.firstSeenAt)
           .sort()[0] ?? '',
+      claimedBy: '',
       doneIn: '',
       releasedBy: '',
       reason: '',

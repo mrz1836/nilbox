@@ -62,6 +62,7 @@ function unit(alerts: SecurityAlert[], state: SecurityRow['state'] = 'todo', pul
         .filter((a) => a.severity === 'critical')
         .map((a) => a.createdAt)
         .sort()[0] ?? '',
+    claimedBy: '',
     doneIn: '',
     releasedBy: '',
     reason: '',

@@ -56,6 +56,7 @@ function guideRow(now: Date, name: string, state: SecurityRow['state'], pinned =
         alerts: [3],
         clones: [],
         oldestCriticalAt: '',
+        claimedBy: '',
         doneIn: '',
         releasedBy: '',
         reason: '',

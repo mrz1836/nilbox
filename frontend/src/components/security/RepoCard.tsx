@@ -780,12 +780,11 @@ export const RepoCardView = memo(function RepoCardView({
   let agent: ReactNode = null
 
   if (follow !== null) {
-    const contexts = batchSession === null ? card.sessions : [batchSession, ...card.sessions]
-
     agent = (
       <BatchSlot
         batch={follow.batch}
-        sessions={sessionsFor(contexts, known)}
+        // The pill is the batch's own session, never another fix's on the repository.
+        sessions={batchSession === null ? [] : sessionsFor([batchSession], known)}
         actions={actions}
         // With no session to show, the slot offers what the card offers, else its ticks.
         fallback={offers ? offer : <BatchTicks batch={follow.batch} joined={false} />}

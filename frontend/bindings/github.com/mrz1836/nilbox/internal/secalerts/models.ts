@@ -1052,9 +1052,10 @@ export interface RepoCard {
     "sessions": SessionContext[] | null;
 
     /**
-     * Batch is what the newest batch that took on any of its units did of them, as a card's
-     * row says it (Row.Batch): its task, how many of the units here it took on, how many its
-     * session ticked done, and those it gave back, with why; nil for none. Next is the next
+     * Batch is what the batch the card follows, the one still under way of those that took on
+     * any of its units (RowBatch), did of them, as a card's row says it (Row.Batch): its task,
+     * how many of the units here it took on, how many its session ticked done, and those it
+     * gave back, with why; nil for none. Next is the next
      * pass the repository offers (View.Passes), on its Open card alone, nil for none.
      */
     "batch": RowBatch | null;
@@ -1222,9 +1223,9 @@ export interface Row {
     "pulls": PullContext[] | null;
 
     /**
-     * Batch is what the newest batch not resolved that took on any of its alerts did of the
-     * units among them (RowBatch): how many it ticked done, and those it gave back, to do
-     * again, with why; nil while no batch took any on.
+     * Batch is what the batch the row follows, the one still under way of those that took on
+     * any of its alerts (RowBatch), did of the units among them: how many it ticked done, and
+     * those it gave back, to do again, with why; nil while no batch took any on.
      */
     "batch": RowBatch | null;
 
@@ -1247,9 +1248,12 @@ export interface Row {
 }
 
 /**
- * RowBatch is what the newest batch not resolved that took on any of a row's alerts did of
- * the units among them it took on: its task, how many such units, how many its session
- * ticked done, and those it gave back, which read to do again, with why.
+ * RowBatch is what the batch a row or a repository's card follows did of the units among its
+ * alerts it took on: of the batches that took any on, the one still under way there, by where
+ * it stands (waiting for the user, then at work, then its pull request open or stopped, then
+ * merged), the newest within each; one that gave back all it took on there, or resolved, after
+ * (followRank). It holds its task, how many such units, how many its session ticked done, and
+ * those it gave back, which read to do again, with why.
  */
 export interface RowBatch {
     "task": string;
@@ -1363,10 +1367,11 @@ export const RowState = {
  * it clears, by number, and Clones the advisories of the rows the clones raise that join it,
  * A to Z, both never nil: the window narrows a row to the units a filter keeps by them, as the
  * repository lens keeps those units, the row listing the alerts themselves. OldestCriticalAt
- * is when its oldest critical alert was raised, "" for none (Unit.OldestCriticalAt). DoneIn,
- * ReleasedBy, and Reason are what a batch did of it, as on its Unit: the task of the batch
- * whose session did it (the unit reads that batch's Fixing until it resolves), or of the one
- * that gave it back (to do again), and why; "" for none.
+ * is when its oldest critical alert was raised, "" for none (Unit.OldestCriticalAt).
+ * ClaimedBy, DoneIn, ReleasedBy, and Reason are what a batch did of it, as on its Unit: the
+ * task of the batch that claims it in force, of the one whose session did it (the unit reads
+ * that batch's Fixing until it resolves), or of the one that gave it back (to do again), and
+ * why; "" for none. So a row of units two batches hold says which holds which.
  */
 export interface RowUnit {
     "counts": SeverityCounts;
@@ -1377,6 +1382,7 @@ export interface RowUnit {
     "alerts": number[] | null;
     "clones": string[] | null;
     "oldestCriticalAt": string;
+    "claimedBy": string;
     "doneIn": string;
     "releasedBy": string;
     "reason": string;

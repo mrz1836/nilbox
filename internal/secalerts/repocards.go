@@ -70,9 +70,10 @@ type RepoCard struct {
 	// task worktree, newest first, those that ended lately included (as a row's), never nil.
 	Sessions []SessionContext `json:"sessions"`
 
-	// Batch is what the newest batch that took on any of its units did of them, as a card's
-	// row says it (Row.Batch): its task, how many of the units here it took on, how many its
-	// session ticked done, and those it gave back, with why; nil for none. Next is the next
+	// Batch is what the batch the card follows, the one still under way of those that took on
+	// any of its units (RowBatch), did of them, as a card's row says it (Row.Batch): its task,
+	// how many of the units here it took on, how many its session ticked done, and those it
+	// gave back, with why; nil for none. Next is the next
 	// pass the repository offers (View.Passes), on its Open card alone, nil for none.
 	Batch *RowBatch `json:"batch"`
 	Next  *NextPass `json:"next"`
@@ -214,7 +215,7 @@ func (u *placedUnit) rowUnit() RowUnit {
 	return RowUnit{
 		Counts: u.counts, Severity: u.severity, State: u.context.State, Dev: u.dev, Pulls: pulls,
 		Alerts: alerts, Clones: slices.Compact(clones), OldestCriticalAt: stamp(critical),
-		DoneIn: u.did.doneIn, ReleasedBy: u.did.releasedBy, Reason: u.did.reason,
+		ClaimedBy: u.did.claimedBy, DoneIn: u.did.doneIn, ReleasedBy: u.did.releasedBy, Reason: u.did.reason,
 	}
 }
 
@@ -644,8 +645,8 @@ func (s *alertSpan) add(alerts []shownAlert) {
 
 // repoWork is what is under way about units, the repository keyed key's, as a row says it
 // (rowFacts.rowSessions, rowBatch): the sessions of the fixes launched for their alerts and
-// clone rows, never nil, and what the newest batch that took any of them on did of them, nil
-// for none; read at once on a repository no fix is on.
+// clone rows, never nil, and what the batch it follows of those that took any of them on did
+// of them (rowBatch), nil for none; read at once on a repository no fix is on.
 func repoWork(key string, units []*placedUnit, p placing) ([]SessionContext, *RowBatch) {
 	facts := p.facts
 	if facts == nil || len(facts.fixesOn(key)) == 0 && len(facts.batchesOn(key)) == 0 {

@@ -266,9 +266,9 @@ type Row struct {
 	Sessions []SessionContext `json:"sessions"`
 	Pulls    []PullContext    `json:"pulls"`
 
-	// Batch is what the newest batch not resolved that took on any of its alerts did of the
-	// units among them (RowBatch): how many it ticked done, and those it gave back, to do
-	// again, with why; nil while no batch took any on.
+	// Batch is what the batch the row follows, the one still under way of those that took on
+	// any of its alerts (RowBatch), did of the units among them: how many it ticked done, and
+	// those it gave back, to do again, with why; nil while no batch took any on.
 	Batch *RowBatch `json:"batch"`
 
 	// Blast is a row no alert of GitHub's is behind, which the clones alone raise on a Go
@@ -1085,10 +1085,11 @@ func (r Row) Counts() bool {
 // it clears, by number, and Clones the advisories of the rows the clones raise that join it,
 // A to Z, both never nil: the window narrows a row to the units a filter keeps by them, as the
 // repository lens keeps those units, the row listing the alerts themselves. OldestCriticalAt
-// is when its oldest critical alert was raised, "" for none (Unit.OldestCriticalAt). DoneIn,
-// ReleasedBy, and Reason are what a batch did of it, as on its Unit: the task of the batch
-// whose session did it (the unit reads that batch's Fixing until it resolves), or of the one
-// that gave it back (to do again), and why; "" for none.
+// is when its oldest critical alert was raised, "" for none (Unit.OldestCriticalAt).
+// ClaimedBy, DoneIn, ReleasedBy, and Reason are what a batch did of it, as on its Unit: the
+// task of the batch that claims it in force, of the one whose session did it (the unit reads
+// that batch's Fixing until it resolves), or of the one that gave it back (to do again), and
+// why; "" for none. So a row of units two batches hold says which holds which.
 type RowUnit struct {
 	Counts           SeverityCounts `json:"counts"`
 	Severity         Severity       `json:"severity"`
@@ -1098,6 +1099,7 @@ type RowUnit struct {
 	Alerts           []int          `json:"alerts"`
 	Clones           []string       `json:"clones"`
 	OldestCriticalAt string         `json:"oldestCriticalAt"`
+	ClaimedBy        string         `json:"claimedBy"`
 	DoneIn           string         `json:"doneIn"`
 	ReleasedBy       string         `json:"releasedBy"`
 	Reason           string         `json:"reason"`

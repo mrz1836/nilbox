@@ -140,6 +140,63 @@ func batchOf1(t *testing.T, r *rig) Batch {
 	return Batch{Owner: acmeOrg, Name: "example-api", RepoKey: "acme-org/example-api", Units: []Unit{u}}
 }
 
+func TestACardFollowsTheBatchStillUnderWayNotTheNewest(t *testing.T) {
+	t.Parallel()
+
+	r := followRig(t)
+	first := taskOf(batchBranch)
+	second := taskOf(batchBranch + "-2")
+
+	// A ends having done lodash, giving back the rule and axios.
+	r.live.set(r.sessionNow(false, true))
+	r.live.say("s-batch", checklist(lodashTicked, loggingLeft, axiosWhy), false)
+	r.follow(t)
+	require.Equal(t, stateDone, claimStates(t, r.svc.db)[lodashWeb()])
+
+	// B, launched later, takes the two A gave back; no session of it is listed.
+	r.clock.Advance(time.Hour)
+
+	later := r.launchedBatch(batchOfUnits(t, r, loggingRule, axios))
+	later.Branch, later.Worktree = batchBranch+"-2", batchWorktree+"-2"
+	require.NoError(t, RecordFix(t.Context(), r.svc, later))
+
+	// A is resumed in its worktree and waits for the user's approval.
+	resumed := r.sessionNow(true, false)
+	resumed.ID, resumed.NeedsYou = "s-resumed", true
+	r.live.set(resumed, r.sessionNow(false, true))
+
+	card, _ := r.exampleCard(t)
+	require.NotNil(t, card.Batch)
+	assert.Equal(t, first, card.Batch.Task, "the batch still under way, waiting for the user, not the newest")
+
+	stages := map[string]BatchStage{}
+	for _, b := range r.cards(t).Batches {
+		stages[b.Task] = b.Stage
+	}
+
+	assert.Equal(t, map[string]BatchStage{first: BatchNeedsYou, second: BatchStopped}, stages)
+
+	// By fix, each row follows the batch that holds it, and its units say which holds which.
+	byFix, err := r.svc.SetLens(t.Context(), LensFix)
+	require.NoError(t, err)
+
+	lodash := rowOf(t, byFix, "dependabot:npm/lodash", exampleAPI())
+	require.NotNil(t, lodash.Batch)
+	assert.Equal(t, first, lodash.Batch.Task)
+
+	done := make([]string, 0, len(lodash.Units))
+	for _, u := range lodash.Units {
+		done = append(done, u.DoneIn)
+	}
+
+	assert.Contains(t, done, first, "its manifest the batch did, done in it")
+
+	axiosRow := rowOf(t, byFix, "dependabot:npm/axios", exampleAPI())
+	require.NotNil(t, axiosRow.Batch)
+	assert.Equal(t, second, axiosRow.Batch.Task, "the batch that holds it, not the one that gave it back")
+	assert.Equal(t, [2]string{second, ""}, [2]string{axiosRow.Units[0].ClaimedBy, axiosRow.Units[0].DoneIn})
+}
+
 func TestTheNewestBatchIsTheOneLaunchedLastWhateverItsBranchIsNamed(t *testing.T) {
 	t.Parallel()
 

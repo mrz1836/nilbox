@@ -46,9 +46,12 @@ type ReleasedUnit struct {
 	Reason string `json:"reason"`
 }
 
-// RowBatch is what the newest batch not resolved that took on any of a row's alerts did of
-// the units among them it took on: its task, how many such units, how many its session
-// ticked done, and those it gave back, which read to do again, with why.
+// RowBatch is what the batch a row or a repository's card follows did of the units among its
+// alerts it took on: of the batches that took any on, the one still under way there, by where
+// it stands (waiting for the user, then at work, then its pull request open or stopped, then
+// merged), the newest within each; one that gave back all it took on there, or resolved, after
+// (followRank). It holds its task, how many such units, how many its session ticked done, and
+// those it gave back, which read to do again, with why.
 type RowBatch struct {
 	Task     string         `json:"task"`
 	Units    int            `json:"units"`
@@ -234,20 +237,20 @@ func followedOf(caps map[capKey]capRow) map[string]bool {
 	return out
 }
 
-// rowBatch is what the newest batch on alerts' repository that took on any of alerts, one
-// row's, did of the units among them it took on; nil for none.
+// rowBatch is what the batch on alerts' repository a card or a row follows did of the units
+// among alerts, one row's or one repository card's, it took on (followedBatch); nil for none.
 func (f *rowFacts) rowBatch(alerts []shownAlert) *RowBatch {
 	if len(alerts) == 0 {
 		return nil
 	}
 
 	var (
-		out    *RowBatch
-		newest fixRow
+		out  *RowBatch
+		best followRank
 	)
 
 	for _, fix := range f.batchesOn(alerts[0].repoKey()) {
-		if !fix.batch || (out != nil && !newer(fix, newest)) {
+		if !fix.batch {
 			continue
 		}
 
@@ -258,9 +261,76 @@ func (f *rowFacts) rowBatch(alerts []shownAlert) *RowBatch {
 			continue
 		}
 
+		rank := f.followRank(fix, slices.ContainsFunc(claims, func(c fixClaim) bool { return !c.released }))
+		if out != nil && !rank.before(best) {
+			continue
+		}
+
 		t := tallyUnits(claims, fix.claims.units())
-		out, newest = &RowBatch{Task: taskOf(fix.branch), Units: t.units, Done: t.done, Released: t.released}, fix
+		out, best = &RowBatch{Task: taskOf(fix.branch), Units: t.units, Done: t.done, Released: t.released}, rank
 	}
 
 	return out
+}
+
+// followRank is how a batch ranks among those that took on a card's or a row's units, for
+// the one it follows: the batch still under way there first (not resolved, and holding some of
+// them, in force or done in its session), then one that gave back all it took on there, then
+// one resolved within JustFixed that gave something back; within each, by where it stands
+// (waiting for the user, then at work, then its pull request open or stopped, then merged),
+// then the newest first.
+type followRank struct {
+	tier  int
+	stage int
+	fix   fixRow
+}
+
+// stageOrder ranks stage for the batch a card or a row follows: the one that most wants the
+// user, or most at work, first.
+func stageOrder(stage BatchStage) int {
+	switch stage {
+	case BatchNeedsYou:
+		return 0
+	case BatchWorking:
+		return 1
+	case BatchPullOpen, BatchStopped:
+		return 2
+	case BatchMerged:
+		return 3
+	default:
+		return 4
+	}
+}
+
+// followRank is fix's rank (followRank) by f's facts, holds reporting it holds some of the
+// units there: resolved when no fix on its repository that isn't resolved is it.
+func (f *rowFacts) followRank(fix fixRow, holds bool) followRank {
+	var pull *PullContext
+	if p, ok := f.batchPull(fix); ok {
+		pull = &p
+	}
+
+	tier := 0
+
+	switch {
+	case !slices.ContainsFunc(f.fixesOn(fix.key()), func(o fixRow) bool { return o.id == fix.id }):
+		tier = 2
+	case !holds:
+		tier = 1
+	}
+
+	return followRank{tier: tier, stage: stageOrder(batchStage(f.batchSession(fix), pull)), fix: fix}
+}
+
+// before reports whether r ranks before o (followRank).
+func (r followRank) before(o followRank) bool {
+	if r.tier != o.tier {
+		return r.tier < o.tier
+	}
+
+	if r.stage != o.stage {
+		return r.stage < o.stage
+	}
+
+	return newer(r.fix, o.fix)
 }

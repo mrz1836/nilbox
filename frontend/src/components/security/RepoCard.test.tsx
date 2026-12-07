@@ -648,6 +648,19 @@ describe('RepoCardView, following a batch', () => {
     ).toEqual(['12', '9', '2'])
   })
 
+  it('shows the batch’s own session as its pill, never another fix’s on the repository', () => {
+    const other = securitySession({ id: 'other', launchedAt: '2026-06-15T11:55:00Z' })
+    showFollowing(
+      following(units(3), { sessions: [other, session] }),
+      securityBatch({ stage: 'stopped', session }),
+      actions(),
+      [agentSession({ id: 'other', state: 'working' }), agentSession({ id: 'batch-1', state: 'idle', canFocus: true })],
+    )
+
+    expect(within(cardOf()).getByRole('button', { name: /Claude’s done/ })).toBeInTheDocument()
+    expect(within(cardOf()).queryByRole('button', { name: /Claude session: Working/i })).toBeNull()
+  })
+
   it('shows the session’s terminal from its pill, and says why it couldn’t under the card', async () => {
     platform.focusSession.mockRejectedValueOnce(new Error('The terminal tab is gone'))
     showFollowing(following(units(3)), securityBatch({ session }))
