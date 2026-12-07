@@ -8,6 +8,8 @@ import type { SecurityCardViewProps } from './components/security/SecurityCard'
 import type { SecurityRowLineProps } from './components/security/SecurityRow'
 import { repoName, sectionsOf } from './lib/security'
 import { filterRepos, filterSecurity, securitySuggestions } from './lib/securityFilter'
+import { repoCardsOf } from './lib/securityRepo'
+import { noSelection, pickedIn, picksOf, withCard as tickCard } from './lib/securitySelect'
 import { shareView } from './lib/securityShare'
 import type {
   AgentSession,
@@ -936,7 +938,8 @@ describe('App rendering, the Security tab', () => {
   // The tab's own work on its data, apart from rendering, at four times the cards a large
   // account has: decoding the view a read answers (the runtime's JSON.parse of the bound
   // call's answer), keeping what didn't change of the view before (shareView), the
-  // toolbar's filter over the list, and its suggestions for a key. Each is what a web worker
+  // toolbar's filter over the list, its suggestions for a key, and select mode ticking every
+  // repository and the bulk bar counting them. Each is what a web worker
   // could take off the main thread, and each takes a few milliseconds, against a copy of the
   // whole view to and from a worker each time (docs/performance/security-tab.md records the
   // numbers and the decision). The bounds only catch a step grown out of all proportion.
@@ -960,16 +963,27 @@ describe('App rendering, the Security tab', () => {
     // The same alerts by repository: their filter, alert by alert.
     const byRepo = repoLensOf(large)
     const repoFilter = time(() => filterRepos(sectionsOf(byRepo, 'open'), 'severity:critical'))
+    // Select mode at its largest: every repository's box ticked, and the bulk bar counting
+    // them, which it does on each render of the tab while anything is ticked.
+    const repos = repoCardsOf(sectionsOf(byRepo, 'open'))
+    let selection = noSelection
+    const tickAll = time(() => {
+      selection = repos.reduce((s, card) => tickCard(s, card, true), noSelection)
+    })
+    const count = time(() => picksOf(pickedIn(repos, selection)))
 
     if (compiled) {
       console.warn(
         `Security tab's own work, 2,000 cards, ${(text.length / 1e6).toFixed(1)} MB of JSON (ms): parse ${parse.toFixed(1)}, ` +
           `share ${share.toFixed(1)}, filter ${filter.toFixed(1)}, suggest ${suggest.toFixed(1)}, ` +
-          `filter by repository ${repoFilter.toFixed(1)}`,
+          `filter by repository ${repoFilter.toFixed(1)}, tick all ${String(repos.length)} repositories ` +
+          `${tickAll.toFixed(1)}, count them ${count.toFixed(1)}`,
       )
     }
 
-    for (const ms of [parse, share, filter, suggest, repoFilter]) {
+    expect(picksOf(pickedIn(repos, selection)).repos).toBe(repos.filter((r) => r.units.some((u) => u.ticked)).length)
+
+    for (const ms of [parse, share, filter, suggest, repoFilter, tickAll, count]) {
       expect(ms).toBeLessThan(2000)
     }
   })

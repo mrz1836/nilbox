@@ -192,4 +192,10 @@ Select mode is a mark on the list's root (`data-selecting`), so entering it is a
 and each repository's card takes its own ticks as a prop, so a tick renders that card alone.
 Through the compiler, at 500 cards (80 repositories, the first 40 drawn), the render profile
 (`App.security.renders.test.tsx`) has entering it render no card, one commit, 1 ms, and ticking a
-card's box render that card alone, with the bulk bar, one commit, 1 ms.
+card's box render that card alone, with the bulk bar, one commit, 1 to 2 ms. Its own work at
+2,000 cards (80 repositories) is small too: ticking every repository's box takes 2.5 ms, and the
+bulk bar's count of them, which runs on each render of the tab while anything is ticked, 0.4 ms
+(jsdom, through the compiler, 2026-12-07). `measure:render`'s `security.select` step times it in
+the window (`select_ms`, `select_tick_ms`, `select_off_ms`); it hasn't been run yet on a sandbox
+of 2,000 alerts, since the screen was locked when the step was written (a locked or hidden window
+draws no frames to time).
