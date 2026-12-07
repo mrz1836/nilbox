@@ -5,7 +5,7 @@ import { counted, formatCount } from '../../lib/format'
 import { agentOf, effortLabel, modelLabel } from '../../lib/launch'
 import { noChoices, repoLaunchRequest, type Choices } from '../../lib/launchChoices'
 import { profilesLine } from '../../lib/securityFix'
-import { severityFills, severityOrder, severityWords, unitWords, type RepoFixScope } from '../../lib/securityRepo'
+import { severityOrder, severityWords, unitWords, type RepoFixScope } from '../../lib/securityRepo'
 import {
   alertKeysOf,
   alertsOf,
@@ -64,6 +64,7 @@ import {
 } from '../LaunchPreviewSection'
 import { Spinner } from '../Spinner'
 import type { ToastMessage } from '../Toast'
+import { severityFills } from './parts'
 import { launchWords, retryable, targetProblem, useLaunchQueue } from './useLaunchQueue'
 
 export interface RepoFixDialogProps {

@@ -2312,10 +2312,14 @@ export function fixUnit(overrides: Partial<SecurityFixUnit> = {}): SecurityFixUn
     counts,
     severity,
     oldestAt: '2026-05-14T09:00:00Z',
+    oldestCriticalAt: alerts.some((a) => a.severity === 'critical') ? '2026-05-14T09:00:00Z' : '',
     state,
     context: { state, pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
     partly: [],
     claimedBy,
+    doneIn: '',
+    releasedBy: '',
+    reason: '',
     batchable,
     ticked: batchable && (state === 'todo' || state === 'dependabot-failed'),
     ...overrides,
@@ -2349,6 +2353,7 @@ export function fixPlan(
       dependabot: count((u) => u.kind === 'dependabot'),
       codeScanning: count((u) => u.kind === 'code-scanning'),
     },
+    next: null,
     ...overrides,
   }
 }

@@ -22,16 +22,6 @@ import { ecosystemName } from './securityCard'
 // severityOrder are the severities, worst first.
 export const severityOrder: readonly SecuritySeverity[] = ['critical', 'high', 'medium', 'low']
 
-// severityFills are each severity's part of a card's severity bar and its swatch: one hue,
-// the danger token's, fading a step for each severity less bad, so the worst is the boldest
-// in either theme. The bar only orders them; the counts beside it say which is which.
-export const severityFills: Readonly<Record<SecuritySeverity, string>> = {
-  critical: 'bg-danger',
-  high: 'bg-danger/70',
-  medium: 'bg-danger/45',
-  low: 'bg-danger/25',
-}
-
 // lensChoices are the tab's lenses, as its switch offers them, each with its tooltip.
 export const lensChoices: readonly { value: SecurityLens; label: string; title: string }[] = [
   { value: 'repo', label: 'Repositories', title: 'A card per repository, the fixes that clear its alerts under it' },
