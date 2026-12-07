@@ -351,3 +351,53 @@ func TestThePostureIsEmptyWhileTheTabIsOff(t *testing.T) {
 
 	assert.Equal(t, Posture{}, r.cards(t).Posture)
 }
+
+// didOf is what each unit of view's Open list says a batch did of it, in either lens: its
+// state, and the batch it was done in or given back by, with why.
+func didOf(view View) [][4]string {
+	var out [][4]string
+
+	for _, card := range repoCardsIn(view.Shown.Open) {
+		for _, u := range card.Units {
+			out = append(out, [4]string{string(u.State), u.DoneIn, u.ReleasedBy, u.Reason})
+		}
+	}
+
+	for _, card := range view.Open {
+		for _, row := range card.Rows {
+			for _, u := range row.Units {
+				out = append(out, [4]string{string(u.State), u.DoneIn, u.ReleasedBy, u.Reason})
+			}
+		}
+	}
+
+	return out
+}
+
+func TestThePostureCountsWhatABatchDidAndGaveBackTheSameInEitherLens(t *testing.T) {
+	t.Parallel()
+
+	r := followRig(t)
+	launched := postureOfBoth(t, r)
+
+	// Its session ended having done lodash, left the logging rule unticked, and axios with
+	// why, no pull request opened yet.
+	r.live.set(r.sessionNow(false, true))
+	r.live.say("s-batch", checklist(lodashTicked, loggingLeft, axiosWhy), false)
+	r.follow(t)
+
+	posture := postureOfBoth(t, r)
+	assert.Equal(t, launched.Fixing-2, posture.Fixing, "what it did still Fixing, its batch not resolved")
+	assert.Equal(t, launched.ToDo+2, posture.ToDo, "what it gave back To do")
+
+	// Each unit says the same in either lens, what a batch did of it included.
+	byFix, err := r.svc.SetLens(t.Context(), LensFix)
+	require.NoError(t, err)
+
+	task, reason := "sec-example-api-20261128", "1.7.4 drops the adapter web/src/api.ts uses"
+	units := didOf(byFix)
+	assert.Contains(t, units, [4]string{string(RowFixing), task, "", ""}, "done in its session")
+	assert.Contains(t, units, [4]string{string(RowToDo), "", task, Unticked})
+	assert.Contains(t, units, [4]string{string(RowToDo), "", task, reason})
+	assert.ElementsMatch(t, units, didOf(inRepoLens(t, r)))
+}

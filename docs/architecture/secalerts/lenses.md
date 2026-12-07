@@ -166,8 +166,9 @@ puts a repository set aside whole in Dismissed, orders the cards each way and br
 secret on its repository's card, versions the repository lens by its cards, and names a pinned
 repository with no clone. `posture_test.go` holds every posture number to the sum of each lens's cards,
 alerts snoozed alone and a card snoozed whole, a repository dismissed whole, the clones' rows (a
-clone behind GitHub's closed alert among them), what is being handled, and every pull request
-open about a unit. `batchprogress_test.go` follows a batch on its repository's card through
+clone behind GitHub's closed alert among them), what is being handled, every pull request
+open about a unit, and what a batch did and gave back (each unit's state and `DoneIn`,
+`ReleasedBy`, and `Reason` the same in either lens). `batchprogress_test.go` follows a batch on its repository's card through
 each moment (launched, working, needing approval, ended with its pull request open, merged with
 the next pass on the card) and one that gave a unit back, its card, units, and posture the same
 as the Fix dialog's and the fix lens's rows. `trend_test.go` counts the user's days across a day

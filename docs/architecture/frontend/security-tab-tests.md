@@ -84,8 +84,9 @@ repository unfolding, and a read that changed one repository, each that card alo
 one added and taken out (`severity:a,b`, `-is:dev`, among words); `lib/securityPosture.test.ts`
 the recount summing to Go's posture in either lens, a row of more than one fix, the tiles under
 every filter but severity and the kinds under every filter but kind, the oldest critical, both
-lenses' numbers equal for every set of severities under each other filter, and what the strip
-reads as on; `PostureStrip.test.tsx` the tiles and their ramp, the chips, the switch, and the
+lenses' numbers equal for every set of severities under each other filter (a batch's view
+among them: a unit done in its session counted Fixing, one given back to do), and what the
+strip reads as on; `PostureStrip.test.tsx` the tiles and their ramp, the chips, the switch, and the
 facts, the same in either lens, pressed from the filter, toggling their values, and the trend
 beside them; `TrendLine.test.tsx` the running totals, the legend, the readout, and a read again
 or failed; `SecurityView.test.tsx` the strip over the list, kept while the filter matches

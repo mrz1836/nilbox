@@ -157,6 +157,60 @@ function twoFixView(): SecurityView {
   })
 }
 
+// batchView is a view by fix after a batch on example-api ended, as Go sends it: lodash done
+// in its session, Fixing until the batch resolves, and axios and vite given back, to do again,
+// one with the agent's reason and one left unticked with none.
+function batchView(): SecurityView {
+  const task = 'sec-example-api-20261128'
+  const web = { manifestPath: 'web/package.json', scope: 'runtime' } as const
+  const dev = { manifestPath: 'web/package.json', scope: 'development' } as const
+  const ofLodash = [alert('example-api', 1, 'critical', '05-10', web), alert('example-api', 2, 'high', '04-01', web)]
+  const ofAxios = [alert('example-api', 5, 'medium', '05-12', web)]
+  const ofVite = [alert('example-api', 6, 'low', '05-14', dev)]
+  const did = (alerts: SecurityAlert[], state: SecurityRow['state'], more: object) => ({
+    ...unit(alerts, state),
+    ...more,
+  })
+  const context = (state: SecurityRow['state']) => ({
+    state,
+    pull: null,
+    session: null,
+    routine: null,
+    dependabotError: null,
+    snoozedUntil: '',
+  })
+  const bump = (
+    name: string,
+    severity: SecurityAlert['severity'],
+    alerts: SecurityAlert[],
+    u: SecurityRow['units'][0],
+  ) =>
+    card({
+      key: `dependabot:npm/${name}`,
+      title: name,
+      severity,
+      package: securityPackage({ ecosystem: 'NPM', name, to: '9.9.9' }),
+      rows: [
+        securityRow({ name: 'example-api', severity, state: u.state, context: context(u.state), units: [u] }, alerts),
+      ],
+    })
+
+  return securityView({
+    open: [
+      bump('lodash', 'critical', ofLodash, did(ofLodash, 'fixing', { doneIn: task })),
+      bump('axios', 'medium', ofAxios, did(ofAxios, 'todo', { releasedBy: task, reason: 'It drops an adapter.' })),
+      bump(
+        'vite',
+        'low',
+        ofVite,
+        did(ofVite, 'todo', { releasedBy: task, reason: 'Left unticked, with no reason given.' }),
+      ),
+    ],
+    snoozed: [],
+    dismissed: [],
+  })
+}
+
 // combinations are every set of severities, the empty one for none asked.
 const combinations: readonly (readonly string[])[] = Array.from({ length: 16 }, (_, bits) =>
   severityOrder.filter((_s, i) => (bits & (1 << i)) !== 0),
@@ -330,7 +384,7 @@ describe('postureIn', () => {
     // Every number: the alerts by severity and kind, the fixes and those of each severity,
     // what is to do, being fixed, and the pull requests open, the oldest critical alert, and
     // the repositories and cards that hold them, on rows of one fix and of several.
-    for (const byFix of [mixedView(), twoFixView()]) {
+    for (const byFix of [mixedView(), twoFixView(), batchView()]) {
       const byRepo = repoLensOf(byFix)
 
       for (const base of bases) {
@@ -340,6 +394,24 @@ describe('postureIn', () => {
           expect(named(postureIn(byRepo, src)), `by repository, ${src}`).toEqual(named(postureIn(byFix, src)))
         }
       }
+    }
+  })
+
+  it('counts what a batch did as Fixing and what it gave back as to do, in either lens', () => {
+    const byFix = batchView()
+
+    for (const shown of [byFix, repoLensOf(byFix)]) {
+      expect(postureIn(shown, 'kind:dependabot'), `in the ${shown.lens} lens`).toMatchObject({
+        units: 3,
+        fixing: 1,
+        toDo: 2,
+      })
+      expect(postureIn(shown, 'state:fixing'), `in the ${shown.lens} lens`).toMatchObject({
+        units: 1,
+        fixing: 1,
+        toDo: 0,
+      })
+      expect(postureIn(shown, 'is:todo'), `in the ${shown.lens} lens`).toMatchObject({ units: 2, fixing: 0, toDo: 2 })
     }
   })
 
