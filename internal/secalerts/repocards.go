@@ -542,10 +542,12 @@ func buildRepoCard(key string, units []*placedUnit, at place, also map[string]in
 }
 
 // summary is u as a repository's card lists it (Unit.Summary), on alsoIn other repositories,
-// at now: whether it is still waiting, and the pull requests open about it.
+// at now: its advisories' IDs (memberIDs), whether it is still waiting, and the pull requests
+// open about it.
 func (u *placedUnit) summary(alsoIn int, now time.Time) UnitSummary {
 	unit := u.whole()
 	sum := unitSummaryOf(&unit, len(u.alerts), len(u.radii))
+	sum.IDs = memberIDs(u.alerts, u.radii)
 	sum.Card, sum.AlsoIn, sum.StillWaiting, sum.Pulls = u.card, alsoIn, stillWaiting(sum.Context, now), u.rowUnit().Pulls
 
 	return sum

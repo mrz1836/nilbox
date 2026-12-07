@@ -437,11 +437,15 @@ type UnitSummary struct {
 // Summary is u as a repository's card lists it, its lists of alerts, places, and clone
 // rows counted.
 func (u Unit) Summary() UnitSummary {
-	return unitSummaryOf(&u, len(u.Alerts), len(u.Clones))
+	sum := unitSummaryOf(&u, len(u.Alerts), len(u.Clones))
+	sum.IDs = unitIDs(u)
+
+	return sum
 }
 
 // unitSummaryOf is u summed up, alerts and clones being how many alerts it clears and how many rows
-// the clones raise on it, which a unit built to be summed up lists none of (buildUnitOf).
+// the clones raise on it, which a unit built to be summed up lists none of (buildUnitOf), so
+// its IDs are left to the caller, which knows its alerts.
 func unitSummaryOf(u *Unit, alerts, clones int) UnitSummary {
 	return UnitSummary{
 		Key: u.Key, Kind: u.Kind, Label: u.Label, Group: unitGroup(u),
@@ -449,7 +453,7 @@ func unitSummaryOf(u *Unit, alerts, clones int) UnitSummary {
 		Requires: u.Requires, Scope: u.Scope,
 		To: u.To, AtLeast: slices.Clone(nonNil(u.AtLeast)), NoFix: u.NoFix, Unpatched: u.Unpatched,
 		Tool: u.Tool, Rule: u.Rule, RuleName: u.RuleName, Places: u.Places, FileCount: len(u.Files),
-		IDs:        unitIDs(u),
+		IDs:        []string{},
 		SecretType: u.SecretType, SecretTypeName: u.SecretTypeName, Where: u.Where,
 		AlertCount: alerts, CloneCount: clones, Counts: u.Counts, Severity: u.Severity,
 		OldestAt: u.OldestAt, State: u.State, Context: u.Context, Partly: append([]Context{}, u.Partly...),
@@ -457,8 +461,8 @@ func unitSummaryOf(u *Unit, alerts, clones int) UnitSummary {
 	}
 }
 
-// unitIDs are the advisory IDs of u (UnitSummary.IDs): its alerts' GHSA and CVE IDs and its
-// clone rows' GHSA IDs, A to Z, each once, never nil.
+// unitIDs are the advisory IDs of u, its alerts and clone rows listed (UnitSummary.IDs): its
+// alerts' GHSA and CVE IDs and its clone rows' GHSA IDs, A to Z, each once, never nil.
 func unitIDs(u Unit) []string {
 	ids := make([]string, 0, len(u.Alerts)+len(u.Clones))
 
@@ -472,6 +476,31 @@ func unitIDs(u Unit) []string {
 
 	for _, c := range u.Clones {
 		ids = append(ids, c.GHSA)
+	}
+
+	slices.Sort(ids)
+
+	return slices.Compact(ids)
+}
+
+// memberIDs are the advisory IDs of a unit's alerts and the rows the clones raise on it, as
+// unitIDs reads them from its lists: each Dependabot alert's GHSA and CVE IDs and each clone
+// row's GHSA ID, A to Z, each once, never nil.
+func memberIDs(alerts []shownAlert, radii []unitRadius) []string {
+	ids := make([]string, 0, len(alerts)+len(radii))
+
+	for i := range alerts {
+		if a := &alerts[i]; a.kind == KindDependabot {
+			if a.row.group != "" {
+				ids = append(ids, a.row.group)
+			}
+
+			ids = append(ids, a.row.fields.CVEs...)
+		}
+	}
+
+	for _, r := range radii {
+		ids = append(ids, r.c.group)
 	}
 
 	slices.Sort(ids)

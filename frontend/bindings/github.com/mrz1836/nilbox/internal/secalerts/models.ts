@@ -1751,11 +1751,12 @@ export interface UnitAlert {
     "createdAt": string;
 
     /**
-     * A Dependabot alert's advisory, its one line, the versions it covers, the first that
-     * is fixed ("" when none is), what the manifest requires, as GitHub writes it, and the
-     * manifest (a lockfile, when GitHub names one).
+     * A Dependabot alert's advisory and its CVE IDs (never nil), its one line, the versions
+     * it covers, the first that is fixed ("" when none is), what the manifest requires, as
+     * GitHub writes it, and the manifest (a lockfile, when GitHub names one).
      */
     "ghsa": string;
+    "cves": string[] | null;
     "summary": string;
     "vulnerableRange": string;
     "patchedVersion": string;

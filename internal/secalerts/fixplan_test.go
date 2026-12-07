@@ -314,12 +314,17 @@ func TestAUnitSummaryNamesItsAdvisoriesByID(t *testing.T) {
 	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
 	r.sweep(t)
 
+	card := repoCardOf(t, repoCardsIn(inRepoLens(t, r).Shown.Open), exampleAPI())
+
 	for _, u := range planOf(t, r, exampleAPI()).Units {
 		for _, a := range u.Alerts {
 			if a.GHSA != "" {
 				assert.Contains(t, u.Summary().IDs, a.GHSA, "%s names its alerts' advisories", u.Key)
 			}
 		}
+
+		assert.Equal(t, u.Summary().IDs, summaryOf(t, card, u.Key).IDs,
+			"%s names the same advisories on its repository's card, which lists no alert", u.Key)
 	}
 }
 
