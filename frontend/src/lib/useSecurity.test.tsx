@@ -193,6 +193,42 @@ describe('useSecurity', () => {
     expect(platform.securityCardsIfChanged).toHaveBeenLastCalledWith(version)
   })
 
+  it('reloads the status, and the cards only if they changed, as after Check now', async () => {
+    const { result } = renderHook(() => useSecurity(true))
+
+    await waitFor(() => {
+      expect(result.current.view?.badge).toBe(1)
+    })
+
+    const held = result.current.view
+    const version = held?.version ?? ''
+    const wholeReads = platform.securityCards.mock.calls.length
+    const statusReads = platform.securityStatus.mock.calls.length
+
+    platform.securityCardsIfChanged.mockResolvedValue({ version, view: null })
+    act(() => {
+      result.current.reload()
+    })
+
+    await waitFor(() => {
+      expect(platform.securityStatus).toHaveBeenCalledTimes(statusReads + 1)
+    })
+    expect(platform.securityCardsIfChanged).toHaveBeenCalledExactlyOnceWith(version)
+    expect(platform.securityCards, 'never the whole view, which runs to megabytes').toHaveBeenCalledTimes(wholeReads)
+    expect(result.current.view, 'nothing changed, so the view is the one it held').toBe(held)
+
+    const changed = securityView({ badge: 6, version: 'fedcba9876543210' })
+    platform.securityCardsIfChanged.mockResolvedValue({ version: changed.version, view: changed })
+    act(() => {
+      result.current.reload()
+    })
+
+    await waitFor(() => {
+      expect(result.current.view?.badge).toBe(6)
+    })
+    expect(platform.securityCards).toHaveBeenCalledTimes(wholeReads)
+  })
+
   it('shows no answer a later read, or a view given since, replaced', async () => {
     const { result } = renderHook(() => useSecurity(true))
 

@@ -42,6 +42,9 @@ export interface SecurityState {
   endVisit: () => void
   // setStatus shows status, as a call that changed it answered.
   setStatus: (status: SecurityStatus) => void
+  // reload reads the status again, and the cards only if they changed since the view the
+  // tab holds (a whole read while it holds none), as after Check now: the sweep's own
+  // security:updated has most often read them already, and a whole view runs to megabytes.
   reload: () => void
 }
 
@@ -184,7 +187,7 @@ export function useSecurity(on: boolean): SecurityState {
       status.set(() => next)
     },
     reload: () => {
-      void cards.refetch()
+      readCards()
       void status.refetch()
     },
   }
