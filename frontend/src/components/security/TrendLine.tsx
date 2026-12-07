@@ -2,8 +2,15 @@ import { useState, type MouseEvent } from 'react'
 
 import { formatCount } from '../../lib/format'
 import { formatDay } from '../../lib/time'
+import { useNowAs } from '../../lib/useNow'
 import { useQuery } from '../../lib/useQuery'
 import { securityTrend, type SecurityTrendDay } from '../../platform'
+
+// localDay is the user's own day at now, which the trend's days are counted in: it changes
+// at their midnight.
+function localDay(now: Date): string {
+  return `${String(now.getFullYear())}-${String(now.getMonth() + 1)}-${String(now.getDate())}`
+}
 
 // width and height are the drawing's own box, which stretches to the part's width; base is
 // where a line at none runs, and room how far above it the highest count reaches.
@@ -40,10 +47,13 @@ function dayName(days: readonly SecurityTrendDay[], i: number): string {
 // totals in the theme's colors (opened in the accent, closed in info), with a legend and a
 // readout of the day under the pointer. It reads the trend apart from the view, on every
 // repository the sweep reads whatever the filter shows, and again each time the view changes
-// (version), since an alert opened or closed changes both. Closed is GitHub's word: a fix and
+// (version), since an alert opened or closed changes both, and each time the user's day
+// turns over while it shows (the window's clock, within its minute's tick), since a view
+// that changed nothing keeps its version past midnight. Closed is GitHub's word: a fix and
 // a dismissal on GitHub look the same from what the app reads.
 export function TrendLine({ version }: { version: string }) {
-  const trend = useQuery(securityTrend, [version], { log: 'Could not read the Security tab’s trend' })
+  const day = useNowAs(localDay)
+  const trend = useQuery(securityTrend, [version, day], { log: 'Could not read the Security tab’s trend' })
   const [at, setAt] = useState<number | null>(null)
   const days = trend.data?.days ?? []
 

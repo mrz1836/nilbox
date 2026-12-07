@@ -1,7 +1,8 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
-import { renderAt } from '../../test/clock'
+import { createClock } from '../../lib/useNow'
+import { renderAt, withClock } from '../../test/clock'
 import { securityTrend } from '../../test/fixtures'
 import { platform } from '../../test/platform'
 import { TrendLine } from './TrendLine'
@@ -80,6 +81,28 @@ describe('TrendLine', () => {
     })
     // A failed read keeps the last days it read.
     expect(screen.getByRole('img', { name: /10 opened, 12 closed/ })).toBeInTheDocument()
+  })
+
+  it('reads the trend again once the user’s day turns over while it shows, the view unchanged', async () => {
+    vi.useFakeTimers({ now: new Date('2026-06-15T23:59:30Z'), toFake: ['Date', 'setInterval', 'clearInterval'] })
+    render(<TrendLine version="v1" />, { wrapper: withClock(createClock()) })
+    await act(() => Promise.resolve())
+
+    expect(platform.securityTrend).toHaveBeenCalledOnce()
+
+    // The clock's next tick is past midnight: a new day, so the days are read again.
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+
+    expect(platform.securityTrend).toHaveBeenCalledTimes(2)
+
+    // A tick later the same day reads nothing more.
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+
+    expect(platform.securityTrend).toHaveBeenCalledTimes(2)
   })
 
   it('says it couldn’t read the days when the first read fails, and nothing yet with no day', async () => {
