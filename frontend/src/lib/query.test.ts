@@ -384,7 +384,9 @@ describe('writing one value of a filter', () => {
     ['', 'dev', '-is:dev'],
     ['lodash', 'dev', 'lodash -is:dev'],
     ['is:dev', 'dev', 'is:dev -is:dev'],
-    ['-is:secret repo:web', 'dev', '-is:secret,dev repo:web'],
+    // Each of a key an item can have several of is its own filter, which a page may read apart.
+    ['-is:secret repo:web', 'dev', '-is:secret repo:web -is:dev'],
+    ['-is:todo', 'dev', '-is:todo -is:dev'],
     ['-is:dev', 'dev', '-is:dev'],
   ])('adds an excluding value to %j', (src, value, want) => {
     expect(addFilterValue(src, 'is', value, tabSpec, true)).toBe(want)

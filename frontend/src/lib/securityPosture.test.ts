@@ -10,7 +10,7 @@ import {
   securityRow,
   securityView,
 } from '../test/fixtures'
-import { parseQuery } from './query'
+import { addFilterValue, parseQuery } from './query'
 import { securitySpec } from './security'
 import { countPosture, postureIn, stripFilters, type StripPosture } from './securityPosture'
 import { severityOrder } from './securityRepo'
@@ -183,6 +183,18 @@ describe('postureIn', () => {
 
         expect(named(postureIn(byRepo, src)), `by repository, ${src}`).toEqual(named(postureIn(byFix, src)))
       }
+    }
+  })
+
+  it('keeps what is to do out once Runtime only joins -is:todo, in either lens', () => {
+    // Runtime only writes -is:dev as a filter of its own, so the row's is: stays a row's.
+    const src = addFilterValue('-is:todo', 'is', 'dev', securitySpec, true)
+
+    expect(src).toBe('-is:todo -is:dev')
+
+    for (const view of [mixedView(), repoLensOf(mixedView())]) {
+      // lodash on example-api, being fixed, and the CodeQL rule, its pull request open.
+      expect(postureIn(view, src), view.lens).toMatchObject({ alerts: 6, units: 2, toDo: 0, fixing: 1, pulls: 2 })
     }
   })
 

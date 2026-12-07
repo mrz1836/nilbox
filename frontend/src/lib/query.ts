@@ -440,12 +440,14 @@ export function filterValues(src: string, key: string, spec: QuerySpec, negated 
 }
 
 // addFilterValue adds value to src's filters of key, excluding ones with negated: to the
-// first, as one more value (key:a,b, either; -key:a,b, neither), or as a filter of its own
-// at the end, as each must be for a key whose repeats must all match (spec.multi). A query
-// that has it already stays as it is.
+// first, as one more value (key:a,b, either; -key:a,b, neither), or, for a key an item can
+// have several values of (spec.multi), always as a filter of its own at the end
+// (-is:todo -is:dev), since a page may read each of such a key's values apart (a row's is:
+// or a card's) and a filter by the values it holds together. A query that has it already
+// stays as it is.
 export function addFilterValue(src: string, key: string, value: string, spec: QuerySpec, negated = false): string {
   const tokens = keyTokens(src, key, spec, negated)
-  const into = negated || spec.multi?.includes(key) !== true ? tokens[0] : undefined
+  const into = spec.multi?.includes(key) === true ? undefined : tokens[0]
 
   if (tokens.some((t) => splitValues(t.body).some((v) => fold(v) === fold(value)))) {
     return src
