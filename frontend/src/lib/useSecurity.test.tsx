@@ -229,6 +229,47 @@ describe('useSecurity', () => {
     expect(platform.securityCards).toHaveBeenCalledTimes(wholeReads)
   })
 
+  it('reloads from a render before the view changed asking about the view held now', async () => {
+    const { result } = renderHook(() => useSecurity(true))
+
+    await waitFor(() => {
+      expect(result.current.view?.badge).toBe(1)
+    })
+
+    // Check now keeps the state of the render it was clicked in, and its sweep's own update
+    // brings a new view before the call answers.
+    const clicked = result.current
+    const swept = securityView({ badge: 5, version: 'fedcba9876543210' })
+    platform.securityCardsIfChanged.mockResolvedValue({ version: swept.version, view: swept })
+    send('security:updated', { open: 5, cards: 5, badge: 5, new: 0, closed: 0 })
+
+    await waitFor(() => {
+      expect(result.current.view?.badge).toBe(5)
+    })
+
+    const shown = result.current.view
+    platform.securityCardsIfChanged.mockClear()
+    platform.securityCardsIfChanged.mockImplementation((version) =>
+      Promise.resolve(
+        version === swept.version
+          ? { version: swept.version, view: null }
+          : { version: swept.version, view: securityView({ badge: 5, version: swept.version }) },
+      ),
+    )
+
+    act(() => {
+      clicked.reload()
+    })
+
+    await waitFor(() => {
+      expect(platform.securityCardsIfChanged).toHaveBeenCalledExactlyOnceWith(swept.version)
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(result.current.view, 'the view held now, never sent again').toBe(shown)
+  })
+
   it('shows no answer a later read, or a view given since, replaced', async () => {
     const { result } = renderHook(() => useSecurity(true))
 

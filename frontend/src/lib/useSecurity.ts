@@ -65,12 +65,24 @@ export function useSecurity(on: boolean): SecurityState {
   // the lens Go keeps: every read reads in it until the visit ends.
   const visiting = useRef<SecurityLens | null>(null)
   const cards = useQuery(() => readView(visiting.current), [], { enabled: on, log: cardsLog })
-  // refetch is the cards' whole read as last rendered, which endVisit, made once, calls.
+  // refetch is the cards' whole read as last rendered, which endVisit, made once, calls;
+  // held is the version of the view the tab holds now, which every read of the cards asks
+  // Go about, so a read from a closure an earlier render made (Check now's, made in the
+  // render it was clicked in) asks about the view held now, never the one held then.
   const refetch = useRef(cards.refetch)
+  const held = useRef(cards.data?.version ?? '')
 
   useLayoutEffect(() => {
     refetch.current = cards.refetch
+    held.current = cards.data?.version ?? ''
   })
+
+  // take shows view, and holds its version at once, for a read before the render that
+  // shows it.
+  const take = (view: SecurityView) => {
+    held.current = view.version
+    cards.set(() => view)
+  }
 
   const [endVisit] = useState(() => () => {
     if (visiting.current !== null) {
@@ -94,10 +106,10 @@ export function useSecurity(on: boolean): SecurityState {
   // the tab holds, by its version, so an unchanged tab is neither sent nor drawn again, and
   // nothing renders while the read is under way; a whole read while it holds none.
   const readCards = () => {
-    const version = cards.data?.version ?? ''
+    const version = held.current
 
     if (version === '') {
-      void cards.refetch()
+      void refetch.current()
 
       return
     }
@@ -112,7 +124,7 @@ export function useSecurity(on: boolean): SecurityState {
       cardsLog,
       ({ view }) => {
         if (view !== null && n === asked.current) {
-          cards.set(() => view)
+          take(view)
         }
       },
     )
@@ -159,12 +171,12 @@ export function useSecurity(on: boolean): SecurityState {
 
       // Go answers a triage or an order in the lens it keeps: a visit reads its own again.
       if (visiting.current !== null && view.lens !== visiting.current) {
-        void cards.refetch()
+        void refetch.current()
 
         return
       }
 
-      cards.set(() => view)
+      take(view)
     },
     visit: (lens) => {
       asked.current += 1
@@ -176,7 +188,7 @@ export function useSecurity(on: boolean): SecurityState {
 
         if (view !== null && n === asked.current) {
           visiting.current = lens
-          cards.set(() => view)
+          take(view)
         }
 
         return view
