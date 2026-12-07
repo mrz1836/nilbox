@@ -3,9 +3,19 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { BulkPick } from '../../lib/securityBulkFix'
-import type { Prompt, SecurityFixPlan, SecurityFixUnit } from '../../platform'
+import type { LaunchHold, Prompt, SecurityFixPlan, SecurityFixUnit } from '../../platform'
 import { renderAt } from '../../test/clock'
-import { agents, cloneTarget, fixAlert, fixPlan, fixUnit, launchResult, prompt, repoTarget } from '../../test/fixtures'
+import {
+  agents,
+  cloneTarget,
+  fixAlert,
+  fixPlan,
+  fixUnit,
+  launchResult,
+  prompt,
+  repoLaunchPreview,
+  repoTarget,
+} from '../../test/fixtures'
 import { platform } from '../../test/platform'
 import BulkFixDialog from './BulkFixDialog'
 
@@ -252,6 +262,103 @@ describe('BulkFixDialog', () => {
 
     expect(await within(dialog).findByText(/doesn’t fix code scanning alerts/)).toBeInTheDocument()
     expect(await within(dialog).findByRole('button', { name: 'Open 1 session in Claude · 2 fixes' })).toBeDisabled()
+  })
+
+  it('launches only the repositories left ticked, on the prompt chosen, previewing the first', async () => {
+    platform.launchRepo.mockResolvedValue(launchResult({ notice: '' }))
+    platform.previewRepoLaunch.mockResolvedValue(
+      repoLaunchPreview({ prompt: 'Fix the security alerts of acme-org/example-web' }),
+    )
+    const apiUnits = [bump(api, 'lodash')]
+    const webUnits = [bump(web, 'qs')]
+    const { dialog } = open([pickOf(api, apiUnits), pickOf(web, webUnits)], {
+      [api]: fixPlan(apiUnits),
+      [web]: fixPlan(webUnits),
+    })
+
+    await userEvent.click(await within(rowOf(dialog, api)).findByRole('checkbox', { name: api }))
+    await userEvent.selectOptions(await within(dialog).findByRole('combobox', { name: 'Prompt' }), 'Bump them all')
+    await userEvent.click(await within(dialog).findByRole('button', { name: /Preview acme-org\/example-web’s launch/ }))
+
+    await waitFor(() => {
+      expect(platform.previewRepoLaunch).toHaveBeenLastCalledWith(
+        expect.objectContaining({ repo: web, promptId: 51, alerts: keysOf(webUnits) }),
+      )
+    })
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Open 1 session in Claude · 1 fix' }))
+
+    await waitFor(() => {
+      expect(platform.launchRepo).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ repo: web, promptId: 51, alerts: keysOf(webUnits) }),
+      )
+    })
+  })
+
+  it('shows a hold and a refusal on their rows, starts beside the session once confirmed, and opens the refused again', async () => {
+    const hold: LaunchHold = {
+      key: 'running:s1',
+      reason: 'running',
+      running: [
+        {
+          sessionId: 's1',
+          agent: 'claude',
+          doing: 'working',
+          since: '2026-06-15T11:58:00Z',
+          dir: '~/projects/example-api',
+          worktree: '',
+          repo: api,
+          number: 0,
+          canFocus: true,
+          background: false,
+        },
+      ],
+      head: '',
+      files: [],
+      checked: 0,
+      total: 0,
+      error: '',
+      atHead: false,
+      dir: '~/projects/example-api',
+      worktree: '',
+      dirty: 0,
+    }
+    platform.launchRepo
+      .mockResolvedValueOnce(launchResult({ hold }))
+      .mockRejectedValueOnce(new Error('A release is using acme-org/example-web right now.'))
+      .mockResolvedValue(launchResult({ notice: '' }))
+    const apiUnits = [bump(api, 'lodash')]
+    const webUnits = [bump(web, 'qs')]
+    const { dialog, onClose } = open([pickOf(api, apiUnits), pickOf(web, webUnits)], {
+      [api]: fixPlan(apiUnits),
+      [web]: fixPlan(webUnits),
+    })
+
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Open 2 sessions in Claude · 2 fixes' }))
+
+    expect(
+      await within(rowOf(dialog, web)).findByText('A release is using acme-org/example-web right now.'),
+    ).toBeVisible()
+    expect(
+      within(rowOf(dialog, api)).getByText('Held: a session is already running where it would start.'),
+    ).toBeVisible()
+    expect(onClose).not.toHaveBeenCalled()
+
+    await userEvent.click(within(rowOf(dialog, api)).getByRole('button', { name: 'Start beside it…' }))
+    await userEvent.click(await screen.findByRole('button', { name: /Start another/ }))
+
+    await waitFor(() => {
+      expect(platform.launchRepo).toHaveBeenLastCalledWith(
+        expect.objectContaining({ repo: api, alongside: 'running:s1' }),
+      )
+    })
+
+    // The refused one can be opened again, alone.
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Open 1 session in Claude · 1 fix' }))
+
+    await waitFor(() => {
+      expect(platform.launchRepo).toHaveBeenLastCalledWith(expect.objectContaining({ repo: web, alongside: '' }))
+    })
   })
 
   it('launches nothing on sample alerts, saying so', async () => {

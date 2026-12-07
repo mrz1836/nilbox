@@ -64,6 +64,8 @@ describe('select mode', () => {
     const more = withUnit(ticked, card.key, 'dependabot:npm:semver:web/package.json', true)
 
     expect(withCard(more, card, false).has(card.key)).toBe(false)
+    // Unticking a card nothing of which is ticked keeps the selection as it was.
+    expect(withCard(more, securityRepoCard({ name: 'example-web' }), false)).toBe(more)
   })
 
   it('keeps a line’s own tick beside the box’s, and is partly ticked while some are', () => {

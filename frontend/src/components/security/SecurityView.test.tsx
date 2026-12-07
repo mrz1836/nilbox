@@ -52,6 +52,7 @@ import {
   securityView,
   securityViewOf,
 } from '../../test/fixtures'
+import { deferred } from '../../test/async'
 import { platform } from '../../test/platform'
 import SecurityView, { type SecurityRequest } from './SecurityView'
 
@@ -2168,6 +2169,30 @@ describe('SecurityView, select mode', () => {
     expect(await screen.findByText('Could not dismiss “1 fix on acme-org/example-docs”')).toBeInTheDocument()
     expect(platform.dismissSecurity).not.toHaveBeenCalled()
     expect(bar()).toHaveTextContent('1 repository · 1 fix selected')
+  })
+
+  it('sets nothing aside of fixes the clones alone raise, and reads once while a read is under way', async () => {
+    const user = userEvent.setup()
+    const read = deferred<ReturnType<typeof fixPlan>>()
+    platform.repoFixPlan.mockReturnValue(read.promise)
+    renderAt(<Host initial={securityRepoView(repos())} />)
+    await user.click(selectButton())
+    await user.click(boxOf('example-docs'))
+    await user.click(within(bar()).getByRole('button', { name: 'Dismiss 1 fix on acme-org/example-docs' }))
+    await user.click(within(bar()).getByRole('button', { name: /^Snooze 1 fix on acme-org\/example-docs for 3/ }))
+
+    expect(platform.repoFixPlan).toHaveBeenCalledOnce()
+
+    await act(async () => {
+      read.resolve(fixPlan([fixUnit({ key: 'dependabot:npm:marked:web/package.json', alerts: [] })]))
+      await read.promise
+    })
+
+    expect(await screen.findByRole('group', { name: 'Notification' })).toHaveTextContent(
+      'Nothing to dismiss · 1 fix on acme-org/example-docs: the clones alone raise them, with no alert of GitHub’s',
+    )
+    expect(platform.dismissSecurity).not.toHaveBeenCalled()
+    expect(platform.snoozeSecurity).not.toHaveBeenCalled()
   })
 
   it('opens Fix, one session each, on the repositories ticked and their fixes', async () => {
