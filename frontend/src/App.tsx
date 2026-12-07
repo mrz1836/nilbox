@@ -700,6 +700,16 @@ export function App() {
   const chips = useAutopilotChips(inboxIds)
   const upcoming = useAutopilotUpcoming(inboxIds)
   const [nav, go] = useReducer(navigate, startNav)
+  // A visit to a lens the Security tab doesn't keep, for a card asked for from outside it,
+  // lasts while the tab shows: leaving it goes back to the lens kept, which it opens in next.
+  const securityShows = nav.view === 'security'
+  const endSecurityVisit = security.endVisit
+
+  useEffect(() => {
+    if (!securityShows) {
+      endSecurityVisit()
+    }
+  }, [securityShows, endSecurityVisit])
   // notificationsTab is the Notifications page's tab: the one chosen this run, or else the
   // one the settings remember.
   const notificationsTab = nav.notificationsTab ?? config.settings?.notificationsTab ?? 'app'
@@ -893,8 +903,10 @@ export function App() {
   // showSecurityCard opens the Security tab at the card key or url names in shown, its
   // cards, or at the tab alone when neither names one, or shown couldn't be read. A card of
   // the other lens (a repository's, repo:..., or one by fix, as every link elsewhere names)
-  // has Go keep that lens first (switched), and is found in the view it answers, in the list
-  // from first.
+  // shows in its own lens (switched), found in the view in it, in the list from first: one
+  // asked for from outside the tab for this visit alone (security.visit), never changing the
+  // lens kept; one asked for from the tab's own list (Also in) as the user's choice, which Go
+  // keeps.
   const showSecurityCard = (
     shown: SecurityView | null,
     key: string,
@@ -906,13 +918,21 @@ export function App() {
     const lens = key.startsWith('repo:') ? 'repo' : 'fix'
 
     if (!switched && shown !== null && named && shown.lens !== lens) {
-      void attempt(setSecurityLens(lens)).then((read) => {
-        if (read.ok) {
-          security.setView(read.data)
-        }
+      const again = (view: SecurityView | null) => {
+        showSecurityCard(view, key, url, from, true)
+      }
 
-        showSecurityCard(read.ok ? read.data : null, key, url, from, true)
-      })
+      if (from === undefined) {
+        void security.visit(lens).then(again)
+      } else {
+        void attempt(setSecurityLens(lens)).then((read) => {
+          if (read.ok) {
+            security.setView(read.data, true)
+          }
+
+          again(read.ok ? read.data : null)
+        })
+      }
 
       return
     }

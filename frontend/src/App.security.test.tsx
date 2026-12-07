@@ -430,7 +430,7 @@ describe('App’s Security tab, by repository', () => {
     expect(screen.queryByRole('listitem', { name: 'acme-org/example-api' })).toBeNull()
   })
 
-  it('opens a card by fix from the menu bar, having Go keep the fix lens first', async () => {
+  it('opens a card by fix from the menu bar in the fix lens for that visit alone, never keeping it', async () => {
     platform.getSettings.mockResolvedValue(on())
     platform.securityCards.mockResolvedValue(securityRepoView())
     await renderApp()
@@ -439,15 +439,36 @@ describe('App’s Security tab, by repository', () => {
       expect(platform.securityCards).toHaveBeenCalled()
     })
 
-    reveal({ security: 'code-scanning:CodeQL/go/clear-text-logging' })
+    reveal({ security: 'dependabot:go/golang.org/x/net' })
 
-    const shown = await screen.findByRole('listitem', { name: 'Clear-text logging' })
+    const shown = await screen.findByRole('listitem', { name: 'golang.org/x/net' })
     expect(shown).toHaveAttribute('data-highlighted')
-    expect(platform.setSecurityLens).toHaveBeenCalledExactlyOnceWith('fix')
+    expect(platform.securityCardsIn).toHaveBeenCalledWith('fix', '')
+    expect(platform.setSecurityLens, 'the lens kept stays').not.toHaveBeenCalled()
     expect(screen.getByRole('radio', { name: 'Fixes' })).toBeChecked()
+
+    // An update while the visit lasts reads in its lens still.
+    send('inbox:updated')
+    await waitFor(() => {
+      expect(platform.securityCardsIn).toHaveBeenLastCalledWith('fix', expect.any(String))
+    })
+    expect(screen.getByRole('listitem', { name: 'golang.org/x/net' })).toBeInTheDocument()
+
+    // Left, the tab opens next in the lens kept.
+    const views = within(screen.getByRole('navigation', { name: 'Views' }))
+    const kept = platform.securityCards.mock.calls.length
+    await userEvent.click(views.getByRole('button', { name: 'Inbox' }))
+    await waitFor(() => {
+      expect(platform.securityCards.mock.calls.length, 'the view in the lens kept, read again').toBeGreaterThan(kept)
+    })
+    await userEvent.click(views.getByRole('button', { name: 'Security' }))
+
+    expect(await screen.findByRole('listitem', { name: 'acme-org/example-api' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Repositories' })).toBeChecked()
+    expect(platform.setSecurityLens).not.toHaveBeenCalled()
   })
 
-  it('opens a repository’s card asked for by its key, in the repository lens', async () => {
+  it('opens a repository’s card asked for by its key in the repository lens, for that visit alone', async () => {
     platform.getSettings.mockResolvedValue(on())
     await renderApp()
     await screen.findByRole('button', { name: 'Security' })
@@ -458,7 +479,31 @@ describe('App’s Security tab, by repository', () => {
     reveal({ security: 'repo:acme-org/example-api' })
 
     expect(await screen.findByRole('listitem', { name: 'acme-org/example-api' })).toHaveAttribute('data-highlighted')
-    expect(platform.setSecurityLens).toHaveBeenCalledExactlyOnceWith('repo')
+    expect(platform.securityCardsIn).toHaveBeenCalledWith('repo', '')
+    expect(platform.setSecurityLens).not.toHaveBeenCalled()
+  })
+
+  it('shows what a triage answers in the visit’s lens, though Go answers in the lens kept', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    platform.securityCards.mockResolvedValue(securityRepoView())
+    platform.snoozeSecurity.mockResolvedValue(securityRepoView())
+    await renderApp()
+    await screen.findByRole('button', { name: 'Security' })
+    await waitFor(() => {
+      expect(platform.securityCards).toHaveBeenCalled()
+    })
+
+    reveal({ security: 'dependabot:go/golang.org/x/net' })
+    const card = await screen.findByRole('listitem', { name: 'golang.org/x/net' })
+    const reads = platform.securityCardsIn.mock.calls.length
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Snooze for 3 days' }))
+
+    await waitFor(() => {
+      expect(platform.securityCardsIn.mock.calls.length).toBeGreaterThan(reads)
+    })
+    expect(platform.securityCardsIn).toHaveBeenLastCalledWith('fix', '')
+    expect(screen.getByRole('radio', { name: 'Fixes' })).toBeChecked()
   })
 
   it('shows a repository’s fix by fix from Also in, marked, in the fix lens', async () => {

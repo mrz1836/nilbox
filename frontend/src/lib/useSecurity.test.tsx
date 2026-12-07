@@ -68,6 +68,80 @@ describe('useSecurity', () => {
     expect(platform.setSecurityLens).not.toHaveBeenCalled()
   })
 
+  it('shows a lens for a visit alone, reading in it until the visit ends, never keeping it', async () => {
+    platform.securityCards.mockResolvedValue(securityRepoView())
+
+    const { result } = renderHook(() => useSecurity(true))
+
+    await waitFor(() => {
+      expect(result.current.view?.lens).toBe('repo')
+    })
+
+    let shown: Awaited<ReturnType<typeof result.current.visit>> = null
+
+    await act(async () => {
+      shown = await result.current.visit('fix')
+    })
+
+    expect(shown).not.toBeNull()
+    expect(result.current.view?.lens).toBe('fix')
+    expect(platform.securityCardsIn).toHaveBeenCalledExactlyOnceWith('fix', '')
+
+    // An update reads in the visit's lens, only if it changed.
+    send('inbox:updated')
+    await waitFor(() => {
+      expect(platform.securityCardsIn).toHaveBeenLastCalledWith('fix', result.current.view?.version)
+    })
+
+    // A triage's answer, in the lens kept, is read again in the visit's.
+    const calls = platform.securityCardsIn.mock.calls.length
+
+    act(() => {
+      result.current.setView(securityRepoView([], { badge: 9 }))
+    })
+    await waitFor(() => {
+      expect(platform.securityCardsIn.mock.calls.length).toBeGreaterThan(calls)
+    })
+    expect(platform.securityCardsIn).toHaveBeenLastCalledWith('fix', '')
+    expect(result.current.view?.lens).toBe('fix')
+
+    // Ending it reads the lens kept again.
+    act(() => {
+      result.current.endVisit()
+    })
+    await waitFor(() => {
+      expect(result.current.view?.lens).toBe('repo')
+    })
+    expect(platform.setSecurityLens).not.toHaveBeenCalled()
+  })
+
+  it('ends a visit as a lens is chosen, taking the view chosen as it is', async () => {
+    platform.securityCards.mockResolvedValue(securityRepoView())
+
+    const { result } = renderHook(() => useSecurity(true))
+
+    await waitFor(() => {
+      expect(result.current.view?.lens).toBe('repo')
+    })
+    await act(async () => {
+      await result.current.visit('fix')
+    })
+
+    act(() => {
+      result.current.setView(securityRepoView([], { badge: 3 }), true)
+    })
+
+    expect(result.current.view?.badge).toBe(3)
+    expect(result.current.view?.lens).toBe('repo')
+
+    const reads = platform.securityCardsIfChanged.mock.calls.length
+
+    send('inbox:updated')
+    await waitFor(() => {
+      expect(platform.securityCardsIfChanged.mock.calls.length, 'the lens kept, read again').toBeGreaterThan(reads)
+    })
+  })
+
   it('reads the cards again as the inbox, the sessions, and Autopilot change, as the menu bar does', async () => {
     const { result } = renderHook(() => useSecurity(true))
 

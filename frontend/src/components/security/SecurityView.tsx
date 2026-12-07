@@ -917,12 +917,12 @@ export default function SecurityView({
   }
 
   // keep has Go keep an order or a lens across launches, and shows the view it answers in
-  // it, or says why it couldn't.
-  const keep = (call: Promise<View>) => {
+  // it, or says why it couldn't. A lens chosen ends a visit to another (chosen).
+  const keep = (call: Promise<View>, chosen = false) => {
     setHeadError('')
     void attempt(call).then((result) => {
       if (result.ok) {
-        security.setView(result.data)
+        security.setView(result.data, chosen)
       } else {
         setHeadError(result.error)
       }
@@ -932,7 +932,7 @@ export default function SecurityView({
     keep(setSecuritySortOrder(order))
   }
   const chooseLens = (lens: SecurityLens) => {
-    keep(setSecurityLens(lens))
+    keep(setSecurityLens(lens), true)
   }
   const lens = view.lens
 

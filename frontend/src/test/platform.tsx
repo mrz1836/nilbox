@@ -522,6 +522,16 @@ function answers(
       self()
         .securityCards()
         .then((view) => ({ version: view.version, view })),
+    // A read in a lens answers with the view in it: the cards by fix securityCards answers
+    // while they are by fix (whatever a test made them), else the default ones; or
+    // example-api's card by repository.
+    securityCardsIn: (lens) =>
+      (lens === 'repo'
+        ? Promise.resolve(securityRepoView())
+        : self()
+            .securityCards()
+            .then((view) => (view.lens === 'fix' ? view : securityView()))
+      ).then((view) => ({ version: view.version, view })),
     securityStatus: () => Promise.resolve(securityStatus()),
     checkSecurityNow: () => Promise.resolve(securityStatus()),
     refreshSecurityCard: () => Promise.resolve(securityView()),

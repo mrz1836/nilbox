@@ -125,6 +125,8 @@ interface HostProps {
   onSnoozeSettings?: () => void
   // reload is what the tab asks to read its cards again with, as useSecurity's reload.
   reload?: () => void
+  // endVisit is what the tab ends a visit to a lens with, as useSecurity's endVisit.
+  endVisit?: () => void
 }
 
 // Host holds the tab's view and list as App does, taking each view a change answered with.
@@ -145,6 +147,7 @@ function Host({
   onFilterBy,
   onSnoozeSettings,
   reload = vi.fn(),
+  endVisit = vi.fn(),
 }: HostProps) {
   const [view, setView] = useState(initial)
   const [shownStatus, setStatus] = useState(status)
@@ -155,7 +158,11 @@ function Host({
     sweeping: shownStatus?.sweeping === true || progress !== null,
     progress,
     error: '',
-    setView,
+    setView: (next) => {
+      setView(next)
+    },
+    visit: vi.fn(() => Promise.resolve(null)),
+    endVisit,
     setStatus,
     reload,
   }
@@ -194,6 +201,8 @@ function Plain({ view, request }: { view: View; request: SecurityRequest | null 
     progress: null,
     error: '',
     setView: vi.fn(),
+    visit: vi.fn(() => Promise.resolve(null)),
+    endVisit: vi.fn(),
     setStatus: vi.fn(),
     reload: vi.fn(),
   }

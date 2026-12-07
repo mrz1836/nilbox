@@ -27,6 +27,8 @@ function stateOf(status: SecurityStatus | null, progress: SecurityProgress | nul
     progress,
     error: '',
     setView: vi.fn(),
+    visit: vi.fn(() => Promise.resolve(null)),
+    endVisit: vi.fn(),
     setStatus: vi.fn(),
     reload: vi.fn(),
   }
