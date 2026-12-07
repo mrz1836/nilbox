@@ -41,9 +41,16 @@ func LastMessage(path string) (string, error) {
 	return lastMessageIn(path, tailBytes)
 }
 
-// lastMessageIn is LastMessage, reading the last n bytes of the transcript. Only a regular
-// file, or a link to one, is read (paths.ReadTail), so a pipe never blocks the read.
+// lastMessageIn is LastMessage, reading the last n bytes of the transcript.
 func lastMessageIn(path string, n int64) (string, error) {
+	return lastMessageWhere(path, n, func(string) bool { return true })
+}
+
+// lastMessageWhere returns the text of the last message the agent wrote in the transcript
+// at path, read from its last n bytes, that keep says to keep, or "" when they hold none.
+// Only a regular file, or a link to one, is read (paths.ReadTail), so a pipe never blocks
+// the read.
+func lastMessageWhere(path string, n int64, keep func(text string) bool) (string, error) {
 	data, cut, err := paths.ReadTail(path, n)
 	if err != nil {
 		return "", fmt.Errorf("read the transcript: %w", err)
@@ -55,7 +62,7 @@ func lastMessageIn(path string, n int64) (string, error) {
 	}
 
 	for _, line := range slices.Backward(lines) {
-		if text := assistantText(line); text != "" {
+		if text := assistantText(line); text != "" && keep(text) {
 			return text, nil
 		}
 	}
