@@ -1398,7 +1398,7 @@ describe('PromptsView prompts for security alerts', () => {
       within(pick)
         .getAllByRole('option')
         .map((o) => o.textContent),
-    ).toEqual(['A sample alert', 'example-repo #7 · golang.org/x/net: excessive memory use in an HTTP/2 server'])
+    ).toEqual(['A sample alert', 'example-repo #7 · golang.org/x/net: Excessive memory use in an HTTP/2 server'])
 
     await userEvent.selectOptions(pick, '')
     await waitFor(() => {
