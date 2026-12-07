@@ -1796,6 +1796,20 @@ func TestBuildBundle(t *testing.T) {
 		assert.NoFileExists(t, filepath.Join(bundle, "stale.txt"), "the previous bundle is removed first")
 		assert.Contains(t, g.out.String(), "✅ Built "+bundle+" (binary 6 bytes")
 
+		// Each step says so before it starts, in order, so a long one shows where it waits.
+		at := -1
+
+		for _, step := range []string{
+			"▸ Checking the generated brand files and the app icons...",
+			"▸ Building the frontend: pnpm install, then vite build...",
+			"▸ Compiling the desktop binary with go build...",
+			"▸ Signing the bundle...",
+		} {
+			i := strings.Index(g.out.String(), step)
+			require.Greater(t, i, at, step)
+			at = i
+		}
+
 		lines := g.lines()
 		require.Len(t, lines, 10)
 		assert.Equal(t, []string{"pnpm install --frozen-lockfile", "pnpm build"}, lines[:2])
@@ -1989,11 +2003,22 @@ func TestAppTargets(t *testing.T) {
 		legacy := g.path(legacyBundle)
 		testutil.WriteFile(t, bundleExecutable(legacy), "an earlier build")
 
+		// A compiled magefile no run used for weeks, in mage's cache.
+		cache := t.TempDir()
+		stale := filepath.Join(cache, strings.Repeat("a", 64))
+		weeksAgo := time.Now().Add(-3 * mageCacheUnused)
+		g.env["MAGEFILE_CACHE"] = cache
+
+		testutil.WriteFile(t, stale, "magefile")
+		require.NoError(t, os.Chtimes(stale, weeksAgo, weeksAgo))
+
 		require.NoError(t, g.runner().buildApp())
 
 		assert.Equal(t, "binary", readFile(t, bundleExecutable(bundle)))
 		assert.NoDirExists(t, legacy)
 		assert.Contains(t, g.out.String(), "Removed "+legacy)
+		assert.NoFileExists(t, stale, "the build prunes mage's cache")
+		assert.Contains(t, g.out.String(), "Removed 1 compiled magefiles unused for 14 days from "+cache)
 
 		lines := g.lines()
 		assert.Contains(t, lines, "plutil -replace CFBundleIdentifier -string "+brand.DevBundleID+" "+
@@ -2041,6 +2066,7 @@ func TestAppTargets(t *testing.T) {
 		lines := g.lines()
 		assert.True(t, strings.HasPrefix(lines[len(lines)-2], "pgrep -f ^"), "it looks for a running copy first")
 		assert.Equal(t, "open "+g.path(devBundle), lines[len(lines)-1])
+		assert.Contains(t, g.out.String(), "▸ Opening "+g.path(devBundle)+"...")
 	})
 
 	t.Run("check runs the drift check, the desktop lint, the desktop tests, and the build", func(t *testing.T) {

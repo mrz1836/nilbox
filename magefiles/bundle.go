@@ -52,9 +52,13 @@ func (r runner) buildBundle(bundle string) error {
 // prepareBuild checks the generated brand files and app icons, then builds the frontend
 // the desktop binary embeds.
 func (r runner) prepareBuild() error {
+	r.step("Checking the generated brand files and the app icons")
+
 	if err := r.checkBrandFiles(); err != nil {
 		return err
 	}
+
+	r.step("Building the frontend: pnpm install, then vite build")
 
 	return r.buildFrontend()
 }
@@ -119,6 +123,8 @@ func (r runner) buildUnsignedBundle(spec bundleSpec) (string, error) {
 // first, since the bundle may come from elsewhere (a build artifact keeps no modes), then
 // signs, then sets the modes again for the seal codesign wrote.
 func (r runner) signBundle(bundle, exe string, s signer) error {
+	r.step("Signing the bundle")
+
 	if err := normalizeModes(bundle, exe); err != nil {
 		return err
 	}
@@ -139,6 +145,8 @@ func (r runner) signBundle(bundle, exe string, s signer) error {
 // for the next run to clear.
 func (r runner) buildExecutable(exe string, meta buildMeta, arches []string, scratch string) error {
 	if len(arches) == 0 {
+		r.step("Compiling the desktop binary with go build")
+
 		return r.buildDesktopBinary(exe, meta, "")
 	}
 
@@ -151,6 +159,8 @@ func (r runner) buildExecutable(exe string, meta buildMeta, arches []string, scr
 	parts := make([]string, 0, len(arches))
 
 	for _, arch := range arches {
+		r.step("Compiling the desktop binary for " + arch + " with go build")
+
 		part := filepath.Join(dir, brand.Slug+"-"+arch)
 		if err = r.buildDesktopBinary(part, meta, arch); err != nil {
 			return err

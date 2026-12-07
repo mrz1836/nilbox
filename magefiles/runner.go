@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/magefile/mage/mg"
 	"github.com/magefile/mage/sh"
@@ -49,6 +50,10 @@ type runner struct {
 	// args: exec.CommandContext for a target. An environment it sets on the command is the
 	// one the tool starts with, under what a step adds.
 	command func(ctx context.Context, name string, args ...string) *exec.Cmd
+
+	// started is when the target began, which each step's line counts from (step): the
+	// zero time, as a test's runner has, leaves the count out.
+	started time.Time
 }
 
 // hostRunner is this process's runner: its working directory and temporary folder, its
@@ -61,7 +66,23 @@ func hostRunner() runner {
 		getenv:   os.Getenv,
 		lookPath: exec.LookPath,
 		command:  exec.CommandContext,
+		started:  time.Now(),
 	}
+}
+
+// step says, on a line of its own, what the target does next and how long it has run so
+// far, so a step that takes a while (the desktop binary's go build on a cold cache, pnpm
+// waiting for another pnpm's lock on its store) shows where the target is, rather than a
+// terminal that says nothing. The first step prints as soon as the target starts, so a wait
+// before it is magex's own, compiling the magefiles.
+func (r runner) step(what string) {
+	if r.started.IsZero() {
+		r.say("▸ " + what + "...")
+
+		return
+	}
+
+	r.say(fmt.Sprintf("▸ %s...  [%s]", what, time.Since(r.started).Round(time.Second)))
 }
 
 // path returns the path p names: p itself when it is absolute, else p, slash-separated,

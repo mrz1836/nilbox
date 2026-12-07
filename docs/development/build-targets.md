@@ -44,6 +44,15 @@ cd ~/projects/nilbox
 magex app:run
 ```
 
+As each step of a build starts, it prints a `▸` line with the time so far: checking the brand
+files, the frontend's pnpm install and vite build, the desktop binary's go build, signing, and
+opening. A long wait shows which step it is, such as pnpm waiting for another pnpm's lock on its
+store. A wait before the first `▸` line is magex itself. After any change under `magefiles/`, it
+compiles the magefiles again and prints nothing meanwhile: about 20 seconds on an idle Mac, and
+longer while other builds or tests run. Mage keeps each compiled copy (about 44 MB) in its cache,
+`$MAGEFILE_CACHE` or `~/.magefile`, and removes none, so a build from source removes the copies no
+run has used for two weeks, of this repository's or any other's, and says how many.
+
 Before opening a pull request, run the Go gate, then the frontend gate and the query check,
 then (on a Mac) the desktop checks:
 

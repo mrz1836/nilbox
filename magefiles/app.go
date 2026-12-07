@@ -316,8 +316,9 @@ func (r runner) devAppArgs(fresh bool, resolve func() (appdata.Paths, error)) ([
 // adds the Info.plist with this build's version, the build from source's name and bundle ID,
 // and the app icon, and signs the bundle ad hoc for local use. Then it removes
 // bin/<Name>.app, where builds from source went before they were named apart from the
-// release, unless a copy still runs from it. Distribution signing and notarization are not
-// part of this target.
+// release, unless a copy still runs from it, and the compiled magefiles mage's cache holds
+// that no run used for two weeks (pruneMageCache). Distribution signing and notarization
+// are not part of this target.
 //
 //	magex app:build
 func (App) Build() error {
@@ -334,7 +335,15 @@ func (r runner) buildApp() error {
 		return err
 	}
 
-	return r.removeLegacyBundle(r.path(legacyBundle))
+	if err := r.removeLegacyBundle(r.path(legacyBundle)); err != nil {
+		return err
+	}
+
+	// Mage keeps a compiled copy of the magefiles for every change to them, and removes
+	// none: the build from source, the one most runs make, removes the stale ones.
+	r.pruneMageCache(time.Now())
+
+	return nil
 }
 
 // removeLegacyBundle removes legacy, the folder an earlier build from source went into
@@ -430,6 +439,8 @@ func (r runner) runApp() error {
 	if err != nil {
 		return err
 	}
+
+	r.step("Opening " + bundle)
 
 	if quit {
 		return r.openAfterQuit(bundle, appReopenTimeout)

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/magefile/mage/mg"
 	"github.com/stretchr/testify/assert"
@@ -27,6 +28,7 @@ func TestHostRunnerIsTheProcesss(t *testing.T) {
 	assert.Equal(t, os.Stderr, r.stderr)
 	assert.Equal(t, os.Stdin, r.stdin)
 	assert.Equal(t, os.Getenv("PATH"), r.getenv("PATH"))
+	assert.WithinDuration(t, time.Now(), r.started, time.Minute, "its steps count from when the target began")
 
 	wd, err := os.Getwd()
 	require.NoError(t, err)
@@ -44,6 +46,21 @@ func TestHostRunnerIsTheProcesss(t *testing.T) {
 	assert.Equal(t, want, cmd.Path)
 	assert.Empty(t, cmd.Dir, "the tools run in the working directory")
 	assert.Nil(t, cmd.Env, "with the process's environment")
+}
+
+func TestRunnerStep(t *testing.T) {
+	t.Parallel()
+
+	g := newRig(t)
+	r := g.runner()
+
+	r.step("Building the frontend")
+	r.started = time.Now().Add(-90 * time.Second)
+	r.step("Compiling the desktop binary")
+
+	assert.Equal(t,
+		"▸ Building the frontend...\n▸ Compiling the desktop binary...  [1m30s]\n",
+		g.out.String(), "a test's runner, with no start, leaves the count out")
 }
 
 func TestRunnerPath(t *testing.T) {
