@@ -52,6 +52,13 @@ describe('PostureStrip', () => {
       'Low: 2 alerts in 2 fixes',
     ])
     expect(within(tile('Critical')).getByTitle(/^Includes 1 leaked secret/)).toHaveTextContent('in 2 fixes*')
+    // Each tile's swatch is its step of the brand's severity ramp.
+    expect(tiles().map((t) => t.querySelector('[aria-hidden="true"]')?.className.split(' ').at(-1))).toEqual([
+      'bg-severity-critical',
+      'bg-severity-high',
+      'bg-severity-medium',
+      'bg-severity-low',
+    ])
     expect(tiles().every((t) => t.getAttribute('aria-pressed') === 'false')).toBe(true)
     expect(chip('Dependabot')).toHaveAccessibleName('Dependabot 5')
     expect(chip('Code scanning')).toHaveAccessibleName('Code scanning 3')

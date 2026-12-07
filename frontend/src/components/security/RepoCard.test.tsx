@@ -125,7 +125,13 @@ describe('RepoCardView', () => {
     expect(card.querySelector('[data-line]')).toHaveTextContent('7 alerts · worst critical · oldest 2w')
     expect(within(card).getByTitle('4 Dependabot alerts')).toHaveTextContent('4')
     expect(within(card).getByTitle('3 code scanning alerts')).toHaveTextContent('3')
-    expect(within(card).getByRole('img', { name: '1 critical · 4 high · 2 medium' })).toBeInTheDocument()
+    const bar = within(card).getByRole('img', { name: '1 critical · 4 high · 2 medium' })
+    // Its parts are the brand's severity ramp, the worst first.
+    expect([...bar.children].map((part) => part.className.split(' ').at(-1))).toEqual([
+      'bg-severity-critical',
+      'bg-severity-high',
+      'bg-severity-medium',
+    ])
     expect(card.querySelector('[data-severity]')).toHaveTextContent('142')
     expect(within(card).getByRole('button', { name: 'Show' })).toHaveAttribute('data-verb', 'show')
     // Nothing unusual, so no chip.

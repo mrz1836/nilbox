@@ -8,14 +8,14 @@ import { tagClass, ToneChip } from '../card/CardParts'
 // its sessions' tag are the inbox's own (card/StateTrack's Track, SessionTag).
 
 // severityFills are each severity's part of a repository card's severity bar and its
-// swatch, as the posture strip's tiles show them: one hue, the danger token's, fading a step
-// for each severity less bad, so the worst is the boldest in either theme. They only order
-// the severities; the words beside them say which is which.
+// swatch, as the posture strip's tiles show them: the brand's severity ramp, one hue, the
+// danger token's, a step weaker for each severity less bad, so the worst is the strongest in
+// either theme. They only order the severities; the words beside them say which is which.
 export const severityFills: Readonly<Record<SecuritySeverity, string>> = {
-  critical: 'bg-danger',
-  high: 'bg-danger/70',
-  medium: 'bg-danger/45',
-  low: 'bg-danger/25',
+  critical: 'bg-severity-critical',
+  high: 'bg-severity-high',
+  medium: 'bg-severity-medium',
+  low: 'bg-severity-low',
 }
 
 // SeverityChip is an alert's severity in its tone.
