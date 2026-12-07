@@ -1737,6 +1737,27 @@ describe('SecurityView, by repository or by fix', () => {
     expect(within(dialog).getByRole('button', { name: /^Open.* · 1 fix$/ })).toBeInTheDocument()
   })
 
+  it('says so when a leaked secret asked for from its repository’s card is no longer open', async () => {
+    const leaked = securityUnit({
+      key: 'secret:1',
+      kind: 'secret-scanning',
+      label: 'GitHub Personal Access Token',
+      group: 'secret-scanning',
+      card: 'secret-scanning:acme-org/web#1',
+      alsoIn: 0,
+      secretTypeName: 'GitHub Personal Access Token',
+      batchable: false,
+    })
+    renderAt(<Host initial={securityRepoView([securityRepoCard({ name: 'web' }, [leaked])])} />)
+
+    const card = cardNamed('acme-org/web')
+    await userEvent.click(within(card).getByRole('button', { name: 'Show' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Fix alone…' }))
+
+    expect(await screen.findByText('That leaked secret is no longer open')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Fix the leaked secret' })).toBeNull()
+  })
+
   it('opens the next pass a card offers on Next pass, its fixes ticked', async () => {
     const card = securityRepoCard({
       next: {

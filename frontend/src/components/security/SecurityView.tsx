@@ -259,13 +259,9 @@ function fixPreset(card: SecurityRepoCard, full: SecurityRepoCard | undefined, s
 }
 
 // secretCard is the leaked secret's card by fix with key, its repositories from every
-// list, in view, or, while the tab shows repositories, read in the fix lens for the
-// moment, never keeping it (CardsIn); null once no list holds it.
-async function secretCard(view: View | null, key: string): Promise<SecurityCard | null> {
-  if (view?.lens === 'fix') {
-    return fixCard(view, key)
-  }
-
+// list, as the fix lens reads it for the moment, never keeping it (CardsIn): a repository's
+// card asks for it, whose view holds no card by fix; null once no list holds it.
+async function secretCard(key: string): Promise<SecurityCard | null> {
   const read = await attempt(securityCardsIn('fix', ''))
 
   return read.ok && read.data.view !== null ? fixCard(read.data.view, key) : null
@@ -948,15 +944,7 @@ export default function SecurityView({
       })
     },
     onFixSecret: (key, repo) => {
-      const l = latest.current
-
-      if (l.view?.lens === 'fix') {
-        setFixing({ key, first: repo, promptId: 0 })
-
-        return
-      }
-
-      void secretCard(l.view, key).then((card) => {
+      void secretCard(key).then((card) => {
         if (card === null) {
           latest.current.triage.say({ text: 'That leaked secret is no longer open', detail: repo })
         } else {

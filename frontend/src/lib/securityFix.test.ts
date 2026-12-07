@@ -517,6 +517,22 @@ describe('the batch path', () => {
     ])
   })
 
+  it('takes a row whose units Go doesn’t name whole: its alerts, what its clone raises, or its own key', () => {
+    const raised = blastRow().blast
+    const row = securityRow(
+      { raised: raised === null ? null : { ...raised, key: 'dependabot:acme-org/example-repo@GHSA-r' }, units: [] },
+      [securityAlert({ key: 'dependabot:acme-org/example-repo#7' })],
+    )
+
+    expect(rowBatch(row, securityCard()).keys).toEqual([
+      'dependabot:acme-org/example-repo#7',
+      'dependabot:acme-org/example-repo@GHSA-r',
+    ])
+    expect(rowBatch({ ...blastRow(), units: [] }, securityCard()).keys).toEqual([
+      'dependabot:acme-org/billing@GHSA-2c6m-9xrv-q8fj',
+    ])
+  })
+
   it('leaves out a unit with no fix released, and one already under way, saying why', () => {
     const { web, tools, card } = lodash()
     const row = securityRow({ units: [...rowUnitsOf([web]), ...rowUnitsOf([tools])] }, [web, tools])

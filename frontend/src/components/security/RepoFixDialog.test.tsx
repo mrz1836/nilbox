@@ -583,6 +583,19 @@ describe('RepoFixDialog', () => {
 
     expect(await within(dialog).findByText('Held: a session is already running where it would start.')).toBeVisible()
 
+    // Showing the running session's terminal says why it couldn't; asking again and
+    // cancelling starts nothing.
+    platform.focusSession.mockRejectedValue(new Error('That session’s terminal is gone.'))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Start beside it…' }))
+    await userEvent.click(await screen.findByRole('button', { name: /Show in terminal/ }))
+    expect(await within(dialog).findByText(/That session’s terminal is gone\./)).toBeInTheDocument()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Start beside it…' }))
+    const cancels = await screen.findAllByRole('button', { name: 'Cancel' })
+    await userEvent.click(cancels.at(-1) as HTMLElement)
+    expect(screen.queryByRole('button', { name: /Start another/ })).toBeNull()
+    expect(platform.launchRepo).toHaveBeenCalledOnce()
+
     await userEvent.click(within(dialog).getByRole('button', { name: 'Start beside it…' }))
     await userEvent.click(await screen.findByRole('button', { name: /Start another/ }))
 

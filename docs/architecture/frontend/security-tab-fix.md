@@ -82,8 +82,9 @@ so Anthropic will see it. Revoke it first."). Open stays off until the user tick
 GitHub Personal Access Token at GitHub" (`revokeLabel`; "at its provider" when the app can't tell)
 while the provider says it is active or can't say; it starts ticked, saying why, once the
 provider says it no longer works (`revokedFor`, `revokeWhy`). Asked for from a repository's card
-(its **Fix alone…**), the secret's card is the view's in the fix lens, or, while the tab shows
-repositories, the fix lens's read for the moment (`CardsIn`, never kept, `secretCard`).
+(its **Fix alone…**), whose view holds no card by fix, the secret's card is the fix lens's read
+for the moment (`CardsIn`, never kept, `secretCard`), and a toast says so once it is no longer
+open.
 
 ## A repository's Fix dialog
 
