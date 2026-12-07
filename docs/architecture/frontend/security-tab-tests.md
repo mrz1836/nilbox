@@ -96,6 +96,10 @@ pressing two tiles and pressing them writing it, and Runtime only and a kind amo
 draws the one before it. `internal/brand`'s `TestSeverityRamp` holds the ramp to one hue, its
 order, and 2:1 on either background layer.
 
+[Select mode](security-tab-select.md#tests) has its own list: the box and range rules, the bulk
+bar's counts and triage, Fix, one session each, and the render profile's `select` and
+`selectTick` steps.
+
 [The Fix dialogs](security-tab-fix.md): `RepoFixDialog.test.tsx` each scope's count and its
 alerts, the scope the card's ▾ chose, Custom and Choose… opening Fixes, one section open at a
 time, each section's closed line, the warning past 10 with Take the 10 worst and Split, pass 1

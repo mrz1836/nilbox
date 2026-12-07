@@ -185,3 +185,11 @@ magex measure:render data=<the sandbox's folder>
 go test ./internal/devtools/ -run '^$' -bench 'Benchmark(Security|SampleInbox)' -benchmem -count 10
 pnpm -C frontend test:renders
 ```
+
+## Select mode
+
+Select mode is a mark on the list's root (`data-selecting`), so entering it is a style alone,
+and each repository's card takes its own ticks as a prop, so a tick renders that card alone.
+Through the compiler, at 500 cards (80 repositories, the first 40 drawn), the render profile
+(`App.security.renders.test.tsx`) has entering it render no card, one commit, 1 ms, and ticking a
+card's box render that card alone, with the bulk bar, one commit, 1 ms.

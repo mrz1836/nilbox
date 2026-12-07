@@ -308,6 +308,7 @@ before changing it.
 | [The Security tab's posture strip](architecture/frontend/security-posture-strip.md) | Its severity tiles, switches, and facts, what they count in either lens, how they write the filter, and the 30-day trend |
 | [The Security tab's Fix dialogs](architecture/frontend/security-tab-fix.md) | The Fix dialog by fix and its batch path, a repository's Fix dialog that never scrolls as a whole, and the launch queue they share |
 | [Following a batch on the Security tab](architecture/frontend/security-following.md) | A repository's card and a row by fix from a batch's launch until GitHub closes what it fixed: the live pill and its ticks, what came back and why, and the next pass |
+| [The Security tab's select mode](architecture/frontend/security-tab-select.md) | Ticking repositories and their fixes, the bulk bar's Snooze and Dismiss, and Fix, one session each |
 | [The Security tab's tests](architecture/frontend/security-tab-tests.md) | What the window's tests hold the Security tab to, file by file |
 | [The Worktrees page](architecture/frontend/worktrees-page.md) | `WorktreesView`, its grid, and its rows                                              |
 

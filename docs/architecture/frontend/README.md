@@ -10,6 +10,7 @@
 - [The Security tab's posture strip](security-posture-strip.md)
 - [The Security tab's Fix dialogs](security-tab-fix.md)
 - [Following a batch on the Security tab](security-following.md)
+- [The Security tab's select mode](security-tab-select.md)
 - [The Security tab's tests](security-tab-tests.md)
 - [The Worktrees page](worktrees-page.md)
 

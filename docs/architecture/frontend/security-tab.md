@@ -407,6 +407,13 @@ not dismiss “…”"), as Go's of a restore that would change nothing does, so
 brought back what it didn't. GitHub never hears. Copy link's toast says it copied, and Clone
 it's where the clone went, or that the repository was already cloned (`CloneTarget.found`).
 
+## Select mode
+
+**Select** in the list's header, in Open by repository, puts a box in each card's mark and on
+each fix's line, by the list's `data-selecting` alone, so entering it draws no card again; a bar
+held at the list's foot then fixes the fixes ticked, one session each, snoozes them, or dismisses
+them. Its design is in [select mode](security-tab-select.md).
+
 ## The Fix dialogs
 
 Each Fix… opens a dialog of its own, loaded on its first opening, so neither the first paint nor
