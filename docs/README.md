@@ -305,6 +305,7 @@ before changing it.
 | [The inbox cards](architecture/frontend/inbox-cards.md) | `ItemRow` and the card's parts, its settings, and the party at inbox nil                   |
 | [The Scripts tab's pages](architecture/frontend/scripts-pages.md) | The Release page's rows and the Deps page                                         |
 | [The Security tab](architecture/frontend/security-tab.md) | The Security tab's cards, rows, order, filter, settings, and Fix dialog, and the chip on related pull requests |
+| [The Security tab's posture strip](architecture/frontend/security-posture-strip.md) | Its severity tiles, switches, and facts, what they count in either lens, how they write the filter, and the 30-day trend |
 | [The Security tab's tests](architecture/frontend/security-tab-tests.md) | What the window's tests hold the Security tab to, file by file |
 | [The Worktrees page](architecture/frontend/worktrees-page.md) | `WorktreesView`, its grid, and its rows                                              |
 

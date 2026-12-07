@@ -75,6 +75,17 @@ The **Inbox** tab's count stays the whole inbox's.
 A card's repository, author, and labels are buttons: click one to add it to the filter, and click it
 again to take it out.
 
+## The Security tab's tiles and switches
+
+The strip over the Security tab's list writes the same filter you can type. A severity tile adds
+its severity to `severity:`, so pressing **Critical** and then **High** writes
+`severity:critical,high`, and pressing one again takes it out; **Runtime only** writes `-is:dev`;
+and a kind chip adds its kind to `kind:`. Each goes in among what you typed and leaves the rest
+as it is, and each shows pressed while the filter has it, so typing `severity:critical,high`
+presses two tiles. A tile counts its open alerts under every other part of the filter, so it
+never reads 0 just because it's off; the kind chips count under every part but `kind:`. The
+last 30 days count every repository, whatever the filter shows.
+
 ## Showing an item
 
 When the menu bar or a notification shows an item, the inbox's filter is cleared first, so the item

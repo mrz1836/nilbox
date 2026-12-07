@@ -116,6 +116,11 @@ isn't hidden, so one that changes, as a repository newly unread, shows whole aga
 alerts stand in, Go keeps no key (it refuses them), so a close hides the banner in the page alone
 until the window reloads.
 
+**The posture strip**, between the notices and the list while something is open, says where
+the open alerts stand, the same in either lens, and its tiles, Runtime only, and kind chips
+write the toolbar's filter through App's `setFilter`, on the query as typed: [the posture
+strip](security-posture-strip.md), a chunk of its own loaded with the tab.
+
 The toolbar's filter (`lib/securityFilter.ts`, which App loads once the window has painted, as
 the settings' index, `useLoaded`; `securitySpec` stays in `lib/security`) narrows the sections as
 Go ordered them and never reorders them. Every key, and every GHSA or CVE ID, keeps the same
@@ -171,8 +176,8 @@ its name (no owner under its owner's heading in the Org order) and the pin of a 
 story (`repoStory`: "24 fixes to do", "3 fixing", "PR #88 open", "Waiting for GitHub", the triage
 tag when set aside) and the byline (`repoLine`: "112 alerts · worst critical", the oldest
 alert's age), its alerts by kind as two quiet counts, and chips only when unusual (a leaked
-secret, Not cloned); the severity bar, its counts worst first in one hue (the danger token, a
-step fainter per severity), the counts under it; the whole repository's triage over it while lit
+secret, Not cloned); the severity bar, its counts worst first in the brand's severity ramp,
+the counts under it; the whole repository's triage over it while lit
 (`RepoTriage`); and its moves: Show (Hide), loud while a fix is the user's, Open #88 while it
 waits on a pull request, or Unsnooze and Restore where its own triage set it aside; then ✦ Fix N
 in one session… and its ▾ (Critical & high, Dependabot only, Code scanning only, Choose…, each
