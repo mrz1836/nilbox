@@ -108,11 +108,14 @@ many units clear them, each repository's apart, a unit the clones alone raise in
 fixes"); those to do, those a fix's session works on (`Fixing`), and the pull requests open
 about them, every one, not only what leads a unit's state, each once on its repository
 (`Pulls`): being handled, their alerts still counted;
-the oldest critical alert, by when GitHub raised it, as a time with its key, its unit's label,
-and its repository (`OldestCritical`, null for none); and how many repositories and cards by
-fix are open, a repository with only a unit behind its clone among them. Every number of it but
+the oldest critical alert, by when GitHub raised it, as a time with its key, its unit's key and
+label, and its repository (`OldestCritical`, null for none); and how many repositories and cards
+by fix are open, a repository with only a unit behind its clone among them. Every number of it but
 the oldest critical alert is the sum of each lens's Open cards: the repositories' cards' counts
-and units, and the rows' units (`RowUnit`).
+and units, and the rows' units (`RowUnit`). Each unit, by repository and by fix, says when its
+own oldest critical alert was raised (`OldestCriticalAt`, "" for none), so the window names the
+oldest critical alert again under a filter: the posture's while its unit is in view, found by
+the unit's key (by fix, by the alert's), else the oldest of the units' own.
 
 ## The trend
 

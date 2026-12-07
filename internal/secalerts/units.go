@@ -93,8 +93,11 @@ type Unit struct {
 	Severity Severity       `json:"severity"`
 
 	// OldestAt is when its oldest alert was raised (GitHub's time, else when the app first
-	// saw it), as RFC 3339, "" for a unit of clone rows alone.
-	OldestAt string `json:"oldestAt"`
+	// saw it), as RFC 3339, "" for a unit of clone rows alone, and OldestCriticalAt when its
+	// oldest critical one was, "" for none: the posture's oldest critical alert, as the window
+	// names it again under a filter.
+	OldestAt         string `json:"oldestAt"`
+	OldestCriticalAt string `json:"oldestCriticalAt"`
 
 	// State is what is already happening about it, and Context what sets it (unitState):
 	// what a card's row would say, but only what covers every alert the change clears, so a
@@ -495,14 +498,8 @@ func buildUnitOf(key, manifest string, alerts []shownAlert, radii []unitRadius, 
 		listUnit(&u, alerts, radii)
 	}
 
-	var oldest time.Time
-
 	for i := range alerts {
 		a := &alerts[i]
-		if oldest.IsZero() || a.newestAt().Before(oldest) {
-			oldest = a.newestAt()
-		}
-
 		u.Counts = u.Counts.plus(a.row.severity)
 
 		if a.row.severity.rank() < u.Severity.rank() {
@@ -510,9 +507,8 @@ func buildUnitOf(key, manifest string, alerts []shownAlert, radii []unitRadius, 
 		}
 	}
 
-	if !oldest.IsZero() {
-		u.OldestAt = clock.Format(oldest)
-	}
+	oldest, critical := oldestRaised(alerts)
+	u.OldestAt, u.OldestCriticalAt = stamp(oldest), stamp(critical)
 
 	if len(alerts) == 0 {
 		describeRadiusUnit(&u, manifest, radii)
@@ -523,6 +519,24 @@ func buildUnitOf(key, manifest string, alerts []shownAlert, radii []unitRadius, 
 	describeUnit(&u, manifest, alerts, radii)
 
 	return u
+}
+
+// oldestRaised is when the oldest of alerts was raised (newestAt: GitHub's time, else when the
+// app first saw it), and the oldest critical one, each zero for none.
+func oldestRaised(alerts []shownAlert) (oldest, critical time.Time) {
+	for i := range alerts {
+		at := alerts[i].newestAt()
+
+		if oldest.IsZero() || at.Before(oldest) {
+			oldest = at
+		}
+
+		if alerts[i].row.severity == SeverityCritical && (critical.IsZero() || at.Before(critical)) {
+			critical = at
+		}
+	}
+
+	return oldest, critical
 }
 
 // listUnit lists on u its alerts and the rows the clones raise on it, one by one, worst first.

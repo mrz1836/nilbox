@@ -628,6 +628,23 @@ func TestAUnitsOldestAlertIsGitHubsTimeElseWhenTheAppFirstSawIt(t *testing.T) {
 	assert.Equal(t, "2026-10-29T12:00:00Z", units[0].OldestAt, "lodash's oldest, as GitHub raised it")
 	assert.Equal(t, "2026-11-28T12:00:00Z", units[1].OldestAt, "axios's, when the app first saw it")
 	assert.Equal(t, "2026-11-28T12:00:00Z", units[0].Alerts[1].CreatedAt, "an alert GitHub gave no time")
+	assert.Empty(t, units[0].OldestCriticalAt, "no critical alert")
+}
+
+func TestAUnitsOldestCriticalAlertIsItsOwn(t *testing.T) {
+	t.Parallel()
+
+	old, older := rowNow.Add(-10*24*time.Hour), rowNow.Add(-30*24*time.Hour)
+	units := unitsOf([]shownAlert{
+		raisedAt(depUnitAlert(1, ghsaOne, lodashPkg, "package.json", SeverityCritical), old),
+		raisedAt(depUnitAlert(2, ghsaTwo, lodashPkg, "package.json", SeverityHigh), older),
+		raisedAt(depUnitAlert(3, ghsaThree, lodashPkg, "package.json", SeverityCritical), time.Time{}),
+	}, nil)
+
+	require.Len(t, units, 1)
+	assert.Equal(t, "2026-10-29T12:00:00Z", units[0].OldestAt, "its high alert, the oldest of any severity")
+	assert.Equal(t, "2026-11-18T12:00:00Z", units[0].OldestCriticalAt, "its oldest critical alert")
+	assert.Equal(t, units[0].OldestCriticalAt, units[0].Summary().OldestCriticalAt)
 }
 
 func TestABumpMovesToTheHighestPatchedVersion(t *testing.T) {

@@ -93,8 +93,9 @@ const rowHay = weakCache((row: SecurityRow): string =>
 )
 
 // unitsOf are a row's fix units (Row.units); a row Go sent none is one unit of its own alerts
-// and its clone's advisories, in its own state.
-const unitsOf = weakCache((row: SecurityRow): readonly RowUnit[] => {
+// and its clone's advisories, in its own state. The posture strip counts a card by fix's rows
+// by them.
+export const unitsOf = weakCache((row: SecurityRow): readonly RowUnit[] => {
   if (row.units.length > 0) {
     return row.units
   }
@@ -114,6 +115,11 @@ const unitsOf = weakCache((row: SecurityRow): readonly RowUnit[] => {
       pulls: [],
       alerts: row.alerts.map((a) => a.number),
       clones: [row.blast, row.raised].flatMap((b) => b?.advisories ?? []),
+      oldestCriticalAt:
+        row.alerts
+          .filter((a) => a.severity === 'critical')
+          .map((a) => a.createdAt || a.firstSeenAt)
+          .sort()[0] ?? '',
     },
   ]
 })

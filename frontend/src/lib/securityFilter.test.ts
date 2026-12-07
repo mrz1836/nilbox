@@ -295,6 +295,7 @@ describe('filterSecurity', () => {
                 pulls: [],
                 alerts: [1, 2],
                 clones: [],
+                oldestCriticalAt: '2026-11-20T09:00:00Z',
               },
               {
                 counts: { critical: 0, high: 0, medium: 1, low: 0 },
@@ -304,6 +305,7 @@ describe('filterSecurity', () => {
                 pulls: [],
                 alerts: [3],
                 clones: [],
+                oldestCriticalAt: '',
               },
             ],
           },

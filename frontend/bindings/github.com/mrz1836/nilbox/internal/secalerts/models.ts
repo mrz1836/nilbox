@@ -540,11 +540,14 @@ export interface Location {
 
 /**
  * OldestAlert is the alert the posture names as its oldest critical: when it was raised, as
- * RFC 3339, its key, what its fix unit changes (Unit.Label), and its repository.
+ * RFC 3339, its key, its fix unit's key (Unit.Key, which the window finds it by under a
+ * filter, as two units can share a label on one repository) and what the unit changes
+ * (Unit.Label), and its repository.
  */
 export interface OldestAlert {
     "at": string;
     "key": string;
+    "unit": string;
     "label": string;
     "owner": string;
     "name": string;
@@ -1222,7 +1225,8 @@ export const RowState = {
  * numbers of the pull requests open about it (never nil). Alerts are which of the row's alerts
  * it clears, by number, and Clones the advisories of the rows the clones raise that join it,
  * A to Z, both never nil: the window narrows a row to the units a filter keeps by them, as the
- * repository lens keeps those units, the row listing the alerts themselves.
+ * repository lens keeps those units, the row listing the alerts themselves. OldestCriticalAt
+ * is when its oldest critical alert was raised, "" for none (Unit.OldestCriticalAt).
  */
 export interface RowUnit {
     "counts": SeverityCounts;
@@ -1232,6 +1236,7 @@ export interface RowUnit {
     "pulls": number[] | null;
     "alerts": number[] | null;
     "clones": string[] | null;
+    "oldestCriticalAt": string;
 }
 
 /**
@@ -1704,9 +1709,12 @@ export interface Unit {
 
     /**
      * OldestAt is when its oldest alert was raised (GitHub's time, else when the app first
-     * saw it), as RFC 3339, "" for a unit of clone rows alone.
+     * saw it), as RFC 3339, "" for a unit of clone rows alone, and OldestCriticalAt when its
+     * oldest critical one was, "" for none: the posture's oldest critical alert, as the window
+     * names it again under a filter.
      */
     "oldestAt": string;
+    "oldestCriticalAt": string;
 
     /**
      * State is what is already happening about it, and Context what sets it (unitState):
@@ -1848,13 +1856,14 @@ export interface UnitSummary {
     /**
      * AlertCount is how many alerts it clears (Unit.Alerts), Counts those by severity, and
      * CloneCount how many advisories the clones alone raise on it (Unit.Clones), which are
-     * never counted as alerts.
+     * never counted as alerts. OldestAt and OldestCriticalAt are the Unit's.
      */
     "alertCount": number;
     "cloneCount": number;
     "counts": SeverityCounts;
     "severity": Severity;
     "oldestAt": string;
+    "oldestCriticalAt": string;
     "state": RowState;
     "context": Context;
     "partly": Context[] | null;

@@ -2187,6 +2187,7 @@ export function securityUnit(overrides: Partial<SecurityUnit> = {}): SecurityUni
     counts: { critical: 0, high: 2, medium: 0, low: 0 },
     severity: 'high',
     oldestAt: '2026-05-14T09:00:00Z',
+    oldestCriticalAt: '',
     state: 'todo',
     context: { state: 'todo', pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
     partly: [],
@@ -2294,7 +2295,15 @@ export function rowUnitsOf(
     (['critical', 'high', 'medium', 'low'] as const).find((s) => counts[s] > 0) ?? (clones.length > 0 ? 'high' : 'low')
   const dev = alerts.length > 0 && alerts.every((a) => a.scope === 'development')
 
-  return [{ counts, severity, state, dev, pulls: [], alerts: alerts.map((a) => a.number), clones }]
+  // oldestCriticalAt is when its oldest critical alert was raised, GitHub's time else when the
+  // app first saw it.
+  const oldestCriticalAt =
+    alerts
+      .filter((a) => a.severity === 'critical')
+      .map((a) => a.createdAt || a.firstSeenAt)
+      .sort()[0] ?? ''
+
+  return [{ counts, severity, state, dev, pulls: [], alerts: alerts.map((a) => a.number), clones, oldestCriticalAt }]
 }
 
 // securityRow is a card's row on owner/name, to do, holding alerts, its repository set
@@ -2425,6 +2434,7 @@ export function mixedPosture(): SecurityView['posture'] {
     oldestCritical: {
       at: '2026-05-01T09:00:00Z',
       key: 'x:acme-org/example-api#1',
+      unit: 'dependabot:npm/lodash@acme-org/example-api',
       label: 'lodash',
       owner: 'acme-org',
       name: 'example-api',
@@ -2463,17 +2473,25 @@ export function mixedSecurityView(): SecurityView {
     })
   const pull = (number: number, by: SecurityPull['by'] = 'fix') =>
     securityPull({ repo: 'acme-org/example-api', number, by })
+  // pulled is row with the pull request numbered n open about its one fix unit.
+  const pulled = (row: SecurityRow, n: number): SecurityRow => ({
+    ...row,
+    units: row.units.map((u) => ({ ...u, pulls: [n] })),
+  })
   const lodash = card({
     key: 'dependabot:npm/lodash',
     title: 'lodash',
     severity: 'critical',
     package: securityPackage({ ecosystem: 'NPM', name: 'lodash', to: '4.17.21' }),
     rows: [
-      securityRow({ name: 'example-api', severity: 'critical', ...state('fixing', pull(88)) }, [
-        alert('example-api', 1, 'critical', '05-01'),
-        alert('example-api', 2, 'high', '05-05'),
-        alert('example-api', 3, 'medium', '05-06'),
-      ]),
+      pulled(
+        securityRow({ name: 'example-api', severity: 'critical', ...state('fixing', pull(88)) }, [
+          alert('example-api', 1, 'critical', '05-01'),
+          alert('example-api', 2, 'high', '05-05'),
+          alert('example-api', 3, 'medium', '05-06'),
+        ]),
+        88,
+      ),
       securityRow({ name: 'example-web', severity: 'medium' }, [alert('example-web', 4, 'medium', '05-07')]),
       blastRow({ name: 'example-docs' }),
     ],
@@ -2486,11 +2504,14 @@ export function mixedSecurityView(): SecurityView {
     package: null,
     rule: { tool: 'CodeQL', id: 'go/sql-injection', name: 'SQL injection', description: '' },
     rows: [
-      securityRow({ name: 'example-api', severity: 'high', ...state('fix-open', pull(91)) }, [
-        alert('example-api', 5, 'high', '05-02', { manifestPath: '' }),
-        alert('example-api', 6, 'high', '05-03', { manifestPath: '' }),
-        alert('example-api', 7, 'low', '05-04', { manifestPath: '' }),
-      ]),
+      pulled(
+        securityRow({ name: 'example-api', severity: 'high', ...state('fix-open', pull(91)) }, [
+          alert('example-api', 5, 'high', '05-02', { manifestPath: '' }),
+          alert('example-api', 6, 'high', '05-03', { manifestPath: '' }),
+          alert('example-api', 7, 'low', '05-04', { manifestPath: '' }),
+        ]),
+        91,
+      ),
     ],
   })
   const leak = card({
@@ -2513,9 +2534,12 @@ export function mixedSecurityView(): SecurityView {
     developmentOnly: true,
     package: securityPackage({ ecosystem: 'NPM', name: 'left-pad', to: '1.3.0' }),
     rows: [
-      securityRow({ name: 'example-api', severity: 'low', ...state('dependabot-open', pull(12, 'dependabot')) }, [
-        alert('example-api', 9, 'low', '05-09', { scope: 'development' }),
-      ]),
+      pulled(
+        securityRow({ name: 'example-api', severity: 'low', ...state('dependabot-open', pull(12, 'dependabot')) }, [
+          alert('example-api', 9, 'low', '05-09', { scope: 'development' }),
+        ]),
+        12,
+      ),
     ],
   })
 
@@ -3200,6 +3224,7 @@ function unitsOfRow(card: SecurityCard, row: SecurityRow): SecurityUnit[] {
       counts: u.counts,
       severity: u.severity,
       oldestAt: alerts.map((a) => a.createdAt).sort()[0] ?? '',
+      oldestCriticalAt: u.oldestCriticalAt,
       state: u.state,
       context: [row.context, ...row.lines].find((c) => c.state === u.state) ?? { ...row.context, state: u.state },
       pulls: u.pulls,

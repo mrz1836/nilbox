@@ -411,12 +411,13 @@ type UnitSummary struct {
 
 	// AlertCount is how many alerts it clears (Unit.Alerts), Counts those by severity, and
 	// CloneCount how many advisories the clones alone raise on it (Unit.Clones), which are
-	// never counted as alerts.
-	AlertCount int            `json:"alertCount"`
-	CloneCount int            `json:"cloneCount"`
-	Counts     SeverityCounts `json:"counts"`
-	Severity   Severity       `json:"severity"`
-	OldestAt   string         `json:"oldestAt"`
+	// never counted as alerts. OldestAt and OldestCriticalAt are the Unit's.
+	AlertCount       int            `json:"alertCount"`
+	CloneCount       int            `json:"cloneCount"`
+	Counts           SeverityCounts `json:"counts"`
+	Severity         Severity       `json:"severity"`
+	OldestAt         string         `json:"oldestAt"`
+	OldestCriticalAt string         `json:"oldestCriticalAt"`
 
 	State     RowState  `json:"state"`
 	Context   Context   `json:"context"`
@@ -456,8 +457,9 @@ func unitSummaryOf(u *Unit, alerts, clones int) UnitSummary {
 		IDs:        []string{},
 		SecretType: u.SecretType, SecretTypeName: u.SecretTypeName, Where: u.Where,
 		AlertCount: alerts, CloneCount: clones, Counts: u.Counts, Severity: u.Severity,
-		OldestAt: u.OldestAt, State: u.State, Context: u.Context, Partly: append([]Context{}, u.Partly...),
-		Pulls: []int{}, ClaimedBy: u.ClaimedBy, Batchable: u.Batchable, Ticked: u.Ticked,
+		OldestAt: u.OldestAt, OldestCriticalAt: u.OldestCriticalAt, State: u.State, Context: u.Context,
+		Partly: append([]Context{}, u.Partly...),
+		Pulls:  []int{}, ClaimedBy: u.ClaimedBy, Batchable: u.Batchable, Ticked: u.Ticked,
 	}
 }
 

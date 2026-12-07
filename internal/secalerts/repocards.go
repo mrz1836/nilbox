@@ -191,9 +191,11 @@ func (u *placedUnit) rowUnit() RowUnit {
 
 	slices.Sort(clones)
 
+	_, critical := oldestRaised(u.alerts)
+
 	return RowUnit{
 		Counts: u.counts, Severity: u.severity, State: u.context.State, Dev: u.dev, Pulls: pulls,
-		Alerts: alerts, Clones: slices.Compact(clones),
+		Alerts: alerts, Clones: slices.Compact(clones), OldestCriticalAt: stamp(critical),
 	}
 }
 

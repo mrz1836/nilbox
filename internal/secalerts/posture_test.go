@@ -2,6 +2,7 @@ package secalerts
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -143,11 +144,79 @@ func TestThePostureIsTheSumOfTheCardsInEitherLens(t *testing.T) {
 		Kinds: KindCounts{Dependabot: 78, CodeScanning: 33, SecretScanning: 1},
 		Units: 24, Fixes: posture.Fixes, ToDo: 24, Repos: 1, Cards: 23,
 		OldestCritical: &OldestAlert{
-			At: "2026-10-29T09:00:00Z", Key: "dependabot:acme-org/example-api#42", Label: "@babel/traverse",
+			At: "2026-10-29T09:00:00Z", Key: "dependabot:acme-org/example-api#42",
+			Unit: "dependabot:npm:@babel/traverse:tools/package.json", Label: "@babel/traverse",
 			Owner: "acme-org", Name: "example-api",
 		},
 	}, posture, "112 alerts, 24 fixes clear them; a secret is critical; the oldest critical 30 days old")
 	assert.Equal(t, 4, posture.Fixes.Critical, "the critical alerts are in four fixes")
+}
+
+func TestEachUnitSaysWhenItsOldestCriticalAlertWasRaised(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	posture := postureOfBoth(t, r)
+	oldest := posture.OldestCritical
+	require.NotNil(t, oldest)
+
+	// By repository: the posture's unit says its time, every unit of no critical alert none.
+	byUnit := map[string]string{}
+
+	for _, card := range repoCardsIn(inRepoLens(t, r).Shown.Open) {
+		for _, u := range card.Units {
+			assert.Equal(t, u.Counts.Critical == 0, u.OldestCriticalAt == "", u.Key)
+			byUnit[u.Key] = u.OldestCriticalAt
+		}
+	}
+
+	assert.Equal(t, oldest.At, byUnit[oldest.Unit], "the posture's oldest critical alert's unit")
+	assert.Equal(t, oldest.At, slices.Min(criticalTimes(byUnit)))
+	assert.Len(t, criticalTimes(byUnit), posture.Fixes.Critical)
+
+	// By fix: each row's units say the same.
+	view, err := r.svc.SetLens(t.Context(), LensFix)
+	require.NoError(t, err)
+
+	units := rowUnitsIn(view.Shown.Open)
+	byRow := map[string]string{}
+
+	for i, u := range units {
+		assert.Equal(t, u.Counts.Critical == 0, u.OldestCriticalAt == "")
+		byRow[strconv.Itoa(i)] = u.OldestCriticalAt
+	}
+
+	assert.ElementsMatch(t, criticalTimes(byUnit), criticalTimes(byRow))
+}
+
+// rowUnitsIn are the units of every row of sections' cards by fix, in order.
+func rowUnitsIn(sections []Section) []RowUnit {
+	var out []RowUnit
+
+	for _, s := range sections {
+		for _, c := range s.Cards {
+			for _, row := range c.Rows {
+				out = append(out, row.Units...)
+			}
+		}
+	}
+
+	return out
+}
+
+// criticalTimes are the times of byKey that aren't empty: the units' oldest critical alerts'.
+func criticalTimes(byKey map[string]string) []string {
+	var out []string
+
+	for _, at := range byKey {
+		if at != "" {
+			out = append(out, at)
+		}
+	}
+
+	return out
 }
 
 func TestThePostureFollowsWhatTriageSetsAside(t *testing.T) {

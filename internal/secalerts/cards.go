@@ -1072,15 +1072,17 @@ func (r Row) Counts() bool {
 // numbers of the pull requests open about it (never nil). Alerts are which of the row's alerts
 // it clears, by number, and Clones the advisories of the rows the clones raise that join it,
 // A to Z, both never nil: the window narrows a row to the units a filter keeps by them, as the
-// repository lens keeps those units, the row listing the alerts themselves.
+// repository lens keeps those units, the row listing the alerts themselves. OldestCriticalAt
+// is when its oldest critical alert was raised, "" for none (Unit.OldestCriticalAt).
 type RowUnit struct {
-	Counts   SeverityCounts `json:"counts"`
-	Severity Severity       `json:"severity"`
-	State    RowState       `json:"state"`
-	Dev      bool           `json:"dev"`
-	Pulls    []int          `json:"pulls"`
-	Alerts   []int          `json:"alerts"`
-	Clones   []string       `json:"clones"`
+	Counts           SeverityCounts `json:"counts"`
+	Severity         Severity       `json:"severity"`
+	State            RowState       `json:"state"`
+	Dev              bool           `json:"dev"`
+	Pulls            []int          `json:"pulls"`
+	Alerts           []int          `json:"alerts"`
+	Clones           []string       `json:"clones"`
+	OldestCriticalAt string         `json:"oldestCriticalAt"`
 }
 
 // marks reports whether u counts toward the badge's mark (marks).
