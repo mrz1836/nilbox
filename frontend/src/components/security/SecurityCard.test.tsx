@@ -1540,13 +1540,20 @@ describe('SecurityCardView’s rows', () => {
 describe('SecurityCardView, following a batch by fix', () => {
   const task = 'sec-example-api-20260615'
   const session = securitySession({ id: 'batch-1', prompt: 'Fix repository alerts' })
-  // took is what the batch took on of the row's fixes, two, done of them done in its
-  // session, and those it gave back.
-  const took = (done: number, released: SecurityRow['units'] = []) => ({
-    task,
-    units: 2,
-    done,
-    released: released.map((u, i) => ({ key: `unit-${String(i)}`, tag: 2, reason: u.reason })),
+  const [base] = securityRow().units
+
+  if (base === undefined) {
+    throw new Error('the sample lost its fix')
+  }
+
+  // fix is one of the row's fixes (web/ or tools/ of the package), claimed by a batch, done
+  // in one's session, or neither.
+  const fix = (claimedBy: string, doneIn = ''): SecurityRow['units'][number] => ({ ...base, claimedBy, doneIn })
+  // took is the row's two fixes the batch took on, done of them done in its session, and its
+  // batch.
+  const took = (done: number): Partial<SecurityRow> => ({
+    units: [done > 0 ? fix('', task) : fix(task), done > 1 ? fix('', task) : fix(task)],
+    batch: { task, units: 2, done, released: [] },
   })
   // cardOf is the package's card holding api, example-api's row, and example-web's to do.
   const cardOf = (api: SecurityRow) => securityCard({ rows: [api, rowIn('example-web', ctx('todo'))] })
@@ -1563,7 +1570,7 @@ describe('SecurityCardView, following a batch by fix', () => {
   const tagOf = (name: string) => rowLine(name).querySelector('[data-state]')?.textContent
 
   it('launched: the row reads Fixing, in its repository’s session', () => {
-    showCard(cardOf(rowIn('example-api', ctx('fixing', { session }), { batch: took(0), sessions: [session] })))
+    showCard(cardOf(rowIn('example-api', ctx('fixing', { session }), { ...took(0), sessions: [session] })))
 
     expect(tagOf('example-api')).toBe('Fixing')
     expect(rowLine('example-api')).toHaveTextContent('in example-api’s session')
@@ -1571,28 +1578,45 @@ describe('SecurityCardView, following a batch by fix', () => {
   })
 
   it('working: counts what its session ticked of what the batch took on there', () => {
-    showCard(cardOf(rowIn('example-api', ctx('fixing', { session }), { batch: took(1), sessions: [session] })))
+    showCard(cardOf(rowIn('example-api', ctx('fixing', { session }), { ...took(1), sessions: [session] })))
 
     expect(tagOf('example-api')).toBe('Fixing')
     expect(rowLine('example-api')).toHaveTextContent('in example-api’s session · 1 of 2 done')
   })
 
   it('reads Done in session once the session ticked every fix it took on there', () => {
-    showCard(cardOf(rowIn('example-api', ctx('fixing', { session }), { batch: took(2), sessions: [session] })))
+    showCard(cardOf(rowIn('example-api', ctx('fixing', { session }), { ...took(2), sessions: [session] })))
 
     expect(tagOf('example-api')).toBe('Done in session')
     expect(rowLine('example-api')).toHaveTextContent('in example-api’s session')
   })
 
+  it('never reads Done in session while another batch works on one of its fixes, and says two hold them', () => {
+    // web/ claimed by the batch at work, tools/ done in a second batch's session.
+    const units = [fix(task), fix('', `${task}-2`)]
+    showCard(cardOf(rowIn('example-api', ctx('fixing', { session }), { units, sessions: [session] })))
+
+    expect(tagOf('example-api')).toBe('Fixing')
+    expect(rowLine('example-api')).toHaveTextContent('in 2 of example-api’s sessions · 1 of 2 done')
+  })
+
+  it('names the batch’s session for its fixes alone, beside one a fix of its own is on', () => {
+    // web/ claimed by the batch, tools/ fixed alone.
+    showCard(cardOf(rowIn('example-api', ctx('fixing', { session }), { units: [fix(task), fix('')] })))
+
+    expect(tagOf('example-api')).toBe('Fixing')
+    expect(rowLine('example-api')).toHaveTextContent('1 of 2 fixes in example-api’s session')
+  })
+
   it('says Done in session in the story of a card of one row', () => {
-    showCard(securityCard({ rows: [rowIn('example-api', ctx('fixing', { session }), { batch: took(2) })] }))
+    showCard(securityCard({ rows: [rowIn('example-api', ctx('fixing', { session }), took(2))] }))
 
     expect(document.querySelector('[data-guide="story"]')).toHaveTextContent('Done in session')
   })
 
   it('needs approval: the row’s state the same, its session waiting', () => {
     const asking = { ...session, needsYou: true }
-    showCard(cardOf(rowIn('example-api', ctx('fixing', { session: asking }), { batch: took(1), sessions: [asking] })))
+    showCard(cardOf(rowIn('example-api', ctx('fixing', { session: asking }), { ...took(1), sessions: [asking] })))
 
     expect(tagOf('example-api')).toBe('Fixing')
     expect(rowLine('example-api')).toHaveTextContent('in example-api’s session · 1 of 2 done')
@@ -1600,7 +1624,7 @@ describe('SecurityCardView, following a batch by fix', () => {
 
   it('ended with its pull request open: the row reads PR #215 open', () => {
     const fixPull = pull(215, 'fix', { checksState: 'running' })
-    showCard(cardOf(rowIn('example-api', ctx('fix-open', { pull: fixPull }), { batch: took(2), pulls: [fixPull] })))
+    showCard(cardOf(rowIn('example-api', ctx('fix-open', { pull: fixPull }), { ...took(2), pulls: [fixPull] })))
 
     expect(tagOf('example-api')).toBe('PR open')
     expect(rowLine('example-api')).toHaveTextContent('#215 · checks running')
@@ -1608,7 +1632,14 @@ describe('SecurityCardView, following a batch by fix', () => {
 
   it('ended with some unticked: the rows given back read To do again, with the agent’s reason', () => {
     const units = securityRow().units.map((u) => ({ ...u, releasedBy: task, reason: 'needs go 1.23' }))
-    showCard(cardOf(rowIn('example-api', ctx('todo'), { batch: took(0, units), units })))
+    showCard(
+      cardOf(
+        rowIn('example-api', ctx('todo'), {
+          units,
+          batch: { task, units: 1, done: 0, released: [{ key: 'unit-0', tag: 1, reason: 'needs go 1.23' }] },
+        }),
+      ),
+    )
 
     expect(tagOf('example-api')).toBe('To do')
     expect(rowLine('example-api')).toHaveTextContent('· “needs go 1.23”')
@@ -1617,7 +1648,7 @@ describe('SecurityCardView, following a batch by fix', () => {
 
   it('merged: the row waits for GitHub, as the repository’s card does', () => {
     const merged = pull(215, 'fix', { state: 'merged', mergedAt: '2026-06-15T11:00:00Z' })
-    showCard(cardOf(rowIn('example-api', ctx('waiting', { pull: merged }), { batch: took(2) })))
+    showCard(cardOf(rowIn('example-api', ctx('waiting', { pull: merged }), took(2))))
 
     expect(tagOf('example-api')).toBe('Waiting for GitHub')
     expect(rowLine('example-api')).toHaveTextContent('#215 merged')

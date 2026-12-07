@@ -138,29 +138,49 @@ describe('following a batch', () => {
     expect(followOf(securityRepoCard(), null, 'Claude', null)).toBeNull()
   })
 
-  it('words a fix lens row a batch holds, and none it gave back all of', () => {
-    const row = (done: number, units: number, back = 0) =>
-      securityRow({
-        name: 'example-api',
-        state: 'fixing',
-        batch: {
-          task,
-          units,
-          done,
-          released: Array.from({ length: back }, (_, i) => ({ key: `u${String(i)}`, tag: i + 1, reason: 'why' })),
-        },
-      })
+  it('words a fix lens row by what each batch holds of its fixes, fix by fix', () => {
+    const other = `${task}-2`
+    const [base] = securityRow().units
 
-    expect(rowFollow(row(0, 1))).toEqual({ label: 'Fixing', said: 'in example-api’s session' })
-    expect(rowFollow(row(1, 1))).toEqual({ label: 'Done in session', said: 'in example-api’s session' })
-    expect(rowFollow(row(1, 3))).toEqual({ label: 'Fixing', said: 'in example-api’s session · 1 of 3 done' })
-    expect(rowFollow(row(1, 2, 1)), 'what it kept, done').toEqual({
-      label: 'Done in session',
-      said: 'in example-api’s session',
+    if (base === undefined) {
+      throw new Error('the sample lost its fix')
+    }
+
+    // fix is one of the row's fixes, claimed by a batch, or done in one, or neither.
+    const fix = (claimedBy: string, doneIn = '', releasedBy = '') => ({ ...base, claimedBy, doneIn, releasedBy })
+    const row = (...units: (typeof base)[]): Parameters<typeof rowFollow>[0] => ({
+      name: 'example-api',
+      state: 'fixing',
+      units,
     })
-    expect(rowFollow(row(0, 1, 1)), 'all given back').toBeNull()
-    expect(rowFollow(securityRow({ state: 'fixing' })), 'a fix of its own').toBeNull()
-    expect(rowFollow({ ...row(1, 1), state: 'fix-open' }), 'its pull request says more').toBeNull()
+
+    expect(rowFollow(row(fix(task)))).toEqual({ label: 'Fixing', said: 'in example-api’s session' })
+    expect(rowFollow(row(fix('', task)))).toEqual({ label: 'Done in session', said: 'in example-api’s session' })
+    expect(rowFollow(row(fix('', task), fix(task), fix(task)))).toEqual({
+      label: 'Fixing',
+      said: 'in example-api’s session · 1 of 3 done',
+    })
+    // web/ in one batch, tools/ done in another's session: never Done in session while one works.
+    expect(rowFollow(row(fix(task), fix('', other)))).toEqual({
+      label: 'Fixing',
+      said: 'in 2 of example-api’s sessions · 1 of 2 done',
+    })
+    expect(rowFollow(row(fix('', task), fix('', other))), 'every fix done, in two sessions').toEqual({
+      label: 'Done in session',
+      said: 'in 2 of example-api’s sessions',
+    })
+    // web/ in a batch, tools/ fixed alone: the batch's session named for its fix alone.
+    expect(rowFollow(row(fix(task), fix('')))).toEqual({
+      label: 'Fixing',
+      said: '1 of 2 fixes in example-api’s session',
+    })
+    expect(rowFollow(row(fix('', task), fix(''))), 'not done while the fix alone works').toEqual({
+      label: 'Fixing',
+      said: '1 of 2 fixes in example-api’s session',
+    })
+    expect(rowFollow(row(fix('', '', task))), 'all given back').toBeNull()
+    expect(rowFollow(row(fix(''))), 'a fix of its own').toBeNull()
+    expect(rowFollow({ ...row(fix('', task)), state: 'fix-open' }), 'its pull request says more').toBeNull()
   })
 
   it('quotes the agent’s reason for a fix of a row its batch gave back', () => {

@@ -216,41 +216,43 @@ export function followOf(
   ])
 }
 
-// RowFollow is what a row of the fix lens says of the batch that holds it: its state's tag
-// (Fixing, or Done in session once the batch did all it took on there) and its words.
+// RowFollow is what a row of the fix lens says of the batches that hold its fixes: its
+// state's tag (Fixing, or Done in session once batches did every one) and its words.
 export interface RowFollow {
   label: string
   said: string
 }
 
-// rowFollow is what a row of the fix lens reads while a batch on its repository holds its
-// alerts, the repository's one session for many fixes: "Fixing · in example-api's session",
-// with how many of what it took on there it did, and "Done in session" once it did them
-// all; null for a row no batch holds, as one a fix of its own is on, or one whose batch gave
-// back all it took on there.
-export function rowFollow(row: Pick<SecurityRow, 'name' | 'state' | 'batch'>): RowFollow | null {
-  const batch = row.batch
-
-  if (row.state !== 'fixing' || batch === null) {
+// rowFollow is what a row of the fix lens reads while batches on its repository hold its
+// fixes, decided fix by fix from what Go says each batch did of each (RowUnit.claimedBy,
+// doneIn): "in example-api's session", or "in 2 of example-api's sessions" when two batches
+// hold them, "1 of 2 fixes in example-api's session" when some of its fixes no batch holds
+// (a fix of its own, say), with how many of those held their sessions did; and "Done in
+// session" only once every fix of the row is done in a batch's session. Null for a row no
+// batch holds a fix of.
+export function rowFollow(row: Pick<SecurityRow, 'name' | 'state' | 'units'>): RowFollow | null {
+  if (row.state !== 'fixing') {
     return null
   }
 
-  const kept = batch.units - batch.released.length
+  const held = row.units.filter((u) => u.claimedBy !== '' || u.doneIn !== '')
 
-  if (kept <= 0) {
+  if (held.length === 0) {
     return null
   }
 
-  const said = `in ${row.name}’s session`
+  const holders = new Set(held.map((u) => u.claimedBy || u.doneIn)).size
+  const done = held.filter((u) => u.doneIn !== '').length
+  const all = row.units.length
+  const label = held.length === all && done === all ? 'Done in session' : 'Fixing'
+  const some = held.length < all ? `${formatCount(held.length)} of ${counted(all, 'fix', 'fixes')} ` : ''
+  const where = holders > 1 ? `in ${formatCount(holders)} of ${row.name}’s sessions` : `in ${row.name}’s session`
+  const ticked =
+    label === 'Fixing' && done > 0 && held.length > 1
+      ? ` · ${formatCount(done)} of ${formatCount(held.length)} done`
+      : ''
 
-  if (batch.done >= kept) {
-    return { label: 'Done in session', said }
-  }
-
-  return {
-    label: 'Fixing',
-    said: batch.done > 0 && kept > 1 ? `${said} · ${formatCount(batch.done)} of ${formatCount(kept)} done` : said,
-  }
+  return { label, said: `${some}${where}${ticked}` }
 }
 
 // givenBackReason is the agent's reason for leaving a fix of a row its batch gave back, to do
