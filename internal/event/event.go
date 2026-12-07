@@ -558,10 +558,11 @@ func (SecurityChanged) Name() string { return NameSecurityChanged }
 // reads worked or not, the user set a card or an alert aside or brought one back, or the
 // switch turned on or off. The window and the menu bar read the cards and the status
 // again. Open and Cards count, as the sweep left them, the open alerts of the repositories
-// it reads and the cards they make, set aside or not, and Badge the tab's badge: the cards
-// not set aside, as the Open list counts them, whether they ask something of the user or
-// not. New and Closed are the alerts the sweep found first, and those GitHub closed, in
-// the sweep that sent it, 0 for any other change.
+// it reads and the cards by fix they make, set aside or not, and Badge the tab's badge as
+// its view counts it in the lens shown (View.Badge): the cards by fix not set aside in the
+// fix lens, the repositories' cards its Open list holds in the repository lens, whether
+// they ask something of the user or not. New and Closed are the alerts the sweep found
+// first, and those GitHub closed, in the sweep that sent it, 0 for any other change.
 type SecurityUpdated struct {
 	Open   int `json:"open"`
 	Cards  int `json:"cards"`

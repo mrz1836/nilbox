@@ -34,20 +34,23 @@ type View struct {
 	// Enabled is the switch: off, the view holds nothing.
 	Enabled bool `json:"enabled"`
 
-	// Open are the cards not set aside, Snoozed those snoozed, and Dismissed those
-	// dismissed, each in the Level order: leaked secrets first, then by severity, a card
-	// only on development dependencies after the others of its level, then those with more
-	// repositories to do (Card.ToDo), then the newest.
+	// Open are the cards by fix not set aside, Snoozed those snoozed, and Dismissed those
+	// dismissed, in the fix lens, each in the Level order: leaked secrets first, then by
+	// severity, a card only on development dependencies after the others of its level, then
+	// those with more repositories to do (Card.ToDo), then the newest. In the repository
+	// lens all three are empty: its cards are the repositories' (RepoCard), in Shown alone.
 	Open      []Card `json:"open"`
 	Snoozed   []Card `json:"snoozed"`
 	Dismissed []Card `json:"dismissed"`
 
-	// Badge is the tab's badge: how many cards are not set aside, the count the Open list
-	// shows, so a tab that holds a card always says so. Asking is how many of those ask
-	// (Card.Asks), each with a row that still asks something of the user and is neither low
-	// nor only on development dependencies, so a card whose every repository is being
-	// handled stops asking; the tab marks its badge while one does. Both count the same
-	// whatever the order shown.
+	// Badge is the tab's badge: how many cards its Open list shows in the lens shown, so a tab
+	// that holds a card always says so: the cards by fix not set aside in the fix lens, the
+	// repositories' cards Open holds in the repository lens. Asking is how many of those ask
+	// (Card.Asks, RepoCard.Asks): one with a row, or a fix unit, that still asks something of
+	// the user and is neither low nor only on development dependencies, the one rule of either
+	// lens and the menu bar (Row.Counts), so a card whose every row or fix is being handled
+	// stops asking; the tab marks its badge while one does. Both count the same whatever the
+	// order shown.
 	Badge  int `json:"badge"`
 	Asking int `json:"asking"`
 
