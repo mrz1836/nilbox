@@ -325,12 +325,14 @@ export const repoFixScopes: readonly { scope: Exclude<RepoFixScope, 'all'>; labe
   { scope: 'choose', label: 'Choose…' },
 ]
 
-// scopeUnits are a card's units scope takes, of those it may batch (UnitSummary.batchable:
-// to do, a fix released, never a secret), as Go plans a batch; 'choose' starts from them
-// all.
+// scopeUnits are a card's units scope takes: those the Fix dialog ticks to start
+// (UnitSummary.ticked: a batch may take them, to do or Dependabot couldn't, never a
+// secret), as Go counts each scope (FixScopes), so "Fix 23 in one session" is what the
+// dialog ticks; 'choose' takes every one a batch may take (UnitSummary.batchable), which
+// the user ticks there.
 export function scopeUnits(units: readonly SecurityUnit[], scope: RepoFixScope): SecurityUnit[] {
   return units.filter((u) => {
-    if (!u.batchable) {
+    if (!(scope === 'choose' ? u.batchable : u.ticked)) {
       return false
     }
 

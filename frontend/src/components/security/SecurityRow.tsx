@@ -129,10 +129,14 @@ export interface SecurityActions {
   // onFix opens the Fix dialog for a card, the repository named ticked first, on the
   // prompt chosen from the card's ▾ (its kind's default when none is).
   onFix?: ((card: SecurityCard, repo: string, promptId?: number) => void) | undefined
-  // onFixRepo opens the Fix dialog of a repository's card, one session for its fixes in
-  // scope, the one its ▾ chose ('all' from the button). The card offers no fix without it,
-  // as the tab hands none until the repository's own dialog is there.
+  // onFixRepo opens the Fix dialog of a repository's card (RepoFixDialog), one session for
+  // its fixes in scope, the one its ▾ chose ('all' from the button). The card offers no fix
+  // without it.
   onFixRepo?: ((card: SecurityRepoCard, scope: RepoFixScope) => void) | undefined
+  // onFixSecret opens a leaked secret's own Fix dialog, by its card's key, on its
+  // repository (owner/name): a secret is revoked first and fixed alone, never with others.
+  // Without it, a repository's secret offers no Fix alone….
+  onFixSecret?: ((key: string, repo: string) => void) | undefined
   // onAlsoIn shows the card by fix a repository's fix is on (UnitSummary.card), in the fix
   // lens, as a card asked for elsewhere shows; without it, Also in is text.
   // The list it is asked from (tab) is where the card is looked for first, as Go counts Also

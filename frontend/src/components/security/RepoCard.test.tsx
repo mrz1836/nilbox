@@ -297,6 +297,48 @@ describe('RepoCardView', () => {
     expect(cardOf().querySelector('[data-fix-split]')).toBeNull()
   })
 
+  it('counts what the dialog ticks, never a fix the user may tick there alone', async () => {
+    showCard(
+      securityRepoCard({}, [
+        securityUnit(),
+        securityUnit({ key: 'dependabot:npm:qs:web/package.json', label: 'qs', package: 'qs', state: 'maybe-fixed' }),
+      ]),
+      actions({ onFixRepo: vi.fn() }),
+    )
+
+    expect(within(cardOf()).getByRole('button', { name: 'Fix 1 in one session…' })).toBeInTheDocument()
+
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Fix options' }))
+
+    expect(screen.getByRole('menuitem', { name: 'Choose…' })).toBeEnabled()
+  })
+
+  it('offers a leaked secret’s Fix alone… in the Open list, opening its own dialog', async () => {
+    const onFixSecret = vi.fn()
+    showCard(securityRepoCard({}, [securityUnit(), secret()]), actions({ onFixSecret }))
+
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show' }))
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Fix alone…' }))
+
+    expect(onFixSecret).toHaveBeenCalledExactlyOnceWith(
+      'secret-scanning:acme-org/example-api#9',
+      'acme-org/example-api',
+    )
+  })
+
+  it('offers no Fix alone… on a set-aside list', async () => {
+    showCard(
+      securityRepoCard({ edge: 'none', snoozedUntil: '2026-06-18T09:00:00Z' }, [secret()]),
+      actions({ onFixSecret: vi.fn() }),
+      'snoozed',
+    )
+
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'acme-org/example-api' }))
+
+    expect(cardOf().querySelector('[data-unit="secret:9"]')).toBeInTheDocument()
+    expect(within(cardOf()).queryByRole('button', { name: 'Fix alone…' })).toBeNull()
+  })
+
   it('marks the card asked for, and names its owner but under its owner’s heading', () => {
     renderAt(
       <ul>

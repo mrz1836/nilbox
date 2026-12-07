@@ -27,7 +27,7 @@ import {
 import { filterView } from '../../lib/securityFilter'
 import { fixCard, fixName } from '../../lib/securityFix'
 import { narrowPackage } from '../../lib/securityPackage'
-import { lensChoices, listCount, repoCardsOf, sortChoicesOf } from '../../lib/securityRepo'
+import { lensChoices, listCount, repoCardsOf, sortChoicesOf, type RepoFixScope } from '../../lib/securityRepo'
 import { cardSessionsById, sessionsById } from '../../lib/securitySessions'
 import { shareView } from '../../lib/securityShare'
 import { formatAgo, formatUntil, formatWhen } from '../../lib/time'
@@ -41,6 +41,7 @@ import {
   dismissSecurity,
   refreshSecurityCard,
   restoreSecurity,
+  securityCardsIn,
   setSecurityLens,
   setSecuritySortOrder,
   setSecurityWarningsHidden,
@@ -163,8 +164,10 @@ function upTo(sections: readonly SecuritySection[], count: number, lens: Securit
   return out
 }
 
-// FixDialog loads on the first Fix…, so the tab's own code stays small.
+// FixDialog loads on the first Fix…, and RepoFixDialog on the first repository's ✦ Fix…,
+// so neither the first paint nor the tab's own code carries them.
 const FixDialog = lazy(() => import('./FixDialog'))
+const RepoFixDialog = lazy(() => import('./RepoFixDialog'))
 
 // The posture strip is a chunk of its own, which starts loading with the tab's own code, so
 // the inbox's first paint never pays for it. loadedStrip is its component once its code is
@@ -208,11 +211,36 @@ function StripSlot(props: PostureStripProps) {
 }
 
 // Fixing is the card the Fix dialog is open on, by its key, the repository whose Fix…
-// opened it, listed first, and the prompt its ▾ chose, 0 for its kind's default.
+// opened it, listed first, and the prompt its ▾ chose, 0 for its kind's default; and, for
+// a leaked secret asked for from a repository's card, the card as the fix lens read it
+// (CardsIn), since the repository lens's view holds no card by fix.
 interface Fixing {
   key: string
   first: string
   promptId: number
+  card?: SecurityCard | undefined
+}
+
+// RepoFixing is the repository whose own Fix dialog is open, as its card says it, and the
+// scope its ✦ Fix… or ▾ chose.
+interface RepoFixing {
+  owner: string
+  name: string
+  cloned: boolean
+  scope: RepoFixScope
+}
+
+// secretCard is the leaked secret's card by fix with key, its repositories from every
+// list, in view, or, while the tab shows repositories, read in the fix lens for the
+// moment, never keeping it (CardsIn); null once no list holds it.
+async function secretCard(view: View | null, key: string): Promise<SecurityCard | null> {
+  if (view?.lens === 'fix') {
+    return fixCard(view, key)
+  }
+
+  const read = await attempt(securityCardsIn('fix', ''))
+
+  return read.ok && read.data.view !== null ? fixCard(read.data.view, key) : null
 }
 
 // listTitle names the tab's list, its tabs, and its sort ("Sort alerts by").
@@ -809,6 +837,7 @@ export default function SecurityView({
   const triage = useTriage(security)
   const [guide, setGuide] = useState(false)
   const [fixing, setFixing] = useState<Fixing | null>(null)
+  const [repoFixing, setRepoFixing] = useState<RepoFixing | null>(null)
   // latest is what the cards' actions act on when they run: the tab as last drawn.
   const latest = useRef<Latest>({
     security,
@@ -878,6 +907,26 @@ export default function SecurityView({
     onClone: (repo) => cloneRepo(latest.current, repo),
     onFix: (card, repo, promptId = 0) => {
       setFixing({ key: card.key, first: repo, promptId })
+    },
+    onFixRepo: (card, scope) => {
+      setRepoFixing({ owner: card.owner, name: card.name, cloned: card.cloned, scope })
+    },
+    onFixSecret: (key, repo) => {
+      const l = latest.current
+
+      if (l.view?.lens === 'fix') {
+        setFixing({ key, first: repo, promptId: 0 })
+
+        return
+      }
+
+      void secretCard(l.view, key).then((card) => {
+        if (card === null) {
+          latest.current.triage.say({ text: 'That leaked secret is no longer open', detail: repo })
+        } else {
+          setFixing({ key, first: repo, promptId: 0, card })
+        }
+      })
     },
     onRepoRule: (target, rule) => {
       changeRepoRule(latest.current, target, rule)
@@ -1006,8 +1055,9 @@ export default function SecurityView({
   // (cardSessionsById).
   const known = sessionsById(sessions)
   // fixed is the card the Fix dialog fixes, its repositories from every list, while it is
-  // open and the view still holds the card.
-  const fixed = fixing === null ? null : fixCard(view, fixing.key)
+  // open and the view still holds the card, or the card the fix lens read for a leaked
+  // secret asked for from a repository's card.
+  const fixed = fixing === null ? null : (fixing.card ?? fixCard(view, fixing.key))
 
   // Each list as the filter leaves it, every list's counted in the lens shown, as the
   // inbox's tabs count theirs while it filters.
@@ -1224,6 +1274,24 @@ export default function SecurityView({
             cloneWhere={cloneWhere}
             onClose={() => {
               setFixing(null)
+            }}
+            onReport={triage.say}
+          />
+        </Suspense>
+      )}
+      {repoFixing !== null && (
+        <Suspense fallback={null}>
+          <RepoFixDialog
+            owner={repoFixing.owner}
+            name={repoFixing.name}
+            cloned={repoFixing.cloned}
+            scope={repoFixing.scope}
+            samples={view.samples}
+            agents={agents}
+            cloneWhere={cloneWhere}
+            onFixSecret={act.onFixSecret}
+            onClose={() => {
+              setRepoFixing(null)
             }}
             onReport={triage.say}
           />

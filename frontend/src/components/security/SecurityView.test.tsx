@@ -1668,6 +1668,60 @@ describe('SecurityView, by repository or by fix', () => {
     expect(screen.getByRole('heading', { name: /acme-org/ })).toHaveTextContent('acme-org· 2 repositories')
     expect(within(cardNamed('acme-org/example-web')).getByRole('button', { name: 'example-web' })).toBeInTheDocument()
   })
+
+  it('opens a repository’s own Fix dialog from its ✦ Fix… and from each scope of its ▾', async () => {
+    renderAt(<Host initial={securityRepoView([web(), securityRepoCard()])} />)
+
+    await userEvent.click(
+      within(cardNamed('acme-org/example-api')).getByRole('button', { name: 'Fix 1 in one session…' }),
+    )
+
+    const dialog = await screen.findByRole('dialog', { name: 'Fix acme-org/example-api' })
+    expect(platform.repoFixPlan).toHaveBeenCalledExactlyOnceWith('acme-org/example-api')
+    expect(await within(dialog).findByRole('button', { name: 'Everything: 1 fix' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    await userEvent.click(within(cardNamed('acme-org/example-web')).getByRole('button', { name: 'Fix options' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: /Choose…/ }))
+
+    const chosen = await screen.findByRole('dialog', { name: 'Fix acme-org/example-web' })
+    expect(within(chosen).getByRole('button', { name: /^Fixes/ })).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('opens a leaked secret’s own Fix dialog from its repository’s card, its card read by fix', async () => {
+    const leaked = securityUnit({
+      key: 'secret:1',
+      kind: 'secret-scanning',
+      label: 'GitHub Personal Access Token',
+      group: 'secret-scanning',
+      card: 'secret-scanning:acme-org/web#1',
+      alsoIn: 0,
+      secretTypeName: 'GitHub Personal Access Token',
+      counts: { critical: 1, high: 0, medium: 0, low: 0 },
+      alertCount: 1,
+      severity: 'critical',
+      batchable: false,
+    })
+    const byFix = securityView({ open: [secretCard()] })
+    platform.securityCardsIn.mockImplementation((lens) =>
+      Promise.resolve({ version: byFix.version, view: lens === 'fix' ? byFix : securityRepoView() }),
+    )
+    renderAt(<Host initial={securityRepoView([securityRepoCard({ name: 'web' }, [leaked])])} />)
+
+    const card = cardNamed('acme-org/web')
+    await userEvent.click(within(card).getByRole('button', { name: 'Show' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Fix alone…' }))
+
+    expect(await screen.findByRole('dialog', { name: 'Fix the leaked secret' })).toBeInTheDocument()
+    expect(platform.securityCardsIn).toHaveBeenCalledWith('fix', '')
+    expect(platform.setSecurityLens).not.toHaveBeenCalled()
+  })
 })
 
 describe('SecurityView’s posture strip', () => {

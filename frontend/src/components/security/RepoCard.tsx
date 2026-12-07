@@ -200,10 +200,10 @@ function PrimaryMove({
 }
 
 // FixSplit is a card's agent slot while nothing runs on it: ✦ Fix 23 in one session…, every
-// fix it may batch in one session, one worktree, and one pull request (the leaked secrets
-// stay out, fixed alone), and its ▾, which takes Critical & high, Dependabot only, Code
-// scanning only, or Choose…, each counted. Nothing while no fix may be batched, nor while
-// the tab hands no fix (onFix).
+// fix the repository's Fix dialog ticks to start, in one session, one worktree, and one
+// pull request (the leaked secrets stay out, fixed alone), and its ▾, which takes Critical
+// & high, Dependabot only, Code scanning only, or Choose…, each counted, as the dialog
+// counts them. Nothing while no fix is to do, nor while the tab hands no fix (onFix).
 function FixSplit({
   card,
   onFix,
@@ -276,8 +276,17 @@ const groupIcons: Readonly<Record<SecurityUnit['kind'], ReactNode>> = {
 // UnitLine is one fix of an unfolded card, a line: what it changes and what it clears
 // (unitWords), a development dependency's dev tag, its state (StateTag: To do, Fixing, PR
 // #88 open), on how many other repositories the same fix is needed (Also in 3, which shows
-// its card by fix), and how old its oldest alert is. A fix someone is on reads quieter.
-function UnitLine({ unit, onAlsoIn }: { unit: ShownUnit; onAlsoIn: ((key: string) => void) | undefined }) {
+// its card by fix), or, for a leaked secret, Fix alone…, which opens its own Fix dialog;
+// and how old its oldest alert is. A fix someone is on reads quieter.
+function UnitLine({
+  unit,
+  onAlsoIn,
+  onFixAlone,
+}: {
+  unit: ShownUnit
+  onAlsoIn: ((key: string) => void) | undefined
+  onFixAlone: (() => void) | undefined
+}) {
   const words = unitWords(unit)
   const fixing = unitFixing(unit)
   const said = [words.name, words.to, words.detail, fixing].filter((p) => p !== '').join(' ')
@@ -318,7 +327,17 @@ function UnitLine({ unit, onAlsoIn }: { unit: ShownUnit; onAlsoIn: ((key: string
         )}
       </span>
       <StateTag state={unit.state} label={unitStateLabel(unit)} />
-      {also > 0 && onAlsoIn !== undefined ? (
+      {onFixAlone !== undefined ? (
+        <button
+          type="button"
+          data-fix-alone
+          title="Revoke it first, then fix it in a session of its own"
+          onClick={onFixAlone}
+          className="rounded-sm text-xs font-semibold whitespace-nowrap text-info hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          Fix alone…
+        </button>
+      ) : also > 0 && onAlsoIn !== undefined ? (
         <button
           type="button"
           data-also={unit.card}
@@ -347,17 +366,20 @@ function UnitLine({ unit, onAlsoIn }: { unit: ShownUnit; onAlsoIn: ((key: string
 // secrets last, each group under a heading in the prompt library's style (small capitals
 // over a line in the border color, a step brighter than the lines' details) that names it
 // and counts its fixes and alerts. Each group shows its first three fixes, then how many
-// more it holds, until Show all shows every one.
+// more it holds, until Show all shows every one. A leaked secret's line offers Fix alone…
+// (onFixSecret, by its card's key).
 function RepoUnits({
   card,
   all,
   onShowAll,
   onAlsoIn,
+  onFixSecret,
 }: {
   card: ShownRepoCard
   all: boolean
   onShowAll: () => void
   onAlsoIn: ((key: string) => void) | undefined
+  onFixSecret: ((key: string) => void) | undefined
 }) {
   const groups = groupsOf(card.units)
   const hidden = all ? 0 : groups.reduce((n, g) => n + Math.max(0, g.units.length - unitsShown), 0)
@@ -381,7 +403,18 @@ function RepoUnits({
             </h4>
             <ul aria-label={heading}>
               {shown.map((u) => (
-                <UnitLine key={u.key} unit={u} onAlsoIn={onAlsoIn} />
+                <UnitLine
+                  key={u.key}
+                  unit={u}
+                  onAlsoIn={onAlsoIn}
+                  onFixAlone={
+                    u.kind === 'secret-scanning' && onFixSecret !== undefined
+                      ? () => {
+                          onFixSecret(u.card)
+                        }
+                      : undefined
+                  }
+                />
               ))}
             </ul>
             {more > 0 && (
@@ -450,6 +483,8 @@ export const RepoCardView = memo(function RepoCardView({
   }
   // alsoIn shows a fix's card by fix, looked for first in the list this card is in.
   const alsoIn = actions.onAlsoIn
+  // fixSecret opens a leaked secret's own Fix dialog, in the Open list.
+  const fixSecret = actions.onFixSecret
 
   return (
     <li
@@ -565,6 +600,13 @@ export const RepoCardView = memo(function RepoCardView({
               ? undefined
               : (key) => {
                   alsoIn(key, tab)
+                }
+          }
+          onFixSecret={
+            fixSecret === undefined || tab !== 'open'
+              ? undefined
+              : (key) => {
+                  fixSecret(key, name)
                 }
           }
         />
