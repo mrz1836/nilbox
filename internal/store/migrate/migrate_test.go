@@ -153,8 +153,8 @@ func TestMigrateFreshDatabase(t *testing.T) {
 		"launch_defaults", "notifications", "people", "people_assignable", "people_assignable_reads", "people_contacts",
 		"people_reads", "people_seen", "people_teams",
 		"prefs", "prompts", "rate_snapshots", "repos", "review_diff_files", "review_diffs", "schema_migrations",
-		"script_runs", "script_trust", "security_advisories", "security_alerts", "security_fixes", "security_merges",
-		"security_repo_caps", "security_triage",
+		"script_runs", "script_trust", "security_advisories", "security_alerts", "security_fix_claims", "security_fixes",
+		"security_merges", "security_repo_caps", "security_triage",
 		"tool_installs", "user_scripts", "worktree_cleanups", "worktree_copies", "worktree_records",
 	}, tables(t, db))
 

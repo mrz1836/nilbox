@@ -56,3 +56,70 @@ ON CONFLICT (repo_owner, repo_name, task_branch) DO UPDATE SET
     closed_at = NULL
 WHERE security_fixes.closed_at IS NOT NULL OR security_fixes.kind <> excluded.kind
     OR security_fixes.group_key <> excluded.group_key OR security_fixes.alert_number <> excluded.alert_number;
+
+-- name: ForgetCardFixClaims :exec
+-- ForgetCardFixClaims forgets the claims of the fix of one card recorded on a branch: a
+-- batch's past on it, which AddFix replaced. Such a fix claims nothing of its own: its card
+-- says what it fixes.
+DELETE FROM security_fix_claims
+WHERE fix_id IN (
+    SELECT f.id FROM security_fixes AS f
+    WHERE f.repo_owner = sqlc.arg(repo_owner) AND f.repo_name = sqlc.arg(repo_name)
+        AND f.task_branch = sqlc.arg(task_branch) AND f.kind <> 'batch'
+);
+
+-- name: AddBatchFix :many
+-- AddBatchFix records a batch launched on a repository: a fix of many units in one session,
+-- on its task branch, group_key batch:<task_branch>, with its worktree and when it launched.
+-- It returns the fix's id when it recorded it now, new or replacing the branch's past (a
+-- fix resolved, of a card, or of another launch), its pull request unknown; and none when the
+-- branch holds this very launch unresolved already (the same worktree and moment), as when
+-- a record is tried again, which keeps it and its claims as they are.
+INSERT INTO security_fixes (kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at)
+VALUES ('batch', sqlc.arg(group_key), sqlc.arg(repo_owner), sqlc.arg(repo_name), 0, sqlc.arg(task_branch),
+    sqlc.arg(worktree), sqlc.arg(launched_at))
+ON CONFLICT (repo_owner, repo_name, task_branch) DO UPDATE SET
+    kind = excluded.kind,
+    group_key = excluded.group_key,
+    alert_number = 0,
+    worktree = excluded.worktree,
+    launched_at = excluded.launched_at,
+    pr_number = 0,
+    pr_state = '',
+    merged_at = NULL,
+    pr_closed_at = NULL,
+    pr_checks = '',
+    pr_review = '',
+    closed_at = NULL
+WHERE security_fixes.closed_at IS NOT NULL OR security_fixes.kind <> excluded.kind
+    OR security_fixes.worktree <> excluded.worktree OR security_fixes.launched_at <> excluded.launched_at
+RETURNING id;
+
+-- name: DeleteFixClaims :exec
+-- DeleteFixClaims forgets every claim of the fix with fix_id: a batch recorded again on its
+-- branch claims what its own launch took.
+DELETE FROM security_fix_claims WHERE fix_id = sqlc.arg(fix_id);
+
+-- name: AddFixClaim :exec
+-- AddFixClaim records that the batch fix_id took on an alert: its repository, kind, and
+-- number (NULL for an advisory the clones alone raise, which has no alert), the key of its
+-- fix unit there, and when it was claimed.
+INSERT INTO security_fix_claims (fix_id, repo_owner, repo_name, kind, alert_number, unit_key, claimed_at)
+VALUES (sqlc.arg(fix_id), sqlc.arg(repo_owner), sqlc.arg(repo_name), sqlc.arg(kind), sqlc.narg(alert_number),
+    sqlc.arg(unit_key), sqlc.arg(claimed_at));
+
+-- name: ListUnresolvedClaims :many
+-- ListUnresolvedClaims returns the claims of the fixes not resolved, released ones
+-- included, by fix and in the order each fix's were recorded: its units', worst first.
+SELECT id, fix_id, repo_owner, repo_name, kind, alert_number, unit_key, claimed_at, done_at, released_at, reason
+FROM security_fix_claims
+WHERE fix_id IN (SELECT id FROM security_fixes WHERE closed_at IS NULL)
+ORDER BY fix_id, id;
+
+-- name: ListClaimsResolvedSince :many
+-- ListClaimsResolvedSince returns the claims of the fixes resolved at or after a time, as
+-- ListFixesResolvedSince returns those fixes, by fix and in the order recorded.
+SELECT id, fix_id, repo_owner, repo_name, kind, alert_number, unit_key, claimed_at, done_at, released_at, reason
+FROM security_fix_claims
+WHERE fix_id IN (SELECT id FROM security_fixes WHERE closed_at IS NOT NULL AND closed_at >= sqlc.arg(since))
+ORDER BY fix_id, id;

@@ -10,6 +10,73 @@ import (
 	"time"
 )
 
+const addBatchFix = `-- name: AddBatchFix :many
+INSERT INTO security_fixes (kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at)
+VALUES ('batch', ?1, ?2, ?3, 0, ?4,
+    ?5, ?6)
+ON CONFLICT (repo_owner, repo_name, task_branch) DO UPDATE SET
+    kind = excluded.kind,
+    group_key = excluded.group_key,
+    alert_number = 0,
+    worktree = excluded.worktree,
+    launched_at = excluded.launched_at,
+    pr_number = 0,
+    pr_state = '',
+    merged_at = NULL,
+    pr_closed_at = NULL,
+    pr_checks = '',
+    pr_review = '',
+    closed_at = NULL
+WHERE security_fixes.closed_at IS NOT NULL OR security_fixes.kind <> excluded.kind
+    OR security_fixes.worktree <> excluded.worktree OR security_fixes.launched_at <> excluded.launched_at
+RETURNING id
+`
+
+type AddBatchFixParams struct {
+	GroupKey   string
+	RepoOwner  string
+	RepoName   string
+	TaskBranch string
+	Worktree   string
+	LaunchedAt time.Time
+}
+
+// AddBatchFix records a batch launched on a repository: a fix of many units in one session,
+// on its task branch, group_key batch:<task_branch>, with its worktree and when it launched.
+// It returns the fix's id when it recorded it now, new or replacing the branch's past (a
+// fix resolved, of a card, or of another launch), its pull request unknown; and none when the
+// branch holds this very launch unresolved already (the same worktree and moment), as when
+// a record is tried again, which keeps it and its claims as they are.
+func (q *Queries) AddBatchFix(ctx context.Context, arg AddBatchFixParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, addBatchFix,
+		arg.GroupKey,
+		arg.RepoOwner,
+		arg.RepoName,
+		arg.TaskBranch,
+		arg.Worktree,
+		arg.LaunchedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const addFix = `-- name: AddFix :exec
 INSERT INTO security_fixes (kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at)
 VALUES (?1, ?2, ?3, ?4, ?5,
@@ -61,6 +128,116 @@ func (q *Queries) AddFix(ctx context.Context, arg AddFixParams) error {
 	return err
 }
 
+const addFixClaim = `-- name: AddFixClaim :exec
+INSERT INTO security_fix_claims (fix_id, repo_owner, repo_name, kind, alert_number, unit_key, claimed_at)
+VALUES (?1, ?2, ?3, ?4, ?5,
+    ?6, ?7)
+`
+
+type AddFixClaimParams struct {
+	FixID       int64
+	RepoOwner   string
+	RepoName    string
+	Kind        string
+	AlertNumber *int64
+	UnitKey     string
+	ClaimedAt   time.Time
+}
+
+// AddFixClaim records that the batch fix_id took on an alert: its repository, kind, and
+// number (NULL for an advisory the clones alone raise, which has no alert), the key of its
+// fix unit there, and when it was claimed.
+func (q *Queries) AddFixClaim(ctx context.Context, arg AddFixClaimParams) error {
+	_, err := q.db.ExecContext(ctx, addFixClaim,
+		arg.FixID,
+		arg.RepoOwner,
+		arg.RepoName,
+		arg.Kind,
+		arg.AlertNumber,
+		arg.UnitKey,
+		arg.ClaimedAt,
+	)
+	return err
+}
+
+const deleteFixClaims = `-- name: DeleteFixClaims :exec
+DELETE FROM security_fix_claims WHERE fix_id = ?1
+`
+
+// DeleteFixClaims forgets every claim of the fix with fix_id: a batch recorded again on its
+// branch claims what its own launch took.
+func (q *Queries) DeleteFixClaims(ctx context.Context, fixID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteFixClaims, fixID)
+	return err
+}
+
+const forgetCardFixClaims = `-- name: ForgetCardFixClaims :exec
+DELETE FROM security_fix_claims
+WHERE fix_id IN (
+    SELECT f.id FROM security_fixes AS f
+    WHERE f.repo_owner = ?1 AND f.repo_name = ?2
+        AND f.task_branch = ?3 AND f.kind <> 'batch'
+)
+`
+
+type ForgetCardFixClaimsParams struct {
+	RepoOwner  string
+	RepoName   string
+	TaskBranch string
+}
+
+// ForgetCardFixClaims forgets the claims of the fix of one card recorded on a branch: a
+// batch's past on it, which AddFix replaced. Such a fix claims nothing of its own: its card
+// says what it fixes.
+func (q *Queries) ForgetCardFixClaims(ctx context.Context, arg ForgetCardFixClaimsParams) error {
+	_, err := q.db.ExecContext(ctx, forgetCardFixClaims, arg.RepoOwner, arg.RepoName, arg.TaskBranch)
+	return err
+}
+
+const listClaimsResolvedSince = `-- name: ListClaimsResolvedSince :many
+SELECT id, fix_id, repo_owner, repo_name, kind, alert_number, unit_key, claimed_at, done_at, released_at, reason
+FROM security_fix_claims
+WHERE fix_id IN (SELECT id FROM security_fixes WHERE closed_at IS NOT NULL AND closed_at >= ?1)
+ORDER BY fix_id, id
+`
+
+// ListClaimsResolvedSince returns the claims of the fixes resolved at or after a time, as
+// ListFixesResolvedSince returns those fixes, by fix and in the order recorded.
+func (q *Queries) ListClaimsResolvedSince(ctx context.Context, since *time.Time) ([]SecurityFixClaim, error) {
+	rows, err := q.db.QueryContext(ctx, listClaimsResolvedSince, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SecurityFixClaim{}
+	for rows.Next() {
+		var i SecurityFixClaim
+		if err := rows.Scan(
+			&i.ID,
+			&i.FixID,
+			&i.RepoOwner,
+			&i.RepoName,
+			&i.Kind,
+			&i.AlertNumber,
+			&i.UnitKey,
+			&i.ClaimedAt,
+			&i.DoneAt,
+			&i.ReleasedAt,
+			&i.Reason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFixesResolvedSince = `-- name: ListFixesResolvedSince :many
 SELECT id, kind, group_key, repo_owner, repo_name, alert_number, task_branch, worktree, launched_at, pr_number,
     pr_state, merged_at, pr_closed_at, closed_at, pr_checks, pr_review
@@ -97,6 +274,50 @@ func (q *Queries) ListFixesResolvedSince(ctx context.Context, since *time.Time) 
 			&i.ClosedAt,
 			&i.PRChecks,
 			&i.PRReview,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnresolvedClaims = `-- name: ListUnresolvedClaims :many
+SELECT id, fix_id, repo_owner, repo_name, kind, alert_number, unit_key, claimed_at, done_at, released_at, reason
+FROM security_fix_claims
+WHERE fix_id IN (SELECT id FROM security_fixes WHERE closed_at IS NULL)
+ORDER BY fix_id, id
+`
+
+// ListUnresolvedClaims returns the claims of the fixes not resolved, released ones
+// included, by fix and in the order each fix's were recorded: its units', worst first.
+func (q *Queries) ListUnresolvedClaims(ctx context.Context) ([]SecurityFixClaim, error) {
+	rows, err := q.db.QueryContext(ctx, listUnresolvedClaims)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SecurityFixClaim{}
+	for rows.Next() {
+		var i SecurityFixClaim
+		if err := rows.Scan(
+			&i.ID,
+			&i.FixID,
+			&i.RepoOwner,
+			&i.RepoName,
+			&i.Kind,
+			&i.AlertNumber,
+			&i.UnitKey,
+			&i.ClaimedAt,
+			&i.DoneAt,
+			&i.ReleasedAt,
+			&i.Reason,
 		); err != nil {
 			return nil, err
 		}

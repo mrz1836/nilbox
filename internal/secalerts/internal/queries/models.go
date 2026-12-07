@@ -35,6 +35,20 @@ type SecurityFix struct {
 	PRReview    string
 }
 
+type SecurityFixClaim struct {
+	ID          int64
+	FixID       int64
+	RepoOwner   string
+	RepoName    string
+	Kind        string
+	AlertNumber *int64
+	UnitKey     string
+	ClaimedAt   time.Time
+	DoneAt      *time.Time
+	ReleasedAt  *time.Time
+	Reason      string
+}
+
 type SecurityMerge struct {
 	RepoOwner string
 	RepoName  string

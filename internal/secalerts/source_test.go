@@ -22,7 +22,9 @@ import (
 // securityTables are the tables secalerts keeps its alerts in, all of which a source standing
 // in must leave as they were.
 func securityTables() []string {
-	return []string{"security_alerts", "security_repo_caps", "security_fixes", "security_merges", "security_triage"}
+	return []string{
+		"security_alerts", "security_repo_caps", "security_fixes", "security_fix_claims", "security_merges", "security_triage",
+	}
 }
 
 // dump is every row of the Security tab's tables in db, by table, as text.

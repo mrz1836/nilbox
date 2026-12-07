@@ -150,7 +150,8 @@ func (r *samplesRig) rows(t *testing.T) map[string]int {
 	out := map[string]int{}
 
 	for _, table := range []string{
-		"security_alerts", "security_repo_caps", "security_fixes", "security_merges", "security_triage",
+		"security_alerts", "security_repo_caps", "security_fixes", "security_fix_claims", "security_merges",
+		"security_triage",
 	} {
 		out[table] = testutil.Column[int](t, r.db, "SELECT COUNT(*) FROM "+table)[0]
 	}
