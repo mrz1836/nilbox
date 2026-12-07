@@ -3,8 +3,6 @@ package secalerts
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +14,7 @@ import (
 
 	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/repo"
+	"github.com/mrz1836/nilbox/internal/secalerts/secalertstest"
 	"github.com/mrz1836/nilbox/internal/securityprefs"
 	"github.com/mrz1836/nilbox/internal/testutil"
 	"github.com/mrz1836/nilbox/internal/uierr"
@@ -109,162 +108,20 @@ func unitsRig(t *testing.T, gh *unitsGitHub, clones ...repo.Name) *rig {
 	return r
 }
 
-// The mockup's units of example-api, each a package's advisories in one manifest, a rule's
-// places, or the leaked secret.
-type (
-	// depSpec is a Dependabot unit: the package of eco in manifest, required at from,
-	// patched in to, one advisory per letter of sevs (c, h, m, l), on a development
-	// dependency when dev, the first raised age days before the sweep and each next three
-	// days later, a day before it at the latest.
-	depSpec struct {
-		eco, pkg, manifest, from, to, sevs string
-		dev                                bool
-		age                                int
-	}
-
-	// codeSpec is a code scanning unit: CodeQL's rule, named name, of sev, at each line of
-	// each file, raised age days before the sweep.
-	codeSpec struct {
-		rule, name, sev string
-		places          map[string][]int
-		age             int
-	}
-)
-
-// exampleAPIDeps are example-api's Dependabot units: 78 alerts in 17 bumps. lodash is in two
-// manifests, with the same six advisories in each.
-func exampleAPIDeps() []depSpec {
-	return []depSpec{
-		{eco: npmEcosystem, pkg: lodashPkg, manifest: webManifest, from: "4.17.15", to: "4.17.21", sevs: "hhmmmm", age: 32},
-		{eco: npmEcosystem, pkg: "axios", manifest: webManifest, from: "1.6.0", to: "1.7.4", sevs: "mmmm", age: 21},
-		{eco: npmEcosystem, pkg: "vite", manifest: webManifest, from: "5.0.10", to: "5.4.12", sevs: "mmmmmml", dev: true, age: 18},
-		{eco: npmEcosystem, pkg: "express", manifest: webManifest, from: "4.18.2", to: "4.20.0", sevs: "mmml", age: 26},
-		{eco: npmEcosystem, pkg: "path-to-regexp", manifest: webManifest, from: "0.1.7", to: "0.1.12", sevs: "mmm", age: 24},
-		{eco: npmEcosystem, pkg: "undici", manifest: webManifest, from: "5.26.3", to: "5.28.5", sevs: "mmmml", age: 15},
-		{eco: npmEcosystem, pkg: "follow-redirects", manifest: webManifest, from: "1.15.2", to: "1.15.6", sevs: "mml", age: 29},
-		{eco: npmEcosystem, pkg: "braces", manifest: webManifest, from: "3.0.2", to: "3.0.3", sevs: "m", dev: true, age: 12},
-		{eco: npmEcosystem, pkg: "ws", manifest: webManifest, from: "8.13.0", to: "8.17.1", sevs: "mm", age: 9},
-		{eco: npmEcosystem, pkg: lodashPkg, manifest: "tools/package.json", from: "4.17.19", to: "4.17.21", sevs: "hhmmmm", dev: true, age: 32},
-		{eco: npmEcosystem, pkg: "@babel/traverse", manifest: "tools/package.json", from: "7.22.5", to: "7.23.2", sevs: "c", dev: true, age: 30},
-		{eco: npmEcosystem, pkg: "webpack-dev-server", manifest: "tools/package.json", from: "4.15.1", to: "5.2.1", sevs: "mm", dev: true, age: 7},
-		{eco: "GO", pkg: netPackage, manifest: goMod, from: "v0.25.0", to: "0.33.0", sevs: "hmmmml", age: 19},
-		{eco: "GO", pkg: "golang.org/x/crypto", manifest: goMod, from: "v0.22.0", to: "0.31.0", sevs: "chhm", age: 14},
-		{eco: "GO", pkg: "github.com/docker/docker", manifest: goMod, from: "v24.0.7", to: "26.1.5", sevs: "mmmmmmlll", age: 27},
-		{eco: "GO", pkg: "github.com/golang-jwt/jwt/v4", manifest: goMod, from: "v4.5.0", to: "4.5.2", sevs: "mmm", age: 11},
-		{eco: "GO", pkg: "github.com/go-git/go-git/v5", manifest: goMod, from: "v5.11.0", to: "5.13.0", sevs: "chhhmmmmmmll", age: 22},
-	}
-}
-
-// exampleAPICode are example-api's code scanning units: 33 alerts in 6 rules.
-func exampleAPICode() []codeSpec {
-	return []codeSpec{
-		{rule: "go/sql-injection", name: "Database query built from user-controlled sources", sev: "high", age: 20, places: map[string][]int{
-			"internal/store/query.go": {88, 102, 140, 177}, "internal/store/report.go": {41, 66},
-			"internal/api/search.go": {53, 91, 130}, "internal/api/export.go": {22, 48}, "internal/admin/users.go": {77, 115},
-			"cmd/migrate/main.go": {64},
-		}},
-		{rule: "go/path-injection", name: "Uncontrolled data used in path expression", sev: "medium", age: 20, places: map[string][]int{
-			"internal/files/serve.go": {33, 58, 71}, "internal/files/upload.go": {40, 96}, "internal/api/assets.go": {27},
-		}},
-		{rule: "go/clear-text-logging", name: "Clear-text logging of sensitive information", sev: "medium", age: 16, places: map[string][]int{
-			"internal/auth/session.go": {112, 140}, "internal/auth/token.go": {61, 88},
-		}},
-		{rule: "go/incorrect-integer-conversion", name: "Incorrect conversion between integer types", sev: "medium", age: 13, places: map[string][]int{
-			"internal/api/paging.go": {19, 44}, "internal/store/ids.go": {31},
-		}},
-		{rule: "js/xss-through-dom", name: "DOM text reinterpreted as HTML", sev: "medium", age: 10, places: map[string][]int{
-			"web/src/components/Preview.tsx": {48, 73}, "web/src/lib/markdown.ts": {22, 57},
-		}},
-		{rule: "js/incomplete-sanitization", name: "Incomplete string escaping or encoding", sev: "medium", age: 8, places: map[string][]int{
-			"web/src/lib/csv.ts": {14, 39},
-		}},
-	}
-}
-
-// graphQLSeverity is GraphQL's word for a severity's letter.
-func graphQLSeverity(letter rune) string {
-	switch letter {
-	case 'c':
-		return "CRITICAL"
-	case 'h':
-		return "HIGH"
-	case 'l':
-		return "LOW"
-	default:
-		return "MODERATE"
-	}
-}
-
-// exampleAPIGitHub is a GitHub that lists example-api's 112 alerts: 78 Dependabot alerts
-// numbered from 1, the advisories of one package the same in every manifest; 33 code
-// scanning alerts numbered from 101, each rule's places in their files' order; and a leaked
-// generic API key, number 201.
+// exampleAPIGitHub is a GitHub that lists example-api's 112 alerts, raised before the
+// rig's start (secalertstest.ExampleAPIAlerts): 78 Dependabot alerts numbered from 1, the
+// advisories of one package the same in every manifest; 33 code scanning alerts numbered
+// from 101, each rule's places in their files' order; and a leaked generic API key, number
+// 201.
 func exampleAPIGitHub() *unitsGitHub {
 	key := exampleAPI().Key()
+	a := secalertstest.ExampleAPIAlerts(start)
 
 	return &unitsGitHub{
-		dependabot: map[string][]github.DependabotAlert{key: exampleAPIDependabot()},
-		code:       map[string][]github.CodeScanningAlert{key: exampleAPICodeScanning()},
-		secrets: map[string][]github.SecretScanningAlert{key: {{
-			Number: 201, State: "open", URL: "https://github.com/acme-org/example-api/security/secret-scanning/201",
-			CreatedAt: start.Add(-48 * time.Hour), SecretType: leakedType, SecretTypeName: leakedTypeName,
-			Location: github.AlertLocation{Path: "deploy/staging.env", StartLine: 4, EndLine: 4}, Validity: "active",
-		}}},
+		dependabot: map[string][]github.DependabotAlert{key: a.Dependabot},
+		code:       map[string][]github.CodeScanningAlert{key: a.CodeScanning},
+		secrets:    map[string][]github.SecretScanningAlert{key: a.Secrets},
 	}
-}
-
-// exampleAPIDependabot are example-api's 78 Dependabot alerts, numbered from 1 in the
-// order of its units, the advisories of one package the same in every manifest.
-func exampleAPIDependabot() []github.DependabotAlert {
-	var out []github.DependabotAlert
-
-	ghsaOf := map[string]int{}
-
-	for _, d := range exampleAPIDeps() {
-		if _, ok := ghsaOf[d.pkg]; !ok {
-			ghsaOf[d.pkg] = len(ghsaOf) + 1
-		}
-
-		scope := "RUNTIME"
-		if d.dev {
-			scope = "DEVELOPMENT"
-		}
-
-		for j, sev := range d.sevs {
-			number := len(out) + 1
-			out = append(out, github.DependabotAlert{
-				Number: number, CreatedAt: start.Add(-time.Duration(max(1, d.age-3*j)) * 24 * time.Hour),
-				URL:  fmt.Sprintf("https://github.com/acme-org/example-api/security/dependabot/%d", number),
-				GHSA: fmt.Sprintf("GHSA-p%03d-a%03d-xxxx", ghsaOf[d.pkg], j), Summary: "A flaw in " + d.pkg,
-				Severity: graphQLSeverity(sev), Package: d.pkg, Ecosystem: d.eco, VulnerableRange: "< " + d.to,
-				PatchedVersion: d.to, ManifestPath: d.manifest, Requirements: "= " + d.from, Scope: scope,
-			})
-		}
-	}
-
-	return out
-}
-
-// exampleAPICodeScanning are example-api's 33 code scanning alerts, numbered from 101 in
-// the order of its rules, each rule's places in their files' order.
-func exampleAPICodeScanning() []github.CodeScanningAlert {
-	var out []github.CodeScanningAlert
-
-	for _, c := range exampleAPICode() {
-		for _, file := range slices.Sorted(maps.Keys(c.places)) {
-			for _, line := range c.places[file] {
-				number := 101 + len(out)
-				out = append(out, github.CodeScanningAlert{
-					Number: number, State: "open", URL: fmt.Sprintf("https://github.com/acme-org/example-api/security/code-scanning/%d", number),
-					CreatedAt: start.Add(-time.Duration(c.age) * 24 * time.Hour), RuleID: c.rule, RuleName: c.name,
-					SecuritySeverity: c.sev, Tool: "CodeQL", Location: github.AlertLocation{Path: file, StartLine: line, EndLine: line},
-					Message: "Found by " + c.rule,
-				})
-			}
-		}
-	}
-
-	return out
 }
 
 // planOf is the fix plan of r, which must read.
