@@ -202,6 +202,8 @@ import type {
   SecurityAlert,
   SecurityCard,
   SecurityChipInfo,
+  SecurityFixPlan,
+  SecurityFixUnit,
   SecurityRelated,
   SecurityPull,
   SecurityRepoCard,
@@ -2201,7 +2203,152 @@ export function securityUnit(overrides: Partial<SecurityUnit> = {}): SecurityUni
     stillWaiting: false,
     pulls: [],
     batchable: true,
-    ticked: false,
+    ...overrides,
+    // A unit the dialog may batch starts ticked while it is to do or Dependabot couldn't,
+    // as Go ticks it (Unit.ticked), unless the test says otherwise.
+    ticked:
+      overrides.ticked ??
+      ((overrides.batchable ?? true) && ['todo', 'dependabot-failed'].includes(overrides.state ?? 'todo')),
+  }
+}
+
+// fixAlert is an alert a fix unit clears, as a repository's Fix dialog reads it: Dependabot
+// alert number on acme-org/example-api, of severity, on lodash's advisory.
+export function fixAlert(
+  number: number,
+  severity: SecurityFixUnit['severity'] = 'high',
+  overrides: Partial<SecurityFixUnit['alerts'][number]> = {},
+): SecurityFixUnit['alerts'][number] {
+  return {
+    key: `dependabot:acme-org/example-api#${String(number)}`,
+    number,
+    url: `https://github.com/acme-org/example-api/security/dependabot/${String(number)}`,
+    severity,
+    createdAt: '2026-05-14T09:00:00Z',
+    ghsa: `GHSA-fixa-${String(number).padStart(4, '0')}-0001`,
+    cves: [],
+    summary: 'Prototype pollution',
+    vulnerableRange: '< 4.17.21',
+    patchedVersion: '4.17.21',
+    requirements: '4.17.15',
+    manifestPath: 'web/package.json',
+    message: '',
+    location: null,
+    ...overrides,
+  }
+}
+
+// fixClone is an advisory, ghsa, the clones alone raise on a fix unit's package on
+// acme-org/example-api, with no alert of GitHub's: its row's key is what a fix names it by.
+export function fixClone(ghsa: string): SecurityFixUnit['clones'][number] {
+  return {
+    ghsa,
+    summary: 'Prototype pollution',
+    severity: 'high',
+    vulnerableRange: '< 4.17.21',
+    patchedVersion: '4.17.21',
+    blast: {
+      key: `dependabot:acme-org/example-api@${ghsa}`,
+      advisories: [ghsa],
+      tip: 'origin/main',
+      current: true,
+      alerts: 'enabled',
+      requires: [],
+    },
+  }
+}
+
+// fixUnit is a fix unit as a repository's Fix dialog reads it (RepoFixPlan), with its
+// alerts: lodash in web/package.json on acme-org/example-api, bumped to 4.17.21 to clear two
+// high advisories, to do and ticked; its counts and severity are its alerts', and whether a
+// batch may take it and the dialog ticks it are worked out as Go works them out, unless the
+// test says otherwise.
+export function fixUnit(overrides: Partial<SecurityFixUnit> = {}): SecurityFixUnit {
+  const alerts = overrides.alerts ?? [fixAlert(1), fixAlert(2)]
+  const counts = { critical: 0, high: 0, medium: 0, low: 0 }
+
+  for (const a of alerts) {
+    counts[a.severity] += 1
+  }
+
+  const severity = (['critical', 'high', 'medium', 'low'] as const).find((s) => counts[s] > 0) ?? 'low'
+  const kind = overrides.kind ?? 'dependabot'
+  const state = overrides.state ?? 'todo'
+  const claimedBy = overrides.claimedBy ?? ''
+  const batchable =
+    overrides.batchable ??
+    (kind !== 'secret-scanning' &&
+      overrides.noFix !== true &&
+      claimedBy === '' &&
+      ['todo', 'dependabot-failed', 'maybe-fixed'].includes(state))
+
+  return {
+    key: 'dependabot:npm:lodash:web/package.json',
+    kind,
+    owner: 'acme-org',
+    name: 'example-api',
+    repoKey: 'acme-org/example-api',
+    label: 'lodash',
+    ecosystem: 'npm',
+    package: 'lodash',
+    manifest: 'web/package.json',
+    manifests: ['web/package.json'],
+    requires: '4.17.15',
+    scope: 'runtime',
+    to: '4.17.21',
+    atLeast: [],
+    noFix: false,
+    unpatched: 0,
+    tool: '',
+    rule: '',
+    ruleName: '',
+    places: 0,
+    files: [],
+    secretType: '',
+    secretTypeName: '',
+    where: null,
+    alerts,
+    clones: [],
+    counts,
+    severity,
+    oldestAt: '2026-05-14T09:00:00Z',
+    state,
+    context: { state, pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
+    partly: [],
+    claimedBy,
+    batchable,
+    ticked: batchable && (state === 'todo' || state === 'dependabot-failed'),
+    ...overrides,
+  }
+}
+
+// fixPlan is acme-org/example-api's fix plan of units (one lodash bump unless given), worst
+// first as given, with each scope counted as Go counts it: the units the dialog ticks to
+// start, by their worst, their scope, and their kind.
+export function fixPlan(
+  units: SecurityFixUnit[] = [fixUnit()],
+  overrides: Partial<SecurityFixPlan> = {},
+): SecurityFixPlan {
+  const count = (keep: (u: SecurityFixUnit) => boolean) => {
+    const kept = units.filter((u) => u.ticked && keep(u))
+
+    return { units: kept.length, alerts: kept.reduce((n, u) => n + u.alerts.length, 0) }
+  }
+
+  return {
+    enabled: true,
+    samples: false,
+    owner: 'acme-org',
+    name: 'example-api',
+    repoKey: 'acme-org/example-api',
+    units,
+    scopes: {
+      all: count(() => true),
+      criticalHigh: count((u) => u.severity === 'critical' || u.severity === 'high'),
+      runtime: count((u) => u.scope !== 'development'),
+      dependabot: count((u) => u.kind === 'dependabot'),
+      codeScanning: count((u) => u.kind === 'code-scanning'),
+    },
     ...overrides,
   }
 }

@@ -48,6 +48,7 @@ import {
   explanation,
   fileCheck,
   fixPass,
+  fixPlan,
   galleryTemplate,
   githubSignIn,
   githubThreadList,
@@ -546,6 +547,8 @@ function answers(
     setSecurityWarningsHidden: () => Promise.resolve(securityStatus()),
     securityRelated: () => Promise.resolve({ enabled: false, pulls: [] }),
     securityTrend: () => Promise.resolve(securityTrend()),
+    // A repository's fix plan is example-api's one lodash bump, to do, unless a test says.
+    repoFixPlan: () => Promise.resolve(fixPlan()),
 
     BackupMode: { ModeMerge: 'combine', ModeReplace: 'replace' },
     exportBackup: (path, sections) =>

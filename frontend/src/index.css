@@ -18,6 +18,11 @@
    the pointer leaves. */
 @custom-variant card-lit (&:where(.group:is(:hover, :has(:focus-visible), :has([aria-haspopup][aria-expanded='true'])) *));
 
+/* short is a short window, under about 660px of height, as the smallest the app opens to
+   (800×520): a dialog that must fit it without scrolling as a whole, as a repository's Fix
+   dialog, takes its compact layout there. */
+@custom-variant short (@media (max-height: 660px));
+
 /* The tokens the components share. Each is written out as a literal, so a utility carries
    its value itself rather than reading a variable. */
 @theme inline {

@@ -10,6 +10,7 @@ import {
   type LaunchHold,
   type LaunchResult,
   type RepoLaunchRequest,
+  type RepoTarget,
 } from '../../platform'
 import { LaunchHoldDialog } from '../LaunchHoldDialog'
 import type { ToastMessage } from '../Toast'
@@ -64,6 +65,22 @@ export function launchWords(launch: RowLaunch, repo: string): { text: string; to
     case 'failed':
       return { text: launch.message, tone: 'text-danger' }
   }
+}
+
+// targetProblem is why a repository's launch can't go ahead, as its target says, '' for
+// none: its launch can't resolve, or its clone can't be made where Clone it would make it.
+export function targetProblem(target: RepoTarget | undefined): string {
+  if (target === undefined) {
+    return ''
+  }
+
+  if (target.problem !== '') {
+    return target.problem
+  }
+
+  return !target.clone.cloned && target.clone.taken
+    ? `Not cloned, and ${target.clone.dir} is taken, so it can’t be cloned there.`
+    : ''
 }
 
 // outcomeOf is a settled launch of repo as the queue's report sums it up.

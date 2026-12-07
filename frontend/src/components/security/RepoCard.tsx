@@ -13,6 +13,7 @@ import {
   repoLine,
   repoStory,
   scopeUnits,
+  severityFills,
   severityOrder,
   unitFixing,
   unitStateLabel,

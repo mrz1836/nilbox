@@ -40,7 +40,7 @@ import { LaunchPreviewSection, type LaunchSubject } from '../LaunchPreviewSectio
 import { Spinner } from '../Spinner'
 import type { ToastMessage } from '../Toast'
 import { StateTag } from './parts'
-import { launchWords, retryable, useLaunchQueue, type RowLaunch } from './useLaunchQueue'
+import { launchWords, retryable, targetProblem, useLaunchQueue, type RowLaunch } from './useLaunchQueue'
 
 export interface FixDialogProps {
   // card is the card to fix, its repositories from every list (fixCard).
@@ -60,22 +60,6 @@ export interface FixDialogProps {
   // onReport says, in the tab's toast, what started and what didn't once the dialog closed
   // while its launches ran: closing stops them after the one under way.
   onReport: (message: Omit<ToastMessage, 'id'>) => void
-}
-
-// targetProblem is why a repository's launch can't go ahead, as its target says, '' for
-// none: its launch can't resolve, or its clone can't be made where Clone it would make it.
-function targetProblem(target: RepoTarget | undefined): string {
-  if (target === undefined) {
-    return ''
-  }
-
-  if (target.problem !== '') {
-    return target.problem
-  }
-
-  return !target.clone.cloned && target.clone.taken
-    ? `Not cloned, and ${target.clone.dir} is taken, so it can’t be cloned there.`
-    : ''
 }
 
 // sentence ends words with a full stop, unless they end a sentence already, as Go's do.

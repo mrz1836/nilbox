@@ -741,6 +741,11 @@ export type SecurityPosture = NonNullLists<secalerts.Posture>
 // on every repository the sweep reads, the oldest first.
 export type SecurityTrend = NonNullLists<secalerts.Trend>
 export type SecurityTrendDay = secalerts.TrendDay
+// A repository's Fix dialog: its fix units, each with its alerts and what is already
+// happening about it, worst first, and how many each scope ticks (FixPlan).
+export type SecurityFixPlan = NonNullLists<secalerts.FixPlan>
+export type SecurityFixUnit = NonNullLists<secalerts.Unit>
+export type SecurityFixScopes = secalerts.FixScopes
 export type SecurityValidity = secalerts.Validity
 export type SecurityList = secalerts.List
 export type SecurityRead = secalerts.Read
@@ -1185,9 +1190,9 @@ export const {
 // alerts again on its repositories alone, returning the view; the user's own triage, on this
 // Mac alone, each returning the view; the order and the lens kept across launches, each
 // returning the view in it; the page's warnings hidden on this Mac, returning the status;
-// the inbox's pull requests that relate to an alert, for their chip; and the trend, how many
-// alerts opened and closed each of the last 30 days, a read of its own, never the view's.
-// None writes to GitHub.
+// the inbox's pull requests that relate to an alert, for their chip; the trend, how many
+// alerts opened and closed each of the last 30 days, a read of its own, never the view's;
+// and a repository's fix units, for its Fix dialog (RepoFixPlan). None writes to GitHub.
 export const {
   Cards: securityCards,
   CardsIfChanged: securityCardsIfChanged,
@@ -1203,6 +1208,7 @@ export const {
   SetWarningsHidden: setSecurityWarningsHidden,
   Related: securityRelated,
   Trend: securityTrend,
+  RepoFixPlan: repoFixPlan,
 } = narrow(secalerts.Service)
 
 export const { Export: exportBackup, Preview: previewBackup, Import: importBackup } = narrow(backup.Service)
