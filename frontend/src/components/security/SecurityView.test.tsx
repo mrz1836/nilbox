@@ -32,11 +32,14 @@ import {
   securityCard,
   securityPackage,
   securityProgress,
+  securityRepoCard,
+  securityRepoView,
   securityRow,
   securityScope,
   securitySection,
   securitySession,
   securityStatus,
+  securityUnit,
   securityUnreadable,
   securityView,
   securityViewOf,
@@ -1532,5 +1535,99 @@ describe('SecurityView', () => {
     expect(screen.getByText('Revoke it at GitHub')).toBeInTheDocument()
     expect(screen.getByText('Resolve the alert on GitHub')).toBeInTheDocument()
     expect(screen.getAllByText('deploy/release.sh:14').length).toBeGreaterThan(0)
+  })
+})
+
+describe('SecurityView, by repository or by fix', () => {
+  // web is acme-org/example-web's card, a code scanning rule to do.
+  const web = () =>
+    securityRepoCard({ owner: 'acme-org', name: 'example-web' }, [
+      securityUnit({
+        key: 'code-scanning:CodeQL:go/sql-injection',
+        kind: 'code-scanning',
+        label: 'go/sql-injection',
+        group: 'code-scanning:CodeQL',
+        card: 'code-scanning:CodeQL/go/sql-injection',
+        tool: 'CodeQL',
+        rule: 'go/sql-injection',
+        ruleName: 'Database query built from user-controlled sources',
+        places: 3,
+        fileCount: 2,
+        counts: { critical: 1, high: 0, medium: 0, low: 0 },
+        alertCount: 1,
+        severity: 'critical',
+      }),
+    ])
+
+  it('shows a card per repository in the lens Go keeps, and a card per fix on a click, which Go keeps', async () => {
+    renderAt(<Host initial={securityRepoView([web(), securityRepoCard()])} />)
+
+    const lens = screen.getByRole('radiogroup', { name: 'Show alerts by' })
+    expect(within(lens).getByRole('radio', { name: 'Repositories' })).toBeChecked()
+    expect(cardNamed('acme-org/example-web')).toBeInTheDocument()
+    expect(cardNamed('acme-org/example-api')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /Open/ })).toHaveTextContent('2')
+    // The orders say what they do to repositories' cards: the Repo order is theirs by name.
+    expect(screen.getByRole('radio', { name: 'A–Z' })).toBeInTheDocument()
+
+    await userEvent.click(within(lens).getByRole('radio', { name: 'Fixes' }))
+
+    expect(platform.setSecurityLens).toHaveBeenCalledExactlyOnceWith('fix')
+    expect(await screen.findByRole('listitem', { name: 'golang.org/x/net' })).toBeInTheDocument()
+    expect(within(lens).getByRole('radio', { name: 'Fixes' })).toBeChecked()
+    expect(screen.queryByRole('listitem', { name: 'acme-org/example-web' })).toBeNull()
+    expect(screen.getByRole('radio', { name: 'Repo' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /Open/ })).toHaveTextContent('1')
+  })
+
+  it('switches back to repositories, as Go answers', async () => {
+    renderAt(<Host initial={securityView()} />)
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Repositories' }))
+
+    expect(platform.setSecurityLens).toHaveBeenCalledExactlyOnceWith('repo')
+    expect(await screen.findByRole('listitem', { name: 'acme-org/example-api' })).toBeInTheDocument()
+    expect(screen.queryByRole('listitem', { name: 'golang.org/x/net' })).toBeNull()
+  })
+
+  it('says why a lens wasn’t kept, and keeps the one shown', async () => {
+    platform.setSecurityLens.mockRejectedValue(new Error('Show the Security tab by repository or by fix.'))
+    renderAt(<Host initial={securityRepoView()} />)
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Fixes' }))
+
+    expect(await screen.findByText(/Show the Security tab by repository or by fix\./)).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Repositories' })).toBeChecked()
+    expect(cardNamed('acme-org/example-api')).toBeInTheDocument()
+  })
+
+  it('counts each list’s repositories, and says what is set aside, in the repository lens', () => {
+    const snoozed = securityRepoCard({ name: 'example-docs', edge: 'none', snoozedUntil: '2026-06-18T12:00:00Z' })
+    const view = securityRepoView([web(), securityRepoCard()], {
+      shown: {
+        open: [securitySection({ repos: [web(), securityRepoCard()] })],
+        snoozed: [securitySection({ repos: [snoozed] })],
+        dismissed: [],
+      },
+    })
+    renderAt(<Host initial={view} />)
+
+    expect(screen.getByRole('tab', { name: /Open/ })).toHaveTextContent('2')
+    expect(screen.getByRole('tab', { name: /Snoozed/ })).toHaveTextContent('1')
+  })
+
+  it('heads the Org order’s repositories with their owner, counting them, never the owner again', () => {
+    const view = securityRepoView([], {
+      order: 'org',
+      shown: {
+        open: [securitySection({ heading: 'acme-org', repos: [web(), securityRepoCard()] })],
+        snoozed: [],
+        dismissed: [],
+      },
+    })
+    renderAt(<Host initial={view} />)
+
+    expect(screen.getByRole('heading', { name: /acme-org/ })).toHaveTextContent('acme-org· 2 repositories')
+    expect(within(cardNamed('acme-org/example-web')).getByRole('button', { name: 'example-web' })).toBeInTheDocument()
   })
 })

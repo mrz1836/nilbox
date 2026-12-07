@@ -18,10 +18,8 @@ import {
   capabilityLine,
   findCard,
   listLabels,
-  listOf,
   sectionsOf,
   securityTabs,
-  sortChoices,
   unreadableLine,
   warningsLine,
   type SecurityTab,
@@ -29,6 +27,7 @@ import {
 import { filterSecurity } from '../../lib/securityFilter'
 import { fixCard, fixName } from '../../lib/securityFix'
 import { narrowPackage } from '../../lib/securityPackage'
+import { lensChoices, listCount, repoCardsOf, sortChoicesOf } from '../../lib/securityRepo'
 import { cardSessionsById, sessionsById } from '../../lib/securitySessions'
 import { shareView } from '../../lib/securityShare'
 import { formatAgo, formatUntil, formatWhen } from '../../lib/time'
@@ -42,6 +41,7 @@ import {
   dismissSecurity,
   refreshSecurityCard,
   restoreSecurity,
+  setSecurityLens,
   setSecuritySortOrder,
   setSecurityWarningsHidden,
   snoozeSecurity,
@@ -53,15 +53,18 @@ import {
   type Settings,
   type SecurityAlertKind,
   type SecurityCard,
+  type SecurityLens,
   type SecurityPull,
+  type SecurityRepoCard,
   type SecuritySection,
   type SecuritySortOrder,
   type SecurityTarget,
   type SecurityView as View,
 } from '../../platform'
 import { CommandLine } from '../CommandLine'
-import { ErrorText } from '../controls'
+import { ErrorText, Segmented } from '../controls'
 import { ErrorBanner } from '../ErrorBanner'
+import { BoxIcon, FolderIcon } from '../icons'
 import type { RepoRuleActions } from '../ItemMenu'
 import {
   FilterHides,
@@ -80,6 +83,7 @@ import { RelativeTime } from '../RelativeTime'
 import { TabPanel } from '../Tabs'
 import { Toast, type ToastMessage } from '../Toast'
 import { ruleChange } from '../useItemActions'
+import { RepoCardView } from './RepoCard'
 import { openPullWith, SecurityCardView } from './SecurityCard'
 import { SecurityGuideDialog } from './SecurityGuide'
 import { FixChecksContext, RepoTriage, type SecurityActions } from './SecurityRow'
@@ -100,34 +104,41 @@ const highlightMs = 4000
 // comes near: enough to fill a tall window twice, few enough to draw at once.
 const pageSize = 40
 
+// cardsIn are a section's cards in lens: its cards by fix, or its repositories' cards.
+function cardsIn(section: SecuritySection, lens: SecurityLens): readonly { key: string }[] {
+  return lens === 'repo' ? section.repos : section.cards
+}
+
 // indexOfCard is where in sections, counted across them in order, the first card of key
-// is, or -1 when none is.
-function indexOfCard(sections: readonly SecuritySection[], key: string): number {
+// in lens is, or -1 when none is.
+function indexOfCard(sections: readonly SecuritySection[], key: string, lens: SecurityLens): number {
   let at = 0
 
   for (const section of sections) {
-    const i = section.cards.findIndex((c) => c.key === key)
+    const cards = cardsIn(section, lens)
+    const i = cards.findIndex((c) => c.key === key)
 
     if (i >= 0) {
       return at + i
     }
 
-    at += section.cards.length
+    at += cards.length
   }
 
   return -1
 }
 
 // Drawn is a section as the list draws it: the section, whose heading counts and sets
-// aside all of it, and the cards of it drawn.
+// aside all of it, and the cards of it drawn, by fix or the repositories', by the lens.
 interface Drawn {
   section: SecuritySection
   cards: readonly SecurityCard[]
+  repos: readonly SecurityRepoCard[]
 }
 
-// upTo are sections as the list draws the first count of their cards: each whole, but the
-// last, which is cut at count, and none after it.
-function upTo(sections: readonly SecuritySection[], count: number): Drawn[] {
+// upTo are sections as the list draws the first count of their cards in lens: each whole,
+// but the last, which is cut at count, and none after it.
+function upTo(sections: readonly SecuritySection[], count: number, lens: SecurityLens): Drawn[] {
   const out: Drawn[] = []
   let left = count
 
@@ -136,10 +147,16 @@ function upTo(sections: readonly SecuritySection[], count: number): Drawn[] {
       break
     }
 
-    const cards = section.cards.length <= left ? section.cards : section.cards.slice(0, left)
+    const all = cardsIn(section, lens)
+    const n = Math.min(all.length, left)
+    const cut = <T,>(list: readonly T[]) => (list.length <= n ? list : list.slice(0, n))
 
-    out.push({ section, cards })
-    left -= cards.length
+    out.push(
+      lens === 'repo'
+        ? { section, cards: [], repos: cut(section.repos) }
+        : { section, cards: cut(section.cards), repos: [] },
+    )
+    left -= n
   }
 
   return out
@@ -417,9 +434,11 @@ function emptyWords(tab: SecurityTab, security: SecurityState, view: View): stri
 // setAsideLine says what the user set aside on this Mac, "1 snoozed, 10 dismissed on this
 // Mac.", or "" for nothing.
 function setAsideLine(view: View): string {
+  const snoozed = listCount(view, 'snoozed')
+  const dismissed = listCount(view, 'dismissed')
   const parts = [
-    view.snoozed.length > 0 ? `${formatCount(view.snoozed.length)} snoozed` : '',
-    view.dismissed.length > 0 ? `${formatCount(view.dismissed.length)} dismissed` : '',
+    snoozed > 0 ? `${formatCount(snoozed)} snoozed` : '',
+    dismissed > 0 ? `${formatCount(dismissed)} dismissed` : '',
   ].filter((p) => p !== '')
 
   return parts.length === 0 ? '' : `${parts.join(', ')} on this Mac.`
@@ -432,6 +451,13 @@ function snoozedUntil(view: View, targets: readonly SecurityTarget[]): string {
 
   if (first === undefined) {
     return ''
+  }
+
+  // A repository's card in its lens says its own snooze.
+  const repo = repoCardsOf(view.shown.snoozed).find((r) => first.of === 'repo' && r.repoKey === first.key)
+
+  if (repo !== undefined && repo.snoozedUntil !== '') {
+    return repo.snoozedUntil
   }
 
   for (const card of [...view.snoozed, ...view.open]) {
@@ -464,20 +490,26 @@ function snoozedUntil(view: View, targets: readonly SecurityTarget[]): string {
 function SectionHeading({
   section,
   tab,
+  lens,
   actions,
 }: {
   section: SecuritySection
   tab: SecurityTab
+  lens: SecurityLens
   actions: SecurityActions
 }) {
   const whole = section.repo !== '' && (tab !== 'open' || section.cards.some((c) => c.alerts > 0))
+  const count =
+    lens === 'repo'
+      ? counted(section.repos.length, 'repository', 'repositories')
+      : counted(section.cards.length, 'card', 'cards')
 
   return (
     <div className="sticky top-0 z-30 flex min-h-8 items-center gap-2 border-b border-border bg-surface px-4 text-xs text-muted">
       <h3 className="min-w-0 flex-1 truncate py-1.5">
         <span className="font-semibold text-text">{section.heading}</span>
         {section.pinned && <span className="ml-1.5">· pinned</span>}
-        <span className="ml-1.5">· {counted(section.cards.length, 'card', 'cards')}</span>
+        <span className="ml-1.5">· {count}</span>
       </h3>
       {whole && (
         <RepoTriage repoKey={section.repo} repo={section.heading} tab={tab} aside={section} actions={actions} />
@@ -773,7 +805,13 @@ export default function SecurityView({
     onRestore: (targets, name, snoozed) => {
       latest.current.triage.restore(targets, name, snoozed)
     },
-    repoAlerts: (key) => alertsOnRepo(latest.current.view?.open ?? [], key),
+    repoAlerts: (key) => {
+      const shown = latest.current.view
+
+      return shown?.lens === 'repo'
+        ? (repoCardsOf(shown.shown.open).find((r) => r.repoKey === key)?.alerts ?? 0)
+        : alertsOnRepo(shown?.open ?? [], key)
+    },
     onRefresh: (card) => refreshCard(latest.current, card),
     onOpenPull: (pull) => {
       openPullWith(latest.current.onShowItem)(pull)
@@ -789,7 +827,8 @@ export default function SecurityView({
       latest.current.onRepoRuleSettings?.()
     },
   }))
-  const [orderError, setOrderError] = useState('')
+  // headError is why the last change of order or lens wasn't kept.
+  const [headError, setHeadError] = useState('')
   const [checking, setChecking] = useState(false)
   const [checkError, setCheckError] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
@@ -800,9 +839,9 @@ export default function SecurityView({
   // highlighted is the card a click elsewhere asked for, which App opened the list of,
   // marked until its mark fades.
   const highlighted = request !== null && request.seq !== faded ? request.key : ''
-  // shownList names the list as the tab shows it, by its tab, its order, and the filter, a
-  // change of which draws it from its first cards again.
-  const shownList = `${tab}\n${security.view?.order ?? ''}\n${query}`
+  // shownList names the list as the tab shows it, by its tab, its lens, its order, and the
+  // filter, a change of which draws it from its first cards again.
+  const shownList = `${tab}\n${security.view?.lens ?? ''}\n${security.view?.order ?? ''}\n${query}`
   // limit is how many of the list's cards the tab draws (count), for the list it was set
   // for (shownList), and the last card asked for that it drew (seq): a list of hundreds draws
   // its first cards at once and more as its end comes near (LoadMore), rather than every
@@ -865,16 +904,25 @@ export default function SecurityView({
     })
   }
 
-  const choose = (order: SecuritySortOrder) => {
-    setOrderError('')
-    void attempt(setSecuritySortOrder(order)).then((result) => {
+  // keep has Go keep an order or a lens across launches, and shows the view it answers in
+  // it, or says why it couldn't.
+  const keep = (call: Promise<View>) => {
+    setHeadError('')
+    void attempt(call).then((result) => {
       if (result.ok) {
         security.setView(result.data)
       } else {
-        setOrderError(result.error)
+        setHeadError(result.error)
       }
     })
   }
+  const choose = (order: SecuritySortOrder) => {
+    keep(setSecuritySortOrder(order))
+  }
+  const chooseLens = (lens: SecurityLens) => {
+    keep(setSecurityLens(lens))
+  }
+  const lens = view.lens
 
   // The cards' actions: the functions made once (tabActions), and what rarely changes,
   // so the actions, and so each card's props, change only with it. The React Compiler keeps
@@ -901,13 +949,13 @@ export default function SecurityView({
   // open and the view still holds the card.
   const fixed = fixing === null ? null : fixCard(view, fixing.key)
 
-  // Each list as the filter leaves it, every list's counted as the inbox's tabs count theirs
-  // while it filters.
+  // Each list as the filter leaves it, every list's counted in the lens shown, as the
+  // inbox's tabs count theirs while it filters.
   const lists = securityTabs.map((t) => {
     const all = sectionsOf(view, t.id)
-    const filtered = filterSecurity(all, query, narrowPackage)
+    const filtered = lens === 'repo' ? null : filterSecurity(all, query, narrowPackage)
 
-    return { tab: t, n: listOf(view, t.id).length, sections: filtered?.sections ?? all, filtered }
+    return { tab: t, n: listCount(view, t.id), sections: filtered?.sections ?? all, filtered }
   })
   const shown = lists.find((l) => l.tab.id === tab) ?? lists[0]
   const filtering = shown?.filtered != null
@@ -915,8 +963,8 @@ export default function SecurityView({
   // total is how many cards the list holds, of which drawn are the first drawing, the card
   // asked for among them: the list drawn for another tab, order, or filter starts again from
   // its first pageSize.
-  const total = sections.reduce((n, s) => n + s.cards.length, 0)
-  const at = request === null || request.seq === limit.seq ? -1 : indexOfCard(sections, request.key)
+  const total = sections.reduce((n, s) => n + cardsIn(s, lens).length, 0)
+  const at = request === null || request.seq === limit.seq ? -1 : indexOfCard(sections, request.key, lens)
   let drawing = limit.list === shownList ? limit.count : pageSize
 
   if (limit.list !== shownList || at >= 0) {
@@ -924,7 +972,7 @@ export default function SecurityView({
     setLimit({ list: shownList, count: drawing, seq: at >= 0 && request !== null ? request.seq : limit.seq })
   }
 
-  const drawn = upTo(sections, drawing)
+  const drawn = upTo(sections, drawing, lens)
   const more = () => {
     startTransition(() => {
       setLimit((was) => ({ ...was, count: was.count + pageSize }))
@@ -974,15 +1022,47 @@ export default function SecurityView({
         </NoMatches>
       )}
       <section aria-label="Security alerts" hidden={filtering && matches === 0} className={listFrameClass}>
-        <ListHeader<SecurityTab> baseId={id} title={listTitle} tabs={tabs} value={tab} onChange={onTab}>
+        <ListHeader<SecurityTab>
+          baseId={id}
+          title={listTitle}
+          tabs={tabs}
+          value={tab}
+          onChange={onTab}
+          lead={
+            <span data-lens className="mr-1.5 inline-flex shrink-0">
+              <Segmented<SecurityLens>
+                label="Show alerts by"
+                size="sm"
+                value={lens}
+                onChange={chooseLens}
+                options={lensChoices.map((c) => ({
+                  value: c.value,
+                  label: '',
+                  title: c.title,
+                  // A narrow header shows each lens's icon alone, its name still read out.
+                  icon: (
+                    <>
+                      {c.value === 'repo' ? (
+                        <FolderIcon className="size-3.5 shrink-0" />
+                      ) : (
+                        <BoxIcon className="size-3.5 shrink-0" />
+                      )}
+                      <span className="@max-2xl:sr-only">{c.label}</span>
+                    </>
+                  ),
+                }))}
+              />
+            </span>
+          }
+        >
           <SortControl<SecuritySortOrder>
             title={listTitle}
             sort={view.order}
-            options={sortChoices}
+            options={sortChoicesOf(lens)}
             onSortChange={choose}
           />
         </ListHeader>
-        {orderError !== '' && <ErrorText error={orderError} className="px-4 pt-2" />}
+        {headError !== '' && <ErrorText error={headError} className="px-4 pt-2" />}
         <TabPanel baseId={id} value={tab}>
           {/* Fix checks stays off sample alerts, since their repositories are samples. */}
           <FixChecksContext value={view.samples ? undefined : fixChecks}>
@@ -996,14 +1076,16 @@ export default function SecurityView({
               ) : (
                 <>
                   <div>
-                    {drawn.map(({ section, cards }, i) => (
+                    {drawn.map(({ section, cards, repos }, i) => (
                       <section
                         key={`${section.heading}-${String(i)}`}
                         aria-label={section.heading === '' ? (i === 0 ? 'Alerts' : 'More alerts') : section.heading}
                         className="border-b border-border last:border-b-0"
                       >
                         {/* A heading counts and sets aside its whole section, drawn or not. */}
-                        {section.heading !== '' && <SectionHeading section={section} tab={tab} actions={actions} />}
+                        {section.heading !== '' && (
+                          <SectionHeading section={section} tab={tab} lens={lens} actions={actions} />
+                        )}
                         <ul className="@container">
                           {cards.map((card) => (
                             <SecurityCardView
@@ -1015,6 +1097,16 @@ export default function SecurityView({
                               highlighted={card.key === highlighted}
                               heading={section.heading}
                               sessions={cardSessionsById(card, known)}
+                            />
+                          ))}
+                          {repos.map((card) => (
+                            <RepoCardView
+                              key={card.key}
+                              card={card}
+                              tab={tab}
+                              actions={actions}
+                              highlighted={card.key === highlighted}
+                              heading={section.heading}
                             />
                           ))}
                         </ul>
@@ -1039,7 +1131,7 @@ export default function SecurityView({
                     {shown?.filtered != null && (
                       <FilterHides
                         hidden={shown.n - shown.filtered.matches}
-                        noun={['card', 'cards']}
+                        noun={lens === 'repo' ? ['repository', 'repositories'] : ['card', 'cards']}
                         query={query}
                         onClear={onClearQuery}
                       />

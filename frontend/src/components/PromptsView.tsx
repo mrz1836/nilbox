@@ -10,7 +10,6 @@ import { kindPlural, promptApplies, routinePlaces, usageCount, usagePlaces } fro
 import { replyDefaultsText, replySlotPlaces, replySlots } from '../lib/replies'
 import { useMutation } from '../lib/useMutation'
 import { useDebouncedQuery, useQuery } from '../lib/useQuery'
-import { securityCardsByFix } from '../lib/useSecurity'
 import {
   checkPrompt,
   createPrompt,
@@ -18,6 +17,7 @@ import {
   duplicatePrompt,
   exportPrompts,
   resetPrompt,
+  securityCards,
   setDefaultPrompt,
   setReplyDefault,
   updatePrompt,
@@ -309,9 +309,10 @@ export function PromptsView({
       : (applicableItems[0]?.id ?? 0)
 
   // A prompt for security alerts previews with an open alert it covers, read from the
-  // Security tab while it is on, or a sample one.
+  // Security tab's cards by fix while it is on and shows them, or a sample one: the
+  // repository lens's cards name no alert, and reading never changes the lens the tab shows.
   const forAlerts = !replyMode && draft.appliesTo === 'alert'
-  const security = useQuery(() => securityCardsByFix(), [], { enabled: forAlerts && securityOn })
+  const security = useQuery(() => securityCards(), [], { enabled: forAlerts && securityOn })
   const applicableAlerts = forAlerts && securityOn ? alertChoices(security.data ?? null, draft.alertKinds) : []
   const previewAlert =
     pickedAlert !== null && (pickedAlert === '' || applicableAlerts.some((a) => a.key === pickedAlert))

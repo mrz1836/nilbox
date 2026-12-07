@@ -59,7 +59,7 @@ import {
 import type { ReleaseRequest } from './lib/release'
 import { findCard, findCardByURL, listOf, sectionsOf, type SecurityTab } from './lib/security'
 import { filterSecurity, securitySpec, securitySuggestions } from './lib/securityFilter'
-import { securityCardsByFix, useSecurity, useSecurityChips } from './lib/useSecurity'
+import { useSecurity, useSecurityChips } from './lib/useSecurity'
 import { useFixes } from './lib/useFixes'
 import type { RunRequest } from './lib/scriptRuns'
 import { foundToolsText, scriptsBadge, showsScripts } from './lib/scriptsTab'
@@ -106,7 +106,9 @@ import {
   getSettings,
   lastWorktreeSweep,
   openExternal,
+  securityCards,
   setNotificationsTab,
+  setSecurityLens,
   setIgnoredWorkflows,
   setProjectsTipDismissed,
   setReviewTab,
@@ -880,7 +882,7 @@ export function App() {
       return
     }
 
-    void attempt(securityCardsByFix()).then((read) => {
+    void attempt(securityCards()).then((read) => {
       if (read.ok && read.data.enabled) {
         security.setView(read.data)
         showSecurityCard(read.data, key, url)
@@ -891,9 +893,25 @@ export function App() {
   }
 
   // showSecurityCard opens the Security tab at the card key or url names in shown, its
-  // cards, or at the tab alone when neither names one, or shown couldn't be read.
-  const showSecurityCard = (shown: SecurityView | null, key: string, url: string) => {
+  // cards, or at the tab alone when neither names one, or shown couldn't be read. A card of
+  // the other lens (a repository's, repo:..., or one by fix, as every link elsewhere names)
+  // has Go keep that lens first (switched), and is found in the view it answers.
+  const showSecurityCard = (shown: SecurityView | null, key: string, url: string, switched = false) => {
     const named = key !== '' || url !== ''
+    const lens = key.startsWith('repo:') ? 'repo' : 'fix'
+
+    if (!switched && shown !== null && named && shown.lens !== lens) {
+      void attempt(setSecurityLens(lens)).then((read) => {
+        if (read.ok) {
+          security.setView(read.data)
+        }
+
+        showSecurityCard(read.ok ? read.data : null, key, url, true)
+      })
+
+      return
+    }
+
     const at =
       shown === null || !named ? null : ((key === '' ? null : findCard(shown, key)) ?? findCardByURL(shown, url))
 

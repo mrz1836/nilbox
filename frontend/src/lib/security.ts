@@ -946,12 +946,13 @@ export interface CardAt {
 // (dependabot:GHSA-...), as a banner recorded then still names one.
 const advisoryKey = 'dependabot:GHSA-'
 
-// findCard finds the card with key in view, the open list first; for a Dependabot card's key
-// from before a card was a package, one advisory's (dependabot:GHSA-...), the card of the
-// package that holds that advisory now, so a banner delivered then still opens it.
+// findCard finds the card with key in view, the open list first, a card by fix or a
+// repository's (repo:...); for a Dependabot card's key from before a card was a package, one
+// advisory's (dependabot:GHSA-...), the card of the package that holds that advisory now, so
+// a banner delivered then still opens it.
 export function findCard(view: SecurityView, key: string): CardAt | null {
   for (const { id } of securityTabs) {
-    if (view[id].some((c) => c.key === key)) {
+    if (view[id].some((c) => c.key === key) || view.shown[id].some((s) => s.repos.some((r) => r.key === key))) {
       return { tab: id, key }
     }
   }
