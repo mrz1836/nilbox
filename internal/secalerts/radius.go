@@ -1354,14 +1354,15 @@ func (p placing) withoutReposSetAside(radii map[string]cardRadius) map[string]ca
 }
 
 // resolveRadiusFixes resolves, at now, the fixes launched for rows the clones alone raised
-// (a Dependabot fix whose repository has no alert of its advisory stored) once nothing is
-// left of them to follow: no alert of their advisory is open on a repository the sweep reads
-// (alerts), or read, the clones' Go requirements, finds their repository's clones, each
-// read whole, requiring the package at no version the advisory covers. No banner tells it.
+// (a Dependabot fix whose repository has no alert of its advisory stored, and a batch that
+// claims such rows alone) once nothing is left of them to follow: no alert of their
+// advisory is open on a repository the sweep reads (alerts), or read, the clones' Go
+// requirements, finds their repository's clones, each read whole, requiring the package at
+// no version the advisory covers. No banner tells it.
 func (s *Service) resolveRadiusFixes(ctx context.Context, alerts []shownAlert, read *GoClones, now time.Time) error {
-	fixes, err := s.q.ListUnresolvedFixes(ctx)
+	fixes, err := unresolvedFixes(ctx, s.q)
 	if err != nil {
-		return fmt.Errorf("read the fixes launched: %w", err)
+		return err
 	}
 
 	keys, err := s.q.ListAlertKeys(ctx)
@@ -1394,28 +1395,60 @@ func (s *Service) resolveRadiusFixes(ctx context.Context, alerts []shownAlert, r
 
 // radiusFixesDone are the ids of the fixes among fixes, not resolved, launched for rows the
 // clones alone raised, with nothing left to follow: their repository has no alert of their
-// advisory stored (keys), and either their advisory's alerts, stored on other repositories,
-// are open on none the sweep reads (alerts), or their repository's clones are clean of it
-// (radii). A fix whose advisory no alert stored names, as one only a read GitHub answered
-// in part knows of, waits.
+// advisory stored (keys), and that advisory is done with there (radiusDone); and of the
+// batches claiming such rows alone (cloneBatchDone). A fix whose advisory no alert stored
+// names, as one only a read GitHub answered in part knows of, waits.
 func radiusFixesDone(
-	fixes []queries.SecurityFix, keys []queries.ListAlertKeysRow, alerts []shownAlert, radii map[string]cardRadius,
+	fixes []fixRow, keys []queries.ListAlertKeysRow, alerts []shownAlert, radii map[string]cardRadius,
 ) []int64 {
 	stored, known, open := advisoriesStored(keys, alerts)
+	done := func(ghsa, repoKey string) bool { return radiusDone(ghsa, repoKey, known, open, radii) }
 
 	var out []int64
 
-	for _, f := range fixes {
-		fix := decodeFix(f)
-		if fix.kind != KindDependabot || stored[fix.repo.Key()+"\x00"+fix.group] {
-			continue
-		}
-
-		c, followed := radii[fix.group]
-		if known[fix.group] && !open[fix.group] || followed && c.clean[fix.repo.Key()] {
+	for _, fix := range fixes {
+		switch {
+		case fix.batch:
+			if cloneBatchDone(fix, done) {
+				out = append(out, fix.id)
+			}
+		case fix.kind != KindDependabot || stored[fix.key()+"\x00"+fix.group]:
+		case done(fix.group, fix.key()):
 			out = append(out, fix.id)
 		}
 	}
 
 	return out
+}
+
+// radiusDone reports that nothing is left to follow of the advisory ghsa's row the clones
+// alone raise on the repository keyed repoKey: the advisory's alerts, stored on other
+// repositories (known), are open on none the sweep reads (open), or the repository's clones,
+// read whole, are clean of it (radii).
+func radiusDone(ghsa, repoKey string, known, open map[string]bool, radii map[string]cardRadius) bool {
+	c, followed := radii[ghsa]
+
+	return known[ghsa] && !open[ghsa] || followed && c.clean[repoKey]
+}
+
+// cloneBatchDone reports that fix, a batch, claims rows the clones alone raise and no alert,
+// unreleased, and that each of those rows is done with (done, by its advisory and the
+// batch's repository): no read of GitHub's alerts resolves such a batch, its rows having no
+// alert to close. A batch claiming an alert is the reads' to resolve (batchDone).
+func cloneBatchDone(fix fixRow, done func(ghsa, repoKey string) bool) bool {
+	rows := 0
+
+	for _, claim := range fix.claims.list {
+		switch {
+		case claim.released:
+		case claim.number > 0:
+			return false
+		case !done(claim.advisory, fix.key()):
+			return false
+		default:
+			rows++
+		}
+	}
+
+	return rows > 0
 }

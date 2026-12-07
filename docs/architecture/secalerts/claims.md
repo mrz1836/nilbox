@@ -72,12 +72,17 @@ A complete read of a list resolves, beside the fixes of its kind's cards, each b
 repository claiming an alert of that kind once `batchDone` holds: each alert it still claims
 is stored and none is open, the stored alerts of its other kinds as their own reads left them
 (`storedKinds`, read once per kind in the read's transaction), at least one stored; or nothing
-is claimed in force at all, every claim released. A unit of rows the clones raise has no
-alert to close, so a batch claiming only those waits for its pull request, closed unmerged a
-day (`FixClosedFor`). The sweep reads a batch's kinds from its claims (`loadFixes`), asks
-about its branch once (`fixBranches` keeps each branch once), and relates its pull request to
-the cards of what it claims (`cardsByGroup.ofBatch`: an open alert's card, a unit of clone
-rows' package card, `unitCard`).
+is claimed at all, every claim released. A row the clones alone raise has no alert to close,
+so a batch that claims such rows and no alert is resolved as a fix of one such row is, after
+the clones' read (`cloneBatchDone`, `radiusDone`): once, for each advisory it claims, the
+advisory's alerts are open on no repository the sweep reads, or the batch's repository's
+clones, read whole, are clean of it. A batch claiming an alert as well is the reads' to
+resolve, its rows of the clones caught up by the same change.
+
+The sweep reads a batch's kinds from its claims (`loadFixes`), asks about its branch once
+(`fixBranches` keeps each branch once), and relates its pull request to the cards of what it
+claims (`cardsByGroup.ofBatch`: an open alert's card, a clone row's package card,
+`unitCard`).
 
 ## What a launch reads
 

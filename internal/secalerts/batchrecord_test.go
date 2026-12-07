@@ -252,6 +252,57 @@ func TestABatchOfTheRowsTheClonesRaiseClaimsTheirUnit(t *testing.T) {
 	assert.NotEqual(t, RowFixing, indirect.Units[0].State, "another repository's rows are its own")
 }
 
+func TestABatchOfTheRowsTheClonesRaiseIsResolvedOnceItsClonesAreClean(t *testing.T) {
+	t.Parallel()
+
+	r, rr := newRadiusRig(t)
+
+	b, err := PlanBatch(t.Context(), r.svc, rr.quiet.String(), []string{planOf(t, r, rr.quiet).Units[0].Key})
+	require.NoError(t, err)
+
+	launched := r.launchedBatch(b)
+	require.NoError(t, RecordFix(t.Context(), r.svc, launched))
+
+	resolved := func() bool {
+		return testutil.Column[int](t, r.svc.db, `SELECT closed_at IS NOT NULL FROM security_fixes`)[0] == 1
+	}
+
+	// Its pull request merged: the clone hasn't fetched it yet, so the row is still raised.
+	r.gh.setGQL(rr.quiet, withFixPulls(listedRepo(false), fixPullAnswer(41, "MERGED", "2026-11-28T09:30:00Z")))
+	r.sweep(t)
+	assert.False(t, resolved(), "the clone still requires a version the advisory covers")
+
+	// The clone fetched: it requires the fixed version, so nothing is left to follow.
+	r.manifests.set(r.clock.Now(), goClone(rr.alerted, requires(netModule, "v0.30.0")),
+		goClone(rr.quiet, requires(netModule, "v0.31.0")))
+	r.sweep(t)
+	assert.True(t, resolved(), "resolved as a fix of one such row is")
+
+	r.sweep(t)
+
+	queries, _ := r.gh.sent()
+	assert.NotContains(t, queries[len(queries)-1], launched.Branch, "a resolved batch's branch isn't asked about")
+}
+
+func TestABatchOfTheRowsTheClonesRaiseIsResolvedOnceItsAdvisoryIsGone(t *testing.T) {
+	t.Parallel()
+
+	r, rr := newRadiusRig(t)
+
+	b, err := PlanBatch(t.Context(), r.svc, rr.quiet.String(), []string{planOf(t, r, rr.quiet).Units[0].Key})
+	require.NoError(t, err)
+	require.NoError(t, RecordFix(t.Context(), r.svc, r.launchedBatch(b)))
+
+	r.sweep(t)
+	assert.Equal(t, []int{0}, testutil.Column[int](t, r.svc.db, `SELECT closed_at IS NOT NULL FROM security_fixes`),
+		"still vulnerable, still followed")
+
+	r.gh.setGQL(rr.alerted, listedRepo(true))
+	r.sweep(t)
+	assert.Equal(t, []int{1}, testutil.Column[int](t, r.svc.db, `SELECT closed_at IS NOT NULL FROM security_fixes`),
+		"the advisory open nowhere, nothing is left to follow")
+}
+
 func TestRecordFixRefusesABatchItCantRecord(t *testing.T) {
 	t.Parallel()
 

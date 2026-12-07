@@ -140,9 +140,9 @@ func unitCard(key string) string {
 
 // batchDone reports whether fix, a batch on stored's repository, is done with, by its stored
 // alerts of each kind: each alert it still claims stored and none of them open, at least one
-// of them stored; or nothing claimed in force at all, every claim released. A unit of rows
-// the clones alone raise has no alert to close, so a batch claiming nothing else waits for
-// its pull request.
+// of them stored; or nothing claimed at all, every claim released. A row the clones alone
+// raise has no alert to close, so a batch claiming nothing else is the clones' read's to
+// resolve (cloneBatchDone).
 func batchDone(ctx context.Context, fix fixRow, stored *storedKinds) (bool, error) {
 	var found, waiting bool
 
