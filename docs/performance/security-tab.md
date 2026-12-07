@@ -66,7 +66,8 @@ build from source on a 300-item inbox and a fleet of sample alerts (`magex app:f
 alerts=500`, or `alerts=2000`). Three measurements, each kept in the repository:
 
 - **What the app builds.** Benchmarks in `internal/devtools` (`bench_test.go`) over the sample
-  fleet at 500 and 2,000 alerts: a read of the cards (`BenchmarkSecurityCards`), of the status
+  fleet at 500, 2,000, and 10,000 alerts, in each view ([two views at
+  scale](#two-views-at-scale)): a read of the cards (`BenchmarkSecurityCards`), of the status
   (`Status`), and of the inbox's chips (`Related`); the whole burst one `security:updated`
   causes (`Update`: the sweep's tally, the window's cards and status, the menu bar's cards, and
   the chips); and a change that builds the view afresh (`Rebuild`, the order flipped each
@@ -185,6 +186,98 @@ magex measure:render data=<the sandbox's folder>
 go test ./internal/devtools/ -run '^$' -bench 'Benchmark(Security|SampleInbox)' -benchmem -count 10
 pnpm -C frontend test:renders
 ```
+
+## Two views at scale
+
+The tab shows its alerts by repository, its own view to start with, or by fix, a Dependabot
+card a package's bump ([Security alerts](../guide/security-alerts.md)). Go builds only the view
+shown, and keeps the last one of each.
+
+**What the app builds.** The benchmarks above run in each view now (`lens=repo`, `lens=fix`),
+and at 10,000 alerts too, the most the samples hold. Against the build before the two views
+(cards by fix alone, Dependabot's by advisory), each build's runs alternating with the other's,
+medians of 6, on the M1 Max, 2026-12-07, beside other work, so a few percent either way is noise.
+Both ran on the samples as they were before acme-org/example-api joined the curated set (16
+curated alerts and the fleet the rest; with it the curated set holds 128, and the fleet as many
+fewer). Each cell is before → by repository · by fix:
+
+| Benchmark | 500 alerts | 2,000 alerts | 10,000 alerts |
+|---|---|---|---|
+| A read of the cards | 2.83 → 2.98 · 2.97 ms | 10.6 → 11.4 · 11.1 ms | 58.7 → 63.5 · 63.2 ms |
+| The view as JSON | 2.07 → 0.60 · 2.09 MB | 12.3 → 2.45 · 8.33 MB | 163.6 → 13.0 · 44.7 MB |
+| A change that builds the view afresh | 9.8 → 10.8 · 10.9 ms | 51.7 → 51.0 · 50.8 ms | 649 → 587 · 581 ms |
+| Its allocations | 6.5 → 8.1 · 7.4 MB | 36.6 → 44.2 · 41.0 MB | 524 → 609 · 575 MB |
+| One `security:updated`, every read | 15.7 → 16.4 · 16.2 ms | 58.9 → 62.8 · 61.4 ms | 407 → 433 · 422 ms |
+| A read of the status | 4.2 → 4.4 · 6.2 ms | 15.5 → 18.2 · 16.2 ms | 84.7 → 96.9 · 87.4 ms |
+| A read of the inbox's chips, in neither view | 2.9 → 3.1 ms | 11.0 → 12.9 ms | 80.3 → 92.8 ms |
+
+A read and a whole update cost what they did, within the noise: a read takes the view built at
+the last change. A change builds it no slower, and a tenth faster at 10,000, where a package's
+card stands for what were many advisories' cards, though it now groups every repository's alerts
+into fixes and sums up where they stand (the posture), which the allocations pay for. The view
+the window decodes is smaller in both: by repository a card carries its fixes summed up, never
+their alerts (a fifth of the bytes at 2,000, a twelfth at 10,000), and by fix a package's card
+gathers its advisories (two thirds, and a quarter).
+
+**What the window renders.** The render profile (`App.security.renders.test.tsx`, through the
+compiler, in jsdom, 2026-12-07: 500 cards by fix on 781 rows, 80 repositories) holds the new
+steps as tightly as the others. Turning the list to the repositories mounts their first 40
+cards and renders no card by fix as they leave (2 commits, 47 ms); unfolding the biggest
+repository drawn renders that card alone (1 commit, 4 ms), as do a read that changed one
+repository (5 ms) and a batch's session ticking a fix (5 ms); entering select mode renders no
+card (0 ms), and ticking a card's box that card (1 ms). The steps by fix render what they did:
+opening the tab mounts its first 40 cards (125 ms), a read that changed one card renders it
+alone (16 ms), and one that changed nothing renders none (3 ms). The tab's own work on 2,000
+cards by fix (12.8 MB of JSON): parsing 38.5 ms, sharing with the view before 36.2, the filter
+3.4 in either view, ticking every repository 1.2, and counting them 0.3.
+
+**What you feel.** `measure:render` hasn't timed the two views end to end: the screen stayed
+locked while these numbers were taken, and a locked screen's window draws no frames to time. While
+the views were being built, on a sandbox of 2,000 alerts, before the posture strip, the Fix
+dialogs, following, and select mode were done, it measured the first open at 367 ms (387 before),
+unfolding the biggest repository at 149 ms (the biggest card by fix took 2,235), the scroll to the
+end at 3.9 s (102 s: a repository's card holds far fewer elements than the cards by fix it
+stands for), the change of view at about 340 ms, and Check now at 2,066 ms (1,065; [below](#check-now)).
+Those are a guide, not a record, until it is run again: `magex app:fresh alerts=2000`, then,
+with the window in front and uncovered, `magex measure:render data=<the sandbox's folder>
+view=security runs=3`.
+
+## Check now
+
+At 2,000 sample alerts the window timed Check now at 2,066 ms while the views were being built,
+against 1,065 before. Where it goes, from the page through the inspector (`fetch` and the
+runtime's events wrapped to time each call and each event, with the window hidden, as the
+screen was locked), 2026-12-07:
+
+- **Go's own work didn't grow.** `CheckNow` over the same samples, in a benchmark run apart from
+  the suite, the two builds alternating: 535 ms before and 570 now with the clock held, 588 and
+  588 with it moving a minute between checks.
+- **In the app, the sweep takes the disk's time.** The sweep, from the click to its
+  `security:updated`, took 2.8 s of a 3.4 s Check now: listing the repositories 0.3 s,
+  Dependabot's answers 0.7, the scanning lists 1.3, and the rest 0.55. Five of six samples of the
+  app's goroutines during one sweep waited in SQLite's commit, syncing its write-ahead log: a
+  sweep writes each repository's Dependabot answer and each list it reads in a transaction of
+  its own, about 1,600 at 2,000 alerts, each synced. So its time follows the disk's load:
+  minutes apart, with another copy of the app on the same disk, the build before the two views
+  took 0.64 s and then 8.0 s for the same sweep, and this one 0.64 to 0.85 s on a quiet disk and
+  11 to 13 s on a busy one. The 2,066 was taken while other builds and test runs shared the
+  machine.
+- **The window's part was two reads it didn't need,** 350 to 400 ms from the call's answer to the
+  button's idle: a status read queued behind the four the sweep's end sets off (the view's
+  version, the status, the related pull requests, the menu bar's cards), about 200 ms; and a whole
+  read of the view, though the sweep's own update had just found it unchanged: 2.45 MB by
+  repository at 2,000 alerts (8.33 MB by fix; 13 and 45 MB at 10,000), parsed in 19 to 34 ms,
+  then shared with the view held. Check now now shows the status its call answers at once, and
+  reads the cards again only if their version changed (`useSecurity`'s `reload`), 42 bytes when
+  nothing did: on a quiet disk every read after the answer was done 25 ms after it, with no view
+  sent.
+
+What would cut the rest is the sweep's writes: fewer transactions (one for each Dependabot query
+of 50 repositories, say, rather than one for each repository), or SQLite syncing the log at its
+checkpoints alone (`synchronous=NORMAL`, which keeps a write-ahead log consistent and can lose
+only the last transactions to a power cut). Either changes how the app writes, beyond the tab,
+and is left for later. The window's own time can't be told apart from a hidden page's: once the
+screen is unlocked, `measure:render`'s `check_ms` says it.
 
 ## Select mode
 
