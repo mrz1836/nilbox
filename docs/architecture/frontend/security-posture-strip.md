@@ -25,9 +25,10 @@ tab, the tiles over the other two in a narrower one, and one under another in a 
   example-api"); and how many repositories and cards by fix hold them.
 - **Last 30 days:** `TrendLine.tsx`, below.
 
-The strip is a chunk of its own: `SecurityView` imports it lazily and starts loading it as
-its own code loads, so it is in by the time the tab has read its cards, and the inbox's first
-paint never carries it.
+The strip is a chunk of its own, which `SecurityView` starts loading as its own code loads,
+so the inbox's first paint never carries it. `StripSlot` draws it once its code is in and
+nothing before, never through `React.lazy`, whose first render suspends even with the code in:
+a render thrown away for it would draw the tab's cards again, as the render profile counts.
 
 ## What it counts
 

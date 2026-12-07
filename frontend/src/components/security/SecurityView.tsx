@@ -83,7 +83,7 @@ import { RelativeTime } from '../RelativeTime'
 import { TabPanel } from '../Tabs'
 import { Toast, type ToastMessage } from '../Toast'
 import { ruleChange } from '../useItemActions'
-import type { SetFilter } from './PostureStrip'
+import type { default as StripComponent, PostureStripProps, SetFilter } from './PostureStrip'
 import { RepoCardView } from './RepoCard'
 import { openPullWith, SecurityCardView } from './SecurityCard'
 import { SecurityGuideDialog } from './SecurityGuide'
@@ -167,12 +167,45 @@ function upTo(sections: readonly SecuritySection[], count: number, lens: Securit
 const FixDialog = lazy(() => import('./FixDialog'))
 
 // The posture strip is a chunk of its own, which starts loading with the tab's own code, so
-// it is in by the time the tab has read its cards, and the inbox's first paint never pays for
-// it.
-const loadStrip = () => import('./PostureStrip')
-const PostureStrip = lazy(loadStrip)
+// the inbox's first paint never pays for it. loadedStrip is its component once its code is
+// in.
+let loadedStrip: typeof StripComponent | null = null
+
+const loadStrip = () =>
+  import('./PostureStrip').then((m) => {
+    loadedStrip = m.default
+
+    return m.default
+  })
 
 void loadStrip()
+
+// StripSlot draws the strip once its code is in, and nothing until then. It never suspends,
+// as a lazy component's first render does even with its code in: a render thrown away for
+// it would draw the tab's cards again.
+function StripSlot(props: PostureStripProps) {
+  const [Strip, setStrip] = useState(() => loadedStrip)
+
+  useEffect(() => {
+    if (Strip !== null) {
+      return undefined
+    }
+
+    let live = true
+
+    void loadStrip().then((c) => {
+      if (live) {
+        setStrip(() => c)
+      }
+    })
+
+    return () => {
+      live = false
+    }
+  }, [Strip])
+
+  return Strip === null ? null : <Strip {...props} />
+}
 
 // Fixing is the card the Fix dialog is open on, by its key, the repository whose Fix…
 // opened it, listed first, and the prompt its ▾ chose, 0 for its kind's default.
@@ -1045,9 +1078,7 @@ export default function SecurityView({
       <Notices security={security} samples={view.samples} />
       {/* The strip shows while something is open, whatever the filter keeps of it. */}
       {onSetFilter !== undefined && view.posture.units > 0 && (
-        <Suspense fallback={null}>
-          <PostureStrip view={view} query={query} onSetFilter={onSetFilter} />
-        </Suspense>
+        <StripSlot view={view} query={query} onSetFilter={onSetFilter} />
       )}
       {filtering && matches === 0 && (
         <NoMatches query={query} onClear={onClearQuery}>
