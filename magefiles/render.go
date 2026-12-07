@@ -95,8 +95,11 @@ var renderProbe string
 // inspector, on the inbox and the Security tab: opening each, turning a list to another
 // tab and back, typing in the toolbar's filter and clearing it, scrolling to the end, and
 // the inbox's Refresh; on the Security tab also its first open after a reload, a change of
-// order and back, unfolding a card, and Check now. It leaves the window as it found it:
-// each step puts back the list, the order, the filter, and the card it changed. Each run
+// order and back, unfolding its biggest repository, a change of lens and back, unfolding a
+// card by fix, and Check now. Each of the Security tab's steps runs in the lens it shows,
+// but for the two that unfold, which show their own lens first. It leaves the window as it
+// found it: each step puts back the list, the order, the lens, the filter, and the card it
+// changed. Each run
 // reloads the page first, and the report prints each number's median over the runs, in
 // milliseconds (_ms) or as a count, to a tenth.
 //
@@ -133,7 +136,14 @@ var renderProbe string
 //	security.scroll_long_frames   the gaps over 50 ms
 //	security.cards_end            the cards mounted at the end, any rendered on the way included
 //	security.nodes_end            the page's elements then
-//	security.unfold_ms            unfolding every row of the card that has the most rows
+//	security.unfold_repo_ms       unfolding the repository that has the most fixes, by repository
+//	security.unfold_repo_fixes    the fixes it shows, each group's first
+//	security.unfold_all_ms        its Show all
+//	security.unfold_all_fixes     every fix it holds
+//	security.lens_ms              the alerts turning to the other lens, to its first cards painted
+//	security.lens_cards           the cards then drawn
+//	security.lens_back_ms         and back
+//	security.unfold_ms            unfolding every row of the card by fix that has the most rows
 //	security.unfold_rows          that card's rows
 //	security.check_ms             Check now, to the sweep's end
 //	security.check_p95_ms         the gaps' 95th percentile meanwhile
@@ -265,6 +275,11 @@ func renderSteps(view string) []renderStep {
 			{name: "security.sort", what: "the Security tab's order", metrics: []string{"sort_ms", "sort_back_ms"}},
 			{name: "security.filter", what: "the Security tab's filter", metrics: []string{"filter_ms", "filter_cards", "filter_clear_ms"}},
 			{name: "security.scroll", what: "the Security tab's scroll", metrics: append(scroll, "cards_end", "nodes_end")},
+			{
+				name: "security.unfold_repo", what: "the Security tab's biggest repository",
+				metrics: []string{"unfold_repo_ms", "unfold_repo_fixes", "unfold_all_ms", "unfold_all_fixes"},
+			},
+			{name: "security.lens", what: "the Security tab's lens", metrics: []string{"lens_ms", "lens_cards", "lens_back_ms"}},
 			{name: "security.unfold", what: "the Security tab's biggest card", metrics: []string{"unfold_ms", "unfold_rows"}},
 			{
 				name: "security.check", what: "the Security tab's Check now",

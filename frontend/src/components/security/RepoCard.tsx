@@ -400,6 +400,7 @@ function RepoUnits({
       {hidden > 0 && (
         <button
           type="button"
+          data-show-all
           onClick={onShowAll}
           className={`${inkLinkClass} mt-2 self-start rounded-sm text-xs font-semibold focus-visible:outline-2 focus-visible:outline-accent`}
         >
@@ -458,6 +459,7 @@ export const RepoCardView = memo(function RepoCardView({
   return (
     <li
       data-card={card.key}
+      data-fixes={card.units.length}
       data-highlighted={highlighted || undefined}
       aria-label={name}
       className={`${cardRowClass} scroll-mt-12`}

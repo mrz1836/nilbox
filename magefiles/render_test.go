@@ -340,6 +340,8 @@ func TestRenderKeysNameTheDocumentedMetrics(t *testing.T) {
 		"security.filter_ms", "security.filter_cards", "security.filter_clear_ms",
 		"security.scroll_ms", "security.scroll_frames", "security.scroll_p50_ms", "security.scroll_p95_ms",
 		"security.scroll_max_ms", "security.scroll_long_frames", "security.cards_end", "security.nodes_end",
+		"security.unfold_repo_ms", "security.unfold_repo_fixes", "security.unfold_all_ms", "security.unfold_all_fixes",
+		"security.lens_ms", "security.lens_cards", "security.lens_back_ms",
 		"security.unfold_ms", "security.unfold_rows",
 		"security.check_ms", "security.check_p95_ms", "security.check_max_ms", "security.check_long_frames",
 		"inbox.open_ms", "inbox.rows_open", "inbox.nodes_open",

@@ -463,6 +463,55 @@ async (params) => {
     return during(() => press(button(), idle), busy, what)
   }
 
+  // lensOf is the Security tab's lens of value (repo, fix), and lens the value shown.
+  const lensOf = (value) => $(`[role="radiogroup"][aria-label="Show alerts by"] input[value="${value}"]`, alerts())
+  const lens = () =>
+    $('[role="radiogroup"][aria-label="Show alerts by"] input:checked', alerts())?.value ??
+    fail('the Security tab shows no lens to change')
+
+  // drawnIn reports the alerts drawn as cards of the lens value alone, some of them: a
+  // repository's card is keyed repo:…, a card by fix any other way.
+  const drawnIn = (value) => {
+    const drawn = Array.from(alerts()?.querySelectorAll('li[data-card]') ?? [])
+
+    return drawn.length > 0 && drawn.every((c) => c.getAttribute('data-card').startsWith('repo:') === (value === 'repo'))
+  }
+
+  // inLens shows the alerts in the lens value, unless they show in it already, until its
+  // cards have painted, at the top of the page area.
+  const inLens = async (value) => {
+    if (lens() === value) {
+      return
+    }
+
+    press(lensOf(value), `The ${value} lens`)
+
+    if (!(await waitUntil(() => lensOf(value)?.checked === true && drawnIn(value), waitMs))) {
+      fail(`the alerts did not show in the ${value} lens`)
+    }
+
+    toTop()
+    await settle()
+  }
+
+  // biggestRepo is the Security tab's repository card with the most fixes, the first of
+  // those.
+  const biggestRepo = () => {
+    let most = null
+    let n = 0
+
+    for (const card of alerts()?.querySelectorAll('li[data-card^="repo:"]') ?? []) {
+      const fixes = Number(card.getAttribute('data-fixes'))
+
+      if (fixes > n) {
+        most = card
+        n = fixes
+      }
+    }
+
+    return most ?? fail('the Security tab shows no repository to unfold')
+  }
+
   // biggestCard is the Security tab's card with the most rows, the first of those.
   const biggestCard = () => {
     let most = null
@@ -668,10 +717,93 @@ async (params) => {
       }
     },
 
-    // security.unfold times the card with the most rows unfolding them all (its title's
-    // click), at the top of the page area, then folds it again.
+    // security.unfold_repo times the repository with the most fixes unfolding them (its
+    // name's click), each group's first fixes, where it is in the list as the scroll left it,
+    // then Show all, every one; then folds it again. It shows the repository lens first.
+    'security.unfold_repo': async () => {
+      await begin('Security', securityShown)
+      await inLens('repo')
+
+      const card = biggestRepo()
+      const title = $('button[data-card-title]', card) ?? fail('the biggest repository has no name to unfold it by')
+      const unfolded = () => $('[data-units]', card) !== null
+
+      card.scrollIntoView({ block: 'start' })
+      await settle()
+
+      try {
+        const ms = await timed(
+          () => press(title, 'The repository’s name'),
+          unfolded,
+          'the repository did not unfold its fixes',
+        )
+        const metrics = { unfold_repo_ms: ms, unfold_repo_fixes: count('li[data-unit]', card) }
+        const all = $('button[data-show-all]', card)
+
+        // A repository whose every fix shows at once has no Show all to time.
+        if (all === null) {
+          return { metrics }
+        }
+
+        await settle()
+
+        const allMs = await timed(
+          () => press(all, 'Show all'),
+          () => $('button[data-show-all]', card) === null,
+          'the repository did not show all its fixes',
+        )
+
+        return { metrics: { ...metrics, unfold_all_ms: allMs, unfold_all_fixes: count('li[data-unit]', card) } }
+      } finally {
+        if (unfolded()) {
+          title.click()
+          await waitUntil(() => !unfolded(), waitMs)
+        }
+
+        toTop()
+      }
+    },
+
+    // security.lens times the alerts turning to the other lens (fixes from repositories, or
+    // back), to the paint of its first cards, counting the cards then drawn, and back.
+    'security.lens': async () => {
+      await begin('Security', securityShown)
+
+      const was = lens()
+      const other = was === 'repo' ? 'fix' : 'repo'
+
+      try {
+        const to = await timed(
+          () => press(lensOf(other), `The ${other} lens`),
+          () => lensOf(other)?.checked === true && drawnIn(other),
+          `the alerts did not show in the ${other} lens`,
+        )
+        const drawn = cards()
+
+        toTop()
+        await settle()
+
+        const back = await timed(
+          () => press(lensOf(was), `The ${was} lens`),
+          () => lensOf(was)?.checked === true && drawnIn(was),
+          `the alerts did not show in the ${was} lens again`,
+        )
+
+        return { metrics: { lens_ms: to, lens_cards: drawn, lens_back_ms: back } }
+      } finally {
+        await inLens(was)
+      }
+    },
+
+    // security.unfold times the card by fix with the most rows unfolding them all (its
+    // title's click), at the top of the page area, then folds it again. It shows the fix
+    // lens first, its first page drawn, and the lens it found after.
     'security.unfold': async () => {
       await begin('Security', securityShown)
+
+      const was = lens()
+
+      await inLens('fix')
 
       const card = biggestCard()
       const title = $('button[data-card-title]', card) ?? fail('the biggest card has no title to unfold it by')
@@ -690,6 +822,7 @@ async (params) => {
           await waitUntil(() => $('li[data-row][data-open]', card) === null, waitMs)
         }
 
+        await inLens(was)
         toTop()
       }
     },

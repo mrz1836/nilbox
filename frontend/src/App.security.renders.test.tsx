@@ -3,10 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { Profiler, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
+import type { RepoCardViewProps } from './components/security/RepoCard'
 import type { SecurityCardViewProps } from './components/security/SecurityCard'
 import type { SecurityRowLineProps } from './components/security/SecurityRow'
 import { repoName, sectionsOf } from './lib/security'
-import { filterSecurity, securitySuggestions } from './lib/securityFilter'
+import { filterRepos, filterSecurity, securitySuggestions } from './lib/securityFilter'
 import { shareView } from './lib/securityShare'
 import type { AgentSession, SecurityCard, SecuritySection, SecuritySession, SecurityView } from './platform'
 import { nextTask } from './test/async'
@@ -16,6 +17,7 @@ import {
   item,
   levelShown,
   list,
+  repoLensOf,
   securityProgress,
   securityPull,
   securitySection,
@@ -44,11 +46,12 @@ import { platform, renderApp, send } from './test/platform'
 // compiled reports a run through the React Compiler.
 const compiled = import.meta.env.REACT_COMPILER === '1'
 
-// counts are what the profile records: the cards and their rows rendered and mounted, the
-// commits, and the time React spent rendering.
+// counts are what the profile records: the cards by fix and their rows rendered and
+// mounted, the repositories' cards, the commits, and the time React spent rendering.
 const counts = vi.hoisted(() => ({
   cards: { renders: 0, mounts: 0 },
   rows: { renders: 0, mounts: 0 },
+  repos: { renders: 0, mounts: 0 },
   commits: 0,
   ms: 0,
 }))
@@ -134,6 +137,29 @@ vi.mock('./components/security/SecurityRow', async (importOriginal) => {
   return { ...actual, SecurityRowLine: real.memoized ? memo(CountedRow, real.compare) : CountedRow }
 })
 
+vi.mock('./components/security/RepoCard', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./components/security/RepoCard')>()
+  const { memo, useState } = await import('react')
+  const real = realOf(actual.RepoCardView)
+
+  // counted records a render of a repository's card, as a card's by fix is.
+  const counted = () => {
+    counts.repos.renders += 1
+  }
+
+  function CountedRepo(props: RepoCardViewProps) {
+    'use no memo'
+    useState(() => {
+      counts.repos.mounts += 1
+    })
+    counted()
+
+    return real.body(props)
+  }
+
+  return { ...actual, RepoCardView: real.memoized ? memo(CountedRepo, real.compare) : CountedRepo }
+})
+
 vi.mock('./platform', () => import('./test/platform').then((fake) => fake.platform))
 
 // cards is how many open cards the tab holds: a large account's alerts.
@@ -155,6 +181,8 @@ type Step =
   | 'filter'
   | 'cleared'
   | 'sort'
+  | 'lens'
+  | 'unfold'
   | 'progress'
 
 // Bound is the most cards a step may render, through the compiler and as written.
@@ -182,7 +210,28 @@ const most: Readonly<Record<Step, Bound>> = {
   filter: { compiled: 0, plain: 2 * cards }, // none: the first page of those that match stays
   cleared: { compiled: firstPage, plain: 2 * firstPage }, // the first page again, those it brings back
   sort: { compiled: firstPage, plain: 2 * firstPage }, // the first page of the new order, those not drawn
+  lens: { compiled: 0, plain: 0 }, // none: the cards by fix leave
+  unfold: { compiled: 0, plain: 0 }, // none
   progress: { compiled: 0, plain: 2 * firstPage }, // none
+}
+
+// mostRepos are the most repositories' cards each step may render: none before the lens
+// shows them; the switch, the repositories' first page, each once, and none by fix (most);
+// unfolding the biggest repository, that card alone, its other cards keeping their props.
+const mostRepos: Readonly<Record<Step, Bound>> = {
+  open: { compiled: 0, plain: 0 },
+  more: { compiled: 0, plain: 0 },
+  changed: { compiled: 0, plain: 0 },
+  unchanged: { compiled: 0, plain: 0 },
+  sessions: { compiled: 0, plain: 0 },
+  snooze: { compiled: 0, plain: 0 },
+  toastClosed: { compiled: 0, plain: 0 },
+  filter: { compiled: 0, plain: 0 },
+  cleared: { compiled: 0, plain: 0 },
+  sort: { compiled: 0, plain: 0 },
+  lens: { compiled: firstPage, plain: 2 * firstPage },
+  unfold: { compiled: 1, plain: 2 * firstPage },
+  progress: { compiled: 0, plain: 2 * firstPage },
 }
 
 // keystroke is the key the filter's step types into the empty field: the first letter of a
@@ -203,6 +252,8 @@ interface Measure {
   cardMounts: number
   rows: number
   rowMounts: number
+  repos: number
+  repoMounts: number
   commits: number
   ms: number
 }
@@ -220,6 +271,8 @@ async function measure(run: () => Promise<void> | void): Promise<Measure> {
   counts.cards.mounts = 0
   counts.rows.renders = 0
   counts.rows.mounts = 0
+  counts.repos.renders = 0
+  counts.repos.mounts = 0
   counts.commits = 0
   counts.ms = 0
   await run()
@@ -230,6 +283,8 @@ async function measure(run: () => Promise<void> | void): Promise<Measure> {
     cardMounts: counts.cards.mounts,
     rows: counts.rows.renders,
     rowMounts: counts.rows.mounts,
+    repos: counts.repos.renders,
+    repoMounts: counts.repos.mounts,
     commits: counts.commits,
     ms: Math.round(counts.ms),
   }
@@ -475,6 +530,11 @@ function setUp() {
 
     return answer()
   })
+  platform.setSecurityLens.mockImplementation(() => {
+    state.view = repoLensOf(state.view)
+
+    return answer()
+  })
 
   return state
 }
@@ -647,6 +707,38 @@ describe('App rendering, the Security tab', () => {
     expect(platform.setSecuritySortOrder).toHaveBeenCalledExactlyOnceWith('recent')
     expect(sort.cardMounts).toBe(recent.filter((k) => !firstKeys.includes(k)).length)
 
+    // A change of lens, to the repositories, which Go answers with the view in it: the
+    // repositories' first page mounts, and no card by fix renders as they leave.
+    const lens = await measure(async () => {
+      await userEvent.click(
+        within(found('[role="radiogroup"][aria-label="Show alerts by"]')).getByLabelText('Repositories'),
+      )
+      await waitFor(() => {
+        expect(shownKeys().every((k) => k?.startsWith('repo:') === true)).toBe(true)
+      }, wait)
+    })
+
+    const repos = state.view.shown.open.flatMap((s) => s.repos)
+    expect(platform.setSecurityLens).toHaveBeenCalledExactlyOnceWith('repo')
+    expect(lens.repoMounts).toBe(Math.min(repos.length, firstPage))
+    expect(shownKeys()).toHaveLength(Math.min(repos.length, firstPage))
+
+    // Unfolding the biggest repository drawn, its groups' first fixes: that card alone
+    // renders.
+    const drawnRepos = new Set(shownKeys())
+    const biggest = must(
+      [...repos].filter((r) => drawnRepos.has(r.key)).sort((a, b) => b.units.length - a.units.length)[0],
+      'a repository drawn',
+    )
+    const unfold = await measure(async () => {
+      await userEvent.click(found(`[data-card="${biggest.key}"] button[data-card-title]`))
+      await waitFor(() => {
+        expect(found(`[data-card="${biggest.key}"] [data-units]`)).toBeInTheDocument()
+      }, wait)
+    })
+
+    expect(unfold.repoMounts).toBe(0)
+
     // A sweep's progress as it reads on, measured last: from the first progress heard, the
     // sweep's line counts its time every second, which would add its renders to every step
     // after it. The first starts the line, and the next is measured.
@@ -674,26 +766,34 @@ describe('App rendering, the Security tab', () => {
       filter,
       cleared,
       sort,
+      lens,
+      unfold,
       progress,
     }
 
     if (compiled) {
       console.warn(
         [
-          `Security render profile, ${String(cards)} cards on ${String(rows)} rows (cards rendered / cards mounted / rows rendered / rows mounted / commits / ms rendering):`,
+          `Security render profile, ${String(cards)} cards on ${String(rows)} rows, ${String(repos.length)} repositories (cards rendered / cards mounted / rows rendered / rows mounted / repositories rendered / repositories mounted / commits / ms rendering):`,
           ...Object.entries(steps).map(
             ([step, m]) =>
-              `  ${step}: ${String(m.cards)} / ${String(m.cardMounts)} / ${String(m.rows)} / ${String(m.rowMounts)} / ${String(m.commits)} / ${String(m.ms)}`,
+              `  ${step}: ${String(m.cards)} / ${String(m.cardMounts)} / ${String(m.rows)} / ${String(m.rowMounts)} / ${String(m.repos)} / ${String(m.repoMounts)} / ${String(m.commits)} / ${String(m.ms)}`,
           ),
         ].join('\n'),
       )
     }
 
-    // No step renders more cards than its line of most allows; a failure names each that did.
+    // No step renders more cards of either lens than its lines of most and mostRepos allow;
+    // a failure names each that did.
     const column = compiled ? 'compiled' : 'plain'
-    const over = (Object.keys(steps) as Step[])
-      .filter((step) => steps[step].cards > most[step][column])
-      .map((step) => `${step}: ${String(steps[step].cards)} cards, at most ${String(most[step][column])}`)
+    const over = (Object.keys(steps) as Step[]).flatMap((step) => [
+      ...(steps[step].cards > most[step][column]
+        ? [`${step}: ${String(steps[step].cards)} cards, at most ${String(most[step][column])}`]
+        : []),
+      ...(steps[step].repos > mostRepos[step][column]
+        ? [`${step}: ${String(steps[step].repos)} repositories, at most ${String(mostRepos[step][column])}`]
+        : []),
+    ])
 
     expect(over).toEqual([])
   })
@@ -722,15 +822,19 @@ describe('App rendering, the Security tab', () => {
     const share = time(() => shareView(before, after))
     const filter = time(() => filterSecurity(sectionsOf(large, 'open'), 'severity:critical'))
     const suggest = time(() => securitySuggestions(large.open, 'repo:', 5))
+    // The same alerts by repository: their filter, alert by alert.
+    const byRepo = repoLensOf(large)
+    const repoFilter = time(() => filterRepos(sectionsOf(byRepo, 'open'), 'severity:critical'))
 
     if (compiled) {
       console.warn(
         `Security tab's own work, 2,000 cards, ${(text.length / 1e6).toFixed(1)} MB of JSON (ms): parse ${parse.toFixed(1)}, ` +
-          `share ${share.toFixed(1)}, filter ${filter.toFixed(1)}, suggest ${suggest.toFixed(1)}`,
+          `share ${share.toFixed(1)}, filter ${filter.toFixed(1)}, suggest ${suggest.toFixed(1)}, ` +
+          `filter by repository ${repoFilter.toFixed(1)}`,
       )
     }
 
-    for (const ms of [parse, share, filter, suggest]) {
+    for (const ms of [parse, share, filter, suggest, repoFilter]) {
       expect(ms).toBeLessThan(2000)
     }
   })
