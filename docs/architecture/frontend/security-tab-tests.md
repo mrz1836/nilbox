@@ -102,11 +102,16 @@ time, each section's closed line, the warning past 10 with Take the 10 worst and
 launched alone, the refusal past 50, units left out and counted, the secret's box off and its Fix
 alone…, Not cloned's Clone and open, the launch's alerts (the clones' rows too) on the batch
 prompt, the batch prompts alone and one that doesn't cover a kind ticked, no batch prompt, the
-preview with the real alerts, a hold, samples, and the layout: no column takes `flex-1`, and the
-open section is the only part that scrolls; `lib/securityRepoFix.test.ts` its rules and words;
+preview with the real alerts, a hold, samples, the In view and Next pass presets, a start with
+something to say unticking what it took and reading the plan again, the closed lines saying why
+Go can't plan or launch, and the layout: no column takes `flex-1`, and the open section is the
+only part that scrolls; `lib/securityRepoFix.test.ts` its rules and words;
 `FixDialog.test.tsx` the same assertions on the shared queue, and the batch path: the prompts for
-many alerts first, each repository's row's every alert, a row a batch can't take held, the
-preview's alerts, and never for a secret; `RepoCard.test.tsx` the count of what the dialog ticks,
-and a secret's Fix alone… in Open alone; `SecurityView.test.tsx` the dialog opened from ✦ Fix… and
-from Choose…, and a secret's own dialog opened from its repository's card, its card read by fix;
+many alerts first, each repository's row's units a batch may take (lodash's patched web/ unit
+sent, its unpatched tools/ one left out and said, a row of none held), a row a batch can't take
+held, the preview's alerts, and never for a secret; `RepoCard.test.tsx` the count of what the
+dialog ticks, the next pass offered, and a secret's Fix alone… in Open alone;
+`SecurityView.test.tsx` the dialog opened from ✦ Fix… and from Choose…, on In view for a card the
+filter narrows and as before for one it doesn't, and a secret's own dialog opened from its
+repository's card, its card read by fix;
 and `LaunchPreviewSection.test.tsx` the preview as one of a group of sections.

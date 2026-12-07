@@ -56,11 +56,14 @@ first, each once), the repository clicked listed and ticked first. Its words and
 prompts that fix many alerts at once (`Prompt.batch`, as the Fix repository alerts starter), in
 the library's order, then those for one alert, the kind's default first; the card's ✦ launch says
 the first one's name (`fixName`). With a batch prompt chosen, each ticked repository's launch
-takes the batch path: its request names every alert of its row, and what its clone raises beside
-them, or a row the clones alone raise by its own key (`rowAlerts`, `RepoLaunchRequest.alerts`),
-which Go takes as the fix units holding them, each whole, so one session clears the whole bump in
-that repository, in every manifest. A row a batch can't take (`batchable`: anything but to do,
-Dependabot couldn't, or a clone that may be fixed) is held while a batch prompt is chosen
+takes the batch path: its request names the alerts of its row's fix units (`Row.units`) a batch
+may take, or, for a unit the clones alone raise, the row's own key for it (`rowBatch`,
+`RepoLaunchRequest.alerts`), which Go takes as the units holding them, each whole, so one session
+clears the bump in that repository, in every manifest where a fix is released. A unit with no
+fix released, which Go would refuse the whole batch for, or one already under way, is left out
+and the row says why ("Left out: No fix released yet for lodash in tools/package.json."); a row
+of none such is held with that reason. A row a batch can't take (`batchable`: anything but to
+do, Dependabot couldn't, or a clone that may be fixed) is held while a batch prompt is chosen
 (`batchHeld`), and a prompt for one alert fixes it again, its launch naming its row's one alert
 (`FixRow.key`, `fixTarget`: the worst, or on a package's row the one whose advisory's fix is the
 row's narrowed bump, compared as versions, or `row.raised.key` when its clone's need is the
@@ -86,10 +89,16 @@ repositories, the fix lens's read for the moment (`CardsIn`, never kept, `secret
 
 `RepoFixDialog.tsx` opens on a repository's card's ✦ Fix N in one session… (Everything) and on its
 ▾: Critical & high on its own scope, Dependabot only and Code scanning only on Custom with that
-kind's fixes ticked, and Choose… on Custom with nothing ticked and Fixes open (`openingOf`). It
-reads the repository's fix units with their alerts as it opens (`RepoFixPlan`, the bound
-method, worst first), and its words and rules are `lib/securityRepoFix.ts`. One session, one
-worktree, and one pull request take the fixes ticked.
+kind's fixes ticked, and Choose… on Custom with nothing ticked and Fixes open (`openingOf`). Two
+openings put a preset in Custom's place (`FixPreset`, `fixPreset` in `SecurityView`): once a
+pass's pull request merged and the repository offers the next (`RepoCard.next`), the card's
+button is **✦ Fix the next 10…**, which opens on **Next pass** with that pass's fixes ticked
+(`FixPlan.next` once read); and while the list's filter narrows the card, its ✦ Fix… and each ▾
+scope open on **In view** with exactly the fixes the card showed ticked, so the dialog sends
+what the card counted (unfiltered, or with every fix in view, it opens as above). It reads the
+repository's fix units with their alerts as it opens (`RepoFixPlan`, the bound method, worst
+first), and its words and rules are `lib/securityRepoFix.ts`. One session, one worktree, and one
+pull request take the fixes ticked.
 
 **It never scrolls as a whole.** It holds `LaunchFrame`'s bounds, 34rem
 wide and the window's height less 3rem, and its body is a column whose parts keep their height
@@ -111,11 +120,12 @@ holds while closed, its title in the prompt library's small capitals:
   be ticked, and a leaked secret's box stays off beside **Fix alone…**, which closes the dialog for
   the secret's own (`onFixSecret`).
 - **Launch**: "Claude · default model · High effort · Fix repo alerts · sec-example-api-20261207",
-  the worktree's name the preview's. Open, `LaunchFields` with the batch prompts alone
+  the worktree's name the preview's, or, once settled, why it can't launch in Go's words ("Can’t
+  launch · …"), never a pending state. Open, `LaunchFields` with the batch prompts alone
   (`batchPrompts`: those covering every kind of fix first), the profile never chosen here, as the
   Fix dialog by fix launches each repository on its own launch defaults (`profilesLine`).
-- **Preview**: "15 lines · one pull request for 49 alerts" (`previewLine`), or "Planned once
-  cloned". The prompt is planned whether the section is open or not (`usePlannedLaunch`, which
+- **Preview**: "15 lines · one pull request for 49 alerts" (`previewLine`), "Planned once
+  cloned", or why Go couldn't plan it ("Can’t plan it · …"). The prompt is planned whether the section is open or not (`usePlannedLaunch`, which
   `LaunchPreviewSection` shows as `planned`), with the real alerts of the fixes launched, so the
   checklist is the one the session gets.
 
@@ -142,8 +152,10 @@ sections' and footer's padding tightens, and with a warning showing the meter gi
 then `LaunchRepo` with the batch prompt and every alert of the fixes launched, and the rows the
 clones raise there (`alertKeysOf`), which Go takes whole as units, claims for the batch, and fills
 the checklist with. Its line in the footer says how it goes; a hold's **Start beside it…** asks
-first; a launch that starts with nothing to say closes the dialog. On sample alerts it plans and
-launches nothing, and says so.
+first; a launch that starts with nothing to say closes the dialog. Once it starts, the fixes it
+took are unticked and the plan read again (`QueuedLaunch.boxes`, `onStarted`), so they read as
+the batch's and the same ticks never launch twice. On sample alerts it plans and launches
+nothing, and says so.
 
 ## The launch queue
 
