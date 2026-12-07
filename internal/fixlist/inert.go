@@ -16,9 +16,9 @@ var (
 	inertAuthor = regexp.MustCompile(`(?i)(for\s+the\s+)(author)\b`)
 
 	// inertBox is a task list's box, "[ ]", "[x]", or "[X]", and inertTag a batch's unit tag,
-	// "[U3]": each is written in parentheses.
+	// "[U3]" or "[u3]", as Item.Unit reads either: each is written in parentheses.
 	inertBox = regexp.MustCompile(`\[([ xX])\]`)
-	inertTag = regexp.MustCompile(`\[(U[0-9]+)\]`)
+	inertTag = regexp.MustCompile(`\[([Uu][0-9]+)\]`)
 )
 
 // Inert is text with nothing Parse reads as a list's own: no marker, nor any HTML comment's
