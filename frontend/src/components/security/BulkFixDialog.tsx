@@ -97,17 +97,19 @@ function BulkRow({
   const rest = bulk === undefined ? 0 : bulk.units.length - launching.length
   const notCloned = launch === undefined && target !== undefined && !target.clone.cloned && held === ''
   const status = launch === undefined ? null : launchWords(launch, repo)
+  // off is a box the user can't tick now: its plan still reading, held, or launching.
+  const off = bulk === undefined || held !== '' || locked
 
   return (
     <li data-bulk-row={repo}>
       <label
-        className={`flex items-start gap-2.5 rounded-md px-2 py-1.5 ${held !== '' || locked ? 'cursor-default' : 'cursor-pointer hover:bg-raised'}`}
+        className={`flex items-start gap-2.5 rounded-md px-2 py-1.5 ${off ? 'cursor-default' : 'cursor-pointer hover:bg-raised'}`}
       >
         <input
           type="checkbox"
           aria-label={repo}
-          checked={held === '' && checked}
-          disabled={held !== '' || locked}
+          checked={bulk !== undefined && held === '' && checked}
+          disabled={off}
           onChange={(e) => {
             onChange(e.target.checked)
           }}
