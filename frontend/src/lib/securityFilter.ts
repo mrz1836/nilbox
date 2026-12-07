@@ -39,11 +39,8 @@ import {
 import { asks, countStates, listOf, repoName, sectionsOf, securitySpec, type SecurityTab } from './security'
 import { repoCardsOf, severityOrder, worstOf, type ShownRepoCard, type ShownUnit } from './securityRepo'
 
-// securityHint says what words match, at the foot of the field's suggestions.
-export const securityHint = 'Matches titles, packages, rules, GHSA and CVE IDs, repos, and files · -word excludes'
-
-// repoHint says what words match in the repository lens.
-const repoHint = 'Matches repositories, packages, rules, secrets, and manifests · -word excludes'
+// securityHint says what words match, at the foot of the field's suggestions, in either lens.
+export const securityHint = 'Matches packages, rules, secrets, GHSA and CVE IDs, repos, and manifests · -word excludes'
 
 // rowKeys are the keys a row answers for itself, so a card keeps only its rows that match
 // them; the rest are the card's own, but severity, which an alert answers (shownSeverities).
@@ -52,28 +49,60 @@ const rowKeys: ReadonlySet<string> = new Set(['repo', 'state', 'scope'])
 // isRowValue are the is: values a row answers for itself.
 const isRowValue: ReadonlySet<string> = new Set(['todo'])
 
-// cardHay folds what a card says into the text its words match: its title and what fixes
-// it, the package and each of its advisories' GHSA and CVE IDs and summary, the rule, the
-// secret's type, and each row's repository and alerts' places and messages, or what its
-// clone requires. Each card is folded once.
+// Words match row by row, each row's alerts over what the card says of itself and what the
+// row says of its own: its repository, its alerts' advisories by ID and their manifests, a
+// secret's place, and what a clone requires. A repository's fix carries the same of its own
+// (UnitSummary's IDs), so a word keeps the same alerts in either lens. An advisory's summary,
+// an alert's message, and a rule's places are a card's detail, which a fix doesn't carry,
+// and no word finds.
+
+// cardHay folds what a card by fix says of itself, which each of its rows' words match
+// too: its title, its package and ecosystem, its rule's tool, ID, and name, and its secret's
+// type. Each card is folded once.
 const cardHay = weakCache((card: SecurityCard): string =>
   haystack([
     card.title,
-    card.group,
     card.package?.name ?? '',
-    ...(card.package?.advisories ?? []).flatMap((a) => [a.ghsa, a.summary, ...a.cves]),
+    card.package?.ecosystem ?? '',
     card.rule?.tool ?? '',
     card.rule?.id ?? '',
     card.rule?.name ?? '',
     card.secret?.type ?? '',
     card.secret?.typeName ?? '',
-    ...card.rows.flatMap((r) => [
-      repoName(r),
-      ...r.alerts.flatMap((a) => [a.manifestPath, a.location?.path ?? '', a.message]),
-      ...(r.blast?.requires ?? []).flatMap((q) => [q.manifestPath, q.module]),
-    ]),
   ]),
 )
+
+// rowHays are each row's own words, folded once (rowHay).
+const rowHays = new WeakMap<SecurityRow, string>()
+
+// rowHay folds what a row of card says of its own: its repository; its Dependabot alerts'
+// advisories, by GHSA and CVE ID, and manifests; a secret's place; and the advisories its
+// clone alone raises, and what the clone requires of them.
+function rowHay(card: SecurityCard, row: SecurityRow): string {
+  const kept = rowHays.get(row)
+
+  if (kept !== undefined) {
+    return kept
+  }
+
+  const cves = (ghsa: string) => card.package?.advisories.find((a) => a.ghsa === ghsa)?.cves ?? []
+  const clones = [row.blast, row.raised].flatMap((b) => (b === null ? [] : [b]))
+  const hay = haystack([
+    repoName(row),
+    ...row.alerts.flatMap((a) =>
+      card.kind === 'dependabot'
+        ? [a.ghsa, ...cves(a.ghsa), a.manifestPath]
+        : card.kind === 'secret-scanning'
+          ? [a.location?.path ?? '']
+          : [],
+    ),
+    ...clones.flatMap((b) => [...b.advisories, ...b.requires.flatMap((q) => [q.manifestPath, q.module])]),
+  ])
+
+  rowHays.set(row, hay)
+
+  return hay
+}
 
 // rowValues are a row's values for one of rowKeys, folded.
 function rowValues(row: SecurityRow, key: string): string[] {
@@ -202,27 +231,27 @@ function rowIn(row: SecurityRow, shown: ReadonlySet<SecuritySeverity>): Security
   }
 }
 
-// matchCard is card as a query shows it, with only its rows the row filters keep, each with
-// only its alerts of the severities asked for, its package narrowed by narrow, or null when
-// it doesn't match.
+// matchCard is card as a query shows it, with only its rows its words and row filters keep,
+// each with only its alerts of the severities asked for, its package narrowed by narrow, or
+// null when it doesn't match.
 function matchCard(card: SecurityCard, query: Query, narrow: PackageNarrower = keepPackage): SecurityCard | null {
   const { rowFilters, cardFilters } = splitFilters(query)
   const shown = shownSeverities(query)
-
-  if (!matchesTerms(query.terms, cardHay(card))) {
-    return null
-  }
 
   if (!cardFilters.every((f) => matchesFilter(f, cardValues(card, f.key), known))) {
     return null
   }
 
-  if (rowFilters.length === 0 && shown === null) {
+  if (query.terms.length === 0 && rowFilters.length === 0 && shown === null) {
     return card
   }
 
+  const hay = cardHay(card)
   const rows = card.rows.flatMap((r) => {
-    if (!rowFilters.every((f) => matchesFilter(f, rowValues(r, f.key), known))) {
+    if (
+      !matchesTerms(query.terms, `${hay}\n${rowHay(card, r)}`) ||
+      !rowFilters.every((f) => matchesFilter(f, rowValues(r, f.key), known))
+    ) {
       return []
     }
 
@@ -291,10 +320,12 @@ export function filterSecurity(
 const repoHay = weakCache((card: SecurityRepoCard): string => haystack([`${card.owner}/${card.name}`]))
 
 // unitHay folds what a fix says into the text its words match, with its repository's name:
-// its label, its package and ecosystem, its manifests, its rule and the rule's name and tool,
-// its secret's type, and where it is. Each fix is folded once.
+// its label, its package and ecosystem, its manifests, its advisories by GHSA and CVE ID,
+// its rule and the rule's name and tool, its secret's type, and where it is: what a card by
+// fix's row says of the same alerts (rowHay). Each fix is folded once.
 const unitHay = weakCache((unit: SecurityUnit): string =>
   haystack([
+    ...unit.ids,
     unit.label,
     unit.package,
     unit.ecosystem,
@@ -561,7 +592,7 @@ export function repoSuggestions(cards: readonly SecurityRepoCard[], src: string,
     matches: (card, query) => matchRepo(card, query) !== null,
     values: repoValuesOf,
     facets,
-    hint: repoHint,
+    hint: securityHint,
     nouns,
   })
 }

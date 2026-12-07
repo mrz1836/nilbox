@@ -130,15 +130,16 @@ type UnitAlert struct {
 	// CreatedAt is when GitHub raised it, else when the app first saw it, as RFC 3339.
 	CreatedAt string `json:"createdAt"`
 
-	// A Dependabot alert's advisory, its one line, the versions it covers, the first that
-	// is fixed ("" when none is), what the manifest requires, as GitHub writes it, and the
-	// manifest (a lockfile, when GitHub names one).
-	GHSA            string `json:"ghsa"`
-	Summary         string `json:"summary"`
-	VulnerableRange string `json:"vulnerableRange"`
-	PatchedVersion  string `json:"patchedVersion"`
-	Requirements    string `json:"requirements"`
-	ManifestPath    string `json:"manifestPath"`
+	// A Dependabot alert's advisory and its CVE IDs (never nil), its one line, the versions
+	// it covers, the first that is fixed ("" when none is), what the manifest requires, as
+	// GitHub writes it, and the manifest (a lockfile, when GitHub names one).
+	GHSA            string   `json:"ghsa"`
+	CVEs            []string `json:"cves"`
+	Summary         string   `json:"summary"`
+	VulnerableRange string   `json:"vulnerableRange"`
+	PatchedVersion  string   `json:"patchedVersion"`
+	Requirements    string   `json:"requirements"`
+	ManifestPath    string   `json:"manifestPath"`
 
 	// A code scanning alert's message, and where its newest instance is; where GitHub first
 	// found a secret. Location is nil for nowhere in a file.
@@ -666,11 +667,11 @@ func unitAlert(a shownAlert) UnitAlert {
 	f := a.row.fields
 	out := UnitAlert{
 		Key: a.key(), Number: a.row.number, URL: a.row.url, Severity: a.row.severity,
-		CreatedAt: clock.Format(a.newestAt()), Message: f.Message, Location: f.Location,
+		CreatedAt: clock.Format(a.newestAt()), Message: f.Message, Location: f.Location, CVEs: []string{},
 	}
 
 	if a.kind == KindDependabot {
-		out.GHSA, out.Summary, out.VulnerableRange = a.row.group, f.Summary, f.VulnerableRange
+		out.GHSA, out.CVEs, out.Summary, out.VulnerableRange = a.row.group, nonNil(f.CVEs), f.Summary, f.VulnerableRange
 		out.PatchedVersion, out.Requirements, out.ManifestPath = f.PatchedVersion, f.Requirements, f.ManifestPath
 	}
 

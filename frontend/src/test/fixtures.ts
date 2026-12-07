@@ -2177,6 +2177,7 @@ export function securityUnit(overrides: Partial<SecurityUnit> = {}): SecurityUni
     ruleName: '',
     places: 0,
     fileCount: 0,
+    ids: ['CVE-2026-31000', 'GHSA-lodash-0001-0001', 'GHSA-lodash-0002-0002'],
     secretType: '',
     secretTypeName: '',
     where: null,
@@ -2998,6 +2999,13 @@ function unitOfRow(card: SecurityCard, row: SecurityRow): SecurityUnit {
       : card.kind === 'code-scanning'
         ? `code-scanning:${tool}`
         : 'secret-scanning'
+  // ids are its advisories by ID, as Go names them: its alerts' GHSA and CVE IDs, and those
+  // its clone alone raises.
+  const cves = (ghsa: string) => card.package?.advisories.find((a) => a.ghsa === ghsa)?.cves ?? []
+  const ids = [
+    ...row.alerts.flatMap((a) => (card.kind === 'dependabot' ? [a.ghsa, ...cves(a.ghsa)] : [])),
+    ...[row.blast, row.raised].flatMap((b) => b?.advisories ?? []),
+  ].filter((id) => id !== '')
 
   return securityUnit({
     key: `${card.key}@${row.repoKey}`,
@@ -3006,6 +3014,7 @@ function unitOfRow(card: SecurityCard, row: SecurityRow): SecurityUnit {
     group,
     card: card.key,
     alsoIn: card.rows.length - 1,
+    ids: [...new Set(ids)].sort(),
     ecosystem,
     package: card.package?.name ?? '',
     manifest,

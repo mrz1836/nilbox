@@ -79,18 +79,21 @@ function cards(): SecurityCard[] {
         securityRow({ name: 'web', severity: 'critical' }, [
           securityAlert({ key: 'dependabot:acme-org/web#2', severity: 'critical', ghsa: 'GHSA-net' }),
         ]),
-        securityRow({
-          name: 'api',
-          state: 'dependabot-open',
-          context: {
+        securityRow(
+          {
+            name: 'api',
             state: 'dependabot-open',
-            pull: null,
-            session: null,
-            routine: null,
-            dependabotError: null,
-            snoozedUntil: '',
+            context: {
+              state: 'dependabot-open',
+              pull: null,
+              session: null,
+              routine: null,
+              dependabotError: null,
+              snoozedUntil: '',
+            },
           },
-        }),
+          [securityAlert({ key: 'dependabot:acme-org/api#3', ghsa: 'GHSA-html' })],
+        ),
       ],
     }),
     securityCard({
@@ -114,7 +117,11 @@ function cards(): SecurityCard[] {
           },
         ],
       }),
-      rows: [securityRow({ owner: 'octo-user', name: 'tools' }, [securityAlert({ scope: 'development' })])],
+      rows: [
+        securityRow({ owner: 'octo-user', name: 'tools' }, [
+          securityAlert({ scope: 'development', ghsa: 'GHSA-dev', manifestPath: 'tools/package.json' }),
+        ]),
+      ],
     }),
     securityCard({
       key: 'code-scanning:CodeQL/go/clear-text-logging',
@@ -211,15 +218,26 @@ describe('filterSecurity', () => {
     expect(keys('scope:development')).toEqual(['dependabot:npm/example-dev tools'])
   })
 
-  it('matches words in what a card says, and counts what it keeps', () => {
-    expect(keys('CVE-2026-40049')).toEqual(['dependabot:go/golang.org/x/net web,api'])
-    // Every advisory of a package's card: its GHSA and CVE IDs and its summary, not its first's alone.
-    expect(keys('GHSA-html')).toEqual(['dependabot:go/golang.org/x/net web,api'])
-    expect(keys('CVE-2026-40050')).toEqual(['dependabot:go/golang.org/x/net web,api'])
-    expect(keys('tokenizer')).toEqual(['dependabot:go/golang.org/x/net web,api'])
+  it('matches words row by row, in what the card says and what the row says of its alerts', () => {
+    // What the card says of itself, its package, keeps every row.
+    expect(keys('golang.org/x/net')).toEqual(['dependabot:go/golang.org/x/net web,api'])
+    // An advisory's GHSA or CVE ID keeps the rows whose alerts it raised, not the card whole.
+    expect(keys('CVE-2026-40049')).toEqual(['dependabot:go/golang.org/x/net web'])
+    expect(keys('GHSA-html')).toEqual(['dependabot:go/golang.org/x/net api'])
+    expect(keys('CVE-2026-40050')).toEqual(['dependabot:go/golang.org/x/net api'])
     expect(keys('GHSA-dev')).toEqual(['dependabot:npm/example-dev tools'])
+    expect(keys('tools/package.json')).toEqual(['dependabot:npm/example-dev tools'])
+    // A repository's name keeps its rows alone.
+    expect(keys('acme-org/web')).toEqual(['secret-scanning:acme-org/web#1 web', 'dependabot:go/golang.org/x/net web'])
+    expect(keys('-acme-org/web kind:dependabot')).toEqual([
+      'dependabot:go/golang.org/x/net api',
+      'dependabot:npm/example-dev tools',
+    ])
     expect(keys('package:example-dev')).toEqual(['dependabot:npm/example-dev tools'])
-    expect(keys('session token')).toEqual(['code-scanning:CodeQL/go/clear-text-logging api'])
+    // An advisory's summary and an alert's message are a card's detail, which a repository's
+    // fix doesn't carry: no word finds them, in either lens.
+    expect(keys('tokenizer')).toEqual([])
+    expect(keys('session token')).toEqual([])
     expect(keys('nothing-like-it')).toEqual([])
     expect(filterSecurity(sections(), 'repo:web')?.matches).toBe(2)
   })
@@ -354,6 +372,7 @@ function repoCards(): SecurityRepoCard[] {
     alertCount: 1,
     severity: 'low',
     oldestAt: '2026-04-01T09:00:00Z',
+    ids: ['GHSA-leftpad-0001-0001'],
   })
   const sql = securityUnit({
     key: 'code-scanning:CodeQL:go/sql-injection',
@@ -361,6 +380,9 @@ function repoCards(): SecurityRepoCard[] {
     label: 'go/sql-injection',
     group: 'code-scanning:CodeQL',
     package: '',
+    manifest: '',
+    manifests: [],
+    ids: [],
     tool: 'CodeQL',
     rule: 'go/sql-injection',
     ruleName: 'Database query built from user-controlled sources',
@@ -374,6 +396,9 @@ function repoCards(): SecurityRepoCard[] {
     label: 'Generic API key',
     group: 'secret-scanning',
     package: '',
+    manifest: '',
+    manifests: [],
+    ids: [],
     scope: '',
     secretType: 'generic_api_key',
     secretTypeName: 'Generic API key',
@@ -418,6 +443,9 @@ describe('filterRepos', () => {
     expect(repoKeys('tools/package.json')).toEqual(['example-api left-pad'])
     expect(repoKeys('example-web')).toEqual(['example-web lodash'])
     expect(repoKeys('-lodash')).toEqual(['example-api left-pad,go/sql-injection,Generic API key'])
+    // Its advisories by ID, as a card by fix's rows are found by them.
+    expect(repoKeys('GHSA-leftpad')).toEqual(['example-api left-pad'])
+    expect(repoKeys('CVE-2026-31000')).toEqual(['example-api lodash', 'example-web lodash'])
     expect(repoKeys('nothing-like-it')).toEqual([])
   })
 
@@ -643,6 +671,40 @@ describe('tiles, and each lens’s cards, count the same alerts', () => {
           expect(shownAlerts(byFix, src), `by fix, ${src}`).toBe(sum)
           expect(shownAlerts(byRepo, src), `by repository, ${src}`).toBe(sum)
         }
+      }
+    }
+  })
+
+  it('for every set of severities under a word, in what each lens says of the same alerts', () => {
+    const ghsa = 'GHSA-2c6m-9xrv-q8fj'
+    const raisedBy = (c: SecurityCard, r: SecurityCard['rows'][number], id: string) =>
+      (c.kind === 'dependabot' && r.alerts.some((a) => a.ghsa === id)) || (r.blast?.advisories.includes(id) ?? false)
+    const words: typeof bases = [
+      { src: 'example-web', keeps: (_c, r) => r.name === 'example-web' },
+      { src: '-example-web', keeps: (_c, r) => r.name !== 'example-web' },
+      { src: 'lodash', keeps: (c) => c.title === 'lodash' },
+      { src: '-lodash', keeps: (c) => c.title !== 'lodash' },
+      { src: 'sql-injection', keeps: (c) => c.kind === 'code-scanning' },
+      { src: 'Generic API key', keeps: (c) => c.kind === 'secret-scanning' },
+      { src: ghsa, keeps: (c, r) => raisedBy(c, r, ghsa) },
+      // The advisory's CVE ID, which the package's advisory names.
+      { src: 'CVE-2026-41234', keeps: (c, r) => raisedBy(c, r, ghsa) },
+      { src: 'go.mod', keeps: (c) => c.kind === 'dependabot' },
+      { src: 'lodash example-api', keeps: (c, r) => c.title === 'lodash' && r.name === 'example-api' },
+    ]
+    const byFix = mixedView()
+    const byRepo = repoLensOf(byFix)
+
+    for (const word of words) {
+      const tiles = tilesOf(byFix, word.keeps)
+
+      for (const severities of combinations) {
+        const src = [word.src, severities.length === 0 ? '' : `severity:${severities.join(',')}`].join(' ').trim()
+        const asked = severities.length === 0 ? severityOrder : severities
+        const sum = asked.reduce((n, s) => n + tiles[s as keyof typeof tiles], 0)
+
+        expect(shownAlerts(byFix, src), `by fix, ${src}`).toBe(sum)
+        expect(shownAlerts(byRepo, src), `by repository, ${src}`).toBe(sum)
       }
     }
   })

@@ -400,6 +400,11 @@ type UnitSummary struct {
 	Places    int    `json:"places"`
 	FileCount int    `json:"fileCount"`
 
+	// IDs are the GHSA IDs of the advisories it clears and those the clones alone raise on
+	// it, and its alerts' CVE IDs, A to Z, each once, never nil: the IDs the window's filter
+	// finds a fix by, as it finds a card by fix's rows by them (unitIDs).
+	IDs []string `json:"ids"`
+
 	SecretType     string    `json:"secretType"`
 	SecretTypeName string    `json:"secretTypeName"`
 	Where          *Location `json:"where"`
@@ -444,11 +449,34 @@ func unitSummaryOf(u *Unit, alerts, clones int) UnitSummary {
 		Requires: u.Requires, Scope: u.Scope,
 		To: u.To, AtLeast: slices.Clone(nonNil(u.AtLeast)), NoFix: u.NoFix, Unpatched: u.Unpatched,
 		Tool: u.Tool, Rule: u.Rule, RuleName: u.RuleName, Places: u.Places, FileCount: len(u.Files),
+		IDs:        unitIDs(u),
 		SecretType: u.SecretType, SecretTypeName: u.SecretTypeName, Where: u.Where,
 		AlertCount: alerts, CloneCount: clones, Counts: u.Counts, Severity: u.Severity,
 		OldestAt: u.OldestAt, State: u.State, Context: u.Context, Partly: append([]Context{}, u.Partly...),
 		Pulls: []int{}, ClaimedBy: u.ClaimedBy, Batchable: u.Batchable, Ticked: u.Ticked,
 	}
+}
+
+// unitIDs are the advisory IDs of u (UnitSummary.IDs): its alerts' GHSA and CVE IDs and its
+// clone rows' GHSA IDs, A to Z, each once, never nil.
+func unitIDs(u Unit) []string {
+	ids := make([]string, 0, len(u.Alerts)+len(u.Clones))
+
+	for _, a := range u.Alerts {
+		if a.GHSA != "" {
+			ids = append(ids, a.GHSA)
+		}
+
+		ids = append(ids, a.CVEs...)
+	}
+
+	for _, c := range u.Clones {
+		ids = append(ids, c.GHSA)
+	}
+
+	slices.Sort(ids)
+
+	return slices.Compact(ids)
 }
 
 // summaries are units as a repository's card lists them, in their order, never nil.

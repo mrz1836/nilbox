@@ -293,6 +293,36 @@ func TestAUnitSummaryCountsItsAlertsAndListsNone(t *testing.T) {
 	})].Places)
 }
 
+func TestAUnitSummaryNamesItsAdvisoriesByID(t *testing.T) {
+	t.Parallel()
+
+	u := Unit{
+		Kind: KindDependabot,
+		Alerts: []UnitAlert{
+			{GHSA: "GHSA-bbbb-0000-0000", CVEs: []string{"CVE-2026-2", "CVE-2026-1"}},
+			{GHSA: "GHSA-aaaa-0000-0000", CVEs: []string{}},
+			{GHSA: "GHSA-bbbb-0000-0000", CVEs: []string{"CVE-2026-2"}},
+		},
+		Clones: []UnitClone{{GHSA: "GHSA-cccc-0000-0000"}},
+	}
+
+	assert.Equal(t, []string{
+		"CVE-2026-1", "CVE-2026-2", "GHSA-aaaa-0000-0000", "GHSA-bbbb-0000-0000", "GHSA-cccc-0000-0000",
+	}, u.Summary().IDs, "its alerts' and its clone rows' advisories, each once, A to Z")
+	assert.Equal(t, []string{}, Unit{Kind: KindCodeScanning}.Summary().IDs, "a rule names none, never nil")
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	for _, u := range planOf(t, r, exampleAPI()).Units {
+		for _, a := range u.Alerts {
+			if a.GHSA != "" {
+				assert.Contains(t, u.Summary().IDs, a.GHSA, "%s names its alerts' advisories", u.Key)
+			}
+		}
+	}
+}
+
 func TestAUnitKeepsItsKeyFromOneSweepToTheNext(t *testing.T) {
 	t.Parallel()
 

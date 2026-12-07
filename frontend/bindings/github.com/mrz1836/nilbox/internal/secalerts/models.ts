@@ -1829,6 +1829,13 @@ export interface UnitSummary {
     "ruleName": string;
     "places": number;
     "fileCount": number;
+
+    /**
+     * IDs are the GHSA IDs of the advisories it clears and those the clones alone raise on
+     * it, and its alerts' CVE IDs, A to Z, each once, never nil: the IDs the window's filter
+     * finds a fix by, as it finds a card by fix's rows by them (unitIDs).
+     */
+    "ids": string[] | null;
     "secretType": string;
     "secretTypeName": string;
     "where": Location | null;

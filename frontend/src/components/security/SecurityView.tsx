@@ -178,7 +178,7 @@ const listTitle = 'alerts'
 
 // filterWords say what the toolbar's filter looks at, under No items match.
 const filterWords =
-  'The filter looks at the alerts in every list, snoozed and dismissed ones too: their titles, packages, rules, GHSA and CVE IDs, repositories, and files, and the keys kind:, severity:, scope:, repo:, package:, state:, and is:.'
+  'The filter looks at the alerts in every list, snoozed and dismissed ones too: their packages, rules, secrets, GHSA and CVE IDs, repositories, and manifests, and the keys kind:, severity:, scope:, repo:, package:, state:, and is:.'
 
 export interface SecurityViewProps {
   security: SecurityState
