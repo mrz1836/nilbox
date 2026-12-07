@@ -406,6 +406,29 @@ describe('App’s Security tab, by repository', () => {
     expect(platform.setSecurityLens).not.toHaveBeenCalled()
   })
 
+  it('counts the repositories the toolbar’s filter keeps, and suggests their names', async () => {
+    platform.getSettings.mockResolvedValue(on())
+    platform.securityCards.mockResolvedValue(
+      securityRepoView([securityRepoCard(), securityRepoCard({ name: 'example-web' })]),
+    )
+    await renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Security' }))
+    await screen.findByRole('listitem', { name: 'acme-org/example-web' })
+
+    const field = screen.getByRole('combobox', { name: 'Filter alerts' })
+    await userEvent.type(field, 'repo:')
+
+    expect(await screen.findByRole('option', { name: /acme-org\/example-web/ })).toBeInTheDocument()
+
+    await userEvent.type(field, 'web ')
+
+    const header = within(field.closest('header') as HTMLElement)
+    await waitFor(() => {
+      expect(header.getByRole('status')).toHaveTextContent('1 match')
+    })
+    expect(screen.queryByRole('listitem', { name: 'acme-org/example-api' })).toBeNull()
+  })
+
   it('opens a card by fix from the menu bar, having Go keep the fix lens first', async () => {
     platform.getSettings.mockResolvedValue(on())
     platform.securityCards.mockResolvedValue(securityRepoView())

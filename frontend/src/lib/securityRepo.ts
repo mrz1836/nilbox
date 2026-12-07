@@ -185,6 +185,10 @@ export function groupCount(group: UnitGroup): string {
 // keeps, and how many of its alerts it hides (notInView, none when it hides none).
 export type ShownUnit = SecurityUnit & { readonly notInView?: number }
 
+// ShownRepoCard is a repository's card as the filter shows it: its units those the filter
+// keeps, each narrowed to the alerts it keeps (ShownUnit), its counts summed over them.
+export type ShownRepoCard = Omit<SecurityRepoCard, 'units'> & { units: ShownUnit[] }
+
 // UnitWords are what a unit's line says: its name, strong, then what it changes to, and
 // what it clears or where it is, muted.
 export interface UnitWords {

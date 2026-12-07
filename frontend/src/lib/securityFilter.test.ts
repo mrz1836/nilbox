@@ -1,9 +1,30 @@
 import { describe, expect, it } from 'vitest'
 
-import type { SecurityCard, SecuritySection } from '../platform'
-import { blastRow, securityAlert, securityCard, securityPackage, securityRow, securitySection } from '../test/fixtures'
-import { filterSecurity, securitySuggestions } from './securityFilter'
+import type { SecurityAlert, SecurityCard, SecurityRepoCard, SecuritySection, SecurityView } from '../platform'
+import {
+  blastRow,
+  repoLensOf,
+  securityAlert,
+  securityCard,
+  securityPackage,
+  securityRepoCard,
+  securityRow,
+  securitySection,
+  securityUnit,
+  securityView,
+  securityViewOf,
+} from '../test/fixtures'
+import { sectionsOf } from './security'
+import {
+  filterRepos,
+  filterSecurity,
+  filterView,
+  repoSuggestions,
+  securitySuggestions,
+  suggestView,
+} from './securityFilter'
 import { narrowPackage } from './securityPackage'
+import { severityOrder, unitWords, type ShownRepoCard } from './securityRepo'
 
 // cards are a list's cards: a critical advisory on two repositories, one to do and one with
 // Dependabot's pull request; a low development-only advisory; a code scanning rule; and a
@@ -21,7 +42,11 @@ function cards(): SecurityCard[] {
         generic: false,
         provider: 'GitHub',
       },
-      rows: [securityRow({ name: 'web', severity: 'critical' })],
+      rows: [
+        securityRow({ name: 'web', severity: 'critical' }, [
+          securityAlert({ key: 'secret-scanning:acme-org/web#1', severity: 'critical', manifestPath: '' }),
+        ]),
+      ],
     }),
     securityCard({
       key: 'dependabot:go/golang.org/x/net',
@@ -50,7 +75,9 @@ function cards(): SecurityCard[] {
         ],
       }),
       rows: [
-        securityRow({ name: 'web' }),
+        securityRow({ name: 'web', severity: 'critical' }, [
+          securityAlert({ key: 'dependabot:acme-org/web#2', severity: 'critical', ghsa: 'GHSA-net' }),
+        ]),
         securityRow({
           name: 'api',
           state: 'dependabot-open',
@@ -122,15 +149,52 @@ describe('filterSecurity', () => {
       'dependabot:npm/example-dev tools',
     ])
     expect(keys('kind:code')).toEqual(['code-scanning:CodeQL/go/clear-text-logging api'])
+    // Severity is each alert's own: the critical advisory's row alone, not api's high one.
     expect(keys('severity:critical')).toEqual([
       'secret-scanning:acme-org/web#1 web',
-      'dependabot:go/golang.org/x/net web,api',
+      'dependabot:go/golang.org/x/net web',
     ])
     expect(keys('package:golang.org/x/net')).toEqual(['dependabot:go/golang.org/x/net web,api'])
     expect(keys('package:go/clear-text-logging')).toEqual(['code-scanning:CodeQL/go/clear-text-logging api'])
     expect(keys('is:secret')).toEqual(['secret-scanning:acme-org/web#1 web'])
     expect(keys('is:dev')).toEqual(['dependabot:npm/example-dev tools'])
-    expect(keys('-is:secret severity:critical')).toEqual(['dependabot:go/golang.org/x/net web,api'])
+    expect(keys('-is:secret severity:critical')).toEqual(['dependabot:go/golang.org/x/net web'])
+  })
+
+  it('matches severity alert by alert, a row keeping its alerts of it alone, the card counting them', () => {
+    const alert = (name: string, number: number, severity: SecurityAlert['severity']) =>
+      securityAlert({ key: `dependabot:acme-org/${name}#${String(number)}`, number, severity })
+    const lodash = securityCard({
+      key: 'dependabot:npm/lodash',
+      title: 'lodash',
+      severity: 'critical',
+      rows: [
+        securityRow({ name: 'web', severity: 'critical' }, [alert('web', 1, 'critical'), alert('web', 2, 'medium')]),
+        securityRow({ name: 'api', severity: 'medium' }, [alert('api', 3, 'medium')]),
+        blastRow({ name: 'billing' }),
+      ],
+    })
+    const first = (query: string) =>
+      filterSecurity([securitySection({ cards: [lodash] })], query)?.sections[0]?.cards[0]
+
+    const critical = first('severity:critical')
+    expect(critical?.rows.map((r) => [r.name, r.alerts.map((a) => a.number), r.severities.critical])).toEqual([
+      ['web', [1], 1],
+    ])
+    expect(critical?.alerts).toBe(1)
+
+    const medium = first('severity:medium')
+    expect(medium?.rows.map((r) => [r.name, r.alerts.map((a) => a.number), r.severity])).toEqual([
+      ['web', [2], 'medium'],
+      ['api', [3], 'medium'],
+    ])
+    expect(medium?.alerts).toBe(2)
+    expect(medium?.severity, 'the worst of what it shows').toBe('medium')
+
+    // A row the clones alone raise holds no alert of any severity.
+    expect(first('-severity:critical')?.rows.map((r) => r.name)).toEqual(['web', 'api'])
+    expect(first('severity:high')).toBeUndefined()
+    expect(first('kind:dependabot'), 'no severity asked: every row, the card as it was').toBe(lodash)
   })
 
   it('keeps only the rows a row’s key names', () => {
@@ -268,5 +332,310 @@ describe('filterSecurity', () => {
 
     const repos = securitySuggestions(cards(), 'repo:', 5)
     expect(repos.options.map((o) => o.label)).toEqual(['acme-org/api', 'acme-org/web', 'octo-user/tools'])
+  })
+})
+
+// repoCards are a list's repositories' cards: example-api, with two npm bumps (lodash
+// clearing a high and four medium advisories, and a development-only one fixing), a CodeQL
+// rule, and a leaked secret; and example-web, with one lodash bump.
+function repoCards(): SecurityRepoCard[] {
+  const lodash = securityUnit({ counts: { critical: 0, high: 1, medium: 4, low: 0 }, alertCount: 5, alsoIn: 1 })
+  const devTool = securityUnit({
+    key: 'dependabot:npm:left-pad:tools/package.json',
+    label: 'left-pad',
+    package: 'left-pad',
+    group: 'dependabot:npm:tools/package.json',
+    manifest: 'tools/package.json',
+    manifests: ['tools/package.json'],
+    scope: 'development',
+    state: 'fixing',
+    counts: { critical: 0, high: 0, medium: 0, low: 1 },
+    alertCount: 1,
+    severity: 'low',
+    oldestAt: '2026-04-01T09:00:00Z',
+  })
+  const sql = securityUnit({
+    key: 'code-scanning:CodeQL:go/sql-injection',
+    kind: 'code-scanning',
+    label: 'go/sql-injection',
+    group: 'code-scanning:CodeQL',
+    package: '',
+    tool: 'CodeQL',
+    rule: 'go/sql-injection',
+    ruleName: 'Database query built from user-controlled sources',
+    counts: { critical: 1, high: 2, medium: 0, low: 0 },
+    alertCount: 3,
+    severity: 'critical',
+  })
+  const leak = securityUnit({
+    key: 'secret:9',
+    kind: 'secret-scanning',
+    label: 'Generic API key',
+    group: 'secret-scanning',
+    package: '',
+    scope: '',
+    secretType: 'generic_api_key',
+    secretTypeName: 'Generic API key',
+    counts: { critical: 1, high: 0, medium: 0, low: 0 },
+    alertCount: 1,
+    severity: 'critical',
+  })
+
+  return [
+    securityRepoCard({}, [lodash, devTool, sql, leak]),
+    securityRepoCard({ name: 'example-web' }, [securityUnit({ key: 'dependabot:npm:lodash:web@example-web' })]),
+  ]
+}
+
+// repoKeys are the repositories' cards a filter keeps, each with the fixes it keeps.
+function repoKeys(src: string): string[] | null {
+  const got = filterRepos([securitySection({ repos: repoCards() })], src)
+
+  return got?.sections.flatMap((s) => s.repos.map((r) => `${r.name} ${r.units.map((u) => u.label).join(',')}`)) ?? null
+}
+
+describe('filterRepos', () => {
+  it('filters nothing on an empty query', () => {
+    expect(filterRepos([securitySection({ repos: repoCards() })], ' ')).toBeNull()
+  })
+
+  it('keeps a repository by its name, and its fixes by what each is', () => {
+    expect(repoKeys('repo:web')).toEqual(['example-web lodash'])
+    expect(repoKeys('kind:code')).toEqual(['example-api go/sql-injection'])
+    expect(repoKeys('package:lodash')).toEqual(['example-api lodash', 'example-web lodash'])
+    expect(repoKeys('package:go/sql')).toEqual(['example-api go/sql-injection'])
+    expect(repoKeys('is:secret')).toEqual(['example-api Generic API key'])
+    expect(repoKeys('is:dev')).toEqual(['example-api left-pad'])
+    expect(repoKeys('scope:development')).toEqual(['example-api left-pad'])
+    expect(repoKeys('state:fixing')).toEqual(['example-api left-pad'])
+    expect(repoKeys('is:todo repo:api')).toEqual(['example-api lodash,go/sql-injection,Generic API key'])
+    expect(repoKeys('-repo:api kind:dependabot')).toEqual(['example-web lodash'])
+  })
+
+  it('matches words in what a fix says, with its repository’s name', () => {
+    expect(repoKeys('sql-injection')).toEqual(['example-api go/sql-injection'])
+    expect(repoKeys('tools/package.json')).toEqual(['example-api left-pad'])
+    expect(repoKeys('example-web')).toEqual(['example-web lodash'])
+    expect(repoKeys('-lodash')).toEqual(['example-api left-pad,go/sql-injection,Generic API key'])
+    expect(repoKeys('nothing-like-it')).toEqual([])
+  })
+
+  it('counts each fix’s alerts of the severities asked for alone, and the card its counts over what it keeps', () => {
+    const got = filterRepos([securitySection({ repos: repoCards() })], 'severity:high')
+    const api = got?.sections[0]?.repos[0] as ShownRepoCard
+    const lodash = api.units[0]
+
+    expect(api.units.map((u) => u.label)).toEqual(['lodash', 'go/sql-injection'])
+    expect(lodash?.counts).toEqual({ critical: 0, high: 1, medium: 0, low: 0 })
+    expect(lodash === undefined ? '' : unitWords(lodash).detail).toBe('clears 1 advisory (1 high) · 4 more not in view')
+    expect(api.counts).toEqual({ critical: 0, high: 3, medium: 0, low: 0 })
+    expect(api.alerts).toBe(3)
+    expect(api.severity).toBe('high')
+    expect(api.kinds).toEqual({ dependabot: 1, codeScanning: 2, secretScanning: 0 })
+    expect(api.toDo).toBe(2)
+    expect(got?.matches).toBe(2)
+
+    const unfiltered = repoCards()[0]
+    const kept = filterRepos([securitySection({ repos: [unfiltered as SecurityRepoCard] })], 'repo:api')
+    expect(kept?.sections[0]?.repos[0], 'every fix kept: the card as it was').toBe(unfiltered)
+  })
+
+  it('recounts the fixes to do and at work, and the oldest alert, over what it keeps', () => {
+    const got = filterRepos([securitySection({ repos: repoCards() })], 'is:dev')?.sections[0]?.repos[0]
+
+    expect(got?.toDo).toBe(0)
+    expect(got?.fixing).toBe(1)
+    expect(got?.oldestAt).toBe('2026-04-01T09:00:00Z')
+  })
+
+  it('drops a section none of whose repositories match, and counts each repository once', () => {
+    const sections = [
+      securitySection({ heading: 'acme-org', repos: repoCards() }),
+      securitySection({ heading: 'octo-user', repos: [securityRepoCard({ owner: 'octo-user', name: 'notes' })] }),
+    ]
+
+    const got = filterRepos(sections, 'repo:acme-org')
+    expect(got?.sections.map((s) => s.heading)).toEqual(['acme-org'])
+    expect(got?.matches).toBe(2)
+  })
+
+  it('suggests the repositories, the packages and rules, and the filters of what the list holds', () => {
+    expect(repoSuggestions(repoCards(), 'repo:', 5).options.map((o) => o.label)).toEqual([
+      'acme-org/example-api',
+      'acme-org/example-web',
+    ])
+    expect(repoSuggestions(repoCards(), 'package:', 8).options.map((o) => o.label)).toEqual(
+      expect.arrayContaining(['lodash', 'left-pad', 'go/sql-injection', 'generic_api_key']),
+    )
+    expect(repoSuggestions(repoCards(), 'is:', 3).options.map((o) => o.label)).toEqual(
+      expect.arrayContaining(['todo', 'dev', 'secret']),
+    )
+  })
+})
+
+// mixedView is a view by fix whose rows hold alerts of mixed severities: lodash on
+// example-api (critical, high, medium) and example-web (medium), and a row the clones alone
+// raise on example-docs; a CodeQL rule on example-api (high, high, low); a leaked secret on
+// example-web (critical); and a development-only package on example-api (low).
+function mixedView(): SecurityView {
+  const alert = (repo: string, n: number, severity: SecurityAlert['severity'], more: Partial<SecurityAlert> = {}) =>
+    securityAlert({ key: `x:acme-org/${repo}#${String(n)}`, number: n, severity, ...more })
+  // card is a card whose counts are its rows', as Go counts them.
+  const card = (overrides: Partial<SecurityCard> & Pick<SecurityCard, 'rows'>) =>
+    securityCard({
+      ...overrides,
+      repos: overrides.rows.length,
+      alerts: overrides.rows.reduce((n, r) => n + r.alerts.length, 0),
+    })
+  const lodash = card({
+    key: 'dependabot:npm/lodash',
+    title: 'lodash',
+    severity: 'critical',
+    package: securityPackage({ ecosystem: 'NPM', name: 'lodash', to: '4.17.21' }),
+    rows: [
+      securityRow({ name: 'example-api', severity: 'critical' }, [
+        alert('example-api', 1, 'critical'),
+        alert('example-api', 2, 'high'),
+        alert('example-api', 3, 'medium'),
+      ]),
+      securityRow({ name: 'example-web', severity: 'medium' }, [alert('example-web', 4, 'medium')]),
+      blastRow({ name: 'example-docs' }),
+    ],
+  })
+  const sql = card({
+    key: 'code-scanning:CodeQL/go/sql-injection',
+    kind: 'code-scanning',
+    title: 'go/sql-injection',
+    severity: 'high',
+    rule: { tool: 'CodeQL', id: 'go/sql-injection', name: 'SQL injection', description: '' },
+    rows: [
+      securityRow({ name: 'example-api', severity: 'high' }, [
+        alert('example-api', 5, 'high', { manifestPath: '' }),
+        alert('example-api', 6, 'high', { manifestPath: '' }),
+        alert('example-api', 7, 'low', { manifestPath: '' }),
+      ]),
+    ],
+  })
+  const leak = card({
+    key: 'secret-scanning:acme-org/example-web#8',
+    kind: 'secret-scanning',
+    title: 'Generic API key',
+    severity: 'critical',
+    secret: { type: 'generic_api_key', typeName: 'Generic API key', generic: true, provider: '' },
+    rows: [
+      securityRow({ name: 'example-web', severity: 'critical' }, [
+        alert('example-web', 8, 'critical', { manifestPath: '' }),
+      ]),
+    ],
+  })
+  const dev = card({
+    key: 'dependabot:npm/left-pad',
+    title: 'left-pad',
+    severity: 'low',
+    developmentOnly: true,
+    package: securityPackage({ ecosystem: 'NPM', name: 'left-pad', to: '1.3.0' }),
+    rows: [
+      securityRow({ name: 'example-api', severity: 'low' }, [alert('example-api', 9, 'low', { scope: 'development' })]),
+    ],
+  })
+
+  return securityView({ open: [leak, lodash, sql, dev], snoozed: [], dismissed: [] })
+}
+
+// combinations are every set of severities, the empty one for none asked.
+const combinations: readonly (readonly string[])[] = Array.from({ length: 16 }, (_, bits) =>
+  severityOrder.filter((_s, i) => (bits & (1 << i)) !== 0),
+)
+
+describe('tiles, and each lens’s cards, count the same alerts', () => {
+  // bases are filters besides severity, each with which of a card's rows it keeps, as the
+  // tiles count alerts under every filter but severity.
+  const bases: readonly { src: string; keeps: (card: SecurityCard, row: SecurityCard['rows'][number]) => boolean }[] = [
+    { src: '', keeps: () => true },
+    { src: 'kind:dependabot', keeps: (c) => c.kind === 'dependabot' },
+    { src: 'kind:code-scanning', keeps: (c) => c.kind === 'code-scanning' },
+    { src: 'repo:example-web', keeps: (_c, r) => r.name === 'example-web' },
+    { src: '-repo:example-web', keeps: (_c, r) => r.name !== 'example-web' },
+    { src: 'is:secret', keeps: (c) => c.kind === 'secret-scanning' },
+    { src: 'is:dev', keeps: (c) => c.developmentOnly },
+  ]
+
+  // tilesOf counts view's open alerts by severity, those base keeps, from the rows' own
+  // severities, as the view's posture counts them.
+  const tilesOf = (view: SecurityView, keeps: (typeof bases)[number]['keeps']) => {
+    const tiles = { critical: 0, high: 0, medium: 0, low: 0 }
+
+    for (const card of view.open) {
+      for (const row of card.rows.filter((r) => keeps(card, r))) {
+        for (const s of severityOrder) {
+          tiles[s] += row.severities[s]
+        }
+      }
+    }
+
+    return tiles
+  }
+
+  // shownAlerts sums the alerts of a list's cards as a filter shows them, in a lens.
+  const shownAlerts = (view: SecurityView, src: string) => {
+    const sections = filterView(view, 'open', src)?.sections ?? sectionsOf(view, 'open')
+
+    return sections.reduce(
+      (n, s) =>
+        n +
+        (view.lens === 'repo' ? s.repos.reduce((m, r) => m + r.alerts, 0) : s.cards.reduce((m, c) => m + c.alerts, 0)),
+      0,
+    )
+  }
+
+  it('for every set of severities, under each other filter, in the mixed sample and at scale', () => {
+    for (const byFix of [mixedView(), securityViewOf(40)]) {
+      const byRepo = repoLensOf(byFix)
+
+      for (const base of bases) {
+        const tiles = tilesOf(byFix, base.keeps)
+
+        for (const severities of combinations) {
+          const src = [base.src, severities.length === 0 ? '' : `severity:${severities.join(',')}`].join(' ').trim()
+          const asked = severities.length === 0 ? severityOrder : severities
+          const sum = asked.reduce((n, s) => n + tiles[s as keyof typeof tiles], 0)
+
+          expect(shownAlerts(byFix, src), `by fix, ${src}`).toBe(sum)
+          expect(shownAlerts(byRepo, src), `by repository, ${src}`).toBe(sum)
+        }
+      }
+    }
+  })
+
+  it('in a view of hundreds of cards', () => {
+    const byFix = securityViewOf(300)
+    const byRepo = repoLensOf(byFix)
+    const tiles = tilesOf(byFix, () => true)
+
+    for (const severities of combinations.filter((c) => c.length > 0)) {
+      const src = `severity:${severities.join(',')}`
+      const sum = severities.reduce((n, s) => n + tiles[s as keyof typeof tiles], 0)
+
+      expect(shownAlerts(byFix, src), `by fix, ${src}`).toBe(sum)
+      expect(shownAlerts(byRepo, src), `by repository, ${src}`).toBe(sum)
+    }
+  })
+})
+
+describe('filterView and suggestView', () => {
+  it('filter and suggest in the view’s own lens', () => {
+    const byFix = mixedView()
+    const byRepo = repoLensOf(byFix)
+
+    expect(filterView(byFix, 'open', 'repo:example-web')?.matches, 'cards by fix').toBe(2)
+    expect(filterView(byRepo, 'open', 'repo:example-web')?.matches, 'repositories').toBe(1)
+    expect(suggestView(byRepo, 'open', 'repo:', 5).options.map((o) => o.label)).toEqual([
+      'acme-org/example-api',
+      'acme-org/example-docs',
+      'acme-org/example-web',
+    ])
+    expect(suggestView(byFix, 'open', 'package:', 8).options.map((o) => o.label)).toEqual(
+      expect.arrayContaining(['lodash', 'go/sql-injection']),
+    )
   })
 })

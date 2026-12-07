@@ -24,12 +24,22 @@ import type {
 } from '../platform'
 import { counted, formatCount, joinList } from './format'
 import type { Edge, Story } from './nextStep'
+import type { QuerySpec } from './query'
 import { formatFull } from './time'
 import type { Tone } from './tone'
 import type { Safety } from './worktrees'
 
 // SecurityTab is one of the tab's lists.
 export type SecurityTab = 'open' | 'snoozed' | 'dismissed'
+
+// securitySpec is what the tab's filter understands (lib/securityFilter, which loads apart
+// from the first paint): the kind of alert, its severity, its dependency's scope, the
+// repository, the package (or the rule), the row's state, and is: secret, todo, or dev. A
+// card can be several of is:'s at once, so repeats must all match.
+export const securitySpec: QuerySpec = {
+  keys: ['kind', 'severity', 'scope', 'repo', 'package', 'state', 'is'],
+  multi: ['is'],
+}
 
 // securityTabs are the lists, in the order the tab offers them, each with its label.
 export const securityTabs: readonly { id: SecurityTab; label: string }[] = [

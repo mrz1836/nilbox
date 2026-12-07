@@ -1616,6 +1616,30 @@ describe('SecurityView, by repository or by fix', () => {
     expect(screen.getByRole('tab', { name: /Snoozed/ })).toHaveTextContent('1')
   })
 
+  it('narrows the repositories by the filter, each to the fixes and alerts it keeps, counting them', async () => {
+    const api = securityRepoCard({}, [
+      securityUnit({ counts: { critical: 0, high: 1, medium: 3, low: 0 }, alertCount: 4 }),
+      securityUnit({ key: 'dependabot:npm:qs:web/package.json', label: 'qs', package: 'qs' }),
+    ])
+    renderAt(<Host initial={securityRepoView([web(), api])} query="severity:medium" />)
+
+    expect(screen.getByRole('tab', { name: /Open/ })).toHaveTextContent('1 of 2')
+    expect(screen.queryByRole('listitem', { name: 'acme-org/example-web' })).toBeNull()
+
+    const card = cardNamed('acme-org/example-api')
+    expect(within(card).getByRole('img', { name: '3 medium' })).toBeInTheDocument()
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Show' }))
+
+    expect(card.querySelector('[data-unit="dependabot:npm:lodash:web/package.json"]')).toHaveTextContent(
+      'clears 3 advisories (3 medium) · 1 more not in view',
+    )
+    expect(card.querySelector('[data-unit="dependabot:npm:qs:web/package.json"]')).toBeNull()
+    expect(document.querySelector('[data-filter-hides]')).toHaveTextContent(
+      '1 more repository doesn’t match “severity:medium”',
+    )
+  })
+
   it('heads the Org order’s repositories with their owner, counting them, never the owner again', () => {
     const view = securityRepoView([], {
       order: 'org',

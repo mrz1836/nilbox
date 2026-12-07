@@ -24,7 +24,7 @@ import {
   warningsLine,
   type SecurityTab,
 } from '../../lib/security'
-import { filterSecurity } from '../../lib/securityFilter'
+import { filterView } from '../../lib/securityFilter'
 import { fixCard, fixName } from '../../lib/securityFix'
 import { narrowPackage } from '../../lib/securityPackage'
 import { lensChoices, listCount, repoCardsOf, sortChoicesOf } from '../../lib/securityRepo'
@@ -965,7 +965,7 @@ export default function SecurityView({
   // inbox's tabs count theirs while it filters.
   const lists = securityTabs.map((t) => {
     const all = sectionsOf(view, t.id)
-    const filtered = lens === 'repo' ? null : filterSecurity(all, query, narrowPackage)
+    const filtered = filterView(view, t.id, query, narrowPackage)
 
     return { tab: t, n: listCount(view, t.id), sections: filtered?.sections ?? all, filtered }
   })

@@ -57,8 +57,7 @@ import {
   type NotificationLists,
 } from './lib/notifications'
 import type { ReleaseRequest } from './lib/release'
-import { findCard, findCardByURL, listOf, sectionsOf, type SecurityTab } from './lib/security'
-import { filterSecurity, securitySpec, securitySuggestions } from './lib/securityFilter'
+import { findCard, findCardByURL, securitySpec, type SecurityTab } from './lib/security'
 import { useSecurity, useSecurityChips } from './lib/useSecurity'
 import { useFixes } from './lib/useFixes'
 import type { RunRequest } from './lib/scriptRuns'
@@ -126,7 +125,6 @@ import {
   type AppNotification,
   type AutopilotTarget,
   type GitHubBulkDone,
-  type SecurityCard,
   type SecurityChipInfo,
   type SecurityPull,
   type SecurityView,
@@ -158,9 +156,6 @@ const SecurityView = lazy(() => import('./components/security/SecurityView'))
 // the same array.
 const noAgentSessions: readonly AgentSession[] = []
 
-// noSecurityCards is the Security tab's list before it is read, shared so it stays the
-// same array.
-const noSecurityCards: readonly SecurityCard[] = []
 // The first-run setup loads only when it shows, so a window opening on the inbox never
 // pays for it.
 const SetupView = lazy(() => import('./components/setup/SetupView'))
@@ -173,20 +168,21 @@ const CardGuideDialog = lazy(() =>
 // toolbar counts its matches only on the Settings page, which loads it with its own code
 // on its first visit, so the inbox's first paint never pays for it.
 const loadSettingsIndex = () => import('./lib/settingsIndex')
+// The Security tab's filter, which the toolbar counts and suggests with in either lens, loads
+// on its own the same way: the tab imports it with its own code.
+const loadSecurityFilter = () => import('./lib/securityFilter')
 
-type SettingsIndex = Awaited<ReturnType<typeof loadSettingsIndex>>
-
-// useSettingsIndex is the settings' index, null until it has loaded, which the window
-// starts once it has painted, long before the Settings page can show. A load that fails
-// leaves the toolbar without a count; the page imports the index itself.
-function useSettingsIndex(): SettingsIndex | null {
-  const [index, setIndex] = useState<SettingsIndex | null>(null)
+// useLoaded is what load loads, null until it has, which the window starts once it has
+// painted, long before the page that needs it can show. A load that fails leaves the
+// toolbar without a count or suggestions; the page imports the module itself.
+function useLoaded<T>(load: () => Promise<T>): T | null {
+  const [loaded, setLoaded] = useState<T | null>(null)
 
   useEffect(() => {
-    loadSettingsIndex().then(setIndex, () => undefined)
-  }, [])
+    load().then(setLoaded, () => undefined)
+  }, [load])
 
-  return index
+  return loaded
 }
 
 // SetupCover stands over the window while the setup's code loads, opaque, so the inbox
@@ -752,7 +748,8 @@ export function App() {
   const worktreesQuery = useQueryOf(nav.queries.worktrees)
   const notificationsQuery = useQueryOf(nav.queries.notifications)
   const settingsQuery = useQueryOf(nav.queries.settings)
-  const settingsIndex = useSettingsIndex()
+  const settingsIndex = useLoaded(loadSettingsIndex)
+  const securityFilter = useLoaded(loadSecurityFilter)
   // onFilterBy is made once, so the inbox's cards, which take it, keep their identity.
   const [onFilterBy] = useState(() => (key: string, value: string) => {
     go({ type: 'filterBy', view: 'inbox', key, value })
@@ -1479,17 +1476,19 @@ export function App() {
   const wtRepos = sweeps.snapshot?.repos ?? []
   const wtOptions = { agentName: (id: AgentID) => agentName(config.agents, id) }
 
-  // securityMatches is how many cards of the Security tab's list the toolbar's filter
-  // keeps, and securitySuggest what it suggests, worked out here, where they are kept until
-  // the view, its list, or the query changes: a filter of hundreds of cards, not one for
-  // every render of the window.
+  // securityMatches is how many cards of the Security tab's list the toolbar's filter keeps
+  // in the lens it shows, and securitySuggest what it suggests, worked out here, where they
+  // are kept until the view, its list, or the query changes: a filter of hundreds of cards,
+  // not one for every render of the window.
   const securityShown = security.view
   const securityMatches =
-    securityShown === null
+    securityShown === null || securityFilter === null
       ? null
-      : (filterSecurity(sectionsOf(securityShown, securityTab), securityQuery)?.matches ?? null)
-  const securityList = securityShown === null ? noSecurityCards : listOf(securityShown, securityTab)
-  const securitySuggest = (src: string, caret: number) => securitySuggestions(securityList, src, caret)
+      : (securityFilter.filterView(securityShown, securityTab, securityQuery)?.matches ?? null)
+  const securitySuggest =
+    securityShown === null || securityFilter === null
+      ? undefined
+      : (src: string, caret: number) => securityFilter.suggestView(securityShown, securityTab, src, caret)
 
   // searchFor is the toolbar's field on a page that has one: its query, what it counts,
   // and what it suggests.

@@ -17,6 +17,7 @@ import {
   unitStateLabel,
   unitWords,
   type RepoFixScope,
+  type ShownRepoCard,
   type ShownUnit,
 } from '../../lib/securityRepo'
 import { formatAge } from '../../lib/time'
@@ -38,10 +39,6 @@ import { RelativeTime } from '../RelativeTime'
 import { hoverClass } from '../TriageControls'
 import { StateTag } from './parts'
 import { RepoTriage, type SecurityActions } from './SecurityRow'
-
-// ShownRepoCard is a repository's card as the filter shows it: its units those the filter
-// keeps, each narrowed to the alerts it keeps (ShownUnit), and its counts summed over them.
-export type ShownRepoCard = Omit<SecurityRepoCard, 'units'> & { units: ShownUnit[] }
 
 // severityFills are each severity's part of a card's severity bar and its swatch: one hue,
 // the danger token's, fading a step for each severity less bad, so the worst is the boldest
