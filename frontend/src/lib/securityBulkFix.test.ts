@@ -21,7 +21,7 @@ function dep(pkg: string, over: Partial<SecurityFixUnit> = {}): SecurityFixUnit 
 
 // pick is example-api's pick of the units keyed keys.
 function pick(keys: string[]): BulkPick {
-  return { owner: 'acme-org', name: 'example-api', cloned: true, units: keys }
+  return { card: 'repo:acme-org/example-api', owner: 'acme-org', name: 'example-api', cloned: true, units: keys }
 }
 
 describe('Fix, one session each', () => {

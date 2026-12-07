@@ -52,6 +52,10 @@ export interface BulkFixDialogProps {
   // samples reports sample alerts standing in (View.samples): the dialog shows what it
   // would launch, and launches nothing.
   samples?: boolean
+  // onLaunched hears a repository's session start, by its card's key, with the keys of its
+  // fixes ticked, which select mode then unticks: those launched, and those left for the
+  // next pass.
+  onLaunched?: ((card: string, units: readonly string[]) => void) | undefined
   onClose: () => void
   // onReport says, in the tab's toast, what started and what didn't once the dialog closed
   // while its launches ran.
@@ -132,8 +136,8 @@ function BulkRow({
           {launch === undefined && held === '' && size !== '' && <span className="text-xs text-warning">{size}</span>}
           {launch === undefined && worst && rest > 0 && (
             <span className="text-xs text-muted">
-              The {counted(launching.length, 'worst', 'worst')} now; {counted(rest, 'fix stays', 'fixes stay')} ticked
-              to do.
+              The {counted(launching.length, 'worst', 'worst')} now; {counted(rest, 'fix waits', 'fixes wait')} for the
+              next pass.
             </span>
           )}
           {launch === undefined && left !== '' && <span className="text-xs text-muted">{left}</span>}
@@ -166,27 +170,41 @@ function BulkRow({
 // and the alerts they clear; held, saying why, while nothing ticked there is still to do,
 // it holds more than one checklist does (50), or Go says it can't launch; and the ticked
 // fixes a launch claimed since, left out and counted. Past 10 fixes in a session it warns
-// that large sessions stall, and offers the 10 worst of each, the rest left ticked. Then the
+// that large sessions stall, and offers the 10 worst of each, as pass 1: the rest wait for
+// the next pass, which each card offers once this one's pull request merges. Then the
 // launch options with the batch prompts alone (batchPrompts), each repository on its own
 // launch defaults (ResolveRepos), the profile never chosen here, and the first one's preview.
 //
 // Open launches each through the launch queue the Fix dialogs share (useLaunchQueue), one
 // after another: a repository not cloned is cloned first, then its one session names every
 // alert of its fixes (RepoLaunchRequest.alerts), which Go takes whole as units, claims for
-// its batch, and fills the checklist with.
+// its batch, and fills the checklist with. Each that starts unticks its repository's fixes in
+// select mode (onLaunched), those left for the next pass too.
 export default function BulkFixDialog({
   picks,
   agents,
   cloneWhere,
   samples = false,
+  onLaunched,
   onClose,
   onReport,
 }: BulkFixDialogProps) {
   const id = useId()
   const [choices, setChoices] = useState<Choices>(noChoices)
-  // worst takes the 10 worst fixes of each repository, the rest left ticked to do.
+  // worst takes the 10 worst fixes of each repository, pass 1, the rest left for the next.
   const [worst, setWorst] = useState(false)
-  const queue = useLaunchQueue({ agents, onClose, onReport })
+  const queue = useLaunchQueue({
+    agents,
+    onClose,
+    onReport,
+    onStarted: (key) => {
+      const pick = picks.find((p) => `${p.owner}/${p.name}` === key)
+
+      if (pick !== undefined) {
+        onLaunched?.(pick.card, pick.units)
+      }
+    },
+  })
   const { ticks, launches, running, close } = queue
   const repos = picks.map((p) => `${p.owner}/${p.name}`)
   const reposKey = repos.join('\u0000')
@@ -342,8 +360,8 @@ export default function BulkFixDialog({
           <span className="min-w-0 grow basis-36 text-text">
             {worst ? (
               <>
-                <strong className="font-semibold">The {sizeWarnAbove} worst of each now.</strong> The rest stay ticked
-                to do.
+                <strong className="font-semibold">Pass 1 now: the {sizeWarnAbove} worst of each.</strong> Each card
+                offers the next pass once this one’s pull request merges.
               </>
             ) : (
               <>

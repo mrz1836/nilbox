@@ -120,9 +120,10 @@ export interface LaunchQueueOptions {
   // onReport says, in the tab's toast, what started and what didn't once the dialog closed
   // while its launches ran.
   onReport: (message: Omit<ToastMessage, 'id'>) => void
-  // onStarted hears of each launch that started, a held one's too once started beside its
-  // session, as a dialog that reads again what its launch took on.
-  onStarted?: (() => void) | undefined
+  // onStarted hears of each launch that started, by its key, a held one's too once started
+  // beside its session, as a dialog that reads again what its launch took on, or select mode
+  // unticking what it launched.
+  onStarted?: ((key: string) => void) | undefined
 }
 
 // LaunchQueue is a dialog's launches as useLaunchQueue runs them.
@@ -212,7 +213,7 @@ export function useLaunchQueue({ agents, onClose, onReport, onStarted }: LaunchQ
         ticks.set([key], false)
       }
 
-      onStarted?.()
+      onStarted?.(key)
     }
 
     set(key, outcome)

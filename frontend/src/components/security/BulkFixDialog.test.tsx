@@ -91,7 +91,7 @@ function many(repo: string, n: number): SecurityFixUnit[] {
 function pickOf(repo: string, units: readonly SecurityFixUnit[], keys = units.map((u) => u.key)): BulkPick {
   const [owner = '', name = ''] = repo.split('/')
 
-  return { owner, name, cloned: true, units: keys }
+  return { card: `repo:${repo}`, owner, name, cloned: true, units: keys }
 }
 
 // keysOf are the alert keys units name.
@@ -112,6 +112,7 @@ function open(
   platform.repoFixPlan.mockImplementation((repo) => Promise.resolve(plans[repo] ?? fixPlan([])))
   platform.listPrompts.mockResolvedValue(over.prompts ?? library)
   const onReport = vi.fn()
+  const onLaunched = vi.fn()
   let unmount: () => void = () => undefined
   const onClose = vi.fn(() => {
     unmount()
@@ -122,6 +123,7 @@ function open(
       agents={agents()}
       cloneWhere="~/projects"
       samples={over.samples ?? false}
+      onLaunched={onLaunched}
       onClose={onClose}
       onReport={onReport}
     />,
@@ -129,7 +131,7 @@ function open(
 
   unmount = view.unmount
 
-  return { onClose, onReport, dialog: screen.getByRole('dialog') }
+  return { onClose, onReport, onLaunched, dialog: screen.getByRole('dialog') }
 }
 
 // rowOf is the dialog's row of repo.
@@ -188,11 +190,11 @@ describe('BulkFixDialog', () => {
     expect(await within(dialog).findByRole('button', { name: 'Open 1 session in Claude · 1 fix' })).toBeEnabled()
   })
 
-  it('warns past 10 fixes, holds past 50, and takes the 10 worst of each, the rest left ticked', async () => {
+  it('warns past 10 fixes, holds past 50, and takes the 10 worst of each as pass 1, unticking the rest', async () => {
     platform.launchRepo.mockResolvedValue(launchResult({ notice: '' }))
     const apiUnits = many(api, 12)
     const webUnits = many(web, 51)
-    const { dialog } = open([pickOf(api, apiUnits), pickOf(web, webUnits)], {
+    const { dialog, onLaunched } = open([pickOf(api, apiUnits), pickOf(web, webUnits)], {
       [api]: fixPlan(apiUnits),
       [web]: fixPlan(webUnits),
     })
@@ -209,9 +211,9 @@ describe('BulkFixDialog', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Take the 10 worst of each' }))
 
     expect(dialog.querySelector('[data-guard]')).toHaveTextContent(
-      'The 10 worst of each now. The rest stay ticked to do.',
+      'Pass 1 now: the 10 worst of each. Each card offers the next pass once this one’s pull request merges.',
     )
-    expect(rowOf(dialog, api)).toHaveTextContent('The 10 worst now; 2 fixes stay ticked to do.')
+    expect(rowOf(dialog, api)).toHaveTextContent('The 10 worst now; 2 fixes wait for the next pass.')
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Open 2 sessions in Claude · 20 fixes' }))
 
@@ -221,6 +223,11 @@ describe('BulkFixDialog', () => {
     expect(platform.launchRepo.mock.calls.map(([req]) => req.alerts)).toEqual([
       keysOf(apiUnits.slice(0, 10)),
       keysOf(webUnits.slice(0, 10)),
+    ])
+    // Each repository that started unticks its every fix, those left for the next pass too.
+    expect(onLaunched.mock.calls).toEqual([
+      [`repo:${api}`, apiUnits.map((u) => u.key)],
+      [`repo:${web}`, webUnits.map((u) => u.key)],
     ])
   })
 

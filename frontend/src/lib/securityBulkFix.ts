@@ -8,9 +8,11 @@ import type { SecurityFixPlan, SecurityFixUnit } from '../platform'
 import { counted, formatCount } from './format'
 import { placeOf, shortName, sizeMost, sizeWarnAbove } from './securityRepoFix'
 
-// BulkPick is a repository the bulk bar hands the dialog: its owner and name, whether its
-// card says it is cloned, and the keys of its fix units ticked, in Go's order.
+// BulkPick is a repository the bulk bar hands the dialog: its card's key, its owner and
+// name, whether its card says it is cloned, and the keys of its fix units ticked, in Go's
+// order.
 export interface BulkPick {
+  card: string
   owner: string
   name: string
   cloned: boolean

@@ -1,4 +1,4 @@
-import { memo, useState, type ReactNode } from 'react'
+import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { attempt } from '../../lib/call'
 import { counted, formatCount } from '../../lib/format'
@@ -26,7 +26,7 @@ import {
   type ShownRepoCard,
   type ShownUnit,
 } from '../../lib/securityRepo'
-import { cardBox, noUnits, tickable, untickableWhy } from '../../lib/securitySelect'
+import { cardBox, clickTicks, noUnits, tickable, untickableWhy } from '../../lib/securitySelect'
 import { noSessionsById, sessionsFor, type SessionsById } from '../../lib/securitySessions'
 import { cardSession, endedShownMs, sinceWhen } from '../../lib/sessions'
 import { formatAge, formatAgo } from '../../lib/time'
@@ -865,6 +865,15 @@ export const RepoCardView = memo(function RepoCardView({
   const selectCard = tab === 'open' ? actions.onSelectCard : undefined
   const selectUnit = tab === 'open' ? actions.onSelectUnit : undefined
   const box = cardBox(card.units, selected)
+  // boxRef is the card's box, which shows partly ticked from what is ticked after every
+  // render: a click clears the browser's own indeterminate whatever the ticks say.
+  const boxRef = useRef<HTMLInputElement>(null)
+
+  useLayoutEffect(() => {
+    if (boxRef.current !== null) {
+      boxRef.current.indeterminate = box.mixed
+    }
+  })
 
   return (
     <li
@@ -896,13 +905,13 @@ export const RepoCardView = memo(function RepoCardView({
             title={box.disabled ? 'Nothing here a batch can take' : `Tick every fix to do on ${name}`}
             checked={box.checked}
             disabled={box.disabled}
-            ref={(el) => {
-              if (el !== null) {
-                el.indeterminate = box.mixed
-              }
-            }}
+            ref={boxRef}
             onChange={(e) => {
-              selectCard(card, e.target.checked, e.nativeEvent instanceof MouseEvent && e.nativeEvent.shiftKey)
+              // What a click does comes from what is ticked, never the box the browser
+              // toggled: a partly ticked box unticks the card, then ticks it all. The box
+              // shows what is ticked until the ticks change, the browser having cleared it.
+              e.currentTarget.indeterminate = box.mixed
+              selectCard(card, clickTicks(box), e.nativeEvent instanceof MouseEvent && e.nativeEvent.shiftKey)
             }}
             className="checkbox"
           />

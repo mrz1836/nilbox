@@ -40,15 +40,22 @@ import {
 import type { BulkPick } from '../../lib/securityBulkFix'
 import type { FixPreset } from '../../lib/securityRepoFix'
 import {
-  alertTargetsOf,
+  doneEntries,
+  entriesName,
   noSelection,
   noUnits,
   pickedIn,
   picksName,
+  prunedSelection,
   rangeOf,
+  triageBatches,
+  triageEntries,
+  wholeTicked,
   withCard,
+  withoutUnits,
   withUnit,
   type Selection,
+  type TriageEntry,
 } from '../../lib/securitySelect'
 import { cardSessionsById, repoSessionsById, sessionsById } from '../../lib/securitySessions'
 import { shareView } from '../../lib/securityShare'
@@ -77,6 +84,7 @@ import {
   type Settings,
   type SecurityAlertKind,
   type SecurityCard,
+  type SecurityFixPlan,
   type SecurityLens,
   type SecurityPull,
   type SecurityRepoCard,
@@ -725,6 +733,94 @@ function useTriage(security: SecurityState) {
 // Triage is the tab's triage and toast (useTriage).
 type Triage = ReturnType<typeof useTriage>
 
+// Batched is how a run of triage calls went: how many Go took, one after another, the view
+// the last answered (null for none), and why it refused the next ('' while it refused none).
+interface Batched {
+  ran: number
+  view: View | null
+  error: string
+}
+
+// inBatches runs call on each batch of targets in turn, each at most what one call takes
+// (maxTargets), stopping at the first Go refuses.
+async function inBatches(
+  batches: readonly SecurityTarget[][],
+  call: (targets: SecurityTarget[]) => Promise<View>,
+): Promise<Batched> {
+  let view: View | null = null
+  let ran = 0
+
+  for (const batch of batches) {
+    const result = await attempt(call(batch))
+
+    if (!result.ok) {
+      return { ran, view, error: result.error }
+    }
+
+    view = result.data
+    ran += 1
+  }
+
+  return { ran, view, error: '' }
+}
+
+// BulkRun is a bulk snooze or dismissal as it ran, which its toast words: snooze for days, or
+// dismiss; when it ended (now); its calls (run); the entries every call carrying them did
+// (done), and those it didn't (rest); the targets of the calls Go took (sent), in their
+// batches; and the tab's state and toast.
+interface BulkRun {
+  what: 'snooze' | 'dismiss'
+  days: number | null
+  now: Date
+  run: Batched
+  done: readonly TriageEntry[]
+  rest: readonly TriageEntry[]
+  sent: readonly SecurityTarget[][]
+  security: SecurityState
+  triage: Triage
+}
+
+// bulkToast is what the toast says of a bulk snooze or dismissal, as the tab's triage says
+// one ("Snoozed until Wed, 9:00 AM", "Dismissed", named for what it set aside), with Undo,
+// which brings back every target it sent, in calls Go takes; after a refusal, what it
+// couldn't and why, and what it did.
+function bulkToast(b: BulkRun): Omit<ToastMessage, 'id'> {
+  const doneName = entriesName(b.done)
+  const past = b.what === 'snooze' ? 'Snoozed' : 'Dismissed'
+  const undo = () => {
+    b.triage.close()
+    void inBatches(b.sent, restoreSecurity).then((back) => {
+      if (back.view !== null) {
+        b.security.setView(back.view)
+      }
+
+      if (back.error !== '') {
+        b.triage.say({ text: `Could not restore “${doneName}”`, detail: back.error, tone: 'error' })
+      }
+    })
+  }
+  const undoable = b.done.length > 0 ? { undo } : {}
+
+  if (b.run.error !== '') {
+    return {
+      text: `Could not ${b.what} “${entriesName(b.rest)}”`,
+      detail: b.done.length > 0 ? `${b.run.error} ${past} ${doneName}.` : b.run.error,
+      tone: 'error',
+      ...undoable,
+    }
+  }
+
+  let text = past
+
+  if (b.days !== null && b.run.view !== null) {
+    const until = snoozedUntil(b.run.view, b.sent.flat())
+
+    text = `Snoozed until ${formatWhen(b.now, until === '' ? snoozeEnd(b.now, b.days) : new Date(until))}`
+  }
+
+  return { text, detail: doneName, ...undoable }
+}
+
 // Latest is what the cards' actions act on when they run (SecurityView's act): the tab as last
 // drawn.
 interface Latest {
@@ -753,18 +849,30 @@ type TabActions = Omit<
     onAlsoIn: (key: string, tab: SecurityTab) => void
   }
 
-// rangeIn are the repositories' cards of the Open list from the one keyed from to card, as
-// the list draws them under query (the cards between two drawn are drawn too), each as
-// the filter shows it, card itself as clicked: a shift-click's range.
-function rangeIn(view: View, query: string, from: string, card: ShownRepoCard): ShownRepoCard[] {
+// drawnRepos are the keys of the repositories' cards list draws now, in its order.
+function drawnRepos(list: HTMLElement | null): string[] {
+  return Array.from(list?.querySelectorAll('li[data-card^="repo:"]') ?? [], (el) => el.getAttribute('data-card') ?? '')
+}
+
+// rangeIn are the repositories' cards drawn now (drawn, their keys in the list's order) from
+// the one keyed from to card, by their place in the list, each as the filter under query
+// shows it, card itself as clicked: a shift-click's range. Only card when from isn't drawn
+// now, as after a change of order or filter drew the list from its first page again.
+function rangeIn(
+  view: View,
+  query: string,
+  drawn: readonly string[],
+  from: string,
+  card: ShownRepoCard,
+): ShownRepoCard[] {
+  if (!drawn.includes(from) || !drawn.includes(card.key)) {
+    return [card]
+  }
+
   const cards = repoCardsOf(filterView(view, 'open', query)?.sections ?? sectionsOf(view, 'open'))
   const byKey = new Map(cards.map((c) => [c.key, c]))
 
-  return rangeOf(
-    cards.map((c) => c.key),
-    from,
-    card.key,
-  ).flatMap((key) => {
+  return rangeOf(drawn, from, card.key).flatMap((key) => {
     const c = key === card.key ? card : byKey.get(key)
 
     return c === undefined ? [] : [c]
@@ -897,6 +1005,7 @@ export default function SecurityView({
   }
 
   const triage = useTriage(security)
+  const clock = useClock()
   const [guide, setGuide] = useState(false)
   const [fixing, setFixing] = useState<Fixing | null>(null)
   const [repoFixing, setRepoFixing] = useState<RepoFixing | null>(null)
@@ -906,6 +1015,25 @@ export default function SecurityView({
   const [selecting, setSelecting] = useState(false)
   const [selection, setSelection] = useState<Selection>(noSelection)
   const lastBox = useRef('')
+  // Each view the tab takes drops the ticks whose fixes the user may no longer tick (a launch
+  // claimed them, something is under way about them, or they left Open), so none comes back
+  // ticked on its own. By fix, the view holds no repository to tell by, and the ticks wait.
+  const [prunedFor, setPrunedFor] = useState(view)
+
+  if (view !== prunedFor) {
+    setPrunedFor(view)
+
+    if (view?.lens === 'repo') {
+      const kept = prunedSelection(selection, repoCardsOf(view.shown.open))
+
+      if (kept !== selection) {
+        setSelection(kept)
+      }
+    }
+  }
+
+  // listRef is the list's cards, where a shift-click finds the cards drawn.
+  const listRef = useRef<HTMLDivElement>(null)
   // bulkFixing are the repositories select mode's Fix, one session each, is open on, and
   // bulkBusy holds the bulk bar while its snooze or dismissal reads what it sets aside.
   const [bulkFixing, setBulkFixing] = useState<readonly BulkPick[] | null>(null)
@@ -1011,7 +1139,9 @@ export default function SecurityView({
     onSelectCard: (card, on, range) => {
       const { view: shown, query: q } = latest.current
       const cards =
-        range && lastBox.current !== '' && shown !== null ? rangeIn(shown, q, lastBox.current, card) : [card]
+        range && lastBox.current !== '' && shown !== null
+          ? rangeIn(shown, q, drawnRepos(listRef.current), lastBox.current, card)
+          : [card]
 
       lastBox.current = card.key
       setSelection((was) => cards.reduce((s, c) => withCard(s, c, on), was))
@@ -1025,7 +1155,6 @@ export default function SecurityView({
   const [headError, setHeadError] = useState('')
   const [checking, setChecking] = useState(false)
   const [checkError, setCheckError] = useState('')
-  const listRef = useRef<HTMLDivElement>(null)
   // scrolled is the request last scrolled to, and faded the one whose mark has faded.
   const scrolled = useRef(0)
   const fade = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -1133,10 +1262,12 @@ export default function SecurityView({
   // picked are the repositories with fixes ticked that a batch may still take, in Go's
   // order, which the bulk bar counts and acts on.
   const picked = selectMode ? pickedIn(repoCardsOf(view.shown.open), selection) : []
-  // setAsideTicked snoozes for days, or with null dismisses, every alert of the fixes
-  // ticked: it reads each repository's plan (RepoFixPlan, a local read) for the alerts its
-  // card only counts, then sets them aside as a card's triage does, its toast offering Undo,
-  // and unticks them.
+  // setAsideTicked snoozes for days, or with null dismisses, what is ticked: a repository
+  // whose every fix is ticked whole, as its own triage does, and each fix of any other by its
+  // alerts, read from the repository's plan (RepoFixPlan, a local read; the card only counts
+  // them), in calls Go takes (maxTargets) one after another, stopping at the first refused.
+  // It unticks what the calls did, keeps the rest ticked, and says it in the toast: what was
+  // set aside, with Undo, and what was refused and why.
   const setAsideTicked = (days: number | null) => {
     if (bulkBusy || picked.length === 0) {
       return
@@ -1145,20 +1276,33 @@ export default function SecurityView({
     const chosen = picked
     const name = picksName(chosen)
     const what = days === null ? 'dismiss' : 'snooze'
+    const partial = chosen.filter((p) => !wholeTicked(p))
+    const call = (targets: SecurityTarget[]) =>
+      days === null ? dismissSecurity(targets) : snoozeSecurity(targets, days)
 
     setBulkBusy(true)
-    void attempt(all(chosen.map((p) => repoFixPlan(`${p.card.owner}/${p.card.name}`)))).then((result) => {
-      setBulkBusy(false)
-
-      if (!result.ok) {
-        triage.say({ text: `Could not ${what} “${name}”`, detail: result.error, tone: 'error' })
+    void attempt(all(partial.map((p) => repoFixPlan(`${p.card.owner}/${p.card.name}`)))).then(async (read) => {
+      if (!read.ok) {
+        setBulkBusy(false)
+        triage.say({ text: `Could not ${what} “${name}”`, detail: read.error, tone: 'error' })
 
         return
       }
 
-      const targets = alertTargetsOf(chosen, result.data)
+      const plans = new Map<string, SecurityFixPlan>()
 
-      if (targets.length === 0) {
+      partial.forEach((p, i) => {
+        const plan = read.data[i]
+
+        if (plan !== undefined) {
+          plans.set(p.card.key, plan)
+        }
+      })
+
+      const entries = triageEntries(chosen, plans)
+
+      if (entries.length === 0) {
+        setBulkBusy(false)
         triage.say({
           text: `Nothing to ${what}`,
           detail: `${name}: the clones alone raise them, with no alert of GitHub’s`,
@@ -1167,19 +1311,45 @@ export default function SecurityView({
         return
       }
 
-      if (days === null) {
-        triage.dismiss(targets, name)
-      } else {
-        triage.snooze(targets, name, days)
+      const batches = triageBatches(entries)
+      const run = await inBatches(
+        batches.map((b) => b.targets),
+        call,
+      )
+      const done = doneEntries(entries, batches, run.ran)
+
+      setBulkBusy(false)
+
+      if (run.view !== null) {
+        security.setView(run.view)
       }
 
-      clearSelection()
+      setSelection((was) =>
+        withoutUnits(
+          was,
+          done.map((e) => [e.card, e.units] as const),
+        ),
+      )
+      triage.say(
+        bulkToast({
+          what,
+          days,
+          now: clock.getSnapshot(),
+          run,
+          done,
+          rest: entries.filter((e) => !done.includes(e)),
+          sent: batches.slice(0, run.ran).map((b) => b.targets),
+          security,
+          triage,
+        }),
+      )
     })
   }
   // fixTicked opens Fix, one session each, on the repositories ticked and their fixes.
   const fixTicked = () => {
     setBulkFixing(
       picked.map((p) => ({
+        card: p.card.key,
         owner: p.card.owner,
         name: p.card.name,
         cloned: p.card.cloned,
@@ -1490,6 +1660,9 @@ export default function SecurityView({
             samples={view.samples}
             agents={agents}
             cloneWhere={cloneWhere}
+            onLaunched={(card, units) => {
+              setSelection((was) => withoutUnits(was, [[card, units]]))
+            }}
             onClose={() => {
               setBulkFixing(null)
             }}

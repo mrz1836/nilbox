@@ -961,7 +961,7 @@ describe('RepoCardView, select mode', () => {
     expect(onSelectCard).toHaveBeenLastCalledWith(card, false, false)
   })
 
-  it('is partly ticked while some of its fixes are, and ticks the rest', async () => {
+  it('is partly ticked while some of its fixes are, and a click unticks them, whatever the browser toggled', async () => {
     const onSelectCard = vi.fn()
     const card = mixed()
     selecting(
@@ -974,7 +974,9 @@ describe('RepoCardView, select mode', () => {
 
     await userEvent.click(box())
 
-    expect(onSelectCard).toHaveBeenLastCalledWith(card, true, false)
+    expect(onSelectCard).toHaveBeenLastCalledWith(card, false, false)
+    // The ticks didn't change here, so the box shows them as they are: partly ticked still.
+    expect(box()).toBePartiallyChecked()
   })
 
   it('ticks a fix on its line, but never a secret or one already under way, saying why', async () => {
