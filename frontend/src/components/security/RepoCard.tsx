@@ -22,13 +22,7 @@ import {
   type ShownUnit,
 } from '../../lib/securityRepo'
 import { formatAge } from '../../lib/time'
-import {
-  openExternal,
-  type SecurityRepoCard,
-  type SecuritySeverity,
-  type SecuritySeverityCounts,
-  type SecurityUnit,
-} from '../../platform'
+import { openExternal, type SecurityRepoCard, type SecuritySeverityCounts, type SecurityUnit } from '../../platform'
 import { optionsClass, partRing } from '../card/AgentSlot'
 import { ActionColumn, cardVerbClass } from '../card/CardActions'
 import { cardRowClass, edgeBar, ToneChip, TriageTag } from '../card/CardParts'
@@ -38,18 +32,8 @@ import { BoxIcon, BugIcon, ChevronDownIcon, ExternalIcon, FolderIcon, LockIcon, 
 import { MenuButton } from '../Menu'
 import { RelativeTime } from '../RelativeTime'
 import { hoverClass } from '../TriageControls'
-import { StateTag } from './parts'
+import { severityFills, StateTag } from './parts'
 import { RepoTriage, type SecurityActions } from './SecurityRow'
-
-// severityFills are each severity's part of a card's severity bar and its swatch: one hue,
-// the danger token's, fading a step for each severity less bad, so the worst is the boldest
-// in either theme. The bar only orders them; the counts under it say which is which.
-const severityFills: Readonly<Record<SecuritySeverity, string>> = {
-  critical: 'bg-danger',
-  high: 'bg-danger/70',
-  medium: 'bg-danger/45',
-  low: 'bg-danger/25',
-}
 
 // SeverityBar is a repository card's state column: its alerts by severity, worst first, as
 // a gapped bar whose parts are as long as their counts, and the counts under it.

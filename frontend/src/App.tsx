@@ -540,7 +540,7 @@ type NavAction =
   | { type: 'reveal' }
   | { type: 'search'; view: SearchView; query: string }
   | { type: 'filterBy'; view: 'inbox' | 'security'; key: string; value: string }
-  | { type: 'setFilter'; view: 'inbox' | 'security'; key: string; value: string; negated?: boolean }
+  | { type: 'setFilter'; view: 'inbox' | 'security'; key: string; value: string; negated: boolean }
   | { type: 'notifications'; tab: NotificationsTab }
   | { type: 'notificationLists'; lists: NotificationLists }
 
@@ -777,6 +777,11 @@ export function App() {
   // onSecurityFilterBy is the Security tab's, which a row's repository adds to its query.
   const [onSecurityFilterBy] = useState(() => (key: string, value: string) => {
     go({ type: 'filterBy', view: 'security', key, value })
+  })
+  // onSecuritySetFilter is the Security tab's tiles' and switches', each toggling one value of
+  // its query as typed.
+  const [onSecuritySetFilter] = useState(() => (key: string, value: string, negated = false) => {
+    go({ type: 'setFilter', view: 'security', key, value, negated })
   })
   // searchRef is the toolbar's field, which ⌘F focuses.
   const searchRef = useRef<HTMLInputElement>(null)
@@ -1795,6 +1800,7 @@ export function App() {
                                       go({ type: 'search', view: 'security', query: '' })
                                     }}
                                     onFilterBy={onSecurityFilterBy}
+                                    onSetFilter={onSecuritySetFilter}
                                     onSnoozeSettings={openSnoozeSettings}
                                     request={securityRequest}
                                     onOpenCard={(key, tab) => {

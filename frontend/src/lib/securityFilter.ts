@@ -459,8 +459,11 @@ export function filterSecurity(
   src: string,
   narrow: PackageNarrower = keepPackage,
 ): FilteredSecurity | null {
-  const query = parseQuery(src, securitySpec)
+  return cardsBy(sections, parseQuery(src, securitySpec), narrow)
+}
 
+// cardsBy is filterSecurity by a parsed query.
+function cardsBy(sections: readonly SecuritySection[], query: Query, narrow: PackageNarrower): FilteredSecurity | null {
   if (isEmpty(query)) {
     return null
   }
@@ -658,8 +661,11 @@ function narrowedRepo(card: SecurityRepoCard, units: ShownUnit[]): ShownRepoCard
 // filterRepos narrows sections of repositories' cards by src (matchRepo), or is null for a
 // query that filters nothing.
 export function filterRepos(sections: readonly SecuritySection[], src: string): FilteredSecurity | null {
-  const query = parseQuery(src, securitySpec)
+  return reposBy(sections, parseQuery(src, securitySpec))
+}
 
+// reposBy is filterRepos by a parsed query.
+function reposBy(sections: readonly SecuritySection[], query: Query): FilteredSecurity | null {
   if (isEmpty(query)) {
     return null
   }
@@ -688,9 +694,20 @@ export function filterView(
   src: string,
   narrow: PackageNarrower = keepPackage,
 ): FilteredSecurity | null {
+  return filterViewBy(view, tab, parseQuery(src, securitySpec), narrow)
+}
+
+// filterViewBy is filterView by a parsed query, as the posture strip counts a view under a
+// query with some of its filters left out.
+export function filterViewBy(
+  view: SecurityView,
+  tab: SecurityTab,
+  query: Query,
+  narrow: PackageNarrower = keepPackage,
+): FilteredSecurity | null {
   const sections = sectionsOf(view, tab)
 
-  return view.lens === 'repo' ? filterRepos(sections, src) : filterSecurity(sections, src, narrow)
+  return view.lens === 'repo' ? reposBy(sections, query) : cardsBy(sections, query, narrow)
 }
 
 // facets are what the field offers on an empty query, those no card has left out.

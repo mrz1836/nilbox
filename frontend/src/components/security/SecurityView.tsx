@@ -83,6 +83,7 @@ import { RelativeTime } from '../RelativeTime'
 import { TabPanel } from '../Tabs'
 import { Toast, type ToastMessage } from '../Toast'
 import { ruleChange } from '../useItemActions'
+import type { SetFilter } from './PostureStrip'
 import { RepoCardView } from './RepoCard'
 import { openPullWith, SecurityCardView } from './SecurityCard'
 import { SecurityGuideDialog } from './SecurityGuide'
@@ -165,6 +166,14 @@ function upTo(sections: readonly SecuritySection[], count: number, lens: Securit
 // FixDialog loads on the first Fix…, so the tab's own code stays small.
 const FixDialog = lazy(() => import('./FixDialog'))
 
+// The posture strip is a chunk of its own, which starts loading with the tab's own code, so
+// it is in by the time the tab has read its cards, and the inbox's first paint never pays for
+// it.
+const loadStrip = () => import('./PostureStrip')
+const PostureStrip = lazy(loadStrip)
+
+void loadStrip()
+
 // Fixing is the card the Fix dialog is open on, by its key, the repository whose Fix…
 // opened it, listed first, and the prompt its ▾ chose, 0 for its kind's default.
 interface Fixing {
@@ -191,6 +200,9 @@ export interface SecurityViewProps {
   // onFilterBy adds a filter to the toolbar's query, or takes it away, from a row's
   // repository, as an inbox card's does.
   onFilterBy?: ((key: string, value: string) => void) | undefined
+  // onSetFilter toggles one value of a key in the toolbar's query as typed (App's
+  // setFilter), from the posture strip's tiles and switches, which show only with it.
+  onSetFilter?: SetFilter | undefined
   request: SecurityRequest | null
   // onOpenCard shows a card by its key as a card asked for elsewhere is shown, in its lens,
   // looked for first in the list tab: a repository's fix's card by fix (Also in), which has
@@ -717,7 +729,8 @@ function fixNames(
 
 // SecurityView is the Security tab (Labs), drawn as the inbox is: the inbox's refresh row
 // (RefreshBar), with Check now, when the sweep last read, and How to read; what the sweep
-// couldn't read, as the inbox's banners (Notices); then one list as an inbox list is
+// couldn't read, as the inbox's banners (Notices); while something is open, the posture
+// strip (PostureStrip), whose tiles and switches write the toolbar's filter; then one list as an inbox list is
 // (ListHeader): its tabs, Open, then Snoozed (a clock) and Dismissed, each counting its
 // cards, and the order at its right (SortControl: Level, Recent, Repo, Org, kept across
 // launches, which Go orders), over the list's sections, under quiet headings in the Repo and
@@ -731,6 +744,7 @@ export default function SecurityView({
   query,
   onClearQuery,
   onFilterBy,
+  onSetFilter,
   request,
   onOpenCard,
   agents,
@@ -1029,6 +1043,12 @@ export default function SecurityView({
         <SweepStatus security={security} sweeping={sweeping} error={checkError} />
       </RefreshBar>
       <Notices security={security} samples={view.samples} />
+      {/* The strip shows while something is open, whatever the filter keeps of it. */}
+      {onSetFilter !== undefined && view.posture.units > 0 && (
+        <Suspense fallback={null}>
+          <PostureStrip view={view} query={query} onSetFilter={onSetFilter} />
+        </Suspense>
+      )}
       {filtering && matches === 0 && (
         <NoMatches query={query} onClear={onClearQuery}>
           {filterWords}

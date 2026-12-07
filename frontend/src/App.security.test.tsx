@@ -9,7 +9,9 @@ import {
   details,
   item,
   list,
+  mixedSecurityView,
   notification,
+  repoLensOf,
   securityCard,
   securityRelated,
   securityRepoCard,
@@ -551,5 +553,78 @@ describe('App’s Security tab, by repository', () => {
 
     expect(await screen.findByRole('listitem', { name: 'golang.org/x/net' })).toHaveAttribute('data-highlighted')
     expect(screen.getByRole('tab', { name: /Snoozed/ })).toHaveAttribute('aria-selected', 'true')
+  })
+})
+
+describe('App’s Security tab, its posture strip', () => {
+  // showStrip opens the tab on the mixed sample, in lens, once its strip shows, and is the
+  // toolbar's field.
+  async function showStrip(lens: 'fix' | 'repo' = 'fix') {
+    platform.getSettings.mockResolvedValue(on())
+    platform.securityCards.mockResolvedValue(lens === 'fix' ? mixedSecurityView() : repoLensOf(mixedSecurityView()))
+    await renderApp()
+    await userEvent.click(await screen.findByRole('button', { name: 'Security' }))
+    await screen.findByRole('group', { name: 'Filter by severity' })
+
+    return screen.getByRole('combobox', { name: 'Filter alerts' })
+  }
+
+  // pressed are the severity tiles pressed, by their severity.
+  function pressed(): (string | undefined)[] {
+    return [...document.querySelectorAll<HTMLElement>('[data-tile][aria-pressed="true"]')].map((t) => t.dataset.tile)
+  }
+
+  // tile is the severity tile whose label starts with label.
+  function tile(label: string): HTMLElement {
+    return within(screen.getByRole('group', { name: 'Filter by severity' })).getByRole('button', {
+      name: new RegExp(`^${label}:`),
+    })
+  }
+
+  it('presses two tiles for severity:critical,high typed, and pressing them writes the same', async () => {
+    const field = await showStrip()
+
+    await userEvent.type(field, 'severity:critical,high')
+
+    await waitFor(() => {
+      expect(pressed()).toEqual(['critical', 'high'])
+    })
+
+    await userEvent.clear(field)
+    await waitFor(() => {
+      expect(pressed()).toEqual([])
+    })
+
+    await userEvent.click(tile('Critical'))
+    await userEvent.click(tile('High'))
+
+    expect(field).toHaveValue('severity:critical,high')
+    await waitFor(() => {
+      expect(pressed()).toEqual(['critical', 'high'])
+    })
+
+    // Pressed again, a tile takes its severity out, the other kept.
+    await userEvent.click(tile('Critical'))
+
+    expect(field).toHaveValue('severity:high')
+  })
+
+  it('writes Runtime only and a kind among the words typed, in either lens, and takes them out again', async () => {
+    const field = await showStrip('repo')
+
+    await userEvent.type(field, 'lodash')
+    await userEvent.click(screen.getByRole('switch', { name: 'Runtime only' }))
+    await userEvent.click(
+      within(screen.getByRole('group', { name: 'Filter by kind' })).getByRole('button', { name: /^Dependabot/ }),
+    )
+
+    expect(field).toHaveValue('lodash -is:dev kind:dependabot')
+    await waitFor(() => {
+      expect(screen.getByRole('switch', { name: 'Runtime only' })).toBeChecked()
+    })
+
+    await userEvent.click(screen.getByRole('switch', { name: 'Runtime only' }))
+
+    expect(field).toHaveValue('lodash kind:dependabot')
   })
 })

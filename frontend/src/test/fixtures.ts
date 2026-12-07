@@ -2410,6 +2410,124 @@ export function blastRow(overrides: Partial<SecurityRow> = {}): SecurityRow {
   )
 }
 
+// mixedPosture is where mixedSecurityView's open alerts stand, as Go counts them.
+export function mixedPosture(): SecurityView['posture'] {
+  return {
+    alerts: 9,
+    counts: { critical: 2, high: 3, medium: 2, low: 2 },
+    kinds: { dependabot: 5, codeScanning: 3, secretScanning: 1 },
+    units: 6,
+    fixes: { critical: 2, high: 2, medium: 2, low: 2 },
+    toDo: 3,
+    fixing: 1,
+    pulls: 3,
+    oldestCritical: {
+      at: '2026-05-01T09:00:00Z',
+      key: 'x:acme-org/example-api#1',
+      label: 'lodash',
+      owner: 'acme-org',
+      name: 'example-api',
+    },
+    repos: 3,
+    cards: 4,
+  }
+}
+
+// mixedSecurityView is a view by fix whose rows hold alerts of mixed severities, each row
+// one fix unit, as most rows are, and mixedPosture its posture: lodash on example-api
+// (critical, its oldest alert and the view's oldest critical, high, and medium; being fixed,
+// the fix's #88 open), on example-web (medium), and raised by the clones on example-docs; a
+// CodeQL rule on example-api (high, high, low), the fix's #91 open; a leaked secret on
+// example-web (critical); and a development-only package on example-api (low), Dependabot's
+// #12 open. repoLensOf shows it by repository.
+export function mixedSecurityView(): SecurityView {
+  const alert = (repo: string, n: number, severity: SecurityAlert['severity'], day: string, more = {}) =>
+    securityAlert({
+      key: `x:acme-org/${repo}#${String(n)}`,
+      number: n,
+      severity,
+      createdAt: `2026-${day}T09:00:00Z`,
+      ...more,
+    })
+  const state = (s: SecurityRow['state'], pull: SecurityPull | null = null): Partial<SecurityRow> => ({
+    state: s,
+    context: { state: s, pull, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
+  })
+  // card is a card whose counts are its rows', as Go counts them.
+  const card = (overrides: Partial<SecurityCard> & Pick<SecurityCard, 'rows'>) =>
+    securityCard({
+      ...overrides,
+      repos: overrides.rows.length,
+      alerts: overrides.rows.reduce((n, r) => n + r.alerts.length, 0),
+    })
+  const pull = (number: number, by: SecurityPull['by'] = 'fix') =>
+    securityPull({ repo: 'acme-org/example-api', number, by })
+  const lodash = card({
+    key: 'dependabot:npm/lodash',
+    title: 'lodash',
+    severity: 'critical',
+    package: securityPackage({ ecosystem: 'NPM', name: 'lodash', to: '4.17.21' }),
+    rows: [
+      securityRow({ name: 'example-api', severity: 'critical', ...state('fixing', pull(88)) }, [
+        alert('example-api', 1, 'critical', '05-01'),
+        alert('example-api', 2, 'high', '05-05'),
+        alert('example-api', 3, 'medium', '05-06'),
+      ]),
+      securityRow({ name: 'example-web', severity: 'medium' }, [alert('example-web', 4, 'medium', '05-07')]),
+      blastRow({ name: 'example-docs' }),
+    ],
+  })
+  const sql = card({
+    key: 'code-scanning:CodeQL/go/sql-injection',
+    kind: 'code-scanning',
+    title: 'go/sql-injection',
+    severity: 'high',
+    package: null,
+    rule: { tool: 'CodeQL', id: 'go/sql-injection', name: 'SQL injection', description: '' },
+    rows: [
+      securityRow({ name: 'example-api', severity: 'high', ...state('fix-open', pull(91)) }, [
+        alert('example-api', 5, 'high', '05-02', { manifestPath: '' }),
+        alert('example-api', 6, 'high', '05-03', { manifestPath: '' }),
+        alert('example-api', 7, 'low', '05-04', { manifestPath: '' }),
+      ]),
+    ],
+  })
+  const leak = card({
+    key: 'secret-scanning:acme-org/example-web#8',
+    kind: 'secret-scanning',
+    title: 'Generic API key',
+    severity: 'critical',
+    package: null,
+    secret: { type: 'generic_api_key', typeName: 'Generic API key', generic: true, provider: '' },
+    rows: [
+      securityRow({ name: 'example-web', severity: 'critical' }, [
+        alert('example-web', 8, 'critical', '06-01', { manifestPath: '' }),
+      ]),
+    ],
+  })
+  const dev = card({
+    key: 'dependabot:npm/left-pad',
+    title: 'left-pad',
+    severity: 'low',
+    developmentOnly: true,
+    package: securityPackage({ ecosystem: 'NPM', name: 'left-pad', to: '1.3.0' }),
+    rows: [
+      securityRow({ name: 'example-api', severity: 'low', ...state('dependabot-open', pull(12, 'dependabot')) }, [
+        alert('example-api', 9, 'low', '05-09', { scope: 'development' }),
+      ]),
+    ],
+  })
+
+  return securityView({
+    open: [leak, lodash, sql, dev],
+    snoozed: [],
+    dismissed: [],
+    badge: 4,
+    asking: 2,
+    posture: mixedPosture(),
+  })
+}
+
 // securityStatus is the Security tab's sweep, on, having read three repositories, nothing
 // it couldn't read.
 export function securityStatus(overrides: Partial<SecurityStatus> = {}): SecurityStatus {

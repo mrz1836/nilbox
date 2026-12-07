@@ -27,10 +27,12 @@ import {
   defaultPrompts,
   cloneTarget,
   levelShown,
+  mixedSecurityView,
   prompt,
   securityAlert,
   securityCard,
   securityPackage,
+  securityPosture,
   securityProgress,
   securityRepoCard,
   securityRepoView,
@@ -122,6 +124,7 @@ interface HostProps {
   onShowItem?: (itemId: number, url: string) => void
   onClearQuery?: () => void
   onFilterBy?: (key: string, value: string) => void
+  onSetFilter?: (key: string, value: string, negated?: boolean) => void
   onSnoozeSettings?: () => void
   // reload is what the tab asks to read its cards again with, as useSecurity's reload.
   reload?: () => void
@@ -145,6 +148,7 @@ function Host({
   onShowItem = vi.fn(),
   onClearQuery = vi.fn(),
   onFilterBy,
+  onSetFilter,
   onSnoozeSettings,
   reload = vi.fn(),
   endVisit = vi.fn(),
@@ -175,6 +179,7 @@ function Host({
       query={query}
       onClearQuery={onClearQuery}
       onFilterBy={onFilterBy}
+      onSetFilter={onSetFilter}
       onSnoozeSettings={onSnoozeSettings}
       repoRules={repoRules}
       onSettingsSaved={onSettingsSaved}
@@ -1662,5 +1667,51 @@ describe('SecurityView, by repository or by fix', () => {
 
     expect(screen.getByRole('heading', { name: /acme-org/ })).toHaveTextContent('acme-org· 2 repositories')
     expect(within(cardNamed('acme-org/example-web')).getByRole('button', { name: 'example-web' })).toBeInTheDocument()
+  })
+})
+
+describe('SecurityView’s posture strip', () => {
+  // strip is the posture strip, once its code has loaded.
+  const strip = () => screen.findByRole('region', { name: 'Where the open alerts stand' })
+
+  it('shows over the list, once its code loads, and writes the filter through the tab', async () => {
+    const onSetFilter = vi.fn()
+    renderAt(<Host initial={mixedSecurityView()} onSetFilter={onSetFilter} />)
+
+    const shown = await strip()
+    const list = screen.getByRole('region', { name: 'Security alerts' })
+
+    expect(shown.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    await userEvent.click(within(shown).getByRole('button', { name: /^Medium:/ }))
+
+    expect(onSetFilter).toHaveBeenCalledExactlyOnceWith('severity', 'medium')
+  })
+
+  it('stays while the filter matches nothing, so a tile can be let go of', async () => {
+    renderAt(<Host initial={mixedSecurityView()} query="severity:high no-such-thing" onSetFilter={vi.fn()} />)
+
+    const shown = await strip()
+
+    expect(within(shown).getByRole('button', { name: /^High:/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(document.querySelector('section[aria-label="Security alerts"]')).not.toBeVisible()
+  })
+
+  it('shows neither while nothing is open nor without a way to write the filter', async () => {
+    const { unmount } = renderAt(<Host initial={mixedSecurityView()} />)
+    await act(() => import('./PostureStrip'))
+
+    expect(screen.queryByRole('region', { name: 'Where the open alerts stand' })).toBeNull()
+    unmount()
+
+    renderAt(
+      <Host
+        initial={securityView({ open: [], posture: securityPosture({ alerts: 0, units: 0 }) })}
+        onSetFilter={vi.fn()}
+      />,
+    )
+    await act(() => import('./PostureStrip'))
+
+    expect(screen.queryByRole('region', { name: 'Where the open alerts stand' })).toBeNull()
   })
 })
