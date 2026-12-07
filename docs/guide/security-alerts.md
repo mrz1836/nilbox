@@ -452,16 +452,20 @@ repository filters by it too. Words match titles, packages, rules, GHSA and CVE 
 | Key | Keeps |
 |---|---|
 | `kind:` | `dependabot`, `code-scanning`, or `secret-scanning` cards |
-| `severity:` | `critical`, `high`, `medium`, or `low` cards |
 | `package:` | The package, the rule's ID, or the secret's type |
-| `is:secret`, `is:dev` | Leaked secrets; cards only on development dependencies |
+| `is:secret` | Leaked secrets |
 | `repo:` | The rows of that repository, and the cards that have one |
-| `state:` | The rows in a state (`todo`, `fixing`, `dependabot-open`, `waiting`, …) |
-| `scope:` | The rows whose alerts are on `runtime` or `development` dependencies |
-| `is:todo` | The rows that ask something of you |
+| `state:` | The fixes in a state (`todo`, `fixing`, `dependabot-open`, `waiting`, …) |
+| `scope:` | The fixes on `runtime` or `development` dependencies |
+| `is:dev`, `is:todo` | The fixes only on development dependencies; those that ask something of you |
+| `severity:` | The alerts of that severity: `critical`, `high`, `medium`, or `low` |
 
-A key that keeps rows keeps a card while any of its rows matches, and its line then counts only
-those.
+A key keeps a card while anything of it matches, and its line then counts only that: by fix, a
+row of a repository keeps only its fixes that match (lodash's bump in `tools/package.json`
+under `is:dev`, not the one in `web/package.json`), each with only its alerts of a severity
+asked for. Every key, and every GHSA or CVE ID, keeps the same alerts by repository and by fix.
+Other words differ: by fix they also match an advisory's summary, an alert's message, and a code
+scanning file, while by repository they match only names and IDs.
 
 ## Snooze and dismiss
 

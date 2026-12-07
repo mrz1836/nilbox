@@ -65,10 +65,12 @@ a secret, and, unfolded, the groups under their headings, each group's first thr
 all, each fix's words and state, and Also in N from the list it is in; `SecurityView.test.tsx`
 the lens switch kept by Go, the lists and the Org order's headings counted by repository, why a
 lens wasn't kept, and the filter narrowing repositories to their fixes and alerts;
-`lib/securityFilter.test.ts` severity alert by alert, words row by row, every key and word by
-repository, a filtered repository's edge and pull requests, and the alerts the cards show in
-either lens summing to the tiles' count for every set of severities under each other filter and
-each word, on a mixed sample and at scale; `useSecurity.test.tsx` a visit to a lens, its reads,
+`lib/securityFilter.test.ts` severity alert by alert, a row of two fixes narrowed to the one a
+key or a word keeps, a summary, a message, and a place found by fix but not by repository, every
+key and word by repository, a filtered repository's edge and pull requests, and the alerts the
+cards show in either lens summing to the tiles' count (its rows' units') for every set of
+severities under each key and each advisory ID, on a mixed sample (lodash's runtime and
+development bumps on one row) and at scale; `useSecurity.test.tsx` a visit to a lens, its reads,
 a triage's answer read again in it, its end, and a lens chosen ending it; `securityShare.test.ts`
 each unchanged repository's card kept; `App.security.test.tsx` the repository lens by default,
 the toolbar's count and suggestions in it, a card by fix from the menu bar shown for that visit

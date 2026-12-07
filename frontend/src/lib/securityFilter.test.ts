@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest'
 
-import type { SecurityAlert, SecurityCard, SecurityRepoCard, SecuritySection, SecurityView } from '../platform'
+import type {
+  SecurityAlert,
+  SecurityCard,
+  SecurityRepoCard,
+  SecurityRow,
+  SecuritySection,
+  SecurityView,
+} from '../platform'
 import {
   blastRow,
   repoLensOf,
+  rowUnitsOf,
   securityAlert,
   securityCard,
   securityPackage,
@@ -34,6 +42,7 @@ function cards(): SecurityCard[] {
   return [
     securityCard({
       key: 'secret-scanning:acme-org/web#1',
+      group: 'github_personal_access_token',
       kind: 'secret-scanning',
       title: 'GitHub Personal Access Token',
       severity: 'critical',
@@ -98,6 +107,7 @@ function cards(): SecurityCard[] {
     }),
     securityCard({
       key: 'dependabot:npm/example-dev',
+      group: 'npm/example-dev',
       severity: 'low',
       developmentOnly: true,
       title: 'example-dev',
@@ -125,11 +135,20 @@ function cards(): SecurityCard[] {
     }),
     securityCard({
       key: 'code-scanning:CodeQL/go/clear-text-logging',
+      group: 'CodeQL/go/clear-text-logging',
       kind: 'code-scanning',
       severity: 'high',
       title: 'Clear-text logging',
       rule: { tool: 'CodeQL', id: 'go/clear-text-logging', name: 'Clear-text logging', description: '' },
-      rows: [securityRow({ name: 'api' }, [securityAlert({ manifestPath: '', message: 'Logs the session token.' })])],
+      rows: [
+        securityRow({ name: 'api' }, [
+          securityAlert({
+            manifestPath: '',
+            message: 'Logs the session token.',
+            location: { path: 'internal/auth/log.go', startLine: 12, endLine: 12, commit: '' },
+          }),
+        ]),
+      ],
     }),
   ]
 }
@@ -186,9 +205,9 @@ describe('filterSecurity', () => {
       filterSecurity([securitySection({ cards: [lodash] })], query)?.sections[0]?.cards[0]
 
     const critical = first('severity:critical')
-    expect(critical?.rows.map((r) => [r.name, r.alerts.map((a) => a.number), r.severities.critical])).toEqual([
-      ['web', [1], 1],
-    ])
+    expect(
+      critical?.rows.map((r) => [r.name, r.alerts.map((a) => a.number), r.units.map((u) => u.counts.critical)]),
+    ).toEqual([['web', [1], [1]]])
     expect(critical?.alerts).toBe(1)
 
     const medium = first('severity:medium')
@@ -218,7 +237,7 @@ describe('filterSecurity', () => {
     expect(keys('scope:development')).toEqual(['dependabot:npm/example-dev tools'])
   })
 
-  it('matches words row by row, in what the card says and what the row says of its alerts', () => {
+  it('matches words in what the card says, what each row says, and what each of its fixes says', () => {
     // What the card says of itself, its package, keeps every row.
     expect(keys('golang.org/x/net')).toEqual(['dependabot:go/golang.org/x/net web,api'])
     // An advisory's GHSA or CVE ID keeps the rows whose alerts it raised, not the card whole.
@@ -234,12 +253,82 @@ describe('filterSecurity', () => {
       'dependabot:npm/example-dev tools',
     ])
     expect(keys('package:example-dev')).toEqual(['dependabot:npm/example-dev tools'])
-    // An advisory's summary and an alert's message are a card's detail, which a repository's
-    // fix doesn't carry: no word finds them, in either lens.
-    expect(keys('tokenizer')).toEqual([])
-    expect(keys('session token')).toEqual([])
+    // An advisory's summary, an alert's message, and a code scanning place find the rows
+    // whose alerts say them, as this lens always has.
+    expect(keys('tokenizer')).toEqual(['dependabot:go/golang.org/x/net api'])
+    expect(keys('session token')).toEqual(['code-scanning:CodeQL/go/clear-text-logging api'])
+    expect(keys('internal/auth')).toEqual(['code-scanning:CodeQL/go/clear-text-logging api'])
     expect(keys('nothing-like-it')).toEqual([])
     expect(filterSecurity(sections(), 'repo:web')?.matches).toBe(2)
+  })
+
+  it('narrows a row of several fixes to those a key or a word keeps, each with its own alerts', () => {
+    const alert = (number: number, severity: SecurityAlert['severity'], more: Partial<SecurityAlert>) =>
+      securityAlert({ key: `dependabot:acme-org/example-api#${String(number)}`, number, severity, ...more })
+    const web = { ghsa: 'GHSA-lodash-aaaa', manifestPath: 'web/package.json', scope: 'runtime' } as const
+    const tools = { ghsa: 'GHSA-lodash-bbbb', manifestPath: 'tools/package.json', scope: 'development' } as const
+    const fixing = {
+      state: 'fixing' as const,
+      pull: null,
+      session: null,
+      routine: null,
+      dependabotError: null,
+      snoozedUntil: '',
+    }
+    const lodash = securityCard({
+      key: 'dependabot:npm/lodash',
+      title: 'lodash',
+      severity: 'critical',
+      package: securityPackage({ ecosystem: 'NPM', name: 'lodash', to: '4.17.21', advisories: [] }),
+      rows: [
+        securityRow(
+          {
+            name: 'example-api',
+            severity: 'critical',
+            lines: [fixing],
+            units: [
+              {
+                counts: { critical: 1, high: 1, medium: 0, low: 0 },
+                severity: 'critical',
+                state: 'todo',
+                dev: false,
+                pulls: [],
+                alerts: [1, 2],
+                clones: [],
+              },
+              {
+                counts: { critical: 0, high: 0, medium: 1, low: 0 },
+                severity: 'medium',
+                state: 'fixing',
+                dev: true,
+                pulls: [],
+                alerts: [3],
+                clones: [],
+              },
+            ],
+          },
+          [alert(1, 'critical', web), alert(2, 'high', web), alert(3, 'medium', tools)],
+        ),
+      ],
+    })
+    const row = (query: string) => {
+      const got = filterSecurity([securitySection({ cards: [lodash] })], query)?.sections[0]?.cards[0]?.rows[0]
+
+      return got === undefined ? null : [got.alerts.map((a) => a.number), got.units.length, got.state, got.severity]
+    }
+
+    expect(row('is:dev')).toEqual([[3], 1, 'fixing', 'medium'])
+    expect(row('-is:dev')).toEqual([[1, 2], 1, 'todo', 'critical'])
+    expect(row('scope:development')).toEqual([[3], 1, 'fixing', 'medium'])
+    expect(row('scope:runtime')).toEqual([[1, 2], 1, 'todo', 'critical'])
+    expect(row('state:fixing')).toEqual([[3], 1, 'fixing', 'medium'])
+    expect(row('is:todo')).toEqual([[1, 2], 1, 'todo', 'critical'])
+    expect(row('GHSA-lodash-bbbb')).toEqual([[3], 1, 'fixing', 'medium'])
+    expect(row('tools/package.json')).toEqual([[3], 1, 'fixing', 'medium'])
+    expect(row('-GHSA-lodash-bbbb')).toEqual([[1, 2], 1, 'todo', 'critical'])
+    expect(row('is:todo severity:high')).toEqual([[2], 1, 'todo', 'high'])
+    expect(row('is:dev severity:critical')).toBeNull()
+    expect(row('lodash')).toEqual([[1, 2, 3], 2, 'todo', 'critical'])
   })
 
   it('recounts a card it narrows over the rows it keeps, so its line sums what it shows', () => {
@@ -542,8 +631,10 @@ describe('filterRepos', () => {
 })
 
 // mixedView is a view by fix whose rows hold alerts of mixed severities: lodash on
-// example-api (critical, high, medium) and example-web (medium), and a row the clones alone
-// raise on example-docs; a CodeQL rule on example-api (high, high, low); a leaked secret on
+// example-api, a row of two fixes (web/package.json's runtime bump clearing a critical and
+// a high, to do, and tools/package.json's development-only bump clearing a medium, which a
+// batch is fixing), and on example-web (medium), and a row the clones alone raise on
+// example-docs; a CodeQL rule on example-api (high, high, low); a leaked secret on
 // example-web (critical); and a development-only package on example-api (low).
 function mixedView(): SecurityView {
   const alert = (repo: string, n: number, severity: SecurityAlert['severity'], more: Partial<SecurityAlert> = {}) =>
@@ -555,18 +646,58 @@ function mixedView(): SecurityView {
       repos: overrides.rows.length,
       alerts: overrides.rows.reduce((n, r) => n + r.alerts.length, 0),
     })
+  const web = { ghsa: 'GHSA-lodash-aaaa', manifestPath: 'web/package.json', scope: 'runtime' } as const
+  const tools = { ghsa: 'GHSA-lodash-bbbb', manifestPath: 'tools/package.json', scope: 'development' } as const
+  const advisory = (ghsa: string, cve: string, severity: SecurityAlert['severity']) => ({
+    ghsa,
+    cves: [cve],
+    severity,
+    summary: `A flaw in lodash ${ghsa} fixes`,
+    url: '',
+    patchedVersion: '4.17.21',
+    alerts: 1,
+  })
+  const apiAlerts = [
+    alert('example-api', 1, 'critical', web),
+    alert('example-api', 2, 'high', web),
+    alert('example-api', 3, 'medium', tools),
+  ]
   const lodash = card({
     key: 'dependabot:npm/lodash',
     title: 'lodash',
     severity: 'critical',
-    package: securityPackage({ ecosystem: 'NPM', name: 'lodash', to: '4.17.21' }),
+    package: securityPackage({
+      ecosystem: 'NPM',
+      name: 'lodash',
+      to: '4.17.21',
+      advisories: [
+        advisory('GHSA-lodash-aaaa', 'CVE-2026-50001', 'critical'),
+        advisory('GHSA-lodash-bbbb', 'CVE-2026-50002', 'medium'),
+        ...securityPackage().advisories,
+      ],
+    }),
     rows: [
-      securityRow({ name: 'example-api', severity: 'critical' }, [
-        alert('example-api', 1, 'critical'),
-        alert('example-api', 2, 'high'),
-        alert('example-api', 3, 'medium'),
-      ]),
-      securityRow({ name: 'example-web', severity: 'medium' }, [alert('example-web', 4, 'medium')]),
+      securityRow(
+        {
+          name: 'example-api',
+          severity: 'critical',
+          lines: [
+            { state: 'fixing', pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
+          ],
+          units: [
+            {
+              ...(rowUnitsOf(apiAlerts.slice(0, 2))[0] as SecurityRow['units'][number]),
+              state: 'todo',
+            },
+            {
+              ...(rowUnitsOf(apiAlerts.slice(2))[0] as SecurityRow['units'][number]),
+              state: 'fixing',
+            },
+          ],
+        },
+        apiAlerts,
+      ),
+      securityRow({ name: 'example-web', severity: 'medium' }, [alert('example-web', 4, 'medium', web)]),
       blastRow({ name: 'example-docs' }),
     ],
   })
@@ -578,9 +709,9 @@ function mixedView(): SecurityView {
     rule: { tool: 'CodeQL', id: 'go/sql-injection', name: 'SQL injection', description: '' },
     rows: [
       securityRow({ name: 'example-api', severity: 'high' }, [
-        alert('example-api', 5, 'high', { manifestPath: '' }),
-        alert('example-api', 6, 'high', { manifestPath: '' }),
-        alert('example-api', 7, 'low', { manifestPath: '' }),
+        alert('example-api', 5, 'high', { manifestPath: '', scope: '' }),
+        alert('example-api', 6, 'high', { manifestPath: '', scope: '' }),
+        alert('example-api', 7, 'low', { manifestPath: '', scope: '' }),
       ]),
     ],
   })
@@ -592,7 +723,7 @@ function mixedView(): SecurityView {
     secret: { type: 'generic_api_key', typeName: 'Generic API key', generic: true, provider: '' },
     rows: [
       securityRow({ name: 'example-web', severity: 'critical' }, [
-        alert('example-web', 8, 'critical', { manifestPath: '' }),
+        alert('example-web', 8, 'critical', { manifestPath: '', scope: '' }),
       ]),
     ],
   })
@@ -615,28 +746,73 @@ const combinations: readonly (readonly string[])[] = Array.from({ length: 16 }, 
   severityOrder.filter((_s, i) => (bits & (1 << i)) !== 0),
 )
 
+// Keeps reports whether a filter keeps a fix unit of a card's row, by what the unit is: its
+// card, its row, the unit (Row.units), and its alerts.
+type Keeps = (
+  card: SecurityCard,
+  row: SecurityRow,
+  unit: SecurityRow['units'][number],
+  alerts: readonly SecurityAlert[],
+) => boolean
+
 describe('tiles, and each lens’s cards, count the same alerts', () => {
-  // bases are filters besides severity, each with which of a card's rows it keeps, as the
-  // tiles count alerts under every filter but severity.
-  const bases: readonly { src: string; keeps: (card: SecurityCard, row: SecurityCard['rows'][number]) => boolean }[] = [
+  const asksOf = (state: SecurityRow['state']) =>
+    state === 'todo' || state === 'dependabot-failed' || state === 'resolve'
+  // scope is a unit's scope as Go's unitScope says it.
+  const scope = (card: SecurityCard, alerts: readonly SecurityAlert[]) =>
+    card.kind !== 'dependabot' || alerts.length === 0
+      ? 'unknown'
+      : alerts.some((a) => a.scope === 'runtime')
+        ? 'runtime'
+        : alerts.every((a) => a.scope === 'development')
+          ? 'development'
+          : 'unknown'
+
+  // bases are filters besides severity, each with which of a row's fix units it keeps, as
+  // the tiles count alerts under every filter but severity: the card's keys, the row's, and
+  // each fix unit's own.
+  const bases: readonly { src: string; keeps: Keeps }[] = [
     { src: '', keeps: () => true },
     { src: 'kind:dependabot', keeps: (c) => c.kind === 'dependabot' },
     { src: 'kind:code-scanning', keeps: (c) => c.kind === 'code-scanning' },
+    { src: 'package:lodash', keeps: (c) => c.package?.name === 'lodash' },
     { src: 'repo:example-web', keeps: (_c, r) => r.name === 'example-web' },
     { src: '-repo:example-web', keeps: (_c, r) => r.name !== 'example-web' },
     { src: 'is:secret', keeps: (c) => c.kind === 'secret-scanning' },
-    { src: 'is:dev', keeps: (c) => c.developmentOnly },
+    { src: 'is:dev', keeps: (_c, _r, u) => u.dev },
+    { src: '-is:dev', keeps: (_c, _r, u) => !u.dev },
+    { src: 'scope:development', keeps: (c, _r, _u, a) => scope(c, a) === 'development' },
+    { src: 'scope:runtime', keeps: (c, _r, _u, a) => scope(c, a) === 'runtime' },
+    { src: 'state:todo', keeps: (_c, _r, u) => u.state === 'todo' },
+    { src: 'state:fixing', keeps: (_c, _r, u) => u.state === 'fixing' },
+    { src: 'is:todo', keeps: (_c, _r, u) => asksOf(u.state) },
+    { src: '-is:todo', keeps: (_c, _r, u) => !asksOf(u.state) },
+    {
+      src: 'is:todo kind:dependabot -is:dev',
+      keeps: (c, _r, u) => asksOf(u.state) && c.kind === 'dependabot' && !u.dev,
+    },
   ]
 
-  // tilesOf counts view's open alerts by severity, those base keeps, from the rows' own
-  // severities, as the view's posture counts them.
-  const tilesOf = (view: SecurityView, keeps: (typeof bases)[number]['keeps']) => {
+  // tilesOf counts view's open alerts by severity, those of the fix units keeps keeps, from
+  // the units' own counts, as the view's posture counts them.
+  const tilesOf = (view: SecurityView, keeps: Keeps) => {
     const tiles = { critical: 0, high: 0, medium: 0, low: 0 }
 
     for (const card of view.open) {
-      for (const row of card.rows.filter((r) => keeps(card, r))) {
-        for (const s of severityOrder) {
-          tiles[s] += row.severities[s]
+      for (const row of card.rows) {
+        for (const unit of row.units) {
+          if (
+            keeps(
+              card,
+              row,
+              unit,
+              row.alerts.filter((a) => unit.alerts.includes(a.number)),
+            )
+          ) {
+            for (const s of severityOrder) {
+              tiles[s] += unit.counts[s]
+            }
+          }
         }
       }
     }
@@ -656,71 +832,87 @@ describe('tiles, and each lens’s cards, count the same alerts', () => {
     )
   }
 
-  it('for every set of severities, under each other filter, in the mixed sample and at scale', () => {
-    for (const byFix of [mixedView(), securityViewOf(40)]) {
-      const byRepo = repoLensOf(byFix)
+  // differences are the queries, src with each set of severities, under which a lens shows
+  // other than the alerts the tiles count of the units keeps keeps: none while both agree.
+  const differences = (byFix: SecurityView, byRepo: SecurityView, src: string, keeps: Keeps): string[] => {
+    const tiles = tilesOf(byFix, keeps)
 
-      for (const base of bases) {
-        const tiles = tilesOf(byFix, base.keeps)
+    return combinations.flatMap((severities) => {
+      const query = [src, severities.length === 0 ? '' : `severity:${severities.join(',')}`].join(' ').trim()
+      const asked = severities.length === 0 ? severityOrder : severities
+      const sum = asked.reduce((n, s) => n + tiles[s as keyof typeof tiles], 0)
+      const fix = shownAlerts(byFix, query)
+      const repo = shownAlerts(byRepo, query)
 
-        for (const severities of combinations) {
-          const src = [base.src, severities.length === 0 ? '' : `severity:${severities.join(',')}`].join(' ').trim()
-          const asked = severities.length === 0 ? severityOrder : severities
-          const sum = asked.reduce((n, s) => n + tiles[s as keyof typeof tiles], 0)
+      return fix === sum && repo === sum
+        ? []
+        : [`${query}: tiles ${String(sum)}, by fix ${String(fix)}, by repository ${String(repo)}`]
+    })
+  }
 
-          expect(shownAlerts(byFix, src), `by fix, ${src}`).toBe(sum)
-          expect(shownAlerts(byRepo, src), `by repository, ${src}`).toBe(sum)
-        }
-      }
-    }
+  it('for every set of severities, under each key, a row of several fixes among them, and at scale', () => {
+    const views = [mixedView(), securityViewOf(40)]
+
+    expect(
+      views.flatMap((byFix) => bases.flatMap((base) => differences(byFix, repoLensOf(byFix), base.src, base.keeps))),
+    ).toEqual([])
+    // lodash's development-only bump on example-api, and left-pad's.
+    expect(tilesOf(mixedView(), (_c, _r, u) => u.dev)).toEqual({ critical: 0, high: 0, medium: 1, low: 1 })
   })
 
-  it('for every set of severities under a word, in what each lens says of the same alerts', () => {
-    const ghsa = 'GHSA-2c6m-9xrv-q8fj'
-    const raisedBy = (c: SecurityCard, r: SecurityCard['rows'][number], id: string) =>
-      (c.kind === 'dependabot' && r.alerts.some((a) => a.ghsa === id)) || (r.blast?.advisories.includes(id) ?? false)
-    const words: typeof bases = [
-      { src: 'example-web', keeps: (_c, r) => r.name === 'example-web' },
-      { src: '-example-web', keeps: (_c, r) => r.name !== 'example-web' },
-      { src: 'lodash', keeps: (c) => c.title === 'lodash' },
-      { src: '-lodash', keeps: (c) => c.title !== 'lodash' },
-      { src: 'sql-injection', keeps: (c) => c.kind === 'code-scanning' },
-      { src: 'Generic API key', keeps: (c) => c.kind === 'secret-scanning' },
-      { src: ghsa, keeps: (c, r) => raisedBy(c, r, ghsa) },
-      // The advisory's CVE ID, which the package's advisory names.
-      { src: 'CVE-2026-41234', keeps: (c, r) => raisedBy(c, r, ghsa) },
-      { src: 'go.mod', keeps: (c) => c.kind === 'dependabot' },
-      { src: 'lodash example-api', keeps: (c, r) => c.title === 'lodash' && r.name === 'example-api' },
-    ]
+  it('for every set of severities under an advisory’s ID, which each lens finds on the same fixes', () => {
+    // raises reports a unit whose alerts or clone rows raise the advisory id, by its GHSA or
+    // CVE ID, as Go names a fix's advisories (UnitSummary.ids).
+    const raises = (id: string, negated = false): Keeps => {
+      const keeps: Keeps = (c, _r, u, alerts) =>
+        (c.kind === 'dependabot' &&
+          alerts.some(
+            (a) => a.ghsa === id || (c.package?.advisories.find((v) => v.ghsa === a.ghsa)?.cves.includes(id) ?? false),
+          )) ||
+        u.clones.includes(id)
+
+      return negated ? (c, r, u, a) => !keeps(c, r, u, a) : keeps
+    }
     const byFix = mixedView()
     const byRepo = repoLensOf(byFix)
+    const ids = ['GHSA-lodash-aaaa', 'GHSA-lodash-bbbb', 'CVE-2026-50002', 'GHSA-2c6m-9xrv-q8fj']
 
-    for (const word of words) {
-      const tiles = tilesOf(byFix, word.keeps)
-
-      for (const severities of combinations) {
-        const src = [word.src, severities.length === 0 ? '' : `severity:${severities.join(',')}`].join(' ').trim()
-        const asked = severities.length === 0 ? severityOrder : severities
-        const sum = asked.reduce((n, s) => n + tiles[s as keyof typeof tiles], 0)
-
-        expect(shownAlerts(byFix, src), `by fix, ${src}`).toBe(sum)
-        expect(shownAlerts(byRepo, src), `by repository, ${src}`).toBe(sum)
-      }
-    }
+    expect([
+      ...ids.flatMap((id) => [
+        ...differences(byFix, byRepo, id, raises(id)),
+        ...differences(byFix, byRepo, `-${id}`, raises(id, true)),
+      ]),
+      ...differences(byFix, byRepo, 'GHSA-lodash-bbbb is:dev', raises('GHSA-lodash-bbbb')),
+      ...differences(byFix, byRepo, 'GHSA-lodash-aaaa is:dev', () => false),
+    ]).toEqual([])
+    // One of lodash's two bumps on example-api alone.
+    expect(tilesOf(byFix, raises('CVE-2026-50002'))).toEqual({ critical: 0, high: 0, medium: 1, low: 0 })
   })
 
   it('in a view of hundreds of cards', () => {
     const byFix = securityViewOf(300)
+
+    expect(differences(byFix, repoLensOf(byFix), '', () => true)).toEqual([])
+  })
+})
+
+describe('words other than an ID', () => {
+  it('find what a card by fix and its rows say, and only names in the repository lens', () => {
+    const byFix = mixedView()
     const byRepo = repoLensOf(byFix)
-    const tiles = tilesOf(byFix, () => true)
+    const cardsBy = (view: SecurityView, src: string) =>
+      filterView(view, 'open', src)?.sections.flatMap((s) =>
+        view.lens === 'repo'
+          ? s.repos.map((r) => `${r.name} ${r.units.map((u) => u.label).join(',')}`)
+          : s.cards.map((c) => `${c.title} ${c.rows.map((r) => r.name).join(',')}`),
+      )
 
-    for (const severities of combinations.filter((c) => c.length > 0)) {
-      const src = `severity:${severities.join(',')}`
-      const sum = severities.reduce((n, s) => n + tiles[s as keyof typeof tiles], 0)
-
-      expect(shownAlerts(byFix, src), `by fix, ${src}`).toBe(sum)
-      expect(shownAlerts(byRepo, src), `by repository, ${src}`).toBe(sum)
-    }
+    // An advisory's summary: the fix lens finds the row whose alerts it raised.
+    expect(cardsBy(byFix, 'GHSA-lodash-bbbb fixes')).toEqual(['lodash example-api'])
+    expect(cardsBy(byRepo, 'GHSA-lodash-bbbb fixes')).toEqual([])
+    // Names find the same fixes in either.
+    expect(cardsBy(byFix, 'left-pad')).toEqual(['left-pad example-api'])
+    expect(cardsBy(byRepo, 'left-pad')).toEqual(['example-api left-pad'])
   })
 })
 

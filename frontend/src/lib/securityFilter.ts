@@ -5,14 +5,24 @@
 // counts the same whatever it keeps. Only the tab, and the toolbar once the window has
 // painted, load it, never the first paint.
 //
-// Severity is matched alert by alert: a card by fix keeps its rows that hold an alert of a
-// severity asked for, each with only those alerts, and a repository's card keeps its fixes
-// that clear one, each counting only those ("4 more not in view"); a card's counts are summed
-// over what it keeps. So the alerts the cards show sum to the same in either lens, and to
-// what the view counts of them (its posture's, and its rows' severities), whatever the
-// filter.
+// Every key, and every advisory's GHSA or CVE ID, keeps the same alerts in either lens. Each
+// key is answered by what it is about, the same in both: kind: and package: by the card (a
+// repository's fix, its own), repo: by the row (the repository), state:, scope:, and is: by
+// each fix unit, and severity: by each alert. So a card by fix keeps of each row only its fix
+// units that match (Row.units, each naming its alerts), each with only its alerts of the
+// severities asked for, as a repository's card keeps its fixes, each counting only those ("4
+// more not in view"), and a card's counts are summed over what it keeps: the alerts the cards
+// show sum to the same in either lens, and to what the view counts of them (its rows' units),
+// whatever the filter. An ID is a fix unit's own (UnitSummary.ids; a row's unit's alerts' and
+// clone rows' advisories), so it keeps the same fixes in both.
+//
+// Other words differ by lens. The fix lens finds what its cards and rows say, as it always
+// has: an advisory's summary, an alert's message, a code scanning place, what a clone
+// requires. The repository lens finds names and IDs alone: a repository, a package, a rule, a
+// secret's type, a manifest.
 
 import type {
+  SecurityAlert,
   SecurityCard,
   SecurityRepoCard,
   SecurityRow,
@@ -35,33 +45,32 @@ import {
   type Filter,
   type Query,
   type Suggestions,
+  type Term,
 } from './query'
 import { asks, countStates, listOf, repoName, sectionsOf, securitySpec, type SecurityTab } from './security'
 import { repoCardsOf, severityOrder, worstOf, type ShownRepoCard, type ShownUnit } from './securityRepo'
 
-// securityHint says what words match, at the foot of the field's suggestions, in either lens.
-export const securityHint = 'Matches packages, rules, secrets, GHSA and CVE IDs, repos, and manifests · -word excludes'
+// securityHint says what words match among cards by fix, at the foot of the field's
+// suggestions.
+export const securityHint = 'Matches titles, packages, rules, GHSA and CVE IDs, repos, and files · -word excludes'
 
-// rowKeys are the keys a row answers for itself, so a card keeps only its rows that match
-// them; the rest are the card's own, but severity, which an alert answers (shownSeverities).
-const rowKeys: ReadonlySet<string> = new Set(['repo', 'state', 'scope'])
+// repoHint says what words match among repositories' cards.
+export const repoHint = 'Matches repos, packages, rules, secrets, manifests, and GHSA and CVE IDs · -word excludes'
 
-// isRowValue are the is: values a row answers for itself.
-const isRowValue: ReadonlySet<string> = new Set(['todo'])
+// RowUnit is one fix unit of a card's row, as the row lists it.
+type RowUnit = SecurityRow['units'][number]
 
-// Words match row by row, each row's alerts over what the card says of itself and what the
-// row says of its own: its repository, its alerts' advisories by ID and their manifests, a
-// secret's place, and what a clone requires. A repository's fix carries the same of its own
-// (UnitSummary's IDs), so a word keeps the same alerts in either lens. An advisory's summary,
-// an alert's message, and a rule's places are a card's detail, which a fix doesn't carry,
-// and no word finds.
+// unitKeys are the keys a fix unit answers for itself, in either lens: a card by fix's row
+// keeps only its units that match them, as a repository's card keeps its fixes.
+const unitKeys: ReadonlySet<string> = new Set(['state', 'scope', 'is'])
 
-// cardHay folds what a card by fix says of itself, which each of its rows' words match
-// too: its title, its package and ecosystem, its rule's tool, ID, and name, and its secret's
-// type. Each card is folded once.
+// cardHay folds what a card by fix says of itself, which each of its rows' units' words
+// match too: its title and group, its package and ecosystem, its rule's tool, ID, and name,
+// and its secret's type. Each card is folded once.
 const cardHay = weakCache((card: SecurityCard): string =>
   haystack([
     card.title,
+    card.group,
     card.package?.name ?? '',
     card.package?.ecosystem ?? '',
     card.rule?.tool ?? '',
@@ -72,52 +81,145 @@ const cardHay = weakCache((card: SecurityCard): string =>
   ]),
 )
 
-// rowHays are each row's own words, folded once (rowHay).
-const rowHays = new WeakMap<SecurityRow, string>()
+// rowHay folds what a row says of itself, which each of its units' words match too: its
+// repository, and the manifests and modules its clone requires. Each row is folded once.
+const rowHay = weakCache((row: SecurityRow): string =>
+  haystack([
+    repoName(row),
+    ...[row.blast, row.raised].flatMap((b) =>
+      b === null ? [] : b.requires.flatMap((q) => [q.manifestPath, q.module]),
+    ),
+  ]),
+)
 
-// rowHay folds what a row of card says of its own: its repository; its Dependabot alerts'
-// advisories, by GHSA and CVE ID, and manifests; a secret's place; and the advisories its
-// clone alone raises, and what the clone requires of them.
-function rowHay(card: SecurityCard, row: SecurityRow): string {
-  const kept = rowHays.get(row)
+// unitsOf are a row's fix units (Row.units); a row Go sent none is one unit of its own alerts
+// and its clone's advisories, in its own state.
+const unitsOf = weakCache((row: SecurityRow): readonly RowUnit[] => {
+  if (row.units.length > 0) {
+    return row.units
+  }
+
+  const counts = { critical: 0, high: 0, medium: 0, low: 0 }
+
+  for (const a of row.alerts) {
+    counts[a.severity] += 1
+  }
+
+  return [
+    {
+      counts,
+      severity: row.severity,
+      state: row.state,
+      dev: row.developmentOnly,
+      pulls: [],
+      alerts: row.alerts.map((a) => a.number),
+      clones: [row.blast, row.raised].flatMap((b) => b?.advisories ?? []),
+    },
+  ]
+})
+
+// unitAlertsOf are the alerts of each of a row's units (RowUnit.alerts), as the row lists
+// them: a row of one unit's are the row's own.
+const unitAlertsOf = weakCache((row: SecurityRow): readonly (readonly SecurityAlert[])[] => {
+  const units = unitsOf(row)
+
+  if (units.length === 1) {
+    return [row.alerts]
+  }
+
+  const byNumber = new Map(row.alerts.map((a) => [a.number, a]))
+
+  return units.map((u) =>
+    u.alerts.flatMap((n) => {
+      const a = byNumber.get(n)
+
+      return a === undefined ? [] : [a]
+    }),
+  )
+})
+
+// advisoriesOf are a package card's advisories by GHSA ID.
+const advisoriesOf = weakCache(
+  (card: SecurityCard) => new Map((card.package?.advisories ?? []).map((a) => [a.ghsa, a] as const)),
+)
+
+// unitHays are each row's units' own words, folded once (unitHaysOf).
+const unitHays = new WeakMap<SecurityRow, readonly string[]>()
+
+// unitHaysOf folds what each unit of a row of card says of its own: its Dependabot alerts'
+// advisories by GHSA and CVE ID, and their summaries; its alerts' manifests, messages, and
+// places; and the advisories its clone rows raise, by GHSA ID (as Go names a fix's,
+// UnitSummary.ids) and summary.
+function unitHaysOf(card: SecurityCard, row: SecurityRow): readonly string[] {
+  const kept = unitHays.get(row)
 
   if (kept !== undefined) {
     return kept
   }
 
-  const cves = (ghsa: string) => card.package?.advisories.find((a) => a.ghsa === ghsa)?.cves ?? []
-  const clones = [row.blast, row.raised].flatMap((b) => (b === null ? [] : [b]))
-  const hay = haystack([
-    repoName(row),
-    ...row.alerts.flatMap((a) =>
-      card.kind === 'dependabot'
-        ? [a.ghsa, ...cves(a.ghsa), a.manifestPath]
-        : card.kind === 'secret-scanning'
-          ? [a.location?.path ?? '']
-          : [],
-    ),
-    ...clones.flatMap((b) => [...b.advisories, ...b.requires.flatMap((q) => [q.manifestPath, q.module])]),
-  ])
+  const advisories = advisoriesOf(card)
+  const dependabot = card.kind === 'dependabot'
+  const alerts = unitAlertsOf(row)
+  const hays = unitsOf(row).map((u, i) =>
+    haystack([
+      ...(alerts[i] ?? []).flatMap((a) => {
+        const advisory = dependabot ? advisories.get(a.ghsa) : undefined
 
-  rowHays.set(row, hay)
+        return [
+          dependabot ? a.ghsa : '',
+          ...(advisory?.cves ?? []),
+          advisory?.summary ?? '',
+          a.manifestPath,
+          a.message,
+          a.location?.path ?? '',
+        ]
+      }),
+      ...u.clones.flatMap((ghsa) => [ghsa, advisories.get(ghsa)?.summary ?? '']),
+    ]),
+  )
 
-  return hay
+  unitHays.set(row, hays)
+
+  return hays
 }
 
-// rowValues are a row's values for one of rowKeys, folded.
-function rowValues(row: SecurityRow, key: string): string[] {
+// scopeOf is the scope of a fix unit of alerts, a card of kind's, as Go's unitScope says it
+// (a repository's fix's scope): runtime when any is on a runtime dependency, development when
+// each is on a development one, and unknown otherwise, as for a unit of no Dependabot alert.
+function scopeOf(kind: SecurityCard['kind'], alerts: readonly SecurityAlert[]): string {
+  if (kind !== 'dependabot' || alerts.length === 0) {
+    return 'unknown'
+  }
+
+  if (alerts.some((a) => a.scope === 'runtime')) {
+    return 'runtime'
+  }
+
+  return alerts.every((a) => a.scope === 'development') ? 'development' : 'unknown'
+}
+
+// rowUnitValues are a row's unit's values for one of unitKeys, as a repository's fix's are
+// (unitValues): its state, its scope, and is: secret, dev, or todo.
+function rowUnitValues(card: SecurityCard, unit: RowUnit, alerts: readonly SecurityAlert[], key: string): string[] {
   switch (key) {
-    case 'repo':
-      return [fold(repoName(row)), fold(row.name)]
     case 'state':
-      return [row.state]
+      return [unit.state]
     case 'scope':
-      return row.alerts.map((a) => (a.scope === '' ? 'unknown' : a.scope))
+      return [scopeOf(card.kind, alerts)]
     case 'is':
-      return asks(row.state) ? ['todo'] : []
+      return [
+        card.kind === 'secret-scanning' ? 'secret' : '',
+        unit.dev ? 'dev' : '',
+        asks(unit.state) ? 'todo' : '',
+      ].filter((v) => v !== '')
     default:
       return []
   }
+}
+
+// rowValues are a row's values for repo:, folded.
+function rowValues(row: SecurityRow): string[] {
+  return [fold(repoName(row)), fold(row.name)]
 }
 
 // cardValues are a card's own values for a key, as the field offers them.
@@ -125,38 +227,44 @@ function cardValues(card: SecurityCard, key: string): string[] {
   switch (key) {
     case 'kind':
       return [card.kind]
-    case 'severity':
-      return severityOrder.filter((s) => card.rows.some((r) => r.severities[s] > 0))
     case 'package':
       return [card.package?.name ?? '', card.rule?.id ?? '', card.secret?.type ?? ''].filter((v) => v !== '')
-    case 'is':
-      return [card.kind === 'secret-scanning' ? 'secret' : '', card.developmentOnly ? 'dev' : ''].filter(
-        (v) => v !== '',
-      )
     default:
       return []
   }
 }
 
-// rowFilters are a query's filters a row answers for itself, and cardFilters the rest but
-// severity, which an alert answers; an is: filter splits by its values.
-function splitFilters(query: Query): { rowFilters: Filter[]; cardFilters: Filter[] } {
-  const rowFilters: Filter[] = []
-  const cardFilters: Filter[] = []
+// QueryParts are a query's filters by what answers them: the card, the row, each fix unit,
+// and each alert (severity, shownSeverities).
+interface QueryParts {
+  terms: readonly Term[]
+  cardFilters: Filter[]
+  rowFilters: Filter[]
+  unitFilters: Filter[]
+  shown: ReadonlySet<SecuritySeverity> | null
+}
+
+// partsOf splits query by what answers each of its filters.
+function partsOf(query: Query): QueryParts {
+  const parts: QueryParts = {
+    terms: query.terms,
+    cardFilters: [],
+    rowFilters: [],
+    unitFilters: [],
+    shown: shownSeverities(query),
+  }
 
   for (const f of query.filters) {
-    if (f.key === 'severity') {
-      continue
-    }
-
-    if (rowKeys.has(f.key) || (f.key === 'is' && f.values.every((v) => isRowValue.has(v)))) {
-      rowFilters.push(f)
-    } else {
-      cardFilters.push(f)
+    if (f.key === 'repo') {
+      parts.rowFilters.push(f)
+    } else if (unitKeys.has(f.key)) {
+      parts.unitFilters.push(f)
+    } else if (f.key !== 'severity') {
+      parts.cardFilters.push(f)
     }
   }
 
-  return { rowFilters, cardFilters }
+  return parts
 }
 
 // known is no set of values: every value matches as a part of one a card has, as while
@@ -207,55 +315,114 @@ export type PackageNarrower = (pkg: SecurityCard['package'], rows: readonly Secu
 // keepPackage leaves a narrowed card's package as it was, for a caller that only counts.
 const keepPackage: PackageNarrower = (pkg) => pkg
 
-// rowIn is row with only its alerts of the severities shown, row itself while it holds no
-// other, or null when it holds none of them: a row the clones alone raise, with no alert,
-// among those.
-function rowIn(row: SecurityRow, shown: ReadonlySet<SecuritySeverity>): SecurityRow | null {
-  const n = countIn(row.severities, shown)
+// stateIn is a narrowed row's state, what sets it, and the rest of what applies, over the
+// units it keeps: its own while one of them is in it, else the first of its other lines one of
+// them is in, which its lines then leave out.
+function stateIn(row: SecurityRow, units: readonly RowUnit[]): Pick<SecurityRow, 'state' | 'context' | 'lines'> {
+  const context = units.some((u) => u.state === row.state)
+    ? undefined
+    : row.lines.find((c) => units.some((u) => u.state === c.state))
 
-  if (n === 0) {
+  return context === undefined
+    ? { state: row.state, context: row.context, lines: row.lines }
+    : { state: context.state, context, lines: row.lines.filter((c) => c !== context) }
+}
+
+// rowIn is row of card with only its fix units whose words (over hay, what the card says)
+// and unit filters match, each with only its alerts of the severities shown, unitIn's rule;
+// the row itself while it keeps every unit whole, or null when it keeps none: a unit the
+// clones alone raise, with no alert, among severities asked for.
+function rowIn(card: SecurityCard, row: SecurityRow, parts: QueryParts, hay: string): SecurityRow | null {
+  const { terms, unitFilters, shown } = parts
+  const units = unitsOf(row)
+  const alerts = unitAlertsOf(row)
+  const hays = terms.length === 0 ? null : unitHaysOf(card, row)
+  const head = terms.length === 0 ? '' : `${hay}\n${rowHay(row)}\n`
+  const kept: RowUnit[] = []
+  const keptAlerts: SecurityAlert[] = []
+
+  units.forEach((u, i) => {
+    const own = alerts[i] ?? []
+
+    if (
+      (hays !== null && !matchesTerms(terms, `${head}${hays[i] ?? ''}`)) ||
+      !unitFilters.every((f) => matchesFilter(f, rowUnitValues(card, u, own, f.key), known))
+    ) {
+      return
+    }
+
+    if (shown === null) {
+      kept.push(u)
+      keptAlerts.push(...own)
+
+      return
+    }
+
+    const n = countIn(u.counts, shown)
+
+    if (n === 0) {
+      return
+    }
+
+    if (n === own.length && own.every((a) => shown.has(a.severity))) {
+      kept.push(u)
+      keptAlerts.push(...own)
+
+      return
+    }
+
+    const counts = countsIn(u.counts, shown)
+
+    kept.push({ ...u, counts, severity: worstOf(counts) ?? u.severity })
+    keptAlerts.push(...own.filter((a) => shown.has(a.severity)))
+  })
+
+  if (kept.length === 0) {
     return null
   }
 
-  if (n === row.alerts.length) {
+  if (kept.length === units.length && kept.every((u, i) => u === units[i])) {
     return row
   }
 
-  const severities = countsIn(row.severities, shown)
+  const numbers = new Set(keptAlerts.map((a) => a.number))
 
   return {
     ...row,
-    alerts: row.alerts.filter((a) => shown.has(a.severity)),
-    severities,
-    severity: worstOf(severities) ?? row.severity,
+    ...stateIn(row, kept),
+    units: kept,
+    alerts: row.alerts.filter((a) => numbers.has(a.number)),
+    severity: severityOrder.find((s) => kept.some((u) => u.severity === s)) ?? row.severity,
   }
 }
 
-// matchCard is card as a query shows it, with only its rows its words and row filters keep,
-// each with only its alerts of the severities asked for, its package narrowed by narrow, or
-// null when it doesn't match.
+// matchCard is card as a query shows it, with only its rows its row filters keep, each with
+// only its fix units its words and unit filters keep, each with only its alerts of the
+// severities asked for (rowIn), its package narrowed by narrow, or null when it doesn't
+// match.
 function matchCard(card: SecurityCard, query: Query, narrow: PackageNarrower = keepPackage): SecurityCard | null {
-  const { rowFilters, cardFilters } = splitFilters(query)
-  const shown = shownSeverities(query)
+  const parts = partsOf(query)
 
-  if (!cardFilters.every((f) => matchesFilter(f, cardValues(card, f.key), known))) {
+  if (!parts.cardFilters.every((f) => matchesFilter(f, cardValues(card, f.key), known))) {
     return null
   }
 
-  if (query.terms.length === 0 && rowFilters.length === 0 && shown === null) {
+  if (
+    parts.terms.length === 0 &&
+    parts.rowFilters.length === 0 &&
+    parts.unitFilters.length === 0 &&
+    parts.shown === null
+  ) {
     return card
   }
 
-  const hay = cardHay(card)
+  const hay = parts.terms.length === 0 ? '' : cardHay(card)
   const rows = card.rows.flatMap((r) => {
-    if (
-      !matchesTerms(query.terms, `${hay}\n${rowHay(card, r)}`) ||
-      !rowFilters.every((f) => matchesFilter(f, rowValues(r, f.key), known))
-    ) {
+    if (!parts.rowFilters.every((f) => matchesFilter(f, rowValues(r), known))) {
       return []
     }
 
-    const kept = shown === null ? r : rowIn(r, shown)
+    const kept = rowIn(card, r, parts, hay)
 
     return kept === null ? [] : [kept]
   })
@@ -319,10 +486,11 @@ export function filterSecurity(
 // repoHay folds a repository's name, which every one of its fixes' words match too.
 const repoHay = weakCache((card: SecurityRepoCard): string => haystack([`${card.owner}/${card.name}`]))
 
-// unitHay folds what a fix says into the text its words match, with its repository's name:
-// its label, its package and ecosystem, its manifests, its advisories by GHSA and CVE ID,
-// its rule and the rule's name and tool, its secret's type, and where it is: what a card by
-// fix's row says of the same alerts (rowHay). Each fix is folded once.
+// unitHay folds a fix's names and IDs into the text its words match, with its repository's
+// name: its label, its package and ecosystem, its manifests, its advisories by GHSA and CVE
+// ID, its rule and the rule's name and tool, its secret's type, and where it is. Never an
+// advisory's summary or an alert's message, which a fix doesn't carry. Each fix is folded
+// once.
 const unitHay = weakCache((unit: SecurityUnit): string =>
   haystack([
     ...unit.ids,
@@ -340,9 +508,9 @@ const unitHay = weakCache((unit: SecurityUnit): string =>
   ]),
 )
 
-// unitValues are a fix's values for a key, as a row's and a card's are by fix: its kind,
-// its alerts' severities, its dependency's scope, its package (or rule, or secret's type),
-// its state, and is: secret, dev, or todo.
+// unitValues are a fix's values for a key, as a card's by fix and its rows' units' are
+// (cardValues, rowUnitValues): its kind, its alerts' severities, its dependency's scope, its
+// package (or rule, or secret's type), its state, and is: secret, dev, or todo.
 function unitValues(unit: SecurityUnit, key: string): string[] {
   switch (key) {
     case 'kind':
@@ -550,19 +718,26 @@ const nouns: Readonly<Record<string, string>> = {
   is: 'Filters',
 }
 
-// valuesOf lists a card's values for a key, as they read, its rows' and its own.
+// valuesOf lists a card's values for a key, as they read: its own, its rows', its rows' fix
+// units', or its alerts' severities.
 function valuesOf(card: SecurityCard, key: string): string[] {
   if (key === 'repo') {
     return card.rows.map(repoName)
   }
 
-  if (rowKeys.has(key)) {
-    return card.rows.flatMap((r) => rowValues(r, key))
+  if (key === 'severity') {
+    return severityOrder.filter((s) => card.rows.some((r) => r.alerts.some((a) => a.severity === s)))
   }
 
-  return key === 'is'
-    ? [...cardValues(card, key), ...card.rows.flatMap((r) => rowValues(r, key))]
-    : cardValues(card, key)
+  if (unitKeys.has(key)) {
+    return card.rows.flatMap((r) => {
+      const alerts = unitAlertsOf(r)
+
+      return unitsOf(r).flatMap((u, i) => rowUnitValues(card, u, alerts[i] ?? [], key))
+    })
+  }
+
+  return cardValues(card, key)
 }
 
 // securitySuggestions offers what fits where the caret is in src, among cards by fix.
@@ -592,7 +767,7 @@ export function repoSuggestions(cards: readonly SecurityRepoCard[], src: string,
     matches: (card, query) => matchRepo(card, query) !== null,
     values: repoValuesOf,
     facets,
-    hint: securityHint,
+    hint: repoHint,
     nouns,
   })
 }

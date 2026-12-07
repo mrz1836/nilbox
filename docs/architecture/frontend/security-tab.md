@@ -118,21 +118,23 @@ until the window reloads.
 
 The toolbar's filter (`lib/securityFilter.ts`, which App loads once the window has painted, as
 the settings' index, `useLoaded`; `securitySpec` stays in `lib/security`) narrows the sections as
-Go ordered them and never reorders them: `kind:`, `package:` (the package, the rule, or the
-secret's type), and `is:secret` and `is:dev` keep the cards they name; `severity:` each alert of
-a severity asked for, a row keeping those alone (`rowIn`), so the alerts the cards show sum, in
-either lens, to the rows' own severities, as the posture's tiles count them; `repo:`, `state:`,
-`scope:`, and `is:todo` keep only a card's rows that match, and the card while one does, its
-counts and severity recounted over them (`countStates`) and its package narrowed to them by Go's rule
-(`lib/securityPackage.ts`' `narrowPackage`, which the tab hands it, kept out of the first
-paint) so its line and bump say what it shows; words keep a card's rows they match, over the
-card's title, package, rule, or secret's type and the row's repository, its alerts' advisories by
-GHSA and CVE ID and manifests, a secret's place, and what its clone requires (`rowHay`), never
-a summary or a message. A section left with no card drops. By repository (`filterRepos`), a card
-keeps its fixes that match, each by its kind, scope, package, state, and `is:`, its words with
-its repository's name and its advisories' IDs (`UnitSummary.ids`), and its severity alert by
-alert (`unitIn`, "4 more not in view"), `repo:` its own; its counts, edge, and pull requests
-follow. The toolbar counts and suggests in the lens shown
+Go ordered them and never reorders them. Every key, and every GHSA or CVE ID, keeps the same
+alerts in either lens, each answered by what it is about: `kind:` and `package:` (the package,
+the rule, or the secret's type) by the card, `repo:` by the row, `state:`, `scope:`, and `is:`
+(`secret`, `dev`, `todo`) by each fix unit, and `severity:` by each alert. By fix, a row keeps
+only its units that match (`rowIn`, over `Row.units`, each naming its alerts and clone
+advisories), each with only its alerts of the severities asked for, its state the first of its
+lines a kept unit is in (`stateIn`), and a card keeps its rows that keep one, its counts and
+severity recounted (`countStates`) and its package narrowed by Go's rule (`lib/securityPackage.ts`'
+`narrowPackage`, which the tab hands it, kept out of the first paint). Its words match per unit
+too, over the card's title, group, package, rule, or secret's type (`cardHay`), the row's
+repository and what its clone requires (`rowHay`), and the unit's alerts' advisories by ID and
+summary, manifests, messages, and places (`unitHaysOf`), as this lens always found them. A
+section left with no card drops. By repository (`filterRepos`), a card keeps its fixes that
+match, by the same keys, its words only names and IDs (its repository's, `UnitSummary.ids`),
+its severity alert by alert (`unitIn`, "4 more not in view"); its counts, edge, and pull
+requests follow. So the equality the tests hold (`securityFilter.test.ts`) covers keys and IDs,
+never free text. The toolbar counts and suggests in the lens shown
 (`filterView`, `suggestView`). Its suggestions are
 the query module's (`suggest`), over the list's cards. A row's repository filters by it, as an
 inbox card's does (`card/CardParts`' `FilterText`, through App's `filterBy` for the Security tab's

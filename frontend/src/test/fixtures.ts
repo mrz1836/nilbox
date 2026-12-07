@@ -2189,7 +2189,9 @@ export function securityUnit(overrides: Partial<SecurityUnit> = {}): SecurityUni
     state: 'todo',
     context: { state: 'todo', pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
     partly: [],
+    claimedBy: '',
     stillWaiting: false,
+    pulls: [],
     batchable: true,
     ticked: false,
     ...overrides,
@@ -2272,18 +2274,26 @@ export function securityRepoView(
   })
 }
 
-// rowUnitsOf is a row's one fix unit of alerts, to do: its alerts by severity, as Go counts
-// them, and the worst of them.
-export function rowUnitsOf(alerts: SecurityAlert[]): SecurityRow['units'] {
+// rowUnitsOf is a row's one fix unit of alerts, in state (to do unless given): its alerts by
+// severity, as Go counts them, the worst of them, whether each is on a development
+// dependency, and their numbers; clones, the advisories the clones raise that join it, make
+// it high with no alert.
+export function rowUnitsOf(
+  alerts: SecurityAlert[],
+  clones: string[] = [],
+  state: SecurityRow['state'] = 'todo',
+): SecurityRow['units'] {
   const counts = { critical: 0, high: 0, medium: 0, low: 0 }
 
   for (const a of alerts) {
     counts[a.severity] += 1
   }
 
-  const severity = (['critical', 'high', 'medium', 'low'] as const).find((s) => counts[s] > 0) ?? 'low'
+  const severity =
+    (['critical', 'high', 'medium', 'low'] as const).find((s) => counts[s] > 0) ?? (clones.length > 0 ? 'high' : 'low')
+  const dev = alerts.length > 0 && alerts.every((a) => a.scope === 'development')
 
-  return [{ counts, severity, state: 'todo', dev: false, pulls: [] }]
+  return [{ counts, severity, state, dev, pulls: [], alerts: alerts.map((a) => a.number), clones }]
 }
 
 // securityRow is a card's row on owner/name, to do, holding alerts, its repository set
@@ -2307,7 +2317,7 @@ export function securityRow(overrides: Partial<SecurityRow> = {}, alerts = [secu
     truncated: false,
     severity: 'high',
     newestAt: '2026-11-20T09:00:00Z',
-    units: rowUnitsOf(alerts),
+    units: rowUnitsOf(alerts, [], overrides.state),
     state: 'todo',
     context: { state: 'todo', pull: null, session: null, routine: null, dependabotError: null, snoozedUntil: '' },
     lines: [],
@@ -2393,6 +2403,7 @@ export function blastRow(overrides: Partial<SecurityRow> = {}): SecurityRow {
           },
         ],
       },
+      units: rowUnitsOf([], ['GHSA-2c6m-9xrv-q8fj'], overrides.state),
       ...overrides,
     },
     [],
@@ -2985,64 +2996,87 @@ const unitKindOrder: Readonly<Record<SecurityCard['kind'], number>> = {
   'secret-scanning': 2,
 }
 
-// unitOfRow is a card's row on one repository as that repository's card lists it in the
-// repository lens: one unit, clearing the row's alerts, in the row's state, needed on the
-// card's other repositories too.
-function unitOfRow(card: SecurityCard, row: SecurityRow): SecurityUnit {
-  const first = row.alerts[0]
-  const manifest = first?.manifestPath ?? ''
+// unitScopeOf is the scope of a unit of alerts, a card of kind's, as Go's unitScope says it:
+// runtime when any is on a runtime dependency, development when each is on a development one,
+// unknown otherwise, and for a unit of no Dependabot alert.
+function unitScopeOf(kind: SecurityCard['kind'], alerts: readonly SecurityAlert[]): SecurityUnit['scope'] {
+  if (kind !== 'dependabot' || alerts.length === 0) {
+    return ''
+  }
+
+  if (alerts.some((a) => a.scope === 'runtime')) {
+    return 'runtime'
+  }
+
+  return alerts.every((a) => a.scope === 'development') ? 'development' : ''
+}
+
+// unitsOfRow are a card's row on one repository as that repository's card lists it in the
+// repository lens: a unit for each of the row's (Row.units), clearing its alerts and naming
+// the advisories its clone rows raise, in its state, needed on the card's other repositories
+// too.
+function unitsOfRow(card: SecurityCard, row: SecurityRow): SecurityUnit[] {
   const ecosystem = card.package?.ecosystem.toLowerCase() ?? ''
   const tool = card.rule?.tool ?? ''
-  const group =
-    card.kind === 'dependabot'
-      ? `dependabot:${ecosystem}:${manifest}`
-      : card.kind === 'code-scanning'
-        ? `code-scanning:${tool}`
-        : 'secret-scanning'
-  // ids are its advisories by ID, as Go names them: its alerts' GHSA and CVE IDs, and those
-  // its clone alone raises.
   const cves = (ghsa: string) => card.package?.advisories.find((a) => a.ghsa === ghsa)?.cves ?? []
-  const ids = [
-    ...row.alerts.flatMap((a) => (card.kind === 'dependabot' ? [a.ghsa, ...cves(a.ghsa)] : [])),
-    ...[row.blast, row.raised].flatMap((b) => b?.advisories ?? []),
-  ].filter((id) => id !== '')
+  const cloneManifest = (row.blast ?? row.raised)?.requires[0]?.manifestPath ?? ''
 
-  return securityUnit({
-    key: `${card.key}@${row.repoKey}`,
-    kind: card.kind,
-    label: card.title,
-    group,
-    card: card.key,
-    alsoIn: card.rows.length - 1,
-    ids: [...new Set(ids)].sort(),
-    ecosystem,
-    package: card.package?.name ?? '',
-    manifest,
-    manifests: manifest === '' ? [] : [manifest],
-    requires: '',
-    scope: first?.scope ?? '',
-    to: card.package?.to ?? '',
-    tool,
-    rule: card.rule?.id ?? '',
-    ruleName: card.rule?.name ?? '',
-    places: card.kind === 'code-scanning' ? row.alerts.length : 0,
-    fileCount: card.kind === 'code-scanning' ? 1 : 0,
-    secretType: card.secret?.type ?? '',
-    secretTypeName: card.secret?.typeName ?? '',
-    where: first?.location ?? null,
-    alertCount: row.alerts.length,
-    counts: row.severities,
-    severity: row.severity,
-    oldestAt: row.alerts.map((a) => a.createdAt).sort()[0] ?? '',
-    state: row.state,
-    context: row.context,
-    stillWaiting: row.stillWaiting,
-    batchable: card.kind !== 'secret-scanning' && row.state === 'todo',
+  return row.units.map((u, i) => {
+    const alerts = row.alerts.filter((a) => u.alerts.includes(a.number))
+    const first = alerts[0]
+    const manifest = first?.manifestPath ?? cloneManifest
+    const group =
+      card.kind === 'dependabot'
+        ? `dependabot:${ecosystem}:${manifest}`
+        : card.kind === 'code-scanning'
+          ? `code-scanning:${tool}`
+          : 'secret-scanning'
+    // ids are its advisories by ID, as Go names them: its alerts' GHSA and CVE IDs, and those
+    // its clone rows raise.
+    const ids = [
+      ...alerts.flatMap((a) => (card.kind === 'dependabot' ? [a.ghsa, ...cves(a.ghsa)] : [])),
+      ...u.clones,
+    ].filter((id) => id !== '')
+
+    return securityUnit({
+      key: i === 0 ? `${card.key}@${row.repoKey}` : `${card.key}@${row.repoKey}#${String(i)}`,
+      kind: card.kind,
+      label: card.title,
+      group,
+      card: card.key,
+      alsoIn: card.rows.length - 1,
+      ids: [...new Set(ids)].sort(),
+      ecosystem,
+      package: card.package?.name ?? '',
+      manifest,
+      manifests: manifest === '' ? [] : [manifest],
+      requires: '',
+      scope: unitScopeOf(card.kind, alerts),
+      to: card.package?.to ?? '',
+      tool,
+      rule: card.rule?.id ?? '',
+      ruleName: card.rule?.name ?? '',
+      places: card.kind === 'code-scanning' ? alerts.length : 0,
+      fileCount: card.kind === 'code-scanning' ? 1 : 0,
+      secretType: card.secret?.type ?? '',
+      secretTypeName: card.secret?.typeName ?? '',
+      where: first?.location ?? null,
+      alertCount: alerts.length,
+      cloneCount: u.clones.length,
+      counts: u.counts,
+      severity: u.severity,
+      oldestAt: alerts.map((a) => a.createdAt).sort()[0] ?? '',
+      state: u.state,
+      context: [row.context, ...row.lines].find((c) => c.state === u.state) ?? { ...row.context, state: u.state },
+      pulls: u.pulls,
+      stillWaiting: row.stillWaiting,
+      batchable: card.kind !== 'secret-scanning' && u.state === 'todo',
+    })
   })
 }
 
 // repoCardsOf are a list's cards by fix as the repository lens shows them: a card per
-// repository, worst first, then the most alerts, then by name, each unit one of its rows,
+// repository, worst first, then the most alerts, then by name, each unit one of its rows' units,
 // grouped as Go groups them; edge none when set aside.
 function repoCardsOf(cards: readonly SecurityCard[], setAside: boolean): SecurityRepoCard[] {
   const byRepo = new Map<string, { row: SecurityRow; units: SecurityUnit[] }>()
@@ -3051,7 +3085,7 @@ function repoCardsOf(cards: readonly SecurityCard[], setAside: boolean): Securit
     for (const row of card.rows) {
       const got = byRepo.get(row.repoKey) ?? { row, units: [] }
 
-      got.units.push(unitOfRow(card, row))
+      got.units.push(...unitsOfRow(card, row))
       byRepo.set(row.repoKey, got)
     }
   }
