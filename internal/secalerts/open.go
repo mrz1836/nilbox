@@ -95,7 +95,7 @@ func (s *Service) openBlast(ctx context.Context, alerts []shownAlert, r repo.Nam
 		return OpenAlert{}, nil
 	}
 
-	open := openAlertOf(row.alert(c))
+	open := openAlertOf(row.alert(&c))
 	open.Alert.Key, open.Sample, open.NoAlert = blastKey(r, ghsa), s.sample, true
 
 	return open, nil

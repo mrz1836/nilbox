@@ -236,7 +236,7 @@ func openRadii(alerts []shownAlert, key string, p placing) []unitRadius {
 		for _, c := range byCard[card] {
 			at := radiusAt(card, c.group)
 			if got, ok := radiusPlace(card, in[at], p); ok && got == placeOpen {
-				out = append(out, radiusRowsOn(c, key)...)
+				out = append(out, radiusRowsOn(&c, key)...)
 			}
 		}
 	}
@@ -246,7 +246,7 @@ func openRadii(alerts []shownAlert, key string, p placing) []unitRadius {
 
 // radiusRowsOn are the rows of c, an advisory's blast radius, on the repository keyed key,
 // but one whose alert GitHub closed, its clone behind.
-func radiusRowsOn(c cardRadius, key string) []unitRadius {
+func radiusRowsOn(c *cardRadius, key string) []unitRadius {
 	var out []unitRadius
 
 	for _, row := range c.rows {

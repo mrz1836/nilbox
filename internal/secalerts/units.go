@@ -249,7 +249,7 @@ func ruleOf(a shownAlert) string {
 // card's blast radius, and the row.
 type unitRadius struct {
 	card string
-	c    cardRadius
+	c    *cardRadius
 	row  radiusRow
 }
 

@@ -295,7 +295,7 @@ func (r radiusRow) maybeFixed() bool {
 // advisory's group, and the advisory's fields with the package, range, manifest, and
 // version of its first go.mod, numbered 0, since GitHub raised none, on the card the row
 // joins (c.key).
-func (r radiusRow) alert(c cardRadius) shownAlert {
+func (r radiusRow) alert(c *cardRadius) shownAlert {
 	f := c.newest.row.fields
 	first := r.hits[0]
 	f.Package, f.VulnerableRange, f.PatchedVersion = first.Module, first.VulnerableRange, first.PatchedVersion
@@ -1013,7 +1013,7 @@ func radiusAlerts(radii map[string]cardRadius) []shownAlert {
 
 		for _, row := range c.rows {
 			if !row.behind {
-				out = append(out, row.alert(c))
+				out = append(out, row.alert(&c))
 			}
 		}
 	}
@@ -1027,7 +1027,9 @@ func radiusAlerts(radii map[string]cardRadius) []shownAlert {
 func radiusPartsByRepo(radii []cardRadius) map[string][]unitRadius {
 	out := map[string][]unitRadius{}
 
-	for _, c := range radii {
+	for i := range radii {
+		c := &radii[i]
+
 		for _, row := range c.rows {
 			k := row.repo.Key()
 			out[k] = append(out[k], unitRadius{card: c.key, c: c, row: row})

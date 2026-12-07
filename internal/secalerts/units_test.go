@@ -115,7 +115,7 @@ func goRadius(behind bool) unitRadius {
 
 	return unitRadius{
 		card: newest.cardKey(),
-		c:    cardRadius{group: ghsaGo, key: newest.cardKey(), severity: SeverityHigh, newest: newest},
+		c:    &cardRadius{group: ghsaGo, key: newest.cardKey(), severity: SeverityHigh, newest: newest},
 		row: radiusRow{
 			repo: exampleRepo(), behind: behind, tip: "origin/main", current: true, alerts: CapabilityEnabled,
 			hits: []BlastRequirement{

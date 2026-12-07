@@ -960,7 +960,11 @@ func buildRow(alerts []shownAlert, clones []unitRadius, at place, p placing) Row
 // (Row.Raised), its severity the worst of both, and returns those it names: none behind
 // GitHub's closed alert, which fetching the clone clears.
 func raise(row *Row, clones []unitRadius) []unitRadius {
-	clones = slices.DeleteFunc(slices.Clone(clones), func(r unitRadius) bool { return r.row.behind })
+	behind := func(r unitRadius) bool { return r.row.behind }
+	if slices.ContainsFunc(clones, behind) {
+		clones = slices.DeleteFunc(slices.Clone(clones), behind)
+	}
+
 	if len(clones) == 0 {
 		return clones
 	}

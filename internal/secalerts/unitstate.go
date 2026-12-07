@@ -13,13 +13,14 @@ import (
 // card's row, of one advisory, reads as it always has.
 
 // unitPart is one thing a unit clears, as unitState weighs it: an alert, or a row the
-// clones raise (its stand-in alert); whether a change must cover it (needed: an advisory
+// clones raise (its stand-in alert), by its place among those weighed (at); whether a change
+// must cover it (needed: an advisory
 // with a patched version, since no bump clears one without, or any alert of a unit no fix
 // is released for or of another kind); the numbers of its related pull requests; the
 // sessions at work on its fixes; and, for a clone row, whether its clone may already be
 // fixed.
 type unitPart struct {
-	alert    shownAlert
+	at       int
 	needed   bool
 	pulls    map[int]bool
 	sessions map[string]bool
@@ -83,17 +84,12 @@ func (p placing) weigh(kind Kind, alerts []shownAlert, radii []unitRadius) weigh
 		facts = noFacts(p.now)
 	}
 
-	parts := partsOf(kind, alerts, radii, facts)
-	w := weighed{all: make([]shownAlert, 0, len(parts))}
-
-	for _, part := range parts {
-		w.all = append(w.all, part.alert)
-	}
-
+	all, maybe := weighedAlerts(alerts, radii)
+	w := weighed{all: all}
 	w.pulls = facts.relatedPulls(w.all)
 	w.contexts = facts.workContexts(w.all, w.pulls)
 
-	if slices.ContainsFunc(parts, func(part unitPart) bool { return part.maybe }) {
+	if maybe {
 		w.contexts = append(w.contexts, Context{State: RowMaybeFixed})
 	}
 
@@ -103,12 +99,44 @@ func (p placing) weigh(kind Kind, alerts []shownAlert, radii []unitRadius) weigh
 
 	facts.relateByCard(w.all, w.pulls)
 
+	// Each context of a part alone relates to it, so it covers it: the parts, and what
+	// relates to each, are read only for a row of several with something to weigh, which
+	// most rows aren't.
 	w.covering = make([]bool, len(w.contexts))
+
+	var parts []unitPart
+	if len(w.all) > 1 && len(w.contexts) > 0 {
+		parts = partsOf(kind, w.all, radii)
+
+		for i := range parts {
+			parts[i].read(facts, w.all)
+		}
+	}
+
 	for i, c := range w.contexts {
-		w.covering[i] = covers(c, parts)
+		w.covering[i] = parts == nil || covers(c, parts)
 	}
 
 	return w
+}
+
+// weighedAlerts are alerts and the stand-in alerts of radii, the clone rows that join them,
+// last (alerts itself while none joins them, which most rows are), and whether any of those
+// clones may already be fixed.
+func weighedAlerts(alerts []shownAlert, radii []unitRadius) (all []shownAlert, maybe bool) {
+	if len(radii) == 0 {
+		return alerts, false
+	}
+
+	all = make([]shownAlert, 0, len(alerts)+len(radii))
+	all = append(all, alerts...)
+
+	for _, r := range radii {
+		all = append(all, r.row.alert(r.c))
+		maybe = maybe || r.row.maybeFixed()
+	}
+
+	return all, maybe
 }
 
 // lead are w's contexts as a card's row says them, triage being the row's own in its place
@@ -136,20 +164,19 @@ func (w weighed) lead(triage []Context) []Context {
 	return append(out, triage...)
 }
 
-// partsOf are the parts of alerts, of kind, and radii: the alerts, then the clone rows'
-// stand-in alerts, each with what relates to it alone, by facts.
-func partsOf(kind Kind, alerts []shownAlert, radii []unitRadius, facts *rowFacts) []unitPart {
-	parts := make([]unitPart, 0, len(alerts)+len(radii))
+// partsOf are the parts of all, of kind: the alerts, then the stand-in alerts of radii, the
+// clone rows that join them, last, what relates to each alone not yet read (unitPart.read).
+func partsOf(kind Kind, all []shownAlert, radii []unitRadius) []unitPart {
+	parts := make([]unitPart, 0, len(all))
+	alerts := len(all) - len(radii)
 
-	for _, a := range alerts {
-		parts = append(parts, unitPart{alert: a, needed: strings.TrimSpace(a.row.fields.PatchedVersion) != ""})
-	}
+	for i, a := range all {
+		part := unitPart{at: i, needed: strings.TrimSpace(a.row.fields.PatchedVersion) != ""}
+		if i >= alerts {
+			part.maybe = radii[i-alerts].row.maybeFixed()
+		}
 
-	for _, r := range radii {
-		stand := r.row.alert(r.c)
-		parts = append(parts, unitPart{
-			alert: stand, needed: strings.TrimSpace(stand.row.fields.PatchedVersion) != "", maybe: r.row.maybeFixed(),
-		})
+		parts = append(parts, part)
 	}
 
 	// A code scanning rule or a secret is cleared whole, and a bump no fix is released for
@@ -158,15 +185,6 @@ func partsOf(kind Kind, alerts []shownAlert, radii []unitRadius, facts *rowFacts
 		for i := range parts {
 			parts[i].needed = true
 		}
-	}
-
-	all := make([]shownAlert, 0, len(parts))
-	for _, part := range parts {
-		all = append(all, part.alert)
-	}
-
-	for i := range parts {
-		parts[i].read(facts, all)
 	}
 
 	return parts
@@ -180,9 +198,10 @@ func partsOf(kind Kind, alerts []shownAlert, radii []unitRadius, facts *rowFacts
 // bump it makes clears this one too, as a Fix… of a package's row launches for its furthest
 // fix.
 func (part *unitPart) read(facts *rowFacts, all []shownAlert) {
-	one := []shownAlert{part.alert}
-	own := append(facts.relatedPulls(one), facts.mergedIn(part.alert, all)...)
-	reach := facts.reaching(part.alert, all)
+	a := all[part.at]
+	one := all[part.at : part.at+1 : part.at+1]
+	own := append(facts.relatedPulls(one), facts.mergedIn(a, all)...)
+	reach := facts.reaching(a, all)
 
 	for _, fix := range reach {
 		if p, ok := facts.fixPull(fix); ok {
@@ -197,7 +216,7 @@ func (part *unitPart) read(facts *rowFacts, all []shownAlert) {
 	}
 
 	for _, b := range all {
-		if sameUpdate(part.alert, b) && b.row.pull != nil && b.row.pull.Number > 0 {
+		if sameUpdate(a, b) && b.row.pull != nil && b.row.pull.Number > 0 {
 			part.pulls[b.row.pull.Number] = true
 		}
 	}
