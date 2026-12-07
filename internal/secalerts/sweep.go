@@ -954,7 +954,7 @@ func openCards(keys []queries.ListAlertKeysRow) map[string]map[string]bool {
 			out[r.Key()] = map[string]bool{}
 		}
 
-		out[r.Key()][cardKey(Kind(k.Kind), k.GroupKey, r, int(k.Number))] = true
+		out[r.Key()][storedKeyCard(k, r)] = true
 	}
 
 	return out

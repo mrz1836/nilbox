@@ -239,17 +239,20 @@ func decodeMerge(r queries.SecurityMerge) (mergedPull, error) {
 	pull.Repo = cmp.Or(pull.Repo, repoOf(r.RepoOwner, r.RepoName).String())
 	pull.ChecksState = cmp.Or(pull.ChecksState, checksState(pull.Checks))
 
-	return mergedPull{pull: pull, cards: cards, dir: titleDir(pull.Title)}, nil
+	dir, to := titleUpdate(pull.Title)
+
+	return mergedPull{pull: pull, cards: cards, dir: dir, to: to}, nil
 }
 
-// titleDir is the folder a dependency update's title names ("/web", as Dependabot writes
-// " in /web"), "" for a title that names none or isn't one.
-func titleDir(title string) string {
+// titleUpdate is the folder a dependency update's title names ("/web", as Dependabot writes
+// " in /web") and the version it moves to, "" for what a title names none of or for one
+// that isn't one.
+func titleUpdate(title string) (dir, to string) {
 	if u, ok := bump.Parse(title); ok {
-		return u.Dir
+		return u.Dir, u.To
 	}
 
-	return ""
+	return "", ""
 }
 
 // pruneMerges forgets, through q, each merge no card it relates to has an alert open for on
@@ -327,14 +330,61 @@ func (s *Service) cardsOfPulls(ctx context.Context) (map[pullKey]map[string]bool
 
 	out := pullCards{}
 	followed := out.addDependabot(alerts)
+	cards := groupCards(alerts)
 
 	for _, f := range fixes {
 		if fix := decodeFix(f); fix.prNumber > 0 && followed[fix.key()] {
-			out.add(keyOfPull(fix.repo, fix.prNumber), cardKey(fix.kind, fix.group, fix.repo, fix.alertNumber))
+			for _, key := range cards.of(fix) {
+				out.add(keyOfPull(fix.repo, fix.prNumber), key)
+			}
 		}
 	}
 
 	return out, nil
+}
+
+// cardsByGroup are the keys of the cards of open alerts by their group: on each repository
+// (by the repository's key and the group), and on any.
+type cardsByGroup struct {
+	on, any map[string][]string
+}
+
+// groupCards are the cards alerts are on, by their group.
+func groupCards(alerts []shownAlert) cardsByGroup {
+	out := cardsByGroup{on: map[string][]string{}, any: map[string][]string{}}
+
+	for _, a := range alerts {
+		k := string(a.kind) + "\x00" + a.row.group
+		on := a.repoKey() + "\x00" + k
+		card := a.cardKey()
+
+		if !slices.Contains(out.on[on], card) {
+			out.on[on] = append(out.on[on], card)
+		}
+
+		if !slices.Contains(out.any[k], card) {
+			out.any[k] = append(out.any[k], card)
+		}
+	}
+
+	return out
+}
+
+// of are the keys of the cards fix, launched for its group on its repository, is for: a
+// Dependabot fix's, the package cards its advisory's open alerts are on there, or, for a
+// fix of a row the clones alone raise, which has no alert there, on any repository; any
+// other's, its group's card, or its secret's own.
+func (c cardsByGroup) of(fix fixRow) []string {
+	if fix.kind != KindDependabot {
+		return []string{cardKey(fix.kind, fix.group, "", "", fix.repo, fix.alertNumber)}
+	}
+
+	k := string(fix.kind) + "\x00" + fix.group
+	if on := c.on[fix.key()+"\x00"+k]; len(on) > 0 {
+		return on
+	}
+
+	return c.any[k]
 }
 
 // pullCards are the keys of the cards each pull request relates to.

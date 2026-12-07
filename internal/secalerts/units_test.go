@@ -28,6 +28,10 @@ const (
 	webManifest  = "web/package.json"
 	goMod        = "go.mod"
 	netPatchedAt = "0.31.0"
+	lodashFixed  = "4.17.21"
+
+	// mergeTime is when the units' and the rows' cases' merges merged, a minute before rowNow.
+	mergeTime = "2026-11-28T11:59:00Z"
 )
 
 // depUnitAlert is Dependabot's alert number on example-repo: the advisory ghsa on the npm
@@ -110,8 +114,8 @@ func goRadius(behind bool) unitRadius {
 	newest.row.group, newest.row.fields.Ecosystem = ghsaGo, ecosystemGo
 
 	return unitRadius{
-		card: cardKey(KindDependabot, ghsaGo, exampleRepo(), 0),
-		c:    cardRadius{group: ghsaGo, severity: SeverityHigh, newest: newest},
+		card: newest.cardKey(),
+		c:    cardRadius{group: ghsaGo, key: newest.cardKey(), severity: SeverityHigh, newest: newest},
 		row: radiusRow{
 			repo: exampleRepo(), behind: behind, tip: "origin/main", current: true, alerts: CapabilityEnabled,
 			hits: []BlastRequirement{

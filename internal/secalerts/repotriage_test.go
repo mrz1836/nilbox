@@ -52,18 +52,18 @@ func TestDismissingARepositorySetsAsideEveryAlertOnItNowAndLater(t *testing.T) {
 	r.checkNow(t)
 
 	view = r.cards(t)
-	assert.ElementsMatch(t, []string{advisoryCard, "dependabot:GHSA-cccc-cccc-cccc"}, keysOf(view.Open))
-	assert.Contains(t, keysOf(view.Dismissed), "dependabot:GHSA-bbbb-bbbb-bbbb", "a later alert joins it in Dismissed")
+	assert.ElementsMatch(t, []string{advisoryCard, "dependabot:go/third-lib"}, keysOf(view.Open))
+	assert.Contains(t, keysOf(view.Dismissed), "dependabot:go/other-lib", "a later alert joins it in Dismissed")
 
 	told := r.notices.take()
 	require.Len(t, told, 1, "no banner for the repository dismissed, one for the other")
-	assert.Equal(t, "dependabot:GHSA-cccc-cccc-cccc", told[0].Card)
+	assert.Equal(t, "dependabot:go/third-lib", told[0].Card)
 
 	view, err = r.svc.Restore(t.Context(), exampleTarget())
 	require.NoError(t, err)
 	assert.Empty(t, view.Dismissed, "Restore brings every alert back")
 	assert.ElementsMatch(t, []string{
-		advisoryCard, ruleCard, "dependabot:GHSA-bbbb-bbbb-bbbb", "dependabot:GHSA-cccc-cccc-cccc",
+		advisoryCard, ruleCard, "dependabot:go/other-lib", "dependabot:go/third-lib",
 	}, keysOf(view.Open))
 }
 

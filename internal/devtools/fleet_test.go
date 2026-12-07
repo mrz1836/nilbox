@@ -27,14 +27,19 @@ func TestTheSampleFleetHoldsTheAlertsAskedFor(t *testing.T) {
 	view, err := r.svc.Cards(t.Context())
 	require.NoError(t, err)
 
-	kinds, widest := map[secalerts.Kind]int{}, 0
+	kinds, widest, advisories := map[secalerts.Kind]int{}, 0, 0
 
 	for _, c := range view.Open {
 		kinds[c.Kind]++
 		widest = max(widest, len(c.Rows))
+
+		if c.Package != nil {
+			advisories = max(advisories, len(c.Package.Advisories))
+		}
 	}
 
-	assert.Greater(t, kinds[secalerts.KindDependabot], 100, "advisories, each a card")
+	assert.Greater(t, kinds[secalerts.KindDependabot], 50, "packages, each a card")
+	assert.Greater(t, advisories, 1, "a package's card gathers its advisories")
 	assert.Greater(t, kinds[secalerts.KindSecretScanning], 40, "secrets, each a card of its own")
 	assert.GreaterOrEqual(t, kinds[secalerts.KindCodeScanning], 12, "a dozen rules, each a card")
 	assert.Greater(t, widest, 6, "a rule's card gathers many rows")

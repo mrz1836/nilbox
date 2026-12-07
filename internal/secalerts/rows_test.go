@@ -562,7 +562,7 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 			name:   "a merge the app saw, before a sweep reads it",
 			alerts: []shownAlert{withPull(netAlert(1), 12, PullOpen, "")},
 			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 12): {
-				pull:  PullContext{Number: 12, State: PullMerged, MergedAt: "2026-11-28T11:59:00Z", By: RelatedDependabot},
+				pull:  PullContext{Number: 12, State: PullMerged, MergedAt: mergeTime, By: RelatedDependabot},
 				cards: map[string]bool{netAlert(1).cardKey(): true},
 			}}},
 			state: RowWaiting, lines: []RowState{},
@@ -585,7 +585,7 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 			name:   "a bump that merged in another manifest's folder isn't this manifest's",
 			alerts: []shownAlert{withManifest(netAlert(1), "tools/go.mod")},
 			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
-				pull:  PullContext{Number: 45, State: PullMerged, MergedAt: "2026-11-28T11:59:00Z", By: RelatedBump},
+				pull:  PullContext{Number: 45, State: PullMerged, MergedAt: mergeTime, By: RelatedBump},
 				cards: map[string]bool{netAlert(1).cardKey(): true}, dir: "/web",
 			}}},
 			state: RowToDo, lines: []RowState{},
@@ -596,7 +596,7 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 				withManifest(netAlert(1), "tools/go.mod"), withManifest(netAlert(2), "web/go.mod"),
 			},
 			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
-				pull:  PullContext{Number: 45, State: PullMerged, MergedAt: "2026-11-28T11:59:00Z", By: RelatedBump},
+				pull:  PullContext{Number: 45, State: PullMerged, MergedAt: mergeTime, By: RelatedBump},
 				cards: map[string]bool{netAlert(1).cardKey(): true}, dir: "/web",
 			}}},
 			state: RowWaiting, lines: []RowState{},
@@ -605,15 +605,47 @@ func TestTheFirstContextThatAppliesSetsTheRowsState(t *testing.T) {
 			name: "a merge recorded on the card of an alert that isn't the row's first",
 			alerts: []shownAlert{netAlert(1), func() shownAlert {
 				a := netAlert(2)
-				a.row.group = "GHSA-bbbb-bbbb-bbbb"
+				a.row.group, a.row.fields.Package = "GHSA-bbbb-bbbb-bbbb", "example-lib"
 
 				return a
 			}()},
 			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
-				pull:  PullContext{Number: 45, State: PullMerged, MergedAt: "2026-11-28T11:59:00Z", By: RelatedBump},
-				cards: map[string]bool{"dependabot:GHSA-bbbb-bbbb-bbbb": true},
+				pull:  PullContext{Number: 45, State: PullMerged, MergedAt: mergeTime, By: RelatedBump},
+				cards: map[string]bool{"dependabot:/example-lib": true},
 			}}},
 			state: RowWaiting, lines: []RowState{},
+		},
+		{
+			name: "a bump merged on the package's card waits for the advisory whose fix it reaches",
+			alerts: []shownAlert{netAlert(1), func() shownAlert {
+				a := netAlert(2)
+				a.row.group, a.row.fields.PatchedVersion = "GHSA-bbbb-bbbb-bbbb", "0.33.0"
+
+				return a
+			}()},
+			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
+				pull: PullContext{
+					Number: 45, State: PullMerged, MergedAt: mergeTime, By: RelatedBump, BumpsTo: "0.31.0",
+				},
+				cards: map[string]bool{netAlert(1).cardKey(): true},
+			}}},
+			state: RowWaiting, lines: []RowState{},
+		},
+		{
+			name: "a bump merged short of each advisory's fix waits for none",
+			alerts: []shownAlert{func() shownAlert {
+				a := netAlert(2)
+				a.row.group, a.row.fields.PatchedVersion = "GHSA-bbbb-bbbb-bbbb", "0.33.0"
+
+				return a
+			}()},
+			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
+				pull: PullContext{
+					Number: 45, State: PullMerged, MergedAt: mergeTime, By: RelatedBump, BumpsTo: "0.31.0",
+				},
+				cards: map[string]bool{netAlert(1).cardKey(): true},
+			}}},
+			state: RowToDo, lines: []RowState{},
 		},
 		{
 			name:   "a merge waiting comes before Dependabot couldn't, which no longer asks for a fix",
@@ -784,10 +816,10 @@ func TestACardCountsItsRowsByStateAndTheBadgeEveryOpenCardMarkedForThoseThatAsk(
 	low.row.severity, low.row.group = SeverityLow, "CodeQL/go/low"
 
 	dev := netAlert(5)
-	dev.row.group, dev.row.fields.Scope = "GHSA-dddd-dddd-dddd", ScopeDevelopment
+	dev.row.group, dev.row.fields.Package, dev.row.fields.Scope = "GHSA-dddd-dddd-dddd", "example-dev", ScopeDevelopment
 
 	handled := netAlert(6)
-	handled.row.group = "GHSA-hhhh-hhhh-hhhh"
+	handled.row.group, handled.row.fields.Package = "GHSA-hhhh-hhhh-hhhh", "example-handled"
 	handled = withPull(handled, 30, PullOpen, "")
 
 	alerts := []shownAlert{
@@ -823,8 +855,8 @@ func TestTheBadgesMarkCountsRowsNotDevelopmentOnlyAndCardsSortByRepositoriesToDo
 	t.Parallel()
 
 	other, third := name(acmeOrg, "other-repo"), name(acmeOrg, "third-repo")
-	on := func(a shownAlert, r repo.Name, group string) shownAlert {
-		a.repo, a.row.group = r, group
+	on := func(a shownAlert, r repo.Name, pkg string) shownAlert {
+		a.repo, a.row.group, a.row.fields.Package = r, "GHSA-"+pkg, pkg
 		return a
 	}
 	dev := func(a shownAlert) shownAlert {
@@ -834,15 +866,15 @@ func TestTheBadgesMarkCountsRowsNotDevelopmentOnlyAndCardsSortByRepositoriesToDo
 
 	// A card whose one row asking is on a development dependency, the other handled.
 	devAsks := []shownAlert{
-		dev(on(netAlert(1), exampleRepo(), "GHSA-dddd")), withPull(on(netAlert(2), other, "GHSA-dddd"), 12, PullOpen, ""),
+		dev(on(netAlert(1), exampleRepo(), "example-dev")), withPull(on(netAlert(2), other, "example-dev"), 12, PullOpen, ""),
 	}
 	// A card on three repositories, one of them to do.
 	wide := []shownAlert{
-		on(netAlert(3), exampleRepo(), "GHSA-wwww"), withPull(on(netAlert(4), other, "GHSA-wwww"), 13, PullOpen, ""),
-		withPull(on(netAlert(5), third, "GHSA-wwww"), 14, PullOpen, ""),
+		on(netAlert(3), exampleRepo(), "example-wide"), withPull(on(netAlert(4), other, "example-wide"), 13, PullOpen, ""),
+		withPull(on(netAlert(5), third, "example-wide"), 14, PullOpen, ""),
 	}
 	// A card on two repositories, both to do.
-	narrow := []shownAlert{on(netAlert(6), exampleRepo(), "GHSA-nnnn"), on(netAlert(7), other, "GHSA-nnnn")}
+	narrow := []shownAlert{on(netAlert(6), exampleRepo(), "example-narrow"), on(netAlert(7), other, "example-narrow")}
 
 	view, _, err := placeCards(t.Context(), append(append(devAsks, wide...), narrow...), placing{
 		caps: map[capKey]capRow{}, triage: map[triageKey]triageRow{}, now: rowNow, facts: noFacts(rowNow),
@@ -854,13 +886,13 @@ func TestTheBadgesMarkCountsRowsNotDevelopmentOnlyAndCardsSortByRepositoriesToDo
 		keys = append(keys, c.Key)
 	}
 
-	assert.Equal(t, []string{"dependabot:GHSA-nnnn", "dependabot:GHSA-dddd", "dependabot:GHSA-wwww"}, keys,
+	assert.Equal(t, []string{"dependabot:/example-narrow", "dependabot:/example-dev", "dependabot:/example-wide"}, keys,
 		"within one level, the cards with more repositories to do first")
 	assert.Equal(t, 2, view.Asking, "the card whose one row asking is development-only stops asking")
 	assert.Equal(t, 3, view.Badge, "though the badge still counts it")
 
 	for _, c := range view.Open {
-		if c.Key == "dependabot:GHSA-dddd" {
+		if c.Key == "dependabot:/example-dev" {
 			assert.False(t, c.Asks)
 			assert.Equal(t, 1, c.ToDo, "though its row is still to do")
 			assert.False(t, c.DevelopmentOnly, "and the card isn't development-only as a whole")

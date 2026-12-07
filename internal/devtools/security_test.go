@@ -257,16 +257,16 @@ func TestTheSampleAlertsShowEveryKindAndStateAskingGitHubNothing(t *testing.T) {
 		assert.NotEmpty(t, states[s], "a row %s", s)
 	}
 
-	assert.Equal(t, []string{"dependabot:GHSA-samp-0002-yaml@octo-user/site"}, states[secalerts.RowBehind],
+	assert.Equal(t, []string{"dependabot:go/gopkg.in/yaml.v3@octo-user/site"}, states[secalerts.RowBehind],
 		"a clone behind on an alert GitHub closed")
-	assert.Contains(t, states[secalerts.RowToDo], "dependabot:GHSA-samp-0001-net0@acme-org/billing",
+	assert.Contains(t, states[secalerts.RowToDo], "dependabot:go/golang.org/x/net@acme-org/billing",
 		"a clone with no alert that requires a version the advisory covers, its Dependabot alerts off")
-	assert.Contains(t, states[secalerts.RowToDo], "dependabot:GHSA-samp-0004-log0@acme-org/web",
+	assert.Contains(t, states[secalerts.RowToDo], "dependabot:go/github.com/example/logfmt@acme-org/web",
 		"and one with them on, current with GitHub, no alert raised yet")
-	assert.Equal(t, []string{"dependabot:GHSA-samp-0003-jwt0@octo-user/notes"}, states[secalerts.RowMaybeFixed],
+	assert.Equal(t, []string{"dependabot:go/github.com/example/jwt@octo-user/notes"}, states[secalerts.RowMaybeFixed],
 		"a clone behind GitHub with no alert, which may already be fixed")
 
-	fixing := rowOn(t, view, "dependabot:GHSA-samp-0001-net0", "api")
+	fixing := rowOn(t, view, "dependabot:go/golang.org/x/net", "api")
 	assert.Equal(t, secalerts.RowFixing, fixing.State, "a fix's session at work")
 	require.NotNil(t, fixing.Context.Pull)
 	assert.Equal(t, 77, fixing.Context.Pull.Number, "its pull request known while the session is still open")

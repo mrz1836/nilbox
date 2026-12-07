@@ -305,12 +305,29 @@ func TestTheExampleAPIsHundredAndTwelveAlertsAreTwentyFourFixes(t *testing.T) {
 	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
 	r.sweep(t)
 
-	assert.Len(t, r.cards(t).Open, 79, "today's tab: one card per advisory, rule, or secret")
+	open := r.cards(t).Open
 
 	plan := planOf(t, r, exampleAPI())
 	require.True(t, plan.Enabled)
 	assert.Equal(t, "acme-org/example-api", plan.RepoKey)
 	require.Len(t, plan.Units, 24, "112 alerts, 24 fixes")
+
+	cards := map[string]bool{}
+	for _, u := range plan.Units {
+		cards[string(u.Kind)+":"+u.Ecosystem+"/"+packageKey(u.Ecosystem, u.Package)+u.Rule+u.SecretType] = true
+	}
+
+	assert.Len(t, open, len(cards),
+		"the tab by fix: one card per package (each in every manifest), rule, or secret, where it was one per advisory (79)")
+	assert.Len(t, open, 23, "the 17 bumps are 16 packages, lodash in two manifests; 6 rules; a secret")
+
+	lodash := cardOf(t, open, "dependabot:npm/lodash")
+	require.NotNil(t, lodash.Package)
+	assert.Equal(t, "4.17.21", lodash.Package.To, "its title's version is the highest patched")
+	assert.Len(t, lodash.Package.Advisories, 6, "six advisories, each once though two manifests hold it")
+	assert.Equal(t, 12, lodash.Alerts)
+	require.Len(t, lodash.Rows, 1, "one row for the repository, every manifest there")
+	assert.Equal(t, []string{"tools/package.json", "web/package.json"}, rowManifests(lodash.Rows[0]))
 
 	var (
 		total  SeverityCounts

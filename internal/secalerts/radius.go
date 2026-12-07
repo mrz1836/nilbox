@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"fmt"
 	"maps"
+	"math/bits"
 	"slices"
 	"strings"
 	"time"
@@ -103,19 +104,21 @@ type GoRequirement struct {
 	Indirect bool
 }
 
-// Blast is what a row the clones alone raised says, on a Go advisory's card, of a
-// repository with no open alert of it: its key, which a fix's launch names it by in place
-// of an alert's (dependabot:owner/name@GHSA-...), what was read of its clone (as in
-// "origin/main"), whether that is the commit GitHub has on the default branch (Current;
-// behind otherwise, or when either isn't known), whether Dependabot alerts are on there
-// (Alerts), and each go.mod there that requires the package at a version the advisory
-// covers, the shallowest first.
+// Blast is what a row the clones alone raised says, on a Go package's card, of a
+// repository with no open alert of the package: its key, which a fix's launch names it by
+// in place of an alert's (dependabot:owner/name@GHSA-..., the advisory its worst row is
+// of), the advisories its clone is raised by, that one first (Advisories, never nil), what
+// was read of its clone (as in "origin/main"), whether that is the commit GitHub has on the
+// default branch (Current; behind otherwise, or when either isn't known), whether
+// Dependabot alerts are on there (Alerts), and each go.mod there that requires the package
+// at a version an advisory covers, the shallowest first, each once.
 type Blast struct {
-	Key      string             `json:"key"`
-	Tip      string             `json:"tip"`
-	Current  bool               `json:"current"`
-	Alerts   Capability         `json:"alerts"`
-	Requires []BlastRequirement `json:"requires"`
+	Key        string             `json:"key"`
+	Advisories []string           `json:"advisories"`
+	Tip        string             `json:"tip"`
+	Current    bool               `json:"current"`
+	Alerts     Capability         `json:"alerts"`
+	Requires   []BlastRequirement `json:"requires"`
 }
 
 // BlastRequirement is one go.mod of a clone that requires an advisory's package at a
@@ -162,27 +165,104 @@ type vulnerable struct {
 	patched string
 }
 
-// cardRadius is the blast radius of one Go advisory's card: its rows, what the card says,
-// the repositories checked and found clean (clean, by key, kept only for a radius that
-// resolves fixes by it: keepClean), the card's worst severity, and its newest open alert,
-// whose advisory a row's synthetic alert carries.
+// cardRadius is the blast radius of one Go advisory: its rows, the key of the package card
+// they join (that of its newest open alert), what the card says of it, and the same by
+// repository (said, which a card of several advisories joins, so each repository counts
+// once), those found clean (clean, by key, kept only for a radius that resolves fixes by
+// it: keepClean), the advisory's worst severity, and its newest open alert, whose advisory
+// a row's synthetic alert carries.
 type cardRadius struct {
 	group     string
+	key       string
 	rows      []radiusRow
 	card      CardBlast
+	said      memberSets
 	clean     map[string]bool
 	keepClean bool
 	severity  Severity
 	newest    shownAlert
 }
 
+// memberSets are, of the repositories the sweep reads (names, owner/name each, in the order
+// of their keys, shared by every advisory's), those an advisory's blast radius checked and
+// those it left out, uncloned, archived, or unread, each a set of their places in names.
+type memberSets struct {
+	names                               []string
+	checked, uncloned, archived, unread bitSet
+}
+
+// newMemberSets are the empty sets of names.
+func newMemberSets(names []string) memberSets {
+	n := (len(names) + 63) / 64
+
+	return memberSets{
+		names: names, checked: make(bitSet, n), uncloned: make(bitSet, n), archived: make(bitSet, n),
+		unread: make(bitSet, n),
+	}
+}
+
+// joined is s with each set of o added.
+func (s memberSets) joined(o memberSets) memberSets {
+	return memberSets{
+		names: s.names, checked: s.checked.or(o.checked), uncloned: s.uncloned.or(o.uncloned),
+		archived: s.archived.or(o.archived), unread: s.unread.or(o.unread),
+	}
+}
+
+// bitSet is a set of small numbers, one bit each.
+type bitSet []uint64
+
+// add adds i to s.
+func (s bitSet) add(i int) {
+	if i >= 0 && i/64 < len(s) {
+		s[i/64] |= 1 << (i % 64)
+	}
+}
+
+// or is a new set of every number in s or o.
+func (s bitSet) or(o bitSet) bitSet {
+	out := make(bitSet, max(len(s), len(o)))
+	copy(out, s)
+
+	for i, w := range o {
+		out[i] |= w
+	}
+
+	return out
+}
+
+// count is how many numbers s holds.
+func (s bitSet) count() int {
+	n := 0
+	for _, w := range s {
+		n += bits.OnesCount64(w)
+	}
+
+	return n
+}
+
+// of is the names whose places s holds, in order, never nil.
+func (s bitSet) of(names []string) []string {
+	out := make([]string, 0, s.count())
+
+	for i, name := range names {
+		if i/64 < len(s) && s[i/64]&(1<<(i%64)) != 0 {
+			out = append(out, name)
+		}
+	}
+
+	return out
+}
+
 // radiusRow is one repository on a Go advisory's card the clones alone raised: its
-// repository, whether GitHub closed its alert of the advisory (behind), what was read of
+// repository and its place among those the sweep reads (member, radiusMember.index),
+// whether GitHub closed its alert of the advisory (behind), what was read of
 // its clone and whether that is GitHub's default branch (current), whether Dependabot
 // alerts are on there, and each go.mod that requires the package at a version the
 // advisory covers.
 type radiusRow struct {
 	repo    repo.Name
+	member  int
 	behind  bool
 	tip     string
 	current bool
@@ -198,17 +278,26 @@ func (r radiusRow) maybeFixed() bool {
 
 // alert is the row's stand-in alert, as the rows' context reads one: its repository, the
 // advisory's group, and the advisory's fields with the package, range, manifest, and
-// version of its first go.mod, numbered 0, since GitHub raised none.
+// version of its first go.mod, numbered 0, since GitHub raised none, on the card the row
+// joins (c.key).
 func (r radiusRow) alert(c cardRadius) shownAlert {
 	f := c.newest.row.fields
 	first := r.hits[0]
 	f.Package, f.VulnerableRange, f.PatchedVersion = first.Module, first.VulnerableRange, first.PatchedVersion
 	f.ManifestPath, f.Requirements, f.Scope = first.ManifestPath, "= "+strings.TrimPrefix(first.Version, "v"), ScopeUnknown
 
-	return shownAlert{
+	out := shownAlert{
 		repo: r.repo, kind: KindDependabot, firstSeenAt: c.newest.firstSeenAt,
 		row: alertRow{severity: c.severity, group: c.group, fields: f, url: f.AdvisoryURL},
-	}.keyed()
+	}
+
+	if c.key == "" {
+		return out.keyed()
+	}
+
+	out.keys = alertKeys{repo: r.repo.Key(), alert: alertKey(KindDependabot, r.repo, 0), card: c.key}
+
+	return out
 }
 
 // blastKey is the key a row the clones alone raised is named by, for a fix's launch: the
@@ -357,13 +446,14 @@ func (s *Service) radiusOf(ctx context.Context, read *GoClones, open []shownAler
 	return radius(read, open, shut, caps, kept, true), nil
 }
 
-// radius works out the blast radius of each Go advisory card among open from read, by card
-// key: for each repository the sweep reads (caps' Dependabot rows) with no open alert of
-// the advisory, its clones' go.mod files, checked against every package and range the
-// advisory covers, as kept (GitHub's own list of them) and as its alerts, open or closed,
-// name. The alerts are gathered by advisory, and what each repository says whatever the
-// advisory (membersOf), once, not for each card again. With keepClean, each card keeps the
-// repositories it found clean, which only the resolution of the rows' fixes reads.
+// radius works out the blast radius of each Go advisory among open from read, by advisory:
+// for each repository the sweep reads (caps' Dependabot rows) with no open alert of the
+// advisory, its clones' go.mod files, checked against every package and range the advisory
+// covers, as kept (GitHub's own list of them) and as its alerts, open or closed, name, its
+// rows joining the package card of its newest open alert. The alerts are gathered by
+// advisory, and what each repository says whatever the advisory (membersOf), once, not for
+// each advisory again. With keepClean, each keeps the repositories it found clean, which
+// only the resolution of the rows' fixes reads.
 func radius(
 	read *GoClones, open, closed []shownAlert, caps map[capKey]capRow, kept map[string]advisory, keepClean bool,
 ) map[string]cardRadius {
@@ -371,9 +461,14 @@ func radius(
 	openBy, closedBy := byAdvisory(open), byAdvisory(closed)
 	out := map[string]cardRadius{}
 
+	names := make([]string, len(set))
+	for i, m := range set {
+		names[i] = m.display
+	}
+
 	for _, group := range goGroups(open) {
 		c := cardRadius{
-			group: group, clean: map[string]bool{}, keepClean: keepClean,
+			group: group, clean: map[string]bool{}, keepClean: keepClean, said: newMemberSets(names),
 			card: CardBlast{
 				ReadAt: clock.Format(read.ReadAt), Uncloned: []string{}, Archived: []string{}, Unread: []string{},
 			},
@@ -381,6 +476,7 @@ func radius(
 		vulns, alerted, shut := c.gather(openBy[group], closedBy[group])
 		vulns = c.addKept(vulns, kept)
 		c.card.RangeProblem = rangeProblem(vulns)
+		c.key = c.newest.cardKey()
 
 		for i := range set {
 			if m := &set[i]; !alerted[m.key] {
@@ -388,7 +484,7 @@ func radius(
 			}
 		}
 
-		out[cardKey(KindDependabot, group, repo.Name{}, 0)] = c
+		out[group] = c
 	}
 
 	return out
@@ -427,13 +523,14 @@ func goGroups(open []shownAlert) []string {
 }
 
 // radiusMember is a repository the sweep reads as every Go advisory's card checks it: its
-// key, its name as a card names it (owner/name), its clones as read, its Dependabot row,
-// and why it is left out before its clones are read (out), each worked out once for every
-// card.
+// key, its name as a card names it (owner/name), its place among them (index, in the order
+// of their keys), its clones as read, its Dependabot row, and why it is left out before its
+// clones are read (out), each worked out once for every card.
 type radiusMember struct {
 	member
 
 	key, display string
+	index        int
 	clones       []GoClone
 	cp           capRow
 	out          leftOutAs
@@ -484,6 +581,10 @@ func membersOf(caps map[capKey]capRow, read *GoClones) []radiusMember {
 	}
 
 	slices.SortFunc(out, func(a, b radiusMember) int { return strings.Compare(a.key, b.key) })
+
+	for i := range out {
+		out[i].index = i
+	}
 
 	return out
 }
@@ -581,17 +682,21 @@ func (c *cardRadius) check(m *radiusMember, vulns []vulnerable, shut bool) {
 	switch {
 	case len(hits) == 0 && unknown:
 		c.card.Unread = append(c.card.Unread, m.display)
+		c.said.unread.add(m.index)
 	case len(hits) == 0:
 		c.card.Checked++
+		c.said.checked.add(m.index)
 
 		if c.keepClean && !c.card.RangesPartial {
 			c.clean[m.key] = true
 		}
 	case !shut && !alertsReadWhole(m.cp):
 		c.card.Unread = append(c.card.Unread, m.display) // no alert there says nothing
+		c.said.unread.add(m.index)
 	default:
 		c.card.Checked++
-		c.hit(m.name, clone, sortedHits(hits), shut, m.cp)
+		c.said.checked.add(m.index)
+		c.hit(m, clone, sortedHits(hits), shut)
 	}
 }
 
@@ -601,10 +706,13 @@ func (c *cardRadius) leftOut(m *radiusMember) bool {
 	switch m.out {
 	case leftArchived:
 		c.card.Archived = append(c.card.Archived, m.display)
+		c.said.archived.add(m.index)
 	case leftUnread:
 		c.card.Unread = append(c.card.Unread, m.display)
+		c.said.unread.add(m.index)
 	case leftUncloned:
 		c.card.Uncloned = append(c.card.Uncloned, m.display)
+		c.said.uncloned.add(m.index)
 	case leftIn:
 		return false
 	default:
@@ -614,19 +722,20 @@ func (c *cardRadius) leftOut(m *radiusMember) bool {
 	return true
 }
 
-// hit adds the row of r, whose clone requires the package at a version the advisory covers
-// (hits), as cp, its Dependabot row, has it: with an alert of it GitHub closed there (shut),
+// hit adds the row of m, whose clone requires the package at a version the advisory covers
+// (hits), as its Dependabot row has it: with an alert of it GitHub closed there (shut),
 // fixed on GitHub when the clone is behind, and none when it is current, GitHub's decision
 // standing; otherwise a row with no alert, as its alerts and its clone stand.
-func (c *cardRadius) hit(r repo.Name, clone GoClone, hits []BlastRequirement, shut bool, cp capRow) {
-	current := clone.Commit != "" && clone.Commit == cp.defaultOID
+func (c *cardRadius) hit(m *radiusMember, clone GoClone, hits []BlastRequirement, shut bool) {
+	current := clone.Commit != "" && clone.Commit == m.cp.defaultOID
 
 	if shut && current {
 		return
 	}
 
 	c.rows = append(c.rows, radiusRow{
-		repo: r, behind: shut, tip: clone.Tip, current: current, alerts: cp.capability, hits: hits,
+		repo: m.name, member: m.index, behind: shut, tip: clone.Tip, current: current, alerts: m.cp.capability,
+		hits: hits,
 	})
 }
 
@@ -796,10 +905,10 @@ func sortedHits(hits []BlastRequirement) []BlastRequirement {
 	return hits
 }
 
-// radiusRowOf is the row of the card key's blast radius on r, from radii, and whether it
-// has one.
-func radiusRowOf(radii map[string]cardRadius, key string, r repo.Name) (cardRadius, radiusRow, bool) {
-	c, ok := radii[key]
+// radiusRowOf is the row of the advisory ghsa's blast radius on r, from radii, and whether
+// it has one.
+func radiusRowOf(radii map[string]cardRadius, ghsa string, r repo.Name) (cardRadius, radiusRow, bool) {
+	c, ok := radii[ghsa]
 	if !ok {
 		return cardRadius{}, radiusRow{}, false
 	}
@@ -831,23 +940,93 @@ func radiusAlerts(radii map[string]cardRadius) []shownAlert {
 	return out
 }
 
-// buildRadiusRow builds the row r of the card key's blast radius c, in the place at: a
-// repository whose alert GitHub closed, its clone behind, says so and nothing else; any
-// other's state is what is happening about the advisory there (a fix of it, a related pull
-// request), then that it may already be fixed (RowMaybeFixed), then its card's own triage
-// where that puts it, to do otherwise.
-func buildRadiusRow(key string, c cardRadius, r radiusRow, at place, p placing) Row {
+// radiusPart is one advisory's row the clones alone raise on a repository: its blast
+// radius, and the row.
+type radiusPart struct {
+	c   cardRadius
+	row radiusRow
+}
+
+// radiusRows are the rows radii, the blast radii of the advisories of the card key, raise
+// on it in the place at: one per repository, but a repository with a row of alerts on the
+// card (have), whose row stands for it, each repository's advisories in one row
+// (buildRadiusRow), in the order of radii, then of their rows.
+func radiusRows(key string, have []Row, radii []cardRadius, at place, p placing) []Row {
+	parts := radiusParts(have, radii)
+
+	var out []Row
+
+	for start := 0; start < len(parts); {
+		end := start + 1
+		for end < len(parts) && parts[end].row.member == parts[start].row.member {
+			end++
+		}
+
+		out = append(out, buildRadiusRow(key, parts[start:end:end], at, p))
+		start = end
+	}
+
+	return out
+}
+
+// radiusParts are the rows radii raise on the repositories without a row of alerts among
+// have, each repository's together, by its place among those the sweep reads, in the order
+// of radii within.
+func radiusParts(have []Row, radii []cardRadius) []radiusPart {
+	n := 0
+	for _, c := range radii {
+		n += len(c.rows)
+	}
+
+	if n == 0 {
+		return nil
+	}
+
+	taken := make(map[string]bool, len(have))
+	for _, r := range have {
+		taken[r.RepoKey] = true
+	}
+
+	parts := make([]radiusPart, 0, n)
+
+	for _, c := range radii {
+		for _, row := range c.rows {
+			if !taken[row.repo.Key()] {
+				parts = append(parts, radiusPart{c: c, row: row})
+			}
+		}
+	}
+
+	slices.SortStableFunc(parts, func(a, b radiusPart) int { return cmp.Compare(a.row.member, b.row.member) })
+
+	return parts
+}
+
+// buildRadiusRow builds the row of parts, the rows the advisories of the card key's blast
+// radii raise on one repository, in the place at: those whose alert GitHub closed there, its
+// clone behind, are left out while any other stands, and a row of only those says so and
+// nothing else; any other's state is what is happening about its advisories there (a fix of
+// one, a related pull request), then that it may already be fixed (RowMaybeFixed), then its
+// card's own triage where that puts it, to do otherwise. Its key names its worst advisory
+// (then by GHSA ID), and its go.mod files are every advisory's, each once.
+func buildRadiusRow(key string, parts []radiusPart, at place, p placing) Row {
+	if len(parts) > 1 && slices.ContainsFunc(parts, func(r radiusPart) bool { return !r.row.behind }) {
+		parts = slices.DeleteFunc(parts, func(r radiusPart) bool { return r.row.behind })
+	}
+
+	slices.SortStableFunc(parts, func(a, b radiusPart) int {
+		return cmp.Or(cmp.Compare(a.c.severity.rank(), b.c.severity.rank()), strings.Compare(a.c.group, b.c.group))
+	})
+
+	lead := parts[0]
+	r := lead.row
 	repoKey := r.repo.Key()
 	shared := p.repoOf(r.repo, repoKey)
 	row := Row{
 		Owner: r.repo.Owner, Name: r.repo.Repo, RepoKey: repoKey, Cloned: true, Pinned: shared.pinned,
-		Read: ReadUnread, Severity: c.severity, Alerts: []Alert{}, AdminOnly: shared.adminOnly,
+		Read: ReadUnread, Severity: lead.c.severity, Alerts: []Alert{}, AdminOnly: shared.adminOnly,
 		Sessions: []SessionContext{}, Pulls: []PullContext{},
-		Dir: p.dirs[repoKey].Path, DisplayDir: p.dirs[repoKey].Display,
-		Blast: &Blast{
-			Key: blastKey(r.repo, c.group), Tip: r.tip, Current: r.current, Alerts: r.alerts,
-			Requires: slices.Clone(r.hits),
-		},
+		Dir: p.dirs[repoKey].Path, DisplayDir: p.dirs[repoKey].Display, Blast: blastOf(parts),
 	}
 
 	if cp, ok := p.caps[capKey{repo: repoKey, list: ListDependabot}]; ok {
@@ -865,7 +1044,11 @@ func buildRadiusRow(key string, c cardRadius, r radiusRow, at place, p placing) 
 		facts = noFacts(p.now)
 	}
 
-	alerts := []shownAlert{r.alert(c)}
+	alerts := make([]shownAlert, 0, len(parts))
+	for _, part := range parts {
+		alerts = append(alerts, part.row.alert(part.c))
+	}
+
 	pulls := facts.relatedPulls(alerts)
 	contexts := facts.workContexts(alerts, pulls)
 
@@ -881,6 +1064,31 @@ func buildRadiusRow(key string, c cardRadius, r radiusRow, at place, p placing) 
 	}
 
 	return row
+}
+
+// blastOf is the Blast of parts, one repository's rows the clones alone raise, the first
+// the worst: named by its advisory, with each advisory's, and every go.mod each needs, each
+// once, the shallowest first.
+func blastOf(parts []radiusPart) *Blast {
+	lead := parts[0].row
+	out := &Blast{
+		Key: blastKey(lead.repo, parts[0].c.group), Advisories: make([]string, 0, len(parts)), Tip: lead.tip,
+		Current: lead.current, Alerts: lead.alerts, Requires: make([]BlastRequirement, 0, len(lead.hits)),
+	}
+
+	for _, part := range parts {
+		out.Advisories = append(out.Advisories, part.c.group)
+
+		for _, hit := range part.row.hits {
+			if !slices.Contains(out.Requires, hit) {
+				out.Requires = append(out.Requires, hit)
+			}
+		}
+	}
+
+	out.Requires = sortedHits(out.Requires)
+
+	return out
 }
 
 // cardTriageContexts is the triage of the card key in the place at, for a row with no alert
@@ -903,12 +1111,26 @@ func cardTriageContexts(key string, at place, p placing) []Context {
 	}
 }
 
-// radiusPlaces are the places the rows of each card's blast radius join it in, by card
-// key, among the places byPlace, each place's alerts by card, holds it in (radiusPlace).
+// radiiByCard are radii by the key of the package card each joins, each card's in the order
+// of their advisories.
+func radiiByCard(radii map[string]cardRadius) map[string][]cardRadius {
+	out := map[string][]cardRadius{}
+
+	for _, group := range slices.Sorted(maps.Keys(radii)) {
+		c := radii[group]
+		out[c.key] = append(out[c.key], c)
+	}
+
+	return out
+}
+
+// radiusPlaces are the places the rows of each card's advisories' blast radii join it in,
+// by card key, among the places byPlace, each place's alerts by card, holds it in
+// (radiusPlace).
 func radiusPlaces(byPlace [3]map[string][]shownAlert, p placing) map[string]place {
 	out := map[string]place{}
 
-	for key := range p.radii {
+	for key := range p.radiusCards {
 		in := [3]bool{}
 		for i := range byPlace {
 			_, in[i] = byPlace[i][key]
@@ -968,6 +1190,37 @@ func cardBlastOf(c cardRadius) *CardBlast {
 	out.Uncloned, out.Archived, out.Unread = nonNil(out.Uncloned), nonNil(out.Archived), nonNil(out.Unread)
 
 	return &out
+}
+
+// mergedBlast is what radii, the blast radii of a package card's advisories, say of the
+// clones checked, as one: c's own for one; for several, every repository checked counted
+// once, each left out named once, in the order of their keys, the first range that can't be
+// read, and whether any's ranges are known only in part; nil for none.
+func mergedBlast(radii []cardRadius) *CardBlast {
+	switch len(radii) {
+	case 0:
+		return nil
+	case 1:
+		return cardBlastOf(radii[0])
+	}
+
+	out := &CardBlast{ReadAt: radii[0].card.ReadAt}
+	said := radii[0].said
+
+	for _, c := range radii {
+		if c.said.names != nil {
+			said = said.joined(c.said)
+		}
+
+		out.RangeProblem = cmp.Or(out.RangeProblem, c.card.RangeProblem)
+		out.RangesPartial = out.RangesPartial || c.card.RangesPartial
+	}
+
+	out.Checked = said.checked.count()
+	out.Uncloned, out.Archived, out.Unread = said.uncloned.of(said.names), said.archived.of(said.names),
+		said.unread.of(said.names)
+
+	return out
 }
 
 // withoutReposSetAside is radii without the rows of the repositories set aside whole, by
@@ -1046,7 +1299,7 @@ func radiusFixesDone(
 			continue
 		}
 
-		c, followed := radii[cardKey(KindDependabot, fix.group, repo.Name{}, 0)]
+		c, followed := radii[fix.group]
 		if known[fix.group] && !open[fix.group] || followed && c.clean[fix.repo.Key()] {
 			out = append(out, fix.id)
 		}

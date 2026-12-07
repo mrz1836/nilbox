@@ -141,24 +141,87 @@ func keyOfPull(r repo.Name, number int) pullKey {
 
 // mergedPull is a related pull request the app saw merge (security_merges): what it was,
 // merged, at GitHub's time for the merge, the keys of the cards it related to, and the
-// folder its title names as a dependency update's ("/web"), "" for none.
+// folder its title names as a dependency update's ("/web", "" for none) and the version it
+// moves the package to ("" for none).
 type mergedPull struct {
 	pull  PullContext
 	cards map[string]bool
 	dir   string
+	to    string
 }
 
 // relatesTo reports whether the merge m relates to any of alerts, one repository's: it
 // related to the card of one of them, in the folder of that one's manifest when its title
-// names one (bumpsIn). So a fix unit, one manifest's, waits on a bump merged in /web only
-// when its manifest is there, while a card's row, which holds every manifest of its
-// repository, waits on it while any of its alerts' manifests is.
-func (m mergedPull) relatesTo(alerts []shownAlert) bool {
+// names one (bumpsIn), and, for a Dependabot alert, whose package's card holds every
+// advisory of the package, it took that one's own advisory (took). So a fix unit, one
+// manifest's, waits on a bump merged in /web only when its manifest is there, while a
+// card's row, which holds every manifest of its repository, waits on it while any of its
+// alerts' manifests is; and a bump of lodash to 4.17.12 waits for the advisory patched
+// there, never for the one patched in 4.17.21.
+func (f *rowFacts) relatesTo(m mergedPull, alerts []shownAlert) bool {
 	return slices.ContainsFunc(alerts, func(a shownAlert) bool {
-		f := a.row.fields
+		fl := a.row.fields
 
-		return m.cards[a.cardKey()] && (a.kind != KindDependabot || bumpsIn(m.dir, f.ManifestPath, f.Ecosystem))
+		if !m.cards[a.cardKey()] {
+			return false
+		}
+
+		return a.kind != KindDependabot || bumpsIn(m.dir, fl.ManifestPath, fl.Ecosystem) && f.took(m, a)
 	})
+}
+
+// took reports whether m, a merge related to the package card of a, a Dependabot alert,
+// took a's own advisory, by what it is: one whose version (its title's) reaches a's first
+// patched version (reaches); Dependabot's own for a, which a's update names; the pull
+// request of a fix of a's advisory not resolved (a fix whose alerts all closed is, so it
+// takes none of those left); or any other whose version isn't known, which can't be told.
+func (f *rowFacts) took(m mergedPull, a shownAlert) bool {
+	to := cmp.Or(m.pull.BumpsTo, m.to)
+	if to != "" && reaches(to, a.row.fields.PatchedVersion) {
+		return true
+	}
+
+	switch m.pull.By {
+	case RelatedDependabot:
+		return a.row.pull != nil && a.row.pull.Number == m.pull.Number
+	case RelatedFix:
+		return slices.ContainsFunc(f.fixesOn(a.repoKey()), func(fix fixRow) bool {
+			return fix.fixes(a) && f.opened(fix, m.pull.Number)
+		})
+	case RelatedBump:
+		return to == ""
+	default:
+		return to == ""
+	}
+}
+
+// opened reports whether fix opened pull request number: the one the sweep found from its
+// branch, or the inbox's from that branch.
+func (f *rowFacts) opened(fix fixRow, number int) bool {
+	if fix.prNumber > 0 {
+		return fix.prNumber == number
+	}
+
+	return slices.ContainsFunc(f.pulls[fix.key()], func(p InboxPull) bool {
+		return p.Number == number && p.Branch != "" && p.Branch == fix.branch && !p.IsCrossRepository
+	})
+}
+
+// reaches reports whether version to, a bump's, reaches patched, an advisory's first patched
+// version, a leading v aside: by precedence when both read as semantic versions, else only
+// when they are the same as written; never for an advisory with no patched version, which
+// no bump clears.
+func reaches(to, patched string) bool {
+	to, patched = strings.TrimPrefix(strings.TrimSpace(to), "v"), strings.TrimPrefix(strings.TrimSpace(patched), "v")
+	if patched == "" {
+		return false
+	}
+
+	if c, ok := semver.Compare(to, patched); ok {
+		return c >= 0
+	}
+
+	return to == patched
 }
 
 // relatedPull is a pull request a view related to alerts: what it was, the keys of the
@@ -481,14 +544,14 @@ func (f *rowFacts) dependabotPulls(alerts []shownAlert) []PullContext {
 
 // mergedOf are the merges the app saw of pull requests related to alerts' cards on their
 // repository, as a view last related them, each in the folder of one of alerts' manifests
-// when its title names one (mergedPull.relatesTo).
+// when its title names one, each its own advisory's (relatesTo).
 func (f *rowFacts) mergedOf(alerts []shownAlert) []PullContext {
 	r := alerts[0].repoKey()
 
 	var out []PullContext
 
 	for k, m := range f.merged {
-		if k.repo == r && m.relatesTo(alerts) {
+		if k.repo == r && f.relatesTo(m, alerts) {
 			out = append(out, m.pull)
 		}
 	}

@@ -309,12 +309,12 @@ func TestANewCloneShowsAsClonedAtOnce(t *testing.T) {
 	r.checkNow(t)
 	calls := r.gh.calls.Len()
 
-	assert.False(t, rowOf(t, r.cards(t), "dependabot:GHSA-aaaa-aaaa-aaaa", pinned).Cloned, "pinned, not cloned")
+	assert.False(t, rowOf(t, r.cards(t), "dependabot:go/example-lib", pinned).Cloned, "pinned, not cloned")
 
 	r.repos.set([]repo.Name{pinned}, reporules.Rules{Pinned: []string{pinned.String()}, Muted: []string{}})
 	require.NoError(t, r.svc.relist(t.Context()))
 
-	assert.True(t, rowOf(t, r.cards(t), "dependabot:GHSA-aaaa-aaaa-aaaa", pinned).Cloned)
+	assert.True(t, rowOf(t, r.cards(t), "dependabot:go/example-lib", pinned).Cloned)
 	assert.Equal(t, calls, r.gh.calls.Len(), "nothing asked of GitHub")
 	assert.Equal(t, event.SecurityUpdated{Open: 1, Cards: 1, Badge: 1}, lastSecurityEvent(t, r))
 

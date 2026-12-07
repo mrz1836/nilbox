@@ -44,7 +44,7 @@ func TestARowFollowsItsRecordedFixThroughEveryState(t *testing.T) {
 
 	r := newRig(t, exampleRepo())
 	alert := depAlert(1, netGHSA, "HIGH", "golang.org/x/net")
-	card := "dependabot:" + netGHSA
+	card := netCard
 	answer := func(pull string) {
 		if pull == "" {
 			r.gh.setGQL(exampleRepo(), listedWith(true, 1, false, alert))

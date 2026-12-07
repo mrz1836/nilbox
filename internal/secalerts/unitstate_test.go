@@ -45,7 +45,7 @@ func TestAUnitIsHandledOnlyByWhatCoversEveryAlertItClears(t *testing.T) {
 
 	// lodash in web/package.json: #1 patched in 4.17.12, #2 in 4.17.21.
 	first := fixedIn(depUnitAlert(1, ghsaOne, lodashPkg, webManifest, SeverityHigh), "4.17.12")
-	second := fixedIn(depUnitAlert(2, ghsaTwo, lodashPkg, webManifest, SeverityMedium), "4.17.21")
+	second := fixedIn(depUnitAlert(2, ghsaTwo, lodashPkg, webManifest, SeverityMedium), lodashFixed)
 	unpatched := fixedIn(depUnitAlert(3, ghsaThree, lodashPkg, webManifest, SeverityLow), "")
 
 	tests := []struct {
@@ -93,20 +93,41 @@ func TestAUnitIsHandledOnlyByWhatCoversEveryAlertItClears(t *testing.T) {
 			state:  RowDependabotOpen, partly: []RowState{},
 		},
 		{
-			name: "a merge recorded on one advisory's card: to do, the merge beside it", alerts: []shownAlert{first, second},
+			name: "a bump merged to one advisory's fix: to do, the merge beside it", alerts: []shownAlert{first, second},
 			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
-				pull:  PullContext{Number: 45, State: PullMerged, MergedAt: "2026-11-28T11:59:00Z", By: RelatedBump},
+				pull: PullContext{
+					Number: 45, State: PullMerged, MergedAt: mergeTime, By: RelatedBump, BumpsTo: "4.17.12",
+				},
 				cards: map[string]bool{second.cardKey(): true},
 			}}},
 			state: RowToDo, partly: []RowState{RowWaiting}, batchable: true,
 		},
 		{
-			name: "a merge recorded on both cards waits for GitHub", alerts: []shownAlert{first, second},
+			name: "a bump merged to the unit's own version waits for GitHub", alerts: []shownAlert{first, second},
 			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 45): {
-				pull:  PullContext{Number: 45, State: PullMerged, MergedAt: "2026-11-28T11:59:00Z", By: RelatedBump},
-				cards: map[string]bool{first.cardKey(): true, second.cardKey(): true},
+				pull: PullContext{
+					Number: 45, State: PullMerged, MergedAt: mergeTime, By: RelatedBump, BumpsTo: lodashFixed,
+				},
+				cards: map[string]bool{first.cardKey(): true},
 			}}},
 			state: RowWaiting, partly: []RowState{},
+		},
+		{
+			name:   "Dependabot's merged pull request of one alert: to do, the merge beside it",
+			alerts: []shownAlert{withPull(first, 30, PullOpen, ""), second},
+			facts: factsIn{merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 30): {
+				pull:  PullContext{Number: 30, State: PullMerged, MergedAt: mergeTime, By: RelatedDependabot},
+				cards: map[string]bool{first.cardKey(): true},
+			}}},
+			state: RowToDo, partly: []RowState{RowWaiting}, batchable: true,
+		},
+		{
+			name: "a fix's merged pull request takes its own advisory alone", alerts: []shownAlert{first, second},
+			facts: factsIn{fixes: []fixRow{fixOf(first).opened(46)}, merged: map[pullKey]mergedPull{keyOfPull(exampleRepo(), 46): {
+				pull:  PullContext{Number: 46, State: PullMerged, MergedAt: mergeTime, By: RelatedFix},
+				cards: map[string]bool{first.cardKey(): true},
+			}}},
+			state: RowToDo, partly: []RowState{RowWaiting}, batchable: true,
 		},
 	}
 
@@ -197,7 +218,7 @@ func TestAUnitOfCloneRowsAloneMayBeFixed(t *testing.T) {
 func TestAUnitRelatesEachPullRequestToTheAdvisoriesItCovers(t *testing.T) {
 	t.Parallel()
 
-	first := fixedIn(depUnitAlert(1, ghsaOne, lodashPkg, webManifest, SeverityHigh), "4.17.21")
+	first := fixedIn(depUnitAlert(1, ghsaOne, lodashPkg, webManifest, SeverityHigh), lodashFixed)
 	second := fixedIn(depUnitAlert(2, ghsaTwo, lodashPkg, webManifest, SeverityMedium), "4.17.12")
 
 	// A bump to 4.17.12 covers the second advisory alone; it is related through a unit's

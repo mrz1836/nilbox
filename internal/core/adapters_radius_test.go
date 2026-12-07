@@ -34,6 +34,9 @@ import (
 // clone requires a version of.
 const radiusGHSA = "GHSA-bbbb-cccc-dddd"
 
+// radiusCard is the card of the advisory's package, golang.org/x/net.
+const radiusCard = "dependabot:go/golang.org/x/net"
+
 // radiusOther is the repository the advisory's one alert is on.
 func radiusOther() repo.Name {
 	return repo.Name{Owner: boundOwner, Repo: "other-repo"}
@@ -172,7 +175,7 @@ func TestTheBlastRadiusHoldsNoNullLists(t *testing.T) {
 	view, err := security.Cards(t.Context())
 	require.NoError(t, err)
 
-	i := slices.IndexFunc(view.Open, func(card secalerts.Card) bool { return card.Key == "dependabot:"+radiusGHSA })
+	i := slices.IndexFunc(view.Open, func(card secalerts.Card) bool { return card.Key == radiusCard })
 	require.GreaterOrEqual(t, i, 0)
 	require.NotNil(t, view.Open[i].Blast, "the card says what the clones said")
 
@@ -181,7 +184,7 @@ func TestTheBlastRadiusHoldsNoNullLists(t *testing.T) {
 	assert.Equal(t, key, view.Open[i].Rows[j].Blast.Key)
 
 	menu := securityMenu(view)
-	k := slices.IndexFunc(menu.Cards, func(c menubar.SecurityCard) bool { return c.Key == "dependabot:"+radiusGHSA })
+	k := slices.IndexFunc(menu.Cards, func(c menubar.SecurityCard) bool { return c.Key == radiusCard })
 	require.GreaterOrEqual(t, k, 0, "the menu bar's Security group lists the card its row with no alert asks on")
 	assert.Contains(t, menu.Cards[k].Repos, boundOwner+"/"+boundRepo)
 

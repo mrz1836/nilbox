@@ -95,12 +95,12 @@ func TestASourceStandsInWithoutTouchingTheUsersOwn(t *testing.T) {
 
 	view := r.cards(t)
 	require.Len(t, view.Open, 1)
-	assert.Equal(t, "dependabot:GHSA-ssss-ssss-ssss", view.Open[0].Key)
+	assert.Equal(t, "dependabot:go/example-lib", view.Open[0].Key)
 	assert.Equal(t, RowFixing, view.Open[0].Rows[0].State, "the fix it records runs in its task worktree")
 	assert.Empty(t, view.Snoozed, "the user's own triage stays theirs")
 	assert.Equal(t, int32(1), gh.queries.Load())
 
-	_, err = r.svc.Dismiss(t.Context(), []Target{{Of: TargetCard, Key: "dependabot:GHSA-ssss-ssss-ssss"}})
+	_, err = r.svc.Dismiss(t.Context(), []Target{{Of: TargetCard, Key: "dependabot:go/example-lib"}})
 	require.NoError(t, err)
 
 	assert.Equal(t, calls, r.gh.calls.Len(), "nothing asked of the user's GitHub")

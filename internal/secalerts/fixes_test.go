@@ -31,7 +31,7 @@ func TestADependabotAlertClearsOnceGitHubClosesItAfterTheMerge(t *testing.T) {
 	r.gh.setGQL(exampleRepo(), withFixPulls(listedWith(true, 1, false, alert), fixPullAnswer(123, "OPEN", "")))
 	r.sweep(t)
 
-	row := rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo())
+	row := rowOf(t, r.cards(t), netCard, exampleRepo())
 	assert.Equal(t, RowFixOpen, row.State, "the fix's pull request open, from the sweep's own query")
 	assert.Equal(t, 123, row.Context.Pull.Number)
 
@@ -39,7 +39,7 @@ func TestADependabotAlertClearsOnceGitHubClosesItAfterTheMerge(t *testing.T) {
 	r.gh.setGQL(exampleRepo(), withFixPulls(listedWith(true, 1, false, alert), fixPullAnswer(123, "MERGED", "2026-11-28T09:58:00Z")))
 	r.sweep(t)
 
-	row = rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo())
+	row = rowOf(t, r.cards(t), netCard, exampleRepo())
 	assert.Equal(t, RowWaiting, row.State, "merged, waiting for GitHub to close the alert")
 	assert.Equal(t, "2026-11-28T09:58:00Z", row.Context.Pull.MergedAt)
 	assert.Nil(t, r.fixClosedAt(t, fix), "the fix waits on its alert")
@@ -55,7 +55,7 @@ func TestADependabotAlertClearsOnceGitHubClosesItAfterTheMerge(t *testing.T) {
 	assert.Equal(t, []Notice{{
 		Kind: NoticeFixed, Title: "A flaw in golang.org/x/net", Body: "GitHub closed the alert after #123 merged.",
 		URL: "https://github.com/acme-org/example-repo/security/dependabot/1", Repo: exampleRepo(),
-		Card: "dependabot:" + netGHSA,
+		Card: netCard,
 	}}, r.notices.take(), "a fix's alert closed")
 
 	r.sweep(t)
@@ -130,12 +130,12 @@ func TestAFixWhosePullRequestStaysClosedUnmergedADayIsResolved(t *testing.T) {
 	r.sweep(t)
 
 	assert.Nil(t, r.fixClosedAt(t, fix), "closed unmerged just now: it may be reopened")
-	assert.Equal(t, RowToDo, rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo()).State, "the row is to do again")
+	assert.Equal(t, RowToDo, rowOf(t, r.cards(t), netCard, exampleRepo()).State, "the row is to do again")
 
 	r.clock.Advance(FixClosedFor - time.Hour)
 	answer(fixPullAnswer(123, "OPEN", ""))
 	r.sweep(t)
-	assert.Equal(t, RowFixOpen, rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo()).State,
+	assert.Equal(t, RowFixOpen, rowOf(t, r.cards(t), netCard, exampleRepo()).State,
 		"reopened within the day, it is followed as ever")
 
 	r.clock.Advance(time.Hour)
@@ -239,16 +239,16 @@ func TestTheRowsReadWhatIsHappeningAboutTheirAlerts(t *testing.T) {
 	r.sweep(t)
 
 	view := r.cards(t)
-	fixing := rowOf(t, view, "dependabot:"+netGHSA, exampleRepo())
+	fixing := rowOf(t, view, netCard, exampleRepo())
 	assert.Equal(t, RowFixing, fixing.State, "the fix's session, by its task worktree")
 	assert.Equal(t, "s-fix", fixing.Context.Session.ID)
 
-	failed := rowOf(t, view, "dependabot:"+netGHSA, other)
+	failed := rowOf(t, view, netCard, other)
 	assert.Equal(t, RowDependabotFailed, failed.State)
 	assert.Equal(t, "Dependabot can't update golang.org/x/net within the module's constraints",
 		failed.Context.DependabotError.Title)
 
-	waiting := rowOf(t, view, "dependabot:"+netGHSA, third)
+	waiting := rowOf(t, view, netCard, third)
 	assert.Equal(t, RowWaiting, waiting.State, "Dependabot's own merged: waiting for GitHub")
 	assert.Equal(t, RelatedDependabot, waiting.Context.Pull.By)
 
@@ -258,6 +258,6 @@ func TestTheRowsReadWhatIsHappeningAboutTheirAlerts(t *testing.T) {
 	assert.Equal(t, 1, view.Asking, "Dependabot couldn't on one repository: the card still asks")
 
 	r.live.set()
-	assert.Equal(t, RowToDo, rowOf(t, r.cards(t), "dependabot:"+netGHSA, exampleRepo()).State,
+	assert.Equal(t, RowToDo, rowOf(t, r.cards(t), netCard, exampleRepo()).State,
 		"the session ended without a pull request: to do again")
 }

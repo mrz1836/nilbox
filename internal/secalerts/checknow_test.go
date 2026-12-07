@@ -66,7 +66,7 @@ func TestCheckNowClosesAnAlertGitHubClosedPastTheFirstPage(t *testing.T) {
 	r.gh.setPage(exampleRepo(), "page-2", lastPage(150, depAlerts(101, 50)...))
 	r.checkNow(t)
 
-	assert.Equal(t, 150, cardOf(t, r.cards(t).Open, "dependabot:"+netGHSA).Alerts, "both pages")
+	assert.Equal(t, 150, cardOf(t, r.cards(t).Open, netCard).Alerts, "both pages")
 
 	// GitHub dismissed alert 150, on the second page.
 	r.gh.setGQL(exampleRepo(), pagedWith(149, "page-2", depAlerts(1, 100)...))
@@ -74,7 +74,7 @@ func TestCheckNowClosesAnAlertGitHubClosedPastTheFirstPage(t *testing.T) {
 	r.clock.Advance(time.Minute)
 	r.checkNow(t)
 
-	assert.Equal(t, 149, cardOf(t, r.cards(t).Open, "dependabot:"+netGHSA).Alerts, "the alert GitHub closed leaves the tab")
+	assert.Equal(t, 149, cardOf(t, r.cards(t).Open, netCard).Alerts, "the alert GitHub closed leaves the tab")
 	assert.Equal(t, stateClosed, r.alertStates(t, exampleRepo(), KindDependabot)[150])
 	assert.Equal(t, 1, r.lastUpdate(t).Closed)
 
@@ -97,7 +97,7 @@ func TestCheckNowKeepsWhatAPageItCouldNotReadLeftOut(t *testing.T) {
 	r.clock.Advance(time.Minute)
 	r.checkNow(t)
 
-	assert.Equal(t, 150, cardOf(t, r.cards(t).Open, "dependabot:"+netGHSA).Alerts,
+	assert.Equal(t, 150, cardOf(t, r.cards(t).Open, netCard).Alerts,
 		"an alert on a page that couldn't be read is never taken for one closed")
 	assert.Equal(t, answeredInPart, r.capOf(t, exampleRepo(), ListDependabot).problem)
 }
@@ -118,7 +118,7 @@ func TestCheckNowAppliesTheQueriesThatWentThrough(t *testing.T) {
 	r.gh.setGQL(last, listedWith(true, 1, false, depAlert(1, netGHSA, "HIGH", netPackage)))
 	r.checkNow(t)
 
-	require.Equal(t, 2, cardOf(t, r.cards(t).Open, "dependabot:"+netGHSA).Repos)
+	require.Equal(t, 2, cardOf(t, r.cards(t).Open, netCard).Repos)
 
 	// GitHub closed repo-000's alert, while the query about repo-050 fails.
 	r.gh.setGQL(first, listedRepo(true))
@@ -127,11 +127,11 @@ func TestCheckNowAppliesTheQueriesThatWentThrough(t *testing.T) {
 	st := r.checkNow(t)
 
 	view := r.cards(t)
-	card := cardOf(t, view.Open, "dependabot:"+netGHSA)
+	card := cardOf(t, view.Open, netCard)
 	assert.Equal(t, 1, card.Repos, "the alert GitHub closed in the query that went through leaves the tab")
 	assert.Equal(t, stateClosed, r.alertStates(t, first, KindDependabot)[1])
 
-	row := rowOf(t, view, "dependabot:"+netGHSA, last)
+	row := rowOf(t, view, netCard, last)
 	assert.Equal(t, ReadFailed, row.Read, "the repository whose query failed shows what it last listed, and says so")
 	assert.NotEmpty(t, row.Problem)
 	assert.Contains(t, unkeyed(st.Unreadable), Unreadable{

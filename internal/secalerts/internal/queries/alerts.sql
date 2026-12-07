@@ -66,7 +66,11 @@ ORDER BY a.kind, a.group_key, a.repo_owner, a.repo_name, a.number;
 -- name: ListAlertKeys :many
 -- ListAlertKeys returns what keys every stored alert and its card, open or closed, and its
 -- state: what the triage of one that is gone, and a merge whose alerts closed, are pruned by.
-SELECT repo_owner, repo_name, kind, number, group_key, state
+-- A Dependabot alert's card is its package's, so its ecosystem and package come too, empty
+-- for none and for the other kinds.
+SELECT repo_owner, repo_name, kind, number, group_key, state,
+    CAST(COALESCE(json_extract(fields, '$.ecosystem'), '') AS TEXT) AS ecosystem,
+    CAST(COALESCE(json_extract(fields, '$.package'), '') AS TEXT) AS package_name
 FROM security_alerts;
 
 -- name: PruneClosedAlerts :execrows

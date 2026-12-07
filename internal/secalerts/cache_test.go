@@ -27,8 +27,8 @@ import (
 // merge waiting a day builds it again on its own, and no read after a write ever takes a
 // view a read before it was building.
 
-// netCard is the card of netGHSA's alerts.
-const netCard = "dependabot:" + netGHSA
+// netCard is the card of netGHSA's alerts: golang.org/x/net's, a package of Go's.
+const netCard = "dependabot:go/" + netPackage
 
 // relatedItem is the inbox's item of Dependabot's pull request #12, which cacheRig's alert
 // names.

@@ -58,7 +58,7 @@ func TestAPullRequestRelatesToAnAlertByThreeExactRules(t *testing.T) {
 	require.True(t, rel.Enabled)
 
 	assert.Equal(t, []Chip{{
-		CardKey: "dependabot:" + netGHSA, Kind: KindDependabot, By: RelatedDependabot, Severity: SeverityHigh,
+		CardKey: netCard, Kind: KindDependabot, By: RelatedDependabot, Severity: SeverityHigh,
 		GHSA: netGHSA, Summary: "A flaw in golang.org/x/net", URL: "https://github.com/acme-org/example-repo/security/dependabot/1",
 	}}, chipsOn(rel, 40), "Dependabot's own: the alert's update names it")
 	assert.Equal(t, []Chip{{
@@ -137,7 +137,7 @@ func TestAChipIsFixedOnlyOnceEveryAlertOfItsCardThereClosed(t *testing.T) {
 	chips := chipsOn(r.related(t), 40)
 	require.Len(t, chips, 1)
 	assert.False(t, chips[0].Fixed, "the alert its update names closed, but the card has another open there")
-	assert.Equal(t, "dependabot:"+netGHSA, chips[0].CardKey, "so the card is there to open")
+	assert.Equal(t, netCard, chips[0].CardKey, "so the card is there to open")
 	assert.Equal(t, RelatedDependabot, chips[0].By)
 }
 

@@ -42,21 +42,27 @@ func (q *Queries) CloseAlert(ctx context.Context, arg CloseAlertParams) (int64, 
 }
 
 const listAlertKeys = `-- name: ListAlertKeys :many
-SELECT repo_owner, repo_name, kind, number, group_key, state
+SELECT repo_owner, repo_name, kind, number, group_key, state,
+    CAST(COALESCE(json_extract(fields, '$.ecosystem'), '') AS TEXT) AS ecosystem,
+    CAST(COALESCE(json_extract(fields, '$.package'), '') AS TEXT) AS package_name
 FROM security_alerts
 `
 
 type ListAlertKeysRow struct {
-	RepoOwner string
-	RepoName  string
-	Kind      string
-	Number    int64
-	GroupKey  string
-	State     string
+	RepoOwner   string
+	RepoName    string
+	Kind        string
+	Number      int64
+	GroupKey    string
+	State       string
+	Ecosystem   string
+	PackageName string
 }
 
 // ListAlertKeys returns what keys every stored alert and its card, open or closed, and its
 // state: what the triage of one that is gone, and a merge whose alerts closed, are pruned by.
+// A Dependabot alert's card is its package's, so its ecosystem and package come too, empty
+// for none and for the other kinds.
 func (q *Queries) ListAlertKeys(ctx context.Context) ([]ListAlertKeysRow, error) {
 	rows, err := q.db.QueryContext(ctx, listAlertKeys)
 	if err != nil {
@@ -73,6 +79,8 @@ func (q *Queries) ListAlertKeys(ctx context.Context) ([]ListAlertKeysRow, error)
 			&i.Number,
 			&i.GroupKey,
 			&i.State,
+			&i.Ecosystem,
+			&i.PackageName,
 		); err != nil {
 			return nil, err
 		}

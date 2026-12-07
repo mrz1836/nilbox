@@ -424,6 +424,9 @@ func TestTheSecurityTabReadsWhatAutopilotDoesNext(t *testing.T) {
 	}, on, "a match open on the item, at its step, over a routine due next; one closed says nothing")
 }
 
+// menuPackage is the package of the menu bar's card of two advisories, radiusCard's.
+const menuPackage = "golang.org/x/net"
+
 func TestTheMenuBarsSecurityGroupIsTheCardsThatAsk(t *testing.T) {
 	t.Parallel()
 
@@ -440,12 +443,23 @@ func TestTheMenuBarsSecurityGroupIsTheCardsThatAsk(t *testing.T) {
 			Rows: []secalerts.Row{asks},
 		},
 		{
-			Key: "dependabot:GHSA-aaaa", Kind: secalerts.KindDependabot, Severity: secalerts.SeverityHigh,
-			Title: "A flaw", Advisory: &secalerts.Advisory{Package: "golang.org/x/net"}, Asks: true,
+			Key: radiusCard, Kind: secalerts.KindDependabot, Severity: secalerts.SeverityHigh,
+			Title: menuPackage, Asks: true, Package: &secalerts.Package{
+				Name: menuPackage, Advisories: []secalerts.PackageAdvisory{
+					{GHSA: "GHSA-aaaa", Summary: "A flaw"}, {GHSA: "GHSA-bbbb", Summary: "Another"},
+				},
+			},
 			Rows: []secalerts.Row{asks, devAsks, handled},
 		},
-		{Key: "dependabot:GHSA-dev", Severity: secalerts.SeverityHigh, Rows: []secalerts.Row{devAsks, handled}},
-		{Key: "dependabot:GHSA-done", Severity: secalerts.SeverityHigh, Rows: []secalerts.Row{handled}},
+		{
+			Key: "dependabot:npm/lodash", Kind: secalerts.KindDependabot, Severity: secalerts.SeverityHigh,
+			Title: "lodash", Asks: true, Package: &secalerts.Package{
+				Name: "lodash", Advisories: []secalerts.PackageAdvisory{{GHSA: "GHSA-llll", Summary: "Prototype pollution"}},
+			},
+			Rows: []secalerts.Row{asks},
+		},
+		{Key: "dependabot:go/example-dev", Severity: secalerts.SeverityHigh, Rows: []secalerts.Row{devAsks, handled}},
+		{Key: "dependabot:go/example-done", Severity: secalerts.SeverityHigh, Rows: []secalerts.Row{handled}},
 	}})
 
 	assert.Equal(t, menubar.SecurityState{On: true, Cards: []menubar.SecurityCard{
@@ -454,11 +468,16 @@ func TestTheMenuBarsSecurityGroupIsTheCardsThatAsk(t *testing.T) {
 			Name: "GitHub Personal Access Token", Title: "GitHub Personal Access Token", Repos: []string{securityRepoName},
 		},
 		{
-			Key: "dependabot:GHSA-aaaa", Severity: "high", Name: "golang.org/x/net", Title: "A flaw",
+			Key: radiusCard, Severity: "high", Name: menuPackage,
+			Title: "2 advisories, the worst: A flaw", Repos: []string{securityRepoName},
+		},
+		{
+			Key: "dependabot:npm/lodash", Severity: "high", Name: "lodash", Title: "Prototype pollution",
 			Repos: []string{securityRepoName},
 		},
 	}}, got, "the cards the badge counts, in the tab's order, each with the repositories whose rows count: "+
-		"one asking only on a development dependency is left out")
+		"one asking only on a development dependency is left out; a package named by its package, its tooltip "+
+		"its advisory or how many")
 
 	off, err := ShellSecurity{}.State(t.Context())
 	require.NoError(t, err)

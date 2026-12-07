@@ -90,7 +90,7 @@ func (s *Service) openBlast(ctx context.Context, alerts []shownAlert, r repo.Nam
 		return OpenAlert{}, err
 	}
 
-	c, row, ok := radiusRowOf(radii, cardKey(KindDependabot, ghsa, repo.Name{}, 0), r)
+	c, row, ok := radiusRowOf(radii, ghsa, r)
 	if !ok || row.behind {
 		return OpenAlert{}, nil
 	}
@@ -101,15 +101,15 @@ func (s *Service) openBlast(ctx context.Context, alerts []shownAlert, r repo.Nam
 	return open, nil
 }
 
-// openAlertOf is the shown alert a as OpenAlert gives it: its card's part from its own
-// fields, as its card describes its newest alert.
+// openAlertOf is the shown alert a as OpenAlert gives it: its own part, from its own fields
+// (describeAlert), whichever card it is on, so a fix's prompt names the alert's own
+// advisory, never another of its package card's.
 func openAlertOf(a shownAlert) OpenAlert {
-	card := Card{Kind: a.kind, Group: a.row.group}
-	describeCard(&card, a.row.fields)
+	advisory, rule, secret := describeAlert(a.kind, a.row.group, a.row.fields)
 
 	return OpenAlert{
 		Found: true, Kind: a.kind, Owner: a.repo.Owner, Name: a.repo.Repo, Alert: buildAlert(a, placing{}),
-		Advisory: card.Advisory, Rule: card.Rule, Secret: card.Secret,
+		Advisory: advisory, Rule: rule, Secret: secret,
 	}
 }
 

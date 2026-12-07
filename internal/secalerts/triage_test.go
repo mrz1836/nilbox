@@ -32,7 +32,7 @@ func triageRig(t *testing.T) *rig {
 
 // The cards the triage rig's sweep finds.
 const (
-	advisoryCard = "dependabot:GHSA-aaaa-aaaa-aaaa"
+	advisoryCard = "dependabot:go/example-lib"
 	ruleCard     = "code-scanning:CodeQL/go/a"
 )
 

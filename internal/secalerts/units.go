@@ -570,8 +570,8 @@ func unitClone(r unitRadius) UnitClone {
 		GHSA: r.c.group, Summary: r.c.newest.row.fields.Summary, Severity: r.c.severity,
 		VulnerableRange: hit.VulnerableRange, PatchedVersion: hit.PatchedVersion,
 		Blast: Blast{
-			Key: blastKey(r.row.repo, r.c.group), Tip: r.row.tip, Current: r.row.current, Alerts: r.row.alerts,
-			Requires: slices.Clone(r.row.hits),
+			Key: blastKey(r.row.repo, r.c.group), Advisories: []string{r.c.group}, Tip: r.row.tip,
+			Current: r.row.current, Alerts: r.row.alerts, Requires: slices.Clone(r.row.hits),
 		},
 	}
 }

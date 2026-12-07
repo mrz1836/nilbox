@@ -164,7 +164,7 @@ type changedAlert struct {
 
 // cardKey is the key of the alert's card.
 func (a changedAlert) cardKey() string {
-	return cardKey(a.kind, a.row.group, a.repo, a.row.number)
+	return a.row.cardKey(a.kind, a.repo)
 }
 
 // fixedAlerts is a fix resolved because its alerts closed, and those of them the read
@@ -262,7 +262,10 @@ func reconcile(
 // alerts of kind rows, a read, lists open that were stored closed: GitHub opened them again
 // after the merge (a revert brought the vulnerable version back, say), so the merge waits
 // for nothing any more and the row is to do at once, never waiting until the clean-up. A
-// card with an alert there stored open keeps its merges, which still wait for that one.
+// card with an alert there stored open of the same advisory (or, for the other kinds, the
+// same card) keeps its merges, which still wait for that one; a package card whose other
+// advisory waits on the merge forgets it too, so that one reads to do, never waiting on a
+// merge GitHub undid.
 func forgetReopenedMerges(
 	ctx context.Context, q *queries.Queries, r repo.Name, kind Kind, rows []alertRow, stored []queries.ListRepoAlertsRow,
 ) error {
@@ -273,7 +276,7 @@ func forgetReopenedMerges(
 		before[a.Number] = a
 
 		if a.State == stateOpen {
-			waiting[cardKey(kind, a.GroupKey, r, int(a.Number))] = true
+			waiting[waitKey(kind, a.GroupKey, r, int(a.Number))] = true
 		}
 	}
 
@@ -281,8 +284,8 @@ func forgetReopenedMerges(
 
 	for _, row := range rows {
 		was, ok := before[int64(row.number)]
-		if key := cardKey(kind, row.group, r, row.number); ok && was.State != stateOpen && !waiting[key] {
-			reopened[key] = true
+		if ok && was.State != stateOpen && !waiting[waitKey(kind, row.group, r, row.number)] {
+			reopened[row.cardKey(kind, r)] = true
 		}
 	}
 
@@ -291,6 +294,23 @@ func forgetReopenedMerges(
 	}
 
 	return dropMergeCards(ctx, q, r, reopened)
+}
+
+// waitKey is what a merge waits for an alert of kind in group, number on r, by: a
+// Dependabot alert's advisory, since a merge takes each advisory of its package's card on
+// its own (rowFacts.took), and any other's card.
+func waitKey(kind Kind, group string, r repo.Name, number int) string {
+	if kind == KindDependabot {
+		return string(kind) + "\x00" + group
+	}
+
+	return cardKey(kind, group, "", "", r, number)
+}
+
+// storedKeyCard is the key of the card of k, a stored alert's keys, on r: a Dependabot
+// alert's package's, as the query reads it from its fields.
+func storedKeyCard(k queries.ListAlertKeysRow, r repo.Name) string {
+	return cardKey(Kind(k.Kind), k.GroupKey, k.Ecosystem, k.PackageName, r, int(k.Number))
 }
 
 // dropMergeCards has every merge recorded on r, through q, relate to none of the cards

@@ -28,7 +28,7 @@ var errFake = errors.New("the fake failed")
 const (
 	ghsaRadius = "GHSA-r4d1-us00-xnet"
 	netModule  = "golang.org/x/net"
-	radiusCard = "dependabot:" + ghsaRadius
+	radiusCard = "dependabot:go/" + netModule
 )
 
 // goAlert is one Dependabot alert's node on the blast radius's advisory, of severity, for
@@ -162,7 +162,8 @@ func TestTheBlastRadiusRaisesRowsFromTheClonesAlone(t *testing.T) {
 	assert.True(t, quiet.Cloned)
 	assert.Equal(t, SeverityHigh, quiet.Severity, "the advisory's")
 	assert.Equal(t, &Blast{
-		Key: "dependabot:acme-org/quiet@" + ghsaRadius, Tip: "origin/main", Current: true, Alerts: CapabilityDisabled,
+		Key: "dependabot:acme-org/quiet@" + ghsaRadius, Advisories: []string{ghsaRadius}, Tip: "origin/main", Current: true,
+		Alerts: CapabilityDisabled,
 		Requires: []BlastRequirement{{
 			ManifestPath: "go.mod", Module: netModule, Version: "v0.30.0", VulnerableRange: "< 0.31.0", PatchedVersion: "0.31.0",
 		}},
@@ -250,8 +251,8 @@ func TestOnlyGoAdvisoriesHaveABlastRadius(t *testing.T) {
 	r.gh.setGQL(alerted, listedWith(true, 1, false, goAlert(1, "HIGH", "lodash", "NPM", "< 4.17.21", "4.17.21")))
 	r.checkNow(t)
 
-	card := openCard(t, r.cards(t), radiusCard)
-	assert.Nil(t, card.Blast, "an npm advisory's card has none")
+	card := openCard(t, r.cards(t), "dependabot:npm/lodash")
+	assert.Nil(t, card.Blast, "an npm package's card has none")
 	assert.Len(t, card.Rows, 1)
 	assert.Zero(t, manifests.readCount(), "and no Go advisory open reads no clone")
 }
@@ -715,7 +716,7 @@ func TestASampleBlastRowIsASampleThatNoFixRecords(t *testing.T) {
 
 	v := r.cards(t)
 	assert.True(t, v.Samples)
-	assert.NotNil(t, rowNamed(openCard(t, v, "dependabot:GHSA-ssss-ssss-ssss"), quiet), "samples have a blast radius too")
+	assert.NotNil(t, rowNamed(openCard(t, v, "dependabot:go/example-lib"), quiet), "samples have a blast radius too")
 
 	key := blastKey(quiet, "GHSA-ssss-ssss-ssss")
 
@@ -753,7 +754,7 @@ func TestARepositorySetAsideWholeRaisesNoBlastRow(t *testing.T) {
 		}
 	}
 
-	assert.Equal(t, []string{"dependabot:GHSA-qqqq-qqqq-qqqq"}, keysOf(view.Dismissed), "its own alert is dismissed")
+	assert.Equal(t, []string{"dependabot:go/example-lib"}, keysOf(view.Dismissed), "its own alert is dismissed")
 
 	view, err = r.svc.Restore(t.Context(), []Target{{Of: TargetRepo, Key: rr.quiet.Key()}})
 	require.NoError(t, err)

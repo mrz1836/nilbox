@@ -64,20 +64,21 @@ type View struct {
 	Samples bool `json:"samples"`
 }
 
-// Card is the alerts one fix clears: a Dependabot advisory, or a code scanning rule, on
-// every repository it is raised on, a row each; or one leaked secret on one repository.
+// Card is the alerts one fix clears: a Dependabot package's bump (every advisory of it), or
+// a code scanning rule, on every repository it is raised on, a row each; or one leaked
+// secret on one repository.
 type Card struct {
 	// Key names the card for its triage and the window: its kind and its group, or, for a
 	// secret, the alert's own key.
 	Key  string `json:"key"`
 	Kind Kind   `json:"kind"`
 
-	// Group is what fixes it: the advisory's GHSA ID, the tool and the rule (tool/rule),
-	// or the secret's type.
+	// Group is what fixes it: the package's ecosystem and name (ecosystem/package, as
+	// packageGroup writes them), the tool and the rule (tool/rule), or the secret's type.
 	Group string `json:"group"`
 
-	// Severity is the worst of its alerts', and Title its one line: the advisory's
-	// summary, the rule's name, or the secret's type, as GitHub names them.
+	// Severity is the worst of its alerts', and Title its one line: the package's name, the
+	// rule's name, or the secret's type, as GitHub names them.
 	Severity Severity `json:"severity"`
 	Title    string   `json:"title"`
 
@@ -85,11 +86,12 @@ type Card struct {
 	// dependency, which sorts below the others of its level.
 	DevelopmentOnly bool `json:"developmentOnly"`
 
-	// Advisory is a Dependabot card's, Rule a code scanning card's, and Secret a secret
-	// scanning card's, nil for the other kinds; each from its newest alert.
-	Advisory *Advisory `json:"advisory"`
-	Rule     *Rule     `json:"rule"`
-	Secret   *Secret   `json:"secret"`
+	// Package is a Dependabot card's (its package, the bump that clears it, and its
+	// advisories), Rule a code scanning card's, and Secret a secret scanning card's, nil for
+	// the other kinds; a rule and a secret from its newest alert.
+	Package *Package `json:"package"`
+	Rule    *Rule    `json:"rule"`
+	Secret  *Secret  `json:"secret"`
 
 	// Repos is how many repositories it has a row for, and Alerts how many alerts they hold.
 	Repos  int `json:"repos"`
@@ -135,7 +137,8 @@ type Card struct {
 	Blast *CardBlast `json:"blast"`
 }
 
-// Advisory is a Dependabot card's advisory and the package it covers.
+// Advisory is a Dependabot alert's advisory and the package it covers, as OpenAlert gives
+// it.
 type Advisory struct {
 	GHSA            string   `json:"ghsa"`
 	CVEs            []string `json:"cves"`
@@ -265,9 +268,10 @@ type Alert struct {
 	SnoozedUntil string `json:"snoozedUntil"`
 	DismissedAt  string `json:"dismissedAt"`
 
-	// A Dependabot alert's manifest, what it requires, whether that is a runtime or a
-	// development dependency, and what Dependabot did about it: its pull request, or why it
-	// couldn't open one.
+	// A Dependabot alert's advisory (its GHSA ID, one of its package card's advisories),
+	// its manifest, what it requires, whether that is a runtime or a development dependency,
+	// and what Dependabot did about it: its pull request, or why it couldn't open one.
+	GHSA            string           `json:"ghsa"`
 	ManifestPath    string           `json:"manifestPath"`
 	Requirements    string           `json:"requirements"`
 	Scope           Scope            `json:"scope"`
@@ -382,8 +386,7 @@ type alertKeys struct {
 // keyed is a with its keys worked out, as a decode keeps them.
 func (a shownAlert) keyed() shownAlert {
 	a.keys = alertKeys{
-		repo: a.repo.Key(), alert: alertKey(a.kind, a.repo, a.row.number),
-		card: cardKey(a.kind, a.row.group, a.repo, a.row.number),
+		repo: a.repo.Key(), alert: alertKey(a.kind, a.repo, a.row.number), card: a.row.cardKey(a.kind, a.repo),
 	}
 
 	return a
@@ -404,7 +407,7 @@ func (a shownAlert) cardKey() string {
 		return a.keys.card
 	}
 
-	return cardKey(a.kind, a.row.group, a.repo, a.row.number)
+	return a.row.cardKey(a.kind, a.repo)
 }
 
 // repoKey is the key of the alert's repository (repo.Name.Key).
@@ -440,14 +443,31 @@ func alertKey(kind Kind, r repo.Name, number int) string {
 	return string(kind) + ":" + r.Key() + "#" + strconv.Itoa(number)
 }
 
-// cardKey is the key of the card an alert of kind in group is on: kind:group, or, for a
-// secret, whose card is the alert itself, the alert's key.
-func cardKey(kind Kind, group string, r repo.Name, number int) string {
+// cardKey is the key of the card an alert of kind in group is on, of package pkg of
+// ecosystem for a Dependabot alert: kind:<its card's group> (cardGroup), or, for a secret,
+// whose card is the alert itself, the alert's key.
+func cardKey(kind Kind, group, ecosystem, pkg string, r repo.Name, number int) string {
 	if kind == KindSecretScanning {
 		return alertKey(kind, r, number)
 	}
 
-	return string(kind) + ":" + group
+	return string(kind) + ":" + cardGroup(kind, group, ecosystem, pkg)
+}
+
+// cardGroup is the group of the card of an alert of kind in group, of package pkg of
+// ecosystem for a Dependabot alert: a Dependabot alert's package (packageGroup, its
+// advisory in the package's place when it names none), and any other's own group.
+func cardGroup(kind Kind, group, ecosystem, pkg string) string {
+	if kind == KindDependabot {
+		return packageGroup(ecosystem, cmp.Or(pkg, group))
+	}
+
+	return group
+}
+
+// cardKey is the key of the card the alert row, of kind on r, is on.
+func (r alertRow) cardKey(kind Kind, on repo.Name) string {
+	return cardKey(kind, r.group, r.fields.Ecosystem, r.fields.Package, on, r.number)
 }
 
 // counts is how many open alerts the repositories the sweep reads have, how many cards
@@ -549,10 +569,13 @@ type placing struct {
 	// facts are what the rows read of what is already happening about their alerts.
 	facts *rowFacts
 
-	// radii are the Go advisories' blast radius, by card key: the rows the clones alone
-	// raise, which join their card in the place radiusAt says (radiusPlaces).
-	radii    map[string]cardRadius
-	radiusAt map[string]place
+	// radii are the Go advisories' blast radius, by advisory: the rows the clones alone
+	// raise, which join their package's card (cardRadius.card) in the place radiusAt says,
+	// by the card's key (radiusPlaces). radiusCards are radii by the key of the card each
+	// joins, in the order of their advisories (radiiByCard), which placeCards works out.
+	radii       map[string]cardRadius
+	radiusAt    map[string]place
+	radiusCards map[string][]cardRadius
 
 	// generic is the Generic secrets switch, which decides whether the generic secrets'
 	// list is one a row says only admins see.
@@ -670,6 +693,7 @@ func placeCards(ctx context.Context, alerts []shownAlert, p placing) (View, coun
 
 	p.repos = map[string]repoFacts{}
 	p.radii = p.withoutReposSetAside(p.radii)
+	p.radiusCards = radiiByCard(p.radii)
 	p.radiusAt = radiusPlaces(byPlace, p)
 	out := View{}
 	lists := [3]*[]Card{&out.Open, &out.Snoozed, &out.Dismissed}
@@ -721,7 +745,7 @@ func buildCard(key string, alerts []shownAlert, at place, p placing) Card {
 	}
 
 	newest := alerts[0]
-	card := Card{Key: key, Kind: newest.kind, Group: newest.row.group, Rows: make([]Row, 0, len(byRepo))}
+	card := Card{Key: key, Kind: newest.kind, Rows: make([]Row, 0, len(byRepo))}
 	first := alerts[0].firstSeenAt
 	devOnly := newest.kind == KindDependabot
 
@@ -750,7 +774,7 @@ func buildCard(key string, alerts []shownAlert, at place, p placing) Card {
 	card.Asks = slices.ContainsFunc(card.Rows, Row.Counts)
 	card.NewestAt, card.FirstSeenAt = clock.Format(newest.newestAt()), clock.Format(first)
 	card.DevelopmentOnly = devOnly
-	describeCard(&card, newest.row.fields)
+	describeCard(&card, alerts, newest)
 	sumWork(&card)
 
 	if t, ok := activeTriage(p.triage, TargetCard, key, p.now); ok && t.place() == at {
@@ -760,31 +784,31 @@ func buildCard(key string, alerts []shownAlert, at place, p placing) Card {
 	return card
 }
 
-// placedCard is buildCard's card key in the place at, with its blast radius's rows when
-// they join it there (radiusAt).
+// placedCard is buildCard's card key in the place at, with the rows of its advisories'
+// blast radii when they join it there (radiusAt).
 func placedCard(key string, alerts []shownAlert, at place, p placing) Card {
 	card := buildCard(key, alerts, at, p)
 
 	if joins, ok := p.radiusAt[key]; ok && joins == at {
-		withRadius(&card, p.radii[key], at, p)
+		withRadius(&card, p.radiusCards[key], at, p)
 	}
 
 	return card
 }
 
-// withRadius adds to card, in the place at, the rows of its blast radius c, and what c
-// says of the clones checked, recounting the card's rows.
-func withRadius(card *Card, c cardRadius, at place, p placing) {
-	for _, r := range c.rows {
-		card.Rows = append(card.Rows, buildRadiusRow(card.Key, c, r, at, p))
-	}
+// withRadius adds to card, a Go package's, in the place at, the rows of its advisories'
+// blast radii, one per repository without a row of alerts on it (radiusRows), and what
+// they say of the clones checked, recounting the card's rows, its advisories, and its bump.
+func withRadius(card *Card, radii []cardRadius, at place, p placing) {
+	rows := radiusRows(card.Key, card.Rows, radii, at, p)
+	card.Rows = append(card.Rows, rows...)
+	card.Blast = mergedBlast(radii)
 
-	card.Blast = cardBlastOf(c)
-
-	if len(c.rows) == 0 {
+	if len(rows) == 0 {
 		return
 	}
 
+	withRadiusAdvisories(card.Package, radii, rows)
 	slices.SortFunc(card.Rows, compareRows)
 
 	card.Severity = card.Rows[0].Severity
@@ -808,25 +832,44 @@ func asking(rows []Row) int {
 	return n
 }
 
-// describeCard sets the card's title and its kind's part, from f, its newest alert's
-// fields.
-func describeCard(card *Card, f fields) {
+// describeCard sets the card's group, its title, and its kind's part, from alerts, its
+// alerts, and newest, the newest of them: a Dependabot card's package, every advisory of it,
+// and its bump (packageOf), titled by the package; a rule or a secret as newest says it.
+func describeCard(card *Card, alerts []shownAlert, newest shownAlert) {
+	f := newest.row.fields
+	card.Group = cardGroup(card.Kind, newest.row.group, f.Ecosystem, f.Package)
+
 	switch card.Kind {
 	case KindDependabot:
-		card.Title = f.Summary
-		card.Advisory = &Advisory{
-			GHSA: card.Group, CVEs: nonNil(f.CVEs), Summary: f.Summary, URL: f.AdvisoryURL, Package: f.Package,
-			Ecosystem: f.Ecosystem, VulnerableRange: f.VulnerableRange, PatchedVersion: f.PatchedVersion,
-		}
+		card.Package = packageOf(alerts, newest)
+		card.Title = card.Package.Name
 	case KindCodeScanning:
 		card.Title = cmp.Or(f.RuleName, f.RuleDescription, f.RuleID)
-		card.Rule = &Rule{Tool: f.Tool, ID: f.RuleID, Name: f.RuleName, Description: f.RuleDescription}
+		_, card.Rule, _ = describeAlert(card.Kind, newest.row.group, f)
 	case KindSecretScanning:
 		card.Title = cmp.Or(f.SecretTypeName, f.SecretType, "Secret")
-		card.Secret = &Secret{
+		_, _, card.Secret = describeAlert(card.Kind, newest.row.group, f)
+	}
+}
+
+// describeAlert is one alert's part, of kind in group, from f, its fields: a Dependabot
+// alert's advisory, a code scanning alert's rule, or a secret's type, the others nil.
+func describeAlert(kind Kind, group string, f fields) (*Advisory, *Rule, *Secret) {
+	switch kind {
+	case KindDependabot:
+		return &Advisory{
+			GHSA: group, CVEs: nonNil(f.CVEs), Summary: f.Summary, URL: f.AdvisoryURL, Package: f.Package,
+			Ecosystem: f.Ecosystem, VulnerableRange: f.VulnerableRange, PatchedVersion: f.PatchedVersion,
+		}, nil, nil
+	case KindCodeScanning:
+		return nil, &Rule{Tool: f.Tool, ID: f.RuleID, Name: f.RuleName, Description: f.RuleDescription}, nil
+	case KindSecretScanning:
+		return nil, nil, &Secret{
 			Type: f.SecretType, TypeName: f.SecretTypeName, Generic: isGeneric(f.SecretType),
 			Provider: secretProvider(f.SecretType),
 		}
+	default:
+		return nil, nil, nil
 	}
 }
 
@@ -906,6 +949,10 @@ func buildAlert(a shownAlert, p placing) Alert {
 		Ref: f.Ref, Message: f.Message, Location: f.Location,
 		MoreLocations: f.MoreLocations, Validity: f.Validity, PubliclyLeaked: f.PubliclyLeaked, MultiRepo: f.MultiRepo,
 		PushProtectionBypassed: f.PushProtectionBypassed,
+	}
+
+	if a.kind == KindDependabot {
+		out.GHSA = a.row.group
 	}
 
 	if t, ok := activeTriage(p.triage, TargetAlert, out.Key, p.now); ok {

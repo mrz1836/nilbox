@@ -593,7 +593,8 @@ func securityMenu(view secalerts.View) menubar.SecurityState {
 }
 
 // menuCard is c as the menu bar's group shows it: named by what fixes it, with the
-// repositories whose rows still ask.
+// repositories whose rows still ask; a package's tooltip says its advisory, or how many
+// and its worst.
 func menuCard(c secalerts.Card) menubar.SecurityCard {
 	card := menubar.SecurityCard{
 		Key: c.Key, Secret: c.Kind == secalerts.KindSecretScanning, Severity: string(c.Severity), Name: c.Title,
@@ -601,8 +602,15 @@ func menuCard(c secalerts.Card) menubar.SecurityCard {
 	}
 
 	switch {
-	case c.Advisory != nil:
-		card.Name = cmp.Or(c.Advisory.Package, c.Title)
+	case c.Package != nil:
+		card.Name = cmp.Or(c.Package.Name, c.Title)
+
+		if n := len(c.Package.Advisories); n == 1 {
+			card.Title = cmp.Or(c.Package.Advisories[0].Summary, c.Title)
+		} else if n > 1 {
+			card.Title = fmt.Sprintf("%d advisories, the worst: %s", n, cmp.Or(c.Package.Advisories[0].Summary,
+				c.Package.Advisories[0].GHSA))
+		}
 	case c.Rule != nil:
 		card.Name = cmp.Or(strings.TrimSpace(c.Rule.Tool+" "+c.Rule.ID), c.Title)
 	}

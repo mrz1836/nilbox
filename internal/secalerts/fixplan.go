@@ -218,9 +218,9 @@ func (s *Service) repoUnits(ctx context.Context, cfg securityprefs.Config, r rep
 }
 
 // openRadii are the rows the clones alone raise on the repository keyed key, among p's
-// blast radii, that join their card in the open list (radiusPlace), by their card's key,
-// alerts being every open alert, which say where each card is; but a row whose alert GitHub
-// closed, its clone behind, which is no unit (groupUnits).
+// blast radii, that join their card in the open list (radiusPlace), in the order of their
+// advisories, alerts being every open alert, which say where each card is; but a row whose
+// alert GitHub closed, its clone behind, which is no unit (groupUnits).
 func openRadii(alerts []shownAlert, key string, p placing) []unitRadius {
 	if len(p.radii) == 0 {
 		return nil
@@ -230,39 +230,45 @@ func openRadii(alerts []shownAlert, key string, p placing) []unitRadius {
 
 	var out []unitRadius
 
-	for _, card := range slices.Sorted(maps.Keys(p.radii)) {
-		if at, ok := radiusPlace(card, in[card], p); !ok || at != placeOpen {
+	for _, group := range slices.Sorted(maps.Keys(p.radii)) {
+		c := p.radii[group]
+		if at, ok := radiusPlace(c.key, in[c.key], p); !ok || at != placeOpen {
 			continue
 		}
 
-		out = append(out, radiusRowsOn(card, p.radii[card], key)...)
+		out = append(out, radiusRowsOn(c, key)...)
 	}
 
 	return out
 }
 
-// radiusRowsOn are the rows of c, the blast radius of the card keyed card, on the
-// repository keyed key, but one whose alert GitHub closed, its clone behind.
-func radiusRowsOn(card string, c cardRadius, key string) []unitRadius {
+// radiusRowsOn are the rows of c, an advisory's blast radius, on the repository keyed key,
+// but one whose alert GitHub closed, its clone behind.
+func radiusRowsOn(c cardRadius, key string) []unitRadius {
 	var out []unitRadius
 
 	for _, row := range c.rows {
 		if row.repo.Key() == key && !row.behind && len(row.hits) > 0 {
-			out = append(out, unitRadius{card: card, c: c, row: row})
+			out = append(out, unitRadius{card: c.key, c: c, row: row})
 		}
 	}
 
 	return out
 }
 
-// radiusCardPlaces are the places the user's triage puts the alerts of each card with a
-// blast radius in p, by the card's key, among alerts, every open alert.
+// radiusCardPlaces are the places the user's triage puts the alerts of each card a blast
+// radius in p joins, by the card's key, among alerts, every open alert.
 func radiusCardPlaces(alerts []shownAlert, p placing) map[string][3]bool {
+	cards := make(map[string]bool, len(p.radii))
+	for _, c := range p.radii {
+		cards[c.key] = true
+	}
+
 	out := map[string][3]bool{}
 
 	for _, a := range alerts {
 		card := a.cardKey()
-		if _, ok := p.radii[card]; !ok {
+		if !cards[card] {
 			continue
 		}
 

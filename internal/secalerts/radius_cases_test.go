@@ -285,7 +285,7 @@ func TestAnAdvisoriesReadThatFailsLeavesTheAlertsRanges(t *testing.T) {
 
 	radii, err := r.svc.radiusOf(t.Context(), r.svc.keptRadius(), mustShown(t, r))
 	require.NoError(t, err)
-	assert.False(t, radii[radiusCard].clean[past.Key()], "one clean of the alerts' ranges alone is never taken for clean")
+	assert.False(t, radii[ghsaRadius].clean[past.Key()], "one clean of the alerts' ranges alone is never taken for clean")
 
 	r.gh.failAdvisories(nil)
 	r.sweep(t)
@@ -374,8 +374,8 @@ func TestATruncatedCloneOrAFolderGoIgnoresIsNeverTakenForClean(t *testing.T) {
 
 	radii, err := r.svc.radiusOf(t.Context(), r.svc.keptRadius(), mustShown(t, r))
 	require.NoError(t, err)
-	assert.False(t, radii[radiusCard].clean[cut.Key()], "and is never clean, so no fix resolves on it")
-	assert.True(t, radii[radiusCard].clean[ignored.Key()])
+	assert.False(t, radii[ghsaRadius].clean[cut.Key()], "and is never clean, so no fix resolves on it")
+	assert.True(t, radii[ghsaRadius].clean[ignored.Key()])
 }
 
 func TestGoIgnoresTheFoldersItNeverBuilds(t *testing.T) {

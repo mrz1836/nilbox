@@ -55,9 +55,37 @@ func TestEachKindGroupsByWhatFixesIt(t *testing.T) {
 	assert.Equal(t, "secret", secretScanningRow(github.SecretScanningAlert{}).group)
 
 	r := repo.Name{Owner: "Acme-Org", Repo: "Example-Repo"}
-	assert.Equal(t, "dependabot:GHSA-aaaa-aaaa-aaaa", cardKey(KindDependabot, "GHSA-aaaa-aaaa-aaaa", r, 3))
-	assert.Equal(t, "secret-scanning:acme-org/example-repo#3", cardKey(KindSecretScanning, "password", r, 3),
+	assert.Equal(t, "dependabot:npm/lodash", cardKey(KindDependabot, "GHSA-aaaa-aaaa-aaaa", "NPM", "lodash", r, 3),
+		"a Dependabot alert's card is its package's, whatever its advisory")
+	assert.Equal(t, "dependabot:/GHSA-aaaa-aaaa-aaaa", cardKey(KindDependabot, "GHSA-aaaa-aaaa-aaaa", "", "", r, 3),
+		"one that names no package is keyed by its advisory in the package's place")
+	assert.Equal(t, "code-scanning:CodeQL/go/sql-injection", cardKey(KindCodeScanning, "CodeQL/go/sql-injection", "", "", r, 3))
+	assert.Equal(t, "secret-scanning:acme-org/example-repo#3", cardKey(KindSecretScanning, "password", "", "", r, 3),
 		"a secret's card is the alert itself")
+}
+
+// TestAPackageCardIsKeyedByItsEcosystemAndHowItComparesNames holds the key of a Dependabot
+// card to its ecosystem, in lower case, and its package as that ecosystem compares names:
+// pip's spellings of one package are one card, npm's tell case apart, and one name in two
+// ecosystems is two cards.
+func TestAPackageCardIsKeyedByItsEcosystemAndHowItComparesNames(t *testing.T) {
+	t.Parallel()
+
+	r := exampleRepo()
+	key := func(ecosystem, pkg string) string {
+		return cardKey(KindDependabot, "GHSA-aaaa-aaaa-aaaa", ecosystem, pkg, r, 1)
+	}
+
+	assert.Equal(t, "dependabot:pip/pyyaml", key("PIP", "PyYAML"))
+	assert.Equal(t, key("PIP", "PyYAML"), key("PIP", "pyyaml"))
+	assert.Equal(t, key("PIP", "zope.interface"), key("PIP", "Zope_Interface"), "pip compares names as PEP 503 does")
+	assert.Equal(t, "dependabot:pip/zope-interface", key("PIP", "zope.interface"))
+	assert.Equal(t, "dependabot:rust/serde-json", key("RUST", "serde_json"))
+	assert.Equal(t, "dependabot:maven/org.apache.logging.log4j:log4j-core", key("MAVEN", "org.apache.logging.log4j:log4j-core"))
+	assert.Equal(t, "dependabot:npm/@babel/traverse", key("NPM", "@babel/traverse"))
+	assert.NotEqual(t, key("NPM", "Lodash"), key("NPM", "lodash"), "npm tells case apart")
+	assert.NotEqual(t, key("NPM", "requests"), key("PIP", "requests"), "one name in two ecosystems is two cards")
+	assert.Equal(t, "dependabot:go/golang.org/x/net", key("GO", "golang.org/x/net"))
 }
 
 func TestTheRepositorySetIsTheClonesAndThePinnedLessTheMuted(t *testing.T) {

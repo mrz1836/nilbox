@@ -380,7 +380,7 @@ func pruneTriage(
 	for _, k := range keys {
 		r := repoOf(k.RepoOwner, k.RepoName)
 		live[triageKey{of: TargetAlert, key: alertKey(Kind(k.Kind), r, int(k.Number))}] = true
-		live[triageKey{of: TargetCard, key: cardKey(Kind(k.Kind), k.GroupKey, r, int(k.Number))}] = true
+		live[triageKey{of: TargetCard, key: storedKeyCard(k, r)}] = true
 		live[triageKey{of: TargetRepo, key: r.Key()}] = true
 	}
 
