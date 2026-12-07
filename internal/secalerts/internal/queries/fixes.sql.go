@@ -532,6 +532,31 @@ func (q *Queries) ListUnresolvedFixes(ctx context.Context) ([]SecurityFix, error
 	return items, nil
 }
 
+const noteFixUnitReason = `-- name: NoteFixUnitReason :execrows
+UPDATE security_fix_claims
+SET reason = ?1
+WHERE fix_id = ?2 AND unit_key = ?3 AND done_at IS NULL AND released_at IS NULL
+    AND reason <> ?1
+`
+
+type NoteFixUnitReasonParams struct {
+	Reason  string
+	FixID   int64
+	UnitKey string
+}
+
+// NoteFixUnitReason records why the session of the batch fix_id leaves its unit unit_key
+// undone, as the agent wrote it on the unit's line, on each of its claims neither done nor
+// released: the reason its release keeps (ReleaseFixClaims). One the same already holds is
+// left as it is.
+func (q *Queries) NoteFixUnitReason(ctx context.Context, arg NoteFixUnitReasonParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, noteFixUnitReason, arg.Reason, arg.FixID, arg.UnitKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const resolveFix = `-- name: ResolveFix :execrows
 UPDATE security_fixes
 SET closed_at = ?1
@@ -587,4 +612,39 @@ func (q *Queries) SetFixPull(ctx context.Context, arg SetFixPullParams) error {
 		arg.TaskBranch,
 	)
 	return err
+}
+
+const tickFixUnit = `-- name: TickFixUnit :execrows
+UPDATE security_fix_claims
+SET done_at = ?1, released_at = NULL, reason = ''
+WHERE security_fix_claims.fix_id = ?2 AND security_fix_claims.unit_key = ?3
+    AND security_fix_claims.done_at IS NULL
+    AND security_fix_claims.fix_id IN (SELECT f.id FROM security_fixes AS f WHERE f.closed_at IS NULL)
+    AND (security_fix_claims.released_at IS NULL OR NOT EXISTS (
+        SELECT 1 FROM security_fix_claims AS o
+        JOIN security_fixes AS g ON g.id = o.fix_id
+        WHERE o.fix_id <> security_fix_claims.fix_id AND g.closed_at IS NULL AND o.released_at IS NULL
+            AND o.repo_owner = security_fix_claims.repo_owner AND o.repo_name = security_fix_claims.repo_name
+            AND o.kind = security_fix_claims.kind AND o.alert_number = security_fix_claims.alert_number
+            AND o.advisory = security_fix_claims.advisory
+    ))
+`
+
+type TickFixUnitParams struct {
+	DoneAt  *time.Time
+	FixID   int64
+	UnitKey string
+}
+
+// TickFixUnit records that the session of the batch fix_id ticked its unit unit_key done:
+// each of its claims not done yet is done at done_at. One the batch gave back (released) is
+// taken on again, done, its release and reason forgotten, while no other fix not resolved
+// claims the same alert or advisory unreleased: the session went on after the release and
+// did it after all. A fix resolved since ticks nothing.
+func (q *Queries) TickFixUnit(ctx context.Context, arg TickFixUnitParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, tickFixUnit, arg.DoneAt, arg.FixID, arg.UnitKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

@@ -150,3 +150,33 @@ ORDER BY task_branch;
 SELECT id, kind, worktree, launched_at, closed_at
 FROM security_fixes
 WHERE repo_owner = sqlc.arg(repo_owner) AND repo_name = sqlc.arg(repo_name) AND task_branch = sqlc.arg(task_branch);
+
+-- name: TickFixUnit :execrows
+-- TickFixUnit records that the session of the batch fix_id ticked its unit unit_key done:
+-- each of its claims not done yet is done at done_at. One the batch gave back (released) is
+-- taken on again, done, its release and reason forgotten, while no other fix not resolved
+-- claims the same alert or advisory unreleased: the session went on after the release and
+-- did it after all. A fix resolved since ticks nothing.
+UPDATE security_fix_claims
+SET done_at = sqlc.arg(done_at), released_at = NULL, reason = ''
+WHERE security_fix_claims.fix_id = sqlc.arg(fix_id) AND security_fix_claims.unit_key = sqlc.arg(unit_key)
+    AND security_fix_claims.done_at IS NULL
+    AND security_fix_claims.fix_id IN (SELECT f.id FROM security_fixes AS f WHERE f.closed_at IS NULL)
+    AND (security_fix_claims.released_at IS NULL OR NOT EXISTS (
+        SELECT 1 FROM security_fix_claims AS o
+        JOIN security_fixes AS g ON g.id = o.fix_id
+        WHERE o.fix_id <> security_fix_claims.fix_id AND g.closed_at IS NULL AND o.released_at IS NULL
+            AND o.repo_owner = security_fix_claims.repo_owner AND o.repo_name = security_fix_claims.repo_name
+            AND o.kind = security_fix_claims.kind AND o.alert_number = security_fix_claims.alert_number
+            AND o.advisory = security_fix_claims.advisory
+    ));
+
+-- name: NoteFixUnitReason :execrows
+-- NoteFixUnitReason records why the session of the batch fix_id leaves its unit unit_key
+-- undone, as the agent wrote it on the unit's line, on each of its claims neither done nor
+-- released: the reason its release keeps (ReleaseFixClaims). One the same already holds is
+-- left as it is.
+UPDATE security_fix_claims
+SET reason = sqlc.arg(reason)
+WHERE fix_id = sqlc.arg(fix_id) AND unit_key = sqlc.arg(unit_key) AND done_at IS NULL AND released_at IS NULL
+    AND reason <> sqlc.arg(reason);

@@ -1,6 +1,6 @@
 # Batches and their claims
 
-[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`internal/secalerts`](README.md) · Code: [`claims.go`](../../../internal/secalerts/claims.go), [`batchrecord.go`](../../../internal/secalerts/batchrecord.go), [`fixtasks.go`](../../../internal/secalerts/fixtasks.go), [`fixplan.go`](../../../internal/secalerts/fixplan.go), [`open.go`](../../../internal/secalerts/open.go) · See also: [fix units](units.md), [the launcher](../launcher.md#a-batch-of-security-alerts)
+[Docs](../../README.md) › [Architecture](../../README.md#architecture) › [`internal/secalerts`](README.md) · Code: [`claims.go`](../../../internal/secalerts/claims.go), [`batchrecord.go`](../../../internal/secalerts/batchrecord.go), [`batchfollow.go`](../../../internal/secalerts/batchfollow.go), [`fixtasks.go`](../../../internal/secalerts/fixtasks.go), [`fixplan.go`](../../../internal/secalerts/fixplan.go), [`open.go`](../../../internal/secalerts/open.go) · See also: [fix units](units.md), [the launcher](../launcher.md#a-batch-of-security-alerts)
 
 A batch is one agent session that fixes many [fix units](units.md) of one repository, in one
 worktree, for one pull request. Where the fix of one alert is for every alert of its card on
@@ -130,12 +130,27 @@ one (an alert no unit holds any more is left out, `Gone`, keyed by the alert). B
 functions, never bound; `RepoFixPlan` is a bound method, which the Fix dialog of a repository
 reads as it opens.
 
+## Following a batch
+
+A batch's session shows its checklist, one line per unit tagged `[U1]`, `[U2]`, and on in
+the order of its claims (`fixlist.UnitTag`), and ticks each line as it goes, leaving one it
+can't do unticked with "— for the author:" and why. `batchfollow.go` reads that list back from
+the agent's own files (`Sessions.LastWords`, core's `secalertsSessions` over
+`sessions.WholeWords`, never GitHub): each line ticked sets its unit's claims done
+(`TickFixUnit`, `done_at`), and a reason on a line left is noted on its unit's claims
+(`NoteFixUnitReason`); a line is its unit by its tag (`Item.Unit`), and one with no tag, or
+another, is no unit's. A batch's sessions are those in its task worktree, newest first, a
+resumed one included. While one works (`Active`), the newest such one's last words are read
+at most once every `ProgressEvery` (a minute; `looked`, in memory, spares the reads and
+decides nothing): the Sweeper's own loop reads them as it starts, on every change of the
+sessions, and every minute while one works (`lookAgain`), and every sweep reads them before
+it reads GitHub (`followHeld`). A change tells the window. Nothing is read while the switch
+is off, while a source stands in, or for a batch no session of which is listed.
+
 ## Limits
 
 A fix of one alert is still recorded for its card's group on the repository, so it covers
-its advisory in every manifest there; only a batch claims what it took. Releasing a claim,
-ticking it done, and reading the agent's reasons are the batch's follower's (a later change);
-`done_at`, `released_at`, and `reason` wait for it.
+its advisory in every manifest there; only a batch claims what it took.
 
 ## Tests
 

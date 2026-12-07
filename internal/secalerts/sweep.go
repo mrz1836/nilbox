@@ -213,8 +213,14 @@ type sweepRun struct {
 }
 
 // do runs the sweep: a re-read of the repositories of r.only alone (doOnly), or the whole
-// sweep (doAll), once it knows which repositories have a fix unresolved.
+// sweep (doAll), once it has looked at the batches' sessions (followHeld), so what a batch
+// left undone is released before a read tells whether the batch is done, and once it knows
+// which repositories have a fix unresolved.
 func (r *sweepRun) do(ctx context.Context) error {
+	if _, _, err := r.s.followHeld(ctx); err != nil && ctx.Err() == nil {
+		r.s.logger.WarnContext(ctx, "could not follow the batches' sessions", "error", err)
+	}
+
 	if err := r.loadFixes(ctx); err != nil {
 		return err
 	}

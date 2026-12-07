@@ -201,6 +201,7 @@ type bubbleRig struct {
 	gh       *memGitHub
 	settings *gatedSettings
 	repos    *fakeRepos
+	live     *fakeSessions
 	events   *testutil.Events
 	logs     *testutil.Logs
 }
@@ -211,13 +212,13 @@ func newBubbleRig(t *testing.T, clones ...repo.Name) *bubbleRig {
 
 	r := &bubbleRig{
 		gh: &memGitHub{}, settings: &gatedSettings{cfg: securityprefs.Defaults()},
-		repos: &fakeRepos{}, events: &testutil.Events{}, logs: &testutil.Logs{},
+		repos: &fakeRepos{}, live: &fakeSessions{}, events: &testutil.Events{}, logs: &testutil.Logs{},
 	}
 	r.settings.cfg.Enabled = true
 	r.repos.set(clones, reporules.Rules{Pinned: []string{}, Muted: []string{}})
 
 	r.svc = NewService(Config{
-		Pool: testutil.DB(t), GitHub: r.gh, Repos: r.repos, Settings: r.settings,
+		Pool: testutil.DB(t), GitHub: r.gh, Repos: r.repos, Settings: r.settings, Sessions: r.live,
 		Events: progressApart{rest: r.events, progress: &testutil.Events{}}, Logger: r.logs.Logger(),
 	})
 	byFix(t, r.svc)

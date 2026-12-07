@@ -198,6 +198,20 @@ func (c fixClaims) covers(a shownAlert) bool {
 	return a.kind == KindDependabot && c.clones[a.row.group]
 }
 
+// units are the keys of c's units, each once, in the order of its claims: the order of the
+// batch's checklist, whose line [U1] is the first.
+func (c fixClaims) units() []string {
+	var out []string
+
+	for _, claim := range c.list {
+		if !slices.Contains(out, claim.unitKey) {
+			out = append(out, claim.unitKey)
+		}
+	}
+
+	return out
+}
+
 // has reports whether c claims an alert of kind, released or not.
 func (c fixClaims) has(kind Kind) bool {
 	return slices.ContainsFunc(c.list, func(claim fixClaim) bool { return claim.kind == kind })

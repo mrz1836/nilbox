@@ -412,6 +412,12 @@ type Service struct {
 	asked   map[pullKey]bool
 	onPulls func([]PullRef)
 
+	// looked is, by batch, when a session of it at work was last read (followHeld), which
+	// spares reading it again within ProgressEvery and decides nothing else; looking holds
+	// one look at the batches at a time, the Sweeper's or a sweep's.
+	looked  map[int64]time.Time
+	looking sync.Mutex
+
 	// gen counts the changes of what a view reads from memory rather than the database (the
 	// clones' folders, dirs; the clones' read, radius; and the source standing in, use),
 	// which every view's key holds (cache.go).
@@ -435,7 +441,7 @@ func NewService(cfg Config) *Service {
 		prefsDB: cfg.Pool, prefs: prefs.New(cfg.Pool, cfg.Clock), settings: cfg.Settings, inbox: cfg.Inbox,
 		home: cfg.Home, clock: clock.Or(cfg.Clock), loc: cfg.Location, events: event.Or(cfg.Events),
 		logger: logging.Or(cfg.Logger), running: make(chan struct{}, 1), related: map[pullKey]relatedPull{},
-		atWork: map[int64]bool{}, asked: map[pullKey]bool{},
+		atWork: map[int64]bool{}, asked: map[pullKey]bool{}, looked: map[int64]time.Time{},
 	}
 
 	if s.loc == nil {
