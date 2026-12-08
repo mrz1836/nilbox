@@ -205,6 +205,12 @@ type sweepRun struct {
 	// the sweep began.
 	fixes map[string]map[Kind]bool
 
+	// stores has the REST reads, which run RestParallel at a time, store what they found
+	// one at a time: SQLite takes one writer at a time anyway, and a read waiting on the
+	// write lock waits here, for as long as it takes, rather than in SQLite's busy timeout,
+	// which on a slow disk ran out and stopped every read still under way.
+	stores sync.Mutex
+
 	mu           sync.Mutex
 	changes      tally
 	failed       int

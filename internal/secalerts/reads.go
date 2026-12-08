@@ -269,7 +269,7 @@ func (r *sweepRun) readSecrets(ctx context.Context, c capRow) (listed, error) {
 // didn't list is noted as failed, for the log and the progress, unless it is a secret scanning
 // list GitHub refused where the repository's Dependabot row says the viewer isn't an admin
 // (adminOnly): GitHub shows those to admins alone, so the refusal is expected, never a
-// failure.
+// failure. The sweep's reads store one at a time (r.stores).
 func (r *sweepRun) applyList(ctx context.Context, c, dependabot capRow, got listed, err error) (capRow, error) {
 	first := r.first || firstRead(c)
 
@@ -277,6 +277,22 @@ func (r *sweepRun) applyList(ctx context.Context, c, dependabot capRow, got list
 	if !c.read.readable() && !adminOnly(c, map[capKey]capRow{{repo: c.repo.Key(), list: ListDependabot}: dependabot}) {
 		r.noted(c.repo, c.problem)
 	}
+
+	changed, txErr := r.storeRead(ctx, c, got, err, first)
+	if txErr != nil {
+		return c, txErr
+	}
+
+	r.counted(changed)
+
+	return c, nil
+}
+
+// storeRead stores, in one transaction, what one REST read of c's list found (storeList)
+// and c itself, once no other read of the sweep is storing, and returns what it changed.
+func (r *sweepRun) storeRead(ctx context.Context, c capRow, got listed, err error, first bool) (tally, error) {
+	r.stores.Lock()
+	defer r.stores.Unlock()
 
 	var changed tally
 
@@ -290,13 +306,8 @@ func (r *sweepRun) applyList(ctx context.Context, c, dependabot capRow, got list
 
 		return setCap(ctx, q, c)
 	})
-	if txErr != nil {
-		return c, txErr
-	}
 
-	r.counted(changed)
-
-	return c, nil
+	return changed, txErr
 }
 
 // storeList stores, through q, what one REST read of c's list found, as applyList says,

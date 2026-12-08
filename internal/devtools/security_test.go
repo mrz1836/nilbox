@@ -122,18 +122,28 @@ type samplesRig struct {
 	events  *testutil.Events
 	svc     *secalerts.Service
 	samples *devtools.SecuritySamples
+	logs    *testutil.Logs
 	dir     string
 }
 
 func newSamplesRig(t *testing.T) *samplesRig {
 	t.Helper()
 
-	r := &samplesRig{db: testutil.DB(t), gh: &ownGitHub{}, notices: &told{}, events: &testutil.Events{}, dir: t.TempDir()}
+	r := &samplesRig{
+		db: testutil.DB(t), gh: &ownGitHub{}, notices: &told{}, events: &testutil.Events{}, logs: &testutil.Logs{}, dir: t.TempDir(),
+	}
 	r.svc = secalerts.NewService(secalerts.Config{
 		Pool: r.db, GitHub: r.gh, Repos: ownRepos{}, Settings: switchedOn{}, Notices: r.notices,
-		Clock: testutil.NewClock(samplesNow()), Events: r.events,
+		Clock: testutil.NewClock(samplesNow()), Events: r.events, Logger: r.logs.Logger(),
 	})
 	r.samples = devtools.NewSecuritySamples(r.svc, r.dir, samplesNow)
+
+	// A sweep that didn't read everything only logs it, so a failing test shows why.
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("the Security tab's log:\n%s", r.logs.String())
+		}
+	})
 
 	// The cards by fix, which the tests read; the lens is the user's, kept apart from the
 	// samples.

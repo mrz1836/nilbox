@@ -85,6 +85,10 @@ A sweep reads, in order:
    (`CodeScanningAlerts`, `SecretScanningAlerts`), sent with the ETag the list's last answer
    carried, so GitHub answers a free 304 while nothing changed, at most `RestParallel` (4) at once,
    each repository's in turn, so the generic secrets follow what the default list just said.
+   The reads store what they found one at a time (`sweepRun.stores`): SQLite takes one writer at
+   a time anyway, and a read waiting there waits as long as it takes, where waiting on the write
+   lock itself ran out of SQLite's busy timeout on a slow disk and stopped every read still under
+   way.
    A list is read when it is due (`due`), by how its last read went: one GitHub said is off waits
    `DisabledFor` (a week) from when it said so, one it refused or hid `RefusedFor` (a day), since
    each read of it is a paid request, and one refused for want of a scope waits for a full sweep;
