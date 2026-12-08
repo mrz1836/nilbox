@@ -1545,8 +1545,13 @@ trace:
     need: ""
   - path: conditions.of[6]
     condition: the author isn't an outside contributor
+    result: yes
+    actual: a member
+    need: ""
+  - path: conditions.of[5]
+    condition: it isn't a draft
     result: no
-    actual: an outside contributor
+    actual: yes
     need: ""
 
 == all of negations · issue · fresh
@@ -1761,8 +1766,13 @@ trace:
     need: ""
   - path: conditions.of[4]
     condition: the author is an outside contributor
+    result: no
+    actual: a member
+    need: ""
+  - path: conditions.of[3]
+    condition: it's a draft
     result: yes
-    actual: an outside contributor
+    actual: yes
     need: ""
 
 == any of the negations' opposites · issue · fresh

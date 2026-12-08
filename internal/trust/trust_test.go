@@ -37,14 +37,14 @@ func TestClassifyPeople(t *testing.T) {
 	}
 }
 
-// checkPerson checks one person's item: a fork pull request is never trusted, and
-// otherwise the association decides.
+// checkPerson checks one person's item: the association decides, a fork's pull request
+// included, since a member's own fork is trusted as the member is.
 func checkPerson(t *testing.T, p trust.Policy, assoc string, trustedAssoc, isPR, crossRepo bool) {
 	t.Helper()
 
 	name := fmt.Sprintf("%q/pr=%t/cross=%t", assoc, isPR, crossRepo)
 	a := trust.Author{Login: "octo-user", Type: "User", Association: assoc}
-	want := trustedAssoc && (!isPR || !crossRepo)
+	want := trustedAssoc
 
 	wantClass := trust.ClassOutside
 	if want {

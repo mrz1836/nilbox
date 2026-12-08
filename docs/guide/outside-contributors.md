@@ -2,20 +2,27 @@
 
 [Docs](../README.md) › [User guide](../README.md#user-guide) · Design: [`internal/trust`](../architecture/trust.md), [`internal/launchdefaults`](../architecture/launchdefaults.md), [`internal/launcher`](../architecture/launcher.md)
 
-An item is **trusted** when its pull request comes from a branch in the repository itself,
-not a fork, and either:
+An item is **trusted** when either:
 
-- its author's association with the repository is OWNER, MEMBER, or COLLABORATOR, or
-- its author is a **trusted bot**: GitHub reports the author as a bot (a GitHub App), and
-  its login is on the trusted list under **Settings → Trust**. The list starts as
-  `dependabot`, `github-actions`, and `renovate`; add a bot by its login (with or without
-  `[bot]`), remove one, or restore the defaults. Matching needs both GitHub's bot type and the
-  login, so a person whose login resembles a bot's is never trusted, and every refresh reads
-  the author's type at no extra cost.
+- its author's association with the repository is OWNER, MEMBER, or COLLABORATOR, its pull
+  request from a branch in the repository itself or from the author's own fork, or
+- its author is a **trusted bot**, its pull request from a branch in the repository itself:
+  GitHub reports the author as a bot (a GitHub App), and its login is on the trusted list under
+  **Settings → Trust**. The list starts as `dependabot`, `github-actions`, and `renovate`; add a
+  bot by its login (with or without `[bot]`), remove one, or restore the defaults. Matching needs
+  both GitHub's bot type and the login, so a person whose login resembles a bot's is never
+  trusted, and every refresh reads the author's type at no extra cost.
 
-Everything else is untrusted: other people, bots not on the list, and every pull request
-from a fork. The rule applies to issues as well, because the agent reads an issue body the
-same way it reads a pull request.
+Everything else is untrusted: other people, bots not on the list, and every other pull request
+from a fork, a trusted bot's included. The rule applies to issues as well, because the agent reads
+an issue body the same way it reads a pull request.
+
+A member's own fork is trusted as they are: their pull request launches with the profile's
+permissions, takes **Tell the author on GitHub** from your settings, and its prompts carry no
+outside-contributor line. Its branch still lives in the fork, though, so **Review & fix** pushes
+there only when the author lets maintainers push (**Allow edits by maintainers**), the other
+starters that push push nothing to it, its [files are checked](sensitive-files.md) as every
+fork's are, and Autopilot runs no step on it that pushes, since a run can't push to a fork.
 
 Each card shows who opened it: a bot's has a rounded square with a bot's mark in place of
 initials, one not on the list an **Untrusted bot** chip besides, and anyone else outside the

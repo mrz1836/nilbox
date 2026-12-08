@@ -1,6 +1,10 @@
 package prompts
 
-import "github.com/mrz1836/nilbox/internal/agent"
+import (
+	"strings"
+
+	"github.com/mrz1836/nilbox/internal/agent"
+)
 
 // The starter prompts Autopilot's templates run, beside the fix of a dependency update's
 // security checks: healing a dependency update, addressing a review's requested changes,
@@ -50,14 +54,30 @@ First run ` + "`gh pr checkout {{.Number}} --repo {{.Repo}}`" + ` to check out t
 
 // pushOnce is the one push a starter that changes a pull request allows, as the dependency
 // security starter words it: to the pull request's own branch, by its full ref, never a
-// force-push, and nothing at all for an outside contributor's pull request, a branch that
-// isn't known yet or isn't a plain name, or a remote whose name isn't plain. It follows
-// "commit with a conventional message" and ends the sentence.
+// force-push, and nothing at all for an outside contributor's pull request, a fork's
+// (forkPushesNothing), a branch that isn't known yet or isn't a plain name, or a remote
+// whose name isn't plain. It follows "commit with a conventional message" and ends the
+// sentence.
 const pushOnce = `{{if .OutsideContributor}}, but push nothing: this pull request comes from a fork or from outside the repository's members and collaborators, so its branch isn't yours to push to. Say what you committed, so a person can decide.` +
+	forkPushesNothing +
 	`{{else if not .Branch}}, but push nothing: the pull request's head branch isn't known yet. Say what you committed.` +
 	`{{else if not .BranchIsPlain}}, but push nothing: the pull request's head branch, as GitHub reports it, isn't a plain name (` + plainWords + `), and may hold characters that don't show, so no command here names it. Say what you committed, so a person can push it.` +
 	`{{else if not ` + remoteOK + `}}, but push nothing: the clone's remote for the repository has a name that isn't plain, so no command here names it. Say what you committed, so a person can push it.` +
 	"{{else}} and push with `git push " + remoteVar + " HEAD:refs/heads/{{shellquote .Branch}}`" + `. Never force-push. If the push is rejected because the branch moved, push nothing more and say so.{{end}}`
+
+// forkPushesNothing is the case of pushOnce, and of the dependency security starter's own
+// push, for a fork's pull request that isn't an outside contributor's, a member's own fork:
+// its branch isn't on the clone's remote, so nothing is pushed there. Until a member's fork
+// was trusted, every fork's pull request was an outside contributor's, and these starters
+// had no such case; a copy that still holds that text gets this one (beforeForkTrust).
+const forkPushesNothing = `{{else if .IsFork}}, but push nothing: the pull request's branch is in the author's fork, not in {{.Repo}}, so the clone's remote isn't where it lives. Say what you committed, so a person can pass it on.`
+
+// beforeForkTrust turns the text a starter that pushes once has now into the one it had
+// before a member's fork was trusted, without forkPushesNothing. Its starters list that
+// text in Starter.Earlier.
+func beforeForkTrust(body string) string {
+	return strings.ReplaceAll(body, forkPushesNothing, "")
+}
 
 // failedOn says which checks failed on the head commit, each part guarded, since either
 // may be unknown.
@@ -141,7 +161,7 @@ func routineStarters() []Starter {
 	return []Starter{
 		{
 			Key: StarterHealDependabot, Name: "Heal a dependency update", Nickname: "Heal Dependabot PR",
-			AppliesTo: AppliesToPR, Body: healDependabotBody,
+			AppliesTo: AppliesToPR, Body: healDependabotBody, Earlier: []string{beforeForkTrust(healDependabotBody)},
 		},
 		{
 			Key: StarterAddressReview, Name: "Address a review's requested changes", Nickname: "Address review",
@@ -149,7 +169,7 @@ func routineStarters() []Starter {
 		},
 		{
 			Key: StarterResolveConflicts, Name: "Resolve a pull request's merge conflicts", Nickname: "Resolve conflicts",
-			AppliesTo: AppliesToPR, Body: resolveConflictsBody,
+			AppliesTo: AppliesToPR, Body: resolveConflictsBody, Earlier: []string{beforeForkTrust(resolveConflictsBody)},
 		},
 		{
 			Key: StarterRerunFailedJobs, Name: "Re-run a pull request's failed jobs", Nickname: "Re-run failed jobs",

@@ -64,13 +64,19 @@ func newFileScope(status map[string]string) fileScope {
 }
 
 // checks reports whether an item's files are checked: a pull request from outside the
-// repository, or a collaborator's under that scope, that the signed-in user did not open.
+// repository, a fork's whoever opened it, or a collaborator's under that scope, that the
+// signed-in user did not open. A member's fork is trusted, but its files are checked as
+// every fork's always were: the check's read of the pull request is also how a launch
+// learns the fork a fix pushes to, and whether its author lets maintainers push there.
 func (f fileScope) checks(isPR bool, author trust.Author, crossRepo bool) bool {
 	if !isPR {
 		return false
 	}
 
 	mine := f.viewer != "" && strings.EqualFold(author.Login, f.viewer)
+	if crossRepo && !mine {
+		return true
+	}
 
 	return sensitive.Checked(f.cfg.Scope, f.policy.Classify(author, true, crossRepo), author.Association, mine)
 }

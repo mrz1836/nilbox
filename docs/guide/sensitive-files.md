@@ -6,7 +6,8 @@ Reviewing a pull request from outside the project starts with its list of change
 change to a workflow, a build script, or an agent's settings can do harm long before anyone
 reads the code. The app does that first look for you. It checks the pull requests of:
 
-- every fork, every outside contributor, and every bot not on the trusted list, always;
+- every fork (a member's own included, since that read also finds the fork a fix pushes to),
+  every outside contributor, and every bot not on the trusted list, always;
 - collaborators (people with access to the repository who are not its owner or members of its
   org), unless you choose **Outside contributors** under **Settings → Sensitive files**.
 

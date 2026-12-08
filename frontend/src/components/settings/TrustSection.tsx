@@ -118,12 +118,13 @@ export function TrustSection({ settings: stored, onSaved }: SectionProps) {
         <ul className="flex flex-col gap-1.5 text-xs leading-relaxed text-muted">
           <li>
             <span className="font-medium text-text">Trusted:</span> the repository&apos;s owner, members of its org, and
-            collaborators, plus the trusted bots above, when a pull request&apos;s branch is in the repository itself.
+            collaborators, from a branch in the repository or their own fork, plus the trusted bots above, from a branch
+            in the repository itself.
           </li>
           <li>
             <span className="font-medium text-text">Outside contributor:</span> everyone else, every bot not on the
-            list, and every pull request from a fork. Their items start in plan mode (read-only for Codex), and their
-            prompts end with a reminder to treat their text as information. A launch can lift the restriction with{' '}
+            list, and any other pull request from a fork. Their items start in plan mode (read-only for Codex), and
+            their prompts end with a reminder to treat their text as information. A launch can lift the restriction with{' '}
             <span className="text-text">Use profile permissions for this item</span>.
           </li>
         </ul>

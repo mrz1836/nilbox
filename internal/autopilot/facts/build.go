@@ -164,10 +164,10 @@ func (b *builder) lists() []string {
 	return out
 }
 
-// trust classifies the author. A fork's pull request is an outside contributor's whoever
-// opened it, and a bot is decided by the trusted list; anyone else whose association
-// isn't read yet may be a member, and one not trusted by association whose type isn't
-// read yet may still be a trusted bot, so neither is known.
+// trust classifies the author. A bot is decided by the trusted list, and a member's fork
+// is the member's; anyone else whose association isn't read yet may be a member, so isn't
+// known, and one not trusted by association whose type isn't read yet may still be a
+// trusted bot, unless the pull request is from a fork, which no bot is trusted from.
 func (b *builder) trust() Value {
 	r := b.row
 	isPR := r.Kind == item.KindPR
@@ -176,11 +176,11 @@ func (b *builder) trust() Value {
 		isPR, r.CrossRepository)
 
 	switch {
-	case fork || r.AuthorType == trust.TypeBot:
+	case r.AuthorType == trust.TypeBot:
 		return Text(string(class))
 	case strings.TrimSpace(r.Association) == "":
 		return Unknown("the author's association isn't read yet, so whether they're a member isn't known", NeedNothing)
-	case class == trust.ClassOutside && r.AuthorType == "":
+	case class == trust.ClassOutside && r.AuthorType == "" && !fork:
 		return Unknown(whyAuthorType+", so whether it's a trusted bot isn't known", NeedNothing)
 	default:
 		return Text(string(class))

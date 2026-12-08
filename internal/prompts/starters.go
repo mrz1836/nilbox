@@ -182,6 +182,7 @@ Find what each scanner reports and why: the advisory (GHSA, CVE, or GO-…), the
 
 Run the repository's own checks the way its CLAUDE.md, AGENTS.md, or contributing guide says. When they pass, commit with a conventional message` +
 	`{{if .OutsideContributor}}, but push nothing: this pull request comes from a fork or from outside the repository's members and collaborators, so its branch isn't yours to push to. Say what you committed, so a person can decide.` +
+	forkPushesNothing +
 	`{{else if not .Branch}}, but push nothing: the pull request's head branch isn't known yet. Say what you committed.` +
 	`{{else if not .BranchIsPlain}}, but push nothing: the pull request's head branch, as GitHub reports it, isn't a plain name (` + plainWords + `), and may hold characters that don't show, so no command here names it. Say what you committed, so a person can push it.` +
 	`{{else if not ` + remoteOK + `}}, but push nothing: the clone's remote for the repository has a name that isn't plain, so no command here names it. Say what you committed, so a person can push it.` +
@@ -217,10 +218,18 @@ const plainWords = "ASCII letters, digits, and -_./:,+@%= alone, not starting wi
 const plainWordsV2 = "ASCII letters, digits, and -_./:,+@%= alone, not starting with -"
 
 // fixDependencySecurityBodyV2 is the dependency security starter's second text, the first
-// to quote the branch, which said the plain rule as plainWordsV2: the text now differs from
-// it there alone. A copy that still holds it gets the text now (Starter.Earlier).
+// to quote the branch, which said the plain rule as plainWordsV2 and had no fork's case
+// (forkPushesNothing): the text now differs from it there alone. A copy that still holds
+// it gets the text now (Starter.Earlier).
 func fixDependencySecurityBodyV2() string {
-	return strings.Replace(fixDependencySecurityBody, plainWords, plainWordsV2, 1)
+	return strings.Replace(fixDependencySecurityBodyV3(), plainWords, plainWordsV2, 1)
+}
+
+// fixDependencySecurityBodyV3 is the dependency security starter's third text, which had
+// no fork's case (forkPushesNothing). A copy that still holds it gets the text now
+// (Starter.Earlier).
+func fixDependencySecurityBodyV3() string {
+	return beforeForkTrust(fixDependencySecurityBody)
 }
 
 // remoteVar names the clone's remote for the repository in a command, through
@@ -363,7 +372,7 @@ func builtStarters() []Starter {
 		{
 			Key: StarterFixDependencySecurity, Name: "Fix a dependency update's security checks",
 			Nickname: "Fix dep security", AppliesTo: AppliesToPR, Body: fixDependencySecurityBody,
-			Earlier: []string{fixDependencySecurityBodyV1, fixDependencySecurityBodyV2()},
+			Earlier: []string{fixDependencySecurityBodyV1, fixDependencySecurityBodyV2(), fixDependencySecurityBodyV3()},
 		},
 		{
 			Key: StarterRereview, Name: "Re-review a pull request", Nickname: "Re-review",
@@ -379,6 +388,7 @@ func builtStarters() []Starter {
 			// high effort, since a missed breaking change is what it is for.
 			Key: StarterAuditMajorUpdate, Name: "Audit a major dependency update", Nickname: "Audit major update",
 			AppliesTo: AppliesToPR, Body: auditMajorUpdateBody, Effort: "high", PlanMode: new(false), Worktree: new(true),
+			Earlier: []string{beforeForkTrust(auditMajorUpdateBody)},
 		},
 		{
 			// It commits and pushes at the pull request's head, so it works in a worktree of its

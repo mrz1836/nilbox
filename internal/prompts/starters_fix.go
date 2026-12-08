@@ -168,14 +168,14 @@ Leave an issue unticked, changing nothing for it, when it needs a decision only 
 // fixPush is the one push the Fix starter allows. It follows "When the checks pass, or
 // fail only for what you left for the author, " (the first text's "When they pass, ") and
 // ends the sentence. Its rule is pushOnce's, to the pull request's own branch by its full ref and
-// never a force-push, with one more case: an outside contributor's pull request the user
-// lifted the restriction on (.FullAccessOverride) whose branch is in a fork is pushed to
-// that fork, by its name alone, only when its author lets maintainers push there
-// (.MaintainerCanModify), since the clone's remote is not where its branch lives. It pushes
-// nothing for an outside contributor's pull request otherwise, a branch that isn't known yet
-// or isn't a plain name, a fork that isn't known or doesn't take a maintainer's push, or a
-// remote whose name isn't plain. pushOnce stays as it is: the starters that use it are
-// pinned as they shipped.
+// never a force-push, with one more case: a pull request whose branch is in a fork, a
+// member's own or an outside contributor's the user lifted the restriction on
+// (.FullAccessOverride), is pushed to that fork, by its name alone, only when its author
+// lets maintainers push there (.MaintainerCanModify), since the clone's remote is not where
+// its branch lives. It pushes nothing for an outside contributor's pull request otherwise,
+// a branch that isn't known yet or isn't a plain name, a fork that isn't known or doesn't
+// take a maintainer's push, or a remote whose name isn't plain. pushOnce never pushes to a
+// fork (forkPushesNothing).
 const fixPush = `{{if and .OutsideContributor (not .FullAccessOverride)}}push nothing: this pull request comes from a fork or from outside the repository's members and collaborators, so its branch isn't yours to push to. Say what you committed, so a person can decide.` +
 	`{{else if not .Branch}}push nothing: the pull request's head branch isn't known yet. Say what you committed.` +
 	`{{else if not .BranchIsPlain}}push nothing: the pull request's head branch, as GitHub reports it, isn't a plain name (` + plainWords + `), and may hold characters that don't show, so no command here names it. Say what you committed, so a person can push it.` +

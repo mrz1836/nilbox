@@ -306,7 +306,26 @@ func TestAnOutsideContributorsItemNeverGetsAnAgent(t *testing.T) {
 	})
 }
 
-func TestAForksPullRequestCountsAsAnOutsideContributorsItem(t *testing.T) {
+func TestAnOutsideContributorsForkCountsAsTheirItem(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s := sim.New(t)
+		s.World.Add(sim.Item{Number: 1, Watched: true, CrossRepo: true, Author: "stranger", Association: "CONTRIBUTOR", Checks: passing})
+		s.Begin()
+
+		r := s.Save("Fix failing", sim.FixFailing(), autopilotprefs.ModeAuto)
+		s.Enable(r.ID, autopilot.CurrentRun)
+		s.World.Fail(1)
+		s.Refresh()
+		s.Refresh()
+
+		assert.Equal(t, []sim.Row{row(1, autopilot.StateSkipped, "", autopilot.ReasonOutside, failedKey(1))}, s.Ledger(),
+			"before its branch is checked")
+	})
+}
+
+func TestAMembersOwnForkCountsAsTheirItem(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
@@ -320,8 +339,9 @@ func TestAForksPullRequestCountsAsAnOutsideContributorsItem(t *testing.T) {
 		s.Refresh()
 		s.Refresh()
 
-		assert.Equal(t, []sim.Row{row(1, autopilot.StateSkipped, "", autopilot.ReasonOutside, failedKey(1))}, s.Ledger(),
-			"whoever opened it, before its branch is checked")
+		assert.Equal(t, []sim.Row{row(1, autopilot.StateBlocked, autopilot.BlockCrossRepo, "", failedKey(1))}, s.Ledger(),
+			"no longer skipped as an outside contributor's, but a run still can't push to a fork")
+		assert.Empty(t, s.Runner.Started())
 	})
 }
 

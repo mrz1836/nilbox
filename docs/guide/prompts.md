@@ -41,9 +41,9 @@ the threshold its third step sets out (see
 [What blocks the merge](fixing-a-pull-request.md#what-blocks-the-merge)), runs the repository's
 checks, pushes once as Fix dep security does, writes what an out-of-date description should add
 or correct, for Nilbox to add under the author's text, and ends by recommending your review; for a
-fork's pull request it pushes only when you lift the outside contributor restriction for the
-launch and the author lets maintainers push to the fork, and it posts nothing on GitHub itself; it
-starts in a worktree, out of plan mode). Four more are the starters Autopilot's
+fork's pull request it pushes only when the author lets maintainers push to the fork, and, on an
+outside contributor's, when you lift the restriction for the launch; it posts nothing on GitHub
+itself, and starts in a worktree, out of plan mode). Four more are the starters Autopilot's
 [templates](autopilot/templates-and-quick-setup.md) run: **Heal Dependabot PR** (adapt the code to
 what a dependency update broke, never pinning it back or silencing a check, and push as Fix dep
 security does), **Address review** (work through the changes a review asked for, acting only on

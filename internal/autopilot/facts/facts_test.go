@@ -472,8 +472,17 @@ func TestBuildTrust(t *testing.T) {
 		{name: "a trusted bot", mutate: func(*facts.Row) {}, want: facts.StatusKnown, class: "bot"},
 		{name: "a member", mutate: func(r *facts.Row) { r.Association, r.AuthorType = "MEMBER", "" }, want: facts.StatusKnown, class: "member"},
 		{
-			name: "a fork's pull request, whoever opened it", mutate: func(r *facts.Row) { r.CrossRepository, r.AuthorType = true, "" },
+			name: "an outside contributor's fork", mutate: func(r *facts.Row) { r.CrossRepository, r.AuthorType = true, "" },
 			want: facts.StatusKnown, class: "outside",
+		},
+		{
+			name:   "a member's own fork",
+			mutate: func(r *facts.Row) { r.CrossRepository, r.AuthorType, r.Association = true, "User", "MEMBER" },
+			want:   facts.StatusKnown, class: "member",
+		},
+		{
+			name:   "a trusted bot's fork",
+			mutate: func(r *facts.Row) { r.CrossRepository = true }, want: facts.StatusKnown, class: "outside",
 		},
 		{name: "someone who may be a trusted bot", mutate: func(r *facts.Row) { r.AuthorType = "" }, want: facts.StatusUnknown},
 		{
@@ -490,9 +499,9 @@ func TestBuildTrust(t *testing.T) {
 			mutate: func(r *facts.Row) { r.Author, r.Association = "some-app", "" }, want: facts.StatusKnown, class: "outside",
 		},
 		{
-			name:   "a fork's pull request whose association isn't read",
+			name:   "a fork's pull request whose association isn't read, which may be a member's",
 			mutate: func(r *facts.Row) { r.CrossRepository, r.AuthorType, r.Association = true, "User", "" },
-			want:   facts.StatusKnown, class: "outside",
+			want:   facts.StatusUnknown,
 		},
 		{name: "a bot not on the list", mutate: func(r *facts.Row) { r.Author = "some-app" }, want: facts.StatusKnown, class: "outside"},
 	}

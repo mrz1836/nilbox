@@ -15,20 +15,27 @@ An item falls in one of three classes (`Class`):
 
 - **`member`** (`ClassMember`): its author's association with the repository is `OWNER`,
   `MEMBER`, or `COLLABORATOR` (`AssociationOwner`, `AssociationMember`,
-  `AssociationCollaborator`), and a pull request's branch is in the repository itself.
+  `AssociationCollaborator`), a pull request's branch in the repository itself or in the
+  author's own fork.
 - **`bot`** (`ClassBot`): GitHub reports its author as a bot (a GitHub App), the bot is on the
   user's trusted list, and a pull request's branch is in the repository itself.
 - **`outside`** (`ClassOutside`): everyone and everything else: every other association
   (`CONTRIBUTOR`, `FIRST_TIME_CONTRIBUTOR`, `FIRST_TIMER`, `NONE`, `MANNEQUIN`, one GitHub adds
-  later, and none at all), bots not on the list, and every pull request from a fork
+  later, and none at all), bots not on the list, and every other pull request from a fork
   (`TestClassifyPeople`).
 
-`Policy.Classify(author, isPR, crossRepo)` decides as follows. A pull request from a fork
-(`crossRepo`) is `outside` whoever opened it, a trusted bot included. Then the association, trimmed
-and upper-cased, makes a `member`, a bot that is also a collaborator included. Then a bot on the
-list is a `bot`, and anything else is `outside`. `crossRepo` counts only for a pull request; the
-rest of the rule applies to issues as well, since an agent reads an issue's body as it reads a pull
-request's. `Policy.Trusted` is any class but `outside`.
+`Policy.Classify(author, isPR, crossRepo)` decides as follows. The association, trimmed and
+upper-cased, makes a `member`, a bot that is also a collaborator included, whether a pull
+request's branch is in the repository or in a fork (`crossRepo`): a member's own fork is
+trusted as the member is. Any other pull request from a fork is `outside`, a trusted bot's
+included. Then a bot on the list is a `bot`, and anything else is `outside`. `crossRepo` counts
+only for a pull request; the rest of the rule applies to issues as well, since an agent reads an
+issue's body as it reads a pull request's. `Policy.Trusted` is any class but `outside`.
+
+The class says who opened an item, never where its branch is: a member's fork is trusted, but
+its branch still isn't on the clone's remote. So the prompts decide a push from `.IsFork`, and a
+fork's files are checked whoever opened it (the inbox's `fileScope.checks`), and Autopilot holds
+a step that pushes on any fork (`BlockCrossRepo`).
 
 `Author` is who opened an item: `Login`, `Type` (its GraphQL type, `User`, `Bot`, or another
 actor's; `""` before a refresh has read it), and `Association`. `Author.IsBot` reports `Type ==

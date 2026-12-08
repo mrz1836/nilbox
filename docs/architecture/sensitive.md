@@ -115,13 +115,15 @@ matches, all empty for none.
 
 `Checked(scope, class, association, mine)` decides from the item's `trust.Class` (see
 [`internal/trust`](trust.md)). It never checks a pull request the signed-in user opened (`mine`);
-always checks one whose class is `trust.ClassOutside`, which is every pull request from a fork,
-every outside contributor's, and every bot's not on the trusted list; and, under
+always checks one whose class is `trust.ClassOutside`, which is every outside contributor's,
+their forks' included, and every bot's not on the trusted list; and, under
 `ScopeCollaborators` alone, checks a `trust.ClassMember`'s whose association is `COLLABORATOR`
 (trimmed, in any case): people with access to the repository who are not its owner or members of its
 org. Neither scope checks the owner, the org's members, or the trusted bots, so Dependabot's
 `go.mod` updates stay quiet on the cards, and an issue never is: the inbox's `fileScope.checks` asks
-only for pull requests.
+only for pull requests. Before `Checked`, `fileScope.checks` checks every fork's pull request the
+user didn't open, a member's own fork included, which is trusted: its read of the pull request is
+also how a launch learns the fork a fix pushes to, and whether its author lets maintainers push.
 
 `CheckedUnattended(mine)` is the wider scope a start a routine makes, rather than the user's own
 click, is checked under: every pull request the user didn't open, members' and trusted bots'

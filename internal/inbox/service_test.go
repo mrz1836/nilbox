@@ -1001,9 +1001,10 @@ func TestRefreshStoresTrustFields(t *testing.T) {
 
 	assert.Equal(t, map[int]trust.Class{
 		12: trust.ClassOutside, 15: trust.ClassBot, 16: trust.ClassOutside, 17: trust.ClassOutside,
-		8: trust.ClassOutside, 7: trust.ClassMember, 21: trust.ClassMember,
-	}, classes, "Dependabot is a trusted bot by default; a person named like it and an unlisted bot are not")
-	assert.Equal(t, map[int]bool{12: false, 15: true, 16: false, 17: false, 8: false, 7: true, 21: true}, trusted)
+		8: trust.ClassMember, 7: trust.ClassMember, 21: trust.ClassMember,
+	}, classes, "Dependabot is a trusted bot by default; a person named like it and an unlisted bot are not; "+
+		"a member's own fork is trusted, an outside contributor's is not")
+	assert.Equal(t, map[int]bool{12: false, 15: true, 16: false, 17: false, 8: true, 7: true, 21: true}, trusted)
 	assert.Equal(t, map[int]bool{12: false, 15: true, 16: false, 17: true, 8: false, 7: false, 21: false}, bots)
 
 	assert.Equal(t, []int{17, 16, 15, 12, 8}, numbers(snap.ReviewRequested), "newest activity first")
@@ -1558,7 +1559,7 @@ func TestRefreshStoresEachItemsDetails(t *testing.T) {
 				},
 				{
 					Repo: "acme-org/docs-repo", Number: 5, Title: "A stranger's fix", URL: "https://github.com/acme-org/docs-repo/pull/5",
-					IsDraft: true, AuthorLogin: "stranger", AuthorType: "User", AuthorAssociation: "MEMBER", IsCrossRepository: true,
+					IsDraft: true, AuthorLogin: "stranger", AuthorType: "User", AuthorAssociation: "CONTRIBUTOR", IsCrossRepository: true,
 				},
 				{
 					Repo: "acme-org/other-repo", Number: 6, Title: "My fix", URL: "https://github.com/acme-org/other-repo/pull/6",
@@ -1624,7 +1625,7 @@ func TestRefreshStoresEachItemsDetails(t *testing.T) {
 		FetchedAt: "2026-01-10T12:00:00Z",
 	}, itemByNumber(t, snap.Yours, 3).Details,
 		"an issue's planning comes back as it was read, its milestone due on its day, and its closing pull requests "+
-			"with their trust: a fork's is never trusted, unless it is the user's own")
+			"with their trust: an outside contributor's fork is never trusted, unless it is the user's own")
 
 	assert.Nil(t, itemByNumber(t, snap.Yours, 2).Details, "GitHub sent nothing for it")
 }

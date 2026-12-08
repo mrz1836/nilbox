@@ -40,7 +40,13 @@ func TestPromptDataNamesWhereAPullRequestsBranchIs(t *testing.T) {
 	d = fork.promptData(policy, "", "default", "octo-user", nil)
 	assert.True(t, d.IsFork)
 	assert.Empty(t, d.HeadRepo, "a fork's name isn't known from the inbox")
-	assert.True(t, d.OutsideContributor, "every fork's pull request is an outside contributor's")
+	assert.False(t, d.OutsideContributor, "a member's own fork is the member's")
+
+	strangers := fork
+	strangers.AuthorAssociation = "CONTRIBUTOR"
+	d = strangers.promptData(policy, "", "default", "octo-user", nil)
+	assert.True(t, d.IsFork)
+	assert.True(t, d.OutsideContributor, "anyone else's fork is an outside contributor's")
 
 	read := &sensitive.Check{HeadRepo: "Octo-Other/Example-Repo", MaintainerCanModify: true}
 	d = fork.promptData(policy, "", "default", "octo-user", read)

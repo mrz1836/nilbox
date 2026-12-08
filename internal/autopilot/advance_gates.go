@@ -243,9 +243,9 @@ func (p *pass) spend(r *routineRun, a *spec.AgentStep) verdict {
 }
 
 // itemRules checks what the item itself allows: an outside contributor's item, a fork's
-// branch for a run that pushes, and one run on the item at a time. A fork's pull request
-// is an outside contributor's whoever opened it, so it reaches the fork's check only where
-// its org or repository lets agents run on such items.
+// branch for a run that pushes, and one run on the item at a time. An outside contributor's
+// fork reaches the fork's check only where its org or repository lets agents run on such
+// items; a member's own fork, trusted as the member is, reaches it at once.
 func (p *pass) itemRules(m *match, id int64, sr *stepRun, agent bool) verdict {
 	if f, ok := p.facts[id]; ok {
 		allowed, _ := p.outsideAllowed(m)

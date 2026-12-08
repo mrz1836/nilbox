@@ -2069,8 +2069,13 @@ trace:
     need: ""
   - path: conditions.of[0]
     condition: the author is a member
+    result: yes
+    actual: a member
+    need: ""
+  - path: conditions.of[2]
+    condition: the lines changed are under 400
     result: no
-    actual: an outside contributor
+    actual: 550
     need: ""
 
 == template review-members · pr partial · seen
@@ -2085,8 +2090,13 @@ trace:
     need: ""
   - path: conditions.of[0]
     condition: the author is a member
+    result: yes
+    actual: a member
+    need: ""
+  - path: conditions.of[2]
+    condition: the lines changed are under 400
     result: no
-    actual: an outside contributor
+    actual: 550
     need: ""
 
 == template review-members · issue · fresh

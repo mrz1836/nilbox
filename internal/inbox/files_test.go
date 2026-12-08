@@ -93,6 +93,23 @@ func TestRefreshChecksAnOutsideContributorsFiles(t *testing.T) {
 	assert.Empty(t, h.client.fileReads)
 }
 
+func TestRefreshChecksAMembersForkButNotTheirBranch(t *testing.T) {
+	t.Parallel()
+
+	h := filesHarness(t, from(1, "teammate", "MEMBER", true), from(2, "teammate", "MEMBER", false))
+
+	snap := h.refresh(t)
+
+	assert.Equal(t, []string{refKey(1)}, h.client.fileReads,
+		"a member's own fork is checked, as every fork is, which names the fork a fix pushes to; their branch here isn't")
+
+	fork := itemByNumber(t, snap.ReviewRequested, 1)
+	assert.True(t, fork.Trusted, "the fork is trusted as the member is")
+	require.NotNil(t, fork.Files)
+	assert.Equal(t, sensitive.StatusFlagged, fork.Files.Status)
+	assert.Nil(t, itemByNumber(t, snap.ReviewRequested, 2).Files)
+}
+
 func TestRefreshChecksAgainAfterAPush(t *testing.T) {
 	t.Parallel()
 

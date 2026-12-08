@@ -5,14 +5,17 @@
 // An item falls in one of three classes:
 //
 //   - member: its author is the repository's owner, a member of its org, or a
-//     collaborator, and a pull request's branch is in the repository itself;
+//     collaborator, a pull request's branch in the repository itself or in their own fork;
 //   - bot: GitHub reports its author as a bot (a GitHub App), the bot is on the user's
 //     trusted list, and a pull request's branch is in the repository itself;
 //   - outside: everyone and everything else, including bots not on the list, unknown
-//     associations, and every pull request from a fork.
+//     associations, and every other pull request from a fork.
 //
 // A bot is matched by both its type and its login, so a person whose login resembles a
-// bot's never borrows its trust.
+// bot's never borrows its trust. A member's fork is trusted as the member is, since who
+// opened the pull request is what GitHub's association tells; that its branch lives in the
+// fork is a fact about where a push goes, which the prompts read on their own (IsFork),
+// never from the class.
 //
 // The package also keeps the user's auto-merge bots (MergeBots, off and empty until the
 // user fills them in): bots, such as an org's own GitHub App, that approve a pull request
@@ -118,15 +121,16 @@ func NewPolicy(bots []string) Policy {
 }
 
 // Classify returns an item's trust class: ClassMember, ClassBot, or ClassOutside. A pull
-// request from a fork (crossRepo) is always outside.
+// request from a fork (crossRepo) is a member's when its author is one, and outside
+// otherwise, a trusted bot's included.
 func (p Policy) Classify(a Author, isPR, crossRepo bool) Class {
-	if isPR && crossRepo {
-		return ClassOutside
-	}
-
 	switch strings.ToUpper(strings.TrimSpace(a.Association)) {
 	case AssociationOwner, AssociationMember, AssociationCollaborator:
 		return ClassMember
+	}
+
+	if isPR && crossRepo {
+		return ClassOutside
 	}
 
 	if a.IsBot() && p.bots[foldBot(a.Login)] {

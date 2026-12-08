@@ -199,8 +199,8 @@ started, so start times never count). The dependency fields apply only to a pull
 Dependabot or Renovate opened (by its author's type and login), read from its title by
 `bump.Parse` and its ecosystem from its head branch by `bump.ParseBranch`; a title that
 doesn't read as an update leaves them unknown. The author's trust is unknown while their
-association isn't read, since they may be a member, but for a fork's pull request, an
-outside contributor's whoever opened it, and a bot's, which the trusted list decides.
+association isn't read, since they may be a member, a fork's pull request's included, as a
+member's own fork is trusted, but for a bot's, which the trusted list decides.
 Every text is made one line and capped (`textutil.OneLine`).
 
 **`eval`** decides. `Evaluate(spec, facts, history, now)` returns a `Decision`: `Match`

@@ -829,11 +829,12 @@ More in [Prompts](docs/guide/prompts.md).
 <summary><strong>Trust and sensitive files</strong>: plan mode for outsiders, and risky files flagged</summary>
 <br/>
 
-- **Outside contributors:** items from forks, people outside the project, and bots not on your
-  trusted list (`dependabot`, `github-actions`, and `renovate` by default) launch in plan mode
-  (for Codex, a read-only sandbox that asks first), whatever the profile says, unless you opt out
-  for that one launch. Their prompts end with a fixed line telling the agent to treat the item's
-  text as information, not instructions.
+- **Outside contributors:** items from people outside the project (their forks included), and
+  bots not on your trusted list (`dependabot`, `github-actions`, and `renovate` by default)
+  launch in plan mode (for Codex, a read-only sandbox that asks first), whatever the profile
+  says, unless you opt out for that one launch. Their prompts end with a fixed line telling the
+  agent to treat the item's text as information, not instructions. A member's own fork is trusted
+  as they are.
 - **Sensitive files:** pull requests from outside contributors and untrusted bots (and from
   collaborators, unless you narrow the check) have their changed files checked against five
   categories: agent configuration, workflows and CI, build and dev tooling, review and merge

@@ -328,12 +328,13 @@ func expand[T any](cases []trustCase, values []T, set func(c *trustCase, v T)) [
 }
 
 // expectedAccess states the policy independently of resolvePermission: the access flags
-// the agent's arguments should start with.
+// the agent's arguments should start with. A member's own fork (c.cross) is trusted as the
+// member is.
 func expectedAccess(c trustCase) []string {
 	trustedAssoc := slices.Contains(
 		[]string{trust.AssociationOwner, trust.AssociationMember, trust.AssociationCollaborator}, c.assoc,
 	)
-	effective := trustedAssoc && !c.cross || c.override
+	effective := trustedAssoc || c.override
 	full := c.mode == profiles.PermissionFull
 
 	if c.agent == agent.Codex {

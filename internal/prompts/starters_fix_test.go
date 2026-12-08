@@ -180,6 +180,15 @@ func TestFixPRPushesOnlyWhereItMay(t *testing.T) {
 		},
 		{name: "a fork whose author lets maintainers push, the restriction lifted", data: forkPRData(), push: forkPush},
 		{
+			name: "a member's own fork that lets maintainers push",
+			data: fork(func(d *Data) { d.OutsideContributor, d.FullAccessOverride = false, false }), push: forkPush,
+		},
+		{
+			name: "a member's own fork that doesn't let maintainers push",
+			data: fork(func(d *Data) { d.OutsideContributor, d.FullAccessOverride, d.MaintainerCanModify = false, false, false }),
+			says: "push nothing: the branch is in the author's fork, " + sampleFork + ", which doesn't let maintainers push to it",
+		},
+		{
 			name: "a fork, as it stands", data: fork(func(d *Data) { d.FullAccessOverride = false }),
 			says: "push nothing: this pull request comes from a fork or from outside the repository's members",
 		},
