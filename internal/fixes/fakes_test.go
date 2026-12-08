@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/mrz1836/nilbox/internal/clock"
 	"github.com/mrz1836/nilbox/internal/fixlist"
 	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/testutil"
@@ -176,13 +177,29 @@ type rig struct {
 func newRig(t *testing.T) *rig {
 	t.Helper()
 
+	return newRigOn(t, nil)
+}
+
+// newRigAt is newRig with the service's clock stopped at now, for a test whose passes start
+// at a fixed time (at): on the real clock, a pass a newer one closed would leave the recent
+// passes (RecentWindow) once that time is a week behind the day the test runs.
+func newRigAt(t *testing.T, now time.Time) *rig {
+	t.Helper()
+
+	return newRigOn(t, testutil.NewClock(now))
+}
+
+// newRigOn is newRig with the service on clk, the real clock for nil.
+func newRigOn(t *testing.T, clk clock.Clock) *rig {
+	t.Helper()
+
 	r := &rig{
 		store: NewStore(testutil.DB(t)), sessions: newFakeSessions(), pulls: &fakePulls{heads: map[int64]string{}},
 		git:    &fakeGit{heads: map[string]string{}, ancestors: map[[2]string]bool{}, missing: map[string]bool{}},
 		events: &testutil.Events{},
 	}
 
-	r.svc = NewService(Config{Store: r.store, Sessions: r.sessions, Pulls: r.pulls, Git: r.git, Events: r.events})
+	r.svc = NewService(Config{Store: r.store, Sessions: r.sessions, Pulls: r.pulls, Git: r.git, Events: r.events, Clock: clk})
 	r.follower = NewFollower(r.svc)
 
 	return r

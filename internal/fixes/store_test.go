@@ -20,7 +20,7 @@ func at() time.Time {
 func TestRecordStartsAPassAndClosesTheOlderOnItsPullRequest(t *testing.T) {
 	t.Parallel()
 
-	r := newRig(t)
+	r := newRigAt(t, at().Add(3*time.Hour))
 	ctx := t.Context()
 
 	require.NoError(t, Record(ctx, r.svc, started(at())))
@@ -77,7 +77,7 @@ func TestStartedTellsAsItMay(t *testing.T) {
 func TestCanTellOnceTheCommentAndAChecklistAreDue(t *testing.T) {
 	t.Parallel()
 
-	r := newRig(t)
+	r := newRigAt(t, at().Add(3*time.Hour))
 	ctx := t.Context()
 
 	never := started(at())
