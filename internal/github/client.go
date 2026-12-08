@@ -337,7 +337,7 @@ func sendGraphQL[T any](
 
 	var resp graphQLResponse[T]
 	if err = json.Unmarshal(raw, &resp); err != nil {
-		return nil, nil, fmt.Errorf("%w: decode the %s response: %w", ErrMalformedResponse, name, err)
+		return nil, nil, fmt.Errorf("%w: decode the %s response: %w", ErrMalformedResponse, name, endedEarly(raw, err))
 	}
 
 	for _, e := range resp.Errors {
@@ -351,6 +351,24 @@ func sendGraphQL[T any](
 	}
 
 	return &resp, header, nil
+}
+
+// errCutShort is an answer to a query whose JSON ended before it was whole, an empty
+// answer included: GitHub, now and then, gives up on a heavy query part way through its
+// answer, with a 200 rather than a 502.
+var errCutShort = errors.New("the answer ended before it was whole")
+
+// endedEarly is err, raw's failure to decode, marked as errCutShort when raw ended before
+// its JSON did, so a caller can tell a cut-short answer from one that isn't JSON at all: a
+// decoder reads io.EOF from an empty answer and io.ErrUnexpectedEOF from a value cut short.
+func endedEarly(raw []byte, err error) error {
+	var value json.RawMessage
+
+	if read := json.NewDecoder(bytes.NewReader(raw)).Decode(&value); errors.Is(read, io.EOF) || errors.Is(read, io.ErrUnexpectedEOF) {
+		return fmt.Errorf("%w: %w", errCutShort, err)
+	}
+
+	return err
 }
 
 // ErrNotModified is returned for a GET sent with an earlier answer's ETag (withETag) that

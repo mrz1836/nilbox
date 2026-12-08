@@ -310,8 +310,9 @@ func sendHalving[A, T any](ctx context.Context, batch []A, send releaseSend[A, T
 }
 
 // tooSlow reports whether err is a query that took too long to answer: GitHub stops a
-// GraphQL query after about ten seconds and answers 502 (or a gateway's 504), and the HTTP
-// client's own timeout ends a request still waiting for its answer. A request ctx ended
+// GraphQL query after about ten seconds and answers 502 (or a gateway's 504), or now and
+// then a 200 whose answer ends early or is empty (errCutShort), and the HTTP client's own
+// timeout ends a request still waiting for its answer. A request ctx ended
 // is not: the caller gave up, or another batch failed. Nor is a connection that timed
 // out before the query was sent, a dial or a TLS handshake: a smaller query wouldn't
 // connect any sooner, so halving would only wait out the timeout again and again.
@@ -322,6 +323,10 @@ func tooSlow(ctx context.Context, err error) bool {
 
 	if status, ok := errors.AsType[*StatusError](err); ok {
 		return status.StatusCode == http.StatusBadGateway || status.StatusCode == http.StatusGatewayTimeout
+	}
+
+	if errors.Is(err, errCutShort) {
+		return true
 	}
 
 	if op, ok := errors.AsType[*net.OpError](err); ok && op.Op == "dial" {

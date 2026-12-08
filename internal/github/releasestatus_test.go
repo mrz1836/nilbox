@@ -826,6 +826,10 @@ func giveUps() []giveUp {
 		{name: "504", answer: func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusGatewayTimeout)
 		}},
+		{name: "an empty 200", answer: func(http.ResponseWriter, *http.Request) {}},
+		{name: "a 200 cut short", answer: func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"data": {"r0": {"name": "example-repo", "ta`)
+		}},
 		{name: "client timeout", timeout: releaseTimeout, answer: func(_ http.ResponseWriter, r *http.Request) {
 			select {
 			case <-r.Context().Done():
@@ -1144,6 +1148,16 @@ func TestTooSlowHalvesOnlyASlowAnswer(t *testing.T) {
 
 	tls := &url.Error{Op: "Post", URL: "https://example.invalid/graphql", Err: fmt.Errorf("net/http: TLS handshake timeout: %w", timeoutError{})}
 	assert.False(t, tooSlow(ctx, tls))
+
+	for _, raw := range []string{"", "  \n", `{"data": {"r0": {"name": "exa`} {
+		var v any
+		assert.True(t, tooSlow(ctx, endedEarly([]byte(raw), json.Unmarshal([]byte(raw), &v))), "an answer cut short: %q", raw)
+	}
+
+	for _, raw := range []string{"<html>", `{"data": }`} {
+		var v any
+		assert.False(t, tooSlow(ctx, endedEarly([]byte(raw), json.Unmarshal([]byte(raw), &v))), "an answer that isn't JSON: %q", raw)
+	}
 
 	ended, cancel := context.WithCancel(ctx)
 	cancel()

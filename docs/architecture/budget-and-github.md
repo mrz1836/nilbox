@@ -426,8 +426,9 @@ and show `gh auth refresh -s <scope>`.
   refuse an account without admin rights, nulling the repository with it) under a second alias of
   the same repository (`e0: repository(...) { hasVulnerabilityAlertsEnabled }`, no connection), so a
   refusal there leaves the alerts readable and the setting `AlertsSettingUnknown`. At most four
-  queries are in flight, and one GitHub gives up on as too slow is halved (`sendHalving`), as the
-  release queries are. Of each repository it reads `isArchived`, the viewer's access
+  queries are in flight, and one GitHub gives up on as too slow (`tooSlow`: a 502 or 504, a 200 whose
+  answer is empty or ends before its JSON does, or the client's own timeout) is halved
+  (`sendHalving`), as the release queries are. Of each repository it reads `isArchived`, the viewer's access
   (`viewerPermission`, which can be null, so a refusal of it nulls nothing else, and which adds no
   connection: `RepoAlerts.ViewerPermission`, GitHub's word, whenever the repository resolved, its
   alerts refused or not, an error on it alone leaving it unknown and the read whole), the default
