@@ -35,33 +35,44 @@ import { useNowAs } from '../../lib/useNow'
 import {
   focusSession,
   openExternal,
+  securityUnitAlerts,
   type AgentSession,
   type SecurityBatch,
   type SecurityRepoCard,
   type SecuritySeverityCounts,
   type SecurityUnit,
+  type SecurityUnitAlert,
 } from '../../platform'
 import { AgentSlot, optionsClass, partRing } from '../card/AgentSlot'
 import { ActionColumn, cardVerbClass } from '../card/CardActions'
 import { cardRowClass, edgeBar, ToneChip, TriageTag } from '../card/CardParts'
 import { CardStory } from '../card/CardStory'
-import { ErrorText, inkLinkClass } from '../controls'
+import { ErrorText, ghostButtonClass, inkLinkClass } from '../controls'
 import {
+  ArchiveIcon,
   BoxIcon,
   BugIcon,
   ChevronDownIcon,
+  ClockIcon,
   ExternalIcon,
   FolderIcon,
+  LinkIcon,
   LockIcon,
+  MoreIcon,
+  MuteIcon,
   PinIcon,
+  ResetIcon,
+  ShieldAlertIcon,
   SparkIcon,
   TerminalIcon,
 } from '../icons'
-import { MenuButton } from '../Menu'
+import { repoRuleItems } from '../ItemMenu'
+import { MenuButton, type MenuItem } from '../Menu'
 import { RelativeTime } from '../RelativeTime'
-import { hoverClass } from '../TriageControls'
+import { Spinner } from '../Spinner'
+import { hoverClass, snoozeMenu } from '../TriageControls'
 import { severityFills, StateTag } from './parts'
-import { RepoTriage, type SecurityActions } from './SecurityRow'
+import { repoSetAside, RepoTriage, type SecurityActions } from './SecurityRow'
 
 // SeverityBar is a repository card's state column: its alerts by severity, worst first, as
 // a gapped bar whose parts are as long as their counts, and the counts under it.
@@ -491,21 +502,139 @@ const groupIcons: Readonly<Record<SecurityUnit['kind'], ReactNode>> = {
   'secret-scanning': <LockIcon className="size-3 shrink-0" />,
 }
 
+// unitLinkWords say where a fix's name opens on GitHub (ShownUnit.url): its one alert, the
+// worst of its alerts, or, for a fix the clones alone raise, its advisory.
+function unitLinkWords(unit: ShownUnit): string {
+  if (unit.alertCount === 0) {
+    return 'Open its advisory on GitHub'
+  }
+
+  return unit.alertCount === 1
+    ? 'Open its alert on GitHub'
+    : `Open the worst of its ${formatCount(unit.alertCount)} alerts on GitHub`
+}
+
+// alertWhat is what tells one of a fix's alerts apart from the others in the menu of them: a
+// Dependabot alert's advisory, a code scanning alert's place (its file and line), else
+// nothing.
+function alertWhat(alert: SecurityUnitAlert): string {
+  if (alert.ghsa !== '') {
+    return alert.ghsa
+  }
+
+  const at = alert.location
+
+  if (at === null || at.path === '') {
+    return ''
+  }
+
+  return at.startLine > 0 ? `${at.path}:${String(at.startLine)}` : at.path
+}
+
+// UnitAlertsRead is what the menu of a fix's alerts read as it last opened: its alerts, or
+// why it couldn't; null before it first opens.
+type UnitAlertsRead = { ok: true; alerts: SecurityUnitAlert[] } | { ok: false; error: string } | null
+
+// unitAlertItems are the items of the menu of a fix's alerts, from what it read: each alert,
+// worst first as its name opens the first, its severity's dot, its number and what tells it
+// apart (alertWhat), and its severity, each opening its own page on GitHub, its advisory's
+// summary or the tool's words its tooltip; while it first reads, a line that says so; and
+// when it couldn't, why, then the worst alert its name opens.
+function unitAlertItems(read: UnitAlertsRead, url: string): MenuItem[] {
+  if (read === null) {
+    return [{ label: 'Reading its alerts…', icon: <Spinner className={menuIconClass} />, disabled: true }]
+  }
+
+  if (!read.ok) {
+    return [
+      { label: 'Couldn’t read its alerts', title: read.error, disabled: true },
+      {
+        label: 'Open the worst on GitHub',
+        icon: <ExternalIcon className={menuIconClass} />,
+        divided: true,
+        onSelect: () => {
+          openExternal(url)
+        },
+      },
+    ]
+  }
+
+  if (read.alerts.length === 0) {
+    return [{ label: 'None left in this list', title: 'GitHub closed them, or they were set aside', disabled: true }]
+  }
+
+  return read.alerts.map((a) => {
+    const what = alertWhat(a)
+
+    return {
+      label: what === '' ? `#${String(a.number)}` : `#${String(a.number)} · ${what}`,
+      icon: (
+        <span aria-hidden="true" className="grid size-3.5 shrink-0 place-items-center">
+          <span className={`size-2 rounded-full ${severityFills[a.severity]}`} />
+        </span>
+      ),
+      hint: a.severity,
+      title: [a.summary, a.message].find((w) => w !== ''),
+      disabled: a.url === '',
+      onSelect: () => {
+        openExternal(a.url)
+      },
+    }
+  })
+}
+
+// UnitAlerts is the ▾ after the words of a fix of more than one alert, which its line shows
+// while it is lit (the pointer on it, or keyboard focus in it) and while open: the menu of
+// its alerts on GitHub, "6 alerts on GitHub" (unitAlertItems), the deeper way to the one
+// its name doesn't open. They are read as it opens (UnitAlerts: a local read of the list
+// the card is in, since the card only counts them), what it read before showing meanwhile.
+function UnitAlerts({ unit, name, repo, tab }: { unit: ShownUnit; name: string; repo: string; tab: SecurityTab }) {
+  const [read, setRead] = useState<UnitAlertsRead>(null)
+  const count = read?.ok === true && read.alerts.length > 0 ? read.alerts.length : unit.alertCount
+  const many = `${formatCount(count)} alerts`
+
+  return (
+    <MenuButton
+      label={`${name}’s ${many} on GitHub`}
+      menuLabel={`${many} on GitHub`}
+      title={`Open one of its ${many} on GitHub`}
+      heading={`${many} on GitHub`}
+      align="left"
+      onOpen={() => {
+        void attempt(securityUnitAlerts(repo, tab, unit.key)).then((got) => {
+          setRead(got.ok ? { ok: true, alerts: got.data } : { ok: false, error: got.error })
+        })
+      }}
+      items={() => unitAlertItems(read, unit.url)}
+      boxClassName="flex shrink-0"
+      className="inline-flex size-4.5 items-center justify-center rounded-sm text-muted opacity-0 transition-opacity group-focus-within/unit:opacity-100 group-hover/unit:opacity-100 hover:bg-raised hover:text-text focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-raised aria-expanded:text-text aria-expanded:opacity-100"
+    >
+      <ChevronDownIcon className="size-3" />
+    </MenuButton>
+  )
+}
+
 // UnitLine is one fix of an unfolded card, a line: what it changes and what it clears
-// (unitWords), who is fixing it, the agent's reason for one its batch gave back (unitReason),
-// a development dependency's dev tag, its state (StateTag: To do, Fixing, Done in session,
-// PR #88 open), on how many other repositories the same fix is needed (Also in 3, which shows
-// its card by fix), or, for a leaked secret, Fix alone…, which opens its own Fix dialog;
-// and how old its oldest alert is. A fix someone is on reads quieter. In select mode its
-// box leads it (onSelect), off for a fix a batch can't take, saying why.
+// (unitWords), its name opening its alert on GitHub, the worst of them (unitLinkWords), and,
+// for a fix of more than one, the ▾ of each of them (UnitAlerts, read in the list tab from
+// the repository repo); who is fixing it, the agent's reason for one its batch gave back
+// (unitReason), a development dependency's dev tag, its state (StateTag: To do, Fixing, Done
+// in session, PR #88 open), on how many other repositories the same fix is needed (Also in
+// 3, which shows its card by fix), or, for a leaked secret, Fix alone…, which opens its own
+// Fix dialog; and how old its oldest alert is. A fix someone is on reads quieter. In select
+// mode its box leads it (onSelect), off for a fix a batch can't take, saying why.
 function UnitLine({
   unit,
+  repo,
+  tab,
   onAlsoIn,
   onFixAlone,
   checked,
   onSelect,
 }: {
   unit: ShownUnit
+  repo: string
+  tab: SecurityTab
   onAlsoIn: ((key: string) => void) | undefined
   onFixAlone: (() => void) | undefined
   checked: boolean
@@ -528,7 +657,7 @@ function UnitLine({
   return (
     <li
       data-unit={unit.key}
-      className={`-mx-2 grid grid-cols-[minmax(0,1fr)_auto_auto_2.25rem] items-center gap-x-2.5 rounded-md px-2 py-1 text-body hover:bg-raised/60 ${onSelect === undefined ? '' : 'selecting:grid-cols-[1rem_minmax(0,1fr)_auto_auto_2.25rem]'}`}
+      className={`group/unit -mx-2 grid grid-cols-[minmax(0,1fr)_auto_auto_2.25rem] items-center gap-x-2.5 rounded-md px-2 py-1 text-body hover:bg-raised/60 ${onSelect === undefined ? '' : 'selecting:grid-cols-[1rem_minmax(0,1fr)_auto_auto_2.25rem]'}`}
     >
       {onSelect !== undefined && (
         // Its box shows in select mode alone (the list's data-selecting), so entering it
@@ -546,32 +675,52 @@ function UnitLine({
           className="checkbox hidden selecting:block"
         />
       )}
-      <span title={said} className={`min-w-0 truncate ${asks(unit.state) ? '' : 'opacity-75'}`}>
-        <span className={`font-semibold ${unit.kind === 'secret-scanning' ? 'text-danger' : 'text-text'}`}>
-          {words.name}
+      {/* Its words truncate, and its ▾ follows them, outside their clip and their fade, so
+          its menu draws whole and opaque. */}
+      <span className="flex min-w-0 items-center gap-1">
+        <span title={said} className={`min-w-0 truncate ${asks(unit.state) ? '' : 'opacity-75'}`}>
+          {unit.url === '' ? (
+            <span className={`font-semibold ${unit.kind === 'secret-scanning' ? 'text-danger' : 'text-text'}`}>
+              {words.name}
+            </span>
+          ) : (
+            <button
+              type="button"
+              data-unit-link
+              aria-label={`Open ${words.name} on GitHub`}
+              title={`${said}\n${unitLinkWords(unit)}`}
+              onClick={() => {
+                openExternal(unit.url)
+              }}
+              className={`max-w-full cursor-pointer truncate rounded-sm align-bottom font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-accent ${unit.kind === 'secret-scanning' ? 'text-danger' : 'text-text hover:text-accent'}`}
+            >
+              {words.name}
+            </button>
+          )}
+          {words.to !== '' && <span className="text-muted"> {words.to}</span>}
+          {words.detail !== '' && <span className="text-muted"> · {words.detail}</span>}
+          {fixing !== '' && (
+            <span data-fixing className="text-muted">
+              {' '}
+              · {fixing}
+            </span>
+          )}
+          {reason !== '' && (
+            <span data-reason title={`Given back by batch ${unit.releasedBy}`} className="text-muted">
+              {' '}
+              · {reason}
+            </span>
+          )}
+          {unit.scope === 'development' && (
+            <span
+              title="Needed only to develop"
+              className="ml-1.5 rounded-sm border border-border px-1 text-badge font-semibold text-muted"
+            >
+              dev
+            </span>
+          )}
         </span>
-        {words.to !== '' && <span className="text-muted"> {words.to}</span>}
-        {words.detail !== '' && <span className="text-muted"> · {words.detail}</span>}
-        {fixing !== '' && (
-          <span data-fixing className="text-muted">
-            {' '}
-            · {fixing}
-          </span>
-        )}
-        {reason !== '' && (
-          <span data-reason title={`Given back by batch ${unit.releasedBy}`} className="text-muted">
-            {' '}
-            · {reason}
-          </span>
-        )}
-        {unit.scope === 'development' && (
-          <span
-            title="Needed only to develop"
-            className="ml-1.5 rounded-sm border border-border px-1 text-badge font-semibold text-muted"
-          >
-            dev
-          </span>
-        )}
+        {unit.alertCount > 1 && <UnitAlerts unit={unit} name={words.name} repo={repo} tab={tab} />}
       </span>
       <StateTag state={unit.state} label={unitStateLabel(unit)} />
       {onFixAlone !== undefined ? (
@@ -618,6 +767,7 @@ function UnitLine({
 // selected says (onSelect).
 function RepoUnits({
   card,
+  tab,
   all,
   onShowAll,
   onAlsoIn,
@@ -626,6 +776,7 @@ function RepoUnits({
   onSelect,
 }: {
   card: ShownRepoCard
+  tab: SecurityTab
   all: boolean
   onShowAll: () => void
   onAlsoIn: ((key: string) => void) | undefined
@@ -635,9 +786,14 @@ function RepoUnits({
 }) {
   const groups = groupsOf(card.units)
   const hidden = all ? 0 : groups.reduce((n, g) => n + Math.max(0, g.units.length - unitsShown), 0)
+  const repo = `${card.owner}/${card.name}`
 
   return (
-    <div data-units className="relative z-10 col-[3/-1] row-start-2 mt-1.5 flex flex-col">
+    // Over the cards after it while a fix's menu is open, as an inbox card's chips are.
+    <div
+      data-units
+      className="relative z-10 col-[3/-1] row-start-2 mt-1.5 flex flex-col has-[[aria-expanded=true]]:z-30"
+    >
       {groups.map((g) => {
         const heading = groupHeading(g)
         const shown = all ? g.units : g.units.slice(0, unitsShown)
@@ -658,6 +814,8 @@ function RepoUnits({
                 <UnitLine
                   key={u.key}
                   unit={u}
+                  repo={repo}
+                  tab={tab}
                   checked={selected.has(u.key)}
                   onSelect={
                     onSelect === undefined
@@ -702,18 +860,23 @@ function RepoUnits({
 // silently.
 function GivenBack({
   units,
+  repo,
   onAlsoIn,
 }: {
   units: readonly ShownUnit[]
+  repo: string
   onAlsoIn: ((key: string) => void) | undefined
 }) {
   return (
-    <div data-given-back className="relative z-10 col-[3/-1] row-start-2 mt-1.5">
+    <div data-given-back className="relative z-10 col-[3/-1] row-start-2 mt-1.5 has-[[aria-expanded=true]]:z-30">
       <ul aria-label="Given back to do">
         {units.map((u) => (
           <UnitLine
             key={u.key}
             unit={u}
+            repo={repo}
+            // A batch the card follows is in the Open list alone.
+            tab="open"
             onAlsoIn={onAlsoIn}
             onFixAlone={undefined}
             checked={false}
@@ -723,6 +886,107 @@ function GivenBack({
       </ul>
     </div>
   )
+}
+
+// menuIconClass is a menu item's icon, as the inbox card's menu draws it.
+const menuIconClass = 'size-3.5 shrink-0 text-muted'
+
+// repoAlertActions are a repository's card's own actions, gathered under Alert actions as a
+// card by fix's are, each about every alert on it, those GitHub raises there later too
+// (repoSetAside): in the Open list, its pin or mute (the inbox's, repoRuleItems, where the tab
+// can change the rules), then Snooze all (the inbox's lengths) and Dismiss all; in the
+// Snoozed and Dismissed lists, Unsnooze or Restore where its own triage put it there, then
+// its pin or mute.
+function repoAlertActions(card: ShownRepoCard, tab: SecurityTab, actions: SecurityActions): MenuItem[] {
+  const name = `${card.owner}/${card.name}`
+  const set = repoSetAside(card.repoKey, name, card, actions)
+  const rules = actions.rules
+  const repository: MenuItem[] =
+    rules === undefined
+      ? []
+      : [
+          {
+            label: 'Pin or mute repository',
+            icon: <MuteIcon className={menuIconClass} />,
+            items: () => repoRuleItems(name, rules),
+          },
+        ]
+
+  if (tab !== 'open') {
+    const back = set.back
+
+    return [
+      ...(back === null
+        ? []
+        : [
+            {
+              label: back.label,
+              icon: <ResetIcon className={menuIconClass} />,
+              title: back.title,
+              onSelect: back.restore,
+            },
+          ]),
+      ...repository,
+    ]
+  }
+
+  return [
+    ...repository,
+    {
+      label: 'Snooze all',
+      icon: <ClockIcon className={menuIconClass} />,
+      title: `Snooze ${set.every}, now and later`,
+      divided: repository.length > 0,
+      items: () => snoozeMenu(set.snooze),
+    },
+    {
+      label: 'Dismiss all',
+      icon: <ArchiveIcon className={menuIconClass} />,
+      title: set.dismissTitle,
+      onSelect: set.dismiss,
+    },
+  ]
+}
+
+// repoCardMenu is a repository's card's ⋯, a card by fix's menu (cardMenu) for what a
+// repository's card does: open its page on GitHub (RepoCard.url: its one alert, its alerts'
+// list, or its Security page) or copy its link; then its own actions, gathered under Alert
+// actions (repoAlertActions), while it has any.
+function repoCardMenu(card: ShownRepoCard, tab: SecurityTab, actions: SecurityActions): MenuItem[] {
+  const own = repoAlertActions(card, tab, actions)
+
+  return [
+    {
+      label: 'Open on GitHub',
+      icon: <ExternalIcon className={menuIconClass} />,
+      disabled: card.url === '',
+      onSelect: () => {
+        openExternal(card.url)
+      },
+    },
+    {
+      label: 'Copy link',
+      icon: <LinkIcon className={menuIconClass} />,
+      disabled: card.url === '',
+      onSelect: () => {
+        actions.onCopyLink(card.url)
+      },
+    },
+    ...(own.length === 0
+      ? []
+      : [
+          {
+            label: 'Alert actions',
+            icon: <ShieldAlertIcon className={menuIconClass} />,
+            title:
+              tab === 'open'
+                ? 'Snooze or dismiss every alert on it, or pin or mute it. These stay on this Mac.'
+                : 'Bring every alert on it back, or pin or mute it. These stay on this Mac.',
+            divided: true,
+            items: () => own,
+          },
+        ]),
+  ]
 }
 
 export interface RepoCardViewProps {
@@ -753,12 +1017,14 @@ export interface RepoCardViewProps {
 // anatomy and its parts (cardRowClass): the edge in the color of whose move it is (the
 // user's while a fix is to do, an agent's in blue, someone else's while it waits on a pull
 // request or GitHub); the repository's initials where an inbox card shows its author; its
-// name, a button that unfolds its fixes, and the pin of a pinned one; its second line, the
-// story (repoStory: "24 fixes to do") and the byline (repoLine: "112 alerts · worst
-// critical", and its oldest alert's age), its alerts by kind (KindCounts), and chips only
-// when something is unusual (RepoChips); its state column, the severity bar with its
-// counts, under the quiet controls that set the whole repository aside while it is lit
-// (RepoTriage); and its action column, the human's move (PrimaryMove: Show, Open #88, or
+// name, a button that unfolds its fixes (⌘-click opens its page on GitHub, RepoCard.url),
+// the pin of a pinned one, and, while it is lit, the ↗ that opens its page; its second
+// line, the story (repoStory: "24 fixes to do") and the byline (repoLine: "112 alerts ·
+// worst critical", and its oldest alert's age), its alerts by kind (KindCounts), and chips
+// only when something is unusual (RepoChips); its state column, the severity bar with its
+// counts, under the quiet controls while it is lit: in the Open list those that set the
+// whole repository aside (RepoTriage), and in every list its ⋯ (repoCardMenu: Open on
+// GitHub, Copy link, and Alert actions); and its action column, the human's move (PrimaryMove: Show, Open #88, or
 // Unsnooze and Restore) and the agent's (FixSplit: ✦ Fix 23 in one session… and its ▾, or ✦
 // Fix the next 10 in one session… once the last pass merged).
 //
@@ -924,8 +1190,14 @@ export const RepoCardView = memo(function RepoCardView({
               type="button"
               data-card-title
               aria-expanded={open}
-              title={`${name}\n${open ? 'Fold its fixes' : 'Show its fixes'}`}
-              onClick={toggle}
+              title={`${name}\n${open ? 'Fold its fixes' : 'Show its fixes'}${card.url === '' ? '' : '; ⌘-click opens GitHub'}`}
+              onClick={(e) => {
+                if (e.metaKey && card.url !== '') {
+                  openExternal(card.url)
+                } else {
+                  toggle()
+                }
+              }}
               className={`${inkLinkClass} relative z-10 max-w-full min-w-[8ch] cursor-pointer truncate rounded-sm text-left text-sm focus-visible:outline-2 focus-visible:outline-accent`}
             >
               {heading !== card.owner && <span className="font-medium text-muted">{card.owner}/</span>}
@@ -937,6 +1209,20 @@ export const RepoCardView = memo(function RepoCardView({
               <PinIcon className="size-3" />
               <span className="sr-only">Pinned</span>
             </span>
+          )}
+          {card.url !== '' && (
+            // The ↗ a card by fix shows by its title, while the card is lit.
+            <button
+              type="button"
+              aria-label="Open on GitHub"
+              title="Open on GitHub"
+              onClick={() => {
+                openExternal(card.url)
+              }}
+              className="relative z-10 shrink-0 rounded-sm text-muted/70 opacity-0 transition-opacity group-hover:opacity-100 hover:text-accent focus-visible:opacity-100"
+            >
+              <ExternalIcon className="size-3" />
+            </button>
           )}
           {/* The stretched toggle, as an inbox card's: a click on the card's empty space
               unfolds its fixes, as its name does. */}
@@ -991,16 +1277,23 @@ export const RepoCardView = memo(function RepoCardView({
       >
         <SeverityBar counts={card.counts} />
       </div>
-      {/* The whole repository's triage, the inbox card's quiet controls over the state
-          column while the card is lit: every alert on it, those GitHub raises later too. */}
-      {tab === 'open' && (
-        <div
-          data-triage
-          className={`${hoverClass(null)} absolute inset-y-0 right-0 z-20 col-[4/5] row-[1/2] w-max rounded-lg wash-raised p-0.5 @max-xl:col-[3/4]`}
+      {/* The inbox card's quiet controls over the state column while the card is lit: in
+          the Open list the whole repository's triage, every alert on it, those GitHub
+          raises later too; in every list its menu (repoCardMenu). */}
+      <div
+        data-triage
+        className={`${hoverClass(null)} absolute inset-y-0 right-0 z-20 col-[4/5] row-[1/2] w-max rounded-lg wash-raised p-0.5 @max-xl:col-[3/4]`}
+      >
+        {tab === 'open' && <RepoTriage repoKey={card.repoKey} repo={name} tab={tab} aside={card} actions={actions} />}
+        <MenuButton
+          label="More actions"
+          title="More actions"
+          items={() => repoCardMenu(card, tab, actions)}
+          className={`${ghostButtonClass} px-1`}
         >
-          <RepoTriage repoKey={card.repoKey} repo={name} tab={tab} aside={card} actions={actions} />
-        </div>
-      )}
+          <MoreIcon className="size-4" />
+        </MenuButton>
+      </div>
       <ActionColumn
         className="col-[-2/-1] row-start-1"
         primary={
@@ -1021,6 +1314,7 @@ export const RepoCardView = memo(function RepoCardView({
       {open ? (
         <RepoUnits
           card={card}
+          tab={tab}
           all={all}
           onShowAll={() => {
             setAll(true)
@@ -1043,7 +1337,7 @@ export const RepoCardView = memo(function RepoCardView({
           }
         />
       ) : (
-        given.length > 0 && <GivenBack units={given} onAlsoIn={onAlsoIn} />
+        given.length > 0 && <GivenBack units={given} repo={name} onAlsoIn={onAlsoIn} />
       )}
       <ErrorText error={slotError} className="relative z-10 col-[3/-1] mt-1.5" />
     </li>

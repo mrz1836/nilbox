@@ -440,6 +440,31 @@ const (
 	LensFix Lens = "fix"
 )
 
+// Tab is one of the Security tab's lists, as the window names it, where a triage of the
+// user's puts each alert: Open, Snoozed, or Dismissed.
+type Tab string
+
+// The lists, in the order the tab shows them.
+const (
+	TabOpen      Tab = "open"
+	TabSnoozed   Tab = "snoozed"
+	TabDismissed Tab = "dismissed"
+)
+
+// place is the place the list t holds, and whether t is one of the lists.
+func (t Tab) place() (place, bool) {
+	switch t {
+	case TabOpen:
+		return placeOpen, true
+	case TabSnoozed:
+		return placeSnoozed, true
+	case TabDismissed:
+		return placeDismissed, true
+	default:
+		return placeOpen, false
+	}
+}
+
 // RepoEdge is whose move it is on a repository's card (RepoCard.Edge), the color down its
 // left side, as an inbox card's edge says it.
 type RepoEdge string

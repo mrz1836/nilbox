@@ -474,6 +474,17 @@ func TestPullURL(t *testing.T) {
 	assert.Equal(t, "https://github.com/acme-org/example-repo/pull/12", github.PullURL(exampleRepo(), 12))
 }
 
+func TestSecurityURL(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "https://github.com/acme-org/example-repo/security", github.SecurityURL(exampleRepo(), ""),
+		"no list is the repository's Security page")
+	assert.Equal(t, "https://github.com/acme-org/example-repo/security/code-scanning",
+		github.SecurityURL(exampleRepo(), "code-scanning"))
+	assert.Equal(t, "https://github.com/acme-org/example.repo_2/security/dependabot",
+		github.SecurityURL(repo.Name{Owner: "acme-org", Repo: "example.repo_2"}, "dependabot"))
+}
+
 // repositoryAliases finds each repository a Dependabot query asks about, by its alias, and
 // settingAliases each of the aliases asking whether a repository's alerts are on.
 var (

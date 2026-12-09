@@ -754,6 +754,9 @@ export type SecurityTrendDay = secalerts.TrendDay
 // happening about it, worst first, and how many each scope ticks (FixPlan).
 export type SecurityFixPlan = NonNullLists<secalerts.FixPlan>
 export type SecurityFixUnit = NonNullLists<secalerts.Unit>
+// SecurityUnitAlert is one alert a fix clears, with its page on GitHub, as the Fix dialog
+// and the menu of a repository's card's line (UnitAlerts) list it.
+export type SecurityUnitAlert = NonNullLists<secalerts.UnitAlert>
 export type SecurityFixScopes = secalerts.FixScopes
 export type SecurityValidity = secalerts.Validity
 export type SecurityList = secalerts.List
@@ -1201,7 +1204,9 @@ export const {
 // returning the view in it; the page's warnings hidden on this Mac, returning the status;
 // the inbox's pull requests that relate to an alert, for their chip; the trend, how many
 // alerts opened and closed each of the last 30 days, a read of its own, never the view's;
-// and a repository's fix units, for its Fix dialog (RepoFixPlan). None writes to GitHub.
+// a repository's fix units, for its Fix dialog (RepoFixPlan); and one fix's alerts in a list,
+// each with its page, for the menu a repository's card's line opens (UnitAlerts). None writes
+// to GitHub.
 export const {
   Cards: securityCards,
   CardsIfChanged: securityCardsIfChanged,
@@ -1218,6 +1223,7 @@ export const {
   Related: securityRelated,
   Trend: securityTrend,
   RepoFixPlan: repoFixPlan,
+  UnitAlerts: securityUnitAlerts,
 } = narrow(secalerts.Service)
 
 export const { Export: exportBackup, Preview: previewBackup, Import: importBackup } = narrow(backup.Service)

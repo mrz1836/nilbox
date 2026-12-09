@@ -21,6 +21,7 @@ export {
     Scope,
     Severity,
     SortOrder,
+    Tab,
     TargetOf,
     Validity
 } from "./models.js";

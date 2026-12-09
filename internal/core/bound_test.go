@@ -121,6 +121,51 @@ func securityTrends(ctx context.Context, c *Core) ([]any, error) {
 	return []any{off, on}, err
 }
 
+// boundUnitAlerts are the alerts of each fix on seedSecurity's repository's cards, in every
+// list, as the repository lens lists them, and of a fix there is none of: each holding its
+// lists, none null.
+func boundUnitAlerts(ctx context.Context, c *Core) ([][]secalerts.UnitAlert, error) {
+	read, err := c.Security.CardsIn(ctx, secalerts.LensRepo, "")
+	if err != nil {
+		return nil, err
+	}
+
+	name := boundOwner + "/" + boundRepo
+	none, err := c.Security.UnitAlerts(ctx, name, secalerts.TabOpen, "dependabot:npm:left-pad:package.json")
+	out := [][]secalerts.UnitAlert{none}
+
+	for tab, sections := range map[secalerts.Tab][]secalerts.Section{
+		secalerts.TabOpen: read.View.Shown.Open, secalerts.TabSnoozed: read.View.Shown.Snoozed,
+		secalerts.TabDismissed: read.View.Shown.Dismissed,
+	} {
+		for _, key := range boundUnitKeys(sections) {
+			alerts, unitErr := c.Security.UnitAlerts(ctx, name, tab, key)
+			if unitErr != nil {
+				return nil, unitErr
+			}
+
+			out = append(out, alerts)
+		}
+	}
+
+	return out, err
+}
+
+// boundUnitKeys are the keys of the fixes on the repositories' cards of sections.
+func boundUnitKeys(sections []secalerts.Section) []string {
+	var out []string
+
+	for _, s := range sections {
+		for _, card := range s.Repos {
+			for _, u := range card.Units {
+				out = append(out, u.Key)
+			}
+		}
+	}
+
+	return out
+}
+
 // boundCalls are the bound methods whose results hold a list or a map, each by its
 // service's type and its name. A list the window receives is [] and a map {}, never null,
 // so the frontend reads them without a fallback.
@@ -197,6 +242,9 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		},
 		"secalerts.Service.RepoFixPlan": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Security.RepoFixPlan(ctx, boundOwner+"/"+boundRepo)
+		},
+		"secalerts.Service.UnitAlerts": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return boundUnitAlerts(ctx, c)
 		},
 		"secalerts.Service.Snooze": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Security.Snooze(ctx, []secalerts.Target{{Of: secalerts.TargetCard, Key: "code-scanning:CodeQL/go/a"}}, 3)

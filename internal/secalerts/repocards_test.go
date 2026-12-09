@@ -12,6 +12,8 @@ import (
 	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/reporules"
+	"github.com/mrz1836/nilbox/internal/securityprefs"
+	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
 // The repository lens (repocards.go): a card per repository, its fix units grouped under it,
@@ -107,6 +109,8 @@ func TestTheExampleAPIIsOneCardOfTwentyFourFixes(t *testing.T) {
 	assert.True(t, card.Asks)
 	assert.Equal(t, "2026-10-27T09:00:00Z", card.OldestAt, "32 days before the sweep")
 	assert.Equal(t, []SessionContext{}, card.Sessions)
+	assert.Equal(t, "https://github.com/acme-org/example-api/security", card.URL,
+		"alerts of every kind: the repository's Security page")
 
 	assert.Equal(t, []string{
 		"dependabot:go:go.mod", "dependabot:npm:tools/package.json", "dependabot:npm:web/package.json",
@@ -119,10 +123,16 @@ func TestTheExampleAPIIsOneCardOfTwentyFourFixes(t *testing.T) {
 	assert.Equal(t, 6, web.AlertCount)
 	assert.Equal(t, SeverityCounts{High: 2, Medium: 4}, web.Counts)
 	assert.Equal(t, "4.17.21", web.To)
+	assert.Equal(t, "https://github.com/acme-org/example-api/security/dependabot/1", web.URL,
+		"its worst alert's page, the lowest number of its two high ones")
+
+	sql := summaryOf(t, card, "code-scanning:CodeQL:go/sql-injection")
+	assert.Equal(t, "https://github.com/acme-org/example-api/security/code-scanning/101", sql.URL)
 
 	secret := summaryOf(t, card, "secret:201")
 	assert.Equal(t, "secret-scanning:acme-org/example-api#201", secret.Card)
 	assert.False(t, secret.Batchable, "a leaked secret is fixed alone")
+	assert.Equal(t, "https://github.com/acme-org/example-api/security/secret-scanning/201", secret.URL)
 
 	plan := planOf(t, r, exampleAPI())
 	require.Len(t, plan.Units, len(card.Units))
@@ -132,6 +142,7 @@ func TestTheExampleAPIIsOneCardOfTwentyFourFixes(t *testing.T) {
 		assert.Equal(t, u.State, got.State, "%s reads as the Fix dialog reads it", u.Key)
 		assert.Equal(t, u.Ticked, got.Ticked, u.Key)
 		assert.Equal(t, u.Counts, got.Counts, u.Key)
+		assert.Equal(t, u.URL, got.URL, "%s opens the page the Fix dialog's unit does", u.Key)
 	}
 
 	on, open, err := OpenCards(t.Context(), r.svc)
@@ -226,6 +237,158 @@ func TestAUnitSaysOnHowManyOtherRepositoriesItsFixIsNeeded(t *testing.T) {
 	assert.Equal(t, 1, summaryOf(t, other, "dependabot:npm:lodash:web/package.json").AlsoIn)
 	assert.Zero(t, summaryOf(t, api, "code-scanning:CodeQL:go/sql-injection").AlsoIn)
 	assert.Equal(t, "code-scanning:CodeQL/go/sql-injection", summaryOf(t, api, "code-scanning:CodeQL:go/sql-injection").Card)
+}
+
+func TestARepositorysCardOpensItsAlertsOnGitHub(t *testing.T) {
+	t.Parallel()
+
+	gh := alsoInGitHub() // example-api: lodash's two alerts and a rule's one; other-repo: lodash's one
+	r := unitsRig(t, gh, exampleAPI(), otherRepo())
+	r.sweep(t)
+
+	cards := repoCardsIn(inRepoLens(t, r).Shown.Open)
+	assert.Equal(t, "https://github.com/acme-org/other-repo/security/dependabot/1", repoCardOf(t, cards, otherRepo()).URL,
+		"its one alert's page")
+
+	api := repoCardOf(t, cards, exampleAPI())
+	assert.Equal(t, "https://github.com/acme-org/example-api/security", api.URL, "two kinds: the Security page")
+	assert.Empty(t, summaryOf(t, api, "code-scanning:CodeQL:go/sql-injection").URL, "GitHub named no page for the rule's alert")
+
+	gh.change(func(g *unitsGitHub) { g.code = map[string][]github.CodeScanningAlert{} })
+	r.sweep(t)
+
+	api = repoCardOf(t, repoCardsIn(r.cards(t).Shown.Open), exampleAPI())
+	assert.Equal(t, "https://github.com/acme-org/example-api/security/dependabot", api.URL,
+		"Dependabot's alerts alone: their list")
+
+	rr, radius := newRadiusRig(t)
+	_, err := rr.svc.SetLens(t.Context(), LensRepo)
+	require.NoError(t, err)
+
+	quiet := repoCardOf(t, repoCardsIn(rr.cards(t).Shown.Open), radius.quiet)
+	assert.Zero(t, quiet.Alerts)
+	assert.Equal(t, "https://github.com/advisories/"+ghsaRadius, quiet.URL, "the clones alone raise it: the advisory's page")
+}
+
+// unitAlertsOf are the alerts of the unit keyed key on example-api in tab, which must read.
+func unitAlertsOf(t *testing.T, r *rig, tab Tab, key string) []UnitAlert {
+	t.Helper()
+
+	alerts, err := r.svc.UnitAlerts(t.Context(), exampleAPI().String(), tab, key)
+	require.NoError(t, err)
+	require.NotNil(t, alerts)
+
+	return alerts
+}
+
+// alertNumbers are the numbers of alerts, in order.
+func alertNumbers(alerts []UnitAlert) []int {
+	out := make([]int, 0, len(alerts))
+	for _, a := range alerts {
+		out = append(out, a.Number)
+	}
+
+	return out
+}
+
+func TestAUnitsLineListsItsAlertsEachWithItsPage(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	const web = "dependabot:npm:lodash:web/package.json"
+
+	lodash := unitAlertsOf(t, r, TabOpen, web)
+	assert.Equal(t, []int{1, 2, 3, 4, 5, 6}, alertNumbers(lodash), "worst first, then by number")
+	assert.Equal(t, SeverityHigh, lodash[0].Severity)
+	assert.Equal(t, SeverityMedium, lodash[5].Severity)
+	assert.Equal(t, "https://github.com/acme-org/example-api/security/dependabot/4", lodash[3].URL)
+	assert.Equal(t, "GHSA-p001-a003-xxxx", lodash[3].GHSA, "each its own advisory")
+
+	sql := unitAlertsOf(t, r, TabOpen, "code-scanning:CodeQL:go/sql-injection")
+	require.Len(t, sql, 14, "a place each")
+	require.NotNil(t, sql[0].Location)
+	assert.NotEmpty(t, sql[0].Location.Path)
+
+	// Every line's list is the one its summary counts, led by the alert its name opens.
+	card := repoCardOf(t, repoCardsIn(inRepoLens(t, r).Shown.Open), exampleAPI())
+	for _, u := range card.Units {
+		alerts := unitAlertsOf(t, r, TabOpen, u.Key)
+		require.Len(t, alerts, u.AlertCount, u.Key)
+		assert.Equal(t, u.URL, alerts[0].URL, "%s's name opens the first", u.Key)
+	}
+
+	assert.Equal(t, []UnitAlert{}, unitAlertsOf(t, r, TabOpen, "dependabot:npm:left-pad:web/package.json"), "no such unit")
+	assert.Equal(t, []UnitAlert{}, unitAlertsOf(t, r, TabSnoozed, web), "nothing snoozed")
+}
+
+func TestAUnitsAlertsAreTheListsItsTriagePutsThemIn(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	const web = "dependabot:npm:lodash:web/package.json"
+
+	_, err := r.svc.Snooze(t.Context(), []Target{{Of: TargetAlert, Key: "dependabot:acme-org/example-api#3"}}, 3)
+	require.NoError(t, err)
+
+	assert.Equal(t, []int{3}, alertNumbers(unitAlertsOf(t, r, TabSnoozed, web)), "the one snoozed")
+	assert.Equal(t, []int{1, 2, 4, 5, 6}, alertNumbers(unitAlertsOf(t, r, TabOpen, web)), "the rest stay open")
+
+	_, err = r.svc.Dismiss(t.Context(), []Target{{Of: TargetRepo, Key: exampleAPI().Key()}})
+	require.NoError(t, err)
+
+	assert.Equal(t, []int{1, 2, 4, 5, 6}, alertNumbers(unitAlertsOf(t, r, TabDismissed, web)), "dismissed with the repository")
+	assert.Equal(t, []UnitAlert{}, unitAlertsOf(t, r, TabOpen, web))
+}
+
+func TestAUnitsAlertsAreReadOnlyForARepositoryAndAListWhileTheTabIsOn(t *testing.T) {
+	t.Parallel()
+
+	r := unitsRig(t, exampleAPIGitHub(), exampleAPI())
+	r.sweep(t)
+
+	const web = "dependabot:npm:lodash:web/package.json"
+
+	got, err := r.svc.UnitAlerts(t.Context(), "example-api", TabOpen, web)
+	require.ErrorIs(t, err, ErrBadRepository)
+	assert.Equal(t, "That repository isn't on the Security tab.", uierr.Message(err))
+	assert.NotNil(t, got)
+
+	got, err = r.svc.UnitAlerts(t.Context(), exampleAPI().String(), Tab("muted"), web)
+	require.ErrorIs(t, err, ErrBadTab)
+	assert.Equal(t, "That list isn't one of the Security tab's.", uierr.Message(err))
+	assert.NotNil(t, got)
+
+	r.settings.change(func(c *securityprefs.Config) { c.Enabled = false })
+	assert.Equal(t, []UnitAlert{}, unitAlertsOf(t, r, TabOpen, web), "nothing while the tab is off")
+}
+
+func TestARepositorysPageIsItsOneAlertItsKindsListOrItsSecurityPage(t *testing.T) {
+	t.Parallel()
+
+	r := exampleRepo()
+	page := "https://github.com/" + r.String() + "/security"
+	one := func(url string, alerts int) UnitSummary { return UnitSummary{URL: url, AlertCount: alerts} }
+
+	for _, tc := range []struct {
+		name string
+		card RepoCard
+		want string
+	}{
+		{"one alert", RepoCard{Alerts: 1, Kinds: KindCounts{CodeScanning: 1}, Units: []UnitSummary{one("", 0), one("alert", 1)}}, "alert"},
+		{"one alert with no page", RepoCard{Alerts: 1, Kinds: KindCounts{CodeScanning: 1}, Units: []UnitSummary{one("", 1)}}, page + "/code-scanning"},
+		{"one fix the clones alone raise", RepoCard{Units: []UnitSummary{one("advisory", 0)}}, "advisory"},
+		{"two the clones alone raise", RepoCard{Units: []UnitSummary{one("a", 0), one("b", 0)}}, page},
+		{"Dependabot's", RepoCard{Alerts: 3, Kinds: KindCounts{Dependabot: 3}, Units: []UnitSummary{one("a", 3)}}, page + "/dependabot"},
+		{"code scanning's", RepoCard{Alerts: 2, Kinds: KindCounts{CodeScanning: 2}, Units: []UnitSummary{one("a", 2)}}, page + "/code-scanning"},
+		{"secrets", RepoCard{Alerts: 2, Kinds: KindCounts{SecretScanning: 2}, Units: []UnitSummary{one("a", 1), one("b", 1)}}, page + "/secret-scanning"},
+		{"several kinds", RepoCard{Alerts: 2, Kinds: KindCounts{Dependabot: 1, SecretScanning: 1}, Units: []UnitSummary{one("a", 1), one("b", 1)}}, page},
+	} {
+		assert.Equal(t, tc.want, repoCardURL(r, &tc.card), tc.name)
+	}
 }
 
 func TestARepositorysEdgeSaysWhoseMoveItIs(t *testing.T) {

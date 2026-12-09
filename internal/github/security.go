@@ -298,6 +298,18 @@ func DependabotAlertURL(r repo.Name, number int) string {
 		strconv.Itoa(number)
 }
 
+// SecurityURL is repository r's Security page on GitHub, or with a list (dependabot,
+// code-scanning, or secret-scanning, as the page's own path names them), that list of its
+// alerts, its open ones as GitHub shows them first.
+func SecurityURL(r repo.Name, list string) string {
+	out := githubWebURL + "/" + url.PathEscape(r.Owner) + "/" + url.PathEscape(r.Repo) + "/security"
+	if list == "" {
+		return out
+	}
+
+	return out + "/" + url.PathEscape(list)
+}
+
 // PullURL is the page of pull request number of repository r on GitHub, for one an alert's
 // read names that the inbox doesn't hold.
 func PullURL(r repo.Name, number int) string {

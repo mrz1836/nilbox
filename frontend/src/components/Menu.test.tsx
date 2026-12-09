@@ -45,6 +45,29 @@ describe('MenuButton', () => {
     expect(screen.getByRole('menuitem', { name: 'Duplicate' })).toHaveFocus()
   })
 
+  it('says it opens, by a click or an arrow, never as it closes', async () => {
+    const onOpen = vi.fn()
+    render(
+      <MenuButton label="Its alerts" items={items()} onOpen={onOpen}>
+        ▾
+      </MenuButton>,
+    )
+    const button = screen.getByRole('button', { name: 'Its alerts' })
+
+    await userEvent.click(button)
+    expect(onOpen).toHaveBeenCalledOnce()
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+
+    await userEvent.click(button)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(onOpen).toHaveBeenCalledOnce()
+
+    button.focus()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    expect(onOpen).toHaveBeenCalledTimes(2)
+  })
+
   it('hands a header given as a function the way to close the menu', async () => {
     const onOpen = vi.fn()
     render(

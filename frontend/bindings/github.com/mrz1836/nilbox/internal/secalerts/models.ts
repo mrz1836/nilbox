@@ -1046,6 +1046,13 @@ export interface RepoCard {
     "newestAt": string;
 
     /**
+     * URL is its page on GitHub, which its name's ↗ and its menu open (repoCardURL): its one
+     * alert's, while it holds one; the list of its alerts' kind (its Dependabot alerts, say),
+     * while they are all of one; else the repository's Security page.
+     */
+    "url": string;
+
+    /**
      * Sessions are the agent sessions of the fixes launched for its alerts, each in its fix's
      * task worktree, newest first, those that ended lately included (as a row's), never nil.
      */
@@ -1706,6 +1713,24 @@ export interface Status {
 }
 
 /**
+ * Tab is one of the Security tab's lists, as the window names it, where a triage of the
+ * user's puts each alert: Open, Snoozed, or Dismissed.
+ */
+export type Tab = "open" | "snoozed" | "dismissed";
+
+/**
+ * The values of Tab, by the names of their Go constants.
+ */
+export const Tab = {
+    /**
+     * The lists, in the order the tab shows them.
+     */
+    TabOpen: "open",
+    TabSnoozed: "snoozed",
+    TabDismissed: "dismissed",
+} as const;
+
+/**
  * Target is a card, an alert, or a repository to set aside or bring back, by its key as the
  * view gives it (Card.Key, Alert.Key, Row.RepoKey, or Section.Repo).
  */
@@ -1848,6 +1873,13 @@ export interface Unit {
      */
     "alerts": UnitAlert[] | null;
     "clones": UnitClone[] | null;
+
+    /**
+     * URL is its page on GitHub, which its line opens (unitURL): its worst alert's, the
+     * lowest number of the worst, else, for a unit of clone rows alone, the worst advisory's
+     * they raise; "" for neither.
+     */
+    "url": string;
 
     /**
      * Counts are its alerts by severity, and Severity the worst of its alerts' and its
@@ -2013,6 +2045,12 @@ export interface UnitSummary {
     "secretType": string;
     "secretTypeName": string;
     "where": Location | null;
+
+    /**
+     * URL is its page on GitHub (Unit.URL), which its line's name opens: its worst alert's,
+     * the one alert of most, so the line opens the alert itself.
+     */
+    "url": string;
 
     /**
      * AlertCount is how many alerts it clears (Unit.Alerts), Counts those by severity, and

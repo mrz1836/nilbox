@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -9,6 +9,7 @@ import { renderAt } from '../../test/clock'
 import {
   agents,
   agentSession,
+  fixAlert,
   securityBatch,
   securityPull,
   securityRepoCard,
@@ -254,6 +255,262 @@ describe('RepoCardView', () => {
       [{ of: 'repo', key: 'acme-org/example-api' }],
       '2 alerts on acme-org/example-api',
     )
+  })
+
+  it('opens the repository on GitHub from its title’s ↗ and ⌘ on its title, which a plain click leaves to its fixes', async () => {
+    showCard(securityRepoCard({ url: 'https://github.com/acme-org/example-api/security' }))
+
+    const title = within(cardOf()).getByRole('button', { name: 'acme-org/example-api' })
+    expect(title).toHaveAttribute('title', 'acme-org/example-api\nShow its fixes; ⌘-click opens GitHub')
+
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Open on GitHub' }))
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith('https://github.com/acme-org/example-api/security')
+
+    fireEvent.click(title, { metaKey: true })
+    expect(platform.openExternal).toHaveBeenCalledTimes(2)
+    expect(title).toHaveAttribute('aria-expanded', 'false')
+
+    await userEvent.click(title)
+    expect(title).toHaveAttribute('aria-expanded', 'true')
+    expect(platform.openExternal).toHaveBeenCalledTimes(2)
+  })
+
+  it('offers no ↗ for a repository with no page on GitHub, and its title only unfolds it', () => {
+    showCard(securityRepoCard({ url: '' }))
+
+    expect(within(cardOf()).queryByRole('button', { name: 'Open on GitHub' })).not.toBeInTheDocument()
+    const title = within(cardOf()).getByRole('button', { name: 'acme-org/example-api' })
+    expect(title).toHaveAttribute('title', 'acme-org/example-api\nShow its fixes')
+
+    fireEvent.click(title, { metaKey: true })
+    expect(platform.openExternal).not.toHaveBeenCalled()
+    expect(title).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('opens the repository on GitHub or copies its link from its ⋯, and sets it all aside under Alert actions', async () => {
+    const url = 'https://github.com/acme-org/example-api/security/dependabot'
+    const onRepoRule = vi.fn()
+    const act = showCard(
+      securityRepoCard({ url }),
+      actions({
+        repoAlerts: () => 2,
+        rules: { repoRules: { pinned: [], muted: [] }, onRepoRule, onRepoRuleSettings: vi.fn() },
+      }),
+    )
+    const more = within(cardOf()).getByRole('button', { name: 'More actions' })
+    const targets = [{ of: 'repo', key: 'acme-org/example-api' }]
+
+    await userEvent.click(more)
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual([
+      'Open on GitHub',
+      'Copy link',
+      'Alert actions',
+    ])
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Open on GitHub' }))
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(url)
+
+    await userEvent.click(more)
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Copy link' }))
+    expect(act.onCopyLink).toHaveBeenCalledExactlyOnceWith(url)
+
+    await userEvent.click(more)
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Alert actions' }))
+    const own = within(screen.getByRole('menu', { name: 'Alert actions' }))
+    expect(own.getAllByRole('menuitem').map((m) => m.textContent)).toEqual([
+      'Pin or mute repository',
+      'Snooze all',
+      'Dismiss all',
+    ])
+    await userEvent.click(own.getByRole('menuitem', { name: 'Dismiss all' }))
+    expect(act.onDismiss).toHaveBeenCalledExactlyOnceWith(targets, '2 alerts on acme-org/example-api')
+
+    await userEvent.click(more)
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Alert actions' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Snooze all' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^3 days/ }))
+    expect(act.onSnooze).toHaveBeenCalledExactlyOnceWith(targets, '2 alerts on acme-org/example-api', 3)
+
+    await userEvent.click(more)
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Alert actions' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Pin or mute repository' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Pin acme-org/example-api' }))
+    expect(onRepoRule).toHaveBeenCalledExactlyOnceWith('acme-org/example-api', 'pinned')
+  })
+
+  it('brings a repository set aside back from its ⋯, and offers no Alert actions where nothing would act', async () => {
+    const act = showCard(securityRepoCard({ edge: 'none', snoozedUntil: '2026-06-18T09:00:00Z' }), actions(), 'snoozed')
+
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'More actions' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Alert actions' }))
+    const own = within(screen.getByRole('menu', { name: 'Alert actions' }))
+    expect(own.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Unsnooze'])
+    await userEvent.click(own.getByRole('menuitem', { name: 'Unsnooze' }))
+    expect(act.onRestore).toHaveBeenCalledExactlyOnceWith(
+      [{ of: 'repo', key: 'acme-org/example-api' }],
+      'acme-org/example-api',
+      true,
+    )
+
+    document.body.replaceChildren()
+    showCard(securityRepoCard({ edge: 'none', url: '' }), actions(), 'dismissed')
+
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'More actions' }))
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Open on GitHub', 'Copy link'])
+    expect(screen.getByRole('menuitem', { name: 'Open on GitHub' })).toBeDisabled()
+    expect(screen.getByRole('menuitem', { name: 'Copy link' })).toBeDisabled()
+  })
+
+  it('opens each fix’s alert on GitHub from its name, saying which, and leaves a fix with no page as text', async () => {
+    showCard(
+      securityRepoCard({}, [
+        securityUnit({ url: 'https://github.com/acme-org/example-api/security/dependabot/3' }),
+        rule(
+          'go/sql-injection',
+          { high: 1 },
+          { url: 'https://github.com/acme-org/example-api/security/code-scanning/9' },
+        ),
+        securityUnit({
+          key: 'dependabot:go:golang.org/x/net:go.mod',
+          label: 'golang.org/x/net',
+          package: 'golang.org/x/net',
+          alertCount: 0,
+          cloneCount: 1,
+          url: 'https://github.com/advisories/GHSA-r4d1-us00-xnet',
+        }),
+        securityUnit({ key: 'dependabot:npm:qs:web/package.json', label: 'qs', package: 'qs', url: '' }),
+      ]),
+    )
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show' }))
+
+    const lodash = within(cardOf()).getByRole('button', { name: 'Open lodash on GitHub' })
+    expect(lodash).toHaveTextContent(/^lodash$/)
+    expect(lodash.getAttribute('title')).toMatch(/\nOpen the worst of its 2 alerts on GitHub$/)
+    await userEvent.click(lodash)
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://github.com/acme-org/example-api/security/dependabot/3',
+    )
+
+    const sql = within(cardOf()).getByRole('button', { name: 'Open go/sql-injection on GitHub' })
+    expect(sql.getAttribute('title')).toMatch(/\nOpen its alert on GitHub$/)
+    await userEvent.click(sql)
+    expect(platform.openExternal).toHaveBeenLastCalledWith(
+      'https://github.com/acme-org/example-api/security/code-scanning/9',
+    )
+
+    const net = within(cardOf()).getByRole('button', { name: 'Open golang.org/x/net on GitHub' })
+    expect(net.getAttribute('title')).toMatch(/\nOpen its advisory on GitHub$/)
+
+    expect(within(cardOf()).queryByRole('button', { name: 'Open qs on GitHub' })).not.toBeInTheDocument()
+    expect(cardOf().querySelector('[data-unit="dependabot:npm:qs:web/package.json"]')).toHaveTextContent('qs')
+    expect(cardOf().querySelectorAll('[data-unit-link]')).toHaveLength(3)
+  })
+
+  it('lists a fix’s alerts from its ▾ as it opens, each opening its own page, and offers none for a fix of one', async () => {
+    showCard(
+      securityRepoCard({}, [
+        securityUnit(),
+        rule(
+          'go/sql-injection',
+          { high: 1 },
+          { url: 'https://github.com/acme-org/example-api/security/code-scanning/9' },
+        ),
+      ]),
+    )
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show' }))
+
+    expect(within(cardOf()).queryByRole('button', { name: /^go\/sql-injection’s/ })).not.toBeInTheDocument()
+
+    // It shows while its line is lit, and stays while its menu is open.
+    const more = within(cardOf()).getByRole('button', { name: 'lodash’s 2 alerts on GitHub' })
+    expect(more).toHaveAttribute('title', 'Open one of its 2 alerts on GitHub')
+    expect(more).toHaveClass('opacity-0', 'group-hover/unit:opacity-100', 'aria-expanded:opacity-100')
+    expect(more.closest('[data-unit]')).toHaveClass('group/unit')
+    expect(platform.securityUnitAlerts).not.toHaveBeenCalled()
+
+    await userEvent.click(more)
+    expect(platform.securityUnitAlerts).toHaveBeenCalledExactlyOnceWith(
+      'acme-org/example-api',
+      'open',
+      'dependabot:npm:lodash:web/package.json',
+    )
+
+    const menu = within(await screen.findByRole('menu', { name: '2 alerts on GitHub' }))
+    const first = await menu.findByRole('menuitem', { name: /^#1 · GHSA-fixa-0001-0001,\s?high$/ })
+    expect(first).toHaveAttribute('title', 'Prototype pollution')
+    expect(menu.getAllByRole('menuitem').map((m) => m.textContent)).toEqual([
+      '#1 · GHSA-fixa-0001-0001, high',
+      '#2 · GHSA-fixa-0002-0001, high',
+    ])
+    // Over the cards after it while open, as an inbox card's chips are.
+    const units = cardOf().querySelector('[data-units]') as HTMLElement
+    expect(units).toHaveClass('relative', 'z-10', 'has-[[aria-expanded=true]]:z-30')
+    expect(units.matches(':has([aria-expanded="true"])')).toBe(true)
+
+    await userEvent.click(menu.getByRole('menuitem', { name: /^#2 · GHSA-fixa-0002-0001,\s?high$/ }))
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://github.com/acme-org/example-api/security/dependabot/2',
+    )
+  })
+
+  it('names a code scanning alert in a fix’s ▾ by its place, and reads it in the list the card is in', async () => {
+    vi.mocked(platform.securityUnitAlerts).mockResolvedValueOnce([
+      fixAlert(101, 'high', {
+        ghsa: '',
+        summary: '',
+        message: 'Found by go/sql-injection',
+        location: { path: 'internal/store/query.go', startLine: 88, endLine: 88, commit: '' },
+      }),
+      fixAlert(102, 'medium', { ghsa: '', summary: '', location: null }),
+    ])
+    showCard(
+      securityRepoCard({ edge: 'none', snoozedUntil: '2026-06-18T09:00:00Z' }, [
+        rule('go/sql-injection', { high: 1, medium: 1 }),
+      ]),
+      actions(),
+      'snoozed',
+    )
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'acme-org/example-api' }))
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'go/sql-injection’s 2 alerts on GitHub' }))
+
+    expect(platform.securityUnitAlerts).toHaveBeenCalledExactlyOnceWith(
+      'acme-org/example-api',
+      'snoozed',
+      'code-scanning:CodeQL:go/sql-injection',
+    )
+    const place = await screen.findByRole('menuitem', { name: /^#101 · internal\/store\/query\.go:88,\s?high$/ })
+    expect(place).toHaveAttribute('title', 'Found by go/sql-injection')
+    expect(screen.getByRole('menuitem', { name: /^#102,\s?medium$/ })).not.toHaveAttribute('title')
+  })
+
+  it('says why a fix’s ▾ couldn’t read its alerts, offering the worst its name opens, or that none is left', async () => {
+    // fail fails the read, which waits until then, so the menu shows it reading first.
+    let fail!: () => void
+    vi.mocked(platform.securityUnitAlerts).mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = () => {
+          reject(new Error('The database is busy.'))
+        }
+      }),
+    )
+    showCard(
+      securityRepoCard({}, [securityUnit({ url: 'https://github.com/acme-org/example-api/security/dependabot/1' })]),
+    )
+    await userEvent.click(within(cardOf()).getByRole('button', { name: 'Show' }))
+    const more = within(cardOf()).getByRole('button', { name: 'lodash’s 2 alerts on GitHub' })
+
+    await userEvent.click(more)
+    expect(screen.getByRole('menuitem', { name: 'Reading its alerts…' })).toBeDisabled()
+
+    fail()
+    expect(await screen.findByRole('menuitem', { name: 'Couldn’t read its alerts' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Open the worst on GitHub' }))
+    expect(platform.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://github.com/acme-org/example-api/security/dependabot/1',
+    )
+
+    vi.mocked(platform.securityUnitAlerts).mockResolvedValueOnce([])
+    await userEvent.click(more)
+    expect(await screen.findByRole('menuitem', { name: 'None left in this list' })).toBeDisabled()
   })
 
   it('offers no fix until the tab hands one', () => {

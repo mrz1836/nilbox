@@ -160,7 +160,14 @@ the next pass the repository offers ([passes](claims.md#passes)), and `Samples` 
 stands in ([a source standing in](source.md)). While the switch is off the plan is empty; a repository the sweep doesn't read has no unit; a name that is
 no repository's is refused (`ErrBadRepository`).
 
-`RepoFixPlan` is a bound method, which the Fix dialog of a repository reads as it opens. `PlanBatch`
+`RepoFixPlan` is a bound method, which the Fix dialog of a repository reads as it opens.
+`UnitAlerts` is another, which the menu of a repository's card's line reads as it opens: the
+alerts of one unit, by its key, on a repository, in one of the tab's lists (`Tab`: open,
+snoozed, or dismissed), worst first, then by number, each with its page (`UnitAlert`), as the
+view places them (`repoAlertsIn`, which `repoUnits` reads the Open list's with); none for a unit
+no longer in the list or while the switch is off, and a name or a list that isn't one refused
+(`ErrBadRepository`, `ErrBadTab`). The clones' rows raise no alert, so it groups the list's
+alerts alone, keyed as the view keys them. `PlanBatch`
 and `BatchOfAlerts` (a batch of the units holding the alerts a launch names) are functions taking
 the `Service`, as `RecordFix` is: the runtime binds every method of the Service to the window, so
 they stay out of its reach.
@@ -168,8 +175,10 @@ they stay out of its reach.
 `Unit.Summary` is a unit as a repository's card lists it (`UnitSummary`): what it changes, the
 group the card lists it under (`Group`), its counts (`AlertCount`, `CloneCount`, `FileCount`,
 `Places`, `Counts`), its advisories by GHSA and CVE ID (`IDs`, its alerts' and its clone rows',
-which the window's filter finds it by), and its state, never its alerts one by one, their
-summaries, messages, or places; the view adds its card by fix (`Card`), on how many other
+which the window's filter finds it by), its page on GitHub (`URL`, the `Unit`'s, `unitURL`: its
+worst alert's, the lowest number of the worst, else the worst advisory's its clone rows raise),
+which its line's name opens, and its state, never its alerts one by one, their summaries,
+messages, or places, nor any other alert's page; the view adds its card by fix (`Card`), on how many other
 repositories that card holds a unit (`AlsoIn`), whether it has waited a day for GitHub
 (`StillWaiting`), and every pull request open about it (`Pulls`)
 ([repository cards](lenses.md#repository-cards)). The view groups each card's row into units as

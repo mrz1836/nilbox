@@ -71,6 +71,9 @@ export interface MenuButtonProps {
   // boxClassName lays out the box around the button and its menu, as a split control's
   // last part stretches it to the control's height (flex).
   boxClassName?: string
+  // onOpen runs as the menu opens, by a click or an arrow: for a menu whose items are read
+  // as it is asked for, which it shows as they come in (its items being built while open).
+  onOpen?: () => void
 }
 
 // noItems is a closed menu's items.
@@ -341,6 +344,7 @@ export function MenuButton({
   panelClassName = 'min-w-52',
   disabled = false,
   boxClassName = '',
+  onOpen,
 }: MenuButtonProps) {
   const id = useId()
   const menuRef = useRef<HTMLDivElement>(null)
@@ -386,6 +390,7 @@ export function MenuButton({
     }
 
     startAt.current = e.key === 'ArrowUp' ? 'last' : 'first'
+    onOpen?.()
     show()
   }
 
@@ -408,7 +413,13 @@ export function MenuButton({
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         disabled={disabled}
-        onClick={toggle}
+        onClick={() => {
+          if (!open) {
+            onOpen?.()
+          }
+
+          toggle()
+        }}
         onKeyDown={onTriggerKeyDown}
         className={className}
       >

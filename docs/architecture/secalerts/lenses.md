@@ -53,7 +53,10 @@ severity (`Counts`, a leaked secret critical) and by kind (`Kinds`), its fix uni
 session works on (`Fixing`), the numbers of the pull requests open about them (`Pulls`, each
 once, every one open about a unit), whether one counts toward the badge's mark (`Asks`: it
 asks, and is neither low nor only on development dependencies, `marks`, the rule a row and the
-menu bar keep), its oldest and newest alerts' times, the sessions of
+menu bar keep), its oldest and newest alerts' times, its page on GitHub (`URL`, `repoCardURL`:
+its one alert's while it holds one, its one fix's advisory while the clones alone raise it, the
+list of its alerts' kind while they are all of one, `github.SecurityURL`, else the repository's
+Security page), the sessions of
 the fixes launched for its alerts (as a row's), `Batch`, what the batch it follows, the one
 still under way of those that took any of its units on, did of them, as a row's (`RowBatch`:
 done of total, and each unit given back with

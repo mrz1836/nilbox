@@ -87,6 +87,11 @@ type Unit struct {
 	Alerts []UnitAlert `json:"alerts"`
 	Clones []UnitClone `json:"clones"`
 
+	// URL is its page on GitHub, which its line opens (unitURL): its worst alert's, the
+	// lowest number of the worst, else, for a unit of clone rows alone, the worst advisory's
+	// they raise; "" for neither.
+	URL string `json:"url"`
+
 	// Counts are its alerts by severity, and Severity the worst of its alerts' and its
 	// clone rows', which order it.
 	Counts   SeverityCounts `json:"counts"`
@@ -501,7 +506,7 @@ func buildUnit(key, manifest string, alerts []shownAlert, radii []unitRadius) Un
 func buildUnitOf(key, manifest string, alerts []shownAlert, radii []unitRadius, detail bool) Unit {
 	u := Unit{
 		Key: key, Manifests: []string{}, AtLeast: []string{}, Files: []string{}, Alerts: []UnitAlert{},
-		Clones: []UnitClone{}, Severity: radiiSeverity(radii, SeverityLow),
+		Clones: []UnitClone{}, URL: unitURL(alerts, radii), Severity: radiiSeverity(radii, SeverityLow),
 	}
 
 	if detail {
@@ -577,6 +582,59 @@ func newestOf(alerts []shownAlert) shownAlert {
 	}
 
 	return newest
+}
+
+// unitURL is the page on GitHub of the unit of alerts and radii (Unit.URL): its worst
+// alert's, the lowest number of the worst, as its list leads with it; else, for clone rows
+// alone, the worst advisory's they raise, the first A to Z of the worst; "" for neither.
+func unitURL(alerts []shownAlert, radii []unitRadius) string {
+	return cmp.Or(worstAlertURL(alerts), worstAdvisoryURL(radii))
+}
+
+// worstAlertURL is the page of the worst of alerts with one, the lowest number of the worst;
+// "" for none.
+func worstAlertURL(alerts []shownAlert) string {
+	var best *shownAlert
+
+	for i := range alerts {
+		a := &alerts[i]
+		if a.row.url == "" {
+			continue
+		}
+
+		if best == nil || cmp.Or(cmp.Compare(a.row.severity.rank(), best.row.severity.rank()),
+			cmp.Compare(a.row.number, best.row.number)) < 0 {
+			best = a
+		}
+	}
+
+	if best == nil {
+		return ""
+	}
+
+	return best.row.url
+}
+
+// worstAdvisoryURL is the page of the worst advisory radii raise with one, the first A to Z
+// of the worst; "" for none.
+func worstAdvisoryURL(radii []unitRadius) string {
+	var worst *cardRadius
+
+	for _, r := range radii {
+		if r.c.newest.row.fields.AdvisoryURL == "" {
+			continue
+		}
+
+		if worst == nil || cmp.Or(cmp.Compare(r.c.severity.rank(), worst.severity.rank()), cmp.Compare(r.c.group, worst.group)) < 0 {
+			worst = r.c
+		}
+	}
+
+	if worst == nil {
+		return ""
+	}
+
+	return worst.newest.row.fields.AdvisoryURL
 }
 
 // describeUnit sets on u, of alerts (and radii, the clone rows that join a Dependabot

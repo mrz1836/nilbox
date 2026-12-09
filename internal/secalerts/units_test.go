@@ -647,6 +647,62 @@ func TestAUnitsOldestCriticalAlertIsItsOwn(t *testing.T) {
 	assert.Equal(t, units[0].OldestCriticalAt, units[0].Summary().OldestCriticalAt)
 }
 
+func TestAUnitOpensItsWorstAlertOnGitHub(t *testing.T) {
+	t.Parallel()
+
+	units := unitsOf([]shownAlert{
+		depUnitAlert(4, ghsaOne, lodashPkg, webManifest, SeverityMedium),
+		depUnitAlert(9, ghsaTwo, lodashPkg, webManifest, SeverityHigh),
+		depUnitAlert(7, ghsaThree, lodashPkg, webManifest, SeverityHigh),
+	}, nil)
+
+	require.Len(t, units, 1)
+	assert.Equal(t, "https://example.test/dependabot/7", units[0].URL, "the worst, the lowest number of the worst")
+	assert.Equal(t, units[0].Alerts[0].URL, units[0].URL, "the alert its list leads with")
+	assert.Equal(t, units[0].URL, units[0].Summary().URL, "its line opens it")
+
+	nameless := depUnitAlert(2, ghsaTwo, lodashPkg, webManifest, SeverityCritical)
+	nameless.row.url = ""
+	units = unitsOf([]shownAlert{nameless, depUnitAlert(5, ghsaOne, lodashPkg, webManifest, SeverityLow)}, nil)
+	require.Len(t, units, 1)
+	assert.Equal(t, "https://example.test/dependabot/5", units[0].URL, "an alert with no page is passed over")
+
+	nameless = depUnitAlert(2, ghsaOne, lodashPkg, webManifest, SeverityCritical)
+	nameless.row.url = ""
+	units = unitsOf([]shownAlert{nameless}, nil)
+	require.Len(t, units, 1)
+	assert.Empty(t, units[0].URL, "no page to open")
+}
+
+func TestAUnitOfCloneRowsAloneOpensTheirWorstAdvisory(t *testing.T) {
+	t.Parallel()
+
+	// radius is goRadius on the advisory ghsa, of sev, whose page is on GitHub's advisories.
+	radius := func(ghsa string, sev Severity) unitRadius {
+		r := goRadius(false)
+		newest := r.c.newest
+		newest.row.fields.AdvisoryURL = "https://github.com/advisories/" + ghsa
+		r.c = &cardRadius{group: ghsa, key: r.c.key, severity: sev, newest: newest}
+
+		return r
+	}
+
+	units := unitsOf(nil, []unitRadius{
+		radius(ghsaThree, SeverityMedium), radius(ghsaTwo, SeverityHigh), radius(ghsaOne, SeverityHigh),
+	})
+	require.Len(t, units, 1)
+	assert.Empty(t, units[0].Alerts, "GitHub raised none")
+	assert.Equal(t, "https://github.com/advisories/"+ghsaOne, units[0].URL, "the worst advisory, the first A to Z")
+
+	units = unitsOf(nil, []unitRadius{goRadius(false)})
+	require.Len(t, units, 1)
+	assert.Empty(t, units[0].URL, "an advisory with no page")
+
+	units = unitsOf([]shownAlert{goNetAlert(3, netPatchedAt)}, []unitRadius{radius(ghsaOne, SeverityCritical)})
+	require.Len(t, units, 1)
+	assert.Equal(t, "https://example.test/a", units[0].URL, "an alert of GitHub's comes before an advisory the clones raise")
+}
+
 func TestABumpMovesToTheHighestPatchedVersion(t *testing.T) {
 	t.Parallel()
 

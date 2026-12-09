@@ -266,16 +266,46 @@ func batchPlan(ctx context.Context, s *Service, name string) (FixPlan, error) {
 // them (placing), Autopilot read for the pull requests they relate to alone. The caller
 // holds s.swap to read.
 func (s *Service) repoUnits(ctx context.Context, cfg securityprefs.Config, r repo.Name) ([]groupedUnit, placing, error) {
-	src, err := s.readViewSource(ctx, cfg, "")
+	read, err := s.repoAlertsIn(ctx, cfg, r, placeOpen)
 	if err != nil {
 		return nil, placing{}, err
+	}
+
+	p := read.p
+	radii := openRadii(read.all, r.Key(), p)
+
+	related := slices.Clone(read.alerts)
+	for _, rr := range radii {
+		related = append(related, rr.row.alert(rr.c))
+	}
+
+	p.facts.routines = s.readRoutines(ctx, read.src.routines, p.facts.relatedItems(related))
+
+	return groupUnits(read.alerts, radii), p, nil
+}
+
+// repoAlerts are a repository's alerts in one list (alerts), as the view places them: every
+// alert it decoded (all), what it was built from (src), and what placed them (p).
+type repoAlerts struct {
+	alerts, all []shownAlert
+	src         *viewSource
+	p           placing
+}
+
+// repoAlertsIn reads, with cfg the settings as read, what the view is built from, and the
+// alerts of r that the user's triage puts in the place at, with what places them. The caller
+// holds s.swap to read.
+func (s *Service) repoAlertsIn(ctx context.Context, cfg securityprefs.Config, r repo.Name, at place) (repoAlerts, error) {
+	src, err := s.readViewSource(ctx, cfg, "")
+	if err != nil {
+		return repoAlerts{}, err
 	}
 
 	now := s.now()
 
 	parts, err := s.decodeView(src, s.readSessions(ctx), now)
 	if err != nil {
-		return nil, placing{}, err
+		return repoAlerts{}, err
 	}
 
 	p := placing{
@@ -285,26 +315,62 @@ func (s *Service) repoUnits(ctx context.Context, cfg securityprefs.Config, r rep
 	p.radii = p.withoutReposSetAside(parts.radii)
 
 	key := r.Key()
-
-	var alerts []shownAlert
+	out := repoAlerts{all: parts.alerts, src: src, p: p}
 
 	for _, a := range parts.alerts {
-		if a.repoKey() == key && p.placeOf(a) == placeOpen {
-			alerts = append(alerts, a)
+		if a.repoKey() == key && p.placeOf(a) == at {
+			out.alerts = append(out.alerts, a)
 		}
 	}
 
-	radii := openRadii(parts.alerts, key, p)
+	return out, nil
+}
 
-	related := slices.Clone(alerts)
-	for _, rr := range radii {
-		related = append(related, rr.row.alert(rr.c))
+// UnitAlerts lists the alerts of the fix unit keyed key (Unit.Key) on the repository name
+// (owner/name), as the list tab holds them, worst first, then by number, each with its page
+// on GitHub: what a repository's card's line only counts (UnitSummary.AlertCount), for the
+// menu of them its line opens. None for a unit no longer in the list, or while the tab is
+// off. It reads what the sweep stored and asks GitHub nothing.
+func (s *Service) UnitAlerts(ctx context.Context, name string, tab Tab, key string) ([]UnitAlert, error) {
+	r, err := repo.Parse(name)
+	if err != nil {
+		return []UnitAlert{}, uierr.New("That repository isn't on the Security tab.", fmt.Errorf("%w: %w", ErrBadRepository, err))
 	}
 
-	p.facts.routines = s.readRoutines(ctx, src.routines, p.facts.relatedItems(related))
+	at, ok := tab.place()
+	if !ok {
+		return []UnitAlert{}, uierr.New("That list isn't one of the Security tab's.", fmt.Errorf("%w: %q", ErrBadTab, tab))
+	}
 
-	return groupUnits(alerts, radii), p, nil
+	s.swap.RLock()
+	defer s.swap.RUnlock()
+
+	cfg, err := s.settings.Security(ctx)
+	if err != nil {
+		return []UnitAlert{}, fmt.Errorf("read the Security tab's settings: %w", err)
+	}
+
+	if !cfg.Enabled {
+		return []UnitAlert{}, nil
+	}
+
+	read, err := s.repoAlertsIn(ctx, cfg, r, at)
+	if err != nil {
+		return []UnitAlert{}, err
+	}
+
+	// The clones' rows raise no alert, so a unit's alerts, and its key, are its alerts' alone.
+	for _, g := range groupUnits(read.alerts, nil) {
+		if g.unit.Key == key {
+			return g.unit.Alerts, nil
+		}
+	}
+
+	return []UnitAlert{}, nil
 }
+
+// ErrBadTab is returned for a list that is none of the Security tab's (Tab).
+var ErrBadTab = errors.New("not one of the Security tab's lists")
 
 // openRadii are the rows the clones alone raise on the repository keyed key, among p's
 // blast radii, that join their card in the open list (radiusPlace), each card's in the order
@@ -414,6 +480,10 @@ type UnitSummary struct {
 	SecretTypeName string    `json:"secretTypeName"`
 	Where          *Location `json:"where"`
 
+	// URL is its page on GitHub (Unit.URL), which its line's name opens: its worst alert's,
+	// the one alert of most, so the line opens the alert itself.
+	URL string `json:"url"`
+
 	// AlertCount is how many alerts it clears (Unit.Alerts), Counts those by severity, and
 	// CloneCount how many advisories the clones alone raise on it (Unit.Clones), which are
 	// never counted as alerts. OldestAt and OldestCriticalAt are the Unit's.
@@ -463,7 +533,7 @@ func unitSummaryOf(u *Unit, alerts, clones int) UnitSummary {
 		To: u.To, AtLeast: slices.Clone(nonNil(u.AtLeast)), NoFix: u.NoFix, Unpatched: u.Unpatched,
 		Tool: u.Tool, Rule: u.Rule, RuleName: u.RuleName, Places: u.Places, FileCount: len(u.Files),
 		IDs:        []string{},
-		SecretType: u.SecretType, SecretTypeName: u.SecretTypeName, Where: u.Where,
+		SecretType: u.SecretType, SecretTypeName: u.SecretTypeName, Where: u.Where, URL: u.URL,
 		AlertCount: alerts, CloneCount: clones, Counts: u.Counts, Severity: u.Severity,
 		OldestAt: u.OldestAt, OldestCriticalAt: u.OldestCriticalAt, State: u.State, Context: u.Context,
 		Partly: append([]Context{}, u.Partly...),

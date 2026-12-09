@@ -47,6 +47,7 @@ import {
   describeTurn,
   explanation,
   fileCheck,
+  fixAlert,
   fixPass,
   fixPlan,
   galleryTemplate,
@@ -549,6 +550,8 @@ function answers(
     securityTrend: () => Promise.resolve(securityTrend()),
     // A repository's fix plan is example-api's one lodash bump, to do, unless a test says.
     repoFixPlan: () => Promise.resolve(fixPlan()),
+    // A fix's alerts are lodash's two in web/package.json, high, unless a test says.
+    securityUnitAlerts: () => Promise.resolve([fixAlert(1), fixAlert(2)]),
 
     BackupMode: { ModeMerge: 'combine', ModeReplace: 'replace' },
     exportBackup: (path, sections) =>

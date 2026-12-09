@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/repo"
 )
 
@@ -65,6 +66,11 @@ type RepoCard struct {
 	// raise rows on.
 	OldestAt string `json:"oldestAt"`
 	NewestAt string `json:"newestAt"`
+
+	// URL is its page on GitHub, which its name's ↗ and its menu open (repoCardURL): its one
+	// alert's, while it holds one; the list of its alerts' kind (its Dependabot alerts, say),
+	// while they are all of one; else the repository's Security page.
+	URL string `json:"url"`
 
 	// Sessions are the agent sessions of the fixes launched for its alerts, each in its fix's
 	// task worktree, newest first, those that ended lately included (as a row's), never nil.
@@ -571,6 +577,7 @@ func buildRepoCard(key string, units []*placedUnit, at place, also map[string]in
 
 	card.Alerts = card.Counts.Total()
 	card.OldestAt, card.NewestAt = stamp(span.oldest), stamp(span.newest)
+	card.URL = repoCardURL(r, &card)
 	card.Edge = repoEdge(card.Units, at)
 	card.Sessions, card.Batch = repoWork(key, units, p)
 
@@ -745,6 +752,37 @@ func (p placing) clonedRepo(key string) bool {
 	}
 
 	return false
+}
+
+// repoCardURL is the page on GitHub of card, repository r's (RepoCard.URL): its one alert's
+// while it holds one (its unit's, Unit.URL), as its one fix's advisory is while the clones
+// alone raise it; the list of its alerts' kind while they are all of one; else r's Security
+// page, which leads to each list.
+func repoCardURL(r repo.Name, card *RepoCard) string {
+	for i := range card.Units {
+		u := &card.Units[i]
+		if u.URL != "" && ((card.Alerts == 1 && u.AlertCount == 1) || (card.Alerts == 0 && len(card.Units) == 1)) {
+			return u.URL
+		}
+	}
+
+	return github.SecurityURL(r, string(onlyKind(card.Kinds)))
+}
+
+// onlyKind is the one kind alerts counted by k are all of, "" for none or for several.
+func onlyKind(k KindCounts) Kind {
+	switch total := k.Dependabot + k.CodeScanning + k.SecretScanning; {
+	case total == 0:
+		return ""
+	case k.Dependabot == total:
+		return KindDependabot
+	case k.CodeScanning == total:
+		return KindCodeScanning
+	case k.SecretScanning == total:
+		return KindSecretScanning
+	default:
+		return ""
+	}
 }
 
 // repoEdge is whose move it is on a repository's card of units in the place at: none set

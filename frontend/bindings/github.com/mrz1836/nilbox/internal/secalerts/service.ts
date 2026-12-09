@@ -186,3 +186,14 @@ export function Status(): $CancellablePromise<$models.Status> {
 export function Trend(): $CancellablePromise<$models.Trend> {
     return $Call.ByID(1421728391);
 }
+
+/**
+ * UnitAlerts lists the alerts of the fix unit keyed key (Unit.Key) on the repository name
+ * (owner/name), as the list tab holds them, worst first, then by number, each with its page
+ * on GitHub: what a repository's card's line only counts (UnitSummary.AlertCount), for the
+ * menu of them its line opens. None for a unit no longer in the list, or while the tab is
+ * off. It reads what the sweep stored and asks GitHub nothing.
+ */
+export function UnitAlerts(name: string, tab: $models.Tab, key: string): $CancellablePromise<$models.UnitAlert[] | null> {
+    return $Call.ByID(2778936109, name, tab, key);
+}

@@ -313,51 +313,75 @@ export interface RepoTriageProps {
   labelled?: boolean
 }
 
-// RepoTriage sets a whole repository aside, every alert on it, those GitHub raises there
-// later too, or brings it back: in the Open list, Snooze (the inbox's lengths) and Dismiss;
-// in the Snoozed and Dismissed lists, Unsnooze or Restore where the repository's own triage
-// put it there, and nothing elsewhere. Like the rest of the tab's triage it stays on this
-// Mac, and its toast offers Undo.
-export function RepoTriage({ repoKey, repo, tab, aside, actions, labelled = false }: RepoTriageProps) {
+// RepoSetAside is what sets a whole repository aside, or brings it back, as RepoTriage and a
+// repository's card's menu offer it: every alert on it (every), those GitHub raises there
+// later too; its Snooze, the inbox's lengths, and its Dismiss, with Dismiss's tooltip
+// (dismissTitle), each naming in its toast the repository and its alerts counted as the
+// click finds them in Open, which a heading or a drawer drawn before the last read may not
+// show; and, where its own triage put it (aside), Unsnooze or Restore, null elsewhere.
+export interface RepoSetAside {
+  every: string
+  snooze: SnoozeChoice
+  dismissTitle: string
+  dismiss: () => void
+  back: { label: 'Unsnooze' | 'Restore'; title: string; restore: () => void } | null
+}
+
+// repoSetAside is the repository keyed repoKey's RepoSetAside, repo its owner/name as the
+// tab shows it.
+export function repoSetAside(repoKey: string, repo: string, aside: RepoAside, actions: SecurityActions): RepoSetAside {
   const targets: SecurityTarget[] = [{ of: 'repo', key: repoKey }]
   const every = `every alert on ${repo}`
+  const named = () => repoTriageName(repo, actions.repoAlerts?.(repoKey) ?? 0)
+  const snoozed = aside.snoozedUntil !== ''
+
+  return {
+    every,
+    snooze: {
+      snoozeDays: actions.snoozeDays,
+      onSnooze: (days) => {
+        actions.onSnooze(targets, named(), days)
+      },
+      onChangeDefault: actions.onSnoozeSettings,
+    },
+    dismissTitle: `Dismiss ${every}, now and later. GitHub never hears, so they stay open there`,
+    dismiss: () => {
+      actions.onDismiss(targets, named())
+    },
+    back:
+      !snoozed && aside.dismissedAt === ''
+        ? null
+        : {
+            label: snoozed ? 'Unsnooze' : 'Restore',
+            title: snoozed ? `End the snooze of ${every} and put them back in Open now` : `Put ${every} back in Open`,
+            restore: () => {
+              actions.onRestore(targets, repo, snoozed)
+            },
+          },
+  }
+}
+
+// RepoTriage sets a whole repository aside, every alert on it, those GitHub raises there
+// later too, or brings it back (repoSetAside): in the Open list, Snooze (the inbox's
+// lengths) and Dismiss; in the Snoozed and Dismissed lists, Unsnooze or Restore where the
+// repository's own triage put it there, and nothing elsewhere. Like the rest of the tab's
+// triage it stays on this Mac, and its toast offers Undo.
+export function RepoTriage({ repoKey, repo, tab, aside, actions, labelled = false }: RepoTriageProps) {
+  const { every, snooze, dismissTitle: dismissAll, dismiss, back } = repoSetAside(repoKey, repo, aside, actions)
 
   if (tab !== 'open') {
-    const snoozed = aside.snoozedUntil !== ''
-
-    if (!snoozed && aside.dismissedAt === '') {
+    if (back === null) {
       return null
     }
 
-    const label = snoozed ? 'Unsnooze' : 'Restore'
-    const title = snoozed ? `End the snooze of ${every} and put them back in Open now` : `Put ${every} back in Open`
-    const restore = () => {
-      actions.onRestore(targets, repo, snoozed)
-    }
-
     return labelled ? (
-      <button type="button" title={title} onClick={restore} className={quietButtonClass}>
+      <button type="button" title={back.title} onClick={back.restore} className={quietButtonClass}>
         <ResetIcon className="size-3.5" />
-        {label} {repo}
+        {back.label} {repo}
       </button>
     ) : (
-      <BringBackButton label={label} name={`${label} ${every}`} title={title} onClick={restore} />
+      <BringBackButton label={back.label} name={`${back.label} ${every}`} title={back.title} onClick={back.restore} />
     )
-  }
-
-  // named is what the toast names: the repository, and its alerts counted as the click finds
-  // them in Open, which a heading or a drawer drawn before the last read may not show.
-  const named = () => repoTriageName(repo, actions.repoAlerts?.(repoKey) ?? 0)
-  const snooze: SnoozeChoice = {
-    snoozeDays: actions.snoozeDays,
-    onSnooze: (days) => {
-      actions.onSnooze(targets, named(), days)
-    },
-    onChangeDefault: actions.onSnoozeSettings,
-  }
-  const dismissAll = `Dismiss ${every}, now and later. GitHub never hears, so they stay open there`
-  const dismiss = () => {
-    actions.onDismiss(targets, named())
   }
 
   if (labelled) {

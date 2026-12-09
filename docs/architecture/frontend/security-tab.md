@@ -175,13 +175,18 @@ comes. The words are `lib/securityRepo.ts`'s, which only the tab loads.
 
 `RepoCard.tsx`'s `RepoCardView` (a `memo`, as a card by fix is) draws a `RepoCard` on the inbox
 card's grid: the edge Go set; the repository's initials where an inbox card shows its author;
-its name (no owner under its owner's heading in the Org order) and the pin of a pinned one; the
+its name (no owner under its owner's heading in the Org order; ⌘-click opens its page on
+GitHub, `RepoCard.url`), the pin of a pinned one, and the inbox's ↗ after it on hover; the
 story (`repoStory`: "24 fixes to do", "3 fixing", "PR #88 open", "Waiting for GitHub", the triage
 tag when set aside) and the byline (`repoLine`: "112 alerts · worst critical", the oldest
 alert's age), its alerts by kind as two quiet counts, and chips only when unusual (a leaked
 secret, Not cloned); the severity bar, its counts worst first in the brand's severity ramp,
-the counts under it; in Open, the whole repository's triage over it while lit
-(`RepoTriage`); and its moves: Show (Hide), loud while a fix is the user's, Open #88 while it
+the counts under it; over it while lit, in Open the whole repository's triage (`RepoTriage`),
+and in every list its ⋯ (`repoCardMenu`, a card by fix's `cardMenu` for a repository): Open on
+GitHub and Copy link, its page, then Alert actions, each about every alert on it
+(`repoAlertActions`, `SecurityRow`'s `repoSetAside`, which `RepoTriage` shares): in Open, Pin or
+mute repository, Snooze all, and Dismiss all; elsewhere Unsnooze or Restore where its own triage
+set it aside, then Pin or mute repository; and its moves: Show (Hide), loud while a fix is the user's, Open #88 while it
 waits on a pull request, or Unsnooze and Restore where its own triage set it aside; then ✦ Fix N
 in one session… and its ▾ (Critical & high, Dependabot only, and Code scanning only, each
 counted as the repository's Fix dialog ticks, `scopeUnits`, and Choose…), which open that dialog
@@ -190,7 +195,17 @@ counted as the repository's Fix dialog ticks, `scopeUnits`, and Choose…), whic
 Show, or the name, unfolds its fixes (`RepoUnits`) in the groups Go made and ordered
 (`groupsOf`), each under a heading in the prompt library's style (small capitals over a line in
 the border color, a step brighter than the lines' details) that counts its fixes and alerts; a
-group's first three, "and 6 more fixes here", then Show all. A fix's line (`unitWords`): a
+group's first three, "and 6 more fixes here", then Show all. A fix's line (`unitWords`), its
+name a button that opens its page on GitHub (`UnitSummary.url`: its alert, the worst of its
+alerts, or the advisory of one the clones alone raise, `unitLinkWords` saying which), text where
+it has none, and, after its words on a fix of more than one alert, a ▾ that shows while the line
+is lit and opens the menu of its alerts on GitHub ("6 alerts on GitHub", `UnitAlerts`): each its
+severity's dot, its number and what tells it apart (`alertWhat`: a Dependabot alert's advisory, a
+code scanning alert's file and line), and its severity, worst first, each opening its own page.
+They are read as the menu opens (`MenuButton`'s `onOpen`, `securityUnitAlerts`, Go's
+`UnitAlerts`, a local read of the list the card is in), what it read before showing meanwhile,
+"Reading its alerts…" the first time, and why it couldn't, with the worst alert to open, when it
+can't; the list raises itself over the cards after it while the menu is open. A fix's words: a
 package's bump and what it clears ("lodash → 4.17.21 · clears 6 advisories (2 high, 4
 medium)", "No fix released yet", a dev tag), a rule's places, a secret's place and, in Open,
 **Fix alone…**, which opens its own Fix dialog (`onFixSecret`); its state

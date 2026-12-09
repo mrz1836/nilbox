@@ -281,12 +281,15 @@ func TestAUnitSummaryCountsItsAlertsAndListsNone(t *testing.T) {
 		assert.Equal(t, u.Counts, s.Counts)
 		assert.Equal(t, u.Batchable, s.Batchable)
 		assert.NotNil(t, s.AtLeast)
+		assert.Equal(t, u.URL, s.URL, "%s names one page, its worst alert's", u.Key)
+		assert.NotEmpty(t, s.URL, u.Key)
+		sums[i].URL = ""
 	}
 
 	data, err := json.Marshal(sums)
 	require.NoError(t, err)
 	assert.NotContains(t, string(data), `"alerts"`, "no alert one by one")
-	assert.NotContains(t, string(data), "/security/", "nor any alert's page")
+	assert.NotContains(t, string(data), "/security/", "nor any other alert's page")
 	assert.NotContains(t, string(data), "internal/store/query.go", "nor a place of a rule")
 	assert.Equal(t, 14, sums[slices.IndexFunc(sums, func(s UnitSummary) bool {
 		return s.Key == "code-scanning:CodeQL:go/sql-injection"
