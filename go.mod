@@ -7,7 +7,7 @@ require (
 	github.com/magefile/mage v1.17.2
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/stretchr/testify v1.12.1
-	github.com/wailsapp/wails/v3 v3.2.0-nightly.20261123
+	github.com/wailsapp/wails/v3 v3.2.0-nightly.20261205
 	go.uber.org/goleak v1.3.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.51.0
