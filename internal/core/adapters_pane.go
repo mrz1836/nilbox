@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -29,7 +30,8 @@ type paneSettings interface {
 // paneAccess is the app's way to Pane: it opens a launch there (terminal.PaneLauncher),
 // words what goes wrong, and says whether Pane is ready for launches (Autopilot's
 // readiness). It holds one lock per folder (withFolder), which a launch's steps and what
-// tidies a folder's pane after the folder is removed both take, so they never interleave.
+// tidies a folder's pane after the folder is removed both take, so they never interleave;
+// one that finds the folder busy is refused at once, never queued.
 type paneAccess struct {
 	prefs paneSettings
 
@@ -48,15 +50,27 @@ type paneAccess struct {
 	// open is how a launch is opened; nil means a pane.Launcher over the fields above.
 	open func(ctx context.Context, l pane.Launch, o pane.Options) (pane.Result, error)
 
-	mu      sync.Mutex
-	folders map[string]*folderLock
+	// mu guards busy, which names, by resolved folder, what holds that folder's lock now.
+	mu   sync.Mutex
+	busy map[string]string
 }
 
-// folderLock is the lock of one folder, and how many are holding or waiting for it.
-type folderLock struct {
-	slot chan struct{}
-	refs int
+// errFolderBusy is wrapped by folderBusyError.
+var errFolderBusy = errors.New("Pane is still busy in this folder") //nolint:staticcheck // a product name opens the sentence
+
+// folderBusyError is returned when something else holds a folder's lock: a launch still
+// opening there. The app never waits for it (a launch fails at once, naming what holds it),
+// so a second launch can't add a tab beside one whose session isn't recorded yet.
+type folderBusyError struct {
+	// Holder names what holds the lock, as "the launch of example-repo #7 (Claude · Review)".
+	Holder string
 }
+
+// Error names the holder.
+func (e folderBusyError) Error() string { return errFolderBusy.Error() + ": " + e.Holder }
+
+// Unwrap returns errFolderBusy.
+func (folderBusyError) Unwrap() error { return errFolderBusy }
 
 var _ terminal.PaneLauncher = (*paneAccess)(nil)
 
@@ -94,16 +108,17 @@ func (t telemetryOff) Run(ctx context.Context, name string, args ...string) (std
 	return t.inner.Run(ctx, "/usr/bin/env", append(words, args...)...)
 }
 
-// OpenLaunch opens the launch's script in Pane: a new tab of the folder's pane, one at a time
-// per folder. Every error is worded for the window.
+// OpenLaunch opens the launch's script in Pane: a new tab of the folder's pane, one launch at
+// a time per folder, a second refused at once while the first opens. Every error is worded
+// for the window.
 func (a *paneAccess) OpenLaunch(ctx context.Context, l terminal.Launch) (terminal.Opened, error) {
 	set, err := a.prefs.Get(ctx)
 	if err != nil {
 		return terminal.Opened{}, paneWords(err, repoName(l))
 	}
 
-	// One budget for the whole open: the wait for the folder's lock, starting Pane, and every
-	// call. The script's own deadline is longer (terminal.RunOnceDeadline).
+	// One budget for the whole open: starting Pane, and every call. The script's own
+	// deadline is longer (terminal.RunOnceDeadline).
 	ctx, cancel := context.WithTimeout(ctx, terminal.PaneBudget)
 	defer cancel()
 
@@ -118,7 +133,7 @@ func (a *paneAccess) OpenLaunch(ctx context.Context, l terminal.Launch) (termina
 
 	var res pane.Result
 
-	err = a.withFolder(ctx, l.Dir, func() error {
+	err = a.withFolder(l.Dir, launchHolder(l), func() error {
 		var openErr error
 
 		res, openErr = a.opener()(ctx, launch, pane.Options{AddClones: set.PaneAddsClones, Folder: brand.Name})
@@ -160,45 +175,47 @@ func (a *paneAccess) opener() func(ctx context.Context, l pane.Launch, o pane.Op
 	return pane.Launcher{Run: a.run, Env: a.env, Home: a.home, Dirs: a.appDirs(), Log: a.log}.Open
 }
 
-// withFolder runs fn while it holds the lock of dir, resolved, waiting its turn behind any
-// other that holds it, or until ctx ends. It is the innermost lock: fn takes no other lock
-// of the app's (neither `act` nor a clone's) and waits on nothing but Pane.
-func (a *paneAccess) withFolder(ctx context.Context, dir string, fn func() error) error {
+// withFolder runs fn while it holds the lock of dir, resolved, for holder (what takes it, in
+// words). When something else holds it, fn doesn't run: it returns a folderBusyError naming
+// that one, at once. It is the innermost lock: fn takes no other lock of the app's (neither
+// `act` nor a clone's) and waits on nothing but Pane.
+func (a *paneAccess) withFolder(dir, holder string, fn func() error) error {
 	key := paths.Resolved(dir)
 
 	a.mu.Lock()
 
-	if a.folders == nil {
-		a.folders = map[string]*folderLock{}
+	if held, busy := a.busy[key]; busy {
+		a.mu.Unlock()
+
+		return folderBusyError{Holder: held}
 	}
 
-	lock := a.folders[key]
-	if lock == nil {
-		lock = &folderLock{slot: make(chan struct{}, 1)}
-		a.folders[key] = lock
+	if a.busy == nil {
+		a.busy = map[string]string{}
 	}
 
-	lock.refs++
+	a.busy[key] = holder
 	a.mu.Unlock()
 
 	defer func() {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 
-		if lock.refs--; lock.refs == 0 {
-			delete(a.folders, key)
-		}
+		delete(a.busy, key)
 	}()
 
-	select {
-	case lock.slot <- struct{}{}:
-	case <-ctx.Done():
-		return ctx.Err()
+	return fn()
+}
+
+// launchHolder names a launch as what holds its folder's lock: its pane's name and its tab's
+// title, as "the launch of example-repo #7 (Claude · Review)".
+func launchHolder(l terminal.Launch) string {
+	name := cmp.Or(l.Pane, repoName(l))
+	if l.Tab == "" {
+		return "the launch of " + name
 	}
 
-	defer func() { <-lock.slot }()
-
-	return fn()
+	return "the launch of " + name + " (" + l.Tab + ")"
 }
 
 // repoName is the repository's name for the words of a launch: the launch's own, else its
@@ -253,6 +270,10 @@ func paneWords(err error, repo string) error {
 
 // paneSentence is the words for err when it is one of Pane's, or "".
 func paneSentence(err error, repo string) string {
+	if busy, ok := errors.AsType[folderBusyError](err); ok {
+		return fmt.Sprintf("Pane is still opening %s in this folder. Launch again once its tab is open.", busy.Holder)
+	}
+
 	if tooOld, ok := errors.AsType[pane.TooOldError](err); ok {
 		return paneTooOld(tooOld.Have) + " Update Pane, then launch again."
 	}

@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -20,10 +19,12 @@ import (
 	"github.com/mrz1836/nilbox/internal/appdata"
 	"github.com/mrz1836/nilbox/internal/autopilot"
 	"github.com/mrz1836/nilbox/internal/brand"
+	"github.com/mrz1836/nilbox/internal/inbox"
 	"github.com/mrz1836/nilbox/internal/item"
 	"github.com/mrz1836/nilbox/internal/launcher"
 	"github.com/mrz1836/nilbox/internal/launcher/terminal"
 	"github.com/mrz1836/nilbox/internal/pane"
+	"github.com/mrz1836/nilbox/internal/profiles"
 	"github.com/mrz1836/nilbox/internal/sessions"
 	"github.com/mrz1836/nilbox/internal/sessions/observe/claude"
 	"github.com/mrz1836/nilbox/internal/sessions/observe/codex"
@@ -320,80 +321,212 @@ func TestOpenLaunchWordsAnErrorFromPane(t *testing.T) {
 	assert.Contains(t, uierr.Message(err), "Pane isn't installed.")
 }
 
-func TestTwoLaunchesOnOneFolderRunOneAfterTheOther(t *testing.T) {
+func TestTheWholeOpenRunsUnderOneBudget(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		var (
-			running, most atomic.Int32
-			order         []string
-			mu            sync.Mutex
-		)
+		var left time.Duration
 
-		note := func(s string) {
-			mu.Lock()
-			defer mu.Unlock()
-
-			order = append(order, s)
-		}
-
-		release := make(chan struct{})
 		a := &paneAccess{prefs: paneSettingsFake{}, home: "/home/example"}
-		a.open = func(_ context.Context, l pane.Launch, _ pane.Options) (pane.Result, error) {
-			now := running.Add(1)
-			most.Store(max(most.Load(), now))
+		a.open = func(ctx context.Context, _ pane.Launch, _ pane.Options) (pane.Result, error) {
+			d, ok := ctx.Deadline()
+			require.True(t, ok, "the open runs under a deadline")
 
-			note("start " + l.Tab)
-
-			<-release
-
-			note("end " + l.Tab)
-			running.Add(-1)
+			left = time.Until(d)
 
 			return pane.Result{PaneID: panePaneID, PanelID: panePanelID}, nil
 		}
 
-		var wg sync.WaitGroup
-
-		for _, tab := range []string{"first", "second"} {
-			wg.Go(func() {
-				_, err := a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: paneDir, Tab: tab})
-				assert.NoError(t, err)
-			})
-
-			synctest.Wait()
-		}
-
-		assert.Equal(t, int32(1), running.Load(), "the second waits behind the first")
-
-		release <- struct{}{}
-
-		synctest.Wait()
-
-		release <- struct{}{}
-
-		wg.Wait()
-
-		assert.Equal(t, int32(1), most.Load(), "never two at once on one folder")
-		assert.Equal(t, []string{"start first", "end first", "start second", "end second"}, order)
-		assert.Empty(t, a.folders, "an idle folder's lock is let go")
+		_, err := a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: paneDir})
+		require.NoError(t, err)
+		assert.Equal(t, terminal.PaneBudget, left, "starting Pane and every call share the one budget")
 	})
 }
 
-func TestLaunchesOnDifferentFoldersDoNotWaitForEachOther(t *testing.T) {
+// heldOpens is a Pane that holds each launch it is handed until the test releases it, and
+// counts how many it holds at once; entered hears each launch's folder as it arrives.
+type heldOpens struct {
+	release chan struct{}
+	entered chan string
+
+	mu            sync.Mutex
+	running, most int
+	opened        []string
+}
+
+func newHeldOpens() *heldOpens {
+	return &heldOpens{release: make(chan struct{}), entered: make(chan string, 8)}
+}
+
+func (h *heldOpens) open(_ context.Context, l pane.Launch, _ pane.Options) (pane.Result, error) {
+	h.mu.Lock()
+	h.running++
+	h.most = max(h.most, h.running)
+	h.opened = append(h.opened, l.Dir)
+	h.mu.Unlock()
+
+	h.entered <- l.Dir
+
+	<-h.release
+
+	h.mu.Lock()
+	h.running--
+	h.mu.Unlock()
+
+	return pane.Result{PaneID: panePaneID, PanelID: panePanelID}, nil
+}
+
+// counts returns how many launches it was handed, and the most it held at once.
+func (h *heldOpens) counts() (opened, most int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	return len(h.opened), h.most
+}
+
+func TestASecondLaunchOnAFolderStillOpeningIsRefusedAtOnceInWords(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		var running atomic.Int32
+		held := newHeldOpens()
+		a := &paneAccess{prefs: paneSettingsFake{}, home: "/home/example", open: held.open}
 
-		release := make(chan struct{})
-		a := &paneAccess{prefs: paneSettingsFake{}, home: "/home/example"}
-		a.open = func(context.Context, pane.Launch, pane.Options) (pane.Result, error) {
-			running.Add(1)
-			<-release
+		var wg sync.WaitGroup
 
-			return pane.Result{}, nil
+		wg.Go(func() {
+			_, err := a.OpenLaunch(t.Context(), terminal.Launch{
+				Script: paneScript, Dir: paneDir, Pane: "example-repo #7", Tab: "Claude · Review",
+			})
+			assert.NoError(t, err)
+		})
+
+		synctest.Wait()
+
+		_, err := a.OpenLaunch(t.Context(), terminal.Launch{
+			Script: paneScript, Dir: paneDir, Pane: "example-repo #7", Tab: "Codex · Fix",
+		})
+		require.ErrorIs(t, err, errFolderBusy, "refused while the first still opens, without waiting")
+		assert.Equal(t, "Pane is still opening the launch of example-repo #7 (Claude · Review) in this folder. "+
+			"Launch again once its tab is open.", uierr.Message(err), "it names the launch still opening")
+
+		opened, _ := held.counts()
+		assert.Equal(t, 1, opened, "the second never reached Pane")
+
+		close(held.release)
+		wg.Wait()
+
+		_, err = a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: paneDir})
+		require.NoError(t, err, "once the first has opened, the folder takes another")
+		assert.Empty(t, a.busy, "an idle folder holds no lock")
+	})
+}
+
+// paneHost is Pane's driver as the launcher sees it: a host that hands each launch to core's
+// way to Pane, as the terminal package's own driver does on macOS.
+type paneHost struct{ panes *paneAccess }
+
+func (paneHost) ID() terminal.ID                    { return terminal.Pane }
+func (paneHost) Open(context.Context, string) error { return terminal.ErrHostNeedsLaunch }
+func (paneHost) Unset() []string                    { return []string{"GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} }
+func (paneHost) Command(script string) string       { return terminal.PaneCommand(script) }
+func (h paneHost) OpenLaunch(ctx context.Context, l terminal.Launch) (terminal.Opened, error) {
+	return h.panes.OpenLaunch(ctx, l)
+}
+
+// TestASecondLaunchWhileTheFirstOpensInPaneIsRefusedAtOnce launches an item twice through
+// the real launcher while Pane is still opening the first: the first isn't in the ledger
+// yet (it is recorded once Pane has opened it), so no hold on a running session can stop
+// the second, and the folder's lock refuses it at once in words, rather than queueing it to
+// add a second agent's tab beside the first.
+func TestASecondLaunchWhileTheFirstOpensInPaneIsRefusedAtOnce(t *testing.T) {
+	t.Parallel()
+
+	r := newRoutineRig(t)
+	held := newHeldOpens()
+	recorded := sessions.NewStore(r.db)
+
+	launch := launcher.NewService(launcher.Config{
+		Items:    launchItems{Store: inbox.NewStore(r.db, nil)},
+		Settings: settingsView[launcher.LaunchSettings]{settings: r.settings, part: launchSettings},
+		Profiles: profiles.NewStore(r.db, nil), Prompts: r.prompts, Defaults: r.defaults, Git: originGit(),
+		Finder:   r.deps.finder,
+		Registry: terminal.NewRegistry(paneHost{panes: &paneAccess{prefs: r.settings, open: held.open}}),
+		Paths:    appdata.NewPaths(filepath.Join(t.TempDir(), "data")), Home: r.home, Worktrees: r.maker,
+		Trust: trusters(r.home, nil), RunFolders: r.busy,
+		Ledger: sessionLedger{ledger: sessions.NewLedger(sessions.Config{Store: recorded})},
+	})
+
+	_, err := r.settings.SetTerminal(t.Context(), terminal.Pane)
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+
+	wg.Go(func() {
+		_, firstErr := launch.Launch(t.Context(), launcher.LaunchRequest{ItemID: r.pr})
+		assert.NoError(t, firstErr)
+	})
+
+	<-held.entered
+
+	live, err := recorded.Live(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, live, "the first launch is recorded only once Pane has opened it")
+
+	_, err = launch.Launch(t.Context(), launcher.LaunchRequest{ItemID: r.pr})
+	require.ErrorIs(t, err, errFolderBusy, "refused at once, not held behind the first or queued")
+	assert.Regexp(t, `^Pane is still opening the launch of example-repo( #7)? \(Claude · .+\) in this folder\. `+
+		`Launch again once its tab is open\.$`, uierr.Message(err), "it names the item and the agent still opening")
+
+	close(held.release)
+	wg.Wait()
+
+	opened, _ := held.counts()
+	assert.Equal(t, 1, opened, "only the first reached Pane")
+
+	live, err = recorded.Live(t.Context())
+	require.NoError(t, err)
+	assert.Len(t, live, 1, "only the first is followed")
+}
+
+func TestTwoSpellingsOfOneFolderShareItsLock(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		target := t.TempDir()
+		link := filepath.Join(t.TempDir(), "link")
+		require.NoError(t, os.Symlink(target, link))
+
+		held := newHeldOpens()
+		a := &paneAccess{prefs: paneSettingsFake{}, home: "/home/example", open: held.open}
+
+		var wg sync.WaitGroup
+
+		wg.Go(func() {
+			_, err := a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: target, Pane: "example-repo #7"})
+			assert.NoError(t, err)
+		})
+
+		synctest.Wait()
+
+		for _, dir := range []string{link + string(filepath.Separator), target + string(filepath.Separator) + "."} {
+			_, err := a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: dir})
+			require.ErrorIs(t, err, errFolderBusy, "%s is the same folder", dir)
 		}
+
+		close(held.release)
+		wg.Wait()
+
+		opened, _ := held.counts()
+		assert.Equal(t, 1, opened)
+	})
+}
+
+func TestLaunchesOnDifferentFoldersOpenTogether(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		held := newHeldOpens()
+		a := &paneAccess{prefs: paneSettingsFake{}, home: "/home/example", open: held.open}
 
 		var wg sync.WaitGroup
 
@@ -405,91 +538,48 @@ func TestLaunchesOnDifferentFoldersDoNotWaitForEachOther(t *testing.T) {
 		}
 
 		synctest.Wait()
-		assert.Equal(t, int32(2), running.Load())
-		close(release)
+
+		_, most := held.counts()
+		assert.Equal(t, 2, most, "neither waits for the other")
+
+		close(held.release)
 		wg.Wait()
 	})
 }
 
-func TestALaunchAndATidyUpOfOneFolderNeverInterleave(t *testing.T) {
+func TestATidyUpOfAFolderStillOpeningALaunchIsRefusedAtOnce(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		release := make(chan struct{})
-		a := &paneAccess{prefs: paneSettingsFake{}, home: "/home/example"}
-		a.open = func(context.Context, pane.Launch, pane.Options) (pane.Result, error) {
-			<-release
-
-			return pane.Result{}, nil
-		}
-
-		var (
-			wg      sync.WaitGroup
-			tidied  atomic.Bool
-			elapsed atomic.Bool
-		)
-
-		var launchErr error
-
-		wg.Go(func() {
-			_, launchErr = a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: paneDir})
-
-			elapsed.Store(true)
-		})
-
-		synctest.Wait()
-
-		wg.Go(func() {
-			assert.NoError(t, a.withFolder(t.Context(), paneDir, func() error {
-				assert.True(t, elapsed.Load(), "the launch has finished before the tidy-up starts")
-				tidied.Store(true)
-
-				return nil
-			}))
-		})
-
-		synctest.Wait()
-		assert.False(t, tidied.Load(), "the tidy-up waits for the launch's Pane calls")
-
-		close(release)
-		wg.Wait()
-		require.NoError(t, launchErr)
-		assert.True(t, tidied.Load())
-	})
-}
-
-func TestAWaitingLaunchStopsWhenItsContextEnds(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		hold := make(chan struct{})
-		a := &paneAccess{prefs: paneSettingsFake{}, home: "/home/example"}
+		held := newHeldOpens()
+		a := &paneAccess{prefs: paneSettingsFake{}, home: "/home/example", open: held.open}
 
 		var wg sync.WaitGroup
 
 		wg.Go(func() {
-			assert.NoError(t, a.withFolder(t.Context(), paneDir, func() error {
-				<-hold
-
-				return nil
-			}))
+			_, err := a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: paneDir, Pane: "example-repo #7"})
+			assert.NoError(t, err)
 		})
 
 		synctest.Wait()
 
-		ctx, cancel := context.WithCancel(t.Context())
+		tidied := false
+		err := a.withFolder(paneDir, "the tidy-up of example-repo #7", func() error {
+			tidied = true
 
-		wg.Go(func() {
-			assert.ErrorIs(t, a.withFolder(ctx, paneDir, func() error { return nil }), context.Canceled)
+			return nil
 		})
 
-		synctest.Wait()
-		cancel()
+		var busy folderBusyError
 
-		synctest.Wait()
-		close(hold)
+		require.ErrorAs(t, err, &busy)
+		assert.Equal(t, "the launch of example-repo #7", busy.Holder)
+		assert.False(t, tidied, "the tidy-up never runs beside the launch's Pane calls")
+
+		close(held.release)
 		wg.Wait()
-		assert.Empty(t, a.folders)
+
+		require.NoError(t, a.withFolder(paneDir, "the tidy-up of example-repo #7", func() error { return nil }))
 	})
 }
 

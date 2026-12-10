@@ -23,7 +23,10 @@ Every `internal/*` package is plain Go, built and tested on Linux without CGO.
 `paneAccess` (`adapters_pane.go`) is the registry's Pane host's launcher (`terminal.PaneLauncher`): it
 reads `Add clones to Pane` for each launch, runs `pane.Launcher.Open` under a lock per folder
 (`withFolder`, keyed by the resolved folder, innermost: it takes no other lock and waits on nothing but
-Pane, so a launch and P7's tidy-up of one folder never interleave), builds the tab's ref and the
+Pane, so a launch and P7's tidy-up of one folder never interleave). The lock is never waited for: a
+second launch on a folder still opening one fails at once with `folderBusyError`, worded "Pane is still
+opening the launch of example-repo #7 (Claude · Review) in this folder…", since the first is recorded,
+and so held against, only once Pane has opened it; the tidy-up skips a busy folder. It builds the tab's ref and the
 notices (the clone added; a tab Pane didn't confirm), and words every Pane error (`paneWords`). It also
 answers Autopilot's terminal readiness for Pane (`problem`: too old, a login shell outside the list,
 Pane's `AGENTS.md` switch).

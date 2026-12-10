@@ -14,10 +14,10 @@ import (
 // appPane names Pane in error messages and sentences.
 const appPane = "Pane"
 
-// PaneBudget is the whole time a launch may spend opening in Pane: waiting its turn behind
-// another launch of the folder, starting Pane, and every call to it. Core gives the open one
-// context with this deadline, and RunOnceDeadline is longer than it by a margin, so a launch
-// reported as opened is always a script that can still start.
+// PaneBudget is the whole time a launch may spend opening in Pane: starting Pane, and every
+// call to it (a launch never waits behind another of its folder: core refuses it at once).
+// Core gives the open one context with this deadline, and RunOnceDeadline is longer than it
+// by a margin, so a launch reported as opened is always a script that can still start.
 const PaneBudget = 90 * time.Second
 
 // ErrHostNeedsLaunch is returned by a host's Open: a host can't run a bare script, it needs

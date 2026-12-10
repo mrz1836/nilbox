@@ -5,10 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
-	"testing/synctest"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,132 +18,6 @@ import (
 	"github.com/mrz1836/nilbox/internal/testutil"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
-
-func TestTheWholeOpenHasOneBudgetThatCoversTheLockWait(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		var deadlines []time.Duration
-
-		var mu sync.Mutex
-
-		release := make(chan struct{})
-		a := &paneAccess{prefs: paneSettingsFake{}, home: "/home/example"}
-		a.open = func(ctx context.Context, _ pane.Launch, _ pane.Options) (pane.Result, error) {
-			d, ok := ctx.Deadline()
-			require.True(t, ok, "the open runs under a deadline")
-
-			mu.Lock()
-
-			deadlines = append(deadlines, time.Until(d))
-			mu.Unlock()
-
-			<-release
-
-			return pane.Result{PaneID: panePaneID, PanelID: panePanelID}, nil
-		}
-
-		var wg sync.WaitGroup
-
-		wg.Go(func() {
-			_, err := a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: paneDir})
-			assert.NoError(t, err)
-		})
-
-		synctest.Wait()
-
-		var waited error
-
-		wg.Go(func() {
-			_, waited = a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: paneDir})
-		})
-
-		synctest.Wait()
-		time.Sleep(terminal.PaneBudget + time.Second)
-		synctest.Wait()
-
-		require.ErrorIs(t, waited, context.DeadlineExceeded, "the wait behind the first launch is part of the budget")
-		assert.Equal(t, "Pane isn't answering. Wait a moment, or quit and reopen Pane, then launch again.",
-			uierr.Message(waited))
-
-		close(release)
-		wg.Wait()
-
-		mu.Lock()
-		defer mu.Unlock()
-
-		require.Len(t, deadlines, 1, "the launch that waited too long never reached Pane")
-		assert.LessOrEqual(t, deadlines[0], terminal.PaneBudget)
-	})
-}
-
-func TestTwoSpellingsOfOneFolderRunOneAfterTheOtherAndTheSecondFindsTheFirstsPane(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		target := t.TempDir()
-		link := filepath.Join(t.TempDir(), "link")
-		require.NoError(t, os.Symlink(target, link))
-
-		// Pane, as far as the launch can tell: the folders that have a pane, as `panes list`
-		// would show them, recorded by whichever launch made one.
-		var (
-			mu     sync.Mutex
-			listed = map[string]bool{}
-			found  int
-			inside int
-			most   int
-		)
-
-		release := make(chan struct{})
-		a := &paneAccess{prefs: paneSettingsFake{}, home: "/home/example"}
-		a.open = func(_ context.Context, l pane.Launch, _ pane.Options) (pane.Result, error) {
-			mu.Lock()
-			inside++
-			most = max(most, inside)
-
-			dir, err := filepath.EvalSymlinks(l.Dir)
-			require.NoError(t, err)
-
-			if listed[dir] {
-				found++
-			}
-
-			mu.Unlock()
-
-			<-release
-
-			mu.Lock()
-			listed[dir] = true
-			inside--
-			mu.Unlock()
-
-			return pane.Result{PaneID: panePaneID, PanelID: panePanelID}, nil
-		}
-
-		var wg sync.WaitGroup
-
-		for _, dir := range []string{target, link + string(filepath.Separator), target + string(filepath.Separator) + "."} {
-			wg.Go(func() {
-				_, err := a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: dir})
-				assert.NoError(t, err)
-			})
-
-			synctest.Wait()
-		}
-
-		for range 3 {
-			release <- struct{}{}
-
-			synctest.Wait()
-		}
-
-		wg.Wait()
-
-		assert.Equal(t, 1, most, "three spellings of one folder never run at once")
-		assert.Equal(t, 2, found, "the second and third find the first's pane listed")
-	})
-}
 
 func TestACloneAddedBeforeAFailureIsStillSaid(t *testing.T) {
 	t.Parallel()
