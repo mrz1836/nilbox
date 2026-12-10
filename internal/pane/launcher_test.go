@@ -428,6 +428,10 @@ func TestLaunchInTheCloneAdoptsItBesidePanesMainPane(t *testing.T) {
 	t.Parallel()
 
 	r := newPaneRig(t)
+	// As P0 recorded it: the repository has a pane of an item's worktree listed, and Pane's own
+	// main pane for the clone is not listed at all.
+	r.raw("panes list", `{"ok":true,"panes":[{"id":"`+paneA+`","name":"example-repo #1","worktreePath":"`+launchDir+
+		`","repoId":2,"ownership":"external"}]}`, 0)
 
 	launch := testLaunch()
 	launch.Dir = launchClone
@@ -440,6 +444,7 @@ func TestLaunchInTheCloneAdoptsItBesidePanesMainPane(t *testing.T) {
 	adopt := r.call("panes adopt")
 	assert.Equal(t, paths.Resolved(launchClone), flag(t, adopt, "--path"), "Pane's own main pane is never listed, so the clone is adopted")
 	assert.Equal(t, "example-repo", flag(t, adopt, "--name"))
+	assert.NotContains(t, r.commands(), "panels create", "no tab is added to the item's pane")
 }
 
 func TestLaunchFindsThePaneAWayAtATime(t *testing.T) {

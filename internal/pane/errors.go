@@ -30,6 +30,14 @@ var (
 	// the command's result has, or that Pane itself says it could not read.
 	ErrUnreadable = errors.New("the Pane app gave an answer this version can't read; update Pane or this app")
 
+	// ErrConfigUnreadable is wrapped, beside ErrUnreadable, by ReadSettings for a Pane config
+	// file it can't read: a link, over 1 MiB, or not one JSON object.
+	ErrConfigUnreadable = errors.New("Pane's config file can't be read") //nolint:staticcheck // a product name opens the sentence
+
+	// ErrAppUnreadable is wrapped, beside ErrUnreadable, by Locate for a Pane.app whose
+	// Info.plist or version it can't read.
+	ErrAppUnreadable = errors.New("Pane's Info.plist can't be read") //nolint:staticcheck // a product name opens the sentence
+
 	// ErrBadID is returned for a pane or panel ID that does not have the shape of a
 	// pane:// link's.
 	ErrBadID = errors.New("not a pane or panel ID")

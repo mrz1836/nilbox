@@ -52,7 +52,12 @@ func Locate(dirs ...string) (App, error) {
 			continue
 		}
 
-		return read(path)
+		app, err := read(path)
+		if err != nil && !errors.Is(err, ErrTooOld) {
+			err = fmt.Errorf("%w: %w", ErrAppUnreadable, err)
+		}
+
+		return app, err
 	}
 
 	return App{}, ErrNotInstalled

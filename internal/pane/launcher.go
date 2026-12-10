@@ -259,11 +259,15 @@ func (l Launcher) openTab(ctx context.Context, c Client, app App, repo Repo, lau
 		}
 	}
 
+	if err = ctx.Err(); err != nil {
+		return Result{}, err
+	}
+
 	opened, err := c.AddTab(ctx, TabRequest{
 		PaneID: paneID, ToolCommand: launch.Command, Agent: launch.Agent, Title: launch.Tab, Focus: launch.Focus,
 	})
 	if err != nil {
-		return unconfirmed(err)
+		return unconfirmed(createError{err})
 	}
 
 	l.finish(ctx, c, app, opened, launch, false)
@@ -271,14 +275,27 @@ func (l Launcher) openTab(ctx context.Context, c Client, app App, repo Repo, lau
 	return Result{PaneID: opened.PaneID, PanelID: opened.PanelID}, nil
 }
 
-// unconfirmed turns a write Pane didn't answer in time into an unconfirmed launch, and any
-// other error into itself.
+// createError marks the error of the call that creates the tab (adopt, or a new tab): only
+// that call timing out leaves the tab unconfirmed, since Pane may still finish it.
+type createError struct{ err error }
+
+func (e createError) Error() string { return e.err.Error() }
+func (e createError) Unwrap() error { return e.err }
+
+// unconfirmed turns the creating call timing out (Pane not answering, or the launch's whole
+// budget running out as it waited) into an unconfirmed launch, and any other error, a
+// restore that timed out included, into itself without the mark.
 func unconfirmed(err error) (Result, error) {
-	if errors.Is(err, ErrNotResponding) {
+	created, marked := errors.AsType[createError](err)
+	if !marked {
+		return Result{}, err
+	}
+
+	if errors.Is(created.err, ErrNotResponding) || errors.Is(created.err, context.DeadlineExceeded) {
 		return Result{Unconfirmed: true}, nil
 	}
 
-	return Result{}, err
+	return Result{}, created.err
 }
 
 // paneFor returns the ID of the pane to add a tab to without adopting: the one Pane lists for
@@ -300,6 +317,10 @@ func (l Launcher) paneFor(ctx context.Context, c Client, panes []PaneInfo, dir s
 			return "", ctxErr
 		}
 
+		if errors.Is(err, ErrNotResponding) {
+			return "", err
+		}
+
 		logging.Or(l.Log).Info("could not bring the pane of an earlier launch back; making a new one", "error", err)
 
 		return "", nil
@@ -312,6 +333,10 @@ func (l Launcher) paneFor(ctx context.Context, c Client, panes []PaneInfo, dir s
 // says another pane holds the folder it returns that pane's ID as the holder for the caller to
 // add a tab to: the holder as it is when Pane lists it, else restored.
 func (Launcher) adopt(ctx context.Context, c Client, repo Repo, panes []PaneInfo, dir string, launch Launch, opts Options) (Opened, string, error) {
+	if err := ctx.Err(); err != nil {
+		return Opened{}, "", err
+	}
+
 	opened, err := c.Adopt(ctx, AdoptRequest{
 		RepoID: repo.ID, Path: dir, Name: launch.Pane, ToolCommand: launch.Command, Agent: launch.Agent,
 		Title: launch.Tab, Folder: opts.Folder, Focus: launch.Focus,
@@ -322,7 +347,7 @@ func (Launcher) adopt(ctx context.Context, c Client, repo Repo, panes []PaneInfo
 
 	held, ok := errors.AsType[HeldError](err)
 	if !ok {
-		return Opened{}, "", err
+		return Opened{}, "", createError{err}
 	}
 
 	holder, err := restoreHolder(ctx, c, held, panes)

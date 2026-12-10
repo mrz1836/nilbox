@@ -131,13 +131,17 @@ func readConfig(home string) ([]byte, os.FileMode, error) {
 // object is ErrUnreadable. A key that is absent or of the wrong type has Pane's default.
 func ReadSettings(home string) (Settings, error) {
 	data, _, err := readConfig(home)
-	if err != nil {
+	if errors.Is(err, ErrNeverStarted) {
 		return Settings{}, err
+	}
+
+	if err != nil {
+		return Settings{}, fmt.Errorf("%w: %w", ErrConfigUnreadable, err)
 	}
 
 	var f configFile
 	if err = json.Unmarshal(data, &f); err != nil || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
-		return Settings{}, fmt.Errorf("%w: Pane's config is not a JSON object", ErrUnreadable)
+		return Settings{}, fmt.Errorf("%w: %w: Pane's config is not a JSON object", ErrConfigUnreadable, ErrUnreadable)
 	}
 
 	var analytics enabled
