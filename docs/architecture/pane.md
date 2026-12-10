@@ -168,23 +168,24 @@ the creating call stays a failure: a timed-out restore, of a known pane or an ar
 `ErrNotResponding`, and a budget or a context that ends before the call is sent sends nothing.
 
 Core gives the whole open one budget (`terminal.PaneBudget`, 90 s) as a context deadline, covering
-starting Pane and every call. Three times fit together: the budget (90 s) ends before the deadline written into the
-launch's script (`terminal.RunOnceDeadline`, 120 s from its writing), so a launch reported as opened is a
-script that can still start; and the launch records that deadline with its session (`start_by`), so
+starting Pane and every call. Three times fit together: the budget ends before the deadline written into
+the launch's script (`terminal.RunOnceDeadline`, 120 s from its writing), so a launch reported as opened
+is a script that can still start; and the launch records that deadline with its session (`start_by`), so
 Claude Code's and Codex's followers, whose own grace after a launch is 90 s and 60 s, count the session as
-starting until 20 s past it ([internal/sessions](sessions.md)). A config file it can't read is `ErrConfigUnreadable` and an `Info.plist` it can't
-read is `ErrAppUnreadable` (each also `ErrUnreadable`), so they are worded as what they are. When the
-clone was saved and a later step fails, `Result.CloneAdded` is still set.
+starting until 20 s past it ([internal/sessions](sessions.md)). A config file it can't read is
+`ErrConfigUnreadable` and an `Info.plist` it can't read is `ErrAppUnreadable` (each also `ErrUnreadable`),
+so they are worded as what they are. When the clone was saved and a later step fails, `Result.CloneAdded`
+is still set.
 
 The command typed is `Launch.Command`, built by the terminal driver (`terminal.PaneCommand`); this package
 knows no terminal. Core's `paneAccess` ([core](core.md)) is what calls it: it runs each launch under a
 lock per resolved folder (a launch and a tidy-up of one folder never interleave), which refuses at once,
-never queues, a second launch on a folder still opening one, naming that launch, puts the pane half of
-`Launch.Known` in `KnownPane`, writes the tab's ref (`terminal.PaneRef`), words every error here for the
+never queues, a second launch on a folder still opening one, naming that launch; puts the pane half of
+`Launch.Known` in `KnownPane`; writes the tab's ref (`terminal.PaneRef`); words every error here for the
 window (not installed, too old, did not start, the clone missing, a refusal, unreadable, the `AGENTS.md`
 switch, an unsupported shell, an archived holder, not answering, a launch stopped before its tab was asked
-for, a folder still opening another launch), and adds the notices: "Added {repo} to
-Pane…" when the clone was saved, and the one for a tab Pane didn't confirm.
+for, a folder still opening another launch); and adds the notices: "Added {repo} to Pane…" when the clone
+was saved, and the one for a tab Pane didn't confirm.
 
 ## Tests
 
