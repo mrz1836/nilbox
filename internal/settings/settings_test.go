@@ -83,6 +83,7 @@ func TestPrefDefaults(t *testing.T) {
 		WorktreeReviewCleanup: true,
 		Terminal:              "iterm2",
 		FollowSessions:        true,
+		PaneAddsClones:        true,
 		CloneRoot:             "~/projects",
 		CloneLocations:        []localrepos.Location{},
 		TrustedBots:           []string{"dependabot", "github-actions", "renovate"},
@@ -359,6 +360,8 @@ func TestSettersPersist(t *testing.T) {
 	require.NoError(t, testutil.ErrOf(svc.SetNotificationBanner(t.Context(), notifyprefs.KindWoke, false)))
 	require.NoError(t, testutil.ErrOf(svc.SetNotificationBanner(t.Context(), notifyprefs.KindSessionNeedsYou, true)))
 	require.NoError(t, testutil.ErrOf(svc.SetFollowSessions(t.Context(), false)))
+	require.NoError(t, testutil.ErrOf(svc.SetPaneAddsClones(t.Context(), false)))
+	require.NoError(t, testutil.ErrOf(svc.SetPaneShowsItem(t.Context(), true)))
 	require.NoError(t, testutil.ErrOf(svc.SetWatchPushes(t.Context(), false)))
 	require.NoError(t, testutil.ErrOf(svc.SetBranchRules(t.Context(), branchrules.Rules{Own: true, Protected: []string{"develop"}})))
 	require.NoError(t, testutil.ErrOf(svc.SetTextSize(t.Context(), TextSizeLarger)))
@@ -397,6 +400,8 @@ func TestSettersPersist(t *testing.T) {
 		WorktreeAutoCleanup: false,
 		Terminal:            TerminalITerm2,
 		FollowSessions:      false,
+		PaneAddsClones:      false,
+		PaneShowsItem:       true,
 		CloneRoot:           "~/code/clones",
 		CloneLocations:      []localrepos.Location{},
 		TrustedBots:         trust.DefaultBots(),
@@ -850,6 +855,14 @@ func TestSettersReturnTheStoredSettings(t *testing.T) {
 		{
 			"worktree cleanup after reviewing", func() (Settings, error) { return svc.SetWorktreeReviewCleanup(ctx, false) },
 			func(s Settings) any { return s.WorktreeReviewCleanup }, false,
+		},
+		{
+			"Pane adds clones", func() (Settings, error) { return svc.SetPaneAddsClones(ctx, false) },
+			func(s Settings) any { return s.PaneAddsClones }, false,
+		},
+		{
+			"Pane shows the item", func() (Settings, error) { return svc.SetPaneShowsItem(ctx, true) },
+			func(s Settings) any { return s.PaneShowsItem }, true,
 		},
 		{
 			"clone root", func() (Settings, error) { return svc.SetCloneRoot(ctx, "~/code") },

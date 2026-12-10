@@ -13,6 +13,8 @@
     "runsTerminal": "",
     "worktreeDefault": true,
     "followSessions": true,
+    "paneAddsClones": true,
+    "paneShowsItem": false,
     "codexEffort": false,
     "codexFast": false,
     "claudeApiKey": false,

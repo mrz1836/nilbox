@@ -254,7 +254,7 @@ func TestABugReportStatesTheSettingsAndIntegrationsWithNothingPersonal(t *testin
 			"launch defaults 1 orgs, 2 repositories",
 		"Profiles: claude 2, 1 signed in, 1 missing folders · codex 1, 1 signed in, 0 missing folders",
 		"Launching: terminal iterm2 · runs open in automatic · default agent claude · profiles claude the user's own, codex default · " +
-			"start in a worktree on · follow sessions on · Codex effort off, fast off · " +
+			"start in a worktree on · follow sessions on · Pane adds clones off, shows the item off · Codex effort off, fast off · " +
 			"API key for Claude Code on, Codex off",
 		"Launching prompts: pull requests the user's own · issues a starter · checks fail a starter · " +
 			"conflicts a missing prompt · changes requested none · review requested none · review again none · " +

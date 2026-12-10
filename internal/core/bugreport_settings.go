@@ -185,6 +185,7 @@ func launchingLine(s settings.Settings) string {
 		"default agent "+string(s.DefaultAgent),
 		"profiles "+profileWords(s.DefaultProfiles), "start in a worktree "+onOff(s.WorktreeDefault),
 		"follow sessions "+onOff(s.FollowSessions),
+		"Pane adds clones "+onOff(s.PaneAddsClones)+", shows the item "+onOff(s.PaneShowsItem),
 		fmt.Sprintf("Codex effort %s, fast %s", onOff(s.CodexEffort), onOff(s.CodexFast)),
 		fmt.Sprintf("API key for Claude Code %s, Codex %s", onOff(s.ClaudeAPIKey), onOff(s.CodexAPIKey)))
 }

@@ -52,6 +52,8 @@ type Portable struct {
 	RunsTerminal        *terminal.ID         `json:"runsTerminal,omitempty"`
 	WorktreeDefault     *bool                `json:"worktreeDefault,omitempty"`
 	FollowSessions      *bool                `json:"followSessions,omitempty"`
+	PaneAddsClones      *bool                `json:"paneAddsClones,omitempty"`
+	PaneShowsItem       *bool                `json:"paneShowsItem,omitempty"`
 	CodexEffort         *bool                `json:"codexEffort,omitempty"`
 	CodexFast           *bool                `json:"codexFast,omitempty"`
 	ClaudeAPIKey        *bool                `json:"claudeApiKey,omitempty"`
@@ -206,7 +208,7 @@ func portableOf(set Settings) Portable {
 	return Portable{
 		DefaultAgent: &set.DefaultAgent, DefaultProfiles: maps.Clone(set.DefaultProfiles), Terminal: &set.Terminal,
 		RunsTerminal:    &set.RunsTerminal,
-		WorktreeDefault: &set.WorktreeDefault, FollowSessions: &set.FollowSessions, CodexEffort: &set.CodexEffort,
+		WorktreeDefault: &set.WorktreeDefault, FollowSessions: &set.FollowSessions, PaneAddsClones: &set.PaneAddsClones, PaneShowsItem: &set.PaneShowsItem, CodexEffort: &set.CodexEffort,
 		CodexFast: &set.CodexFast, ClaudeAPIKey: &set.ClaudeAPIKey, CodexAPIKey: &set.CodexAPIKey,
 		WorktreeAutoCleanup: &set.WorktreeAutoCleanup, ReviewCleanup: &set.WorktreeReviewCleanup, Branches: &set.Branches,
 		TrustedBots: &set.TrustedBots, SnoozeDays: &set.SnoozeDays, SnoozeWake: &set.SnoozeWake,
@@ -463,6 +465,9 @@ func (s *Service) portableFields() []portableField {
 			func(id terminal.ID) string { return string(id) }),
 		boolField("Start in a worktree", tellsNothing, KeyWorktreeDefault, func(p Portable) *bool { return p.WorktreeDefault }),
 		boolField("Follow agent sessions", tellsSessions, KeyFollowSessions, func(p Portable) *bool { return p.FollowSessions }),
+		boolField("Add clones to Pane", tellsNothing, KeyPaneAddsClones, func(p Portable) *bool { return p.PaneAddsClones }),
+		boolField("Show the item beside the agent", tellsNothing, KeyPaneShowsItem,
+			func(p Portable) *bool { return p.PaneShowsItem }),
 		boolField("Pass Codex its effort", tellsNothing, KeyCodexEffort, func(p Portable) *bool { return p.CodexEffort }),
 		boolField("Codex Fast mode", tellsNothing, KeyCodexFast, func(p Portable) *bool { return p.CodexFast }),
 		boolField("Claude Code's API key", tellsNothing, KeyClaudeAPIKey, func(p Portable) *bool { return p.ClaudeAPIKey }),

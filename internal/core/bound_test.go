@@ -372,6 +372,12 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		"settings.Service.SetWorktreeAutoCleanup": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.SetWorktreeAutoCleanup(ctx, false)
 		},
+		"settings.Service.SetPaneAddsClones": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Settings.SetPaneAddsClones(ctx, false)
+		},
+		"settings.Service.SetPaneShowsItem": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Settings.SetPaneShowsItem(ctx, true)
+		},
 		"settings.Service.SetWorktreeReviewCleanup": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.SetWorktreeReviewCleanup(ctx, false)
 		},

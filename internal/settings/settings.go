@@ -79,6 +79,13 @@ const (
 	// KeyFollowSessions is whether the app follows the agent sessions it launches.
 	KeyFollowSessions = "launch.followSessions"
 
+	// KeyPaneAddsClones is whether a launch in Pane saves a clone Pane doesn't have yet.
+	KeyPaneAddsClones = "launch.paneAddsClones"
+
+	// KeyPaneShowsItem is whether a launch in Pane also opens the item's github.com page as
+	// a browser tab in the item's pane.
+	KeyPaneShowsItem = "launch.paneShowsItem"
+
 	// KeyCodexEffort is whether a Codex launch passes the effort level it resolves to,
 	// which Codex takes only as a config override.
 	KeyCodexEffort = "agent.codex.effort"
@@ -129,6 +136,8 @@ const (
 	DefaultTerminal        = TerminalITerm2
 	DefaultCloneRoot       = "~/projects"
 	DefaultFollowSessions  = true
+	DefaultPaneAddsClones  = true
+	DefaultPaneShowsItem   = false
 )
 
 var (
@@ -178,6 +187,14 @@ type Settings struct {
 	// FollowSessions follows each agent session a launch starts from its item: what it
 	// is doing, and what it last said. Sessions are recorded either way.
 	FollowSessions bool `json:"followSessions"`
+
+	// PaneAddsClones lets a launch in Pane save a clone Pane doesn't have yet. Off, a launch
+	// on such a clone fails, saying to add it in Pane.
+	PaneAddsClones bool `json:"paneAddsClones"`
+
+	// PaneShowsItem opens a pull request's or issue's github.com page as a browser tab in
+	// its pane in Pane, once, when the pane is made.
+	PaneShowsItem bool `json:"paneShowsItem"`
 
 	// CodexEffort passes Codex the effort level a launch resolves to, and CodexFast
 	// presets each Codex launch's Fast mode. Codex takes both only as config overrides,
@@ -631,6 +648,18 @@ func (s *Service) SetWorktreeReviewCleanup(ctx context.Context, on bool) (Settin
 	return s.save(ctx, setting(KeyWorktreeReviewCleanup, prefval.EncodeBool(on)))
 }
 
+// SetPaneAddsClones stores whether a launch in Pane saves a clone Pane doesn't have, and
+// returns the settings with it.
+func (s *Service) SetPaneAddsClones(ctx context.Context, on bool) (Settings, error) {
+	return s.save(ctx, setting(KeyPaneAddsClones, prefval.EncodeBool(on)))
+}
+
+// SetPaneShowsItem stores whether a launch in Pane also opens the item's page beside the
+// agent, and returns the settings with it.
+func (s *Service) SetPaneShowsItem(ctx context.Context, on bool) (Settings, error) {
+	return s.save(ctx, setting(KeyPaneShowsItem, prefval.EncodeBool(on)))
+}
+
 // SetBranchRules stores the rules for deleting local branches, and returns the settings
 // with them. Every rule is stored together, so the rules never mix two saves; a protected
 // pattern that cannot match a branch is refused, and nothing is stored.
@@ -882,6 +911,8 @@ func fromStored(stored map[string]string) Settings {
 		WorktreeReviewCleanup: prefval.Bool(stored[KeyWorktreeReviewCleanup], DefaultReviewCleanup),
 		Terminal:              DefaultTerminal,
 		FollowSessions:        prefval.Bool(stored[KeyFollowSessions], DefaultFollowSessions),
+		PaneAddsClones:        prefval.Bool(stored[KeyPaneAddsClones], DefaultPaneAddsClones),
+		PaneShowsItem:         prefval.Bool(stored[KeyPaneShowsItem], DefaultPaneShowsItem),
 		CodexEffort:           prefval.Bool(stored[KeyCodexEffort], false),
 		CodexFast:             prefval.Bool(stored[KeyCodexFast], false),
 		ClaudeAPIKey:          prefval.Bool(stored[KeyClaudeAPIKey], false),
@@ -1086,7 +1117,7 @@ func settingKeys() []string {
 	}
 
 	return append(append(keys,
-		KeyWorktreeDefault, KeyWorktreeAutoCleanup, KeyWorktreeReviewCleanup, KeyTerminal, KeyRunsTerminal, KeyFollowSessions, KeyCodexEffort, KeyCodexFast,
+		KeyWorktreeDefault, KeyWorktreeAutoCleanup, KeyWorktreeReviewCleanup, KeyTerminal, KeyRunsTerminal, KeyFollowSessions, KeyPaneAddsClones, KeyPaneShowsItem, KeyCodexEffort, KeyCodexFast,
 		KeyClaudeAPIKey, KeyCodexAPIKey, KeyCloneRoot, KeyCloneLocations, KeyTrustedBots,
 		KeySnoozeDays, KeyWindowSize,
 		snooze.PrefWakeCommits, snooze.PrefWakeReviews, snooze.PrefWakeComments, snooze.PrefWakeReady,
