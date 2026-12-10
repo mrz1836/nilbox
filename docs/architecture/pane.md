@@ -101,9 +101,10 @@ A cancelled context returns its own error, not a timeout. Two more come from sta
   and never runs it before. It runs through the client's runner, never a shell.
 - **`Running`** is `Repos` answering: enough to decide to start Pane, not enough to write its config.
 - **`Quit(ctx)`** is the stricter question before writing Pane's config: `Repos` fails with
-  `ErrNotRunning` (not a timeout, a closed connection, or an unreadable answer) **and** no process
-  anywhere runs a program ending in `/Contents/MacOS/Pane` (`ps -Ao comm`, read only), so another copy of
-  the app counts as running. A `ps` that fails reads as "not sure".
+  `ErrNotRunning`, or with `ErrNotInstalled` because the CLI itself is gone (`~/.pane/bin` removed), not a
+  timeout, a closed connection, or an unreadable answer, **and** no process anywhere runs a program ending
+  in `/Contents/MacOS/Pane` (`ps -Ao comm`, read only), so another copy of the app counts as running. A
+  `ps` that fails reads as "not sure".
 - **`Show(ctx, app, paneID, panelID)`** runs `FocusTab`, then `open -a <Pane.app>` (the same scrubbed form,
   without `-g`), because `panels create` never raises the window and Pane's own `focus()` may not be allowed
   to. Pane refusing the selection with one of the two recorded answers (`ERR_DAEMON_REQUEST_FAILED` saying
@@ -125,7 +126,7 @@ reader, which falls back to zsh for a shell missing from `/etc/shells` and so co
   `autoPauseAfterHours`, `resumePausedOnOpen`, and `usePtyHost`, each with Pane's default when absent or of
   the wrong type. It reads those keys and returns, keeps, and logs nothing else: the file also holds an
   install ID and the user's git identity. A missing file is `ErrNeverStarted`; anything unreadable,
-  `ErrUnreadable`.
+  `ErrUnreadable`. `Defaults()` are Pane's own values, which a first start applies.
 - **`TurnOff(home, switches...)`** sets `analytics.enabled` (`SwitchAnalytics`), or `gitAttributionEnabled`
   with `enableCommitFooter` (`SwitchAttribution`), to `false` and changes nothing else. It decodes the file into
   a map with `UseNumber`, so every other key and value is kept and numbers keep the text they were written
@@ -134,30 +135,41 @@ reader, which falls back to zsh for a shell missing from `/etc/shells` and so co
   off or none is named. Otherwise it writes a temporary file beside the config and renames it into place,
   so a failed write leaves the old file whole and no temporary file behind; the file keeps its mode, never
   wider than 0600. It refuses a file that is not exactly one JSON object, or whose `analytics` is neither an
-  object nor `null`. A `null` analytics, which `ReadSettings` reads as Pane's default (on), becomes an object
+  object nor `null` (`ErrAnalyticsShape`). A `null` analytics, which `ReadSettings` reads as Pane's default (on), becomes an object
   that says off, so the two agree afterwards. Nothing here ever turns a setting on. **The caller refuses
   unless `Quit` is true**: while Pane runs it rewrites its own file.
 
 ## Settings → Pane
 
 `Service` (`NewService(Launcher)`) is the bound service behind Settings → Launching's Pane block, built by
-core over the same `Launcher` a launch opens with (`newPaneLauncher`), and bound with `boundOptions`.
+core over the very `Launcher` a launch opens with (`newPane`), and bound with `boundOptions`.
 
 - **`Status`** reads Pane as it is now, into `Status`: `Installed`, `TooOld`, and `Version` (`Locate`,
-  `App.Raw`); `Running` (`Running`, asked only of a Pane new enough whose shim is there, so a Pane too old
-  is never asked, as a launch never asks it); `Known` and the switches of `ReadSettings` (all off, and
-  `Known` false, before Pane's first start); and `Shell` and `ShellSupported` (`LoginShell`,
-  `ShellSupported`). A Pane not installed or never started is a status; an `Info.plist` or config it
-  can't read is an error worded for the window.
+  `App.Raw`); `Running` and `NotAnswering`, asked only of a Pane new enough whose shim is there (a Pane too
+  old is never asked, as a launch never asks it), with a 3-second read: `Repos` answering is running, and a
+  failure `Quit` doesn't read as quit (a timeout, a closed connection, an unreadable answer, or a Pane
+  process its CLI can't reach) is running without answering; `Known` and the switches of `ReadSettings`
+  (`Defaults()` and `Known` false before Pane's first start; `ConfigError`'s words and every switch off for
+  a config it can't read, which tell the user to repair it, never to remove it: Pane would start over with
+  analytics on); and `Shell` and `ShellSupported` (`LoginShell`, `ShellSupported`). Only an `Info.plist` it
+  can't read is an error, worded for the window.
 - **`TurnOffAnalytics`** and **`TurnOffAttribution`** (both `gitAttributionEnabled` and
-  `enableCommitFooter`) refuse unless `Quit` is true, worded "Quit Pane first: it rewrites its settings
-  while it runs. Or turn this off in Pane → Settings → Privacy" (or Worktrees & Git), wrapping
-  `ErrRunning`. Then `TurnOff`, and the fresh `Status`. A failed write, a config it can't read, and no
-  config yet are each worded. One turn-off runs at a time.
+  `enableCommitFooter`) refuse, each worded, for a Pane not installed (a config it left behind needs no
+  change), for the analytics of a Pane too old ("Update Pane first: before 2.4.221 Pane can turn its
+  analytics back on by itself."), while a launch starts Pane (`ErrStarting`), and unless `Quit` is true
+  ("Quit Pane first: it rewrites its settings while it runs. Or turn this off in Pane → Settings →
+  Privacy", or Worktrees & Git, `ErrRunning`). Then `TurnOff`, and the fresh `Status`. A failed write, an
+  analytics setting that isn't an object, a config it can't read, and no config yet are each worded. One
+  turn-off runs at a time (`mu`).
+- **`Launcher.Starting`** is one mutex every copy of the launcher shares (core makes it): a launch holds it
+  while it starts Pane (`open` and the wait for an answer), and a turn-off holds it from `Quit` to the
+  rename, taking it with `TryLock`, never waiting: a launch starting Pane refuses the turn-off at once
+  ("Pane is starting for a launch. Try again in a moment."). So the config is never written while a
+  starting Pane reads it.
 
 ## Opening a launch
 
-`Launcher{Run, Env, Home, Dirs, Log}.Open(ctx, Launch, Options{AddClones, Folder})` returns a `Result`
+`Launcher{Run, Env, Home, Dirs, Log, Starting}.Open(ctx, Launch, Options{AddClones, Folder})` returns a `Result`
 (`PaneID`, `PanelID`, `CloneAdded`, `Unconfirmed`). In order:
 
 1. **Refusals before Pane is asked anything** (`Launcher.Check`, which readiness asks alone): `Locate`
@@ -166,7 +178,7 @@ core over the same `Launcher` a launch opens with (`newPaneLauncher`), and bound
    (`ErrRepoAgentsMd`, every time, the clone saved or not; a Pane never opened has no config and no
    switch).
 2. **Pane running:** `Repos`; when Pane isn't (or its shim is missing) `Start`, in the background
-   unless `Focus`, then `Repos` again.
+   unless `Focus`, holding `Starting`, then `Repos` again.
 3. **The clone**, matched by `paths.Same`; missing it is `AddRepo` (`CloneAdded` only when Pane says
    `created`) or, with `AddClones` off, `CloneError` (`ErrCloneNotInPane`).
 4. **The pane**, on the resolved folder: a listed pane; else `KnownPane` restored (a refused restore is

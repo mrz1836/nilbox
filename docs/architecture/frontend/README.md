@@ -91,11 +91,25 @@ and the window only shows and filters them. Full design: [The Security tab](secu
 
 `settings/PaneSettings.tsx` is Settings → Launching's block for Pane, under the terminal row while Pane
 is the terminal, and only then in "Find a setting" (`hiddenOf`'s `pane`, the index's `pane` entries). It
-reads `paneStatus` as it opens: the install and login shell lines, Runs open in (the terminals that don't
-host launches, and Automatic as `null`), Add clones to Pane (worded otherwise while Pane writes into
-repositories' `AGENTS.md`), Show the item beside the agent, Pane's analytics and its commit attribution
-and footer (On or Off, with Turn off while on, its refusal under its row, and the status it returns
-shown), and the Notify, auto-pause, and facts lines ([internal/pane](../pane.md#settings--pane)).
+reads `paneStatus` as it opens, whenever the window comes back to the front, and after a refused
+turn-off: the install line (not installed, too old, running without answering, or the version) and the
+warnings that keep a launch out of Pane (the login shell, a config it can't read, the `AGENTS.md`
+switch); Runs open in (the terminals that don't host launches, and Automatic as `null`), Add clones to
+Pane (worded otherwise while Pane writes into repositories' `AGENTS.md`), Show the item beside the
+agent; Pane's analytics and its commit attribution and footer, read only for an installed Pane whose
+config was read: On or Off in a live region named for the switch, with Turn off while on (never the
+analytics' of a Pane too old), its refusal under its row, and, once off, the focus on that state; and the
+Notify and auto-pause lines (Pane's defaults before its first start) and the facts line
+([internal/pane](../pane.md#settings--pane)).
+
+**A platform module of its own keeps a page's bound calls out of the first paint.** `platform/index.ts`
+is in the script the window runs before its first paint, with every binding it imports, and that script
+is held to its budget (below). Calls only a lazily loaded page makes go in a module of their own beside
+it, as Settings → Pane's do in `platform/pane.ts`, which only `PaneSettings.tsx` imports, so the bindings
+load with the settings page's chunk; its data types may stay in `index.ts` as type-only imports, which
+cost nothing. Its fake is a separate export of `test/platform.tsx` (`panePlatform`, built like
+`platform`), installed for every test file by one `vi.mock` line in `test/setup.ts`, so a test keeps its
+one mock line for the platform.
 
 Theme colors come from the `--color-*` tokens `internal/brandgen` writes to
 `frontend/src/generated/theme.css`, whose `@theme` block first resets Tailwind's own palette

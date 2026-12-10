@@ -21,10 +21,12 @@ repository's assignable users are read at most once at a time, whichever sheet a
 Every `internal/*` package is plain Go, built and tested on Linux without CGO.
 
 `paneAccess` (`adapters_pane.go`) is the registry's Pane host's launcher (`terminal.PaneLauncher`): it
-reaches Pane through a `pane.Launcher` (its narrow `paneLauncher`), built by `newPaneLauncher` over the
+reaches Pane through a `pane.Launcher` (its narrow `paneLauncher`), built by `newPane` over the
 app's environment less the agent sessions' variables, the folders apps are installed in, and
-`Options.Runner` when one is injected, which then runs every program of Pane's. The same `pane.Launcher`
-backs Settings → Pane's bound `pane.Service` (`Core.Pane`, [internal/pane](pane.md)). It reads `Add clones to
+`Options.Runner` when one is injected, which then runs every program of Pane's. `newPane` builds that one
+`pane.Launcher`, with its `Starting` lock, for both it and Settings → Pane's bound `pane.Service`
+(`Core.Pane`), so a turn-off never writes Pane's config while a launch starts Pane
+([internal/pane](pane.md)). It reads `Add clones to
 Pane` for each launch, runs `pane.Launcher.Open` under a lock per folder
 (`withFolder`, keyed by the resolved folder, innermost: it takes no other lock and waits on nothing but
 Pane, so a launch and P7's tidy-up of one folder never interleave). The lock is never waited for: what
