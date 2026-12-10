@@ -58,7 +58,7 @@ type paneOpens struct {
 	err     error
 }
 
-func (p *paneOpens) open(_ context.Context, l pane.Launch, o pane.Options) (pane.Result, error) {
+func (p *paneOpens) Open(_ context.Context, l pane.Launch, o pane.Options) (pane.Result, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -67,8 +67,20 @@ func (p *paneOpens) open(_ context.Context, l pane.Launch, o pane.Options) (pane
 	return p.res, p.err
 }
 
+// Check finds nothing in the way: the launches' own fakes answer for Pane.
+func (*paneOpens) Check(context.Context) error { return nil }
+
+// opening is a Pane that opens each launch as the function says, with nothing in the way.
+type opening func(ctx context.Context, l pane.Launch, o pane.Options) (pane.Result, error)
+
+func (f opening) Open(ctx context.Context, l pane.Launch, o pane.Options) (pane.Result, error) {
+	return f(ctx, l, o)
+}
+
+func (opening) Check(context.Context) error { return nil }
+
 func paneAccessOver(opens *paneOpens, set settings.Settings) *paneAccess {
-	return &paneAccess{prefs: paneSettingsFake{set: set}, open: opens.open, home: "/home/example"}
+	return &paneAccess{prefs: paneSettingsFake{set: set}, pane: opens}
 }
 
 func TestEveryPaneErrorIsWordedForTheWindow(t *testing.T) {
@@ -327,15 +339,15 @@ func TestTheWholeOpenRunsUnderOneBudget(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var left time.Duration
 
-		a := &paneAccess{prefs: paneSettingsFake{}, home: "/home/example"}
-		a.open = func(ctx context.Context, _ pane.Launch, _ pane.Options) (pane.Result, error) {
+		a := &paneAccess{prefs: paneSettingsFake{}}
+		a.pane = opening(func(ctx context.Context, _ pane.Launch, _ pane.Options) (pane.Result, error) {
 			d, ok := ctx.Deadline()
 			require.True(t, ok, "the open runs under a deadline")
 
 			left = time.Until(d)
 
 			return pane.Result{PaneID: panePaneID, PanelID: panePanelID}, nil
-		}
+		})
 
 		_, err := a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: paneDir})
 		require.NoError(t, err)
@@ -358,7 +370,7 @@ func newHeldOpens() *heldOpens {
 	return &heldOpens{release: make(chan struct{}), entered: make(chan string, 8)}
 }
 
-func (h *heldOpens) open(_ context.Context, l pane.Launch, _ pane.Options) (pane.Result, error) {
+func (h *heldOpens) Open(_ context.Context, l pane.Launch, _ pane.Options) (pane.Result, error) {
 	h.mu.Lock()
 	h.running++
 	h.most = max(h.most, h.running)
@@ -376,6 +388,8 @@ func (h *heldOpens) open(_ context.Context, l pane.Launch, _ pane.Options) (pane
 	return pane.Result{PaneID: panePaneID, PanelID: panePanelID}, nil
 }
 
+func (*heldOpens) Check(context.Context) error { return nil }
+
 // counts returns how many launches it was handed, and the most it held at once.
 func (h *heldOpens) counts() (opened, most int) {
 	h.mu.Lock()
@@ -389,7 +403,7 @@ func TestASecondLaunchOnAFolderStillOpeningIsRefusedAtOnceInWords(t *testing.T) 
 
 	synctest.Test(t, func(t *testing.T) {
 		held := newHeldOpens()
-		a := &paneAccess{prefs: paneSettingsFake{}, home: "/home/example", open: held.open}
+		a := &paneAccess{prefs: paneSettingsFake{}, pane: held}
 
 		var wg sync.WaitGroup
 
@@ -450,7 +464,7 @@ func TestASecondLaunchWhileTheFirstOpensInPaneIsRefusedAtOnce(t *testing.T) {
 		Settings: settingsView[launcher.LaunchSettings]{settings: r.settings, part: launchSettings},
 		Profiles: profiles.NewStore(r.db, nil), Prompts: r.prompts, Defaults: r.defaults, Git: originGit(),
 		Finder:   r.deps.finder,
-		Registry: terminal.NewRegistry(paneHost{panes: &paneAccess{prefs: r.settings, open: held.open}}),
+		Registry: terminal.NewRegistry(paneHost{panes: &paneAccess{prefs: r.settings, pane: held}}),
 		Paths:    appdata.NewPaths(filepath.Join(t.TempDir(), "data")), Home: r.home, Worktrees: r.maker,
 		Trust: trusters(r.home, nil), RunFolders: r.busy,
 		Ledger: sessionLedger{ledger: sessions.NewLedger(sessions.Config{Store: recorded})},
@@ -497,7 +511,7 @@ func TestTwoSpellingsOfOneFolderShareItsLock(t *testing.T) {
 		require.NoError(t, os.Symlink(target, link))
 
 		held := newHeldOpens()
-		a := &paneAccess{prefs: paneSettingsFake{}, home: "/home/example", open: held.open}
+		a := &paneAccess{prefs: paneSettingsFake{}, pane: held}
 
 		var wg sync.WaitGroup
 
@@ -526,7 +540,7 @@ func TestLaunchesOnDifferentFoldersOpenTogether(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		held := newHeldOpens()
-		a := &paneAccess{prefs: paneSettingsFake{}, home: "/home/example", open: held.open}
+		a := &paneAccess{prefs: paneSettingsFake{}, pane: held}
 
 		var wg sync.WaitGroup
 
@@ -552,7 +566,7 @@ func TestATidyUpOfAFolderStillOpeningALaunchIsRefusedAtOnce(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		held := newHeldOpens()
-		a := &paneAccess{prefs: paneSettingsFake{}, home: "/home/example", open: held.open}
+		a := &paneAccess{prefs: paneSettingsFake{}, pane: held}
 
 		var wg sync.WaitGroup
 
@@ -595,6 +609,17 @@ func installPane(t *testing.T, home, version string) {
 	require.NoError(t, os.WriteFile(filepath.Join(contents, "Info.plist"), []byte(plist), 0o600))
 }
 
+// readyPane gives the rig a real way to Pane over its own home: apps, Pane.app among them,
+// looked for in the home's Applications folder alone, and shell as the login shell.
+func readyPane(r *routineRig, shell string) {
+	apps := []string{filepath.Join(r.deps.home, "Applications")}
+
+	r.deps.apps = apps
+	r.deps.panes = &paneAccess{pane: pane.Launcher{
+		Env: []string{"SHELL=" + shell, "HOME=" + r.deps.home}, Home: r.deps.home, Dirs: apps,
+	}}
+}
+
 func TestReadinessChecksPane(t *testing.T) {
 	t.Parallel()
 
@@ -605,10 +630,7 @@ func TestReadinessChecksPane(t *testing.T) {
 
 		r := newRoutineRig(t)
 		r.deps.registry = terminal.NewRegistry(&scriptOpener{id: terminal.Pane})
-		r.deps.panes = &paneAccess{
-			home: r.deps.home, env: []string{"SHELL=" + shell, "HOME=" + r.deps.home},
-			dirs: []string{filepath.Join(r.deps.home, "Applications")},
-		}
+		readyPane(r, shell)
 
 		_, err := r.settings.SetTerminal(t.Context(), terminal.Pane)
 		require.NoError(t, err)

@@ -24,7 +24,6 @@ import (
 	"github.com/mrz1836/nilbox/internal/launcher"
 	"github.com/mrz1836/nilbox/internal/launcher/terminal"
 	"github.com/mrz1836/nilbox/internal/notify"
-	"github.com/mrz1836/nilbox/internal/pane"
 	"github.com/mrz1836/nilbox/internal/paths"
 	"github.com/mrz1836/nilbox/internal/profiles"
 	"github.com/mrz1836/nilbox/internal/prompts"
@@ -61,6 +60,9 @@ type agentDeps struct {
 	banners  notify.Poster
 	home     string
 	logger   *slog.Logger
+
+	// apps are the folders apps are installed in, where the terminals are looked for.
+	apps []string
 
 	// runners runs an agent's command with an environment of its own.
 	runners func(env []string) execpath.Runner
@@ -909,14 +911,9 @@ func signInCheck(label string, in agent.SignIn, fix string) autopilot.ReadyCheck
 }
 
 // terminalCheck checks the terminal launches open in: Terminal is always installed, and
-// iTerm2 and Warp are when their bundles are in /Applications or ~/Applications.
+// iTerm2, Warp, and Pane are when their bundles are in the folders apps are installed in.
 func (r *readyChecks) terminalCheck(ctx context.Context, s settings.Settings) autopilot.ReadyCheck {
-	apps := pane.AppDirs(r.deps.home)
-	if r.deps.panes != nil {
-		apps = r.deps.panes.appDirs()
-	}
-
-	for _, c := range r.deps.registry.Installed(apps...) {
+	for _, c := range r.deps.registry.Installed(r.deps.apps...) {
 		if c.ID != s.Terminal {
 			continue
 		}

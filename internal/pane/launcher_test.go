@@ -115,8 +115,11 @@ func (r *paneRig) script(_ context.Context, argv []string) ([]byte, []byte, erro
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	switch argv[0] {
-	case envProgram:
+	call, isShim := shimArgv(argv)
+
+	switch {
+	case isShim:
+	case isOpen(argv):
 		r.running = true
 
 		if _, err := os.Stat(shimPath(r.home)); err != nil {
@@ -124,15 +127,19 @@ func (r *paneRig) script(_ context.Context, argv []string) ([]byte, []byte, erro
 		}
 
 		return nil, nil, nil
-	case dsclProgram:
+	case argv[0] == dsclProgram:
 		return []byte("UserShell: " + r.shell + "\n"), nil, nil
+	default:
+		r.t.Errorf("unexpected program %v", argv)
+
+		return nil, nil, errBoom
 	}
 
 	if !r.running {
 		return []byte(reposNotUp), nil, exitError(1)
 	}
 
-	key := argv[1] + " " + argv[2]
+	key := call[1] + " " + call[2]
 
 	out, ok := r.answers[key]
 	if !ok {
@@ -166,12 +173,10 @@ func (r *paneRig) commands() []string {
 	var out []string
 
 	for _, argv := range r.run.Calls() {
-		switch argv[0] {
-		case envProgram:
+		if call, ok := shimArgv(argv); ok {
+			out = append(out, call[1]+" "+call[2])
+		} else if isOpen(argv) {
 			out = append(out, "open")
-		case dsclProgram:
-		default:
-			out = append(out, argv[1]+" "+argv[2])
 		}
 	}
 
@@ -183,8 +188,8 @@ func (r *paneRig) call(command string) []string {
 	r.t.Helper()
 
 	for _, argv := range r.run.Calls() {
-		if argv[0] != envProgram && argv[0] != dsclProgram && argv[1]+" "+argv[2] == command {
-			return argv[1:]
+		if call, ok := shimArgv(argv); ok && call[1]+" "+call[2] == command {
+			return call[1:]
 		}
 	}
 
@@ -355,7 +360,7 @@ func TestLaunchWhenPaneDoesNotStart(t *testing.T) {
 	r := newPaneRig(t)
 	r.running = false
 	r.run.Script = func(ctx context.Context, argv []string) ([]byte, []byte, error) {
-		if argv[0] == envProgram {
+		if isOpen(argv) {
 			return nil, []byte("no such app"), errBoom
 		}
 
@@ -800,7 +805,7 @@ func TestLaunchThatPaneDoesNotConfirmIsUnconfirmedNotAnError(t *testing.T) {
 
 		run := r.run.Script
 		r.run.Script = func(c context.Context, argv []string) ([]byte, []byte, error) {
-			if len(argv) > 2 && argv[1]+" "+argv[2] == "panes adopt" {
+			if call, ok := shimArgv(argv); ok && call[1]+" "+call[2] == "panes adopt" {
 				cancel() // the request has reached Pane, and then the launch is stopped
 
 				<-c.Done()

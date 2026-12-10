@@ -27,16 +27,13 @@ type CommandOpener struct {
 
 	// appDirs are the folders terminals are installed in, which decide the runs terminal.
 	appDirs []string
-
-	// hosts says which terminals host launches; terminal.HostsLaunches, but for a test.
-	hosts func(terminal.ID) bool
 }
 
 // NewCommandOpener returns a CommandOpener over the launcher's settings, terminals, and
 // launch folder. appDirs are the folders apps are installed in (core passes /Applications
 // and ~/Applications), which say whether the runs terminal is installed.
 func NewCommandOpener(s *Service, appDirs ...string) *CommandOpener {
-	return &CommandOpener{service: s, appDirs: appDirs, hosts: terminal.HostsLaunches}
+	return &CommandOpener{service: s, appDirs: appDirs}
 }
 
 // RunsTerminal returns the terminal followed runs open in, given the launch terminal, the
@@ -51,23 +48,18 @@ func NewCommandOpener(s *Service, appDirs ...string) *CommandOpener {
 //
 // A runs that hosts launches itself is ignored, as the setter refuses it.
 func RunsTerminal(launch terminal.ID, runs *terminal.ID, installed []terminal.Choice) terminal.ID {
-	return runsTerminal(terminal.HostsLaunches, launch, runs, installed)
-}
-
-// runsTerminal is RunsTerminal, with hosts saying which terminals host launches.
-func runsTerminal(hosts func(terminal.ID) bool, launch terminal.ID, runs *terminal.ID, installed []terminal.Choice) terminal.ID {
-	if !hosts(launch) {
+	if !terminal.HostsLaunches(launch) {
 		return launch
 	}
 
-	if runs != nil && !hosts(*runs) && slices.ContainsFunc(installed, func(c terminal.Choice) bool {
+	if runs != nil && !terminal.HostsLaunches(*runs) && slices.ContainsFunc(installed, func(c terminal.Choice) bool {
 		return c.ID == *runs && c.Installed
 	}) {
 		return *runs
 	}
 
 	for _, c := range installed {
-		if c.Installed && !hosts(c.ID) {
+		if c.Installed && !terminal.HostsLaunches(c.ID) {
 			return c.ID
 		}
 	}
@@ -176,12 +168,12 @@ func (o *CommandOpener) RunsTerminal(ctx context.Context) (terminal.ID, error) {
 		return "", err
 	}
 
-	if !o.hosts(prefs.Terminal) {
+	if !terminal.HostsLaunches(prefs.Terminal) {
 		return prefs.Terminal, nil
 	}
 
-	id := runsTerminal(o.hosts, prefs.Terminal, prefs.RunsTerminal, s.registry.Installed(o.appDirs...))
-	if !o.hosts(id) {
+	id := RunsTerminal(prefs.Terminal, prefs.RunsTerminal, s.registry.Installed(o.appDirs...))
+	if !terminal.HostsLaunches(id) {
 		return id, nil
 	}
 

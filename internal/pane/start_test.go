@@ -59,6 +59,12 @@ func (f *fakePane) runner() *testutil.Runner {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 
+		if call, ok := shimArgv(argv); ok {
+			f.started = append(f.started, time.Now())
+
+			return []byte(f.shim(call)), nil, nil
+		}
+
 		switch argv[0] {
 		case envProgram:
 			return nil, nil, f.open
@@ -66,9 +72,7 @@ func (f *fakePane) runner() *testutil.Runner {
 			return []byte(f.ps), nil, f.psErr
 		}
 
-		f.started = append(f.started, time.Now())
-
-		return []byte(f.shim(argv)), nil, nil
+		return nil, nil, errBoom
 	}}
 }
 
@@ -254,7 +258,8 @@ func TestShowSelectsTheTabThenRaisesPane(t *testing.T) {
 
 	calls := r.Calls()
 	require.Len(t, calls, 2)
-	assert.Equal(t, []string{c.Shim, "panes", "focus", "--pane", "p", "--panel", "q", "--source", "user", yesFlag, jsonFlag}, calls[0])
+	assert.Equal(t, []string{c.Shim, "panes", "focus", "--pane", "p", "--panel", "q", "--source", "user", yesFlag, jsonFlag},
+		shimCall(t, calls[0]))
 	assert.Equal(t, []string{
 		envProgram, "-i", "HOME=/home/example", "PATH=/usr/bin:/bin", "USER=example", "LOGNAME=example",
 		"TMPDIR=/var/tmp/x", "SHELL=/bin/zsh", openProgram, "--env", "DO_NOT_TRACK=1", "--env", "RUNPANE_TELEMETRY_DISABLED=1",

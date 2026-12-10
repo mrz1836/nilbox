@@ -130,7 +130,7 @@ func TestStartEndsAtTwentySecondsEvenWhenAskingBlocks(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		r := &testutil.Runner{Script: func(ctx context.Context, argv []string) ([]byte, []byte, error) {
-			if argv[0] == envProgram {
+			if isOpen(argv) {
 				return nil, nil, nil
 			}
 

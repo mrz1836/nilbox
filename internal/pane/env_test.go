@@ -1,29 +1,53 @@
 package pane
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/mrz1836/nilbox/internal/testutil"
 )
 
-func TestEnvDropsPaneVariablesAndSetsTheSwitchesOnce(t *testing.T) {
+func TestTheClientRunsTheShimWithoutPanesVariablesWhateverItsRunner(t *testing.T) {
 	t.Parallel()
 
-	base := []string{
-		"HOME=/home/example", "PANE_SESSION_ID=a", "PANE_PANEL_ID=b", "PANE_DIR=/x", "PANEL=keep", "MY_PANE_X=keep",
-		"DO_NOT_TRACK=0", "RUNPANE_TELEMETRY_DISABLED=0", "PATH=/usr/bin",
+	env := []string{
+		"HOME=/home/example", "PANE_SESSION_ID=a", "PANE_PANEL_ID=secret-b", "PANE_DIR=/x", "PANEL=keep",
+		"MY_PANE_X=keep", "PANE_PANEL_ID=secret-again", "DO_NOT_TRACK=0", "PATH=/usr/bin",
 	}
-	before := append([]string(nil), base...)
+	before := slices.Clone(env)
 
-	got := Env(base)
+	r := &testutil.Runner{Stdout: `{"ok":true,"repos":[]}`}
+	c := Client{Run: r, Shim: "/shim/runpane", Env: env}
 
-	assert.Equal(t, []string{
-		"HOME=/home/example", "PANEL=keep", "MY_PANE_X=keep", "PATH=/usr/bin",
-		"RUNPANE_TELEMETRY_DISABLED=1", "DO_NOT_TRACK=1",
-	}, got)
-	assert.Equal(t, before, base, "the caller's slice is untouched")
-	assert.NotNil(t, Env(nil))
+	_, err := c.Repos(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, [][]string{{
+		envProgram, "-u", "PANE_SESSION_ID", "-u", "PANE_PANEL_ID", "-u", "PANE_DIR",
+		"RUNPANE_TELEMETRY_DISABLED=1", "DO_NOT_TRACK=1", "/shim/runpane", "repos", "list", jsonFlag,
+	}}, r.Calls(), "an injected runner that can't be given an environment runs it the same way")
+	assert.Equal(t, before, env, "the caller's slice is untouched")
+
+	for _, arg := range r.Calls()[0] {
+		assert.NotContains(t, arg, "secret", "only the variables' names reach the arguments")
+	}
+}
+
+func TestTheShimsEnvironmentIsChangedInTheRealChild(t *testing.T) {
+	t.Parallel()
+
+	path, fake := testutil.FakeTool(t, "runpane", testutil.FakeRun{
+		ReportEnv: []string{"PANE_PANEL_ID", "PANE_SESSION_ID", "RUNPANE_TELEMETRY_DISABLED", "DO_NOT_TRACK", "KEPT"},
+	})
+	env := []string{fake, "KEPT=yes", "PANE_PANEL_ID=b", "PANE_SESSION_ID=a", "DO_NOT_TRACK=0"}
+
+	stdout, _, err := NewRunner(env).Run(t.Context(), envProgram, shimArgs(env, path, []string{"repos", "list"})...)
+	require.NoError(t, err)
+	assert.Equal(t, "PANE_PANEL_ID=\nPANE_SESSION_ID=\nRUNPANE_TELEMETRY_DISABLED=1\nDO_NOT_TRACK=1\nKEPT=yes\n",
+		string(stdout), "Pane's variables are gone, the switches on, and the rest kept")
 }
 
 func TestValidID(t *testing.T) {

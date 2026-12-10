@@ -28,14 +28,18 @@ starts it with `open -a <that path>`, never by its bundle ID.
 
 ## The environment
 
-`Env(base)` drops every `PANE_*` variable (a leaked `PANE_PANEL_ID` would join new panes to another's
-session) and sets `RUNPANE_TELEMETRY_DISABLED=1` and `DO_NOT_TRACK=1`, once each. `NewRunner(base)` is
-the `execpath.Exec` a `Client` runs the shim with: that environment and output capped at `OutputLimit`
-(4 MiB). The client holds the same cap itself, so any runner is held to it.
+The client applies the shim's environment itself, whatever runner it is given (the app's own, or one a
+test or a measurement injects): it runs `/usr/bin/env -u <each PANE_* variable of Env>
+RUNPANE_TELEMETRY_DISABLED=1 DO_NOT_TRACK=1 <shim> <words...> --json` (`shimArgs`), so a leaked
+`PANE_PANEL_ID`, from the app started inside a Pane tab, never joins new panes to another's session, and
+Pane's tracking is off. Only the variables' names reach the arguments, never a value. `NewRunner(env)` is
+the default runner: `env` as the whole environment and output capped at `OutputLimit` (4 MiB). The client
+holds the same cap itself, so any runner is held to it. An exit of 127 or 126 (env, or the shim, found
+nothing to run, or nothing it could) is `ErrNotInstalled`.
 
 ## The client
 
-`Client{Run, Shim, ReadTimeout, WriteTimeout}` runs `<shim> <words...> --json`, with `--yes` before it on
+`Client{Run, Shim, ReadTimeout, WriteTimeout}` runs `<shim> <words...> --json` (through env, above), with `--yes` before it on
 every call that changes anything (the CLI checks `--yes` on the client alone). Reads time out at 15
 seconds and writes at 60 (`DefaultReadTimeout`, `DefaultWriteTimeout`).
 
@@ -138,9 +142,11 @@ reader, which falls back to zsh for a shell missing from `/etc/shells` and so co
 `Launcher{Run, Env, Home, Dirs, Log}.Open(ctx, Launch, Options{AddClones, Folder})` returns a `Result`
 (`PaneID`, `PanelID`, `CloneAdded`, `Unconfirmed`). In order:
 
-1. **Refusals before Pane is asked anything:** `Locate` (not installed, too old); the login shell
-   (`ShellError`, wrapping `ErrShellNotSupported`); Pane's `AGENTS.md` switch (`ErrRepoAgentsMd`, every
-   time, the clone saved or not; a Pane never opened has no config and no switch).
+1. **Refusals before Pane is asked anything** (`Launcher.Check`, which readiness asks alone): `Locate`
+   (not installed, too old, an unreadable `Info.plist`); the login shell (`ShellError`, wrapping
+   `ErrShellNotSupported`); Pane's config (`ErrConfigUnreadable`) and its `AGENTS.md` switch
+   (`ErrRepoAgentsMd`, every time, the clone saved or not; a Pane never opened has no config and no
+   switch).
 2. **Pane running:** `Repos`; when Pane isn't (or its shim is missing) `Start`, in the background
    unless `Focus`, then `Repos` again.
 3. **The clone**, matched by `paths.Same`; missing it is `AddRepo` (`CloneAdded` only when Pane says

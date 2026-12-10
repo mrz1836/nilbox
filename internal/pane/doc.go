@@ -2,8 +2,9 @@
 // command-line tool, runpane, and nothing else.
 //
 // It finds Pane.app and reads its version (Locate), finds the shim runpane is run
-// through (Shim), builds the environment the CLI runs in (Env), and runs each command the
-// app uses through an execpath.Runner (Client), decoding each command's own JSON result
+// through (Shim), and runs each command the app uses through an execpath.Runner (Client),
+// through env with Pane's variables unset and its tracking off whatever the runner,
+// decoding each command's own JSON result
 // and mapping its failures to the errors in errors.go. It starts Pane and brings it forward
 // through open, and reads and, with Pane quit, turns off a few switches of Pane's own config
 // file. It speaks no HTTP and never

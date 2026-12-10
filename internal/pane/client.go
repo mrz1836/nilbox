@@ -37,14 +37,20 @@ const (
 // not git's.
 const restoreCommand = "restore"
 
-// exitShimGone is the status the shim exits with when Pane has moved and no Node is left.
-const exitShimGone = 127
+// The statuses that say the shim never ran its CLI: env, or the shim, could not find the
+// program it starts (Pane moved, no Node left), or found one it can't run.
+const (
+	exitShimGone      = 127
+	exitShimNotUsable = 126
+)
 
-// Client runs Pane's CLI. The zero timeouts mean the defaults. Its Run should be
-// NewRunner's, so the CLI gets Env and its output is capped; a Client is safe for
-// concurrent use when its Run is.
+// Client runs Pane's CLI. The zero timeouts mean the defaults. Whatever runner it is given,
+// it runs the shim through env with its own changes to the environment (Pane's variables
+// unset, the telemetry switches on) and holds the output to OutputLimit; a Client is safe
+// for concurrent use when its Run is.
 type Client struct {
-	// Run starts the shim.
+	// Run starts the shim, through env, and the other programs it runs; NewRunner's runs
+	// them in Env.
 	Run execpath.Runner
 
 	// Shim is the absolute path of the runpane shim (see Shim).
@@ -53,8 +59,8 @@ type Client struct {
 	// ReadTimeout and WriteTimeout bound a call that reads and one that changes something.
 	ReadTimeout, WriteTimeout time.Duration
 
-	// Env is the app's environment, of which Start and Show give `open` only HOME, PATH, USER,
-	// LOGNAME, TMPDIR, and SHELL.
+	// Env is the app's environment: the shim runs without the Pane variables it names, and
+	// Start and Show give `open` only its HOME, PATH, USER, LOGNAME, TMPDIR, and SHELL.
 	Env []string
 }
 
@@ -411,7 +417,7 @@ func (c Client) exec(ctx context.Context, write bool, into any, words []string) 
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	stdout, _, runErr := c.Run.Run(tctx, c.Shim, append(slices.Clone(words), "--json")...)
+	stdout, _, runErr := c.Run.Run(tctx, envProgram, shimArgs(c.Env, c.Shim, words)...)
 
 	if ctx.Err() != nil {
 		return envelope{}, ctx.Err()
@@ -461,7 +467,7 @@ func judgeRun(label string, stdout []byte, err error) error {
 		return fmt.Errorf("%w: pane %s printed more than %d bytes", ErrUnreadable, label, OutputLimit)
 	case err == nil:
 		return nil
-	case execpath.ExitCode(err) == exitShimGone:
+	case execpath.ExitCode(err) == exitShimGone, execpath.ExitCode(err) == exitShimNotUsable:
 		return fmt.Errorf("pane %s: %w", label, ErrNotInstalled)
 	case execpath.ExitCode(err) >= 0:
 		return nil

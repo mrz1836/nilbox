@@ -66,7 +66,7 @@ func TestABudgetThatRunsOutDuringTheCreatingCallIsUnconfirmed(t *testing.T) {
 
 	run := r.run.Script
 	r.run.Script = func(c context.Context, argv []string) ([]byte, []byte, error) {
-		if len(argv) > 2 && argv[1]+" "+argv[2] == "panes adopt" {
+		if call, ok := shimArgv(argv); ok && call[1]+" "+call[2] == "panes adopt" {
 			<-c.Done() // Pane never answers: the launch's whole budget ends first
 
 			return nil, nil, c.Err()

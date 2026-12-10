@@ -129,33 +129,19 @@ type Launcher struct {
 	Log *slog.Logger
 }
 
-// Open runs a launch in Pane, in these steps. Before anything is asked of Pane: Pane must be
-// installed and new enough (Locate), the login shell must be one a launch works in, and
-// Pane's switch for writing into AGENTS.md must be off. Then it starts Pane when it isn't
-// running, finds or saves the clone, and finds a pane for the folder: one Pane lists, the
-// one an earlier launch used (restored), a new one (adopted), or the archived one that holds
-// the folder (restored). It opens the tab, brings Pane forward when asked, and shows the page.
-// A new tab or adoption that Pane doesn't confirm is reported as Unconfirmed, not as an error.
+// Open runs a launch in Pane, in these steps. Before anything is asked of Pane, what Check
+// checks. Then it starts Pane when it isn't running, finds or saves the clone, and finds a
+// pane for the folder: one Pane lists, the one an earlier launch used (restored), a new one
+// (adopted), or the archived one that holds the folder (restored). It opens the tab, brings
+// Pane forward when asked, and shows the page. A new tab or adoption that Pane may still open
+// is reported as Unconfirmed, not as an error.
 func (l Launcher) Open(ctx context.Context, launch Launch, opts Options) (Result, error) {
-	app, err := Locate(l.Dirs...)
+	app, err := l.check(ctx)
 	if err != nil {
 		return Result{}, err
 	}
 
-	run := l.Run
-	if run == nil {
-		run = NewRunner(l.Env)
-	}
-
-	if shell := LoginShell(ctx, l.Env, run); !ShellSupported(shell) {
-		return Result{}, ShellError{Shell: shell}
-	}
-
-	if err = l.checkAgentsMd(); err != nil {
-		return Result{}, err
-	}
-
-	client := Client{Run: run, Shim: shimPath(l.Home), Env: l.Env}
+	client := Client{Run: l.runner(), Shim: shimPath(l.Home), Env: l.Env}
 
 	repos, err := l.running(ctx, client, app, launch.Focus)
 	if err != nil {
@@ -171,6 +157,40 @@ func (l Launcher) Open(ctx context.Context, launch Launch, opts Options) (Result
 	res.CloneAdded = added
 
 	return res, err
+}
+
+// Check reports what would refuse a launch before Pane is asked anything, as Open refuses it:
+// Pane must be installed and new enough, and its version readable (Locate), the login shell
+// must be one a launch works in (ShellError), and Pane's config must be readable and its
+// switch for writing into AGENTS.md off (ErrRepoAgentsMd). It asks Pane nothing and starts
+// nothing.
+func (l Launcher) Check(ctx context.Context) error {
+	_, err := l.check(ctx)
+
+	return err
+}
+
+// check is Check, returning the Pane it found.
+func (l Launcher) check(ctx context.Context) (App, error) {
+	app, err := Locate(l.Dirs...)
+	if err != nil {
+		return app, err
+	}
+
+	if shell := LoginShell(ctx, l.Env, l.runner()); !ShellSupported(shell) {
+		return app, ShellError{Shell: shell}
+	}
+
+	return app, l.checkAgentsMd()
+}
+
+// runner is the launcher's runner: Run, or NewRunner(Env).
+func (l Launcher) runner() execpath.Runner {
+	if l.Run != nil {
+		return l.Run
+	}
+
+	return NewRunner(l.Env)
 }
 
 // checkAgentsMd refuses a launch while Pane writes its instructions into repositories. A

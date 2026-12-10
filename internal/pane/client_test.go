@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -52,7 +53,7 @@ func recorded(t *testing.T, fixture string, check bool) Client {
 
 	path, env := testutil.FakeTool(t, "runpane", run)
 
-	return Client{Run: execpath.Exec{Env: append(Env(nil), env), Limit: OutputLimit}, Shim: path}
+	return Client{Run: NewRunner([]string{env}), Shim: path}
 }
 
 // answering is a client whose runpane answers every call with stdout and the exit, in
@@ -64,6 +65,49 @@ func answering(stdout string, exit int) (Client, *testutil.Runner) {
 	}
 
 	return Client{Run: r, Shim: "/shim/runpane"}, r
+}
+
+// shimArgv returns the shim's own argv (its path, its words, and --json) when argv runs it,
+// through env after the client's changes to its environment, and false for any other
+// program the client runs (open, dscl, ps).
+func shimArgv(argv []string) ([]string, bool) {
+	if len(argv) < 4 || argv[0] != envProgram || argv[1] == "-i" {
+		return nil, false
+	}
+
+	i := slices.Index(argv, trackOff)
+	if i < 1 || argv[i-1] != telemetryOff || i+1 >= len(argv) {
+		return nil, false
+	}
+
+	return argv[i+1:], true
+}
+
+// isOpen reports whether argv runs open, through env with a scrubbed environment.
+func isOpen(argv []string) bool {
+	return len(argv) > 1 && argv[0] == envProgram && argv[1] == "-i"
+}
+
+// shimCall returns the shim's own argv within argv, which must run it.
+func shimCall(t *testing.T, argv []string) []string {
+	t.Helper()
+
+	call, ok := shimArgv(argv)
+	require.True(t, ok, "%v runs the shim through env", argv)
+
+	return call
+}
+
+// shimCalls returns each call's shim argv.
+func shimCalls(t *testing.T, calls [][]string) [][]string {
+	t.Helper()
+
+	out := make([][]string, 0, len(calls))
+	for _, argv := range calls {
+		out = append(out, shimCall(t, argv))
+	}
+
+	return out
 }
 
 var errKilled = errors.New("signal: killed")
@@ -140,7 +184,7 @@ func TestPanesOfEveryRepositoryAndPaused(t *testing.T) {
 
 	got, err := c.Panes(t.Context(), 0)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"/shim/runpane", "panes", "list", jsonFlag}, r.Calls()[0], "no --repo for 0")
+	assert.Equal(t, []string{"/shim/runpane", "panes", "list", jsonFlag}, shimCall(t, r.Calls()[0]), "no --repo for 0")
 	assert.True(t, got[0].Paused)
 
 	c, _ = answering(`{"ok":true,"repo":{},"panes":[]}`, 0)
@@ -385,7 +429,7 @@ func TestEveryCallsArgv(t *testing.T) {
 		{shim, "panes", "archive", "--pane", "p", "--source", "user", "--yes", jsonFlag},
 		{shim, "panes", "focus", "--pane", "p", "--panel", "q", "--source", "user", "--yes", jsonFlag},
 		{shim, "panes", "focus", "--pane", "p", "--source", "user", "--yes", jsonFlag},
-	}, r.Calls())
+	}, shimCalls(t, r.Calls()))
 }
 
 func TestWritesRefuseBadIDsWithoutRunning(t *testing.T) {
@@ -540,7 +584,7 @@ func TestErrorsOfTheCLI(t *testing.T) {
 		t.Parallel()
 
 		path, env := testutil.FakeTool(t, "runpane", testutil.FakeRun{Stderr: "runpane: Pane is missing\n", Exit: 127})
-		c := Client{Run: execpath.Exec{Env: append(Env(nil), env)}, Shim: path}
+		c := Client{Run: execpath.Exec{Env: []string{env}}, Shim: path}
 
 		_, err := c.Repos(t.Context())
 		require.ErrorIs(t, err, ErrNotInstalled)
@@ -599,7 +643,7 @@ func TestOutputOverTheCapIsRefused(t *testing.T) {
 	t.Parallel()
 
 	path, env := testutil.FakeTool(t, "runpane", testutil.LoadFakeRun(t, filepath.Join("testdata", "panes-list-two.json")))
-	c := Client{Run: execpath.Exec{Env: append(Env(nil), env), Limit: 100}, Shim: path}
+	c := Client{Run: execpath.Exec{Env: []string{env}, Limit: 100}, Shim: path}
 
 	_, err := c.Panes(t.Context(), 2)
 	require.ErrorIs(t, err, ErrUnreadable)
@@ -610,12 +654,12 @@ func TestOutputOverTheCapIsRefused(t *testing.T) {
 	require.ErrorIs(t, err, ErrUnreadable, "a runner with no cap of its own is held to the cap too")
 }
 
-func TestNewRunnerScrubsTheEnvironmentAndCapsOutput(t *testing.T) {
+func TestNewRunnerRunsInTheGivenEnvironmentAndCapsOutput(t *testing.T) {
 	t.Parallel()
 
 	r := NewRunner([]string{"A=1", "PANE_PANEL_ID=x"})
 
-	assert.Equal(t, []string{"A=1", "RUNPANE_TELEMETRY_DISABLED=1", "DO_NOT_TRACK=1"}, r.Env)
+	assert.Equal(t, []string{"A=1", "PANE_PANEL_ID=x"}, r.Env, "the client changes the shim's environment itself")
 	assert.Equal(t, OutputLimit, r.Limit)
 }
 

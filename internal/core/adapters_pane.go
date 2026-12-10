@@ -6,14 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 
 	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/brand"
-	"github.com/mrz1836/nilbox/internal/execpath"
 	"github.com/mrz1836/nilbox/internal/launcher/terminal"
 	"github.com/mrz1836/nilbox/internal/pane"
 	"github.com/mrz1836/nilbox/internal/paths"
@@ -27,6 +25,12 @@ type paneSettings interface {
 	Get(ctx context.Context) (settings.Settings, error)
 }
 
+// paneLauncher opens launches in Pane, and checks what would refuse one: pane.Launcher.
+type paneLauncher interface {
+	Open(ctx context.Context, l pane.Launch, o pane.Options) (pane.Result, error)
+	Check(ctx context.Context) error
+}
+
 // paneAccess is the app's way to Pane: it opens a launch there (terminal.PaneLauncher),
 // words what goes wrong, and says whether Pane is ready for launches (Autopilot's
 // readiness). It holds one lock per folder (withFolder), which a launch's steps and what
@@ -35,20 +39,8 @@ type paneSettings interface {
 type paneAccess struct {
 	prefs paneSettings
 
-	// run starts runpane, open, and dscl; nil means pane.NewRunner(env).
-	run execpath.Runner
-
-	// env is the environment runpane runs in, which the login shell is found from.
-	env []string
-
-	home string
-	log  *slog.Logger
-
-	// dirs are the folders Pane.app is looked for in; nil means pane.AppDirs(home).
-	dirs []string
-
-	// open is how a launch is opened; nil means a pane.Launcher over the fields above.
-	open func(ctx context.Context, l pane.Launch, o pane.Options) (pane.Result, error)
+	// pane reaches Pane, for a launch and for readiness alike.
+	pane paneLauncher
 
 	// mu guards busy, which names, by resolved folder, what holds that folder's lock now.
 	mu   sync.Mutex
@@ -74,38 +66,14 @@ func (folderBusyError) Unwrap() error { return errFolderBusy }
 
 var _ terminal.PaneLauncher = (*paneAccess)(nil)
 
-// newPaneAccess is the app's way to Pane over its options: the environment it runs runpane in
-// is this process's less the agent sessions' own variables, and an injected runner
-// (Options.Runner) runs every program of Pane's, as it does the terminals', so no real one is
-// started under it.
-func newPaneAccess(opts Options, prefs paneSettings, logger *slog.Logger) *paneAccess {
-	a := &paneAccess{
-		prefs: prefs, env: shellenv.Without(os.Environ(), agent.SessionEnv()...), home: opts.Home, log: logger,
-	}
-
-	if opts.Runner != nil {
-		a.run = telemetryOff{inner: opts.Runner}
-	}
-
-	return a
-}
-
-// telemetryOff runs an injected runner with what pane.NewRunner's environment adds to runpane:
-// Pane's tracking off. A runner that is not Exec can't be given an environment, so runpane is
-// started through env, which sets it.
-type telemetryOff struct {
-	inner execpath.Runner
-}
-
-// Run runs name with args, runpane through env with the telemetry switches set.
-func (t telemetryOff) Run(ctx context.Context, name string, args ...string) (stdout, stderr []byte, err error) {
-	if filepath.Base(name) != "runpane" {
-		return t.inner.Run(ctx, name, args...)
-	}
-
-	words := append(pane.Env(nil), name)
-
-	return t.inner.Run(ctx, "/usr/bin/env", append(words, args...)...)
+// newPaneAccess is the app's way to Pane over its options, through a pane.Launcher: its
+// environment is environ less the agent sessions' own variables, it looks for Pane.app in
+// apps, and an injected runner (Options.Runner) runs every program of Pane's, as it does the
+// terminals', so no real one is started under it (nil runs them with pane.NewRunner's).
+func newPaneAccess(opts Options, prefs paneSettings, environ, apps []string, logger *slog.Logger) *paneAccess {
+	return &paneAccess{prefs: prefs, pane: pane.Launcher{
+		Run: opts.Runner, Env: shellenv.Without(environ, agent.SessionEnv()...), Home: opts.Home, Dirs: apps, Log: logger,
+	}}
 }
 
 // OpenLaunch opens the launch's script in Pane: a new tab of the folder's pane, one launch at
@@ -136,7 +104,7 @@ func (a *paneAccess) OpenLaunch(ctx context.Context, l terminal.Launch) (termina
 	err = a.withFolder(l.Dir, launchHolder(l), func() error {
 		var openErr error
 
-		res, openErr = a.opener()(ctx, launch, pane.Options{AddClones: set.PaneAddsClones, Folder: brand.Name})
+		res, openErr = a.pane.Open(ctx, launch, pane.Options{AddClones: set.PaneAddsClones, Folder: brand.Name})
 
 		return openErr
 	})
@@ -155,24 +123,6 @@ func (a *paneAccess) OpenLaunch(ctx context.Context, l terminal.Launch) (termina
 	return terminal.Opened{
 		Ref: terminal.PaneRef(res.PaneID, res.PanelID), Notice: paneNotice(res, repoName(l)), Unconfirmed: res.Unconfirmed,
 	}, nil
-}
-
-// appDirs returns the folders Pane.app is looked for in.
-func (a *paneAccess) appDirs() []string {
-	if a.dirs != nil {
-		return a.dirs
-	}
-
-	return pane.AppDirs(a.home)
-}
-
-// opener returns how a launch is opened.
-func (a *paneAccess) opener() func(ctx context.Context, l pane.Launch, o pane.Options) (pane.Result, error) {
-	if a.open != nil {
-		return a.open
-	}
-
-	return pane.Launcher{Run: a.run, Env: a.env, Home: a.home, Dirs: a.appDirs(), Log: a.log}.Open
 }
 
 // withFolder runs fn while it holds the lock of dir, resolved, for holder (what takes it, in
@@ -357,34 +307,28 @@ func paneShellWords(shell string) string {
 }
 
 // problem says why Pane can't take a launch now, as readiness words it, or "" when nothing
-// is in the way: a Pane that is too old, a login shell a launch doesn't work in, or Pane's
-// switch for writing into AGENTS.md. It asks Pane nothing and never starts it.
+// is in the way: what refuses a launch before Pane is asked anything (pane.Launcher.Check),
+// a Pane too old or whose version can't be read, a login shell a launch doesn't work in, or
+// Pane's config unreadable or set to write into AGENTS.md files. It asks Pane nothing and
+// never starts it.
 func (a *paneAccess) problem(ctx context.Context) (found, fix string) {
-	_, err := pane.Locate(a.appDirs()...)
+	err := a.pane.Check(ctx)
+
 	if tooOld, ok := errors.AsType[pane.TooOldError](err); ok {
 		return strings.TrimSuffix(strings.TrimPrefix(paneTooOld(tooOld.Have), "Pane "), "."), "Update Pane."
 	}
 
-	if errors.Is(err, pane.ErrAppUnreadable) {
-		return "has an Info.plist whose version can't be read, so it can't be checked", "Reinstall Pane, " + orElsewhere
+	if shell, ok := errors.AsType[pane.ShellError](err); ok {
+		return shellProblem(shell.Shell), chooseElsewhere
 	}
-
-	run := a.run
-	if run == nil {
-		run = pane.NewRunner(a.env)
-	}
-
-	if shell := pane.LoginShell(ctx, a.env, run); !pane.ShellSupported(shell) {
-		return shellProblem(shell), chooseElsewhere
-	}
-
-	set, err := pane.ReadSettings(a.home)
 
 	switch {
+	case errors.Is(err, pane.ErrAppUnreadable):
+		return "has an Info.plist whose version can't be read, so it can't be checked", "Reinstall Pane, " + orElsewhere
 	case errors.Is(err, pane.ErrConfigUnreadable):
 		return "has a settings file, ~/.pane/config.json, that can't be read: it must be an ordinary file under 1 MiB " +
 			"holding one JSON object", "Repair or remove it while Pane is quit, " + orElsewhere
-	case err == nil && set.RepoAgentsMd:
+	case errors.Is(err, pane.ErrRepoAgentsMd):
 		return "is set to write its instructions into your repositories' AGENTS.md files, which an agent could commit " +
 			"into a pull request", "Turn off \"Publish Pane instructions to AGENTS.md\" in Pane's settings, " + orElsewhere
 	}

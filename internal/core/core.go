@@ -672,8 +672,10 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// The terminal drivers run open and osascript without any agent session's variables,
 	// so a terminal app they start never hands them to its tabs (terminalRunner).
 	// A launch in Pane goes through runpane, with the agent sessions' own variables dropped
-	// from its environment as the terminals' are.
-	panes := newPaneAccess(opts, prefs, logger)
+	// from its environment as the terminals' are. The terminals, Pane among them, are
+	// looked for in the folders apps are installed in.
+	apps := pane.AppDirs(opts.Home)
+	panes := newPaneAccess(opts, prefs, os.Environ(), apps, logger)
 	registry := terminal.DefaultRegistry(terminalRunner(opts, search, os.Environ()), panes)
 	follow := followSessions(pool, prefs, opts, sessionsHeard{sink: opts.Events, fixes: fixesWake, followed: followed},
 		logger, runner, registry, agentRunners, rereads, backgroundTokens{engine: engine})
@@ -799,7 +801,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	fixesWake.follower, passRecorder.fixes = fixFollower, fixPasses
 	// One terminal opens the runs in the user's terminal, and the terminal in a run's folder
 	// or a clone, for the runs and for Release alike.
-	opener := launcher.NewCommandOpener(launch, pane.AppDirs(opts.Home)...)
+	opener := launcher.NewCommandOpener(launch, apps...)
 	terminals := terminalRuns{
 		launch: opts.Paths.Launch, opener: opener, clock: opts.Clock, logger: logger, shell: shellEnv.Shell,
 	}
@@ -951,7 +953,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		launch: launch, prompts: promptStore, profiles: profileStore, settings: prefs, defaults: defaultsStore,
 		inbox: inboxStore, status: serviceStatus, shell: shellEnv, search: search, registry: registry,
 		banners: opts.Banners, home: opts.Home, logger: logger, runners: agentRunners, environ: shellEnv.Env,
-		panes: panes,
+		panes: panes, apps: apps,
 	}
 	readiness := newReadyChecks(agents)
 	background.requests = func(ctx context.Context, run autopilot.RunRequest) (launcher.LaunchRequest, error) {

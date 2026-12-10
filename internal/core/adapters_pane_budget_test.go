@@ -4,7 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -60,39 +60,47 @@ func TestNoticesNameTheRepositoryNotItsFolder(t *testing.T) {
 	assert.Contains(t, uierr.Message(err), "Pane doesn't have example-repo yet.")
 }
 
-// paneOverRunner is the app's way to Pane over an injected runner, with Pane 2.4.269 installed
-// and started before in a home of the test's own, and a clone of example-repo that Pane has
-// saved, with no pane. answer answers each runpane call by its first two words ("repos
-// list"); a call it gives no answer to adopts the clone.
-func paneOverRunner(t *testing.T, answer func(ctx context.Context, words string) []byte) (*paneAccess, string) {
+// runnerPane is the app's way to Pane as newPaneAccess builds it over an injected runner,
+// with Pane 2.4.269 installed and started before in a home of the test's own, and a clone of
+// example-repo that Pane has saved, with no pane.
+type runnerPane struct {
+	*paneAccess
+
+	run         *testutil.Runner
+	clone, shim string
+}
+
+// paneOverRunner builds a runnerPane whose environment is the login shell /bin/sh, the home,
+// and env. answer answers each runpane call by its first two words ("repos list"); a call it
+// gives no answer to adopts the clone.
+func paneOverRunner(t *testing.T, answer func(ctx context.Context, words string) []byte, env ...string) runnerPane {
 	t.Helper()
 
 	home := t.TempDir()
 	installPane(t, home, "2.4.269")
 
-	shim := filepath.Join(home, ".pane", "bin", "runpane")
-	require.NoError(t, os.MkdirAll(filepath.Dir(shim), 0o750))
-	require.NoError(t, os.WriteFile(shim, []byte("x"), 0o600))
-	require.NoError(t, os.Chmod(shim, 0o700)) //nolint:gosec // the shim must be executable
+	p := runnerPane{shim: filepath.Join(home, ".pane", "bin", "runpane"), clone: filepath.Join(t.TempDir(), "example-repo")}
+	require.NoError(t, os.MkdirAll(filepath.Dir(p.shim), 0o750))
+	require.NoError(t, os.WriteFile(p.shim, []byte("x"), 0o600))
+	require.NoError(t, os.Chmod(p.shim, 0o700)) //nolint:gosec // the shim must be executable
+	require.NoError(t, os.Mkdir(p.clone, 0o750))
 
-	clone := filepath.Join(t.TempDir(), "example-repo")
-	require.NoError(t, os.Mkdir(clone, 0o750))
-
-	runner := &testutil.Runner{Script: func(ctx context.Context, argv []string) ([]byte, []byte, error) {
-		if argv[0] != "/usr/bin/env" || !strings.HasSuffix(argv[3], "runpane") {
+	p.run = &testutil.Runner{Script: func(ctx context.Context, argv []string) ([]byte, []byte, error) {
+		at := slices.Index(argv, p.shim)
+		if argv[0] != "/usr/bin/env" || at < 0 || len(argv) < at+3 {
 			t.Errorf("an unexpected program %v", argv)
 
 			return nil, nil, assert.AnError
 		}
 
-		words := argv[4] + " " + argv[5]
+		words := argv[at+1] + " " + argv[at+2]
 		if out := answer(ctx, words); out != nil {
 			return out, nil, nil
 		}
 
 		switch words {
 		case "repos list":
-			return []byte(`{"ok":true,"repos":[{"id":2,"name":"example-repo","path":"` + clone + `"}]}`), nil, nil
+			return []byte(`{"ok":true,"repos":[{"id":2,"name":"example-repo","path":"` + p.clone + `"}]}`), nil, nil
 		case "panes list":
 			return []byte(`{"ok":true,"panes":[]}`), nil, nil
 		}
@@ -101,12 +109,15 @@ func paneOverRunner(t *testing.T, answer func(ctx context.Context, words string)
 			nil, nil
 	}}
 
-	a := newPaneAccess(Options{Runner: runner, Home: home}, paneSettingsFake{}, nil)
-	a.env = []string{"SHELL=/bin/sh", "HOME=" + home}
-	a.dirs = []string{filepath.Join(home, "Applications")}
+	environ := append([]string{"SHELL=/bin/sh", "HOME=" + home}, env...)
+	p.paneAccess = newPaneAccess(Options{Runner: p.run, Home: home}, paneSettingsFake{}, environ,
+		[]string{filepath.Join(home, "Applications")}, nil)
 
-	return a, clone
+	return p
 }
+
+// answersAll leaves every runpane call to paneOverRunner's own answers.
+func answersAll(context.Context, string) []byte { return nil }
 
 func TestAPaneOpenStoppedBeforeItsTabIsWordedAndOneStoppedDuringItIsUnconfirmed(t *testing.T) {
 	t.Parallel()
@@ -132,9 +143,9 @@ func TestAPaneOpenStoppedBeforeItsTabIsWordedAndOneStoppedDuringItIsUnconfirmed(
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 
-		a, clone := paneOverRunner(t, stopAt("panes list", cancel))
+		p := paneOverRunner(t, stopAt("panes list", cancel))
 
-		_, err := a.OpenLaunch(ctx, terminal.Launch{Script: paneScript, Dir: clone, Clone: clone, Repo: ghRepo})
+		_, err := p.OpenLaunch(ctx, terminal.Launch{Script: paneScript, Dir: p.clone, Clone: p.clone, Repo: ghRepo})
 		require.ErrorIs(t, err, context.Canceled)
 		assert.Equal(t, "The launch was stopped before Pane was asked for its tab, so nothing started. Launch again.",
 			uierr.Message(err))
@@ -146,9 +157,9 @@ func TestAPaneOpenStoppedBeforeItsTabIsWordedAndOneStoppedDuringItIsUnconfirmed(
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 
-		a, clone := paneOverRunner(t, stopAt("panes adopt", cancel))
+		p := paneOverRunner(t, stopAt("panes adopt", cancel))
 
-		got, err := a.OpenLaunch(ctx, terminal.Launch{Script: paneScript, Dir: clone, Clone: clone, Repo: ghRepo})
+		got, err := p.OpenLaunch(ctx, terminal.Launch{Script: paneScript, Dir: p.clone, Clone: p.clone, Repo: ghRepo})
 		require.NoError(t, err)
 		assert.Equal(t, terminal.Opened{Notice: unconfirmed, Unconfirmed: true}, got)
 	})
@@ -156,7 +167,7 @@ func TestAPaneOpenStoppedBeforeItsTabIsWordedAndOneStoppedDuringItIsUnconfirmed(
 	t.Run("an answer to the adopt that can't be read", func(t *testing.T) {
 		t.Parallel()
 
-		a, clone := paneOverRunner(t, func(_ context.Context, words string) []byte {
+		p := paneOverRunner(t, func(_ context.Context, words string) []byte {
 			if words == "panes adopt" {
 				return []byte(`{"ok":false,"error":{"code":"ERR_RUNPANE_RESULT_UNREADABLE","message":"x"}}`)
 			}
@@ -164,62 +175,32 @@ func TestAPaneOpenStoppedBeforeItsTabIsWordedAndOneStoppedDuringItIsUnconfirmed(
 			return nil
 		})
 
-		got, err := a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: clone, Clone: clone, Repo: ghRepo})
+		got, err := p.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: p.clone, Clone: p.clone, Repo: ghRepo})
 		require.NoError(t, err)
 		assert.Equal(t, terminal.Opened{Notice: unconfirmed, Unconfirmed: true}, got, "recorded, with its notice")
 	})
 }
 
 // TestAnInjectedRunnerRunsEveryProgramOfPanes proves a core with Options.Runner never starts a
-// real runpane, open, or dscl: they all go through the injected runner.
+// real runpane, open, or dscl: they all go through the injected runner, and runpane runs with
+// the environment pane.Client gives it on any runner, so a variable of the Pane tab the app
+// was started from never reaches it.
 func TestAnInjectedRunnerRunsEveryProgramOfPanes(t *testing.T) {
 	t.Parallel()
 
-	home := t.TempDir()
-	dirs := []string{filepath.Join(home, "Applications")}
-	installPane(t, home, "2.4.269")
+	p := paneOverRunner(t, answersAll, "PANE_PANEL_ID=a-host-tab")
 
-	shim := filepath.Join(home, ".pane", "bin", "runpane")
-	require.NoError(t, os.MkdirAll(filepath.Dir(shim), 0o750))
-	require.NoError(t, os.WriteFile(shim, []byte("x"), 0o600))
-	require.NoError(t, os.Chmod(shim, 0o700)) //nolint:gosec // the shim must be executable
-
-	clone := filepath.Join(t.TempDir(), "example-repo")
-	require.NoError(t, os.Mkdir(clone, 0o750))
-
-	runner := &testutil.Runner{Script: func(_ context.Context, argv []string) ([]byte, []byte, error) {
-		switch {
-		case argv[0] == "/usr/bin/env" && strings.HasSuffix(argv[3], "runpane"):
-			switch argv[4] + " " + argv[5] {
-			case "repos list":
-				return []byte(`{"ok":true,"repos":[{"id":2,"name":"example-repo","path":"` + clone + `"}]}`), nil, nil
-			case "panes list":
-				return []byte(`{"ok":true,"panes":[]}`), nil, nil
-			}
-
-			return []byte(`{"ok":true,"items":[{"ok":true,"paneId":"` + panePaneID + `","panelId":"` + panePanelID + `"}]}`),
-				nil, nil
-		default:
-			t.Errorf("an unexpected program %v", argv)
-
-			return nil, nil, assert.AnError
-		}
-	}}
-
-	a := newPaneAccess(Options{Runner: runner, Home: home}, paneSettingsFake{}, nil)
-	a.env = []string{"SHELL=/bin/sh", "HOME=" + home}
-	a.dirs = dirs
-
-	got, err := a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: clone, Clone: clone, Repo: ghRepo})
+	got, err := p.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: p.clone, Clone: p.clone, Repo: ghRepo})
 	require.NoError(t, err)
 	assert.Equal(t, panePaneID+"/"+panePanelID, got.Ref)
 
-	calls := runner.Calls()
+	calls := p.run.Calls()
 	require.NotEmpty(t, calls)
 
 	for _, argv := range calls {
-		assert.Equal(t, []string{"/usr/bin/env", "RUNPANE_TELEMETRY_DISABLED=1", "DO_NOT_TRACK=1", shim}, argv[:4],
-			"runpane runs with Pane's tracking off, through the injected runner")
+		assert.Equal(t, []string{
+			"/usr/bin/env", "-u", "PANE_PANEL_ID", "RUNPANE_TELEMETRY_DISABLED=1", "DO_NOT_TRACK=1", p.shim,
+		}, argv[:6], "runpane runs without the host tab's variable and with Pane's tracking off")
 	}
 }
 
@@ -233,10 +214,7 @@ func TestReadinessReportsWhatLaunchesRefuse(t *testing.T) {
 
 		r := newRoutineRig(t)
 		r.deps.registry = terminal.NewRegistry(&scriptOpener{id: terminal.Pane})
-		r.deps.panes = &paneAccess{
-			home: r.deps.home, env: []string{"SHELL=" + shell, "HOME=" + r.deps.home},
-			dirs: []string{filepath.Join(r.deps.home, "Applications")},
-		}
+		readyPane(r, shell)
 
 		_, err := r.settings.SetTerminal(t.Context(), terminal.Pane)
 		require.NoError(t, err)
