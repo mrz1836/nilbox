@@ -94,8 +94,10 @@ type home struct {
 	// threads are what is known of each linked thread, by ID.
 	threads map[string]*thread
 
-	// rollouts reads the home's rollout files, for when the daemon cannot be reached.
+	// rollouts reads the home's rollout files, for when the daemon cannot be reached, and
+	// follows holds how far each linked thread's own file was read then, by ID.
 	rollouts *rollouts
+	follows  map[string]*rolloutFollow
 }
 
 // thread is what is known of one thread.
@@ -224,7 +226,7 @@ func (o *Observer) home(codexHome string) *home {
 		path = filepath.Join(o.cfg.Home, codexInfo().ConfigDir)
 	}
 
-	h := &home{path: path, threads: map[string]*thread{}, rollouts: newRollouts(path)}
+	h := &home{path: path, threads: map[string]*thread{}, rollouts: newRollouts(path), follows: map[string]*rolloutFollow{}}
 	o.homes[codexHome] = h
 
 	return h
@@ -244,7 +246,10 @@ func (o *Observer) refresh(
 	h.asked, h.ids = now, idsOf(recs)
 
 	if !connected {
-		return o.linkRollouts(h, recs, now)
+		linked := o.linkRollouts(h, recs, now)
+		o.followRollouts(ctx, h, threadIDs(recs, linked), now)
+
+		return linked
 	}
 
 	linked, err := o.ask(ctx, h, recs, now)
@@ -282,13 +287,14 @@ func (o *Observer) connect(ctx context.Context, h *home, codexHome string, now t
 
 		if err.Error() != h.failure {
 			h.failure = err.Error()
-			o.logger.WarnContext(ctx, "could not reach Codex's app server; following its sessions by their processes",
+			o.logger.WarnContext(ctx, "could not reach Codex's app server; following its sessions through their rollout files",
 				"codexHome", codexHome, "error", err)
 		}
 
 		return false
 	}
 
+	h.close() // what the rollout files showed gives way to the daemon
 	h.client, h.dialed, h.failure, h.asked = client, time.Time{}, "", time.Time{}
 
 	return true
@@ -414,6 +420,57 @@ func (o *Observer) linkRollouts(h *home, recs []sessions.Record, now time.Time) 
 	}
 
 	return linkAll(h.rollouts.threads(starts, now), recs, taken)
+}
+
+// followRollouts reads, for when the daemon cannot be reached, what the rollout file of
+// each thread in ids gained since it was last read, and keeps what its latest turn shows
+// as the thread's: a thread with no turn read yet stays unknown. It forgets the threads no
+// longer followed.
+func (o *Observer) followRollouts(ctx context.Context, h *home, ids []string, now time.Time) {
+	for _, id := range ids {
+		o.followRollout(ctx, h, id, now)
+	}
+
+	for id := range h.follows {
+		if !slices.Contains(ids, id) {
+			delete(h.follows, id)
+			delete(h.threads, id)
+		}
+	}
+}
+
+// followRollout reads what the rollout file of the thread id gained, and keeps what its
+// latest turn shows as the thread's, once it shows one.
+func (o *Observer) followRollout(ctx context.Context, h *home, id string, now time.Time) {
+	f := h.follows[id]
+	if f == nil {
+		f = &rolloutFollow{}
+		h.follows[id] = f
+	}
+
+	if !f.locate(filepath.Join(h.path, rolloutsDir), id, now) {
+		return
+	}
+
+	if err := f.follow(); err != nil {
+		o.logger.DebugContext(ctx, "could not follow a Codex session's rollout file", "thread", id, "error", err)
+		f.lost(now)
+
+		return
+	}
+
+	if f.state == "" {
+		return
+	}
+
+	t := h.threads[id]
+	if t == nil {
+		t = &thread{}
+		h.threads[id] = t
+	}
+
+	t.turnState, t.turnDetail, t.message = f.state, f.detail, f.message
+	t.acted = t.acted || f.takeActed()
 }
 
 // read reads one thread, and its latest turn unless the turn read last settled.
@@ -615,7 +672,8 @@ func (o *Observer) recheck(ctx context.Context, r sessions.Record, now time.Time
 	return processRunning, r.PID
 }
 
-// close closes a home's connection, if it has one.
+// close closes a home's connection, if it has one, and forgets what it knew of the
+// home's threads.
 func (h *home) close() {
 	if h.client != nil {
 		_ = h.client.Close()
@@ -623,6 +681,7 @@ func (h *home) close() {
 	}
 
 	clear(h.threads)
+	clear(h.follows)
 }
 
 // linkAll links each session not yet linked to the thread it started, taking each

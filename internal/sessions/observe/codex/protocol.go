@@ -7,8 +7,9 @@
 // The daemon reports a thread it hosts live, with the approval or input it waits for; of
 // a thread it does not host it still serves what the thread recorded, which tells a turn
 // in progress from one finished, and the last message. When the daemon cannot be reached
-// at all, a session is linked through the first line of the rollout file Codex writes,
-// and only whether its process runs is known.
+// at all, as for a Codex home no daemon runs for, a session is linked through the first
+// line of the rollout file Codex writes, and the rest of that file, followed as it grows,
+// tells the same of its latest turn (follow.go).
 //
 // This package is the anti-corruption layer for Codex: everything here that knows its
 // protocol's shapes turns them into the sessions package's State. The client is
@@ -177,7 +178,7 @@ func TurnState(t Turn) (sessions.State, string) {
 
 		return sessions.StateIdle, "The last turn failed"
 	case t.Status == turnInterrupted:
-		return sessions.StateIdle, "The last turn was interrupted"
+		return sessions.StateIdle, Interrupted
 	default:
 		return sessions.StateUnknown, ""
 	}

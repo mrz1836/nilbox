@@ -9,7 +9,13 @@ agent reports into it and emits `event.SessionsUpdated`; one `Observer` per agen
 own shapes into one `State`: `observe/claude` runs `claude agents --json` and reads the transcript
 tail, and `observe/codex` talks to Codex's app-server daemon over `codex app-server proxy` with a
 read-only JSON-RPC client (its `Allowed` methods only, over a WebSocket it speaks itself, since only
-`internal/github` speaks HTTP), falling back to the rollout files. Each observer degrades to
+`internal/github` speaks HTTP), falling back to the rollout files when no daemon answers, as for
+a profile's own Codex home whose launches all passed config overrides, so none started one: the
+first line of each links a session to its thread, and the rest, followed as it grows (`follow.go`:
+its last 4 MB the first time, at most 4 MB a poll, lines over 1 MB passed over, through
+`paths.OpenRegular`), tells its latest turn's `task_started`, `task_complete`, or `turn_aborted`,
+the agent's last message, and each command's `item_completed`, which reads as Working or Idle with
+`OutsideServer`, as a thread the daemon doesn't host does. Each observer degrades to
 `StateUnknown` rather than guess, and a session's process says whether it still runs. Following
 never sends a session anything, and nothing here reaches the network.
 

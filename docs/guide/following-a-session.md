@@ -164,9 +164,11 @@ The app asks each agent through the interface it supports for this, and never th
   included. Codex runs a session started with overrides, which a launch adds only when you turn
   on [Codex's effort or Fast mode](launching-a-session.md), in its own process instead: the
   daemon then knows only what the session recorded, so the card shows **Working** or **Idle**,
-  never that it waits for you, and says why. When the daemon can't be reached, the session is linked through the first
-  line of the rollout file Codex writes, and the card shows **Status unavailable** while it
-  runs.
+  never that it waits for you, and says why. When the daemon can't be reached, as for a
+  profile with its own Codex home where no session ever started one, the session is linked
+  through the first line of the rollout file Codex writes, and the rest of that file, read as
+  it grows, gives the card the same **Working** or **Idle** and last message. Only while
+  neither says how it is does the card show **Status unavailable**.
 
 ## What came of it on GitHub
 

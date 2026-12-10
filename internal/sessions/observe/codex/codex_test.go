@@ -927,8 +927,8 @@ func TestObserveWithoutTheDaemon(t *testing.T) {
 
 	got := h.observe(t, r)
 	assert.Equal(t, embeddedThread, got["s1"].AgentSessionID, "linked through its rollout file")
-	assert.Equal(t, sessions.StateUnknown, got["s1"].State, "running, and how is unavailable")
-	assert.Contains(t, got["s1"].Detail, "isn't reachable")
+	assert.Equal(t, sessions.StateWorking, got["s1"].State, "the file says its turn started")
+	assert.Equal(t, codex.OutsideServer, got["s1"].Detail, "and the card says why it shows no more")
 	assert.Equal(t, 720, got["s1"].PID)
 
 	h.now = h.now.Add(time.Second)
@@ -938,6 +938,85 @@ func TestObserveWithoutTheDaemon(t *testing.T) {
 	h.now = h.now.Add(codex.Redial)
 	h.observe(t, r)
 	assert.Equal(t, []string{codexHome, codexHome}, h.dialer.dials())
+}
+
+// appendRollout adds lines, each ended, to the rollout file at path.
+func appendRollout(t *testing.T, path string, lines ...string) {
+	t.Helper()
+
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // the test's own temp file
+	require.NoError(t, err)
+
+	_, err = f.WriteString(strings.Join(lines, "\n") + "\n")
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+}
+
+func TestObserveWithoutTheDaemonFollowsTheRollout(t *testing.T) {
+	t.Parallel()
+
+	// A profile's own Codex home, whose launches all passed config overrides, has no daemon:
+	// the session's rollout file tells what its latest turn shows.
+	h := newHarness(t)
+	h.dialer.err = errDialRefused
+	h.procs.List = []procs.Process{{PID: 740, PPID: 600, Command: codexCommand, Dir: embeddedDir}}
+	h.alive[740] = true
+
+	codexHome := t.TempDir()
+	own := launchedAt().Add(3 * time.Second)
+	path := writeRollout(t, codexHome, own, "own-thread", embeddedDir, rolloutStamp(own), h.now)
+
+	r := rec("s1", embeddedDir)
+	r.ConfigDir = codexHome
+
+	got := h.observe(t, r)["s1"]
+	assert.Equal(t, "own-thread", got.AgentSessionID)
+	assert.Equal(t, sessions.StateUnknown, got.State, "no turn yet")
+	assert.Contains(t, got.Detail, "isn't reachable")
+
+	r.AgentSessionID, r.PID = "own-thread", 740
+
+	appendRollout(t, path,
+		`{"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}`,
+		`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","id":"exec-1",`+
+			`"command":["/bin/zsh","-lc","gh pr checks 12"],"status":"completed","exit_code":0}}}`,
+	)
+
+	h.now = h.now.Add(codex.Poll)
+	got = h.observe(t, r)["s1"]
+	assert.Equal(t, sessions.Observation{
+		ID: "s1", State: sessions.StateWorking, Detail: codex.OutsideServer, PID: 740,
+	}, got, "its turn started, and it can't say when it waits for the user")
+
+	appendRollout(t, path,
+		`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","id":"exec-2",`+
+			`"command":["/bin/zsh","-lc","git push origin HEAD"],"status":"completed","exit_code":0}}}`,
+		`{"type":"event_msg","payload":{"type":"task_complete","turn_id":"t1","last_agent_message":"Pushed the fix."}}`,
+	)
+
+	h.now = h.now.Add(codex.Poll)
+	got = h.observe(t, r)["s1"]
+	assert.Equal(t, sessions.StateIdle, got.State)
+	assert.Equal(t, "Pushed the fix.", got.LastMessage)
+	assert.True(t, got.Acted, "its push changed GitHub")
+
+	h.now = h.now.Add(codex.Poll)
+	assert.False(t, h.observe(t, r)["s1"].Acted, "told once")
+
+	appendRollout(t, path,
+		`{"type":"event_msg","payload":{"type":"task_started","turn_id":"t2"}}`,
+		`{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"t2","reason":"interrupted"}}`,
+	)
+
+	h.now = h.now.Add(codex.Poll)
+	got = h.observe(t, r)["s1"]
+	assert.Equal(t, sessions.StateIdle, got.State)
+	assert.Equal(t, codex.Interrupted, got.Detail)
+
+	delete(h.alive, 740)
+
+	h.now = h.now.Add(codex.Poll)
+	assert.Equal(t, sessions.StateEnded, h.observe(t, r)["s1"].State, "its process says it ended, whatever the file says")
 }
 
 func TestObserveClosesWhatItNoLongerNeeds(t *testing.T) {

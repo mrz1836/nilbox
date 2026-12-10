@@ -27,7 +27,9 @@ type Dialer interface {
 
 // ProxyDialer connects through `codex app-server proxy`, a child process that carries
 // the connection over its standard input and output to the daemon's socket. It never
-// starts the daemon: a Codex session started in a terminal does that.
+// starts the daemon: a Codex session started in a terminal does that, unless it was
+// started with config overrides, so a profile's own Codex home may have none, and its
+// sessions are followed through their rollout files (follow.go).
 type ProxyDialer struct {
 	// Finder finds the codex command.
 	Finder execpath.Finder
