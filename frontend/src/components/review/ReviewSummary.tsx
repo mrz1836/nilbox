@@ -507,16 +507,22 @@ function reviewerWords(r: ReviewEntry): string {
 }
 
 // ReviewerLine is one reviewer's line: their picture, their name, where they stand, and
-// whether the review that says so was of an earlier commit.
+// whether the review that says so was of an earlier commit. Its words wrap beside the
+// picture when the line is too narrow for them, rather than run under what follows it
+// (Re-request, a row action), and a word too long for a line of its own is cut short.
 function ReviewerLine({ r }: { r: ReviewEntry }) {
   const waiting = r.state === '' || askedAgain(r)
 
   return (
     <>
       <PersonAvatar login={r.author} />
-      <span className="min-w-0 truncate font-medium text-text">{r.author}</span>
-      <span className={`shrink-0 ${waiting ? 'text-muted' : toneText[reviewTone(r.state)]}`}>{reviewerWords(r)}</span>
-      {r.outdated && !waiting && <span className="shrink-0">an earlier commit</span>}
+      <span className="flex min-w-0 flex-wrap gap-x-1.5">
+        <span className="min-w-0 truncate font-medium text-text">{r.author}</span>
+        <span className={`min-w-0 truncate ${waiting ? 'text-muted' : toneText[reviewTone(r.state)]}`}>
+          {reviewerWords(r)}
+        </span>
+        {r.outdated && !waiting && <span className="min-w-0 truncate">an earlier commit</span>}
+      </span>
     </>
   )
 }
