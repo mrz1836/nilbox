@@ -60,14 +60,23 @@ func (s *Service) SetIntegrationPath(ctx context.Context, id integrationprefs.ID
 	return s.saveIntegrations(ctx, values, event.IntegrationsChanged{CopyChosen: true})
 }
 
+// checkTool refuses an integration this build doesn't know and one that isn't a tool.
+func checkTool(id integrationprefs.ID) error {
+	switch {
+	case !id.Valid():
+		return fmt.Errorf("%w: %q", integrationprefs.ErrUnknownIntegration, id)
+	case !id.Tool():
+		return fmt.Errorf("%w: %q", integrationprefs.ErrNotATool, id)
+	}
+
+	return nil
+}
+
 // checkIntegrationPath refuses an integration that isn't a tool and a path that isn't an
 // executable file, and returns its write.
 func (s *Service) checkIntegrationPath(id integrationprefs.ID, path string) (map[string]string, error) {
-	switch {
-	case !id.Valid():
-		return nil, fmt.Errorf("%w: %q", integrationprefs.ErrUnknownIntegration, id)
-	case !id.Tool():
-		return nil, fmt.Errorf("%w: %q", integrationprefs.ErrNotATool, id)
+	if err := checkTool(id); err != nil {
+		return nil, err
 	}
 
 	path = strings.TrimSpace(path)
@@ -136,6 +145,26 @@ func (s *Service) SetScriptSources(ctx context.Context, magexTargets, repoFiles 
 // shows once rather than at every start. Nothing else hears of it.
 func (s *Service) SetIntegrationsAnnounced(ctx context.Context, announced bool) (Settings, error) {
 	return s.save(ctx, setting(integrationprefs.KeyAnnounced, prefval.EncodeBool(announced)))
+}
+
+// HideToolUpdate hides the window's notice that tool id's release version is out, for
+// integrationprefs.HideUpdateFor from now, as the notice's × asks, and returns the
+// settings with it. A newer release than version shows the notice again at once. An
+// integration that isn't a tool, and a version that isn't a semantic version, are refused.
+// Nothing else hears of it: the window reads it back from the settings returned.
+func (s *Service) HideToolUpdate(ctx context.Context, id integrationprefs.ID, version string) (Settings, error) {
+	if err := checkTool(id); err != nil {
+		return Settings{}, err
+	}
+
+	stored, err := integrationprefs.EncodeUpdateHidden(integrationprefs.UpdateHidden{
+		Version: version, Until: s.clock.Now().Add(integrationprefs.HideUpdateFor),
+	})
+	if err != nil {
+		return Settings{}, fmt.Errorf("%w: %q", err, version)
+	}
+
+	return s.save(ctx, setting(integrationprefs.KeyUpdateHidden(id), stored))
 }
 
 // SetScriptsLastPage stores the Scripts tab's page shown last, which the tab reopens on,

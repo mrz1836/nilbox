@@ -21,6 +21,7 @@ import type { RowsKit } from './components/autopilot/WatchingList'
 import { DataResetNotice } from './components/DataResetNotice'
 import { ErrorBanner } from './components/ErrorBanner'
 import { MoveDialog } from './components/MoveDialog'
+import { ToolUpdateBanner } from './components/ToolUpdateBanner'
 import { UpdateBanner } from './components/UpdateBanner'
 import { UpdateRestartDialog } from './components/UpdateRestartDialog'
 import { InboxView, type Reveal } from './components/InboxView'
@@ -93,6 +94,7 @@ import { useNotifications } from './lib/useNotifications'
 import { useOn } from './lib/useOn'
 import { useQuery } from './lib/useQuery'
 import { useTheme } from './lib/useTheme'
+import { useToolUpdates } from './lib/useToolUpdates'
 import { useTriage } from './lib/useTriage'
 import { releasePageOf, unsentSheets } from './lib/update'
 import { watchSessionWith } from './lib/watchSession'
@@ -710,6 +712,9 @@ export function App() {
   const chips = useAutopilotChips(inboxIds)
   const upcoming = useAutopilotUpcoming(inboxIds)
   const [nav, go] = useReducer(navigate, startNav)
+  // settingsSection is the section the settings page shows, as it says, which can be
+  // another than the one it opened at.
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>(startNav.settingsSection)
   // A visit to a lens the Security tab doesn't keep, for a card asked for from outside it,
   // lasts while the tab shows: leaving it goes back to the lens kept, which it opens in next.
   const securityShows = nav.view === 'security'
@@ -1156,21 +1161,6 @@ export function App() {
   const closeRunToast = () => {
     setRunToast(null)
   }
-  // The update's toast says what the window opened on, so it shows first; a bulk mark that
-  // finished, in the background, comes last.
-  const shownToast = updated.toast ?? foundToast ?? runToast ?? changeShown ?? bulkDone.toast
-  const closeToast =
-    updated.toast !== null
-      ? updated.close
-      : foundToast !== null
-        ? found.close
-        : runToast !== null
-          ? closeRunToast
-          : changeToast !== null
-            ? closeChangeToast
-            : sweepToast !== null
-              ? closeSweepToast
-              : bulkDone.close
   // toastSeconds is how long every toast shows, the inbox's too, as set in Settings.
   const toastSeconds = config.settings?.toastSeconds ?? defaultToastSeconds
   // hiddenKey is the patterns of the labels the cards leave out as one string, so a save of
@@ -1346,6 +1336,31 @@ export function App() {
       reloadInbox()
     }
   }
+
+  // toolUpdates is the strip under the toolbar that says a newer mage-x or go-pre-commit is
+  // out, and updates it with one click: hidden during the setup, and while Settings →
+  // Integrations shows, whose cards say it already.
+  const toolUpdates = useToolUpdates(integrations, config.settings, saveSettings)
+  const toolUpdatesShown = !setup.showing && !(view === 'settings' && settingsSection === 'integrations')
+
+  // The update's toast says what the window opened on, so it shows first; what an update of
+  // a tool did answers its click, as a run that couldn't open does; a bulk mark that
+  // finished, in the background, comes last.
+  const shownToast = updated.toast ?? foundToast ?? runToast ?? toolUpdates.toast ?? changeShown ?? bulkDone.toast
+  const closeToast =
+    updated.toast !== null
+      ? updated.close
+      : foundToast !== null
+        ? found.close
+        : runToast !== null
+          ? closeRunToast
+          : toolUpdates.toast !== null
+            ? toolUpdates.closeToast
+            : changeToast !== null
+              ? closeChangeToast
+              : sweepToast !== null
+                ? closeSweepToast
+                : bulkDone.close
 
   // ignoredWorkflows is Settings → Reviewing's Ignored workflows, which the review sheet
   // names and adds to, through the window's settings queue; null until the settings load. A
@@ -1678,6 +1693,13 @@ export function App() {
                   openSettingsAt('about')
                 }}
               />
+              <ToolUpdateBanner
+                updates={toolUpdates}
+                shown={toolUpdatesShown}
+                onDetails={() => {
+                  openSettingsAt('integrations')
+                }}
+              />
               {config.error !== '' && (
                 <ErrorBanner className="mx-4 mt-4">Could not load the launch settings: {config.error}</ErrorBanner>
               )}
@@ -1958,6 +1980,7 @@ export function App() {
                                     onManageReplies={openPrompts}
                                     autopilotEngine={autopilot.engine}
                                     security={securityOn ? security : null}
+                                    onSection={setSettingsSection}
                                   />
                                 </Suspense>
                               </Activity>

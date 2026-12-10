@@ -437,6 +437,7 @@ func NewService(pool *sql.DB, known ProfileLookup, home string, opts ...Option) 
 		opt(s)
 	}
 
+	s.clock = clock.Or(s.clock)
 	s.prefs = prefs.New(pool, s.clock)
 	s.events = event.Or(s.events)
 	s.logger = logging.Or(s.logger)

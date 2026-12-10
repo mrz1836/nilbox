@@ -1,12 +1,13 @@
 // Package integrationprefs declares the integrations' preference keys and decodes and
 // encodes their values: whether each integration is on, off, or automatic, which copy of
 // a tool to use, where the runs go, whether a merge offers a release, which sources Repo
-// scripts lists, whether a run Repo scripts starts shows beside its scripts, and the
-// window's memory of the Scripts tab (whether it was announced, the page and clone it
-// reopens on, the sections the user opened or folded, and the Release and Deps pages'
-// sorts). The settings package writes them, and the integrations, release, and scripts
-// packages read them. It imports nothing of the app's but the prefval leaf, so settings
-// never depends on the integrations package, nor through it on the GitHub client.
+// scripts lists, whether a run Repo scripts starts shows beside its scripts, the window's
+// memory of the Scripts tab (whether it was announced, the page and clone it reopens on,
+// the sections the user opened or folded, and the Release and Deps pages' sorts), and the
+// tools' update notices the user hid for a day. The settings package writes them, and the
+// integrations, release, and scripts packages read them. It imports nothing of the app's
+// but the prefval and semver leaves, so settings never depends on the integrations
+// package, nor through it on the GitHub client.
 package integrationprefs
 
 import (
@@ -16,10 +17,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/mrz1836/nilbox/internal/prefs/prefval"
+	"github.com/mrz1836/nilbox/internal/semver"
 )
 
 const (
@@ -76,6 +79,10 @@ const (
 
 	// maxRepoLen is the longest clone folder KeyLastRepo holds.
 	maxRepoLen = 4096
+
+	// HideUpdateFor is how long a tool's update notice stays hidden once the user hides it
+	// with its ×, as the app's own update banner's Later hides it.
+	HideUpdateFor = 24 * time.Hour
 )
 
 // ScriptsSection is one of the sections the Scripts tab's pages open and fold.
@@ -281,6 +288,10 @@ var (
 	// ErrInvalidDepsSort is returned for a DepsSort that is not one of the Deps page's
 	// orders.
 	ErrInvalidDepsSort = errors.New("unknown Deps sort")
+
+	// ErrInvalidVersion is returned for an update notice to hide whose version is empty or
+	// not a semantic version.
+	ErrInvalidVersion = errors.New("invalid version")
 )
 
 // Config is how the user set the integrations up, as the settings show it. Every
@@ -326,6 +337,18 @@ type Config struct {
 	// DepsSort is the order the Deps page lists each group of clones in, as the user last
 	// chose it: oldest until they choose another.
 	DepsSort DepsSort `json:"depsSort"`
+
+	// UpdateHidden is each tool's update notice the user hid, the zero UpdateHidden for one
+	// they didn't: the window shows no notice of that version until the time passes.
+	UpdateHidden map[ID]UpdateHidden `json:"updateHidden"`
+}
+
+// UpdateHidden is a tool's update notice the user hid with its ×: the latest release's
+// version it named, and until when it stays hidden. A newer release than the one hidden
+// shows the notice again at once.
+type UpdateHidden struct {
+	Version string    `json:"version"`
+	Until   time.Time `json:"until"`
 }
 
 // ScriptSources are the sources Repo scripts lists besides the user's own scripts: magex's
@@ -371,6 +394,12 @@ func KeyPath(id ID) string {
 	return keyPrefix + string(id) + ".path"
 }
 
+// KeyUpdateHidden is the preference key holding tool id's update notice the user hid: a
+// JSON UpdateHidden, none when unset.
+func KeyUpdateHidden(id ID) string {
+	return keyPrefix + string(id) + ".updateHidden"
+}
+
 // Valid reports whether r is one of the places a run goes.
 func (r RunsIn) Valid() bool {
 	return r == RunsInApp || r == RunsInTerminal
@@ -378,7 +407,7 @@ func (r RunsIn) Valid() bool {
 
 // Keys returns every key Decode reads.
 func Keys() []string {
-	keys := make([]string, 0, len(IDs())+len(Tools())+4)
+	keys := make([]string, 0, len(IDs())+2*len(Tools())+11)
 
 	for _, id := range IDs() {
 		keys = append(keys, KeyEnabled(id))
@@ -386,6 +415,10 @@ func Keys() []string {
 
 	for _, id := range Tools() {
 		keys = append(keys, KeyPath(id))
+	}
+
+	for _, id := range Tools() {
+		keys = append(keys, KeyUpdateHidden(id))
 	}
 
 	return append(keys, KeyRunsIn, KeyOfferAfterMerge, KeyMagexTargets, KeyRepoFiles, KeyAnnounced, KeyLastPage,
@@ -398,10 +431,12 @@ func Keys() []string {
 // scripts lists each of its sources, unless that is stored as off. The Scripts tab is
 // announced only once that is stored, a page or clone to reopen on that isn't one reads as
 // none, the Release page lists the newest commit first, and the Deps page the clone whose
-// dependencies changed longest ago, unless another of the page's orders is stored.
+// dependencies changed longest ago, unless another of the page's orders is stored. A tool's
+// hidden update notice that doesn't read as one hides nothing.
 func Decode(stored map[string]string) Config {
 	out := Config{
-		Switches: map[ID]Switch{}, Paths: map[ID]string{}, RunsIn: DecodeRunsIn(stored[KeyRunsIn]),
+		Switches: map[ID]Switch{}, Paths: map[ID]string{}, UpdateHidden: map[ID]UpdateHidden{},
+		RunsIn:          DecodeRunsIn(stored[KeyRunsIn]),
 		OfferAfterMerge: prefval.Bool(stored[KeyOfferAfterMerge], true),
 		ScriptSources: ScriptSources{
 			MagexTargets: prefval.Bool(stored[KeyMagexTargets], true), RepoFiles: prefval.Bool(stored[KeyRepoFiles], true),
@@ -425,9 +460,43 @@ func Decode(stored map[string]string) Config {
 		} else {
 			out.Paths[id] = ""
 		}
+
+		out.UpdateHidden[id] = DecodeUpdateHidden(stored[KeyUpdateHidden(id)])
 	}
 
 	return out
+}
+
+// DecodeUpdateHidden reads a tool's hidden update notice: as stored, when it is a JSON
+// UpdateHidden naming a semantic version; anything else is the zero UpdateHidden, which
+// hides nothing.
+func DecodeUpdateHidden(stored string) UpdateHidden {
+	var h UpdateHidden
+	if stored == "" || json.Unmarshal([]byte(stored), &h) != nil {
+		return UpdateHidden{}
+	}
+
+	if _, ok := semver.Parse(h.Version); !ok {
+		return UpdateHidden{}
+	}
+
+	return h
+}
+
+// EncodeUpdateHidden returns the stored form of a tool's hidden update notice: a JSON
+// object of its version and until when, in UTC. A version that is empty or not a semantic
+// version is refused.
+func EncodeUpdateHidden(h UpdateHidden) (string, error) {
+	if _, ok := semver.Parse(h.Version); !ok {
+		return "", ErrInvalidVersion
+	}
+
+	out, err := json.Marshal(UpdateHidden{Version: h.Version, Until: h.Until.UTC()})
+	if err != nil {
+		return "", fmt.Errorf("encode the hidden update notice: %w", err)
+	}
+
+	return string(out), nil
 }
 
 // DecodeSwitch reads a stored switch: "on" and "off" as they are, anything else automatic.

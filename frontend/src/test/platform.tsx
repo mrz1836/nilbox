@@ -651,6 +651,16 @@ function answers(
     setScriptSources: (magexTargets, repoFiles) =>
       stored({ integrations: integrationsConfig({ scriptSources: { magexTargets, repoFiles } }) }),
     setIntegrationsAnnounced: (announced) => stored({ integrations: integrationsConfig({ announced }) }),
+    // A hide lasts a day from the tests' clock, as the backend stamps it from its own.
+    hideToolUpdate: (id, version) =>
+      stored({
+        integrations: integrationsConfig({
+          updateHidden: {
+            ...integrationsConfig().updateHidden,
+            [id]: { version, until: new Date(FIXED_NOW.getTime() + 86_400_000).toISOString() },
+          },
+        }),
+      }),
     setScriptsLastPage: (lastPage) => stored({ integrations: integrationsConfig({ lastPage }) }),
     setScriptsLastRepo: (lastRepo) => stored({ integrations: integrationsConfig({ lastRepo }) }),
     setScriptsSectionOpen: (section, open) =>

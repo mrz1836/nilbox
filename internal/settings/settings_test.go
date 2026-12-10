@@ -133,6 +133,9 @@ func TestPrefDefaults(t *testing.T) {
 			Sections:        map[integrationprefs.ScriptsSection]bool{},
 			ReleaseSort:     integrationprefs.ReleaseSortNewest,
 			DepsSort:        integrationprefs.DepsSortOldest,
+			UpdateHidden: map[integrationprefs.ID]integrationprefs.UpdateHidden{
+				integrationprefs.MageX: {}, integrationprefs.GoPreCommit: {},
+			},
 		},
 		GitHubNotifications: threadrules.Rules{
 			Read: true, Action: threadrules.ActionDone, TriggersOff: []threadrules.Trigger{}, Watching: true,
@@ -455,6 +458,9 @@ func TestSettersPersist(t *testing.T) {
 			Sections:        map[integrationprefs.ScriptsSection]bool{},
 			ReleaseSort:     integrationprefs.ReleaseSortNewest,
 			DepsSort:        integrationprefs.DepsSortOldest,
+			UpdateHidden: map[integrationprefs.ID]integrationprefs.UpdateHidden{
+				integrationprefs.MageX: {}, integrationprefs.GoPreCommit: {},
+			},
 		},
 		GitHubNotifications: threadrules.Rules{
 			Read: true, Auto: true, Action: threadrules.ActionRead,

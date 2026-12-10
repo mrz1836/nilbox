@@ -32,8 +32,14 @@ one), and `scripts.depsSort` (`KeyDepsSort`, the order the Deps page lists each 
 a `DepsSort`: `oldest`, the default, `name`, or `modules`; `DecodeDepsSort` reads any other value as
 oldest, and `EncodeDepsSort` refuses one, as `settings.SetDepsSort`, which stores it, does), none of
 which a backup holds (`settings.Portable` leaves them out), and `scripts.showRuns`, whether a run
-Repo scripts starts opens beside it, off by default, which settings stores for the window alone), so
-settings never imports integrations.
+Repo scripts starts opens beside it, off by default, which settings stores for the window alone; and
+`integrations.<id>.updateHidden` (`KeyUpdateHidden`) for each tool, the update notice under the
+toolbar the user hid with its ×: a JSON `UpdateHidden`, `{version, until}`, which
+`settings.HideToolUpdate` stores for `HideUpdateFor`, a day from the settings' clock, refusing a
+version `internal/semver` can't read; `DecodeUpdateHidden` reads anything else as nothing hidden,
+the window shows a newer release than the one hidden at once, and a backup leaves it out), so
+settings never imports integrations. The notice reads the tools' `state: update` from the daily
+check above, so it sends GitHub nothing.
 
 One rule says which folders are go install's (`goFolders`), for a copy's source and for its own
 updater alike: `$GOBIN`, each `$GOPATH` folder's bin, and `~/go/bin`, from the shell's environment

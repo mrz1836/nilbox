@@ -133,6 +133,17 @@ export function Get(): $CancellablePromise<$models.Settings> {
 }
 
 /**
+ * HideToolUpdate hides the window's notice that tool id's release version is out, for
+ * integrationprefs.HideUpdateFor from now, as the notice's × asks, and returns the
+ * settings with it. A newer release than version shows the notice again at once. An
+ * integration that isn't a tool, and a version that isn't a semantic version, are refused.
+ * Nothing else hears of it: the window reads it back from the settings returned.
+ */
+export function HideToolUpdate(id: integrationprefs$0.ID, version: string): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(4042315636, id, version);
+}
+
+/**
  * InboxOrder returns how the inbox orders its lists. On a fresh database every list is
  * newest activity first, the status order is empty, and the Pinned group is in its own
  * order, its Priority sort ranking by whose move it is.

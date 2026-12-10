@@ -20,6 +20,11 @@ Compiler memoizes the build, so components hold no hand-written `useMemo` or `us
 gate's render check (`pnpm test:renders`) profiles the compiled inbox and Security tab. Tests stand
 in for Go only with the shared fake in `frontend/src/test/platform.tsx`.
 
+Under the toolbar, the app's own update (`UpdateBanner`) and the tools' newer releases
+(`ToolUpdateBanner`, from `lib/useToolUpdates.ts`, hidden during the setup and on Settings →
+Integrations) share one strip (`NoticeStrip`), so both look and move the same; the tools' install
+progress is worded once, in `lib/tools.ts`, for the strip and Settings → Integrations' cards.
+
 Both sheets show a conversation with the same parts, never a copy of them:
 `components/conversation/` (`Description`, `Timeline`, and `TimelineEntry`, which shows a review
 with its line comments), `lib/timeline.ts` (its rows, what is new, a quote, and the counts), and

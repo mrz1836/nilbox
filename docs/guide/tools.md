@@ -30,6 +30,15 @@ it says which copy it uses, its version, and where it came from (a GitHub releas
   own copy, the app doesn't ask whether to replace a copy it didn't install. An update still
   running from before the app restarted shows on the card too, and nothing installs the tool
   until it ends.
+- **The update notice.** When the daily check finds a newer release of a tool that's on, a slim
+  strip under the toolbar says so, on every page but **Settings → Integrations** (whose card says
+  it already): *mage-x 1.33.0 is available. You have 1.32.1.* **Update** is one click for a copy
+  that updates itself or that the app installed; any other copy asks first, as the card's button
+  does. The strip shows how far the update has got, a toast says what it did, and a failure stays
+  on the strip with **Try again**. A copy the app can't update (a Homebrew copy, a link, or one a
+  run uses) says why, with **Details**, which opens its card. **×** hides the strip for a day for
+  that version; a newer release shows it again at once. The notice comes from the daily check, so
+  it costs no GitHub requests.
 - **Installing.** **Install**, **Reinstall**, and an update of any other copy download the
   release archive for your Mac from the tool's GitHub release, check it against the release's
   SHA-256 checksums file and GitHub's own digest, try the program, and put it in

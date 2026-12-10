@@ -1,86 +1,16 @@
-import { useEffect, useRef, type ReactNode } from 'react'
-
 import { brand } from '../generated/brand'
 import { locationNote, type Banner, type Offer } from '../lib/update'
 import type { UpdateControl } from '../lib/useUpdate'
 import { openExternal, type UpdateStatus } from '../platform'
 import { buttonClass, iconButtonClass, primaryButtonClass } from './controls'
 import { AlertIcon, ClockIcon, ExternalIcon, UpdateIcon, XIcon } from './icons'
+import { NoticeStrip, noticeLinkButtonClass } from './NoticeStrip'
 import { Spinner } from './Spinner'
-
-// linkButtonClass is a quiet text button in the banner, such as What's new and Later,
-// sized so the row lines up with the bordered buttons beside it.
-const linkButtonClass =
-  'inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-sm font-medium text-muted transition-colors hover:bg-raised hover:text-text [&>svg]:size-3.5'
 
 export interface UpdateBannerProps {
   update: UpdateControl
   // onDetails opens Settings → About, which says why an update didn't install.
   onDetails: () => void
-}
-
-// Shell lays out one look of the banner: the icon, the words, and the buttons, in a row
-// as tall as a button whatever it holds, so moving from one look to the next never moves
-// the page; a failure's longer words wrap, and in a narrow window the buttons wrap under
-// the words. A download's progress runs along its foot.
-//
-// focusFirst hands focus to the first button as the look appears, when nothing else has
-// it: a restart that fails, or is refused, after the button or the dialog that started it
-// went away, so a keyboard isn't left at the start of the page.
-function Shell({
-  tone,
-  icon,
-  children,
-  actions,
-  progress = null,
-  focusFirst = false,
-}: {
-  tone: 'offer' | 'warning'
-  icon: ReactNode
-  children: ReactNode
-  actions?: ReactNode
-  progress?: number | null
-  focusFirst?: boolean
-}) {
-  const toneClass = tone === 'warning' ? 'border-warning' : 'border-border bg-surface'
-  const buttons = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const active = document.activeElement
-
-    if (focusFirst && (active === null || active === document.body)) {
-      buttons.current?.querySelector('button')?.focus()
-    }
-  }, [focusFirst])
-
-  return (
-    <div
-      className={`relative mx-4 mt-4 flex flex-wrap items-start gap-x-2.5 overflow-hidden rounded-md border py-1.5 pr-1.5 pl-3 text-sm ${toneClass}`}
-    >
-      <span className="flex h-[2.125rem] shrink-0 items-center">{icon}</span>
-      <p className="min-w-0 flex-[1_1_16rem] py-[0.4375rem] leading-5">{children}</p>
-      {actions !== undefined && (
-        <div ref={buttons} className="ml-auto flex min-h-[2.125rem] shrink-0 flex-wrap items-center justify-end gap-1">
-          {actions}
-        </div>
-      )}
-      {progress !== null && (
-        <div
-          role="progressbar"
-          aria-label="Download"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={progress}
-          className="absolute inset-x-0 bottom-0 h-0.5 bg-accent/14"
-        >
-          <div
-            className="h-full bg-accent transition-[width] duration-300 ease-out motion-reduce:transition-none"
-            style={{ width: `${String(progress)}%` }}
-          />
-        </div>
-      )}
-    </div>
-  )
 }
 
 // WhatsNew opens the newer version's release page.
@@ -91,7 +21,7 @@ function WhatsNew({ status }: { status: UpdateStatus | null }) {
       onClick={() => {
         openExternal(status?.releaseUrl ?? '')
       }}
-      className={linkButtonClass}
+      className={noticeLinkButtonClass}
     >
       What’s new
       <ExternalIcon />
@@ -108,7 +38,7 @@ function DownloadManually({ page }: { page: string }) {
       onClick={() => {
         openExternal(page)
       }}
-      className={linkButtonClass}
+      className={noticeLinkButtonClass}
     >
       Download manually
       <ExternalIcon />
@@ -119,7 +49,7 @@ function DownloadManually({ page }: { page: string }) {
 // Later hides the banner, for a day unless hint says otherwise.
 function Later({ onLater, hint = 'Hide this for a day' }: { onLater: () => void; hint?: string }) {
   return (
-    <button type="button" title={hint} onClick={onLater} className={linkButtonClass}>
+    <button type="button" title={hint} onClick={onLater} className={noticeLinkButtonClass}>
       Later
     </button>
   )
@@ -167,7 +97,7 @@ function Look({ banner, update, onDetails }: { banner: Exclude<Banner, { kind: '
     case 'ready':
     case 'available':
       return (
-        <Shell
+        <NoticeStrip
           tone="offer"
           icon={offerIcon}
           actions={
@@ -181,14 +111,14 @@ function Look({ banner, update, onDetails }: { banner: Exclude<Banner, { kind: '
           <span className="font-medium">
             {brand.name} {banner.version} is {banner.kind}.
           </span>
-        </Shell>
+        </NoticeStrip>
       )
     case 'location':
       // Nothing downloads where the app can't replace itself, so the version is only ever
       // available here; moving the app into Applications, where the offer has it, is what
       // lets it install.
       return (
-        <Shell
+        <NoticeStrip
           tone="offer"
           icon={offerIcon}
           actions={
@@ -203,12 +133,12 @@ function Look({ banner, update, onDetails }: { banner: Exclude<Banner, { kind: '
             {brand.name} {banner.version} is available.
           </span>{' '}
           {status !== null && <span className="text-muted">{locationNote(status.location)}</span>}
-        </Shell>
+        </NoticeStrip>
       )
     case 'working':
       // A download can take a while: Later hides its banner while it goes on.
       return (
-        <Shell
+        <NoticeStrip
           tone="offer"
           icon={<Spinner className="size-4" />}
           progress={banner.progress}
@@ -223,18 +153,18 @@ function Look({ banner, update, onDetails }: { banner: Exclude<Banner, { kind: '
             </span>
           )}
           {banner.detail !== '' && <span className="text-muted"> {banner.detail}</span>}
-        </Shell>
+        </NoticeStrip>
       )
     case 'waiting':
       // A moment's wait, not a failure: calm, with nothing to click, and gone by itself.
       return (
-        <Shell tone="offer" icon={<ClockIcon className="size-4 text-info" />}>
+        <NoticeStrip tone="offer" icon={<ClockIcon className="size-4 text-info" />}>
           {banner.message}
-        </Shell>
+        </NoticeStrip>
       )
     case 'failed':
       return (
-        <Shell
+        <NoticeStrip
           tone="warning"
           icon={warningIcon}
           actions={
@@ -246,17 +176,17 @@ function Look({ banner, update, onDetails }: { banner: Exclude<Banner, { kind: '
           focusFirst
         >
           {banner.message}
-        </Shell>
+        </NoticeStrip>
       )
     case 'lastLaunch':
       return (
-        <Shell
+        <NoticeStrip
           tone="warning"
           icon={warningIcon}
           actions={
             <>
               <OfferButtons offer={offer} update={update} />
-              <button type="button" onClick={onDetails} className={linkButtonClass}>
+              <button type="button" onClick={onDetails} className={noticeLinkButtonClass}>
                 Details
               </button>
               <Dismiss onDismiss={dismiss} />
@@ -270,7 +200,7 @@ function Look({ banner, update, onDetails }: { banner: Exclude<Banner, { kind: '
               {banner.newer.version} is {banner.newer.ready ? 'ready' : 'available'}.
             </span>
           )}
-        </Shell>
+        </NoticeStrip>
       )
   }
 }

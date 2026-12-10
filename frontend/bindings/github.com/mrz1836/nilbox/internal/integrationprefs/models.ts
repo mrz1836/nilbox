@@ -68,6 +68,12 @@ export interface Config {
      * chose it: oldest until they choose another.
      */
     "depsSort": DepsSort;
+
+    /**
+     * UpdateHidden is each tool's update notice the user hid, the zero UpdateHidden for one
+     * they didn't: the window shows no notice of that version until the time passes.
+     */
+    "updateHidden": { [_ in ID]?: UpdateHidden } | null;
 }
 
 /**
@@ -347,3 +353,13 @@ export const Switch = {
      */
     SwitchOff: "off",
 } as const;
+
+/**
+ * UpdateHidden is a tool's update notice the user hid with its ×: the latest release's
+ * version it named, and until when it stays hidden. A newer release than the one hidden
+ * shows the notice again at once.
+ */
+export interface UpdateHidden {
+    "version": string;
+    "until": string;
+}

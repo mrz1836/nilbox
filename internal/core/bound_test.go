@@ -709,6 +709,9 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		"settings.Service.SetIntegrationsAnnounced": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.SetIntegrationsAnnounced(ctx, true)
 		},
+		"settings.Service.HideToolUpdate": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Settings.HideToolUpdate(ctx, integrationprefs.MageX, "1.33.0")
+		},
 		"settings.Service.SetScriptsLastPage": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.SetScriptsLastPage(ctx, integrationprefs.PageHooks)
 		},
