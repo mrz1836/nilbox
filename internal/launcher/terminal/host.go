@@ -1,6 +1,15 @@
 package terminal
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrHostUnavailable is wrapped by a Host's OpenLaunch error that holds for every launch
+// until something outside the app changes, not for this launch's folder alone: the host
+// isn't installed, is too old, won't start or answer, or refuses every launch as it is set
+// up. A caller opening several launches stops at it.
+var ErrHostUnavailable = errors.New("the terminal can't take a launch now")
 
 // Host is a terminal that opens a launch itself: it needs the launch's folder, clone, and
 // names, not just its script. Followed runs never go to a host (HostsLaunches).

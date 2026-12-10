@@ -351,7 +351,45 @@ func TestOpenLaunchWordsAnErrorFromPane(t *testing.T) {
 
 	_, err := a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: paneDir})
 	require.ErrorIs(t, err, pane.ErrNotInstalled)
+	require.ErrorIs(t, err, terminal.ErrHostUnavailable, "no launch can open in Pane until it is installed")
 	assert.Contains(t, uierr.Message(err), "Pane isn't installed.")
+
+	opens.err = pane.CloneError{Clone: "/work/clones/example-repo"}
+
+	_, err = a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: paneDir})
+	require.ErrorAs(t, err, new(pane.CloneError))
+	assert.NotErrorIs(t, err, terminal.ErrHostUnavailable, "another clone's launch may open")
+}
+
+func TestOnlyAPaneErrorThatHoldsForEveryLaunchSaysPaneCantTakeOne(t *testing.T) {
+	t.Parallel()
+
+	every := []error{
+		pane.ErrNotInstalled,
+		pane.TooOldError{Have: "2.4.200"},
+		pane.ShellError{Shell: "/opt/homebrew/bin/nu"},
+		pane.ErrAppUnreadable, pane.ErrConfigUnreadable, pane.ErrRepoAgentsMd, pane.ErrDidNotStart, pane.ErrUnreadable,
+		pane.ErrNotRunning, fmt.Errorf("pane panes list: %w", pane.ErrNotResponding),
+		fmt.Errorf("waiting: %w", context.DeadlineExceeded),
+	}
+
+	for _, err := range every {
+		got := hostWide(err)
+		require.ErrorIs(t, got, terminal.ErrHostUnavailable, "%v", err)
+		require.ErrorIs(t, got, err, "the cause is kept")
+		assert.Equal(t, uierr.Message(paneWords(err, "example-repo")), uierr.Message(paneWords(got, "example-repo")),
+			"and worded as it was")
+	}
+
+	for _, err := range []error{
+		pane.CloneError{Clone: "/work/clones/example-repo"},
+		pane.RefusedError{Code: "ERR_X", Message: "No such worktree."},
+		fmt.Errorf("%w: pane refused", pane.ErrArchivedHolder),
+		folderBusyError{Holder: "the launch of example-repo #7"},
+		fmt.Errorf("pane repos list: %w", context.Canceled), assert.AnError,
+	} {
+		assert.Equal(t, err, hostWide(err), "%v holds for this launch alone", err)
+	}
 }
 
 func TestTheWholeOpenRunsUnderOneBudget(t *testing.T) {

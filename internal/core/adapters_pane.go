@@ -139,6 +139,7 @@ func (a *paneAccess) OpenLaunch(ctx context.Context, l terminal.Launch) (termina
 	res.CloneAdded = a.settle(l.Clone) || res.CloneAdded
 
 	if err != nil {
+		err = hostWide(err)
 		words := paneWords(err, repoName(l))
 
 		// The clone was saved before something else failed: the user is told, as they are of a
@@ -287,6 +288,26 @@ const (
 	chooseElsewhere = "Choose another terminal in Settings → Launching."
 	orElsewhere     = "or choose another terminal in Settings → Launching."
 )
+
+// hostWide wraps err in terminal.ErrHostUnavailable when it holds for every launch in Pane
+// until something outside the app changes, not for this launch's folder or clone alone: Pane
+// not installed, too old, or its version or settings unreadable, the login shell, Pane's
+// AGENTS.md switch, Pane not starting, not answering, or answering in a way this build can't
+// read, and the open's whole budget spent. Several launches at once stop at it.
+func hostWide(err error) error {
+	_, tooOld := errors.AsType[pane.TooOldError](err)
+	_, shell := errors.AsType[pane.ShellError](err)
+
+	switch {
+	case tooOld, shell, errors.Is(err, pane.ErrNotInstalled), errors.Is(err, pane.ErrAppUnreadable),
+		errors.Is(err, pane.ErrConfigUnreadable), errors.Is(err, pane.ErrRepoAgentsMd),
+		errors.Is(err, pane.ErrDidNotStart), errors.Is(err, pane.ErrUnreadable), errors.Is(err, pane.ErrNotRunning),
+		errors.Is(err, pane.ErrNotResponding), errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("%w: %w", terminal.ErrHostUnavailable, err)
+	default:
+		return err
+	}
+}
 
 // paneWords words an error of Pane's for the window, leaving any other error as it came.
 func paneWords(err error, repo string) error {
