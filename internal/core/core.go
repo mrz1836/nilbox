@@ -266,6 +266,12 @@ type Core struct {
 	Scheduler *inbox.Scheduler
 	Sweeper   worktrees.Sweeper
 
+	// PaneTidy archives in Pane the pane of each worktree the app removes, a batch at a time,
+	// once Run is called; the desktop shell runs it with the other work, and its quit cancels
+	// it and waits for it. The worktree service only queues each removal for it. It is not
+	// bound.
+	PaneTidy *PaneTidy
+
 	// WatchPasses stores what the routines' searches watch, which each refresh reads after
 	// the inbox's own lists, once the refresh has stored the inbox; the desktop shell runs
 	// it with the scheduler, before it. Without it running no refresh reads the searches.
@@ -728,10 +734,9 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// A worktree's Open in terminal goes through the terminal the runs open in, which is
 	// built once the launcher is, below.
 	worktreeTerm := &worktreeTerminal{}
-	// A worktree the app removes has its pane archived in Pane, once the removal has let go
-	// of its locks, unless a launch is opening in its folder, which the launcher, built
-	// below, says.
-	tidy := &paneTidy{panes: panes, log: logger}
+	// A worktree the app removes has its pane archived in Pane, by a worker of its own, so no
+	// removal waits on Pane.
+	tidy := newPaneTidy(panes, logger)
 
 	// The worktrees find git with gitread's own finder, so the git a guarded command runs
 	// (its Setup's) is the one every other worktree command runs: one clone, one git build.
@@ -805,7 +810,6 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	}, alertReader, securityCloned))
 
 	background.launch, background.maker = launcher.NewBackgrounds(launch), worktreeMaker{maker: worktrees.NewMaker(sweeps)}
-	tidy.claims = launcher.NewFolderClaims(launch)
 
 	previews := launcher.NewPromptSource(launch)
 	// The review sheet and the issue sheet read and act through the inbox's one Actor, and
@@ -1112,6 +1116,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Rereads:               rereads,
 		PushWatcher:           pushes.watcher,
 		Sweeper:               sweeper,
+		PaneTidy:              tidy,
 		Timing:                recorder,
 		ShellEnv:              shellEnv,
 		Deferred:              &Deferred{steps: []func(context.Context){func(ctx context.Context) { _ = shellEnv.Read(ctx) }}},

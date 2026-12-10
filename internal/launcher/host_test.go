@@ -422,44 +422,6 @@ func TestALaunchStoppedWhileTheHostOpensItsTabIsStillRecorded(t *testing.T) {
 	assert.Equal(t, agent.Claude, h.sessions.sessions[0].agent)
 }
 
-// TestFolderClaimsSayALaunchIsOpeningInItsFolder reads the launcher's claims while its host
-// opens a launch's tab: the launch's folder, however it is spelled, is claimed until the
-// launch's session is recorded, whether the open worked or failed, and no other folder is.
-func TestFolderClaimsSayALaunchIsOpeningInItsFolder(t *testing.T) {
-	t.Parallel()
-
-	for name, fails := range map[string]bool{"opened": false, "failed": true} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			h := newLaunchHarness(t)
-			host := withPaneHost(t, h)
-			svc := h.service()
-			claims := NewFolderClaims(svc)
-			dir := worktreeOf(WorktreeRequest{Clone: h.clone, Kind: item.KindPR, Number: 7})
-
-			var opening, spelledAnotherWay, clone bool
-
-			host.during = func() {
-				opening, spelledAnotherWay, clone = claims.Opening(dir), claims.Opening(dir+"/."), claims.Opening(h.clone)
-			}
-
-			if fails {
-				host.err = terminal.ErrTerminalOpen
-			}
-
-			assert.False(t, claims.Opening(dir), "no launch yet")
-
-			_, err := svc.Launch(t.Context(), LaunchRequest{ItemID: h.trustedPR})
-			assert.Equal(t, fails, err != nil)
-			assert.True(t, opening, "claimed while the host opens its tab")
-			assert.True(t, spelledAnotherWay)
-			assert.False(t, clone, "only the launch's own folder")
-			assert.False(t, claims.Opening(dir), "let go once the launch is done with")
-		})
-	}
-}
-
 func TestAHostThatFailsFailsTheLaunchAndRecordsNothing(t *testing.T) {
 	t.Parallel()
 

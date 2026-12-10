@@ -41,7 +41,15 @@ var (
 	// ErrBadID is returned for a pane or panel ID that does not have the shape of a
 	// pane:// link's.
 	ErrBadID = errors.New("not a pane or panel ID")
+
+	// ErrAgentBusy is what a RefusedError of code agent-busy is too: an archive Pane refused
+	// while an agent in the pane is mid-turn, or still counted as working, as Pane counts one
+	// for a minute or two after it exits.
+	ErrAgentBusy = errors.New("an agent in the pane is still busy")
 )
+
+// codeAgentBusy is the code of Pane's refusal to archive a pane whose agent is busy.
+const codeAgentBusy = "agent-busy"
 
 // TooOldError is returned for an installed Pane older than MinVersion.
 type TooOldError struct {
@@ -76,10 +84,15 @@ func (e RefusedError) Error() string {
 	return "Pane refused: " + e.Message
 }
 
+// Is reports a refusal of code agent-busy as ErrAgentBusy.
+func (e RefusedError) Is(target error) bool {
+	return target == ErrAgentBusy && e.Code == codeAgentBusy
+}
+
 // reason words a refusal's code, for a refusal that came with no message.
 func reason(code string) string {
 	switch code {
-	case "agent-busy":
+	case codeAgentBusy:
 		return "the agent in that pane is still finishing"
 	case "unsent-input":
 		return "a tab in that pane has input that was not sent"

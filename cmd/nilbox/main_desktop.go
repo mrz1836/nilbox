@@ -287,10 +287,7 @@ func assemble(l launch) (*application.App, *desktop.Shell, error) {
 	menuBar := &tray{ui: ui, dev: l.dev}
 	l.dev.redrawMenu(menuBar.Redraw)
 
-	workers := []desktop.Worker{
-		c.WatchPasses, c.Scheduler, c.GHThreadsSyncer, c.ChecksFollower, c.MergeFollower, c.Sweeper, c.BudgetSaver,
-		c.BudgetWarner, c.Watcher, c.Rereads, c.ReleaseRefresher, c.ReleaseChecksFollower, c.HooksScans, c.ManifestsScans,
-	}
+	workers := shellWorkers(c)
 	shell := desktop.New(desktop.Config{
 		Frontend: ui,
 		Window:   ui,
@@ -503,6 +500,17 @@ func registerEvents() {
 	application.RegisterEvent[event.SecurityUpdated](event.NameSecurityUpdated)
 	application.RegisterEvent[event.SecurityProgress](event.NameSecurityProgress)
 	application.RegisterEvent[event.FixesUpdated](event.NameFixesUpdated)
+}
+
+// shellWorkers is the core's background work the shell runs from its start to its stop, in
+// the order it starts them: the shell's stop cancels each and waits for it before the
+// database closes.
+func shellWorkers(c *core.Core) []desktop.Worker {
+	return []desktop.Worker{
+		c.WatchPasses, c.Scheduler, c.GHThreadsSyncer, c.ChecksFollower, c.MergeFollower, c.Sweeper, c.PaneTidy,
+		c.BudgetSaver, c.BudgetWarner, c.Watcher, c.Rereads, c.ReleaseRefresher, c.ReleaseChecksFollower, c.HooksScans,
+		c.ManifestsScans,
+	}
 }
 
 // services wraps every service the core binds, in the core's order. A service no binder

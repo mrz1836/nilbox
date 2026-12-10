@@ -207,17 +207,11 @@ func (l Launcher) Show(ctx context.Context, paneID, panelID string) error {
 // adopt), whose folder Pane keeps when it archives the pane.
 const adopted = "external"
 
-// ArchiveFolder archives each pane Pane lists at dir that was made of an existing folder (an
-// adopted pane, its ownership external), for the tidy-up once the app has removed that
-// folder, and returns the IDs it archived. Archiving an adopted pane keeps its folder, and
-// Pane is never asked to force an archive or to remove a worktree (Client.Archive). A pane
-// Pane made itself, and a pane of any other folder (the clone, a subfolder), are left alone,
-// compared resolved (paths.Same). It never starts Pane: a Pane not installed or too old
-// (Locate's errors), never started (ErrNeverStarted), or not running (ErrNotRunning) is asked
-// nothing more, and nothing is archived. A pane Pane refuses to archive (a RefusedError, as an
-// agent still mid-turn, agent-busy, or a tab's unsent input, unsent-input) or fails to is
-// left as it is, its error joined into the one returned beside the IDs archived.
-func (l Launcher) ArchiveFolder(ctx context.Context, dir string) ([]string, error) {
+// ListRunning lists every repository's panes (Client.Panes with 0), for the tidy-up once the
+// app has removed folders, one call however many. It never starts Pane: a Pane not installed
+// or too old (Locate's errors), never started (ErrNeverStarted), or not running
+// (ErrNotRunning) is asked nothing more.
+func (l Launcher) ListRunning(ctx context.Context) ([]PaneInfo, error) {
 	if _, err := Locate(l.Dirs...); err != nil {
 		return nil, err
 	}
@@ -227,11 +221,19 @@ func (l Launcher) ArchiveFolder(ctx context.Context, dir string) ([]string, erro
 		return nil, ErrNeverStarted
 	}
 
-	panes, err := client.Panes(ctx, 0)
-	if err != nil {
-		return nil, err
-	}
+	return client.Panes(ctx, 0)
+}
 
+// ArchiveAt archives each pane of panes, as ListRunning listed them, at dir that was made of
+// an existing folder (an adopted pane, its ownership external), and returns the IDs it
+// archived. Archiving an adopted pane keeps its folder, and Pane is never asked to force an
+// archive or to remove a worktree (Client.Archive). A pane Pane made itself, and a pane of
+// any other folder (the clone, a subfolder), are left alone, compared resolved (paths.Same).
+// A pane Pane refuses to archive (a RefusedError: an agent still mid-turn, agent-busy, which
+// is ErrAgentBusy too, or a tab's unsent input, unsent-input) or fails to is left as it is,
+// its error joined into the one returned beside the IDs archived.
+func (l Launcher) ArchiveAt(ctx context.Context, panes []PaneInfo, dir string) ([]string, error) {
+	client := l.client()
 	archived := []string{}
 
 	var failed []error
@@ -241,8 +243,8 @@ func (l Launcher) ArchiveFolder(ctx context.Context, dir string) ([]string, erro
 			continue
 		}
 
-		if archiveErr := client.Archive(ctx, p.ID); archiveErr != nil {
-			failed = append(failed, fmt.Errorf("archive the pane %s: %w", p.ID, archiveErr))
+		if err := client.Archive(ctx, p.ID); err != nil {
+			failed = append(failed, fmt.Errorf("archive the pane %s: %w", p.ID, err))
 
 			continue
 		}

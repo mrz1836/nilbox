@@ -74,8 +74,15 @@ func (*paneOpens) Check(context.Context) error { return nil }
 // Show shows any tab: the launches' own fakes never show one.
 func (*paneOpens) Show(context.Context, string, string) error { return nil }
 
-// ArchiveFolder archives nothing: the launches' own fakes are never tidied.
-func (*paneOpens) ArchiveFolder(context.Context, string) ([]string, error) { return []string{}, nil }
+// ListRunning lists no pane, and ArchiveAt archives none: the launches' own fakes are never
+// tidied.
+func (*paneOpens) ListRunning(context.Context) ([]pane.PaneInfo, error) {
+	return []pane.PaneInfo{}, nil
+}
+
+func (*paneOpens) ArchiveAt(context.Context, []pane.PaneInfo, string) ([]string, error) {
+	return []string{}, nil
+}
 
 // opening is a Pane that opens each launch as the function says, with nothing in the way.
 type opening func(ctx context.Context, l pane.Launch, o pane.Options) (pane.Result, error)
@@ -88,7 +95,11 @@ func (opening) Check(context.Context) error { return nil }
 
 func (opening) Show(context.Context, string, string) error { return nil }
 
-func (opening) ArchiveFolder(context.Context, string) ([]string, error) { return []string{}, nil }
+func (opening) ListRunning(context.Context) ([]pane.PaneInfo, error) { return []pane.PaneInfo{}, nil }
+
+func (opening) ArchiveAt(context.Context, []pane.PaneInfo, string) ([]string, error) {
+	return []string{}, nil
+}
 
 func paneAccessOver(opens *paneOpens, set settings.Settings) *paneAccess {
 	return &paneAccess{prefs: paneSettingsFake{set: set}, pane: opens}
@@ -404,7 +415,11 @@ func (*heldOpens) Check(context.Context) error { return nil }
 
 func (*heldOpens) Show(context.Context, string, string) error { return nil }
 
-func (h *heldOpens) ArchiveFolder(_ context.Context, dir string) ([]string, error) {
+func (*heldOpens) ListRunning(context.Context) ([]pane.PaneInfo, error) {
+	return []pane.PaneInfo{}, nil
+}
+
+func (h *heldOpens) ArchiveAt(_ context.Context, _ []pane.PaneInfo, dir string) ([]string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
