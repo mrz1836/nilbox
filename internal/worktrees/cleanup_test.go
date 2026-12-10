@@ -259,6 +259,9 @@ type linkDeps struct {
 
 	// copies, when set, keeps the pull requests worktrees' copied commits went into.
 	copies CopyRecords
+
+	// removed, when set, is told of each worktree a removal took.
+	removed RemovalNotifier
 }
 
 // linked builds a Service over the env that links worktrees through deps. Agent locks
@@ -279,6 +282,7 @@ func (e *env) linked(deps linkDeps) *Service {
 		Guard:    deps.guard,
 		Base:     deps.base,
 		Copies:   deps.copies,
+		Removed:  deps.removed,
 	}
 
 	if deps.gh != nil {
