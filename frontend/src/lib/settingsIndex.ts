@@ -608,7 +608,7 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
     { label: 'Prompts', keywords: ['default prompt', 'Fix security alert', 'Launching', 'Remove leaked secret'] },
   ],
   launching: [
-    { label: 'Terminal', keywords: ['iTerm2', 'Warp', 'terminal app', 'open sessions in'] },
+    { label: 'Terminal', keywords: ['iTerm2', 'Warp', 'Pane', 'terminal app', 'open sessions in'] },
     { label: 'Default agent', keywords: ['coding agent', ...agentNames] },
     {
       label: 'Agent profile',

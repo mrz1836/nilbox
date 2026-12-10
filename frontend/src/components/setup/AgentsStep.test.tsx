@@ -86,7 +86,7 @@ describe('AgentsStep', () => {
     expect(platform.setDefaultAgent).toHaveBeenCalledExactlyOnceWith('codex')
   })
 
-  it('offers iTerm2, Warp, then Terminal, and keeps iTerm2 when it’s installed', async () => {
+  it('offers iTerm2, Warp, Terminal, then Pane, and keeps iTerm2 when it’s installed', async () => {
     render(<Rig />)
     await nextTask()
 
@@ -94,7 +94,7 @@ describe('AgentsStep', () => {
       within(screen.getByRole('radiogroup', { name: 'Terminal' }))
         .getAllByRole('radio')
         .map((r) => r.getAttribute('value')),
-    ).toEqual(['iterm2', 'warp', 'terminal'])
+    ).toEqual(['iterm2', 'warp', 'terminal', 'pane'])
     expect(screen.getByRole('radio', { name: /iTerm2/ })).toBeChecked()
     expect(platform.setTerminal).not.toHaveBeenCalled()
     expect(screen.queryByText(/isn’t installed, so launches open in/)).not.toBeInTheDocument()
@@ -118,6 +118,27 @@ describe('AgentsStep', () => {
     expect(screen.getByRole('radio', { name: /iTerm2/ })).toBeDisabled()
     expect(screen.getByRole('radio', { name: /Warp/ })).toBeDisabled()
     expect(screen.getByRole('radio', { name: /Terminal/ })).toBeChecked()
+  })
+
+  it('never moves launches to Pane, which only the user chooses', async () => {
+    render(<Rig terminals={terminalChoices({ iterm: false, warp: false })} />)
+
+    expect(await screen.findByText('iTerm2 isn’t installed, so launches open in Terminal.')).toBeInTheDocument()
+    expect(platform.setTerminal).toHaveBeenCalledExactlyOnceWith('terminal')
+    expect(screen.getByRole('radio', { name: /Pane/ })).not.toBeChecked()
+  })
+
+  it('shows what Pane does once it is chosen', async () => {
+    render(<Rig stored={settings({ terminal: 'pane' })} />)
+    await nextTask()
+
+    expect(screen.getByRole('radio', { name: /Pane/ })).toBeChecked()
+    expect(platform.setTerminal).not.toHaveBeenCalled()
+    expect(
+      screen.getByText(
+        /Each item opens as a pane in Pane, and .* adds your clones to it\. Runs open in your other terminal/,
+      ),
+    ).toBeInTheDocument()
   })
 
   it('moves Warp, gone since it was chosen, to the first terminal installed', async () => {

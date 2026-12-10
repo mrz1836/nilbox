@@ -267,11 +267,12 @@ export function githubSignIn(overrides: Partial<GitHubSignIn> = {}): GitHubSignI
 
 // terminalChoices are the terminals launches can open in, in the order setup prefers them,
 // each installed unless overrides says otherwise.
-export function terminalChoices(overrides: { iterm?: boolean; warp?: boolean } = {}): TerminalChoice[] {
+export function terminalChoices(overrides: { iterm?: boolean; warp?: boolean; pane?: boolean } = {}): TerminalChoice[] {
   return [
     { id: 'iterm2', name: 'iTerm2', installed: overrides.iterm ?? true },
     { id: 'warp', name: 'Warp', installed: overrides.warp ?? true },
     { id: 'terminal', name: 'Terminal', installed: true },
+    { id: 'pane', name: 'Pane', installed: overrides.pane ?? true },
   ]
 }
 

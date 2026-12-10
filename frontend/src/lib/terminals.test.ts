@@ -8,6 +8,9 @@ describe('terminalNote', () => {
     expect(terminalNote('iterm2')).toBe(`Your first launch asks to let ${brand.name} control iTerm2. Choose Allow.`)
     expect(terminalNote('warp')).toBe('Open Warp once and finish its welcome before your first launch.')
     expect(terminalNote('terminal')).toBe('')
+    expect(terminalNote('pane')).toBe(
+      `Each item opens as a pane in Pane, and ${brand.name} adds your clones to it. Runs open in your other terminal. Agents stop when Pane quits.`,
+    )
   })
 })
 
@@ -16,6 +19,7 @@ describe('terminalLabel', () => {
     expect(terminalLabel('iterm2', '')).toBe('iTerm2')
     expect(terminalLabel('warp', 'your terminal')).toBe('Warp')
     expect(terminalLabel('terminal', 'your terminal')).toBe('Terminal')
+    expect(terminalLabel('pane', 'your terminal')).toBe('Pane')
   })
 
   it.each<[string | null | undefined, string]>([
@@ -33,7 +37,7 @@ describe('terminalLabel', () => {
 })
 
 describe('terminals', () => {
-  it('offers iTerm2, Warp, then Terminal', () => {
-    expect(terminals.map((t) => t.label)).toEqual(['iTerm2', 'Warp', 'Terminal'])
+  it('offers iTerm2, Warp, Terminal, then Pane last', () => {
+    expect(terminals.map((t) => t.label)).toEqual(['iTerm2', 'Warp', 'Terminal', 'Pane'])
   })
 })

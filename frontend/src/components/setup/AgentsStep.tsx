@@ -157,7 +157,7 @@ function TerminalTiles({ terminals, chosen, onChoose }: TerminalTilesProps) {
   const name = useId()
 
   return (
-    <div role="radiogroup" aria-label="Terminal" className="grid grid-cols-3 gap-3">
+    <div role="radiogroup" aria-label="Terminal" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       {terminals.map((t) => (
         <label
           key={t.id}
