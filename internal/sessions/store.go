@@ -326,6 +326,21 @@ func (s *Store) NewestTerminalRef(ctx context.Context, dir, terminal string) (st
 	return ref, nil
 }
 
+// NewestIn returns the newest session launched in the folder dir, in any terminal, or
+// ErrNotFound when none was.
+func (s *Store) NewestIn(ctx context.Context, dir string) (Record, error) {
+	row, err := s.q.NewestSessionIn(ctx, dir)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Record{}, ErrNotFound
+	}
+
+	if err != nil {
+		return Record{}, fmt.Errorf("read the folder's newest session: %w", err)
+	}
+
+	return fromRow(row), nil
+}
+
 // Get returns one session, or ErrNotFound.
 func (s *Store) Get(ctx context.Context, id string) (Record, error) {
 	row, err := s.q.GetSession(ctx, id)

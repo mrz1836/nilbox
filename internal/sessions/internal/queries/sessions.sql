@@ -140,3 +140,12 @@ SELECT terminal_ref FROM agent_sessions
 WHERE dir = sqlc.arg(dir) AND terminal = sqlc.arg(terminal) AND terminal_ref <> ''
 ORDER BY launched_at DESC, id DESC
 LIMIT 1;
+
+-- name: NewestSessionIn :one
+-- NewestSessionIn returns the newest session launched in the folder dir, in any terminal,
+-- which names a pane Open in terminal makes of that folder as that launch named its own; no
+-- row when none was.
+SELECT * FROM agent_sessions
+WHERE dir = sqlc.arg(dir)
+ORDER BY launched_at DESC, id DESC
+LIMIT 1;

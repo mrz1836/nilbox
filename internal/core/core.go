@@ -697,7 +697,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// Open in terminal finds a folder's clone in the repository locations, names a pane it
 	// makes from the worktree's record, and finds the folder's pane again by the ref its
 	// newest launch recorded, as a launch does.
-	panes.folders = paneFolders{reader: locations, records: workLog, refs: follow.ledger}
+	panes.folders = paneFolders{reader: locations, records: workLog, ledger: follow.ledger}
 
 	// clones is the app's one set of clone locks: every job that changes a clone takes
 	// its clone's, so a worktree is never made or removed while a run is using it.
@@ -1155,7 +1155,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// The setup saves a backup before a reset, so it is built once the backup is.
 	c.Setup = newSetup(pool, opts, setupDeps{
 		tokens: tokens, client: client, info: c.AppInfo, registry: registry, settings: prefs, locations: locations,
-		runs: runs, backup: c.Backup,
+		runs: runs, backup: c.Backup, apps: apps,
 	}, logger)
 	// Check again asks GitHub how the sign-in stands as the setup's own check does.
 	readiness.deps.github = c.Setup.GitHub

@@ -51,6 +51,22 @@ func (r tabRefs) NewestTerminalRef(_ context.Context, dir, term string) (string,
 	return r[dir], nil
 }
 
+// launchedIn is the sessions ledger as Open in terminal reads it: refs, and the newest
+// session launched in each folder.
+type launchedIn struct {
+	tabRefs
+
+	newest map[string]sessions.Record
+}
+
+func (l launchedIn) NewestIn(_ context.Context, dir string) (sessions.Record, error) {
+	if s, ok := l.newest[dir]; ok {
+		return s, nil
+	}
+
+	return sessions.Record{}, sessions.ErrNotFound
+}
+
 // shellPane is a Pane 2.4.269, installed and started before in a home of its own, answering
 // its CLI as a test sets it, with the clone example-repo saved in it; the clone, in a clone
 // root whose name needs quoting, with a worktree of the app's beside it and a subfolder in
@@ -64,10 +80,11 @@ type shellPane struct {
 	home, shim              string
 	clone, worktree, nested string
 
-	// records are the app's records of its item worktrees, and refs where each folder's
-	// newest launch in Pane opened.
-	records *worktreeList
-	refs    tabRefs
+	// records are the app's records of its item worktrees, refs where each folder's newest
+	// launch in Pane opened, and launched the newest session launched in each folder.
+	records  *worktreeList
+	refs     tabRefs
+	launched map[string]sessions.Record
 
 	mu      sync.Mutex
 	running bool
@@ -91,10 +108,10 @@ func newShellPane(t *testing.T) *shellPane {
 	root := filepath.Join(t.TempDir(), "it's projects")
 	p := &shellPane{
 		t: t, home: home, shim: filepath.Join(home, ".pane", "bin", "runpane"), running: true,
-		clone:    filepath.Join(root, "example-repo"),
-		worktree: filepath.Join(root, "."+brand.Slug, "worktrees", "example-repo", "pr-7"),
+		clone:    filepath.Join(root, ghRepo),
+		worktree: filepath.Join(root, "."+brand.Slug, "worktrees", ghRepo, "pr-7"),
 		answers:  map[string]string{listsPanes: `{"ok":true,"panes":[]}`},
-		records:  &worktreeList{}, refs: tabRefs{},
+		records:  &worktreeList{}, refs: tabRefs{}, launched: map[string]sessions.Record{},
 	}
 	p.nested = filepath.Join(p.clone, "tools", "api")
 
@@ -118,7 +135,7 @@ func newShellPane(t *testing.T) *shellPane {
 func (p *shellPane) build(shell string) {
 	p.access, _ = newPane(Options{Runner: p.run, Home: p.home}, paneSettingsFake{set: p.set},
 		[]string{"SHELL=" + shell, "HOME=" + p.home}, []string{filepath.Join(p.home, "Applications")}, nil)
-	p.access.folders = paneFolders{records: p.records, refs: p.refs}
+	p.access.folders = paneFolders{records: p.records, ledger: launchedIn{tabRefs: p.refs, newest: p.launched}}
 }
 
 // gitClone makes dir a clone, as git leaves one: a folder with a .git folder in it.
@@ -380,6 +397,194 @@ func TestOpenInTerminalNamesAPaneWithNoRecordByItsFolder(t *testing.T) {
 	}
 }
 
+func TestOpenInTerminalOpensAWorktreeTheAppDidntMakeInTheClonesPane(t *testing.T) {
+	t.Parallel()
+
+	// A worktree a tool made beside the clone: no record, and outside the app's own folder.
+	foreignOf := func(p *shellPane) string {
+		dir := filepath.Join(filepath.Dir(p.clone), "example-repo-feature")
+		gitWorktree(p.t, p.clone, dir, "feature")
+
+		return dir
+	}
+
+	t.Run("listed", func(t *testing.T) {
+		t.Parallel()
+
+		p := newShellPane(t)
+		foreign := foreignOf(p)
+		p.answers[listsPanes] = listing(paneHolder, p.clone)
+
+		took, err := p.access.OpenShell(t.Context(), foreign)
+		require.NoError(t, err)
+		assert.True(t, took)
+
+		tab := p.call(addsTab)
+		assert.Equal(t, paneHolder, after(t, tab, "--pane"), "the clone's pane")
+		assert.Equal(t, terminal.PaneShellCommand(foreign), after(t, tab, "--tool-command"), "changed into the worktree")
+	})
+
+	t.Run("adopted", func(t *testing.T) {
+		t.Parallel()
+
+		p := newShellPane(t)
+		foreign := foreignOf(p)
+
+		_, err := p.access.OpenShell(t.Context(), foreign)
+		require.NoError(t, err)
+
+		adopt := p.call(adopts)
+		assert.Equal(t, paths.Resolved(p.clone), after(t, adopt, "--path"), "never the worktree, which nothing tidies")
+		assert.Equal(t, ghRepo, after(t, adopt, "--name"))
+	})
+}
+
+func TestOpenInTerminalAdoptsAWorktreeItsRecordNamesWherever(t *testing.T) {
+	t.Parallel()
+
+	p := newShellPane(t)
+	// A worktree Claude Code made in the clone before the app made its own: a record of the
+	// app's, outside its folder.
+	legacy := filepath.Join(p.clone, ".claude", "worktrees", "pr-9")
+	gitWorktree(t, p.clone, legacy, "pr-9")
+	p.records.records = []worklog.Record{itemWorktree(p.clone, "pr-9", legacy, 9)}
+
+	_, err := p.access.OpenShell(t.Context(), legacy)
+	require.NoError(t, err)
+
+	adopt := p.call(adopts)
+	assert.Equal(t, paths.Resolved(legacy), after(t, adopt, "--path"), "the worktree, not the clone it is in")
+	assert.Equal(t, "example-api #9", after(t, adopt, "--name"))
+}
+
+func TestOpenInTerminalNamesAPaneAsTheLaunchThatMadeItsWorktree(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		session sessions.Record
+		want    string
+	}{
+		"a repository's launch": {
+			session: sessions.Record{Name: "example-api", Title: "Upgrade dependencies"}, want: "example-api · Upgrade dependencies",
+		},
+		"an item's launch, no record": {
+			session: sessions.Record{Name: "example-api", Kind: item.KindIssue, Number: 31, Title: "Fix the cache"},
+			want:    "example-api #31",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			p := newShellPane(t)
+			deps := filepath.Join(filepath.Dir(p.worktree), "deps-20261210")
+			gitWorktree(t, p.clone, deps, "deps-20261210")
+			p.launched[deps] = c.session
+
+			_, err := p.access.OpenShell(t.Context(), deps)
+			require.NoError(t, err)
+
+			adopt := p.call(adopts)
+			assert.Equal(t, paths.Resolved(deps), after(t, adopt, "--path"), "the app's worktree, made by a launch")
+			assert.Equal(t, c.want, after(t, adopt, "--name"))
+		})
+	}
+}
+
+func TestAClonePaneSavesForOpenInTerminalIsToldOfByItsNextLaunch(t *testing.T) {
+	t.Parallel()
+
+	p := newShellPane(t)
+	p.answers[listsRepos] = `{"ok":true,"repos":[]}`
+
+	logs := &testutil.Logs{}
+	p.access.log = logs.Logger()
+
+	took, err := p.access.OpenShell(t.Context(), p.worktree)
+	require.NoError(t, err)
+	assert.True(t, took)
+	assert.Contains(t, p.commands(), "repos add", "the clone saved")
+	assert.Contains(t, logs.String(), "Open in terminal added a clone to Pane")
+
+	p.access.pane = &paneOpens{res: pane.Result{PaneID: panePaneID, PanelID: panePanelID}}
+
+	launch := terminal.Launch{Script: paneScript, Dir: p.worktree, Clone: p.clone, Repo: ghRepo}
+
+	got, err := p.access.OpenLaunch(t.Context(), launch)
+	require.NoError(t, err)
+	assert.Equal(t, "Added example-repo to Pane so its items open there. Nothing in the clone was changed.", got.Notice,
+		"the next launch on the clone says so, as one that saved it")
+
+	got, err = p.access.OpenLaunch(t.Context(), launch)
+	require.NoError(t, err)
+	assert.Empty(t, got.Notice, "once")
+}
+
+// TestOpenInTerminalHoldsThePaneFoldersLockAcrossPanesCalls proves a shell's open and a
+// launch never interleave their calls to Pane on one pane's folder: the lock is the folder's
+// whose pane it opens in, the clone for a subfolder of it, held while Pane is asked, and
+// either one finding it held is refused at once.
+func TestOpenInTerminalHoldsThePaneFoldersLockAcrossPanesCalls(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a shell opening in a subfolder holds back a launch in the clone", func(t *testing.T) {
+		t.Parallel()
+
+		p := newShellPane(t)
+		held := newHeldOpens()
+		p.access.pane = held
+
+		shell := make(chan error, 1)
+
+		go func() {
+			_, err := p.access.OpenShell(t.Context(), p.nested)
+			shell <- err
+		}()
+
+		assert.Equal(t, p.clone, <-held.entered, "the clone's pane, under the clone's lock")
+
+		_, err := p.access.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: p.clone, Clone: p.clone})
+		require.ErrorIs(t, err, errFolderBusy)
+		assert.Equal(t, "Pane is still opening a shell tab in this folder. Launch again once its tab is open.",
+			uierr.Message(err))
+
+		close(held.release)
+		require.NoError(t, <-shell)
+
+		_, err = p.access.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: p.clone, Clone: p.clone})
+		require.NoError(t, err, "and let go once Pane answered")
+	})
+
+	t.Run("a launch opening in the clone sends a shell in a subfolder to the runs terminal", func(t *testing.T) {
+		t.Parallel()
+
+		p := newShellPane(t)
+		held := newHeldOpens()
+		p.access.pane = held
+
+		launched := make(chan error, 1)
+
+		go func() {
+			_, err := p.access.OpenLaunch(t.Context(), terminal.Launch{
+				Script: paneScript, Dir: p.clone, Clone: p.clone, Pane: ghRepo,
+			})
+			launched <- err
+		}()
+
+		<-held.entered
+
+		took, reason := p.access.OpenShell(t.Context(), p.nested)
+		assert.False(t, took)
+		require.ErrorIs(t, reason, errFolderBusy)
+		assert.Contains(t, reason.Error(), "the launch of example-repo")
+
+		opened, _ := held.counts()
+		assert.Equal(t, 1, opened, "the shell never reached Pane")
+
+		close(held.release)
+		require.NoError(t, <-launched)
+	})
+}
+
 func TestOpenInTerminalStartsAPaneThatIsQuit(t *testing.T) {
 	t.Parallel()
 
@@ -418,19 +623,31 @@ func TestOpenInTerminalLeavesTheFolderToTheRunsTerminalWhenPaneCant(t *testing.T
 	tests := []struct {
 		name        string
 		setup       func(p *shellPane)
-		dir         func(t *testing.T) string
+		dir         func(t *testing.T, p *shellPane) string
 		wantErr     error
 		askedForTab bool
 	}{
 		{
 			name:    "a folder in no clone",
-			dir:     func(t *testing.T) string { return t.TempDir() },
+			dir:     func(t *testing.T, _ *shellPane) string { return t.TempDir() },
 			wantErr: errNoKnownClone,
 		},
 		{
 			name:    "a clone the repository locations don't hold",
-			dir:     func(*testing.T) string { return elsewhere },
+			dir:     func(*testing.T, *shellPane) string { return elsewhere },
 			wantErr: errNoKnownClone,
+		},
+		{
+			// fish reads \\ and \' as escapes even inside single quotes, so a quoted path with a
+			// backslash may name another folder there.
+			name: "a folder whose path holds a backslash",
+			dir: func(t *testing.T, p *shellPane) string {
+				dir := filepath.Join(p.clone, `it\s`)
+				require.NoError(t, os.Mkdir(dir, 0o750))
+
+				return dir
+			},
+			wantErr: errBackslash,
 		},
 		{
 			name: "a login shell a launch can't type into",
@@ -494,7 +711,7 @@ func TestOpenInTerminalLeavesTheFolderToTheRunsTerminalWhenPaneCant(t *testing.T
 
 			dir := p.worktree
 			if tt.dir != nil {
-				dir = tt.dir(t)
+				dir = tt.dir(t, p)
 			}
 
 			p.fallsBack(t, dir, tt.wantErr, tt.askedForTab)
@@ -581,7 +798,7 @@ func TestTheAppsOpenInTerminalAndShowInTerminalReachPane(t *testing.T) {
 
 	p := &shellPane{
 		t: t, home: opts.Home, shim: filepath.Join(opts.Home, ".pane", "bin", "runpane"), running: true,
-		clone:   filepath.Join(t.TempDir(), "projects", "example-repo"),
+		clone:   filepath.Join(t.TempDir(), "projects", ghRepo),
 		answers: map[string]string{listsPanes: `{"ok":true,"panes":[]}`},
 	}
 	require.NoError(t, os.MkdirAll(filepath.Dir(p.shim), 0o750))
@@ -643,6 +860,33 @@ func TestTheAppsOpenInTerminalAndShowInTerminalReachPane(t *testing.T) {
 	focus := p.run.Calls()[opened+1]
 	assert.Equal(t, paneHolder, after(t, focus, "--pane"), "by the ref the session's launch recorded")
 	assert.Equal(t, panePanelID, after(t, focus, "--panel"))
+}
+
+// TestTheSetupLooksForTheTerminalsWhereTheAppDoes: the first-run setup's terminals are the
+// ones installed in the app's own folders (Options.AppDirs), as a launch's and readiness's
+// are, never /Applications behind a test's back.
+func TestTheSetupLooksForTheTerminalsWhereTheAppDoes(t *testing.T) {
+	t.Parallel()
+
+	if noTerminals() {
+		t.Skip("no terminal can be installed on this OS")
+	}
+
+	opts := testOptions(t)
+	elsewhere := t.TempDir()
+	installPane(t, elsewhere, "2.4.269")
+	opts.AppDirs = []string{filepath.Join(elsewhere, "Applications")}
+
+	c := bootstrap(t, opts)
+
+	installed := map[terminal.ID]bool{}
+	for _, choice := range c.Setup.Terminals(t.Context()) {
+		installed[choice.ID] = choice.Installed
+	}
+
+	assert.Equal(t, map[terminal.ID]bool{
+		terminal.ITerm2: false, terminal.Warp: false, terminal.TerminalApp: true, terminal.Pane: true,
+	}, installed, "Pane in the app's folder alone, and Terminal.app, which every Mac has")
 }
 
 // shellTaking is a shellHost that answers as told and counts its calls.

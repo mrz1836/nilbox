@@ -6,22 +6,18 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 
 	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/brand"
-	"github.com/mrz1836/nilbox/internal/launcher"
 	"github.com/mrz1836/nilbox/internal/launcher/terminal"
-	"github.com/mrz1836/nilbox/internal/localrepos"
 	"github.com/mrz1836/nilbox/internal/pane"
 	"github.com/mrz1836/nilbox/internal/paths"
 	"github.com/mrz1836/nilbox/internal/settings"
 	"github.com/mrz1836/nilbox/internal/shellenv"
 	"github.com/mrz1836/nilbox/internal/uierr"
-	"github.com/mrz1836/nilbox/internal/worklog"
 )
 
 // paneSettings reads the settings a launch in Pane takes.
@@ -55,24 +51,14 @@ type paneAccess struct {
 	// sets it once the sessions are followed.
 	folders paneFolders
 
-	// mu guards busy, which names, by resolved folder, what holds that folder's lock now.
+	// log hears what Open in terminal does that the window isn't told at once.
+	log *slog.Logger
+
+	// mu guards busy, which names, by resolved folder, what holds that folder's lock now, and
+	// owed, the resolved clones Open in terminal saved in Pane, whose next launch says so.
 	mu   sync.Mutex
 	busy map[string]string
-}
-
-// paneFolders is what Open in terminal reads to find a folder's pane in Pane (OpenShell):
-// the repository locations, which hold the folder's clone; the app's records of its item
-// worktrees, which name the pane as a launch names it; and where the folder's newest launch
-// in Pane opened. Each nil reads none.
-type paneFolders struct {
-	reader  *localrepos.Reader
-	records worktreeRecords
-	refs    launcher.TabRefs
-}
-
-// worktreeRecords lists the app's records of its item worktrees (worklog.Store).
-type worktreeRecords interface {
-	Worktrees(ctx context.Context) ([]worklog.Record, error)
+	owed map[string]bool
 }
 
 // errFolderBusy is wrapped by folderBusyError.
@@ -110,7 +96,7 @@ func newPane(opts Options, prefs paneSettings, environ, apps []string, logger *s
 		Starting: new(sync.Mutex),
 	}
 
-	return &paneAccess{prefs: prefs, pane: l, home: opts.Home}, pane.NewService(l)
+	return &paneAccess{prefs: prefs, pane: l, home: opts.Home, log: logger}, pane.NewService(l)
 }
 
 // OpenLaunch opens the launch's script in Pane: a new tab of the folder's pane, one launch at
@@ -145,6 +131,11 @@ func (a *paneAccess) OpenLaunch(ctx context.Context, l terminal.Launch) (termina
 
 		return openErr
 	})
+
+	// A clone Open in terminal saved in Pane is told of by the clone's next launch, as one
+	// the launch saved itself.
+	res.CloneAdded = a.settle(l.Clone) || res.CloneAdded
+
 	if err != nil {
 		words := paneWords(err, repoName(l))
 
@@ -169,204 +160,50 @@ func (a *paneAccess) ShowTab(ctx context.Context, paneID, panelID string) error 
 	return paneShowWords(a.pane.Show(ctx, paneID, panelID))
 }
 
-// paneShowWords words an error of showing a tab of Pane's for the window: the tab gone from
-// Pane (its pane archived, or not there), Pane not starting or not answering, a refusal,
-// and a Pane too old; the rest of Pane's as a launch's (paneWords), and any other error as
-// it came.
+// paneShowWords words an error of showing a tab of Pane's for the window, each sentence about
+// that tab, never about choosing another terminal, which can't show it: the tab gone from
+// Pane (its pane archived or not there, or the tab closed), Pane not installed, too old, its
+// version or its answer unreadable, not starting, or not answering, and a refusal. Any other
+// error comes back as it came.
 func paneShowWords(err error) error {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return err
 	}
 
-	var sentence string
+	if sentence := paneShowSentence(err); sentence != "" {
+		return uierr.New(sentence, err)
+	}
 
-	tooOld, isOld := errors.AsType[pane.TooOldError](err)
-	refused, isRefused := errors.AsType[pane.RefusedError](err)
+	return err
+}
+
+// paneShowSentence is the words for err when it is one of Pane's, or "".
+func paneShowSentence(err error) string {
+	if tooOld, ok := errors.AsType[pane.TooOldError](err); ok {
+		return paneTooOld(tooOld.Have) + " Update Pane, then try again."
+	}
 
 	switch {
 	case errors.Is(err, pane.ErrTabGone):
-		sentence = "That tab is gone from Pane: its pane was archived or the tab was closed."
+		return "That tab is gone from Pane: its pane was archived or the tab was closed."
+	case errors.Is(err, pane.ErrNotInstalled):
+		return "Pane isn't installed, so its tab can't be shown."
+	case errors.Is(err, pane.ErrAppUnreadable):
+		return "Pane's version can't be read from its Info.plist, so it can't be checked. Reinstall Pane, then try again."
+	case errors.Is(err, pane.ErrUnreadable):
+		return fmt.Sprintf("Pane answered in a way this version can't read. Update Pane and %s, then try again.", brand.Name)
 	case errors.Is(err, pane.ErrDidNotStart):
-		sentence = "Pane didn't start within 20 seconds. Open Pane, then try again."
+		return "Pane didn't start within 20 seconds. Open Pane, then try again."
 	case errors.Is(err, pane.ErrNotRunning), errors.Is(err, pane.ErrNotResponding),
 		errors.Is(err, context.DeadlineExceeded):
-		sentence = "Pane isn't answering. Wait a moment, or quit and reopen Pane, then try again."
-	case isOld:
-		sentence = paneTooOld(tooOld.Have) + " Update Pane, then try again."
-	case isRefused:
-		sentence = "Pane wouldn't show the tab: " + strings.TrimPrefix(refused.Error(), "Pane refused: ")
-	default:
-		return paneWords(err, "")
+		return "Pane isn't answering. Wait a moment, or quit and reopen Pane, then try again."
 	}
 
-	return uierr.New(sentence, err)
-}
-
-// shellTab is the title of the shell tab Open in terminal opens in Pane, and shellHolder
-// names that open as what holds its folder's lock.
-const (
-	shellTab    = "Shell"
-	shellHolder = "a shell tab"
-)
-
-var (
-	// errNoKnownClone is OpenShell's reason for a folder in no clone the repository
-	// locations hold, of which Pane can't make a pane.
-	errNoKnownClone = errors.New("the folder is in no clone the repository locations hold")
-
-	// errShellUnconfirmed is the cause of the words for a shell tab Pane didn't confirm.
-	errShellUnconfirmed = errors.New("Pane didn't confirm the shell tab") //nolint:staticcheck // a product name opens the sentence
-)
-
-var _ shellHost = (*paneAccess)(nil)
-
-// OpenShell opens a shell tab in dir in Pane, for Open in terminal while Pane is the launch
-// terminal: in the pane of the worktree or the clone that holds dir (paneFolder), found as a
-// launch finds its pane (pane.Launcher.Open: the same refusals first, Pane started when it
-// is quit, the clone added under Add clones to Pane, then the pane Pane lists, else the one
-// the folder's newest launch recorded, restored, else the folder adopted with the shell as
-// its first tab), under the folder's lock, which it takes as a launch does and never waits
-// for. The tab types `cd -- '<dir>'` (terminal.PaneShellCommand) and is brought forward. It
-// reports false, with the reason, when the folder goes to the runs terminal instead: Pane
-// isn't the launch terminal (no reason then), the folder is in no clone the repository
-// locations hold, or Pane can't (not installed or too old, not starting, a login shell or
-// Pane's AGENTS.md switch a launch refuses, the clone missing with Add clones off, a
-// refusal, the folder busy). A tab Pane didn't confirm is taken, with words for the user,
-// since Pane may still open it.
-func (a *paneAccess) OpenShell(ctx context.Context, dir string) (bool, error) {
-	set, err := a.prefs.Get(ctx)
-	if err != nil || set.Terminal != terminal.Pane {
-		return false, err
+	if refused, ok := errors.AsType[pane.RefusedError](err); ok {
+		return "Pane wouldn't show the tab: " + strings.TrimPrefix(refused.Error(), "Pane refused: ")
 	}
 
-	if err = terminal.CheckFolder(dir); err != nil {
-		return false, err
-	}
-
-	roots, err := rootsOf(set, a.home, a.folders.reader)
-	if err != nil {
-		return false, err
-	}
-
-	folder, clone, ok := paneFolder(dir, roots)
-	if !ok {
-		return false, fmt.Errorf("%w: %s", errNoKnownClone, dir)
-	}
-
-	// One budget for the whole open, as a launch's.
-	ctx, cancel := context.WithTimeout(ctx, terminal.PaneBudget)
-	defer cancel()
-
-	launch := pane.Launch{
-		Command: terminal.PaneShellCommand(dir), Dir: folder, Clone: clone, Pane: a.folders.paneName(ctx, folder, clone),
-		Tab: shellTab, Focus: true, KnownPane: a.folders.knownPane(ctx, folder),
-	}
-
-	var res pane.Result
-
-	err = a.withFolder(folder, shellHolder, func() error {
-		var openErr error
-
-		res, openErr = a.pane.Open(ctx, launch, pane.Options{AddClones: set.PaneAddsClones, Folder: brand.Name})
-
-		return openErr
-	})
-
-	switch {
-	case err != nil:
-		return false, err
-	case res.Unconfirmed:
-		return true, uierr.New("Pane didn't confirm the new tab. It may still open; if no tab appears in Pane, "+
-			"open the terminal again.", errShellUnconfirmed)
-	default:
-		return true, nil
-	}
-}
-
-// knownPane is the pane the newest launch in folder recorded in Pane, or "" when none did,
-// or it can't be read.
-func (f paneFolders) knownPane(ctx context.Context, folder string) string {
-	if f.refs == nil {
-		return ""
-	}
-
-	ref, err := f.refs.NewestTerminalRef(ctx, folder, string(terminal.Pane))
-	if err != nil {
-		return ""
-	}
-
-	paneID, _, _ := terminal.ParsePaneRef(ref)
-
-	return paneID
-}
-
-// paneName names the pane Open in terminal makes of folder as a launch there names its
-// pane, so a pane has one name whoever made it, from the app's records of its item
-// worktrees: an item's worktree "<repo> #<n>", and the clone "<repo>", the repository's
-// name any record of the clone holds. A folder no record names (a repository's launch's
-// worktree, another's, a clone with none, or records that can't be read) is named by its
-// folder: the clone's name, or for a worktree that and its own, as "example-repo ·
-// deps-20261210". Names and numbers only, as every pane's.
-func (f paneFolders) paneName(ctx context.Context, folder, clone string) string {
-	inClone := paths.Same(folder, clone)
-
-	for _, r := range f.worktrees(ctx) {
-		if !paths.Same(r.ClonePath, clone) {
-			continue
-		}
-
-		if inClone {
-			return r.Name
-		}
-
-		if paths.Same(r.Dir(), folder) {
-			return fmt.Sprintf("%s #%d", r.Name, r.Number)
-		}
-	}
-
-	if inClone {
-		return filepath.Base(clone)
-	}
-
-	return filepath.Base(clone) + " · " + filepath.Base(folder)
-}
-
-// worktrees is the app's records of its item worktrees, or none when they can't be read.
-func (f paneFolders) worktrees(ctx context.Context) []worklog.Record {
-	if f.records == nil {
-		return nil
-	}
-
-	records, err := f.records.Worktrees(ctx)
-	if err != nil {
-		return nil
-	}
-
-	return records
-}
-
-// paneFolder returns the folder of the pane a shell in dir opens in, and that folder's
-// clone: the worktree or the clone that holds dir, the nearest folder at or above it with a
-// .git, as dir spells it, and the clone that folder's git is in, resolved, when the
-// repository locations hold that clone. A worktree is its own pane's folder, whoever made it.
-// A folder in no clone the locations hold, in a submodule, or whose git can't be read, has
-// none. It reads only .git entries and the files they point through (localrepos.CommonDir),
-// never runs git.
-func paneFolder(dir string, roots localrepos.Roots) (folder, clone string, ok bool) {
-	for d := filepath.Clean(dir); ; d = filepath.Dir(d) {
-		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
-			common := localrepos.CommonDir(d)
-			if filepath.Base(common) != ".git" || !roots.Holds(filepath.Dir(common)) {
-				return "", "", false
-			}
-
-			return d, filepath.Dir(common), true
-		}
-
-		if filepath.Dir(d) == d {
-			return "", "", false
-		}
-	}
+	return ""
 }
 
 // withFolder runs fn while it holds the lock of dir, resolved, for holder (what takes it, in

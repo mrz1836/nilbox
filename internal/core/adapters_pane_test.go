@@ -946,16 +946,24 @@ func TestShowingATabWordsWhatGoesWrong(t *testing.T) {
 			pane.RefusedError{Code: "ERR_X", Message: "No such panel."},
 			"Pane wouldn't show the tab: No such panel.",
 		},
+		{"not installed", pane.ErrNotInstalled, "Pane isn't installed, so its tab can't be shown."},
 		{
-			"not installed", pane.ErrNotInstalled,
-			"Pane isn't installed. Install it, or choose another terminal in Settings → Launching.",
+			"an Info.plist it can't read", fmt.Errorf("%w: %w", pane.ErrAppUnreadable, pane.ErrUnreadable),
+			"Pane's version can't be read from its Info.plist, so it can't be checked. Reinstall Pane, then try again.",
+		},
+		{
+			"an answer it can't read", fmt.Errorf("pane panes focus: %w", pane.ErrUnreadable),
+			"Pane answered in a way this version can't read. Update Pane and " + brand.Name + ", then try again.",
 		},
 	} {
 		got := paneShowWords(tt.err)
 		require.ErrorIs(t, got, tt.err, tt.name)
 		assert.Equal(t, tt.want, uierr.Message(got), tt.name)
 		assert.NotContains(t, uierr.Message(got), "launch again", "%s: the user asked to see a tab", tt.name)
+		assert.NotContains(t, uierr.Message(got), "another terminal", "%s: no other terminal can show that tab", tt.name)
 	}
+
+	assert.Equal(t, assert.AnError, paneShowWords(assert.AnError), "any other error comes back as it came")
 
 	require.NoError(t, paneShowWords(nil))
 	assert.Equal(t, context.Canceled, paneShowWords(context.Canceled), "a click given up is no failure to word")

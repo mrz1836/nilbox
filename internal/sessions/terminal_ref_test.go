@@ -51,4 +51,14 @@ func TestTerminalRefIsRecordedAndTheFoldersNewestIsFound(t *testing.T) {
 	ref, err = store.NewestTerminalRef(t.Context(), "/srv/wt/example-repo/pr-99", "pane")
 	require.NoError(t, err)
 	assert.Empty(t, ref, "none for a folder that never had one")
+
+	ledger := sessions.NewLedger(sessions.Config{Store: store})
+
+	newest, err := ledger.NewestIn(t.Context(), "/srv/wt/example-repo/pr-12")
+	require.NoError(t, err)
+	assert.Equal(t, "s4", newest.ID, "the folder's newest session, in any terminal")
+	assert.Equal(t, "example-repo", newest.Name)
+
+	_, err = ledger.NewestIn(t.Context(), "/srv/wt/example-repo/pr-99")
+	require.ErrorIs(t, err, sessions.ErrNotFound)
 }

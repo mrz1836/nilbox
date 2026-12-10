@@ -423,6 +423,60 @@ func (q *Queries) LiveSessions(ctx context.Context) ([]AgentSession, error) {
 	return items, nil
 }
 
+const newestSessionIn = `-- name: NewestSessionIn :one
+SELECT id, agent_session_id, resumed_from, agent, profile, config_dir, prompt, prompt_head, terminal, item_id, owner, name, kind, number, title, url, dir, clone_path, worktree, pid, state, state_detail, last_message, launched_at, linked_at, state_at, ended_at, permission, worktree_action, launch_notice, run_id, github_event, github_event_commit, github_event_at, terminal_ref, start_by FROM agent_sessions
+WHERE dir = ?1
+ORDER BY launched_at DESC, id DESC
+LIMIT 1
+`
+
+// NewestSessionIn returns the newest session launched in the folder dir, in any terminal,
+// which names a pane Open in terminal makes of that folder as that launch named its own; no
+// row when none was.
+func (q *Queries) NewestSessionIn(ctx context.Context, dir string) (AgentSession, error) {
+	row := q.db.QueryRowContext(ctx, newestSessionIn, dir)
+	var i AgentSession
+	err := row.Scan(
+		&i.ID,
+		&i.AgentSessionID,
+		&i.ResumedFrom,
+		&i.Agent,
+		&i.Profile,
+		&i.ConfigDir,
+		&i.Prompt,
+		&i.PromptHead,
+		&i.Terminal,
+		&i.ItemID,
+		&i.Owner,
+		&i.Name,
+		&i.Kind,
+		&i.Number,
+		&i.Title,
+		&i.URL,
+		&i.Dir,
+		&i.ClonePath,
+		&i.Worktree,
+		&i.Pid,
+		&i.State,
+		&i.StateDetail,
+		&i.LastMessage,
+		&i.LaunchedAt,
+		&i.LinkedAt,
+		&i.StateAt,
+		&i.EndedAt,
+		&i.Permission,
+		&i.WorktreeAction,
+		&i.LaunchNotice,
+		&i.RunID,
+		&i.GithubEvent,
+		&i.GithubEventCommit,
+		&i.GithubEventAt,
+		&i.TerminalRef,
+		&i.StartBy,
+	)
+	return i, err
+}
+
 const newestTerminalRef = `-- name: NewestTerminalRef :one
 SELECT terminal_ref FROM agent_sessions
 WHERE dir = ?1 AND terminal = ?2 AND terminal_ref <> ''

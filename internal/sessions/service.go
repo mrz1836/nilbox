@@ -380,6 +380,13 @@ func (l *Ledger) NewestTerminalRef(ctx context.Context, dir, terminal string) (s
 	return l.store.NewestTerminalRef(ctx, dir, terminal)
 }
 
+// NewestIn returns the newest session launched in the folder dir, in any terminal, or
+// ErrNotFound: Open in terminal names a pane it makes of the folder as that launch named its
+// own.
+func (l *Ledger) NewestIn(ctx context.Context, dir string) (Record, error) {
+	return l.store.NewestIn(ctx, dir)
+}
+
 // Get returns one recorded session, or ErrNotFound.
 func (l *Ledger) Get(ctx context.Context, id string) (Record, error) {
 	return l.store.Get(ctx, id)
