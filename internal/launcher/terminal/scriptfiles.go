@@ -134,11 +134,8 @@ func (w ScriptWriter) write(dir, prefix string, s Script, prompt *string, now ti
 		return ScriptFiles{}, err
 	}
 
-	files := ScriptFiles{Script: base + renderer.Extension()}
-
-	if s.RunOnce = s.runOnceAt(base, now); s.RunOnce != nil {
-		files.Deadline = s.RunOnce.Deadline
-	}
+	s.RunOnce = s.runOnceAt(base, now)
+	files := ScriptFiles{Script: base + renderer.Extension(), Deadline: s.RunOnce.deadline()}
 
 	if prompt != nil {
 		files.Prompt = base + PromptSuffix
@@ -179,6 +176,15 @@ func (s Script) runOnceAt(base string, now time.Time) *RunOnce {
 	}
 
 	return &once
+}
+
+// deadline is the guard's deadline, or zero for a script with no guard (nil).
+func (r *RunOnce) deadline() time.Time {
+	if r == nil {
+		return time.Time{}
+	}
+
+	return r.Deadline
 }
 
 // base returns the path in dir that a new script's files are named from, before their
