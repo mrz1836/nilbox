@@ -21,6 +21,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/settings"
 	"github.com/mrz1836/nilbox/internal/shellenv"
 	"github.com/mrz1836/nilbox/internal/uierr"
+	"github.com/mrz1836/nilbox/internal/worklog"
 )
 
 // paneSettings reads the settings a launch in Pane takes.
@@ -47,17 +48,31 @@ type paneAccess struct {
 	// pane reaches Pane, for a launch and for readiness alike.
 	pane paneLauncher
 
-	// home and reader read the repository locations, for the clone a shell's folder is in.
-	home   string
-	reader *localrepos.Reader
+	// home is the user's home folder, which the repository locations' ~ stands for.
+	home string
 
-	// refs finds where a folder's newest launch in Pane opened, for the pane to bring back
-	// to a shell there; nil knows none. Core sets it once the sessions are followed.
-	refs launcher.TabRefs
+	// folders finds and names the pane of a folder Open in terminal opens a shell in. Core
+	// sets it once the sessions are followed.
+	folders paneFolders
 
 	// mu guards busy, which names, by resolved folder, what holds that folder's lock now.
 	mu   sync.Mutex
 	busy map[string]string
+}
+
+// paneFolders is what Open in terminal reads to find a folder's pane in Pane (OpenShell):
+// the repository locations, which hold the folder's clone; the app's records of its item
+// worktrees, which name the pane as a launch names it; and where the folder's newest launch
+// in Pane opened. Each nil reads none.
+type paneFolders struct {
+	reader  *localrepos.Reader
+	records worktreeRecords
+	refs    launcher.TabRefs
+}
+
+// worktreeRecords lists the app's records of its item worktrees (worklog.Store).
+type worktreeRecords interface {
+	Worktrees(ctx context.Context) ([]worklog.Record, error)
 }
 
 // errFolderBusy is wrapped by folderBusyError.
@@ -83,21 +98,19 @@ func (folderBusyError) Unwrap() error { return errFolderBusy }
 var _ terminal.PaneLauncher = (*paneAccess)(nil)
 
 // newPane is the app's one Pane, which a launch and Open in terminal open in (the access,
-// reading the settings they take from prefs, and the repository locations through reader)
-// and Settings → Pane reads and changes (the service), over one pane.Launcher, so both share
-// its Starting lock: a turn-off never writes Pane's config while a launch starts Pane. Its
-// environment is environ less the agent sessions' own variables, it looks for Pane.app in
-// apps, and an injected runner (Options.Runner) runs every program of Pane's, as it does the
-// terminals', so no real one is started under it (nil runs them with pane.NewRunner's).
-func newPane(opts Options, prefs paneSettings, reader *localrepos.Reader, environ, apps []string,
-	logger *slog.Logger,
-) (*paneAccess, *pane.Service) {
+// reading the settings they take from prefs) and Settings → Pane reads and changes (the
+// service), over one pane.Launcher, so both share its Starting lock: a turn-off never writes
+// Pane's config while a launch starts Pane. Its environment is environ less the agent
+// sessions' own variables, it looks for Pane.app in apps, and an injected runner
+// (Options.Runner) runs every program of Pane's, as it does the terminals', so no real one is
+// started under it (nil runs them with pane.NewRunner's).
+func newPane(opts Options, prefs paneSettings, environ, apps []string, logger *slog.Logger) (*paneAccess, *pane.Service) {
 	l := pane.Launcher{
 		Run: opts.Runner, Env: shellenv.Without(environ, agent.SessionEnv()...), Home: opts.Home, Dirs: apps, Log: logger,
 		Starting: new(sync.Mutex),
 	}
 
-	return &paneAccess{prefs: prefs, pane: l, home: opts.Home, reader: reader}, pane.NewService(l)
+	return &paneAccess{prefs: prefs, pane: l, home: opts.Home}, pane.NewService(l)
 }
 
 // OpenLaunch opens the launch's script in Pane: a new tab of the folder's pane, one launch at
@@ -230,7 +243,7 @@ func (a *paneAccess) OpenShell(ctx context.Context, dir string) (bool, error) {
 		return false, err
 	}
 
-	roots, err := rootsOf(set, a.home, a.reader)
+	roots, err := rootsOf(set, a.home, a.folders.reader)
 	if err != nil {
 		return false, err
 	}
@@ -245,8 +258,8 @@ func (a *paneAccess) OpenShell(ctx context.Context, dir string) (bool, error) {
 	defer cancel()
 
 	launch := pane.Launch{
-		Command: terminal.PaneShellCommand(dir), Dir: folder, Clone: clone, Pane: shellPaneName(folder, clone),
-		Tab: shellTab, Focus: true, KnownPane: a.knownPane(ctx, folder),
+		Command: terminal.PaneShellCommand(dir), Dir: folder, Clone: clone, Pane: a.folders.paneName(ctx, folder, clone),
+		Tab: shellTab, Focus: true, KnownPane: a.folders.knownPane(ctx, folder),
 	}
 
 	var res pane.Result
@@ -272,12 +285,12 @@ func (a *paneAccess) OpenShell(ctx context.Context, dir string) (bool, error) {
 
 // knownPane is the pane the newest launch in folder recorded in Pane, or "" when none did,
 // or it can't be read.
-func (a *paneAccess) knownPane(ctx context.Context, folder string) string {
-	if a.refs == nil {
+func (f paneFolders) knownPane(ctx context.Context, folder string) string {
+	if f.refs == nil {
 		return ""
 	}
 
-	ref, err := a.refs.NewestTerminalRef(ctx, folder, string(terminal.Pane))
+	ref, err := f.refs.NewestTerminalRef(ctx, folder, string(terminal.Pane))
 	if err != nil {
 		return ""
 	}
@@ -285,6 +298,51 @@ func (a *paneAccess) knownPane(ctx context.Context, folder string) string {
 	paneID, _, _ := terminal.ParsePaneRef(ref)
 
 	return paneID
+}
+
+// paneName names the pane Open in terminal makes of folder as a launch there names its
+// pane, so a pane has one name whoever made it, from the app's records of its item
+// worktrees: an item's worktree "<repo> #<n>", and the clone "<repo>", the repository's
+// name any record of the clone holds. A folder no record names (a repository's launch's
+// worktree, another's, a clone with none, or records that can't be read) is named by its
+// folder: the clone's name, or for a worktree that and its own, as "example-repo ·
+// deps-20261210". Names and numbers only, as every pane's.
+func (f paneFolders) paneName(ctx context.Context, folder, clone string) string {
+	inClone := paths.Same(folder, clone)
+
+	for _, r := range f.worktrees(ctx) {
+		if !paths.Same(r.ClonePath, clone) {
+			continue
+		}
+
+		if inClone {
+			return r.Name
+		}
+
+		if paths.Same(r.Dir(), folder) {
+			return fmt.Sprintf("%s #%d", r.Name, r.Number)
+		}
+	}
+
+	if inClone {
+		return filepath.Base(clone)
+	}
+
+	return filepath.Base(clone) + " · " + filepath.Base(folder)
+}
+
+// worktrees is the app's records of its item worktrees, or none when they can't be read.
+func (f paneFolders) worktrees(ctx context.Context) []worklog.Record {
+	if f.records == nil {
+		return nil
+	}
+
+	records, err := f.records.Worktrees(ctx)
+	if err != nil {
+		return nil
+	}
+
+	return records
 }
 
 // paneFolder returns the folder of the pane a shell in dir opens in, and that folder's
@@ -309,17 +367,6 @@ func paneFolder(dir string, roots localrepos.Roots) (folder, clone string, ok bo
 			return "", "", false
 		}
 	}
-}
-
-// shellPaneName names the pane Open in terminal makes of folder: as a launch in the clone
-// names its pane, the clone's folder name, and for a worktree, that and the worktree's
-// folder name, as "example-repo · pr-12". Names only, as every pane's.
-func shellPaneName(folder, clone string) string {
-	if paths.Same(folder, clone) {
-		return filepath.Base(clone)
-	}
-
-	return filepath.Base(clone) + " · " + filepath.Base(folder)
 }
 
 // withFolder runs fn while it holds the lock of dir, resolved, for holder (what takes it, in

@@ -4,22 +4,26 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/brand"
+	"github.com/mrz1836/nilbox/internal/item"
 	"github.com/mrz1836/nilbox/internal/launcher/terminal"
 	"github.com/mrz1836/nilbox/internal/pane"
 	"github.com/mrz1836/nilbox/internal/paths"
+	"github.com/mrz1836/nilbox/internal/sessions"
 	"github.com/mrz1836/nilbox/internal/settings"
 	"github.com/mrz1836/nilbox/internal/testutil"
 	"github.com/mrz1836/nilbox/internal/uierr"
+	"github.com/mrz1836/nilbox/internal/worklog"
 )
 
 // The calls of Pane's CLI a shell's open makes, as shellPane names them.
@@ -60,10 +64,23 @@ type shellPane struct {
 	home, shim              string
 	clone, worktree, nested string
 
+	// records are the app's records of its item worktrees, and refs where each folder's
+	// newest launch in Pane opened.
+	records *worktreeList
+	refs    tabRefs
+
 	mu      sync.Mutex
 	running bool
 	answers map[string]string
 }
+
+// worktreeList is the app's records of its item worktrees, or the error reading them gives.
+type worktreeList struct {
+	records []worklog.Record
+	err     error
+}
+
+func (l *worktreeList) Worktrees(context.Context) ([]worklog.Record, error) { return l.records, l.err }
 
 func newShellPane(t *testing.T) *shellPane {
 	t.Helper()
@@ -77,6 +94,7 @@ func newShellPane(t *testing.T) *shellPane {
 		clone:    filepath.Join(root, "example-repo"),
 		worktree: filepath.Join(root, "."+brand.Slug, "worktrees", "example-repo", "pr-7"),
 		answers:  map[string]string{listsPanes: `{"ok":true,"panes":[]}`},
+		records:  &worktreeList{}, refs: tabRefs{},
 	}
 	p.nested = filepath.Join(p.clone, "tools", "api")
 
@@ -95,10 +113,12 @@ func newShellPane(t *testing.T) *shellPane {
 	return p
 }
 
-// build makes core's way to Pane over the rig, with shell as the login shell.
+// build makes core's way to Pane over the rig, with shell as the login shell, and the
+// app's records of its worktrees and launches it keeps.
 func (p *shellPane) build(shell string) {
-	p.access, _ = newPane(Options{Runner: p.run, Home: p.home}, paneSettingsFake{set: p.set}, nil,
+	p.access, _ = newPane(Options{Runner: p.run, Home: p.home}, paneSettingsFake{set: p.set},
 		[]string{"SHELL=" + shell, "HOME=" + p.home}, []string{filepath.Join(p.home, "Applications")}, nil)
+	p.access.folders = paneFolders{records: p.records, refs: p.refs}
 }
 
 // gitClone makes dir a clone, as git leaves one: a folder with a .git folder in it.
@@ -174,6 +194,12 @@ func (p *shellPane) usual(command string, argv []string) string {
 	}
 }
 
+// noTerminals reports an OS with no terminal drivers, where neither the runs terminal nor
+// Show in terminal can open anything.
+func noTerminals() bool {
+	return len(terminal.DefaultRegistry(nil, nil).IDs()) == 0
+}
+
 // commands lists the calls, as "panes adopt" and "open", in order.
 func (p *shellPane) commands() []string {
 	var out []string
@@ -244,7 +270,7 @@ func TestOpenInTerminalRestoresTheWorktreesArchivedPaneByItsKnownRef(t *testing.
 	t.Parallel()
 
 	p := newShellPane(t)
-	p.access.refs = tabRefs{p.worktree: terminal.PaneRef(paneHolder, panePanelID)}
+	p.refs[p.worktree] = terminal.PaneRef(paneHolder, panePanelID)
 
 	took, err := p.access.OpenShell(t.Context(), p.worktree)
 	require.NoError(t, err)
@@ -258,6 +284,7 @@ func TestOpenInTerminalAdoptsAWorktreeWithNoPaneWithTheShellAsItsFirstTab(t *tes
 	t.Parallel()
 
 	p := newShellPane(t)
+	p.records.records = []worklog.Record{itemWorktree(p.clone, "pr-7", p.worktree, 7)}
 
 	took, err := p.access.OpenShell(t.Context(), p.worktree)
 	require.NoError(t, err)
@@ -267,7 +294,7 @@ func TestOpenInTerminalAdoptsAWorktreeWithNoPaneWithTheShellAsItsFirstTab(t *tes
 	adopt := p.call(adopts)
 	assert.Equal(t, "2", after(t, adopt, "--repo"))
 	assert.Equal(t, paths.Resolved(p.worktree), after(t, adopt, "--path"))
-	assert.Equal(t, "example-repo · pr-7", after(t, adopt, "--name"), "names only")
+	assert.Equal(t, "example-api #7", after(t, adopt, "--name"), "as a launch on the item names it, from its record")
 	assert.Equal(t, terminal.PaneShellCommand(p.worktree), after(t, adopt, "--tool-command"))
 	assert.Equal(t, "Shell", after(t, adopt, "--title"))
 	assert.Equal(t, brand.Name, after(t, adopt, "--folder"))
@@ -303,14 +330,54 @@ func TestOpenInTerminalOpensAClonesFolderAndASubfolderOfOneInTheClonesPane(t *te
 		t.Parallel()
 
 		p := newShellPane(t)
+		p.records.records = []worklog.Record{itemWorktree(p.clone, "pr-7", p.worktree, 7)}
 
 		_, err := p.access.OpenShell(t.Context(), p.nested)
 		require.NoError(t, err)
 
 		adopt := p.call(adopts)
 		assert.Equal(t, paths.Resolved(p.clone), after(t, adopt, "--path"), "the clone, not its subfolder")
-		assert.Equal(t, "example-repo", after(t, adopt, "--name"))
+		assert.Equal(t, "example-api", after(t, adopt, "--name"), "the repository a record of the clone names")
 	})
+}
+
+// itemWorktree is the app's record of the worktree name, at dir, of the clone, for pull
+// request number of acme-org/example-api, as a launch made it.
+func itemWorktree(clone, name, dir string, number int) worklog.Record {
+	return worklog.Record{
+		ClonePath: clone, Worktree: name, Path: dir, Owner: boundOwner, Name: "example-api", Kind: item.KindPR,
+		Number: number,
+	}
+}
+
+func TestOpenInTerminalNamesAPaneWithNoRecordByItsFolder(t *testing.T) {
+	t.Parallel()
+
+	for name, records := range map[string]*worktreeList{
+		"no record":                            {},
+		"a record of another of its worktrees": {records: []worklog.Record{itemWorktree("", "pr-8", "", 8)}},
+		"a record of another clone's":          {records: []worklog.Record{itemWorktree("/elsewhere/example-repo", "pr-7", "", 7)}},
+		"records that can't be read":           {err: assert.AnError},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			p := newShellPane(t)
+			p.records.err = records.err
+
+			for _, r := range records.records {
+				if r.ClonePath == "" {
+					r.ClonePath, r.Path = p.clone, filepath.Join(filepath.Dir(p.worktree), r.Worktree)
+				}
+
+				p.records.records = append(p.records.records, r)
+			}
+
+			_, err := p.access.OpenShell(t.Context(), p.worktree)
+			require.NoError(t, err)
+			assert.Equal(t, "example-repo · pr-7", after(t, p.call(adopts), "--name"), "the clone's and the worktree's folders")
+		})
+	}
 }
 
 func TestOpenInTerminalStartsAPaneThatIsQuit(t *testing.T) {
@@ -463,7 +530,7 @@ func (p *shellPane) fallsBack(t *testing.T, dir string, want error, asked bool) 
 	assert.False(t, took)
 	require.ErrorIs(t, reason, want)
 
-	if runtime.GOOS != "darwin" {
+	if noTerminals() {
 		require.ErrorIs(t, err, terminal.ErrUnsupportedOS, "the runs terminal was asked")
 
 		return
@@ -497,6 +564,85 @@ func TestALaunchOnAFolderOpeningAShellTabIsRefusedAtOnceInWords(t *testing.T) {
 	require.ErrorIs(t, err, errFolderBusy)
 	assert.Equal(t, "Pane is still opening a shell tab in this folder. Launch again once its tab is open.",
 		uierr.Message(err))
+}
+
+// TestTheAppsOpenInTerminalAndShowInTerminalReachPane starts the whole app, with Pane the
+// launch terminal, installed in an apps folder of the test's own (Options.AppDirs), and
+// every program run by a fake: Open in terminal reaches Pane through the terminal the runs
+// open in, naming the pane it makes from the worktrees' records and finding the folder's
+// pane again by the ref its launch recorded, and Show in terminal reaches Pane through the
+// sessions' terminals.
+func TestTheAppsOpenInTerminalAndShowInTerminalReachPane(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+
+	opts := testOptions(t)
+	installPane(t, opts.Home, "2.4.269")
+	opts.AppDirs = []string{filepath.Join(opts.Home, "Applications")}
+
+	p := &shellPane{
+		t: t, home: opts.Home, shim: filepath.Join(opts.Home, ".pane", "bin", "runpane"), running: true,
+		clone:   filepath.Join(t.TempDir(), "projects", "example-repo"),
+		answers: map[string]string{listsPanes: `{"ok":true,"panes":[]}`},
+	}
+	require.NoError(t, os.MkdirAll(filepath.Dir(p.shim), 0o750))
+	require.NoError(t, os.WriteFile(p.shim, []byte("x"), 0o600))
+	require.NoError(t, os.Chmod(p.shim, 0o700)) //nolint:gosec // the shim must be executable
+	gitClone(t, p.clone)
+
+	// Pane's CLI and open answer as Pane does; every other program is refused, as no test runs one.
+	p.run = &testutil.Runner{Script: func(ctx context.Context, argv []string) ([]byte, []byte, error) {
+		if slices.Contains(argv, p.shim) || (len(argv) > 1 && argv[1] == "-i") {
+			return p.answer(ctx, argv)
+		}
+
+		return nil, []byte("not run"), errNoPrograms
+	}}
+	opts.Runner = p.run
+
+	c := bootstrap(t, opts)
+
+	_, err := c.Settings.SetCloneRoot(t.Context(), filepath.Dir(p.clone))
+	require.NoError(t, err)
+	_, err = c.Settings.SetTerminal(t.Context(), terminal.Pane)
+	require.NoError(t, err)
+
+	launched := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	require.NoError(t, worklog.New(c.DB, nil).Record(t.Context(), worklog.Record{
+		ClonePath: p.clone, Worktree: "pr-7", Path: filepath.Join(t.TempDir(), "pr-7"), Owner: boundOwner,
+		Name: "example-api", Kind: item.KindPR, Number: 7, CreatedAt: launched,
+	}))
+
+	require.NoError(t, c.Hooks.OpenTerminal(t.Context(), p.clone))
+	assert.Equal(t, "example-api", after(t, p.call(adopts), "--name"), "named from the worktrees' records")
+	assert.Equal(t, terminal.PaneShellCommand(p.clone), after(t, p.call(adopts), "--tool-command"))
+
+	require.NoError(t, sessions.NewStore(c.DB).Insert(t.Context(), sessions.Record{
+		ID: "s1", AgentSessionID: "s1", Agent: agent.Claude, Terminal: string(terminal.Pane),
+		TerminalRef: terminal.PaneRef(paneHolder, panePanelID), Owner: boundOwner, Name: "example-api",
+		Kind: item.KindPR, Number: 7, Dir: p.clone, LaunchedAt: launched,
+	}))
+
+	require.NoError(t, c.Hooks.OpenTerminal(t.Context(), p.clone))
+	assert.Equal(t, paneHolder, after(t, p.call(restores), "--pane"), "the folder's pane, by the ref its launch recorded")
+	assert.Equal(t, paneHolder, after(t, p.call(addsTab), "--pane"))
+
+	opened := len(p.run.Calls())
+	err = c.Sessions.Focus(t.Context(), "s1")
+
+	if noTerminals() {
+		assert.Equal(t, "This terminal can't show a session's tab.", uierr.Message(err), "no terminal here")
+
+		return
+	}
+
+	require.NoError(t, err)
+
+	shown := p.commands()[opened:]
+	assert.Equal(t, []string{listsRepos, selects, opensPane}, shown, "Show in terminal reaches Pane's driver")
+
+	focus := p.run.Calls()[opened+1]
+	assert.Equal(t, paneHolder, after(t, focus, "--pane"), "by the ref the session's launch recorded")
+	assert.Equal(t, panePanelID, after(t, focus, "--panel"))
 }
 
 // shellTaking is a shellHost that answers as told and counts its calls.

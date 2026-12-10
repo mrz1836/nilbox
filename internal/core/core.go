@@ -126,6 +126,11 @@ type Options struct {
 	// depends on the agents installed on the developer's machine.
 	AgentFinder execpath.Finder
 
+	// AppDirs are the folders apps are installed in, where the terminals and Pane are looked
+	// for. Nil is terminal.AppDirs(Home), /Applications and ~/Applications; tests hand in
+	// their own, so what the developer's machine has installed never answers.
+	AppDirs []string
+
 	// Logger receives every service's log records. Without it they are not logged.
 	Logger *slog.Logger
 
@@ -678,16 +683,21 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// A launch in Pane goes through runpane, with the agent sessions' own variables dropped
 	// from its environment as the terminals' are, and Settings → Pane reads that same Pane.
 	// The terminals, Pane among them, are looked for in the folders apps are installed in.
-	apps := terminal.AppDirs(opts.Home)
-	panes, paneSettings := newPane(opts, prefs, locations, os.Environ(), apps, logger)
+	apps := opts.AppDirs
+	if apps == nil {
+		apps = terminal.AppDirs(opts.Home)
+	}
+
+	panes, paneSettings := newPane(opts, prefs, os.Environ(), apps, logger)
 	registry := terminal.DefaultRegistry(terminalRunner(opts, search, os.Environ()), panes)
 	follow := followSessions(pool, prefs, opts, sessionsHeard{sink: opts.Events, fixes: fixesWake, followed: followed},
 		logger, runner, registry, agentRunners, rereads, backgroundTokens{engine: engine})
 	followed.watcher = follow.watcher
 	sessionNotes.ledger = follow.ledger
-	// Open in terminal finds a folder's pane in Pane again by the ref its newest launch
-	// recorded, as a launch does.
-	panes.refs = follow.ledger
+	// Open in terminal finds a folder's clone in the repository locations, names a pane it
+	// makes from the worktree's record, and finds the folder's pane again by the ref its
+	// newest launch recorded, as a launch does.
+	panes.folders = paneFolders{reader: locations, records: workLog, refs: follow.ledger}
 
 	// clones is the app's one set of clone locks: every job that changes a clone takes
 	// its clone's, so a worktree is never made or removed while a run is using it.
