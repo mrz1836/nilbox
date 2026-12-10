@@ -36,7 +36,7 @@ export function EndedTogether(): $CancellablePromise<sessions$0.Session[] | null
 /**
  * ResumeMany resumes the sessions ids the user ticked, one at a time and in order, each as its
  * own Resume would, and returns how each came out, one outcome per ID, never null. One that
- * would need a confirmation is left for the user, never confirmed; cancelling the call stops
+ * would need a confirmation is left for the user, never confirmed; canceling the call stops
  * it before the next.
  */
 export function ResumeMany(ids: string[] | null): $CancellablePromise<launcher$0.ResumeOutcome[] | null> {
