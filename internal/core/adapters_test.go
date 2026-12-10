@@ -149,15 +149,19 @@ func TestReleaseWhereNamesTheRunsTerminalNotTheLaunchTerminal(t *testing.T) {
 
 	runs := &stubRunsTerminal{id: terminal.TerminalApp}
 
-	where, err := releaseSettings{settings: prefs, runs: runs}.Where(ctx)
+	where, err := releasePlaces{settings: prefs, runs: runs}.Where(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, terminal.Name(terminal.TerminalApp), where.Terminal, "where a run opens, not the launch terminal")
 
 	runs.err = launcher.ErrNoRunsTerminal
 
-	where, err = releaseSettings{settings: prefs, runs: runs}.Where(ctx)
+	var logs testutil.Logs
+
+	where, err = releasePlaces{settings: prefs, runs: runs, logger: logs.Logger()}.Where(ctx)
 	require.NoError(t, err, "a release in the app needs no terminal")
 	assert.Empty(t, where.Terminal)
+	assert.Contains(t, logs.String(), `msg="could not tell which terminal a release's runs open in"`,
+		"the reason no terminal is named is logged, not dropped")
 }
 
 func TestSettingsAdaptersReadTheirPartOfTheSettings(t *testing.T) {
@@ -167,7 +171,7 @@ func TestSettingsAdaptersReadTheirPartOfTheSettings(t *testing.T) {
 	db := testutil.DB(t)
 	prefs := settings.NewService(db, nil, t.TempDir())
 	runs := &stubRunsTerminal{id: terminal.ITerm2}
-	places, review := releaseSettings{settings: prefs, runs: runs}, reviewSettings{settings: prefs}
+	places, review := releasePlaces{settings: prefs, runs: runs}, reviewSettings{settings: prefs}
 
 	where, err := places.Where(ctx)
 	require.NoError(t, err)
@@ -203,7 +207,7 @@ func TestSettingsAdaptersReadTheirPartOfTheSettings(t *testing.T) {
 	require.Error(t, err)
 	assert.Zero(t, files)
 
-	offer, err := places.OfferAfterMerge(ctx)
+	offer, err := releaseAfterMerge{settings: prefs}.OfferAfterMerge(ctx)
 	require.Error(t, err)
 	assert.False(t, offer)
 

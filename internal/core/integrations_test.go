@@ -192,7 +192,7 @@ func TestReleaseSettingsReadWhetherAMergeOffersARelease(t *testing.T) {
 	t.Parallel()
 
 	c := bootstrap(t, testOptions(t))
-	adapter := releaseSettings{settings: c.Settings}
+	adapter := releaseAfterMerge{settings: c.Settings}
 
 	on, err := adapter.OfferAfterMerge(t.Context())
 	require.NoError(t, err)

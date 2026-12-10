@@ -851,14 +851,14 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Clones:  releaseClones{settings: prefs, home: opts.Home, git: runner, reader: locations},
 		Checker: release.GitChecker{Git: shellGit},
 		Git:     shellGit, Origins: releaseOrigins{git: runner}, Tools: releaseTool{tools: tools}, Locks: clones,
-		Env: shellEnv.Env, Ready: shellEnv.Ready, Runner: toolRunners, Runs: runs, Places: releaseSettings{settings: prefs, runs: opener},
+		Env: shellEnv.Env, Ready: shellEnv.Ready, Runner: toolRunners, Runs: runs, Places: releasePlaces{settings: prefs, runs: opener, logger: logger},
 		History: scriptRuns, Notifier: releaseNotices{dispatcher: dispatcher},
 		// A release on GitHub is followed until its workflow publishes it: each poll is one
 		// query through the shared client, and goes into the release's record.
 		Workflows: releaseGitHub{tokens: tokens, client: client}, Records: runs,
 		// A merge's offer reads the setting, magex, the clones, and the default branch the
 		// inbox stored: nothing of GitHub's.
-		AfterMerge: releaseSettings{settings: prefs}, Branches: inboxStore,
+		AfterMerge: releaseAfterMerge{settings: prefs}, Branches: inboxStore,
 		// A check's Open in terminal opens the runs terminal in the clone.
 		Terminal: terminals,
 		// The last list is kept in the prefs, so the next start shows it at once.

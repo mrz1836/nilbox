@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/mrz1836/nilbox/internal/execpath"
 	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/integrations"
 	"github.com/mrz1836/nilbox/internal/launcher/terminal"
 	"github.com/mrz1836/nilbox/internal/localrepos"
+	"github.com/mrz1836/nilbox/internal/logging"
 	"github.com/mrz1836/nilbox/internal/notify"
 	prefsstore "github.com/mrz1836/nilbox/internal/prefs"
 	"github.com/mrz1836/nilbox/internal/release"
@@ -263,14 +265,15 @@ func (r releaseTool) ReleaseTool(ctx context.Context) release.ToolFacts {
 	return release.ToolFactsOf(def, toolByID(toolList(ctx, r.tools), def.ID))
 }
 
-// releaseSettings reads what Release needs of the settings: where runs go, Runs in and the
-// runs terminal, by name (release.Places), and whether a merge offers a
-// release (release.MergeSetting).
-type releaseSettings struct {
+// releasePlaces reads where Release's runs go (release.Places): Runs in, from the settings,
+// and the runs terminal, by name.
+type releasePlaces struct {
 	settings *settings.Service
 
 	// runs says which terminal a run in the terminal opens in.
 	runs runsTerminalFinder
+
+	logger *slog.Logger
 }
 
 // runsTerminalFinder is the part of launcher.CommandOpener that tells where a run opens.
@@ -279,9 +282,9 @@ type runsTerminalFinder interface {
 }
 
 // Where returns where runs go: the runs terminal, not the launch terminal, which may host
-// launches itself. When no runs terminal can be found the name is empty, and the run's own
-// open then fails in words.
-func (p releaseSettings) Where(ctx context.Context) (release.Where, error) {
+// launches itself. When no runs terminal can be found the name is empty, which is logged,
+// and the run's own open then fails in words.
+func (p releasePlaces) Where(ctx context.Context) (release.Where, error) {
 	set, err := p.settings.Get(ctx)
 	if err != nil {
 		return release.Where{}, err
@@ -289,15 +292,25 @@ func (p releaseSettings) Where(ctx context.Context) (release.Where, error) {
 
 	where := release.Where{RunsIn: set.Integrations.RunsIn}
 
-	if id, found := p.runs.RunsTerminal(ctx); found == nil {
-		where.Terminal = terminal.Name(id)
+	id, err := p.runs.RunsTerminal(ctx)
+	if err != nil {
+		logging.Or(p.logger).WarnContext(ctx, "could not tell which terminal a release's runs open in", "error", err)
+
+		return where, nil
 	}
+
+	where.Terminal = terminal.Name(id)
 
 	return where, nil
 }
 
+// releaseAfterMerge reads whether a merge offers a release (release.MergeSetting).
+type releaseAfterMerge struct {
+	settings *settings.Service
+}
+
 // OfferAfterMerge returns the integrations.offerAfterMerge setting.
-func (p releaseSettings) OfferAfterMerge(ctx context.Context) (bool, error) {
+func (p releaseAfterMerge) OfferAfterMerge(ctx context.Context) (bool, error) {
 	return settingsPart(ctx, p.settings, func(s settings.Settings) bool { return s.Integrations.OfferAfterMerge })
 }
 
