@@ -511,6 +511,33 @@ func (o *opening) resumes(conversation string) bool {
 	return o.resumesLocked(conversation)
 }
 
+// in reports whether a launch is still opening in dir.
+func (o *opening) in(dir string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	return len(o.launches[paths.Resolved(dir)]) > 0
+}
+
+// FolderClaims tells whether a launch is opening in a folder now: it has claimed the folder
+// (claimFolder), in any terminal, and its session isn't recorded yet. It is not bound: core's
+// tidy-up of a removed worktree's pane in Pane asks it, and leaves a folder a launch is
+// opening in, whose pane may be about to get that launch's tab.
+type FolderClaims struct {
+	service *Service
+}
+
+// NewFolderClaims returns the launcher's claims on the folders its launches open in.
+func NewFolderClaims(s *Service) FolderClaims {
+	return FolderClaims{service: s}
+}
+
+// Opening reports whether a launch is opening in dir now, dir resolved as a claim's folder
+// is. It never waits for the launch.
+func (c FolderClaims) Opening(dir string) bool {
+	return c.service.opening.in(dir)
+}
+
 // errConversationCarried refuses a resume of a conversation another session carries on, a
 // recorded one or a launch still opening.
 func errConversationCarried() error {
