@@ -724,3 +724,64 @@ func TestACancelledCallIsNotATimeout(t *testing.T) {
 		require.NotErrorIs(t, err, ErrNotResponding)
 	})
 }
+
+func TestReposAndAddRepoRefuseARepositoryTheyCannotUse(t *testing.T) {
+	t.Parallel()
+
+	for name, repo := range map[string]string{
+		"no ID":        `{"name":"n","path":"/p"}`,
+		"ID 0":         `{"id":0,"name":"n","path":"/p"}`,
+		"negative ID":  `{"id":-1,"name":"n","path":"/p"}`,
+		"no path":      `{"id":1,"name":"n"}`,
+		"empty path":   `{"id":1,"name":"n","path":""}`,
+		"an empty one": `{}`,
+	} {
+		c, _ := answering(`{"ok":true,"repos":[{"id":2,"path":"/ok"},`+repo+`]}`, 0)
+
+		_, err := c.Repos(t.Context())
+		require.ErrorIs(t, err, ErrUnreadable, name)
+
+		c, _ = answering(`{"ok":true,"created":true,"repo":`+repo+`}`, 0)
+
+		_, _, err = c.AddRepo(t.Context(), "/p")
+		require.ErrorIs(t, err, ErrUnreadable, name)
+	}
+
+	c, _ := answering(`{"ok":true,"created":true}`, 0)
+
+	_, _, err := c.AddRepo(t.Context(), "/p")
+	require.ErrorIs(t, err, ErrUnreadable, "no repo at all")
+
+	c, _ = answering(`{"ok":true,"repos":[{"id":1,"path":"/p"}],"repo":{"id":1,"path":"/p"}}`, 0)
+
+	got, err := c.Repos(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []Repo{{ID: 1, Path: "/p"}}, got, "a name is not required")
+}
+
+func TestARefusalWithNoMessageNamesItsReason(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "Pane refused: the agent in that pane is still finishing", RefusedError{Code: "agent-busy"}.Error())
+	assert.Equal(t, "Pane refused: a tab in that pane has input that was not sent", RefusedError{Code: "unsent-input"}.Error())
+	assert.Equal(t, "Pane refused: ERR_X", RefusedError{Code: "ERR_X"}.Error())
+	assert.Equal(t, "Pane refused: no reason given", RefusedError{}.Error())
+	assert.Equal(t, "Pane refused: words", RefusedError{Code: "agent-busy", Message: "words"}.Error())
+}
+
+func TestTheSentinelsSayWhatToDo(t *testing.T) {
+	t.Parallel()
+
+	for err, hint := range map[error]string{
+		ErrNeverStarted:  "open Pane once",
+		ErrNotRunning:    "open Pane",
+		ErrNotResponding: "quit and reopen Pane",
+		ErrUnreadable:    "update Pane",
+		ErrDidNotStart:   "open Pane yourself",
+		ErrTooOld:        "update Pane",
+	} {
+		assert.Contains(t, err.Error(), hint)
+	}
+
+	assert.Contains(t, TooOldError{Have: "2.0.0"}.Error(), "update Pane")
+}

@@ -189,3 +189,21 @@ func TestShim(t *testing.T) {
 	_, err = Shim(home)
 	require.ErrorIs(t, err, ErrNotInstalled, "a folder")
 }
+
+func TestAnUnreadableInfoPlistIsNamed(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	install(t, dir, "bplist00 not xml")
+
+	_, err := Locate(dir)
+	require.ErrorIs(t, err, ErrAppUnreadable)
+	require.ErrorIs(t, err, ErrUnreadable)
+
+	dir = t.TempDir()
+	install(t, dir, plist("2.4.1"))
+
+	_, err = Locate(dir)
+	require.ErrorIs(t, err, ErrTooOld)
+	assert.NotErrorIs(t, err, ErrAppUnreadable, "an old Pane is read fine")
+}

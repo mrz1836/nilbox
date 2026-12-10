@@ -396,3 +396,90 @@ func TestShellSupported(t *testing.T) {
 		assert.Equal(t, want, ShellSupported(shell), shell)
 	}
 }
+
+func TestShowOfAPaneThatIsNotThereIsGone(t *testing.T) {
+	t.Parallel()
+
+	f := &fakePane{shim: func([]string) string {
+		return `{"ok":false,"error":{"code":"ERR_RUNPANE_PANE_NOT_FOUND","message":"No Pane found with id p."}}`
+	}}
+	c, r := f.client(t)
+
+	require.ErrorIs(t, c.Show(t.Context(), testApp(), "p", "q"), ErrTabGone)
+	assert.Len(t, r.Calls(), 1)
+}
+
+func TestShowPassesOtherRefusalsThroughUnchanged(t *testing.T) {
+	t.Parallel()
+
+	for name, answer := range map[string]string{
+		"another code":                  `{"ok":false,"error":{"code":"ERR_RUNPANE_FAILED","message":"Unknown option"}}`,
+		"the archived code, other text": `{"ok":false,"error":{"code":"ERR_DAEMON_REQUEST_FAILED","message":"The window is busy"}}`,
+		"no code":                       `{"ok":false,"error":{"message":"is archived and cannot be focused"}}`,
+	} {
+		f := &fakePane{shim: func([]string) string { return answer }}
+		c, r := f.client(t)
+
+		err := c.Show(t.Context(), testApp(), "p", "q")
+		require.NotErrorIs(t, err, ErrTabGone, name)
+
+		_, ok := errors.AsType[RefusedError](err)
+		assert.True(t, ok, name)
+		assert.Len(t, r.Calls(), 1, "%s: Pane is not raised", name)
+	}
+}
+
+func TestStartWithNoEnvironmentRunsOpenWithNone(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakePane{shim: func([]string) string { return reposOK }}
+		c, r := f.client(t)
+		c.Env = nil
+
+		require.NoError(t, c.Start(t.Context(), testApp(), true))
+		assert.Equal(t, []string{
+			envProgram, "-i", openProgram, "-g", "--env", "DO_NOT_TRACK=1", "--env", "RUNPANE_TELEMETRY_DISABLED=1",
+			"-a", "/Applications/Pane.app",
+		}, r.Calls()[0])
+	})
+}
+
+func TestStartEndsAtTwentySecondsEvenWhenAskingBlocks(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		r := &testutil.Runner{Script: func(ctx context.Context, argv []string) ([]byte, []byte, error) {
+			if isOpen(argv) {
+				return nil, nil, nil
+			}
+
+			<-ctx.Done() // Pane never answers
+
+			return nil, nil, ctx.Err()
+		}}
+		c := Client{Run: r, Shim: shimFile(t)}
+
+		start := time.Now()
+
+		require.ErrorIs(t, c.Start(t.Context(), testApp(), false), ErrDidNotStart)
+		assert.Equal(t, 20*time.Second, time.Since(start), "not the 15 s of a read after the 20 s")
+	})
+}
+
+func TestLoginShellGivesDirectoryServicesThreeSeconds(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		r := &testutil.Runner{Script: func(ctx context.Context, _ []string) ([]byte, []byte, error) {
+			<-ctx.Done()
+
+			return nil, nil, ctx.Err()
+		}}
+
+		start := time.Now()
+
+		assert.Empty(t, LoginShell(t.Context(), []string{"USER=u"}, r))
+		assert.Equal(t, 3*time.Second, time.Since(start))
+	})
+}
