@@ -236,25 +236,34 @@ folder to the runs terminal ([core](core.md)).
 Once the app removes a worktree, its pane is archived, so Pane keeps no pane of a folder that is gone, and
 the item's next launch brings that same pane back.
 
-- **`Launcher.ArchiveFolder(ctx, dir)`** archives each pane `Panes(0)` (every repository's) lists at `dir`,
-  compared resolved (`paths.Same`), that Pane adopted (ownership `external`), and returns their IDs. A pane
+- **`Launcher.ListRunning(ctx)`** is `Panes(0)`, every repository's panes in one call, and never starts
+  Pane: one not installed, too old, never started (`ErrNeverStarted`), or not running (`ErrNotRunning`) is
+  asked nothing more. **`Launcher.ArchiveAt(ctx, panes, dir)`** archives each of those panes at `dir`,
+  compared resolved (`paths.Same`), that Pane adopted (ownership `external`), and returns their IDs; a pane
   Pane made itself and a pane of any other folder (the clone, a subfolder) are left. `Archive` keeps an
-  adopted pane's folder, and is never forced or told to remove a worktree. It never starts Pane: one not
-  installed, too old, never started (`ErrNeverStarted`), or not running (`ErrNotRunning`) is asked nothing
-  more. A refusal (`agent-busy`, which Pane answers for a minute or two after an agent exits, or
-  `unsent-input`, a tab's words not yet sent, which stay the user's) or a failure leaves that pane, its error
-  joined into the one returned.
-- **Core's `paneTidy`** (`adapters_worktrees.go`) is the worktree service's `Removed`
+  adopted pane's folder, and is never forced or told to remove a worktree. A refusal (`agent-busy`, also
+  `ErrAgentBusy`, which Pane answers for a minute or two after an agent exits, or `unsent-input`, a tab's
+  words not yet sent, which stay the user's) or a failure leaves that pane, its error joined into the one
+  returned.
+- **Core's `PaneTidy`** (`adapters_worktrees.go`) is the worktree service's `Removed`
   ([internal/worktrees](worktrees.md)), told of each worktree a removal took once the removal has let go of
-  `act` and the clone's lock (a bulk removal and the sweep tell of theirs at their end). The whole tidy-up
-  gets 10 seconds (`tidyTimeout`). It asks Pane nothing while a launch is opening in the folder: the
-  launcher claims it (`launcher.FolderClaims`, from the claim to the session's record), or a launch holds the
-  folder's lock (`withFolder`, never waited for). Under that lock it asks nothing either when the folder is
-  there again, as a launch on the item makes it before its claim: that pane may run the new launch's agent,
-  and an archive stops every agent in a pane. Otherwise it runs `ArchiveFolder`. What it archived, and why
-  it left a pane, is logged; the removal is done whatever Pane answers.
+  `act` and the clone's lock. It only queues the folder (256 at most; past that a folder's pane is left,
+  which is logged), so no removal, bulk call, sweep, or failed launch's discard waits on Pane, and a caller
+  giving up cancels nothing. Its worker (`Run`), which the desktop shell runs with its other workers, takes
+  a batch at a time: every folder queued by then and every retry due, each once. A batch gets 10 seconds
+  (`tidyBatch`) for one `ListRunning`, asked only when a folder is still gone, and its archives.
+- **What it leaves.** A folder there again, as a launch on the item makes it before it opens in Pane, is
+  left with Pane asked nothing (checked before the listing, and again under the folder's lock): that pane may
+  run the new launch's agent, and an archive stops every agent in a pane. So is a folder whose lock something
+  else holds (`withFolder`, never waited for); the log names the holder: a launch, Open in terminal's shell
+  tab, or another tidy-up. A pane Pane keeps for a busy agent is tried again 150 seconds later
+  (`tidyRetryAfter`), every check made again, twice at most (`tidyRetries`); any other refusal or failure
+  leaves it. What it archived, and why it left a pane, is logged; the removal is done whatever Pane answers.
+- **The app's quit** cancels the worker's context, which ends the batch under way (logged at Debug, as
+  the quit, not a failure), and the shell waits for it before the database closes; what is still queued is
+  left.
 - **A launch that meets the tidy-up** holding its folder's lock is refused at once: "Pane is still archiving
-  the pane of the worktree removed from this folder. Launch again in a moment."
+  this worktree's old pane. Launch again in a few seconds."
 - **The next launch.** A pane left because Pane wasn't running is still listed, and the launch adds its tab
   there; an archived one is restored by the ref the item's last launch recorded (`KnownPane`, step 4 of
   [Opening a launch](#opening-a-launch)), so archiving never strands a folder.

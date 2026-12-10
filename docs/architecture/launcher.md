@@ -86,9 +86,7 @@ ledger reports nothing running), until the first is recorded; one checked before
 held as it starts; and its user can still confirm launching beside it. A resume is different: one
 conversation never opens twice, so a resume of a conversation another launch is still opening is refused
 (`errConversationCarried`, the words `resumable` gives once that launch is recorded), in `resumeOf` and
-again, atomically, in `claimFolder`, whatever was confirmed. `FolderClaims` (`NewFolderClaims`, not bound)
-reads those claims for core's tidy-up after a removal, which leaves the pane of a folder a launch is
-opening in ([internal/pane](pane.md#after-a-removal)).
+again, atomically, in `claimFolder`, whatever was confirmed.
 
 Show in terminal is `Registry.Focus(ctx, id, terminal.Tab)`, for a driver that is also a
 `terminal.Focuser` (`Focus(ctx, Tab)`; any other is `ErrNoFocus`). A `Tab` carries the tty, the
