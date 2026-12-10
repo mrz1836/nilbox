@@ -45,6 +45,15 @@ func All() []ID {
 	return []ID{ITerm2, Warp, TerminalApp}
 }
 
+// HostsLaunches reports whether the terminal hosts launches itself, in panes of its own
+// rather than as tabs of an app that only runs a script: Pane, from P4. No terminal does
+// yet, so every one answers false.
+func HostsLaunches(id ID) bool {
+	_ = id
+
+	return false
+}
+
 // Valid reports whether id names one of the terminals, as All lists them.
 func Valid(id ID) bool {
 	return slices.Contains(All(), id)
