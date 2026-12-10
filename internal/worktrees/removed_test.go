@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -337,6 +338,9 @@ func TestALaunchsWorktreeWaitsOnNoRemovalNotice(t *testing.T) {
 	e := newEnv(t)
 	f := newRemoteFixture(t, e)
 	notice := heldRemovals{told: make(chan string, 1), release: make(chan struct{})}
+	release := sync.OnceFunc(func() { close(notice.release) })
+	t.Cleanup(release) // a failure lets the removal go too
+
 	m := NewMaker(e.linked(linkDeps{launches: &fakeLaunches{}, removed: notice}))
 
 	task, err := m.Ensure(t.Context(), f.task())
@@ -351,11 +355,29 @@ func TestALaunchsWorktreeWaitsOnNoRemovalNotice(t *testing.T) {
 
 	assert.True(t, samePath(task.Path, <-notice.told), "the removal is telling of the worktree it took")
 
-	got, err := m.Ensure(t.Context(), f.request(item.KindPR, 7))
-	require.NoError(t, err, "made while the notice still waits")
-	assert.DirExists(t, got.Path)
+	type ensured struct {
+		got Ensured
+		err error
+	}
 
-	close(notice.release)
+	made := make(chan ensured, 1)
+
+	go func() {
+		got, ensureErr := m.Ensure(t.Context(), f.request(item.KindPR, 7))
+		made <- ensured{got: got, err: ensureErr}
+	}()
+
+	// Ensure takes act and the clone's lock: told under either, it would wait for the notice,
+	// which waits for the test, and so fail here rather than hang.
+	select {
+	case res := <-made:
+		require.NoError(t, res.err, "made while the notice still waits")
+		assert.DirExists(t, res.got.Path)
+	case <-time.After(30 * time.Second):
+		require.FailNow(t, "the launch's Ensure waited on the removal's notice")
+	}
+
+	release()
 	require.NoError(t, <-discarded)
 }
 
