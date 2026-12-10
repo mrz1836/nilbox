@@ -1,0 +1,787 @@
+package pane
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/mrz1836/nilbox/internal/agent"
+	"github.com/mrz1836/nilbox/internal/paths"
+	"github.com/mrz1836/nilbox/internal/testutil"
+)
+
+const (
+	launchDir   = "/tmp/example/.nilbox/worktrees/example-repo/pr-1"
+	launchClone = "/tmp/example/example-repo"
+	launchPage  = "https://github.com/acme-org/example-repo/pull/1"
+	typed       = "cd ~ && '/launch/pr-1.command'"
+	otherPanel  = "9dec90bb-de26-4515-9b1d-8fcb817af17c"
+)
+
+// fixture returns the recorded answer in testdata.
+func fixture(t *testing.T, name string) (stdout string, exit int) {
+	t.Helper()
+
+	body, err := os.ReadFile(filepath.Join("testdata", name+".json")) //nolint:gosec // a fixture the test names
+	require.NoError(t, err)
+
+	var rec struct {
+		Stdout string `json:"stdout"`
+		Exit   int    `json:"exit"`
+	}
+
+	require.NoError(t, json.Unmarshal(body, &rec))
+
+	return rec.Stdout, rec.Exit
+}
+
+// paneRig is a Pane that answers what the launch asks, by command, and records every call.
+type paneRig struct {
+	t       *testing.T
+	home    string
+	apps    string
+	shell   string
+	running bool
+	answers map[string]string
+	exits   map[string]int
+	mu      sync.Mutex
+	run     *testutil.Runner
+}
+
+// newPaneRig is a Pane 2.4.269 that is running and has answered before (its shim is there),
+// with the clone saved, no panes, and every write answering as recorded.
+func newPaneRig(t *testing.T) *paneRig {
+	t.Helper()
+
+	r := &paneRig{
+		t: t, home: t.TempDir(), apps: t.TempDir(), shell: "/bin/sh", running: true,
+		answers: map[string]string{}, exits: map[string]int{},
+	}
+
+	install(t, r.apps, plist("2.4.269"))
+	r.writeShim()
+
+	r.answer("repos list", "repos-list")
+	r.answer("panes list", "panes-list-empty")
+	r.answer("panes adopt", "panes-adopt-launch-ok")
+	r.answer("panels create", "panels-create-shell")
+	r.answer("panes restore", "panes-restore-ok")
+	r.answer("panes focus", "panes-focus-ok")
+	r.answer("panels open", "panels-open-url-first")
+	r.answer("repos add", "repos-add-ok")
+
+	r.run = &testutil.Runner{Script: r.script}
+
+	return r
+}
+
+// answer makes a command answer with a recorded fixture.
+func (r *paneRig) answer(command, name string) {
+	r.t.Helper()
+
+	if name == "panes-list-empty" {
+		r.answers[command], r.exits[command] = `{"ok":true,"panes":[]}`, 0
+
+		return
+	}
+
+	r.answers[command], r.exits[command] = fixture(r.t, name)
+}
+
+// raw makes a command answer with text and an exit status.
+func (r *paneRig) raw(command, stdout string, exit int) {
+	r.answers[command], r.exits[command] = stdout, exit
+}
+
+func (r *paneRig) writeShim() {
+	r.t.Helper()
+
+	path := shimPath(r.home)
+	require.NoError(r.t, os.MkdirAll(filepath.Dir(path), 0o750))
+	require.NoError(r.t, os.WriteFile(path, []byte("x"), 0o600))
+	require.NoError(r.t, os.Chmod(path, 0o700)) //nolint:gosec // the shim must be executable
+}
+
+func (r *paneRig) script(_ context.Context, argv []string) ([]byte, []byte, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	switch argv[0] {
+	case envProgram:
+		r.running = true
+
+		if _, err := os.Stat(shimPath(r.home)); err != nil {
+			r.writeShim()
+		}
+
+		return nil, nil, nil
+	case dsclProgram:
+		return []byte("UserShell: " + r.shell + "\n"), nil, nil
+	}
+
+	if !r.running {
+		return []byte(reposNotUp), nil, exitError(1)
+	}
+
+	key := argv[1] + " " + argv[2]
+
+	out, ok := r.answers[key]
+	if !ok {
+		r.t.Errorf("unexpected call %v", argv)
+
+		return nil, nil, errBoom
+	}
+
+	if code := r.exits[key]; code != 0 {
+		return []byte(out), nil, exitError(code)
+	}
+
+	return []byte(out), nil, nil
+}
+
+// launcher is the Launcher over the rig, with SHELL naming a file that exists.
+func (r *paneRig) launcher() Launcher {
+	return Launcher{
+		Run:  r.run,
+		Home: r.home,
+		Dirs: []string{r.apps},
+		Env: []string{
+			"HOME=" + r.home, "PATH=/usr/bin:/bin", "USER=example", "LOGNAME=example", "TMPDIR=/var/tmp/x",
+			"SHELL=" + r.shell,
+		},
+	}
+}
+
+// commands lists the calls, as "panes adopt", "open", and so on, in order.
+func (r *paneRig) commands() []string {
+	var out []string
+
+	for _, argv := range r.run.Calls() {
+		switch argv[0] {
+		case envProgram:
+			out = append(out, "open")
+		case dsclProgram:
+		default:
+			out = append(out, argv[1]+" "+argv[2])
+		}
+	}
+
+	return out
+}
+
+// call returns the argv of the first call of command, without the shim.
+func (r *paneRig) call(command string) []string {
+	r.t.Helper()
+
+	for _, argv := range r.run.Calls() {
+		if argv[0] != envProgram && argv[0] != dsclProgram && argv[1]+" "+argv[2] == command {
+			return argv[1:]
+		}
+	}
+
+	r.t.Fatalf("no %q call among %v", command, r.commands())
+
+	return nil
+}
+
+// flag returns the word after name in argv.
+func flag(t *testing.T, argv []string, name string) string {
+	t.Helper()
+
+	i := slices.Index(argv, name)
+	require.GreaterOrEqual(t, i, 0, "%s in %v", name, argv)
+	require.Less(t, i+1, len(argv))
+
+	return argv[i+1]
+}
+
+func testLaunch() Launch {
+	return Launch{
+		Command: typed, Dir: launchDir, Clone: launchClone, Agent: agent.Claude,
+		Pane: "example-repo #1", Tab: "Claude · Spike",
+	}
+}
+
+// testOptions are the options a launch normally has.
+func testOptions() Options { return Options{AddClones: true, Folder: "Nilbox"} }
+
+func TestLaunchRefusesBeforeAskingPaneAnything(t *testing.T) {
+	t.Parallel()
+
+	t.Run("not installed", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		l := r.launcher()
+		l.Dirs = []string{t.TempDir()}
+
+		_, err := l.Open(t.Context(), testLaunch(), testOptions())
+		require.ErrorIs(t, err, ErrNotInstalled)
+		assert.Empty(t, r.commands())
+	})
+
+	t.Run("too old", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		require.NoError(t, os.RemoveAll(filepath.Join(r.apps, "Pane.app")))
+		install(t, r.apps, plist("2.4.220"))
+
+		_, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+		require.ErrorIs(t, err, ErrTooOld)
+		assert.Empty(t, r.commands())
+	})
+
+	t.Run("a login shell outside the list", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.shell = filepath.Join(t.TempDir(), "nu")
+		require.NoError(t, os.WriteFile(r.shell, []byte("x"), 0o600))
+
+		_, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+		require.ErrorIs(t, err, ErrShellNotSupported)
+
+		var se ShellError
+
+		require.ErrorAs(t, err, &se)
+		assert.Equal(t, r.shell, se.Shell)
+		assert.Empty(t, r.commands())
+	})
+
+	t.Run("no login shell found", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.shell = ""
+		l := r.launcher()
+		l.Env = []string{"HOME=" + r.home}
+
+		_, err := l.Open(t.Context(), testLaunch(), testOptions())
+		require.ErrorIs(t, err, ErrShellNotSupported)
+		assert.Empty(t, r.commands())
+	})
+
+	for _, saved := range []bool{true, false} {
+		t.Run("AGENTS.md switch on, clone in Pane "+map[bool]string{true: "yes", false: "no"}[saved], func(t *testing.T) {
+			t.Parallel()
+
+			r := newPaneRig(t)
+
+			if !saved {
+				r.raw("repos list", `{"ok":true,"repos":[]}`, 0)
+			}
+
+			require.NoError(t, os.MkdirAll(filepath.Join(r.home, ".pane"), 0o750))
+			require.NoError(t, os.WriteFile(configPath(r.home), []byte(`{"agentContext":{"managedAgentsMd":true}}`), 0o600))
+
+			_, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+			require.ErrorIs(t, err, ErrRepoAgentsMd)
+			assert.Empty(t, r.commands(), "refused every time, before any call to Pane")
+		})
+	}
+
+	t.Run("an unreadable config", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		require.NoError(t, os.MkdirAll(filepath.Join(r.home, ".pane"), 0o750))
+		require.NoError(t, os.WriteFile(configPath(r.home), []byte(`[1]`), 0o600))
+
+		_, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+		require.ErrorIs(t, err, ErrUnreadable)
+		assert.Empty(t, r.commands())
+	})
+}
+
+func TestLaunchStartsPaneWhenItIsNotRunning(t *testing.T) {
+	t.Parallel()
+
+	for _, focus := range []bool{true, false} {
+		t.Run("focus "+map[bool]string{true: "yes", false: "no"}[focus], func(t *testing.T) {
+			t.Parallel()
+
+			r := newPaneRig(t)
+			r.running = false
+
+			launch := testLaunch()
+			launch.Focus = focus
+
+			res, err := r.launcher().Open(t.Context(), launch, testOptions())
+			require.NoError(t, err)
+			assert.Equal(t, paneA, res.PaneID)
+
+			assert.Equal(t, "repos list", r.commands()[0], "Pane is asked first")
+			assert.Equal(t, "open", r.commands()[1])
+
+			open := r.run.Calls()[1]
+			assert.Equal(t, !focus, slices.Contains(open, "-g"), "started in the background when nothing asked for focus")
+
+			want := 1
+			if focus {
+				want = 2 // Show raises Pane again, after the new tab
+			}
+
+			assert.Equal(t, want, strings.Count(","+strings.Join(r.commands(), ",")+",", ",open,"), "Pane is started once")
+		})
+	}
+}
+
+func TestLaunchOfAPaneThatNeverRanStartsItAndWaitsForTheShim(t *testing.T) {
+	t.Parallel()
+
+	r := newPaneRig(t)
+	r.running = false
+	require.NoError(t, os.RemoveAll(filepath.Dir(shimPath(r.home))))
+
+	res, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+	require.NoError(t, err)
+	assert.Equal(t, paneA, res.PaneID)
+	assert.Equal(t, "open", r.commands()[0], "no shim, so nothing is run before Pane starts")
+}
+
+func TestLaunchWhenPaneDoesNotStart(t *testing.T) {
+	t.Parallel()
+
+	r := newPaneRig(t)
+	r.running = false
+	r.run.Script = func(ctx context.Context, argv []string) ([]byte, []byte, error) {
+		if argv[0] == envProgram {
+			return nil, []byte("no such app"), errBoom
+		}
+
+		return r.script(ctx, argv)
+	}
+
+	_, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+	require.ErrorIs(t, err, ErrDidNotStart)
+}
+
+func TestLaunchUsesTheCloneThatIsSaved(t *testing.T) {
+	t.Parallel()
+
+	r := newPaneRig(t)
+
+	res, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+	require.NoError(t, err)
+	assert.False(t, res.CloneAdded)
+	assert.NotContains(t, r.commands(), "repos add")
+	assert.Equal(t, "2", flag(t, r.call("panes list"), "--repo"), "the repository the clone is saved as")
+}
+
+func TestLaunchWithTheCloneMissing(t *testing.T) {
+	t.Parallel()
+
+	t.Run("AddClones on, and it is new", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.raw("repos list", `{"ok":true,"repos":[{"id":1,"name":"other-repo","path":"/tmp/example/other-repo"}]}`, 0)
+
+		res, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+		require.NoError(t, err)
+		assert.True(t, res.CloneAdded)
+		assert.Contains(t, r.commands(), "repos add")
+	})
+
+	t.Run("AddClones on, and Pane had it already", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.raw("repos list", `{"ok":true,"repos":[]}`, 0)
+		r.answer("repos add", "repos-add-again")
+
+		res, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+		require.NoError(t, err)
+		assert.False(t, res.CloneAdded, "added only when Pane says it created it")
+		assert.Contains(t, r.commands(), "repos add")
+	})
+
+	t.Run("AddClones off", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.raw("repos list", `{"ok":true,"repos":[]}`, 0)
+
+		_, err := r.launcher().Open(t.Context(), testLaunch(), Options{Folder: "Nilbox"})
+		require.ErrorIs(t, err, ErrCloneNotInPane)
+
+		var ce CloneError
+
+		require.ErrorAs(t, err, &ce)
+		assert.Equal(t, launchClone, ce.Clone)
+		assert.NotContains(t, r.commands(), "repos add")
+		assert.NotContains(t, r.commands(), "panes adopt")
+	})
+}
+
+func TestLaunchInTheCloneAdoptsItBesidePanesMainPane(t *testing.T) {
+	t.Parallel()
+
+	r := newPaneRig(t)
+
+	launch := testLaunch()
+	launch.Dir = launchClone
+	launch.Pane = "example-repo"
+
+	res, err := r.launcher().Open(t.Context(), launch, testOptions())
+	require.NoError(t, err)
+	assert.Equal(t, paneA, res.PaneID)
+
+	adopt := r.call("panes adopt")
+	assert.Equal(t, paths.Resolved(launchClone), flag(t, adopt, "--path"), "Pane's own main pane is never listed, so the clone is adopted")
+	assert.Equal(t, "example-repo", flag(t, adopt, "--name"))
+}
+
+func TestLaunchFindsThePaneAWayAtATime(t *testing.T) {
+	t.Parallel()
+
+	t.Run("i. listed: a tab is added", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.answer("panes list", "panes-list-two")
+
+		res, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+		require.NoError(t, err)
+		assert.Equal(t, Result{PaneID: paneA, PanelID: otherPanel}, res)
+		assert.Equal(t, []string{"repos list", "panes list", "panels create"}, r.commands())
+
+		tab := r.call("panels create")
+		assert.Equal(t, paneA, flag(t, tab, "--pane"))
+		assert.Equal(t, typed, flag(t, tab, "--tool-command"))
+		assert.Equal(t, "claude", flag(t, tab, "--agent"))
+		assert.Equal(t, "Claude · Spike", flag(t, tab, "--title"))
+		assert.Contains(t, tab, "--no-focus")
+	})
+
+	t.Run("ii. known: restored, then a tab", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		launch := testLaunch()
+		launch.KnownPane = holder
+
+		res, err := r.launcher().Open(t.Context(), launch, testOptions())
+		require.NoError(t, err)
+		assert.Equal(t, paneA, res.PaneID)
+		assert.Equal(t, []string{"repos list", "panes list", "panes restore", "panels create"}, r.commands())
+		assert.Equal(t, holder, flag(t, r.call("panes restore"), "--pane"))
+		assert.Equal(t, holder, flag(t, r.call("panels create"), "--pane"))
+	})
+
+	t.Run("ii failing: falls through to adopting", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.answer("panes restore", "error-restore-not-archived")
+
+		launch := testLaunch()
+		launch.KnownPane = holder
+
+		res, err := r.launcher().Open(t.Context(), launch, testOptions())
+		require.NoError(t, err, "a refused restore is never shown")
+		assert.Equal(t, paneA, res.PaneID)
+		assert.Equal(t, []string{"repos list", "panes list", "panes restore", "panes adopt"}, r.commands())
+	})
+
+	t.Run("iii. adopted, with the folder, unpinned, and the command", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+
+		res, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+		require.NoError(t, err)
+		assert.Equal(t, Result{PaneID: paneA, PanelID: panelA}, res)
+		assert.Equal(t, []string{"repos list", "panes list", "panes adopt"}, r.commands())
+
+		adopt := r.call("panes adopt")
+		assert.Equal(t, "2", flag(t, adopt, "--repo"))
+		assert.Equal(t, paths.Resolved(launchDir), flag(t, adopt, "--path"), "Pane is given the resolved folder")
+		assert.Equal(t, "example-repo #1", flag(t, adopt, "--name"))
+		assert.Equal(t, typed, flag(t, adopt, "--tool-command"))
+		assert.Equal(t, "claude", flag(t, adopt, "--agent"))
+		assert.Equal(t, "Claude · Spike", flag(t, adopt, "--title"))
+		assert.Equal(t, "Nilbox", flag(t, adopt, "--folder"))
+		assert.Contains(t, adopt, "--no-pinned")
+		assert.Contains(t, adopt, "--no-focus")
+	})
+
+	t.Run("iv. held by an archived pane: restored by the ID in the message, then a tab", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.answer("panes adopt", "panes-adopt-archived-holder")
+		r.raw("panels create", `{"ok":true,"paneId":"`+holder+`","panelId":"`+otherPanel+`"}`, 0)
+
+		res, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+		require.NoError(t, err)
+		assert.Equal(t, holder, res.PaneID)
+		assert.Equal(t, []string{"repos list", "panes list", "panes adopt", "panes restore", "panels create"}, r.commands())
+		assert.Equal(t, holder, flag(t, r.call("panes restore"), "--pane"))
+		assert.Equal(t, holder, flag(t, r.call("panels create"), "--pane"))
+	})
+
+	t.Run("iv. held with no usable ID: the held words", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.raw("panes adopt", `{"ok":false,"items":[{"ok":false,"error":{"code":"ERR_RUNPANE_PANE_CREATE_FAILED",`+
+			`"message":"Worktree path is already registered by another pane."}}]}`, 1)
+
+		_, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+		require.ErrorIs(t, err, ErrArchivedHolder)
+		assert.NotContains(t, r.commands(), "panes restore")
+	})
+
+	t.Run("iv. held by a pane Panes lists: taken as it is, no restore", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		// Pane lists the holder under a folder that does not match the launch's by path.
+		r.raw("panes list", `{"ok":true,"panes":[{"id":"`+holder+`","name":"x","worktreePath":"/elsewhere/pr-1","repoId":2}]}`, 0)
+		r.answer("panes adopt", "panes-adopt-archived-holder")
+
+		res, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+		require.NoError(t, err)
+		assert.Equal(t, paneA, res.PaneID, "the tab Pane opened")
+		assert.NotContains(t, r.commands(), "panes restore")
+		assert.Equal(t, holder, flag(t, r.call("panels create"), "--pane"))
+	})
+
+	t.Run("iv. the restore refused: the held words", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.answer("panes adopt", "panes-adopt-archived-holder")
+		r.answer("panes restore", "error-restore-not-archived")
+
+		_, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+		require.ErrorIs(t, err, ErrArchivedHolder)
+		assert.NotContains(t, r.commands(), "panels create")
+	})
+
+	t.Run("an adopt Pane refuses for another reason", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.answer("panes adopt", "error-adopt-not-a-worktree")
+
+		_, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, ErrArchivedHolder)
+	})
+}
+
+func TestLaunchBringsPaneForwardOnlyWhenAsked(t *testing.T) {
+	t.Parallel()
+
+	t.Run("after an adopt", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		launch := testLaunch()
+		launch.Focus = true
+
+		_, err := r.launcher().Open(t.Context(), launch, testOptions())
+		require.NoError(t, err)
+		assert.Equal(t, []string{"repos list", "panes list", "panes adopt", "panes focus", "open"}, r.commands())
+		assert.Contains(t, r.call("panes adopt"), "--focus")
+
+		focus := r.call("panes focus")
+		assert.Equal(t, paneA, flag(t, focus, "--pane"))
+		assert.Equal(t, panelA, flag(t, focus, "--panel"))
+	})
+
+	t.Run("after a new tab", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.answer("panes list", "panes-list-two")
+
+		launch := testLaunch()
+		launch.Focus = true
+
+		_, err := r.launcher().Open(t.Context(), launch, testOptions())
+		require.NoError(t, err)
+		assert.Equal(t, []string{"repos list", "panes list", "panels create", "panes focus", "open"}, r.commands())
+		assert.Contains(t, r.call("panels create"), "--focus")
+		assert.Equal(t, otherPanel, flag(t, r.call("panes focus"), "--panel"))
+	})
+
+	t.Run("a Show failure leaves the launch a success", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.answer("panes focus", "panes-focus-archived")
+
+		var logs testutil.Logs
+
+		l := r.launcher()
+		l.Log = logs.Logger()
+
+		launch := testLaunch()
+		launch.Focus = true
+
+		res, err := l.Open(t.Context(), launch, testOptions())
+		require.NoError(t, err)
+		assert.Equal(t, paneA, res.PaneID)
+		assert.NotContains(t, r.commands(), "open", "Pane is not raised after a refused focus")
+		assert.Contains(t, logs.String(), "could not bring")
+	})
+
+	t.Run("not asked: no focus, nothing raised", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+
+		_, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+		require.NoError(t, err)
+		assert.NotContains(t, r.commands(), "panes focus")
+		assert.NotContains(t, r.commands(), "open")
+	})
+}
+
+func TestLaunchShowsThePageAfterAnAdoptOnly(t *testing.T) {
+	t.Parallel()
+
+	t.Run("adopted", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		launch := testLaunch()
+		launch.Page = launchPage
+
+		_, err := r.launcher().Open(t.Context(), launch, testOptions())
+		require.NoError(t, err)
+		assert.Equal(t, []string{"repos list", "panes list", "panes adopt", "panels open"}, r.commands())
+
+		page := r.call("panels open")
+		assert.Equal(t, paneA, flag(t, page, "--pane"))
+		assert.Equal(t, launchPage, flag(t, page, "--url"))
+	})
+
+	t.Run("a pane that was already there", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.answer("panes list", "panes-list-two")
+
+		launch := testLaunch()
+		launch.Page = launchPage
+
+		_, err := r.launcher().Open(t.Context(), launch, testOptions())
+		require.NoError(t, err)
+		assert.NotContains(t, r.commands(), "panels open")
+	})
+
+	t.Run("a failure leaves the launch a success", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.answer("panels open", "error-bad-flag")
+
+		var logs testutil.Logs
+
+		l := r.launcher()
+		l.Log = logs.Logger()
+
+		launch := testLaunch()
+		launch.Page = launchPage
+
+		res, err := l.Open(t.Context(), launch, testOptions())
+		require.NoError(t, err)
+		assert.Equal(t, paneA, res.PaneID)
+		assert.Contains(t, logs.String(), "could not open the item's page")
+	})
+
+	t.Run("not asked", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+
+		_, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+		require.NoError(t, err)
+		assert.NotContains(t, r.commands(), "panels open")
+	})
+}
+
+func TestLaunchThatPaneDoesNotConfirmIsUnconfirmedNotAnError(t *testing.T) {
+	t.Parallel()
+
+	const timedOut = `{"ok":false,"error":{"code":"ERR_RUNPANE_DAEMON_TIMEOUT","message":"slow"}}`
+
+	t.Run("an adopt", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.raw("panes adopt", timedOut, 1)
+
+		launch := testLaunch()
+		launch.Focus = true
+		launch.Page = launchPage
+
+		res, err := r.launcher().Open(t.Context(), launch, testOptions())
+		require.NoError(t, err)
+		assert.Equal(t, Result{Unconfirmed: true}, res)
+		assert.NotContains(t, r.commands(), "panes focus")
+		assert.NotContains(t, r.commands(), "panels open")
+	})
+
+	t.Run("a new tab", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.answer("panes list", "panes-list-two")
+		r.raw("panels create", timedOut, 1)
+
+		res, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+		require.NoError(t, err)
+		assert.Equal(t, Result{Unconfirmed: true}, res)
+	})
+
+	t.Run("Pane refusing is an error", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.answer("panes list", "panes-list-two")
+		r.raw("panels create", `{"ok":false,"error":{"code":"ERR_X","message":"no"}}`, 1)
+
+		_, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+		require.Error(t, err)
+
+		var refused RefusedError
+
+		require.ErrorAs(t, err, &refused)
+	})
+}
+
+func TestLaunchComparesResolvedPaths(t *testing.T) {
+	t.Parallel()
+
+	target := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	require.NoError(t, os.Symlink(target, link))
+
+	resolved, err := filepath.EvalSymlinks(target)
+	require.NoError(t, err)
+
+	r := newPaneRig(t)
+	r.raw("panes list", `{"ok":true,"panes":[{"id":"`+paneA+`","name":"x","worktreePath":"`+resolved+`","repoId":2}]}`, 0)
+
+	launch := testLaunch()
+	launch.Dir = link
+
+	res, err := r.launcher().Open(t.Context(), launch, testOptions())
+	require.NoError(t, err)
+	assert.Equal(t, paneA, res.PaneID)
+	assert.NotContains(t, r.commands(), "panes adopt", "the linked folder is the listed pane's folder")
+}

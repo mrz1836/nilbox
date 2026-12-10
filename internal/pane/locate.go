@@ -158,10 +158,15 @@ func (w *plistWalk) end(name string) (string, bool) {
 	return "", false
 }
 
+// shimPath is where the runpane shim is, or will be once Pane has started.
+func shimPath(home string) string {
+	return filepath.Join(home, ".pane", "bin", "runpane")
+}
+
 // Shim returns the path of the runpane shim Pane writes under home on every start. A missing
 // one gives ErrNeverStarted, and one that isn't a regular, executable file ErrNotInstalled.
 func Shim(home string) (string, error) {
-	path := filepath.Join(home, ".pane", "bin", "runpane")
+	path := shimPath(home)
 
 	info, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
