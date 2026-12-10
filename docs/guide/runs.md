@@ -9,7 +9,8 @@ all go through one runner, which keeps a record of each run and its whole output
   Integrations sends runs to your terminal instead. In the app, its output is written as it comes
   into its own log in `script-runs/` in the data folder, readable only by you, and the window reads
   it from there. A run in your terminal (the one chosen in Settings → Launching, or, when that is
-  Pane, your other terminal, which the Runs in row names) gets a small script in the launch folder,
+  Pane, your other terminal, which the Runs in row names: a run never opens in
+  [Pane](pane.md#runs-open-in-your-other-terminal)) gets a small script in the launch folder,
   as a session does. The script runs the command under `script(1)`,
   so it has a real terminal (colors, a passphrase prompt) while its output is copied into the same
   log, and leaves the shell's process ID and the command's exit status beside it, which is how the
@@ -70,7 +71,7 @@ all go through one runner, which keeps a record of each run and its whole output
   **Done**, **Failed**, **Stopped**, **Interrupted**, or **Orphaned**), its title, and when it
   started (hover for the exact time); on the line below, its repository, or its folder when that
   isn't one, **In Nilbox** or in the terminal it opened in (**In Warp**; for a run from before the
-  app remembered that, the terminal chosen in Settings → Launching now), how long it took once it
+  app remembered that, the terminal runs open in now), how long it took once it
   ended; under that, its result. Click a row to open the run in its panel beside the list. The
   buttons above the list pick the kind of run it shows: **All**, **Release**, **Hooks** (hooks
   actions and checks), **Scripts** (scripts and pulls), or **Updates** (a tool updating itself).
@@ -86,7 +87,8 @@ all go through one runner, which keeps a record of each run and its whole output
 - **The run panel.** A run's panel shows its status, its result, and its log as it comes
   (colors kept, the newest 2,000 lines, earlier output on request).
   [**Open in terminal**](launching-a-session.md#open-in-terminal) opens your terminal in the run's
-  folder and runs nothing there; **Show the log file** shows the log in Finder; **Copy log**
+  folder and runs nothing there (with Pane chosen, a shell tab in the clone's pane, where Pane can
+  take the folder); **Show the log file** shows the log in Finder; **Copy log**
   copies the log, and **Run again**, where the kind allows it, works the command out afresh and
   starts it. **Stop** shows while a run goes in the app: it is off, with the reason beside it,
   while the run's kind refuses it (a release while magex switches branches and pulls, a pull for

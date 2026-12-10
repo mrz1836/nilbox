@@ -5,7 +5,8 @@
 A launch writes two files under the data directory's `launch/` folder: the filled-in
 [prompt](prompts.md), and a small `sh` script that changes into the folder the session starts in
 (the item's worktree, or the clone) and runs the agent with the resolved flags. The script does
-nothing else: no git, no logic, only `cd`, the environment, and `exec`. It reads the prompt from
+nothing else: no git, no logic, only `cd`, the environment, and `exec` (in Pane, after a guard that
+lets it [run only once](pane.md#when-pane-quits-restarts-or-pauses)). It reads the prompt from
 its file, so the prompt is never part of a command line. A prompt that starts with `-` once
 filled in (a title such as `--dangerously-skip-...` printed first, say) is refused, since the
 agent would read it as an option. Each agent gets its arguments in its own order:
@@ -94,22 +95,28 @@ The terminal then runs the script:
   is quit, it starts, restores its last window, and adds the tab there. What differs in Warp is
   [below](#warp).
 - **Terminal.app** opens a new window (`open -a Terminal`).
+- **Pane** opens a new tab in the item's own pane, adopting the worktree as that pane the first
+  time, and comes forward on it. What differs in Pane is in [Pane](pane.md).
 
-**Resume**, **Take over**, an Autopilot routine's run in your terminal, and a [run](runs.md)
-that goes in your terminal open the same way.
+**Resume**, **Take over**, and an Autopilot routine's run in your terminal open the same way, and
+so does a [run](runs.md) that goes in your terminal, though with Pane chosen a run opens in the
+terminal **Runs open in** names ([Pane](pane.md#runs-open-in-your-other-terminal)).
 
 The first-run setup picks the first one installed, in that order: iTerm2, then Warp, then
-Terminal, and says so, as in *iTerm2 isn't installed, so launches open in Warp.* A terminal you
-choose in the setup never moves. iTerm2 and Warp count as installed when `iTerm.app` or
-`Warp.app` is in `/Applications` or `~/Applications`, and Terminal.app always is; Autopilot's
-[This Mac](autopilot/this-mac.md) checks the terminal the same way.
+Terminal, and says so, as in *iTerm2 isn't installed, so launches open in Warp.* It never picks
+Pane, which comes after Terminal.app, always installed: only you choose Pane. A terminal you
+choose in the setup never moves. iTerm2, Warp, and Pane count as installed when `iTerm.app`,
+`Warp.app`, or `Pane.app` is in `/Applications` or `~/Applications`, and Terminal.app always is;
+Autopilot's [This Mac](autopilot/this-mac.md) checks the terminal the same way, and for Pane what
+would stop a launch there.
 
-Choose the terminal under **Settings → Launching**, which lists the three in that order
-(searching Settings for *Warp* finds it) and, as the setup does, says under the choice what it
-needs before your first launch there: for iTerm2, *Your first launch asks to let Nilbox control
-iTerm2. Choose Allow.* ([below](#macoss-automation-permission)); for Warp, *Open Warp once and
-finish its welcome before your first launch.* ([below](#warps-welcome-comes-first)); for
-Terminal.app, nothing. Choose the clone root (the directory whose children are your clones,
+Choose the terminal under **Settings → Launching**, which lists the four in that order
+(searching Settings for *Warp* or *Pane* finds it) and, as the setup does, says under the choice
+what it needs before your first launch there: for iTerm2, *Your first launch asks to let Nilbox
+control iTerm2. Choose Allow.* ([below](#macoss-automation-permission)); for Warp, *Open Warp once
+and finish its welcome before your first launch.* ([below](#warps-welcome-comes-first)); for
+Terminal.app, nothing; for Pane, how it works ([Choosing Pane](pane.md#choosing-pane)). Choose the
+clone root (the directory whose children are your clones,
 initially `~/projects`) under **Settings → Repositories**. A launch whose agent isn't installed
 says so, as in "Codex isn't installed (codex wasn't found)."
 
@@ -121,8 +128,10 @@ chosen terminal in a folder and runs nothing there. In iTerm2 and Terminal.app, 
 in the launch folder changes into the folder and starts your login shell. In Warp, nothing runs
 and no script is written: Warp opens the folder itself, in a new tab whose own shell starts
 there, with Warp's input editor and blocks. Warp would run that script's shell as one long
-command, with no blocks. With any terminal, a folder gone since the page listed it is refused,
-as in *~/projects/example-repo isn't there anymore.*
+command, with no blocks. In Pane, it opens a shell tab in the folder's pane, or in the terminal
+**Runs open in** names when Pane can't take the folder ([Pane](pane.md#show-in-pane-and-open-in-terminal)).
+With any terminal, a folder gone since the page listed it is refused, as in
+*~/projects/example-repo isn't there anymore.*
 
 ## Repository locations
 
@@ -347,11 +356,11 @@ The first launch in iTerm2 makes macOS ask once whether the app may control iTer
 Automation permission, which has nothing to do with [Autopilot](autopilot/README.md)): "“Nilbox”
 wants access to control “iTerm”", followed by the app's reason: Nilbox opens your terminal app
 (such as iTerm2) to start coding sessions in your local clones, and asks Finder to move a copy of
-a tool to the Trash when you choose to. Choose **Allow**. Warp and Terminal.app launches never
-ask. An Autopilot routine's run in your terminal, and **Take over**, open
+a tool to the Trash when you choose to. Choose **Allow**. Warp, Terminal.app, and Pane launches
+never ask. An Autopilot routine's run in your terminal, and **Take over**, open
 iTerm2 the same way, so allow it before you leave a routine to run while you're away.
 [Show in terminal](following-a-session.md#show-in-terminal) uses the same permission in iTerm2,
-asks for its own the first time in Terminal.app, and needs none in Warp.
+asks for its own the first time in Terminal.app, and needs none in Warp or Pane.
 
 If you chose **Don't Allow**, the launch fails with a message that says so. Change it in
 **System Settings → Privacy & Security → Automation**, under Nilbox. A build from source asks,

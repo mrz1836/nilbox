@@ -26,8 +26,8 @@
 - To launch sessions: the **`claude`** CLI (Claude Code), the **`codex`** CLI (OpenAI Codex),
   or both, and **iTerm2** (the default terminal), **Warp** (Stable, v0.2026.05.13 or newer, and
   v0.2026.05.27 or newer for Show in terminal, with its first-run welcome finished; see
-  [Warp](../guide/launching-a-session.md#warp)), or Terminal.app. **Settings → Profiles** shows
-  which agents are installed.
+  [Warp](../guide/launching-a-session.md#warp)), Terminal.app, or **Pane** (2.4.221 or newer; see
+  [Pane](../guide/pane.md)). **Settings → Profiles** shows which agents are installed.
 
 The Wails CLI is never installed. The targets run it with `go run` at the version `go.mod`
 pins.

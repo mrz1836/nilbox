@@ -203,8 +203,9 @@ returns once they have, so the shell never leaves one reading behind it.
 
 A row's **Open in terminal** (`OpenTerminal(dir)`) opens the terminal chosen for launches in a clone
 the repository locations hold (`localrepos.ByFolder`, the clone named by its folder with `~`),
-through its `FolderOpener` (core's `worktreeTerminal`, which opens Warp in the folder itself and
-any other terminal through a script; see [internal/launcher](launcher.md)), running nothing
+through its `FolderOpener` (core's `worktreeTerminal`, which offers the folder to Pane first while
+Pane is the launch terminal, opens Warp in the folder itself, and any other terminal through a
+script; see [internal/core](core.md) and [internal/launcher](launcher.md)), running nothing
 there, or fails with `ErrNoTerminal` without one. A module's **Reveal in Finder**
 (`Reveal(dir, path)`) shows a clone's manifest or lockfile in Finder through its `Revealer`
 (core's `open -R`; off macOS there is none, and it fails with `ErrNoFinder`): the path must pass

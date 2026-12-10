@@ -223,6 +223,10 @@ until you dismiss it, click **Check again**, or make the next change.
   `git worktree prune`, which touches no worktree that exists and no branch.
 - The main checkout shows only as its clone's note, and is never removable.
 
+With [Pane](pane.md#after-a-worktree-is-removed) as your terminal, each worktree the app removes,
+here or by the cleanup below, has its pane archived in Pane, and the item's next launch brings that
+pane back.
+
 ## Cleaning up after a merge or a review
 
 A worktree stays after its session ends, so the next launch on the item resumes it, and no agent

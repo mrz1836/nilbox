@@ -121,7 +121,7 @@ terminal then finds the tab its own way:
   from the session's agent process: the link (`warp://session/` and 32 hex digits) Warp exports
   in every shell it starts, which the agent inherits from its tab. It opens the link in Warp,
   which brings the tab's window forward and selects its pane. No permission is asked.
-- **Pane** finds the tab by the IDs Pane set in the agent's process (`PANE_SESSION_ID`, the
+- **[Pane](pane.md)** finds the tab by the IDs Pane set in the agent's process (`PANE_SESSION_ID`, the
   pane's, and `PANE_PANEL_ID`, the tab's), or else by the IDs Pane gave the launch, which the app
   recorded. So a session launched in Pane can be shown before its agent's process is known, and
   after it ended, since Pane keeps its tab, with the agent's last screen and a shell below it:
