@@ -69,21 +69,20 @@ func (folderBusyError) Unwrap() error { return errFolderBusy }
 
 var _ terminal.PaneLauncher = (*paneAccess)(nil)
 
-// newPaneLauncher is the app's Pane over its options, which a launch opens in and Settings →
-// Pane reads: its environment is environ less the agent sessions' own variables, it looks for
-// Pane.app in apps, and an injected runner (Options.Runner) runs every program of Pane's, as
-// it does the terminals', so no real one is started under it (nil runs them with
+// newPane is the app's one Pane, which a launch opens in (the access, reading the settings a
+// launch there takes from prefs) and Settings → Pane reads and changes (the service), over one
+// pane.Launcher, so both share its Starting lock: a turn-off never writes Pane's config while
+// a launch starts Pane. Its environment is environ less the agent sessions' own variables, it
+// looks for Pane.app in apps, and an injected runner (Options.Runner) runs every program of
+// Pane's, as it does the terminals', so no real one is started under it (nil runs them with
 // pane.NewRunner's).
-func newPaneLauncher(opts Options, environ, apps []string, logger *slog.Logger) pane.Launcher {
-	return pane.Launcher{
+func newPane(opts Options, prefs paneSettings, environ, apps []string, logger *slog.Logger) (*paneAccess, *pane.Service) {
+	l := pane.Launcher{
 		Run: opts.Runner, Env: shellenv.Without(environ, agent.SessionEnv()...), Home: opts.Home, Dirs: apps, Log: logger,
+		Starting: new(sync.Mutex),
 	}
-}
 
-// newPaneAccess is the app's way to Pane, through l, reading the settings a launch there
-// takes from prefs.
-func newPaneAccess(prefs paneSettings, l pane.Launcher) *paneAccess {
-	return &paneAccess{prefs: prefs, pane: l}
+	return &paneAccess{prefs: prefs, pane: l}, pane.NewService(l)
 }
 
 // OpenLaunch opens the launch's script in Pane: a new tab of the folder's pane, one launch at
@@ -292,10 +291,11 @@ const paneAgentsMdWords = "Pane is set to write its instructions into your repos
 	"agent could commit into a pull request. Turn off \"Publish Pane instructions to AGENTS.md\" in Pane's settings,"
 
 // paneConfigWords and paneAppWords say what is wrong with a file of Pane's the app reads,
-// and what to do; each goes on with where else to go.
+// and what to do; each goes on with where else to go. The config is repaired, never removed:
+// without it Pane starts from its defaults, analytics on.
 const (
 	paneConfigWords = "Pane's settings file, ~/.pane/config.json, can't be read: it must be an ordinary file under " +
-		"1 MiB holding one JSON object. Repair or remove it while Pane is quit,"
+		"1 MiB holding one JSON object. Repair it while Pane is quit,"
 	paneAppWords = "Pane's version can't be read from its Info.plist, so it can't be checked. Reinstall Pane," //nolint:gosec // words, not a credential
 )
 
@@ -337,7 +337,7 @@ func (a *paneAccess) problem(ctx context.Context) (found, fix string) {
 		return "has an Info.plist whose version can't be read, so it can't be checked", "Reinstall Pane, " + orElsewhere
 	case errors.Is(err, pane.ErrConfigUnreadable):
 		return "has a settings file, ~/.pane/config.json, that can't be read: it must be an ordinary file under 1 MiB " +
-			"holding one JSON object", "Repair or remove it while Pane is quit, " + orElsewhere
+			"holding one JSON object", "Repair it while Pane is quit, " + orElsewhere
 	case errors.Is(err, pane.ErrRepoAgentsMd):
 		return "is set to write its instructions into your repositories' AGENTS.md files, which an agent could commit " +
 			"into a pull request", "Turn off \"Publish Pane instructions to AGENTS.md\" in Pane's settings, " + orElsewhere

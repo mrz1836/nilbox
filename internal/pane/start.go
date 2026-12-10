@@ -112,11 +112,18 @@ func gone(r RefusedError) bool {
 const paneProgram = "/Contents/MacOS/Pane"
 
 // Quit reports whether Pane is certainly not running: its CLI says there is no Pane to
-// reach (not a timeout, a closed connection, or an unreadable answer), and no process anywhere
-// runs a Pane's own program, a copy of the app other than the one found included. It is what
-// to ask before writing Pane's config.
+// reach, or is gone itself (~/.pane/bin removed), and not a timeout, a closed connection, or
+// an unreadable answer; and no process anywhere runs a Pane's own program, a copy of the app
+// other than the one found included. It is what to ask before writing Pane's config.
 func (c Client) Quit(ctx context.Context) bool {
-	if _, err := c.Repos(ctx); !errors.Is(err, ErrNotRunning) {
+	_, err := c.Repos(ctx)
+
+	return c.quitAfter(ctx, err)
+}
+
+// quitAfter is Quit given the error Repos answered with.
+func (c Client) quitAfter(ctx context.Context, reposErr error) bool {
+	if !errors.Is(reposErr, ErrNotRunning) && !errors.Is(reposErr, ErrNotInstalled) {
 		return false
 	}
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 
 	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/execpath"
@@ -127,6 +128,12 @@ type Launcher struct {
 
 	// Log receives what a launch carries on past: a refused restore, a failed page or show.
 	Log *slog.Logger
+
+	// Starting, shared by every copy of the launcher, is held while a launch starts Pane
+	// (opens it and waits for it to answer) and while Service turns off one of its switches,
+	// so a write of Pane's config never lands while Pane starts and reads it. nil holds
+	// nothing.
+	Starting *sync.Mutex
 }
 
 // Open runs a launch in Pane, in these steps. Before anything is asked of Pane, what Check
@@ -229,11 +236,21 @@ func (l Launcher) running(ctx context.Context, c Client, app App, focus bool) ([
 		}
 	}
 
-	if err := c.Start(ctx, app, !focus); err != nil {
+	if err := l.start(ctx, c, app, !focus); err != nil {
 		return nil, err
 	}
 
 	return c.Repos(ctx)
+}
+
+// start starts Pane holding Starting, so no turn-off writes Pane's config meanwhile.
+func (l Launcher) start(ctx context.Context, c Client, app App, background bool) error {
+	if l.Starting != nil {
+		l.Starting.Lock()
+		defer l.Starting.Unlock()
+	}
+
+	return c.Start(ctx, app, background)
 }
 
 // cloneRepo finds the clone among Pane's repositories, or saves it when opts allow.

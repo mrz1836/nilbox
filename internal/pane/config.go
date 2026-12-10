@@ -20,8 +20,14 @@ const configLimit = 1 << 20
 // Pane's defaults for the keys read, for a key that is absent or of the wrong type.
 const defaultAutoPauseHours = 48
 
-// ErrUnknownSwitch is returned by TurnOff for a Switch it does not know.
-var ErrUnknownSwitch = errors.New("not a switch Pane's config can be turned off by")
+var (
+	// ErrUnknownSwitch is returned by TurnOff for a Switch it does not know.
+	ErrUnknownSwitch = errors.New("not a switch Pane's config can be turned off by")
+
+	// ErrAnalyticsShape is wrapped, beside ErrUnreadable, by TurnOff for an analytics setting
+	// that is neither an object nor null, which it can't change without losing what it holds.
+	ErrAnalyticsShape = errors.New("Pane's analytics setting is not an object") //nolint:staticcheck // a product name opens the sentence
+)
 
 // Switch is a setting of Pane's that TurnOff can turn off.
 type Switch string
@@ -155,17 +161,28 @@ func ReadSettings(home string) (Settings, error) {
 	_ = json.Unmarshal(f.Notify, &notify)
 	_ = json.Unmarshal(f.AgentContext, &agentCtx)
 
+	d := Defaults()
+
 	return Settings{
-		Analytics:          boolOr(analytics.Enabled, true),
-		Attribution:        boolOr(f.Attribution, true),
-		Footer:             boolOr(f.Footer, true),
-		Notify:             boolOr(notify.Enabled, true),
-		RepoAgentsMd:       boolOr(agentCtx.ManagedAgentsMd, false),
-		AutoPause:          boolOr(f.AutoPause, true),
-		AutoPauseHours:     hoursOr(f.AutoPauseHours, defaultAutoPauseHours),
-		ResumePausedOnOpen: boolOr(f.ResumePausedOnOpen, false),
-		UsePtyHost:         boolOr(f.UsePtyHost, false),
+		Analytics:          boolOr(analytics.Enabled, d.Analytics),
+		Attribution:        boolOr(f.Attribution, d.Attribution),
+		Footer:             boolOr(f.Footer, d.Footer),
+		Notify:             boolOr(notify.Enabled, d.Notify),
+		RepoAgentsMd:       boolOr(agentCtx.ManagedAgentsMd, d.RepoAgentsMd),
+		AutoPause:          boolOr(f.AutoPause, d.AutoPause),
+		AutoPauseHours:     hoursOr(f.AutoPauseHours, d.AutoPauseHours),
+		ResumePausedOnOpen: boolOr(f.ResumePausedOnOpen, d.ResumePausedOnOpen),
+		UsePtyHost:         boolOr(f.UsePtyHost, d.UsePtyHost),
 	}, nil
+}
+
+// Defaults are Pane's own settings for every key read: what a config that leaves a key out
+// has, and what Pane applies on its first start.
+func Defaults() Settings {
+	return Settings{
+		Analytics: true, Attribution: true, Footer: true, Notify: true, AutoPause: true,
+		AutoPauseHours: defaultAutoPauseHours,
+	}
 }
 
 // boolOr reads a JSON boolean, or def when raw is absent or not one.
@@ -271,7 +288,7 @@ func turnOffAnalytics(doc map[string]any) (bool, error) {
 	if v, present := doc["analytics"]; present && v != nil {
 		var ok bool
 		if sub, ok = v.(map[string]any); !ok {
-			return false, fmt.Errorf("%w: Pane's analytics setting is not an object", ErrUnreadable)
+			return false, fmt.Errorf("%w: %w", ErrUnreadable, ErrAnalyticsShape)
 		}
 	}
 

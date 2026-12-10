@@ -356,6 +356,26 @@ func TestQuit(t *testing.T) {
 
 		assert.Equal(t, tc.want, c.Quit(t.Context()), name)
 	}
+
+	// The CLI gone (~/.pane/bin removed: env finds no shim) is no answer either way, so ps
+	// alone decides.
+	for name, tc := range map[string]struct {
+		ps   string
+		want bool
+	}{
+		"the CLI gone and no process": {"/sbin/launchd\n", true},
+		"the CLI gone but a process":  {program + "\n", false},
+	} {
+		r := &testutil.Runner{Script: func(_ context.Context, argv []string) ([]byte, []byte, error) {
+			if argv[0] == psProgram {
+				return []byte(tc.ps), nil, nil
+			}
+
+			return nil, nil, exitError(exitShimGone)
+		}}
+
+		assert.Equal(t, tc.want, Client{Run: r, Shim: "/nowhere/runpane"}.Quit(t.Context()), name)
+	}
 }
 
 func TestLoginShell(t *testing.T) {

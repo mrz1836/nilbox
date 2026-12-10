@@ -140,7 +140,7 @@ func TestEveryPaneErrorIsWordedForTheWindow(t *testing.T) {
 		{
 			"unreadable config", fmt.Errorf("%w: %w", pane.ErrConfigUnreadable, pane.ErrUnreadable),
 			"Pane's settings file, ~/.pane/config.json, can't be read: it must be an ordinary file under 1 MiB holding " +
-				"one JSON object. Repair or remove it while Pane is quit, or choose another terminal in Settings → Launching.",
+				"one JSON object. Repair it while Pane is quit, or choose another terminal in Settings → Launching.",
 		},
 		{
 			"unreadable Info.plist", fmt.Errorf("%w: %w", pane.ErrAppUnreadable, pane.ErrUnreadable),
@@ -746,8 +746,8 @@ func TestNoticesNameTheRepositoryNotItsFolder(t *testing.T) {
 	assert.Contains(t, uierr.Message(err), "Pane doesn't have example-repo yet.")
 }
 
-// runnerPane is the app's way to Pane as core builds it (newPaneLauncher) over an injected
-// runner, with Pane 2.4.269 installed and started before in a home of the test's own, and a clone of
+// runnerPane is the app's way to Pane as core builds it (newPane) over an injected runner,
+// with Pane 2.4.269 installed and started before in a home of the test's own, and a clone of
 // example-repo that Pane has saved, with no pane.
 type runnerPane struct {
 	*paneAccess
@@ -796,8 +796,8 @@ func paneOverRunner(t *testing.T, answer func(ctx context.Context, words string)
 	}}
 
 	environ := append([]string{"SHELL=/bin/sh", "HOME=" + home}, env...)
-	p.paneAccess = newPaneAccess(paneSettingsFake{}, newPaneLauncher(Options{Runner: p.run, Home: home}, environ,
-		[]string{filepath.Join(home, "Applications")}, nil))
+	p.paneAccess, _ = newPane(Options{Runner: p.run, Home: home}, paneSettingsFake{}, environ,
+		[]string{filepath.Join(home, "Applications")}, nil)
 
 	return p
 }
@@ -919,7 +919,8 @@ func TestReadinessReportsWhatLaunchesRefuse(t *testing.T) {
 		got := oneCheck(t, checks, need, false)
 		assert.Equal(t, autopilot.ReadyProblem, got.Level, "not 'ready'")
 		assert.Contains(t, got.Found, "~/.pane/config.json, that can't be read")
-		assert.Contains(t, got.Fix, "Repair or remove it while Pane is quit")
+		assert.Contains(t, got.Fix, "Repair it while Pane is quit")
+		assert.NotContains(t, got.Fix, "remove", "removing it resets Pane's settings, analytics on")
 	})
 
 	t.Run("an unreadable Info.plist", func(t *testing.T) {
@@ -947,36 +948,111 @@ func TestReadinessReportsWhatLaunchesRefuse(t *testing.T) {
 	})
 }
 
-func TestSettingsPaneReadsThePaneALaunchOpensIn(t *testing.T) {
+// startingPane is a Pane 2.4.269 installed in a home of its own, quit, whose start, through
+// the runner, waits until released.
+type startingPane struct {
+	run               *testutil.Runner
+	home, clone, shim string
+	opening, release  chan struct{}
+	mu                sync.Mutex
+	running           bool
+}
+
+// newStartingPane makes the home, Pane.app in its Applications folder, the shim, a config with
+// analytics on and a six-hour pause, and the clone Pane has saved.
+func newStartingPane(t *testing.T) *startingPane {
+	t.Helper()
+
+	home := t.TempDir()
+	installPane(t, home, "2.4.269")
+
+	p := &startingPane{
+		home: home, clone: filepath.Join(t.TempDir(), "example-repo"), shim: filepath.Join(home, ".pane", "bin", "runpane"),
+		opening: make(chan struct{}), release: make(chan struct{}),
+	}
+	require.NoError(t, os.MkdirAll(filepath.Dir(p.shim), 0o750))
+	require.NoError(t, os.WriteFile(p.shim, []byte("x"), 0o600))
+	require.NoError(t, os.Chmod(p.shim, 0o700)) //nolint:gosec // the shim must be executable
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".pane", "config.json"),
+		[]byte(`{"analytics":{"enabled":true},"autoPauseAfterHours":6}`), 0o600))
+	require.NoError(t, os.Mkdir(p.clone, 0o750))
+
+	p.run = &testutil.Runner{Script: p.answer}
+
+	return p
+}
+
+// answer is the runner's answer to argv: Pane's CLI by whether Pane runs, open (which waits
+// for release, then starts Pane), and ps (no Pane process).
+func (p *startingPane) answer(_ context.Context, argv []string) ([]byte, []byte, error) {
+	switch {
+	case len(argv) > 1 && argv[0] == "/usr/bin/env" && argv[1] == "-i":
+		close(p.opening)
+		<-p.release
+
+		p.mu.Lock()
+		p.running = true
+		p.mu.Unlock()
+
+		return nil, nil, nil
+	case argv[0] == "/bin/ps":
+		return []byte("/sbin/launchd\n"), nil, nil
+	}
+
+	at := slices.Index(argv, p.shim)
+	if at < 0 || len(argv) < at+3 {
+		return nil, nil, errNoPrograms
+	}
+
+	p.mu.Lock()
+	running := p.running
+	p.mu.Unlock()
+
+	switch words := argv[at+1] + " " + argv[at+2]; {
+	case !running:
+		return []byte(`{"ok":false,"error":{"code":"ENOENT","message":"No Pane daemon socket at /tmp/x (ENOENT)."}}`),
+			nil, nil
+	case words == "repos list":
+		return []byte(`{"ok":true,"repos":[{"id":2,"name":"example-repo","path":"` + p.clone + `"}]}`), nil, nil
+	case words == "panes list":
+		return []byte(`{"ok":true,"panes":[]}`), nil, nil
+	}
+
+	return []byte(`{"ok":true,"items":[{"ok":true,"paneId":"` + panePaneID + `","panelId":"` + panePanelID + `"}]}`),
+		nil, nil
+}
+
+func TestSettingsPaneIsTheLaunchsPaneAndWaitsOutItsStart(t *testing.T) {
 	t.Parallel()
 
-	opts := testOptions(t)
-	installPane(t, opts.Home, "2.4.269")
+	p := newStartingPane(t)
+	access, settingsPane := newPane(Options{Runner: p.run, Home: p.home}, paneSettingsFake{},
+		[]string{"SHELL=/bin/sh", "HOME=" + p.home}, []string{filepath.Join(p.home, "Applications")}, nil)
 
-	shim := filepath.Join(opts.Home, ".pane", "bin", "runpane")
-	require.NoError(t, os.MkdirAll(filepath.Dir(shim), 0o750))
-	require.NoError(t, os.WriteFile(shim, []byte("x"), 0o600))
-	require.NoError(t, os.Chmod(shim, 0o700)) //nolint:gosec // the shim must be executable
-	require.NoError(t, os.WriteFile(filepath.Join(opts.Home, ".pane", "config.json"),
-		[]byte(`{"analytics":{"enabled":false},"autoPauseAfterHours":6}`), 0o600))
-
-	asked := &testutil.Runner{Script: func(_ context.Context, argv []string) ([]byte, []byte, error) {
-		if slices.Contains(argv, shim) {
-			return []byte(`{"ok":true,"repos":[]}`), nil, nil
-		}
-
-		return nil, nil, errNoPrograms
-	}}
-	opts.Runner = asked
-
-	got, err := bootstrap(t, opts).Pane.Status(t.Context())
+	got, err := settingsPane.Status(t.Context())
 	require.NoError(t, err)
-
-	// The apps folders are /Applications, then the home's, so this Mac's own Pane may be the one
-	// found: its version is not the test's to say.
-	assert.True(t, got.Installed)
-	assert.Equal(t, !got.TooOld, got.Running, "Pane asked through the app's runner, by the shim in the home")
+	assert.True(t, got.Installed, "Pane.app found in the folders given")
+	assert.Equal(t, "2.4.269", got.Version)
+	assert.False(t, got.Running, "asked through the runner given, by the shim in the home")
 	assert.True(t, got.Known)
-	assert.False(t, got.Analytics, "the home's config read")
-	assert.Equal(t, 6, got.AutoPauseHours)
+	assert.Equal(t, 6, got.AutoPauseHours, "the home's config read")
+
+	launched := make(chan error, 1)
+
+	go func() {
+		_, openErr := access.OpenLaunch(t.Context(), terminal.Launch{
+			Script: paneScript, Dir: p.clone, Clone: p.clone, Repo: ghRepo,
+		})
+		launched <- openErr
+	}()
+
+	<-p.opening // the launch is starting Pane
+
+	_, err = settingsPane.TurnOffAnalytics(t.Context())
+
+	close(p.release)
+	require.NoError(t, <-launched)
+
+	require.ErrorIs(t, err, pane.ErrStarting, "the launch's start and a turn-off share one lock")
+	assert.Equal(t, "Pane is starting for a launch. Try again in a moment.", uierr.Message(err))
 }

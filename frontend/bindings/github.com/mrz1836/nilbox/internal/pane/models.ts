@@ -15,16 +15,22 @@ export interface Status {
     "version": string;
 
     /**
-     * Running is whether Pane answers now. A Pane too old to be asked is never asked, and
-     * reads as not running.
+     * Running is whether Pane answers now, within three seconds, and NotAnswering whether it
+     * seems to run without answering: a timeout, a closed connection, an answer that can't be
+     * read, or its process listed while its CLI finds no Pane. A Pane too old is never asked,
+     * as a launch never asks it, and reads as neither.
      */
     "running": boolean;
+    "notAnswering": boolean;
 
     /**
-     * Known is whether Pane's config was read. It is false before Pane's first start, and
-     * the switches below are all off then.
+     * Known is whether Pane's config was read. Before Pane's first start it is false, and the
+     * switches below are Pane's defaults, which that start applies. ConfigError, when the
+     * config can't be read, says why, worded for the window; Known is false and the switches
+     * are all off then.
      */
     "known": boolean;
+    "configError": string;
 
     /**
      * Pane's switches (see Settings): its analytics, itself as the committer in its

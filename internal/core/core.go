@@ -679,8 +679,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// from its environment as the terminals' are, and Settings → Pane reads that same Pane.
 	// The terminals, Pane among them, are looked for in the folders apps are installed in.
 	apps := terminal.AppDirs(opts.Home)
-	paneApp := newPaneLauncher(opts, os.Environ(), apps, logger)
-	panes := newPaneAccess(prefs, paneApp)
+	panes, paneSettings := newPane(opts, prefs, os.Environ(), apps, logger)
 	registry := terminal.DefaultRegistry(terminalRunner(opts, search, os.Environ()), panes)
 	follow := followSessions(pool, prefs, opts, sessionsHeard{sink: opts.Events, fixes: fixesWake, followed: followed},
 		logger, runner, registry, agentRunners, rereads, backgroundTokens{engine: engine})
@@ -1129,7 +1128,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		SecuritySweeper:       securitySweeper,
 		Fixes:                 fixPasses,
 		FixFollower:           fixFollower,
-		Pane:                  pane.NewService(paneApp),
+		Pane:                  paneSettings,
 	}
 
 	// Turning the Security tab on adds the starter prompts for security alerts, which wait

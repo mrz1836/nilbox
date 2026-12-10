@@ -54,6 +54,7 @@ type paneRig struct {
 	shell   string
 	running bool
 	ps      string // what ps lists, one program a line
+	onOpen  func() // runs as Pane is opened, before it runs, when set
 	answers map[string]string
 	exits   map[string]int
 	mu      sync.Mutex
@@ -115,29 +116,17 @@ func (r *paneRig) writeShim() {
 }
 
 func (r *paneRig) script(_ context.Context, argv []string) ([]byte, []byte, error) {
+	// onOpen runs before the rig is locked, so it may wait while others call Pane.
+	if isOpen(argv) && r.onOpen != nil {
+		r.onOpen()
+	}
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	call, isShim := shimArgv(argv)
-
-	switch {
-	case isShim:
-	case isOpen(argv):
-		r.running = true
-
-		if _, err := os.Stat(shimPath(r.home)); err != nil {
-			r.writeShim()
-		}
-
-		return nil, nil, nil
-	case argv[0] == dsclProgram:
-		return []byte("UserShell: " + r.shell + "\n"), nil, nil
-	case argv[0] == psProgram:
-		return []byte(r.ps), nil, nil
-	default:
-		r.t.Errorf("unexpected program %v", argv)
-
-		return nil, nil, errBoom
+	if !isShim {
+		return r.program(argv)
 	}
 
 	if !r.running {
@@ -158,6 +147,29 @@ func (r *paneRig) script(_ context.Context, argv []string) ([]byte, []byte, erro
 	}
 
 	return []byte(out), nil, nil
+}
+
+// program answers a program other than the shim, with the rig locked: open starts Pane (and
+// writes the shim on its first start), dscl names the login shell, and ps lists r.ps.
+func (r *paneRig) program(argv []string) ([]byte, []byte, error) {
+	switch {
+	case isOpen(argv):
+		r.running = true
+
+		if _, err := os.Stat(shimPath(r.home)); err != nil {
+			r.writeShim()
+		}
+
+		return nil, nil, nil
+	case argv[0] == dsclProgram:
+		return []byte("UserShell: " + r.shell + "\n"), nil, nil
+	case argv[0] == psProgram:
+		return []byte(r.ps), nil, nil
+	}
+
+	r.t.Errorf("unexpected program %v", argv)
+
+	return nil, nil, errBoom
 }
 
 // launcher is the Launcher over the rig, with SHELL naming a file that exists.

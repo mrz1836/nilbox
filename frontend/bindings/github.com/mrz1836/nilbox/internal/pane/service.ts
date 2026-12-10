@@ -4,8 +4,8 @@
 /**
  * Service is what Settings → Pane shows of Pane, and the two switches of Pane's config it
  * turns off, only while Pane is quit. It reads Pane as a launch finds it (the Launcher's
- * runner, environment, home, and folders), asks Pane only whether it runs, and never turns
- * a setting of Pane's on.
+ * runner, environment, home, and folders, and its Starting lock), asks Pane only whether it
+ * runs, and never turns a setting of Pane's on.
  * @module
  */
 
@@ -19,8 +19,9 @@ import * as $models from "./models.js";
 
 /**
  * Status reads Pane as it is now: its install, whether it answers, its config's switches, and
- * the login shell. A Pane that isn't installed, or was never started, is a status, not an
- * error; an Info.plist or a config file it can't read is an error, worded for the window.
+ * the login shell. A Pane that isn't installed or was never started, and a config that can't
+ * be read, are a status, not an error; an Info.plist it can't read is an error, worded for
+ * the window.
  */
 export function Status(): $CancellablePromise<$models.Status> {
     return $Call.ByID(2225733816);
@@ -28,7 +29,8 @@ export function Status(): $CancellablePromise<$models.Status> {
 
 /**
  * TurnOffAnalytics turns off Pane's "Allow product analytics", and returns the status
- * after. It refuses unless Pane is certainly quit (Client.Quit).
+ * after. It refuses for a Pane older than MinVersion, which can turn its analytics back on
+ * by itself, and unless Pane is certainly quit (Client.Quit).
  */
 export function TurnOffAnalytics(): $CancellablePromise<$models.Status> {
     return $Call.ByID(3943818090);

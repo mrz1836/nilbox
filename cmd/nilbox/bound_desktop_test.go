@@ -67,15 +67,15 @@ func TestABoundMethodsErrorReachesTheWindowWorded(t *testing.T) {
 
 // TestSettingsPaneIsBoundAndItsRefusalReachesTheWindowWorded binds Pane's service as the app
 // binds what the core lists (bind, which fails for a type no binder wraps) and turns off
-// Pane's analytics through the runtime's own bindings while Pane answers: the window gets the
-// refusal's words, and Pane's config is never reached.
+// Pane's analytics through the runtime's own bindings with no Pane installed: the window gets
+// the refusal's words, and nothing is run.
 //
 //nolint:paralleltest // application.New sets the runtime's one global application
 func TestSettingsPaneIsBoundAndItsRefusalReachesTheWindowWorded(t *testing.T) {
 	application.New(application.Options{Name: brand.Name, MarshalError: desktop.MarshalError})
 
-	running := &testutil.Runner{Stdout: `{"ok":true,"repos":[]}`}
-	bound, err := bind(pane.NewService(pane.Launcher{Run: running, Home: t.TempDir()}))
+	nothing := &testutil.Runner{Err: errAsks}
+	bound, err := bind(pane.NewService(pane.Launcher{Run: nothing, Home: t.TempDir(), Dirs: []string{t.TempDir()}}))
 	require.NoError(t, err, "a binder wraps Pane's service")
 
 	bindings := application.NewBindings(desktop.MarshalError, nil)
@@ -92,6 +92,6 @@ func TestSettingsPaneIsBoundAndItsRefusalReachesTheWindowWorded(t *testing.T) {
 
 	cause, err := json.Marshal(callErr.Cause)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"message":"Quit Pane first: it rewrites its settings while it runs. Or turn this off in `+
-		`Pane → Settings → Privacy."}`, string(cause))
+	assert.JSONEq(t, `{"message":"Pane isn't installed, so it has nothing to turn off."}`, string(cause))
+	assert.Empty(t, nothing.Calls())
 }
