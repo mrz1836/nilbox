@@ -449,7 +449,7 @@ export interface Settings {
     "worktreeReviewCleanup": boolean;
 
     /**
-     * Terminal is TerminalITerm2, TerminalWarp, or TerminalApp.
+     * Terminal is TerminalITerm2, TerminalWarp, TerminalApp, or TerminalPane.
      */
     "terminal": terminal$0.ID;
 

@@ -114,6 +114,9 @@ const (
 
 	// TerminalApp opens launches in a new Terminal.app window.
 	TerminalApp = terminal.TerminalApp
+
+	// TerminalPane opens each launch as a tab of a pane in Pane.
+	TerminalPane = terminal.Pane
 )
 
 // Defaults for a fresh database.
@@ -164,7 +167,7 @@ type Settings struct {
 	// cleans it up on its own then.
 	WorktreeReviewCleanup bool `json:"worktreeReviewCleanup"`
 
-	// Terminal is TerminalITerm2, TerminalWarp, or TerminalApp.
+	// Terminal is TerminalITerm2, TerminalWarp, TerminalApp, or TerminalPane.
 	Terminal terminal.ID `json:"terminal"`
 
 	// RunsTerminal is the terminal followed runs open in when the launch terminal hosts
@@ -474,8 +477,8 @@ func (s *Service) Get(ctx context.Context) (Settings, error) {
 	return out, nil
 }
 
-// SetTerminal stores the terminal launches open in, TerminalITerm2, TerminalWarp, or
-// TerminalApp, and returns the settings with it.
+// SetTerminal stores the terminal launches open in, TerminalITerm2, TerminalWarp,
+// TerminalApp, or TerminalPane, and returns the settings with it.
 func (s *Service) SetTerminal(ctx context.Context, id terminal.ID) (Settings, error) {
 	values, err := checkTerminal(id)
 	if err != nil {
@@ -965,7 +968,7 @@ func fromStored(stored map[string]string) Settings {
 }
 
 // quotedTerminals lists the terminal choices, each quoted, for an error: "iterm2", "warp",
-// "terminal".
+// "terminal", "pane".
 func quotedTerminals() string {
 	ids := terminal.All()
 	quoted := make([]string, len(ids))

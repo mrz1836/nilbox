@@ -671,7 +671,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 
 	// The terminal drivers run open and osascript without any agent session's variables,
 	// so a terminal app they start never hands them to its tabs (terminalRunner).
-	registry := terminal.DefaultRegistry(terminalRunner(opts, search, os.Environ()))
+	registry := terminal.DefaultRegistry(terminalRunner(opts, search, os.Environ()), nil)
 	follow := followSessions(pool, prefs, opts, sessionsHeard{sink: opts.Events, fixes: fixesWake, followed: followed},
 		logger, runner, registry, agentRunners, rereads, backgroundTokens{engine: engine})
 	followed.watcher = follow.watcher

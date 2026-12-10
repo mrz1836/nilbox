@@ -165,13 +165,14 @@ func TestName(t *testing.T) {
 	assert.Equal(t, "iTerm2", Name(ITerm2))
 	assert.Equal(t, "Warp", Name(Warp))
 	assert.Equal(t, "Terminal", Name(TerminalApp))
+	assert.Equal(t, "Pane", Name(Pane))
 	assert.Empty(t, Name("hyper"))
 }
 
 func TestAllListsTheTerminalsInTheOrderAChoicePrefers(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []ID{ITerm2, Warp, TerminalApp}, All())
+	assert.Equal(t, []ID{ITerm2, Warp, TerminalApp, Pane}, All())
 
 	all := All()
 	all[0] = "changed"
@@ -182,7 +183,7 @@ func TestAllListsTheTerminalsInTheOrderAChoicePrefers(t *testing.T) {
 func TestValid(t *testing.T) {
 	t.Parallel()
 
-	for _, id := range []ID{ITerm2, Warp, TerminalApp} {
+	for _, id := range []ID{ITerm2, Warp, TerminalApp, Pane} {
 		assert.True(t, Valid(id), id)
 	}
 

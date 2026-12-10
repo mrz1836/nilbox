@@ -300,6 +300,29 @@ func TestSetRunsTerminalRefusesAHostAndAnUnknownTerminal(t *testing.T) {
 	require.ErrorIs(t, testutil.ErrOf(svc.SetRunsTerminal(t.Context(), "ITERM2")), ErrInvalidTerminal)
 }
 
+func TestPaneIsALaunchTerminalAndNeverARunsTerminal(t *testing.T) {
+	t.Parallel()
+
+	svc, db, _ := newTestService(t)
+
+	set, err := svc.SetTerminal(t.Context(), TerminalPane)
+	require.NoError(t, err)
+	assert.Equal(t, TerminalPane, set.Terminal)
+
+	_, err = svc.SetRunsTerminal(t.Context(), TerminalPane)
+	require.ErrorIs(t, err, ErrInvalidTerminal)
+	assert.Contains(t, err.Error(), `"pane": choose one of "iterm2", "warp", "terminal"`, "the message lists the valid IDs")
+
+	_, err = db.ExecContext(t.Context(),
+		"INSERT INTO prefs (key, value, updated_at) VALUES (?, 'pane', CURRENT_TIMESTAMP)", KeyRunsTerminal)
+	require.NoError(t, err)
+
+	got, err := svc.Get(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, terminal.Automatic, got.RunsTerminal, "a stored pane reads as automatic")
+	assert.Equal(t, TerminalPane, got.Terminal)
+}
+
 func TestWithClockStampsTheStoredSettings(t *testing.T) {
 	t.Parallel()
 
@@ -470,7 +493,7 @@ func TestSetRejectsInvalid(t *testing.T) {
 		wantErr error
 		wantMsg string
 	}{
-		{name: "unknown terminal", set: func() error { return testutil.ErrOf(svc.SetTerminal(t.Context(), "no-such-terminal")) }, wantErr: ErrInvalidTerminal, wantMsg: `"no-such-terminal": choose one of "iterm2", "warp", "terminal"`},
+		{name: "unknown terminal", set: func() error { return testutil.ErrOf(svc.SetTerminal(t.Context(), "no-such-terminal")) }, wantErr: ErrInvalidTerminal, wantMsg: `"no-such-terminal": choose one of "iterm2", "warp", "terminal", "pane"`},
 		{name: "Warp Preview", set: func() error { return testutil.ErrOf(svc.SetTerminal(t.Context(), "warp-preview")) }, wantErr: ErrInvalidTerminal},
 		{name: "empty terminal", set: func() error { return testutil.ErrOf(svc.SetTerminal(t.Context(), "")) }, wantErr: ErrInvalidTerminal},
 		{name: "terminal in the wrong case", set: func() error { return testutil.ErrOf(svc.SetTerminal(t.Context(), "ITERM2")) }, wantErr: ErrInvalidTerminal},
@@ -656,7 +679,7 @@ func TestStoredRunsTerminalRejectsAHostAnUnknownAndAnEmptyValue(t *testing.T) {
 	assert.Equal(t, terminal.Automatic, storedRunsTerminal("warp", host), "a host reads as automatic")
 	assert.Equal(t, terminal.Automatic, storedRunsTerminal("no-such-terminal", host))
 	assert.Equal(t, terminal.Automatic, storedRunsTerminal("", host))
-	assert.Equal(t, TerminalWarp, storedRunsTerminal("warp", terminal.HostsLaunches), "not a host yet")
+	assert.Equal(t, TerminalWarp, storedRunsTerminal("warp", terminal.HostsLaunches), "Warp hosts nothing")
 }
 
 func TestASetterThatCannotWriteStoresNothing(t *testing.T) {

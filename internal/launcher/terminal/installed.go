@@ -11,6 +11,7 @@ import (
 const (
 	itermBundle = "iTerm.app"
 	warpBundle  = "Warp.app"
+	paneBundle  = "Pane.app"
 )
 
 // Choice is one terminal launches can open in, as the setup offers it: its ID, its name,
@@ -22,10 +23,10 @@ type Choice struct {
 }
 
 // Installed returns each terminal the registry has a driver for, and whether it is
-// installed, in the order a choice prefers them (All: iTerm2, Warp, Terminal.app), so the
+// installed, in the order a choice prefers them (All: iTerm2, Warp, Terminal.app, Pane), so the
 // first one installed is the one to pick; a driver All doesn't list comes after, in ID
-// order. Terminal.app is always installed, since it comes with the system, and iTerm2 and
-// Warp are when their bundles are in one of dirs, the folders apps are installed in (core
+// order. Terminal.app is always installed, since it comes with the system, and iTerm2, Warp, and
+// Pane are when their bundles are in one of dirs, the folders apps are installed in (core
 // passes /Applications and ~/Applications). It reads only whether those bundles are there;
 // a registry with no drivers, as on a system without terminal support, offers none.
 func (r Registry) Installed(dirs ...string) []Choice {
@@ -63,6 +64,8 @@ func installed(id ID, dirs []string) bool {
 		bundle = itermBundle
 	case Warp:
 		bundle = warpBundle
+	case Pane:
+		bundle = paneBundle
 	case Automatic:
 		return false
 	default:

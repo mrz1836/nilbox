@@ -52,6 +52,10 @@ func TestEveryTerminalHasATermProgram(t *testing.T) {
 	}
 
 	for _, id := range All() {
+		if HostsLaunches(id) {
+			continue // Pane sets no TERM_PROGRAM; a session in it is found by its recorded ref
+		}
+
 		assert.True(t, named[id], "%s's TERM_PROGRAM is known, so a session in it is found there", id)
 	}
 }

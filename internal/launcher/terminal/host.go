@@ -1,0 +1,63 @@
+package terminal
+
+import "context"
+
+// Host is a terminal that opens a launch itself: it needs the launch's folder, clone, and
+// names, not just its script. Followed runs never go to a host (HostsLaunches).
+type Host interface {
+	Driver
+
+	// Unset names variables every script the host runs must unset.
+	Unset() []string
+
+	// Command is what the host types to run the script.
+	Command(script string) string
+
+	// OpenLaunch runs the launch's script in the host.
+	OpenLaunch(ctx context.Context, l Launch) (Opened, error)
+}
+
+// Launch is what a host needs to open a launch.
+type Launch struct {
+	// Script is the launch script's absolute path.
+	Script string
+
+	// Dir is the folder the launch runs in: the worktree, or the clone.
+	Dir string
+
+	// Clone is the clone's folder.
+	Clone string
+
+	// Agent is the agent's ID, for the host's own agent flag.
+	Agent string
+
+	// Pane is the pane's name: "<repo> #<n>", or "<repo> · <prompt name>" for a repository's
+	// launch. It holds names and numbers only.
+	Pane string
+
+	// Tab is the tab's title: "<Agent> · <prompt nickname>".
+	Tab string
+
+	// Focus brings the host forward; false for a routine's launch.
+	Focus bool
+
+	// Known is the newest Ref recorded for Dir, or "".
+	Known string
+
+	// Page is the item's github.com URL when the user asked to see it beside the agent,
+	// else "".
+	Page string
+}
+
+// Opened is what a host reports back.
+type Opened struct {
+	// Ref is the host's own locator for the tab, recorded on the session. Only the host's
+	// driver reads and writes its form (see PaneRef).
+	Ref string
+
+	// Notice is a sentence for the launch's notice, or "".
+	Notice string
+
+	// Unconfirmed is set when the host didn't confirm the tab in time; it may still open.
+	Unconfirmed bool
+}
