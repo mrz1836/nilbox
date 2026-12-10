@@ -357,6 +357,18 @@ describe('DepsRow', () => {
       expect(within(row()).queryByRole('button', { name: /Show terminal/ })).not.toBeInTheDocument()
     })
 
+    it('shows the tab Pane keeps of an upgrade that ended there, as Show in Pane', async () => {
+      const onShowTerminal = vi.fn<(sessionId: string) => void>()
+      const ended = { state: 'ended', stateAt: isoAgo({ h: 2 }), endedAt: isoAgo({ h: 2 }), terminal: 'pane' } as const
+      const { row } = renderRow(manifestsClone(), { sessions: [upgrade(ended)], agents: agents(), onShowTerminal })
+      const tag = within(row()).getByRole('button', { name: 'Upgrade: Claude ended. Show in Pane' })
+
+      expect(tag.title).toMatch(/\nClick to bring forward the Pane tab it ran in$/)
+
+      await userEvent.click(tag)
+      expect(onShowTerminal).toHaveBeenCalledExactlyOnceWith('u1')
+    })
+
     it('keeps the tag to words alone without a way to show the terminal', () => {
       const { row } = renderRow(manifestsClone(), { sessions: [upgrade()], agents: agents() })
 
@@ -613,6 +625,19 @@ describe('DepsDrawer', () => {
     renderRow(manifestsClone(), { open: true, sessions, agents: agents() })
 
     expect(footer()).toEqual(['Open in terminal', 'Upgrade dependencies…'])
+  })
+
+  it('offers Show in Pane for an upgrade that ended in Pane, whose tab Pane keeps', async () => {
+    const ended = { state: 'ended', stateAt: isoAgo({ h: 2 }), endedAt: isoAgo({ h: 2 }), terminal: 'pane' } as const
+    renderRow(manifestsClone(), { open: true, sessions: [upgrade(ended)], agents: agents() })
+
+    expect(footer()).toEqual(['Show in Pane', 'Open in terminal', 'Upgrade dependencies…'])
+
+    const show = drawer().getByRole('button', { name: 'Show in Pane' })
+    expect(show).toHaveAttribute('title', 'Bring forward the Pane tab the upgrade ran in')
+
+    await userEvent.click(show)
+    expect(platform.focusSession).toHaveBeenCalledExactlyOnceWith('u1')
   })
 
   it('names the terminal the upgrade runs in only when it knows it', () => {
