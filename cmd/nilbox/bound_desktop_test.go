@@ -106,6 +106,7 @@ func TestSettingsPaneIsBoundAndItsRefusalReachesTheWindowWorded(t *testing.T) {
 //nolint:paralleltest // application.New sets the runtime's one global application
 func TestCancelledRunReadsThroughTheBinding(t *testing.T) {
 	application.New(application.Options{Name: brand.Name})
+
 	paths := appdata.NewPaths(t.TempDir())
 	testutil.DBFile(t, paths.DB)
 
@@ -115,39 +116,17 @@ func TestCancelledRunReadsThroughTheBinding(t *testing.T) {
 
 	bound, err := bind(c.ScriptRuns)
 	require.NoError(t, err)
+
 	bindings := application.NewBindings(desktop.MarshalError, nil)
 	require.NoError(t, bindings.Add(bound))
 
+	typ := reflect.TypeFor[scriptrun.Service]()
+	method := bindings.Get(&application.CallOptions{MethodName: typ.PkgPath() + "." + typ.Name() + ".Run"})
+	require.NotNil(t, method)
+
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	deadline, stop := context.WithTimeout(t.Context(), 0)
-	defer stop()
 
-	typ := reflect.TypeFor[scriptrun.Service]()
-	serviceName := typ.PkgPath() + "." + typ.Name()
-
-	for _, tc := range []struct {
-		name string
-		args []json.RawMessage
-	}{
-		{"Run", []json.RawMessage{json.RawMessage("1")}},
-		{"Runs", []json.RawMessage{json.RawMessage("{}")}},
-		{"Output", []json.RawMessage{json.RawMessage("1"), json.RawMessage("0"), json.RawMessage("0")}},
-	} {
-		method := bindings.Get(&application.CallOptions{MethodName: serviceName + "." + tc.name})
-		require.NotNil(t, method)
-
-		_, err = method.Call(ctx, tc.args)
-		require.NoError(t, err, tc.name)
-
-		_, err = method.Call(deadline, tc.args)
-		require.ErrorContains(t, err, context.DeadlineExceeded.Error(), tc.name)
-	}
-
-	_, err = scriptrun.NewService(c.Runs).Run(ctx, 1)
-	require.ErrorIs(t, err, context.Canceled, "Go callers must be able to tell that no run was read")
-
-	require.NoError(t, c.DB.Close())
-	_, err = c.ScriptRuns.Run(ctx, 1)
-	require.ErrorContains(t, err, "database is closed", "a canceled context must still report an independent read failure")
+	_, err = method.Call(ctx, []json.RawMessage{json.RawMessage("1")})
+	require.NoError(t, err)
 }

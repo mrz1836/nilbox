@@ -15,6 +15,43 @@ import (
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
+func TestWindowHistoryReadsAfterCancellation(t *testing.T) {
+	t.Parallel()
+
+	db := testutil.DB(t)
+	engine := NewEngine(Config{DB: db})
+	window := NewWindowService(engine)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	run, err := window.Run(ctx, 1)
+	require.NoError(t, err)
+	assert.NotNil(t, run.Argv)
+	assert.NotNil(t, run.Result.Warnings)
+	assert.NotNil(t, run.Result.Unrecognized)
+
+	runs, err := window.Runs(ctx, Filter{})
+	require.NoError(t, err)
+	assert.Equal(t, []Run{}, runs)
+
+	_, err = window.Output(ctx, 1, 0, 0)
+	require.NoError(t, err)
+
+	_, err = NewService(engine).Run(ctx, 1)
+	require.ErrorIs(t, err, context.Canceled, "Go callers must be able to tell that no run was read")
+
+	deadline, stop := context.WithTimeout(t.Context(), 0)
+	defer stop()
+
+	_, err = window.Run(deadline, 1)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	require.NoError(t, db.Close())
+
+	_, err = window.Run(ctx, 1)
+	require.ErrorContains(t, err, "database is closed", "a canceled context still reports an independent failure")
+}
+
 func TestAHistoryThatCantBeReadSaysSo(t *testing.T) {
 	t.Parallel()
 
