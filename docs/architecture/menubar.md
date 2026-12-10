@@ -53,12 +53,13 @@ the user sees is [The menu bar icon](../guide/menu-bar.md#the-menu-bar-icon).
 
 ## The sessions that ended together (`together.go`)
 
-`EndedTogetherLine(ended, now)` works out the line after the sessions waiting from what the
-sessions service says ended together (`sessions.Service.EndedTogether`, the last to end first; see
-[internal/sessions](sessions.md#sessions-that-ended-together)): none for fewer than two, else
-`Label` "3 sessions ended together at 3:42 PM · Resume…" (the last end today, "on Dec 9 at 11:58
-PM" before), `Tooltip` their labels, the first `PerSection` and "and N more", and `Until`, when the
-first to end is `sessions.ReviveWindow` old and the line changes with nothing stored.
+`EndedTogetherLine(ended, now)` works out the line after the sessions waiting from those of the
+newest burst still left to resume (`sessions.Together.EndedTogether`, the last to end first; see
+[internal/sessions](sessions.md#sessions-that-ended-together)): none for none, else `Label` "3
+sessions ended together at 3:42 PM · Resume…", or "A session that ended with others at 3:42 PM ·
+Resume…" for one left (the last end today, "on Dec 9 at 11:58 PM" before), `Tooltip` their labels,
+the first `PerSection` and "and N more", and `Until`, when the first of them to end is
+`sessions.ReviveWindow` old and the line changes with nothing stored.
 `SameEndedTogether` reports two lines that read the same. A click only opens the window on the
 dialog that resumes them (`Shell.ResumeEndedTogether`, which emits
 `event.EndedTogetherRequested`); nothing is resumed from the menu.

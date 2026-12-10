@@ -225,6 +225,7 @@ before changing it.
 |------------------------------------------------------|-----------------------------------------------------------------------------------------------|
 | [`internal/launcher`](architecture/launcher.md)      | Resolves, plans, and opens a launch; the terminal drivers, holds, trust, and `workspacetrust` |
 | [`internal/sessions`](architecture/sessions.md)      | Follows the agent sessions launches start                                                     |
+| [`internal/endedtogether`](architecture/endedtogether.md) | The window's service for the sessions that ended together: which, dismissing, and resuming many |
 | [`internal/pane`](architecture/pane.md)              | Drives the Pane app through its CLI: finding it, the client, its errors, and Settings → Pane's service |
 | [`internal/fixes`](architecture/fixes.md)            | Follows the fix passes: each one's checklist, whether its fixes are pushed, and the checklist's markers (`internal/fixlist`) |
 | [`internal/prompts`](architecture/prompts.md)        | The prompt library and review replies: starters, templates and their checks, defaults, and the copy beside the database |

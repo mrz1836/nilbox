@@ -140,23 +140,26 @@ emits `event.SessionsUpdated`; the prune is otherwise the only thing that delete
 ## Sessions that ended together
 
 A terminal that quits, a pane Pane pauses, or a window closed ends every session in it at once,
-and Pane's own resume can't carry one of the app's on, so the bound `EndedTogether` names them
-for one click (`together.go`). `Store.ResumableEnded` (the `ResumableEnded` query) reads, from the
-ledger alone, the sessions that ended within `ReviveWindow` that could be resumed now, the last to
-end first: each on an item and in the user's terminal (no repository's launch's and no background
-run's), its conversation named by the agent, and the newest session of its `dir`, with no session
-that hasn't ended in that folder or carrying its conversation on anywhere, as `CanResume` holds of
-the window's list. Of those, `EndedTogether` keeps only the newest burst (`newestBurst`): the first
-run of two or more whose ends each lie within `BurstGap` (2 minutes) of the next, so an older
-burst still shows after a session ends alone; never nil, and `[]` while sessions aren't followed.
-The bound `DismissEndedTogether(endedAt)` takes the burst's newest end as the window got it
-(`Session.EndedAt`, to the second; `ErrInvalidEnd` otherwise) and keeps it in the Service's memory
-(`dismissed`, which only moves forward), and `EndedTogether` drops every session that ended in
-that second or before it looks for a burst, so only a newer burst of its own brings the line
-back, never one more session ending alone; it emits `event.SessionsUpdated` for the window and the
-menu bar, whose line reads the same call (core's `ShellSessions`). No prefs key holds it, so after
-a restart a dismissed burst may show again until it is a day old. Resuming them is the launcher's
-`ResumeMany` ([internal/launcher](launcher.md)).
+and Pane's own resume can't carry one of the app's on, so `Together` (`together.go`, not bound:
+the window reaches it through [internal/endedtogether](endedtogether.md), the menu bar through
+core's `ShellSessions`) names them for one click. `EndedTogether` reads, from the ledger alone,
+the sessions on an item in the user's terminal (no repository's launch's, no background run's)
+that ended within `ReviveWindow` (`Store.EndedItems`, the `EndedItemSessions` query), resumable or
+not, drops those that ended in the second the user dismissed or before, and takes the newest burst
+(`newestBurst`): the first group of two or more, the last to end first, whose ends all lie within
+`BurstGap` (2 minutes) of the group's last one, so no chain grows past it and a session that ended
+alone since hides none. Of the burst it returns, never nil, only those that can still be resumed
+(`Store.ResumableEnded`, the `ResumableEnded` query: the agent named the conversation, the newest
+session of its `dir`, and no session that hasn't ended in that folder or carrying the conversation
+on anywhere, as `CanResume` holds of the window's list), the last to end first. So resuming the
+newest burst leaves none, never an older burst in its place, one left for the user (a hold) keeps
+it shown, and an unnamed session that ended with them counts toward the burst but is never
+offered. It returns `[]` while sessions aren't followed. `Dismiss(endedAt)` takes the burst's
+newest end as the window got it (`Session.EndedAt`, to the second; `ErrInvalidEnd` otherwise),
+keeps it in memory (`dismissed`, which only moves forward), and emits `event.SessionsUpdated` for
+the window and the menu bar; only a newer burst of its own brings the line back. No prefs key holds
+it, so after a restart a dismissed burst may show again until it is a day old. Resuming them is
+the launcher's `ResumeMany` ([internal/launcher](launcher.md)).
 
 ## A repository's sessions
 

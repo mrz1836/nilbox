@@ -296,7 +296,7 @@ that before changing the package, and put new design detail there, never here
 - [`internal/avatars`](docs/architecture/avatars.md): the profile pictures the sheets
   and the inbox's cards show, people's and bots'.
 - [`internal/people`](docs/architecture/people.md): the local directory of who works on
-  each repository and who can be assigned there, which the pickers suggest from, and contacts.
+  each repository and who can be assigned there, and contacts.
 - [`internal/assignees`](docs/architecture/assignees.md): whom both sheets' assignee
   pickers offer, and when a read of GitHub is due.
 - [`internal/bump`](docs/architecture/bump.md): reads a dependency update from a bot's
@@ -304,17 +304,18 @@ that before changing the package, and put new design detail there, never here
 
 **Agents and launches**
 
-- [`internal/launcher`](docs/architecture/launcher.md): resolves, plans, and opens a launch in the user's terminal; holds, trust, and `workspacetrust`.
+- [`internal/launcher`](docs/architecture/launcher.md): resolves, plans, and opens a launch; holds, trust, and `workspacetrust`.
 - [`internal/sessions`](docs/architecture/sessions.md): follows the agent sessions launches start.
-- [`internal/fixes`](docs/architecture/fixes.md): follows the fix passes and their checklist (`internal/fixlist`), and tells the author when asked.
+- [`internal/endedtogether`](docs/architecture/endedtogether.md): resumes sessions that ended together.
+- [`internal/fixes`](docs/architecture/fixes.md): follows the fix passes and their checklist (`internal/fixlist`), and tells the author.
 - [`internal/pane`](docs/architecture/pane.md): drives the Pane app through its CLI.
 
 **Clones and worktrees**
 
 - [`internal/localrepos`](docs/architecture/localrepos.md): finds the user's clones in
-  the clone root and the other repository locations.
+  the repository locations.
 - [`internal/pushwatch`](docs/architecture/pushwatch.md): notices a push made on this
-  Mac to an inbox pull request, from its branch's ref in the clones, and has it read again.
+  Mac to an inbox pull request, by its branch's ref, and has it read again.
 - [`internal/worktrees`](docs/architecture/worktrees.md): makes the app's worktrees (one
   per item per clone), records them in `worklog`, and removes them and their branches safely.
 - [`internal/gitread`](docs/architecture/gitread.md): the allowlisted read-only git, and

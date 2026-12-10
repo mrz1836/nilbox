@@ -224,8 +224,10 @@ that, by the launcher's claim on the folder); puts the pane half of
 `Launch.Known` in `KnownPane`; writes the tab's ref (`terminal.PaneRef`); words every error here for the
 window (not installed, too old, did not start, the clone missing, a refusal, unreadable, the `AGENTS.md`
 switch, an unsupported shell, an archived holder, not answering, a launch stopped before its tab was asked
-for, a folder still opening another launch); and adds the notices: "Added {repo} to Pane…" when the clone
-was saved, and the one for a tab Pane didn't confirm. Open in terminal, with Pane the launch terminal, is an
+for, a folder still opening another launch), wrapping in `terminal.ErrHostUnavailable` those that hold for
+every launch until something outside the app changes (`hostWide`: not the clone, a refusal, an archived
+holder, a busy folder, or a stop), at which several resumed at once stop; and adds the notices: "Added
+{repo} to Pane…" when the clone was saved, and the one for a tab Pane didn't confirm. Open in terminal, with Pane the launch terminal, is an
 `Open` too (`paneAccess.OpenShell`): a `Launch` with no agent, the tab "Shell", `Focus`, and the command
 `terminal.PaneShellCommand(dir)` (`cd -- '<dir>'`), on the app's own worktree that holds the folder, else its
 clone, under the same lock, and a pane it adopts named as a launch names it; whatever refuses it sends the

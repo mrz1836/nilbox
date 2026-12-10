@@ -167,18 +167,26 @@ and writable folders, no fence hook, and `--ask-for-approval on-request` rather 
 `TakeOver` stops a background run first through its `TakeOvers` (core's `backgroundAgents`), then
 resumes it so, in its worktree, held back as a launch is.
 
-The bound `ResumeMany(ids)` (`resumemany.go`) resumes the sessions that ended together the user
-ticked ([internal/sessions](sessions.md#sessions-that-ended-together)) through `Resume`, one at a
-time and in order, so each is checked again (its holds, the trust rule, the outside contributor's
-limit) and they never race for a terminal, as two starts of a quit Pane would; each takes no
-longer than its own terminal's open (Pane's 90 s `PaneBudget`). It answers a `ResumeOutcome` per
-ID (`ResumeState`: `resumed`, with the launch's notice; `needsYou`, a hold in words, never
-confirmed; `failed`, `Resume`'s own words, as for an ID the ledger doesn't hold or a conversation
-already opening or running, tried once), each ID once at its first place, and stops before the
-next once its context ends, as when the window cancels the call; the one opening is recorded as
-any cancelled launch is. Only the last is opened without `sessionRef.quiet`, so it alone brings a
-host forward (`Launch.Focus`); a routine's launch is quiet too. Its sessions are in distinct
-folders, so neither the folder claim nor core's per-folder Pane lock stops one for another.
+`ResumeMany(ctx, s, ids)` (`resumemany.go`, a function, not a bound method; the window reaches it
+through [internal/endedtogether](endedtogether.md)) resumes the sessions that ended together the
+user ticked ([internal/sessions](sessions.md#sessions-that-ended-together)) through `Resume`, one
+at a time and in order, so each is checked again (its holds, the trust rule, the outside
+contributor's limit) and they never race for a terminal, as two starts of a quit Pane would. Each
+resume runs on `context.WithoutCancel(ctx)`, bounded by its terminal's own open (Pane's 90 s
+`PaneBudget`, the plain terminals' open timeout), so a Stop never cuts off an `osascript` or `open`
+whose agent then runs unrecorded; `ctx` is read only between sessions, the rest then `failed` as
+stopped, untried. It answers a `ResumeOutcome` per ID (`ResumeState`: `resumed`, with the launch's
+notice; `needsYou`, a hold in words, "Open its card to …", never confirmed; `running`, a
+conversation already opening or running in another session (`ErrSessionRunning`); `failed`,
+`Resume`'s own words, as for an ID the ledger doesn't hold), each ID once, at its first place,
+none tried twice. An error wrapping `terminal.ErrHostUnavailable`, which core's Pane adapter wraps
+around what holds for every launch (`hostWide`: Pane not installed, too old, unreadable, the
+login shell, the `AGENTS.md` switch, not starting or answering, the budget spent), fails that one
+and the rest in its words, untried. Only the last ID is opened without `sessionRef.quiet`, so it
+alone brings a host forward (`Launch.Focus`); when it didn't open, the last that did is brought
+forward after through `Registry.Focus` by its tab's ref (`startOpened` returns the host's
+`Opened`), unless the call was stopped. Its sessions are in distinct folders, so neither the
+folder claim nor core's per-folder Pane lock stops one for another.
 
 `launcher.AgentEnv` is the one rule for every agent start's environment (a launch, a resume, a
 take-over, a routine's run in the terminal, a background run, and Describe it's turns): the

@@ -74,11 +74,13 @@ has its actions:
 ## Sessions that ended together
 
 Quitting a terminal, Pane pausing a pane, or closing a terminal window ends every session in it at
-once. When two or more sessions you could resume ended within two minutes of each other in the last
-day, each the newest in its folder with nothing running there since, any item's sessions panel
-says so above its list, **3 sessions ended together 5m ago · Resume…**, and so does the [menu
-bar](#the-menu-bar-and-banners) (**3 sessions ended together at 3:42 PM · Resume…**). Only the
-newest such group counts. Nothing is resumed until you ask:
+once. When two or more sessions on items ended in the last day within two minutes of the last of
+them to end, any item's sessions panel says so above its list while one of them is left to resume
+(the newest in its folder, with nothing running there since), **3 sessions ended together 5m ago ·
+Resume…**, or **A session that ended with others 5m ago · Resume…** for the last one left, and so
+does the [menu bar](#the-menu-bar-and-banners) (**3 sessions ended together at 3:42 PM · Resume…**).
+Only the newest such group counts: once you've resumed it, an older one never takes its place.
+Nothing is resumed until you ask:
 
 - **Resume…** (or the menu bar's line, which opens the window) shows each of them, its item, its
   agent and prompt, and the terminal it ran in, every box ticked. Untick any to leave it.
@@ -86,16 +88,17 @@ newest such group counts. Nothing is resumed until you ask:
   in the terminal chosen in Settings → Launching: the same holds and checks, and the same
   outside-contributor limits. One that would ask you first, as when a session runs in its folder
   or the pull request's agent files changed, is left alone with the reason and **Open its card**,
-  where its **Resume** asks as usual; one that can't be resumed says why; the rest go on. In Pane
-  each opens as a new tab in its pane, and only the last brings Pane forward.
+  where its **Resume** asks as usual; one whose conversation already runs again says **Already
+  running**; one that can't be resumed says why; the rest go on, unless the terminal can't take any
+  (Pane not installed or not answering, say), when the rest aren't tried. In Pane each opens as a
+  new tab in its pane, and only the last one opened brings Pane forward.
 - In a terminal that has to open each one, as Pane does, this can take a while: the dialog marks
-  each one resumed as it opens, and **Stop** (or Esc) leaves the rest as they are. Once done, it
-  shows how each came out.
+  each one resumed as it opens, and **Stop** (or Esc) leaves the rest as they are; the one opening
+  then finishes opening, and is followed. Once done, it shows how each came out.
 - **×** on the line hides it until more sessions end together. A restart of the app may bring it
   back until the sessions are a day old.
 
-The line goes once fewer than two of them are left to resume, the others resumed, running again,
-or a day old.
+The line goes once none of them is left to resume: each resumed, running again, or a day old.
 
 ## Show in terminal
 
