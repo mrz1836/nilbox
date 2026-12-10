@@ -8,13 +8,16 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mrz1836/nilbox/internal/agent"
+	"github.com/mrz1836/nilbox/internal/clock"
 	"github.com/mrz1836/nilbox/internal/fence"
 	"github.com/mrz1836/nilbox/internal/item"
 	"github.com/mrz1836/nilbox/internal/launcher/terminal"
 	"github.com/mrz1836/nilbox/internal/paths"
+	"github.com/mrz1836/nilbox/internal/repo"
 	"github.com/mrz1836/nilbox/internal/sensitive"
 	"github.com/mrz1836/nilbox/internal/textutil"
 	"github.com/mrz1836/nilbox/internal/uierr"
@@ -443,20 +446,41 @@ func fenceAccess(prev ResumableSession, access ResumeAccess) (bool, error) {
 
 // runningHold holds a planned launch back while a session runs in the folder it would
 // start in, the item's worktree or its clone, whichever item that session was started
-// on, unless alongside confirms exactly those sessions; and always while one of the app's
-// own runs works there, which the ledger leaves out while sessions aren't followed. Only a
-// launch or a resume is held back, which holds reports; a preview never is. A ledger that
-// cannot be read holds nothing back for its sessions, with a warning: following sessions
-// never stops a launch.
+// on, or another launch is opening there (claimFolder), unless alongside confirms exactly
+// those sessions; and always while one of the app's own runs works there, which the ledger
+// leaves out while sessions aren't followed. Only a launch or a resume is held back, which
+// holds reports; a preview never is. A ledger that cannot be read holds nothing back for its
+// sessions, with a warning: following sessions never stops a launch.
 func (s *Service) runningHold(ctx context.Context, p planned, alongside string, holds bool) *Hold {
 	if !holds {
 		return nil
 	}
 
+	s.opening.mu.Lock()
+	defer s.opening.mu.Unlock()
+
+	return holdRunning(s.runningIn(ctx, p.plan.Dir), p.worktreeName(), alongside)
+}
+
+// openingPhrase is what a launch still opening is doing, after its agent's name, as a
+// session's state says it.
+const openingPhrase = "is starting"
+
+// opening holds the launches between the last check of what runs in their folder and the
+// record of their own session, by resolved folder (claimFolder). A session is recorded only
+// once its terminal has it, so until then only this says it is there.
+type opening struct {
+	mu       sync.Mutex
+	launches map[string][]RunningSession
+}
+
+// runningIn returns what runs in dir: the ledger's sessions, the app's own runs, and the
+// launches still opening there, each once. The caller holds s.opening.mu.
+func (s *Service) runningIn(ctx context.Context, dir string) []RunningSession {
 	var running []RunningSession
 
 	if s.ledger != nil {
-		got, err := s.ledger.Running(ctx, p.plan.Dir)
+		got, err := s.ledger.Running(ctx, dir)
 		if err != nil {
 			s.logger.WarnContext(ctx, "could not read the sessions running in the folder", "error", err)
 		}
@@ -465,10 +489,59 @@ func (s *Service) runningHold(ctx context.Context, p planned, alongside string, 
 	}
 
 	if s.runs != nil {
-		running = joinRunning(running, s.runs.RunsIn(ctx, p.plan.Dir))
+		running = joinRunning(running, s.runs.RunsIn(ctx, dir))
 	}
 
-	return holdRunning(running, p.worktreeName(), alongside)
+	for _, l := range s.opening.launches[paths.Resolved(dir)] {
+		if !slices.ContainsFunc(running, func(r RunningSession) bool { return r.SessionID == l.SessionID }) {
+			running = append(running, l)
+		}
+	}
+
+	return running
+}
+
+// claimFolder checks the launch's folder again just before its terminal opens the session,
+// for what the plan's check couldn't see: a session or a run that started there since, or
+// another launch opening there whose session isn't recorded yet. It holds the launch back for
+// them as runningHold does, unless the plan's alongside confirms exactly them. Otherwise it
+// marks the folder as opening this launch, which every later check counts as running, until
+// release, which the caller defers past the record of its session. The check and the mark
+// are one step, so of two launches on one folder only one opens unconfirmed, whatever the
+// terminal.
+func (s *Service) claimFolder(ctx context.Context, p planned, ref sessionRef) (release func(), hold *Hold) {
+	key := paths.Resolved(p.plan.Dir)
+
+	s.opening.mu.Lock()
+	defer s.opening.mu.Unlock()
+
+	if hold = holdRunning(s.runningIn(ctx, p.plan.Dir), p.worktreeName(), p.alongside); hold != nil {
+		return nil, hold
+	}
+
+	if s.opening.launches == nil {
+		s.opening.launches = map[string][]RunningSession{}
+	}
+
+	s.opening.launches[key] = append(s.opening.launches[key], RunningSession{
+		SessionID: ref.id, Agent: p.res.Agent.ID, Doing: openingPhrase, Since: clock.Format(s.clock.Now()),
+		Dir: paths.Tilde(p.plan.Dir, s.home), Worktree: p.worktreeName(),
+		Repo: repo.Name{Owner: p.row.Owner, Repo: p.row.Name}.String(), Number: p.row.Number,
+	})
+
+	return func() {
+		s.opening.mu.Lock()
+		defer s.opening.mu.Unlock()
+
+		left := slices.DeleteFunc(s.opening.launches[key], func(r RunningSession) bool { return r.SessionID == ref.id })
+		if len(left) == 0 {
+			delete(s.opening.launches, key)
+
+			return
+		}
+
+		s.opening.launches[key] = left
+	}, nil
 }
 
 // joinRunning returns the sessions of ledger with those of runs it doesn't hold, each
@@ -537,10 +610,20 @@ func resumable(prev ResumableSession) error {
 
 // start trusts the session's folder, writes its files, opens them in the terminal, and
 // records the session: the worktree's latest session and the ledger's new one, which
-// resumedFrom names the session it resumes, or is "". A background run taken over under
-// its fence trusts nothing for an agent whose run read no trust (agent.Headless.ReadsTrust):
-// the agent asks the user, who answers now, rather than load a branch's own config unasked.
+// resumedFrom names the session it resumes, or is "". It claims the folder first
+// (claimFolder), and comes back held, having started nothing, for a session or a launch
+// there the plan couldn't see; the claim lasts until the session is recorded. A background
+// run taken over under its fence trusts nothing for an agent whose run read no trust
+// (agent.Headless.ReadsTrust): the agent asks the user, who answers now, rather than load a
+// branch's own config unasked.
 func (s *Service) start(ctx context.Context, p planned, ref sessionRef, resumedFrom string) (LaunchResult, error) {
+	release, hold := s.claimFolder(ctx, p, ref)
+	if hold != nil {
+		return LaunchResult{Hold: hold}, nil
+	}
+
+	defer release()
+
 	if ref.fence == nil || p.res.Agent.Background.ReadsTrust {
 		if err := s.trustDir(ctx, p); err != nil {
 			return LaunchResult{}, err

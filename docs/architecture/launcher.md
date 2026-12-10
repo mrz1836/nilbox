@@ -73,6 +73,15 @@ recorded all the same. The session is also recorded with its
 script's deadline (`StartedSession.StartBy`, the session's `start_by`), so the followers wait for an
 agent the host types late rather than end the session after their own grace ([internal/sessions](sessions.md)).
 
+**One launch opens in a folder at a time, unless the user confirms another.** A plan's running-session
+hold (`runningHold`) reads what runs in the folder: the ledger's sessions, the app's own runs, and the
+launches still opening there. A session is recorded only once its terminal has it, so `start` first
+claims the folder (`claimFolder`): in one step under the `opening` mutex it checks the folder again
+against what the plan confirmed (`planned.alongside`) and, held, comes back with the hold (`LaunchResult.Hold`)
+having started nothing; otherwise it records the launch as opening there ("is starting", its minted session
+ID) until its session is recorded. So a second launch checked before the first was recorded is held as it
+starts, in every terminal, and its user can still confirm launching beside it.
+
 Show in terminal is `Registry.Focus(ctx, id, terminal.Tab)`, for a driver that is also a
 `terminal.Focuser` (`Focus(ctx, Tab)`; any other is `ErrNoFocus`). A `Tab` carries the tty, the
 PID (a session's agent, or the shell of a followed run's script), and the Warp focus link a

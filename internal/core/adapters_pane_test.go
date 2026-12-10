@@ -447,12 +447,12 @@ func (h paneHost) OpenLaunch(ctx context.Context, l terminal.Launch) (terminal.O
 	return h.panes.OpenLaunch(ctx, l)
 }
 
-// TestASecondLaunchWhileTheFirstOpensInPaneIsRefusedAtOnce launches an item twice through
-// the real launcher while Pane is still opening the first: the first isn't in the ledger
-// yet (it is recorded once Pane has opened it), so no hold on a running session can stop
-// the second, and the folder's lock refuses it at once in words, rather than queueing it to
-// add a second agent's tab beside the first.
-func TestASecondLaunchWhileTheFirstOpensInPaneIsRefusedAtOnce(t *testing.T) {
+// TestASecondLaunchWhileTheFirstOpensInPaneIsHeldAtOnce launches an item twice through the
+// real launcher while Pane is still opening the first: the first isn't in the ledger yet (it
+// is recorded once Pane has opened it), but the launcher counts it as running in its folder,
+// so the second comes back at once with the running-session hold naming it, rather than
+// waiting or adding a second agent's tab beside the first.
+func TestASecondLaunchWhileTheFirstOpensInPaneIsHeldAtOnce(t *testing.T) {
 	t.Parallel()
 
 	r := newRoutineRig(t)
@@ -486,10 +486,14 @@ func TestASecondLaunchWhileTheFirstOpensInPaneIsRefusedAtOnce(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, live, "the first launch is recorded only once Pane has opened it")
 
-	_, err = launch.Launch(t.Context(), launcher.LaunchRequest{ItemID: r.pr})
-	require.ErrorIs(t, err, errFolderBusy, "refused at once, not held behind the first or queued")
-	assert.Regexp(t, `^Pane is still opening the launch of example-repo( #7)? \(Claude · .+\) in this folder\. `+
-		`Launch again once its tab is open\.$`, uierr.Message(err), "it names the item and the agent still opening")
+	second, err := launch.Launch(t.Context(), launcher.LaunchRequest{ItemID: r.pr})
+	require.NoError(t, err)
+	require.NotNil(t, second.Hold, "held at once, not waiting behind the first or queued")
+	assert.Equal(t, launcher.HoldRunning, second.Hold.Reason)
+	require.Len(t, second.Hold.Running, 1)
+	assert.Equal(t, agent.Claude, second.Hold.Running[0].Agent)
+	assert.Equal(t, "is starting", second.Hold.Running[0].Doing, "the launch still opening")
+	assert.Equal(t, "acme-org/example-repo", second.Hold.Running[0].Repo)
 
 	close(held.release)
 	wg.Wait()

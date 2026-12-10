@@ -50,9 +50,12 @@ type paneAccess struct {
 // errFolderBusy is wrapped by folderBusyError.
 var errFolderBusy = errors.New("Pane is still busy in this folder") //nolint:staticcheck // a product name opens the sentence
 
-// folderBusyError is returned when something else holds a folder's lock: a launch still
-// opening there. The app never waits for it (a launch fails at once, naming what holds it),
-// so a second launch can't add a tab beside one whose session isn't recorded yet.
+// folderBusyError is returned when something else holds a folder's lock: a launch whose
+// calls to Pane are still under way there. The app never waits for it: the caller fails at
+// once, naming what holds it. The lock keeps one folder's calls to Pane, a launch's and a
+// tidy-up's, from interleaving, and is let go once Pane has answered, before the launch's
+// session is recorded; what keeps a second launch from opening a tab beside one whose session
+// isn't recorded yet is the launcher's own claim on the folder, which lasts until then.
 type folderBusyError struct {
 	// Holder names what holds the lock, as "the launch of example-repo #7 (Claude · Review)".
 	Holder string

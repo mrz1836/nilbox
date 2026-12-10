@@ -1,9 +1,13 @@
 package launcher
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -278,6 +282,121 @@ func TestLaunchWaitsWhileASessionRunsInTheSameFolder(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, res.Hold)
 	assert.Len(t, h.iterm.opened, 1, "started beside them once confirmed")
+}
+
+// gate holds the first call that passes it until the test opens it, and tells the test once
+// that call is held; later calls pass at once.
+type gate struct {
+	held, open chan struct{}
+	once       sync.Once
+}
+
+func newGate() *gate { return &gate{held: make(chan struct{}), open: make(chan struct{})} }
+
+func (g *gate) pass() {
+	first := false
+
+	g.once.Do(func() { first = true })
+
+	if first {
+		close(g.held)
+		<-g.open
+	}
+}
+
+// gatedMaker is the harness's worktree maker, holding the first worktree it ensures at gate.
+type gatedMaker struct {
+	*fakeMaker
+
+	gate *gate
+}
+
+func (m gatedMaker) EnsureWorktree(ctx context.Context, req WorktreeRequest) (Worktree, error) {
+	m.gate.pass()
+
+	return m.fakeMaker.EnsureWorktree(ctx, req)
+}
+
+// gatedLedger is the harness's ledger, holding the first session it records at gate.
+type gatedLedger struct {
+	*fakeLedger
+
+	gate *gate
+}
+
+func (l gatedLedger) Started(ctx context.Context, s StartedSession) error {
+	l.gate.pass()
+
+	return l.fakeLedger.Started(ctx, s)
+}
+
+// TestASecondLaunchCheckedBeforeTheFirstWasRecordedIsHeldAsItStarts runs the interleaving
+// the plan's check can't see: launch B checks its folder while nothing runs there, then
+// spends a while on its worktree; launch A meanwhile opens in Pane, which answers, and A's
+// session is not yet recorded when B goes on to start. B is held back for A then, as for a
+// running session, rather than opening a second agent's tab beside it, until the user
+// confirms that hold.
+func TestASecondLaunchCheckedBeforeTheFirstWasRecordedIsHeldAsItStarts(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	host := withPaneHost(t, h)
+
+	var minted atomic.Int32
+
+	h.cfg.NewID = func() string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", minted.Add(1)) }
+	worktreeHeld, recordHeld := newGate(), newGate()
+	h.cfg.Worktrees = gatedMaker{fakeMaker: h.maker, gate: worktreeHeld}
+	h.cfg.Ledger = gatedLedger{fakeLedger: h.ledger, gate: recordHeld}
+	svc := h.service()
+
+	var (
+		first  sync.WaitGroup
+		second LaunchResult
+		err2   error
+	)
+
+	secondDone := make(chan struct{})
+
+	go func() { // B, the first minted
+		defer close(secondDone)
+
+		second, err2 = svc.Launch(t.Context(), LaunchRequest{ItemID: h.trustedPR, Worktree: new(true)})
+	}()
+
+	select {
+	case <-worktreeHeld.held: // B has checked its folder, and works on its worktree
+	case <-secondDone:
+		t.Fatalf("B ended before its worktree: %+v, %v", second, err2)
+	}
+
+	first.Go(func() { // A, the second
+		_, err := svc.Launch(t.Context(), LaunchRequest{ItemID: h.trustedPR, Worktree: new(true)})
+		assert.NoError(t, err)
+	})
+	<-recordHeld.held // A's tab is open, its session not yet recorded
+
+	close(worktreeHeld.open) // B goes on to start
+	<-secondDone
+
+	require.NoError(t, err2)
+	require.NotNil(t, second.Hold, "held back for the launch still opening")
+	assert.Equal(t, HoldRunning, second.Hold.Reason)
+	require.Len(t, second.Hold.Running, 1)
+	assert.Equal(t, "00000000-0000-4000-8000-000000000002", second.Hold.Running[0].SessionID, "A's")
+	assert.Equal(t, "is starting", second.Hold.Running[0].Doing)
+	assert.Equal(t, "acme-org/example-repo", second.Hold.Running[0].Repo)
+	assert.Len(t, host.all(), 1, "no second tab beside the first")
+
+	confirmed, err := svc.Launch(t.Context(), LaunchRequest{ItemID: h.trustedPR, Worktree: new(true), Alongside: second.Hold.Key})
+	require.NoError(t, err)
+	assert.Nil(t, confirmed.Hold, "once the user confirms it, it opens beside the first")
+	assert.Len(t, host.all(), 2)
+
+	close(recordHeld.open)
+	first.Wait()
+
+	assert.Len(t, h.ledger.all(), 2, "both opened sessions are recorded, the held one never")
 }
 
 func TestLaunchInTheCloneIgnoresSessionsInTheWorktree(t *testing.T) {

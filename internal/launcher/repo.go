@@ -268,7 +268,7 @@ func (s *Service) LaunchRepo(ctx context.Context, req RepoLaunchRequest) (Launch
 	}
 
 	res, err := s.startRepo(ctx, p, ref)
-	if err != nil {
+	if err != nil || res.Hold != nil {
 		s.discardTask(ctx, p)
 
 		return res, err
@@ -345,6 +345,8 @@ func (s *Service) planRepo(ctx context.Context, req RepoLaunchRequest, mode plan
 	if p, err = s.placeIn(ctx, p, l.request(w, p, ref)); err != nil {
 		return planned{}, err
 	}
+
+	p.alongside = req.Alongside
 
 	if p.running = s.runningHold(ctx, p, req.Alongside, mode != planPreview); p.running != nil {
 		return p, nil

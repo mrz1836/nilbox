@@ -471,6 +471,9 @@ type Service struct {
 
 	// cloneMu runs one Clone or CloneRepo at a time.
 	cloneMu sync.Mutex
+
+	// opening holds the launches whose sessions aren't recorded yet, by folder.
+	opening opening
 }
 
 // NewService returns a launch Service over cfg.
@@ -641,7 +644,7 @@ func (s *Service) Launch(ctx context.Context, req LaunchRequest) (LaunchResult, 
 	}
 
 	res, err := s.start(ctx, p, ref, "")
-	if err == nil {
+	if err == nil && res.Hold == nil {
 		// Recorded as start records the session, whatever becomes of the caller's context.
 		s.recordPass(context.WithoutCancel(ctx), p, ref, s.clock.Now())
 	}
@@ -704,6 +707,10 @@ type planned struct {
 	// running holds a launch back for the sessions running where it would start, or is
 	// nil. A plan held back for them is not finished: it has no file check or prompt.
 	running *Hold
+
+	// alongside is the running-session hold the user confirmed launching beside, as its key,
+	// or "": start checks the folder again against it (claimFolder).
+	alongside string
 
 	// showItem is set for a launch whose item's page is shown beside the agent in a terminal
 	// that hosts launches (LaunchSettings.PaneShowsItem).
@@ -871,6 +878,8 @@ func (s *Service) plan(ctx context.Context, req LaunchRequest, mode planMode, re
 
 	// A launch held back for a running session asks GitHub nothing: confirmed, it plans
 	// again and checks the files then. A preview is never held.
+	p.alongside = alongside
+
 	if p.running = s.runningHold(ctx, p, alongside, mode != planPreview); p.running != nil {
 		return p, nil
 	}
