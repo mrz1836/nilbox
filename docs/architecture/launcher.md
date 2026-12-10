@@ -67,10 +67,19 @@ is `ErrNoFocusLink`, whose text never repeats the value, and nothing is opened. 
 which Warp keeps about 60 seconds, still has a link, and opening it only brings Warp forward while
 `open` succeeds, so nothing can tell.
 
-`CommandOpener.Open(ctx, path) (terminal.ID, error)` returns the terminal it opened a followed
-run's script in, the one chosen as it read the settings (none on an error), and the run records
-it; `CommandOpener.Focus(ctx, id, tab)` brings that run's tab forward through the same registry,
-in the terminal `id` the run recorded, or the one chosen now when `id` is empty (a run recorded
+A followed run goes to the **runs terminal**, `launcher.RunsTerminal(launch, runs, installed)`:
+the launch terminal itself, unless it `terminal.HostsLaunches` (false for every terminal until
+Pane), so iTerm2, Warp, and Terminal.app users see no change. For a host it is the setting
+`launch.runsTerminal` (`Settings.RunsTerminal`, `""` for automatic; the setter refuses a host
+and an unknown ID, and a stored one reads as `""`) when installed, else the first installed
+terminal in `All()` order that hosts nothing (Terminal.app always), else the launch terminal.
+`NewCommandOpener(s, appDirs...)` gets the folders apps install in, which `Registry.Installed`
+reads, only for a host.
+
+`CommandOpener.Open(ctx, path) (terminal.ID, error)` returns the runs terminal it opened a
+followed run's script in, as it read the settings (none on an error), and the run records it;
+`CommandOpener.Focus(ctx, id, tab)` brings that run's tab forward through the same registry, in
+the terminal `id` the run recorded, or the runs terminal now when `id` is empty (a run recorded
 before runs recorded their terminal). Core's `terminalRuns.FocusRun` words its errors for the
 window ([internal/scriptrun](scriptrun.md)).
 

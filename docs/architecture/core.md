@@ -22,7 +22,9 @@ Every `internal/*` package is plain Go, built and tested on Linux without CGO.
 
 The terminal reaches the services through two adapters over the launcher's one registry.
 `terminalRuns` (`adapters_runs.go`) writes a followed run's script into the launch folder and
-opens it through `launcher.CommandOpener`, and its `OpenFolder`, which every page's Open in
+opens it through `launcher.CommandOpener`, built over `/Applications` and `~/Applications`, which
+say whether the runs terminal is installed (the runs terminal, not the launch terminal, when the
+latter hosts launches), and its `OpenFolder`, which every page's Open in
 terminal goes through (the runs', Hooks', and Release's directly, the Worktrees view's and Deps'
 through `worktreeTerminal`), tries `CommandOpener.OpenFolder` first, so a terminal that opens a
 folder itself (Warp) gets no script, and writes and opens the script that changes into the
