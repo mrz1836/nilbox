@@ -150,7 +150,7 @@ func (s *Service) CreateCloneRoot(ctx context.Context, root string) (Settings, e
 		return Settings{}, err
 	}
 
-	if err = os.MkdirAll(dir, cloneRootPerm); err != nil {
+	if err = os.MkdirAll(dir, cloneRootPerm); err != nil { //nolint:gosec // match Git's directory mode for user-selected clone roots
 		return Settings{}, uierr.New("Couldn't make "+paths.Tilde(dir, s.home)+".",
 			fmt.Errorf("%w: %w", ErrInvalidCloneRoot, err))
 	}

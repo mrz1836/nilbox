@@ -370,7 +370,7 @@ func TestFileOpensAgainAfterARotationThatCouldNotOpenIt(t *testing.T) {
 	_, err = w.Write([]byte("lost line\n"))
 	require.Error(t, err)
 
-	require.NoError(t, os.Chmod(dir, appdata.PrivateDirPerm))
+	require.NoError(t, os.Chmod(dir, appdata.PrivateDirPerm)) //nolint:gosec // restore owner-only access to the test directory
 
 	_, err = w.Write([]byte("third line\n"))
 	require.NoError(t, err)
