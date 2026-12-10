@@ -31,6 +31,15 @@ import (
 // errNoAction is a GitHub job with no action to send.
 var errNoAction = errors.New("the step has no such GitHub action")
 
+// ErrGitHubServer marks a GitHub write that GitHub failed of its own, which a later try may
+// well not meet: a server error, a rate limit, or a request it never answered in full
+// (github.Retryable). Core marks it on Send's, Merge's, and PostReview's errors. Any other
+// error is one after which GitHub may have taken the write, which is never sent again on
+// its own; this one is, later each time (serverretry.go), and a write that posts something
+// is first looked for on GitHub since its first try (GitHubSend.RetrySince,
+// ReviewSend.RetrySince), so a try GitHub took after all is never posted twice.
+var ErrGitHubServer = errors.New("GitHub couldn't take it just now")
+
 // GitHubActions is what the GitHub step goes through: the review and issue sheets' own
 // services, and the Notifications page's, which core adapts. Every method runs on a
 // worker and may reach GitHub.
@@ -42,7 +51,7 @@ type GitHubActions interface {
 	// Send sends one action to the item as its sheet would, decided again on the sheet's
 	// last read and pinned to req.Head (a pull request's; "" for an issue), and says how it
 	// went. An error is a failure after which GitHub may have taken the action, which is
-	// never sent again on its own.
+	// never sent again on its own, unless it is marked ErrGitHubServer.
 	Send(ctx context.Context, req GitHubSend) (GitHubSent, error)
 
 	// MarkDone marks the item's GitHub notifications done (or read, as the user's rules
@@ -77,6 +86,12 @@ type GitHubSend struct {
 	// Accept is the warnings the user accepted, as GitHubSent.Words worded them; "" for
 	// none. An offer with other warnings waits for the user again.
 	Accept string
+
+	// RetrySince, for an action sent again after GitHub failed it of its own, is when its
+	// first try started: a comment the user posted on the item since then with the same
+	// words is the action GitHub took after all, which answers GitHubSentIt with nothing
+	// posted. Zero for a first try.
+	RetrySince time.Time
 }
 
 // GitHubOutcome is how a GitHub action went.
@@ -169,6 +184,7 @@ func (g githubDispatcher) Dispatch(ctx context.Context, job Job) (Result, error)
 
 	got, err := g.actions.Send(ctx, GitHubSend{
 		Item: job.Item, Head: job.Head, Action: job.Step.GitHub[job.Action], Accept: job.Accept,
+		RetrySince: job.RetrySince,
 	})
 	if err != nil {
 		return Result{}, err

@@ -57,6 +57,19 @@ type GitHub struct {
 
 	// beforeFollow runs as each merge or review reaches the sheet (OnFollowUp).
 	beforeFollow func(number int)
+
+	// failing is how many of the next writes fail with failWith, GitHub taking none (Fail).
+	failing  int
+	failWith error
+}
+
+// Fail has the next n writes (a send, a merge, or a review) fail with err, GitHub taking
+// none of them, as when GitHub has a bad few minutes; each is still counted as tried.
+func (g *GitHub) Fail(n int, err error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	g.failing, g.failWith = n, err
 }
 
 // OnFollowUp runs fn as each merge or review reaches the sheet, before it decides: what
@@ -154,6 +167,10 @@ func (g *GitHub) Send(ctx context.Context, req autopilot.GitHubSend) (autopilot.
 	g.tried = append(g.tried, req)
 	before := g.before
 	g.mu.Unlock()
+
+	if err := g.failNow(); err != nil {
+		return autopilot.GitHubSent{}, err
+	}
 
 	if before != nil {
 		before(req)
@@ -297,22 +314,17 @@ func (g *GitHub) Merge(_ context.Context, req autopilot.MergeSend) (autopilot.Gi
 	g.mergesTried = append(g.mergesTried, req)
 	g.mu.Unlock()
 
+	if err := g.failNow(); err != nil {
+		return autopilot.GitHubSent{}, err
+	}
+
 	got, open := g.pinned(req.Item.Number, req.Head, req.Accept)
 	if !open {
 		return got, nil
 	}
 
-	g.mu.Lock()
-	needs, awaits, closes := g.needsReview[req.Item.Number], g.awaitsApproval[req.Item.Number], g.closesPastRules
-	g.mu.Unlock()
-
-	switch {
-	case awaits && !req.PastReview && req.PastRulesOff && !closes:
-		return autopilot.GitHubSent{Outcome: autopilot.GitHubPastRulesOff, Words: autopilot.PastRulesOffWords}, nil
-	case awaits && !req.PastReview:
-		return autopilot.GitHubSent{Outcome: autopilot.GitHubNotOffered, Words: req.PastReviewWhy}, nil
-	case needs:
-		return autopilot.GitHubSent{Outcome: autopilot.GitHubNeedsReview}, nil
+	if held, ok := g.mergeHeld(req); ok {
+		return held, nil
 	}
 
 	g.mu.Lock()
@@ -331,6 +343,10 @@ func (g *GitHub) Merge(_ context.Context, req autopilot.MergeSend) (autopilot.Gi
 // PostReview records the review, as the review sheet would post it: only while the pull
 // request is open at req.Head.
 func (g *GitHub) PostReview(_ context.Context, req autopilot.ReviewSend) (autopilot.GitHubSent, error) {
+	if err := g.failNow(); err != nil {
+		return autopilot.GitHubSent{}, err
+	}
+
 	got, open := g.pinned(req.Item.Number, req.Head, req.Accept)
 	if !open {
 		return got, nil
@@ -366,6 +382,42 @@ func (g *GitHub) Reviews() []autopilot.ReviewSend {
 	defer g.mu.Unlock()
 
 	return slices.Clone(g.reviews)
+}
+
+// mergeHeld is how GitHub holds a merge it doesn't take as it stands, and whether it does:
+// the user's own pull request that lacks only an approval from someone else, which merges
+// only past the rules (waiting for the switch, or no longer offered, as an earlier build
+// answered), or one GitHub holds for an approving review.
+func (g *GitHub) mergeHeld(req autopilot.MergeSend) (autopilot.GitHubSent, bool) {
+	g.mu.Lock()
+	needs, awaits, closes := g.needsReview[req.Item.Number], g.awaitsApproval[req.Item.Number], g.closesPastRules
+	g.mu.Unlock()
+
+	switch {
+	case awaits && !req.PastReview && req.PastRulesOff && !closes:
+		return autopilot.GitHubSent{Outcome: autopilot.GitHubPastRulesOff, Words: autopilot.PastRulesOffWords}, true
+	case awaits && !req.PastReview:
+		return autopilot.GitHubSent{Outcome: autopilot.GitHubNotOffered, Words: req.PastReviewWhy}, true
+	case needs:
+		return autopilot.GitHubSent{Outcome: autopilot.GitHubNeedsReview}, true
+	}
+
+	return autopilot.GitHubSent{}, false
+}
+
+// failNow takes one of the writes Fail asked to fail, and returns its error, nil once none
+// is left to fail.
+func (g *GitHub) failNow() error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if g.failing == 0 {
+		return nil
+	}
+
+	g.failing--
+
+	return g.failWith
 }
 
 // pinned decides a merge or a review as the sheet would before sending it: one on an item

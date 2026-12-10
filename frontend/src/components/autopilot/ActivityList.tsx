@@ -79,6 +79,27 @@ function matchHeadline(m: AutopilotMatch): string {
   return m.steps.some((s) => s.kind === 'notify' || s.kind === 'tellMe') ? 'Told you' : 'Ran'
 }
 
+// triable reports a match Try again opens again: one that gave up on its tries, or one
+// that ran with a step that failed, on an item still stored.
+function triable(m: AutopilotMatch): boolean {
+  const gaveUp = m.state === 'skipped' && m.reason === 'tries'
+  const failed = m.state === 'done' && m.reason === 'failed'
+
+  return (gaveUp || failed) && m.item.id > 0
+}
+
+// againWords say what Try again did: opened the match again, or, where the routine doesn't
+// match the item now, only reset its tries for the next time it does.
+function againWords(routine: string, failed: boolean, opened: boolean): string {
+  if (opened) {
+    return `${routine} will try again.`
+  }
+
+  return failed
+    ? `${routine} doesn’t match it now, so there’s nothing to try again. It tries once it matches.`
+    : 'Its tries are reset for the next time.'
+}
+
 // matchWords is what a match's line says after its item: the verdict on its fix's checks
 // once its Wait for the checks reached one, else where the match is or how it closed.
 function matchWords(m: AutopilotMatch): string {
@@ -217,14 +238,19 @@ function ActivityLineRow({ line, highlighted, routineColumn, onOpen, onShowRun, 
       )
       actions = (
         <>
-          {m.state === 'skipped' && m.reason === 'tries' && m.item.id > 0 && (
+          {triable(m) && (
             <button
               type="button"
               disabled={act.pending}
+              title={
+                m.reason === 'failed'
+                  ? 'Run it again from the step that failed, keeping the steps that went'
+                  : 'Reset its tries and run it again'
+              }
               onClick={() => {
                 run(() =>
                   tryRoutineAgain(m.routineId, m.item.id).then((opened) =>
-                    opened.length > 0 ? `${m.routine} will try again.` : 'Its tries are reset for the next time.',
+                    againWords(m.routine, m.reason === 'failed', opened.length > 0),
                   ),
                 )
               }}

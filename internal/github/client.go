@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -885,7 +886,25 @@ func graphQLErr(errs []graphQLError) error {
 
 	return &queryError{
 		message: truncate(strings.Join(msgs, "; ")), scopes: scopeRefused(errs), limited: hasErrorType(errs, errorRateLimited),
+		internal: internalFailure(errs),
 	}
+}
+
+// errorInternal is GitHub's error type for a failure of its own while it ran a query, and
+// internalWords the words GitHub's own failure starts with when it gives no type: "Something
+// went wrong while executing your query on <time>. Please include `<request ID>` when
+// reporting this issue."
+const (
+	errorInternal = "INTERNAL"
+	internalWords = "Something went wrong while executing your query"
+)
+
+// internalFailure reports whether any of errs is GitHub failing of its own while it ran the
+// query, rather than refusing it.
+func internalFailure(errs []graphQLError) bool {
+	return slices.ContainsFunc(errs, func(e graphQLError) bool {
+		return e.Type == errorInternal || strings.HasPrefix(e.Message, internalWords)
+	})
 }
 
 // hasErrorType reports whether any of errs has GitHub's error type kind.
@@ -911,6 +930,10 @@ type queryError struct {
 	// limited reports that one of the errors is GitHub refusing the request for its rate
 	// limits.
 	limited bool
+
+	// internal reports that one of the errors is GitHub failing of its own while it ran the
+	// query (internalFailure), which a later try may well not meet.
+	internal bool
 }
 
 // Error says the query failed, and GitHub's messages.

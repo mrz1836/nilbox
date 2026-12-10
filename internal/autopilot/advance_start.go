@@ -19,6 +19,7 @@ func (p *pass) job(r *routineRun, m *match, sr *stepRun) Job {
 	j := Job{
 		MatchID: m.ID, RoutineID: r.id(), RoutineName: r.row.Name, Head: m.HeadOID, Step: sr.Step,
 		Index: int(m.Step), Action: sr.Action, Accept: sr.Accepted, Attempt: int(m.Attempt), Manual: m.Manual,
+		RetrySince: retrySince(sr),
 		Item: ItemRef{
 			ID: store.Deref(m.ItemID), Kind: item.Kind(m.Kind), Repo: m.RepoOwner + "/" + m.RepoName,
 			Number: int(m.Number), Title: m.Title, URL: m.URL,
@@ -221,8 +222,9 @@ func (e *Engine) applyDispatch(ctx context.Context, matchID, runID int64, res Re
 
 // dispatchFailed records a dispatch that failed: one the runner refused as it closed
 // never started, and stays queued for the next start, as no run and no try, and so does
-// one Autopilot was turned off before (ErrOff), a local step's too; any other fails its
-// step.
+// one Autopilot was turned off before (ErrOff), a local step's too; a GitHub write GitHub
+// failed of its own waits to be sent again later (serverFailed), until its last try; any
+// other fails its step.
 func (e *Engine) dispatchFailed(ctx context.Context, q *queries.Queries, m *match, sr *stepRun, runID int64, err error,
 	now time.Time,
 ) error {
@@ -231,27 +233,39 @@ func (e *Engine) dispatchFailed(ctx context.Context, q *queries.Queries, m *matc
 	if off || (runID != 0 && errors.Is(err, ErrClosed)) {
 		e.runnerClosed = e.runnerClosed || !off
 
-		if runID != 0 {
-			if _, endErr := e.endRunIn(ctx, q, runID, RunEnd{Outcome: RunNotStarted, Error: err.Error(), EndedAt: now}, false, false); endErr != nil {
-				return endErr
-			}
+		return e.neverStarted(ctx, q, m, sr, runID, err, now)
+	}
 
-			m.unstarted()
-		}
-
-		sr.Status, sr.RunID, sr.Started = stepPending, 0, nil
-
-		m.set(StateQueued, "", "")
-
-		return nil
+	if retried, retryErr := e.serverFailed(ctx, q, m, sr, runID, err, now); retried || retryErr != nil {
+		return retryErr
 	}
 
 	if endErr := e.endRunIf(ctx, q, runID, RunEnd{Outcome: RunFailed, Error: err.Error(), EndedAt: now}, true); endErr != nil {
 		return endErr
 	}
 
-	sr.Status, sr.Note, sr.Ended = stepFailed, textutil.Sentence(err.Error()), new(now)
+	sr.Status, sr.Note, sr.Ended, sr.Retry = stepFailed, failedNote(sr, err), new(now), nil
 	m.Step++
+
+	m.set(StateQueued, "", "")
+
+	return nil
+}
+
+// neverStarted puts back m's step sr, whose dispatch the runner refused as it closed or
+// Autopilot was turned off before, queued for the next start, as no run and no try.
+func (e *Engine) neverStarted(ctx context.Context, q *queries.Queries, m *match, sr *stepRun, runID int64, err error,
+	now time.Time,
+) error {
+	if runID != 0 {
+		if _, endErr := e.endRunIn(ctx, q, runID, RunEnd{Outcome: RunNotStarted, Error: err.Error(), EndedAt: now}, false, false); endErr != nil {
+			return endErr
+		}
+
+		m.unstarted()
+	}
+
+	sr.Status, sr.RunID, sr.Started = stepPending, 0, nil
 
 	m.set(StateQueued, "", "")
 
@@ -352,6 +366,8 @@ func notSent(m *match, sr *stepRun, runID int64) {
 // the step after it, or, for a GitHub step with another action to send, to that action,
 // which starts as its own run once the limits let it.
 func stepEnded(m *match, sr *stepRun, outcome, note string, now time.Time) {
+	sr.Retry = nil
+
 	if len(sr.Step.GitHub) > 0 && sr.Action+1 < len(sr.Step.GitHub) {
 		sr.Action++
 		sr.Status, sr.RunID, sr.Accepted, sr.Note = stepPending, 0, "", note

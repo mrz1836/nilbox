@@ -52,6 +52,32 @@ the card showed (its IDs) that still waits as the routine's backlog, a compare-a
 the card showed, so a match recorded since still waits and one let go or closed meanwhile is
 left as it is; when one can't be closed, none is.
 
+## GitHub failing a write of its own
+
+A write that fails is one GitHub may have taken, which is never sent again on its own, with one
+exception (`serverretry.go`): an error core marks `ErrGitHubServer` (`autopilot.GitHubServerError`,
+which keeps its words), for a write GitHub failed of its own, which a later try may well not meet
+(`github.Retryable`: a 5xx, a rate limit, a request it never answered in full, or GraphQL's own
+*Something went wrong while executing your query*), unless the app cut the write off itself
+(`marked`, on `Send`, `Merge`, and `PostReview`). `dispatchFailed` hands it to `serverFailed`:
+the run ends failed, counted as no try (`notSent`), and the step waits at the action that failed,
+queued on `github_error` (`BlockGitHubError`), with its `serverRetry` kept in the step
+(`stepRun.Retry`: how many tries failed, when the first started, when the next is due, and why),
+so a restart keeps it, and `retryDue`, first in `tryStart`, holds it until then: a minute, then
+twice as long after each failure in a row, at most 30 minutes, `maxServerRetries` (8) times,
+about two hours in all. The try after the last fails the step as any error does, saying so
+(`gaveUpOnServerWords`). A sent action clears it (`stepEnded`).
+
+A try after the first carries when the first started (`Job.RetrySince`, on `GitHubSend` and
+`ReviewSend`), so a write GitHub took after all is never posted twice: before a comment (a reply,
+which the review sheet posts on a pull request as a review that comments, or asking Dependabot to
+rebase) or a review, core looks in the newest page of the conversation its sheet read right
+before (`postedSince`, no request of its own) for one of the user's own with the same words since
+then (two minutes earlier, for GitHub's clock; a text the cache cut short matches by its start),
+and answers `GitHubSentIt` (`postedWords`) with nothing posted when it finds it. A merge needs no
+look: its read sees it merged. A label change sends only what still differs, and a branch's
+update moves the head, which `PushedSince` answers.
+
 ## Limits
 
 A match is one try and one of its routine's runs a day however many runs it starts (`history` and

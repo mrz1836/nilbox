@@ -147,6 +147,10 @@ const (
 
 	// BlockStarting is a start under way: the item read fresh, then the start itself.
 	BlockStarting Blocker = "starting"
+
+	// BlockGitHubError is a GitHub write GitHub failed of its own (ErrGitHubServer): it is
+	// sent again by itself once its next try is due (serverretry.go).
+	BlockGitHubError Blocker = "github_error"
 )
 
 // stateOf returns the open state a blocker keeps a match in.
@@ -276,6 +280,11 @@ type stepRun struct {
 	// OK records the user's OK for this step itself: a step that follows a run (Merge it,
 	// Post the agent's review) asks for its own in Ask first, showing what the run came to.
 	OK bool `json:"ok,omitempty"`
+
+	// Retry is the GitHub write of this step, at Action, that GitHub failed of its own and
+	// that is sent again later (serverretry.go); nil once it went, and for one that never
+	// failed so.
+	Retry *serverRetry `json:"retry,omitempty"`
 }
 
 // match is a ledger row, with its steps and trace read, and the row as stored, so a
@@ -317,6 +326,29 @@ func (m *match) set(s State, b Blocker, detail string) {
 // wait keeps the row open, waiting on b.
 func (m *match) wait(b Blocker, detail string) {
 	m.set(stateOf(b), b, detail)
+}
+
+// reopenAt puts m, which ran and had a step fail, back at its first step that failed, for
+// Try again: that step, and each after it that failed or was skipped (as an Only if
+// skips one after a failure), start again from the action that failed, while every step
+// that went stays done, so nothing that went is sent twice.
+func (m *match) reopenAt() {
+	first := slices.IndexFunc(m.steps, func(sr stepRun) bool { return sr.Status == stepFailed })
+	if first < 0 {
+		return
+	}
+
+	for i := first; i < len(m.steps); i++ {
+		sr := &m.steps[i]
+		if sr.Status != stepFailed && sr.Status != stepSkipped {
+			continue
+		}
+
+		sr.Status, sr.Outcome, sr.Note, sr.RunID, sr.Started, sr.Ended = stepPending, "", "", 0, nil, nil
+		sr.Hold, sr.Verdict, sr.Seen, sr.Commit, sr.Review, sr.Retry = nil, "", nil, "", nil, nil
+	}
+
+	m.Step = int64(first)
 }
 
 // unstarted takes back the run its start counted, for a start that never reached its

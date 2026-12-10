@@ -39,6 +39,7 @@ func TestRetryable(t *testing.T) {
 		{"a query refused for the rate limits", &queryError{limited: true}, true},
 		{"a query refused for its scopes", &queryError{scopes: true}, false},
 		{"a query GitHub turned down", &queryError{message: "Field 'nope' doesn't exist"}, false},
+		{"a query GitHub failed of its own", &queryError{internal: true}, true},
 		{"an answer cut off", fmt.Errorf("read the GitHub API response: %w", io.ErrUnexpectedEOF), true},
 		{"not GitHub's", errNotGitHubs, false},
 		{"a malformed answer", ErrMalformedResponse, false},
@@ -80,6 +81,24 @@ func TestRetryableReadsTheClientsOwnFailures(t *testing.T) {
 		require.Error(t, err)
 		assert.True(t, Retryable(err))
 		assert.Zero(t, RetryAfter(err), "GitHub asked for no wait")
+	})
+
+	t.Run("a query GitHub failed of its own", func(t *testing.T) {
+		t.Parallel()
+
+		for name, body := range map[string]string{
+			"its words": `{"data":null,"errors":[{"message":"Something went wrong while executing your query on ` +
+				`2026-06-15T12:00:00Z. Please include ` + "`ABCD:1234:5678`" + ` when reporting this issue."}]}`,
+			"its type": `{"data":null,"errors":[{"type":"INTERNAL","message":"An internal error occurred."}]}`,
+		} {
+			client := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(body))
+			})
+
+			_, err := client.FetchInbox(t.Context(), NewToken(fakeToken))
+			require.ErrorIs(t, err, ErrGraphQL, name)
+			assert.True(t, Retryable(err), "%s: GitHub's own failure may well pass on a later try", name)
+		}
 	})
 
 	t.Run("a refused token", func(t *testing.T) {

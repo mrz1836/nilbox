@@ -220,7 +220,10 @@ double click, a banner's click racing a cycle, or an Approve during a refresh ch
 once: `Approve` (an Ask first match's OK, a catch-up's, a backlog's, an interrupted run's),
 `Skip` (refused for a running one), `RunNow` (once per click, on an item its conditions match,
 counting toward no cap or try), `TryAgain` (resets the tries and opens again what gave up on
-the occurrence that still holds), `LetActAgain`, `Undo` ([Local actions](local-actions.md)), and
+the occurrence that still holds, and what ran with a step that failed there, at its first step
+that failed, `reopenAt`: that step and each after it that failed or was skipped start again, from
+the GitHub action that failed, while every step that went stays done, so nothing is sent twice),
+`LetActAgain`, `Undo` ([Local actions](local-actions.md)), and
 `ClearHistory`. A command before the loop runs is refused (`ErrNotRunning`), and one while
 another copy holds the engine
 (`ErrElsewhere`). `StopRun` and `StopAll` go straight to the runner, never queued behind the

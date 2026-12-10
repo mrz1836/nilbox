@@ -13,6 +13,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/review"
 	"github.com/mrz1836/nilbox/internal/sensitive"
 	"github.com/mrz1836/nilbox/internal/textutil"
+	"github.com/mrz1836/nilbox/internal/timeline"
 )
 
 // Merge it and Post the agent's review go through the review sheet as the GitHub step does
@@ -75,6 +76,11 @@ func mergeMethodOf(m catalog.MergeMethod) review.MergeMethod {
 func (g githubSteps) Merge(ctx context.Context, req autopilot.MergeSend) (autopilot.GitHubSent, error) {
 	ctx = github.WithPurpose(ctx, github.PurposeAutopilot)
 
+	return marked(ctx)(g.merge(ctx, req))
+}
+
+// merge is Merge, its errors not yet marked.
+func (g githubSteps) merge(ctx context.Context, req autopilot.MergeSend) (autopilot.GitHubSent, error) {
 	rev, err := g.review.Refresh(ctx, req.Item.ID)
 	if err != nil {
 		return unread(err), nil
@@ -199,6 +205,13 @@ var errNoReviewEvent = errors.New("no such review")
 func (g githubSteps) PostReview(ctx context.Context, req autopilot.ReviewSend) (autopilot.GitHubSent, error) {
 	ctx = github.WithPurpose(ctx, github.PurposeAutopilot)
 
+	return marked(ctx)(g.postReview(ctx, req))
+}
+
+// postReview is PostReview, its errors not yet marked. A review sent again after GitHub
+// failed it of its own that the conversation the sheet read right before holds since its
+// first try is answered as posted: GitHub took it after all, and it is never posted twice.
+func (g githubSteps) postReview(ctx context.Context, req autopilot.ReviewSend) (autopilot.GitHubSent, error) {
 	action, ok := reviewActionOfEvent(req.Event)
 	if !ok {
 		return autopilot.GitHubSent{}, fmt.Errorf("%w: %q", errNoReviewEvent, req.Event)
@@ -207,6 +220,10 @@ func (g githubSteps) PostReview(ctx context.Context, req autopilot.ReviewSend) (
 	rev, err := g.review.Refresh(ctx, req.Item.ID)
 	if err != nil {
 		return unread(err), nil
+	}
+
+	if postedSince(rev.Timeline.Items, req.RetrySince, req.Body, timeline.KindReviewed) {
+		return autopilot.GitHubSent{Outcome: autopilot.GitHubSentIt, Words: postedWords}, nil
 	}
 
 	if sent, decided := reviewDecision(rev, req, action); decided {

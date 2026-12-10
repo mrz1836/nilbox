@@ -230,7 +230,7 @@ func (p *pass) tryStart(ctx context.Context, r *routineRun, m *match, sr *stepRu
 		return
 	}
 
-	if p.backOff(m) {
+	if p.retryDue(m, sr) || p.backOff(m) {
 		return
 	}
 

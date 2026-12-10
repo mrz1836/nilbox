@@ -2,6 +2,7 @@ package autopilot
 
 import (
 	"context"
+	"time"
 
 	"github.com/mrz1836/nilbox/internal/autopilot/catalog"
 	"github.com/mrz1836/nilbox/internal/autopilot/facts"
@@ -61,6 +62,12 @@ type ReviewSend struct {
 
 	// Accept is the warnings the user accepted, as GitHubSent.Words worded them.
 	Accept string
+
+	// RetrySince, for a review posted again after GitHub failed it of its own, is when its
+	// first try started: a review the user posted on the pull request since then with the
+	// same words is the one GitHub took after all, which answers GitHubSentIt with nothing
+	// posted. Zero for a first try.
+	RetrySince time.Time
 }
 
 // ReviewPost is a review a job posts: what is submitted, and, for an approval posted as a
@@ -164,7 +171,7 @@ func (d reviewDispatcher) Dispatch(ctx context.Context, job Job) (Result, error)
 
 	got, err := d.actions.PostReview(ctx, ReviewSend{
 		Item: job.Item, Head: job.Head, Event: post.Event, Body: post.Review.Body, Comments: post.Review.Comments,
-		Accept: job.Accept,
+		Accept: job.Accept, RetrySince: job.RetrySince,
 	})
 	if err != nil {
 		return Result{}, err

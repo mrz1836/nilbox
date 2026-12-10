@@ -6,7 +6,8 @@
   `DispatchReview`), registered beside the GitHub step over the same `GitHubActions`
   (`registerWrites`), so each is its own `autopilot_runs` row (`runner = github`), recorded
   before it is sent, paced by `pace` and the GitHub actions a day, and never sent twice on its
-  own (`writesGitHub`). The dispatcher's `ReadItem` is the sheet's read, and the job carries
+  own (`writesGitHub`), but for a write GitHub failed of its own, which is sent again later, looked
+  for first ([GitHub failing a write of its own](github-step.md#github-failing-a-write-of-its-own)). The dispatcher's `ReadItem` is the sheet's read, and the job carries
   the commit it is pinned to (`followUp`): for Merge it, `mergeHead`, the commit the step's
   Wait for the checks passed on (`stepRun.Commit`, which `applyVerdict` records), or, with
   no agent step and no wait, the match's own head, only while its fire key is that commit's

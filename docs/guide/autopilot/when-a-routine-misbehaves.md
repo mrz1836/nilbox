@@ -15,6 +15,16 @@
   marked working after a restart is followed again if its process lives, else *interrupted*,
   its match back under Needs you with **Take over**. Its worktree can be cleaned up in the
   Worktrees view once nothing runs in it.
+- **GitHub has a bad few minutes.** When GitHub fails a comment, a label, a merge, or a review
+  of its own (a server error, a rate limit, no answer), the routine waits at that step and sends
+  it again: a minute later, then twice as long each time, up to half an hour, nine tries in all.
+  These tries count as none of its tries, and before a comment or a review goes again, Nilbox
+  checks whether GitHub posted it after all, so it never appears twice. Its line says *GitHub
+  couldn't take it just now* and when it tries next.
+- **A step failed.** Activity's *A step failed* line offers **Try again**: it runs the routine again
+  on the item from the step that failed, keeping the steps that went (a comment already posted
+  isn't posted again), as long as the item still matches on the same commit. A new commit starts
+  a new run on its own anyway.
 - **The GitHub budget burns.** The budget menu shows Autopilot's share, and the routines'
   searches stop themselves below a quarter of the GraphQL budget. Watch fewer owners, or narrow
   the searches.

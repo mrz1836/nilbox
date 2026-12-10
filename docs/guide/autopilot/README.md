@@ -216,6 +216,7 @@ the banners say what stops everything else.
 | A notice | *Told you*, the item | **Open** |
 | A fix whose push was checked | Its verdict, *Fixed: checks pass on 4f2a9c1.* ([closing the loop](wait-for-the-checks.md)) | **Open** |
 | A routine that gave up | *Gave up*, *Gave up after 2 tries.* | **Try again**, which resets its tries on the item |
+| A routine that ran with a step that failed | *A step failed*, *It ran, and a step failed.* | **Try again**, which runs it again from the step that failed, keeping the steps that went, while the item still matches on the same commit |
 | A routine that stopped partway | Why it closed (*Closed: its step isn't offered*), the steps it ran (*Commented on #12*), and the one it couldn't send, with why | **Open** |
 | An item a routine leaves alone | *Left alone*, why (*You brought back what it snoozed.*) | **Let it act again** |
 

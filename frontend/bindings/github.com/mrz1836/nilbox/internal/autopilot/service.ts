@@ -535,9 +535,10 @@ export function Test(d: $models.Draft): $CancellablePromise<$models.TestResult> 
 }
 
 /**
- * TryAgain resets the routine id's tries on the item, and opens again its match that gave
- * up, when the occurrence it was for still holds, with the user's OK; it returns the
- * matches it opened.
+ * TryAgain resets the routine id's tries on the item, and opens again, with the user's OK,
+ * its match that gave up or that ran with a step that failed, when the occurrence it was
+ * for still holds: a match that failed goes on from its first step that failed, keeping
+ * what went before it (reopenAt); it returns the matches it opened.
  */
 export function TryAgain(id: number, itemID: number): $CancellablePromise<$models.Match[] | null> {
     return $Call.ByID(108381848, id, itemID);
