@@ -36,9 +36,9 @@ are Nilbox's own, and they win wherever the two differ.
    (`internal/describeit`), when the user uses it: Claude Code reads their words, their
    Autopilot setup, and their inbox's names, never an item's text or code, and sends them only
    to Anthropic. With Pane chosen as the terminal (`internal/pane`), Pane, a local app, is told
-   the repository names, item numbers, folders, and tab titles of the launches it hosts, and
-   with **Show the item beside the agent** the item's URL; never an item's text, a prompt, or a
-   token.
+   the repository names, item numbers, prompt names, folders, the launch script's path, and pane
+   and tab titles of the launches it hosts, and with **Show the item beside the agent** the
+   item's URL; never an item's text, a prompt, or a token.
 5. **Optimize for local-first operation.** Nilbox should minimize network requests and rely on local caches and state wherever possible, ensuring responsiveness and reducing dependency on external services. Try and use the least amount of GitHub requests necessary for any operation.
 6. **No shell or Python scripts.** A build, check, or release step is a `magex` target written in
    Go (`magefiles/`, see Layout), never a `.sh`, `.py`, or other script, and a workflow runs the
@@ -444,7 +444,7 @@ package imports the driver, and nothing imports an ORM (`internal/repoguard` enf
   database.** They keep copies beside it (`prompts.json`, `launch-defaults.json`,
   `autopilot.json`) or come back from a database set aside, and their file formats
   ([`docs/prompt-files.md`](docs/prompt-files.md), [`docs/backup-files.md`](docs/backup-files.md))
-  stay in step; see [`internal/store`](docs/architecture/store.md).
+  stay in step.
 - **Tests** open a fresh, migrated database with `testutil.DB(t)`, a given file with
   `testutil.DBAt(t, path)`, and a closed one with `testutil.ClosedDB(t)`. To make a write fail,
   add a trigger that calls `RAISE(ABORT, ...)`, or drop the table.

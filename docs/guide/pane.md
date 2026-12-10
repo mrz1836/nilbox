@@ -197,13 +197,17 @@ and again whenever the window comes back to the front:
 
 ## What Nilbox tells Pane, and what it never does
 
-Pane is an app on your Mac, and Nilbox tells it only what a launch needs:
+Pane is an app on your Mac, and Nilbox tells it only what a launch needs: the repository names, item
+numbers, prompt names, folders, the launch script's path, and pane and tab titles of the launches
+it hosts, and with **Show the item beside the agent** on, the item's GitHub address. That is:
 
-- the names above: repository names, item numbers, prompt names and nicknames, and the agent's name;
-- the folders: the clone, the worktree, and the launch script's path it types (the prompt stays in
-  its own file);
+- the pane and tab titles above, made of repository names, item numbers, prompt names and
+  nicknames, and the agent's name;
+- the folders (the clone and the worktree), and the launch script's path in the command it types
+  (the prompt stays in its own file);
 - which agent runs, Claude Code or Codex, so Pane can tell how it is doing;
-- with **Show the item beside the agent** on, the item's GitHub address, made of names and numbers.
+- the item's GitHub address, made of names and numbers, only while **Show the item beside the
+  agent** is on.
 
 Never an item's title or text, a prompt, or a token. Nilbox keeps the IDs Pane gives each pane and
 tab in its own database, to show a tab and to bring an archived pane back. Every call to Pane's tool
@@ -249,8 +253,8 @@ Pane does some things Nilbox doesn't control, which are worth knowing:
 - **Pane's own additions to your agents.** As it starts, Pane adds its MCP server and skills to
   Claude Code's and Codex's settings, and with Notify on, its instructions to your global
   `CLAUDE.md` and `AGENTS.md`, each with its own switch in Pane; Settings → Pane shows Notify.
-- **Pane's phone app** shows what Pane shows: from Nilbox, names, numbers, folders, and tab titles,
-  and the item's page while **Show the item beside the agent** is on.
+- **Pane's phone app** shows what Pane shows: from Nilbox, names, numbers, folders, and pane and tab
+  titles, and the item's page while **Show the item beside the agent** is on.
 
 ## The shells it works with
 

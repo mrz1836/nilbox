@@ -1430,9 +1430,10 @@ More in [The window](docs/guide/window.md).
 > exception is [Describe it](docs/guide/autopilot/describe-it.md), and only when you use it: it shows
 > Claude Code your words, your Autopilot setup, and the names in your inbox, never an item's text
 > or code, which Claude Code sends only to Anthropic. With [Pane](docs/guide/pane.md) chosen as
-> your terminal, Pane, an app on your Mac, is told the repository names, item numbers, folders, and
-> tab titles of the launches it hosts, and with **Show the item beside the agent** on, the item's
-> GitHub address; never an item's text, a prompt, or a token.
+> your terminal, Pane, an app on your Mac, is told the repository names, item numbers, prompt names,
+> folders, the launch script's path, and pane and tab titles of the launches it hosts, and with
+> **Show the item beside the agent** on, the item's GitHub address; never an item's text, a prompt,
+> or a token.
 
 <br/>
 
