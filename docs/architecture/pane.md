@@ -221,7 +221,10 @@ that, by the launcher's claim on the folder); puts the pane half of
 window (not installed, too old, did not start, the clone missing, a refusal, unreadable, the `AGENTS.md`
 switch, an unsupported shell, an archived holder, not answering, a launch stopped before its tab was asked
 for, a folder still opening another launch); and adds the notices: "Added {repo} to Pane…" when the clone
-was saved, and the one for a tab Pane didn't confirm.
+was saved, and the one for a tab Pane didn't confirm. Open in terminal, with Pane the launch terminal, is an
+`Open` too (`paneAccess.OpenShell`): a `Launch` with no agent, the tab "Shell", `Focus`, and the command
+`terminal.PaneShellCommand(dir)` (`cd -- '<dir>'`), on the worktree or clone that holds the folder, under the
+same lock; whatever refuses it sends the folder to the runs terminal.
 
 ## Tests
 

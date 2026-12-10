@@ -14,6 +14,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/execpath"
 	"github.com/mrz1836/nilbox/internal/launcher"
 	"github.com/mrz1836/nilbox/internal/launcher/terminal"
+	"github.com/mrz1836/nilbox/internal/logging"
 	"github.com/mrz1836/nilbox/internal/notify"
 	"github.com/mrz1836/nilbox/internal/scriptrun"
 	"github.com/mrz1836/nilbox/internal/uierr"
@@ -25,8 +26,9 @@ var errNoCommand = errors.New("the run has no command")
 // terminalRuns opens the runs that go in the user's terminal: it writes each one's script
 // into the launch folder, as a launch writes its own, recorded so the app follows it, and
 // opens it in the runs terminal (scriptrun.TerminalOpener),
-// reporting which. It opens that terminal in a folder too, for every page's Open in
-// terminal, and brings a run's tab forward again, for its Show in terminal
+// reporting which. It opens a terminal in a folder too, for every page's Open in terminal:
+// the launch terminal's shell when that terminal hosts launches and can take it (host),
+// else the runs terminal. And it brings a run's tab forward again, for its Show in terminal
 // (scriptrun.TabFocuser).
 type terminalRuns struct {
 	launch string
@@ -37,6 +39,19 @@ type terminalRuns struct {
 	// shell is the user's login shell, which the script that opens a terminal in a folder
 	// starts, for a terminal that can't open a folder itself.
 	shell func() string
+
+	// host opens Open in terminal's shell in the launch terminal when that one hosts
+	// launches (core's paneAccess, for Pane); nil opens every folder in the runs terminal.
+	host shellHost
+}
+
+// shellHost opens a shell in a folder in the terminal that hosts launches, while that is
+// the launch terminal.
+type shellHost interface {
+	// OpenShell opens a shell in dir and reports whether it took it. False means the
+	// folder goes to the runs terminal instead, with the reason, or nil when the launch
+	// terminal hosts no launches; an error with true is the user's to see.
+	OpenShell(ctx context.Context, dir string) (bool, error)
 }
 
 // OpenRun writes run's script and opens it, and returns the settings ID of the terminal it
@@ -83,12 +98,26 @@ func (t terminalRuns) FocusRun(ctx context.Context, tab scriptrun.TerminalTab) e
 	}
 }
 
-// OpenFolder opens the terminal in dir, for Open in terminal, and runs nothing there. A
-// terminal that opens a folder itself, as Warp does, opens a tab whose own shell starts in
-// dir, so the tab is the terminal's own (Warp's, with its blocks), and no script is
-// written. Any other gets a script named name that changes into dir and starts the user's
-// login shell there, and runs nothing else.
+// OpenFolder opens the terminal in dir, for Open in terminal, and runs nothing there. With
+// a launch terminal that hosts launches (Pane), its shell tab in the pane of dir's folder,
+// when the host takes it (host); when it can't, the runs terminal, silently, with the
+// reason logged. In the runs terminal, one that opens a folder itself, as Warp does, opens
+// a tab whose own shell starts in dir, so the tab is the terminal's own (Warp's, with its
+// blocks), and no script is written. Any other gets a script named name that changes into
+// dir and starts the user's login shell there, and runs nothing else.
 func (t terminalRuns) OpenFolder(ctx context.Context, name, dir string) error {
+	if t.host != nil {
+		took, err := t.host.OpenShell(ctx, dir)
+		if took {
+			return err
+		}
+
+		if err != nil {
+			logging.Or(t.logger).InfoContext(ctx, "Open in terminal went to the runs terminal: the launch terminal "+
+				"couldn't take it", "error", err)
+		}
+	}
+
 	if opened, err := t.opener.OpenFolder(ctx, dir); err != nil || opened {
 		return err
 	}

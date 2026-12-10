@@ -6,13 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 
 	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/brand"
+	"github.com/mrz1836/nilbox/internal/launcher"
 	"github.com/mrz1836/nilbox/internal/launcher/terminal"
+	"github.com/mrz1836/nilbox/internal/localrepos"
 	"github.com/mrz1836/nilbox/internal/pane"
 	"github.com/mrz1836/nilbox/internal/paths"
 	"github.com/mrz1836/nilbox/internal/settings"
@@ -44,6 +47,14 @@ type paneAccess struct {
 	// pane reaches Pane, for a launch and for readiness alike.
 	pane paneLauncher
 
+	// home and reader read the repository locations, for the clone a shell's folder is in.
+	home   string
+	reader *localrepos.Reader
+
+	// refs finds where a folder's newest launch in Pane opened, for the pane to bring back
+	// to a shell there; nil knows none. Core sets it once the sessions are followed.
+	refs launcher.TabRefs
+
 	// mu guards busy, which names, by resolved folder, what holds that folder's lock now.
 	mu   sync.Mutex
 	busy map[string]string
@@ -71,20 +82,22 @@ func (folderBusyError) Unwrap() error { return errFolderBusy }
 
 var _ terminal.PaneLauncher = (*paneAccess)(nil)
 
-// newPane is the app's one Pane, which a launch opens in (the access, reading the settings a
-// launch there takes from prefs) and Settings → Pane reads and changes (the service), over one
-// pane.Launcher, so both share its Starting lock: a turn-off never writes Pane's config while
-// a launch starts Pane. Its environment is environ less the agent sessions' own variables, it
-// looks for Pane.app in apps, and an injected runner (Options.Runner) runs every program of
-// Pane's, as it does the terminals', so no real one is started under it (nil runs them with
-// pane.NewRunner's).
-func newPane(opts Options, prefs paneSettings, environ, apps []string, logger *slog.Logger) (*paneAccess, *pane.Service) {
+// newPane is the app's one Pane, which a launch and Open in terminal open in (the access,
+// reading the settings they take from prefs, and the repository locations through reader)
+// and Settings → Pane reads and changes (the service), over one pane.Launcher, so both share
+// its Starting lock: a turn-off never writes Pane's config while a launch starts Pane. Its
+// environment is environ less the agent sessions' own variables, it looks for Pane.app in
+// apps, and an injected runner (Options.Runner) runs every program of Pane's, as it does the
+// terminals', so no real one is started under it (nil runs them with pane.NewRunner's).
+func newPane(opts Options, prefs paneSettings, reader *localrepos.Reader, environ, apps []string,
+	logger *slog.Logger,
+) (*paneAccess, *pane.Service) {
 	l := pane.Launcher{
 		Run: opts.Runner, Env: shellenv.Without(environ, agent.SessionEnv()...), Home: opts.Home, Dirs: apps, Log: logger,
 		Starting: new(sync.Mutex),
 	}
 
-	return &paneAccess{prefs: prefs, pane: l}, pane.NewService(l)
+	return &paneAccess{prefs: prefs, pane: l, home: opts.Home, reader: reader}, pane.NewService(l)
 }
 
 // OpenLaunch opens the launch's script in Pane: a new tab of the folder's pane, one launch at
@@ -174,6 +187,139 @@ func paneShowWords(err error) error {
 	}
 
 	return uierr.New(sentence, err)
+}
+
+// shellTab is the title of the shell tab Open in terminal opens in Pane, and shellHolder
+// names that open as what holds its folder's lock.
+const (
+	shellTab    = "Shell"
+	shellHolder = "a shell tab"
+)
+
+var (
+	// errNoKnownClone is OpenShell's reason for a folder in no clone the repository
+	// locations hold, of which Pane can't make a pane.
+	errNoKnownClone = errors.New("the folder is in no clone the repository locations hold")
+
+	// errShellUnconfirmed is the cause of the words for a shell tab Pane didn't confirm.
+	errShellUnconfirmed = errors.New("Pane didn't confirm the shell tab") //nolint:staticcheck // a product name opens the sentence
+)
+
+var _ shellHost = (*paneAccess)(nil)
+
+// OpenShell opens a shell tab in dir in Pane, for Open in terminal while Pane is the launch
+// terminal: in the pane of the worktree or the clone that holds dir (paneFolder), found as a
+// launch finds its pane (pane.Launcher.Open: the same refusals first, Pane started when it
+// is quit, the clone added under Add clones to Pane, then the pane Pane lists, else the one
+// the folder's newest launch recorded, restored, else the folder adopted with the shell as
+// its first tab), under the folder's lock, which it takes as a launch does and never waits
+// for. The tab types `cd -- '<dir>'` (terminal.PaneShellCommand) and is brought forward. It
+// reports false, with the reason, when the folder goes to the runs terminal instead: Pane
+// isn't the launch terminal (no reason then), the folder is in no clone the repository
+// locations hold, or Pane can't (not installed or too old, not starting, a login shell or
+// Pane's AGENTS.md switch a launch refuses, the clone missing with Add clones off, a
+// refusal, the folder busy). A tab Pane didn't confirm is taken, with words for the user,
+// since Pane may still open it.
+func (a *paneAccess) OpenShell(ctx context.Context, dir string) (bool, error) {
+	set, err := a.prefs.Get(ctx)
+	if err != nil || set.Terminal != terminal.Pane {
+		return false, err
+	}
+
+	if err = terminal.CheckFolder(dir); err != nil {
+		return false, err
+	}
+
+	roots, err := rootsOf(set, a.home, a.reader)
+	if err != nil {
+		return false, err
+	}
+
+	folder, clone, ok := paneFolder(dir, roots)
+	if !ok {
+		return false, fmt.Errorf("%w: %s", errNoKnownClone, dir)
+	}
+
+	// One budget for the whole open, as a launch's.
+	ctx, cancel := context.WithTimeout(ctx, terminal.PaneBudget)
+	defer cancel()
+
+	launch := pane.Launch{
+		Command: terminal.PaneShellCommand(dir), Dir: folder, Clone: clone, Pane: shellPaneName(folder, clone),
+		Tab: shellTab, Focus: true, KnownPane: a.knownPane(ctx, folder),
+	}
+
+	var res pane.Result
+
+	err = a.withFolder(folder, shellHolder, func() error {
+		var openErr error
+
+		res, openErr = a.pane.Open(ctx, launch, pane.Options{AddClones: set.PaneAddsClones, Folder: brand.Name})
+
+		return openErr
+	})
+
+	switch {
+	case err != nil:
+		return false, err
+	case res.Unconfirmed:
+		return true, uierr.New("Pane didn't confirm the new tab. It may still open; if no tab appears in Pane, "+
+			"open the terminal again.", errShellUnconfirmed)
+	default:
+		return true, nil
+	}
+}
+
+// knownPane is the pane the newest launch in folder recorded in Pane, or "" when none did,
+// or it can't be read.
+func (a *paneAccess) knownPane(ctx context.Context, folder string) string {
+	if a.refs == nil {
+		return ""
+	}
+
+	ref, err := a.refs.NewestTerminalRef(ctx, folder, string(terminal.Pane))
+	if err != nil {
+		return ""
+	}
+
+	paneID, _, _ := terminal.ParsePaneRef(ref)
+
+	return paneID
+}
+
+// paneFolder returns the folder of the pane a shell in dir opens in, and that folder's
+// clone: the worktree or the clone that holds dir, the nearest folder at or above it with a
+// .git, as dir spells it, and the clone that folder's git is in, resolved, when the
+// repository locations hold that clone. A worktree is its own pane's folder, whoever made it.
+// A folder in no clone the locations hold, in a submodule, or whose git can't be read, has
+// none. It reads only .git entries and the files they point through (localrepos.CommonDir),
+// never runs git.
+func paneFolder(dir string, roots localrepos.Roots) (folder, clone string, ok bool) {
+	for d := filepath.Clean(dir); ; d = filepath.Dir(d) {
+		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
+			common := localrepos.CommonDir(d)
+			if filepath.Base(common) != ".git" || !roots.Holds(filepath.Dir(common)) {
+				return "", "", false
+			}
+
+			return d, filepath.Dir(common), true
+		}
+
+		if filepath.Dir(d) == d {
+			return "", "", false
+		}
+	}
+}
+
+// shellPaneName names the pane Open in terminal makes of folder: as a launch in the clone
+// names its pane, the clone's folder name, and for a worktree, that and the worktree's
+// folder name, as "example-repo · pr-12". Names only, as every pane's.
+func shellPaneName(folder, clone string) string {
+	if paths.Same(folder, clone) {
+		return filepath.Base(clone)
+	}
+
+	return filepath.Base(clone) + " · " + filepath.Base(folder)
 }
 
 // withFolder runs fn while it holds the lock of dir, resolved, for holder (what takes it, in

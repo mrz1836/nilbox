@@ -145,6 +145,14 @@ func PaneCommand(script string) string {
 	return "cd ~ && " + textutil.ShellQuote(script)
 }
 
+// PaneShellCommand is the command Pane types into the shell tab Open in terminal opens in
+// dir: it changes into dir and runs nothing else. It is no launch script, and needs no guard
+// against running twice: Pane typing it again after a restart only changes into dir again.
+// The word forms mean the same in every shell PaneCommand's do.
+func PaneShellCommand(dir string) string {
+	return "cd -- " + textutil.ShellQuote(dir)
+}
+
 // paneIDPattern is the shape of a pane's or a tab's ID in a pane:// link.
 var paneIDPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)
 

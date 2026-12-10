@@ -96,6 +96,23 @@ func TestPaneCommandRunsTheScriptInAShell(t *testing.T) {
 	assert.Equal(t, "ran\n", string(out))
 }
 
+func TestPaneShellCommandChangesIntoTheFolderAlone(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, `cd -- '/work/example-repo'`, PaneShellCommand("/work/example-repo"))
+
+	// A folder whose name a shell would read otherwise: a quote, a space, and a $.
+	dir := filepath.Join(t.TempDir(), "-it's $HOME")
+	require.NoError(t, os.Mkdir(dir, 0o700))
+
+	out, _, err := execpath.Exec{}.Run(t.Context(), "/bin/sh", "-c", PaneShellCommand(dir)+" && pwd -P")
+	require.NoError(t, err)
+
+	want, err := filepath.EvalSymlinks(dir)
+	require.NoError(t, err)
+	assert.Equal(t, want+"\n", string(out))
+}
+
 func TestPaneOpenIsRefused(t *testing.T) {
 	t.Parallel()
 

@@ -803,7 +803,7 @@ func paneOverRunner(t *testing.T, answer func(ctx context.Context, words string)
 	}}
 
 	environ := append([]string{"SHELL=/bin/sh", "HOME=" + home}, env...)
-	p.paneAccess, _ = newPane(Options{Runner: p.run, Home: home}, paneSettingsFake{}, environ,
+	p.paneAccess, _ = newPane(Options{Runner: p.run, Home: home}, paneSettingsFake{}, nil, environ,
 		[]string{filepath.Join(home, "Applications")}, nil)
 
 	return p
@@ -1097,7 +1097,7 @@ func TestSettingsPaneIsTheLaunchsPaneAndWaitsOutItsStart(t *testing.T) {
 	t.Parallel()
 
 	p := newStartingPane(t)
-	access, settingsPane := newPane(Options{Runner: p.run, Home: p.home}, paneSettingsFake{},
+	access, settingsPane := newPane(Options{Runner: p.run, Home: p.home}, paneSettingsFake{}, nil,
 		[]string{"SHELL=/bin/sh", "HOME=" + p.home}, []string{filepath.Join(p.home, "Applications")}, nil)
 
 	got, err := settingsPane.Status(t.Context())

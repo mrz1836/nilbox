@@ -679,12 +679,15 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// from its environment as the terminals' are, and Settings → Pane reads that same Pane.
 	// The terminals, Pane among them, are looked for in the folders apps are installed in.
 	apps := terminal.AppDirs(opts.Home)
-	panes, paneSettings := newPane(opts, prefs, os.Environ(), apps, logger)
+	panes, paneSettings := newPane(opts, prefs, locations, os.Environ(), apps, logger)
 	registry := terminal.DefaultRegistry(terminalRunner(opts, search, os.Environ()), panes)
 	follow := followSessions(pool, prefs, opts, sessionsHeard{sink: opts.Events, fixes: fixesWake, followed: followed},
 		logger, runner, registry, agentRunners, rereads, backgroundTokens{engine: engine})
 	followed.watcher = follow.watcher
 	sessionNotes.ledger = follow.ledger
+	// Open in terminal finds a folder's pane in Pane again by the ref its newest launch
+	// recorded, as a launch does.
+	panes.refs = follow.ledger
 
 	// clones is the app's one set of clone locks: every job that changes a clone takes
 	// its clone's, so a worktree is never made or removed while a run is using it.
@@ -805,10 +808,11 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	fixFollower := fixes.NewFollower(fixPasses)
 	fixesWake.follower, passRecorder.fixes = fixFollower, fixPasses
 	// One terminal opens the runs in the user's terminal, and the terminal in a run's folder
-	// or a clone, for the runs and for Release alike.
+	// or a clone, for the runs and for Release alike: Open in terminal in Pane when that is
+	// the launch terminal and can take it, else in the runs terminal.
 	opener := launcher.NewCommandOpener(launch)
 	terminals := terminalRuns{
-		launch: opts.Paths.Launch, opener: opener, clock: opts.Clock, logger: logger, shell: shellEnv.Shell,
+		launch: opts.Paths.Launch, opener: opener, clock: opts.Clock, logger: logger, shell: shellEnv.Shell, host: panes,
 	}
 	worktreeTerm.opener = terminals
 	runs := newRuns(pool, opts, clones, terminals, runner, dispatcher, logger)
