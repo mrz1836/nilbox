@@ -212,6 +212,22 @@ export function Resume(req: $models.ResumeRequest): $CancellablePromise<$models.
 }
 
 /**
+ * ResumeMany resumes the sessions ids, as the window's Resume of the sessions that ended
+ * together asks, through Resume, one at a time and in order: each with the access and
+ * placement the single Resume button gives it, its holds, the trust rule, and the outside
+ * contributor's limit checked again. One held back for a confirmation is NeedsYou with the
+ * hold in words and is never confirmed here; one refused or failing is Failed, in its own
+ * words, as is an ID the ledger doesn't hold, and neither is tried again; and the rest go on
+ * either way. One at a time keeps them from racing for the terminal, as two starts of a quit
+ * Pane would, and each takes no longer than its terminal's own open allows. Only the last
+ * brings a terminal that hosts launches forward. Each ID is resumed once, at its first
+ * place, and once ctx ends none more is tried. It returns one outcome per ID, never nil.
+ */
+export function ResumeMany(ids: string[] | null): $CancellablePromise<$models.ResumeOutcome[] | null> {
+    return $Call.ByID(1672168524, ids);
+}
+
+/**
  * RunsTerminal returns the terminal followed runs open in now, as the settings and the
  * installed terminals are, for whatever words where a run goes: Settings' Runs in row and
  * Release's. When the launch terminal hosts launches and no other terminal is installed, it

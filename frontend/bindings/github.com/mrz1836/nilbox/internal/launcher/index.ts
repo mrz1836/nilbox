@@ -9,6 +9,7 @@ export {
 export {
     HoldReason,
     ResumeAccess,
+    ResumeState,
     Situation,
     Source,
     WorktreeAction
@@ -28,6 +29,7 @@ export type {
     RepoTarget,
     RepoTargetsRequest,
     Resolution,
+    ResumeOutcome,
     ResumeRequest,
     RunningSession,
     Setting,

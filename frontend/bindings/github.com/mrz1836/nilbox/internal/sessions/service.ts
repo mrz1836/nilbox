@@ -15,6 +15,31 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * DismissEndedTogether sets aside the sessions that ended together, on the user's click: from
+ * now on EndedTogether leaves out every session that ended at or before endedAt, the newest
+ * end of the burst the window showed, as Session.EndedAt gave it (RFC 3339, to the second).
+ * It is kept in memory alone, so after a restart a dismissed burst may show again until it is
+ * older than ReviveWindow, and a dismissal never goes back in time. It tells the window and
+ * the menu bar.
+ */
+export function DismissEndedTogether(endedAt: string): $CancellablePromise<void> {
+    return $Call.ByID(1991833705, endedAt);
+}
+
+/**
+ * EndedTogether returns the sessions that ended together, as a terminal quitting ends every
+ * session in it, for the window to resume in one click (the launcher's ResumeMany), the
+ * last to end first: those Store.ResumableEnded reads within ReviveWindow of now, and of
+ * them only the newest burst, two or more whose ends each lie within BurstGap of the next.
+ * A burst the user dismissed (DismissEndedTogether) is left out, and so is every session
+ * that ended in it or before, so only a new burst brings one back. It reads the ledger alone,
+ * and returns none while the app does not follow sessions.
+ */
+export function EndedTogether(): $CancellablePromise<$models.Session[] | null> {
+    return $Call.ByID(3728908895);
+}
+
+/**
  * Focus brings forward the terminal tab a session is in. For a running session whose
  * process is known, it reads the tty of that process first, which proves the session runs
  * in a terminal, whichever way the terminal then finds the tab, and hands the Focuser the
