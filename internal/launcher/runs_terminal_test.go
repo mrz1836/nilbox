@@ -27,9 +27,9 @@ func TestRunsTerminalUsesALaunchTerminalThatHostsNothingAsIs(t *testing.T) {
 	t.Parallel()
 
 	for _, launch := range terminal.All() {
-		for _, runs := range []terminal.ID{"", terminal.ITerm2, terminal.TerminalApp, "no-such-terminal"} {
+		for _, runs := range []*terminal.ID{nil, new(terminal.ITerm2), new(terminal.TerminalApp), new(terminal.ID("no-such-terminal"))} {
 			if !terminal.HostsLaunches(launch) {
-				assert.Equal(t, launch, RunsTerminal(launch, runs, choices(false, false)), "launch %q, runs %q", launch, runs)
+				assert.Equal(t, launch, RunsTerminal(launch, runs, choices(false, false)), "launch %q, runs %v", launch, runs)
 			}
 
 			assert.Equal(t, launch, runsTerminal(func(terminal.ID) bool { return false }, launch, runs, nil))
@@ -42,18 +42,18 @@ func TestRunsTerminalWithAHost(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		runs      terminal.ID
+		runs      *terminal.ID
 		installed []terminal.Choice
 		want      terminal.ID
 	}{
-		{"set, installed, and not the first", terminal.TerminalApp, choices(true, true), terminal.TerminalApp},
-		{"set, installed, and Terminal.app installed too", terminal.ITerm2, choices(true, true), terminal.ITerm2},
-		{"set but not installed", terminal.ITerm2, choices(false, true), terminal.TerminalApp},
-		{"empty: the first installed", "", choices(true, true), terminal.ITerm2},
-		{"empty: skips a terminal that isn't installed", "", choices(false, true), terminal.TerminalApp},
-		{"a host itself is ignored", terminal.Warp, choices(true, true), terminal.ITerm2},
-		{"an unknown terminal is ignored", "no-such-terminal", choices(true, true), terminal.ITerm2},
-		{"nothing installed: the launch terminal", "", nil, terminal.Warp},
+		{"set, installed, and not the first", new(terminal.TerminalApp), choices(true, true), terminal.TerminalApp},
+		{"set, installed, and Terminal.app installed too", new(terminal.ITerm2), choices(true, true), terminal.ITerm2},
+		{"set but not installed", new(terminal.ITerm2), choices(false, true), terminal.TerminalApp},
+		{"automatic: the first installed", nil, choices(true, true), terminal.ITerm2},
+		{"automatic: skips a terminal that isn't installed", nil, choices(false, true), terminal.TerminalApp},
+		{"a host itself is ignored", new(terminal.Warp), choices(true, true), terminal.ITerm2},
+		{"an unknown terminal is ignored", new(terminal.ID("no-such-terminal")), choices(true, true), terminal.ITerm2},
+		{"nothing installed: the launch terminal", nil, nil, terminal.Warp},
 	}
 
 	for _, tt := range tests {
@@ -71,7 +71,7 @@ func TestRunsTerminalWithTheRealHost(t *testing.T) {
 	for _, id := range terminal.All() {
 		if id != terminal.Pane {
 			assert.False(t, terminal.HostsLaunches(id), id)
-			assert.Equal(t, id, RunsTerminal(id, terminal.TerminalApp, choices(true, true)), id)
+			assert.Equal(t, id, RunsTerminal(id, new(terminal.TerminalApp), choices(true, true)), id)
 		}
 	}
 
@@ -81,12 +81,12 @@ func TestRunsTerminalWithTheRealHost(t *testing.T) {
 		return append(choices(iterm, warp), terminal.Choice{ID: terminal.Pane, Installed: true})
 	}
 
-	assert.Equal(t, terminal.ITerm2, RunsTerminal(terminal.Pane, "", withPane(true, true)), "the first installed other terminal")
-	assert.Equal(t, terminal.Warp, RunsTerminal(terminal.Pane, "", withPane(false, true)))
-	assert.Equal(t, terminal.TerminalApp, RunsTerminal(terminal.Pane, "", withPane(false, false)), "Terminal.app is always installed")
-	assert.Equal(t, terminal.TerminalApp, RunsTerminal(terminal.Pane, terminal.TerminalApp, withPane(true, true)), "a chosen one")
-	assert.Equal(t, terminal.ITerm2, RunsTerminal(terminal.Pane, terminal.Pane, withPane(true, true)), "Pane itself is ignored")
-	assert.Equal(t, terminal.ITerm2, RunsTerminal(terminal.Pane, terminal.Warp, withPane(true, false)), "not installed is ignored")
+	assert.Equal(t, terminal.ITerm2, RunsTerminal(terminal.Pane, nil, withPane(true, true)), "the first installed other terminal")
+	assert.Equal(t, terminal.Warp, RunsTerminal(terminal.Pane, nil, withPane(false, true)))
+	assert.Equal(t, terminal.TerminalApp, RunsTerminal(terminal.Pane, nil, withPane(false, false)), "Terminal.app is always installed")
+	assert.Equal(t, terminal.TerminalApp, RunsTerminal(terminal.Pane, new(terminal.TerminalApp), withPane(true, true)), "a chosen one")
+	assert.Equal(t, terminal.ITerm2, RunsTerminal(terminal.Pane, new(terminal.Pane), withPane(true, true)), "Pane itself is ignored")
+	assert.Equal(t, terminal.ITerm2, RunsTerminal(terminal.Pane, new(terminal.Warp), withPane(true, false)), "not installed is ignored")
 }
 
 // withHost registers fakes for iTerm2, Warp (the host, here), and Terminal.app, chooses Warp
@@ -125,7 +125,7 @@ func TestCommandOpenerKeepsRunsAwayFromAHost(t *testing.T) {
 	assert.False(t, opened, "iTerm2 can't open a folder; the caller writes a script")
 	assert.Empty(t, warp.opened)
 
-	require.NoError(t, testutil.ErrOf(h.settings.SetRunsTerminal(t.Context(), terminal.TerminalApp)))
+	require.NoError(t, testutil.ErrOf(h.settings.SetRunsTerminal(t.Context(), new(terminal.TerminalApp))))
 
 	id, err = opener.Open(t.Context(), path)
 	require.NoError(t, err)
@@ -157,7 +157,7 @@ func TestCommandOpenerChangesNothingForATerminalThatHostsNothing(t *testing.T) {
 	iterm, warp := withFocusers(t, h, terminal.Warp)
 	tab := terminal.Tab{TTY: "/dev/ttys004", PID: 4100}
 
-	require.NoError(t, testutil.ErrOf(h.settings.SetRunsTerminal(t.Context(), terminal.TerminalApp)))
+	require.NoError(t, testutil.ErrOf(h.settings.SetRunsTerminal(t.Context(), new(terminal.TerminalApp))))
 	require.NoError(t, NewCommandOpener(h.service()).Focus(t.Context(), "", tab))
 	assert.Equal(t, []terminal.Tab{tab}, warp.tabs, "the launch terminal, whatever the runs setting says")
 	assert.Empty(t, iterm.tabs)
@@ -195,7 +195,7 @@ func TestCommandOpenerOpensAFolderInAWarpChosenToRunIn(t *testing.T) {
 	apps := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(apps, "Warp.app"), 0o750))
 	require.NoError(t, testutil.ErrOf(h.settings.SetTerminal(t.Context(), terminal.ITerm2)))
-	require.NoError(t, testutil.ErrOf(h.settings.SetRunsTerminal(t.Context(), terminal.Warp)))
+	require.NoError(t, testutil.ErrOf(h.settings.SetRunsTerminal(t.Context(), new(terminal.Warp))))
 
 	opener := NewCommandOpener(h.service(), apps)
 	opener.hosts = func(id terminal.ID) bool { return id == terminal.ITerm2 }
@@ -214,7 +214,7 @@ func TestCommandOpenerFallsBackWhenTheRunsTerminalIsNotInstalled(t *testing.T) {
 	opener, iterm, warp := withHost(t, h)
 	opener.appDirs = []string{t.TempDir()} // no app installed but Terminal.app, which comes with the system
 
-	require.NoError(t, testutil.ErrOf(h.settings.SetRunsTerminal(t.Context(), terminal.ITerm2)))
+	require.NoError(t, testutil.ErrOf(h.settings.SetRunsTerminal(t.Context(), new(terminal.ITerm2))))
 
 	id, err := opener.Open(t.Context(), writeRun(t, h))
 	require.NoError(t, err)

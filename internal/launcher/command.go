@@ -40,7 +40,7 @@ func NewCommandOpener(s *Service, appDirs ...string) *CommandOpener {
 }
 
 // RunsTerminal returns the terminal followed runs open in, given the launch terminal, the
-// runs terminal setting (runs, "" for automatic), and the terminals installed:
+// runs terminal setting (runs, nil for automatic), and the terminals installed:
 //  1. a launch terminal that doesn't host launches, itself, so nothing changes for iTerm2,
 //     Warp, or Terminal.app;
 //  2. otherwise runs, when it is set and installed;
@@ -50,20 +50,20 @@ func NewCommandOpener(s *Service, appDirs ...string) *CommandOpener {
 //     a host; CommandOpener.RunsTerminal refuses it.
 //
 // A runs that hosts launches itself is ignored, as the setter refuses it.
-func RunsTerminal(launch, runs terminal.ID, installed []terminal.Choice) terminal.ID {
+func RunsTerminal(launch terminal.ID, runs *terminal.ID, installed []terminal.Choice) terminal.ID {
 	return runsTerminal(terminal.HostsLaunches, launch, runs, installed)
 }
 
 // runsTerminal is RunsTerminal, with hosts saying which terminals host launches.
-func runsTerminal(hosts func(terminal.ID) bool, launch, runs terminal.ID, installed []terminal.Choice) terminal.ID {
+func runsTerminal(hosts func(terminal.ID) bool, launch terminal.ID, runs *terminal.ID, installed []terminal.Choice) terminal.ID {
 	if !hosts(launch) {
 		return launch
 	}
 
-	if runs != terminal.Automatic && !hosts(runs) && slices.ContainsFunc(installed, func(c terminal.Choice) bool {
-		return c.ID == runs && c.Installed
+	if runs != nil && !hosts(*runs) && slices.ContainsFunc(installed, func(c terminal.Choice) bool {
+		return c.ID == *runs && c.Installed
 	}) {
-		return runs
+		return *runs
 	}
 
 	for _, c := range installed {

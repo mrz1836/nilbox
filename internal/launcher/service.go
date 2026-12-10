@@ -62,8 +62,8 @@ type LaunchSettings struct {
 	Terminal terminal.ID
 
 	// RunsTerminal is the terminal followed runs open in when Terminal hosts launches
-	// itself, or "" for the first other terminal installed (see RunsTerminal).
-	RunsTerminal terminal.ID
+	// itself, or nil for automatic, the first other terminal installed (see RunsTerminal).
+	RunsTerminal *terminal.ID
 
 	// CloneRoot is the directory whose children are the user's local clones, as entered,
 	// e.g. "~/projects". New clones go in it.

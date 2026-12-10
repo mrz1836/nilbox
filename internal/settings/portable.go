@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -49,7 +50,7 @@ type Portable struct {
 	DefaultAgent        *agent.ID            `json:"defaultAgent,omitempty"`
 	DefaultProfiles     map[agent.ID]string  `json:"defaultProfiles,omitempty"`
 	Terminal            *terminal.ID         `json:"terminal,omitempty"`
-	RunsTerminal        *terminal.ID         `json:"runsTerminal,omitempty"`
+	RunsTerminal        *string              `json:"runsTerminal,omitempty"` // its ID, or "" for automatic
 	WorktreeDefault     *bool                `json:"worktreeDefault,omitempty"`
 	FollowSessions      *bool                `json:"followSessions,omitempty"`
 	PaneAddsClones      *bool                `json:"paneAddsClones,omitempty"`
@@ -207,7 +208,7 @@ func portableOf(set Settings) Portable {
 
 	return Portable{
 		DefaultAgent: &set.DefaultAgent, DefaultProfiles: maps.Clone(set.DefaultProfiles), Terminal: &set.Terminal,
-		RunsTerminal:    &set.RunsTerminal,
+		RunsTerminal:    portableRunsTerminal(set.RunsTerminal),
 		WorktreeDefault: &set.WorktreeDefault, FollowSessions: &set.FollowSessions, PaneAddsClones: &set.PaneAddsClones, PaneShowsItem: &set.PaneShowsItem, CodexEffort: &set.CodexEffort,
 		CodexFast: &set.CodexFast, ClaudeAPIKey: &set.ClaudeAPIKey, CodexAPIKey: &set.CodexAPIKey,
 		WorktreeAutoCleanup: &set.WorktreeAutoCleanup, ReviewCleanup: &set.WorktreeReviewCleanup, Branches: &set.Branches,
@@ -458,11 +459,11 @@ func (s *Service) portableFields() []portableField {
 		pointerField("Terminal", tellsNothing, func(p Portable) *terminal.ID { return p.Terminal },
 			func(_ context.Context, id terminal.ID) (map[string]string, error) { return checkTerminal(id) },
 			func(id terminal.ID) string { return string(id) }),
-		pointerField("Runs open in", tellsNothing, func(p Portable) *terminal.ID { return p.RunsTerminal },
-			func(_ context.Context, id terminal.ID) (map[string]string, error) {
-				return checkRunsTerminal(id, terminal.HostsLaunches)
+		pointerField("Runs open in", tellsNothing, func(p Portable) *string { return p.RunsTerminal },
+			func(_ context.Context, id string) (map[string]string, error) {
+				return checkRunsTerminal(runsTerminalOf(id))
 			},
-			func(id terminal.ID) string { return string(id) }),
+			func(id string) string { return cmp.Or(id, "automatic") }),
 		boolField("Start in a worktree", tellsNothing, KeyWorktreeDefault, func(p Portable) *bool { return p.WorktreeDefault }),
 		boolField("Follow agent sessions", tellsSessions, KeyFollowSessions, func(p Portable) *bool { return p.FollowSessions }),
 		boolField("Add clones to Pane", tellsNothing, KeyPaneAddsClones, func(p Portable) *bool { return p.PaneAddsClones }),
@@ -736,6 +737,26 @@ func boolField(label string, tells announcement, key string, get func(Portable) 
 
 		return "off"
 	})
+}
+
+// portableRunsTerminal is the runs terminal as a backup writes it: its ID, or "" for
+// automatic (nil).
+func portableRunsTerminal(id *terminal.ID) *string {
+	if id == nil {
+		return new("")
+	}
+
+	return new(string(*id))
+}
+
+// runsTerminalOf reads a backup's runs terminal: "" is automatic (nil), as every backup has
+// written it, and anything else a terminal's ID, checked as the setter checks it.
+func runsTerminalOf(raw string) *terminal.ID {
+	if raw == "" {
+		return nil
+	}
+
+	return new(terminal.ID(raw))
 }
 
 // agentName is the agent's name, or its ID when this build doesn't know it.

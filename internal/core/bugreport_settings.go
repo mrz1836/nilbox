@@ -10,6 +10,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/appinfo"
 	"github.com/mrz1836/nilbox/internal/describeit"
 	"github.com/mrz1836/nilbox/internal/launchdefaults"
+	"github.com/mrz1836/nilbox/internal/launcher/terminal"
 	"github.com/mrz1836/nilbox/internal/profiles"
 	"github.com/mrz1836/nilbox/internal/prompts"
 	"github.com/mrz1836/nilbox/internal/settings"
@@ -181,7 +182,7 @@ func repositoriesLine(s settings.Settings, launchDefaults string) string {
 }
 
 func launchingLine(s settings.Settings) string {
-	return pageLine("Launching", "terminal "+string(s.Terminal), "runs open in "+runsTerminalWords(string(s.RunsTerminal)),
+	return pageLine("Launching", "terminal "+string(s.Terminal), "runs open in "+runsTerminalWords(s.RunsTerminal),
 		"default agent "+string(s.DefaultAgent),
 		"profiles "+profileWords(s.DefaultProfiles), "start in a worktree "+onOff(s.WorktreeDefault),
 		"follow sessions "+onOff(s.FollowSessions),
@@ -346,12 +347,12 @@ func describeAgentLine(c describeit.AgentChoice) string {
 }
 
 // runsTerminalWords words the terminal followed runs open in, "automatic" when none is set.
-func runsTerminalWords(id string) string {
-	if id == "" {
+func runsTerminalWords(id *terminal.ID) string {
+	if id == nil {
 		return "automatic"
 	}
 
-	return id
+	return string(*id)
 }
 
 // onOff words a switch.

@@ -99,8 +99,10 @@ which Warp keeps about 60 seconds, still has a link, and opening it only brings 
 A followed run goes to the **runs terminal**, `launcher.RunsTerminal(launch, runs, installed)`:
 the launch terminal itself, unless it `terminal.HostsLaunches` (false for every terminal until
 Pane), so iTerm2, Warp, and Terminal.app users see no change. For a host it is the setting
-`launch.runsTerminal` (`Settings.RunsTerminal`, `""` for automatic; the setter refuses a host
-and an unknown ID, and a stored one reads as `""`) when installed, else the first installed
+`launch.runsTerminal` (`Settings.RunsTerminal`, a `*terminal.ID` that is nil for automatic, so
+`terminal.ID` stays the closed set of terminals and the window's type `null`; the setter refuses a
+host and an unknown ID, and a stored one reads as nil; it is stored, and backed up, as `""` for
+automatic) when installed, else the first installed
 terminal in `All()` order that hosts nothing (Terminal.app always), else the launch terminal.
 `NewCommandOpener(s, appDirs...)` gets the folders apps install in, which `Registry.Installed`
 reads, only for a host.

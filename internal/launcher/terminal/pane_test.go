@@ -41,7 +41,7 @@ func TestPaneIDsAndOrder(t *testing.T) {
 	assert.Equal(t, "Pane", Name(Pane))
 	assert.True(t, HostsLaunches(Pane))
 
-	for _, id := range []ID{ITerm2, Warp, TerminalApp, Automatic, "kitty"} {
+	for _, id := range []ID{ITerm2, Warp, TerminalApp, "", "kitty"} {
 		assert.False(t, HostsLaunches(id), id)
 	}
 

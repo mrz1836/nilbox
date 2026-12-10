@@ -242,15 +242,20 @@ func TestTerminalPrefPersists(t *testing.T) {
 func TestRunsTerminalPrefPersists(t *testing.T) {
 	t.Parallel()
 
-	for _, id := range []terminal.ID{"", TerminalApp, TerminalWarp, TerminalITerm2} {
-		t.Run("id "+string(id), func(t *testing.T) {
+	for name, id := range map[string]*terminal.ID{
+		"automatic": nil, "terminal": new(TerminalApp), "warp": new(TerminalWarp), "iterm2": new(TerminalITerm2),
+	} {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			path := filepath.Join(t.TempDir(), "app.db")
 			home := t.TempDir()
 
 			db := testutil.DBAt(t, path)
-			set, err := serviceOver(t, db, home).SetRunsTerminal(t.Context(), id)
+			svc := serviceOver(t, db, home)
+			require.NoError(t, testutil.ErrOf(svc.SetRunsTerminal(t.Context(), new(TerminalITerm2))))
+
+			set, err := svc.SetRunsTerminal(t.Context(), id)
 			require.NoError(t, err)
 			assert.Equal(t, id, set.RunsTerminal)
 			require.NoError(t, db.Close())
@@ -269,36 +274,36 @@ func TestRunsTerminalIsAutomaticByDefaultAndWhenStoredInvalid(t *testing.T) {
 
 	got, err := svc.Get(t.Context())
 	require.NoError(t, err)
-	assert.Empty(t, got.RunsTerminal)
+	assert.Nil(t, got.RunsTerminal)
 
-	_, err = db.ExecContext(t.Context(),
-		"INSERT INTO prefs (key, value, updated_at) VALUES (?, 'no-such-terminal', CURRENT_TIMESTAMP)", KeyRunsTerminal)
-	require.NoError(t, err)
+	for _, stored := range []string{"no-such-terminal", ""} {
+		_, err = db.ExecContext(t.Context(),
+			"INSERT OR REPLACE INTO prefs (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)", KeyRunsTerminal, stored)
+		require.NoError(t, err)
 
-	got, err = svc.Get(t.Context())
-	require.NoError(t, err)
-	assert.Empty(t, got.RunsTerminal, "an invalid stored value reads as automatic")
+		got, err = svc.Get(t.Context())
+		require.NoError(t, err)
+		assert.Nil(t, got.RunsTerminal, "%q stored reads as automatic", stored)
+	}
 }
 
 func TestSetRunsTerminalRefusesAHostAndAnUnknownTerminal(t *testing.T) {
 	t.Parallel()
 
-	_, err := checkRunsTerminal("no-such-terminal", terminal.HostsLaunches)
+	_, err := checkRunsTerminal(new(terminal.ID("no-such-terminal")))
 	require.ErrorIs(t, err, ErrInvalidTerminal)
-	assert.Contains(t, err.Error(), `"no-such-terminal": choose one of "iterm2", "warp", "terminal"`)
+	assert.Contains(t, err.Error(), `"no-such-terminal": choose one of "iterm2", "warp", "terminal", or none for automatic`,
+		"the message lists the valid IDs, which leave out Pane")
 
-	host := func(id terminal.ID) bool { return id == TerminalWarp }
+	_, err = checkRunsTerminal(new(terminal.ID("")))
+	require.ErrorIs(t, err, ErrInvalidTerminal, "automatic is none, never an empty ID")
 
-	_, err = checkRunsTerminal(TerminalWarp, host)
-	require.ErrorIs(t, err, ErrInvalidTerminal)
-	assert.Contains(t, err.Error(), `"warp": choose one of "iterm2", "terminal"`, "the message lists the valid IDs")
-
-	writes, err := checkRunsTerminal("", host)
+	writes, err := checkRunsTerminal(nil)
 	require.NoError(t, err)
-	assert.Equal(t, map[string]string{KeyRunsTerminal: ""}, writes)
+	assert.Equal(t, map[string]string{KeyRunsTerminal: ""}, writes, "automatic is stored as no terminal")
 
 	svc, _, _ := newTestService(t)
-	require.ErrorIs(t, testutil.ErrOf(svc.SetRunsTerminal(t.Context(), "ITERM2")), ErrInvalidTerminal)
+	require.ErrorIs(t, testutil.ErrOf(svc.SetRunsTerminal(t.Context(), new(terminal.ID("ITERM2")))), ErrInvalidTerminal)
 }
 
 func TestPaneIsALaunchTerminalAndNeverARunsTerminal(t *testing.T) {
@@ -310,7 +315,7 @@ func TestPaneIsALaunchTerminalAndNeverARunsTerminal(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, TerminalPane, set.Terminal)
 
-	_, err = svc.SetRunsTerminal(t.Context(), TerminalPane)
+	_, err = svc.SetRunsTerminal(t.Context(), new(TerminalPane))
 	require.ErrorIs(t, err, ErrInvalidTerminal)
 	assert.Contains(t, err.Error(), `"pane": choose one of "iterm2", "warp", "terminal"`, "the message lists the valid IDs")
 
@@ -320,7 +325,7 @@ func TestPaneIsALaunchTerminalAndNeverARunsTerminal(t *testing.T) {
 
 	got, err := svc.Get(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, terminal.Automatic, got.RunsTerminal, "a stored pane reads as automatic")
+	assert.Nil(t, got.RunsTerminal, "a stored pane reads as automatic")
 	assert.Equal(t, TerminalPane, got.Terminal)
 }
 
@@ -653,38 +658,36 @@ func TestAFailedSetRunsTerminalStoresNothing(t *testing.T) {
 	svc, db, _ := newTestService(t)
 	ctx := t.Context()
 
-	require.NoError(t, testutil.ErrOf(svc.SetRunsTerminal(ctx, TerminalITerm2)))
+	require.NoError(t, testutil.ErrOf(svc.SetRunsTerminal(ctx, new(TerminalITerm2))))
 
-	got, err := svc.SetRunsTerminal(ctx, "no-such-terminal")
+	got, err := svc.SetRunsTerminal(ctx, new(terminal.ID("no-such-terminal")))
 	require.ErrorIs(t, err, ErrInvalidTerminal)
 	assert.Equal(t, Settings{}, got)
 
 	stored, err := svc.Get(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, TerminalITerm2, stored.RunsTerminal, "the refused value changed nothing")
+	assert.Equal(t, new(TerminalITerm2), stored.RunsTerminal, "the refused value changed nothing")
 
 	_, err = db.ExecContext(ctx, refusePrefs)
 	require.NoError(t, err)
 
-	got, err = svc.SetRunsTerminal(ctx, TerminalApp)
+	got, err = svc.SetRunsTerminal(ctx, nil)
 	require.ErrorContains(t, err, "launch.runsTerminal")
 	assert.Equal(t, Settings{}, got)
 
 	stored, err = svc.Get(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, TerminalITerm2, stored.RunsTerminal, "a write that fails stored nothing")
+	assert.Equal(t, new(TerminalITerm2), stored.RunsTerminal, "a write that fails stored nothing")
 }
 
 func TestStoredRunsTerminalRejectsAHostAnUnknownAndAnEmptyValue(t *testing.T) {
 	t.Parallel()
 
-	host := func(id terminal.ID) bool { return id == TerminalWarp }
-
-	assert.Equal(t, TerminalITerm2, storedRunsTerminal("iterm2", host))
-	assert.Equal(t, terminal.Automatic, storedRunsTerminal("warp", host), "a host reads as automatic")
-	assert.Equal(t, terminal.Automatic, storedRunsTerminal("no-such-terminal", host))
-	assert.Equal(t, terminal.Automatic, storedRunsTerminal("", host))
-	assert.Equal(t, TerminalWarp, storedRunsTerminal("warp", terminal.HostsLaunches), "Warp hosts nothing")
+	assert.Equal(t, new(TerminalITerm2), storedRunsTerminal("iterm2"))
+	assert.Equal(t, new(TerminalWarp), storedRunsTerminal("warp"))
+	assert.Nil(t, storedRunsTerminal("pane"), "Pane hosts launches, so it reads as automatic")
+	assert.Nil(t, storedRunsTerminal("no-such-terminal"))
+	assert.Nil(t, storedRunsTerminal(""))
 }
 
 func TestASetterThatCannotWriteStoresNothing(t *testing.T) {

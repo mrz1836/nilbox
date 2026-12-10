@@ -73,7 +73,7 @@ const (
 	KeyTerminal = "launch.terminal"
 
 	// KeyRunsTerminal is the terminal followed runs open in when the launch terminal hosts
-	// launches itself: "" for the first other terminal installed.
+	// launches itself: its ID, or "" for automatic, the first other terminal installed.
 	KeyRunsTerminal = "launch.runsTerminal"
 
 	// KeyFollowSessions is whether the app follows the agent sessions it launches.
@@ -180,9 +180,9 @@ type Settings struct {
 	Terminal terminal.ID `json:"terminal"`
 
 	// RunsTerminal is the terminal followed runs open in when the launch terminal hosts
-	// launches itself, or "" for the first other terminal installed. It is never one that
-	// hosts launches.
-	RunsTerminal terminal.ID `json:"runsTerminal"`
+	// launches itself, or nil for automatic: the first other terminal installed. It is never
+	// one that hosts launches.
+	RunsTerminal *terminal.ID `json:"runsTerminal"`
 
 	// FollowSessions follows each agent session a launch starts from its item: what it
 	// is doing, and what it last said. Sessions are recorded either way.
@@ -515,10 +515,10 @@ func checkTerminal(id terminal.ID) (map[string]string, error) {
 }
 
 // SetRunsTerminal stores the terminal followed runs open in when the launch terminal hosts
-// launches itself, "" for automatic or a terminal that doesn't host launches, and returns
+// launches itself, a terminal that doesn't host launches or nil for automatic, and returns
 // the settings with it.
-func (s *Service) SetRunsTerminal(ctx context.Context, id terminal.ID) (Settings, error) {
-	values, err := checkRunsTerminal(id, terminal.HostsLaunches)
+func (s *Service) SetRunsTerminal(ctx context.Context, id *terminal.ID) (Settings, error) {
+	values, err := checkRunsTerminal(id)
 	if err != nil {
 		return Settings{}, err
 	}
@@ -526,14 +526,19 @@ func (s *Service) SetRunsTerminal(ctx context.Context, id terminal.ID) (Settings
 	return s.save(ctx, setMany(values, ""))
 }
 
-// checkRunsTerminal refuses a terminal that is not "", or one of the choices that hosts no
-// launches (hosts says which do), and returns its write.
-func checkRunsTerminal(id terminal.ID, hosts func(terminal.ID) bool) (map[string]string, error) {
-	if id != terminal.Automatic && (!terminal.Valid(id) || hosts(id)) {
-		return nil, fmt.Errorf("%w %q: choose one of %s", ErrInvalidTerminal, id, quotedRunsTerminals(hosts))
+// checkRunsTerminal refuses a runs terminal that is neither nil (automatic) nor one of the
+// choices that hosts no launches, and returns its write: the ID, or "" for automatic.
+func checkRunsTerminal(id *terminal.ID) (map[string]string, error) {
+	if id == nil {
+		return map[string]string{KeyRunsTerminal: ""}, nil
 	}
 
-	return map[string]string{KeyRunsTerminal: string(id)}, nil
+	if !terminal.Valid(*id) || terminal.HostsLaunches(*id) {
+		return nil, fmt.Errorf("%w %q: choose one of %s, or none for automatic", ErrInvalidTerminal, *id,
+			quotedRunsTerminals())
+	}
+
+	return map[string]string{KeyRunsTerminal: string(*id)}, nil
 }
 
 // FollowSessions returns whether the app follows the agent sessions it launches: the
@@ -989,7 +994,7 @@ func fromStored(stored map[string]string) Settings {
 		out.Terminal = v
 	}
 
-	out.RunsTerminal = storedRunsTerminal(stored[KeyRunsTerminal], terminal.HostsLaunches)
+	out.RunsTerminal = storedRunsTerminal(stored[KeyRunsTerminal])
 
 	if v, ok := decodeWindowSize(stored[KeyWindowSize]); ok {
 		out.WindowSize = v
@@ -1011,23 +1016,23 @@ func quotedTerminals() string {
 	return strings.Join(quoted, ", ")
 }
 
-// storedRunsTerminal reads the stored runs terminal: terminal.Automatic when it is unset,
-// unknown, or a terminal that hosts launches (hosts says which do).
-func storedRunsTerminal(raw string, hosts func(terminal.ID) bool) terminal.ID {
-	if v := terminal.ID(raw); terminal.Valid(v) && !hosts(v) {
-		return v
+// storedRunsTerminal reads the stored runs terminal: nil, automatic, when it is unset,
+// unknown, or a terminal that hosts launches.
+func storedRunsTerminal(raw string) *terminal.ID {
+	if v := terminal.ID(raw); terminal.Valid(v) && !terminal.HostsLaunches(v) {
+		return &v
 	}
 
-	return terminal.Automatic
+	return nil
 }
 
 // quotedRunsTerminals lists the terminals that can be the runs terminal, each quoted, for
 // an error.
-func quotedRunsTerminals(hosts func(terminal.ID) bool) string {
+func quotedRunsTerminals() string {
 	var quoted []string
 
 	for _, id := range terminal.All() {
-		if !hosts(id) {
+		if !terminal.HostsLaunches(id) {
 			quoted = append(quoted, strconv.Quote(string(id)))
 		}
 	}

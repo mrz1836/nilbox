@@ -750,10 +750,10 @@ export function SetRunsIn(place: integrationprefs$0.RunsIn): $CancellablePromise
 
 /**
  * SetRunsTerminal stores the terminal followed runs open in when the launch terminal hosts
- * launches itself, "" for automatic or a terminal that doesn't host launches, and returns
+ * launches itself, a terminal that doesn't host launches or nil for automatic, and returns
  * the settings with it.
  */
-export function SetRunsTerminal(id: terminal$0.ID): $CancellablePromise<$models.Settings> {
+export function SetRunsTerminal(id: terminal$0.ID | null): $CancellablePromise<$models.Settings> {
     return $Call.ByID(3360200947, id);
 }
 

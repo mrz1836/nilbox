@@ -124,6 +124,19 @@ func changeSetting(v reflect.Value) bool {
 
 		fresh.SetMapIndex(reflect.Zero(v.Type().Key()), reflect.Zero(v.Type().Elem()))
 		v.Set(fresh)
+	case kind == reflect.Pointer:
+		// A nil one (unset) gets a value; a set one a copy of its value, changed, so the
+		// baseline it was copied from keeps its own.
+		fresh := reflect.New(v.Type().Elem())
+		if !v.IsNil() {
+			fresh.Elem().Set(v.Elem())
+
+			if !changeSetting(fresh.Elem()) {
+				return false
+			}
+		}
+
+		v.Set(fresh)
 	default:
 		return false
 	}

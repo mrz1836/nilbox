@@ -40,12 +40,6 @@ const (
 	// Pane opens each launch as a tab of a pane of its own, through its command-line tool.
 	// It hosts launches (HostsLaunches), so it comes last in All and only the user chooses it.
 	Pane ID = "pane"
-
-	// Automatic is no terminal in particular: the runs terminal setting's empty value, which
-	// picks the first other terminal installed. It is not a terminal, so All leaves it out
-	// and Valid refuses it. Because it is declared, the window's TypeScript type of
-	// Settings.terminal widens to include "".
-	Automatic ID = ""
 )
 
 // All returns every terminal ID, in the order a choice prefers them: iTerm2, then Warp,
@@ -80,8 +74,6 @@ func Name(id ID) string {
 		return appTerminal
 	case Pane:
 		return appPane
-	case Automatic:
-		return ""
 	default:
 		return ""
 	}

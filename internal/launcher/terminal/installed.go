@@ -66,8 +66,6 @@ func installed(id ID, dirs []string) bool {
 		bundle = warpBundle
 	case Pane:
 		bundle = paneBundle
-	case Automatic:
-		return false
 	default:
 		return false
 	}

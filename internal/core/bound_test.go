@@ -316,7 +316,7 @@ func boundCalls(t *testing.T) map[string]boundCall {
 			return c.Settings.SetTerminal(ctx, settings.TerminalApp)
 		},
 		"settings.Service.SetRunsTerminal": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
-			return c.Settings.SetRunsTerminal(ctx, settings.TerminalApp)
+			return c.Settings.SetRunsTerminal(ctx, new(settings.TerminalApp))
 		},
 		"settings.Service.SetDefaultProfile": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Settings.SetDefaultProfile(ctx, agent.Claude, settings.DefaultProfile)
