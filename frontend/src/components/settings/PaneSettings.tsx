@@ -1,22 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 
 import { brand } from '../../generated/brand'
 import { attempt } from '../../lib/call'
 import { counted } from '../../lib/format'
 import { terminals } from '../../lib/terminals'
 import { useQuery } from '../../lib/useQuery'
-import {
-  paneStatus,
-  setPaneAddsClones,
-  setPaneShowsItem,
-  setRunsTerminal,
-  turnOffPaneAnalytics,
-  turnOffPaneAttribution,
-  type PaneStatus,
-  type Settings,
-} from '../../platform'
+import { setPaneAddsClones, setPaneShowsItem, setRunsTerminal, type Settings } from '../../platform'
+import { paneStatus, turnOffPaneAnalytics, turnOffPaneAttribution, type PaneStatus } from '../../platform/pane'
 import { ErrorText, fieldClass, smallButtonClass } from '../controls'
-import { ChoiceRow, Note, rowDescribedBy, SettingRow, SwitchRow } from './rows'
+import { ChoiceRow, joinIds, Note, rowDescribedBy, SettingRow, SwitchRow } from './rows'
 
 // paneMinVersion is the oldest Pane a launch opens in (pane.MinVersion in Go).
 const paneMinVersion = '2.4.221'
@@ -40,21 +32,30 @@ interface Line {
   warning: boolean
 }
 
-// installLine says what is installed: no Pane, one too old for a launch, or the version and
-// whether it runs, and whether its own settings could be read yet.
+// installLine says what is installed: no Pane, one too old for a launch, one that runs
+// without answering, or the version and whether it runs, and whether its own settings could
+// be read yet.
 function installLine(s: PaneStatus): Line {
   if (!s.installed) {
-    return { text: 'Pane isn’t installed. Install it, or choose another terminal above.', warning: true }
-  }
-
-  if (s.tooOld) {
     return {
-      text: `Pane ${s.version} is older than ${paneMinVersion}, the oldest that keeps its analytics off when asked. Update Pane, then launch again.`,
+      text: 'Pane isn’t installed. Install it from runpane.com, or choose another terminal above.',
       warning: true,
     }
   }
 
-  const opened = s.known ? '' : ' It hasn’t been opened yet, so its own settings show here once it has.'
+  if (s.tooOld) {
+    return {
+      text: `Pane ${s.version} is older than ${paneMinVersion}, the oldest that keeps its analytics off when asked. Update Pane.`,
+      warning: true,
+    }
+  }
+
+  if (s.notAnswering) {
+    return { text: 'Pane is running but isn’t answering. Quit and reopen it.', warning: true }
+  }
+
+  const opened =
+    s.known || s.configError !== '' ? '' : ' It hasn’t been opened yet, so its own settings show here once it has.'
 
   return {
     text: `Pane ${s.version} is ${s.running ? 'running' : 'installed, and not running'}.${opened}`,
@@ -62,49 +63,87 @@ function installLine(s: PaneStatus): Line {
   }
 }
 
-// shellLine says the login shell Pane types into isn't one a launch works in, or '' when it
-// is.
-function shellLine(s: PaneStatus): string {
-  if (s.shellSupported) {
-    return ''
+// warnings are the lines that say what keeps a launch from opening in Pane as it is: a login
+// shell a launch doesn't work in, Pane's settings file that can't be read, and Pane set to
+// write into repositories' AGENTS.md files.
+function warnings(s: PaneStatus): string[] {
+  const out: string[] = []
+
+  if (!s.shellSupported) {
+    const name = s.shell.slice(s.shell.lastIndexOf('/') + 1)
+
+    out.push(
+      s.shell === ''
+        ? `No login shell could be found for Pane, and ${brand.name}’s launches need ${shells} there. Choose another terminal above.`
+        : `Pane runs your login shell, ${name}, and ${brand.name}’s launches need ${shells} there. Choose another terminal above.`,
+    )
   }
 
-  if (s.shell === '') {
-    return `No login shell could be found for Pane, and ${brand.name}’s launches need ${shells} there. Choose another terminal above.`
+  if (s.installed && s.configError !== '') {
+    out.push(s.configError)
   }
 
-  const name = s.shell.slice(s.shell.lastIndexOf('/') + 1)
+  if (s.installed && s.known && s.repoAgentsMd) {
+    out.push(
+      'Pane is set to write its instructions into your repositories’ AGENTS.md files, which an agent could commit into a pull request. Turn off “Publish Pane instructions to AGENTS.md” in Pane’s settings, or choose another terminal above.',
+    )
+  }
 
-  return `Pane runs your login shell, ${name}, and ${brand.name}’s launches need ${shells} there. Choose another terminal above.`
+  return out
 }
 
 interface PaneSwitchRowProps {
   label: string
-  // id is the row's own, which its error's id starts with.
+  // id is the row's own, which its description's and error's ids start with.
   id: string
   description: string
-  // on is the switch as Pane's config has it, or undefined until it is read.
+  // on is the switch as Pane's config has it, or undefined while that isn't known.
   on: boolean | undefined
+  // offers is whether Turn off is offered while the switch is on.
+  offers: boolean
   busy: boolean
   error: string
+  // focused moves the focus to the switch's state: it was just turned off, and Turn off,
+  // which had the focus, is gone.
+  focused: boolean
   onTurnOff: () => void
 }
 
-// PaneSwitchRow is one of Pane's own switches: On or Off as Pane's config says, with Turn off
-// while it is on, and why a turn-off was refused under it.
-function PaneSwitchRow({ label, id, description, on, busy, error, onTurnOff }: PaneSwitchRowProps) {
+// PaneSwitchRow is one of Pane's own switches: On or Off as Pane's config says, in a live
+// region named for the switch that announces a change, with Turn off while it is on and
+// offered, and why a turn-off was refused under it. Both the state and Turn off are
+// described by the row's help.
+function PaneSwitchRow({ label, id, description, on, offers, busy, error, focused, onTurnOff }: PaneSwitchRowProps) {
+  const descriptionId = `${id}-help`
   const errorId = `${id}-error`
+  const state = useRef<HTMLSpanElement>(null)
+
+  useEffect(() => {
+    if (focused) {
+      state.current?.focus()
+    }
+  }, [focused])
 
   return (
-    <ChoiceRow label={label} description={description} error={error} errorId={errorId}>
+    <ChoiceRow label={label} description={description} descriptionId={descriptionId} error={error} errorId={errorId}>
       <div className="flex shrink-0 items-center gap-2">
-        {on !== undefined && <span className="text-sm text-muted">{on ? 'On' : 'Off'}</span>}
-        {on === true && (
+        <span
+          ref={state}
+          role="status"
+          aria-live="polite"
+          aria-label={label}
+          aria-describedby={descriptionId}
+          tabIndex={-1}
+          className="text-sm text-muted outline-none"
+        >
+          {on === undefined ? '' : on ? 'On' : 'Off'}
+        </span>
+        {on === true && offers && (
           <button
             type="button"
             disabled={busy}
             aria-label={`Turn off ${label}`}
-            aria-describedby={error === '' ? undefined : errorId}
+            aria-describedby={joinIds(descriptionId, error !== '' && errorId)}
             onClick={onTurnOff}
             className={smallButtonClass}
           >
@@ -126,24 +165,44 @@ interface PaneSettingsProps {
 }
 
 // PaneSettings is Settings → Launching's block for Pane, shown while Pane is the terminal:
-// what is installed and the login shell Pane types into, then where followed runs open,
-// whether a launch adds a clone Pane lacks and opens the item's page beside the agent, Pane's
-// own analytics and commit attribution, each turned off here while Pane is quit, and what Pane
-// does that the user should know: Notify, pausing panes, and what the app tells Pane. Pane is
-// read as the block opens, and again after a turn-off, from what that returns.
+// what is installed, and what keeps a launch from opening in it; then where followed runs
+// open, whether a launch adds a clone Pane lacks and opens the item's page beside the agent,
+// Pane's own analytics and commit attribution, each turned off here while Pane is quit; and
+// what Pane does that the user should know: Notify, pausing panes, and what the app tells
+// Pane. Pane is read as the block opens, again whenever the window comes back to the front
+// and after a refused turn-off, and a turn-off shows the status it returns.
 export function PaneSettings({ id, settings, store, errorOf }: PaneSettingsProps) {
   const status = useQuery(() => paneStatus(), [])
   const [busy, setBusy] = useState<Record<PaneSwitch, boolean>>({ analytics: false, attribution: false })
   const [refused, setRefused] = useState<Record<PaneSwitch, string>>({ analytics: '', attribution: '' })
+  const [focused, setFocused] = useState<PaneSwitch | null>(null)
   const s = status.data
-  // read is Pane's config as last read, or undefined while it isn't known.
-  const read = s?.known === true ? s : undefined
+  // installed is the status of a Pane that is installed, and read its switches as its config
+  // has them: a config an uninstalled Pane left behind needs no turning off.
+  const installed = s?.installed === true ? s : undefined
+  const read = installed?.known === true ? installed : undefined
   const install = s === undefined ? null : installLine(s)
-  const shell = s === undefined ? '' : shellLine(s)
+
+  const readAgain = useEffectEvent(() => {
+    void status.refetch()
+  })
+
+  useEffect(() => {
+    const onFocus = () => {
+      readAgain()
+    }
+
+    window.addEventListener('focus', onFocus)
+
+    return () => {
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [])
 
   const turnOff = async (which: PaneSwitch) => {
     setBusy((was) => ({ ...was, [which]: true }))
     setRefused((was) => ({ ...was, [which]: '' }))
+    setFocused(null)
 
     const result = await attempt(which === 'analytics' ? turnOffPaneAnalytics() : turnOffPaneAttribution())
 
@@ -151,8 +210,10 @@ export function PaneSettings({ id, settings, store, errorOf }: PaneSettingsProps
 
     if (result.ok) {
       status.set(() => result.data)
+      setFocused(which)
     } else {
       setRefused((was) => ({ ...was, [which]: result.error }))
+      void status.refetch()
     }
   }
 
@@ -173,7 +234,12 @@ export function PaneSettings({ id, settings, store, errorOf }: PaneSettingsProps
         {install !== null && (
           <p className={`text-xs ${install.warning ? 'text-warning' : 'text-muted'}`}>{install.text}</p>
         )}
-        {shell !== '' && <p className="text-xs text-warning">{shell}</p>}
+        {s !== undefined &&
+          warnings(s).map((line) => (
+            <p key={line} className="text-xs text-warning">
+              {line}
+            </p>
+          ))}
         <ErrorText error={status.error} />
       </div>
       <SettingRow
@@ -227,10 +293,16 @@ export function PaneSettings({ id, settings, store, errorOf }: PaneSettingsProps
       <PaneSwitchRow
         label="Pane’s analytics"
         id={`${id}-pane-analytics`}
-        description="Pane’s own “Allow product analytics,” under Privacy in Pane’s settings."
+        description={
+          read?.tooOld === true
+            ? `Pane’s own “Allow product analytics,” under Privacy in Pane’s settings. Update Pane to turn it off here: before ${paneMinVersion}, Pane can turn it back on by itself.`
+            : 'Pane’s own “Allow product analytics,” under Privacy in Pane’s settings.'
+        }
         on={read?.analytics}
+        offers={read?.tooOld === false}
         busy={busy.analytics}
         error={refused.analytics}
+        focused={focused === 'analytics'}
         onTurnOff={() => {
           void turnOff('analytics')
         }}
@@ -240,28 +312,30 @@ export function PaneSettings({ id, settings, store, errorOf }: PaneSettingsProps
         id={`${id}-pane-attribution`}
         description={`Pane as the committer in its own terminals, and the footer its commit button adds, under Worktrees & Git in Pane’s settings. ${brand.name}’s launches unset Pane’s committer either way.`}
         on={read === undefined ? undefined : read.attribution || read.footer}
+        offers
         busy={busy.attribution}
         error={refused.attribution}
+        focused={focused === 'attribution'}
         onTurnOff={() => {
           void turnOff('attribution')
         }}
       />
       <div className="flex flex-col gap-2 px-4 py-3.5">
-        {read?.notify === true && (
+        {installed?.notify === true && (
           <Note>
             Pane’s Notify adds instructions to your global CLAUDE.md and AGENTS.md, so agents ask through Pane’s cards.
             Turn it off in Pane’s settings if you don’t keep Pane open.
           </Note>
         )}
-        {read?.autoPause === true && (
+        {installed?.autoPause === true && (
           <Note>
-            Pane pauses a pane nobody has used for {counted(read.autoPauseHours, 'hour', 'hours')}, which stops its
+            Pane pauses a pane nobody has used for {counted(installed.autoPauseHours, 'hour', 'hours')}, which stops its
             agent. Resume it from {brand.name}; Pane’s own resume only shows a note.
           </Note>
         )}
         <Note>
-          {brand.name} tells Pane repository names, item numbers, and folders only, and turns off Pane’s tracking for
-          everything it starts.
+          {brand.name} tells Pane only repository names, item numbers, prompt names, and folders, and the item’s GitHub
+          address while Show the item beside the agent is on. It turns off Pane’s tracking for everything it starts.
         </Note>
       </div>
     </>

@@ -4,6 +4,11 @@ import { afterEach, vi } from 'vitest'
 
 import { installFocusVisible, resetFocusVisible } from './focusVisible'
 
+// Settings → Pane's calls are a platform module of their own (src/platform/pane.ts), kept out
+// of the first paint; every test file gets its fake, test/platform.tsx's panePlatform, so a
+// test that renders the settings page needs no line of its own for it.
+vi.mock('../platform/pane', () => import('./platform').then((fake) => fake.panePlatform))
+
 // jsdom lays nothing out, so it has no scrollIntoView; a no-op stands in, and a test that
 // cares spies on it.
 Element.prototype.scrollIntoView = function scrollIntoView() {

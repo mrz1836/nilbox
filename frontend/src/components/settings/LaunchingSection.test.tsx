@@ -1,8 +1,9 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { DefaultPrompts, PaneStatus, Prompt, Settings } from '../../platform'
+import type { DefaultPrompts, Prompt, Settings } from '../../platform'
+import type { PaneStatus } from '../../platform/pane'
 import { deferred } from '../../test/async'
 import {
   agents,
@@ -14,7 +15,7 @@ import {
   prompts,
   settings,
 } from '../../test/fixtures'
-import { platform } from '../../test/platform'
+import { panePlatform, platform } from '../../test/platform'
 import { LaunchingSection } from './LaunchingSection'
 
 vi.mock('../../platform', () => import('../../test/platform').then((fake) => fake.platform))
@@ -150,7 +151,7 @@ describe('LaunchingSection’s Pane block', () => {
   // renderPane renders the section with Pane the terminal, Pane reading as status says,
   // waits for that reading, and returns the section's unmount.
   async function renderPane(status: PaneStatus = paneStatus(), stored: Partial<Settings> = {}) {
-    platform.paneStatus.mockResolvedValue(status)
+    panePlatform.paneStatus.mockResolvedValue(status)
 
     const { unmount } = renderSection(settings({ terminal: 'pane', ...stored }), prompts())
 
@@ -172,19 +173,27 @@ describe('LaunchingSection’s Pane block', () => {
     return found
   }
 
+  // state is the live region that says whether the Pane switch labelled label is on.
+  function state(label: string): HTMLElement {
+    return within(row(label)).getByRole('status', { name: label })
+  }
+
+  const analytics = 'Pane’s analytics'
+  const attribution = 'Pane’s commit attribution and footer'
+
   it('shows only while Pane is the terminal, and reads Pane only then', async () => {
     const { unmount } = renderSection(settings({ terminal: 'iterm2' }), prompts())
 
     expect(screen.queryByRole('combobox', { name: 'Runs open in' })).not.toBeInTheDocument()
     expect(screen.queryByRole('switch', { name: 'Add clones to Pane' })).not.toBeInTheDocument()
-    expect(screen.queryByText(/tells Pane repository names/)).not.toBeInTheDocument()
-    expect(platform.paneStatus).not.toHaveBeenCalled()
+    expect(screen.queryByText(/tells Pane only repository names/)).not.toBeInTheDocument()
+    expect(panePlatform.paneStatus).not.toHaveBeenCalled()
 
     unmount()
     await renderPane()
 
     expect(screen.getByRole('combobox', { name: 'Runs open in' })).toBeInTheDocument()
-    expect(platform.paneStatus).toHaveBeenCalledOnce()
+    expect(panePlatform.paneStatus).toHaveBeenCalledOnce()
   })
 
   it('says which Pane is installed, and whether it runs', async () => {
@@ -193,37 +202,55 @@ describe('LaunchingSection’s Pane block', () => {
     expect(screen.getByText('Pane 2.4.269 is running.')).toHaveClass('text-muted')
   })
 
-  it('says so when Pane is quit, or was never opened', async () => {
-    await renderPane(paneStatus({ known: false }))
+  it('says so when Pane runs but isn’t answering', async () => {
+    await renderPane(paneStatus({ notAnswering: true }))
+
+    expect(screen.getByText('Pane is running but isn’t answering. Quit and reopen it.')).toHaveClass('text-warning')
+    expect(screen.queryByText(/not running/)).not.toBeInTheDocument()
+  })
+
+  it('says so when Pane was never opened, with what its first start applies', async () => {
+    await renderPane(paneStatus({ known: false, notify: true, autoPause: true, autoPauseHours: 48 }))
 
     expect(
       screen.getByText(
         'Pane 2.4.269 is installed, and not running. It hasn’t been opened yet, so its own settings show here once it has.',
       ),
     ).toBeInTheDocument()
-    expect(within(row('Pane’s analytics')).queryByText('On')).not.toBeInTheDocument()
+    expect(state(analytics)).toHaveTextContent('')
     expect(screen.queryByRole('button', { name: /^Turn off/ })).not.toBeInTheDocument()
+    expect(screen.getByText(/^Pane’s Notify adds instructions/)).toBeInTheDocument()
+    expect(screen.getByText(/^Pane pauses a pane nobody has used for 48 hours/)).toBeInTheDocument()
   })
 
-  it('warns when Pane isn’t installed', async () => {
-    await renderPane(paneStatus({ installed: false, version: '' }))
+  it('warns when Pane isn’t installed, and offers nothing of a config it left behind', async () => {
+    await renderPane(paneStatus({ installed: false, version: '', known: true, analytics: true, attribution: true }))
 
-    expect(screen.getByText('Pane isn’t installed. Install it, or choose another terminal above.')).toHaveClass(
-      'text-warning',
-    )
+    expect(
+      screen.getByText('Pane isn’t installed. Install it from runpane.com, or choose another terminal above.'),
+    ).toHaveClass('text-warning')
+    expect(state(analytics)).toHaveTextContent('')
+    expect(state(attribution)).toHaveTextContent('')
+    expect(screen.queryByRole('button', { name: /^Turn off/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Pane’s Notify/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Pane pauses/)).not.toBeInTheDocument()
   })
 
-  it('warns when Pane is older than the oldest a launch opens in', async () => {
-    await renderPane(paneStatus({ tooOld: true, version: '2.4.220' }))
+  it('warns when Pane is older than the oldest a launch opens in, and keeps its analytics as they are', async () => {
+    await renderPane(paneStatus({ tooOld: true, version: '2.4.220', analytics: true, attribution: true }))
 
     expect(
       screen.getByText(
-        'Pane 2.4.220 is older than 2.4.221, the oldest that keeps its analytics off when asked. Update Pane, then launch again.',
+        'Pane 2.4.220 is older than 2.4.221, the oldest that keeps its analytics off when asked. Update Pane.',
       ),
     ).toHaveClass('text-warning')
+    expect(state(analytics)).toHaveTextContent('On')
+    expect(screen.queryByRole('button', { name: `Turn off ${analytics}` })).not.toBeInTheDocument()
+    expect(within(row(analytics)).getByText(/Update Pane to turn it off here/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: `Turn off ${attribution}` })).toBeEnabled()
   })
 
-  it('warns of a login shell a launch doesn’t work in, and of none', async () => {
+  it('warns of a login shell a launch doesn’t work in', async () => {
     await renderPane(paneStatus({ shell: '/opt/homebrew/bin/nu', shellSupported: false }))
 
     expect(
@@ -245,14 +272,46 @@ describe('LaunchingSection’s Pane block', () => {
     expect(screen.queryByText(/login shell/)).not.toBeInTheDocument()
   })
 
+  it('warns of a settings file Pane’s config can’t be read from, and still says the rest', async () => {
+    const unreadable = 'Pane’s settings file, ~/.pane/config.json, can’t be read. Repair it while Pane is quit.'
+
+    await renderPane(
+      paneStatus({ known: false, configError: unreadable, analytics: false, notify: false, autoPause: false }),
+    )
+
+    expect(screen.getByText(unreadable)).toHaveClass('text-warning')
+    expect(screen.getByText('Pane 2.4.269 is installed, and not running.')).toBeInTheDocument()
+    expect(state(analytics)).toHaveTextContent('')
+  })
+
+  it('warns among the top lines while Pane writes into repositories’ AGENTS.md files', async () => {
+    await renderPane(paneStatus({ repoAgentsMd: true }))
+
+    expect(
+      screen.getByText(
+        'Pane is set to write its instructions into your repositories’ AGENTS.md files, which an agent could commit into a pull request. Turn off “Publish Pane instructions to AGENTS.md” in Pane’s settings, or choose another terminal above.',
+      ),
+    ).toHaveClass('text-warning')
+  })
+
   it('shows why Pane couldn’t be read', async () => {
-    platform.paneStatus.mockRejectedValue(new Error('Pane’s settings file, ~/.pane/config.json, can’t be read.'))
+    panePlatform.paneStatus.mockRejectedValue(new Error('Pane’s version can’t be read from its Info.plist.'))
     renderSection(settings({ terminal: 'pane' }), prompts())
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Pane’s settings file, ~/.pane/config.json, can’t be read.',
-    )
+    expect(await screen.findByRole('alert')).toHaveTextContent('Pane’s version can’t be read from its Info.plist.')
     expect(screen.queryByText('Checking Pane…')).not.toBeInTheDocument()
+  })
+
+  it('reads Pane again when the window comes back to the front', async () => {
+    await renderPane(paneStatus({ running: true }))
+
+    panePlatform.paneStatus.mockResolvedValue(paneStatus({ running: false }))
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+
+    expect(await screen.findByText('Pane 2.4.269 is installed, and not running.')).toBeInTheDocument()
+    expect(panePlatform.paneStatus).toHaveBeenCalledTimes(2)
   })
 
   it('offers only the terminals that don’t host launches for runs, and Automatic', async () => {
@@ -315,66 +374,96 @@ describe('LaunchingSection’s Pane block', () => {
     )
   })
 
-  it('reads Pane’s own switches On or Off, with Turn off while on', async () => {
+  it('reads Pane’s own switches On or Off, with Turn off while on, described by its row', async () => {
     await renderPane(paneStatus({ analytics: true, attribution: false, footer: false }))
 
-    expect(within(row('Pane’s analytics')).getByText('On')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Turn off Pane’s analytics' })).toBeEnabled()
-    expect(within(row('Pane’s commit attribution and footer')).getByText('Off')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Turn off Pane’s commit attribution and footer' })).toBeNull()
+    expect(state(analytics)).toHaveTextContent('On')
+    expect(screen.getByRole('button', { name: `Turn off ${analytics}` })).toHaveAccessibleDescription(
+      'Pane’s own “Allow product analytics,” under Privacy in Pane’s settings.',
+    )
+    expect(state(attribution)).toHaveTextContent('Off')
+    expect(screen.queryByRole('button', { name: `Turn off ${attribution}` })).toBeNull()
   })
 
   it('counts the footer alone as attribution still on', async () => {
     await renderPane(paneStatus({ attribution: false, footer: true }))
 
-    expect(within(row('Pane’s commit attribution and footer')).getByText('On')).toBeInTheDocument()
+    expect(state(attribution)).toHaveTextContent('On')
   })
 
-  it('turns a switch of Pane’s off, and shows what Pane reads after', async () => {
+  it('turns Pane’s switches off one after the other, each row reading what Pane says after', async () => {
     await renderPane()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Turn off Pane’s commit attribution and footer' }))
+    await userEvent.click(screen.getByRole('button', { name: `Turn off ${attribution}` }))
 
-    expect(platform.turnOffPaneAttribution).toHaveBeenCalledOnce()
-    expect(platform.turnOffPaneAnalytics).not.toHaveBeenCalled()
-    expect(await within(row('Pane’s commit attribution and footer')).findByText('Off')).toBeInTheDocument()
-    expect(within(row('Pane’s analytics')).getByText('On')).toBeInTheDocument()
+    expect(panePlatform.turnOffPaneAttribution).toHaveBeenCalledOnce()
+    expect(panePlatform.turnOffPaneAnalytics).not.toHaveBeenCalled()
+    await waitFor(() => {
+      expect(state(attribution)).toHaveTextContent('Off')
+    })
+    expect(state(analytics)).toHaveTextContent('On')
 
-    await userEvent.click(screen.getByRole('button', { name: 'Turn off Pane’s analytics' }))
+    await userEvent.click(screen.getByRole('button', { name: `Turn off ${analytics}` }))
 
-    expect(platform.turnOffPaneAnalytics).toHaveBeenCalledOnce()
-    expect(await within(row('Pane’s analytics')).findByText('Off')).toBeInTheDocument()
+    expect(panePlatform.turnOffPaneAnalytics).toHaveBeenCalledOnce()
+    await waitFor(() => {
+      expect(state(analytics)).toHaveTextContent('Off')
+    })
+    expect(state(attribution)).toHaveTextContent('Off')
+  })
+
+  it('moves the focus to the switch’s state once it is off, where it is announced', async () => {
+    await renderPane()
+
+    await userEvent.click(screen.getByRole('button', { name: `Turn off ${analytics}` }))
+
+    await waitFor(() => {
+      expect(state(analytics)).toHaveFocus()
+    })
+    expect(state(analytics)).toHaveTextContent('Off')
+    expect(state(analytics)).toHaveAttribute('aria-live', 'polite')
+    expect(state(analytics)).toHaveAccessibleDescription(
+      'Pane’s own “Allow product analytics,” under Privacy in Pane’s settings.',
+    )
   })
 
   it('holds a Turn off while it runs, and only that one', async () => {
     const answer = deferred<PaneStatus>()
-    platform.turnOffPaneAnalytics.mockReturnValue(answer.promise)
+    panePlatform.turnOffPaneAnalytics.mockReturnValue(answer.promise)
     await renderPane()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Turn off Pane’s analytics' }))
+    await userEvent.click(screen.getByRole('button', { name: `Turn off ${analytics}` }))
 
-    expect(screen.getByRole('button', { name: 'Turn off Pane’s analytics' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Turn off Pane’s commit attribution and footer' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: `Turn off ${analytics}` })).toBeDisabled()
+    expect(screen.getByRole('button', { name: `Turn off ${attribution}` })).toBeEnabled()
 
     answer.resolve(paneStatus({ analytics: false }))
 
-    expect(await within(row('Pane’s analytics')).findByText('Off')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(state(analytics)).toHaveTextContent('Off')
+    })
   })
 
-  it('shows why Pane refused a turn-off under its row', async () => {
+  it('shows why Pane refused a turn-off under its row, and reads Pane again', async () => {
     const quitFirst =
       'Quit Pane first: it rewrites its settings while it runs. Or turn this off in Pane → Settings → Privacy.'
-    platform.turnOffPaneAnalytics.mockRejectedValue(new Error(quitFirst))
-    await renderPane()
+    panePlatform.turnOffPaneAnalytics.mockRejectedValue(new Error(quitFirst))
+    await renderPane(paneStatus({ running: false }))
 
-    const button = screen.getByRole('button', { name: 'Turn off Pane’s analytics' })
+    panePlatform.paneStatus.mockResolvedValue(paneStatus({ running: true }))
+
+    const button = screen.getByRole('button', { name: `Turn off ${analytics}` })
 
     await userEvent.click(button)
 
-    expect(await within(row('Pane’s analytics')).findByRole('alert')).toHaveTextContent(quitFirst)
-    expect(button).toHaveAccessibleDescription(quitFirst)
-    expect(within(row('Pane’s analytics')).getByText('On')).toBeInTheDocument()
-    expect(within(row('Pane’s commit attribution and footer')).queryByRole('alert')).toBeNull()
+    expect(await within(row(analytics)).findByRole('alert')).toHaveTextContent(quitFirst)
+    expect(button).toHaveAccessibleDescription(
+      `Pane’s own “Allow product analytics,” under Privacy in Pane’s settings. ${quitFirst}`,
+    )
+    expect(state(analytics)).toHaveTextContent('On')
+    expect(within(row(attribution)).queryByRole('alert')).toBeNull()
+    expect(await screen.findByText('Pane 2.4.269 is running.')).toBeInTheDocument()
+    expect(panePlatform.paneStatus).toHaveBeenCalledTimes(2)
   })
 
   it('says what Notify does only while it is on', async () => {
@@ -406,7 +495,7 @@ describe('LaunchingSection’s Pane block', () => {
 
     expect(
       screen.getByText(
-        /tells Pane repository names, item numbers, and folders only, and turns off Pane’s tracking for everything it starts\.$/,
+        /tells Pane only repository names, item numbers, prompt names, and folders, and the item’s GitHub address while Show the item beside the agent is on\. It turns off Pane’s tracking for everything it starts\.$/,
       ),
     ).toBeInTheDocument()
   })
