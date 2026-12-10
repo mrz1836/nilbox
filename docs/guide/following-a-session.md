@@ -96,10 +96,10 @@ terminal then finds the tab its own way:
   pane's, and `PANE_PANEL_ID`, the tab's), or else by the IDs Pane gave the launch, which the app
   recorded. So a session launched in Pane can be shown before its agent's process is known, and
   after it ended, since Pane keeps its tab, with the agent's last screen and a shell below it:
-  the button then reads **Show in Pane**. Pane selects the tab, started first if it was quit,
-  and comes forward. A tab Pane no longer has, its pane archived or the tab closed, says *That
-  tab is gone from Pane: its pane was archived or the tab was closed.*, and Pane is left where
-  it was.
+  the button then reads **Show in Pane**. A Pane that was quit is started first, behind your
+  other windows; Pane selects the tab and comes forward. A tab Pane no longer has, its pane
+  archived or the tab closed, says *That tab is gone from Pane: its pane was archived or the tab
+  was closed.*, and Pane isn't brought forward.
 
 Those variables, `PANE_PANEL_ID`, `PANE_SESSION_ID`, `TERM_PROGRAM`, and `WARP_FOCUS_URL`, are all
 the app reads of the agent's environment, and only when you click; it keeps and logs none of it.

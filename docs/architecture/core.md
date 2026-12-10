@@ -40,18 +40,24 @@ answers Autopilot's terminal readiness for Pane (`problem`, which words `pane.La
 an unreadable `Info.plist` or config, a login shell outside the list, Pane's `AGENTS.md` switch).
 
 Its `ShowTab` is Show in terminal's way to Pane (`pane.Launcher.Show`), worded by `paneShowWords`
-("That tab is gone from Pane: its pane was archived or the tab was closed.", and the rest ending "then
-try again"). Its `OpenShell` is Open in terminal's, while Pane is the launch terminal: the folder is the
-worktree or clone that holds the one asked for (`paneFolder`: the nearest folder up with a `.git`,
-whose clone, read through `localrepos.CommonDir`, the repository locations hold), opened as a launch
-opens (`pane.Launcher.Open` under the folder's lock and one `PaneBudget`, the same refusals, Pane
-started, the clone added under Add clones to Pane, the pane listed, else the folder's newest launch's
-ref restored, else adopted) with no agent, the tab "Shell" typing `terminal.PaneShellCommand(dir)`,
-brought forward. A pane it adopts is named as a launch names it (`paneFolders.paneName`): from the
-app's record of the worktree (`worklog`), `<repo> #<n>`, the clone `<repo>`, and its folders' names
-with no record. Anything that refuses it returns false with the reason, a tab Pane didn't confirm true
-with words. `paneFolders` (the repository locations' reader, `worklog`, the sessions ledger's refs) is
-set once the sessions are followed.
+("That tab is gone from Pane: its pane was archived or the tab was closed.", and the rest about that tab,
+ending "then try again", never pointing to another terminal). Its `OpenShell` is Open in terminal's
+(`adapters_pane_shell.go`), while Pane is the launch terminal. The folder whose pane it opens in
+(`paneFolders.place`) is the nearest one up with a `.git` (`gitTop`), whose clone, read through
+`localrepos.CommonDir`, the repository locations hold: an app's worktree (`appWorktree`: one `worklog`
+records, or under `worktrees.ManagedRoot`) is its own pane's, and any other folder of the clone, a
+worktree a tool made included, opens in the clone's pane, so nothing is adopted that P7's tidy-up never
+removes. It opens as a launch opens (`pane.Launcher.Open` under that folder's lock and one `PaneBudget`,
+the same refusals, Pane started, the clone added under Add clones to Pane, the pane listed, else the
+folder's newest launch's ref restored, else adopted) with no agent, the tab "Shell" typing
+`terminal.PaneShellCommand(dir)`, brought forward. A pane it adopts is named as a launch named it: an
+item's worktree `<repo> #<n>` from its record, else from the newest session launched there
+(`sessions.Ledger.NewestIn`), a repository launch's `<repo> · <prompt name>` from that session, the
+clone `<repo>`, and its folders' names when nothing names it. A folder whose path holds a backslash
+(which fish reads inside single quotes), and anything that refuses it, returns false with the reason; a
+tab Pane didn't confirm, true with words. A clone it saves in Pane is logged and owed: the clone's next
+launch says "Added {repo} to Pane…" (`owe`, `settle`). `paneFolders` (the repository locations' reader,
+`worklog`, the sessions ledger) is set once the sessions are followed.
 
 The terminal reaches the services through two adapters over the launcher's one registry.
 `terminalRuns` (`adapters_runs.go`) writes a followed run's script into the launch folder and

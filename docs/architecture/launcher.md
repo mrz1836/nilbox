@@ -185,8 +185,9 @@ ones, and the session variables apart, in `Preview.Inherited`, which the window 
 entry with their names in its tooltip (a routine's `RunPreview` carries the same). The terminal
 drivers' own `open` and `osascript` run without the session variables too: core hands
 `terminal.DefaultRegistry` its `terminalRunner`, an `execpath.Exec` whose `Env` is this process's
-environment, read once at startup, minus `agent.SessionEnv`, so a terminal app the app starts
-never takes them on; every other program runs with the app's environment as it is.
+environment, read once at startup, minus `agent.SessionEnv` and every `PANE_*` variable, so a terminal
+app the app starts never takes them on (nor a Pane tab's IDs, which Show in terminal would read as the
+session running in that tab); every other program runs with the app's environment as it is.
 
 An Autopilot routine's launch is a click's launch with `LaunchRequest.Routine` set (Go-only,
 `json:"-"`), which only holds it back more: its files are checked under the unattended scope, only

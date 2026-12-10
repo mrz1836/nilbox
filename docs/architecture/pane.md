@@ -107,16 +107,18 @@ A cancelled context returns its own error, not a timeout. Two more come from sta
   `ps` that fails reads as "not sure".
 - **`Show(ctx, app, paneID, panelID)`** runs `FocusTab`, then `open -a <Pane.app>` (the same scrubbed form,
   without `-g`), because `panels create` never raises the window and Pane's own `focus()` may not be allowed
-  to. Pane refusing the selection with one of the two recorded answers (`ERR_DAEMON_REQUEST_FAILED` saying
-  the pane "is archived and cannot be focused", or `ERR_RUNPANE_PANE_NOT_FOUND`) is `ErrTabGone`, and Pane
-  is not raised; any other refusal is returned as it came. Both IDs must pass `ValidID` first.
+  to. Pane refusing the selection because the tab or its pane is gone is `ErrTabGone`, and Pane is not
+  raised: `ERR_DAEMON_REQUEST_FAILED` saying the pane "is archived and cannot be focused" and
+  `ERR_RUNPANE_PANE_NOT_FOUND` (both recorded), `ERR_RUNPANE_PANEL_NOT_FOUND`, "No Pane panel found with id
+  …", for a tab closed in a pane still there (from Pane 2.4.279's bundle, `resolvePanel`'s `panelNotFound`;
+  `panes-focus-panel-gone.json` is written by hand), and any refusal saying the tab "does not belong to
+  Pane". Any other refusal is returned as it came. Both IDs must pass `ValidID` first.
 - **`Launcher.Show(ctx, paneID, panelID)`** is Show in terminal's: after `ValidID` and `Locate` (not
-  installed, too old), it starts a Pane that isn't running, in front (the user asked to see it), then
-  runs `Client.Show`. The login shell and the config aren't checked: nothing is typed. Core's
-  `paneAccess.ShowTab` words its errors ("That tab is gone from Pane: its pane was archived or the tab
-  was closed.", and the rest ending "then try again"). What `panes focus` answers for a tab closed in a
-  pane that is still there was never recorded, so it isn't read as gone and comes back as Pane's own
-  refusal ("Pane wouldn't show the tab: …"); P8's walkthrough records it.
+  installed, too old), it starts a Pane that isn't running in the background (the user asked to see the
+  tab, so only a tab Pane selects brings it forward), then runs `Client.Show`. The login shell and the
+  config aren't checked: nothing is typed. Core's `paneAccess.ShowTab` words its errors ("That tab is gone
+  from Pane: its pane was archived or the tab was closed.", and the rest about that tab, ending "then try
+  again", never sending the user to another terminal, which can't show it).
 
 ## The shell Pane types into
 
@@ -225,9 +227,9 @@ switch, an unsupported shell, an archived holder, not answering, a launch stoppe
 for, a folder still opening another launch); and adds the notices: "Added {repo} to Pane…" when the clone
 was saved, and the one for a tab Pane didn't confirm. Open in terminal, with Pane the launch terminal, is an
 `Open` too (`paneAccess.OpenShell`): a `Launch` with no agent, the tab "Shell", `Focus`, and the command
-`terminal.PaneShellCommand(dir)` (`cd -- '<dir>'`), on the worktree or clone that holds the folder, under the
-same lock, and a pane it adopts named as a launch names it; whatever refuses it sends the folder to the
-runs terminal.
+`terminal.PaneShellCommand(dir)` (`cd -- '<dir>'`), on the app's own worktree that holds the folder, else its
+clone, under the same lock, and a pane it adopts named as a launch names it; whatever refuses it sends the
+folder to the runs terminal ([core](core.md)).
 
 ## Tests
 
@@ -235,3 +237,4 @@ runs terminal.
 argv is the fake's `WantArgs`), and with `testutil.Runner` where a test needs no process: argv checks, and
 the timeouts, which run in a `synctest` bubble because a real child process is not durably blocked.
 `repos-list.json` is written by hand to the shape `repos list` is expected to have; no recording of that command was kept.
+`panes-focus-panel-gone.json` is written by hand too, from Pane's bundle, and says so in its `source`.

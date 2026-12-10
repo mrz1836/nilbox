@@ -108,7 +108,9 @@ for a revived session (it may run in another terminal, so `reviveOne` is no long
 for every session recorded before. This package reads only whether it is set (`keptTab`, above) and
 hands it to its `Focuser`: core builds and parses its form (`terminal.PaneRef`, `ParsePaneRef`), and
 the launcher and Open in terminal read it back through `TabRefs`. The bound `Session` does not carry
-it. `Ledger.NewestTerminalRef(dir, terminal)` (the `NewestTerminalRef`
+it. `Ledger.NewestIn(dir)` (the `NewestSessionIn` query) returns the newest session launched in a
+folder, in any terminal, by which Open in terminal names a pane it makes there as that launch named its
+own. `Ledger.NewestTerminalRef(dir, terminal)` (the `NewestTerminalRef`
 query) returns the newest non-empty ref recorded for a session launched in that terminal in that folder,
 which a launch passes the host as `Known` to find the folder's pane again.
 
