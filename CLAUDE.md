@@ -304,12 +304,10 @@ that before changing the package, and put new design detail there, never here
 
 **Agents and launches**
 
-- [`internal/launcher`](docs/architecture/launcher.md): resolves, plans, and opens a
-  launch in the user's terminal; holds, trust, and `workspacetrust`.
-- [`internal/sessions`](docs/architecture/sessions.md): follows the agent sessions
-  launches start.
-- [`internal/fixes`](docs/architecture/fixes.md): follows the fix passes and their checklist
-  (`internal/fixlist`), and tells the author when asked.
+- [`internal/launcher`](docs/architecture/launcher.md): resolves, plans, and opens a launch in the user's terminal; holds, trust, and `workspacetrust`.
+- [`internal/sessions`](docs/architecture/sessions.md): follows the agent sessions launches start.
+- [`internal/fixes`](docs/architecture/fixes.md): follows the fix passes and their checklist (`internal/fixlist`), and tells the author when asked.
+- [`internal/pane`](docs/architecture/pane.md): drives the Pane app through its CLI.
 
 **Clones and worktrees**
 

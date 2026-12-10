@@ -1,0 +1,102 @@
+package pane
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+var (
+	// ErrNotInstalled is returned when Pane.app is in none of the folders looked in, or
+	// when the shim reports Pane gone (exit 127).
+	ErrNotInstalled = errors.New("the Pane app is not installed")
+
+	// ErrTooOld is wrapped by TooOldError.
+	ErrTooOld = errors.New("the Pane app is too old")
+
+	// ErrNeverStarted is returned when the shim is missing: Pane writes it on its first
+	// start, so Pane has never been started.
+	ErrNeverStarted = errors.New("the Pane app has never been started")
+
+	// ErrNotRunning is returned when Pane is installed but not running.
+	ErrNotRunning = errors.New("the Pane app is not running")
+
+	// ErrNotResponding is returned when Pane is running but did not answer in time, or
+	// closed the connection. After a write it means unconfirmed: Pane may still finish.
+	ErrNotResponding = errors.New("the Pane app did not answer")
+
+	// ErrUnreadable is returned for an answer that is not valid JSON, not the shape
+	// the command's result has, or that Pane itself says it could not read.
+	ErrUnreadable = errors.New("the Pane app gave an answer that could not be read")
+
+	// ErrBadID is returned for a pane or panel ID that does not have the shape of a
+	// pane:// link's.
+	ErrBadID = errors.New("not a pane or panel ID")
+)
+
+// TooOldError is returned for an installed Pane older than MinVersion.
+type TooOldError struct {
+	// Have is the installed version, as Info.plist writes it.
+	Have string
+}
+
+// Error names the installed version and the oldest that works.
+func (e TooOldError) Error() string {
+	return fmt.Sprintf("Pane %s is too old, %s or newer is needed", e.Have, MinVersion)
+}
+
+// Unwrap returns ErrTooOld.
+func (TooOldError) Unwrap() error { return ErrTooOld }
+
+// RefusedError is Pane saying no: an {ok:false} at the top, in an adopt's item, or an
+// archive's blocked answer.
+type RefusedError struct {
+	// Code is Pane's code for the refusal, or "" when it gave none.
+	Code string
+
+	// Message is Pane's words for it.
+	Message string
+}
+
+// Error returns Pane's message.
+func (e RefusedError) Error() string {
+	if e.Message == "" {
+		return "Pane refused: " + e.Code
+	}
+
+	return "Pane refused: " + e.Message
+}
+
+// HeldError is an adopt refused because a pane, archived or not, already holds the folder.
+type HeldError struct {
+	// PaneID is the holder's ID when the message names it in the one form it is read
+	// from and the ID has a link's shape, else "".
+	PaneID string
+
+	refused RefusedError
+}
+
+// Error returns the refusal's message.
+func (e HeldError) Error() string { return e.refused.Error() }
+
+// Unwrap returns the RefusedError the adopt came back with.
+func (e HeldError) Unwrap() error { return e.refused }
+
+// heldPattern is the only text an archived holder's ID is read from.
+var heldPattern = regexp.MustCompile(`already registered by pane ".*" \(([^()]*)\)`)
+
+// held reports whether a refusal says a pane holds the folder, and which, if it can be read.
+func held(r RefusedError) (HeldError, bool) {
+	if !strings.Contains(strings.ToLower(r.Message), "already registered") {
+		return HeldError{}, false
+	}
+
+	h := HeldError{refused: r}
+
+	if m := heldPattern.FindStringSubmatch(r.Message); m != nil && ValidID(m[1]) {
+		h.PaneID = m[1]
+	}
+
+	return h, true
+}

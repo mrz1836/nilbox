@@ -222,6 +222,12 @@ func boundaries() []boundary {
 				"Installer the shell attaches, all of which core adapts",
 		},
 		{
+			pkg:       "internal/pane",
+			forbidden: noService,
+			why: "pane drives the Pane app through its CLI, its install, and its config; it knows no store or service, " +
+				"and the launcher, the runs, and core call it, never the reverse",
+		},
+		{
 			pkg:       "internal/clonelock",
 			forbidden: noService,
 			why:       "clonelock keeps one job at a time on each clone for whatever changes one; it knows no service",
