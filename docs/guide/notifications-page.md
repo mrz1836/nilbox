@@ -10,7 +10,11 @@ the window's memory, which a [backup](backing-up.md) never holds.
 
 Each tab lists what it holds newest first, under a heading for each day (**Today**,
 **Yesterday**, the weekday within the week, then the date), which stays at the top as its day
-scrolls past. An unread entry carries a dot and a bolder title. **Show** picks **Unread** or
+scrolls past. An unread entry carries a dot and a bolder title. One that tells of something gone
+wrong (a failed run or release, a workflow run GitHub says failed, a leaked secret) stands out in red,
+with a faint red wash and a bar at its edge, and one that wants a look (a security alert, the API
+budget draining, a routine waiting on you) in amber; the bell's and the GitHub button's quick views
+show them the same way. **Show** picks **Unread** or
 **All** (the default), and **Type** what kind; the toolbar's field [filters](filtering.md) the
 list too. Long lists stay quick: only the rows near the screen are drawn.
 

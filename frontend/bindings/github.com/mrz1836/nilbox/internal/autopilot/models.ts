@@ -230,7 +230,7 @@ export const BlankKind = {
 /**
  * Blocker is what an open match waits on.
  */
-export type Blocker = "ask" | "hold" | "warning" | "no_clone" | "dirty_worktree" | "catch_up" | "interrupted" | "outside_contributor" | "backlog" | "script_asks" | "review_required" | "not_ready" | "missing_tool" | "cross_repository" | "past_rules_off" | "slot" | "cap_runs" | "cap_actions" | "cap_spend" | "active_hours" | "paused" | "busy_worktree" | "github_budget" | "writes_held" | "provider_outage" | "settling" | "wait" | "out_of_usage" | "signed_out" | "starting";
+export type Blocker = "ask" | "hold" | "warning" | "no_clone" | "dirty_worktree" | "catch_up" | "interrupted" | "outside_contributor" | "backlog" | "script_asks" | "review_required" | "not_ready" | "missing_tool" | "cross_repository" | "past_rules_off" | "slot" | "cap_runs" | "cap_actions" | "cap_spend" | "active_hours" | "paused" | "busy_worktree" | "github_budget" | "writes_held" | "provider_outage" | "settling" | "wait" | "out_of_usage" | "signed_out" | "starting" | "github_error";
 
 /**
  * The values of Blocker, by the names of their Go constants.
@@ -306,6 +306,12 @@ export const Blocker = {
      * BlockStarting is a start under way: the item read fresh, then the start itself.
      */
     BlockStarting: "starting",
+
+    /**
+     * BlockGitHubError is a GitHub write GitHub failed of its own (ErrGitHubServer): it is
+     * sent again by itself once its next try is due (serverretry.go).
+     */
+    BlockGitHubError: "github_error",
 } as const;
 
 /**

@@ -53,6 +53,11 @@ type Job struct {
 	Action int
 	Accept string
 
+	// RetrySince, for a GitHub write sent again after GitHub failed it of its own
+	// (ErrGitHubServer), is when the first of those tries started: what it posts is looked
+	// for since then before it is posted again. Zero for a write's first try.
+	RetrySince time.Time
+
 	// Attempt is how many runs the match started before this one.
 	Attempt int
 

@@ -427,6 +427,45 @@ describe('Activity', () => {
     expect(platform.tryRoutineAgain).toHaveBeenCalledExactlyOnceWith(3, 2)
   })
 
+  it('offers Try again on one that ran with a step that failed, and says when there is nothing to try', async () => {
+    const page = activityPage({
+      days: [
+        {
+          date: '2026-06-15',
+          matches: [
+            autopilotMatch({
+              id: 31,
+              state: 'done',
+              reason: 'failed',
+              words: 'It ran, and a step failed.',
+              item: itemRef({ id: 2, number: 9 }),
+              effects: [],
+            }),
+          ],
+          groups: [],
+        },
+      ],
+    })
+
+    platform.autopilotActivity.mockResolvedValue(page)
+    platform.autopilotActivityFrom.mockResolvedValue(page)
+    platform.tryRoutineAgain.mockResolvedValueOnce([autopilotMatch({ id: 31, state: 'queued' })])
+    renderTab()
+
+    const today = within(await screen.findByRole('list', { name: 'Today' }))
+    const failed = today.getByText('A step failed').closest('li') as HTMLElement
+    const again = within(failed).getByRole('button', { name: 'Try again' })
+
+    expect(again).toHaveAttribute('title', 'Run it again from the step that failed, keeping the steps that went')
+
+    await userEvent.click(again)
+    expect(platform.tryRoutineAgain).toHaveBeenCalledExactlyOnceWith(3, 2)
+    expect(await screen.findByText(/will try again\.$/)).toBeInTheDocument()
+
+    await userEvent.click(within(failed).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText(/doesn’t match it now, so there’s nothing to try again/)).toBeInTheDocument()
+  })
+
   it('filters the lines by routine and by result', async () => {
     platform.autopilotActivity.mockResolvedValue(activityPage())
     renderTab()

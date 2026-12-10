@@ -18,6 +18,7 @@ import type {
 } from '../platform'
 import { counted, formatCount } from './format'
 import { itemKey } from './itemWorktrees'
+import type { RowTone } from './rowTone'
 import { formatAgo, formatTimeOfDay, formatUntil } from './time'
 
 // inboxURL is the user's GitHub inbox on the web, and doneURL its Done view, which lists
@@ -324,6 +325,28 @@ export function githubTypeOf(thread: { kind: ItemKind | ''; subjectType: string 
     default:
       return 'other'
   }
+}
+
+// failedRun reports a notification about a workflow run that failed, as GitHub titles one:
+// "CI workflow run failed for main branch".
+export function failedRun(group: Pick<ThreadGroup, 'subjectType' | 'title'>): boolean {
+  return (
+    (group.subjectType === 'CheckSuite' || group.subjectType === 'WorkflowRun') && /\bfail(ed|ure)\b/i.test(group.title)
+  )
+}
+
+// alertSubjects are the subjects of a security alert GitHub notifies of.
+const alertSubjects: ReadonlySet<string> = new Set(['RepositoryVulnerabilityAlert', 'RepositoryDependabotAlertsThread'])
+
+// threadTone is how a line stands out (lib/rowTone.ts): a workflow run that failed as
+// something gone wrong, a security alert as something that wants a look, and any other line
+// not at all.
+export function threadTone(group: Pick<ThreadGroup, 'subjectType' | 'title'>): RowTone | null {
+  if (failedRun(group)) {
+    return 'danger'
+  }
+
+  return alertSubjects.has(group.subjectType) ? 'warning' : null
 }
 
 // filterThreads picks the notifications a list shows, in their order: the unread alone or

@@ -190,8 +190,8 @@ it, on success and failure, so the update's snapshot says it ended and no progre
 ## A refresh GitHub failed
 
 A whole refresh that fails for a reason a later try may well not meet (`github.Retryable`: GitHub
-answering a 5xx, refusing it for its rate limits or asking the app to wait, or a request it never
-answered in full) is tried again soon, rather than at the scheduler's interval (`retry.go`).
+answering a 5xx or an internal error, refusing it for its rate limits or asking the app to wait, or a
+request it never answered in full) is tried again soon, rather than at the scheduler's interval (`retry.go`).
 `runRefresh` records how each refresh ended in `Service.retries` before the `changed()` that ends
 it: such a failure counts one more in a row and plans the next try `retryWait` after it, 15 seconds
 after the first, doubling up to `retryMost` (`DefaultInterval`, five minutes), and never sooner than

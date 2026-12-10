@@ -31,6 +31,7 @@ import {
   refusal,
   summaryText,
   threadGroups,
+  threadTone,
   threadItem,
   aboutText,
   bulkDoneText,
@@ -482,5 +483,23 @@ describe('bulkDoneText', () => {
       text: 'Marked 1 notification done on GitHub',
       detail: '3 couldn’t be marked',
     })
+  })
+})
+
+describe('threadTone', () => {
+  const about = (subjectType: string, title: string) => ({ subjectType, title })
+
+  it('tones a workflow run that failed red, and a security alert amber', () => {
+    expect(threadTone(about('CheckSuite', 'CI workflow run failed for main branch'))).toBe('danger')
+    expect(threadTone(about('WorkflowRun', 'Release workflow run failed for v1.2.0 branch'))).toBe('danger')
+    expect(threadTone(about('RepositoryVulnerabilityAlert', 'A vulnerable lib'))).toBe('warning')
+    expect(threadTone(about('RepositoryDependabotAlertsThread', 'Dependabot alerts'))).toBe('warning')
+  })
+
+  it('leaves a run that went, and anything else, plain', () => {
+    expect(threadTone(about('CheckSuite', 'CI workflow run succeeded for main branch'))).toBeNull()
+    expect(threadTone(about('CheckSuite', 'CI workflow run cancelled for main branch'))).toBeNull()
+    expect(threadTone(about('PullRequest', 'Fix the failed login'))).toBeNull()
+    expect(threadTone(about('Release', 'v1.0.0'))).toBeNull()
   })
 })

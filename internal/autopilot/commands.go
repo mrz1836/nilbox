@@ -335,9 +335,10 @@ func (e *Engine) runNow(ctx context.Context, id, itemID int64, anyway bool) (int
 	return m.ID, nil
 }
 
-// TryAgain resets the routine id's tries on the item, and opens again its match that gave
-// up, when the occurrence it was for still holds, with the user's OK; it returns the
-// matches it opened.
+// TryAgain resets the routine id's tries on the item, and opens again, with the user's OK,
+// its match that gave up or that ran with a step that failed, when the occurrence it was
+// for still holds: a match that failed goes on from its first step that failed, keeping
+// what went before it (reopenAt); it returns the matches it opened.
 func (s *Service) TryAgain(ctx context.Context, id, itemID int64) ([]Match, error) {
 	e, err := s.engineOrErr()
 	if err != nil {
@@ -381,15 +382,16 @@ func (e *Engine) tryAgain(ctx context.Context, id, itemID int64) ([]int64, error
 		return []int64{}, keyErr
 	}
 
-	opened, err := e.reopenGaveUp(ctx, id, itemID, key)
+	opened, err := e.reopenForAgain(ctx, id, itemID, key)
 	e.Wake()
 
 	return opened, err
 }
 
-// reopenGaveUp opens again, with the user's OK, the routine id's match on the item for
-// the occurrence key that gave up, and returns those it opened.
-func (e *Engine) reopenGaveUp(ctx context.Context, id, itemID int64, key string) ([]int64, error) {
+// reopenForAgain opens again, with the user's OK, the routine id's match on the item for
+// the occurrence key that gave up, or that ran and had a step fail, and returns those it
+// opened.
+func (e *Engine) reopenForAgain(ctx context.Context, id, itemID int64, key string) ([]int64, error) {
 	rows, err := e.ledger.q.ListItemMatches(ctx, queries.ListItemMatchesParams{ItemID: new(itemID), RowLimit: maxItemHistory})
 	if err != nil {
 		return nil, uierr.New("The item's history couldn't be read.", err)
@@ -398,8 +400,8 @@ func (e *Engine) reopenGaveUp(ctx context.Context, id, itemID int64, key string)
 	opened := []int64{}
 
 	for _, row := range rows {
-		if row.RoutineID != id || row.FireKey != key || State(row.State) != StateSkipped ||
-			Reason(row.Reason) != ReasonTries {
+		failed, again := triable(row, id, key)
+		if !again {
 			continue
 		}
 
@@ -408,12 +410,29 @@ func (e *Engine) reopenGaveUp(ctx context.Context, id, itemID int64, key string)
 			return nil, readErr
 		}
 
+		if failed {
+			m.reopenAt()
+		}
+
 		m.State, m.Reason, m.Detail, m.ClosedAt, m.Approved = string(StateQueued), "", "", nil, true
 		e.save(ctx, m)
 		opened = append(opened, m.ID)
 	}
 
 	return opened, nil
+}
+
+// triable reports whether row is the routine id's match for the occurrence key that Try
+// again opens: one that gave up, or, failed, one that ran with a step that failed.
+func triable(row queries.AutopilotMatch, id int64, key string) (failed, ok bool) {
+	if row.RoutineID != id || row.FireKey != key {
+		return false, false
+	}
+
+	gaveUp := State(row.State) == StateSkipped && Reason(row.Reason) == ReasonTries
+	failed = State(row.State) == StateDone && Reason(row.Reason) == ReasonFailed
+
+	return failed, gaveUp || failed
 }
 
 // fireKeyNow returns the occurrence the routine matches the item for now, "" when it

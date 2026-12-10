@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/mrz1836/nilbox/internal/autopilot"
 	"github.com/mrz1836/nilbox/internal/autopilot/catalog"
@@ -19,6 +20,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/prompts"
 	"github.com/mrz1836/nilbox/internal/review"
 	"github.com/mrz1836/nilbox/internal/textutil"
+	"github.com/mrz1836/nilbox/internal/timeline"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
@@ -92,15 +94,16 @@ func (g githubSteps) Read(ctx context.Context, it autopilot.ItemRef) error {
 	return err
 }
 
-// Send sends one action through the item's sheet.
+// Send sends one action through the item's sheet. An error GitHub caused of its own is
+// marked so (marked), which Autopilot sends again later.
 func (g githubSteps) Send(ctx context.Context, req autopilot.GitHubSend) (autopilot.GitHubSent, error) {
 	ctx = github.WithPurpose(ctx, github.PurposeAutopilot)
 
 	if req.Item.Kind == item.KindPR {
-		return g.sendPull(ctx, req)
+		return marked(ctx)(g.sendPull(ctx, req))
 	}
 
-	return g.sendIssue(ctx, req)
+	return marked(ctx)(g.sendIssue(ctx, req))
 }
 
 // MarkDone clears the item's GitHub notifications through the mirror, by hand
@@ -129,6 +132,96 @@ func (g githubSteps) Preview(ctx context.Context, it autopilot.ItemRef, a spec.G
 	return "", fmt.Errorf("%w: %q", errNoGitHubAction, a.Kind())
 }
 
+// marked returns what marks a GitHub write's error as GitHub failing it of its own
+// (autopilot.GitHubServerError) when a later try may well not meet it (github.Retryable:
+// a server error, a rate limit, no answer in full) and the app didn't cut the write off
+// itself, so Autopilot sends the write again later; it leaves any other error as it is: one
+// after which GitHub may have taken the write, which is never sent again on its own.
+func marked(ctx context.Context) func(autopilot.GitHubSent, error) (autopilot.GitHubSent, error) {
+	return func(sent autopilot.GitHubSent, err error) (autopilot.GitHubSent, error) {
+		if err == nil || ctx.Err() != nil || !github.Retryable(err) {
+			return sent, err
+		}
+
+		return sent, autopilot.GitHubServerError(err)
+	}
+}
+
+// postedWords say that a write GitHub failed of its own had gone through after all.
+const postedWords = "GitHub had posted it after all, so it wasn't posted again."
+
+// postSkew is how far behind this Mac's clock GitHub's may stamp a comment: a comment
+// stamped that much before a try started may still be that try's.
+const postSkew = 2 * time.Minute
+
+// postedSince reports whether entries, the newest page of the item's conversation as its
+// sheet read it right before, hold a comment or review (of one of kinds) the user posted at
+// or after since with the words body: one GitHub took after all, on a try it failed of its
+// own. A text the sheet's cache cut short matches by its start. A zero since, a first try,
+// holds none.
+func postedSince(entries []timeline.Entry, since time.Time, body string, kinds ...timeline.Kind) bool {
+	if since.IsZero() {
+		return false
+	}
+
+	want := sameWords(body)
+
+	for _, e := range entries {
+		at, err := time.Parse(time.RFC3339, e.At)
+		if !e.Mine || !slices.Contains(kinds, e.Kind) || err != nil || at.Before(since.Add(-postSkew)) {
+			continue
+		}
+
+		if got := sameWords(e.Body); got == want || e.Trimmed && strings.HasPrefix(want, got) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// sameWords is a comment's text as two copies of it compare: trimmed, with Windows line
+// ends as Unix ones.
+func sameWords(s string) string {
+	return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
+}
+
+// postedAlready answers an action that posts a comment (a reply, or asking Dependabot to
+// rebase), sent again after GitHub failed it of its own, as sent when the conversation the
+// sheet read right before holds it since its first try, as an entry of one of kinds (on a
+// pull request the review sheet posts a reply as a review that comments): GitHub took it
+// after all, and it is never posted twice. ok is false for any other action, a first try,
+// and one not found.
+func (g githubSteps) postedAlready(ctx context.Context, req autopilot.GitHubSend, entries []timeline.Entry,
+	kinds ...timeline.Kind,
+) (autopilot.GitHubSent, bool, error) {
+	if req.RetrySince.IsZero() {
+		return autopilot.GitHubSent{}, false, nil
+	}
+
+	var body string
+
+	switch {
+	case req.Action.Rebase != nil:
+		body = review.DependabotRebase
+	case req.Action.Reply != nil:
+		filled, err := g.fill(ctx, req.Item.ID, req.Action.Reply.Prompt)
+		if err != nil {
+			return autopilot.GitHubSent{}, false, err
+		}
+
+		body = filled
+	default:
+		return autopilot.GitHubSent{}, false, nil
+	}
+
+	if !postedSince(entries, req.RetrySince, body, kinds...) {
+		return autopilot.GitHubSent{}, false, nil
+	}
+
+	return autopilot.GitHubSent{Outcome: autopilot.GitHubSentIt, Words: postedWords}, true, nil
+}
+
 // sendPull sends one action to a pull request through the review sheet: decided again on
 // the sheet's read just made (its Refresh serves it, with no request), pinned to req.Head.
 func (g githubSteps) sendPull(ctx context.Context, req autopilot.GitHubSend) (autopilot.GitHubSent, error) {
@@ -137,12 +230,8 @@ func (g githubSteps) sendPull(ctx context.Context, req autopilot.GitHubSend) (au
 		return unread(err), nil
 	}
 
-	if !strings.EqualFold(rev.Head, req.Head) {
-		return autopilot.GitHubSent{Outcome: autopilot.GitHubPushedSince}, nil
-	}
-
-	if req.Action.Labels != nil {
-		return g.pullLabels(ctx, req, rev)
+	if sent, answered, answerErr := g.pullAnswered(ctx, req, rev); answered || answerErr != nil {
+		return sent, answerErr
 	}
 
 	action, ok := reviewActionOf(req.Action.Kind())
@@ -174,6 +263,24 @@ func (g githubSteps) sendPull(ctx context.Context, req autopilot.GitHubSend) (au
 	default:
 		return autopilot.GitHubSent{Outcome: autopilot.GitHubSentIt, Words: res.Message}, nil
 	}
+}
+
+// pullAnswered answers an action on the review sheet's read rev where it needs no act of
+// the sheet's, and reports whether it did: one pinned to a head pushed to since sends
+// nothing; a label change goes through the sheet's label edit; and a comment sent again
+// after GitHub failed it of its own that GitHub took after all is posted no more.
+func (g githubSteps) pullAnswered(ctx context.Context, req autopilot.GitHubSend, rev review.Review,
+) (autopilot.GitHubSent, bool, error) {
+	switch {
+	case !strings.EqualFold(rev.Head, req.Head):
+		return autopilot.GitHubSent{Outcome: autopilot.GitHubPushedSince}, true, nil
+	case req.Action.Labels != nil:
+		sent, err := g.pullLabels(ctx, req, rev)
+
+		return sent, true, err
+	}
+
+	return g.postedAlready(ctx, req, rev.Timeline.Items, timeline.KindComment, timeline.KindReviewed)
 }
 
 // pullOffer is what the review sheet's offers say of action: not offered (absent, or not
@@ -232,15 +339,13 @@ func (g githubSteps) sendIssue(ctx context.Context, req autopilot.GitHubSend) (a
 		return notOffered("Only a pull request has a branch."), nil
 	}
 
-	i := slices.IndexFunc(is.Offers, func(o issues.Offer) bool { return o.Action == issues.ActionComment })
+	if sent, posted, postErr := g.postedAlready(ctx, req, is.Timeline.Items, timeline.KindComment); posted ||
+		postErr != nil {
+		return sent, postErr
+	}
 
-	switch {
-	case i < 0:
-		return notOffered("The issue sheet doesn't offer a comment on it now."), nil
-	case !is.Offers[i].Enabled:
-		return notOffered(is.Offers[i].Reason), nil
-	case is.Offers[i].CommentBlocked != "":
-		return notOffered(is.Offers[i].CommentBlocked), nil
+	if sent, refused := issueCommentRefused(is.Offers); refused {
+		return sent, nil
 	}
 
 	body, err := g.fill(ctx, req.Item.ID, req.Action.Reply.Prompt)
@@ -254,6 +359,24 @@ func (g githubSteps) sendIssue(ctx context.Context, req autopilot.GitHubSend) (a
 	}
 
 	return autopilot.GitHubSent{Outcome: autopilot.GitHubSentIt, Words: res.Message}, nil
+}
+
+// issueCommentRefused is why the issue sheet's offers don't let a comment go now, and
+// whether they don't: no comment offered, or one not enabled or blocked, with the sheet's
+// reason.
+func issueCommentRefused(offers []issues.Offer) (autopilot.GitHubSent, bool) {
+	i := slices.IndexFunc(offers, func(o issues.Offer) bool { return o.Action == issues.ActionComment })
+
+	switch {
+	case i < 0:
+		return notOffered("The issue sheet doesn't offer a comment on it now."), true
+	case !offers[i].Enabled:
+		return notOffered(offers[i].Reason), true
+	case offers[i].CommentBlocked != "":
+		return notOffered(offers[i].CommentBlocked), true
+	}
+
+	return autopilot.GitHubSent{}, false
 }
 
 // issueLabels adds and takes off an issue's labels through the issue sheet's edit, sending
