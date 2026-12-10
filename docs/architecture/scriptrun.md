@@ -12,6 +12,12 @@ then the clone's lock, failing at once when the clone is busy, runs the program 
 (four runs at a time in the app; a release never waits for a slot), and ends it with a per-kind
 timeout or the stop ladder.
 
+Setup's Tools step follows an update in `RunPanel`. A progress event can replace a pending read,
+and closing the panel cancels it. The window's `Run`, `Runs`, and `Output` bindings let cancellation
+stop the database query and return an empty result for Wails to discard. Sending the cancellation
+back as an error would raise a second rejection after the window's promise had already settled.
+Go consumers share the same engine and receive the original read error.
+
 A spec's `Before`, run under the lock and a slot, may work the command out there, and its `Progress`
 says how far the run has got and whether Stop is let through now: the bound `Run` carries it, `Stop`
 refuses with the kind's words (`ErrStopRefused`), quitting signals a run only once its kind lets it

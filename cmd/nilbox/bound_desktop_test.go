@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -12,9 +13,12 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/mrz1836/nilbox/internal/appdata"
 	"github.com/mrz1836/nilbox/internal/brand"
+	"github.com/mrz1836/nilbox/internal/core"
 	"github.com/mrz1836/nilbox/internal/desktop"
 	"github.com/mrz1836/nilbox/internal/pane"
+	"github.com/mrz1836/nilbox/internal/scriptrun"
 	"github.com/mrz1836/nilbox/internal/testutil"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
@@ -94,4 +98,35 @@ func TestSettingsPaneIsBoundAndItsRefusalReachesTheWindowWorded(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"message":"Pane isn't installed, so it has nothing to turn off."}`, string(cause))
 	assert.Empty(t, nothing.Calls())
+}
+
+// TestCancelledRunReadsThroughTheBinding exercises the point where Wails turns any
+// returned error into a failed call, including an error wrapping context.Canceled.
+//
+//nolint:paralleltest // application.New sets the runtime's one global application
+func TestCancelledRunReadsThroughTheBinding(t *testing.T) {
+	application.New(application.Options{Name: brand.Name})
+
+	paths := appdata.NewPaths(t.TempDir())
+	testutil.DBFile(t, paths.DB)
+
+	c, err := core.Bootstrap(t.Context(), core.Options{Home: t.TempDir(), Paths: paths, Runner: &testutil.Runner{Err: errAsks}})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = c.Close() })
+
+	bound, err := bind(c.ScriptRuns)
+	require.NoError(t, err)
+
+	bindings := application.NewBindings(desktop.MarshalError, nil)
+	require.NoError(t, bindings.Add(bound))
+
+	typ := reflect.TypeFor[scriptrun.Service]()
+	method := bindings.Get(&application.CallOptions{MethodName: typ.PkgPath() + "." + typ.Name() + ".Run"})
+	require.NotNil(t, method)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err = method.Call(ctx, []json.RawMessage{json.RawMessage("1")})
+	require.NoError(t, err)
 }

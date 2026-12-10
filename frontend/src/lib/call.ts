@@ -42,6 +42,8 @@ export function start<T>(make: () => PromiseLike<T>): PromiseLike<T> {
 // cancel cancels a call that can be cancelled, as the bound calls can, which stops the
 // work behind it; other promises run on, and the caller ignores their answer. A cancelled
 // call rejects, so it needs a rejection handler, as every promise the hooks wait on has.
+// Wails' cancel() itself always fulfills. If Go returns an error after cancellation,
+// Wails raises a separate unhandled rejection, even when the call has a handler.
 export function cancel(call: PromiseLike<unknown>): void {
   if ('cancel' in call && typeof call.cancel === 'function') {
     void (call.cancel as () => unknown)()
