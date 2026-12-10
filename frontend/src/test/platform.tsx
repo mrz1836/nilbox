@@ -570,6 +570,7 @@ function answers(
 
     getSettings: () => stored(),
     setTerminal: (terminal) => stored({ terminal }),
+    setRunsTerminal: (runsTerminal) => stored({ runsTerminal }),
     setCloneRoot: (cloneRoot) => stored({ cloneRoot }),
     addCloneLocations: (paths) =>
       stored({ cloneLocations: (paths ?? []).map((path) => ({ path, kind: 'folder' as const })) }),

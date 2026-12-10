@@ -795,7 +795,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// One terminal opens the runs in the user's terminal, and the terminal in a run's folder
 	// or a clone, for the runs and for Release alike.
 	terminals := terminalRuns{
-		launch: opts.Paths.Launch, opener: launcher.NewCommandOpener(launch), clock: opts.Clock, logger: logger,
+		launch: opts.Paths.Launch, opener: launcher.NewCommandOpener(launch, "/Applications", filepath.Join(opts.Home, "Applications")), clock: opts.Clock, logger: logger,
 		shell: shellEnv.Shell,
 	}
 	worktreeTerm.opener = terminals

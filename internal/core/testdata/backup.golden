@@ -10,6 +10,7 @@
       "codex": "default"
     },
     "terminal": "iterm2",
+    "runsTerminal": "",
     "worktreeDefault": true,
     "followSessions": true,
     "codexEffort": false,

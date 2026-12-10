@@ -1240,6 +1240,7 @@ export const {
 export const {
   Get: getSettings,
   SetTerminal: setTerminal,
+  SetRunsTerminal: setRunsTerminal,
   SetCloneRoot: setCloneRoot,
   AddCloneLocations: addCloneLocations,
   RemoveCloneLocation: removeCloneLocation,

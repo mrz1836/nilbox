@@ -733,6 +733,15 @@ export function SetRunsIn(place: integrationprefs$0.RunsIn): $CancellablePromise
 }
 
 /**
+ * SetRunsTerminal stores the terminal followed runs open in when the launch terminal hosts
+ * launches itself, "" for automatic or a terminal that doesn't host launches, and returns
+ * the settings with it.
+ */
+export function SetRunsTerminal(id: terminal$0.ID): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(3360200947, id);
+}
+
+/**
  * SetScriptSources stores which sources Repo scripts lists besides the user's own scripts,
  * magex's targets and the commands in a repository's own files (t3.json and
  * .vscode/tasks.json), and returns the settings with them. Nothing else hears of it: Repo

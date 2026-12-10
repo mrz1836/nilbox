@@ -181,7 +181,8 @@ func repositoriesLine(s settings.Settings, launchDefaults string) string {
 }
 
 func launchingLine(s settings.Settings) string {
-	return pageLine("Launching", "terminal "+string(s.Terminal), "default agent "+string(s.DefaultAgent),
+	return pageLine("Launching", "terminal "+string(s.Terminal), "runs open in "+runsTerminalWords(string(s.RunsTerminal)),
+		"default agent "+string(s.DefaultAgent),
 		"profiles "+profileWords(s.DefaultProfiles), "start in a worktree "+onOff(s.WorktreeDefault),
 		"follow sessions "+onOff(s.FollowSessions),
 		fmt.Sprintf("Codex effort %s, fast %s", onOff(s.CodexEffort), onOff(s.CodexFast)),
@@ -341,6 +342,15 @@ func describeAgentLine(c describeit.AgentChoice) string {
 	return fmt.Sprintf("Describe it's agent: profile %s · model %s · effort %s",
 		ownOrDefault(c.Profile == "" || c.Profile == profiles.DefaultName),
 		cmp.Or(c.Model, "the default"), cmp.Or(c.Effort, "the default"))
+}
+
+// runsTerminalWords words the terminal followed runs open in, "automatic" when none is set.
+func runsTerminalWords(id string) string {
+	if id == "" {
+		return "automatic"
+	}
+
+	return id
 }
 
 // onOff words a switch.

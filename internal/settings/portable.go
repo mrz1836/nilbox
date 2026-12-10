@@ -49,6 +49,7 @@ type Portable struct {
 	DefaultAgent        *agent.ID            `json:"defaultAgent,omitempty"`
 	DefaultProfiles     map[agent.ID]string  `json:"defaultProfiles,omitempty"`
 	Terminal            *terminal.ID         `json:"terminal,omitempty"`
+	RunsTerminal        *terminal.ID         `json:"runsTerminal,omitempty"`
 	WorktreeDefault     *bool                `json:"worktreeDefault,omitempty"`
 	FollowSessions      *bool                `json:"followSessions,omitempty"`
 	CodexEffort         *bool                `json:"codexEffort,omitempty"`
@@ -204,6 +205,7 @@ func portableOf(set Settings) Portable {
 
 	return Portable{
 		DefaultAgent: &set.DefaultAgent, DefaultProfiles: maps.Clone(set.DefaultProfiles), Terminal: &set.Terminal,
+		RunsTerminal:    &set.RunsTerminal,
 		WorktreeDefault: &set.WorktreeDefault, FollowSessions: &set.FollowSessions, CodexEffort: &set.CodexEffort,
 		CodexFast: &set.CodexFast, ClaudeAPIKey: &set.ClaudeAPIKey, CodexAPIKey: &set.CodexAPIKey,
 		WorktreeAutoCleanup: &set.WorktreeAutoCleanup, ReviewCleanup: &set.WorktreeReviewCleanup, Branches: &set.Branches,
@@ -453,6 +455,11 @@ func (s *Service) portableFields() []portableField {
 	fields = append(fields,
 		pointerField("Terminal", tellsNothing, func(p Portable) *terminal.ID { return p.Terminal },
 			func(_ context.Context, id terminal.ID) (map[string]string, error) { return checkTerminal(id) },
+			func(id terminal.ID) string { return string(id) }),
+		pointerField("Runs open in", tellsNothing, func(p Portable) *terminal.ID { return p.RunsTerminal },
+			func(_ context.Context, id terminal.ID) (map[string]string, error) {
+				return checkRunsTerminal(id, terminal.HostsLaunches)
+			},
 			func(id terminal.ID) string { return string(id) }),
 		boolField("Start in a worktree", tellsNothing, KeyWorktreeDefault, func(p Portable) *bool { return p.WorktreeDefault }),
 		boolField("Follow agent sessions", tellsSessions, KeyFollowSessions, func(p Portable) *bool { return p.FollowSessions }),

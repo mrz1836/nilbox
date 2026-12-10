@@ -32,6 +32,7 @@ func launchSettings(s settings.Settings) launcher.LaunchSettings {
 		DefaultProfiles: maps.Clone(s.DefaultProfiles),
 		WorktreeDefault: s.WorktreeDefault,
 		Terminal:        s.Terminal,
+		RunsTerminal:    s.RunsTerminal,
 		CloneRoot:       s.CloneRoot,
 		CloneLocations:  s.CloneLocations,
 		TrustedBots:     s.TrustedBots,

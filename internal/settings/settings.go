@@ -72,6 +72,10 @@ const (
 	// KeyTerminal is the terminal app launches open in.
 	KeyTerminal = "launch.terminal"
 
+	// KeyRunsTerminal is the terminal followed runs open in when the launch terminal hosts
+	// launches itself: "" for the first other terminal installed.
+	KeyRunsTerminal = "launch.runsTerminal"
+
 	// KeyFollowSessions is whether the app follows the agent sessions it launches.
 	KeyFollowSessions = "launch.followSessions"
 
@@ -162,6 +166,11 @@ type Settings struct {
 
 	// Terminal is TerminalITerm2, TerminalWarp, or TerminalApp.
 	Terminal terminal.ID `json:"terminal"`
+
+	// RunsTerminal is the terminal followed runs open in when the launch terminal hosts
+	// launches itself, or "" for the first other terminal installed. It is never one that
+	// hosts launches.
+	RunsTerminal terminal.ID `json:"runsTerminal"`
 
 	// FollowSessions follows each agent session a launch starts from its item: what it
 	// is doing, and what it last said. Sessions are recorded either way.
@@ -483,6 +492,28 @@ func checkTerminal(id terminal.ID) (map[string]string, error) {
 	}
 
 	return map[string]string{KeyTerminal: string(id)}, nil
+}
+
+// SetRunsTerminal stores the terminal followed runs open in when the launch terminal hosts
+// launches itself, "" for automatic or a terminal that doesn't host launches, and returns
+// the settings with it.
+func (s *Service) SetRunsTerminal(ctx context.Context, id terminal.ID) (Settings, error) {
+	values, err := checkRunsTerminal(id, terminal.HostsLaunches)
+	if err != nil {
+		return Settings{}, err
+	}
+
+	return s.save(ctx, setMany(values, ""))
+}
+
+// checkRunsTerminal refuses a terminal that is not "", or one of the choices that hosts no
+// launches (hosts says which do), and returns its write.
+func checkRunsTerminal(id terminal.ID, hosts func(terminal.ID) bool) (map[string]string, error) {
+	if id != "" && (!terminal.Valid(id) || hosts(id)) {
+		return nil, fmt.Errorf("%w %q: choose one of %s", ErrInvalidTerminal, id, quotedRunsTerminals(hosts))
+	}
+
+	return map[string]string{KeyRunsTerminal: string(id)}, nil
 }
 
 // FollowSessions returns whether the app follows the agent sessions it launches: the
@@ -924,6 +955,10 @@ func fromStored(stored map[string]string) Settings {
 		out.Terminal = v
 	}
 
+	if v := terminal.ID(stored[KeyRunsTerminal]); terminal.Valid(v) && !terminal.HostsLaunches(v) {
+		out.RunsTerminal = v
+	}
+
 	if v, ok := decodeWindowSize(stored[KeyWindowSize]); ok {
 		out.WindowSize = v
 	}
@@ -939,6 +974,20 @@ func quotedTerminals() string {
 
 	for i, id := range ids {
 		quoted[i] = strconv.Quote(string(id))
+	}
+
+	return strings.Join(quoted, ", ")
+}
+
+// quotedRunsTerminals lists the terminals that can be the runs terminal, each quoted, for
+// an error.
+func quotedRunsTerminals(hosts func(terminal.ID) bool) string {
+	var quoted []string
+
+	for _, id := range terminal.All() {
+		if !hosts(id) {
+			quoted = append(quoted, strconv.Quote(string(id)))
+		}
 	}
 
 	return strings.Join(quoted, ", ")
@@ -1026,7 +1075,7 @@ func settingKeys() []string {
 	}
 
 	return append(append(keys,
-		KeyWorktreeDefault, KeyWorktreeAutoCleanup, KeyWorktreeReviewCleanup, KeyTerminal, KeyFollowSessions, KeyCodexEffort, KeyCodexFast,
+		KeyWorktreeDefault, KeyWorktreeAutoCleanup, KeyWorktreeReviewCleanup, KeyTerminal, KeyRunsTerminal, KeyFollowSessions, KeyCodexEffort, KeyCodexFast,
 		KeyClaudeAPIKey, KeyCodexAPIKey, KeyCloneRoot, KeyCloneLocations, KeyTrustedBots,
 		KeySnoozeDays, KeyWindowSize,
 		snooze.PrefWakeCommits, snooze.PrefWakeReviews, snooze.PrefWakeComments, snooze.PrefWakeReady,

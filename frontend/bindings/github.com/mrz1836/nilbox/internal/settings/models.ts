@@ -454,6 +454,13 @@ export interface Settings {
     "terminal": terminal$0.ID;
 
     /**
+     * RunsTerminal is the terminal followed runs open in when the launch terminal hosts
+     * launches itself, or "" for the first other terminal installed. It is never one that
+     * hosts launches.
+     */
+    "runsTerminal": terminal$0.ID;
+
+    /**
      * FollowSessions follows each agent session a launch starts from its item: what it
      * is doing, and what it last said. Sessions are recorded either way.
      */

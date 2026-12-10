@@ -175,7 +175,7 @@ func (s launchSettings) Get(ctx context.Context) (LaunchSettings, error) {
 
 	return LaunchSettings{
 		DefaultAgent: all.DefaultAgent, DefaultProfiles: all.DefaultProfiles, WorktreeDefault: all.WorktreeDefault,
-		Terminal: all.Terminal, CloneRoot: all.CloneRoot, CloneLocations: all.CloneLocations, TrustedBots: all.TrustedBots,
+		Terminal: all.Terminal, RunsTerminal: all.RunsTerminal, CloneRoot: all.CloneRoot, CloneLocations: all.CloneLocations, TrustedBots: all.TrustedBots,
 		EffortOverrides: all.CodexEffort, FastMode: all.CodexFast, APIKeys: all.APIKeys(),
 		FixTellAuthor: all.FixTellAuthor,
 	}, nil

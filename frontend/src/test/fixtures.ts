@@ -1358,6 +1358,7 @@ export function settings(overrides: Partial<Settings> = {}): Settings {
     worktreeAutoCleanup: true,
     worktreeReviewCleanup: true,
     terminal: 'iterm2',
+    runsTerminal: '',
     followSessions: true,
     codexEffort: false,
     codexFast: false,

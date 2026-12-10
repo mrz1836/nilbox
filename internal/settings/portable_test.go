@@ -16,6 +16,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/branchrules"
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/integrationprefs"
+	"github.com/mrz1836/nilbox/internal/launcher/terminal"
 	"github.com/mrz1836/nilbox/internal/localrepos"
 	"github.com/mrz1836/nilbox/internal/notifyprefs"
 	"github.com/mrz1836/nilbox/internal/profiles"
@@ -74,6 +75,7 @@ func customize(t *testing.T, svc *Service, db *sql.DB, home string) string {
 		func() (Settings, error) { return svc.SetDefaultAgent(ctx, agent.Codex) },
 		func() (Settings, error) { return svc.SetDefaultProfile(ctx, agent.Claude, workProfile) },
 		func() (Settings, error) { return svc.SetTerminal(ctx, TerminalApp) },
+		func() (Settings, error) { return svc.SetRunsTerminal(ctx, TerminalITerm2) },
 		func() (Settings, error) { return svc.SetWorktreeDefault(ctx, false) },
 		func() (Settings, error) { return svc.SetFollowSessions(ctx, false) },
 		func() (Settings, error) { return svc.SetCodexFast(ctx, true) },
@@ -223,6 +225,30 @@ func TestPortableSettingsRoundTrip(t *testing.T) {
 	again, err := part.PlanPortable(t.Context(), read)
 	require.NoError(t, err)
 	assert.Empty(t, changed(again.Plan), "importing the same settings again changes nothing")
+}
+
+func TestPlanPortableLeavesOutAnUnknownRunsTerminalWithANote(t *testing.T) {
+	t.Parallel()
+
+	svc, db, _ := newTestService(t)
+	require.NoError(t, testutil.ErrOf(svc.SetRunsTerminal(t.Context(), TerminalITerm2)))
+
+	unknown, text := terminal.ID("no-such-terminal"), TextSizeLarger
+	part := NewBackupPart(svc)
+
+	plan, err := part.PlanPortable(t.Context(), Portable{RunsTerminal: &unknown, TextSize: &text})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		`Runs open in was left as it is. Unknown terminal "no-such-terminal": choose one of "iterm2", "warp", "terminal".`,
+	}, plan.Notes)
+	assert.Equal(t, []string{"Text size"}, changed(plan.Plan), "the rest imports")
+
+	applyPlan(t, part, db, plan)
+
+	got, err := svc.Get(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, TerminalITerm2, got.RunsTerminal, "left as it was")
+	assert.Equal(t, TextSizeLarger, got.TextSize)
 }
 
 func TestPlanPortableLeavesOutWhatItRefusesWithANote(t *testing.T) {
