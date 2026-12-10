@@ -351,6 +351,9 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		"sessions.Service.List": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Sessions.List(ctx)
 		},
+		"sessions.Service.EndedTogether": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.Sessions.EndedTogether(ctx)
+		},
 		"fixes.Service.Recent": func(ctx context.Context, c *Core, ids seededItems) (any, error) {
 			// A pass that listed nothing yet, so its items are the empty list a pass starts with.
 			err := fixes.Record(ctx, c.Fixes, fixes.Started{

@@ -654,6 +654,95 @@ func (q *Queries) RecentSessions(ctx context.Context, arg RecentSessionsParams) 
 	return items, nil
 }
 
+const resumableEnded = `-- name: ResumableEnded :many
+SELECT s.id, s.agent_session_id, s.resumed_from, s.agent, s.profile, s.config_dir, s.prompt, s.prompt_head,
+    s.terminal, s.item_id, s.owner, s.name, s.kind, s.number, s.title, s.url, s.dir, s.clone_path, s.worktree, s.pid,
+    s.state, s.state_detail, s.last_message, s.launched_at, s.linked_at, s.state_at, s.ended_at, s.permission,
+    s.worktree_action, s.launch_notice, s.run_id, s.github_event, s.github_event_commit, s.github_event_at,
+    s.terminal_ref, s.start_by
+FROM agent_sessions AS s
+WHERE s.state = 'ended' AND s.agent_session_id <> '' AND s.run_id = 0 AND s.kind <> ''
+    AND s.ended_at >= ?1
+    AND NOT EXISTS (
+        SELECT 1 FROM agent_sessions AS o
+        WHERE o.id <> s.id AND (
+            (o.dir = s.dir AND (o.state <> 'ended' OR o.launched_at > s.launched_at
+                OR (o.launched_at = s.launched_at AND o.id > s.id)))
+            OR (o.state <> 'ended' AND o.agent_session_id = s.agent_session_id)))
+ORDER BY s.ended_at DESC, s.id DESC
+LIMIT ?2
+`
+
+type ResumableEndedParams struct {
+	Since    *time.Time
+	RowLimit int64
+}
+
+// ResumableEnded returns the sessions that ended since a time and could be resumed now, the
+// last to end first, up to row_limit: each on an item (not a repository's launch's) in the
+// user's terminal (not a background run's), its conversation named by the agent, and the
+// newest session of its folder, with no session that has not ended there or carrying its
+// conversation on.
+func (q *Queries) ResumableEnded(ctx context.Context, arg ResumableEndedParams) ([]AgentSession, error) {
+	rows, err := q.db.QueryContext(ctx, resumableEnded, arg.Since, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AgentSession{}
+	for rows.Next() {
+		var i AgentSession
+		if err := rows.Scan(
+			&i.ID,
+			&i.AgentSessionID,
+			&i.ResumedFrom,
+			&i.Agent,
+			&i.Profile,
+			&i.ConfigDir,
+			&i.Prompt,
+			&i.PromptHead,
+			&i.Terminal,
+			&i.ItemID,
+			&i.Owner,
+			&i.Name,
+			&i.Kind,
+			&i.Number,
+			&i.Title,
+			&i.URL,
+			&i.Dir,
+			&i.ClonePath,
+			&i.Worktree,
+			&i.Pid,
+			&i.State,
+			&i.StateDetail,
+			&i.LastMessage,
+			&i.LaunchedAt,
+			&i.LinkedAt,
+			&i.StateAt,
+			&i.EndedAt,
+			&i.Permission,
+			&i.WorktreeAction,
+			&i.LaunchNotice,
+			&i.RunID,
+			&i.GithubEvent,
+			&i.GithubEventCommit,
+			&i.GithubEventAt,
+			&i.TerminalRef,
+			&i.StartBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateSession = `-- name: UpdateSession :execrows
 UPDATE agent_sessions SET
     agent_session_id = ?1,

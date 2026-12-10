@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"os"
 	"slices"
+	"sync"
+	"time"
 
 	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/brand"
@@ -114,6 +116,11 @@ type Service struct {
 	tokens  RunTokens
 	clock   clock.Clock
 	logger  *slog.Logger
+
+	// mu guards dismissed, the newest end of the sessions that ended together the user set
+	// aside (DismissEndedTogether), or the zero time.
+	mu        sync.Mutex
+	dismissed time.Time
 }
 
 // NewService returns the Service over cfg.

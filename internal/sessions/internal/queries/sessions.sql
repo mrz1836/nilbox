@@ -103,6 +103,29 @@ WHERE state = 'ended' AND agent_session_id <> '' AND ended_at >= sqlc.arg(since)
 ORDER BY ended_at DESC, id DESC
 LIMIT sqlc.arg(row_limit);
 
+-- name: ResumableEnded :many
+-- ResumableEnded returns the sessions that ended since a time and could be resumed now, the
+-- last to end first, up to row_limit: each on an item (not a repository's launch's) in the
+-- user's terminal (not a background run's), its conversation named by the agent, and the
+-- newest session of its folder, with no session that has not ended there or carrying its
+-- conversation on.
+SELECT s.id, s.agent_session_id, s.resumed_from, s.agent, s.profile, s.config_dir, s.prompt, s.prompt_head,
+    s.terminal, s.item_id, s.owner, s.name, s.kind, s.number, s.title, s.url, s.dir, s.clone_path, s.worktree, s.pid,
+    s.state, s.state_detail, s.last_message, s.launched_at, s.linked_at, s.state_at, s.ended_at, s.permission,
+    s.worktree_action, s.launch_notice, s.run_id, s.github_event, s.github_event_commit, s.github_event_at,
+    s.terminal_ref, s.start_by
+FROM agent_sessions AS s
+WHERE s.state = 'ended' AND s.agent_session_id <> '' AND s.run_id = 0 AND s.kind <> ''
+    AND s.ended_at >= sqlc.arg(since)
+    AND NOT EXISTS (
+        SELECT 1 FROM agent_sessions AS o
+        WHERE o.id <> s.id AND (
+            (o.dir = s.dir AND (o.state <> 'ended' OR o.launched_at > s.launched_at
+                OR (o.launched_at = s.launched_at AND o.id > s.id)))
+            OR (o.state <> 'ended' AND o.agent_session_id = s.agent_session_id)))
+ORDER BY s.ended_at DESC, s.id DESC
+LIMIT sqlc.arg(row_limit);
+
 -- name: CountLiveConversation :one
 -- CountLiveConversation counts the sessions not ended that the agent names
 -- agent_session_id: the ones carrying on that conversation.
