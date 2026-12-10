@@ -109,7 +109,21 @@ it, as Settings → Pane's do in `platform/pane.ts`, which only `PaneSettings.ts
 load with the settings page's chunk; its data types may stay in `index.ts` as type-only imports, which
 cost nothing. Its fake is a separate export of `test/platform.tsx` (`panePlatform`, built like
 `platform`), installed for every test file by one `vi.mock` line in `test/setup.ts`, so a test keeps its
-one mock line for the platform.
+one mock line for the platform. `platform/endedTogether.ts` is another, `endedTogetherPlatform` its fake.
+
+`components/EndedTogether.tsx` is the sessions that ended together
+([internal/sessions](../sessions.md#sessions-that-ended-together)), loaded after the first paint
+through one default export, which each lazy load costs the first paint least: given `line`, the
+line above a sessions panel's list (`SessionPanel`'s lazy `EndedTogether`), read again on each
+`sessions:updated`, with **Resume…** and its dismiss (×); else the window's one home of the dialog
+(`EndedTogetherHost`), which App keeps mounted beside the quit dialog, outside the setup's inert
+column, and which opens on the menu bar's `sessions:endedTogether` and on a line's **Resume…** (a
+module-scoped `EventTarget`), unless the first-run setup holds the window. The dialog lists them as
+it opened, each ticked, and calls `resumeMany` once with the ticked ones; while that runs it marks
+each one whose conversation a session carries on again (`listSessions`, read on
+`sessions:updated`) and offers Stop, which, like Escape, cancels the call (the app stops before
+the next) and closes; then it shows each outcome, a `needsYou` one with **Open its card** (App's
+`showItem`).
 
 Theme colors come from the `--color-*` tokens `internal/brandgen` writes to
 `frontend/src/generated/theme.css`, whose `@theme` block first resets Tailwind's own palette

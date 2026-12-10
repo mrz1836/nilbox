@@ -71,6 +71,32 @@ has its actions:
   can't be removed. The card then follows the next session that ended within the day, or
   none.
 
+## Sessions that ended together
+
+Quitting a terminal, Pane pausing a pane, or closing a terminal window ends every session in it at
+once. When two or more sessions you could resume ended within two minutes of each other in the last
+day, each the newest in its folder with nothing running there since, any item's sessions panel
+says so above its list, **3 sessions ended together 5m ago · Resume…**, and so does the [menu
+bar](#the-menu-bar-and-banners) (**3 sessions ended together at 3:42 PM · Resume…**). Only the
+newest such group counts. Nothing is resumed until you ask:
+
+- **Resume…** (or the menu bar's line, which opens the window) shows each of them, its item, its
+  agent and prompt, and the terminal it ran in, every box ticked. Untick any to leave it.
+- **Resume 3** resumes the ticked ones one at a time, each exactly as its own **Resume** would,
+  in the terminal chosen in Settings → Launching: the same holds and checks, and the same
+  outside-contributor limits. One that would ask you first, as when a session runs in its folder
+  or the pull request's agent files changed, is left alone with the reason and **Open its card**,
+  where its **Resume** asks as usual; one that can't be resumed says why; the rest go on. In Pane
+  each opens as a new tab in its pane, and only the last brings Pane forward.
+- In a terminal that has to open each one, as Pane does, this can take a while: the dialog marks
+  each one resumed as it opens, and **Stop** (or Esc) leaves the rest as they are. Once done, it
+  shows how each came out.
+- **×** on the line hides it until more sessions end together. A restart of the app may bring it
+  back until the sessions are a day old.
+
+The line goes once fewer than two of them are left to resume, the others resumed, running again,
+or a day old.
+
 ## Show in terminal
 
 **Show in terminal**, on the card (**Show terminal** while the session waits on you), in the
@@ -213,8 +239,10 @@ holds a launch back, and while following is off nothing does.
 
 Sessions waiting for your approval or input are listed first in the [menu bar](menu-bar.md), under
 **Waiting for you**, the longest waiting first and five at most, then how many more; click one to
-bring its terminal tab forward, or the item when the tab can't be found. The menu is redrawn only
-when what it lists changes. Two banners, **Sessions waiting for you** (once a session has waited
+bring its terminal tab forward, or the item when the tab can't be found. Below them, a line says
+when [sessions ended together](#sessions-that-ended-together); its click opens the window on the
+dialog that resumes them, never resuming any from the menu. The menu is redrawn only when what it
+lists changes. Two banners, **Sessions waiting for you** (once a session has waited
 five seconds) and **Sessions finishing a turn**, start off, since Claude Code and Codex can already
 notify through your terminal. Turn them on in Settings → Notifications.
 

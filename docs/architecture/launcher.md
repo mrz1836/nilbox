@@ -65,7 +65,7 @@ after the agent's own (so the Preview lists them) and a `Plan.RunOnce` with the 
 again, and the late one. `start` hands a host `OpenLaunch` and any other driver `Open`. The host gets
 the pane's name (`<repo> #<n>`, `<repo> · <prompt name>`, or the repository alone for any launch in the
 clone, an item's or a repository's with its worktree off), `Repo` (the repository's name, for the host's words), the tab `<Agent> · <prompt nickname>` (`Resume` for a resume or take-over), `Focus` (false for a
-routine's launch), `Known` (the newest ref of the folder from `Config.Refs`, a `TabRefs`; a failed read
+routine's launch, and for each of a `ResumeMany`'s but its last), `Known` (the newest ref of the folder from `Config.Refs`, a `TabRefs`; a failed read
 is none), and `Page` (the item's github.com page, only with `LaunchSettings.PaneShowsItem` and only for
 an item). What it returns is recorded: `Opened.Ref` as the session's `terminal_ref`, and `Opened.Notice`
 joined to the worktree's, for the result and the ledger alike, on a context detached from the caller's
@@ -166,6 +166,19 @@ and writable folders, no fence hook, and `--ask-for-approval on-request` rather 
 (`profile`), under the trust rule; a fence whose settings are gone is `ErrNoFence`. The bound
 `TakeOver` stops a background run first through its `TakeOvers` (core's `backgroundAgents`), then
 resumes it so, in its worktree, held back as a launch is.
+
+The bound `ResumeMany(ids)` (`resumemany.go`) resumes the sessions that ended together the user
+ticked ([internal/sessions](sessions.md#sessions-that-ended-together)) through `Resume`, one at a
+time and in order, so each is checked again (its holds, the trust rule, the outside contributor's
+limit) and they never race for a terminal, as two starts of a quit Pane would; each takes no
+longer than its own terminal's open (Pane's 90 s `PaneBudget`). It answers a `ResumeOutcome` per
+ID (`ResumeState`: `resumed`, with the launch's notice; `needsYou`, a hold in words, never
+confirmed; `failed`, `Resume`'s own words, as for an ID the ledger doesn't hold or a conversation
+already opening or running, tried once), each ID once at its first place, and stops before the
+next once its context ends, as when the window cancels the call; the one opening is recorded as
+any cancelled launch is. Only the last is opened without `sessionRef.quiet`, so it alone brings a
+host forward (`Launch.Focus`); a routine's launch is quiet too. Its sessions are in distinct
+folders, so neither the folder claim nor core's per-folder Pane lock stops one for another.
 
 `launcher.AgentEnv` is the one rule for every agent start's environment (a launch, a resume, a
 take-over, a routine's run in the terminal, a background run, and Describe it's turns): the

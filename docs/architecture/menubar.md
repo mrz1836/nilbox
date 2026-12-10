@@ -3,8 +3,8 @@
 [Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/menubar`](../../internal/menubar) · Guide: [Autopilot's notifications and the menu bar](../guide/autopilot/notifications-and-menu-bar.md), [Menu bar and notifications](../guide/menu-bar.md)
 
 `internal/menubar/` is what decides the menu bar icon's words: it works out the count beside it
-and every row of its menu, from the stored inbox, the agent sessions waiting for the user,
-Autopilot's glance, the Security tab's cards, and the app's update. It is pure: it keeps no state, reads nothing itself,
+and every row of its menu, from the stored inbox, the agent sessions waiting for the user and
+those that ended together, Autopilot's glance, the Security tab's cards, and the app's update. It is pure: it keeps no state, reads nothing itself,
 and imports no Wails; of the app it imports only `agent`, `brand`, `inbox`, `sessions`,
 `textutil`, and `update`, for the values it is handed (`inbox.Snapshot`, `sessions.Session`,
 `update.Status`) and their helpers, so it builds and is tested on any OS. The desktop shell
@@ -48,8 +48,20 @@ the user sees is [The menu bar icon](../guide/menu-bar.md#the-menu-bar-icon).
   of an item that isn't muted ends, and the count goes up with nothing stored; zero for none.
 - **Autopilot.** `Autopilot` is `AutopilotGroup(autopilot, now)` (below).
 
-`Summary.Updates` is left empty: the shell fills it in from `UpdateRows`, and so is
-`Summary.Security`, which it fills in from `SecurityGroup`.
+`Summary.Updates` is left empty: the shell fills it in from `UpdateRows`, and so are
+`Summary.Security`, which it fills in from `SecurityGroup`, and `Summary.EndedTogether`.
+
+## The sessions that ended together (`together.go`)
+
+`EndedTogetherLine(ended, now)` works out the line after the sessions waiting from what the
+sessions service says ended together (`sessions.Service.EndedTogether`, the last to end first; see
+[internal/sessions](sessions.md#sessions-that-ended-together)): none for fewer than two, else
+`Label` "3 sessions ended together at 3:42 PM · Resume…" (the last end today, "on Dec 9 at 11:58
+PM" before), `Tooltip` their labels, the first `PerSection` and "and N more", and `Until`, when the
+first to end is `sessions.ReviveWindow` old and the line changes with nothing stored.
+`SameEndedTogether` reports two lines that read the same. A click only opens the window on the
+dialog that resumes them (`Shell.ResumeEndedTogether`, which emits
+`event.EndedTogetherRequested`); nothing is resumed from the menu.
 
 ## Autopilot's group (`autopilot.go`)
 
@@ -133,9 +145,9 @@ into it:
   from the menu, when the menu's `UpdateNote` is cleared or set (`setUpdateNote`: a click on an
   update's row, a check ending), and when its timer fires.
 - **Only what changed** (`askChangedRedraw`, `redrawChanged`) on `event.SessionsUpdated` and
-  `event.UpdatesUpdated`: the menu is drawn again only when `WaitingEntries`, the update's rows
-  (`sameUpdates`), or Autopilot's group (`SameAutopilot`) read otherwise than when it was last
-  drawn, since a session goes through many changes the menu doesn't show, and a download reports
+  `event.UpdatesUpdated`: the menu is drawn again only when `WaitingEntries`, the line of the
+  sessions that ended together (`SameEndedTogether`), the update's rows (`sameUpdates`), or
+  Autopilot's group (`SameAutopilot`) read otherwise than when it was last drawn, since a session goes through many changes the menu doesn't show, and a download reports
   how far it got a few times a second.
 - **Autopilot read again** (`askAutopilot`, `readAutopilot`) on `event.AutopilotUpdated` and at the
   shell's start, whether or not the icon shows, since the window's close asks what it last read;
@@ -146,17 +158,20 @@ into it:
   and `event.AutopilotUpdated` too (`askSecurityIfOn`), since its rows read those; then only
   what changed is drawn (`SameSecurity`). Cards that can't be read keep the last read, logged.
 
-A draw (`drawTray`, or `redrawChanged` once it sees a change) reads the sessions waiting and the
-update's rows (`updateRows`: `UpdateRows` over the update's status and the shell's `UpdateNote`);
-`drawTrayWith` then reads the stored inbox (`Inbox.Snapshot`), calls `Summarize`, sets its
-`Updates`, hands the `Summary` to the `Tray`, keeps what it drew to compare the next change with,
-and sets its one timer (`wakeAt`) for the soonest of `NextChange`, `Updates.Until`, and
-`Autopilot.NextChange`, plus `snoozeSlack` (1 second). A hidden icon draws nothing and keeps no
+A draw (`drawTray`, or `redrawChanged` once it sees a change) reads the sessions waiting, those
+that ended together (`Sessions.EndedTogether`; a failure is logged and leaves the line out), and
+the update's rows (`updateRows`: `UpdateRows` over the update's status and the shell's
+`UpdateNote`); `drawTrayWith` then reads the stored inbox (`Inbox.Snapshot`), calls `Summarize`,
+sets its `EndedTogether` and `Updates`, hands the `Summary` to the `Tray`, keeps what it drew to
+compare the next change with, and sets its one timer (`wakeAt`) for the soonest of `NextChange`,
+`Updates.Until`, `Autopilot.NextChange`, and `EndedTogether.Until`, plus `snoozeSlack` (1 second). A hidden icon draws nothing and keeps no
 timer; a snapshot that can't be read is logged, and the next change draws in full.
 
 The `tray` draws the menu in this order: *Open* and the app's name; the sessions waiting, each
 bringing its terminal tab forward (`Shell.FocusSession`, which shows its item instead when the
-terminal can't be); `Nothing` when no list and no session shows; each list under its heading (a
+terminal can't be); the line of the sessions that ended together, opening the window on the
+dialog that resumes them (`Shell.ResumeEndedTogether`); `Nothing` when no list and no session
+waiting shows; each list under its heading (a
 native section heading where macOS has one, `addSectionHeader`), each entry revealing its item
 (`event.RevealItem`) and *N more…* bringing the window forward; Autopilot's group; the Security
 group, each row bringing the window forward (`Shell.SecurityOpen`); the update's rows; **Refresh Now**; the status line, disabled, with the error as its tooltip when the refresh
