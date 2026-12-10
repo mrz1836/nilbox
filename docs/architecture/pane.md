@@ -152,7 +152,13 @@ reader, which falls back to zsh for a shell missing from `/etc/shells` and so co
    `OpenPage` (a failure is logged). An adopt or tab that times out (`ErrNotResponding`) is
    `Unconfirmed` with no IDs, never an error.
 
-The command typed is `Launch.Command`, built by the terminal driver; this package knows no terminal.
+The command typed is `Launch.Command`, built by the terminal driver (`terminal.PaneCommand`); this package
+knows no terminal. Core's `paneAccess` ([core](core.md)) is what calls it: it runs each launch under a
+lock per resolved folder (a launch and a tidy-up of one folder never interleave), puts the pane half of
+`Launch.Known` in `KnownPane`, writes the tab's ref (`terminal.PaneRef`), words every error here for the
+window (not installed, too old, did not start, the clone missing, a refusal, unreadable, the `AGENTS.md`
+switch, an unsupported shell, an archived holder, not answering), and adds the notices: "Added {repo} to
+Pane…" when the clone was saved, and the one for a tab Pane didn't confirm.
 
 ## Tests
 
