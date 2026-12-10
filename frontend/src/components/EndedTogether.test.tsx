@@ -7,7 +7,8 @@ import { deferred } from '../test/async'
 import { isoAgo, renderAt } from '../test/clock'
 import { agentSession, agents, sessionsSnapshot } from '../test/fixtures'
 import { endedTogetherPlatform as ended, platform, send } from '../test/platform'
-import EndedTogether from './EndedTogether'
+import EndedTogetherDialog from './EndedTogether'
+import { EndedTogetherAsk } from './launchDialogs'
 import { SessionPanel } from './SessionPanel'
 
 vi.mock('../platform', () => import('../test/platform').then((fake) => fake.platform))
@@ -40,34 +41,39 @@ function outcome(sessionId: string, state: ResumeOutcome['state'], message = '')
   return { sessionId, state, message, newSessionId: state === 'resumed' ? `${sessionId}-again` : '' }
 }
 
-// mountHost renders the window's home of the dialog, as App keeps it, and returns its
-// onReveal.
-function mountHost(held = false) {
+// openDialog draws the dialog, as App does once asked, and returns it, with its onReveal and
+// onClose, once it lists them.
+async function openDialog() {
   const onReveal = vi.fn<(itemId: number, url: string) => void>()
+  const onClose = vi.fn()
 
-  renderAt(<EndedTogether held={held} onReveal={onReveal} />)
-
-  return onReveal
-}
-
-// openDialog opens the dialog as the menu bar's line does, and returns it once it lists them.
-async function openDialog(): Promise<HTMLElement> {
-  send('sessions:endedTogether')
+  renderAt(<EndedTogetherDialog onReveal={onReveal} onClose={onClose} />)
 
   const dialog = await screen.findByRole('dialog', { name: 'Resume sessions that ended together' })
   await within(dialog).findByText('example-repo #7')
 
-  return dialog
+  return { dialog, onReveal, onClose }
+}
+
+// mountPanel draws a sessions panel inside App's way to open the dialog, ask.
+function mountPanel(ask: (() => void) | null = vi.fn()) {
+  renderAt(
+    <EndedTogetherAsk value={ask}>
+      <SessionPanel sessions={[]} agents={agents()} />
+    </EndedTogetherAsk>,
+  )
+
+  return ask
 }
 
 describe('the sessions panel’s line of sessions that ended together', () => {
-  it('shows with a burst and not without, read again as the sessions change', async () => {
-    renderAt(<SessionPanel sessions={[]} agents={agents()} />)
+  it('shows while any of them is left to resume, read again as the sessions change', async () => {
+    mountPanel()
 
     await waitFor(() => {
       expect(ended.endedTogether).toHaveBeenCalledTimes(1)
     })
-    expect(screen.queryByText(/ended together/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/ended/)).not.toBeInTheDocument()
 
     ended.endedTogether.mockResolvedValue(burst())
     send('sessions:updated')
@@ -76,19 +82,47 @@ describe('the sessions panel’s line of sessions that ended together', () => {
       '3 sessions ended together 5m ago · Resume…',
     )
 
+    // The others resumed, one held back for the user is left of them.
+    ended.endedTogether.mockResolvedValue([endedAt('b', 8, 6)])
+    send('sessions:updated')
+
+    expect(await screen.findByText(/A session that ended with others/)).toHaveTextContent(
+      'A session that ended with others 6m ago · Resume…',
+    )
+
     ended.endedTogether.mockResolvedValue([])
     send('sessions:updated')
 
     await waitFor(() => {
-      expect(screen.queryByText(/ended together/)).not.toBeInTheDocument()
+      expect(screen.queryByText(/ended/)).not.toBeInTheDocument()
     })
+  })
+
+  it('asks App to open the dialog with Resume…, resuming nothing itself', async () => {
+    const user = userEvent.setup()
+    ended.endedTogether.mockResolvedValue(burst())
+
+    const ask = mountPanel()
+    await user.click(await screen.findByRole('button', { name: 'Resume…' }))
+
+    expect(ask).toHaveBeenCalledOnce()
+    expect(ended.resumeMany).not.toHaveBeenCalled()
+  })
+
+  it('offers no Resume… where nothing can open the dialog', async () => {
+    ended.endedTogether.mockResolvedValue(burst())
+
+    mountPanel(null)
+
+    expect(await screen.findByText(/3 sessions ended together/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Resume…' })).not.toBeInTheDocument()
   })
 
   it('dismisses them with ×, by the newest end it showed', async () => {
     const user = userEvent.setup()
     ended.endedTogether.mockResolvedValue(burst())
 
-    renderAt(<SessionPanel sessions={[]} agents={agents()} />)
+    mountPanel()
     await user.click(await screen.findByRole('button', { name: 'Dismiss' }))
 
     expect(ended.dismissEndedTogether).toHaveBeenCalledExactlyOnceWith(isoAgo({ m: 5 }))
@@ -108,55 +142,19 @@ describe('the sessions panel’s line of sessions that ended together', () => {
     ended.endedTogether.mockResolvedValue(burst())
     ended.dismissEndedTogether.mockRejectedValue(new Error('Something went wrong.'))
 
-    renderAt(<SessionPanel sessions={[]} agents={agents()} />)
+    mountPanel()
     await user.click(await screen.findByRole('button', { name: 'Dismiss' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong.')
   })
-
-  it('opens the window’s dialog with Resume…, resuming nothing itself', async () => {
-    const user = userEvent.setup()
-    ended.endedTogether.mockResolvedValue(burst())
-
-    mountHost()
-    renderAt(<SessionPanel sessions={[]} agents={agents()} />)
-
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-
-    await user.click(await screen.findByRole('button', { name: 'Resume…' }))
-
-    expect(await screen.findByRole('dialog', { name: 'Resume sessions that ended together' })).toBeInTheDocument()
-    expect(ended.resumeMany).not.toHaveBeenCalled()
-  })
 })
 
 describe('the dialog that resumes the sessions that ended together', () => {
-  it('opens on the menu bar’s ask, and resumes nothing until its own click', async () => {
-    ended.endedTogether.mockResolvedValue(burst())
-    mountHost()
-
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-
-    await openDialog()
-    expect(ended.resumeMany).not.toHaveBeenCalled()
-  })
-
-  it('lets the menu bar’s ask go while the first-run setup holds the window', async () => {
-    ended.endedTogether.mockResolvedValue(burst())
-    mountHost(true)
-
-    send('sessions:endedTogether')
-    await Promise.resolve()
-
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  })
-
   it('lists each session ticked, and resumes the ones still ticked in one call', async () => {
     const user = userEvent.setup()
     ended.endedTogether.mockResolvedValue(burst())
-    mountHost()
 
-    const dialog = await openDialog()
+    const { dialog } = await openDialog()
     const boxes = within(dialog).getAllByRole('checkbox')
 
     expect(boxes).toHaveLength(3)
@@ -168,6 +166,7 @@ describe('the dialog that resumes the sessions that ended together', () => {
     expect(within(dialog).getByText('example-repo #8')).toBeInTheDocument()
     expect(within(dialog).getAllByText('Claude · Review · in Pane')).toHaveLength(2)
     expect(within(dialog).getByText('Codex · resumed · in Pane')).toBeInTheDocument()
+    expect(ended.resumeMany).not.toHaveBeenCalled()
 
     await user.click(within(dialog).getByRole('checkbox', { name: /example-repo #8/ }))
     expect(within(dialog).getByRole('checkbox', { name: /example-repo #8/ })).not.toBeChecked()
@@ -180,9 +179,8 @@ describe('the dialog that resumes the sessions that ended together', () => {
   it('resumes nothing with every box unticked', async () => {
     const user = userEvent.setup()
     ended.endedTogether.mockResolvedValue(burst().slice(0, 2))
-    mountHost()
 
-    const dialog = await openDialog()
+    const { dialog } = await openDialog()
 
     for (const box of within(dialog).getAllByRole('checkbox')) {
       await user.click(box)
@@ -193,7 +191,7 @@ describe('the dialog that resumes the sessions that ended together', () => {
 
   it('shows how each came out, and links one that needs the user to its card', async () => {
     const user = userEvent.setup()
-    ended.endedTogether.mockResolvedValue(burst())
+    ended.endedTogether.mockResolvedValue([...burst(), endedAt('d', 10, 6)])
     ended.resumeMany.mockResolvedValue([
       outcome(
         'a',
@@ -203,43 +201,45 @@ describe('the dialog that resumes the sessions that ended together', () => {
       outcome(
         'b',
         'needsYou',
-        'A session is already running in pr-8. Resume this one from its card to start it beside that one, or go to it.',
+        'A session is already running in worktree pr-8. Open its card to resume this one beside it, or to show that one.',
       ),
       outcome('c', 'failed', 'The session’s folder, ~/projects/x, is gone, so it can’t be resumed.'),
+      outcome('d', 'running', 'Its conversation is already running in another session, so it wasn’t resumed again.'),
     ])
-    const onReveal = mountHost()
 
-    const dialog = await openDialog()
-    await user.click(within(dialog).getByRole('button', { name: 'Resume 3' }))
+    const { dialog, onReveal, onClose } = await openDialog()
+    await user.click(within(dialog).getByRole('button', { name: 'Resume 4' }))
 
-    const [a, b, c] = await within(dialog).findAllByRole('listitem')
+    const [a, b, c, d] = await within(dialog).findAllByRole('listitem')
 
     expect(a).toHaveTextContent('Resumed')
     expect(a).toHaveTextContent('Pane didn’t confirm the new tab.')
     expect(b).toHaveTextContent('Needs you')
-    expect(b).toHaveTextContent('A session is already running in pr-8.')
+    expect(b).toHaveTextContent('A session is already running in worktree pr-8.')
     expect(c).toHaveTextContent('Not resumed')
     expect(c).toHaveTextContent('is gone, so it can’t be resumed.')
-    expect(within(a ?? dialog).queryByRole('button', { name: 'Open its card' })).not.toBeInTheDocument()
-    expect(within(c ?? dialog).queryByRole('button', { name: 'Open its card' })).not.toBeInTheDocument()
+    expect(d).toHaveTextContent('Already running')
+    expect(d).toHaveTextContent('Its conversation is already running in another session')
+    for (const row of [a, c, d]) {
+      expect(within(row ?? dialog).queryByRole('button', { name: 'Open its card' })).not.toBeInTheDocument()
+    }
     expect(within(dialog).getAllByRole('checkbox')[0]).toBeDisabled()
 
     await user.click(within(b ?? dialog).getByRole('button', { name: 'Open its card' }))
 
     expect(onReveal).toHaveBeenCalledExactlyOnceWith(8, 'https://github.com/acme-org/example-repo/pull/8')
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(onClose).toHaveBeenCalledOnce()
   })
 
   it('closes with Done once each came out', async () => {
     const user = userEvent.setup()
     ended.endedTogether.mockResolvedValue(burst())
-    mountHost()
 
-    const dialog = await openDialog()
+    const { dialog, onClose } = await openDialog()
     await user.click(within(dialog).getByRole('button', { name: 'Resume 3' }))
     await user.click(await within(dialog).findByRole('button', { name: 'Done' }))
 
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(onClose).toHaveBeenCalledOnce()
   })
 
   it('stays usable while they resume: it marks each resumed, and Stop stops the rest and closes', async () => {
@@ -248,9 +248,8 @@ describe('the dialog that resumes the sessions that ended together', () => {
     const stopped = vi.fn()
     ended.endedTogether.mockResolvedValue(burst())
     ended.resumeMany.mockReturnValue(Object.assign(call.promise, { cancel: stopped }))
-    mountHost()
 
-    const dialog = await openDialog()
+    const { dialog, onClose } = await openDialog()
     await user.click(within(dialog).getByRole('button', { name: 'Resume 3' }))
 
     expect(within(dialog).getByRole('button', { name: 'Resuming…' })).toBeDisabled()
@@ -269,8 +268,8 @@ describe('the dialog that resumes the sessions that ended together', () => {
 
     await user.click(within(dialog).getByRole('button', { name: 'Stop' }))
 
-    expect(stopped).toHaveBeenCalledTimes(1)
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(stopped).toHaveBeenCalledOnce()
+    expect(onClose).toHaveBeenCalledOnce()
   })
 
   it('stops the rest on Escape too', async () => {
@@ -279,23 +278,21 @@ describe('the dialog that resumes the sessions that ended together', () => {
     const stopped = vi.fn()
     ended.endedTogether.mockResolvedValue(burst())
     ended.resumeMany.mockReturnValue(Object.assign(call.promise, { cancel: stopped }))
-    mountHost()
 
-    const dialog = await openDialog()
+    const { dialog, onClose } = await openDialog()
     await user.click(within(dialog).getByRole('button', { name: 'Resume 3' }))
     await user.keyboard('{Escape}')
 
-    expect(stopped).toHaveBeenCalledTimes(1)
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(stopped).toHaveBeenCalledOnce()
+    expect(onClose).toHaveBeenCalledOnce()
   })
 
   it('says why they couldn’t be resumed, and lets the user try again', async () => {
     const user = userEvent.setup()
     ended.endedTogether.mockResolvedValue(burst())
     ended.resumeMany.mockRejectedValueOnce(new Error('Sessions are not followed.'))
-    mountHost()
 
-    const dialog = await openDialog()
+    const { dialog } = await openDialog()
     await user.click(within(dialog).getByRole('button', { name: 'Resume 3' }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Sessions are not followed.')
@@ -304,9 +301,8 @@ describe('the dialog that resumes the sessions that ended together', () => {
     expect(ended.resumeMany).toHaveBeenCalledTimes(2)
   })
 
-  it('says when none ended together any more', async () => {
-    mountHost()
-    send('sessions:endedTogether')
+  it('says when none is left to resume', async () => {
+    renderAt(<EndedTogetherDialog onReveal={vi.fn()} onClose={vi.fn()} />)
 
     const dialog = await screen.findByRole('dialog', { name: 'Resume sessions that ended together' })
 

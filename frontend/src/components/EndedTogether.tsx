@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
+import { use, useId, useRef, useState } from 'react'
 
 import { attempt, cancel } from '../lib/call'
 import { agentName } from '../lib/launch'
@@ -18,28 +18,28 @@ import {
 } from '../platform/endedTogether'
 import { buttonClass, ErrorText, linkClass, modalClass, primaryButtonClass, smallIconButtonClass } from './controls'
 import { XIcon } from './icons'
+import { EndedTogetherAsk } from './launchDialogs'
 import { RelativeTime } from './RelativeTime'
 import { Spinner } from './Spinner'
 
 // The sessions that ended together, as a terminal quitting ends every session in it: the
-// line a sessions panel shows of them (EndedTogetherLine), and the dialog that resumes those
-// the user ticks in one click (EndedTogetherDialog), which the window's one host
-// (EndedTogetherHost) opens, for a panel's line and for the menu bar's. The module loads on
-// its own, after the first paint, with its calls (platform/endedTogether).
+// line a sessions panel shows of them (EndedTogetherLine), with the panel's code, and the
+// dialog that resumes those the user ticks in one click (EndedTogetherDialog, this module's
+// default), which App keeps and opens for a panel's line (EndedTogetherAsk) and for the menu
+// bar's. Both load after the first paint, with their calls (platform/endedTogether).
 
-// asks carries a line's Resume… to the host, which opens the dialog.
-const asks = new EventTarget()
-
-// askToResume asks the host to open the dialog.
-function askToResume() {
-  asks.dispatchEvent(new Event('open'))
+// whatEnded says how many of them are left to resume: "3 sessions ended together", or, one
+// left of them, "A session that ended with others".
+function whatEnded(count: number): string {
+  return count === 1 ? 'A session that ended with others' : `${String(count)} sessions ended together`
 }
 
 // EndedTogetherLine says, above a sessions panel's list, that sessions ended together and
-// when, with Resume…, which opens the dialog, and ×, which sets them aside until more end
-// together. It reads them again whenever the sessions change, and shows nothing while none
-// did.
+// when, while any of them is left to resume, with Resume…, which asks App to open the dialog,
+// and ×, which sets them aside until more end together. It reads them again whenever the
+// sessions change, and shows nothing while none is left.
 export function EndedTogetherLine() {
+  const ask = use(EndedTogetherAsk)
   const ended = useQuery(() => endedTogether(), [], { log: 'Could not read the sessions that ended together' })
   const dismiss = useMutation((endedAt: string) => dismissEndedTogether(endedAt))
 
@@ -58,10 +58,15 @@ export function EndedTogetherLine() {
     <div className="flex flex-col gap-1">
       <p className="flex items-center gap-1.5 rounded-md wash-accent py-1 pr-1 pl-2 text-xs text-text">
         <span className="min-w-0 flex-1">
-          {sessions.length} sessions ended together <RelativeTime iso={newest.endedAt} show={formatAgo} /> ·{' '}
-          <button type="button" onClick={askToResume} className={linkClass}>
-            Resume…
-          </button>
+          {whatEnded(sessions.length)} <RelativeTime iso={newest.endedAt} show={formatAgo} />
+          {ask !== null && (
+            <>
+              {' · '}
+              <button type="button" onClick={ask} className={linkClass}>
+                Resume…
+              </button>
+            </>
+          )}
         </span>
         <button
           type="button"
@@ -100,6 +105,7 @@ function nameOf(s: AgentSession): string {
 const outcomeWords: Readonly<Record<ResumeOutcome['state'], { text: string; tone: string }>> = {
   resumed: { text: 'Resumed', tone: 'text-success' },
   needsYou: { text: 'Needs you', tone: 'text-warning' },
+  running: { text: 'Already running', tone: 'text-muted' },
   failed: { text: 'Not resumed', tone: 'text-danger' },
 }
 
@@ -120,7 +126,7 @@ export interface EndedTogetherDialogProps {
 // dialog says so and marks each one resumed as the app records it, and Stop (or Escape)
 // stops before the next and closes, the one opening left to its terminal. Once done it shows
 // how each came out, with a link to the card of one that needs the user.
-export function EndedTogetherDialog({ onReveal, onClose }: EndedTogetherDialogProps) {
+export default function EndedTogetherDialog({ onReveal, onClose }: EndedTogetherDialogProps) {
   const id = useId()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
@@ -213,9 +219,9 @@ export function EndedTogetherDialog({ onReveal, onClose }: EndedTogetherDialogPr
         {newest === undefined && listed.data !== undefined && <p>No sessions ended together now.</p>}
         {newest !== undefined && (
           <p>
-            {sessions.length} sessions ended together <RelativeTime iso={newest.endedAt} show={formatAgo} />. Each opens
-            again in its own folder, one at a time, in the terminal chosen in Settings → Launching. One that would ask
-            you first, as when a session runs in its folder, is left for you to resume from its card.
+            {whatEnded(sessions.length)} <RelativeTime iso={newest.endedAt} show={formatAgo} />. Each opens again in its
+            own folder, one at a time, in the terminal chosen in Settings → Launching. One that would ask you first, as
+            when a session runs in its folder, is left for you to resume from its card.
           </p>
         )}
         {sessions.length > 0 && (
@@ -296,64 +302,4 @@ export function EndedTogetherDialog({ onReveal, onClose }: EndedTogetherDialogPr
       </div>
     </dialog>
   )
-}
-
-export interface EndedTogetherHostProps {
-  // held lets every ask go while the first-run setup holds the window.
-  held: boolean
-  // onReveal shows an item's card, or its page when the inbox no longer holds it.
-  onReveal: (itemId: number, url: string) => void
-}
-
-// EndedTogetherHost is the window's one home of the dialog: it opens it when the menu bar's
-// line asks (the sessions:endedTogether event) and when a sessions panel's line does, and
-// never resumes anything itself.
-export function EndedTogetherHost({ held, onReveal }: EndedTogetherHostProps) {
-  const [open, setOpen] = useState(false)
-
-  const show = () => {
-    if (!held) {
-      setOpen(true)
-    }
-  }
-
-  useOn('sessions:endedTogether', show)
-
-  const asked = useEffectEvent(show)
-
-  useEffect(() => {
-    const heard = () => {
-      asked()
-    }
-
-    asks.addEventListener('open', heard)
-
-    return () => {
-      asks.removeEventListener('open', heard)
-    }
-  }, [])
-
-  if (!open) {
-    return null
-  }
-
-  return (
-    <EndedTogetherDialog
-      onReveal={onReveal}
-      onClose={() => {
-        setOpen(false)
-      }}
-    />
-  )
-}
-
-// EndedTogetherProps asks for a sessions panel's line, or else for the window's home of the
-// dialog.
-export type EndedTogetherProps = { line: true } | EndedTogetherHostProps
-
-// EndedTogether is what this module loads as: a sessions panel's line, given line, or else
-// the window's home of the dialog, which App keeps mounted. One default export serves both,
-// so each lazy load of the module costs the first paint as little as it can.
-export default function EndedTogether(props: EndedTogetherProps) {
-  return 'line' in props ? <EndedTogetherLine /> : <EndedTogetherHost {...props} />
 }

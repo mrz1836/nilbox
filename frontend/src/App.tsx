@@ -24,6 +24,7 @@ import { MoveDialog } from './components/MoveDialog'
 import { UpdateBanner } from './components/UpdateBanner'
 import { UpdateRestartDialog } from './components/UpdateRestartDialog'
 import { InboxView, type Reveal } from './components/InboxView'
+import { EndedTogetherAsk, EndedTogetherDialog } from './components/launchDialogs'
 import { LaunchControls, type LaunchPlace } from './components/LaunchControls'
 import { QuitDialog } from './components/QuitDialog'
 import type { PromptRequest } from './components/PromptsView'
@@ -163,11 +164,7 @@ const SetupView = lazy(() => import('./components/setup/SetupView'))
 // inbox's first paint never pays for it.
 const CardGuideDialog = lazy(() =>
   import('./components/card/CardGuideDialog').then((m) => ({ default: m.CardGuideDialog })),
-)
-// The home of the dialog that resumes the sessions that ended together, which the menu bar's
-// line and a sessions panel's open, loads on its own just after the first paint.
-const EndedTogether = lazy(() => import('./components/EndedTogether'))
-// The settings' index, the words Find a setting searches, loads on its own as well: the
+) // The settings' index, the words Find a setting searches, loads on its own as well: the
 // toolbar counts its matches only on the Settings page, which loads it with its own code
 // on its first visit, so the inbox's first paint never pays for it.
 const loadSettingsIndex = () => import('./lib/settingsIndex')
@@ -1060,6 +1057,17 @@ export function App() {
     setup.showing,
   )
   const { clear: clearReveal, show: showItem } = revealer
+  // endedTogether is whether the dialog that resumes the sessions that ended together shows:
+  // the menu bar's line opens it, and a sessions panel's Resume… (EndedTogetherAsk), unless
+  // the first-run setup holds the window. It loads on its first opening.
+  const [endedTogether, setEndedTogether] = useState(false)
+  const askEndedTogether = () => {
+    if (!setup.showing) {
+      setEndedTogether(true)
+    }
+  }
+
+  useOn('sessions:endedTogether', askEndedTogether)
   // revealItem shows a card a card links to, as the menu bar shows one.
   const revealItem = (itemId: number) => {
     showItem(itemId, '')
@@ -1627,384 +1635,397 @@ export function App() {
   // too.
   return (
     <SettingsQueue value={settingsQueue}>
-      <CelebrationsContext value={celebrations}>
-        <ToastQueue>
-          <div
-            inert={setup.showing}
-            className="relative isolate flex h-screen flex-col overflow-clip bg-background text-text"
-          >
-            <AppHeader
-              view={view}
-              onViewChange={changeView}
-              account={account}
-              gauge={budget.gauge}
-              onBudgetCheck={budget.check}
-              budgetOpenRequest={budgetOpens}
-              serviceStatus={serviceStatus}
-              onServiceStatusSettings={openServiceStatusSettings}
-              inboxCount={triaged?.count ?? 0}
-              inboxRefreshing={inbox.refreshing}
-              worktreeCount={sweeps.count}
-              worktreeAttention={sweeps.attention}
-              scripts={scriptsShown ? scriptsBadge(scriptRuns.runs, integrations.tools) : null}
-              autopilot={autopilotOn ? autopilotBadge(autopilot.glance, autopilot.routines, autopilot.engine) : null}
-              security={securityOn ? { badge: security.view?.badge ?? 0, asking: security.view?.asking ?? 0 } : null}
-              onOpenSettings={openSettings}
-              notifications={notifications}
-              onOpenNotification={openNotification}
-              onNotificationSettings={openNotificationSettings}
-              onViewAll={viewNotifications}
-              githubThreads={githubThreads}
-              settings={config.settings}
-              onGitHubThreadsSettings={openGitHubThreadsSettings}
-              onSettingsSaved={saveSettings}
-              search={searches(view) ? searchFor(view) : undefined}
-              searchRef={searchRef}
-              sandbox={appInfo.data?.sandbox ?? false}
-            />
-            <DataResetNotice />
-            <UpdateBanner
-              update={update}
-              onDetails={() => {
-                openSettingsAt('about')
-              }}
-            />
-            {config.error !== '' && (
-              <ErrorBanner className="mx-4 mt-4">Could not load the launch settings: {config.error}</ErrorBanner>
-            )}
-            <main className="min-h-0 flex-1 overflow-y-auto">
-              <HiddenLabelsContext value={hideLabels}>
-                <CardPrefsContext value={cardPrefs}>
-                  <AutopilotMenuContext value={autopilotOn ? routineMenu.menu : null}>
-                    <AutopilotRowsContext value={autopilotOn ? rows : null}>
-                      <SecurityChipsContext
-                        value={securityOn ? { chips: securityChips, onOpen: openSecurityChip } : null}
-                      >
-                        <FixesContext value={fixes}>
-                          <Activity mode={mode('inbox')}>
-                            <CardPicturesContext value={cardPictures}>
-                              <InboxView
-                                inbox={inbox}
-                                triaged={triaged}
-                                launch={launch}
-                                resolutions={config.resolutions}
-                                worktrees={worktrees}
-                                sessions={agentSessions.byItem}
-                                snoozeDays={config.settings?.snoozeDays ?? defaultSnoozeDays}
-                                toastSeconds={toastSeconds}
-                                onSnoozeSettings={openSnoozeSettings}
-                                onFilesSettings={openFilesSettings}
-                                collapsed={sections.collapsed}
-                                onCollapse={sections.setCollapsed}
-                                reveal={revealer.reveal}
-                                onReveal={revealItem}
-                                showing={view === 'inbox'}
-                                offerProjects={offersProjects(inbox.snapshot, config.settings)}
-                                onDismissProjects={dismissProjects}
-                                inboxOrder={inboxOrder}
-                                filter={inboxFilter}
-                                onFilterBy={onFilterBy}
-                                onClearFilter={() => {
-                                  go({ type: 'search', view: 'inbox', query: '' })
-                                }}
-                                drafts={{ review: reviewDrafts, issue: issueDrafts }}
-                                onManageReplies={openPrompts}
-                                onRelease={openRelease}
-                                repoRules={config.settings?.repoRules}
-                                onSettingsSaved={setSettings}
-                                onRepoRuleSettings={openRepoRuleSettings}
-                                reviewTab={config.settings?.reviewTab}
-                                onReviewTab={(tab) => {
-                                  remember(setReviewTab(tab), 'the review sheet’s tab')
-                                }}
-                                conversationOrder={config.settings?.conversationOrder}
-                                onConversationOrder={(order) => {
-                                  remember(setConversationOrder(order), 'the conversations’ order')
-                                }}
-                                onItemOpened={notifications.markItemRead}
-                                onShowCardGuide={showCardGuide}
-                                ignoring={ignoredWorkflows}
-                              />
-                            </CardPicturesContext>
-                          </Activity>
-                          {nav.visited.has('notifications') && (
-                            <Activity mode={mode('notifications')}>
-                              <Suspense fallback={<PageLoading />}>
-                                <NotificationsView
-                                  tab={notificationsTab}
-                                  onTab={(tab) => {
-                                    go({ type: 'notifications', tab })
-                                    remember(setNotificationsTab(tab), 'the Notifications page’s tab')
+      <EndedTogetherAsk value={askEndedTogether}>
+        <CelebrationsContext value={celebrations}>
+          <ToastQueue>
+            <div
+              inert={setup.showing}
+              className="relative isolate flex h-screen flex-col overflow-clip bg-background text-text"
+            >
+              <AppHeader
+                view={view}
+                onViewChange={changeView}
+                account={account}
+                gauge={budget.gauge}
+                onBudgetCheck={budget.check}
+                budgetOpenRequest={budgetOpens}
+                serviceStatus={serviceStatus}
+                onServiceStatusSettings={openServiceStatusSettings}
+                inboxCount={triaged?.count ?? 0}
+                inboxRefreshing={inbox.refreshing}
+                worktreeCount={sweeps.count}
+                worktreeAttention={sweeps.attention}
+                scripts={scriptsShown ? scriptsBadge(scriptRuns.runs, integrations.tools) : null}
+                autopilot={autopilotOn ? autopilotBadge(autopilot.glance, autopilot.routines, autopilot.engine) : null}
+                security={securityOn ? { badge: security.view?.badge ?? 0, asking: security.view?.asking ?? 0 } : null}
+                onOpenSettings={openSettings}
+                notifications={notifications}
+                onOpenNotification={openNotification}
+                onNotificationSettings={openNotificationSettings}
+                onViewAll={viewNotifications}
+                githubThreads={githubThreads}
+                settings={config.settings}
+                onGitHubThreadsSettings={openGitHubThreadsSettings}
+                onSettingsSaved={saveSettings}
+                search={searches(view) ? searchFor(view) : undefined}
+                searchRef={searchRef}
+                sandbox={appInfo.data?.sandbox ?? false}
+              />
+              <DataResetNotice />
+              <UpdateBanner
+                update={update}
+                onDetails={() => {
+                  openSettingsAt('about')
+                }}
+              />
+              {config.error !== '' && (
+                <ErrorBanner className="mx-4 mt-4">Could not load the launch settings: {config.error}</ErrorBanner>
+              )}
+              <main className="min-h-0 flex-1 overflow-y-auto">
+                <HiddenLabelsContext value={hideLabels}>
+                  <CardPrefsContext value={cardPrefs}>
+                    <AutopilotMenuContext value={autopilotOn ? routineMenu.menu : null}>
+                      <AutopilotRowsContext value={autopilotOn ? rows : null}>
+                        <SecurityChipsContext
+                          value={securityOn ? { chips: securityChips, onOpen: openSecurityChip } : null}
+                        >
+                          <FixesContext value={fixes}>
+                            <Activity mode={mode('inbox')}>
+                              <CardPicturesContext value={cardPictures}>
+                                <InboxView
+                                  inbox={inbox}
+                                  triaged={triaged}
+                                  launch={launch}
+                                  resolutions={config.resolutions}
+                                  worktrees={worktrees}
+                                  sessions={agentSessions.byItem}
+                                  snoozeDays={config.settings?.snoozeDays ?? defaultSnoozeDays}
+                                  toastSeconds={toastSeconds}
+                                  onSnoozeSettings={openSnoozeSettings}
+                                  onFilesSettings={openFilesSettings}
+                                  collapsed={sections.collapsed}
+                                  onCollapse={sections.setCollapsed}
+                                  reveal={revealer.reveal}
+                                  onReveal={revealItem}
+                                  showing={view === 'inbox'}
+                                  offerProjects={offersProjects(inbox.snapshot, config.settings)}
+                                  onDismissProjects={dismissProjects}
+                                  inboxOrder={inboxOrder}
+                                  filter={inboxFilter}
+                                  onFilterBy={onFilterBy}
+                                  onClearFilter={() => {
+                                    go({ type: 'search', view: 'inbox', query: '' })
                                   }}
-                                  lists={notificationLists}
-                                  onLists={(lists) => {
-                                    go({ type: 'notificationLists', lists })
+                                  drafts={{ review: reviewDrafts, issue: issueDrafts }}
+                                  onManageReplies={openPrompts}
+                                  onRelease={openRelease}
+                                  repoRules={config.settings?.repoRules}
+                                  onSettingsSaved={setSettings}
+                                  onRepoRuleSettings={openRepoRuleSettings}
+                                  reviewTab={config.settings?.reviewTab}
+                                  onReviewTab={(tab) => {
+                                    remember(setReviewTab(tab), 'the review sheet’s tab')
                                   }}
-                                  query={notificationsQuery}
-                                  onClearQuery={() => {
-                                    go({ type: 'search', view: 'notifications', query: '' })
+                                  conversationOrder={config.settings?.conversationOrder}
+                                  onConversationOrder={(order) => {
+                                    remember(setConversationOrder(order), 'the conversations’ order')
                                   }}
-                                  notifications={notifications}
-                                  githubThreads={githubThreads}
-                                  settings={config.settings}
-                                  onSettingsSaved={saveSettings}
-                                  snapshot={inbox.snapshot}
-                                  onShowItem={(itemId) => {
-                                    showItem(itemId, '')
-                                  }}
-                                  onOpen={openNotification}
-                                  onNotificationSettings={openNotificationSettings}
-                                  onGitHubSettings={openGitHubThreadsSettings}
+                                  onItemOpened={notifications.markItemRead}
+                                  onShowCardGuide={showCardGuide}
+                                  ignoring={ignoredWorkflows}
                                 />
-                              </Suspense>
+                              </CardPicturesContext>
                             </Activity>
-                          )}
-                          {nav.visited.has('autopilot') && (
-                            <Activity mode={mode('autopilot')}>
-                              <Suspense fallback={<PageLoading />}>
-                                <div className="h-full">
-                                  <AutopilotView
-                                    autopilot={autopilot}
+                            {nav.visited.has('notifications') && (
+                              <Activity mode={mode('notifications')}>
+                                <Suspense fallback={<PageLoading />}>
+                                  <NotificationsView
+                                    tab={notificationsTab}
+                                    onTab={(tab) => {
+                                      go({ type: 'notifications', tab })
+                                      remember(setNotificationsTab(tab), 'the Notifications page’s tab')
+                                    }}
+                                    lists={notificationLists}
+                                    onLists={(lists) => {
+                                      go({ type: 'notificationLists', lists })
+                                    }}
+                                    query={notificationsQuery}
+                                    onClearQuery={() => {
+                                      go({ type: 'search', view: 'notifications', query: '' })
+                                    }}
+                                    notifications={notifications}
+                                    githubThreads={githubThreads}
                                     settings={config.settings}
                                     onSettingsSaved={saveSettings}
-                                    request={autopilotRequest}
-                                    kit={rowsKit}
-                                    listed={(itemId) =>
-                                      inbox.snapshot !== null && findItem(inbox.snapshot, itemId) !== undefined
-                                    }
-                                    onShowItem={showItem}
-                                    onSettings={() => {
-                                      openSettingsAt('autopilot')
+                                    snapshot={inbox.snapshot}
+                                    onShowItem={(itemId) => {
+                                      showItem(itemId, '')
                                     }}
-                                    viewer={viewer}
-                                    prompts={config.prompts}
-                                    agents={config.agents}
-                                    profiles={config.profiles}
-                                    onEditPrompts={openPrompts}
-                                    onShowInbox={() => {
-                                      changeView('inbox')
-                                    }}
-                                    toastSeconds={toastSeconds}
+                                    onOpen={openNotification}
+                                    onNotificationSettings={openNotificationSettings}
+                                    onGitHubSettings={openGitHubThreadsSettings}
                                   />
-                                </div>
-                              </Suspense>
-                            </Activity>
-                          )}
-                          {nav.visited.has('security') && securityOn && (
-                            <Activity mode={mode('security')}>
-                              <Suspense fallback={<PageLoading />}>
-                                {/* The filter as typed, which the posture strip shows its tiles on
-                                    by, while the tab draws the deferred query. */}
-                                <SecurityFilterText value={nav.queries.security}>
+                                </Suspense>
+                              </Activity>
+                            )}
+                            {nav.visited.has('autopilot') && (
+                              <Activity mode={mode('autopilot')}>
+                                <Suspense fallback={<PageLoading />}>
                                   <div className="h-full">
-                                    <SecurityView
-                                      security={security}
-                                      tab={securityTab}
-                                      onTab={setSecurityTab}
-                                      query={securityQuery}
-                                      onClearQuery={() => {
-                                        go({ type: 'search', view: 'security', query: '' })
-                                      }}
-                                      onFilterBy={onSecurityFilterBy}
-                                      onSetFilter={onSecuritySetFilter}
-                                      onSnoozeSettings={openSnoozeSettings}
-                                      request={securityRequest}
-                                      onOpenCard={(key, tab) => {
-                                        opening.current(key, '', tab)
-                                      }}
-                                      agents={config.agents}
-                                      sessions={agentSessions.snapshot?.sessions ?? noAgentSessions}
-                                      prompts={config.prompts}
-                                      defaultPrompts={config.defaultPrompts}
-                                      repoRules={config.settings?.repoRules}
-                                      onSettingsSaved={setSettings}
-                                      onRepoRuleSettings={openRepoRuleSettings}
-                                      snoozeDays={config.settings?.snoozeDays ?? defaultSnoozeDays}
-                                      toastSeconds={toastSeconds}
-                                      cloneWhere={config.settings?.cloneRoot ?? ''}
+                                    <AutopilotView
+                                      autopilot={autopilot}
+                                      settings={config.settings}
+                                      onSettingsSaved={saveSettings}
+                                      request={autopilotRequest}
+                                      kit={rowsKit}
+                                      listed={(itemId) =>
+                                        inbox.snapshot !== null && findItem(inbox.snapshot, itemId) !== undefined
+                                      }
                                       onShowItem={showItem}
-                                      fixChecks={fixChecksFor}
+                                      onSettings={() => {
+                                        openSettingsAt('autopilot')
+                                      }}
+                                      viewer={viewer}
+                                      prompts={config.prompts}
+                                      agents={config.agents}
+                                      profiles={config.profiles}
+                                      onEditPrompts={openPrompts}
+                                      onShowInbox={() => {
+                                        changeView('inbox')
+                                      }}
+                                      toastSeconds={toastSeconds}
                                     />
                                   </div>
-                                </SecurityFilterText>
-                              </Suspense>
-                            </Activity>
-                          )}
-                          {nav.visited.has('worktrees') && (
-                            <Activity mode={mode('worktrees')}>
-                              <Suspense fallback={<PageLoading />}>
-                                <div className="h-full">
-                                  <WorktreesView
-                                    reloadKey={sweeps.seq}
-                                    onSnapshot={sweeps.listed}
-                                    focusHistory={nav.historyFocus}
-                                    agentName={(id) => agentName(config.agents, id)}
-                                    launchFor={launchFor}
-                                    branchRules={config.settings?.branches}
-                                    onSummary={reportChange}
-                                    query={worktreesQuery}
-                                    onQuery={(query) => {
-                                      go({ type: 'search', view: 'worktrees', query })
-                                    }}
-                                    sessions={agentSessions.snapshot}
-                                    inboxItems={config.items}
-                                  />
-                                </div>
-                              </Suspense>
-                            </Activity>
-                          )}
-                          {nav.visited.has('prompts') && (
-                            <Activity mode={mode('prompts')}>
-                              <Suspense fallback={<PageLoading />}>
-                                <div className="h-full">
-                                  <PromptsView
+                                </Suspense>
+                              </Activity>
+                            )}
+                            {nav.visited.has('security') && securityOn && (
+                              <Activity mode={mode('security')}>
+                                <Suspense fallback={<PageLoading />}>
+                                  {/* The filter as typed, which the posture strip shows its tiles on
+                                    by, while the tab draws the deferred query. */}
+                                  <SecurityFilterText value={nav.queries.security}>
+                                    <div className="h-full">
+                                      <SecurityView
+                                        security={security}
+                                        tab={securityTab}
+                                        onTab={setSecurityTab}
+                                        query={securityQuery}
+                                        onClearQuery={() => {
+                                          go({ type: 'search', view: 'security', query: '' })
+                                        }}
+                                        onFilterBy={onSecurityFilterBy}
+                                        onSetFilter={onSecuritySetFilter}
+                                        onSnoozeSettings={openSnoozeSettings}
+                                        request={securityRequest}
+                                        onOpenCard={(key, tab) => {
+                                          opening.current(key, '', tab)
+                                        }}
+                                        agents={config.agents}
+                                        sessions={agentSessions.snapshot?.sessions ?? noAgentSessions}
+                                        prompts={config.prompts}
+                                        defaultPrompts={config.defaultPrompts}
+                                        repoRules={config.settings?.repoRules}
+                                        onSettingsSaved={setSettings}
+                                        onRepoRuleSettings={openRepoRuleSettings}
+                                        snoozeDays={config.settings?.snoozeDays ?? defaultSnoozeDays}
+                                        toastSeconds={toastSeconds}
+                                        cloneWhere={config.settings?.cloneRoot ?? ''}
+                                        onShowItem={showItem}
+                                        fixChecks={fixChecksFor}
+                                      />
+                                    </div>
+                                  </SecurityFilterText>
+                                </Suspense>
+                              </Activity>
+                            )}
+                            {nav.visited.has('worktrees') && (
+                              <Activity mode={mode('worktrees')}>
+                                <Suspense fallback={<PageLoading />}>
+                                  <div className="h-full">
+                                    <WorktreesView
+                                      reloadKey={sweeps.seq}
+                                      onSnapshot={sweeps.listed}
+                                      focusHistory={nav.historyFocus}
+                                      agentName={(id) => agentName(config.agents, id)}
+                                      launchFor={launchFor}
+                                      branchRules={config.settings?.branches}
+                                      onSummary={reportChange}
+                                      query={worktreesQuery}
+                                      onQuery={(query) => {
+                                        go({ type: 'search', view: 'worktrees', query })
+                                      }}
+                                      sessions={agentSessions.snapshot}
+                                      inboxItems={config.items}
+                                    />
+                                  </div>
+                                </Suspense>
+                              </Activity>
+                            )}
+                            {nav.visited.has('prompts') && (
+                              <Activity mode={mode('prompts')}>
+                                <Suspense fallback={<PageLoading />}>
+                                  <div className="h-full">
+                                    <PromptsView
+                                      agents={config.agents}
+                                      prompts={config.prompts}
+                                      replies={config.replies}
+                                      defaults={config.defaultPrompts}
+                                      variables={config.variables}
+                                      items={config.items}
+                                      onChanged={reload}
+                                      request={promptRequest}
+                                      securityOn={config.settings?.security.enabled ?? false}
+                                    />
+                                  </div>
+                                </Suspense>
+                              </Activity>
+                            )}
+                            {nav.visited.has('scripts') && (
+                              <Activity mode={mode('scripts')}>
+                                <Suspense fallback={<PageLoading />}>
+                                  <div className="h-full">
+                                    <ScriptsView
+                                      terminal={config.settings?.terminal ?? null}
+                                      runsChosen={config.settings?.runsTerminal ?? null}
+                                      runsIn={config.settings?.integrations.runsIn ?? 'app'}
+                                      where={config.settings === null ? '' : cloneWhere(config.settings)}
+                                      integrations={integrations}
+                                      scriptsSwitch={config.settings?.integrations.switches.scripts ?? 'auto'}
+                                      runs={scriptRuns}
+                                      request={releaseRequest}
+                                      runRequest={runRequest}
+                                      onOpenSettings={openSettingsAt}
+                                      lastPage={config.settings?.integrations.lastPage ?? ''}
+                                      lastRepo={config.settings?.integrations.lastRepo ?? ''}
+                                      onPage={(page) => {
+                                        remember(setScriptsLastPage(page), 'the Scripts page shown')
+                                      }}
+                                      onRepo={(dir) => {
+                                        remember(setScriptsLastRepo(dir), 'the clone Repo scripts shows')
+                                      }}
+                                      sections={config.settings?.integrations.sections ?? {}}
+                                      onSection={(section, open) => {
+                                        remember(
+                                          setScriptsSectionOpen(section, open),
+                                          'a Scripts section opened or folded',
+                                        )
+                                      }}
+                                      showRuns={config.settings?.integrations.showRuns ?? false}
+                                      onShowRuns={(on) => {
+                                        remember(setShowRuns(on), 'whether a run shows beside Repo scripts')
+                                      }}
+                                      repoRules={config.settings?.repoRules}
+                                      onSettingsSaved={setSettings}
+                                      releaseSort={config.settings?.integrations.releaseSort ?? 'newest'}
+                                      onReleaseSort={(sort) => {
+                                        remember(setReleaseSort(sort), 'the Release page’s order')
+                                      }}
+                                      depsSort={config.settings?.integrations.depsSort ?? 'oldest'}
+                                      onDepsSort={(sort) => {
+                                        remember(setDepsSort(sort), 'the Deps page’s order')
+                                      }}
+                                      onOpenPrompts={openPromptsAt}
+                                    />
+                                  </div>
+                                </Suspense>
+                              </Activity>
+                            )}
+                            {nav.visited.has('settings') && (
+                              <Activity mode={mode('settings')}>
+                                <Suspense fallback={<PageLoading />}>
+                                  <SettingsView
+                                    initialSection={nav.settingsSection}
+                                    opened={nav.settingsOpened}
+                                    settings={config.settings}
                                     agents={config.agents}
+                                    profiles={config.profiles}
                                     prompts={config.prompts}
-                                    replies={config.replies}
-                                    defaults={config.defaultPrompts}
-                                    variables={config.variables}
-                                    items={config.items}
-                                    onChanged={reload}
-                                    request={promptRequest}
-                                    securityOn={config.settings?.security.enabled ?? false}
+                                    defaultPrompts={config.defaultPrompts}
+                                    launchDefaults={config.launchDefaults}
+                                    account={account}
+                                    projectAccess={inbox.snapshot?.projectAccess ?? ''}
+                                    theme={theme.theme}
+                                    onThemeChange={theme.chooseTheme}
+                                    onSaved={saveSettings}
+                                    onLaunchChanged={reload}
+                                    onClose={closeSettings}
+                                    query={settingsQuery}
+                                    githubThreads={githubThreads}
+                                    onRunSetup={setup.restart}
+                                    update={update}
+                                    onShowCardGuide={showCardGuide}
+                                    onManageReplies={openPrompts}
+                                    autopilotEngine={autopilot.engine}
+                                    security={securityOn ? security : null}
                                   />
-                                </div>
-                              </Suspense>
-                            </Activity>
-                          )}
-                          {nav.visited.has('scripts') && (
-                            <Activity mode={mode('scripts')}>
-                              <Suspense fallback={<PageLoading />}>
-                                <div className="h-full">
-                                  <ScriptsView
-                                    terminal={config.settings?.terminal ?? null}
-                                    runsChosen={config.settings?.runsTerminal ?? null}
-                                    runsIn={config.settings?.integrations.runsIn ?? 'app'}
-                                    where={config.settings === null ? '' : cloneWhere(config.settings)}
-                                    integrations={integrations}
-                                    scriptsSwitch={config.settings?.integrations.switches.scripts ?? 'auto'}
-                                    runs={scriptRuns}
-                                    request={releaseRequest}
-                                    runRequest={runRequest}
-                                    onOpenSettings={openSettingsAt}
-                                    lastPage={config.settings?.integrations.lastPage ?? ''}
-                                    lastRepo={config.settings?.integrations.lastRepo ?? ''}
-                                    onPage={(page) => {
-                                      remember(setScriptsLastPage(page), 'the Scripts page shown')
-                                    }}
-                                    onRepo={(dir) => {
-                                      remember(setScriptsLastRepo(dir), 'the clone Repo scripts shows')
-                                    }}
-                                    sections={config.settings?.integrations.sections ?? {}}
-                                    onSection={(section, open) => {
-                                      remember(
-                                        setScriptsSectionOpen(section, open),
-                                        'a Scripts section opened or folded',
-                                      )
-                                    }}
-                                    showRuns={config.settings?.integrations.showRuns ?? false}
-                                    onShowRuns={(on) => {
-                                      remember(setShowRuns(on), 'whether a run shows beside Repo scripts')
-                                    }}
-                                    repoRules={config.settings?.repoRules}
-                                    onSettingsSaved={setSettings}
-                                    releaseSort={config.settings?.integrations.releaseSort ?? 'newest'}
-                                    onReleaseSort={(sort) => {
-                                      remember(setReleaseSort(sort), 'the Release page’s order')
-                                    }}
-                                    depsSort={config.settings?.integrations.depsSort ?? 'oldest'}
-                                    onDepsSort={(sort) => {
-                                      remember(setDepsSort(sort), 'the Deps page’s order')
-                                    }}
-                                    onOpenPrompts={openPromptsAt}
-                                  />
-                                </div>
-                              </Suspense>
-                            </Activity>
-                          )}
-                          {nav.visited.has('settings') && (
-                            <Activity mode={mode('settings')}>
-                              <Suspense fallback={<PageLoading />}>
-                                <SettingsView
-                                  initialSection={nav.settingsSection}
-                                  opened={nav.settingsOpened}
-                                  settings={config.settings}
-                                  agents={config.agents}
-                                  profiles={config.profiles}
-                                  prompts={config.prompts}
-                                  defaultPrompts={config.defaultPrompts}
-                                  launchDefaults={config.launchDefaults}
-                                  account={account}
-                                  projectAccess={inbox.snapshot?.projectAccess ?? ''}
-                                  theme={theme.theme}
-                                  onThemeChange={theme.chooseTheme}
-                                  onSaved={saveSettings}
-                                  onLaunchChanged={reload}
-                                  onClose={closeSettings}
-                                  query={settingsQuery}
-                                  githubThreads={githubThreads}
-                                  onRunSetup={setup.restart}
-                                  update={update}
-                                  onShowCardGuide={showCardGuide}
-                                  onManageReplies={openPrompts}
-                                  autopilotEngine={autopilot.engine}
-                                  security={securityOn ? security : null}
-                                />
-                              </Suspense>
-                            </Activity>
-                          )}
-                        </FixesContext>
-                      </SecurityChipsContext>
-                    </AutopilotRowsContext>
-                  </AutopilotMenuContext>
-                  {cardGuide && (
-                    <Suspense fallback={null}>
-                      <CardGuideDialog
-                        onClose={() => {
-                          setCardGuide(false)
-                        }}
-                      />
-                    </Suspense>
-                  )}
+                                </Suspense>
+                              </Activity>
+                            )}
+                          </FixesContext>
+                        </SecurityChipsContext>
+                      </AutopilotRowsContext>
+                    </AutopilotMenuContext>
+                    {cardGuide && (
+                      <Suspense fallback={null}>
+                        <CardGuideDialog
+                          onClose={() => {
+                            setCardGuide(false)
+                          }}
+                        />
+                      </Suspense>
+                    )}
+                  </CardPrefsContext>
+                </HiddenLabelsContext>
+              </main>
+              {routineMenu.node}
+              {/* The setup holds the window's toasts until it ends. */}
+              <Toast toast={setup.showing ? null : shownToast} seconds={toastSeconds} onClose={closeToast} />
+            </div>
+            {setup.showing && (
+              <Suspense fallback={<SetupCover />}>
+                {/* Its Finish step shows a card, which follows the cards' settings. */}
+                <CardPrefsContext value={cardPrefs}>
+                  <SetupView
+                    control={setupControl}
+                    theme={theme.theme}
+                    onThemeChange={theme.chooseTheme}
+                    settings={config.settings}
+                    onSaved={saveSettings}
+                    agents={config.agents}
+                    profiles={config.profiles}
+                    onLaunchChanged={reload}
+                    inbox={inbox}
+                    integrations={integrations}
+                    autopilot={autopilotOn}
+                    onTemplate={(key) => {
+                      setupControl.finish()
+                      openAutopilotWith({ template: key })
+                    }}
+                  />
                 </CardPrefsContext>
-              </HiddenLabelsContext>
-            </main>
-            {routineMenu.node}
-            {/* The setup holds the window's toasts until it ends. */}
-            <Toast toast={setup.showing ? null : shownToast} seconds={toastSeconds} onClose={closeToast} />
-          </div>
-          {setup.showing && (
-            <Suspense fallback={<SetupCover />}>
-              {/* Its Finish step shows a card, which follows the cards' settings. */}
-              <CardPrefsContext value={cardPrefs}>
-                <SetupView
-                  control={setupControl}
-                  theme={theme.theme}
-                  onThemeChange={theme.chooseTheme}
-                  settings={config.settings}
-                  onSaved={saveSettings}
-                  agents={config.agents}
-                  profiles={config.profiles}
-                  onLaunchChanged={reload}
-                  inbox={inbox}
-                  integrations={integrations}
-                  autopilot={autopilotOn}
-                  onTemplate={(key) => {
-                    setupControl.finish()
-                    openAutopilotWith({ template: key })
+              </Suspense>
+            )}
+            <QuitDialog />
+            {endedTogether && (
+              <Suspense fallback={null}>
+                <EndedTogetherDialog
+                  onReveal={showItem}
+                  onClose={() => {
+                    setEndedTogether(false)
                   }}
                 />
-              </CardPrefsContext>
-            </Suspense>
-          )}
-          <QuitDialog />
-          <Suspense fallback={null}>
-            <EndedTogether held={setup.showing} onReveal={showItem} />
-          </Suspense>
-          <UpdateRestartDialog flow={restartFlow.step} onConfirm={restartFlow.confirm} onCancel={restartFlow.cancel} />
-          <MoveDialog move={update.move} />
-        </ToastQueue>
-      </CelebrationsContext>
+              </Suspense>
+            )}
+            <UpdateRestartDialog
+              flow={restartFlow.step}
+              onConfirm={restartFlow.confirm}
+              onCancel={restartFlow.cancel}
+            />
+            <MoveDialog move={update.move} />
+          </ToastQueue>
+        </CelebrationsContext>
+      </EndedTogetherAsk>
     </SettingsQueue>
   )
 }

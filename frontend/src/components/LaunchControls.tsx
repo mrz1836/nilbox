@@ -219,7 +219,7 @@ export function LaunchControls({
 
   // Once a launch control has painted, the dialogs it opens start loading.
   useEffect(() => {
-    preloadDialogs()
+    void preloadDialogs()
   }, [])
 
   const untrusted = !item.trusted

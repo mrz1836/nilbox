@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react'
+import { Suspense, useEffect, useId, type ReactNode } from 'react'
 
 import { agentName } from '../lib/launch'
 import { cardSession, sinceWhen, stateLabel, stateText, stateTint } from '../lib/sessions'
@@ -7,10 +7,10 @@ import { useNowAs } from '../lib/useNow'
 import { usePopover } from '../lib/usePopover'
 import type { AgentInfo, AgentSession } from '../platform'
 import { WorktreeIcon } from './icons'
+import { preloadDialogs, SessionPanel } from './launchDialogs'
 import { PopoverPanel } from './PopoverPanel'
 import { RelativeTime } from './RelativeTime'
 import { SessionDot } from './SessionDot'
-import { SessionPanel } from './SessionPanel'
 
 export interface SessionsButtonProps {
   // sessions are the item's agent sessions, newest first, which the panel lists.
@@ -45,6 +45,12 @@ export function SessionsButton({
   const popover = usePopover<HTMLButtonElement, HTMLDivElement>({ placement: 'fit' })
   const { open, toggle, triggerRef } = popover
 
+  // The panel loads on its own; once the button has painted, its code starts loading, so a
+  // first opening rarely waits for it (launchDialogs).
+  useEffect(() => {
+    void preloadDialogs()
+  }, [])
+
   return (
     <span className={`relative inline-flex min-w-0 ${shrinks ? '' : 'shrink-0'}`}>
       <button
@@ -69,7 +75,9 @@ export function SessionsButton({
         aria-label="Agent sessions"
         className="layer-popover flex max-h-[calc(100vh-8rem)] w-[28rem] flex-col overflow-y-auto p-3.5 text-left"
       >
-        <SessionPanel sessions={sessions} agents={agents} />
+        <Suspense fallback={null}>
+          <SessionPanel sessions={sessions} agents={agents} />
+        </Suspense>
       </PopoverPanel>
     </span>
   )
