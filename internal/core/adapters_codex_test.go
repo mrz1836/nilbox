@@ -36,7 +36,7 @@ func (f *fakePlanner) codexPlan(t *testing.T, run testutil.FakeRun) *launcher.Ba
 	sid := textutil.NewUUID()
 
 	return &launcher.BackgroundPlan{
-		Plan:   launcher.Plan{Agent: agent.Codex, Binary: path, Env: map[string]string{name: value}},
+		Plan:   launcher.Plan{Agent: agent.Codex, Binary: path, Dir: f.worktree, Env: map[string]string{name: value}},
 		Prompt: "Review it.", SessionID: sid, Folder: filepath.Join(f.folders, sid), ReadOnly: true,
 		Preset: fence.ReadOnly, Command: "codex exec --json - < prompt.md",
 		Worktree: launcher.WorktreeRequest{Kind: item.KindPR, Number: 12},

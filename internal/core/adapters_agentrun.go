@@ -372,6 +372,8 @@ func (b *backgroundAgents) tryLaunch(ctx context.Context, job autopilot.Job, can
 		return heldResult(*hold), true, nil
 	}
 
+	defer bp.Release()
+
 	if !fallback {
 		chain.primary = bp.Plan.Agent
 	}
@@ -438,6 +440,11 @@ func (b *backgroundAgents) made(ctx context.Context, req launcher.BackgroundRequ
 	wt, err := b.maker.EnsureWorktree(ctx, bp.Worktree)
 	if err != nil {
 		return launcher.Worktree{}, worktreeError(err)
+	}
+
+	if !paths.Same(wt.Path, bp.Plan.Dir) {
+		return launcher.Worktree{}, waitOn(autopilot.BlockBusyWorktree,
+			"Queued: the item's worktree changed while the run was being prepared.", nil)
 	}
 
 	if hold := b.launch.Made(bp, wt, req.Routine); hold != nil {

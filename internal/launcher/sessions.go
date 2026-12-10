@@ -266,10 +266,11 @@ func newSessionID() string {
 // conversation resumes under, taken over, or nil, and takeOver reports a background run's
 // conversation resumed in the terminal, whatever its access.
 type sessionRef struct {
-	id       string
-	resume   string
-	fence    *Fence
-	takeOver bool
+	id         string
+	resume     string
+	fence      *Fence
+	takeOver   bool
+	background bool // the claim is for a background run, which must run alone
 
 	// quiet marks a launch that never brings a terminal that hosts launches forward: an
 	// Autopilot routine's, and each of a ResumeMany's but its last.
@@ -583,7 +584,7 @@ func (s *Service) claimFolder(ctx context.Context, p planned, ref sessionRef) (r
 	}
 
 	s.opening.launches[key] = append(s.opening.launches[key], openingLaunch{conversation: ref.resume, session: RunningSession{
-		SessionID: ref.id, Agent: p.res.Agent.ID, Doing: openingPhrase, Since: clock.Format(s.clock.Now()),
+		SessionID: ref.id, Background: ref.background, Agent: p.res.Agent.ID, Doing: openingPhrase, Since: clock.Format(s.clock.Now()),
 		Dir: paths.Tilde(p.plan.Dir, s.home), Worktree: p.worktreeName(),
 		Repo: repo.Name{Owner: p.row.Owner, Repo: p.row.Name}.String(), Number: p.row.Number,
 	}})

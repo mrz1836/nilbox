@@ -228,6 +228,20 @@ func TestABackgroundStepWaitsForWhatHoldsIt(t *testing.T) {
 	}
 }
 
+func TestBackgroundRunQueuesWhenTheWorktreeChangesFolder(t *testing.T) {
+	t.Parallel()
+
+	r := newAgentRig(t)
+	r.planner.set(r.planner.plan(t, testutil.FakeRun{}))
+	r.maker.dir = t.TempDir()
+
+	res, err := r.agents.Dispatch(t.Context(), agentJob(9))
+	require.NoError(t, err)
+	assert.Equal(t, autopilot.BlockBusyWorktree, res.Wait)
+	assert.Empty(t, r.planner.fences())
+	assert.Nil(t, res.Launched)
+}
+
 func TestATerminalStepWaitsForItsRunner(t *testing.T) {
 	t.Parallel()
 
@@ -341,7 +355,7 @@ func newAgentRig(t *testing.T) *agentRig {
 		db: filepath.Join(dir, "data.db"), logs: filepath.Join(dir, "script-runs"), folders: filepath.Join(dir, "agent-runs"),
 		maker: &fakeAgentMaker{dir: testutil.RealTempDir(t)},
 	}
-	r.planner = &fakePlanner{folders: r.folders}
+	r.planner = &fakePlanner{folders: r.folders, worktree: r.maker.dir}
 	require.NoError(t, os.Mkdir(r.folders, 0o700))
 
 	r.build(t)
@@ -452,7 +466,8 @@ func agentLastLine(t *testing.T, name string) string {
 // profiles, a request for an agent's profile ("claude/work", "/" for Inherit) resolves
 // to that profile of its plan, or fails with its error.
 type fakePlanner struct {
-	folders string
+	folders  string
+	worktree string
 
 	mu       sync.Mutex
 	bp       launcher.BackgroundPlan
@@ -576,7 +591,7 @@ func (f *fakePlanner) plan(t *testing.T, run testutil.FakeRun) launcher.Backgrou
 	sid := textutil.NewUUID()
 
 	return launcher.BackgroundPlan{
-		Plan:   launcher.Plan{Agent: agent.Claude, Binary: path, Env: map[string]string{name: value}},
+		Plan:   launcher.Plan{Agent: agent.Claude, Binary: path, Dir: f.worktree, Env: map[string]string{name: value}},
 		Prompt: "Review it.", SessionID: sid, Folder: filepath.Join(f.folders, sid), ReadOnly: true,
 		Preset:   fence.ReadOnly,
 		Command:  "claude -p < prompt.md",
