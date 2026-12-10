@@ -43,4 +43,5 @@ type AgentSession struct {
 	GithubEvent       string
 	GithubEventCommit string
 	GithubEventAt     *time.Time
+	TerminalRef       string
 }

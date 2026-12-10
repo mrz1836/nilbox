@@ -55,11 +55,17 @@ type sessionLedger struct {
 func (l sessionLedger) Started(ctx context.Context, s launcher.StartedSession) error {
 	return l.ledger.Start(ctx, sessions.Record{
 		ID: s.ID, AgentSessionID: s.AgentSessionID, ResumedFrom: s.ResumedFrom, Agent: s.Agent, Profile: s.Profile,
-		ConfigDir: s.ConfigDir, Prompt: s.Prompt, PromptHead: s.PromptHead, Terminal: s.Terminal, ItemID: s.ItemID,
+		ConfigDir: s.ConfigDir, Prompt: s.Prompt, PromptHead: s.PromptHead, Terminal: s.Terminal, TerminalRef: s.TerminalRef, ItemID: s.ItemID,
 		Owner: s.Owner, Name: s.Name, Kind: s.Kind, Number: s.Number, Title: s.Title, URL: s.URL, Dir: s.Dir,
 		ClonePath: s.ClonePath, Worktree: s.Worktree, WorktreeAction: sessions.WorktreeAction(s.WorktreeAction),
 		Permission: s.Permission, Notice: s.Notice, LaunchedAt: s.LaunchedAt,
 	})
+}
+
+// NewestTerminalRef returns where the newest tab of the folder dir is in the terminal that
+// hosts launches, or "" (launcher.TabRefs).
+func (l sessionLedger) NewestTerminalRef(ctx context.Context, dir, term string) (string, error) {
+	return l.ledger.NewestTerminalRef(ctx, dir, term)
 }
 
 // Resumable returns a recorded session, for resuming it.

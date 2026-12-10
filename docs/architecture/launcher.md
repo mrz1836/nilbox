@@ -56,6 +56,17 @@ tab's shell leaves the worktree before the script runs. A ref is `<pane ID>/<tab
 the worktree gone. `ScriptWriter` names the marker and sets a zero deadline from its clock; markers
 (`RanSuffix`) are pruned with their scripts; a recorded run ignores it.
 
+In the service (`host.go`), a planned launch whose driver is a `Host` gets the host's `Unset()` names
+after the agent's own (so the Preview lists them) and a `Plan.RunOnce` with the two messages: an item's
+`<repo> #<n>: …` pointing to Resume, a repository's launch's `<repo> · <prompt>: …` saying to launch
+again, and the late one. `start` hands a host `OpenLaunch` and any other driver `Open`. The host gets
+the pane's name (`<repo> #<n>`, `<repo> · <prompt name>`, or the repository alone for a launch in the
+clone), the tab `<Agent> · <prompt nickname>` (`Resume` for a resume or take-over), `Focus` (false for a
+routine's launch), `Known` (the newest ref of the folder from `Config.Refs`, a `TabRefs`; a failed read
+is none), and `Page` (the item's github.com page, only with `LaunchSettings.PaneShowsItem` and only for
+an item). What it returns is recorded: `Opened.Ref` as the session's `terminal_ref`, and `Opened.Notice`
+joined to the worktree's, for the result and the ledger alike.
+
 Show in terminal is `Registry.Focus(ctx, id, terminal.Tab)`, for a driver that is also a
 `terminal.Focuser` (`Focus(ctx, Tab)`; any other is `ErrNoFocus`). A `Tab` carries the tty, the
 PID (a session's agent, or the shell of a followed run's script), and the Warp focus link a

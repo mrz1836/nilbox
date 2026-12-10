@@ -91,6 +91,10 @@ type LaunchSettings struct {
 	// FixTellAuthor has a fix pass tell its pull request's author on GitHub when its launch
 	// names no choice (LaunchRequest.TellAuthor).
 	FixTellAuthor bool
+
+	// PaneShowsItem has a launch in a terminal that hosts launches show the item's
+	// github.com page beside the agent, once, when the host makes its pane.
+	PaneShowsItem bool
 }
 
 // SettingsReader reads the launch settings as they are now, so every launch sees the
@@ -182,6 +186,10 @@ type Config struct {
 	// and finds the session Resume reopens. Without it, nothing is followed and Resume
 	// fails with ErrNoLedger.
 	Ledger SessionLedger
+
+	// Refs finds where the newest tab of a folder is in a terminal that hosts launches, so a
+	// launch there finds the folder's pane again. Optional: without it, none is found.
+	Refs TabRefs
 
 	// NewID mints each session's own ID. It defaults to a random UUID.
 	NewID func() string
@@ -438,6 +446,7 @@ type Service struct {
 	worktrees WorktreeMaker
 	sessions  SessionRecorder
 	ledger    SessionLedger
+	refs      TabRefs
 	newID     func() string
 	trust     map[agent.ID]Truster
 	files     FileChecker
@@ -485,6 +494,7 @@ func NewService(cfg Config) *Service {
 		worktrees: cfg.Worktrees,
 		sessions:  cfg.Sessions,
 		ledger:    cfg.Ledger,
+		refs:      cfg.Refs,
 		newID:     cfg.NewID,
 		trust:     cfg.Trust,
 		files:     cfg.Files,
@@ -609,7 +619,7 @@ func (s *Service) Preview(ctx context.Context, req LaunchRequest) (Preview, erro
 // lookup. The script only changes into the directory and runs the agent; it never checks
 // out, stashes, fetches, switches branches, or creates worktrees.
 func (s *Service) Launch(ctx context.Context, req LaunchRequest) (LaunchResult, error) {
-	ref := sessionRef{id: s.newID()}
+	ref := sessionRef{id: s.newID(), routine: req.Routine != nil}
 
 	p, err := s.plan(ctx, req, planLaunch, ref)
 	if err != nil {
@@ -687,6 +697,10 @@ type planned struct {
 	// running holds a launch back for the sessions running where it would start, or is
 	// nil. A plan held back for them is not finished: it has no file check or prompt.
 	running *Hold
+
+	// showItem is set for a launch whose item's page is shown beside the agent in a terminal
+	// that hosts launches (LaunchSettings.PaneShowsItem).
+	showItem bool
 
 	// task is a repository's launch's task, the base of its worktree's name, as
 	// deps-20261121 or, for a fix of a security alert, sec-net-20261121, and "" for an
@@ -889,7 +903,7 @@ func tellAuthor(req LaunchRequest, setting, outside bool) bool {
 // needs only its directory and binary filled in. The worktree is only planned here; Launch
 // makes it once the launch is not held back.
 func (s *Service) place(ctx context.Context, w world, row launchItemRow, res Resolution, req Request) (planned, error) {
-	p := planned{row: row, res: res}
+	p := planned{row: row, res: res, showItem: w.settings.PaneShowsItem}
 
 	var err error
 
@@ -938,6 +952,8 @@ func (s *Service) placeIn(ctx context.Context, p planned, req Request) (planned,
 	if p.plan, err = BuildPlan(req); err != nil {
 		return planned{}, fmt.Errorf("plan the launch: %w", err)
 	}
+
+	p.forHost()
 
 	return p, nil
 }

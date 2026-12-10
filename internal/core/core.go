@@ -765,6 +765,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Worktrees:  worktreeMaker{maker: worktrees.NewMaker(sweeps)},
 		Sessions:   workLog,
 		Ledger:     sessionLedger{ledger: follow.ledger, runs: background},
+		Refs:       sessionLedger{ledger: follow.ledger, runs: background},
 		Trust:      trusters(opts.Home, logger),
 		Files:      launchChecks,
 		Reader:     locations,

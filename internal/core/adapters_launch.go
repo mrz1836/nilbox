@@ -40,6 +40,7 @@ func launchSettings(s settings.Settings) launcher.LaunchSettings {
 		FastMode:        s.CodexFast,
 		APIKeys:         s.APIKeys(),
 		FixTellAuthor:   s.FixTellAuthor,
+		PaneShowsItem:   s.PaneShowsItem,
 	}
 }
 

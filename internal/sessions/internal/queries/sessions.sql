@@ -4,14 +4,14 @@ INSERT INTO agent_sessions (
     id, agent_session_id, resumed_from, agent, profile, config_dir, prompt, prompt_head, terminal,
     item_id, owner, name, kind, number, title, url, dir, clone_path, worktree, pid,
     state, state_detail, last_message, launched_at, linked_at, state_at, ended_at, permission, worktree_action,
-    launch_notice, run_id
+    launch_notice, run_id, terminal_ref
 ) VALUES (
     sqlc.arg(id), sqlc.arg(agent_session_id), sqlc.arg(resumed_from), sqlc.arg(agent), sqlc.arg(profile),
     sqlc.arg(config_dir), sqlc.arg(prompt), sqlc.arg(prompt_head), sqlc.arg(terminal),
     sqlc.arg(item_id), sqlc.arg(owner), sqlc.arg(name), sqlc.arg(kind), sqlc.arg(number), sqlc.arg(title),
     sqlc.arg(url), sqlc.arg(dir), sqlc.arg(clone_path), sqlc.arg(worktree), 0,
     sqlc.arg(state), '', '', sqlc.arg(launched_at), sqlc.narg(linked_at), sqlc.arg(launched_at), NULL,
-    sqlc.arg(permission), sqlc.arg(worktree_action), sqlc.arg(launch_notice), sqlc.arg(run_id)
+    sqlc.arg(permission), sqlc.arg(worktree_action), sqlc.arg(launch_notice), sqlc.arg(run_id), sqlc.arg(terminal_ref)
 );
 
 -- name: GetSession :one
@@ -19,7 +19,7 @@ INSERT INTO agent_sessions (
 SELECT id, agent_session_id, resumed_from, agent, profile, config_dir, prompt, prompt_head, terminal,
     item_id, owner, name, kind, number, title, url, dir, clone_path, worktree, pid,
     state, state_detail, last_message, launched_at, linked_at, state_at, ended_at, permission, worktree_action,
-    launch_notice, run_id, github_event, github_event_commit, github_event_at
+    launch_notice, run_id, github_event, github_event_commit, github_event_at, terminal_ref
 FROM agent_sessions
 WHERE id = sqlc.arg(id);
 
@@ -28,7 +28,7 @@ WHERE id = sqlc.arg(id);
 SELECT id, agent_session_id, resumed_from, agent, profile, config_dir, prompt, prompt_head, terminal,
     item_id, owner, name, kind, number, title, url, dir, clone_path, worktree, pid,
     state, state_detail, last_message, launched_at, linked_at, state_at, ended_at, permission, worktree_action,
-    launch_notice, run_id, github_event, github_event_commit, github_event_at
+    launch_notice, run_id, github_event, github_event_commit, github_event_at, terminal_ref
 FROM agent_sessions
 WHERE state <> 'ended'
 ORDER BY launched_at, id;
@@ -39,7 +39,7 @@ ORDER BY launched_at, id;
 SELECT id, agent_session_id, resumed_from, agent, profile, config_dir, prompt, prompt_head, terminal,
     item_id, owner, name, kind, number, title, url, dir, clone_path, worktree, pid,
     state, state_detail, last_message, launched_at, linked_at, state_at, ended_at, permission, worktree_action,
-    launch_notice, run_id, github_event, github_event_commit, github_event_at
+    launch_notice, run_id, github_event, github_event_commit, github_event_at, terminal_ref
 FROM agent_sessions
 WHERE state <> 'ended' OR launched_at >= sqlc.arg(since)
 ORDER BY launched_at DESC, id DESC
@@ -96,7 +96,7 @@ DELETE FROM agent_sessions WHERE state = 'ended' AND (
 SELECT id, agent_session_id, resumed_from, agent, profile, config_dir, prompt, prompt_head, terminal,
     item_id, owner, name, kind, number, title, url, dir, clone_path, worktree, pid,
     state, state_detail, last_message, launched_at, linked_at, state_at, ended_at, permission, worktree_action,
-    launch_notice, run_id, github_event, github_event_commit, github_event_at
+    launch_notice, run_id, github_event, github_event_commit, github_event_at, terminal_ref
 FROM agent_sessions
 WHERE state = 'ended' AND agent_session_id <> '' AND ended_at >= sqlc.arg(since)
 ORDER BY ended_at DESC, id DESC
@@ -118,7 +118,7 @@ SELECT DISTINCT item_id FROM agent_sessions WHERE item_id > 0 ORDER BY item_id;
 SELECT id, agent_session_id, resumed_from, agent, profile, config_dir, prompt, prompt_head, terminal,
     item_id, owner, name, kind, number, title, url, dir, clone_path, worktree, pid,
     state, state_detail, last_message, launched_at, linked_at, state_at, ended_at, permission, worktree_action,
-    launch_notice, run_id, github_event, github_event_commit, github_event_at
+    launch_notice, run_id, github_event, github_event_commit, github_event_at, terminal_ref
 FROM agent_sessions
 WHERE run_id = sqlc.arg(run_id) AND run_id <> 0
 ORDER BY launched_at DESC, id DESC
@@ -128,5 +128,14 @@ LIMIT 1;
 -- GetResumedBy returns the ID of the newest session that resumed the session with id.
 SELECT id FROM agent_sessions
 WHERE resumed_from = sqlc.arg(id) AND resumed_from <> ''
+ORDER BY launched_at DESC, id DESC
+LIMIT 1;
+
+-- name: NewestTerminalRef :one
+-- NewestTerminalRef returns the newest terminal_ref a session launched in the terminal in the
+-- folder dir recorded, which a host's driver reads to find the folder's pane again; no row
+-- when none recorded one.
+SELECT terminal_ref FROM agent_sessions
+WHERE dir = sqlc.arg(dir) AND terminal = sqlc.arg(terminal) AND terminal_ref <> ''
 ORDER BY launched_at DESC, id DESC
 LIMIT 1;

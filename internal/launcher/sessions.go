@@ -13,6 +13,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/agent"
 	"github.com/mrz1836/nilbox/internal/fence"
 	"github.com/mrz1836/nilbox/internal/item"
+	"github.com/mrz1836/nilbox/internal/launcher/terminal"
 	"github.com/mrz1836/nilbox/internal/paths"
 	"github.com/mrz1836/nilbox/internal/sensitive"
 	"github.com/mrz1836/nilbox/internal/textutil"
@@ -76,8 +77,10 @@ type StartedSession struct {
 	Prompt     string
 	PromptHead string
 
-	// Terminal is the terminal the session opened in.
-	Terminal string
+	// Terminal is the terminal the session opened in, and TerminalRef where its tab is
+	// there, in the form of a terminal that hosts launches, or "" for any other.
+	Terminal    string
+	TerminalRef string
 
 	// ItemID is the item's local ID; Owner, Name, Kind, Number, Title, and URL are the
 	// item. A repository's launch's session has no item: ItemID 0, Kind "", and Number 0,
@@ -259,6 +262,9 @@ type sessionRef struct {
 	resume   string
 	fence    *Fence
 	takeOver bool
+
+	// routine marks a launch an Autopilot routine made, which never takes focus.
+	routine bool
 }
 
 // Resume reopens an ended session in the terminal chosen in settings: the agent picks
@@ -543,12 +549,13 @@ func (s *Service) start(ctx context.Context, p planned, ref sessionRef, resumedF
 		return LaunchResult{}, err
 	}
 
-	if err = p.driver.Open(ctx, files.Script); err != nil {
+	opened, err := s.open(ctx, p, files.Script, ref)
+	if err != nil {
 		return LaunchResult{}, err
 	}
 
 	s.recordSession(ctx, p)
-	s.recordStarted(ctx, p, ref, resumedFrom, now)
+	s.recordStarted(ctx, p, ref, resumedFrom, now, opened)
 
 	res := LaunchResult{
 		ScriptPath: files.Script,
@@ -567,13 +574,15 @@ func (s *Service) start(ctx context.Context, p planned, ref sessionRef, resumedF
 		res.WorktreeAction, res.Notice = p.worktree.Action, p.worktree.Notice
 	}
 
+	res.Notice = joinNotices(res.Notice, opened.Notice)
+
 	return res, nil
 }
 
 // recordStarted records the session in the ledger, so the app follows it. The session has
 // started by then, and a missing record only means its card does not follow it, so a
 // failure is logged rather than returned.
-func (s *Service) recordStarted(ctx context.Context, p planned, ref sessionRef, resumedFrom string, at time.Time) {
+func (s *Service) recordStarted(ctx context.Context, p planned, ref sessionRef, resumedFrom string, at time.Time, opened terminal.Opened) {
 	if s.ledger == nil {
 		return
 	}
@@ -587,6 +596,7 @@ func (s *Service) recordStarted(ctx context.Context, p planned, ref sessionRef, 
 		Prompt:      p.res.Prompt.Nickname,
 		PromptHead:  textutil.Clip(p.prompt, promptHeadRunes),
 		Terminal:    string(p.driver.ID()),
+		TerminalRef: opened.Ref,
 		ItemID:      p.row.ID,
 		Owner:       p.row.Owner,
 		Name:        p.row.Name,
@@ -604,6 +614,8 @@ func (s *Service) recordStarted(ctx context.Context, p planned, ref sessionRef, 
 	if p.worktree != nil {
 		started.WorktreeAction, started.Notice = p.worktree.Action, p.worktree.Notice
 	}
+
+	started.Notice = joinNotices(started.Notice, opened.Notice)
 
 	switch {
 	case ref.resume != "":

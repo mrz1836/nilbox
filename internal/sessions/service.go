@@ -332,6 +332,12 @@ func (l *Ledger) Start(ctx context.Context, r Record) error {
 	return nil
 }
 
+// NewestTerminalRef returns the newest terminal ref recorded for a session launched in the
+// terminal in the folder dir, or "" when none was.
+func (l *Ledger) NewestTerminalRef(ctx context.Context, dir, terminal string) (string, error) {
+	return l.store.NewestTerminalRef(ctx, dir, terminal)
+}
+
 // Get returns one recorded session, or ErrNotFound.
 func (l *Ledger) Get(ctx context.Context, id string) (Record, error) {
 	return l.store.Get(ctx, id)

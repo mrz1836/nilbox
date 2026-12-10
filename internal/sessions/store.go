@@ -66,8 +66,11 @@ type Record struct {
 	Prompt     string
 	PromptHead string
 
-	// Terminal is the terminal it runs in.
-	Terminal string
+	// Terminal is the terminal it runs in, and TerminalRef where its tab is there, in the
+	// form of a terminal that hosts launches ("" for any other). The driver of that terminal
+	// alone reads and writes it, and the window never sees it.
+	Terminal    string
+	TerminalRef string
 
 	// ItemID, Owner, Name, Kind, Number, Title, and URL are the item. A session a
 	// repository's launch started has none (IsRepo): ItemID 0, Kind "", and Number 0, its
@@ -261,7 +264,7 @@ func (s *Store) Insert(ctx context.Context, r Record) error {
 		ItemID: r.ItemID, Owner: r.Owner, Name: r.Name, Kind: string(r.Kind), Number: int64(r.Number), Title: r.Title,
 		URL: r.URL, Dir: r.Dir, ClonePath: r.ClonePath, Worktree: r.Worktree, State: string(r.State),
 		LaunchedAt: r.LaunchedAt.UTC(), Permission: r.Permission, WorktreeAction: string(r.WorktreeAction),
-		LaunchNotice: r.Notice, RunID: max(r.RunID, 0),
+		LaunchNotice: r.Notice, RunID: max(r.RunID, 0), TerminalRef: r.TerminalRef,
 	}
 
 	if r.AgentSessionID != "" {
@@ -273,6 +276,21 @@ func (s *Store) Insert(ctx context.Context, r Record) error {
 	}
 
 	return nil
+}
+
+// NewestTerminalRef returns the newest terminal ref recorded for a session launched in the
+// terminal in the folder dir, or "" when none was.
+func (s *Store) NewestTerminalRef(ctx context.Context, dir, terminal string) (string, error) {
+	ref, err := s.q.NewestTerminalRef(ctx, queries.NewestTerminalRefParams{Dir: dir, Terminal: terminal})
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+
+	if err != nil {
+		return "", fmt.Errorf("read the folder's newest terminal ref: %w", err)
+	}
+
+	return ref, nil
 }
 
 // Get returns one session, or ErrNotFound.
@@ -686,7 +704,7 @@ func fromRow(row queries.AgentSession) Record {
 		Worktree: row.Worktree, WorktreeAction: WorktreeAction(row.WorktreeAction), Permission: row.Permission,
 		Notice: row.LaunchNotice, PID: int(row.Pid), State: State(row.State), Detail: row.StateDetail,
 		LastMessage: row.LastMessage, LaunchedAt: row.LaunchedAt, LinkedAt: store.Deref(row.LinkedAt),
-		StateAt: row.StateAt, EndedAt: store.Deref(row.EndedAt), RunID: row.RunID,
+		StateAt: row.StateAt, EndedAt: store.Deref(row.EndedAt), RunID: row.RunID, TerminalRef: row.TerminalRef,
 		GitHubEvent: GitHubEvent(row.GithubEvent), GitHubEventCommit: row.GithubEventCommit,
 	}
 

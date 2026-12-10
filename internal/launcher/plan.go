@@ -206,6 +206,12 @@ type Plan struct {
 	// Permission is a short summary of the session's permissions, for the UI.
 	Permission string
 
+	// RunOnce, when set, makes the launch script start nothing the second time it runs, or
+	// when it comes too late: the guard a terminal that hosts launches needs, since it types
+	// a tab's command again when its tab is resumed. Only the words are set here; the
+	// script's writer names the marker and sets the deadline.
+	RunOnce *terminal.RunOnce
+
 	// access is the access the plan was built with: a background run's fence is worked out
 	// from it as it starts (Backgrounds.Fenced), and a click's launch tells from it whether
 	// its session may change files (agent.Access.Plans).
@@ -325,7 +331,7 @@ func agentOptions(a agent.Agent, req Request, perm permission, dirs []string) ag
 func (p Plan) script() terminal.Script {
 	return terminal.Script{
 		Dir: p.Dir, Binary: p.Binary, Args: p.Args, Env: p.Env, Unset: p.Unset, PromptFile: p.PromptFile,
-		PromptLast: p.PromptLast, NoPrompt: p.NoPrompt,
+		PromptLast: p.PromptLast, NoPrompt: p.NoPrompt, RunOnce: p.RunOnce,
 	}
 }
 
