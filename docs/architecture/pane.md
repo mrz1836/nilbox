@@ -231,10 +231,40 @@ was saved, and the one for a tab Pane didn't confirm. Open in terminal, with Pan
 clone, under the same lock, and a pane it adopts named as a launch names it; whatever refuses it sends the
 folder to the runs terminal ([core](core.md)).
 
+## After a removal
+
+Once the app removes a worktree, its pane is archived, so Pane keeps no pane of a folder that is gone, and
+the item's next launch brings that same pane back.
+
+- **`Launcher.ArchiveFolder(ctx, dir)`** archives each pane `Panes(0)` (every repository's) lists at `dir`,
+  compared resolved (`paths.Same`), that Pane adopted (ownership `external`), and returns their IDs. A pane
+  Pane made itself and a pane of any other folder (the clone, a subfolder) are left. `Archive` keeps an
+  adopted pane's folder, and is never forced or told to remove a worktree. It never starts Pane: one not
+  installed, too old, never started (`ErrNeverStarted`), or not running (`ErrNotRunning`) is asked nothing
+  more. A refusal (`agent-busy`, which Pane answers for a minute or two after an agent exits, or
+  `unsent-input`, a tab's words not yet sent, which stay the user's) or a failure leaves that pane, its error
+  joined into the one returned.
+- **Core's `paneTidy`** (`adapters_worktrees.go`) is the worktree service's `Removed`
+  ([internal/worktrees](worktrees.md)), told of each worktree a removal took once the removal has let go of
+  `act` and the clone's lock (a bulk removal and the sweep tell of theirs at their end). The whole tidy-up
+  gets 10 seconds (`tidyTimeout`). It asks Pane nothing while a launch is opening in the folder: the
+  launcher claims it (`launcher.FolderClaims`, from the claim to the session's record), or a launch holds the
+  folder's lock (`withFolder`, never waited for). Under that lock it asks nothing either when the folder is
+  there again, as a launch on the item makes it before its claim: that pane may run the new launch's agent,
+  and an archive stops every agent in a pane. Otherwise it runs `ArchiveFolder`. What it archived, and why
+  it left a pane, is logged; the removal is done whatever Pane answers.
+- **A launch that meets the tidy-up** holding its folder's lock is refused at once: "Pane is still archiving
+  the pane of the worktree removed from this folder. Launch again in a moment."
+- **The next launch.** A pane left because Pane wasn't running is still listed, and the launch adds its tab
+  there; an archived one is restored by the ref the item's last launch recorded (`KnownPane`, step 4 of
+  [Opening a launch](#opening-a-launch)), so archiving never strands a folder.
+
 ## Tests
 
 `runpane` is faked with `testutil.FakeTool` replaying the recordings in `testdata/` (each fixture's own
 argv is the fake's `WantArgs`), and with `testutil.Runner` where a test needs no process: argv checks, and
 the timeouts, which run in a `synctest` bubble because a real child process is not durably blocked.
 `repos-list.json` is written by hand to the shape `repos list` is expected to have; no recording of that command was kept.
-`panes-focus-panel-gone.json` is written by hand too, from Pane's bundle, and says so in its `source`.
+`panes-focus-panel-gone.json` is written by hand too, from Pane's bundle, and says so in its `source`, and so is
+`panes-archive-unsent-input.json`, the recorded `agent-busy` refusal's shape with the `unsent-input` code and no
+message, since Pane's own words for it were never recorded.

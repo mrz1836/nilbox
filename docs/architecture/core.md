@@ -30,9 +30,10 @@ injected, which then runs every program of Pane's. `newPane` builds that one
 ([internal/pane](pane.md)). It reads `Add clones to
 Pane` for each launch, runs `pane.Launcher.Open` under a lock per folder
 (`withFolder`, keyed by the resolved folder, innermost: it takes no other lock and waits on nothing but
-Pane, so a launch and P7's tidy-up of one folder never interleave). The lock is never waited for: what
+Pane, so a launch and the tidy-up after a removal of one folder never interleave). The lock is never waited for: what
 finds it held fails at once with `folderBusyError`, worded "Pane is still opening the launch of
-example-repo #7 (Claude · Review) in this folder…", and the tidy-up skips a busy folder. It is let go once
+example-repo #7 (Claude · Review) in this folder…" (or "…archiving the pane of the worktree removed from this
+folder…" for the tidy-up), and the tidy-up skips a busy folder. It is let go once
 Pane answers, before the session is recorded, so a second launch is kept from opening beside the first by
 the launcher's claim on the folder, which lasts until then ([internal/launcher](launcher.md)). It builds the tab's ref and the
 notices (the clone added; a tab Pane didn't confirm), and words every Pane error (`paneWords`). It also
@@ -46,8 +47,8 @@ ending "then try again", never pointing to another terminal). Its `OpenShell` is
 (`paneFolders.place`) is the nearest one up with a `.git` (`gitTop`), whose clone, read through
 `localrepos.CommonDir`, the repository locations hold: an app's worktree (`appWorktree`: one `worklog`
 records, or under `worktrees.ManagedRoot`) is its own pane's, and any other folder of the clone, a
-worktree a tool made included, opens in the clone's pane, so nothing is adopted that P7's tidy-up never
-removes. It opens as a launch opens (`pane.Launcher.Open` under that folder's lock and one `PaneBudget`,
+worktree a tool made included, opens in the clone's pane, so nothing is adopted that the tidy-up after a
+removal never reaches. It opens as a launch opens (`pane.Launcher.Open` under that folder's lock and one `PaneBudget`,
 the same refusals, Pane started, the clone added under Add clones to Pane, the pane listed, else the
 folder's newest launch's ref restored, else adopted) with no agent, the tab "Shell" typing
 `terminal.PaneShellCommand(dir)`, brought forward. A pane it adopts is named as a launch named it: an
@@ -58,6 +59,12 @@ clone `<repo>`, and its folders' names when nothing names it. A folder whose pat
 tab Pane didn't confirm, true with words. A clone it saves in Pane is logged and owed: the clone's next
 launch says "Added {repo} to Pane…" (`owe`, `settle`). `paneFolders` (the repository locations' reader,
 `worklog`, the sessions ledger) is set once the sessions are followed.
+
+`paneTidy` (`adapters_worktrees.go`) is the worktree service's `Removed`: once a removal has let go of
+its locks, it archives the removed folder's adopted panes (`pane.Launcher.ArchiveFolder`) within 10
+seconds, under the folder's lock, never starting Pane, and leaves them while a launch is opening there (the
+launcher's `FolderClaims`, which core sets once the launcher is built, or the lock held) or once the folder
+is there again; it logs what Pane refused or failed ([internal/pane](pane.md#after-a-removal)).
 
 The terminal reaches the services through two adapters over the launcher's one registry.
 `terminalRuns` (`adapters_runs.go`) writes a followed run's script into the launch folder and

@@ -460,8 +460,9 @@ assessed (`ErrChanged`).
 ## Removing a worktree (`service.go`, `cleanup.go`)
 
 Each removal holds `act` for the whole call, and the clone's lock (`holdClone`) from its last
-checks to its last change; `Remove`, `ForceRemove`, and `CleanUp` refuse a clone a run holds
-before assessing it, which would cost git and GitHub requests (`checkNoRun`).
+checks to its last change, then, both let go, tells `Config.Removed` of each worktree it took
+([Pane's tidy-up](pane.md#after-a-removal)); `Remove`, `ForceRemove`, and `CleanUp` refuse a
+clone a run holds before assessing it, which costs git and GitHub (`checkNoRun`).
 
 `Remove(repoPath, path, branches)` assesses the clone alone again, GitHub included (`assessClone`;
 `ErrOutsideCloneRoot`, `ErrNotAWorktree`, `ErrMainWorktree`). Then `removable` lists the worktrees
@@ -471,7 +472,7 @@ its folder is gone, one a process works in, and `git worktree remove <path>` run
 (`ErrRemovalRefused`), its `Reason` `has uncommitted changes`, `is locked`, git's line, or `git
 exited with an error`; a failure git didn't refuse (`gitRefused`) is a plain error. A plain
 removal runs through `removeLossless`: when git refuses the worktree with `has uncommitted
-changes` alone, which it says only after its own checks of the lock and the submodules (a
+changes` alone, which it says only after checking the lock and the submodules (a
 worktree with a submodule is refused for that first, and never forced), it reads the status
 again, and when every change is still a missing file (`changeCount.onlyMissing`) and no process
 works there, checked `strict`, it runs the removal again with `--force`; otherwise git's refusal
@@ -480,7 +481,7 @@ adds `--force` and `strict`, and `discardable` refuses a folder that's gone (`Er
 nothing to discard (`ErrNotDirty`). `RemoveAllClean(picks)` takes one fresh listing and removes each
 `Pick` still `CanRemove` as `Remove` does. `Prune` runs `git worktree prune` under the same locks.
 `Maker.Discard` is `Remove` with the task's branch. After a removal, `forgetRecord` drops its launch
-records and its copy record, by the path as `paths.Resolved` resolved it beforehand; the branches
+records and its copy record, by the path `paths.Resolved` gave beforehand; the branches
 named go next (`deleteChosen`), and the `RemoveResult` says why any was kept.
 
 `CleanUp(repoPath, path, branches)` takes only a worktree assessed again as `CanCleanUp`
@@ -488,9 +489,9 @@ named go next (`deleteChosen`), and the `RemoveResult` says why any was kept.
 the main worktree (`ErrMainWorktree`), and any other with `ErrGitHubUnavailable` or `ErrNotFinished`
 and `notFinishedReason`, and wraps a later refused step, a busy clone aside, in `ErrCleanUpFailed`.
 Each step checks git again (`cleanUpRow`, `removeFinished`): a locked worktree has its ended agent
-lock released (above), then `removable` runs with the commit assessed, and `git worktree remove`
-without `--force`, through `removeLossless`, as `Remove` runs it. Last it records the cleanup
-(`recordCleanup`), which no other removal does.
+lock released (above), then `removable` runs with the commit assessed, and the removal
+through `removeLossless`, as `Remove`'s. Last it records the cleanup (`recordCleanup`), which
+no other removal does.
 `CleanUpFinished(picks)` takes one fresh listing, fails whole when that couldn't ask GitHub, and
 cleans up each pick still `CanCleanUp`. The sweep runs `cleanUpRow` with `automatic`, which makes
 its process checks `strict`.

@@ -179,7 +179,8 @@ type shellPlace struct {
 // nearest folder at or above it with a .git, as dir spells it, gitTop), whose clone the
 // repository locations hold. A worktree is its own pane's folder only when it is the app's
 // (appWorktree): any other, as a tool made it, and a subfolder of the clone, open in the
-// clone's pane, a shell tab changed into dir, so the app adopts no worktree P7 never tidies.
+// clone's pane, a shell tab changed into dir, so the app adopts no worktree whose removal its
+// tidy-up never hears of (paneTidy).
 func (f paneFolders) place(ctx context.Context, dir string, roots localrepos.Roots) (shellPlace, bool) {
 	top, clone, ok := gitTop(dir, roots)
 	if !ok {
