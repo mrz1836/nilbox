@@ -89,6 +89,14 @@ Security alerts (beta) is on, as its settings section is (`settings/SecuritySect
 keeping the switch alone); Go builds the tab's lists, by repository or by fix, and orders them,
 and the window only shows and filters them. Full design: [The Security tab](security-tab.md).
 
+`settings/PaneSettings.tsx` is Settings → Launching's block for Pane, under the terminal row while Pane
+is the terminal, and only then in "Find a setting" (`hiddenOf`'s `pane`, the index's `pane` entries). It
+reads `paneStatus` as it opens: the install and login shell lines, Runs open in (the terminals that don't
+host launches, and Automatic as `null`), Add clones to Pane (worded otherwise while Pane writes into
+repositories' `AGENTS.md`), Show the item beside the agent, Pane's analytics and its commit attribution
+and footer (On or Off, with Turn off while on, its refusal under its row, and the status it returns
+shown), and the Notify, auto-pause, and facts lines ([internal/pane](../pane.md#settings--pane)).
+
 Theme colors come from the `--color-*` tokens `internal/brandgen` writes to
 `frontend/src/generated/theme.css`, whose `@theme` block first resets Tailwind's own palette
 (`--color-*: initial`), so a utility of Tailwind's, such as `text-white` or `bg-red-500`, builds to

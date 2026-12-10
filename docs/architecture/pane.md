@@ -18,7 +18,7 @@ starts it with `open -a <that path>`, never by its bundle ID.
   `CFBundleShortVersionString` from its `Contents/Info.plist` through `paths.ReadHead` (capped at 256 KiB)
   and a small walk of the XML, which reads only the top-level dictionary's key. A binary plist, a missing
   key, or a value that isn't a version fails with `ErrUnreadable`. With none found it fails with
-  `ErrNotInstalled`.
+  `ErrNotInstalled`. `App.Raw` is the version as written, for the window.
 - **The version gate.** `MinVersion` is `2.4.221`. An older Pane returns the `App` with a `TooOldError{Have}`
   (wrapping `ErrTooOld`) so the caller can word it.
 - **`Shim(home)`** is `~/.pane/bin/runpane`, which Pane writes on every start and which must be a regular,
@@ -137,6 +137,23 @@ reader, which falls back to zsh for a shell missing from `/etc/shells` and so co
   object nor `null`. A `null` analytics, which `ReadSettings` reads as Pane's default (on), becomes an object
   that says off, so the two agree afterwards. Nothing here ever turns a setting on. **The caller refuses
   unless `Quit` is true**: while Pane runs it rewrites its own file.
+
+## Settings → Pane
+
+`Service` (`NewService(Launcher)`) is the bound service behind Settings → Launching's Pane block, built by
+core over the same `Launcher` a launch opens with (`newPaneLauncher`), and bound with `boundOptions`.
+
+- **`Status`** reads Pane as it is now, into `Status`: `Installed`, `TooOld`, and `Version` (`Locate`,
+  `App.Raw`); `Running` (`Running`, asked only of a Pane new enough whose shim is there, so a Pane too old
+  is never asked, as a launch never asks it); `Known` and the switches of `ReadSettings` (all off, and
+  `Known` false, before Pane's first start); and `Shell` and `ShellSupported` (`LoginShell`,
+  `ShellSupported`). A Pane not installed or never started is a status; an `Info.plist` or config it
+  can't read is an error worded for the window.
+- **`TurnOffAnalytics`** and **`TurnOffAttribution`** (both `gitAttributionEnabled` and
+  `enableCommitFooter`) refuse unless `Quit` is true, worded "Quit Pane first: it rewrites its settings
+  while it runs. Or turn this off in Pane → Settings → Privacy" (or Worktrees & Git), wrapping
+  `ErrRunning`. Then `TurnOff`, and the fresh `Status`. A failed write, a config it can't read, and no
+  config yet are each worded. One turn-off runs at a time.
 
 ## Opening a launch
 
