@@ -530,6 +530,26 @@ describe('RunView', () => {
     })
   })
 
+  it('offers Show in Pane for a run in your terminal whose session ended in Pane, which keeps its tab', async () => {
+    const user = userEvent.setup()
+    const sessionId = agentRun().sessionId
+
+    platform.autopilotRunView.mockResolvedValue(
+      agentRunView({ live: false, canTakeOver: false, run: agentRun({ runner: 'terminal', scriptRunId: 0 }) }),
+    )
+    renderView({
+      sessions: itemSessions(
+        sessionsSnapshot([agentSession({ id: sessionId, terminal: 'pane', state: 'ended', canFocus: true })]),
+      ),
+    })
+
+    const show = await screen.findByRole('button', { name: 'Show in Pane' })
+    expect(show).toHaveAttribute('title', 'Bring forward the Pane tab it ran in')
+
+    await user.click(show)
+    expect(platform.focusSession).toHaveBeenCalledExactlyOnceWith(sessionId)
+  })
+
   it('offers no Show in terminal for a run in your terminal whose session ended, or that the window doesn’t follow', async () => {
     platform.autopilotRunView.mockResolvedValue(
       agentRunView({ live: false, canTakeOver: false, run: agentRun({ runner: 'terminal', scriptRunId: 0 }) }),

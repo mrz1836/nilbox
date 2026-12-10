@@ -21,7 +21,7 @@ import {
   type TimelineRow,
 } from '../../lib/runView'
 import { formatDuration } from '../../lib/scriptRuns'
-import { carrierOf, terminalName } from '../../lib/sessions'
+import { carrierOf, isLive, showWords, terminalName } from '../../lib/sessions'
 import { terminalLabel } from '../../lib/terminals'
 import { formatClock, formatFull } from '../../lib/time'
 import { useOnAutopilot } from '../../lib/useAutopilot'
@@ -346,8 +346,8 @@ export function RunView({ runId, terminal, agents, sessions, onOpenItem, onToast
   // the running session that carries its conversation on, as Take over's does: a run taken
   // over isn't offered for taking over again while that session runs, as Resume isn't.
   // shows is the session whose tab Show in terminal brings forward: the run's own, in your
-  // terminal, while it runs, else the one carrying its conversation on, while its tab can
-  // be shown.
+  // terminal, while it runs (or, ended in Pane, the tab Pane keeps: Show in Pane), else the
+  // one carrying its conversation on, while its tab can be shown.
   const itemsSessions = sessions.get(itemKey(match.item.repo, match.item.number)) ?? []
   const runSession = run.sessionId === '' ? undefined : itemsSessions.find((s) => s.id === run.sessionId)
   const carrier = runSession === undefined ? undefined : carrierOf(runSession, itemsSessions)
@@ -428,12 +428,12 @@ export function RunView({ runId, terminal, agents, sessions, onOpenItem, onToast
               void focus.run(shows.id)
             }}
             title={`Bring forward the ${showsIn === '' ? 'terminal' : showsIn} tab ${
-              shows === runSession ? 'it runs in' : 'its conversation carries on in'
+              shows !== runSession ? 'its conversation carries on in' : isLive(shows.state) ? 'it runs in' : 'it ran in'
             }`}
             className={quietButtonClass}
           >
             <TerminalIcon className="size-3.5" />
-            Show in terminal
+            {showWords(shows)}
           </button>
         )}
         {canTakeOver && (
