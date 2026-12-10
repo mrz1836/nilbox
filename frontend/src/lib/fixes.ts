@@ -236,6 +236,34 @@ export function reviewNotes(pass: FixPass, verdict: ReviewVerdict): string {
   return parts.join('\n\n')
 }
 
+// checklistMessage is the approval a pass's checklist sends, as markdown: a line that tells
+// the pull request's author (by login, unless a bot opened it) it is approved, and what the
+// agent fixed and what is still open, then the checklist itself, ticked where fixed. ''
+// when the pass has no checklist to offer.
+export function checklistMessage(pass: FixPass, author: string, isBot: boolean): string {
+  const list = pass.text.trim()
+
+  if (!pass.listed || pass.nothing || list === '') {
+    return ''
+  }
+
+  const open = pass.items.filter((it) => !it.done).length
+  const fixed = counted(pass.fixed, 'thing', 'things')
+  const left =
+    open === 1 ? 'one is still open (unticked), for later' : `${String(open)} are still open (unticked), for later`
+  const done =
+    pass.fixed > 0 && open > 0
+      ? `I fixed ${fixed} here on the branch myself (ticked below), and ${left}.`
+      : pass.fixed > 0
+        ? `I fixed ${fixed} here on the branch myself, listed below.`
+        : open > 0
+          ? `What I found is below: ${open === 1 ? 'one thing is' : `${String(open)} things are`} still open, for later.`
+          : ''
+  const greet = isBot || author === '' ? 'Approved.' : `Thanks for the work on this, @${author}, it’s approved.`
+
+  return `${[greet, done].filter((s) => s !== '').join(' ')}\n\n${list}`
+}
+
 // verdictAction is the action that sends a review a pass recommends, among offers: a plain
 // approval, never one that merges too, which stays a step of its own, or a request for
 // changes; '' when the sheet doesn't offer it now, as on the user's own pull request.

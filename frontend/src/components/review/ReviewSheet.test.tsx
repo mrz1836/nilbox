@@ -2551,7 +2551,14 @@ describe('ReviewSheet with a fix pass', () => {
 
   it('sends the fix’s checklist with the approval, and merges after it, when chosen', async () => {
     platform.refreshReview.mockResolvedValue(review())
-    const pass = ratedFixPass('approve', { notice: told, canTell: false })
+    const pass = ratedFixPass('approve', {
+      notice: told,
+      canTell: false,
+      text: '- [x] Nil map write in `cache.Put` (1a2b3c4)\n- [x] No test for the empty key (5e6f7a8)\n',
+    })
+    const sent =
+      'Thanks for the work on this, @octo-other, it’s approved. I fixed 2 things here on the branch myself, listed below.\n\n' +
+      '- [x] Nil map write in `cache.Put` (1a2b3c4)\n- [x] No test for the empty key (5e6f7a8)'
 
     renderAt(
       <FixesContext value={itemFixes([pass])}>
@@ -2562,7 +2569,8 @@ describe('ReviewSheet with a fix pass', () => {
     await userEvent.click(await actionButton('Approve'))
     const asked = within(await screen.findByRole('dialog', { name: 'Approve #7?' }))
 
-    await userEvent.click(asked.getByRole('radio', { name: /^The fix’s checklist/ }))
+    // The choice previews the line that tells the author, above the checklist.
+    await userEvent.click(asked.getByRole('radio', { name: /^The fix’s checklist.*@octo-other, it’s approved/ }))
     expect(asked.getByRole('group', { name: 'What is posted' })).toHaveTextContent('Nil map write in `cache.Put`')
     // The sheet offers a merge now (the fixture's default method, squash), never auto-merge,
     // which it doesn't offer here.
@@ -2572,7 +2580,7 @@ describe('ReviewSheet with a fix pass', () => {
 
     await waitFor(() => {
       expect(platform.actOnReview).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'approve_merge', body: pass.text, method: 'SQUASH', accept: false }),
+        expect.objectContaining({ action: 'approve_merge', body: sent, method: 'SQUASH', accept: false }),
       )
     })
   })
@@ -3300,6 +3308,53 @@ describe('ReviewSheet commits', () => {
     expect(platform.rebuildReview).toHaveBeenCalledOnce()
     expect(platform.readReviewAgain).not.toHaveBeenCalled()
     expect(screen.getByRole('textbox', { name: 'Your review' })).toHaveValue('Still to say.')
+  })
+
+  it('asks for your review again from your own line in Reviewers, always in view', async () => {
+    const mine = {
+      author: 'octo-user',
+      state: 'CHANGES_REQUESTED',
+      url: '',
+      requested: false,
+      team: false,
+      mine: true,
+      bot: false,
+      submittedAt: '2026-06-15T10:00:00Z',
+      outdated: false,
+    }
+    platform.refreshReview.mockResolvedValue(
+      withCommits({
+        reviews: [mine],
+        offers: [offer({ action: 'comment', label: 'Comment' }), rerequestOffer()],
+        primary: 'comment',
+      }),
+    )
+    platform.rebuildReview.mockResolvedValue(
+      withCommits({
+        reviews: [{ ...mine, requested: true }],
+        offers: [
+          offer({ action: 'comment', label: 'Comment' }),
+          rerequestOffer({ enabled: false, reason: 'GitHub already asks you to review it again.' }),
+        ],
+        primary: 'comment',
+      }),
+    )
+    platform.actOnReview.mockResolvedValue(
+      reviewResult({ outcome: 'review_rerequested', message: 'Re-requested your review of acme-org/example-repo#7' }),
+    )
+    renderAt(<Harness />)
+
+    const reviewers = await screen.findByRole('region', { name: 'Reviewers' })
+    await userEvent.click(within(reviewers).getByRole('button', { name: 'Re-request' }))
+
+    await waitFor(() => {
+      expect(platform.actOnReview).toHaveBeenCalledWith(expect.objectContaining({ action: 'rerequest_review' }))
+    })
+    await waitFor(() => {
+      expect(within(reviewers).queryByRole('button', { name: 'Re-request' }), 'GitHub asks already').toBeNull()
+    })
+    expect(within(reviewers).getByText('awaiting review again')).toBeInTheDocument()
+    expect(within(reviewers).getByText('1 earlier review')).toBeInTheDocument()
   })
 
   it('says why it can’t ask for your review again, in place of the button', async () => {

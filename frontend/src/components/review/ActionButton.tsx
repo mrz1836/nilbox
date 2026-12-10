@@ -132,7 +132,9 @@ export function ActionButton<A extends string>({
   const held = busy || !offer.enabled || reason !== ''
 
   return (
-    <div className="flex items-stretch">
+    // The label stays on one line however narrow the column, cut short with an ellipsis when
+    // it doesn't fit; its title and accessible name keep every word.
+    <div className="flex min-w-0 items-stretch">
       <button
         type="button"
         disabled={held}
@@ -140,17 +142,19 @@ export function ActionButton<A extends string>({
         onClick={() => {
           onRun(offer.action)
         }}
-        className={`${primaryButtonClass} rounded-r-none`}
+        className={`${primaryButtonClass} min-w-0 rounded-r-none`}
       >
-        {busy ? 'Working…' : offer.label}
-        {offer.confirm && !busy && '…'}
+        <span className="min-w-0 truncate">
+          {busy ? 'Working…' : offer.label}
+          {offer.confirm && !busy && '…'}
+        </span>
       </button>
       <MenuButton
         label={menuLabel}
         items={items}
         // h-full: the menu wraps its button in a div, which the row stretches to the
         // label's height, so the button fills it rather than keep the icon's.
-        className={`${held ? heldButtonClass : primaryButtonClass} h-full rounded-l-none border-l-0 px-1.5`}
+        className={`${held ? heldButtonClass : primaryButtonClass} h-full shrink-0 rounded-l-none border-l-0 px-1.5`}
       >
         <ChevronDownIcon className="size-3.5" />
       </MenuButton>

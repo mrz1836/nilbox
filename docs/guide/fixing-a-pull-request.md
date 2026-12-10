@@ -40,7 +40,8 @@ description (a bot's pull request keeps its own default). The text box shows exa
 and the button says exactly what it does, so nothing goes to GitHub until you click it. Edit the
 text as you like: once you type, the words are yours. An approval the pass recommends asks first,
 every time, whatever **Confirm before posting to GitHub** says, since it holds two choices: the
-text it sends, your review's or the fix's checklist, and what comes next, **Just approve** (where
+text it sends, your review's or the fix's checklist (under a line that tells the author it's
+approved, what was fixed, ticked, and what is still open), and what comes next, **Just approve** (where
 it starts), **Merge when ready** (auto-merge, which waits for the checks the agent's push started),
 or a merge now, each only while the sheet offers it. A merge's warnings wait to be accepted there,
 as in its own question. Or pick another action from the button's

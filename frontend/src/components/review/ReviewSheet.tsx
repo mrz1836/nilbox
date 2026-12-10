@@ -1,7 +1,15 @@
 import { Activity, use, useId, useLayoutEffect, useRef, useState } from 'react'
 
 import { commitsSinceAnchor } from '../../lib/commits'
-import { fixedInDescription, fixNext, fixNotes, fixOf, reviewedSince, verdictAction } from '../../lib/fixes'
+import {
+  checklistMessage,
+  fixedInDescription,
+  fixNext,
+  fixNotes,
+  fixOf,
+  reviewedSince,
+  verdictAction,
+} from '../../lib/fixes'
 import { agentName } from '../../lib/launch'
 import { counted, refText } from '../../lib/format'
 import { ignoreKey, type IgnoredWorkflows } from '../../lib/ignoredWorkflows'
@@ -1057,6 +1065,12 @@ export function ReviewSheet({
                           mark={mark}
                           onRemoveMe={removeMe}
                           onUnassignMe={unassignMe}
+                          rerequest={{
+                            busy: act.pending,
+                            onRun: () => {
+                              run('rerequest_review')
+                            },
+                          }}
                           reviewers={
                             canEditReviewers
                               ? {
@@ -1150,7 +1164,7 @@ export function ReviewSheet({
           review={review}
           label={approveNotes !== '' ? 'Approve with notes' : 'Approve'}
           text={sentText('approve', draft, reply.body)}
-          checklist={fixPass.listed && !fixPass.nothing ? fixPass.text : ''}
+          checklist={checklistMessage(fixPass, review.author, review.isBot)}
           comments={draft.comments.length}
           onCancel={() => {
             setFixApproving(false)

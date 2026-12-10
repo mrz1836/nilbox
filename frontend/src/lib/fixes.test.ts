@@ -4,6 +4,7 @@ import { brand } from '../generated/brand'
 import type { FixItem, FixPass, ReviewAction } from '../platform'
 import { agentSession, fixPass, offer, ratedFixPass, yourReview } from '../test/fixtures'
 import {
+  checklistMessage,
   agentSummary,
   fixApproves,
   fixedInDescription,
@@ -411,6 +412,46 @@ describe('fixNext once Your review starts on the review it recommends', () => {
         'Choose Request changes there if it blocks the merge.',
       reviews: ['approve_with_notes', 'request_changes'],
     })
+  })
+})
+
+describe('checklistMessage', () => {
+  it('tells the author it is approved, with what was fixed and what is open, above the checklist', () => {
+    const pass = ratedFixPass('approve_with_notes', {
+      text: '- [x] Nil map write (1a2b3c4)\n- [x] No test (5e6f7a8)\n- [ ] Split the cache file\n',
+    })
+
+    expect(checklistMessage(pass, 'octocat', false)).toBe(
+      'Thanks for the work on this, @octocat, it’s approved. I fixed 2 things here on the branch myself ' +
+        '(ticked below), and one is still open (unticked), for later.\n\n' +
+        '- [x] Nil map write (1a2b3c4)\n- [x] No test (5e6f7a8)\n- [ ] Split the cache file',
+    )
+  })
+
+  it('says only what was fixed when nothing is left', () => {
+    expect(checklistMessage(ratedFixPass('approve', { text: '- [x] A\n- [x] B' }), 'octocat', false)).toBe(
+      'Thanks for the work on this, @octocat, it’s approved. I fixed 2 things here on the branch myself, listed below.\n\n- [x] A\n- [x] B',
+    )
+  })
+
+  it('says what is open when nothing was fixed', () => {
+    const pass = ratedFixPass('approve_with_notes', {
+      items: [{ text: 'Split it — for the author', done: false, commit: '', forAuthor: true, severity: 'minor' }],
+      fixed: 0,
+      text: '- [ ] Split it',
+    })
+
+    expect(checklistMessage(pass, 'octocat', false)).toBe(
+      'Thanks for the work on this, @octocat, it’s approved. What I found is below: one thing is still open, for later.\n\n- [ ] Split it',
+    )
+  })
+
+  it('names no bot, and offers nothing without a checklist', () => {
+    expect(checklistMessage(ratedFixPass('approve', { text: '- [x] A' }), 'dependabot[bot]', true)).toBe(
+      'Approved. I fixed 2 things here on the branch myself, listed below.\n\n- [x] A',
+    )
+    expect(checklistMessage(fixPass({ nothing: true }), 'octocat', false)).toBe('')
+    expect(checklistMessage(fixPass({ listed: false }), 'octocat', false)).toBe('')
   })
 })
 

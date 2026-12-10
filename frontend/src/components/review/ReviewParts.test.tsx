@@ -1259,17 +1259,23 @@ describe('ReviewSummary with many checks and reviewers', () => {
       Node.DOCUMENT_POSITION_FOLLOWING,
     )
 
+    const [lines] = within(reviewers).getAllByRole('list')
     expect(
-      within(reviewers)
+      within(lines as HTMLElement)
         .getAllByRole('listitem')
         .map((li) => li.textContent),
+      'one asked again says so, not what they said before',
     ).toEqual([
-      'Oocto-reviewerrequested changes · asked again',
+      'Oocto-reviewerawaiting review again',
       'Oocto-thirdapproved',
       'Oocto-fourthawaiting review',
       'Aacme-org/maintainersawaiting review',
     ])
-    expect(within(reviewers).getAllByRole('button'), 'a request has no review to show').toHaveLength(2)
+    expect(within(lines as HTMLElement).getAllByRole('button'), 'a request has no review to show').toHaveLength(2)
+    // The review of one asked again folds into Earlier reviews, out of the way.
+    const earlier = within(reviewers).getByText('1 earlier review').closest('details')
+    expect(earlier).not.toHaveAttribute('open')
+    expect(earlier).toHaveTextContent('octo-reviewer requested changes')
 
     // What matters shows: the failing check, then those running, the required first.
     expect(

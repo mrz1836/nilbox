@@ -322,9 +322,12 @@ rules; see **Merge past the rules, only on purpose** below.
 
 ## Reviewers
 
-The summary lists the pull request's **Reviewers**: who reviewed it, each with their latest review
-(as in **approved · asked again** for someone it asks again), then the people and teams it asks who
-haven't reviewed (**awaiting review**). With triage access or more to an open pull request the sheet
+The summary lists the pull request's **Reviewers**: who reviewed it, each with their latest review,
+or **awaiting review again** for someone it asks again, whose review folds, muted, into **Earlier
+reviews** under the list (who said what, and when), then the people and teams it asks who haven't
+reviewed (**awaiting review**). After you requested changes and the author pushed, your own line
+offers a small **Re-request** link, always in view, which runs
+[Re-request my review](#re-request-my-review). With triage access or more to an open pull request the sheet
 has read, **Edit** opens the reviewer picker: who it asks now under **Requested**, then **Suggested
 for this pull request** (whom GitHub suggests, as the sheet last read them, with **Changed these
 files** or **Reviewed these files**), the people who work on the repository (**Works on
@@ -485,7 +488,7 @@ next refresh would put it: what you did, as GitHub stamped it, is its newest act
 
 Once a pull request's author pushed since you requested changes, the strip under the sheet's header
 that says how many commits came since offers **Re-request my review** beside **Show commits**, and
-so does the action menu, at its foot. It asks GitHub to request your review again, once, as GitHub's
+so do your own line in **Reviewers** (**Re-request**) and the action menu, at its foot. It asks GitHub to request your review again, once, as GitHub's
 own re-request does, and puts the pull request back in **Review requested** at once, as an ordinary
 request, its card's story **Review re-requested** in place of **Re-review**. It dismisses nothing:
 your request for changes stands until your next review replaces it. It is never the button and sends

@@ -5,6 +5,7 @@ import { refText } from '../../lib/format'
 import { workflowsOf } from '../../lib/ignoredWorkflows'
 import { issueLook } from '../../lib/issues'
 import { candidateHint, teamKey } from '../../lib/reviewers'
+import { formatAgo } from '../../lib/time'
 import { toneFill, toneText, type Tone } from '../../lib/tone'
 import { useNow } from '../../lib/useNow'
 import { ignoredRuns, type ListMark } from '../../lib/useReview'
@@ -63,6 +64,17 @@ export interface ReviewSummaryProps extends IgnoreProps {
   // onUnassignMe takes the user off the pull request's assignees, as onRemoveMe does its
   // reviewers: from × on their own line in Assignees, or the assignee picker.
   onUnassignMe?: (() => void) | undefined
+  // rerequest asks GitHub for the user's own review again, from a small link on their line
+  // in Reviewers, while the sheet offers it (Re-request my review); without it their line
+  // offers none.
+  rerequest?: Rerequest | undefined
+}
+
+// Rerequest is what the user's own reviewer line needs to ask for their review again: the
+// action, and whether one runs now.
+export interface Rerequest {
+  busy: boolean
+  onRun: () => void
 }
 
 // readyTone is each readiness's color.
@@ -478,28 +490,67 @@ function Checks({ review, mark, ignored, onIgnore }: IgnoreProps & { review: Rev
   )
 }
 
-// reviewerWords says what a reviewer did, or that they are still asked to: an earlier
-// review's state and, for one asked again, that they were.
+// askedAgain reports a reviewer GitHub asks to review again after they reviewed: their
+// review no longer says where they stand, so their line says they are awaiting review, and
+// the review itself moves to Earlier reviews.
+function askedAgain(r: ReviewEntry): boolean {
+  return r.requested && r.state !== ''
+}
+
+// reviewerWords says what a reviewer did, or that they are asked to review (again).
 function reviewerWords(r: ReviewEntry): string {
   if (r.state === '') {
     return 'awaiting review'
   }
 
-  return r.requested ? `${reviewWord(r.state)} · asked again` : reviewWord(r.state)
+  return r.requested ? 'awaiting review again' : reviewWord(r.state)
 }
 
-// ReviewerLine is one reviewer's line: their picture, their name, what they did, and
-// whether it was of an earlier commit.
+// ReviewerLine is one reviewer's line: their picture, their name, where they stand, and
+// whether the review that says so was of an earlier commit.
 function ReviewerLine({ r }: { r: ReviewEntry }) {
+  const waiting = r.state === '' || askedAgain(r)
+
   return (
     <>
       <PersonAvatar login={r.author} />
       <span className="min-w-0 truncate font-medium text-text">{r.author}</span>
-      <span className={`shrink-0 ${r.state === '' ? 'text-muted' : toneText[reviewTone(r.state)]}`}>
-        {reviewerWords(r)}
-      </span>
-      {r.outdated && <span className="shrink-0">an earlier commit</span>}
+      <span className={`shrink-0 ${waiting ? 'text-muted' : toneText[reviewTone(r.state)]}`}>{reviewerWords(r)}</span>
+      {r.outdated && !waiting && <span className="shrink-0">an earlier commit</span>}
     </>
+  )
+}
+
+// EarlierReviews lists, folded and muted, the reviews of the reviewers GitHub asks to
+// review again: who reviewed, what they said, and when, out of the way of where each
+// stands now.
+function EarlierReviews({ reviews }: { reviews: readonly ReviewEntry[] }) {
+  const now = useNow()
+  const earlier = reviews.filter(askedAgain)
+
+  if (earlier.length === 0) {
+    return null
+  }
+
+  return (
+    <details className="px-1 text-muted">
+      <summary className="cursor-default select-none">
+        {counted(earlier.length, 'earlier review', 'earlier reviews')}
+      </summary>
+      <ul className="mt-0.5 space-y-0.5 pl-3">
+        {earlier.map((r) => {
+          const when = r.submittedAt === '' ? '' : formatAgo(now, r.submittedAt)
+
+          return (
+            <li key={r.author} className="truncate">
+              {r.author} {reviewWord(r.state)}
+              {when === '' ? '' : ` · ${when}`}
+              {r.outdated ? ' · an earlier commit' : ''}
+            </li>
+          )
+        })}
+      </ul>
+    </details>
   )
 }
 
@@ -537,7 +588,8 @@ function Suggestions({
 }
 
 // Reviewers lists each reviewer in a line: those who reviewed, each with their latest
-// review, then the people and teams still asked to review. A review shows in the
+// review, or, once GitHub asks them again, that they are awaiting review again, that review
+// folded into Earlier reviews, then the people and teams still asked to review. A review shows in the
 // conversation, where its words are (onShow), or on GitHub; a request has nothing to show.
 // While the user may change who the pull request asks (editing), the list always shows, with
 // Edit, which opens the reviewer picker; a request offers × to take it off, and someone who
@@ -546,17 +598,21 @@ function Suggestions({
 // suggestions as one-click requests. The user's own request is never the edit's to take
 // off: given onRemoveMe, their line offers × for Remove me as reviewer, whether or not they
 // may edit the others, and unchecking their row in the picker runs it once the rest of the
-// edit went.
+// edit went. While the sheet offers Re-request my review (rerequest), their own line shows
+// it as a small link, always in view, since it is how the user puts a pull request back in
+// Review requested after asking for changes.
 function Reviewers({
   review,
   onShow,
   editing,
   onRemoveMe,
+  rerequest,
 }: {
   review: Review
   onShow?: ((url: string) => void) | undefined
   editing?: ReviewersEditing | undefined
   onRemoveMe?: (() => void) | undefined
+  rerequest?: Rerequest | undefined
 }) {
   const [picking, setPicking] = useState(false)
   // busy is the key of the request whose edit runs, or ''; failed why the last one failed.
@@ -564,6 +620,7 @@ function Reviewers({
   const [failed, setFailed] = useState('')
   const reviews = review.reviews
   const canEdit = editing !== undefined && review.canEditReviewers
+  const again = review.offers.find((o) => o.action === 'rerequest_review' && o.enabled)
 
   if (reviews.length === 0 && !canEdit) {
     return null
@@ -677,6 +734,18 @@ function Reviewers({
                     <XIcon className="size-3" />
                   </RowAction>
                 )}
+                {rerequest !== undefined && again !== undefined && r.mine && !r.team && (
+                  <button
+                    type="button"
+                    title="Ask GitHub for your review again, so the pull request is back in Review requested."
+                    disabled={rerequest.busy || busy !== ''}
+                    onClick={rerequest.onRun}
+                    className={`${quietButtonClass} shrink-0`}
+                  >
+                    <RereviewIcon className="size-3" />
+                    Re-request
+                  </button>
+                )}
                 {canEdit && askAgain && (
                   <RowAction
                     label={`Ask ${r.author} to review again`}
@@ -694,6 +763,7 @@ function Reviewers({
           })}
         </ul>
       )}
+      <EarlierReviews reviews={reviews} />
       {failed !== '' && (
         <p role="alert" className="text-danger">
           {failed}
@@ -769,6 +839,7 @@ export function ReviewSummary({
   assignees,
   onRemoveMe,
   onUnassignMe,
+  rerequest,
 }: ReviewSummaryProps) {
   const { change } = review
 
@@ -781,7 +852,13 @@ export function ReviewSummary({
         {change.areas.length > 0 && <span className="text-xs text-muted">in {areasText(change.areas)}</span>}
       </div>
       <Closes review={review} />
-      <Reviewers review={review} onShow={onShowReview} editing={reviewers} onRemoveMe={onRemoveMe} />
+      <Reviewers
+        review={review}
+        onShow={onShowReview}
+        editing={reviewers}
+        onRemoveMe={onRemoveMe}
+        rerequest={rerequest}
+      />
       <AssigneesSection
         look="summary"
         itemId={review.id}
