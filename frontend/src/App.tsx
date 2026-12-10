@@ -21,7 +21,6 @@ import type { RowsKit } from './components/autopilot/WatchingList'
 import { DataResetNotice } from './components/DataResetNotice'
 import { ErrorBanner } from './components/ErrorBanner'
 import { MoveDialog } from './components/MoveDialog'
-import { ToolUpdateBanner } from './components/ToolUpdateBanner'
 import { UpdateBanner } from './components/UpdateBanner'
 import { UpdateRestartDialog } from './components/UpdateRestartDialog'
 import { InboxView, type Reveal } from './components/InboxView'
@@ -166,7 +165,14 @@ const SetupView = lazy(() => import('./components/setup/SetupView'))
 // inbox's first paint never pays for it.
 const CardGuideDialog = lazy(() =>
   import('./components/card/CardGuideDialog').then((m) => ({ default: m.CardGuideDialog })),
-) // The settings' index, the words Find a setting searches, loads on its own as well: the
+)
+// The strip that offers a tool's newer release says something only once one is out, so its
+// code, and the Replace dialog's, loads as the window first renders, apart from the first
+// paint, with nothing in its place until it has; its live region is mounted from then on.
+const ToolUpdateBanner = lazy(() =>
+  import('./components/ToolUpdateBanner').then((m) => ({ default: m.ToolUpdateBanner })),
+)
+// The settings' index, the words Find a setting searches, loads on its own as well: the
 // toolbar counts its matches only on the Settings page, which loads it with its own code
 // on its first visit, so the inbox's first paint never pays for it.
 const loadSettingsIndex = () => import('./lib/settingsIndex')
@@ -1693,13 +1699,15 @@ export function App() {
                   openSettingsAt('about')
                 }}
               />
-              <ToolUpdateBanner
-                updates={toolUpdates}
-                shown={toolUpdatesShown}
-                onDetails={() => {
-                  openSettingsAt('integrations')
-                }}
-              />
+              <Suspense fallback={null}>
+                <ToolUpdateBanner
+                  updates={toolUpdates}
+                  shown={toolUpdatesShown}
+                  onDetails={() => {
+                    openSettingsAt('integrations')
+                  }}
+                />
+              </Suspense>
               {config.error !== '' && (
                 <ErrorBanner className="mx-4 mt-4">Could not load the launch settings: {config.error}</ErrorBanner>
               )}

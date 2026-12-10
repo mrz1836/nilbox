@@ -18,10 +18,14 @@ import { platform, renderApp, send } from './test/platform'
 
 vi.mock('./platform', () => import('./test/platform').then((fake) => fake.platform))
 
-// Settings and the first-run setup load apart from the first paint; they are imported once
-// before the tests, so no test pays their cold import inside a findBy's wait.
+// The notice, Settings, and the first-run setup load apart from the first paint; they are
+// imported once before the tests, so no test pays their cold import inside a findBy's wait.
 beforeAll(async () => {
-  await Promise.all([import('./components/SettingsView'), import('./components/setup/SetupView')])
+  await Promise.all([
+    import('./components/ToolUpdateBanner'),
+    import('./components/SettingsView'),
+    import('./components/setup/SetupView'),
+  ])
 })
 
 beforeEach(() => {
