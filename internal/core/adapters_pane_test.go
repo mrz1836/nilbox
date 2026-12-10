@@ -746,8 +746,8 @@ func TestNoticesNameTheRepositoryNotItsFolder(t *testing.T) {
 	assert.Contains(t, uierr.Message(err), "Pane doesn't have example-repo yet.")
 }
 
-// runnerPane is the app's way to Pane as newPaneAccess builds it over an injected runner,
-// with Pane 2.4.269 installed and started before in a home of the test's own, and a clone of
+// runnerPane is the app's way to Pane as core builds it (newPaneLauncher) over an injected
+// runner, with Pane 2.4.269 installed and started before in a home of the test's own, and a clone of
 // example-repo that Pane has saved, with no pane.
 type runnerPane struct {
 	*paneAccess
@@ -796,8 +796,8 @@ func paneOverRunner(t *testing.T, answer func(ctx context.Context, words string)
 	}}
 
 	environ := append([]string{"SHELL=/bin/sh", "HOME=" + home}, env...)
-	p.paneAccess = newPaneAccess(Options{Runner: p.run, Home: home}, paneSettingsFake{}, environ,
-		[]string{filepath.Join(home, "Applications")}, nil)
+	p.paneAccess = newPaneAccess(paneSettingsFake{}, newPaneLauncher(Options{Runner: p.run, Home: home}, environ,
+		[]string{filepath.Join(home, "Applications")}, nil))
 
 	return p
 }
@@ -945,4 +945,38 @@ func TestReadinessReportsWhatLaunchesRefuse(t *testing.T) {
 		assert.Equal(t, "has no login shell it can find, and "+brand.Name+"'s launches need zsh, bash, sh, ksh, dash, or "+
 			"fish there", got.Found)
 	})
+}
+
+func TestSettingsPaneReadsThePaneALaunchOpensIn(t *testing.T) {
+	t.Parallel()
+
+	opts := testOptions(t)
+	installPane(t, opts.Home, "2.4.269")
+
+	shim := filepath.Join(opts.Home, ".pane", "bin", "runpane")
+	require.NoError(t, os.MkdirAll(filepath.Dir(shim), 0o750))
+	require.NoError(t, os.WriteFile(shim, []byte("x"), 0o600))
+	require.NoError(t, os.Chmod(shim, 0o700)) //nolint:gosec // the shim must be executable
+	require.NoError(t, os.WriteFile(filepath.Join(opts.Home, ".pane", "config.json"),
+		[]byte(`{"analytics":{"enabled":false},"autoPauseAfterHours":6}`), 0o600))
+
+	asked := &testutil.Runner{Script: func(_ context.Context, argv []string) ([]byte, []byte, error) {
+		if slices.Contains(argv, shim) {
+			return []byte(`{"ok":true,"repos":[]}`), nil, nil
+		}
+
+		return nil, nil, errNoPrograms
+	}}
+	opts.Runner = asked
+
+	got, err := bootstrap(t, opts).Pane.Status(t.Context())
+	require.NoError(t, err)
+
+	// The apps folders are /Applications, then the home's, so this Mac's own Pane may be the one
+	// found: its version is not the test's to say.
+	assert.True(t, got.Installed)
+	assert.Equal(t, !got.TooOld, got.Running, "Pane asked through the app's runner, by the shim in the home")
+	assert.True(t, got.Known)
+	assert.False(t, got.Analytics, "the home's config read")
+	assert.Equal(t, 6, got.AutoPauseHours)
 }

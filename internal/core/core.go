@@ -49,6 +49,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/manifests"
 	"github.com/mrz1836/nilbox/internal/milestones"
 	"github.com/mrz1836/nilbox/internal/notify"
+	"github.com/mrz1836/nilbox/internal/pane"
 	"github.com/mrz1836/nilbox/internal/paths"
 	"github.com/mrz1836/nilbox/internal/people"
 	prefsstore "github.com/mrz1836/nilbox/internal/prefs"
@@ -217,6 +218,10 @@ type Core struct {
 	// Fixes is the fix passes: each launch of a fix prompt on a pull request, with the list
 	// its agent last showed, for the cards' counts and the review sheet's checklist.
 	Fixes *fixes.Service
+
+	// Pane is Settings → Pane: what the window shows of Pane, the terminal that hosts
+	// launches, and the two switches of Pane's own config it turns off while Pane is quit.
+	Pane *pane.Service
 
 	// FixFollower follows the fix passes' sessions and lists, and whether their fixes are
 	// pushed; the desktop shell runs it as deferred work. It is not bound.
@@ -462,7 +467,7 @@ func (c *Core) Services() []any {
 		c.Settings, c.Profiles, c.Prompts, c.LaunchDefaults, c.Inbox, c.Launcher, c.Worktrees, c.Notifications,
 		c.AppInfo, c.Budget, c.Sessions, c.Review, c.Issues, c.Avatars, c.Integrations, c.ScriptRuns, c.Release,
 		c.Hooks, c.Scripts, c.GHThreads, c.Backup, c.ServiceStatus, c.Setup, c.Updates, c.Autopilot, c.Milestones,
-		c.DescribeIt, c.Manifests, c.Security, c.Contacts, c.Fixes,
+		c.DescribeIt, c.Manifests, c.Security, c.Contacts, c.Fixes, c.Pane,
 	}
 }
 
@@ -671,10 +676,11 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// The terminal drivers run open and osascript without any agent session's variables,
 	// so a terminal app they start never hands them to its tabs (terminalRunner).
 	// A launch in Pane goes through runpane, with the agent sessions' own variables dropped
-	// from its environment as the terminals' are. The terminals, Pane among them, are
-	// looked for in the folders apps are installed in.
+	// from its environment as the terminals' are, and Settings → Pane reads that same Pane.
+	// The terminals, Pane among them, are looked for in the folders apps are installed in.
 	apps := terminal.AppDirs(opts.Home)
-	panes := newPaneAccess(opts, prefs, os.Environ(), apps, logger)
+	paneApp := newPaneLauncher(opts, os.Environ(), apps, logger)
+	panes := newPaneAccess(prefs, paneApp)
 	registry := terminal.DefaultRegistry(terminalRunner(opts, search, os.Environ()), panes)
 	follow := followSessions(pool, prefs, opts, sessionsHeard{sink: opts.Events, fixes: fixesWake, followed: followed},
 		logger, runner, registry, agentRunners, rereads, backgroundTokens{engine: engine})
@@ -1123,6 +1129,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		SecuritySweeper:       securitySweeper,
 		Fixes:                 fixPasses,
 		FixFollower:           fixFollower,
+		Pane:                  pane.NewService(paneApp),
 	}
 
 	// Turning the Security tab on adds the starter prompts for security alerts, which wait

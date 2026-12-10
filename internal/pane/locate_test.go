@@ -100,6 +100,7 @@ func TestLocateReadsTheVersionAndHoldsTheMinimum(t *testing.T) {
 			app, err := Locate(dir)
 
 			assert.Equal(t, filepath.Join(dir, "Pane.app"), app.Path, "the app is returned either way")
+			assert.Equal(t, tc.version, app.Raw, "with its version as Info.plist writes it")
 
 			if !tc.tooOld {
 				require.NoError(t, err)

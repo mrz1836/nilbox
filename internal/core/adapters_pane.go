@@ -69,14 +69,21 @@ func (folderBusyError) Unwrap() error { return errFolderBusy }
 
 var _ terminal.PaneLauncher = (*paneAccess)(nil)
 
-// newPaneAccess is the app's way to Pane over its options, through a pane.Launcher: its
-// environment is environ less the agent sessions' own variables, it looks for Pane.app in
-// apps, and an injected runner (Options.Runner) runs every program of Pane's, as it does the
-// terminals', so no real one is started under it (nil runs them with pane.NewRunner's).
-func newPaneAccess(opts Options, prefs paneSettings, environ, apps []string, logger *slog.Logger) *paneAccess {
-	return &paneAccess{prefs: prefs, pane: pane.Launcher{
+// newPaneLauncher is the app's Pane over its options, which a launch opens in and Settings →
+// Pane reads: its environment is environ less the agent sessions' own variables, it looks for
+// Pane.app in apps, and an injected runner (Options.Runner) runs every program of Pane's, as
+// it does the terminals', so no real one is started under it (nil runs them with
+// pane.NewRunner's).
+func newPaneLauncher(opts Options, environ, apps []string, logger *slog.Logger) pane.Launcher {
+	return pane.Launcher{
 		Run: opts.Runner, Env: shellenv.Without(environ, agent.SessionEnv()...), Home: opts.Home, Dirs: apps, Log: logger,
-	}}
+	}
+}
+
+// newPaneAccess is the app's way to Pane, through l, reading the settings a launch there
+// takes from prefs.
+func newPaneAccess(prefs paneSettings, l pane.Launcher) *paneAccess {
+	return &paneAccess{prefs: prefs, pane: l}
 }
 
 // OpenLaunch opens the launch's script in Pane: a new tab of the folder's pane, one launch at

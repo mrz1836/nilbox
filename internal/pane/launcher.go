@@ -141,7 +141,7 @@ func (l Launcher) Open(ctx context.Context, launch Launch, opts Options) (Result
 		return Result{}, err
 	}
 
-	client := Client{Run: l.runner(), Shim: shimPath(l.Home), Env: l.Env}
+	client := l.client()
 
 	repos, err := l.running(ctx, client, app, launch.Focus)
 	if err != nil {
@@ -191,6 +191,11 @@ func (l Launcher) runner() execpath.Runner {
 	}
 
 	return NewRunner(l.Env)
+}
+
+// client is the client of the launcher's Pane: its runner, its shim under Home, and Env.
+func (l Launcher) client() Client {
+	return Client{Run: l.runner(), Shim: shimPath(l.Home), Env: l.Env}
 }
 
 // checkAgentsMd refuses a launch while Pane writes its instructions into repositories. A

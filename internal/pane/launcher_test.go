@@ -53,6 +53,7 @@ type paneRig struct {
 	apps    string
 	shell   string
 	running bool
+	ps      string // what ps lists, one program a line
 	answers map[string]string
 	exits   map[string]int
 	mu      sync.Mutex
@@ -131,6 +132,8 @@ func (r *paneRig) script(_ context.Context, argv []string) ([]byte, []byte, erro
 		return nil, nil, nil
 	case argv[0] == dsclProgram:
 		return []byte("UserShell: " + r.shell + "\n"), nil, nil
+	case argv[0] == psProgram:
+		return []byte(r.ps), nil, nil
 	default:
 		r.t.Errorf("unexpected program %v", argv)
 

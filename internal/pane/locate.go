@@ -29,8 +29,9 @@ type App struct {
 	// Path is the Pane.app folder.
 	Path string
 
-	// Version is the version Info.plist names.
+	// Version is the version Info.plist names, and Raw that version as Info.plist writes it.
 	Version semver.Version
+	Raw     string
 }
 
 // Locate finds Pane.app, a folder, in the first of dirs that has one, and reads its version.
@@ -74,7 +75,7 @@ func read(path string) (App, error) {
 		return App{}, fmt.Errorf("%w: Pane's version %q is not a version", ErrUnreadable, raw)
 	}
 
-	app := App{Path: path, Version: v}
+	app := App{Path: path, Version: v, Raw: raw}
 
 	if c, ok := semver.Compare(raw, MinVersion); ok && c < 0 {
 		return app, TooOldError{Have: raw}
