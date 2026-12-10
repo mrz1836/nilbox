@@ -673,7 +673,7 @@ func (s *Service) start(ctx context.Context, p planned, ref sessionRef, resumedF
 	defer release()
 
 	if ref.fence == nil || p.res.Agent.Background.ReadsTrust {
-		if err := s.trustDir(ctx, p); err != nil {
+		if err = s.trustDir(ctx, p); err != nil {
 			return LaunchResult{}, err
 		}
 	}
