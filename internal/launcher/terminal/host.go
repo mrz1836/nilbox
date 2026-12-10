@@ -54,8 +54,9 @@ type Launch struct {
 
 // Opened is what a host reports back.
 type Opened struct {
-	// Ref is the host's own locator for the tab, recorded on the session. Only the host's
-	// driver reads and writes its form (see PaneRef).
+	// Ref is the host's own locator for the tab, recorded on the session and handed back as
+	// a later launch's Known. Its form is the host's (Pane's is PaneRef's, which core builds
+	// and parses with ParsePaneRef); the launcher and the ledger only carry it.
 	Ref string
 
 	// Notice is a sentence for the launch's notice, or "".
