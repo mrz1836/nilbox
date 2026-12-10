@@ -31,6 +31,9 @@ type Launch struct {
 	// Agent is the agent's ID, for the host's own agent flag.
 	Agent string
 
+	// Repo is the repository's name, for the host's words.
+	Repo string
+
 	// Pane is the pane's name: "<repo> #<n>", or "<repo> · <prompt name>" for a repository's
 	// launch. It holds names and numbers only.
 	Pane string

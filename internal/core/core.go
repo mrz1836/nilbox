@@ -673,9 +673,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// so a terminal app they start never hands them to its tabs (terminalRunner).
 	// A launch in Pane goes through runpane, with the agent sessions' own variables dropped
 	// from its environment as the terminals' are.
-	panes := &paneAccess{
-		prefs: prefs, env: shellenv.Without(os.Environ(), agent.SessionEnv()...), home: opts.Home, log: logger,
-	}
+	panes := newPaneAccess(opts, prefs, logger)
 	registry := terminal.DefaultRegistry(terminalRunner(opts, search, os.Environ()), panes)
 	follow := followSessions(pool, prefs, opts, sessionsHeard{sink: opts.Events, fixes: fixesWake, followed: followed},
 		logger, runner, registry, agentRunners, rereads, backgroundTokens{engine: engine})

@@ -97,9 +97,11 @@ type RunOnce struct {
 }
 
 // RunOnceDeadline is how long after it is written a launch script may still start its
-// agent: the shorter of the two agents' grace periods the observers wait for a launched
-// agent to show up, so a tab typed later than that starts nothing.
-const RunOnceDeadline = 60 * time.Second
+// agent. It is longer than the most a launch can spend opening in a host (PaneBudget, 90 s)
+// by a margin of 30 s for the script's own write and the host typing it, so a launch reported
+// as opened is always a script that can still start, while a tab typed minutes later, after
+// the host restarted or the user launched again, starts nothing.
+const RunOnceDeadline = 2 * time.Minute
 
 // dateTool is the shell word that reads the clock for the deadline, by its absolute path
 // so the user's PATH can't change it.

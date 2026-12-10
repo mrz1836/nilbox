@@ -152,6 +152,14 @@ reader, which falls back to zsh for a shell missing from `/etc/shells` and so co
    `OpenPage` (a failure is logged). An adopt or tab that times out (`ErrNotResponding`) is
    `Unconfirmed` with no IDs, never an error.
 
+Core gives the whole open one budget (`terminal.PaneBudget`, 90 s) as a context deadline, covering the wait
+for the folder's lock, starting Pane, and every call. Only the call that creates the tab (adopt, or a new
+tab) timing out, or the budget ending during it, is `Unconfirmed`; a timed-out restore, of a known pane or
+an archived holder, is a failure (`ErrNotResponding`), and a budget spent before the creating call is
+sent sends nothing. A config file it can't read is `ErrConfigUnreadable` and an `Info.plist` it can't
+read is `ErrAppUnreadable` (each also `ErrUnreadable`), so they are worded as what they are. When the
+clone was saved and a later step fails, `Result.CloneAdded` is still set.
+
 The command typed is `Launch.Command`, built by the terminal driver (`terminal.PaneCommand`); this package
 knows no terminal. Core's `paneAccess` ([core](core.md)) is what calls it: it runs each launch under a
 lock per resolved folder (a launch and a tidy-up of one folder never interleave), puts the pane half of

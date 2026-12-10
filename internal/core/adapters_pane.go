@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/pane"
 	"github.com/mrz1836/nilbox/internal/paths"
 	"github.com/mrz1836/nilbox/internal/settings"
+	"github.com/mrz1836/nilbox/internal/shellenv"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
@@ -58,6 +60,40 @@ type folderLock struct {
 
 var _ terminal.PaneLauncher = (*paneAccess)(nil)
 
+// newPaneAccess is the app's way to Pane over its options: the environment it runs runpane in
+// is this process's less the agent sessions' own variables, and an injected runner
+// (Options.Runner) runs every program of Pane's, as it does the terminals', so no real one is
+// started under it.
+func newPaneAccess(opts Options, prefs paneSettings, logger *slog.Logger) *paneAccess {
+	a := &paneAccess{
+		prefs: prefs, env: shellenv.Without(os.Environ(), agent.SessionEnv()...), home: opts.Home, log: logger,
+	}
+
+	if opts.Runner != nil {
+		a.run = telemetryOff{inner: opts.Runner}
+	}
+
+	return a
+}
+
+// telemetryOff runs an injected runner with what pane.NewRunner's environment adds to runpane:
+// Pane's tracking off. A runner that is not Exec can't be given an environment, so runpane is
+// started through env, which sets it.
+type telemetryOff struct {
+	inner execpath.Runner
+}
+
+// Run runs name with args, runpane through env with the telemetry switches set.
+func (t telemetryOff) Run(ctx context.Context, name string, args ...string) (stdout, stderr []byte, err error) {
+	if filepath.Base(name) != "runpane" {
+		return t.inner.Run(ctx, name, args...)
+	}
+
+	words := append(pane.Env(nil), name)
+
+	return t.inner.Run(ctx, "/usr/bin/env", append(words, args...)...)
+}
+
 // OpenLaunch opens the launch's script in Pane: a new tab of the folder's pane, one at a time
 // per folder. Every error is worded for the window.
 func (a *paneAccess) OpenLaunch(ctx context.Context, l terminal.Launch) (terminal.Opened, error) {
@@ -65,6 +101,11 @@ func (a *paneAccess) OpenLaunch(ctx context.Context, l terminal.Launch) (termina
 	if err != nil {
 		return terminal.Opened{}, err
 	}
+
+	// One budget for the whole open: the wait for the folder's lock, starting Pane, and every
+	// call. The script's own deadline is longer (terminal.RunOnceDeadline).
+	ctx, cancel := context.WithTimeout(ctx, terminal.PaneBudget)
+	defer cancel()
 
 	launch := pane.Launch{
 		Command: terminal.PaneCommand(l.Script), Dir: l.Dir, Clone: l.Clone, Agent: agent.ID(l.Agent), Pane: l.Pane,
@@ -85,11 +126,19 @@ func (a *paneAccess) OpenLaunch(ctx context.Context, l terminal.Launch) (termina
 		return openErr
 	})
 	if err != nil {
-		return terminal.Opened{}, paneWords(err)
+		words := paneWords(err, repoName(l))
+
+		// The clone was saved before something else failed: the user is told, as they are of a
+		// launch that worked.
+		if res.CloneAdded {
+			return terminal.Opened{}, uierr.New(uierr.Message(words)+" "+addedNotice(repoName(l)), err)
+		}
+
+		return terminal.Opened{}, words
 	}
 
 	return terminal.Opened{
-		Ref: terminal.PaneRef(res.PaneID, res.PanelID), Notice: paneNotice(res, l.Clone), Unconfirmed: res.Unconfirmed,
+		Ref: terminal.PaneRef(res.PaneID, res.PanelID), Notice: paneNotice(res, repoName(l)), Unconfirmed: res.Unconfirmed,
 	}, nil
 }
 
@@ -152,13 +201,27 @@ func (a *paneAccess) withFolder(ctx context.Context, dir string, fn func() error
 	return fn()
 }
 
+// repoName is the repository's name for the words of a launch: the launch's own, else its
+// clone's folder.
+func repoName(l terminal.Launch) string {
+	if l.Repo != "" {
+		return l.Repo
+	}
+
+	return filepath.Base(l.Clone)
+}
+
+// addedNotice says the clone of the repository was saved in Pane.
+func addedNotice(repo string) string {
+	return fmt.Sprintf("Added %s to Pane so its items open there. Nothing in the clone was changed.", repo)
+}
+
 // paneNotice is the launch's notice for what Pane did or didn't confirm.
-func paneNotice(res pane.Result, clone string) string {
+func paneNotice(res pane.Result, repo string) string {
 	var notices []string
 
 	if res.CloneAdded {
-		notices = append(notices, fmt.Sprintf("Added %s to Pane so its items open there. Nothing in the clone was changed.",
-			filepath.Base(clone)))
+		notices = append(notices, addedNotice(repo))
 	}
 
 	if res.Unconfirmed {
@@ -176,12 +239,12 @@ const (
 )
 
 // paneWords words an error of Pane's for the window, leaving any other error as it came.
-func paneWords(err error) error {
+func paneWords(err error, repo string) error {
 	if err == nil {
 		return nil
 	}
 
-	if sentence := paneSentence(err); sentence != "" {
+	if sentence := paneSentence(err, repo); sentence != "" {
 		return uierr.New(sentence, err)
 	}
 
@@ -189,7 +252,7 @@ func paneWords(err error) error {
 }
 
 // paneSentence is the words for err when it is one of Pane's, or "".
-func paneSentence(err error) string {
+func paneSentence(err error, repo string) string {
 	if tooOld, ok := errors.AsType[pane.TooOldError](err); ok {
 		return paneTooOld(tooOld.Have) + " Update Pane, then launch again."
 	}
@@ -199,8 +262,12 @@ func paneSentence(err error) string {
 	}
 
 	if clone, ok := errors.AsType[pane.CloneError](err); ok {
+		if repo == "" {
+			repo = filepath.Base(clone.Clone)
+		}
+
 		return fmt.Sprintf("Pane doesn't have %s yet. Add it in Pane, or turn on Add clones to Pane in Settings → Launching.",
-			filepath.Base(clone.Clone))
+			repo)
 	}
 
 	if refused, ok := errors.AsType[pane.RefusedError](err); ok && !errors.Is(err, pane.ErrArchivedHolder) {
@@ -213,6 +280,10 @@ func paneSentence(err error) string {
 // paneSentinelSentence is the words for err when it is one of Pane's plain errors, or "".
 func paneSentinelSentence(err error) string {
 	switch {
+	case errors.Is(err, pane.ErrConfigUnreadable):
+		return paneConfigWords + " " + orElsewhere
+	case errors.Is(err, pane.ErrAppUnreadable):
+		return paneAppWords + " " + orElsewhere
 	case errors.Is(err, pane.ErrNotInstalled):
 		return "Pane isn't installed. Install it, or choose another terminal in Settings → Launching."
 	case errors.Is(err, pane.ErrDidNotStart), errors.Is(err, pane.ErrNeverStarted):
@@ -224,7 +295,8 @@ func paneSentinelSentence(err error) string {
 			"Archived Panes in Pane, then launch again."
 	case errors.Is(err, pane.ErrUnreadable):
 		return fmt.Sprintf("Pane answered in a way this version can't read. Update Pane and %s, then try again.", brand.Name)
-	case errors.Is(err, pane.ErrNotRunning), errors.Is(err, pane.ErrNotResponding):
+	case errors.Is(err, pane.ErrNotRunning), errors.Is(err, pane.ErrNotResponding),
+		errors.Is(err, context.DeadlineExceeded):
 		return "Pane isn't answering. Wait a moment, or quit and reopen Pane, then launch again."
 	}
 
@@ -236,6 +308,14 @@ func paneSentinelSentence(err error) string {
 const paneAgentsMdWords = "Pane is set to write its instructions into your repositories' AGENTS.md files, which an " +
 	"agent could commit into a pull request. Turn off \"Publish Pane instructions to AGENTS.md\" in Pane's settings,"
 
+// paneConfigWords and paneAppWords say what is wrong with a file of Pane's the app reads,
+// and what to do; each goes on with where else to go.
+const (
+	paneConfigWords = "Pane's settings file, ~/.pane/config.json, can't be read: it must be an ordinary file under " +
+		"1 MiB holding one JSON object. Repair or remove it while Pane is quit,"
+	paneAppWords = "Pane's version can't be read from its Info.plist, so it can't be checked. Reinstall Pane," //nolint:gosec // words, not a credential
+)
+
 // paneTooOld says an installed Pane is older than the oldest that works.
 func paneTooOld(have string) string {
 	return fmt.Sprintf("Pane %s is older than %s, the oldest that keeps its analytics off when asked.", have,
@@ -244,13 +324,13 @@ func paneTooOld(have string) string {
 
 // paneShellWords says the login shell Pane types into isn't one a launch works in.
 func paneShellWords(shell string) string {
-	name := "its shell"
-	if shell != "" {
-		name = filepath.Base(shell)
+	if shell == "" {
+		return fmt.Sprintf("No login shell could be found for Pane, and %s's launches need zsh, bash, sh, ksh, dash, "+
+			"or fish there. Set one with chsh.", brand.Name)
 	}
 
 	return fmt.Sprintf("Pane runs your login shell, %s, and %s's launches need zsh, bash, sh, ksh, dash, or fish there.",
-		name, brand.Name)
+		filepath.Base(shell), brand.Name)
 }
 
 // problem says why Pane can't take a launch now, as readiness words it, or "" when nothing
@@ -262,19 +342,38 @@ func (a *paneAccess) problem(ctx context.Context) (found, fix string) {
 		return strings.TrimSuffix(strings.TrimPrefix(paneTooOld(tooOld.Have), "Pane "), "."), "Update Pane."
 	}
 
+	if errors.Is(err, pane.ErrAppUnreadable) {
+		return "has an Info.plist whose version can't be read, so it can't be checked", "Reinstall Pane, " + orElsewhere
+	}
+
 	run := a.run
 	if run == nil {
 		run = pane.NewRunner(a.env)
 	}
 
 	if shell := pane.LoginShell(ctx, a.env, run); !pane.ShellSupported(shell) {
-		return strings.TrimSuffix(strings.TrimPrefix(paneShellWords(shell), "Pane "), "."), chooseElsewhere
+		return shellProblem(shell), chooseElsewhere
 	}
 
-	if set, readErr := pane.ReadSettings(a.home); readErr == nil && set.RepoAgentsMd {
+	set, err := pane.ReadSettings(a.home)
+
+	switch {
+	case errors.Is(err, pane.ErrConfigUnreadable):
+		return "has a settings file, ~/.pane/config.json, that can't be read: it must be an ordinary file under 1 MiB " +
+			"holding one JSON object", "Repair or remove it while Pane is quit, " + orElsewhere
+	case err == nil && set.RepoAgentsMd:
 		return "is set to write its instructions into your repositories' AGENTS.md files, which an agent could commit " +
 			"into a pull request", "Turn off \"Publish Pane instructions to AGENTS.md\" in Pane's settings, " + orElsewhere
 	}
 
 	return "", ""
+}
+
+// shellProblem is what readiness says of a login shell a launch doesn't work in.
+func shellProblem(shell string) string {
+	if shell == "" {
+		return "has no login shell it can find, and " + brand.Name + "'s launches need zsh, bash, sh, ksh, dash, or fish there"
+	}
+
+	return strings.TrimSuffix(strings.TrimPrefix(paneShellWords(shell), "Pane "), ".")
 }

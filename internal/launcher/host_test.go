@@ -201,10 +201,60 @@ func TestStartOpensAResumeAndATakeOverInTheHost(t *testing.T) {
 	assert.True(t, launches[1].Focus)
 
 	takes, _ := h.backgroundRun(t, h.trustedPR, fence.EditTest)
-	_, err = h.service().TakeOver(t.Context(), TakeOverRequest{SessionID: testSessionID})
+	taken, err := h.service().TakeOver(t.Context(), TakeOverRequest{SessionID: testSessionID})
 	require.NoError(t, err)
 	assert.Equal(t, []int64{42}, takes.runs())
-	assert.Len(t, host.all(), 4, "launch, resume, the run's launch, and the take over")
+
+	launches = host.all()
+	require.Len(t, launches, 4, "launch, resume, the run's launch, and the take over")
+
+	took := launches[3]
+	assert.Equal(t, taken.ScriptPath, took.Script)
+	assert.Equal(t, first.Dir, took.Dir, "in the run's worktree")
+	assert.Equal(t, h.clone, took.Clone)
+	assert.Equal(t, exampleRepo+" #7", took.Pane)
+	assert.Equal(t, "Claude · Resume", took.Tab)
+	assert.True(t, took.Focus, "a take over is asked for")
+	assert.Equal(t, exampleRepo, took.Repo)
+	assert.Contains(t, scriptOf(t, taken), ".ran", "its script has the guard too")
+}
+
+func TestAClonesLaunchIsNamedByTheRepositoryAlone(t *testing.T) {
+	t.Parallel()
+
+	var row launchItemRow
+
+	row.Name, row.Kind, row.Number, row.Title = exampleRepo, item.KindPR, 7, "Upgrade deps"
+	clone := planned{row: row}
+	assert.Equal(t, exampleRepo, clone.paneName(), "an item's launch in the clone")
+
+	row.Kind, row.Number = "", 0
+	clone = planned{row: row}
+	assert.Equal(t, exampleRepo, clone.paneName(), "a repository's launch with its worktree off")
+	assert.Equal(t, exampleRepo+" · Upgrade deps", clone.subjectName(), "the guard's words still name the launch")
+
+	clone.worktree = &Worktree{}
+	assert.Equal(t, exampleRepo+" · Upgrade deps", clone.paneName(), "in its own worktree it is named by its prompt")
+
+	row.Kind, row.Number = item.KindPR, 7
+	assert.Equal(t, exampleRepo+" #7", planned{row: row, worktree: &Worktree{}}.paneName())
+}
+
+func TestNoPageForAnItemWhoseAddressIsNotGitHubs(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	host := withPaneHost(t, h)
+	require.NoError(t, testutil.ErrOf(h.settings.SetPaneShowsItem(t.Context(), true)))
+
+	odd := storedItem(exampleRepo, item.KindPR, 31, "OWNER", false)
+	odd.URL = "https://example.com/acme-org/" + exampleRepo + "/pull/31"
+
+	_, _ = h.launch(t, LaunchRequest{ItemID: h.store(t, odd)[0]})
+
+	launches := host.all()
+	require.Len(t, launches, 1)
+	assert.Empty(t, launches[0].Page, "an address outside https://github.com/ is never handed to the host")
 }
 
 func TestStartOpensARepositorysLaunchInTheHost(t *testing.T) {

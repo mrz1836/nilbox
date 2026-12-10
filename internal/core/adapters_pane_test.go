@@ -23,6 +23,7 @@ import (
 
 const (
 	paneScript  = "/data/launch/pr-7.command"
+	paneDir     = "/w/pr-7"
 	panePaneID  = "6d74cb82-0fcc-4963-ad1a-8a7442564ed5"
 	panePanelID = "2da09cb1-5ae2-4e5e-8c26-d1baaa94c5c2"
 )
@@ -54,7 +55,7 @@ func (p *paneOpens) open(_ context.Context, l pane.Launch, o pane.Options) (pane
 	return p.res, p.err
 }
 
-func newPaneAccess(opens *paneOpens, set settings.Settings) *paneAccess {
+func paneAccessOver(opens *paneOpens, set settings.Settings) *paneAccess {
 	return &paneAccess{prefs: paneSettingsFake{set: set}, open: opens.open, home: "/home/example"}
 }
 
@@ -109,8 +110,22 @@ func TestEveryPaneErrorIsWordedForTheWindow(t *testing.T) {
 		{
 			"no shell",
 			pane.ShellError{},
-			"Pane runs your login shell, its shell, and " + brand.Name + "'s launches need zsh, bash, sh, ksh, dash, or " +
-				"fish there. " + elsewhere,
+			"No login shell could be found for Pane, and " + brand.Name + "'s launches need zsh, bash, sh, ksh, dash, or " +
+				"fish there. Set one with chsh. " + elsewhere,
+		},
+		{
+			"unreadable config", fmt.Errorf("%w: %w", pane.ErrConfigUnreadable, pane.ErrUnreadable),
+			"Pane's settings file, ~/.pane/config.json, can't be read: it must be an ordinary file under 1 MiB holding " +
+				"one JSON object. Repair or remove it while Pane is quit, or choose another terminal in Settings → Launching.",
+		},
+		{
+			"unreadable Info.plist", fmt.Errorf("%w: %w", pane.ErrAppUnreadable, pane.ErrUnreadable),
+			"Pane's version can't be read from its Info.plist, so it can't be checked. Reinstall Pane, or choose another " +
+				"terminal in Settings → Launching.",
+		},
+		{
+			"the launch's budget ran out", fmt.Errorf("waiting: %w", context.DeadlineExceeded),
+			"Pane isn't answering. Wait a moment, or quit and reopen Pane, then launch again.",
 		},
 		{
 			"archived holder", fmt.Errorf("%w: pane refused", pane.ErrArchivedHolder),
@@ -131,18 +146,18 @@ func TestEveryPaneErrorIsWordedForTheWindow(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := paneWords(tt.err)
+			got := paneWords(tt.err, "example-repo")
 			require.Error(t, got)
 			assert.Equal(t, tt.want, uierr.Message(got))
 			require.ErrorIs(t, got, tt.err, "the cause is kept for the logs")
 		})
 	}
 
-	require.NoError(t, paneWords(nil))
+	require.NoError(t, paneWords(nil, ""))
 
-	assert.Equal(t, context.Canceled, paneWords(context.Canceled), "any other error comes through as it was")
+	assert.Equal(t, context.Canceled, paneWords(context.Canceled, ""), "any other error comes through as it was")
 	assert.Equal(t, "Pane refused the launch: "+pane.RefusedError{Code: "agent-busy"}.Error()[len("Pane refused: "):],
-		uierr.Message(paneWords(pane.RefusedError{Code: "agent-busy"})), "a refusal with no message says its reason")
+		uierr.Message(paneWords(pane.RefusedError{Code: "agent-busy"}, "")), "a refusal with no message says its reason")
 }
 
 func TestTheTerminalWithNoPaneLauncherIsWorded(t *testing.T) {
@@ -159,7 +174,7 @@ func TestOpenLaunchHandsPaneTheLaunchAndAnswersWithTheRef(t *testing.T) {
 	t.Parallel()
 
 	opens := &paneOpens{res: pane.Result{PaneID: panePaneID, PanelID: panePanelID}}
-	a := newPaneAccess(opens, settings.Settings{PaneAddsClones: true})
+	a := paneAccessOver(opens, settings.Settings{PaneAddsClones: true})
 
 	got, err := a.OpenLaunch(t.Context(), terminal.Launch{
 		Script: paneScript, Dir: "/work/wt/pr-7", Clone: "/work/example-repo", Agent: claudeID,
@@ -184,7 +199,7 @@ func TestOpenLaunchReadsTheAddClonesSettingEachTime(t *testing.T) {
 	t.Parallel()
 
 	opens := &paneOpens{res: pane.Result{PaneID: panePaneID, PanelID: panePanelID}}
-	a := newPaneAccess(opens, settings.Settings{PaneAddsClones: false})
+	a := paneAccessOver(opens, settings.Settings{PaneAddsClones: false})
 
 	_, err := a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: "/work/wt/pr-7"})
 	require.NoError(t, err)
@@ -206,16 +221,16 @@ func TestOpenLaunchSaysWhenItAddedTheCloneAndWhenPaneDidNotConfirm(t *testing.T)
 	t.Parallel()
 
 	opens := &paneOpens{res: pane.Result{PaneID: panePaneID, PanelID: panePanelID, CloneAdded: true}}
-	a := newPaneAccess(opens, settings.Settings{PaneAddsClones: true})
+	a := paneAccessOver(opens, settings.Settings{PaneAddsClones: true})
 
-	got, err := a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: "/w/pr-7", Clone: "/work/example-repo"})
+	got, err := a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: paneDir, Clone: "/work/example-repo"})
 	require.NoError(t, err)
 	assert.Equal(t, "Added example-repo to Pane so its items open there. Nothing in the clone was changed.", got.Notice)
 	assert.False(t, got.Unconfirmed)
 
 	opens.res = pane.Result{Unconfirmed: true}
 
-	got, err = a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: "/w/pr-7"})
+	got, err = a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: paneDir})
 	require.NoError(t, err)
 	assert.Equal(t, terminal.Opened{
 		Notice:      "Pane didn't confirm the new tab in time. It may still open; if no tab appears in Pane, launch again.",
@@ -224,7 +239,7 @@ func TestOpenLaunchSaysWhenItAddedTheCloneAndWhenPaneDidNotConfirm(t *testing.T)
 
 	opens.res = pane.Result{PaneID: panePaneID, PanelID: panePanelID, CloneAdded: true, Unconfirmed: true}
 
-	got, err = a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: "/w/pr-7", Clone: "/c/r"})
+	got, err = a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: paneDir, Clone: "/c/r"})
 	require.NoError(t, err)
 	assert.Contains(t, got.Notice, "Added r to Pane")
 	assert.Contains(t, got.Notice, "didn't confirm", "neither notice is lost")
@@ -234,9 +249,9 @@ func TestOpenLaunchWordsAnErrorFromPane(t *testing.T) {
 	t.Parallel()
 
 	opens := &paneOpens{err: pane.ErrNotInstalled}
-	a := newPaneAccess(opens, settings.Settings{})
+	a := paneAccessOver(opens, settings.Settings{})
 
-	_, err := a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: "/w/pr-7"})
+	_, err := a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: paneDir})
 	require.ErrorIs(t, err, pane.ErrNotInstalled)
 	assert.Contains(t, uierr.Message(err), "Pane isn't installed.")
 }
@@ -278,7 +293,7 @@ func TestTwoLaunchesOnOneFolderRunOneAfterTheOther(t *testing.T) {
 
 		for _, tab := range []string{"first", "second"} {
 			wg.Go(func() {
-				_, err := a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: "/w/pr-7", Tab: tab})
+				_, err := a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: paneDir, Tab: tab})
 				assert.NoError(t, err)
 			})
 
@@ -318,7 +333,7 @@ func TestLaunchesOnDifferentFoldersDoNotWaitForEachOther(t *testing.T) {
 
 		var wg sync.WaitGroup
 
-		for _, dir := range []string{"/w/pr-7", "/w/pr-8"} {
+		for _, dir := range []string{paneDir, "/w/pr-8"} {
 			wg.Go(func() {
 				_, err := a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: dir})
 				assert.NoError(t, err)
@@ -353,7 +368,7 @@ func TestALaunchAndATidyUpOfOneFolderNeverInterleave(t *testing.T) {
 		var launchErr error
 
 		wg.Go(func() {
-			_, launchErr = a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: "/w/pr-7"})
+			_, launchErr = a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: paneDir})
 
 			elapsed.Store(true)
 		})
@@ -361,7 +376,7 @@ func TestALaunchAndATidyUpOfOneFolderNeverInterleave(t *testing.T) {
 		synctest.Wait()
 
 		wg.Go(func() {
-			assert.NoError(t, a.withFolder(t.Context(), "/w/pr-7", func() error {
+			assert.NoError(t, a.withFolder(t.Context(), paneDir, func() error {
 				assert.True(t, elapsed.Load(), "the launch has finished before the tidy-up starts")
 				tidied.Store(true)
 
@@ -389,7 +404,7 @@ func TestAWaitingLaunchStopsWhenItsContextEnds(t *testing.T) {
 		var wg sync.WaitGroup
 
 		wg.Go(func() {
-			assert.NoError(t, a.withFolder(t.Context(), "/w/pr-7", func() error {
+			assert.NoError(t, a.withFolder(t.Context(), paneDir, func() error {
 				<-hold
 
 				return nil
@@ -401,7 +416,7 @@ func TestAWaitingLaunchStopsWhenItsContextEnds(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 
 		wg.Go(func() {
-			assert.ErrorIs(t, a.withFolder(ctx, "/w/pr-7", func() error { return nil }), context.Canceled)
+			assert.ErrorIs(t, a.withFolder(ctx, paneDir, func() error { return nil }), context.Canceled)
 		})
 
 		synctest.Wait()

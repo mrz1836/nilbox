@@ -52,7 +52,8 @@ tab's shell leaves the worktree before the script runs. A ref is `<pane ID>/<tab
 `ParsePaneRef`, each ID with a `pane://` link's shape, else no ref). A host's script carries
 `Script.RunOnce`: right after `set -eu` the script makes `<base>.ran` beside itself in one atomic step
 (`set -C`), and a later run, or a first run past `Deadline` (the write time plus `RunOnceDeadline`,
-60 s), prints its message and exits 0 without starting the agent, before the `cd`, so it works with
+120 s: the 90 s `PaneBudget` a launch may spend opening in a host, plus a 30 s margin, so a launch reported as
+opened is a script that can still start), prints its message and exits 0 without starting the agent, before the `cd`, so it works with
 the worktree gone. `ScriptWriter` names the marker and sets a zero deadline from its clock; markers
 (`RanSuffix`) are pruned with their scripts; a recorded run ignores it.
 
@@ -60,8 +61,8 @@ In the service (`host.go`), a planned launch whose driver is a `Host` gets the h
 after the agent's own (so the Preview lists them) and a `Plan.RunOnce` with the two messages: an item's
 `<repo> #<n>: …` pointing to Resume, a repository's launch's `<repo> · <prompt>: …` saying to launch
 again, and the late one. `start` hands a host `OpenLaunch` and any other driver `Open`. The host gets
-the pane's name (`<repo> #<n>`, `<repo> · <prompt name>`, or the repository alone for a launch in the
-clone), the tab `<Agent> · <prompt nickname>` (`Resume` for a resume or take-over), `Focus` (false for a
+the pane's name (`<repo> #<n>`, `<repo> · <prompt name>`, or the repository alone for any launch in the
+clone, an item's or a repository's with its worktree off), `Repo` (the repository's name, for the host's words), the tab `<Agent> · <prompt nickname>` (`Resume` for a resume or take-over), `Focus` (false for a
 routine's launch), `Known` (the newest ref of the folder from `Config.Refs`, a `TabRefs`; a failed read
 is none), and `Page` (the item's github.com page, only with `LaunchSettings.PaneShowsItem` and only for
 an item). What it returns is recorded: `Opened.Ref` as the session's `terminal_ref`, and `Opened.Notice`

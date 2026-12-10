@@ -49,9 +49,10 @@ func (p planned) subjectName() string {
 }
 
 // paneName is the name of the host's pane for the launch: names and numbers only. A launch
-// in the clone itself is named by the repository alone, since the pane is the clone's.
+// in the clone itself, an item's or a repository's with its worktree off, is named by the
+// repository alone, since the pane is the clone's.
 func (p planned) paneName() string {
-	if p.row.Kind != "" && p.worktree == nil {
+	if p.worktree == nil {
 		return p.row.Name
 	}
 
@@ -120,7 +121,7 @@ func (s *Service) open(ctx context.Context, p planned, script string, ref sessio
 	}
 
 	return host.OpenLaunch(ctx, terminal.Launch{
-		Script: script, Dir: p.plan.Dir, Clone: p.clone.Dir, Agent: string(p.res.Agent.ID), Pane: p.paneName(),
+		Script: script, Dir: p.plan.Dir, Clone: p.clone.Dir, Agent: string(p.res.Agent.ID), Repo: p.row.Name, Pane: p.paneName(),
 		Tab: p.tabTitle(ref.resume != ""), Focus: !ref.routine, Known: known, Page: p.pageURL(),
 	})
 }
