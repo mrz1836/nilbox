@@ -67,8 +67,9 @@ type Record struct {
 	PromptHead string
 
 	// Terminal is the terminal it runs in, and TerminalRef where its tab is there, in the
-	// form of a terminal that hosts launches ("" for any other). The driver of that terminal
-	// alone reads and writes it, and the window never sees it.
+	// form of a terminal that hosts launches ("" for any other): the host reports it, the
+	// launcher records it and hands it back to the host on the folder's next launch, and
+	// the window never sees it. This package stores it and reads none of it.
 	Terminal    string
 	TerminalRef string
 
@@ -112,6 +113,12 @@ type Record struct {
 	StateAt    time.Time
 	EndedAt    time.Time
 
+	// StartBy is the last moment its launch's script may still start the agent, for a
+	// terminal that hosts launches and types the script only once its tab is open, which
+	// may be long after LaunchedAt; zero for any other launch. It keeps the session
+	// starting that long (Starting), and never shows in the window.
+	StartBy time.Time
+
 	// RunID is the script_runs ID of the background run whose session this is, or 0 for a
 	// session in the user's terminal. Its state comes from its run (RunState), and the
 	// Watcher leaves it alone.
@@ -135,6 +142,24 @@ func (r Record) Repo() string {
 // number 0.
 func (r Record) IsRepo() bool {
 	return r.Kind == "" && r.Number == 0
+}
+
+// StartMargin is how long past its script's deadline (Record.StartBy) a session no agent has
+// shown yet is still waited for: the script reads the clock as it starts, and its agent
+// then takes a moment to show up.
+const StartMargin = 20 * time.Second
+
+// Starting reports whether a session no agent has shown yet may still be starting at now,
+// as an Observer asks before it takes the session for one that never started: within grace,
+// the agent's own allowance, of the launch, or, for a launch whose script a host types late,
+// until StartMargin past the script's deadline, whichever ends later. LaunchedAt stays the
+// earliest the session's agent can have started.
+func (r Record) Starting(now time.Time, grace time.Duration) bool {
+	if now.Before(r.LaunchedAt.Add(grace)) {
+		return true
+	}
+
+	return !r.StartBy.IsZero() && now.Before(r.StartBy.Add(StartMargin))
 }
 
 // Session is the record as the window shows it, with home shown as ~. A repository's
@@ -264,7 +289,7 @@ func (s *Store) Insert(ctx context.Context, r Record) error {
 		ItemID: r.ItemID, Owner: r.Owner, Name: r.Name, Kind: string(r.Kind), Number: int64(r.Number), Title: r.Title,
 		URL: r.URL, Dir: r.Dir, ClonePath: r.ClonePath, Worktree: r.Worktree, State: string(r.State),
 		LaunchedAt: r.LaunchedAt.UTC(), Permission: r.Permission, WorktreeAction: string(r.WorktreeAction),
-		LaunchNotice: r.Notice, RunID: max(r.RunID, 0), TerminalRef: r.TerminalRef,
+		LaunchNotice: r.Notice, RunID: max(r.RunID, 0), TerminalRef: r.TerminalRef, StartBy: timeOrNil(r.StartBy),
 	}
 
 	if r.AgentSessionID != "" {
@@ -705,7 +730,8 @@ func fromRow(row queries.AgentSession) Record {
 		Notice: row.LaunchNotice, PID: int(row.Pid), State: State(row.State), Detail: row.StateDetail,
 		LastMessage: row.LastMessage, LaunchedAt: row.LaunchedAt, LinkedAt: store.Deref(row.LinkedAt),
 		StateAt: row.StateAt, EndedAt: store.Deref(row.EndedAt), RunID: row.RunID, TerminalRef: row.TerminalRef,
-		GitHubEvent: GitHubEvent(row.GithubEvent), GitHubEventCommit: row.GithubEventCommit,
+		StartBy: store.Deref(row.StartBy), GitHubEvent: GitHubEvent(row.GithubEvent),
+		GitHubEventCommit: row.GithubEventCommit,
 	}
 
 	if !r.State.Valid() {

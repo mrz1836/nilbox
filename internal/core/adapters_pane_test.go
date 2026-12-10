@@ -5,19 +5,30 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mrz1836/nilbox/internal/agent"
+	"github.com/mrz1836/nilbox/internal/appdata"
 	"github.com/mrz1836/nilbox/internal/autopilot"
 	"github.com/mrz1836/nilbox/internal/brand"
+	"github.com/mrz1836/nilbox/internal/item"
+	"github.com/mrz1836/nilbox/internal/launcher"
 	"github.com/mrz1836/nilbox/internal/launcher/terminal"
 	"github.com/mrz1836/nilbox/internal/pane"
+	"github.com/mrz1836/nilbox/internal/sessions"
+	"github.com/mrz1836/nilbox/internal/sessions/observe/claude"
+	"github.com/mrz1836/nilbox/internal/sessions/observe/codex"
 	"github.com/mrz1836/nilbox/internal/settings"
+	"github.com/mrz1836/nilbox/internal/testutil"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
@@ -158,6 +169,55 @@ func TestEveryPaneErrorIsWordedForTheWindow(t *testing.T) {
 	assert.Equal(t, context.Canceled, paneWords(context.Canceled, ""), "any other error comes through as it was")
 	assert.Equal(t, "Pane refused the launch: "+pane.RefusedError{Code: "agent-busy"}.Error()[len("Pane refused: "):],
 		uierr.Message(paneWords(pane.RefusedError{Code: "agent-busy"}, "")), "a refusal with no message says its reason")
+}
+
+// TestAHostsLaunchIsFollowedForAsLongAsItsScriptCanStart pins the times a launch in Pane
+// lives by, across the packages it passes through: the open's whole budget (core) ends
+// before the deadline the launch writes into its script (terminal), the launch records that
+// same deadline with the session (launcher, then core's ledger adapter), and each agent's
+// follower counts the session as starting until just past it (sessions), though the
+// agent's own grace after the launch is shorter.
+func TestAHostsLaunchIsFollowedForAsLongAsItsScriptCanStart(t *testing.T) {
+	t.Parallel()
+
+	launchedAt := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	plan := launcher.Plan{
+		Kind: item.KindPR, Number: 7, Agent: agent.Claude, Dir: "/w/pr-7", Binary: "/usr/local/bin/claude",
+		RunOnce: &terminal.RunOnce{Message: "ended", LateMessage: "too late"},
+	}
+
+	files, err := launcher.WriteLaunchFiles(appdata.NewPaths(t.TempDir()), plan, "Review it", launchedAt, nil)
+	require.NoError(t, err)
+
+	script, err := os.ReadFile(files.Script)
+	require.NoError(t, err)
+
+	written := regexp.MustCompile(`-gt ([0-9]+) \]`).FindSubmatch(script)
+	require.NotNil(t, written, "the script carries its deadline")
+
+	unix, err := strconv.ParseInt(string(written[1]), 10, 64)
+	require.NoError(t, err)
+
+	deadline := time.Unix(unix, 0)
+	assert.Equal(t, unix, files.StartBy.Unix(), "the deadline the launch records is the script's own")
+	assert.Greater(t, deadline.Sub(launchedAt), terminal.PaneBudget,
+		"a launch Pane reports as opened, however long the open took, is a script that can still start")
+
+	ledger := sessions.NewLedger(sessions.Config{Store: sessions.NewStore(testutil.DB(t))})
+	require.NoError(t, sessionLedger{ledger: ledger}.Started(t.Context(), launcher.StartedSession{
+		ID: "s1", Agent: agent.Claude, Terminal: string(terminal.Pane), Owner: boundOwner, Name: ghRepo,
+		Kind: item.KindPR, Number: 7, Dir: plan.Dir, LaunchedAt: launchedAt, StartBy: files.StartBy,
+	}))
+
+	followed, err := ledger.Get(t.Context(), "s1")
+	require.NoError(t, err)
+
+	for name, grace := range map[string]time.Duration{"Claude Code": claude.Grace, "Codex": codex.Grace} {
+		assert.True(t, followed.Starting(deadline, grace), "%s's follower waits for a script started at its deadline",
+			name)
+		assert.False(t, followed.Starting(deadline.Add(sessions.StartMargin+time.Second), grace),
+			"%s's follower gives up once the script can no longer start", name)
+	}
 }
 
 func TestTheTerminalWithNoPaneLauncherIsWorded(t *testing.T) {

@@ -435,8 +435,9 @@ func (w *Watcher) reviveOne(ctx context.Context, now time.Time, ended Record, o 
 	r.State, r.Detail, r.LastMessage, r.LaunchedAt = StateStarting, "", "", now
 
 	// It may run in another terminal than the one the launch opened a tab in, and a tab ref
-	// is that launch's alone: the revived session has none.
-	r.TerminalRef = ""
+	// is that launch's alone: the revived session has none. Its agent already runs, so no
+	// script's deadline keeps it starting either.
+	r.TerminalRef, r.StartBy = "", time.Time{}
 
 	// A launch that resumed the session from the app may have recorded it since the
 	// running sessions were read; then that record follows it, not a second one.

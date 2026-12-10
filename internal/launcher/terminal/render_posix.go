@@ -100,7 +100,9 @@ type RunOnce struct {
 // agent. It is longer than the most a launch can spend opening in a host (PaneBudget, 90 s)
 // by a margin of 30 s for the script's own write and the host typing it, so a launch reported
 // as opened is always a script that can still start, while a tab typed minutes later, after
-// the host restarted or the user launched again, starts nothing.
+// the host restarted or the user launched again, starts nothing. It outlasts the agents'
+// own grace for showing up after a launch, so the launcher records the deadline with the
+// session (ScriptFiles.Deadline) and the session is followed as starting until then.
 const RunOnceDeadline = 2 * time.Minute
 
 // dateTool is the shell word that reads the clock for the deadline, by its absolute path

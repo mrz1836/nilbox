@@ -54,8 +54,9 @@ tab's shell leaves the worktree before the script runs. A ref is `<pane ID>/<tab
 (`set -C`), and a later run, or a first run past `Deadline` (the write time plus `RunOnceDeadline`,
 120 s: the 90 s `PaneBudget` a launch may spend opening in a host, plus a 30 s margin, so a launch reported as
 opened is a script that can still start), prints its message and exits 0 without starting the agent, before the `cd`, so it works with
-the worktree gone. `ScriptWriter` names the marker and sets a zero deadline from its clock; markers
-(`RanSuffix`) are pruned with their scripts; a recorded run ignores it.
+the worktree gone. `ScriptWriter` names the marker and sets a zero deadline from its clock, and returns
+it (`ScriptFiles.Deadline`, `LaunchFiles.StartBy`); markers (`RanSuffix`) are pruned with their scripts;
+a recorded run ignores it.
 
 In the service (`host.go`), a planned launch whose driver is a `Host` gets the host's `Unset()` names
 after the agent's own (so the Preview lists them) and a `Plan.RunOnce` with the two messages: an item's
@@ -66,7 +67,9 @@ clone, an item's or a repository's with its worktree off), `Repo` (the repositor
 routine's launch), `Known` (the newest ref of the folder from `Config.Refs`, a `TabRefs`; a failed read
 is none), and `Page` (the item's github.com page, only with `LaunchSettings.PaneShowsItem` and only for
 an item). What it returns is recorded: `Opened.Ref` as the session's `terminal_ref`, and `Opened.Notice`
-joined to the worktree's, for the result and the ledger alike.
+joined to the worktree's, for the result and the ledger alike. The session is also recorded with its
+script's deadline (`StartedSession.StartBy`, the session's `start_by`), so the followers wait for an
+agent the host types late rather than end the session after their own grace ([internal/sessions](sessions.md)).
 
 Show in terminal is `Registry.Focus(ctx, id, terminal.Tab)`, for a driver that is also a
 `terminal.Focuser` (`Focus(ctx, Tab)`; any other is `ErrNoFocus`). A `Tab` carries the tty, the

@@ -58,7 +58,7 @@ func (l sessionLedger) Started(ctx context.Context, s launcher.StartedSession) e
 		ConfigDir: s.ConfigDir, Prompt: s.Prompt, PromptHead: s.PromptHead, Terminal: s.Terminal, TerminalRef: s.TerminalRef, ItemID: s.ItemID,
 		Owner: s.Owner, Name: s.Name, Kind: s.Kind, Number: s.Number, Title: s.Title, URL: s.URL, Dir: s.Dir,
 		ClonePath: s.ClonePath, Worktree: s.Worktree, WorktreeAction: sessions.WorktreeAction(s.WorktreeAction),
-		Permission: s.Permission, Notice: s.Notice, LaunchedAt: s.LaunchedAt,
+		Permission: s.Permission, Notice: s.Notice, LaunchedAt: s.LaunchedAt, StartBy: s.StartBy,
 	})
 }
 

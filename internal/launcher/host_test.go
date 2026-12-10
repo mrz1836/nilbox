@@ -2,6 +2,8 @@ package launcher
 
 import (
 	"context"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -358,6 +360,30 @@ func TestTheLedgerRecordsTheHostTheRefAndBothNotices(t *testing.T) {
 	assert.Equal(t, "pane-1/tab-2", started[0].TerminalRef)
 	assert.Equal(t, "Couldn't fetch origin/main. Added the repository.", started[0].Notice, "neither notice is lost")
 	assert.Equal(t, started[0].Notice, res.Notice)
+}
+
+func TestTheLedgerRecordsUntilWhenAHostsScriptCanStartItsAgent(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+
+	_, _ = h.launch(t, LaunchRequest{ItemID: h.trustedPR})
+	require.Len(t, h.ledger.all(), 1)
+	assert.True(t, h.ledger.all()[0].StartBy.IsZero(), "a terminal that runs the script at once has no deadline")
+
+	host := withPaneHost(t, h)
+	host.opened = terminal.Opened{Unconfirmed: true}
+
+	_, script := h.launch(t, LaunchRequest{ItemID: h.trustedPR})
+
+	started := h.ledger.all()
+	require.Len(t, started, 2)
+
+	deadline := regexp.MustCompile(`-gt ([0-9]+) \]`).FindStringSubmatch(script)
+	require.NotNil(t, deadline, "the script carries its deadline")
+	assert.Equal(t, deadline[1], strconv.FormatInt(started[1].StartBy.Unix(), 10),
+		"the session is recorded with the deadline its script was written with, unconfirmed tab or not")
+	assert.Equal(t, terminal.RunOnceDeadline, started[1].StartBy.Sub(started[1].LaunchedAt))
 }
 
 func TestAHostThatFailsFailsTheLaunchAndRecordsNothing(t *testing.T) {

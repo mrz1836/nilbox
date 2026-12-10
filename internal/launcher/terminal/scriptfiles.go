@@ -59,6 +59,10 @@ type ScriptFiles struct {
 
 	// Prompt is the prompt file the script reads, or "" for a script that reads none.
 	Prompt string
+
+	// Deadline is the last moment the script may start its agent (its RunOnce's), or zero
+	// for a script with no guard.
+	Deadline time.Time
 }
 
 // ScriptWriter writes scripts into a folder only the user can read, each under a name of
@@ -132,7 +136,9 @@ func (w ScriptWriter) write(dir, prefix string, s Script, prompt *string, now ti
 
 	files := ScriptFiles{Script: base + renderer.Extension()}
 
-	s.RunOnce = s.runOnceAt(base, now)
+	if s.RunOnce = s.runOnceAt(base, now); s.RunOnce != nil {
+		files.Deadline = s.RunOnce.Deadline
+	}
 
 	if prompt != nil {
 		files.Prompt = base + PromptSuffix

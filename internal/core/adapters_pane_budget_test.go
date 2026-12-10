@@ -22,13 +22,6 @@ import (
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
-func TestTheScriptsDeadlineOutlastsTheWholeBudgetByAMargin(t *testing.T) {
-	t.Parallel()
-
-	assert.GreaterOrEqual(t, terminal.RunOnceDeadline, terminal.PaneBudget+30*time.Second,
-		"a launch reported as opened is a script that can still start")
-}
-
 func TestTheWholeOpenHasOneBudgetThatCoversTheLockWait(t *testing.T) {
 	t.Parallel()
 

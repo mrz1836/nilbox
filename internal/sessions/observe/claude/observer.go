@@ -36,7 +36,8 @@ const (
 
 	// Grace is how long after its launch a session may go unlisted before it is taken
 	// for one that never started: Claude Code lists a session once past its first
-	// questions.
+	// questions. A launch a host types late is waited for longer
+	// (sessions.Record.Starting).
 	Grace = 90 * time.Second
 
 	// askTimeout bounds one `claude agents --json`.
@@ -390,7 +391,7 @@ func (o *Observer) notListed(
 	case pid > 0:
 		obs.State = sessions.StateEnded
 		obs.LastMessage = o.lastMessage(d, r.AgentSessionID)
-	case now.Sub(r.LaunchedAt) < Grace:
+	case r.Starting(now, Grace):
 		obs.State = sessions.StateStarting
 	default:
 		obs.State, obs.PID = o.unlisted(ctx, d, r, scan)

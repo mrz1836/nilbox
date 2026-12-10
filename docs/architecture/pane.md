@@ -156,7 +156,11 @@ Core gives the whole open one budget (`terminal.PaneBudget`, 90 s) as a context 
 for the folder's lock, starting Pane, and every call. Only the call that creates the tab (adopt, or a new
 tab) timing out, or the budget ending during it, is `Unconfirmed`; a timed-out restore, of a known pane or
 an archived holder, is a failure (`ErrNotResponding`), and a budget spent before the creating call is
-sent sends nothing. A config file it can't read is `ErrConfigUnreadable` and an `Info.plist` it can't
+sent sends nothing. Three times fit together: the budget (90 s) ends before the deadline written into the
+launch's script (`terminal.RunOnceDeadline`, 120 s from its writing), so a launch reported as opened is a
+script that can still start; and the launch records that deadline with its session (`start_by`), so
+Claude Code's and Codex's followers, whose own grace after a launch is 90 s and 60 s, count the session as
+starting until 20 s past it ([internal/sessions](sessions.md)). A config file it can't read is `ErrConfigUnreadable` and an `Info.plist` it can't
 read is `ErrAppUnreadable` (each also `ErrUnreadable`), so they are worded as what they are. When the
 clone was saved and a later step fails, `Result.CloneAdded` is still set.
 

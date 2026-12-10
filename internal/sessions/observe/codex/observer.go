@@ -32,7 +32,8 @@ const (
 	Recheck = 30 * time.Second
 
 	// Grace is how long after its launch a session may have no process of its own found
-	// before it is taken for one that never started.
+	// before it is taken for one that never started, or longer for a launch a host types
+	// late (sessions.Record.Starting).
 	Grace = 60 * time.Second
 
 	// dialTimeout bounds connecting to the daemon and initializing the connection, so a
@@ -583,7 +584,7 @@ func (o *Observer) running(ctx context.Context, r sessions.Record, now time.Time
 		return processUnknown, 0
 	case pid > 0:
 		return processRunning, pid
-	case now.Sub(r.LaunchedAt) < Grace:
+	case r.Starting(now, Grace):
 		return processStarting, 0
 	default:
 		return processGone, 0

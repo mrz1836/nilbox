@@ -27,6 +27,10 @@ type LaunchFiles struct {
 	// Prompt is the file the script reads the prompt from, or "" for a session resumed,
 	// which takes none.
 	Prompt string
+
+	// StartBy is the last moment the script may still start its agent, for a plan with
+	// the guard a host's script carries (Plan.RunOnce), or zero.
+	StartBy time.Time
 }
 
 // WriteLaunchFiles writes a launch's prompt file and script into paths.Launch, which is
@@ -61,7 +65,7 @@ func writeLaunchFiles(
 		return LaunchFiles{}, err
 	}
 
-	return LaunchFiles{Script: files.Script, Prompt: files.Prompt}, nil
+	return LaunchFiles{Script: files.Script, Prompt: files.Prompt, StartBy: files.Deadline}, nil
 }
 
 // repoFilePrefix starts the names of a repository's launch's files, before its task's date.

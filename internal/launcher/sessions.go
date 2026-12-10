@@ -110,6 +110,11 @@ type StartedSession struct {
 
 	// LaunchedAt is when the terminal was asked to start the session.
 	LaunchedAt time.Time
+
+	// StartBy is the last moment the launch's script may still start the agent, for a
+	// terminal that hosts launches and types the script only once its tab is open
+	// (LaunchFiles.StartBy), or zero for any other.
+	StartBy time.Time
 }
 
 // ResumableSession is what Resume needs of a session the ledger recorded.
@@ -555,7 +560,7 @@ func (s *Service) start(ctx context.Context, p planned, ref sessionRef, resumedF
 	}
 
 	s.recordSession(ctx, p)
-	s.recordStarted(ctx, p, ref, resumedFrom, now, opened)
+	s.recordStarted(ctx, p, ref, resumedFrom, now, files.StartBy, opened)
 
 	res := LaunchResult{
 		ScriptPath: files.Script,
@@ -579,10 +584,13 @@ func (s *Service) start(ctx context.Context, p planned, ref sessionRef, resumedF
 	return res, nil
 }
 
-// recordStarted records the session in the ledger, so the app follows it. The session has
-// started by then, and a missing record only means its card does not follow it, so a
-// failure is logged rather than returned.
-func (s *Service) recordStarted(ctx context.Context, p planned, ref sessionRef, resumedFrom string, at time.Time, opened terminal.Opened) {
+// recordStarted records the session in the ledger, so the app follows it: launched at at,
+// and, for a host's script, startable until startBy. The session has started by then, and a
+// missing record only means its card does not follow it, so a failure is logged rather than
+// returned.
+func (s *Service) recordStarted(
+	ctx context.Context, p planned, ref sessionRef, resumedFrom string, at, startBy time.Time, opened terminal.Opened,
+) {
 	if s.ledger == nil {
 		return
 	}
@@ -609,6 +617,7 @@ func (s *Service) recordStarted(ctx context.Context, p planned, ref sessionRef, 
 		Worktree:    p.worktreeName(),
 		Permission:  p.plan.Permission,
 		LaunchedAt:  at,
+		StartBy:     startBy,
 	}
 
 	if p.worktree != nil {

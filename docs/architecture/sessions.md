@@ -96,12 +96,23 @@ checks against `TERM_PROGRAM` as above.
 
 A record also carries a `TerminalRef` (`agent_sessions.terminal_ref`, migration `0132`): where the
 launch's tab is in a terminal that hosts launches (Pane), `"<pane ID>/<tab ID>"`, written once by the
-launch (`StartedSession.TerminalRef`) and read only by that terminal's driver; `""` for any other
-terminal, for a tab the host never confirmed, for a revived session (it may run in another terminal, so
-`reviveOne` is no longer a plain copy), and for every session recorded before. The bound `Session` does
-not carry it. `Ledger.NewestTerminalRef(dir, terminal)` (the `NewestTerminalRef` query) returns the
-newest non-empty ref recorded for a session launched in that terminal in that folder, which a launch
-passes the host as `Known` to find the folder's pane again.
+launch (`StartedSession.TerminalRef`); `""` for any other terminal, for a tab the host never confirmed,
+for a revived session (it may run in another terminal, so `reviveOne` is no longer a plain copy), and
+for every session recorded before. This package stores it and reads none of it: core builds and parses
+its form (`terminal.PaneRef`, `ParsePaneRef`), and the launcher reads it back through its `TabRefs`. The
+bound `Session` does not carry it. `Ledger.NewestTerminalRef(dir, terminal)` (the `NewestTerminalRef`
+query) returns the newest non-empty ref recorded for a session launched in that terminal in that folder,
+which a launch passes the host as `Known` to find the folder's pane again.
+
+Such a launch's record carries `StartBy` too (`agent_sessions.start_by`, migration `0133`, NULL for
+any other launch and for every session recorded before): the deadline written into its script
+(`StartedSession.StartBy`), up to which the script may still start the agent, since the host types it
+only once the tab is open, maybe long after `LaunchedAt`. Both observers ask `Record.Starting(now,
+Grace)` before taking a session no agent has shown for one that never started: it is still starting
+within the observer's `Grace` of `LaunchedAt` (Claude 90 s, Codex 60 s), or until `StartMargin` (20 s)
+past `StartBy`, whichever ends later. `LaunchedAt` stays the floor that links a session to its agent
+(Codex's thread made no earlier than 5 s before it, Claude's commands stamped after it). A revived
+session has no `StartBy`, and the bound `Session` does not carry it.
 
 `Ledger.ResumedBy` (the `GetResumedBy` query) names the
 newest session that resumed one, by the app's Resume or the Watcher's revival alike, so a [fix
