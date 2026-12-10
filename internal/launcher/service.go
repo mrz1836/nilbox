@@ -642,7 +642,8 @@ func (s *Service) Launch(ctx context.Context, req LaunchRequest) (LaunchResult, 
 
 	res, err := s.start(ctx, p, ref, "")
 	if err == nil {
-		s.recordPass(ctx, p, ref, s.clock.Now())
+		// Recorded as start records the session, whatever becomes of the caller's context.
+		s.recordPass(context.WithoutCancel(ctx), p, ref, s.clock.Now())
 	}
 
 	return res, err

@@ -67,7 +67,9 @@ clone, an item's or a repository's with its worktree off), `Repo` (the repositor
 routine's launch), `Known` (the newest ref of the folder from `Config.Refs`, a `TabRefs`; a failed read
 is none), and `Page` (the item's github.com page, only with `LaunchSettings.PaneShowsItem` and only for
 an item). What it returns is recorded: `Opened.Ref` as the session's `terminal_ref`, and `Opened.Notice`
-joined to the worktree's, for the result and the ledger alike. The session is also recorded with its
+joined to the worktree's, for the result and the ledger alike, on a context detached from the caller's
+(`context.WithoutCancel`), so a launch stopped while the host opened its tab, which may still start, is
+recorded all the same. The session is also recorded with its
 script's deadline (`StartedSession.StartBy`, the session's `start_by`), so the followers wait for an
 agent the host types late rather than end the session after their own grace ([internal/sessions](sessions.md)).
 

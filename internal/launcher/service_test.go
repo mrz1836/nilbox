@@ -366,12 +366,17 @@ func (f *fakeLedger) Running(_ context.Context, dir string) ([]RunningSession, e
 	return out, f.runErr
 }
 
-func (f *fakeLedger) Started(_ context.Context, s StartedSession) error {
+func (f *fakeLedger) Started(ctx context.Context, s StartedSession) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	if f.err != nil {
 		return f.err
+	}
+
+	// A store refuses a context that has ended, as the real one's database does.
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 
 	f.started = append(f.started, s)

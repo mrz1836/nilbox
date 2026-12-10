@@ -559,6 +559,11 @@ func (s *Service) start(ctx context.Context, p planned, ref sessionRef, resumedF
 		return LaunchResult{}, err
 	}
 
+	// The terminal has the session now, or, a tab its host didn't confirm, may still start
+	// it, so it is recorded whatever becomes of the caller's context: a launch stopped while
+	// the host was opening its tab is followed all the same.
+	ctx = context.WithoutCancel(ctx)
+
 	s.recordSession(ctx, p)
 	s.recordStarted(ctx, p, ref, resumedFrom, now, files.StartBy, opened)
 

@@ -28,6 +28,9 @@ type fakeHost struct {
 	launches []terminal.Launch
 	opened   terminal.Opened
 	err      error
+
+	// during, when set, runs while the host opens the launch.
+	during func()
 }
 
 func (h *fakeHost) ID() terminal.ID { return h.id }
@@ -43,6 +46,10 @@ func (h *fakeHost) OpenLaunch(_ context.Context, l terminal.Launch) (terminal.Op
 	defer h.mu.Unlock()
 
 	h.launches = append(h.launches, l)
+
+	if h.during != nil {
+		h.during()
+	}
 
 	return h.opened, h.err
 }
@@ -384,6 +391,28 @@ func TestTheLedgerRecordsUntilWhenAHostsScriptCanStartItsAgent(t *testing.T) {
 	assert.Equal(t, deadline[1], strconv.FormatInt(started[1].StartBy.Unix(), 10),
 		"the session is recorded with the deadline its script was written with, unconfirmed tab or not")
 	assert.Equal(t, terminal.RunOnceDeadline, started[1].StartBy.Sub(started[1].LaunchedAt))
+}
+
+func TestALaunchStoppedWhileTheHostOpensItsTabIsStillRecorded(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	host := withPaneHost(t, h)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	host.opened = terminal.Opened{Notice: "Pane didn't confirm the new tab.", Unconfirmed: true}
+	host.during = cancel // the window gave up on the launch while the host was opening it
+
+	res, err := h.service().Launch(ctx, LaunchRequest{ItemID: h.trustedPR})
+	require.NoError(t, err)
+	assert.Equal(t, "Pane didn't confirm the new tab.", res.Notice)
+
+	started := h.ledger.all()
+	require.Len(t, started, 1, "the tab may still open, so its session is followed")
+	assert.Equal(t, res.SessionID, started[0].ID)
+	assert.Equal(t, "Pane didn't confirm the new tab.", started[0].Notice, "recorded with its notice")
 }
 
 func TestAHostThatFailsFailsTheLaunchAndRecordsNothing(t *testing.T) {
