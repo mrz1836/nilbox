@@ -7,6 +7,7 @@ import {
   githubEventWords,
   isLive,
   setupWords,
+  showWords,
   sinceWhen,
   stateLabel,
   terminalName,
@@ -268,11 +269,11 @@ function SessionEntry({ session, carrier, agents }: SessionEntryProps) {
             onClick={() => {
               showTerminal(session.id)
             }}
-            title={`Bring forward the ${terminal === '' ? 'terminal' : terminal} tab it runs in`}
+            title={`Bring forward the ${terminal === '' ? 'terminal' : terminal} tab it ${live ? 'runs' : 'ran'} in`}
             className={quietButtonClass}
           >
             <TerminalIcon className="size-3.5" />
-            Show in terminal
+            {showWords(session)}
           </button>
         )}
         {background && watch !== undefined && (

@@ -134,7 +134,8 @@ export interface Session {
 
     /**
      * CanFocus reports a session whose terminal can be shown: it runs, and its process
-     * is known. CanResume reports one that can be resumed: it ended, and the agent named
+     * is known, or a terminal that hosts launches (Pane) keeps its tab, even once it has
+     * ended. CanResume reports one that can be resumed: it ended, and the agent named
      * its conversation.
      */
     "canFocus": boolean;

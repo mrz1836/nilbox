@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mrz1836/nilbox/internal/procs"
 	"github.com/mrz1836/nilbox/internal/textutil"
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
@@ -33,19 +34,43 @@ var ErrNoPaneLauncher = uierr.New("This build can't reach Pane. Choose another t
 // errNoPaneLauncher is what ErrNoPaneLauncher is worded over.
 var errNoPaneLauncher = errors.New("no way to reach Pane was given")
 
-// PaneLauncher opens a launch in Pane. Core adapts internal/pane over it, so this package
-// doesn't import that one.
+// PanePanelEnv is the variable Pane sets, in every tab it opens, to that tab's ID, which an
+// agent started there inherits. Show in terminal reads it from a session's agent process:
+// set, the session runs in Pane, whatever TERM_PROGRAM says, since a Pane started from
+// another terminal hands that terminal's on to its tabs.
+const PanePanelEnv = "PANE_PANEL_ID"
+
+// paneSessionEnv is the variable Pane sets, in every tab it opens, to the tab's pane's ID
+// (Pane calls a pane a session).
+const paneSessionEnv = "PANE_SESSION_ID"
+
+// ErrNotInPane is returned when no tab of Pane's is known for a session: its process
+// names none (or none of a link's shape), and its record holds no ref.
+var ErrNotInPane = errors.New("no Pane tab is known for the session")
+
+// PaneLauncher opens a launch in Pane, and shows a tab of it. Core adapts internal/pane
+// over it, so this package doesn't import that one.
 type PaneLauncher interface {
 	// OpenLaunch runs l's script in Pane and says where.
 	OpenLaunch(ctx context.Context, l Launch) (Opened, error)
+
+	// ShowTab selects the tab panelID of the pane paneID in Pane and brings Pane forward,
+	// starting Pane first when it isn't running.
+	ShowTab(ctx context.Context, paneID, panelID string) error
 }
 
 // paneDriver is the Pane host.
 type paneDriver struct {
 	panes PaneLauncher
+
+	// env reads one environment variable of a running process, as procs.EnvOf does.
+	env func(pid int, name string) (string, bool)
 }
 
-var _ Host = paneDriver{}
+var (
+	_ Host    = paneDriver{}
+	_ Focuser = paneDriver{}
+)
 
 // ID returns Pane.
 func (paneDriver) ID() ID { return Pane }
@@ -71,6 +96,45 @@ func (d paneDriver) OpenLaunch(ctx context.Context, l Launch) (Opened, error) {
 	}
 
 	return d.panes.OpenLaunch(ctx, l)
+}
+
+// Focus brings forward the Pane tab a session runs in: by the IDs Pane gave its agent's
+// process (PANE_SESSION_ID and PANE_PANEL_ID, read through env), while it runs and both
+// can be read, else by the ref its launch recorded (Tab.Ref), as for a session just
+// launched, whose process isn't known yet, or one that ended, whose tab Pane keeps. Pane
+// selects the tab, starting first when it isn't running, and is brought forward. No usable
+// ID either way is ErrNotInPane, and Pane is asked nothing.
+func (d paneDriver) Focus(ctx context.Context, tab Tab) error {
+	if d.panes == nil {
+		return ErrNoPaneLauncher
+	}
+
+	paneID, panelID, err := paneTab(tab, d.env)
+	if err != nil {
+		return err
+	}
+
+	return d.panes.ShowTab(ctx, paneID, panelID)
+}
+
+// paneTab returns the IDs of the pane and the tab that tab tells: the ones the process
+// tab.PID inherited from its tab, when env reads both and each has a link's shape (a
+// session's process says where it runs now), else the ones tab.Ref holds (ParsePaneRef).
+// Nothing read is kept, and the error never repeats it. It is pure but for env.
+func paneTab(tab Tab, env func(pid int, name string) (string, bool)) (paneID, panelID string, err error) {
+	if env != nil && procs.ValidPID(tab.PID) {
+		if panel, ok := env(tab.PID, PanePanelEnv); ok && paneIDPattern.MatchString(panel) {
+			if p, found := env(tab.PID, paneSessionEnv); found && paneIDPattern.MatchString(p) {
+				return p, panel, nil
+			}
+		}
+	}
+
+	if p, panel, ok := ParsePaneRef(tab.Ref); ok {
+		return p, panel, nil
+	}
+
+	return "", "", ErrNotInPane
 }
 
 // PaneCommand is the command Pane types into its tab's shell to run the script: it leaves

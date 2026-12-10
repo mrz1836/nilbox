@@ -25,10 +25,12 @@ type paneSettings interface {
 	Get(ctx context.Context) (settings.Settings, error)
 }
 
-// paneLauncher opens launches in Pane, and checks what would refuse one: pane.Launcher.
+// paneLauncher opens launches in Pane, checks what would refuse one, and shows a tab of it:
+// pane.Launcher.
 type paneLauncher interface {
 	Open(ctx context.Context, l pane.Launch, o pane.Options) (pane.Result, error)
 	Check(ctx context.Context) error
+	Show(ctx context.Context, paneID, panelID string) error
 }
 
 // paneAccess is the app's way to Pane: it opens a launch there (terminal.PaneLauncher),
@@ -132,6 +134,46 @@ func (a *paneAccess) OpenLaunch(ctx context.Context, l terminal.Launch) (termina
 	return terminal.Opened{
 		Ref: terminal.PaneRef(res.PaneID, res.PanelID), Notice: paneNotice(res, repoName(l)), Unconfirmed: res.Unconfirmed,
 	}, nil
+}
+
+// ShowTab selects the tab panelID of the pane paneID in Pane and brings Pane forward,
+// starting Pane first when it isn't running, for Show in terminal. Every error is worded for
+// the window (paneShowWords).
+func (a *paneAccess) ShowTab(ctx context.Context, paneID, panelID string) error {
+	return paneShowWords(a.pane.Show(ctx, paneID, panelID))
+}
+
+// paneShowWords words an error of showing a tab of Pane's for the window: the tab gone from
+// Pane (its pane archived, or not there), Pane not starting or not answering, a refusal,
+// and a Pane too old; the rest of Pane's as a launch's (paneWords), and any other error as
+// it came.
+func paneShowWords(err error) error {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return err
+	}
+
+	var sentence string
+
+	tooOld, isOld := errors.AsType[pane.TooOldError](err)
+	refused, isRefused := errors.AsType[pane.RefusedError](err)
+
+	switch {
+	case errors.Is(err, pane.ErrTabGone):
+		sentence = "That tab is gone from Pane: its pane was archived or the tab was closed."
+	case errors.Is(err, pane.ErrDidNotStart):
+		sentence = "Pane didn't start within 20 seconds. Open Pane, then try again."
+	case errors.Is(err, pane.ErrNotRunning), errors.Is(err, pane.ErrNotResponding),
+		errors.Is(err, context.DeadlineExceeded):
+		sentence = "Pane isn't answering. Wait a moment, or quit and reopen Pane, then try again."
+	case isOld:
+		sentence = paneTooOld(tooOld.Have) + " Update Pane, then try again."
+	case isRefused:
+		sentence = "Pane wouldn't show the tab: " + strings.TrimPrefix(refused.Error(), "Pane refused: ")
+	default:
+		return paneWords(err, "")
+	}
+
+	return uierr.New(sentence, err)
 }
 
 // withFolder runs fn while it holds the lock of dir, resolved, for holder (what takes it, in

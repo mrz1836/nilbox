@@ -71,6 +71,9 @@ func (p *paneOpens) Open(_ context.Context, l pane.Launch, o pane.Options) (pane
 // Check finds nothing in the way: the launches' own fakes answer for Pane.
 func (*paneOpens) Check(context.Context) error { return nil }
 
+// Show shows any tab: the launches' own fakes never show one.
+func (*paneOpens) Show(context.Context, string, string) error { return nil }
+
 // opening is a Pane that opens each launch as the function says, with nothing in the way.
 type opening func(ctx context.Context, l pane.Launch, o pane.Options) (pane.Result, error)
 
@@ -79,6 +82,8 @@ func (f opening) Open(ctx context.Context, l pane.Launch, o pane.Options) (pane.
 }
 
 func (opening) Check(context.Context) error { return nil }
+
+func (opening) Show(context.Context, string, string) error { return nil }
 
 func paneAccessOver(opens *paneOpens, set settings.Settings) *paneAccess {
 	return &paneAccess{prefs: paneSettingsFake{set: set}, pane: opens}
@@ -389,6 +394,8 @@ func (h *heldOpens) Open(_ context.Context, l pane.Launch, _ pane.Options) (pane
 }
 
 func (*heldOpens) Check(context.Context) error { return nil }
+
+func (*heldOpens) Show(context.Context, string, string) error { return nil }
 
 // counts returns how many launches it was handed, and the most it held at once.
 func (h *heldOpens) counts() (opened, most int) {
@@ -888,6 +895,70 @@ func TestAnInjectedRunnerRunsEveryProgramOfPanes(t *testing.T) {
 			"/usr/bin/env", "-u", "PANE_PANEL_ID", "RUNPANE_TELEMETRY_DISABLED=1", "DO_NOT_TRACK=1", p.shim,
 		}, argv[:6], "runpane runs without the host tab's variable and with Pane's tracking off")
 	}
+}
+
+func TestShowingATabGoneFromPaneIsWordedAndDoesNotRaisePane(t *testing.T) {
+	t.Parallel()
+
+	p := paneOverRunner(t, func(_ context.Context, words string) []byte {
+		if words == "panes focus" {
+			return []byte(`{"ok":false,"error":{"code":"ERR_DAEMON_REQUEST_FAILED",` +
+				`"message":"Pane ` + panePaneID + ` is archived and cannot be focused"}}`)
+		}
+
+		return nil
+	})
+
+	err := p.ShowTab(t.Context(), panePaneID, panePanelID)
+	require.ErrorIs(t, err, pane.ErrTabGone)
+	assert.Equal(t, "That tab is gone from Pane: its pane was archived or the tab was closed.", uierr.Message(err))
+
+	for _, argv := range p.run.Calls() {
+		assert.Contains(t, argv, p.shim, "only Pane's CLI ran: Pane wasn't brought forward, so it shows no dialog")
+	}
+}
+
+func TestShowingATabWordsWhatGoesWrong(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{
+			"the tab gone", fmt.Errorf("%w: %w", pane.ErrTabGone, pane.RefusedError{Code: "ERR_RUNPANE_PANE_NOT_FOUND"}),
+			"That tab is gone from Pane: its pane was archived or the tab was closed.",
+		},
+		{"did not start", pane.ErrDidNotStart, "Pane didn't start within 20 seconds. Open Pane, then try again."},
+		{
+			"not answering", fmt.Errorf("pane panes focus: %w", pane.ErrNotResponding),
+			"Pane isn't answering. Wait a moment, or quit and reopen Pane, then try again.",
+		},
+		{
+			"too old",
+			pane.TooOldError{Have: "2.4.200"},
+			"Pane 2.4.200 is older than 2.4.221, the oldest that keeps its analytics off when asked. " +
+				"Update Pane, then try again.",
+		},
+		{
+			"refused",
+			pane.RefusedError{Code: "ERR_X", Message: "No such panel."},
+			"Pane wouldn't show the tab: No such panel.",
+		},
+		{
+			"not installed", pane.ErrNotInstalled,
+			"Pane isn't installed. Install it, or choose another terminal in Settings → Launching.",
+		},
+	} {
+		got := paneShowWords(tt.err)
+		require.ErrorIs(t, got, tt.err, tt.name)
+		assert.Equal(t, tt.want, uierr.Message(got), tt.name)
+		assert.NotContains(t, uierr.Message(got), "launch again", "%s: the user asked to see a tab", tt.name)
+	}
+
+	require.NoError(t, paneShowWords(nil))
+	assert.Equal(t, context.Canceled, paneShowWords(context.Canceled), "a click given up is no failure to word")
 }
 
 func TestReadinessReportsWhatLaunchesRefuse(t *testing.T) {

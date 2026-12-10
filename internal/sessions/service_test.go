@@ -16,18 +16,24 @@ import (
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
-// fakeFocuser records the terminals it was asked to bring forward.
+// fakeFocuser records the terminals it was asked to bring forward, as "<terminal> <tty>
+// <pid>", with " <ref>" after when it was handed one.
 type fakeFocuser struct {
 	mu    sync.Mutex
 	asked []string
 	err   error
 }
 
-func (f *fakeFocuser) Focus(_ context.Context, terminal, tty string, pid int) error {
+func (f *fakeFocuser) Focus(_ context.Context, terminal, tty string, pid int, ref string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	f.asked = append(f.asked, terminal+" "+tty+" "+strconv.Itoa(pid))
+	asked := terminal + " " + tty + " " + strconv.Itoa(pid)
+	if ref != "" {
+		asked += " " + ref
+	}
+
+	f.asked = append(f.asked, asked)
 
 	return f.err
 }
@@ -111,6 +117,117 @@ func TestFocus(t *testing.T) {
 
 	err = svc.Focus(t.Context(), "missing")
 	require.ErrorIs(t, err, sessions.ErrNotFound)
+}
+
+// paneTab is where the Pane sessions' launches said their tabs are.
+const paneTab = "6d74cb82-0fcc-4963-ad1a-8a7442564ed5/2da09cb1-5ae2-4e5e-8c26-d1baaa94c5c2"
+
+// inPane returns a fresh ledger holding sessions launched in Pane, with the ref their launch
+// recorded: a running one whose process is 4100, one just launched whose process isn't known
+// yet, and one that ended; and, without a ref, one launched in Pane whose tab Pane never
+// confirmed, and one the user resumed themselves, whose record says Pane.
+func inPane(t *testing.T) *sessions.Store {
+	t.Helper()
+
+	store := sessions.NewStore(testutil.DB(t))
+
+	for _, c := range []struct {
+		id, ref string
+	}{
+		{"running", paneTab}, {"launched", paneTab}, {"ended", paneTab}, {"unconfirmed", ""}, {"revived", ""},
+	} {
+		r := record(c.id, 12)
+		r.Terminal, r.TerminalRef = "pane", c.ref
+		require.NoError(t, store.Insert(t.Context(), r))
+	}
+
+	_, err := store.Apply(t.Context(), launched().Add(time.Minute), []sessions.Observation{
+		{ID: "running", State: sessions.StateWorking, PID: 4100},
+		{ID: "ended", State: sessions.StateWorking, PID: 4300},
+		{ID: "revived", State: sessions.StateWorking, PID: 4200},
+	})
+	require.NoError(t, err)
+
+	_, err = store.Apply(t.Context(), launched().Add(2*time.Minute), []sessions.Observation{
+		{ID: "ended", State: sessions.StateEnded},
+	})
+	require.NoError(t, err)
+
+	return store
+}
+
+func TestAPaneSessionsKeptTabCanBeShownBeforeItsProcessIsKnownAndAfterItEnds(t *testing.T) {
+	t.Parallel()
+
+	store := inPane(t)
+	svc := sessions.NewService(sessions.Config{
+		Store: store, Switch: &toggle{on: true}, Clock: testutil.NewClock(launched().Add(time.Hour)),
+	})
+
+	got, err := svc.List(t.Context())
+	require.NoError(t, err)
+	require.Len(t, got.Sessions, 5)
+
+	byID := map[string]sessions.Session{}
+	for _, s := range got.Sessions {
+		byID[s.ID] = s
+	}
+
+	assert.True(t, byID["running"].CanFocus)
+	assert.True(t, byID["launched"].CanFocus, "its PID isn't known yet, but its launch said where its tab is")
+	assert.True(t, byID["ended"].CanFocus, "Pane keeps its tab, with the agent's last screen")
+	assert.True(t, byID["revived"].CanFocus, "running, its process known")
+	assert.False(t, byID["unconfirmed"].CanFocus, "no ref, and no process known yet")
+
+	ended, err := store.Get(t.Context(), "ended")
+	require.NoError(t, err)
+
+	ended.TerminalRef = ""
+	assert.False(t, ended.Session("").CanFocus, "an ended session of any other terminal")
+
+	ended.TerminalRef, ended.RunID = paneTab, 7
+	assert.False(t, ended.Session("").CanFocus, "an agent's run in the background has no tab to show")
+
+	ended.State, ended.PID = sessions.StateWorking, 4100
+	assert.False(t, ended.Session("").CanFocus, "even while it runs")
+}
+
+func TestFocusShowsAPaneSessionByItsRefWhenItsProcessCantTell(t *testing.T) {
+	t.Parallel()
+
+	ps := &testutil.Runner{Stdout: "ttys004 \n"}
+	focus := &fakeFocuser{}
+	svc := sessions.NewService(sessions.Config{Store: inPane(t), Focuser: focus, PS: ps})
+
+	require.NoError(t, svc.Focus(t.Context(), "launched"))
+	require.NoError(t, svc.Focus(t.Context(), "ended"))
+	assert.Equal(t, []string{"pane  0 " + paneTab, "pane  0 " + paneTab}, focus.asked,
+		"by the ref alone, rather than refused for its PID or its end")
+	assert.Empty(t, ps.Calls(), "no tty is looked for")
+
+	focus.asked = nil
+
+	require.NoError(t, svc.Focus(t.Context(), "running"))
+	assert.Equal(t, []string{"pane /dev/ttys004 4100 " + paneTab}, focus.asked,
+		"a running one's tty and process, which tell where it runs now, and its ref")
+
+	err := svc.Focus(t.Context(), "unconfirmed")
+	require.ErrorIs(t, err, sessions.ErrNoTerminal, "no ref, and no process known yet")
+}
+
+func TestFocusShowsAPaneSessionByItsRefWhenItsTTYCantBeRead(t *testing.T) {
+	t.Parallel()
+
+	ps := &testutil.Runner{Stdout: "??\n"}
+	focus := &fakeFocuser{}
+	svc := sessions.NewService(sessions.Config{Store: inPane(t), Focuser: focus, PS: ps})
+
+	require.NoError(t, svc.Focus(t.Context(), "running"))
+	assert.Equal(t, []string{"pane  0 " + paneTab}, focus.asked)
+
+	err := svc.Focus(t.Context(), "revived")
+	require.ErrorIs(t, err, sessions.ErrNoTerminal, "one the user resumed themselves has no ref to fall back on")
+	assert.Contains(t, uierr.Message(err), "Couldn't find the session's terminal")
 }
 
 func TestFocusWithoutATerminal(t *testing.T) {

@@ -191,6 +191,30 @@ describe('SessionTag', () => {
     )
   })
 
+  it('shows a Pane session’s tab while it runs, and Show in Pane once it ended, as Pane keeps the tab', async () => {
+    const user = userEvent.setup()
+    const sessions = [
+      agentSession({ id: 'live', terminal: 'pane' }),
+      agentSession({ id: 'ended', terminal: 'pane', state: 'ended', endedAt: '2026-06-15T11:00:00Z', canResume: true }),
+    ]
+
+    renderTag(sessions)
+    await user.click(screen.getByRole('button', { name: /Claude session/ }))
+
+    const [live = document.body, ended = document.body] = entries(2)
+
+    expect(within(live).getByRole('button', { name: 'Show in terminal' })).toHaveAttribute(
+      'title',
+      'Bring forward the Pane tab it runs in',
+    )
+
+    const show = within(ended).getByRole('button', { name: 'Show in Pane' })
+    expect(show).toHaveAttribute('title', 'Bring forward the Pane tab it ran in')
+
+    await user.click(show)
+    expect(platform.focusSession).toHaveBeenCalledWith('ended')
+  })
+
   it('says how many tokens each session used, where the agent’s own files say, read again as it changes', async () => {
     const user = userEvent.setup()
     const counts = { input: 18, output: 245, cacheRead: 840_000, cacheWrite: 1500 }

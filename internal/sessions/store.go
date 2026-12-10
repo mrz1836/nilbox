@@ -171,10 +171,18 @@ func (r Record) Session(home string) Session {
 		Title: r.Title, URL: r.URL, Dir: paths.Tilde(r.Dir, home), Worktree: r.Worktree,
 		WorktreeAction: r.WorktreeAction, Permission: r.Permission, Notice: r.Notice, State: r.State, Detail: r.Detail,
 		StateAt: stamp(r.StateAt), LastMessage: r.LastMessage, LaunchedAt: stamp(r.LaunchedAt),
-		EndedAt: stamp(r.EndedAt), CanFocus: r.State.Live() && r.PID > 0 && r.RunID == 0,
+		EndedAt: stamp(r.EndedAt), CanFocus: r.State.Live() && r.PID > 0 && r.RunID == 0 || r.keptTab(),
 		CanResume: !r.State.Live() && r.AgentSessionID != "" && !r.IsRepo(), RunID: r.RunID,
 		GitHubEvent: r.GitHubEvent, GitHubEventCommit: r.GitHubEventCommit, GitHubEventAt: stamp(r.GitHubEventAt),
 	}
+}
+
+// keptTab reports a session whose tab a terminal that hosts launches keeps: its launch
+// recorded where that tab is (TerminalRef, which only such a terminal's launch has, never a
+// background run's), so it can be shown by that while its process can't tell, as just
+// launched, and once it has ended, when the tab still holds its last screen.
+func (r Record) keptTab() bool {
+	return r.TerminalRef != "" && r.RunID == 0
 }
 
 // valid reports whether a record holds what storing it needs.

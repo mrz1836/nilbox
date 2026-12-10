@@ -30,9 +30,11 @@ var (
 var ttyPattern = regexp.MustCompile(`^/dev/[A-Za-z0-9]+(/[0-9]+)?$`)
 
 // Tab is what tells the tab a session or a followed run runs in: its terminal device,
-// which iTerm2 and Terminal.app find the tab by, and the focus link Warp gave the tab's
-// shell, which Warp finds it by: the link a followed run's script recorded, or else the
-// one in its process's environment, which a session's agent inherits from its tab.
+// which iTerm2 and Terminal.app find the tab by, the focus link Warp gave the tab's
+// shell, which Warp finds it by (the link a followed run's script recorded, or else the
+// one in its process's environment, which a session's agent inherits from its tab), and
+// the IDs Pane gave it, which Pane finds it by (those in its process's environment, or
+// else the ref its launch recorded).
 type Tab struct {
 	// TTY is the terminal device it runs on, such as /dev/ttys004.
 	TTY string
@@ -45,6 +47,12 @@ type Tab struct {
 	// (warpFocusLink), and reads the PID's environment otherwise; the other terminals
 	// ignore it.
 	Link string
+
+	// Ref is where a terminal that hosts launches said a session's launch opened, as the
+	// session recorded it (Pane's PaneRef), or "". Pane's Focus takes it when the session's
+	// process can't tell: one just launched, whose PID isn't known yet, or one that ended,
+	// whose tab Pane keeps. The other terminals ignore it.
+	Ref string
 }
 
 // Focuser is a Driver that can also bring forward the tab a session runs in.
@@ -54,7 +62,8 @@ type Focuser interface {
 	// Focus selects the tab that tab tells, brings its window forward, and activates the
 	// terminal. A driver that finds the tab by its tty returns ErrNoSuchTab when no tab
 	// runs on it; Warp's returns ErrNoFocusLink when neither the tab's recorded link nor
-	// its process carries a link to it.
+	// its process carries a link to it; Pane's returns ErrNotInPane when neither its
+	// process nor its ref names a tab of Pane's.
 	Focus(ctx context.Context, tab Tab) error
 }
 

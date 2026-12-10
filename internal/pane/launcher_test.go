@@ -1020,3 +1020,125 @@ func TestACloneAddedBeforeALaterFailureStillSaysSo(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, res.CloneAdded, "the clone was saved before the adopt failed")
 }
+
+// focuses is the command that selects a tab, as paneRig names it.
+const focuses = "panes focus"
+
+// opens returns the calls of open, each without the scrubbed environment env gives it.
+func (r *paneRig) opens() [][]string {
+	var out [][]string
+
+	for _, argv := range r.run.Calls() {
+		if isOpen(argv) {
+			out = append(out, argv[slices.Index(argv, openProgram):])
+		}
+	}
+
+	return out
+}
+
+func TestShowSelectsTheTabThenBringsPaneForward(t *testing.T) {
+	t.Parallel()
+
+	r := newPaneRig(t)
+
+	require.NoError(t, r.launcher().Show(t.Context(), paneA, panelA))
+	assert.Equal(t, []string{asksRunning, focuses, "open"}, r.commands())
+
+	focus := r.call(focuses)
+	assert.Equal(t, paneA, flag(t, focus, "--pane"))
+	assert.Equal(t, panelA, flag(t, focus, "--panel"), "the tab, as the recording selected it")
+	assert.Equal(t, "user", flag(t, focus, "--source"))
+	assert.Equal(t, []string{"--yes", "--json"}, focus[len(focus)-2:])
+
+	assert.Equal(t, [][]string{{
+		openProgram, "--env", "DO_NOT_TRACK=1", "--env", "RUNPANE_TELEMETRY_DISABLED=1", "-a", filepath.Join(r.apps, "Pane.app"),
+	}}, r.opens(), "then Pane is brought forward, by its path")
+}
+
+func TestShowStartsAPaneThatIsQuitInFront(t *testing.T) {
+	t.Parallel()
+
+	r := newPaneRig(t)
+	r.running = false
+
+	require.NoError(t, r.launcher().Show(t.Context(), paneA, panelA))
+
+	commands := r.commands()
+	assert.Equal(t, []string{asksRunning, "open"}, commands[:2], "started, since the user asked to see it")
+	assert.Equal(t, []string{focuses, "open"}, commands[len(commands)-2:], "then the tab is shown")
+	assert.NotContains(t, r.opens()[0], "-g", "in front")
+}
+
+func TestShowOfATabGoneFromPaneDoesNotBringPaneForward(t *testing.T) {
+	t.Parallel()
+
+	for name, answer := range map[string]string{
+		"its pane archived":  "panes-focus-archived",
+		"its pane not there": "error-unknown-pane",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := newPaneRig(t)
+			r.answer(focuses, answer)
+
+			err := r.launcher().Show(t.Context(), paneA, panelA)
+			require.ErrorIs(t, err, ErrTabGone)
+			assert.Equal(t, []string{asksRunning, focuses}, r.commands(), "Pane is not raised, so it shows no dialog")
+		})
+	}
+}
+
+func TestShowRefusesBeforeAskingPaneAnything(t *testing.T) {
+	t.Parallel()
+
+	t.Run("IDs of the wrong shape", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+
+		for _, ids := range [][2]string{{"", panelA}, {paneA, ""}, {"-x", panelA}, {paneA, "a b"}} {
+			require.ErrorIs(t, r.launcher().Show(t.Context(), ids[0], ids[1]), ErrBadID)
+		}
+
+		assert.Empty(t, r.run.Calls())
+	})
+
+	t.Run("not installed", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		l := r.launcher()
+		l.Dirs = []string{t.TempDir()}
+
+		require.ErrorIs(t, l.Show(t.Context(), paneA, panelA), ErrNotInstalled)
+		assert.Empty(t, r.run.Calls())
+	})
+
+	t.Run("too old", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		require.NoError(t, os.RemoveAll(filepath.Join(r.apps, "Pane.app")))
+		install(t, r.apps, plist("2.4.220"))
+
+		require.ErrorIs(t, r.launcher().Show(t.Context(), paneA, panelA), ErrTooOld)
+		assert.Empty(t, r.run.Calls())
+	})
+}
+
+func TestShowPassesAnyOtherRefusalOnAndDoesNotBringPaneForward(t *testing.T) {
+	t.Parallel()
+
+	r := newPaneRig(t)
+	r.answer(focuses, "error-bad-flag")
+
+	err := r.launcher().Show(t.Context(), paneA, panelA)
+
+	var refused RefusedError
+
+	require.ErrorAs(t, err, &refused)
+	require.NotErrorIs(t, err, ErrTabGone)
+	assert.Equal(t, []string{asksRunning, focuses}, r.commands())
+}

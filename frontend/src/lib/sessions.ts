@@ -57,11 +57,17 @@ export function isLive(state: SessionState): boolean {
   return state !== 'ended'
 }
 
-// showable reports a session whose terminal tab Show terminal can bring forward: it has not
-// ended, and its tab can be shown (canFocus), which a session still starting, or an agent's
-// run in the background, can't.
+// showable reports a session whose terminal tab Show terminal can bring forward (canFocus),
+// which a session still starting, or an agent's run in the background, can't: one that has
+// not ended, or a Pane session that has, whose tab Pane keeps.
 export function showable(s: AgentSession | null | undefined): s is AgentSession {
-  return s !== null && s !== undefined && isLive(s.state) && s.canFocus
+  return s !== null && s !== undefined && s.canFocus && (isLive(s.state) || s.terminal === 'pane')
+}
+
+// showWords is the Show button's label for a session: Show in Pane for a Pane session that
+// ended, whose tab Pane keeps, else Show in terminal.
+export function showWords(s: AgentSession): string {
+  return isLive(s.state) || s.terminal !== 'pane' ? 'Show in terminal' : 'Show in Pane'
 }
 
 // needsYou reports a session waiting for the user.
@@ -288,7 +294,7 @@ export function terminalName(s: AgentSession): string {
 }
 
 // tabWords names the tab a session runs in, for a tooltip of Show terminal's: "the iTerm2
-// tab", or "the terminal tab" in a terminal this build doesn't know.
+// tab", "the Pane tab", or "the terminal tab" in a terminal this build doesn't know.
 export function tabWords(s: AgentSession): string {
   const terminal = terminalName(s)
 

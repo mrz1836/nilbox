@@ -15,6 +15,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/launcher"
 	"github.com/mrz1836/nilbox/internal/launcher/terminal"
 	"github.com/mrz1836/nilbox/internal/logging"
+	"github.com/mrz1836/nilbox/internal/procs"
 	"github.com/mrz1836/nilbox/internal/sessions"
 	"github.com/mrz1836/nilbox/internal/shellenv"
 	"github.com/mrz1836/nilbox/internal/uierr"
@@ -132,16 +133,18 @@ type terminalFocuser struct {
 	registry terminal.Registry
 
 	// env reads one environment variable of a running process, as procs.EnvOf does, for the
-	// terminal the session's agent runs in (terminal.TermProgramEnv); nil reads none, and
-	// the session's recorded terminal is the one.
+	// terminal the session's agent runs in (terminal.PanePanelEnv, then
+	// terminal.TermProgramEnv); nil reads none, and the session's recorded terminal is the
+	// one.
 	env func(pid int, name string) (string, bool)
 }
 
 // Focus brings forward the tab that the session whose process is pid runs in on tty, in
 // the terminal its process names (runsIn), or else the one recorded, named by its
-// settings ID. A terminal that cannot is told in words.
-func (f terminalFocuser) Focus(ctx context.Context, recorded, tty string, pid int) error {
-	err := f.registry.Focus(ctx, f.runsIn(terminal.ID(recorded), pid), terminal.Tab{TTY: tty, PID: pid})
+// settings ID; ref is where a terminal that hosts launches said the session's launch
+// opened, for Pane's driver. A terminal that cannot is told in words.
+func (f terminalFocuser) Focus(ctx context.Context, recorded, tty string, pid int, ref string) error {
+	err := f.registry.Focus(ctx, f.runsIn(terminal.ID(recorded), pid), terminal.Tab{TTY: tty, PID: pid, Ref: ref})
 
 	switch {
 	case errors.Is(err, terminal.ErrNoSuchTab):
@@ -149,6 +152,8 @@ func (f terminalFocuser) Focus(ctx context.Context, recorded, tty string, pid in
 	case errors.Is(err, terminal.ErrNoFocusLink):
 		return uierr.New("Couldn't tell which Warp tab runs this session. Warp v0.2026.05.27 or newer can; "+
 			"update Warp, and sessions launched afterwards can be shown.", err)
+	case errors.Is(err, terminal.ErrNotInPane):
+		return uierr.New("Couldn't tell which Pane tab runs this session.", err)
 	case errors.Is(err, terminal.ErrNoFocus), errors.Is(err, terminal.ErrUnknownTerminal),
 		errors.Is(err, terminal.ErrUnsupportedOS):
 		return uierr.New("This terminal can't show a session's tab.", err)
@@ -157,15 +162,22 @@ func (f terminalFocuser) Focus(ctx context.Context, recorded, tty string, pid in
 	}
 }
 
-// runsIn returns the terminal the session whose agent is pid runs in now: the one its
-// process's TERM_PROGRAM names, read at the click and that variable alone, or recorded,
-// the terminal its launch recorded, when the variable can't be read or names none of the
-// terminals, as tmux's own does. A session the user resumed themselves, as with claude
-// --resume, carries the record of the session it resumed, whose terminal may be another
-// one. Nothing read is kept or logged.
+// runsIn returns the terminal the session whose agent is pid runs in now, read at the click
+// from its process: Pane when the process carries a Pane tab's ID (PANE_PANEL_ID), whatever
+// its TERM_PROGRAM says, since a Pane started from another terminal hands that one's on to
+// its tabs; else the one its TERM_PROGRAM names; else recorded, the terminal its launch
+// recorded, when neither can be read or the variable names none of the terminals, as tmux's
+// own does. A session the user resumed themselves, as with claude --resume, carries the
+// record of the session it resumed, whose terminal may be another one. A session with no
+// process to read (pid 0: one shown by the ref its launch recorded) is recorded's, and
+// nothing is read. Only those two variables are read, and nothing read is kept or logged.
 func (f terminalFocuser) runsIn(recorded terminal.ID, pid int) terminal.ID {
-	if f.env == nil {
+	if f.env == nil || !procs.ValidPID(pid) {
 		return recorded
+	}
+
+	if panel, ok := f.env(pid, terminal.PanePanelEnv); ok && panel != "" {
+		return terminal.Pane
 	}
 
 	value, ok := f.env(pid, terminal.TermProgramEnv)

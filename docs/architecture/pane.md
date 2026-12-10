@@ -110,6 +110,11 @@ A cancelled context returns its own error, not a timeout. Two more come from sta
   to. Pane refusing the selection with one of the two recorded answers (`ERR_DAEMON_REQUEST_FAILED` saying
   the pane "is archived and cannot be focused", or `ERR_RUNPANE_PANE_NOT_FOUND`) is `ErrTabGone`, and Pane
   is not raised; any other refusal is returned as it came. Both IDs must pass `ValidID` first.
+- **`Launcher.Show(ctx, paneID, panelID)`** is Show in terminal's: after `ValidID` and `Locate` (not
+  installed, too old), it starts a Pane that isn't running, in front (the user asked to see it), then
+  runs `Client.Show`. The login shell and the config aren't checked: nothing is typed. Core's
+  `paneAccess.ShowTab` words its errors ("That tab is gone from Pane: its pane was archived or the tab
+  was closed.", and the rest ending "then try again").
 
 ## The shell Pane types into
 
