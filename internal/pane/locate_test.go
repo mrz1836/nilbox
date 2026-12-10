@@ -78,12 +78,6 @@ func TestLocateIgnoresAFileNamedPaneApp(t *testing.T) {
 	require.ErrorIs(t, err, ErrNotInstalled)
 }
 
-func TestAppDirs(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, []string{"/Applications", "/home/example/Applications"}, AppDirs("/home/example"))
-}
-
 func TestLocateReadsTheVersionAndHoldsTheMinimum(t *testing.T) {
 	t.Parallel()
 

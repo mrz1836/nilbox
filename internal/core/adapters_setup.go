@@ -12,7 +12,6 @@ import (
 	"github.com/mrz1836/nilbox/internal/inbox"
 	"github.com/mrz1836/nilbox/internal/launcher/terminal"
 	"github.com/mrz1836/nilbox/internal/localrepos"
-	"github.com/mrz1836/nilbox/internal/pane"
 	prefsstore "github.com/mrz1836/nilbox/internal/prefs"
 	"github.com/mrz1836/nilbox/internal/scriptrun"
 	"github.com/mrz1836/nilbox/internal/settings"
@@ -36,7 +35,7 @@ type setupDeps struct {
 // newSetup builds the first-run setup's service over the prefs in pool, which it alone
 // writes the setup.* keys of.
 func newSetup(pool *sql.DB, opts Options, deps setupDeps, logger *slog.Logger) *setup.Service {
-	apps := pane.AppDirs(opts.Home)
+	apps := terminal.AppDirs(opts.Home)
 
 	return setup.NewService(setup.Config{
 		Memory:  prefsstore.New(pool, opts.Clock),

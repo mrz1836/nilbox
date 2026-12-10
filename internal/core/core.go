@@ -49,7 +49,6 @@ import (
 	"github.com/mrz1836/nilbox/internal/manifests"
 	"github.com/mrz1836/nilbox/internal/milestones"
 	"github.com/mrz1836/nilbox/internal/notify"
-	"github.com/mrz1836/nilbox/internal/pane"
 	"github.com/mrz1836/nilbox/internal/paths"
 	"github.com/mrz1836/nilbox/internal/people"
 	prefsstore "github.com/mrz1836/nilbox/internal/prefs"
@@ -674,7 +673,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// A launch in Pane goes through runpane, with the agent sessions' own variables dropped
 	// from its environment as the terminals' are. The terminals, Pane among them, are
 	// looked for in the folders apps are installed in.
-	apps := pane.AppDirs(opts.Home)
+	apps := terminal.AppDirs(opts.Home)
 	panes := newPaneAccess(opts, prefs, os.Environ(), apps, logger)
 	registry := terminal.DefaultRegistry(terminalRunner(opts, search, os.Environ()), panes)
 	follow := followSessions(pool, prefs, opts, sessionsHeard{sink: opts.Events, fixes: fixesWake, followed: followed},

@@ -14,7 +14,7 @@ starts it with `open -a <that path>`, never by its bundle ID.
 ## Finding Pane
 
 - **`Locate(dirs...)`** looks for a `Pane.app` folder (a file of that name is ignored) in each folder in
-  turn (`AppDirs(home)` gives `/Applications`, then `~/Applications`) and reads
+  turn (core passes `terminal.AppDirs(home)`: `/Applications`, then `~/Applications`) and reads
   `CFBundleShortVersionString` from its `Contents/Info.plist` through `paths.ReadHead` (capped at 256 KiB)
   and a small walk of the XML, which reads only the top-level dictionary's key. A binary plist, a missing
   key, or a value that isn't a version fails with `ErrUnreadable`. With none found it fails with

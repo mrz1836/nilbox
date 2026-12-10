@@ -14,6 +14,12 @@ const (
 	paneBundle  = "Pane.app"
 )
 
+// AppDirs returns the folders apps are installed in, where the terminals are looked for, in
+// order: /Applications, then ~/Applications under home.
+func AppDirs(home string) []string {
+	return []string{"/Applications", filepath.Join(home, "Applications")}
+}
+
 // Choice is one terminal launches can open in, as the setup offers it: its ID, its name,
 // and whether it is installed.
 type Choice struct {
@@ -27,7 +33,7 @@ type Choice struct {
 // first one installed is the one to pick; a driver All doesn't list comes after, in ID
 // order. Terminal.app is always installed, since it comes with the system, and iTerm2, Warp, and
 // Pane are when their bundles are in one of dirs, the folders apps are installed in (core
-// passes /Applications and ~/Applications). It reads only whether those bundles are there;
+// passes AppDirs). It reads only whether those bundles are there;
 // a registry with no drivers, as on a system without terminal support, offers none.
 func (r Registry) Installed(dirs ...string) []Choice {
 	ids := r.IDs()

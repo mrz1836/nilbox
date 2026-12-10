@@ -122,7 +122,7 @@ type Launcher struct {
 	// Home is the user's home folder, where Pane keeps its config and its shim.
 	Home string
 
-	// Dirs are the folders Pane.app is looked for in (AppDirs).
+	// Dirs are the folders Pane.app is looked for in, the folders apps are installed in.
 	Dirs []string
 
 	// Log receives what a launch carries on past: a refused restore, a failed page or show.

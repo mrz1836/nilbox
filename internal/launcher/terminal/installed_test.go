@@ -16,6 +16,12 @@ func everyTerminal() Registry {
 	return NewRegistry(&fakeDriver{id: TerminalApp}, &fakeDriver{id: Warp}, &fakeDriver{id: Pane}, &fakeDriver{id: ITerm2})
 }
 
+func TestAppDirs(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []string{"/Applications", "/home/example/Applications"}, AppDirs("/home/example"))
+}
+
 func TestInstalledFindsITerm2InEitherFolder(t *testing.T) {
 	t.Parallel()
 

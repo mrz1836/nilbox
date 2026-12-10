@@ -33,12 +33,6 @@ type App struct {
 	Version semver.Version
 }
 
-// AppDirs returns the folders Pane.app is looked for in, in order: /Applications, then
-// ~/Applications.
-func AppDirs(home string) []string {
-	return []string{"/Applications", filepath.Join(home, "Applications")}
-}
-
 // Locate finds Pane.app, a folder, in the first of dirs that has one, and reads its version.
 // It returns ErrNotInstalled when none does. A Pane older than MinVersion comes back with a
 // TooOldError and the App filled in. A Pane.app whose Info.plist can't be read, is binary, or
