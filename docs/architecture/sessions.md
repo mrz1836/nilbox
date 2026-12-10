@@ -63,22 +63,29 @@ sessions that ran at its time, launched by then and not ended before, give or ta
 s), keeping a later event over an earlier one, and emits `event.SessionsUpdated` once when any
 changed.
 
-The bound `Focus` (Show in terminal) brings a running session's tab forward, for a session with a
-PID and no background run (`Session.CanFocus`). It reads the tty of the session's process first
-(`TTY`, `ps -o tty=`), which proves the session runs in a terminal, then hands its `Focuser`
-(core's `terminalFocuser` over the terminal registry) the terminal the session's record names,
-that tty, and the PID: `Focus(ctx, terminal, tty, pid)`. The record's terminal is only the
-likeliest: a session the user resumed themselves (below) carries the record of the one it
-resumed, and they may have resumed it in another terminal. So `terminalFocuser` reads, at the
-click, one variable of the PID's environment, `TERM_PROGRAM` (`terminal.TermProgramEnv`, through
-its `env`, `procs.EnvOf` as core wires it), and focuses in the terminal its value names
-(`terminal.FromTermProgram`: `iTerm.app`, `WarpTerminal`, `Apple_Terminal`, matched exactly),
-falling back to the record's when the variable can't be read or names anything else, as tmux's
-own; it keeps and logs nothing of what it read. iTerm2 and Terminal.app find the tab by its tty,
-Warp by the focus link in the PID's environment, `WARP_FOCUS_URL`, the one other variable read
-(see [internal/launcher](launcher.md)), and core words each failure for the window, Warp's
-`ErrNoFocusLink` naming the version that can, so a session launched in Warp and resumed in iTerm2
-is iTerm2's to find, never told to update Warp.
+The bound `Focus` (Show in terminal) brings a session's tab forward, for a session with a PID
+that runs, or one whose tab a terminal that hosts launches keeps (`keptTab`: a `TerminalRef`,
+which only Pane's launches record, and no background run), and never a background run's
+(`Session.CanFocus` is `(Live && PID > 0 || keptTab) && RunID == 0`). For a running session
+whose process is known it reads the tty of that process first (`TTY`, `ps -o tty=`), which
+proves the session runs in a terminal, then hands its `Focuser` (core's `terminalFocuser` over
+the terminal registry) the terminal the session's record names, that tty, the PID, and its ref:
+`Focus(ctx, terminal, tty, pid, ref)`. A kept tab is shown by its ref alone (no tty, PID 0, no
+check of either) when the process can't tell: just launched, before the PID is known, when its
+tty can't be read, and once it has ended, since Pane keeps the tab with the agent's last screen.
+The record's terminal is only the likeliest: a session the user resumed themselves (below)
+carries the record of the one it resumed, and they may have resumed it in another terminal. So
+`terminalFocuser` reads, at the click, the PID's environment (through its `env`, `procs.EnvOf` as
+core wires it): `PANE_PANEL_ID` (`terminal.PanePanelEnv`) set means Pane, whatever else, since a
+Pane started from another terminal hands that one's `TERM_PROGRAM` on; else `TERM_PROGRAM`
+(`terminal.TermProgramEnv`) names the terminal (`terminal.FromTermProgram`: `iTerm.app`,
+`WarpTerminal`, `Apple_Terminal`, matched exactly); else the record's, as for a variable that
+can't be read or names anything else, as tmux's own. With no PID it reads nothing, and it keeps
+and logs nothing of what it read. iTerm2 and Terminal.app find the tab by its tty, Warp by the
+focus link in the PID's environment, `WARP_FOCUS_URL`, and Pane by the pane and tab IDs there or
+else the ref (see [internal/launcher](launcher.md)); core words each failure for the window,
+Warp's `ErrNoFocusLink` naming the version that can, so a session launched in Warp and resumed in
+iTerm2 is iTerm2's to find, never told to update Warp.
 
 `List` names, on each session, the session that has not ended and carries its conversation on
 (`Session.CarriedBy`, the newest such, by `AgentSessionID`; `shown`): one resumed from it, from the
@@ -92,15 +99,16 @@ The `Watcher` follows a session the user resumed themselves (`claude --resume <i
 under a new ID, with no prompt, no PID, no `TerminalRef`, and `RunID` 0, since the user resumed it in a terminal
 even when the ended one was a background run's, so the Watcher follows it from then on and
 `CanFocus` holds once its PID is known. Its `Terminal` is the ended one's, which Show in terminal
-checks against `TERM_PROGRAM` as above.
+checks against its process's `PANE_PANEL_ID` and `TERM_PROGRAM` as above.
 
 A record also carries a `TerminalRef` (`agent_sessions.terminal_ref`, migration `0132`): where the
 launch's tab is in a terminal that hosts launches (Pane), `"<pane ID>/<tab ID>"`, written once by the
 launch (`StartedSession.TerminalRef`); `""` for any other terminal, for a tab the host never confirmed,
 for a revived session (it may run in another terminal, so `reviveOne` is no longer a plain copy), and
-for every session recorded before. This package stores it and reads none of it: core builds and parses
-its form (`terminal.PaneRef`, `ParsePaneRef`), and the launcher reads it back through its `TabRefs`. The
-bound `Session` does not carry it. `Ledger.NewestTerminalRef(dir, terminal)` (the `NewestTerminalRef`
+for every session recorded before. This package reads only whether it is set (`keptTab`, above) and
+hands it to its `Focuser`: core builds and parses its form (`terminal.PaneRef`, `ParsePaneRef`), and
+the launcher and Open in terminal read it back through `TabRefs`. The bound `Session` does not carry
+it. `Ledger.NewestTerminalRef(dir, terminal)` (the `NewestTerminalRef`
 query) returns the newest non-empty ref recorded for a session launched in that terminal in that folder,
 which a launch passes the host as `Known` to find the folder's pane again.
 

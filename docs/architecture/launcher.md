@@ -48,7 +48,8 @@ newest known ref, the page) and answers a `terminal.Opened` (its `Ref`, a notice
 unconfirmed), through a `PaneLauncher` core adapts over `internal/pane` (`DefaultRegistry` takes it; nil
 fails with `ErrNoPaneLauncher`). Its `Open` is `ErrHostNeedsLaunch`; its `Unset()` names
 `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`; `PaneCommand(script)` is `cd ~ && '<script>'`, so the
-tab's shell leaves the worktree before the script runs. A ref is `<pane ID>/<tab ID>` (`PaneRef`,
+tab's shell leaves the worktree before the script runs; and `PaneShellCommand(dir)`, `cd -- '<dir>'`, is
+the shell tab Open in terminal opens there (core's, below), no launch script and no guard. A ref is `<pane ID>/<tab ID>` (`PaneRef`,
 `ParsePaneRef`, each ID with a `pane://` link's shape, else no ref). A host's script carries
 `Script.RunOnce`: right after `set -eu` the script makes `<base>.ran` beside itself in one atomic step
 (`set -C`), and a later run, or a first run past `Deadline` (the write time plus `RunOnceDeadline`,
@@ -89,13 +90,21 @@ again, atomically, in `claimFolder`, whatever was confirmed.
 
 Show in terminal is `Registry.Focus(ctx, id, terminal.Tab)`, for a driver that is also a
 `terminal.Focuser` (`Focus(ctx, Tab)`; any other is `ErrNoFocus`). A `Tab` carries the tty, the
-PID (a session's agent, or the shell of a followed run's script), and the Warp focus link a
-followed run's script recorded (`Tab{TTY, PID, Link}`). For a session, which `id` is core's
-choice (`terminalFocuser`, see [internal/sessions](sessions.md)): the terminal the agent's
-`TERM_PROGRAM` names, read with `procs.EnvOf` at the click and mapped by `termprogram.go`'s pure
-`FromTermProgram` (`iTerm.app` iTerm2, `WarpTerminal` Warp, `Apple_Terminal` Terminal.app,
-nothing else), or the session's recorded terminal when it names none, so a session resumed in
-another terminal than its launch's is found where it runs. iTerm2's and Terminal.app's `Focus` take
+PID (a session's agent, or the shell of a followed run's script), the Warp focus link a
+followed run's script recorded, and the ref a host's launch recorded (`Tab{TTY, PID, Link, Ref}`).
+For a session, which `id` is core's choice (`terminalFocuser`, see [internal/sessions](sessions.md)):
+Pane when the agent's process carries `PANE_PANEL_ID` (`PanePanelEnv`), else the terminal its
+`TERM_PROGRAM` names, each read with `procs.EnvOf` at the click and `TERM_PROGRAM` mapped by
+`termprogram.go`'s pure `FromTermProgram` (`iTerm.app` iTerm2, `WarpTerminal` Warp,
+`Apple_Terminal` Terminal.app, nothing else), or the session's recorded terminal when neither
+names one (and always for a session shown by its ref alone, with no PID), so a session resumed in
+another terminal than its launch's is found where it runs. Pane's `Focus` (`pane.go`, pure but for
+its `env`) takes the pane and tab IDs the PID inherited from its tab (`PANE_SESSION_ID`,
+`PANE_PANEL_ID`) when both read and each has a `pane://` link ID's shape, else `Tab.Ref`
+(`ParsePaneRef`), and hands them to `PaneLauncher.ShowTab` (core's, over `pane.Launcher.Show`:
+Pane started when quit, the tab selected, Pane raised; a tab gone from Pane is worded and Pane
+isn't raised); no usable ID is `ErrNotInPane`, Pane asked nothing, and nothing read is kept or
+repeated in the error. iTerm2's and Terminal.app's `Focus` take
 the tty (`validateTTY`) and run an AppleScript that walks their windows' tabs for it,
 `ErrNoSuchTab` when none runs on it; they ignore the link. Warp has no tty lookup: its `Focus`
 (`warpTabLink`) takes the recorded `Link` when it is exactly `^warp://session/[0-9a-f]{32}$`
@@ -134,8 +143,10 @@ the terminal `id` the run recorded, or the runs terminal now when `id` is empty 
 before runs recorded their terminal). Core's `terminalRuns.FocusRun` words its errors for the
 window ([internal/scriptrun](scriptrun.md)).
 
-Open in terminal is `CommandOpener.OpenFolder(ctx, dir) (opened bool, err error)`. Whichever
-terminal is chosen, it checks the folder first (`terminal.CheckFolder`: absolute, no control
+Open in terminal is `CommandOpener.OpenFolder(ctx, dir) (opened bool, err error)`, in the runs
+terminal (with Pane the launch terminal, core first offers the folder to Pane as a shell tab and
+calls this only when Pane can't take it; see [internal/core](core.md)). Whichever terminal is
+chosen, it checks the folder first (`terminal.CheckFolder`: absolute, no control
 character, and a directory now, or `ErrInvalidFolder`, which a folder gone since its page listed
 it turns into "<folder> isn't there anymore.", with `~` for home), then reads the chosen terminal
 and, when its driver is a `terminal.FolderOpener`, opens the folder through it and reports true.

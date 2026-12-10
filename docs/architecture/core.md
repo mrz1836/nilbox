@@ -22,8 +22,9 @@ Every `internal/*` package is plain Go, built and tested on Linux without CGO.
 
 `paneAccess` (`adapters_pane.go`) is the registry's Pane host's launcher (`terminal.PaneLauncher`): it
 reaches Pane through a `pane.Launcher` (its narrow `paneLauncher`), built by `newPane` over the
-app's environment less the agent sessions' variables, the folders apps are installed in, and
-`Options.Runner` when one is injected, which then runs every program of Pane's. `newPane` builds that one
+app's environment less the agent sessions' variables, the folders apps are installed in
+(`Options.AppDirs`, which a test names, else `terminal.AppDirs`), and `Options.Runner` when one is
+injected, which then runs every program of Pane's. `newPane` builds that one
 `pane.Launcher`, with its `Starting` lock, for both it and Settings → Pane's bound `pane.Service`
 (`Core.Pane`), so a turn-off never writes Pane's config while a launch starts Pane
 ([internal/pane](pane.md)). It reads `Add clones to
@@ -38,6 +39,20 @@ notices (the clone added; a tab Pane didn't confirm), and words every Pane error
 answers Autopilot's terminal readiness for Pane (`problem`, which words `pane.Launcher.Check`: too old,
 an unreadable `Info.plist` or config, a login shell outside the list, Pane's `AGENTS.md` switch).
 
+Its `ShowTab` is Show in terminal's way to Pane (`pane.Launcher.Show`), worded by `paneShowWords`
+("That tab is gone from Pane: its pane was archived or the tab was closed.", and the rest ending "then
+try again"). Its `OpenShell` is Open in terminal's, while Pane is the launch terminal: the folder is the
+worktree or clone that holds the one asked for (`paneFolder`: the nearest folder up with a `.git`,
+whose clone, read through `localrepos.CommonDir`, the repository locations hold), opened as a launch
+opens (`pane.Launcher.Open` under the folder's lock and one `PaneBudget`, the same refusals, Pane
+started, the clone added under Add clones to Pane, the pane listed, else the folder's newest launch's
+ref restored, else adopted) with no agent, the tab "Shell" typing `terminal.PaneShellCommand(dir)`,
+brought forward. A pane it adopts is named as a launch names it (`paneFolders.paneName`): from the
+app's record of the worktree (`worklog`), `<repo> #<n>`, the clone `<repo>`, and its folders' names
+with no record. Anything that refuses it returns false with the reason, a tab Pane didn't confirm true
+with words. `paneFolders` (the repository locations' reader, `worklog`, the sessions ledger's refs) is
+set once the sessions are followed.
+
 The terminal reaches the services through two adapters over the launcher's one registry.
 `terminalRuns` (`adapters_runs.go`) writes a followed run's script into the launch folder and
 opens it through `launcher.CommandOpener`, whose launcher holds the folders apps are installed in
@@ -45,16 +60,20 @@ opens it through `launcher.CommandOpener`, whose launcher holds the folders apps
 say whether the runs terminal is installed (the runs terminal, not the launch terminal, when the
 latter hosts launches), and its `OpenFolder`, which every page's Open in
 terminal goes through (the runs', Hooks', and Release's directly, the Worktrees view's and Deps'
-through `worktreeTerminal`), tries `CommandOpener.OpenFolder` first, so a terminal that opens a
+through `worktreeTerminal`), first offers the folder to its `host` (`shellHost`, `paneAccess.OpenShell`),
+which takes it while Pane is the launch terminal and can; one it can't take goes to the runs terminal
+silently, its reason logged. There it tries `CommandOpener.OpenFolder` first, so a terminal that opens a
 folder itself (Warp) gets no script, and writes and opens the script that changes into the
 folder and starts the login shell only when it can't. Its `OpenRun` reports the terminal a run
 opened in, which the run records, and its `FocusRun`, the runs' `TabFocuser`, brings a run's tab
 forward through `CommandOpener.Focus` in that terminal and words what it says: no such tab, no
 Warp focus link, and a terminal that can't show a tab. `terminalFocuser` (`adapters_sessions.go`)
-builds the `terminal.Tab` for the sessions' `Focuser`, focuses in the terminal the agent's
-`TERM_PROGRAM` names (read with its `env`, `procs.EnvOf`, at the click), the session's recorded
-one when it names none, and words its errors: no such tab, no Warp focus link (naming Warp
-v0.2026.05.27), and a terminal that can't show a tab. See [internal/launcher](launcher.md).
+builds the `terminal.Tab` for the sessions' `Focuser`, with the session's ref, focuses in Pane when
+the agent's process carries `PANE_PANEL_ID`, else in the terminal its `TERM_PROGRAM` names (each read
+with its `env`, `procs.EnvOf`, at the click, and nothing read with no PID), the session's recorded
+one when neither names one, and words its errors: no such tab, no Warp focus link (naming Warp
+v0.2026.05.27), no Pane tab known ("Couldn't tell which Pane tab runs this session."), and a terminal
+that can't show a tab. See [internal/launcher](launcher.md).
 
 `Options.Samples` (`samples.go`) has the app run on sample data, offline, as a build from
 source's inspector sets it for a sandbox made with sample sizes ([internal/devtools](devtools.md#sample-mode)),

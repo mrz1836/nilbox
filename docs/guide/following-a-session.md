@@ -76,14 +76,15 @@ has its actions:
 **Show in terminal**, on the card (**Show terminal** while the session waits on you), in the
 panel, and in the [menu bar](#the-menu-bar-and-banners), brings forward the tab the session runs
 in, with its window. It first reads the session's terminal device (`ps -o tty=`), which shows
-the session still runs in a terminal. Then it reads which terminal that is from one environment
-variable of the session's agent process, `TERM_PROGRAM`, which each terminal sets in every shell
-it starts and the agent inherits from its tab: `iTerm.app` for iTerm2, `WarpTerminal` for Warp,
-and `Apple_Terminal` for Terminal.app. So a session you resumed yourself in another terminal than
+the session still runs in a terminal. Then it reads which terminal that is from the session's
+agent process, which inherits its tab's environment: `PANE_PANEL_ID`, which Pane sets in each of
+its tabs, means Pane, whatever else the process says; otherwise `TERM_PROGRAM`, which each other
+terminal sets in every shell it starts: `iTerm.app` for iTerm2, `WarpTerminal` for Warp, and
+`Apple_Terminal` for Terminal.app. So a session you resumed yourself in another terminal than
 the one it was launched in (`claude --resume <id>`, which the app [follows](#how-it-is-read) as
-a new session) is shown where it runs now. When the variable can't be read, or names any other
-program (tmux sets its own), the terminal the session was launched in is used. Each terminal
-then finds the tab its own way:
+a new session) is shown where it runs now. When neither can be read, or `TERM_PROGRAM` names any
+other program (tmux sets its own), the terminal the session was launched in is used. Each
+terminal then finds the tab its own way:
 
 - **iTerm2 and Terminal.app** find the tab by that device, through AppleScript. iTerm2 uses the
   Automation permission you gave at the first launch; Terminal.app asks for it the first time.
@@ -91,9 +92,17 @@ then finds the tab its own way:
   from the session's agent process: the link (`warp://session/` and 32 hex digits) Warp exports
   in every shell it starts, which the agent inherits from its tab. It opens the link in Warp,
   which brings the tab's window forward and selects its pane. No permission is asked.
+- **Pane** finds the tab by the IDs Pane set in the agent's process (`PANE_SESSION_ID`, the
+  pane's, and `PANE_PANEL_ID`, the tab's), or else by the IDs Pane gave the launch, which the app
+  recorded. So a session launched in Pane can be shown before its agent's process is known, and
+  after it ended, since Pane keeps its tab, with the agent's last screen and a shell below it:
+  the button then reads **Show in Pane**. Pane selects the tab, started first if it was quit,
+  and comes forward. A tab Pane no longer has, its pane archived or the tab closed, says *That
+  tab is gone from Pane: its pane was archived or the tab was closed.*, and Pane is left where
+  it was.
 
-Those two variables, `TERM_PROGRAM` and `WARP_FOCUS_URL`, are all the app reads of the agent's
-environment, and only when you click; it keeps and logs none of it.
+Those variables, `PANE_PANEL_ID`, `PANE_SESSION_ID`, `TERM_PROGRAM`, and `WARP_FOCUS_URL`, are all
+the app reads of the agent's environment, and only when you click; it keeps and logs none of it.
 
 Warp exports the link from v0.2026.05.27 on, so a session launched in an older Warp can't be
 shown, and Show in terminal says so: *Couldn't tell which Warp tab runs this session. Warp

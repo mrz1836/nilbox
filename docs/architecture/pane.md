@@ -114,7 +114,9 @@ A cancelled context returns its own error, not a timeout. Two more come from sta
   installed, too old), it starts a Pane that isn't running, in front (the user asked to see it), then
   runs `Client.Show`. The login shell and the config aren't checked: nothing is typed. Core's
   `paneAccess.ShowTab` words its errors ("That tab is gone from Pane: its pane was archived or the tab
-  was closed.", and the rest ending "then try again").
+  was closed.", and the rest ending "then try again"). What `panes focus` answers for a tab closed in a
+  pane that is still there was never recorded, so it isn't read as gone and comes back as Pane's own
+  refusal ("Pane wouldn't show the tab: …"); P8's walkthrough records it.
 
 ## The shell Pane types into
 
@@ -224,7 +226,8 @@ for, a folder still opening another launch); and adds the notices: "Added {repo}
 was saved, and the one for a tab Pane didn't confirm. Open in terminal, with Pane the launch terminal, is an
 `Open` too (`paneAccess.OpenShell`): a `Launch` with no agent, the tab "Shell", `Focus`, and the command
 `terminal.PaneShellCommand(dir)` (`cd -- '<dir>'`), on the worktree or clone that holds the folder, under the
-same lock; whatever refuses it sends the folder to the runs terminal.
+same lock, and a pane it adopts named as a launch names it; whatever refuses it sends the folder to the
+runs terminal.
 
 ## Tests
 
