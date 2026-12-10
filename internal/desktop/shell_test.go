@@ -47,6 +47,7 @@ func TestWindowEventsGoOnToThePage(t *testing.T) {
 		event.NotificationsUpdated{},
 		event.BudgetUpdated{},
 		event.SessionsUpdated{},
+		event.EndedTogetherRequested{},
 		event.ReviewProgress{},
 		event.IssueProgress{},
 		event.ToolsUpdated{},

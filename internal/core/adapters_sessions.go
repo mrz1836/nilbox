@@ -110,8 +110,8 @@ func (l sessionLedger) Running(ctx context.Context, dir string) ([]launcher.Runn
 }
 
 // ShellSessions are the agent sessions as the desktop shell's menu bar reads them: the
-// sessions waiting for the user, and the terminal a click on one brings forward. It
-// implements desktop.Sessions.
+// sessions waiting for the user, those that ended together, and the terminal a click on one
+// brings forward. It implements desktop.Sessions.
 type ShellSessions struct {
 	ledger  *sessions.Ledger
 	service *sessions.Service
@@ -120,6 +120,12 @@ type ShellSessions struct {
 // Waiting returns the running sessions waiting for the user, oldest first.
 func (s ShellSessions) Waiting(ctx context.Context) ([]sessions.Session, error) {
 	return s.ledger.Waiting(ctx)
+}
+
+// EndedTogether returns the sessions that ended together, as the window's line reads them,
+// so a burst the user dismissed there leaves the menu too.
+func (s ShellSessions) EndedTogether(ctx context.Context) ([]sessions.Session, error) {
+	return s.service.EndedTogether(ctx)
 }
 
 // Focus brings forward the terminal tab a running session is in.

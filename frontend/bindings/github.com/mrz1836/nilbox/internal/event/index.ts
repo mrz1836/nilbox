@@ -16,6 +16,7 @@ export type {
     BudgetUpdated,
     DescribeItProposals,
     DescribeItUpdated,
+    EndedTogetherRequested,
     FixesUpdated,
     GHThreadsBulk,
     GHThreadsUpdated,

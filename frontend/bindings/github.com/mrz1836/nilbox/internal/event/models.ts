@@ -68,6 +68,14 @@ export interface DescribeItUpdated {
 }
 
 /**
+ * EndedTogetherRequested asks the window to open the dialog that resumes the agent sessions
+ * that ended together, for a click on the menu bar's line of them. Nothing is resumed until
+ * the user clicks in the dialog.
+ */
+export interface EndedTogetherRequested {
+}
+
+/**
  * FixesUpdated says a fix pass started, or what the app knows of one changed: the list its
  * agent last showed, whether the fixes are pushed, or what the pull request's author was
  * told. The window reads the passes again.

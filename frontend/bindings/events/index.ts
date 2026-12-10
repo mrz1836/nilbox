@@ -129,6 +129,11 @@ export const SecurityUpdated = "security:updated";
 export const ServicestatusUpdated = "servicestatus:updated";
 
 /**
+ * Name of the custom event "sessions:endedTogether".
+ */
+export const SessionsEndedTogether = "sessions:endedTogether";
+
+/**
  * Name of the custom event "sessions:updated".
  */
 export const SessionsUpdated = "sessions:updated";

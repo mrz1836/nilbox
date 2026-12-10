@@ -36,6 +36,7 @@ declare module "@wailsio/runtime" {
             "security:progress": event$0.SecurityProgress;
             "security:updated": event$0.SecurityUpdated;
             "servicestatus:updated": event$0.ServiceStatusUpdated;
+            "sessions:endedTogether": event$0.EndedTogetherRequested;
             "sessions:updated": event$0.SessionsUpdated;
             "tools:updated": event$0.ToolsUpdated;
             "updates:restart": event$0.UpdateRestartRequested;

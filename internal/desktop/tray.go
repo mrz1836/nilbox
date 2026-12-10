@@ -98,42 +98,47 @@ func (s *Shell) readAsked(ctx context.Context) {
 }
 
 // redrawChanged draws the menu bar as drawTray does, but only when the rows of the
-// sessions waiting for the user, of Autopilot's group, of the Security group, or of the
-// update differ from the ones it was last drawn with, or it has not been drawn.
+// sessions waiting for the user, the line of those that ended together, or the rows of
+// Autopilot's group, of the Security group, or of the update differ from the ones it was
+// last drawn with, or it has not been drawn.
 func (s *Shell) redrawChanged(ctx context.Context) {
 	if !s.showsTray() {
 		return
 	}
 
 	now := s.clock.Now()
-	waiting, updates := s.waiting(ctx), s.updateRows(ctx, now)
+	waiting, ended, updates := s.waiting(ctx), menubar.EndedTogetherLine(s.endedTogether(ctx), now), s.updateRows(ctx, now)
 
-	if s.drawn && slices.Equal(menubar.WaitingEntries(waiting), s.drawnWaiting) && sameUpdates(updates, s.drawnUpdates) &&
+	if s.drawn && slices.Equal(menubar.WaitingEntries(waiting), s.drawnWaiting) &&
+		menubar.SameEndedTogether(ended, s.drawnEnded) && sameUpdates(updates, s.drawnUpdates) &&
 		menubar.SameAutopilot(menubar.AutopilotGroup(s.autopilotMenu, now), s.drawnAutopilot) &&
 		menubar.SameSecurity(menubar.SecurityGroup(s.securityMenu), s.drawnSecurity) {
 		return
 	}
 
-	s.drawTrayWith(ctx, now, waiting, updates)
+	s.drawTrayWith(ctx, now, waiting, ended, updates)
 }
 
 // drawTray draws the icon's count and menu from the stored inbox, the sessions waiting
-// for the user, and the update, while the icon shows, and sets the timer for the soonest
-// snooze to end, which changes the count with nothing stored, or the update's status line
-// to end.
+// for the user and those that ended together, and the update, while the icon shows, and
+// sets the timer for the soonest snooze to end, which changes the count with nothing
+// stored, the update's status line to end, or the line of the sessions that ended together
+// to change.
 func (s *Shell) drawTray(ctx context.Context) {
 	if !s.showsTray() {
 		return
 	}
 
 	now := s.clock.Now()
-	s.drawTrayWith(ctx, now, s.waiting(ctx), s.updateRows(ctx, now))
+	s.drawTrayWith(ctx, now, s.waiting(ctx), menubar.EndedTogetherLine(s.endedTogether(ctx), now), s.updateRows(ctx, now))
 }
 
-// drawTrayWith draws the icon's count and menu at now from the stored inbox, waiting, and
-// updates, and keeps waiting's rows and updates, for the next change to compare with. A
-// menu it could not draw is drawn in full on that change.
-func (s *Shell) drawTrayWith(ctx context.Context, now time.Time, waiting []sessions.Session, updates menubar.Updates) {
+// drawTrayWith draws the icon's count and menu at now from the stored inbox, waiting,
+// ended, and updates, and keeps waiting's rows, ended, and updates, for the next change to
+// compare with. A menu it could not draw is drawn in full on that change.
+func (s *Shell) drawTrayWith(
+	ctx context.Context, now time.Time, waiting []sessions.Session, ended menubar.EndedTogether, updates menubar.Updates,
+) {
 	snap, err := s.inbox.Snapshot(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -146,13 +151,14 @@ func (s *Shell) drawTrayWith(ctx context.Context, now time.Time, waiting []sessi
 	}
 
 	sum := menubar.Summarize(snap, waiting, s.autopilotMenu, now)
+	sum.EndedTogether = ended
 	sum.Updates = updates
 	sum.Security = menubar.SecurityGroup(s.securityMenu)
 
 	s.tray.Draw(sum)
-	s.drawn, s.drawnWaiting, s.drawnUpdates = true, menubar.WaitingEntries(waiting), updates
+	s.drawn, s.drawnWaiting, s.drawnEnded, s.drawnUpdates = true, menubar.WaitingEntries(waiting), ended, updates
 	s.drawnAutopilot, s.drawnSecurity = sum.Autopilot, sum.Security
-	s.wakeAt(soonest(soonest(sum.NextChange, updates.Until), sum.Autopilot.NextChange), now)
+	s.wakeAt(soonest(soonest(soonest(sum.NextChange, updates.Until), sum.Autopilot.NextChange), ended.Until), now)
 }
 
 // waiting returns the sessions waiting for the user, or none when they cannot be read,
@@ -166,6 +172,25 @@ func (s *Shell) waiting(ctx context.Context) []sessions.Session {
 	if err != nil {
 		if ctx.Err() == nil {
 			s.logger.WarnContext(ctx, "could not read the sessions for the menu bar", "error", err)
+		}
+
+		return nil
+	}
+
+	return got
+}
+
+// endedTogether returns the sessions that ended together, or none when they cannot be
+// read, which is logged: the rest of the menu still shows.
+func (s *Shell) endedTogether(ctx context.Context) []sessions.Session {
+	if s.sessions == nil {
+		return nil
+	}
+
+	got, err := s.sessions.EndedTogether(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.logger.WarnContext(ctx, "could not read the sessions that ended together for the menu bar", "error", err)
 		}
 
 		return nil

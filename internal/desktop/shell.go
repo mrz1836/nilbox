@@ -108,6 +108,10 @@ type Sessions interface {
 	// first.
 	Waiting(ctx context.Context) ([]sessions.Session, error)
 
+	// EndedTogether returns the sessions that ended together, the last to end first, or
+	// none.
+	EndedTogether(ctx context.Context) ([]sessions.Session, error)
+
 	// Focus brings forward the terminal tab a running session is in.
 	Focus(ctx context.Context, id string) error
 }
@@ -154,8 +158,8 @@ type Config struct {
 	Inbox    Inbox
 	Settings Settings
 
-	// Sessions are the agent sessions the menu bar lists first. Optional: without it, the
-	// menu lists the inbox alone.
+	// Sessions are the agent sessions the menu bar lists first, and the line for those that
+	// ended together. Optional: without it, the menu lists the inbox alone.
 	Sessions Sessions
 
 	// Updates is the app's update, which the menu bar offers above Refresh Now in a build
@@ -293,12 +297,13 @@ type Shell struct {
 	redraw chan struct{}
 	full   atomic.Bool
 
-	// drawn reports that the menu was drawn, and drawnWaiting and drawnUpdates are the rows
-	// of the sessions waiting for the user and of the update it was drawn with, so a
-	// sessions or update change that leaves them as they were redraws nothing. Only the
-	// redraw loop touches them.
+	// drawn reports that the menu was drawn, and drawnWaiting, drawnEnded, and drawnUpdates
+	// are the rows of the sessions waiting for the user, the line of those that ended
+	// together, and the update's rows it was drawn with, so a sessions or update change that
+	// leaves them as they were redraws nothing. Only the redraw loop touches them.
 	drawn          bool
 	drawnWaiting   []menubar.Waiting
+	drawnEnded     menubar.EndedTogether
 	drawnUpdates   menubar.Updates
 	drawnAutopilot menubar.Autopilot
 	drawnSecurity  menubar.Security
@@ -552,6 +557,18 @@ func (s *Shell) FocusSession(id string, itemID int64, url string) {
 
 		s.reveal(event.RevealItem{ItemID: itemID, URL: url})
 	})
+}
+
+// ResumeEndedTogether does what a click on the menu bar's line of the sessions that ended
+// together asks: it brings the window forward and asks the page to open the dialog that
+// resumes them. Nothing is resumed from the menu: only the dialog's own click does that.
+func (s *Shell) ResumeEndedTogether() {
+	if s.stopping.Load() {
+		return
+	}
+
+	s.window.Show()
+	s.frontend.Emit(event.EndedTogetherRequested{})
 }
 
 // Quit quits the app the normal way, which asks first while runs go in the app

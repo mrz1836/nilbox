@@ -476,6 +476,7 @@ func registerEvents() {
 	application.RegisterEvent[event.NotificationsUpdated](event.NameNotificationsUpdated)
 	application.RegisterEvent[event.BudgetUpdated](event.NameBudgetUpdated)
 	application.RegisterEvent[event.SessionsUpdated](event.NameSessionsUpdated)
+	application.RegisterEvent[event.EndedTogetherRequested](event.NameEndedTogetherRequested)
 	application.RegisterEvent[event.ReviewProgress](event.NameReviewProgress)
 	application.RegisterEvent[event.IssueProgress](event.NameIssueProgress)
 	application.RegisterEvent[event.ToolsUpdated](event.NameToolsUpdated)
