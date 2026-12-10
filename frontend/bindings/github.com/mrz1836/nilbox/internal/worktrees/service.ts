@@ -21,7 +21,8 @@ import * as $models from "./models.js";
  * The worktree is assessed again first, GitHub included. It releases the lock of an agent
  * session that has ended, removes the worktree as Remove does (without --force, unless its
  * only changes are files missing from its folder), and deletes the branches named, of
- * those it offers, as Remove does.
+ * those it offers, as Remove does. Once it has let go of act, it tells Removed of the
+ * worktree it took.
  */
 export function CleanUp(repoPath: string, path: string, branches: string[] | null): $CancellablePromise<$models.RemoveResult> {
     return $Call.ByID(3658666180, repoPath, path, branches);
@@ -31,7 +32,7 @@ export function CleanUp(repoPath: string, path: string, branches: string[] | nul
  * CleanUpFinished cleans up the finished worktrees picked, one at a time, each with the
  * branches picked for it, and reports each outcome. Each is checked against a fresh
  * listing, GitHub included, and again just before it is removed: one no longer finished
- * is left, with why.
+ * is left, with why. Once it has let go of act, it tells Removed of each it took.
  */
 export function CleanUpFinished(picks: $models.Pick[] | null): $CancellablePromise<$models.RemoveResult[] | null> {
     return $Call.ByID(3921883602, picks);
@@ -81,7 +82,8 @@ export function Details(repoPath: string, path: string): $CancellablePromise<$mo
  * discarding them, with a single --force, and the branches named as Remove does. Locked
  * worktrees, and ones a running process works in, are refused even here, so a running
  * session's worktree is never pulled out from under it; so is every worktree when the
- * running processes cannot be listed, since nothing else would stop it then.
+ * running processes cannot be listed, since nothing else would stop it then. Once it has
+ * let go of act, it tells Removed of the worktree it took.
  */
 export function ForceRemove(repoPath: string, path: string, branches: string[] | null): $CancellablePromise<$models.RemoveResult> {
     return $Call.ByID(4169835063, repoPath, path, branches);
@@ -161,7 +163,7 @@ export function RecentCleanups(): $CancellablePromise<$models.Cleanup[] | null> 
  * uncommitted changes, which comes back as a RefusedError. One whose only changes are
  * files missing from its folder loses nothing, so it is removed all the same
  * (removeLossless). The result names the branches deleted, and says why any other one
- * named was kept.
+ * named was kept. Once it has let go of act, it tells Removed of the worktree it took.
  */
 export function Remove(repoPath: string, path: string, branches: string[] | null): $CancellablePromise<$models.RemoveResult> {
     return $Call.ByID(3855744896, repoPath, path, branches);
@@ -171,7 +173,8 @@ export function Remove(repoPath: string, path: string, branches: string[] | null
  * RemoveAllClean removes the clean, unlocked, linked worktrees picked, one at a time, each
  * with the branches picked for it as Remove does, and reports each outcome. Each is
  * checked against a fresh listing first: one that is no longer clean and removable is
- * left, with why, and git refuses any worktree that changed in the meantime.
+ * left, with why, and git refuses any worktree that changed in the meantime. Once it has
+ * let go of act, it tells Removed of each it took.
  */
 export function RemoveAllClean(picks: $models.Pick[] | null): $CancellablePromise<$models.RemoveResult[] | null> {
     return $Call.ByID(532446488, picks);
