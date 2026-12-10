@@ -133,7 +133,9 @@ func (g *securityGitHub) sent() ([]string, []scanRequest) {
 
 // securityClient starts a fake GitHub that answers with respond, given what was sent: the
 // query of a GraphQL request, "" for a REST one. It returns a client pointed at it, the
-// fake, and the client's budget readings.
+// fake, and the client's budget readings. A request the client gave up on before the fake
+// read all of it, as a read the caller cancels gives up on the queries still going, goes
+// unanswered: its connection is gone, and the server has canceled its context.
 func securityClient(
 	t *testing.T, respond func(w http.ResponseWriter, r *http.Request, query string),
 ) (*github.Client, *securityGitHub, *spends) {
@@ -143,6 +145,10 @@ func securityClient(
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, err := io.ReadAll(r.Body)
+		if err != nil && r.Context().Err() != nil {
+			return
+		}
+
 		assert.NoError(t, err)
 
 		query := ""
