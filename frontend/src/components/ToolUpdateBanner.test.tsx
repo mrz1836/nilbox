@@ -309,6 +309,25 @@ describe('ToolUpdateBanner', () => {
     expect(onDetails).toHaveBeenCalledOnce()
   })
 
+  it('shows the command after a reason that doesn’t name it', () => {
+    renderNotice({
+      ...updateTool({ blocked: 'Homebrew manages this copy.', brewCommand: 'brew upgrade mage-x' }),
+    })
+
+    expect(notice()).toHaveTextContent('mage-x 1.30.0 is available. Homebrew manages this copy. brew upgrade mage-x')
+    expect(within(notice()).getByText('brew upgrade mage-x')).toHaveClass('font-mono')
+  })
+
+  it('says why a linked copy can’t update, with no command to run', () => {
+    renderNotice({
+      ...updateTool({ blocked: `~/.local/bin/magex is a link, so ${brand.name} won’t replace it.`, brewCommand: '' }),
+    })
+
+    expect(notice()).toHaveTextContent('is a link, so')
+    expect(within(notice()).queryByRole('button', { name: 'Update' })).not.toBeInTheDocument()
+    expect(notice().querySelector('code')).toBeNull()
+  })
+
   it('holds Update while the tool is still being looked for', () => {
     renderNotice({ ...updateTool(), checking: true })
 
