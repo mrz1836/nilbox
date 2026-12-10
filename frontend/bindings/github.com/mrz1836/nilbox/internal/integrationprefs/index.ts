@@ -13,5 +13,6 @@ export {
 
 export type {
     Config,
-    ScriptSources
+    ScriptSources,
+    UpdateHidden
 } from "./models.js";

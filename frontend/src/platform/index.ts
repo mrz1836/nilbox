@@ -249,6 +249,7 @@ export type ToolState = integrations.State
 export type InstallPlan = NonNullLists<integrations.InstallPlan>
 export type InstallProgress = NonNullLists<integrations.InstallProgress>
 export type InstallResult = NonNullLists<integrations.InstallResult>
+export type ToolUpdateHidden = NonNullLists<integrationprefs.UpdateHidden>
 export type RunsIn = integrationprefs.RunsIn
 export type ScriptRun = NonNullLists<scriptrun.Run>
 export type ScriptRunKind = scriptrun.Kind
@@ -1318,6 +1319,7 @@ export const {
   SetOfferAfterMerge: setOfferAfterMerge,
   SetScriptSources: setScriptSources,
   SetIntegrationsAnnounced: setIntegrationsAnnounced,
+  HideToolUpdate: hideToolUpdate,
   SetScriptsLastPage: setScriptsLastPage,
   SetScriptsLastRepo: setScriptsLastRepo,
   SetScriptsSectionOpen: setScriptsSectionOpen,

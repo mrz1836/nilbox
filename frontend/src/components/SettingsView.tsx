@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
 import type { Result } from '../lib/call'
 import type { GitHubThreadsState } from '../lib/useGitHubThreads'
@@ -113,6 +113,9 @@ export interface SettingsViewProps {
   // security is the Security tab as the window shares it, whose sweep the Security section
   // shows, or null (the default) until the window has it.
   security?: SecurityState | null | undefined
+  // onSection hears the section showing, as the page opens and each time it turns to
+  // another, so the window can leave out what that section already says.
+  onSection?: ((section: SettingsSection) => void) | undefined
 }
 
 // Asked is a setting a section's link turned to, by its section and its row's label, which
@@ -157,6 +160,7 @@ export function SettingsView({
   onManageReplies,
   autopilotEngine = null,
   security = null,
+  onSection,
 }: SettingsViewProps) {
   const headingId = useId()
   const [chosen, setChosen] = useState<SectionId>(initialSection)
@@ -200,6 +204,12 @@ export function SettingsView({
   }
 
   const current = sectionInfo[section]
+
+  // The window hears the section showing before it paints, again whenever the page shows
+  // after it was put away, as its effects run again.
+  useLayoutEffect(() => {
+    onSection?.(section)
+  }, [onSection, section])
 
   // The first matching setting scrolls into view as the search or the section changes.
   useEffect(() => {

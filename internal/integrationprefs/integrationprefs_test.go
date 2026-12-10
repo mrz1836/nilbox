@@ -3,6 +3,7 @@ package integrationprefs_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -22,7 +23,10 @@ func TestDecodeDefaultsToAutomatic(t *testing.T) {
 			integrationprefs.GoPreCommit: integrationprefs.SwitchAuto,
 			integrationprefs.Scripts:     integrationprefs.SwitchAuto,
 		},
-		Paths:           map[integrationprefs.ID]string{integrationprefs.MageX: "", integrationprefs.GoPreCommit: ""},
+		Paths: map[integrationprefs.ID]string{integrationprefs.MageX: "", integrationprefs.GoPreCommit: ""},
+		UpdateHidden: map[integrationprefs.ID]integrationprefs.UpdateHidden{
+			integrationprefs.MageX: {}, integrationprefs.GoPreCommit: {},
+		},
 		RunsIn:          integrationprefs.RunsInApp,
 		OfferAfterMerge: true,
 		ScriptSources:   integrationprefs.ScriptSources{MagexTargets: true, RepoFiles: true},
@@ -138,7 +142,8 @@ func TestIDs(t *testing.T) {
 	assert.False(t, integrationprefs.Scripts.Tool(), "the scripts have no copy to choose")
 	assert.Equal(t, []string{
 		"integrations.mage-x.enabled", "integrations.go-pre-commit.enabled", "integrations.scripts.enabled",
-		"integrations.mage-x.path", "integrations.go-pre-commit.path", "integrations.runsIn",
+		"integrations.mage-x.path", "integrations.go-pre-commit.path",
+		"integrations.mage-x.updateHidden", "integrations.go-pre-commit.updateHidden", "integrations.runsIn",
 		"integrations.offerAfterMerge", "scripts.magexTargets", "scripts.repoFiles", "integrations.announced",
 		"scripts.lastPage", "scripts.lastRepo", "scripts.sections", "scripts.showRuns", "scripts.releaseSort",
 		"scripts.depsSort",
@@ -320,4 +325,52 @@ func TestShowRunsStartsOff(t *testing.T) {
 	assert.False(t, integrationprefs.Decode(nil).ShowRuns, "a run shows beside the scripts only when asked")
 	assert.True(t, integrationprefs.Decode(map[string]string{integrationprefs.KeyShowRuns: "true"}).ShowRuns)
 	assert.False(t, integrationprefs.Decode(map[string]string{integrationprefs.KeyShowRuns: "yes"}).ShowRuns)
+}
+
+func TestAHiddenUpdateNoticeRoundTrips(t *testing.T) {
+	t.Parallel()
+
+	until := time.Date(2026, 6, 16, 12, 0, 0, 0, time.FixedZone("CEST", 2*60*60))
+
+	stored, err := integrationprefs.EncodeUpdateHidden(integrationprefs.UpdateHidden{Version: "1.33.0", Until: until})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"version":"1.33.0","until":"2026-06-16T10:00:00Z"}`, stored, "stored in UTC")
+
+	got := integrationprefs.Decode(map[string]string{integrationprefs.KeyUpdateHidden(integrationprefs.MageX): stored})
+	assert.Equal(t, "1.33.0", got.UpdateHidden[integrationprefs.MageX].Version)
+	assert.True(t, until.Equal(got.UpdateHidden[integrationprefs.MageX].Until), "the same moment comes back")
+	assert.Zero(t, got.UpdateHidden[integrationprefs.GoPreCommit], "the other tool hides nothing")
+
+	for _, version := range []string{"v1.33.0", "1.33.0-rc.1"} {
+		_, err = integrationprefs.EncodeUpdateHidden(integrationprefs.UpdateHidden{Version: version, Until: until})
+		require.NoError(t, err, "%q is a version", version)
+	}
+}
+
+func TestAHiddenUpdateNoticeNeedsAVersion(t *testing.T) {
+	t.Parallel()
+
+	for _, version := range []string{"", "latest", "1.33", "1.33.0 ", "1.33.0\n"} {
+		_, err := integrationprefs.EncodeUpdateHidden(integrationprefs.UpdateHidden{Version: version, Until: time.Now()})
+		require.ErrorIs(t, err, integrationprefs.ErrInvalidVersion, "%q", version)
+	}
+}
+
+func TestAnUnreadableHiddenUpdateNoticeHidesNothing(t *testing.T) {
+	t.Parallel()
+
+	for _, stored := range []string{
+		"", "yes", "[]", `{"version":1}`, `{"version":"soon","until":"2026-06-16T10:00:00Z"}`,
+		`{"version":"1.33.0","until":"tomorrow"}`,
+	} {
+		assert.Zero(t, integrationprefs.DecodeUpdateHidden(stored), "%q", stored)
+	}
+
+	got := integrationprefs.Decode(map[string]string{
+		integrationprefs.KeyUpdateHidden(integrationprefs.GoPreCommit): "{",
+		integrationprefs.KeyUpdateHidden(integrationprefs.Scripts):     `{"version":"1.0.0"}`,
+	})
+	assert.Len(t, got.UpdateHidden, len(integrationprefs.Tools()), "every tool has an entry, and nothing else")
+	assert.Zero(t, got.UpdateHidden[integrationprefs.GoPreCommit])
+	assert.NotContains(t, got.UpdateHidden, integrationprefs.Scripts, "the scripts are no tool")
 }

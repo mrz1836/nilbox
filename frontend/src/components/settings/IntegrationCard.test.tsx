@@ -16,15 +16,18 @@ import type {
 } from '../../platform'
 import { deferred } from '../../test/async'
 import {
+  appToolCopy,
   goPreCommitTool,
   installPlan,
   installResult,
   integrationsConfig,
   integrationTool,
   integrationTools,
+  latest130,
   scriptRun,
   settings,
   toolCopy,
+  updateTool,
 } from '../../test/fixtures'
 import { platform } from '../../test/platform'
 import { IntegrationCard } from './IntegrationCard'
@@ -44,13 +47,6 @@ function noCopy(): ToolCopy {
 
 // idle is the progress of a tool no install runs for.
 const idle: InstallProgress = { step: '', done: 0, total: 0 }
-
-// latest130 is mage-x's latest release once 1.30.0 is out.
-const latest130 = {
-  version: '1.30.0',
-  url: 'https://github.com/acme-org/mage-x/releases/tag/v1.30.0',
-  checkedAt: '2026-06-15T09:00:00Z',
-}
 
 // missingTool is mage-x with no copy, and 1.30.0 to install, with plan changed as given
 // and an install as far as progress says.
@@ -72,42 +68,16 @@ function missingTool(plan: Partial<InstallPlan> = {}, progress: InstallProgress 
   })
 }
 
-// appCopy is a copy of magex the app installed in ~/.local/bin, on the shell's PATH.
-function appCopy(overrides: Partial<ToolCopy> = {}): ToolCopy {
-  return toolCopy({
-    source: 'app',
-    installedAt: '2026-06-15T11:40:00Z',
-    archive: 'mage-x_1.29.5_darwin_arm64.tar.gz',
-    ...overrides,
-  })
-}
-
 // appTool is mage-x as the app installed it: found, and as new as its latest release.
 function appTool(overrides: Partial<IntegrationTool> = {}): IntegrationTool {
-  return integrationTool({ copy: appCopy(), install: installPlan({ foreign: false }), ...overrides })
-}
-
-// updateTool is mage-x as the app installed it, with 1.30.0 out, and plan changed as
-// given.
-function updateTool(plan: Partial<InstallPlan> = {}): IntegrationTool {
-  return appTool({
-    state: 'update',
-    latest: latest130,
-    install: installPlan({
-      action: 'update',
-      version: '1.30.0',
-      archive: 'mage-x_1.30.0_darwin_arm64.tar.gz',
-      foreign: false,
-      ...plan,
-    }),
-  })
+  return integrationTool({ copy: appToolCopy(), install: installPlan({ foreign: false }), ...overrides })
 }
 
 // wontRunTool is mage-x as the app installed it, there but not running.
 function wontRunTool(): IntegrationTool {
   return appTool({
     state: 'wontRun',
-    copy: appCopy({ runs: false, version: { raw: '', commit: '', built: '' }, error: 'killed' }),
+    copy: appToolCopy({ runs: false, version: { raw: '', commit: '', built: '' }, error: 'killed' }),
     install: installPlan({ replaces: '', foreign: false }),
   })
 }
@@ -820,7 +790,7 @@ describe('IntegrationCard PATH note', () => {
     ['/opt/tools/bin/magex', '/opt/tools/bin', 'export PATH="/opt/tools/bin:$PATH"'],
     ['~/my "$tools"/magex', '~/my "$tools"', 'export PATH="$HOME/my \\"\\$tools\\":$PATH"'],
   ])('says how to put %s on the PATH, with the line to copy', async (displayPath, folder, line) => {
-    const { card } = renderCard(appTool({ copy: appCopy({ displayPath, onPath: false }) }))
+    const { card } = renderCard(appTool({ copy: appToolCopy({ displayPath, onPath: false }) }))
 
     expect(card.getByText(/^Your terminal won’t find/)).toHaveTextContent(
       `Your terminal won’t find magex yet. Add ${folder} to your PATH: put this line in ~/.zprofile.`,

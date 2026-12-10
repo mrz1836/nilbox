@@ -5,6 +5,7 @@ import { attempt, start, type Result } from '../../lib/call'
 import { pickFileToOpen } from '../../lib/dialogs'
 import { exportLine } from '../../lib/shell'
 import { formatDateTime } from '../../lib/time'
+import { installProgressText } from '../../lib/tools'
 import {
   installIntegration,
   openExternal,
@@ -13,7 +14,6 @@ import {
   setIntegrationPath,
   trashToolCopy,
   updateIntegration,
-  type InstallProgress,
   type InstallResult,
   type IntegrationID,
   type IntegrationSwitch,
@@ -90,29 +90,6 @@ function buttonLabel(kind: InstallKind, tool: IntegrationTool): string {
       return version === '' ? `Update ${tool.name}` : `Update to ${version}`
     case 'reinstall':
       return 'Reinstall'
-  }
-}
-
-// megabytes is a number of bytes in megabytes, to one decimal, as Finder counts them.
-function megabytes(bytes: number): string {
-  return (bytes / 1_000_000).toFixed(1)
-}
-
-// progressText is how far a running install has got: the download, in megabytes once its
-// size is known, then the checksum, a trial run, and putting it in place; or the tool's
-// own updater, running.
-function progressText({ step, done, total }: InstallProgress, binary: string): string {
-  switch (step) {
-    case 'downloading':
-      return total > 0 ? `Downloading… ${megabytes(done)} of ${megabytes(total)} MB` : 'Downloading…'
-    case 'verifying':
-      return 'Checking the checksum…'
-    case 'trying':
-      return 'Trying it…'
-    case 'updating':
-      return `${binary} is updating itself…`
-    default:
-      return 'Installing…'
   }
 }
 
@@ -585,7 +562,7 @@ export function IntegrationCard({ tool, checking, onSaved, reload, onTools, term
             {installing ? (
               <p className="flex items-start gap-1.5 text-text">
                 <Spinner className="mt-px size-3.5" />
-                <span className="min-w-0 break-words">{progressText(tool.progress, tool.binary)}</span>
+                <span className="min-w-0 break-words">{installProgressText(tool.progress, tool.binary)}</span>
                 {showable !== null && (
                   <button
                     type="button"

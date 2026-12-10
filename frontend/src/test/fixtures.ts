@@ -178,6 +178,7 @@ import type {
   Settings,
   SweepReport,
   ToolCopy,
+  ToolUpdateHidden,
   UserScript,
   Worktree,
   WorktreeBranch,
@@ -1479,9 +1480,12 @@ export function settings(overrides: Partial<Settings> = {}): Settings {
   }
 }
 
+// notHidden is a tool's update notice the user never hid, as Go writes its zero value.
+const notHidden: ToolUpdateHidden = { version: '', until: '0001-01-01T00:00:00Z' }
+
 // integrationsConfig is how a fresh database sets the integrations up: every switch
-// automatic, no copy of a tool chosen, runs in the app, a merge offering a release, and
-// Repo scripts listing every source.
+// automatic, no copy of a tool chosen, runs in the app, a merge offering a release, Repo
+// scripts listing every source, and no tool's update notice hidden.
 export function integrationsConfig(overrides: Partial<IntegrationsConfig> = {}): IntegrationsConfig {
   return {
     switches: { 'mage-x': 'auto', 'go-pre-commit': 'auto', scripts: 'auto' },
@@ -1496,6 +1500,7 @@ export function integrationsConfig(overrides: Partial<IntegrationsConfig> = {}):
     showRuns: false,
     releaseSort: 'newest',
     depsSort: 'oldest',
+    updateHidden: { 'mage-x': notHidden, 'go-pre-commit': notHidden },
     ...overrides,
   }
 }
@@ -1609,6 +1614,40 @@ export function integrationTool(overrides: Partial<IntegrationTool> = {}): Integ
     checkedAt: '2026-06-15T11:50:00Z',
     ...overrides,
   }
+}
+
+// latest130 is mage-x's latest release once 1.30.0 is out.
+export const latest130 = {
+  version: '1.30.0',
+  url: 'https://github.com/acme-org/mage-x/releases/tag/v1.30.0',
+  checkedAt: '2026-06-15T09:00:00Z',
+}
+
+// appToolCopy is a copy of magex the app installed in ~/.local/bin, on the shell's PATH.
+export function appToolCopy(overrides: Partial<ToolCopy> = {}): ToolCopy {
+  return toolCopy({
+    source: 'app',
+    installedAt: '2026-06-15T11:40:00Z',
+    archive: 'mage-x_1.29.5_darwin_arm64.tar.gz',
+    ...overrides,
+  })
+}
+
+// updateTool is mage-x as the app installed it, with 1.30.0 out, and plan changed as
+// given.
+export function updateTool(plan: Partial<InstallPlan> = {}): IntegrationTool {
+  return integrationTool({
+    state: 'update',
+    copy: appToolCopy(),
+    latest: latest130,
+    install: installPlan({
+      action: 'update',
+      version: '1.30.0',
+      archive: 'mage-x_1.30.0_darwin_arm64.tar.gz',
+      foreign: false,
+      ...plan,
+    }),
+  })
 }
 
 // goPreCommitTool is go-pre-commit, switched automatically, found from Homebrew, and as

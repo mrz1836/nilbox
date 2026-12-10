@@ -3,6 +3,7 @@ package settings
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -324,4 +325,80 @@ func TestTheDepsSortIsKept(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, integrationprefs.DepsSortOldest, got.Integrations.DepsSort, "the default is chosen like any other")
 	assert.Zero(t, events.Count(), "only the window reads it")
+}
+
+func TestHideToolUpdate(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	events := &testutil.Events{}
+	svc := serviceOver(t, testutil.DB(t), t.TempDir(), WithClock(testutil.NewClock(at)), WithEvents(events))
+
+	fresh, err := svc.Get(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, map[integrationprefs.ID]integrationprefs.UpdateHidden{
+		integrationprefs.MageX: {}, integrationprefs.GoPreCommit: {},
+	}, fresh.Integrations.UpdateHidden, "nothing hidden yet, and every tool listed")
+
+	got, err := svc.HideToolUpdate(t.Context(), integrationprefs.MageX, "1.33.0")
+	require.NoError(t, err)
+
+	hidden := got.Integrations.UpdateHidden[integrationprefs.MageX]
+	assert.Equal(t, "1.33.0", hidden.Version)
+	assert.True(t, at.Add(24*time.Hour).Equal(hidden.Until), "hidden for a day from the clock's now, not %s", hidden.Until)
+	assert.Zero(t, got.Integrations.UpdateHidden[integrationprefs.GoPreCommit], "the other tool's notice still shows")
+
+	stored, ok, err := svc.prefs.Get(t.Context(), integrationprefs.KeyUpdateHidden(integrationprefs.MageX))
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.JSONEq(t, `{"version":"1.33.0","until":"2026-06-16T12:00:00Z"}`, stored)
+
+	reread, err := svc.Get(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, got.Integrations.UpdateHidden, reread.Integrations.UpdateHidden, "it is kept")
+	assert.Zero(t, events.Count(), "the window reads it back from the settings returned")
+}
+
+func TestHideToolUpdateRefusesWhatIsNoToolsRelease(t *testing.T) {
+	t.Parallel()
+
+	svc := serviceOver(t, testutil.DB(t), t.TempDir())
+
+	_, err := svc.HideToolUpdate(t.Context(), integrationprefs.Scripts, "1.33.0")
+	require.ErrorIs(t, err, integrationprefs.ErrNotATool)
+
+	_, err = svc.HideToolUpdate(t.Context(), "go-broadcast", "1.33.0")
+	require.ErrorIs(t, err, integrationprefs.ErrUnknownIntegration)
+
+	for _, version := range []string{"", "latest"} {
+		_, err = svc.HideToolUpdate(t.Context(), integrationprefs.GoPreCommit, version)
+		require.ErrorIs(t, err, integrationprefs.ErrInvalidVersion, "%q", version)
+	}
+
+	for _, key := range []string{
+		integrationprefs.KeyUpdateHidden(integrationprefs.Scripts),
+		integrationprefs.KeyUpdateHidden(integrationprefs.GoPreCommit),
+	} {
+		_, ok, getErr := svc.prefs.Get(t.Context(), key)
+		require.NoError(t, getErr)
+		assert.False(t, ok, "a refused hide stored nothing under %s", key)
+	}
+}
+
+func TestHideToolUpdateStoresNothingWhenTheWriteFails(t *testing.T) {
+	t.Parallel()
+
+	db := testutil.DB(t)
+	svc := serviceOver(t, db, t.TempDir())
+
+	_, err := db.ExecContext(t.Context(), `CREATE TRIGGER refuse_hidden BEFORE INSERT ON prefs
+		WHEN NEW.key = 'integrations.mage-x.updateHidden' BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+	require.NoError(t, err)
+
+	_, err = svc.HideToolUpdate(t.Context(), integrationprefs.MageX, "1.33.0")
+	require.Error(t, err)
+
+	reread, err := svc.Get(t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, reread.Integrations.UpdateHidden[integrationprefs.MageX], "nothing was stored")
 }
