@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 
 import { entryHeading, entryTitle, entryWhere } from '../../lib/notifications'
+import { rowSurfaceClass, rowToneBarClass, rowToneClasses, type RowTone } from '../../lib/rowTone'
 import { formatAgo, formatFull } from '../../lib/time'
 import type { AppNotification, NotificationKind } from '../../platform'
 import {
@@ -52,17 +53,18 @@ export const kindIcons: Readonly<Partial<Record<NotificationKind, (props: { clas
   security_fixed: ShieldCheckIcon,
 }
 
-// kindTones color the icon of a kind that tells of something gone wrong, as the Runs page
-// marks a failed run, or of one that waits for the user; every other kind's icon is muted.
-export const kindTones: Readonly<Partial<Record<NotificationKind, string>>> = {
-  release_failed: 'text-danger',
-  run_failed: 'text-danger',
-  budget_draining: 'text-warning',
-  autopilot_needs_you: 'text-warning',
-  autopilot_problem: 'text-danger',
-  security_secret: 'text-danger',
-  security_critical: 'text-danger',
-  security_high: 'text-warning',
+// kindTones are the tones of the kinds that tell of something gone wrong (danger), as the
+// Runs page marks a failed run, or of one that wants a look (warning): their rows stand out
+// (rowToneClasses). Every other kind's row is plain, its icon muted.
+export const kindTones: Readonly<Partial<Record<NotificationKind, RowTone>>> = {
+  release_failed: 'danger',
+  run_failed: 'danger',
+  budget_draining: 'warning',
+  autopilot_needs_you: 'warning',
+  autopilot_problem: 'danger',
+  security_secret: 'danger',
+  security_critical: 'danger',
+  security_high: 'warning',
 }
 
 // rowActionClass is a row's action button, which takes the time's place while the pointer
@@ -93,20 +95,21 @@ export interface EntryRowProps {
 // title.
 export function EntryRow({ entry, onOpen, onDone, onUnread, compact = false }: EntryRowProps) {
   const Icon = kindIcons[entry.kind] ?? BellIcon
-  const tone = kindTones[entry.kind] ?? 'text-muted'
+  const tone = kindTones[entry.kind] ?? null
   const where = entryWhere(entry)
   const unread = !entry.read
   const weight = compact ? 'font-medium' : unread ? 'font-semibold' : 'font-normal'
 
   return (
-    <li className="group relative">
+    <li data-tone={tone ?? undefined} className="group relative">
+      {tone !== null && <span aria-hidden="true" className={rowToneBarClass(tone)} />}
       <button
         type="button"
         onClick={onOpen}
         title={entryTitle(entry)}
-        className={`flex w-full items-start gap-3 py-2.5 text-left transition-colors hover:bg-raised focus-visible:bg-raised focus-visible:outline-none ${compact ? 'px-4' : 'rounded-md px-3'}`}
+        className={`flex w-full items-start gap-3 py-2.5 text-left transition-colors focus-visible:outline-none ${rowSurfaceClass(tone)} ${compact ? 'px-4' : 'rounded-md px-3'}`}
       >
-        <span className={`relative mt-0.5 shrink-0 ${tone}`}>
+        <span className={`relative mt-0.5 shrink-0 ${tone === null ? 'text-muted' : rowToneClasses[tone].icon}`}>
           <Icon className="size-4" />
           {unread && (
             <span

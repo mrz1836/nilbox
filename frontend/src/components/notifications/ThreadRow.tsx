@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 
 import { formatCount } from '../../lib/format'
-import { groupWhere, reasonsText, stateWords, type ThreadGroup } from '../../lib/githubThreads'
+import { failedRun, groupWhere, reasonsText, stateWords, threadTone, type ThreadGroup } from '../../lib/githubThreads'
+import { rowSurfaceClass, rowToneBarClass, rowToneClasses } from '../../lib/rowTone'
 import { formatAgo, formatFull } from '../../lib/time'
 import {
   BellIcon,
@@ -13,6 +14,7 @@ import {
   PullRequestIcon,
   ShieldAlertIcon,
   TagIcon,
+  XIcon,
 } from '../icons'
 import { RelativeTime } from '../RelativeTime'
 import { Spinner } from '../Spinner'
@@ -29,12 +31,17 @@ const subjectIcons: Readonly<Record<string, IconComponent>> = {
   RepositoryDependabotAlertsThread: ShieldAlertIcon,
 }
 
-// GroupIcon is a line's icon: its item's kind, or what it is about.
+// GroupIcon is a line's icon: its item's kind, or what it is about, a workflow run that
+// failed its ✕, as the Runs page marks one.
 function GroupIcon({ group }: { group: ThreadGroup }) {
   const className = 'size-4'
 
   if (group.item !== null) {
     return group.item.kind === 'pr' ? <PullRequestIcon className={className} /> : <IssueIcon className={className} />
+  }
+
+  if (failedRun(group)) {
+    return <XIcon className={className} />
   }
 
   const Subject =
@@ -69,7 +76,8 @@ export interface ThreadRowProps {
 }
 
 // ThreadRow is one line of a list of GitHub notifications: why GitHub notified the user,
-// when, the title, and where. A click opens it on GitHub, as GitHub's own inbox does, which
+// when, the title, and where. A workflow run that failed stands out in red, and a security
+// alert in amber (threadTone). A click opens it on GitHub, as GitHub's own inbox does, which
 // marks it read; its actions, which take the time's place while the pointer or the focus
 // is on the line, mark it done, and on the page also mark it read or show its item in the
 // inbox. A line on its way dims, and the action it waits on turns while it goes.
@@ -89,20 +97,23 @@ export function ThreadRow({
   const unread = group.unread > 0
   const state = compact ? '' : stateWords(group.state)
   const weight = compact ? 'font-medium' : unread ? 'font-semibold' : 'font-normal'
+  const tone = threadTone(group)
 
   return (
     <li
       aria-busy={busy || undefined}
+      data-tone={tone ?? undefined}
       className={`group relative transition-opacity duration-200 ${busy ? 'opacity-60' : ''}`}
     >
+      {tone !== null && <span aria-hidden="true" className={rowToneBarClass(tone)} />}
       <button
         type="button"
         disabled={busy}
         onClick={onOpen}
         title={group.repo === '' ? 'Open on GitHub' : `Open on GitHub · ${group.repo}`}
-        className={`flex w-full items-start gap-3 py-2.5 text-left transition-colors hover:bg-raised focus-visible:bg-raised focus-visible:outline-none disabled:cursor-default ${compact ? 'px-4' : 'rounded-md px-3'}`}
+        className={`flex w-full items-start gap-3 py-2.5 text-left transition-colors focus-visible:outline-none disabled:cursor-default ${rowSurfaceClass(tone)} ${compact ? 'px-4' : 'rounded-md px-3'}`}
       >
-        <span className="relative mt-0.5 shrink-0 text-muted">
+        <span className={`relative mt-0.5 shrink-0 ${tone === null ? 'text-muted' : rowToneClasses[tone].icon}`}>
           <GroupIcon group={group} />
           {!compact && unread && (
             <span
