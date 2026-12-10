@@ -89,10 +89,21 @@ in its place, once its `CanFocus`. A session read alone (`Running`, `Waiting`) c
 
 The `Watcher` follows a session the user resumed themselves (`claude --resume <id>`, within
 `ReviveWindow` of its end) as a new record resumed from the ended one (`reviveOne`): a copy of it
-under a new ID, with no prompt, no PID, and `RunID` 0, since the user resumed it in a terminal
+under a new ID, with no prompt, no PID, no `TerminalRef`, and `RunID` 0, since the user resumed it in a terminal
 even when the ended one was a background run's, so the Watcher follows it from then on and
 `CanFocus` holds once its PID is known. Its `Terminal` is the ended one's, which Show in terminal
-checks against `TERM_PROGRAM` as above. `Ledger.ResumedBy` (the `GetResumedBy` query) names the
+checks against `TERM_PROGRAM` as above.
+
+A record also carries a `TerminalRef` (`agent_sessions.terminal_ref`, migration `0132`): where the
+launch's tab is in a terminal that hosts launches (Pane), `"<pane ID>/<tab ID>"`, written once by the
+launch (`StartedSession.TerminalRef`) and read only by that terminal's driver; `""` for any other
+terminal, for a tab the host never confirmed, for a revived session (it may run in another terminal, so
+`reviveOne` is no longer a plain copy), and for every session recorded before. The bound `Session` does
+not carry it. `Ledger.NewestTerminalRef(dir, terminal)` (the `NewestTerminalRef` query) returns the
+newest non-empty ref recorded for a session launched in that terminal in that folder, which a launch
+passes the host as `Known` to find the folder's pane again.
+
+`Ledger.ResumedBy` (the `GetResumedBy` query) names the
 newest session that resumed one, by the app's Resume or the Watcher's revival alike, so a [fix
 pass](fixes.md) is followed through it.
 

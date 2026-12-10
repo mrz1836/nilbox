@@ -434,6 +434,10 @@ func (w *Watcher) reviveOne(ctx context.Context, now time.Time, ended Record, o 
 	r.ID, r.ResumedFrom, r.Prompt, r.PromptHead, r.PID, r.RunID = w.newID(), ended.ID, "", "", 0, 0
 	r.State, r.Detail, r.LastMessage, r.LaunchedAt = StateStarting, "", "", now
 
+	// It may run in another terminal than the one the launch opened a tab in, and a tab ref
+	// is that launch's alone: the revived session has none.
+	r.TerminalRef = ""
+
 	// A launch that resumed the session from the app may have recorded it since the
 	// running sessions were read; then that record follows it, not a second one.
 	inserted, err := w.store.InsertUnlessLive(ctx, r)
