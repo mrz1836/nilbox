@@ -1,7 +1,7 @@
 import type { MouseEvent, ReactNode } from 'react'
 
 import { agentName as agentLabel } from '../../lib/launch'
-import { sinceWhen, stateLabel, stateText } from '../../lib/sessions'
+import { showable, sinceWhen, stateLabel, stateText } from '../../lib/sessions'
 import { formatAge } from '../../lib/time'
 import type { AgentInfo, AgentSession } from '../../platform'
 import { useWatch } from '../autopilot/AutopilotChip'
@@ -184,12 +184,12 @@ export function AgentSlot({
       <button
         type="button"
         aria-label="Show in terminal"
-        disabled={busy || !session.canFocus}
+        disabled={busy || !showable(session)}
         onClick={() => {
           onShowTerminal(session.id)
         }}
         title={
-          session.canFocus
+          showable(session)
             ? `${name} ${label}: show its terminal tab. To start another session, use the launch options.`
             : `${name} is starting; its terminal tab can be shown once it has started.`
         }
@@ -222,7 +222,7 @@ export function AgentSlot({
       )
     case 'idle':
       return split(
-        session.canFocus ? (
+        showable(session) ? (
           <button
             type="button"
             disabled={busy}

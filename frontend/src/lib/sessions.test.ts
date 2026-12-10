@@ -62,12 +62,12 @@ describe('sessions', () => {
     expect(sessionsOf(byItem, item({ number: 9 }))).toBeUndefined()
   })
 
-  it('shows the terminal of a session still running whose tab can be shown, alone', () => {
+  it('shows the tab of a session the backend says can be shown, and of no other', () => {
     expect(showable(agentSession({ state: 'working' }))).toBe(true)
     expect(showable(agentSession({ state: 'needs_input' }))).toBe(true)
     expect(showable(agentSession({ state: 'starting', canFocus: false }))).toBe(false)
     expect(showable(agentSession({ state: 'working', canFocus: false, runId: 4 }))).toBe(false)
-    expect(showable(agentSession({ state: 'ended', endedAt: '2026-06-15T11:58:00Z' }))).toBe(false)
+    expect(showable(agentSession({ state: 'ended', endedAt: '2026-06-15T11:58:00Z', canFocus: false }))).toBe(false)
     expect(showable(undefined)).toBe(false)
     expect(showable(null)).toBe(false)
   })
@@ -79,7 +79,6 @@ describe('sessions', () => {
     expect(showable(live)).toBe(true)
     expect(showable(ended)).toBe(true)
     expect(showable({ ...ended, canFocus: false }), 'one whose launch Pane never confirmed').toBe(false)
-    expect(showable(agentSession({ state: 'ended', canFocus: true })), 'only Pane keeps a tab').toBe(false)
 
     expect(tabWords(live)).toBe('the Pane tab')
     expect(tabWords(ended)).toBe('the Pane tab')

@@ -346,7 +346,7 @@ describe('DepsRow', () => {
     })
 
     it.each<[string, Partial<AgentSession>]>([
-      ['ended', { state: 'ended', stateAt: isoAgo({ h: 2 }), endedAt: isoAgo({ h: 2 }) }],
+      ['ended', { state: 'ended', stateAt: isoAgo({ h: 2 }), endedAt: isoAgo({ h: 2 }), canFocus: false }],
       ['still starting', { state: 'starting', canFocus: false }],
       ['in the background', { canFocus: false, runId: 4 }],
     ])('keeps the tag of an upgrade %s to words alone', (_label, change) => {
@@ -619,7 +619,7 @@ describe('DepsDrawer', () => {
 
   it.each<[string, AgentSession[]]>([
     ['no upgrade', []],
-    ['an upgrade that ended', [upgrade({ state: 'ended', stateAt: isoAgo({ h: 2 }), endedAt: isoAgo({ h: 2 }) })]],
+    ['an upgrade that ended', [upgrade({ state: 'ended', stateAt: isoAgo({ h: 2 }), endedAt: isoAgo({ h: 2 }), canFocus: false })]],
     ['an upgrade whose tab can’t be shown yet', [upgrade({ state: 'starting', canFocus: false })]],
   ])('offers no Show terminal for %s', (_label, sessions) => {
     renderRow(manifestsClone(), { open: true, sessions, agents: agents() })

@@ -90,7 +90,7 @@ describe('rowMenuItems', () => {
   it.each([
     ['a session still starting', agentSession({ state: 'starting', canFocus: false })],
     ['an agent’s run in the background', agentSession({ state: 'working', canFocus: false, runId: 4 })],
-    ['a session that ended', agentSession({ state: 'ended', endedAt: '2026-06-15T11:58:00Z' })],
+    ['a session that ended', agentSession({ state: 'ended', endedAt: '2026-06-15T11:58:00Z', canFocus: false })],
   ])('offers no Show terminal for %s', (_label, session) => {
     expect(shown(rowMenuItems(options(worktree(), { session })))).not.toContain('Show terminal')
   })

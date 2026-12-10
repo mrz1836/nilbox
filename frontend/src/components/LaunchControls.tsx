@@ -4,7 +4,7 @@ import { launchHold } from '../lib/autopilot'
 import { attempt } from '../lib/call'
 import { CardPrefsContext } from '../lib/cardPrefs'
 import { agentName as agentLabel, type LaunchOptions } from '../lib/launch'
-import { stateLabel } from '../lib/sessions'
+import { showable, stateLabel } from '../lib/sessions'
 import {
   defaultsInput,
   emptyDefaults,
@@ -916,12 +916,12 @@ export function LaunchControls({
           ) : (
             <button
               type="button"
-              disabled={busy || !running.canFocus}
+              disabled={busy || !showable(running)}
               onClick={() => {
                 void showTerminal(running.id)
               }}
               title={
-                running.canFocus
+                showable(running)
                   ? `${agentLabel(agents, running.agent)} ${stateLabel(running.state)}: show its terminal tab. To start another session, use the launch options.`
                   : `${agentLabel(agents, running.agent)} is starting; its terminal tab can be shown once it has started.`
               }

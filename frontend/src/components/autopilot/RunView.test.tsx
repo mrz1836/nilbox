@@ -587,6 +587,32 @@ describe('RunView', () => {
     expect(platform.takeOverRun).not.toHaveBeenCalled()
   })
 
+  it('shows the running session carrying a run’s conversation on before the run’s own tab Pane keeps', async () => {
+    const user = userEvent.setup()
+
+    platform.autopilotRunView.mockResolvedValue(
+      agentRunView({ live: false, canTakeOver: false, run: agentRun({ runner: 'terminal', scriptRunId: 0 }) }),
+    )
+
+    const run = agentSession({
+      id: agentRun().sessionId,
+      terminal: 'pane',
+      state: 'ended',
+      canFocus: true,
+      carriedBy: 'resumed',
+    })
+    const resumed = agentSession({ id: 'resumed', resumedFrom: run.id, terminal: 'terminal' })
+
+    renderView({ sessions: itemSessions(sessionsSnapshot([resumed, run])) })
+
+    const show = await screen.findByRole('button', { name: 'Show in terminal' })
+    expect(show).toHaveAttribute('title', 'Bring forward the Terminal tab its conversation carries on in')
+    expect(screen.queryByRole('button', { name: 'Show in Pane' })).not.toBeInTheDocument()
+
+    await user.click(show)
+    expect(platform.focusSession).toHaveBeenCalledExactlyOnceWith('resumed')
+  })
+
   it('offers neither while the session carrying a run’s conversation on can’t be shown yet', async () => {
     const run = agentSession({ id: agentRun().sessionId, state: 'ended', runId: 44, canFocus: false, carriedBy: 'new' })
     const starting = agentSession({ id: 'new', state: 'starting', canFocus: false })

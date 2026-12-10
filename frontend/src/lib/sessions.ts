@@ -57,11 +57,12 @@ export function isLive(state: SessionState): boolean {
   return state !== 'ended'
 }
 
-// showable reports a session whose terminal tab Show terminal can bring forward (canFocus),
-// which a session still starting, or an agent's run in the background, can't: one that has
-// not ended, or a Pane session that has, whose tab Pane keeps.
-export function showable(s: AgentSession | null | undefined): s is AgentSession {
-  return s !== null && s !== undefined && s.canFocus && (isLive(s.state) || s.terminal === 'pane')
+// showable reports a session whose terminal tab Show terminal can bring forward, as the
+// backend decides it (canFocus), the one rule every control follows: one running whose
+// process is known, or one whose tab Pane keeps, even once it ended; never a session still
+// starting elsewhere, or an agent's run in the background.
+export function showable(s: AgentSession | null | undefined): s is AgentSession & { canFocus: true } {
+  return s?.canFocus === true
 }
 
 // showWords is the Show button's label for a session: Show in Pane for a Pane session that

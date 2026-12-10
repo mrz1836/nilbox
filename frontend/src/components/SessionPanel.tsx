@@ -7,6 +7,7 @@ import {
   githubEventWords,
   isLive,
   setupWords,
+  showable,
   showWords,
   sinceWhen,
   stateLabel,
@@ -130,7 +131,7 @@ function SessionEntry({ session, carrier, agents }: SessionEntryProps) {
   // terminal, or, for a run taken over, the session that carries its conversation on,
   // while that one's tab can be shown.
   const carried = session.carriedBy !== ''
-  const shows = session.canFocus ? session : background && carrier?.canFocus === true ? carrier : undefined
+  const shows = showable(session) ? session : background && showable(carrier) ? carrier : undefined
   const terminal = shows === undefined ? '' : terminalName(shows)
   const [takingOver, setTakingOver] = useState(false)
   const setup = setupWords(session)
