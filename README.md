@@ -187,8 +187,9 @@ prompt to click through.
 
 Nilbox borrows the [GitHub CLI](https://cli.github.com)'s sign-in (the `repo` and `read:org`
 scopes, plus the optional `read:project` to see the projects your issues are in), and launches the
-Claude Code CLI (`claude`), the Codex CLI (`codex`), or both, in iTerm2, Warp, or Terminal.app. Its
-first-run setup checks each one and gives the command for anything missing.
+Claude Code CLI (`claude`), the Codex CLI (`codex`), or both, in iTerm2, Warp, Terminal.app, or
+[Pane](https://runpane.com). Its first-run setup checks each one and gives the command for anything
+missing.
 
 <br>
 
@@ -708,9 +709,14 @@ More in [Reviewing a pull request](docs/guide/reviewing-a-pull-request.md) and
 <br/>
 
 - **Two agents, one button:** **Open in Claude** or **Open in Codex** starts the agent in a new
-  iTerm2 tab (the default), Warp tab, or Terminal.app window, with the item's prompt, profile,
-  model, and permissions already worked out. The button shows those settings first, in its
-  launch options, so you see what will run before it starts.
+  iTerm2 tab (the default), Warp tab, Terminal.app window, or tab of the item's own pane in Pane,
+  with the item's prompt, profile, model, and permissions already worked out. The button shows
+  those settings first, in its launch options, so you see what will run before it starts.
+- **Pane, if you choose it:** each item opens as a pane of its own in [Pane](https://runpane.com),
+  filed in a Nilbox folder, and every later launch, resume, or take-over on it as a new tab there.
+  A script Pane types again starts nothing, a removed worktree's pane is archived and brought back
+  by the item's next launch, and runs open in your other terminal. Pane is told names, numbers,
+  and folders, never an item's text or a prompt.
 - **The item's clone,** found by matching git remotes one level under your clone root
   (`~/projects` by default) and your other repository locations: folders anywhere else, each
   looked into one level deep, or single clones, added in **Settings → Repositories**. No clone
@@ -737,8 +743,8 @@ More in [Reviewing a pull request](docs/guide/reviewing-a-pull-request.md) and
 - **One session per folder, unless you say so:** while a session runs on an item, its button is
   **Show in terminal**, and starting another in the same folder asks first.
 
-More in [Launching a session](docs/guide/launching-a-session.md) and
-[Worktrees](docs/guide/launching-a-session.md#worktrees).
+More in [Launching a session](docs/guide/launching-a-session.md),
+[Worktrees](docs/guide/launching-a-session.md#worktrees), and [Pane](docs/guide/pane.md).
 
 </details>
 
@@ -785,6 +791,8 @@ More in [Coding agents and profiles](docs/guide/agents-and-profiles.md) and
   session ID** copies the agent's own ID.
 - **Waiting for you:** the menu bar lists the sessions waiting for your approval or input, and
   banners for sessions that wait or finish a turn are there to turn on.
+- **Ended together:** when a terminal quits and ends several sessions at once, the sessions panel
+  and the menu bar offer to resume them in one click, each checked as its own **Resume** would be.
 - **Read, never sent:** Claude Code is read through `claude agents --json` and its transcript, and
   Codex through its local app server, with read-only methods. Nothing is ever sent to a session,
   and nothing about sessions leaves your Mac.
@@ -1210,7 +1218,8 @@ More in [Repo scripts](docs/guide/repo-scripts.md).
   sense. The Scripts tab counts the runs going, with a red dot after one fails.
 - **In Nilbox or your terminal:** **Runs in** under **Settings → Integrations** picks. A run in
   iTerm2, Warp, or Terminal.app gets a real terminal (colors, a passphrase prompt), and Nilbox
-  still follows its output and exit status.
+  still follows its output and exit status. Runs never open in Pane: with Pane chosen for
+  launches, they go to the terminal **Runs open in** names.
 - **One run per clone, none queued:** a second run there, or a launch that needs a new worktree,
   fails at once and names the run. Up to four run in Nilbox at once. A release, hook change,
   check, pull, or tool update in Nilbox has a time limit; a script, and any run in your terminal,
@@ -1363,14 +1372,14 @@ More in [The window](docs/guide/window.md).
 | ✅ macOS 13.3+                        | **Supported** | Native desktop app with a menu bar icon and notification banners    |
 | ✅ Claude Code                        | **Supported** | Your own profiles, models, effort, and flags                        |
 | ✅ OpenAI Codex                       | **Supported** | The same, with a switch on each launch and defaults per repo or org |
-| ✅ iTerm2, Warp, and Terminal.app     | **Supported** | iTerm2 by default, or the first one installed                       |
+| ✅ iTerm2, Warp, Terminal, and Pane   | **Supported** | iTerm2 by default, or the first installed; Pane if you choose it    |
 | ✅ mage-x and go-pre-commit           | **Supported** | Releases, Git hooks, and repository scripts in the Scripts tab      |
 | ✅ Mute or pin repositories and orgs  | **Supported** | Hide or raise everything from a repository or org at once           |
 | ✅ First-run setup                    | **Supported** | GitHub, clones, agent, terminal, notifications, and tools, in steps |
 | 🧪 Autopilot                         | **Beta**      | Routines that triage, fix, and merge, off until turned on in Labs   |
 | 🧪 Describe it                       | **Beta**      | Say what you want, and Claude Code proposes the routines to apply   |
 | 🧪 Security alert sweeps             | **Beta**      | Alerts on every clone, grouped by fix, off until turned on in Labs  |
-| 🚧 More coding agents and terminals  | **Planned**   | Beyond Claude Code, Codex, iTerm2, Warp, and Terminal.app           |
+| 🚧 More coding agents and terminals  | **Planned**   | Beyond Claude Code, Codex, iTerm2, Warp, Terminal.app, and Pane     |
 | 🚧 More integrations                 | **Planned**   | Beyond mage-x and go-pre-commit                                     |
 | 🚧 Linux and Windows                 | **Planned**   | The core is plain Go and already builds and tests on Linux          |
 
@@ -1420,7 +1429,10 @@ More in [The window](docs/guide/window.md).
 > review and the conversations of issues you read included, never leave your machine. The one
 > exception is [Describe it](docs/guide/autopilot/describe-it.md), and only when you use it: it shows
 > Claude Code your words, your Autopilot setup, and the names in your inbox, never an item's text
-> or code, which Claude Code sends only to Anthropic.
+> or code, which Claude Code sends only to Anthropic. With [Pane](docs/guide/pane.md) chosen as
+> your terminal, Pane, an app on your Mac, is told the repository names, item numbers, folders, and
+> tab titles of the launches it hosts, and with **Show the item beside the agent** on, the item's
+> GitHub address; never an item's text, a prompt, or a token.
 
 <br/>
 
