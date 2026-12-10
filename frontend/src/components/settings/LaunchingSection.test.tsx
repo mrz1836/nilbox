@@ -495,7 +495,7 @@ describe('LaunchingSection’s Pane block', () => {
 
     expect(
       screen.getByText(
-        /tells Pane only repository names, item numbers, prompt names, and folders, and the item’s GitHub address while Show the item beside the agent is on\. It turns off Pane’s tracking for everything it starts\.$/,
+        /tells Pane only repository names, item numbers, prompt names, folders, the launch script’s path, and pane and tab titles, and the item’s GitHub address while Show the item beside the agent is on\. It turns off Pane’s tracking for everything it starts\.$/,
       ),
     ).toBeInTheDocument()
   })
