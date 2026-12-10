@@ -363,7 +363,7 @@ func TestEveryCallsArgv(t *testing.T) {
 
 	assert.Equal(t, [][]string{
 		{shim, "repos", "list", jsonFlag},
-		{shim, "repos", "add", "--path", "/clone", "--yes", jsonFlag},
+		{shim, "repos", "add", "--path", "/clone", yesFlag, jsonFlag},
 		{shim, "panes", "list", "--repo", "3", jsonFlag},
 		{
 			shim, "panes", "adopt", "--repo", "3", "--path", "/wt", "--name", "n", "--tool-command", "cmd", "--agent", "claude",

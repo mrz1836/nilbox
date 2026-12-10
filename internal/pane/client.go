@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mrz1836/nilbox/internal/agent"
+	"github.com/mrz1836/nilbox/internal/clock"
 	"github.com/mrz1836/nilbox/internal/execpath"
 )
 
@@ -52,6 +53,13 @@ type Client struct {
 
 	// ReadTimeout and WriteTimeout bound a call that reads and one that changes something.
 	ReadTimeout, WriteTimeout time.Duration
+
+	// Clock tells the time Start waits by; nil is the real one.
+	Clock clock.Clock
+
+	// Env is the app's environment, of which Start and Show give `open` only HOME, PATH, USER,
+	// LOGNAME, and TMPDIR.
+	Env []string
 }
 
 // Repo is a repository saved in Pane.
