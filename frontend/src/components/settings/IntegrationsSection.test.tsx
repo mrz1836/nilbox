@@ -243,6 +243,22 @@ describe('IntegrationsSection’s runs', () => {
     await screen.findByRole('region', { name: 'mage-x' })
   })
 
+  it('names the launch terminal at once while it hosts no launches, before the backend answers', async () => {
+    platform.runsTerminal.mockReturnValue(new Promise(() => {}))
+    renderSection(settings({ terminal: 'warp', integrations: integrationsConfig({ runsIn: 'terminal' }) }))
+
+    expect(runsIn().getByRole('radio', { name: 'Terminal: Warp, as set in Launching' })).toBeChecked()
+    await screen.findByRole('region', { name: 'mage-x' })
+  })
+
+  it('names no terminal while the backend works out where runs go beside Pane', async () => {
+    platform.runsTerminal.mockReturnValue(new Promise(() => {}))
+    renderSection(settings({ terminal: 'pane', integrations: integrationsConfig({ runsIn: 'terminal' }) }))
+
+    expect(runsIn().getByRole('radio', { name: 'Terminal: your terminal, as set in Launching' })).toBeChecked()
+    await screen.findByRole('region', { name: 'mage-x' })
+  })
+
   it('names the terminal runs open in, never Pane, which hosts the launches', async () => {
     platform.runsTerminal.mockResolvedValue('warp')
     renderSection(settings({ terminal: 'pane', integrations: integrationsConfig({ runsIn: 'terminal' }) }))
