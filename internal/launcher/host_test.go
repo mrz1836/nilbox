@@ -405,7 +405,7 @@ func TestALaunchStoppedWhileTheHostOpensItsTabIsStillRecorded(t *testing.T) {
 	host.opened = terminal.Opened{Notice: "Pane didn't confirm the new tab.", Unconfirmed: true}
 	host.during = cancel // the window gave up on the launch while the host was opening it
 
-	res, err := h.service().Launch(ctx, LaunchRequest{ItemID: h.trustedPR})
+	res, err := h.service().Launch(ctx, LaunchRequest{ItemID: h.trustedPR, Worktree: new(true)})
 	require.NoError(t, err)
 	assert.Equal(t, "Pane didn't confirm the new tab.", res.Notice)
 
@@ -413,6 +413,13 @@ func TestALaunchStoppedWhileTheHostOpensItsTabIsStillRecorded(t *testing.T) {
 	require.Len(t, started, 1, "the tab may still open, so its session is followed")
 	assert.Equal(t, res.SessionID, started[0].ID)
 	assert.Equal(t, "Pane didn't confirm the new tab.", started[0].Notice, "recorded with its notice")
+
+	h.sessions.mu.Lock()
+	defer h.sessions.mu.Unlock()
+
+	require.Len(t, h.sessions.sessions, 1, "the worktree's latest session is recorded too")
+	assert.Equal(t, "pr-7", h.sessions.sessions[0].worktree)
+	assert.Equal(t, agent.Claude, h.sessions.sessions[0].agent)
 }
 
 func TestAHostThatFailsFailsTheLaunchAndRecordsNothing(t *testing.T) {

@@ -315,12 +315,17 @@ type fakeSessions struct {
 	err      error
 }
 
-func (f *fakeSessions) Touch(_ context.Context, clonePath, worktree string, id agent.ID, at time.Time) error {
+func (f *fakeSessions) Touch(ctx context.Context, clonePath, worktree string, id agent.ID, at time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	if f.err != nil {
 		return f.err
+	}
+
+	// A store refuses a context that has ended, as the real one's database does.
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 
 	f.sessions = append(f.sessions, session{clone: clonePath, worktree: worktree, agent: id, at: at})
