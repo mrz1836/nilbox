@@ -64,7 +64,7 @@ after the agent's own (so the Preview lists them) and a `Plan.RunOnce` with the 
 `<repo> #<n>: …` pointing to Resume, a repository's launch's `<repo> · <prompt>: …` saying to launch
 again, and the late one. `start` hands a host `OpenLaunch` and any other driver `Open`. The host gets
 the pane's name (`<repo> #<n>`, `<repo> · <prompt name>`, or the repository alone for any launch in the
-clone, an item's or a repository's with its worktree off), `Repo` (the repository's name, for the host's words), the tab `<Agent> · <prompt nickname>` (`Resume` for a resume or take-over), `Focus` (false for a
+clone, an item's or a repository's with its worktree off), `Repo` (the repository's name, for the host's words), the tab `<Agent> · <prompt nickname>` (`tabTitle`: the prompt's name when it has no nickname, the agent alone with neither, and `Resume` for a resume or take-over), `Focus` (false for a
 routine's launch, and for each of a `ResumeMany`'s but its last), `Known` (the newest ref of the folder from `Config.Refs`, a `TabRefs`; a failed read
 is none), and `Page` (the item's github.com page, only with `LaunchSettings.PaneShowsItem` and only for
 an item). What it returns is recorded: `Opened.Ref` as the session's `terminal_ref`, and `Opened.Notice`

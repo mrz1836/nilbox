@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -59,14 +60,20 @@ func (p planned) paneName() string {
 	return p.subjectName()
 }
 
-// tabTitle is the host's tab title: the agent's name and the prompt's nickname.
+// tabTitle is the host's tab title: the agent's name and, for a launch, the prompt's
+// nickname, or its name when it has none, or nothing more when it has neither; for a resume
+// or a take-over, "Resume".
 func (p planned) tabTitle(resumed bool) string {
-	nick := p.res.Prompt.Nickname
-	if resumed || nick == "" {
-		nick = "Resume"
+	what := cmp.Or(p.res.Prompt.Nickname, p.res.Prompt.Name)
+	if resumed {
+		what = "Resume"
 	}
 
-	return p.res.Agent.Name + " · " + nick
+	if what == "" {
+		return p.res.Agent.Name
+	}
+
+	return p.res.Agent.Name + " · " + what
 }
 
 // pageURL is the item's github.com page, for a host to show beside the agent, or "" for a

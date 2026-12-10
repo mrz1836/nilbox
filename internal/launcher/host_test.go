@@ -165,6 +165,37 @@ func TestARepositorysLaunchGuardNamesNoNumber(t *testing.T) {
 	assert.NotContains(t, script, "example-repo #")
 }
 
+func TestAHostsTabTitleNamesTheAgentAndThePrompt(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		nickname string
+		title    string
+		resumed  bool
+		want     string
+	}{
+		{name: "a launch, by the prompt's nickname", nickname: "Review", title: "Review a pull request", want: "Claude · Review"},
+		{name: "a launch with no nickname, by the prompt's name", title: "Review a pull request", want: "Claude · Review a pull request"},
+		{name: "a launch with neither, by the agent alone", want: "Claude"},
+		{name: "a resume", nickname: "Review", title: "Review a pull request", resumed: true, want: "Claude · Resume"},
+		{name: "a resume of a prompt with neither", resumed: true, want: "Claude · Resume"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p := planned{res: Resolution{
+				Agent:  agent.Agent{ID: agent.Claude, Name: "Claude"},
+				Prompt: PromptChoice{Nickname: tt.nickname, Name: tt.title},
+			}}
+
+			assert.Equal(t, tt.want, p.tabTitle(tt.resumed))
+		})
+	}
+}
+
 func TestStartOpensTheLaunchInAHostForAnItem(t *testing.T) {
 	t.Parallel()
 

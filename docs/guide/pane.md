@@ -60,8 +60,8 @@ The names are names and numbers only:
   clone. Nilbox files its panes in a **Nilbox** folder in that repository's part of Pane's sidebar,
   made once and reused, and never pins one, which in Pane makes it a favorite: your favorites stay
   yours.
-- **The tab** is the agent and the prompt's nickname, as `Claude · Review`, or `Codex · Resume` for
-  a resume or a Take over.
+- **The tab** is the agent and the prompt's nickname, as `Claude · Review` (its name, for a prompt
+  with no nickname), or `Codex · Resume` for a resume or a Take over.
 
 A Pane tab runs the same script as any terminal, so a launch's access is the profile's (**Full
 access** passes the agent's own flags, as anywhere), with the outside-contributor limits as always.
