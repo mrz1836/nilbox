@@ -166,6 +166,10 @@ type Config struct {
 	// Registry holds the terminal drivers for this OS.
 	Registry terminal.Registry
 
+	// AppDirs are the folders apps are installed in (terminal.AppDirs), which say which
+	// terminals are installed, and so where followed runs open (RunsTerminal).
+	AppDirs []string
+
 	// Paths is where launch scripts and prompt files are written.
 	Paths appdata.Paths
 
@@ -440,6 +444,7 @@ type Service struct {
 	gh        execpath.Runner
 	finder    execpath.Finder
 	registry  terminal.Registry
+	appDirs   []string
 	paths     appdata.Paths
 	home      string
 	clock     clock.Clock
@@ -488,6 +493,7 @@ func NewService(cfg Config) *Service {
 		gh:        cfg.GH,
 		finder:    cfg.Finder,
 		registry:  cfg.Registry,
+		appDirs:   cfg.AppDirs,
 		paths:     cfg.Paths,
 		home:      cfg.Home,
 		clock:     clock.Or(cfg.Clock),

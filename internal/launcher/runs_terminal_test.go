@@ -83,7 +83,9 @@ func withPane(t *testing.T, h *launchHarness) (opener *CommandOpener, iterm, war
 	h.cfg.Registry = terminal.NewRegistry(iterm, warp, h.terminal, pane)
 	require.NoError(t, testutil.ErrOf(h.settings.SetTerminal(t.Context(), terminal.Pane)))
 
-	return NewCommandOpener(h.service(), apps), iterm, warp, pane
+	h.cfg.AppDirs = []string{apps}
+
+	return NewCommandOpener(h.service()), iterm, warp, pane
 }
 
 func TestCommandOpenerKeepsRunsAwayFromPane(t *testing.T) {
@@ -163,6 +165,10 @@ func TestCommandOpenerRunsTerminalWithPaneIsWhereARunOpens(t *testing.T) {
 	id, err := opener.RunsTerminal(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, terminal.ITerm2, id, "not Pane, the launch terminal")
+
+	id, err = h.service().RunsTerminal(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, terminal.ITerm2, id, "the window is told the same, through the bound service")
 	assert.Empty(t, iterm.opened, "saying where a run goes opens nothing")
 	assert.Empty(t, pane.opened)
 }
@@ -179,7 +185,9 @@ func TestCommandOpenerOpensAFolderInAWarpChosenToRunIn(t *testing.T) {
 	require.NoError(t, testutil.ErrOf(h.settings.SetTerminal(t.Context(), terminal.Pane)))
 	require.NoError(t, testutil.ErrOf(h.settings.SetRunsTerminal(t.Context(), new(terminal.Warp))))
 
-	opened, err := NewCommandOpener(h.service(), apps).OpenFolder(t.Context(), h.clone)
+	h.cfg.AppDirs = []string{apps}
+
+	opened, err := NewCommandOpener(h.service()).OpenFolder(t.Context(), h.clone)
 	require.NoError(t, err)
 	assert.True(t, opened)
 	assert.Equal(t, []string{h.clone}, warp.folders, "Warp, the runs terminal, opens the folder itself")
@@ -195,7 +203,9 @@ func TestCommandOpenerFallsBackWhenTheRunsTerminalIsNotInstalled(t *testing.T) {
 	require.NoError(t, testutil.ErrOf(h.settings.SetRunsTerminal(t.Context(), new(terminal.ITerm2))))
 
 	// No app installed but Terminal.app, which comes with the system.
-	id, err := NewCommandOpener(h.service(), t.TempDir()).Open(t.Context(), writeRun(t, h))
+	h.cfg.AppDirs = []string{t.TempDir()}
+
+	id, err := NewCommandOpener(h.service()).Open(t.Context(), writeRun(t, h))
 	require.NoError(t, err)
 	assert.Equal(t, terminal.TerminalApp, id, "iTerm2 is set but not installed")
 	assert.Empty(t, iterm.opened)
@@ -216,7 +226,8 @@ func TestCommandOpenerRefusesPaneWhenNoOtherTerminalIsRegistered(t *testing.T) {
 	apps := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(apps, "Pane.app"), 0o750))
 
-	opener := NewCommandOpener(h.service(), apps)
+	h.cfg.AppDirs = []string{apps}
+	opener := NewCommandOpener(h.service())
 
 	_, err := opener.Open(t.Context(), writeRun(t, h))
 	require.ErrorIs(t, err, ErrNoRunsTerminal)
@@ -227,6 +238,6 @@ func TestCommandOpenerRefusesPaneWhenNoOtherTerminalIsRegistered(t *testing.T) {
 
 	h.cfg.Registry = terminal.NewRegistry()
 
-	_, err = NewCommandOpener(h.service(), apps).RunsTerminal(t.Context())
+	_, err = NewCommandOpener(h.service()).RunsTerminal(t.Context())
 	require.ErrorIs(t, err, terminal.ErrUnsupportedOS, "a registry with no drivers")
 }

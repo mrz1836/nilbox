@@ -763,6 +763,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		GH:         runner,
 		Finder:     agentFinder(opts, search),
 		Registry:   registry,
+		AppDirs:    apps,
 		Paths:      opts.Paths,
 		Home:       opts.Home,
 		Clock:      opts.Clock,
@@ -800,7 +801,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	fixesWake.follower, passRecorder.fixes = fixFollower, fixPasses
 	// One terminal opens the runs in the user's terminal, and the terminal in a run's folder
 	// or a clone, for the runs and for Release alike.
-	opener := launcher.NewCommandOpener(launch, apps...)
+	opener := launcher.NewCommandOpener(launch)
 	terminals := terminalRuns{
 		launch: opts.Paths.Launch, opener: opener, clock: opts.Clock, logger: logger, shell: shellEnv.Shell,
 	}

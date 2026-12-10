@@ -409,6 +409,7 @@ function answers(
     resetApp: () => Promise.resolve({ savedTo: '~/data/backups/example before reset 20261115T120000Z.json' }),
 
     launch: () => Promise.resolve(launchResult()),
+    runsTerminal: () => Promise.resolve(settings().terminal),
     resolveLaunch: () => Promise.resolve(resolution()),
     resolveLaunches: (ids) => Promise.resolve((ids ?? []).map((itemId) => itemResolution({ itemId }))),
     previewLaunch: () => Promise.resolve(launchPreview()),

@@ -36,7 +36,8 @@ an unreadable `Info.plist` or config, a login shell outside the list, Pane's `AG
 
 The terminal reaches the services through two adapters over the launcher's one registry.
 `terminalRuns` (`adapters_runs.go`) writes a followed run's script into the launch folder and
-opens it through `launcher.CommandOpener`, built over `/Applications` and `~/Applications`, which
+opens it through `launcher.CommandOpener`, whose launcher holds the folders apps are installed in
+(`terminal.AppDirs`, which core computes once for the terminals, Pane, the setup, and readiness), which
 say whether the runs terminal is installed (the runs terminal, not the launch terminal, when the
 latter hosts launches), and its `OpenFolder`, which every page's Open in
 terminal goes through (the runs', Hooks', and Release's directly, the Worktrees view's and Deps'

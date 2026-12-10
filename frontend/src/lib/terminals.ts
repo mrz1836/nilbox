@@ -21,16 +21,19 @@ export const terminals: readonly { id: TerminalID; label: string }[] = [
 
 // terminalNote is what to do before the first launch in the terminal with id, as the setup
 // and Settings → Launching say under the choice: allow iTerm2's Automation permission when
-// macOS asks, and finish Warp's welcome, until which Warp drops every launch unseen; ''
-// for Pane, how it works; '' for Terminal.app, which needs nothing.
-export function terminalNote(id: TerminalID): string {
+// macOS asks, and finish Warp's welcome, until which Warp drops every launch unseen; for
+// Pane, how it works, adding the clones Pane lacks only while addsClones (Add clones to
+// Pane) is on; '' for Terminal.app, which needs nothing.
+export function terminalNote(id: TerminalID, addsClones: boolean): string {
   switch (id) {
     case 'iterm2':
       return `Your first launch asks to let ${brand.name} control iTerm2. Choose Allow.`
     case 'warp':
       return 'Open Warp once and finish its welcome before your first launch.'
-    case 'pane':
-      return `Each item opens as a pane in Pane, and ${brand.name} adds your clones to it. Runs open in your other terminal. Agents stop when Pane quits.`
+    case 'pane': {
+      const clones = addsClones ? `and ${brand.name} adds your clones to it` : 'for the clones you have added to it'
+      return `Each item opens as a pane in Pane, ${clones}. Runs open in your other terminal. Agents stop when Pane quits.`
+    }
     default:
       return ''
   }

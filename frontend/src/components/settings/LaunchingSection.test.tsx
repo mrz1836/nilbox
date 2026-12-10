@@ -118,3 +118,20 @@ describe('LaunchingSection’s prompts for security alerts', () => {
     expect(screen.getByRole('combobox', { name: 'Prompt for Dependabot alerts' })).toBeDisabled()
   })
 })
+
+describe('LaunchingSection’s note for Pane', () => {
+  it('says the app adds clones to Pane while Add clones to Pane is on', () => {
+    renderSection(settings({ terminal: 'pane', paneAddsClones: true }), prompts())
+
+    expect(screen.getByText(/Each item opens as a pane in Pane, and .* adds your clones to it\./)).toBeInTheDocument()
+  })
+
+  it('promises no clone added while the setting is off', () => {
+    renderSection(settings({ terminal: 'pane', paneAddsClones: false }), prompts())
+
+    expect(
+      screen.getByText(/Each item opens as a pane in Pane, for the clones you have added to it\./),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/adds your clones/)).not.toBeInTheDocument()
+  })
+})

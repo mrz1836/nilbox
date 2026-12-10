@@ -126,7 +126,7 @@ export function LaunchingSection({
 
   // terminalHelp is what the chosen terminal needs before its first launch, as the setup
   // says it: iTerm2's permission, or Warp's welcome; '' for Terminal.app.
-  const terminalHelp = terminalNote(settings.terminal)
+  const terminalHelp = terminalNote(settings.terminal, settings.paneAddsClones)
 
   return (
     <Group>

@@ -265,7 +265,7 @@ export function AgentsStep(props: AgentsStepProps) {
 
   // note is what the chosen terminal needs before the first launch, as Settings → Launching
   // says it too, or ''.
-  const note = terminalNote(settings.terminal)
+  const note = terminalNote(settings.terminal, settings.paneAddsClones)
 
   return (
     <div className="flex flex-col gap-8">

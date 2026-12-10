@@ -1078,6 +1078,9 @@ export const {
   LinkClone: linkClone,
   Resume: resumeSession,
   TakeOver: takeOverRun,
+  // RunsTerminal says the terminal followed runs open in now: the launch terminal, unless
+  // that one hosts launches itself (Pane), then the runs terminal it resolves to.
+  RunsTerminal: runsTerminal,
 } = narrow(launcher.Service)
 
 // A repository's launch, as the Deps page's Upgrade starts one: its settings and what the

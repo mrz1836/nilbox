@@ -13,6 +13,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as terminal$0 from "./terminal/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 /**
@@ -205,6 +209,17 @@ export function ResolveRepos(req: $models.RepoTargetsRequest): $CancellablePromi
  */
 export function Resume(req: $models.ResumeRequest): $CancellablePromise<$models.LaunchResult> {
     return $Call.ByID(2717730259, req);
+}
+
+/**
+ * RunsTerminal returns the terminal followed runs open in now, as the settings and the
+ * installed terminals are, for whatever words where a run goes: Settings' Runs in row and
+ * Release's. When the launch terminal hosts launches and no other terminal is installed, it
+ * is ErrNoRunsTerminal (terminal.ErrUnsupportedOS for a registry with no drivers), never the
+ * host.
+ */
+export function RunsTerminal(): $CancellablePromise<terminal$0.ID> {
+    return $Call.ByID(2741700586);
 }
 
 /**

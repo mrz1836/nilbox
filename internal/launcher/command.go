@@ -17,23 +17,19 @@ var ErrNoRunsTerminal = uierr.New("No other terminal is installed to open this i
 	"Install one, or choose another terminal in Settings → Launching.", nil)
 
 // CommandOpener opens a script already written into the launch folder, such as a run's
-// from terminal.WriteScript, in the runs terminal (RunsTerminal: the launch terminal chosen in
-// Settings → Launching, unless that one hosts launches itself), and opens that terminal in
-// a folder where the terminal can do so itself. It brings a followed run's tab forward
-// again too, in the terminal the run opened in. It is not bound: core hands it to the runs
-// that go in the terminal, so the window has no way to open a file or a folder.
+// from terminal.WriteScript, in the runs terminal (Service.RunsTerminal: the launch terminal
+// chosen in Settings → Launching, unless that one hosts launches itself), and opens that
+// terminal in a folder where the terminal can do so itself. It brings a followed run's tab
+// forward again too, in the terminal the run opened in. It is not bound: core hands it to the
+// runs that go in the terminal, so the window has no way to open a file or a folder.
 type CommandOpener struct {
 	service *Service
-
-	// appDirs are the folders terminals are installed in, which decide the runs terminal.
-	appDirs []string
 }
 
-// NewCommandOpener returns a CommandOpener over the launcher's settings, terminals, and
-// launch folder. appDirs are the folders apps are installed in (core passes /Applications
-// and ~/Applications), which say whether the runs terminal is installed.
-func NewCommandOpener(s *Service, appDirs ...string) *CommandOpener {
-	return &CommandOpener{service: s, appDirs: appDirs}
+// NewCommandOpener returns a CommandOpener over the launcher's settings, terminals, launch
+// folder, and the folders apps are installed in (Config.AppDirs).
+func NewCommandOpener(s *Service) *CommandOpener {
+	return &CommandOpener{service: s}
 }
 
 // RunsTerminal returns the terminal followed runs open in, given the launch terminal, the
@@ -156,13 +152,17 @@ func (o *CommandOpener) OpenFolder(ctx context.Context, dir string) (opened bool
 	return true, nil
 }
 
-// RunsTerminal returns the terminal followed runs open in now, as the settings and the
-// installed terminals are, for whatever words where a run goes (Release's "Runs in"). When
-// the launch terminal hosts launches and no other terminal is installed, it is
-// ErrNoRunsTerminal (terminal.ErrUnsupportedOS for a registry with no drivers), never the host.
+// RunsTerminal returns the terminal followed runs open in now (Service.RunsTerminal).
 func (o *CommandOpener) RunsTerminal(ctx context.Context) (terminal.ID, error) {
-	s := o.service
+	return o.service.RunsTerminal(ctx)
+}
 
+// RunsTerminal returns the terminal followed runs open in now, as the settings and the
+// installed terminals are, for whatever words where a run goes: Settings' Runs in row and
+// Release's. When the launch terminal hosts launches and no other terminal is installed, it
+// is ErrNoRunsTerminal (terminal.ErrUnsupportedOS for a registry with no drivers), never the
+// host.
+func (s *Service) RunsTerminal(ctx context.Context) (terminal.ID, error) {
 	prefs, err := s.settings.Get(ctx)
 	if err != nil {
 		return "", err
@@ -172,7 +172,7 @@ func (o *CommandOpener) RunsTerminal(ctx context.Context) (terminal.ID, error) {
 		return prefs.Terminal, nil
 	}
 
-	id := RunsTerminal(prefs.Terminal, prefs.RunsTerminal, s.registry.Installed(o.appDirs...))
+	id := RunsTerminal(prefs.Terminal, prefs.RunsTerminal, s.registry.Installed(s.appDirs...))
 	if !terminal.HostsLaunches(id) {
 		return id, nil
 	}
