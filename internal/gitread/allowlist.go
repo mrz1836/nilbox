@@ -548,9 +548,11 @@ func isTagCommit(arg string) bool {
 
 // samePeeledTag reports a tag ref followed by the same tag peeled, as the last two words.
 func samePeeledTag(args []string) bool {
-	n := len(args)
+	if len(args) < 2 {
+		return false
+	}
 
-	return n >= 2 && args[n-1] == args[n-2]+peelSuffix
+	return args[len(args)-1] == args[len(args)-2]+peelSuffix
 }
 
 // validBranch reports a branch name git takes that cannot be read as an option or reach

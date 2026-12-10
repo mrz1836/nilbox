@@ -113,7 +113,12 @@ func (f *fakePart) Apply(ctx context.Context, tx *sql.Tx, p Prepared, links Link
 	}
 
 	if f.section == SectionLaunchDefaults {
-		f.log.add("links " + strings.TrimSpace(func() string { b, _ := json.Marshal(links); return string(b) }()))
+		data, err := json.Marshal(links)
+		if err != nil {
+			return Count{}, err
+		}
+
+		f.log.add("links " + string(data))
 	}
 
 	value, _ := p.State.(string)

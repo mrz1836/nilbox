@@ -237,7 +237,7 @@ func ensurePrivateDir(dir string) error {
 		return fmt.Errorf("create script directory: %w", err)
 	}
 
-	if err := os.Chmod(dir, appdata.PrivateDirPerm); err != nil {
+	if err := os.Chmod(dir, appdata.PrivateDirPerm); err != nil { //nolint:gosec // the owner needs search permission on the private directory
 		return fmt.Errorf("restrict script directory: %w", err)
 	}
 

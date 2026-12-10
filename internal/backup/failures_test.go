@@ -106,7 +106,9 @@ func TestImportStopsWhenTheSetupCannotBeSavedFirst(t *testing.T) {
 				t.Helper()
 				require.NoError(t, os.MkdirAll(dir, appdata.PrivateDirPerm))
 				require.NoError(t, os.Chmod(dir, 0o500)) //nolint:gosec // a folder the test made, which must stay searchable
-				t.Cleanup(func() { _ = os.Chmod(dir, appdata.PrivateDirPerm) })
+				t.Cleanup(func() {
+					require.NoError(t, os.Chmod(dir, appdata.PrivateDirPerm)) //nolint:gosec // restore owner-only access to the test directory
+				})
 			},
 		},
 	}

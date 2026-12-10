@@ -24,7 +24,7 @@ func (in *Installer) oldSuffix() string { return "." + in.Slug + "-old" }
 // copy, putting the old one back when it won't run. It returns the target's path and
 // whether a copy was replaced.
 func (in *Installer) place(ctx context.Context, work *os.Root, req Request) (string, bool, error) {
-	if err := os.MkdirAll(req.Dir, execPerm); err != nil {
+	if err := os.MkdirAll(req.Dir, execPerm); err != nil { //nolint:gosec // the selected bin directory may serve multiple users
 		return "", false, fmt.Errorf("%w: %w", ErrWrite, err)
 	}
 

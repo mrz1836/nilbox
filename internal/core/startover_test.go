@@ -232,7 +232,9 @@ func TestStartingOverSaysWhatOfDescribeItItCouldntForget(t *testing.T) {
 	// A folder whose entries can't be unlinked holds the conversation's.
 	stuck := filepath.Join(dir, "conversations", "c1")
 	require.NoError(t, os.Chmod(stuck, 0o400))
-	t.Cleanup(func() { _ = os.Chmod(stuck, appdata.PrivateDirPerm) })
+	t.Cleanup(func() {
+		require.NoError(t, os.Chmod(stuck, appdata.PrivateDirPerm)) //nolint:gosec // restore owner-only access to the test directory
+	})
 
 	var logs bytes.Buffer
 

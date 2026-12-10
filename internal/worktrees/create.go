@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mrz1836/nilbox/internal/appdata"
 	"github.com/mrz1836/nilbox/internal/flight"
 	"github.com/mrz1836/nilbox/internal/gitread"
 	"github.com/mrz1836/nilbox/internal/item"
@@ -586,7 +586,7 @@ func (m *Maker) build(ctx context.Context, g git, req EnsureRequest, f *found) e
 		}
 	}
 
-	if err := os.MkdirAll(filepath.Dir(f.path), worktreeDirPerm); err != nil {
+	if err := os.MkdirAll(filepath.Dir(f.path), appdata.PrivateDirPerm); err != nil {
 		return fmt.Errorf("make %s: %w", m.s.display(filepath.Dir(f.path)), err)
 	}
 
@@ -822,9 +822,6 @@ func (m *Maker) add(ctx context.Context, g git, clone, path string, args []strin
 		"then launch again.", m.s.display(path)),
 		fmt.Errorf("%w: %s: %w", ErrPathTaken, m.s.display(path), gitError(err, stderr)))
 }
-
-// worktreeDirPerm is the mode of the directories the managed worktrees go in.
-const worktreeDirPerm fs.FileMode = 0o755
 
 // dirExists reports whether path is a directory.
 func dirExists(path string) bool {
