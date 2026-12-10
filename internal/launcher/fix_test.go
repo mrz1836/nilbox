@@ -165,6 +165,29 @@ func TestAFixThatStartsIsRecordedWithItsWorktree(t *testing.T) {
 		"the window's own, with ~")
 }
 
+func TestAFixHeldBackAsItStartsRemovesItsWorktreeAndRecordsNothing(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	h.withAlerts(t)
+	fixes := h.withFixes()
+	discarded := &[]Worktree{}
+	h.cfg.Worktrees = runningSoonMaker{
+		fakeMaker: h.maker, discarded: discarded,
+		appear: func() { h.ledger.setRunning(h.runningIn("s1", "sec-net-20260314")) },
+	}
+
+	res, err := h.service().LaunchRepo(t.Context(), h.alertRequest(t, "Fix security alert", dependabotAlert))
+	require.NoError(t, err)
+	require.NotNil(t, res.Hold, "a session started in its new worktree since the plan")
+	assert.Equal(t, HoldRunning, res.Hold.Reason)
+	require.Len(t, *discarded, 1, "the worktree it made, which no session started in")
+	assert.Equal(t, h.taskWorktree("sec-net-20260314"), (*discarded)[0].Path)
+	assert.Empty(t, fixes.all(), "nothing started, so no fix is recorded")
+	assert.Empty(t, h.iterm.opened)
+	assert.Empty(t, h.ledger.all())
+}
+
 func TestOnlyAFixThatStartsIsRecorded(t *testing.T) {
 	t.Parallel()
 

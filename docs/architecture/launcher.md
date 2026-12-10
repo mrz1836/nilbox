@@ -79,8 +79,13 @@ launches still opening there. A session is recorded only once its terminal has i
 claims the folder (`claimFolder`): in one step under the `opening` mutex it checks the folder again
 against what the plan confirmed (`planned.alongside`) and, held, comes back with the hold (`LaunchResult.Hold`)
 having started nothing; otherwise it records the launch as opening there ("is starting", its minted session
-ID) until its session is recorded. So a second launch checked before the first was recorded is held as it
-starts, in every terminal, and its user can still confirm launching beside it.
+ID) until its session is recorded, whether the start succeeds or fails. So a second launch in the same
+folder is held while the first opens, in every terminal and even with **Follow agent sessions** off (whose
+ledger reports nothing running), until the first is recorded; one checked before the first was recorded is
+held as it starts; and its user can still confirm launching beside it. A resume is different: one
+conversation never opens twice, so a resume of a conversation another launch is still opening is refused
+(`errConversationCarried`, the words `resumable` gives once that launch is recorded), in `resumeOf` and
+again, atomically, in `claimFolder`, whatever was confirmed.
 
 Show in terminal is `Registry.Focus(ctx, id, terminal.Tab)`, for a driver that is also a
 `terminal.Focuser` (`Focus(ctx, Tab)`; any other is `ErrNoFocus`). A `Tab` carries the tty, the

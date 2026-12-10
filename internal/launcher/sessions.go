@@ -336,6 +336,12 @@ func (s *Service) resumeOf(ctx context.Context, req ResumeRequest) (ResumableSes
 		return ResumableSession{}, nil, err
 	}
 
+	// A resume of the conversation that is still opening isn't recorded yet, so the ledger
+	// can't say it is carried on.
+	if s.opening.resumes(prev.AgentSessionID) {
+		return ResumableSession{}, nil, errConversationCarried()
+	}
+
 	// A repository's launch's session has no item to plan its resumption on.
 	if prev.Repo {
 		return ResumableSession{}, nil, uierr.New("This session was started for a repository rather than for a pull "+
@@ -471,7 +477,45 @@ const openingPhrase = "is starting"
 // once its terminal has it, so until then only this says it is there.
 type opening struct {
 	mu       sync.Mutex
-	launches map[string][]RunningSession
+	launches map[string][]openingLaunch
+}
+
+// openingLaunch is a launch still opening: its session as a hold shows it, and the agent's
+// conversation it resumes, or "".
+type openingLaunch struct {
+	session      RunningSession
+	conversation string
+}
+
+// resumesLocked reports whether a launch still opening resumes the agent's conversation; the
+// caller holds mu. It is false for "".
+func (o *opening) resumesLocked(conversation string) bool {
+	if conversation == "" {
+		return false
+	}
+
+	for _, launches := range o.launches {
+		if slices.ContainsFunc(launches, func(l openingLaunch) bool { return l.conversation == conversation }) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// resumes reports whether a launch still opening resumes the agent's conversation.
+func (o *opening) resumes(conversation string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	return o.resumesLocked(conversation)
+}
+
+// errConversationCarried refuses a resume of a conversation another session carries on, a
+// recorded one or a launch still opening.
+func errConversationCarried() error {
+	return uierr.New("This conversation is already running in another session. Use Show in terminal on that "+
+		"session to go to it.", ErrSessionRunning)
 }
 
 // runningIn returns what runs in dir: the ledger's sessions, the app's own runs, and the
@@ -493,8 +537,8 @@ func (s *Service) runningIn(ctx context.Context, dir string) []RunningSession {
 	}
 
 	for _, l := range s.opening.launches[paths.Resolved(dir)] {
-		if !slices.ContainsFunc(running, func(r RunningSession) bool { return r.SessionID == l.SessionID }) {
-			running = append(running, l)
+		if !slices.ContainsFunc(running, func(r RunningSession) bool { return r.SessionID == l.session.SessionID }) {
+			running = append(running, l.session)
 		}
 	}
 
@@ -504,36 +548,41 @@ func (s *Service) runningIn(ctx context.Context, dir string) []RunningSession {
 // claimFolder checks the launch's folder again just before its terminal opens the session,
 // for what the plan's check couldn't see: a session or a run that started there since, or
 // another launch opening there whose session isn't recorded yet. It holds the launch back for
-// them as runningHold does, unless the plan's alongside confirms exactly them. Otherwise it
-// marks the folder as opening this launch, which every later check counts as running, until
-// release, which the caller defers past the record of its session. The check and the mark
-// are one step, so of two launches on one folder only one opens unconfirmed, whatever the
-// terminal.
-func (s *Service) claimFolder(ctx context.Context, p planned, ref sessionRef) (release func(), hold *Hold) {
+// them as runningHold does, unless the plan's alongside confirms exactly them, and refuses a
+// resume of a conversation another launch still opening resumes (errConversationCarried),
+// whatever was confirmed. Otherwise it marks the folder as opening this launch, which every
+// later check counts as running, until release, which the caller defers past the record of
+// its session. The check and the mark are one step, so of two launches on one folder only
+// one opens unconfirmed, whatever the terminal, and a conversation opens once.
+func (s *Service) claimFolder(ctx context.Context, p planned, ref sessionRef) (release func(), hold *Hold, err error) {
 	key := paths.Resolved(p.plan.Dir)
 
 	s.opening.mu.Lock()
 	defer s.opening.mu.Unlock()
 
+	if s.opening.resumesLocked(ref.resume) {
+		return nil, nil, errConversationCarried()
+	}
+
 	if hold = holdRunning(s.runningIn(ctx, p.plan.Dir), p.worktreeName(), p.alongside); hold != nil {
-		return nil, hold
+		return nil, hold, nil
 	}
 
 	if s.opening.launches == nil {
-		s.opening.launches = map[string][]RunningSession{}
+		s.opening.launches = map[string][]openingLaunch{}
 	}
 
-	s.opening.launches[key] = append(s.opening.launches[key], RunningSession{
+	s.opening.launches[key] = append(s.opening.launches[key], openingLaunch{conversation: ref.resume, session: RunningSession{
 		SessionID: ref.id, Agent: p.res.Agent.ID, Doing: openingPhrase, Since: clock.Format(s.clock.Now()),
 		Dir: paths.Tilde(p.plan.Dir, s.home), Worktree: p.worktreeName(),
 		Repo: repo.Name{Owner: p.row.Owner, Repo: p.row.Name}.String(), Number: p.row.Number,
-	})
+	}})
 
 	return func() {
 		s.opening.mu.Lock()
 		defer s.opening.mu.Unlock()
 
-		left := slices.DeleteFunc(s.opening.launches[key], func(r RunningSession) bool { return r.SessionID == ref.id })
+		left := slices.DeleteFunc(s.opening.launches[key], func(l openingLaunch) bool { return l.session.SessionID == ref.id })
 		if len(left) == 0 {
 			delete(s.opening.launches, key)
 
@@ -541,7 +590,7 @@ func (s *Service) claimFolder(ctx context.Context, p planned, ref sessionRef) (r
 		}
 
 		s.opening.launches[key] = left
-	}, nil
+	}, nil, nil
 }
 
 // joinRunning returns the sessions of ledger with those of runs it doesn't hold, each
@@ -598,8 +647,7 @@ func resumable(prev ResumableSession) error {
 	case prev.Live:
 		return uierr.New("This session is still running. Use Show in terminal to go to it.", ErrSessionRunning)
 	case prev.Carried:
-		return uierr.New("This conversation is already running in another session. Use Show in terminal on that "+
-			"session to go to it.", ErrSessionRunning)
+		return errConversationCarried()
 	case prev.AgentSessionID == "":
 		return uierr.New("The agent never reported this session's conversation, so there is nothing to resume.",
 			ErrNotLinked)
@@ -617,9 +665,9 @@ func resumable(prev ResumableSession) error {
 // (agent.Headless.ReadsTrust): the agent asks the user, who answers now, rather than load a
 // branch's own config unasked.
 func (s *Service) start(ctx context.Context, p planned, ref sessionRef, resumedFrom string) (LaunchResult, error) {
-	release, hold := s.claimFolder(ctx, p, ref)
-	if hold != nil {
-		return LaunchResult{Hold: hold}, nil
+	release, hold, err := s.claimFolder(ctx, p, ref)
+	if err != nil || hold != nil {
+		return LaunchResult{Hold: hold}, err
 	}
 
 	defer release()
