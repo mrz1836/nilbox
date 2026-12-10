@@ -271,8 +271,9 @@ type sessionRef struct {
 	fence    *Fence
 	takeOver bool
 
-	// routine marks a launch an Autopilot routine made, which never takes focus.
-	routine bool
+	// quiet marks a launch that never brings a terminal that hosts launches forward: an
+	// Autopilot routine's, and each of a ResumeMany's but its last.
+	quiet bool
 }
 
 // Resume reopens an ended session in the terminal chosen in settings: the agent picks
@@ -287,6 +288,12 @@ type sessionRef struct {
 // agent never named, ErrNoItem for one a repository's launch started, and ErrNoFence for a
 // run's whose fence is no longer kept.
 func (s *Service) Resume(ctx context.Context, req ResumeRequest) (LaunchResult, error) {
+	return s.resume(ctx, req, false)
+}
+
+// resume is Resume, quiet for one that leaves a terminal that hosts launches where it is, as
+// each of a ResumeMany's but its last does.
+func (s *Service) resume(ctx context.Context, req ResumeRequest, quiet bool) (LaunchResult, error) {
 	prev, fenced, err := s.resumeOf(ctx, req)
 	if err != nil {
 		return LaunchResult{}, err
@@ -296,7 +303,7 @@ func (s *Service) Resume(ctx context.Context, req ResumeRequest) (LaunchResult, 
 		ItemID: prev.ItemID, Agent: prev.Agent, Profile: prev.Profile, Worktree: new(prev.Worktree != ""),
 		Alongside: req.Alongside,
 	}
-	ref := sessionRef{id: s.newID(), resume: prev.AgentSessionID, fence: fenced, takeOver: prev.RunID != 0}
+	ref := sessionRef{id: s.newID(), resume: prev.AgentSessionID, fence: fenced, takeOver: prev.RunID != 0, quiet: quiet}
 
 	p, err := s.plan(ctx, launch, planResume, ref)
 	if errors.Is(err, item.ErrNotFound) {

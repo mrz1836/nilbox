@@ -101,7 +101,8 @@ func lateWords() string {
 
 // open starts the launch's script in its terminal: a host is handed the whole launch (its
 // folder, clone, names, and the newest tab it recorded for the folder), any other terminal
-// just the script. A launch that nobody asked for, a routine's, never takes focus.
+// just the script. A quiet launch (a routine's, which nobody asked for, and each of a
+// ResumeMany's but its last) never takes focus.
 func (s *Service) open(ctx context.Context, p planned, script string, ref sessionRef) (terminal.Opened, error) {
 	host, ok := p.driver.(terminal.Host)
 	if !ok {
@@ -122,6 +123,6 @@ func (s *Service) open(ctx context.Context, p planned, script string, ref sessio
 
 	return host.OpenLaunch(ctx, terminal.Launch{
 		Script: script, Dir: p.plan.Dir, Clone: p.clone.Dir, Agent: string(p.res.Agent.ID), Repo: p.row.Name, Pane: p.paneName(),
-		Tab: p.tabTitle(ref.resume != ""), Focus: !ref.routine, Known: known, Page: p.pageURL(),
+		Tab: p.tabTitle(ref.resume != ""), Focus: !ref.quiet, Known: known, Page: p.pageURL(),
 	})
 }

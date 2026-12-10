@@ -41,7 +41,8 @@ type Launch struct {
 	// Tab is the tab's title: "<Agent> · <prompt nickname>".
 	Tab string
 
-	// Focus brings the host forward; false for a routine's launch.
+	// Focus brings the host forward; false for a routine's launch, and for each resume of
+	// several at once but the last.
 	Focus bool
 
 	// Known is the newest Ref recorded for Dir, or "".

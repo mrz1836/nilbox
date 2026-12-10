@@ -628,7 +628,7 @@ func (s *Service) Preview(ctx context.Context, req LaunchRequest) (Preview, erro
 // lookup. The script only changes into the directory and runs the agent; it never checks
 // out, stashes, fetches, switches branches, or creates worktrees.
 func (s *Service) Launch(ctx context.Context, req LaunchRequest) (LaunchResult, error) {
-	ref := sessionRef{id: s.newID(), routine: req.Routine != nil}
+	ref := sessionRef{id: s.newID(), quiet: req.Routine != nil}
 
 	p, err := s.plan(ctx, req, planLaunch, ref)
 	if err != nil {
