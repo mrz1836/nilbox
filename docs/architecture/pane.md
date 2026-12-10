@@ -84,14 +84,15 @@ A cancelled context returns its own error, not a timeout. Two more come from sta
 
 `Client` also carries `Env` (the app's environment).
 
-- **`Start(ctx, app, background)`** runs `/usr/bin/env -i HOME=… PATH=… USER=… LOGNAME=… TMPDIR=… /usr/bin/open
-  [-g] --env DO_NOT_TRACK=1 --env RUNPANE_TELEMETRY_DISABLED=1 -a <Pane.app>`, then asks `Repos` every
+- **`Start(ctx, app, background)`** runs `/usr/bin/env -i HOME=… PATH=… USER=… LOGNAME=… TMPDIR=… SHELL=…
+  /usr/bin/open [-g] --env DO_NOT_TRACK=1 --env RUNPANE_TELEMETRY_DISABLED=1 -a <Pane.app>`, then asks `Repos` every
   250 ms, for up to 20 s, until Pane answers (the wait is on the real clock, `clock.Sleep` and a context
   timeout, so no clock the caller holds can end it at once or never; a test runs it in a `synctest`
   bubble). `-g` (do not bring it forward) is for a routine's launch.
   **The environment is scrubbed on purpose:** `open` hands its caller's whole environment to a Pane it
-  starts, so every Pane tab would carry the app's API keys and agents' config folders. Only the five
-  variables above, when set, go through. On the first start of all it also waits for the shim to appear,
+  starts, so every Pane tab would carry the app's API keys and agents' config folders. Only the six
+  variables above, when set, go through. `SHELL` among them keeps Pane typing into the shell
+  `LoginShell` checked, rather than falling back to the account's. On the first start of all it also waits for the shim to appear,
   and never runs it before. It runs through the client's runner, never a shell.
 - **`Running`** is `Repos` answering: enough to decide to start Pane, not enough to write its config.
 - **`Quit(ctx)`** is the stricter question before writing Pane's config: `Repos` fails with

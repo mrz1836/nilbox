@@ -116,7 +116,7 @@ type Launcher struct {
 	Run execpath.Runner
 
 	// Env is the app's environment, which the login shell is found from and `open` is given
-	// five variables of.
+	// six variables of (HOME, PATH, USER, LOGNAME, TMPDIR, and SHELL).
 	Env []string
 
 	// Home is the user's home folder, where Pane keeps its config and its shim.

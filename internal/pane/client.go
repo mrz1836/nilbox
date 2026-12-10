@@ -54,7 +54,7 @@ type Client struct {
 	ReadTimeout, WriteTimeout time.Duration
 
 	// Env is the app's environment, of which Start and Show give `open` only HOME, PATH, USER,
-	// LOGNAME, and TMPDIR.
+	// LOGNAME, TMPDIR, and SHELL.
 	Env []string
 }
 

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -93,7 +95,7 @@ func TestStartOpensPaneWithAScrubbedEnvironment(t *testing.T) {
 
 			open := []string{
 				envProgram, "-i", "HOME=/home/example", "PATH=/usr/bin:/bin", "USER=example", "LOGNAME=example",
-				"TMPDIR=/var/tmp/x", openProgram,
+				"TMPDIR=/var/tmp/x", "SHELL=/bin/zsh", openProgram,
 			}
 			if background {
 				open = append(open, "-g")
@@ -110,6 +112,28 @@ func TestStartOpensPaneWithAScrubbedEnvironment(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestStartHandsPaneTheShellALaunchChecked(t *testing.T) {
+	t.Parallel()
+
+	shell := filepath.Join(t.TempDir(), "zsh")
+	require.NoError(t, os.WriteFile(shell, []byte("x"), 0o600))
+
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakePane{shim: func([]string) string { return reposOK }}
+		c, r := f.client(t)
+		c.Env = append(slices.DeleteFunc(slices.Clone(c.Env), func(kv string) bool {
+			return strings.HasPrefix(kv, "SHELL=")
+		}), "SHELL="+shell)
+
+		require.NoError(t, c.Start(t.Context(), testApp(), true))
+
+		checked := LoginShell(t.Context(), c.Env, nil)
+		require.Equal(t, shell, checked)
+		assert.Contains(t, r.Calls()[0], "SHELL="+checked,
+			"Pane types into the shell the launch checked, not the account's it would fall back to")
+	})
 }
 
 func TestStartWaitsUntilPaneAnswersOnTheThirdPoll(t *testing.T) {
@@ -233,7 +257,7 @@ func TestShowSelectsTheTabThenRaisesPane(t *testing.T) {
 	assert.Equal(t, []string{c.Shim, "panes", "focus", "--pane", "p", "--panel", "q", "--source", "user", yesFlag, jsonFlag}, calls[0])
 	assert.Equal(t, []string{
 		envProgram, "-i", "HOME=/home/example", "PATH=/usr/bin:/bin", "USER=example", "LOGNAME=example",
-		"TMPDIR=/var/tmp/x", openProgram, "--env", "DO_NOT_TRACK=1", "--env", "RUNPANE_TELEMETRY_DISABLED=1",
+		"TMPDIR=/var/tmp/x", "SHELL=/bin/zsh", openProgram, "--env", "DO_NOT_TRACK=1", "--env", "RUNPANE_TELEMETRY_DISABLED=1",
 		"-a", "/Applications/Pane.app",
 	}, calls[1])
 }

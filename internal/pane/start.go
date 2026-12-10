@@ -27,9 +27,10 @@ const (
 
 // openEnv returns the only variables `open` is given. `open` hands the whole environment of
 // its caller to a Pane it starts, so every tab of Pane would carry the app's (API keys, an
-// agent's config folder, and so on).
+// agent's config folder, and so on). SHELL goes through so Pane types into the shell
+// LoginShell checked: without it, Pane falls back to the account's shell.
 func openEnv() []string {
-	return []string{"HOME", "PATH", "USER", "LOGNAME", "TMPDIR"}
+	return []string{"HOME", "PATH", "USER", "LOGNAME", "TMPDIR", "SHELL"}
 }
 
 // ErrDidNotStart is returned when Pane was opened but did not answer within twenty seconds, or
@@ -135,7 +136,7 @@ func (c Client) Quit(ctx context.Context) bool {
 }
 
 // open opens the Pane at app.Path, with the telemetry switches and nothing else of the
-// app's environment but the five variables a program needs.
+// app's environment but the variables a program needs (openEnv).
 func (c Client) open(ctx context.Context, app App, background bool) error {
 	args := []string{"-i"}
 
