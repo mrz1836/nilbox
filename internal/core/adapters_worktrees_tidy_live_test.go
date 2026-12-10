@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -107,10 +108,15 @@ func TestARemovalStaysDoneWhenPaneKeepsThePane(t *testing.T) {
 	assert.NoDirExists(t, made[0])
 
 	within(t, told, "the tidy-up")
+
+	// Pane's answer is handed over a moment before the worker logs what it made of it:
+	// stopping the worker in between would cut that off as a quit.
+	require.Eventually(t, func() bool {
+		return strings.Contains(logs.String(), "Pane kept the pane of a removed worktree")
+	}, tidyWait, 10*time.Millisecond, "the tidy-up says Pane kept the pane")
 	stop()
 
 	assert.Equal(t, panePaneID, after(t, p.call(archives), "--pane"), "told once the worktree was gone")
-	assert.Contains(t, logs.String(), "Pane kept the pane of a removed worktree")
 }
 
 // TestABulkRemovalNeverWaitsOnAHungPane removes three worktrees in one call while Pane hangs
