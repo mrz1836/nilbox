@@ -73,6 +73,7 @@ How the app behaves on your Mac, feature by feature, grouped as the README's Fea
 | Page                                                 | What's in it                                                                                  |
 |------------------------------------------------------|-----------------------------------------------------------------------------------------------|
 | [Launching a session](guide/launching-a-session.md)  | What a launch does: the terminal, Warp, locations, worktrees, a clone's own config, trust     |
+| [Pane](guide/pane.md)                                | Pane as your terminal: a pane per item, restarts and the run-once guard, runs, Settings → Pane, what Pane is told |
 | [Coding agents and profiles](guide/agents-and-profiles.md) | How the app finds Claude Code, Codex, and their profiles, and picks one                 |
 | [Launch defaults](guide/launch-defaults.md)          | What launches use for an org or a repository, a base branch, and the order they resolve in    |
 | [Prompts](guide/prompts.md)                          | The prompt library: starters, writing and checking a prompt, review replies, keeping them     |
