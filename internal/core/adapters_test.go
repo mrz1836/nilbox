@@ -448,6 +448,21 @@ func TestTheTerminalRunnerStartsATerminalWithoutAnyAgentSessionsVariables(t *tes
 	assert.Same(t, fake, terminalRunner(Options{Runner: fake}, search, environ), "a test's runner runs the terminals")
 }
 
+// TestTheTerminalRunnerLeavesOutPanesOwnVariables: the app started from a Pane
+// tab must not hand that tab's IDs to a terminal it starts (open passes its whole
+// environment on), or every session in it would read as running in that Pane tab.
+func TestTheTerminalRunnerLeavesOutPanesOwnVariables(t *testing.T) {
+	t.Parallel()
+
+	runner, ok := terminalRunner(Options{}, execpath.Search{}, []string{
+		"PATH=/usr/bin", "PANE_SESSION_ID=6d74cb82", "PANE_PANEL_ID=2da09cb1", "PANE_WORKSPACE_PATH=/w/pr-7",
+		"MY_PANE_ID=kept", "LANG=C",
+	}).(execpath.Exec)
+	require.True(t, ok)
+	assert.Equal(t, []string{"PATH=/usr/bin", "MY_PANE_ID=kept", "LANG=C"}, runner.Env,
+		"every variable a Pane tab sets (PANE_*) goes, as Pane's own CLI runs without them")
+}
+
 func TestMergedPullRequestsKeyEachAnswerByRepositoryAndBranch(t *testing.T) {
 	t.Parallel()
 
