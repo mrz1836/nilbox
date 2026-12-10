@@ -728,6 +728,10 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	// A worktree's Open in terminal goes through the terminal the runs open in, which is
 	// built once the launcher is, below.
 	worktreeTerm := &worktreeTerminal{}
+	// A worktree the app removes has its pane archived in Pane, once the removal has let go
+	// of its locks, unless a launch is opening in its folder, which the launcher, built
+	// below, says.
+	tidy := &paneTidy{panes: panes, log: logger}
 
 	// The worktrees find git with gitread's own finder, so the git a guarded command runs
 	// (its Setup's) is the one every other worktree command runs: one clone, one git build.
@@ -753,6 +757,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Runs:     background,
 		Events:   opts.Events,
 		Clones:   clones,
+		Removed:  tidy,
 		Logger:   logger,
 	})
 
@@ -800,6 +805,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	}, alertReader, securityCloned))
 
 	background.launch, background.maker = launcher.NewBackgrounds(launch), worktreeMaker{maker: worktrees.NewMaker(sweeps)}
+	tidy.claims = launcher.NewFolderClaims(launch)
 
 	previews := launcher.NewPromptSource(launch)
 	// The review sheet and the issue sheet read and act through the inbox's one Actor, and

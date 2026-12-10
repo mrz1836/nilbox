@@ -74,6 +74,9 @@ func (*paneOpens) Check(context.Context) error { return nil }
 // Show shows any tab: the launches' own fakes never show one.
 func (*paneOpens) Show(context.Context, string, string) error { return nil }
 
+// ArchiveFolder archives nothing: the launches' own fakes are never tidied.
+func (*paneOpens) ArchiveFolder(context.Context, string) ([]string, error) { return []string{}, nil }
+
 // opening is a Pane that opens each launch as the function says, with nothing in the way.
 type opening func(ctx context.Context, l pane.Launch, o pane.Options) (pane.Result, error)
 
@@ -84,6 +87,8 @@ func (f opening) Open(ctx context.Context, l pane.Launch, o pane.Options) (pane.
 func (opening) Check(context.Context) error { return nil }
 
 func (opening) Show(context.Context, string, string) error { return nil }
+
+func (opening) ArchiveFolder(context.Context, string) ([]string, error) { return []string{}, nil }
 
 func paneAccessOver(opens *paneOpens, set settings.Settings) *paneAccess {
 	return &paneAccess{prefs: paneSettingsFake{set: set}, pane: opens}
@@ -361,7 +366,8 @@ func TestTheWholeOpenRunsUnderOneBudget(t *testing.T) {
 }
 
 // heldOpens is a Pane that holds each launch it is handed until the test releases it, and
-// counts how many it holds at once; entered hears each launch's folder as it arrives.
+// counts how many it holds at once; entered hears each launch's folder as it arrives. It
+// records each folder it is asked to archive the panes of, and archives none.
 type heldOpens struct {
 	release chan struct{}
 	entered chan string
@@ -369,6 +375,7 @@ type heldOpens struct {
 	mu            sync.Mutex
 	running, most int
 	opened        []string
+	archives      []string
 }
 
 func newHeldOpens() *heldOpens {
@@ -396,6 +403,23 @@ func (h *heldOpens) Open(_ context.Context, l pane.Launch, _ pane.Options) (pane
 func (*heldOpens) Check(context.Context) error { return nil }
 
 func (*heldOpens) Show(context.Context, string, string) error { return nil }
+
+func (h *heldOpens) ArchiveFolder(_ context.Context, dir string) ([]string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	h.archives = append(h.archives, dir)
+
+	return []string{}, nil
+}
+
+// asked returns the folders it was asked to archive the panes of.
+func (h *heldOpens) asked() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	return slices.Clone(h.archives)
+}
 
 // counts returns how many launches it was handed, and the most it held at once.
 func (h *heldOpens) counts() (opened, most int) {

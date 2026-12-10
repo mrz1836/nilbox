@@ -25,12 +25,13 @@ type paneSettings interface {
 	Get(ctx context.Context) (settings.Settings, error)
 }
 
-// paneLauncher opens launches in Pane, checks what would refuse one, and shows a tab of it:
-// pane.Launcher.
+// paneLauncher opens launches in Pane, checks what would refuse one, shows a tab of it, and
+// archives the pane of a folder the app removed: pane.Launcher.
 type paneLauncher interface {
 	Open(ctx context.Context, l pane.Launch, o pane.Options) (pane.Result, error)
 	Check(ctx context.Context) error
 	Show(ctx context.Context, paneID, panelID string) error
+	ArchiveFolder(ctx context.Context, dir string) ([]string, error)
 }
 
 // paneAccess is the app's way to Pane: it opens a launch there (terminal.PaneLauncher),
@@ -302,6 +303,10 @@ func paneWords(err error, repo string) error {
 // paneSentence is the words for err when it is one of Pane's, or "".
 func paneSentence(err error, repo string) string {
 	if busy, ok := errors.AsType[folderBusyError](err); ok {
+		if busy.Holder == tidyHolder {
+			return "Pane is still archiving the pane of the worktree removed from this folder. Launch again in a moment."
+		}
+
 		return fmt.Sprintf("Pane is still opening %s in this folder. Launch again once its tab is open.", busy.Holder)
 	}
 

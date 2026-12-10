@@ -2,14 +2,18 @@ package core
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
+	"time"
 
 	"github.com/mrz1836/nilbox/internal/execpath"
 	"github.com/mrz1836/nilbox/internal/github"
 	"github.com/mrz1836/nilbox/internal/inbox"
 	"github.com/mrz1836/nilbox/internal/item"
 	"github.com/mrz1836/nilbox/internal/logging"
+	"github.com/mrz1836/nilbox/internal/pane"
 	"github.com/mrz1836/nilbox/internal/scriptrun"
 	"github.com/mrz1836/nilbox/internal/settings"
 	"github.com/mrz1836/nilbox/internal/shellenv"
@@ -39,6 +43,112 @@ func (w *worktreeTerminal) OpenFolder(ctx context.Context, dir string) error {
 	}
 
 	return w.opener.OpenFolder(ctx, scriptrun.FolderScript, dir)
+}
+
+// tidyTimeout is how long the tidy-up of a removed worktree's pane may take, Pane's answers
+// included. Past it the pane is left as it is.
+const tidyTimeout = 10 * time.Second
+
+// tidyHolder names the tidy-up as what holds a folder's lock in Pane (withFolder).
+const tidyHolder = "the tidy-up of a removed worktree's pane"
+
+var (
+	// errLaunchOpening is why the tidy-up leaves a removed worktree's pane while a launch is
+	// opening in its folder.
+	errLaunchOpening = errors.New("a launch is opening in the folder")
+
+	// errFolderBack is why it leaves the pane of a folder that is there again, or can't be
+	// looked at.
+	errFolderBack = errors.New("the folder is there again")
+)
+
+// launchClaims tells whether a launch is opening in a folder now: launcher.FolderClaims.
+type launchClaims interface {
+	Opening(dir string) bool
+}
+
+// paneTidy is what the worktree service tells of each worktree a removal took
+// (worktrees.RemovalNotifier): it archives that folder's pane in Pane, so Pane keeps no pane
+// of a folder that is gone, while the item's next launch brings the pane back by the ref its
+// launch recorded. It reaches Pane through the app's one paneAccess, under the folder's lock
+// there.
+type paneTidy struct {
+	panes *paneAccess
+
+	// claims are the launcher's claims on the folders its launches open in. Core sets them
+	// once the launcher is built, before any work starts; nil reads none.
+	claims launchClaims
+
+	log *slog.Logger
+}
+
+var _ worktrees.RemovalNotifier = (*paneTidy)(nil)
+
+// Removed archives the panes Pane lists at path that the app adopted
+// (pane.Launcher.ArchiveFolder), path being a worktree the app has just removed, within
+// tidyTimeout. It never starts Pane, and asks it nothing when a launch is opening in the
+// folder (the launcher claims it, or holds its lock in Pane, which is never waited for) or
+// the folder is there again, made by a launch since the removal: that pane may run the
+// launch's agent, which an archive would stop. A refusal (an agent still mid-turn, a tab's
+// unsent input) or a failure leaves the pane and is logged; the removal stays done.
+func (t *paneTidy) Removed(ctx context.Context, path string) {
+	ctx, cancel := context.WithTimeout(ctx, tidyTimeout)
+	defer cancel()
+
+	archived, err := t.archive(ctx, path)
+	t.logged(ctx, path, archived, err)
+}
+
+// archive archives the adopted panes of path, the removed folder, unless a launch is opening
+// there or the folder is there again, and returns their IDs.
+func (t *paneTidy) archive(ctx context.Context, path string) ([]string, error) {
+	if t.claims != nil && t.claims.Opening(path) {
+		return nil, errLaunchOpening
+	}
+
+	var archived []string
+
+	err := t.panes.withFolder(path, tidyHolder, func() error {
+		if _, statErr := os.Lstat(path); !errors.Is(statErr, fs.ErrNotExist) {
+			return errFolderBack
+		}
+
+		var archiveErr error
+
+		archived, archiveErr = t.panes.pane.ArchiveFolder(ctx, path)
+
+		return archiveErr
+	})
+
+	return archived, err
+}
+
+// logged logs how the tidy-up of path went: the panes it archived, and why it left any.
+func (t *paneTidy) logged(ctx context.Context, path string, archived []string, err error) {
+	log := logging.Or(t.log)
+
+	if len(archived) > 0 {
+		log.InfoContext(ctx, "archived the pane of a removed worktree in Pane", "folder", path, "panes", archived)
+	}
+
+	_, refused := errors.AsType[pane.RefusedError](err)
+
+	switch {
+	case err == nil:
+	case errors.Is(err, errFolderBusy), errors.Is(err, errLaunchOpening):
+		log.InfoContext(ctx, "left the pane of a removed worktree in Pane: a launch is opening in its folder",
+			"folder", path, "error", err)
+	case errors.Is(err, errFolderBack):
+		log.InfoContext(ctx, "left the pane of a removed worktree in Pane: its folder is there again", "folder", path)
+	case errors.Is(err, pane.ErrNotInstalled), errors.Is(err, pane.ErrTooOld), errors.Is(err, pane.ErrAppUnreadable),
+		errors.Is(err, pane.ErrNeverStarted), errors.Is(err, pane.ErrNotRunning):
+		log.DebugContext(ctx, "no Pane to tidy after a removed worktree", "folder", path, "error", err)
+	case refused:
+		log.InfoContext(ctx, "Pane kept the pane of a removed worktree; it stays until archived in Pane",
+			"folder", path, "error", err)
+	default:
+		log.WarnContext(ctx, "could not archive the pane of a removed worktree in Pane", "folder", path, "error", err)
+	}
 }
 
 // sweepSettings is the part of the settings the worktree service reads.
