@@ -22,9 +22,7 @@ const dsclWait = 3 * time.Second
 // when neither names one. It does not use the app's own shell reader, which would pass a shell
 // missing from /etc/shells off as zsh. Directory Services gets three seconds to answer.
 func LoginShell(ctx context.Context, env []string, run execpath.Runner) string {
-	shell := envValue(env, "SHELL")
-
-	if info, err := os.Stat(shell); shell != "" && err == nil && info.Mode().IsRegular() {
+	if shell := envShell(env); shell != "" {
 		return shell
 	}
 
@@ -36,15 +34,35 @@ func LoginShell(ctx context.Context, env []string, run execpath.Runner) string {
 	return accountShell(ctx, run, user)
 }
 
-// envValue returns the value of the named variable in env, or "".
-func envValue(env []string, name string) string {
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, name+"="); ok {
-			return v
-		}
+// envShell returns $SHELL from env when that file exists and is a regular file, as Pane
+// takes it, or "".
+func envShell(env []string) string {
+	shell := envValue(env, "SHELL")
+
+	if info, err := os.Stat(shell); shell != "" && err == nil && info.Mode().IsRegular() {
+		return shell
 	}
 
 	return ""
+}
+
+// envValue returns the value of the named variable in env, or "".
+func envValue(env []string, name string) string {
+	v, _ := envLookup(env, name)
+
+	return v
+}
+
+// envLookup returns the value of the named variable in env, the first that sets it, and
+// whether env sets it.
+func envLookup(env []string, name string) (string, bool) {
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, name+"="); ok {
+			return v, true
+		}
+	}
+
+	return "", false
 }
 
 // accountShell asks Directory Services for the shell of the account user.

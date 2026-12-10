@@ -25,12 +25,11 @@ const (
 	psProgram   = "/bin/ps"
 )
 
-// openEnv returns the only variables `open` is given. `open` hands the whole environment of
-// its caller to a Pane it starts, so every tab of Pane would carry the app's (API keys, an
-// agent's config folder, and so on). SHELL goes through so Pane types into the shell
-// LoginShell checked: without it, Pane falls back to the account's shell.
+// openEnv returns the only variables `open` is given, besides SHELL (open). `open` hands the
+// whole environment of its caller to a Pane it starts, so every tab of Pane would carry the
+// app's (API keys, an agent's config folder, and so on).
 func openEnv() []string {
-	return []string{"HOME", "PATH", "USER", "LOGNAME", "TMPDIR", "SHELL"}
+	return []string{"HOME", "PATH", "USER", "LOGNAME", "TMPDIR"}
 }
 
 // ErrDidNotStart is returned when Pane was opened but did not answer within twenty seconds, or
@@ -136,21 +135,9 @@ func (c Client) Quit(ctx context.Context) bool {
 }
 
 // open opens the Pane at app.Path, with the telemetry switches and nothing else of the
-// app's environment but the variables a program needs (openEnv).
+// app's environment but what openArgs passes.
 func (c Client) open(ctx context.Context, app App, background bool) error {
-	args := []string{"-i"}
-
-	for _, name := range openEnv() {
-		for _, kv := range c.Env {
-			if strings.HasPrefix(kv, name+"=") {
-				args = append(args, kv)
-
-				break
-			}
-		}
-	}
-
-	args = append(args, openProgram)
+	args := append(openArgs(c.Env), openProgram)
 	if background {
 		args = append(args, "-g")
 	}
@@ -166,6 +153,26 @@ func (c Client) open(ctx context.Context, app App, background bool) error {
 	}
 
 	return nil
+}
+
+// openArgs are env's arguments that start `open` through env with a scrubbed environment:
+// -i, the variables a program needs (openEnv), each as env has it, and SHELL when it is the
+// shell LoginShell takes (envShell). Pane then types into the shell the launch checked, and,
+// with no SHELL, falls back to the account's shell, as LoginShell does.
+func openArgs(env []string) []string {
+	args := []string{"-i"}
+
+	for _, name := range openEnv() {
+		if v, ok := envLookup(env, name); ok {
+			args = append(args, name+"="+v)
+		}
+	}
+
+	if shell := envShell(env); shell != "" {
+		args = append(args, "SHELL="+shell)
+	}
+
+	return args
 }
 
 // shimReady reports whether the shim at path is there to run.

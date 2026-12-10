@@ -95,8 +95,9 @@ A cancelled context returns its own error, not a timeout. Two more come from sta
   bubble). `-g` (do not bring it forward) is for a routine's launch.
   **The environment is scrubbed on purpose:** `open` hands its caller's whole environment to a Pane it
   starts, so every Pane tab would carry the app's API keys and agents' config folders. Only the six
-  variables above, when set, go through. `SHELL` among them keeps Pane typing into the shell
-  `LoginShell` checked, rather than falling back to the account's. On the first start of all it also waits for the shim to appear,
+  variables above, when set, go through, `SHELL` only when it names a regular file, as `LoginShell` takes
+  it (`envShell`): so Pane types into the shell the launch checked, and, with none, falls back to the
+  account's, as the check does. On the first start of all it also waits for the shim to appear,
   and never runs it before. It runs through the client's runner, never a shell.
 - **`Running`** is `Repos` answering: enough to decide to start Pane, not enough to write its config.
 - **`Quit(ctx)`** is the stricter question before writing Pane's config: `Repos` fails with

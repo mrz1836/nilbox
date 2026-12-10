@@ -76,6 +76,7 @@ func (f *fakePane) runner() *testutil.Runner {
 	}}
 }
 
+// client is a client of the fake, in an environment whose SHELL names a regular file.
 func (f *fakePane) client(t *testing.T) (Client, *testutil.Runner) {
 	t.Helper()
 
@@ -83,8 +84,18 @@ func (f *fakePane) client(t *testing.T) (Client, *testutil.Runner) {
 
 	return Client{Run: r, Shim: shimFile(t), Env: []string{
 		"HOME=/home/example", "PATH=/usr/bin:/bin", "USER=example", "LOGNAME=example", "TMPDIR=/var/tmp/x",
-		"ANTHROPIC_API_KEY=secret", "CLAUDE_CONFIG_DIR=/home/example/.cfg", "PANE_PANEL_ID=leak", "SHELL=/bin/zsh",
+		"ANTHROPIC_API_KEY=secret", "CLAUDE_CONFIG_DIR=/home/example/.cfg", "PANE_PANEL_ID=leak", "SHELL=" + loginShell(t),
 	}}, r
+}
+
+// loginShell makes a regular file that stands for the login shell $SHELL names.
+func loginShell(t *testing.T) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "zsh")
+	require.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
+
+	return path
 }
 
 func TestStartOpensPaneWithAScrubbedEnvironment(t *testing.T) {
@@ -99,7 +110,7 @@ func TestStartOpensPaneWithAScrubbedEnvironment(t *testing.T) {
 
 			open := []string{
 				envProgram, "-i", "HOME=/home/example", "PATH=/usr/bin:/bin", "USER=example", "LOGNAME=example",
-				"TMPDIR=/var/tmp/x", "SHELL=/bin/zsh", openProgram,
+				"TMPDIR=/var/tmp/x", "SHELL=" + envValue(c.Env, "SHELL"), openProgram,
 			}
 			if background {
 				open = append(open, "-g")
@@ -121,23 +132,37 @@ func TestStartOpensPaneWithAScrubbedEnvironment(t *testing.T) {
 func TestStartHandsPaneTheShellALaunchChecked(t *testing.T) {
 	t.Parallel()
 
-	shell := filepath.Join(t.TempDir(), "zsh")
-	require.NoError(t, os.WriteFile(shell, []byte("x"), 0o600))
+	for name, shellOf := range map[string]func(t *testing.T) string{
+		"a regular file": loginShell,
+		"a file that isn't there": func(t *testing.T) string {
+			t.Helper()
 
-	synctest.Test(t, func(t *testing.T) {
-		f := &fakePane{shim: func([]string) string { return reposOK }}
-		c, r := f.client(t)
-		c.Env = append(slices.DeleteFunc(slices.Clone(c.Env), func(kv string) bool {
-			return strings.HasPrefix(kv, "SHELL=")
-		}), "SHELL="+shell)
+			return filepath.Join(t.TempDir(), "zsh")
+		},
+		"a folder": func(t *testing.T) string {
+			t.Helper()
 
-		require.NoError(t, c.Start(t.Context(), testApp(), true))
+			return t.TempDir()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-		checked := LoginShell(t.Context(), c.Env, nil)
-		require.Equal(t, shell, checked)
-		assert.Contains(t, r.Calls()[0], "SHELL="+checked,
-			"Pane types into the shell the launch checked, not the account's it would fall back to")
-	})
+			synctest.Test(t, func(t *testing.T) {
+				f := &fakePane{shim: func([]string) string { return reposOK }}
+				c, r := f.client(t)
+				c.Env = append(slices.DeleteFunc(slices.Clone(c.Env), func(kv string) bool {
+					return strings.HasPrefix(kv, "SHELL=")
+				}), "SHELL="+shellOf(t))
+
+				require.NoError(t, c.Start(t.Context(), testApp(), true))
+
+				// With no SHELL, Pane takes the account's shell, as the check does with none.
+				checked := LoginShell(t.Context(), c.Env, nil)
+				assert.Equal(t, checked, envValue(r.Calls()[0], "SHELL"), "Pane types into the shell the launch checked")
+			})
+		})
+	}
 }
 
 func TestStartWaitsUntilPaneAnswersOnTheThirdPoll(t *testing.T) {
@@ -262,7 +287,8 @@ func TestShowSelectsTheTabThenRaisesPane(t *testing.T) {
 		shimCall(t, calls[0]))
 	assert.Equal(t, []string{
 		envProgram, "-i", "HOME=/home/example", "PATH=/usr/bin:/bin", "USER=example", "LOGNAME=example",
-		"TMPDIR=/var/tmp/x", "SHELL=/bin/zsh", openProgram, "--env", "DO_NOT_TRACK=1", "--env", "RUNPANE_TELEMETRY_DISABLED=1",
+		"TMPDIR=/var/tmp/x", "SHELL=" + envValue(c.Env, "SHELL"), openProgram, "--env", "DO_NOT_TRACK=1", "--env",
+		"RUNPANE_TELEMETRY_DISABLED=1",
 		"-a", "/Applications/Pane.app",
 	}, calls[1])
 }

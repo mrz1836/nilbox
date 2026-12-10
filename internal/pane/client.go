@@ -60,7 +60,8 @@ type Client struct {
 	ReadTimeout, WriteTimeout time.Duration
 
 	// Env is the app's environment: the shim runs without the Pane variables it names, and
-	// Start and Show give `open` only its HOME, PATH, USER, LOGNAME, TMPDIR, and SHELL.
+	// Start and Show give `open` only its HOME, PATH, USER, LOGNAME, TMPDIR, and SHELL, the
+	// last only as LoginShell takes it.
 	Env []string
 }
 
