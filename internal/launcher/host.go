@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/mrz1836/nilbox/internal/brand"
-	"github.com/mrz1836/nilbox/internal/item"
 	"github.com/mrz1836/nilbox/internal/launcher/terminal"
 )
 
@@ -69,18 +69,14 @@ func (p planned) tabTitle(resumed bool) string {
 }
 
 // pageURL is the item's github.com page, for a host to show beside the agent, or "" for a
-// repository's launch and for a launch that wasn't asked to show it.
+// repository's launch, for a launch that wasn't asked to show it, and for an address that
+// isn't one of github.com's. It is the item's own address, as GitHub gave it.
 func (p planned) pageURL() string {
-	if !p.showItem || p.row.Kind == "" {
+	if !p.showItem || p.row.Kind == "" || !strings.HasPrefix(p.row.URL, "https://github.com/") {
 		return ""
 	}
 
-	segment := "pull"
-	if p.row.Kind == item.KindIssue {
-		segment = "issues"
-	}
-
-	return fmt.Sprintf("https://github.com/%s/%s/%s/%d", p.row.Owner, p.row.Name, segment, p.row.Number)
+	return p.row.URL
 }
 
 // endedWords is what a launch script run again prints in a host's tab: that the session

@@ -2,7 +2,6 @@ package launcher
 
 import (
 	"context"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -276,19 +275,21 @@ func TestPageIsSetOnlyWithTheSettingOnAndOnlyForAnItem(t *testing.T) {
 
 	launches := host.all()
 	require.Len(t, launches, 3)
-	assert.Equal(t, "https://github.com/acme-org/"+exampleRepo+"/pull/7", launches[0].Page)
-	assert.Equal(t, "https://github.com/acme-org/"+exampleRepo+"/issues/"+launchIssueNumber(t, h), launches[1].Page)
+	assert.Equal(t, itemURL(t, h, h.trustedPR), launches[0].Page, "the item's own address")
+	assert.Equal(t, itemURL(t, h, h.issue), launches[1].Page)
+	assert.True(t, strings.HasPrefix(launches[0].Page, "https://github.com/"))
 	assert.Empty(t, launches[2].Page, "never for a repository's launch")
 }
 
-func launchIssueNumber(t *testing.T, h *launchHarness) string {
+// itemURL is the stored address of the item with id.
+func itemURL(t *testing.T, h *launchHarness, id int64) string {
 	t.Helper()
 
-	rows, err := h.service().loadItems(t.Context(), []int64{h.issue})
+	rows, err := h.service().loadItems(t.Context(), []int64{id})
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 
-	return strconv.Itoa(rows[0].Number)
+	return rows[0].URL
 }
 
 func TestTheLedgerRecordsTheHostTheRefAndBothNotices(t *testing.T) {
