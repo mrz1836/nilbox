@@ -217,7 +217,7 @@ export function PaneSettings({ id, settings, store, errorOf }: PaneSettingsProps
       <SwitchRow
         label="Show the item beside the agent"
         controlId={`${id}-pane-page`}
-        description="A new pane opens the pull request’s or issue’s GitHub page beside the agent, once. Pane’s browser needs you signed in to GitHub there for a private repository’s."
+        description="A new pane opens the pull request’s or issue’s GitHub page beside the agent, once. For a private repository, Pane’s browser needs you signed in to GitHub."
         error={errorOf('paneShowsItem')}
         checked={settings.paneShowsItem}
         onChange={(paneShowsItem) => {
