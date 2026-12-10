@@ -95,17 +95,20 @@ func (c Client) Show(ctx context.Context, app App, paneID, panelID string) error
 	return c.open(ctx, app, false)
 }
 
-// gone reports whether a refusal of `panes focus` is one of the two recorded for a pane that
-// can't be selected: it is archived, or Pane has no such pane.
+// gone reports whether a refusal of `panes focus` says the tab can't be selected because it
+// or its pane is gone: the pane is archived, or Pane has no such pane, or no such tab (one
+// closed in a pane still there, or one that belongs to another pane).
 func gone(r RefusedError) bool {
 	switch r.Code {
-	case "ERR_RUNPANE_PANE_NOT_FOUND":
+	case "ERR_RUNPANE_PANE_NOT_FOUND", "ERR_RUNPANE_PANEL_NOT_FOUND":
 		return true
 	case "ERR_DAEMON_REQUEST_FAILED":
-		return strings.Contains(r.Message, "is archived and cannot be focused")
+		if strings.Contains(r.Message, "is archived and cannot be focused") {
+			return true
+		}
 	}
 
-	return false
+	return strings.Contains(r.Message, "does not belong to Pane")
 }
 
 // paneProgram is the end of the path of Pane's own program, in any copy of the app.

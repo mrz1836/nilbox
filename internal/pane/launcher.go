@@ -178,11 +178,12 @@ func (l Launcher) Check(ctx context.Context) error {
 }
 
 // Show brings a tab of Pane forward, for Show in terminal: it selects the tab panelID of the
-// pane paneID and raises Pane (Client.Show), starting Pane first, in front, when it isn't
-// running, since the user asked to see it. Pane must be installed and new enough (Locate);
-// the login shell and Pane's config aren't checked, since nothing is typed. Pane refusing
-// the selection because the pane is archived or gone is ErrTabGone, and Pane is not raised.
-// Both IDs must pass ValidID before anything runs (ErrBadID).
+// pane paneID and raises Pane (Client.Show), starting Pane first when it isn't running,
+// since the user asked to see it. It starts it in the background, so only a tab Pane selects
+// brings it forward. Pane must be installed and new enough (Locate); the login shell and
+// Pane's config aren't checked, since nothing is typed. Pane refusing the selection because
+// the tab or its pane is gone is ErrTabGone, and Pane is not raised. Both IDs must pass
+// ValidID before anything runs (ErrBadID).
 func (l Launcher) Show(ctx context.Context, paneID, panelID string) error {
 	if !ValidID(paneID) || !ValidID(panelID) {
 		return ErrBadID
@@ -195,7 +196,7 @@ func (l Launcher) Show(ctx context.Context, paneID, panelID string) error {
 
 	client := l.client()
 
-	if _, err = l.running(ctx, client, app, true); err != nil {
+	if _, err = l.running(ctx, client, app, false); err != nil {
 		return err
 	}
 

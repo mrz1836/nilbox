@@ -455,6 +455,17 @@ func TestShowOfAPaneThatIsNotThereIsGone(t *testing.T) {
 	assert.Len(t, r.Calls(), 1)
 }
 
+func TestShowOfATabClosedInAPaneStillThereIsGone(t *testing.T) {
+	t.Parallel()
+
+	// The fixture is written by hand from Pane's bundle: no recording of it was kept.
+	c := recorded(t, "panes-focus-panel-gone", true)
+
+	err := c.Show(t.Context(), App{Path: filepath.Join(t.TempDir(), "Pane.app")}, paneA,
+		"9dec90bb-de26-4515-9b1d-8fcb817af17c")
+	require.ErrorIs(t, err, ErrTabGone, "and so open never runs: the replay answers that one command alone")
+}
+
 func TestShowPassesOtherRefusalsThroughUnchanged(t *testing.T) {
 	t.Parallel()
 

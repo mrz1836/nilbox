@@ -1056,7 +1056,7 @@ func TestShowSelectsTheTabThenBringsPaneForward(t *testing.T) {
 	}}, r.opens(), "then Pane is brought forward, by its path")
 }
 
-func TestShowStartsAPaneThatIsQuitInFront(t *testing.T) {
+func TestShowStartsAPaneThatIsQuitInTheBackgroundThenBringsItForward(t *testing.T) {
 	t.Parallel()
 
 	r := newPaneRig(t)
@@ -1067,15 +1067,17 @@ func TestShowStartsAPaneThatIsQuitInFront(t *testing.T) {
 	commands := r.commands()
 	assert.Equal(t, []string{asksRunning, "open"}, commands[:2], "started, since the user asked to see it")
 	assert.Equal(t, []string{focuses, "open"}, commands[len(commands)-2:], "then the tab is shown")
-	assert.NotContains(t, r.opens()[0], "-g", "in front")
+	assert.Contains(t, r.opens()[0], "-g", "in the background: only a tab Pane selects brings it forward")
+	assert.NotContains(t, r.opens()[1], "-g")
 }
 
 func TestShowOfATabGoneFromPaneDoesNotBringPaneForward(t *testing.T) {
 	t.Parallel()
 
 	for name, answer := range map[string]string{
-		"its pane archived":  "panes-focus-archived",
-		"its pane not there": "error-unknown-pane",
+		"its pane archived":                    "panes-focus-archived",
+		"its pane not there":                   "error-unknown-pane",
+		"the tab closed, its pane still there": "panes-focus-panel-gone",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1088,6 +1090,28 @@ func TestShowOfATabGoneFromPaneDoesNotBringPaneForward(t *testing.T) {
 			assert.Equal(t, []string{asksRunning, focuses}, r.commands(), "Pane is not raised, so it shows no dialog")
 		})
 	}
+
+	t.Run("the tab another pane's", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.raw(focuses, `{"ok":false,"error":{"message":"Panel `+panelA+` does not belong to Pane `+paneA+`"}}`, 1)
+
+		require.ErrorIs(t, r.launcher().Show(t.Context(), paneA, panelA), ErrTabGone)
+		assert.Equal(t, []string{asksRunning, focuses}, r.commands())
+	})
+
+	t.Run("a quit Pane, started for a tab gone", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.running = false
+		r.answer(focuses, "panes-focus-panel-gone")
+
+		require.ErrorIs(t, r.launcher().Show(t.Context(), paneA, panelA), ErrTabGone)
+		require.Len(t, r.opens(), 1, "only the start")
+		assert.Contains(t, r.opens()[0], "-g", "which leaves Pane behind the window")
+	})
 }
 
 func TestShowRefusesBeforeAskingPaneAnything(t *testing.T) {
