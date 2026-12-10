@@ -4,7 +4,9 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/mrz1836/nilbox/internal/brand"
@@ -67,7 +69,41 @@ type Script struct {
 	// Record, when set, runs Binary with Args under script(1) and records the run in its
 	// files, rather than replacing the script with Binary.
 	Record *Recording
+
+	// RunOnce, when set, makes the script start nothing the second time it runs, or when
+	// it first runs too late. A terminal that hosts launches needs it: such a host types
+	// a tab's command again when its tab is resumed. A Record script ignores it.
+	RunOnce *RunOnce
 }
+
+// RunOnce is a launch script's guard against running again, and against starting late. The
+// script makes Marker with one atomic step, then compares the clock to Deadline, so a late
+// first run also uses the script up. Either way it prints a message and exits 0, before it
+// changes into the folder, so it works when the worktree is gone.
+type RunOnce struct {
+	// Marker is the file the first run creates, such as the script's name with RanSuffix.
+	// A ScriptWriter sets it.
+	Marker string
+
+	// Message is what a later run prints.
+	Message string
+
+	// LateMessage is what a first run after Deadline prints.
+	LateMessage string
+
+	// Deadline is the last moment a first run may start the agent. A ScriptWriter sets a
+	// zero one to its clock's now plus RunOnceDeadline.
+	Deadline time.Time
+}
+
+// RunOnceDeadline is how long after it is written a launch script may still start its
+// agent: the shorter of the two agents' grace periods the observers wait for a launched
+// agent to show up, so a tab typed later than that starts nothing.
+const RunOnceDeadline = 60 * time.Second
+
+// dateTool is the shell word that reads the clock for the deadline, by its absolute path
+// so the user's PATH can't change it.
+const dateTool = "/bin/date"
 
 // Recording is how a script records a run the app follows. The command runs under
 // script(1), which gives it a pseudo-terminal (so colors and passphrase prompts work) and
@@ -137,6 +173,12 @@ func (POSIXRenderer) Extension() string { return ".command" }
 //	prompt=$(cat -- '<prompt file>')
 //	exec '<agent>' "$prompt" '<arg>' ...
 //
+// With a RunOnce, the guard comes right after set -eu, before the cd (so it works when the
+// folder is gone):
+//
+//	if ! (set -C; : > '<marker>') 2>/dev/null; then printf '%s\n' '<message>'; exit 0; fi
+//	if [ "$(/bin/date +%s)" -gt <deadline> ]; then printf '%s\n' '<late message>'; exit 0; fi
+//
 // or, with PromptLast, exec '<agent>' '<arg>' ... "$prompt", and with NoPrompt, no
 // prompt line and exec '<agent>' '<arg>' ....
 //
@@ -182,6 +224,7 @@ func renderPOSIX(s Script, tool string) []byte {
 		b.WriteString("cd -- " + textutil.ShellQuote(s.Dir) + " || finish 1\n")
 	} else {
 		b.WriteString("set -eu\n")
+		writeRunOnce(&b, s.RunOnce)
 		b.WriteString("cd -- " + textutil.ShellQuote(s.Dir) + " || exit 1\n")
 	}
 
@@ -200,6 +243,25 @@ func renderPOSIX(s Script, tool string) []byte {
 	}
 
 	return []byte(b.String())
+}
+
+// writeRunOnce writes the guard: the marker made in one atomic step (set -C makes > fail on
+// an existing file, as O_EXCL does, in a subshell so nothing else changes), then the
+// deadline. A test-then-create pair would let two runs at the same moment both through.
+func writeRunOnce(b *strings.Builder, r *RunOnce) {
+	if r == nil {
+		return
+	}
+
+	b.WriteString("if ! (set -C; : > " + textutil.ShellQuote(r.Marker) + ") 2>/dev/null; then " +
+		printLine(r.Message) + "; exit 0; fi\n")
+	b.WriteString(`if [ "$(` + dateTool + ` +%s)" -gt ` + strconv.FormatInt(r.Deadline.Unix(), 10) + " ]; then " +
+		printLine(r.LateMessage) + "; exit 0; fi\n")
+}
+
+// printLine returns the command that prints text, on one line, as it is.
+func printLine(text string) string {
+	return "printf '%s\\n' " + textutil.ShellQuote(oneLine(text))
 }
 
 // purpose is what the script's header says it is for.

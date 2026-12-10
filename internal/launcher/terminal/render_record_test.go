@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -110,6 +111,23 @@ func TestRenderGolden(t *testing.T) {
 				Env:        map[string]string{"CLAUDE_CONFIG_DIR": "/work/home/.claude_work"},
 				Unset:      []string{"OLD_VAR"},
 				PromptFile: "/data/launch/pr-7-20260314T150926Z-0a0b0c0d.prompt.md",
+			},
+		},
+		{
+			name: "launch run once",
+			script: Script{
+				Dir:        "/work/projects/example repo",
+				Binary:     "/work/bin/claude",
+				Args:       []string{"--name=Review · it's #7", "--model", "opus"},
+				Env:        map[string]string{"CLAUDE_CONFIG_DIR": "/work/home/.claude_work"},
+				Unset:      []string{"OLD_VAR", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"},
+				PromptFile: "/data/launch/pr-7-20260314T150926Z-0a0b0c0d.prompt.md",
+				RunOnce: &RunOnce{
+					Marker:      "/data/launch/pr-7-20260314T150926Z-0a0b0c0d.ran",
+					Message:     "example-repo #7: this session was started by " + brand.Name + " and has ended. Resume it from " + brand.Name + ".",
+					LateMessage: "This launch from " + brand.Name + " didn't start in time, so it was dropped.",
+					Deadline:    time.Date(2026, 3, 14, 15, 10, 26, 0, time.UTC),
+				},
 			},
 		},
 	}

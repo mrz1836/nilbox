@@ -22,6 +22,10 @@ const (
 	// PromptSuffix ends the name of the prompt file written beside a launch script.
 	PromptSuffix = ".prompt.md"
 
+	// RanSuffix ends the name of the marker a run-once script (Script.RunOnce) creates beside
+	// itself when it first runs.
+	RanSuffix = ".ran"
+
 	// scriptFilePerm makes scripts runnable by the user only.
 	scriptFilePerm fs.FileMode = 0o700
 
@@ -84,9 +88,9 @@ func WriteScript(dir, prefix string, s Script, now time.Time, random io.Reader, 
 // is pr-<number>, issue-<number>, run-<number>, or repo-<number>; anything else is
 // ErrInvalidScriptPrefix, and nothing is written.
 //
-// Afterwards it prunes the scripts in dir, and the prompt files beside them, older than
-// seven days, judged by the stamp in their names. Pruning touches no other file, and a
-// pruning failure is logged rather than failing the write.
+// Afterwards it prunes the scripts in dir, and the prompt files and run-once markers beside
+// them, older than seven days, judged by the stamp in their names. Pruning touches no other
+// file, and a pruning failure is logged rather than failing the write.
 func (w ScriptWriter) Write(dir, prefix string, s Script, now time.Time) (string, error) {
 	files, err := w.write(dir, prefix, s, nil, now)
 
@@ -127,6 +131,17 @@ func (w ScriptWriter) write(dir, prefix string, s Script, prompt *string, now ti
 	}
 
 	files := ScriptFiles{Script: base + renderer.Extension()}
+
+	if s.RunOnce != nil && s.Record == nil {
+		once := *s.RunOnce
+		once.Marker = base + RanSuffix
+
+		if once.Deadline.IsZero() {
+			once.Deadline = now.Add(RunOnceDeadline)
+		}
+
+		s.RunOnce = &once
+	}
 
 	if prompt != nil {
 		files.Prompt = base + PromptSuffix
@@ -235,8 +250,8 @@ func writeNewFile(path string, data []byte, perm os.FileMode) error {
 }
 
 // pruneScripts removes the regular files in dir that are scripts with the extension ext,
-// or the prompt files beside them, and whose name stamp is more than scriptMaxAge before
-// now. The files just written carry now's stamp, so they are always kept.
+// or the prompt files and run-once markers beside them, and whose name stamp is more than
+// scriptMaxAge before now. The files just written carry now's stamp, so they are always kept.
 func pruneScripts(dir string, now time.Time, ext string, log *slog.Logger) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -262,7 +277,7 @@ func pruneScripts(dir string, now time.Time, ext string, log *slog.Logger) {
 // whose stamp is before cutoff.
 func stampBefore(name, ext string, cutoff time.Time) bool {
 	m := scriptFileName.FindStringSubmatch(name)
-	if m == nil || (m[2] != PromptSuffix && m[2] != ext) {
+	if m == nil || (m[2] != PromptSuffix && m[2] != RanSuffix && m[2] != ext) {
 		return false
 	}
 
