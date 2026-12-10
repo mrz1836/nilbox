@@ -188,7 +188,7 @@ func (d decider) offers() []Offer {
 	out := []Offer{d.draftChange()}
 
 	if !f.Draft {
-		out = []Offer{d.approveMerge(), d.approveAutoMerge(), d.merge(), d.autoMerge(), d.bypass()}
+		out = []Offer{d.approveMerge(), d.approveAutoMerge(), d.merge(), d.autoMerge(), d.approveBypass(), d.bypass()}
 	}
 
 	out = append(out, d.review(ActionApprove), d.review(ActionRequestChanges), d.review(ActionComment))
@@ -575,6 +575,40 @@ func (d decider) bypass() Offer {
 	return o
 }
 
+// approveBypass offers to approve, then merge past the branch's rules, for a user GitHub
+// lets do so, while the rules are what hold the merge back: the two steps of an approval
+// and a merge past the rules in one. It lists each rule the merge skips but the approval,
+// which it gives, and is never the sheet's button. Once the user approved this commit there
+// is nothing to approve, and the merge past the rules stands alone.
+func (d decider) approveBypass() Offer {
+	f := d.f
+	if f.ApprovedAtHead || !f.CanBypass || (f.MergeState != github.MergeStateBlocked && f.MergeState != github.MergeStateBehind) {
+		return Offer{}
+	}
+
+	rules := slices.DeleteFunc(skipped(f), func(s string) bool { return s == needsApproval })
+	if len(rules) == 0 {
+		rules = []string{"Branch protection blocks it."}
+	}
+
+	o := Offer{
+		Action: ActionApproveMergeBypass, Label: "Approve & " + strings.ToLower(mergeLabel(d.method)) + " past the rules",
+		Confirm: true, Warnings: append(rules, d.warnings(false)...),
+	}
+
+	if reason := d.firstOf(d.reviewBlock(ActionApprove), d.mergeBlock()); reason != "" {
+		o.Reason = reason
+	} else {
+		o.Enabled = true
+	}
+
+	return o
+}
+
+// needsApproval is the sentence of a merge past the rules that its approval, given first,
+// answers.
+const needsApproval = "It needs an approval."
+
 // skipped says what a merge past the rules goes around, one sentence each.
 func skipped(f Facts) []string {
 	out := []string{}
@@ -585,7 +619,7 @@ func skipped(f Facts) []string {
 	case f.ReviewRequired && f.Mine:
 		out = append(out, OwnApprovalSkipped)
 	case f.ReviewRequired:
-		out = append(out, "It needs an approval.")
+		out = append(out, needsApproval)
 	}
 
 	if f.RequiredFailing > 0 {

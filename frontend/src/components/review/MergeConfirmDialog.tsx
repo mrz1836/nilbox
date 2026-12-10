@@ -25,6 +25,7 @@ const mergeActions: ReadonlySet<ReviewAction> = new Set<ReviewAction>([
   'merge_now',
   'auto_merge',
   'merge_bypass',
+  'approve_merge_bypass',
 ])
 
 // merges reports an action that merges, which this dialog confirms; any other action that
@@ -71,6 +72,11 @@ function confirmText(review: Review, offer: ReviewOffer, method: MergeMethod): {
       return { title: `Merge ${into} automatically once its requirements are met?`, label: 'Merge when ready' }
     case 'merge_bypass':
       return { title: `Merge ${into} past the repository’s rules?`, label: `${capitalVerb} past the rules` }
+    case 'approve_merge_bypass':
+      return {
+        title: `Approve, and merge ${into} past the repository’s rules?`,
+        label: `Approve & ${verb} past the rules`,
+      }
     default:
       return { title: `Merge ${into}?`, label: capitalVerb }
   }
@@ -94,7 +100,7 @@ export function MergeConfirmDialog({
   const [accepted, setAccepted] = useState(false)
   const text = confirmText(review, offer, method)
   const warned = offer.warnings.length > 0
-  const past = offer.action === 'merge_bypass'
+  const past = offer.action === 'merge_bypass' || offer.action === 'approve_merge_bypass'
 
   return (
     <ConfirmDialog

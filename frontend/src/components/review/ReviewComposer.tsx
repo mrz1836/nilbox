@@ -68,6 +68,7 @@ export function replyActionOf(action: ReviewAction): ReplyAction {
     case 'merge_now':
     case 'auto_merge':
     case 'merge_bypass':
+    case 'approve_merge_bypass':
     case 'update_branch':
     case 'rebase_bot':
     case 'close':

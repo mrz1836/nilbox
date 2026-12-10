@@ -962,7 +962,10 @@ func TestEachOfferSaysWhatItsTextGoesWith(t *testing.T) {
 	f.Mine, f.CanBypass, f.ReviewRequired, f.CanClose = true, true, true, true
 
 	commentsFirst := []Action{ActionMerge, ActionMergeBypass, ActionAutoMerge, ActionClose, ActionConvertToDraft}
-	reviews := []Action{ActionApproveMerge, ActionApproveAutoMerge, ActionApprove, ActionRequestChanges, ActionComment}
+	reviews := []Action{
+		ActionApproveMerge, ActionApproveAutoMerge, ActionApproveMergeBypass, ActionApprove, ActionRequestChanges,
+		ActionComment,
+	}
 	plan := Decide(f, Prefs{Method: PrefRepo})
 
 	for _, a := range commentsFirst {
@@ -1445,4 +1448,54 @@ func TestApprovingHeldRunsIsNeverTheButton(t *testing.T) {
 
 	_, ok := Decide(f, Prefs{Method: PrefRepo}).offer(ActionApproveRuns)
 	assert.False(t, ok, "nothing is offered once it was merged or closed")
+}
+
+func TestDecideOffersAnApprovalAndAMergePastTheRules(t *testing.T) {
+	t.Parallel()
+
+	for _, state := range []string{github.MergeStateBehind, github.MergeStateBlocked} {
+		f := facts(state)
+		f.CanBypass, f.ReviewRequired = true, true
+
+		p := Decide(f, Prefs{Method: PrefRepo, BypassOwn: true})
+
+		past, ok := p.offer(ActionApproveMergeBypass)
+		require.True(t, ok, state)
+		assert.True(t, past.Enabled, state)
+		assert.True(t, past.Confirm, state)
+		assert.True(t, past.Reviews, state)
+		assert.Equal(t, "Approve & squash-merge past the rules", past.Label)
+		assert.NotContains(t, past.Warnings, needsApproval, "the approval is what it gives")
+		assert.NotEmpty(t, past.Warnings)
+		assert.NotEqual(t, ActionApproveMergeBypass, p.Primary, "never the sheet's button")
+	}
+
+	t.Run("not once approved, which leaves the merge past the rules alone", func(t *testing.T) {
+		t.Parallel()
+
+		f := facts(github.MergeStateBehind)
+		f.CanBypass, f.ApprovedAtHead = true, true
+
+		_, ok := Decide(f, Prefs{Method: PrefRepo}).offer(ActionApproveMergeBypass)
+		assert.False(t, ok)
+	})
+
+	t.Run("not when GitHub doesn't let the user past the rules", func(t *testing.T) {
+		t.Parallel()
+
+		_, ok := Decide(facts(github.MergeStateBehind), Prefs{Method: PrefRepo}).offer(ActionApproveMergeBypass)
+		assert.False(t, ok)
+	})
+
+	t.Run("not on the user's own pull request, which GitHub won't let them approve", func(t *testing.T) {
+		t.Parallel()
+
+		f := facts(github.MergeStateBlocked)
+		f.CanBypass, f.Mine = true, true
+
+		past, ok := Decide(f, Prefs{Method: PrefRepo}).offer(ActionApproveMergeBypass)
+		require.True(t, ok)
+		assert.False(t, past.Enabled)
+		assert.Contains(t, past.Reason, "own pull request")
+	})
 }

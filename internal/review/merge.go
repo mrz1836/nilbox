@@ -135,7 +135,7 @@ func (a *action) heldStep(state *github.MergeState) mergeStep {
 	held := state.Status == github.MergeStateBlocked || state.Status == github.MergeStateBehind
 
 	switch {
-	case a.kind == ActionMergeBypass && held && state.CanBypass:
+	case (a.kind == ActionMergeBypass || a.kind == ActionApproveMergeBypass) && held && state.CanBypass:
 		return mergeStepMerge
 	case state.Status == github.MergeStateBlocked && a.canAuto && a.approved():
 		return mergeStepAuto

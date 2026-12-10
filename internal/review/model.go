@@ -36,6 +36,11 @@ const (
 	// such as a repository admin. It is only ever the user's explicit, confirmed choice.
 	ActionMergeBypass Action = "merge_bypass"
 
+	// ActionApproveMergeBypass approves it, then merges it now past the branch's rules, for a
+	// user GitHub lets do so. Like ActionMergeBypass it is only ever the user's explicit,
+	// confirmed choice, and never the sheet's button.
+	ActionApproveMergeBypass Action = "approve_merge_bypass"
+
 	// ActionRequestChanges requests changes.
 	ActionRequestChanges Action = "request_changes"
 
@@ -89,13 +94,15 @@ func (a Action) changesState() bool {
 func (a Action) merges() bool {
 	return slices.Contains([]Action{
 		ActionApproveMerge, ActionApproveAutoMerge, ActionMerge, ActionAutoMerge, ActionMergeBypass,
+		ActionApproveMergeBypass,
 	}, a)
 }
 
 // reviews reports an action that submits a review.
 func (a Action) reviews() bool {
 	return slices.Contains([]Action{
-		ActionApprove, ActionApproveMerge, ActionApproveAutoMerge, ActionRequestChanges, ActionComment,
+		ActionApprove, ActionApproveMerge, ActionApproveAutoMerge, ActionApproveMergeBypass, ActionRequestChanges,
+		ActionComment,
 	}, a)
 }
 

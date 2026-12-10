@@ -1177,3 +1177,45 @@ func TestApprovingHeldRunsTakesWriteAccess(t *testing.T) {
 	require.ErrorIs(t, err, ErrNotOffered)
 	assert.Zero(t, h.github.called(callApprove))
 }
+
+func TestAnApprovalAndAMergePastTheRules(t *testing.T) {
+	t.Parallel()
+
+	t.Run("approves, then merges what the rules hold back", func(t *testing.T) {
+		t.Parallel()
+
+		h := bypassHarness(t)
+		h.github.states = []*github.MergeState{held(true)}
+
+		res := h.act(t, ActRequest{Action: ActionApproveMergeBypass, Method: MethodSquash, Accept: true})
+		assert.Equal(t, OutcomeMerged, res.Outcome)
+		assert.Equal(t, 1, h.github.called(callSubmit), "the approval")
+		require.Len(t, h.github.merges, 1)
+		assert.Equal(t, github.MergeInput{SHA: headA, Method: string(MethodSquash)}, h.github.merges[0])
+		assert.Contains(t, h.steps(t), "Squash-merging past the rules")
+	})
+
+	t.Run("is never sent unaccepted", func(t *testing.T) {
+		t.Parallel()
+
+		h := bypassHarness(t)
+
+		_, err := h.svc.Act(t.Context(), ActRequest{
+			ItemID: pullID, Action: ActionApproveMergeBypass, Head: headA, Method: MethodSquash,
+		})
+		require.ErrorIs(t, err, ErrWarningsNotAccepted)
+		assert.Zero(t, h.github.called(callSubmit), "no approval")
+		assert.Empty(t, h.github.merges)
+	})
+
+	t.Run("merges nothing once GitHub no longer lets the user past the rules", func(t *testing.T) {
+		t.Parallel()
+
+		h := bypassHarness(t)
+		h.github.states = []*github.MergeState{held(false)}
+
+		res := h.act(t, ActRequest{Action: ActionApproveMergeBypass, Method: MethodSquash, Accept: true})
+		assert.NotEqual(t, OutcomeMerged, res.Outcome)
+		assert.Empty(t, h.github.merges)
+	})
+}

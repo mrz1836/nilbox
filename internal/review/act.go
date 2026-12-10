@@ -483,7 +483,7 @@ func (a *action) follow(ctx context.Context, s *Service, tok github.Token) error
 	switch a.kind {
 	case ActionApprove, ActionRequestChanges, ActionComment:
 		return nil
-	case ActionApproveMerge, ActionMerge, ActionMergeBypass:
+	case ActionApproveMerge, ActionMerge, ActionMergeBypass, ActionApproveMergeBypass:
 		return a.guardedMerge(ctx, s, tok)
 	case ActionApproveAutoMerge, ActionAutoMerge:
 		return a.autoMerge(ctx, s, tok)

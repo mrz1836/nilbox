@@ -55,6 +55,12 @@ method): then `primary` puts it first on the user's own pull request that waits 
 (`waitsOnReview`: BLOCKED, an approval required, no required check failing or pending, no changes
 requested), and it still asks first.
 
+`approve_merge_bypass` ("approve & merge past the rules") is `merge_bypass` after an approval, for a
+user GitHub lets bypass on a pull request they haven't approved at the head: offered, never the
+sheet's button, with `merge_bypass`'s warnings less "It needs an approval.", and `heldStep` treats
+the two alike. It reviews (`Offer.Reviews`), so its text goes with the approval. A routine never
+sends it.
+
 The one other `merge_bypass` is a routine's (`ActRequest.Routine`, `json:"-"`, so the window can't
 send it; `pastrules.go`): `Act` refuses it unless the read finds the user's own pull request in that
 same state, offered past the rules (`OwnAwaitsApproval`, which the sheet also returns), warning of

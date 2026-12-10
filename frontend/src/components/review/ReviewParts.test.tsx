@@ -611,6 +611,33 @@ describe('MergeConfirmDialog', () => {
     await userEvent.click(confirm)
     expect(onConfirm).toHaveBeenCalledWith('MERGE')
   })
+
+  it('asks before an approval and a merge past the rules, naming both', async () => {
+    const onConfirm = vi.fn()
+    renderAt(
+      <MergeConfirmDialog
+        review={review()}
+        offer={offer({
+          action: 'approve_merge_bypass',
+          label: 'Approve & squash-merge past the rules',
+          confirm: true,
+          warnings: ["It's behind main, and the rules want it up to date."],
+        })}
+        onConfirm={onConfirm}
+        onCancel={vi.fn()}
+      />,
+    )
+
+    expect(
+      screen.getByRole('dialog', { name: 'Approve, and merge #7 into main past the repository’s rules?' }),
+    ).toBeVisible()
+
+    const confirm = screen.getByRole('button', { name: 'Approve & squash-merge past the rules' })
+    expect(confirm).toBeDisabled()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'I’m merging past the rules' }))
+    await userEvent.click(confirm)
+    expect(onConfirm).toHaveBeenCalledWith('SQUASH')
+  })
 })
 
 describe('ReviewHeader', () => {

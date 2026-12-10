@@ -423,7 +423,12 @@ export const actionLabels: Readonly<Record<Exclude<FixAction, ''>, string>> = {
 
 // isApproval reports an action that approves, a merge after it or not.
 function isApproval(action: ReviewAction): boolean {
-  return action === 'approve' || action === 'approve_merge' || action === 'approve_auto_merge'
+  return (
+    action === 'approve' ||
+    action === 'approve_merge' ||
+    action === 'approve_auto_merge' ||
+    action === 'approve_merge_bypass'
+  )
 }
 
 // fixNotes is what a pass adds to the review action sends (reviewNotes): under an approval,

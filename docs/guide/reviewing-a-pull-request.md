@@ -449,7 +449,11 @@ since you opened it, always show.
   merges only once you tick **I'm merging past the rules**. It still reads the merge state first:
   it refuses after a push, on conflicts, or once GitHub no longer lets you, and when GitHub would
   merge anyway by then, it's a plain merge. The toast says **Merged acme-org/api#212 past the
-  rules (squash)**. Nothing else in Nilbox merges past the rules but a routine you allow, on your
+  rules (squash)**. On a pull request you haven't approved, the menu also offers **Approve &
+  squash-merge past the rules**, which approves and then merges past the rules in one step,
+  asking first in the same way (minus the approval it gives, which it doesn't list). It is
+  never the main button, and a pull request of yours doesn't get it, since GitHub never lets
+  you approve your own. Nothing else in Nilbox merges past the rules but a routine you allow, on your
   own signed pull request that lacks only an approval ([how](autopilot/merge-and-post-review.md)),
   and no agent can.
 - **A step GitHub made stands.** An approval GitHub took and a merge it won't make yet comes back

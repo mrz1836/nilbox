@@ -49,7 +49,7 @@ export interface ActRequest {
 /**
  * Action is something the review sheet can do with a pull request.
  */
-export type Action = "" | "approve" | "approve_merge" | "approve_auto_merge" | "merge_now" | "auto_merge" | "merge_bypass" | "request_changes" | "comment" | "update_branch" | "rebase_bot" | "close" | "approve_runs" | "rerequest_review" | "mark_ready" | "convert_to_draft";
+export type Action = "" | "approve" | "approve_merge" | "approve_auto_merge" | "merge_now" | "auto_merge" | "merge_bypass" | "approve_merge_bypass" | "request_changes" | "comment" | "update_branch" | "rebase_bot" | "close" | "approve_runs" | "rerequest_review" | "mark_ready" | "convert_to_draft";
 
 /**
  * The values of Action, by the names of their Go constants.
@@ -93,6 +93,13 @@ export const Action = {
      * such as a repository admin. It is only ever the user's explicit, confirmed choice.
      */
     ActionMergeBypass: "merge_bypass",
+
+    /**
+     * ActionApproveMergeBypass approves it, then merges it now past the branch's rules, for a
+     * user GitHub lets do so. Like ActionMergeBypass it is only ever the user's explicit,
+     * confirmed choice, and never the sheet's button.
+     */
+    ActionApproveMergeBypass: "approve_merge_bypass",
 
     /**
      * ActionRequestChanges requests changes.
