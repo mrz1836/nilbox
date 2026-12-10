@@ -16,6 +16,7 @@ import { brand } from '../generated/brand'
 import { withRepoRule } from '../lib/repoRules'
 import { goesPastRules } from '../lib/routineBuilder'
 import type * as real from '../platform'
+import type * as realEndedTogether from '../platform/endedTogether'
 import type * as realPane from '../platform/pane'
 import { clockAt, FIXED_NOW, withClock } from './clock'
 import {
@@ -911,6 +912,37 @@ function createPanePlatform(): FakePanePlatform {
 
 // The test file's fake of platform/pane, which src/test/setup.ts installs for every test file.
 export const panePlatform = createPanePlatform()
+
+type EndedTogetherPlatform = typeof realEndedTogether
+
+// FakeEndedTogetherPlatform is platform/endedTogether with every function a mock of its Loose
+// form, as FakePlatform is the platform's.
+export type FakeEndedTogetherPlatform = {
+  [K in keyof EndedTogetherPlatform]: Mock<Loose<EndedTogetherPlatform[K]>>
+}
+
+// createEndedTogetherPlatform returns a fresh fake of platform/endedTogether: no sessions
+// ended together, a dismissal that goes through, and a resume of each session asked for.
+function createEndedTogetherPlatform(): FakeEndedTogetherPlatform {
+  return {
+    endedTogether: vi.fn(() => Promise.resolve([])),
+    dismissEndedTogether: vi.fn(() => Promise.resolve()),
+    resumeMany: vi.fn((ids: string[]) =>
+      Promise.resolve(
+        ids.map((id, i) => ({
+          sessionId: id,
+          state: 'resumed' as const,
+          message: '',
+          newSessionId: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+        })),
+      ),
+    ),
+  }
+}
+
+// The test file's fake of platform/endedTogether, which src/test/setup.ts installs for every
+// test file.
+export const endedTogetherPlatform = createEndedTogetherPlatform()
 
 // mocks lists the fake's functions by name, for a test that reads every call made, leaving
 // out the values the platform hands out as they are.

@@ -400,6 +400,9 @@ export type ItemResolution = NonNullLists<launcher.ItemResolution>
 export type LaunchRequest = NonNullLists<launcher.LaunchRequest>
 export type LaunchResult = NonNullLists<launcher.LaunchResult>
 export type ResumeRequest = launcher.ResumeRequest
+// ResumeOutcome is how one session of several resumed at once came out (platform/endedTogether).
+export type ResumeOutcome = launcher.ResumeOutcome
+export type ResumeState = launcher.ResumeState
 export type LaunchPreview = NonNullLists<launcher.Preview>
 export type Resolution = NonNullLists<launcher.Resolution>
 // A repository's launch, as the Deps page's Upgrade starts one: no item, so its

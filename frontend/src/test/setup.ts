@@ -9,6 +9,11 @@ import { installFocusVisible, resetFocusVisible } from './focusVisible'
 // test that renders the settings page needs no line of its own for it.
 vi.mock('../platform/pane', () => import('./platform').then((fake) => fake.panePlatform))
 
+// So are the calls of the sessions that ended together (src/platform/endedTogether.ts), which
+// a sessions panel's line and the window's dialog make; every test file gets their fake,
+// test/platform.tsx's endedTogetherPlatform.
+vi.mock('../platform/endedTogether', () => import('./platform').then((fake) => fake.endedTogetherPlatform))
+
 // jsdom lays nothing out, so it has no scrollIntoView; a no-op stands in, and a test that
 // cares spies on it.
 Element.prototype.scrollIntoView = function scrollIntoView() {

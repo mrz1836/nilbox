@@ -164,6 +164,9 @@ const SetupView = lazy(() => import('./components/setup/SetupView'))
 const CardGuideDialog = lazy(() =>
   import('./components/card/CardGuideDialog').then((m) => ({ default: m.CardGuideDialog })),
 )
+// The home of the dialog that resumes the sessions that ended together, which the menu bar's
+// line and a sessions panel's open, loads on its own just after the first paint.
+const EndedTogether = lazy(() => import('./components/EndedTogether'))
 // The settings' index, the words Find a setting searches, loads on its own as well: the
 // toolbar counts its matches only on the Settings page, which loads it with its own code
 // on its first visit, so the inbox's first paint never pays for it.
@@ -1995,6 +1998,9 @@ export function App() {
             </Suspense>
           )}
           <QuitDialog />
+          <Suspense fallback={null}>
+            <EndedTogether held={setup.showing} onReveal={showItem} />
+          </Suspense>
           <UpdateRestartDialog flow={restartFlow.step} onConfirm={restartFlow.confirm} onCancel={restartFlow.cancel} />
           <MoveDialog move={update.move} />
         </ToastQueue>

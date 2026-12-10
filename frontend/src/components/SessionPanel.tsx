@@ -1,4 +1,4 @@
-import { Suspense, useRef, useState } from 'react'
+import { lazy, Suspense, useRef, useState } from 'react'
 
 import { agentName } from '../lib/launch'
 import {
@@ -37,6 +37,11 @@ import { AlertIcon, CheckIcon, CopyIcon, EyeIcon, FolderIcon, PlayIcon, StopIcon
 import { LaunchHoldDialog, TakeOverDialog } from './launchDialogs'
 import { RelativeTime } from './RelativeTime'
 import { SessionDot } from './SessionDot'
+
+// The line of the sessions that ended together, above the list, loads on its own with the
+// dialog its Resume… opens (EndedTogether, given line), so the inbox's first paint never pays
+// for it.
+const EndedTogether = lazy(() => import('./EndedTogether'))
 
 // sessionWhat names what a session ran with: its profile and prompt, or that it resumed
 // an earlier one.
@@ -439,6 +444,9 @@ export function SessionPanel({ sessions, agents }: SessionPanelProps) {
   return (
     <div className="flex flex-col gap-2.5">
       <h3 className="text-sm font-semibold text-text">Agent sessions</h3>
+      <Suspense fallback={null}>
+        <EndedTogether line />
+      </Suspense>
       <ul className="flex flex-col">
         {sessions.map((s) => (
           <SessionEntry key={s.id} session={s} carrier={carrierOf(s, sessions)} agents={agents} />
