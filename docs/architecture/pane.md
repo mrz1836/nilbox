@@ -53,7 +53,8 @@ seconds and writes at 60 (`DefaultReadTimeout`, `DefaultWriteTimeout`).
 
 Each command's own result is decoded (they differ: `repos add` is `{ok, created, repo}`, `panes adopt`
 `{ok, repo, items[]}`, `panels create` `{ok, paneId, panelId}`, `panes restore` just `{"ok":true}`), leniently:
-unknown fields are ignored and only the fields read are required. `--agent` is passed only for
+unknown fields are ignored and only the fields read are required (a repository needs an ID above 0 and a
+folder, else `ErrUnreadable`). `--agent` is passed only for
 `agent.Claude` and `agent.Codex`, as `string(id)`.
 
 **IDs.** `ValidID` holds a pane or panel ID to the shape of a `pane://` link's (`^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`).
@@ -81,28 +82,32 @@ A cancelled context returns its own error, not a timeout. Two more come from sta
 
 ## Starting Pane, and bringing it forward
 
-`Client` also carries `Clock` (nil is the real one) and `Env` (the app's environment).
+`Client` also carries `Env` (the app's environment).
 
 - **`Start(ctx, app, background)`** runs `/usr/bin/env -i HOME=… PATH=… USER=… LOGNAME=… TMPDIR=… /usr/bin/open
   [-g] --env DO_NOT_TRACK=1 --env RUNPANE_TELEMETRY_DISABLED=1 -a <Pane.app>`, then asks `Repos` every
-  250 ms, for up to 20 s on `Clock`, until Pane answers. `-g` (do not bring it forward) is for a routine's launch.
+  250 ms, for up to 20 s, until Pane answers (the wait is on the real clock, `clock.Sleep` and a context
+  timeout, so no clock the caller holds can end it at once or never; a test runs it in a `synctest`
+  bubble). `-g` (do not bring it forward) is for a routine's launch.
   **The environment is scrubbed on purpose:** `open` hands its caller's whole environment to a Pane it
   starts, so every Pane tab would carry the app's API keys and agents' config folders. Only the five
   variables above, when set, go through. On the first start of all it also waits for the shim to appear,
   and never runs it before. It runs through the client's runner, never a shell.
 - **`Running`** is `Repos` answering: enough to decide to start Pane, not enough to write its config.
-- **`Quit(ctx, app)`** is the stricter question before writing Pane's config: `Repos` fails with
-  `ErrNotRunning` (not a timeout, a closed connection, or an unreadable answer) **and** no process runs
-  `<app.Path>/Contents/MacOS/Pane` (`ps -Ao comm`, read only). A `ps` that fails reads as "not sure".
+- **`Quit(ctx)`** is the stricter question before writing Pane's config: `Repos` fails with
+  `ErrNotRunning` (not a timeout, a closed connection, or an unreadable answer) **and** no process
+  anywhere runs a program ending in `/Contents/MacOS/Pane` (`ps -Ao comm`, read only), so another copy of
+  the app counts as running. A `ps` that fails reads as "not sure".
 - **`Show(ctx, app, paneID, panelID)`** runs `FocusTab`, then `open -a <Pane.app>` (the same scrubbed form,
   without `-g`), because `panels create` never raises the window and Pane's own `focus()` may not be allowed
-  to. Pane refusing the selection (an archived pane, a closed tab) is `ErrTabGone`, and Pane is not
-  raised. Both IDs must pass `ValidID` first.
+  to. Pane refusing the selection with one of the two recorded answers (`ERR_DAEMON_REQUEST_FAILED` saying
+  the pane "is archived and cannot be focused", or `ERR_RUNPANE_PANE_NOT_FOUND`) is `ErrTabGone`, and Pane
+  is not raised; any other refusal is returned as it came. Both IDs must pass `ValidID` first.
 
 ## The shell Pane types into
 
-`LoginShell(env, run)` finds the shell as Pane does: `$SHELL` from `env` when that file exists (even if
-`/etc/shells` does not list it), else `dscl . -read /Users/<user> UserShell`. It is not the app's shell
+`LoginShell(ctx, env, run)` finds the shell as Pane does: `$SHELL` from `env` when that file exists (even if
+`/etc/shells` does not list it), else `dscl . -read /Users/<user> UserShell`, which gets 3 seconds. It is not the app's shell
 reader, which falls back to zsh for a shell missing from `/etc/shells` and so could pass nu off as zsh.
 `ShellSupported(path)` is true for sh, bash, zsh, ksh, dash, and fish, by base name.
 
@@ -117,10 +122,15 @@ reader, which falls back to zsh for a shell missing from `/etc/shells` and so co
   `ErrUnreadable`.
 - **`TurnOff(home, switches...)`** sets `analytics.enabled` (`SwitchAnalytics`), or `gitAttributionEnabled`
   with `enableCommitFooter` (`SwitchAttribution`), to `false` and changes nothing else. It decodes the file into
-  a map with `UseNumber`, so every other key and number survives; it writes the file back with sorted keys
-  and two-space indentation, through a temporary file beside it (mode 0600) renamed into place, so a failed
-  write leaves the old file whole. Nothing here ever turns a setting on. **The caller refuses unless `Quit`
-  is true**: while Pane runs it rewrites its own file.
+  a map with `UseNumber`, so every other key and value is kept and numbers keep the text they were written
+  in (`1.0`, `1e3`, a 20-digit integer); non-ASCII text is kept as is. The layout is **not** kept: when it
+  writes, keys come out sorted and indented by two spaces. It writes nothing when the switches are already
+  off or none is named. Otherwise it writes a temporary file beside the config and renames it into place,
+  so a failed write leaves the old file whole and no temporary file behind; the file keeps its mode, never
+  wider than 0600. It refuses a file that is not exactly one JSON object, or whose `analytics` is neither an
+  object nor `null`. A `null` analytics, which `ReadSettings` reads as Pane's default (on), becomes an object
+  that says off, so the two agree afterwards. Nothing here ever turns a setting on. **The caller refuses
+  unless `Quit` is true**: while Pane runs it rewrites its own file.
 
 ## Tests
 

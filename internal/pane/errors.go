@@ -10,25 +10,25 @@ import (
 var (
 	// ErrNotInstalled is returned when Pane.app is in none of the folders looked in, or
 	// when the shim reports Pane gone (exit 127).
-	ErrNotInstalled = errors.New("the Pane app is not installed")
+	ErrNotInstalled = errors.New("the Pane app is not installed; install it from runpane.com")
 
 	// ErrTooOld is wrapped by TooOldError.
-	ErrTooOld = errors.New("the Pane app is too old")
+	ErrTooOld = errors.New("the Pane app is too old; update Pane")
 
 	// ErrNeverStarted is returned when the shim is missing: Pane writes it on its first
 	// start, so Pane has never been started.
-	ErrNeverStarted = errors.New("the Pane app has never been started")
+	ErrNeverStarted = errors.New("the Pane app has never been opened; open Pane once, then try again")
 
 	// ErrNotRunning is returned when Pane is installed but not running.
-	ErrNotRunning = errors.New("the Pane app is not running")
+	ErrNotRunning = errors.New("the Pane app is not running; open Pane and try again")
 
 	// ErrNotResponding is returned when Pane is running but did not answer in time, or
 	// closed the connection. After a write it means unconfirmed: Pane may still finish.
-	ErrNotResponding = errors.New("the Pane app did not answer")
+	ErrNotResponding = errors.New("the Pane app did not answer; wait a moment, or quit and reopen Pane")
 
 	// ErrUnreadable is returned for an answer that is not valid JSON, not the shape
 	// the command's result has, or that Pane itself says it could not read.
-	ErrUnreadable = errors.New("the Pane app gave an answer that could not be read")
+	ErrUnreadable = errors.New("the Pane app gave an answer this version can't read; update Pane or this app")
 
 	// ErrBadID is returned for a pane or panel ID that does not have the shape of a
 	// pane:// link's.
@@ -43,7 +43,7 @@ type TooOldError struct {
 
 // Error names the installed version and the oldest that works.
 func (e TooOldError) Error() string {
-	return fmt.Sprintf("Pane %s is too old, %s or newer is needed", e.Have, MinVersion)
+	return fmt.Sprintf("Pane %s is too old, %s or newer is needed; update Pane", e.Have, MinVersion)
 }
 
 // Unwrap returns ErrTooOld.
@@ -59,13 +59,27 @@ type RefusedError struct {
 	Message string
 }
 
-// Error returns Pane's message.
+// Error returns Pane's message, or when it gave none, the reason its code stands for.
 func (e RefusedError) Error() string {
 	if e.Message == "" {
-		return "Pane refused: " + e.Code
+		return "Pane refused: " + reason(e.Code)
 	}
 
 	return "Pane refused: " + e.Message
+}
+
+// reason words a refusal's code, for a refusal that came with no message.
+func reason(code string) string {
+	switch code {
+	case "agent-busy":
+		return "the agent in that pane is still finishing"
+	case "unsent-input":
+		return "a tab in that pane has input that was not sent"
+	case "":
+		return "no reason given"
+	}
+
+	return code
 }
 
 // HeldError is an adopt refused because a pane, archived or not, already holds the folder.

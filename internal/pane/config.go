@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 	"os"
@@ -96,40 +97,40 @@ func configPath(home string) string {
 }
 
 // readConfig reads Pane's config file: a regular file (never a link), at most configLimit
-// bytes. A missing one is ErrNeverStarted.
-func readConfig(home string) ([]byte, error) {
+// bytes. It returns the file's permission bits too. A missing one is ErrNeverStarted.
+func readConfig(home string) ([]byte, os.FileMode, error) {
 	path := configPath(home)
 
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, ErrNeverStarted
+		return nil, 0, ErrNeverStarted
 	}
 
 	if err != nil {
-		return nil, fmt.Errorf("%w: Pane's config: %w", ErrUnreadable, err)
+		return nil, 0, fmt.Errorf("%w: Pane's config: %w", ErrUnreadable, err)
 	}
 
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%w: Pane's config is not a regular file", ErrUnreadable)
+		return nil, 0, fmt.Errorf("%w: Pane's config is not a regular file", ErrUnreadable)
 	}
 
 	data, err := paths.ReadHead(path, configLimit+1)
 	if err != nil {
-		return nil, fmt.Errorf("%w: Pane's config: %w", ErrUnreadable, err)
+		return nil, 0, fmt.Errorf("%w: Pane's config: %w", ErrUnreadable, err)
 	}
 
 	if len(data) > configLimit {
-		return nil, fmt.Errorf("%w: Pane's config is over %d bytes", ErrUnreadable, configLimit)
+		return nil, 0, fmt.Errorf("%w: Pane's config is over %d bytes", ErrUnreadable, configLimit)
 	}
 
-	return data, nil
+	return data, info.Mode().Perm(), nil
 }
 
 // ReadSettings reads the keys of Pane's ~/.pane/config.json the app uses. A missing file is
 // ErrNeverStarted, and one that is a link, not a regular file, over 1 MiB, or not a JSON
 // object is ErrUnreadable. A key that is absent or of the wrong type has Pane's default.
 func ReadSettings(home string) (Settings, error) {
-	data, err := readConfig(home)
+	data, _, err := readConfig(home)
 	if err != nil {
 		return Settings{}, err
 	}
@@ -183,13 +184,16 @@ func hoursOr(raw json.RawMessage, def int) int {
 	return int(n)
 }
 
-// TurnOff sets the chosen switches of Pane's config to false and nothing else: every other key
-// and number is kept as read. It writes a temporary file beside the config with mode 0600 and
-// renames it into place, so a failed write leaves the old file whole. It never turns a
-// setting on. The caller must have checked that Pane is quit (Client.Quit): while Pane runs it
-// rewrites its own file.
+// TurnOff sets the chosen switches of Pane's config to false and nothing else. Every other
+// key and value is kept, numbers written as they were; what changes is the layout: keys come
+// out in sorted order, indented by two spaces. A file that already has the switches off, or a
+// call with no switch, is left untouched. Otherwise it writes a temporary file beside the
+// config and renames it into place, so a failed write leaves the old file whole, and the file
+// keeps its mode, never wider than 0600. It never turns a setting on. A file that is not one
+// JSON object, or whose analytics setting is neither an object nor null, is refused. The caller
+// must have checked that Pane is quit (Client.Quit): while Pane runs it rewrites its own file.
 func TurnOff(home string, which ...Switch) error {
-	data, err := readConfig(home)
+	data, mode, err := readConfig(home)
 	if err != nil {
 		return err
 	}
@@ -202,10 +206,23 @@ func TurnOff(home string, which ...Switch) error {
 		return fmt.Errorf("%w: Pane's config is not a JSON object", ErrUnreadable)
 	}
 
+	if _, err = dec.Token(); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("%w: Pane's config has more than one JSON value", ErrUnreadable)
+	}
+
+	changed := false
+
 	for _, s := range which {
-		if err = turnOff(doc, s); err != nil {
-			return err
+		c, offErr := turnOff(doc, s)
+		if offErr != nil {
+			return offErr
 		}
+
+		changed = changed || c
+	}
+
+	if !changed {
+		return nil
 	}
 
 	var out bytes.Buffer
@@ -218,36 +235,55 @@ func TurnOff(home string, which ...Switch) error {
 		return fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 
-	return replace(configPath(home), out.Bytes())
+	return replace(configPath(home), out.Bytes(), mode&0o600, os.Rename)
 }
 
-// turnOff sets one switch's keys to false in doc.
-func turnOff(doc map[string]any, s Switch) error {
+// turnOff sets one switch's keys to false in doc, and reports whether that changed anything.
+func turnOff(doc map[string]any, s Switch) (bool, error) {
 	switch s {
 	case SwitchAnalytics:
-		sub := map[string]any{}
+		return turnOffAnalytics(doc)
+	case SwitchAttribution:
+		changed := false
 
-		if v, ok := doc["analytics"]; ok {
-			if sub, ok = v.(map[string]any); !ok {
-				return fmt.Errorf("%w: Pane's analytics setting is not an object", ErrUnreadable)
+		for _, key := range []string{"gitAttributionEnabled", "enableCommitFooter"} {
+			if v, ok := doc[key].(bool); !ok || v {
+				doc[key] = false
+				changed = true
 			}
 		}
 
-		sub["enabled"] = false
-		doc["analytics"] = sub
-	case SwitchAttribution:
-		doc["gitAttributionEnabled"] = false
-		doc["enableCommitFooter"] = false
-	default:
-		return fmt.Errorf("%w: %q", ErrUnknownSwitch, s)
+		return changed, nil
 	}
 
-	return nil
+	return false, fmt.Errorf("%w: %q", ErrUnknownSwitch, s)
 }
 
-// replace writes data to a temporary file beside path, with mode 0600, and renames it over
-// path.
-func replace(path string, data []byte) (err error) {
+// turnOffAnalytics sets analytics.enabled to false. An analytics setting that is null, as
+// ReadSettings reads it as on, becomes an object that says off; one of another type is refused.
+func turnOffAnalytics(doc map[string]any) (bool, error) {
+	sub := map[string]any{}
+
+	if v, present := doc["analytics"]; present && v != nil {
+		var ok bool
+		if sub, ok = v.(map[string]any); !ok {
+			return false, fmt.Errorf("%w: Pane's analytics setting is not an object", ErrUnreadable)
+		}
+	}
+
+	if v, ok := sub["enabled"].(bool); ok && !v {
+		return false, nil
+	}
+
+	sub["enabled"] = false
+	doc["analytics"] = sub
+
+	return true, nil
+}
+
+// replace writes data to a temporary file beside path, gives it mode, and renames it over path
+// with rename.
+func replace(path string, data []byte, mode os.FileMode, rename func(oldpath, newpath string) error) (err error) {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".config-*.json")
 	if err != nil {
 		return fmt.Errorf("write Pane's config: %w", err)
@@ -259,12 +295,13 @@ func replace(path string, data []byte) (err error) {
 		}
 	}()
 
-	if err = tmp.Chmod(0o600); err == nil {
-		_, err = tmp.Write(data)
+	// The temporary file is 0600 until it is written, so a mode that forbids writing comes last.
+	if _, err = tmp.Write(data); err == nil {
+		err = tmp.Sync()
 	}
 
 	if err == nil {
-		err = tmp.Sync()
+		err = tmp.Chmod(mode)
 	}
 
 	if closeErr := tmp.Close(); err == nil {
@@ -272,7 +309,7 @@ func replace(path string, data []byte) (err error) {
 	}
 
 	if err == nil {
-		err = os.Rename(tmp.Name(), path)
+		err = rename(tmp.Name(), path)
 	}
 
 	if err != nil {

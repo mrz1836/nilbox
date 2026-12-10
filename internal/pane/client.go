@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/mrz1836/nilbox/internal/agent"
-	"github.com/mrz1836/nilbox/internal/clock"
 	"github.com/mrz1836/nilbox/internal/execpath"
 )
 
@@ -53,9 +52,6 @@ type Client struct {
 
 	// ReadTimeout and WriteTimeout bound a call that reads and one that changes something.
 	ReadTimeout, WriteTimeout time.Duration
-
-	// Clock tells the time Start waits by; nil is the real one.
-	Clock clock.Clock
 
 	// Env is the app's environment, of which Start and Show give `open` only HOME, PATH, USER,
 	// LOGNAME, and TMPDIR.
@@ -133,7 +129,7 @@ func (c Client) Repos(ctx context.Context) ([]Repo, error) {
 		return nil, err
 	}
 
-	return repos(res.Repos), nil
+	return repos(res.Repos)
 }
 
 // AddRepo saves the clone at path in Pane, and reports whether that made it new.
@@ -151,7 +147,12 @@ func (c Client) AddRepo(ctx context.Context, path string) (Repo, bool, error) {
 		return Repo{}, false, err
 	}
 
-	return res.Repo.repo(), res.Created, nil
+	repo, err := res.Repo.repo()
+	if err != nil {
+		return Repo{}, false, err
+	}
+
+	return repo, res.Created, nil
 }
 
 // Panes lists the repository's panes, or every repository's when repoID is 0. Archived
@@ -315,7 +316,7 @@ func appendTab(words []string, command string, a agent.ID, title string) []strin
 	}
 
 	if a == agent.Claude || a == agent.Codex {
-		words = append(words, "--agent", string(a))
+		words = append(words, agentFlag, string(a))
 	}
 
 	if title != "" {
@@ -350,15 +351,29 @@ type wireRepo struct {
 	Path string `json:"path"`
 }
 
-func (r wireRepo) repo() Repo { return Repo{ID: r.ID, Path: r.Path, Name: r.Name} }
-
-func repos(in []wireRepo) []Repo {
-	out := make([]Repo, 0, len(in))
-	for _, r := range in {
-		out = append(out, r.repo())
+// repo checks a repository as it is read: a Pane that answers ok with no ID or no folder
+// gave an answer that can't be used.
+func (r wireRepo) repo() (Repo, error) {
+	if r.ID <= 0 || r.Path == "" {
+		return Repo{}, fmt.Errorf("%w: a repository without an ID or a folder", ErrUnreadable)
 	}
 
-	return out
+	return Repo{ID: r.ID, Path: r.Path, Name: r.Name}, nil
+}
+
+func repos(in []wireRepo) ([]Repo, error) {
+	out := make([]Repo, 0, len(in))
+
+	for _, r := range in {
+		repo, err := r.repo()
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(out, repo)
+	}
+
+	return out, nil
 }
 
 // ok reports whether the answer said it worked.

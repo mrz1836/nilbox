@@ -339,7 +339,7 @@ func TestAgentFlagIsForTheKnownAgentsAlone(t *testing.T) {
 func TestEveryCallsArgv(t *testing.T) {
 	t.Parallel()
 
-	c, r := answering(`{"ok":true,"paneId":"p","panelId":"q","repos":[],"panes":[],"repo":{"id":3},"created":true,"items":[{"ok":true,"paneId":"p","panelId":"q"}]}`, 0)
+	c, r := answering(`{"ok":true,"paneId":"p","panelId":"q","repos":[{"id":3,"name":"clone","path":"/clone"}],"panes":[],"repo":{"id":3,"name":"clone","path":"/clone"},"created":true,"items":[{"ok":true,"paneId":"p","panelId":"q"}]}`, 0)
 	ctx := t.Context()
 	shim := "/shim/runpane"
 

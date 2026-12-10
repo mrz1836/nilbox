@@ -287,19 +287,19 @@ func TestQuit(t *testing.T) {
 		psErr  error
 		want   bool
 	}{
-		"quit and no process":       {reposNotUp, "/sbin/launchd\n/usr/bin/ssh\n", nil, true},
-		"quit but a process":        {reposNotUp, "/sbin/launchd\n" + program + "\n", nil, false},
-		"quit, another app's Pane":  {reposNotUp, "/Users/example/Applications/Pane.app/Contents/MacOS/Pane\n", nil, true},
-		"a timeout":                 {reposTimedOut, "", nil, false},
-		"a closed connection":       {`{"ok":false,"error":{"code":"ERR_RUNPANE_DAEMON_CLOSED","message":"m"}}`, "", nil, false},
-		"an unreadable answer":      {"garbage", "", nil, false},
-		"running":                   {reposOK, "", nil, false},
-		"quit but ps can't be read": {reposNotUp, "", errBoom, false},
+		"quit and no process":                 {reposNotUp, "/sbin/launchd\n/usr/bin/ssh\n", nil, true},
+		"quit but a process":                  {reposNotUp, "/sbin/launchd\n" + program + "\n", nil, false},
+		"quit, but another copy of Pane runs": {reposNotUp, "/Users/example/Applications/Pane.app/Contents/MacOS/Pane\n", nil, false},
+		"a timeout":                           {reposTimedOut, "", nil, false},
+		"a closed connection":                 {`{"ok":false,"error":{"code":"ERR_RUNPANE_DAEMON_CLOSED","message":"m"}}`, "", nil, false},
+		"an unreadable answer":                {"garbage", "", nil, false},
+		"running":                             {reposOK, "", nil, false},
+		"quit but ps can't be read":           {reposNotUp, "", errBoom, false},
 	} {
 		f := &fakePane{shim: func([]string) string { return tc.answer }, ps: tc.ps, psErr: tc.psErr}
 		c, _ := f.client(t)
 
-		assert.Equal(t, tc.want, c.Quit(t.Context(), testApp()), name)
+		assert.Equal(t, tc.want, c.Quit(t.Context()), name)
 	}
 }
 
@@ -319,7 +319,7 @@ func TestLoginShell(t *testing.T) {
 
 		r := dscl("UserShell: /bin/zsh\n", nil)
 
-		assert.Equal(t, unlisted, LoginShell([]string{"SHELL=" + unlisted, "USER=example"}, r))
+		assert.Equal(t, unlisted, LoginShell(t.Context(), []string{"SHELL=" + unlisted, "USER=example"}, r))
 		assert.Empty(t, r.Calls())
 	})
 
@@ -328,7 +328,7 @@ func TestLoginShell(t *testing.T) {
 
 		r := dscl("UserShell: /bin/fish\n", nil)
 
-		got := LoginShell([]string{"SHELL=" + filepath.Join(dir, "missing"), "USER=example"}, r)
+		got := LoginShell(t.Context(), []string{"SHELL=" + filepath.Join(dir, "missing"), "USER=example"}, r)
 		assert.Equal(t, "/bin/fish", got)
 		assert.Equal(t, [][]string{{dsclProgram, ".", "-read", "/Users/example", "UserShell"}}, r.Calls())
 	})
@@ -336,22 +336,22 @@ func TestLoginShell(t *testing.T) {
 	t.Run("no $SHELL, and LOGNAME for the user", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Equal(t, "/bin/bash", LoginShell([]string{"LOGNAME=example"}, dscl("UserShell: /bin/bash", nil)))
+		assert.Equal(t, "/bin/bash", LoginShell(t.Context(), []string{"LOGNAME=example"}, dscl("UserShell: /bin/bash", nil)))
 	})
 
 	t.Run("a folder is no shell", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Equal(t, "/bin/sh", LoginShell([]string{"SHELL=" + dir, "USER=u"}, dscl("UserShell: /bin/sh\n", nil)))
+		assert.Equal(t, "/bin/sh", LoginShell(t.Context(), []string{"SHELL=" + dir, "USER=u"}, dscl("UserShell: /bin/sh\n", nil)))
 	})
 
 	t.Run("nothing to go on", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Empty(t, LoginShell(nil, dscl("UserShell: /bin/sh\n", nil)))
-		assert.Empty(t, LoginShell([]string{"USER=u"}, dscl("", errBoom)))
-		assert.Empty(t, LoginShell([]string{"USER=u"}, dscl("garbage\n", nil)))
-		assert.Empty(t, LoginShell([]string{"USER=u"}, nil))
+		assert.Empty(t, LoginShell(t.Context(), nil, dscl("UserShell: /bin/sh\n", nil)))
+		assert.Empty(t, LoginShell(t.Context(), []string{"USER=u"}, dscl("", errBoom)))
+		assert.Empty(t, LoginShell(t.Context(), []string{"USER=u"}, dscl("garbage\n", nil)))
+		assert.Empty(t, LoginShell(t.Context(), []string{"USER=u"}, nil))
 	})
 }
 

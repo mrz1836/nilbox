@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/mrz1836/nilbox/internal/execpath"
 )
@@ -13,11 +14,14 @@ import (
 // dsclProgram reads an account's shell from Directory Services.
 const dsclProgram = "/usr/bin/dscl"
 
+// dsclWait is how long Directory Services has to answer.
+const dsclWait = 3 * time.Second
+
 // LoginShell finds the shell Pane types a command into, as Pane does: $SHELL from env when
 // that file exists, else the account's shell from Directory Services (dscl). It returns ""
 // when neither names one. It does not use the app's own shell reader, which would pass a shell
-// missing from /etc/shells off as zsh.
-func LoginShell(env []string, run execpath.Runner) string {
+// missing from /etc/shells off as zsh. Directory Services gets three seconds to answer.
+func LoginShell(ctx context.Context, env []string, run execpath.Runner) string {
 	shell := envValue(env, "SHELL")
 
 	if info, err := os.Stat(shell); shell != "" && err == nil && info.Mode().IsRegular() {
@@ -29,7 +33,7 @@ func LoginShell(env []string, run execpath.Runner) string {
 		return ""
 	}
 
-	return accountShell(run, user)
+	return accountShell(ctx, run, user)
 }
 
 // envValue returns the value of the named variable in env, or "".
@@ -44,8 +48,11 @@ func envValue(env []string, name string) string {
 }
 
 // accountShell asks Directory Services for the shell of the account user.
-func accountShell(run execpath.Runner, user string) string {
-	stdout, _, err := run.Run(context.Background(), dsclProgram, ".", "-read", "/Users/"+user, "UserShell")
+func accountShell(ctx context.Context, run execpath.Runner, user string) string {
+	ctx, cancel := context.WithTimeout(ctx, dsclWait)
+	defer cancel()
+
+	stdout, _, err := run.Run(ctx, dsclProgram, ".", "-read", "/Users/"+user, "UserShell")
 	if err != nil {
 		return ""
 	}

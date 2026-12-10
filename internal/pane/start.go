@@ -34,10 +34,10 @@ func openEnv() []string {
 
 // ErrDidNotStart is returned when Pane was opened but did not answer within twenty seconds, or
 // could not be opened.
-var ErrDidNotStart = errors.New("the Pane app did not start")
+var ErrDidNotStart = errors.New("the Pane app did not start; open Pane yourself and try again")
 
-// ErrTabGone is returned by Show when Pane refuses to select the tab: its pane is archived or
-// the tab is closed. Pane is not raised then.
+// ErrTabGone is returned by Show when Pane refuses to select the tab because its pane is
+// archived or gone. Pane is not raised then.
 var ErrTabGone = errors.New("that tab is gone from Pane")
 
 // Running reports whether Pane answers: enough to decide to start it, and not enough to decide
@@ -48,54 +48,44 @@ func (c Client) Running(ctx context.Context) bool {
 	return err == nil
 }
 
-// Start opens Pane and waits until it answers, for up to twenty seconds, asking every 250 ms
-// on Client.Clock. background opens it without bringing it forward (open -g). On the first
-// start of all it also waits for the shim to appear. It fails with ErrDidNotStart.
+// Start opens Pane and waits until it answers, for up to twenty seconds, asking every 250 ms.
+// The wait is on the real clock (clock.Sleep and a context timeout, which a test runs in a
+// synctest bubble), so no clock the caller holds can end it at once or never. background opens
+// Pane without bringing it forward (open -g). On the first start of all it also waits for the
+// shim to appear. It fails with ErrDidNotStart.
 func (c Client) Start(ctx context.Context, app App, background bool) error {
 	if err := c.open(ctx, app, background); err != nil {
 		return fmt.Errorf("%w: %w", ErrDidNotStart, err)
 	}
 
-	clk := clock.Or(c.Clock)
-	deadline := clk.Now().Add(startWait)
-
-	pctx, cancel := context.WithDeadline(ctx, deadline)
+	pctx, cancel := context.WithTimeout(ctx, startWait)
 	defer cancel()
 
 	for !shimReady(c.Shim) || !c.Running(pctx) {
-		if err := c.wait(ctx, pctx, deadline.Sub(clk.Now())); err != nil {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
+
+		if pctx.Err() != nil {
+			return ErrDidNotStart
+		}
+
+		_ = clock.Sleep(pctx, pollEvery)
 	}
 
 	return nil
 }
 
-// wait sleeps one poll, and fails when the caller's context ended or no time is left.
-func (c Client) wait(ctx, pctx context.Context, left time.Duration) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-
-	if left <= 0 || pctx.Err() != nil {
-		return ErrDidNotStart
-	}
-
-	_ = clock.Sleep(pctx, min(pollEvery, left))
-
-	return ctx.Err()
-}
-
-// Show selects a tab in Pane, then brings Pane forward. Pane refusing the selection (an
-// archived pane, a closed tab) is ErrTabGone, and Pane is not raised. Both IDs must pass
-// ValidID first.
+// Show selects a tab in Pane, then brings Pane forward. Pane refusing the selection because
+// the pane is archived or gone is ErrTabGone, and Pane is not raised; any other refusal is
+// returned as it came. Both IDs must pass ValidID first.
 func (c Client) Show(ctx context.Context, app App, paneID, panelID string) error {
 	if !ValidID(paneID) || !ValidID(panelID) {
 		return ErrBadID
 	}
 
 	if err := c.FocusTab(ctx, paneID, panelID); err != nil {
-		if _, refused := errors.AsType[RefusedError](err); refused {
+		if r, ok := errors.AsType[RefusedError](err); ok && gone(r) {
 			return fmt.Errorf("%w: %w", ErrTabGone, err)
 		}
 
@@ -105,10 +95,27 @@ func (c Client) Show(ctx context.Context, app App, paneID, panelID string) error
 	return c.open(ctx, app, false)
 }
 
+// gone reports whether a refusal of `panes focus` is one of the two recorded for a pane that
+// can't be selected: it is archived, or Pane has no such pane.
+func gone(r RefusedError) bool {
+	switch r.Code {
+	case "ERR_RUNPANE_PANE_NOT_FOUND":
+		return true
+	case "ERR_DAEMON_REQUEST_FAILED":
+		return strings.Contains(r.Message, "is archived and cannot be focused")
+	}
+
+	return false
+}
+
+// paneProgram is the end of the path of Pane's own program, in any copy of the app.
+const paneProgram = "/Contents/MacOS/Pane"
+
 // Quit reports whether Pane is certainly not running: its CLI says there is no Pane to
-// reach (not a timeout, a closed connection, or an unreadable answer), and no process runs the
-// app's own program. It is what to ask before writing Pane's config.
-func (c Client) Quit(ctx context.Context, app App) bool {
+// reach (not a timeout, a closed connection, or an unreadable answer), and no process anywhere
+// runs a Pane's own program, a copy of the app other than the one found included. It is what
+// to ask before writing Pane's config.
+func (c Client) Quit(ctx context.Context) bool {
 	if _, err := c.Repos(ctx); !errors.Is(err, ErrNotRunning) {
 		return false
 	}
@@ -118,10 +125,8 @@ func (c Client) Quit(ctx context.Context, app App) bool {
 		return false
 	}
 
-	program := app.Path + "/Contents/MacOS/Pane"
-
 	for line := range strings.SplitSeq(string(stdout), "\n") {
-		if strings.TrimSpace(line) == program {
+		if strings.HasSuffix(strings.TrimSpace(line), paneProgram) {
 			return false
 		}
 	}
