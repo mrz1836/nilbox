@@ -288,15 +288,18 @@ type sessionRef struct {
 // agent never named, ErrNoItem for one a repository's launch started, and ErrNoFence for a
 // run's whose fence is no longer kept.
 func (s *Service) Resume(ctx context.Context, req ResumeRequest) (LaunchResult, error) {
-	return s.resume(ctx, req, false)
+	res, _, err := s.resume(ctx, req, false)
+
+	return res, err
 }
 
 // resume is Resume, quiet for one that leaves a terminal that hosts launches where it is, as
-// each of a ResumeMany's but its last does.
-func (s *Service) resume(ctx context.Context, req ResumeRequest, quiet bool) (LaunchResult, error) {
+// each of a ResumeMany's but its last does, with what the terminal reported of the tab it
+// opened.
+func (s *Service) resume(ctx context.Context, req ResumeRequest, quiet bool) (LaunchResult, terminal.Opened, error) {
 	prev, fenced, err := s.resumeOf(ctx, req)
 	if err != nil {
-		return LaunchResult{}, err
+		return LaunchResult{}, terminal.Opened{}, err
 	}
 
 	launch := LaunchRequest{
@@ -307,24 +310,24 @@ func (s *Service) resume(ctx context.Context, req ResumeRequest, quiet bool) (La
 
 	p, err := s.plan(ctx, launch, planResume, ref)
 	if errors.Is(err, item.ErrNotFound) {
-		return LaunchResult{}, uierr.New("This item is no longer in your inbox, so its session can't be resumed "+
-			"from here. Copy the session's ID to resume it yourself.", err)
+		return LaunchResult{}, terminal.Opened{}, uierr.New("This item is no longer in your inbox, so its session "+
+			"can't be resumed from here. Copy the session's ID to resume it yourself.", err)
 	}
 
 	if err != nil {
-		return LaunchResult{}, err
+		return LaunchResult{}, terminal.Opened{}, err
 	}
 
 	if p.worktree != nil && p.worktree.Action != WorktreeResume || !paths.Same(p.plan.Dir, prev.Dir) {
-		return LaunchResult{}, uierr.New(fmt.Sprintf("The session's folder, %s, is gone, so it can't be resumed.",
-			paths.Tilde(prev.Dir, s.home)), ErrSessionMoved)
+		return LaunchResult{}, terminal.Opened{}, uierr.New(fmt.Sprintf("The session's folder, %s, is gone, so it "+
+			"can't be resumed.", paths.Tilde(prev.Dir, s.home)), ErrSessionMoved)
 	}
 
 	if hold := s.heldBack(p, req.Confirmed, nil); hold != nil {
-		return LaunchResult{Hold: hold}, nil
+		return LaunchResult{Hold: hold}, terminal.Opened{}, nil
 	}
 
-	return s.start(ctx, p, ref, prev.ID)
+	return s.startOpened(ctx, p, ref, prev.ID)
 }
 
 // resumeOf reads the session req resumes, checks it can be, and works out the fence it
@@ -672,16 +675,26 @@ func resumable(prev ResumableSession) error {
 // (agent.Headless.ReadsTrust): the agent asks the user, who answers now, rather than load a
 // branch's own config unasked.
 func (s *Service) start(ctx context.Context, p planned, ref sessionRef, resumedFrom string) (LaunchResult, error) {
+	res, _, err := s.startOpened(ctx, p, ref, resumedFrom)
+
+	return res, err
+}
+
+// startOpened is start, with what the terminal reported of the tab it opened (its Ref, for a
+// host's), as ResumeMany brings the last one it opened forward.
+func (s *Service) startOpened(
+	ctx context.Context, p planned, ref sessionRef, resumedFrom string,
+) (LaunchResult, terminal.Opened, error) {
 	release, hold, err := s.claimFolder(ctx, p, ref)
 	if err != nil || hold != nil {
-		return LaunchResult{Hold: hold}, err
+		return LaunchResult{Hold: hold}, terminal.Opened{}, err
 	}
 
 	defer release()
 
 	if ref.fence == nil || p.res.Agent.Background.ReadsTrust {
 		if err = s.trustDir(ctx, p); err != nil {
-			return LaunchResult{}, err
+			return LaunchResult{}, terminal.Opened{}, err
 		}
 	}
 
@@ -689,12 +702,12 @@ func (s *Service) start(ctx context.Context, p planned, ref sessionRef, resumedF
 
 	files, err := WriteLaunchFiles(s.paths, p.plan, p.prompt, now, s.logger)
 	if err != nil {
-		return LaunchResult{}, err
+		return LaunchResult{}, terminal.Opened{}, err
 	}
 
 	opened, err := s.open(ctx, p, files.Script, ref)
 	if err != nil {
-		return LaunchResult{}, err
+		return LaunchResult{}, terminal.Opened{}, err
 	}
 
 	// The terminal has the session now, or, a tab its host didn't confirm, may still start
@@ -724,7 +737,7 @@ func (s *Service) start(ctx context.Context, p planned, ref sessionRef, resumedF
 
 	res.Notice = joinNotices(res.Notice, opened.Notice)
 
-	return res, nil
+	return res, opened, nil
 }
 
 // recordStarted records the session in the ledger, so the app follows it: launched at at,

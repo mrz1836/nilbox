@@ -49,13 +49,17 @@ func TestTheLineForSessionsThatEndedTogether(t *testing.T) {
 		line.Tooltip)
 }
 
-func TestNoLineWithoutTwoSessionsThatEndedTogether(t *testing.T) {
+func TestTheLineForOneSessionLeftOfThoseThatEndedTogetherAndForNone(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, 12, 10, 16, 0, 0, 0, time.UTC)
 
 	assert.Zero(t, EndedTogetherLine(nil, now))
-	assert.Zero(t, EndedTogetherLine([]sessions.Session{endedAt(1, now)}, now))
+	assert.Equal(t, EndedTogether{
+		Label: "A session that ended with others at 3:42 PM · Resume…", Tooltip: "example-repo #1",
+		Until: now.Add(-18 * time.Minute).Add(sessions.ReviveWindow),
+	}, EndedTogetherLine([]sessions.Session{endedAt(1, now.Add(-18*time.Minute))}, now),
+		"the others resumed, one held back for the user is still offered")
 }
 
 func TestSameEndedTogether(t *testing.T) {

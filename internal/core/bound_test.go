@@ -351,8 +351,17 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		"sessions.Service.List": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
 			return c.Sessions.List(ctx)
 		},
-		"sessions.Service.EndedTogether": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
-			return c.Sessions.EndedTogether(ctx)
+		"endedtogether.Service.EndedTogether": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			return c.EndedTogether.EndedTogether(ctx)
+		},
+		"endedtogether.Service.ResumeMany": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
+			// A session the ledger doesn't hold opens no terminal, and fails in words.
+			got, err := c.EndedTogether.ResumeMany(ctx, []string{"0f8c1e2a-5b4d-4c3e-9a1f-2b3c4d5e6f71"})
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+			require.Equal(t, launcher.ResumeFailed, got[0].State)
+
+			return got, nil
 		},
 		"fixes.Service.Recent": func(ctx context.Context, c *Core, ids seededItems) (any, error) {
 			// A pass that listed nothing yet, so its items are the empty list a pass starts with.
@@ -591,15 +600,6 @@ func boundCalls(t *testing.T) map[string]boundCall {
 		},
 		"launcher.Service.Resolve": func(ctx context.Context, c *Core, ids seededItems) (any, error) {
 			return c.Launcher.Resolve(ctx, launcher.LaunchRequest{ItemID: ids.item})
-		},
-		"launcher.Service.ResumeMany": func(ctx context.Context, c *Core, _ seededItems) (any, error) {
-			// A session the ledger doesn't hold opens no terminal, and fails in words.
-			got, err := c.Launcher.ResumeMany(ctx, []string{"0f8c1e2a-5b4d-4c3e-9a1f-2b3c4d5e6f71"})
-			require.NoError(t, err)
-			require.Len(t, got, 1)
-			require.Equal(t, launcher.ResumeFailed, got[0].State)
-
-			return got, nil
 		},
 		"launcher.Service.ResolveItems": func(ctx context.Context, c *Core, ids seededItems) (any, error) {
 			got, err := c.Launcher.ResolveItems(ctx, []int64{ids.item, ids.stuck, ids.stuck + 100})

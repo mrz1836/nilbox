@@ -113,8 +113,9 @@ func (l sessionLedger) Running(ctx context.Context, dir string) ([]launcher.Runn
 // sessions waiting for the user, those that ended together, and the terminal a click on one
 // brings forward. It implements desktop.Sessions.
 type ShellSessions struct {
-	ledger  *sessions.Ledger
-	service *sessions.Service
+	ledger   *sessions.Ledger
+	service  *sessions.Service
+	together *sessions.Together
 }
 
 // Waiting returns the running sessions waiting for the user, oldest first.
@@ -125,7 +126,18 @@ func (s ShellSessions) Waiting(ctx context.Context) ([]sessions.Session, error) 
 // EndedTogether returns the sessions that ended together, as the window's line reads them,
 // so a burst the user dismissed there leaves the menu too.
 func (s ShellSessions) EndedTogether(ctx context.Context) ([]sessions.Session, error) {
-	return s.service.EndedTogether(ctx)
+	return s.together.EndedTogether(ctx)
+}
+
+// resumeMany hands the window's service for the sessions that ended together the launcher's
+// ResumeMany. It implements endedtogether.Resumer.
+type resumeMany struct {
+	launcher *launcher.Service
+}
+
+// ResumeMany resumes the sessions ids one at a time, each as its own Resume would.
+func (r resumeMany) ResumeMany(ctx context.Context, ids []string) ([]launcher.ResumeOutcome, error) {
+	return launcher.ResumeMany(ctx, r.launcher, ids)
 }
 
 // Focus brings forward the terminal tab a running session is in.

@@ -103,6 +103,19 @@ WHERE state = 'ended' AND agent_session_id <> '' AND ended_at >= sqlc.arg(since)
 ORDER BY ended_at DESC, id DESC
 LIMIT sqlc.arg(row_limit);
 
+-- name: EndedItemSessions :many
+-- EndedItemSessions returns the sessions on an item in the user's terminal (no repository's
+-- launch's, no background run's) that ended since a time, the last to end first, up to
+-- row_limit: those that can have ended together.
+SELECT id, agent_session_id, resumed_from, agent, profile, config_dir, prompt, prompt_head, terminal,
+    item_id, owner, name, kind, number, title, url, dir, clone_path, worktree, pid,
+    state, state_detail, last_message, launched_at, linked_at, state_at, ended_at, permission, worktree_action,
+    launch_notice, run_id, github_event, github_event_commit, github_event_at, terminal_ref, start_by
+FROM agent_sessions
+WHERE state = 'ended' AND run_id = 0 AND kind <> '' AND ended_at >= sqlc.arg(since)
+ORDER BY ended_at DESC, id DESC
+LIMIT sqlc.arg(row_limit);
+
 -- name: ResumableEnded :many
 -- ResumableEnded returns the sessions that ended since a time and could be resumed now, the
 -- last to end first, up to row_limit: each on an item (not a repository's launch's) in the

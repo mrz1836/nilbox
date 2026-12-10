@@ -13,8 +13,9 @@ import (
 // the window on the dialog that resumes them, and never resumes one from the menu itself.
 // The zero value is no line.
 type EndedTogether struct {
-	// Label is the row: "3 sessions ended together at 3:42 PM · Resume…", or "" for none,
-	// which leaves the line out.
+	// Label is the row: "3 sessions ended together at 3:42 PM · Resume…", "A session that
+	// ended with others at 3:42 PM · Resume…" for one left of them, or "" for none, which
+	// leaves the line out.
 	Label string
 
 	// Tooltip names them: "example-repo #12, example-repo #14, other-repo #3".
@@ -26,10 +27,11 @@ type EndedTogether struct {
 }
 
 // EndedTogetherLine works out the line for ended, the sessions the sessions service says
-// ended together, the last to end first, at now and in now's location: none for fewer than
-// two. Its time is the last end's, as a time of day today, else with its date.
+// ended together and can still be resumed, the last to end first, at now and in now's
+// location: none for none, and one left of them said as such. Its time is the last end's, as
+// a time of day today, else with its date.
 func EndedTogetherLine(ended []sessions.Session, now time.Time) EndedTogether {
-	if len(ended) < 2 {
+	if len(ended) == 0 {
 		return EndedTogether{}
 	}
 
@@ -44,10 +46,12 @@ func EndedTogetherLine(ended []sessions.Session, now time.Time) EndedTogether {
 		}
 	}
 
-	out := EndedTogether{
-		Label:   strconv.Itoa(len(ended)) + " sessions ended together " + when + " · Resume…",
-		Tooltip: names(ended),
+	what := strconv.Itoa(len(ended)) + " sessions ended together "
+	if len(ended) == 1 {
+		what = "A session that ended with others "
 	}
+
+	out := EndedTogether{Label: what + when + " · Resume…", Tooltip: names(ended)}
 
 	if first, err := time.Parse(time.RFC3339, ended[len(ended)-1].EndedAt); err == nil {
 		out.Until = first.Add(sessions.ReviveWindow)

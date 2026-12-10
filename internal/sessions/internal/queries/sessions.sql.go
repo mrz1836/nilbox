@@ -24,6 +24,85 @@ func (q *Queries) CountLiveConversation(ctx context.Context, agentSessionID stri
 	return count, err
 }
 
+const endedItemSessions = `-- name: EndedItemSessions :many
+SELECT id, agent_session_id, resumed_from, agent, profile, config_dir, prompt, prompt_head, terminal,
+    item_id, owner, name, kind, number, title, url, dir, clone_path, worktree, pid,
+    state, state_detail, last_message, launched_at, linked_at, state_at, ended_at, permission, worktree_action,
+    launch_notice, run_id, github_event, github_event_commit, github_event_at, terminal_ref, start_by
+FROM agent_sessions
+WHERE state = 'ended' AND run_id = 0 AND kind <> '' AND ended_at >= ?1
+ORDER BY ended_at DESC, id DESC
+LIMIT ?2
+`
+
+type EndedItemSessionsParams struct {
+	Since    *time.Time
+	RowLimit int64
+}
+
+// EndedItemSessions returns the sessions on an item in the user's terminal (no repository's
+// launch's, no background run's) that ended since a time, the last to end first, up to
+// row_limit: those that can have ended together.
+func (q *Queries) EndedItemSessions(ctx context.Context, arg EndedItemSessionsParams) ([]AgentSession, error) {
+	rows, err := q.db.QueryContext(ctx, endedItemSessions, arg.Since, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AgentSession{}
+	for rows.Next() {
+		var i AgentSession
+		if err := rows.Scan(
+			&i.ID,
+			&i.AgentSessionID,
+			&i.ResumedFrom,
+			&i.Agent,
+			&i.Profile,
+			&i.ConfigDir,
+			&i.Prompt,
+			&i.PromptHead,
+			&i.Terminal,
+			&i.ItemID,
+			&i.Owner,
+			&i.Name,
+			&i.Kind,
+			&i.Number,
+			&i.Title,
+			&i.URL,
+			&i.Dir,
+			&i.ClonePath,
+			&i.Worktree,
+			&i.Pid,
+			&i.State,
+			&i.StateDetail,
+			&i.LastMessage,
+			&i.LaunchedAt,
+			&i.LinkedAt,
+			&i.StateAt,
+			&i.EndedAt,
+			&i.Permission,
+			&i.WorktreeAction,
+			&i.LaunchNotice,
+			&i.RunID,
+			&i.GithubEvent,
+			&i.GithubEventCommit,
+			&i.GithubEventAt,
+			&i.TerminalRef,
+			&i.StartBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const endedSince = `-- name: EndedSince :many
 SELECT id, agent_session_id, resumed_from, agent, profile, config_dir, prompt, prompt_head, terminal,
     item_id, owner, name, kind, number, title, url, dir, clone_path, worktree, pid,

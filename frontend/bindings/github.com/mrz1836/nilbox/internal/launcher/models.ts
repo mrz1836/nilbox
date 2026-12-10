@@ -814,8 +814,8 @@ export interface ResumeOutcome {
     "state": ResumeState;
 
     /**
-     * Message says why it needs the user or failed, in words, or, resumed, what its launch
-     * worked around (LaunchResult.Notice), or "".
+     * Message says why it needs the user, runs already, or failed, in words, or, resumed,
+     * what its launch worked around (LaunchResult.Notice), or "".
      */
     "message": string;
 
@@ -850,7 +850,7 @@ export interface ResumeRequest {
 /**
  * ResumeState is how one session of a ResumeMany came out.
  */
-export type ResumeState = "resumed" | "needsYou" | "failed";
+export type ResumeState = "resumed" | "needsYou" | "running" | "failed";
 
 /**
  * The values of ResumeState, by the names of their Go constants.
@@ -871,8 +871,14 @@ export const ResumeState = {
     ResumeNeedsYou: "needsYou",
 
     /**
+     * ResumeRunning is a session whose conversation already runs again, or is opening, in
+     * another session, so it isn't resumed twice.
+     */
+    ResumeRunning: "running",
+
+    /**
      * ResumeFailed is a session Resume refused or couldn't open, or one never tried because
-     * the call was stopped first.
+     * the call was stopped first or its terminal couldn't take a launch.
      */
     ResumeFailed: "failed",
 } as const;

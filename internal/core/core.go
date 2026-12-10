@@ -30,6 +30,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/clock"
 	"github.com/mrz1836/nilbox/internal/clonelock"
 	"github.com/mrz1836/nilbox/internal/describeit"
+	"github.com/mrz1836/nilbox/internal/endedtogether"
 	"github.com/mrz1836/nilbox/internal/event"
 	"github.com/mrz1836/nilbox/internal/execpath"
 	"github.com/mrz1836/nilbox/internal/fixes"
@@ -227,6 +228,10 @@ type Core struct {
 	// Pane is Settings → Pane: what the window shows of Pane, the terminal that hosts
 	// launches, and the two switches of Pane's own config it turns off while Pane is quit.
 	Pane *pane.Service
+
+	// EndedTogether is the sessions that ended together, as a terminal quitting ends every
+	// session in it: which they are, setting them aside, and resuming those the user ticks.
+	EndedTogether *endedtogether.Service
 
 	// FixFollower follows the fix passes' sessions and lists, and whether their fixes are
 	// pushed; the desktop shell runs it as deferred work. It is not bound.
@@ -478,7 +483,7 @@ func (c *Core) Services() []any {
 		c.Settings, c.Profiles, c.Prompts, c.LaunchDefaults, c.Inbox, c.Launcher, c.Worktrees, c.Notifications,
 		c.AppInfo, c.Budget, c.Sessions, c.Review, c.Issues, c.Avatars, c.Integrations, c.ScriptRuns, c.Release,
 		c.Hooks, c.Scripts, c.GHThreads, c.Backup, c.ServiceStatus, c.Setup, c.Updates, c.Autopilot, c.Milestones,
-		c.DescribeIt, c.Manifests, c.Security, c.Contacts, c.Fixes, c.Pane,
+		c.DescribeIt, c.Manifests, c.Security, c.Contacts, c.Fixes, c.Pane, c.EndedTogether,
 	}
 }
 
@@ -1104,7 +1109,8 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Avatars:               pictures,
 		Contacts:              people.NewContacts(people.ContactsConfig{Pool: pool, Clock: opts.Clock}),
 		Watcher:               follow.watcher,
-		ShellSessions:         ShellSessions{ledger: follow.ledger, service: follow.service},
+		ShellSessions:         ShellSessions{ledger: follow.ledger, service: follow.service, together: follow.together},
+		EndedTogether:         endedtogether.NewService(follow.together, resumeMany{launcher: launch}),
 		ProfileStore:          profileStore,
 		Scheduler:             scheduler,
 		WatchPasses:           inbox.NewWatchPasses(inboxSvc, logger),
@@ -1324,9 +1330,10 @@ func newManifests(pool *sql.DB, opts Options, logger *slog.Logger, deps hookDeps
 // following is what follows the agent sessions: the ledger launches record them in, the
 // watcher that follows them, and the service the window binds.
 type following struct {
-	ledger  *sessions.Ledger
-	watcher *sessions.Watcher
-	service *sessions.Service
+	ledger   *sessions.Ledger
+	watcher  *sessions.Watcher
+	service  *sessions.Service
+	together *sessions.Together
 }
 
 // followSessions builds what follows the agent sessions over the database: an observer
@@ -1379,5 +1386,8 @@ func followSessions(
 		RunTokens: tokens,
 	}
 
-	return following{ledger: sessions.NewLedger(cfg), watcher: watcher, service: sessions.NewService(cfg)}
+	return following{
+		ledger: sessions.NewLedger(cfg), watcher: watcher, service: sessions.NewService(cfg),
+		together: sessions.NewTogether(cfg),
+	}
 }

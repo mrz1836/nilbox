@@ -12,7 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mrz1836/nilbox/internal/agent"
+	"github.com/mrz1836/nilbox/internal/launcher/terminal"
 	"github.com/mrz1836/nilbox/internal/profiles"
+	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
 // The IDs of the ended sessions ResumeMany resumes: the trusted pull request's, the
@@ -22,6 +24,9 @@ const (
 	endedIssue   = "issue"
 	endedOutside = "outside"
 )
+
+// resumedTab is where the host says the tab it opened for a resume is.
+const resumedTab = "pane-1/tab-2"
 
 // countingLedger is the harness's ledger, counting the sessions Resume reads, by ID.
 type countingLedger struct {
@@ -109,7 +114,7 @@ func TestResumeManyResumesEachInOrderOnceAndFocusesOnlyTheLast(t *testing.T) {
 		endedPR, endedIssue, endedOutside)
 	launched := len(host.all())
 
-	got, err := h.service().ResumeMany(t.Context(), []string{endedIssue, endedPR, endedIssue, endedOutside, endedPR})
+	got, err := ResumeMany(t.Context(), h.service(), []string{endedIssue, endedPR, endedIssue, endedOutside, endedPR})
 	require.NoError(t, err)
 
 	require.Len(t, got, 3, "one outcome for each session, at its first place")
@@ -135,6 +140,107 @@ func TestResumeManyResumesEachInOrderOnceAndFocusesOnlyTheLast(t *testing.T) {
 	assert.False(t, opened[0].Focus, "Pane isn't brought forward for each")
 	assert.False(t, opened[1].Focus)
 	assert.True(t, opened[2].Focus, "only for the last")
+	assert.Empty(t, host.shown(), "the last opened, bringing Pane forward itself")
+}
+
+func TestResumeManyBringsTheLastOpenedForwardWhenTheLastDidNotOpen(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	host := withPaneHost(t, h)
+	host.opened = terminal.Opened{Ref: resumedTab}
+
+	h.ended(t, map[string]int64{endedPR: h.trustedPR, endedIssue: h.issue}, endedPR, endedIssue)
+
+	launched := len(host.all())
+
+	got, err := ResumeMany(t.Context(), h.service(), []string{endedPR, endedIssue, "unknown"})
+	require.NoError(t, err)
+	require.Len(t, got, 3)
+	assert.Equal(t, ResumeFailed, got[2].State)
+
+	opened := host.all()[launched:]
+	require.Len(t, opened, 2)
+	assert.False(t, opened[0].Focus)
+	assert.False(t, opened[1].Focus, "the last ID didn't open, so it couldn't bring Pane forward")
+	assert.Equal(t, []terminal.Tab{{Ref: resumedTab}}, host.shown(), "so the last that opened is brought forward after")
+
+	// Stopped, it brings nothing forward.
+	ctx, cancel := context.WithCancel(t.Context())
+	host.during = cancel
+
+	_, err = ResumeMany(ctx, h.service(), []string{endedPR, endedIssue})
+	require.NoError(t, err)
+	assert.Len(t, host.shown(), 1)
+}
+
+// cancellingDriver is a terminal that opens a script as the plain terminals' drivers do,
+// under the caller's context: its run of osascript or open stops with that context. It stops
+// the call itself as it opens, as the window's Stop does then.
+type cancellingDriver struct {
+	fakeDriver
+
+	stop func()
+}
+
+func (d *cancellingDriver) Open(ctx context.Context, script string) error {
+	d.stop()
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	return d.fakeDriver.Open(ctx, script)
+}
+
+func TestResumeManyNeverCutsOffAnOpenItsStopCameDuring(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	h.ended(t, map[string]int64{endedPR: h.trustedPR, endedIssue: h.issue}, endedPR, endedIssue)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	stopping := &cancellingDriver{fakeDriver{id: terminal.ITerm2}, cancel}
+	h.cfg.Registry = terminal.NewRegistry(stopping, h.terminal)
+
+	got, err := ResumeMany(ctx, h.service(), []string{endedPR, endedIssue})
+	require.NoError(t, err)
+
+	assert.Equal(t, ResumeResumed, got[0].State, "the terminal opened it whole, so it is recorded")
+	assert.Len(t, stopping.opened, 1)
+	assert.Equal(t, []string{endedPR}, h.resumedFrom(), "a later Resume of it is refused, never a second agent")
+	assert.Equal(t, ResumeOutcome{SessionID: endedIssue, State: ResumeFailed, Message: "Stopped before it was resumed."},
+		got[1])
+}
+
+func TestResumeManyStopsWhenItsTerminalCantTakeALaunch(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	host := withPaneHost(t, h)
+	h.ended(t, map[string]int64{endedPR: h.trustedPR, endedIssue: h.issue, endedOutside: h.outsidePR},
+		endedPR, endedIssue, endedOutside)
+
+	launched := len(host.all())
+	words := "Pane isn't installed. Install it, or choose another terminal in Settings → Launching."
+	host.err = uierr.New(words, fmt.Errorf("%w: %w", terminal.ErrHostUnavailable, assert.AnError))
+
+	got, err := ResumeMany(t.Context(), h.service(), []string{endedPR, endedIssue, endedOutside})
+	require.NoError(t, err)
+
+	assert.Equal(t, []ResumeOutcome{
+		{SessionID: endedPR, State: ResumeFailed, Message: words},
+		{SessionID: endedIssue, State: ResumeFailed, Message: words},
+		{SessionID: endedOutside, State: ResumeFailed, Message: words},
+	}, got)
+	assert.Len(t, host.all(), launched+1, "Pane was asked once, not once a session")
+
+	// An error of one launch's own goes on to the next.
+	host.err = uierr.New("Pane refused the launch: no such folder.", assert.AnError)
+
+	_, err = ResumeMany(t.Context(), h.service(), []string{endedPR, endedIssue})
+	require.NoError(t, err)
+	assert.Len(t, host.all(), launched+3)
 }
 
 func TestResumeManyLeavesOneHeldBackForTheUserAndGoesOn(t *testing.T) {
@@ -150,22 +256,22 @@ func TestResumeManyLeavesOneHeldBackForTheUserAndGoesOn(t *testing.T) {
 
 	launched, asked := len(h.iterm.opened), len(files.fresh)
 
-	got, err := h.service().ResumeMany(t.Context(), []string{endedOutside, endedPR, endedIssue})
+	got, err := ResumeMany(t.Context(), h.service(), []string{endedOutside, endedPR, endedIssue})
 	require.NoError(t, err)
 	require.Len(t, got, 3)
 
 	assert.Equal(t, ResumeOutcome{
 		SessionID: endedOutside, State: ResumeNeedsYou,
-		Message: "This pull request changes agent configuration (.claude/settings.json). Resume it from its card to " +
-			"look at the files first.",
+		Message: "This pull request changes agent configuration (.claude/settings.json). Open its card to look at the " +
+			"files, then resume it.",
 	}, got[0], "the pull request's files as last checked hold it, and nothing confirms them")
 
 	assert.Equal(t, ResumeResumed, got[1].State, "the rest go on")
 
 	assert.Equal(t, ResumeOutcome{
 		SessionID: endedIssue, State: ResumeNeedsYou,
-		Message: "A session is already running in issue-3. Resume this one from its card to start it beside that " +
-			"one, or go to it.",
+		Message: "A session is already running in worktree issue-3. Open its card to resume this one beside it, or " +
+			"to show that one.",
 	}, got[2], "a session runs in its folder")
 
 	assert.Len(t, h.iterm.opened, launched+1, "only pr was opened: neither hold was confirmed")
@@ -195,24 +301,17 @@ func TestResumeManyNamesEachFailureAndGoesOn(t *testing.T) {
 
 	launched := len(h.iterm.opened)
 
-	got, err := svc.ResumeMany(t.Context(), []string{endedPR, "unknown", endedIssue, endedOutside})
+	got, err := ResumeMany(t.Context(), svc, []string{endedPR, "unknown", endedIssue, endedOutside})
 	require.NoError(t, err)
 
 	assert.Equal(t, []ResumeOutcome{
 		{SessionID: endedPR, State: ResumeFailed, Message: "The session's folder, ~/projects/elsewhere, is gone, so it " +
 			"can't be resumed."},
 		{SessionID: "unknown", State: ResumeFailed, Message: "No such session."},
-		{
-			SessionID: endedIssue, State: ResumeFailed,
-			Message: "This conversation is already running in another session. Use Show in terminal on that " +
-				"session to go to it.",
-		},
-		{
-			SessionID: endedOutside, State: ResumeFailed,
-			Message: "This conversation is already running in another session. Use Show in terminal on that " +
-				"session to go to it.",
-		},
-	}, got, "each in Resume's own words, the conversation still opening and the one running alike")
+		{SessionID: endedIssue, State: ResumeRunning, Message: runningWords},
+		{SessionID: endedOutside, State: ResumeRunning, Message: runningWords},
+	}, got, "each in Resume's own words; the conversation still opening and the one running alike already run")
+	assert.Equal(t, "Its conversation is already running in another session, so it wasn't resumed again.", runningWords)
 
 	assert.Len(t, h.iterm.opened, launched, "nothing opened")
 
@@ -232,7 +331,7 @@ func TestResumeManyStopsOnceItsCallEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	host.during = cancel
 
-	got, err := h.service().ResumeMany(ctx, []string{endedPR, endedIssue})
+	got, err := ResumeMany(ctx, h.service(), []string{endedPR, endedIssue})
 	require.NoError(t, err)
 
 	assert.Equal(t, ResumeResumed, got[0].State, "the one its terminal was opening is recorded")
@@ -247,12 +346,12 @@ func TestResumeManyOfNoneAndWithoutALedger(t *testing.T) {
 
 	h := newLaunchHarness(t)
 
-	got, err := h.service().ResumeMany(t.Context(), nil)
+	got, err := ResumeMany(t.Context(), h.service(), nil)
 	require.NoError(t, err)
 	assert.NotNil(t, got, "the window gets [], never null")
 	assert.Empty(t, got)
 
 	h.cfg.Ledger = nil
-	_, err = h.service().ResumeMany(t.Context(), []string{resumedID})
+	_, err = ResumeMany(t.Context(), h.service(), []string{resumedID})
 	require.ErrorIs(t, err, ErrNoLedger)
 }

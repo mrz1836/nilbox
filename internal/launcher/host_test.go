@@ -29,6 +29,9 @@ type fakeHost struct {
 	opened   terminal.Opened
 	err      error
 
+	// tabs are the tabs it was asked to bring forward (Focus).
+	tabs []terminal.Tab
+
 	// during, when set, runs while the host opens the launch.
 	during func()
 }
@@ -54,11 +57,29 @@ func (h *fakeHost) OpenLaunch(_ context.Context, l terminal.Launch) (terminal.Op
 	return h.opened, h.err
 }
 
+// Focus records the tab it was asked to bring forward.
+func (h *fakeHost) Focus(_ context.Context, tab terminal.Tab) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	h.tabs = append(h.tabs, tab)
+
+	return nil
+}
+
 func (h *fakeHost) all() []terminal.Launch {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	return append([]terminal.Launch(nil), h.launches...)
+}
+
+// shown returns the tabs it was asked to bring forward so far.
+func (h *fakeHost) shown() []terminal.Tab {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	return append([]terminal.Tab(nil), h.tabs...)
 }
 
 // fakeRefs answers the newest ref of a folder, by folder, and records what it was asked.
