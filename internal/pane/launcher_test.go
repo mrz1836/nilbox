@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -946,41 +947,51 @@ func TestARestoreThatTimesOutIsAFailureNeverUnconfirmed(t *testing.T) {
 func TestABudgetThatRunsOutDuringTheCreatingCallIsUnconfirmed(t *testing.T) {
 	t.Parallel()
 
-	r := newPaneRig(t)
+	synctest.Test(t, func(t *testing.T) {
+		r := newPaneRig(t)
 
-	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
-	defer cancel()
+		// A budget shorter than a write's own timeout, so the budget is what ends the call.
+		const budget = 30 * time.Second
 
-	run := r.run.Script
-	r.run.Script = func(c context.Context, argv []string) ([]byte, []byte, error) {
-		if call, ok := shimArgv(argv); ok && call[1]+" "+call[2] == "panes adopt" {
-			<-c.Done() // Pane never answers: the launch's whole budget ends first
+		ctx, cancel := context.WithTimeout(t.Context(), budget)
+		defer cancel()
 
-			return nil, nil, c.Err()
+		run := r.run.Script
+		r.run.Script = func(c context.Context, argv []string) ([]byte, []byte, error) {
+			if call, ok := shimArgv(argv); ok && call[1]+" "+call[2] == "panes adopt" {
+				<-c.Done() // Pane never answers: the launch's whole budget ends first
+
+				return nil, nil, c.Err()
+			}
+
+			return run(c, argv)
 		}
 
-		return run(c, argv)
-	}
+		start := time.Now()
 
-	res, err := r.launcher().Open(ctx, testLaunch(), testOptions())
-	require.NoError(t, err)
-	assert.True(t, res.Unconfirmed, "the tab may still open")
+		res, err := r.launcher().Open(ctx, testLaunch(), testOptions())
+		require.NoError(t, err)
+		assert.True(t, res.Unconfirmed, "the tab may still open")
+		assert.Equal(t, budget, time.Since(start), "ended by the budget, not the write's timeout")
+	})
 }
 
 func TestABudgetSpentBeforeTheCreatingCallSendsNothing(t *testing.T) {
 	t.Parallel()
 
-	r := newPaneRig(t)
+	synctest.Test(t, func(t *testing.T) {
+		r := newPaneRig(t)
 
-	ctx, cancel := context.WithTimeout(t.Context(), time.Nanosecond)
-	defer cancel()
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
 
-	<-ctx.Done()
+		<-ctx.Done()
 
-	res, err := r.launcher().Open(ctx, testLaunch(), testOptions())
-	require.Error(t, err)
-	assert.False(t, res.Unconfirmed)
-	assert.NotContains(t, r.commands(), "panes adopt")
+		res, err := r.launcher().Open(ctx, testLaunch(), testOptions())
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.False(t, res.Unconfirmed)
+		assert.NotContains(t, r.commands(), "panes adopt")
+	})
 }
 
 func TestACloneAddedBeforeALaterFailureStillSaysSo(t *testing.T) {
