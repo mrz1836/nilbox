@@ -1,6 +1,6 @@
 # internal/pane
 
-[Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/pane`](../../internal/pane)
+[Docs](../README.md) › [Architecture](../README.md#architecture) · Code: [`internal/pane`](../../internal/pane) · Guide: [Pane](../guide/pane.md)
 
 `internal/pane/` drives Pane (runpane.com), a desktop app that hosts coding agents in terminal tabs, one
 pane per git worktree. It speaks only to Pane's command-line tool, `runpane`, whose `--json` output is

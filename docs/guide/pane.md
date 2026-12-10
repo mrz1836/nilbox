@@ -21,10 +21,10 @@ that is, and Terminal.app, which always is, comes before Pane. Pane counts as in
 the first that keeps its analytics off when asked ([below](#what-nilbox-tells-pane-and-what-it-never-does)).
 Chosen, the setup and Settings say under the choice *Each item opens as a pane in Pane, and Nilbox
 adds your clones to it. Runs open in your other terminal. Agents stop when Pane quits.*, and
-Settings → Launching shows Pane's own block ([Settings → Pane](#settings--pane)). Searching
-Settings for *Pane* finds it. Pane needs no macOS permission: Nilbox speaks to it through the
-command-line tool Pane writes each time it starts, `~/.pane/bin/runpane`, and a Pane never opened
-is started by the first launch, which waits for it. Autopilot's [This Mac](autopilot/this-mac.md)
+Settings → Launching shows Pane's own settings ([below](#panes-settings-in-settings--launching)).
+Searching Settings for *Pane* finds them. Pane needs no macOS permission: Nilbox speaks to it
+through the command-line tool Pane writes each time it starts, `~/.pane/bin/runpane`, and a Pane
+never opened is started by the first launch, which waits for it. Autopilot's [This Mac](autopilot/this-mac.md)
 checks what would stop a launch in Pane: a Pane too old, a [login shell](#the-shells-it-works-with)
 it can't use, a settings file it can't read, or [its AGENTS.md switch](#pane-and-your-agentsmd-files)
 on.
@@ -39,8 +39,8 @@ workspace trust. Then, in Pane:
 2. **The clone is in Pane,** or Nilbox adds it ([below](#your-clone-in-pane)).
 3. **The folder's pane** (the item's worktree, or the clone for a launch with **Start in a
    worktree** off) is the one Pane lists for that folder; else the pane the folder's last launch
-   recorded, brought back from Pane's archive; else a new one: Pane adopts the folder Nilbox made,
-   as it is, with no worktree of its own, no setup script, and nothing copied into it.
+   recorded, brought back from Pane's archive; else a new one: Pane adopts the folder as it is,
+   with no worktree of its own, no setup script, and nothing copied into it.
 4. **A new tab** in that pane runs the launch; a pane just adopted runs it in its first tab.
 5. **Pane comes forward on the new tab,** every time but for a routine's launch, which never asks
    Pane to (a Pane it has to start may still show its window as it opens).
@@ -68,7 +68,8 @@ access** passes the agent's own flags, as anywhere), with the outside-contributo
 Every launch's script in Pane also unsets `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`, which Pane
 sets in its tabs unless its commit attribution is off, so a commit an agent makes there names you as
 its committer; the launch menu's Preview lists both. A shell tab, yours or Open in terminal's,
-commits as Pane while that attribution is on: [Settings → Pane](#settings--pane) turns it off.
+commits as Pane while that attribution is on: Pane's settings in Settings → Launching
+([below](#panes-settings-in-settings--launching)) turn it off.
 
 ## Your clone in Pane
 
@@ -84,7 +85,7 @@ Nilbox never removes a clone from Pane: it stays there until you remove it in Pa
 
 **Show in terminal**, wherever it shows (the card, the sessions panel, the menu bar, the Worktrees
 view, Deps, the Security tab, and a routine's run view), selects the session's tab in Pane and brings
-Pane forward, starting a Pane that was quit behind your other windows first. It finds the tab by
+Pane forward, first starting a Pane that was quit, in the background. It finds the tab by
 the IDs Pane set in the agent's process, else by the ones Nilbox recorded at the launch, so a
 session can be shown before its agent is known and after it ended, since Pane keeps the tab: the
 button then reads **Show in Pane**. A tab Pane no longer has says *That tab is gone from Pane: its
@@ -105,7 +106,7 @@ backslash, Pane refusing, or a launch still opening in that folder.
 A followed [run](runs.md) (a release, a hooks action or checks, a script, a pull, a tool's update)
 never opens in Pane: Pane can type a tab's command again by itself ([below](#when-pane-quits-restarts-or-pauses)),
 which could run a release twice. With **Runs in** set to your terminal under Settings →
-Integrations, runs open in **Runs open in**, in Pane's block under Settings → Launching:
+Integrations, runs open in **Runs open in**, among Pane's settings in Settings → Launching:
 **Automatic**, the first other terminal installed, in the order iTerm2, Warp, Terminal, or the one
 you pick. The Runs in row names it (*Terminal: iTerm2, as set in Launching*), as do a run's panel and
 the Runs page, and a run's **Show in terminal** brings its tab forward there.
@@ -114,7 +115,8 @@ the Runs page, and a run's **Show in terminal** brings its tab forward there.
 
 The agents run inside Pane, so **quitting Pane ends every agent in it**, as closing a terminal
 window does. Pane's **auto-pause**, on by default, does the same to a pane nobody has used for 48
-hours, so a session left idle in Pane over a weekend ends; Settings → Pane shows Pane's own hours.
+hours, so a session left idle in Pane over a weekend ends; Pane's settings in Settings → Launching
+show Pane's own hours.
 
 Pane also types a tab's command again: when you resume a tab from Pane's own Resume dialog after a
 restart, open a stopped tab (which types it again in every stopped tab of that pane), or resume a
@@ -127,13 +129,13 @@ tab a working shell:
 > example-repo #7: this session was started by Nilbox and has ended. To carry it on, use Resume in
 > the item's sessions in Nilbox, or Resume… there when several ended together.
 
-A launch on a repository's says *example-repo · Upgrade dependencies: this launch from Nilbox has
-ended. Launch it again from Nilbox to start a new one.* A first run that comes too late, more than
-two minutes after Nilbox wrote the script, once it has stopped waiting for the agent (Pane quit
-before it typed the command, say), says *This launch from Nilbox didn't start in time, so it was
-dropped. Launch it again from Nilbox.* and starts nothing either. Launch files are pruned after
-seven days, the marker with its script, so in a tab older than that the shell only says the script
-isn't there.
+A repository's launch (Deps' Upgrade, the Security tab's Fix) says *example-repo · Upgrade
+dependencies: this launch from Nilbox has ended. Launch it again from Nilbox to start a new one.* A
+first run that comes too late, more than two minutes after Nilbox wrote the script, once it has
+stopped waiting for the agent (Pane quit before it typed the command, say), says *This launch from
+Nilbox didn't start in time, so it was dropped. Launch it again from Nilbox.* and starts nothing
+either. Launch files are pruned after seven days, the marker with its script, so in a tab older
+than that the shell only says the script isn't there.
 
 So carry a session on from Nilbox, never from Pane: **Resume** opens it as a new tab in the same
 pane, `Claude · Resume`, with the holds, the trust rule, and the outside-contributor limits checked
@@ -167,10 +169,10 @@ archive, by the IDs Nilbox recorded when it launched there, and opens its tab th
 second pane; a pane left in place because Pane wasn't running simply gets the new tab. A pane Pane
 archived on its own (its check for finished panes) comes back the same way.
 
-## Settings → Pane
+## Pane's settings in Settings → Launching
 
-With Pane chosen, **Settings → Launching** shows Pane's block under the terminal, read as it opens
-and again whenever the window comes back to the front:
+With Pane chosen, **Settings → Launching** shows Pane's settings under the terminal, read as they
+open and again whenever the window comes back to the front:
 
 - **The version,** and whether Pane runs, as *Pane 2.4.279 is running.* Or, as a warning, what
   keeps a launch from using it: *Pane isn't installed. Install it from runpane.com, or choose another
@@ -185,21 +187,22 @@ and again whenever the window comes back to the front:
 - **Pane's analytics** (its "Allow product analytics", under Privacy in Pane's settings) and **Pane's
   commit attribution and footer** (Pane as the committer in its own terminals, and the footer its
   commit button adds, under Worktrees & Git), each **On** or **Off** as Pane's settings file says,
-  with **Turn off** while on. Turn off sets that switch off in `~/.pane/config.json` and changes
-  nothing else, and only while Pane is quit, since Pane rewrites the file while it runs: otherwise
-  it says *Quit Pane first: it rewrites its settings while it runs. Or turn this off in Pane →
-  Settings → Privacy.* (or Worktrees & Git). A Pane older than 2.4.221 has to be updated before its
-  analytics can be turned off here, since it can turn them back on by itself. Nothing here ever
-  turns a setting of Pane's on.
+  with **Turn off** while on. Turn off sets that switch off in `~/.pane/config.json` and no other
+  setting (it rewrites the file with its keys in sorted order), and only while Pane is quit, since
+  Pane rewrites the file while it runs: otherwise it says *Quit Pane first: it rewrites its settings
+  while it runs. Or turn this off in Pane → Settings → Privacy.* (or Worktrees & Git). A Pane older
+  than 2.4.221 has to be updated before its analytics can be turned off here, since it can turn them
+  back on by itself. Nothing here ever turns a setting of Pane's on.
 - A line each, when it applies: Pane's **Notify**, which adds instructions to your global `CLAUDE.md`
   and `AGENTS.md` so agents ask through Pane's cards (turn it off in Pane's settings if you don't
-  keep Pane open); its **auto-pause**, with its hours; and what Nilbox tells Pane (below).
+  keep Pane open); its **auto-pause**, with its hours. And always, what Nilbox tells Pane (below).
 
 ## What Nilbox tells Pane, and what it never does
 
 Pane is an app on your Mac, and Nilbox tells it only what a launch needs: the repository names, item
-numbers, prompt names, folders, the launch script's path, and pane and tab titles of the launches
-it hosts, and with **Show the item beside the agent** on, the item's GitHub address. That is:
+numbers, prompt names, folders, the launch script's path, which agent runs, and pane and tab titles
+of the launches it hosts, and with **Show the item beside the agent** on, the item's GitHub address.
+That is:
 
 - the pane and tab titles above, made of repository names, item numbers, prompt names and
   nicknames, and the agent's name;
@@ -209,7 +212,9 @@ it hosts, and with **Show the item beside the agent** on, the item's GitHub addr
 - the item's GitHub address, made of names and numbers, only while **Show the item beside the
   agent** is on.
 
-Never an item's title or text, a prompt, or a token. Nilbox keeps the IDs Pane gives each pane and
+Never an item's title or text, a prompt, or a token. Like any terminal, Pane sees what the agent
+shows in its tab, the prompt it started with and whatever it reads and writes included, and keeps
+the tab's last screen after the agent ends. Nilbox keeps the IDs Pane gives each pane and
 tab in its own database, to show a tab and to bring an archived pane back. Every call to Pane's tool
 carries Pane's do-not-track switches (`DO_NOT_TRACK=1` and `RUNPANE_TELEMETRY_DISABLED=1`), and so
 does a Pane Nilbox starts, which hands them to every tab, your own shells included, so tools there
@@ -252,18 +257,20 @@ Pane does some things Nilbox doesn't control, which are worth knowing:
   that clone when Pane has one.
 - **Pane's own additions to your agents.** As it starts, Pane adds its MCP server and skills to
   Claude Code's and Codex's settings, and with Notify on, its instructions to your global
-  `CLAUDE.md` and `AGENTS.md`, each with its own switch in Pane; Settings → Pane shows Notify.
-- **Pane's phone app** shows what Pane shows: from Nilbox, names, numbers, folders, and pane and tab
-  titles, and the item's page while **Show the item beside the agent** is on.
+  `CLAUDE.md` and `AGENTS.md`, each with its own switch in Pane; Pane's settings in Settings →
+  Launching show Notify.
+- **Pane's phone app** shows what Pane shows: the agents' tabs, and from Nilbox, names, numbers,
+  folders, and pane and tab titles, and the item's page while **Show the item beside the agent** is
+  on.
 
 ## The shells it works with
 
 Pane types the command into your login shell: `$SHELL` when that file exists, else your account's
 shell, and Nilbox finds it the same way. The command works in **zsh, bash, sh, ksh, dash, and
-fish**. With any other login shell (nu, xonsh, elvish, ...), Settings → Pane says so, a launch is
-refused with *Pane runs your login shell, nu, and Nilbox's launches need zsh, bash, sh, ksh, dash, or
-fish there. Choose another terminal in Settings → Launching.*, and Open in terminal goes to Runs open
-in's terminal. Pane types the command once it sees what looks like your prompt, so startup files
+fish** (3.0 or newer). With any other login shell (nu, xonsh, elvish, ...), Pane's settings in
+Settings → Launching say so, a launch is refused with *Pane runs your login shell, nu, and Nilbox's
+launches need zsh, bash, sh, ksh, dash, or fish there. Choose another terminal in Settings →
+Launching.*, and Open in terminal goes to Runs open in's terminal. Pane types the command once it sees what looks like your prompt, so startup files
 that ask a question or print a banner can get it typed into them: quiet them, or choose another
 terminal.
 

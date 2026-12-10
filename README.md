@@ -1433,7 +1433,7 @@ More in [The window](docs/guide/window.md).
 > your terminal, Pane, an app on your Mac, is told the repository names, item numbers, prompt names,
 > folders, the launch script's path, and pane and tab titles of the launches it hosts, and with
 > **Show the item beside the agent** on, the item's GitHub address; never an item's text, a prompt,
-> or a token.
+> or a token, though like any terminal, Pane sees what the agent shows in its tab.
 
 <br/>
 
