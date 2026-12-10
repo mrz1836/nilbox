@@ -10,7 +10,7 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Activity, StrictMode } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { brand } from '../generated/brand'
 import type { LaunchPreview } from '../platform'
@@ -37,9 +37,14 @@ import {
 } from '../test/fixtures'
 import { platform } from '../test/platform'
 import { AutopilotRowsContext } from './autopilot/AutopilotChip'
+import { preloadDialogs } from './launchDialogs'
 import { LaunchControls, type LaunchControlsProps } from './LaunchControls'
 
 vi.mock('../platform', () => import('../test/platform').then((fake) => fake.platform))
+
+// The dialogs the controls open load on their own; their code is in before any test, so no
+// test's dialog waits for it, and focus lands where it would once the app has loaded them.
+beforeAll(() => preloadDialogs())
 
 const profiles = [
   profile(),
