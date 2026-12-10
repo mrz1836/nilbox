@@ -3,6 +3,7 @@ package pane
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1165,4 +1166,158 @@ func TestShowPassesAnyOtherRefusalOnAndDoesNotBringPaneForward(t *testing.T) {
 	require.ErrorAs(t, err, &refused)
 	require.NotErrorIs(t, err, ErrTabGone)
 	assert.Equal(t, []string{asksRunning, focuses}, r.commands())
+}
+
+// The calls a tidy-up makes, as paneRig names them.
+const (
+	listsPanes = "panes list"
+	archives   = "panes archive"
+)
+
+// paneAt is a pane as panes list gives it: id, of folder, owned as ownership says.
+func paneAt(id, folder, ownership string) string {
+	return `{"id":"` + id + `","name":"x","status":"running","worktreePath":"` + folder + `","repoId":2,"ownership":"` +
+		ownership + `"}`
+}
+
+func TestArchiveFolderArchivesTheAdoptedPaneListedAtTheFolderAlone(t *testing.T) {
+	t.Parallel()
+
+	t.Run("as Pane lists a clone's pane beside a worktree's", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.answer(listsPanes, "panes-list-two")
+		r.answer(archives, "panes-archive-after-worktree-removed")
+
+		archived, err := r.launcher().ArchiveFolder(t.Context(), launchDir)
+		require.NoError(t, err)
+		assert.Equal(t, []string{paneA}, archived, "the worktree's pane, not the clone's")
+		assert.Equal(t, []string{listsPanes, archives}, r.commands(), "Pane is asked nothing else, and not started")
+
+		assert.Equal(t, append(strings.Fields(listsPanes), jsonFlag), r.call(listsPanes), "every repository's panes")
+		assert.Equal(t, append(strings.Fields(archives), "--pane", paneA, "--source", "user", yesFlag, jsonFlag),
+			r.call(archives), "never --force, never --remove-worktree")
+	})
+
+	t.Run("a pane Pane made, and one of another folder, are left", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.raw(listsPanes, `{"ok":true,"panes":[`+strings.Join([]string{
+			paneAt("made-by-pane", launchDir, "pane"),
+			paneAt("the-clone", launchClone, adopted),
+			paneAt("a-subfolder", launchDir+"/tools", adopted),
+			paneAt("a-sibling", launchDir+"0", adopted),
+			paneAt("no-folder", "", adopted),
+			paneAt(paneA, launchDir+"/", adopted),
+		}, ",")+`]}`, 0)
+		r.answer(archives, "panes-archive-after-worktree-removed")
+
+		archived, err := r.launcher().ArchiveFolder(t.Context(), launchDir)
+		require.NoError(t, err)
+		assert.Equal(t, []string{paneA}, archived)
+		assert.Equal(t, []string{listsPanes, archives}, r.commands())
+	})
+
+	t.Run("no pane at the folder", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+
+		archived, err := r.launcher().ArchiveFolder(t.Context(), launchDir)
+		require.NoError(t, err)
+		assert.NotNil(t, archived)
+		assert.Empty(t, archived)
+		assert.Equal(t, []string{listsPanes}, r.commands())
+	})
+}
+
+func TestArchiveFolderNeverStartsPane(t *testing.T) {
+	t.Parallel()
+
+	t.Run("not installed", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		l := r.launcher()
+		l.Dirs = []string{t.TempDir()}
+
+		_, err := l.ArchiveFolder(t.Context(), launchDir)
+		require.ErrorIs(t, err, ErrNotInstalled)
+		assert.Empty(t, r.run.Calls())
+	})
+
+	t.Run("too old", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		require.NoError(t, os.RemoveAll(filepath.Join(r.apps, "Pane.app")))
+		install(t, r.apps, plist("2.4.220"))
+
+		_, err := r.launcher().ArchiveFolder(t.Context(), launchDir)
+		require.ErrorIs(t, err, ErrTooOld)
+		assert.Empty(t, r.run.Calls())
+	})
+
+	t.Run("never started", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		require.NoError(t, os.Remove(shimPath(r.home)))
+
+		_, err := r.launcher().ArchiveFolder(t.Context(), launchDir)
+		require.ErrorIs(t, err, ErrNeverStarted)
+		assert.Empty(t, r.run.Calls())
+	})
+
+	t.Run("quit", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.running = false
+
+		archived, err := r.launcher().ArchiveFolder(t.Context(), launchDir)
+		require.ErrorIs(t, err, ErrNotRunning)
+		assert.Empty(t, archived)
+		assert.Equal(t, []string{listsPanes}, r.commands(), "asked once, and never opened")
+	})
+}
+
+func TestArchiveFolderLeavesAPanePaneRefusesToArchive(t *testing.T) {
+	t.Parallel()
+
+	for code, recording := range map[string]string{
+		"agent-busy":   "panes-archive-ok",
+		"unsent-input": "panes-archive-unsent-input",
+	} {
+		t.Run(code, func(t *testing.T) {
+			t.Parallel()
+
+			r := newPaneRig(t)
+			r.answer(listsPanes, "panes-list-two")
+			r.answer(archives, recording)
+
+			archived, err := r.launcher().ArchiveFolder(t.Context(), launchDir)
+
+			refused, ok := errors.AsType[RefusedError](err)
+			require.True(t, ok, "%v", err)
+			assert.Equal(t, code, refused.Code)
+			assert.Contains(t, err.Error(), paneA, "it names the pane it left")
+			assert.Empty(t, archived)
+			assert.Equal(t, []string{listsPanes, archives}, r.commands(), "asked once, never forced")
+		})
+	}
+
+	t.Run("not answering", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.answer(listsPanes, "panes-list-two")
+		r.raw(archives, `{"ok":false,"error":{"code":"ERR_RUNPANE_DAEMON_TIMEOUT","message":"x"}}`, 1)
+
+		archived, err := r.launcher().ArchiveFolder(t.Context(), launchDir)
+		require.ErrorIs(t, err, ErrNotResponding)
+		assert.Empty(t, archived)
+	})
 }

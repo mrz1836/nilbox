@@ -1,0 +1,17 @@
+{
+ "source": "Written by hand, not recorded: panes-archive-ok.json's refusal (blocked, exit 1) with the code a tab's unsent input is refused with, unsent-input. No message is given, since Pane's own words for it were never recorded.",
+ "argv": [
+  "runpane",
+  "panes",
+  "archive",
+  "--pane",
+  "a2ba4914-dab4-4353-b379-b67392bbccdb",
+  "--source",
+  "user",
+  "--yes",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": false,\n  \"paneId\": \"a2ba4914-dab4-4353-b379-b67392bbccdb\",\n  \"blocked\": {\n    \"code\": \"unsent-input\"\n  }\n}\n",
+ "stderr": "",
+ "exit": 1
+}

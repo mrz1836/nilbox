@@ -203,6 +203,56 @@ func (l Launcher) Show(ctx context.Context, paneID, panelID string) error {
 	return client.Show(ctx, app, paneID, panelID)
 }
 
+// adopted is the ownership `panes list` gives a pane made of an existing folder (panes
+// adopt), whose folder Pane keeps when it archives the pane.
+const adopted = "external"
+
+// ArchiveFolder archives each pane Pane lists at dir that was made of an existing folder (an
+// adopted pane, its ownership external), for the tidy-up once the app has removed that
+// folder, and returns the IDs it archived. Archiving an adopted pane keeps its folder, and
+// Pane is never asked to force an archive or to remove a worktree (Client.Archive). A pane
+// Pane made itself, and a pane of any other folder (the clone, a subfolder), are left alone,
+// compared resolved (paths.Same). It never starts Pane: a Pane not installed or too old
+// (Locate's errors), never started (ErrNeverStarted), or not running (ErrNotRunning) is asked
+// nothing more, and nothing is archived. A pane Pane refuses to archive (a RefusedError, as an
+// agent still mid-turn, agent-busy, or a tab's unsent input, unsent-input) or fails to is
+// left as it is, its error joined into the one returned beside the IDs archived.
+func (l Launcher) ArchiveFolder(ctx context.Context, dir string) ([]string, error) {
+	if _, err := Locate(l.Dirs...); err != nil {
+		return nil, err
+	}
+
+	client := l.client()
+	if !shimReady(client.Shim) {
+		return nil, ErrNeverStarted
+	}
+
+	panes, err := client.Panes(ctx, 0)
+	if err != nil {
+		return nil, err
+	}
+
+	archived := []string{}
+
+	var failed []error
+
+	for _, p := range panes {
+		if p.Ownership != adopted || !paths.Same(p.WorktreePath, dir) {
+			continue
+		}
+
+		if archiveErr := client.Archive(ctx, p.ID); archiveErr != nil {
+			failed = append(failed, fmt.Errorf("archive the pane %s: %w", p.ID, archiveErr))
+
+			continue
+		}
+
+		archived = append(archived, p.ID)
+	}
+
+	return archived, errors.Join(failed...)
+}
+
 // check is Check, returning the Pane it found.
 func (l Launcher) check(ctx context.Context) (App, error) {
 	app, err := Locate(l.Dirs...)
