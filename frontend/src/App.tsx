@@ -1875,6 +1875,7 @@ export function App() {
                                 <div className="h-full">
                                   <ScriptsView
                                     terminal={config.settings?.terminal ?? null}
+                                    runsChosen={config.settings?.runsTerminal ?? null}
                                     runsIn={config.settings?.integrations.runsIn ?? 'app'}
                                     where={config.settings === null ? '' : cloneWhere(config.settings)}
                                     integrations={integrations}

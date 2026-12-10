@@ -11,6 +11,7 @@ import { useHooks } from '../../lib/useHooks'
 import type { IntegrationsState } from '../../lib/useIntegrations'
 import { useManifests } from '../../lib/useManifests'
 import { useNowAs } from '../../lib/useNow'
+import { useQuery } from '../../lib/useQuery'
 import { useReleaseCandidates } from '../../lib/useReleaseCandidates'
 import type { ScriptRunsState } from '../../lib/useScriptRuns'
 import type { OnSection, StoredSections } from '../../lib/useSections'
@@ -26,6 +27,7 @@ import type {
   Settings,
   TerminalID,
 } from '../../platform'
+import { runsTerminal } from '../../platform'
 import {
   AlertIcon,
   AnchorIcon,
@@ -119,9 +121,12 @@ interface OpenUpgrade {
 }
 
 export interface ScriptsViewProps {
-  // terminal is the terminal chosen for launches, which a run in the terminal runs in, or
-  // null until the settings have loaded; runsIn is where runs go, as set.
+  // terminal is the terminal chosen for launches, or null until the settings have loaded,
+  // and runsChosen the runs terminal chosen for when that one hosts launches (Pane), null for
+  // automatic: a run in the terminal runs in the launch terminal, else in the runs terminal
+  // the backend resolves. runsIn is where runs go, as set.
   terminal: TerminalID | null
+  runsChosen?: TerminalID | null
   runsIn: RunsIn
   // where names the repository locations the clones are in, such as "under ~/projects"
   // (see whereClones).
@@ -180,7 +185,8 @@ export interface ScriptsViewProps {
 // one Repo scripts starts shows beside its scripts, which stay as they were. Deps' Upgrade
 // opens its sheet over the tab. It is a default export, for the window to load it lazily.
 export default function ScriptsView({
-  terminal,
+  terminal: launchTerminal,
+  runsChosen = null,
   runsIn,
   where,
   integrations,
@@ -205,6 +211,15 @@ export default function ScriptsView({
   onDepsSort = () => undefined,
   onOpenPrompts = () => undefined,
 }: ScriptsViewProps) {
+  // terminal is the terminal a run in the terminal runs in now, which every page names: the
+  // launch terminal, unless that one hosts launches (Pane), when it is the one the backend
+  // resolves, read again whenever either setting changes, and null until it has answered.
+  const hosts = launchTerminal === 'pane'
+  const runsNow = useQuery(() => runsTerminal(), [launchTerminal, runsChosen], {
+    enabled: hosts,
+    log: 'could not tell which terminal runs open in',
+  })
+  const terminal = hosts ? (runsNow.data ?? null) : launchTerminal
   const { tools, error } = integrations
   const mageX = toolOf(tools, 'mage-x')
   const goPreCommit = toolOf(tools, 'go-pre-commit')
