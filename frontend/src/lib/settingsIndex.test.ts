@@ -219,9 +219,9 @@ describe('matchSettings', () => {
   it('finds none of Autopilot’s settings but its switch in Labs while Autopilot is off', () => {
     const off = hiddenOf(autopilotOff())
 
-    expect(off).toEqual({ autopilot: true, security: true })
-    expect(hiddenOf(null), 'while the settings load').toEqual({ autopilot: true, security: true })
-    expect(hiddenOf(settings())).toEqual({ autopilot: false, security: true })
+    expect(off).toEqual({ autopilot: true, security: true, pane: true })
+    expect(hiddenOf(null), 'while the settings load').toEqual({ autopilot: true, security: true, pane: true })
+    expect(hiddenOf(settings())).toEqual({ autopilot: false, security: true, pane: true })
     expect(shownSection('autopilot', off)).toBe(false)
     expect(shownSection('labs', off)).toBe(true)
 
@@ -232,6 +232,20 @@ describe('matchSettings', () => {
     expect(match?.sections.get('labs')).toBe(1)
     expect(matchSettings('routine alerts', off)?.matches).toBe(0)
     expect(matchSettings('routine alerts')?.isMatch('notifications', 'Routine alerts'), 'on, they are found').toBe(true)
+  })
+
+  it('finds Pane’s settings in Launching only while Pane is the terminal', () => {
+    const pane = hiddenOf(settings({ terminal: 'pane' }))
+    const iterm = hiddenOf(settings())
+
+    expect(pane.pane).toBe(false)
+    expect(matchSettings('Co-Authored-By', pane)?.isMatch('launching', 'Pane’s commit attribution and footer')).toBe(
+      true,
+    )
+    expect(matchSettings('Hooks runs', pane)?.isMatch('launching', 'Runs open in')).toBe(true)
+    expect(matchSettings('Co-Authored-By', iterm)?.matches).toBe(0)
+    expect(matchSettings('Pane', iterm)?.isMatch('launching', 'Terminal'), 'the terminal row still names it').toBe(true)
+    expect(matchSettings('Pane', iterm)?.isMatch('launching', 'Add clones to Pane')).toBe(false)
   })
 
   it('finds Autopilot’s settings by the section’s name, in a group of its own between Inbox and Agents', () => {

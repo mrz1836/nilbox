@@ -64,20 +64,28 @@ export const sectionGroups: readonly SectionGroup[] = [
 // Hidden says which settings that come and go the window leaves out now: Autopilot's
 // section, and its banner switches in Notifications, while Autopilot (beta) is off, and the
 // Security tab's section, banner switches, and default prompts while Security alerts (beta)
-// is off.
+// is off, and Pane's settings in Launching while Pane isn't the terminal.
 export interface Hidden {
   autopilot: boolean
   security: boolean
+  pane: boolean
 }
 
 // hiddenOf is what the settings hide: Autopilot's settings while it is off, the Security
-// tab's while it is, and both while the settings load, since a fresh install has them off.
-export function hiddenOf(settings: { autopilot: { enabled: boolean }; security: { enabled: boolean } } | null): Hidden {
-  return { autopilot: settings?.autopilot.enabled !== true, security: settings?.security.enabled !== true }
+// tab's while it is, and both while the settings load, since a fresh install has them off;
+// and Pane's while another terminal, or none yet, is chosen.
+export function hiddenOf(
+  settings: { autopilot: { enabled: boolean }; security: { enabled: boolean }; terminal: string } | null,
+): Hidden {
+  return {
+    autopilot: settings?.autopilot.enabled !== true,
+    security: settings?.security.enabled !== true,
+    pane: settings?.terminal !== 'pane',
+  }
 }
 
 // nothingHidden hides no setting.
-const nothingHidden: Hidden = { autopilot: false, security: false }
+const nothingHidden: Hidden = { autopilot: false, security: false, pane: false }
 
 // shownSection reports whether the settings page shows section, as hidden says.
 export function shownSection(section: SettingsSection, hidden: Hidden = nothingHidden): boolean {
@@ -208,6 +216,9 @@ export interface SettingEntry {
   // security marks one of the Security tab's settings, which shows only while Security
   // alerts (beta) is on.
   security?: boolean
+  // pane marks one of Pane's settings, which Launching shows only while Pane is the
+  // terminal.
+  pane?: boolean
 }
 
 // agentNames are the coding agents' names, as their rows' labels hold them, and as people
@@ -609,6 +620,23 @@ export const settingsIndex: Readonly<Record<SettingsSection, readonly SettingEnt
   ],
   launching: [
     { label: 'Terminal', keywords: ['iTerm2', 'Warp', 'Pane', 'terminal app', 'open sessions in'] },
+    {
+      label: 'Runs open in',
+      keywords: ['runs terminal', 'Pane', 'Release', 'Hooks', 'Repo scripts', 'Deps', 'iTerm2', 'Warp', 'Automatic'],
+      pane: true,
+    },
+    { label: 'Add clones to Pane', keywords: ['repository', 'clone', 'repos add', 'AGENTS.md'], pane: true },
+    {
+      label: 'Show the item beside the agent',
+      keywords: ['Pane', 'browser', 'GitHub page', 'pull request page', 'issue page'],
+      pane: true,
+    },
+    { label: 'Pane’s analytics', keywords: ['telemetry', 'tracking', 'privacy', 'turn off'], pane: true },
+    {
+      label: 'Pane’s commit attribution and footer',
+      keywords: ['committer', 'Co-Authored-By', 'git attribution', 'commit footer', 'turn off'],
+      pane: true,
+    },
     { label: 'Default agent', keywords: ['coding agent', ...agentNames] },
     {
       label: 'Agent profile',
@@ -966,7 +994,8 @@ function shownEntry({ section, entry }: Indexed, hidden: Hidden): boolean {
   return (
     shownSection(section, hidden) &&
     !(hidden.autopilot && entry.autopilot === true) &&
-    !(hidden.security && entry.security === true)
+    !(hidden.security && entry.security === true) &&
+    !(hidden.pane && entry.pane === true)
   )
 }
 

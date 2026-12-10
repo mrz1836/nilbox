@@ -30,10 +30,16 @@ function securityOn(stored: Settings): Settings {
   return { ...stored, security: { ...stored.security, enabled: true } }
 }
 
-// shownLabels renders a section of the settings page with the shared fixtures, Autopilot
-// (beta) and Security alerts (beta) on unless stored says otherwise, and lists the labels
-// of the rows it marks for "Find a setting".
-async function shownLabels(section: SettingsSection, stored = securityOn(settings())): Promise<string[]> {
+// everyRow is stored with every setting that comes and goes shown: Autopilot (beta) and
+// Security alerts (beta) on, and Pane the terminal, which shows Pane's block in Launching.
+function everyRow(): Settings {
+  return { ...securityOn(settings()), terminal: 'pane' }
+}
+
+// shownLabels renders a section of the settings page with the shared fixtures, every row
+// that comes and goes shown unless stored says otherwise, and lists the labels of the rows
+// it marks for "Find a setting".
+async function shownLabels(section: SettingsSection, stored = everyRow()): Promise<string[]> {
   const view = render(
     <SettingsView
       initialSection={section}
@@ -112,6 +118,16 @@ describe('the settings index', () => {
 
     expect(shown).toEqual(settingsIndex.notifications.filter((e) => e.security !== true).map((e) => e.label))
     expect(settingsIndex.notifications.some((e) => e.security === true)).toBe(true)
+  })
+
+  it('marks exactly the entries another terminal than Pane leaves out', async () => {
+    const withPane = await shownLabels('launching')
+    const without = await shownLabels('launching', securityOn(settings()))
+    const paneRows = settingsIndex.launching.filter((e) => e.pane === true).map((e) => e.label)
+
+    expect(withPane.filter((label) => !without.includes(label))).toEqual(paneRows)
+    expect(without.filter((label) => !withPane.includes(label))).toEqual([])
+    expect(paneRows.length).toBeGreaterThan(0)
   })
 })
 

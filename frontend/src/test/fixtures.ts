@@ -125,6 +125,7 @@ import type {
   Restored,
   SetupSignals,
   TerminalChoice,
+  PaneStatus,
   InstallResult,
   IntegrationsConfig,
   IntegrationTool,
@@ -274,6 +275,28 @@ export function terminalChoices(overrides: { iterm?: boolean; warp?: boolean; pa
     { id: 'terminal', name: 'Terminal', installed: true },
     { id: 'pane', name: 'Pane', installed: overrides.pane ?? true },
   ]
+}
+
+// paneStatus is a Pane new enough that is installed and quit, whose config has been read
+// with Pane's defaults, and whose login shell is zsh.
+export function paneStatus(overrides: Partial<PaneStatus> = {}): PaneStatus {
+  return {
+    installed: true,
+    tooOld: false,
+    version: '2.4.269',
+    running: false,
+    known: true,
+    analytics: true,
+    attribution: true,
+    footer: true,
+    notify: true,
+    repoAgentsMd: false,
+    autoPause: true,
+    autoPauseHours: 48,
+    shell: '/bin/zsh',
+    shellSupported: true,
+    ...overrides,
+  }
 }
 
 // setupSignals counts the clones that hold each sign the Tools step looks for: none.

@@ -28,6 +28,7 @@ import {
   type Settings,
 } from '../../platform'
 import { fieldClass } from '../controls'
+import { PaneSettings } from './PaneSettings'
 import { Group, rowDescribedBy, SettingRow, SwitchRow } from './rows'
 import type { SectionProps } from './types'
 
@@ -43,8 +44,9 @@ interface LaunchingSectionProps extends SectionProps {
   onLaunchChanged: () => Promise<void>
 }
 
-// LaunchingSection holds the app defaults every launch starts from: the terminal, the
-// coding agent and each agent's profile, the prompt for each kind of item and for each
+// LaunchingSection holds the app defaults every launch starts from: the terminal, with
+// Pane's own block while Pane is the one, the coding agent and each agent's profile, the
+// prompt for each kind of item and for each
 // situation a pull request can be in, the prompt a fix of each kind of security alert
 // starts with while the Security tab is on, and whether a session runs in a worktree. Each
 // is saved as soon as it changes, with why a change was refused shown under its row.
@@ -166,6 +168,7 @@ export function LaunchingSection({
           ))}
         </select>
       </SettingRow>
+      {settings.terminal === 'pane' && <PaneSettings id={id} settings={settings} store={store} errorOf={errorOf} />}
       <SettingRow
         label="Default agent"
         controlId={`${id}-agent`}

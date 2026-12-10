@@ -117,6 +117,7 @@ import {
   inboxOrder,
   setupSignals,
   terminalChoices,
+  paneStatus,
   snapshot,
   snoozeTemplate,
   statusWatch,
@@ -410,6 +411,9 @@ function answers(
 
     launch: () => Promise.resolve(launchResult()),
     runsTerminal: () => Promise.resolve(settings().terminal),
+    paneStatus: () => Promise.resolve(paneStatus()),
+    turnOffPaneAnalytics: () => Promise.resolve(paneStatus({ analytics: false })),
+    turnOffPaneAttribution: () => Promise.resolve(paneStatus({ attribution: false, footer: false })),
     resolveLaunch: () => Promise.resolve(resolution()),
     resolveLaunches: (ids) => Promise.resolve((ids ?? []).map((itemId) => itemResolution({ itemId }))),
     previewLaunch: () => Promise.resolve(launchPreview()),

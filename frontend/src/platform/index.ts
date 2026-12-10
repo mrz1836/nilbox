@@ -43,6 +43,7 @@ import * as manifests from '../../bindings/github.com/mrz1836/nilbox/internal/ma
 import * as milestones from '../../bindings/github.com/mrz1836/nilbox/internal/milestones'
 import * as notify from '../../bindings/github.com/mrz1836/nilbox/internal/notify'
 import type * as notifyprefs from '../../bindings/github.com/mrz1836/nilbox/internal/notifyprefs'
+import * as pane from '../../bindings/github.com/mrz1836/nilbox/internal/pane'
 import * as people from '../../bindings/github.com/mrz1836/nilbox/internal/people'
 import * as profiles from '../../bindings/github.com/mrz1836/nilbox/internal/profiles'
 import type * as bump from '../../bindings/github.com/mrz1836/nilbox/internal/bump'
@@ -427,6 +428,7 @@ export type SituationChoice = NonNullLists<launcher.SituationChoice>
 export type WorktreeAction = launcher.WorktreeAction
 export type WorktreePlan = NonNullLists<launcher.WorktreePlan>
 export type TerminalID = terminal.ID
+export type PaneStatus = NonNullLists<pane.Status>
 
 // The user's repository locations: the clone root and the other locations, each a folder
 // looked into one level deep or a single clone; how each reads now; and what adding a
@@ -1082,6 +1084,15 @@ export const {
   // that one hosts launches itself (Pane), then the runs terminal it resolves to.
   RunsTerminal: runsTerminal,
 } = narrow(launcher.Service)
+
+// Settings → Pane: what the window shows of Pane (its install, whether it runs, its own
+// switches, and the login shell it types into), and two of those switches turned off, each
+// refused while Pane may be running and returning the status after.
+export const {
+  Status: paneStatus,
+  TurnOffAnalytics: turnOffPaneAnalytics,
+  TurnOffAttribution: turnOffPaneAttribution,
+} = narrow(pane.Service)
 
 // A repository's launch, as the Deps page's Upgrade starts one: its settings and what the
 // sheet says of the repository first, its preview, and the launch itself, which makes a
