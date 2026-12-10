@@ -104,7 +104,6 @@ func TestEveryPaneErrorIsWordedForTheWindow(t *testing.T) {
 				"Update Pane, then launch again.",
 		},
 		{"did not start", pane.ErrDidNotStart, "Pane didn't start within 20 seconds. Open Pane once, then launch again."},
-		{"never started", pane.ErrNeverStarted, "Pane didn't start within 20 seconds. Open Pane once, then launch again."},
 		{
 			"clone missing",
 			pane.CloneError{Clone: "/work/clones/example-repo"},

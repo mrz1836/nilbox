@@ -369,6 +369,14 @@ func TestLaunchWhenPaneDoesNotStart(t *testing.T) {
 
 	_, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
 	require.ErrorIs(t, err, ErrDidNotStart)
+
+	// A Pane never opened (no shim, no config) is started like any other, so a launch never
+	// fails with ErrNeverStarted: only with ErrDidNotStart, when it doesn't start.
+	require.NoError(t, os.RemoveAll(filepath.Join(r.home, ".pane")))
+
+	_, err = r.launcher().Open(t.Context(), testLaunch(), testOptions())
+	require.ErrorIs(t, err, ErrDidNotStart)
+	require.NotErrorIs(t, err, ErrNeverStarted)
 }
 
 func TestLaunchUsesTheCloneThatIsSaved(t *testing.T) {

@@ -257,7 +257,7 @@ func paneSentinelSentence(err error) string {
 		return paneAppWords + " " + orElsewhere
 	case errors.Is(err, pane.ErrNotInstalled):
 		return "Pane isn't installed. Install it, or choose another terminal in Settings → Launching."
-	case errors.Is(err, pane.ErrDidNotStart), errors.Is(err, pane.ErrNeverStarted):
+	case errors.Is(err, pane.ErrDidNotStart):
 		return "Pane didn't start within 20 seconds. Open Pane once, then launch again."
 	case errors.Is(err, pane.ErrRepoAgentsMd):
 		return paneAgentsMdWords + " " + orElsewhere
