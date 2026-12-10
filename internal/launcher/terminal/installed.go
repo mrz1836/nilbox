@@ -63,6 +63,8 @@ func installed(id ID, dirs []string) bool {
 		bundle = itermBundle
 	case Warp:
 		bundle = warpBundle
+	case Automatic:
+		return false
 	default:
 		return false
 	}

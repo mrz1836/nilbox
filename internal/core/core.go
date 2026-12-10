@@ -49,6 +49,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/manifests"
 	"github.com/mrz1836/nilbox/internal/milestones"
 	"github.com/mrz1836/nilbox/internal/notify"
+	"github.com/mrz1836/nilbox/internal/pane"
 	"github.com/mrz1836/nilbox/internal/paths"
 	"github.com/mrz1836/nilbox/internal/people"
 	prefsstore "github.com/mrz1836/nilbox/internal/prefs"
@@ -794,9 +795,9 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 	fixesWake.follower, passRecorder.fixes = fixFollower, fixPasses
 	// One terminal opens the runs in the user's terminal, and the terminal in a run's folder
 	// or a clone, for the runs and for Release alike.
+	opener := launcher.NewCommandOpener(launch, pane.AppDirs(opts.Home)...)
 	terminals := terminalRuns{
-		launch: opts.Paths.Launch, opener: launcher.NewCommandOpener(launch, "/Applications", filepath.Join(opts.Home, "Applications")), clock: opts.Clock, logger: logger,
-		shell: shellEnv.Shell,
+		launch: opts.Paths.Launch, opener: opener, clock: opts.Clock, logger: logger, shell: shellEnv.Shell,
 	}
 	worktreeTerm.opener = terminals
 	runs := newRuns(pool, opts, clones, terminals, runner, dispatcher, logger)
@@ -845,7 +846,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		Clones:  releaseClones{settings: prefs, home: opts.Home, git: runner, reader: locations},
 		Checker: release.GitChecker{Git: shellGit},
 		Git:     shellGit, Origins: releaseOrigins{git: runner}, Tools: releaseTool{tools: tools}, Locks: clones,
-		Env: shellEnv.Env, Ready: shellEnv.Ready, Runner: toolRunners, Runs: runs, Places: releaseSettings{settings: prefs},
+		Env: shellEnv.Env, Ready: shellEnv.Ready, Runner: toolRunners, Runs: runs, Places: releaseSettings{settings: prefs, runs: opener},
 		History: scriptRuns, Notifier: releaseNotices{dispatcher: dispatcher},
 		// A release on GitHub is followed until its workflow publishes it: each poll is one
 		// query through the shared client, and goes into the release's record.
@@ -853,7 +854,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		// A merge's offer reads the setting, magex, the clones, and the default branch the
 		// inbox stored: nothing of GitHub's.
 		AfterMerge: releaseSettings{settings: prefs}, Branches: inboxStore,
-		// A check's Open in terminal opens the terminal chosen for launches in the clone.
+		// A check's Open in terminal opens the runs terminal in the clone.
 		Terminal: terminals,
 		// The last list is kept in the prefs, so the next start shows it at once.
 		Keeper: prefsstore.New(pool, opts.Clock), Home: opts.Home, Clock: opts.Clock, Events: opts.Events, Logger: logger,

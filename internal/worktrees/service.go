@@ -352,7 +352,7 @@ type Config struct {
 	// Service one; without it, Details says nothing of the base.
 	Base BaseReader
 
-	// Terminal opens the terminal chosen for launches in a worktree, for OpenTerminal.
+	// Terminal opens the runs terminal in a worktree, for OpenTerminal.
 	// Without it, OpenTerminal says the terminal can't be opened here.
 	Terminal FolderOpener
 

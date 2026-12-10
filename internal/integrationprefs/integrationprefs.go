@@ -243,7 +243,7 @@ const (
 	// the default.
 	RunsInApp RunsIn = "app"
 
-	// RunsInTerminal runs in the terminal chosen for launches, where a run can ask for a
+	// RunsInTerminal runs in the runs terminal, where a run can ask for a
 	// passphrase; the app follows it.
 	RunsInTerminal RunsIn = "terminal"
 )

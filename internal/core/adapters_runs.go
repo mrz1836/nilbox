@@ -24,7 +24,7 @@ var errNoCommand = errors.New("the run has no command")
 
 // terminalRuns opens the runs that go in the user's terminal: it writes each one's script
 // into the launch folder, as a launch writes its own, recorded so the app follows it, and
-// opens it in the terminal chosen in Settings → Launching (scriptrun.TerminalOpener),
+// opens it in the runs terminal (scriptrun.TerminalOpener),
 // reporting which. It opens that terminal in a folder too, for every page's Open in
 // terminal, and brings a run's tab forward again, for its Show in terminal
 // (scriptrun.TabFocuser).

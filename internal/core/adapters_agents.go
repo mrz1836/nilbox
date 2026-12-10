@@ -24,6 +24,7 @@ import (
 	"github.com/mrz1836/nilbox/internal/launcher"
 	"github.com/mrz1836/nilbox/internal/launcher/terminal"
 	"github.com/mrz1836/nilbox/internal/notify"
+	"github.com/mrz1836/nilbox/internal/pane"
 	"github.com/mrz1836/nilbox/internal/paths"
 	"github.com/mrz1836/nilbox/internal/profiles"
 	"github.com/mrz1836/nilbox/internal/prompts"
@@ -909,7 +910,7 @@ func signInCheck(label string, in agent.SignIn, fix string) autopilot.ReadyCheck
 // terminalCheck checks the terminal launches open in: Terminal is always installed, and
 // iTerm2 and Warp are when their bundles are in /Applications or ~/Applications.
 func (r *readyChecks) terminalCheck(s settings.Settings) autopilot.ReadyCheck {
-	apps := []string{"/Applications", filepath.Join(r.deps.home, "Applications")}
+	apps := pane.AppDirs(r.deps.home)
 
 	for _, c := range r.deps.registry.Installed(apps...) {
 		if c.ID != s.Terminal {

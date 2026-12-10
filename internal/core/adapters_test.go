@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -131,13 +132,42 @@ func TestSettingsViewReportsUnreadableSettings(t *testing.T) {
 	assert.Zero(t, got)
 }
 
+// stubRunsTerminal answers where a run opens, whatever the launch terminal is.
+type stubRunsTerminal struct {
+	id  terminal.ID
+	err error
+}
+
+func (s *stubRunsTerminal) RunsTerminal(context.Context) (terminal.ID, error) { return s.id, s.err }
+
+func TestReleaseWhereNamesTheRunsTerminalNotTheLaunchTerminal(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	prefs := settings.NewService(testutil.DB(t), nil, t.TempDir())
+	require.NoError(t, testutil.ErrOf(prefs.SetTerminal(ctx, settings.TerminalWarp)))
+
+	runs := &stubRunsTerminal{id: terminal.TerminalApp}
+
+	where, err := releaseSettings{settings: prefs, runs: runs}.Where(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, terminal.Name(terminal.TerminalApp), where.Terminal, "where a run opens, not the launch terminal")
+
+	runs.err = launcher.ErrNoRunsTerminal
+
+	where, err = releaseSettings{settings: prefs, runs: runs}.Where(ctx)
+	require.NoError(t, err, "a release in the app needs no terminal")
+	assert.Empty(t, where.Terminal)
+}
+
 func TestSettingsAdaptersReadTheirPartOfTheSettings(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
 	db := testutil.DB(t)
 	prefs := settings.NewService(db, nil, t.TempDir())
-	places, review := releaseSettings{settings: prefs}, reviewSettings{settings: prefs}
+	runs := &stubRunsTerminal{id: terminal.ITerm2}
+	places, review := releaseSettings{settings: prefs, runs: runs}, reviewSettings{settings: prefs}
 
 	where, err := places.Where(ctx)
 	require.NoError(t, err)
@@ -150,6 +180,8 @@ func TestSettingsAdaptersReadTheirPartOfTheSettings(t *testing.T) {
 	require.NoError(t, testutil.ErrOf(prefs.SetRunsIn(ctx, integrationprefs.RunsInTerminal)))
 	require.NoError(t, testutil.ErrOf(prefs.SetTerminal(ctx, settings.TerminalApp)))
 	require.NoError(t, testutil.ErrOf(prefs.SetSensitiveScope(ctx, sensitive.ScopeOutside)))
+
+	runs.id = terminal.TerminalApp
 
 	where, err = places.Where(ctx)
 	require.NoError(t, err)

@@ -64,7 +64,7 @@ export function OfferAfterMerge(owner: string, name: string, base: string): $Can
 }
 
 /**
- * OpenTerminal opens the terminal chosen for launches in the clone of repoText, the one
+ * OpenTerminal opens the runs terminal in the clone of repoText, the one
  * the page shows at dir (with ~ for home), for a check's Open in terminal: the user
  * commits, pushes, or deletes a tag there. The app runs nothing in it
  * (scriptrun.OpenFolder). Only a clone the Release page lists, or the repository locations hold,

@@ -51,7 +51,7 @@ export function MarkSeen(id: number): $CancellablePromise<void> {
 }
 
 /**
- * OpenInTerminal opens the terminal chosen for launches in a run's folder, the clone, so
+ * OpenInTerminal opens the runs terminal in a run's folder, the clone, so
  * the user can look at it or finish by hand what the run left; the app runs nothing there.
  */
 export function OpenInTerminal(id: number): $CancellablePromise<void> {

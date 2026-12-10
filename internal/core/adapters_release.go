@@ -264,17 +264,36 @@ func (r releaseTool) ReleaseTool(ctx context.Context) release.ToolFacts {
 }
 
 // releaseSettings reads what Release needs of the settings: where runs go, Runs in and the
-// terminal chosen for launches, by name (release.Places), and whether a merge offers a
+// runs terminal, by name (release.Places), and whether a merge offers a
 // release (release.MergeSetting).
 type releaseSettings struct {
 	settings *settings.Service
+
+	// runs says which terminal a run in the terminal opens in.
+	runs runsTerminalFinder
 }
 
-// Where returns where runs go.
+// runsTerminalFinder is the part of launcher.CommandOpener that tells where a run opens.
+type runsTerminalFinder interface {
+	RunsTerminal(ctx context.Context) (terminal.ID, error)
+}
+
+// Where returns where runs go: the runs terminal, not the launch terminal, which may host
+// launches itself. When no runs terminal can be found the name is empty, and the run's own
+// open then fails in words.
 func (p releaseSettings) Where(ctx context.Context) (release.Where, error) {
-	return settingsPart(ctx, p.settings, func(s settings.Settings) release.Where {
-		return release.Where{RunsIn: s.Integrations.RunsIn, Terminal: terminal.Name(s.Terminal)}
-	})
+	set, err := p.settings.Get(ctx)
+	if err != nil {
+		return release.Where{}, err
+	}
+
+	where := release.Where{RunsIn: set.Integrations.RunsIn}
+
+	if id, found := p.runs.RunsTerminal(ctx); found == nil {
+		where.Terminal = terminal.Name(id)
+	}
+
+	return where, nil
 }
 
 // OfferAfterMerge returns the integrations.offerAfterMerge setting.

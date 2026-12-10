@@ -509,7 +509,7 @@ func (s *Service) SetRunsTerminal(ctx context.Context, id terminal.ID) (Settings
 // checkRunsTerminal refuses a terminal that is not "", or one of the choices that hosts no
 // launches (hosts says which do), and returns its write.
 func checkRunsTerminal(id terminal.ID, hosts func(terminal.ID) bool) (map[string]string, error) {
-	if id != "" && (!terminal.Valid(id) || hosts(id)) {
+	if id != terminal.Automatic && (!terminal.Valid(id) || hosts(id)) {
 		return nil, fmt.Errorf("%w %q: choose one of %s", ErrInvalidTerminal, id, quotedRunsTerminals(hosts))
 	}
 
@@ -955,9 +955,7 @@ func fromStored(stored map[string]string) Settings {
 		out.Terminal = v
 	}
 
-	if v := terminal.ID(stored[KeyRunsTerminal]); terminal.Valid(v) && !terminal.HostsLaunches(v) {
-		out.RunsTerminal = v
-	}
+	out.RunsTerminal = storedRunsTerminal(stored[KeyRunsTerminal], terminal.HostsLaunches)
 
 	if v, ok := decodeWindowSize(stored[KeyWindowSize]); ok {
 		out.WindowSize = v
@@ -977,6 +975,16 @@ func quotedTerminals() string {
 	}
 
 	return strings.Join(quoted, ", ")
+}
+
+// storedRunsTerminal reads the stored runs terminal: terminal.Automatic when it is unset,
+// unknown, or a terminal that hosts launches (hosts says which do).
+func storedRunsTerminal(raw string, hosts func(terminal.ID) bool) terminal.ID {
+	if v := terminal.ID(raw); terminal.Valid(v) && !hosts(v) {
+		return v
+	}
+
+	return terminal.Automatic
 }
 
 // quotedRunsTerminals lists the terminals that can be the runs terminal, each quoted, for

@@ -11,8 +11,13 @@ import (
 	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
+// ErrNoRunsTerminal is returned when the launch terminal hosts launches and no other
+// terminal is installed to open a followed run in.
+var ErrNoRunsTerminal = uierr.New("No other terminal is installed to open this in. "+
+	"Install one, or choose another terminal in Settings → Launching.", nil)
+
 // CommandOpener opens a script already written into the launch folder, such as a run's
-// from terminal.WriteScript, in the runs terminal (RunsTerminal: the terminal chosen in
+// from terminal.WriteScript, in the runs terminal (RunsTerminal: the launch terminal chosen in
 // Settings → Launching, unless that one hosts launches itself), and opens that terminal in
 // a folder where the terminal can do so itself. It brings a followed run's tab forward
 // again too, in the terminal the run opened in. It is not bound: core hands it to the runs
@@ -41,8 +46,8 @@ func NewCommandOpener(s *Service, appDirs ...string) *CommandOpener {
 //  2. otherwise runs, when it is set and installed;
 //  3. otherwise the first installed terminal, in the order installed lists them (All's),
 //     that doesn't host launches, which Terminal.app always does;
-//  4. otherwise, with none installed (a registry with no drivers), the launch terminal, so
-//     the registry words the failure as it does for a launch.
+//  4. otherwise, with none installed (a registry with no drivers), the launch terminal,
+//     a host; CommandOpener.RunsTerminal refuses it.
 //
 // A runs that hosts launches itself is ignored, as the setter refuses it.
 func RunsTerminal(launch, runs terminal.ID, installed []terminal.Choice) terminal.ID {
@@ -55,7 +60,7 @@ func runsTerminal(hosts func(terminal.ID) bool, launch, runs terminal.ID, instal
 		return launch
 	}
 
-	if runs != "" && !hosts(runs) && slices.ContainsFunc(installed, func(c terminal.Choice) bool {
+	if runs != terminal.Automatic && !hosts(runs) && slices.ContainsFunc(installed, func(c terminal.Choice) bool {
 		return c.ID == runs && c.Installed
 	}) {
 		return runs
@@ -111,7 +116,7 @@ func (o *CommandOpener) Focus(ctx context.Context, id terminal.ID, tab terminal.
 	if id == "" {
 		var err error
 
-		if id, err = o.runsTerminal(ctx); err != nil {
+		if id, err = o.RunsTerminal(ctx); err != nil {
 			return err
 		}
 	}
@@ -159,8 +164,11 @@ func (o *CommandOpener) OpenFolder(ctx context.Context, dir string) (opened bool
 	return true, nil
 }
 
-// runsTerminal returns the terminal followed runs open in now, as the settings are.
-func (o *CommandOpener) runsTerminal(ctx context.Context) (terminal.ID, error) {
+// RunsTerminal returns the terminal followed runs open in now, as the settings and the
+// installed terminals are, for whatever words where a run goes (Release's "Runs in"). When
+// the launch terminal hosts launches and no other terminal is installed, it is
+// ErrNoRunsTerminal (terminal.ErrUnsupportedOS for a registry with no drivers), never the host.
+func (o *CommandOpener) RunsTerminal(ctx context.Context) (terminal.ID, error) {
 	s := o.service
 
 	prefs, err := s.settings.Get(ctx)
@@ -172,13 +180,22 @@ func (o *CommandOpener) runsTerminal(ctx context.Context) (terminal.ID, error) {
 		return prefs.Terminal, nil
 	}
 
-	return runsTerminal(o.hosts, prefs.Terminal, prefs.RunsTerminal, s.registry.Installed(o.appDirs...)), nil
+	id := runsTerminal(o.hosts, prefs.Terminal, prefs.RunsTerminal, s.registry.Installed(o.appDirs...))
+	if !o.hosts(id) {
+		return id, nil
+	}
+
+	if len(s.registry.IDs()) == 0 {
+		return "", terminal.ErrUnsupportedOS
+	}
+
+	return "", ErrNoRunsTerminal
 }
 
 // driver returns the driver of the runs terminal, as the settings are now, from the same
 // registry as a launch's.
 func (o *CommandOpener) driver(ctx context.Context) (terminal.Driver, error) {
-	id, err := o.runsTerminal(ctx)
+	id, err := o.RunsTerminal(ctx)
 	if err != nil {
 		return nil, err
 	}

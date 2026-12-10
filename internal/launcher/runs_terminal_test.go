@@ -43,8 +43,8 @@ func TestRunsTerminalWithAHost(t *testing.T) {
 		installed []terminal.Choice
 		want      terminal.ID
 	}{
-		{"set and installed", terminal.TerminalApp, choices(true, true), terminal.TerminalApp},
-		{"set and installed, though not the first", terminal.TerminalApp, choices(true, true), terminal.TerminalApp},
+		{"set, installed, and not the first", terminal.TerminalApp, choices(true, true), terminal.TerminalApp},
+		{"set, installed, and Terminal.app installed too", terminal.ITerm2, choices(true, true), terminal.ITerm2},
 		{"set but not installed", terminal.ITerm2, choices(false, true), terminal.TerminalApp},
 		{"empty: the first installed", "", choices(true, true), terminal.ITerm2},
 		{"empty: skips a terminal that isn't installed", "", choices(false, true), terminal.TerminalApp},
@@ -62,12 +62,13 @@ func TestRunsTerminalWithAHost(t *testing.T) {
 	}
 }
 
-func TestRunsTerminalNeverPicksAHostWhenNoneHostsYet(t *testing.T) {
+func TestRunsTerminalWithTheRealHostsLaunchesIsTheLaunchTerminal(t *testing.T) {
 	t.Parallel()
 
-	assert.False(t, terminal.HostsLaunches(terminal.ITerm2))
-	assert.False(t, terminal.HostsLaunches(terminal.Warp))
-	assert.False(t, terminal.HostsLaunches(terminal.TerminalApp))
+	for _, id := range terminal.All() {
+		assert.False(t, terminal.HostsLaunches(id), "no terminal hosts launches yet: %s", id)
+		assert.Equal(t, id, RunsTerminal(id, terminal.TerminalApp, choices(true, true)), id)
+	}
 }
 
 // withHost registers fakes for iTerm2, Warp (the host, here), and Terminal.app, chooses Warp
@@ -142,4 +143,90 @@ func TestCommandOpenerChangesNothingForATerminalThatHostsNothing(t *testing.T) {
 	require.NoError(t, NewCommandOpener(h.service()).Focus(t.Context(), "", tab))
 	assert.Equal(t, []terminal.Tab{tab}, warp.tabs, "the launch terminal, whatever the runs setting says")
 	assert.Empty(t, iterm.tabs)
+}
+
+func TestCommandOpenerRunsTerminalIsTheLaunchTerminalWhenItHostsNothing(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	withFocusers(t, h, terminal.ITerm2)
+
+	id, err := NewCommandOpener(h.service()).RunsTerminal(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, terminal.ITerm2, id)
+}
+
+func TestCommandOpenerRunsTerminalWithAHostIsWhereARunOpens(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	opener, _, _ := withHost(t, h)
+
+	id, err := opener.RunsTerminal(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, terminal.ITerm2, id, "not Warp, the launch terminal")
+}
+
+func TestCommandOpenerOpensAFolderInAWarpChosenToRunIn(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	warp := &folderDriver{id: terminal.Warp}
+	h.cfg.Registry = terminal.NewRegistry(h.iterm, warp, h.terminal)
+
+	apps := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(apps, "Warp.app"), 0o750))
+	require.NoError(t, testutil.ErrOf(h.settings.SetTerminal(t.Context(), terminal.ITerm2)))
+	require.NoError(t, testutil.ErrOf(h.settings.SetRunsTerminal(t.Context(), terminal.Warp)))
+
+	opener := NewCommandOpener(h.service(), apps)
+	opener.hosts = func(id terminal.ID) bool { return id == terminal.ITerm2 }
+
+	opened, err := opener.OpenFolder(t.Context(), h.clone)
+	require.NoError(t, err)
+	assert.True(t, opened)
+	assert.Equal(t, []string{h.clone}, warp.folders, "Warp, the runs terminal, opens the folder itself")
+	assert.Empty(t, h.iterm.opened)
+}
+
+func TestCommandOpenerFallsBackWhenTheRunsTerminalIsNotInstalled(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	opener, iterm, warp := withHost(t, h)
+	opener.appDirs = []string{t.TempDir()} // no app installed but Terminal.app, which comes with the system
+
+	require.NoError(t, testutil.ErrOf(h.settings.SetRunsTerminal(t.Context(), terminal.ITerm2)))
+
+	id, err := opener.Open(t.Context(), writeRun(t, h))
+	require.NoError(t, err)
+	assert.Equal(t, terminal.TerminalApp, id, "iTerm2 is set but not installed")
+	assert.Empty(t, iterm.opened)
+	assert.Empty(t, warp.opened)
+}
+
+func TestCommandOpenerRefusesAHostWhenNoOtherTerminalIsInstalled(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	warp := &focusDriver{id: terminal.Warp}
+	h.cfg.Registry = terminal.NewRegistry(warp)
+	require.NoError(t, testutil.ErrOf(h.settings.SetTerminal(t.Context(), terminal.Warp)))
+
+	opener := NewCommandOpener(h.service(), t.TempDir())
+	opener.hosts = isWarpHost
+
+	_, err := opener.Open(t.Context(), writeRun(t, h))
+	require.ErrorIs(t, err, ErrNoRunsTerminal)
+	assert.Empty(t, warp.opened, "never the host")
+
+	_, err = opener.RunsTerminal(t.Context())
+	require.ErrorIs(t, err, ErrNoRunsTerminal)
+
+	h.cfg.Registry = terminal.NewRegistry()
+	opener = NewCommandOpener(h.service())
+	opener.hosts = isWarpHost
+
+	_, err = opener.RunsTerminal(t.Context())
+	require.ErrorIs(t, err, terminal.ErrUnsupportedOS, "a registry with no drivers")
 }

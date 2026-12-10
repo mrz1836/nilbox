@@ -88,7 +88,7 @@ func (s *Service) checkIntegrationPath(id integrationprefs.ID, path string) (map
 	return map[string]string{integrationprefs.KeyPath(id): stored}, nil
 }
 
-// SetRunsIn stores where the runs go, in the app or in the terminal chosen for launches,
+// SetRunsIn stores where the runs go, in the app or in the runs terminal,
 // and returns the settings with it. Nothing else hears of it: what starts a run (a
 // release, a hooks action, checks, or a script) reads the setting as it starts one.
 func (s *Service) SetRunsIn(ctx context.Context, place integrationprefs.RunsIn) (Settings, error) {

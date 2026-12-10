@@ -619,6 +619,46 @@ func TestDatabaseErrors(t *testing.T) {
 const refusePrefs = `CREATE TRIGGER refuse_prefs BEFORE INSERT ON prefs
 BEGIN SELECT RAISE(ABORT, 'refused by the test'); END`
 
+func TestAFailedSetRunsTerminalStoresNothing(t *testing.T) {
+	t.Parallel()
+
+	svc, db, _ := newTestService(t)
+	ctx := t.Context()
+
+	require.NoError(t, testutil.ErrOf(svc.SetRunsTerminal(ctx, TerminalITerm2)))
+
+	got, err := svc.SetRunsTerminal(ctx, "no-such-terminal")
+	require.ErrorIs(t, err, ErrInvalidTerminal)
+	assert.Equal(t, Settings{}, got)
+
+	stored, err := svc.Get(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, TerminalITerm2, stored.RunsTerminal, "the refused value changed nothing")
+
+	_, err = db.ExecContext(ctx, refusePrefs)
+	require.NoError(t, err)
+
+	got, err = svc.SetRunsTerminal(ctx, TerminalApp)
+	require.ErrorContains(t, err, "launch.runsTerminal")
+	assert.Equal(t, Settings{}, got)
+
+	stored, err = svc.Get(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, TerminalITerm2, stored.RunsTerminal, "a write that fails stored nothing")
+}
+
+func TestStoredRunsTerminalRejectsAHostAnUnknownAndAnEmptyValue(t *testing.T) {
+	t.Parallel()
+
+	host := func(id terminal.ID) bool { return id == TerminalWarp }
+
+	assert.Equal(t, TerminalITerm2, storedRunsTerminal("iterm2", host))
+	assert.Equal(t, terminal.Automatic, storedRunsTerminal("warp", host), "a host reads as automatic")
+	assert.Equal(t, terminal.Automatic, storedRunsTerminal("no-such-terminal", host))
+	assert.Equal(t, terminal.Automatic, storedRunsTerminal("", host))
+	assert.Equal(t, TerminalWarp, storedRunsTerminal("warp", terminal.HostsLaunches), "not a host yet")
+}
+
 func TestASetterThatCannotWriteStoresNothing(t *testing.T) {
 	t.Parallel()
 

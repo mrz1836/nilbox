@@ -198,7 +198,7 @@ func (s *Service) RunAgain(ctx context.Context, id int64) (int64, error) {
 	return s.e.Start(ctx, spec)
 }
 
-// OpenInTerminal opens the terminal chosen for launches in a run's folder, the clone, so
+// OpenInTerminal opens the runs terminal in a run's folder, the clone, so
 // the user can look at it or finish by hand what the run left; the app runs nothing there.
 func (s *Service) OpenInTerminal(ctx context.Context, id int64) error {
 	rec, err := s.e.store.get(ctx, id)

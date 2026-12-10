@@ -4,7 +4,7 @@
 /**
  * ID names a terminal app, as the terminal setting stores it.
  */
-export type ID = "iterm2" | "warp" | "terminal";
+export type ID = "iterm2" | "warp" | "terminal" | "";
 
 /**
  * The values of ID, by the names of their Go constants.
@@ -26,4 +26,12 @@ export const ID = {
      * TerminalApp opens launches in a new Terminal.app window.
      */
     TerminalApp: "terminal",
+
+    /**
+     * Automatic is no terminal in particular: the runs terminal setting's empty value, which
+     * picks the first other terminal installed. It is not a terminal, so All leaves it out
+     * and Valid refuses it. Because it is declared, the window's TypeScript type of
+     * Settings.terminal widens to include "".
+     */
+    Automatic: "",
 } as const;

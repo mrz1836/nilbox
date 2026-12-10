@@ -36,6 +36,12 @@ const (
 
 	// TerminalApp opens launches in a new Terminal.app window.
 	TerminalApp ID = "terminal"
+
+	// Automatic is no terminal in particular: the runs terminal setting's empty value, which
+	// picks the first other terminal installed. It is not a terminal, so All leaves it out
+	// and Valid refuses it. Because it is declared, the window's TypeScript type of
+	// Settings.terminal widens to include "".
+	Automatic ID = ""
 )
 
 // All returns every terminal ID, in the order a choice prefers them: iTerm2, then Warp,
@@ -48,9 +54,7 @@ func All() []ID {
 // HostsLaunches reports whether the terminal hosts launches itself, in panes of its own
 // rather than as tabs of an app that only runs a script: Pane, from P4. No terminal does
 // yet, so every one answers false.
-func HostsLaunches(id ID) bool {
-	_ = id
-
+func HostsLaunches(_ ID) bool {
 	return false
 }
 
@@ -69,6 +73,8 @@ func Name(id ID) string {
 		return appWarp
 	case TerminalApp:
 		return appTerminal
+	case Automatic:
+		return ""
 	default:
 		return ""
 	}

@@ -389,7 +389,7 @@ made at, or else the newest, for the listing's count (`fetchedHeads`) and `Detai
 
 `OpenTerminal(repoPath, path)` and `Reveal(repoPath, path)` check the request as `Details`
 does, so a worktree whose folder is gone is refused with `ErrPrunable`, then open the
-terminal chosen for launches in the worktree through the service's own `FolderOpener`, which
+runs terminal in the worktree through the service's own `FolderOpener`, which
 runs nothing there (without one, OpenTerminal fails with `ErrNoTerminal`, worded for the
 window), or show it in Finder with `open -R` (off macOS there is no `Revealer`, and Reveal
 fails with `ErrNoFinder`, likewise worded). The package never imports `internal/scriptrun`.

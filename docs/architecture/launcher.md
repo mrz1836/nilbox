@@ -19,8 +19,8 @@ alike (named `pr-`, `issue-`, or `run-<number>`, or a repository's
 launch's `repo-<YYYYMMDD>`, pruned after seven days by those prefixes alone); a followed run's
 script runs its command under `script(1)`, recording its output, its shell's PID, and its exit
 status in the run's files. `launcher.CommandOpener`, which core hands the runs and never binds
-(so the window can open neither a file nor a folder), opens such a script in the terminal chosen
-in Settings, and opens that terminal in a folder where its driver can do so itself (below).
+(so the window can open neither a file nor a folder), opens such a script in the runs terminal
+and opens that terminal in a folder where its driver can do so itself (below).
 
 The macOS drivers: iTerm2's types the quoted script path into a new tab with AppleScript
 (`osascript`, which needs macOS's Automation permission); Terminal.app's runs

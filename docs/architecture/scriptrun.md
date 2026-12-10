@@ -91,7 +91,7 @@ A run in the terminal records the terminal it opened in: the `TerminalOpener`'s
 `script_runs.terminal` (`SetRunTerminal`, added by `0117_run_terminals`) once the terminal
 opened the run, so `Record.Terminal` and the bound `Run.Terminal` name it whatever is chosen
 later. It is `""` for a run in the app, one whose terminal never opened, and every run recorded
-before the column, which the window names by the terminal chosen now; a record that fails is only
+before the column, which the window names by the runs terminal now; a record that fails is only
 logged. The `TerminalRun` carries a `LinkFile`, `<id>.link` beside the PID file, which the script
 fills with `WARP_FOCUS_URL` when its shell has one (`terminal.Recording.LinkFile`); it is cleared
 with the run's other files, a forgotten run's included, before a new run opens.
@@ -105,7 +105,7 @@ The run may have just ended."). It reads the shell's tty with `/bin/ps -o tty= -
 through `Config.PS` (`shellTTY`, as the sessions' `TTY` reads an agent's) and the link file
 through `paths.ReadHead`, at most 512 bytes, without its newline and never checked here, then
 hands a `TerminalTab{Terminal, TTY, PID, Link}` to `Config.Tabs`, a `TabFocuser` (core's
-`terminalRuns.FocusRun`, over `CommandOpener.Focus`), which falls back to the terminal chosen now
+`terminalRuns.FocusRun`, over `CommandOpener.Focus`), which falls back to the runs terminal now
 for a run that recorded none, lets Warp's driver check the link (`^warp://session/[0-9a-f]{32}$`),
 and words what the terminal says: no tab on the tty, no Warp focus link (a run started before
 scripts recorded it, or in a Warp older than v0.2026.05.27), and a terminal that can't show a tab.

@@ -64,8 +64,8 @@ type Where struct {
 	Terminal string
 }
 
-// Places reads where runs go: the integrations.runsIn setting, and the terminal chosen for
-// launches. Core adapts the settings.
+// Places reads where runs go: the integrations.runsIn setting, and the runs terminal a run
+// in the terminal opens in. Core adapts the settings.
 type Places interface {
 	Where(ctx context.Context) (Where, error)
 }
