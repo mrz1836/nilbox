@@ -64,6 +64,8 @@ type BackgroundRequest struct {
 // BackgroundPlan is a background run worked out and not started: what the runner runs,
 // and the worktree to make for it first.
 type BackgroundPlan struct {
+	release func()
+
 	// Plan is the run: the agent's binary and its flags, the environment's changes, and
 	// the worktree's folder, as planned.
 	Plan Plan
@@ -100,6 +102,13 @@ type BackgroundPlan struct {
 	// fence is what the run's fence is worked out from as it starts (Fenced): the plan's
 	// request, and the item's head branch, which a push preset pushes to.
 	fence fenceFrom
+}
+
+// Release gives up the folder claimed by Plan after the start succeeds or is abandoned.
+func (bp BackgroundPlan) Release() {
+	if bp.release != nil {
+		bp.release()
+	}
 }
 
 // fenceFrom is what Fenced rebuilds a plan from.
@@ -143,6 +152,7 @@ func NewBackgrounds(s *Service) *Backgrounds {
 // (the run waits for it to end); a pull request's files, checked against GitHub now
 // under the unattended scope, and for a routine a worktree with uncommitted changes, hold
 // it unless the request confirms exactly that hold (heldBack, a launch's own rule).
+// A successful plan claims the folder until the caller calls Release.
 func (b *Backgrounds) Plan(ctx context.Context, req BackgroundRequest) (BackgroundPlan, *Hold, error) {
 	s := b.s
 
@@ -155,7 +165,15 @@ func (b *Backgrounds) Plan(ctx context.Context, req BackgroundRequest) (Backgrou
 		return BackgroundPlan{}, hold, nil
 	}
 
-	return p.background(s.home, s.paths.Root), nil, nil
+	release, hold, err := s.claimFolder(ctx, p.planned, sessionRef{id: p.sessionID, background: true})
+	if hold != nil || err != nil {
+		return BackgroundPlan{}, hold, err
+	}
+
+	bp := p.background(s.home, s.paths.Root)
+	bp.release = release
+
+	return bp, nil, nil
 }
 
 // Made checks the worktree made for a background run as Plan checked the one it planned:

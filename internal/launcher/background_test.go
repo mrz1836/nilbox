@@ -43,6 +43,8 @@ func (h *launchHarness) planBackground(t *testing.T, req BackgroundRequest) (Bac
 	bp, hold, err := NewBackgrounds(h.service()).Plan(t.Context(), req)
 	require.NoError(t, err)
 
+	t.Cleanup(bp.Release)
+
 	return bp, hold
 }
 
@@ -242,6 +244,71 @@ func TestPlanBackgroundWaitsForARunOrASessionInTheWorktree(t *testing.T) {
 	_, hold = h.planBackground(t, readOnly(h.trustedPR))
 	require.NotNil(t, hold)
 	assert.Equal(t, HoldRunning, hold.Reason, "so does a session the user runs there")
+}
+
+func TestBackgroundClaimHoldsTerminalUntilReleased(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+	svc := h.service()
+	bp, hold, err := NewBackgrounds(svc).Plan(t.Context(), readOnly(h.trustedPR))
+	require.NoError(t, err)
+	require.Nil(t, hold)
+
+	req := LaunchRequest{ItemID: h.trustedPR, Worktree: new(true)}
+	for range 2 {
+		res, launchErr := svc.Launch(t.Context(), req)
+		require.NoError(t, launchErr)
+		require.NotNil(t, res.Hold)
+		require.Equal(t, HoldRunning, res.Hold.Reason)
+		require.Len(t, res.Hold.Running, 1)
+		assert.True(t, res.Hold.Running[0].Background)
+		assert.Equal(t, bp.SessionID, res.Hold.Running[0].SessionID)
+		req.Alongside = res.Hold.Key
+	}
+
+	assert.Empty(t, h.iterm.opened)
+	bp.Release()
+
+	res, err := svc.Launch(t.Context(), req)
+	require.NoError(t, err)
+	require.Nil(t, res.Hold)
+	assert.Len(t, h.iterm.opened, 1)
+}
+
+// filesWithTerminal opens a terminal after the background plan's initial folder check.
+type filesWithTerminal struct {
+	*fakeFiles
+
+	open func()
+}
+
+func (f filesWithTerminal) CheckFilesUnattended(ctx context.Context, id int64) (*sensitive.Check, error) {
+	f.open()
+
+	return f.fakeFiles.CheckFilesUnattended(ctx, id)
+}
+
+func TestBackgroundClaimRechecksFolderAfterFileCheck(t *testing.T) {
+	t.Parallel()
+
+	h := newLaunchHarness(t)
+
+	var svc *Service
+
+	h.cfg.Files = filesWithTerminal{fakeFiles: &fakeFiles{}, open: func() {
+		res, err := svc.Launch(t.Context(), LaunchRequest{ItemID: h.trustedPR, Worktree: new(true)})
+		require.NoError(t, err)
+		require.Nil(t, res.Hold)
+		h.ledger.setRunning(h.runningIn("terminal", "pr-7"))
+	}}
+	svc = h.service()
+
+	_, hold, err := NewBackgrounds(svc).Plan(t.Context(), readOnly(h.trustedPR))
+	require.NoError(t, err)
+	require.NotNil(t, hold)
+	assert.Equal(t, HoldRunning, hold.Reason)
+	assert.Empty(t, svc.opening.launches)
 }
 
 func TestPlanBackgroundHoldsForAgentFilesUntilAPersonConfirmsTheHead(t *testing.T) {
