@@ -62,6 +62,7 @@ type Opened struct {
 	// Notice is a sentence for the launch's notice, or "".
 	Notice string
 
-	// Unconfirmed is set when the host didn't confirm the tab in time; it may still open.
+	// Unconfirmed is set when the host may have opened the tab but didn't confirm it: it may
+	// still open.
 	Unconfirmed bool
 }
