@@ -1358,7 +1358,7 @@ export function settings(overrides: Partial<Settings> = {}): Settings {
     worktreeAutoCleanup: true,
     worktreeReviewCleanup: true,
     terminal: 'iterm2',
-    runsTerminal: '',
+    runsTerminal: '' as Settings['runsTerminal'], // automatic: the Go side's empty ID, which the generated union lacks
     followSessions: true,
     codexEffort: false,
     codexFast: false,
