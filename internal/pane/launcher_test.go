@@ -754,19 +754,122 @@ func TestLaunchThatPaneDoesNotConfirmIsUnconfirmedNotAnError(t *testing.T) {
 		assert.Equal(t, Result{Unconfirmed: true}, res)
 	})
 
-	t.Run("Pane refusing is an error", func(t *testing.T) {
+	// Once the call that creates the tab has reached Pane, Pane may open the tab whatever
+	// the answer says: every answer that doesn't say no is an unconfirmed tab.
+	for name, answer := range map[string]struct {
+		stdout string
+		exit   int
+	}{
+		"Pane can't read its own answer": {`{"ok":false,"error":{"code":"ERR_RUNPANE_RESULT_UNREADABLE","message":"x"}}`, 1},
+		"an answer that isn't JSON":      {"Segmentation fault", 139},
+		"IDs of the wrong shape":         {`{"ok":true,"items":[{"ok":true,"paneId":"../x","panelId":"y z"}]}`, 0},
+		"an adopt that answers no item":  {`{"ok":true,"items":[]}`, 0},
+		"output over the cap":            {`{"ok":true,"pad":"` + strings.Repeat("x", OutputLimit) + `"}`, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := newPaneRig(t)
+			r.raw("panes adopt", answer.stdout, answer.exit)
+
+			res, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+			require.NoError(t, err)
+			assert.Equal(t, Result{Unconfirmed: true}, res)
+		})
+	}
+
+	t.Run("a new tab whose answer names no tab", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.answer("panes list", "panes-list-two")
+		r.raw("panels create", `{"ok":true,"paneId":"`+paneA+`"}`, 0)
+
+		res, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+		require.NoError(t, err)
+		assert.Equal(t, Result{Unconfirmed: true}, res, "the tab may still have opened")
+	})
+
+	t.Run("the launch stopped while Pane works on it", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		run := r.run.Script
+		r.run.Script = func(c context.Context, argv []string) ([]byte, []byte, error) {
+			if len(argv) > 2 && argv[1]+" "+argv[2] == "panes adopt" {
+				cancel() // the request has reached Pane, and then the launch is stopped
+
+				<-c.Done()
+
+				return nil, nil, c.Err()
+			}
+
+			return run(c, argv)
+		}
+
+		res, err := r.launcher().Open(ctx, testLaunch(), testOptions())
+		require.NoError(t, err)
+		assert.True(t, res.Unconfirmed, "the tab may still open")
+	})
+}
+
+func TestLaunchWhoseTabPaneSurelyDidNotOpenFails(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Pane refusing", func(t *testing.T) {
 		t.Parallel()
 
 		r := newPaneRig(t)
 		r.answer("panes list", "panes-list-two")
 		r.raw("panels create", `{"ok":false,"error":{"code":"ERR_X","message":"no"}}`, 1)
 
-		_, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+		res, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
 		require.Error(t, err)
+		assert.False(t, res.Unconfirmed)
 
 		var refused RefusedError
 
 		require.ErrorAs(t, err, &refused)
+	})
+
+	t.Run("Pane gone before the adopt", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.raw("panes adopt", `{"ok":false,"error":{"code":"ERR_RUNPANE_DAEMON_CONNECT_FAILED","message":"x"}}`, 1)
+
+		res, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+		require.ErrorIs(t, err, ErrNotRunning, "the request never reached Pane")
+		assert.False(t, res.Unconfirmed)
+	})
+
+	t.Run("the CLI gone before the adopt", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+		r.raw("panes adopt", "", exitShimGone)
+
+		res, err := r.launcher().Open(t.Context(), testLaunch(), testOptions())
+		require.ErrorIs(t, err, ErrNotInstalled, "the request never reached Pane")
+		assert.False(t, res.Unconfirmed)
+	})
+
+	t.Run("the launch stopped before the tab was asked for", func(t *testing.T) {
+		t.Parallel()
+
+		r := newPaneRig(t)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		res, err := r.launcher().Open(ctx, testLaunch(), testOptions())
+		require.ErrorIs(t, err, context.Canceled)
+		assert.False(t, res.Unconfirmed)
+		assert.NotContains(t, r.commands(), "panes adopt", "nothing that could open a tab was asked of Pane")
 	})
 }
 

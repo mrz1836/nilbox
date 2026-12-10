@@ -104,7 +104,8 @@ type Result struct {
 	// CloneAdded is set when the launch saved the clone in Pane.
 	CloneAdded bool
 
-	// Unconfirmed is set when Pane didn't confirm the new tab in time. It may still open.
+	// Unconfirmed is set when Pane may have opened the tab but didn't confirm it. It may still
+	// open.
 	Unconfirmed bool
 }
 
@@ -275,27 +276,41 @@ func (l Launcher) openTab(ctx context.Context, c Client, app App, repo Repo, lau
 	return Result{PaneID: opened.PaneID, PanelID: opened.PanelID}, nil
 }
 
-// createError marks the error of the call that creates the tab (adopt, or a new tab): only
-// that call timing out leaves the tab unconfirmed, since Pane may still finish it.
+// createError marks the error of the call that creates the tab (adopt, or a new tab): once
+// that call has reached Pane, Pane may open the tab whatever the answer says.
 type createError struct{ err error }
 
 func (e createError) Error() string { return e.err.Error() }
 func (e createError) Unwrap() error { return e.err }
 
-// unconfirmed turns the creating call timing out (Pane not answering, or the launch's whole
-// budget running out as it waited) into an unconfirmed launch, and any other error, a
-// restore that timed out included, into itself without the mark.
+// unconfirmed reads the error of the call that creates the tab as an unconfirmed launch
+// unless it proves no tab opened (openedNone): Pane not answering in time, the launch's
+// budget or its caller's context ending during the call, an answer this build can't read,
+// IDs that fail their check, and output over the cap all leave a tab Pane may still open.
+// Any other error, one before the creating call included (a restore that timed out, a
+// budget spent before the call was sent), comes back as it is, without the mark.
 func unconfirmed(err error) (Result, error) {
 	created, marked := errors.AsType[createError](err)
 	if !marked {
 		return Result{}, err
 	}
 
-	if errors.Is(created.err, ErrNotResponding) || errors.Is(created.err, context.DeadlineExceeded) {
-		return Result{Unconfirmed: true}, nil
+	if openedNone(created.err) {
+		return Result{}, created.err
 	}
 
-	return Result{}, created.err
+	return Result{Unconfirmed: true}, nil
+}
+
+// openedNone reports an error of the call that creates the tab that proves Pane opened none:
+// Pane refused it, or the request never reached Pane (Pane not running, the CLI missing, or
+// an ID refused before anything ran).
+func openedNone(err error) bool {
+	if _, refused := errors.AsType[RefusedError](err); refused {
+		return true
+	}
+
+	return errors.Is(err, ErrNotRunning) || errors.Is(err, ErrNotInstalled) || errors.Is(err, ErrBadID)
 }
 
 // paneFor returns the ID of the pane to add a tab to without adopting: the one Pane lists for

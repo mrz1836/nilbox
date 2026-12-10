@@ -151,6 +151,10 @@ func TestEveryPaneErrorIsWordedForTheWindow(t *testing.T) {
 			"not responding", fmt.Errorf("pane panes list: %w", pane.ErrNotResponding),
 			"Pane isn't answering. Wait a moment, or quit and reopen Pane, then launch again.",
 		},
+		{
+			"stopped before the tab was asked for", fmt.Errorf("pane repos list: %w", context.Canceled),
+			"The launch was stopped before Pane was asked for its tab, so nothing started. Launch again.",
+		},
 	}
 
 	for _, tt := range tests {
@@ -166,7 +170,7 @@ func TestEveryPaneErrorIsWordedForTheWindow(t *testing.T) {
 
 	require.NoError(t, paneWords(nil, ""))
 
-	assert.Equal(t, context.Canceled, paneWords(context.Canceled, ""), "any other error comes through as it was")
+	assert.Equal(t, assert.AnError, paneWords(assert.AnError, ""), "any other error comes through as it was")
 	assert.Equal(t, "Pane refused the launch: "+pane.RefusedError{Code: "agent-busy"}.Error()[len("Pane refused: "):],
 		uierr.Message(paneWords(pane.RefusedError{Code: "agent-busy"}, "")), "a refusal with no message says its reason")
 }
@@ -293,7 +297,7 @@ func TestOpenLaunchSaysWhenItAddedTheCloneAndWhenPaneDidNotConfirm(t *testing.T)
 	got, err = a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: paneDir})
 	require.NoError(t, err)
 	assert.Equal(t, terminal.Opened{
-		Notice:      "Pane didn't confirm the new tab in time. It may still open; if no tab appears in Pane, launch again.",
+		Notice:      "Pane didn't confirm the new tab. It may still open; if no tab appears in Pane, launch again.",
 		Unconfirmed: true,
 	}, got, "no ref for a tab nobody confirmed")
 

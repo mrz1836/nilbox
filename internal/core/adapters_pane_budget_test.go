@@ -189,6 +189,116 @@ func TestNoticesNameTheRepositoryNotItsFolder(t *testing.T) {
 	assert.Contains(t, uierr.Message(err), "Pane doesn't have example-repo yet.")
 }
 
+// paneOverRunner is the app's way to Pane over an injected runner, with Pane 2.4.269 installed
+// and started before in a home of the test's own, and a clone of example-repo that Pane has
+// saved, with no pane. answer answers each runpane call by its first two words ("repos
+// list"); a call it gives no answer to adopts the clone.
+func paneOverRunner(t *testing.T, answer func(ctx context.Context, words string) []byte) (*paneAccess, string) {
+	t.Helper()
+
+	home := t.TempDir()
+	installPane(t, home, "2.4.269")
+
+	shim := filepath.Join(home, ".pane", "bin", "runpane")
+	require.NoError(t, os.MkdirAll(filepath.Dir(shim), 0o750))
+	require.NoError(t, os.WriteFile(shim, []byte("x"), 0o600))
+	require.NoError(t, os.Chmod(shim, 0o700)) //nolint:gosec // the shim must be executable
+
+	clone := filepath.Join(t.TempDir(), "example-repo")
+	require.NoError(t, os.Mkdir(clone, 0o750))
+
+	runner := &testutil.Runner{Script: func(ctx context.Context, argv []string) ([]byte, []byte, error) {
+		if argv[0] != "/usr/bin/env" || !strings.HasSuffix(argv[3], "runpane") {
+			t.Errorf("an unexpected program %v", argv)
+
+			return nil, nil, assert.AnError
+		}
+
+		words := argv[4] + " " + argv[5]
+		if out := answer(ctx, words); out != nil {
+			return out, nil, nil
+		}
+
+		switch words {
+		case "repos list":
+			return []byte(`{"ok":true,"repos":[{"id":2,"name":"example-repo","path":"` + clone + `"}]}`), nil, nil
+		case "panes list":
+			return []byte(`{"ok":true,"panes":[]}`), nil, nil
+		}
+
+		return []byte(`{"ok":true,"items":[{"ok":true,"paneId":"` + panePaneID + `","panelId":"` + panePanelID + `"}]}`),
+			nil, nil
+	}}
+
+	a := newPaneAccess(Options{Runner: runner, Home: home}, paneSettingsFake{}, nil)
+	a.env = []string{"SHELL=/bin/sh", "HOME=" + home}
+	a.dirs = []string{filepath.Join(home, "Applications")}
+
+	return a, clone
+}
+
+func TestAPaneOpenStoppedBeforeItsTabIsWordedAndOneStoppedDuringItIsUnconfirmed(t *testing.T) {
+	t.Parallel()
+
+	const unconfirmed = "Pane didn't confirm the new tab. It may still open; if no tab appears in Pane, launch again."
+
+	stopAt := func(at string, cancel context.CancelFunc) func(context.Context, string) []byte {
+		return func(ctx context.Context, words string) []byte {
+			if words != at {
+				return nil
+			}
+
+			cancel()
+			<-ctx.Done()
+
+			return []byte(`{"ok":true}`)
+		}
+	}
+
+	t.Run("stopped before the tab is asked for", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		a, clone := paneOverRunner(t, stopAt("panes list", cancel))
+
+		_, err := a.OpenLaunch(ctx, terminal.Launch{Script: paneScript, Dir: clone, Clone: clone, Repo: ghRepo})
+		require.ErrorIs(t, err, context.Canceled)
+		assert.Equal(t, "The launch was stopped before Pane was asked for its tab, so nothing started. Launch again.",
+			uierr.Message(err))
+	})
+
+	t.Run("stopped while Pane makes the tab", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		a, clone := paneOverRunner(t, stopAt("panes adopt", cancel))
+
+		got, err := a.OpenLaunch(ctx, terminal.Launch{Script: paneScript, Dir: clone, Clone: clone, Repo: ghRepo})
+		require.NoError(t, err)
+		assert.Equal(t, terminal.Opened{Notice: unconfirmed, Unconfirmed: true}, got)
+	})
+
+	t.Run("an answer to the adopt that can't be read", func(t *testing.T) {
+		t.Parallel()
+
+		a, clone := paneOverRunner(t, func(_ context.Context, words string) []byte {
+			if words == "panes adopt" {
+				return []byte(`{"ok":false,"error":{"code":"ERR_RUNPANE_RESULT_UNREADABLE","message":"x"}}`)
+			}
+
+			return nil
+		})
+
+		got, err := a.OpenLaunch(t.Context(), terminal.Launch{Script: paneScript, Dir: clone, Clone: clone, Repo: ghRepo})
+		require.NoError(t, err)
+		assert.Equal(t, terminal.Opened{Notice: unconfirmed, Unconfirmed: true}, got, "recorded, with its notice")
+	})
+}
+
 // TestAnInjectedRunnerRunsEveryProgramOfPanes proves a core with Options.Runner never starts a
 // real runpane, open, or dscl: they all go through the injected runner.
 func TestAnInjectedRunnerRunsEveryProgramOfPanes(t *testing.T) {

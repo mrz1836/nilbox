@@ -99,7 +99,7 @@ func (t telemetryOff) Run(ctx context.Context, name string, args ...string) (std
 func (a *paneAccess) OpenLaunch(ctx context.Context, l terminal.Launch) (terminal.Opened, error) {
 	set, err := a.prefs.Get(ctx)
 	if err != nil {
-		return terminal.Opened{}, err
+		return terminal.Opened{}, paneWords(err, repoName(l))
 	}
 
 	// One budget for the whole open: the wait for the folder's lock, starting Pane, and every
@@ -225,7 +225,7 @@ func paneNotice(res pane.Result, repo string) string {
 	}
 
 	if res.Unconfirmed {
-		notices = append(notices, "Pane didn't confirm the new tab in time. It may still open; if no tab appears in "+
+		notices = append(notices, "Pane didn't confirm the new tab. It may still open; if no tab appears in "+
 			"Pane, launch again.")
 	}
 
@@ -298,6 +298,8 @@ func paneSentinelSentence(err error) string {
 	case errors.Is(err, pane.ErrNotRunning), errors.Is(err, pane.ErrNotResponding),
 		errors.Is(err, context.DeadlineExceeded):
 		return "Pane isn't answering. Wait a moment, or quit and reopen Pane, then launch again."
+	case errors.Is(err, context.Canceled):
+		return "The launch was stopped before Pane was asked for its tab, so nothing started. Launch again."
 	}
 
 	return ""

@@ -149,14 +149,19 @@ reader, which falls back to zsh for a shell missing from `/etc/shells` and so co
    refusal names, taken as listed or restored (an unreadable ID or a refused restore is
    `ErrArchivedHolder`). Then `AddTab`, except for an adopt, which opens the first tab.
 5. **Afterwards:** with `Focus`, `Show` (a failure is logged); with `Page` and a pane just adopted,
-   `OpenPage` (a failure is logged). An adopt or tab that times out (`ErrNotResponding`) is
-   `Unconfirmed` with no IDs, never an error.
+   `OpenPage` (a failure is logged).
 
-Core gives the whole open one budget (`terminal.PaneBudget`, 90 s) as a context deadline, covering the wait
-for the folder's lock, starting Pane, and every call. Only the call that creates the tab (adopt, or a new
-tab) timing out, or the budget ending during it, is `Unconfirmed`; a timed-out restore, of a known pane or
-an archived holder, is a failure (`ErrNotResponding`), and a budget spent before the creating call is
-sent sends nothing. Three times fit together: the budget (90 s) ends before the deadline written into the
+**Unconfirmed.** Once the call that creates the tab (adopt, or a new tab) has reached Pane, Pane may open
+the tab whatever its answer says, so every error of that call is `Unconfirmed` with no IDs, never a failed
+launch: Pane not answering in time, the budget or the caller's context ending during the call, an answer
+this build can't read (`ERR_RUNPANE_RESULT_UNREADABLE`, not JSON, no item, over the cap) or whose IDs fail
+`ValidID`. Only an error that proves no tab opened fails it (`openedNone`): a refusal (`RefusedError`), or
+a request that never reached Pane (`ErrNotRunning`, `ErrNotInstalled`, `ErrBadID`). Every error before
+the creating call stays a failure: a timed-out restore, of a known pane or an archived holder, is
+`ErrNotResponding`, and a budget or a context that ends before the call is sent sends nothing.
+
+Core gives the whole open one budget (`terminal.PaneBudget`, 90 s) as a context deadline, covering
+the wait for the folder's lock, starting Pane, and every call. Three times fit together: the budget (90 s) ends before the deadline written into the
 launch's script (`terminal.RunOnceDeadline`, 120 s from its writing), so a launch reported as opened is a
 script that can still start; and the launch records that deadline with its session (`start_by`), so
 Claude Code's and Codex's followers, whose own grace after a launch is 90 s and 60 s, count the session as
@@ -169,7 +174,8 @@ knows no terminal. Core's `paneAccess` ([core](core.md)) is what calls it: it ru
 lock per resolved folder (a launch and a tidy-up of one folder never interleave), puts the pane half of
 `Launch.Known` in `KnownPane`, writes the tab's ref (`terminal.PaneRef`), words every error here for the
 window (not installed, too old, did not start, the clone missing, a refusal, unreadable, the `AGENTS.md`
-switch, an unsupported shell, an archived holder, not answering), and adds the notices: "Added {repo} to
+switch, an unsupported shell, an archived holder, not answering, a launch stopped before its tab was asked
+for), and adds the notices: "Added {repo} to
 Pane…" when the clone was saved, and the one for a tab Pane didn't confirm.
 
 ## Tests
