@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 
 import { brand } from '../../generated/brand'
 import { toolOf, usable } from '../../lib/scriptsTab'
-import { terminalNames } from '../../lib/terminals'
+import { terminalLabel } from '../../lib/terminals'
 import { useIntegrations } from '../../lib/useIntegrations'
 import { useSettingsSave } from '../../lib/useSettingsSave'
 import { setOfferAfterMerge, setRunsIn, type RunsIn, type Settings } from '../../platform'
@@ -29,7 +29,7 @@ function RunsGroup({ settings: stored, onSaved, releases }: SectionProps & { rel
   const [marks] = useSetting('Runs in')
   const choices: readonly { value: RunsIn; label: string }[] = [
     { value: 'app', label: brand.name },
-    { value: 'terminal', label: `Terminal: ${terminalNames[settings.terminal]}, as set in Launching` },
+    { value: 'terminal', label: `Terminal: ${terminalLabel(settings.terminal, 'your terminal')}, as set in Launching` },
   ]
 
   const choose = (runsIn: RunsIn) => {

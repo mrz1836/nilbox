@@ -1,9 +1,12 @@
 import { brand } from '../generated/brand'
 import type { TerminalID } from '../platform'
 
+// NamedTerminal is a terminal app, not the runs terminal setting's empty value (automatic).
+type NamedTerminal = Exclude<TerminalID, ''>
+
 // terminalNames are the terminal apps a launch, or a run, can open in, by the names the
 // apps go by.
-export const terminalNames: Readonly<Record<TerminalID, string>> = {
+export const terminalNames: Readonly<Record<NamedTerminal, string>> = {
   iterm2: 'iTerm2',
   warp: 'Warp',
   terminal: 'Terminal',
@@ -11,7 +14,7 @@ export const terminalNames: Readonly<Record<TerminalID, string>> = {
 
 // terminals lists them in the order Settings → Launching offers them, the order setup
 // prefers them in.
-export const terminals: readonly { id: TerminalID; label: string }[] = [
+export const terminals: readonly { id: NamedTerminal; label: string }[] = [
   { id: 'iterm2', label: terminalNames.iterm2 },
   { id: 'warp', label: terminalNames.warp },
   { id: 'terminal', label: terminalNames.terminal },
@@ -33,7 +36,7 @@ export function terminalNote(id: TerminalID): string {
 }
 
 // isTerminal reports an id this build names: one of terminalNames' own keys.
-function isTerminal(id: string): id is TerminalID {
+function isTerminal(id: string): id is NamedTerminal {
   return Object.hasOwn(terminalNames, id)
 }
 
