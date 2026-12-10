@@ -10,6 +10,7 @@ export const terminalNames: Readonly<Record<NamedTerminal, string>> = {
   iterm2: 'iTerm2',
   warp: 'Warp',
   terminal: 'Terminal',
+  pane: 'Pane',
 }
 
 // terminals lists them in the order Settings → Launching offers them, the order setup
