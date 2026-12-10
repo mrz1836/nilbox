@@ -585,6 +585,8 @@ function answers(
     setWorktreeAutoCleanup: (worktreeAutoCleanup) => stored({ worktreeAutoCleanup }),
     setWorktreeReviewCleanup: (worktreeReviewCleanup) => stored({ worktreeReviewCleanup }),
     setFollowSessions: (followSessions) => stored({ followSessions }),
+    setPaneAddsClones: (paneAddsClones) => stored({ paneAddsClones }),
+    setPaneShowsItem: (paneShowsItem) => stored({ paneShowsItem }),
     setCodexEffort: (codexEffort) => stored({ codexEffort }),
     setCodexFast: (codexFast) => stored({ codexFast }),
     setClaudeAPIKey: (claudeApiKey) => stored({ claudeApiKey }),

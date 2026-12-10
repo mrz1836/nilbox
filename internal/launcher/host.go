@@ -21,10 +21,10 @@ type TabRefs interface {
 // other. The host names the variables its own tabs set that every script run there unsets
 // (so the user stays the committer), listed after the agent's own so the Preview shows them,
 // and the script gets the guard against running twice, with the words it prints.
-func (p *planned) forHost() {
+func (p planned) forHost() planned {
 	host, ok := p.driver.(terminal.Host)
 	if !ok {
-		return
+		return p
 	}
 
 	for _, name := range host.Unset() {
@@ -34,6 +34,8 @@ func (p *planned) forHost() {
 	}
 
 	p.plan.RunOnce = &terminal.RunOnce{Message: p.endedWords(), LateMessage: lateWords()}
+
+	return p
 }
 
 // subjectName is what the launch is named by in a host's words and its pane: the item as

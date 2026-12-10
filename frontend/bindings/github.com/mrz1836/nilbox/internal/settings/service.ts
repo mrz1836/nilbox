@@ -653,6 +653,22 @@ export function SetOfferAfterMerge(on: boolean): $CancellablePromise<$models.Set
 }
 
 /**
+ * SetPaneAddsClones stores whether a launch in Pane saves a clone Pane doesn't have, and
+ * returns the settings with it.
+ */
+export function SetPaneAddsClones(on: boolean): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(2266043785, on);
+}
+
+/**
+ * SetPaneShowsItem stores whether a launch in Pane also opens the item's page beside the
+ * agent, and returns the settings with it.
+ */
+export function SetPaneShowsItem(on: boolean): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(2553042612, on);
+}
+
+/**
  * SetPinnedCollapsed stores whether the inbox's Pinned group is collapsed, so the inbox
  * opens the same way at the next launch, and returns the settings with it.
  */

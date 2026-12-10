@@ -20,6 +20,14 @@ People directory, adapted by `assigneesDirectory` in `adapters_assignees.go`), s
 repository's assignable users are read at most once at a time, whichever sheet asks.
 Every `internal/*` package is plain Go, built and tested on Linux without CGO.
 
+`paneAccess` (`adapters_pane.go`) is the registry's Pane host's launcher (`terminal.PaneLauncher`): it
+reads `Add clones to Pane` for each launch, runs `pane.Launcher.Open` under a lock per folder
+(`withFolder`, keyed by the resolved folder, innermost: it takes no other lock and waits on nothing but
+Pane, so a launch and P7's tidy-up of one folder never interleave), builds the tab's ref and the
+notices (the clone added; a tab Pane didn't confirm), and words every Pane error (`paneWords`). It also
+answers Autopilot's terminal readiness for Pane (`problem`: too old, a login shell outside the list,
+Pane's `AGENTS.md` switch).
+
 The terminal reaches the services through two adapters over the launcher's one registry.
 `terminalRuns` (`adapters_runs.go`) writes a followed run's script into the launch folder and
 opens it through `launcher.CommandOpener`, built over `/Applications` and `~/Applications`, which

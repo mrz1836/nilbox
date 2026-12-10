@@ -953,9 +953,7 @@ func (s *Service) placeIn(ctx context.Context, p planned, req Request) (planned,
 		return planned{}, fmt.Errorf("plan the launch: %w", err)
 	}
 
-	p.forHost()
-
-	return p, nil
+	return p.forHost(), nil
 }
 
 // ensureWorktree finds or makes the item's worktree the planned launch starts in, and

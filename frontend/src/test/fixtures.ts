@@ -1360,6 +1360,8 @@ export function settings(overrides: Partial<Settings> = {}): Settings {
     terminal: 'iterm2',
     runsTerminal: '',
     followSessions: true,
+    paneAddsClones: true,
+    paneShowsItem: false,
     codexEffort: false,
     codexFast: false,
     claudeApiKey: false,

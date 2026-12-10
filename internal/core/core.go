@@ -671,7 +671,12 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 
 	// The terminal drivers run open and osascript without any agent session's variables,
 	// so a terminal app they start never hands them to its tabs (terminalRunner).
-	registry := terminal.DefaultRegistry(terminalRunner(opts, search, os.Environ()), nil)
+	// A launch in Pane goes through runpane, with the agent sessions' own variables dropped
+	// from its environment as the terminals' are.
+	panes := &paneAccess{
+		prefs: prefs, env: shellenv.Without(os.Environ(), agent.SessionEnv()...), home: opts.Home, log: logger,
+	}
+	registry := terminal.DefaultRegistry(terminalRunner(opts, search, os.Environ()), panes)
 	follow := followSessions(pool, prefs, opts, sessionsHeard{sink: opts.Events, fixes: fixesWake, followed: followed},
 		logger, runner, registry, agentRunners, rereads, backgroundTokens{engine: engine})
 	followed.watcher = follow.watcher
@@ -948,6 +953,7 @@ func assemble(ctx context.Context, pool *sql.DB, info startup, opts Options, log
 		launch: launch, prompts: promptStore, profiles: profileStore, settings: prefs, defaults: defaultsStore,
 		inbox: inboxStore, status: serviceStatus, shell: shellEnv, search: search, registry: registry,
 		banners: opts.Banners, home: opts.Home, logger: logger, runners: agentRunners, environ: shellEnv.Env,
+		panes: panes,
 	}
 	readiness := newReadyChecks(agents)
 	background.requests = func(ctx context.Context, run autopilot.RunRequest) (launcher.LaunchRequest, error) {

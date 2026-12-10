@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mrz1836/nilbox/internal/textutil"
+	"github.com/mrz1836/nilbox/internal/uierr"
 )
 
 // appPane names Pane in error messages and sentences.
@@ -18,7 +19,12 @@ var ErrHostNeedsLaunch = errors.New("this terminal opens launches itself, not a 
 
 // ErrNoPaneLauncher is returned when Pane is asked to open a launch and nothing was given to
 // reach it.
-var ErrNoPaneLauncher = errors.New("no way to reach Pane was given")
+// It is worded for the window, so it can never reach it raw.
+var ErrNoPaneLauncher = uierr.New("This build can't reach Pane. Choose another terminal in Settings → Launching.",
+	errNoPaneLauncher)
+
+// errNoPaneLauncher is what ErrNoPaneLauncher is worded over.
+var errNoPaneLauncher = errors.New("no way to reach Pane was given")
 
 // PaneLauncher opens a launch in Pane. Core adapts internal/pane over it, so this package
 // doesn't import that one.

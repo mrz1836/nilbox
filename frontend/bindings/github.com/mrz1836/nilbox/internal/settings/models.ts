@@ -467,6 +467,18 @@ export interface Settings {
     "followSessions": boolean;
 
     /**
+     * PaneAddsClones lets a launch in Pane save a clone Pane doesn't have yet. Off, a launch
+     * on such a clone fails, saying to add it in Pane.
+     */
+    "paneAddsClones": boolean;
+
+    /**
+     * PaneShowsItem opens a pull request's or issue's github.com page as a browser tab in
+     * its pane in Pane, once, when the pane is made.
+     */
+    "paneShowsItem": boolean;
+
+    /**
      * CodexEffort passes Codex the effort level a launch resolves to, and CodexFast
      * presets each Codex launch's Fast mode. Codex takes both only as config overrides,
      * and runs a session started with either outside its shared app server, where the app

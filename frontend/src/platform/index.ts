@@ -1254,6 +1254,8 @@ export const {
   SetWorktreeAutoCleanup: setWorktreeAutoCleanup,
   SetWorktreeReviewCleanup: setWorktreeReviewCleanup,
   SetFollowSessions: setFollowSessions,
+  SetPaneAddsClones: setPaneAddsClones,
+  SetPaneShowsItem: setPaneShowsItem,
   SetCodexEffort: setCodexEffort,
   SetCodexFast: setCodexFast,
   SetClaudeAPIKey: setClaudeAPIKey,

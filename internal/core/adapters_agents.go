@@ -57,6 +57,7 @@ type agentDeps struct {
 	shell    *shellenv.Reader
 	search   execpath.Search
 	registry terminal.Registry
+	panes    *paneAccess
 	banners  notify.Poster
 	home     string
 	logger   *slog.Logger
@@ -631,7 +632,7 @@ func (r *readyChecks) check(ctx context.Context, s settings.Settings, n autopilo
 	case autopilot.NeedProfile:
 		return r.profile(ctx, s, n.Agent, n.Profile, fresh)
 	case autopilot.NeedTerminal:
-		return r.terminalCheck(s)
+		return r.terminalCheck(ctx, s)
 	case autopilot.NeedBanners:
 		return r.bannersCheck()
 	case autopilot.NeedPlace:
@@ -909,8 +910,11 @@ func signInCheck(label string, in agent.SignIn, fix string) autopilot.ReadyCheck
 
 // terminalCheck checks the terminal launches open in: Terminal is always installed, and
 // iTerm2 and Warp are when their bundles are in /Applications or ~/Applications.
-func (r *readyChecks) terminalCheck(s settings.Settings) autopilot.ReadyCheck {
+func (r *readyChecks) terminalCheck(ctx context.Context, s settings.Settings) autopilot.ReadyCheck {
 	apps := pane.AppDirs(r.deps.home)
+	if r.deps.panes != nil {
+		apps = r.deps.panes.appDirs()
+	}
 
 	for _, c := range r.deps.registry.Installed(apps...) {
 		if c.ID != s.Terminal {
@@ -918,7 +922,7 @@ func (r *readyChecks) terminalCheck(s settings.Settings) autopilot.ReadyCheck {
 		}
 
 		if c.Installed {
-			return ok(c.Name, "installed")
+			return r.hostCheck(ctx, c)
 		}
 
 		return problem(c.Name, "isn't installed", "Choose another terminal in Settings → Launching.", false)
@@ -926,6 +930,21 @@ func (r *readyChecks) terminalCheck(s settings.Settings) autopilot.ReadyCheck {
 
 	return problem(terminal.Name(s.Terminal), "isn't one this Mac can open", "Choose another terminal in Settings → Launching.",
 		false)
+}
+
+// hostCheck is the check of an installed terminal that is found: for Pane, what would stop a
+// launch there, which it words as the launch does (a Pane too old, a login shell its
+// launches don't work in, Pane's AGENTS.md switch); any other is installed.
+func (r *readyChecks) hostCheck(ctx context.Context, c terminal.Choice) autopilot.ReadyCheck {
+	if c.ID != terminal.Pane || r.deps.panes == nil {
+		return ok(c.Name, "installed")
+	}
+
+	if found, fix := r.deps.panes.problem(ctx); found != "" {
+		return problem(c.Name, found, fix, false)
+	}
+
+	return ok(c.Name, "installed")
 }
 
 // bannersCheck checks whether banners are allowed: without them the notices still fill the
