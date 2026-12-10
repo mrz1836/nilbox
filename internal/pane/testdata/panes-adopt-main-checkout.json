@@ -1,0 +1,31 @@
+{
+ "argv": [
+  "runpane",
+  "panes",
+  "adopt",
+  "--repo",
+  "2",
+  "--path",
+  "/tmp/example/example-repo",
+  "--name",
+  "example-repo main",
+  "--tool-command",
+  "cd ~ && '/tmp/example/launch/x1.sh'",
+  "--agent",
+  "codex",
+  "--title",
+  "Codex \u00b7 Spike",
+  "--folder",
+  "Nilbox",
+  "--no-pinned",
+  "--launch",
+  "--no-focus",
+  "--source",
+  "user",
+  "--yes",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": true,\n  \"repo\": {\n    \"id\": 2,\n    \"name\": \"example-repo\",\n    \"path\": \"/tmp/example/example-repo\",\n    \"active\": false,\n    \"environment\": \"macos\",\n    \"sessionCount\": 1\n  },\n  \"items\": [\n    {\n      \"ok\": true,\n      \"index\": 0,\n      \"name\": \"example-repo main\",\n      \"pinned\": false,\n      \"sessionId\": \"509e7129-01db-4ce9-bd06-bc7226bf81d0\",\n      \"paneId\": \"509e7129-01db-4ce9-bd06-bc7226bf81d0\",\n      \"panelId\": \"18ffe312-bab4-4055-9416-fd1fdbad46ae\",\n      \"tool\": {\n        \"title\": \"Codex \u00b7 Spike\",\n        \"command\": \"cd ~ && '/tmp/example/launch/x1.sh'\",\n        \"agent\": \"codex\"\n      },\n      \"active\": false,\n      \"focused\": false,\n      \"worktreePath\": \"/tmp/example/example-repo\",\n      \"nextCommand\": \"runpane panels output --panel 18ffe312-bab4-4055-9416-fd1fdbad46ae --limit 200 --json\"\n    }\n  ],\n  \"generation\": 10\n}\n",
+ "stderr": "",
+ "exit": 0
+}

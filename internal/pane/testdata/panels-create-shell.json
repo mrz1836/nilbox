@@ -1,0 +1,21 @@
+{
+ "argv": [
+  "runpane",
+  "panels",
+  "create",
+  "--pane",
+  "6d74cb82-0fcc-4963-ad1a-8a7442564ed5",
+  "--tool-command",
+  "cd -- '/tmp/example/.nilbox/worktrees/example-repo/pr-1'",
+  "--title",
+  "Shell",
+  "--focus",
+  "--source",
+  "user",
+  "--yes",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": true,\n  \"paneId\": \"6d74cb82-0fcc-4963-ad1a-8a7442564ed5\",\n  \"panelId\": \"9dec90bb-de26-4515-9b1d-8fcb817af17c\",\n  \"title\": \"Shell\",\n  \"active\": true,\n  \"focused\": true,\n  \"tool\": {\n    \"title\": \"Shell\",\n    \"command\": \"cd -- '/tmp/example/.nilbox/worktrees/example-repo/pr-1'\"\n  },\n  \"nextCommand\": \"runpane panels output --panel 9dec90bb-de26-4515-9b1d-8fcb817af17c --limit 200 --json\",\n  \"epoch\": \"5ef46e82-d0a2-40cc-a9bc-62e73f954f1c\",\n  \"generation\": 13\n}\n",
+ "stderr": "",
+ "exit": 0
+}

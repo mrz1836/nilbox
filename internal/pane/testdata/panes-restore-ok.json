@@ -1,0 +1,14 @@
+{
+ "argv": [
+  "runpane",
+  "panes",
+  "restore",
+  "--pane",
+  "a2ba4914-dab4-4353-b379-b67392bbccdb",
+  "--yes",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": true\n}\n",
+ "stderr": "",
+ "exit": 0
+}

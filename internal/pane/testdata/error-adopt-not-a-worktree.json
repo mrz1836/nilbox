@@ -1,0 +1,24 @@
+{
+ "argv": [
+  "runpane",
+  "panes",
+  "adopt",
+  "--repo",
+  "2",
+  "--path",
+  "/tmp/example/notwt",
+  "--name",
+  "x",
+  "--tool-command",
+  "cd ~",
+  "--no-pinned",
+  "--no-focus",
+  "--source",
+  "user",
+  "--yes",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": false,\n  \"repo\": {\n    \"id\": 2,\n    \"name\": \"example-repo\",\n    \"path\": \"/tmp/example/example-repo\",\n    \"active\": false,\n    \"environment\": \"macos\",\n    \"sessionCount\": 4\n  },\n  \"items\": [\n    {\n      \"ok\": false,\n      \"index\": 0,\n      \"name\": \"x\",\n      \"worktreePath\": \"/tmp/example/notwt\",\n      \"error\": {\n        \"message\": \"Could not create Pane \\\"x\\\": Adopt path is not a git worktree of the selected repository: /tmp/example/notwt. No Pane was created.\",\n        \"code\": \"ERR_RUNPANE_PANE_CREATE_FAILED\"\n      }\n    }\n  ],\n  \"generation\": 38\n}\n",
+ "stderr": "",
+ "exit": 1
+}

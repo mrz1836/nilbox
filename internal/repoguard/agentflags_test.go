@@ -35,6 +35,7 @@ func sharedFlags() []string {
 		"--version", "--verbose", "--help", "--json", "--config", "--name", "--remote", "--cd", "--flag", "--print",
 		"--background", "--environment", "--continue", "--worktree", "--settings", "--tools", "--resume", "--model",
 		"--sandbox", "--restricted", "--bare", "--bg", "--desktop", "--cloud", "--file",
+		"--agent", // runpane's own choice of agent (internal/pane), whose value comes from agent.ID
 	}
 }
 

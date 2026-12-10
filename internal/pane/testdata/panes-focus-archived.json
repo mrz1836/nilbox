@@ -1,0 +1,18 @@
+{
+ "argv": [
+  "runpane",
+  "panes",
+  "focus",
+  "--pane",
+  "444b3e82-10b2-4365-8578-66fa2c6f793d",
+  "--panel",
+  "a0f19757-7794-4b13-93ca-aa6c1e35b3cc",
+  "--source",
+  "user",
+  "--yes",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": false,\n  \"error\": {\n    \"code\": \"ERR_DAEMON_REQUEST_FAILED\",\n    \"message\": \"Pane 444b3e82-10b2-4365-8578-66fa2c6f793d is archived and cannot be focused\"\n  }\n}\n",
+ "stderr": "Pane 444b3e82-10b2-4365-8578-66fa2c6f793d is archived and cannot be focused\n",
+ "exit": 1
+}

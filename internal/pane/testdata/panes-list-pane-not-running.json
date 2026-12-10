@@ -1,0 +1,11 @@
+{
+ "argv": [
+  "runpane",
+  "panes",
+  "list",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": false,\n  \"error\": {\n    \"code\": \"ENOENT\",\n    \"message\": \"Could not connect to Pane daemon at /tmp/pane-daemon-501-0123456789abcdef/daemon.sock (ENOENT). Pane is not running for /home/example/.pane, or it was started with a different PANE_DIR. Nothing was changed.\",\n    \"next\": \"Open Pane on this machine, then check the connection with `runpane doctor`.\"\n  }\n}\n",
+ "stderr": "Could not connect to Pane daemon at /tmp/pane-daemon-501-0123456789abcdef/daemon.sock (ENOENT). Pane is not running for /home/example/.pane, or it was started with a different PANE_DIR. Nothing was changed.\nNext: Open Pane on this machine, then check the connection with `runpane doctor`.\n",
+ "exit": 1
+}

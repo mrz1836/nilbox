@@ -1,0 +1,31 @@
+{
+ "argv": [
+  "runpane",
+  "panes",
+  "adopt",
+  "--repo",
+  "2",
+  "--path",
+  "/tmp/example/.nilbox/worktrees/example-repo/pr-1",
+  "--name",
+  "example-repo #1",
+  "--tool-command",
+  "cd ~ && '/tmp/example/launch/c1.sh'",
+  "--agent",
+  "claude",
+  "--title",
+  "Claude \u00b7 Spike",
+  "--folder",
+  "Nilbox",
+  "--no-pinned",
+  "--launch",
+  "--focus",
+  "--source",
+  "user",
+  "--yes",
+  "--json"
+ ],
+ "stdout": "{\n  \"ok\": true,\n  \"repo\": {\n    \"id\": 2,\n    \"name\": \"example-repo\",\n    \"path\": \"/tmp/example/example-repo\",\n    \"active\": false,\n    \"environment\": \"macos\",\n    \"sessionCount\": 0\n  },\n  \"items\": [\n    {\n      \"ok\": true,\n      \"index\": 0,\n      \"name\": \"example-repo #1\",\n      \"pinned\": false,\n      \"sessionId\": \"6d74cb82-0fcc-4963-ad1a-8a7442564ed5\",\n      \"paneId\": \"6d74cb82-0fcc-4963-ad1a-8a7442564ed5\",\n      \"panelId\": \"2da09cb1-5ae2-4e5e-8c26-d1baaa94c5c2\",\n      \"tool\": {\n        \"title\": \"Claude \u00b7 Spike\",\n        \"command\": \"cd ~ && '/tmp/example/launch/c1.sh'\",\n        \"agent\": \"claude\"\n      },\n      \"active\": true,\n      \"focused\": true,\n      \"worktreePath\": \"/tmp/example/.nilbox/worktrees/example-repo/pr-1\",\n      \"nextCommand\": \"runpane panels output --panel 2da09cb1-5ae2-4e5e-8c26-d1baaa94c5c2 --limit 200 --json\"\n    }\n  ],\n  \"generation\": 2\n}\n",
+ "stderr": "",
+ "exit": 0
+}

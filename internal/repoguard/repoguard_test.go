@@ -543,6 +543,17 @@ func triageName() *regexp.Regexp {
 		`store"$`)
 }
 
+// paneNamesFile declares runpane's word for bringing an archived pane back, spelled as one
+// of the verbs TestNoGitCommandChangesAClone looks for. It is no git command: runpane's
+// restore only clears a pane's archived mark, and never touches the folder.
+const paneNamesFile = "internal/pane/client.go"
+
+// paneName matches paneNamesFile's declaration of that word, as a hit writes it. Built from
+// parts so this file does not match itself.
+func paneName() *regexp.Regexp {
+	return regexp.MustCompile(`^` + regexp.QuoteMeta(paneNamesFile) + `:\d+: const restoreCommand = "re` + `store"$`)
+}
+
 // TestNoGitCommandChangesAClone keeps every git command the app runs from changing a
 // clone's checkout, with two exceptions, each held to one file: worktree creation
 // (worktreeMakerFile) fetches and adds worktrees, and Repo scripts' pull (clonePullerFile)
@@ -552,7 +563,7 @@ func triageName() *regexp.Regexp {
 // afterwards, where the tag and the clone are. Declarations spelled as such a verb that
 // run nothing are let through: the reset's confirmation word (resetWordFile), Autopilot's
 // names for its steps and GitHub's own actions (autopilotNamesFile), and the inbox's name
-// for a routine's Restore (triageNamesFile).
+// for a routine's Restore (triageNamesFile), and runpane's own word for the same (paneNamesFile).
 func TestNoGitCommandChangesAClone(t *testing.T) {
 	t.Parallel()
 
@@ -579,12 +590,12 @@ func TestNoGitCommandChangesAClone(t *testing.T) {
 	// the app, which no git command sees. Only its declaration, in its own file, is let
 	// through.
 	confirm := "const ResetWord = " + `"re` + `set"`
-	names, triage := autopilotName(), triageName()
+	names, triage, pane := autopilotName(), triageName(), paneName()
 
 	exempt := append(fenceVocabularyFiles(), worktreeMakerFile, clonePullerFile)
 	found := slices.DeleteFunc(productionGoHits(t, verbs, exempt...), func(hit string) bool {
 		return (strings.HasPrefix(hit, resetWordFile+":") && strings.HasSuffix(hit, ": "+confirm)) ||
-			names.MatchString(hit) || triage.MatchString(hit)
+			names.MatchString(hit) || triage.MatchString(hit) || pane.MatchString(hit)
 	})
 	found = append(found, productionGoHits(t, worktreeAdd, worktreeMakerFile)...)
 
