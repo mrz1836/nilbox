@@ -36,11 +36,25 @@ v0.2026.05.13 opens the script in its editor, which nothing can tell either. War
 `warp.go` (the pure arguments and the focus link's check), `exec_darwin.go` (`Open` and `Focus`),
 and `folder_darwin.go` (`OpenFolder`); no other OS registers a driver yet (`drivers_other.go`),
 so Warp, like the others, is macOS's alone. `terminal.All` lists the terminals in the order a
-choice prefers them, iTerm2, Warp, Terminal, and `terminal.Valid` reports one of them;
+choice prefers them, iTerm2, Warp, Terminal, Pane, and `terminal.Valid` reports one of them;
 `Registry.Installed` (a bundle in `/Applications` or `~/Applications`, Terminal.app always)
 lists them in that order, so the setup moves a terminal that isn't installed to the first one
-that is, Autopilot's readiness reads the same, and `settings` accepts exactly `terminal.Valid`'s
-IDs.
+that is (never Pane, which comes last), Autopilot's readiness reads the same, and `settings`
+accepts exactly `terminal.Valid`'s IDs.
+
+**Pane is a `terminal.Host`** (`host.go`, `pane.go`; `HostsLaunches(Pane)` is true): a driver that opens
+a launch itself from a `terminal.Launch` (script, folder, clone, agent, pane and tab names, focus, the
+newest known ref, the page) and answers a `terminal.Opened` (its `Ref`, a notice, whether the tab was
+unconfirmed), through a `PaneLauncher` core adapts over `internal/pane` (`DefaultRegistry` takes it; nil
+fails with `ErrNoPaneLauncher`). Its `Open` is `ErrHostNeedsLaunch`; its `Unset()` names
+`GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`; `PaneCommand(script)` is `cd ~ && '<script>'`, so the
+tab's shell leaves the worktree before the script runs. A ref is `<pane ID>/<tab ID>` (`PaneRef`,
+`ParsePaneRef`, each ID with a `pane://` link's shape, else no ref). A host's script carries
+`Script.RunOnce`: right after `set -eu` the script makes `<base>.ran` beside itself in one atomic step
+(`set -C`), and a later run, or a first run past `Deadline` (the write time plus `RunOnceDeadline`,
+60 s), prints its message and exits 0 without starting the agent, before the `cd`, so it works with
+the worktree gone. `ScriptWriter` names the marker and sets a zero deadline from its clock; markers
+(`RanSuffix`) are pruned with their scripts; a recorded run ignores it.
 
 Show in terminal is `Registry.Focus(ctx, id, terminal.Tab)`, for a driver that is also a
 `terminal.Focuser` (`Focus(ctx, Tab)`; any other is `ErrNoFocus`). A `Tab` carries the tty, the

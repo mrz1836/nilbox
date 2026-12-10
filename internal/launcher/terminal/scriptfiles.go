@@ -132,16 +132,7 @@ func (w ScriptWriter) write(dir, prefix string, s Script, prompt *string, now ti
 
 	files := ScriptFiles{Script: base + renderer.Extension()}
 
-	if s.RunOnce != nil && s.Record == nil {
-		once := *s.RunOnce
-		once.Marker = base + RanSuffix
-
-		if once.Deadline.IsZero() {
-			once.Deadline = now.Add(RunOnceDeadline)
-		}
-
-		s.RunOnce = &once
-	}
+	s.RunOnce = s.runOnceAt(base, now)
 
 	if prompt != nil {
 		files.Prompt = base + PromptSuffix
@@ -164,6 +155,24 @@ func (w ScriptWriter) write(dir, prefix string, s Script, prompt *string, now ti
 	pruneScripts(dir, now, renderer.Extension(), logging.Or(w.Log))
 
 	return files, nil
+}
+
+// runOnceAt returns a copy of the script's guard for the files named from base, written at
+// now: its marker beside them, and its deadline now plus RunOnceDeadline unless the caller
+// set one. A script with no guard, or a recorded one, has none.
+func (s Script) runOnceAt(base string, now time.Time) *RunOnce {
+	if s.RunOnce == nil || s.Record != nil {
+		return nil
+	}
+
+	once := *s.RunOnce
+	once.Marker = base + RanSuffix
+
+	if once.Deadline.IsZero() {
+		once.Deadline = now.Add(RunOnceDeadline)
+	}
+
+	return &once
 }
 
 // base returns the path in dir that a new script's files are named from, before their

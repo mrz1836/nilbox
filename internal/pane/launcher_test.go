@@ -14,12 +14,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mrz1836/nilbox/internal/agent"
+	"github.com/mrz1836/nilbox/internal/brand"
 	"github.com/mrz1836/nilbox/internal/paths"
 	"github.com/mrz1836/nilbox/internal/testutil"
 )
 
 const (
-	launchDir   = "/tmp/example/.nilbox/worktrees/example-repo/pr-1"
+	launchDir   = "/tmp/example/." + brand.Slug + "/worktrees/example-repo/pr-1"
 	launchClone = "/tmp/example/example-repo"
 	launchPage  = "https://github.com/acme-org/example-repo/pull/1"
 	typed       = "cd ~ && '/launch/pr-1.command'"
@@ -211,7 +212,7 @@ func testLaunch() Launch {
 }
 
 // testOptions are the options a launch normally has.
-func testOptions() Options { return Options{AddClones: true, Folder: "Nilbox"} }
+func testOptions() Options { return Options{AddClones: true, Folder: brand.Name} }
 
 func TestLaunchRefusesBeforeAskingPaneAnything(t *testing.T) {
 	t.Parallel()
@@ -411,7 +412,7 @@ func TestLaunchWithTheCloneMissing(t *testing.T) {
 		r := newPaneRig(t)
 		r.raw("repos list", `{"ok":true,"repos":[]}`, 0)
 
-		_, err := r.launcher().Open(t.Context(), testLaunch(), Options{Folder: "Nilbox"})
+		_, err := r.launcher().Open(t.Context(), testLaunch(), Options{Folder: brand.Name})
 		require.ErrorIs(t, err, ErrCloneNotInPane)
 
 		var ce CloneError
@@ -510,7 +511,7 @@ func TestLaunchFindsThePaneAWayAtATime(t *testing.T) {
 		assert.Equal(t, typed, flag(t, adopt, "--tool-command"))
 		assert.Equal(t, "claude", flag(t, adopt, "--agent"))
 		assert.Equal(t, "Claude · Spike", flag(t, adopt, "--title"))
-		assert.Equal(t, "Nilbox", flag(t, adopt, "--folder"))
+		assert.Equal(t, brand.Name, flag(t, adopt, "--folder"))
 		assert.Contains(t, adopt, "--no-pinned")
 		assert.Contains(t, adopt, "--no-focus")
 	})

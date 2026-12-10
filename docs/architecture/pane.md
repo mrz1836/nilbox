@@ -132,6 +132,28 @@ reader, which falls back to zsh for a shell missing from `/etc/shells` and so co
   that says off, so the two agree afterwards. Nothing here ever turns a setting on. **The caller refuses
   unless `Quit` is true**: while Pane runs it rewrites its own file.
 
+## Opening a launch
+
+`Launcher{Run, Env, Home, Dirs, Log}.Open(ctx, Launch, Options{AddClones, Folder})` returns a `Result`
+(`PaneID`, `PanelID`, `CloneAdded`, `Unconfirmed`). In order:
+
+1. **Refusals before Pane is asked anything:** `Locate` (not installed, too old); the login shell
+   (`ShellError`, wrapping `ErrShellNotSupported`); Pane's `AGENTS.md` switch (`ErrRepoAgentsMd`, every
+   time, the clone saved or not; a Pane never opened has no config and no switch).
+2. **Pane running:** `Repos`; when Pane isn't (or its shim is missing) `Start`, in the background
+   unless `Focus`, then `Repos` again.
+3. **The clone**, matched by `paths.Same`; missing it is `AddRepo` (`CloneAdded` only when Pane says
+   `created`) or, with `AddClones` off, `CloneError` (`ErrCloneNotInPane`).
+4. **The pane**, on the resolved folder: a listed pane; else `KnownPane` restored (a refused restore is
+   logged and falls through); else `Adopt` (`--folder`, `--no-pinned`); else the holder an adopt's
+   refusal names, taken as listed or restored (an unreadable ID or a refused restore is
+   `ErrArchivedHolder`). Then `AddTab`, except for an adopt, which opens the first tab.
+5. **Afterwards:** with `Focus`, `Show` (a failure is logged); with `Page` and a pane just adopted,
+   `OpenPage` (a failure is logged). An adopt or tab that times out (`ErrNotResponding`) is
+   `Unconfirmed` with no IDs, never an error.
+
+The command typed is `Launch.Command`, built by the terminal driver; this package knows no terminal.
+
 ## Tests
 
 `runpane` is faked with `testutil.FakeTool` replaying the recordings in `testdata/` (each fixture's own
