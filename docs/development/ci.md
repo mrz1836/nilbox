@@ -35,6 +35,9 @@ and it sits behind the `desktop` build tag:
   icon rendering steps too.
 
 CI runs the fortress workflows on ubuntu for the Go code, `.github/workflows/frontend.yml` for
-`magex frontend:gate`, and `.github/workflows/sqlc.yml` for `magex db:check`. No check runs on
+`magex frontend:gate`, and `.github/workflows/sqlc.yml` for `magex db:check`. Master's ruleset
+requires the fortress's `🎯 All Tests Passed` and the `Frontend gate`, so a pull request whose
+frontend gate fails can't merge, auto-merge included; the gate runs on every pull request, since
+a check a `paths:` filter skips never reports and would hold the merge forever. No check runs on
 macOS, so `magex app:check` is a local step; only the release workflow's jobs run on macOS
 ([Publishing a release](publishing-a-release.md)).
